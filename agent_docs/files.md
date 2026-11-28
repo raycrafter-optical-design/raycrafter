@@ -1,0 +1,64 @@
+# files: project files and Zemax ZMX import/export
+
+## Scope
+`c.project_file` `c.zmx_import`; ZMX export is `c.optic_builder.save_zmx` (optics.md); the
+Bench file methods are `raycrafter.design_files` (scripting.md); File menu is `g.file_actions`.
+Tests: unit `test_project_file` `test_zmx_import`; gui `test_files`.
+
+## Map
+- `c.project_file`: `.raycrafter` JSON (`raycrafter-project`, `FORMAT_VERSION` 2);
+  `save_project`/`load_project`, `project_to_dict`/`project_from_dict`, `lens_to_dict`;
+  `ProjectFileError`. Holds `imported_from` (the embedded ZMX + bench as imported).
+- `c.zmx_import`: `load_zmx` -> `ZmxImport` (OS + notes). Sections: "what Optiland does not
+  read" (OL workaround: SQAP, COMM, non-stop DIAM; see `optiland_fix.md`), lenses, catalogue
+  matching, apertures and rays, fields. 790 lines.
+
+## Rules and pitfalls
+- New OS field -> save and load it here; bump `FORMAT_VERSION` if old readers would misread;
+  old files must still load.
+- ZMX import is lossy and reports every simplification as a note; it refuses aspheres, conics,
+  mirrors and tilts.
+- After Import ZMX the design counts as saved. "Lock focus" is not stored in files.
+- Known gaps parked as issues (#11, #12, #24, #10).
+
+## Log
+### 261124 Loading ZMX matches lenses against the catalogue (#8)
+D: each run of glass surfaces becomes a lens, looked up in the catalogue (curvatures,
+thicknesses, glasses, both ways round) so part numbers and flips come back; unmatched =
+"Imported lens N". Paraxial surfaces -> paraxial lenses. Aspheres, conics, mirrors, tilts
+refused. Flds rebuilt from EPD, object distance, angles, wavelengths; simplifications reported.
+W: matching keeps designs editable as catalogue parts. Lossy parts parked (#11, #12).
+
+### 261124 ZMX flds aimed through the stop (#18)
+D: stop in air in front of the first lens -> each fld's offset = (stop to lens) x tan(angle), so
+its chief ray crosses the axis at the stop; EPD scaled to the beam width at the lens. Otherwise
+centred on the lens.
+W: scanning systems pivot at the scan mirror; then RaCr matches OL's trace of SMOD4.5 exactly.
+Field curvature and MTF still ignore the pivot (#24, #10).
+N: offset rule superseded by 261126 SP (bench.md): import puts SP at the stop (offset 0, EPD as is).
+
+### 261124 Imported lens sizes kept; differences from Zemax reported (#20)
+D: a lens keeps its catalogue size, or the file's drawn size (DIAM) if it has no aperture, though
+Zemax blocks rays only at apertures. A note says when RaCr therefore blocks rays Zemax passes.
+SQAP, DIAM, COMM read from the file text (OL 0.6.3 skips them).
+W: Rob's choice. Widening lenses to match Zemax rejected: drawn size is often real (SMOD4.5
+objective back aperture); resizing would hide clipping.
+
+### 261124 Imported flds coloured by angle (#21)
+D: several field angles -> one colour per angle, Zemax order (`palette.FIELD_COLOURS`). Extra
+wavelengths share the 0 deg fld's colour.
+W: Rob's choice; wavelength colours could not tell flds apart. Same for RaCr-made flds is #25.
+
+### 261126 Project files embed the ZMX they came from (#40)
+D: `imported_from` on OS keeps the file's exact bytes (base64), name, SHA-256, importing version
+and import notes. Record only, never loaded; replaced by next import, cleared by New. Always
+embedded.
+W: import is lossy and improving: allows re-import, reproducing import bugs, regression tests.
+Path/hash only rejected (files move). Rob agreed.
+
+### 261126 Imported projects keep the design as imported, until forgotten (#40)
+D: `imported_from` also stores the bench as the importer made it, so RaCr can tell if the design
+changed since import and what a newer importer does differently. "Save Without Original ZMX"
+(`save_project(forget_import=True)`) drops it. Bench file methods in `design_files.py`.
+W: the original file alone only says where a design started; a hash of the bench says that, not
+what, changed. Rob's choice.

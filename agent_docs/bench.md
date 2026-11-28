@@ -1,7 +1,7 @@
 # bench: the bench state and every edit to it
 
 ## Scope
-`c.state` `c.model` `c.placement` `c.moving` `c.gaps` `c.assemblies` `c.plossl`
+`c.__init__` (exports OM) `c.state` `c.model` `c.placement` `c.moving` `c.gaps` `c.assemblies` `c.plossl`
 `c.replacement` `c.gap_optimisation` `c.history` `c.examples`.
 Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane` `test_assemblies`
 `test_plossl` `test_lens_replacement` `test_gap_optimisation` `test_undo` `test_unsaved_changes`;
@@ -54,10 +54,6 @@ gui `test_placing` `test_gaps` `test_assemblies` `test_undo`.
   on the fast path.
 
 ## Log
-### 231126 Rebuild the OL system on every change (pilot)
-D: OM keeps its own simple state; a fresh OL `Optic` is built from it per update.
-W: no stale surfaces after add/delete/flip; ~8 ms/build. Lens-level layer over OL's surfaces.
-
 ### 261126 Undo = whole-OS snapshots (#37)
 D: `c.history.UndoHistory` stores OS copies, recorded when nothing held (drag = 1 step). Quick
 edits to one value merge. New/Load clear history.
@@ -86,7 +82,7 @@ W: Rob chose the user folder so parts are shared between designs.
 ### 261126 Fields defined at a SP with its own z (#41)
 D: `OS.source_z` is where each fld's diameter, offset, angle, vergence apply. SP gap locked at
 0 mm by default (follows the first lens); unlocked, SP stays and lenses stop at it. Rob's choice.
-X: 241124 "beam defined at first lens's front vertex" (optics.md); offset rule of 241124 "ZMX
+X: 261124 "beam defined at first lens's front vertex" (optics.md); offset rule of 261124 "ZMX
 fields are aimed through the stop" (files.md).
 
 ### 261126 Replacing a lens keeps its rear PP (#63)

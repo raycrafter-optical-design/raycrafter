@@ -29,7 +29,7 @@ Dates: YYMMDD. `(?)` marks a statement not checked against the code.
 |---|---|---|
 | `optics.md` | `c.optic_builder` `c.ray_launch` `c.fields` `c.prescription` | building the OL system, launching rays, fields, glass, wavelengths |
 | `analyses.md` | `c.analysis` `c.distortion` | spot, through-focus, MTF, ray fan, field curvature, f-number, distortion; adding an analysis |
-| `bench.md` | `c.state` `c.model` `c.placement` `c.moving` `c.gaps` `c.assemblies` `c.plossl` `c.replacement` `c.gap_optimisation` `c.history` `c.examples` | any edit to the bench: place, move, gaps, locks, asm, Plossl, replace, optimise gap, undo |
+| `bench.md` | `c.__init__` `c.state` `c.model` `c.placement` `c.moving` `c.gaps` `c.assemblies` `c.plossl` `c.replacement` `c.gap_optimisation` `c.history` `c.examples` | any edit to the bench: place, move, gaps, locks, asm, Plossl, replace, optimise gap, undo |
 | `catalog.md` | `l.*` `c.user_parts` `scripts/make_thorlabs_catalog.py` | lens catalogue, lens selection, user parts |
 | `files.md` | `c.project_file` `c.zmx_import` | `.raycrafter` project files, ZMX import and export |
 | `gui.md` | `g.*` `raycrafter.palette` `raycrafter.__main__` | anything in the window |
@@ -82,8 +82,17 @@ before parallel work starts.
 - Maps are routing, not documentation: one line per module. Module docstrings hold the detail;
   never copy them here.
 - Update the topic file in the same commit as the code: map, rules, and a log entry if a
-  decision was made. New module -> add it to exactly one topic table above and that topic's map.
+  decision was made. New module -> add it to exactly one topic table above and that topic's map;
+  `tests/test_unit/test_agent_docs.py` fails until you do.
 - Log entries: append only, newest last, <= ~5 lines:
-  `### YYMMDD Title (#N)` then `D:` / `W:` / optional `X:` (supersedes, cite date+title).
+  `### YYMMDD Title (#N)` then `D:` / `W:` / optional `X:` (supersedes, cite date+title),
+  `N:` for a later note on an old entry. A decision spanning topics: log it in the main one,
+  one-line pointer in the others.
 - Ask Rob before logging a decision he has not made or agreed to.
-- Full original decision log: `git show log-archive:log.md`.
+- Full original decision log (human prose, to 261126): `git show 3722753:log.md`.
+
+## Parallel work
+
+One worktree (folder) per agent, each on its own feature branch from `dev`, outside Dropbox,
+with its own venv. Details for humans: `AGENT_WORKFLOW.md`. Before starting, check the hot files
+above and agree any OS change with Rob.

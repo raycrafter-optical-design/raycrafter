@@ -27,7 +27,7 @@ little or no AI. If something would confuse a careful human reader, it is wrong.
   a new module. The model method is then a one-line wrapper whose docstring says what it does
   in one line and names that function; the details are documented there, not repeated.
 - **File size.** Aim for files under about 1000 lines. This is a soft limit: if a file has to be
-  bigger, say why in `log.md`.
+  bigger, say why in its topic's log in `agent_docs/`.
 - **Optiland.** It is pinned to a tested minor version in `pyproject.toml`. Any workaround for an
   Optiland bug goes in one clearly marked place, with a comment that links to the upstream issue.
   Delete the workaround once the fix is released. When new versions of Optiland are released:
@@ -114,7 +114,7 @@ raycrafter/
   Only then start the adversarial code review below. Update the "last checked" date in
   `optiland_fix.md` even when there is no new release.
 - When it is time for a new release, you will first conduct an adversarial code review of
-  work down between now and the last release. The main task of the review will be to find
+  work down between now and the last release. The main tasks of the review will be to find
   bugs that may have been introduced. However, you should also verify that the changes made
   are in keeping with the design plan of the software. Once any fixes have been applied
   after the review ends, it is OK to increment the version and deploy the new release.
@@ -137,24 +137,44 @@ raycrafter/
 - `rm` and `mv` are aliased to interactive versions on Rob's machines, so use `rm -f` / `mv -f`.
 
 
-# Decision log (`log.md`)
+# Agent workflow and `agent_docs/`
 
-`log.md` records significant decisions and why they were made, so the history of the project
-can be traced later (e.g. for a paper). Keep it short so it stays cheap to search.
+`agent_docs/` is a map of the code and its decision log, split into topics (bench, gui, optics,
+...), so an agent can start work without reading the whole code base. It is written tersely,
+for agents only; `agent_docs/README.md` defines its abbreviations. `AGENT_WORKFLOW.md` explains
+the scheme to humans. For every task:
 
-- **Before starting work**, search the log for the topic, e.g.
-  `grep -n -i -A6 "catalog" log.md`. Read the matching entries only, not the whole file.
+1. **Orient.** Read `agent_docs/README.md`, then only the topic files its "Typical tasks" table
+   names for the task. Do not read other topics' files or logs unless the task touches them.
+2. **Propose.** Say what you will change and which files you expect to touch (one line is
+   enough for a small fix). Changing `OpticalState`, a "hot file" listed in the README, or more
+   than one topic needs Rob's agreement before parallel work on those topics.
+3. **Read the code you need.** The code is the truth: if a topic file disagrees with it, fix
+   the topic file.
+4. **Change and test** as usual (tests, pre-commit).
+5. **Update the docs in the same commit.** Update the topic's map, "How to add" and "Rules"
+   sections if they changed. A new module goes in exactly one topic, in the README's table and
+   that topic's map (`tests/test_unit/test_agent_docs.py` checks this). If a decision was made,
+   append an entry to the topic's log.
+6. **Hand off.** At the end of substantial work, post a short comment on the issue: what was
+   done, what was tried and rejected (and why), what is left, and the test results.
+
+The decision log records significant decisions and why they were made, so the history of the
+project can be traced later (e.g. for a paper).
+
 - **Add an entry** for a decision someone might later ask "why?" about: architecture,
   dependencies, tooling, physics approximations, Optiland workarounds, or something tried and
   abandoned. Do not log routine changes or bug fixes; git and the issues record those.
-- **Append only.** Add new entries at the end and never rewrite old ones. If a decision is
-  reversed, add a new entry that says which entry it supersedes.
-- **Format.** Each entry is at most about 8 lines:
+- **Append only.** Add new entries at the end of the topic's log and never rewrite old ones. If a
+  decision is reversed, add a new entry whose `X:` line names the entry it supersedes.
+- **Format**: at most about 5 lines, dates YYMMDD, terse (see `agent_docs/README.md`):
 
   ```
-  ## YYYY-MM-DD: Short title
-  **Decision:** what was decided.
-  **Why:** the reason, including alternatives rejected.
-  **Supersedes:** (optional) the date and title of the earlier entry.
+  ### YYMMDD Short title (#issue)
+  D: what was decided.
+  W: why, including alternatives rejected.
+  X: (optional) the date and title of the entry it supersedes.
   ```
 - Ask Rob before logging a decision that he has not made or agreed to.
+- **Parallel agents** each work in their own git worktree on their own feature branch from
+  `dev`, outside Dropbox, with their own venv (see `AGENT_WORKFLOW.md`).

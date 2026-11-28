@@ -63,48 +63,48 @@ side_view, files, undo, report_3d, window). A new GUI test goes in its area's fi
 - Icons are drawn in code; no image files are shipped.
 
 ## Log
-### 231126 pyqtgraph, not matplotlib, for the GUI (pilot)
+### 261123 pyqtgraph, not matplotlib, for the GUI (pilot)
 D: GUI = PyQt6 + pyqtgraph; matplotlib only for the static report.
 W: pilot draw ~1 ms vs ~6 ms (full update ~26 vs ~65 ms); items can be dragged directly.
 
-### 231126 Fast and slow update paths (pilot)
+### 261123 Fast and slow update paths (pilot)
 D: SV, spot, through-focus, status bar on every change (~17 ms). MTF, ray fan, field curvature
 120 ms after the last change, visible tab only.
 W: smooth dragging while still showing costlier analyses.
 
-### 231126 GUI in the plain install; Qt Designer later
+### 261123 GUI in the plain install; Qt Designer later
 D: `pip install raycrafter` installs PyQt6 + pyqtgraph; layout stays in code.
 W: simplest install for colleagues. `c` has no Qt, so a `[gui]` extra can be split out later;
 `.ui` files when someone wants to edit the layout by hand.
 
-### 241124 Lens picker design (#1)
+### 261124 Lens picker design (#1)
 D: "Add lens" -> category -> diameter -> lens tree, part-number search, filters for coating
 (default all), |f| range (log slider, on magnitude) and sign (hide +/-). After Insert a ghost
 follows the pointer and snaps to the nearest gap the lens fits.
 W: an "Uncoated" default hid every achromat. Log scale suits 4 mm-2.5 m. Snapping = no overlap.
 N: picker is now the in-window `LensBrowser` (#70).
 
-### 241124 Responsiveness first: only essential work on every frame
+### 261124 Responsiveness first: only essential work on every frame
 D: work on every change must be something the user watches; the rest after settling or once
 nothing is dragged. First case: f-number only computed then.
-X: 241124 "f-number from the transmitted beam" (its ~3.5 ms per fast update).
+X: 261124 "f-number from the transmitted beam" (its ~3.5 ms per fast update).
 W: OL is much slower on some machines (Rob's Windows PC); nobody reads f/# while dragging.
 
-### 241124 Slow plots fade during a drag, update on release
+### 261124 Slow plots fade during a drag, update on release
 D: while a lens, the IP or a slider handle is dragged, MTF, ray fan, field curvature are faded
 (40%) and not recomputed; recomputed on release. f-number keeps its last value.
 X: pilot slow path's "after changes settle" (drags only; others still wait SLOW_PLOT_DELAY_MS);
 hiding f/# in "Responsiveness first".
 W: a pause mid-drag triggered the slow plots -> stutter on slow machines.
 
-### 241124 Fields replace the beam sliders (#7)
+### 261124 Fields replace the beam sliders (#7)
 D: a list of flds (diameter, angle, vergence, offset, wavelength, colour) edited live. Beam
 sliders and "Reset beam" removed. Spot and SV show every fld; through-focus, MTF, ray fan,
 field curvature, f-number, autofocus use the selected fld.
 W: sliders were a one-beam prototype; Rob chose one way of setting a beam.
 N: the fld window is now the in-window `FieldEditor` (#70).
 
-### 241124 SV fits the design (#17)
+### 261124 SV fits the design (#17)
 D: SV and report keep 0-450 mm x ±32 mm if the design fits, else reach 10% beyond IP (and above
 the tallest lens). Refit after each update, never during a drag.
 W: fixed axes cut off long systems (SMOD4.5, 760 mm). Fitting to rays rejected: they diverge
