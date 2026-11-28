@@ -36,7 +36,6 @@ from PyQt6.QtWidgets import (
     QGridLayout,
     QHBoxLayout,
     QLabel,
-    QListView,
     QListWidget,
     QListWidgetItem,
     QPushButton,
@@ -204,18 +203,6 @@ def colour_swatch(colour: str) -> QIcon:
     return QIcon(pixmap)
 
 
-def list_view_combo() -> CurrentFirstComboBox:
-    """A drop-down that opens a plain list view.
-
-    The native macOS popup ignores the style sheet (the highlighted item's text was
-    unreadable) and moves the list so that the current item sits over the box, so the items
-    jumped about as one was picked.
-    """
-    box = CurrentFirstComboBox()
-    box.setView(QListView())
-    return box
-
-
 class FieldEditor(QWidget):
     """The current field's values, the list of fields, and the colour and ray settings.
 
@@ -257,7 +244,7 @@ class FieldEditor(QWidget):
 
     def _build_values(self) -> QVBoxLayout:
         """The "Light" switch, and under it a slider and box for each value."""
-        self.light_kind_box = list_view_combo()
+        self.light_kind_box = CurrentFirstComboBox()
         for text, finite_object in LIGHT_KINDS:
             self.light_kind_box.addItem(text, finite_object)
         self.light_kind_box.setFixedWidth(LIGHT_BOX_WIDTH_PX)
@@ -321,7 +308,7 @@ class FieldEditor(QWidget):
 
     def _build_settings(self) -> QVBoxLayout:
         """ "Colour by", the hue strip with the colour-wheel button, and the rays per field."""
-        self.colour_rule_box = list_view_combo()
+        self.colour_rule_box = CurrentFirstComboBox()
         self.colour_rule_box.setToolTip("How all the fields are coloured")
         self.colour_rule_box.currentIndexChanged.connect(self.on_colour_rule_changed)
 

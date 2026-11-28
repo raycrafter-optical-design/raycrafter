@@ -2,10 +2,10 @@
 
 ## Scope
 `g.*`, `raycrafter.palette` (colours shared with the report), `raycrafter.__main__`.
-Tests: unit `test_scaled_slider` `test_compile_notice` `test_view_3d`; all of
+Tests: unit `test_scaled_slider` `test_compile_notice` `test_view_3d` `test_gui_conventions`; all of
 `tests/test_integration/gui/` (fixtures in its `conftest.py`, shared helpers `helpers.py`, one
 file per area: placing, gaps, assemblies, fields, lens_browser, side_view, files, undo,
-report_3d, window, apertures, detector). A new GUI test goes in its area's file.
+report_3d, window, apertures, detector, drop_downs). A new GUI test goes in its area's file.
 
 ## Layout of the window (MW)
 - Left: `ToolPalette` (`g.tool_palette`; `Tool` enum). Top: `ContextBar` (`g.context_bar`;
@@ -50,8 +50,8 @@ report_3d, window, apertures, detector). A new GUI test goes in its area's file.
 - Widgets: `range_slider` `scaled_slider` (`ScaledSlider`, `CentredSlider`) `aperture_slider`
   `hue_strip` `axis_glyph` `undo_keys`.
 - `current_first_combo`: `CurrentFirstComboBox`, a drop-down that opens with the current choice
-  on top; read and set it by data. Required in the context bar (CLAUDE.md "GUI conventions");
-  the user part, detector shape and coating boxes do not follow this yet.
+  on top, the rest in their usual order; read and set it by data. Every drop-down is one
+  (CLAUDE.md "GUI conventions"; `test_gui_conventions`).
 - `style`: style sheet, app icon, `style_plot`, `force_light_colour_scheme`. `app`: `main()`.
   `about_dialog`, `compile_notice` (tells the user numba is compiling).
 
@@ -168,3 +168,9 @@ lens tool stays active. Rob's choice.
 W: the next ghost, snapped beside the new lens, looked like a second lens placed by mistake.
 Keeping the browser open with no ghost rejected.
 X: #70's add tools staying active until another tool.
+
+### 261128 Every drop-down opens with the selected entry on top
+D: all drop-downs are `CurrentFirstComboBox`; the other entries keep their usual order. A test
+refuses a plain `QComboBox`. Rob's rule.
+W: otherwise the highlight jumps as the list opens. A rule for the context bar only was my too
+narrow reading.

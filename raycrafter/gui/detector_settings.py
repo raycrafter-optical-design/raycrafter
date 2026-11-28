@@ -4,17 +4,16 @@ from __future__ import annotations
 
 from PyQt6.QtCore import pyqtSignal
 from PyQt6.QtWidgets import (
-    QComboBox,
     QDoubleSpinBox,
     QHBoxLayout,
     QLabel,
-    QListView,
     QPushButton,
     QWidget,
 )
 
 from raycrafter.core.detector import MAX_DETECTOR_SIZE_MM
 from raycrafter.core.state import Detector, DetectorShape
+from raycrafter.gui.current_first_combo import CurrentFirstComboBox
 from raycrafter.gui.style import CONTEXT_BAR_BOX_HEIGHT_PX
 
 SMALLEST_SIZE_MM = 0.01  # the smallest size the boxes take
@@ -44,9 +43,7 @@ class DetectorSettings(QWidget):
         layout.setSpacing(6)
         layout.addWidget(QLabel("Detector"))
 
-        self.shape_box = QComboBox()
-        # A plain list view: the native macOS popup ignores the style sheet (see FieldEditor).
-        self.shape_box.setView(QListView())
+        self.shape_box = CurrentFirstComboBox()
         for shape, label in SHAPE_LABELS.items():
             self.shape_box.addItem(label, shape)
         self.shape_box.setFixedSize(SHAPE_BOX_WIDTH_PX, CONTEXT_BAR_BOX_HEIGHT_PX)

@@ -24,12 +24,10 @@ from dataclasses import dataclass
 from PyQt6.QtCore import QSize, Qt, pyqtSignal
 from PyQt6.QtWidgets import (
     QAbstractItemView,
-    QComboBox,
     QHBoxLayout,
     QHeaderView,
     QLabel,
     QLineEdit,
-    QListView,
     QPushButton,
     QToolButton,
     QTreeWidget,
@@ -39,6 +37,7 @@ from PyQt6.QtWidgets import (
 )
 
 from raycrafter.core.replacement import SAME_FOCAL_LENGTH_TOLERANCE
+from raycrafter.gui.current_first_combo import CurrentFirstComboBox
 from raycrafter.gui.range_slider import RangeSlider
 from raycrafter.gui.style import CONTEXT_BAR_BOX_HEIGHT_PX
 from raycrafter.gui.tool_icons import ITALIC_F, lens_sign_icon
@@ -183,9 +182,7 @@ class LensFilterControls(QWidget):
         )
         self.diameter_slider.setToolTip("Range of clear diameter shown")
 
-        self.coating_combo = QComboBox()
-        # A plain list view: the native macOS popup ignores the style sheet (see FieldEditor).
-        self.coating_combo.setView(QListView())
+        self.coating_combo = CurrentFirstComboBox()
         self.coating_combo.addItem("Suits the beams", SUITS_BEAMS)  # see set_design_wavelengths
         self.coating_combo.addItem(ALL_COATINGS, None)
         for coating in coatings:
@@ -193,7 +190,7 @@ class LensFilterControls(QWidget):
         self.coating_combo.setFixedWidth(COATING_COMBO_WIDTH_PX)
         self.coating_combo.setToolTip("Coating")
 
-        self.catalogue_combo = QComboBox()
+        self.catalogue_combo = CurrentFirstComboBox()
         self.catalogue_combo.addItem(CATALOGUE_NAME)
         self.catalogue_combo.setEnabled(False)  # one catalogue so far
         self.catalogue_combo.setToolTip("Catalogue (only Thorlabs so far)")
@@ -351,7 +348,9 @@ class LensBrowser(QWidget):
         """Tell the browser the wavelengths of the beams, for its "suits the beams" filter."""
         self.design_wavelengths_nm = tuple(sorted(set(wavelengths_nm)))
         listed = ", ".join(f"{wavelength:g}" for wavelength in self.design_wavelengths_nm)
-        self.filter_controls.coating_combo.setItemText(0, f"Suits the beams ({listed} nm)")
+        coatings = self.filter_controls.coating_combo
+        suits_row = coatings.findData(SUITS_BEAMS)  # its row changes with the choice
+        coatings.setItemText(suits_row, f"Suits the beams ({listed} nm)")
         self.refresh()
 
     def start_replacement(self, part_number: str, focal_length_mm: float | None) -> None:

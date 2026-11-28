@@ -20,10 +20,8 @@ import sys
 from PyQt6.QtCore import QEvent, QObject, QSize, Qt, pyqtSignal
 from PyQt6.QtGui import QGuiApplication
 from PyQt6.QtWidgets import (
-    QComboBox,
     QHBoxLayout,
     QLabel,
-    QListView,
     QMainWindow,
     QSizePolicy,
     QStackedWidget,
@@ -33,6 +31,7 @@ from PyQt6.QtWidgets import (
 )
 
 from raycrafter.gui.aperture_slider import ApertureSlider
+from raycrafter.gui.current_first_combo import CurrentFirstComboBox
 from raycrafter.gui.detector_settings import DetectorSettings
 from raycrafter.gui.scaled_slider import ScaledSlider
 from raycrafter.gui.style import CONTEXT_BAR_BOX_HEIGHT_PX
@@ -279,9 +278,7 @@ class ContextBar(QToolBar):
         layout = self._new_page()
         part_label = QLabel("Part")
         layout.addWidget(part_label)
-        self.user_part_box = QComboBox()
-        # A plain list view: the native macOS popup ignores the style sheet (see FieldEditor).
-        self.user_part_box.setView(QListView())
+        self.user_part_box = CurrentFirstComboBox()
         self.user_part_box.setFixedWidth(USER_PART_BOX_WIDTH_PX)
         self.user_part_box.setToolTip(
             'Assemblies saved with "Save as user part" (right-click an assembly)'
