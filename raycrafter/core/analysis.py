@@ -118,7 +118,7 @@ class FNumberResult:
     """The f-number, from the part of the beam that gets through every lens.
 
     When a lens rim cuts the beam, the rim sets the cone of light, so the f-number uses the
-    transmitted beam diameter rather than the nominal one (see log.md).
+    transmitted beam diameter rather than the nominal one (see agent_docs/analyses.md).
     """
 
     f_number: float  # |effective focal length| / transmitted beam diameter; NaN if no light
@@ -644,7 +644,7 @@ def compute_field_curvature(state: OpticalState) -> FieldCurvatureResult:
     across the beam is traced to the image plane (a line in y for tangential, in x for
     sagittal), and its best focus found in closed form (see ``_best_focus_offset``). Zero
     means the image plane is in focus. This is used instead of Optiland's
-    ``FieldCurvature`` class (see log.md).
+    ``FieldCurvature`` class (see agent_docs/analyses.md).
 
     An object point is moved instead, below the axis, so that its chief ray rises through
     the same angles (see ``fields.chief_ray_angle_deg``): its height is -d tan(angle) at a

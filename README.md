@@ -134,4 +134,6 @@ coding.
 
 We nonetheless aim for well-designed, readable code that people who use little or no AI can
 understand and contribute to. The rules the agents follow are in [CLAUDE.md](CLAUDE.md), and
-significant decisions, with their reasons, are recorded in [log.md](log.md).
+significant decisions, with their reasons, are recorded in the topic files of
+[agent_docs/](agent_docs/README.md). How agents use those notes, and how to run several agents
+at once, is explained in [AGENT_WORKFLOW.md](AGENT_WORKFLOW.md).

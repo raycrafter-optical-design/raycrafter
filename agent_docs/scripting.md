@@ -1,0 +1,55 @@
+# scripting: the Python Bench, the MCP server and the agent link
+
+## Scope
+`raycrafter.api` `raycrafter.assembly_methods` `raycrafter.field_methods`
+`raycrafter.gap_methods` `raycrafter.design_files` `raycrafter.__init__` `m.*`. Window end of the
+link: `g.agent_link` (gui.md).
+Tests: unit `test_api` `test_mcp_tools` `test_mcp_server` `test_agent_link`; gui `test_window`
+(agent edits the open window). Docstring examples are not run as doctests.
+
+## Map
+- `raycrafter.api`: `Bench` (+ `LensInfo` `FieldInfo` `DesignSummary`). `Bench()` headless;
+  `Bench.connect()` drives the open window. Edits go through `DesignTools`; analyses run locally
+  on a copy and return NumPy results. HOT (923 lines).
+- `*_methods.py`, `design_files.py`: `Bench` mixins (assemblies/user parts, flds, gaps/SP,
+  files), split out to keep `api.py` under 1000 lines.
+- `raycrafter.__init__`: lazy `Bench` import so `import raycrafter` doesn't load OL/matplotlib.
+- `m.tools`: `DesignTools`: every agent operation as plain methods on an OM; no MCP library.
+  HOT (871 lines).
+- `m.server`: publishes `DesignTools` over MCP (`build_server`, `main` = `raycrafter-mcp`).
+- `m.link`: localhost HTTP link (`LinkServer` in the window, `LinkClient` in MCP/Bench), port and
+  token in `~/.raycrafter/agent_link.json` (`RAYCRAFTER_LINK_FILE` overrides; tests point it
+  nowhere).
+
+## Call chain
+`Bench` / MCP tool -> `DesignTools` -> (headless: own OM) or (connected: `LinkClient` ->
+`g.agent_link` -> window's `DesignTools` on the Qt thread -> window redraws as for a drag).
+
+## How to add an operation
+OM method first (bench.md) -> `DesignTools` method (docstring = what the agent sees) -> add its
+name to `READ_ONLY_TOOL_NAMES` or `EDITING_TOOL_NAMES` in `m.tools` (editing ones make the
+window redraw; `m.server` publishes `TOOL_NAMES`) -> `Bench` method in `api` or a mixin ->
+tests in `test_mcp_tools` and `test_api`. Rules stay in `c`; never re-check them here.
+
+## Rules and pitfalls
+- No undo for agents/scripts (Rob's choice). File access unrestricted.
+- Requests that make no sense raise `ValueError` with an explanation.
+- Only `m.server` imports the `mcp` library; `m.tools` and `m.link` work without the extra.
+- `m.server` must print nothing to stdout (it is the MCP channel).
+
+## Log
+### 261124 MCP server uses the official `mcp` SDK, in its own package (#26)
+D: `m` built on the official `mcp` SDK (`MCPServer`), pinned to a minor version, `mcp` extra.
+`DesignTools` holds tools as plain methods on an OM; `server.py` only publishes them. File load
+and save unrestricted; no undo/redo (Rob's choice).
+W: `fastmcp` a bigger dependency we don't need. Tools free of the MCP library can drive the GUI's
+model too. Not named `mcp` to avoid confusion with the library.
+
+### 261124 Agents reach the open window through a local HTTP link (#28)
+D: GUI runs a localhost-only stdlib HTTP server; port and random token in
+`~/.raycrafter/agent_link.json` (mode 600). `raycrafter-mcp` tries the window on every call and
+falls back to its own headless model; results say which (`connected_to`). Calls run on the Qt
+thread via a signal. On by default; `--no-agent-link` turns it off.
+W: the Claude app starts the MCP server itself over stdio (a separate process). Window hosting
+MCP over HTTP rejected: the app launches local servers, not connects. Fallback keeps the server
+useful with no window.

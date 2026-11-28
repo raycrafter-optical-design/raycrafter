@@ -1,0 +1,76 @@
+# dev: tooling, tests, CI, branches, releases, OL upgrades, Zemax checks
+
+## Scope
+`pyproject.toml` `uv.lock` `.pre-commit-config.yaml` `.github/workflows/test_and_deploy.yml`
+`tests/` layout and `tests/conftest.py`, `optiland_fix.md` `Changelog.md`. Workflow rules:
+CLAUDE.md (authoritative).
+
+## Environment and commands
+- Mac: `export UV_PROJECT_ENVIRONMENT=~/uv_venvs/raycrafter_mac; uv sync --extra dev`. The venv
+  lives outside Dropbox. Each git worktree needs its own venv (`~/uv_venvs/raycrafter_<name>`),
+  else the editable install points at another checkout. Worktrees go outside Dropbox.
+- `uv run pytest` (~1 min, ~490 tests); `uv run pre-commit run --all-files` (ruff, ruff-format,
+  lenient mypy, codespell, file hygiene).
+- Warnings are errors in tests (except OL's own DeprecationWarnings).
+
+## Tests
+- `tests/test_unit`: fast, no display. `tests/test_integration`: `gui/` (headless Qt, see gui.md)
+  and `test_report.py`. `tests/conftest.py`: `hide_open_windows` (session; keeps tests away from
+  a real open window) and `focused_model` (one ACT508-200-A, 10 mm beam, autofocused).
+- Physics checks (`test_physics`) must always pass. Bug fix -> a test that would have caught it.
+
+## CI and branches
+- CI (`test_and_deploy.yml`): lint + tests on Linux, Python 3.12, Qt offscreen with apt libs;
+  runs on pushes to `main`, PRs, tags, manual. Not on `dev` or feature branches.
+- `main` <- `dev` (long jobs) <- feature branches (risky work). PRs target `dev`.
+- Versions: setuptools-scm from tags; pushing `vX.Y.Z` publishes to PyPI (Trusted Publishing).
+  Merging to `main`, tagging, releasing: Rob's explicit approval.
+
+## OL
+Pinned `optiland>=0.6.3,<0.7`. Every workaround in one marked place + an entry in
+`optiland_fix.md`; checked at every release (CLAUDE.md "Releases").
+
+## Zemax checks
+Checks needing a Zemax licence are GitHub issues labelled "Test in Zemax"; results can become
+reference tests.
+
+## Log
+### 261123 Tooling for the first package
+D: start from the NIU python-cookiecutter. pre-commit: ruff (format 100, lint 120), lenient mypy,
+codespell. No check-manifest. CI: Linux, Python 3.12. `uv.lock` committed.
+W: tools cost nothing when agents run them; clean diffs for humans. setuptools-scm already
+includes tracked files; a test checks the catalogue is in the wheel. Small CI matrix until users.
+
+### 261123 Versioning and release
+D: semver from git tags (setuptools-scm); first release v0.0.1, published by CI on tag push.
+W: a proof of principle; the number should not suggest more.
+
+### 261123 Package layout for the first release
+D: pilot's three files -> `c` (state, OL building, analyses, OM; no Qt), `l`, `r`, `g`. Drawing
+geometry for GUI and report lives once in `c.plot_geometry`.
+W: each subpackage usable alone; files ~<500 lines; GUI and report can't draw differently.
+
+### 261123 Work on main for now
+D: commit to `main`; branches only when needed.
+X: superseded by 261123 "dev branch and fewer CI runs".
+
+### 261123 Qt in CI without XVFB
+D: CI uses Qt's offscreen platform + apt Qt libs (libEGL etc.), no XVFB.
+X: XVFB part of "Tooling for the first package".
+W: runner lacked libEGL; tests never needed a display.
+
+### 261123 dev branch and fewer CI runs
+D: small changes on `main`; long jobs on `dev`, merged when done. Feature branches (risky only)
+and all PRs into `dev`. CI on pushes to `main`, PRs, tags, manual; newer push cancels older run.
+X: "Work on main for now".
+W: testing every push was excessive; pre-commit + local pytest check each commit.
+
+### 261123 Require Python 3.12+
+D: `requires-python >=3.12`; 3.11 dropped.
+W: on 3.11 numba emits `NumbaIRAssumptionWarning` compiling OL's conic code (an error under
+warnings-as-errors). CI only ran 3.12. Rob chose to drop rather than filter or report.
+
+### 261124 "Test in Zemax" issues
+D: checks needing a Zemax licence -> issues labelled "Test in Zemax", each saying what to compare
+and how (e.g. #4, #5). Results can become reference tests.
+W: not every developer has Zemax; these checks back our Zemax-agreement claims.

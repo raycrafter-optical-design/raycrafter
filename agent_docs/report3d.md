@@ -1,0 +1,41 @@
+# report3d: HTML report, live report, 3D scene, shared drawing geometry
+
+## Scope
+`r.*` (incl. `r/assets/`: three.js 0.160.0), `c.scene`, `c.plot_geometry`. GUI ends:
+`g.report_actions`, `g.view_3d` (gui.md).
+Tests: unit `test_scene` `test_plot_geometry` `test_live_report` `test_view_3d`;
+integration `test_report.py`; gui `test_report_3d`.
+
+## Map
+- `c.plot_geometry`: geometry and label text used by both GUI and report (axis ranges, lens
+  arcs, ray polylines, readout text such as `f_number_text`). Change a drawing here once.
+- `c.scene`: bench -> 3D meshes and polylines (`build_scene`), JSON form `scene_to_dict`
+  (`raycrafter-scene` v1). Drawn by `g.view_3d` (pyqtgraph.opengl) and `r.viewer_3d` (three.js).
+- `r.figures`: matplotlib figures (`draw_*`, `draw_named_plot` used by agents).
+- `r.html_report`: one self-contained page (`build_report_html`, `build_report_from_data` from
+  `state_to_dict` data). `r.explanations`: "?" texts per plot.
+- `r.live_report` (`LiveReport`: keeps one report current) -> `r.report_process` (builds reports
+  in a separate Python process) and `r.live_server` (serves it on 127.0.0.1; page reloads).
+- `r.viewer_3d`: embeds the scene + three.js in the page.
+
+## Rules and pitfalls
+- `r` must not import Qt. Report building never runs in the GUI process (it stalls drags).
+- GUI and report must draw the same thing: shared geometry goes in `c.plot_geometry` / `c.scene`.
+- A report must work offline as one file (three.js embedded, ~1.5 MB).
+
+## Log
+### 261126 One 3D scene for app and report; report carries three.js (#51, #52)
+D: `c.scene` turns the bench into coloured meshes/polylines with a versioned JSON form. App draws
+it with pyqtgraph.opengl (new dep PyOpenGL). Report embeds it with three.js 0.160.0, so a design
+is shared as one offline file (~1.5 MB).
+W: Rob's choices. VTK (comes with OL) fussier to embed in Qt. A hosted viewer needs a site, and a
+browser can't recompute a design from its project file.
+
+### 261126 Live report served locally, built in a separate process (#68)
+D: "Generate report" opens a page on 127.0.0.1 that reloads when a newer report is ready. A
+worker process builds reports one at a time, >= 10 s apart, after the first only while a page
+watches. Each carries the design revision it shows.
+X: "live page left for later" in 261126 "One 3D scene".
+W: Rob wanted automatic updates that don't slow the GUI. A thread stalled drag redraws to
+~100 ms. `multiprocessing` reruns the launching script and leaves workers if killed -> plain
+subprocess (~430 MB). Rob agreed.

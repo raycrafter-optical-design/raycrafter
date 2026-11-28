@@ -1,7 +1,7 @@
 """Build an Optiland ``Optic`` from the bench state, and export it as a Zemax file.
 
 A fresh Optiland system is built from ``OpticalState`` for every update, rather than
-editing a long-lived one (see log.md, "rebuild the Optiland system on every change"). The
+editing a long-lived one (see agent_docs/optics.md, "Rebuild the OL system on every change"). The
 glasses are the exception: each is loaded once and shared by every system (see ``glass``).
 
 Most analyses launch each field's rays themselves (``raycrafter.core.ray_launch``), so the
