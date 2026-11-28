@@ -240,11 +240,11 @@ class OpticalModel:
         return gaps.air_gaps(self.state)
 
     def set_gap(self, element_index: int, gap_mm: float) -> None:
-        """Set the gap behind a lens, moving everything downstream (see ``gaps.set_gap``)."""
+        """Set the gap behind an element, moving everything downstream (see ``gaps.set_gap``)."""
         gaps.set_gap(self.state, element_index, gap_mm)
 
     def set_gap_locked(self, element_index: int, locked: bool) -> None:
-        """Lock or unlock the gap behind a lens (see ``gaps.set_gap_locked``)."""
+        """Lock or unlock the gap behind an element (see ``gaps.set_gap_locked``)."""
         gaps.set_gap_locked(self.state, element_index, locked)
 
     def optimise_gap(

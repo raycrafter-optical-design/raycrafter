@@ -7,14 +7,16 @@ Tests: unit `test_scene` `test_plot_geometry` `test_live_report` `test_view_3d`;
 integration `test_report.py`; gui `test_report_3d`.
 
 ## Map
-- `c.plot_geometry`: geometry and label text used by both GUI and report (axis ranges, lens
-  arcs, aperture blades, detector outline and share text, ray polylines, readout text such as `f_number_text`). Change a drawing here once.
+- `c.plot_geometry`: geometry and label text used by both GUI and report (`axis_ranges`,
+  `lens_surface_arcs`, `aperture_blade_mm`, `detector_outline`, `ray_polylines`, readout text
+  such as `f_number_text`). Change a drawing here once.
 - `c.scene`: bench -> 3D meshes and polylines (`build_scene`), JSON form `scene_to_dict`
-  (`raycrafter-scene` v1;
-  object kinds incl. `detector`). Drawn by `g.view_3d` (pyqtgraph.opengl) and `r.viewer_3d` (three.js).
-- `r.figures`: matplotlib figures (`draw_*`, `draw_named_plot` used by agents).
+  (`raycrafter-scene` v1; a `SceneObject` has a kind, e.g. `LENS`, `DETECTOR`). Drawn by
+  `g.view_3d` (pyqtgraph.opengl; `LINE_WIDTH_PX` per kind) and `r.viewer_3d` (three.js).
+- `r.figures`: matplotlib figures (`draw_*`; `PLOT_KINDS` and `draw_named_plot`, used by
+  scripts and agents).
 - `r.html_report`: one self-contained page (`build_report_html`, `build_report_from_data` from
-  `state_to_dict` data). `r.explanations`: "?" texts per plot.
+  `state_to_dict` data). `r.explanations`: `EXPLANATIONS`, the "?" text per plot.
 - `r.live_report` (`LiveReport`: keeps one report current) -> `r.report_process` (builds reports
   in a separate Python process) and `r.live_server` (serves it on 127.0.0.1; page reloads).
 - `r.viewer_3d`: embeds the scene + three.js in the page.

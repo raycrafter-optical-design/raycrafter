@@ -72,7 +72,7 @@ class GapOptimisation:
     Attributes
     ----------
     element_index : int
-        The lens in front of the gap, or ``gaps.SOURCE_GAP_INDEX`` for the gap from the
+        The element in front of the gap, or ``gaps.SOURCE_GAP_INDEX`` for the gap from the
         source plane.
     goal : str
         COLLIMATE or FOCUS.
@@ -134,7 +134,7 @@ def element_end_behind_gap(state: OpticalState, element_index: int) -> int:
     """The last element of what stands behind a gap: the next lens (apertures before it are
     passed over, as they bend no light), or all of its assembly.
 
-    ``element_index`` is the lens in front of the gap, or ``gaps.SOURCE_GAP_INDEX``. The gap
+    ``element_index`` is the element in front of the gap, or ``gaps.SOURCE_GAP_INDEX``. The gap
     must not be the one to the image plane. This is where "collimate after the element"
     measures the rays.
     """
@@ -363,7 +363,7 @@ def optimise_gap(
     state : OpticalState
         The bench. The selected field's beam is used.
     element_index : int
-        The lens in front of the gap, or ``gaps.SOURCE_GAP_INDEX`` for the gap from the
+        The element in front of the gap, or ``gaps.SOURCE_GAP_INDEX`` for the gap from the
         source plane. The gap must be unlocked, and not the gap to the image plane.
     goal : str
         COLLIMATE or FOCUS (see the module docstring).

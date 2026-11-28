@@ -1,21 +1,22 @@
 # scripting: the Python Bench, the MCP server and the agent link
 
 ## Scope
-`raycrafter.api` `raycrafter.aperture_methods` `raycrafter.assembly_methods` `raycrafter.detector_methods`
-`raycrafter.field_methods` `raycrafter.gap_methods` `raycrafter.design_files` `raycrafter.__init__` `m.*`. Window end of the
-link: `g.agent_link` (gui.md).
+`raycrafter.api` `raycrafter.aperture_methods` `raycrafter.assembly_methods`
+`raycrafter.detector_methods` `raycrafter.field_methods` `raycrafter.gap_methods`
+`raycrafter.design_files` `raycrafter.__init__` `m.*`. Window end of the link: `g.agent_link`
+(gui.md).
 Tests: unit `test_api` `test_mcp_tools` `test_mcp_server` `test_agent_link`; gui `test_window`
 (agent edits the open window). Docstring examples are not run as doctests.
 
 ## Map
 - `raycrafter.api`: `Bench` (+ `ElementInfo` `FieldInfo` `DesignSummary`). `Bench()` headless;
   `Bench.connect()` drives the open window. Edits go through `DesignTools`; analyses run locally
-  on a copy and return NumPy results. HOT (975 lines).
+  on a copy and return NumPy results (`_call`, `_state`). HOT.
 - `*_methods.py`, `design_files.py`: `Bench` mixins (`aperture_methods`, assemblies/user parts,
   flds, gaps/SP, detector, files), split out to keep `api.py` under 1000 lines.
 - `raycrafter.__init__`: lazy `Bench` import so `import raycrafter` doesn't load OL/matplotlib.
 - `m.tools`: `DesignTools`: every agent operation as plain methods on an OM; no MCP library.
-  HOT (969 lines).
+  HOT.
 - `m.detector_tools`: `DesignTools` mixin: get, set and remove the detector.
 - `m.server`: publishes `DesignTools` over MCP (`build_server`, `main` = `raycrafter-mcp`).
 - `m.link`: localhost HTTP link (`LinkServer` in the window, `LinkClient` in MCP/Bench), port and
@@ -31,6 +32,10 @@ OM method first (bench.md) -> `DesignTools` method (docstring = what the agent s
 name to `READ_ONLY_TOOL_NAMES` or `EDITING_TOOL_NAMES` in `m.tools` (editing ones make the
 window redraw; `m.server` publishes `TOOL_NAMES`) -> `Bench` method in `api` or a mixin ->
 tests in `test_mcp_tools` and `test_api`. Rules stay in `c`; never re-check them here.
+New element or fld property: also `_element_properties` / `_field_properties` +
+`_FIELD_PROPERTY_NAMES` (`m.tools`) and `ElementInfo` / `FieldInfo` filled by `_element_info` /
+`_field_info` (`api`). New plot: `PLOT_KINDS` (report3d.md); tests draw every kind, so one that
+needs something on the bench must be set up in them.
 
 ## Rules and pitfalls
 - No undo for agents/scripts (Rob's choice). File access unrestricted.

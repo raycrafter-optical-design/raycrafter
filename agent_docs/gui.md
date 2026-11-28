@@ -2,29 +2,34 @@
 
 ## Scope
 `g.*`, `raycrafter.palette` (colours shared with the report), `raycrafter.__main__`.
-Tests: unit `test_scaled_slider` `test_compile_notice` `test_view_3d`; all of `tests/test_integration/gui/` (fixtures in its `conftest.py`,
-shared helpers `helpers.py`, one file per area: placing, gaps, assemblies, fields, lens_browser,
-side_view, files, undo, report_3d, window, apertures, detector). A new GUI test goes in its area's file.
+Tests: unit `test_scaled_slider` `test_compile_notice` `test_view_3d`; all of
+`tests/test_integration/gui/` (fixtures in its `conftest.py`, shared helpers `helpers.py`, one
+file per area: placing, gaps, assemblies, fields, lens_browser, side_view, files, undo,
+report_3d, window, apertures, detector). A new GUI test goes in its area's file.
 
 ## Layout of the window (MW)
 - Left: `ToolPalette` (`g.tool_palette`; `Tool` enum). Top: `ContextBar` (`g.context_bar`;
   per-tool pages + "Lock focus"; on macOS drawn in the title bar).
-- Top 2/5: SV. Bottom 3/5: three tab widgets: spot/through-focus, MTF/ray fan, and
+- Top 2/5: SV. Bottom 3/5: three tab widgets: spot/through-focus/detector, MTF/ray fan, and
   `MW.bottom_right` (a stack: field curvature/distortion tabs, or the active tool's panel:
   `LensBrowser` or `FieldEditor`; switched by `MW.show_in_bottom_right`).
-- Status bar: readouts (`MW.update_readouts`). SV corner: trace and draw times in ms.
+- Status bar: readouts (`MW.update_readouts`). SV bottom-right: trace and draw times in ms.
 - MW delegates menus and tools to helper objects that "carry out X on the window's model":
   `ToolActions`, `FileActions`, `GapOptimiser`, `LensReplacer`, `ReportActions`, `AgentLink`.
 
 ## Map (one line each; details in module docstrings)
-- `main_window`: MW; menus; lens and gap menus; update path; undo recording. HOT (929 lines).
-- `side_view`: SV: draws lenses, rays, SP, IP; drags; ghost placement; gap labels; `is_dragging`.
-  Edits OM directly while dragging, then emits `changed`. HOT (984 lines).
+- `main_window`: MW; menus (`build_element_menu` `build_gap_menu` `build_detector_menu`);
+  update path (`recompute_and_redraw` `update_slow_plots`); undo (`record_undo_step`). HOT.
+- `side_view`: SV: draws elements, rays, SP, IP (`update_view`, `fit_to_design`); drags
+  (`on_element_dragged`); ghost placement (`start_placement`, `move_ghost`); clicks and hover
+  (`on_scene_clicked`, `on_hover`); `is_dragging`. Edits OM directly while dragging, then emits
+  `changed`. HOT.
 - `lens_shapes`: shapes of lenses and apertures (`shape_for`), drag handle
   (`ElementGraphics`); `Placement` ghost.
 - `tag_labels`: the SV's rounded tags: element name tag, and plane captions (source, object,
   image) that stop at the plot edge (`PlaneLabel`).
-- `detector_graphics`: the detector on the SV (`SideDetector`: bar, hover, select, placing).
+- `detector_graphics`: the detector on the SV (`SideDetector`: bar, hover, select,
+  `start_placement`).
 - `detector_panel`: the Detector tab: light over the active area, fraction per fld.
 - `detector_settings`: the context bar's shape, size and Remove for a selected detector.
 - `ray_curves`: width, colour and antialiasing of the SV's rays.
@@ -34,15 +39,19 @@ side_view, files, undo, report_3d, window, apertures, detector). A new GUI test 
   settings; emits `fields_changed` and `drag_finished`; `is_dragging` (part of
   `MW.is_dragging`).
 - `lens_browser`: catalogue search tree + filters (`LensFilterControls` live in the context bar).
-- `tool_palette` `tool_actions` `tool_icons` `context_bar`: tools, what they do, their icons;
-  settings of a selected paraxial lens or aperture (`aperture_slider`).
+- `tool_palette` (`Tool`, `TOOL_DETAILS`) `tool_actions` (`ToolActions.choose_tool`,
+  `on_element_selected`) `tool_icons` `context_bar` (`ContextBar`): tools, what they do, their
+  icons; settings of a selected paraxial lens or aperture (`aperture_slider`).
 - `file_actions`: File menu. `lens_replacement`: replace actions. `gap_optimiser`: collimate/focus
   dialogs. `report_actions`: live report. `view_3d`: 3D window (draws `c.scene`).
 - `bench_viewer`: read-only list of lenses/flds with API indices.
 - `agent_link`: window end of the agent link (server is `m.link`); runs agent and connected
   Bench calls on the window's OM, on the Qt thread (scripting.md).
 - Widgets: `range_slider` `scaled_slider` (`ScaledSlider`, `CentredSlider`) `aperture_slider`
-  `hue_strip` `current_first_combo` `axis_glyph` `undo_keys`.
+  `hue_strip` `axis_glyph` `undo_keys`.
+- `current_first_combo`: `CurrentFirstComboBox`, a drop-down that opens with the current choice
+  on top; read and set it by data. Required in the context bar (CLAUDE.md "GUI conventions");
+  the user part, detector shape and coating boxes do not follow this yet.
 - `style`: style sheet, app icon, `style_plot`, `force_light_colour_scheme`. `app`: `main()`.
   `about_dialog`, `compile_notice` (tells the user numba is compiling).
 
@@ -56,8 +65,8 @@ side_view, files, undo, report_3d, window, apertures, detector). A new GUI test 
 3. While `MW.is_dragging()`: no SV refit, no f-number (last value kept), no undo record; slow
    plots faded (`STALE_PLOT_OPACITY`).
 4. Slow path, `MW.update_slow_plots` after `SLOW_PLOT_DELAY_MS` (120) or on release: SV rays
-   antialiased, live report,
-   3D view, MTF or ray fan (whichever tab shows), field curvature or distortion (only if shown).
+   antialiased, live report, 3D view, MTF or ray fan (whichever tab shows), field curvature or
+   distortion (only if shown).
 
 ## How to add
 - An analysis plot: panel class in `analysis_panels`; slow path unless the user watches it

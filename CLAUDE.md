@@ -9,7 +9,7 @@ little or no AI. If something would confuse a careful human reader, it is wrong.
 # Architecture rules
 
 - **`raycrafter.core` never imports Qt.** It holds the optical model and the analyses. The GUI,
-  the HTML report, scripts and (later) an MCP server for AI agents all use the same core API.
+  the HTML report, scripts and the MCP server for AI agents all use the same core API.
 - **Model/view.** The GUI (`raycrafter.gui`) displays the core model and turns user actions into
   calls on it. It holds no optical state of its own beyond what it needs to draw.
 - **Object-oriented, modular.** One clear responsibility per module. Subpackages must be usable
@@ -42,6 +42,8 @@ raycrafter/
   lenscatalog/   lens catalogues (JSON data plus loaders)
   report/        HTML report (matplotlib figures)
   gui/           PyQt6 + pyqtgraph application
+  mcp_server/    tools for AI agents (MCP), and the link to the open window
+  api.py         the Python scripting interface, ``Bench`` (with the ``*_methods.py`` mixins)
   palette.py     colours shared by the GUI and the report
 ```
 

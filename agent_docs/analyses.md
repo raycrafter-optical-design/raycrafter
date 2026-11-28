@@ -7,7 +7,8 @@ Tests: unit `test_physics` `test_fast_trace` `test_distortion`; gui `test_report
 
 ## Map
 - `c.analysis`: result dataclasses (`SpotResult` `RayPaths` `SystemSummary` `FNumberResult`
-  `DetectorLight` `FastTrace` `ThroughFocusResult` `RayFanResult` `MtfResult` `FieldCurvatureResult`) and
+  `DetectorLight` `FastTrace` `ThroughFocusResult` `RayFanResult` `MtfResult`
+  `FieldCurvatureResult`) and
   functions of an OS: `trace_fast` (fast path: every fld's spot + SV rays
   (`OS.rays_per_field` of them) + summary and open-aperture sizes in one trace; with a ray
   count, each fld's light at the detector too), `compute_detector`, `compute_through_focus`,
@@ -17,8 +18,8 @@ Tests: unit `test_physics` `test_fast_trace` `test_distortion`; gui `test_report
   object, or distortion against height); traced by RaCr.
 
 ## Selected fld vs all flds
-Spot, SV and detector: every fld. Through-focus, MTF, ray fan, field curvature, f-number, autofocus:
-the selected fld (`OS.selected_field`).
+Spot, SV and detector: every fld. Through-focus, MTF, ray fan, field curvature, f-number,
+autofocus: the selected fld (`OS.selected_field`).
 
 ## How to add an analysis
 1. Result dataclass + `compute_x(state)` in `c.analysis` (or a new `c.<name>` if large, like
@@ -32,6 +33,9 @@ the selected fld (`OS.selected_field`).
   position + slope * offset instead of re-tracing (through-focus, autofocus).
 - A fraction of the light needs equal-area pupil sampling (`c.detector.pupil_points`); the
   hexapolar spot rings overweight the pupil's edge.
+- The spot diagram centres each fld on its own centroid (`SpotResult.x`/`y`;
+  `spot_view_half_width_um`); true positions are `position_x`/`position_y` (the detector plot
+  draws true positions).
 - Use only transmitted rays; no light -> empty/NaN result with `has_light` False, never a crash.
 - f-number needs an extra trace: never on the fast path during a drag.
 - OL's wavefront quantities (OPD, MTF) are wrong off axis for ideal (paraxial) lenses (upstream

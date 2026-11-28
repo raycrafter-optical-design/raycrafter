@@ -45,19 +45,54 @@ file lists its own tests.
 | Task | Read |
 |---|---|
 | New bench edit (e.g. a new lock rule) | bench, then scripting (Bench/MCP wrappers), gui (menu/tool) |
+| New bench component or design setting | the checklist below, then bench, files, gui, scripting, report3d |
 | New analysis or metric | analyses, optics, then gui (panel), report3d (figure), scripting |
-| New field property | optics, bench (OS), files (format version), gui (field editor) |
+| New field property | the checklist below, then optics, bench, files, gui, scripting, report3d |
 | GUI-only change | gui |
 | New MCP tool / Bench method | scripting, plus the topic that owns the logic |
 | File format change | files, bench |
 | Release / OL upgrade | dev |
 
+## Checklist: adding something to a design
+
+For a new OS field, bench component or field property, go through every step; grep the names.
+What is left unsupported and matters gets a `known problem` issue (CLAUDE.md).
+
+1. State (bench.md): the field or dataclass in `c.state`; `state_from_dict` (a nested dataclass
+   or enum needs code there; `state_to_dict` needs none); `OS.modified_since_import` (leave out
+   what changes no optics). Undo needs nothing (`UndoHistory` copies the whole OS).
+2. Rules: a function in a `c.<topic>` module; a one-line OM wrapper.
+3. Project file (files.md): `DESIGN_KEYS`, `_design_to_dict`, `_design_from_dict`; an element
+   also `element_to_dict` / `element_from_dict` (shared with `c.user_parts`); bump
+   `FORMAT_VERSION` and add `_upgrade_from_version_N` to `_UPGRADES`.
+4. ZMX: `c.optic_builder.save_zmx` and `c.zmx_import.load_zmx`.
+5. Optics and analyses: `build_optic`, `launch_rays`, `trace_fast`; time the fast path.
+6. Window (gui.md): `Tool`, `TOOL_DETAILS`, `tool_icons`, `ToolActions.choose_tool`, a
+   `ContextBar` page; `SideView.update_view`, `axis_ranges`; `MW.is_dragging`,
+   `recompute_and_redraw` / `update_slow_plots`, `show_new_design` (after undo, open);
+   `BenchViewer`.
+7. Scripts and agents (scripting.md): `get_design`, `_element_properties` or
+   `_field_properties` + `_FIELD_PROPERTY_NAMES`; the tool name lists; a `Bench` mixin;
+   `ElementInfo` / `FieldInfo` via `_element_info` / `_field_info`.
+8. Report and 3D (report3d.md): `draw_ray_diagram`, `build_report_html` + `EXPLANATIONS`,
+   `build_scene` (a new object kind: `g.view_3d.LINE_WIDTH_PX`); a new plot: `PLOT_KINDS`,
+   `draw_named_plot`, the `get_plot` docstring in `m.server`.
+
+Assumptions to check:
+- Is every element a lens? `OS.elements` vs `OS.lenses` / `isinstance(e, PlacedLens)`;
+  `first_lens_z` vs `first_surface_z`; `surface_range` (an element may have no surface).
+- Front-of-bench rules: `source_plane_problem`, `keep_source_gap`, `free_front_z`, used by
+  `c.moving` `c.assemblies` `c.plossl` `c.replacement`.
+- Beams or object points (`OS.has_finite_object`)? One fld or all? Colours only through
+  `field_colours` (never `field.colour`).
+
 ## Shared conventions (the contract between topics)
 
 - Lengths mm; z along the optical axis from the start of the axis; light travels to +z; y up.
 - Angles degrees; vergence dioptres (1/m, + converging); wavelengths nm (OL wants um).
-- Lenses numbered from 0 left to right; flds from 0 in creation order; gaps by the index of
-  the lens in front (SP gap: `c.gaps.SOURCE_GAP_INDEX`).
+- Elements (lenses and apertures together, `OS.elements`) numbered from 0 left to right; flds
+  from 0 in creation order; gaps by the index of the element in front (SP gap:
+  `c.gaps.SOURCE_GAP_INDEX`).
 - All editing rules are functions of an OS in a `c.<topic>` module; OM methods are one-line
   wrappers (CLAUDE.md "The model is a thin front"). A refused edit raises `ValueError` with a
   user-readable reason; front ends show it.
@@ -81,6 +116,8 @@ before parallel work starts.
 
 - Maps are routing, not documentation: one line per module. Module docstrings hold the detail;
   never copy them here.
+- Point to code by module, class or function name, which can be grepped. No line numbers or
+  line counts: they go stale. Renaming or removing a named function -> grep `agent_docs/`.
 - Update the topic file in the same commit as the code: map, rules, and a log entry if a
   decision was made. New module -> add it to exactly one topic table above and that topic's map;
   `tests/test_unit/test_agent_docs.py` fails until you do.

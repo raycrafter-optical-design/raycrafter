@@ -1,11 +1,12 @@
 # bench: the bench state and every edit to it
 
 ## Scope
-`c.__init__` (exports OM) `c.state` `c.model` `c.placement` `c.apertures` `c.detector` `c.moving` `c.gaps`
-`c.assemblies` `c.plossl` `c.replacement` `c.gap_optimisation` `c.history` `c.examples`.
+`c.__init__` (exports OM) `c.state` `c.model` `c.placement` `c.apertures` `c.detector`
+`c.moving` `c.gaps` `c.assemblies` `c.plossl` `c.replacement` `c.gap_optimisation` `c.history` `c.examples`.
 Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane` `test_assemblies`
 `test_plossl` `test_lens_replacement` `test_gap_optimisation` `test_undo` `test_unsaved_changes`
-`test_apertures` `test_detector`; gui `test_placing` `test_gaps` `test_assemblies` `test_undo` `test_apertures` `test_detector`.
+`test_apertures` `test_detector`; gui `test_placing` `test_gaps` `test_assemblies` `test_undo`
+`test_apertures` `test_detector`.
 
 ## Map
 - `c.state`: data only. Elements: `PlacedLens` (prescription, z, flip, size) and
@@ -18,10 +19,13 @@ Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane
   one-line wrappers naming their `c.<topic>` function. HOT.
 - `c.placement`: make lenses; add/insert/delete elements; SP position; front-of-bench rules
   (`source_plane_problem`, `front_limits`, `keep_source_gap`, `FIRST_ELEMENT_MIN_Z`).
-- `c.apertures`: make/size apertures; the drawn size of an open one.
-- `c.detector`: the sensor on the IP (`OS.detector`, one at most): set, remove, place; the
-  equal-area pupil rays and what is on the active area. `c.analysis` traces them.
-- `c.moving`: drag an element with its block; swap neighbouring blocks; loose apertures.
+- `c.apertures`: `make_aperture`, `set_aperture_diameter`, `open_diameter_mm` (drawn size of
+  an open one).
+- `c.detector`: the sensor on the IP (`OS.detector`, one at most): `set_detector`,
+  `changed_detector`, `remove_detector`, `place_detector`; equal-area `pupil_points` and
+  `contains`. `c.analysis` traces them.
+- `c.moving`: `move_element` (drag an element with its block; swap neighbouring blocks; loose
+  apertures).
 - `c.gaps`: `AirGap`, `air_gaps`, `set_gap`, `set_gap_locked`, `block_indices`/`blocks`,
   `minimum_gap_mm` (uses surface sag), `MIN_IMAGE_GAP_MM`.
 - `c.assemblies`: make/split/flip asm; `flip_lens`.
@@ -44,8 +48,8 @@ Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane
 3. GUI: menu entry or tool (gui.md); show `ValueError` in the status bar.
 4. `DesignTools` method + `Bench` method or `*_methods` mixin (scripting.md).
 5. Unit test of the rule + a GUI test in the matching `tests/test_integration/gui/` file.
-6. New OS field: also project file (files.md: bump format if needed) and `state_to_dict`.
-   Undo needs nothing (snapshots).
+6. New OS field or component: README "Checklist: adding something to a design" (project file,
+   `state_from_dict`, window, scripts, report). Undo needs nothing (snapshots).
 
 ## Rules and pitfalls
 - `OS.elements` mixes lenses and apertures: index code works on elements; code that needs optics

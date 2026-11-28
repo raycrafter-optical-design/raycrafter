@@ -48,16 +48,16 @@ class GapMethods:
         def elements(self) -> list[ElementInfo]: ...
 
     def set_gap(self, element_index: int, gap_mm: float) -> ElementInfo:
-        """Set the air gap behind a lens and return that lens's snapshot.
+        """Set the air gap behind an element and return that element's snapshot.
 
-        The gap runs from the lens's back vertex to the next lens's front vertex, or to the
-        image plane behind the last lens. All later lenses and the image plane shift
+        The gap runs from the element's back vertex to the next element's front vertex, or to
+        the image plane behind the last one. All later elements and the image plane shift
         together, so no other gap changes.
 
         Raises
         ------
         ValueError
-            If there is no such lens, the gap is locked (always so inside an assembly), or
+            If there is no such element, the gap is locked (always so inside an assembly), or
             it is so small that the surfaces would overlap (the image plane needs at least
             1 mm).
 
@@ -76,11 +76,12 @@ class GapMethods:
         return self.elements[int(element_index)]
 
     def lock_gap(self, element_index: int, locked: bool = True) -> ElementInfo:
-        """Lock (or, with ``locked=False``, unlock) the gap behind a lens; return its snapshot.
+        """Lock (or, with ``locked=False``, unlock) the gap behind an element; return its
+        snapshot.
 
-        A locked gap keeps its length while the rest of the design is edited: lenses joined
+        A locked gap keeps its length while the rest of the design is edited: elements joined
         by locked gaps move together, and ``set_gap`` refuses to change it. Behind the last
-        lens it is the gap to the image plane, which then moves with the last lens and
+        element it is the gap to the image plane, which then moves with it and
         cannot be moved on its own (``set_image_z`` and ``autofocus`` refuse). The gap
         inside an assembly is always locked.
 
@@ -159,7 +160,7 @@ class GapMethods:
         flip_if_better: bool = False,
         measure_after_element_index: int | None = None,
     ) -> GapOptimisation:
-        """Find, and by default set, the gap behind a lens that best meets a goal.
+        """Find, and by default set, the gap behind an element that best meets a goal.
 
         Real rays of the selected field are traced, so aberrations and the beam's own width,
         angle, vergence and offset are allowed for. Gaps at which rays are clipped are never
@@ -169,7 +170,7 @@ class GapMethods:
         Parameters
         ----------
         element_index : int
-            The lens in front of the gap; -1 for the gap from the source plane. The gap must
+            The element in front of the gap; -1 for the gap from the source plane. The gap must
             be unlocked, and not the gap to the image plane (use ``autofocus`` for that).
         goal : str
             "collimate": the rays leaving the last lens (or the one given by

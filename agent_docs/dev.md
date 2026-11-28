@@ -9,7 +9,7 @@ CLAUDE.md (authoritative).
 - Mac: `export UV_PROJECT_ENVIRONMENT=~/uv_venvs/raycrafter_mac; uv sync --extra dev`. The venv
   lives outside Dropbox. Each git worktree needs its own venv (`~/uv_venvs/raycrafter_<name>`),
   else the editable install points at another checkout. Worktrees go outside Dropbox.
-- `uv run pytest` (~1 min, ~490 tests); `uv run pre-commit run --all-files` (ruff, ruff-format,
+- `uv run pytest` (a minute or two); `uv run pre-commit run --all-files` (ruff, ruff-format,
   lenient mypy, codespell, file hygiene).
 - Warnings are errors in tests (except OL's own DeprecationWarnings).
 
@@ -74,3 +74,9 @@ warnings-as-errors). CI only ran 3.12. Rob chose to drop rather than filter or r
 D: checks needing a Zemax licence -> issues labelled "Test in Zemax", each saying what to compare
 and how (e.g. #4, #5). Results can become reference tests.
 W: not every developer has Zemax; these checks back our Zemax-agreement claims.
+
+### 261128 agent_docs name code, with no line counts; a cross-topic checklist
+D: docs point to code by module, class or function name only. The README has a checklist for
+adding something to a design.
+W: Rob's choice: names can be grepped, counts went stale. Features that add to the OS cross
+nearly every topic, and their touch points had to be searched for each time.

@@ -20,9 +20,9 @@ changes.
 
 | File | Topic |
 |---|---|
-| `bench.md` | the bench state and every edit to it (placing, moving, gaps, assemblies, undo) |
+| `bench.md` | the bench state and every edit to it (placing, moving, gaps, assemblies, apertures, detector, undo) |
 | `optics.md` | building the Optiland system, launching and tracing rays, fields |
-| `analyses.md` | spot, through-focus, MTF, ray fan, field curvature, distortion |
+| `analyses.md` | spot, through-focus, MTF, ray fan, field curvature, distortion, light on the detector |
 | `catalog.md` | lens catalogues and user parts |
 | `files.md` | project files and Zemax import and export |
 | `gui.md` | the window |
@@ -36,7 +36,8 @@ significant decisions and why they were made. Every module belongs to exactly on
 (`tests/test_unit/test_agent_docs.py`) fails if a new module is not added to the notes.
 
 `agent_docs/README.md` is read first. It lists the topics, which ones to read for common tasks,
-the conventions all topics share (units, numbering), and the files most often changed.
+a checklist for changes that cross topics, the conventions all topics share (units, numbering),
+and the files most often changed.
 
 The notes are written tersely, with abbreviations defined in the README (e.g. `OM` for
 `OpticalModel`, dates as YYMMDD), because agents read them on every task. They are meant to be

@@ -6,12 +6,14 @@ Bench file methods are `raycrafter.design_files` (scripting.md); File menu is `g
 Tests: unit `test_project_file` `test_zmx_import`; gui `test_files`.
 
 ## Map
-- `c.project_file`: `.raycrafter` JSON (`raycrafter-project`, `FORMAT_VERSION` 6);
-  `save_project`/`load_project`, `project_to_dict`/`project_from_dict`, `lens_to_dict`;
-  `ProjectFileError`. Holds `imported_from` (the embedded ZMX + bench as imported).
+- `c.project_file`: `.raycrafter` JSON (`raycrafter-project`, `FORMAT_VERSION`);
+  `save_project`/`load_project`, `project_to_dict`/`project_from_dict` (`_design_to_dict`,
+  `_design_from_dict`, `DESIGN_KEYS`), `element_to_dict`/`element_from_dict`; old versions
+  upgraded step by step (`_upgrade_from_version_N` in `_UPGRADES`); `ProjectFileError`. Holds
+  `imported_from` (the embedded ZMX + bench as imported).
 - `c.zmx_import`: `load_zmx` -> `ZmxImport` (OS + notes). Sections: "what Optiland does not
   read" (OL workaround: SQAP, COMM, non-stop DIAM; see `optiland_fix.md`), lenses, catalogue
-  matching, apertures and rays, fields. 788 lines.
+  matching, apertures and rays, fields.
 
 ## Rules and pitfalls
 - New OS field -> save and load it here; bump `FORMAT_VERSION` if old readers would misread;
@@ -19,7 +21,8 @@ Tests: unit `test_project_file` `test_zmx_import`; gui `test_files`.
 - ZMX import is lossy and reports every simplification as a note; it refuses aspheres, conics,
   mirrors and tilts. ZMX files carry no detector.
 - After Import ZMX the design counts as saved. "Lock focus" is not stored in files.
-- Known gaps parked as issues (#11, #12, #24, #10).
+- Known gaps parked as issues (#10, #11, #12, #24; air apertures not imported #22; detector
+  not in ZMX #105).
 
 ## Log
 ### 261124 Loading ZMX matches lenses against the catalogue (#8)

@@ -5,9 +5,9 @@ values (numbers, strings, lists) so that it can be sent as JSON, and raises ``Va
 a message the agent can act on when a request makes no sense. This module does not import the
 MCP library or Qt, so the same tools can later be pointed at the model inside a running GUI.
 
-Conventions: lens and field indices start at 0 and follow the order along the axis (lenses) or
-the order in ``get_design`` (fields); distances are in mm, angles in degrees, vergence in
-dioptres (1/m), wavelengths in nm.
+Conventions: element and field indices start at 0 and follow the order along the axis
+(elements: lenses and apertures) or the order in ``get_design`` (fields); distances are in mm,
+angles in degrees, vergence in dioptres (1/m), wavelengths in nm.
 """
 
 from __future__ import annotations
@@ -480,9 +480,9 @@ class DesignTools(DetectorTools):
         return {**self.get_design(), "moved_element_index": moved_element_index}
 
     def set_gap(self, element_index: int, gap_mm: float) -> dict:
-        """Set the air gap behind a lens: back vertex to the next front vertex.
+        """Set the air gap behind an element: back vertex to the next front vertex.
 
-        Behind the last lens it is the distance to the image plane. All later lenses and the
+        Behind the last element it is the distance to the image plane. All later elements and the
         image plane shift together, so no other gap changes. A locked gap (always so inside an
         assembly) cannot be set, and surfaces may not overlap.
         """
@@ -491,11 +491,11 @@ class DesignTools(DetectorTools):
         return self.get_design()
 
     def lock_gap(self, element_index: int, locked: bool = True) -> dict:
-        """Lock (or, with ``locked=False``, unlock) the air gap behind a lens.
+        """Lock (or, with ``locked=False``, unlock) the air gap behind an element.
 
-        A locked gap keeps its length: lenses joined by locked gaps move together, and
-        ``set_gap`` refuses to change it. Behind the last lens it is the gap to the image
-        plane, which then moves with the last lens and cannot be autofocused or moved on its
+        A locked gap keeps its length: elements joined by locked gaps move together, and
+        ``set_gap`` refuses to change it. Behind the last element it is the gap to the image
+        plane, which then moves with the last element and cannot be autofocused or moved on its
         own. The gaps inside an assembly are always locked.
         """
         self._check_element_index(element_index)
@@ -556,8 +556,8 @@ class DesignTools(DetectorTools):
         """Turn one lens into a Plossl pair: two copies of it facing each other, 1 mm apart.
 
         The pair is centred on the optical centre of the original lens and becomes an
-        assembly, "Plossl pair", at lens indices ``element_index`` and ``element_index + 1``; later
-        lenses' indices go up by one. The lens must be a real (not paraxial), positive lens
+        assembly, "Plossl pair", at element indices ``element_index`` and ``element_index + 1``;
+        later elements' indices go up by one. The lens must be a real (not paraxial), positive lens
         in no assembly, with room for the pair. A locked gap either side keeps its length.
         """
         self._check_element_index(element_index)
@@ -567,7 +567,7 @@ class DesignTools(DetectorTools):
     def make_assembly(
         self, first_element_index: int, last_element_index: int, name: str | None = None
     ) -> dict:
-        """Group a run of neighbouring lenses into an assembly that moves and flips as one.
+        """Group a run of neighbouring elements into an assembly that moves and flips as one.
 
         The gaps between them are locked (their spacing is kept as it is now). Assemblies
         wholly inside the run are absorbed. The result includes ``assembly``, the new id.
@@ -586,7 +586,7 @@ class DesignTools(DetectorTools):
     def flip_assembly(self, element_index: int) -> dict:
         """Turn this lens's assembly round: its lenses in reverse order, each one flipped.
 
-        It stays in the same stretch of the axis. Lens indices inside it are reversed.
+        It stays in the same stretch of the axis. Element indices inside it are reversed.
         """
         self._check_element_index(element_index)
         if self.model.state.elements[element_index].assembly_id is None:
@@ -813,7 +813,7 @@ class DesignTools(DetectorTools):
         flip_if_better: bool = False,
         measure_after_element_index: int | None = None,
     ) -> dict:
-        """Find (and by default set) the gap behind a lens that best meets a goal.
+        """Find (and by default set) the gap behind an element that best meets a goal.
 
         ``goal`` is "collimate" (the rays leaving the last lens, or the lens given by
         ``measure_after_element_index``, are parallel; merit is their RMS angle in µrad; later

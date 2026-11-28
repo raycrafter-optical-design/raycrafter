@@ -543,11 +543,11 @@ class MainWindow(QMainWindow):
         return menu
 
     def show_gap_menu(self, element_index: int, global_position: QPoint) -> None:
-        """Pop up the actions for the gap behind one lens at the pointer."""
+        """Pop up the actions for the gap behind one element at the pointer."""
         self.build_gap_menu(element_index).exec(global_position)
 
     def build_gap_menu(self, element_index: int) -> QMenu:
-        """The context menu for the gap behind one lens: Lock or Unlock gap, and optimise it.
+        """The context menu for the gap behind one element: Lock or Unlock gap, and optimise it.
 
         ``element_index`` is SOURCE_GAP_INDEX for the gap from the source plane to the first lens.
 
@@ -574,7 +574,7 @@ class MainWindow(QMainWindow):
         return menu
 
     def set_gap_locked(self, element_index: int, locked: bool) -> None:
-        """Lock or unlock the gap behind a lens, or say why that is not allowed."""
+        """Lock or unlock the gap behind an element, or say why that is not allowed."""
         try:
             if element_index == SOURCE_GAP_INDEX:
                 self.model.set_source_gap_locked(locked)
