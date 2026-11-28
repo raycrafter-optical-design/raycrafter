@@ -115,7 +115,8 @@ raycrafter/
   `optiland_fix.md` even when there is no new release.
 - When it is time for a new release, you will first conduct an adversarial code review of
   work down between now and the last release. The main tasks of the review will be to find
-  bugs that may have been introduced. However, you should also verify that the changes made
+  bugs that may have been introduced and check that there are no mistakes in the optical
+  principles underlying the work. You should also verify that the changes made
   are in keeping with the design plan of the software. Once any fixes have been applied
   after the review ends, it is OK to increment the version and deploy the new release.
 - Versions come from git tags via setuptools-scm, using semantic versioning. Pushing a
