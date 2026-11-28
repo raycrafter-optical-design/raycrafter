@@ -180,6 +180,9 @@ def replace_lenses(
     locked_after = state.image_gap_locked if run_is_last else old_run[-1].locked_to_next
 
     new_run = copy.deepcopy(new_lenses)
+    was_stop = any(lens.is_stop for lens in old_run)
+    for position, lens in enumerate(new_run):
+        lens.is_stop = was_stop and position == 0  # the role passes to what takes its place
     new_length = new_run[-1].back_z - new_run[0].z
     if locked_before:
         front_z = old_run[0].z

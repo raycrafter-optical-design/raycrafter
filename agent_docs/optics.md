@@ -1,21 +1,25 @@
 # optics: building the OL system, launching and tracing rays, fields
 
 ## Scope
-`c.optic_builder` `c.ray_launch` `c.fields` `c.field_colours` `c.prescription`.
+`c.optic_builder` `c.ray_launch` `c.aiming` `c.fields` `c.field_colours` `c.prescription`.
 Tests: unit `test_physics` (ACT508-200-A BFL etc.; must always pass) `test_fast_trace`
-`test_fields` `test_field_colours` `test_finite_object` `test_paraxial_lens` `test_prescription`.
+`test_stop` `test_fields` `test_field_colours` `test_finite_object` `test_paraxial_lens` `test_prescription`.
 
 ## Map
 - `c.prescription`: `LensSurface`; surfaces of one catalogue lens; `surface_sag`,
   `flipped_prescription`, `lens_thickness`, `prescription_from_zmx_text`. No OL objects.
 - `c.optic_builder`: OS -> OL `Optic` (`build_optic`), rebuilt on every update; `glass` (cached,
   shared by every build); clear apertures on every lens surface; a set iris is a flat surface,
-  an open one has none; the stop is the first lens surface; `build_optic_for_beam` /
+  an open one has none; the OL stop is the first lens surface, or the element the flds fill
+  (`filled_stop`); `build_optic_for_beam` /
   `build_optic_for_object` (OL's own object + entrance pupil, for MTF and ZMX export);
   `save_zmx`.
 - `c.ray_launch`: each fld's rays made in numpy (`launch_beam`, `launch_from_point`,
   `pupil_points`), joined and traced in one call (`trace_rays`, via `optic.surfaces.trace`);
   `beam_at_first_lens` carries a beam from SP to the first lens (MTF, ZMX export).
+  `launch_fields` is the entry point: when the flds fill the stop it aims them together
+  (`_Aim`; `unaimable_fields`).
+- `c.aiming`: `aim`, the vectorised Newton/Broyden solver for real ray aiming (no optics).
 - `c.fields`: the two kinds of fld (`BeamField` = object at infinity, `ObjectPoint` = finite
   object on SP); switching a design between them; `field_height_mm`, `chief_ray_angle_deg`;
   `set_rays_per_field` (rays drawn per fld, `OS.rays_per_field`; limits in `c.state`).
@@ -27,6 +31,8 @@ Tests: unit `test_physics` (ACT508-200-A BFL etc.; must always pass) `test_fast_
 - A design's flds are all beams or all object points, never mixed. With object points SP is the
   object plane.
 - Each fld is traced at its own wavelength (nm in RaCr, um to OL).
+- Launch several flds with one `launch_fields` call: aiming them one by one costs a set of
+  traces each. Nothing should assume a ray starts where the fld describes it.
 - Blocked rays (outside a lens's clear aperture) get zero intensity; analyses drop them
   (`c.analysis.transmitted`). No light -> say so, never crash or show NaN as a number.
 - OL's object, pupil and field angles are system-wide, so RaCr launches its own rays; only MTF
@@ -87,3 +93,9 @@ under custom. Ruled colours go in order of first appearance. Old files with a ha
 open as custom. ZMX with several angles -> angle rule, one angle -> wavelength. Rob agreed.
 W: colours follow values as they change; first-appearance order keeps them still during a drag.
 Colouring a one-angle ZMX by angle would make all its fields alike (departs from the issue).
+
+### 261128 Fields fill the stop by aiming every ray (#83)
+D: the stop is a role on one aperture or lens; a design-wide setting makes every fld fill it,
+chief ray through its centre. Every ray is aimed (real ray aiming). Rob's choice: if that is
+too slow, skip aiming while components move and aim afterwards.
+W: with the setting off nothing changes; a typed beam width is physical (a laser, a scan).

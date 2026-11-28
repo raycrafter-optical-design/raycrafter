@@ -77,6 +77,7 @@ def make_plossl(state: OpticalState, element_index: int) -> None:
     optical_centre_z = 0.5 * (planes[0] + planes[1])
 
     left, right = copy.deepcopy(original), copy.deepcopy(original)
+    right.is_stop = False  # if the lens was the stop, the first of the pair now is
     face_as_plossl(left, right)
     # The pair is mirror symmetric, so its own optical centre is midway between its ends.
     shift = optical_centre_z - 0.5 * (left.z + right.back_z)

@@ -2,10 +2,10 @@
 
 ## Scope
 `c.__init__` (exports OM) `c.state` `c.model` `c.placement` `c.apertures` `c.detector`
-`c.moving` `c.gaps` `c.assemblies` `c.plossl` `c.replacement` `c.gap_optimisation` `c.history` `c.examples`.
+`c.stop` `c.moving` `c.gaps` `c.assemblies` `c.plossl` `c.replacement` `c.gap_optimisation` `c.history` `c.examples`.
 Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane` `test_assemblies`
 `test_plossl` `test_lens_replacement` `test_gap_optimisation` `test_undo` `test_unsaved_changes`
-`test_apertures` `test_detector`; gui `test_placing` `test_gaps` `test_assemblies` `test_undo`
+`test_apertures` `test_detector` `test_stop`; gui `test_placing` `test_gaps` `test_assemblies` `test_undo`
 `test_apertures` `test_detector`.
 
 ## Map
@@ -24,6 +24,8 @@ Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane
 - `c.detector`: the sensor on the IP (`OS.detector`, one at most): `set_detector`,
   `changed_detector`, `remove_detector`, `place_detector`; equal-area `pupil_points` and
   `contains`. `c.analysis` traces them.
+- `c.stop`: which element is the aperture stop (`is_stop`, one at most) and whether the flds
+  fill it (`OS.fields_fill_stop`): `set_stop`, `set_fields_fill_stop`, `filled_stop`.
 - `c.moving`: `move_element` (drag an element with its block; swap neighbouring blocks; loose
   apertures).
 - `c.gaps`: `AirGap`, `air_gaps`, `set_gap`, `set_gap_locked`, `block_indices`/`blocks`,
@@ -60,6 +62,7 @@ Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane
 - Every edit that can move the first lens or put something in front of the SP checks
   `placement.source_plane_problem` (on a copy first) and refuses.
 - The detector is not an element: it lives on the IP, blocks nothing and is not in OL or ZMX.
+- A stop aperture is never open. Replacing the stop lens passes the role on.
 - An open aperture has no OL surface (`surface_count` 0), so it cannot change a result.
 - A block of apertures alone is "loose": lenses never swap with or push it (`c.moving`).
 - Elements never overlap. A lens block dragged past the centre of a neighbouring block -> swap.

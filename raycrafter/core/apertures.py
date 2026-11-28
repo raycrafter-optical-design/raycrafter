@@ -54,12 +54,17 @@ def set_aperture_diameter(
     IndexError
         If there is no such element.
     ValueError
-        If the element is not an aperture, or as ``check_diameter``. Nothing is changed then.
+        If the element is not an aperture, it is the stop and would be opened, or as
+        ``check_diameter``. Nothing is changed then.
     """
     element = state.elements[element_index]
     if not isinstance(element, PlacedAperture):
         raise ValueError(f"Element {element_index} ({element.name}) is not an aperture")
     check_diameter(diameter_mm)
+    if element.is_stop and diameter_mm is None:
+        raise ValueError(
+            "This aperture is the stop, so it needs a diameter: choose another stop first"
+        )
     element.diameter_mm = diameter_mm
 
 

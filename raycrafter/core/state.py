@@ -66,6 +66,9 @@ class PlacedLens:
         lens).
     mount_type : str or None
         How the lens is mounted, e.g. ``"Unmounted"``; None if unknown.
+    is_stop : bool
+        True if the lens is the aperture stop (see ``raycrafter.core.stop``); at most one
+        element is.
     """
 
     part_number: str
@@ -79,6 +82,7 @@ class PlacedLens:
     paraxial_focal_length_mm: float | None = None
     vendor: str | None = None
     mount_type: str | None = None
+    is_stop: bool = False
 
     @property
     def is_paraxial(self) -> bool:
@@ -148,12 +152,15 @@ class PlacedAperture:
         As for ``PlacedLens``.
     locked_to_next : bool
         As for ``PlacedLens``.
+    is_stop : bool
+        As for ``PlacedLens``; an aperture that is the stop has a set diameter.
     """
 
     z: float
     diameter_mm: float | None = None
     assembly_id: int | None = None
     locked_to_next: bool = False
+    is_stop: bool = False
 
     @property
     def is_open(self) -> bool:
@@ -444,6 +451,10 @@ class OpticalState:
         How the fields are coloured (see ``raycrafter.core.field_colours``).
     detector : Detector or None
         The sensor on the image plane, if there is one (see ``raycrafter.core.detector``).
+    fields_fill_stop : bool
+        True if every field's rays are aimed to fill the aperture stop, rather than being
+        launched as the field describes them. Has no effect without a stop (see
+        ``raycrafter.core.stop``).
     """
 
     elements: list[AnyElement] = field(default_factory=list)
@@ -459,6 +470,7 @@ class OpticalState:
     rays_per_field: int = DEFAULT_RAYS_PER_FIELD
     colour_rule: ColourRule = ColourRule.WAVELENGTH
     detector: Detector | None = None
+    fields_fill_stop: bool = False
 
     @property
     def selected_field(self) -> AnyField:

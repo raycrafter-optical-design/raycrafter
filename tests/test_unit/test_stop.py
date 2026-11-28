@@ -1,0 +1,334 @@
+"""The aperture stop: choosing it, and fields that fill it (real ray aiming)."""
+
+import json
+
+import numpy as np
+import pytest
+
+from raycrafter.core import analysis
+from raycrafter.core.model import OpticalModel
+from raycrafter.core.optic_builder import build_optic
+from raycrafter.core.project_file import (
+    ProjectFileError,
+    load_project,
+    project_to_dict,
+    save_project,
+)
+from raycrafter.core.ray_launch import launch_rays, pupil_points, trace_rays, unaimable_fields
+from raycrafter.core.state import AXIS_START_Z, BeamField, ObjectPoint
+from raycrafter.core.stop import filled_stop, stop_index
+
+
+def bench(*elements, fields=None) -> OpticalModel:
+    """A bench holding the given elements: ("lens", z, f, diameter), ("iris", z, diameter) or
+    (part number, z)."""
+    model = OpticalModel()
+    while model.state.elements:
+        model.delete_element(0)
+    for kind, z, *values in elements:
+        if kind == "lens":
+            element = model.make_paraxial_lens(values[0], z, values[1])
+        elif kind == "iris":
+            element = model.make_aperture(z, values[0])
+        else:
+            element = model.make_lens(kind, z)
+        model.insert_element(element)
+    model.state.fields = fields or [BeamField(diameter_mm=10.0)]
+    model.state.image_z = model.state.elements[-1].back_z + 100.0
+    return model
+
+
+def fill(model: OpticalModel, element_index: int) -> None:
+    model.set_stop(element_index)
+    model.set_fields_fill_stop(True)
+
+
+def at_stop(model: OpticalModel, field_number: int = 0, rings: int = 4):
+    """Where a field's rays cross the stop (x, y in mm), the chief ray's first; also the
+    rays as launched, and the pupil points."""
+    stop = filled_stop(model.state)
+    optic = build_optic(model.state)
+    pupil_x, pupil_y = pupil_points("hexapolar", rings)
+    rays = launch_rays(model.state, model.state.fields[field_number], optic, pupil_x, pupil_y)
+    launched = {name: np.array(getattr(rays, name)) for name in "xyzLMNi"}
+    trace_rays(optic, rays)
+    x = np.asarray(optic.surfaces.x[stop.surface_index])
+    y = np.asarray(optic.surfaces.y[stop.surface_index])
+    return x, y, launched, (pupil_x, pupil_y)
+
+
+def at_source(model: OpticalModel, launched: dict) -> tuple[np.ndarray, np.ndarray]:
+    """Where launched beam rays cross the source plane."""
+    distance = model.state.source_z - AXIS_START_Z
+    return (
+        launched["x"] + distance * launched["L"] / launched["N"],
+        launched["y"] + distance * launched["M"] / launched["N"],
+    )
+
+
+def assert_fills_the_stop(model: OpticalModel, field_number: int = 0) -> None:
+    """The chief ray crosses the stop's centre, every ray crosses it at its pupil point times
+    the radius (so the marginal rays reach the edge)."""
+    radius = filled_stop(model.state).radius_mm
+    x, y, _launched, (pupil_x, pupil_y) = at_stop(model, field_number)
+    chief = np.flatnonzero((pupil_x == 0) & (pupil_y == 0))[0]
+    assert np.hypot(x[chief], y[chief]) < 1e-5
+    np.testing.assert_allclose(x, radius * pupil_x, atol=2e-5 + 2e-6 * radius)
+    np.testing.assert_allclose(y, radius * pupil_y, atol=2e-5 + 2e-6 * radius)
+    assert np.hypot(x, y).max() == pytest.approx(radius, rel=1e-4)
+
+
+# ------------------------------------------------------------------ physics
+
+
+@pytest.mark.parametrize("angle_deg", [0.0, 3.0])
+def test_a_stop_behind_a_paraxial_lens_sets_the_beam_as_paraxial_optics_says(angle_deg):
+    # A lens of f = 100 mm at the source plane, a 5 mm stop 50 mm behind it.
+    model = bench(("lens", 100.0, 100.0, 40.0), ("iris", 150.0, 5.0))
+    model.state.fields[0].angle_deg = angle_deg
+    fill(model, 1)
+    assert_fills_the_stop(model)
+
+    _x, _y, launched, (pupil_x, pupil_y) = at_stop(model)
+    source_x, source_y = at_source(model, launched)
+    chief = np.flatnonzero((pupil_x == 0) & (pupil_y == 0))[0]
+    # A ray at height h on the lens is at h (1 - d/f) + d tan(a) at the stop.
+    assert source_y[chief] == pytest.approx(-100.0 * np.tan(np.radians(angle_deg)), rel=1e-4)
+    assert np.ptp(source_y) == pytest.approx(10.0, rel=1e-4)
+    assert np.ptp(source_x) == pytest.approx(10.0, rel=1e-4)
+    # The beam keeps its angle.
+    np.testing.assert_allclose(
+        launched["M"] / launched["N"], np.tan(np.radians(angle_deg)), atol=1e-12
+    )
+
+
+def test_a_stop_in_front_of_the_lenses_swings_the_beam_about_its_centre():
+    model = bench(("iris", 60.0, 4.0), ("AC254-100-A", 100.0))
+    model.state.fields[0].angle_deg = 5.0
+    fill(model, 0)
+    assert_fills_the_stop(model)
+    _x, _y, launched, (pupil_x, pupil_y) = at_stop(model)
+    _source_x, source_y = at_source(model, launched)
+    chief = np.flatnonzero((pupil_x == 0) & (pupil_y == 0))[0]
+    assert source_y[chief] == pytest.approx(40.0 * np.tan(np.radians(5.0)), rel=1e-6)
+
+
+@pytest.mark.parametrize("stop_element", [0, 1])
+def test_a_real_lens_or_an_iris_behind_it_is_filled_at_every_field(stop_element):
+    model = bench(("AC254-100-A", 100.0), ("iris", 150.0, 6.0), ("AC254-050-A", 200.0))
+    model.state.fields = [BeamField(angle_deg=angle) for angle in (0.0, 2.0)]
+    model.state.fields[1].wavelength_nm = 800.0
+    if stop_element == 0:
+        model.state.elements[1].diameter_mm = None  # the iris out of the way
+    fill(model, stop_element)
+    for field_number in (0, 1):
+        assert_fills_the_stop(model, field_number)
+    assert unaimable_fields(model.state, build_optic(model.state)) == []
+    assert analysis.stop_clipped_by(model.state) is None
+
+
+def test_a_stop_far_wider_than_the_lenses_in_front_can_pass_is_reported_as_clipped():
+    # The last lens stands near the first one's focus, so filling it needs a huge beam.
+    model = bench(("AC254-100-A", 100.0), ("AC254-050-A", 200.0))
+    fill(model, 1)
+    assert analysis.stop_clipped_by(model.state) == 0
+    model.trace_fast()
+
+
+def test_a_converging_beam_keeps_its_vergence_about_the_chief_ray():
+    model = bench(("lens", 100.0, 100.0, 40.0), ("iris", 150.0, 5.0))
+    model.state.fields[0] = BeamField(vergence_dioptres=4.0, angle_deg=2.0)
+    fill(model, 1)
+    assert_fills_the_stop(model)
+    _x, _y, launched, (pupil_x, pupil_y) = at_stop(model)
+    source_x, source_y = at_source(model, launched)
+    chief = np.flatnonzero((pupil_x == 0) & (pupil_y == 0))[0]
+    slope_x, slope_y = launched["L"] / launched["N"], launched["M"] / launched["N"]
+    assert slope_y[chief] == pytest.approx(np.tan(np.radians(2.0)))
+    # Every ray heads for the point 250 mm along the chief ray: slope changes by -V x height.
+    np.testing.assert_allclose(slope_x, -0.004 * (source_x - source_x[chief]), atol=1e-9)
+    np.testing.assert_allclose(
+        slope_y - slope_y[chief], -0.004 * (source_y - source_y[chief]), atol=1e-9
+    )
+
+
+def test_an_object_points_cone_is_set_by_the_stop():
+    model = bench(("lens", 200.0, 100.0, 20.0), fields=[ObjectPoint(height_y_mm=3.0)])
+    model.state.source_gap_locked = False
+    model.state.source_z = 0.0
+    fill(model, 0)
+    assert_fills_the_stop(model)
+    _x, _y, launched, (pupil_x, pupil_y) = at_stop(model)
+    assert np.all(launched["y"] == 3.0)  # the point stays where it is
+    slope_y = launched["M"] / launched["N"]
+    chief = np.flatnonzero((pupil_x == 0) & (pupil_y == 0))[0]
+    assert slope_y[chief] == pytest.approx(-3.0 / 200.0, rel=1e-6)
+    top = np.flatnonzero((np.abs(pupil_x) < 1e-12) & np.isclose(pupil_y, 1.0))
+    if top.size:
+        assert slope_y[top[0]] == pytest.approx(7.0 / 200.0, rel=1e-5)
+
+
+def test_a_stop_the_source_is_imaged_onto_cannot_be_filled_and_changes_nothing():
+    # A collimated beam focuses on the stop: every ray crosses it at the same point.
+    model = bench(("lens", 100.0, 100.0, 40.0), ("iris", 200.0, 5.0))
+    unfilled = model.trace_fast().spot
+    fill(model, 1)
+    assert unaimable_fields(model.state, build_optic(model.state)) == [0]
+    filled = model.trace_fast().spot
+    np.testing.assert_allclose(filled.position_y, unfilled.position_y)
+
+
+def test_without_a_stop_or_with_the_setting_off_nothing_changes():
+    model = bench(("AC254-100-A", 100.0), ("iris", 150.0, 20.0))
+    model.state.fields[0].angle_deg = 2.0
+    plain = model.trace_fast()
+    plain_mtf = model.compute_mtf()
+    model.set_stop(1)
+    assert filled_stop(model.state) is None
+    with_stop = model.trace_fast()
+    np.testing.assert_array_equal(with_stop.spot.position_y, plain.spot.position_y)
+    np.testing.assert_array_equal(with_stop.paths[0].y, plain.paths[0].y)
+    np.testing.assert_array_equal(model.compute_mtf().tangential, plain_mtf.tangential)
+
+    model.set_stop(None)
+    with pytest.raises(ValueError, match="stop first"):
+        model.set_fields_fill_stop(True)
+
+
+def test_the_f_number_and_mtf_are_those_of_the_stop():
+    # An aperture just in front of the lens against a beam of the same width.
+    typed = bench(("AC254-100-A", 100.0))
+    typed.autofocus()
+    model = bench(("iris", 99.9, 10.0), ("AC254-100-A", 100.0), fields=[BeamField(diameter_mm=2.0)])
+    model.state.image_z = typed.state.image_z
+    fill(model, 0)
+    f_number = model.compute_f_number()
+    assert f_number.transmitted_beam_diameter == pytest.approx(10.0, rel=1e-4)
+    assert not f_number.beam_is_clipped
+    assert f_number.f_number == pytest.approx(typed.compute_f_number().f_number, rel=1e-3)
+    expected, result = typed.compute_mtf(), model.compute_mtf()
+    np.testing.assert_allclose(result.frequency, expected.frequency, rtol=1e-2)
+    np.testing.assert_allclose(result.tangential, expected.tangential, atol=0.02)
+
+
+def test_clipping_in_front_of_the_stop_is_reported():
+    model = bench(("lens", 100.0, 100.0, 4.0), ("iris", 150.0, 5.0))
+    assert analysis.stop_clipped_by(model.state) is None  # the setting is off
+    fill(model, 1)
+    assert analysis.stop_clipped_by(model.state) == 0  # 10 mm needed through a 4 mm lens
+    model.state.elements[1].diameter_mm = 1.5
+    assert analysis.stop_clipped_by(model.state) is None
+
+
+def test_rays_that_cannot_get_through_are_blocked_not_lost():
+    model = bench(("lens", 100.0, 100.0, 4.0), ("iris", 150.0, 5.0))
+    fill(model, 1)
+    spot = model.trace_fast().spot
+    assert 0 < spot.x.size < 127
+
+
+def test_a_closed_stop_passes_no_light_and_nothing_fails():
+    model = bench(("AC254-100-A", 100.0), ("iris", 150.0, 0.0))
+    fill(model, 1)
+    assert not model.trace_fast().spot.has_light
+    model.autofocus()
+    model.compute_mtf()
+    model.compute_ray_fan()
+    assert np.isnan(model.compute_f_number().f_number)
+
+
+def test_every_analysis_runs_with_filled_fields():
+    model = bench(("AC254-100-A", 100.0), ("iris", 150.0, 6.0))
+    model.state.fields[0].angle_deg = 1.0
+    model.set_detector(diameter_mm=20.0)
+    fill(model, 1)
+    model.autofocus()
+    fast = model.trace_fast(100)
+    assert fast.detector_light[0].fraction == 1.0
+    model.compute_through_focus(fast)
+    assert model.compute_mtf().tangential.size
+    assert np.isfinite(model.compute_ray_fan().tangential_error).all()
+    assert np.isfinite(model.compute_field_curvature().tangential_shift).all()
+    model.build_scene()
+
+    model.set_finite_object(True)
+    model.state.fields.append(ObjectPoint(height_y_mm=1.0))
+    model.autofocus()
+    assert model.compute_distortion().has_grid
+    assert model.compute_mtf().tangential.size
+
+
+def test_gap_optimisation_works_with_filled_fields():
+    model = bench(("iris", 60.0, 4.0), ("AC254-100-A", 100.0), ("AC254-050-A", 260.0))
+    fill(model, 0)
+    result = model.optimise_gap(1, "collimate")
+    assert result.merit_after < result.merit_before
+
+
+# ------------------------------------------------------------------ rules, files and undo
+
+
+def test_an_open_aperture_is_set_as_it_becomes_the_stop_and_stays_set():
+    model = bench(("AC254-100-A", 100.0), ("iris", 150.0, None))
+    open_mm = model.trace_fast().aperture_open_diameters_mm[1]
+    model.set_stop(1)
+    assert model.state.elements[1].diameter_mm == pytest.approx(open_mm, abs=0.01)
+    with pytest.raises(ValueError, match="stop"):
+        model.set_aperture_diameter(1, None)
+    model.set_aperture_diameter(1, 3.0)  # another size is fine
+    model.set_stop(0)  # another element takes over
+    model.set_aperture_diameter(1, None)
+    assert stop_index(model.state) == 0
+    assert [element.is_stop for element in model.state.elements] == [True, False]
+    with pytest.raises(IndexError):
+        model.set_stop(7)
+
+
+def test_the_stop_stays_with_its_element_and_passes_to_a_replacement():
+    model = bench(("iris", 60.0, 4.0), ("AC254-050-A", 100.0))
+    model.set_stop(1)
+    model.set_fields_fill_stop(True)
+    model.make_plossl(1)
+    assert [element.is_stop for element in model.state.elements] == [False, True, False]
+    model.replace_plossl_pair(1, "AC254-075-A")
+    assert [element.is_stop for element in model.state.elements] == [False, True, False]
+    model.delete_element(1)
+    assert stop_index(model.state) is None
+    assert filled_stop(model.state) is None  # no stop: launched as described
+    model.trace_fast()
+
+
+def test_the_stop_is_saved_undone_and_not_part_of_a_user_part(tmp_path):
+    model = bench(("AC254-100-A", 100.0), ("iris", 150.0, 5.0))
+    model.clear_undo_history()
+    fill(model, 1)
+    model.record_undo_step()
+    save_project(model.state, tmp_path / "design.raycrafter")
+    loaded = load_project(tmp_path / "design.raycrafter")
+    assert stop_index(loaded) == 1 and loaded.fields_fill_stop
+    model.undo()
+    assert stop_index(model.state) is None and not model.state.fields_fill_stop
+
+
+def test_older_projects_have_no_stop_and_two_stops_are_refused(tmp_path):
+    model = bench(("AC254-100-A", 100.0), ("iris", 150.0, 5.0))
+    data = project_to_dict(model.state)
+    del data["fields_fill_stop"]
+    for element in data["elements"]:
+        del element["is_stop"]
+    data["format_version"] = 6
+    path = tmp_path / "old.raycrafter"
+    path.write_text(json.dumps(data))
+    assert stop_index(load_project(path)) is None
+
+    data = project_to_dict(model.state)
+    for element in data["elements"]:
+        element["is_stop"] = True
+    path.write_text(json.dumps(data))
+    with pytest.raises(ProjectFileError, match="stops"):
+        load_project(path)
+    data["elements"][0]["is_stop"] = False
+    data["elements"][1]["diameter_mm"] = None
+    path.write_text(json.dumps(data))
+    with pytest.raises(ProjectFileError, match="open"):
+        load_project(path)

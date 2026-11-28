@@ -75,3 +75,7 @@ X: 261124 "Imported flds coloured by angle" (colours are no longer written into 
 ### 261128 Project format 6: the detector (#91)
 D: designs gain a `detector` key (null if none); older files open without one.
 W: one bump per issue (Rob). Older RayCrafter must refuse rather than silently drop it.
+
+### 261128 Project format 7: the aperture stop (#83)
+D: elements gain `is_stop`, designs `fields_fill_stop`; older files open with neither.
+W: one bump per issue (Rob).

@@ -24,6 +24,15 @@ its rays start there, in a cone about the chief ray (see ``launch_from_point``).
 
 ``beam_at_first_lens`` gives a beam described at the first lens instead, for the analyses
 that use Optiland's own object and pupil there.
+
+When the fields fill the aperture stop (``raycrafter.core.stop``), a ray's pupil point says
+instead where it crosses the stop: (px, py) times the stop's radius. The ray that does so is
+found by real ray aiming (``raycrafter.core.aiming``). A beam keeps its angle and vergence:
+the chief ray, aimed through the centre of the stop, gives its offset, and the vergence is
+about that ray. An object point keeps its position: its rays' directions are found. Rays
+that cannot be aimed (they miss a surface) count as blocked. A field that cannot be aimed at
+all, e.g. because the source is imaged onto the stop, is launched as described
+(``unaimable_fields``).
 """
 
 from __future__ import annotations
@@ -35,7 +44,18 @@ from optiland.distribution import create_distribution
 from optiland.optic import Optic
 from optiland.rays import RealRays
 
+from raycrafter.core import aiming
 from raycrafter.core.state import AXIS_START_Z, AnyField, BeamField, ObjectPoint, OpticalState
+from raycrafter.core.stop import STOP_FILL_FRACTION, FilledStop, filled_stop
+
+# A field is not aimed if filling the stop would need a beam wider than this at the source
+# plane, or rays from an object point steeper than this slope (dy/dz; 5 is 79 degrees).
+MAX_AIMED_BEAM_RADIUS_MM = 1000.0
+MAX_AIMED_SLOPE = 5.0
+BEAM_PROBE_STEP_MM = 1e-3  # finite difference steps of the aiming's two unknowns
+POINT_PROBE_STEP_SLOPE = 1e-5
+AIM_TOLERANCE = 1e-6  # of the stop's radius ...
+MIN_AIM_TOLERANCE_MM = 1e-7  # ... but no finer than this, e.g. for a closed aperture
 
 
 def pupil_points(distribution: str, ray_count: int) -> tuple[np.ndarray, np.ndarray]:
@@ -71,10 +91,63 @@ def launch_rays(
     pupil_x: np.ndarray,
     pupil_y: np.ndarray,
 ) -> RealRays:
-    """Optiland rays for one field of either kind (``launch_beam`` or ``launch_from_point``).
+    """Optiland rays for one field of either kind, as ``launch_fields`` launches them."""
+    return launch_fields(state, [light], optic, pupil_x, pupil_y)[0]
 
-    The parameters and result are those of the launcher used.
+
+def launch_fields(
+    state: OpticalState,
+    lights: list[AnyField],
+    optic: Optic,
+    pupil_x: np.ndarray,
+    pupil_y: np.ndarray,
+) -> list[RealRays]:
+    """Optiland rays for several fields of one kind, each with the same pupil points.
+
+    The fields fill the stop if the design says so (they are then aimed together, which is
+    far faster than one at a time); otherwise each is launched as it is described
+    (``launch_beam`` or ``launch_from_point``).
+
+    Parameters
+    ----------
+    state : OpticalState
+        The bench.
+    lights : list of BeamField, or list of ObjectPoint
+        The fields; they need not be those of the bench.
+    optic : optiland.optic.Optic
+        The system built from ``state``.
+    pupil_x, pupil_y : numpy.ndarray
+        Normalised pupil coordinates of the rays (see ``pupil_points``).
+
+    Returns
+    -------
+    list of optiland.rays.RealRays
+        One set for each field, in order.
     """
+    stop = filled_stop(state)
+    if stop is None:
+        return [_launch_as_described(state, light, optic, pupil_x, pupil_y) for light in lights]
+    return _Aim(state, lights, optic, stop).launch(pupil_x, pupil_y)
+
+
+def unaimable_fields(state: OpticalState, optic: Optic) -> list[int]:
+    """The numbers of the bench's fields that cannot fill the stop, and so are launched as
+    described. Empty if the fields are not asked to fill it."""
+    stop = filled_stop(state)
+    if stop is None:
+        return []
+    aim = _Aim(state, state.fields, optic, stop)
+    return [number for number, aimable in enumerate(aim.aimable) if not aimable]
+
+
+def _launch_as_described(
+    state: OpticalState,
+    light: AnyField,
+    optic: Optic,
+    pupil_x: np.ndarray,
+    pupil_y: np.ndarray,
+) -> RealRays:
+    """One field's rays as the field describes them, whatever the stop."""
     if isinstance(light, ObjectPoint):
         return launch_from_point(state, light, optic, pupil_x, pupil_y)
     return launch_beam(state, light, optic, pupil_x, pupil_y)
@@ -115,15 +188,31 @@ def launch_beam(
     slope_x = -vergence_per_mm * pupil_x * radius_mm
     slope_y = np.tan(np.radians(beam.angle_deg)) - vergence_per_mm * pupil_y * radius_mm
 
+    wavelengths_um = np.full(pupil_x.size, beam.wavelength_um)
+    return _rays_through_reference(
+        state, optic, x_at_reference, y_at_reference, slope_x, slope_y, wavelengths_um
+    )
+
+
+def _rays_through_reference(
+    state: OpticalState,
+    optic: Optic,
+    x_at_reference: np.ndarray,
+    y_at_reference: np.ndarray,
+    slope_x: np.ndarray,
+    slope_y: np.ndarray,
+    wavelengths_um: np.ndarray,
+) -> RealRays:
+    """Rays that cross the reference plane at the given points with the given slopes, starting
+    at the start of the axis."""
     # Step back along each ray to the start of the axis.
     distance_back_mm = state.beam_reference_z() - AXIS_START_Z
     start_x = x_at_reference - slope_x * distance_back_mm
     start_y = y_at_reference - slope_y * distance_back_mm
-    start_z = np.full(pupil_x.shape, _local_z(state, optic, AXIS_START_Z))
+    start_z = np.full(x_at_reference.shape, _local_z(state, optic, AXIS_START_Z))
 
     # Direction cosines: the slope vector (dx/dz, dy/dz, 1), normalised.
     length = np.sqrt(slope_x**2 + slope_y**2 + 1.0)
-    ray_count = pupil_x.size
     return RealRays(
         x=start_x,
         y=start_y,
@@ -131,8 +220,8 @@ def launch_beam(
         L=slope_x / length,
         M=slope_y / length,
         N=1.0 / length,
-        intensity=np.ones(ray_count),
-        wavelength=np.full(ray_count, beam.wavelength_um),
+        intensity=np.ones(x_at_reference.size),
+        wavelength=wavelengths_um,
     )
 
 
@@ -199,6 +288,141 @@ def launch_from_point(
         intensity=np.ones(ray_count),
         wavelength=np.full(ray_count, point.wavelength_um),
     )
+
+
+class _Aim:
+    """The aiming of some fields, of one kind, at the stop.
+
+    Each ray has two unknowns: for a beam, where it crosses the reference plane (x, y, mm);
+    for an object point, its slopes (dx/dz, dy/dz). Making one solves for the chief ray of
+    every field and for how a ray's place on the stop changes with its unknowns there.
+
+    Attributes
+    ----------
+    aimable : numpy.ndarray
+        Boolean for each field: False if it cannot fill the stop.
+    """
+
+    def __init__(
+        self, state: OpticalState, lights: list[AnyField], optic: Optic, stop: FilledStop
+    ) -> None:
+        self.state, self.lights, self.optic, self.stop = state, lights, optic, stop
+        self.beams = not isinstance(lights[0], ObjectPoint)
+        self.wavelengths_um = np.array([light.wavelength_um for light in lights])
+        self.step = BEAM_PROBE_STEP_MM if self.beams else POINT_PROBE_STEP_SLOPE
+        self.tolerance_mm = max(AIM_TOLERANCE * stop.radius_mm, MIN_AIM_TOLERANCE_MM)
+        fields = np.arange(len(lights))
+
+        # The chief rays: through the centre of the stop. Until a beam's centre is known, its
+        # vergence has nothing to act about, so every probe is a chief ray (``self.centres``
+        # is None).
+        self.centres: np.ndarray | None = None
+        start = self._first_guess()
+        centre = np.zeros((len(lights), 2))
+        slopes = aiming.jacobians(self._positions, start, fields, self.step)
+        self.chiefs, reached = aiming.aim(
+            self._positions, start, centre, slopes, fields, self.tolerance_mm, safe=0.0 * start
+        )
+        if self.beams:
+            self.centres = self.chiefs.copy()
+
+        # How a ray's place on the stop moves with its unknowns, about the chief ray.
+        self.slopes = aiming.jacobians(self._positions, self.chiefs, fields, self.step)
+        finite = np.isfinite(self.slopes).all(axis=(1, 2))
+        smallest = np.zeros(len(lights))
+        smallest[finite] = np.linalg.svd(self.slopes[finite], compute_uv=False)[:, -1]
+        limit = MAX_AIMED_BEAM_RADIUS_MM if self.beams else MAX_AIMED_SLOPE
+        # The most the unknowns must change to cross the whole stop is radius / smallest.
+        self.aimable = reached & finite & (smallest * limit > stop.radius_mm) & (smallest > 0.0)
+
+    def launch(self, pupil_x: np.ndarray, pupil_y: np.ndarray) -> list[RealRays]:
+        """Each field's rays, crossing the stop at (pupil_x, pupil_y) times its radius."""
+        aimed = np.flatnonzero(self.aimable)
+        ray_count = pupil_x.size
+        rows = np.repeat(aimed, ray_count)
+        radius_mm = STOP_FILL_FRACTION * self.stop.radius_mm
+        targets = radius_mm * np.tile(np.column_stack([pupil_x, pupil_y]), (aimed.size, 1))
+
+        chiefs, slopes = self.chiefs[rows], self.slopes[rows]
+        unknowns, on_target = chiefs, np.empty(0, dtype=bool)
+        if rows.size:
+            # First guesses as if the stop's coordinates changed evenly with the unknowns.
+            start = chiefs + aiming.solve_2x2(slopes, targets)
+            unknowns, on_target = aiming.aim(
+                self._positions, start, targets, slopes, rows, self.tolerance_mm, safe=chiefs
+            )
+
+        launched = []
+        for number, light in enumerate(self.lights):
+            if not self.aimable[number]:
+                launched.append(
+                    _launch_as_described(self.state, light, self.optic, pupil_x, pupil_y)
+                )
+                continue
+            first = int(np.searchsorted(aimed, number)) * ray_count
+            own = slice(first, first + ray_count)
+            rays = self._rays(unknowns[own], rows[own])
+            rays.i = np.where(on_target[own], 1.0, 0.0)  # a ray that cannot get there
+            launched.append(rays)
+        return launched
+
+    def _first_guess(self) -> np.ndarray:
+        """Where the search for each field's chief ray starts."""
+        if self.beams:
+            beams = [light for light in self.lights if isinstance(light, BeamField)]
+            return np.array([[0.0, beam.offset_mm] for beam in beams])
+        points = [light for light in self.lights if isinstance(light, ObjectPoint)]
+        distance_mm = self.state.first_lens_z() - self.state.source_z
+        if distance_mm <= 0.0:
+            return np.zeros((len(points), 2))
+        # Towards the middle of the first lens.
+        return -np.array([[p.height_x_mm, p.height_y_mm] for p in points]) / distance_mm
+
+    def _rays(self, unknowns: np.ndarray, rows: np.ndarray) -> RealRays:
+        """The rays with these unknowns; ``rows`` says which field each belongs to."""
+        wavelengths_um = self.wavelengths_um[rows]
+        if not self.beams:
+            heights = np.array(
+                [
+                    [light.height_x_mm, light.height_y_mm]
+                    for light in self.lights
+                    if isinstance(light, ObjectPoint)
+                ]
+            )[rows]
+            length = np.sqrt(unknowns[:, 0] ** 2 + unknowns[:, 1] ** 2 + 1.0)
+            return RealRays(
+                x=heights[:, 0],
+                y=heights[:, 1],
+                z=np.full(rows.size, _local_z(self.state, self.optic, self.state.source_z)),
+                L=unknowns[:, 0] / length,
+                M=unknowns[:, 1] / length,
+                N=1.0 / length,
+                intensity=np.ones(rows.size),
+                wavelength=wavelengths_um,
+            )
+        beams = [light for light in self.lights if isinstance(light, BeamField)]
+        tangent = np.tan(np.radians([beam.angle_deg for beam in beams]))[rows]
+        vergence_per_mm = np.array([beam.vergence_dioptres / 1000.0 for beam in beams])[rows]
+        centres = unknowns if self.centres is None else self.centres[rows]
+        slope_x = -vergence_per_mm * (unknowns[:, 0] - centres[:, 0])
+        slope_y = tangent - vergence_per_mm * (unknowns[:, 1] - centres[:, 1])
+        return _rays_through_reference(
+            self.state,
+            self.optic,
+            unknowns[:, 0],
+            unknowns[:, 1],
+            slope_x,
+            slope_y,
+            wavelengths_um,
+        )
+
+    def _positions(self, unknowns: np.ndarray, rows: np.ndarray) -> np.ndarray:
+        """Where the rays with these unknowns cross the stop surface (n x 2, mm)."""
+        rays = self._rays(unknowns, rows)
+        # Only as far as the stop: the surfaces behind it are not needed.
+        for surface in self.optic.surfaces.surfaces[: self.stop.surface_index + 1]:
+            surface.trace(rays, record=False)
+        return np.column_stack([np.asarray(rays.x, dtype=float), np.asarray(rays.y, dtype=float)])
 
 
 def _local_z(state: OpticalState, optic: Optic, bench_z: float) -> float:

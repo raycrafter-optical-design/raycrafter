@@ -57,6 +57,7 @@ from raycrafter.core import (
     project_file,
     replacement,
     scene,
+    stop,
     user_parts,
     zmx_import,
 )
@@ -432,6 +433,21 @@ class OpticalModel:
     def set_finite_object(self, finite: bool) -> None:
         """Make the fields object points or beams (see ``fields.set_finite_object``)."""
         fields.set_finite_object(self.state, finite)
+
+    # ---------------------------------------------------------------- aperture stop
+
+    def set_stop(self, element_index: int | None) -> None:
+        """Choose the aperture stop, or none (see ``stop.set_stop``)."""
+        open_diameter_mm = None
+        if element_index is not None and 0 <= element_index < len(self.state.elements):
+            element = self.state.elements[element_index]
+            if isinstance(element, PlacedAperture) and element.is_open:
+                open_diameter_mm = analysis.open_aperture_diameter_mm(self.state, element_index)
+        stop.set_stop(self.state, element_index, open_diameter_mm)
+
+    def set_fields_fill_stop(self, fill: bool) -> None:
+        """Aim the fields at the stop, or not (see ``stop.set_fields_fill_stop``)."""
+        stop.set_fields_fill_stop(self.state, fill)
 
     # ---------------------------------------------------------------- detector
 

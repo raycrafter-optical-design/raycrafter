@@ -40,6 +40,7 @@ from raycrafter.core.state import (
     PlacedAperture,
     PlacedLens,
 )
+from raycrafter.core.stop import filled_stop
 
 MAX_REMEMBERED_INDICES = 100  # sets of wavelengths a shared glass remembers (see ``glass``)
 CLOSED_INNER_RADIUS_MM = 1.0  # any value above 0 makes a closed aperture block every ray
@@ -162,7 +163,9 @@ def build_optic_for_beam(
     object_to_surface_mm = object_distance_mm(beam.vergence_dioptres) - lens_offset_mm
     optic.surfaces.add(index=0, radius=np.inf, thickness=object_to_surface_mm)
     _add_element_and_image_surfaces(optic, state)
-    optic.set_aperture("EPD", beam.diameter_mm if beam_diameter_mm is None else beam_diameter_mm)
+    _set_pupil(
+        optic, state, "EPD", beam.diameter_mm if beam_diameter_mm is None else beam_diameter_mm
+    )
     optic.fields.set_type("angle")
     for angle in field_angles if field_angles is not None else [abs(beam.angle_deg)]:
         optic.fields.add(y=angle)
@@ -201,12 +204,22 @@ def build_optic_for_object(
     object_distance = max(state.first_surface_z() - state.source_z, 0.0)
     optic.surfaces.add(index=0, radius=np.inf, thickness=object_distance)
     _add_element_and_image_surfaces(optic, state)
-    optic.set_aperture("objectNA", point.numerical_aperture)
+    _set_pupil(optic, state, "objectNA", point.numerical_aperture)
     optic.fields.set_type("object_height")
     for height_mm in field_heights_mm:
         optic.fields.add(y=height_mm)
     optic.wavelengths.add(point.wavelength_um, is_primary=True)
     return optic
+
+
+def _set_pupil(optic: Optic, state: OpticalState, kind: str, value: float) -> None:
+    """Set Optiland's system aperture: the field's own (``kind`` and ``value``), or, when
+    the fields fill the stop, whatever fills the stop."""
+    stop = filled_stop(state)
+    if stop is None:
+        optic.set_aperture(kind, value)
+    else:
+        optic.set_aperture("float_by_stop_size", 2.0 * stop.radius_mm)
 
 
 def _add_element_and_image_surfaces(optic: Optic, state: OpticalState) -> None:
@@ -216,9 +229,10 @@ def _add_element_and_image_surfaces(optic: Optic, state: OpticalState) -> None:
     surface, and a set aperture a flat surface in air. An open aperture blocks nothing and
     is left out. The last surface of each element is followed by air up to the next one (or
     the image plane). Each lens surface has the lens's clear aperture, which blocks rays
-    outside the rim. The first surface of the first lens is the stop. With neither a lens
-    nor a set aperture, a flat air surface at the start of the axis takes that role, so the
-    beam still reaches the image.
+    outside the rim. The stop is the front surface of the element the fields fill
+    (``stop.filled_stop``), and otherwise of the first lens. With neither a lens nor a set
+    aperture, a flat air surface at the start of the axis takes that role, so the beam still
+    reaches the image.
     """
     surfaced = [element for element in state.elements if element.surface_count]
     if not surfaced:
@@ -233,6 +247,9 @@ def _add_element_and_image_surfaces(optic: Optic, state: OpticalState) -> None:
 
     first_lens = next((element for element in surfaced if isinstance(element, PlacedLens)), None)
     stop_element = surfaced[0] if first_lens is None else first_lens
+    stop = filled_stop(state)
+    if stop is not None:
+        stop_element = state.elements[stop.element_index]
     surface_index = 1
     for element_number, element in enumerate(surfaced):
         is_last_element = element_number == len(surfaced) - 1

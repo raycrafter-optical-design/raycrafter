@@ -13,7 +13,8 @@ Tests: unit `test_physics` `test_fast_trace` `test_distortion`; gui `test_report
   (`OS.rays_per_field` of them) + summary and open-aperture sizes in one trace; with a ray
   count, each fld's light at the detector too), `compute_detector`, `compute_through_focus`,
   `compute_ray_fan`, `compute_f_number`, `compute_mtf` (OL `FFTMTF`), `compute_field_curvature`,
-  `find_best_focus_z` (autofocus), `airy_radius`, `transmitted`.
+  `find_best_focus_z` (autofocus), `airy_radius`, `transmitted`, `stop_clipped_by` (what cuts
+  the on-axis light before the stop), `open_aperture_diameter_mm`.
 - `c.distortion`: `compute_distortion` -> `DistortionResult` (grid distortion of a finite
   object, or distortion against height); traced by RaCr.
 
@@ -36,6 +37,9 @@ autofocus: the selected fld (`OS.selected_field`).
 - The spot diagram centres each fld on its own centroid (`SpotResult.x`/`y`;
   `spot_view_half_width_um`); true positions are `position_x`/`position_y` (the detector plot
   draws true positions).
+- Rays come from `ray_launch.launch_fields`, so they fill the stop when asked to: never assume
+  where a ray starts. Launch many flds in one call (field curvature does: one trace). With a
+  filled stop the MTF lets OL set its pupil from the stop (`float_by_stop_size`).
 - Use only transmitted rays; no light -> empty/NaN result with `has_light` False, never a crash.
 - f-number needs an extra trace: never on the fast path during a drag.
 - OL's wavefront quantities (OPD, MTF) are wrong off axis for ideal (paraxial) lenses (upstream
