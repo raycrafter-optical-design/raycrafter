@@ -1,0 +1,124 @@
+"""GUI tests: the side view: drawing, fitting, and what is done during a drag."""
+
+import pytest
+from PyQt6.QtCore import QPoint, QPointF, Qt
+from PyQt6.QtGui import QWheelEvent
+from PyQt6.QtWidgets import QApplication
+
+from raycrafter.gui.analysis_panels import MtfPanel
+from raycrafter.gui.main_window import MainWindow
+
+
+def test_side_view_shows_axis_glyph_instead_of_axis_titles(application):
+    window = MainWindow()
+    window.show()
+    application.processEvents()
+
+    side = window.side_view.getPlotItem()
+    assert not side.getAxis("bottom").label.isVisible()
+    assert not side.getAxis("left").label.isVisible()
+
+    # The glyph sits just inside the bottom-left corner of the data area.
+    data_area = side.vb.geometry()
+    glyph_position = window.side_view.axis_glyph.pos()
+    assert data_area.left() < glyph_position.x() < data_area.left() + 20
+    assert data_area.bottom() - 20 < glyph_position.y() < data_area.bottom()
+    window.close()
+
+
+def test_window_redraws_when_the_beam_is_wider_than_the_lens(application):
+    """A 10 mm beam on a Ø2 mm lens crashed the field curvature plot with NaN (issue #3)."""
+    window = MainWindow()
+    window.delete_lens(0)
+    window.model.add_lens("AC020-004-A")
+    window.side_view.rebuild_lens_graphics()
+    window.recompute_and_redraw()
+    window.update_slow_plots()
+    window.mtf_tabs.setCurrentIndex(1)  # ray fan, with its blocked (NaN) rays
+    window.update_mtf_tab()
+    assert "RMS=no light" not in window.status_label.text()
+    window.close()
+
+
+def test_drags_defer_the_slow_work_until_release(application):
+    """During a drag the f-number keeps its last value and the slower plots fade; on release
+    both are recomputed and the plots return to normal."""
+    window = MainWindow()
+    window.recompute_and_redraw()
+    window.update_slow_plots()
+    assert "f/20.0" in window.status_label.text()
+    fade = window.mtf_panel.graphicsEffect()
+    assert not fade.isEnabled()
+
+    window.model.state.selected_field.diameter_mm = 20.0  # as if edited during a drag
+    window.side_view.lens_drag_active = True  # (any drag will do)
+    window.recompute_and_redraw()
+    assert "f/20.0" in window.status_label.text()  # stale value kept, not recomputed
+    assert fade.isEnabled() and not window.slow_timer.isActive()
+
+    window.side_view.on_lens_drag_finished()  # mouse released
+    window.recompute_and_redraw()
+    assert "f/10.0" in window.status_label.text()
+    window.update_slow_plots()  # what the slow timer runs
+    assert not fade.isEnabled()
+    window.close()
+
+
+def test_side_view_fits_a_long_design_but_not_during_a_drag(application):
+    window = MainWindow()
+    window.show()
+    application.processEvents()
+    default_z_range = window.side_view.getPlotItem().vb.viewRange()[0]
+
+    window.model.insert_lens(window.model.make_paraxial_lens(50.0, z=700.0))
+    window.model.state.image_z = 760.0
+    window.side_view.rebuild_lens_graphics()
+
+    # While a lens is held the axes stay still; they are refitted on release.
+    window.side_view.lens_drag_active = True
+    window.recompute_and_redraw()
+    assert window.side_view.getPlotItem().vb.viewRange()[0] == pytest.approx(default_z_range)
+
+    window.side_view.lens_drag_active = False
+    window.recompute_and_redraw()
+    z_min, z_max = window.side_view.getPlotItem().vb.viewRange()[0]
+    assert z_min <= 0.0 and z_max > 760.0
+    assert window.side_view.image_max_z() > 760.0  # the image plane can be dragged on
+
+    window.files.new_design()
+    window.recompute_and_redraw()
+    assert window.side_view.getPlotItem().vb.viewRange()[0] == pytest.approx(default_z_range)
+    window.close()
+
+
+def test_trackpad_scrolling_does_not_move_the_plots(application):
+    """A two-finger swipe over a plot must leave it still.
+
+    Plots do not zoom or pan, but a QGraphicsView still scrolls on the wheel. Its scroll range
+    is only a few pixels, so the picture used to drift about 10 px. This is the bug.
+    """
+    panel = MtfPanel()
+    panel.resize(500, 350)
+    panel.show()
+    application.processEvents()
+
+    centre = QPointF(panel.viewport().rect().center())
+    global_centre = panel.viewport().mapToGlobal(centre.toPoint()).toPointF()
+    for delta_x, delta_y in [(0, -10), (0, 10), (-10, 0), (10, 0), (0, -30)]:
+        swipe = QWheelEvent(
+            centre,
+            global_centre,
+            QPoint(0, 0),
+            QPoint(delta_x, delta_y),
+            Qt.MouseButton.NoButton,
+            Qt.KeyboardModifier.NoModifier,
+            Qt.ScrollPhase.ScrollUpdate,
+            False,
+        )
+        QApplication.sendEvent(panel.viewport(), swipe)
+        application.processEvents()
+
+    assert panel.horizontalScrollBar().value() == 0
+    assert panel.verticalScrollBar().value() == 0
+    assert panel.mapToScene(0, 0) == QPointF(0, 0)
+    panel.close()

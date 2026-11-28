@@ -1,0 +1,289 @@
+"""GUI tests: typing, locking and collimating the gaps, and the source plane."""
+
+import pytest
+from PyQt6.QtCore import Qt
+from PyQt6.QtTest import QTest
+
+from raycrafter.gui.gap_optimiser import Choice
+from raycrafter.gui.main_window import MainWindow
+
+from .helpers import click_gap_label, scene_point_on_axis
+
+
+def test_clicking_a_gap_and_typing_sets_it(application):
+    window = MainWindow()
+    window.show()
+    window.model.add_lens("ACT508-200-A")
+    window.side_view.rebuild_lens_graphics()
+    window.request_update()
+    application.processEvents()
+    side_view = window.side_view
+    image_gap_before = window.model.air_gaps()[1].width_mm
+
+    click_gap_label(window, 0)
+    editor = side_view.gap_editor
+    assert editor is not None and editor.value() == pytest.approx(10.0)
+    editor.selectAll()
+    QTest.keyClicks(editor, "42.5")  # includes no key that deletes or flips a lens
+    QTest.keyClick(editor, Qt.Key.Key_Return)
+    application.processEvents()
+    assert side_view.gap_editor is None
+    assert window.model.air_gaps()[0].width_mm == pytest.approx(42.5)
+    assert window.model.air_gaps()[1].width_mm == pytest.approx(image_gap_before)
+    assert side_view.gap_dimensions.labels[0].toPlainText() == "42.50 mm"
+
+    window.undo()
+    application.processEvents()
+    assert window.model.air_gaps()[0].width_mm == pytest.approx(10.0)
+    window.close()
+
+
+def test_escape_abandons_a_typed_gap_and_backspace_edits_the_text(application):
+    window = MainWindow()
+    window.show()
+    window.activateWindow()
+    application.processEvents()
+    before = window.model.air_gaps()[0].width_mm
+
+    click_gap_label(window, 0)
+    editor = window.side_view.gap_editor
+    window.side_view.hovered_index = 0  # Backspace would delete this lens if it reached it
+    QTest.keyClick(editor, Qt.Key.Key_Backspace)
+    QTest.keyClick(editor, Qt.Key.Key_Escape)
+    application.processEvents()
+    assert window.side_view.gap_editor is None
+    assert len(window.model.state.lenses) == 1
+    assert window.model.air_gaps()[0].width_mm == before
+    window.close()
+
+
+def test_accepting_an_untouched_gap_moves_nothing(application):
+    window = MainWindow()
+    window.show()
+    application.processEvents()
+    before = window.model.state.image_z  # from autofocus, so it has many decimals
+
+    click_gap_label(window, 0)
+    window.side_view.gap_editor.accept_value()
+    assert window.model.state.image_z == before
+    window.close()
+
+
+def test_fixed_and_impossible_gaps_say_why(application):
+    window = MainWindow()
+    window.show()
+    application.processEvents()
+
+    window.side_view.set_gap(0, 0.0)  # the image plane cannot touch the lens
+    assert "at least" in window.statusBar().currentMessage()
+
+    window.lock_focus_button.setChecked(True)
+    application.processEvents()
+    click_gap_label(window, 0)
+    assert window.side_view.gap_editor is None
+    assert "Lock focus" in window.statusBar().currentMessage()
+    window.close()
+
+
+def test_real_mouse_clicks_open_a_gap_and_clicking_away_accepts_it(application):
+    window = MainWindow()
+    window.show()
+    window.activateWindow()
+    application.processEvents()
+    side_view = window.side_view
+    label_centre = side_view.gap_dimensions.label_scene_centre(0)
+    on_label = side_view.mapFromScene(label_centre)
+
+    QTest.mouseClick(side_view.viewport(), Qt.MouseButton.LeftButton, pos=on_label)
+    application.processEvents()
+    editor = side_view.gap_editor
+    assert editor is not None and editor.hasFocus()
+    editor.selectAll()
+    QTest.keyClicks(editor, "150")
+
+    elsewhere = side_view.mapFromScene(scene_point_on_axis(side_view, 30.0))
+    QTest.mouseClick(side_view.viewport(), Qt.MouseButton.LeftButton, pos=elsewhere)
+    application.processEvents()
+    assert side_view.gap_editor is None
+    assert window.model.air_gaps()[0].width_mm == pytest.approx(150.0)
+    window.close()
+
+
+def test_a_gap_is_locked_from_its_menu_and_then_refuses_typing(application):
+    window = MainWindow()
+    window.show()
+    application.processEvents()
+
+    menu = window.build_gap_menu(0)  # the gap to the image plane
+    assert [action.text() for action in menu.actions()] == ["Lock gap"]
+    menu.actions()[0].trigger()
+    application.processEvents()
+    assert window.model.air_gaps()[0].locked
+    assert window.side_view.gap_dimensions.labels[0].shown_as[1] == "locked"
+
+    click_gap_label(window, 0)
+    assert window.side_view.gap_editor is None
+    assert "locked" in window.statusBar().currentMessage()
+
+    # The image plane now follows the lens, so "Lock focus" and dragging it are off.
+    assert not window.lock_focus_button.isEnabled()
+    assert not window.side_view.image_line.movable
+    window.run_autofocus()
+    assert "locked" in window.statusBar().currentMessage()
+
+    window.build_gap_menu(0).actions()[0].trigger()  # now "Unlock gap"
+    application.processEvents()
+    assert not window.model.air_gaps()[0].locked
+    assert window.lock_focus_button.isEnabled() and window.side_view.image_line.movable
+    window.close()
+
+
+def test_the_image_gap_cannot_be_locked_while_lock_focus_is_on(application):
+    window = MainWindow()
+    window.show()
+    window.lock_focus_button.setChecked(True)
+    application.processEvents()
+    assert not window.build_gap_menu(0).actions()[0].isEnabled()
+
+    # A design opened with the image gap locked turns "Lock focus" off.
+    window.model.set_gap_locked(0, True)
+    window.show_replaced_design()
+    application.processEvents()
+    assert not window.lock_focus_button.isChecked()
+    assert not window.side_view.image_line.movable
+    window.close()
+
+
+def test_the_source_plane_is_unlocked_from_its_caption_then_dragged_and_typed(application):
+    from raycrafter.core.gaps import SOURCE_GAP_INDEX
+
+    window = MainWindow()
+    window.show()
+    application.processEvents()
+    side_view = window.side_view
+    lens_z = window.model.state.lenses[0].z
+    assert side_view.source_line.value() == lens_z and not side_view.source_line.movable
+    # Locked at 0 mm, its dimension is left out.
+    assert all(not gap.from_source for gap in side_view.gap_dimensions.gaps)
+
+    menu = window.build_gap_menu(SOURCE_GAP_INDEX)
+    texts = [action.text() for action in menu.actions() if not action.isSeparator()]
+    assert texts == ["Unlock gap", "Collimate output…", "Focus on image plane…"]
+    optimise_actions = [action for action in menu.actions()[1:] if not action.isSeparator()]
+    assert not any(action.isEnabled() for action in optimise_actions)  # locked: unlock first
+    menu.actions()[0].trigger()
+    application.processEvents()
+    assert side_view.source_line.movable
+    assert side_view.gap_dimensions.gaps[0].from_source
+
+    side_view.source_line.setValue(lens_z - 30.0)  # as a drag does
+    application.processEvents()
+    assert window.model.source_gap().width_mm == pytest.approx(30.0)
+
+    click_gap_label(window, SOURCE_GAP_INDEX)
+    editor = side_view.gap_editor
+    editor.selectAll()
+    QTest.keyClicks(editor, "45")
+    QTest.keyClick(editor, Qt.Key.Key_Return)
+    application.processEvents()
+    assert window.model.source_gap().width_mm == pytest.approx(45.0)
+    window.close()
+
+
+def test_collimating_from_the_gap_menu(application, monkeypatch):
+    """Issue #38: the gap menu finds the gap that collimates the output, and locks it."""
+    window = MainWindow()
+    model = window.model
+    model.delete_lens(0)
+    for focal_length_mm, front_z in ((100.0, 100.0), (50.0, 180.0)):
+        model.insert_lens(model.make_paraxial_lens(focal_length_mm, front_z))
+    model.state.image_z = 400.0
+    window.show_new_design()
+
+    texts = [action.text() for action in window.build_gap_menu(0).actions()]
+    assert "Collimate output…" in texts and "Focus on image plane…" in texts
+    image_gap_texts = [action.text() for action in window.build_gap_menu(1).actions()]
+    assert "Collimate output…" not in image_gap_texts  # autofocus does the image gap
+
+    window.lock_focus_button.setChecked(True)
+    focus_action = next(
+        action
+        for action in window.build_gap_menu(0).actions()
+        if action.text() == "Focus on image plane…"
+    )
+    assert not focus_action.isEnabled() and "Lock focus" in focus_action.toolTip()
+    window.lock_focus_button.setChecked(False)
+
+    shown = []
+    monkeypatch.setattr(
+        window.gap_optimiser,
+        "ask_to_apply",
+        lambda result: (
+            shown.append(window.gap_optimiser.describe(result)) or Choice(flip=False, lock=True)
+        ),
+    )
+    window.gap_optimiser.optimise(0, "collimate")
+    assert model.air_gaps()[0].width_mm == pytest.approx(150.0, abs=1e-3)
+    assert model.air_gaps()[0].locked
+    assert "80.000 mm  →  150.000 mm" in shown[0]
+    window.close()
+
+
+def test_collimating_after_an_element_from_the_gap_menu(application, monkeypatch):
+    """Issue #66: with lenses behind it, the element behind the gap can be collimated alone."""
+    window = MainWindow()
+    model = window.model
+    model.delete_lens(0)
+    for focal_length_mm, front_z in ((100.0, 100.0), (50.0, 180.0), (80.0, 400.0)):
+        model.insert_lens(model.make_paraxial_lens(focal_length_mm, front_z))
+    model.state.image_z = 500.0
+    window.show_new_design()
+
+    def entry(lens_index: int, text: str):
+        actions = window.build_gap_menu(lens_index).actions()
+        return next(action for action in actions if action.text() == text)
+
+    entry(0, "Collimate system output…")  # both choices are offered
+    last_texts = [action.text() for action in window.build_gap_menu(1).actions()]
+    assert "Collimate output…" in last_texts  # the element behind is the last: one entry
+    assert "Collimate system output…" not in last_texts
+
+    shown = []
+    monkeypatch.setattr(
+        window.gap_optimiser,
+        "ask_to_apply",
+        lambda result: (
+            shown.append(window.gap_optimiser.describe(result)) or Choice(flip=False, lock=False)
+        ),
+    )
+    entry(0, "Collimate after Paraxial f=+50 mm…").trigger()
+    assert model.air_gaps()[0].width_mm == pytest.approx(150.0, abs=1e-3)
+    assert "RMS angle of the rays leaving Paraxial f=+50 mm" in shown[0]
+    window.close()
+
+
+def test_the_gap_dialog_suggests_flipping_a_lens(application, monkeypatch):
+    """Issue #56: AC254-050-A the wrong way round is reported, and flipped only on request."""
+    window = MainWindow()
+    model = window.model
+    model.delete_lens(0)
+    for part_number, front_z in (("AC254-100-A", 100.0), ("AC254-050-A", 220.0)):
+        model.insert_lens(model.make_lens(part_number, front_z))
+    model.state.selected_field.diameter_mm = 20.0
+    model.state.image_z = 500.0
+    window.show_new_design()
+
+    shown = []
+    monkeypatch.setattr(
+        window.gap_optimiser,
+        "ask_to_apply",
+        lambda result: (
+            shown.append(window.gap_optimiser.describe(result)) or Choice(flip=True, lock=False)
+        ),
+    )
+    window.gap_optimiser.optimise(0, "collimate")
+    assert "AC254-050-A turned round does clearly better" in shown[0]
+    assert model.state.lenses[1].flipped
+    assert model.air_gaps()[0].width_mm == pytest.approx(140.35, abs=0.02)
+    assert not model.air_gaps()[0].locked
+    window.close()
