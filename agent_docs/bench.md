@@ -155,3 +155,8 @@ second plane; other planes may come with #96). Off-axis offsets not wanted.
 ### 261128 Elements may come within 1 mm of the start of the axis
 D: `FIRST_ELEMENT_MIN_Z` 20 -> 1 mm. Rob's choice.
 W: objectives with 15 mm focal length or less need an object closer than 20 mm.
+
+### 261128 What happens to the aperture stop as the bench is edited (#83)
+D: an open aperture takes its present size as it becomes the stop, and cannot be opened while
+it is. Replacing the stop lens passes the role to what takes its place. Rob agreed.
+W: a stop needs a size of its own, as the rays follow it; a replacement keeps the design's stop.

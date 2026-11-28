@@ -129,8 +129,10 @@ raycrafter/
   work down between now and the last release. The main tasks of the review will be to find
   bugs that may have been introduced and check that there are no mistakes in the optical
   principles underlying the work. You should also verify that the changes made
-  are in keeping with the design plan of the software. Once any fixes have been applied
-  after the review ends, it is OK to increment the version and deploy the new release.
+  are in keeping with the design plan of the software. Before release you should ensure
+  that the agent_docs are all up to date and in sync with the code. Once any fixes have
+  been applied after the review ends, it is OK to increment the version and deploy the new
+  release to PyPI.
 - Versions come from git tags via setuptools-scm, using semantic versioning. Pushing a
   `vX.Y.Z` tag publishes to PyPI. Always verify your proposed new version number with the
   human managing the project.

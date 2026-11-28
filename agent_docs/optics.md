@@ -99,3 +99,8 @@ D: the stop is a role on one aperture or lens; a design-wide setting makes every
 chief ray through its centre. Every ray is aimed (real ray aiming). Rob's choice: if that is
 too slow, skip aiming while components move and aim afterwards.
 W: with the setting off nothing changes; a typed beam width is physical (a laser, a scan).
+
+### 261128 A field that cannot fill the stop is launched as typed (#83)
+D: e.g. where the source is imaged onto the stop. Single rays that cannot get there count as
+blocked. Rob agreed.
+W: the rest of the design stays usable, and a message can say why.
