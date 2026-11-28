@@ -11,9 +11,10 @@ Choosing a tool shows its settings in the context bar and starts it:
 - Add user part: the same, for the part chosen in the context bar's drop-down.
 - Add aperture: the same, for an open aperture. While an aperture is selected with Move, the
   context bar shows its diameter slider.
-- Add detector: a ghost detector follows the pointer; the click puts the image plane there
-  with a detector on it, and goes back to Move with the detector selected. While it is
-  selected, the context bar shows its shape and size.
+- Add detector: the context bar shows the shape and size of the detector to be placed, and
+  its ghost follows the pointer; the click puts the image plane there with it, and goes back
+  to Move with the detector selected, when the bar shows the same settings and Remove. With
+  a detector on the bench already, the tool starts from that one, and moves it.
 - Add catalogue lens: the lens browser takes the place of the bottom-right plots and its
   filters fill the context bar (``raycrafter.gui.lens_browser``). The lens chosen in it
   follows the pointer; each click places one.
@@ -35,8 +36,9 @@ from collections.abc import Callable
 from typing import TYPE_CHECKING
 
 from raycrafter.core.apertures import DEFAULT_OPEN_DIAMETER_MM
+from raycrafter.core.detector import changed_detector
 from raycrafter.core.placement import PARAXIAL_SEMI_APERTURE_MM
-from raycrafter.core.state import AnyElement, PlacedAperture, PlacedLens
+from raycrafter.core.state import AnyElement, Detector, PlacedAperture, PlacedLens
 from raycrafter.gui.tool_palette import Tool
 
 if TYPE_CHECKING:
@@ -68,6 +70,9 @@ class ToolActions:
         # do with the chosen part number (see start_replacement).
         self.lens_to_replace: PlacedLens | None = None
         self.replace_with: Callable[[PlacedLens, str], None] | None = None
+
+        # The settings of the next detector, when there is none on the bench to start from.
+        self.last_detector = Detector()
 
         self.bar.set_paraxial_values_mm(*self.next_paraxial_mm)
         self.palette.tool_chosen.connect(self.choose_tool)
@@ -118,7 +123,7 @@ class ToolActions:
         elif tool == Tool.ADD_APERTURE:
             self.start_aperture_placement()
         elif tool == Tool.ADD_DETECTOR:
-            side_view.detector.start_placement()
+            self.start_detector_placement()
         elif tool == Tool.ADD_CATALOGUE_LENS:
             window.lens_browser.set_design_wavelengths(
                 [beam.wavelength_nm for beam in window.model.state.fields]
@@ -231,8 +236,16 @@ class ToolActions:
 
     # ------------------------------------------------------------------ detector
 
+    def start_detector_placement(self) -> None:
+        """Show the settings of the detector to be placed; its ghost follows the pointer."""
+        pending = self.window.model.state.detector or self.last_detector
+        self.bar.detector_settings.show_detector(pending, on_bench=False)
+        self.bar.show_detector_page()
+        self.window.side_view.detector.start_placement(pending)
+
     def on_detector_placed(self) -> None:
         """The detector was put on the bench: go back to Move with it selected."""
+        self.last_detector = self.window.side_view.detector.pending
         self.choose_tool(Tool.MOVE)
         self.window.side_view.detector.set_selected(True)
         self.window.show_detector_tab()
@@ -254,10 +267,17 @@ class ToolActions:
             self.bar.detector_settings.show_detector(detector)
 
     def on_detector_changed(self, settings: dict) -> None:
-        """The context bar's shape or a size: change the detector."""
+        """The context bar's shape or a size: change the detector being placed, or the one
+        on the bench."""
+        if self.tool == Tool.ADD_DETECTOR:
+            ghost = self.window.side_view.detector
+            ghost.change_pending(changed_detector(ghost.pending, **settings))
+            self.bar.detector_settings.show_detector(ghost.pending, on_bench=False)
+            return
         if self.window.model.state.detector is None:
             return
         self.window.model.set_detector(**settings)
+        self.last_detector = self.window.model.state.detector or self.last_detector
         self.show_detector_settings()  # a new shape shows other boxes
         # A run of small steps (arrow presses) in one box is one undo step.
         self.window.request_update(undo_merge_key=("detector", *settings))

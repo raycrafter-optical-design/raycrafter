@@ -75,7 +75,8 @@ from raycrafter.gui.tag_labels import TAG_TRIM_PX, PlaneLabel, TagLabel
 SIDE_PLOT_MIN_HEIGHT_PX = 240  # the side view is never squeezed below this height
 SIDE_PLOT_TOP_GAP_PX = 8  # space between the top edge and the top of the y axis
 SIDE_GRID_CELL_PX = 40  # grid cells are this many screen pixels on each side
-TIMING_EDGE_GAP_PX = 7  # timings sit this far from the top and right edges
+TIMING_EDGE_GAP_PX = 7  # timings sit this far from the plot's right edge
+TIMING_BOTTOM_GAP_PX = 24  # and this far above its bottom edge, clear of the gap dimensions
 TIMING_FONT_SCALE = 2 / 3  # timing text is this fraction of the default axis number size
 TICK_FONT_SCALE = 0.9  # the axis numbers are a little smaller than the default
 LENS_NAME_GAP_PX = 3  # gap between the top of a lens and its name tag
@@ -223,9 +224,9 @@ class SideView(pg.PlotWidget):
         side.addItem(self.source_line)
         self.source_label = PlaneLabel(side, "source", palette.SOURCE)
 
-        # Trace and draw timings: small grey text in the top-right corner. Its font size is
+        # Trace and draw timings: small grey text in the bottom-right corner. Its font size is
         # set in showEvent, once the style sheet has fixed the size of the axis numbers.
-        self.timing_label = pg.TextItem(color=palette.TIMING, anchor=(1, 0))
+        self.timing_label = pg.TextItem(color=palette.TIMING, anchor=(1, 1))
         self.place_timing_label()
         self.timing_label.setZValue(50)
         side.addItem(self.timing_label, ignoreBounds=True)
@@ -368,7 +369,7 @@ class SideView(pg.PlotWidget):
             side.removeItem(self.ray_curves.pop())
 
     def set_timings(self, trace_ms: float, draw_ms: float) -> None:
-        """Show the trace and draw times, right-aligned in the top-right corner."""
+        """Show the trace and draw times, right-aligned in the bottom-right corner."""
         # TextItem only aligns text through HTML, which then also needs the colour.
         self.timing_label.setHtml(
             f'<div style="text-align: right; color: {palette.TIMING}">'
@@ -382,6 +383,7 @@ class SideView(pg.PlotWidget):
         text_option.setWrapMode(QTextOption.WrapMode.NoWrap)
         document.setDefaultTextOption(text_option)
         self.timing_label.textItem.setTextWidth(document.idealWidth() + 12)
+        self.timing_label.updateTextPos()  # the anchored corner, for the new width
 
     def update_grid(self, *_args) -> None:
         """Redraw the grid so every cell is the same size on screen (a true square).
@@ -709,11 +711,12 @@ class SideView(pg.PlotWidget):
         self.image_label.set_plane_z(self.image_line.value())
 
     def place_timing_label(self, *_args) -> None:
-        """Put the trace and draw timings in the top-right corner of the frame, as far from
-        its top edge as from its right one (on screen)."""
-        corner = self.mapToScene(self.viewport().rect().topRight())
-        corner_in_view = QPointF(corner.x() - TIMING_EDGE_GAP_PX, corner.y() + TIMING_EDGE_GAP_PX)
-        self.timing_label.setPos(self.getPlotItem().vb.mapSceneToView(corner_in_view))
+        """Put the trace and draw timings in the bottom-right corner of the plot, above the
+        row of gap dimensions (the plane captions take the top corners)."""
+        view_box = self.getPlotItem().vb
+        corner = view_box.sceneBoundingRect().bottomRight()
+        wanted = QPointF(corner.x() - TIMING_EDGE_GAP_PX, corner.y() - TIMING_BOTTOM_GAP_PX)
+        self.timing_label.setPos(view_box.mapSceneToView(wanted))
 
     def on_hover(self, scene_position: QPointF) -> None:
         """Track the lens under the pointer; show a left/right arrow over anything draggable.

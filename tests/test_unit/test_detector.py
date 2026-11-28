@@ -163,6 +163,14 @@ def test_placing_a_detector_moves_the_image_plane_but_not_into_the_bench():
     assert model.state.image_z == 400.0
 
 
+def test_a_chosen_detector_can_be_placed():
+    model = defocused_model()
+    chosen = detector.changed_detector(Detector(), width_mm=4.0, height_mm=3.0)
+    model.place_detector(200.0, new_detector=chosen)
+    assert model.state.detector == chosen
+    assert chosen.shape == DetectorShape.RECTANGLE
+
+
 @pytest.mark.parametrize("locked, held", [(True, False), (False, True)])
 def test_a_fixed_image_plane_takes_the_detector_where_it_is(locked, held):
     model = defocused_model()

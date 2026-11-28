@@ -39,21 +39,19 @@ def check_size(size_mm: float, name: str) -> None:
         )
 
 
-def set_detector(
-    state: OpticalState,
+def changed_detector(
+    detector: Detector,
     shape: str | None = None,
     diameter_mm: float | None = None,
     width_mm: float | None = None,
     height_mm: float | None = None,
 ) -> Detector:
-    """Put a detector on the image plane, or change the one there; return it.
-
-    What is not given keeps its value (a new detector starts with ``Detector``'s defaults).
+    """A copy of ``detector`` with the given settings; what is not given keeps its value.
 
     Parameters
     ----------
-    state : OpticalState
-        The bench.
+    detector : Detector
+        The one to start from.
     shape : {"round", "rectangle"}, optional
         If not given: round when only a diameter is, a rectangle when only a width or a
         height is.
@@ -66,7 +64,7 @@ def set_detector(
     ------
     ValueError
         If the shape is unknown, a size is not positive, or sizes of both shapes are given
-        without saying which. Nothing is changed then.
+        without saying which.
     """
     has_sides = width_mm is not None or height_mm is not None
     if shape is None:
@@ -87,10 +85,26 @@ def set_detector(
     for name, value in changes.items():
         check_size(value, name.removesuffix("_mm"))
 
-    detector = state.detector or Detector()
     if shape is not None:
         changes["shape"] = DetectorShape(shape)
-    state.detector = replace(detector, **changes)
+    return replace(detector, **changes)
+
+
+def set_detector(
+    state: OpticalState,
+    shape: str | None = None,
+    diameter_mm: float | None = None,
+    width_mm: float | None = None,
+    height_mm: float | None = None,
+) -> Detector:
+    """Put a detector on the image plane, or change the one there; return it.
+
+    The settings are those of ``changed_detector``; a new detector starts from
+    ``Detector``'s defaults. Nothing is changed if they are refused (ValueError).
+    """
+    state.detector = changed_detector(
+        state.detector or Detector(), shape, diameter_mm, width_mm, height_mm
+    )
     return state.detector
 
 
@@ -108,9 +122,16 @@ def remove_detector(state: OpticalState) -> None:
 
 
 def place_detector(
-    state: OpticalState, z_mm: float, max_z_mm: float = math.inf, image_fixed: bool = False
+    state: OpticalState,
+    z_mm: float,
+    max_z_mm: float = math.inf,
+    image_fixed: bool = False,
+    detector: Detector | None = None,
 ) -> bool:
-    """Put the image plane at ``z_mm`` with a detector on it (an existing one is kept as is).
+    """Put the image plane at ``z_mm`` with a detector on it.
+
+    The detector is ``detector`` if given; otherwise an existing one is kept as it is, and
+    without one a default one is added.
 
     The plane is kept behind the last element and not beyond ``max_z_mm``. It is not moved
     if its gap is locked, or with ``image_fixed`` True (e.g. it is held at best focus).
@@ -120,8 +141,7 @@ def place_detector(
     bool
         False if the image plane could not be moved.
     """
-    if state.detector is None:
-        state.detector = Detector()
+    state.detector = detector or state.detector or Detector()
     if image_fixed or (state.elements and state.image_gap_locked):
         return False
     lowest_z = state.last_back_z() + MIN_IMAGE_GAP_MM if state.elements else 0.0

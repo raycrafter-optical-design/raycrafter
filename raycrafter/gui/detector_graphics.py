@@ -1,7 +1,7 @@
 """The detector on the side view: a thick bar on the image plane as tall as its active area.
 
 ``SideDetector`` draws the bench's detector and handles it with the mouse: hovering,
-selecting, and placing one, when a dashed ghost follows the pointer. It is kept apart from
+selecting, and placing one, when a see-through ghost follows the pointer. It is kept apart from
 ``raycrafter.gui.side_view``, which passes it the mouse events, to keep that file a
 manageable size.
 """
@@ -17,6 +17,7 @@ from PyQt6.QtCore import QPointF, Qt
 from raycrafter import palette
 from raycrafter.core.detector import place_detector
 from raycrafter.core.state import Detector
+from raycrafter.gui.style import colour_with_alpha
 
 if TYPE_CHECKING:
     from raycrafter.gui.side_view import SideView
@@ -26,6 +27,7 @@ MARKED_BAR_WIDTH_PX = 9  # under the pointer or selected
 GRAB_HALF_WIDTH_PX = 6  # the pointer is over the detector this far either side of the plane
 BAR_Z_VALUE = 20  # above the rays and the image line, below the captions
 GHOST_Z_VALUE = 80  # as the ghost of a lens
+GHOST_ALPHA = 130  # opacity (0-255) of the ghost of a detector being placed
 
 
 class SideDetector:
@@ -43,6 +45,8 @@ class SideDetector:
         Whether the pointer is over the detector, and whether it is selected.
     placing : bool
         True while a ghost follows the pointer, waiting for a click.
+    pending : Detector
+        The detector being placed, with the shape and size chosen for it.
     """
 
     def __init__(self, view: SideView) -> None:
@@ -51,6 +55,8 @@ class SideDetector:
         self.hovered = False
         self.selected = False
         self.placing = False
+        self.pending = Detector()
+        self.ghost_z = 0.0  # where the ghost was last drawn, mm
         self.z = 0.0  # of the bar, mm
         self.half_height_mm = 0.0
         self.bar = pg.PlotCurveItem()
@@ -85,8 +91,8 @@ class SideDetector:
         self.bar.show()
 
     @staticmethod
-    def _pen(colour: str, width_px: int, style: Qt.PenStyle = Qt.PenStyle.SolidLine):
-        pen = pg.mkPen(colour, width=width_px, style=style)
+    def _pen(colour, width_px: int):
+        pen = pg.mkPen(colour, width=width_px)
         pen.setCapStyle(Qt.PenCapStyle.FlatCap)  # the bar ends where the active area does
         return pen
 
@@ -119,11 +125,13 @@ class SideDetector:
 
     # ------------------------------------------------------------------ placing
 
-    def start_placement(self) -> None:
-        """A ghost detector follows the pointer; a click puts the image plane there with it."""
+    def start_placement(self, pending: Detector) -> None:
+        """A ghost of ``pending`` follows the pointer; a click puts the image plane there
+        with it."""
         view = self.view
         view.cancel_placement()  # of lenses, or of an earlier detector
         view.close_gap_editor()
+        self.pending = pending
         self.placing = True
         for graphics in view.element_graphics:
             graphics.region.setMovable(False)
@@ -137,7 +145,9 @@ class SideDetector:
             if fixed
             else "Click on the axis to put the image plane and its detector there."
         )
-        view.message_requested.emit(f"{where} Esc or right-click to cancel.")
+        view.message_requested.emit(
+            f"{where} Its shape and size are set above. Esc or right-click to cancel."
+        )
 
     def end_placement(self) -> None:
         """Remove the ghost and make the bench draggable again."""
@@ -161,13 +171,20 @@ class SideDetector:
             max_z_mm=self.view.image_max_z(),
             image_fixed=self.view.image_line_locked,
         )
-        assert trial.detector is not None  # placing gives it one
-        self._draw_ghost(trial.detector, trial.image_z)
+        self.ghost_z = trial.image_z
+        self._draw_ghost()
 
-    def _draw_ghost(self, detector: Detector, z_mm: float) -> None:
-        half_height_mm = detector.half_height_mm
-        self.ghost.setData([z_mm, z_mm], [-half_height_mm, half_height_mm])
-        self.ghost.setPen(self._pen(palette.DETECTOR, BAR_WIDTH_PX, Qt.PenStyle.DotLine))
+    def change_pending(self, pending: Detector) -> None:
+        """New settings for the detector being placed: redraw its ghost, if it shows."""
+        self.pending = pending
+        if self.ghost.isVisible():
+            self._draw_ghost()
+
+    def _draw_ghost(self) -> None:
+        half_height_mm = self.pending.half_height_mm
+        self.ghost.setData([self.ghost_z] * 2, [-half_height_mm, half_height_mm])
+        see_through = colour_with_alpha(palette.DETECTOR, GHOST_ALPHA)
+        self.ghost.setPen(self._pen(see_through, BAR_WIDTH_PX))
         self.ghost.show()
 
     def place_at(self, scene_position: QPointF) -> bool:
@@ -179,5 +196,6 @@ class SideDetector:
             view_box.mapSceneToView(scene_position).x(),
             max_z_mm=self.view.image_max_z(),
             image_fixed=self.view.image_line_locked,
+            new_detector=self.pending,
         )
         return True

@@ -1,4 +1,4 @@
-"""The context bar's controls for the selected detector: its shape, size and removal."""
+"""The context bar's controls for a detector, selected or being placed: its shape and size."""
 
 from __future__ import annotations
 
@@ -89,8 +89,12 @@ class DetectorSettings(QWidget):
         self.remove_button.clicked.connect(self.remove_requested.emit)
         layout.addWidget(self.remove_button)
 
-    def show_detector(self, detector: Detector) -> None:
-        """Show a detector's settings, without emitting ``settings_changed``."""
+    def show_detector(self, detector: Detector, on_bench: bool = True) -> None:
+        """Show a detector's settings, without emitting ``settings_changed``.
+
+        Remove is offered only for one ``on_bench``, not for one still being placed.
+        """
+        self.remove_button.setVisible(on_bench)
         self.shape_box.setCurrentIndex(self.shape_box.findData(detector.shape))
         for key, box in self.size_boxes.items():
             if box.value() != round(getattr(detector, key), box.decimals()):

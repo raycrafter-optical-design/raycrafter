@@ -250,3 +250,21 @@ def test_the_object_label_is_readable_with_the_object_plane_at_zero(application)
     assert left == pytest.approx(0.0)
     assert right > width_mm_before
     window.close()
+
+
+def test_the_timings_sit_bottom_right_clear_of_the_image_label(application):
+    window = MainWindow()
+    window.show()
+    application.processEvents()
+    side_view = window.side_view
+    window.model.state.image_z = side_view.image_max_z()  # its label is in the top-right
+    window.recompute_and_redraw()
+    application.processEvents()
+
+    plot_area = side_view.getPlotItem().vb.sceneBoundingRect()
+    timings = side_view.timing_label.sceneBoundingRect()
+    assert plot_area.contains(timings)
+    assert plot_area.right() - timings.right() < 15
+    assert plot_area.bottom() - timings.bottom() < 30
+    assert not timings.intersects(side_view.image_label.sceneBoundingRect())
+    window.close()

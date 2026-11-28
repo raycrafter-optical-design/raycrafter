@@ -19,7 +19,7 @@ side_view, files, undo, report_3d, window, apertures, detector). A new GUI test 
 ## Map (one line each; details in module docstrings)
 - `main_window`: MW; menus; lens and gap menus; update path; undo recording. HOT (929 lines).
 - `side_view`: SV: draws lenses, rays, SP, IP; drags; ghost placement; gap labels; `is_dragging`.
-  Edits OM directly while dragging, then emits `changed`. HOT (981 lines).
+  Edits OM directly while dragging, then emits `changed`. HOT (984 lines).
 - `lens_shapes`: shapes of lenses and apertures (`shape_for`), drag handle
   (`ElementGraphics`); `Placement` ghost.
 - `tag_labels`: the SV's rounded tags: element name tag, and plane captions (source, object,

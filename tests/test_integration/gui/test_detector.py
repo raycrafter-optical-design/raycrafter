@@ -71,6 +71,57 @@ def test_the_tool_places_the_image_plane_with_a_detector_and_selects_it(window):
     assert window.spot_tabs.currentWidget() is window.detector_panel
 
 
+@pytest.mark.parametrize(
+    "row, shape, size_key, other_key",
+    [
+        (0, DetectorShape.ROUND, "diameter_mm", "width_mm"),
+        (1, DetectorShape.RECTANGLE, "height_mm", "diameter_mm"),
+    ],
+)
+def test_the_shape_and_size_are_chosen_before_placing(window, row, shape, size_key, other_key):
+    choose_detector_tool(window)
+    settings = window.context_bar.detector_settings
+    assert settings.isVisible() and not settings.remove_button.isVisible()
+
+    settings.shape_box.setCurrentIndex(row)
+    settings.shape_box.activated.emit(row)
+    assert settings.size_boxes[size_key].isVisible()
+    assert not settings.size_boxes[other_key].isVisible()
+    window.side_view.on_hover(Click(window, 350.0).position)
+    settings.size_boxes[size_key].setValue(6.0)
+    assert list(window.side_view.detector.ghost.getData()[1]) == [-3.0, 3.0]
+    assert window.model.state.detector is None  # nothing on the bench yet
+
+    window.side_view.on_scene_clicked(Click(window, 350.0))
+    window.recompute_and_redraw()
+    detector = window.model.state.detector
+    assert detector.shape == shape and getattr(detector, size_key) == 6.0
+    assert settings.isVisible() and settings.remove_button.isVisible()
+
+
+def test_the_next_detector_starts_with_the_last_ones_settings(window):
+    place_detector(window, 350.0)
+    window.tools.on_detector_changed({"shape": "rectangle"})
+    window.remove_detector()
+    window.recompute_and_redraw()
+
+    choose_detector_tool(window)
+    assert window.side_view.detector.pending.shape == DetectorShape.RECTANGLE
+    window.tools.escape()
+    assert window.model.state.detector is None
+
+
+def test_cancelling_leaves_the_detector_on_the_bench_unchanged(window):
+    place_detector(window, 350.0)
+    choose_detector_tool(window)
+    window.tools.on_detector_changed({"diameter_mm": 3.0})
+    choose_detector_tool(window)  # pressing D again starts afresh from the bench's
+    assert window.side_view.detector.placing
+    assert window.side_view.detector.pending == Detector()
+    window.tools.escape()
+    assert window.model.state.detector == Detector()
+
+
 def test_escape_cancels_placing_a_detector(window):
     choose_detector_tool(window)
     window.tools.escape()

@@ -450,10 +450,14 @@ class OpticalModel:
         detector.remove_detector(self.state)
 
     def place_detector(
-        self, z_mm: float, max_z_mm: float = np.inf, image_fixed: bool = False
+        self,
+        z_mm: float,
+        max_z_mm: float = np.inf,
+        image_fixed: bool = False,
+        new_detector: Detector | None = None,
     ) -> bool:
         """Move the image plane and give it a detector (see ``detector.place_detector``)."""
-        return detector.place_detector(self.state, z_mm, max_z_mm, image_fixed)
+        return detector.place_detector(self.state, z_mm, max_z_mm, image_fixed, new_detector)
 
     # ---------------------------------------------------------------- optics
 
