@@ -23,9 +23,8 @@ Locked gaps (see ``gaps``):
 - An aperture has no thickness, so a single one *can* be put into a locked gap, or into the
   locked gap to the image plane, or inside an assembly. Nothing else moves: the gap becomes
   two locked gaps with the same total, and the aperture joins the assembly around it.
-  Dragging such an aperture slides it between its neighbours (``gaps.is_held_aperture``,
-  ``moving``), and deleting it leaves the lenses locked and their assembly whole
-  (``delete_element``).
+  Deleting it leaves the lenses locked and their assembly whole (``delete_element``), and
+  dragging it moves it alone, out of the gap or into another (``moving``).
 """
 
 from __future__ import annotations

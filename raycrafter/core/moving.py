@@ -4,14 +4,15 @@ An element moves with its *block*: the elements joined to it by locked gaps
 (``gaps.block_indices``). Dragged past the centre of a neighbouring block, a block with a
 lens in it changes places with that block.
 
-An aperture held between locked gaps among lenses (``gaps.is_held_aperture``) is the one
-element that moves without its block: it slides between its neighbours, which stay, as it has
-no thickness. Dragging a lens of the block moves the whole block, aperture and all.
-
-A block of apertures alone is treated differently, as an iris is slipped in and out of a
-system without disturbing the lenses: dragged past a lens, it goes round to the other side,
-and a lens dragged past it leaves it where it stands. (An aperture block that a locked gap
-joins to the image plane moves like a lens, taking the image plane with it.)
+Apertures are treated differently, as an iris is slipped in and out of a system without
+disturbing the lenses. A single aperture that is on its own, or held between locked gaps
+among lenses (``gaps.is_held_aperture``), moves by itself to the free place nearest where it is
+wanted: past lenses, and into or out of locked gaps and assemblies, which close up behind it
+and open to take it in, as when it is deleted and placed afresh (``placement``). A block of
+apertures alone likewise goes past lenses, though not into locked gaps, and a lens dragged
+past apertures leaves them where they stand. Dragging a lens of a block moves the whole
+block, the apertures in it too. (An aperture that a locked gap joins to the image plane and
+to nothing in front moves like a lens, taking the image plane with it.)
 
 Every function works on an ``OpticalState`` and has no Qt code; ``OpticalModel`` offers them
 as methods.
@@ -42,10 +43,11 @@ def move_element(
     source plane moves with the first lens. A block with a lens in it that is carried past
     the centre of the neighbouring block changes places with it
     (``swap_neighbouring_blocks``); otherwise it stays between its neighbours (nothing
-    overlaps), and the last element stays before the image plane. A block of apertures alone
-    goes to the free place nearest the request. If the gap to the image plane is locked, the
-    image plane moves with the last block. If the element cannot be moved as asked, it
-    stays as near as it can, or does not move.
+    overlaps), and the last element stays before the image plane. A single free or held
+    aperture, and a block of apertures alone, goes to the free place nearest the request
+    (see the module docstring). If the gap to the image plane is locked, the image plane
+    moves with the last block. If the element cannot be moved as asked, it stays as near as
+    it can, or does not move.
 
     Returns
     -------
@@ -53,13 +55,13 @@ def move_element(
         If the order changed, the new order as a list of old indices, so the caller can
         reorder anything it keeps per element. None when the order is unchanged.
     """
-    if gaps.is_held_aperture(state, element_index):
-        _slide_held_aperture(state, element_index, requested_front_z)
-        return None
     members = gaps.block_indices(state, element_index)
-    shift_wanted = requested_front_z - state.elements[element_index].z
     loose = _loose_apertures(state)
-    if _contains(loose, state.elements[element_index]):
+    is_loose = _contains(loose, state.elements[element_index])
+    if gaps.is_held_aperture(state, element_index) or (is_loose and len(members) == 1):
+        return _move_single_aperture(state, element_index, requested_front_z)
+    shift_wanted = requested_front_z - state.elements[element_index].z
+    if is_loose:
         return _move_apertures(state, members, shift_wanted)
 
     # Move the block on a bench without the loose apertures, then put them back.
@@ -85,14 +87,34 @@ def move_element(
     return _new_order(before, state.elements)
 
 
-def _slide_held_aperture(state: OpticalState, element_index: int, requested_z: float) -> None:
-    """Move an aperture between the element in front of it and the one behind (or the image
-    plane), as near ``requested_z`` as it gets."""
-    elements = state.elements
-    is_last = element_index == len(elements) - 1
-    furthest_z = state.image_z - gaps.MIN_IMAGE_GAP_MM if is_last else elements[element_index + 1].z
-    nearest_z = elements[element_index - 1].back_z
-    elements[element_index].z = float(np.clip(requested_z, nearest_z, max(furthest_z, nearest_z)))
+def _move_single_aperture(
+    state: OpticalState, element_index: int, requested_z: float
+) -> list[int] | None:
+    """Take one aperture out and put it into the free place nearest ``requested_z``, which
+    may be in a locked gap; only the locks and assembly around it follow."""
+    before = list(state.elements)
+    aperture = before[element_index]
+    # Between the same two neighbours nothing but its position changes.
+    if gaps.is_held_aperture(state, element_index):
+        is_last = element_index == len(before) - 1
+        behind_z = state.image_z - gaps.MIN_IMAGE_GAP_MM if is_last else before[element_index + 1].z
+        if before[element_index - 1].back_z <= requested_z <= behind_z:
+            aperture.z = requested_z
+            return None
+
+    placement.delete_element(state, element_index)
+    front_z = placement.free_front_z(
+        state,
+        0.0,
+        requested_z,
+        max_back_z=state.image_z - gaps.MIN_IMAGE_GAP_MM,
+        first_lens_offset_mm=None,
+    )
+    assert front_z is not None  # there is always the place it came from
+    aperture.z = front_z
+    aperture.locked_to_next, aperture.assembly_id = False, None
+    placement.insert_elements(state, [aperture])
+    return _new_order(before, state.elements)
 
 
 def swap_neighbouring_blocks(

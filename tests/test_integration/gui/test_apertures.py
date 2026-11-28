@@ -146,7 +146,7 @@ def test_apertures_appear_in_the_bench_viewer_report_and_3d_scene(application):
     window.close()
 
 
-def test_the_tool_places_an_aperture_between_locked_lenses_and_it_slides_there(application):
+def test_an_aperture_is_placed_and_dragged_between_locked_lenses_and_out(application):
     window = MainWindow()
     window.show()
     application.processEvents()
@@ -174,4 +174,17 @@ def test_the_tool_places_an_aperture_between_locked_lenses_and_it_slides_there(a
     graphics.region.setRegion((region_start - 30.0, region_end - 30.0))  # a drag
     assert model.state.elements[1].z == pytest.approx(170.0, abs=1.0)
     assert [model.state.elements[0].z, model.state.elements[2].z] == lens_z
+
+    # Dragged out in front of the first lens, and back in, in one go with the same handle.
+    iris = model.state.elements[1]
+    for target_z, iris_index in ((50.0, 0), (180.0, 1)):
+        graphics = side_view.element_graphics[model.state.elements.index(iris)]
+        region_start, region_end = graphics.region.getRegion()
+        shift = target_z - iris.z
+        graphics.region.setRegion((region_start + shift, region_end + shift))
+        assert model.state.elements.index(iris) == iris_index
+        assert iris.z == pytest.approx(target_z, abs=1.0)
+        assert side_view.element_graphics[iris_index] is graphics
+        assert [lens.z for lens in model.state.lenses] == lens_z
+    window.recompute_and_redraw()
     window.close()

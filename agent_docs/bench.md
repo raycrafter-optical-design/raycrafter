@@ -65,14 +65,14 @@ Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane
 - The detector is not an element: it lives on the IP, blocks nothing and is not in OL or ZMX.
 - A stop aperture is never open. Replacing the stop lens passes the role on.
 - An open aperture has no OL surface (`surface_count` 0), so it cannot change a result.
-- A block of apertures alone is "loose": lenses never swap with or push it (`c.moving`).
+- A block of apertures alone is "loose": lenses never swap with or push it (`c.moving`). Only a
+  single aperture enters locked gaps; a joined group of them does not.
 - Elements never overlap. A lens block dragged past the centre of a neighbouring block -> swap.
 - Locked gaps join lenses into a block that moves as one; asm inner gaps are always locked.
 - Locked gaps and thickness: a lens, real or paraxial, never goes into a locked gap without
-  unlocking it. An aperture (no thickness) may: it splits the gap into two locked ones and joins
-  the asm; nothing else moves. Such a held aperture slides between its neighbours when dragged,
-  and deleting it leaves them locked and the asm whole. A drag never captures a loose aperture
-  into a locked gap.
+  unlocking it. An aperture (no thickness) may, placed or dragged there: it splits the gap into
+  two locked ones and joins the asm; nothing else moves. Dragged on, or deleted, it leaves what
+  was around it locked and the asm whole (`c.moving`).
 - SP never behind the first lens. SP gap locked at 0 mm by default, so SP follows the first lens.
 - Locked IP gap: IP moves with the last lens; refuses autofocus, "Lock focus", new lenses behind.
 - Edits are refused, never silently adjusted (typed gaps, Plossl overlap, replacement overlap).
@@ -171,3 +171,10 @@ W: a stop needs a size of its own, as the rays follow it; a replacement keeps th
 D: a zero-thickness aperture may be put into a locked gap, slides within it and leaves it locked
 when deleted. Real and paraxial lenses still need the gap unlocked. Rob's rule.
 W: it changes no lens spacing; needed for a stop at the intermediate focus of a fixed relay.
+
+### 261128 Apertures drag into and out of locked gaps
+D: dragging a single aperture puts it in the free place nearest the pointer, in or out of
+locked gaps and asms, as deleting and placing it would. Rob's choice.
+W: being able to place one there but not drag it there was unexpected.
+X: in 261128 "Apertures may stand in a locked gap or inside an assembly", the aperture only
+sliding between its neighbours.

@@ -161,8 +161,8 @@ def is_held_aperture(state: OpticalState, element_index: int) -> bool:
     """True for an aperture with a locked gap on both sides, among lenses.
 
     An aperture has no thickness, so unlike a lens it may stand inside a locked gap, which
-    it splits into two locked ones (see ``placement``). It can then slide between its
-    neighbours, or be deleted, and the lenses stay as they were. The gap to the image plane
+    it splits into two locked ones (see ``placement``). It can then be dragged on its own, or
+    deleted, and the lenses stay as they were. The gap to the image plane
     counts as the gap behind the last element. An aperture in a group of apertures alone,
     joined to nothing else, is not held: such a group moves as one.
     """

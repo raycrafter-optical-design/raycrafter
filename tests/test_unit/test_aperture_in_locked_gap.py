@@ -4,7 +4,6 @@ import pytest
 
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.project_file import load_project, save_project
-from raycrafter.core.state import PlacedAperture
 
 
 @pytest.fixture
@@ -66,12 +65,65 @@ def test_an_aperture_joins_the_assembly_it_goes_into(afocal):
     assert positions(afocal) == pytest.approx([100.0, 150.0, 250.0])
 
 
-def test_dragging_a_held_aperture_slides_it_between_its_neighbours_only(afocal):
+def test_dragging_a_held_aperture_moves_only_it(afocal):
     index = place_iris(afocal, 200.0)
-    for requested_z, expected_z in ((180.0, 180.0), (20.0, 100.0), (600.0, 250.0)):
-        assert afocal.move_element(index, requested_z) is None  # the order never changes
-        assert positions(afocal) == [100.0, expected_z, 250.0]
+    assert afocal.move_element(index, 180.0) is None
+    assert positions(afocal) == [100.0, 180.0, 250.0]
     assert locks(afocal) == [True, True, False]
+
+
+@pytest.mark.parametrize("outside_z, order", [(40.0, [1, 0, 2]), (330.0, [0, 2, 1])])
+def test_a_held_aperture_drags_out_and_the_gap_closes_up_locked(afocal, outside_z, order):
+    index = place_iris(afocal, 200.0)
+    assert afocal.move_element(index, outside_z) == order
+    iris_index = order.index(1)
+    assert afocal.state.elements[iris_index].z == outside_z
+    assert [lens.z for lens in afocal.state.lenses] == [100.0, 250.0]  # no lens moved
+    assert afocal.block_indices(iris_index) == [iris_index]  # free of the others
+    afocal.delete_element(iris_index)
+    assert locks(afocal) == [True, False]  # the lenses are locked as before
+
+
+@pytest.mark.parametrize("start_z", [60.0, 330.0])
+def test_a_loose_aperture_drags_into_a_locked_gap_and_out_again(afocal, start_z):
+    index = afocal.insert_element(afocal.make_aperture(start_z, 3.0))
+    new_order = afocal.move_element(index, 210.0)
+    assert new_order is not None
+    assert positions(afocal) == [100.0, 210.0, 250.0]
+    assert locks(afocal) == [True, True, False]
+
+    afocal.move_element(1, start_z)
+    assert sorted(positions(afocal)) == sorted([100.0, 250.0, start_z])
+    assert [lens.z for lens in afocal.state.lenses] == [100.0, 250.0]
+    iris_index = positions(afocal).index(start_z)
+    afocal.delete_element(iris_index)
+    assert locks(afocal) == [True, False]  # as it was before the aperture came
+
+
+def test_an_aperture_dragged_through_an_assembly_joins_it_and_leaves_it_whole(afocal):
+    afocal.make_assembly(0, 1, "Relay")
+    index = afocal.insert_element(afocal.make_aperture(60.0, 3.0))
+    names = []
+    for requested_z in (180.0, 220.0, 320.0, 150.0, 40.0):
+        order = afocal.move_element(index, requested_z)
+        index = index if order is None else order.index(index)
+        names.append(afocal.assembly_name(index))
+        assert [lens.z for lens in afocal.state.lenses] == [100.0, 250.0]
+        assert afocal.state.elements[index].z == requested_z
+    assert names == ["Relay", "Relay", None, "Relay", None]
+    assert [element.assembly_id is None for element in afocal.state.elements] == [
+        True,
+        False,
+        False,
+    ]
+    assert afocal.air_gaps()[1].in_assembly
+
+
+def test_a_stop_stays_the_stop_as_it_is_dragged_in_and_out(afocal):
+    index = afocal.insert_element(afocal.make_aperture(60.0, 3.0))
+    afocal.set_stop(index)
+    order = afocal.move_element(index, 200.0)
+    assert afocal.state.elements[order.index(index)].is_stop
 
 
 def test_dragging_a_lens_still_moves_the_whole_group(afocal):
@@ -113,14 +165,6 @@ def test_an_aperture_at_the_end_of_a_locked_group_still_moves_with_it(afocal):
     assert positions(afocal) == pytest.approx([100.0, 270.0, 290.0])
     afocal.delete_element(index)
     assert locks(afocal) == [False, False]
-
-
-def test_a_dragged_loose_aperture_is_not_captured_by_a_locked_gap(afocal):
-    index = afocal.insert_element(afocal.make_aperture(60.0, 3.0))
-    new_order = afocal.move_element(index, 240.0)
-    iris = next(e for e in afocal.state.elements if isinstance(e, PlacedAperture))
-    assert not 100.0 < iris.z < 250.0
-    assert locks(afocal)[-3:] != [True, True, False] and new_order is not None
 
 
 def test_an_aperture_goes_into_a_locked_image_gap_without_moving_the_image(afocal):

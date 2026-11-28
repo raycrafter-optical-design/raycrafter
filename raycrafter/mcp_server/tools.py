@@ -481,10 +481,10 @@ class DesignTools(DetectorTools, StopTools):
 
         A lens stops at its neighbours; carried past the middle of a neighbouring lens it
         changes places with it, and it passes apertures, which stay where they are. An
-        aperture on its own goes to the free place nearest ``front_z_mm``. An aperture with
-        a locked gap on both sides among lenses (e.g. inside an assembly) slides between its
-        neighbours, which stay. The result includes ``moved_element_index``, the element's
-        index afterwards.
+        aperture moves by itself to the free place nearest ``front_z_mm``, past lenses and
+        into or out of locked gaps and assemblies, without moving any lens (unless a locked
+        gap joins it to its neighbour on one side only: they then move together). The result
+        includes ``moved_element_index``, the element's index afterwards.
         """
         self._check_element_index(element_index)
         new_order = self.model.move_element(element_index, front_z_mm)
