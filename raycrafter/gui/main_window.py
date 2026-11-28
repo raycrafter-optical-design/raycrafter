@@ -45,6 +45,8 @@ dragged (a lens, a plane or a slider of the field editor):
 - The f-number needs an extra trace, so during a drag the status bar keeps showing the
   last value, and it is recomputed on release.
 - The 3D view, if open, is redrawn along with the slower plots.
+- The side view's rays are drawn without antialiasing while the design is changing, and
+  smoothly along with the slower plots.
 """
 
 from __future__ import annotations
@@ -740,6 +742,7 @@ class MainWindow(QMainWindow):
             # The axes are refitted only once nothing is held, so they never move under the
             # mouse; a design dragged beyond the view is brought into view on release.
             self.side_view.fit_to_design()
+        self.side_view.set_rays_settled(False)  # until the slow plots are updated
         self.side_view.update_view(fast_trace.paths)
         self.refresh_bench_viewer()
         self.spot_panel.show_result(fast_trace, field_colours(state))
@@ -801,6 +804,7 @@ class MainWindow(QMainWindow):
         """Recompute the slower plots (run once changes have settled) and un-fade them."""
         if self.is_dragging():
             return  # they are recomputed when the drag ends
+        self.side_view.set_rays_settled(True)
         self.reports.design_settled()
         self.refresh_3d_view()
         self.update_mtf_tab()

@@ -78,10 +78,16 @@ LENS_NAME_FONT_SCALE = 0.9  # name tag text is this fraction of the default text
 IMAGE_HOVER_TOLERANCE_PX = 6  # a pointer this close to the image line counts as over it
 GHOST_Z_VALUE = 80  # the ghost is drawn above the lenses on the bench
 # Qt paints antialiased lines of any width but 1 px far more slowly (tens of times, for
-# many rays), and rays are repainted on every drag event. So rays are 1 px wide, and the
-# thicker highlighted rays are drawn without antialiasing.
-RAY_WIDTH_PX = 1.0
+# many rays), and rays are repainted on every drag event. So rays are drawn without
+# antialiasing while the design is changing, and antialiased once it has settled (see
+# ``SideView.set_rays_settled``). With more rays than MAX_SMOOTH_THICK_RAYS even that one
+# repaint (and each later one, e.g. as the pointer moves over a lens) would stall the
+# window, so then settled rays are 1 px wide, and highlighted ones stay without
+# antialiasing.
+RAY_WIDTH_PX = 1.3
 HIGHLIGHTED_RAY_WIDTH_PX = 3.0  # the rays of the field selected in the bench viewer
+THIN_RAY_WIDTH_PX = 1.0  # settled rays when there are too many to antialias when thicker
+MAX_SMOOTH_THICK_RAYS = 50  # in total, over all fields
 
 
 class SideView(pg.PlotWidget):
@@ -129,6 +135,7 @@ class SideView(pg.PlotWidget):
         self.highlighted_field_index: int | None = None
         # True while the field editor is shown: the selected field's rays are drawn thick.
         self.selected_field_in_bold = False
+        self.rays_settled = False  # True once changes have stopped (see set_rays_settled)
         self.image_line_locked = False  # True while "Lock focus" sets the image plane
         # True while the image line cannot be dragged: "Lock focus" is on or the gap to the
         # image plane is locked (see update_image_line_movable).
@@ -317,15 +324,33 @@ class SideView(pg.PlotWidget):
 
     def restyle_ray_curves(self) -> None:
         """Draw each field's rays in its colour, thicker (and on top) if it is highlighted in
-        the bench viewer, or is the selected field while the field editor is shown."""
-        bold_index = self.model.state.selected_field_index if self.selected_field_in_bold else None
-        colours = field_colours(self.model.state)
+        the bench viewer, or is the selected field while the field editor is shown. How
+        smoothly they are drawn depends on whether the design has settled (see
+        RAY_WIDTH_PX)."""
+        state = self.model.state
+        bold_index = state.selected_field_index if self.selected_field_in_bold else None
+        smooth = self.rays_settled and self.placement is None
+        too_many_to_thicken = len(state.fields) * state.rays_per_field > MAX_SMOOTH_THICK_RAYS
+        colours = field_colours(state)
         for index, (colour, curve) in enumerate(zip(colours, self.ray_curves)):
             highlighted = index in (self.highlighted_field_index, bold_index)
             width = HIGHLIGHTED_RAY_WIDTH_PX if highlighted else RAY_WIDTH_PX
-            curve.opts["antialias"] = not highlighted  # see RAY_WIDTH_PX
+            antialiased = smooth
+            if smooth and too_many_to_thicken:
+                if highlighted:
+                    antialiased = False
+                else:
+                    width = THIN_RAY_WIDTH_PX
+            curve.opts["antialias"] = antialiased
             curve.setPen(pg.mkPen(colour, width=width))
             curve.setZValue(1 if highlighted else 0)
+
+    def set_rays_settled(self, settled: bool) -> None:
+        """Draw the rays quickly while the design is changing (False), or smoothly once it
+        has settled (True)."""
+        if settled != self.rays_settled:
+            self.rays_settled = settled
+            self.restyle_ray_curves()
 
     def show_selected_field_in_bold(self, bold: bool) -> None:
         """Draw the selected field's rays thick (as it changes), or stop doing so."""
@@ -721,6 +746,7 @@ class SideView(pg.PlotWidget):
             placement.ghosts.append(ghost)
         placement.set_visible(False)  # shown once the pointer is over the plot
         self.placement = placement
+        self.restyle_ray_curves()  # quickly: the ghost repaints them as it moves
 
         for graphics in self.lens_graphics:
             graphics.region.setMovable(False)
@@ -805,6 +831,7 @@ class SideView(pg.PlotWidget):
         """Remove the ghost and make the lenses on the bench draggable again."""
         placement.remove()
         self.placement = None
+        self.restyle_ray_curves()
         for graphics in self.lens_graphics:
             graphics.region.setMovable(True)
         self.viewport().unsetCursor()

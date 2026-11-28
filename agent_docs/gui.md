@@ -46,7 +46,8 @@ side_view, files, undo, report_3d, window). A new GUI test goes in its area's fi
    through-focus plot, readouts. Times shown in the SV corner.
 3. While `MW.is_dragging()`: no SV refit, no f-number (last value kept), no undo record; slow
    plots faded (`STALE_PLOT_OPACITY`).
-4. Slow path, `MW.update_slow_plots` after `SLOW_PLOT_DELAY_MS` (120) or on release: live report,
+4. Slow path, `MW.update_slow_plots` after `SLOW_PLOT_DELAY_MS` (120) or on release: SV rays
+   antialiased, live report,
    3D view, MTF or ray fan (whichever tab shows), field curvature or distortion (only if shown).
 
 ## How to add
@@ -61,7 +62,8 @@ side_view, files, undo, report_3d, window). A new GUI test goes in its area's fi
 - Measure anything added to the fast path (SV timings). Must stay smooth on Rob's slow Windows PC.
   The SV "draw" time leaves out Qt's painting: time `side_view.grab()` for that.
 - Antialiased lines wider than 1 px paint tens of times slower. Many or often redrawn lines are
-  1 px, or have antialiasing off (`curve.opts["antialias"]`).
+  1 px, or have antialiasing off (`curve.opts["antialias"]`). SV rays: aliased until
+  `SideView.set_rays_settled(True)` (slow path); see `RAY_WIDTH_PX` for the rule.
 - SV refits its axes only when nothing is held, so they never move under the mouse.
 - A new draggable control: give it `is_dragging` and `drag_finished`, add it to
   `MW.is_dragging`, and request an update on release.
@@ -123,3 +125,8 @@ D: ray pen 1.3 -> 1.0 px; highlighted rays stay 3 px but aliased. `OS.rays_per_f
 default 5. Rob agreed.
 W: painting, not tracing, limits ray count: 12 lenses x 9 flds, 51 rays: 254 ms to paint at 1.3 px,
 under 11 ms now (offscreen, M-series Mac; 1x and 2x scale).
+
+### 261128 Rays aliased during changes, antialiased 1.3 px once settled (#84)
+D: Rob asked for aliased rays during interaction and 1.3 px antialiased ones after.
+X: 261128 "Rays 1 px wide; 3-51 drawn per field" (ray width and highlight; the range stands).
+W: keeps the old look at rest; painting stays under 12 ms during changes (12 lenses x 9 flds).

@@ -7,6 +7,12 @@ from PyQt6.QtWidgets import QApplication
 
 from raycrafter.gui.analysis_panels import MtfPanel
 from raycrafter.gui.main_window import MainWindow
+from raycrafter.gui.side_view import (
+    HIGHLIGHTED_RAY_WIDTH_PX,
+    MAX_SMOOTH_THICK_RAYS,
+    RAY_WIDTH_PX,
+    THIN_RAY_WIDTH_PX,
+)
 
 
 def test_side_view_shows_axis_glyph_instead_of_axis_titles(application):
@@ -122,3 +128,56 @@ def test_trackpad_scrolling_does_not_move_the_plots(application):
     assert panel.verticalScrollBar().value() == 0
     assert panel.mapToScene(0, 0) == QPointF(0, 0)
     panel.close()
+
+
+# ------------------------------------------------------------- how smoothly rays are drawn
+
+
+def ray_styles(window) -> list[tuple[bool, float]]:
+    """(antialiased, width in pixels) of each field's ray curve."""
+    return [
+        (curve.opts["antialias"], curve.opts["pen"].widthF())
+        for curve in window.side_view.ray_curves
+    ]
+
+
+def test_rays_are_drawn_quickly_during_a_change_and_smoothly_afterwards(application):
+    window = MainWindow()
+    window.recompute_and_redraw()
+    assert ray_styles(window) == [(False, RAY_WIDTH_PX)]
+    window.update_slow_plots()  # changes have settled
+    assert ray_styles(window) == [(True, RAY_WIDTH_PX)]
+
+    slider = window.field_editor.value_sliders["angle_deg"].slider
+    slider.setSliderDown(True)
+    window.recompute_and_redraw()
+    window.update_slow_plots()  # does nothing while something is held
+    assert ray_styles(window) == [(False, RAY_WIDTH_PX)]
+    slider.setSliderDown(False)
+    window.recompute_and_redraw()
+    window.update_slow_plots()
+    assert ray_styles(window) == [(True, RAY_WIDTH_PX)]
+    window.close()
+
+
+def test_rays_are_drawn_quickly_while_a_lens_is_being_placed(application):
+    window = MainWindow()
+    window.recompute_and_redraw()
+    window.update_slow_plots()
+    window.start_lens_placement([window.model.make_paraxial_lens(50.0)])
+    assert ray_styles(window) == [(False, RAY_WIDTH_PX)]
+    window.side_view.cancel_placement()
+    assert ray_styles(window) == [(True, RAY_WIDTH_PX)]
+    window.close()
+
+
+def test_very_many_rays_settle_thin_so_that_the_window_does_not_stall(application):
+    window = MainWindow()
+    window.model.add_field()
+    window.model.set_rays_per_field(27)
+    assert 2 * 27 > MAX_SMOOTH_THICK_RAYS
+    window.side_view.show_selected_field_in_bold(True)
+    window.recompute_and_redraw()
+    window.update_slow_plots()
+    assert ray_styles(window) == [(True, THIN_RAY_WIDTH_PX), (False, HIGHLIGHTED_RAY_WIDTH_PX)]
+    window.close()
