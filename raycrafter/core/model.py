@@ -68,6 +68,7 @@ from raycrafter.core.placement import (  # noqa: F401  (imported from here too)
     LENS_GAP_MM,
 )
 from raycrafter.core.plossl import PLOSSL_GAP_MM  # noqa: F401  (imported from here too)
+from raycrafter.core.ray_launch import AimMemory
 from raycrafter.core.state import (
     AnyElement,
     AnyField,
@@ -128,6 +129,7 @@ class OpticalModel:
         )  # the start-up bench counts as saved
         self.project_path: Path | None = None  # the project file last saved or opened
         self.parts_folder: Path = user_parts.default_parts_folder()
+        self.aim_memory = AimMemory()  # starts each redraw's aiming from the last
         self.history = UndoHistory(self.state)
 
     # --------------------------------------------------------------- adding and removing
@@ -491,7 +493,7 @@ class OpticalModel:
 
     def trace_fast(self, detector_ray_count: int = 0) -> analysis.FastTrace:
         """Every field's spot and rays, and the first-order summary (``analysis.trace_fast``)."""
-        return analysis.trace_fast(self.state, detector_ray_count)
+        return analysis.trace_fast(self.state, detector_ray_count, self.aim_memory)
 
     def compute_detector(self) -> list[analysis.DetectorLight]:
         """Each field's light at the detector (see ``analysis.compute_detector``)."""

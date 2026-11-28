@@ -35,6 +35,7 @@ from raycrafter.core.optic_builder import (
     build_optic_for_object,
 )
 from raycrafter.core.ray_launch import (
+    AimMemory,
     beam_at_first_lens,
     join_rays,
     launch_fields,
@@ -423,7 +424,9 @@ def _system_summary(state: OpticalState, optic: Optic) -> SystemSummary | None:
 # ------------------------------------------------------------------------ analyses
 
 
-def trace_fast(state: OpticalState, detector_ray_count: int = 0) -> FastTrace:
+def trace_fast(
+    state: OpticalState, detector_ray_count: int = 0, memory: AimMemory | None = None
+) -> FastTrace:
     """Trace what the GUI redraws on every change: one system build and one trace.
 
     Each field gets a hexapolar spot and a fan of ``state.rays_per_field`` rays for the
@@ -431,6 +434,8 @@ def trace_fast(state: OpticalState, detector_ray_count: int = 0) -> FastTrace:
 
     With ``detector_ray_count`` above 0 and a detector on the image plane, each field also
     gets that many rays to count the light on it (``FastTrace.detector_light``).
+
+    ``memory`` speeds up aiming the fields at the stop (see ``ray_launch.AimMemory``).
     """
     optic = build_optic(state)
     spot_x, spot_y = pupil_points("hexapolar", SPOT_RINGS)
@@ -441,7 +446,8 @@ def trace_fast(state: OpticalState, detector_ray_count: int = 0) -> FastTrace:
     # Each field's rays are its spot's, then its fan's, then its detector's (if any).
     pupil_x = np.concatenate([spot_x, fan_x, detector_x])
     pupil_y = np.concatenate([spot_y, fan_y, detector_y])
-    rays = trace_rays(optic, join_rays(launch_fields(state, state.fields, optic, pupil_x, pupil_y)))
+    launched = launch_fields(state, state.fields, optic, pupil_x, pupil_y, memory)
+    rays = trace_rays(optic, join_rays(launched))
 
     getting_through = transmitted(rays)
     spots, paths, chief_ray_image_points, detector_light = [], [], [], []

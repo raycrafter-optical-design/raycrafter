@@ -18,7 +18,8 @@ Tests: unit `test_physics` (ACT508-200-A BFL etc.; must always pass) `test_fast_
   `pupil_points`), joined and traced in one call (`trace_rays`, via `optic.surfaces.trace`);
   `beam_at_first_lens` carries a beam from SP to the first lens (MTF, ZMX export).
   `launch_fields` is the entry point: when the flds fill the stop it aims them together
-  (`_Aim`; `unaimable_fields`).
+  (`_Aim`; `unaimable_fields`). `AimMemory` (OM's `aim_memory`, used by `trace_fast`) starts
+  each redraw from the last solution.
 - `c.aiming`: `aim`, the vectorised Newton/Broyden solver for real ray aiming (no optics).
 - `c.fields`: the two kinds of fld (`BeamField` = object at infinity, `ObjectPoint` = finite
   object on SP); switching a design between them; `field_height_mm`, `chief_ray_angle_deg`;
@@ -31,6 +32,8 @@ Tests: unit `test_physics` (ACT508-200-A BFL etc.; must always pass) `test_fast_
 - A design's flds are all beams or all object points, never mixed. With object points SP is the
   object plane.
 - Each fld is traced at its own wavelength (nm in RaCr, um to OL).
+- Rim rays are aimed inside the stop by `STOP_FILL_FRACTION`; it must stay further inside
+  than the coarsest aiming tolerance, or edge rays are blocked.
 - Launch several flds with one `launch_fields` call: aiming them one by one costs a set of
   traces each. Nothing should assume a ray starts where the fld describes it.
 - Blocked rays (outside a lens's clear aperture) get zero intensity; analyses drop them
@@ -104,3 +107,10 @@ W: with the setting off nothing changes; a typed beam width is physical (a laser
 D: e.g. where the source is imaged onto the stop. Single rays that cannot get there count as
 blocked. Rob agreed.
 W: the rest of the design stays usable, and a message can say why.
+
+### 261128 Each redraw's aiming starts from the last solution (#83)
+D: `AimMemory` keeps the solved rays and their Jacobians; only a first guess, so results match
+aiming afresh. Skipping the aiming during drags is held back unless this proves too slow. Rob
+agreed.
+W: aimed trace, stop behind all lenses (M-series Mac), 12 lenses x 9 flds, dragging a lens:
+96 ms afresh, 47 ms from the last (18 ms unaimed).

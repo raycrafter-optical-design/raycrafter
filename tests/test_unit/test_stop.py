@@ -73,8 +73,8 @@ def assert_fills_the_stop(model: OpticalModel, field_number: int = 0) -> None:
     x, y, _launched, (pupil_x, pupil_y) = at_stop(model, field_number)
     chief = np.flatnonzero((pupil_x == 0) & (pupil_y == 0))[0]
     assert np.hypot(x[chief], y[chief]) < 1e-5
-    np.testing.assert_allclose(x, radius * pupil_x, atol=2e-5 + 2e-6 * radius)
-    np.testing.assert_allclose(y, radius * pupil_y, atol=2e-5 + 2e-6 * radius)
+    np.testing.assert_allclose(x, radius * pupil_x, atol=3e-5 * radius)
+    np.testing.assert_allclose(y, radius * pupil_y, atol=3e-5 * radius)
     assert np.hypot(x, y).max() == pytest.approx(radius, rel=1e-4)
 
 
@@ -162,10 +162,10 @@ def test_an_object_points_cone_is_set_by_the_stop():
     assert np.all(launched["y"] == 3.0)  # the point stays where it is
     slope_y = launched["M"] / launched["N"]
     chief = np.flatnonzero((pupil_x == 0) & (pupil_y == 0))[0]
-    assert slope_y[chief] == pytest.approx(-3.0 / 200.0, rel=1e-6)
+    assert slope_y[chief] == pytest.approx(-3.0 / 200.0, rel=1e-5)
     top = np.flatnonzero((np.abs(pupil_x) < 1e-12) & np.isclose(pupil_y, 1.0))
     if top.size:
-        assert slope_y[top[0]] == pytest.approx(7.0 / 200.0, rel=1e-5)
+        assert slope_y[top[0]] == pytest.approx(7.0 / 200.0, rel=1e-4)
 
 
 def test_a_stop_the_source_is_imaged_onto_cannot_be_filled_and_changes_nothing():
@@ -332,3 +332,51 @@ def test_older_projects_have_no_stop_and_two_stops_are_refused(tmp_path):
     path.write_text(json.dumps(data))
     with pytest.raises(ProjectFileError, match="open"):
         load_project(path)
+
+
+# ------------------------------------------------------------------ starting from the last
+
+
+def dragged_bench(vergence_dioptres: float, finite: bool) -> OpticalModel:
+    model = bench(("AC254-100-A", 100.0), ("AC254-075-A", 160.0), ("iris", 230.0, 3.0))
+    model.state.fields = [
+        BeamField(angle_deg=angle, vergence_dioptres=vergence_dioptres) for angle in (0.0, 1.0)
+    ]
+    if finite:
+        model.set_finite_object(True)
+    fill(model, 2)
+    return model
+
+
+@pytest.mark.parametrize("vergence_dioptres, finite", [(0.0, False), (1.5, False), (0.0, True)])
+def test_aiming_from_the_last_solution_gives_the_same_rays(vergence_dioptres, finite):
+    model = dragged_bench(vergence_dioptres, finite)
+    model.trace_fast()  # something to start from
+    for step in range(6):
+        model.state.elements[1].z += 0.8
+        model.state.fields[1].wavelength_nm += 5.0
+        if step == 3:
+            model.set_aperture_diameter(2, 4.0)
+        warm = model.trace_fast()
+        cold = analysis.trace_fast(model.state)
+        for warm_spot, cold_spot in zip(warm.spots, cold.spots):
+            # No edge ray is lost to the looser tolerance (some are clipped by the lenses).
+            assert warm_spot.x.size == cold_spot.x.size > 0
+            np.testing.assert_allclose(warm_spot.position_x, cold_spot.position_x, atol=1e-3)
+            np.testing.assert_allclose(warm_spot.position_y, cold_spot.position_y, atol=1e-3)
+    assert model.aim_memory.solutions
+
+
+def test_what_is_remembered_does_not_mislead_after_a_large_change():
+    model = dragged_bench(0.0, False)
+    model.trace_fast()
+    model.set_stop(0)  # another stop altogether
+    model.state.fields[1].angle_deg = 6.0
+    np.testing.assert_allclose(
+        model.trace_fast().spot.position_y,
+        analysis.trace_fast(model.state).spot.position_y,
+        atol=1e-3,
+    )
+    model.set_stop(2)
+    model.state.fields = model.state.fields[:1]
+    assert model.trace_fast().spot.x.size == 127

@@ -22,9 +22,10 @@ from dataclasses import dataclass
 
 from raycrafter.core.state import AnyElement, OpticalState, PlacedAperture
 
-# Rays are aimed this fraction of the way to the stop's edge, so that rounding does not put
-# the outermost ones outside it, where they would be blocked.
-STOP_FILL_FRACTION = 1.0 - 1e-6
+# Rays are aimed this fraction of the way to the stop's edge, so that the outermost ones, which
+# are solved only to a tolerance (``ray_launch.AIM_TOLERANCE``), never end up outside it,
+# where they would be blocked. It must be nearer the edge than 1 by more than any tolerance.
+STOP_FILL_FRACTION = 1.0 - 2e-5
 
 
 @dataclass(frozen=True)

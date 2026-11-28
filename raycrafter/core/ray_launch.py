@@ -37,7 +37,7 @@ all, e.g. because the source is imaged onto the stop, is launched as described
 
 from __future__ import annotations
 
-from dataclasses import replace
+from dataclasses import dataclass, replace
 
 import numpy as np
 from optiland.distribution import create_distribution
@@ -55,7 +55,44 @@ MAX_AIMED_SLOPE = 5.0
 BEAM_PROBE_STEP_MM = 1e-3  # finite difference steps of the aiming's two unknowns
 POINT_PROBE_STEP_SLOPE = 1e-5
 AIM_TOLERANCE = 1e-6  # of the stop's radius ...
+WARM_AIM_TOLERANCE = 1e-5  # ... a little coarser when starting from the last solution ...
 MIN_AIM_TOLERANCE_MM = 1e-7  # ... but no finer than this, e.g. for a closed aperture
+
+
+@dataclass
+class _Solution:
+    """One aiming's result, from which the next can start."""
+
+    pupil_x: np.ndarray
+    pupil_y: np.ndarray
+    radius_mm: float  # of the stop
+    chiefs: np.ndarray  # fields x 2: each chief ray's unknowns
+    chief_slopes: np.ndarray  # fields x 2 x 2: for finding the chief ray
+    unknowns: np.ndarray  # rays x 2
+    slopes: np.ndarray  # rays x 2 x 2
+    on_target: np.ndarray  # rays: False for those that could not get there
+
+
+class AimMemory:
+    """Remembers aimed rays, so that the next aiming starts close to its answer.
+
+    Between two redraws of a drag the rays hardly move, so starting from the last solution
+    takes far fewer traces than starting afresh. What is remembered is only a first guess:
+    the result is solved to the same targets either way.
+    """
+
+    def __init__(self) -> None:
+        self.solutions: dict[tuple, _Solution] = {}
+
+    def recall(self, key: tuple, pupil_x: np.ndarray, pupil_y: np.ndarray) -> _Solution | None:
+        """The last solution for this kind of launch, if it was for the same pupil points."""
+        solution = self.solutions.get(key)
+        if solution is None:
+            return None
+        same = np.array_equal(solution.pupil_x, pupil_x) and np.array_equal(
+            solution.pupil_y, pupil_y
+        )
+        return solution if same else None
 
 
 def pupil_points(distribution: str, ray_count: int) -> tuple[np.ndarray, np.ndarray]:
@@ -101,6 +138,7 @@ def launch_fields(
     optic: Optic,
     pupil_x: np.ndarray,
     pupil_y: np.ndarray,
+    memory: AimMemory | None = None,
 ) -> list[RealRays]:
     """Optiland rays for several fields of one kind, each with the same pupil points.
 
@@ -118,6 +156,9 @@ def launch_fields(
         The system built from ``state``.
     pupil_x, pupil_y : numpy.ndarray
         Normalised pupil coordinates of the rays (see ``pupil_points``).
+    memory : AimMemory, optional
+        When aiming: start from the solution remembered for such a launch, and remember
+        this one.
 
     Returns
     -------
@@ -127,7 +168,17 @@ def launch_fields(
     stop = filled_stop(state)
     if stop is None:
         return [_launch_as_described(state, light, optic, pupil_x, pupil_y) for light in lights]
-    return _Aim(state, lights, optic, stop).launch(pupil_x, pupil_y)
+    aim = _Aim(state, lights, optic, stop)
+    if memory is None:
+        return aim.launch(pupil_x, pupil_y)
+    key = (stop.element_index, aim.beams, len(lights), pupil_x.size)
+    last = memory.recall(key, pupil_x, pupil_y)
+    launched = None if last is None else aim.launch_again(last)
+    if launched is None:  # nothing to start from, or that start led nowhere
+        launched = aim.launch(pupil_x, pupil_y)
+    if aim.solution is not None:
+        memory.solutions[key] = aim.solution
+    return launched
 
 
 def unaimable_fields(state: OpticalState, optic: Optic) -> list[int]:
@@ -137,6 +188,7 @@ def unaimable_fields(state: OpticalState, optic: Optic) -> list[int]:
     if stop is None:
         return []
     aim = _Aim(state, state.fields, optic, stop)
+    aim.find_chiefs()
     return [number for number, aimable in enumerate(aim.aimable) if not aimable]
 
 
@@ -294,13 +346,16 @@ class _Aim:
     """The aiming of some fields, of one kind, at the stop.
 
     Each ray has two unknowns: for a beam, where it crosses the reference plane (x, y, mm);
-    for an object point, its slopes (dx/dz, dy/dz). Making one solves for the chief ray of
-    every field and for how a ray's place on the stop changes with its unknowns there.
+    for an object point, its slopes (dx/dz, dy/dz). The chief ray of every field is solved
+    first, then the other rays about it: from scratch (``launch``) or from an earlier
+    solution (``launch_again``).
 
     Attributes
     ----------
     aimable : numpy.ndarray
-        Boolean for each field: False if it cannot fill the stop.
+        Boolean for each field: False if it cannot fill the stop. Set by ``find_chiefs``.
+    solution : _Solution or None
+        After a launch in which every field was aimed, where the next one can start.
     """
 
     def __init__(
@@ -311,47 +366,146 @@ class _Aim:
         self.wavelengths_um = np.array([light.wavelength_um for light in lights])
         self.step = BEAM_PROBE_STEP_MM if self.beams else POINT_PROBE_STEP_SLOPE
         self.tolerance_mm = max(AIM_TOLERANCE * stop.radius_mm, MIN_AIM_TOLERANCE_MM)
-        fields = np.arange(len(lights))
-
-        # The chief rays: through the centre of the stop. Until a beam's centre is known, its
-        # vergence has nothing to act about, so every probe is a chief ray (``self.centres``
-        # is None).
+        # Until a beam's centre is known, its vergence has nothing to act about, so every
+        # probe is a chief ray (``centres`` is None).
         self.centres: np.ndarray | None = None
+        self.aimable = np.zeros(len(lights), dtype=bool)
+        self.solution: _Solution | None = None
+
+    def find_chiefs(self) -> None:
+        """Solve each field's chief ray, through the centre of the stop, and see how a ray's
+        place on the stop changes with its unknowns about it."""
+        fields = np.arange(len(self.lights))
         start = self._first_guess()
-        centre = np.zeros((len(lights), 2))
-        slopes = aiming.jacobians(self._positions, start, fields, self.step)
-        self.chiefs, reached = aiming.aim(
-            self._positions, start, centre, slopes, fields, self.tolerance_mm, safe=0.0 * start
+        centre = np.zeros((len(self.lights), 2))
+        self.chief_slopes = aiming.jacobians(self._positions, start, fields, self.step)
+        self.chiefs, reached, _slopes = aiming.aim(
+            self._positions,
+            start,
+            centre,
+            self.chief_slopes,
+            fields,
+            self.tolerance_mm,
+            safe=0.0 * start,
         )
         if self.beams:
             self.centres = self.chiefs.copy()
 
-        # How a ray's place on the stop moves with its unknowns, about the chief ray.
         self.slopes = aiming.jacobians(self._positions, self.chiefs, fields, self.step)
         finite = np.isfinite(self.slopes).all(axis=(1, 2))
-        smallest = np.zeros(len(lights))
+        smallest = np.zeros(len(self.lights))
         smallest[finite] = np.linalg.svd(self.slopes[finite], compute_uv=False)[:, -1]
         limit = MAX_AIMED_BEAM_RADIUS_MM if self.beams else MAX_AIMED_SLOPE
         # The most the unknowns must change to cross the whole stop is radius / smallest.
-        self.aimable = reached & finite & (smallest * limit > stop.radius_mm) & (smallest > 0.0)
+        self.aimable = reached & finite & (smallest * limit > self.stop.radius_mm)
+        self.aimable &= smallest > 0.0
 
     def launch(self, pupil_x: np.ndarray, pupil_y: np.ndarray) -> list[RealRays]:
         """Each field's rays, crossing the stop at (pupil_x, pupil_y) times its radius."""
+        self.find_chiefs()
         aimed = np.flatnonzero(self.aimable)
-        ray_count = pupil_x.size
-        rows = np.repeat(aimed, ray_count)
-        radius_mm = STOP_FILL_FRACTION * self.stop.radius_mm
-        targets = radius_mm * np.tile(np.column_stack([pupil_x, pupil_y]), (aimed.size, 1))
+        rows = np.repeat(aimed, pupil_x.size)
+        targets = self._targets(pupil_x, pupil_y, aimed.size)
 
         chiefs, slopes = self.chiefs[rows], self.slopes[rows]
         unknowns, on_target = chiefs, np.empty(0, dtype=bool)
         if rows.size:
             # First guesses as if the stop's coordinates changed evenly with the unknowns.
             start = chiefs + aiming.solve_2x2(slopes, targets)
-            unknowns, on_target = aiming.aim(
+            unknowns, on_target, slopes = aiming.aim(
                 self._positions, start, targets, slopes, rows, self.tolerance_mm, safe=chiefs
             )
+        if aimed.size == len(self.lights):
+            self._remember(pupil_x, pupil_y, unknowns, slopes, on_target)
+        return self._launched(pupil_x, pupil_y, aimed, rows, unknowns, on_target)
 
+    def launch_again(self, last: _Solution) -> list[RealRays] | None:
+        """As ``launch``, starting from an earlier solution for the same pupil points; None
+        if that start loses rays that were aimed then, so that all must be solved afresh."""
+        self.tolerance_mm = max(WARM_AIM_TOLERANCE * self.stop.radius_mm, MIN_AIM_TOLERANCE_MM)
+        field_count = len(self.lights)
+        fields = np.arange(field_count)
+        rows = np.repeat(fields, last.pupil_x.size)
+        targets = self._targets(last.pupil_x, last.pupil_y, field_count)
+
+        # A beam with vergence needs its new chief ray before the others can be placed about
+        # it. Otherwise chief rays and the rest are solved together, which saves traces.
+        together = not self.beams or all(
+            light.vergence_dioptres == 0.0 for light in self.lights if isinstance(light, BeamField)
+        )
+        if together:
+            solved, reached, slopes = aiming.aim(
+                self._positions,
+                np.vstack([last.chiefs, last.unknowns]),
+                np.vstack([np.zeros((field_count, 2)), targets]),
+                np.concatenate([last.chief_slopes, last.slopes]),
+                np.concatenate([fields, rows]),
+                self.tolerance_mm,
+                safe=np.vstack([last.chiefs, last.chiefs[rows]]),
+            )
+            self.chiefs, unknowns = solved[:field_count], solved[field_count:]
+            self.chief_slopes, slopes = slopes[:field_count], slopes[field_count:]
+            chiefs_reached, on_target = reached[:field_count], reached[field_count:]
+        else:
+            self.chiefs, chiefs_reached, self.chief_slopes = aiming.aim(
+                self._positions,
+                last.chiefs,
+                np.zeros((field_count, 2)),
+                last.chief_slopes,
+                fields,
+                self.tolerance_mm,
+                safe=last.chiefs,
+            )
+            self.centres = self.chiefs.copy()
+            # Each ray where it was about its chief ray, scaled with the stop.
+            scale = self.stop.radius_mm / last.radius_mm if last.radius_mm > 0.0 else 1.0
+            chiefs = self.chiefs[rows]
+            unknowns, on_target, slopes = aiming.aim(
+                self._positions,
+                chiefs + scale * (last.unknowns - last.chiefs[rows]),
+                targets,
+                last.slopes,
+                rows,
+                self.tolerance_mm,
+                safe=chiefs,
+            )
+        if not chiefs_reached.all() or np.any(last.on_target & ~on_target):
+            self.centres = None
+            return None
+        if self.beams:
+            self.centres = self.chiefs.copy()
+        self.aimable = np.ones(field_count, dtype=bool)
+        self._remember(last.pupil_x, last.pupil_y, unknowns, slopes, on_target)
+        return self._launched(last.pupil_x, last.pupil_y, fields, rows, unknowns, on_target)
+
+    def _targets(self, pupil_x: np.ndarray, pupil_y: np.ndarray, field_count: int) -> np.ndarray:
+        """Where the rays of ``field_count`` fields are to cross the stop (rays x 2, mm)."""
+        radius_mm = STOP_FILL_FRACTION * self.stop.radius_mm
+        return radius_mm * np.tile(np.column_stack([pupil_x, pupil_y]), (field_count, 1))
+
+    def _remember(self, pupil_x, pupil_y, unknowns, slopes, on_target) -> None:
+        self.solution = _Solution(
+            pupil_x=pupil_x.copy(),
+            pupil_y=pupil_y.copy(),
+            radius_mm=self.stop.radius_mm,
+            chiefs=self.chiefs,
+            chief_slopes=self.chief_slopes,
+            unknowns=unknowns,
+            slopes=slopes,
+            on_target=on_target,
+        )
+
+    def _launched(
+        self,
+        pupil_x: np.ndarray,
+        pupil_y: np.ndarray,
+        aimed: np.ndarray,
+        rows: np.ndarray,
+        unknowns: np.ndarray,
+        on_target: np.ndarray,
+    ) -> list[RealRays]:
+        """Each field's rays: the aimed ones as solved, any other as the field describes."""
+        ray_count = pupil_x.size
         launched = []
         for number, light in enumerate(self.lights):
             if not self.aimable[number]:

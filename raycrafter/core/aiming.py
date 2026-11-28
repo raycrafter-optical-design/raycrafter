@@ -50,7 +50,7 @@ def aim(
     rows: np.ndarray,
     tolerance: float,
     safe: np.ndarray,
-) -> tuple[np.ndarray, np.ndarray]:
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Find each ray's unknowns so that it crosses the plane at its target.
 
     Parameters
@@ -77,6 +77,8 @@ def aim(
         The solutions, n x 2.
     on_target : numpy.ndarray
         Boolean: whether each ray got there.
+    slopes : numpy.ndarray
+        The Jacobians as updated on the way, to start a later search from.
     """
     unknowns = np.where(np.isfinite(start), start, safe)
     slopes = slopes.copy()
@@ -115,4 +117,4 @@ def aim(
         ) / length_squared[moved, None, None]
         unknowns[kept] = trial[arrived]
         errors[kept] = trial_errors[arrived]
-    return unknowns, np.hypot(errors[:, 0], errors[:, 1]) <= tolerance
+    return unknowns, np.hypot(errors[:, 0], errors[:, 1]) <= tolerance, slopes
