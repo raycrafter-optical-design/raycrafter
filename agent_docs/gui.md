@@ -1,0 +1,111 @@
+# gui: the PyQt6 + pyqtgraph window
+
+## Scope
+`g.*`, `raycrafter.palette` (colours shared with the report), `raycrafter.__main__`.
+Tests: unit `test_scaled_slider` `test_compile_notice` `test_view_3d`; all of `tests/test_integration/gui/` (fixtures in its `conftest.py`,
+shared helpers `helpers.py`, one file per area: placing, gaps, assemblies, fields, lens_browser,
+side_view, files, undo, report_3d, window). A new GUI test goes in its area's file.
+
+## Layout of the window (MW)
+- Left: `ToolPalette` (`g.tool_palette`; `Tool` enum). Top: `ContextBar` (`g.context_bar`;
+  per-tool pages + "Lock focus"; on macOS drawn in the title bar).
+- Top 2/5: SV. Bottom 3/5: three tab widgets: spot/through-focus, MTF/ray fan, and
+  `MW.bottom_right` (a stack: field curvature/distortion tabs, or the active tool's panel:
+  `LensBrowser` or `FieldEditor`; switched by `MW.show_in_bottom_right`).
+- Status bar: readouts (`MW.update_readouts`). SV corner: trace and draw times in ms.
+- MW delegates menus and tools to helper objects that "carry out X on the window's model":
+  `ToolActions`, `FileActions`, `GapOptimiser`, `LensReplacer`, `ReportActions`, `AgentLink`.
+
+## Map (one line each; details in module docstrings)
+- `main_window`: MW; menus; lens and gap menus; update path; undo recording. HOT (840 lines).
+- `side_view`: SV: draws lenses, rays, SP, IP; drags; ghost placement; gap labels; `is_dragging`.
+  Edits OM directly while dragging, then emits `changed`. HOT (889 lines).
+- `lens_shapes`: lens outline, drag handle, name tag; `Placement` ghost.
+- `gap_dimensions`: gap labels and the typed-gap box (`GapEditor`).
+- `analysis_panels`: one panel class per analysis plot (`SpotPanel` ... `DistortionPanel`).
+- `field_editor`: fld list + form; emits `fields_changed`.
+- `lens_browser`: catalogue search tree + filters (`LensFilterControls` live in the context bar).
+- `tool_palette` `tool_actions` `tool_icons` `context_bar`: tools, what they do, their icons.
+- `file_actions`: File menu. `lens_replacement`: replace actions. `gap_optimiser`: collimate/focus
+  dialogs. `report_actions`: live report. `view_3d`: 3D window (draws `c.scene`).
+- `bench_viewer`: read-only list of lenses/flds with API indices.
+- `agent_link`: window end of the agent link (server is `m.link`); runs agent and connected
+  Bench calls on the window's OM, on the Qt thread (scripting.md).
+- Widgets: `range_slider` `scaled_slider` `current_first_combo` `axis_glyph` `undo_keys`.
+- `style`: style sheet, app icon, `style_plot`, `force_light_colour_scheme`. `app`: `main()`.
+  `about_dialog`, `compile_notice` (tells the user numba is compiling).
+
+## The update path (read before adding anything that computes)
+1. Any change -> `MW.request_update(undo_merge_key=None)`: a 0 ms single-shot timer, so a burst
+   of drag events = one recompute.
+2. Fast path, `MW.recompute_and_redraw`: IP lock, refocus if "Lock focus", record undo (only if
+   not dragging), `OM.trace_fast` (all flds in one trace), through-focus, SV redraw, spot,
+   through-focus plot, readouts. Times shown in the SV corner.
+3. While `MW.is_dragging()`: no SV refit, no f-number (last value kept), no undo record; slow
+   plots faded (`STALE_PLOT_OPACITY`).
+4. Slow path, `MW.update_slow_plots` after `SLOW_PLOT_DELAY_MS` (120) or on release: live report,
+   3D view, MTF or ray fan (whichever tab shows), field curvature or distortion (only if shown).
+
+## How to add
+- An analysis plot: panel class in `analysis_panels`; slow path unless the user watches it
+  while dragging; compute only the visible tab; fade it during drags (`slow_plot_fades`).
+- A bench action: OM method first (bench.md), then a menu entry (`MW.build_lens_menu` /
+  `build_gap_menu`) or a tool (`Tool` + `ToolActions` + icon + context-bar page). Show a refused
+  edit's `ValueError` in the status bar for `STATUS_MESSAGE_MS`.
+
+## Rules and pitfalls
+- MW holds no optical state beyond what it draws; all edits go through OM.
+- Measure anything added to the fast path (SV timings). Must stay smooth on Rob's slow Windows PC.
+- SV refits its axes only when nothing is held, so they never move under the mouse.
+- Tests run headless (`QT_QPA_PLATFORM=offscreen`). Windows made in tests are kept alive for the
+  session (`keep_windows_alive`): garbage-collecting or deleting them crashed Qt.
+- macOS: context bar lives in the title bar (`put_in_title_bar`); light palette forced.
+- Icons are drawn in code; no image files are shipped.
+
+## Log
+### 231126 pyqtgraph, not matplotlib, for the GUI (pilot)
+D: GUI = PyQt6 + pyqtgraph; matplotlib only for the static report.
+W: pilot draw ~1 ms vs ~6 ms (full update ~26 vs ~65 ms); items can be dragged directly.
+
+### 231126 Fast and slow update paths (pilot)
+D: SV, spot, through-focus, status bar on every change (~17 ms). MTF, ray fan, field curvature
+120 ms after the last change, visible tab only.
+W: smooth dragging while still showing costlier analyses.
+
+### 231126 GUI in the plain install; Qt Designer later
+D: `pip install raycrafter` installs PyQt6 + pyqtgraph; layout stays in code.
+W: simplest install for colleagues. `c` has no Qt, so a `[gui]` extra can be split out later;
+`.ui` files when someone wants to edit the layout by hand.
+
+### 241124 Lens picker design (#1)
+D: "Add lens" -> category -> diameter -> lens tree, part-number search, filters for coating
+(default all), |f| range (log slider, on magnitude) and sign (hide +/-). After Insert a ghost
+follows the pointer and snaps to the nearest gap the lens fits.
+W: an "Uncoated" default hid every achromat. Log scale suits 4 mm-2.5 m. Snapping = no overlap.
+N: picker is now the in-window `LensBrowser` (#70).
+
+### 241124 Responsiveness first: only essential work on every frame
+D: work on every change must be something the user watches; the rest after settling or once
+nothing is dragged. First case: f-number only computed then.
+X: 241124 "f-number from the transmitted beam" (its ~3.5 ms per fast update).
+W: OL is much slower on some machines (Rob's Windows PC); nobody reads f/# while dragging.
+
+### 241124 Slow plots fade during a drag, update on release
+D: while a lens, the IP or a slider handle is dragged, MTF, ray fan, field curvature are faded
+(40%) and not recomputed; recomputed on release. f-number keeps its last value.
+X: pilot slow path's "after changes settle" (drags only; others still wait SLOW_PLOT_DELAY_MS);
+hiding f/# in "Responsiveness first".
+W: a pause mid-drag triggered the slow plots -> stutter on slow machines.
+
+### 241124 Fields replace the beam sliders (#7)
+D: a list of flds (diameter, angle, vergence, offset, wavelength, colour) edited live. Beam
+sliders and "Reset beam" removed. Spot and SV show every fld; through-focus, MTF, ray fan,
+field curvature, f-number, autofocus use the selected fld.
+W: sliders were a one-beam prototype; Rob chose one way of setting a beam.
+N: the fld window is now the in-window `FieldEditor` (#70).
+
+### 241124 SV fits the design (#17)
+D: SV and report keep 0-450 mm x ±32 mm if the design fits, else reach 10% beyond IP (and above
+the tallest lens). Refit after each update, never during a drag.
+W: fixed axes cut off long systems (SMOD4.5, 760 mm). Fitting to rays rejected: they diverge
+without limit after the last lens.
