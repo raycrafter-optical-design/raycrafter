@@ -22,7 +22,7 @@ def test_summary_matches_the_known_act508_200_a_focal_lengths(tools):
 
 
 def test_lenses_report_their_part_metadata(tools):
-    lens = tools.get_design()["lenses"][0]
+    lens = tools.get_design()["elements"][0]
     assert lens["vendor"] == "Thorlabs" and lens["mount_type"] is None
     assert lens["surface_range"] == [1, 3]
     assert tools.get_lens("TRH254-040-A")["mount_type"] == "Unmounted"
@@ -58,16 +58,16 @@ def test_search_filters_and_orders_by_focal_length(tools):
 
 def test_adding_moving_flipping_and_deleting_lenses(tools):
     design = tools.add_lens("AC254-050-A")
-    assert [lens["part_number"] for lens in design["lenses"]] == ["ACT508-200-A", "AC254-050-A"]
+    assert [lens["part_number"] for lens in design["elements"]] == ["ACT508-200-A", "AC254-050-A"]
 
     design = tools.flip_lens(1)
-    assert design["lenses"][1]["flipped"]
+    assert design["elements"][1]["flipped"]
 
     design = tools.insert_lens("AC254-100-A", front_z_mm=0.0)
-    assert design["lenses"][0]["part_number"] == "AC254-100-A"  # nearest free gap is the first
+    assert design["elements"][0]["part_number"] == "AC254-100-A"  # nearest free gap is the first
 
-    design = tools.delete_lens(0)
-    assert len(design["lenses"]) == 2
+    design = tools.delete_element(0)
+    assert len(design["elements"]) == 2
 
 
 def test_paraxial_lens_focuses_at_its_focal_length():
@@ -90,7 +90,7 @@ def test_set_field_changes_only_what_is_given(tools):
     "call",
     [
         lambda tools: tools.add_lens("NOT-A-LENS"),
-        lambda tools: tools.move_lens(5, 100.0),
+        lambda tools: tools.move_element(5, 100.0),
         lambda tools: tools.set_field(3, angle_deg=1.0),
         lambda tools: tools.set_field(0, diameter_mm=-1.0),
         lambda tools: tools.set_image_z(0.0),
@@ -115,8 +115,8 @@ def test_destructive_file_tools_protect_unsaved_work(tools, tmp_path):
         tools.load_zmx(zmx_path)
 
     loaded = tools.load_zmx(zmx_path, discard_unsaved=True)
-    assert len(loaded["lenses"]) == 1 and not loaded["has_unsaved_changes"]
-    assert tools.new_design()["lenses"] == []
+    assert len(loaded["elements"]) == 1 and not loaded["has_unsaved_changes"]
+    assert tools.new_design()["elements"] == []
 
 
 def test_project_tools_save_and_open_the_whole_design(tools, tmp_path):
@@ -151,15 +151,15 @@ def test_unknown_plot_names_the_choices(tools):
 
 
 def test_placing_and_moving_say_which_index_the_lens_has(tools):
-    assert tools.add_lens("LA1509-A")["new_lens_index"] == 1
-    assert tools.insert_lens("LA1509-A", front_z_mm=30.0)["new_lens_index"] == 0
-    assert tools.move_lens(0, front_z_mm=1000.0)["moved_lens_index"] == 1  # swapped
+    assert tools.add_lens("LA1509-A")["new_element_index"] == 1
+    assert tools.insert_lens("LA1509-A", front_z_mm=30.0)["new_element_index"] == 0
+    assert tools.move_element(0, front_z_mm=1000.0)["moved_element_index"] == 1  # swapped
 
 
 def test_a_paraxial_lens_with_no_position_goes_after_the_last_lens(tools):
     design = tools.add_paraxial_lens(focal_length_mm=50.0)
-    first, paraxial = design["lenses"]
-    assert design["new_lens_index"] == 1
+    first, paraxial = design["elements"]
+    assert design["new_element_index"] == 1
     assert paraxial["front_z_mm"] > first["back_z_mm"]
 
 

@@ -69,7 +69,7 @@ class ToolActions:
         self.bar.paraxial_changed.connect(self.on_paraxial_changed)
         self.bar.user_part_activated.connect(lambda _name: self.start_user_part_placement())
         window.side_view.placement_finished.connect(self.on_placement_finished)
-        window.side_view.lens_selected.connect(self.on_lens_selected)
+        window.side_view.element_selected.connect(self.on_element_selected)
         browser = window.lens_browser
         browser.lens_selected.connect(self.on_catalogue_lens_chosen)
         browser.replace_confirmed.connect(self.on_replacement_confirmed)
@@ -84,10 +84,10 @@ class ToolActions:
         """Make ``tool`` the active tool: show its settings and start it."""
         window = self.window
         side_view = window.side_view
-        just_placed = side_view.last_placed_lenses
-        side_view.last_placed_lenses = []
+        just_placed = side_view.last_placed_elements
+        side_view.last_placed_elements = []
         self.palette.set_tool(tool)
-        side_view.set_selected_lens(None)  # selecting is for the Move tool
+        side_view.set_selected_element(None)  # selecting is for the Move tool
         self.lens_to_replace = self.replace_with = None
         window.lens_browser.end_replacement()  # if one was going on, it is abandoned
         self.bar.show_page(tool)
@@ -96,7 +96,7 @@ class ToolActions:
         window.show_in_bottom_right(panels.get(tool, window.field_tabs))
         side_view.show_selected_field_in_bold(tool == Tool.ADD_FIELD)
         if tool == Tool.MOVE and just_placed:
-            self.select_lens(just_placed[0])
+            self.select_element(just_placed[0])
         if tool == Tool.ADD_PARAXIAL_LENS:
             self.bar.set_paraxial_values_mm(*self.next_paraxial_mm)
             self.start_paraxial_lens_placement()
@@ -111,11 +111,11 @@ class ToolActions:
         elif tool == Tool.ADD_FIELD:
             window.field_editor.refresh()  # the bench may have changed since it was last shown
 
-    def select_lens(self, lens: PlacedLens) -> None:
+    def select_element(self, lens: PlacedLens) -> None:
         """Select a lens on the bench (if it is still there), as a click on it would."""
-        lenses = self.window.model.state.lenses
+        lenses = self.window.model.state.elements
         index = next((index for index, other in enumerate(lenses) if other is lens), None)
-        self.window.side_view.set_selected_lens(index)
+        self.window.side_view.set_selected_element(index)
 
     def escape(self) -> None:
         """Escape: end the active tool and go back to Move."""
@@ -145,25 +145,25 @@ class ToolActions:
         if self.tool == Tool.ADD_PARAXIAL_LENS:
             self.next_paraxial_mm = (focal_length_mm, diameter_mm)
             ghost = side_view.placement
-            new_lens = self.paraxial_lens_from_bar(ghost.lenses[0].z if ghost else 0.0)
+            new_lens = self.paraxial_lens_from_bar(ghost.elements[0].z if ghost else 0.0)
             if ghost is not None and new_lens is not None:
-                side_view.update_ghost_lenses([new_lens])  # cheap: no new placement
+                side_view.update_ghost_elements([new_lens])  # cheap: no new placement
             else:
                 self.start_paraxial_lens_placement()  # starts or ends the ghost
             return
 
-        lens_index = side_view.selected_index
-        if lens_index is None or focal_length_mm == 0.0:
+        element_index = side_view.selected_index
+        if element_index is None or focal_length_mm == 0.0:
             return  # a focal length of 0 is not a lens: the lens keeps its last one
-        self.window.model.set_paraxial_lens(lens_index, focal_length_mm, diameter_mm)
+        self.window.model.set_paraxial_lens(element_index, focal_length_mm, diameter_mm)
         # A run of small steps (a slider drag) is one undo step.
-        self.window.request_update(undo_merge_key=("paraxial lens", lens_index))
+        self.window.request_update(undo_merge_key=("paraxial lens", element_index))
 
-    def on_lens_selected(self, lens_index: int | None) -> None:
+    def on_element_selected(self, element_index: int | None) -> None:
         """With Move active, a selected paraxial lens shows its values in the context bar."""
         if self.tool != Tool.MOVE:
             return
-        lens = None if lens_index is None else self.window.model.state.lenses[lens_index]
+        lens = None if element_index is None else self.window.model.state.elements[element_index]
         if lens is None or lens.paraxial_focal_length_mm is None:
             self.bar.show_page(Tool.MOVE)
             return
@@ -184,7 +184,7 @@ class ToolActions:
         if name not in parts:
             self._replace_placement(None)
             return
-        self._replace_placement(parts[name].lenses_at(0.0), name)
+        self._replace_placement(parts[name].elements_at(0.0), name)
 
     def on_catalogue_lens_chosen(self, part_number: str | None) -> None:
         """A lens was chosen in the browser: its ghost follows the pointer (None: no ghost)."""
@@ -231,7 +231,7 @@ class ToolActions:
         try:
             self.window.side_view.cancel_placement()
             if new_lenses:
-                self.window.start_lens_placement(new_lenses, assembly_name)
+                self.window.start_element_placement(new_lenses, assembly_name)
             else:
                 self.window.statusBar().clearMessage()
         finally:

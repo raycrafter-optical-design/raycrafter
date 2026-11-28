@@ -8,17 +8,17 @@ from raycrafter.gui.main_window import MainWindow
 from raycrafter.gui.tool_palette import Tool
 
 
-def drag_lens(side_view, lens_index: int, requested_front_z: float) -> None:
+def drag_lens(side_view, element_index: int, requested_front_z: float) -> None:
     """One movement of a drag: the lens is not let go.
 
     ``setRegion`` would also signal that the drag had finished, so its signals are blocked.
     """
-    graphics = side_view.lens_graphics[lens_index]
-    thickness = side_view.model.state.lenses[lens_index].thickness
+    graphics = side_view.element_graphics[element_index]
+    thickness = side_view.model.state.elements[element_index].thickness
     graphics.region.blockSignals(True)
     graphics.region.setRegion((requested_front_z, requested_front_z + thickness))
     graphics.region.blockSignals(False)
-    side_view.on_lens_dragged(graphics)
+    side_view.on_element_dragged(graphics)
 
 
 def test_a_whole_drag_is_one_undo_step(application):
@@ -26,23 +26,23 @@ def test_a_whole_drag_is_one_undo_step(application):
     window.show()
     application.processEvents()
     assert not window.undo_action.isEnabled()  # the start-up autofocus cannot be undone
-    start_z = window.model.state.lenses[0].z
+    start_z = window.model.state.elements[0].z
 
     for front_z in (90.0, 80.0, 70.0):
         drag_lens(window.side_view, 0, front_z)
         application.processEvents()  # redraws happen during the drag
     window.undo()  # ignored while the lens is held
-    assert window.model.state.lenses[0].z == pytest.approx(70.0)
-    window.side_view.on_lens_drag_finished()
+    assert window.model.state.elements[0].z == pytest.approx(70.0)
+    window.side_view.on_element_drag_finished()
     application.processEvents()
 
     window.undo_action.trigger()
     application.processEvents()
-    assert window.model.state.lenses[0].z == start_z
+    assert window.model.state.elements[0].z == start_z
     assert not window.undo_action.isEnabled()
     window.redo_action.trigger()
     application.processEvents()
-    assert window.model.state.lenses[0].z == pytest.approx(70.0)
+    assert window.model.state.elements[0].z == pytest.approx(70.0)
     window.close()
 
 
@@ -50,11 +50,11 @@ def test_undo_brings_back_a_deleted_lens_and_new_clears_history(application):
     window = MainWindow()
     window.show()
     application.processEvents()
-    window.delete_lens(0)
+    window.delete_element(0)
     window.undo()  # before the redraw has run
     application.processEvents()
-    assert len(window.model.state.lenses) == 1
-    assert len(window.side_view.lens_graphics) == 1
+    assert len(window.model.state.elements) == 1
+    assert len(window.side_view.element_graphics) == 1
 
     window.files.new_design()
     application.processEvents()

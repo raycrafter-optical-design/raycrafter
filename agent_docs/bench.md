@@ -9,12 +9,12 @@ gui `test_placing` `test_gaps` `test_assemblies` `test_undo`.
 
 ## Map
 - `c.state`: data only. `PlacedLens` (prescription, z, flip, size, `locked_to_next`,
-  `assembly_id`), `BeamField`/`ObjectPoint` (flds), `ImportedSource`, OS (lenses, flds,
+  `assembly_id`), `BeamField`/`ObjectPoint` (flds), `ImportedSource`, OS (elements, flds,
   `source_z`, `image_z`, locks, asm names, `imported_from`). `state_to_dict`/`state_from_dict`
   = JSON form for other processes (report worker, agent link). HOT.
 - `c.model`: OM = OS + catalogue + user-parts folder + undo + saved marker + files. Edits are
   one-line wrappers naming their `c.<topic>` function. HOT.
-- `c.placement`: make/add/insert/delete lenses; SP position (`set_source_z`, `keep_source_gap`);
+- `c.placement`: make/add/insert/delete elements; SP position (`set_source_z`, `keep_source_gap`);
   front-of-bench limits (`FIRST_LENS_MIN_Z`).
 - `c.moving`: drag a lens with its block; swap neighbouring blocks.
 - `c.gaps`: `AirGap`, `air_gaps`, `set_gap`, `set_gap_locked`, `block_indices`/`blocks`,
@@ -116,3 +116,10 @@ D: gap menu measures the system output or light leaving the element behind the g
 or its whole asm). Core takes any lens behind the gap (`measure_after_lens_index`); later lenses
 are left out of the search, rims included.
 W: an asm is used as one unit; core already allows other measurement points. Rob agreed.
+
+### 261128 The bench is one sequence of elements (#71)
+D: `OS.lenses` -> `OS.elements`; edit functions take `element_index` (`move_element`,
+`delete_element`, ...). Same in `Bench` and agent tools (`bench.elements`,
+`get_design()["elements"]`), no aliases. Apertures join this sequence. Rob agreed.
+W: apertures then get dragging, typed gaps, locks, asm and undo unchanged; #79 and #91 will add
+elements too. A separate aperture list (no gaps or locks) or keeping the name `lenses` rejected.

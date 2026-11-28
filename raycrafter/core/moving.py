@@ -16,11 +16,13 @@ from raycrafter.core.state import OpticalState
 
 def block_centre_z(state: OpticalState, members: list[int]) -> float:
     """z of the middle of a block of adjacent lenses, from its first front to last back."""
-    lenses = state.lenses
-    return 0.5 * (lenses[members[0]].z + lenses[members[-1]].back_z)
+    elements = state.elements
+    return 0.5 * (elements[members[0]].z + elements[members[-1]].back_z)
 
 
-def move_lens(state: OpticalState, lens_index: int, requested_front_z: float) -> list[int] | None:
+def move_element(
+    state: OpticalState, element_index: int, requested_front_z: float
+) -> list[int] | None:
     """Move a lens (and its block) so this lens's front vertex is near the request.
 
     The first lens cannot pass ``placement.lowest_first_front_z``, and with the source gap
@@ -36,12 +38,12 @@ def move_lens(state: OpticalState, lens_index: int, requested_front_z: float) ->
         After a swap, the new order as a list of old indices, so the caller can reorder
         anything it keeps per lens. None when the order is unchanged.
     """
-    lenses = state.lenses
-    members = gaps.block_indices(state, lens_index)
+    elements = state.elements
+    members = gaps.block_indices(state, element_index)
     first, last = members[0], members[-1]
-    is_last_block = last == len(lenses) - 1
+    is_last_block = last == len(elements) - 1
 
-    shift_wanted = requested_front_z - lenses[lens_index].z
+    shift_wanted = requested_front_z - elements[element_index].z
     wanted_centre_z = block_centre_z(state, members) + shift_wanted
 
     # Dragged past the centre of the next block to the right, or the previous one?
@@ -54,24 +56,24 @@ def move_lens(state: OpticalState, lens_index: int, requested_front_z: float) ->
         if wanted_centre_z < block_centre_z(state, left_members):
             return swap_neighbouring_blocks(state, left_members, members)
 
-    block_width = lenses[last].back_z - lenses[first].z
-    lowest_front_z = lenses[first - 1].back_z if first > 0 else lowest_first_front_z(state)
+    block_width = elements[last].back_z - elements[first].z
+    lowest_front_z = elements[first - 1].back_z if first > 0 else lowest_first_front_z(state)
     image_moves_too = is_last_block and state.image_gap_locked
     if image_moves_too:
         next_front_z = np.inf
     elif not is_last_block:
-        next_front_z = lenses[last + 1].z
+        next_front_z = elements[last + 1].z
     else:
         next_front_z = state.image_z - gaps.MIN_IMAGE_GAP_MM
     highest_front_z = next_front_z - block_width
 
-    shift_min = lowest_front_z - lenses[first].z
-    shift_max = highest_front_z - lenses[first].z
+    shift_min = lowest_front_z - elements[first].z
+    shift_max = highest_front_z - elements[first].z
     if shift_max < shift_min:
         return None
     shift = float(np.clip(shift_wanted, shift_min, shift_max))
     for index in members:
-        lenses[index].z += shift
+        elements[index].z += shift
     if image_moves_too:
         state.image_z += shift
     if first == 0 and state.source_gap_locked:
@@ -93,9 +95,9 @@ def swap_neighbouring_blocks(
     list of int
         The new order as a list of old lens indices.
     """
-    lenses = state.lenses
-    left_block = [lenses[index] for index in left_members]
-    right_block = [lenses[index] for index in right_members]
+    elements = state.elements
+    left_block = [elements[index] for index in left_members]
+    right_block = [elements[index] for index in right_members]
 
     left_start = left_block[0].z
     right_start = right_block[0].z
@@ -103,11 +105,11 @@ def swap_neighbouring_blocks(
     right_width = right_block[-1].back_z - right_start
 
     # The old right block now starts where the old left one did; the old left one follows.
-    for lens in right_block:
-        lens.z += left_start - right_start
-    for lens in left_block:
-        lens.z += right_width + gap
+    for element in right_block:
+        element.z += left_start - right_start
+    for element in left_block:
+        element.z += right_width + gap
 
     low, high = left_members[0], right_members[-1]
-    lenses[low : high + 1] = right_block + left_block
-    return list(range(low)) + right_members + left_members + list(range(high + 1, len(lenses)))
+    elements[low : high + 1] = right_block + left_block
+    return list(range(low)) + right_members + left_members + list(range(high + 1, len(elements)))

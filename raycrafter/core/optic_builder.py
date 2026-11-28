@@ -111,7 +111,7 @@ def is_diverging(lens: PlacedLens) -> bool:
     """
     if lens.paraxial_focal_length_mm is not None:
         return lens.paraxial_focal_length_mm < 0
-    alone = OpticalState(lenses=[lens], image_z=lens.back_z + 10.0)
+    alone = OpticalState(elements=[lens], image_z=lens.back_z + 10.0)
     focal_length_mm = float(build_optic(alone).paraxial.f2())
     return bool(np.isfinite(focal_length_mm) and focal_length_mm < 0)
 
@@ -204,7 +204,7 @@ def _add_lens_and_image_surfaces(optic: Optic, state: OpticalState) -> None:
     rim. The first surface is the stop. With no lenses a flat air surface at the start of
     the axis takes that role, so the beam still reaches the image.
     """
-    if not state.lenses:
+    if not state.elements:
         optic.surfaces.add(
             index=1,
             radius=np.inf,
@@ -215,9 +215,9 @@ def _add_lens_and_image_surfaces(optic: Optic, state: OpticalState) -> None:
         return
 
     surface_index = 1
-    for lens_number, lens in enumerate(state.lenses):
-        is_last_lens = lens_number == len(state.lenses) - 1
-        next_front_z = state.image_z if is_last_lens else state.lenses[lens_number + 1].z
+    for lens_number, lens in enumerate(state.elements):
+        is_last_lens = lens_number == len(state.elements) - 1
+        next_front_z = state.image_z if is_last_lens else state.elements[lens_number + 1].z
         gap_after_lens = max(next_front_z - lens.back_z, 0.0)
 
         if lens.is_paraxial:

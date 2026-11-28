@@ -16,17 +16,17 @@ from raycrafter.core.state import OpticalState
 PLOSSL_NAME = "Plossl pair"
 
 
-def assembly_indices(state: OpticalState, lens_index: int) -> list[int]:
+def assembly_indices(state: OpticalState, element_index: int) -> list[int]:
     """The indices of the lenses in this lens's assembly, in order (just itself if none)."""
-    assembly_id = state.lenses[lens_index].assembly_id
+    assembly_id = state.elements[element_index].assembly_id
     if assembly_id is None:
-        return [lens_index]
-    return [index for index, lens in enumerate(state.lenses) if lens.assembly_id == assembly_id]
+        return [element_index]
+    return [index for index, lens in enumerate(state.elements) if lens.assembly_id == assembly_id]
 
 
-def assembly_name(state: OpticalState, lens_index: int) -> str | None:
+def assembly_name(state: OpticalState, element_index: int) -> str | None:
     """The name of this lens's assembly, or None if it is in none."""
-    assembly_id = state.lenses[lens_index].assembly_id
+    assembly_id = state.elements[element_index].assembly_id
     return None if assembly_id is None else state.assembly_names[assembly_id]
 
 
@@ -58,7 +58,7 @@ def make_assembly(
         If the run has fewer than two lenses, goes beyond the bench, or would cut an
         existing assembly in two. Nothing is changed then.
     """
-    lenses = state.lenses
+    lenses = state.elements
     if not 0 <= first_index < last_index < len(lenses):
         raise ValueError(
             f"An assembly needs two or more neighbouring lenses; lenses {first_index} to "
@@ -85,31 +85,31 @@ def make_assembly(
     return assembly_id
 
 
-def split_assembly(state: OpticalState, lens_index: int, unlock: bool = True) -> None:
+def split_assembly(state: OpticalState, element_index: int, unlock: bool = True) -> None:
     """Dissolve this lens's assembly; its lenses stay where they are.
 
     Parameters
     ----------
     state : OpticalState
         The bench to change.
-    lens_index : int
+    element_index : int
         Any lens of the assembly. Nothing happens if it is in none.
     unlock : bool
         If True (the default), also unlock the gaps inside the assembly, so that its lenses
         move independently again.
     """
-    assembly_id = state.lenses[lens_index].assembly_id
+    assembly_id = state.elements[element_index].assembly_id
     if assembly_id is None:
         return
-    members = assembly_indices(state, lens_index)
+    members = assembly_indices(state, element_index)
     for index in members:
-        state.lenses[index].assembly_id = None
+        state.elements[index].assembly_id = None
         if unlock and index < members[-1]:
-            state.lenses[index].locked_to_next = False
+            state.elements[index].locked_to_next = False
     del state.assembly_names[assembly_id]
 
 
-def flip_assembly(state: OpticalState, lens_index: int) -> list[int]:
+def flip_assembly(state: OpticalState, element_index: int) -> list[int]:
     """Turn this lens's assembly round as a whole, in the same stretch of the axis.
 
     The order of the lenses is reversed and each catalogue lens is flipped, so the assembly
@@ -123,8 +123,8 @@ def flip_assembly(state: OpticalState, lens_index: int) -> list[int]:
         The new order as a list of old lens indices, so the caller can reorder anything it
         keeps per lens.
     """
-    lenses = state.lenses
-    members = assembly_indices(state, lens_index)
+    lenses = state.elements
+    members = assembly_indices(state, element_index)
     first, last = members[0], members[-1]
     start_z, end_z = lenses[first].z, lenses[last].back_z
     gap_after_locked = lenses[last].locked_to_next  # the gap behind the whole assembly
@@ -145,13 +145,13 @@ def flip_assembly(state: OpticalState, lens_index: int) -> list[int]:
     return list(range(first)) + members[::-1] + list(range(last + 1, len(lenses)))
 
 
-def flip_lens(state: OpticalState, lens_index: int) -> None:
+def flip_lens(state: OpticalState, element_index: int) -> None:
     """Turn one lens around.
 
     Lenses in an assembly cannot be flipped on their own (see ``flip_assembly``), and a
     paraxial lens is the same both ways round, so neither changes.
     """
-    lens = state.lenses[lens_index]
+    lens = state.elements[element_index]
     if lens.assembly_id is None and not lens.is_paraxial:
         lens.flipped = not lens.flipped
 
@@ -159,6 +159,6 @@ def flip_lens(state: OpticalState, lens_index: int) -> None:
 # ---------------------------------------------------------------------- Plossl pairs
 
 
-def in_plossl_pair(state: OpticalState, lens_index: int) -> bool:
+def in_plossl_pair(state: OpticalState, element_index: int) -> bool:
     """True if the lens is one of a Plossl pair."""
-    return assembly_name(state, lens_index) == PLOSSL_NAME
+    return assembly_name(state, element_index) == PLOSSL_NAME

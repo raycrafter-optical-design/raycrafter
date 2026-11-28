@@ -176,7 +176,7 @@ class MainWindow(QMainWindow):
         self.slow_timer.timeout.connect(self.update_slow_plots)
 
         self.model.autofocus()
-        self.side_view.rebuild_lens_graphics()
+        self.side_view.rebuild_element_graphics()
         self.recompute_and_redraw()
 
         # The start-up bench (after its autofocus) counts as saved: New, Load and Quit ask
@@ -325,7 +325,7 @@ class MainWindow(QMainWindow):
         self.lock_focus_button.toggled.connect(self.on_lock_focus_toggled)
 
         self.side_view.changed.connect(self.request_update)
-        self.side_view.lens_menu_requested.connect(self.show_lens_menu)
+        self.side_view.element_menu_requested.connect(self.show_element_menu)
         self.side_view.gap_menu_requested.connect(self.show_gap_menu)
         self.side_view.message_requested.connect(
             lambda message: self.statusBar().showMessage(message, STATUS_MESSAGE_MS)
@@ -336,13 +336,13 @@ class MainWindow(QMainWindow):
 
         # F and Delete/Backspace act on the lens under the pointer.
         QShortcut(
-            QKeySequence("F"), self, activated=lambda: self.act_on_hovered_lens(self.flip_lens)
+            QKeySequence("F"), self, activated=lambda: self.act_on_hovered_element(self.flip_lens)
         )
         for delete_key in ("Delete", "Backspace"):  # Backspace is "delete" on Mac keyboards
             QShortcut(
                 QKeySequence(delete_key),
                 self,
-                activated=lambda: self.act_on_hovered_lens(self.delete_lens),
+                activated=lambda: self.act_on_hovered_element(self.delete_element),
             )
         QShortcut(QKeySequence("Escape"), self, activated=self.tools.escape)
 
@@ -363,7 +363,7 @@ class MainWindow(QMainWindow):
         if not self.update_timer.isActive():
             self.update_timer.start(0)
 
-    def start_lens_placement(
+    def start_element_placement(
         self, new_lenses: list[PlacedLens], assembly_name: str | None = None
     ) -> None:
         """Make new lenses (one lens, or a user part) follow the pointer until a click."""
@@ -373,50 +373,50 @@ class MainWindow(QMainWindow):
             f"Click on the axis to place {name}. Esc or right-click to cancel."
         )
 
-    def act_on_hovered_lens(self, action: Callable[[int], None]) -> None:
+    def act_on_hovered_element(self, action: Callable[[int], None]) -> None:
         """Keyboard shortcuts: run ``action(index)`` for the lens under the pointer, if any."""
         if self.side_view.hovered_index is not None:
             action(self.side_view.hovered_index)
 
-    def delete_lens(self, lens_index: int) -> None:
+    def delete_element(self, element_index: int) -> None:
         """Remove one lens."""
-        self.model.delete_lens(lens_index)
-        self.side_view.rebuild_lens_graphics()
+        self.model.delete_element(element_index)
+        self.side_view.rebuild_element_graphics()
         self.request_update()
 
-    def flip_lens(self, lens_index: int) -> None:
+    def flip_lens(self, element_index: int) -> None:
         """Turn one lens around; a lens in an assembly turns the whole assembly round."""
-        if self.model.state.lenses[lens_index].assembly_id is None:
-            self.model.flip_lens(lens_index)
+        if self.model.state.elements[element_index].assembly_id is None:
+            self.model.flip_lens(element_index)
         else:
-            self.model.flip_assembly(lens_index)
-            self.side_view.rebuild_lens_graphics()  # the lenses inside it changed order
+            self.model.flip_assembly(element_index)
+            self.side_view.rebuild_element_graphics()  # the lenses inside it changed order
         self.request_update()
 
-    def make_plossl(self, lens_index: int) -> None:
+    def make_plossl(self, element_index: int) -> None:
         """Turn a lens into a Plossl pair and refocus, or say why that is not possible."""
         try:
-            self.model.make_plossl(lens_index)
+            self.model.make_plossl(element_index)
         except ValueError as error:
             self.statusBar().showMessage(str(error), STATUS_MESSAGE_MS)
             return
-        self.side_view.rebuild_lens_graphics()
+        self.side_view.rebuild_element_graphics()
         if not self.model.state.image_gap_locked:
             self.model.autofocus()  # the pair has a new focal length: the focus is stale
         self.request_update()
 
-    def make_assembly(self, lens_index: int) -> None:
+    def make_assembly(self, element_index: int) -> None:
         """Make the lenses joined to this one by locked gaps into one assembly."""
-        block = self.model.block_indices(lens_index)
+        block = self.model.block_indices(element_index)
         self.model.make_assembly(block[0], block[-1])
         self.request_update()
 
-    def split_assembly(self, lens_index: int) -> None:
+    def split_assembly(self, element_index: int) -> None:
         """Dissolve a lens's assembly (e.g. a Plossl pair), unlocking the gaps inside it."""
-        self.model.split_assembly(lens_index)
+        self.model.split_assembly(element_index)
         self.request_update()
 
-    def save_as_user_part(self, lens_index: int) -> None:
+    def save_as_user_part(self, element_index: int) -> None:
         """Ask for a name, then save the lens's assembly as a user part.
 
         If a part of that name exists, ask before replacing it.
@@ -425,7 +425,7 @@ class MainWindow(QMainWindow):
             self,
             "Save as user part",
             "Name of the new user part:",
-            text=self.model.assembly_name(lens_index) or "",
+            text=self.model.assembly_name(element_index) or "",
         )
         name = name.strip()
         if not accepted or not name:
@@ -441,77 +441,77 @@ class MainWindow(QMainWindow):
                 return
             overwrite = True
         try:
-            file_path = self.model.save_assembly_as_part(lens_index, name, overwrite)
+            file_path = self.model.save_assembly_as_part(element_index, name, overwrite)
         except (OSError, ValueError) as error:
             self.statusBar().showMessage(f"Could not save the part: {error}", STATUS_MESSAGE_MS)
             return
         self.statusBar().showMessage(f"Saved user part {name!r} to {file_path}", 8000)
 
-    def show_lens_menu(self, lens_index: int, global_position: QPoint) -> None:
+    def show_element_menu(self, element_index: int, global_position: QPoint) -> None:
         """Pop up the actions for one lens at the pointer."""
-        self.build_lens_menu(lens_index).exec(global_position)
+        self.build_element_menu(element_index).exec(global_position)
 
-    def build_lens_menu(self, lens_index: int) -> QMenu:
+    def build_element_menu(self, element_index: int) -> QMenu:
         """The context menu for one lens. Entries that do not apply are greyed out.
 
         A tab in an entry's text puts the keyboard shortcut in a right-hand column.
         """
-        lens = self.model.state.lenses[lens_index]
+        lens = self.model.state.elements[element_index]
         in_assembly = lens.assembly_id is not None
         menu = QMenu(self)
 
         flip_action = menu.addAction("Flip assembly\tF" if in_assembly else "Flip\tF")
         flip_action.setEnabled(in_assembly or not lens.is_paraxial)
-        flip_action.triggered.connect(lambda: self.flip_lens(lens_index))
+        flip_action.triggered.connect(lambda: self.flip_lens(element_index))
 
         delete_action = menu.addAction("Delete\tDel")
-        delete_action.triggered.connect(lambda: self.delete_lens(lens_index))
+        delete_action.triggered.connect(lambda: self.delete_element(element_index))
 
         menu.addSeparator()
-        self.replacer.add_menu_entries(menu, lens_index)
+        self.replacer.add_menu_entries(menu, element_index)
 
         menu.addSeparator()
         # Lenses joined by locked gaps can be made one assembly, unless they already are.
-        block = self.model.block_indices(lens_index)
+        block = self.model.block_indices(element_index)
         assembly_action = menu.addAction("Make assembly")
         assembly_action.setToolTip("Lock the gaps between lenses first to choose which")
         assembly_action.setEnabled(
-            len(block) > 1 and block != self.model.assembly_indices(lens_index)
+            len(block) > 1 and block != self.model.assembly_indices(element_index)
         )
-        assembly_action.triggered.connect(lambda: self.make_assembly(lens_index))
+        assembly_action.triggered.connect(lambda: self.make_assembly(element_index))
         if in_assembly:
             split_action = menu.addAction("Split assembly")
-            split_action.triggered.connect(lambda: self.split_assembly(lens_index))
+            split_action.triggered.connect(lambda: self.split_assembly(element_index))
             save_action = menu.addAction("Save as user part…")
-            save_action.triggered.connect(lambda: self.save_as_user_part(lens_index))
+            save_action.triggered.connect(lambda: self.save_as_user_part(element_index))
         else:
             plossl_action = menu.addAction("Make Plossl")
-            reason = self.model.reason_no_plossl(lens_index)
+            reason = self.model.reason_no_plossl(element_index)
             plossl_action.setEnabled(reason is None)
             if reason is not None:
                 menu.setToolTipsVisible(True)
                 plossl_action.setToolTip(reason)
-            plossl_action.triggered.connect(lambda: self.make_plossl(lens_index))
+            plossl_action.triggered.connect(lambda: self.make_plossl(element_index))
         return menu
 
-    def show_gap_menu(self, lens_index: int, global_position: QPoint) -> None:
+    def show_gap_menu(self, element_index: int, global_position: QPoint) -> None:
         """Pop up the actions for the gap behind one lens at the pointer."""
-        self.build_gap_menu(lens_index).exec(global_position)
+        self.build_gap_menu(element_index).exec(global_position)
 
-    def build_gap_menu(self, lens_index: int) -> QMenu:
+    def build_gap_menu(self, element_index: int) -> QMenu:
         """The context menu for the gap behind one lens: Lock or Unlock gap, and optimise it.
 
-        ``lens_index`` is SOURCE_GAP_INDEX for the gap from the source plane to the first lens.
+        ``element_index`` is SOURCE_GAP_INDEX for the gap from the source plane to the first lens.
 
         The gaps inside an assembly cannot be unlocked, and the gap to the image plane
         cannot be locked while "Lock focus" is on, as both would set the image plane.
         """
-        if lens_index == SOURCE_GAP_INDEX:
+        if element_index == SOURCE_GAP_INDEX:
             gap = self.model.source_gap()
             if gap is None:
                 return QMenu(self)  # no lenses: no gap from the source plane
         else:
-            gap = self.model.air_gaps()[lens_index]
+            gap = self.model.air_gaps()[element_index]
         menu = QMenu(self)
         if gap.locked:
             action = menu.addAction("Unlock gap")
@@ -519,19 +519,19 @@ class MainWindow(QMainWindow):
         else:
             action = menu.addAction("Lock gap")
             action.setEnabled(not (gap.to_image and self.lock_focus_button.isChecked()))
-        action.triggered.connect(lambda: self.set_gap_locked(lens_index, not gap.locked))
+        action.triggered.connect(lambda: self.set_gap_locked(element_index, not gap.locked))
         if not gap.to_image:  # autofocus is what optimises the gap to the image plane
             menu.addSeparator()
-            self.gap_optimiser.add_menu_entries(menu, lens_index)
+            self.gap_optimiser.add_menu_entries(menu, element_index)
         return menu
 
-    def set_gap_locked(self, lens_index: int, locked: bool) -> None:
+    def set_gap_locked(self, element_index: int, locked: bool) -> None:
         """Lock or unlock the gap behind a lens, or say why that is not allowed."""
         try:
-            if lens_index == SOURCE_GAP_INDEX:
+            if element_index == SOURCE_GAP_INDEX:
                 self.model.set_source_gap_locked(locked)
             else:
-                self.model.set_gap_locked(lens_index, locked)
+                self.model.set_gap_locked(element_index, locked)
         except ValueError as error:
             self.statusBar().showMessage(str(error), STATUS_MESSAGE_MS)
             return
@@ -551,7 +551,7 @@ class MainWindow(QMainWindow):
         if self.bench_viewer is None:
             self.bench_viewer = BenchViewer(self.model, parent=self)
             self.bench_viewer.highlight_requested.connect(self.side_view.set_highlight)
-            self.bench_viewer.delete_lens_requested.connect(self.delete_lens)
+            self.bench_viewer.delete_element_requested.connect(self.delete_element)
             self.bench_viewer.delete_fields_requested.connect(self.delete_fields)
         self.bench_viewer.show()
         self.refresh_bench_viewer()  # once shown: a hidden viewer is not kept up to date
@@ -562,7 +562,7 @@ class MainWindow(QMainWindow):
         """Bring the bench viewer up to date, if it is open."""
         if self.bench_viewer is not None and self.bench_viewer.isVisible():
             self.bench_viewer.refresh(
-                self.side_view.highlighted_lens_index, self.side_view.highlighted_field_index
+                self.side_view.highlighted_element_index, self.side_view.highlighted_field_index
             )
 
     def delete_fields(self, field_indices: list[int]) -> None:
@@ -648,7 +648,7 @@ class MainWindow(QMainWindow):
     def show_new_design(self) -> None:
         """Redraw everything after the lenses or the whole design changed behind the view."""
         self.side_view.cancel_placement()
-        self.side_view.rebuild_lens_graphics()
+        self.side_view.rebuild_element_graphics()
         self.field_editor.refresh()
         self.f_number_readout = None
         self.request_update()
@@ -678,7 +678,7 @@ class MainWindow(QMainWindow):
 
     def generate_report(self) -> None:
         """Open the report in the web browser (see ``raycrafter.gui.report_actions``)."""
-        if not self.model.state.lenses:
+        if not self.model.state.elements:
             self.statusBar().showMessage("Add a lens before generating a report", 5000)
             return
         self.reports.open_report()
@@ -695,7 +695,7 @@ class MainWindow(QMainWindow):
         turned off and greyed out. Cheap enough to run on every redraw.
         """
         state = self.model.state
-        image_gap_locked = bool(state.lenses) and state.image_gap_locked
+        image_gap_locked = bool(state.elements) and state.image_gap_locked
         if image_gap_locked and self.lock_focus_button.isChecked():
             self.lock_focus_button.blockSignals(True)  # no redraw of its own: one is running
             self.lock_focus_button.setChecked(False)
@@ -711,7 +711,7 @@ class MainWindow(QMainWindow):
         lens), the image plane stays where it was rather than jumping somewhere unhelpful.
         """
         state = self.model.state
-        if not state.lenses:
+        if not state.elements:
             return
 
         previous_image_z = state.image_z

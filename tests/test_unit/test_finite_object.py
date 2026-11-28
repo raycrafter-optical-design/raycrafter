@@ -68,7 +68,7 @@ def test_the_microscope_image_is_one_tube_focal_length_behind_the_tube_lens(micr
     fast_trace = analysis.trace_fast(microscope)
     for spot in fast_trace.spots:
         assert spot.rms_radius < 1e-9  # paraxial lenses image perfectly
-    tube_lens_z = microscope.lenses[1].z
+    tube_lens_z = microscope.elements[1].z
     assert analysis.find_best_focus_z(microscope) == pytest.approx(tube_lens_z + TUBE_F_MM)
 
 
@@ -97,7 +97,7 @@ def test_an_object_points_rays_start_at_the_point_and_fill_its_cone(microscope):
     directions = np.stack([rays.L, rays.M, rays.N], axis=1)
     assert np.allclose(np.linalg.norm(directions, axis=1), 1.0)
     # The middle ray, the chief ray, is aimed at the centre of the first lens.
-    distance_mm = microscope.lenses[0].z - microscope.source_z
+    distance_mm = microscope.elements[0].z - microscope.source_z
     aim = np.array([-0.2, -0.5, distance_mm]) / np.linalg.norm([-0.2, -0.5, distance_mm])
     assert directions[2] == pytest.approx(aim)
     # The edge rays are at asin(NA) to it.
@@ -158,7 +158,7 @@ def test_a_finite_object_has_no_f_number(microscope):
 
 
 def test_an_object_on_the_first_lens_gives_nan_rather_than_an_error(microscope):
-    microscope.source_z = microscope.lenses[0].z
+    microscope.source_z = microscope.elements[0].z
     fast_trace = analysis.trace_fast(microscope)
     assert np.isnan(fast_trace.summary.magnification)
     assert np.all(np.isnan(analysis.compute_field_curvature(microscope).tangential_shift))
@@ -186,7 +186,7 @@ def test_switching_to_object_points_keeps_each_chief_ray_angle():
 
 def test_switching_with_the_source_on_the_lens_puts_the_object_at_its_front_focus():
     model = OpticalModel()
-    model.state.lenses = [make_paraxial_lens(40.0, z=100.0)]
+    model.state.elements = [make_paraxial_lens(40.0, z=100.0)]
     assert model.state.source_gap_locked and model.state.source_z == 100.0
     model.set_finite_object(True)
     assert not model.state.source_gap_locked
@@ -203,7 +203,7 @@ def test_an_object_without_a_front_focus_in_reach_goes_where_there_is_room(
     focal_length_mm, expected_source_z
 ):
     model = OpticalModel()
-    model.state.lenses = [make_paraxial_lens(focal_length_mm, z=100.0)]
+    model.state.elements = [make_paraxial_lens(focal_length_mm, z=100.0)]
     model.set_finite_object(True)
     assert model.state.source_z == pytest.approx(expected_source_z)
 
@@ -262,7 +262,7 @@ def test_a_finite_object_is_exported_to_zmx_at_its_distance(microscope, tmp_path
     reloaded_model = OpticalModel()
     reloaded_model.load_zmx(str(zmx_path))
     reloaded = reloaded_model.state
-    distance_mm = microscope.lenses[0].z - microscope.source_z
+    distance_mm = microscope.elements[0].z - microscope.source_z
     assert reloaded.fields[0].vergence_dioptres == pytest.approx(-1000.0 / distance_mm)
 
 

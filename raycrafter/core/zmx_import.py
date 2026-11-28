@@ -141,7 +141,7 @@ def load_zmx(file_path: str, catalog: dict[str, CatalogEntry]) -> ZmxImport:
                 lens.is_negative = is_diverging(lens)
 
     state = OpticalState(
-        lenses=grouping.lenses,
+        elements=grouping.lenses,
         image_z=grouping.image_z,
         fields=fields,
         source_z=source_z,

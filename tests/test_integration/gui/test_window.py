@@ -30,7 +30,7 @@ def test_bench_viewer_lists_highlights_follows_and_deletes(application):
     window = MainWindow()
     window.model.add_lens("LA1509-A")
     window.model.add_field()
-    window.side_view.rebuild_lens_graphics()
+    window.side_view.rebuild_element_graphics()
     window.show()
     window.recompute_and_redraw()
     window.view_bench_action.trigger()
@@ -38,7 +38,9 @@ def test_bench_viewer_lists_highlights_follows_and_deletes(application):
     assert viewer.isVisible()
 
     # One row per lens and field, numbered as the Python API numbers them.
-    lens_rows = [viewer.lens_section.child(row) for row in range(viewer.lens_section.childCount())]
+    lens_rows = [
+        viewer.element_section.child(row) for row in range(viewer.element_section.childCount())
+    ]
     assert [(row.text(0), row.text(1)) for row in lens_rows] == [
         ("0", "ACT508-200-A"),
         ("1", "LA1509-A"),
@@ -50,17 +52,17 @@ def test_bench_viewer_lists_highlights_follows_and_deletes(application):
 
     # Clicking a lens row highlights the lens; clicking a field row thickens its rays.
     viewer.tree.setCurrentItem(lens_rows[1])
-    assert window.side_view.highlighted_lens_index == 1
-    assert window.side_view.lens_colour(1) == palette.LENS_HOVER
+    assert window.side_view.highlighted_element_index == 1
+    assert window.side_view.element_colour(1) == palette.LENS_HOVER
     viewer.tree.setCurrentItem(viewer.field_section.child(1))
     assert window.side_view.highlighted_field_index == 1
     assert window.side_view.ray_curves[1].opts["pen"].widthF() == HIGHLIGHTED_RAY_WIDTH_PX
 
     # Moving a lens updates its position in the list.
     viewer.tree.setCurrentItem(lens_rows[1])
-    window.model.move_lens(1, window.model.state.lenses[1].z + 20.0)
+    window.model.move_element(1, window.model.state.elements[1].z + 20.0)
     window.recompute_and_redraw()
-    assert lens_rows[1].text(2).startswith(f"{window.model.state.lenses[1].z:.1f}")
+    assert lens_rows[1].text(2).startswith(f"{window.model.state.elements[1].z:.1f}")
     assert lens_rows[1].isSelected()  # the selection survives the update
 
     # The last field cannot be deleted; a lens and other fields can.
@@ -72,17 +74,17 @@ def test_bench_viewer_lists_highlights_follows_and_deletes(application):
     window.recompute_and_redraw()
     assert len(window.model.state.fields) == 1 and viewer.field_section.childCount() == 1
 
-    viewer.tree.setCurrentItem(viewer.lens_section.child(0))
+    viewer.tree.setCurrentItem(viewer.element_section.child(0))
     QTest.keyClick(viewer.tree, Qt.Key.Key_Delete)
     window.recompute_and_redraw()
-    assert [lens.part_number for lens in window.model.state.lenses] == ["LA1509-A"]
-    assert viewer.lens_section.childCount() == 1
+    assert [lens.part_number for lens in window.model.state.elements] == ["LA1509-A"]
+    assert viewer.element_section.childCount() == 1
 
     # Closing the viewer removes the highlight.
-    viewer.tree.setCurrentItem(viewer.lens_section.child(0))
-    assert window.side_view.highlighted_lens_index == 0
+    viewer.tree.setCurrentItem(viewer.element_section.child(0))
+    assert window.side_view.highlighted_element_index == 0
     viewer.close()
-    assert window.side_view.highlighted_lens_index is None
+    assert window.side_view.highlighted_element_index is None
     window.close()
 
 
@@ -138,25 +140,25 @@ def test_an_agent_edits_the_open_window_and_it_redraws(application, tmp_path):
     agent_link.start()
     try:
         client = LinkClient(endpoint_path)
-        assert len(window.side_view.lens_graphics) == 1
+        assert len(window.side_view.element_graphics) == 1
 
         design = call_agent_tool_from_another_thread(
             application, client, "add_lens", {"part_number": "AC254-050-A"}
         )
-        assert len(design["lenses"]) == 2
-        assert len(window.model.state.lenses) == 2
-        assert len(window.side_view.lens_graphics) == 2  # the picture followed the model
+        assert len(design["elements"]) == 2
+        assert len(window.model.state.elements) == 2
+        assert len(window.side_view.element_graphics) == 2  # the picture followed the model
 
         summary = call_agent_tool_from_another_thread(application, client, "get_summary", {})
         assert summary["effective_focal_length_mm"] is not None
 
         # The call the Python API (Bench.connect) uses to copy the design is answered too.
         state = call_agent_tool_from_another_thread(application, client, "get_state", {})
-        assert [lens["part_number"] for lens in state["lenses"]][1] == "AC254-050-A"
+        assert [lens["part_number"] for lens in state["elements"]][1] == "AC254-050-A"
 
         with pytest.raises(ValueError, match="There is no lens 9"):
             call_agent_tool_from_another_thread(
-                application, client, "delete_lens", {"lens_index": 9}
+                application, client, "delete_element", {"element_index": 9}
             )
         with pytest.raises(ValueError, match="Unknown tool"):
             call_agent_tool_from_another_thread(application, client, "__import__", {})

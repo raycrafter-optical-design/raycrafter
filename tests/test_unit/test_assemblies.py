@@ -24,7 +24,7 @@ def model(tmp_path) -> OpticalModel:
 
 def layout(model: OpticalModel) -> list[tuple[str, float, bool]]:
     """Each lens's part number, front z and orientation."""
-    return [(lens.part_number, round(lens.z, 9), lens.flipped) for lens in model.state.lenses]
+    return [(lens.part_number, round(lens.z, 9), lens.flipped) for lens in model.state.elements]
 
 
 def widths(model: OpticalModel) -> list[float]:
@@ -57,11 +57,11 @@ def test_flipping_an_assembly_mirrors_it_in_place(model):
     new_order = model.flip_assembly(1)
 
     assert new_order == [2, 1, 0]
-    lenses = model.state.lenses
+    lenses = model.state.elements
     assert [lens.part_number for lens in lenses] == ["LC1060-A", "LA1509-A", "AC254-050-A"]
     assert [lens.flipped for lens in lenses] == [True, False, True]
-    assert lenses[0].z == pytest.approx(before.lenses[0].z)  # the same stretch of axis
-    assert lenses[-1].back_z == pytest.approx(before.lenses[-1].back_z)
+    assert lenses[0].z == pytest.approx(before.elements[0].z)  # the same stretch of axis
+    assert lenses[-1].back_z == pytest.approx(before.elements[-1].back_z)
     assert widths(model)[:2] == pytest.approx(gaps_before[:2][::-1])
     assert all(gap.locked for gap in model.air_gaps()[:2])
 
@@ -72,7 +72,7 @@ def test_flipping_an_assembly_twice_restores_it(model):
     model.flip_assembly(0)
     model.flip_assembly(0)
     assert layout(model) == [
-        (lens.part_number, round(lens.z, 9), lens.flipped) for lens in before.lenses
+        (lens.part_number, round(lens.z, 9), lens.flipped) for lens in before.elements
     ]
     assert model.state == before
 
@@ -81,14 +81,14 @@ def test_a_saved_user_part_is_inserted_with_the_same_spacings_and_orientations(m
     model.make_assembly(0, 1, "pair")
     model.save_assembly_as_part(0, "My pair")
     saved_gap = widths(model)[0]
-    saved_flips = [lens.flipped for lens in model.state.lenses[:2]]
+    saved_flips = [lens.flipped for lens in model.state.elements[:2]]
 
     model.state.image_z = 500.0
     part = model.user_part("My pair")
-    new_indices = model.insert_lenses(part.lenses_at(400.0), assembly_name=part.name)
+    new_indices = model.insert_elements(part.elements_at(400.0), assembly_name=part.name)
 
     assert new_indices == [3, 4]
-    new_lenses = model.state.lenses[3:5]
+    new_lenses = model.state.elements[3:5]
     assert [lens.part_number for lens in new_lenses] == ["AC254-050-A", "LA1509-A"]
     assert [lens.flipped for lens in new_lenses] == saved_flips
     assert new_lenses[0].z == pytest.approx(400.0)
@@ -113,9 +113,9 @@ def test_user_parts_refuse_duplicate_names_and_skip_bad_files(model):
 
 def test_deleting_a_lens_dissolves_its_assembly(model):
     model.make_assembly(0, 2)
-    model.delete_lens(2)
+    model.delete_element(2)
     assert model.state.assembly_names == {}
-    assert [lens.assembly_id for lens in model.state.lenses] == [None, None]
+    assert [lens.assembly_id for lens in model.state.elements] == [None, None]
     assert model.air_gaps()[0].locked  # the gaps not beside the deleted lens stay locked
 
 
@@ -134,9 +134,9 @@ def test_scripts_and_agents_make_flip_save_and_insert_assemblies(tmp_path):
     bench.add_lens("AC254-050-A")
     bench.add_lens("LA1509-A")
     bench.make_assembly(0, 1, "pair")
-    assert [lens.assembly_name for lens in bench.lenses] == ["pair", "pair"]
+    assert [lens.assembly_name for lens in bench.elements] == ["pair", "pair"]
     bench.flip_assembly(0)
-    assert [lens.part_number for lens in bench.lenses] == ["LA1509-A", "AC254-050-A"]
+    assert [lens.part_number for lens in bench.elements] == ["LA1509-A", "AC254-050-A"]
     bench.save_user_part(0, "flipped pair")
     assert bench.user_parts() == ["flipped pair"]
     inserted = bench.insert_user_part("flipped pair", front_z_mm=20.0)

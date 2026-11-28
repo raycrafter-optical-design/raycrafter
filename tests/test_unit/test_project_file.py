@@ -75,7 +75,7 @@ def test_act508_back_focal_length_survives_a_save_and_load(tmp_path):
 
 def test_part_metadata_survives_a_save_and_load(model, tmp_path):
     """Issue #42: a catalogue lens keeps its vendor and part number."""
-    loaded = saved_and_loaded(model.state, tmp_path).lenses
+    loaded = saved_and_loaded(model.state, tmp_path).elements
     assert [(lens.part_number, lens.vendor) for lens in loaded] == [
         ("ACT508-200-A", "Thorlabs"),
         ("LA1509-A", "Thorlabs"),
@@ -119,13 +119,13 @@ def test_the_file_is_plain_json_with_flat_surfaces_as_null(model, tmp_path):
 
 
 def test_diverging_lenses_are_recognised_on_loading(model, tmp_path):
-    model.set_gap_locked(len(model.state.lenses) - 1, False)  # to add a lens behind the last
+    model.set_gap_locked(len(model.state.elements) - 1, False)  # to add a lens behind the last
     model.add_lens("LC1060-A")
     loaded = saved_and_loaded(model.state, tmp_path)
-    assert [lens.is_negative for lens in loaded.lenses] == [
-        lens.is_negative for lens in model.state.lenses
+    assert [lens.is_negative for lens in loaded.elements] == [
+        lens.is_negative for lens in model.state.elements
     ]
-    assert loaded.lenses[-1].is_negative and loaded.lenses[-2].is_negative  # LC1060, f=-80
+    assert loaded.elements[-1].is_negative and loaded.elements[-2].is_negative  # LC1060, f=-80
 
 
 # --------------------------------------------------------- the imported ZMX is kept
@@ -140,7 +140,7 @@ def test_an_imported_design_keeps_the_exact_file(imported_model, tmp_path):
 
 def test_the_imported_file_survives_edits_and_a_save_and_load(imported_model, tmp_path):
     source = imported_model.state.imported_from
-    imported_model.delete_lens(0)
+    imported_model.delete_element(0)
     imported_model.add_field()
     assert saved_and_loaded(imported_model.state, tmp_path).imported_from == source
 
@@ -152,8 +152,8 @@ def test_the_embedded_file_imports_again_with_its_part_metadata(imported_model, 
     copy_path.write_bytes(loaded.imported_from.content())
 
     reimported = load_zmx(str(copy_path), imported_model.catalog).state
-    assert [(lens.part_number, lens.vendor) for lens in reimported.lenses] == [
-        (lens.part_number, lens.vendor) for lens in loaded.lenses
+    assert [(lens.part_number, lens.vendor) for lens in reimported.elements] == [
+        (lens.part_number, lens.vendor) for lens in loaded.elements
     ]
 
 
@@ -178,7 +178,7 @@ def test_a_design_not_imported_has_no_import_to_compare_with(model):
 def test_reimporting_the_embedded_file_reproduces_the_design_as_imported(imported_model, tmp_path):
     """What a regression test of the importer does: same file, same importer, same bench."""
     source = imported_model.state.imported_from
-    imported_model.delete_lens(0)  # the user's edits do not matter
+    imported_model.delete_element(0)  # the user's edits do not matter
     copy_path = tmp_path / "copy" / source.file_name
     copy_path.parent.mkdir()
     copy_path.write_bytes(source.content())
@@ -201,10 +201,10 @@ def test_a_failed_save_keeps_the_import_record(imported_model, tmp_path):
 
 
 def test_undo_cannot_bring_back_a_forgotten_imported_file(imported_model, tmp_path):
-    imported_model.move_lens(0, imported_model.state.lenses[0].z + 5.0)
+    imported_model.move_element(0, imported_model.state.elements[0].z + 5.0)
     imported_model.record_undo_step()
     imported_model.save_project(tmp_path / "design.raycrafter", forget_import=True)
-    imported_model.move_lens(0, imported_model.state.lenses[0].z + 5.0)
+    imported_model.move_element(0, imported_model.state.elements[0].z + 5.0)
     imported_model.record_undo_step()
     imported_model.undo()
     imported_model.undo()

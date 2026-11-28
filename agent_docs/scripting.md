@@ -8,7 +8,7 @@ Tests: unit `test_api` `test_mcp_tools` `test_mcp_server` `test_agent_link`; gui
 (agent edits the open window). Docstring examples are not run as doctests.
 
 ## Map
-- `raycrafter.api`: `Bench` (+ `LensInfo` `FieldInfo` `DesignSummary`). `Bench()` headless;
+- `raycrafter.api`: `Bench` (+ `ElementInfo` `FieldInfo` `DesignSummary`). `Bench()` headless;
   `Bench.connect()` drives the open window. Edits go through `DesignTools`; analyses run locally
   on a copy and return NumPy results. HOT (923 lines).
 - `*_methods.py`, `design_files.py`: `Bench` mixins (assemblies/user parts, flds, gaps/SP,

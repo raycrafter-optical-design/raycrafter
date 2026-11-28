@@ -4,7 +4,7 @@ from raycrafter.gui.lens_browser import ALL_COATINGS
 from raycrafter.gui.main_window import MainWindow
 from raycrafter.gui.tool_palette import Tool
 
-from .helpers import FakeClick, lens_menu_action, scene_point_on_axis
+from .helpers import FakeClick, element_menu_action, scene_point_on_axis
 
 
 def test_make_plossl_says_why_a_pair_does_not_fit(application):
@@ -13,9 +13,9 @@ def test_make_plossl_says_why_a_pair_does_not_fit(application):
     window.show_new_design()
 
     window.make_plossl(1)
-    assert len(window.model.state.lenses) == 2
+    assert len(window.model.state.elements) == 2
     assert "does not fit" in window.statusBar().currentMessage()
-    assert not lens_menu_action(window, 0, "Make Plossl").isEnabled()  # paraxial
+    assert not element_menu_action(window, 0, "Make Plossl").isEnabled()  # paraxial
     window.close()
 
 
@@ -26,21 +26,24 @@ def test_locked_lenses_become_an_assembly_that_flips_saves_and_is_placed_again(
     window.model.parts_folder = tmp_path
     window.show()
     window.model.add_lens("LA1509-A")
-    window.side_view.rebuild_lens_graphics()
+    window.side_view.rebuild_element_graphics()
     window.request_update()
     application.processEvents()
 
-    menu_texts = lambda: [action.text() for action in window.build_lens_menu(0).actions()]  # noqa: E731
-    make_assembly = lens_menu_action(window, 0, "Make assembly")
+    menu_texts = lambda: [action.text() for action in window.build_element_menu(0).actions()]  # noqa: E731
+    make_assembly = element_menu_action(window, 0, "Make assembly")
     assert not make_assembly.isEnabled()
     window.set_gap_locked(0, True)
-    lens_menu_action(window, 0, "Make assembly").trigger()
+    element_menu_action(window, 0, "Make assembly").trigger()
     assert window.model.assembly_name(1) == "Assembly 1"
     assert "Flip assembly\tF" in menu_texts() and "Split assembly" in menu_texts()
 
     window.flip_lens(0)  # F on a lens in an assembly flips all of it
     application.processEvents()
-    assert [lens.part_number for lens in window.model.state.lenses] == ["LA1509-A", "ACT508-200-A"]
+    assert [lens.part_number for lens in window.model.state.elements] == [
+        "LA1509-A",
+        "ACT508-200-A",
+    ]
 
     monkeypatch.setattr(
         "raycrafter.gui.main_window.QInputDialog.getText", lambda *_args, **_kw: ("Pair", True)
@@ -55,21 +58,21 @@ def test_locked_lenses_become_an_assembly_that_flips_saves_and_is_placed_again(
     assert window.side_view.placement.name == "Pair"  # the tool stays on: another one follows
     window.tools.escape()
     assert window.side_view.placement is None
-    assert len(window.model.state.lenses) == 4
+    assert len(window.model.state.elements) == 4
     assert window.model.assembly_name(0) == "Pair" and window.model.assembly_name(1) == "Pair"
-    assert len(window.side_view.lens_graphics) == 4
+    assert len(window.side_view.element_graphics) == 4
     window.close()
 
 
 def test_replacing_a_lens_from_the_lens_menu(application, monkeypatch):
     """Issue #63: "Replace with same f…" lists suitable lenses and swaps one in place."""
     window = MainWindow()  # one ACT508-200-A, beam at 555 nm
-    menu_texts = [action.text() for action in window.build_lens_menu(0).actions()]
+    menu_texts = [action.text() for action in window.build_element_menu(0).actions()]
     assert {"Replace with same f…", "Swap lens…", "Replace with paraxial"} <= set(menu_texts)
 
     browser = window.lens_browser
     browser.search_box.setText("LA1")  # the user's own filters, put back afterwards
-    lens_menu_action(window, 0, "Replace with same f…").trigger()
+    element_menu_action(window, 0, "Replace with same f…").trigger()
     assert browser.replacing and window.bottom_right.currentWidget() is browser
     shown = {item.text(0): item for item in browser._lens_items()}
     focal_lengths = [float(item.text(1)) for item in shown.values()]
@@ -81,12 +84,12 @@ def test_replacing_a_lens_from_the_lens_menu(application, monkeypatch):
     browser.replace_button.click()
     assert not browser.replacing and window.tool_palette.current_tool() == Tool.MOVE
     assert browser.search_box.text() == "LA1"
-    assert [lens.part_number for lens in window.model.state.lenses] == ["AC254-200-A"]
-    assert len(window.side_view.lens_graphics) == 1
+    assert [lens.part_number for lens in window.model.state.elements] == ["AC254-200-A"]
+    assert len(window.side_view.element_graphics) == 1
 
-    lens_menu_action(window, 0, "Replace with paraxial").trigger()
-    assert window.model.state.lenses[0].part_number == "Paraxial f=+200.2 mm"
-    assert not lens_menu_action(window, 0, "Replace with paraxial").isEnabled()
+    element_menu_action(window, 0, "Replace with paraxial").trigger()
+    assert window.model.state.elements[0].part_number == "Paraxial f=+200.2 mm"
+    assert not element_menu_action(window, 0, "Replace with paraxial").isEnabled()
     window.close()
 
 
@@ -105,10 +108,10 @@ def test_replacing_one_lens_of_a_plossl_pair_asks_first(application, monkeypatch
 
     monkeypatch.setattr(window.replacer, "ask_about_plossl_pair", lambda **_kwargs: None)
     choose_and_replace()  # cancelled
-    assert [lens.part_number for lens in window.model.state.lenses] == ["ACT508-200-A"] * 2
+    assert [lens.part_number for lens in window.model.state.elements] == ["ACT508-200-A"] * 2
 
     monkeypatch.setattr(window.replacer, "ask_about_plossl_pair", lambda **_kwargs: "both")
     choose_and_replace()
-    assert [lens.part_number for lens in window.model.state.lenses] == ["AC508-150-A"] * 2
+    assert [lens.part_number for lens in window.model.state.elements] == ["AC508-150-A"] * 2
     assert window.model.in_plossl_pair(0)
     window.close()

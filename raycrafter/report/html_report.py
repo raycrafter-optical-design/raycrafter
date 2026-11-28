@@ -115,7 +115,7 @@ def build_report_from_data(state_data: dict) -> str:
     With no lens on the bench, the page only says so.
     """
     state = state_from_dict(state_data)
-    if not state.lenses:
+    if not state.elements:
         return message_html("There is no lens on the bench: add one to see its report.")
     model = OpticalModel(catalog={}, add_default_lens=False)  # no catalogue is needed
     model.state = state
@@ -171,7 +171,7 @@ def build_report_html(model: OpticalModel) -> str:
 
     lens_names = ", ".join(
         html.escape(lens.part_number) + (" (flipped)" if lens.flipped else "")
-        for lens in state.lenses
+        for lens in state.elements
     )
     colours = field_colours(state)
     ray_subtitle = " &middot; ".join(

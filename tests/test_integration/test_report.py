@@ -70,7 +70,7 @@ def test_report_carries_the_3d_view_and_everything_it_needs(focused_model):
 
 
 def test_a_part_name_cannot_end_a_script_early(focused_model):
-    focused_model.state.lenses[0].part_number = "</script><b>lens"
+    focused_model.state.elements[0].part_number = "</script><b>lens"
     page = build_report_html(focused_model)
     scene = script_data(page, '<script id="scene-data" type="application/json">')
     assert "</script><b>lens" in [item["name"] for item in scene["objects"]]
@@ -86,7 +86,7 @@ def test_the_report_process_builds_the_report_of_the_design_it_is_sent(focused_m
 
         with pytest.raises(RuntimeError, match="KeyError"):
             report_process({"nonsense": 1})
-        focused_model.delete_lens(0)
+        focused_model.delete_element(0)
         assert "There is no lens" in report_process(state_to_dict(focused_model.state))
         assert report_process._process is worker  # one worker is kept
 

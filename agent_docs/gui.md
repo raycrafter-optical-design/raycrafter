@@ -53,7 +53,7 @@ side_view, files, undo, report_3d, window). A new GUI test goes in its area's fi
 ## How to add
 - An analysis plot: panel class in `analysis_panels`; slow path unless the user watches it
   while dragging; compute only the visible tab; fade it during drags (`slow_plot_fades`).
-- A bench action: OM method first (bench.md), then a menu entry (`MW.build_lens_menu` /
+- A bench action: OM method first (bench.md), then a menu entry (`MW.build_element_menu` /
   `build_gap_menu`) or a tool (`Tool` + `ToolActions` + icon + context-bar page). Show a refused
   edit's `ValueError` in the status bar for `STATUS_MESSAGE_MS`.
 

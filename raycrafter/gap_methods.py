@@ -13,7 +13,7 @@ defined at the first lens and move with it.
 0.0
 >>> bench.lock_source_gap(False)
 >>> bench.set_source_gap(50.0)  # the lens moves 50 mm away from the source plane
->>> bench.source_gap_mm, bench.lenses[0].front_z_mm
+>>> bench.source_gap_mm, bench.elements[0].front_z_mm
 (50.0, 150.0)
 
 Any gap can be locked, so that it keeps its length while the rest of the design changes.
@@ -30,7 +30,7 @@ from typing import TYPE_CHECKING
 from raycrafter.core.gap_optimisation import GapOptimisation
 
 if TYPE_CHECKING:
-    from raycrafter.api import LensInfo
+    from raycrafter.api import ElementInfo
 
 
 class GapMethods:
@@ -45,9 +45,9 @@ class GapMethods:
         def _call(self, tool_name: str, **arguments) -> dict: ...
 
         @property
-        def lenses(self) -> list[LensInfo]: ...
+        def elements(self) -> list[ElementInfo]: ...
 
-    def set_gap(self, lens_index: int, gap_mm: float) -> LensInfo:
+    def set_gap(self, element_index: int, gap_mm: float) -> ElementInfo:
         """Set the air gap behind a lens and return that lens's snapshot.
 
         The gap runs from the lens's back vertex to the next lens's front vertex, or to the
@@ -69,13 +69,13 @@ class GapMethods:
         >>> _ = bench.add_paraxial_lens(50.0)
         >>> bench.set_gap(0, 150.0).gap_after_mm
         150.0
-        >>> bench.lenses[1].front_z_mm
+        >>> bench.elements[1].front_z_mm
         250.0
         """
-        self._call("set_gap", lens_index=int(lens_index), gap_mm=float(gap_mm))
-        return self.lenses[int(lens_index)]
+        self._call("set_gap", element_index=int(element_index), gap_mm=float(gap_mm))
+        return self.elements[int(element_index)]
 
-    def lock_gap(self, lens_index: int, locked: bool = True) -> LensInfo:
+    def lock_gap(self, element_index: int, locked: bool = True) -> ElementInfo:
         """Lock (or, with ``locked=False``, unlock) the gap behind a lens; return its snapshot.
 
         A locked gap keeps its length while the rest of the design is edited: lenses joined
@@ -92,13 +92,13 @@ class GapMethods:
         >>> _ = bench.add_paraxial_lens(50.0)
         >>> bench.lock_gap(0).gap_after_locked
         True
-        >>> bench.move_lens(1, front_z_mm=200.0).front_z_mm  # moves lens 0 too
+        >>> bench.move_element(1, front_z_mm=200.0).front_z_mm  # moves lens 0 too
         200.0
-        >>> bench.lenses[0].front_z_mm
+        >>> bench.elements[0].front_z_mm
         190.0
         """
-        self._call("lock_gap", lens_index=int(lens_index), locked=bool(locked))
-        return self.lenses[int(lens_index)]
+        self._call("lock_gap", element_index=int(element_index), locked=bool(locked))
+        return self.elements[int(element_index)]
 
     @property
     def source_z_mm(self) -> float:
@@ -152,12 +152,12 @@ class GapMethods:
 
     def optimise_gap(
         self,
-        lens_index: int,
+        element_index: int,
         goal: str = "collimate",
         apply: bool = True,
         lock: bool = False,
         flip_if_better: bool = False,
-        measure_after_lens_index: int | None = None,
+        measure_after_element_index: int | None = None,
     ) -> GapOptimisation:
         """Find, and by default set, the gap behind a lens that best meets a goal.
 
@@ -168,12 +168,12 @@ class GapMethods:
 
         Parameters
         ----------
-        lens_index : int
+        element_index : int
             The lens in front of the gap; -1 for the gap from the source plane. The gap must
             be unlocked, and not the gap to the image plane (use ``autofocus`` for that).
         goal : str
             "collimate": the rays leaving the last lens (or the one given by
-            ``measure_after_lens_index``) are parallel (merit: their RMS angle, µrad); the
+            ``measure_after_element_index``) are parallel (merit: their RMS angle, µrad); the
             later lenses and the image plane move together. "focus": the smallest
             RMS spot (µm) on the image plane, which stays where it is.
         apply : bool
@@ -182,9 +182,9 @@ class GapMethods:
             If True, lock the gap once it is set.
         flip_if_better : bool
             Each lens next to the gap is also tried turned round. If that is clearly better,
-            the result's ``flip_lens_index`` names the lens; with this True, it is flipped
+            the result's ``flip_element_index`` names the lens; with this True, it is flipped
             and its own best gap set. Lenses are never flipped otherwise.
-        measure_after_lens_index : int, optional
+        measure_after_element_index : int, optional
             "collimate" only: a lens behind the gap after which the light is to be parallel;
             lenses behind it are ignored. By default the last lens.
 
@@ -208,19 +208,19 @@ class GapMethods:
         >>> _ = bench.set_finite_object()
         >>> bench.lock_source_gap(False)
         >>> bench.set_source_gap(80.0)
-        >>> result = bench.optimise_gap(-1, "collimate", measure_after_lens_index=0)
+        >>> result = bench.optimise_gap(-1, "collimate", measure_after_element_index=0)
         >>> round(result.gap_after_mm, 3)
         100.0
         """
         result = self._call(
             "optimise_gap",
-            lens_index=int(lens_index),
+            element_index=int(element_index),
             goal=goal,
             apply=bool(apply),
             lock=bool(lock),
             flip_if_better=bool(flip_if_better),
-            measure_after_lens_index=(
-                None if measure_after_lens_index is None else int(measure_after_lens_index)
+            measure_after_element_index=(
+                None if measure_after_element_index is None else int(measure_after_element_index)
             ),
         )["optimisation"]
         # JSON has no NaN, so a merit with no light came back as None.

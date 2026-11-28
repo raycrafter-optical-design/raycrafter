@@ -9,7 +9,7 @@
 >>> bench.set_gap(0, 200.0).gap_after_mm  # a 4f relay
 200.0
 >>> bench.make_assembly(0, 1, name="4f relay")
->>> [lens.assembly_name for lens in bench.lenses]
+>>> [lens.assembly_name for lens in bench.elements]
 ['4f relay', '4f relay']
 >>> bench.save_user_part(0, "4f relay")  # doctest: +SKIP
 
@@ -26,7 +26,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from raycrafter.api import LensInfo
+    from raycrafter.api import ElementInfo
 
 
 class AssemblyMethods:
@@ -41,16 +41,16 @@ class AssemblyMethods:
         def _call(self, tool_name: str, **arguments) -> dict: ...
 
         @property
-        def lenses(self) -> list[LensInfo]: ...
+        def elements(self) -> list[ElementInfo]: ...
 
-    def make_plossl(self, lens_index: int) -> None:
+    def make_plossl(self, element_index: int) -> None:
         """Turn one lens into a Plossl pair: two copies of it facing each other.
 
         The pair is centred on the optical centre of the original lens, with the positive
         elements (of a singlet, the more strongly curved faces) inside and 1 mm apart. A
         locked gap either side keeps its length, so what is joined to it moves outwards.
-        The pair is an assembly called "Plossl pair", at indices ``lens_index`` and
-        ``lens_index + 1``; ``split_assembly`` turns it back into two separate lenses.
+        The pair is an assembly called "Plossl pair", at indices ``element_index`` and
+        ``element_index + 1``; ``split_assembly`` turns it back into two separate lenses.
 
         Raises
         ------
@@ -64,15 +64,15 @@ class AssemblyMethods:
         >>> bench = Bench(empty=True)
         >>> _ = bench.add_lens("AC254-050-A")
         >>> bench.make_plossl(0)
-        >>> [lens.assembly_name for lens in bench.lenses]
+        >>> [lens.assembly_name for lens in bench.elements]
         ['Plossl pair', 'Plossl pair']
         """
-        self._call("make_plossl", lens_index=int(lens_index))
+        self._call("make_plossl", element_index=int(element_index))
 
     def make_assembly(
-        self, first_lens_index: int, last_lens_index: int, name: str | None = None
+        self, first_element_index: int, last_element_index: int, name: str | None = None
     ) -> None:
-        """Group lenses ``first_lens_index`` to ``last_lens_index`` into an assembly.
+        """Group lenses ``first_element_index`` to ``last_element_index`` into an assembly.
 
         The gaps between them are locked at their current lengths, so they move as one.
         Assemblies wholly inside the run are absorbed into the new one. Without a name it is
@@ -85,16 +85,16 @@ class AssemblyMethods:
         """
         self._call(
             "make_assembly",
-            first_lens_index=int(first_lens_index),
-            last_lens_index=int(last_lens_index),
+            first_element_index=int(first_element_index),
+            last_element_index=int(last_element_index),
             name=name,
         )
 
-    def split_assembly(self, lens_index: int) -> None:
+    def split_assembly(self, element_index: int) -> None:
         """Dissolve the assembly this lens is in; its lenses stay where they are, unlocked."""
-        self._call("split_assembly", lens_index=int(lens_index))
+        self._call("split_assembly", element_index=int(element_index))
 
-    def flip_assembly(self, lens_index: int) -> None:
+    def flip_assembly(self, element_index: int) -> None:
         """Turn this lens's assembly round in place: lenses in reverse order, each flipped.
 
         The indices of the lenses inside it are reversed. Flipping twice restores it.
@@ -104,9 +104,9 @@ class AssemblyMethods:
         ValueError
             If the lens is in no assembly (use ``flip_lens``).
         """
-        self._call("flip_assembly", lens_index=int(lens_index))
+        self._call("flip_assembly", element_index=int(element_index))
 
-    def save_user_part(self, lens_index: int, name: str, overwrite: bool = False) -> Path:
+    def save_user_part(self, element_index: int, name: str, overwrite: bool = False) -> Path:
         """Save this lens's assembly as a user part called ``name``; return the file.
 
         Parts are kept in the user's parts folder (see
@@ -120,7 +120,7 @@ class AssemblyMethods:
             is False.
         """
         result = self._call(
-            "save_user_part", lens_index=int(lens_index), name=name, overwrite=bool(overwrite)
+            "save_user_part", element_index=int(element_index), name=name, overwrite=bool(overwrite)
         )
         return Path(result["file"])
 
@@ -128,12 +128,12 @@ class AssemblyMethods:
         """The names of the user parts that can be inserted, sorted."""
         return [part["name"] for part in self._call("list_user_parts")["user_parts"]]
 
-    def insert_user_part(self, name: str, front_z_mm: float) -> list[LensInfo]:
+    def insert_user_part(self, name: str, front_z_mm: float) -> list[ElementInfo]:
         """Place a user part, as one assembly, with its front as near ``front_z_mm`` as fits.
 
         Returns
         -------
-        list of LensInfo
+        list of ElementInfo
             Snapshots of the new lenses.
 
         Raises
@@ -142,5 +142,5 @@ class AssemblyMethods:
             If there is no such part, or it fits nowhere.
         """
         result = self._call("insert_user_part", name=name, front_z_mm=float(front_z_mm))
-        lenses = self.lenses
-        return [lenses[index] for index in result["new_lens_indices"]]
+        lenses = self.elements
+        return [lenses[index] for index in result["new_element_indices"]]

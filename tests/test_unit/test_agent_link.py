@@ -47,7 +47,7 @@ def test_a_value_error_in_the_handler_reaches_the_caller_with_its_message(endpoi
     server = make_server(handler, endpoint_path)
     try:
         with pytest.raises(ValueError, match="There is no lens 5"):
-            LinkClient(endpoint_path).call("move_lens", {})
+            LinkClient(endpoint_path).call("move_element", {})
     finally:
         server.stop()
 
@@ -115,8 +115,8 @@ def test_mcp_tools_act_on_the_window_when_one_is_open(endpoint_path):
         design = call_tool(server, "add_lens", {"part_number": "AC254-050-A"})
 
         assert design["connected_to"] == "window"
-        assert len(window_model.state.lenses) == 2
-        assert len(headless_model.state.lenses) == 1  # untouched
+        assert len(window_model.state.elements) == 2
+        assert len(headless_model.state.elements) == 1  # untouched
     finally:
         link.stop()
 
@@ -127,7 +127,7 @@ def test_mcp_tools_fall_back_to_the_headless_model_without_a_window(endpoint_pat
     design = call_tool(server, "add_lens", {"part_number": "AC254-050-A"})
 
     assert design["connected_to"] == "headless"
-    assert len(headless_model.state.lenses) == 2
+    assert len(headless_model.state.elements) == 2
 
 
 def test_a_picture_comes_back_through_the_window(endpoint_path):

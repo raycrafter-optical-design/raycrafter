@@ -277,10 +277,10 @@ def _plane_object(name: str, colour: str, z_mm: float, radius_mm: float) -> Scen
 def build_scene(state: OpticalState) -> Scene:
     """Trace the bench and return everything the 3D views draw. The state is not changed."""
     lens_radius_mm = max(
-        (lens.semi_aperture for lens in state.lenses), default=MINIMUM_PLANE_RADIUS_MM
+        (lens.semi_aperture for lens in state.elements), default=MINIMUM_PLANE_RADIUS_MM
     )
     plane_radius_mm = max(lens_radius_mm, MINIMUM_PLANE_RADIUS_MM)
-    objects = [lens_object(lens) for lens in state.lenses]
+    objects = [lens_object(lens) for lens in state.elements]
 
     colours = field_colours(state)
     image_reach_mm = 0.0  # how far from the axis the rays meet the image plane
@@ -299,7 +299,7 @@ def build_scene(state: OpticalState) -> Scene:
         )
 
     # A source plane lying on the first lens (the default for beams) would only hide it.
-    source_on_first_lens = bool(state.lenses) and state.source_z == state.lenses[0].z
+    source_on_first_lens = bool(state.elements) and state.source_z == state.elements[0].z
     if state.has_finite_object or not source_on_first_lens:
         objects.append(
             _plane_object(source_caption(state), palette.SOURCE, state.source_z, plane_radius_mm)

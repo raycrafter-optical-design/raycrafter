@@ -36,9 +36,9 @@ def test_side_view_shows_axis_glyph_instead_of_axis_titles(application):
 def test_window_redraws_when_the_beam_is_wider_than_the_lens(application):
     """A 10 mm beam on a Ø2 mm lens crashed the field curvature plot with NaN (issue #3)."""
     window = MainWindow()
-    window.delete_lens(0)
+    window.delete_element(0)
     window.model.add_lens("AC020-004-A")
-    window.side_view.rebuild_lens_graphics()
+    window.side_view.rebuild_element_graphics()
     window.recompute_and_redraw()
     window.update_slow_plots()
     window.mtf_tabs.setCurrentIndex(1)  # ray fan, with its blocked (NaN) rays
@@ -58,12 +58,12 @@ def test_drags_defer_the_slow_work_until_release(application):
     assert not fade.isEnabled()
 
     window.model.state.selected_field.diameter_mm = 20.0  # as if edited during a drag
-    window.side_view.lens_drag_active = True  # (any drag will do)
+    window.side_view.element_drag_active = True  # (any drag will do)
     window.recompute_and_redraw()
     assert "f/20.0" in window.status_label.text()  # stale value kept, not recomputed
     assert fade.isEnabled() and not window.slow_timer.isActive()
 
-    window.side_view.on_lens_drag_finished()  # mouse released
+    window.side_view.on_element_drag_finished()  # mouse released
     window.recompute_and_redraw()
     assert "f/10.0" in window.status_label.text()
     window.update_slow_plots()  # what the slow timer runs
@@ -79,14 +79,14 @@ def test_side_view_fits_a_long_design_but_not_during_a_drag(application):
 
     window.model.insert_lens(window.model.make_paraxial_lens(50.0, z=700.0))
     window.model.state.image_z = 760.0
-    window.side_view.rebuild_lens_graphics()
+    window.side_view.rebuild_element_graphics()
 
     # While a lens is held the axes stay still; they are refitted on release.
-    window.side_view.lens_drag_active = True
+    window.side_view.element_drag_active = True
     window.recompute_and_redraw()
     assert window.side_view.getPlotItem().vb.viewRange()[0] == pytest.approx(default_z_range)
 
-    window.side_view.lens_drag_active = False
+    window.side_view.element_drag_active = False
     window.recompute_and_redraw()
     z_min, z_max = window.side_view.getPlotItem().vb.viewRange()[0]
     assert z_min <= 0.0 and z_max > 760.0
@@ -154,7 +154,7 @@ def test_a_few_rays_are_always_drawn_smoothly(application):
     window.model.set_rays_per_field(MAX_ALWAYS_SMOOTH_RAYS)
     window.recompute_and_redraw()  # a change, not yet settled
     assert ray_styles(window) == [(True, RAY_WIDTH_PX)]
-    window.start_lens_placement([window.model.make_paraxial_lens(50.0)])
+    window.start_element_placement([window.model.make_paraxial_lens(50.0)])
     assert ray_styles(window) == [(True, RAY_WIDTH_PX)]
     window.close()
 
@@ -182,7 +182,7 @@ def test_rays_are_drawn_quickly_while_a_lens_is_being_placed(application):
     window = window_with_many_rays()
     window.recompute_and_redraw()
     window.update_slow_plots()
-    window.start_lens_placement([window.model.make_paraxial_lens(50.0)])
+    window.start_element_placement([window.model.make_paraxial_lens(50.0)])
     assert ray_styles(window) == [(False, RAY_WIDTH_PX)]
     window.side_view.cancel_placement()
     assert ray_styles(window) == [(True, RAY_WIDTH_PX)]

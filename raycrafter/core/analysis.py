@@ -348,7 +348,7 @@ def _system_summary(state: OpticalState, optic: Optic) -> SystemSummary | None:
     finite object the paraxial magnification is added; ``build_optic`` has put Optiland's
     object at the source plane for it.
     """
-    if not state.lenses:
+    if not state.elements:
         return None
     paraxial = optic.paraxial
     # An afocal system (e.g. two lenses a typed gap apart that makes a beam expander) has no
@@ -511,7 +511,7 @@ def compute_f_number(state: OpticalState) -> FNumberResult | None:
     its image-side NA is in the spot (``SpotResult.numerical_aperture``).
     """
     beam = state.selected_field
-    if not state.lenses or not isinstance(beam, BeamField):
+    if not state.elements or not isinstance(beam, BeamField):
         return None
     optic = build_optic(state)
     transmitted_diameter_mm = _measure_transmitted_diameter(state, optic)

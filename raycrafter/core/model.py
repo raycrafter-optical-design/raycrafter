@@ -139,15 +139,15 @@ class OpticalModel:
         return placement.make_paraxial_lens(focal_length_mm, z, diameter_mm)
 
     def set_paraxial_lens(
-        self, lens_index: int, focal_length_mm: float, diameter_mm: float
+        self, element_index: int, focal_length_mm: float, diameter_mm: float
     ) -> None:
         """Change a paraxial lens's focal length and diameter (``placement.set_paraxial_lens``)."""
-        placement.set_paraxial_lens(self.state, lens_index, focal_length_mm, diameter_mm)
+        placement.set_paraxial_lens(self.state, element_index, focal_length_mm, diameter_mm)
 
     def add_lens(self, part_number: str) -> PlacedLens:
-        """Place a catalogue lens just after the last one and return it (``placement.append_lens``)."""
+        """Place a catalogue lens just after the last one and return it (``placement.append_element``)."""
         new_lens = self.make_lens(part_number)
-        placement.append_lens(self.state, new_lens)
+        placement.append_element(self.state, new_lens)
         return new_lens
 
     def free_front_z(
@@ -157,46 +157,46 @@ class OpticalModel:
         return placement.free_front_z(self.state, thickness_mm, requested_front_z, max_back_z)
 
     def insert_lens(self, new_lens: PlacedLens, max_image_z: float = np.inf) -> int:
-        """Put one lens on the bench at its own z; return its index (``placement.insert_lenses``)."""
-        return placement.insert_lenses(self.state, [new_lens], max_image_z)[0]
+        """Put one lens on the bench at its own z; return its index (``placement.insert_elements``)."""
+        return placement.insert_elements(self.state, [new_lens], max_image_z)[0]
 
-    def insert_lenses(
+    def insert_elements(
         self,
         new_lenses: list[PlacedLens],
         max_image_z: float = np.inf,
         assembly_name: str | None = None,
     ) -> list[int]:
-        """Put a run of lenses on the bench as one block (see ``placement.insert_lenses``)."""
-        return placement.insert_lenses(self.state, new_lenses, max_image_z, assembly_name)
+        """Put a run of lenses on the bench as one block (see ``placement.insert_elements``)."""
+        return placement.insert_elements(self.state, new_lenses, max_image_z, assembly_name)
 
-    def delete_lens(self, lens_index: int) -> None:
-        """Remove one lens and the locks either side of it (see ``placement.delete_lens``)."""
-        placement.delete_lens(self.state, lens_index)
+    def delete_element(self, element_index: int) -> None:
+        """Remove one lens and the locks either side of it (see ``placement.delete_element``)."""
+        placement.delete_element(self.state, element_index)
 
-    def flip_lens(self, lens_index: int) -> None:
+    def flip_lens(self, element_index: int) -> None:
         """Turn one lens around, unless paraxial or in an assembly (``assemblies.flip_lens``)."""
-        assemblies.flip_lens(self.state, lens_index)
+        assemblies.flip_lens(self.state, element_index)
 
     # ---------------------------------------------------------------- replacing lenses
 
-    def lens_focal_length_mm(self, lens_index: int) -> float:
+    def lens_focal_length_mm(self, element_index: int) -> float:
         """The focal length (mm) of one lens on its own, at the selected field's wavelength."""
         wavelength_nm = self.state.selected_field.wavelength_nm
-        return replacement.focal_length_mm(self.state.lenses[lens_index], wavelength_nm)
+        return replacement.focal_length_mm(self.state.elements[element_index], wavelength_nm)
 
-    def in_plossl_pair(self, lens_index: int) -> bool:
+    def in_plossl_pair(self, element_index: int) -> bool:
         """True if the lens is one of a Plossl pair."""
-        return assemblies.in_plossl_pair(self.state, lens_index)
+        return assemblies.in_plossl_pair(self.state, element_index)
 
     def replace_lens(
-        self, lens_index: int, new_lens: PlacedLens, split_plossl_pair: bool = False
+        self, element_index: int, new_lens: PlacedLens, split_plossl_pair: bool = False
     ) -> None:
         """Put ``new_lens`` in place of a lens (see ``replacement.replace_lens``)."""
-        replacement.replace_lens(self.state, lens_index, new_lens, split_plossl_pair)
+        replacement.replace_lens(self.state, element_index, new_lens, split_plossl_pair)
 
-    def replace_plossl_pair(self, lens_index: int, part_number: str) -> None:
+    def replace_plossl_pair(self, element_index: int, part_number: str) -> None:
         """Replace both lenses of a Plossl pair with ``part_number`` (``plossl``)."""
-        plossl.replace_plossl_pair(self.state, lens_index, self.make_lens(part_number))
+        plossl.replace_plossl_pair(self.state, element_index, self.make_lens(part_number))
 
     # ---------------------------------------------------------------- air gaps
 
@@ -204,20 +204,20 @@ class OpticalModel:
         """The air gap behind every lens (see ``gaps.air_gaps``)."""
         return gaps.air_gaps(self.state)
 
-    def set_gap(self, lens_index: int, gap_mm: float) -> None:
+    def set_gap(self, element_index: int, gap_mm: float) -> None:
         """Set the gap behind a lens, moving everything downstream (see ``gaps.set_gap``)."""
-        gaps.set_gap(self.state, lens_index, gap_mm)
+        gaps.set_gap(self.state, element_index, gap_mm)
 
-    def set_gap_locked(self, lens_index: int, locked: bool) -> None:
+    def set_gap_locked(self, element_index: int, locked: bool) -> None:
         """Lock or unlock the gap behind a lens (see ``gaps.set_gap_locked``)."""
-        gaps.set_gap_locked(self.state, lens_index, locked)
+        gaps.set_gap_locked(self.state, element_index, locked)
 
     def optimise_gap(
-        self, lens_index: int, goal: str, measure_after_lens_index: int | None = None
+        self, element_index: int, goal: str, measure_after_element_index: int | None = None
     ) -> gap_optimisation.GapOptimisation:
         """Find the best gap for a goal, changing nothing (``gap_optimisation.optimise_gap``)."""
         return gap_optimisation.optimise_gap(
-            self.state, lens_index, goal, measure_after_lens_index=measure_after_lens_index
+            self.state, element_index, goal, measure_after_element_index=measure_after_element_index
         )
 
     def apply_gap_optimisation(
@@ -253,13 +253,13 @@ class OpticalModel:
 
     # ---------------------------------------------------------------- moving
 
-    def block_indices(self, lens_index: int) -> list[int]:
+    def block_indices(self, element_index: int) -> list[int]:
         """Indices of the lenses that move with this one: those joined to it by locked gaps."""
-        return gaps.block_indices(self.state, lens_index)
+        return gaps.block_indices(self.state, element_index)
 
-    def move_lens(self, lens_index: int, requested_front_z: float) -> list[int] | None:
-        """Move a lens and its block, as a drag does (see ``moving.move_lens``)."""
-        return moving.move_lens(self.state, lens_index, requested_front_z)
+    def move_element(self, element_index: int, requested_front_z: float) -> list[int] | None:
+        """Move a lens and its block, as a drag does (see ``moving.move_element``)."""
+        return moving.move_element(self.state, element_index, requested_front_z)
 
     def swap_neighbouring_blocks(
         self, left_members: list[int], right_members: list[int]
@@ -269,37 +269,37 @@ class OpticalModel:
 
     # ---------------------------------------------------------------- assemblies
 
-    def assembly_indices(self, lens_index: int) -> list[int]:
+    def assembly_indices(self, element_index: int) -> list[int]:
         """Indices of the lenses in this lens's assembly (just itself if it is in none)."""
-        return assemblies.assembly_indices(self.state, lens_index)
+        return assemblies.assembly_indices(self.state, element_index)
 
-    def assembly_name(self, lens_index: int) -> str | None:
+    def assembly_name(self, element_index: int) -> str | None:
         """The name of this lens's assembly, or None if it is in none."""
-        return assemblies.assembly_name(self.state, lens_index)
+        return assemblies.assembly_name(self.state, element_index)
 
     def make_assembly(self, first_index: int, last_index: int, name: str | None = None) -> int:
         """Group a run of neighbouring lenses into an assembly (see ``assemblies``)."""
         return assemblies.make_assembly(self.state, first_index, last_index, name)
 
-    def split_assembly(self, lens_index: int) -> None:
+    def split_assembly(self, element_index: int) -> None:
         """Dissolve this lens's assembly and unlock the gaps inside it."""
-        assemblies.split_assembly(self.state, lens_index)
+        assemblies.split_assembly(self.state, element_index)
 
-    def flip_assembly(self, lens_index: int) -> list[int]:
+    def flip_assembly(self, element_index: int) -> list[int]:
         """Turn this lens's assembly round as a whole; returns the new order of old indices."""
-        return assemblies.flip_assembly(self.state, lens_index)
+        return assemblies.flip_assembly(self.state, element_index)
 
-    def reason_no_plossl(self, lens_index: int) -> str | None:
+    def reason_no_plossl(self, element_index: int) -> str | None:
         """Why a lens cannot become a Plossl pair, or None (``plossl.reason_not_possible``)."""
-        return plossl.reason_not_possible(self.state, lens_index)
+        return plossl.reason_not_possible(self.state, element_index)
 
-    def make_plossl(self, lens_index: int) -> None:
+    def make_plossl(self, element_index: int) -> None:
         """Turn the lens into a Plossl pair of two copies of itself (``plossl.make_plossl``)."""
-        plossl.make_plossl(self.state, lens_index)
+        plossl.make_plossl(self.state, element_index)
 
     # ---------------------------------------------------------------- user parts
 
-    def save_assembly_as_part(self, lens_index: int, name: str, overwrite: bool = False) -> Path:
+    def save_assembly_as_part(self, element_index: int, name: str, overwrite: bool = False) -> Path:
         """Save this lens's assembly as a user part in ``parts_folder``; return the file.
 
         Raises
@@ -308,10 +308,12 @@ class OpticalModel:
             If the lens is in no assembly, the name is blank, or (unless ``overwrite``)
             there is already a part of that name.
         """
-        if self.state.lenses[lens_index].assembly_id is None:
+        if self.state.elements[element_index].assembly_id is None:
             raise ValueError("Only an assembly can be saved as a user part")
-        members = self.assembly_indices(lens_index)
-        part = user_parts.part_from_lenses(name, [self.state.lenses[index] for index in members])
+        members = self.assembly_indices(element_index)
+        part = user_parts.part_from_elements(
+            name, [self.state.elements[index] for index in members]
+        )
         return user_parts.save_part(part, self.parts_folder, overwrite)
 
     def user_parts(self) -> list[UserPart]:

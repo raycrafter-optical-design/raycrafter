@@ -135,7 +135,7 @@ def draw_ray_diagram(state: OpticalState, fast_trace: FastTrace) -> Figure:
             axes.plot(ray_z, ray_y, color=field_colour, linewidth=1.3, zorder=3)
 
     # Lenses: a filled glass body between the first and last surface, every surface outlined.
-    for lens in state.lenses:
+    for lens in state.elements:
         colour = palette.ASSEMBLY if lens.assembly_id is not None else palette.LENS
         if lens.is_paraxial:
             draw_paraxial_lens(axes, lens)

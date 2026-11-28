@@ -80,7 +80,7 @@ def test_a_flat_plate_behind_the_stop_gives_the_distortion_snells_law_predicts()
         z=80.0,
     )
     state = OpticalState(
-        lenses=[lens, plate],
+        elements=[lens, plate],
         fields=[ObjectPoint(height_y_mm=field_height)],
         source_z=lens.z - object_distance,
         source_gap_locked=False,
@@ -143,7 +143,7 @@ def test_the_grid_corners_are_as_far_out_as_the_farthest_field(microscope):
 
 
 def test_blocked_points_are_left_out_and_said_to_be(microscope):
-    microscope.lenses[1].semi_aperture = 2.0  # off-axis chief rays now miss the tube lens
+    microscope.elements[1].semi_aperture = 2.0  # off-axis chief rays now miss the tube lens
     result = compute_distortion(microscope)
     assert 0 < result.blocked_point_count < result.image_y.size
     assert np.isnan(result.image_y[0, 0]) and np.isfinite(result.image_y[5, 5])
@@ -161,11 +161,11 @@ def on_axis_only(state):
 
 
 def object_on_the_lens(state):
-    state.source_z = state.lenses[0].z
+    state.source_z = state.elements[0].z
 
 
 def no_lens(state):
-    state.lenses = []
+    state.elements = []
 
 
 @pytest.mark.parametrize(

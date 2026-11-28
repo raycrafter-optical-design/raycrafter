@@ -46,15 +46,15 @@ def test_file_menu_new_save_open_import_and_export(
     # New after a change asks first (the fixture answers "Discard"), then empties the bench.
     window.files.new_design()
     assert len(discard_unsaved_changes) == 1
-    assert window.model.state.lenses == [] and len(window.side_view.lens_graphics) == 0
+    assert window.model.state.elements == [] and len(window.side_view.element_graphics) == 0
     assert window.windowTitle() == "Untitled[*] - RayCrafter"
 
     # Open brings the project back, with both fields, part numbers and orientation.
     monkeypatch.setattr(QFileDialog, "getOpenFileName", lambda *_args: (str(project_path), ""))
     window.files.open_project()
-    lenses = window.model.state.lenses
+    lenses = window.model.state.elements
     assert [lens.part_number for lens in lenses] == ["ACT508-200-A", "AC254-050-A"]
-    assert lenses[1].flipped and len(window.side_view.lens_graphics) == 2
+    assert lenses[1].flipped and len(window.side_view.element_graphics) == 2
     assert len(window.model.state.fields) == 2
     assert not window.model.has_unsaved_changes()
 
@@ -87,7 +87,7 @@ def test_unsaved_changes_can_cancel_new(application, monkeypatch):
     window.model.add_lens("AC254-050-A")
     monkeypatch.setattr(QMessageBox, "question", lambda *_args: QMessageBox.StandardButton.Cancel)
     window.files.new_design()
-    assert len(window.model.state.lenses) == 2  # nothing was thrown away
+    assert len(window.model.state.elements) == 2  # nothing was thrown away
     window.model.mark_saved()  # so the window can close without asking
     window.close()
 

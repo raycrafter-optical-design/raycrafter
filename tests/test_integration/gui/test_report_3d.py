@@ -42,7 +42,7 @@ def test_the_3d_view_follows_the_bench_once_changes_settle(application):
     assert view.gl_view.opts["distance"] != camera_distance
 
     view.close()
-    window.model.delete_lens(1)
+    window.model.delete_element(1)
     window.update_slow_plots()
     assert view.scene is scene_before  # a closed view costs nothing
     window.view_3d_action.trigger()  # opening it again brings it up to date
@@ -54,7 +54,7 @@ class QuickReport:
     """Stands in for the report process: no second Python is started."""
 
     def __call__(self, design: dict) -> str:
-        names = ", ".join(lens["part_number"] for lens in design["lenses"])
+        names = ", ".join(lens["part_number"] for lens in design["elements"])
         return f"<html><body>lenses: {names}</body></html>"
 
     def close(self) -> None:

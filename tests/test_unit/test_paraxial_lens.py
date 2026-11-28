@@ -45,7 +45,7 @@ def test_paraxial_lens_is_thin_and_cannot_be_flipped_or_paired():
     model = OpticalModel(add_default_lens=False)
     model.insert_lens(model.make_paraxial_lens(100.0, z=50.0))
     model.insert_lens(model.make_paraxial_lens(100.0, z=51.0))
-    first = model.state.lenses[0]
+    first = model.state.elements[0]
     assert first.is_paraxial and first.thickness == 0.0 and first.back_z == first.z
 
     model.flip_lens(0)
@@ -75,7 +75,7 @@ def test_a_paraxial_lens_takes_a_new_focal_length_and_diameter(paraxial_model):
     """#70: the context bar edits a placed paraxial lens; it stays put and refocuses as f says."""
     paraxial_model.record_undo_step()
     paraxial_model.set_paraxial_lens(0, -40.0, 12.5)
-    lens = paraxial_model.state.lenses[0]
+    lens = paraxial_model.state.elements[0]
     assert lens.paraxial_focal_length_mm == -40.0 and lens.is_negative
     assert lens.semi_aperture == pytest.approx(6.25) and lens.z == 50.0
     assert lens.part_number == "Paraxial f=-40 mm"
@@ -87,8 +87,8 @@ def test_a_paraxial_lens_takes_a_new_focal_length_and_diameter(paraxial_model):
     # Undo goes back to the lens as it was.
     paraxial_model.record_undo_step()
     assert paraxial_model.undo()
-    assert paraxial_model.state.lenses[0].paraxial_focal_length_mm == 100.0
-    assert paraxial_model.state.lenses[0].semi_aperture == pytest.approx(25.4)
+    assert paraxial_model.state.elements[0].paraxial_focal_length_mm == 100.0
+    assert paraxial_model.state.elements[0].semi_aperture == pytest.approx(25.4)
 
 
 def test_a_paraxial_lens_keeps_its_diameter_in_a_project_file(paraxial_model, tmp_path):
@@ -96,7 +96,7 @@ def test_a_paraxial_lens_keeps_its_diameter_in_a_project_file(paraxial_model, tm
     project_path = paraxial_model.save_project(tmp_path / "thin.raycrafter")
     reopened = OpticalModel(add_default_lens=False)
     reopened.load_project(project_path)
-    lens = reopened.state.lenses[0]
+    lens = reopened.state.elements[0]
     assert lens.paraxial_focal_length_mm == 75.0 and lens.semi_aperture == pytest.approx(4.0)
 
 

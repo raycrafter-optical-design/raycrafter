@@ -25,7 +25,7 @@ from raycrafter.core.state import OpticalState, PlacedLens
 
 MIN_IMAGE_GAP_MM = 1.0  # the image plane stays at least this far behind the last lens
 SURFACE_SAMPLE_COUNT = 200  # heights at which two facing surfaces are compared
-SOURCE_GAP_INDEX = -1  # the lens_index of the gap from the source plane to the first lens
+SOURCE_GAP_INDEX = -1  # the element_index of the gap from the source plane to the first lens
 
 
 @dataclass(frozen=True)
@@ -34,7 +34,7 @@ class AirGap:
 
     Attributes
     ----------
-    lens_index : int
+    element_index : int
         The lens in front of the gap; SOURCE_GAP_INDEX for the gap from the source plane.
     start_z : float
         z of that lens's back vertex, or of the source plane (mm).
@@ -50,7 +50,7 @@ class AirGap:
         True for the gap from the source plane to the first lens.
     """
 
-    lens_index: int
+    element_index: int
     start_z: float
     end_z: float
     to_image: bool
@@ -66,21 +66,21 @@ class AirGap:
 
 def air_gaps(state: OpticalState) -> list[AirGap]:
     """The gap behind every lens, left to right; empty if there are no lenses."""
-    lenses = state.lenses
+    elements = state.elements
     gaps = []
-    for index, lens in enumerate(lenses):
-        to_image = index == len(lenses) - 1
-        next_lens = None if to_image else lenses[index + 1]
+    for index, element in enumerate(elements):
+        to_image = index == len(elements) - 1
+        next_lens = None if to_image else elements[index + 1]
         gaps.append(
             AirGap(
-                lens_index=index,
-                start_z=lens.back_z,
+                element_index=index,
+                start_z=element.back_z,
                 end_z=state.image_z if next_lens is None else next_lens.z,
                 to_image=to_image,
                 in_assembly=next_lens is not None
-                and lens.assembly_id is not None
-                and lens.assembly_id == next_lens.assembly_id,
-                locked=state.image_gap_locked if to_image else lens.locked_to_next,
+                and element.assembly_id is not None
+                and element.assembly_id == next_lens.assembly_id,
+                locked=state.image_gap_locked if to_image else element.locked_to_next,
             )
         )
     return gaps
@@ -88,12 +88,12 @@ def air_gaps(state: OpticalState) -> list[AirGap]:
 
 def source_gap(state: OpticalState) -> AirGap | None:
     """The gap from the source plane to the first lens; None if there are no lenses."""
-    if not state.lenses:
+    if not state.elements:
         return None
     return AirGap(
-        lens_index=SOURCE_GAP_INDEX,
+        element_index=SOURCE_GAP_INDEX,
         start_z=state.source_z,
-        end_z=state.lenses[0].z,
+        end_z=state.elements[0].z,
         to_image=False,
         in_assembly=False,
         locked=state.source_gap_locked,
@@ -120,23 +120,23 @@ def set_source_gap(state: OpticalState, gap_mm: float) -> None:
     if not math.isfinite(gap_mm) or gap_mm < 0.0:
         raise ValueError("The gap from the source plane must be 0 mm or more")
     shift_mm = gap_mm - gap.width_mm
-    for lens in state.lenses:
-        lens.z += shift_mm
+    for element in state.elements:
+        element.z += shift_mm
     state.image_z += shift_mm
 
 
-def block_indices(state: OpticalState, lens_index: int) -> list[int]:
+def block_indices(state: OpticalState, element_index: int) -> list[int]:
     """The indices of the lenses joined to this one by locked gaps, in order (the block).
 
     The gap to the image plane is not counted: the image plane is not a lens.
     """
-    _check_lens_index(state, lens_index)
-    lenses = state.lenses
-    first = lens_index
-    while first > 0 and lenses[first - 1].locked_to_next:
+    _check_element_index(state, element_index)
+    elements = state.elements
+    first = element_index
+    while first > 0 and elements[first - 1].locked_to_next:
         first -= 1
-    last = lens_index
-    while last < len(lenses) - 1 and lenses[last].locked_to_next:
+    last = element_index
+    while last < len(elements) - 1 and elements[last].locked_to_next:
         last += 1
     return list(range(first, last + 1))
 
@@ -144,15 +144,15 @@ def block_indices(state: OpticalState, lens_index: int) -> list[int]:
 def blocks(state: OpticalState) -> list[list[int]]:
     """Every block of lenses joined by locked gaps, left to right (see ``block_indices``)."""
     found = []
-    lens_index = 0
-    while lens_index < len(state.lenses):
-        members = block_indices(state, lens_index)
+    element_index = 0
+    while element_index < len(state.elements):
+        members = block_indices(state, element_index)
         found.append(members)
-        lens_index = members[-1] + 1
+        element_index = members[-1] + 1
     return found
 
 
-def set_gap_locked(state: OpticalState, lens_index: int, locked: bool) -> None:
+def set_gap_locked(state: OpticalState, element_index: int, locked: bool) -> None:
     """Lock or unlock the gap behind a lens (behind the last lens: the gap to the image plane).
 
     Raises
@@ -162,14 +162,14 @@ def set_gap_locked(state: OpticalState, lens_index: int, locked: bool) -> None:
     ValueError
         If asked to unlock a gap inside an assembly, which is always locked.
     """
-    _check_lens_index(state, lens_index)
-    gap = air_gaps(state)[lens_index]
+    _check_element_index(state, element_index)
+    gap = air_gaps(state)[element_index]
     if gap.in_assembly and not locked:
         raise ValueError("The gaps inside an assembly are always locked: split it first")
     if gap.to_image:
         state.image_gap_locked = locked
     else:
-        state.lenses[lens_index].locked_to_next = locked
+        state.elements[element_index].locked_to_next = locked
 
 
 def closest_sag_difference_mm(left: PlacedLens, right: PlacedLens) -> float:
@@ -189,20 +189,20 @@ def closest_sag_difference_mm(left: PlacedLens, right: PlacedLens) -> float:
     return float(difference.min())
 
 
-def minimum_gap_mm(state: OpticalState, lens_index: int) -> float:
+def minimum_gap_mm(state: OpticalState, element_index: int) -> float:
     """The smallest vertex-to-vertex gap allowed behind a lens (mm).
 
     Between two lenses it is the gap at which their facing surfaces just touch, which is more
     than zero if either surface is concave. Behind the last lens it is MIN_IMAGE_GAP_MM.
     """
-    _check_lens_index(state, lens_index)
-    if lens_index == len(state.lenses) - 1:
+    _check_element_index(state, element_index)
+    if element_index == len(state.elements) - 1:
         return MIN_IMAGE_GAP_MM
-    left, right = state.lenses[lens_index], state.lenses[lens_index + 1]
+    left, right = state.elements[element_index], state.elements[element_index + 1]
     return max(0.0, -closest_sag_difference_mm(left, right))
 
 
-def set_gap(state: OpticalState, lens_index: int, gap_mm: float) -> None:
+def set_gap(state: OpticalState, element_index: int, gap_mm: float) -> None:
     """Set the gap behind a lens, shifting everything downstream so no other gap changes.
 
     The later lenses and the image plane move together. Behind the last lens only the image
@@ -212,7 +212,7 @@ def set_gap(state: OpticalState, lens_index: int, gap_mm: float) -> None:
     ----------
     state : OpticalState
         The bench to change.
-    lens_index : int
+    element_index : int
         The lens in front of the gap.
     gap_mm : float
         Back vertex to the next front vertex (or the image plane), in mm.
@@ -225,8 +225,8 @@ def set_gap(state: OpticalState, lens_index: int, gap_mm: float) -> None:
         If the gap is locked (always so inside an assembly), is not a number, or is smaller
         than ``minimum_gap_mm``. Nothing is changed then.
     """
-    _check_lens_index(state, lens_index)
-    gap = air_gaps(state)[lens_index]
+    _check_element_index(state, element_index)
+    gap = air_gaps(state)[element_index]
     if gap.in_assembly:
         raise ValueError("The gaps inside an assembly are fixed: split it to change them")
     if gap.locked:
@@ -234,7 +234,7 @@ def set_gap(state: OpticalState, lens_index: int, gap_mm: float) -> None:
     if not math.isfinite(gap_mm):
         raise ValueError("A gap must be a finite number of mm")
 
-    minimum_mm = minimum_gap_mm(state, lens_index)
+    minimum_mm = minimum_gap_mm(state, element_index)
     if gap_mm < minimum_mm - 1e-9:  # allow for rounding in a value computed to be the minimum
         shown_minimum = math.ceil(minimum_mm * 1000.0) / 1000.0  # rounded up, so it is accepted
         reason = (
@@ -245,11 +245,11 @@ def set_gap(state: OpticalState, lens_index: int, gap_mm: float) -> None:
         raise ValueError(f"This gap must be at least {shown_minimum:g} mm, {reason}")
 
     shift_mm = gap_mm - gap.width_mm
-    for downstream in state.lenses[lens_index + 1 :]:
+    for downstream in state.elements[element_index + 1 :]:
         downstream.z += shift_mm
     state.image_z += shift_mm
 
 
-def _check_lens_index(state: OpticalState, lens_index: int) -> None:
-    if not 0 <= lens_index < len(state.lenses):
-        raise IndexError(f"There is no lens {lens_index}")
+def _check_element_index(state: OpticalState, element_index: int) -> None:
+    if not 0 <= element_index < len(state.elements):
+        raise IndexError(f"There is no lens {element_index}")

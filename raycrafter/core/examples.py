@@ -53,7 +53,7 @@ def basic_microscope(
         for height_mm in (0.0, field_height_mm)
     ]
     return OpticalState(
-        lenses=[
+        elements=[
             make_paraxial_lens(objective_focal_length_mm, z=objective_z),
             make_paraxial_lens(tube_focal_length_mm, z=tube_z),
         ],

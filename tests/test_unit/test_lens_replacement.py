@@ -29,8 +29,8 @@ def paraxial_bench(catalog, focal_lengths_mm=(200.0,), front_zs=(100.0,)) -> Opt
     return model
 
 
-def rear_plane_z(model: OpticalModel, lens_index: int) -> float:
-    planes = replacement.principal_planes_z([model.state.lenses[lens_index]], WAVELENGTH_NM)
+def rear_plane_z(model: OpticalModel, element_index: int) -> float:
+    planes = replacement.principal_planes_z([model.state.elements[element_index]], WAVELENGTH_NM)
     return planes[1]
 
 
@@ -50,7 +50,7 @@ def test_swapping_a_paraxial_lens_for_a_real_one_keeps_the_focus(catalog):
     assert paraxial_focus_z == pytest.approx(300.0, abs=0.01)
 
     model.replace_lens(0, model.make_lens("ACT508-200-A"))
-    assert model.state.lenses[0].part_number == "ACT508-200-A"
+    assert model.state.elements[0].part_number == "ACT508-200-A"
     assert rear_plane_z(model, 0) == pytest.approx(100.0, abs=1e-6)
     assert model.autofocus() == pytest.approx(paraxial_focus_z, abs=0.2)
 
@@ -62,15 +62,15 @@ def test_replacing_with_paraxial_keeps_the_rear_principal_plane(catalog):
     assert focal_length_mm == pytest.approx(200.0, abs=0.2)
 
     model.replace_lens(0, model.make_paraxial_lens(focal_length_mm))
-    assert model.state.lenses[0].is_paraxial
-    assert model.state.lenses[0].z == pytest.approx(plane_z)
+    assert model.state.elements[0].is_paraxial
+    assert model.state.elements[0].z == pytest.approx(plane_z)
 
 
 def test_a_locked_gap_in_front_keeps_the_front_vertex(catalog):
     model = paraxial_bench(catalog, (100.0, 200.0), (100.0, 150.0))
     model.set_gap_locked(0, True)
     model.replace_lens(1, model.make_lens("ACT508-200-A"))
-    assert model.state.lenses[1].z == pytest.approx(150.0)
+    assert model.state.elements[1].z == pytest.approx(150.0)
     assert model.air_gaps()[0].locked
 
 
@@ -78,7 +78,7 @@ def test_a_locked_gap_behind_keeps_the_back_vertex(catalog):
     model = paraxial_bench(catalog, (200.0, 100.0), (100.0, 200.0))
     model.set_gap_locked(0, True)
     model.replace_lens(0, model.make_lens("ACT508-200-A"))
-    lenses = model.state.lenses
+    lenses = model.state.elements
     assert lenses[0].back_z == pytest.approx(100.0)
     assert lenses[1].z == pytest.approx(200.0)  # the lens behind does not move
     assert model.air_gaps()[0].locked
@@ -92,7 +92,7 @@ def test_with_both_gaps_locked_the_lenses_behind_shift(catalog):
     new_lens = model.make_lens("ACT508-200-A")
 
     model.replace_lens(1, new_lens)
-    lenses = model.state.lenses
+    lenses = model.state.elements
     assert lenses[1].z == pytest.approx(150.0)
     assert lenses[2].z == pytest.approx(200.0 + new_lens.thickness)
     assert [gap.width_mm for gap in model.air_gaps()[:2]] == pytest.approx(gaps_before)
@@ -110,7 +110,7 @@ def test_the_image_plane_is_pushed_back_if_the_last_lens_reaches_it(catalog):
     model = paraxial_bench(catalog)
     model.state.image_z = 101.0
     model.replace_lens(0, model.make_lens("ACT508-200-A"))
-    assert model.state.image_z >= model.state.lenses[0].back_z + 1.0 - 1e-9
+    assert model.state.image_z >= model.state.elements[0].back_z + 1.0 - 1e-9
 
 
 def test_a_locked_source_gap_follows_the_first_lens(catalog):
@@ -127,9 +127,9 @@ def test_a_flipped_lens_is_replaced_by_a_flipped_lens(catalog):
     model = OpticalModel(catalog)
     model.flip_lens(0)
     model.replace_lens(0, model.make_lens("AC254-200-A"))
-    assert model.state.lenses[0].flipped
+    assert model.state.elements[0].flipped
     model.replace_lens(0, model.make_paraxial_lens(200.0))
-    assert not model.state.lenses[0].flipped  # a paraxial lens is never flipped
+    assert not model.state.elements[0].flipped  # a paraxial lens is never flipped
 
 
 def test_a_lens_in_an_assembly_stays_in_it(catalog):
@@ -159,7 +159,7 @@ def test_a_plossl_lens_is_not_replaced_without_saying_what_to_do(plossl_model):
 
 def test_splitting_a_plossl_pair_to_replace_one_lens(plossl_model):
     plossl_model.replace_lens(1, plossl_model.make_paraxial_lens(50.0), split_plossl_pair=True)
-    lenses = plossl_model.state.lenses
+    lenses = plossl_model.state.elements
     assert [lens.assembly_id for lens in lenses] == [None, None]
     assert not plossl_model.air_gaps()[0].locked
     assert lenses[1].is_paraxial
@@ -167,7 +167,7 @@ def test_splitting_a_plossl_pair_to_replace_one_lens(plossl_model):
 
 def test_a_refused_split_and_replace_leaves_the_pair_intact(plossl_model):
     # A lens just behind the pair leaves no room for a thick lens in place of its second.
-    back_z = plossl_model.state.lenses[1].back_z
+    back_z = plossl_model.state.elements[1].back_z
     plossl_model.insert_lens(plossl_model.make_paraxial_lens(100.0, back_z + 1.0))
     state_before = copy.deepcopy(plossl_model.state)
     with pytest.raises(ValueError, match="does not fit"):
@@ -178,7 +178,7 @@ def test_a_refused_split_and_replace_leaves_the_pair_intact(plossl_model):
 
 def test_replacing_both_lenses_of_a_plossl_pair(plossl_model):
     plossl_model.replace_plossl_pair(0, "AC254-100-A")
-    lenses = plossl_model.state.lenses
+    lenses = plossl_model.state.elements
     assert [lens.part_number for lens in lenses] == ["AC254-100-A", "AC254-100-A"]
     assert plossl_model.in_plossl_pair(0) and plossl_model.assembly_indices(0) == [0, 1]
     assert [lens.flipped for lens in lenses] == [
@@ -218,7 +218,7 @@ def test_the_wavelength_filter_shows_suitable_coatings_and_uncoated_lenses(catal
 def test_agents_replace_lenses(catalog):
     tools = DesignTools(OpticalModel(catalog))
     design = tools.replace_lens(0, paraxial_focal_length_mm=200.0)
-    assert design["lenses"][0]["paraxial_focal_length_mm"] == 200.0
+    assert design["elements"][0]["paraxial_focal_length_mm"] == 200.0
     with pytest.raises(ValueError, match="exactly one"):
         tools.replace_lens(0)
     with pytest.raises(ValueError, match="Unknown part number"):
@@ -232,5 +232,5 @@ def test_scripts_replace_both_lenses_of_a_plossl_pair():
     with pytest.raises(ValueError, match="Plossl pair"):
         bench.replace_lens(0, "AC254-100-A")
     bench.replace_lens(0, "AC254-100-A", plossl_pair="replace_both")
-    assert [lens.part_number for lens in bench.lenses] == ["AC254-100-A", "AC254-100-A"]
-    assert bench.lenses[0].assembly_name == PLOSSL_NAME
+    assert [lens.part_number for lens in bench.elements] == ["AC254-100-A", "AC254-100-A"]
+    assert bench.elements[0].assembly_name == PLOSSL_NAME

@@ -197,7 +197,7 @@ class Placement:
 
     Attributes
     ----------
-    lenses : list of PlacedLens
+    elements : list of PlacedLens
         The new lenses (not yet in the model); their z is kept at the ghost's position.
     ghosts : list of LensShape
         Their dashed outlines on the plot, one per lens.
@@ -207,7 +207,7 @@ class Placement:
         True if the lenses fit at the ghost's current position.
     """
 
-    lenses: list[PlacedLens]
+    elements: list[PlacedLens]
     ghosts: list[LensShape] = field(default_factory=list)
     assembly_name: str | None = None
     fits: bool = False
@@ -215,23 +215,23 @@ class Placement:
     @property
     def name(self) -> str:
         """What the name tag shows: the part's name, or the lens's part number."""
-        return self.assembly_name or self.lenses[0].part_number
+        return self.assembly_name or self.elements[0].part_number
 
     @property
     def length_mm(self) -> float:
         """From the first front vertex to the last back vertex (mm)."""
-        return self.lenses[-1].back_z - self.lenses[0].z
+        return self.elements[-1].back_z - self.elements[0].z
 
     def move_to(self, front_z: float) -> None:
         """Move the lenses together so that the first front vertex is at ``front_z`` (mm)."""
-        shift = front_z - self.lenses[0].z
-        for lens in self.lenses:
+        shift = front_z - self.elements[0].z
+        for lens in self.elements:
             lens.z += shift
 
     def draw(self) -> None:
         """Draw every ghost dashed, in blue where the lenses fit and red where they do not."""
         colour = ghost_colour(self)
-        for lens, ghost in zip(self.lenses, self.ghosts):
+        for lens, ghost in zip(self.elements, self.ghosts):
             ghost.draw(lens, colour, dashed=True)
 
     def set_visible(self, visible: bool) -> None:

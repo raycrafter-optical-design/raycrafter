@@ -14,7 +14,7 @@ def test_clicking_a_gap_and_typing_sets_it(application):
     window = MainWindow()
     window.show()
     window.model.add_lens("ACT508-200-A")
-    window.side_view.rebuild_lens_graphics()
+    window.side_view.rebuild_element_graphics()
     window.request_update()
     application.processEvents()
     side_view = window.side_view
@@ -52,7 +52,7 @@ def test_escape_abandons_a_typed_gap_and_backspace_edits_the_text(application):
     QTest.keyClick(editor, Qt.Key.Key_Escape)
     application.processEvents()
     assert window.side_view.gap_editor is None
-    assert len(window.model.state.lenses) == 1
+    assert len(window.model.state.elements) == 1
     assert window.model.air_gaps()[0].width_mm == before
     window.close()
 
@@ -161,7 +161,7 @@ def test_the_source_plane_is_unlocked_from_its_caption_then_dragged_and_typed(ap
     window.show()
     application.processEvents()
     side_view = window.side_view
-    lens_z = window.model.state.lenses[0].z
+    lens_z = window.model.state.elements[0].z
     assert side_view.source_line.value() == lens_z and not side_view.source_line.movable
     # Locked at 0 mm, its dimension is left out.
     assert all(not gap.from_source for gap in side_view.gap_dimensions.gaps)
@@ -194,7 +194,7 @@ def test_collimating_from_the_gap_menu(application, monkeypatch):
     """Issue #38: the gap menu finds the gap that collimates the output, and locks it."""
     window = MainWindow()
     model = window.model
-    model.delete_lens(0)
+    model.delete_element(0)
     for focal_length_mm, front_z in ((100.0, 100.0), (50.0, 180.0)):
         model.insert_lens(model.make_paraxial_lens(focal_length_mm, front_z))
     model.state.image_z = 400.0
@@ -233,14 +233,14 @@ def test_collimating_after_an_element_from_the_gap_menu(application, monkeypatch
     """Issue #66: with lenses behind it, the element behind the gap can be collimated alone."""
     window = MainWindow()
     model = window.model
-    model.delete_lens(0)
+    model.delete_element(0)
     for focal_length_mm, front_z in ((100.0, 100.0), (50.0, 180.0), (80.0, 400.0)):
         model.insert_lens(model.make_paraxial_lens(focal_length_mm, front_z))
     model.state.image_z = 500.0
     window.show_new_design()
 
-    def entry(lens_index: int, text: str):
-        actions = window.build_gap_menu(lens_index).actions()
+    def entry(element_index: int, text: str):
+        actions = window.build_gap_menu(element_index).actions()
         return next(action for action in actions if action.text() == text)
 
     entry(0, "Collimate system output…")  # both choices are offered
@@ -266,7 +266,7 @@ def test_the_gap_dialog_suggests_flipping_a_lens(application, monkeypatch):
     """Issue #56: AC254-050-A the wrong way round is reported, and flipped only on request."""
     window = MainWindow()
     model = window.model
-    model.delete_lens(0)
+    model.delete_element(0)
     for part_number, front_z in (("AC254-100-A", 100.0), ("AC254-050-A", 220.0)):
         model.insert_lens(model.make_lens(part_number, front_z))
     model.state.selected_field.diameter_mm = 20.0
@@ -283,7 +283,7 @@ def test_the_gap_dialog_suggests_flipping_a_lens(application, monkeypatch):
     )
     window.gap_optimiser.optimise(0, "collimate")
     assert "AC254-050-A turned round does clearly better" in shown[0]
-    assert model.state.lenses[1].flipped
+    assert model.state.elements[1].flipped
     assert model.air_gaps()[0].width_mm == pytest.approx(140.35, abs=0.02)
     assert not model.air_gaps()[0].locked
     window.close()

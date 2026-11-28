@@ -49,7 +49,7 @@ def axis_ranges(state: OpticalState) -> tuple[tuple[float, float], tuple[float, 
     if content_end_z > z_max - IMAGE_EDGE_GAP_MM:
         z_max = content_end_z + AXIS_Z_ROOM_FRACTION * (content_end_z - AXIS_START_Z)
 
-    tallest_semi_aperture = max((lens.semi_aperture for lens in state.lenses), default=0.0)
+    tallest_semi_aperture = max((lens.semi_aperture for lens in state.elements), default=0.0)
     y_half_height = max(
         DEFAULT_AXIS_Y_RANGE[1], tallest_semi_aperture * (1.0 + AXIS_Y_ROOM_FRACTION)
     )

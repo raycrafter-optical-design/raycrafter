@@ -30,10 +30,10 @@ def model() -> OpticalModel:
 
 EDITS = {
     "add a lens": lambda model: model.add_lens("LA1509-A"),
-    "delete a lens": lambda model: model.delete_lens(0),
+    "delete a lens": lambda model: model.delete_element(0),
     "flip a lens": lambda model: model.flip_lens(0),
-    "move a lens": lambda model: model.move_lens(0, 60.0),
-    "swap lenses": lambda model: (model.flip_lens(0), model.move_lens(0, 300.0)),
+    "move a lens": lambda model: model.move_element(0, 60.0),
+    "swap lenses": lambda model: (model.flip_lens(0), model.move_element(0, 300.0)),
     "set a gap": lambda model: model.set_gap(0, 25.0),
     "pair lenses": lambda model: model.make_plossl(0),
     "add a field": lambda model: model.add_field(),
@@ -65,13 +65,13 @@ def test_undo_then_redo_returns_identical_states(model, edit):
 
 
 def test_many_movements_recorded_once_are_one_step(model):
-    start_z = model.state.lenses[0].z
+    start_z = model.state.elements[0].z
     for requested_z in (90.0, 80.0, 70.0, 60.0):  # a drag
-        model.move_lens(0, requested_z)
+        model.move_element(0, requested_z)
     model.record_undo_step()  # the release
 
     model.undo()
-    assert model.state.lenses[0].z == start_z
+    assert model.state.elements[0].z == start_z
     assert not model.history.can_undo
 
 

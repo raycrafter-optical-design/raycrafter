@@ -297,8 +297,8 @@ class OpticalState:
 
     Attributes
     ----------
-    lenses : list of PlacedLens
-        Ordered left to right along the axis.
+    elements : list of PlacedLens
+        What is on the bench, ordered left to right along the axis.
     next_assembly_id : int
         The id the next assembly will get.
     assembly_names : dict of int to str
@@ -333,7 +333,7 @@ class OpticalState:
         How the fields are coloured (see ``raycrafter.core.field_colours``).
     """
 
-    lenses: list[PlacedLens] = field(default_factory=list)
+    elements: list[PlacedLens] = field(default_factory=list)
     next_assembly_id: int = 1
     assembly_names: dict[int, str] = field(default_factory=dict)
     fields: list[AnyField] = field(default_factory=lambda: [BeamField()])
@@ -358,16 +358,16 @@ class OpticalState:
 
     def last_back_z(self) -> float:
         """z of the back vertex of the rightmost lens (0 if there are no lenses)."""
-        return self.lenses[-1].back_z if self.lenses else AXIS_START_Z
+        return self.elements[-1].back_z if self.elements else AXIS_START_Z
 
-    def surface_range(self, lens_index: int) -> tuple[int, int]:
+    def surface_range(self, element_index: int) -> tuple[int, int]:
         """The numbers of the first and last surface of one lens.
 
         Surfaces are numbered as in the optical system and the exported ZMX file: the object
         is surface 0 and the lens surfaces follow from 1, left to right.
         """
-        first = 1 + sum(lens.surface_count for lens in self.lenses[:lens_index])
-        return first, first + self.lenses[lens_index].surface_count - 1
+        first = 1 + sum(lens.surface_count for lens in self.elements[:element_index])
+        return first, first + self.elements[element_index].surface_count - 1
 
     def modified_since_import(self) -> bool | None:
         """True if the bench differs from the one imported; None if it was not imported.
@@ -398,7 +398,7 @@ class OpticalState:
         This is the front vertex of the first lens, or the start of the axis with no lenses
         (see ``optic_builder``).
         """
-        return self.lenses[0].z if self.lenses else AXIS_START_Z
+        return self.elements[0].z if self.elements else AXIS_START_Z
 
 
 def state_to_dict(state: OpticalState) -> dict:
@@ -412,14 +412,14 @@ def state_to_dict(state: OpticalState) -> dict:
 
 def state_from_dict(data: dict) -> OpticalState:
     """Rebuild an ``OpticalState`` from ``state_to_dict`` output."""
-    lenses = [
+    elements = [
         PlacedLens(
             **{
                 **lens_data,
                 "surfaces": [LensSurface(**surface) for surface in lens_data["surfaces"]],
             }
         )
-        for lens_data in data["lenses"]
+        for lens_data in data["elements"]
     ]
     # ``asdict`` does not record a field's class, but only an object point has an NA.
     fields = [
@@ -441,7 +441,7 @@ def state_from_dict(data: dict) -> OpticalState:
     return OpticalState(
         **{
             **data,
-            "lenses": lenses,
+            "elements": elements,
             "fields": fields,
             "assembly_names": assembly_names,
             "imported_from": imported_from,

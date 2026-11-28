@@ -14,29 +14,31 @@ def two_identical_lenses() -> OpticalModel:
 
 
 def test_new_lens_goes_to_the_right_without_overlap(two_identical_lenses):
-    first, second = two_identical_lenses.state.lenses
+    first, second = two_identical_lenses.state.elements
     assert second.z > first.back_z
     assert two_identical_lenses.state.image_z > second.back_z
 
 
 def test_moving_a_lens_cannot_overlap_its_neighbour(two_identical_lenses):
     model = two_identical_lenses
-    first, second = model.state.lenses
-    model.move_lens(0, requested_front_z=first.z + 1.0)  # tiny step to the right
-    model.move_lens(0, requested_front_z=second.z - 1.0)  # would overlap, but not pass the centre
+    first, second = model.state.elements
+    model.move_element(0, requested_front_z=first.z + 1.0)  # tiny step to the right
+    model.move_element(
+        0, requested_front_z=second.z - 1.0
+    )  # would overlap, but not pass the centre
     assert first.back_z <= second.z + 1e-9
 
 
 def test_dragging_past_a_neighbours_centre_swaps_them():
     model = OpticalModel()
     model.add_lens("AC508-100-A")
-    first, second = model.state.lenses
+    first, second = model.state.elements
     span = (first.z, second.back_z)
 
-    new_order = model.move_lens(0, requested_front_z=second.back_z)
+    new_order = model.move_element(0, requested_front_z=second.back_z)
     assert new_order == [1, 0]
-    assert [lens.part_number for lens in model.state.lenses] == ["AC508-100-A", "ACT508-200-A"]
-    assert (model.state.lenses[0].z, model.state.lenses[1].back_z) == pytest.approx(span)
+    assert [lens.part_number for lens in model.state.elements] == ["AC508-100-A", "ACT508-200-A"]
+    assert (model.state.elements[0].z, model.state.elements[1].back_z) == pytest.approx(span)
 
 
 def test_zmx_export_writes_a_file(tmp_path, two_identical_lenses):
@@ -47,7 +49,7 @@ def test_zmx_export_writes_a_file(tmp_path, two_identical_lenses):
 
 def test_free_front_z_snaps_out_of_an_occupied_stretch(two_identical_lenses):
     model = two_identical_lenses
-    first, second = model.state.lenses
+    first, second = model.state.elements
     thickness = 5.0
 
     # Asking for a spot inside the first lens gives the nearest free spot beside it.
@@ -63,14 +65,14 @@ def test_free_front_z_snaps_out_of_an_occupied_stretch(two_identical_lenses):
 
 def test_inserted_lens_goes_into_axis_order(two_identical_lenses):
     model = two_identical_lenses
-    first, second = model.state.lenses
+    first, second = model.state.elements
     gap_middle = 0.5 * (first.back_z + second.z)
     new_lens = model.make_lens("LA1050")
     new_lens.z = model.free_front_z(new_lens.thickness, gap_middle - new_lens.thickness / 2)
 
     index = model.insert_lens(new_lens)
     assert index == 1
-    assert [lens.part_number for lens in model.state.lenses] == [
+    assert [lens.part_number for lens in model.state.elements] == [
         "ACT508-200-A",
         "LA1050",
         "ACT508-200-A",

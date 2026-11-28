@@ -99,7 +99,7 @@ def test_a_blocked_ray_ends_at_the_lens_that_blocks_it():
     (rays,) = objects_of(model.build_scene(), scene.RAYS)
     blocked = [line for line in rays.lines if line[-1, 2] < model.state.image_z - 1.0]
     assert blocked
-    semi_aperture = model.state.lenses[0].semi_aperture
+    semi_aperture = model.state.elements[0].semi_aperture
     for line in blocked:
         assert np.isfinite(line).all()
         assert np.hypot(*line[-1, :2]) > semi_aperture

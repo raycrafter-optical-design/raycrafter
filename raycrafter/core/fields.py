@@ -102,7 +102,7 @@ def set_finite_object(state: OpticalState, finite: bool) -> None:
     """
     if finite == state.has_finite_object:
         return
-    if finite and state.lenses and source_to_lens_mm(state) <= 0.0:
+    if finite and state.elements and source_to_lens_mm(state) <= 0.0:
         place_object_in_front(state)
     distance_mm = source_to_lens_mm(state)
     converted: list[AnyField] = []
@@ -136,8 +136,8 @@ def place_object_in_front(state: OpticalState) -> None:
     lens or a flat plate) gets the object DEFAULT_OBJECT_DISTANCE_MM in front instead. Either
     way the source plane stops at the start of the axis if there is not room.
     """
-    first_lens = state.lenses[0]
-    alone = OpticalState(lenses=[first_lens], image_z=first_lens.back_z + 10.0)
+    first_lens = state.elements[0]
+    alone = OpticalState(elements=[first_lens], image_z=first_lens.back_z + 10.0)
     # Optiland gives the front focal point relative to the lens's front vertex.
     with np.errstate(divide="ignore", invalid="ignore"):
         front_focal_distance_mm = -float(build_optic(alone).paraxial.F1())

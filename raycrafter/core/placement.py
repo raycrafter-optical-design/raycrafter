@@ -69,7 +69,7 @@ def make_paraxial_lens(
 
 
 def set_paraxial_lens(
-    state: OpticalState, lens_index: int, focal_length_mm: float, diameter_mm: float
+    state: OpticalState, element_index: int, focal_length_mm: float, diameter_mm: float
 ) -> None:
     """Give a paraxial lens on the bench a new focal length and clear diameter.
 
@@ -81,7 +81,7 @@ def set_paraxial_lens(
     ValueError
         If the lens is not paraxial, the focal length is zero or the diameter not positive.
     """
-    lens = state.lenses[lens_index]
+    lens = state.elements[element_index]
     if not lens.is_paraxial:
         raise ValueError(f"{lens.part_number} is not a paraxial lens")
     _set_paraxial_properties(lens, focal_length_mm, diameter_mm)
@@ -111,8 +111,8 @@ def source_gap_mm(state: OpticalState) -> float:
 def keep_source_gap(state: OpticalState, gap_mm: float) -> None:
     """After the first lens changed: with the source gap locked, put the source plane
     ``gap_mm`` in front of the new first lens (if there is one)."""
-    if state.source_gap_locked and state.lenses:
-        state.source_z = state.lenses[0].z - gap_mm
+    if state.source_gap_locked and state.elements:
+        state.source_z = state.elements[0].z - gap_mm
 
 
 def lowest_first_front_z(state: OpticalState) -> float:
@@ -129,7 +129,7 @@ def lowest_first_front_z(state: OpticalState) -> float:
 
 def refuse_if_image_gap_locked(state: OpticalState, action: str) -> None:
     """Raise ValueError, saying the user cannot do ``action``, if the image gap is locked."""
-    if state.lenses and state.image_gap_locked:
+    if state.elements and state.image_gap_locked:
         raise ValueError(f"The gap to the image plane is locked: unlock it to {action}")
 
 
@@ -142,7 +142,7 @@ def set_source_gap(state: OpticalState, gap_mm: float) -> None:
         As ``gaps.set_source_gap``, and also if the first lens would end up closer than
         FIRST_LENS_MIN_Z to the start of the axis (where it could not be dragged).
     """
-    if state.lenses and state.source_z + gap_mm < FIRST_LENS_MIN_Z - 1e-9:
+    if state.elements and state.source_z + gap_mm < FIRST_LENS_MIN_Z - 1e-9:
         smallest_mm = FIRST_LENS_MIN_Z - state.source_z
         raise ValueError(
             f"This gap must be at least {smallest_mm:g} mm, to keep the first lens "
@@ -163,7 +163,7 @@ def set_source_z(state: OpticalState, source_z: float) -> None:
     """
     if state.source_gap_locked:
         raise ValueError("The gap from the source plane is locked: unlock it to move it")
-    highest_z = state.lenses[0].z if state.lenses else np.inf
+    highest_z = state.elements[0].z if state.elements else np.inf
     if not AXIS_START_Z <= source_z <= highest_z + 1e-9:
         raise ValueError(
             f"The source plane must be between the start of the axis ({AXIS_START_Z:g} mm) "
@@ -175,7 +175,7 @@ def set_source_z(state: OpticalState, source_z: float) -> None:
 # ---------------------------------------------------------------------- adding and removing
 
 
-def append_lens(state: OpticalState, new_lens: PlacedLens) -> None:
+def append_element(state: OpticalState, new_lens: PlacedLens) -> None:
     """Put a lens just to the right of the rightmost lens (at INITIAL_LENS_Z on an empty bench).
 
     The lens's own z is replaced. The image plane is pushed back if the new lens would
@@ -187,7 +187,7 @@ def append_lens(state: OpticalState, new_lens: PlacedLens) -> None:
         If the gap to the image plane is locked, as the new lens would split it.
     """
     refuse_if_image_gap_locked(state, "add a lens behind the last one")
-    lenses = state.lenses
+    lenses = state.elements
     if lenses:
         new_lens.z = lenses[-1].back_z + LENS_GAP_MM
     else:
@@ -225,7 +225,7 @@ def free_front_z(
     float or None
         The nearest allowed front-vertex z, or None if the lens fits nowhere.
     """
-    lenses = state.lenses
+    lenses = state.elements
 
     # Occupied stretches of axis, one per block of lenses joined by locked gaps.
     occupied = [
@@ -249,7 +249,7 @@ def free_front_z(
     return min(candidates, key=lambda front_z: abs(front_z - requested_front_z))
 
 
-def insert_lenses(
+def insert_elements(
     state: OpticalState,
     new_lenses: list[PlacedLens],
     max_image_z: float = np.inf,
@@ -274,7 +274,7 @@ def insert_lenses(
         If the lenses would land in a locked gap or overlap a lens on the bench; nothing is
         changed then.
     """
-    lenses = state.lenses
+    lenses = state.elements
     new_index = sum(1 for lens in lenses if lens.z < new_lenses[0].z)
     if new_index == 0 and new_lenses[0].z < lowest_first_front_z(state) - 1e-9:
         raise ValueError("A lens cannot go in front of the source plane or the axis start")
@@ -304,20 +304,20 @@ def insert_lenses(
     return new_indices
 
 
-def delete_lens(state: OpticalState, lens_index: int) -> None:
+def delete_element(state: OpticalState, element_index: int) -> None:
     """Remove one lens, and the locks on the gaps either side of it.
 
     Its assembly, if any, is dissolved; the other gaps inside it stay locked. The gap from
     the source plane is the exception: if it is locked, the source plane keeps the same
     distance in front of whichever lens is now first.
     """
-    assemblies.split_assembly(state, lens_index, unlock=False)
+    assemblies.split_assembly(state, element_index, unlock=False)
     gap_from_source_mm = source_gap_mm(state)
-    lenses = state.lenses
-    if lens_index > 0:
-        lenses[lens_index - 1].locked_to_next = False
-    if lens_index == len(lenses) - 1:
+    lenses = state.elements
+    if element_index > 0:
+        lenses[element_index - 1].locked_to_next = False
+    if element_index == len(lenses) - 1:
         state.image_gap_locked = False
-    del lenses[lens_index]
-    if lens_index == 0:
+    del lenses[element_index]
+    if element_index == 0:
         keep_source_gap(state, gap_from_source_mm)

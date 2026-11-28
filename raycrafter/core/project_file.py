@@ -168,7 +168,7 @@ def project_to_dict(state: OpticalState) -> dict:
 def _design_to_dict(state: OpticalState) -> dict:
     """The lenses, fields and image plane (everything but the file header and the source)."""
     return {
-        "lenses": [lens_to_dict(lens) for lens in state.lenses],
+        "lenses": [lens_to_dict(lens) for lens in state.elements],
         "assemblies": [
             {"id": assembly_id, "name": name}
             for assembly_id, name in sorted(state.assembly_names.items())
@@ -352,7 +352,7 @@ def _design_from_dict(data: dict, prefix: str) -> OpticalState:
         raise ProjectFileError(f"{prefix}rays_per_field: {error}.") from error
 
     state = OpticalState(
-        lenses=lenses,
+        elements=lenses,
         next_assembly_id=next_assembly_id,
         assembly_names=assembly_names,
         fields=fields,

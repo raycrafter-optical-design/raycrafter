@@ -39,7 +39,7 @@ class UserPart:
     ----------
     name : str
         What the user called it, e.g. ``"4f relay"``.
-    lenses : list of PlacedLens
+    elements : list of PlacedLens
         In order along the axis, the first front vertex at z = 0. They are in no assembly
         and have no locks; inserting the part makes them an assembly.
     file_path : Path or None
@@ -47,17 +47,17 @@ class UserPart:
     """
 
     name: str
-    lenses: list[PlacedLens] = field(default_factory=list)
+    elements: list[PlacedLens] = field(default_factory=list)
     file_path: Path | None = None
 
     @property
     def length_mm(self) -> float:
         """From the first front vertex to the last back vertex (mm)."""
-        return self.lenses[-1].back_z - self.lenses[0].z
+        return self.elements[-1].back_z - self.elements[0].z
 
-    def lenses_at(self, front_z: float) -> list[PlacedLens]:
+    def elements_at(self, front_z: float) -> list[PlacedLens]:
         """Fresh copies of the lenses, with the first front vertex at ``front_z`` (mm)."""
-        placed = copy.deepcopy(self.lenses)
+        placed = copy.deepcopy(self.elements)
         for lens in placed:
             lens.z += front_z
         return placed
@@ -79,7 +79,7 @@ def default_parts_folder() -> Path:
     return Path(data_home) / "raycrafter" / "parts"
 
 
-def part_from_lenses(name: str, lenses: list[PlacedLens]) -> UserPart:
+def part_from_elements(name: str, lenses: list[PlacedLens]) -> UserPart:
     """A part made from copies of these lenses, moved so the first front vertex is at 0.
 
     Raises
@@ -98,7 +98,7 @@ def part_from_lenses(name: str, lenses: list[PlacedLens]) -> UserPart:
         lens.z -= start_z
         lens.assembly_id = None
         lens.locked_to_next = False
-    return UserPart(name=name, lenses=copies)
+    return UserPart(name=name, elements=copies)
 
 
 def part_file_path(name: str, folder: Path) -> Path:
@@ -123,7 +123,7 @@ def save_part(part: UserPart, folder: Path, overwrite: bool = False) -> Path:
         "format_version": FORMAT_VERSION,
         "written_by": raycrafter_version(),
         "name": part.name,
-        "lenses": [lens_to_dict(lens, on_bench=False) for lens in part.lenses],
+        "lenses": [lens_to_dict(lens, on_bench=False) for lens in part.elements],
     }
     folder.mkdir(parents=True, exist_ok=True)
     file_path.write_text(
@@ -164,7 +164,7 @@ def load_part(file_path: Path) -> UserPart:
         ]
     except ProjectFileError as error:
         raise UserPartError(f"{file_path.name}: {error}") from error
-    return UserPart(name=data["name"], lenses=lenses, file_path=file_path)
+    return UserPart(name=data["name"], elements=lenses, file_path=file_path)
 
 
 def load_parts(folder: Path) -> tuple[list[UserPart], list[str]]:

@@ -42,7 +42,7 @@ def _alone(lenses: list[PlacedLens], wavelength_nm: float) -> OpticalState:
     """A bench holding only copies of these lenses, traced at one wavelength."""
     copies = copy.deepcopy(lenses)
     return OpticalState(
-        lenses=copies,
+        elements=copies,
         fields=[BeamField(wavelength_nm=wavelength_nm)],
         image_z=copies[-1].back_z + 10.0,
     )
@@ -73,7 +73,7 @@ def principal_planes_z(
         return None
     # Optiland gives the front principal plane relative to the first surface, and the rear
     # one relative to the image surface.
-    front_z = state.lenses[0].z + float(paraxial.P1())
+    front_z = state.elements[0].z + float(paraxial.P1())
     rear_z = state.image_z + float(paraxial.P2())
     return front_z, rear_z
 
@@ -95,7 +95,7 @@ def anchored_front_z(
 
 
 def replace_lens(
-    state: OpticalState, lens_index: int, new_lens: PlacedLens, split_plossl_pair: bool = False
+    state: OpticalState, element_index: int, new_lens: PlacedLens, split_plossl_pair: bool = False
 ) -> None:
     """Put ``new_lens`` in place of a lens, as the module docstring describes.
 
@@ -107,7 +107,7 @@ def replace_lens(
     ----------
     state : OpticalState
         The bench to change.
-    lens_index : int
+    element_index : int
         The lens to replace.
     new_lens : PlacedLens
         The replacement.
@@ -121,20 +121,20 @@ def replace_lens(
         If the lens is one of a Plossl pair and ``split_plossl_pair`` is False, or the new
         lens would overlap a neighbour. Nothing is changed then (the pair is not split).
     """
-    in_pair = assemblies.in_plossl_pair(state, lens_index)
+    in_pair = assemblies.in_plossl_pair(state, element_index)
     if in_pair and not split_plossl_pair:
         raise ValueError(
             "This lens is one of a Plossl pair: replace both lenses, or split the pair first"
         )
-    old_lens = state.lenses[lens_index]
+    old_lens = state.elements[element_index]
     new_lens = copy.deepcopy(new_lens)
     new_lens.flipped = old_lens.flipped and not (old_lens.is_paraxial or new_lens.is_paraxial)
 
     # Split and replace on a copy, so that a refusal leaves the pair as it was.
     trial = copy.deepcopy(replace(state, imported_from=None))  # the import record is large
     if in_pair:
-        assemblies.split_assembly(trial, lens_index)
-    replace_lenses(trial, lens_index, lens_index, [new_lens])
+        assemblies.split_assembly(trial, element_index)
+    replace_lenses(trial, element_index, element_index, [new_lens])
     for state_field in fields(OpticalState):
         if state_field.name != "imported_from":
             setattr(state, state_field.name, getattr(trial, state_field.name))
@@ -165,7 +165,7 @@ def replace_lenses(
     ValueError
         If the new lenses would overlap a neighbour. Nothing is changed then.
     """
-    lenses = state.lenses
+    lenses = state.elements
     old_run = lenses[first_index : last_index + 1]
     run_is_last = last_index == len(lenses) - 1
     locked_before = first_index > 0 and lenses[first_index - 1].locked_to_next
