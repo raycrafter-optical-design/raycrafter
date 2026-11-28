@@ -1,4 +1,4 @@
-"""How lenses and apertures are drawn on the side view: shape, drag handle and name tag.
+"""How lenses and apertures are drawn on the side view: shape and drag handle.
 
 ``LensShape`` draws a lens (a glass body, or for a paraxial lens a line with arrowheads) and
 ``ApertureShape`` an aperture (a blade each side of its opening); ``shape_for`` picks one.
@@ -15,7 +15,6 @@ from dataclasses import dataclass, field
 import numpy as np
 import pyqtgraph as pg
 from PyQt6.QtCore import Qt
-from PyQt6.QtGui import QBrush, QColor, QPainter
 
 from raycrafter import palette
 from raycrafter.core.apertures import DEFAULT_OPEN_DIAMETER_MM
@@ -27,35 +26,12 @@ from raycrafter.core.plot_geometry import (
 from raycrafter.core.state import AnyElement, PlacedAperture, PlacedLens
 from raycrafter.gui.style import colour_with_alpha, join_with_gaps
 
-LENS_NAME_TRIM_PX = 2  # the name tag's box is this much tighter than its text item, top and bottom
-LENS_NAME_CORNER_PX = 4  # corner radius of the name tag
 LENS_FILL_ALPHA = 70  # fill opacity (0-255) of a lens on the bench
 GHOST_FILL_ALPHA = 35  # fill opacity of a lens being placed
 PARAXIAL_LINE_WIDTH_PX = 3  # a paraxial lens is drawn as a line this thick
 APERTURE_LINE_WIDTH_PX = 5  # an aperture's blades are drawn this thick
 PARAXIAL_ARROW_SIZE_PX = 11  # size of the arrowheads at each end of a paraxial lens
 PARAXIAL_GRAB_HALF_WIDTH_PX = 5  # a paraxial lens can be hovered and dragged this far either side
-
-
-class LensNameTag(pg.TextItem):
-    """White text on a solid, rounded, coloured box.
-
-    pyqtgraph's own TextItem fill is a sharp-cornered rectangle, so the box is drawn here.
-    """
-
-    def __init__(self) -> None:
-        super().__init__(color="w", anchor=(0.5, 1))
-        self.box_colour = QColor(palette.LENS_HOVER)
-
-    def paint(self, painter, *args) -> None:
-        """Let TextItem set the painter up (it draws no fill itself), then draw the box."""
-        super().paint(painter, *args)
-        box = self.textItem.mapToParent(self.textItem.boundingRect()).boundingRect()
-        box.adjust(0, LENS_NAME_TRIM_PX, 0, -LENS_NAME_TRIM_PX)  # the text item has extra margin
-        painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(QBrush(self.box_colour))
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
-        painter.drawRoundedRect(box, LENS_NAME_CORNER_PX, LENS_NAME_CORNER_PX)
 
 
 class ElementShape:

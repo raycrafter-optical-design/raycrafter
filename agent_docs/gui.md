@@ -19,9 +19,11 @@ side_view, files, undo, report_3d, window). A new GUI test goes in its area's fi
 ## Map (one line each; details in module docstrings)
 - `main_window`: MW; menus; lens and gap menus; update path; undo recording. HOT (862 lines).
 - `side_view`: SV: draws lenses, rays, SP, IP; drags; ghost placement; gap labels; `is_dragging`.
-  Edits OM directly while dragging, then emits `changed`. HOT (969 lines).
+  Edits OM directly while dragging, then emits `changed`. HOT (957 lines).
 - `lens_shapes`: shapes of lenses and apertures (`shape_for`), drag handle
-  (`ElementGraphics`), name tag; `Placement` ghost.
+  (`ElementGraphics`); `Placement` ghost.
+- `tag_labels`: the SV's rounded tags: element name tag, and plane captions (source, object,
+  image) that stop at the plot edge (`PlaneLabel`).
 - `gap_dimensions`: gap labels and the typed-gap box (`GapEditor`).
 - `analysis_panels`: one panel class per analysis plot (`SpotPanel` ... `DistortionPanel`).
 - `field_editor`: "Light" switch, value sliders (`VALUE_CONTROLS`), fld list, colour and ray

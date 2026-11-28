@@ -199,3 +199,54 @@ def test_very_many_rays_settle_thin_so_that_the_window_does_not_stall(applicatio
     window.update_slow_plots()
     assert ray_styles(window) == [(True, THIN_RAY_WIDTH_PX), (False, HIGHLIGHTED_RAY_WIDTH_PX)]
     window.close()
+
+
+# ------------------------------------------------------------- plane captions (#80)
+
+
+def label_edges_mm(label) -> tuple[float, float]:
+    """The z of a plane label's left and right edges (mm)."""
+    box = label.mapRectToParent(label.boundingRect())
+    return box.left(), box.right()
+
+
+def test_plane_labels_stop_at_the_plot_edges(application):
+    window = MainWindow()
+    window.show()
+    application.processEvents()
+    side_view = window.side_view
+    z_min, z_max = side_view.getPlotItem().vb.viewRange()[0]
+
+    for label in (side_view.source_label, side_view.image_label):
+        # With room on both sides it is centred on its plane.
+        label.set_plane_z(0.5 * (z_min + z_max))
+        left, right = label_edges_mm(label)
+        assert 0.5 * (left + right) == pytest.approx(0.5 * (z_min + z_max))
+
+        # At an edge it stays inside the plot, and the plane is under the label's edge.
+        label.set_plane_z(z_min)
+        assert label_edges_mm(label)[0] == pytest.approx(z_min)
+        label.set_plane_z(z_max)
+        assert label_edges_mm(label)[1] == pytest.approx(z_max)
+    window.close()
+
+
+def test_the_object_label_is_readable_with_the_object_plane_at_zero(application):
+    window = MainWindow()
+    window.show()
+    application.processEvents()
+    window.field_editor.light_kind_box.setCurrentIndex(1)  # "Object points"
+    window.model.set_source_z(0.0)
+    window.recompute_and_redraw()
+    side_view = window.side_view
+    assert side_view.source_label.toPlainText() == "object"
+    assert label_edges_mm(side_view.source_label)[0] == pytest.approx(0.0)
+
+    # A narrower window makes the label wider in mm, so it must be placed again.
+    width_mm_before = label_edges_mm(side_view.source_label)[1]
+    window.resize(window.width() - 300, window.height())
+    application.processEvents()
+    left, right = label_edges_mm(side_view.source_label)
+    assert left == pytest.approx(0.0)
+    assert right > width_mm_before
+    window.close()

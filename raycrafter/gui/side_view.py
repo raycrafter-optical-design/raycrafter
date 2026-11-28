@@ -59,10 +59,8 @@ from raycrafter.core.state import AXIS_START_Z, AnyElement, PlacedAperture
 from raycrafter.gui.axis_glyph import AxisGlyph
 from raycrafter.gui.gap_dimensions import EDITABLE, FIXED, LOCKED, GapDimensions, GapEditor
 from raycrafter.gui.lens_shapes import (
-    LENS_NAME_TRIM_PX,
     ApertureShape,
     ElementGraphics,
-    LensNameTag,
     Placement,
     drawn_half_height_mm,
     ghost_colour,
@@ -70,6 +68,7 @@ from raycrafter.gui.lens_shapes import (
     shape_for,
 )
 from raycrafter.gui.style import PLOT_BOTTOM_GAP_PX, join_with_gaps, scaled_font, style_plot
+from raycrafter.gui.tag_labels import TAG_TRIM_PX, PlaneLabel, TagLabel
 
 SIDE_PLOT_MIN_HEIGHT_PX = 240  # the side view is never squeezed below this height
 SIDE_PLOT_TOP_GAP_PX = 8  # space between the top edge and the top of the y axis
@@ -78,7 +77,6 @@ TIMING_EDGE_GAP_PX = 7  # timings sit this far from the top and right edges
 TIMING_FONT_SCALE = 2 / 3  # timing text is this fraction of the default axis number size
 TICK_FONT_SCALE = 0.9  # the axis numbers are a little smaller than the default
 LENS_NAME_GAP_PX = 3  # gap between the top of a lens and its name tag
-LENS_NAME_FONT_SCALE = 0.9  # name tag text is this fraction of the default text size
 IMAGE_HOVER_TOLERANCE_PX = 6  # a pointer this close to the image line counts as over it
 GHOST_Z_VALUE = 80  # the ghost is drawn above the lenses on the bench
 # Qt paints antialiased lines of any width but 1 px far more slowly (tens of times, for
@@ -217,11 +215,9 @@ class SideView(pg.PlotWidget):
         )
         side.addItem(self.image_line)
 
-        # The "image" caption is a plain text item at a fixed height, moved with the line.
+        # The "image" caption is a separate item at a fixed height, moved with the line.
         # (The line's built-in label re-anchors itself on every move, so the text bounced.)
-        self.image_label = pg.TextItem("image", color="w", fill=palette.IMAGE, anchor=(0.5, 0))
-        self.image_label.setZValue(40)  # above the line, so it cannot cut across the text
-        side.addItem(self.image_label, ignoreBounds=True)
+        self.image_label = PlaneLabel(side, "image", palette.IMAGE)
         self.place_image_label()
 
         # The source plane: dashed, and captioned at the top as the image plane is.
@@ -232,9 +228,7 @@ class SideView(pg.PlotWidget):
             hoverPen=pg.mkPen(palette.SOURCE, width=2),
         )
         side.addItem(self.source_line)
-        self.source_label = pg.TextItem("source", color="w", fill=palette.SOURCE, anchor=(0.5, 0))
-        self.source_label.setZValue(40)
-        side.addItem(self.source_label, ignoreBounds=True)
+        self.source_label = PlaneLabel(side, "source", palette.SOURCE)
 
         # Trace and draw timings: small grey text in the top-right corner. Its font size is
         # set in showEvent, once the style sheet has fixed the size of the axis numbers.
@@ -244,8 +238,7 @@ class SideView(pg.PlotWidget):
         side.addItem(self.timing_label, ignoreBounds=True)
 
         # Lens name tag: centred just above the hovered lens, text a little smaller than default.
-        self.name_tag = LensNameTag()
-        self.name_tag.setFont(scaled_font(self.name_tag.textItem.font(), LENS_NAME_FONT_SCALE))
+        self.name_tag = TagLabel("", palette.LENS_HOVER, anchor=(0.5, 1))
         self.name_tag.setZValue(100)
         self.name_tag.hide()
         # The tag is a child of the plot item, not of its view box: the view box clips its
@@ -274,7 +267,6 @@ class SideView(pg.PlotWidget):
         side.setYRange(*y_range, padding=0)
         self.update_grid()
         self.place_timing_label()
-        self.place_image_label()
 
     def image_max_z(self) -> float:
         """The furthest z (mm) the image plane can be dragged to: just inside the right edge."""
@@ -660,12 +652,12 @@ class SideView(pg.PlotWidget):
             plot_item.vb.mapViewToScene(QPointF(0.5 * (front_z + back_z), top_y))
         )
 
-        # The drawn box is LENS_NAME_TRIM_PX inside the text item at top and bottom, so allow
+        # The drawn box is TAG_TRIM_PX inside the text item at top and bottom, so allow
         # for that when leaving the gap above the lens; never let it poke out of the plot top.
         tag_height = self.name_tag.boundingRect().height()
         tag_bottom = max(
-            lens_top_centre.y() - LENS_NAME_GAP_PX + LENS_NAME_TRIM_PX,
-            tag_height - LENS_NAME_TRIM_PX + 2.0,
+            lens_top_centre.y() - LENS_NAME_GAP_PX + TAG_TRIM_PX,
+            tag_height - TAG_TRIM_PX + 2.0,
         )
 
         self.name_tag.setText(text)
@@ -696,17 +688,14 @@ class SideView(pg.PlotWidget):
         has_lenses = bool(state.lenses)
         self.source_line.setVisible(has_lenses)
         self.source_label.setVisible(has_lenses)
-        caption = source_caption(state)
-        if self.source_label.toPlainText() != caption:
-            self.source_label.setText(caption)
+        self.source_label.set_caption(source_caption(state))
         self.source_line.blockSignals(True)
         self.source_line.setValue(state.source_z)
         self.source_line.blockSignals(False)
         movable = has_lenses and not state.source_gap_locked
         if movable != self.source_line.movable:
             self.source_line.setMovable(movable)
-        y_span = self.y_range[1] - self.y_range[0]
-        self.source_label.setPos(state.source_z, self.y_range[1] - 0.01 * y_span)
+        self.source_label.set_plane_z(state.source_z)
 
     def on_source_dragged(self) -> None:
         """The source line was dragged: keep it between the axis start and the first lens."""
@@ -717,13 +706,12 @@ class SideView(pg.PlotWidget):
         highest_z = self.model.highest_source_z()
         wanted_z = float(np.clip(self.source_line.value(), AXIS_START_Z, highest_z))
         self.model.set_source_z(wanted_z)
-        self.source_label.setPos(wanted_z, self.source_label.pos().y())
+        self.source_label.set_plane_z(wanted_z)
         self.changed.emit()
 
     def place_image_label(self, *_args) -> None:
-        """Put the "image" caption just inside the top of the plot, centred on the image line."""
-        y_span = self.y_range[1] - self.y_range[0]
-        self.image_label.setPos(self.image_line.value(), self.y_range[1] - 0.01 * y_span)
+        """Move the "image" caption to where the image line is."""
+        self.image_label.set_plane_z(self.image_line.value())
 
     def place_timing_label(self, *_args) -> None:
         """Put the trace and draw timings in the top-right corner of the frame, as far from
