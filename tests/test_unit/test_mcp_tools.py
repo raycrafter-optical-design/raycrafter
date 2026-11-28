@@ -142,6 +142,7 @@ def test_loading_a_missing_file_is_a_value_error(tools, tmp_path):
 @pytest.mark.parametrize("kind", PLOT_KINDS)
 def test_every_plot_is_a_png(tools, kind):
     tools.add_field()
+    tools.set_detector()  # for the detector plot, which needs one
     assert tools.get_plot(kind).startswith(b"\x89PNG")
 
 

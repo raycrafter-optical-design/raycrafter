@@ -43,6 +43,7 @@ from raycrafter.core import (
     analysis,
     apertures,
     assemblies,
+    detector,
     distortion,
     examples,
     field_colours,
@@ -69,6 +70,7 @@ from raycrafter.core.plossl import PLOSSL_GAP_MM  # noqa: F401  (imported from h
 from raycrafter.core.state import (
     AnyElement,
     AnyField,
+    Detector,
     OpticalState,
     PlacedAperture,
     PlacedLens,
@@ -431,6 +433,28 @@ class OpticalModel:
         """Make the fields object points or beams (see ``fields.set_finite_object``)."""
         fields.set_finite_object(self.state, finite)
 
+    # ---------------------------------------------------------------- detector
+
+    def set_detector(
+        self,
+        shape: str | None = None,
+        diameter_mm: float | None = None,
+        width_mm: float | None = None,
+        height_mm: float | None = None,
+    ) -> Detector:
+        """Add or change the image plane's detector (see ``detector.set_detector``)."""
+        return detector.set_detector(self.state, shape, diameter_mm, width_mm, height_mm)
+
+    def remove_detector(self) -> None:
+        """Take the detector away (see ``detector.remove_detector``)."""
+        detector.remove_detector(self.state)
+
+    def place_detector(
+        self, z_mm: float, max_z_mm: float = np.inf, image_fixed: bool = False
+    ) -> bool:
+        """Move the image plane and give it a detector (see ``detector.place_detector``)."""
+        return detector.place_detector(self.state, z_mm, max_z_mm, image_fixed)
+
     # ---------------------------------------------------------------- optics
 
     def autofocus(self) -> float:
@@ -445,9 +469,13 @@ class OpticalModel:
         self.state.image_z = analysis.find_best_focus_z(self.state)
         return self.state.image_z
 
-    def trace_fast(self) -> analysis.FastTrace:
+    def trace_fast(self, detector_ray_count: int = 0) -> analysis.FastTrace:
         """Every field's spot and rays, and the first-order summary (``analysis.trace_fast``)."""
-        return analysis.trace_fast(self.state)
+        return analysis.trace_fast(self.state, detector_ray_count)
+
+    def compute_detector(self) -> list[analysis.DetectorLight]:
+        """Each field's light at the detector (see ``analysis.compute_detector``)."""
+        return analysis.compute_detector(self.state)
 
     def compute_f_number(self) -> analysis.FNumberResult | None:
         """f-number from the transmitted beam (see ``analysis.compute_f_number``)."""

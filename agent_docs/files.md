@@ -6,7 +6,7 @@ Bench file methods are `raycrafter.design_files` (scripting.md); File menu is `g
 Tests: unit `test_project_file` `test_zmx_import`; gui `test_files`.
 
 ## Map
-- `c.project_file`: `.raycrafter` JSON (`raycrafter-project`, `FORMAT_VERSION` 5);
+- `c.project_file`: `.raycrafter` JSON (`raycrafter-project`, `FORMAT_VERSION` 6);
   `save_project`/`load_project`, `project_to_dict`/`project_from_dict`, `lens_to_dict`;
   `ProjectFileError`. Holds `imported_from` (the embedded ZMX + bench as imported).
 - `c.zmx_import`: `load_zmx` -> `ZmxImport` (OS + notes). Sections: "what Optiland does not
@@ -17,7 +17,7 @@ Tests: unit `test_project_file` `test_zmx_import`; gui `test_files`.
 - New OS field -> save and load it here; bump `FORMAT_VERSION` if old readers would misread;
   old files must still load.
 - ZMX import is lossy and reports every simplification as a note; it refuses aspheres, conics,
-  mirrors and tilts.
+  mirrors and tilts. ZMX files carry no detector.
 - After Import ZMX the design counts as saved. "Lock focus" is not stored in files.
 - Known gaps parked as issues (#11, #12, #24, #10).
 
@@ -68,3 +68,7 @@ D: format 3 = `rays_per_field`, 4 = `colour_rule`, not one shared bump before th
 W: loading is strict, so files saved while trying `dev` keep opening. ZMX colouring: optics.md
 261128.
 X: 261124 "Imported flds coloured by angle" (colours are no longer written into each fld).
+
+### 261128 Project format 6: the detector (#91)
+D: designs gain a `detector` key (null if none); older files open without one.
+W: one bump per issue (Rob). Older RayCrafter must refuse rather than silently drop it.

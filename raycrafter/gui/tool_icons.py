@@ -1,8 +1,8 @@
 """Icons for the tool palette and the context bar, drawn in code so no image files are shipped.
 
 Each tool icon is one symbol in one colour, so the tools are easy to tell apart at a glance:
-an arrow (Move), a paraxial lens, a biconvex lens, a user part, an aperture, parallel rays
-(fields) and a focus target (Autofocus). The focus-lock icon is an italic f beside a padlock.
+an arrow (Move), a paraxial lens, a biconvex lens, a user part, an aperture, a detector
+chip, parallel rays (fields) and a focus target (Autofocus). The focus-lock icon is an italic f beside a padlock.
 """
 
 from __future__ import annotations
@@ -24,6 +24,7 @@ PARAXIAL_COLOUR = palette.ASSEMBLY  # purple
 LENS_COLOUR = palette.LENS  # blue
 USER_PART_COLOUR = palette.SAGITTAL  # orange
 APERTURE_COLOUR = palette.APERTURE  # dark grey, as apertures are drawn
+DETECTOR_COLOUR = palette.DETECTOR  # dark teal, as the detector is drawn
 FIELD_COLOUR = "#d6336c"  # pink
 AUTOFOCUS_COLOUR = palette.IMAGE  # green, the colour of the image plane
 FOCUS_LOCKED_COLOUR = palette.GHOST_BLOCKED  # red
@@ -125,6 +126,20 @@ def aperture_icon() -> QIcon:
         painter.drawLine(QPointF(15, 41), QPointF(33, 41))
 
     return _draw_icon(APERTURE_COLOUR, draw)
+
+
+def detector_icon() -> QIcon:
+    """A camera chip: a square sensor with pins above and below it."""
+
+    def draw(painter: QPainter) -> None:
+        painter.drawRect(QRectF(12, 12, 24, 24))
+        painter.setBrush(QColor(DETECTOR_COLOUR))
+        painter.drawRect(QRectF(19, 19, 10, 10))
+        for x in (17, 24, 31):
+            painter.drawLine(QPointF(x, 6), QPointF(x, 12))
+            painter.drawLine(QPointF(x, 36), QPointF(x, 42))
+
+    return _draw_icon(DETECTOR_COLOUR, draw)
 
 
 def field_icon() -> QIcon:

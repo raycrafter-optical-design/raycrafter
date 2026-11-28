@@ -25,6 +25,7 @@ from raycrafter.core.field_colours import field_colours
 from raycrafter.core.fields import chief_ray_angle_deg, field_height_mm
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.plot_geometry import (
+    detector_fraction_text,
     distortion_title,
     f_number_text,
     field_name,
@@ -180,6 +181,12 @@ def build_report_html(model: OpticalModel) -> str:
         chips.append(chip_html("f-number", f_number_text(f_number)))
     if airy is not None:
         chips.append(chip_html("Airy radius", f"{airy * 1000:.1f} µm"))
+    detector_light = None if state.detector is None else model.compute_detector()
+    if detector_light is not None:
+        selected_fraction = detector_light[state.selected_field_index].fraction
+        chips.append(
+            chip_html("On detector", html.escape(detector_fraction_text(selected_fraction)))
+        )
 
     element_names = ", ".join(element_html(element) for element in state.elements)
     colours = field_colours(state)
@@ -271,6 +278,22 @@ def build_report_html(model: OpticalModel) -> str:
                 "span-3",
             ),
         ]
+
+    if state.detector is not None and detector_light is not None:
+        shares = " &middot; ".join(
+            f'<span style="color:{colours[index]}">{field_name(index)}: '
+            f"{html.escape(detector_fraction_text(light.fraction))}</span>"
+            for index, light in enumerate(detector_light)
+        )
+        cards.append(
+            card_html(
+                "detector",
+                "Detector",
+                f"{html.escape(state.detector.size_text)} &middot; light on it: {shares}",
+                figures.figure_to_inline_svg(figures.draw_detector(state, detector_light)),
+                "span-3",
+            )
+        )
 
     explanation_data = {
         key: {"title": title, "paragraphs": paragraphs}

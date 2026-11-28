@@ -137,7 +137,9 @@ def test_state_returns_a_copy():
 
 @pytest.mark.parametrize("kind", api.PLOT_KINDS)
 def test_every_plot_kind_gives_a_figure(kind):
-    assert isinstance(Bench().plot(kind), Figure)
+    bench = Bench()
+    bench.set_detector()  # for the detector plot, which needs one
+    assert isinstance(bench.plot(kind), Figure)
 
 
 def test_write_report(tmp_path):

@@ -86,6 +86,7 @@ from raycrafter.core.state import (
     state_from_dict,
 )
 from raycrafter.design_files import DesignFileMethods
+from raycrafter.detector_methods import DetectorMethods
 from raycrafter.field_methods import FieldMethods
 from raycrafter.gap_methods import GapMethods
 from raycrafter.lenscatalog import thorlabs
@@ -272,7 +273,14 @@ class DesignSummary:
 # ----------------------------------------------------------------------------- the bench
 
 
-class Bench(DesignFileMethods, ApertureMethods, AssemblyMethods, GapMethods, FieldMethods):
+class Bench(
+    DesignFileMethods,
+    ApertureMethods,
+    AssemblyMethods,
+    DetectorMethods,
+    GapMethods,
+    FieldMethods,
+):
     """A lens bench: a row of lenses on an optical axis, beams of light and an image plane.
 
     ``Bench()`` makes a headless bench in this process. To drive the open RayCrafter window
@@ -825,9 +833,9 @@ class Bench(DesignFileMethods, ApertureMethods, AssemblyMethods, GapMethods, Fie
         Parameters
         ----------
         kind : str
-            One of ``"ray_diagram"``, ``"spot_diagram"``, ``"through_focus"``, ``"mtf"``,
-            ``"ray_fan"``, ``"field_curvature"``, ``"grid_distortion"``, ``"distortion"``
-            (``PLOT_KINDS``).
+            One of ``"ray_diagram"``, ``"spot_diagram"``, ``"detector"``, ``"through_focus"``,
+            ``"mtf"``, ``"ray_fan"``, ``"field_curvature"``, ``"grid_distortion"``,
+            ``"distortion"`` (``PLOT_KINDS``).
         field_index : int, optional
             The field for the single-field plots; the selected one if left out.
 

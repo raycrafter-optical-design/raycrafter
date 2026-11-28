@@ -8,9 +8,10 @@ integration `test_report.py`; gui `test_report_3d`.
 
 ## Map
 - `c.plot_geometry`: geometry and label text used by both GUI and report (axis ranges, lens
-  arcs, aperture blades, ray polylines, readout text such as `f_number_text`). Change a drawing here once.
+  arcs, aperture blades, detector outline and share text, ray polylines, readout text such as `f_number_text`). Change a drawing here once.
 - `c.scene`: bench -> 3D meshes and polylines (`build_scene`), JSON form `scene_to_dict`
-  (`raycrafter-scene` v1). Drawn by `g.view_3d` (pyqtgraph.opengl) and `r.viewer_3d` (three.js).
+  (`raycrafter-scene` v1;
+  object kinds incl. `detector`). Drawn by `g.view_3d` (pyqtgraph.opengl) and `r.viewer_3d` (three.js).
 - `r.figures`: matplotlib figures (`draw_*`, `draw_named_plot` used by agents).
 - `r.html_report`: one self-contained page (`build_report_html`, `build_report_from_data` from
   `state_to_dict` data). `r.explanations`: "?" texts per plot.

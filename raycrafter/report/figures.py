@@ -20,6 +20,7 @@ from raycrafter import palette
 from raycrafter.core import analysis
 from raycrafter.core.analysis import (
     FIELD_CURVATURE_MAX_ANGLE,
+    DetectorLight,
     FastTrace,
     FieldCurvatureResult,
     MtfResult,
@@ -34,6 +35,8 @@ from raycrafter.core.plot_geometry import (
     aperture_blade_mm,
     aperture_radius_mm,
     axis_ranges,
+    detector_outline,
+    detector_view_half_width_mm,
     distortion_limit_percent,
     distortion_title,
     grid_polylines,
@@ -178,6 +181,16 @@ def draw_ray_diagram(state: OpticalState, fast_trace: FastTrace) -> Figure:
 
     # Image plane: a green bar with a white-on-green caption over it.
     axes.axvline(state.image_z, color=palette.IMAGE, linewidth=3, zorder=5)
+    if state.detector is not None:  # a thicker bar as tall as its active area
+        half_height = state.detector.half_height_mm
+        axes.plot(
+            [state.image_z, state.image_z],
+            [-half_height, half_height],
+            color=palette.DETECTOR,
+            linewidth=6,
+            solid_capstyle="butt",
+            zorder=5.5,
+        )
     axes.text(
         state.image_z,
         y_range[1] - 1.5,
@@ -220,6 +233,26 @@ def draw_spot_diagram(state: OpticalState, fast_trace: FastTrace) -> Figure:
             linestyle="--",
         )
     half_width = spot_view_half_width_um(fast_trace.spots, fast_trace.spot)
+    axes.set_xlim(-half_width, half_width)
+    axes.set_ylim(-half_width, half_width)
+    return figure
+
+
+def draw_detector(state: OpticalState, light: list[DetectorLight]) -> Figure:
+    """The detector's outline and every field's light on and around it, at true positions."""
+    assert state.detector is not None  # there is light on it only if there is one
+    figure, axes = new_axes(SQUARE_FIGURE_SIZE, SQUARE_MARGINS, "x (mm)", "y (mm)")
+    axes.set_aspect("equal", adjustable="box")
+
+    # The selected field's light is drawn last, so it lies on top.
+    selected_index = state.selected_field_index
+    drawing_order = [index for index in range(len(light)) if index != selected_index]
+    colours = field_colours(state)
+    for index in drawing_order + [selected_index]:
+        axes.scatter(light[index].x, light[index].y, s=2, color=colours[index], linewidths=0)
+    axes.plot(*detector_outline(state.detector), color=palette.DETECTOR, linewidth=1.8)
+
+    half_width = detector_view_half_width_mm(state.detector, light)
     axes.set_xlim(-half_width, half_width)
     axes.set_ylim(-half_width, half_width)
     return figure
@@ -400,6 +433,7 @@ def draw_distortion_curve(result: DistortionResult, current_height_mm: float) ->
 PLOT_KINDS = (
     "ray_diagram",
     "spot_diagram",
+    "detector",
     "through_focus",
     "mtf",
     "ray_fan",
@@ -414,12 +448,12 @@ def draw_named_plot(state: OpticalState, kind: str) -> Figure:
 
     MTF, ray fan, through-focus and field curvature show the selected field; the ray and
     spot diagrams show every field. The two distortion plots cover the whole field of view,
-    at the selected field's wavelength.
+    at the selected field's wavelength. The detector plot shows every field.
 
     Raises
     ------
     ValueError
-        If ``kind`` is not one of PLOT_KINDS.
+        If ``kind`` is not one of PLOT_KINDS, or it is "detector" and there is none.
     """
     if kind not in PLOT_KINDS:
         raise ValueError(f"Unknown plot {kind!r}; choose one of: {', '.join(PLOT_KINDS)}")
@@ -430,6 +464,8 @@ def draw_named_plot(state: OpticalState, kind: str) -> Figure:
         return draw_ray_diagram(state, fast_trace)
     if kind == "spot_diagram":
         return draw_spot_diagram(state, fast_trace)
+    if kind == "detector":
+        return draw_detector(state, analysis.compute_detector(state))
     if kind == "through_focus":
         return draw_through_focus(analysis.compute_through_focus(state, fast_trace))
     if kind == "mtf":

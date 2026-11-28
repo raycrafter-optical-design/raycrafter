@@ -16,6 +16,8 @@ from raycrafter.core.state import (
     AXIS_START_Z,
     AnyField,
     BeamField,
+    Detector,
+    DetectorShape,
     OpticalState,
     PlacedAperture,
     PlacedLens,
@@ -33,6 +35,9 @@ MIN_SPOT_HALF_WIDTH_UM = 5.0  # the spot plot never zooms in beyond +/-5 um
 # rather than numerical noise.
 MIN_DISTORTION_LIMIT_PERCENT = 0.1
 
+DETECTOR_VIEW_MARGIN = 1.15  # a detector plot reaches this far beyond what it must hold
+MAX_DETECTOR_VIEW_FACTOR = 3.0  # but no further than this many detector sizes
+
 
 def axis_ranges(state: OpticalState) -> tuple[tuple[float, float], tuple[float, float]]:
     """The z and y ranges (mm) of the side view that show the whole design.
@@ -40,7 +45,8 @@ def axis_ranges(state: OpticalState) -> tuple[tuple[float, float], tuple[float, 
     A design that fits in the default ranges (0-450 mm of axis, +/-32 mm) is shown in
     them, so the view of ordinary designs never changes. A longer design is shown up to 10%
     beyond its image plane (or last lens), which leaves room to drag the image plane
-    further. A taller design is shown with some space above and below its tallest lens.
+    further. A taller design is shown with some space above and below its tallest lens or
+    detector.
     Rays are not considered: they can diverge without limit after the last lens.
 
     Parameters
@@ -59,6 +65,8 @@ def axis_ranges(state: OpticalState) -> tuple[tuple[float, float], tuple[float, 
         z_max = content_end_z + AXIS_Z_ROOM_FRACTION * (content_end_z - AXIS_START_Z)
 
     tallest_semi_aperture = max((lens.semi_aperture for lens in state.lenses), default=0.0)
+    if state.detector is not None:
+        tallest_semi_aperture = max(tallest_semi_aperture, state.detector.half_height_mm)
     y_half_height = max(
         DEFAULT_AXIS_Y_RANGE[1], tallest_semi_aperture * (1.0 + AXIS_Y_ROOM_FRACTION)
     )
@@ -147,6 +155,41 @@ def field_name(field_index: int) -> str:
     Fields are numbered from 0, as the Python API and the agent tools number them.
     """
     return f"Field {field_index}"
+
+
+def detector_fraction_text(fraction: float) -> str:
+    """The share of the light on the detector for display, e.g. "42%".
+
+    The fraction is good to about half a percent, so whole percent are shown; "<1%" and
+    ">99%" stand for what would otherwise read as none or all.
+    """
+    if 0.0 < fraction < 0.01:
+        return "<1%"
+    if 0.99 < fraction < 1.0:
+        return ">99%"
+    return f"{100.0 * fraction:.0f}%"
+
+
+def detector_outline(detector: Detector, points: int = 120) -> tuple[np.ndarray, np.ndarray]:
+    """The (x, y) of the closed outline of the detector's active area, in mm."""
+    if detector.shape == DetectorShape.ROUND:
+        angle = np.linspace(0.0, 2.0 * np.pi, points)
+        return detector.half_width_mm * np.cos(angle), detector.half_height_mm * np.sin(angle)
+    x = detector.half_width_mm * np.array([-1.0, 1.0, 1.0, -1.0, -1.0])
+    y = detector.half_height_mm * np.array([-1.0, -1.0, 1.0, 1.0, -1.0])
+    return x, y
+
+
+def detector_view_half_width_mm(detector: Detector, light: list) -> float:
+    """How far (mm) a plot of the detector reaches from the axis, in x and y.
+
+    Far enough for the active area and the light (``analysis.DetectorLight``, per field), but
+    never beyond MAX_DETECTOR_VIEW_FACTOR detector sizes, however far away light lands.
+    """
+    detector_reach = max(detector.half_width_mm, detector.half_height_mm)
+    light_reach = largest_magnitude(*[each.x for each in light], *[each.y for each in light])
+    reach = max(detector_reach, min(light_reach, MAX_DETECTOR_VIEW_FACTOR * detector_reach))
+    return DETECTOR_VIEW_MARGIN * reach
 
 
 def source_caption(state: OpticalState) -> str:

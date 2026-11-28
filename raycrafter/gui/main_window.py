@@ -16,6 +16,9 @@ What each tool does is in ``raycrafter.gui.tool_actions``.
   (``raycrafter.gui.gap_optimiser``). Lenses joined by locked gaps move as one. The fields
   are defined at the source plane ("source"), which by default moves with the first lens;
   right-click its caption to unlock it, then drag it or type its gap.
+- The Add detector tool puts a sensor on the image plane (one per design): it is drawn as a
+  bar as tall as its active area, and the Detector tab beside the spot diagram shows the
+  light on it. Select it to change its shape and size; Del over it removes it.
 - Right-click a lens for Flip (F), Delete (Del or Backspace), the replace actions
   (``raycrafter.gui.lens_replacement``), Make Plossl, and the assembly
   actions: Make assembly (from lenses joined by locked gaps), Split assembly, and Save as
@@ -81,7 +84,8 @@ from PyQt6.QtWidgets import (
 )
 
 from raycrafter import palette
-from raycrafter.core.analysis import FastTrace, airy_radius
+from raycrafter.core.analysis import DetectorLight, FastTrace, airy_radius
+from raycrafter.core.detector import DETECTOR_RAYS, DRAG_DETECTOR_RAYS
 from raycrafter.core.field_colours import field_colours
 from raycrafter.core.fields import chief_ray_angle_deg, field_height_mm
 from raycrafter.core.gaps import MIN_IMAGE_GAP_MM, SOURCE_GAP_INDEX
@@ -106,6 +110,7 @@ from raycrafter.gui.analysis_panels import (
 )
 from raycrafter.gui.bench_viewer import BenchViewer
 from raycrafter.gui.context_bar import ContextBar, hide_title_text, put_in_title_bar
+from raycrafter.gui.detector_panel import DetectorPanel
 from raycrafter.gui.field_editor import FieldEditor
 from raycrafter.gui.file_actions import FileActions
 from raycrafter.gui.gap_optimiser import GapOptimiser
@@ -194,6 +199,7 @@ class MainWindow(QMainWindow):
         self.side_view = SideView(self.model)
         self.spot_panel = SpotPanel()
         self.through_focus_panel = ThroughFocusPanel()
+        self.detector_panel = DetectorPanel()
         self.mtf_panel = MtfPanel()
         self.ray_fan_panel = RayFanPanel()
         self.field_curvature_panel = FieldCurvaturePanel()
@@ -212,7 +218,11 @@ class MainWindow(QMainWindow):
 
         # Three tab widgets of equal width.
         self.spot_tabs = make_tabs(
-            [("Spot", self.spot_panel), ("Through-focus", self.through_focus_panel)]
+            [
+                ("Spot", self.spot_panel),
+                ("Through-focus", self.through_focus_panel),
+                ("Detector", self.detector_panel),
+            ]
         )
         self.mtf_tabs = make_tabs([("MTF", self.mtf_panel), ("Ray fan", self.ray_fan_panel)])
         self.field_tabs = make_tabs(
@@ -343,11 +353,14 @@ class MainWindow(QMainWindow):
             QShortcut(
                 QKeySequence(delete_key),
                 self,
-                activated=lambda: self.act_on_hovered_element(self.delete_element),
+                activated=self.delete_under_pointer,
             )
         QShortcut(QKeySequence("Escape"), self, activated=self.tools.escape)
 
-        # Only the visible tab of each pair is computed, so switching tab must trigger a redraw.
+        self.side_view.detector_menu_requested.connect(self.show_detector_menu)
+
+        # Only the visible tab of each group is computed, so switching tab must trigger a redraw.
+        self.spot_tabs.currentChanged.connect(lambda _index: self.update_detector_tab())
         self.mtf_tabs.currentChanged.connect(lambda _index: self.update_mtf_tab())
         self.field_tabs.currentChanged.connect(lambda _index: self.update_field_tab())
         self.distortion_panel.reference_changed.connect(self.update_field_tab)
@@ -379,6 +392,31 @@ class MainWindow(QMainWindow):
         """Keyboard shortcuts: run ``action(index)`` for the lens under the pointer, if any."""
         if self.side_view.hovered_index is not None:
             action(self.side_view.hovered_index)
+
+    def delete_under_pointer(self) -> None:
+        """Del: remove the detector or the element under the pointer, if either is."""
+        if self.side_view.detector.hovered:
+            self.remove_detector()
+        else:
+            self.act_on_hovered_element(self.delete_element)
+
+    def remove_detector(self) -> None:
+        """Take the detector off the image plane, if there is one."""
+        if self.model.state.detector is None:
+            return
+        self.model.remove_detector()
+        self.side_view.detector.set_hovered(False)
+        self.request_update()
+
+    def show_detector_menu(self, global_position: QPoint) -> None:
+        """Pop up the actions for the detector at the pointer."""
+        self.build_detector_menu().exec(global_position)
+
+    def build_detector_menu(self) -> QMenu:
+        """The detector's context menu."""
+        menu = QMenu(self)
+        menu.addAction("Remove detector\tDel").triggered.connect(self.remove_detector)
+        return menu
 
     def delete_element(self, element_index: int) -> None:
         """Remove one lens."""
@@ -743,7 +781,7 @@ class MainWindow(QMainWindow):
             self.refocus_if_focus_in_view()
         if not self.is_dragging():
             self.record_undo_step()  # after any refocus, which is part of the same step
-        fast_trace = self.model.trace_fast()
+        fast_trace = self.model.trace_fast(self.detector_ray_count())
         through_focus = self.model.compute_through_focus(fast_trace)
         trace_ms = (time.perf_counter() - start) * 1000
 
@@ -758,6 +796,10 @@ class MainWindow(QMainWindow):
         self.refresh_bench_viewer()
         self.spot_panel.show_result(fast_trace, field_colours(state))
         self.through_focus_panel.show_result(through_focus)
+        if self.spot_tabs.currentWidget() is self.detector_panel:
+            self.show_detector_light(fast_trace.detector_light)
+        if self.side_view.detector.selected:
+            self.tools.show_detector_settings()
         draw_ms = (time.perf_counter() - start) * 1000
 
         self.update_readouts(fast_trace)
@@ -769,6 +811,31 @@ class MainWindow(QMainWindow):
             self.set_slow_plots_faded(True)
         else:
             self.slow_timer.start(SLOW_PLOT_DELAY_MS)
+
+    def detector_ray_count(self) -> int:
+        """How many rays per field to count the detector's light with: none unless its tab
+        shows, and fewer while something is dragged."""
+        if self.spot_tabs.currentWidget() is not self.detector_panel:
+            return 0
+        return DRAG_DETECTOR_RAYS if self.is_dragging() else DETECTOR_RAYS
+
+    def show_detector_light(self, light: list[DetectorLight] | None) -> None:
+        """Draw the Detector tab from each field's light (None with no detector)."""
+        state = self.model.state
+        self.detector_panel.show_result(
+            state.detector, light, field_colours(state), state.selected_field_index
+        )
+
+    def update_detector_tab(self) -> None:
+        """When the Detector tab is selected, trace and show its light."""
+        if self.spot_tabs.currentWidget() is not self.detector_panel:
+            return
+        has_detector = self.model.state.detector is not None
+        self.show_detector_light(self.model.compute_detector() if has_detector else None)
+
+    def show_detector_tab(self) -> None:
+        """Bring the Detector tab to the front."""
+        self.spot_tabs.setCurrentWidget(self.detector_panel)
 
     def update_readouts(self, fast_trace: FastTrace) -> None:
         """Status bar: image plane, RMS spot radius, first-order properties and Airy radius."""

@@ -57,6 +57,7 @@ from raycrafter.core.plot_geometry import (
 )
 from raycrafter.core.state import AXIS_START_Z, AnyElement, PlacedAperture
 from raycrafter.gui.axis_glyph import AxisGlyph
+from raycrafter.gui.detector_graphics import SideDetector
 from raycrafter.gui.gap_dimensions import EDITABLE, FIXED, LOCKED, GapDimensions, GapEditor
 from raycrafter.gui.lens_shapes import (
     ApertureShape,
@@ -67,6 +68,7 @@ from raycrafter.gui.lens_shapes import (
     paraxial_grab_margin_mm,
     shape_for,
 )
+from raycrafter.gui.ray_curves import style_ray_curves
 from raycrafter.gui.style import PLOT_BOTTOM_GAP_PX, join_with_gaps, scaled_font, style_plot
 from raycrafter.gui.tag_labels import TAG_TRIM_PX, PlaneLabel, TagLabel
 
@@ -79,19 +81,6 @@ TICK_FONT_SCALE = 0.9  # the axis numbers are a little smaller than the default
 LENS_NAME_GAP_PX = 3  # gap between the top of a lens and its name tag
 IMAGE_HOVER_TOLERANCE_PX = 6  # a pointer this close to the image line counts as over it
 GHOST_Z_VALUE = 80  # the ghost is drawn above the lenses on the bench
-# Qt paints antialiased lines of any width but 1 px far more slowly (tens of times, for
-# many rays), and rays are repainted on every drag event. So rays are drawn without
-# antialiasing while the design is changing, and antialiased once it has settled (see
-# ``SideView.set_rays_settled``). With up to MAX_ALWAYS_SMOOTH_RAYS the cost is small, so
-# they are always antialiased and do not change their look. With more than
-# MAX_SMOOTH_THICK_RAYS even the settled repaint (and each later one, e.g. as the pointer
-# moves over a lens) would stall the window, so then settled rays are 1 px wide, and
-# highlighted ones stay without antialiasing.
-RAY_WIDTH_PX = 1.3
-HIGHLIGHTED_RAY_WIDTH_PX = 3.0  # the rays of the field selected in the bench viewer
-THIN_RAY_WIDTH_PX = 1.0  # settled rays when there are too many to antialias when thicker
-MAX_ALWAYS_SMOOTH_RAYS = 15  # in total, over all fields
-MAX_SMOOTH_THICK_RAYS = 50  # in total, over all fields
 
 
 class SideView(pg.PlotWidget):
@@ -121,6 +110,9 @@ class SideView(pg.PlotWidget):
     """
 
     changed = pyqtSignal()
+    detector_selected = pyqtSignal(bool)  # the detector was selected, or no longer is
+    detector_placed = pyqtSignal()  # a click put the detector on the bench
+    detector_menu_requested = pyqtSignal(object)  # a right click on it, at a global QPoint
     element_menu_requested = pyqtSignal(int, QPoint)
     gap_menu_requested = pyqtSignal(int, QPoint)
     placement_finished = pyqtSignal(bool)
@@ -206,6 +198,7 @@ class SideView(pg.PlotWidget):
 
         self.ray_curves: list[pg.PlotCurveItem] = []  # one per field, made in update_view
         self.gap_dimensions = GapDimensions(side)
+        self.detector = SideDetector(self)
 
         self.image_line = pg.InfiniteLine(
             angle=90,
@@ -325,6 +318,7 @@ class SideView(pg.PlotWidget):
         self.place_image_label()
         self.update_image_line_movable()
         self.update_source_line()
+        self.detector.update()
 
         self.refresh_element_colours()
         self.update_gap_dimensions()
@@ -333,30 +327,20 @@ class SideView(pg.PlotWidget):
         """Draw each field's rays in its colour, thicker (and on top) if it is highlighted in
         the bench viewer, or is the selected field while the field editor is shown. How
         smoothly they are drawn depends on whether the design has settled (see
-        RAY_WIDTH_PX)."""
+        ``ray_curves``)."""
         state = self.model.state
         bold_index = state.selected_field_index if self.selected_field_in_bold else None
-        ray_total = len(state.fields) * state.rays_per_field
-        settled = self.rays_settled and self.placement is None
-        smooth = settled or ray_total <= MAX_ALWAYS_SMOOTH_RAYS
-        too_many_to_thicken = ray_total > MAX_SMOOTH_THICK_RAYS
-        colours = field_colours(state)
-        for index, (colour, curve) in enumerate(zip(colours, self.ray_curves)):
-            highlighted = index in (self.highlighted_field_index, bold_index)
-            width = HIGHLIGHTED_RAY_WIDTH_PX if highlighted else RAY_WIDTH_PX
-            antialiased = smooth
-            if smooth and too_many_to_thicken:
-                if highlighted:
-                    antialiased = False
-                else:
-                    width = THIN_RAY_WIDTH_PX
-            curve.opts["antialias"] = antialiased
-            curve.setPen(pg.mkPen(colour, width=width))
-            curve.setZValue(1 if highlighted else 0)
+        style_ray_curves(
+            self.ray_curves,
+            field_colours(state),
+            highlighted_indices=(self.highlighted_field_index, bold_index),
+            ray_total=len(state.fields) * state.rays_per_field,
+            settled=self.rays_settled and self.placement is None,
+        )
 
     def set_rays_settled(self, settled: bool) -> None:
         """Note whether the design is changing (False), when many rays are drawn quickly, or
-        has settled (True), when they are drawn smoothly (see RAY_WIDTH_PX)."""
+        has settled (True), when they are drawn smoothly (see ``ray_curves``)."""
         if settled != self.rays_settled:
             self.rays_settled = settled
             self.restyle_ray_curves()
@@ -623,6 +607,17 @@ class SideView(pg.PlotWidget):
                 self.name_tag.hide()
             return
 
+        detector = self.model.state.detector
+        if self.detector.hovered and detector is not None and not self.is_dragging():
+            self._show_name_tag(
+                f"Detector {detector.size_text}",
+                self.detector.z,
+                self.detector.z,
+                self.detector.half_height_mm,
+                palette.DETECTOR,
+            )
+            return
+
         # The tag is not drawn while a lens is being dragged: it would flicker as the hover
         # state changes under the moving lens. It reappears when the drag ends.
         if self.hovered_index is None or self.element_drag_active:
@@ -728,10 +723,16 @@ class SideView(pg.PlotWidget):
         if self.placement is not None:
             self.move_ghost(self.placement, scene_position)
             return
+        if self.detector.placing:
+            self.detector.move_ghost(scene_position)
+            return
 
         view_point = self.getPlotItem().vb.mapSceneToView(scene_position)
         gap = self.gap_dimensions.gap_at(scene_position)
-        hovered_index = None if gap is not None else self.element_index_at(view_point)
+        self.detector.set_hovered(gap is None and self.detector.is_at(view_point))
+        hovered_index = (
+            None if gap is not None or self.detector.hovered else self.element_index_at(view_point)
+        )
         self.set_hovered_element(hovered_index)
 
         if gap is not None and self.why_gap_is_fixed(gap) is None:
@@ -750,7 +751,10 @@ class SideView(pg.PlotWidget):
         """Clear the hover when the pointer leaves the view (no mouse-move event is sent then)."""
         if watched is self.viewport() and event.type() == QEvent.Type.Leave:
             self.set_hovered_element(None)
-            if self.placement is not None:
+            self.detector.set_hovered(False)
+            if self.detector.placing:
+                self.detector.ghost.hide()
+            elif self.placement is not None:
                 self.placement.set_visible(False)
                 self.place_name_tag()
             else:
@@ -822,6 +826,13 @@ class SideView(pg.PlotWidget):
         where their ghost is."""
         if event.button() != Qt.MouseButton.LeftButton:
             return
+        if self.detector.placing:
+            if self.detector.place_at(event.scenePos()):
+                self.detector.end_placement()
+                self.detector.update()
+                self.changed.emit()
+                self.detector_placed.emit()
+            return
         placement = self.placement
         if placement is None:
             gap = self.gap_dimensions.gap_at(event.scenePos())
@@ -832,7 +843,12 @@ class SideView(pg.PlotWidget):
                 QTimer.singleShot(0, lambda: self.open_gap_editor(gap))
                 return
             view_point = self.getPlotItem().vb.mapSceneToView(event.scenePos())
-            self.set_selected_element(self.element_index_at(view_point))
+            on_detector = self.detector.is_at(view_point)
+            if not on_detector:
+                self.detector.set_selected(False)
+            self.set_selected_element(None if on_detector else self.element_index_at(view_point))
+            if on_detector:
+                self.detector.set_selected(True)
             return
         self.move_ghost(placement, event.scenePos())  # the ghost may lag a fast click
         if not (placement.fits and placement.is_visible()):
@@ -858,7 +874,10 @@ class SideView(pg.PlotWidget):
 
     def cancel_placement(self) -> None:
         """Stop placing a lens without adding it (Escape or right click)."""
-        if self.placement is not None:
+        if self.detector.placing:
+            self.detector.end_placement()
+            self.placement_finished.emit(False)
+        elif self.placement is not None:
             self._end_placement(self.placement)
             self.placement_finished.emit(False)
 
@@ -888,6 +907,7 @@ class SideView(pg.PlotWidget):
         """
         state = self.model.state
         fixed = self.image_line_locked or (bool(state.elements) and state.image_gap_locked)
+        fixed = fixed or self.detector.placing  # a click then places, rather than drags
         if fixed == self.image_line_fixed:
             return
         self.image_line_fixed = fixed
@@ -898,7 +918,7 @@ class SideView(pg.PlotWidget):
 
     def on_right_click(self, _widget_position) -> None:
         """Ask for the gap or lens menu if the pointer is over one; cancel placing a lens."""
-        if self.placement is not None:
+        if self.placement is not None or self.detector.placing:
             self.cancel_placement()
             return
         global_position = QCursor.pos()
@@ -913,7 +933,11 @@ class SideView(pg.PlotWidget):
         ):
             self.gap_menu_requested.emit(SOURCE_GAP_INDEX, global_position)
             return
-        element_index = self.element_index_at(self.getPlotItem().vb.mapSceneToView(scene_position))
+        view_point = self.getPlotItem().vb.mapSceneToView(scene_position)
+        if self.detector.is_at(view_point):
+            self.detector_menu_requested.emit(global_position)
+            return
+        element_index = self.element_index_at(view_point)
         if element_index is not None:
             self.element_menu_requested.emit(element_index, global_position)
 

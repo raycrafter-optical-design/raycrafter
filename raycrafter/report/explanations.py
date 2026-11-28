@@ -19,6 +19,19 @@ EXPLANATIONS = {
             "the RMS radius quoted are those of the selected field.",
         ],
     ),
+    "detector": (
+        "Detector",
+        [
+            "The <b>teal outline</b> is the sensor's active area on the image plane, seen face-on, "
+            "and each dot is where one ray lands. Unlike the spot diagram, every field is drawn "
+            "where it really falls.",
+            "The percentage is the share of the light <i>launched</i> that lands on the active area: "
+            "light cut off by a lens rim or an aperture counts as lost, as does light that arrives "
+            "beside the sensor.",
+            "The light is taken to be uniform across each beam or cone, with no losses in the glass. "
+            "The share is good to about half a percentage point.",
+        ],
+    ),
     "through_focus": (
         "Through-focus RMS radius",
         [

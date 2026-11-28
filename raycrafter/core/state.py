@@ -355,6 +355,51 @@ class ImportedSource:
         return base64.b64decode(self.content_base64)
 
 
+class DetectorShape(StrEnum):
+    """The shape of a detector's active area."""
+
+    ROUND = "round"
+    RECTANGLE = "rectangle"
+
+
+@dataclass
+class Detector:
+    """A sensor's active area on the image plane, centred on the axis (see ``detector``).
+
+    Attributes
+    ----------
+    shape : DetectorShape
+        Round, or a rectangle with its sides along x and y.
+    diameter_mm : float
+        Of a round detector.
+    width_mm, height_mm : float
+        Of a rectangular one: along x and along y. The sizes of the other shape are kept,
+        so that changing back restores them.
+    """
+
+    shape: DetectorShape = DetectorShape.ROUND
+    diameter_mm: float = 10.0
+    width_mm: float = 10.0
+    height_mm: float = 10.0
+
+    @property
+    def half_width_mm(self) -> float:
+        """How far the active area reaches from the axis along x."""
+        return 0.5 * (self.diameter_mm if self.shape == DetectorShape.ROUND else self.width_mm)
+
+    @property
+    def half_height_mm(self) -> float:
+        """How far the active area reaches from the axis along y."""
+        return 0.5 * (self.diameter_mm if self.shape == DetectorShape.ROUND else self.height_mm)
+
+    @property
+    def size_text(self) -> str:
+        """The size for display, e.g. "\u2300 10 mm" or "13.3 x 8 mm" (width by height)."""
+        if self.shape == DetectorShape.ROUND:
+            return f"\u2300 {self.diameter_mm:g} mm"
+        return f"{self.width_mm:g} \u00d7 {self.height_mm:g} mm"
+
+
 @dataclass
 class OpticalState:
     """Everything the user can change: the lenses, the beams and the image plane.
@@ -397,6 +442,8 @@ class OpticalState:
         their own rays and are not affected.
     colour_rule : ColourRule
         How the fields are coloured (see ``raycrafter.core.field_colours``).
+    detector : Detector or None
+        The sensor on the image plane, if there is one (see ``raycrafter.core.detector``).
     """
 
     elements: list[AnyElement] = field(default_factory=list)
@@ -411,6 +458,7 @@ class OpticalState:
     imported_from: ImportedSource | None = None
     rays_per_field: int = DEFAULT_RAYS_PER_FIELD
     colour_rule: ColourRule = ColourRule.WAVELENGTH
+    detector: Detector | None = None
 
     @property
     def selected_field(self) -> AnyField:
@@ -444,8 +492,8 @@ class OpticalState:
     def modified_since_import(self) -> bool | None:
         """True if the bench differs from the one imported; None if it was not imported.
 
-        Which field is selected and how many rays are drawn do not count, as neither
-        changes the optics.
+        Which field is selected, how many rays are drawn and the detector do not count, as
+        none of them changes the optics.
         """
         if self.imported_from is None:
             return None
@@ -456,6 +504,7 @@ class OpticalState:
                 imported_from=None,
                 selected_field_index=0,
                 rays_per_field=DEFAULT_RAYS_PER_FIELD,
+                detector=None,
             )
 
         return optics(self) != optics(self.imported_from.imported_design)
@@ -523,9 +572,15 @@ def state_from_dict(data: dict) -> OpticalState:
                 "notes": tuple(source_data["notes"]),
             }
         )
+    detector_data = data.get("detector")
+    detector = None
+    if detector_data is not None:
+        shape = DetectorShape(detector_data["shape"])
+        detector = Detector(**{**detector_data, "shape": shape})
     return OpticalState(
         **{
             **data,
+            "detector": detector,
             "elements": elements,
             "fields": fields,
             "assembly_names": assembly_names,

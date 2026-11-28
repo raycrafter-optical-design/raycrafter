@@ -11,6 +11,9 @@ Choosing a tool shows its settings in the context bar and starts it:
 - Add user part: the same, for the part chosen in the context bar's drop-down.
 - Add aperture: the same, for an open aperture. While an aperture is selected with Move, the
   context bar shows its diameter slider.
+- Add detector: a ghost detector follows the pointer; the click puts the image plane there
+  with a detector on it, and goes back to Move with the detector selected. While it is
+  selected, the context bar shows its shape and size.
 - Add catalogue lens: the lens browser takes the place of the bottom-right plots and its
   filters fill the context bar (``raycrafter.gui.lens_browser``). The lens chosen in it
   follows the pointer; each click places one.
@@ -72,6 +75,10 @@ class ToolActions:
         self.bar.paraxial_changed.connect(self.on_paraxial_changed)
         self.bar.user_part_activated.connect(lambda _name: self.start_user_part_placement())
         self.bar.aperture_changed.connect(self.on_aperture_changed)
+        self.bar.detector_settings.settings_changed.connect(self.on_detector_changed)
+        self.bar.detector_settings.remove_requested.connect(window.remove_detector)
+        window.side_view.detector_selected.connect(self.on_detector_selected)
+        window.side_view.detector_placed.connect(self.on_detector_placed)
         window.side_view.placement_finished.connect(self.on_placement_finished)
         window.side_view.element_selected.connect(self.on_element_selected)
         browser = window.lens_browser
@@ -92,6 +99,7 @@ class ToolActions:
         side_view.last_placed_elements = []
         self.palette.set_tool(tool)
         side_view.set_selected_element(None)  # selecting is for the Move tool
+        side_view.detector.set_selected(False)
         self.lens_to_replace = self.replace_with = None
         window.lens_browser.end_replacement()  # if one was going on, it is abandoned
         self.bar.show_page(tool)
@@ -109,6 +117,8 @@ class ToolActions:
             self.start_user_part_placement()
         elif tool == Tool.ADD_APERTURE:
             self.start_aperture_placement()
+        elif tool == Tool.ADD_DETECTOR:
+            side_view.detector.start_placement()
         elif tool == Tool.ADD_CATALOGUE_LENS:
             window.lens_browser.set_design_wavelengths(
                 [beam.wavelength_nm for beam in window.model.state.fields]
@@ -218,6 +228,39 @@ class ToolActions:
         self.window.model.set_aperture_diameter(index, diameter_mm)
         # A run of small steps (arrow presses) is one undo step.
         self.window.request_update(undo_merge_key=("aperture", index))
+
+    # ------------------------------------------------------------------ detector
+
+    def on_detector_placed(self) -> None:
+        """The detector was put on the bench: go back to Move with it selected."""
+        self.choose_tool(Tool.MOVE)
+        self.window.side_view.detector.set_selected(True)
+        self.window.show_detector_tab()
+
+    def on_detector_selected(self, selected: bool) -> None:
+        """With Move active, a selected detector shows its settings in the context bar."""
+        if self.tool != Tool.MOVE:
+            return
+        if selected:
+            self.bar.show_detector_page()
+            self.show_detector_settings()
+        else:
+            self.bar.show_page(Tool.MOVE)
+
+    def show_detector_settings(self) -> None:
+        """Bring the context bar up to date with the detector, if there is one."""
+        detector = self.window.model.state.detector
+        if detector is not None:
+            self.bar.detector_settings.show_detector(detector)
+
+    def on_detector_changed(self, settings: dict) -> None:
+        """The context bar's shape or a size: change the detector."""
+        if self.window.model.state.detector is None:
+            return
+        self.window.model.set_detector(**settings)
+        self.show_detector_settings()  # a new shape shows other boxes
+        # A run of small steps (arrow presses) in one box is one undo step.
+        self.window.request_update(undo_merge_key=("detector", *settings))
 
     def user_part_labels(self) -> list[tuple[str, str]]:
         """(label, name) of each saved user part, read afresh from disk for the drop-down."""

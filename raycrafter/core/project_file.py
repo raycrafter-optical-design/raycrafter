@@ -29,6 +29,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from raycrafter.core.apertures import make_aperture
+from raycrafter.core.detector import set_detector
 from raycrafter.core.field_colours import available_rules
 from raycrafter.core.fields import check_rays_per_field
 from raycrafter.core.optic_builder import is_diverging
@@ -40,6 +41,7 @@ from raycrafter.core.state import (
     AnyField,
     BeamField,
     ColourRule,
+    Detector,
     ImportedSource,
     ObjectPoint,
     OpticalState,
@@ -52,8 +54,8 @@ FILE_EXTENSION = ".raycrafter"
 FORMAT_NAME = "raycrafter-project"
 # 2: fields have a "kind", and may be object points (#29). 3: rays_per_field (#84).
 # 4: colour_rule; a field's own colour is used only under the "custom" rule (#86).
-# 5: "lenses" renamed to "elements", which may be apertures (#71).
-FORMAT_VERSION = 5
+# 5: "lenses" renamed to "elements", which may be apertures (#71). 6: detector (#91).
+FORMAT_VERSION = 6
 
 # The keys of a design: the project's own, and the imported bench inside imported_from.
 DESIGN_KEYS = [
@@ -68,6 +70,7 @@ DESIGN_KEYS = [
     "source_gap_locked",
     "rays_per_field",
     "colour_rule",
+    "detector",
 ]
 TOP_LEVEL_KEYS = ["format", "format_version", "written_by", *DESIGN_KEYS, "imported_from"]
 PART_KEYS = ["vendor", "part_number", "mount_type", "clear_diameter_mm"]
@@ -78,6 +81,8 @@ COMMON_LENS_KEYS = ["type", "part", "front_z_mm"]
 GLASS_LENS_KEYS = ["flipped", "surfaces"]
 PARAXIAL_LENS_KEYS = ["focal_length_mm"]
 APERTURE_KEYS = ["type", "front_z_mm", "diameter_mm"]
+DETECTOR_SIZE_KEYS = ["diameter_mm", "width_mm", "height_mm"]
+DETECTOR_KEYS = ["shape", *DETECTOR_SIZE_KEYS]
 BENCH_KEYS = ["assembly", "locked_to_next"]
 ASSEMBLY_KEYS = ["id", "name"]
 SURFACE_KEYS = ["radius_mm", "thickness_after_mm", "material_after"]
@@ -189,6 +194,17 @@ def _design_to_dict(state: OpticalState) -> dict:
         "source_gap_locked": state.source_gap_locked,
         "rays_per_field": state.rays_per_field,
         "colour_rule": str(state.colour_rule),
+        "detector": _detector_to_dict(state.detector),
+    }
+
+
+def _detector_to_dict(detector: Detector | None) -> dict | None:
+    """The detector as a dictionary ready for JSON; None if there is none."""
+    if detector is None:
+        return None
+    return {
+        "shape": str(detector.shape),
+        **{key: getattr(detector, key) for key in DETECTOR_SIZE_KEYS},
     }
 
 
@@ -385,10 +401,26 @@ def _design_from_dict(data: dict, prefix: str) -> OpticalState:
             f"{prefix}colour_rule is {colour_rule!r}; for these fields it must be one of {allowed}."
         )
     state.colour_rule = ColourRule(colour_rule)
+    state.detector = _detector_from_dict(data["detector"], f"{prefix}detector")
     problem = source_plane_problem(state)
     if problem is not None:
         raise ProjectFileError(f"{prefix}source_z_mm is {source_z} mm. {problem}.")
     return state
+
+
+def _detector_from_dict(data: object, where: str) -> Detector | None:
+    """Rebuild the detector from ``_detector_to_dict`` output."""
+    if data is None:
+        return None
+    if not isinstance(data, dict):
+        raise ProjectFileError(f"{where} is not a JSON object.")
+    _check_keys(data, DETECTOR_KEYS, where)
+    sizes = {key: _number(data[key], f"{where}: {key}") for key in DETECTOR_SIZE_KEYS}
+    state = OpticalState()
+    try:
+        return set_detector(state, shape=_text(data["shape"], f"{where}: shape"), **sizes)
+    except ValueError as error:
+        raise ProjectFileError(f"{where}: {error}.") from error
 
 
 def _assembly_names_from_list(data: object, prefix: str) -> dict[int, str]:
@@ -494,12 +526,20 @@ def _upgrade_from_version_4(data: dict) -> dict:
     return data
 
 
+def _upgrade_from_version_5(data: dict) -> dict:
+    """Version 5 had no detector."""
+    for design in _designs_in(data):
+        design.setdefault("detector", None)
+    return data
+
+
 # Format version -> function that turns a file of that version into the next version's layout.
 _UPGRADES: dict[int, Callable[[dict], dict]] = {
     1: _upgrade_from_version_1,
     2: _upgrade_from_version_2,
     3: _upgrade_from_version_3,
     4: _upgrade_from_version_4,
+    5: _upgrade_from_version_5,
 }
 
 

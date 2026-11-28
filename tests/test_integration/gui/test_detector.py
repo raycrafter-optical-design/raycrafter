@@ -1,0 +1,201 @@
+"""GUI tests: the detector: the toolbar tool, the side view, its settings and its tab."""
+
+import pytest
+from PyQt6.QtCore import QEvent, QPointF, Qt
+
+from raycrafter.core.detector import DETECTOR_RAYS, DRAG_DETECTOR_RAYS
+from raycrafter.core.state import Detector, DetectorShape
+from raycrafter.gui.detector_panel import NO_DETECTOR_TITLE
+from raycrafter.gui.main_window import MainWindow
+from raycrafter.gui.tool_palette import Tool
+
+
+class Click:
+    """A left click on the side view's scene, as its click handler reads one."""
+
+    def __init__(self, window: MainWindow, z_mm: float, y_mm: float = 0.0) -> None:
+        view_box = window.side_view.getPlotItem().vb
+        self.position = view_box.mapViewToScene(QPointF(z_mm, y_mm))
+
+    def button(self):
+        return Qt.MouseButton.LeftButton
+
+    def scenePos(self):
+        return self.position
+
+
+@pytest.fixture
+def window(application):
+    window = MainWindow()
+    window.show()
+    application.processEvents()
+    yield window
+    window.close()
+
+
+def choose_detector_tool(window: MainWindow) -> None:
+    window.tool_palette.tool_actions[Tool.ADD_DETECTOR].trigger()
+
+
+def place_detector(window: MainWindow, z_mm: float) -> None:
+    choose_detector_tool(window)
+    window.side_view.on_scene_clicked(Click(window, z_mm))
+    window.recompute_and_redraw()
+
+
+def title(window: MainWindow) -> str:
+    return window.detector_panel.getPlotItem().titleLabel.text
+
+
+def test_the_tool_places_the_image_plane_with_a_detector_and_selects_it(window):
+    choose_detector_tool(window)
+    side_view = window.side_view
+    assert side_view.detector.placing and not side_view.image_line.movable
+
+    side_view.on_hover(Click(window, 350.0).position)
+    assert side_view.detector.ghost.isVisible()
+    assert window.model.state.detector is None  # only shown, until the click
+
+    side_view.on_scene_clicked(Click(window, 350.0))
+    window.recompute_and_redraw()
+    state = window.model.state
+    assert state.detector == Detector()
+    assert state.image_z == pytest.approx(350.0, abs=1.0)
+    assert window.tool_palette.current_tool() == Tool.MOVE
+    assert side_view.detector.selected and side_view.image_line.movable
+    assert not side_view.detector.ghost.isVisible()
+    bar_z, bar_y = side_view.detector.bar.getData()
+    assert list(bar_z) == [state.image_z] * 2
+    assert list(bar_y) == [-5.0, 5.0]
+    assert window.context_bar.detector_settings.isVisible()
+    assert window.spot_tabs.currentWidget() is window.detector_panel
+
+
+def test_escape_cancels_placing_a_detector(window):
+    choose_detector_tool(window)
+    window.tools.escape()
+    assert not window.side_view.detector.placing
+    assert window.model.state.detector is None
+    assert window.tool_palette.current_tool() == Tool.MOVE
+    assert window.side_view.image_line.movable
+
+
+def test_with_lock_focus_the_detector_goes_where_the_image_plane_is(window):
+    window.lock_focus_button.setChecked(True)
+    window.recompute_and_redraw()
+    image_z = window.model.state.image_z
+    place_detector(window, 400.0)
+    assert window.model.state.image_z == pytest.approx(image_z)
+    assert window.model.state.detector is not None
+    assert not window.side_view.image_line.movable
+
+
+def test_the_settings_change_the_detector_and_undo_restores_it(window):
+    place_detector(window, 350.0)
+    settings = window.context_bar.detector_settings
+    settings.shape_box.setCurrentIndex(1)
+    settings.shape_box.activated.emit(1)
+    window.recompute_and_redraw()
+    assert window.model.state.detector.shape == DetectorShape.RECTANGLE
+    assert settings.size_boxes["height_mm"].isVisible()
+    assert not settings.size_boxes["diameter_mm"].isVisible()
+
+    settings.size_boxes["height_mm"].setValue(4.0)
+    window.recompute_and_redraw()
+    assert list(window.side_view.detector.bar.getData()[1]) == [-2.0, 2.0]
+
+    window.undo()
+    window.recompute_and_redraw()
+    assert window.model.state.detector.height_mm == 10.0
+    assert settings.size_boxes["height_mm"].value() == 10.0
+
+
+def test_a_click_selects_and_deselects_the_detector(window):
+    place_detector(window, 350.0)
+    side_view = window.side_view
+    image_z = window.model.state.image_z
+
+    side_view.on_scene_clicked(Click(window, 200.0, 20.0))  # on nothing
+    assert not side_view.detector.selected
+    assert not window.context_bar.detector_settings.isVisible()
+
+    side_view.on_scene_clicked(Click(window, image_z))
+    assert side_view.detector.selected
+    assert window.context_bar.detector_settings.isVisible()
+
+    side_view.on_scene_clicked(Click(window, window.model.state.elements[0].z + 5.0))
+    assert not side_view.detector.selected
+    assert side_view.selected_index == 0
+
+
+def test_hovering_names_the_detector_and_delete_removes_it(window):
+    place_detector(window, 350.0)
+    side_view = window.side_view
+    side_view.on_hover(Click(window, window.model.state.image_z).position)
+    assert side_view.detector.hovered
+    assert side_view.name_tag.toPlainText() == "Detector ⌀ 10 mm"
+
+    window.delete_under_pointer()
+    window.recompute_and_redraw()
+    assert window.model.state.detector is None
+    assert len(window.model.state.elements) == 1  # no lens went with it
+    assert not side_view.detector.bar.isVisible()
+    assert not side_view.detector.selected
+    assert not window.context_bar.detector_settings.isVisible()
+
+
+def test_the_remove_button_and_menu_remove_the_detector(window):
+    place_detector(window, 350.0)
+    window.context_bar.detector_settings.remove_button.click()
+    assert window.model.state.detector is None
+    window.recompute_and_redraw()
+
+    place_detector(window, 350.0)
+    window.build_detector_menu().actions()[0].trigger()
+    assert window.model.state.detector is None
+
+
+def test_undoing_the_placement_takes_the_detector_off(window):
+    image_z = window.model.state.image_z
+    place_detector(window, 350.0)
+    window.undo()
+    window.recompute_and_redraw()
+    assert window.model.state.detector is None
+    assert window.model.state.image_z == pytest.approx(image_z)
+    assert not window.side_view.detector.bar.isVisible()
+
+
+def test_the_tab_shows_the_fraction_and_traces_only_while_shown(window, monkeypatch):
+    window.spot_tabs.setCurrentWidget(window.detector_panel)
+    assert title(window) == NO_DETECTOR_TITLE
+    place_detector(window, window.model.state.image_z)
+    window.model.set_detector(diameter_mm=100.0)
+    window.recompute_and_redraw()
+    assert title(window) == "100% on the detector"
+    assert window.detector_panel.field_scatters[0].getData()[0].size > 500
+
+    assert window.detector_ray_count() == DETECTOR_RAYS
+    # Not monkeypatch.undo(), which would also undo conftest's answer to "Discard changes?".
+    with monkeypatch.context() as patch:
+        patch.setattr(window, "is_dragging", lambda: True)
+        assert window.detector_ray_count() == DRAG_DETECTOR_RAYS
+    window.spot_tabs.setCurrentWidget(window.spot_panel)
+    assert window.detector_ray_count() == 0
+
+
+def test_the_tab_lists_every_field_and_catches_up_when_selected(window):
+    window.model.set_detector(diameter_mm=100.0)
+    window.model.add_field()
+    window.recompute_and_redraw()  # the tab is hidden
+    window.spot_tabs.setCurrentWidget(window.detector_panel)
+    panel = window.detector_panel
+    assert len(panel.field_scatters) == 2
+    assert "Field 1: 100%" in panel.legend.toPlainText()
+
+
+def test_leaving_the_pointer_cancels_nothing_but_hides_the_ghost(window, application):
+    choose_detector_tool(window)
+    window.side_view.on_hover(Click(window, 350.0).position)
+    window.side_view.eventFilter(window.side_view.viewport(), QEvent(QEvent.Type.Leave))
+    assert window.side_view.detector.placing
+    assert not window.side_view.detector.ghost.isVisible()

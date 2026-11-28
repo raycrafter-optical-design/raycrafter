@@ -26,6 +26,7 @@ from optiland.optic import Optic
 from optiland.rays import RealRays
 from scipy.optimize import minimize_scalar
 
+from raycrafter.core import detector
 from raycrafter.core.apertures import open_diameter_mm
 from raycrafter.core.fields import source_to_lens_mm
 from raycrafter.core.optic_builder import (
@@ -133,6 +134,15 @@ class FNumberResult:
 
 
 @dataclass
+class DetectorLight:
+    """One field's light at the detector (see ``detector``)."""
+
+    x: np.ndarray  # mm, where each ray that reaches the image plane meets it
+    y: np.ndarray
+    fraction: float  # of the rays launched, those that land on the active area (0 to 1)
+
+
+@dataclass
 class FastTrace:
     """What the GUI redraws on every change: every field's spot and rays, and the summary."""
 
@@ -146,6 +156,8 @@ class FastTrace:
     # For every aperture, by element index: the diameter (mm) it is drawn with while open,
     # a little wider than the rays reaching it (see ``apertures``).
     aperture_open_diameters_mm: dict[int, float] = field(default_factory=dict)
+    # Per field, its light at the detector: only if there is one and it was asked for.
+    detector_light: list[DetectorLight] | None = None
 
     @property
     def spot(self) -> SpotResult:
@@ -408,28 +420,38 @@ def _system_summary(state: OpticalState, optic: Optic) -> SystemSummary | None:
 # ------------------------------------------------------------------------ analyses
 
 
-def trace_fast(state: OpticalState) -> FastTrace:
+def trace_fast(state: OpticalState, detector_ray_count: int = 0) -> FastTrace:
     """Trace what the GUI redraws on every change: one system build and one trace.
 
     Each field gets a hexapolar spot and a fan of ``state.rays_per_field`` rays for the
     side view. All of them are traced together (see ``ray_launch.join_rays``), then shared out again by field.
+
+    With ``detector_ray_count`` above 0 and a detector on the image plane, each field also
+    gets that many rays to count the light on it (``FastTrace.detector_light``).
     """
     optic = build_optic(state)
     spot_x, spot_y = pupil_points("hexapolar", SPOT_RINGS)
     fan_x, fan_y = pupil_points("line_y", state.rays_per_field)
-    # Each field's rays are its spot's followed by its fan's.
-    pupil_x, pupil_y = np.concatenate([spot_x, fan_x]), np.concatenate([spot_y, fan_y])
+    if state.detector is None:
+        detector_ray_count = 0
+    detector_x, detector_y = detector.pupil_points(detector_ray_count)
+    # Each field's rays are its spot's, then its fan's, then its detector's (if any).
+    pupil_x = np.concatenate([spot_x, fan_x, detector_x])
+    pupil_y = np.concatenate([spot_y, fan_y, detector_y])
     rays = trace_rays(
         optic,
         join_rays([launch_rays(state, beam, optic, pupil_x, pupil_y) for beam in state.fields]),
     )
 
     getting_through = transmitted(rays)
-    spots, paths, chief_ray_image_points = [], [], []
+    spots, paths, chief_ray_image_points, detector_light = [], [], [], []
     for field_number, beam in enumerate(state.fields):
         first_ray = field_number * pupil_x.size
         spot_rays = slice(first_ray, first_ray + spot_x.size)
-        fan_rays = slice(spot_rays.stop, first_ray + pupil_x.size)
+        fan_rays = slice(spot_rays.stop, spot_rays.stop + fan_x.size)
+        if detector_ray_count:
+            detector_rays = slice(fan_rays.stop, first_ray + pupil_x.size)
+            detector_light.append(_detector_light(state, rays, getting_through, detector_rays))
         spots.append(spot_from_rays(rays, beam.wavelength_um, spot_rays))
         paths.append(_ray_paths(state, optic, fan_rays))
         chief_ray = spot_rays.stop + state.rays_per_field // 2  # the middle of the fan
@@ -444,7 +466,50 @@ def trace_fast(state: OpticalState) -> FastTrace:
         state.selected_field_index,
         chief_ray_image_points,
         _aperture_open_diameters(state, optic),
+        detector_light if detector_ray_count else None,
     )
+
+
+def _detector_light(
+    state: OpticalState, rays, getting_through: np.ndarray, which: slice
+) -> DetectorLight:
+    """The light of the rays ``which`` picks out of a trace to the image plane."""
+    assert state.detector is not None  # such rays are only launched when there is one
+    arrived = getting_through[which]
+    x = np.asarray(rays.x, dtype=float)[which][arrived]
+    y = np.asarray(rays.y, dtype=float)[which][arrived]
+    on_it = np.count_nonzero(detector.contains(state.detector, x, y))
+    return DetectorLight(x=x, y=y, fraction=float(on_it) / arrived.size)
+
+
+def compute_detector(
+    state: OpticalState, ray_count: int = detector.DETECTOR_RAYS
+) -> list[DetectorLight]:
+    """Each field's light at the detector, in the order of the fields.
+
+    Raises
+    ------
+    ValueError
+        If there is no detector.
+    """
+    if state.detector is None:
+        raise ValueError("There is no detector")
+    optic = build_optic(state)
+    pupil_x, pupil_y = detector.pupil_points(ray_count)
+    rays = trace_rays(
+        optic,
+        join_rays([launch_rays(state, beam, optic, pupil_x, pupil_y) for beam in state.fields]),
+    )
+    getting_through = transmitted(rays)
+    return [
+        _detector_light(
+            state,
+            rays,
+            getting_through,
+            slice(field_number * ray_count, (field_number + 1) * ray_count),
+        )
+        for field_number in range(len(state.fields))
+    ]
 
 
 def trace_ray_bundles(state: OpticalState, rings: int) -> list[RayPaths]:

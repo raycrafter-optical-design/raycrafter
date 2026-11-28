@@ -34,6 +34,7 @@ from raycrafter.core.state import (
 from raycrafter.core.zmx_import import ZmxImportError
 from raycrafter.lenscatalog.catalog import CatalogEntry
 from raycrafter.lenscatalog.selection import search_catalog
+from raycrafter.mcp_server.detector_tools import DetectorTools, detector_properties
 from raycrafter.palette import is_hex_colour
 from raycrafter.report import figures
 
@@ -44,6 +45,7 @@ WAVELENGTH_COLOUR = "wavelength"  # set_field(colour=...) value meaning "colour 
 # The DesignTools methods that are offered to agents, in the order they are listed.
 READ_ONLY_TOOL_NAMES = [
     "get_design",
+    "get_detector",
     "search_lenses",
     "get_lens",
     "get_summary",
@@ -84,6 +86,8 @@ EDITING_TOOL_NAMES = [  # these change the design, so a window must redraw after
     "set_rays_per_field",
     "set_colour_rule",
     "set_image_z",
+    "set_detector",
+    "remove_detector",
     "autofocus",
     "optimise_gap",
     "new_design",
@@ -162,7 +166,7 @@ def _thinning_indices(point_count: int) -> np.ndarray:
     return np.unique(np.linspace(0, point_count - 1, MAX_CURVE_POINTS).round().astype(int))
 
 
-class DesignTools:
+class DesignTools(DetectorTools):
     """What an agent can ask of one ``OpticalModel``.
 
     Parameters
@@ -178,6 +182,8 @@ class DesignTools:
 
     def get_design(self) -> dict:
         """The whole design: elements along the axis, fields, image plane, unsaved flag.
+
+        ``detector`` is the sensor on the image plane (null if none; see ``get_detector``).
 
         ``project_file`` is the RayCrafter project the design was last saved to or opened
         from (null if none). ``imported_from`` names the Zemax file the design was imported
@@ -235,6 +241,7 @@ class DesignTools:
                 "gap_locked": state.source_gap_locked,
             },
             "image_z_mm": _number(state.image_z),
+            "detector": detector_properties(state.detector),
             "has_unsaved_changes": self.model.has_unsaved_changes(),
             "project_file": str(self.model.project_path) if self.model.project_path else None,
             "imported_from": None

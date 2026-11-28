@@ -32,7 +32,7 @@ viewer (``raycrafter/report/assets/viewer3d.js``) reads::
         ],
     }
 
-``kind`` is "lens", "aperture", "rays", "plane" or "axis"; ``opacity`` is that of the meshes (lines are
+``kind`` is "lens", "aperture", "detector", "rays", "plane" or "axis"; ``opacity`` is that of the meshes (lines are
 drawn solid); a face is three vertex numbers, counted from 0 within its mesh. Change
 SCENE_VERSION if this layout changes in a way an older viewer cannot read.
 """
@@ -49,11 +49,18 @@ from raycrafter.core.field_colours import field_colours
 from raycrafter.core.plot_geometry import (
     aperture_blade_mm,
     aperture_radius_mm,
+    detector_outline,
     field_name,
     source_caption,
 )
 from raycrafter.core.prescription import surface_sag
-from raycrafter.core.state import AXIS_START_Z, OpticalState, PlacedAperture, PlacedLens
+from raycrafter.core.state import (
+    AXIS_START_Z,
+    Detector,
+    OpticalState,
+    PlacedAperture,
+    PlacedLens,
+)
 
 SCENE_FORMAT = "raycrafter-scene"
 SCENE_VERSION = 1
@@ -63,6 +70,7 @@ RAYS = "rays"
 PLANE = "plane"
 AXIS = "axis"
 APERTURE = "aperture"
+DETECTOR = "detector"
 
 AROUND_STEPS = 64  # a circle about the axis is drawn as this many straight pieces
 RADIAL_STEPS = 12  # rings of triangles from the middle of a lens surface to its rim
@@ -70,6 +78,7 @@ RAY_RINGS = 3  # each field shows its central ray and this many rings of rays ab
 LENS_OPACITY = 0.18  # surfaces overlap on screen, so a lens looks several times as dense
 PLANE_OPACITY = 0.12
 APERTURE_OPACITY = 0.35
+DETECTOR_OPACITY = 0.5
 MINIMUM_PLANE_RADIUS_MM = 12.7  # the source and image planes are at least this big
 DECIMALS = 3  # coordinates in the data format are rounded to 1 um
 
@@ -110,7 +119,7 @@ class SceneObject:
     name : str
         E.g. a part number, "Field 0" or "image".
     kind : str
-        LENS, APERTURE, RAYS, PLANE or AXIS.
+        LENS, APERTURE, DETECTOR, RAYS, PLANE or AXIS.
     colour : str
         Hex colour of its meshes and lines.
     opacity : float
@@ -287,6 +296,26 @@ def ray_lines(paths: RayPaths) -> tuple[np.ndarray, ...]:
     return tuple(lines)
 
 
+def detector_object(detector: Detector, z_mm: float) -> SceneObject:
+    """The detector's active area: a flat plate, round or rectangular, in the image plane."""
+    outline_x, outline_y = detector_outline(detector, AROUND_STEPS + 1)
+    outline = np.column_stack([outline_x, outline_y, np.full(outline_x.size, z_mm)])
+    # A fan of triangles from the middle to each side of the outline.
+    vertices = np.vstack([[0.0, 0.0, z_mm], outline[:-1]])
+    corner_count = len(outline) - 1
+    faces = np.array(
+        [[0, 1 + (index + 1) % corner_count, 1 + index] for index in range(corner_count)]
+    )
+    return SceneObject(
+        name="detector",
+        kind=DETECTOR,
+        colour=palette.DETECTOR,
+        opacity=DETECTOR_OPACITY,
+        meshes=(Mesh(vertices, faces),),
+        lines=(outline,),
+    )
+
+
 def _plane_object(name: str, colour: str, z_mm: float, radius_mm: float) -> SceneObject:
     """The source or image plane, as a faint disc with a rim."""
     return SceneObject(
@@ -342,6 +371,8 @@ def build_scene(state: OpticalState) -> Scene:
     # from a diverging system), when a huge disc would hide everything else.
     image_radius_mm = max(plane_radius_mm, min(1.1 * image_reach_mm, 3.0 * plane_radius_mm))
     objects.append(_plane_object("image", palette.IMAGE, state.image_z, image_radius_mm))
+    if state.detector is not None:
+        objects.append(detector_object(state.detector, state.image_z))
 
     axis_end_z = max(state.image_z, state.last_back_z())
     axis_line = np.array([[0.0, 0.0, AXIS_START_Z], [0.0, 0.0, axis_end_z]])

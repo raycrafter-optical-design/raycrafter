@@ -33,6 +33,7 @@ from PyQt6.QtWidgets import (
 )
 
 from raycrafter.gui.aperture_slider import ApertureSlider
+from raycrafter.gui.detector_settings import DetectorSettings
 from raycrafter.gui.scaled_slider import ScaledSlider
 from raycrafter.gui.style import CONTEXT_BAR_BOX_HEIGHT_PX
 from raycrafter.gui.tool_icons import ITALIC_F, focus_lock_icon
@@ -185,6 +186,7 @@ class ContextBar(QToolBar):
         self.paraxial_page = self._build_paraxial_page()
         self.user_part_page = self._build_user_part_page()
         self.aperture_page = self._build_aperture_page()
+        self.detector_page = self._build_detector_page()
         self.page_of_tool: dict[Tool, QWidget] = {
             Tool.ADD_PARAXIAL_LENS: self.paraxial_page.parentWidget(),
             Tool.ADD_USER_PART: self.user_part_page.parentWidget(),
@@ -307,6 +309,17 @@ class ContextBar(QToolBar):
     def show_aperture_page(self) -> None:
         """Show the settings of the selected aperture."""
         self.pages.setCurrentWidget(self.aperture_page.parentWidget())
+
+    def _build_detector_page(self) -> QHBoxLayout:
+        """The selected detector's shape and size (see ``DetectorSettings``)."""
+        layout = self._new_page()
+        self.detector_settings = DetectorSettings()
+        layout.addWidget(self.detector_settings)
+        return layout
+
+    def show_detector_page(self) -> None:
+        """Show the settings of the selected detector."""
+        self.pages.setCurrentWidget(self.detector_page.parentWidget())
 
     def is_dragging(self) -> bool:
         """True while the mouse holds the aperture slider."""

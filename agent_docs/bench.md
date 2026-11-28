@@ -1,17 +1,17 @@
 # bench: the bench state and every edit to it
 
 ## Scope
-`c.__init__` (exports OM) `c.state` `c.model` `c.placement` `c.apertures` `c.moving` `c.gaps`
+`c.__init__` (exports OM) `c.state` `c.model` `c.placement` `c.apertures` `c.detector` `c.moving` `c.gaps`
 `c.assemblies` `c.plossl` `c.replacement` `c.gap_optimisation` `c.history` `c.examples`.
 Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane` `test_assemblies`
 `test_plossl` `test_lens_replacement` `test_gap_optimisation` `test_undo` `test_unsaved_changes`
-`test_apertures`; gui `test_placing` `test_gaps` `test_assemblies` `test_undo` `test_apertures`.
+`test_apertures` `test_detector`; gui `test_placing` `test_gaps` `test_assemblies` `test_undo` `test_apertures` `test_detector`.
 
 ## Map
 - `c.state`: data only. Elements: `PlacedLens` (prescription, z, flip, size) and
   `PlacedAperture` (z, `diameter_mm`, None = open), both with `locked_to_next`, `assembly_id`.
   `BeamField`/`ObjectPoint` (flds), `ImportedSource`, OS (`elements`; `lenses` = lenses only;
-  flds, `source_z`, `image_z`, locks, asm names, `imported_from`).
+  flds, `source_z`, `image_z`, locks, asm names, `detector`, `imported_from`).
   `state_to_dict`/`state_from_dict` = JSON form for other processes (report worker, agent
   link). HOT.
 - `c.model`: OM = OS + catalogue + user-parts folder + undo + saved marker + files. Edits are
@@ -19,6 +19,8 @@ Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane
 - `c.placement`: make lenses; add/insert/delete elements; SP position; front-of-bench rules
   (`source_plane_problem`, `front_limits`, `keep_source_gap`, `FIRST_ELEMENT_MIN_Z`).
 - `c.apertures`: make/size apertures; the drawn size of an open one.
+- `c.detector`: the sensor on the IP (`OS.detector`, one at most): set, remove, place; the
+  equal-area pupil rays and what is on the active area. `c.analysis` traces them.
 - `c.moving`: drag an element with its block; swap neighbouring blocks; loose apertures.
 - `c.gaps`: `AirGap`, `air_gaps`, `set_gap`, `set_gap_locked`, `block_indices`/`blocks`,
   `minimum_gap_mm` (uses surface sag), `MIN_IMAGE_GAP_MM`.
@@ -53,6 +55,7 @@ Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane
   (`first_surface_z`).
 - Every edit that can move the first lens or put something in front of the SP checks
   `placement.source_plane_problem` (on a copy first) and refuses.
+- The detector is not an element: it lives on the IP, blocks nothing and is not in OL or ZMX.
 - An open aperture has no OL surface (`surface_count` 0), so it cannot change a result.
 - A block of apertures alone is "loose": lenses never swap with or push it (`c.moving`).
 - Elements never overlap. A lens block dragged past the centre of a neighbouring block -> swap.
@@ -135,3 +138,9 @@ D: `OS.lenses` -> `OS.elements`; edit functions take `element_index` (`move_elem
 `get_design()["elements"]`), no aliases. Apertures join this sequence. Rob agreed.
 W: apertures then get dragging, typed gaps, locks, asm and undo unchanged; #79 and #91 will add
 elements too. A separate aperture list (no gaps or locks) or keeping the name `lenses` rejected.
+
+### 261128 A detector is a sensor on the image plane (#91)
+D: one at most, on the IP, centred, round or rectangular. It reports, per fld, the share of the
+light launched that lands on it, shown in its own Detector tab.
+W: Rob's choices. A separate part elsewhere on the axis rejected (blocking rules, rays at a
+second plane; other planes may come with #96). Off-axis offsets not wanted.

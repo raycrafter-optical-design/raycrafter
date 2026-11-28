@@ -7,7 +7,7 @@ from PyQt6.QtWidgets import QApplication
 
 from raycrafter.gui.analysis_panels import MtfPanel
 from raycrafter.gui.main_window import MainWindow
-from raycrafter.gui.side_view import (
+from raycrafter.gui.ray_curves import (
     HIGHLIGHTED_RAY_WIDTH_PX,
     MAX_ALWAYS_SMOOTH_RAYS,
     MAX_SMOOTH_THICK_RAYS,

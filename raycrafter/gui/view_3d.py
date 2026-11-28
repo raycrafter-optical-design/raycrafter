@@ -23,6 +23,7 @@ from PyQt6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidg
 from raycrafter.core.scene import (
     APERTURE,
     AXIS,
+    DETECTOR,
     LENS,
     PLANE,
     RAYS,
@@ -34,7 +35,7 @@ from raycrafter.core.scene import (
 DEFAULT_VIEW = "3D"
 FIELD_OF_VIEW_DEG = 30.0  # horizontal; narrow, so that a long bench is not much distorted
 FIT_MARGIN = 1.08  # room left round the scene when a view is chosen
-LINE_WIDTH_PX = {LENS: 1.5, APERTURE: 1.5, RAYS: 1.2, PLANE: 1.5, AXIS: 1.0}
+LINE_WIDTH_PX = {LENS: 1.5, APERTURE: 1.5, DETECTOR: 2.0, RAYS: 1.2, PLANE: 1.5, AXIS: 1.0}
 # Lines are drawn first, and the translucent meshes are then blended over them. The meshes
 # ignore depth: otherwise whichever surface happened to be drawn first would hide the rays and
 # lenses behind it, as glass should not.

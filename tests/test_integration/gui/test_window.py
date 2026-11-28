@@ -25,7 +25,7 @@ def test_light_colour_scheme_is_forced(application):
 
 def test_bench_viewer_lists_highlights_follows_and_deletes(application):
     from raycrafter import palette
-    from raycrafter.gui.side_view import HIGHLIGHTED_RAY_WIDTH_PX
+    from raycrafter.gui.ray_curves import HIGHLIGHTED_RAY_WIDTH_PX
 
     window = MainWindow()
     window.model.add_lens("LA1509-A")

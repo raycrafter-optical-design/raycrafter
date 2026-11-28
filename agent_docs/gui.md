@@ -4,7 +4,7 @@
 `g.*`, `raycrafter.palette` (colours shared with the report), `raycrafter.__main__`.
 Tests: unit `test_scaled_slider` `test_compile_notice` `test_view_3d`; all of `tests/test_integration/gui/` (fixtures in its `conftest.py`,
 shared helpers `helpers.py`, one file per area: placing, gaps, assemblies, fields, lens_browser,
-side_view, files, undo, report_3d, window). A new GUI test goes in its area's file.
+side_view, files, undo, report_3d, window, apertures, detector). A new GUI test goes in its area's file.
 
 ## Layout of the window (MW)
 - Left: `ToolPalette` (`g.tool_palette`; `Tool` enum). Top: `ContextBar` (`g.context_bar`;
@@ -17,13 +17,17 @@ side_view, files, undo, report_3d, window). A new GUI test goes in its area's fi
   `ToolActions`, `FileActions`, `GapOptimiser`, `LensReplacer`, `ReportActions`, `AgentLink`.
 
 ## Map (one line each; details in module docstrings)
-- `main_window`: MW; menus; lens and gap menus; update path; undo recording. HOT (862 lines).
+- `main_window`: MW; menus; lens and gap menus; update path; undo recording. HOT (929 lines).
 - `side_view`: SV: draws lenses, rays, SP, IP; drags; ghost placement; gap labels; `is_dragging`.
-  Edits OM directly while dragging, then emits `changed`. HOT (957 lines).
+  Edits OM directly while dragging, then emits `changed`. HOT (981 lines).
 - `lens_shapes`: shapes of lenses and apertures (`shape_for`), drag handle
   (`ElementGraphics`); `Placement` ghost.
 - `tag_labels`: the SV's rounded tags: element name tag, and plane captions (source, object,
   image) that stop at the plot edge (`PlaneLabel`).
+- `detector_graphics`: the detector on the SV (`SideDetector`: bar, hover, select, placing).
+- `detector_panel`: the Detector tab: light over the active area, fraction per fld.
+- `detector_settings`: the context bar's shape, size and Remove for a selected detector.
+- `ray_curves`: width, colour and antialiasing of the SV's rays.
 - `gap_dimensions`: gap labels and the typed-gap box (`GapEditor`).
 - `analysis_panels`: one panel class per analysis plot (`SpotPanel` ... `DistortionPanel`).
 - `field_editor`: "Light" switch, value sliders (`VALUE_CONTROLS`), fld list, colour and ray
@@ -47,7 +51,8 @@ side_view, files, undo, report_3d, window). A new GUI test goes in its area's fi
    of drag events = one recompute.
 2. Fast path, `MW.recompute_and_redraw`: IP lock, refocus if "Lock focus", record undo (only if
    not dragging), `OM.trace_fast` (all flds in one trace), through-focus, SV redraw, spot,
-   through-focus plot, readouts. Times shown in the SV corner.
+   through-focus plot, readouts. Times shown in the SV corner. With the Detector tab showing,
+   the same trace carries its rays (`DETECTOR_RAYS`; fewer while dragging).
 3. While `MW.is_dragging()`: no SV refit, no f-number (last value kept), no undo record; slow
    plots faded (`STALE_PLOT_OPACITY`).
 4. Slow path, `MW.update_slow_plots` after `SLOW_PLOT_DELAY_MS` (120) or on release: SV rays
@@ -67,7 +72,7 @@ side_view, files, undo, report_3d, window). A new GUI test goes in its area's fi
   The SV "draw" time leaves out Qt's painting: time `side_view.grab()` for that.
 - Antialiased lines wider than 1 px paint tens of times slower. Many or often redrawn lines are
   1 px, or have antialiasing off (`curve.opts["antialias"]`). SV rays: above 15 in total,
-  aliased until `SideView.set_rays_settled(True)` (slow path); see `RAY_WIDTH_PX` for the rule.
+  aliased until `SideView.set_rays_settled(True)` (slow path); see `g.ray_curves` for the rule.
 - SV refits its axes only when nothing is held, so they never move under the mouse.
 - A new draggable control: give it `is_dragging` and `drag_finished`, add it to
   `MW.is_dragging`, and request an update on release.
