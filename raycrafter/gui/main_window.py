@@ -17,6 +17,9 @@ What each tool does is in ``raycrafter.gui.tool_actions``.
   (``raycrafter.gui.gap_optimiser``). Lenses joined by locked gaps move as one. The fields
   are defined at the source plane ("source"), which by default moves with the first lens;
   right-click its caption to unlock it, then drag it or type its gap.
+- Right-click a lens or aperture and tick "Aperture stop" to make it the stop (tagged "stop").
+  "Fields fill the stop", in the field editor, then aims every field's rays to fill it; the
+  status bar says if a field cannot, or if something clips the light before the stop.
 - The Add detector tool puts a sensor on the image plane (one per design): it is drawn as a
   bar as tall as its active area, and the Detector tab beside the spot diagram shows the
   light on it. Select it to change its shape and size; Del over it removes it.
@@ -97,6 +100,7 @@ from raycrafter.core.plot_geometry import (
     image_point_text,
     magnification_text,
     rms_radius_text,
+    stop_warnings,
 )
 from raycrafter.core.state import AnyElement, PlacedLens
 from raycrafter.gui.about_dialog import DOCS_URL, AboutDialog
@@ -157,6 +161,7 @@ class MainWindow(QMainWindow):
         self.bench_viewer: BenchViewer | None = None  # made on first use, then kept
         self.view_3d: View3DWindow | None = None  # made on first use, then kept
         self.f_number_readout: str | None = None  # last f-number text, kept during a drag
+        self.stop_clipped_by: int | None = None  # likewise: what clips before the stop
         # How the next redraw enters the undo history (see record_undo_step).
         self.undo_merge_key: Hashable | None = None
         self.next_redraw_is_undo_step = True
@@ -419,6 +424,16 @@ class MainWindow(QMainWindow):
         menu.addAction("Remove detector\tDel").triggered.connect(self.remove_detector)
         return menu
 
+    def set_stop(self, element_index: int | None) -> None:
+        """Make an element the aperture stop, or have none."""
+        self.model.set_stop(element_index)
+        if element_index is not None and not self.model.state.fields_fill_stop:
+            self.statusBar().showMessage(
+                'To aim the fields at the stop, tick "Fields fill the stop" in the field panel (R)',
+                STATUS_MESSAGE_MS,
+            )
+        self.request_update()
+
     def delete_element(self, element_index: int) -> None:
         """Remove one lens."""
         self.model.delete_element(element_index)
@@ -518,6 +533,14 @@ class MainWindow(QMainWindow):
         if isinstance(element, PlacedLens):
             menu.addSeparator()
             self.replacer.add_menu_entries(menu, element_index)
+
+        menu.addSeparator()
+        stop_action = menu.addAction("Aperture stop")
+        stop_action.setCheckable(True)
+        stop_action.setChecked(element.is_stop)
+        stop_action.triggered.connect(
+            lambda chosen: self.set_stop(element_index if chosen else None)
+        )
 
         menu.addSeparator()
         # Lenses joined by locked gaps can be made one assembly, unless they already are.
@@ -700,6 +723,7 @@ class MainWindow(QMainWindow):
         self.side_view.rebuild_element_graphics()
         self.field_editor.refresh()
         self.f_number_readout = None
+        self.stop_clipped_by = None
         self.request_update()
 
     def open_documentation(self) -> None:
@@ -793,6 +817,9 @@ class MainWindow(QMainWindow):
             self.side_view.fit_to_design()
         self.side_view.set_rays_settled(False)  # until the slow plots are updated
         self.side_view.update_view(fast_trace.paths, fast_trace.aperture_open_diameters_mm)
+        self.field_editor.show_stop(
+            fast_trace.stop_values[state.selected_field_index] if fast_trace.stop_values else None
+        )
         self.tools.show_selected_aperture(fast_trace.aperture_open_diameters_mm)
         self.refresh_bench_viewer()
         self.spot_panel.show_result(fast_trace, field_colours(state))
@@ -864,6 +891,12 @@ class MainWindow(QMainWindow):
             self.f_number_readout = None if f_number is None else f_number_text(f_number)
         if self.f_number_readout is not None:
             readouts.append(self.f_number_readout)
+        # What clips before the stop takes another trace too, so it waits with the f-number.
+        if not self.is_dragging():
+            self.stop_clipped_by = self.model.stop_clipped_by()
+        elif not fast_trace.stop_values:
+            self.stop_clipped_by = None
+        readouts += stop_warnings(state, fast_trace.stop_values, self.stop_clipped_by)
         airy = airy_radius(fast_trace.spot)
         if airy is not None:
             readouts.append(f"Airy radius={airy * 1000:.1f} um")

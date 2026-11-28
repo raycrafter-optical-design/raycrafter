@@ -95,6 +95,7 @@ from raycrafter.lenscatalog.selection import search_catalog
 from raycrafter.mcp_server.link import LinkClient, LinkUnavailable
 from raycrafter.mcp_server.tools import DesignTools
 from raycrafter.report import build_report_html, figures
+from raycrafter.stop_methods import StopMethods
 
 PLOT_KINDS = figures.PLOT_KINDS
 
@@ -150,6 +151,8 @@ class ElementInfo:
     surface_range : tuple of (int, int) or None
         Numbers of the element's first and last surface, counted as in the exported ZMX file
         (the object is surface 0); None for an open aperture, which has none.
+    is_stop : bool
+        True if the element is the aperture stop (see ``Bench.set_stop``).
     """
 
     index: int
@@ -169,6 +172,7 @@ class ElementInfo:
     vendor: str | None
     mount_type: str | None
     surface_range: tuple[int, int] | None
+    is_stop: bool
 
 
 @dataclass(frozen=True)
@@ -280,6 +284,7 @@ class Bench(
     DetectorMethods,
     GapMethods,
     FieldMethods,
+    StopMethods,
 ):
     """A lens bench: a row of lenses on an optical axis, beams of light and an image plane.
 
@@ -915,6 +920,7 @@ class Bench(
             gap_after_mm=float(gap.width_mm),
             gap_after_locked=gap.locked,
             surface_range=state.surface_range(index) if element.surface_count else None,
+            is_stop=element.is_stop,
         )
         if isinstance(element, PlacedAperture):
             diameter_mm = element.diameter_mm

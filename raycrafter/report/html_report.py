@@ -20,7 +20,7 @@ from __future__ import annotations
 import html
 from datetime import datetime
 
-from raycrafter.core.analysis import airy_radius
+from raycrafter.core.analysis import StopSetValues, airy_radius
 from raycrafter.core.field_colours import field_colours
 from raycrafter.core.fields import chief_ray_angle_deg, field_height_mm
 from raycrafter.core.model import OpticalModel
@@ -33,6 +33,7 @@ from raycrafter.core.plot_geometry import (
     image_point_text,
     magnification_text,
     rms_radius_text,
+    stop_warnings,
 )
 from raycrafter.core.state import (
     AnyElement,
@@ -41,6 +42,7 @@ from raycrafter.core.state import (
     PlacedLens,
     state_from_dict,
 )
+from raycrafter.core.stop import stop_index
 from raycrafter.report import figures, viewer_3d
 from raycrafter.report.explanations import EXPLANATIONS
 from raycrafter.report.viewer_3d import json_for_script, read_asset
@@ -81,26 +83,42 @@ def vergence_words(vergence: float) -> str:
 
 
 def element_html(element: AnyElement) -> str:
-    """The name of a lens or aperture, saying if a lens is flipped."""
+    """The name of a lens or aperture, saying if a lens is flipped and which is the stop."""
     flipped = isinstance(element, PlacedLens) and element.flipped
-    return html.escape(element.name) + (" (flipped)" if flipped else "")
+    notes = " (flipped)" if flipped else ""
+    notes += " (stop)" if element.is_stop else ""
+    return html.escape(element.name) + notes
 
 
-def field_html(field_index: int, light: AnyField, colour: str) -> str:
-    """A one-line description of a field, written in the field's colour."""
+def field_html(
+    field_index: int, light: AnyField, colour: str, stop_values: StopSetValues | None = None
+) -> str:
+    """A one-line description of a field, written in the field's colour.
+
+    ``stop_values`` are given for a field that fills the stop: the stop then sets its width
+    and offset (a beam) or NA (an object point), in place of the typed ones.
+    """
     if isinstance(light, ObjectPoint):
+        numerical_aperture = f"NA {light.numerical_aperture:g}"
+        if stop_values is not None:
+            numerical_aperture = f"NA {stop_values.numerical_aperture:.3f} (set by the stop)"
         text = (
             f"{field_name(field_index)}: object point at {field_position_text(light)}, "
-            f"NA {light.numerical_aperture:g}, {light.wavelength_nm:g} nm"
+            f"{numerical_aperture}, {light.wavelength_nm:g} nm"
         )
     else:
+        width, offset_mm = f"{light.diameter_mm:g} mm", light.offset_mm
+        if stop_values is not None:
+            assert stop_values.offset_mm is not None  # a beam's
+            width = f"{stop_values.diameter_mm:.2f} mm wide (set by the stop)"
+            offset_mm = round(stop_values.offset_mm, 2) + 0.0  # + 0.0: never "-0"
         text = (
-            f"{field_name(field_index)}: {light.diameter_mm:g} mm "
+            f"{field_name(field_index)}: {width} "
             f"{vergence_words(light.vergence_dioptres)} at {light.angle_deg:+.1f}°, "
             f"{light.wavelength_nm:g} nm"
         )
-        if light.offset_mm != 0.0:
-            text += f", offset {light.offset_mm:+g} mm"
+        if offset_mm != 0.0:
+            text += f", offset {offset_mm:+g} mm"
     return f'<span style="color:{colour}">{html.escape(text)}</span>'
 
 
@@ -181,6 +199,11 @@ def build_report_html(model: OpticalModel) -> str:
         chips.append(chip_html("f-number", f_number_text(f_number)))
     if airy is not None:
         chips.append(chip_html("Airy radius", f"{airy * 1000:.1f} µm"))
+    stop = stop_index(state)
+    if stop is not None:
+        filled = "filled by the fields" if state.fields_fill_stop else "not filled"
+        name = html.escape(state.elements[stop].name)
+        chips.append(chip_html("Aperture stop", f"{name}, {filled}"))
     detector_light = None if state.detector is None else model.compute_detector()
     if detector_light is not None:
         selected_fraction = detector_light[state.selected_field_index].fraction
@@ -190,9 +213,17 @@ def build_report_html(model: OpticalModel) -> str:
 
     element_names = ", ".join(element_html(element) for element in state.elements)
     colours = field_colours(state)
+    stop_values = fast_trace.stop_values or [None] * len(state.fields)
     ray_subtitle = " &middot; ".join(
         [element_names]
-        + [field_html(index, beam, colours[index]) for index, beam in enumerate(state.fields)]
+        + [
+            field_html(index, beam, colours[index], stop_values[index])
+            for index, beam in enumerate(state.fields)
+        ]
+        + [
+            f"<b>{html.escape(warning)}</b>"
+            for warning in stop_warnings(state, fast_trace.stop_values, model.stop_clipped_by())
+        ]
     )
 
     # The spot shows every field; the RMS radius quoted is the selected field's.

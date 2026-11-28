@@ -447,6 +447,10 @@ class OpticalModel:
                 open_diameter_mm = analysis.open_aperture_diameter_mm(self.state, element_index)
         stop.set_stop(self.state, element_index, open_diameter_mm)
 
+    def stop_clipped_by(self) -> int | None:
+        """What cuts the on-axis light before the stop (``analysis.stop_clipped_by``)."""
+        return analysis.stop_clipped_by(self.state)
+
     def set_fields_fill_stop(self, fill: bool) -> None:
         """Aim the fields at the stop, or not (see ``stop.set_fields_fill_stop``)."""
         stop.set_fields_fill_stop(self.state, fill)

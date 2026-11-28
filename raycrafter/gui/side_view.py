@@ -69,6 +69,7 @@ from raycrafter.gui.lens_shapes import (
     shape_for,
 )
 from raycrafter.gui.ray_curves import style_ray_curves
+from raycrafter.gui.stop_marker import StopMarker
 from raycrafter.gui.style import PLOT_BOTTOM_GAP_PX, join_with_gaps, scaled_font, style_plot
 from raycrafter.gui.tag_labels import TAG_TRIM_PX, PlaneLabel, TagLabel
 
@@ -200,6 +201,7 @@ class SideView(pg.PlotWidget):
         self.ray_curves: list[pg.PlotCurveItem] = []  # one per field, made in update_view
         self.gap_dimensions = GapDimensions(side)
         self.detector = SideDetector(self)
+        self.stop_marker: StopMarker | None = None  # made once the name tag exists
 
         self.image_line = pg.InfiniteLine(
             angle=90,
@@ -239,6 +241,7 @@ class SideView(pg.PlotWidget):
         # children to the data area, which cut the corners off the tag when a tall lens reached
         # near the top edge. Its position is therefore in plot-item pixels (see place_name_tag).
         self.name_tag.setParentItem(side)
+        self.stop_marker = StopMarker(self)
 
     @staticmethod
     def _image_line_pen():
@@ -440,6 +443,8 @@ class SideView(pg.PlotWidget):
         """The dimensions are placed in screen pixels, so a new size moves them."""
         self.close_gap_editor()
         self.update_gap_dimensions()
+        if self.stop_marker is not None:
+            self.stop_marker.update()  # placed in screen pixels too
 
     def why_gap_is_fixed(self, gap: AirGap) -> str | None:
         """Why this gap cannot be typed, in words for the user; None if it can."""
@@ -589,6 +594,12 @@ class SideView(pg.PlotWidget):
             self.refresh_element_colours()
 
     def place_name_tag(self) -> None:
+        """Show the name tag where it belongs, and the stop's tag around it."""
+        self._place_hover_tag()
+        if self.stop_marker is not None:
+            self.stop_marker.update()
+
+    def _place_hover_tag(self) -> None:
         """Show the hovered lens's part number centred above it, a few pixels clear of its top.
 
         A lens in an assembly is labelled with the assembly's name too. The tag's box is a
@@ -629,6 +640,8 @@ class SideView(pg.PlotWidget):
         element = self.model.state.elements[self.hovered_index]
         assembly_name = self.model.assembly_name(self.hovered_index)
         text = element.name if assembly_name is None else f"{element.name} · {assembly_name}"
+        if element.is_stop:
+            text += " · stop"
         self._show_name_tag(
             text,
             element.z,

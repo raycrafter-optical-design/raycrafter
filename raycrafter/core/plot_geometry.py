@@ -192,6 +192,31 @@ def detector_view_half_width_mm(detector: Detector, light: list) -> float:
     return DETECTOR_VIEW_MARGIN * reach
 
 
+def stop_warnings(state: OpticalState, stop_values: list, clipped_by: int | None) -> list[str]:
+    """What is wrong with filling the stop, a sentence for each trouble (none: all well).
+
+    Parameters
+    ----------
+    state : OpticalState
+        The bench.
+    stop_values : list
+        ``FastTrace.stop_values``: None for each field that cannot fill the stop.
+    clipped_by : int or None
+        ``analysis.stop_clipped_by``: the element cutting the on-axis light before the stop.
+    """
+    warnings = [
+        f"{field_name(number)} cannot fill the stop: it is launched as typed"
+        for number, values in enumerate(stop_values)
+        if values is None
+    ]
+    if clipped_by is not None:
+        warnings.append(
+            f"{state.elements[clipped_by].name} (element {clipped_by}) clips the light "
+            "before the stop does"
+        )
+    return warnings
+
+
 def source_caption(state: OpticalState) -> str:
     """The side view's caption for the source plane: "object" for a finite object, else "source"."""
     return "object" if state.has_finite_object else "source"

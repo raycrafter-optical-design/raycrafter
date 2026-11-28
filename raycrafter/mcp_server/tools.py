@@ -35,6 +35,7 @@ from raycrafter.core.zmx_import import ZmxImportError
 from raycrafter.lenscatalog.catalog import CatalogEntry
 from raycrafter.lenscatalog.selection import search_catalog
 from raycrafter.mcp_server.detector_tools import DetectorTools, detector_properties
+from raycrafter.mcp_server.stop_tools import StopTools, stop_properties
 from raycrafter.palette import is_hex_colour
 from raycrafter.report import figures
 
@@ -46,6 +47,7 @@ WAVELENGTH_COLOUR = "wavelength"  # set_field(colour=...) value meaning "colour 
 READ_ONLY_TOOL_NAMES = [
     "get_design",
     "get_detector",
+    "get_stop",
     "search_lenses",
     "get_lens",
     "get_summary",
@@ -88,6 +90,8 @@ EDITING_TOOL_NAMES = [  # these change the design, so a window must redraw after
     "set_image_z",
     "set_detector",
     "remove_detector",
+    "set_stop",
+    "set_fields_fill_stop",
     "autofocus",
     "optimise_gap",
     "new_design",
@@ -166,7 +170,7 @@ def _thinning_indices(point_count: int) -> np.ndarray:
     return np.unique(np.linspace(0, point_count - 1, MAX_CURVE_POINTS).round().astype(int))
 
 
-class DesignTools(DetectorTools):
+class DesignTools(DetectorTools, StopTools):
     """What an agent can ask of one ``OpticalModel``.
 
     Parameters
@@ -184,6 +188,8 @@ class DesignTools(DetectorTools):
         """The whole design: elements along the axis, fields, image plane, unsaved flag.
 
         ``detector`` is the sensor on the image plane (null if none; see ``get_detector``).
+        ``stop`` says which element is the aperture stop and whether the fields fill it (see
+        ``set_stop`` and ``get_stop``).
 
         ``project_file`` is the RayCrafter project the design was last saved to or opened
         from (null if none). ``imported_from`` names the Zemax file the design was imported
@@ -210,6 +216,7 @@ class DesignTools(DetectorTools):
                 "surface_range": list(state.surface_range(index))
                 if element.surface_count
                 else None,
+                "is_stop": element.is_stop,
                 "front_z_mm": _number(element.z),
                 "back_z_mm": _number(element.back_z),
                 "gap_after_mm": _number(gaps[index].width_mm),
@@ -242,6 +249,7 @@ class DesignTools(DetectorTools):
             },
             "image_z_mm": _number(state.image_z),
             "detector": detector_properties(state.detector),
+            "stop": stop_properties(state),
             "has_unsaved_changes": self.model.has_unsaved_changes(),
             "project_file": str(self.model.project_path) if self.model.project_path else None,
             "imported_from": None

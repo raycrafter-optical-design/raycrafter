@@ -165,20 +165,49 @@ def launch_fields(
     list of optiland.rays.RealRays
         One set for each field, in order.
     """
+    return launch_fields_reporting(state, lights, optic, pupil_x, pupil_y, memory)[0]
+
+
+def launch_fields_reporting(
+    state: OpticalState,
+    lights: list[AnyField],
+    optic: Optic,
+    pupil_x: np.ndarray,
+    pupil_y: np.ndarray,
+    memory: AimMemory | None = None,
+) -> tuple[list[RealRays], list[int]]:
+    """As ``launch_fields``, also saying which fields could not fill the stop.
+
+    Returns
+    -------
+    rays : list of optiland.rays.RealRays
+        One set for each field, in order.
+    unaimable : list of int
+        The positions in ``lights`` of fields that were to fill the stop but cannot, and are
+        launched as described.
+    """
     stop = filled_stop(state)
     if stop is None:
-        return [_launch_as_described(state, light, optic, pupil_x, pupil_y) for light in lights]
+        as_described = [
+            _launch_as_described(state, light, optic, pupil_x, pupil_y) for light in lights
+        ]
+        return as_described, []
     aim = _Aim(state, lights, optic, stop)
+
+    def unaimable() -> list[int]:
+        return [number for number, aimable in enumerate(aim.aimable) if not aimable]
+
     if memory is None:
-        return aim.launch(pupil_x, pupil_y)
+        afresh = aim.launch(pupil_x, pupil_y)
+        return afresh, unaimable()
     key = (stop.element_index, aim.beams, len(lights), pupil_x.size)
     last = memory.recall(key, pupil_x, pupil_y)
-    launched = None if last is None else aim.launch_again(last)
-    if launched is None:  # nothing to start from, or that start led nowhere
-        launched = aim.launch(pupil_x, pupil_y)
+    from_last = None if last is None else aim.launch_again(last)
+    # With nothing to start from, or a start that led nowhere, aim afresh.
+    launched = aim.launch(pupil_x, pupil_y) if from_last is None else from_last
     if aim.solution is not None:
         memory.solutions[key] = aim.solution
-    return launched
+    return launched, unaimable()
 
 
 def unaimable_fields(state: OpticalState, optic: Optic) -> list[int]:

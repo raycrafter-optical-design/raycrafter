@@ -5,7 +5,7 @@
 Tests: unit `test_scaled_slider` `test_compile_notice` `test_view_3d` `test_gui_conventions`; all of
 `tests/test_integration/gui/` (fixtures in its `conftest.py`, shared helpers `helpers.py`, one
 file per area: placing, gaps, assemblies, fields, lens_browser, side_view, files, undo,
-report_3d, window, apertures, detector, drop_downs). A new GUI test goes in its area's file.
+report_3d, window, apertures, detector, drop_downs, stop). A new GUI test goes in its area's file.
 
 ## Layout of the window (MW)
 - Left: `ToolPalette` (`g.tool_palette`; `Tool` enum). Top: `ContextBar` (`g.context_bar`;
@@ -33,6 +33,9 @@ report_3d, window, apertures, detector, drop_downs). A new GUI test goes in its 
 - `detector_panel`: the Detector tab: light over the active area, fraction per fld.
 - `detector_settings`: the context bar's shape, size and Remove for a selected detector.
 - `ray_curves`: width, colour and antialiasing of the SV's rays.
+- `stop_marker`: the SV's "stop" tag over the aperture stop. The stop is chosen from the
+  element menu (`MW.set_stop`); the "Fields fill the stop" box and greyed sliders are in
+  `field_editor` (`show_stop`).
 - `gap_dimensions`: gap labels and the typed-gap box (`GapEditor`).
 - `analysis_panels`: one panel class per analysis plot (`SpotPanel` ... `DistortionPanel`).
 - `field_editor`: "Light" switch, value sliders (`VALUE_CONTROLS`), fld list, colour and ray

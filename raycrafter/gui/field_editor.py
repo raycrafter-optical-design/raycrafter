@@ -31,6 +31,7 @@ from PyQt6.QtCore import QPointF, QRectF, Qt, pyqtSignal
 from PyQt6.QtGui import QBrush, QColor, QConicalGradient, QIcon, QPainter, QPixmap
 from PyQt6.QtWidgets import (
     QAbstractItemView,
+    QCheckBox,
     QColorDialog,
     QFormLayout,
     QGridLayout,
@@ -44,6 +45,7 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
+from raycrafter.core.analysis import StopSetValues
 from raycrafter.core.field_colours import available_rules, field_colours
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.plot_geometry import field_name
@@ -54,6 +56,7 @@ from raycrafter.core.state import (
     ColourRule,
     ObjectPoint,
 )
+from raycrafter.core.stop import stop_index
 from raycrafter.gui.current_first_combo import CurrentFirstComboBox
 from raycrafter.gui.hue_strip import HueStrip
 from raycrafter.gui.scaled_slider import CentredSlider, ScaledSlider
@@ -156,6 +159,8 @@ OBJECT_POINT_CONTROLS = [
     ValueControl("numerical_aperture", "NA", (0.001, 0.8), (0.001, 0.95), 0.01, 3),
     WAVELENGTH_CONTROL,
 ]
+# The values the aperture stop sets for a field that fills it.
+STOP_SET_ATTRIBUTES = ("diameter_mm", "offset_mm", "numerical_aperture")
 # Every value once, in the order of the form (the wavelength is shared).
 VALUE_CONTROLS = BEAM_CONTROLS[:-1] + OBJECT_POINT_CONTROLS
 
@@ -349,6 +354,9 @@ class FieldEditor(QWidget):
         grid.addLayout(hue_row, 1, 0, 1, 2)
         grid.addWidget(QLabel("Rays per field"), 2, 0)
         grid.addWidget(self.rays_box, 2, 1, left)
+        self.fill_stop_box = QCheckBox("Fields fill the stop")
+        self.fill_stop_box.toggled.connect(self.set_fields_fill_stop)
+        grid.addWidget(self.fill_stop_box, 3, 0, 1, 2, left)
         column = QVBoxLayout()
         column.addLayout(grid)
         column.addStretch(1)
@@ -396,13 +404,17 @@ class FieldEditor(QWidget):
             self.form.setRowVisible(slider, attribute in shown_attributes)
         for control in shown:
             slider = self.value_sliders[control.attribute]
-            value = getattr(light, control.attribute)
-            minimum, maximum = control.box_range
-            slider.box.blockSignals(True)
-            slider.box.setRange(min(minimum, value), max(maximum, value))
-            slider.box.blockSignals(False)
-            slider.set_value(value)
+            self._show_value(slider, control, getattr(light, control.attribute))
         self.show_colours()
+
+    @staticmethod
+    def _show_value(slider: ScaledSlider, control: ValueControl, value: float) -> None:
+        """Show a value without it counting as an edit, widening the box's range to hold it."""
+        minimum, maximum = control.box_range
+        slider.box.blockSignals(True)
+        slider.box.setRange(min(minimum, value), max(maximum, value))
+        slider.box.blockSignals(False)
+        slider.set_value(value)
 
     def show_colours(self) -> None:
         """Show the fields' colours in the list, the hue strip and "Colour by"."""
@@ -428,6 +440,45 @@ class FieldEditor(QWidget):
         return self.hue_strip.is_dragging() or any(
             slider.is_dragging() for slider in self.value_sliders.values()
         )
+
+    # ------------------------------------------------------------------ the stop
+
+    def show_stop(self, values: StopSetValues | None) -> None:
+        """Show whether the fields can fill a stop and do, and, for the selected field, what
+        the stop sets: those sliders are greyed out and show the calculated values.
+
+        ``values`` is None when the stop sets nothing for the selected field (the setting is
+        off, there is no stop, or the field cannot fill it). Cheap enough for every redraw.
+        """
+        state = self.model.state
+        has_stop = stop_index(state) is not None
+        self.fill_stop_box.setEnabled(has_stop)
+        self.fill_stop_box.setToolTip(
+            "Aim every field's rays so that they fill the aperture stop"
+            if has_stop
+            else "Choose an aperture stop first: right-click a lens or aperture"
+        )
+        self.fill_stop_box.blockSignals(True)
+        self.fill_stop_box.setChecked(state.fields_fill_stop)
+        self.fill_stop_box.blockSignals(False)
+
+        light = state.selected_field
+        for control in controls_of(light):
+            if control.attribute not in STOP_SET_ATTRIBUTES:
+                continue
+            slider = self.value_sliders[control.attribute]
+            calculated = None if values is None else getattr(values, control.attribute)
+            if calculated is not None:
+                self._show_value(slider, control, calculated)
+                slider.setEnabled(False)
+            elif not slider.isEnabled():
+                self._show_value(slider, control, getattr(light, control.attribute))
+                slider.setEnabled(True)
+
+    def set_fields_fill_stop(self, fill: bool) -> None:
+        """The box was ticked or cleared."""
+        self.model.set_fields_fill_stop(fill)
+        self.fields_changed.emit(None)
 
     # ------------------------------------------------------------------ user actions
 

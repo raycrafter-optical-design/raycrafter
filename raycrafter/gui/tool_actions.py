@@ -227,7 +227,12 @@ class ToolActions:
         aperture = self.window.model.state.elements[index]
         assert isinstance(aperture, PlacedAperture)  # as selected_aperture_index found
         open_mm = open_diameters_mm.get(index, DEFAULT_OPEN_DIAMETER_MM)
-        self.bar.aperture_slider.show_aperture(aperture.diameter_mm, open_mm)
+        if aperture.is_stop and aperture.diameter_mm is not None:
+            # The stop cannot be opened: the slider reaches twice its present size instead.
+            open_mm = max(2.0 * aperture.diameter_mm, DEFAULT_OPEN_DIAMETER_MM)
+        self.bar.aperture_slider.show_aperture(
+            aperture.diameter_mm, open_mm, can_open=not aperture.is_stop
+        )
 
     def on_aperture_changed(self, diameter_mm: float | None) -> None:
         """The slider or box: set (or open) the selected aperture."""

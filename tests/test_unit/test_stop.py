@@ -5,6 +5,7 @@ import json
 import numpy as np
 import pytest
 
+from raycrafter import Bench
 from raycrafter.core import analysis
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.optic_builder import build_optic
@@ -17,6 +18,8 @@ from raycrafter.core.project_file import (
 from raycrafter.core.ray_launch import launch_rays, pupil_points, trace_rays, unaimable_fields
 from raycrafter.core.state import AXIS_START_Z, BeamField, ObjectPoint
 from raycrafter.core.stop import filled_stop, stop_index
+from raycrafter.mcp_server.tools import DesignTools
+from raycrafter.report import build_report_html
 
 
 def bench(*elements, fields=None) -> OpticalModel:
@@ -380,3 +383,101 @@ def test_what_is_remembered_does_not_mislead_after_a_large_change():
     model.set_stop(2)
     model.state.fields = model.state.fields[:1]
     assert model.trace_fast().spot.x.size == 127
+
+
+# ------------------------------------------------------------------ telecentric and awkward
+
+
+def test_a_telecentric_stop_aims_and_every_analysis_copes(tmp_path):
+    # The stop at the lens's back focal plane: the entrance pupil is at infinity.
+    model = bench(("lens", 150.0, 100.0, 40.0), ("iris", 250.0, 6.0))
+    model.set_finite_object(True)
+    model.state.source_gap_locked = False
+    model.state.source_z = 0.0
+    model.state.fields = [ObjectPoint(height_y_mm=0.0), ObjectPoint(height_y_mm=3.0)]
+    model.state.image_z = 450.0
+    fill(model, 1)
+    assert unaimable_fields(model.state, build_optic(model.state)) == []
+    assert_fills_the_stop(model, 1)
+    for field_number in (0, 1):
+        model.select_field(field_number)
+        model.autofocus()
+        model.compute_through_focus(model.trace_fast())
+        model.compute_mtf()
+        model.compute_ray_fan()
+        model.compute_field_curvature()
+        model.compute_distortion()
+        assert model.stop_clipped_by() is None
+    model.build_scene()
+    model.save_zmx(str(tmp_path / "telecentric.zmx"))
+
+
+def test_the_mtf_of_a_field_that_cannot_fill_the_stop_is_that_of_the_typed_field():
+    model = bench(("lens", 100.0, 100.0, 40.0), ("iris", 200.0, 5.0))
+    model.state.image_z = 205.0
+    typed = model.compute_mtf()
+    fill(model, 1)
+    np.testing.assert_allclose(model.compute_mtf().tangential, typed.tangential)
+
+
+@pytest.mark.parametrize("finite", [False, True])
+def test_a_design_with_a_filled_stop_exports_to_zmx(tmp_path, finite):
+    model = bench(("AC254-100-A", 100.0), ("iris", 150.0, 6.0))
+    if finite:
+        model.set_finite_object(True)
+    fill(model, 1)
+    model.save_zmx(str(tmp_path / "stop.zmx"))
+    text = (tmp_path / "stop.zmx").read_text(errors="ignore")
+    assert "STOP" in text and "FLOA" in text
+    model.load_zmx(str(tmp_path / "stop.zmx"))  # opens again
+    model.trace_fast()
+
+
+# ------------------------------------------------------- scripts, agents, report
+
+
+def test_a_script_chooses_the_stop_and_reads_what_filling_it_sets():
+    script = Bench()
+    iris = script.add_aperture(diameter_mm=6.0)
+    with pytest.raises(ValueError, match="stop first"):
+        script.set_fields_fill_stop(True)
+    with pytest.raises(ValueError, match="no element"):
+        script.set_stop(9)
+    script.set_stop(iris.index)
+    assert script.stop_index == 1 and script.elements[1].is_stop
+    assert script.stop_info().fields == []  # nothing is filled yet
+
+    script.set_fields_fill_stop()
+    info = script.stop_info()
+    assert info.element_index == 1 and info.fields_fill_stop and info.warnings == []
+    (field,) = info.fields
+    assert field["fills_stop"] and field["diameter_mm"] > 6.0
+    assert field["offset_mm"] == pytest.approx(0.0, abs=1e-6)
+    script.set_stop(None)
+    assert script.stop_index is None
+
+
+def test_agent_tools_report_the_stop_and_what_is_wrong():
+    model = bench(("lens", 100.0, 100.0, 4.0), ("iris", 150.0, 5.0))
+    tools = DesignTools(model)
+    assert tools.get_design()["stop"] == {"element_index": None, "fields_fill_stop": False}
+    tools.set_stop(1)
+    design = tools.set_fields_fill_stop(True)
+    assert design["elements"][1]["is_stop"]
+    result = tools.get_stop()
+    assert result["clipped_by_element"] == 0
+    assert "clips" in result["warnings"][0]
+    json.dumps(result, allow_nan=False)
+
+
+def test_the_report_names_the_stop_and_the_values_it_sets():
+    model = bench(("AC254-100-A", 100.0), ("iris", 150.0, 6.0))
+    assert "Aperture stop" not in build_report_html(model)
+    model.set_stop(1)
+    assert "not filled" in build_report_html(model)
+    model.set_fields_fill_stop(True)
+    page = build_report_html(model)
+    assert "filled by the fields" in page and "set by the stop" in page and "(stop)" in page
+
+    model.set_aperture_diameter(1, 60.0)
+    assert "clips the light before the stop" in build_report_html(model)

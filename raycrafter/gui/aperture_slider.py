@@ -40,18 +40,24 @@ class ApertureSlider(ScaledSlider):
             decimals=2,
             box_width_px=BOX_WIDTH_PX,
         )
+        self.can_open = True  # False while the aperture shown is the stop
         self.setToolTip(
             "Diameter of the aperture: 0 is closed; the slider's right end is open, which\n"
             "follows the rays and blocks none of them"
         )
 
-    def show_aperture(self, diameter_mm: float | None, open_diameter_mm: float) -> None:
+    def show_aperture(
+        self, diameter_mm: float | None, open_diameter_mm: float, can_open: bool = True
+    ) -> None:
         """Show an aperture's diameter (None: open), without emitting ``diameter_changed``.
 
-        Nothing moves while the handle is held: it is where the user has it.
+        With ``can_open`` False (the aperture is the stop), the slider's right end is just
+        the diameter ``open_diameter_mm``. Nothing moves while the handle is held: it is
+        where the user has it.
         """
         if self.is_dragging():
             return
+        self.can_open = can_open
         self.slider_maximum = open_diameter_mm
         self._show_open(diameter_mm is None)
         if diameter_mm is None:
@@ -65,7 +71,7 @@ class ApertureSlider(ScaledSlider):
 
     def _on_slider_moved(self, step: int) -> None:
         """The handle moved: set that diameter, or open the aperture at the right end."""
-        is_open = step >= SLIDER_STEPS
+        is_open = self.can_open and step >= SLIDER_STEPS
         self._show_open(is_open)
         self.box.blockSignals(True)
         self.box.setValue(self.value_of_step(step))

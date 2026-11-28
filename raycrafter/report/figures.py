@@ -47,6 +47,7 @@ from raycrafter.core.plot_geometry import (
     spot_view_half_width_um,
 )
 from raycrafter.core.state import OpticalState, PlacedAperture, PlacedLens
+from raycrafter.core.stop import stop_index
 
 # Keep text as text in the SVG, so the page's own font is used and stays crisp.
 rcParams["svg.fonttype"] = "none"
@@ -178,6 +179,27 @@ def draw_ray_diagram(state: OpticalState, fast_trace: FastTrace) -> Figure:
                 linewidth=1.6,
                 zorder=4,
             )
+
+    stop = stop_index(state)
+    if stop is not None:  # a tag above the aperture stop
+        element = state.elements[stop]
+        if isinstance(element, PlacedAperture):
+            _inner, top_mm = aperture_blade_mm(
+                aperture_radius_mm(element, fast_trace.aperture_open_diameters_mm[stop])
+            )
+        else:
+            top_mm = element.semi_aperture
+        axes.text(
+            0.5 * (element.z + element.back_z),
+            min(top_mm + 1.0, y_range[1] - 1.5),
+            "stop",
+            color="white",
+            fontsize=9.0,
+            ha="center",
+            va="bottom",
+            zorder=6,
+            bbox={"boxstyle": "round,pad=0.25", "facecolor": palette.STOP, "edgecolor": "none"},
+        )
 
     # Image plane: a green bar with a white-on-green caption over it.
     axes.axvline(state.image_z, color=palette.IMAGE, linewidth=3, zorder=5)

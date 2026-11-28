@@ -39,9 +39,11 @@ from raycrafter.core.ray_launch import (
     beam_at_first_lens,
     join_rays,
     launch_fields,
+    launch_fields_reporting,
     launch_rays,
     pupil_points,
     trace_rays,
+    unaimable_fields,
 )
 from raycrafter.core.state import (
     AXIS_START_Z,
@@ -147,6 +149,15 @@ class DetectorLight:
 
 
 @dataclass
+class StopSetValues:
+    """What the stop sets for a field that fills it; the values of the other kind are None."""
+
+    diameter_mm: float | None = None  # a beam: its width along y at the source plane
+    offset_mm: float | None = None  # a beam: its chief ray's height at the source plane
+    numerical_aperture: float | None = None  # an object point: of its cone along y
+
+
+@dataclass
 class FastTrace:
     """What the GUI redraws on every change: every field's spot and rays, and the summary."""
 
@@ -162,6 +173,9 @@ class FastTrace:
     aperture_open_diameters_mm: dict[int, float] = field(default_factory=dict)
     # Per field, its light at the detector: only if there is one and it was asked for.
     detector_light: list[DetectorLight] | None = None
+    # While the fields fill the stop: per field, what the stop sets (None for a field that
+    # cannot fill it, and is launched as described). Empty otherwise.
+    stop_values: list[StopSetValues | None] = field(default_factory=list)
 
     @property
     def spot(self) -> SpotResult:
@@ -446,8 +460,17 @@ def trace_fast(
     # Each field's rays are its spot's, then its fan's, then its detector's (if any).
     pupil_x = np.concatenate([spot_x, fan_x, detector_x])
     pupil_y = np.concatenate([spot_y, fan_y, detector_y])
-    launched = launch_fields(state, state.fields, optic, pupil_x, pupil_y, memory)
+    launched, unaimable = launch_fields_reporting(
+        state, state.fields, optic, pupil_x, pupil_y, memory
+    )
     rays = trace_rays(optic, join_rays(launched))
+    stop_values: list[StopSetValues | None] = []
+    if filled_stop(state) is not None:
+        fan = slice(spot_x.size, spot_x.size + fan_x.size)
+        stop_values = [
+            None if number in unaimable else _stop_set_values(state, beam, launched[number], fan)
+            for number, beam in enumerate(state.fields)
+        ]
 
     getting_through = transmitted(rays)
     spots, paths, chief_ray_image_points, detector_light = [], [], [], []
@@ -473,6 +496,28 @@ def trace_fast(
         chief_ray_image_points,
         _aperture_open_diameters(state, optic),
         detector_light if detector_ray_count else None,
+        stop_values,
+    )
+
+
+def _stop_set_values(
+    state: OpticalState, light: AnyField, launched: RealRays, fan: slice
+) -> StopSetValues:
+    """What the stop has set for a field, read from the fan along y of its launched rays:
+    the fan's ends cross the bottom and top of the stop, its middle the centre."""
+    y = np.asarray(launched.y, dtype=float)[fan]
+    directions = np.column_stack(
+        [np.asarray(getattr(launched, name), dtype=float)[fan] for name in "LMN"]
+    )
+    if isinstance(light, ObjectPoint):
+        # The sine of half the angle between the two outermost rays.
+        cosine = float(np.clip(directions[0] @ directions[-1], -1.0, 1.0))
+        return StopSetValues(numerical_aperture=float(np.sin(0.5 * np.arccos(cosine))))
+    distance_mm = state.beam_reference_z() - AXIS_START_Z
+    crossing = y + distance_mm * directions[:, 1] / directions[:, 2]
+    return StopSetValues(
+        diameter_mm=float(abs(crossing[-1] - crossing[0])),
+        offset_mm=float(crossing[crossing.size // 2]),
     )
 
 
@@ -725,15 +770,20 @@ def compute_mtf(state: OpticalState) -> MtfResult:
     """
     no_result = MtfResult(np.empty(0), np.empty(0), np.empty(0), np.empty(0))
     try:
-        optic = _optic_for_mtf(state)
-        if optic is None:
-            return no_result
-        mtf = FFTMTF(optic, num_rays=MTF_RAYS)
+        # A stop imaged to infinity (telecentric) makes Optiland's pupil position divide by
+        # zero; such a result is not finite, and is dropped below.
+        with np.errstate(divide="ignore", invalid="ignore"):
+            optic = _optic_for_mtf(state)
+            if optic is None:
+                return no_result
+            mtf = FFTMTF(optic, num_rays=MTF_RAYS)
     except ValueError:
         # Optiland raises "Working F/# could not be calculated due to raytrace errors" when
         # the edge-of-pupil ray is blocked at this field angle.
         return no_result
     cutoff = float(mtf.max_freq)
+    if not (np.isfinite(cutoff) and np.isfinite(np.asarray(mtf.mtf[0], dtype=float)).all()):
+        return no_result
     frequency = np.asarray(mtf.freq_tang[0], dtype=float)
     keep = frequency <= cutoff
 
@@ -753,6 +803,11 @@ def _optic_for_mtf(state: OpticalState) -> Optic | None:
 
     None if no part of the selected beam gets through on axis (see ``compute_mtf``).
     """
+    stop = filled_stop(state)
+    if stop is not None:
+        optic = build_optic(state)
+        if state.selected_field_index in unaimable_fields(state, optic):
+            state = replace(state, fields_fill_stop=False)  # it is launched as typed
     light = state.selected_field
     if isinstance(light, ObjectPoint):
         return build_optic_for_object(state, light)
