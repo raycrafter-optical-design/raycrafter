@@ -120,7 +120,8 @@ before parallel work starts.
   line counts: they go stale. Renaming or removing a named function -> grep `agent_docs/`.
 - Update the topic file in the same commit as the code: map, rules, and a log entry if a
   decision was made. New module -> add it to exactly one topic table above and that topic's map;
-  `tests/test_unit/test_agent_docs.py` fails until you do.
+  `tests/test_unit/test_agent_docs.py` fails until you do. It also fails on a backticked name
+  or file that is no longer in the code (logs excepted).
 - Log entries: append only, newest last, <= ~5 lines:
   `### YYMMDD Title (#N)` then `D:` / `W:` / optional `X:` (supersedes, cite date+title),
   `N:` for a later note on an old entry. A decision spanning topics: log it in the main one,
