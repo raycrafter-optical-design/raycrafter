@@ -163,6 +163,13 @@ def test_a_paraxial_lens_with_no_position_goes_after_the_last_lens(tools):
     assert paraxial["front_z_mm"] > first["back_z_mm"]
 
 
+def test_set_rays_per_field(tools):
+    assert tools.get_design()["rays_per_field"] == 5
+    assert tools.set_rays_per_field(9)["rays_per_field"] == 9
+    with pytest.raises(ValueError, match="odd number"):
+        tools.set_rays_per_field(8)
+
+
 def test_set_field_colour(tools):
     tools.set_field(0, colour="#ff8800")
     assert tools.model.state.fields[0].colour == "#ff8800"

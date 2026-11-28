@@ -11,7 +11,8 @@ of one kind, chosen by the "Light" switch, which is shown in the context bar
 The list on the left shows every field with a swatch of its colour; "+" adds a field (a
 copy of the selected one) and "-" removes the selected fields (one always remains). The form
 on the right edits the field that is current in the list, which is also the field the
-single-field analyses use. Every change is applied to the model at once.
+single-field analyses use. Below it is the one setting shared by all fields: how many rays
+are drawn for each. Every change is applied to the model at once.
 """
 
 from __future__ import annotations
@@ -41,13 +42,14 @@ from PyQt6.QtWidgets import (
     QListWidget,
     QListWidgetItem,
     QPushButton,
+    QSpinBox,
     QVBoxLayout,
     QWidget,
 )
 
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.plot_geometry import field_name
-from raycrafter.core.state import AnyField, ObjectPoint
+from raycrafter.core.state import MAX_RAYS_PER_FIELD, MIN_RAYS_PER_FIELD, AnyField, ObjectPoint
 from raycrafter.gui.current_first_combo import CurrentFirstComboBox
 from raycrafter.gui.style import CONTEXT_BAR_BOX_HEIGHT_PX
 from raycrafter.gui.undo_keys import leave_undo_keys_to_window
@@ -246,6 +248,20 @@ class FieldEditor(QWidget):
         colour_row.addWidget(self.auto_colour_button)
         form.addRow("Colour", colour_row)
 
+        self.rays_box = QSpinBox()
+        self.rays_box.setRange(MIN_RAYS_PER_FIELD, MAX_RAYS_PER_FIELD)
+        self.rays_box.setSingleStep(2)  # odd counts only
+        # Wait for the whole number: typing "21" would otherwise apply "2" on the way.
+        self.rays_box.setKeyboardTracking(False)
+        self.rays_box.setFixedWidth(SPIN_BOX_WIDTH_PX)
+        self.rays_box.setToolTip(
+            "Rays drawn for each field, here and in the report (an odd number).\n"
+            "The spot diagram and other analyses are not affected."
+        )
+        leave_undo_keys_to_window(self.rays_box)
+        self.rays_box.valueChanged.connect(self.set_rays_per_field)
+        form.addRow("Rays per field", self.rays_box)
+
         self._lay_out(form)
         self.add_button.clicked.connect(self.add_field)
         self.remove_button.clicked.connect(self.remove_selected_fields)
@@ -298,6 +314,9 @@ class FieldEditor(QWidget):
         self.field_list.blockSignals(False)
         self.update_remove_button()
         self.fill_form(self.model.state.selected_field)
+        self.rays_box.blockSignals(True)
+        self.rays_box.setValue(self.model.state.rays_per_field)
+        self.rays_box.blockSignals(False)
 
     def fill_form(self, light: AnyField) -> None:
         """Show a field's kind and values, without these updates counting as edits.
@@ -380,6 +399,14 @@ class FieldEditor(QWidget):
             self._update_current_swatch()
             self._show_colour(self.model.state.selected_field)
         self.fields_changed.emit(("field", self.model.state.selected_field_index, attribute))
+
+    def set_rays_per_field(self, ray_count: int) -> None:
+        """The ray count changed: apply it. An even number typed becomes the next odd one."""
+        if ray_count % 2 == 0:
+            self.rays_box.setValue(ray_count + 1)  # calls this again; the maximum is odd
+            return
+        self.model.set_rays_per_field(ray_count)
+        self.fields_changed.emit(("rays per field",))
 
     def choose_colour(self) -> None:
         """Let the user pick the selected field's colour."""

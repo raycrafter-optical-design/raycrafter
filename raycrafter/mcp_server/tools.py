@@ -71,6 +71,7 @@ EDITING_TOOL_NAMES = [  # these change the design, so a window must redraw after
     "add_field",
     "remove_fields",
     "select_field",
+    "set_rays_per_field",
     "set_image_z",
     "autofocus",
     "optimise_gap",
@@ -195,6 +196,7 @@ class DesignTools:
         return {
             "lenses": lenses,
             "fields": fields,
+            "rays_per_field": state.rays_per_field,
             "source": {
                 "z_mm": _number(state.source_z),
                 "gap_to_first_lens_mm": None
@@ -655,6 +657,15 @@ class DesignTools:
         """Choose the field that autofocus, MTF, ray fan and through-focus analyse."""
         self._check_field_index(field_index)
         self.model.select_field(field_index)
+        return self.get_design()
+
+    def set_rays_per_field(self, ray_count: int) -> dict:
+        """Set how many rays are drawn across every field: an odd number from 3 to 51.
+
+        This changes the ray drawing only (the side view and the report's ray diagram),
+        not the spot diagram or any analysis. The default is 5.
+        """
+        self.model.set_rays_per_field(ray_count)
         return self.get_design()
 
     def set_source_gap(self, gap_mm: float) -> dict:

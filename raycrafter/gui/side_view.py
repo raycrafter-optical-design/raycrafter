@@ -76,7 +76,10 @@ LENS_NAME_GAP_PX = 3  # gap between the top of a lens and its name tag
 LENS_NAME_FONT_SCALE = 0.9  # name tag text is this fraction of the default text size
 IMAGE_HOVER_TOLERANCE_PX = 6  # a pointer this close to the image line counts as over it
 GHOST_Z_VALUE = 80  # the ghost is drawn above the lenses on the bench
-RAY_WIDTH_PX = 1.3
+# Qt paints antialiased lines of any width but 1 px far more slowly (tens of times, for
+# many rays), and rays are repainted on every drag event. So rays are 1 px wide, and the
+# thicker highlighted rays are drawn without antialiasing.
+RAY_WIDTH_PX = 1.0
 HIGHLIGHTED_RAY_WIDTH_PX = 3.0  # the rays of the field selected in the bench viewer
 
 
@@ -318,6 +321,7 @@ class SideView(pg.PlotWidget):
         for index, (beam, curve) in enumerate(zip(self.model.state.fields, self.ray_curves)):
             highlighted = index in (self.highlighted_field_index, bold_index)
             width = HIGHLIGHTED_RAY_WIDTH_PX if highlighted else RAY_WIDTH_PX
+            curve.opts["antialias"] = not highlighted  # see RAY_WIDTH_PX
             curve.setPen(pg.mkPen(beam.display_colour(), width=width))
             curve.setZValue(1 if highlighted else 0)
 

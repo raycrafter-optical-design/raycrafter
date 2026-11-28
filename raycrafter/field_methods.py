@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from raycrafter.api import FieldInfo
+    from raycrafter.core.state import OpticalState
 
 
 class FieldMethods:
@@ -30,6 +31,8 @@ class FieldMethods:
     if TYPE_CHECKING:  # provided by Bench
 
         def _call(self, tool_name: str, **arguments) -> dict: ...
+
+        def _state(self) -> OpticalState: ...
 
         @property
         def fields(self) -> list[FieldInfo]: ...
@@ -170,3 +173,23 @@ class FieldMethods:
     def select_field(self, field_index: int) -> None:
         """Choose the field that autofocus and the single-field analyses use by default."""
         self._call("select_field", field_index=int(field_index))
+
+    @property
+    def rays_per_field(self) -> int:
+        """How many rays are drawn across each field (see ``set_rays_per_field``)."""
+        return self._state().rays_per_field
+
+    def set_rays_per_field(self, ray_count: int) -> None:
+        """Draw this many rays across every field: an odd number from 3 to 51.
+
+        This changes the ray drawing only (the window's side view and the report's ray
+        diagram), not the spot diagram or any analysis.
+
+        Example
+        -------
+        >>> bench = Bench()
+        >>> bench.set_rays_per_field(11)
+        >>> bench.rays_per_field
+        11
+        """
+        self._call("set_rays_per_field", ray_count=int(ray_count))

@@ -6,7 +6,7 @@ Bench file methods are `raycrafter.design_files` (scripting.md); File menu is `g
 Tests: unit `test_project_file` `test_zmx_import`; gui `test_files`.
 
 ## Map
-- `c.project_file`: `.raycrafter` JSON (`raycrafter-project`, `FORMAT_VERSION` 2);
+- `c.project_file`: `.raycrafter` JSON (`raycrafter-project`, `FORMAT_VERSION` 3);
   `save_project`/`load_project`, `project_to_dict`/`project_from_dict`, `lens_to_dict`;
   `ProjectFileError`. Holds `imported_from` (the embedded ZMX + bench as imported).
 - `c.zmx_import`: `load_zmx` -> `ZmxImport` (OS + notes). Sections: "what Optiland does not

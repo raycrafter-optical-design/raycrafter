@@ -23,7 +23,7 @@ side_view, files, undo, report_3d, window). A new GUI test goes in its area's fi
 - `lens_shapes`: lens outline, drag handle, name tag; `Placement` ghost.
 - `gap_dimensions`: gap labels and the typed-gap box (`GapEditor`).
 - `analysis_panels`: one panel class per analysis plot (`SpotPanel` ... `DistortionPanel`).
-- `field_editor`: fld list + form; emits `fields_changed`.
+- `field_editor`: fld list + form, rays per field; emits `fields_changed`.
 - `lens_browser`: catalogue search tree + filters (`LensFilterControls` live in the context bar).
 - `tool_palette` `tool_actions` `tool_icons` `context_bar`: tools, what they do, their icons.
 - `file_actions`: File menu. `lens_replacement`: replace actions. `gap_optimiser`: collimate/focus
@@ -56,6 +56,9 @@ side_view, files, undo, report_3d, window). A new GUI test goes in its area's fi
 ## Rules and pitfalls
 - MW holds no optical state beyond what it draws; all edits go through OM.
 - Measure anything added to the fast path (SV timings). Must stay smooth on Rob's slow Windows PC.
+  The SV "draw" time leaves out Qt's painting: time `side_view.grab()` for that.
+- Antialiased lines wider than 1 px paint tens of times slower. Many or often redrawn lines are
+  1 px, or have antialiasing off (`curve.opts["antialias"]`).
 - SV refits its axes only when nothing is held, so they never move under the mouse.
 - Tests run headless (`QT_QPA_PLATFORM=offscreen`). Windows made in tests are kept alive for the
   session (`keep_windows_alive`): garbage-collecting or deleting them crashed Qt.
@@ -109,3 +112,9 @@ D: SV and report keep 0-450 mm x ±32 mm if the design fits, else reach 10% beyo
 the tallest lens). Refit after each update, never during a drag.
 W: fixed axes cut off long systems (SMOD4.5, 760 mm). Fitting to rays rejected: they diverge
 without limit after the last lens.
+
+### 261128 Rays 1 px wide; 3-51 drawn per field (#84)
+D: ray pen 1.3 -> 1.0 px; highlighted rays stay 3 px but aliased. `OS.rays_per_field`, odd, 3-51,
+default 5. Rob agreed.
+W: painting, not tracing, limits ray count: 12 lenses x 9 flds, 51 rays: 254 ms to paint at 1.3 px,
+under 11 ms now (offscreen, M-series Mac; 1x and 2x scale).

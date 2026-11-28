@@ -16,7 +16,8 @@ Tests: unit `test_physics` (ACT508-200-A BFL etc.; must always pass) `test_fast_
   `pupil_points`), joined and traced in one call (`trace_rays`, via `optic.surfaces.trace`);
   `beam_at_first_lens` carries a beam from SP to the first lens (MTF, ZMX export).
 - `c.fields`: the two kinds of fld (`BeamField` = object at infinity, `ObjectPoint` = finite
-  object on SP); switching a design between them; `field_height_mm`, `chief_ray_angle_deg`.
+  object on SP); switching a design between them; `field_height_mm`, `chief_ray_angle_deg`;
+  `set_rays_per_field` (rays drawn per fld, `OS.rays_per_field`; limits in `c.state`).
 
 ## Rules and pitfalls
 - A design's flds are all beams or all object points, never mixed. With object points SP is the

@@ -1,4 +1,4 @@
-"""The two kinds of field, and switching a design between them.
+"""The two kinds of field, switching a design between them, and how many rays are drawn.
 
 A design's fields are either beams (``BeamField``: an object at infinity, each field an angle
 and a width) or the points of a finite object at the source plane (``ObjectPoint``: each
@@ -11,11 +11,49 @@ from __future__ import annotations
 import numpy as np
 
 from raycrafter.core.optic_builder import build_optic
-from raycrafter.core.state import AXIS_START_Z, AnyField, BeamField, ObjectPoint, OpticalState
+from raycrafter.core.state import (
+    AXIS_START_Z,
+    MAX_RAYS_PER_FIELD,
+    MIN_RAYS_PER_FIELD,
+    AnyField,
+    BeamField,
+    ObjectPoint,
+    OpticalState,
+)
 
 # Where a finite object goes, in front of the first lens, when that lens has no front focal
 # point to put it at (a diverging lens, or a flat plate).
 DEFAULT_OBJECT_DISTANCE_MM = 50.0
+
+
+def check_rays_per_field(ray_count: int) -> None:
+    """Raise ValueError unless this is an allowed number of drawn rays per field.
+
+    It must be a whole, odd number (so that one ray is the field's central ray) from
+    MIN_RAYS_PER_FIELD to MAX_RAYS_PER_FIELD.
+    """
+    if (
+        not isinstance(ray_count, int)
+        or isinstance(ray_count, bool)
+        or not MIN_RAYS_PER_FIELD <= ray_count <= MAX_RAYS_PER_FIELD
+        or ray_count % 2 == 0
+    ):
+        raise ValueError(
+            f"The number of rays per field must be an odd number from {MIN_RAYS_PER_FIELD} "
+            f"to {MAX_RAYS_PER_FIELD}, not {ray_count!r}"
+        )
+
+
+def set_rays_per_field(state: OpticalState, ray_count: int) -> None:
+    """Draw this many rays across every field (side view and the report's ray diagram).
+
+    Raises
+    ------
+    ValueError
+        As ``check_rays_per_field``; nothing is changed then.
+    """
+    check_rays_per_field(ray_count)
+    state.rays_per_field = ray_count
 
 
 def source_to_lens_mm(state: OpticalState) -> float:

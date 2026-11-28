@@ -379,6 +379,10 @@ class OpticalModel:
             raise IndexError(f"There is no field {field_index}")
         self.state.selected_field_index = field_index
 
+    def set_rays_per_field(self, ray_count: int) -> None:
+        """Set how many rays are drawn per field (see ``fields.set_rays_per_field``)."""
+        fields.set_rays_per_field(self.state, ray_count)
+
     def set_finite_object(self, finite: bool) -> None:
         """Make the fields object points or beams (see ``fields.set_finite_object``)."""
         fields.set_finite_object(self.state, finite)

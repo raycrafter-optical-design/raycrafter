@@ -8,10 +8,10 @@ Tests: unit `test_physics` `test_fast_trace` `test_distortion`; gui `test_report
 ## Map
 - `c.analysis`: result dataclasses (`SpotResult` `RayPaths` `SystemSummary` `FNumberResult`
   `FastTrace` `ThroughFocusResult` `RayFanResult` `MtfResult` `FieldCurvatureResult`) and
-  functions of an OS: `trace_fast` (fast path: every fld's spot + SV rays + summary in one
-  trace), `compute_through_focus`, `compute_ray_fan`, `compute_f_number`, `compute_mtf` (OL
-  `FFTMTF`), `compute_field_curvature`, `find_best_focus_z` (autofocus), `airy_radius`,
-  `transmitted`.
+  functions of an OS: `trace_fast` (fast path: every fld's spot + SV rays
+  (`OS.rays_per_field` of them) + summary in one trace), `compute_through_focus`,
+  `compute_ray_fan`, `compute_f_number`, `compute_mtf` (OL `FFTMTF`), `compute_field_curvature`,
+  `find_best_focus_z` (autofocus), `airy_radius`, `transmitted`.
 - `c.distortion`: `compute_distortion` -> `DistortionResult` (grid distortion of a finite
   object, or distortion against height); traced by RaCr.
 

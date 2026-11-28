@@ -1,5 +1,6 @@
 """GUI tests: the field editor and field window."""
 
+import numpy as np
 import pytest
 
 from raycrafter.gui.main_window import MainWindow
@@ -125,6 +126,26 @@ def test_picking_another_field_is_not_an_unsaved_change(application):
     window.model.mark_saved()
     window.model.select_field(0)
     assert not window.model.has_unsaved_changes()
+    window.close()
+
+
+def test_the_field_editor_sets_the_number_of_rays_per_field(application):
+    """#84: odd numbers only; the side view draws them, and undo takes them back."""
+    window = MainWindow()
+    window.tool_palette.tool_actions[Tool.ADD_FIELD].trigger()
+    editor = window.field_editor
+    assert editor.rays_box.value() == 5
+
+    editor.rays_box.setValue(11)
+    window.recompute_and_redraw()
+    ray_z, _ray_y = window.side_view.ray_curves[0].getData()
+    assert np.isnan(ray_z).sum() == 11  # one break after each of the 11 rays
+
+    editor.rays_box.setValue(20)  # typed even numbers become the next odd one
+    assert editor.rays_box.value() == window.model.state.rays_per_field == 21
+    window.recompute_and_redraw()
+    window.undo()
+    assert window.model.state.rays_per_field == editor.rays_box.value() == 5
     window.close()
 
 

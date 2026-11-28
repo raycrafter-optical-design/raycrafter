@@ -27,10 +27,12 @@ import tempfile
 from collections.abc import Callable
 from pathlib import Path
 
+from raycrafter.core.fields import check_rays_per_field
 from raycrafter.core.optic_builder import is_diverging
 from raycrafter.core.prescription import LensSurface
 from raycrafter.core.state import (
     AXIS_START_Z,
+    DEFAULT_RAYS_PER_FIELD,
     AnyField,
     BeamField,
     ImportedSource,
@@ -42,7 +44,8 @@ from raycrafter.core.state import (
 
 FILE_EXTENSION = ".raycrafter"
 FORMAT_NAME = "raycrafter-project"
-FORMAT_VERSION = 2  # 2: fields have a "kind", and may be object points (#29)
+# 2: fields have a "kind", and may be object points (#29). 3: rays_per_field (#84).
+FORMAT_VERSION = 3
 
 # The keys of a design: the project's own, and the imported bench inside imported_from.
 DESIGN_KEYS = [
@@ -55,6 +58,7 @@ DESIGN_KEYS = [
     "image_gap_locked",
     "source_z_mm",
     "source_gap_locked",
+    "rays_per_field",
 ]
 TOP_LEVEL_KEYS = ["format", "format_version", "written_by", *DESIGN_KEYS, "imported_from"]
 PART_KEYS = ["vendor", "part_number", "mount_type", "clear_diameter_mm"]
@@ -172,6 +176,7 @@ def _design_to_dict(state: OpticalState) -> dict:
         "image_gap_locked": state.image_gap_locked,
         "source_z_mm": state.source_z,
         "source_gap_locked": state.source_gap_locked,
+        "rays_per_field": state.rays_per_field,
     }
 
 
@@ -335,6 +340,12 @@ def _design_from_dict(data: dict, prefix: str) -> OpticalState:
             f"{prefix}selected_field is {selected_field}, but there are {len(fields)} field(s)."
         )
 
+    rays_per_field = _integer(data["rays_per_field"], f"{prefix}rays_per_field")
+    try:
+        check_rays_per_field(rays_per_field)
+    except ValueError as error:
+        raise ProjectFileError(f"{prefix}rays_per_field: {error}.") from error
+
     return OpticalState(
         lenses=lenses,
         next_assembly_id=next_assembly_id,
@@ -345,6 +356,7 @@ def _design_from_dict(data: dict, prefix: str) -> OpticalState:
         image_gap_locked=_boolean(data["image_gap_locked"], f"{prefix}image_gap_locked"),
         source_z=source_z,
         source_gap_locked=_boolean(data["source_gap_locked"], f"{prefix}source_gap_locked"),
+        rays_per_field=rays_per_field,
     )
 
 
@@ -395,24 +407,43 @@ def _check_assemblies(
             )
 
 
+def _designs_in(data: dict) -> list[dict]:
+    """The designs a project holds: its own, and the imported bench if there is one.
+
+    For the upgrades, which must change both. Anything malformed is left out.
+    """
+    designs = [data]
+    source = data.get("imported_from")
+    if isinstance(source, dict) and isinstance(source.get("imported_design"), dict):
+        designs.append(source["imported_design"])
+    return designs
+
+
 def _upgrade_from_version_1(data: dict) -> dict:
     """Version 1 had beams only, without a "kind": mark each one as a beam.
 
     Anything malformed is left as it is, for the checks that follow to name.
     """
-    designs = [data]
-    if isinstance(data.get("imported_from"), dict):
-        designs.append(data["imported_from"].get("imported_design"))
-    for design in designs:
-        if isinstance(design, dict) and isinstance(design.get("fields"), list):
+    for design in _designs_in(data):
+        if isinstance(design.get("fields"), list):
             for field_data in design["fields"]:
                 if isinstance(field_data, dict):
                     field_data.setdefault("kind", "beam")
     return data
 
 
+def _upgrade_from_version_2(data: dict) -> dict:
+    """Version 2 always drew five rays per field."""
+    for design in _designs_in(data):
+        design.setdefault("rays_per_field", DEFAULT_RAYS_PER_FIELD)
+    return data
+
+
 # Format version -> function that turns a file of that version into the next version's layout.
-_UPGRADES: dict[int, Callable[[dict], dict]] = {1: _upgrade_from_version_1}
+_UPGRADES: dict[int, Callable[[dict], dict]] = {
+    1: _upgrade_from_version_1,
+    2: _upgrade_from_version_2,
+}
 
 
 def _upgraded(data: dict) -> dict:

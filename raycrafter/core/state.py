@@ -20,6 +20,11 @@ from raycrafter.palette import wavelength_colour
 
 AXIS_START_Z = 0.0  # mm, where the beams start
 DEFAULT_WAVELENGTH_NM = 555.0  # green, where the eye is most sensitive
+# Rays drawn across each field in the side view and the report's ray diagram. The count is
+# odd, so that one of them is the field's central ray.
+DEFAULT_RAYS_PER_FIELD = 5
+MIN_RAYS_PER_FIELD = 3
+MAX_RAYS_PER_FIELD = 51
 
 
 @dataclass
@@ -315,6 +320,10 @@ class OpticalState:
         with it. With the gap at 0 mm, the beams are defined at the first lens.
     imported_from : ImportedSource or None
         The file the design was imported from, if it was; editing leaves it unchanged.
+    rays_per_field : int
+        How many rays are drawn across each field in the side view and the report's ray
+        diagram: odd, from MIN_RAYS_PER_FIELD to MAX_RAYS_PER_FIELD. The analyses trace
+        their own rays and are not affected.
     """
 
     lenses: list[PlacedLens] = field(default_factory=list)
@@ -327,6 +336,7 @@ class OpticalState:
     source_z: float = AXIS_START_Z
     source_gap_locked: bool = True
     imported_from: ImportedSource | None = None
+    rays_per_field: int = DEFAULT_RAYS_PER_FIELD
 
     @property
     def selected_field(self) -> AnyField:
@@ -354,12 +364,21 @@ class OpticalState:
     def modified_since_import(self) -> bool | None:
         """True if the bench differs from the one imported; None if it was not imported.
 
-        Which field is selected does not count, as it does not for unsaved changes.
+        Which field is selected and how many rays are drawn do not count, as neither
+        changes the optics.
         """
         if self.imported_from is None:
             return None
-        current = replace(self, imported_from=None, selected_field_index=0)
-        return current != replace(self.imported_from.imported_design, selected_field_index=0)
+
+        def optics(state: OpticalState) -> OpticalState:
+            return replace(
+                state,
+                imported_from=None,
+                selected_field_index=0,
+                rays_per_field=DEFAULT_RAYS_PER_FIELD,
+            )
+
+        return optics(self) != optics(self.imported_from.imported_design)
 
     def beam_reference_z(self) -> float:
         """z of the plane where each field is defined (mm): the source plane."""

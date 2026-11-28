@@ -42,7 +42,6 @@ from raycrafter.core.ray_launch import (
 from raycrafter.core.state import AnyField, BeamField, ObjectPoint, OpticalState
 
 SPOT_RINGS = 6  # hexapolar rings for the spot diagram (127 rays)
-SIDE_VIEW_RAYS = 5  # rays across the beam for the side view (odd: the middle is the chief ray)
 MTF_RAYS = 128
 FIELD_CURVATURE_MAX_ANGLE = 10.0  # degrees
 FIELD_CURVATURE_POINTS = 11
@@ -372,12 +371,12 @@ def _system_summary(state: OpticalState, optic: Optic) -> SystemSummary | None:
 def trace_fast(state: OpticalState) -> FastTrace:
     """Trace what the GUI redraws on every change: one system build and one trace.
 
-    Each field gets a hexapolar spot and a fan of rays for the side view. All of them are
-    traced together (see ``ray_launch.join_rays``), then shared out again by field.
+    Each field gets a hexapolar spot and a fan of ``state.rays_per_field`` rays for the
+    side view. All of them are traced together (see ``ray_launch.join_rays``), then shared out again by field.
     """
     optic = build_optic(state)
     spot_x, spot_y = pupil_points("hexapolar", SPOT_RINGS)
-    fan_x, fan_y = pupil_points("line_y", SIDE_VIEW_RAYS)
+    fan_x, fan_y = pupil_points("line_y", state.rays_per_field)
     # Each field's rays are its spot's followed by its fan's.
     pupil_x, pupil_y = np.concatenate([spot_x, fan_x]), np.concatenate([spot_y, fan_y])
     rays = trace_rays(
@@ -393,7 +392,7 @@ def trace_fast(state: OpticalState) -> FastTrace:
         fan_rays = slice(spot_rays.stop, first_ray + pupil_x.size)
         spots.append(spot_from_rays(rays, beam.wavelength_um, spot_rays))
         paths.append(_ray_paths(state, optic, fan_rays))
-        chief_ray = spot_rays.stop + SIDE_VIEW_RAYS // 2  # the middle of the fan
+        chief_ray = spot_rays.stop + state.rays_per_field // 2  # the middle of the fan
         if getting_through[chief_ray]:
             chief_ray_image_points.append((float(rays.x[chief_ray]), float(rays.y[chief_ray])))
         else:

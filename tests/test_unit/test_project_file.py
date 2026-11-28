@@ -85,6 +85,25 @@ def test_part_metadata_survives_a_save_and_load(model, tmp_path):
     ]
 
 
+def test_the_number_of_drawn_rays_is_saved_with_the_design(model, tmp_path):
+    model.set_rays_per_field(21)
+    assert saved_and_loaded(model.state, tmp_path).rays_per_field == 21
+
+
+def test_a_version_2_project_loads_with_five_rays_per_field(imported_model):
+    data = project_to_dict(imported_model.state)
+    data["format_version"] = 2
+    del data["rays_per_field"]
+    del data["imported_from"]["imported_design"]["rays_per_field"]
+    loaded = project_from_dict(data)
+    assert loaded.rays_per_field == loaded.imported_from.imported_design.rays_per_field == 5
+
+
+def test_drawing_more_rays_is_not_a_change_to_an_imported_design(imported_model):
+    imported_model.set_rays_per_field(21)
+    assert imported_model.state.modified_since_import() is False
+
+
 def test_the_file_is_plain_json_with_flat_surfaces_as_null(model, tmp_path):
     project_path = tmp_path / "design.raycrafter"
     save_project(model.state, project_path)
@@ -230,6 +249,7 @@ def edited_project(model, change) -> dict:
         (lambda data: data["lenses"][0].update(type="mirror"), "type 'mirror'"),
         (lambda data: data["fields"].clear(), "no fields"),
         (lambda data: data.update(selected_field=5), "selected_field is 5"),
+        (lambda data: data.update(rays_per_field=4), "odd number from 3 to 51"),
         (lambda data: data["lenses"].reverse(), "in order along the axis"),
         (lambda data: data["lenses"][0].update(flipped=1), "true or false"),
         (lambda data: data.update(image_z_mm="far"), "should be a number"),
