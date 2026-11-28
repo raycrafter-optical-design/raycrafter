@@ -1,0 +1,109 @@
+"""What colour each field is drawn in, by a rule for the whole design or by the user's choice.
+
+The rule is ``OpticalState.colour_rule``:
+
+- wavelength (the default): each field is the colour of its wavelength;
+- angle: fields at different beam angles (or, for object points, positions) take different
+  colours from ``palette.FIELD_COLOURS``, and equal ones share a colour;
+- offset: the same by beam offset; not for object points, which have none;
+- custom ("My choice" in the window): each field's own ``colour``, or its wavelength's.
+
+Under a rule, the colours follow the values as they change, and the fields' own colours are
+not used. Colours are assigned in the order the values first appear in the list of fields, so
+they stay put while a value is dragged past another.
+"""
+
+from __future__ import annotations
+
+from raycrafter import palette
+from raycrafter.core.state import AnyField, BeamField, ColourRule, OpticalState
+
+# Values that agree to this many decimal places count as equal, and so share a colour.
+EQUAL_VALUE_DECIMALS = 6
+
+
+def field_colours(state: OpticalState) -> list[str]:
+    """The hex colour each field is drawn in, in the order of ``state.fields``."""
+    if state.colour_rule == ColourRule.WAVELENGTH:
+        return [palette.wavelength_colour(light.wavelength_nm) for light in state.fields]
+    if state.colour_rule == ColourRule.CUSTOM:
+        return [
+            light.colour
+            if light.colour is not None
+            else palette.wavelength_colour(light.wavelength_nm)
+            for light in state.fields
+        ]
+    values = [_ruled_value(light, state.colour_rule) for light in state.fields]
+    distinct_values = list(dict.fromkeys(values))  # in the order they first appear
+    return [palette.field_colour(distinct_values.index(value)) for value in values]
+
+
+def available_rules(state: OpticalState) -> list[ColourRule]:
+    """The colour rules that suit the design's kind of field."""
+    return [
+        rule for rule in ColourRule if not (rule == ColourRule.OFFSET and state.has_finite_object)
+    ]
+
+
+def set_colour_rule(state: OpticalState, rule: str) -> None:
+    """Colour the fields by a rule, or switch to the user's own choice of colours.
+
+    Switching to ``ColourRule.CUSTOM`` keeps the colours the fields are showing. Choosing
+    any other rule discards the fields' own colours.
+
+    Raises
+    ------
+    ValueError
+        If there is no such rule, or it is "offset" and the fields are object points.
+        Nothing is changed then.
+    """
+    if rule not in list(ColourRule):
+        allowed = ", ".join(repr(str(known)) for known in ColourRule)
+        raise ValueError(f"The colour rule must be one of {allowed}, not {rule!r}")
+    rule = ColourRule(rule)
+    if rule not in available_rules(state):
+        raise ValueError("Object points have no offset to be coloured by")
+    if rule == ColourRule.CUSTOM:
+        if state.colour_rule != ColourRule.CUSTOM:
+            for light, colour in zip(state.fields, field_colours(state)):
+                light.colour = colour
+    else:
+        for light in state.fields:
+            light.colour = None
+    state.colour_rule = rule
+
+
+def set_field_colour(state: OpticalState, field_index: int, colour: str | None) -> None:
+    """Give one field a colour of the user's choice, or that of its wavelength (None).
+
+    This switches the design to ``ColourRule.CUSTOM``, in which the other fields keep the
+    colours they are showing. Nothing changes if a wavelength colour is asked for while the
+    fields are already coloured by wavelength.
+
+    Raises
+    ------
+    IndexError
+        If there is no such field.
+    ValueError
+        If the colour is not written as ``#rrggbb``.
+    """
+    if not 0 <= field_index < len(state.fields):
+        raise IndexError(f"There is no field {field_index}")
+    if colour is not None and not palette.is_hex_colour(colour):
+        raise ValueError(f"A colour must be written like '#ff8800', not {colour!r}")
+    if colour is None and state.colour_rule == ColourRule.WAVELENGTH:
+        return
+    set_colour_rule(state, ColourRule.CUSTOM)
+    state.fields[field_index].colour = colour
+
+
+def _ruled_value(light: AnyField, rule: ColourRule) -> tuple[float, ...]:
+    """The value of a field that the "angle" or "offset" rule colours it by."""
+    values: tuple[float, ...]
+    if not isinstance(light, BeamField):
+        values = (light.height_x_mm, light.height_y_mm)  # "angle" means position here
+    elif rule == ColourRule.OFFSET:
+        values = (light.offset_mm,)
+    else:
+        values = (light.angle_deg,)
+    return tuple(round(value, EQUAL_VALUE_DECIMALS) for value in values)

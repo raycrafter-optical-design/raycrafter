@@ -6,7 +6,7 @@ Bench file methods are `raycrafter.design_files` (scripting.md); File menu is `g
 Tests: unit `test_project_file` `test_zmx_import`; gui `test_files`.
 
 ## Map
-- `c.project_file`: `.raycrafter` JSON (`raycrafter-project`, `FORMAT_VERSION` 3);
+- `c.project_file`: `.raycrafter` JSON (`raycrafter-project`, `FORMAT_VERSION` 4);
   `save_project`/`load_project`, `project_to_dict`/`project_from_dict`, `lens_to_dict`;
   `ProjectFileError`. Holds `imported_from` (the embedded ZMX + bench as imported).
 - `c.zmx_import`: `load_zmx` -> `ZmxImport` (OS + notes). Sections: "what Optiland does not
@@ -62,3 +62,9 @@ changed since import and what a newer importer does differently. "Save Without O
 (`save_project(forget_import=True)`) drops it. Bench file methods in `design_files.py`.
 W: the original file alone only says where a design started; a hash of the bench says that, not
 what, changed. Rob's choice.
+
+### 261128 Project format bumped once per issue; ZMX colours follow a rule (#84, #86)
+D: format 3 = `rays_per_field`, 4 = `colour_rule`, not one shared bump before the release.
+W: loading is strict, so files saved while trying `dev` keep opening. ZMX colouring: optics.md
+261128.
+X: 261124 "Imported flds coloured by angle" (colours are no longer written into each fld).

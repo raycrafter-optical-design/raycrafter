@@ -74,8 +74,15 @@ from matplotlib.figure import Figure
 from raycrafter.assembly_methods import AssemblyMethods
 from raycrafter.core import analysis, gaps
 from raycrafter.core.distortion import GRID_POINTS, DistortionResult, compute_distortion
+from raycrafter.core.field_colours import field_colours
 from raycrafter.core.model import OpticalModel
-from raycrafter.core.state import BeamField, ObjectPoint, OpticalState, state_from_dict
+from raycrafter.core.state import (
+    BeamField,
+    ColourRule,
+    ObjectPoint,
+    OpticalState,
+    state_from_dict,
+)
 from raycrafter.design_files import DesignFileMethods
 from raycrafter.field_methods import FieldMethods
 from raycrafter.gap_methods import GapMethods
@@ -187,7 +194,8 @@ class FieldInfo:
     colour : str
         The hex colour it is drawn in, e.g. ``"#3b7dd8"``.
     colour_follows_wavelength : bool
-        True if ``colour`` is the colour of the wavelength rather than one chosen for it.
+        True if ``colour`` follows the wavelength, rather than being chosen for the field or
+        set by another colour rule (see ``Bench.colour_rule``).
     selected : bool
         True for the field that autofocus and the single-field analyses use.
     """
@@ -917,7 +925,8 @@ class Bench(DesignFileMethods, AssemblyMethods, GapMethods, FieldMethods):
             height_y_mm=plain(point and point.height_y_mm),
             numerical_aperture=plain(point and point.numerical_aperture),
             wavelength_nm=float(light.wavelength_nm),
-            colour=light.display_colour(),
-            colour_follows_wavelength=light.colour is None,
+            colour=field_colours(state)[index],
+            colour_follows_wavelength=state.colour_rule == ColourRule.WAVELENGTH
+            or (state.colour_rule == ColourRule.CUSTOM and light.colour is None),
             selected=index == state.selected_field_index,
         )

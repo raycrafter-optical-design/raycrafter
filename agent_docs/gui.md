@@ -23,7 +23,9 @@ side_view, files, undo, report_3d, window). A new GUI test goes in its area's fi
 - `lens_shapes`: lens outline, drag handle, name tag; `Placement` ghost.
 - `gap_dimensions`: gap labels and the typed-gap box (`GapEditor`).
 - `analysis_panels`: one panel class per analysis plot (`SpotPanel` ... `DistortionPanel`).
-- `field_editor`: fld list + form, rays per field; emits `fields_changed`.
+- `field_editor`: "Light" switch, value sliders (`VALUE_CONTROLS`), fld list, colour and ray
+  settings; emits `fields_changed` and `drag_finished`; `is_dragging` (part of
+  `MW.is_dragging`).
 - `lens_browser`: catalogue search tree + filters (`LensFilterControls` live in the context bar).
 - `tool_palette` `tool_actions` `tool_icons` `context_bar`: tools, what they do, their icons.
 - `file_actions`: File menu. `lens_replacement`: replace actions. `gap_optimiser`: collimate/focus
@@ -31,7 +33,8 @@ side_view, files, undo, report_3d, window). A new GUI test goes in its area's fi
 - `bench_viewer`: read-only list of lenses/flds with API indices.
 - `agent_link`: window end of the agent link (server is `m.link`); runs agent and connected
   Bench calls on the window's OM, on the Qt thread (scripting.md).
-- Widgets: `range_slider` `scaled_slider` `current_first_combo` `axis_glyph` `undo_keys`.
+- Widgets: `range_slider` `scaled_slider` (`ScaledSlider`, `CentredSlider`) `hue_strip`
+  `current_first_combo` `axis_glyph` `undo_keys`.
 - `style`: style sheet, app icon, `style_plot`, `force_light_colour_scheme`. `app`: `main()`.
   `about_dialog`, `compile_notice` (tells the user numba is compiling).
 
@@ -60,6 +63,8 @@ side_view, files, undo, report_3d, window). A new GUI test goes in its area's fi
 - Antialiased lines wider than 1 px paint tens of times slower. Many or often redrawn lines are
   1 px, or have antialiasing off (`curve.opts["antialias"]`).
 - SV refits its axes only when nothing is held, so they never move under the mouse.
+- A new draggable control: give it `is_dragging` and `drag_finished`, add it to
+  `MW.is_dragging`, and request an update on release.
 - Tests run headless (`QT_QPA_PLATFORM=offscreen`). Windows made in tests are kept alive for the
   session (`keep_windows_alive`): garbage-collecting or deleting them crashed Qt.
 - macOS: context bar lives in the title bar (`put_in_title_bar`); light palette forced.

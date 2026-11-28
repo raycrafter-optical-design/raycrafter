@@ -21,6 +21,7 @@ import html
 from datetime import datetime
 
 from raycrafter.core.analysis import airy_radius
+from raycrafter.core.field_colours import field_colours
 from raycrafter.core.fields import chief_ray_angle_deg, field_height_mm
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.plot_geometry import (
@@ -72,8 +73,8 @@ def vergence_words(vergence: float) -> str:
     return "converging" if vergence > 0 else "diverging"
 
 
-def field_html(field_index: int, light: AnyField) -> str:
-    """A one-line description of a field, in the field's colour."""
+def field_html(field_index: int, light: AnyField, colour: str) -> str:
+    """A one-line description of a field, written in the field's colour."""
     if isinstance(light, ObjectPoint):
         text = (
             f"{field_name(field_index)}: object point at {field_position_text(light)}, "
@@ -87,7 +88,7 @@ def field_html(field_index: int, light: AnyField) -> str:
         )
         if light.offset_mm != 0.0:
             text += f", offset {light.offset_mm:+g} mm"
-    return f'<span style="color:{light.display_colour()}">{html.escape(text)}</span>'
+    return f'<span style="color:{colour}">{html.escape(text)}</span>'
 
 
 def message_html(message: str) -> str:
@@ -172,15 +173,17 @@ def build_report_html(model: OpticalModel) -> str:
         html.escape(lens.part_number) + (" (flipped)" if lens.flipped else "")
         for lens in state.lenses
     )
+    colours = field_colours(state)
     ray_subtitle = " &middot; ".join(
-        [lens_names] + [field_html(index, beam) for index, beam in enumerate(state.fields)]
+        [lens_names]
+        + [field_html(index, beam, colours[index]) for index, beam in enumerate(state.fields)]
     )
 
     # The spot shows every field; the RMS radius quoted is the selected field's.
     spot_subtitle = f"RMS radius {rms_radius_text(spot, 'µm')}"
     if len(state.fields) > 1:
         spot_subtitle = (
-            f'<span style="color:{selected.display_colour()}">'
+            f'<span style="color:{colours[state.selected_field_index]}">'
             f"{field_name(state.selected_field_index)}: {spot_subtitle}</span>"
         )
 

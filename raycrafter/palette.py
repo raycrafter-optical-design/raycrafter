@@ -3,6 +3,7 @@
 Plain hex strings, with no Qt or matplotlib dependency.
 """
 
+import colorsys
 import re
 
 import numpy as np
@@ -49,6 +50,34 @@ FIELD_COLOURS = [
 def is_hex_colour(text: str) -> bool:
     """True for a colour written as ``#rrggbb`` (case does not matter), e.g. ``"#3b7dd8"``."""
     return re.fullmatch(r"#[0-9a-fA-F]{6}", text) is not None
+
+
+# A hue picked by the user is darkened until its relative luminance (0 black, 1 white) is at
+# most this, so that yellows, greens and cyans still read on white.
+PICKED_HUE_BRIGHTNESS = 0.85
+PICKED_HUE_MAX_LUMINANCE = 0.4
+
+
+def relative_luminance(colour: str) -> float:
+    """How light a ``#rrggbb`` colour looks, from 0 (black) to 1 (white), as WCAG defines it."""
+    linear = []
+    for start in (1, 3, 5):
+        channel = int(colour[start : start + 2], 16) / 255.0
+        # sRGB values are gamma encoded; undo that before weighting the channels.
+        linear.append(channel / 12.92 if channel <= 0.04045 else ((channel + 0.055) / 1.055) ** 2.4)
+    return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2]
+
+
+def hue_colour(hue: float) -> str:
+    """A saturated colour of the given hue (0 to 1 round the colour wheel), dark enough to
+    read on white, as a hex string."""
+    brightness = PICKED_HUE_BRIGHTNESS
+    while True:
+        channels = colorsys.hsv_to_rgb(hue % 1.0, 1.0, brightness)
+        colour = "#" + "".join(f"{round(255 * channel):02x}" for channel in channels)
+        if relative_luminance(colour) <= PICKED_HUE_MAX_LUMINANCE:
+            return colour
+        brightness -= 0.01
 
 
 def field_colour(field_number: int) -> str:

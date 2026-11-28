@@ -72,6 +72,7 @@ EDITING_TOOL_NAMES = [  # these change the design, so a window must redraw after
     "remove_fields",
     "select_field",
     "set_rays_per_field",
+    "set_colour_rule",
     "set_image_z",
     "autofocus",
     "optimise_gap",
@@ -197,6 +198,7 @@ class DesignTools:
             "lenses": lenses,
             "fields": fields,
             "rays_per_field": state.rays_per_field,
+            "colour_rule": str(state.colour_rule),
             "source": {
                 "z_mm": _number(state.source_z),
                 "gap_to_first_lens_mm": None
@@ -584,8 +586,9 @@ class DesignTools:
         plane and an object-space numerical aperture. Only a field's own kind of property
         can be set. Both have a wavelength and colour.
 
-        ``colour`` is a hex colour such as ``"#ff8800"``, or ``"wavelength"`` to draw the field
-        in the colour of its wavelength (the default).
+        ``colour`` is a hex colour such as ``"#ff8800"``, or ``"wavelength"`` for the colour
+        of its wavelength. Giving one field a colour switches the design's colour rule to
+        "custom" (see ``set_colour_rule``), in which the other fields keep their colours.
         """
         self._check_field_index(field_index)
         numbers = {
@@ -625,7 +628,8 @@ class DesignTools:
             if value is not None:
                 setattr(light, name, float(value))
         if colour is not None:
-            light.colour = None if colour == WAVELENGTH_COLOUR else colour
+            chosen = None if colour == WAVELENGTH_COLOUR else colour
+            self.model.set_field_colour(field_index, chosen)
         return self.get_design()
 
     def set_finite_object(self, finite: bool = True) -> dict:
@@ -657,6 +661,17 @@ class DesignTools:
         """Choose the field that autofocus, MTF, ray fan and through-focus analyse."""
         self._check_field_index(field_index)
         self.model.select_field(field_index)
+        return self.get_design()
+
+    def set_colour_rule(self, rule: str) -> dict:
+        """Choose how all the fields are coloured.
+
+        "wavelength" (the default): by wavelength. "angle": by beam angle, or by position
+        for object points; equal ones share a colour. "offset": by beam offset (beams
+        only). "custom": each field's own colour (``set_field(colour=...)``); switching to
+        it keeps the colours shown, and choosing another rule discards them.
+        """
+        self.model.set_colour_rule(rule)
         return self.get_design()
 
     def set_rays_per_field(self, ray_count: int) -> dict:

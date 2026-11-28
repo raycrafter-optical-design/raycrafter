@@ -17,6 +17,7 @@ from raycrafter.core.state import (
     MIN_RAYS_PER_FIELD,
     AnyField,
     BeamField,
+    ColourRule,
     ObjectPoint,
     OpticalState,
 )
@@ -123,6 +124,8 @@ def set_finite_object(state: OpticalState, finite: bool) -> None:
                 )
             )
     state.fields = converted
+    if finite and state.colour_rule == ColourRule.OFFSET:
+        state.colour_rule = ColourRule.WAVELENGTH  # object points have no offset
 
 
 def place_object_in_front(state: OpticalState) -> None:

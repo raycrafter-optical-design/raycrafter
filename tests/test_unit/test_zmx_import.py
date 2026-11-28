@@ -9,7 +9,9 @@ from optiland.fileio import load_zemax_file, save_zemax_file
 from optiland.optic import Optic
 
 from raycrafter.core import OpticalModel
+from raycrafter.core.field_colours import field_colours
 from raycrafter.core.ray_launch import beam_at_first_lens
+from raycrafter.core.state import ColourRule
 from raycrafter.core.zmx_import import ZmxImportError, load_zmx
 
 
@@ -170,7 +172,8 @@ def test_fields_are_aimed_through_a_stop_in_front_of_the_first_lens(tmp_path):
     expected_offsets = [40.0 * np.tan(np.radians(field.angle_deg)) for field in fields]
     at_lens = [beam_at_first_lens(loaded.state, field).offset_mm for field in fields]
     assert at_lens == pytest.approx(expected_offsets)
-    assert len({field.colour for field in fields}) == 3  # each angle its own colour
+    assert loaded.state.colour_rule == ColourRule.ANGLE
+    assert len(set(field_colours(loaded.state))) == 3  # each angle its own colour
 
     # Each beam lands where Optiland, tracing the file itself, puts it, with the same spot.
     model = OpticalModel()

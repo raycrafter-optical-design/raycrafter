@@ -13,10 +13,10 @@ import base64
 import copy
 import hashlib
 from dataclasses import asdict, dataclass, field, replace
+from enum import StrEnum
 
 import raycrafter
 from raycrafter.core.prescription import LensSurface, flipped_prescription, lens_thickness
-from raycrafter.palette import wavelength_colour
 
 AXIS_START_Z = 0.0  # mm, where the beams start
 DEFAULT_WAVELENGTH_NM = 555.0  # green, where the eye is most sensitive
@@ -123,28 +123,31 @@ class PlacedLens:
         return self.z + self.thickness
 
 
-class _FieldAppearance:
-    """The wavelength and colour methods that both kinds of field share.
+class ColourRule(StrEnum):
+    """How the fields are coloured (see ``raycrafter.core.field_colours``)."""
 
-    Mixed into ``BeamField`` and ``ObjectPoint``, which each have ``wavelength_nm`` and
-    ``colour`` attributes.
+    WAVELENGTH = "wavelength"
+    ANGLE = "angle"  # for object points: their position
+    OFFSET = "offset"  # beams only
+    CUSTOM = "custom"  # each field's own colour
+
+
+class _FieldWavelength:
+    """What both kinds of field share about their wavelength.
+
+    Mixed into ``BeamField`` and ``ObjectPoint``, which each have ``wavelength_nm``.
     """
 
     wavelength_nm: float
-    colour: str | None
 
     @property
     def wavelength_um(self) -> float:
         """Wavelength in micrometres, as Optiland wants it."""
         return self.wavelength_nm / 1000.0
 
-    def display_colour(self) -> str:
-        """The colour to draw the field in: its own, or else that of its wavelength."""
-        return self.colour if self.colour is not None else wavelength_colour(self.wavelength_nm)
-
 
 @dataclass
-class BeamField(_FieldAppearance):
+class BeamField(_FieldWavelength):
     """One beam of light entering the bench from the left (a "field").
 
     The beam is defined where it crosses the source plane (``OpticalState.source_z``): there
@@ -165,7 +168,8 @@ class BeamField(_FieldAppearance):
     wavelength_nm : float
         Wavelength the beam is traced at.
     colour : str or None
-        Hex colour the beam is drawn in; None for the colour of its wavelength.
+        The user's own hex colour for the beam, or None for the colour of its wavelength.
+        Used only under ``ColourRule.CUSTOM``.
     """
 
     diameter_mm: float = 10.0
@@ -177,7 +181,7 @@ class BeamField(_FieldAppearance):
 
 
 @dataclass
-class ObjectPoint(_FieldAppearance):
+class ObjectPoint(_FieldWavelength):
     """One point of a finite object, at the source plane, lighting the lenses (a "field").
 
     This is the other kind of field: the point at ``height_x_mm``, ``height_y_mm`` on the
@@ -196,7 +200,8 @@ class ObjectPoint(_FieldAppearance):
     wavelength_nm : float
         Wavelength the rays are traced at.
     colour : str or None
-        Hex colour the rays are drawn in; None for the colour of their wavelength.
+        The user's own hex colour for the point's rays, or None for the colour of their
+        wavelength. Used only under ``ColourRule.CUSTOM``.
     """
 
     height_x_mm: float = 0.0
@@ -324,6 +329,8 @@ class OpticalState:
         How many rays are drawn across each field in the side view and the report's ray
         diagram: odd, from MIN_RAYS_PER_FIELD to MAX_RAYS_PER_FIELD. The analyses trace
         their own rays and are not affected.
+    colour_rule : ColourRule
+        How the fields are coloured (see ``raycrafter.core.field_colours``).
     """
 
     lenses: list[PlacedLens] = field(default_factory=list)
@@ -337,6 +344,7 @@ class OpticalState:
     source_gap_locked: bool = True
     imported_from: ImportedSource | None = None
     rays_per_field: int = DEFAULT_RAYS_PER_FIELD
+    colour_rule: ColourRule = ColourRule.WAVELENGTH
 
     @property
     def selected_field(self) -> AnyField:
@@ -437,5 +445,6 @@ def state_from_dict(data: dict) -> OpticalState:
             "fields": fields,
             "assembly_names": assembly_names,
             "imported_from": imported_from,
+            "colour_rule": ColourRule(data["colour_rule"]),
         },
     )

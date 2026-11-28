@@ -27,6 +27,7 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
+from raycrafter.core.field_colours import field_colours
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.plot_geometry import field_name, field_position_text
 from raycrafter.core.state import ObjectPoint, OpticalState
@@ -193,6 +194,7 @@ class BenchViewer(QDialog):
             section.removeChild(section.child(section.childCount() - 1))
         while section.childCount() < len(rows):
             section.addChild(QTreeWidgetItem())
+        colours = field_colours(self.model.state)
         for position, (kind, index, texts) in enumerate(rows):
             row = section.child(position)
             row.setData(0, ROW_KIND_ROLE, (kind, index))
@@ -201,7 +203,7 @@ class BenchViewer(QDialog):
                     # setting a text, even to the same value, makes the list repaint
                     row.setText(column, text)
             if kind == FIELD:
-                colour = self.model.state.fields[index].display_colour()
+                colour = colours[index]
                 if row.data(1, ROW_KIND_ROLE) != colour:  # remember it, to redraw only on change
                     row.setData(1, ROW_KIND_ROLE, colour)
                     row.setIcon(1, colour_swatch(colour))

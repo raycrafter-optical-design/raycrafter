@@ -9,8 +9,7 @@ from __future__ import annotations
 from collections.abc import Callable
 
 from raycrafter.core.placement import make_paraxial_lens
-from raycrafter.core.state import AnyField, ObjectPoint, OpticalState
-from raycrafter.palette import field_colour
+from raycrafter.core.state import AnyField, ColourRule, ObjectPoint, OpticalState
 
 OBJECT_Z_MM = 20.0  # where an example's object sits, leaving room in front of it
 
@@ -53,8 +52,6 @@ def basic_microscope(
         ObjectPoint(height_y_mm=height_mm, numerical_aperture=numerical_aperture)
         for height_mm in (0.0, field_height_mm)
     ]
-    for field_number, point in enumerate(points):
-        point.colour = field_colour(field_number)
     return OpticalState(
         lenses=[
             make_paraxial_lens(objective_focal_length_mm, z=objective_z),
@@ -64,6 +61,7 @@ def basic_microscope(
         image_z=tube_z + tube_focal_length_mm,
         source_z=OBJECT_Z_MM,
         source_gap_locked=False,
+        colour_rule=ColourRule.ANGLE,  # tells the two points apart
     )
 
 

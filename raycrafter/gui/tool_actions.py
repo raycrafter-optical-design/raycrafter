@@ -12,9 +12,8 @@ Choosing a tool shows its settings in the context bar and starts it:
 - Add catalogue lens: the lens browser takes the place of the bottom-right plots and its
   filters fill the context bar (``raycrafter.gui.lens_browser``). The lens chosen in it
   follows the pointer; each click places one.
-- Add field: the field editor takes the place of the bottom-right plots, and the "Light"
-  switch (beams or object points) is in the context bar. The rays of the field selected in
-  its list are drawn thick on the bench.
+- Add field: the field editor takes the place of the bottom-right plots. The rays of the
+  field selected in its list are drawn thick on the bench.
 
 The lens menu's "Replace with same f…" and "Swap lens…" use the lens browser too
 (``start_replacement``): it shows the lenses that could take the place of one on the bench,

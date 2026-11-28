@@ -27,6 +27,7 @@ import tempfile
 from collections.abc import Callable
 from pathlib import Path
 
+from raycrafter.core.field_colours import available_rules
 from raycrafter.core.fields import check_rays_per_field
 from raycrafter.core.optic_builder import is_diverging
 from raycrafter.core.prescription import LensSurface
@@ -35,6 +36,7 @@ from raycrafter.core.state import (
     DEFAULT_RAYS_PER_FIELD,
     AnyField,
     BeamField,
+    ColourRule,
     ImportedSource,
     ObjectPoint,
     OpticalState,
@@ -45,7 +47,8 @@ from raycrafter.core.state import (
 FILE_EXTENSION = ".raycrafter"
 FORMAT_NAME = "raycrafter-project"
 # 2: fields have a "kind", and may be object points (#29). 3: rays_per_field (#84).
-FORMAT_VERSION = 3
+# 4: colour_rule; a field's own colour is used only under the "custom" rule (#86).
+FORMAT_VERSION = 4
 
 # The keys of a design: the project's own, and the imported bench inside imported_from.
 DESIGN_KEYS = [
@@ -59,6 +62,7 @@ DESIGN_KEYS = [
     "source_z_mm",
     "source_gap_locked",
     "rays_per_field",
+    "colour_rule",
 ]
 TOP_LEVEL_KEYS = ["format", "format_version", "written_by", *DESIGN_KEYS, "imported_from"]
 PART_KEYS = ["vendor", "part_number", "mount_type", "clear_diameter_mm"]
@@ -177,6 +181,7 @@ def _design_to_dict(state: OpticalState) -> dict:
         "source_z_mm": state.source_z,
         "source_gap_locked": state.source_gap_locked,
         "rays_per_field": state.rays_per_field,
+        "colour_rule": str(state.colour_rule),
     }
 
 
@@ -346,7 +351,7 @@ def _design_from_dict(data: dict, prefix: str) -> OpticalState:
     except ValueError as error:
         raise ProjectFileError(f"{prefix}rays_per_field: {error}.") from error
 
-    return OpticalState(
+    state = OpticalState(
         lenses=lenses,
         next_assembly_id=next_assembly_id,
         assembly_names=assembly_names,
@@ -358,6 +363,14 @@ def _design_from_dict(data: dict, prefix: str) -> OpticalState:
         source_gap_locked=_boolean(data["source_gap_locked"], f"{prefix}source_gap_locked"),
         rays_per_field=rays_per_field,
     )
+    colour_rule = _text(data["colour_rule"], f"{prefix}colour_rule")
+    if colour_rule not in available_rules(state):
+        allowed = ", ".join(repr(str(rule)) for rule in available_rules(state))
+        raise ProjectFileError(
+            f"{prefix}colour_rule is {colour_rule!r}; for these fields it must be one of {allowed}."
+        )
+    state.colour_rule = ColourRule(colour_rule)
+    return state
 
 
 def _assembly_names_from_list(data: object, prefix: str) -> dict[int, str]:
@@ -439,10 +452,25 @@ def _upgrade_from_version_2(data: dict) -> dict:
     return data
 
 
+def _upgrade_from_version_3(data: dict) -> dict:
+    """Version 3 drew a field in its own colour if it had one, with no design-wide rule."""
+    for design in _designs_in(data):
+        fields = design.get("fields")
+        has_own_colour = isinstance(fields, list) and any(
+            isinstance(field_data, dict) and field_data.get("colour") is not None
+            for field_data in fields
+        )
+        design.setdefault(
+            "colour_rule", str(ColourRule.CUSTOM if has_own_colour else ColourRule.WAVELENGTH)
+        )
+    return data
+
+
 # Format version -> function that turns a file of that version into the next version's layout.
 _UPGRADES: dict[int, Callable[[dict], dict]] = {
     1: _upgrade_from_version_1,
     2: _upgrade_from_version_2,
+    3: _upgrade_from_version_3,
 }
 
 

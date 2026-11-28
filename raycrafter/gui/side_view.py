@@ -42,6 +42,7 @@ from PyQt6.QtGui import QColor, QCursor, QFont, QTextOption
 
 from raycrafter import palette
 from raycrafter.core.analysis import RayPaths
+from raycrafter.core.field_colours import field_colours
 from raycrafter.core.gaps import MIN_IMAGE_GAP_MM, SOURCE_GAP_INDEX, AirGap
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.plot_geometry import (
@@ -318,11 +319,12 @@ class SideView(pg.PlotWidget):
         """Draw each field's rays in its colour, thicker (and on top) if it is highlighted in
         the bench viewer, or is the selected field while the field editor is shown."""
         bold_index = self.model.state.selected_field_index if self.selected_field_in_bold else None
-        for index, (beam, curve) in enumerate(zip(self.model.state.fields, self.ray_curves)):
+        colours = field_colours(self.model.state)
+        for index, (colour, curve) in enumerate(zip(colours, self.ray_curves)):
             highlighted = index in (self.highlighted_field_index, bold_index)
             width = HIGHLIGHTED_RAY_WIDTH_PX if highlighted else RAY_WIDTH_PX
             curve.opts["antialias"] = not highlighted  # see RAY_WIDTH_PX
-            curve.setPen(pg.mkPen(beam.display_colour(), width=width))
+            curve.setPen(pg.mkPen(colour, width=width))
             curve.setZValue(1 if highlighted else 0)
 
     def show_selected_field_in_bold(self, bold: bool) -> None:

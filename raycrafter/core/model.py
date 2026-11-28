@@ -43,6 +43,7 @@ from raycrafter.core import (
     assemblies,
     distortion,
     examples,
+    field_colours,
     fields,
     gap_optimisation,
     gaps,
@@ -378,6 +379,14 @@ class OpticalModel:
         if not 0 <= field_index < len(self.state.fields):
             raise IndexError(f"There is no field {field_index}")
         self.state.selected_field_index = field_index
+
+    def set_colour_rule(self, rule: str) -> None:
+        """Colour the fields by a rule (see ``field_colours.set_colour_rule``)."""
+        field_colours.set_colour_rule(self.state, rule)
+
+    def set_field_colour(self, field_index: int, colour: str | None) -> None:
+        """Choose one field's colour (see ``field_colours.set_field_colour``)."""
+        field_colours.set_field_colour(self.state, field_index, colour)
 
     def set_rays_per_field(self, ray_count: int) -> None:
         """Set how many rays are drawn per field (see ``fields.set_rays_per_field``)."""

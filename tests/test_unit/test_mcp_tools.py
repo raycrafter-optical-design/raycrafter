@@ -163,6 +163,15 @@ def test_a_paraxial_lens_with_no_position_goes_after_the_last_lens(tools):
     assert paraxial["front_z_mm"] > first["back_z_mm"]
 
 
+def test_set_colour_rule(tools):
+    assert tools.get_design()["colour_rule"] == "wavelength"
+    tools.add_field()
+    assert tools.set_colour_rule("angle")["colour_rule"] == "angle"
+    assert tools.set_field(0, colour="#ff8800")["colour_rule"] == "custom"
+    with pytest.raises(ValueError, match="colour rule"):
+        tools.set_colour_rule("rainbow")
+
+
 def test_set_rays_per_field(tools):
     assert tools.get_design()["rays_per_field"] == 5
     assert tools.set_rays_per_field(9)["rays_per_field"] == 9

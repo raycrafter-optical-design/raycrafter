@@ -31,13 +31,13 @@ What each tool does is in ``raycrafter.gui.tool_actions``.
 - The Edit menu has Undo and Redo. One action (a whole drag, a typed value) is one step; New,
   Open and Import clear the history.
 - The Add field tool shows the field editor (``raycrafter.gui.field_editor``) in place of
-  the bottom-right plots, where beams are added, removed and edited while the bench updates
-  live.
+  the bottom-right plots, where fields are added, removed, edited and coloured while the
+  bench updates live.
 
 Updates come in two speeds, to keep the window responsive (see CLAUDE.md). The side view,
 spot, through-focus plot and status bar are recomputed on every change (coalesced, so a
 burst of drag events costs one recompute). Everything else waits until nothing is being
-dragged (a lens or the image plane):
+dragged (a lens, a plane or a slider of the field editor):
 
 - The MTF, ray fan, field curvature and distortion are faded while a drag goes on, then
   recomputed once the mouse is released (or SLOW_PLOT_DELAY_MS after a change that is not a
@@ -80,6 +80,7 @@ from PyQt6.QtWidgets import (
 
 from raycrafter import palette
 from raycrafter.core.analysis import FastTrace, airy_radius
+from raycrafter.core.field_colours import field_colours
 from raycrafter.core.fields import chief_ray_angle_deg, field_height_mm
 from raycrafter.core.gaps import MIN_IMAGE_GAP_MM, SOURCE_GAP_INDEX
 from raycrafter.core.model import OpticalModel
@@ -222,6 +223,8 @@ class MainWindow(QMainWindow):
         self.lens_browser = LensBrowser(self.model.catalog)
         self.field_editor = FieldEditor(self.model)
         self.field_editor.fields_changed.connect(self.request_update)
+        # Releasing one of its sliders brings back what is skipped during a drag.
+        self.field_editor.drag_finished.connect(self.request_update)
         self.bottom_right = QStackedWidget()
         for panel in (self.field_tabs, self.lens_browser, self.field_editor):
             self.bottom_right.addWidget(panel)
@@ -250,7 +253,6 @@ class MainWindow(QMainWindow):
         self.addToolBar(Qt.ToolBarArea.TopToolBarArea, self.context_bar)
         self.lock_focus_button = self.context_bar.lock_focus_button  # "Lock focus"
         self.context_bar.add_page(Tool.ADD_CATALOGUE_LENS, self.lens_browser.filter_controls)
-        self.context_bar.add_page(Tool.ADD_FIELD, self.field_editor.light_controls)
 
     def _build_menus(self) -> None:
         """The RayCrafter menu (About, Quit), File (see ``file_actions``), Edit, View and Help.
@@ -740,7 +742,7 @@ class MainWindow(QMainWindow):
             self.side_view.fit_to_design()
         self.side_view.update_view(fast_trace.paths)
         self.refresh_bench_viewer()
-        self.spot_panel.show_result(fast_trace, state.fields)
+        self.spot_panel.show_result(fast_trace, field_colours(state))
         self.through_focus_panel.show_result(through_focus)
         draw_ms = (time.perf_counter() - start) * 1000
 
@@ -786,8 +788,9 @@ class MainWindow(QMainWindow):
         self.status_label.setText("   ".join(readouts))
 
     def is_dragging(self) -> bool:
-        """True while the mouse holds a lens or the image plane."""
-        return self.side_view.is_dragging()
+        """True while the mouse holds something that changes the design: a lens, a plane,
+        or a slider of the field editor."""
+        return self.side_view.is_dragging() or self.field_editor.is_dragging()
 
     def set_slow_plots_faded(self, faded: bool) -> None:
         """Fade the slower plots (out of date), or show them normally."""

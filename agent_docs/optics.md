@@ -1,9 +1,9 @@
 # optics: building the OL system, launching and tracing rays, fields
 
 ## Scope
-`c.optic_builder` `c.ray_launch` `c.fields` `c.prescription`.
+`c.optic_builder` `c.ray_launch` `c.fields` `c.field_colours` `c.prescription`.
 Tests: unit `test_physics` (ACT508-200-A BFL etc.; must always pass) `test_fast_trace`
-`test_fields` `test_finite_object` `test_paraxial_lens` `test_prescription`.
+`test_fields` `test_field_colours` `test_finite_object` `test_paraxial_lens` `test_prescription`.
 
 ## Map
 - `c.prescription`: `LensSurface`; surfaces of one catalogue lens; `surface_sag`,
@@ -18,6 +18,9 @@ Tests: unit `test_physics` (ACT508-200-A BFL etc.; must always pass) `test_fast_
 - `c.fields`: the two kinds of fld (`BeamField` = object at infinity, `ObjectPoint` = finite
   object on SP); switching a design between them; `field_height_mm`, `chief_ray_angle_deg`;
   `set_rays_per_field` (rays drawn per fld, `OS.rays_per_field`; limits in `c.state`).
+- `c.field_colours`: the colour each fld is drawn in (`field_colours(state)`; never read
+  `field.colour` to draw): `OS.colour_rule` (`ColourRule` in `c.state`) by wavelength, angle,
+  offset or the user's choice. Palette and hue picking: `raycrafter.palette` (gui.md).
 
 ## Rules and pitfalls
 - A design's flds are all beams or all object points, never mixed. With object points SP is the
@@ -76,3 +79,10 @@ aimed at the first lens centre (stop item later). Switching keeps each chief-ray
 on the lens, the object goes to its front focal plane. Project format 2.
 W: Rob's choices. SP (#41) already did what `object_z` would; one kind per design, as in Zemax,
 keeps magnification, MTF and ZMX export well defined.
+
+### 261128 Fields coloured by a design-wide rule (#86, #25)
+D: `OS.colour_rule`: wavelength (default), angle/position, offset, custom; `fld.colour` used only
+under custom. Ruled colours go in order of first appearance. Old files with a hand-picked colour
+open as custom. ZMX with several angles -> angle rule, one angle -> wavelength. Rob agreed.
+W: colours follow values as they change; first-appearance order keeps them still during a drag.
+Colouring a one-angle ZMX by angle would make all its fields alike (departs from the issue).

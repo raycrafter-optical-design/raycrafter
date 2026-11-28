@@ -17,7 +17,7 @@ Because the import is lossy, the file's exact bytes are kept with the design
 Fields: Zemax gives all fields one entrance pupil and object, and pairs every field angle
 with every wavelength. Each field angle becomes a RayCrafter field at the primary
 wavelength, and each other wavelength an on-axis field. When there are several angles,
-each is drawn in its own colour, as Zemax does. When the stop is in air in front of the
+the fields are coloured by angle, as Zemax does. When the stop is in air in front of the
 first lens (a scan mirror, say), the source plane, where the beams are defined, is put at
 the stop: each beam's chief ray passes through its centre, so it reaches the first lens off
 axis. Otherwise the source plane is at the first lens and the beams are centred on it, as
@@ -42,7 +42,6 @@ from pathlib import Path
 import numpy as np
 from optiland.fileio import load_zemax_file
 
-from raycrafter import palette
 from raycrafter.core.optic_builder import is_diverging
 from raycrafter.core.prescription import (
     LensSurface,
@@ -53,6 +52,7 @@ from raycrafter.core.state import (
     AXIS_START_Z,
     AnyField,
     BeamField,
+    ColourRule,
     ImportedSource,
     OpticalState,
     PlacedLens,
@@ -127,6 +127,8 @@ def load_zmx(file_path: str, catalog: dict[str, CatalogEntry]) -> ZmxImport:
         first_lens_z = grouping.lenses[0].z if grouping.lenses else grouping.image_z
         first_lens_surface = grouping.lens_surface_numbers[0][0] if grouping.lenses else None
         fields, source_z = _fields_from_optic(optic, first_lens_z, first_lens_surface, notes)
+        # Several angles are told apart by colour; with one, the wavelengths are.
+        several_angles = len({float(point.y) for point in optic.fields.fields}) > 1
         if not grouping.lenses:
             source_z = AXIS_START_Z
 
@@ -139,7 +141,11 @@ def load_zmx(file_path: str, catalog: dict[str, CatalogEntry]) -> ZmxImport:
                 lens.is_negative = is_diverging(lens)
 
     state = OpticalState(
-        lenses=grouping.lenses, image_z=grouping.image_z, fields=fields, source_z=source_z
+        lenses=grouping.lenses,
+        image_z=grouping.image_z,
+        fields=fields,
+        source_z=source_z,
+        colour_rule=ColourRule.ANGLE if several_angles else ColourRule.WAVELENGTH,
     )
     # The file itself, and the bench as imported, are kept with the design (ImportedSource).
     try:
@@ -761,13 +767,6 @@ def _fields_from_optic(
             "beam was centred on the first lens rather than aimed through the stop."
         )
 
-    # Several angles are told apart by colour, as in Zemax; a single one keeps the colour
-    # of its wavelength.
-    angle_colours = {
-        angle: palette.field_colour(number) if len(angles) > 1 else None
-        for number, angle in enumerate(angles)
-    }
-
     def beam(angle_deg: float, wavelength_um: float) -> BeamField:
         return BeamField(
             diameter_mm=diameter_mm,
@@ -775,7 +774,6 @@ def _fields_from_optic(
             vergence_dioptres=vergence,
             offset_mm=0.0,
             wavelength_nm=round(wavelength_um * 1000.0, 3),
-            colour=angle_colours.get(angle_deg),
         )
 
     wavelengths_um = [float(wavelength.value) for wavelength in optic.wavelengths.wavelengths]

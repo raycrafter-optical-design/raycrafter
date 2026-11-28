@@ -44,6 +44,7 @@ import numpy as np
 
 from raycrafter import palette
 from raycrafter.core.analysis import RayPaths, trace_ray_bundles
+from raycrafter.core.field_colours import field_colours
 from raycrafter.core.plot_geometry import field_name, source_caption
 from raycrafter.core.prescription import surface_sag
 from raycrafter.core.state import AXIS_START_Z, OpticalState, PlacedLens
@@ -281,6 +282,7 @@ def build_scene(state: OpticalState) -> Scene:
     plane_radius_mm = max(lens_radius_mm, MINIMUM_PLANE_RADIUS_MM)
     objects = [lens_object(lens) for lens in state.lenses]
 
+    colours = field_colours(state)
     image_reach_mm = 0.0  # how far from the axis the rays meet the image plane
     for field_index, (light, paths) in enumerate(
         zip(state.fields, trace_ray_bundles(state, RAY_RINGS))
@@ -291,7 +293,7 @@ def build_scene(state: OpticalState) -> Scene:
             SceneObject(
                 name=field_name(field_index),
                 kind=RAYS,
-                colour=light.display_colour(),
+                colour=colours[field_index],
                 lines=ray_lines(paths),
             )
         )

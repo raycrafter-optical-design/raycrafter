@@ -74,8 +74,8 @@ class FieldMethods:
         wavelength_nm : float, optional
             Must be positive.
         colour : str, optional
-            A hex colour such as ``"#ff8800"``, or ``"wavelength"`` to go back to the colour
-            of its wavelength.
+            A hex colour such as ``"#ff8800"``, or ``"wavelength"`` for the colour of its
+            wavelength. Setting one switches ``colour_rule`` to "custom".
         height_x_mm, height_y_mm : float, optional
             Where an object point is on the source plane.
         numerical_aperture : float, optional
@@ -134,8 +134,8 @@ class FieldMethods:
         """Add a field, a copy of the selected one, and select it.
 
         Starting from a copy means the new field already suits the bench; pass any of the
-        ``set_field`` properties to change them at once. A new field is drawn in the colour
-        of its wavelength.
+        ``set_field`` properties to change them at once. A new field is coloured by the
+        ``colour_rule``; under "custom" it takes the colour of its wavelength.
 
         Example
         -------
@@ -173,6 +173,32 @@ class FieldMethods:
     def select_field(self, field_index: int) -> None:
         """Choose the field that autofocus and the single-field analyses use by default."""
         self._call("select_field", field_index=int(field_index))
+
+    @property
+    def colour_rule(self) -> str:
+        """How the fields are coloured (see ``set_colour_rule``)."""
+        return str(self._state().colour_rule)
+
+    def set_colour_rule(self, rule: str) -> list[FieldInfo]:
+        """Choose how all the fields are coloured, and return them.
+
+        Parameters
+        ----------
+        rule : str
+            "wavelength" (the default); "angle", by beam angle or object point position;
+            "offset", by beam offset (beams only); or "custom", each field's own colour.
+            Switching to "custom" keeps the colours shown; choosing another rule discards
+            the fields' own colours.
+
+        Example
+        -------
+        >>> bench = Bench()
+        >>> _ = bench.add_field(angle_deg=2.0)
+        >>> [field.colour for field in bench.set_colour_rule("angle")]
+        ['#1c62d6', '#2b9a3e']
+        """
+        self._call("set_colour_rule", rule=str(rule))
+        return self.fields
 
     @property
     def rays_per_field(self) -> int:

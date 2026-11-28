@@ -28,6 +28,7 @@ from raycrafter.core.analysis import (
     airy_radius,
 )
 from raycrafter.core.distortion import DistortionResult, compute_distortion
+from raycrafter.core.field_colours import field_colours
 from raycrafter.core.fields import chief_ray_angle_deg, field_height_mm
 from raycrafter.core.plot_geometry import (
     axis_ranges,
@@ -129,9 +130,9 @@ def draw_ray_diagram(state: OpticalState, fast_trace: FastTrace) -> Figure:
     axes.set_ylim(*y_range)
     axes.axhline(0, color=palette.AXIS_LINE, linewidth=0.9, linestyle="--", zorder=1)
 
-    for paths, beam in zip(fast_trace.paths, state.fields):
+    for paths, field_colour in zip(fast_trace.paths, field_colours(state)):
         for ray_z, ray_y in ray_polylines(paths):
-            axes.plot(ray_z, ray_y, color=beam.display_colour(), linewidth=1.3, zorder=3)
+            axes.plot(ray_z, ray_y, color=field_colour, linewidth=1.3, zorder=3)
 
     # Lenses: a filled glass body between the first and last surface, every surface outlined.
     for lens in state.lenses:
@@ -180,9 +181,10 @@ def draw_spot_diagram(state: OpticalState, fast_trace: FastTrace) -> Figure:
     # The selected field's spot is drawn last, so it lies on top.
     selected_index = fast_trace.selected_field_index
     drawing_order = [index for index in range(len(fast_trace.spots)) if index != selected_index]
+    colours = field_colours(state)
     for index in drawing_order + [selected_index]:
         field_spot = fast_trace.spots[index]
-        colour = state.fields[index].display_colour()
+        colour = colours[index]
         axes.scatter(field_spot.x * 1000.0, field_spot.y * 1000.0, s=9, color=colour, linewidths=0)
 
     airy = airy_radius(fast_trace.spot)

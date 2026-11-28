@@ -2,22 +2,27 @@
 
 import numpy as np
 import pytest
+from PyQt6.QtCore import QPointF, Qt
+from PyQt6.QtTest import QTest
 
+from raycrafter.core.field_colours import field_colours
+from raycrafter.core.state import ColourRule
 from raycrafter.gui.main_window import MainWindow
 from raycrafter.gui.tool_palette import Tool
 from raycrafter.report import build_report_html
 
 
 def test_add_field_tool_shows_the_field_editor_and_light_switch(application):
-    """#70: the field editor takes the bottom-right corner, the Light switch the bar; the
-    switch's list always opens with the current choice at the top."""
+    """#70, #86: the field editor takes the bottom-right corner, with the Light switch at its
+    top; the switch's list always opens with the current choice at the top."""
     window = MainWindow()
     window.show()
     application.processEvents()
     window.tool_palette.tool_actions[Tool.ADD_FIELD].trigger()
     editor = window.field_editor
     assert window.bottom_right.currentWidget() is editor
-    assert window.context_bar.pages.currentWidget() is editor.light_controls
+    assert window.context_bar.pages.currentWidget() is window.context_bar.empty_page.parentWidget()
+    assert editor.light_kind_box.isVisibleTo(editor)
 
     light_box = editor.light_kind_box
     light_box.setCurrentIndex(light_box.findData(True))  # object points
@@ -64,11 +69,10 @@ def test_field_window_adds_edits_and_removes_fields_live(application):
     window.recompute_and_redraw()
     assert len(window.side_view.ray_curves) == len(window.spot_panel.field_scatters) == 2
 
-    # A colour of the user's own; "From wavelength" goes back to the automatic one.
+    # A colour of the user's own switches "Colour by" to "My choice".
     editor.set_colour("#ff00ff")
-    assert window.model.state.selected_field.display_colour() == "#ff00ff"
-    editor.auto_colour_button.click()
-    assert window.model.state.selected_field.colour is None
+    assert field_colours(window.model.state)[1] == "#ff00ff"
+    assert editor.colour_rule_box.currentText() == "My choice"
 
     # Picking the first field in the list fills the form with its values.
     editor.field_list.setCurrentRow(0)
@@ -149,6 +153,135 @@ def test_the_field_editor_sets_the_number_of_rays_per_field(application):
     window.close()
 
 
+# ------------------------------------------------------------- sliders and colours (#86)
+
+
+def editor_of_a_new_window(application) -> tuple:
+    window = MainWindow()
+    window.show()
+    window.tool_palette.tool_actions[Tool.ADD_FIELD].trigger()
+    application.processEvents()
+    return window, window.field_editor
+
+
+def test_dragging_a_field_slider_is_one_drag_and_one_undo_step(application):
+    window, editor = editor_of_a_new_window(application)
+    slider = editor.value_sliders["angle_deg"]
+
+    slider.slider.setSliderDown(True)  # the mouse takes the handle
+    for step in (600, 700, 750):
+        slider.slider.setValue(step)
+        window.recompute_and_redraw()
+        assert window.is_dragging()
+        assert all(fade.isEnabled() for fade in window.slow_plot_fades)  # slow plots wait
+    assert window.model.state.fields[0].angle_deg == pytest.approx(5.0)
+    assert not window.model.history.can_undo
+
+    slider.slider.setSliderDown(False)  # released
+    assert not window.is_dragging() and window.update_timer.isActive()
+    window.recompute_and_redraw()
+    window.undo()
+    assert window.model.state.fields[0].angle_deg == 0.0
+    assert not window.model.history.can_undo
+    window.close()
+
+
+@pytest.mark.parametrize(
+    ("attribute", "slider_ends", "box_ends"),
+    [
+        ("diameter_mm", (0.1, 50.0), (0.1, 200.0)),
+        ("angle_deg", (-10.0, 10.0), (-45.0, 45.0)),
+        ("vergence_dioptres", (-5.0, 5.0), (-50.0, 50.0)),
+        ("offset_mm", (-25.0, 25.0), (-100.0, 100.0)),
+        ("height_y_mm", (-25.0, 25.0), (-100.0, 100.0)),
+        ("numerical_aperture", (0.001, 0.8), (0.001, 0.95)),
+        ("wavelength_nm", (400.0, 1100.0), (300.0, 2000.0)),
+    ],
+)
+def test_each_slider_covers_the_common_values_and_its_box_more(
+    application, attribute, slider_ends, box_ends
+):
+    window, editor = editor_of_a_new_window(application)
+    if attribute in ("height_y_mm", "numerical_aperture"):
+        editor.light_kind_box.setCurrentIndex(editor.light_kind_box.findData(True))
+    slider = editor.value_sliders[attribute]
+    ends = []
+    for step in (0, slider.slider.maximum()):
+        slider.slider.setValue(step)
+        ends.append(getattr(window.model.state.selected_field, attribute))
+    assert ends == pytest.approx(slider_ends)
+    assert (slider.box.minimum(), slider.box.maximum()) == pytest.approx(box_ends)
+    window.close()
+
+
+def test_a_slider_with_zero_in_the_middle_snaps_to_it(application):
+    window, editor = editor_of_a_new_window(application)
+    slider = editor.value_sliders["vergence_dioptres"]
+    slider.slider.setValue(800)
+    slider.slider.setValue(507)  # close to the middle
+    assert window.model.state.selected_field.vergence_dioptres == 0.0
+    assert slider.slider.value() == 500
+    slider.slider.setValue(400)
+    assert window.model.state.selected_field.vergence_dioptres == pytest.approx(-1.0)
+    window.close()
+
+
+def test_colours_follow_the_values_under_a_rule(application):
+    window, editor = editor_of_a_new_window(application)
+    editor.add_button.click()
+    editor.colour_rule_box.setCurrentIndex(editor.colour_rule_box.findData(ColourRule.ANGLE))
+    assert len(set(field_colours(window.model.state))) == 1  # both at the same angle
+
+    editor.value_boxes["angle_deg"].setValue(3.0)
+    colours = field_colours(window.model.state)
+    assert len(set(colours)) == 2
+    window.recompute_and_redraw()
+    assert [curve.opts["pen"].color().name() for curve in window.side_view.ray_curves] == colours
+    window.close()
+
+
+def test_picking_a_hue_changes_one_field_and_keeps_the_others(application):
+    window, editor = editor_of_a_new_window(application)
+    editor.add_button.click()
+    editor.colour_rule_box.setCurrentIndex(editor.colour_rule_box.findData(ColourRule.ANGLE))
+    editor.value_boxes["angle_deg"].setValue(3.0)
+    window.recompute_and_redraw()
+    before = field_colours(window.model.state)
+
+    strip = editor.hue_strip
+    magenta_x = strip.width() * 5.0 / 6.0
+    press = QPointF(magenta_x, strip.height() / 2)
+    QTest.mousePress(strip, Qt.MouseButton.LeftButton, pos=press.toPoint())
+    assert window.is_dragging()
+    QTest.mouseRelease(strip, Qt.MouseButton.LeftButton, pos=press.toPoint())
+    assert not window.is_dragging()
+
+    after = field_colours(window.model.state)
+    assert after[0] == before[0] and after[1] != before[1]
+    red, green, blue = (int(after[1][start : start + 2], 16) for start in (1, 3, 5))
+    assert red > 150 and blue > 150 and green < 40  # magenta
+    assert window.model.state.colour_rule == ColourRule.CUSTOM
+
+    window.recompute_and_redraw()
+    window.undo()
+    assert window.model.state.colour_rule == ColourRule.ANGLE
+    assert field_colours(window.model.state) == before
+    window.close()
+
+
+def test_object_points_are_coloured_by_position_and_have_no_offset_rule(application):
+    window, editor = editor_of_a_new_window(application)
+    box = editor.colour_rule_box
+    assert [box.itemText(row) for row in range(box.count())] == [
+        "Wavelength", "Angle", "Offset", "My choice",
+    ]  # fmt: skip
+    editor.light_kind_box.setCurrentIndex(editor.light_kind_box.findData(True))
+    assert sorted(box.itemText(row) for row in range(box.count())) == [
+        "My choice", "Position", "Wavelength",
+    ]  # fmt: skip
+    window.close()
+
+
 # ------------------------------------------------------------- a finite object (#29)
 
 
@@ -157,14 +290,14 @@ def test_the_field_window_switches_the_design_to_object_points(application):
     window.show()
     window.tool_palette.tool_actions[Tool.ADD_FIELD].trigger()
     editor = window.field_editor
-    assert not editor.form.isRowVisible(editor.value_boxes["numerical_aperture"])
+    assert not editor.form.isRowVisible(editor.value_sliders["numerical_aperture"])
 
     editor.light_kind_box.setCurrentIndex(1)  # "Object points"
     window.recompute_and_redraw()  # completes the switch as one undo step
     state = window.model.state
     assert state.has_finite_object and not state.source_gap_locked
-    assert editor.form.isRowVisible(editor.value_boxes["numerical_aperture"])
-    assert not editor.form.isRowVisible(editor.value_boxes["diameter_mm"])
+    assert editor.form.isRowVisible(editor.value_sliders["numerical_aperture"])
+    assert not editor.form.isRowVisible(editor.value_sliders["diameter_mm"])
 
     editor.value_boxes["height_y_mm"].setValue(2.0)
     assert state.fields[0].height_y_mm == 2.0
