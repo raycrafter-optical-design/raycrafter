@@ -206,7 +206,7 @@ class FieldMethods:
         return self._state().rays_per_field
 
     def set_rays_per_field(self, ray_count: int) -> None:
-        """Draw this many rays across every field: an odd number from 3 to 51.
+        """Draw this many rays across every field: an odd number from 3 to 31.
 
         This changes the ray drawing only (the window's side view and the report's ray
         diagram), not the spot diagram or any analysis.

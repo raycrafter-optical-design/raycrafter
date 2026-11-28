@@ -249,7 +249,7 @@ def edited_project(model, change) -> dict:
         (lambda data: data["lenses"][0].update(type="mirror"), "type 'mirror'"),
         (lambda data: data["fields"].clear(), "no fields"),
         (lambda data: data.update(selected_field=5), "selected_field is 5"),
-        (lambda data: data.update(rays_per_field=4), "odd number from 3 to 51"),
+        (lambda data: data.update(rays_per_field=4), "odd number from 3 to 31"),
         (lambda data: data["lenses"].reverse(), "in order along the axis"),
         (lambda data: data["lenses"][0].update(flipped=1), "true or false"),
         (lambda data: data.update(image_z_mm="far"), "should be a number"),

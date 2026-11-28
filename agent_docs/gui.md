@@ -130,3 +130,9 @@ under 11 ms now (offscreen, M-series Mac; 1x and 2x scale).
 D: Rob asked for aliased rays during interaction and 1.3 px antialiased ones after.
 X: 261128 "Rays 1 px wide; 3-51 drawn per field" (ray width and highlight; the range stands).
 W: keeps the old look at rest; painting stays under 12 ms during changes (12 lenses x 9 flds).
+
+### 261128 At most 31 rays per field; above 50 in total, settled rays are 1 px (#84)
+D: `MAX_RAYS_PER_FIELD` 31. `MAX_SMOOTH_THICK_RAYS` 50 (fields x rays). Rob's choice.
+W: more rays only clutter the drawing. Antialiasing 459 rays at 1.3 px took 0.25-0.8 s per
+repaint, which later repaints (hover) would repeat.
+X: the 3-51 range of 261128 "Rays 1 px wide; 3-51 drawn per field".

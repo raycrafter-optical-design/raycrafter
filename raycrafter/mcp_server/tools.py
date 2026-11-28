@@ -675,7 +675,7 @@ class DesignTools:
         return self.get_design()
 
     def set_rays_per_field(self, ray_count: int) -> dict:
-        """Set how many rays are drawn across every field: an odd number from 3 to 51.
+        """Set how many rays are drawn across every field: an odd number from 3 to 31.
 
         This changes the ray drawing only (the side view and the report's ray diagram),
         not the spot diagram or any analysis. The default is 5.

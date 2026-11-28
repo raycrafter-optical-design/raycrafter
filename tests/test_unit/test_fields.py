@@ -161,7 +161,7 @@ def test_every_wavelength_is_exported_to_zemax(ideal_lens_bench, tmp_path):
 # ------------------------------------------------------------------ rays drawn per field (#84)
 
 
-@pytest.mark.parametrize("ray_count", [3, 5, 51])
+@pytest.mark.parametrize("ray_count", [3, 5, 31])
 def test_each_field_is_drawn_with_the_chosen_number_of_rays(ray_count):
     model = OpticalModel()
     model.add_field()
@@ -178,16 +178,16 @@ def test_each_field_is_drawn_with_the_chosen_number_of_rays(ray_count):
 def test_the_number_of_drawn_rays_does_not_change_the_spot():
     model = OpticalModel()
     default_spot = model.trace_fast().spot
-    model.set_rays_per_field(51)
+    model.set_rays_per_field(31)
     spot = model.trace_fast().spot
     assert spot.rms_radius == pytest.approx(default_spot.rms_radius)
     assert spot.x.size == default_spot.x.size
 
 
-@pytest.mark.parametrize("ray_count", [1, 4, 53, 0, -5, 7.0])
+@pytest.mark.parametrize("ray_count", [1, 4, 33, 0, -5, 7.0])
 def test_a_ray_count_that_is_not_allowed_is_refused(ray_count):
     model = OpticalModel()
-    with pytest.raises(ValueError, match="odd number from 3 to 51"):
+    with pytest.raises(ValueError, match="odd number from 3 to 31"):
         model.set_rays_per_field(ray_count)
     assert model.state.rays_per_field == 5
 

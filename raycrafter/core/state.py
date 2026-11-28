@@ -24,7 +24,7 @@ DEFAULT_WAVELENGTH_NM = 555.0  # green, where the eye is most sensitive
 # odd, so that one of them is the field's central ray.
 DEFAULT_RAYS_PER_FIELD = 5
 MIN_RAYS_PER_FIELD = 3
-MAX_RAYS_PER_FIELD = 51
+MAX_RAYS_PER_FIELD = 31  # more rays only clutter the drawing
 
 
 @dataclass
