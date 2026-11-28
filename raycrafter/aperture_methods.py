@@ -44,8 +44,8 @@ class ApertureMethods:
         Parameters
         ----------
         front_z_mm : float, optional
-            Where it goes: into the free position nearest this z. Without it, just behind the
-            last element.
+            Where it goes: into the free position nearest this z, which unlike a lens may be
+            inside a locked gap or an assembly. Without it, just behind the last element.
         diameter_mm : float, optional
             The diameter it blocks rays outside of (0 is closed). Without it the aperture is
             open: it follows the rays and blocks none.

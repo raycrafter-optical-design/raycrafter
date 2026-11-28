@@ -144,3 +144,34 @@ def test_apertures_appear_in_the_bench_viewer_report_and_3d_scene(application):
     window.show_3d_view()
     application.processEvents()
     window.close()
+
+
+def test_the_tool_places_an_aperture_between_locked_lenses_and_it_slides_there(application):
+    window = MainWindow()
+    window.show()
+    application.processEvents()
+    model, side_view = window.model, window.side_view
+    model.insert_element(model.make_lens("AC254-100-A", front_z=250.0))
+    model.set_gap_locked(0, True)
+    side_view.rebuild_element_graphics()
+    window.recompute_and_redraw()
+    lens_z = [element.z for element in model.state.elements]
+
+    window.tool_palette.tool_actions[Tool.ADD_APERTURE].trigger()
+    side_view.move_ghost(side_view.placement, scene_point_on_axis(side_view, 200.0))
+    assert side_view.placement.fits
+    side_view.on_scene_clicked(FakeClick(scene_point_on_axis(side_view, 200.0)))
+    window.recompute_and_redraw()
+    assert [type(element).__name__ for element in model.state.elements] == [
+        "PlacedLens",
+        "PlacedAperture",
+        "PlacedLens",
+    ]
+    assert model.state.elements[1].z == pytest.approx(200.0, abs=1.0)
+
+    graphics = side_view.element_graphics[1]
+    region_start, region_end = graphics.region.getRegion()
+    graphics.region.setRegion((region_start - 30.0, region_end - 30.0))  # a drag
+    assert model.state.elements[1].z == pytest.approx(170.0, abs=1.0)
+    assert [model.state.elements[0].z, model.state.elements[2].z] == lens_z
+    window.close()

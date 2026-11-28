@@ -15,6 +15,17 @@ At the front of the bench:
   source plane is the object plane, and nothing may stand in front of it.
 
 ``source_plane_problem`` checks these; every edit that could break them calls it.
+
+Locked gaps (see ``gaps``):
+
+- A lens, real or paraxial, cannot be put into a locked gap, as that would split it: unlock
+  the gap first.
+- An aperture has no thickness, so a single one *can* be put into a locked gap, or into the
+  locked gap to the image plane, or inside an assembly. Nothing else moves: the gap becomes
+  two locked gaps with the same total, and the aperture joins the assembly around it.
+  Dragging such an aperture slides it between its neighbours (``gaps.is_held_aperture``,
+  ``moving``), and deleting it leaves the lenses locked and their assembly whole
+  (``delete_element``).
 """
 
 from __future__ import annotations
@@ -25,7 +36,13 @@ import numpy as np
 
 from raycrafter.core import assemblies, gaps
 from raycrafter.core.prescription import prescription_from_zmx_text
-from raycrafter.core.state import AXIS_START_Z, AnyElement, OpticalState, PlacedLens
+from raycrafter.core.state import (
+    AXIS_START_Z,
+    AnyElement,
+    OpticalState,
+    PlacedAperture,
+    PlacedLens,
+)
 from raycrafter.lenscatalog.catalog import CatalogEntry
 
 INITIAL_LENS_Z = 100.0  # mm, front vertex of the first lens
@@ -279,15 +296,27 @@ def append_element(state: OpticalState, new_element: AnyElement) -> None:
     bench).
 
     The element's own z is replaced. The image plane is pushed back if the new element would
-    otherwise end up beyond it.
+    otherwise end up beyond it. An aperture put into a locked image gap goes in front of the
+    image plane, which stays where it is.
 
     Raises
     ------
     ValueError
-        If the gap to the image plane is locked, as the new element would split it.
+        If the new element is a lens and the gap to the image plane is locked, as it would
+        split that gap.
     """
-    refuse_if_image_gap_locked(state, "add an element behind the last one")
     elements = state.elements
+    splits_image_gap = (
+        isinstance(new_element, PlacedAperture) and bool(elements) and state.image_gap_locked
+    )
+    if not splits_image_gap:
+        refuse_if_image_gap_locked(state, "add an element behind the last one")
+    if splits_image_gap:
+        furthest_z = state.image_z - gaps.MIN_IMAGE_GAP_MM
+        new_element.z = min(elements[-1].back_z + LENS_GAP_MM, furthest_z)
+        elements.append(new_element)
+        _split_locked_gap(state, len(elements) - 1)
+        return
     if elements:
         new_element.z = elements[-1].back_z + LENS_GAP_MM
     else:
@@ -305,15 +334,16 @@ def free_front_z(
     requested_front_z: float,
     max_back_z: float = np.inf,
     first_lens_offset_mm: float | None = 0.0,
+    into_locked_gaps: bool = True,
 ) -> float | None:
     """The front z nearest the request at which new elements fit without overlap.
 
     The free stretches of axis are the gaps between the elements on the bench, plus the
     stretch before the first one and after the last one (up to ``max_back_z``), within what
-    ``front_limits`` allows. A locked gap (such as the one inside a Plossl pair) is not
-    free, as a new element would split it; nor is the stretch behind the last element if the
-    gap to the image plane is locked. New elements may touch their neighbours, as dragged
-    ones may.
+    ``front_limits`` allows. For lenses a locked gap (such as the one inside a Plossl pair)
+    is not free, as they would split it; nor is the stretch behind the last element if the
+    gap to the image plane is locked. A single aperture may go into either (see the module
+    docstring). New elements may touch their neighbours, as dragged ones may.
 
     Parameters
     ----------
@@ -328,22 +358,31 @@ def free_front_z(
     first_lens_offset_mm : float or None
         How far behind its front its first lens is (``lens_offset_mm``): 0, the default, for
         a single lens; None if it has no lens.
+    into_locked_gaps : bool
+        False to keep even an aperture out of locked gaps (as when one is dragged along
+        the bench).
 
     Returns
     -------
     float or None
         The nearest allowed front z, or None if it fits nowhere.
     """
-    # Occupied stretches of axis, one per block of elements joined by locked gaps.
-    blocks = gaps.blocks(state)
     elements = state.elements
+    lone_aperture = thickness_mm == 0.0 and first_lens_offset_mm is None
+    may_split = into_locked_gaps and lone_aperture
+    # Occupied stretches of axis: one per element for what may go between locked ones, and
+    # otherwise one per block of elements joined by locked gaps.
+    blocks = [[index] for index in range(len(elements))] if may_split else gaps.blocks(state)
     occupied = [(elements[members[0]].z, elements[members[-1]].back_z) for members in blocks]
 
     gap_starts = [-np.inf] + [back for _front, back in occupied]
     gap_ends = [block_front for block_front, _back in occupied] + [max_back_z]
     elements_in_front = [0] + [members[-1] + 1 for members in blocks]
     if elements and state.image_gap_locked:
-        gap_starts, gap_ends = gap_starts[:-1], gap_ends[:-1]
+        if may_split:  # but the image plane stays where it is
+            gap_ends[-1] = min(max_back_z, state.image_z - gaps.MIN_IMAGE_GAP_MM)
+        else:
+            gap_starts, gap_ends = gap_starts[:-1], gap_ends[:-1]
 
     # In each gap that is long enough, the closest position to the request; then the closest
     # of those.
@@ -381,10 +420,11 @@ def insert_elements(
     Raises
     ------
     ValueError
-        If they would land in a locked gap, overlap what is on the bench or break the rules
-        for the front of the bench; nothing is changed then.
+        If lenses would land in a locked gap, or the elements would overlap what is on the
+        bench or break the rules for the front of the bench; nothing is changed then.
     """
     elements = state.elements
+    lone_aperture = len(new_elements) == 1 and isinstance(new_elements[0], PlacedAperture)
     new_index = sum(1 for element in elements if element.z < new_elements[0].z)
     if new_index == 0 and new_elements[0].z < FIRST_ELEMENT_MIN_Z - Z_TOLERANCE_MM:
         raise ValueError(
@@ -392,10 +432,15 @@ def insert_elements(
             "of the axis"
         )
     if new_index == len(elements):
-        if elements:
+        if elements and not lone_aperture:
             refuse_if_image_gap_locked(state, "add an element behind the last one")
-    elif new_index > 0 and elements[new_index - 1].locked_to_next:
-        raise ValueError("That gap is locked: unlock it to put an element in it")
+        furthest_z = state.image_z - gaps.MIN_IMAGE_GAP_MM
+        if elements and state.image_gap_locked and new_elements[0].z > furthest_z:
+            raise ValueError(
+                "The gap to the image plane is locked: the aperture must go in front of it"
+            )
+    elif new_index > 0 and elements[new_index - 1].locked_to_next and not lone_aperture:
+        raise ValueError("That gap is locked: unlock it to put a lens in it")
     # Allow for rounding, as an element may be placed exactly touching its neighbours.
     previous_back_z = elements[new_index - 1].back_z if new_index > 0 else -np.inf
     next_front_z = elements[new_index].z if new_index < len(elements) else np.inf
@@ -417,6 +462,8 @@ def insert_elements(
     new_indices = list(range(new_index, new_index + len(new_elements)))
     if len(new_elements) > 1:
         assemblies.make_assembly(state, new_indices[0], new_indices[-1], assembly_name)
+    elif lone_aperture:
+        _split_locked_gap(state, new_index)
 
     minimum_image_z = state.last_back_z() + gaps.MIN_IMAGE_GAP_MM
     if state.image_z < minimum_image_z:
@@ -425,21 +472,55 @@ def insert_elements(
     return new_indices
 
 
-def delete_element(state: OpticalState, element_index: int) -> None:
-    """Remove one element, and the locks on the gaps either side of it.
-
-    Its assembly, if any, is dissolved; the other gaps inside it stay locked. The gap from
-    the source plane is the exception: if it is locked, the source plane keeps the same
-    distance in front of whichever lens is now first (but never goes behind an element in
-    front of an object plane).
-    """
-    assemblies.split_assembly(state, element_index, unlock=False)
-    gap_from_source_mm = source_gap_mm(state)
+def _split_locked_gap(state: OpticalState, element_index: int) -> None:
+    """An aperture just put on the bench: if it landed in a locked gap, lock it to both
+    sides, and make it part of the assembly around it."""
     elements = state.elements
+    is_last = element_index == len(elements) - 1
+    if element_index == 0:
+        return
+    in_front, aperture = elements[element_index - 1], elements[element_index]
+    if not (in_front.locked_to_next or (is_last and state.image_gap_locked)):
+        return
+    in_front.locked_to_next = True
+    # Behind the last element it is the image gap's lock that holds, not the element's.
+    aperture.locked_to_next = not is_last
+    if not is_last and in_front.assembly_id == elements[element_index + 1].assembly_id:
+        aperture.assembly_id = in_front.assembly_id
+
+
+def delete_element(state: OpticalState, element_index: int) -> None:
+    """Remove one element.
+
+    Removing a lens unlocks the gaps either side of it and dissolves its assembly (the other
+    gaps inside that stay locked). Removing an aperture, which has no thickness, leaves the
+    elements either side locked together if both its gaps were locked, and its assembly
+    stays while two elements of it remain.
+
+    The gap from the source plane is the exception: if it is locked, the source plane keeps
+    the same distance in front of whichever lens is now first (but never goes behind an
+    element in front of an object plane).
+    """
+    elements = state.elements
+    element = elements[element_index]
+    is_last = element_index == len(elements) - 1
+    stays_locked = False  # whether what was either side of it is now joined by a locked gap
+    if isinstance(element, PlacedAperture):
+        locked_behind = state.image_gap_locked if is_last else element.locked_to_next
+        stays_locked = (
+            element_index > 0 and elements[element_index - 1].locked_to_next and locked_behind
+        )
+        shared_by = [other for other in elements if other.assembly_id == element.assembly_id]
+        if element.assembly_id is not None and len(shared_by) <= 2:
+            assemblies.split_assembly(state, element_index, unlock=False)
+    else:
+        assemblies.split_assembly(state, element_index, unlock=False)
+
+    gap_from_source_mm = source_gap_mm(state)
     if element_index > 0:
-        elements[element_index - 1].locked_to_next = False
-    if element_index == len(elements) - 1:
-        state.image_gap_locked = False
+        elements[element_index - 1].locked_to_next = stays_locked and not is_last
+    if is_last:
+        state.image_gap_locked = stays_locked
     del elements[element_index]
     keep_source_gap(state, gap_from_source_mm)
     state.source_z = max(AXIS_START_Z, min(state.source_z, highest_source_z(state)))

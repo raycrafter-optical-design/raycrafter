@@ -22,7 +22,7 @@ from dataclasses import dataclass
 import numpy as np
 
 from raycrafter.core.prescription import surface_sag
-from raycrafter.core.state import AnyElement, OpticalState, PlacedLens
+from raycrafter.core.state import AnyElement, OpticalState, PlacedAperture, PlacedLens
 
 MIN_IMAGE_GAP_MM = 1.0  # the image plane stays at least this far behind the last lens
 SURFACE_SAMPLE_COUNT = 200  # heights at which two facing surfaces are compared
@@ -155,6 +155,28 @@ def blocks(state: OpticalState) -> list[list[int]]:
         found.append(members)
         element_index = members[-1] + 1
     return found
+
+
+def is_held_aperture(state: OpticalState, element_index: int) -> bool:
+    """True for an aperture with a locked gap on both sides, among lenses.
+
+    An aperture has no thickness, so unlike a lens it may stand inside a locked gap, which
+    it splits into two locked ones (see ``placement``). It can then slide between its
+    neighbours, or be deleted, and the lenses stay as they were. The gap to the image plane
+    counts as the gap behind the last element. An aperture in a group of apertures alone,
+    joined to nothing else, is not held: such a group moves as one.
+    """
+    _check_element_index(state, element_index)
+    elements = state.elements
+    element = elements[element_index]
+    if not isinstance(element, PlacedAperture):
+        return False
+    is_last = element_index == len(elements) - 1
+    locked_in_front = element_index > 0 and elements[element_index - 1].locked_to_next
+    locked_behind = state.image_gap_locked if is_last else element.locked_to_next
+    members = block_indices(state, element_index)
+    among_lenses = any(isinstance(elements[index], PlacedLens) for index in members)
+    return locked_in_front and locked_behind and among_lenses
 
 
 def set_gap_locked(state: OpticalState, element_index: int, locked: bool) -> None:

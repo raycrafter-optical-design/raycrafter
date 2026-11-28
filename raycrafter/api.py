@@ -601,7 +601,8 @@ class Bench(
         return self.elements[int(element_index)]
 
     def delete_element(self, element_index: int) -> None:
-        """Take a lens off the bench. Its assembly, if any, is dissolved.
+        """Take a lens or aperture off the bench. A lens's assembly, if any, is dissolved;
+        removing an aperture leaves the lenses around it locked and assembled as they were.
 
         Example
         -------

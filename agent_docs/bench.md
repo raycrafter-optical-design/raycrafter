@@ -5,7 +5,7 @@
 `c.stop` `c.moving` `c.gaps` `c.assemblies` `c.plossl` `c.replacement` `c.gap_optimisation` `c.history` `c.examples`.
 Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane` `test_assemblies`
 `test_plossl` `test_lens_replacement` `test_gap_optimisation` `test_undo` `test_unsaved_changes`
-`test_apertures` `test_detector` `test_stop`; gui `test_placing` `test_gaps` `test_assemblies` `test_undo`
+`test_apertures` `test_aperture_in_locked_gap` `test_detector` `test_stop`; gui `test_placing` `test_gaps` `test_assemblies` `test_undo`
 `test_apertures` `test_detector`.
 
 ## Map
@@ -29,6 +29,7 @@ Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane
 - `c.moving`: `move_element` (drag an element with its block; swap neighbouring blocks; loose
   apertures).
 - `c.gaps`: `AirGap`, `air_gaps`, `set_gap`, `set_gap_locked`, `block_indices`/`blocks`,
+  `is_held_aperture`,
   `minimum_gap_mm` (uses surface sag), `MIN_IMAGE_GAP_MM`.
 - `c.assemblies`: make/split/flip asm; `flip_lens`.
 - `c.plossl`: `make_plossl` (from one lens), `face_as_plossl`, `replace_plossl_pair`.
@@ -67,6 +68,11 @@ Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane
 - A block of apertures alone is "loose": lenses never swap with or push it (`c.moving`).
 - Elements never overlap. A lens block dragged past the centre of a neighbouring block -> swap.
 - Locked gaps join lenses into a block that moves as one; asm inner gaps are always locked.
+- Locked gaps and thickness: a lens, real or paraxial, never goes into a locked gap without
+  unlocking it. An aperture (no thickness) may: it splits the gap into two locked ones and joins
+  the asm; nothing else moves. Such a held aperture slides between its neighbours when dragged,
+  and deleting it leaves them locked and the asm whole. A drag never captures a loose aperture
+  into a locked gap.
 - SP never behind the first lens. SP gap locked at 0 mm by default, so SP follows the first lens.
 - Locked IP gap: IP moves with the last lens; refuses autofocus, "Lock focus", new lenses behind.
 - Edits are refused, never silently adjusted (typed gaps, Plossl overlap, replacement overlap).
@@ -160,3 +166,8 @@ W: objectives with 15 mm focal length or less need an object closer than 20 mm.
 D: an open aperture takes its present size as it becomes the stop, and cannot be opened while
 it is. Replacing the stop lens passes the role to what takes its place. Rob agreed.
 W: a stop needs a size of its own, as the rays follow it; a replacement keeps the design's stop.
+
+### 261128 Apertures may stand in a locked gap or inside an assembly
+D: a zero-thickness aperture may be put into a locked gap, slides within it and leaves it locked
+when deleted. Real and paraxial lenses still need the gap unlocked. Rob's rule.
+W: it changes no lens spacing; needed for a stop at the intermediate focus of a fixed relay.

@@ -455,8 +455,10 @@ class DesignTools(DetectorTools, StopTools):
         With no ``diameter_mm`` it is open: it follows the rays and blocks none. With one
         (0 is totally closed) it blocks the rays outside that diameter. With no
         ``front_z_mm`` it goes just after the last element; otherwise into the free position
-        nearest that z. The result includes ``new_element_index``. With beams, an aperture
-        may stand in front of the source plane; with object points it may not.
+        nearest that z. Unlike a lens, it may go into a locked gap or inside an assembly,
+        which does not move anything else. The result includes ``new_element_index``. With
+        beams, an aperture may stand in front of the source plane; with object points it may
+        not.
         """
         if front_z_mm is None:
             self.model.add_aperture(diameter_mm)
@@ -479,8 +481,10 @@ class DesignTools(DetectorTools, StopTools):
 
         A lens stops at its neighbours; carried past the middle of a neighbouring lens it
         changes places with it, and it passes apertures, which stay where they are. An
-        aperture on its own goes to the free place nearest ``front_z_mm``. The result
-        includes ``moved_element_index``, the element's index afterwards.
+        aperture on its own goes to the free place nearest ``front_z_mm``. An aperture with
+        a locked gap on both sides among lenses (e.g. inside an assembly) slides between its
+        neighbours, which stay. The result includes ``moved_element_index``, the element's
+        index afterwards.
         """
         self._check_element_index(element_index)
         new_order = self.model.move_element(element_index, front_z_mm)
@@ -519,7 +523,11 @@ class DesignTools(DetectorTools, StopTools):
         return self.get_design()
 
     def delete_element(self, element_index: int) -> dict:
-        """Remove a lens or aperture. Its assembly, if any, is dissolved."""
+        """Remove a lens or aperture.
+
+        A lens's assembly, if any, is dissolved. Removing an aperture leaves the lenses as
+        locked, and as assembled, as they were around it.
+        """
         self._check_element_index(element_index)
         self.model.delete_element(element_index)
         return self.get_design()
