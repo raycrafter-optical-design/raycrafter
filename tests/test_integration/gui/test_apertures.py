@@ -11,15 +11,13 @@ from .helpers import FakeClick, element_menu_action, scene_point_on_axis
 
 
 def window_with_a_placed_aperture(application, z_mm: float = 60.0) -> MainWindow:
-    """A window on whose bench an aperture was placed with the tool, then selected with V."""
+    """A window on whose bench an aperture was placed with the tool, which selects it."""
     window = MainWindow()
     window.show()
     application.processEvents()
     window.tool_palette.tool_actions[Tool.ADD_APERTURE].trigger()
     side_view = window.side_view
     side_view.on_scene_clicked(FakeClick(scene_point_on_axis(side_view, z_mm)))
-    window.recompute_and_redraw()
-    window.tool_palette.tool_actions[Tool.MOVE].trigger()
     window.recompute_and_redraw()
     return window
 
@@ -30,7 +28,7 @@ def aperture_of(window: MainWindow) -> PlacedAperture:
     return element
 
 
-def test_the_aperture_tool_places_open_apertures_until_another_tool_is_chosen(application):
+def test_the_aperture_tool_places_one_open_aperture_and_selects_it(application):
     window = MainWindow()
     window.show()
     application.processEvents()
@@ -38,14 +36,15 @@ def test_the_aperture_tool_places_open_apertures_until_another_tool_is_chosen(ap
     window.tool_palette.tool_actions[Tool.ADD_APERTURE].trigger()
     assert side_view.placement is not None
     side_view.on_scene_clicked(FakeClick(scene_point_on_axis(side_view, 60.0)))
-    assert side_view.placement is not None  # the tool stays on
-    side_view.on_scene_clicked(FakeClick(scene_point_on_axis(side_view, 200.0)))
-    apertures = [e for e in window.model.state.elements if isinstance(e, PlacedAperture)]
-    assert [aperture.z for aperture in apertures] == pytest.approx([60.0, 200.0], abs=1.0)
-    assert all(aperture.is_open for aperture in apertures)
-    assert window.model.state.source_z == 100.0  # still at the first lens
-    window.tools.escape()
     assert side_view.placement is None
+    assert window.tool_palette.current_tool() == Tool.MOVE
+    apertures = [e for e in window.model.state.elements if isinstance(e, PlacedAperture)]
+    assert [aperture.z for aperture in apertures] == pytest.approx([60.0], abs=1.0)
+    assert apertures[0].is_open
+    assert window.model.state.source_z == 100.0  # still at the first lens
+    bar = window.context_bar  # its diameter can be set straight away
+    assert side_view.selected_index == 0
+    assert bar.pages.currentWidget() is bar.aperture_page.parentWidget()
     window.close()
 
 

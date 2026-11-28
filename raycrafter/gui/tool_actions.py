@@ -8,7 +8,8 @@ Choosing a tool shows its settings in the context bar and starts it:
 - Add paraxial lens: a ghost of a paraxial lens of the focal length and diameter in the
   context bar follows the pointer; each click places one. Changing them changes the ghost.
   These values for the next lens are kept apart from those of a selected lens.
-- Add user part: the same, for the part chosen in the context bar's drop-down.
+- Add user part: a ghost of the part chosen in the context bar's drop-down follows the
+  pointer; a click places it.
 - Add aperture: the same, for an open aperture. While an aperture is selected with Move, the
   context bar shows its diameter slider.
 - Add detector: the context bar shows the shape and size of the detector to be placed, and
@@ -17,7 +18,7 @@ Choosing a tool shows its settings in the context bar and starts it:
   a detector on the bench already, the tool starts from that one, and moves it.
 - Add catalogue lens: the lens browser takes the place of the bottom-right plots and its
   filters fill the context bar (``raycrafter.gui.lens_browser``). The lens chosen in it
-  follows the pointer; each click places one.
+  follows the pointer; a click places it.
 - Add field: the field editor takes the place of the bottom-right plots. The rays of the
   field selected in its list are drawn thick on the bench.
 
@@ -25,9 +26,12 @@ The lens menu's "Replace with same f…" and "Swap lens…" use the lens browser
 (``start_replacement``): it shows the lenses that could take the place of one on the bench,
 with Replace and Cancel buttons.
 
-The add tools that place things stay active: after each placement a new ghost follows the
-pointer. Escape, a right click, V or choosing another tool ends them. Going back to Move
-selects the lens just placed, so its settings can be changed at once.
+After placing a catalogue lens, a user part or an aperture, the tool goes back to Move with
+what was placed selected: a second ghost appearing beside it looked like a mistake, and two
+of the same are rarely wanted. The paraxial lens tool stays active, a new ghost following
+the pointer, so several can be placed in a row, until Escape, a right click, V or another
+tool ends it. Going back to Move selects what was placed last, so its settings can be changed
+at once.
 """
 
 from __future__ import annotations
@@ -350,17 +354,12 @@ class ToolActions:
             self.restarting_placement = False
 
     def on_placement_finished(self, placed: bool) -> None:
-        """After a click, a sticky tool places again; a cancel goes back to Move."""
+        """After a click, the paraxial lens tool places again; every other tool, and a
+        cancel, goes back to Move."""
         if self.restarting_placement:
             return
         self.window.statusBar().clearMessage()
-        if not placed:
-            self.choose_tool(Tool.MOVE)
-        elif self.tool == Tool.ADD_PARAXIAL_LENS:
+        if placed and self.tool == Tool.ADD_PARAXIAL_LENS:
             self.start_paraxial_lens_placement()
-        elif self.tool == Tool.ADD_USER_PART:
-            self.start_user_part_placement()
-        elif self.tool == Tool.ADD_APERTURE:
-            self.start_aperture_placement()
-        elif self.tool == Tool.ADD_CATALOGUE_LENS:
-            self.on_catalogue_lens_chosen(self.window.lens_browser.selected_part_number())
+        else:
+            self.choose_tool(Tool.MOVE)  # which selects what was just placed

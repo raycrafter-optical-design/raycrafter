@@ -36,8 +36,8 @@ def test_window_adds_pairs_and_deletes_lenses(application):
 
 
 def test_add_catalogue_lens_tool_places_the_lens_chosen_in_the_browser(application):
-    """#70: the browser takes the bottom-right corner; the chosen lens is placed, again and
-    again, until Escape brings back the plots."""
+    """#70: the browser takes the bottom-right corner. Once the chosen lens is placed, the
+    tool goes back to Move with it selected: no second ghost appears beside it."""
     window = MainWindow()
     window.show()
     application.processEvents()
@@ -52,12 +52,15 @@ def test_add_catalogue_lens_tool_places_the_lens_chosen_in_the_browser(applicati
     assert side_view.placement is not None
     part_number = side_view.placement.elements[0].part_number
     side_view.on_scene_clicked(FakeClick(scene_point_on_axis(side_view, 30.0)))
-    assert side_view.placement is not None  # the tool stays on
-    assert [lens.part_number for lens in window.model.state.elements].count(part_number) == 1
-
-    window.tools.escape()
+    assert side_view.placement is None
+    assert window.tool_palette.current_tool() == Tool.MOVE
     assert window.bottom_right.currentWidget() is window.field_tabs
+    assert [lens.part_number for lens in window.model.state.elements].count(part_number) == 1
     assert window.model.state.elements[side_view.selected_index].part_number == part_number
+
+    # Choosing the tool again offers the same lens, for the rare case of wanting another.
+    window.tool_palette.tool_actions[Tool.ADD_CATALOGUE_LENS].trigger()
+    assert side_view.placement.elements[0].part_number == part_number
     window.close()
 
 
@@ -123,8 +126,8 @@ def test_placing_hovering_and_dragging_a_paraxial_lens(application):
     window.close()
 
 
-def test_add_tools_stay_on_until_escape_or_another_tool(application):
-    """#70: an add tool places lens after lens; Escape or V goes back to Move."""
+def test_the_paraxial_lens_tool_stays_on_until_escape_or_another_tool(application):
+    """#70: it places lens after lens; Escape or V goes back to Move."""
     window = MainWindow()
     window.show()
     application.processEvents()

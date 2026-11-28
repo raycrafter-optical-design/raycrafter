@@ -136,6 +136,19 @@ def test_the_mtf_allows_for_the_source_gap(bench):
 def test_a_typed_source_gap_cannot_put_the_lens_too_near_the_axis_start(bench):
     bench.set_source_gap_locked(False)
     bench.set_source_z(0.0)
-    with pytest.raises(ValueError, match="at least 20"):
-        bench.set_source_gap(5.0)
+    with pytest.raises(ValueError, match="at least 1 mm"):
+        bench.set_source_gap(0.5)
     assert bench.state.elements[0].z == 100.0
+
+
+def test_a_lens_can_stand_1_mm_in_front_of_the_start_of_the_axis(bench):
+    """A short focal length lens, such as an objective, needs an object close to it."""
+    assert FIRST_ELEMENT_MIN_Z == 1.0
+    bench.set_finite_object(True)
+    bench.set_source_gap_locked(False)
+    bench.set_source_z(0.0)
+    bench.move_element(0, 1.0)
+    assert bench.state.elements[0].z == pytest.approx(1.0)
+    bench.move_element(0, 0.25)  # nearer than allowed: it stops at the limit
+    assert bench.state.elements[0].z == pytest.approx(1.0)
+    assert bench.trace_fast().spot.has_light

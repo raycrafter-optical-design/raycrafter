@@ -55,9 +55,8 @@ def test_locked_lenses_become_an_assembly_that_flips_saves_and_is_placed_again(
     placement = window.side_view.placement
     assert placement is not None and placement.name == "Pair" and len(placement.ghosts) == 2
     window.side_view.on_scene_clicked(FakeClick(scene_point_on_axis(window.side_view, 40.0)))
-    assert window.side_view.placement.name == "Pair"  # the tool stays on: another one follows
-    window.tools.escape()
-    assert window.side_view.placement is None
+    assert window.side_view.placement is None  # no second copy follows
+    assert window.tool_palette.current_tool() == Tool.MOVE
     assert len(window.model.state.elements) == 4
     assert window.model.assembly_name(0) == "Pair" and window.model.assembly_name(1) == "Pair"
     assert len(window.side_view.element_graphics) == 4

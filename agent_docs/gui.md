@@ -76,6 +76,8 @@ report_3d, window, apertures, detector). A new GUI test goes in its area's file.
   edit's `ValueError` in the status bar for `STATUS_MESSAGE_MS`.
 
 ## Rules and pitfalls
+- Add tools return to Move after placing (`ToolActions.on_placement_finished`); only the
+  paraxial lens tool stays active.
 - MW holds no optical state beyond what it draws; all edits go through OM.
 - Measure anything added to the fast path (SV timings). Must stay smooth on Rob's slow Windows PC.
   The SV "draw" time leaves out Qt's painting: time `side_view.grab()` for that.
@@ -159,3 +161,10 @@ X: the 3-51 range of 261128 "Rays 1 px wide; 3-51 drawn per field".
 D: `MAX_ALWAYS_SMOOTH_RAYS` 15 (fields x rays), during changes too. Rob's choice.
 W: no change of look in simple designs; a frame stays near 25 ms in a 2500 px window at 2x (M-series
 Mac, offscreen; slow Windows PC not measured). Counted in total: paint time follows it, not rays/fld.
+
+### 261128 A catalogue lens is placed once, then back to Move
+D: after placing a catalogue lens the tool goes back to Move with it selected; the paraxial
+lens tool stays active. Rob's choice.
+W: the next ghost, snapped beside the new lens, looked like a second lens placed by mistake.
+Keeping the browser open with no ghost rejected.
+X: #70's add tools staying active until another tool.

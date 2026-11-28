@@ -148,3 +148,7 @@ D: one at most, on the IP, centred, round or rectangular. It reports, per fld, t
 light launched that lands on it, shown in its own Detector tab.
 W: Rob's choices. A separate part elsewhere on the axis rejected (blocking rules, rays at a
 second plane; other planes may come with #96). Off-axis offsets not wanted.
+
+### 261128 Elements may come within 1 mm of the start of the axis
+D: `FIRST_ELEMENT_MIN_Z` 20 -> 1 mm. Rob's choice.
+W: objectives with 15 mm focal length or less need an object closer than 20 mm.

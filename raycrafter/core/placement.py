@@ -31,7 +31,9 @@ from raycrafter.lenscatalog.catalog import CatalogEntry
 INITIAL_LENS_Z = 100.0  # mm, front vertex of the first lens
 LENS_GAP_MM = 10.0  # air gap left between a new lens and its left neighbour
 IMAGE_CLEARANCE_MM = 50.0  # a new lens pushes the image plane at least this far behind it
-FIRST_ELEMENT_MIN_Z = AXIS_START_Z + 20.0  # nothing can be dragged closer to the axis start
+# Nothing can be placed or dragged closer to the start of the axis than this. It is small, so
+# that a short focal length lens (e.g. an objective) can stand close to an object there.
+FIRST_ELEMENT_MIN_Z = AXIS_START_Z + 1.0
 PARAXIAL_SEMI_APERTURE_MM = 25.4  # paraxial lenses are by default the size of a 2-inch optic
 Z_TOLERANCE_MM = 1e-9  # positions may differ by rounding
 

@@ -130,7 +130,7 @@ def test_a_locked_source_gap_keeps_its_length():
     [
         ((("LA1050", 85.0), ("AC254-050-A", 100.0)), 1),  # too close in front
         ((("AC254-050-A", 100.0), ("LA1050", 112.0)), 0),  # too close behind
-        ((("AC254-050-A", 21.0),), 0),  # at the start of the bench
+        ((("AC254-050-A", 2.0),), 0),  # at the start of the bench
     ],
 )
 def test_a_pair_that_does_not_fit_is_refused_and_nothing_changes(placements, element_index):
