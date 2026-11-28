@@ -80,13 +80,15 @@ GHOST_Z_VALUE = 80  # the ghost is drawn above the lenses on the bench
 # Qt paints antialiased lines of any width but 1 px far more slowly (tens of times, for
 # many rays), and rays are repainted on every drag event. So rays are drawn without
 # antialiasing while the design is changing, and antialiased once it has settled (see
-# ``SideView.set_rays_settled``). With more rays than MAX_SMOOTH_THICK_RAYS even that one
-# repaint (and each later one, e.g. as the pointer moves over a lens) would stall the
-# window, so then settled rays are 1 px wide, and highlighted ones stay without
-# antialiasing.
+# ``SideView.set_rays_settled``). With up to MAX_ALWAYS_SMOOTH_RAYS the cost is small, so
+# they are always antialiased and do not change their look. With more than
+# MAX_SMOOTH_THICK_RAYS even the settled repaint (and each later one, e.g. as the pointer
+# moves over a lens) would stall the window, so then settled rays are 1 px wide, and
+# highlighted ones stay without antialiasing.
 RAY_WIDTH_PX = 1.3
 HIGHLIGHTED_RAY_WIDTH_PX = 3.0  # the rays of the field selected in the bench viewer
 THIN_RAY_WIDTH_PX = 1.0  # settled rays when there are too many to antialias when thicker
+MAX_ALWAYS_SMOOTH_RAYS = 15  # in total, over all fields
 MAX_SMOOTH_THICK_RAYS = 50  # in total, over all fields
 
 
@@ -329,8 +331,10 @@ class SideView(pg.PlotWidget):
         RAY_WIDTH_PX)."""
         state = self.model.state
         bold_index = state.selected_field_index if self.selected_field_in_bold else None
-        smooth = self.rays_settled and self.placement is None
-        too_many_to_thicken = len(state.fields) * state.rays_per_field > MAX_SMOOTH_THICK_RAYS
+        ray_total = len(state.fields) * state.rays_per_field
+        settled = self.rays_settled and self.placement is None
+        smooth = settled or ray_total <= MAX_ALWAYS_SMOOTH_RAYS
+        too_many_to_thicken = ray_total > MAX_SMOOTH_THICK_RAYS
         colours = field_colours(state)
         for index, (colour, curve) in enumerate(zip(colours, self.ray_curves)):
             highlighted = index in (self.highlighted_field_index, bold_index)
@@ -346,8 +350,8 @@ class SideView(pg.PlotWidget):
             curve.setZValue(1 if highlighted else 0)
 
     def set_rays_settled(self, settled: bool) -> None:
-        """Draw the rays quickly while the design is changing (False), or smoothly once it
-        has settled (True)."""
+        """Note whether the design is changing (False), when many rays are drawn quickly, or
+        has settled (True), when they are drawn smoothly (see RAY_WIDTH_PX)."""
         if settled != self.rays_settled:
             self.rays_settled = settled
             self.restyle_ray_curves()

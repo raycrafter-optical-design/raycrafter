@@ -9,6 +9,7 @@ from raycrafter.gui.analysis_panels import MtfPanel
 from raycrafter.gui.main_window import MainWindow
 from raycrafter.gui.side_view import (
     HIGHLIGHTED_RAY_WIDTH_PX,
+    MAX_ALWAYS_SMOOTH_RAYS,
     MAX_SMOOTH_THICK_RAYS,
     RAY_WIDTH_PX,
     THIN_RAY_WIDTH_PX,
@@ -141,8 +142,25 @@ def ray_styles(window) -> list[tuple[bool, float]]:
     ]
 
 
-def test_rays_are_drawn_quickly_during_a_change_and_smoothly_afterwards(application):
+def window_with_many_rays() -> MainWindow:
+    """A window whose one field has too many rays to be antialiased during a change."""
     window = MainWindow()
+    window.model.set_rays_per_field(MAX_ALWAYS_SMOOTH_RAYS + 2)
+    return window
+
+
+def test_a_few_rays_are_always_drawn_smoothly(application):
+    window = MainWindow()
+    window.model.set_rays_per_field(MAX_ALWAYS_SMOOTH_RAYS)
+    window.recompute_and_redraw()  # a change, not yet settled
+    assert ray_styles(window) == [(True, RAY_WIDTH_PX)]
+    window.start_lens_placement([window.model.make_paraxial_lens(50.0)])
+    assert ray_styles(window) == [(True, RAY_WIDTH_PX)]
+    window.close()
+
+
+def test_rays_are_drawn_quickly_during_a_change_and_smoothly_afterwards(application):
+    window = window_with_many_rays()
     window.recompute_and_redraw()
     assert ray_styles(window) == [(False, RAY_WIDTH_PX)]
     window.update_slow_plots()  # changes have settled
@@ -161,7 +179,7 @@ def test_rays_are_drawn_quickly_during_a_change_and_smoothly_afterwards(applicat
 
 
 def test_rays_are_drawn_quickly_while_a_lens_is_being_placed(application):
-    window = MainWindow()
+    window = window_with_many_rays()
     window.recompute_and_redraw()
     window.update_slow_plots()
     window.start_lens_placement([window.model.make_paraxial_lens(50.0)])

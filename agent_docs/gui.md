@@ -62,8 +62,8 @@ side_view, files, undo, report_3d, window). A new GUI test goes in its area's fi
 - Measure anything added to the fast path (SV timings). Must stay smooth on Rob's slow Windows PC.
   The SV "draw" time leaves out Qt's painting: time `side_view.grab()` for that.
 - Antialiased lines wider than 1 px paint tens of times slower. Many or often redrawn lines are
-  1 px, or have antialiasing off (`curve.opts["antialias"]`). SV rays: aliased until
-  `SideView.set_rays_settled(True)` (slow path); see `RAY_WIDTH_PX` for the rule.
+  1 px, or have antialiasing off (`curve.opts["antialias"]`). SV rays: above 15 in total,
+  aliased until `SideView.set_rays_settled(True)` (slow path); see `RAY_WIDTH_PX` for the rule.
 - SV refits its axes only when nothing is held, so they never move under the mouse.
 - A new draggable control: give it `is_dragging` and `drag_finished`, add it to
   `MW.is_dragging`, and request an update on release.
@@ -136,3 +136,8 @@ D: `MAX_RAYS_PER_FIELD` 31. `MAX_SMOOTH_THICK_RAYS` 50 (fields x rays). Rob's ch
 W: more rays only clutter the drawing. Antialiasing 459 rays at 1.3 px took 0.25-0.8 s per
 repaint, which later repaints (hover) would repeat.
 X: the 3-51 range of 261128 "Rays 1 px wide; 3-51 drawn per field".
+
+### 261128 Up to 15 rays are always antialiased (#84)
+D: `MAX_ALWAYS_SMOOTH_RAYS` 15 (fields x rays), during changes too. Rob's choice.
+W: no change of look in simple designs; a frame stays near 25 ms in a 2500 px window at 2x (M-series
+Mac, offscreen; slow Windows PC not measured). Counted in total: paint time follows it, not rays/fld.
