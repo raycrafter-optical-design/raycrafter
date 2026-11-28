@@ -196,7 +196,7 @@ def test_collimating_from_the_gap_menu(application, monkeypatch):
     model = window.model
     model.delete_element(0)
     for focal_length_mm, front_z in ((100.0, 100.0), (50.0, 180.0)):
-        model.insert_lens(model.make_paraxial_lens(focal_length_mm, front_z))
+        model.insert_element(model.make_paraxial_lens(focal_length_mm, front_z))
     model.state.image_z = 400.0
     window.show_new_design()
 
@@ -235,7 +235,7 @@ def test_collimating_after_an_element_from_the_gap_menu(application, monkeypatch
     model = window.model
     model.delete_element(0)
     for focal_length_mm, front_z in ((100.0, 100.0), (50.0, 180.0), (80.0, 400.0)):
-        model.insert_lens(model.make_paraxial_lens(focal_length_mm, front_z))
+        model.insert_element(model.make_paraxial_lens(focal_length_mm, front_z))
     model.state.image_z = 500.0
     window.show_new_design()
 
@@ -268,7 +268,7 @@ def test_the_gap_dialog_suggests_flipping_a_lens(application, monkeypatch):
     model = window.model
     model.delete_element(0)
     for part_number, front_z in (("AC254-100-A", 100.0), ("AC254-050-A", 220.0)):
-        model.insert_lens(model.make_lens(part_number, front_z))
+        model.insert_element(model.make_lens(part_number, front_z))
     model.state.selected_field.diameter_mm = 20.0
     model.state.image_z = 500.0
     window.show_new_design()

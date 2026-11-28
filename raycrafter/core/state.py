@@ -1,4 +1,4 @@
-"""The state of the lens bench: the lenses on the axis, the beams and the image plane.
+"""The state of the lens bench: what is on the axis, the fields and the image plane.
 
 All z positions are absolute positions along the optical axis, in mm. The beams come from
 the left (negative z). These classes hold data only; editing is done by ``OpticalModel``
@@ -86,6 +86,11 @@ class PlacedLens:
         return self.paraxial_focal_length_mm is not None
 
     @property
+    def name(self) -> str:
+        """What the lens is called on the bench: its part number."""
+        return self.part_number
+
+    @property
     def surface_count(self) -> int:
         """How many surfaces the lens adds to the optical system (1 for a paraxial lens)."""
         return 1 if self.is_paraxial else len(self.surfaces)
@@ -121,6 +126,65 @@ class PlacedLens:
     def back_z(self) -> float:
         """z of the back vertex (mm)."""
         return self.z + self.thickness
+
+
+@dataclass
+class PlacedAperture:
+    """A variable aperture (an iris) on the axis: a flat stop that blocks rays outside it.
+
+    An open aperture follows the rays: it is drawn a little wider than they are where it
+    stands, and never blocks any of them (so it is not part of the optical system at all). A
+    set aperture keeps its diameter and blocks whatever falls outside it. It shares the
+    sequence of elements with the lenses, so it is moved, locked and put in assemblies as
+    they are (see ``raycrafter.core.apertures``).
+
+    Attributes
+    ----------
+    z : float
+        Its position (mm).
+    diameter_mm : float or None
+        The diameter of the opening; None (the default) while open, 0 for totally closed.
+    assembly_id : int or None
+        As for ``PlacedLens``.
+    locked_to_next : bool
+        As for ``PlacedLens``.
+    """
+
+    z: float
+    diameter_mm: float | None = None
+    assembly_id: int | None = None
+    locked_to_next: bool = False
+
+    @property
+    def is_open(self) -> bool:
+        """True while the aperture follows the rays and blocks none of them."""
+        return self.diameter_mm is None
+
+    @property
+    def name(self) -> str:
+        """What the aperture is called on the bench, with its size."""
+        if self.diameter_mm is None:
+            return "Aperture (open)"
+        return f"Aperture \u00d8{self.diameter_mm:g} mm"
+
+    @property
+    def surface_count(self) -> int:
+        """How many surfaces it adds to the optical system: none while open."""
+        return 0 if self.is_open else 1
+
+    @property
+    def thickness(self) -> float:
+        """Zero: an aperture is flat."""
+        return 0.0
+
+    @property
+    def back_z(self) -> float:
+        """The same as ``z``, as it has no thickness (mm)."""
+        return self.z
+
+
+# Anything that stands on the axis between the source plane and the image plane.
+AnyElement = PlacedLens | PlacedAperture
 
 
 class ColourRule(StrEnum):
@@ -297,8 +361,9 @@ class OpticalState:
 
     Attributes
     ----------
-    elements : list of PlacedLens
-        What is on the bench, ordered left to right along the axis.
+    elements : list of PlacedLens or PlacedAperture
+        What is on the bench, ordered left to right along the axis. ``lenses`` gives only
+        the lenses.
     next_assembly_id : int
         The id the next assembly will get.
     assembly_names : dict of int to str
@@ -318,7 +383,8 @@ class OpticalState:
     source_z : float
         z of the source plane, where every field is defined (see ``BeamField``), in mm. It
         could be a light source, a scan mirror or a stop. It is never behind the first lens
-        or in front of the start of the axis.
+        or in front of the start of the axis. With beams, apertures may stand in front of
+        it; with object points, nothing may, as it is the object plane.
     source_gap_locked : bool
         True (the default) if the gap from the source plane to the first lens is locked:
         the source plane then stays that far in front of whichever lens is first, and moves
@@ -333,7 +399,7 @@ class OpticalState:
         How the fields are coloured (see ``raycrafter.core.field_colours``).
     """
 
-    elements: list[PlacedLens] = field(default_factory=list)
+    elements: list[AnyElement] = field(default_factory=list)
     next_assembly_id: int = 1
     assembly_names: dict[int, str] = field(default_factory=dict)
     fields: list[AnyField] = field(default_factory=lambda: [BeamField()])
@@ -356,15 +422,21 @@ class OpticalState:
         """True if the fields are points of an object at the source plane, not beams."""
         return isinstance(self.fields[0], ObjectPoint)
 
+    @property
+    def lenses(self) -> list[PlacedLens]:
+        """The lenses among the elements, left to right (a new list: do not edit it)."""
+        return [element for element in self.elements if isinstance(element, PlacedLens)]
+
     def last_back_z(self) -> float:
-        """z of the back vertex of the rightmost lens (0 if there are no lenses)."""
+        """z of the back of the rightmost element (0 if the bench is empty)."""
         return self.elements[-1].back_z if self.elements else AXIS_START_Z
 
     def surface_range(self, element_index: int) -> tuple[int, int]:
-        """The numbers of the first and last surface of one lens.
+        """The numbers of the first and last surface of one element.
 
         Surfaces are numbered as in the optical system and the exported ZMX file: the object
-        is surface 0 and the lens surfaces follow from 1, left to right.
+        is surface 0 and the others follow from 1, left to right. An open aperture has none,
+        so its last number is one less than its first.
         """
         first = 1 + sum(lens.surface_count for lens in self.elements[:element_index])
         return first, first + self.elements[element_index].surface_count - 1
@@ -392,13 +464,24 @@ class OpticalState:
         """z of the plane where each field is defined (mm): the source plane."""
         return self.source_z
 
+    def first_lens_z(self) -> float:
+        """z of the front vertex of the first lens (mm), or the start of the axis with none.
+
+        Object points are aimed at it, and the source plane keeps its gap to it.
+        """
+        lenses = self.lenses
+        return lenses[0].z if lenses else AXIS_START_Z
+
     def first_surface_z(self) -> float:
         """z of the optical system's first surface (mm), where Optiland's z is anchored.
 
-        This is the front vertex of the first lens, or the start of the axis with no lenses
-        (see ``optic_builder``).
+        This is the first lens or set aperture, or the start of the axis if there is
+        neither (see ``optic_builder``).
         """
-        return self.elements[0].z if self.elements else AXIS_START_Z
+        for element in self.elements:
+            if element.surface_count:
+                return element.z
+        return AXIS_START_Z
 
 
 def state_to_dict(state: OpticalState) -> dict:
@@ -413,7 +496,9 @@ def state_to_dict(state: OpticalState) -> dict:
 def state_from_dict(data: dict) -> OpticalState:
     """Rebuild an ``OpticalState`` from ``state_to_dict`` output."""
     elements = [
-        PlacedLens(
+        PlacedAperture(**lens_data)
+        if "diameter_mm" in lens_data
+        else PlacedLens(
             **{
                 **lens_data,
                 "surfaces": [LensSurface(**surface) for surface in lens_data["surfaces"]],

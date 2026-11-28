@@ -8,8 +8,9 @@ no Qt code.
 Most methods are one-line wrappers: the work, and the rules it follows, are in the module
 named in each docstring, as functions of an ``OpticalState``:
 
-- ``placement``: making, adding, inserting and deleting lenses; the source plane.
-- ``moving``: moving lenses along the axis and swapping neighbouring blocks.
+- ``placement``: making, adding, inserting and deleting elements; the source plane.
+- ``apertures``: variable apertures (irises).
+- ``moving``: moving elements along the axis and swapping neighbouring blocks.
 - ``gaps``: setting and locking the air gaps.
 - ``assemblies``: assemblies and flipping.
 - ``plossl``: Plossl pairs.
@@ -40,6 +41,7 @@ import numpy as np
 
 from raycrafter.core import (
     analysis,
+    apertures,
     assemblies,
     distortion,
     examples,
@@ -59,12 +61,18 @@ from raycrafter.core import (
 )
 from raycrafter.core.history import UndoHistory, same_design
 from raycrafter.core.placement import (  # noqa: F401  (imported from here too)
-    FIRST_LENS_MIN_Z,
+    FIRST_ELEMENT_MIN_Z,
     INITIAL_LENS_Z,
     LENS_GAP_MM,
 )
 from raycrafter.core.plossl import PLOSSL_GAP_MM  # noqa: F401  (imported from here too)
-from raycrafter.core.state import AnyField, OpticalState, PlacedLens
+from raycrafter.core.state import (
+    AnyElement,
+    AnyField,
+    OpticalState,
+    PlacedAperture,
+    PlacedLens,
+)
 from raycrafter.core.user_parts import UserPart
 from raycrafter.lenscatalog import thorlabs
 from raycrafter.lenscatalog.catalog import CatalogEntry
@@ -125,7 +133,7 @@ class OpticalModel:
         """A catalogue lens at the given front-vertex z, not yet on the bench.
 
         Front ends use this to preview a lens (e.g. the ghost that follows the pointer)
-        before ``insert_lens`` puts it on the bench.
+        before ``insert_element`` puts it on the bench.
         """
         return placement.make_lens(self.catalog[part_number], front_z)
 
@@ -151,38 +159,63 @@ class OpticalModel:
         return new_lens
 
     def free_front_z(
-        self, thickness_mm: float, requested_front_z: float, max_back_z: float = np.inf
+        self,
+        thickness_mm: float,
+        requested_front_z: float,
+        max_back_z: float = np.inf,
+        first_lens_offset_mm: float | None = 0.0,
     ) -> float | None:
-        """Nearest front z where a new lens fits (see ``placement.free_front_z``)."""
-        return placement.free_front_z(self.state, thickness_mm, requested_front_z, max_back_z)
+        """Nearest front z where new elements fit (see ``placement.free_front_z``)."""
+        return placement.free_front_z(
+            self.state, thickness_mm, requested_front_z, max_back_z, first_lens_offset_mm
+        )
 
-    def insert_lens(self, new_lens: PlacedLens, max_image_z: float = np.inf) -> int:
-        """Put one lens on the bench at its own z; return its index (``placement.insert_elements``)."""
-        return placement.insert_elements(self.state, [new_lens], max_image_z)[0]
+    def insert_element(self, new_element: AnyElement, max_image_z: float = np.inf) -> int:
+        """Put one element on the bench at its own z; its index (``placement.insert_elements``)."""
+        return placement.insert_elements(self.state, [new_element], max_image_z)[0]
 
     def insert_elements(
         self,
-        new_lenses: list[PlacedLens],
+        new_elements: list[AnyElement],
         max_image_z: float = np.inf,
         assembly_name: str | None = None,
     ) -> list[int]:
-        """Put a run of lenses on the bench as one block (see ``placement.insert_elements``)."""
-        return placement.insert_elements(self.state, new_lenses, max_image_z, assembly_name)
+        """Put a run of elements on the bench as one block (see ``placement.insert_elements``)."""
+        return placement.insert_elements(self.state, new_elements, max_image_z, assembly_name)
 
     def delete_element(self, element_index: int) -> None:
-        """Remove one lens and the locks either side of it (see ``placement.delete_element``)."""
+        """Remove one element and the locks either side of it (``placement.delete_element``)."""
         placement.delete_element(self.state, element_index)
 
     def flip_lens(self, element_index: int) -> None:
         """Turn one lens around, unless paraxial or in an assembly (``assemblies.flip_lens``)."""
         assemblies.flip_lens(self.state, element_index)
 
+    # ---------------------------------------------------------------- apertures
+
+    def make_aperture(self, z: float, diameter_mm: float | None = None) -> PlacedAperture:
+        """An aperture not yet on the bench (see ``apertures.make_aperture``)."""
+        return apertures.make_aperture(z, diameter_mm)
+
+    def add_aperture(self, diameter_mm: float | None = None) -> PlacedAperture:
+        """Put an aperture just behind the last element (see ``placement.append_element``)."""
+        new_aperture = apertures.make_aperture(0.0, diameter_mm)
+        placement.append_element(self.state, new_aperture)
+        return new_aperture
+
+    def set_aperture_diameter(self, element_index: int, diameter_mm: float | None) -> None:
+        """Set or open an aperture (see ``apertures.set_aperture_diameter``)."""
+        apertures.set_aperture_diameter(self.state, element_index, diameter_mm)
+
     # ---------------------------------------------------------------- replacing lenses
 
     def lens_focal_length_mm(self, element_index: int) -> float:
         """The focal length (mm) of one lens on its own, at the selected field's wavelength."""
+        lens = self.state.elements[element_index]
+        if not isinstance(lens, PlacedLens):
+            raise ValueError(f"Element {element_index} is not a lens")
         wavelength_nm = self.state.selected_field.wavelength_nm
-        return replacement.focal_length_mm(self.state.elements[element_index], wavelength_nm)
+        return replacement.focal_length_mm(lens, wavelength_nm)
 
     def in_plossl_pair(self, element_index: int) -> bool:
         """True if the lens is one of a Plossl pair."""
@@ -247,9 +280,9 @@ class OpticalModel:
         """Move the source plane to ``source_z`` mm (see ``placement.set_source_z``)."""
         placement.set_source_z(self.state, source_z)
 
-    def lowest_first_front_z(self) -> float:
-        """The smallest z the first lens may have (``placement.lowest_first_front_z``)."""
-        return placement.lowest_first_front_z(self.state)
+    def highest_source_z(self) -> float:
+        """The largest z the source plane can move to (see ``placement.highest_source_z``)."""
+        return placement.highest_source_z(self.state)
 
     # ---------------------------------------------------------------- moving
 
@@ -258,7 +291,7 @@ class OpticalModel:
         return gaps.block_indices(self.state, element_index)
 
     def move_element(self, element_index: int, requested_front_z: float) -> list[int] | None:
-        """Move a lens and its block, as a drag does (see ``moving.move_element``)."""
+        """Move an element and its block, as a drag does (see ``moving.move_element``)."""
         return moving.move_element(self.state, element_index, requested_front_z)
 
     def swap_neighbouring_blocks(

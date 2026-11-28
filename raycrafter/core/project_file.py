@@ -1,10 +1,11 @@
 """Save and load a RayCrafter project file (``.raycrafter``): the whole design, as JSON.
 
-A project file holds everything a ZMX file cannot: every field, assemblies (such as Plossl
-pairs), locked gaps, the part metadata of each lens, and, for a design imported from a ZMX file, the original file and
-the bench as it was imported (see ``ImportedSource``). The format is described, with an
-example, in issue #40. User parts (``raycrafter.core.user_parts``) store their lenses in the
-same form, through ``lens_to_dict`` and ``lens_from_dict``.
+A project file holds everything a ZMX file cannot: every field, open apertures, assemblies
+(such as Plossl pairs), locked gaps, the part metadata of each lens and, for a design
+imported from a ZMX file, the original file and the bench as it was imported (see
+``ImportedSource``). The format is described, with an example, in issue #40. User parts
+(``raycrafter.core.user_parts``) store their elements in the same form, through
+``element_to_dict`` and ``element_from_dict``.
 
 Every key is named here, separately from the attribute names in ``raycrafter.core.state``,
 so that renaming something in the code does not change the file format. Loading is strict:
@@ -27,19 +28,22 @@ import tempfile
 from collections.abc import Callable
 from pathlib import Path
 
+from raycrafter.core.apertures import make_aperture
 from raycrafter.core.field_colours import available_rules
 from raycrafter.core.fields import check_rays_per_field
 from raycrafter.core.optic_builder import is_diverging
+from raycrafter.core.placement import source_plane_problem
 from raycrafter.core.prescription import LensSurface
 from raycrafter.core.state import (
-    AXIS_START_Z,
     DEFAULT_RAYS_PER_FIELD,
+    AnyElement,
     AnyField,
     BeamField,
     ColourRule,
     ImportedSource,
     ObjectPoint,
     OpticalState,
+    PlacedAperture,
     PlacedLens,
     raycrafter_version,
 )
@@ -48,11 +52,12 @@ FILE_EXTENSION = ".raycrafter"
 FORMAT_NAME = "raycrafter-project"
 # 2: fields have a "kind", and may be object points (#29). 3: rays_per_field (#84).
 # 4: colour_rule; a field's own colour is used only under the "custom" rule (#86).
-FORMAT_VERSION = 4
+# 5: "lenses" renamed to "elements", which may be apertures (#71).
+FORMAT_VERSION = 5
 
 # The keys of a design: the project's own, and the imported bench inside imported_from.
 DESIGN_KEYS = [
-    "lenses",
+    "elements",
     "assemblies",
     "next_assembly",
     "fields",
@@ -66,12 +71,14 @@ DESIGN_KEYS = [
 ]
 TOP_LEVEL_KEYS = ["format", "format_version", "written_by", *DESIGN_KEYS, "imported_from"]
 PART_KEYS = ["vendor", "part_number", "mount_type", "clear_diameter_mm"]
-# A lens has the common keys, plus those of its type. On the bench it also has the keys that
-# join it to its neighbours, which a lens in a user part does not.
+# An element has "type" and "front_z_mm", plus the keys of its type; a lens also has its
+# "part". On the bench it has the keys that join it to its neighbours, which an element in a
+# user part does not.
 COMMON_LENS_KEYS = ["type", "part", "front_z_mm"]
 GLASS_LENS_KEYS = ["flipped", "surfaces"]
 PARAXIAL_LENS_KEYS = ["focal_length_mm"]
-BENCH_LENS_KEYS = ["assembly", "locked_to_next"]
+APERTURE_KEYS = ["type", "front_z_mm", "diameter_mm"]
+BENCH_KEYS = ["assembly", "locked_to_next"]
 ASSEMBLY_KEYS = ["id", "name"]
 SURFACE_KEYS = ["radius_mm", "thickness_after_mm", "material_after"]
 # A field's keys depend on its kind: a beam, or a point of a finite object (#29).
@@ -168,7 +175,7 @@ def project_to_dict(state: OpticalState) -> dict:
 def _design_to_dict(state: OpticalState) -> dict:
     """The lenses, fields and image plane (everything but the file header and the source)."""
     return {
-        "lenses": [lens_to_dict(lens) for lens in state.elements],
+        "elements": [element_to_dict(element) for element in state.elements],
         "assemblies": [
             {"id": assembly_id, "name": name}
             for assembly_id, name in sorted(state.assembly_names.items())
@@ -185,12 +192,28 @@ def _design_to_dict(state: OpticalState) -> dict:
     }
 
 
-def lens_to_dict(lens: PlacedLens, on_bench: bool = True) -> dict:
-    """One lens as a dictionary ready for JSON.
+def element_to_dict(element: AnyElement, on_bench: bool = True) -> dict:
+    """One lens or aperture as a dictionary ready for JSON.
 
-    With ``on_bench`` False, for a lens in a user part, the keys that join the lens to its
+    With ``on_bench`` False, for an element of a user part, the keys that join it to its
     neighbours (its assembly and lock) are left out.
     """
+    if isinstance(element, PlacedAperture):
+        data: dict = {
+            "type": "aperture",
+            "front_z_mm": element.z,
+            "diameter_mm": element.diameter_mm,  # null while open
+        }
+    else:
+        data = _lens_to_dict(element)
+    if on_bench:
+        data["assembly"] = element.assembly_id
+        data["locked_to_next"] = element.locked_to_next
+    return data
+
+
+def _lens_to_dict(lens: PlacedLens) -> dict:
+    """A lens without the keys that join it to its neighbours."""
     part = {
         "vendor": lens.vendor,
         "part_number": lens.part_number,
@@ -202,9 +225,6 @@ def lens_to_dict(lens: PlacedLens, on_bench: bool = True) -> dict:
         "part": part,
         "front_z_mm": lens.z,
     }
-    if on_bench:
-        data["assembly"] = lens.assembly_id
-        data["locked_to_next"] = lens.locked_to_next
     if lens.paraxial_focal_length_mm is not None:
         data["focal_length_mm"] = lens.paraxial_focal_length_mm
         return data
@@ -309,25 +329,20 @@ def project_from_dict(data: object) -> OpticalState:
 
 def _design_from_dict(data: dict, prefix: str) -> OpticalState:
     """The design in ``data`` (whose keys are already checked); ``prefix`` locates errors."""
-    lenses = [
-        lens_from_dict(lens_data, f"{prefix}lens {index}")
-        for index, lens_data in enumerate(_list(data["lenses"], f"{prefix}lenses"))
+    elements = [
+        element_from_dict(element_data, f"{prefix}element {index}")
+        for index, element_data in enumerate(_list(data["elements"], f"{prefix}elements"))
     ]
-    front_positions = [lens.z for lens in lenses]
+    front_positions = [element.z for element in elements]
     if front_positions != sorted(front_positions):
-        raise ProjectFileError(f"The {prefix}lenses must be listed in order along the axis.")
+        raise ProjectFileError(f"The {prefix}elements must be listed in order along the axis.")
     assembly_names = _assembly_names_from_list(data["assemblies"], prefix)
     next_assembly_id = _integer(data["next_assembly"], f"{prefix}next_assembly")
     if any(assembly_id >= next_assembly_id for assembly_id in assembly_names):
         raise ProjectFileError(f"{prefix}next_assembly must be above every assembly id.")
-    _check_locks(lenses, prefix)
-    _check_assemblies(lenses, assembly_names, prefix)
+    _check_locks(elements, prefix)
+    _check_assemblies(elements, assembly_names, prefix)
     source_z = _number(data["source_z_mm"], f"{prefix}source_z_mm")
-    if source_z < AXIS_START_Z or (lenses and source_z > lenses[0].z):
-        raise ProjectFileError(
-            f"{prefix}source_z_mm is {source_z} mm; the source plane must be between the start "
-            f"of the axis ({AXIS_START_Z:g} mm) and the first lens."
-        )
 
     fields = [
         _field_from_dict(field_data, f"{prefix}field {index}")
@@ -352,7 +367,7 @@ def _design_from_dict(data: dict, prefix: str) -> OpticalState:
         raise ProjectFileError(f"{prefix}rays_per_field: {error}.") from error
 
     state = OpticalState(
-        elements=lenses,
+        elements=elements,
         next_assembly_id=next_assembly_id,
         assembly_names=assembly_names,
         fields=fields,
@@ -370,6 +385,9 @@ def _design_from_dict(data: dict, prefix: str) -> OpticalState:
             f"{prefix}colour_rule is {colour_rule!r}; for these fields it must be one of {allowed}."
         )
     state.colour_rule = ColourRule(colour_rule)
+    problem = source_plane_problem(state)
+    if problem is not None:
+        raise ProjectFileError(f"{prefix}source_z_mm is {source_z} mm. {problem}.")
     return state
 
 
@@ -388,33 +406,35 @@ def _assembly_names_from_list(data: object, prefix: str) -> dict[int, str]:
     return names
 
 
-def _check_locks(lenses: list[PlacedLens], prefix: str) -> None:
-    """Refuse the last lens being locked to a next one, which does not exist."""
-    if lenses and lenses[-1].locked_to_next:
+def _check_locks(elements: list[AnyElement], prefix: str) -> None:
+    """Refuse the last element being locked to a next one, which does not exist."""
+    if elements and elements[-1].locked_to_next:
         raise ProjectFileError(
-            f"The last {prefix}lens has locked_to_next set, but there is no lens after it "
-            "(the gap to the image plane is image_gap_locked)."
+            f"The last {prefix}element has locked_to_next set, but there is no element after "
+            "it (the gap to the image plane is image_gap_locked)."
         )
 
 
 def _check_assemblies(
-    lenses: list[PlacedLens], assembly_names: dict[int, str], prefix: str
+    elements: list[AnyElement], assembly_names: dict[int, str], prefix: str
 ) -> None:
     """Refuse assemblies that cannot be: unnamed, not neighbours, or with an unlocked gap.
 
-    Each assembly listed must have two or more lenses, in one run, with every gap between
+    Each assembly listed must have two or more elements, in one run, with every gap between
     them locked.
     """
-    for assembly_id in set(lens.assembly_id for lens in lenses) - {None}:
+    for assembly_id in set(element.assembly_id for element in elements) - {None}:
         if assembly_id not in assembly_names:
-            raise ProjectFileError(f"Assembly {assembly_id} is used by a lens but not listed.")
+            raise ProjectFileError(f"Assembly {assembly_id} is used by an element but not listed.")
     for assembly_id, name in assembly_names.items():
-        members = [index for index, lens in enumerate(lenses) if lens.assembly_id == assembly_id]
+        members = [
+            index for index, element in enumerate(elements) if element.assembly_id == assembly_id
+        ]
         if len(members) < 2 or members != list(range(members[0], members[-1] + 1)):
             raise ProjectFileError(
-                f"The {prefix}assembly {name!r} must be two or more neighbouring lenses."
+                f"The {prefix}assembly {name!r} must be two or more neighbouring elements."
             )
-        if not all(lenses[index].locked_to_next for index in members[:-1]):
+        if not all(elements[index].locked_to_next for index in members[:-1]):
             raise ProjectFileError(
                 f"The gaps inside the {prefix}assembly {name!r} must all be locked."
             )
@@ -466,11 +486,20 @@ def _upgrade_from_version_3(data: dict) -> dict:
     return data
 
 
+def _upgrade_from_version_4(data: dict) -> dict:
+    """Version 4 had lenses only, listed as "lenses"."""
+    for design in _designs_in(data):
+        if "lenses" in design:
+            design["elements"] = design.pop("lenses")
+    return data
+
+
 # Format version -> function that turns a file of that version into the next version's layout.
 _UPGRADES: dict[int, Callable[[dict], dict]] = {
     1: _upgrade_from_version_1,
     2: _upgrade_from_version_2,
     3: _upgrade_from_version_3,
+    4: _upgrade_from_version_4,
 }
 
 
@@ -491,22 +520,50 @@ def _upgraded(data: dict) -> dict:
     return data
 
 
-def lens_from_dict(data: object, where: str, on_bench: bool = True) -> PlacedLens:
-    """Rebuild one lens from ``lens_to_dict`` output (with the same ``on_bench``).
+def element_from_dict(data: object, where: str, on_bench: bool = True) -> AnyElement:
+    """Rebuild one element from ``element_to_dict`` output (with the same ``on_bench``).
 
     Raises
     ------
     ProjectFileError
-        If the data is not a valid lens; the message names ``where`` (e.g. "lens 2").
+        If the data is not a valid element; the message names ``where`` (e.g. "element 2").
     """
     if not isinstance(data, dict):
         raise ProjectFileError(f"{where} is not a JSON object.")
-    lens_type = data.get("type")
-    if lens_type not in ("lens", "paraxial"):
-        raise ProjectFileError(f'{where} has type {lens_type!r}; expected "lens" or "paraxial".')
-    type_keys = GLASS_LENS_KEYS if lens_type == "lens" else PARAXIAL_LENS_KEYS
-    _check_keys(data, COMMON_LENS_KEYS + type_keys + (BENCH_LENS_KEYS if on_bench else []), where)
+    element_type = data.get("type")
+    keys_of_type = {
+        "lens": COMMON_LENS_KEYS + GLASS_LENS_KEYS,
+        "paraxial": COMMON_LENS_KEYS + PARAXIAL_LENS_KEYS,
+        "aperture": APERTURE_KEYS,
+    }
+    if element_type not in keys_of_type:
+        expected = ", ".join(f'"{name}"' for name in keys_of_type)
+        raise ProjectFileError(f"{where} has type {element_type!r}; expected one of {expected}.")
+    _check_keys(data, keys_of_type[element_type] + (BENCH_KEYS if on_bench else []), where)
+    element: AnyElement
+    if element_type == "aperture":
+        element = _aperture_from_dict(data, where)
+    else:
+        element = _lens_from_dict(data, where)
+    if on_bench:
+        assembly = data["assembly"]
+        element.assembly_id = None if assembly is None else _integer(assembly, f"{where} assembly")
+        element.locked_to_next = _boolean(data["locked_to_next"], f"{where} locked_to_next")
+    return element
 
+
+def _aperture_from_dict(data: dict, where: str) -> PlacedAperture:
+    diameter = data["diameter_mm"]
+    diameter_mm = None if diameter is None else _number(diameter, f"{where} diameter_mm")
+    try:
+        return make_aperture(_number(data["front_z_mm"], f"{where} front_z_mm"), diameter_mm)
+    except ValueError as error:
+        raise ProjectFileError(f"{where}: {error}.") from error
+
+
+def _lens_from_dict(data: dict, where: str) -> PlacedLens:
+    """A glass or paraxial lens whose keys are already checked."""
+    lens_type = data["type"]
     part = data["part"]
     if not isinstance(part, dict):
         raise ProjectFileError(f"The part of {where} is not a JSON object.")
@@ -537,10 +594,6 @@ def lens_from_dict(data: object, where: str, on_bench: bool = True) -> PlacedLen
             for number, surface in enumerate(surfaces)
         ]
         lens.flipped = _boolean(data["flipped"], f"{where} flipped")
-    if on_bench:
-        assembly = data["assembly"]
-        lens.assembly_id = None if assembly is None else _integer(assembly, f"{where} assembly")
-        lens.locked_to_next = _boolean(data["locked_to_next"], f"{where} locked_to_next")
     # Not stored, as it follows from the prescription.
     lens.is_negative = is_diverging(lens)
     return lens

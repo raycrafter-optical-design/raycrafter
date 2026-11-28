@@ -12,7 +12,7 @@ def three_lenses() -> OpticalModel:
     """Three paraxial lenses at z = 100, 150 and 200 mm, the image plane at 300 mm."""
     model = OpticalModel(add_default_lens=False)
     for front_z in (100.0, 150.0, 200.0):
-        model.insert_lens(model.make_paraxial_lens(100.0, z=front_z))
+        model.insert_element(model.make_paraxial_lens(100.0, z=front_z))
     model.state.image_z = 300.0
     return model
 
@@ -64,7 +64,7 @@ def test_a_new_lens_cannot_split_a_locked_gap(three_lenses):
     # The free stretch nearest 128 mm is now the one between lenses 1 and 2.
     assert three_lenses.free_front_z(0.0, 128.0) == pytest.approx(150.0)
     with pytest.raises(ValueError, match="locked"):
-        three_lenses.insert_lens(three_lenses.make_paraxial_lens(50.0, z=128.0))
+        three_lenses.insert_element(three_lenses.make_paraxial_lens(50.0, z=128.0))
     assert len(three_lenses.state.elements) == 3
 
 

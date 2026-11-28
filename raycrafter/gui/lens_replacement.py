@@ -19,8 +19,9 @@ from typing import TYPE_CHECKING
 
 from PyQt6.QtWidgets import QMenu, QMessageBox
 
+from raycrafter.core.state import PlacedLens
+
 if TYPE_CHECKING:
-    from raycrafter.core.state import PlacedLens
     from raycrafter.gui.main_window import MainWindow
 
 STATUS_MESSAGE_MS = 5000
@@ -50,9 +51,15 @@ class LensReplacer:
         )
 
         paraxial_action = menu.addAction("Replace with paraxial")
-        lens = self.window.model.state.elements[element_index]
+        lens = self.lens_at(element_index)
         paraxial_action.setEnabled(not lens.is_paraxial)
         paraxial_action.triggered.connect(lambda: self.replace_with_paraxial(element_index))
+
+    def lens_at(self, element_index: int) -> PlacedLens:
+        """The lens at this index; the replace actions are offered for lenses only."""
+        lens = self.window.model.state.elements[element_index]
+        assert isinstance(lens, PlacedLens)
+        return lens
 
     def replace_with_catalogue_lens(self, element_index: int, same_focal_length: bool) -> None:
         """Let the user choose a catalogue lens in the lens browser to replace this one.
@@ -65,7 +72,7 @@ class LensReplacer:
             If True, the browser shows only lenses of about the same focal length.
         """
         model = self.window.model
-        lens = model.state.elements[element_index]
+        lens = self.lens_at(element_index)
         focal_length_mm = model.lens_focal_length_mm(element_index) if same_focal_length else None
         if focal_length_mm is not None and not math.isfinite(focal_length_mm):
             focal_length_mm = None  # a lens with no power: there is no focal length to match
@@ -110,7 +117,7 @@ class LensReplacer:
     def replace_with_paraxial(self, element_index: int) -> None:
         """Put an ideal thin lens of the same focal length in place of this lens."""
         model = self.window.model
-        lens = model.state.elements[element_index]
+        lens = self.lens_at(element_index)
         # Rounded to 0.1 mm, so the new lens is labelled "Paraxial f=+200 mm", not +199.948.
         focal_length_mm = round(model.lens_focal_length_mm(element_index), 1)
         if not math.isfinite(focal_length_mm):

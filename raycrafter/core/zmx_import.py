@@ -28,7 +28,7 @@ Clear apertures: Zemax blocks rays only at surfaces with an aperture (CLAP, FLAP
 a semi-diameter (DIAM) only sets the drawn size. RayCrafter blocks rays at every lens rim.
 A lens with no aperture in the file keeps its catalogue or drawn size, which is usually the
 real one, and the user is told if that blocks rays Zemax lets through. Apertures on surfaces
-in air cannot be modelled and are reported.
+in air are not imported (they could be modelled by ``PlacedAperture``) and are reported.
 """
 
 from __future__ import annotations
@@ -141,7 +141,7 @@ def load_zmx(file_path: str, catalog: dict[str, CatalogEntry]) -> ZmxImport:
                 lens.is_negative = is_diverging(lens)
 
     state = OpticalState(
-        elements=grouping.lenses,
+        elements=[*grouping.lenses],
         image_z=grouping.image_z,
         fields=fields,
         source_z=source_z,
@@ -682,8 +682,8 @@ def _note_apertures_in_air(
             effect = "none of the file's rays reach its edge"
         label = f' ("{air_aperture.comment}")' if air_aperture.comment else ""
         notes.append(
-            f"Surface {number}{label} has {aperture.describe()} in air. RayCrafter cannot "
-            f"model that, so it was left out; {effect}."
+            f"Surface {number}{label} has {aperture.describe()} in air. RayCrafter does not "
+            f"import that yet, so it was left out; {effect}."
         )
 
 

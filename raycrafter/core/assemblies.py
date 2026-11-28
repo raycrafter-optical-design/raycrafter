@@ -1,23 +1,27 @@
-"""Assemblies: runs of neighbouring lenses grouped so that they move and flip as one.
+"""Assemblies: runs of neighbouring elements grouped so that they move and flip as one.
 
-An assembly is a named run of two or more neighbouring lenses that share an
-``assembly_id`` (``raycrafter.core.state``). The gaps inside it are always locked, so it
-moves as one block (``raycrafter.core.gaps``). It can be flipped as a whole, which reverses
-the order of its lenses and turns each one round, and it can be saved as a user part
-(``raycrafter.core.user_parts``) to be inserted again later. A Plossl pair is an assembly
-named PLOSSL_NAME (see ``raycrafter.core.plossl``, which makes them). Flipping a single lens
-(``flip_lens``) is here too. It has no Qt code.
+An assembly is a named run of two or more neighbouring elements (lenses and apertures) that
+share an ``assembly_id`` (``raycrafter.core.state``). The gaps inside it are always locked,
+so it moves as one block (``raycrafter.core.gaps``). It can be flipped as a whole, which
+reverses the order of its elements and turns each lens round, and it can be saved as a user
+part (``raycrafter.core.user_parts``) to be inserted again later. A Plossl pair is an
+assembly named PLOSSL_NAME (see ``raycrafter.core.plossl``, which makes them). Flipping a
+single lens (``flip_lens``) is here too. It has no Qt code.
 """
 
 from __future__ import annotations
 
-from raycrafter.core.state import OpticalState
+import copy
+from dataclasses import replace
+
+from raycrafter.core import placement
+from raycrafter.core.state import AnyElement, OpticalState, PlacedLens
 
 PLOSSL_NAME = "Plossl pair"
 
 
 def assembly_indices(state: OpticalState, element_index: int) -> list[int]:
-    """The indices of the lenses in this lens's assembly, in order (just itself if none)."""
+    """The indices of the elements in this element's assembly, in order (just itself if none)."""
     assembly_id = state.elements[element_index].assembly_id
     if assembly_id is None:
         return [element_index]
@@ -25,7 +29,7 @@ def assembly_indices(state: OpticalState, element_index: int) -> list[int]:
 
 
 def assembly_name(state: OpticalState, element_index: int) -> str | None:
-    """The name of this lens's assembly, or None if it is in none."""
+    """The name of this element's assembly, or None if it is in none."""
     assembly_id = state.elements[element_index].assembly_id
     return None if assembly_id is None else state.assembly_names[assembly_id]
 
@@ -33,7 +37,7 @@ def assembly_name(state: OpticalState, element_index: int) -> str | None:
 def make_assembly(
     state: OpticalState, first_index: int, last_index: int, name: str | None = None
 ) -> int:
-    """Group the lenses from ``first_index`` to ``last_index`` (inclusive) into an assembly.
+    """Group the elements from ``first_index`` to ``last_index`` (inclusive) into an assembly.
 
     The gaps between them are locked. Assemblies wholly inside the run are absorbed into the
     new one. Nothing is moved.
@@ -43,7 +47,7 @@ def make_assembly(
     state : OpticalState
         The bench to change.
     first_index, last_index : int
-        The first and last lens of the run.
+        The first and last element of the run.
     name : str, optional
         The assembly's name; "Assembly <id>" if not given.
 
@@ -61,14 +65,14 @@ def make_assembly(
     lenses = state.elements
     if not 0 <= first_index < last_index < len(lenses):
         raise ValueError(
-            f"An assembly needs two or more neighbouring lenses; lenses {first_index} to "
+            f"An assembly needs two or more neighbouring elements; elements {first_index} to "
             f"{last_index} are not that"
         )
     for edge_index in (first_index, last_index):
         members = assembly_indices(state, edge_index)
         if members[0] < first_index or members[-1] > last_index:
             raise ValueError(
-                f"Lens {edge_index} is in an assembly that reaches beyond lenses "
+                f"Element {edge_index} is in an assembly that reaches beyond elements "
                 f"{first_index} to {last_index}: include all of it, or split it first"
             )
 
@@ -86,17 +90,17 @@ def make_assembly(
 
 
 def split_assembly(state: OpticalState, element_index: int, unlock: bool = True) -> None:
-    """Dissolve this lens's assembly; its lenses stay where they are.
+    """Dissolve this element's assembly; its elements stay where they are.
 
     Parameters
     ----------
     state : OpticalState
         The bench to change.
     element_index : int
-        Any lens of the assembly. Nothing happens if it is in none.
+        Any element of the assembly. Nothing happens if it is in none.
     unlock : bool
-        If True (the default), also unlock the gaps inside the assembly, so that its lenses
-        move independently again.
+        If True (the default), also unlock the gaps inside the assembly, so that its
+        elements move independently again.
     """
     assembly_id = state.elements[element_index].assembly_id
     if assembly_id is None:
@@ -110,50 +114,72 @@ def split_assembly(state: OpticalState, element_index: int, unlock: bool = True)
 
 
 def flip_assembly(state: OpticalState, element_index: int) -> list[int]:
-    """Turn this lens's assembly round as a whole, in the same stretch of the axis.
+    """Turn this element's assembly round as a whole, in the same stretch of the axis.
 
-    The order of the lenses is reversed and each catalogue lens is flipped, so the assembly
-    is the mirror image of what it was, with the gaps inside it in reverse order. A paraxial
-    lens is the same both ways round, so only its position changes. Flipping twice restores
-    the assembly. A lens in no assembly is flipped on its own.
+    The order of the elements is reversed and each catalogue lens is flipped, so the
+    assembly is the mirror image of what it was, with the gaps inside it in reverse order. A
+    paraxial lens and an aperture are the same both ways round, so only their positions
+    change. Flipping twice restores the assembly. An element in no assembly is mirrored on
+    its own.
 
     Returns
     -------
     list of int
-        The new order as a list of old lens indices, so the caller can reorder anything it
-        keeps per lens.
-    """
-    lenses = state.elements
-    members = assembly_indices(state, element_index)
-    first, last = members[0], members[-1]
-    start_z, end_z = lenses[first].z, lenses[last].back_z
-    gap_after_locked = lenses[last].locked_to_next  # the gap behind the whole assembly
+        The new order as a list of old element indices, so the caller can reorder anything
+        it keeps per element.
 
-    # Mirror each lens about the middle of the stretch: its back vertex lands where the
+    Raises
+    ------
+    ValueError
+        If the assembly holds the first lens and turning it would break the rules for the
+        source plane (``placement.source_plane_problem``). Nothing is changed then.
+    """
+    members = assembly_indices(state, element_index)
+
+    # Try it on copies first, so that a refusal leaves the bench as it was.
+    trial = replace(state, elements=[copy.copy(element) for element in state.elements])
+    _mirror(trial.elements, members)
+    placement.keep_source_gap(trial, placement.source_gap_mm(state))
+    problem = placement.source_plane_problem(trial)
+    if problem is not None:
+        raise ValueError(f"The assembly cannot be turned round here. {problem}")
+
+    _mirror(state.elements, members)
+    state.source_z = trial.source_z
+    first, last = members[0], members[-1]
+    return list(range(first)) + members[::-1] + list(range(last + 1, len(state.elements)))
+
+
+def _mirror(elements: list[AnyElement], members: list[int]) -> None:
+    """Turn the run ``members`` of ``elements`` round in place (see ``flip_assembly``)."""
+    first, last = members[0], members[-1]
+    start_z, end_z = elements[first].z, elements[last].back_z
+    gap_after_locked = elements[last].locked_to_next  # the gap behind the whole assembly
+
+    # Mirror each element about the middle of the stretch: its back vertex lands where the
     # mirror image of its front vertex was.
     for index in members:
-        lens = lenses[index]
-        lens.z = start_z + end_z - lens.back_z
-        if not lens.is_paraxial:
-            lens.flipped = not lens.flipped
+        element = elements[index]
+        element.z = start_z + end_z - element.back_z
+        if isinstance(element, PlacedLens) and not element.is_paraxial:
+            element.flipped = not element.flipped
 
-    lenses[first : last + 1] = lenses[first : last + 1][::-1]
-    # A lock belongs to a gap, not to a lens. The gaps inside the assembly are all locked,
-    # and the gap behind it is unchanged, so set the flags by position again.
+    elements[first : last + 1] = elements[first : last + 1][::-1]
+    # A lock belongs to a gap, not to an element. The gaps inside the assembly are all
+    # locked, and the gap behind it is unchanged, so set the flags by position again.
     for index in members:
-        lenses[index].locked_to_next = index < last or gap_after_locked
-    return list(range(first)) + members[::-1] + list(range(last + 1, len(lenses)))
+        elements[index].locked_to_next = index < last or gap_after_locked
 
 
 def flip_lens(state: OpticalState, element_index: int) -> None:
     """Turn one lens around.
 
-    Lenses in an assembly cannot be flipped on their own (see ``flip_assembly``), and a
-    paraxial lens is the same both ways round, so neither changes.
+    Lenses in an assembly cannot be flipped on their own (see ``flip_assembly``). A
+    paraxial lens and an aperture are the same both ways round. None of those changes.
     """
-    lens = state.elements[element_index]
-    if lens.assembly_id is None and not lens.is_paraxial:
-        lens.flipped = not lens.flipped
+    element = state.elements[element_index]
+    if isinstance(element, PlacedLens) and element.assembly_id is None and not element.is_paraxial:
+        element.flipped = not element.flipped
 
 
 # ---------------------------------------------------------------------- Plossl pairs

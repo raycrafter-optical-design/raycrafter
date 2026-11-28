@@ -8,7 +8,7 @@ import pytest
 
 from raycrafter import Bench
 from raycrafter.core import analysis
-from raycrafter.core.model import FIRST_LENS_MIN_Z, OpticalModel
+from raycrafter.core.model import FIRST_ELEMENT_MIN_Z, OpticalModel
 from raycrafter.core.project_file import ProjectFileError, project_from_dict, project_to_dict
 from raycrafter.core.ray_launch import beam_at_first_lens
 
@@ -17,7 +17,7 @@ from raycrafter.core.ray_launch import beam_at_first_lens
 def bench() -> OpticalModel:
     """One paraxial f = 100 mm lens at z = 100 mm and a 3 degree field."""
     model = OpticalModel(add_default_lens=False)
-    model.insert_lens(model.make_paraxial_lens(100.0, z=100.0))
+    model.insert_element(model.make_paraxial_lens(100.0, z=100.0))
     model.state.image_z = 200.0
     model.state.selected_field.angle_deg = 3.0
     return model
@@ -68,10 +68,10 @@ def test_a_locked_source_gap_follows_whichever_lens_is_first(bench):
     bench.set_source_gap(30.0)  # source at 100, lens at 130
     bench.set_source_gap_locked(True)
 
-    new_index = bench.insert_lens(bench.make_paraxial_lens(50.0, z=60.0))
+    new_index = bench.insert_element(bench.make_paraxial_lens(50.0, z=60.0))
     assert new_index == 0 and bench.state.source_z == pytest.approx(30.0)
     # The new lens cannot go so far forward that the source plane leaves the axis.
-    assert bench.free_front_z(0.0, 0.0) == pytest.approx(max(FIRST_LENS_MIN_Z, 30.0))
+    assert bench.free_front_z(0.0, 0.0) == pytest.approx(max(FIRST_ELEMENT_MIN_Z, 30.0))
 
     bench.delete_element(0)
     assert bench.state.source_z == pytest.approx(100.0)  # 30 mm in front of the lens left

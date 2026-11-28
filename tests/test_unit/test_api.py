@@ -9,7 +9,14 @@ import pytest
 from matplotlib.figure import Figure
 
 import raycrafter
-from raycrafter import api, assembly_methods, design_files, field_methods, gap_methods
+from raycrafter import (
+    aperture_methods,
+    api,
+    assembly_methods,
+    design_files,
+    field_methods,
+    gap_methods,
+)
 from raycrafter.api import Bench
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.state import state_from_dict, state_to_dict
@@ -20,7 +27,8 @@ from raycrafter.mcp_server.tools import LINK_ONLY_TOOL_NAMES, TOOL_NAMES, Design
 
 def test_the_examples_in_the_docstrings_are_right():
     """The docstring examples are the API's documentation, so they must actually work."""
-    for module in (api, assembly_methods, design_files, field_methods, gap_methods, selection):
+    modules = (api, aperture_methods, assembly_methods, design_files, field_methods)
+    for module in (*modules, gap_methods, selection):
         # The mixin modules (field_methods, ...) use Bench in their examples without importing it.
         result = doctest.testmod(module, optionflags=doctest.ELLIPSIS, extraglobs={"Bench": Bench})
         assert result.failed == 0
@@ -86,7 +94,7 @@ def test_bad_requests_raise_value_error_with_a_reason():
     bench = Bench()
     with pytest.raises(ValueError, match="Unknown part number"):
         bench.add_lens("NOT-A-LENS")
-    with pytest.raises(ValueError, match="no lens 3"):
+    with pytest.raises(ValueError, match="no element 3"):
         bench.move_element(3, 50)
     with pytest.raises(ValueError, match="colour"):
         bench.set_field(0, colour="orange")

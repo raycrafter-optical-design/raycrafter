@@ -96,9 +96,9 @@ class GapOptimiser:
         ]
 
     def element_name(self, element_index: int) -> str:
-        """What the element holding a lens is called: its assembly, else its part number."""
+        """What the element is called: its assembly, else its own name."""
         model = self.window.model
-        return model.assembly_name(element_index) or model.state.elements[element_index].part_number
+        return model.assembly_name(element_index) or model.state.elements[element_index].name
 
     def reason_not_possible(self, element_index: int, goal: str) -> str | None:
         """Why this gap cannot be optimised for this goal, or None if it can."""
@@ -155,16 +155,17 @@ class GapOptimiser:
 
     def describe(self, result: GapOptimisation) -> str:
         """The result in words: which gap, the gap and merit before and after, any warning."""
-        lenses = self.window.model.state.elements
+        elements = self.window.model.state.elements
         if result.element_index == SOURCE_GAP_INDEX:
-            gap_name = f"the gap from the source plane to {lenses[0].part_number}"
+            first_lens = self.window.model.state.lenses[0]
+            gap_name = f"the gap from the source plane to {first_lens.name}"
         else:
-            before, after = lenses[result.element_index], lenses[result.element_index + 1]
-            gap_name = f"the gap between {before.part_number} and {after.part_number}"
+            before, after = elements[result.element_index], elements[result.element_index + 1]
+            gap_name = f"the gap between {before.name} and {after.name}"
         unit = result.merit_unit
         merit_name = MERIT_NAMES[result.goal]
         measured_after = result.measured_after_element_index
-        if measured_after is not None and measured_after < len(lenses) - 1:
+        if measured_after is not None and measured_after < len(elements) - 1:
             merit_name = f"RMS angle of the rays leaving {self.element_name(measured_after)}"
         lines = [
             f"Best length for {gap_name}:",
@@ -176,7 +177,7 @@ class GapOptimiser:
             f"{result.rays_launched}",
         ]
         if result.flip_element_index is not None and result.flipped_merit is not None:
-            flipped_part = lenses[result.flip_element_index].part_number
+            flipped_part = elements[result.flip_element_index].name
             lines += [
                 "",
                 f"{flipped_part} turned round does clearly better: gap "

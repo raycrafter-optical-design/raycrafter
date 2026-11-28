@@ -156,7 +156,7 @@ def test_an_agent_edits_the_open_window_and_it_redraws(application, tmp_path):
         state = call_agent_tool_from_another_thread(application, client, "get_state", {})
         assert [lens["part_number"] for lens in state["elements"]][1] == "AC254-050-A"
 
-        with pytest.raises(ValueError, match="There is no lens 9"):
+        with pytest.raises(ValueError, match="There is no element 9"):
             call_agent_tool_from_another_thread(
                 application, client, "delete_element", {"element_index": 9}
             )

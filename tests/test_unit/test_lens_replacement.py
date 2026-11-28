@@ -24,7 +24,7 @@ def paraxial_bench(catalog, focal_lengths_mm=(200.0,), front_zs=(100.0,)) -> Opt
     """Paraxial lenses at the given z, image plane far behind."""
     model = OpticalModel(catalog, add_default_lens=False)
     for focal_length_mm, front_z in zip(focal_lengths_mm, front_zs):
-        model.insert_lens(model.make_paraxial_lens(focal_length_mm, front_z))
+        model.insert_element(model.make_paraxial_lens(focal_length_mm, front_z))
     model.state.image_z = 600.0
     return model
 
@@ -146,7 +146,7 @@ def test_a_lens_in_an_assembly_stays_in_it(catalog):
 @pytest.fixture
 def plossl_model(catalog) -> OpticalModel:
     model = OpticalModel(catalog, add_default_lens=False)
-    model.insert_lens(model.make_lens("AC254-050-A", 100.0))
+    model.insert_element(model.make_lens("AC254-050-A", 100.0))
     model.make_plossl(0)
     model.state.image_z = 300.0
     return model
@@ -168,7 +168,7 @@ def test_splitting_a_plossl_pair_to_replace_one_lens(plossl_model):
 def test_a_refused_split_and_replace_leaves_the_pair_intact(plossl_model):
     # A lens just behind the pair leaves no room for a thick lens in place of its second.
     back_z = plossl_model.state.elements[1].back_z
-    plossl_model.insert_lens(plossl_model.make_paraxial_lens(100.0, back_z + 1.0))
+    plossl_model.insert_element(plossl_model.make_paraxial_lens(100.0, back_z + 1.0))
     state_before = copy.deepcopy(plossl_model.state)
     with pytest.raises(ValueError, match="does not fit"):
         plossl_model.replace_lens(1, plossl_model.make_lens("ACT508-200-A"), split_plossl_pair=True)

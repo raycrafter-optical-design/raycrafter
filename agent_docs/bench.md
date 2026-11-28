@@ -1,22 +1,25 @@
 # bench: the bench state and every edit to it
 
 ## Scope
-`c.__init__` (exports OM) `c.state` `c.model` `c.placement` `c.moving` `c.gaps` `c.assemblies` `c.plossl`
-`c.replacement` `c.gap_optimisation` `c.history` `c.examples`.
+`c.__init__` (exports OM) `c.state` `c.model` `c.placement` `c.apertures` `c.moving` `c.gaps`
+`c.assemblies` `c.plossl` `c.replacement` `c.gap_optimisation` `c.history` `c.examples`.
 Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane` `test_assemblies`
-`test_plossl` `test_lens_replacement` `test_gap_optimisation` `test_undo` `test_unsaved_changes`;
-gui `test_placing` `test_gaps` `test_assemblies` `test_undo`.
+`test_plossl` `test_lens_replacement` `test_gap_optimisation` `test_undo` `test_unsaved_changes`
+`test_apertures`; gui `test_placing` `test_gaps` `test_assemblies` `test_undo` `test_apertures`.
 
 ## Map
-- `c.state`: data only. `PlacedLens` (prescription, z, flip, size, `locked_to_next`,
-  `assembly_id`), `BeamField`/`ObjectPoint` (flds), `ImportedSource`, OS (elements, flds,
-  `source_z`, `image_z`, locks, asm names, `imported_from`). `state_to_dict`/`state_from_dict`
-  = JSON form for other processes (report worker, agent link). HOT.
+- `c.state`: data only. Elements: `PlacedLens` (prescription, z, flip, size) and
+  `PlacedAperture` (z, `diameter_mm`, None = open), both with `locked_to_next`, `assembly_id`.
+  `BeamField`/`ObjectPoint` (flds), `ImportedSource`, OS (`elements`; `lenses` = lenses only;
+  flds, `source_z`, `image_z`, locks, asm names, `imported_from`).
+  `state_to_dict`/`state_from_dict` = JSON form for other processes (report worker, agent
+  link). HOT.
 - `c.model`: OM = OS + catalogue + user-parts folder + undo + saved marker + files. Edits are
   one-line wrappers naming their `c.<topic>` function. HOT.
-- `c.placement`: make/add/insert/delete elements; SP position (`set_source_z`, `keep_source_gap`);
-  front-of-bench limits (`FIRST_LENS_MIN_Z`).
-- `c.moving`: drag a lens with its block; swap neighbouring blocks.
+- `c.placement`: make lenses; add/insert/delete elements; SP position; front-of-bench rules
+  (`source_plane_problem`, `front_limits`, `keep_source_gap`, `FIRST_ELEMENT_MIN_Z`).
+- `c.apertures`: make/size apertures; the drawn size of an open one.
+- `c.moving`: drag an element with its block; swap neighbouring blocks; loose apertures.
 - `c.gaps`: `AirGap`, `air_gaps`, `set_gap`, `set_gap_locked`, `block_indices`/`blocks`,
   `minimum_gap_mm` (uses surface sag), `MIN_IMAGE_GAP_MM`.
 - `c.assemblies`: make/split/flip asm; `flip_lens`.
@@ -43,7 +46,16 @@ gui `test_placing` `test_gaps` `test_assemblies` `test_undo`.
    Undo needs nothing (snapshots).
 
 ## Rules and pitfalls
-- Lenses never overlap. Dragged past the centre of a neighbouring block -> swap.
+- `OS.elements` mixes lenses and apertures: index code works on elements; code that needs optics
+  of a lens uses `OS.lenses` or `isinstance(e, PlacedLens)`.
+- "First lens" and "first element" differ. Source gap, object-point aiming and object distance
+  use the first *lens* (`first_lens_z`); OL's z origin uses the first *surface*
+  (`first_surface_z`).
+- Every edit that can move the first lens or put something in front of the SP checks
+  `placement.source_plane_problem` (on a copy first) and refuses.
+- An open aperture has no OL surface (`surface_count` 0), so it cannot change a result.
+- A block of apertures alone is "loose": lenses never swap with or push it (`c.moving`).
+- Elements never overlap. A lens block dragged past the centre of a neighbouring block -> swap.
 - Locked gaps join lenses into a block that moves as one; asm inner gaps are always locked.
 - SP never behind the first lens. SP gap locked at 0 mm by default, so SP follows the first lens.
 - Locked IP gap: IP moves with the last lens; refuses autofocus, "Lock focus", new lenses behind.

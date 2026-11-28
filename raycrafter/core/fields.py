@@ -59,7 +59,7 @@ def set_rays_per_field(state: OpticalState, ray_count: int) -> None:
 
 def source_to_lens_mm(state: OpticalState) -> float:
     """Distance (mm) from the source plane (a finite object's plane) to the first lens."""
-    return state.first_surface_z() - state.source_z
+    return state.first_lens_z() - state.source_z
 
 
 def field_height_mm(light: AnyField) -> float:
@@ -102,8 +102,11 @@ def set_finite_object(state: OpticalState, finite: bool) -> None:
     """
     if finite == state.has_finite_object:
         return
-    if finite and state.elements and source_to_lens_mm(state) <= 0.0:
+    if finite and state.lenses and source_to_lens_mm(state) <= 0.0:
         place_object_in_front(state)
+    if finite and state.elements:
+        # Nothing may stand in front of an object plane, as an aperture may with beams.
+        state.source_z = min(state.source_z, state.elements[0].z)
     distance_mm = source_to_lens_mm(state)
     converted: list[AnyField] = []
     for light in state.fields:
@@ -136,7 +139,7 @@ def place_object_in_front(state: OpticalState) -> None:
     lens or a flat plate) gets the object DEFAULT_OBJECT_DISTANCE_MM in front instead. Either
     way the source plane stops at the start of the axis if there is not room.
     """
-    first_lens = state.elements[0]
+    first_lens = state.lenses[0]
     alone = OpticalState(elements=[first_lens], image_z=first_lens.back_z + 10.0)
     # Optiland gives the front focal point relative to the lens's front vertex.
     with np.errstate(divide="ignore", invalid="ignore"):

@@ -10,7 +10,7 @@ from raycrafter.core import OpticalModel
 def paraxial_model() -> OpticalModel:
     """A bench with one paraxial lens of f = 100 mm at z = 50 mm and a 10 mm collimated beam."""
     model = OpticalModel(add_default_lens=False)
-    model.insert_lens(model.make_paraxial_lens(100.0, z=50.0))
+    model.insert_element(model.make_paraxial_lens(100.0, z=50.0))
     return model
 
 
@@ -35,16 +35,16 @@ def test_off_axis_image_height_is_f_tan_theta(paraxial_model):
 def test_two_thin_lenses_combine_as_the_thin_lens_formula_says():
     # 1/f = 1/f1 + 1/f2 - d / (f1 f2), with f1 = 100, f2 = -50, d = 60 mm gives f = 500 mm.
     model = OpticalModel(add_default_lens=False)
-    model.insert_lens(model.make_paraxial_lens(100.0, z=50.0))
-    model.insert_lens(model.make_paraxial_lens(-50.0, z=110.0))
+    model.insert_element(model.make_paraxial_lens(100.0, z=50.0))
+    model.insert_element(model.make_paraxial_lens(-50.0, z=110.0))
     model.state.image_z = 300.0
     assert model.trace_fast().summary.effective_focal_length == pytest.approx(500.0)
 
 
 def test_paraxial_lens_is_thin_and_cannot_be_flipped_or_paired():
     model = OpticalModel(add_default_lens=False)
-    model.insert_lens(model.make_paraxial_lens(100.0, z=50.0))
-    model.insert_lens(model.make_paraxial_lens(100.0, z=51.0))
+    model.insert_element(model.make_paraxial_lens(100.0, z=50.0))
+    model.insert_element(model.make_paraxial_lens(100.0, z=51.0))
     first = model.state.elements[0]
     assert first.is_paraxial and first.thickness == 0.0 and first.back_z == first.z
 

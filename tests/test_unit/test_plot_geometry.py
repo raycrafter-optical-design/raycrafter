@@ -19,7 +19,7 @@ def test_a_design_that_fits_gets_the_default_ranges():
 
 def test_a_long_design_is_shown_up_to_beyond_its_image_plane():
     model = OpticalModel()
-    model.insert_lens(model.make_paraxial_lens(50.0, z=700.0))
+    model.insert_element(model.make_paraxial_lens(50.0, z=700.0))
     model.state.image_z = 760.0
 
     (z_min, z_max), y_range = axis_ranges(model.state)

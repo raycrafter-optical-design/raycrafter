@@ -1,11 +1,11 @@
 """The bench viewer: a list of everything on the bench, numbered as the Python API numbers it.
 
-Scripts and AI agents refer to lenses and fields by index (``bench.elements[0]``, ``element_index=0``),
+Scripts and AI agents refer to elements and fields by index (``bench.elements[0]``, ``element_index=0``),
 so the user needs a way to see which number is which. This small, non-modal window lists the
-lenses (index, part number, where they sit on the axis, and details of the part such as its
+lenses and apertures (index, name, where they sit on the axis, and details such as a lens's
 vendor and surface numbers), the fields and the image plane, and keeps the positions up to date
-while lenses are dragged. Clicking a row highlights that item in the side view. The selected
-lens or fields can be deleted from here; nothing else is edited.
+while elements are dragged. Clicking a row highlights that item in the side view. The selected
+element or fields can be deleted from here; nothing else is edited.
 
 The window shows the model; it does not change it. Highlighting and deleting are requested
 with signals, which the main window carries out.
@@ -30,41 +30,50 @@ from PyQt6.QtWidgets import (
 from raycrafter.core.field_colours import field_colours
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.plot_geometry import field_name, field_position_text
-from raycrafter.core.state import ObjectPoint, OpticalState
+from raycrafter.core.state import ObjectPoint, OpticalState, PlacedAperture, PlacedLens
 from raycrafter.gui.field_editor import colour_swatch
 
 COLUMNS = ["Index", "Item", "z (mm)", "Details"]
-LENS, FIELD, IMAGE = "lens", "field", "image"  # the kinds of row
+ELEMENT, FIELD, IMAGE = "element", "field", "image"  # the kinds of row
 ROW_KIND_ROLE = Qt.ItemDataRole.UserRole  # where each row keeps (kind, index)
 WINDOW_SIZE_PX = (720, 360)
 
 
 def part_details(state: OpticalState, element_index: int) -> list[str]:
-    """The lens as a part: vendor and mount (if known), clear aperture and surface numbers."""
-    lens = state.elements[element_index]
+    """A lens as a part: vendor and mount (if known), clear aperture and surface numbers; an
+    aperture's opening and surface."""
+    element = state.elements[element_index]
     first, last = state.surface_range(element_index)
     surfaces = f"surface {first}" if first == last else f"surfaces {first}–{last}"
-    details = [lens.vendor, lens.mount_type, f"Ø{2.0 * lens.semi_aperture:g} mm", surfaces]
+    if isinstance(element, PlacedAperture):
+        if element.is_open:
+            return ["open"]
+        return [f"Ø{element.diameter_mm:g} mm", surfaces]
+    details = [element.vendor, element.mount_type, f"Ø{2.0 * element.semi_aperture:g} mm", surfaces]
     return [detail for detail in details if detail is not None]
 
 
-def lens_rows(state: OpticalState) -> list[tuple[str, int, list[str]]]:
-    """One (kind, index, cell texts) per lens, for the lens section of the list."""
+def element_rows(state: OpticalState) -> list[tuple[str, int, list[str]]]:
+    """One (kind, index, cell texts) per element, for the element section of the list."""
     rows = []
-    for index, lens in enumerate(state.elements):
+    for index, element in enumerate(state.elements):
         details = part_details(state, index)
-        if lens.flipped:
+        if isinstance(element, PlacedLens) and element.flipped:
             details.append("flipped")
-        if lens.assembly_id is not None:
-            details.append(f"in {state.assembly_names[lens.assembly_id]} ({lens.assembly_id})")
-        if lens.is_paraxial:
+        if element.assembly_id is not None:
+            name = state.assembly_names[element.assembly_id]
+            details.append(f"in {name} ({element.assembly_id})")
+        if isinstance(element, PlacedLens) and element.is_paraxial:
             details.append("ideal thin lens")
-        if lens.locked_to_next:
+        if element.locked_to_next:
             details.append("gap behind locked")
         elif index == len(state.elements) - 1 and state.image_gap_locked:
             details.append("gap to image locked")
-        position = f"{lens.z:.1f}" if lens.is_paraxial else f"{lens.z:.1f} – {lens.back_z:.1f}"
-        rows.append((LENS, index, [str(index), lens.part_number, position, ", ".join(details)]))
+        position = f"{element.z:.1f}"
+        if element.thickness > 0.0:
+            position += f" – {element.back_z:.1f}"
+        name = element.name if isinstance(element, PlacedLens) else "Aperture"
+        rows.append((ELEMENT, index, [str(index), name, position, ", ".join(details)]))
     return rows
 
 
@@ -84,7 +93,7 @@ def field_rows(state: OpticalState) -> list[tuple[str, int, list[str]]]:
 
 
 class BenchViewer(QDialog):
-    """A read-only list of the lenses, fields and image plane, with their API indices.
+    """A read-only list of the elements, fields and image plane, with their API indices.
 
     Parameters
     ----------
@@ -96,10 +105,10 @@ class BenchViewer(QDialog):
     Signals
     -------
     highlight_requested(object, object)
-        The user selected a row: the lens index and field index to highlight (either may be
+        The user selected a row: the element index and field index to highlight (either may be
         None). Both are None when nothing is selected.
     delete_element_requested(int)
-        Delete this lens.
+        Delete this element.
     delete_fields_requested(list)
         Delete these fields.
     """
@@ -128,7 +137,7 @@ class BenchViewer(QDialog):
         self.tree.setHeaderLabels(COLUMNS)
         self.tree.setRootIsDecorated(False)
         self.tree.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
-        self.element_section = QTreeWidgetItem(["", "Lenses"])
+        self.element_section = QTreeWidgetItem(["", "Elements"])
         self.field_section = QTreeWidgetItem(["", "Fields"])
         self.image_row = QTreeWidgetItem(["", "Image plane"])
         self.image_row.setData(0, ROW_KIND_ROLE, (IMAGE, 0))
@@ -142,7 +151,7 @@ class BenchViewer(QDialog):
         self.field_section.setExpanded(True)
 
         self.delete_button = QPushButton("Delete")
-        self.delete_button.setToolTip("Delete the selected lens or fields (Del)")
+        self.delete_button.setToolTip("Delete the selected element or fields (Del)")
         buttons = QHBoxLayout()
         buttons.addStretch(1)
         buttons.addWidget(self.delete_button)
@@ -162,23 +171,23 @@ class BenchViewer(QDialog):
         highlighted_element_index: int | None = None,
         highlighted_field_index: int | None = None,
     ) -> None:
-        """Show the bench as it is now, with the highlighted lens or field selected.
+        """Show the bench as it is now, with the highlighted element or field selected.
 
         Called after every change while the window is open, including during a drag, so it
-        only changes the text of existing rows unless lenses or fields were added or removed.
+        only changes the text of existing rows unless elements or fields were added or removed.
         """
         state = self.model.state
         self.tree.blockSignals(True)  # the selection is restored, not changed by the user
-        lenses_changed = self._fill_section(self.element_section, lens_rows(state))
+        elements_changed = self._fill_section(self.element_section, element_rows(state))
         fields_changed = self._fill_section(self.field_section, field_rows(state))
         self.image_row.setText(2, f"{state.image_z:.1f}")
-        if lenses_changed or fields_changed:
+        if elements_changed or fields_changed:
             for column in range(len(COLUMNS)):
                 self.tree.resizeColumnToContents(column)
 
         for row in self._rows():
             kind, index = row.data(0, ROW_KIND_ROLE)
-            should_be_selected = (kind == LENS and index == highlighted_element_index) or (
+            should_be_selected = (kind == ELEMENT and index == highlighted_element_index) or (
                 kind == FIELD and index == highlighted_field_index
             )
             if row.isSelected() != should_be_selected:
@@ -212,14 +221,14 @@ class BenchViewer(QDialog):
         return rows_were_added_or_removed
 
     def _rows(self) -> list[QTreeWidgetItem]:
-        """Every lens and field row (not the section headings), then the image plane."""
+        """Every element and field row (not the section headings), then the image plane."""
         rows = []
         for section in (self.element_section, self.field_section):
             rows += [section.child(position) for position in range(section.childCount())]
         return rows + [self.image_row]
 
     def selected(self, kind: str) -> list[int]:
-        """Indices of the selected rows of one kind (LENS or FIELD), in order."""
+        """Indices of the selected rows of one kind (ELEMENT or FIELD), in order."""
         return sorted(
             row.data(0, ROW_KIND_ROLE)[1]
             for row in self.tree.selectedItems()
@@ -230,13 +239,17 @@ class BenchViewer(QDialog):
 
     def on_selection_changed(self) -> None:
         """Ask for the item the user just selected to be highlighted."""
-        element_indices, field_indices = self.selected(LENS), self.selected(FIELD)
+        element_indices, field_indices = self.selected(ELEMENT), self.selected(FIELD)
         current = self.tree.currentItem()
         current_kind = None if current is None else current.data(0, ROW_KIND_ROLE)
         # With several rows selected, the one clicked last is highlighted.
-        if current_kind is not None and current_kind[0] in (LENS, FIELD) and current.isSelected():
+        if (
+            current_kind is not None
+            and current_kind[0] in (ELEMENT, FIELD)
+            and current.isSelected()
+        ):
             kind, index = current_kind
-            element_index = index if kind == LENS else None
+            element_index = index if kind == ELEMENT else None
             field_index = index if kind == FIELD else None
         else:
             element_index = element_indices[0] if element_indices else None
@@ -245,8 +258,8 @@ class BenchViewer(QDialog):
         self.update_delete_button()
 
     def update_delete_button(self) -> None:
-        """Delete is possible for one lens, or for fields as long as one field would remain."""
-        element_indices, field_indices = self.selected(LENS), self.selected(FIELD)
+        """Delete is possible for one element, or for fields as long as one field would remain."""
+        element_indices, field_indices = self.selected(ELEMENT), self.selected(FIELD)
         can_delete_element = len(element_indices) == 1 and not field_indices
         can_delete_fields = (
             bool(field_indices)
@@ -256,10 +269,10 @@ class BenchViewer(QDialog):
         self.delete_button.setEnabled(can_delete_element or can_delete_fields)
 
     def delete_selected(self) -> None:
-        """Ask for the selected lens or fields to be deleted."""
+        """Ask for the selected element or fields to be deleted."""
         if not self.delete_button.isEnabled():
             return
-        element_indices, field_indices = self.selected(LENS), self.selected(FIELD)
+        element_indices, field_indices = self.selected(ELEMENT), self.selected(FIELD)
         if element_indices:
             self.delete_element_requested.emit(element_indices[0])
         else:

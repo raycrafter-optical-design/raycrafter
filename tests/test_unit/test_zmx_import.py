@@ -21,7 +21,7 @@ def mixed_bench() -> OpticalModel:
     model = OpticalModel()
     model.add_lens("AC254-050-A")
     model.flip_lens(1)
-    model.insert_lens(model.make_paraxial_lens(-80.0, z=300.0))
+    model.insert_element(model.make_paraxial_lens(-80.0, z=300.0))
     model.state.image_z = 400.0
     model.state.selected_field.vergence_dioptres = -2.0
     return model

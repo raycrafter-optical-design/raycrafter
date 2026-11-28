@@ -1,10 +1,10 @@
 """User parts: assemblies saved by the user, to be inserted again like a catalogue lens.
 
-A user part is a named run of lenses with their spacings and orientations, saved from an
+A user part is a named run of elements (lenses and apertures) with their spacings and orientations, saved from an
 assembly on the bench (``raycrafter.core.assemblies``). Each part is a small JSON file
 (``PART_EXTENSION``) in the user's parts folder (``default_parts_folder``), so it is
-available in every design. Its lenses are stored as in a project file
-(``raycrafter.core.project_file.lens_to_dict``), with the first lens's front vertex at
+available in every design. Its elements are stored as in a project file
+(``raycrafter.core.project_file.element_to_dict``), with the first element's front at
 z = 0. It has no Qt code.
 """
 
@@ -18,12 +18,13 @@ import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from raycrafter.core.project_file import ProjectFileError, lens_from_dict, lens_to_dict
-from raycrafter.core.state import PlacedLens, raycrafter_version
+from raycrafter.core.project_file import ProjectFileError, element_from_dict, element_to_dict
+from raycrafter.core.state import AnyElement, raycrafter_version
 
 PART_EXTENSION = ".raycrafter-part"
 FORMAT_NAME = "raycrafter-part"
 FORMAT_VERSION = 1
+# The elements are listed under "lenses", the name they had before apertures (#71).
 PART_FILE_KEYS = ["format", "format_version", "written_by", "name", "lenses"]
 
 
@@ -33,13 +34,13 @@ class UserPartError(ValueError):
 
 @dataclass
 class UserPart:
-    """A saved assembly: its name and its lenses.
+    """A saved assembly: its name and its elements.
 
     Attributes
     ----------
     name : str
         What the user called it, e.g. ``"4f relay"``.
-    elements : list of PlacedLens
+    elements : list of AnyElement
         In order along the axis, the first front vertex at z = 0. They are in no assembly
         and have no locks; inserting the part makes them an assembly.
     file_path : Path or None
@@ -47,7 +48,7 @@ class UserPart:
     """
 
     name: str
-    elements: list[PlacedLens] = field(default_factory=list)
+    elements: list[AnyElement] = field(default_factory=list)
     file_path: Path | None = None
 
     @property
@@ -55,11 +56,11 @@ class UserPart:
         """From the first front vertex to the last back vertex (mm)."""
         return self.elements[-1].back_z - self.elements[0].z
 
-    def elements_at(self, front_z: float) -> list[PlacedLens]:
-        """Fresh copies of the lenses, with the first front vertex at ``front_z`` (mm)."""
+    def elements_at(self, front_z: float) -> list[AnyElement]:
+        """Fresh copies of the elements, with the first front vertex at ``front_z`` (mm)."""
         placed = copy.deepcopy(self.elements)
-        for lens in placed:
-            lens.z += front_z
+        for element in placed:
+            element.z += front_z
         return placed
 
 
@@ -79,25 +80,25 @@ def default_parts_folder() -> Path:
     return Path(data_home) / "raycrafter" / "parts"
 
 
-def part_from_elements(name: str, lenses: list[PlacedLens]) -> UserPart:
-    """A part made from copies of these lenses, moved so the first front vertex is at 0.
+def part_from_elements(name: str, elements: list[AnyElement]) -> UserPart:
+    """A part made from copies of these elements, moved so the first front vertex is at 0.
 
     Raises
     ------
     UserPartError
-        If the name is blank or there are no lenses.
+        If the name is blank or there are no elements.
     """
     name = name.strip()
     if not name:
         raise UserPartError("A user part needs a name")
-    if not lenses:
-        raise UserPartError("A user part needs at least one lens")
-    copies = copy.deepcopy(lenses)
+    if not elements:
+        raise UserPartError("A user part needs at least one element")
+    copies = copy.deepcopy(elements)
     start_z = copies[0].z
-    for lens in copies:
-        lens.z -= start_z
-        lens.assembly_id = None
-        lens.locked_to_next = False
+    for element in copies:
+        element.z -= start_z
+        element.assembly_id = None
+        element.locked_to_next = False
     return UserPart(name=name, elements=copies)
 
 
@@ -123,7 +124,7 @@ def save_part(part: UserPart, folder: Path, overwrite: bool = False) -> Path:
         "format_version": FORMAT_VERSION,
         "written_by": raycrafter_version(),
         "name": part.name,
-        "lenses": [lens_to_dict(lens, on_bench=False) for lens in part.elements],
+        "lenses": [element_to_dict(element, on_bench=False) for element in part.elements],
     }
     folder.mkdir(parents=True, exist_ok=True)
     file_path.write_text(
@@ -154,17 +155,17 @@ def load_part(file_path: Path) -> UserPart:
         )
     if sorted(data) != sorted(PART_FILE_KEYS):
         raise UserPartError(f"{file_path.name} should have exactly the keys {PART_FILE_KEYS}")
-    lens_list = data["lenses"]
-    if not isinstance(data["name"], str) or not isinstance(lens_list, list) or not lens_list:
-        raise UserPartError(f"{file_path.name} needs a name and at least one lens")
+    element_list = data["lenses"]
+    if not isinstance(data["name"], str) or not isinstance(element_list, list) or not element_list:
+        raise UserPartError(f"{file_path.name} needs a name and at least one element")
     try:
-        lenses = [
-            lens_from_dict(lens_data, f"lens {index}", on_bench=False)
-            for index, lens_data in enumerate(lens_list)
+        elements = [
+            element_from_dict(element_data, f"element {index}", on_bench=False)
+            for index, element_data in enumerate(element_list)
         ]
     except ProjectFileError as error:
         raise UserPartError(f"{file_path.name}: {error}") from error
-    return UserPart(name=data["name"], elements=lenses, file_path=file_path)
+    return UserPart(name=data["name"], elements=elements, file_path=file_path)
 
 
 def load_parts(folder: Path) -> tuple[list[UserPart], list[str]]:

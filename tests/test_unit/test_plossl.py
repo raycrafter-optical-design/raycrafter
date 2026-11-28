@@ -22,7 +22,7 @@ def bench_with(*placements: tuple[str, float], image_z: float = 400.0) -> Optica
     """A bench with the given (part number, front z) lenses."""
     model = OpticalModel(add_default_lens=False)
     for part_number, front_z in placements:
-        model.insert_lens(model.make_lens(part_number, front_z))
+        model.insert_element(model.make_lens(part_number, front_z))
     model.state.image_z = image_z
     return model
 
@@ -143,7 +143,7 @@ def test_a_pair_that_does_not_fit_is_refused_and_nothing_changes(placements, ele
 
 def test_only_a_real_positive_lens_on_its_own_can_become_a_pair():
     model = bench_with(("ACN254-050-A", 100.0), ("AC254-050-A", 160.0))
-    model.insert_lens(model.make_paraxial_lens(100.0, 250.0))
+    model.insert_element(model.make_paraxial_lens(100.0, 250.0))
     model.make_plossl(1)
     for element_index, reason in [(0, "positive"), (1, "assembly"), (3, "paraxial")]:
         assert reason in model.reason_no_plossl(element_index)

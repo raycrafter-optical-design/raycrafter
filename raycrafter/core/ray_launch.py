@@ -168,7 +168,7 @@ def launch_from_point(
         Rays ready for ``optic.surfaces.trace``.
     """
     # The chief ray's direction, (chief_x, chief_y, chief_z), a unit vector.
-    distance_to_lens_mm = state.first_surface_z() - state.source_z
+    distance_to_lens_mm = state.first_lens_z() - state.source_z
     chief = np.array([-point.height_x_mm, -point.height_y_mm, distance_to_lens_mm])
     if distance_to_lens_mm <= 0.0:
         chief = np.array([0.0, 0.0, 1.0])
@@ -226,7 +226,7 @@ def beam_at_first_lens(state: OpticalState, beam: BeamField) -> BeamField:
         A copy of ``beam`` with its diameter, vergence and offset at the first lens (the
         beam itself if the source plane is at the first lens).
     """
-    distance_mm = state.first_surface_z() - state.source_z
+    distance_mm = state.first_lens_z() - state.source_z
     if distance_mm == 0.0:
         return beam
     vergence_per_mm = beam.vergence_dioptres / 1000.0

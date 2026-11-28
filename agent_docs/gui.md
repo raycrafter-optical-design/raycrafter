@@ -17,24 +17,26 @@ side_view, files, undo, report_3d, window). A new GUI test goes in its area's fi
   `ToolActions`, `FileActions`, `GapOptimiser`, `LensReplacer`, `ReportActions`, `AgentLink`.
 
 ## Map (one line each; details in module docstrings)
-- `main_window`: MW; menus; lens and gap menus; update path; undo recording. HOT (840 lines).
+- `main_window`: MW; menus; lens and gap menus; update path; undo recording. HOT (862 lines).
 - `side_view`: SV: draws lenses, rays, SP, IP; drags; ghost placement; gap labels; `is_dragging`.
-  Edits OM directly while dragging, then emits `changed`. HOT (889 lines).
-- `lens_shapes`: lens outline, drag handle, name tag; `Placement` ghost.
+  Edits OM directly while dragging, then emits `changed`. HOT (969 lines).
+- `lens_shapes`: shapes of lenses and apertures (`shape_for`), drag handle
+  (`ElementGraphics`), name tag; `Placement` ghost.
 - `gap_dimensions`: gap labels and the typed-gap box (`GapEditor`).
 - `analysis_panels`: one panel class per analysis plot (`SpotPanel` ... `DistortionPanel`).
 - `field_editor`: "Light" switch, value sliders (`VALUE_CONTROLS`), fld list, colour and ray
   settings; emits `fields_changed` and `drag_finished`; `is_dragging` (part of
   `MW.is_dragging`).
 - `lens_browser`: catalogue search tree + filters (`LensFilterControls` live in the context bar).
-- `tool_palette` `tool_actions` `tool_icons` `context_bar`: tools, what they do, their icons.
+- `tool_palette` `tool_actions` `tool_icons` `context_bar`: tools, what they do, their icons;
+  settings of a selected paraxial lens or aperture (`aperture_slider`).
 - `file_actions`: File menu. `lens_replacement`: replace actions. `gap_optimiser`: collimate/focus
   dialogs. `report_actions`: live report. `view_3d`: 3D window (draws `c.scene`).
 - `bench_viewer`: read-only list of lenses/flds with API indices.
 - `agent_link`: window end of the agent link (server is `m.link`); runs agent and connected
   Bench calls on the window's OM, on the Qt thread (scripting.md).
-- Widgets: `range_slider` `scaled_slider` (`ScaledSlider`, `CentredSlider`) `hue_strip`
-  `current_first_combo` `axis_glyph` `undo_keys`.
+- Widgets: `range_slider` `scaled_slider` (`ScaledSlider`, `CentredSlider`) `aperture_slider`
+  `hue_strip` `current_first_combo` `axis_glyph` `undo_keys`.
 - `style`: style sheet, app icon, `style_plot`, `force_light_colour_scheme`. `app`: `main()`.
   `about_dialog`, `compile_notice` (tells the user numba is compiling).
 

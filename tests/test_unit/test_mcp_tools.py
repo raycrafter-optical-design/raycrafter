@@ -199,3 +199,35 @@ def test_set_field_colour(tools):
 def test_numbers_that_are_not_finite_are_refused(tools, call):
     with pytest.raises(ValueError, match="finite"):
         call(tools)
+
+
+def test_add_and_set_an_aperture(tools):
+    design = tools.add_aperture(front_z_mm=60.0)
+    assert design["new_element_index"] == 0
+    iris = design["elements"][0]
+    assert iris["type"] == "aperture" and iris["diameter_mm"] is None
+    assert iris["surface_range"] is None
+    assert design["elements"][1]["type"] == "lens"
+    assert design["source"]["z_mm"] == 100.0  # still at the first lens
+
+    design = tools.set_aperture(0, diameter_mm=4.0)
+    assert design["elements"][0]["surface_range"] == [1, 1]
+    assert tools.get_summary()["beam_is_clipped"]
+    assert tools.set_aperture(0)["elements"][0]["diameter_mm"] is None
+    assert len(tools.add_aperture(diameter_mm=2.0)["elements"]) == 3  # behind the lens
+
+
+@pytest.mark.parametrize(
+    ("call", "message"),
+    [
+        (lambda tools: tools.set_aperture(1, 4.0), "not an aperture"),
+        (lambda tools: tools.set_aperture(0, -4.0), "diameter"),
+        (lambda tools: tools.flip_lens(0), "no sides"),
+        (lambda tools: tools.replace_lens(0, part_number="LA1509-A"), "Only a lens"),
+        (lambda tools: tools.make_plossl(0), "Only a lens"),
+    ],
+)
+def test_bad_aperture_requests_are_refused(tools, call, message):
+    tools.add_aperture(front_z_mm=60.0)
+    with pytest.raises(ValueError, match=message):
+        call(tools)

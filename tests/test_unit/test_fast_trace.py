@@ -10,7 +10,7 @@ from raycrafter.core import OpticalModel, analysis, optic_builder
 def mixed_fields_bench() -> OpticalModel:
     """Three unlike fields through two lenses; the last field is clipped by the small one."""
     model = OpticalModel()
-    model.insert_lens(model.make_lens("AC127-050-A", front_z=model.state.last_back_z() + 40.0))
+    model.insert_element(model.make_lens("AC127-050-A", front_z=model.state.last_back_z() + 40.0))
     blue = model.add_field()
     blue.wavelength_nm, blue.angle_deg = 450.0, 2.0
     wide = model.add_field()

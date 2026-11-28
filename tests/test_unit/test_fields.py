@@ -16,7 +16,7 @@ LA1509_RADIUS_MM = 51.51  # the curved face of the LA1509 plano-convex lens (N-B
 def ideal_lens_bench() -> OpticalModel:
     """A paraxial lens of f = 100 mm with its front at z = 100 mm, and one 10 mm beam."""
     model = OpticalModel(add_default_lens=False)
-    model.insert_lens(model.make_paraxial_lens(100.0, z=100.0))
+    model.insert_element(model.make_paraxial_lens(100.0, z=100.0))
     return model
 
 

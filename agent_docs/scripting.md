@@ -1,7 +1,7 @@
 # scripting: the Python Bench, the MCP server and the agent link
 
 ## Scope
-`raycrafter.api` `raycrafter.assembly_methods` `raycrafter.field_methods`
+`raycrafter.api` `raycrafter.aperture_methods` `raycrafter.assembly_methods` `raycrafter.field_methods`
 `raycrafter.gap_methods` `raycrafter.design_files` `raycrafter.__init__` `m.*`. Window end of the
 link: `g.agent_link` (gui.md).
 Tests: unit `test_api` `test_mcp_tools` `test_mcp_server` `test_agent_link`; gui `test_window`
@@ -10,12 +10,12 @@ Tests: unit `test_api` `test_mcp_tools` `test_mcp_server` `test_agent_link`; gui
 ## Map
 - `raycrafter.api`: `Bench` (+ `ElementInfo` `FieldInfo` `DesignSummary`). `Bench()` headless;
   `Bench.connect()` drives the open window. Edits go through `DesignTools`; analyses run locally
-  on a copy and return NumPy results. HOT (923 lines).
-- `*_methods.py`, `design_files.py`: `Bench` mixins (assemblies/user parts, flds, gaps/SP,
-  files), split out to keep `api.py` under 1000 lines.
+  on a copy and return NumPy results. HOT (967 lines).
+- `*_methods.py`, `design_files.py`: `Bench` mixins (`aperture_methods`, assemblies/user parts,
+  flds, gaps/SP, files), split out to keep `api.py` under 1000 lines.
 - `raycrafter.__init__`: lazy `Bench` import so `import raycrafter` doesn't load OL/matplotlib.
 - `m.tools`: `DesignTools`: every agent operation as plain methods on an OM; no MCP library.
-  HOT (871 lines).
+  HOT (962 lines).
 - `m.server`: publishes `DesignTools` over MCP (`build_server`, `main` = `raycrafter-mcp`).
 - `m.link`: localhost HTTP link (`LinkServer` in the window, `LinkClient` in MCP/Bench), port and
   token in `~/.raycrafter/agent_link.json` (`RAYCRAFTER_LINK_FILE` overrides; tests point it

@@ -50,7 +50,7 @@ def test_a_paraxial_pair_set_to_the_sum_of_focal_lengths_is_afocal():
     model = OpticalModel(add_default_lens=False)
     for focal_length_mm in (100.0, 50.0):
         lens_count = len(model.state.elements)
-        model.insert_lens(model.make_paraxial_lens(focal_length_mm, z=100.0 + 20.0 * lens_count))
+        model.insert_element(model.make_paraxial_lens(focal_length_mm, z=100.0 + 20.0 * lens_count))
     model.set_gap(0, 150.0)
 
     # A 10 mm collimated beam leaves 5 mm wide, wherever the image plane is.
@@ -120,7 +120,7 @@ def test_agent_tool_and_bench_set_and_report_gaps():
     tools = DesignTools(OpticalModel())
     design = tools.set_gap(0, 123.0)
     assert design["elements"][0]["gap_after_mm"] == 123.0
-    with pytest.raises(ValueError, match="no lens 4"):
+    with pytest.raises(ValueError, match="no element 4"):
         tools.set_gap(4, 10.0)
 
     bench = Bench()

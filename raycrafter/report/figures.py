@@ -31,6 +31,8 @@ from raycrafter.core.distortion import DistortionResult, compute_distortion
 from raycrafter.core.field_colours import field_colours
 from raycrafter.core.fields import chief_ray_angle_deg, field_height_mm
 from raycrafter.core.plot_geometry import (
+    aperture_blade_mm,
+    aperture_radius_mm,
     axis_ranges,
     distortion_limit_percent,
     distortion_title,
@@ -41,7 +43,7 @@ from raycrafter.core.plot_geometry import (
     ray_polylines,
     spot_view_half_width_um,
 )
-from raycrafter.core.state import OpticalState, PlacedLens
+from raycrafter.core.state import OpticalState, PlacedAperture, PlacedLens
 
 # Keep text as text in the SVG, so the page's own font is used and stays crisp.
 rcParams["svg.fonttype"] = "none"
@@ -120,8 +122,24 @@ def draw_paraxial_lens(axes, lens: PlacedLens) -> None:
         )
 
 
+def draw_aperture(axes, aperture: PlacedAperture, open_diameter_mm: float) -> None:
+    """An aperture: a thick blade from each edge of its opening outwards, paler while open."""
+    colour = palette.APERTURE_OPEN if aperture.is_open else palette.APERTURE
+    inner_mm, outer_mm = aperture_blade_mm(aperture_radius_mm(aperture, open_diameter_mm))
+    for side in (1.0, -1.0):
+        axes.plot(
+            [aperture.z, aperture.z],
+            [side * inner_mm, side * outer_mm],
+            color=colour,
+            linewidth=3,
+            solid_capstyle="butt",
+            zorder=4,
+        )
+
+
 def draw_ray_diagram(state: OpticalState, fast_trace: FastTrace) -> Figure:
-    """The side view: lenses, every field's rays (in its colour) and the image plane."""
+    """The side view: lenses and apertures, every field's rays (in its colour) and the image
+    plane."""
     figure, axes = new_axes(
         (13.0, 4.4), dict(left=0.05, right=0.99, top=0.97, bottom=0.14), "z (mm)", "y (mm)"
     )
@@ -135,7 +153,10 @@ def draw_ray_diagram(state: OpticalState, fast_trace: FastTrace) -> Figure:
             axes.plot(ray_z, ray_y, color=field_colour, linewidth=1.3, zorder=3)
 
     # Lenses: a filled glass body between the first and last surface, every surface outlined.
-    for lens in state.elements:
+    for element_index, lens in enumerate(state.elements):
+        if isinstance(lens, PlacedAperture):
+            draw_aperture(axes, lens, fast_trace.aperture_open_diameters_mm[element_index])
+            continue
         colour = palette.ASSEMBLY if lens.assembly_id is not None else palette.LENS
         if lens.is_paraxial:
             draw_paraxial_lens(axes, lens)

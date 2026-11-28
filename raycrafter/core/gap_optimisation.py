@@ -40,12 +40,13 @@ import math
 from dataclasses import dataclass, replace
 
 import numpy as np
+from optiland.optic import Optic
 from scipy.optimize import minimize_scalar
 
 from raycrafter.core import assemblies, gaps, optic_builder, placement
 from raycrafter.core.analysis import SPOT_RINGS, transmitted
 from raycrafter.core.ray_launch import launch_rays, pupil_points, trace_rays
-from raycrafter.core.state import OpticalState
+from raycrafter.core.state import AnyElement, OpticalState, PlacedLens
 
 COLLIMATE = "collimate"
 FOCUS = "focus"
@@ -130,14 +131,23 @@ def current_gap_mm(state: OpticalState, element_index: int) -> float:
 
 
 def element_end_behind_gap(state: OpticalState, element_index: int) -> int:
-    """The last lens of the element behind a gap: the next lens, or all of its assembly.
+    """The last element of what stands behind a gap: the next lens (apertures before it are
+    passed over, as they bend no light), or all of its assembly.
 
     ``element_index`` is the lens in front of the gap, or ``gaps.SOURCE_GAP_INDEX``. The gap
     must not be the one to the image plane. This is where "collimate after the element"
     measures the rays.
     """
     first_behind = 0 if element_index == gaps.SOURCE_GAP_INDEX else element_index + 1
-    return assemblies.assembly_indices(state, first_behind)[-1]
+    next_lens = next(
+        (
+            index
+            for index in range(first_behind, len(state.elements))
+            if isinstance(state.elements[index], PlacedLens)
+        ),
+        len(state.elements) - 1,
+    )
+    return assemblies.assembly_indices(state, next_lens)[-1]
 
 
 def check_can_optimise(
@@ -160,7 +170,7 @@ def check_can_optimise(
             raise ValueError("The gap from the source plane is locked: unlock it to optimise it")
     else:
         if not 0 <= element_index < len(state.elements):
-            raise IndexError(f"There is no lens {element_index}")
+            raise IndexError(f"There is no element {element_index}")
         gap = gaps.air_gaps(state)[element_index]
         if gap.to_image:
             raise ValueError(
@@ -183,8 +193,8 @@ def check_can_optimise(
     first_behind = 0 if element_index == gaps.SOURCE_GAP_INDEX else element_index + 1
     if not first_behind <= measure_after_element_index < len(state.elements):
         raise ValueError(
-            f"The light can be measured after lenses {first_behind} to "
-            f"{len(state.elements) - 1}, which are behind this gap, not lens "
+            f"The light can be measured after elements {first_behind} to "
+            f"{len(state.elements) - 1}, which are behind this gap, not element "
             f"{measure_after_element_index}"
         )
 
@@ -234,11 +244,11 @@ def apply_optimisation(
 def gap_limits_mm(state: OpticalState, element_index: int, goal: str) -> tuple[float, float]:
     """The shortest and longest gap the search may try (mm).
 
-    The gap from the source plane must keep the first lens FIRST_LENS_MIN_Z from the start
-    of the axis (``raycrafter.core.placement``).
+    The gap from the source plane has its own shortest length
+    (``placement.shortest_source_gap_mm``).
     """
     if element_index == gaps.SOURCE_GAP_INDEX:
-        shortest_mm = max(0.0, placement.FIRST_LENS_MIN_Z - state.source_z)
+        shortest_mm = placement.shortest_source_gap_mm(state)
     else:
         shortest_mm = gaps.minimum_gap_mm(state, element_index)
     if goal == FOCUS:
@@ -288,13 +298,6 @@ class _GapTrials:
         self.goal = goal
         self.optic = optic_builder.build_optic(self.state)
         self.pupil_x, self.pupil_y = pupil_points("hexapolar", SPOT_RINGS)
-        # Optiland's thickness of a surface is the distance to the next one, so the gap
-        # behind a lens is the thickness of its last surface.
-        last_lens = len(self.state.elements) - 1
-        self.image_gap_surface = self.state.surface_range(last_lens)[1]
-        self.gap_surface = None
-        if element_index != gaps.SOURCE_GAP_INDEX:
-            self.gap_surface = self.state.surface_range(element_index)[1]
 
     @property
     def rays_launched(self) -> int:
@@ -305,13 +308,9 @@ class _GapTrials:
         """The merit and the number of rays through, with the gap set to ``gap_mm``."""
         trial = copy.deepcopy(self.state)
         apply_gap(trial, self.element_index, self.goal, gap_mm)
-        if self.gap_surface is not None:
-            self.optic.updater.set_thickness(gap_mm, self.gap_surface)
+        _set_air_thicknesses(self.optic, trial)
         # Moving the source plane needs no change to the system: the rays are launched
-        # further from (or nearer to) the first lens instead, by ``launch_rays``.
-        self.optic.updater.set_thickness(
-            trial.image_z - trial.last_back_z(), self.image_gap_surface
-        )
+        # further from (or nearer to) the first surface instead, by ``launch_rays``.
 
         beam = trial.selected_field
         rays = trace_rays(
@@ -334,6 +333,20 @@ class _GapTrials:
         y = np.asarray(rays.y, dtype=float)[through]
         spread = (x - x.mean()) ** 2 + (y - y.mean()) ** 2
         return float(np.sqrt(spread.mean())) * 1e3, count
+
+
+def _set_air_thicknesses(optic: Optic, state: OpticalState) -> None:
+    """Move the surfaces of ``optic`` to where the elements of ``state`` now are.
+
+    Only the air gaps can have changed. Optiland's thickness of a surface is the distance to
+    the next one, so each is set on the last surface of an element: the distance to the next
+    element that has surfaces (open apertures have none), or to the image plane.
+    """
+    surfaced = [index for index, element in enumerate(state.elements) if element.surface_count]
+    next_front_z = [state.elements[index].z for index in surfaced[1:]] + [state.image_z]
+    for index, front_z in zip(surfaced, next_front_z):
+        last_surface = state.surface_range(index)[1]
+        optic.updater.set_thickness(front_z - state.elements[index].back_z, last_surface)
 
 
 def optimise_gap(
@@ -444,14 +457,17 @@ def flippable_neighbours(state: OpticalState, element_index: int) -> list[int]:
     flipped with the whole assembly, so neither is included.
     """
     if element_index == gaps.SOURCE_GAP_INDEX:
-        neighbours = [0]
+        neighbours = [state.elements.index(state.lenses[0])]
     else:
         neighbours = [element_index, element_index + 1]
-    return [
-        index
-        for index in neighbours
-        if not state.elements[index].is_paraxial and state.elements[index].assembly_id is None
-    ]
+    return [index for index in neighbours if _can_turn_alone(state.elements[index])]
+
+
+def _can_turn_alone(element: AnyElement) -> bool:
+    """True for a real (not paraxial) lens in no assembly."""
+    return (
+        isinstance(element, PlacedLens) and not element.is_paraxial and element.assembly_id is None
+    )
 
 
 def suggest_flip(state: OpticalState, result: GapOptimisation) -> GapOptimisation:
@@ -471,7 +487,9 @@ def suggest_flip(state: OpticalState, result: GapOptimisation) -> GapOptimisatio
     best_index = None
     for index in flippable_neighbours(state, result.element_index):
         flipped = copy.deepcopy(replace(state, imported_from=None))
-        flipped.elements[index].flipped = not flipped.elements[index].flipped
+        turned = flipped.elements[index]
+        assert isinstance(turned, PlacedLens)  # only lenses are flippable
+        turned.flipped = not turned.flipped
         try:
             trial = optimise_gap(
                 flipped,

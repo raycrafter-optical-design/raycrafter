@@ -171,7 +171,7 @@ def test_a_selected_paraxial_lens_is_edited_from_the_context_bar(application):
     window.show()
     application.processEvents()
     side_view, bar = window.side_view, window.context_bar
-    window.model.insert_lens(window.model.make_paraxial_lens(80.0, z=400.0))
+    window.model.insert_element(window.model.make_paraxial_lens(80.0, z=400.0))
     side_view.rebuild_element_graphics()
     window.recompute_and_redraw()
     paraxial_index = next(

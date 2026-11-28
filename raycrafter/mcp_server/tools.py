@@ -21,8 +21,16 @@ from raycrafter.core import analysis
 from raycrafter.core.examples import EXAMPLES
 from raycrafter.core.gaps import SOURCE_GAP_INDEX
 from raycrafter.core.model import INITIAL_LENS_Z, LENS_GAP_MM, OpticalModel
+from raycrafter.core.placement import lens_offset_mm
 from raycrafter.core.project_file import ProjectFileError
-from raycrafter.core.state import AnyField, ObjectPoint, PlacedLens, state_to_dict
+from raycrafter.core.state import (
+    AnyElement,
+    AnyField,
+    ObjectPoint,
+    PlacedAperture,
+    PlacedLens,
+    state_to_dict,
+)
 from raycrafter.core.zmx_import import ZmxImportError
 from raycrafter.lenscatalog.catalog import CatalogEntry
 from raycrafter.lenscatalog.selection import search_catalog
@@ -51,6 +59,8 @@ EDITING_TOOL_NAMES = [  # these change the design, so a window must redraw after
     "add_lens",
     "insert_lens",
     "add_paraxial_lens",
+    "add_aperture",
+    "set_aperture",
     "move_element",
     "set_gap",
     "lock_gap",
@@ -93,6 +103,24 @@ def _number(value: float, digits: int = 4) -> float | None:
     """A float rounded for sending, with NaN and infinity turned into None (not valid JSON)."""
     value = float(value)
     return round(value, digits) if np.isfinite(value) else None
+
+
+def _element_properties(element: AnyElement) -> dict:
+    """An element's type ("lens" or "aperture") and the properties of that type."""
+    if isinstance(element, PlacedAperture):
+        return {
+            "type": "aperture",
+            "diameter_mm": element.diameter_mm,  # null while open
+        }
+    return {
+        "type": "lens",
+        "part_number": element.part_number,
+        "vendor": element.vendor,
+        "mount_type": element.mount_type,
+        "semi_aperture_mm": _number(element.semi_aperture),
+        "flipped": element.flipped,
+        "paraxial_focal_length_mm": element.paraxial_focal_length_mm,
+    }
 
 
 def _field_properties(light: AnyField) -> dict:
@@ -149,41 +177,41 @@ class DesignTools:
     # ------------------------------------------------------------------ reading
 
     def get_design(self) -> dict:
-        """The whole design: lenses along the axis, fields, image plane, unsaved flag.
+        """The whole design: elements along the axis, fields, image plane, unsaved flag.
 
         ``project_file`` is the RayCrafter project the design was last saved to or opened
         from (null if none). ``imported_from`` names the Zemax file the design was imported
         from and says whether the bench has been changed since (null if not imported).
 
-        Each lens's ``gap_after_mm`` is the air gap from its back vertex to the next lens's
-        front vertex, or to the image plane behind the last lens; ``gap_after_locked`` says
-        whether that gap is locked (see ``lock_gap``). ``vendor`` and
-        ``mount_type`` are null where unknown. ``surface_range`` holds the numbers of the
-        lens's first and last surface, as in the exported ZMX file. ``source`` is the source
-        plane, where every field's diameter, offset, angle and vergence are defined (see
-        ``set_source_gap``). ``assembly`` is the id of
-        the assembly the lens is in (null if none), and ``assembly_name`` its name.
+        ``elements`` lists what is on the bench, left to right: lenses (``type`` "lens") and
+        variable apertures (``type`` "aperture"; ``diameter_mm`` is null while it is open
+        and blocks nothing, see ``set_aperture``). Each element's ``gap_after_mm`` is the air
+        gap from its back vertex to the next element's front, or to the image plane behind
+        the last one; ``gap_after_locked`` says whether that gap is locked (see
+        ``lock_gap``). A lens's ``vendor`` and ``mount_type`` are null where unknown.
+        ``surface_range`` holds the numbers of the element's first and last surface, as in
+        the exported ZMX file (null for an open aperture, which has none). ``source`` is the
+        source plane, where every field's diameter, offset, angle and vergence are defined
+        (see ``set_source_gap``). ``assembly`` is the id of the assembly the element is in
+        (null if none), and ``assembly_name`` its name.
         """
         state = self.model.state
         gaps = self.model.air_gaps()
         elements = [
             {
                 "index": index,
-                "part_number": lens.part_number,
-                "vendor": lens.vendor,
-                "mount_type": lens.mount_type,
-                "surface_range": list(state.surface_range(index)),
-                "front_z_mm": _number(lens.z),
-                "back_z_mm": _number(lens.back_z),
+                **_element_properties(element),
+                "surface_range": list(state.surface_range(index))
+                if element.surface_count
+                else None,
+                "front_z_mm": _number(element.z),
+                "back_z_mm": _number(element.back_z),
                 "gap_after_mm": _number(gaps[index].width_mm),
                 "gap_after_locked": gaps[index].locked,
-                "semi_aperture_mm": _number(lens.semi_aperture),
-                "flipped": lens.flipped,
-                "assembly": lens.assembly_id,
+                "assembly": element.assembly_id,
                 "assembly_name": self.model.assembly_name(index),
-                "paraxial_focal_length_mm": lens.paraxial_focal_length_mm,
             }
-            for index, lens in enumerate(state.elements)
+            for index, element in enumerate(state.elements)
         ]
         fields = [
             {
@@ -400,15 +428,44 @@ class DesignTools:
         """
         new_lens = self.model.make_paraxial_lens(focal_length_mm)
         if front_z_mm is None:
-            lenses = self.model.state.elements
-            front_z_mm = lenses[-1].back_z + LENS_GAP_MM if lenses else INITIAL_LENS_Z
+            elements = self.model.state.elements
+            front_z_mm = elements[-1].back_z + LENS_GAP_MM if elements else INITIAL_LENS_Z
         return self._place(new_lens, front_z_mm, "A paraxial lens does not fit anywhere")
 
-    def move_element(self, element_index: int, front_z_mm: float) -> dict:
-        """Move a lens towards ``front_z_mm``, with the lenses joined to it by locked gaps.
+    def add_aperture(
+        self, front_z_mm: float | None = None, diameter_mm: float | None = None
+    ) -> dict:
+        """Put a variable aperture (an iris) on the bench.
 
-        The lens stops at its neighbours; dragging it past the middle of a neighbour swaps
-        their order. The result includes ``moved_element_index``, the lens's index afterwards.
+        With no ``diameter_mm`` it is open: it follows the rays and blocks none. With one
+        (0 is totally closed) it blocks the rays outside that diameter. With no
+        ``front_z_mm`` it goes just after the last element; otherwise into the free position
+        nearest that z. The result includes ``new_element_index``. With beams, an aperture
+        may stand in front of the source plane; with object points it may not.
+        """
+        if front_z_mm is None:
+            self.model.add_aperture(diameter_mm)
+            return {**self.get_design(), "new_element_index": len(self.model.state.elements) - 1}
+        new_aperture = self.model.make_aperture(front_z_mm, diameter_mm)
+        return self._place(new_aperture, front_z_mm, "An aperture does not fit anywhere")
+
+    def set_aperture(self, element_index: int, diameter_mm: float | None = None) -> dict:
+        """Set an aperture's diameter in mm (0 is totally closed), or open it (null).
+
+        An open aperture follows the rays and blocks none of them; a set one keeps its size
+        and blocks whatever falls outside it.
+        """
+        self._check_element_index(element_index)
+        self.model.set_aperture_diameter(element_index, diameter_mm)
+        return self.get_design()
+
+    def move_element(self, element_index: int, front_z_mm: float) -> dict:
+        """Move an element towards ``front_z_mm``, with those joined to it by locked gaps.
+
+        A lens stops at its neighbours; carried past the middle of a neighbouring lens it
+        changes places with it, and it passes apertures, which stay where they are. An
+        aperture on its own goes to the free place nearest ``front_z_mm``. The result
+        includes ``moved_element_index``, the element's index afterwards.
         """
         self._check_element_index(element_index)
         new_order = self.model.move_element(element_index, front_z_mm)
@@ -441,11 +498,13 @@ class DesignTools:
     def flip_lens(self, element_index: int) -> dict:
         """Turn a lens round. No effect on paraxial lenses or lenses in an assembly."""
         self._check_element_index(element_index)
+        if not isinstance(self.model.state.elements[element_index], PlacedLens):
+            raise ValueError(f"Element {element_index} is an aperture, which has no sides")
         self.model.flip_lens(element_index)
         return self.get_design()
 
     def delete_element(self, element_index: int) -> dict:
-        """Remove a lens. Its assembly, if any, is dissolved."""
+        """Remove a lens or aperture. Its assembly, if any, is dissolved."""
         self._check_element_index(element_index)
         self.model.delete_element(element_index)
         return self.get_design()
@@ -539,12 +598,12 @@ class DesignTools:
         return {"file": str(file_path), "user_parts": self.list_user_parts()["user_parts"]}
 
     def list_user_parts(self) -> dict:
-        """The user parts that can be inserted: name, lens part numbers and length (mm)."""
+        """The user parts that can be inserted: name, element names and length (mm)."""
         return {
             "user_parts": [
                 {
                     "name": part.name,
-                    "elements": [lens.part_number for lens in part.elements],
+                    "elements": [element.name for element in part.elements],
                     "length_mm": _number(part.length_mm),
                 }
                 for part in self.model.user_parts()
@@ -557,7 +616,9 @@ class DesignTools:
         The result includes ``new_element_indices``.
         """
         part = self.model.user_part(name)
-        free_z = self.model.free_front_z(part.length_mm, front_z_mm)
+        free_z = self.model.free_front_z(
+            part.length_mm, front_z_mm, first_lens_offset_mm=lens_offset_mm(part.elements)
+        )
         if free_z is None:
             raise ValueError(f"The user part {name!r} does not fit anywhere on the bench")
         new_indices = self.model.insert_elements(part.elements_at(free_z), assembly_name=part.name)
@@ -731,7 +792,7 @@ class DesignTools:
 
     def autofocus(self) -> dict:
         """Move the image plane to the smallest RMS spot of the selected field."""
-        if not self.model.state.elements:
+        if not self.model.state.lenses:
             raise ValueError("There are no lenses to focus")
         self.model.autofocus()
         return self.get_design()
@@ -848,13 +909,15 @@ class DesignTools:
 
     # ------------------------------------------------------------------ helpers
 
-    def _place(self, new_lens: PlacedLens, front_z_mm: float, no_room_message: str) -> dict:
-        """Put a lens not yet on the bench into the free position nearest ``front_z_mm``."""
-        free_z = self.model.free_front_z(new_lens.thickness, front_z_mm)
+    def _place(self, new_element: AnyElement, front_z_mm: float, no_room_message: str) -> dict:
+        """Put an element not yet on the bench into the free position nearest ``front_z_mm``."""
+        free_z = self.model.free_front_z(
+            new_element.thickness, front_z_mm, first_lens_offset_mm=lens_offset_mm([new_element])
+        )
         if free_z is None:
             raise ValueError(f"{no_room_message} on the bench")
-        new_lens.z = free_z
-        new_element_index = self.model.insert_lens(new_lens)
+        new_element.z = free_z
+        new_element_index = self.model.insert_element(new_element)
         return {**self.get_design(), "new_element_index": new_element_index}
 
     def _catalog_entry(self, part_number: str) -> CatalogEntry:
@@ -879,10 +942,10 @@ class DesignTools:
         }
 
     def _check_element_index(self, element_index: int) -> None:
-        lens_count = len(self.model.state.elements)
-        if not 0 <= element_index < lens_count:
+        element_count = len(self.model.state.elements)
+        if not 0 <= element_index < element_count:
             raise ValueError(
-                f"There is no lens {element_index}; the bench has {lens_count} lens(es)"
+                f"There is no element {element_index}; the bench has {element_count} element(s)"
             )
 
     def _check_field_index(self, field_index: int) -> None:

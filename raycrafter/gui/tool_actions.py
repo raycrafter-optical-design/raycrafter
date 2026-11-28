@@ -9,6 +9,8 @@ Choosing a tool shows its settings in the context bar and starts it:
   context bar follows the pointer; each click places one. Changing them changes the ghost.
   These values for the next lens are kept apart from those of a selected lens.
 - Add user part: the same, for the part chosen in the context bar's drop-down.
+- Add aperture: the same, for an open aperture. While an aperture is selected with Move, the
+  context bar shows its diameter slider.
 - Add catalogue lens: the lens browser takes the place of the bottom-right plots and its
   filters fill the context bar (``raycrafter.gui.lens_browser``). The lens chosen in it
   follows the pointer; each click places one.
@@ -29,11 +31,12 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import TYPE_CHECKING
 
+from raycrafter.core.apertures import DEFAULT_OPEN_DIAMETER_MM
 from raycrafter.core.placement import PARAXIAL_SEMI_APERTURE_MM
+from raycrafter.core.state import AnyElement, PlacedAperture, PlacedLens
 from raycrafter.gui.tool_palette import Tool
 
 if TYPE_CHECKING:
-    from raycrafter.core.state import PlacedLens
     from raycrafter.gui.main_window import MainWindow
 
 DEFAULT_PARAXIAL_FOCAL_LENGTH_MM = 100.0
@@ -68,6 +71,7 @@ class ToolActions:
         self.palette.autofocus_requested.connect(window.run_autofocus)
         self.bar.paraxial_changed.connect(self.on_paraxial_changed)
         self.bar.user_part_activated.connect(lambda _name: self.start_user_part_placement())
+        self.bar.aperture_changed.connect(self.on_aperture_changed)
         window.side_view.placement_finished.connect(self.on_placement_finished)
         window.side_view.element_selected.connect(self.on_element_selected)
         browser = window.lens_browser
@@ -103,6 +107,8 @@ class ToolActions:
         elif tool == Tool.ADD_USER_PART:
             self.bar.set_user_parts(self.user_part_labels())
             self.start_user_part_placement()
+        elif tool == Tool.ADD_APERTURE:
+            self.start_aperture_placement()
         elif tool == Tool.ADD_CATALOGUE_LENS:
             window.lens_browser.set_design_wavelengths(
                 [beam.wavelength_nm for beam in window.model.state.fields]
@@ -111,10 +117,10 @@ class ToolActions:
         elif tool == Tool.ADD_FIELD:
             window.field_editor.refresh()  # the bench may have changed since it was last shown
 
-    def select_element(self, lens: PlacedLens) -> None:
-        """Select a lens on the bench (if it is still there), as a click on it would."""
-        lenses = self.window.model.state.elements
-        index = next((index for index, other in enumerate(lenses) if other is lens), None)
+    def select_element(self, element: AnyElement) -> None:
+        """Select an element on the bench (if it is still there), as a click on it would."""
+        elements = self.window.model.state.elements
+        index = next((index for index, other in enumerate(elements) if other is element), None)
         self.window.side_view.set_selected_element(index)
 
     def escape(self) -> None:
@@ -160,15 +166,58 @@ class ToolActions:
         self.window.request_update(undo_merge_key=("paraxial lens", element_index))
 
     def on_element_selected(self, element_index: int | None) -> None:
-        """With Move active, a selected paraxial lens shows its values in the context bar."""
+        """With Move active, a selected paraxial lens or aperture shows its settings in the
+        context bar."""
         if self.tool != Tool.MOVE:
             return
-        lens = None if element_index is None else self.window.model.state.elements[element_index]
-        if lens is None or lens.paraxial_focal_length_mm is None:
+        elements = self.window.model.state.elements
+        element = None if element_index is None else elements[element_index]
+        if isinstance(element, PlacedAperture):
+            self.bar.show_aperture_page()
+            self.show_selected_aperture(self.window.side_view.aperture_open_diameters_mm)
+        elif isinstance(element, PlacedLens) and element.paraxial_focal_length_mm is not None:
+            diameter_mm = 2.0 * element.semi_aperture
+            self.bar.set_paraxial_values_mm(element.paraxial_focal_length_mm, diameter_mm)
+            self.bar.show_page(Tool.ADD_PARAXIAL_LENS)  # the same controls edit the selected lens
+        else:
             self.bar.show_page(Tool.MOVE)
+
+    # ------------------------------------------------------------------ apertures
+
+    def start_aperture_placement(self) -> None:
+        """A ghost of an open aperture follows the pointer."""
+        self._replace_placement([self.window.model.make_aperture(0.0)])
+
+    def selected_aperture_index(self) -> int | None:
+        """The index of the selected element if it is an aperture, else None."""
+        index = self.window.side_view.selected_index
+        elements = self.window.model.state.elements
+        if index is None or index >= len(elements):
+            return None
+        return index if isinstance(elements[index], PlacedAperture) else None
+
+    def show_selected_aperture(self, open_diameters_mm: dict[int, float]) -> None:
+        """Bring the diameter slider up to date with the selected aperture, if one is.
+
+        ``open_diameters_mm`` is ``FastTrace.aperture_open_diameters_mm``: its open size
+        is the slider's right end.
+        """
+        index = self.selected_aperture_index()
+        if index is None:
             return
-        self.bar.set_paraxial_values_mm(lens.paraxial_focal_length_mm, 2.0 * lens.semi_aperture)
-        self.bar.show_page(Tool.ADD_PARAXIAL_LENS)  # the same controls edit the selected lens
+        aperture = self.window.model.state.elements[index]
+        assert isinstance(aperture, PlacedAperture)  # as selected_aperture_index found
+        open_mm = open_diameters_mm.get(index, DEFAULT_OPEN_DIAMETER_MM)
+        self.bar.aperture_slider.show_aperture(aperture.diameter_mm, open_mm)
+
+    def on_aperture_changed(self, diameter_mm: float | None) -> None:
+        """The slider or box: set (or open) the selected aperture."""
+        index = self.selected_aperture_index()
+        if index is None:
+            return
+        self.window.model.set_aperture_diameter(index, diameter_mm)
+        # A run of small steps (arrow presses) is one undo step.
+        self.window.request_update(undo_merge_key=("aperture", index))
 
     def user_part_labels(self) -> list[tuple[str, str]]:
         """(label, name) of each saved user part, read afresh from disk for the drop-down."""
@@ -248,5 +297,7 @@ class ToolActions:
             self.start_paraxial_lens_placement()
         elif self.tool == Tool.ADD_USER_PART:
             self.start_user_part_placement()
+        elif self.tool == Tool.ADD_APERTURE:
+            self.start_aperture_placement()
         elif self.tool == Tool.ADD_CATALOGUE_LENS:
             self.on_catalogue_lens_chosen(self.window.lens_browser.selected_part_number())

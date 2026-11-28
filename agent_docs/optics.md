@@ -9,7 +9,8 @@ Tests: unit `test_physics` (ACT508-200-A BFL etc.; must always pass) `test_fast_
 - `c.prescription`: `LensSurface`; surfaces of one catalogue lens; `surface_sag`,
   `flipped_prescription`, `lens_thickness`, `prescription_from_zmx_text`. No OL objects.
 - `c.optic_builder`: OS -> OL `Optic` (`build_optic`), rebuilt on every update; `glass` (cached,
-  shared by every build); clear apertures on every surface; `build_optic_for_beam` /
+  shared by every build); clear apertures on every lens surface; a set iris is a flat surface,
+  an open one has none; the stop is the first lens surface; `build_optic_for_beam` /
   `build_optic_for_object` (OL's own object + entrance pupil, for MTF and ZMX export);
   `save_zmx`.
 - `c.ray_launch`: each fld's rays made in numpy (`launch_beam`, `launch_from_point`,

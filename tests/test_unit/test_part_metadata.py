@@ -13,7 +13,7 @@ from raycrafter.core.zmx_import import load_zmx
 def model() -> OpticalModel:
     """A doublet, a paraxial lens and a triplet whose description says it is unmounted."""
     bench_model = OpticalModel()
-    bench_model.insert_lens(bench_model.make_paraxial_lens(150.0, z=200.0))
+    bench_model.insert_element(bench_model.make_paraxial_lens(150.0, z=200.0))
     bench_model.add_lens("TRH254-040-A")
     return bench_model
 

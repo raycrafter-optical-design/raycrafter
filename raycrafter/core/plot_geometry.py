@@ -12,13 +12,22 @@ import numpy as np
 from raycrafter.core.analysis import FNumberResult, RayPaths, SpotResult, airy_radius
 from raycrafter.core.distortion import DistortionResult
 from raycrafter.core.prescription import surface_sag
-from raycrafter.core.state import AXIS_START_Z, AnyField, BeamField, OpticalState, PlacedLens
+from raycrafter.core.state import (
+    AXIS_START_Z,
+    AnyField,
+    BeamField,
+    OpticalState,
+    PlacedAperture,
+    PlacedLens,
+)
 
 DEFAULT_AXIS_Z_RANGE = (AXIS_START_Z, 450.0)  # mm of optical axis shown for a design that fits
 DEFAULT_AXIS_Y_RANGE = (-32.0, 32.0)  # mm either side of the axis shown for a design that fits
 IMAGE_EDGE_GAP_MM = 5.0  # the image plane is kept at least this far inside the right edge
 AXIS_Z_ROOM_FRACTION = 0.1  # a design too long for the default is shown with 10% spare axis
 AXIS_Y_ROOM_FRACTION = 0.15  # space above the tallest lens, as a fraction of its semi-aperture
+APERTURE_MIN_BLADE_MM = 5.0  # an aperture's blades are drawn at least this long
+APERTURE_BLADE_FRACTION = 0.25  # ... or this fraction of the opening's radius
 MIN_SPOT_HALF_WIDTH_UM = 5.0  # the spot plot never zooms in beyond +/-5 um
 # The distortion curve never zooms in beyond this, so a perfect system shows a line on zero
 # rather than numerical noise.
@@ -49,7 +58,7 @@ def axis_ranges(state: OpticalState) -> tuple[tuple[float, float], tuple[float, 
     if content_end_z > z_max - IMAGE_EDGE_GAP_MM:
         z_max = content_end_z + AXIS_Z_ROOM_FRACTION * (content_end_z - AXIS_START_Z)
 
-    tallest_semi_aperture = max((lens.semi_aperture for lens in state.elements), default=0.0)
+    tallest_semi_aperture = max((lens.semi_aperture for lens in state.lenses), default=0.0)
     y_half_height = max(
         DEFAULT_AXIS_Y_RANGE[1], tallest_semi_aperture * (1.0 + AXIS_Y_ROOM_FRACTION)
     )
@@ -74,6 +83,20 @@ def lens_surface_arcs(lens: PlacedLens, point_count: int = 60) -> tuple[np.ndarr
         surface_arcs_z.append(vertex_z + surface_sag(surface.radius, edge_y))
         vertex_z += surface.thickness_after
     return edge_y, surface_arcs_z
+
+
+def aperture_radius_mm(aperture: PlacedAperture, open_diameter_mm: float) -> float:
+    """The radius of the opening an aperture is drawn with: its own, or while it is open
+    that which follows the rays (``FastTrace.aperture_open_diameters_mm``)."""
+    diameter_mm = open_diameter_mm if aperture.diameter_mm is None else aperture.diameter_mm
+    return diameter_mm / 2.0
+
+
+def aperture_blade_mm(opening_radius_mm: float) -> tuple[float, float]:
+    """The heights (mm) from and to which each blade of an aperture is drawn, above the axis
+    (and mirrored below it): from the edge of the opening outwards."""
+    length_mm = max(APERTURE_MIN_BLADE_MM, APERTURE_BLADE_FRACTION * opening_radius_mm)
+    return opening_radius_mm, opening_radius_mm + length_mm
 
 
 def ray_polylines(paths: RayPaths) -> list[tuple[np.ndarray, np.ndarray]]:

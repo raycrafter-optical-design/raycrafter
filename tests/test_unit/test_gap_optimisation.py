@@ -28,9 +28,9 @@ def make_bench(catalog, lenses, beam_diameter_mm=10.0, image_z=600.0) -> Optical
     model = OpticalModel(catalog, add_default_lens=False)
     for part, front_z in lenses:
         if isinstance(part, float):
-            model.insert_lens(model.make_paraxial_lens(part, front_z))
+            model.insert_element(model.make_paraxial_lens(part, front_z))
         else:
-            model.insert_lens(model.make_lens(part, front_z))
+            model.insert_element(model.make_lens(part, front_z))
     model.state.image_z = image_z
     model.state.selected_field.diameter_mm = beam_diameter_mm
     return model
@@ -253,7 +253,7 @@ def test_collimating_after_an_element_ignores_the_lenses_behind_it(catalog):
 
 def test_a_flip_is_judged_where_the_light_is_measured(catalog):
     model = doublet_pair(catalog)
-    model.insert_lens(model.make_paraxial_lens(80.0, 450.0))
+    model.insert_element(model.make_paraxial_lens(80.0, 450.0))
     result = model.optimise_gap(0, COLLIMATE, measure_after_element_index=1)
     assert result.flip_element_index == 1
     assert result.flipped_merit == pytest.approx(85, abs=2)
@@ -286,5 +286,5 @@ def test_agents_choose_where_to_measure(catalog):
     result = tools.optimise_gap(SOURCE_GAP_INDEX, "collimate", measure_after_element_index=0)
     assert result["source"]["gap_to_first_lens_mm"] == pytest.approx(100.0, abs=1e-3)
     assert result["optimisation"]["measured_after_element_index"] == 0
-    with pytest.raises(ValueError, match="no lens 5"):
+    with pytest.raises(ValueError, match="no element 5"):
         tools.optimise_gap(0, "collimate", measure_after_element_index=5)

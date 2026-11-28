@@ -12,7 +12,8 @@ Tests: unit `test_lenscatalog` `test_lens_selection` `test_part_metadata`; gui
 - `l.thorlabs`: Thorlabs records -> `CatalogEntry` (coating, category, mount); `load_lenses`.
 - `l.selection`: filtering and grouping for the lens browser: `LensFilter`, `search_catalog`,
   coatings, focal-length and diameter spans, tree order.
-- `c.user_parts`: asms saved by the user as JSON (`raycrafter-part` v1) in the platform data
+- `c.user_parts`: asms (may hold apertures; listed under "lenses") saved by the user as JSON
+  (`raycrafter-part` v1) in the platform data
   folder (`default_parts_folder`); save/load; inserted like a catalogue lens.
 - `scripts/make_thorlabs_catalog.py`: builds the packaged file from the full decoded catalogue
   (drops cylindrical lenses).

@@ -108,7 +108,7 @@ def test_no_light_at_all_is_reported_not_an_error():
     # Two Ø2 mm lenses 300 mm apart: a 10 degree beam through the first misses the second.
     model = OpticalModel(add_default_lens=False)
     first = model.add_lens("AC020-004-A")
-    model.insert_lens(model.make_lens("AC020-004-A", front_z=first.back_z + 300.0))
+    model.insert_element(model.make_lens("AC020-004-A", front_z=first.back_z + 300.0))
     model.state.selected_field.angle_deg = 10.0
     image_z = model.state.image_z
 

@@ -77,7 +77,7 @@ def test_side_view_fits_a_long_design_but_not_during_a_drag(application):
     application.processEvents()
     default_z_range = window.side_view.getPlotItem().vb.viewRange()[0]
 
-    window.model.insert_lens(window.model.make_paraxial_lens(50.0, z=700.0))
+    window.model.insert_element(window.model.make_paraxial_lens(50.0, z=700.0))
     window.model.state.image_z = 760.0
     window.side_view.rebuild_element_graphics()
 

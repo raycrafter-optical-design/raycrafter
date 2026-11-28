@@ -93,7 +93,7 @@ from raycrafter.core.plot_geometry import (
     magnification_text,
     rms_radius_text,
 )
-from raycrafter.core.state import PlacedLens
+from raycrafter.core.state import AnyElement, PlacedLens
 from raycrafter.gui.about_dialog import DOCS_URL, AboutDialog
 from raycrafter.gui.analysis_panels import (
     DistortionPanel,
@@ -252,6 +252,7 @@ class MainWindow(QMainWindow):
         self.tool_palette = ToolPalette(self)
         self.addToolBar(Qt.ToolBarArea.LeftToolBarArea, self.tool_palette)
         self.context_bar = ContextBar(self)
+        self.context_bar.aperture_drag_finished.connect(self.request_update)
         self.addToolBar(Qt.ToolBarArea.TopToolBarArea, self.context_bar)
         self.lock_focus_button = self.context_bar.lock_focus_button  # "Lock focus"
         self.context_bar.add_page(Tool.ADD_CATALOGUE_LENS, self.lens_browser.filter_controls)
@@ -364,11 +365,12 @@ class MainWindow(QMainWindow):
             self.update_timer.start(0)
 
     def start_element_placement(
-        self, new_lenses: list[PlacedLens], assembly_name: str | None = None
+        self, new_lenses: list[AnyElement], assembly_name: str | None = None
     ) -> None:
-        """Make new lenses (one lens, or a user part) follow the pointer until a click."""
+        """Make new elements (a lens, an aperture or a user part) follow the pointer until a
+        click."""
         self.side_view.start_placement(new_lenses, assembly_name)
-        name = assembly_name or new_lenses[0].part_number
+        name = assembly_name or new_lenses[0].name
         self.statusBar().showMessage(
             f"Click on the axis to place {name}. Esc or right-click to cancel."
         )
@@ -385,12 +387,16 @@ class MainWindow(QMainWindow):
         self.request_update()
 
     def flip_lens(self, element_index: int) -> None:
-        """Turn one lens around; a lens in an assembly turns the whole assembly round."""
+        """Turn one lens around; an element in an assembly turns the whole assembly round."""
         if self.model.state.elements[element_index].assembly_id is None:
-            self.model.flip_lens(element_index)
+            self.model.flip_lens(element_index)  # does nothing to an aperture
         else:
-            self.model.flip_assembly(element_index)
-            self.side_view.rebuild_element_graphics()  # the lenses inside it changed order
+            try:
+                self.model.flip_assembly(element_index)
+            except ValueError as error:
+                self.statusBar().showMessage(str(error), STATUS_MESSAGE_MS)
+                return
+            self.side_view.rebuild_element_graphics()  # the elements inside it changed order
         self.request_update()
 
     def make_plossl(self, element_index: int) -> None:
@@ -452,23 +458,27 @@ class MainWindow(QMainWindow):
         self.build_element_menu(element_index).exec(global_position)
 
     def build_element_menu(self, element_index: int) -> QMenu:
-        """The context menu for one lens. Entries that do not apply are greyed out.
+        """The context menu for one element. Entries that do not apply are greyed out (those
+        that only a lens could have are left out for an aperture).
 
         A tab in an entry's text puts the keyboard shortcut in a right-hand column.
         """
-        lens = self.model.state.elements[element_index]
-        in_assembly = lens.assembly_id is not None
+        element = self.model.state.elements[element_index]
+        in_assembly = element.assembly_id is not None
         menu = QMenu(self)
 
         flip_action = menu.addAction("Flip assembly\tF" if in_assembly else "Flip\tF")
-        flip_action.setEnabled(in_assembly or not lens.is_paraxial)
+        flip_action.setEnabled(
+            in_assembly or (isinstance(element, PlacedLens) and not element.is_paraxial)
+        )
         flip_action.triggered.connect(lambda: self.flip_lens(element_index))
 
         delete_action = menu.addAction("Delete\tDel")
         delete_action.triggered.connect(lambda: self.delete_element(element_index))
 
-        menu.addSeparator()
-        self.replacer.add_menu_entries(menu, element_index)
+        if isinstance(element, PlacedLens):
+            menu.addSeparator()
+            self.replacer.add_menu_entries(menu, element_index)
 
         menu.addSeparator()
         # Lenses joined by locked gaps can be made one assembly, unless they already are.
@@ -484,7 +494,7 @@ class MainWindow(QMainWindow):
             split_action.triggered.connect(lambda: self.split_assembly(element_index))
             save_action = menu.addAction("Save as user part…")
             save_action.triggered.connect(lambda: self.save_as_user_part(element_index))
-        else:
+        elif isinstance(element, PlacedLens):
             plossl_action = menu.addAction("Make Plossl")
             reason = self.model.reason_no_plossl(element_index)
             plossl_action.setEnabled(reason is None)
@@ -678,7 +688,7 @@ class MainWindow(QMainWindow):
 
     def generate_report(self) -> None:
         """Open the report in the web browser (see ``raycrafter.gui.report_actions``)."""
-        if not self.model.state.elements:
+        if not self.model.state.lenses:
             self.statusBar().showMessage("Add a lens before generating a report", 5000)
             return
         self.reports.open_report()
@@ -711,7 +721,7 @@ class MainWindow(QMainWindow):
         lens), the image plane stays where it was rather than jumping somewhere unhelpful.
         """
         state = self.model.state
-        if not state.elements:
+        if not state.lenses:
             return
 
         previous_image_z = state.image_z
@@ -743,7 +753,8 @@ class MainWindow(QMainWindow):
             # mouse; a design dragged beyond the view is brought into view on release.
             self.side_view.fit_to_design()
         self.side_view.set_rays_settled(False)  # until the slow plots are updated
-        self.side_view.update_view(fast_trace.paths)
+        self.side_view.update_view(fast_trace.paths, fast_trace.aperture_open_diameters_mm)
+        self.tools.show_selected_aperture(fast_trace.aperture_open_diameters_mm)
         self.refresh_bench_viewer()
         self.spot_panel.show_result(fast_trace, field_colours(state))
         self.through_focus_panel.show_result(through_focus)
@@ -791,9 +802,13 @@ class MainWindow(QMainWindow):
         self.status_label.setText("   ".join(readouts))
 
     def is_dragging(self) -> bool:
-        """True while the mouse holds something that changes the design: a lens, a plane,
-        or a slider of the field editor."""
-        return self.side_view.is_dragging() or self.field_editor.is_dragging()
+        """True while the mouse holds something that changes the design: an element, a plane,
+        a slider of the field editor or the aperture slider."""
+        return (
+            self.side_view.is_dragging()
+            or self.field_editor.is_dragging()
+            or self.context_bar.is_dragging()
+        )
 
     def set_slow_plots_faded(self, faded: bool) -> None:
         """Fade the slower plots (out of date), or show them normally."""

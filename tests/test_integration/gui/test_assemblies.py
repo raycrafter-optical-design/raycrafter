@@ -9,7 +9,7 @@ from .helpers import FakeClick, element_menu_action, scene_point_on_axis
 
 def test_make_plossl_says_why_a_pair_does_not_fit(application):
     window = MainWindow()
-    window.model.insert_lens(window.model.make_paraxial_lens(100.0, 90.0))  # just in front
+    window.model.insert_element(window.model.make_paraxial_lens(100.0, 90.0))  # just in front
     window.show_new_design()
 
     window.make_plossl(1)

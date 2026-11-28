@@ -34,7 +34,7 @@ def model() -> OpticalModel:
     for _ in range(2):
         bench_model.add_lens("AC254-050-A")
     bench_model.make_assembly(2, 3, "Plossl pair")  # as make_plossl names it
-    bench_model.insert_lens(bench_model.make_paraxial_lens(-80.0, z=900.0))
+    bench_model.insert_element(bench_model.make_paraxial_lens(-80.0, z=900.0))
     bench_model.state.image_z = 1000.0
     bench_model.set_gap_locked(0, True)
     bench_model.set_gap_locked(4, True)  # the last lens: the gap to the image plane
@@ -113,7 +113,7 @@ def test_the_file_is_plain_json_with_flat_surfaces_as_null(model, tmp_path):
     data = json.loads(text)
     assert data["format_version"] == FORMAT_VERSION
     assert data["imported_from"] is None
-    plano_convex = data["lenses"][1]
+    plano_convex = data["elements"][1]
     assert plano_convex["flipped"] is True
     assert [surface["radius_mm"] for surface in plano_convex["surfaces"]].count(None) == 1
 
@@ -245,15 +245,15 @@ def edited_project(model, change) -> dict:
         (lambda data: data.update(format_version=FORMAT_VERSION + 1), "newer RayCrafter"),
         (lambda data: data.update(lock_focus=True), "unknown lock_focus"),
         (lambda data: data.pop("image_z_mm"), "missing image_z_mm"),
-        (lambda data: data["lenses"][0]["part"].pop("vendor"), "missing vendor"),
-        (lambda data: data["lenses"][0].update(type="mirror"), "type 'mirror'"),
+        (lambda data: data["elements"][0]["part"].pop("vendor"), "missing vendor"),
+        (lambda data: data["elements"][0].update(type="mirror"), "type 'mirror'"),
         (lambda data: data["fields"].clear(), "no fields"),
         (lambda data: data.update(selected_field=5), "selected_field is 5"),
         (lambda data: data.update(rays_per_field=4), "odd number from 3 to 31"),
-        (lambda data: data["lenses"].reverse(), "in order along the axis"),
-        (lambda data: data["lenses"][0].update(flipped=1), "true or false"),
+        (lambda data: data["elements"].reverse(), "in order along the axis"),
+        (lambda data: data["elements"][0].update(flipped=1), "true or false"),
         (lambda data: data.update(image_z_mm="far"), "should be a number"),
-        (lambda data: data["lenses"][-1].update(locked_to_next=True), "no lens after it"),
+        (lambda data: data["elements"][-1].update(locked_to_next=True), "no element after it"),
         (lambda data: data.update(image_gap_locked=None), "true or false"),
         (
             lambda data: data["imported_from"]["imported_design"].pop("fields"),
@@ -273,8 +273,8 @@ def test_bad_project_data_is_refused_with_a_reason(imported_model, change, messa
 @pytest.mark.parametrize(
     ("change", "message"),
     [
-        (lambda data: data["assemblies"].clear(), "used by a lens but not listed"),
-        (lambda data: data["lenses"][3].update(assembly=None), "two or more neighbouring"),
+        (lambda data: data["assemblies"].clear(), "used by an element but not listed"),
+        (lambda data: data["elements"][3].update(assembly=None), "two or more neighbouring"),
         (lambda data: data.update(next_assembly=0), "above every assembly id"),
         (lambda data: data["assemblies"][0].pop("name"), "missing name"),
     ],
@@ -286,7 +286,7 @@ def test_bad_assemblies_are_refused(model, change, message):
 
 def test_an_unlocked_plossl_pair_is_refused(model):
     def unlock_pair(data):
-        data["lenses"][2]["locked_to_next"] = False
+        data["elements"][2]["locked_to_next"] = False
 
     with pytest.raises(ProjectFileError, match="inside the assembly 'Plossl pair' must all be"):
         project_from_dict(edited_project(model, unlock_pair))

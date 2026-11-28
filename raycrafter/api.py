@@ -44,7 +44,7 @@ Example
 >>> first = bench.add_lens("AC254-100-A")  # placed at z = 100 mm
 >>> second = bench.add_lens("AC254-050-A", front_z_mm=150)
 >>> second
-ElementInfo(index=1, part_number='AC254-050-A', front_z_mm=150.0, back_z_mm=161.5, ...)
+ElementInfo(index=1, kind='lens', part_number='AC254-050-A', front_z_mm=150.0, back_z_mm=161.5, ...)
 >>> bench.set_field(0, diameter_mm=8, wavelength_nm=633)
 FieldInfo(index=0, kind='beam', diameter_mm=8.0, angle_deg=0.0, ...)
 >>> round(bench.autofocus(), 1)  # image plane to the best focus
@@ -67,10 +67,11 @@ import copy
 import webbrowser
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import cast
+from typing import Any, cast
 
 from matplotlib.figure import Figure
 
+from raycrafter.aperture_methods import ApertureMethods
 from raycrafter.assembly_methods import AssemblyMethods
 from raycrafter.core import analysis, gaps
 from raycrafter.core.distortion import GRID_POINTS, DistortionResult, compute_distortion
@@ -81,6 +82,7 @@ from raycrafter.core.state import (
     ColourRule,
     ObjectPoint,
     OpticalState,
+    PlacedAperture,
     state_from_dict,
 )
 from raycrafter.design_files import DesignFileMethods
@@ -101,54 +103,61 @@ PLOT_KINDS = figures.PLOT_KINDS
 
 @dataclass(frozen=True)
 class ElementInfo:
-    """A snapshot of one lens on the bench, as returned by ``Bench.elements``.
+    """A snapshot of one element on the bench, as returned by ``Bench.elements``.
+
+    An element is a lens (``kind`` "lens") or a variable aperture, an iris (``kind``
+    "aperture"). The properties only a lens has are None (or False) for an aperture.
 
     Attributes
     ----------
     index : int
-        Position in the row of lenses, from 0 at the left (smallest z).
-    part_number : str
+        Position in the row of elements, from 0 at the left (smallest z).
+    kind : str
+        "lens" or "aperture".
+    part_number : str or None
         Catalogue part number, e.g. ``"AC254-100-A"``. A paraxial lens is called e.g.
         ``"Paraxial f=+100 mm"``; a lens loaded from a ZMX file that matched no catalogue
-        part is called e.g. ``"Imported lens 1"``.
+        part is called e.g. ``"Imported lens 1"``. None for an aperture.
     front_z_mm, back_z_mm : float
-        z of the front and back vertices.
+        z of the front and back vertices (the same for an aperture).
     thickness_mm : float
-        Front-to-back vertex thickness (0 for a paraxial lens).
-    clear_diameter_mm : float
-        The diameter that lets light through; rays outside it are blocked.
+        Front-to-back vertex thickness (0 for a paraxial lens or an aperture).
+    clear_diameter_mm : float or None
+        The diameter that lets light through; rays outside it are blocked. For an aperture
+        it is the diameter it is set to (see ``Bench.set_aperture``), None while it is open.
     focal_length_mm : float or None
         Effective focal length (negative for a diverging lens), from the catalogue or the
         paraxial lens; None for an imported lens that is not in the catalogue.
     flipped : bool
         True if the lens is turned round relative to the catalogue.
     assembly : int or None
-        Lenses that share a number form an assembly (such as a Plossl pair), which moves and
-        flips as one.
+        Elements that share a number form an assembly (such as a Plossl pair), which moves
+        and flips as one.
     assembly_name : str or None
         The name of that assembly, e.g. ``"Plossl pair"``.
     is_paraxial : bool
         True for an ideal, aberration-free thin lens.
     gap_after_mm : float
-        Air gap from the back vertex to the next lens's front vertex, or to the image plane
-        for the last lens (see ``Bench.set_gap``).
+        Air gap from the back vertex to the next element's front vertex, or to the image
+        plane for the last one (see ``Bench.set_gap``).
     gap_after_locked : bool
         True if that gap is locked (see ``Bench.lock_gap``).
     vendor : str or None
         Who makes the lens, e.g. ``"Thorlabs"``; None for an imported or paraxial lens.
     mount_type : str or None
         ``"Mounted"`` or ``"Unmounted"``; None if unknown, as for most catalogue lenses.
-    surface_range : tuple of (int, int)
-        Numbers of the lens's first and last surface, counted as in the exported ZMX file
-        (the object is surface 0).
+    surface_range : tuple of (int, int) or None
+        Numbers of the element's first and last surface, counted as in the exported ZMX file
+        (the object is surface 0); None for an open aperture, which has none.
     """
 
     index: int
-    part_number: str
+    kind: str
+    part_number: str | None
     front_z_mm: float
     back_z_mm: float
     thickness_mm: float
-    clear_diameter_mm: float
+    clear_diameter_mm: float | None
     focal_length_mm: float | None
     flipped: bool
     assembly: int | None
@@ -158,7 +167,7 @@ class ElementInfo:
     gap_after_locked: bool
     vendor: str | None
     mount_type: str | None
-    surface_range: tuple[int, int]
+    surface_range: tuple[int, int] | None
 
 
 @dataclass(frozen=True)
@@ -263,7 +272,7 @@ class DesignSummary:
 # ----------------------------------------------------------------------------- the bench
 
 
-class Bench(DesignFileMethods, AssemblyMethods, GapMethods, FieldMethods):
+class Bench(DesignFileMethods, ApertureMethods, AssemblyMethods, GapMethods, FieldMethods):
     """A lens bench: a row of lenses on an optical axis, beams of light and an image plane.
 
     ``Bench()`` makes a headless bench in this process. To drive the open RayCrafter window
@@ -364,9 +373,13 @@ class Bench(DesignFileMethods, AssemblyMethods, GapMethods, FieldMethods):
         """A short description, e.g. ``<Bench (headless): 1 lens, 1 field, image at 310 mm>``."""
         state = self._state()
         kind = "connected to the RayCrafter window" if self.is_connected else "headless"
-        lens_count, field_count = len(state.elements), len(state.fields)
+        lens_count, field_count = len(state.lenses), len(state.fields)
+        aperture_count = len(state.elements) - lens_count
+        apertures = ""
+        if aperture_count:
+            apertures = f"{aperture_count} aperture{'s' if aperture_count != 1 else ''}, "
         return (
-            f"<Bench ({kind}): {lens_count} lens{'es' if lens_count != 1 else ''}, "
+            f"<Bench ({kind}): {lens_count} lens{'es' if lens_count != 1 else ''}, {apertures}"
             f"{field_count} field{'s' if field_count != 1 else ''}, "
             f"image at {state.image_z:.1f} mm>"
         )
@@ -879,34 +892,51 @@ class Bench(DesignFileMethods, AssemblyMethods, GapMethods, FieldMethods):
         return replace(state, selected_field_index=int(field_index))
 
     def _element_info(self, state: OpticalState, index: int) -> ElementInfo:
-        """The snapshot of lens ``index`` in ``state``."""
-        lens = state.elements[index]
+        """The snapshot of element ``index`` in ``state``."""
+        element = state.elements[index]
         gap = gaps.air_gaps(state)[index]
-        if lens.is_paraxial:
-            focal_length = lens.paraxial_focal_length_mm
-        elif lens.part_number in self._catalog:
-            focal_length = self._catalog[lens.part_number].focal_length
+        common: dict[str, Any] = dict(
+            index=index,
+            front_z_mm=float(element.z),
+            back_z_mm=float(element.back_z),
+            thickness_mm=float(element.thickness),
+            assembly=element.assembly_id,
+            assembly_name=None
+            if element.assembly_id is None
+            else state.assembly_names[element.assembly_id],
+            gap_after_mm=float(gap.width_mm),
+            gap_after_locked=gap.locked,
+            surface_range=state.surface_range(index) if element.surface_count else None,
+        )
+        if isinstance(element, PlacedAperture):
+            diameter_mm = element.diameter_mm
+            return ElementInfo(
+                kind="aperture",
+                part_number=None,
+                clear_diameter_mm=None if diameter_mm is None else float(diameter_mm),
+                focal_length_mm=None,
+                flipped=False,
+                is_paraxial=False,
+                vendor=None,
+                mount_type=None,
+                **common,
+            )
+        if element.is_paraxial:
+            focal_length = element.paraxial_focal_length_mm
+        elif element.part_number in self._catalog:
+            focal_length = self._catalog[element.part_number].focal_length
         else:
             focal_length = None  # imported with its own prescription
         return ElementInfo(
-            index=index,
-            part_number=lens.part_number,
-            front_z_mm=float(lens.z),
-            back_z_mm=float(lens.back_z),
-            thickness_mm=float(lens.thickness),
-            clear_diameter_mm=float(2.0 * lens.semi_aperture),
+            kind="lens",
+            part_number=element.part_number,
+            clear_diameter_mm=float(2.0 * element.semi_aperture),
             focal_length_mm=None if focal_length is None else float(focal_length),
-            flipped=lens.flipped,
-            assembly=lens.assembly_id,
-            assembly_name=None
-            if lens.assembly_id is None
-            else state.assembly_names[lens.assembly_id],
-            is_paraxial=lens.is_paraxial,
-            gap_after_mm=float(gap.width_mm),
-            gap_after_locked=gap.locked,
-            vendor=lens.vendor,
-            mount_type=lens.mount_type,
-            surface_range=state.surface_range(index),
+            flipped=element.flipped,
+            is_paraxial=element.is_paraxial,
+            vendor=element.vendor,
+            mount_type=element.mount_type,
+            **common,
         )
 
     @staticmethod

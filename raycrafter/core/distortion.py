@@ -178,7 +178,7 @@ def _why_unavailable(state: OpticalState) -> str:
     """Why the design has no grid to image, in a few words for a plot title ("" if it has)."""
     if not state.has_finite_object:
         return "Needs a finite object (object points)"
-    if not state.elements:
+    if not state.lenses:
         return "No lens on the bench"
     if source_to_lens_mm(state) <= 0.0:
         return "The object is on the first lens"

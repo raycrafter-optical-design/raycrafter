@@ -42,9 +42,11 @@ from PyQt6.QtGui import QColor, QCursor, QFont, QTextOption
 
 from raycrafter import palette
 from raycrafter.core.analysis import RayPaths
+from raycrafter.core.apertures import DEFAULT_OPEN_DIAMETER_MM
 from raycrafter.core.field_colours import field_colours
 from raycrafter.core.gaps import MIN_IMAGE_GAP_MM, SOURCE_GAP_INDEX, AirGap
 from raycrafter.core.model import OpticalModel
+from raycrafter.core.placement import lens_offset_mm
 from raycrafter.core.plot_geometry import (
     DEFAULT_AXIS_Y_RANGE,
     DEFAULT_AXIS_Z_RANGE,
@@ -53,17 +55,19 @@ from raycrafter.core.plot_geometry import (
     ray_polylines,
     source_caption,
 )
-from raycrafter.core.state import AXIS_START_Z, PlacedLens
+from raycrafter.core.state import AXIS_START_Z, AnyElement, PlacedAperture
 from raycrafter.gui.axis_glyph import AxisGlyph
 from raycrafter.gui.gap_dimensions import EDITABLE, FIXED, LOCKED, GapDimensions, GapEditor
 from raycrafter.gui.lens_shapes import (
     LENS_NAME_TRIM_PX,
-    LensGraphics,
+    ApertureShape,
+    ElementGraphics,
     LensNameTag,
-    LensShape,
     Placement,
+    drawn_half_height_mm,
     ghost_colour,
     paraxial_grab_margin_mm,
+    shape_for,
 )
 from raycrafter.gui.style import PLOT_BOTTOM_GAP_PX, join_with_gaps, scaled_font, style_plot
 
@@ -129,7 +133,9 @@ class SideView(pg.PlotWidget):
     def __init__(self, model: OpticalModel) -> None:
         super().__init__()
         self.model = model
-        self.element_graphics: list[LensGraphics] = []  # one entry per lens in the model
+        self.element_graphics: list[ElementGraphics] = []  # one per element in the model
+        # The diameter (mm) each open aperture is drawn with, by element index.
+        self.aperture_open_diameters_mm: dict[int, float] = {}
         self.hovered_index: int | None = None  # lens under the pointer
         self.selected_index: int | None = None  # lens last clicked (see set_selected_element)
         # The lens and field picked in the bench viewer, drawn highlighted (see set_highlight).
@@ -147,7 +153,7 @@ class SideView(pg.PlotWidget):
         )
 
         self.placement: Placement | None = None  # set while new lenses follow the pointer
-        self.last_placed_elements: list[PlacedLens] = []  # put on the bench by the last click
+        self.last_placed_elements: list[AnyElement] = []  # put on the bench by the last click
         self.gap_editor: GapEditor | None = None  # set while a gap is being typed
 
         # The (min, max) of each axis, in mm; changed only by fit_to_design.
@@ -285,8 +291,8 @@ class SideView(pg.PlotWidget):
         self.set_selected_element(None)  # likewise
 
         side = self.getPlotItem()
-        for lens in self.model.state.elements:
-            graphics = LensGraphics(side, paraxial=lens.is_paraxial)
+        for element in self.model.state.elements:
+            graphics = ElementGraphics(side, element)
             # The signal passes the region as an argument; swallow it and bind our own object.
             graphics.region.sigRegionChanged.connect(
                 lambda _region, graphics=graphics: self.on_element_dragged(graphics)
@@ -294,14 +300,21 @@ class SideView(pg.PlotWidget):
             graphics.region.sigRegionChangeFinished.connect(self.on_element_drag_finished)
             self.element_graphics.append(graphics)
 
-    def update_view(self, field_paths: list[RayPaths]) -> None:
-        """Redraw the rays, lenses, gaps and image line from the current model state.
+    def update_view(
+        self,
+        field_paths: list[RayPaths],
+        aperture_open_diameters_mm: dict[int, float] | None = None,
+    ) -> None:
+        """Redraw the rays, elements, gaps and image line from the current model state.
 
         Parameters
         ----------
         field_paths : list of RayPaths
             The side-view rays of each field, in the order of the model's fields.
+        aperture_open_diameters_mm : dict of int to float, optional
+            ``FastTrace.aperture_open_diameters_mm``: the size of each open aperture.
         """
+        self.aperture_open_diameters_mm = aperture_open_diameters_mm or {}
         fields = self.model.state.fields
         if len(fields) != len(self.ray_curves):
             # Fields were added or removed, so the highlighted index may be another field now.
@@ -523,27 +536,37 @@ class SideView(pg.PlotWidget):
     # ------------------------------------------------------------- hover and colours
 
     def element_index_at(self, view_point: QPointF) -> int | None:
-        """Index of the (frontmost) lens whose outline contains the point, or None.
+        """Index of the (frontmost) element whose outline contains the point, or None.
 
-        A paraxial lens is a line with no thickness, so it counts as under the pointer a few
-        pixels either side.
+        A paraxial lens or an aperture has no thickness, so it counts as under the pointer a
+        few pixels either side. An aperture is picked in preference to a lens it touches.
         """
         grab_margin_mm = paraxial_grab_margin_mm(self.getPlotItem())
-        found_index = None
-        for index, lens in enumerate(self.model.state.elements):
-            margin_mm = grab_margin_mm if lens.is_paraxial else 0.0
-            if (
-                lens.z - margin_mm <= view_point.x() <= lens.back_z + margin_mm
-                and abs(view_point.y()) <= lens.semi_aperture
-            ):
+        found_index = found_aperture = None
+        for index, element in enumerate(self.model.state.elements):
+            margin_mm = grab_margin_mm if element.thickness == 0.0 else 0.0
+            if element.z - margin_mm <= view_point.x() <= element.back_z + margin_mm and abs(
+                view_point.y()
+            ) <= self.drawn_half_height_mm(index):
                 found_index = index
-        return found_index
+                if isinstance(element, PlacedAperture):
+                    found_aperture = index
+        return found_index if found_aperture is None else found_aperture
+
+    def open_diameter_mm(self, index: int) -> float:
+        """The diameter the aperture at ``index`` has while open, from the last trace."""
+        return self.aperture_open_diameters_mm.get(index, DEFAULT_OPEN_DIAMETER_MM)
+
+    def drawn_half_height_mm(self, index: int) -> float:
+        """How far above the axis the element at ``index`` is drawn (mm)."""
+        return drawn_half_height_mm(self.model.state.elements[index], self.open_diameter_mm(index))
 
     def element_colour(self, index: int) -> str:
-        """Blue (purple in an assembly); darker when it, or a lens joined to it by locked
-        gaps, is under the pointer, selected or highlighted in the bench viewer."""
-        in_assembly = self.model.state.elements[index].assembly_id is not None
-        # Lenses joined by locked gaps move as one, so they are highlighted as one.
+        """Blue for a lens (purple in an assembly), grey for an aperture (paler while open);
+        darker when it, or an element joined to it by locked gaps, is under the pointer,
+        selected or highlighted in the bench viewer."""
+        element = self.model.state.elements[index]
+        # Elements joined by locked gaps move as one, so they are highlighted as one.
         darkened = []
         for marked_index in (
             self.hovered_index,
@@ -552,16 +575,24 @@ class SideView(pg.PlotWidget):
         ):
             if marked_index is not None and marked_index < len(self.model.state.elements):
                 darkened += self.model.block_indices(marked_index)
-        if index in darkened:
-            return palette.ASSEMBLY_HOVER if in_assembly else palette.LENS_HOVER
-        return palette.ASSEMBLY if in_assembly else palette.LENS
+        if isinstance(element, PlacedAperture):
+            normal = palette.APERTURE_OPEN if element.is_open else palette.APERTURE
+            hover = palette.APERTURE_OPEN_HOVER if element.is_open else palette.APERTURE_HOVER
+        elif element.assembly_id is not None:
+            normal, hover = palette.ASSEMBLY, palette.ASSEMBLY_HOVER
+        else:
+            normal, hover = palette.LENS, palette.LENS_HOVER
+        return hover if index in darkened else normal
 
     def refresh_element_colours(self) -> None:
-        """Redraw the lenses in their current colours (no re-trace needed), and the name tag."""
-        for index, (lens, graphics) in enumerate(
+        """Redraw the elements in their current colours (no re-trace needed), and the name
+        tag."""
+        for index, (element, graphics) in enumerate(
             zip(self.model.state.elements, self.element_graphics)
         ):
-            graphics.update(lens, self.element_colour(index))
+            if isinstance(graphics.shape, ApertureShape):
+                graphics.shape.open_diameter_mm = self.open_diameter_mm(index)
+            graphics.update(element, self.element_colour(index))
         self.place_name_tag()
 
     def set_selected_element(self, element_index: int | None) -> None:
@@ -593,7 +624,7 @@ class SideView(pg.PlotWidget):
                     placement.name,
                     placement.elements[0].z,
                     placement.elements[-1].back_z,
-                    max(lens.semi_aperture for lens in placement.elements),
+                    max(drawn_half_height_mm(element) for element in placement.elements),
                     ghost_colour(placement),
                 )
             else:
@@ -606,13 +637,15 @@ class SideView(pg.PlotWidget):
             self.name_tag.hide()
             return
 
-        lens = self.model.state.elements[self.hovered_index]
+        element = self.model.state.elements[self.hovered_index]
         assembly_name = self.model.assembly_name(self.hovered_index)
-        text = (
-            lens.part_number if assembly_name is None else f"{lens.part_number} · {assembly_name}"
-        )
+        text = element.name if assembly_name is None else f"{element.name} · {assembly_name}"
         self._show_name_tag(
-            text, lens.z, lens.back_z, lens.semi_aperture, self.element_colour(self.hovered_index)
+            text,
+            element.z,
+            element.back_z,
+            self.drawn_half_height_mm(self.hovered_index),
+            self.element_colour(self.hovered_index),
         )
 
     def _show_name_tag(
@@ -660,7 +693,7 @@ class SideView(pg.PlotWidget):
         """Put the source line and caption at the source plane; draggable unless its gap is
         locked. Hidden with no lenses, when there is no gap to set."""
         state = self.model.state
-        has_lenses = bool(state.elements)
+        has_lenses = bool(state.lenses)
         self.source_line.setVisible(has_lenses)
         self.source_label.setVisible(has_lenses)
         caption = source_caption(state)
@@ -679,9 +712,10 @@ class SideView(pg.PlotWidget):
         """The source line was dragged: keep it between the axis start and the first lens."""
         self.close_gap_editor()
         state = self.model.state
-        if not state.elements or state.source_gap_locked:
+        if not state.lenses or state.source_gap_locked:
             return
-        wanted_z = float(np.clip(self.source_line.value(), AXIS_START_Z, state.elements[0].z))
+        highest_z = self.model.highest_source_z()
+        wanted_z = float(np.clip(self.source_line.value(), AXIS_START_Z, highest_z))
         self.model.set_source_z(wanted_z)
         self.source_label.setPos(wanted_z, self.source_label.pos().y())
         self.changed.emit()
@@ -738,7 +772,7 @@ class SideView(pg.PlotWidget):
     # ------------------------------------------------------------ placing a new lens
 
     def start_placement(
-        self, new_lenses: list[PlacedLens], assembly_name: str | None = None
+        self, new_lenses: list[AnyElement], assembly_name: str | None = None
     ) -> None:
         """Let the user put new lenses on the axis: their ghost follows the pointer.
 
@@ -750,8 +784,8 @@ class SideView(pg.PlotWidget):
         self.cancel_placement()  # in case a previous placement is still going on
         self.close_gap_editor()
         placement = Placement(elements=new_lenses, assembly_name=assembly_name)
-        for lens in new_lenses:
-            ghost = LensShape(self.getPlotItem(), paraxial=lens.is_paraxial)
+        for element in new_lenses:
+            ghost = shape_for(self.getPlotItem(), element)
             ghost.set_z_value(GHOST_Z_VALUE)
             placement.ghosts.append(ghost)
         placement.set_visible(False)  # shown once the pointer is over the plot
@@ -786,6 +820,7 @@ class SideView(pg.PlotWidget):
             placement.length_mm,
             requested_front_z,
             max_back_z=self.image_max_z() - MIN_IMAGE_GAP_MM,
+            first_lens_offset_mm=lens_offset_mm(placement.elements),
         )
         placement.fits = free_front_z is not None
         placement.move_to(requested_front_z if free_front_z is None else free_front_z)
@@ -825,7 +860,7 @@ class SideView(pg.PlotWidget):
         self.changed.emit()
         self.placement_finished.emit(True)
 
-    def update_ghost_elements(self, new_lenses: list[PlacedLens]) -> None:
+    def update_ghost_elements(self, new_lenses: list[AnyElement]) -> None:
         """Swap the lenses being placed for ones of the same kind (e.g. a new focal length)."""
         if self.placement is None:
             return
@@ -894,7 +929,7 @@ class SideView(pg.PlotWidget):
         if element_index is not None:
             self.element_menu_requested.emit(element_index, global_position)
 
-    def on_element_dragged(self, graphics: LensGraphics) -> None:
+    def on_element_dragged(self, graphics: ElementGraphics) -> None:
         """A lens was dragged: move it and its block, or swap it with a neighbouring block."""
         # pyqtgraph keeps sending drag events to the item under the mouse even after the
         # graphics were rebuilt (e.g. Del pressed mid-drag); that lens is no longer shown.

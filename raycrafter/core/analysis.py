@@ -18,7 +18,7 @@ has no rays (``SpotResult.has_light`` is False) and the curves are NaN or empty.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 
 import numpy as np
 from optiland.mtf import FFTMTF
@@ -26,6 +26,7 @@ from optiland.optic import Optic
 from optiland.rays import RealRays
 from scipy.optimize import minimize_scalar
 
+from raycrafter.core.apertures import open_diameter_mm
 from raycrafter.core.fields import source_to_lens_mm
 from raycrafter.core.optic_builder import (
     build_optic,
@@ -39,7 +40,13 @@ from raycrafter.core.ray_launch import (
     pupil_points,
     trace_rays,
 )
-from raycrafter.core.state import AnyField, BeamField, ObjectPoint, OpticalState
+from raycrafter.core.state import (
+    AnyField,
+    BeamField,
+    ObjectPoint,
+    OpticalState,
+    PlacedAperture,
+)
 
 SPOT_RINGS = 6  # hexapolar rings for the spot diagram (127 rays)
 MTF_RAYS = 128
@@ -136,6 +143,9 @@ class FastTrace:
     # Per field, the (x, y) mm where its chief ray (the real ray through the centre of its
     # pupil) meets the image plane: the real image height. NaN if the chief ray is blocked.
     chief_ray_image_points: list[tuple[float, float]]
+    # For every aperture, by element index: the diameter (mm) it is drawn with while open,
+    # a little wider than the rays reaching it (see ``apertures``).
+    aperture_open_diameters_mm: dict[int, float] = field(default_factory=dict)
 
     @property
     def spot(self) -> SpotResult:
@@ -339,6 +349,36 @@ def _ray_paths(state: OpticalState, optic: Optic, which: slice) -> RayPaths:
     return RayPaths(z=z_absolute, y=y_local, x=x_local)
 
 
+def _aperture_open_diameters(state: OpticalState, optic: Optic) -> dict[int, float]:
+    """For every aperture, the diameter (mm) it has while open, from the most recent trace.
+
+    It follows the widest ray that reaches the aperture. After the surfaces in front of it a
+    ray is a straight line, so its position there is that on the last of those surfaces plus
+    slope times distance. Rays blocked before then do not count; rays the aperture itself
+    blocks do, so a set aperture reports what its open size would be.
+    """
+    diameters = {}
+    for element_index, element in enumerate(state.elements):
+        if not isinstance(element, PlacedAperture):
+            continue
+        previous = state.surface_range(element_index)[0] - 1  # 0: the object surface
+        x, y, z, direction_x, direction_y, direction_z, intensity = (
+            np.asarray(getattr(optic.surfaces, name)[previous], dtype=float)
+            for name in ("x", "y", "z", "L", "M", "N", "intensity")
+        )
+        # Optiland's local z of the aperture (see ``ray_launch._local_z``).
+        first_surface_local_z = float(optic.surfaces[1].geometry.cs.z)
+        aperture_z = first_surface_local_z + (element.z - state.first_surface_z())
+        distance = aperture_z - z
+        radius = np.hypot(
+            x + direction_x / direction_z * distance, y + direction_y / direction_z * distance
+        )
+        reaching = radius[(intensity > 0) & np.isfinite(radius)]
+        widest = float(reaching.max()) if reaching.size else float("nan")
+        diameters[element_index] = open_diameter_mm(widest)
+    return diameters
+
+
 def _system_summary(state: OpticalState, optic: Optic) -> SystemSummary | None:
     """Effective and back focal length from Optiland's paraxial properties.
 
@@ -348,7 +388,7 @@ def _system_summary(state: OpticalState, optic: Optic) -> SystemSummary | None:
     finite object the paraxial magnification is added; ``build_optic`` has put Optiland's
     object at the source plane for it.
     """
-    if not state.elements:
+    if not state.lenses:
         return None
     paraxial = optic.paraxial
     # An afocal system (e.g. two lenses a typed gap apart that makes a beam expander) has no
@@ -360,7 +400,7 @@ def _system_summary(state: OpticalState, optic: Optic) -> SystemSummary | None:
         magnification = float(paraxial.magnification()) if state.has_finite_object else None
     return SystemSummary(
         effective_focal_length=effective_focal_length,
-        back_focal_length=float(back_focal_point_z - state.last_back_z()),
+        back_focal_length=float(back_focal_point_z - state.lenses[-1].back_z),
         magnification=magnification,
     )
 
@@ -403,6 +443,7 @@ def trace_fast(state: OpticalState) -> FastTrace:
         _system_summary(state, optic),
         state.selected_field_index,
         chief_ray_image_points,
+        _aperture_open_diameters(state, optic),
     )
 
 
@@ -511,7 +552,7 @@ def compute_f_number(state: OpticalState) -> FNumberResult | None:
     its image-side NA is in the spot (``SpotResult.numerical_aperture``).
     """
     beam = state.selected_field
-    if not state.elements or not isinstance(beam, BeamField):
+    if not state.lenses or not isinstance(beam, BeamField):
         return None
     optic = build_optic(state)
     transmitted_diameter_mm = _measure_transmitted_diameter(state, optic)

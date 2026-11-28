@@ -1,8 +1,8 @@
 """Icons for the tool palette and the context bar, drawn in code so no image files are shipped.
 
 Each tool icon is one symbol in one colour, so the tools are easy to tell apart at a glance:
-an arrow (Move), a paraxial lens, a biconvex lens, a user part, parallel rays (fields) and a
-focus target (Autofocus). The focus-lock icon is an italic f beside a padlock.
+an arrow (Move), a paraxial lens, a biconvex lens, a user part, an aperture, parallel rays
+(fields) and a focus target (Autofocus). The focus-lock icon is an italic f beside a padlock.
 """
 
 from __future__ import annotations
@@ -23,6 +23,7 @@ MOVE_COLOUR = palette.TEXT
 PARAXIAL_COLOUR = palette.ASSEMBLY  # purple
 LENS_COLOUR = palette.LENS  # blue
 USER_PART_COLOUR = palette.SAGITTAL  # orange
+APERTURE_COLOUR = palette.APERTURE  # dark grey, as apertures are drawn
 FIELD_COLOUR = "#d6336c"  # pink
 AUTOFOCUS_COLOUR = palette.IMAGE  # green, the colour of the image plane
 FOCUS_LOCKED_COLOUR = palette.GHOST_BLOCKED  # red
@@ -110,6 +111,20 @@ def user_part_icon() -> QIcon:
         painter.drawLine(QPointF(29, 14), QPointF(29, 34))
 
     return _draw_icon(USER_PART_COLOUR, draw)
+
+
+def aperture_icon() -> QIcon:
+    """The side view's symbol for an aperture: a blade above and below an opening."""
+
+    def draw(painter: QPainter) -> None:
+        painter.setPen(QPen(QColor(APERTURE_COLOUR), 6, Qt.PenStyle.SolidLine))
+        painter.drawLine(QPointF(24, 7), QPointF(24, 18))
+        painter.drawLine(QPointF(24, 30), QPointF(24, 41))
+        painter.setPen(QPen(QColor(APERTURE_COLOUR), 3))
+        painter.drawLine(QPointF(15, 7), QPointF(33, 7))
+        painter.drawLine(QPointF(15, 41), QPointF(33, 41))
+
+    return _draw_icon(APERTURE_COLOUR, draw)
 
 
 def field_icon() -> QIcon:

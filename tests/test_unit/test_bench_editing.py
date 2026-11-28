@@ -70,7 +70,7 @@ def test_inserted_lens_goes_into_axis_order(two_identical_lenses):
     new_lens = model.make_lens("LA1050")
     new_lens.z = model.free_front_z(new_lens.thickness, gap_middle - new_lens.thickness / 2)
 
-    index = model.insert_lens(new_lens)
+    index = model.insert_element(new_lens)
     assert index == 1
     assert [lens.part_number for lens in model.state.elements] == [
         "ACT508-200-A",
@@ -82,5 +82,5 @@ def test_inserted_lens_goes_into_axis_order(two_identical_lenses):
 def test_inserting_behind_the_image_plane_pushes_it_back_within_the_limit():
     model = OpticalModel()
     new_lens = model.make_lens("LA1050", front_z=model.state.image_z + 20.0)
-    model.insert_lens(new_lens, max_image_z=new_lens.back_z + 10.0)
+    model.insert_element(new_lens, max_image_z=new_lens.back_z + 10.0)
     assert model.state.image_z == pytest.approx(new_lens.back_z + 10.0)

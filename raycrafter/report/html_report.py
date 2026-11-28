@@ -33,7 +33,13 @@ from raycrafter.core.plot_geometry import (
     magnification_text,
     rms_radius_text,
 )
-from raycrafter.core.state import AnyField, ObjectPoint, state_from_dict
+from raycrafter.core.state import (
+    AnyElement,
+    AnyField,
+    ObjectPoint,
+    PlacedLens,
+    state_from_dict,
+)
 from raycrafter.report import figures, viewer_3d
 from raycrafter.report.explanations import EXPLANATIONS
 from raycrafter.report.viewer_3d import json_for_script, read_asset
@@ -71,6 +77,12 @@ def vergence_words(vergence: float) -> str:
     if vergence == 0.0:
         return "collimated"
     return "converging" if vergence > 0 else "diverging"
+
+
+def element_html(element: AnyElement) -> str:
+    """The name of a lens or aperture, saying if a lens is flipped."""
+    flipped = isinstance(element, PlacedLens) and element.flipped
+    return html.escape(element.name) + (" (flipped)" if flipped else "")
 
 
 def field_html(field_index: int, light: AnyField, colour: str) -> str:
@@ -115,7 +127,7 @@ def build_report_from_data(state_data: dict) -> str:
     With no lens on the bench, the page only says so.
     """
     state = state_from_dict(state_data)
-    if not state.elements:
+    if not state.lenses:
         return message_html("There is no lens on the bench: add one to see its report.")
     model = OpticalModel(catalog={}, add_default_lens=False)  # no catalogue is needed
     model.state = state
@@ -169,13 +181,10 @@ def build_report_html(model: OpticalModel) -> str:
     if airy is not None:
         chips.append(chip_html("Airy radius", f"{airy * 1000:.1f} µm"))
 
-    lens_names = ", ".join(
-        html.escape(lens.part_number) + (" (flipped)" if lens.flipped else "")
-        for lens in state.elements
-    )
+    element_names = ", ".join(element_html(element) for element in state.elements)
     colours = field_colours(state)
     ray_subtitle = " &middot; ".join(
-        [lens_names]
+        [element_names]
         + [field_html(index, beam, colours[index]) for index, beam in enumerate(state.fields)]
     )
 
