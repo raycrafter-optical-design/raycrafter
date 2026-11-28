@@ -61,6 +61,14 @@ raycrafter/
 - Once a feature is complete, remove any dead code.
 
 
+# GUI conventions
+
+- **Drop-downs in the context bar** must open with the currently selected entry at the top.
+  Otherwise the focus moves distractingly when the user returns to the drop-down. Use
+  `CurrentFirstComboBox` (`gui/current_first_combo.py`) rather than a plain `QComboBox`, and
+  read or set its choice by data (`currentData`, `findData`), as its rows change order.
+
+
 # Tests
 
 - Run them with `uv run pytest`. Tests live in `tests/test_unit` (fast, no display) and
