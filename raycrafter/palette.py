@@ -76,17 +76,18 @@ GAP_LOCKED = "#a8365a"  # label (and its box) of a locked gap
 CANVAS_BORDER = "#c3ab80"  # thin frame around each plot
 
 # Colours for telling field angles apart, in the order Zemax uses (blue, green, red, ...),
-# dark enough to read on PAPER. After the last one they repeat.
+# dark enough to read on PAPER. After the last one they repeat. All but the grey are near the
+# rim of the colour wheel (about 93% saturated), so that beams stand out on the warm paper.
 FIELD_COLOURS = [
-    "#2a5f9e",  # blue
-    "#4b8038",  # green
-    "#b0302f",  # red
+    "#0b4e9e",  # blue
+    "#288009",  # green
+    "#b00e0c",  # red
     "#b8860b",  # ochre
-    "#77498c",  # purple
-    "#1f8289",  # teal
-    "#c45a1c",  # orange
-    "#ab3d68",  # rose
-    "#6e4528",  # brown
+    "#630a8c",  # purple
+    "#0a8189",  # teal
+    "#c4510e",  # orange
+    "#ab0c4a",  # rose
+    "#6e3208",  # brown
     "#5f5446",  # grey
 ]
 
