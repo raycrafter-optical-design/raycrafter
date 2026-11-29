@@ -4,6 +4,12 @@ Every place where RayCrafter works around an Optiland bug or gap, and every upst
 waiting for. Optiland lives at <https://github.com/optiland/optiland> (formerly
 `HarrisonKramer/optiland`).
 
+**One description per problem.** What was found, with its reproduction and evidence, is written
+in the evaluation repository's
+[`optiland_issues_found.md`](https://github.com/raycrafter-optical-design/evaluation/blob/main/optiland_issues_found.md)
+("evaluation issue N" below). This file lists only what RayCrafter's code works around: where,
+and when to remove it.
+
 Pinned version: **0.6.3** (`pyproject.toml`). Last checked for a newer release: 2026-11-29
 (0.6.3 is still the latest).
 
@@ -18,8 +24,8 @@ entry to "Retired".
 - **Where:** `raycrafter/core/zmx_import.py`, section "what Optiland does not read"
   (`SurfaceExtras`, `_read_surface_extras`, and their callers).
 - **Problem (0.6.3):** the reader drops rectangular apertures (`SQAP`), surface comments
-  (`COMM`), and the semi-diameter (`DIAM`) of every surface except the stop. We read them from
-  the file text.
+  (`COMM`, evaluation issue 4), and the semi-diameter (`DIAM`) of every surface except the
+  stop. We read them from the file text.
 - **Upstream status:** fixed on Optiland `main`, **not yet released** (after 0.6.3):
   - SQAP and ELAP: issue [#931](https://github.com/optiland/optiland/issues/931), PR
     [#954](https://github.com/optiland/optiland/pull/954) (merged 2026-10-24).
@@ -38,16 +44,12 @@ entry to "Retired".
 - **Where:** `raycrafter/core/ideal_lens_path.py` (the whole module), used once, in
   `core/wavefront.py`, `trace_wavefronts`. It corrects the traced rays' optical paths; it does
   not change Optiland.
-- **Problem (0.6.3):** the path added at an ideal lens, f - sqrt(h^2 + f^2), depends only on
-  the ray height, so it is right only for light from or to the on-axis point one focal length
-  away: off axis the wavefront is many waves wrong (SMOD4.5, ideal objective: 1.35 waves at
-  1 deg, Zemax 0.013). Also wrong on axis for a finite object away from the focal planes
-  (e.g. 0.27 waves rms at 2f-2f, NA 0.05).
+- **Problem (0.6.3):** the path added at an ideal lens is right only for light from or to the
+  on-axis point one focal length away: evaluation issue 3.
 - **Still wrong:** what Optiland computes itself: the MTF (`compute_mtf`, `FFTMTF`) of a design
-  with ideal lenses, off axis or with such a finite object.
+  with ideal lenses, off axis or with a finite object away from the focal planes.
 - **Upstream status:** open, issue
-  [#1248](https://github.com/optiland/optiland/issues/1248). The finite-object case is drafted
-  as a comment on it (Rob to post).
+  [#1248](https://github.com/optiland/optiland/issues/1248). Comments drafted for Rob to post.
 - **Remove when:** a release fixes it: `test_optiland_still_needs_the_workaround`
   (`tests/test_unit/test_ideal_lens_path.py`) then fails.
 
@@ -69,10 +71,10 @@ entry to "Retired".
 - **Where:** `raycrafter/core/glass_path.py`, `absorption_range_nm` and `dispersion_range_nm`;
   `raycrafter/core/optic_builder.py`, `_load_glass`, which marks the warning below as already
   printed (`_k_warning_printed`).
-- **Problem (0.6.3):** nothing public says whether a material has absorption (extinction) data,
-  or over which wavelengths it or the dispersion formula holds; asking a material without data
-  for `k`, as every trace does, prints a warning to standard output, which the MCP server talks
-  to agents on. We read the private `_k`, `_k_wavelength` and `_formula_wavelength_range`.
+- **Problem (0.6.3):** nothing public says what data a material has, and asking a material
+  without absorption data for `k`, as every trace does, prints to standard output, which the
+  MCP server talks to agents on: evaluation issue 11. We read the private `_k`,
+  `_k_wavelength` and `_formula_wavelength_range`.
 - **Upstream status:** not filed yet (searched 2026-11-29); drafted for Rob to file.
 - **Remove when:** a release offers these publicly.
 
