@@ -45,8 +45,12 @@ raycrafter-mcp = "raycrafter.mcp_server.server:main"  # needs the "mcp" extra
 # The MCP server that lets AI agents drive RayCrafter (raycrafter.mcp). Pinned to the minor
 # version we have tested against.
 mcp = ["mcp>=2.3,<2.4"]
+# STEP files for CAD (raycrafter.core.step_export): the OpenCascade kernel's Python bindings, a
+# download of about 60 MB, so only for those who ask. Pinned to the tested minor version.
+cad = ["cadquery-ocp-novtk>=8.0,<8.1"]
 dev = [
   "mcp>=2.3,<2.4",
+  "cadquery-ocp-novtk>=8.0,<8.1",
   "pytest",
   "pytest-cov",
   "coverage",

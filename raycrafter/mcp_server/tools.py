@@ -116,6 +116,7 @@ EDITING_TOOL_NAMES = [  # these change the design, so a window must redraw after
     "load_project",
     "load_zmx",
     "save_zmx",
+    "save_step",
 ]
 TOOL_NAMES = READ_ONLY_TOOL_NAMES + EDITING_TOOL_NAMES
 
@@ -891,6 +892,22 @@ class DesignTools(
         except OSError as error:
             raise ValueError(f"Could not save {file_path}: {error}") from error
         return {"saved_to": file_path}
+
+    def save_step(self, file_path: str) -> dict:
+        """Export the lenses to a STEP file, to open in a CAD tool.
+
+        Each glass element is an exact solid, in mm, with z along the optical axis. Returns
+        the file written, the number of solids and what was left out (paraxial lenses,
+        apertures and the detector). Edge flats and chamfers are not modelled. Needs the
+        optional CAD library, ``pip install "raycrafter[cad]"``. This does not save the
+        design.
+        """
+        export = self.model.save_step(file_path)
+        return {
+            "saved_to": str(export.file_path),
+            "solid_count": export.solid_count,
+            "left_out": export.left_out,
+        }
 
     # ------------------------------------------------------------------ helpers
 

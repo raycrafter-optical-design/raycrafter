@@ -1,5 +1,5 @@
 """The File menu of the main window: New, New from Example, Open, Open Recent, Save, Save As,
-Import ZMX and Export ZMX.
+Import ZMX, Export ZMX and Export STEP.
 
 A design is saved as a RayCrafter project (``raycrafter.core.project_file``), which keeps
 everything. A Zemax file is a lossy exchange format: Import ZMX replaces the design with the
@@ -11,6 +11,9 @@ also names the Zemax file and says whether the design has changed since the impo
 An imported design keeps the original ZMX file and the bench as imported, in its project
 file too. "Save Without Original ZMX" saves the project without them, so from then on the
 design is no longer an import.
+
+Export STEP writes the lenses' shapes for CAD tools. It needs the optional CAD library, and
+says how to install it if it is missing.
 
 New from Example starts from one of ``raycrafter.core.examples.EXAMPLES``, such as a basic
 microscope. New, New from Example, Open, Open Recent, Import ZMX and Quit ask first if the
@@ -26,11 +29,18 @@ from __future__ import annotations
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from PyQt6.QtCore import Qt
 from PyQt6.QtGui import QAction, QKeySequence
-from PyQt6.QtWidgets import QFileDialog, QMenu, QMessageBox
+from PyQt6.QtWidgets import QApplication, QFileDialog, QMenu, QMessageBox
 
 from raycrafter.core.examples import EXAMPLES
 from raycrafter.core.project_file import FILE_EXTENSION, ProjectFileError
+from raycrafter.core.step_export import (
+    INSTALL_MESSAGE,
+    STEP_SUFFIXES,
+    StepExportError,
+    step_available,
+)
 from raycrafter.core.zmx_import import ZmxImportError
 from raycrafter.gui import recent_files
 
@@ -39,6 +49,7 @@ if TYPE_CHECKING:
 
 PROJECT_FILTER = f"RayCrafter projects (*{FILE_EXTENSION})"
 ZMX_FILTER = "Zemax files (*.zmx)"
+STEP_FILTER = "STEP files (*.step *.stp)"
 UNTITLED_NAME = "Untitled"
 STATUS_MESSAGE_MS = 5000
 
@@ -87,6 +98,7 @@ class FileActions:
         file_menu.addSeparator()
         add_action("Import ZMX...", self.import_zmx)
         add_action("Export ZMX...", self.export_zmx)
+        add_action("Export STEP...", self.export_step)
 
     @property
     def model(self):
@@ -321,6 +333,54 @@ class FileActions:
             )
             return False
         self._show_status(f"Exported {file_path}")
+        return True
+
+    # ------------------------------------------------------------------- CAD files
+
+    def export_step(self) -> bool:
+        """File > Export STEP: write the lenses' shapes for a CAD tool.
+
+        Returns
+        -------
+        bool
+            True if the file was written.
+        """
+        if not step_available():  # say so before asking where to save
+            QMessageBox.information(self.window, "Export STEP", INSTALL_MESSAGE)
+            return False
+        suggested = Path(self._suggested_path()).with_suffix(STEP_SUFFIXES[0])
+        file_path, _selected_filter = QFileDialog.getSaveFileName(
+            self.window, "Export STEP file", str(suggested), STEP_FILTER
+        )
+        if not file_path:
+            return False  # dialog cancelled
+        if not file_path.lower().endswith(STEP_SUFFIXES):
+            file_path += STEP_SUFFIXES[0]
+
+        # The first export of a session loads the CAD library, which takes some seconds.
+        self._show_status("Writing the STEP file...")
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        QApplication.processEvents()
+        failure: str | None = None
+        try:
+            export = self.model.save_step(file_path)
+        except StepExportError as error:
+            failure = str(error)
+        except Exception as error:  # show any kernel problem instead of crashing the GUI
+            failure = f"Could not export {file_path}:\n{error}"
+        finally:
+            QApplication.restoreOverrideCursor()
+        if failure is not None:
+            self.window.statusBar().clearMessage()
+            QMessageBox.critical(self.window, "Export failed", failure)
+            return False
+        if export.left_out:
+            QMessageBox.information(
+                self.window,
+                "Exported without some parts",
+                "\n\n".join(export.left_out),
+            )
+        self._show_status(f"Exported {export.file_path}")
         return True
 
     # ---------------------------------------------------------------------- helpers

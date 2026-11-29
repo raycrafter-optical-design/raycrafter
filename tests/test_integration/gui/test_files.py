@@ -1,8 +1,9 @@
 """GUI tests: the File menu: new, save, open, import, export and unsaved changes."""
 
-from PyQt6.QtWidgets import QFileDialog, QMessageBox
+import pytest
+from PyQt6.QtWidgets import QApplication, QFileDialog, QMessageBox
 
-from raycrafter.gui import recent_files
+from raycrafter.gui import file_actions, recent_files
 from raycrafter.gui.main_window import EDIT_MENU_TITLE, MainWindow
 from raycrafter.report import build_report_html
 
@@ -16,7 +17,7 @@ def test_file_menu_new_save_open_import_and_export(
     file_menu = window.menuBar().actions()[1].menu()
     assert [action.text() for action in file_menu.actions() if action.text()] == [
         "New", "New from Example", "Open...", "Open Recent", "Save", "Save As...",
-        "Save Without Original ZMX...", "Import ZMX...", "Export ZMX...",
+        "Save Without Original ZMX...", "Import ZMX...", "Export ZMX...", "Export STEP...",
     ]  # fmt: skip
     assert not window.model.has_unsaved_changes()  # the start-up bench counts as saved
     assert window.windowTitle() == "Untitled[*] - RayCrafter"
@@ -180,3 +181,30 @@ def test_open_recent_lists_files_opens_them_and_drops_missing_ones(
     second.unlink()
     assert listed() == ["system.zmx", "first.raycrafter"]
     assert recent_files.read_recent_files() == [zmx_path, first]
+
+
+def test_export_step_writes_a_file_or_says_how_to_install_the_library(
+    application, monkeypatch, tmp_path
+):
+    window = MainWindow()
+    messages = []
+    monkeypatch.setattr(
+        QMessageBox, "information", lambda _parent, title, text: messages.append(text)
+    )
+    monkeypatch.setattr(
+        QFileDialog, "getSaveFileName", lambda *_args: (str(tmp_path / "design"), "")
+    )
+
+    assert window.files.export_step()
+    assert (tmp_path / "design.step").exists() and messages == []
+    assert QApplication.overrideCursor() is None  # the wait cursor is gone
+
+    window.model.insert_element(window.model.make_paraxial_lens(50.0, z=300.0))
+    assert window.files.export_step()
+    assert "Paraxial" in messages.pop()
+
+    # Without the library, nothing is asked and nothing written.
+    monkeypatch.setattr(file_actions, "step_available", lambda: False)
+    monkeypatch.setattr(QFileDialog, "getSaveFileName", lambda *_args: pytest.fail("asked"))
+    assert not window.files.export_step()
+    assert "raycrafter[cad]" in messages.pop()

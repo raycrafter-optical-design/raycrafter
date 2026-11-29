@@ -55,6 +55,19 @@ uvx --from "raycrafter[mcp] @ git+https://github.com/raycrafter-optical-design/r
 `pip install raycrafter`.
 
 
+## Export to CAD (STEP)
+
+File > Export STEP writes the lenses as exact solids, one for each glass element, in mm with z
+along the optical axis. It needs an optional CAD library (about 60 MB to download):
+
+```
+pip install "raycrafter[cad]"
+```
+
+Edge flats and chamfers are not modelled, and paraxial lenses, apertures, the detector and the
+rays are not exported. From a script, use `bench.save_step("my_design.step")`.
+
+
 ## Use it from Python
 
 ```python

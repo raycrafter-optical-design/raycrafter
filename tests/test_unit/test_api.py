@@ -158,6 +158,13 @@ def test_save_and_load_zmx_round_trip(tmp_path):
     assert loaded.has_unsaved_changes is False
 
 
+def test_save_step_writes_a_file_for_cad(tmp_path):
+    export = Bench().save_step(tmp_path / "design")
+    assert export.file_path == tmp_path / "design.step"
+    assert export.solid_count == 2 and export.left_out == []  # the doublet's two glasses
+    assert export.file_path.read_text().startswith("ISO-10303-21;")
+
+
 def test_save_and_open_project_round_trip(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     bench = Bench()

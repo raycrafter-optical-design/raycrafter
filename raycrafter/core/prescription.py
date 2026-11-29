@@ -83,6 +83,46 @@ def prescription_from_zmx_text(zmx_text: str) -> list[LensSurface]:
     return lens_surfaces
 
 
+@dataclass(frozen=True)
+class GlassElement:
+    """One piece of glass of a lens, between two of its surfaces.
+
+    Attributes
+    ----------
+    front_radius, back_radius : float
+        Radii of curvature of its two surfaces in mm; ``inf`` for a flat one.
+    front_z, back_z : float
+        z of the two surfaces' vertices in mm, from the lens's front vertex.
+    material : str
+        The glass name.
+    """
+
+    front_radius: float
+    front_z: float
+    back_radius: float
+    back_z: float
+    material: str
+
+
+def glass_elements(lens_surfaces: list[LensSurface]) -> list[GlassElement]:
+    """The pieces of glass of a lens, front to back; the air gaps between them are left out.
+
+    The cemented face of a doublet belongs to both of its elements.
+    """
+    elements = []
+    vertex_z = 0.0
+    for front, back in zip(lens_surfaces[:-1], lens_surfaces[1:]):
+        back_vertex_z = vertex_z + front.thickness_after
+        if front.material_after != "air":
+            elements.append(
+                GlassElement(
+                    front.radius, vertex_z, back.radius, back_vertex_z, front.material_after
+                )
+            )
+        vertex_z = back_vertex_z
+    return elements
+
+
 def surface_sag(radius: float, height: np.ndarray) -> np.ndarray:
     """Sag (z displacement from the vertex, mm) of a spherical surface at the given heights.
 

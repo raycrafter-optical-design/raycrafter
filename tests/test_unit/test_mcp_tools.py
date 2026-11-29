@@ -119,6 +119,18 @@ def test_destructive_file_tools_protect_unsaved_work(tools, tmp_path):
     assert tools.new_design()["elements"] == []
 
 
+def test_step_export_says_what_it_wrote_and_leaves_the_design_unsaved(tools, tmp_path):
+    tools.add_lens("AC254-050-A")
+
+    result = tools.save_step(str(tmp_path / "design.step"))
+
+    assert result["solid_count"] == 4 and result["left_out"] == []
+    assert (tmp_path / "design.step").exists()
+    assert tools.get_design()["has_unsaved_changes"]
+    with pytest.raises(ValueError, match="Could not write"):
+        tools.save_step(str(tmp_path / "no such folder" / "design.step"))
+
+
 def test_project_tools_save_and_open_the_whole_design(tools, tmp_path):
     tools.add_field()
     with pytest.raises(ValueError, match="no project file"):

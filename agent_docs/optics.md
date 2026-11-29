@@ -7,7 +7,7 @@ Tests: unit `test_physics` (ACT508-200-A BFL etc.; must always pass) `test_fast_
 
 ## Map
 - `c.prescription`: `LensSurface`; surfaces of one catalogue lens; `surface_sag`,
-  `flipped_prescription`, `lens_thickness`, `prescription_from_zmx_text`. No OL objects.
+  `glass_elements` (also used by the 3D scene and STEP export), `flipped_prescription`, `lens_thickness`, `prescription_from_zmx_text`. No OL objects.
 - `c.optic_builder`: OS -> OL `Optic` (`build_optic`), rebuilt on every update; `glass` (cached,
   shared by every build); clear apertures on every lens surface; a set iris is a flat surface,
   an open one has none; the OL stop is the first lens surface, or the element the flds fill

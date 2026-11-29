@@ -1,0 +1,220 @@
+"""Everything that calls the CAD library: making glass solids and writing STEP files.
+
+This is the only module that imports OCP, the Python bindings of the OpenCascade kernel, an
+optional extra (``raycrafter[cad]``). Import it only through
+``raycrafter.core.step_export``, which first checks that the library is there. In OCP's
+names, a trailing ``_s`` marks a static method. It has no Qt code.
+"""
+
+from __future__ import annotations
+
+import math
+import os
+import tempfile
+from dataclasses import dataclass
+from pathlib import Path
+
+import numpy as np
+from OCP.BRepBuilderAPI import (
+    BRepBuilderAPI_MakeEdge,
+    BRepBuilderAPI_MakeFace,
+    BRepBuilderAPI_MakeWire,
+)
+from OCP.BRepCheck import BRepCheck_Analyzer
+from OCP.BRepPrimAPI import BRepPrimAPI_MakeRevol
+from OCP.GC import GC_MakeArcOfCircle
+from OCP.gp import gp_Ax1, gp_Dir, gp_Pnt, gp_Trsf, gp_Vec
+from OCP.IFSelect import IFSelect_RetDone
+from OCP.Message import Message, Message_Gravity
+from OCP.Quantity import Quantity_Color, Quantity_ColorRGBA, Quantity_TOC_sRGB
+from OCP.STEPCAFControl import STEPCAFControl_Writer
+from OCP.STEPControl import STEPControl_AsIs
+from OCP.TCollection import TCollection_ExtendedString
+from OCP.TDataStd import TDataStd_Name
+from OCP.TDocStd import TDocStd_Document
+from OCP.TopLoc import TopLoc_Location
+from OCP.TopoDS import TopoDS_Shape
+from OCP.XCAFDoc import XCAFDoc_ColorType, XCAFDoc_DocumentTool
+
+from raycrafter.core.prescription import surface_sag
+
+GLASS_OPACITY = 0.5  # CAD tools show the glass this opaque, so that rays show through it
+SAME_POINT_MM = 1e-6  # points this close are one point: no edge is made between them
+
+
+class SolidError(ValueError):
+    """A glass element's surfaces do not enclose a solid; the message says why."""
+
+
+@dataclass
+class Part:
+    """One lens to write: its name, colour, place on the axis and glass solids.
+
+    Attributes
+    ----------
+    name : str
+        The part's name in the CAD tool.
+    colour : str
+        Hex colour, e.g. ``"#3b7dd8"``.
+    z_mm : float
+        Where the part's origin is on the optical axis.
+    solids : list of (str, TopoDS_Shape)
+        Each glass element's name and solid, relative to the part's origin.
+    """
+
+    name: str
+    colour: str
+    z_mm: float
+    solids: list[tuple[str, TopoDS_Shape]]
+
+
+def _point(z_mm: float, height_mm: float) -> gp_Pnt:
+    """A point of the profile, in the y-z plane."""
+    return gp_Pnt(0.0, float(height_mm), float(z_mm))
+
+
+def _surface_profile(radius: float, vertex_z: float, semi_aperture: float) -> list:
+    """One surface's profile from the axis to the rim, as (start, middle, end) pieces.
+
+    The middle point is None for a straight piece. A surface whose sphere is narrower than
+    the lens (a ball lens, say) ends in a flat ring out to the rim, as in the other views
+    (``surface_sag`` clips the height).
+    """
+    sphere_height = min(semi_aperture, abs(radius))
+    heights = np.array([0.0, 0.5 * sphere_height, sphere_height])
+    points = [(vertex_z + z, height) for z, height in zip(surface_sag(radius, heights), heights)]
+    middle = None if math.isinf(radius) else points[1]
+    pieces = [(points[0], middle, points[2])]
+    if sphere_height < semi_aperture:
+        pieces.append((points[2], None, (points[2][0], semi_aperture)))
+    return pieces
+
+
+def glass_solid(
+    front_radius: float,
+    front_z: float,
+    back_radius: float,
+    back_z: float,
+    semi_aperture: float,
+) -> TopoDS_Shape:
+    """The solid of one glass element: two spherical (or flat) surfaces and a round edge.
+
+    Parameters
+    ----------
+    front_radius, back_radius : float
+        Radii of curvature in mm; ``inf`` for a flat surface.
+    front_z, back_z : float
+        z of the two surfaces' vertices, in mm.
+    semi_aperture : float
+        Radius of the cylindrical edge, in mm.
+
+    Raises
+    ------
+    SolidError
+        If the surfaces cross inside the rim, or the kernel cannot close the solid.
+    """
+    front = _surface_profile(front_radius, front_z, semi_aperture)
+    back = _surface_profile(back_radius, back_z, semi_aperture)
+    front_rim, back_rim = front[-1][2], back[-1][2]
+    if back_rim[0] < front_rim[0] - SAME_POINT_MM:
+        raise SolidError("its two surfaces cross before the edge of the lens.")
+
+    # Once round the profile: out along the front, across the edge, in along the back and
+    # home along the axis.
+    pieces = list(front)
+    pieces.append((front_rim, None, back_rim))
+    pieces += [(end, middle, start) for start, middle, end in reversed(back)]
+    pieces.append((back[0][0], None, front[0][0]))
+
+    wire = BRepBuilderAPI_MakeWire()
+    for start, middle, end in pieces:
+        if math.dist(start, end) < SAME_POINT_MM:
+            continue  # a sharp edge: the two surfaces meet at the rim
+        if middle is None:
+            edge = BRepBuilderAPI_MakeEdge(_point(*start), _point(*end))
+        else:
+            arc = GC_MakeArcOfCircle(_point(*start), _point(*middle), _point(*end))
+            edge = BRepBuilderAPI_MakeEdge(arc.Value())
+        wire.Add(edge.Edge())
+    if not wire.IsDone():
+        raise SolidError("its outline does not close.")
+
+    face = BRepBuilderAPI_MakeFace(wire.Wire(), True)
+    axis = gp_Ax1(gp_Pnt(0.0, 0.0, 0.0), gp_Dir(0.0, 0.0, 1.0))
+    solid = BRepPrimAPI_MakeRevol(face.Face(), axis).Shape()
+    if not BRepCheck_Analyzer(solid).IsValid():
+        raise SolidError("the CAD library finds the solid invalid.")
+    return solid
+
+
+def _quiet_kernel() -> None:
+    """Stop OpenCascade printing statistics to stdout, which is the MCP server's channel."""
+    printers = Message.DefaultMessenger_s().Printers()
+    for index in range(1, printers.Size() + 1):  # OpenCascade counts from 1
+        printers.Value(index).SetTraceLevel(Message_Gravity.Message_Fail)
+
+
+def _set_name(label, name: str) -> None:
+    TDataStd_Name.Set_s(label, TCollection_ExtendedString(name))
+
+
+def _colour(hex_colour: str) -> Quantity_ColorRGBA:
+    red, green, blue = (int(hex_colour[i : i + 2], 16) / 255 for i in (1, 3, 5))
+    return Quantity_ColorRGBA(Quantity_Color(red, green, blue, Quantity_TOC_sRGB), GLASS_OPACITY)
+
+
+def _translation(z_mm: float) -> TopLoc_Location:
+    move = gp_Trsf()
+    move.SetTranslation(gp_Vec(0.0, 0.0, float(z_mm)))
+    return TopLoc_Location(move)
+
+
+def write_assembly(assembly_name: str, parts: list[Part], file_path: Path) -> None:
+    """Write the parts as one named assembly to a STEP file (AP214, mm).
+
+    The file is written beside the target and then moved onto it, so that a failure leaves
+    any existing file as it was.
+
+    Raises
+    ------
+    OSError
+        If the file cannot be written.
+    """
+    _quiet_kernel()
+    document = TDocStd_Document(TCollection_ExtendedString("XmlXCAF"))
+    shape_tool = XCAFDoc_DocumentTool.ShapeTool_s(document.Main())
+    colour_tool = XCAFDoc_DocumentTool.ColorTool_s(document.Main())
+    assembly = shape_tool.NewShape()
+    _set_name(assembly, assembly_name)
+
+    def add_solid(name: str, solid: TopoDS_Shape, colour: str):
+        label = shape_tool.AddShape(solid, False)
+        _set_name(label, name)
+        colour_tool.SetColor(label, _colour(colour), XCAFDoc_ColorType.XCAFDoc_ColorSurf)
+        return label
+
+    def add_component(parent, label, name: str, location: TopLoc_Location) -> None:
+        _set_name(shape_tool.AddComponent(parent, label, location), name)
+
+    for part in parts:
+        if len(part.solids) == 1:
+            label = add_solid(part.name, part.solids[0][1], part.colour)
+        else:  # a sub-assembly of the glass elements
+            label = shape_tool.NewShape()
+            _set_name(label, part.name)
+            for name, solid in part.solids:
+                solid_label = add_solid(name, solid, part.colour)
+                add_component(label, solid_label, name, TopLoc_Location())
+        add_component(assembly, label, part.name, _translation(part.z_mm))
+    shape_tool.UpdateAssemblies()
+
+    writer = STEPCAFControl_Writer()
+    writer.SetNameMode(True)
+    writer.SetColorMode(True)
+    if not writer.Transfer(document, STEPControl_AsIs):
+        raise OSError("The CAD library could not convert the design to STEP.")
+    with tempfile.TemporaryDirectory(dir=file_path.parent) as folder:
+        unfinished = Path(folder) / "export.step"
+        if writer.Write(str(unfinished)) != IFSelect_RetDone:
+            raise OSError("The CAD library could not write the file.")
+        os.replace(unfinished, file_path)

@@ -72,6 +72,7 @@ from raycrafter.core import (
     project_file,
     replacement,
     scene,
+    step_export,
     stop,
     user_parts,
     zmx_import,
@@ -788,6 +789,10 @@ class OpticalModel:
         and no assemblies or part metadata, so the design would be lost on quitting.
         """
         optic_builder.save_zmx(self.state, file_path)
+
+    def save_step(self, file_path: str | Path) -> step_export.StepExport:
+        """Export the lenses as a STEP file for CAD (``step_export.export_step``)."""
+        return step_export.export_step(self.state, file_path)
 
     def load_zmx(self, file_path: str) -> list[str]:
         """Replace the bench with the system in a Zemax .zmx file, clearing the undo history.

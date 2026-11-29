@@ -31,8 +31,8 @@ What each tool does is in ``raycrafter.gui.tool_actions``.
   actions: Make assembly (from lenses joined by locked gaps), Split assembly, and Save as
   user part. F flips a whole assembly. "Add user part" places a saved part, as one assembly.
 - The RayCrafter menu has About and Quit. The File menu (``raycrafter.gui.file_actions``) has
-  New, Open, Open Recent, Save, Save As, Save Without Original ZMX, Import ZMX and Export
-  ZMX. New, Open, Import and Quit ask first if the design has changed since it was last saved, opened or
+  New, Open, Open Recent, Save, Save As, Save Without Original ZMX, Import ZMX, Export ZMX
+  and Export STEP. New, Open, Import and Quit ask first if the design has changed since it was last saved, opened or
   imported.
 - View > Web report opens the report in the web browser, where it stays up to date
   (``raycrafter.gui.report_actions``). View > View bench lists the lenses and fields.

@@ -32,6 +32,7 @@ Dates: YYMMDD. `(?)` marks a statement not checked against the code.
 | `bench.md` | `c.__init__` `c.state` `c.model` `c.placement` `c.apertures` `c.detector` `c.stop` `c.back_aperture` `c.key_planes` `c.moving` `c.gaps` `c.assemblies` `c.plossl` `c.replacement` `c.gap_optimisation` `c.focusing` `c.history` `c.examples` `c.named_designs` | any edit to the bench: place, move, gaps, locks, autofocus, asm, Plossl, replace, optimise gap, undo |
 | `catalog.md` | `l.*` `c.user_parts` `scripts/make_thorlabs_catalog.py` | lens catalogue, lens selection, user parts |
 | `files.md` | `c.project_file` `c.zmx_import` | `.raycrafter` project files, ZMX import and export |
+| `cad.md` | `c.step_export` `c.step_kernel` | STEP files for CAD tools, the optional CAD library |
 | `gui.md` | `g.*` `raycrafter.palette` `raycrafter.__main__` | anything in the window |
 | `report3d.md` | `r.*` `c.scene` `c.plot_geometry` | HTML report, live report, 3D scene, drawing geometry shared by GUI and report |
 | `scripting.md` | `raycrafter.api` `raycrafter.*_methods` `raycrafter.design_files` `raycrafter.__init__` `m.*` | Python `Bench`, MCP tools, agent link to the open window |
@@ -52,6 +53,7 @@ file lists its own tests.
 | GUI-only change | gui |
 | New MCP tool / Bench method | scripting, plus the topic that owns the logic |
 | File format change | files, bench |
+| STEP export, mounts, anything CAD | cad, then scripting, gui |
 | New lesson, or the lesson format | lessons, then scripting (`Bench`, which steps use) |
 | Release / OL upgrade | dev |
 
