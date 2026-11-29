@@ -1,101 +1,158 @@
-"""Moving lenses along the axis, as dragging them does, and swapping neighbouring blocks.
+"""Moving elements along the axis, as dragging them does, and swapping neighbouring blocks.
 
-A lens moves with its *block*: the lenses joined to it by locked gaps (``gaps.block_indices``).
-Dragged past the centre of a neighbouring block, the two swap places. Every function works
-on an ``OpticalState`` and has no Qt code; ``OpticalModel`` offers them as methods.
+An element moves with its *block*: the elements joined to it by locked gaps
+(``gaps.block_indices``). Dragged past the centre of a neighbouring block, a block with a
+lens in it changes places with that block.
+
+Apertures are treated differently, as an iris is slipped in and out of a system without
+disturbing the lenses. A single aperture that is on its own, or held between locked gaps
+among lenses (``gaps.is_held_aperture``), moves by itself to the free place nearest where it is
+wanted: past lenses, and into or out of locked gaps and assemblies, which close up behind it
+and open to take it in, as when it is deleted and placed afresh (``placement``). A block of
+apertures alone likewise goes past lenses, though not into locked gaps, and a lens dragged
+past apertures leaves them where they stand. Dragging a lens of a block moves the whole
+block, the apertures in it too. (An aperture that a locked gap joins to the image plane and
+to nothing in front moves like a lens, taking the image plane with it.)
+
+Every function works on an ``OpticalState`` and has no Qt code; ``OpticalModel`` offers them
+as methods.
 """
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 import numpy as np
 
-from raycrafter.core import gaps
-from raycrafter.core.placement import lowest_first_front_z
-from raycrafter.core.state import OpticalState
+from raycrafter.core import gaps, placement
+from raycrafter.core.state import AnyElement, OpticalState, PlacedAperture
 
 
 def block_centre_z(state: OpticalState, members: list[int]) -> float:
-    """z of the middle of a block of adjacent lenses, from its first front to last back."""
-    lenses = state.lenses
-    return 0.5 * (lenses[members[0]].z + lenses[members[-1]].back_z)
+    """z of the middle of a block of adjacent elements, from its first front to last back."""
+    elements = state.elements
+    return 0.5 * (elements[members[0]].z + elements[members[-1]].back_z)
 
 
-def move_lens(state: OpticalState, lens_index: int, requested_front_z: float) -> list[int] | None:
-    """Move a lens (and its block) so this lens's front vertex is near the request.
+def move_element(
+    state: OpticalState, element_index: int, requested_front_z: float
+) -> list[int] | None:
+    """Move an element (and its block) so its front vertex is near the request.
 
-    The first lens cannot pass ``placement.lowest_first_front_z``, and with the source gap
-    locked the source plane moves with it. If the request carries the block's centre past
-    the centre of the neighbouring block, the two swap places (``swap_neighbouring_blocks``).
-    Otherwise the block stays between its neighbours (nothing overlaps), and the last lens
-    stays before the image plane; if the allowed range is empty the lens does not move. If
-    the gap to the image plane is locked, the image plane moves with the last block instead.
+    The rules at the front of the bench hold (``placement``): with the source gap locked the
+    source plane moves with the first lens. A block with a lens in it that is carried past
+    the centre of the neighbouring block changes places with it
+    (``swap_neighbouring_blocks``); otherwise it stays between its neighbours (nothing
+    overlaps), and the last element stays before the image plane. A single free or held
+    aperture, and a block of apertures alone, goes to the free place nearest the request
+    (see the module docstring). If the gap to the image plane is locked, the image plane
+    moves with the last block. If the element cannot be moved as asked, it stays as near as
+    it can, or does not move.
 
     Returns
     -------
     list of int or None
-        After a swap, the new order as a list of old indices, so the caller can reorder
-        anything it keeps per lens. None when the order is unchanged.
+        If the order changed, the new order as a list of old indices, so the caller can
+        reorder anything it keeps per element. None when the order is unchanged.
     """
-    lenses = state.lenses
-    members = gaps.block_indices(state, lens_index)
-    first, last = members[0], members[-1]
-    is_last_block = last == len(lenses) - 1
+    members = gaps.block_indices(state, element_index)
+    loose = _loose_apertures(state)
+    is_loose = _contains(loose, state.elements[element_index])
+    if gaps.is_held_aperture(state, element_index) or (is_loose and len(members) == 1):
+        return _move_single_aperture(state, element_index, requested_front_z)
+    shift_wanted = requested_front_z - state.elements[element_index].z
+    if is_loose:
+        return _move_apertures(state, members, shift_wanted)
 
-    shift_wanted = requested_front_z - lenses[lens_index].z
-    wanted_centre_z = block_centre_z(state, members) + shift_wanted
+    # Move the block on a bench without the loose apertures, then put them back.
+    before = list(state.elements)
+    positions = [element.z for element in before]
+    source_z, image_z, image_gap_locked = state.source_z, state.image_z, state.image_gap_locked
+    moved = [before[index] for index in members]
+    others = [element for element in loose if not _contains(moved, element)]
+    state.elements = [element for element in before if not _contains(others, element)]
+    # A locked image gap belongs to the last element; if that is one set aside, it stays.
+    state.image_gap_locked = image_gap_locked and not _contains(others, before[-1])
+    new_index = _index_of(state.elements, before[element_index])
+    _slide_or_swap(state, new_index, shift_wanted)
+    state.image_gap_locked = image_gap_locked
+    _step_clear_of(state, moved, others)
+    state.elements = _in_axis_order(state.elements + others, before)
 
-    # Dragged past the centre of the next block to the right, or the previous one?
-    if not is_last_block:
-        right_members = gaps.block_indices(state, last + 1)
-        if wanted_centre_z > block_centre_z(state, right_members):
-            return swap_neighbouring_blocks(state, members, right_members)
-    if first > 0:
-        left_members = gaps.block_indices(state, first - 1)
-        if wanted_centre_z < block_centre_z(state, left_members):
-            return swap_neighbouring_blocks(state, left_members, members)
-
-    block_width = lenses[last].back_z - lenses[first].z
-    lowest_front_z = lenses[first - 1].back_z if first > 0 else lowest_first_front_z(state)
-    image_moves_too = is_last_block and state.image_gap_locked
-    if image_moves_too:
-        next_front_z = np.inf
-    elif not is_last_block:
-        next_front_z = lenses[last + 1].z
-    else:
-        next_front_z = state.image_z - gaps.MIN_IMAGE_GAP_MM
-    highest_front_z = next_front_z - block_width
-
-    shift_min = lowest_front_z - lenses[first].z
-    shift_max = highest_front_z - lenses[first].z
-    if shift_max < shift_min:
+    if placement.source_plane_problem(state) is not None or _overlaps(state):
+        for element, z in zip(before, positions):
+            element.z = z
+        state.elements, state.source_z, state.image_z = before, source_z, image_z
         return None
-    shift = float(np.clip(shift_wanted, shift_min, shift_max))
-    for index in members:
-        lenses[index].z += shift
-    if image_moves_too:
-        state.image_z += shift
-    if first == 0 and state.source_gap_locked:
-        state.source_z += shift  # the source plane moves with the first lens
-    return None
+    return _new_order(before, state.elements)
+
+
+def _move_single_aperture(
+    state: OpticalState, element_index: int, requested_z: float
+) -> list[int] | None:
+    """Take one aperture out and put it into the free place nearest ``requested_z``, which
+    may be in a locked gap; only the locks and assembly around it follow."""
+    before = list(state.elements)
+    aperture = before[element_index]
+    # Between the same two neighbours nothing but its position changes.
+    if gaps.is_held_aperture(state, element_index):
+        is_last = element_index == len(before) - 1
+        behind_z = state.image_z - gaps.MIN_IMAGE_GAP_MM if is_last else before[element_index + 1].z
+        if before[element_index - 1].back_z <= requested_z <= behind_z:
+            aperture.z = requested_z
+            return None
+
+    # Taken out and put back, so that what was around it closes up and what is around its
+    # new place opens to take it. If it cannot go back in, everything is put back as it was.
+    saved = (
+        [(element.z, element.locked_to_next, element.assembly_id) for element in before],
+        dict(state.assembly_names),
+        state.image_gap_locked,
+        state.source_z,
+        state.fields_fill_stop,
+    )
+    placement.delete_element(state, element_index)
+    state.fields_fill_stop = saved[4]  # it is the same aperture, if it is the stop
+    front_z = placement.free_front_z(
+        state,
+        0.0,
+        requested_z,
+        max_back_z=state.image_z - gaps.MIN_IMAGE_GAP_MM,
+        first_lens_offset_mm=None,
+    )
+    try:
+        if front_z is None:
+            raise ValueError("no free place")
+        aperture.z = front_z
+        aperture.locked_to_next, aperture.assembly_id = False, None
+        placement.insert_elements(state, [aperture])
+    except ValueError:
+        for element, (z, locked, assembly_id) in zip(before, saved[0]):
+            element.z, element.locked_to_next, element.assembly_id = z, locked, assembly_id
+        state.elements = before
+        state.assembly_names = saved[1]
+        state.image_gap_locked, state.source_z = saved[2], saved[3]
+        return None
+    return _new_order(before, state.elements)
 
 
 def swap_neighbouring_blocks(
     state: OpticalState, left_members: list[int], right_members: list[int]
 ) -> list[int]:
-    """Exchange two adjacent blocks of lenses, so the left one ends up on the right.
+    """Exchange two adjacent blocks of elements, so the left one ends up on the right.
 
     Each block keeps its internal spacing and locks. The air gap between them is kept, and
     the two together occupy exactly the same stretch of axis as before, so nothing
-    downstream (later lenses, the image plane) has to move.
+    downstream (later elements, the image plane) has to move.
 
     Returns
     -------
     list of int
-        The new order as a list of old lens indices.
+        The new order as a list of old element indices.
     """
-    lenses = state.lenses
-    left_block = [lenses[index] for index in left_members]
-    right_block = [lenses[index] for index in right_members]
+    elements = state.elements
+    left_block = [elements[index] for index in left_members]
+    right_block = [elements[index] for index in right_members]
 
     left_start = left_block[0].z
     right_start = right_block[0].z
@@ -103,11 +160,171 @@ def swap_neighbouring_blocks(
     right_width = right_block[-1].back_z - right_start
 
     # The old right block now starts where the old left one did; the old left one follows.
-    for lens in right_block:
-        lens.z += left_start - right_start
-    for lens in left_block:
-        lens.z += right_width + gap
+    for element in right_block:
+        element.z += left_start - right_start
+    for element in left_block:
+        element.z += right_width + gap
 
     low, high = left_members[0], right_members[-1]
-    lenses[low : high + 1] = right_block + left_block
-    return list(range(low)) + right_members + left_members + list(range(high + 1, len(lenses)))
+    elements[low : high + 1] = right_block + left_block
+    return list(range(low)) + right_members + left_members + list(range(high + 1, len(elements)))
+
+
+def _loose_apertures(state: OpticalState) -> list[AnyElement]:
+    """The apertures in blocks without a lens, except a block joined to the image plane."""
+    loose = []
+    for members in gaps.blocks(state):
+        block = [state.elements[index] for index in members]
+        joined_to_image = state.image_gap_locked and members[-1] == len(state.elements) - 1
+        if all(isinstance(element, PlacedAperture) for element in block) and not joined_to_image:
+            loose += block
+    return loose
+
+
+def _move_apertures(
+    state: OpticalState, members: list[int], shift_wanted: float
+) -> list[int] | None:
+    """Move a block of loose apertures to the free place nearest where it is wanted."""
+    before = list(state.elements)
+    block = [before[index] for index in members]
+    rest = replace(state, elements=[element for element in before if not _contains(block, element)])
+    front_z = placement.free_front_z(
+        rest,
+        block[-1].back_z - block[0].z,
+        block[0].z + shift_wanted,
+        max_back_z=state.image_z - gaps.MIN_IMAGE_GAP_MM,
+        first_lens_offset_mm=None,
+        into_locked_gaps=False,  # a drag does not capture it in a locked gap
+    )
+    if front_z is None:
+        return None
+    shift = front_z - block[0].z
+    for element in block:
+        element.z += shift
+    state.elements = _in_axis_order(before, before)
+    return _new_order(before, state.elements)
+
+
+def _slide_or_swap(state: OpticalState, element_index: int, shift_wanted: float) -> None:
+    """Move the block of one element: swap it with a neighbour it is carried past, or slide it."""
+    elements = state.elements
+    members = gaps.block_indices(state, element_index)
+    first, last = members[0], members[-1]
+    is_last_block = last == len(elements) - 1
+    wanted_centre_z = block_centre_z(state, members) + shift_wanted
+
+    # Dragged past the centre of the next block to the right, or the previous one?
+    if not is_last_block:
+        right_members = gaps.block_indices(state, last + 1)
+        if wanted_centre_z > block_centre_z(state, right_members):
+            if _try_swap(state, members, right_members):
+                return
+    if first > 0:
+        left_members = gaps.block_indices(state, first - 1)
+        if wanted_centre_z < block_centre_z(state, left_members):
+            if _try_swap(state, left_members, members):
+                return
+
+    block = [elements[index] for index in members]
+    block_width = block[-1].back_z - block[0].z
+    first_lens_offset = placement.lens_offset_mm(block)
+    lowest_front_z, highest_front_z = -np.inf, np.inf
+    if first > 0:
+        lowest_front_z = elements[first - 1].back_z
+    else:
+        lowest_front_z, highest_front_z = placement.front_limits(state, 0, first_lens_offset)
+    image_moves_too = is_last_block and state.image_gap_locked
+    if not image_moves_too:
+        next_front_z = (
+            state.image_z - gaps.MIN_IMAGE_GAP_MM if is_last_block else elements[last + 1].z
+        )
+        highest_front_z = min(highest_front_z, next_front_z - block_width)
+
+    shift_min = lowest_front_z - block[0].z
+    shift_max = highest_front_z - block[0].z
+    has_first_lens = bool(state.lenses) and _contains(block, state.lenses[0])
+    if has_first_lens and state.source_gap_locked:
+        shift_min = max(shift_min, -state.source_z)  # the source plane moves too
+    elif has_first_lens:
+        shift_min = max(shift_min, state.source_z - state.lenses[0].z)
+    if shift_max < shift_min:
+        return
+    shift = float(np.clip(shift_wanted, shift_min, shift_max))
+    for element in block:
+        element.z += shift
+    if image_moves_too:
+        state.image_z += shift
+    if has_first_lens and state.source_gap_locked:
+        state.source_z += shift  # the source plane moves with the first lens
+
+
+def _try_swap(state: OpticalState, left_members: list[int], right_members: list[int]) -> bool:
+    """Swap two neighbouring blocks if the rules at the front of the bench allow it."""
+    gap_from_source_mm = placement.source_gap_mm(state)
+    before = list(state.elements)
+    positions = [element.z for element in before]
+    source_z = state.source_z
+    swap_neighbouring_blocks(state, left_members, right_members)
+    placement.keep_source_gap(state, gap_from_source_mm)
+    if placement.source_plane_problem(state) is None:
+        return True
+    for element, z in zip(before, positions):
+        element.z = z
+    state.elements[:] = before
+    state.source_z = source_z
+    return False
+
+
+def _step_clear_of(
+    state: OpticalState, moved: list[AnyElement], apertures: list[AnyElement]
+) -> None:
+    """If a moved block now covers one of the standing apertures, put it beside that aperture.
+
+    It goes to the nearer side: the block "hops" over the aperture as it passes its centre.
+    """
+    front_z, back_z = moved[0].z, moved[-1].back_z
+    for aperture in sorted(apertures, key=lambda element: element.z):
+        if not front_z + placement.Z_TOLERANCE_MM < aperture.z < back_z - placement.Z_TOLERANCE_MM:
+            continue
+        behind_it = aperture.z - front_z < back_z - aperture.z
+        shift = aperture.z - (front_z if behind_it else back_z)
+        for element in moved:
+            element.z += shift
+        if state.image_gap_locked and _contains(moved, state.elements[-1]):
+            state.image_z += shift
+        if state.source_gap_locked and state.lenses and _contains(moved, state.lenses[0]):
+            state.source_z += shift
+        return
+
+
+def _overlaps(state: OpticalState) -> bool:
+    """True if any two neighbouring elements overlap, or the last one passes the image plane."""
+    pairs = zip(state.elements, state.elements[1:])
+    if any(back.z < front.back_z - placement.Z_TOLERANCE_MM for front, back in pairs):
+        return True
+    return bool(state.elements) and state.elements[-1].back_z > state.image_z + 1e-6
+
+
+def _in_axis_order(elements: list[AnyElement], previous: list[AnyElement]) -> list[AnyElement]:
+    """The elements from left to right; ties keep the order they had in ``previous``."""
+
+    def position(element: AnyElement) -> tuple[float, int]:
+        return 0.5 * (element.z + element.back_z), _index_of(previous, element)
+
+    return sorted(elements, key=position)
+
+
+def _new_order(before: list[AnyElement], after: list[AnyElement]) -> list[int] | None:
+    """``after`` as a list of indices into ``before``; None if the order is unchanged."""
+    order = [_index_of(before, element) for element in after]
+    return None if order == list(range(len(before))) else order
+
+
+def _index_of(elements: list[AnyElement], wanted: AnyElement) -> int:
+    """The position of this very object (two lenses of one part may compare equal)."""
+    return next(index for index, element in enumerate(elements) if element is wanted)
+
+
+def _contains(elements: list[AnyElement], wanted: AnyElement) -> bool:
+    """True if this very object is in the list."""
+    return any(element is wanted for element in elements)

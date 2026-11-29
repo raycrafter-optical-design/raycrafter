@@ -137,12 +137,12 @@ class GapDimensions:
                 return gap
         return None
 
-    def label_scene_centre(self, lens_index: int) -> QPointF:
+    def label_scene_centre(self, element_index: int) -> QPointF:
         """Where the label of the gap behind this lens is, in scene coordinates.
 
-        ``lens_index`` is SOURCE_GAP_INDEX for the gap from the source plane.
+        ``element_index`` is SOURCE_GAP_INDEX for the gap from the source plane.
         """
-        position = [gap.lens_index for gap in self.gaps].index(lens_index)
+        position = [gap.element_index for gap in self.gaps].index(element_index)
         return self.labels[position].sceneBoundingRect().center()
 
     def _new_label(self) -> pg.TextItem:
@@ -192,7 +192,7 @@ class GapEditor(QDoubleSpinBox):
 
     def __init__(self, gap: AirGap, centre: QPointF, parent: QWidget) -> None:
         super().__init__(parent)
-        self.lens_index = gap.lens_index
+        self.element_index = gap.element_index
         self.is_open = True
         self.setButtonSymbols(QAbstractSpinBox.ButtonSymbols.NoButtons)
         self.setDecimals(3)
@@ -217,7 +217,7 @@ class GapEditor(QDoubleSpinBox):
         value = self.value()
         self.close_editor()
         if value != self.initial_value:  # re-entering the rounded value must not move lenses
-            self.accepted.emit(self.lens_index, value)
+            self.accepted.emit(self.element_index, value)
 
     def close_editor(self) -> None:
         """Remove the box without applying anything."""

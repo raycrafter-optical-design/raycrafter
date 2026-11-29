@@ -30,8 +30,8 @@ from optiland.optic import Optic
 from raycrafter.core.analysis import SPOT_RINGS, transmitted
 from raycrafter.core.fields import field_height_mm, source_to_lens_mm
 from raycrafter.core.optic_builder import build_optic
-from raycrafter.core.ray_launch import join_rays, launch_from_point, pupil_points, trace_rays
-from raycrafter.core.state import ObjectPoint, OpticalState
+from raycrafter.core.ray_launch import join_rays, launch_fields, pupil_points, trace_rays
+from raycrafter.core.state import AnyField, ObjectPoint, OpticalState
 
 DISTORTION_REFERENCES = ("chief_ray", "centroid")  # how an image point is located
 GRID_POINTS = 11  # object points along each side of the grid
@@ -218,17 +218,11 @@ def _image_points(
 
     selected = state.selected_field
     assert isinstance(selected, ObjectPoint)  # checked by _why_unavailable
-    bundles = [
-        launch_from_point(
-            state,
-            replace(selected, height_x_mm=float(x), height_y_mm=float(y)),
-            optic,
-            pupil_x,
-            pupil_y,
-        )
+    points: list[AnyField] = [
+        replace(selected, height_x_mm=float(x), height_y_mm=float(y))
         for x, y in zip(object_x, object_y)
     ]
-    rays = trace_rays(optic, join_rays(bundles))
+    rays = trace_rays(optic, join_rays(launch_fields(state, points, optic, pupil_x, pupil_y)))
 
     # One row for each object point, one column for each of its rays.
     shape = (object_x.size, pupil_x.size)

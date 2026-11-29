@@ -19,7 +19,7 @@ def test_a_design_that_fits_gets_the_default_ranges():
 
 def test_a_long_design_is_shown_up_to_beyond_its_image_plane():
     model = OpticalModel()
-    model.insert_lens(model.make_paraxial_lens(50.0, z=700.0))
+    model.insert_element(model.make_paraxial_lens(50.0, z=700.0))
     model.state.image_z = 760.0
 
     (z_min, z_max), y_range = axis_ranges(model.state)
@@ -30,6 +30,6 @@ def test_a_long_design_is_shown_up_to_beyond_its_image_plane():
 
 def test_a_tall_lens_widens_the_y_range():
     model = OpticalModel()
-    model.state.lenses[0].semi_aperture = 50.0
+    model.state.elements[0].semi_aperture = 50.0
     _z_range, (y_min, y_max) = axis_ranges(model.state)
     assert y_max > 50.0 and y_min == pytest.approx(-y_max)

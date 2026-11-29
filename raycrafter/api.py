@@ -29,8 +29,8 @@ Conventions
 - Angles are in degrees, vergence in dioptres (1/m, positive converging), wavelengths in nm.
 - Lenses are numbered from 0 in order along the axis; fields from 0 in the order they were
   added. A lens's index changes if it is moved past a neighbour or a lens is added in front
-  of it, so read ``bench.lenses`` again after an edit rather than keeping indices.
-- ``bench.lenses`` and ``bench.fields`` return snapshots (``LensInfo``, ``FieldInfo``):
+  of it, so read ``bench.elements`` again after an edit rather than keeping indices.
+- ``bench.elements`` and ``bench.fields`` return snapshots (``ElementInfo``, ``FieldInfo``):
   plain records that do not change when the design does. To change the design, call a
   ``Bench`` method.
 - One field is *selected*. Autofocus works on it, and so do the single-field analyses
@@ -44,7 +44,7 @@ Example
 >>> first = bench.add_lens("AC254-100-A")  # placed at z = 100 mm
 >>> second = bench.add_lens("AC254-050-A", front_z_mm=150)
 >>> second
-LensInfo(index=1, part_number='AC254-050-A', front_z_mm=150.0, back_z_mm=161.5, ...)
+ElementInfo(index=1, kind='lens', part_number='AC254-050-A', front_z_mm=150.0, back_z_mm=161.5, ...)
 >>> bench.set_field(0, diameter_mm=8, wavelength_nm=633)
 FieldInfo(index=0, kind='beam', diameter_mm=8.0, angle_deg=0.0, ...)
 >>> round(bench.autofocus(), 1)  # image plane to the best focus
@@ -58,7 +58,7 @@ FieldInfo(index=0, kind='beam', diameter_mm=8.0, angle_deg=0.0, ...)
 Driving the window instead (RayCrafter must be running, with its agent link on):
 
 >>> bench = Bench.connect()  # doctest: +SKIP
->>> bench.move_lens(0, front_z_mm=120)  # doctest: +SKIP
+>>> bench.move_element(0, front_z_mm=120)  # doctest: +SKIP
 """
 
 from __future__ import annotations
@@ -67,16 +67,26 @@ import copy
 import webbrowser
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import cast
+from typing import Any, cast
 
 from matplotlib.figure import Figure
 
+from raycrafter.aperture_methods import ApertureMethods
 from raycrafter.assembly_methods import AssemblyMethods
 from raycrafter.core import analysis, gaps
 from raycrafter.core.distortion import GRID_POINTS, DistortionResult, compute_distortion
+from raycrafter.core.field_colours import field_colours
 from raycrafter.core.model import OpticalModel
-from raycrafter.core.state import BeamField, ObjectPoint, OpticalState, state_from_dict
+from raycrafter.core.state import (
+    BeamField,
+    ColourRule,
+    ObjectPoint,
+    OpticalState,
+    PlacedAperture,
+    state_from_dict,
+)
 from raycrafter.design_files import DesignFileMethods
+from raycrafter.detector_methods import DetectorMethods
 from raycrafter.field_methods import FieldMethods
 from raycrafter.gap_methods import GapMethods
 from raycrafter.lenscatalog import thorlabs
@@ -84,7 +94,9 @@ from raycrafter.lenscatalog.catalog import CatalogEntry
 from raycrafter.lenscatalog.selection import search_catalog
 from raycrafter.mcp_server.link import LinkClient, LinkUnavailable
 from raycrafter.mcp_server.tools import DesignTools
+from raycrafter.plane_methods import PlaneMethods
 from raycrafter.report import build_report_html, figures
+from raycrafter.stop_methods import StopMethods
 
 PLOT_KINDS = figures.PLOT_KINDS
 
@@ -93,55 +105,64 @@ PLOT_KINDS = figures.PLOT_KINDS
 
 
 @dataclass(frozen=True)
-class LensInfo:
-    """A snapshot of one lens on the bench, as returned by ``Bench.lenses``.
+class ElementInfo:
+    """A snapshot of one element on the bench, as returned by ``Bench.elements``.
+
+    An element is a lens (``kind`` "lens") or a variable aperture, an iris (``kind``
+    "aperture"). The properties only a lens has are None (or False) for an aperture.
 
     Attributes
     ----------
     index : int
-        Position in the row of lenses, from 0 at the left (smallest z).
-    part_number : str
+        Position in the row of elements, from 0 at the left (smallest z).
+    kind : str
+        "lens" or "aperture".
+    part_number : str or None
         Catalogue part number, e.g. ``"AC254-100-A"``. A paraxial lens is called e.g.
         ``"Paraxial f=+100 mm"``; a lens loaded from a ZMX file that matched no catalogue
-        part is called e.g. ``"Imported lens 1"``.
+        part is called e.g. ``"Imported lens 1"``. None for an aperture.
     front_z_mm, back_z_mm : float
-        z of the front and back vertices.
+        z of the front and back vertices (the same for an aperture).
     thickness_mm : float
-        Front-to-back vertex thickness (0 for a paraxial lens).
-    clear_diameter_mm : float
-        The diameter that lets light through; rays outside it are blocked.
+        Front-to-back vertex thickness (0 for a paraxial lens or an aperture).
+    clear_diameter_mm : float or None
+        The diameter that lets light through; rays outside it are blocked. For an aperture
+        it is the diameter it is set to (see ``Bench.set_aperture``), None while it is open.
     focal_length_mm : float or None
         Effective focal length (negative for a diverging lens), from the catalogue or the
         paraxial lens; None for an imported lens that is not in the catalogue.
     flipped : bool
         True if the lens is turned round relative to the catalogue.
     assembly : int or None
-        Lenses that share a number form an assembly (such as a Plossl pair), which moves and
-        flips as one.
+        Elements that share a number form an assembly (such as a Plossl pair), which moves
+        and flips as one.
     assembly_name : str or None
         The name of that assembly, e.g. ``"Plossl pair"``.
     is_paraxial : bool
         True for an ideal, aberration-free thin lens.
     gap_after_mm : float
-        Air gap from the back vertex to the next lens's front vertex, or to the image plane
-        for the last lens (see ``Bench.set_gap``).
+        Air gap from the back vertex to the next element's front vertex, or to the image
+        plane for the last one (see ``Bench.set_gap``).
     gap_after_locked : bool
         True if that gap is locked (see ``Bench.lock_gap``).
     vendor : str or None
         Who makes the lens, e.g. ``"Thorlabs"``; None for an imported or paraxial lens.
     mount_type : str or None
         ``"Mounted"`` or ``"Unmounted"``; None if unknown, as for most catalogue lenses.
-    surface_range : tuple of (int, int)
-        Numbers of the lens's first and last surface, counted as in the exported ZMX file
-        (the object is surface 0).
+    surface_range : tuple of (int, int) or None
+        Numbers of the element's first and last surface, counted as in the exported ZMX file
+        (the object is surface 0); None for an open aperture, which has none.
+    is_stop : bool
+        True if the element is the aperture stop (see ``Bench.set_stop``).
     """
 
     index: int
-    part_number: str
+    kind: str
+    part_number: str | None
     front_z_mm: float
     back_z_mm: float
     thickness_mm: float
-    clear_diameter_mm: float
+    clear_diameter_mm: float | None
     focal_length_mm: float | None
     flipped: bool
     assembly: int | None
@@ -151,7 +172,8 @@ class LensInfo:
     gap_after_locked: bool
     vendor: str | None
     mount_type: str | None
-    surface_range: tuple[int, int]
+    surface_range: tuple[int, int] | None
+    is_stop: bool
 
 
 @dataclass(frozen=True)
@@ -187,7 +209,8 @@ class FieldInfo:
     colour : str
         The hex colour it is drawn in, e.g. ``"#3b7dd8"``.
     colour_follows_wavelength : bool
-        True if ``colour`` is the colour of the wavelength rather than one chosen for it.
+        True if ``colour`` follows the wavelength, rather than being chosen for the field or
+        set by another colour rule (see ``Bench.colour_rule``).
     selected : bool
         True for the field that autofocus and the single-field analyses use.
     """
@@ -255,7 +278,16 @@ class DesignSummary:
 # ----------------------------------------------------------------------------- the bench
 
 
-class Bench(DesignFileMethods, AssemblyMethods, GapMethods, FieldMethods):
+class Bench(
+    DesignFileMethods,
+    ApertureMethods,
+    AssemblyMethods,
+    DetectorMethods,
+    GapMethods,
+    FieldMethods,
+    PlaneMethods,
+    StopMethods,
+):
     """A lens bench: a row of lenses on an optical axis, beams of light and an image plane.
 
     ``Bench()`` makes a headless bench in this process. To drive the open RayCrafter window
@@ -275,9 +307,9 @@ class Bench(DesignFileMethods, AssemblyMethods, GapMethods, FieldMethods):
     Example
     -------
     >>> bench = Bench()
-    >>> [lens.part_number for lens in bench.lenses]
+    >>> [lens.part_number for lens in bench.elements]
     ['ACT508-200-A']
-    >>> Bench(empty=True).lenses
+    >>> Bench(empty=True).elements
     []
     """
 
@@ -357,8 +389,12 @@ class Bench(DesignFileMethods, AssemblyMethods, GapMethods, FieldMethods):
         state = self._state()
         kind = "connected to the RayCrafter window" if self.is_connected else "headless"
         lens_count, field_count = len(state.lenses), len(state.fields)
+        aperture_count = len(state.elements) - lens_count
+        apertures = ""
+        if aperture_count:
+            apertures = f"{aperture_count} aperture{'s' if aperture_count != 1 else ''}, "
         return (
-            f"<Bench ({kind}): {lens_count} lens{'es' if lens_count != 1 else ''}, "
+            f"<Bench ({kind}): {lens_count} lens{'es' if lens_count != 1 else ''}, {apertures}"
             f"{field_count} field{'s' if field_count != 1 else ''}, "
             f"image at {state.image_z:.1f} mm>"
         )
@@ -425,17 +461,17 @@ class Bench(DesignFileMethods, AssemblyMethods, GapMethods, FieldMethods):
     # ------------------------------------------------------------------ reading the design
 
     @property
-    def lenses(self) -> list[LensInfo]:
-        """Snapshots of the lenses, left to right along the axis.
+    def elements(self) -> list[ElementInfo]:
+        """Snapshots of what is on the bench, left to right along the axis.
 
         Example
         -------
-        >>> lens = Bench().lenses[0]
+        >>> lens = Bench().elements[0]
         >>> lens.part_number, lens.front_z_mm
         ('ACT508-200-A', 100.0)
         """
         state = self._state()
-        return [self._lens_info(state, index) for index in range(len(state.lenses))]
+        return [self._element_info(state, index) for index in range(len(state.elements))]
 
     @property
     def fields(self) -> list[FieldInfo]:
@@ -470,7 +506,7 @@ class Bench(DesignFileMethods, AssemblyMethods, GapMethods, FieldMethods):
 
     # ------------------------------------------------------------------ editing lenses
 
-    def add_lens(self, part_number: str, front_z_mm: float | None = None) -> LensInfo:
+    def add_lens(self, part_number: str, front_z_mm: float | None = None) -> ElementInfo:
         """Put a catalogue lens on the bench and return its snapshot.
 
         Parameters
@@ -503,11 +539,11 @@ class Bench(DesignFileMethods, AssemblyMethods, GapMethods, FieldMethods):
             result = self._call(
                 "insert_lens", part_number=part_number, front_z_mm=float(front_z_mm)
             )
-        return self.lenses[result["new_lens_index"]]
+        return self.elements[result["new_element_index"]]
 
     def add_paraxial_lens(
         self, focal_length_mm: float, front_z_mm: float | None = None
-    ) -> LensInfo:
+    ) -> ElementInfo:
         """Put an ideal thin lens on the bench and return its snapshot.
 
         A paraxial lens focuses perfectly (no aberrations), has zero thickness and a 50.8 mm
@@ -530,9 +566,9 @@ class Bench(DesignFileMethods, AssemblyMethods, GapMethods, FieldMethods):
         if front_z_mm is not None:
             arguments["front_z_mm"] = float(front_z_mm)
         result = self._call("add_paraxial_lens", **arguments)
-        return self.lenses[result["new_lens_index"]]
+        return self.elements[result["new_element_index"]]
 
-    def move_lens(self, lens_index: int, front_z_mm: float) -> LensInfo:
+    def move_element(self, element_index: int, front_z_mm: float) -> ElementInfo:
         """Move a lens towards ``front_z_mm``, as dragging it in the window would.
 
         Lenses joined by locked gaps (such as a Plossl pair) move together. The lens stops
@@ -544,13 +580,15 @@ class Bench(DesignFileMethods, AssemblyMethods, GapMethods, FieldMethods):
         -------
         >>> bench = Bench(empty=True)
         >>> _ = bench.add_lens("LA1509-A")
-        >>> bench.move_lens(0, front_z_mm=150).front_z_mm
+        >>> bench.move_element(0, front_z_mm=150).front_z_mm
         150.0
         """
-        result = self._call("move_lens", lens_index=int(lens_index), front_z_mm=float(front_z_mm))
-        return self.lenses[result["moved_lens_index"]]
+        result = self._call(
+            "move_element", element_index=int(element_index), front_z_mm=float(front_z_mm)
+        )
+        return self.elements[result["moved_element_index"]]
 
-    def flip_lens(self, lens_index: int) -> LensInfo:
+    def flip_lens(self, element_index: int) -> ElementInfo:
         """Turn a lens round and return its snapshot.
 
         Paraxial lenses (the same both ways) and lenses in an assembly are left as they are
@@ -561,28 +599,29 @@ class Bench(DesignFileMethods, AssemblyMethods, GapMethods, FieldMethods):
         >>> Bench().flip_lens(0).flipped
         True
         """
-        self._call("flip_lens", lens_index=int(lens_index))
-        return self.lenses[int(lens_index)]
+        self._call("flip_lens", element_index=int(element_index))
+        return self.elements[int(element_index)]
 
-    def delete_lens(self, lens_index: int) -> None:
-        """Take a lens off the bench. Its assembly, if any, is dissolved.
+    def delete_element(self, element_index: int) -> None:
+        """Take a lens or aperture off the bench. A lens's assembly, if any, is dissolved;
+        removing an aperture leaves the lenses around it locked and assembled as they were.
 
         Example
         -------
         >>> bench = Bench()
-        >>> bench.delete_lens(0)
-        >>> bench.lenses
+        >>> bench.delete_element(0)
+        >>> bench.elements
         []
         """
-        self._call("delete_lens", lens_index=int(lens_index))
+        self._call("delete_element", element_index=int(element_index))
 
     def replace_lens(
         self,
-        lens_index: int,
+        element_index: int,
         part_number: str | None = None,
         paraxial_focal_length_mm: float | None = None,
         plossl_pair: str | None = None,
-    ) -> LensInfo:
+    ) -> ElementInfo:
         """Swap a lens for a catalogue lens or a paraxial one, in place; return its snapshot.
 
         The new lens goes where the old lens's rear principal plane was, so a collimated
@@ -592,7 +631,7 @@ class Bench(DesignFileMethods, AssemblyMethods, GapMethods, FieldMethods):
 
         Parameters
         ----------
-        lens_index : int
+        element_index : int
             The lens to replace.
         part_number : str, optional
             The catalogue lens to put in its place.
@@ -616,13 +655,16 @@ class Bench(DesignFileMethods, AssemblyMethods, GapMethods, FieldMethods):
         >>> bench.replace_lens(0, "AC254-200-A").part_number
         'AC254-200-A'
         """
-        arguments: dict[str, object] = {"lens_index": int(lens_index), "plossl_pair": plossl_pair}
+        arguments: dict[str, object] = {
+            "element_index": int(element_index),
+            "plossl_pair": plossl_pair,
+        }
         if part_number is not None:
             arguments["part_number"] = part_number
         if paraxial_focal_length_mm is not None:
             arguments["paraxial_focal_length_mm"] = float(paraxial_focal_length_mm)
         self._call("replace_lens", **arguments)
-        return self.lenses[int(lens_index)]
+        return self.elements[int(element_index)]
 
     # ------------------------------------------------------------------ the image plane
 
@@ -799,9 +841,9 @@ class Bench(DesignFileMethods, AssemblyMethods, GapMethods, FieldMethods):
         Parameters
         ----------
         kind : str
-            One of ``"ray_diagram"``, ``"spot_diagram"``, ``"through_focus"``, ``"mtf"``,
-            ``"ray_fan"``, ``"field_curvature"``, ``"grid_distortion"``, ``"distortion"``
-            (``PLOT_KINDS``).
+            One of ``"ray_diagram"``, ``"spot_diagram"``, ``"detector"``, ``"through_focus"``,
+            ``"mtf"``, ``"ray_fan"``, ``"field_curvature"``, ``"grid_distortion"``,
+            ``"distortion"`` (``PLOT_KINDS``).
         field_index : int, optional
             The field for the single-field plots; the selected one if left out.
 
@@ -865,35 +907,53 @@ class Bench(DesignFileMethods, AssemblyMethods, GapMethods, FieldMethods):
             )
         return replace(state, selected_field_index=int(field_index))
 
-    def _lens_info(self, state: OpticalState, index: int) -> LensInfo:
-        """The snapshot of lens ``index`` in ``state``."""
-        lens = state.lenses[index]
+    def _element_info(self, state: OpticalState, index: int) -> ElementInfo:
+        """The snapshot of element ``index`` in ``state``."""
+        element = state.elements[index]
         gap = gaps.air_gaps(state)[index]
-        if lens.is_paraxial:
-            focal_length = lens.paraxial_focal_length_mm
-        elif lens.part_number in self._catalog:
-            focal_length = self._catalog[lens.part_number].focal_length
-        else:
-            focal_length = None  # imported with its own prescription
-        return LensInfo(
+        common: dict[str, Any] = dict(
             index=index,
-            part_number=lens.part_number,
-            front_z_mm=float(lens.z),
-            back_z_mm=float(lens.back_z),
-            thickness_mm=float(lens.thickness),
-            clear_diameter_mm=float(2.0 * lens.semi_aperture),
-            focal_length_mm=None if focal_length is None else float(focal_length),
-            flipped=lens.flipped,
-            assembly=lens.assembly_id,
+            front_z_mm=float(element.z),
+            back_z_mm=float(element.back_z),
+            thickness_mm=float(element.thickness),
+            assembly=element.assembly_id,
             assembly_name=None
-            if lens.assembly_id is None
-            else state.assembly_names[lens.assembly_id],
-            is_paraxial=lens.is_paraxial,
+            if element.assembly_id is None
+            else state.assembly_names[element.assembly_id],
             gap_after_mm=float(gap.width_mm),
             gap_after_locked=gap.locked,
-            vendor=lens.vendor,
-            mount_type=lens.mount_type,
-            surface_range=state.surface_range(index),
+            surface_range=state.surface_range(index) if element.surface_count else None,
+            is_stop=element.is_stop,
+        )
+        if isinstance(element, PlacedAperture):
+            diameter_mm = element.diameter_mm
+            return ElementInfo(
+                kind="aperture",
+                part_number=None,
+                clear_diameter_mm=None if diameter_mm is None else float(diameter_mm),
+                focal_length_mm=None,
+                flipped=False,
+                is_paraxial=False,
+                vendor=None,
+                mount_type=None,
+                **common,
+            )
+        if element.is_paraxial:
+            focal_length = element.paraxial_focal_length_mm
+        elif element.part_number in self._catalog:
+            focal_length = self._catalog[element.part_number].focal_length
+        else:
+            focal_length = None  # imported with its own prescription
+        return ElementInfo(
+            kind="lens",
+            part_number=element.part_number,
+            clear_diameter_mm=float(2.0 * element.semi_aperture),
+            focal_length_mm=None if focal_length is None else float(focal_length),
+            flipped=element.flipped,
+            is_paraxial=element.is_paraxial,
+            vendor=element.vendor,
+            mount_type=element.mount_type,
+            **common,
         )
 
     @staticmethod
@@ -917,7 +977,8 @@ class Bench(DesignFileMethods, AssemblyMethods, GapMethods, FieldMethods):
             height_y_mm=plain(point and point.height_y_mm),
             numerical_aperture=plain(point and point.numerical_aperture),
             wavelength_nm=float(light.wavelength_nm),
-            colour=light.display_colour(),
-            colour_follows_wavelength=light.colour is None,
+            colour=field_colours(state)[index],
+            colour_follows_wavelength=state.colour_rule == ColourRule.WAVELENGTH
+            or (state.colour_rule == ColourRule.CUSTOM and light.colour is None),
             selected=index == state.selected_field_index,
         )

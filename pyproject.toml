@@ -7,7 +7,7 @@ requires-python = ">=3.12.0"
 dynamic = ["version"]
 
 # Optiland is pinned to the minor version we have tested against: its API is still changing
-# and we may carry local workarounds for it (see log.md).
+# and we may carry local workarounds for it (see optiland_fix.md).
 dependencies = [
   "optiland>=0.6.3,<0.7",
   "numpy",

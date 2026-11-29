@@ -1,0 +1,58 @@
+"""Fixtures for the GUI tests: build windows off screen and drive them from code."""
+
+import os
+
+import pytest
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+from PyQt6.QtWidgets import QApplication, QMessageBox  # noqa: E402
+
+from raycrafter.gui.main_window import MainWindow  # noqa: E402
+
+
+@pytest.fixture(scope="module")
+def application():
+    """One QApplication for all GUI tests (Qt allows only one per process)."""
+    return QApplication.instance() or QApplication([])
+
+
+@pytest.fixture(autouse=True)
+def discard_unsaved_changes(monkeypatch):
+    """Answer "Discard" to "Save your changes?", which would otherwise block a headless test.
+
+    Closing a window with unsaved changes asks this, and most tests change the bench.
+    Returns the list of questions asked, for tests that check one was.
+    """
+    questions = []
+
+    def answer(_parent, _title, text, *_args):
+        questions.append(text)
+        return QMessageBox.StandardButton.Discard
+
+    monkeypatch.setattr(QMessageBox, "question", answer)
+    return questions
+
+
+# Every window a test opens, held until the test process ends.
+OPENED_WINDOWS: list[MainWindow] = []
+
+
+@pytest.fixture(scope="session", autouse=True)
+def keep_windows_alive():
+    """Stop Python's garbage collector destroying the windows of finished tests.
+
+    It would do so at an arbitrary moment, often while Qt still had events queued for a
+    window's plots, and the whole test process then crashed with a segmentation fault.
+    Deleting the windows after each test crashed too, inside the destructors of their plots.
+    The application has one window, which lives until it exits, so neither happens there.
+    """
+    original_init = MainWindow.__init__
+
+    def init_and_keep(window, *args, **kwargs):
+        original_init(window, *args, **kwargs)
+        OPENED_WINDOWS.append(window)
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(MainWindow, "__init__", init_and_keep)
+        yield

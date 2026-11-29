@@ -1,4 +1,4 @@
-"""Tests of the power-law scale of the context bar's sliders (no display needed)."""
+"""Tests of the power-law scale of the sliders (no display needed)."""
 
 import pytest
 
@@ -17,3 +17,10 @@ def test_position_and_value_are_inverses_and_values_beyond_the_end_sit_at_the_en
         assert value_at_position(position, 1000.0, 1.5) == pytest.approx(value)
     assert position_of_value(5000.0, 1000.0, 1.5) == 1.0
     assert position_of_value(-200.0, 1000.0, 1.5) == position_of_value(200.0, 1000.0, 1.5)
+
+
+def test_a_scale_may_start_above_zero():
+    assert value_at_position(0.0, 1100.0, 1.0, slider_minimum=400.0) == 400.0
+    assert value_at_position(0.5, 1100.0, 1.0, slider_minimum=400.0) == 750.0
+    assert position_of_value(750.0, 1100.0, 1.0, slider_minimum=400.0) == pytest.approx(0.5)
+    assert position_of_value(300.0, 1100.0, 1.0, slider_minimum=400.0) == 0.0

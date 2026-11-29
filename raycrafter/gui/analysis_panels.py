@@ -43,7 +43,6 @@ from raycrafter.core.plot_geometry import (
     rms_radius_text,
     spot_view_half_width_um,
 )
-from raycrafter.core.state import AnyField
 from raycrafter.gui.style import PLOT_MIN_SIZE_PX, style_plot
 
 TITLE_SIZE = "11pt"
@@ -87,24 +86,22 @@ class SpotPanel(pg.PlotWidget):
         plot.addItem(self.airy_curve)
         self.field_scatters: list[pg.ScatterPlotItem] = []  # one per field
 
-    def show_result(self, fast_trace: FastTrace, fields: list[AnyField]) -> None:
+    def show_result(self, fast_trace: FastTrace, colours: list[str]) -> None:
         """Draw every field's spot (micrometres about its centroid), the Airy disk and RMS.
 
         Parameters
         ----------
         fast_trace : FastTrace
             The spots, one per field.
-        fields : list of BeamField or ObjectPoint
-            The fields, for their colours.
+        colours : list of str
+            Each field's hex colour (``core.field_colours.field_colours``).
         """
         self._match_scatter_count(len(fast_trace.spots))
         selected_index = fast_trace.selected_field_index
-        for index, (spot, beam, scatter) in enumerate(
-            zip(fast_trace.spots, fields, self.field_scatters)
+        for index, (spot, colour, scatter) in enumerate(
+            zip(fast_trace.spots, colours, self.field_scatters)
         ):
-            scatter.setData(
-                spot.x * 1000.0, spot.y * 1000.0, brush=pg.mkBrush(beam.display_colour())
-            )
+            scatter.setData(spot.x * 1000.0, spot.y * 1000.0, brush=pg.mkBrush(colour))
             scatter.setZValue(10 if index == selected_index else 5)
 
         spot = fast_trace.spot
@@ -125,8 +122,8 @@ class SpotPanel(pg.PlotWidget):
             title = "No light reaches the image plane"
         else:
             title = f"RMS radius {rms_radius_text(spot)}"
-        if len(fields) > 1:
-            colour = fields[selected_index].display_colour()
+        if len(colours) > 1:
+            colour = colours[selected_index]
             title = f'<span style="color:{colour}">{field_name(selected_index)}: {title}</span>'
         plot.setTitle(title, size="10pt")
 

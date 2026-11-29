@@ -1,0 +1,270 @@
+"""GUI tests: the side view: drawing, fitting, and what is done during a drag."""
+
+import pytest
+from PyQt6.QtCore import QPoint, QPointF, Qt
+from PyQt6.QtGui import QWheelEvent
+from PyQt6.QtWidgets import QApplication
+
+from raycrafter.gui.analysis_panels import MtfPanel
+from raycrafter.gui.main_window import MainWindow
+from raycrafter.gui.ray_curves import (
+    HIGHLIGHTED_RAY_WIDTH_PX,
+    MAX_ALWAYS_SMOOTH_RAYS,
+    MAX_SMOOTH_THICK_RAYS,
+    RAY_WIDTH_PX,
+    THIN_RAY_WIDTH_PX,
+)
+
+
+def test_side_view_shows_axis_glyph_instead_of_axis_titles(application):
+    window = MainWindow()
+    window.show()
+    application.processEvents()
+
+    side = window.side_view.getPlotItem()
+    assert not side.getAxis("bottom").label.isVisible()
+    assert not side.getAxis("left").label.isVisible()
+
+    # The glyph sits just inside the bottom-left corner of the data area.
+    data_area = side.vb.geometry()
+    glyph_position = window.side_view.axis_glyph.pos()
+    assert data_area.left() < glyph_position.x() < data_area.left() + 20
+    assert data_area.bottom() - 20 < glyph_position.y() < data_area.bottom()
+    window.close()
+
+
+def test_window_redraws_when_the_beam_is_wider_than_the_lens(application):
+    """A 10 mm beam on a Ø2 mm lens crashed the field curvature plot with NaN (issue #3)."""
+    window = MainWindow()
+    window.delete_element(0)
+    window.model.add_lens("AC020-004-A")
+    window.side_view.rebuild_element_graphics()
+    window.recompute_and_redraw()
+    window.update_slow_plots()
+    window.mtf_tabs.setCurrentIndex(1)  # ray fan, with its blocked (NaN) rays
+    window.update_mtf_tab()
+    assert "RMS=no light" not in window.status_label.text()
+    window.close()
+
+
+def test_drags_defer_the_slow_work_until_release(application):
+    """During a drag the f-number keeps its last value and the slower plots fade; on release
+    both are recomputed and the plots return to normal."""
+    window = MainWindow()
+    window.recompute_and_redraw()
+    window.update_slow_plots()
+    assert "f/20.0" in window.status_label.text()
+    fade = window.mtf_panel.graphicsEffect()
+    assert not fade.isEnabled()
+
+    window.model.state.selected_field.diameter_mm = 20.0  # as if edited during a drag
+    window.side_view.element_drag_active = True  # (any drag will do)
+    window.recompute_and_redraw()
+    assert "f/20.0" in window.status_label.text()  # stale value kept, not recomputed
+    assert fade.isEnabled() and not window.slow_timer.isActive()
+
+    window.side_view.on_element_drag_finished()  # mouse released
+    window.recompute_and_redraw()
+    assert "f/10.0" in window.status_label.text()
+    window.update_slow_plots()  # what the slow timer runs
+    assert not fade.isEnabled()
+    window.close()
+
+
+def test_side_view_fits_a_long_design_but_not_during_a_drag(application):
+    window = MainWindow()
+    window.show()
+    application.processEvents()
+    default_z_range = window.side_view.getPlotItem().vb.viewRange()[0]
+
+    window.model.insert_element(window.model.make_paraxial_lens(50.0, z=700.0))
+    window.model.state.image_z = 760.0
+    window.side_view.rebuild_element_graphics()
+
+    # While a lens is held the axes stay still; they are refitted on release.
+    window.side_view.element_drag_active = True
+    window.recompute_and_redraw()
+    assert window.side_view.getPlotItem().vb.viewRange()[0] == pytest.approx(default_z_range)
+
+    window.side_view.element_drag_active = False
+    window.recompute_and_redraw()
+    z_min, z_max = window.side_view.getPlotItem().vb.viewRange()[0]
+    assert z_min <= 0.0 and z_max > 760.0
+    assert window.side_view.image_max_z() > 760.0  # the image plane can be dragged on
+
+    window.files.new_design()
+    window.recompute_and_redraw()
+    assert window.side_view.getPlotItem().vb.viewRange()[0] == pytest.approx(default_z_range)
+    window.close()
+
+
+def test_trackpad_scrolling_does_not_move_the_plots(application):
+    """A two-finger swipe over a plot must leave it still.
+
+    Plots do not zoom or pan, but a QGraphicsView still scrolls on the wheel. Its scroll range
+    is only a few pixels, so the picture used to drift about 10 px. This is the bug.
+    """
+    panel = MtfPanel()
+    panel.resize(500, 350)
+    panel.show()
+    application.processEvents()
+
+    centre = QPointF(panel.viewport().rect().center())
+    global_centre = panel.viewport().mapToGlobal(centre.toPoint()).toPointF()
+    for delta_x, delta_y in [(0, -10), (0, 10), (-10, 0), (10, 0), (0, -30)]:
+        swipe = QWheelEvent(
+            centre,
+            global_centre,
+            QPoint(0, 0),
+            QPoint(delta_x, delta_y),
+            Qt.MouseButton.NoButton,
+            Qt.KeyboardModifier.NoModifier,
+            Qt.ScrollPhase.ScrollUpdate,
+            False,
+        )
+        QApplication.sendEvent(panel.viewport(), swipe)
+        application.processEvents()
+
+    assert panel.horizontalScrollBar().value() == 0
+    assert panel.verticalScrollBar().value() == 0
+    assert panel.mapToScene(0, 0) == QPointF(0, 0)
+    panel.close()
+
+
+# ------------------------------------------------------------- how smoothly rays are drawn
+
+
+def ray_styles(window) -> list[tuple[bool, float]]:
+    """(antialiased, width in pixels) of each field's ray curve."""
+    return [
+        (curve.opts["antialias"], curve.opts["pen"].widthF())
+        for curve in window.side_view.ray_curves
+    ]
+
+
+def window_with_many_rays() -> MainWindow:
+    """A window whose one field has too many rays to be antialiased during a change."""
+    window = MainWindow()
+    window.model.set_rays_per_field(MAX_ALWAYS_SMOOTH_RAYS + 2)
+    return window
+
+
+def test_a_few_rays_are_always_drawn_smoothly(application):
+    window = MainWindow()
+    window.model.set_rays_per_field(MAX_ALWAYS_SMOOTH_RAYS)
+    window.recompute_and_redraw()  # a change, not yet settled
+    assert ray_styles(window) == [(True, RAY_WIDTH_PX)]
+    window.start_element_placement([window.model.make_paraxial_lens(50.0)])
+    assert ray_styles(window) == [(True, RAY_WIDTH_PX)]
+    window.close()
+
+
+def test_rays_are_drawn_quickly_during_a_change_and_smoothly_afterwards(application):
+    window = window_with_many_rays()
+    window.recompute_and_redraw()
+    assert ray_styles(window) == [(False, RAY_WIDTH_PX)]
+    window.update_slow_plots()  # changes have settled
+    assert ray_styles(window) == [(True, RAY_WIDTH_PX)]
+
+    slider = window.field_editor.value_sliders["angle_deg"].slider
+    slider.setSliderDown(True)
+    window.recompute_and_redraw()
+    window.update_slow_plots()  # does nothing while something is held
+    assert ray_styles(window) == [(False, RAY_WIDTH_PX)]
+    slider.setSliderDown(False)
+    window.recompute_and_redraw()
+    window.update_slow_plots()
+    assert ray_styles(window) == [(True, RAY_WIDTH_PX)]
+    window.close()
+
+
+def test_rays_are_drawn_quickly_while_a_lens_is_being_placed(application):
+    window = window_with_many_rays()
+    window.recompute_and_redraw()
+    window.update_slow_plots()
+    window.start_element_placement([window.model.make_paraxial_lens(50.0)])
+    assert ray_styles(window) == [(False, RAY_WIDTH_PX)]
+    window.side_view.cancel_placement()
+    assert ray_styles(window) == [(True, RAY_WIDTH_PX)]
+    window.close()
+
+
+def test_very_many_rays_settle_thin_so_that_the_window_does_not_stall(application):
+    window = MainWindow()
+    window.model.add_field()
+    window.model.set_rays_per_field(27)
+    assert 2 * 27 > MAX_SMOOTH_THICK_RAYS
+    window.side_view.show_selected_field_in_bold(True)
+    window.recompute_and_redraw()
+    window.update_slow_plots()
+    assert ray_styles(window) == [(True, THIN_RAY_WIDTH_PX), (False, HIGHLIGHTED_RAY_WIDTH_PX)]
+    window.close()
+
+
+# ------------------------------------------------------------- plane captions (#80)
+
+
+def label_edges_mm(label) -> tuple[float, float]:
+    """The z of a plane label's left and right edges (mm)."""
+    box = label.mapRectToParent(label.boundingRect())
+    return box.left(), box.right()
+
+
+def test_plane_labels_stop_at_the_plot_edges(application):
+    window = MainWindow()
+    window.show()
+    application.processEvents()
+    side_view = window.side_view
+    z_min, z_max = side_view.getPlotItem().vb.viewRange()[0]
+
+    for label in (side_view.source_label, side_view.image_label):
+        # With room on both sides it is centred on its plane.
+        label.set_plane_z(0.5 * (z_min + z_max))
+        left, right = label_edges_mm(label)
+        assert 0.5 * (left + right) == pytest.approx(0.5 * (z_min + z_max))
+
+        # At an edge it stays inside the plot, and the plane is under the label's edge.
+        label.set_plane_z(z_min)
+        assert label_edges_mm(label)[0] == pytest.approx(z_min)
+        label.set_plane_z(z_max)
+        assert label_edges_mm(label)[1] == pytest.approx(z_max)
+    window.close()
+
+
+def test_the_object_label_is_readable_with_the_object_plane_at_zero(application):
+    window = MainWindow()
+    window.show()
+    application.processEvents()
+    window.field_editor.light_kind_box.setCurrentIndex(1)  # "Object points"
+    window.model.set_source_z(0.0)
+    window.recompute_and_redraw()
+    side_view = window.side_view
+    assert side_view.source_label.toPlainText() == "object"
+    assert label_edges_mm(side_view.source_label)[0] == pytest.approx(0.0)
+
+    # A narrower window makes the label wider in mm, so it must be placed again.
+    width_mm_before = label_edges_mm(side_view.source_label)[1]
+    window.resize(window.width() - 300, window.height())
+    application.processEvents()
+    left, right = label_edges_mm(side_view.source_label)
+    assert left == pytest.approx(0.0)
+    assert right > width_mm_before
+    window.close()
+
+
+def test_the_timings_sit_bottom_right_clear_of_the_image_label(application):
+    window = MainWindow()
+    window.show()
+    application.processEvents()
+    side_view = window.side_view
+    window.model.state.image_z = side_view.image_max_z()  # its label is in the top-right
+    window.recompute_and_redraw()
+    application.processEvents()
+
+    plot_area = side_view.getPlotItem().vb.sceneBoundingRect()
+    timings = side_view.timings.item.sceneBoundingRect()
+    assert plot_area.contains(timings)
+    assert plot_area.right() - timings.right() < 15
+    assert plot_area.bottom() - timings.bottom() < 30
+    assert not timings.intersects(side_view.image_label.sceneBoundingRect())
+    window.close()

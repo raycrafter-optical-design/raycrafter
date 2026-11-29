@@ -1,4 +1,4 @@
-"""The state of the lens bench: the lenses on the axis, the beams and the image plane.
+"""The state of the lens bench: what is on the axis, the fields and the image plane.
 
 All z positions are absolute positions along the optical axis, in mm. The beams come from
 the left (negative z). These classes hold data only; editing is done by ``OpticalModel``
@@ -13,13 +13,18 @@ import base64
 import copy
 import hashlib
 from dataclasses import asdict, dataclass, field, replace
+from enum import StrEnum
 
 import raycrafter
 from raycrafter.core.prescription import LensSurface, flipped_prescription, lens_thickness
-from raycrafter.palette import wavelength_colour
 
 AXIS_START_Z = 0.0  # mm, where the beams start
 DEFAULT_WAVELENGTH_NM = 555.0  # green, where the eye is most sensitive
+# Rays drawn across each field in the side view and the report's ray diagram. The count is
+# odd, so that one of them is the field's central ray.
+DEFAULT_RAYS_PER_FIELD = 5
+MIN_RAYS_PER_FIELD = 3
+MAX_RAYS_PER_FIELD = 31  # more rays only clutter the drawing
 
 
 @dataclass
@@ -61,6 +66,9 @@ class PlacedLens:
         lens).
     mount_type : str or None
         How the lens is mounted, e.g. ``"Unmounted"``; None if unknown.
+    is_stop : bool
+        True if the lens is the aperture stop (see ``raycrafter.core.stop``); at most one
+        element is.
     """
 
     part_number: str
@@ -74,11 +82,17 @@ class PlacedLens:
     paraxial_focal_length_mm: float | None = None
     vendor: str | None = None
     mount_type: str | None = None
+    is_stop: bool = False
 
     @property
     def is_paraxial(self) -> bool:
         """True for an ideal thin (paraxial) lens rather than a catalogue lens."""
         return self.paraxial_focal_length_mm is not None
+
+    @property
+    def name(self) -> str:
+        """What the lens is called on the bench: its part number."""
+        return self.part_number
 
     @property
     def surface_count(self) -> int:
@@ -118,28 +132,93 @@ class PlacedLens:
         return self.z + self.thickness
 
 
-class _FieldAppearance:
-    """The wavelength and colour methods that both kinds of field share.
+@dataclass
+class PlacedAperture:
+    """A variable aperture (an iris) on the axis: a flat stop that blocks rays outside it.
 
-    Mixed into ``BeamField`` and ``ObjectPoint``, which each have ``wavelength_nm`` and
-    ``colour`` attributes.
+    An open aperture follows the rays: it is drawn a little wider than they are where it
+    stands, and never blocks any of them (so it is not part of the optical system at all). A
+    set aperture keeps its diameter and blocks whatever falls outside it. It shares the
+    sequence of elements with the lenses, so it is moved, locked and put in assemblies as
+    they are (see ``raycrafter.core.apertures``).
+
+    Attributes
+    ----------
+    z : float
+        Its position (mm).
+    diameter_mm : float or None
+        The diameter of the opening; None (the default) while open, 0 for totally closed.
+    assembly_id : int or None
+        As for ``PlacedLens``.
+    locked_to_next : bool
+        As for ``PlacedLens``.
+    is_stop : bool
+        As for ``PlacedLens``; an aperture that is the stop has a set diameter.
+    """
+
+    z: float
+    diameter_mm: float | None = None
+    assembly_id: int | None = None
+    locked_to_next: bool = False
+    is_stop: bool = False
+
+    @property
+    def is_open(self) -> bool:
+        """True while the aperture follows the rays and blocks none of them."""
+        return self.diameter_mm is None
+
+    @property
+    def name(self) -> str:
+        """What the aperture is called on the bench, with its size."""
+        if self.diameter_mm is None:
+            return "Aperture (open)"
+        return f"Aperture \u00d8{self.diameter_mm:g} mm"
+
+    @property
+    def surface_count(self) -> int:
+        """How many surfaces it adds to the optical system: none while open."""
+        return 0 if self.is_open else 1
+
+    @property
+    def thickness(self) -> float:
+        """Zero: an aperture is flat."""
+        return 0.0
+
+    @property
+    def back_z(self) -> float:
+        """The same as ``z``, as it has no thickness (mm)."""
+        return self.z
+
+
+# Anything that stands on the axis between the source plane and the image plane.
+AnyElement = PlacedLens | PlacedAperture
+
+
+class ColourRule(StrEnum):
+    """How the fields are coloured (see ``raycrafter.core.field_colours``)."""
+
+    WAVELENGTH = "wavelength"
+    ANGLE = "angle"  # for object points: their position
+    OFFSET = "offset"  # beams only
+    CUSTOM = "custom"  # each field's own colour
+
+
+class _FieldWavelength:
+    """What both kinds of field share about their wavelength.
+
+    Mixed into ``BeamField`` and ``ObjectPoint``, which each have ``wavelength_nm``.
     """
 
     wavelength_nm: float
-    colour: str | None
 
     @property
     def wavelength_um(self) -> float:
         """Wavelength in micrometres, as Optiland wants it."""
         return self.wavelength_nm / 1000.0
 
-    def display_colour(self) -> str:
-        """The colour to draw the field in: its own, or else that of its wavelength."""
-        return self.colour if self.colour is not None else wavelength_colour(self.wavelength_nm)
-
 
 @dataclass
-class BeamField(_FieldAppearance):
+class BeamField(_FieldWavelength):
     """One beam of light entering the bench from the left (a "field").
 
     The beam is defined where it crosses the source plane (``OpticalState.source_z``): there
@@ -160,7 +239,8 @@ class BeamField(_FieldAppearance):
     wavelength_nm : float
         Wavelength the beam is traced at.
     colour : str or None
-        Hex colour the beam is drawn in; None for the colour of its wavelength.
+        The user's own hex colour for the beam, or None for the colour of its wavelength.
+        Used only under ``ColourRule.CUSTOM``.
     """
 
     diameter_mm: float = 10.0
@@ -172,7 +252,7 @@ class BeamField(_FieldAppearance):
 
 
 @dataclass
-class ObjectPoint(_FieldAppearance):
+class ObjectPoint(_FieldWavelength):
     """One point of a finite object, at the source plane, lighting the lenses (a "field").
 
     This is the other kind of field: the point at ``height_x_mm``, ``height_y_mm`` on the
@@ -191,7 +271,8 @@ class ObjectPoint(_FieldAppearance):
     wavelength_nm : float
         Wavelength the rays are traced at.
     colour : str or None
-        Hex colour the rays are drawn in; None for the colour of their wavelength.
+        The user's own hex colour for the point's rays, or None for the colour of their
+        wavelength. Used only under ``ColourRule.CUSTOM``.
     """
 
     height_x_mm: float = 0.0
@@ -281,14 +362,60 @@ class ImportedSource:
         return base64.b64decode(self.content_base64)
 
 
+class DetectorShape(StrEnum):
+    """The shape of a detector's active area."""
+
+    ROUND = "round"
+    RECTANGLE = "rectangle"
+
+
+@dataclass
+class Detector:
+    """A sensor's active area on the image plane, centred on the axis (see ``detector``).
+
+    Attributes
+    ----------
+    shape : DetectorShape
+        Round, or a rectangle with its sides along x and y.
+    diameter_mm : float
+        Of a round detector.
+    width_mm, height_mm : float
+        Of a rectangular one: along x and along y. The sizes of the other shape are kept,
+        so that changing back restores them.
+    """
+
+    shape: DetectorShape = DetectorShape.ROUND
+    diameter_mm: float = 10.0
+    width_mm: float = 10.0
+    height_mm: float = 10.0
+
+    @property
+    def half_width_mm(self) -> float:
+        """How far the active area reaches from the axis along x."""
+        return 0.5 * (self.diameter_mm if self.shape == DetectorShape.ROUND else self.width_mm)
+
+    @property
+    def half_height_mm(self) -> float:
+        """How far the active area reaches from the axis along y."""
+        return 0.5 * (self.diameter_mm if self.shape == DetectorShape.ROUND else self.height_mm)
+
+    @property
+    def size_text(self) -> str:
+        """The size for display, e.g. "\u2300 10 mm" or "13.3 x 8 mm" (width by height)."""
+        if self.shape == DetectorShape.ROUND:
+            return f"\u2300 {self.diameter_mm:g} mm"
+        return f"{self.width_mm:g} \u00d7 {self.height_mm:g} mm"
+
+
 @dataclass
 class OpticalState:
     """Everything the user can change: the lenses, the beams and the image plane.
 
     Attributes
     ----------
-    lenses : list of PlacedLens
-        Ordered left to right along the axis.
+    elements : list of PlacedLens or PlacedAperture
+        What is on the bench, ordered left to right along the axis. ``lenses`` gives only
+        the lenses.
     next_assembly_id : int
         The id the next assembly will get.
     assembly_names : dict of int to str
@@ -308,16 +435,29 @@ class OpticalState:
     source_z : float
         z of the source plane, where every field is defined (see ``BeamField``), in mm. It
         could be a light source, a scan mirror or a stop. It is never behind the first lens
-        or in front of the start of the axis.
+        or in front of the start of the axis. With beams, apertures may stand in front of
+        it; with object points, nothing may, as it is the object plane.
     source_gap_locked : bool
         True (the default) if the gap from the source plane to the first lens is locked:
         the source plane then stays that far in front of whichever lens is first, and moves
         with it. With the gap at 0 mm, the beams are defined at the first lens.
     imported_from : ImportedSource or None
         The file the design was imported from, if it was; editing leaves it unchanged.
+    rays_per_field : int
+        How many rays are drawn across each field in the side view and the report's ray
+        diagram: odd, from MIN_RAYS_PER_FIELD to MAX_RAYS_PER_FIELD. The analyses trace
+        their own rays and are not affected.
+    colour_rule : ColourRule
+        How the fields are coloured (see ``raycrafter.core.field_colours``).
+    detector : Detector or None
+        The sensor on the image plane, if there is one (see ``raycrafter.core.detector``).
+    fields_fill_stop : bool
+        True if every field's rays are aimed to fill the aperture stop, rather than being
+        launched as the field describes them. Has no effect without a stop (see
+        ``raycrafter.core.stop``).
     """
 
-    lenses: list[PlacedLens] = field(default_factory=list)
+    elements: list[AnyElement] = field(default_factory=list)
     next_assembly_id: int = 1
     assembly_names: dict[int, str] = field(default_factory=dict)
     fields: list[AnyField] = field(default_factory=lambda: [BeamField()])
@@ -327,6 +467,10 @@ class OpticalState:
     source_z: float = AXIS_START_Z
     source_gap_locked: bool = True
     imported_from: ImportedSource | None = None
+    rays_per_field: int = DEFAULT_RAYS_PER_FIELD
+    colour_rule: ColourRule = ColourRule.WAVELENGTH
+    detector: Detector | None = None
+    fields_fill_stop: bool = False
 
     @property
     def selected_field(self) -> AnyField:
@@ -338,40 +482,67 @@ class OpticalState:
         """True if the fields are points of an object at the source plane, not beams."""
         return isinstance(self.fields[0], ObjectPoint)
 
-    def last_back_z(self) -> float:
-        """z of the back vertex of the rightmost lens (0 if there are no lenses)."""
-        return self.lenses[-1].back_z if self.lenses else AXIS_START_Z
+    @property
+    def lenses(self) -> list[PlacedLens]:
+        """The lenses among the elements, left to right (a new list: do not edit it)."""
+        return [element for element in self.elements if isinstance(element, PlacedLens)]
 
-    def surface_range(self, lens_index: int) -> tuple[int, int]:
-        """The numbers of the first and last surface of one lens.
+    def last_back_z(self) -> float:
+        """z of the back of the rightmost element (0 if the bench is empty)."""
+        return self.elements[-1].back_z if self.elements else AXIS_START_Z
+
+    def surface_range(self, element_index: int) -> tuple[int, int]:
+        """The numbers of the first and last surface of one element.
 
         Surfaces are numbered as in the optical system and the exported ZMX file: the object
-        is surface 0 and the lens surfaces follow from 1, left to right.
+        is surface 0 and the others follow from 1, left to right. An open aperture has none,
+        so its last number is one less than its first.
         """
-        first = 1 + sum(lens.surface_count for lens in self.lenses[:lens_index])
-        return first, first + self.lenses[lens_index].surface_count - 1
+        first = 1 + sum(lens.surface_count for lens in self.elements[:element_index])
+        return first, first + self.elements[element_index].surface_count - 1
 
     def modified_since_import(self) -> bool | None:
         """True if the bench differs from the one imported; None if it was not imported.
 
-        Which field is selected does not count, as it does not for unsaved changes.
+        Which field is selected, how many rays are drawn and the detector do not count, as
+        none of them changes the optics.
         """
         if self.imported_from is None:
             return None
-        current = replace(self, imported_from=None, selected_field_index=0)
-        return current != replace(self.imported_from.imported_design, selected_field_index=0)
+
+        def optics(state: OpticalState) -> OpticalState:
+            return replace(
+                state,
+                imported_from=None,
+                selected_field_index=0,
+                rays_per_field=DEFAULT_RAYS_PER_FIELD,
+                detector=None,
+            )
+
+        return optics(self) != optics(self.imported_from.imported_design)
 
     def beam_reference_z(self) -> float:
         """z of the plane where each field is defined (mm): the source plane."""
         return self.source_z
 
+    def first_lens_z(self) -> float:
+        """z of the front vertex of the first lens (mm), or the start of the axis with none.
+
+        Object points are aimed at it, and the source plane keeps its gap to it.
+        """
+        lenses = self.lenses
+        return lenses[0].z if lenses else AXIS_START_Z
+
     def first_surface_z(self) -> float:
         """z of the optical system's first surface (mm), where Optiland's z is anchored.
 
-        This is the front vertex of the first lens, or the start of the axis with no lenses
-        (see ``optic_builder``).
+        This is the first lens or set aperture, or the start of the axis if there is
+        neither (see ``optic_builder``).
         """
-        return self.lenses[0].z if self.lenses else AXIS_START_Z
+        for element in self.elements:
+            if element.surface_count:
+                return element.z
+        return AXIS_START_Z
 
 
 def state_to_dict(state: OpticalState) -> dict:
@@ -385,14 +556,16 @@ def state_to_dict(state: OpticalState) -> dict:
 
 def state_from_dict(data: dict) -> OpticalState:
     """Rebuild an ``OpticalState`` from ``state_to_dict`` output."""
-    lenses = [
-        PlacedLens(
+    elements = [
+        PlacedAperture(**lens_data)
+        if "diameter_mm" in lens_data
+        else PlacedLens(
             **{
                 **lens_data,
                 "surfaces": [LensSurface(**surface) for surface in lens_data["surfaces"]],
             }
         )
-        for lens_data in data["lenses"]
+        for lens_data in data["elements"]
     ]
     # ``asdict`` does not record a field's class, but only an object point has an NA.
     fields = [
@@ -411,12 +584,19 @@ def state_from_dict(data: dict) -> OpticalState:
                 "notes": tuple(source_data["notes"]),
             }
         )
+    detector_data = data.get("detector")
+    detector = None
+    if detector_data is not None:
+        shape = DetectorShape(detector_data["shape"])
+        detector = Detector(**{**detector_data, "shape": shape})
     return OpticalState(
         **{
             **data,
-            "lenses": lenses,
+            "detector": detector,
+            "elements": elements,
             "fields": fields,
             "assembly_names": assembly_names,
             "imported_from": imported_from,
+            "colour_rule": ColourRule(data["colour_rule"]),
         },
     )

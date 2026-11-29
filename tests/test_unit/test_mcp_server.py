@@ -31,7 +31,7 @@ def test_calling_a_tool_changes_the_servers_model():
 
     result = anyio.run(add_lens_then_read_design)
     design = json.loads(result.content[0].text)
-    assert len(design["lenses"]) == 2
+    assert len(design["elements"]) == 2
 
 
 def test_a_bad_request_comes_back_as_a_tool_error_with_the_reason():

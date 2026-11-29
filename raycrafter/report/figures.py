@@ -20,6 +20,7 @@ from raycrafter import palette
 from raycrafter.core import analysis
 from raycrafter.core.analysis import (
     FIELD_CURVATURE_MAX_ANGLE,
+    DetectorLight,
     FastTrace,
     FieldCurvatureResult,
     MtfResult,
@@ -28,9 +29,14 @@ from raycrafter.core.analysis import (
     airy_radius,
 )
 from raycrafter.core.distortion import DistortionResult, compute_distortion
+from raycrafter.core.field_colours import field_colours
 from raycrafter.core.fields import chief_ray_angle_deg, field_height_mm
 from raycrafter.core.plot_geometry import (
+    aperture_blade_mm,
+    aperture_radius_mm,
     axis_ranges,
+    detector_outline,
+    detector_view_half_width_mm,
     distortion_limit_percent,
     distortion_title,
     grid_polylines,
@@ -40,7 +46,8 @@ from raycrafter.core.plot_geometry import (
     ray_polylines,
     spot_view_half_width_um,
 )
-from raycrafter.core.state import OpticalState, PlacedLens
+from raycrafter.core.state import OpticalState, PlacedAperture, PlacedLens
+from raycrafter.core.stop import stop_index
 
 # Keep text as text in the SVG, so the page's own font is used and stays crisp.
 rcParams["svg.fonttype"] = "none"
@@ -119,8 +126,24 @@ def draw_paraxial_lens(axes, lens: PlacedLens) -> None:
         )
 
 
+def draw_aperture(axes, aperture: PlacedAperture, open_diameter_mm: float) -> None:
+    """An aperture: a thick blade from each edge of its opening outwards, paler while open."""
+    colour = palette.APERTURE_OPEN if aperture.is_open else palette.APERTURE
+    inner_mm, outer_mm = aperture_blade_mm(aperture_radius_mm(aperture, open_diameter_mm))
+    for side in (1.0, -1.0):
+        axes.plot(
+            [aperture.z, aperture.z],
+            [side * inner_mm, side * outer_mm],
+            color=colour,
+            linewidth=3,
+            solid_capstyle="butt",
+            zorder=4,
+        )
+
+
 def draw_ray_diagram(state: OpticalState, fast_trace: FastTrace) -> Figure:
-    """The side view: lenses, every field's rays (in its colour) and the image plane."""
+    """The side view: lenses and apertures, every field's rays (in its colour) and the image
+    plane."""
     figure, axes = new_axes(
         (13.0, 4.4), dict(left=0.05, right=0.99, top=0.97, bottom=0.14), "z (mm)", "y (mm)"
     )
@@ -129,12 +152,15 @@ def draw_ray_diagram(state: OpticalState, fast_trace: FastTrace) -> Figure:
     axes.set_ylim(*y_range)
     axes.axhline(0, color=palette.AXIS_LINE, linewidth=0.9, linestyle="--", zorder=1)
 
-    for paths, beam in zip(fast_trace.paths, state.fields):
+    for paths, field_colour in zip(fast_trace.paths, field_colours(state)):
         for ray_z, ray_y in ray_polylines(paths):
-            axes.plot(ray_z, ray_y, color=beam.display_colour(), linewidth=1.3, zorder=3)
+            axes.plot(ray_z, ray_y, color=field_colour, linewidth=1.3, zorder=3)
 
     # Lenses: a filled glass body between the first and last surface, every surface outlined.
-    for lens in state.lenses:
+    for element_index, lens in enumerate(state.elements):
+        if isinstance(lens, PlacedAperture):
+            draw_aperture(axes, lens, fast_trace.aperture_open_diameters_mm[element_index])
+            continue
         colour = palette.ASSEMBLY if lens.assembly_id is not None else palette.LENS
         if lens.is_paraxial:
             draw_paraxial_lens(axes, lens)
@@ -154,8 +180,39 @@ def draw_ray_diagram(state: OpticalState, fast_trace: FastTrace) -> Figure:
                 zorder=4,
             )
 
+    stop = stop_index(state)
+    if stop is not None:  # a tag above the aperture stop
+        element = state.elements[stop]
+        if isinstance(element, PlacedAperture):
+            _inner, top_mm = aperture_blade_mm(
+                aperture_radius_mm(element, fast_trace.aperture_open_diameters_mm[stop])
+            )
+        else:
+            top_mm = element.semi_aperture
+        axes.text(
+            0.5 * (element.z + element.back_z),
+            min(top_mm + 1.0, y_range[1] - 1.5),
+            "stop",
+            color="white",
+            fontsize=9.0,
+            ha="center",
+            va="bottom",
+            zorder=6,
+            bbox={"boxstyle": "round,pad=0.25", "facecolor": palette.STOP, "edgecolor": "none"},
+        )
+
     # Image plane: a green bar with a white-on-green caption over it.
     axes.axvline(state.image_z, color=palette.IMAGE, linewidth=3, zorder=5)
+    if state.detector is not None:  # a thicker bar as tall as its active area
+        half_height = state.detector.half_height_mm
+        axes.plot(
+            [state.image_z, state.image_z],
+            [-half_height, half_height],
+            color=palette.DETECTOR,
+            linewidth=6,
+            solid_capstyle="butt",
+            zorder=5.5,
+        )
     axes.text(
         state.image_z,
         y_range[1] - 1.5,
@@ -180,9 +237,10 @@ def draw_spot_diagram(state: OpticalState, fast_trace: FastTrace) -> Figure:
     # The selected field's spot is drawn last, so it lies on top.
     selected_index = fast_trace.selected_field_index
     drawing_order = [index for index in range(len(fast_trace.spots)) if index != selected_index]
+    colours = field_colours(state)
     for index in drawing_order + [selected_index]:
         field_spot = fast_trace.spots[index]
-        colour = state.fields[index].display_colour()
+        colour = colours[index]
         axes.scatter(field_spot.x * 1000.0, field_spot.y * 1000.0, s=9, color=colour, linewidths=0)
 
     airy = airy_radius(fast_trace.spot)
@@ -197,6 +255,26 @@ def draw_spot_diagram(state: OpticalState, fast_trace: FastTrace) -> Figure:
             linestyle="--",
         )
     half_width = spot_view_half_width_um(fast_trace.spots, fast_trace.spot)
+    axes.set_xlim(-half_width, half_width)
+    axes.set_ylim(-half_width, half_width)
+    return figure
+
+
+def draw_detector(state: OpticalState, light: list[DetectorLight]) -> Figure:
+    """The detector's outline and every field's light on and around it, at true positions."""
+    assert state.detector is not None  # there is light on it only if there is one
+    figure, axes = new_axes(SQUARE_FIGURE_SIZE, SQUARE_MARGINS, "x (mm)", "y (mm)")
+    axes.set_aspect("equal", adjustable="box")
+
+    # The selected field's light is drawn last, so it lies on top.
+    selected_index = state.selected_field_index
+    drawing_order = [index for index in range(len(light)) if index != selected_index]
+    colours = field_colours(state)
+    for index in drawing_order + [selected_index]:
+        axes.scatter(light[index].x, light[index].y, s=2, color=colours[index], linewidths=0)
+    axes.plot(*detector_outline(state.detector), color=palette.DETECTOR, linewidth=1.8)
+
+    half_width = detector_view_half_width_mm(state.detector, light)
     axes.set_xlim(-half_width, half_width)
     axes.set_ylim(-half_width, half_width)
     return figure
@@ -377,6 +455,7 @@ def draw_distortion_curve(result: DistortionResult, current_height_mm: float) ->
 PLOT_KINDS = (
     "ray_diagram",
     "spot_diagram",
+    "detector",
     "through_focus",
     "mtf",
     "ray_fan",
@@ -391,12 +470,12 @@ def draw_named_plot(state: OpticalState, kind: str) -> Figure:
 
     MTF, ray fan, through-focus and field curvature show the selected field; the ray and
     spot diagrams show every field. The two distortion plots cover the whole field of view,
-    at the selected field's wavelength.
+    at the selected field's wavelength. The detector plot shows every field.
 
     Raises
     ------
     ValueError
-        If ``kind`` is not one of PLOT_KINDS.
+        If ``kind`` is not one of PLOT_KINDS, or it is "detector" and there is none.
     """
     if kind not in PLOT_KINDS:
         raise ValueError(f"Unknown plot {kind!r}; choose one of: {', '.join(PLOT_KINDS)}")
@@ -407,6 +486,8 @@ def draw_named_plot(state: OpticalState, kind: str) -> Figure:
         return draw_ray_diagram(state, fast_trace)
     if kind == "spot_diagram":
         return draw_spot_diagram(state, fast_trace)
+    if kind == "detector":
+        return draw_detector(state, analysis.compute_detector(state))
     if kind == "through_focus":
         return draw_through_focus(analysis.compute_through_focus(state, fast_trace))
     if kind == "mtf":

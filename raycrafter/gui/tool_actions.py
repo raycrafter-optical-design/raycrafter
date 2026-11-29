@@ -8,21 +8,30 @@ Choosing a tool shows its settings in the context bar and starts it:
 - Add paraxial lens: a ghost of a paraxial lens of the focal length and diameter in the
   context bar follows the pointer; each click places one. Changing them changes the ghost.
   These values for the next lens are kept apart from those of a selected lens.
-- Add user part: the same, for the part chosen in the context bar's drop-down.
+- Add user part: a ghost of the part chosen in the context bar's drop-down follows the
+  pointer; a click places it.
+- Add aperture: the same, for an open aperture. While an aperture is selected with Move, the
+  context bar shows its diameter slider.
+- Add detector: the context bar shows the shape and size of the detector to be placed, and
+  its ghost follows the pointer; the click puts the image plane there with it, and goes back
+  to Move with the detector selected, when the bar shows the same settings and Remove. With
+  a detector on the bench already, the tool starts from that one, and moves it.
 - Add catalogue lens: the lens browser takes the place of the bottom-right plots and its
   filters fill the context bar (``raycrafter.gui.lens_browser``). The lens chosen in it
-  follows the pointer; each click places one.
-- Add field: the field editor takes the place of the bottom-right plots, and the "Light"
-  switch (beams or object points) is in the context bar. The rays of the field selected in
-  its list are drawn thick on the bench.
+  follows the pointer; a click places it.
+- Add field: the field editor takes the place of the bottom-right plots. The rays of the
+  field selected in its list are drawn thick on the bench.
 
 The lens menu's "Replace with same f…" and "Swap lens…" use the lens browser too
 (``start_replacement``): it shows the lenses that could take the place of one on the bench,
 with Replace and Cancel buttons.
 
-The add tools that place things stay active: after each placement a new ghost follows the
-pointer. Escape, a right click, V or choosing another tool ends them. Going back to Move
-selects the lens just placed, so its settings can be changed at once.
+After placing a catalogue lens, a user part or an aperture, the tool goes back to Move with
+what was placed selected: a second ghost appearing beside it looked like a mistake, and two
+of the same are rarely wanted. The paraxial lens tool stays active, a new ghost following
+the pointer, so several can be placed in a row, until Escape, a right click, V or another
+tool ends it. Going back to Move selects what was placed last, so its settings can be changed
+at once.
 """
 
 from __future__ import annotations
@@ -30,11 +39,13 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import TYPE_CHECKING
 
+from raycrafter.core.apertures import DEFAULT_OPEN_DIAMETER_MM
+from raycrafter.core.detector import changed_detector
 from raycrafter.core.placement import PARAXIAL_SEMI_APERTURE_MM
+from raycrafter.core.state import AnyElement, Detector, PlacedAperture, PlacedLens
 from raycrafter.gui.tool_palette import Tool
 
 if TYPE_CHECKING:
-    from raycrafter.core.state import PlacedLens
     from raycrafter.gui.main_window import MainWindow
 
 DEFAULT_PARAXIAL_FOCAL_LENGTH_MM = 100.0
@@ -64,13 +75,21 @@ class ToolActions:
         self.lens_to_replace: PlacedLens | None = None
         self.replace_with: Callable[[PlacedLens, str], None] | None = None
 
+        # The settings of the next detector, when there is none on the bench to start from.
+        self.last_detector = Detector()
+
         self.bar.set_paraxial_values_mm(*self.next_paraxial_mm)
         self.palette.tool_chosen.connect(self.choose_tool)
         self.palette.autofocus_requested.connect(window.run_autofocus)
         self.bar.paraxial_changed.connect(self.on_paraxial_changed)
         self.bar.user_part_activated.connect(lambda _name: self.start_user_part_placement())
+        self.bar.aperture_changed.connect(self.on_aperture_changed)
+        self.bar.detector_settings.settings_changed.connect(self.on_detector_changed)
+        self.bar.detector_settings.remove_requested.connect(window.remove_detector)
+        window.side_view.detector_selected.connect(self.on_detector_selected)
+        window.side_view.detector_placed.connect(self.on_detector_placed)
         window.side_view.placement_finished.connect(self.on_placement_finished)
-        window.side_view.lens_selected.connect(self.on_lens_selected)
+        window.side_view.element_selected.connect(self.on_element_selected)
         browser = window.lens_browser
         browser.lens_selected.connect(self.on_catalogue_lens_chosen)
         browser.replace_confirmed.connect(self.on_replacement_confirmed)
@@ -85,10 +104,11 @@ class ToolActions:
         """Make ``tool`` the active tool: show its settings and start it."""
         window = self.window
         side_view = window.side_view
-        just_placed = side_view.last_placed_lenses
-        side_view.last_placed_lenses = []
+        just_placed = side_view.last_placed_elements
+        side_view.last_placed_elements = []
         self.palette.set_tool(tool)
-        side_view.set_selected_lens(None)  # selecting is for the Move tool
+        side_view.set_selected_element(None)  # selecting is for the Move tool
+        side_view.detector.set_selected(False)
         self.lens_to_replace = self.replace_with = None
         window.lens_browser.end_replacement()  # if one was going on, it is abandoned
         self.bar.show_page(tool)
@@ -97,13 +117,17 @@ class ToolActions:
         window.show_in_bottom_right(panels.get(tool, window.field_tabs))
         side_view.show_selected_field_in_bold(tool == Tool.ADD_FIELD)
         if tool == Tool.MOVE and just_placed:
-            self.select_lens(just_placed[0])
+            self.select_element(just_placed[0])
         if tool == Tool.ADD_PARAXIAL_LENS:
             self.bar.set_paraxial_values_mm(*self.next_paraxial_mm)
             self.start_paraxial_lens_placement()
         elif tool == Tool.ADD_USER_PART:
             self.bar.set_user_parts(self.user_part_labels())
             self.start_user_part_placement()
+        elif tool == Tool.ADD_APERTURE:
+            self.start_aperture_placement()
+        elif tool == Tool.ADD_DETECTOR:
+            self.start_detector_placement()
         elif tool == Tool.ADD_CATALOGUE_LENS:
             window.lens_browser.set_design_wavelengths(
                 [beam.wavelength_nm for beam in window.model.state.fields]
@@ -112,11 +136,11 @@ class ToolActions:
         elif tool == Tool.ADD_FIELD:
             window.field_editor.refresh()  # the bench may have changed since it was last shown
 
-    def select_lens(self, lens: PlacedLens) -> None:
-        """Select a lens on the bench (if it is still there), as a click on it would."""
-        lenses = self.window.model.state.lenses
-        index = next((index for index, other in enumerate(lenses) if other is lens), None)
-        self.window.side_view.set_selected_lens(index)
+    def select_element(self, element: AnyElement) -> None:
+        """Select an element on the bench (if it is still there), as a click on it would."""
+        elements = self.window.model.state.elements
+        index = next((index for index, other in enumerate(elements) if other is element), None)
+        self.window.side_view.set_selected_element(index)
 
     def escape(self) -> None:
         """Escape: end the active tool and go back to Move."""
@@ -146,30 +170,126 @@ class ToolActions:
         if self.tool == Tool.ADD_PARAXIAL_LENS:
             self.next_paraxial_mm = (focal_length_mm, diameter_mm)
             ghost = side_view.placement
-            new_lens = self.paraxial_lens_from_bar(ghost.lenses[0].z if ghost else 0.0)
+            new_lens = self.paraxial_lens_from_bar(ghost.elements[0].z if ghost else 0.0)
             if ghost is not None and new_lens is not None:
-                side_view.update_ghost_lenses([new_lens])  # cheap: no new placement
+                side_view.update_ghost_elements([new_lens])  # cheap: no new placement
             else:
                 self.start_paraxial_lens_placement()  # starts or ends the ghost
             return
 
-        lens_index = side_view.selected_index
-        if lens_index is None or focal_length_mm == 0.0:
+        element_index = side_view.selected_index
+        if element_index is None or focal_length_mm == 0.0:
             return  # a focal length of 0 is not a lens: the lens keeps its last one
-        self.window.model.set_paraxial_lens(lens_index, focal_length_mm, diameter_mm)
+        self.window.model.set_paraxial_lens(element_index, focal_length_mm, diameter_mm)
         # A run of small steps (a slider drag) is one undo step.
-        self.window.request_update(undo_merge_key=("paraxial lens", lens_index))
+        self.window.request_update(undo_merge_key=("paraxial lens", element_index))
 
-    def on_lens_selected(self, lens_index: int | None) -> None:
-        """With Move active, a selected paraxial lens shows its values in the context bar."""
+    def on_element_selected(self, element_index: int | None) -> None:
+        """With Move active, a selected paraxial lens or aperture shows its settings in the
+        context bar."""
         if self.tool != Tool.MOVE:
             return
-        lens = None if lens_index is None else self.window.model.state.lenses[lens_index]
-        if lens is None or lens.paraxial_focal_length_mm is None:
+        elements = self.window.model.state.elements
+        element = None if element_index is None else elements[element_index]
+        if isinstance(element, PlacedAperture):
+            self.bar.show_aperture_page()
+            self.show_selected_aperture(self.window.side_view.aperture_open_diameters_mm)
+        elif isinstance(element, PlacedLens) and element.paraxial_focal_length_mm is not None:
+            diameter_mm = 2.0 * element.semi_aperture
+            self.bar.set_paraxial_values_mm(element.paraxial_focal_length_mm, diameter_mm)
+            self.bar.show_page(Tool.ADD_PARAXIAL_LENS)  # the same controls edit the selected lens
+        else:
             self.bar.show_page(Tool.MOVE)
+
+    # ------------------------------------------------------------------ apertures
+
+    def start_aperture_placement(self) -> None:
+        """A ghost of an open aperture follows the pointer."""
+        self._replace_placement([self.window.model.make_aperture(0.0)])
+
+    def selected_aperture_index(self) -> int | None:
+        """The index of the selected element if it is an aperture, else None."""
+        index = self.window.side_view.selected_index
+        elements = self.window.model.state.elements
+        if index is None or index >= len(elements):
+            return None
+        return index if isinstance(elements[index], PlacedAperture) else None
+
+    def show_selected_aperture(self, open_diameters_mm: dict[int, float]) -> None:
+        """Bring the diameter slider up to date with the selected aperture, if one is.
+
+        ``open_diameters_mm`` is ``FastTrace.aperture_open_diameters_mm``: its open size
+        is the slider's right end.
+        """
+        index = self.selected_aperture_index()
+        if index is None:
             return
-        self.bar.set_paraxial_values_mm(lens.paraxial_focal_length_mm, 2.0 * lens.semi_aperture)
-        self.bar.show_page(Tool.ADD_PARAXIAL_LENS)  # the same controls edit the selected lens
+        aperture = self.window.model.state.elements[index]
+        assert isinstance(aperture, PlacedAperture)  # as selected_aperture_index found
+        open_mm = open_diameters_mm.get(index, DEFAULT_OPEN_DIAMETER_MM)
+        if aperture.is_stop and aperture.diameter_mm is not None:
+            # The stop cannot be opened: the slider reaches twice its present size instead.
+            open_mm = max(2.0 * aperture.diameter_mm, DEFAULT_OPEN_DIAMETER_MM)
+        self.bar.aperture_slider.show_aperture(
+            aperture.diameter_mm, open_mm, can_open=not aperture.is_stop
+        )
+
+    def on_aperture_changed(self, diameter_mm: float | None) -> None:
+        """The slider or box: set (or open) the selected aperture."""
+        index = self.selected_aperture_index()
+        if index is None:
+            return
+        self.window.model.set_aperture_diameter(index, diameter_mm)
+        # A run of small steps (arrow presses) is one undo step.
+        self.window.request_update(undo_merge_key=("aperture", index))
+
+    # ------------------------------------------------------------------ detector
+
+    def start_detector_placement(self) -> None:
+        """Show the settings of the detector to be placed; its ghost follows the pointer."""
+        pending = self.window.model.state.detector or self.last_detector
+        self.bar.detector_settings.show_detector(pending, on_bench=False)
+        self.bar.show_detector_page()
+        self.window.side_view.detector.start_placement(pending)
+
+    def on_detector_placed(self) -> None:
+        """The detector was put on the bench: go back to Move with it selected."""
+        self.last_detector = self.window.side_view.detector.pending
+        self.choose_tool(Tool.MOVE)
+        self.window.side_view.detector.set_selected(True)
+        self.window.show_detector_tab()
+
+    def on_detector_selected(self, selected: bool) -> None:
+        """With Move active, a selected detector shows its settings in the context bar."""
+        if self.tool != Tool.MOVE:
+            return
+        if selected:
+            self.bar.show_detector_page()
+            self.show_detector_settings()
+        else:
+            self.bar.show_page(Tool.MOVE)
+
+    def show_detector_settings(self) -> None:
+        """Bring the context bar up to date with the detector, if there is one."""
+        detector = self.window.model.state.detector
+        if detector is not None:
+            self.bar.detector_settings.show_detector(detector)
+
+    def on_detector_changed(self, settings: dict) -> None:
+        """The context bar's shape or a size: change the detector being placed, or the one
+        on the bench."""
+        if self.tool == Tool.ADD_DETECTOR:
+            ghost = self.window.side_view.detector
+            ghost.change_pending(changed_detector(ghost.pending, **settings))
+            self.bar.detector_settings.show_detector(ghost.pending, on_bench=False)
+            return
+        if self.window.model.state.detector is None:
+            return
+        self.window.model.set_detector(**settings)
+        self.last_detector = self.window.model.state.detector or self.last_detector
+        self.show_detector_settings()  # a new shape shows other boxes
+        # A run of small steps (arrow presses) in one box is one undo step.
+        self.window.request_update(undo_merge_key=("detector", *settings))
 
     def user_part_labels(self) -> list[tuple[str, str]]:
         """(label, name) of each saved user part, read afresh from disk for the drop-down."""
@@ -185,7 +305,7 @@ class ToolActions:
         if name not in parts:
             self._replace_placement(None)
             return
-        self._replace_placement(parts[name].lenses_at(0.0), name)
+        self._replace_placement(parts[name].elements_at(0.0), name)
 
     def on_catalogue_lens_chosen(self, part_number: str | None) -> None:
         """A lens was chosen in the browser: its ghost follows the pointer (None: no ghost)."""
@@ -232,22 +352,19 @@ class ToolActions:
         try:
             self.window.side_view.cancel_placement()
             if new_lenses:
-                self.window.start_lens_placement(new_lenses, assembly_name)
+                self.window.start_element_placement(new_lenses, assembly_name)
             else:
                 self.window.statusBar().clearMessage()
         finally:
             self.restarting_placement = False
 
     def on_placement_finished(self, placed: bool) -> None:
-        """After a click, a sticky tool places again; a cancel goes back to Move."""
+        """After a click, the paraxial lens tool places again; every other tool, and a
+        cancel, goes back to Move."""
         if self.restarting_placement:
             return
         self.window.statusBar().clearMessage()
-        if not placed:
-            self.choose_tool(Tool.MOVE)
-        elif self.tool == Tool.ADD_PARAXIAL_LENS:
+        if placed and self.tool == Tool.ADD_PARAXIAL_LENS:
             self.start_paraxial_lens_placement()
-        elif self.tool == Tool.ADD_USER_PART:
-            self.start_user_part_placement()
-        elif self.tool == Tool.ADD_CATALOGUE_LENS:
-            self.on_catalogue_lens_chosen(self.window.lens_browser.selected_part_number())
+        else:
+            self.choose_tool(Tool.MOVE)  # which selects what was just placed

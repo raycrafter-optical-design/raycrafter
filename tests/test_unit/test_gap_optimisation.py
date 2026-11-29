@@ -28,9 +28,9 @@ def make_bench(catalog, lenses, beam_diameter_mm=10.0, image_z=600.0) -> Optical
     model = OpticalModel(catalog, add_default_lens=False)
     for part, front_z in lenses:
         if isinstance(part, float):
-            model.insert_lens(model.make_paraxial_lens(part, front_z))
+            model.insert_element(model.make_paraxial_lens(part, front_z))
         else:
-            model.insert_lens(model.make_lens(part, front_z))
+            model.insert_element(model.make_lens(part, front_z))
     model.state.image_z = image_z
     model.state.selected_field.diameter_mm = beam_diameter_mm
     return model
@@ -112,14 +112,14 @@ def test_a_gap_that_gains_by_clipping_rays_is_not_chosen(catalog):
     so only a few central rays would get through (a near-perfect merit, by clipping). With
     every ray through, the beam must be squeezed through it near the focus of the first lens."""
     model = make_bench(catalog, [(100.0, 100.0), (50.0, 180.0)], beam_diameter_mm=20.0)
-    model.state.lenses[1].semi_aperture = 1.0
+    model.state.elements[1].semi_aperture = 1.0
     result = model.optimise_gap(0, COLLIMATE)
     assert result.rays_through_after == result.rays_launched
     assert result.gap_after_mm < 110.0  # nowhere near 150 mm
 
 
 @pytest.mark.parametrize(
-    ("lock", "lens_index", "goal", "message"),
+    ("lock", "element_index", "goal", "message"),
     [
         ("gap", 0, COLLIMATE, "locked"),
         (None, 1, COLLIMATE, "image plane"),  # the gap to the image plane
@@ -128,14 +128,14 @@ def test_a_gap_that_gains_by_clipping_rays_is_not_chosen(catalog):
         (None, SOURCE_GAP_INDEX, COLLIMATE, "source plane is locked"),
     ],
 )
-def test_gaps_that_cannot_be_optimised_are_refused(catalog, lock, lens_index, goal, message):
+def test_gaps_that_cannot_be_optimised_are_refused(catalog, lock, element_index, goal, message):
     model = make_bench(catalog, [(100.0, 100.0), (50.0, 180.0)])
     if lock == "gap":
         model.set_gap_locked(0, True)
     elif lock == "image":
         model.set_gap_locked(1, True)
     with pytest.raises(ValueError, match=message):
-        optimise_gap(model.state, lens_index, goal)
+        optimise_gap(model.state, element_index, goal)
 
 
 def test_agents_can_ask_without_applying(catalog):
@@ -143,11 +143,11 @@ def test_agents_can_ask_without_applying(catalog):
     tools = DesignTools(model)
     result = tools.optimise_gap(0, "collimate", apply=False)
     assert result["optimisation"]["gap_after_mm"] == pytest.approx(150.0, abs=1e-3)
-    assert result["lenses"][0]["gap_after_mm"] == pytest.approx(80.0)
+    assert result["elements"][0]["gap_after_mm"] == pytest.approx(80.0)
 
     result = tools.optimise_gap(0, "collimate", lock=True)
-    assert result["lenses"][0]["gap_after_mm"] == pytest.approx(150.0, abs=1e-3)
-    assert result["lenses"][0]["gap_after_locked"]
+    assert result["elements"][0]["gap_after_mm"] == pytest.approx(150.0, abs=1e-3)
+    assert result["elements"][0]["gap_after_locked"]
 
 
 # ------------------------------------------------------------------ suggesting a flip (#56)
@@ -168,27 +168,27 @@ def test_flipping_the_second_doublet_is_suggested(catalog):
     model = doublet_pair(catalog)
     result = model.optimise_gap(0, COLLIMATE)
     assert result.merit_after == pytest.approx(601, abs=5)
-    assert result.flip_lens_index == 1
+    assert result.flip_element_index == 1
     assert result.flipped_merit == pytest.approx(85, abs=2)
     assert result.flipped_gap_mm == pytest.approx(140.35, abs=0.02)
-    assert not model.state.lenses[1].flipped  # suggested, not done
+    assert not model.state.elements[1].flipped  # suggested, not done
 
 
 def test_no_flip_is_suggested_once_the_lens_is_the_right_way_round(catalog):
     result = doublet_pair(catalog, flip_second=True).optimise_gap(0, COLLIMATE)
-    assert result.flip_lens_index is None and result.flipped_merit is None
+    assert result.flip_element_index is None and result.flipped_merit is None
 
 
 def test_paraxial_lenses_are_never_suggested_for_flipping(catalog):
     model = make_bench(catalog, [(100.0, 100.0), (50.0, 180.0)])
-    assert model.optimise_gap(0, COLLIMATE).flip_lens_index is None
+    assert model.optimise_gap(0, COLLIMATE).flip_element_index is None
 
 
 def test_applying_the_suggested_flip(catalog):
     model = doublet_pair(catalog)
     result = model.optimise_gap(0, COLLIMATE)
     model.apply_gap_optimisation(result, flip=True)
-    assert model.state.lenses[1].flipped
+    assert model.state.elements[1].flipped
     assert model.air_gaps()[0].width_mm == pytest.approx(result.flipped_gap_mm)
 
 
@@ -201,13 +201,13 @@ def test_a_flip_that_was_not_suggested_is_refused(catalog):
 def test_agents_flip_only_when_they_ask(catalog):
     tools = DesignTools(doublet_pair(catalog))
     result = tools.optimise_gap(0, "collimate")
-    assert result["optimisation"]["flip_lens_index"] == 1
-    assert not result["lenses"][1]["flipped"]
+    assert result["optimisation"]["flip_element_index"] == 1
+    assert not result["elements"][1]["flipped"]
 
     tools = DesignTools(doublet_pair(catalog))
     result = tools.optimise_gap(0, "collimate", flip_if_better=True)
-    assert result["lenses"][1]["flipped"]
-    assert result["lenses"][0]["gap_after_mm"] == pytest.approx(140.35, abs=0.02)
+    assert result["elements"][1]["flipped"]
+    assert result["elements"][0]["gap_after_mm"] == pytest.approx(140.35, abs=0.02)
 
 
 # ------------------------------------------------------------------ where it is measured (#66)
@@ -218,7 +218,7 @@ def point_source_bench(catalog, lenses) -> OpticalModel:
     model = make_bench(catalog, lenses)
     model.set_finite_object(True)
     model.set_source_gap_locked(False)
-    model.state.source_z = model.state.lenses[0].z - 80.0
+    model.state.source_z = model.state.elements[0].z - 80.0
     return model
 
 
@@ -226,22 +226,22 @@ def test_a_point_source_is_put_at_the_focus_of_the_first_lens(catalog):
     """Collimating after the first lens sets the source gap to its focal length, whatever the
     lenses behind do; collimating the system's output gives another gap."""
     model = point_source_bench(catalog, [(100.0, 100.0), (50.0, 250.0)])
-    after_first = model.optimise_gap(SOURCE_GAP_INDEX, COLLIMATE, measure_after_lens_index=0)
+    after_first = model.optimise_gap(SOURCE_GAP_INDEX, COLLIMATE, measure_after_element_index=0)
     assert after_first.gap_after_mm == pytest.approx(100.0, abs=1e-3)
     assert after_first.merit_after == pytest.approx(0.0, abs=0.01)
-    assert after_first.measured_after_lens_index == 0
+    assert after_first.measured_after_element_index == 0
 
     system = model.optimise_gap(SOURCE_GAP_INDEX, COLLIMATE)
-    assert system.measured_after_lens_index == 1
+    assert system.measured_after_element_index == 1
     assert abs(system.gap_after_mm - 100.0) > 1.0
 
 
 def test_collimating_after_an_element_ignores_the_lenses_behind_it(catalog):
     """A third lens would spoil collimation, and its rim (1 mm) would clip the beam."""
     model = make_bench(catalog, [(100.0, 100.0), (50.0, 180.0), (80.0, 400.0)])
-    model.state.lenses[2].semi_aperture = 1.0
+    model.state.elements[2].semi_aperture = 1.0
     state_before = copy.deepcopy(model.state)
-    result = model.optimise_gap(0, COLLIMATE, measure_after_lens_index=1)
+    result = model.optimise_gap(0, COLLIMATE, measure_after_element_index=1)
     assert result.gap_after_mm == pytest.approx(150.0, abs=1e-3)
     assert result.rays_through_after == result.rays_launched
     assert model.state == state_before
@@ -253,9 +253,9 @@ def test_collimating_after_an_element_ignores_the_lenses_behind_it(catalog):
 
 def test_a_flip_is_judged_where_the_light_is_measured(catalog):
     model = doublet_pair(catalog)
-    model.insert_lens(model.make_paraxial_lens(80.0, 450.0))
-    result = model.optimise_gap(0, COLLIMATE, measure_after_lens_index=1)
-    assert result.flip_lens_index == 1
+    model.insert_element(model.make_paraxial_lens(80.0, 450.0))
+    result = model.optimise_gap(0, COLLIMATE, measure_after_element_index=1)
+    assert result.flip_element_index == 1
     assert result.flipped_merit == pytest.approx(85, abs=2)
 
 
@@ -278,13 +278,13 @@ def test_the_element_behind_a_gap_is_the_next_lens_or_its_assembly(catalog):
 def test_places_that_cannot_be_measured_are_refused(catalog, goal, measure_after, message):
     model = make_bench(catalog, [(100.0, 100.0), (50.0, 180.0)])
     with pytest.raises(ValueError, match=message):
-        model.optimise_gap(0, goal, measure_after_lens_index=measure_after)
+        model.optimise_gap(0, goal, measure_after_element_index=measure_after)
 
 
 def test_agents_choose_where_to_measure(catalog):
     tools = DesignTools(point_source_bench(catalog, [(100.0, 100.0), (50.0, 250.0)]))
-    result = tools.optimise_gap(SOURCE_GAP_INDEX, "collimate", measure_after_lens_index=0)
+    result = tools.optimise_gap(SOURCE_GAP_INDEX, "collimate", measure_after_element_index=0)
     assert result["source"]["gap_to_first_lens_mm"] == pytest.approx(100.0, abs=1e-3)
-    assert result["optimisation"]["measured_after_lens_index"] == 0
-    with pytest.raises(ValueError, match="no lens 5"):
-        tools.optimise_gap(0, "collimate", measure_after_lens_index=5)
+    assert result["optimisation"]["measured_after_element_index"] == 0
+    with pytest.raises(ValueError, match="no element 5"):
+        tools.optimise_gap(0, "collimate", measure_after_element_index=5)

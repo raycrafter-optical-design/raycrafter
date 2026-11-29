@@ -4,6 +4,21 @@ Each release also has a release message on
 [GitHub](https://github.com/raycrafter-optical-design/raycrafter/releases).
 
 
+## [0.0.5](https://github.com/raycrafter-optical-design/raycrafter/releases/tag/v0.0.5) (2026-11-29)
+
+- New layout: a tool palette and a context bar, with the lens browser and field editor in the main window [#70](https://github.com/raycrafter-optical-design/raycrafter/issues/70).
+- Variable apertures (irises), which can sit inside locked gaps and assemblies [#71](https://github.com/raycrafter-optical-design/raycrafter/issues/71).
+- Choose the aperture stop, and let the fields fill it, with every ray aimed through it [#83](https://github.com/raycrafter-optical-design/raycrafter/issues/83).
+- A detector on the image plane, and the share of each field's light that lands on it [#91](https://github.com/raycrafter-optical-design/raycrafter/issues/91).
+- Focal points of lenses and assemblies are marked; elements snap to them or move there exactly [#77](https://github.com/raycrafter-optical-design/raycrafter/issues/77), [#107](https://github.com/raycrafter-optical-design/raycrafter/issues/107).
+- Finite objects (object points), with grid distortion [#29](https://github.com/raycrafter-optical-design/raycrafter/issues/29), [#30](https://github.com/raycrafter-optical-design/raycrafter/issues/30).
+- Field editor with sliders and colour rules; choose the number of rays drawn [#86](https://github.com/raycrafter-optical-design/raycrafter/issues/86), [#84](https://github.com/raycrafter-optical-design/raycrafter/issues/84).
+- Optimise a gap to collimate or focus; replace a lens with one of the same focal length; Plossl pairs [#38](https://github.com/raycrafter-optical-design/raycrafter/issues/38), [#56](https://github.com/raycrafter-optical-design/raycrafter/issues/56), [#63](https://github.com/raycrafter-optical-design/raycrafter/issues/63), [#66](https://github.com/raycrafter-optical-design/raycrafter/issues/66).
+- A 3D view, and a web report that updates live [#51](https://github.com/raycrafter-optical-design/raycrafter/issues/51), [#52](https://github.com/raycrafter-optical-design/raycrafter/issues/52), [#68](https://github.com/raycrafter-optical-design/raycrafter/issues/68).
+- Elements may come within 1 mm of the start of the axis; plane labels stay readable [#80](https://github.com/raycrafter-optical-design/raycrafter/issues/80).
+- Known problems: ZMX files do not carry the detector or the stop [#105](https://github.com/raycrafter-optical-design/raycrafter/issues/105), [#106](https://github.com/raycrafter-optical-design/raycrafter/issues/106).
+
+
 ## [0.0.4](https://github.com/raycrafter-optical-design/raycrafter/releases/tag/v0.0.4) (2026-11-26)
 
 Version 0.0.3 was skipped.

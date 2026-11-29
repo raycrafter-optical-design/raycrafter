@@ -1,0 +1,63 @@
+# scripting: the Python Bench, the MCP server and the agent link
+
+## Scope
+`raycrafter.api` `raycrafter.aperture_methods` `raycrafter.assembly_methods`
+`raycrafter.detector_methods` `raycrafter.stop_methods` `raycrafter.plane_methods` `raycrafter.field_methods` `raycrafter.gap_methods`
+`raycrafter.design_files` `raycrafter.__init__` `m.*`. Window end of the link: `g.agent_link`
+(gui.md).
+Tests: unit `test_api` `test_mcp_tools` `test_mcp_server` `test_agent_link`; gui `test_window`
+(agent edits the open window). Docstring examples are not run as doctests.
+
+## Map
+- `raycrafter.api`: `Bench` (+ `ElementInfo` `FieldInfo` `DesignSummary`). `Bench()` headless;
+  `Bench.connect()` drives the open window. Edits go through `DesignTools`; analyses run locally
+  on a copy and return NumPy results (`_call`, `_state`). HOT.
+- `*_methods.py`, `design_files.py`: `Bench` mixins (`aperture_methods`, assemblies/user parts,
+  flds, gaps/SP, detector, stop, planes, files), split out to keep `api.py` under 1000 lines.
+- `raycrafter.__init__`: lazy `Bench` import so `import raycrafter` doesn't load OL/matplotlib.
+- `m.tools`: `DesignTools`: every agent operation as plain methods on an OM; no MCP library.
+  HOT.
+- `m.detector_tools`: `DesignTools` mixin: get, set and remove the detector.
+- `m.stop_tools`: `DesignTools` mixin: get and set the aperture stop; make the flds fill it.
+- `m.plane_tools`: `DesignTools` mixin: `get_key_planes`, `move_element_to`.
+- `m.server`: publishes `DesignTools` over MCP (`build_server`, `main` = `raycrafter-mcp`).
+- `m.link`: localhost HTTP link (`LinkServer` in the window, `LinkClient` in MCP/Bench), port and
+  token in `~/.raycrafter/agent_link.json` (`RAYCRAFTER_LINK_FILE` overrides; tests point it
+  nowhere).
+
+## Call chain
+`Bench` / MCP tool -> `DesignTools` -> (headless: own OM) or (connected: `LinkClient` ->
+`g.agent_link` -> window's `DesignTools` on the Qt thread -> window redraws as for a drag).
+
+## How to add an operation
+OM method first (bench.md) -> `DesignTools` method (docstring = what the agent sees) -> add its
+name to `READ_ONLY_TOOL_NAMES` or `EDITING_TOOL_NAMES` in `m.tools` (editing ones make the
+window redraw; `m.server` publishes `TOOL_NAMES`) -> `Bench` method in `api` or a mixin ->
+tests in `test_mcp_tools` and `test_api`. Rules stay in `c`; never re-check them here.
+New element or fld property: also `_element_properties` / `_field_properties` +
+`_FIELD_PROPERTY_NAMES` (`m.tools`) and `ElementInfo` / `FieldInfo` filled by `_element_info` /
+`_field_info` (`api`). New plot: `PLOT_KINDS` (report3d.md); tests draw every kind, so one that
+needs something on the bench must be set up in them.
+
+## Rules and pitfalls
+- No undo for agents/scripts (Rob's choice). File access unrestricted.
+- Requests that make no sense raise `ValueError` with an explanation.
+- Only `m.server` imports the `mcp` library; `m.tools` and `m.link` work without the extra.
+- `m.server` must print nothing to stdout (it is the MCP channel).
+
+## Log
+### 261124 MCP server uses the official `mcp` SDK, in its own package (#26)
+D: `m` built on the official `mcp` SDK (`MCPServer`), pinned to a minor version, `mcp` extra.
+`DesignTools` holds tools as plain methods on an OM; `server.py` only publishes them. File load
+and save unrestricted; no undo/redo (Rob's choice).
+W: `fastmcp` a bigger dependency we don't need. Tools free of the MCP library can drive the GUI's
+model too. Not named `mcp` to avoid confusion with the library.
+
+### 261124 Agents reach the open window through a local HTTP link (#28)
+D: GUI runs a localhost-only stdlib HTTP server; port and random token in
+`~/.raycrafter/agent_link.json` (mode 600). `raycrafter-mcp` tries the window on every call and
+falls back to its own headless model; results say which (`connected_to`). Calls run on the Qt
+thread via a signal. On by default; `--no-agent-link` turns it off.
+W: the Claude app starts the MCP server itself over stdio (a separate process). Window hosting
+MCP over HTTP rejected: the app launches local servers, not connects. Fallback keeps the server
+useful with no window.

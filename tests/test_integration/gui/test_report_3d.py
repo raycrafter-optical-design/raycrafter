@@ -1,0 +1,135 @@
+"""GUI tests: the 3D view, the live report and the distortion tab."""
+
+import numpy as np
+import pytest
+from PyQt6.QtTest import QTest
+
+from raycrafter.core.examples import basic_microscope
+from raycrafter.gui import report_actions
+from raycrafter.gui.main_window import MainWindow
+
+
+def test_the_3d_view_follows_the_bench_once_changes_settle(application):
+    """Issue #52: View > Show 3D View opens a window that is not updated during a drag."""
+    window = MainWindow()
+    window.show()
+    application.processEvents()
+    assert window.view_3d is None  # OpenGL is loaded only when asked for
+
+    window.view_3d_action.trigger()
+    view = window.view_3d
+    assert view.isVisible()
+    assert [item.name for item in view.scene.objects if item.kind == "lens"] == ["ACT508-200-A"]
+    item_count = len(view.gl_view.items)
+
+    window.model.add_lens("LA1509-A")
+    window.show_new_design()
+    window.recompute_and_redraw()
+    window.update_slow_plots()
+    assert len([item for item in view.scene.objects if item.kind == "lens"]) == 2
+    assert len(view.gl_view.items) > item_count
+
+    # While something is dragged, the view is left as it was.
+    scene_before = view.scene
+    window.is_dragging = lambda: True
+    window.update_slow_plots()
+    assert view.scene is scene_before
+    del window.is_dragging
+
+    camera_distance = view.gl_view.opts["distance"]
+    view.view_buttons["Side"].click()
+    assert view.gl_view.opts["azimuth"] == -90 and view.gl_view.opts["elevation"] == 0
+    assert view.gl_view.opts["distance"] != camera_distance
+
+    view.close()
+    window.model.delete_element(1)
+    window.update_slow_plots()
+    assert view.scene is scene_before  # a closed view costs nothing
+    window.view_3d_action.trigger()  # opening it again brings it up to date
+    assert len([item for item in view.scene.objects if item.kind == "lens"]) == 1
+    window.close()
+
+
+class QuickReport:
+    """Stands in for the report process: no second Python is started."""
+
+    def __call__(self, design: dict) -> str:
+        names = ", ".join(lens["part_number"] for lens in design["elements"])
+        return f"<html><body>lenses: {names}</body></html>"
+
+    def close(self) -> None:
+        pass
+
+
+def test_generate_report_opens_one_page_that_follows_the_design(application, monkeypatch):
+    """Issue #68: the report page updates itself, and the button opens no second tab."""
+    opened = []
+    monkeypatch.setattr(report_actions, "ReportProcess", QuickReport)
+    monkeypatch.setattr(report_actions.webbrowser, "open", opened.append)
+    window = MainWindow()
+    window.web_report_action.trigger()
+    reports = window.reports
+    assert opened == [reports.server.url]
+
+    def shown() -> str:
+        return reports.live_report.latest()[1]
+
+    def wait_until(condition) -> None:
+        for _ in range(500):
+            if condition():
+                return
+            QTest.qWait(10)
+        raise AssertionError("timed out")
+
+    wait_until(lambda: "lenses: ACT508-200-A" in shown())
+
+    with reports.live_report.watching():  # the page is open in the browser
+        window.web_report_action.trigger()
+        assert len(opened) == 1
+        assert "updates itself" in window.statusBar().currentMessage()
+
+        # Nothing is handed over during a drag; the change arrives once it ends.
+        window.model.add_lens("LA1509-A")
+        window.is_dragging = lambda: True
+        window.show_new_design()
+        window.recompute_and_redraw()
+        window.update_slow_plots()
+        assert reports.live_report._design_revision == 1
+        del window.is_dragging
+        window.update_slow_plots()
+        assert reports.live_report._design_revision == 2
+
+    window.web_report_action.trigger()  # the tab was closed, and the report is wanted again
+    assert len(opened) == 2
+
+    server = reports.server
+    window.close()
+    assert window.reports.server is None
+    with pytest.raises(RuntimeError, match="not running"):
+        server.url
+
+
+def test_the_distortion_tab_is_computed_when_shown_and_follows_the_design(application):
+    window = MainWindow()
+    window.model.state = basic_microscope()
+    window.show_replaced_design()
+    window.update_slow_plots()
+    panel = window.distortion_panel
+    assert panel.image_curve.getData()[0] is None  # not computed while another tab shows
+
+    window.field_tabs.setCurrentWidget(panel)
+    assert "Max distortion" in panel.grid_plot.getPlotItem().titleLabel.text
+    image_x, image_y = panel.image_curve.getData()
+    assert np.nanmax(np.abs(image_y)) == pytest.approx(20.0 * 0.5 / np.sqrt(2.0))
+
+    panel.centroid_checkbox.setChecked(True)
+    assert panel.reference == "centroid"
+    panel.height_button.setChecked(True)
+    assert panel.stack.currentWidget() is panel.height_plot
+    assert panel.height_curve.getData()[1][-1] == pytest.approx(0.5)
+
+    # With beams there is nothing to show, and the title says why.
+    window.model.set_finite_object(False)
+    window.update_slow_plots()
+    assert "finite object" in panel.grid_plot.getPlotItem().titleLabel.text
+    assert panel.height_curve.getData()[0] is None or panel.height_curve.getData()[0].size == 0

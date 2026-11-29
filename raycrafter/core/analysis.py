@@ -18,7 +18,7 @@ has no rays (``SpotResult.has_light`` is False) and the curves are NaN or empty.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 
 import numpy as np
 from optiland.mtf import FFTMTF
@@ -26,6 +26,8 @@ from optiland.optic import Optic
 from optiland.rays import RealRays
 from scipy.optimize import minimize_scalar
 
+from raycrafter.core import detector
+from raycrafter.core.apertures import open_diameter_mm
 from raycrafter.core.fields import source_to_lens_mm
 from raycrafter.core.optic_builder import (
     build_optic,
@@ -33,16 +35,27 @@ from raycrafter.core.optic_builder import (
     build_optic_for_object,
 )
 from raycrafter.core.ray_launch import (
+    AimMemory,
     beam_at_first_lens,
     join_rays,
+    launch_fields,
+    launch_fields_reporting,
     launch_rays,
     pupil_points,
     trace_rays,
+    unaimable_fields,
 )
-from raycrafter.core.state import AnyField, BeamField, ObjectPoint, OpticalState
+from raycrafter.core.state import (
+    AXIS_START_Z,
+    AnyField,
+    BeamField,
+    ObjectPoint,
+    OpticalState,
+    PlacedAperture,
+)
+from raycrafter.core.stop import filled_stop
 
 SPOT_RINGS = 6  # hexapolar rings for the spot diagram (127 rays)
-SIDE_VIEW_RAYS = 5  # rays across the beam for the side view (odd: the middle is the chief ray)
 MTF_RAYS = 128
 FIELD_CURVATURE_MAX_ANGLE = 10.0  # degrees
 FIELD_CURVATURE_POINTS = 11
@@ -118,12 +131,30 @@ class FNumberResult:
     """The f-number, from the part of the beam that gets through every lens.
 
     When a lens rim cuts the beam, the rim sets the cone of light, so the f-number uses the
-    transmitted beam diameter rather than the nominal one (see log.md).
+    transmitted beam diameter rather than the nominal one (see agent_docs/analyses.md).
     """
 
     f_number: float  # |effective focal length| / transmitted beam diameter; NaN if no light
     transmitted_beam_diameter: float  # mm of the on-axis beam that gets through every lens
     beam_is_clipped: bool  # True if a lens rim cuts the beam (transmitted < nominal)
+
+
+@dataclass
+class DetectorLight:
+    """One field's light at the detector (see ``detector``)."""
+
+    x: np.ndarray  # mm, where each ray that reaches the image plane meets it
+    y: np.ndarray
+    fraction: float  # of the rays launched, those that land on the active area (0 to 1)
+
+
+@dataclass
+class StopSetValues:
+    """What the stop sets for a field that fills it; the values of the other kind are None."""
+
+    diameter_mm: float | None = None  # a beam: its width along y at the source plane
+    offset_mm: float | None = None  # a beam: its chief ray's height at the source plane
+    numerical_aperture: float | None = None  # an object point: of its cone along y
 
 
 @dataclass
@@ -137,6 +168,14 @@ class FastTrace:
     # Per field, the (x, y) mm where its chief ray (the real ray through the centre of its
     # pupil) meets the image plane: the real image height. NaN if the chief ray is blocked.
     chief_ray_image_points: list[tuple[float, float]]
+    # For every aperture, by element index: the diameter (mm) it is drawn with while open,
+    # a little wider than the rays reaching it (see ``apertures``).
+    aperture_open_diameters_mm: dict[int, float] = field(default_factory=dict)
+    # Per field, its light at the detector: only if there is one and it was asked for.
+    detector_light: list[DetectorLight] | None = None
+    # While the fields fill the stop: per field, what the stop sets (None for a field that
+    # cannot fill it, and is launched as described). Empty otherwise.
+    stop_values: list[StopSetValues | None] = field(default_factory=list)
 
     @property
     def spot(self) -> SpotResult:
@@ -340,6 +379,36 @@ def _ray_paths(state: OpticalState, optic: Optic, which: slice) -> RayPaths:
     return RayPaths(z=z_absolute, y=y_local, x=x_local)
 
 
+def _aperture_open_diameters(state: OpticalState, optic: Optic) -> dict[int, float]:
+    """For every aperture, the diameter (mm) it has while open, from the most recent trace.
+
+    It follows the widest ray that reaches the aperture. After the surfaces in front of it a
+    ray is a straight line, so its position there is that on the last of those surfaces plus
+    slope times distance. Rays blocked before then do not count; rays the aperture itself
+    blocks do, so a set aperture reports what its open size would be.
+    """
+    diameters = {}
+    for element_index, element in enumerate(state.elements):
+        if not isinstance(element, PlacedAperture):
+            continue
+        previous = state.surface_range(element_index)[0] - 1  # 0: the object surface
+        x, y, z, direction_x, direction_y, direction_z, intensity = (
+            np.asarray(getattr(optic.surfaces, name)[previous], dtype=float)
+            for name in ("x", "y", "z", "L", "M", "N", "intensity")
+        )
+        # Optiland's local z of the aperture (see ``ray_launch._local_z``).
+        first_surface_local_z = float(optic.surfaces[1].geometry.cs.z)
+        aperture_z = first_surface_local_z + (element.z - state.first_surface_z())
+        distance = aperture_z - z
+        radius = np.hypot(
+            x + direction_x / direction_z * distance, y + direction_y / direction_z * distance
+        )
+        reaching = radius[(intensity > 0) & np.isfinite(radius)]
+        widest = float(reaching.max()) if reaching.size else float("nan")
+        diameters[element_index] = open_diameter_mm(widest)
+    return diameters
+
+
 def _system_summary(state: OpticalState, optic: Optic) -> SystemSummary | None:
     """Effective and back focal length from Optiland's paraxial properties.
 
@@ -361,7 +430,7 @@ def _system_summary(state: OpticalState, optic: Optic) -> SystemSummary | None:
         magnification = float(paraxial.magnification()) if state.has_finite_object else None
     return SystemSummary(
         effective_focal_length=effective_focal_length,
-        back_focal_length=float(back_focal_point_z - state.last_back_z()),
+        back_focal_length=float(back_focal_point_z - state.lenses[-1].back_z),
         magnification=magnification,
     )
 
@@ -369,31 +438,52 @@ def _system_summary(state: OpticalState, optic: Optic) -> SystemSummary | None:
 # ------------------------------------------------------------------------ analyses
 
 
-def trace_fast(state: OpticalState) -> FastTrace:
+def trace_fast(
+    state: OpticalState, detector_ray_count: int = 0, memory: AimMemory | None = None
+) -> FastTrace:
     """Trace what the GUI redraws on every change: one system build and one trace.
 
-    Each field gets a hexapolar spot and a fan of rays for the side view. All of them are
-    traced together (see ``ray_launch.join_rays``), then shared out again by field.
+    Each field gets a hexapolar spot and a fan of ``state.rays_per_field`` rays for the
+    side view. All of them are traced together (see ``ray_launch.join_rays``), then shared out again by field.
+
+    With ``detector_ray_count`` above 0 and a detector on the image plane, each field also
+    gets that many rays to count the light on it (``FastTrace.detector_light``).
+
+    ``memory`` speeds up aiming the fields at the stop (see ``ray_launch.AimMemory``).
     """
     optic = build_optic(state)
     spot_x, spot_y = pupil_points("hexapolar", SPOT_RINGS)
-    fan_x, fan_y = pupil_points("line_y", SIDE_VIEW_RAYS)
-    # Each field's rays are its spot's followed by its fan's.
-    pupil_x, pupil_y = np.concatenate([spot_x, fan_x]), np.concatenate([spot_y, fan_y])
-    rays = trace_rays(
-        optic,
-        join_rays([launch_rays(state, beam, optic, pupil_x, pupil_y) for beam in state.fields]),
+    fan_x, fan_y = pupil_points("line_y", state.rays_per_field)
+    if state.detector is None:
+        detector_ray_count = 0
+    detector_x, detector_y = detector.pupil_points(detector_ray_count)
+    # Each field's rays are its spot's, then its fan's, then its detector's (if any).
+    pupil_x = np.concatenate([spot_x, fan_x, detector_x])
+    pupil_y = np.concatenate([spot_y, fan_y, detector_y])
+    launched, unaimable = launch_fields_reporting(
+        state, state.fields, optic, pupil_x, pupil_y, memory
     )
+    rays = trace_rays(optic, join_rays(launched))
+    stop_values: list[StopSetValues | None] = []
+    if filled_stop(state) is not None:
+        fan = slice(spot_x.size, spot_x.size + fan_x.size)
+        stop_values = [
+            None if number in unaimable else _stop_set_values(state, beam, launched[number], fan)
+            for number, beam in enumerate(state.fields)
+        ]
 
     getting_through = transmitted(rays)
-    spots, paths, chief_ray_image_points = [], [], []
+    spots, paths, chief_ray_image_points, detector_light = [], [], [], []
     for field_number, beam in enumerate(state.fields):
         first_ray = field_number * pupil_x.size
         spot_rays = slice(first_ray, first_ray + spot_x.size)
-        fan_rays = slice(spot_rays.stop, first_ray + pupil_x.size)
+        fan_rays = slice(spot_rays.stop, spot_rays.stop + fan_x.size)
+        if detector_ray_count:
+            detector_rays = slice(fan_rays.stop, first_ray + pupil_x.size)
+            detector_light.append(_detector_light(state, rays, getting_through, detector_rays))
         spots.append(spot_from_rays(rays, beam.wavelength_um, spot_rays))
         paths.append(_ray_paths(state, optic, fan_rays))
-        chief_ray = spot_rays.stop + SIDE_VIEW_RAYS // 2  # the middle of the fan
+        chief_ray = spot_rays.stop + state.rays_per_field // 2  # the middle of the fan
         if getting_through[chief_ray]:
             chief_ray_image_points.append((float(rays.x[chief_ray]), float(rays.y[chief_ray])))
         else:
@@ -404,7 +494,70 @@ def trace_fast(state: OpticalState) -> FastTrace:
         _system_summary(state, optic),
         state.selected_field_index,
         chief_ray_image_points,
+        _aperture_open_diameters(state, optic),
+        detector_light if detector_ray_count else None,
+        stop_values,
     )
+
+
+def _stop_set_values(
+    state: OpticalState, light: AnyField, launched: RealRays, fan: slice
+) -> StopSetValues:
+    """What the stop has set for a field, read from the fan along y of its launched rays:
+    the fan's ends cross the bottom and top of the stop, its middle the centre."""
+    y = np.asarray(launched.y, dtype=float)[fan]
+    directions = np.column_stack(
+        [np.asarray(getattr(launched, name), dtype=float)[fan] for name in "LMN"]
+    )
+    if isinstance(light, ObjectPoint):
+        # The sine of half the angle between the two outermost rays.
+        cosine = float(np.clip(directions[0] @ directions[-1], -1.0, 1.0))
+        return StopSetValues(numerical_aperture=float(np.sin(0.5 * np.arccos(cosine))))
+    distance_mm = state.beam_reference_z() - AXIS_START_Z
+    crossing = y + distance_mm * directions[:, 1] / directions[:, 2]
+    return StopSetValues(
+        diameter_mm=float(abs(crossing[-1] - crossing[0])),
+        offset_mm=float(crossing[crossing.size // 2]),
+    )
+
+
+def _detector_light(
+    state: OpticalState, rays, getting_through: np.ndarray, which: slice
+) -> DetectorLight:
+    """The light of the rays ``which`` picks out of a trace to the image plane."""
+    assert state.detector is not None  # such rays are only launched when there is one
+    arrived = getting_through[which]
+    x = np.asarray(rays.x, dtype=float)[which][arrived]
+    y = np.asarray(rays.y, dtype=float)[which][arrived]
+    on_it = np.count_nonzero(detector.contains(state.detector, x, y))
+    return DetectorLight(x=x, y=y, fraction=float(on_it) / arrived.size)
+
+
+def compute_detector(
+    state: OpticalState, ray_count: int = detector.DETECTOR_RAYS
+) -> list[DetectorLight]:
+    """Each field's light at the detector, in the order of the fields.
+
+    Raises
+    ------
+    ValueError
+        If there is no detector.
+    """
+    if state.detector is None:
+        raise ValueError("There is no detector")
+    optic = build_optic(state)
+    pupil_x, pupil_y = detector.pupil_points(ray_count)
+    rays = trace_rays(optic, join_rays(launch_fields(state, state.fields, optic, pupil_x, pupil_y)))
+    getting_through = transmitted(rays)
+    return [
+        _detector_light(
+            state,
+            rays,
+            getting_through,
+            slice(field_number * ray_count, (field_number + 1) * ray_count),
+        )
+        for field_number in range(len(state.fields))
+    ]
 
 
 def trace_ray_bundles(state: OpticalState, rings: int) -> list[RayPaths]:
@@ -415,10 +568,7 @@ def trace_ray_bundles(state: OpticalState, rings: int) -> list[RayPaths]:
     """
     optic = build_optic(state)
     pupil_x, pupil_y = pupil_points("hexapolar", rings)
-    trace_rays(
-        optic,
-        join_rays([launch_rays(state, beam, optic, pupil_x, pupil_y) for beam in state.fields]),
-    )
+    trace_rays(optic, join_rays(launch_fields(state, state.fields, optic, pupil_x, pupil_y)))
     return [
         _ray_paths(state, optic, slice(start, start + pupil_x.size))
         for start in range(0, len(state.fields) * pupil_x.size, pupil_x.size)
@@ -504,7 +654,8 @@ def compute_ray_fan(state: OpticalState) -> RayFanResult:
 
 
 def compute_f_number(state: OpticalState) -> FNumberResult | None:
-    """The f-number from the transmitted beam diameter; None without lenses or beams.
+    """The f-number from the transmitted beam diameter; None without lenses or beams, or for
+    an afocal system.
 
     The beam is the selected field, put on axis (see ``transmitted_beam_diameter``). This
     needs an extra trace, so it is not part of ``trace_fast``: the GUI computes it only
@@ -515,8 +666,11 @@ def compute_f_number(state: OpticalState) -> FNumberResult | None:
     if not state.lenses or not isinstance(beam, BeamField):
         return None
     optic = build_optic(state)
-    transmitted_diameter_mm = _measure_transmitted_diameter(state, optic)
-    effective_focal_length = float(optic.paraxial.f2())
+    transmitted_diameter_mm, launched_diameter_mm = _measure_transmitted_diameter(state, optic)
+    with np.errstate(divide="ignore", invalid="ignore"):  # as in ``_system_summary``
+        effective_focal_length = float(optic.paraxial.f2())
+    if not np.isfinite(effective_focal_length):
+        return None  # an afocal system, such as a 4f relay, has no f-number
     if transmitted_diameter_mm > 0.0:
         f_number = abs(effective_focal_length) / transmitted_diameter_mm
     else:
@@ -524,7 +678,7 @@ def compute_f_number(state: OpticalState) -> FNumberResult | None:
     return FNumberResult(
         f_number=f_number,
         transmitted_beam_diameter=transmitted_diameter_mm,
-        beam_is_clipped=transmitted_diameter_mm < beam.diameter_mm,
+        beam_is_clipped=transmitted_diameter_mm < launched_diameter_mm * (1.0 - 1e-9),
     )
 
 
@@ -534,15 +688,17 @@ def transmitted_beam_diameter(state: OpticalState) -> float:
     The beam is taken on axis (no angle or offset), so this measures what the lens rims
     allow, not vignetting. See ``_measure_transmitted_diameter``.
     """
-    return _measure_transmitted_diameter(state, build_optic(state))
+    return _measure_transmitted_diameter(state, build_optic(state))[0]
 
 
-def _measure_transmitted_diameter(state: OpticalState, optic: Optic) -> float:
-    """Transmitted on-axis beam diameter (mm), measured on an already built system.
+def _measure_transmitted_diameter(state: OpticalState, optic: Optic) -> tuple[float, float]:
+    """The on-axis beam's diameter (mm) that gets through, and the diameter launched.
 
     A dense fan of rays across the selected field's beam, put on axis, is traced, and the
-    widest ray that gets through sets the diameter (0 if none does). The fan is symmetric,
-    so the larger edge is used. Only a beam has a diameter.
+    widest ray that gets through sets the transmitted diameter (0 if none does). Widths are
+    measured where the rays cross the source plane, from the middle (chief) ray, so they
+    are right whether the beam is launched as described or to fill the stop. Only a beam
+    has a diameter.
 
     Raises
     ------
@@ -553,12 +709,48 @@ def _measure_transmitted_diameter(state: OpticalState, optic: Optic) -> float:
     if not isinstance(beam, BeamField):
         raise TypeError("Only a beam has a transmitted diameter; this field is an object point")
     on_axis_beam = replace(beam, angle_deg=0.0, offset_mm=0.0)
-    fan = _trace_field(state, optic, on_axis_beam, "line_y", PUPIL_PROBE_RAYS)
-    pupil = np.linspace(-1.0, 1.0, PUPIL_PROBE_RAYS)
-    getting_through = transmitted(fan)
-    if not getting_through.any():
-        return 0.0
-    return float(np.abs(pupil[getting_through]).max() * on_axis_beam.diameter_mm)
+    pupil_x, pupil_y = pupil_points("line_y", PUPIL_PROBE_RAYS)
+    rays = launch_rays(state, on_axis_beam, optic, pupil_x, pupil_y)
+    # Where each ray crosses the source plane, read before the trace moves the rays on.
+    distance_mm = state.beam_reference_z() - AXIS_START_Z
+    crossing = np.asarray(rays.y + distance_mm * rays.M / rays.N, dtype=float)
+    half_widths = np.abs(crossing - crossing[PUPIL_PROBE_RAYS // 2])
+    launched = np.asarray(rays.i, dtype=float) > 0  # all, unless some could not be aimed
+    getting_through = transmitted(trace_rays(optic, rays))
+    nominal = 2.0 * float(half_widths[launched].max(initial=0.0))
+    return 2.0 * float(half_widths[getting_through].max(initial=0.0)), nominal
+
+
+def stop_clipped_by(state: OpticalState) -> int | None:
+    """The element that cuts the selected field's on-axis light before the stop does.
+
+    Only while the fields fill the stop: the on-axis field is aimed to fill it, and an
+    element in front that blocks any of those rays means the stop is not what limits them.
+    Off-axis clipping is ordinary vignetting and is not reported. None if nothing clips.
+    """
+    stop = filled_stop(state)
+    if stop is None:
+        return None
+    selected = state.selected_field
+    on_axis: AnyField
+    if isinstance(selected, ObjectPoint):
+        on_axis = replace(selected, height_x_mm=0.0, height_y_mm=0.0)
+    else:
+        on_axis = replace(selected, angle_deg=0.0)
+    optic = build_optic(state)
+    _trace_field(state, optic, on_axis, "line_y", PUPIL_PROBE_RAYS)
+    intensity = np.asarray(optic.surfaces.intensity, dtype=float)  # one row for each surface
+    for element_index in range(stop.element_index):
+        first, last = state.surface_range(element_index)
+        # A ray that could not be aimed is dead from the start (surface 0): not counted.
+        if np.any((intensity[first : last + 1] <= 0) & (intensity[0] > 0)):
+            return element_index
+    return None
+
+
+def open_aperture_diameter_mm(state: OpticalState, element_index: int) -> float:
+    """The diameter (mm) an open aperture is drawn with now, to two decimals."""
+    return round(trace_fast(state).aperture_open_diameters_mm[element_index], 2)
 
 
 def compute_mtf(state: OpticalState) -> MtfResult:
@@ -582,15 +774,20 @@ def compute_mtf(state: OpticalState) -> MtfResult:
     """
     no_result = MtfResult(np.empty(0), np.empty(0), np.empty(0), np.empty(0))
     try:
-        optic = _optic_for_mtf(state)
-        if optic is None:
-            return no_result
-        mtf = FFTMTF(optic, num_rays=MTF_RAYS)
+        # A stop imaged to infinity (telecentric) makes Optiland's pupil position divide by
+        # zero; such a result is not finite, and is dropped below.
+        with np.errstate(divide="ignore", invalid="ignore"):
+            optic = _optic_for_mtf(state)
+            if optic is None:
+                return no_result
+            mtf = FFTMTF(optic, num_rays=MTF_RAYS)
     except ValueError:
         # Optiland raises "Working F/# could not be calculated due to raytrace errors" when
         # the edge-of-pupil ray is blocked at this field angle.
         return no_result
     cutoff = float(mtf.max_freq)
+    if not (np.isfinite(cutoff) and np.isfinite(np.asarray(mtf.mtf[0], dtype=float)).all()):
+        return no_result
     frequency = np.asarray(mtf.freq_tang[0], dtype=float)
     keep = frequency <= cutoff
 
@@ -610,6 +807,11 @@ def _optic_for_mtf(state: OpticalState) -> Optic | None:
 
     None if no part of the selected beam gets through on axis (see ``compute_mtf``).
     """
+    stop = filled_stop(state)
+    if stop is not None:
+        optic = build_optic(state)
+        if state.selected_field_index in unaimable_fields(state, optic):
+            state = replace(state, fields_fill_stop=False)  # it is launched as typed
     light = state.selected_field
     if isinstance(light, ObjectPoint):
         return build_optic_for_object(state, light)
@@ -644,7 +846,7 @@ def compute_field_curvature(state: OpticalState) -> FieldCurvatureResult:
     across the beam is traced to the image plane (a line in y for tangential, in x for
     sagittal), and its best focus found in closed form (see ``_best_focus_offset``). Zero
     means the image plane is in focus. This is used instead of Optiland's
-    ``FieldCurvature`` class (see log.md).
+    ``FieldCurvature`` class (see agent_docs/analyses.md).
 
     An object point is moved instead, below the axis, so that its chief ray rises through
     the same angles (see ``fields.chief_ray_angle_deg``): its height is -d tan(angle) at a
@@ -659,27 +861,37 @@ def compute_field_curvature(state: OpticalState) -> FieldCurvatureResult:
         no_focus = np.full(angles.size, np.nan)
         return FieldCurvatureResult(angles, no_focus, no_focus.copy())
 
-    tangential, sagittal = [], []
+    swung_fields: list[AnyField] = []
     for angle in angles:
-        swung: AnyField
         if isinstance(selected, ObjectPoint):
             height_mm = -distance_mm * float(np.tan(np.radians(angle)))
-            swung = replace(selected, height_x_mm=0.0, height_y_mm=height_mm)
+            swung_fields.append(replace(selected, height_x_mm=0.0, height_y_mm=height_mm))
         else:
-            swung = replace(selected, angle_deg=float(angle))
-        fan_y = _trace_field(state, optic, swung, "line_y", FIELD_CURVATURE_FAN_RAYS)
-        fan_x = _trace_field(state, optic, swung, "line_x", FIELD_CURVATURE_FAN_RAYS)
-        keep_y, keep_x = transmitted(fan_y), transmitted(fan_x)
-        tangential.append(
-            _best_focus_offset(
-                np.asarray(fan_y.y)[keep_y], (np.asarray(fan_y.M) / np.asarray(fan_y.N))[keep_y]
-            )
-        )
-        sagittal.append(
-            _best_focus_offset(
-                np.asarray(fan_x.x)[keep_x], (np.asarray(fan_x.L) / np.asarray(fan_x.N))[keep_x]
-            )
-        )
+            swung_fields.append(replace(selected, angle_deg=float(angle)))
+
+    # Every angle's two fans (along y, then along x) in one launch and one trace.
+    count = FIELD_CURVATURE_FAN_RAYS
+    along_y, along_x = pupil_points("line_y", count), pupil_points("line_x", count)
+    pupil_x = np.concatenate([along_y[0], along_x[0]])
+    pupil_y = np.concatenate([along_y[1], along_x[1]])
+    rays = trace_rays(optic, join_rays(launch_fields(state, swung_fields, optic, pupil_x, pupil_y)))
+    through = transmitted(rays)
+    x, y = np.asarray(rays.x, dtype=float), np.asarray(rays.y, dtype=float)
+    direction_z = np.asarray(rays.N, dtype=float)
+    slope_x = np.asarray(rays.L, dtype=float) / direction_z
+    slope_y = np.asarray(rays.M, dtype=float) / direction_z
+
+    tangential: list[float] = []
+    sagittal: list[float] = []
+    for number in range(angles.size):
+        first = number * pupil_x.size
+        for positions, slopes, shifts, start in (
+            (y, slope_y, tangential, first),
+            (x, slope_x, sagittal, first + count),
+        ):
+            fan = slice(start, start + count)
+            keep = through[fan]
+            shifts.append(_best_focus_offset(positions[fan][keep], slopes[fan][keep]))
 
     return FieldCurvatureResult(angles, np.array(tangential), np.array(sagittal))
 

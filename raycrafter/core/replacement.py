@@ -38,11 +38,11 @@ SAME_FOCAL_LENGTH_TOLERANCE = 0.10  # "same f" lists lenses within ±10% of the 
 OVERLAP_TOLERANCE_MM = 1e-9  # lenses may touch, allowing for rounding
 
 
-def _alone(lenses: list[PlacedLens], wavelength_nm: float) -> OpticalState:
+def lenses_alone(lenses: list[PlacedLens], wavelength_nm: float) -> OpticalState:
     """A bench holding only copies of these lenses, traced at one wavelength."""
     copies = copy.deepcopy(lenses)
     return OpticalState(
-        lenses=copies,
+        elements=[*copies],
         fields=[BeamField(wavelength_nm=wavelength_nm)],
         image_z=copies[-1].back_z + 10.0,
     )
@@ -55,7 +55,7 @@ def focal_length_mm(lens: PlacedLens, wavelength_nm: float) -> float:
     """
     if lens.paraxial_focal_length_mm is not None:
         return lens.paraxial_focal_length_mm
-    return float(optic_builder.build_optic(_alone([lens], wavelength_nm)).paraxial.f2())
+    return float(optic_builder.build_optic(lenses_alone([lens], wavelength_nm)).paraxial.f2())
 
 
 def principal_planes_z(
@@ -67,13 +67,13 @@ def principal_planes_z(
     """
     if len(lenses) == 1 and lenses[0].is_paraxial:
         return lenses[0].z, lenses[0].z  # a thin lens is its own principal plane
-    state = _alone(lenses, wavelength_nm)
+    state = lenses_alone(lenses, wavelength_nm)
     paraxial = optic_builder.build_optic(state).paraxial
     if not np.isfinite(float(paraxial.f2())):
         return None
     # Optiland gives the front principal plane relative to the first surface, and the rear
     # one relative to the image surface.
-    front_z = state.lenses[0].z + float(paraxial.P1())
+    front_z = state.elements[0].z + float(paraxial.P1())
     rear_z = state.image_z + float(paraxial.P2())
     return front_z, rear_z
 
@@ -95,7 +95,7 @@ def anchored_front_z(
 
 
 def replace_lens(
-    state: OpticalState, lens_index: int, new_lens: PlacedLens, split_plossl_pair: bool = False
+    state: OpticalState, element_index: int, new_lens: PlacedLens, split_plossl_pair: bool = False
 ) -> None:
     """Put ``new_lens`` in place of a lens, as the module docstring describes.
 
@@ -107,7 +107,7 @@ def replace_lens(
     ----------
     state : OpticalState
         The bench to change.
-    lens_index : int
+    element_index : int
         The lens to replace.
     new_lens : PlacedLens
         The replacement.
@@ -121,20 +121,22 @@ def replace_lens(
         If the lens is one of a Plossl pair and ``split_plossl_pair`` is False, or the new
         lens would overlap a neighbour. Nothing is changed then (the pair is not split).
     """
-    in_pair = assemblies.in_plossl_pair(state, lens_index)
+    in_pair = assemblies.in_plossl_pair(state, element_index)
     if in_pair and not split_plossl_pair:
         raise ValueError(
             "This lens is one of a Plossl pair: replace both lenses, or split the pair first"
         )
-    old_lens = state.lenses[lens_index]
+    old_lens = state.elements[element_index]
+    if not isinstance(old_lens, PlacedLens):
+        raise ValueError("Only a lens can be replaced")
     new_lens = copy.deepcopy(new_lens)
     new_lens.flipped = old_lens.flipped and not (old_lens.is_paraxial or new_lens.is_paraxial)
 
     # Split and replace on a copy, so that a refusal leaves the pair as it was.
     trial = copy.deepcopy(replace(state, imported_from=None))  # the import record is large
     if in_pair:
-        assemblies.split_assembly(trial, lens_index)
-    replace_lenses(trial, lens_index, lens_index, [new_lens])
+        assemblies.split_assembly(trial, element_index)
+    replace_lenses(trial, element_index, element_index, [new_lens])
     for state_field in fields(OpticalState):
         if state_field.name != "imported_from":
             setattr(state, state_field.name, getattr(trial, state_field.name))
@@ -165,13 +167,22 @@ def replace_lenses(
     ValueError
         If the new lenses would overlap a neighbour. Nothing is changed then.
     """
-    lenses = state.lenses
-    old_run = lenses[first_index : last_index + 1]
-    run_is_last = last_index == len(lenses) - 1
-    locked_before = first_index > 0 and lenses[first_index - 1].locked_to_next
+    elements = state.elements
+    old_run = [
+        element
+        for element in elements[first_index : last_index + 1]
+        if isinstance(element, PlacedLens)
+    ]
+    if len(old_run) != last_index - first_index + 1:
+        raise ValueError("Only lenses can be replaced")
+    run_is_last = last_index == len(elements) - 1
+    locked_before = first_index > 0 and elements[first_index - 1].locked_to_next
     locked_after = state.image_gap_locked if run_is_last else old_run[-1].locked_to_next
 
     new_run = copy.deepcopy(new_lenses)
+    was_stop = any(lens.is_stop for lens in old_run)
+    for position, lens in enumerate(new_run):
+        lens.is_stop = was_stop and position == 0  # the role passes to what takes its place
     new_length = new_run[-1].back_z - new_run[0].z
     if locked_before:
         front_z = old_run[0].z
@@ -189,36 +200,41 @@ def replace_lenses(
     if locked_after and not run_is_last:
         followers = [index for index in gaps.block_indices(state, last_index) if index > last_index]
     end_index = followers[-1] if followers else last_index  # the last lens that moves
-    end_back_z = new_run[-1].back_z if not followers else lenses[end_index].back_z + growth_mm
-    end_is_last = end_index == len(lenses) - 1
+    end_back_z = new_run[-1].back_z if not followers else elements[end_index].back_z + growth_mm
+    end_is_last = end_index == len(elements) - 1
     image_moves_too = end_is_last and state.image_gap_locked
 
     # Refuse before changing anything if the new lenses would overlap a neighbour.
     name = new_run[0].part_number
     if first_index > 0:
-        lowest_z = lenses[first_index - 1].back_z
+        lowest_z = elements[first_index - 1].back_z
     else:
-        lowest_z = placement.lowest_first_front_z(state)
+        lowest_z = placement.FIRST_ELEMENT_MIN_Z
     if front_z < lowest_z - OVERLAP_TOLERANCE_MM:
         neighbour = "the lens in front" if first_index > 0 else "the start of the bench"
         raise ValueError(f"{name} does not fit here: it would overlap {neighbour}")
-    if not end_is_last and end_back_z > lenses[end_index + 1].z + OVERLAP_TOLERANCE_MM:
+    if not end_is_last and end_back_z > elements[end_index + 1].z + OVERLAP_TOLERANCE_MM:
         raise ValueError(f"{name} does not fit here: it would overlap the lens behind")
 
-    following_lenses = [lenses[index] for index in followers]
-    gap_from_source_mm = placement.source_gap_mm(state)
+    # The source plane is checked on a copy of the new run of elements, before any change.
+    widened = replace(state, elements=elements[:first_index] + new_run + elements[last_index + 1 :])
+    placement.keep_source_gap(widened, placement.source_gap_mm(state))
+    problem = placement.source_plane_problem(widened)
+    if problem is not None:
+        raise ValueError(f"{name} does not fit here. {problem}")
+
+    following = [elements[index] for index in followers]
     for lens in new_run:
         lens.assembly_id = old_run[0].assembly_id
         lens.locked_to_next = True
     new_run[-1].locked_to_next = old_run[-1].locked_to_next
-    lenses[first_index : last_index + 1] = new_run
+    elements[first_index : last_index + 1] = new_run
 
-    for lens in following_lenses:
-        lens.z += growth_mm
+    for element in following:
+        element.z += growth_mm
     if image_moves_too:
         state.image_z += growth_mm
     elif end_is_last:
         # The image plane stays put unless the last lens would now reach it.
-        state.image_z = max(state.image_z, lenses[-1].back_z + gaps.MIN_IMAGE_GAP_MM)
-    if first_index == 0:
-        placement.keep_source_gap(state, gap_from_source_mm)
+        state.image_z = max(state.image_z, elements[-1].back_z + gaps.MIN_IMAGE_GAP_MM)
+    state.source_z = widened.source_z

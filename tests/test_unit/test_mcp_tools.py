@@ -22,7 +22,7 @@ def test_summary_matches_the_known_act508_200_a_focal_lengths(tools):
 
 
 def test_lenses_report_their_part_metadata(tools):
-    lens = tools.get_design()["lenses"][0]
+    lens = tools.get_design()["elements"][0]
     assert lens["vendor"] == "Thorlabs" and lens["mount_type"] is None
     assert lens["surface_range"] == [1, 3]
     assert tools.get_lens("TRH254-040-A")["mount_type"] == "Unmounted"
@@ -58,16 +58,16 @@ def test_search_filters_and_orders_by_focal_length(tools):
 
 def test_adding_moving_flipping_and_deleting_lenses(tools):
     design = tools.add_lens("AC254-050-A")
-    assert [lens["part_number"] for lens in design["lenses"]] == ["ACT508-200-A", "AC254-050-A"]
+    assert [lens["part_number"] for lens in design["elements"]] == ["ACT508-200-A", "AC254-050-A"]
 
     design = tools.flip_lens(1)
-    assert design["lenses"][1]["flipped"]
+    assert design["elements"][1]["flipped"]
 
     design = tools.insert_lens("AC254-100-A", front_z_mm=0.0)
-    assert design["lenses"][0]["part_number"] == "AC254-100-A"  # nearest free gap is the first
+    assert design["elements"][0]["part_number"] == "AC254-100-A"  # nearest free gap is the first
 
-    design = tools.delete_lens(0)
-    assert len(design["lenses"]) == 2
+    design = tools.delete_element(0)
+    assert len(design["elements"]) == 2
 
 
 def test_paraxial_lens_focuses_at_its_focal_length():
@@ -90,7 +90,7 @@ def test_set_field_changes_only_what_is_given(tools):
     "call",
     [
         lambda tools: tools.add_lens("NOT-A-LENS"),
-        lambda tools: tools.move_lens(5, 100.0),
+        lambda tools: tools.move_element(5, 100.0),
         lambda tools: tools.set_field(3, angle_deg=1.0),
         lambda tools: tools.set_field(0, diameter_mm=-1.0),
         lambda tools: tools.set_image_z(0.0),
@@ -115,8 +115,8 @@ def test_destructive_file_tools_protect_unsaved_work(tools, tmp_path):
         tools.load_zmx(zmx_path)
 
     loaded = tools.load_zmx(zmx_path, discard_unsaved=True)
-    assert len(loaded["lenses"]) == 1 and not loaded["has_unsaved_changes"]
-    assert tools.new_design()["lenses"] == []
+    assert len(loaded["elements"]) == 1 and not loaded["has_unsaved_changes"]
+    assert tools.new_design()["elements"] == []
 
 
 def test_project_tools_save_and_open_the_whole_design(tools, tmp_path):
@@ -142,6 +142,7 @@ def test_loading_a_missing_file_is_a_value_error(tools, tmp_path):
 @pytest.mark.parametrize("kind", PLOT_KINDS)
 def test_every_plot_is_a_png(tools, kind):
     tools.add_field()
+    tools.set_detector()  # for the detector plot, which needs one
     assert tools.get_plot(kind).startswith(b"\x89PNG")
 
 
@@ -151,16 +152,32 @@ def test_unknown_plot_names_the_choices(tools):
 
 
 def test_placing_and_moving_say_which_index_the_lens_has(tools):
-    assert tools.add_lens("LA1509-A")["new_lens_index"] == 1
-    assert tools.insert_lens("LA1509-A", front_z_mm=30.0)["new_lens_index"] == 0
-    assert tools.move_lens(0, front_z_mm=1000.0)["moved_lens_index"] == 1  # swapped
+    assert tools.add_lens("LA1509-A")["new_element_index"] == 1
+    assert tools.insert_lens("LA1509-A", front_z_mm=30.0)["new_element_index"] == 0
+    assert tools.move_element(0, front_z_mm=1000.0)["moved_element_index"] == 1  # swapped
 
 
 def test_a_paraxial_lens_with_no_position_goes_after_the_last_lens(tools):
     design = tools.add_paraxial_lens(focal_length_mm=50.0)
-    first, paraxial = design["lenses"]
-    assert design["new_lens_index"] == 1
+    first, paraxial = design["elements"]
+    assert design["new_element_index"] == 1
     assert paraxial["front_z_mm"] > first["back_z_mm"]
+
+
+def test_set_colour_rule(tools):
+    assert tools.get_design()["colour_rule"] == "wavelength"
+    tools.add_field()
+    assert tools.set_colour_rule("angle")["colour_rule"] == "angle"
+    assert tools.set_field(0, colour="#ff8800")["colour_rule"] == "custom"
+    with pytest.raises(ValueError, match="colour rule"):
+        tools.set_colour_rule("rainbow")
+
+
+def test_set_rays_per_field(tools):
+    assert tools.get_design()["rays_per_field"] == 5
+    assert tools.set_rays_per_field(9)["rays_per_field"] == 9
+    with pytest.raises(ValueError, match="odd number"):
+        tools.set_rays_per_field(8)
 
 
 def test_set_field_colour(tools):
@@ -182,4 +199,36 @@ def test_set_field_colour(tools):
 )
 def test_numbers_that_are_not_finite_are_refused(tools, call):
     with pytest.raises(ValueError, match="finite"):
+        call(tools)
+
+
+def test_add_and_set_an_aperture(tools):
+    design = tools.add_aperture(front_z_mm=60.0)
+    assert design["new_element_index"] == 0
+    iris = design["elements"][0]
+    assert iris["type"] == "aperture" and iris["diameter_mm"] is None
+    assert iris["surface_range"] is None
+    assert design["elements"][1]["type"] == "lens"
+    assert design["source"]["z_mm"] == 100.0  # still at the first lens
+
+    design = tools.set_aperture(0, diameter_mm=4.0)
+    assert design["elements"][0]["surface_range"] == [1, 1]
+    assert tools.get_summary()["beam_is_clipped"]
+    assert tools.set_aperture(0)["elements"][0]["diameter_mm"] is None
+    assert len(tools.add_aperture(diameter_mm=2.0)["elements"]) == 3  # behind the lens
+
+
+@pytest.mark.parametrize(
+    ("call", "message"),
+    [
+        (lambda tools: tools.set_aperture(1, 4.0), "not an aperture"),
+        (lambda tools: tools.set_aperture(0, -4.0), "diameter"),
+        (lambda tools: tools.flip_lens(0), "no sides"),
+        (lambda tools: tools.replace_lens(0, part_number="LA1509-A"), "Only a lens"),
+        (lambda tools: tools.make_plossl(0), "Only a lens"),
+    ],
+)
+def test_bad_aperture_requests_are_refused(tools, call, message):
+    tools.add_aperture(front_z_mm=60.0)
+    with pytest.raises(ValueError, match=message):
         call(tools)

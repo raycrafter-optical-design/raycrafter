@@ -16,7 +16,7 @@ LA1509_RADIUS_MM = 51.51  # the curved face of the LA1509 plano-convex lens (N-B
 def ideal_lens_bench() -> OpticalModel:
     """A paraxial lens of f = 100 mm with its front at z = 100 mm, and one 10 mm beam."""
     model = OpticalModel(add_default_lens=False)
-    model.insert_lens(model.make_paraxial_lens(100.0, z=100.0))
+    model.insert_element(model.make_paraxial_lens(100.0, z=100.0))
     return model
 
 
@@ -156,3 +156,45 @@ def test_every_wavelength_is_exported_to_zemax(ideal_lens_bench, tmp_path):
     zmx_path = tmp_path / "two_wavelengths.zmx"
     ideal_lens_bench.save_zmx(str(zmx_path))
     assert zmx_path.read_text().count("WAVM") == 2
+
+
+# ------------------------------------------------------------------ rays drawn per field (#84)
+
+
+@pytest.mark.parametrize("ray_count", [3, 5, 31])
+def test_each_field_is_drawn_with_the_chosen_number_of_rays(ray_count):
+    model = OpticalModel()
+    model.add_field()
+    model.state.fields[1].angle_deg = 2.0
+    model.set_rays_per_field(ray_count)
+    fast_trace = model.trace_fast()
+    assert [paths.y.shape[1] for paths in fast_trace.paths] == [ray_count, ray_count]
+
+    # The middle ray is the chief ray: it still gives the image height of each field.
+    for paths, (_x, image_y) in zip(fast_trace.paths, fast_trace.chief_ray_image_points):
+        assert paths.y[-1, ray_count // 2] == pytest.approx(image_y)
+
+
+def test_the_number_of_drawn_rays_does_not_change_the_spot():
+    model = OpticalModel()
+    default_spot = model.trace_fast().spot
+    model.set_rays_per_field(31)
+    spot = model.trace_fast().spot
+    assert spot.rms_radius == pytest.approx(default_spot.rms_radius)
+    assert spot.x.size == default_spot.x.size
+
+
+@pytest.mark.parametrize("ray_count", [1, 4, 33, 0, -5, 7.0])
+def test_a_ray_count_that_is_not_allowed_is_refused(ray_count):
+    model = OpticalModel()
+    with pytest.raises(ValueError, match="odd number from 3 to 31"):
+        model.set_rays_per_field(ray_count)
+    assert model.state.rays_per_field == 5
+
+
+def test_the_number_of_drawn_rays_is_undone():
+    model = OpticalModel()
+    model.clear_undo_history()
+    model.set_rays_per_field(11)
+    model.record_undo_step()
+    assert model.undo() and model.state.rays_per_field == 5

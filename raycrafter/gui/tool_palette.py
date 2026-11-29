@@ -1,9 +1,9 @@
 """The tool palette: the narrow strip of tool icons down the left of the main window.
 
-One tool is active at a time, as in a graphics editor. Move is the default; the add tools
-stay active after placing something, so several can be placed in a row, until another tool
-is chosen or V or Escape goes back to Move. Below a separator, Autofocus is an action, not
-a tool: it runs once and leaves the active tool as it was.
+One tool is active at a time, as in a graphics editor. Move is the default. After placing
+something an add tool goes back to Move, except the paraxial lens tool, which stays active so
+that several can be placed in a row (see ``raycrafter.gui.tool_actions``). Below a separator,
+Autofocus is an action, not a tool: it runs once and leaves the active tool as it was.
 
 What each tool does is up to the main window (see ``raycrafter.gui.tool_actions``); this
 module only shows the tools and reports the user's choice.
@@ -18,8 +18,10 @@ from PyQt6.QtGui import QAction, QActionGroup, QIcon, QKeySequence
 from PyQt6.QtWidgets import QToolBar, QWidget
 
 from raycrafter.gui.tool_icons import (
+    aperture_icon,
     autofocus_icon,
     catalogue_lens_icon,
+    detector_icon,
     field_icon,
     move_icon,
     paraxial_lens_icon,
@@ -37,6 +39,8 @@ class Tool(Enum):
     ADD_PARAXIAL_LENS = "add paraxial lens"
     ADD_CATALOGUE_LENS = "add catalogue lens"
     ADD_USER_PART = "add user part"
+    ADD_APERTURE = "add aperture"
+    ADD_DETECTOR = "add detector"
     ADD_FIELD = "add field"
 
 
@@ -47,6 +51,8 @@ TOOL_DETAILS: dict[Tool, tuple] = {
     Tool.ADD_PARAXIAL_LENS: (paraxial_lens_icon, "Add paraxial lens", "P"),
     Tool.ADD_CATALOGUE_LENS: (catalogue_lens_icon, "Add catalogue lens", "L"),
     Tool.ADD_USER_PART: (user_part_icon, "Add user part", "U"),
+    Tool.ADD_APERTURE: (aperture_icon, "Add aperture", "A"),
+    Tool.ADD_DETECTOR: (detector_icon, "Add detector to the image plane", "D"),
     Tool.ADD_FIELD: (field_icon, "Add field", "R"),
 }
 

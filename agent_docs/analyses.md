@@ -1,0 +1,66 @@
+# analyses: what is computed from a traced design
+
+## Scope
+`c.analysis` `c.distortion`.
+Tests: unit `test_physics` `test_fast_trace` `test_distortion`; gui `test_report_3d`
+(distortion tab). A new analysis needs a check against a known value (CLAUDE.md).
+
+## Map
+- `c.analysis`: result dataclasses (`SpotResult` `RayPaths` `SystemSummary` `FNumberResult`
+  `DetectorLight` `FastTrace` `ThroughFocusResult` `RayFanResult` `MtfResult`
+  `FieldCurvatureResult`) and
+  functions of an OS: `trace_fast` (fast path: every fld's spot + SV rays
+  (`OS.rays_per_field` of them) + summary and open-aperture sizes in one trace; with a ray
+  count, each fld's light at the detector too), `compute_detector`, `compute_through_focus`,
+  `compute_ray_fan`, `compute_f_number`, `compute_mtf` (OL `FFTMTF`), `compute_field_curvature`,
+  `find_best_focus_z` (autofocus), `airy_radius`, `transmitted`, `stop_clipped_by` (what cuts
+  the on-axis light before the stop), `open_aperture_diameter_mm`.
+- `c.distortion`: `compute_distortion` -> `DistortionResult` (grid distortion of a finite
+  object, or distortion against height); traced by RaCr.
+
+## Selected fld vs all flds
+Spot, SV and detector: every fld. Through-focus, MTF, ray fan, field curvature, f-number,
+autofocus: the selected fld (`OS.selected_field`).
+
+## How to add an analysis
+1. Result dataclass + `compute_x(state)` in `c.analysis` (or a new `c.<name>` if large, like
+   `c.distortion`). Reuse `trace_fast` rays where possible; avoid extra traces.
+2. Test against a known value (paraxial formula, Zemax number, or OL).
+3. OM wrapper (bench.md). GUI panel on the slow path (gui.md). Report figure + explanation
+   (report3d.md). `DesignTools`/`Bench` access (scripting.md).
+
+## Rules and pitfalls
+- After the last surface rays are straight lines: move them to another plane with
+  position + slope * offset instead of re-tracing (through-focus, autofocus).
+- A fraction of the light needs equal-area pupil sampling (`c.detector.pupil_points`); the
+  hexapolar spot rings overweight the pupil's edge.
+- The spot diagram centres each fld on its own centroid (`SpotResult.x`/`y`;
+  `spot_view_half_width_um`); true positions are `position_x`/`position_y` (the detector plot
+  draws true positions).
+- Rays come from `ray_launch.launch_fields`, so they fill the stop when asked to: never assume
+  where a ray starts. Launch many flds in one call (field curvature does: one trace). With a
+  filled stop the MTF lets OL set its pupil from the stop (`float_by_stop_size`).
+- Use only transmitted rays; no light -> empty/NaN result with `has_light` False, never a crash.
+- f-number needs an extra trace: never on the fast path during a drag.
+- OL's wavefront quantities (OPD, MTF) are wrong off axis for ideal (paraxial) lenses (upstream
+  bug); MTF ignores fld offset (#10); field curvature and MTF ignore a ZMX stop pivot (#24).
+
+## Log
+### 261123 Modelling choices in the analyses (pilot)
+D: through-focus and autofocus propagate traced image-plane rays in straight lines (no re-trace).
+Field curvature = least-squares focus of ray fans, not OL's `FieldCurvature`. Beam vergence =
+object at -1000/V mm. Airy radius uses NA from the traced rays.
+W: each fast (<1 ms vectorised) and right for any vergence or tilt.
+N: the vergence rule was superseded by 261124 "rays launched by RaCr" (optics.md).
+
+### 261124 f-number from the transmitted beam
+D: f/# = |EFL| / diameter of the on-axis beam that gets through every lens, shown e.g. "f/1.9
+(beam clipped to 10.8 mm)" when a rim cuts the beam.
+W: an overfilled lens's rim sets the cone. Probably differs from Zemax paraxial F/# (system
+aperture, #5); matching Zemax not the aim. No field stops yet. Cost: see gui.md "Responsiveness
+first" (computed only when not dragging).
+
+### 261126 Distortion measured against the near-axis magnification (#30)
+D: ideal grid scaled by the image/object ratio of a near-axis point on the IP, not paraxial M.
+Corners at the farthest object point. Traced by RaCr (`c.distortion`).
+W: with paraxial M a defocused image reads as distorted; Zemax and OL avoid it the same way.

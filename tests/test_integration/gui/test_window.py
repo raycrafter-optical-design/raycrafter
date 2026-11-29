@@ -1,0 +1,168 @@
+"""GUI tests: the main window: style, Help and About, the bench viewer and the agent link."""
+
+import pytest
+from PyQt6.QtCore import Qt
+from PyQt6.QtGui import QDesktopServices
+from PyQt6.QtTest import QTest
+
+from raycrafter.gui.about_dialog import DOCS_URL, PROJECT_URL, AboutDialog
+from raycrafter.gui.main_window import MainWindow
+from raycrafter.gui.style import force_light_colour_scheme
+
+
+def test_light_colour_scheme_is_forced(application):
+    """Button text must stay dark when the OS is in dark mode (white-on-white on Windows 11).
+
+    The headless "offscreen" platform has no colour-scheme support and reports Unknown, so this
+    checks only that the scheme is not dark and that the button text colour is dark. The real
+    dark-mode case has to be checked by hand on Windows 11 or macOS in dark mode.
+    """
+    force_light_colour_scheme(application)
+    assert application.styleHints().colorScheme() != Qt.ColorScheme.Dark
+    button_text_colour = application.palette().buttonText().color()
+    assert button_text_colour.lightness() < 128
+
+
+def test_bench_viewer_lists_highlights_follows_and_deletes(application):
+    from raycrafter import palette
+    from raycrafter.gui.ray_curves import HIGHLIGHTED_RAY_WIDTH_PX
+
+    window = MainWindow()
+    window.model.add_lens("LA1509-A")
+    window.model.add_field()
+    window.side_view.rebuild_element_graphics()
+    window.show()
+    window.recompute_and_redraw()
+    window.view_bench_action.trigger()
+    viewer = window.bench_viewer
+    assert viewer.isVisible()
+
+    # One row per lens and field, numbered as the Python API numbers them.
+    lens_rows = [
+        viewer.element_section.child(row) for row in range(viewer.element_section.childCount())
+    ]
+    assert [(row.text(0), row.text(1)) for row in lens_rows] == [
+        ("0", "ACT508-200-A"),
+        ("1", "LA1509-A"),
+    ]
+    assert lens_rows[0].text(3).startswith("Thorlabs, Ø")
+    assert "surfaces 1–3" in lens_rows[0].text(3)
+    assert viewer.field_section.childCount() == 2
+    assert viewer.image_row.text(2) == f"{window.model.state.image_z:.1f}"
+
+    # Clicking a lens row highlights the lens; clicking a field row thickens its rays.
+    viewer.tree.setCurrentItem(lens_rows[1])
+    assert window.side_view.highlighted_element_index == 1
+    assert window.side_view.element_colour(1) == palette.LENS_HOVER
+    viewer.tree.setCurrentItem(viewer.field_section.child(1))
+    assert window.side_view.highlighted_field_index == 1
+    assert window.side_view.ray_curves[1].opts["pen"].widthF() == HIGHLIGHTED_RAY_WIDTH_PX
+
+    # Moving a lens updates its position in the list.
+    viewer.tree.setCurrentItem(lens_rows[1])
+    window.model.move_element(1, window.model.state.elements[1].z + 20.0)
+    window.recompute_and_redraw()
+    assert lens_rows[1].text(2).startswith(f"{window.model.state.elements[1].z:.1f}")
+    assert lens_rows[1].isSelected()  # the selection survives the update
+
+    # The last field cannot be deleted; a lens and other fields can.
+    viewer.tree.setCurrentItem(viewer.field_section.child(0))
+    viewer.field_section.child(1).setSelected(True)
+    assert not viewer.delete_button.isEnabled()
+    viewer.field_section.child(1).setSelected(False)
+    viewer.delete_button.click()
+    window.recompute_and_redraw()
+    assert len(window.model.state.fields) == 1 and viewer.field_section.childCount() == 1
+
+    viewer.tree.setCurrentItem(viewer.element_section.child(0))
+    QTest.keyClick(viewer.tree, Qt.Key.Key_Delete)
+    window.recompute_and_redraw()
+    assert [lens.part_number for lens in window.model.state.elements] == ["LA1509-A"]
+    assert viewer.element_section.childCount() == 1
+
+    # Closing the viewer removes the highlight.
+    viewer.tree.setCurrentItem(viewer.element_section.child(0))
+    assert window.side_view.highlighted_element_index == 0
+    viewer.close()
+    assert window.side_view.highlighted_element_index is None
+    window.close()
+
+
+def test_help_menu_opens_the_documentation(application, monkeypatch):
+    window = MainWindow()
+    opened_urls = []
+    monkeypatch.setattr(QDesktopServices, "openUrl", lambda url: opened_urls.append(url.toString()))
+    help_menu = window.menuBar().actions()[-1].menu()
+    help_menu.actions()[0].trigger()
+    assert opened_urls == [DOCS_URL]
+    window.close()
+
+
+def test_about_box_shows_the_project_link(application):
+    about = AboutDialog()
+    assert "RayCrafter" in about.text_label.text()
+    assert PROJECT_URL in about.text_label.text()
+    about.close()
+
+
+def call_agent_tool_from_another_thread(application, client, tool_name, arguments):
+    """Make an agent tool call from a thread, as the MCP server does, while Qt runs events."""
+    import threading
+    import time
+
+    outcome = {}
+
+    def call():
+        try:
+            outcome["result"] = client.call(tool_name, arguments)
+        except Exception as error:  # handed back to the test
+            outcome["error"] = error
+
+    thread = threading.Thread(target=call)
+    thread.start()
+    while thread.is_alive():
+        application.processEvents()
+        time.sleep(0.005)
+    thread.join()
+    if "error" in outcome:
+        raise outcome["error"]
+    return outcome["result"]
+
+
+def test_an_agent_edits_the_open_window_and_it_redraws(application, tmp_path):
+    from raycrafter.gui.agent_link import AgentLink
+    from raycrafter.mcp_server.link import LinkClient
+
+    window = MainWindow()
+    window.show()
+    endpoint_path = tmp_path / "agent_link.json"
+    agent_link = AgentLink(window, endpoint_path)
+    agent_link.start()
+    try:
+        client = LinkClient(endpoint_path)
+        assert len(window.side_view.element_graphics) == 1
+
+        design = call_agent_tool_from_another_thread(
+            application, client, "add_lens", {"part_number": "AC254-050-A"}
+        )
+        assert len(design["elements"]) == 2
+        assert len(window.model.state.elements) == 2
+        assert len(window.side_view.element_graphics) == 2  # the picture followed the model
+
+        summary = call_agent_tool_from_another_thread(application, client, "get_summary", {})
+        assert summary["effective_focal_length_mm"] is not None
+
+        # The call the Python API (Bench.connect) uses to copy the design is answered too.
+        state = call_agent_tool_from_another_thread(application, client, "get_state", {})
+        assert [lens["part_number"] for lens in state["elements"]][1] == "AC254-050-A"
+
+        with pytest.raises(ValueError, match="There is no element 9"):
+            call_agent_tool_from_another_thread(
+                application, client, "delete_element", {"element_index": 9}
+            )
+        with pytest.raises(ValueError, match="Unknown tool"):
+            call_agent_tool_from_another_thread(application, client, "__import__", {})
+    finally:
+        agent_link.stop()
+        window.close()
+    assert not endpoint_path.exists()

@@ -20,10 +20,12 @@ from __future__ import annotations
 import html
 from datetime import datetime
 
-from raycrafter.core.analysis import airy_radius
+from raycrafter.core.analysis import StopSetValues, airy_radius
+from raycrafter.core.field_colours import field_colours
 from raycrafter.core.fields import chief_ray_angle_deg, field_height_mm
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.plot_geometry import (
+    detector_fraction_text,
     distortion_title,
     f_number_text,
     field_name,
@@ -31,8 +33,16 @@ from raycrafter.core.plot_geometry import (
     image_point_text,
     magnification_text,
     rms_radius_text,
+    stop_warnings,
 )
-from raycrafter.core.state import AnyField, ObjectPoint, state_from_dict
+from raycrafter.core.state import (
+    AnyElement,
+    AnyField,
+    ObjectPoint,
+    PlacedLens,
+    state_from_dict,
+)
+from raycrafter.core.stop import stop_index
 from raycrafter.report import figures, viewer_3d
 from raycrafter.report.explanations import EXPLANATIONS
 from raycrafter.report.viewer_3d import json_for_script, read_asset
@@ -72,22 +82,44 @@ def vergence_words(vergence: float) -> str:
     return "converging" if vergence > 0 else "diverging"
 
 
-def field_html(field_index: int, light: AnyField) -> str:
-    """A one-line description of a field, in the field's colour."""
+def element_html(element: AnyElement) -> str:
+    """The name of a lens or aperture, saying if a lens is flipped and which is the stop."""
+    flipped = isinstance(element, PlacedLens) and element.flipped
+    notes = " (flipped)" if flipped else ""
+    notes += " (stop)" if element.is_stop else ""
+    return html.escape(element.name) + notes
+
+
+def field_html(
+    field_index: int, light: AnyField, colour: str, stop_values: StopSetValues | None = None
+) -> str:
+    """A one-line description of a field, written in the field's colour.
+
+    ``stop_values`` are given for a field that fills the stop: the stop then sets its width
+    and offset (a beam) or NA (an object point), in place of the typed ones.
+    """
     if isinstance(light, ObjectPoint):
+        numerical_aperture = f"NA {light.numerical_aperture:g}"
+        if stop_values is not None:
+            numerical_aperture = f"NA {stop_values.numerical_aperture:.3f} (set by the stop)"
         text = (
             f"{field_name(field_index)}: object point at {field_position_text(light)}, "
-            f"NA {light.numerical_aperture:g}, {light.wavelength_nm:g} nm"
+            f"{numerical_aperture}, {light.wavelength_nm:g} nm"
         )
     else:
+        width, offset_mm = f"{light.diameter_mm:g} mm", light.offset_mm
+        if stop_values is not None:
+            assert stop_values.offset_mm is not None  # a beam's
+            width = f"{stop_values.diameter_mm:.2f} mm wide (set by the stop)"
+            offset_mm = round(stop_values.offset_mm, 2) + 0.0  # + 0.0: never "-0"
         text = (
-            f"{field_name(field_index)}: {light.diameter_mm:g} mm "
+            f"{field_name(field_index)}: {width} "
             f"{vergence_words(light.vergence_dioptres)} at {light.angle_deg:+.1f}°, "
             f"{light.wavelength_nm:g} nm"
         )
-        if light.offset_mm != 0.0:
-            text += f", offset {light.offset_mm:+g} mm"
-    return f'<span style="color:{light.display_colour()}">{html.escape(text)}</span>'
+        if offset_mm != 0.0:
+            text += f", offset {offset_mm:+g} mm"
+    return f'<span style="color:{colour}">{html.escape(text)}</span>'
 
 
 def message_html(message: str) -> str:
@@ -167,20 +199,38 @@ def build_report_html(model: OpticalModel) -> str:
         chips.append(chip_html("f-number", f_number_text(f_number)))
     if airy is not None:
         chips.append(chip_html("Airy radius", f"{airy * 1000:.1f} µm"))
+    stop = stop_index(state)
+    if stop is not None:
+        filled = "filled by the fields" if state.fields_fill_stop else "not filled"
+        name = html.escape(state.elements[stop].name)
+        chips.append(chip_html("Aperture stop", f"{name}, {filled}"))
+    detector_light = None if state.detector is None else model.compute_detector()
+    if detector_light is not None:
+        selected_fraction = detector_light[state.selected_field_index].fraction
+        chips.append(
+            chip_html("On detector", html.escape(detector_fraction_text(selected_fraction)))
+        )
 
-    lens_names = ", ".join(
-        html.escape(lens.part_number) + (" (flipped)" if lens.flipped else "")
-        for lens in state.lenses
-    )
+    element_names = ", ".join(element_html(element) for element in state.elements)
+    colours = field_colours(state)
+    stop_values = fast_trace.stop_values or [None] * len(state.fields)
     ray_subtitle = " &middot; ".join(
-        [lens_names] + [field_html(index, beam) for index, beam in enumerate(state.fields)]
+        [element_names]
+        + [
+            field_html(index, beam, colours[index], stop_values[index])
+            for index, beam in enumerate(state.fields)
+        ]
+        + [
+            f"<b>{html.escape(warning)}</b>"
+            for warning in stop_warnings(state, fast_trace.stop_values, model.stop_clipped_by())
+        ]
     )
 
     # The spot shows every field; the RMS radius quoted is the selected field's.
     spot_subtitle = f"RMS radius {rms_radius_text(spot, 'µm')}"
     if len(state.fields) > 1:
         spot_subtitle = (
-            f'<span style="color:{selected.display_colour()}">'
+            f'<span style="color:{colours[state.selected_field_index]}">'
             f"{field_name(state.selected_field_index)}: {spot_subtitle}</span>"
         )
 
@@ -259,6 +309,22 @@ def build_report_html(model: OpticalModel) -> str:
                 "span-3",
             ),
         ]
+
+    if state.detector is not None and detector_light is not None:
+        shares = " &middot; ".join(
+            f'<span style="color:{colours[index]}">{field_name(index)}: '
+            f"{html.escape(detector_fraction_text(light.fraction))}</span>"
+            for index, light in enumerate(detector_light)
+        )
+        cards.append(
+            card_html(
+                "detector",
+                "Detector",
+                f"{html.escape(state.detector.size_text)} &middot; light on it: {shares}",
+                figures.figure_to_inline_svg(figures.draw_detector(state, detector_light)),
+                "span-3",
+            )
+        )
 
     explanation_data = {
         key: {"title": title, "paragraphs": paragraphs}

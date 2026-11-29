@@ -1,68 +1,86 @@
-"""How a lens is drawn on the side view: its shape, its drag handle and its name tag.
+"""How lenses and apertures are drawn on the side view: shape and drag handle.
 
-``LensShape`` draws a lens (a glass body, or for a paraxial lens a line with arrowheads);
-``LensGraphics`` adds the invisible region by which a lens on the bench is dragged.
-``Placement`` holds the dashed "ghost" of lenses being placed, before they are on the bench.
-They are kept apart from ``raycrafter.gui.side_view``, which arranges them, to keep that file
-a manageable size.
+``LensShape`` draws a lens (a glass body, or for a paraxial lens a line with arrowheads) and
+``ApertureShape`` an aperture (a blade each side of its opening); ``shape_for`` picks one.
+``ElementGraphics`` adds the invisible region by which an element on the bench is dragged.
+``Placement`` holds the dashed "ghost" of elements being placed, before they are on the
+bench. They are kept apart from ``raycrafter.gui.side_view``, which arranges them, to keep
+that file a manageable size.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+import numpy as np
 import pyqtgraph as pg
 from PyQt6.QtCore import Qt
-from PyQt6.QtGui import QBrush, QColor, QPainter
 
 from raycrafter import palette
-from raycrafter.core.plot_geometry import lens_surface_arcs
-from raycrafter.core.state import PlacedLens
+from raycrafter.core.apertures import DEFAULT_OPEN_DIAMETER_MM
+from raycrafter.core.plot_geometry import (
+    aperture_blade_mm,
+    aperture_radius_mm,
+    lens_surface_arcs,
+)
+from raycrafter.core.state import AnyElement, PlacedAperture, PlacedLens
 from raycrafter.gui.style import colour_with_alpha, join_with_gaps
 
-LENS_NAME_TRIM_PX = 2  # the name tag's box is this much tighter than its text item, top and bottom
-LENS_NAME_CORNER_PX = 4  # corner radius of the name tag
 LENS_FILL_ALPHA = 70  # fill opacity (0-255) of a lens on the bench
 GHOST_FILL_ALPHA = 35  # fill opacity of a lens being placed
 PARAXIAL_LINE_WIDTH_PX = 3  # a paraxial lens is drawn as a line this thick
+APERTURE_LINE_WIDTH_PX = 5  # an aperture's blades are drawn this thick
 PARAXIAL_ARROW_SIZE_PX = 11  # size of the arrowheads at each end of a paraxial lens
 PARAXIAL_GRAB_HALF_WIDTH_PX = 5  # a paraxial lens can be hovered and dragged this far either side
 
 
-class LensNameTag(pg.TextItem):
-    """White text on a solid, rounded, coloured box.
+class ElementShape:
+    """The pyqtgraph items that draw one element (a lens or an aperture).
 
-    pyqtgraph's own TextItem fill is a sharp-cornered rectangle, so the box is drawn here.
+    On its own it is the ghost of an element being placed; ``ElementGraphics`` adds dragging
+    for those on the bench. Subclasses set ``outline`` and ``items`` and give ``draw``.
     """
 
-    def __init__(self) -> None:
-        super().__init__(color="w", anchor=(0.5, 1))
-        self.box_colour = QColor(palette.LENS_HOVER)
+    outline: pg.PlotCurveItem
+    items: list
 
-    def paint(self, painter, *args) -> None:
-        """Let TextItem set the painter up (it draws no fill itself), then draw the box."""
-        super().paint(painter, *args)
-        box = self.textItem.mapToParent(self.textItem.boundingRect()).boundingRect()
-        box.adjust(0, LENS_NAME_TRIM_PX, 0, -LENS_NAME_TRIM_PX)  # the text item has extra margin
-        painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(QBrush(self.box_colour))
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
-        painter.drawRoundedRect(box, LENS_NAME_CORNER_PX, LENS_NAME_CORNER_PX)
+    def __init__(self, plot_item: pg.PlotItem) -> None:
+        self.plot_item = plot_item
+
+    def draw(self, element: AnyElement, colour: str, dashed: bool = False) -> None:
+        """Draw the element where it is; dashed for the ghost of one being placed."""
+        raise NotImplementedError
+
+    def remove(self) -> None:
+        """Take all of this element's items off the plot."""
+        for item in self.items:
+            self.plot_item.removeItem(item)
+
+    def set_visible(self, visible: bool) -> None:
+        """Show or hide the element."""
+        for item in self.items:
+            item.setVisible(visible)
+
+    def is_visible(self) -> bool:
+        """True if the element is drawn."""
+        return self.outline.isVisible()
+
+    def set_z_value(self, z_value: float) -> None:
+        """Stacking order: items with a higher value are drawn on top."""
+        for item in self.items:
+            item.setZValue(z_value)
 
 
-class LensShape:
+class LensShape(ElementShape):
     """The pyqtgraph items that draw a lens.
 
     A catalogue lens is a filled glass body with its outline. A paraxial lens is a thick
     vertical line with an arrowhead at each end: pointing outwards for a positive lens and
     inwards for a negative one.
-
-    On its own this is the ghost of a lens being placed; ``LensGraphics`` adds dragging for
-    the lenses on the bench.
     """
 
     def __init__(self, plot_item: pg.PlotItem, paraxial: bool = False) -> None:
-        self.plot_item = plot_item
+        super().__init__(plot_item)
         self.paraxial = paraxial
         self.outline = pg.PlotCurveItem(connect="finite")
 
@@ -72,7 +90,7 @@ class LensShape:
                 pen=pg.mkPen(None),
                 brush=pg.mkBrush(palette.PARAXIAL_ARROW),
             )
-            self.items: list = [self.outline, self.arrowheads]
+            self.items = [self.outline, self.arrowheads]
         else:
             # The front and back outlines drive the fill; the outline curve draws the shape.
             self.front_curve = pg.PlotCurveItem()
@@ -82,36 +100,18 @@ class LensShape:
         for item in self.items:
             plot_item.addItem(item)
 
-    def remove(self) -> None:
-        """Take all of this lens's items off the plot."""
-        for item in self.items:
-            self.plot_item.removeItem(item)
-
-    def set_visible(self, visible: bool) -> None:
-        """Show or hide the lens."""
-        for item in self.items:
-            item.setVisible(visible)
-
-    def is_visible(self) -> bool:
-        """True if the lens is drawn."""
-        return self.outline.isVisible()
-
-    def set_z_value(self, z_value: float) -> None:
-        """Stacking order: items with a higher value are drawn on top."""
-        for item in self.items:
-            item.setZValue(z_value)
-
-    def draw(self, lens: PlacedLens, colour: str, dashed: bool = False) -> None:
+    def draw(self, element: AnyElement, colour: str, dashed: bool = False) -> None:
         """Draw the lens body and outline at its current position and orientation.
 
         A dashed outline and fainter fill mark the ghost of a lens that is being placed.
         """
+        assert isinstance(element, PlacedLens)
         line_style = Qt.PenStyle.DashLine if dashed else Qt.PenStyle.SolidLine
         if self.paraxial:
-            self._draw_paraxial(lens, colour, line_style)
+            self._draw_paraxial(element, colour, line_style)
             return
 
-        edge_y, surface_arcs_z = lens_surface_arcs(lens)
+        edge_y, surface_arcs_z = lens_surface_arcs(element)
 
         # The glass body runs from the first surface to the last; internal cemented surfaces
         # are drawn as lines on top.
@@ -143,96 +143,154 @@ class LensShape:
         )
 
 
-class LensGraphics(LensShape):
-    """A lens on the bench: its shape plus an invisible region that lets it be dragged.
+class ApertureShape(ElementShape):
+    """An aperture: a thick blade from each edge of its opening outwards.
 
-    The region spans the lens from front to back vertex. A paraxial lens has no thickness,
-    so its region is widened by ``grab_margin_mm`` on each side to give the pointer
-    something to hold.
+    Attributes
+    ----------
+    open_diameter_mm : float
+        The diameter drawn while the aperture is open, which follows the rays.
     """
 
-    def __init__(self, plot_item: pg.PlotItem, paraxial: bool = False) -> None:
-        super().__init__(plot_item, paraxial)
+    def __init__(self, plot_item: pg.PlotItem) -> None:
+        super().__init__(plot_item)
+        self.open_diameter_mm = DEFAULT_OPEN_DIAMETER_MM
+        self.outline = pg.PlotCurveItem(connect="finite")
+        self.items = [self.outline]
+        plot_item.addItem(self.outline)
+
+    def draw(self, element: AnyElement, colour: str, dashed: bool = False) -> None:
+        """Draw the two blades about the opening."""
+        assert isinstance(element, PlacedAperture)
+        inner, outer = aperture_blade_mm(aperture_radius_mm(element, self.open_diameter_mm))
+        self.outline.setData(
+            [element.z, element.z, np.nan, element.z, element.z],
+            [inner, outer, np.nan, -inner, -outer],
+        )
+        pen = pg.mkPen(colour, width=APERTURE_LINE_WIDTH_PX)
+        pen.setCapStyle(Qt.PenCapStyle.FlatCap)  # so that the opening is not drawn narrower
+        if dashed:
+            pen.setStyle(Qt.PenStyle.DotLine)
+        self.outline.setPen(pen)
+
+
+def shape_for(plot_item: pg.PlotItem, element: AnyElement) -> ElementShape:
+    """A new shape of the right kind for this element, on the plot."""
+    if isinstance(element, PlacedAperture):
+        return ApertureShape(plot_item)
+    return LensShape(plot_item, paraxial=element.is_paraxial)
+
+
+def drawn_half_height_mm(
+    element: AnyElement, open_diameter_mm: float = DEFAULT_OPEN_DIAMETER_MM
+) -> float:
+    """How far above the axis an element is drawn (mm)."""
+    if isinstance(element, PlacedAperture):
+        return aperture_blade_mm(aperture_radius_mm(element, open_diameter_mm))[1]
+    return element.semi_aperture
+
+
+class ElementGraphics:
+    """An element on the bench: its shape plus an invisible region that lets it be dragged.
+
+    The region spans the element from front to back vertex. A paraxial lens and an aperture
+    have no thickness, so their region is widened by ``grab_margin_mm`` on each side to give
+    the pointer something to hold.
+    """
+
+    def __init__(self, plot_item: pg.PlotItem, element: AnyElement) -> None:
+        self.plot_item = plot_item
+        self.shape = shape_for(plot_item, element)
         self.grab_margin_mm = 0.0
 
-        # The region is invisible; it only provides whole-lens dragging along z. pyqtgraph
+        # The region is invisible; it only provides whole-element dragging along z. pyqtgraph
         # derives a hover brush from the normal one, and with a transparent brush that came
         # out solid black, so the hover brush is set explicitly (also transparent; the
-        # hovered lens itself turns darker instead).
+        # hovered element itself turns darker instead).
         transparent = pg.mkBrush(0, 0, 0, 0)
         self.region = pg.LinearRegionItem(values=(0, 1), movable=True, brush=transparent)
         self.region.setHoverBrush(transparent)
         for edge_line in self.region.lines:
             edge_line.setPen(pg.mkPen(None))
             edge_line.setMovable(False)
-        self.items.append(self.region)
+        if isinstance(element, PlacedAperture):
+            # An aperture against a lens must still be grabbable: its region lies on top.
+            self.region.setZValue(self.region.zValue() + 1)
         plot_item.addItem(self.region)
 
-    def update(self, lens: PlacedLens, colour: str) -> None:
-        """Redraw the lens and move its drag region to match."""
-        self.draw(lens, colour)
-        if self.paraxial:
+    def update(self, element: AnyElement, colour: str) -> None:
+        """Redraw the element and move its drag region to match."""
+        self.shape.draw(element, colour)
+        if element.thickness == 0.0:
             self.grab_margin_mm = paraxial_grab_margin_mm(self.plot_item)
         self.region.blockSignals(True)
-        self.region.setRegion((lens.z - self.grab_margin_mm, lens.back_z + self.grab_margin_mm))
+        self.region.setRegion(
+            (element.z - self.grab_margin_mm, element.back_z + self.grab_margin_mm)
+        )
         self.region.blockSignals(False)
 
     def requested_front_z(self) -> float:
-        """Where the user has dragged the lens's front vertex to (mm)."""
+        """Where the user has dragged the element's front vertex to (mm)."""
         return float(self.region.getRegion()[0]) + self.grab_margin_mm
+
+    def remove(self) -> None:
+        """Take the element and its drag region off the plot."""
+        self.shape.remove()
+        self.plot_item.removeItem(self.region)
 
 
 def paraxial_grab_margin_mm(plot_item: pg.PlotItem) -> float:
-    """How far either side of a paraxial lens (mm) the pointer can be and still hold it."""
+    """How far either side of a paraxial lens or aperture (mm) the pointer can be and still
+    hold it."""
     mm_per_pixel = plot_item.vb.viewPixelSize()[0]
     return PARAXIAL_GRAB_HALF_WIDTH_PX * mm_per_pixel
 
 
 @dataclass
 class Placement:
-    """New lenses following the pointer, waiting for a click to be put on the bench.
+    """New elements following the pointer, waiting for a click to be put on the bench.
 
-    The lenses are one catalogue or paraxial lens, or the lenses of a user part, which are
-    placed together as one assembly.
+    They are one lens or aperture, or the elements of a user part, which are placed together
+    as one assembly.
 
     Attributes
     ----------
-    lenses : list of PlacedLens
-        The new lenses (not yet in the model); their z is kept at the ghost's position.
-    ghosts : list of LensShape
-        Their dashed outlines on the plot, one per lens.
+    elements : list of PlacedLens or PlacedAperture
+        The new elements (not yet in the model); their z is kept at the ghost's position.
+    ghosts : list of ElementShape
+        Their dashed outlines on the plot, one per element.
     assembly_name : str or None
         For a user part, its name, which the new assembly is given.
     fits : bool
         True if the lenses fit at the ghost's current position.
     """
 
-    lenses: list[PlacedLens]
-    ghosts: list[LensShape] = field(default_factory=list)
+    elements: list[AnyElement]
+    ghosts: list[ElementShape] = field(default_factory=list)
     assembly_name: str | None = None
     fits: bool = False
 
     @property
     def name(self) -> str:
-        """What the name tag shows: the part's name, or the lens's part number."""
-        return self.assembly_name or self.lenses[0].part_number
+        """What the name tag shows: the part's name, or the element's."""
+        return self.assembly_name or self.elements[0].name
 
     @property
     def length_mm(self) -> float:
         """From the first front vertex to the last back vertex (mm)."""
-        return self.lenses[-1].back_z - self.lenses[0].z
+        return self.elements[-1].back_z - self.elements[0].z
 
     def move_to(self, front_z: float) -> None:
         """Move the lenses together so that the first front vertex is at ``front_z`` (mm)."""
-        shift = front_z - self.lenses[0].z
-        for lens in self.lenses:
-            lens.z += shift
+        shift = front_z - self.elements[0].z
+        for element in self.elements:
+            element.z += shift
 
     def draw(self) -> None:
         """Draw every ghost dashed, in blue where the lenses fit and red where they do not."""
         colour = ghost_colour(self)
-        for lens, ghost in zip(self.lenses, self.ghosts):
-            ghost.draw(lens, colour, dashed=True)
+        for element, ghost in zip(self.elements, self.ghosts):
+            ghost.draw(element, colour, dashed=True)
 
     def set_visible(self, visible: bool) -> None:
         """Show or hide the ghosts."""
@@ -250,5 +308,9 @@ class Placement:
 
 
 def ghost_colour(placement: Placement) -> str:
-    """Lens blue where the new lenses fit; red where they do not."""
-    return palette.LENS if placement.fits else palette.GHOST_BLOCKED
+    """Lens blue (or dark, for an aperture) where the new elements fit; red where they do
+    not."""
+    if not placement.fits:
+        return palette.GHOST_BLOCKED
+    only_apertures = all(isinstance(element, PlacedAperture) for element in placement.elements)
+    return palette.APERTURE if only_apertures else palette.LENS

@@ -99,7 +99,7 @@ def test_a_blocked_ray_ends_at_the_lens_that_blocks_it():
     (rays,) = objects_of(model.build_scene(), scene.RAYS)
     blocked = [line for line in rays.lines if line[-1, 2] < model.state.image_z - 1.0]
     assert blocked
-    semi_aperture = model.state.lenses[0].semi_aperture
+    semi_aperture = model.state.elements[0].semi_aperture
     for line in blocked:
         assert np.isfinite(line).all()
         assert np.hypot(*line[-1, :2]) > semi_aperture
@@ -107,9 +107,9 @@ def test_a_blocked_ray_ends_at_the_lens_that_blocks_it():
 
 def test_paraxial_lenses_and_assemblies_are_shown():
     model = OpticalModel(add_default_lens=False)
-    model.insert_lens(model.make_lens("AC254-050-A", 100.0))
+    model.insert_element(model.make_lens("AC254-050-A", 100.0))
     model.make_plossl(0)
-    model.insert_lens(model.make_paraxial_lens(100.0, 200.0))
+    model.insert_element(model.make_paraxial_lens(100.0, 200.0))
     first, second, thin = objects_of(model.build_scene(), scene.LENS)
     assert first.colour == second.colour != thin.colour
     assert thin.meshes[0].vertices[:, 2] == pytest.approx(200.0)

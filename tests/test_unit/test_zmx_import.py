@@ -9,7 +9,9 @@ from optiland.fileio import load_zemax_file, save_zemax_file
 from optiland.optic import Optic
 
 from raycrafter.core import OpticalModel
+from raycrafter.core.field_colours import field_colours
 from raycrafter.core.ray_launch import beam_at_first_lens
+from raycrafter.core.state import ColourRule
 from raycrafter.core.zmx_import import ZmxImportError, load_zmx
 
 
@@ -19,7 +21,7 @@ def mixed_bench() -> OpticalModel:
     model = OpticalModel()
     model.add_lens("AC254-050-A")
     model.flip_lens(1)
-    model.insert_lens(model.make_paraxial_lens(-80.0, z=300.0))
+    model.insert_element(model.make_paraxial_lens(-80.0, z=300.0))
     model.state.image_z = 400.0
     model.state.selected_field.vergence_dioptres = -2.0
     return model
@@ -31,10 +33,10 @@ def test_a_saved_design_loads_back_the_same(mixed_bench, tmp_path):
     original = mixed_bench.state
 
     loaded = load_zmx(zmx_path, mixed_bench.catalog)
-    lenses = loaded.state.lenses
-    assert [lens.part_number for lens in lenses] == [lens.part_number for lens in original.lenses]
+    lenses = loaded.state.elements
+    assert [lens.part_number for lens in lenses] == [lens.part_number for lens in original.elements]
     assert [lens.flipped for lens in lenses] == [False, True, False]
-    assert [lens.z for lens in lenses] == pytest.approx([lens.z for lens in original.lenses])
+    assert [lens.z for lens in lenses] == pytest.approx([lens.z for lens in original.elements])
     assert lenses[2].paraxial_focal_length_mm == -80.0
     assert loaded.state.image_z == pytest.approx(400.0)
     assert loaded.state.selected_field.vergence_dioptres == pytest.approx(-2.0)
@@ -50,14 +52,14 @@ def test_a_vendor_zmx_file_is_recognised_as_the_catalogue_lens(tmp_path):
     model = OpticalModel()
     zmx_path = tmp_path / "LC1054.zmx"
     zmx_path.write_text(model.catalog["LC1054"].zmx_text, encoding="utf-8")
-    lens = load_zmx(str(zmx_path), model.catalog).state.lenses[0]
+    lens = load_zmx(str(zmx_path), model.catalog).state.elements[0]
     assert lens.part_number == "LC1054" and lens.is_negative
 
 
 def test_a_lens_not_in_the_catalogue_keeps_its_prescription(mixed_bench, tmp_path):
     zmx_path = tmp_path / "modified.zmx"
     mixed_bench.save_zmx(str(zmx_path))
-    lens = mixed_bench.state.lenses[0]
+    lens = mixed_bench.state.elements[0]
     # Change the first curvature slightly, so no catalogue lens matches.
     text = zmx_path.read_text()
     old_curvature = f"CURV {1.0 / lens.surfaces[0].radius:.16E}"
@@ -65,7 +67,7 @@ def test_a_lens_not_in_the_catalogue_keeps_its_prescription(mixed_bench, tmp_pat
     zmx_path.write_text(text.replace(old_curvature, "CURV 1.0E-02", 1))
 
     loaded = load_zmx(str(zmx_path), mixed_bench.catalog)
-    imported = loaded.state.lenses[0]
+    imported = loaded.state.elements[0]
     assert imported.part_number == "Imported lens 1"
     assert imported.surfaces[0].radius == pytest.approx(100.0)
     assert imported.semi_aperture == pytest.approx(lens.semi_aperture)  # from the file's CLAP
@@ -94,7 +96,7 @@ def test_vergence_counts_the_air_before_the_first_lens(tmp_path):
     # The source plane is at the stop, 50 mm before the lens: there the beam is the 5 mm
     # entrance pupil, diverging from the object 100 mm away.
     state = loaded.state
-    assert state.lenses[0].z - state.source_z == pytest.approx(50.0)
+    assert state.elements[0].z - state.source_z == pytest.approx(50.0)
     assert state.selected_field.vergence_dioptres == pytest.approx(-1000.0 / 100.0)
     assert state.selected_field.diameter_mm == pytest.approx(5.0)
     # At the lens it comes from a point 150 mm away, and has widened by 150/100.
@@ -165,12 +167,13 @@ def test_fields_are_aimed_through_a_stop_in_front_of_the_first_lens(tmp_path):
     assert [field.angle_deg for field in fields] == [0.0, 4.0, 8.0]
     # Defined at the stop, where every chief ray crosses the axis, so they reach the lens
     # 40 mm on, off axis.
-    assert loaded.state.lenses[0].z - loaded.state.source_z == pytest.approx(40.0)
+    assert loaded.state.elements[0].z - loaded.state.source_z == pytest.approx(40.0)
     assert [field.offset_mm for field in fields] == [0.0, 0.0, 0.0]
     expected_offsets = [40.0 * np.tan(np.radians(field.angle_deg)) for field in fields]
     at_lens = [beam_at_first_lens(loaded.state, field).offset_mm for field in fields]
     assert at_lens == pytest.approx(expected_offsets)
-    assert len({field.colour for field in fields}) == 3  # each angle its own colour
+    assert loaded.state.colour_rule == ColourRule.ANGLE
+    assert len(set(field_colours(loaded.state))) == 3  # each angle its own colour
 
     # Each beam lands where Optiland, tracing the file itself, puts it, with the same spot.
     model = OpticalModel()
@@ -206,7 +209,7 @@ def test_apertures_in_the_file_are_read_reported_or_respected(tmp_path):
         ],
     )
     loaded = load_zmx(zmx_path, OpticalModel().catalog)
-    _singlet, cube, paraxial = loaded.state.lenses
+    _singlet, cube, paraxial = loaded.state.elements
     notes = "\n".join(loaded.notes)
 
     assert cube.semi_aperture == pytest.approx(6.0) and not cube.is_negative
@@ -233,7 +236,7 @@ def test_a_conic_surface_is_refused(mixed_bench, tmp_path):
 
 def test_new_design_empties_the_bench(mixed_bench):
     mixed_bench.new_design()
-    assert mixed_bench.state.lenses == [] and len(mixed_bench.state.fields) == 1
+    assert mixed_bench.state.elements == [] and len(mixed_bench.state.fields) == 1
 
 
 def test_a_value_that_is_not_a_number_is_an_import_error(tmp_path):

@@ -20,10 +20,8 @@ import sys
 from PyQt6.QtCore import QEvent, QObject, QSize, Qt, pyqtSignal
 from PyQt6.QtGui import QGuiApplication
 from PyQt6.QtWidgets import (
-    QComboBox,
     QHBoxLayout,
     QLabel,
-    QListView,
     QMainWindow,
     QSizePolicy,
     QStackedWidget,
@@ -32,6 +30,9 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
+from raycrafter.gui.aperture_slider import ApertureSlider
+from raycrafter.gui.current_first_combo import CurrentFirstComboBox
+from raycrafter.gui.detector_settings import DetectorSettings
 from raycrafter.gui.scaled_slider import ScaledSlider
 from raycrafter.gui.style import CONTEXT_BAR_BOX_HEIGHT_PX
 from raycrafter.gui.tool_icons import ITALIC_F, focus_lock_icon
@@ -152,10 +153,16 @@ class ContextBar(QToolBar):
         The paraxial focal length or diameter was changed by the user (mm; f may be 0).
     user_part_activated(str)
         A user part was chosen from the drop-down (even the one already shown).
+    aperture_changed(object)
+        The user set the selected aperture's diameter (mm), or opened it (None).
+    aperture_drag_finished
+        The aperture slider's handle was released.
     """
 
     paraxial_changed = pyqtSignal(float, float)
     user_part_activated = pyqtSignal(str)
+    aperture_changed = pyqtSignal(object)
+    aperture_drag_finished = pyqtSignal()
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__("Context", parent)
@@ -177,6 +184,8 @@ class ContextBar(QToolBar):
         self.empty_page = self._new_page()
         self.paraxial_page = self._build_paraxial_page()
         self.user_part_page = self._build_user_part_page()
+        self.aperture_page = self._build_aperture_page()
+        self.detector_page = self._build_detector_page()
         self.page_of_tool: dict[Tool, QWidget] = {
             Tool.ADD_PARAXIAL_LENS: self.paraxial_page.parentWidget(),
             Tool.ADD_USER_PART: self.user_part_page.parentWidget(),
@@ -269,9 +278,7 @@ class ContextBar(QToolBar):
         layout = self._new_page()
         part_label = QLabel("Part")
         layout.addWidget(part_label)
-        self.user_part_box = QComboBox()
-        # A plain list view: the native macOS popup ignores the style sheet (see FieldEditor).
-        self.user_part_box.setView(QListView())
+        self.user_part_box = CurrentFirstComboBox()
         self.user_part_box.setFixedWidth(USER_PART_BOX_WIDTH_PX)
         self.user_part_box.setToolTip(
             'Assemblies saved with "Save as user part" (right-click an assembly)'
@@ -283,6 +290,37 @@ class ContextBar(QToolBar):
         self.user_part_box.setFixedHeight(CONTEXT_BAR_BOX_HEIGHT_PX)
         layout.addWidget(self.user_part_box)
         return layout
+
+    def _build_aperture_page(self) -> QHBoxLayout:
+        """The diameter of the selected aperture (see ``ApertureSlider``)."""
+        layout = self._new_page()
+        diameter_label = QLabel("Aperture \u2300 =")  # the diameter sign
+        diameter_label.setObjectName("diameterSign")
+        layout.addWidget(diameter_label)
+        self.aperture_slider = ApertureSlider()
+        layout.addWidget(self.aperture_slider)
+        self.aperture_slider.diameter_changed.connect(self.aperture_changed.emit)
+        self.aperture_slider.drag_finished.connect(self.aperture_drag_finished.emit)
+        return layout
+
+    def show_aperture_page(self) -> None:
+        """Show the settings of the selected aperture."""
+        self.pages.setCurrentWidget(self.aperture_page.parentWidget())
+
+    def _build_detector_page(self) -> QHBoxLayout:
+        """The selected detector's shape and size (see ``DetectorSettings``)."""
+        layout = self._new_page()
+        self.detector_settings = DetectorSettings()
+        layout.addWidget(self.detector_settings)
+        return layout
+
+    def show_detector_page(self) -> None:
+        """Show the settings of the selected detector."""
+        self.pages.setCurrentWidget(self.detector_page.parentWidget())
+
+    def is_dragging(self) -> bool:
+        """True while the mouse holds the aperture slider."""
+        return self.aperture_slider.is_dragging()
 
     def add_page(self, tool: Tool, page: QWidget) -> None:
         """Use a page made elsewhere (e.g. the lens browser's filters) for a tool."""

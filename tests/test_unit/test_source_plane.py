@@ -8,7 +8,7 @@ import pytest
 
 from raycrafter import Bench
 from raycrafter.core import analysis
-from raycrafter.core.model import FIRST_LENS_MIN_Z, OpticalModel
+from raycrafter.core.model import FIRST_ELEMENT_MIN_Z, OpticalModel
 from raycrafter.core.project_file import ProjectFileError, project_from_dict, project_to_dict
 from raycrafter.core.ray_launch import beam_at_first_lens
 
@@ -17,7 +17,7 @@ from raycrafter.core.ray_launch import beam_at_first_lens
 def bench() -> OpticalModel:
     """One paraxial f = 100 mm lens at z = 100 mm and a 3 degree field."""
     model = OpticalModel(add_default_lens=False)
-    model.insert_lens(model.make_paraxial_lens(100.0, z=100.0))
+    model.insert_element(model.make_paraxial_lens(100.0, z=100.0))
     model.state.image_z = 200.0
     model.state.selected_field.angle_deg = 3.0
     return model
@@ -33,7 +33,7 @@ def centre_height_at_first_lens(model: OpticalModel) -> float:
 def test_by_default_the_source_plane_is_at_the_first_lens_and_moves_with_it(bench):
     assert bench.state.source_z == 100.0 and bench.state.source_gap_locked
     landing_before = centre_height_at_first_lens(bench)
-    bench.move_lens(0, 150.0)
+    bench.move_element(0, 150.0)
     assert bench.state.source_z == 150.0
     assert centre_height_at_first_lens(bench) == pytest.approx(landing_before)
 
@@ -42,7 +42,7 @@ def test_changing_the_source_gap_moves_an_angled_beam_by_the_change_times_tan_an
     bench.set_source_gap_locked(False)
     landing_before = centre_height_at_first_lens(bench)
     bench.set_source_gap(40.0)
-    assert bench.state.lenses[0].z == pytest.approx(140.0)  # the source plane stays put
+    assert bench.state.elements[0].z == pytest.approx(140.0)  # the source plane stays put
     expected_rise = 40.0 * math.tan(math.radians(3.0))
     assert centre_height_at_first_lens(bench) - landing_before == pytest.approx(expected_rise)
 
@@ -52,10 +52,10 @@ def test_an_unlocked_source_plane_stays_put_and_stops_the_first_lens(bench):
         bench.set_source_gap(10.0)
     bench.set_source_gap_locked(False)
     bench.set_source_z(60.0)
-    bench.move_lens(0, 150.0)
+    bench.move_element(0, 150.0)
     assert bench.state.source_z == 60.0
-    bench.move_lens(0, 30.0)  # dragged in front of the source plane: it stops there
-    assert bench.state.lenses[0].z == pytest.approx(60.0)
+    bench.move_element(0, 30.0)  # dragged in front of the source plane: it stops there
+    assert bench.state.elements[0].z == pytest.approx(60.0)
     with pytest.raises(ValueError, match="between"):
         bench.set_source_z(70.0)  # behind the first lens
     with pytest.raises(ValueError, match="between"):
@@ -68,12 +68,12 @@ def test_a_locked_source_gap_follows_whichever_lens_is_first(bench):
     bench.set_source_gap(30.0)  # source at 100, lens at 130
     bench.set_source_gap_locked(True)
 
-    new_index = bench.insert_lens(bench.make_paraxial_lens(50.0, z=60.0))
+    new_index = bench.insert_element(bench.make_paraxial_lens(50.0, z=60.0))
     assert new_index == 0 and bench.state.source_z == pytest.approx(30.0)
     # The new lens cannot go so far forward that the source plane leaves the axis.
-    assert bench.free_front_z(0.0, 0.0) == pytest.approx(max(FIRST_LENS_MIN_Z, 30.0))
+    assert bench.free_front_z(0.0, 0.0) == pytest.approx(max(FIRST_ELEMENT_MIN_Z, 30.0))
 
-    bench.delete_lens(0)
+    bench.delete_element(0)
     assert bench.state.source_z == pytest.approx(100.0)  # 30 mm in front of the lens left
     assert bench.state.source_gap_locked
 
@@ -88,7 +88,7 @@ def test_the_beam_carried_to_the_lens_traces_the_same(bench):
 
     at_lens = copy.deepcopy(bench.state)
     at_lens.fields[0] = beam_at_first_lens(bench.state, bench.state.selected_field)
-    at_lens.source_z = at_lens.lenses[0].z
+    at_lens.source_z = at_lens.elements[0].z
     assert at_lens.fields[0].diameter_mm == pytest.approx(10.0 * 0.8)
     assert at_lens.fields[0].vergence_dioptres == pytest.approx(4.0 / 0.8)
     spot_from_lens = analysis.trace_fast(at_lens).spot
@@ -115,7 +115,7 @@ def test_scripts_and_agents_set_the_source_gap():
     bench.lock_source_gap(False)
     bench.set_source_gap(20.0)
     assert bench.source_gap_mm == pytest.approx(20.0)
-    assert bench.lenses[0].front_z_mm == pytest.approx(bench.source_z_mm + 20.0)
+    assert bench.elements[0].front_z_mm == pytest.approx(bench.source_z_mm + 20.0)
     bench.set_source_z(bench.source_z_mm - 5.0)
     assert bench.source_gap_mm == pytest.approx(25.0)
 
@@ -126,7 +126,7 @@ def test_the_mtf_allows_for_the_source_gap(bench):
     bench.set_source_gap(50.0)
     at_lens = copy.deepcopy(bench.state)
     at_lens.fields[0] = beam_at_first_lens(bench.state, bench.state.selected_field)
-    at_lens.source_z = at_lens.lenses[0].z
+    at_lens.source_z = at_lens.elements[0].z
     from_source, from_lens = analysis.compute_mtf(bench.state), analysis.compute_mtf(at_lens)
     assert from_source.frequency.size > 0
     np.testing.assert_allclose(from_source.frequency, from_lens.frequency)
@@ -136,6 +136,19 @@ def test_the_mtf_allows_for_the_source_gap(bench):
 def test_a_typed_source_gap_cannot_put_the_lens_too_near_the_axis_start(bench):
     bench.set_source_gap_locked(False)
     bench.set_source_z(0.0)
-    with pytest.raises(ValueError, match="at least 20"):
-        bench.set_source_gap(5.0)
-    assert bench.state.lenses[0].z == 100.0
+    with pytest.raises(ValueError, match="at least 1 mm"):
+        bench.set_source_gap(0.5)
+    assert bench.state.elements[0].z == 100.0
+
+
+def test_a_lens_can_stand_1_mm_in_front_of_the_start_of_the_axis(bench):
+    """A short focal length lens, such as an objective, needs an object close to it."""
+    assert FIRST_ELEMENT_MIN_Z == 1.0
+    bench.set_finite_object(True)
+    bench.set_source_gap_locked(False)
+    bench.set_source_z(0.0)
+    bench.move_element(0, 1.0)
+    assert bench.state.elements[0].z == pytest.approx(1.0)
+    bench.move_element(0, 0.25)  # nearer than allowed: it stops at the limit
+    assert bench.state.elements[0].z == pytest.approx(1.0)
+    assert bench.trace_fast().spot.has_light

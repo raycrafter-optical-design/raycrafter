@@ -1,0 +1,190 @@
+# bench: the bench state and every edit to it
+
+## Scope
+`c.__init__` (exports OM) `c.state` `c.model` `c.placement` `c.apertures` `c.detector`
+`c.stop` `c.key_planes` `c.moving` `c.gaps` `c.assemblies` `c.plossl` `c.replacement` `c.gap_optimisation` `c.history` `c.examples`.
+Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane` `test_assemblies`
+`test_plossl` `test_lens_replacement` `test_gap_optimisation` `test_undo` `test_unsaved_changes`
+`test_apertures` `test_aperture_in_locked_gap` `test_detector` `test_stop` `test_key_planes`; gui `test_placing` `test_gaps` `test_assemblies` `test_undo`
+`test_apertures` `test_detector`.
+
+## Map
+- `c.state`: data only. Elements: `PlacedLens` (prescription, z, flip, size) and
+  `PlacedAperture` (z, `diameter_mm`, None = open), both with `locked_to_next`, `assembly_id`.
+  `BeamField`/`ObjectPoint` (flds), `ImportedSource`, OS (`elements`; `lenses` = lenses only;
+  flds, `source_z`, `image_z`, locks, asm names, `detector`, `imported_from`).
+  `state_to_dict`/`state_from_dict` = JSON form for other processes (report worker, agent
+  link). HOT.
+- `c.model`: OM = OS + catalogue + user-parts folder + undo + saved marker + files. Edits are
+  one-line wrappers naming their `c.<topic>` function. HOT.
+- `c.placement`: make lenses; add/insert/delete elements; SP position; front-of-bench rules
+  (`source_plane_problem`, `front_limits`, `keep_source_gap`, `FIRST_ELEMENT_MIN_Z`).
+- `c.apertures`: `make_aperture`, `set_aperture_diameter`, `open_diameter_mm` (drawn size of
+  an open one).
+- `c.detector`: the sensor on the IP (`OS.detector`, one at most): `set_detector`,
+  `changed_detector`, `remove_detector`, `place_detector`; equal-area `pupil_points` and
+  `contains`. `c.analysis` traces them.
+- `c.stop`: which element is the aperture stop (`is_stop`, one at most) and whether the flds
+  fill it (`OS.fields_fill_stop`): `set_stop`, `set_fields_fill_stop`, `filled_stop`.
+- `c.key_planes`: focal points of each lens or asm (`all_focal_planes`, `lens_unit`), foci of the
+  selected fld (`foci`); `anchors`, `targets`, `snap`, `move_to` (exact, or refused).
+- `c.moving`: `move_element` (drag an element with its block; swap neighbouring blocks; loose
+  apertures).
+- `c.gaps`: `AirGap`, `air_gaps`, `set_gap`, `set_gap_locked`, `block_indices`/`blocks`,
+  `is_held_aperture`,
+  `minimum_gap_mm` (uses surface sag), `MIN_IMAGE_GAP_MM`.
+- `c.assemblies`: make/split/flip asm; `flip_lens`.
+- `c.plossl`: `make_plossl` (from one lens), `face_as_plossl`, `replace_plossl_pair`.
+- `c.replacement`: replace a lens/run in place, anchored on rear PP.
+- `c.gap_optimisation`: `optimise_gap` (collimate / focus) on a copy; `apply_optimisation`;
+  `suggest_flip`. Slow path only.
+- `c.history`: `UndoHistory` of whole-OS deep copies; `same_design` ignores selected fld.
+- `c.examples`: built-in example designs (`basic_microscope`).
+
+## Who calls the bench
+- GUI: MW and its helpers call OM directly, then `MW.request_update()`.
+- Scripts and MCP: `raycrafter.api.Bench` -> `m.tools.DesignTools` -> OM. Connected Bench / MCP
+  -> agent link -> the window's OM on the Qt thread. So GUI and scripts share the rules.
+
+## How to add a bench edit
+1. Function of an OS in the owning `c.<topic>` (new module if none fits); raise `ValueError`
+   with a user-readable reason if refused. Docstring holds the rules.
+2. One-line OM wrapper whose docstring names that function.
+3. GUI: menu entry or tool (gui.md); show `ValueError` in the status bar.
+4. `DesignTools` method + `Bench` method or `*_methods` mixin (scripting.md).
+5. Unit test of the rule + a GUI test in the matching `tests/test_integration/gui/` file.
+6. New OS field or component: README "Checklist: adding something to a design" (project file,
+   `state_from_dict`, window, scripts, report). Undo needs nothing (snapshots).
+
+## Rules and pitfalls
+- `OS.elements` mixes lenses and apertures: index code works on elements; code that needs optics
+  of a lens uses `OS.lenses` or `isinstance(e, PlacedLens)`.
+- "First lens" and "first element" differ. Source gap, object-point aiming and object distance
+  use the first *lens* (`first_lens_z`); OL's z origin uses the first *surface*
+  (`first_surface_z`).
+- Every edit that can move the first lens or put something in front of the SP checks
+  `placement.source_plane_problem` (on a copy first) and refuses.
+- The detector is not an element: it lives on the IP, blocks nothing and is not in OL or ZMX.
+- A stop aperture is never open. Replacing the stop lens passes the role on. With no stop (cleared
+  or deleted) `OS.fields_fill_stop` is off too.
+- An open aperture has no OL surface (`surface_count` 0), so it cannot change a result.
+- A block of apertures alone is "loose": lenses never swap with or push it (`c.moving`). Only a
+  single aperture enters locked gaps; a joined group of them does not.
+- Elements never overlap. A lens block dragged past the centre of a neighbouring block -> swap.
+- Locked gaps join lenses into a block that moves as one; asm inner gaps are always locked.
+- Locked gaps and thickness: a lens, real or paraxial, never goes into a locked gap without
+  unlocking it. An aperture (no thickness) may, placed or dragged there: it splits the gap into
+  two locked ones and joins the asm; nothing else moves. Dragged on, or deleted, it leaves what
+  was around it locked and the asm whole (`c.moving`).
+- SP never behind the first lens. SP gap locked at 0 mm by default, so SP follows the first lens.
+- Locked IP gap: IP moves with the last lens; refuses autofocus, "Lock focus", new lenses behind.
+- Edits are refused, never silently adjusted (typed gaps, Plossl overlap, replacement overlap).
+- `UndoHistory` does not watch: the front end calls `record` when nothing is held (MW does it in
+  `recompute_and_redraw`), so a drag = one step; `undo_merge_key` merges spun values.
+- `gap_optimisation` builds the OL system once per search and changes thicknesses; never call it
+  on the fast path.
+
+## Log
+### 261126 Undo = whole-OS snapshots (#37)
+D: `c.history.UndoHistory` stores OS copies, recorded when nothing held (drag = 1 step). Quick
+edits to one value merge. New/Load clear history.
+W: snapshots cover future OS fields (locks, goals) free; cheap. Merge stops spinbox flooding.
+Clearing simplest; unsaved-changes prompt exists. Merge+clear: Rob agreed.
+
+### 261126 Typed gaps refused, not adjusted (#35)
+D: too-small gap (surfaces overlap, or <1 mm to IP) refused, minimum shown. "Lock focus" on ->
+IP gap can't be typed. Plossl inner gap shown but fixed. Dragging unchanged (can still overlap
+concave lenses at the rim).
+W: silently changing a typed number misleads; "Lock focus" would overwrite it at once. Rob agreed.
+
+### 261126 Gap locks = flag per lens; Plossl pair = locked pair (#36)
+D: `PlacedLens.locked_to_next` + `OS.image_gap_locked`. Locked gaps form blocks that drag/swap as
+one. Locked IP gap moves IP with last lens; refuses autofocus, "Lock focus", lenses behind;
+typing a locked gap refused. Rob chose this over replacing `group_id` with locks.
+W: one mechanism for moving together; a pair keeps an identity for flipping and saving.
+
+### 261126 Assemblies replace Plossl groups; user parts in the user's folder (#43)
+D: `group_id` -> `assembly_id` + a name per asm in OS. Plossl = asm named "Plossl pair". Lock
+gaps then "Make assembly"; flip reverses and flips lenses in place. "Save as user part" -> JSON
+in the platform data folder (`c.user_parts`). Scripts: `plossl_group`/`split_plossl` ->
+`assembly`/`split_assembly`, no alias.
+W: Rob chose the user folder so parts are shared between designs.
+
+### 261126 Fields defined at a SP with its own z (#41)
+D: `OS.source_z` is where each fld's diameter, offset, angle, vergence apply. SP gap locked at
+0 mm by default (follows the first lens); unlocked, SP stays and lenses stop at it. Rob's choice.
+X: 261124 "beam defined at first lens's front vertex" (optics.md); offset rule of 261124 "ZMX
+fields are aimed through the stop" (files.md).
+
+### 261126 Replacing a lens keeps its rear PP (#63)
+D: "Replace with same f…", "Swap lens…", "Replace with paraxial" put the new lens's rear PP
+where the old one's was. Locked gap in front keeps the front vertex; behind keeps the back
+vertex; overlap refused. Plossl member: replace both or split. Picker coating filter defaults
+to "suits the beams"; "same f" = same sign, ±10%.
+W: Rob's choice, for teaching: focus barely moves. Keeping front vertex or centre shifts focus.
+
+### 261126 Gap optimisation: own rays + 1-D search (#38, #56)
+D: "Collimate output"/"Focus" scan the allowed gap range with RaCr's launched rays of the
+selected fld, then SciPy bounded scalar minimiser. OL system built once per search; trials set
+thicknesses. Clipping gaps never chosen. Flip of a neighbour suggested if merit <= half and
+better by >= 5 urad or 1 um.
+W: OL's optimiser ignores fld offset (#10) and is unbounded. Rebuild per trial ~1 s; this 0.1 s.
+
+### 261126 OM is a thin front over topic modules
+D: editing logic moved from `c.model` (998 -> 541 lines) into `c.placement` `c.moving`
+`c.assemblies` `c.replacement` `c.gap_optimisation`; OM methods are one-line wrappers.
+W: each feature added 30+ lines to OM. Rob rejected mixins (unclear where a method lives) and
+sub-objects (`model.gaps.set` changes every caller).
+
+### 261126 Plossl from one lens, centred on its optical centre (#67)
+D: "Make Plossl" duplicates a positive lens; pair centred midway between the original's PPs.
+Locked gaps keep length (joined lenses move outwards); overlap refused. Singlets: curved faces in.
+W: issue asked for optical centre; positive only = Rob's choice. Achromat pairs reach further
+forward than back. Rob agreed.
+
+### 261126 "Collimate after the element" = lens or asm behind the gap (#66)
+D: gap menu measures the system output or light leaving the element behind the gap (next lens,
+or its whole asm). Core takes any lens behind the gap (`measure_after_lens_index`); later lenses
+are left out of the search, rims included.
+W: an asm is used as one unit; core already allows other measurement points. Rob agreed.
+
+### 261128 The bench is one sequence of elements (#71)
+D: `OS.lenses` -> `OS.elements`; edit functions take `element_index` (`move_element`,
+`delete_element`, ...). Same in `Bench` and agent tools (`bench.elements`,
+`get_design()["elements"]`), no aliases. Apertures join this sequence. Rob agreed.
+W: apertures then get dragging, typed gaps, locks, asm and undo unchanged; #79 and #91 will add
+elements too. A separate aperture list (no gaps or locks) or keeping the name `lenses` rejected.
+
+### 261128 A detector is a sensor on the image plane (#91)
+D: one at most, on the IP, centred, round or rectangular. It reports, per fld, the share of the
+light launched that lands on it, shown in its own Detector tab.
+W: Rob's choices. A separate part elsewhere on the axis rejected (blocking rules, rays at a
+second plane; other planes may come with #96). Off-axis offsets not wanted.
+
+### 261128 Elements may come within 1 mm of the start of the axis
+D: `FIRST_ELEMENT_MIN_Z` 20 -> 1 mm. Rob's choice.
+W: objectives with 15 mm focal length or less need an object closer than 20 mm.
+
+### 261128 What happens to the aperture stop as the bench is edited (#83)
+D: an open aperture takes its present size as it becomes the stop, and cannot be opened while
+it is. Replacing the stop lens passes the role to what takes its place. Rob agreed.
+W: a stop needs a size of its own, as the rays follow it; a replacement keeps the design's stop.
+
+### 261128 Apertures may stand in a locked gap or inside an assembly
+D: a zero-thickness aperture may be put into a locked gap, slides within it and leaves it locked
+when deleted. Real and paraxial lenses still need the gap unlocked. Rob's rule.
+W: it changes no lens spacing; needed for a stop at the intermediate focus of a fixed relay.
+
+### 261128 Apertures drag into and out of locked gaps
+D: dragging a single aperture puts it in the free place nearest the pointer, in or out of
+locked gaps and asms, as deleting and placing it would. Rob's choice.
+W: being able to place one there but not drag it there was unexpected.
+X: in 261128 "Apertures may stand in a locked gap or inside an assembly", the aperture only
+sliding between its neighbours.
+
+### 261129 Focal points are marked, and elements snap or move to them (#77, #107)
+D: F and F' of a lens, or of an asm as one optic, are shown for what is hovered or selected;
+while dragging or placing, elements snap to them and to foci, by themselves or by their own F or
+F'; a menu moves them there exactly. Rob's choices.
+W: eyeballing is not enough for an iris at a focus or an objective's back focal plane. Images of
+the source or stop are left to #96: in the 4f systems of interest they fall on f.

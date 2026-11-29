@@ -113,6 +113,8 @@ QSlider::sub-page:horizontal { background: #3b7dd8; border-radius: 1px; }
 QSlider::handle:horizontal { background: white; border: 1px solid #868e96; width: 10px;
                              height: 10px; margin: -4px 0px; border-radius: 5px; }
 QSlider::handle:horizontal:hover { border-color: #3b7dd8; }
+QSlider::sub-page:horizontal:disabled { background: #ced4da; }
+QSlider::handle:horizontal:disabled { background: #e9ecef; border-color: #ced4da; }
 """
 
 

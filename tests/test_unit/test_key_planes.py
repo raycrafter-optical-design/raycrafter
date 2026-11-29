@@ -1,0 +1,211 @@
+"""Focal points and foci, and putting elements exactly on them (#77, #107)."""
+
+import json
+
+import numpy as np
+import pytest
+
+from raycrafter import Bench
+from raycrafter.core import key_planes
+from raycrafter.core.model import OpticalModel
+from raycrafter.core.state import PlacedAperture
+from raycrafter.mcp_server.tools import DesignTools
+
+
+def relay(
+    scan_f: float = 50.0, tube_f: float = 200.0, spacing: float | None = None
+) -> OpticalModel:
+    """Paraxial scan lens at z = 100 and tube lens behind it, by default 4f apart."""
+    model = OpticalModel()
+    model.delete_element(0)
+    model.insert_element(model.make_paraxial_lens(scan_f, 100.0, 20.0))
+    spacing = scan_f + tube_f if spacing is None else spacing
+    model.insert_element(model.make_paraxial_lens(tube_f, 100.0 + spacing, 40.0))
+    model.state.image_z = 100.0 + spacing + 300.0
+    return model
+
+
+def plane(planes, kind: str, element_index: int):
+    (found,) = [
+        each for each in planes if each.kind == kind and element_index in each.element_indices
+    ]
+    return found
+
+
+# ------------------------------------------------------------------ focal points
+
+
+def test_a_thin_lens_has_its_focal_points_a_focal_length_either_side():
+    planes = key_planes.all_focal_planes(relay().state)
+    front, rear = plane(planes, key_planes.FRONT_FOCAL, 1), plane(planes, key_planes.REAR_FOCAL, 1)
+    assert (front.z_mm, rear.z_mm) == (150.0, 550.0)
+    assert front.distance_mm == rear.distance_mm == 200.0
+    assert rear.label == "F′ of Paraxial f=+200 mm"
+
+
+def test_a_catalogue_lens_matches_its_known_back_focal_length():
+    state = OpticalModel().state  # ACT508-200-A, back focal length 190.6 mm
+    _front, rear = key_planes.focal_planes(state, (0,))
+    assert rear.distance_mm == pytest.approx(190.6, abs=0.2)
+    assert rear.z_mm == pytest.approx(state.elements[0].back_z + 190.6, abs=0.2)
+
+
+def test_an_assembly_has_one_pair_of_focal_points_as_one_optic():
+    model = OpticalModel()
+    model.delete_element(0)
+    model.insert_element(model.make_lens("AC254-100-A", 100.0))
+    model.make_plossl(0)
+    assert key_planes.lens_unit(model.state, 1) == (0, 1)
+    front, rear = key_planes.all_focal_planes(model.state)
+    assert rear.owner == "Plossl pair"
+    # A parallel beam leaving the pair crosses the axis at F′, as traced.
+    model.state.fields[0].diameter_mm = 0.5
+    model.state.image_z = rear.z_mm
+    assert model.trace_fast().spot.rms_radius < 1e-4
+    assert front.distance_mm == pytest.approx(rear.distance_mm, rel=1e-6)  # it is symmetric
+
+
+def test_a_diverging_lens_has_virtual_focal_points_and_an_afocal_assembly_none():
+    model = relay(scan_f=-50.0, tube_f=200.0, spacing=150.0)
+    _front, rear = key_planes.focal_planes(model.state, (0,))
+    assert rear.z_mm == 50.0 and rear.distance_mm == -50.0
+    model.make_assembly(0, 1)
+    assert key_planes.all_focal_planes(model.state) == []
+
+
+def test_an_aperture_has_no_focal_points():
+    model = relay()
+    index = model.insert_element(model.make_aperture(130.0, 5.0))
+    assert key_planes.lens_unit(model.state, index) == ()
+    assert len(key_planes.all_focal_planes(model.state)) == 4
+
+
+# ------------------------------------------------------------------ foci
+
+
+def test_the_foci_of_a_beam_through_a_relay_are_where_paraxial_optics_puts_them():
+    model = relay()
+    found = key_planes.foci(model.state)
+    # Collimated in, focused by the scan lens at z = 150; the tube lens collimates again.
+    assert [round(each.z_mm, 6) for each in found] == [150.0]
+    assert found[0].label == "focus of Field 0"
+
+
+def test_a_finite_object_is_imaged_where_the_lens_equation_says():
+    model = relay(scan_f=50.0, tube_f=200.0, spacing=400.0)
+    model.set_finite_object(True)
+    model.state.source_gap_locked = False
+    model.state.source_z = 25.0  # 75 mm in front: imaged 150 mm behind the scan lens
+    first, second = key_planes.foci(model.state)
+    assert first.z_mm == pytest.approx(250.0, abs=0.05)
+    # 250 mm in front of the tube lens: imaged 1000 mm behind it, beyond the image plane.
+    assert second.z_mm == pytest.approx(500.0 + 1000.0, rel=2e-3)
+
+
+def test_a_nearly_collimated_beam_has_no_focus_to_speak_of():
+    model = relay(spacing=252.0)
+    model.state.elements[1].paraxial_focal_length_mm = 200.0
+    assert [round(each.z_mm) for each in key_planes.foci(model.state)] == [150]
+
+
+# ------------------------------------------------------------------ anchors and snapping
+
+
+def test_a_lens_can_be_held_by_its_focal_points_and_an_aperture_by_itself():
+    model = relay()
+    assert [a.name for a in key_planes.anchors(model.state, 1)] == ["itself", "its F", "its F′"]
+    assert [a.offset_mm for a in key_planes.anchors(model.state, 1)] == [0.0, -200.0, 200.0]
+    thick = model.make_lens("AC254-100-A", 0.0)
+    assert [a.name for a in key_planes.new_element_anchors(model.state, thick)] == [
+        "its F",
+        "its F′",
+    ]
+    iris = model.make_aperture(0.0)
+    assert [a.name for a in key_planes.new_element_anchors(model.state, iris)] == ["itself"]
+
+
+def test_the_planes_that_move_with_an_element_are_not_its_targets():
+    model = relay()
+    all_planes = key_planes.targets(model.state)
+    assert len(all_planes) == 5
+    for_tube = key_planes.targets(model.state, (1,))
+    assert {each.label for each in for_tube} == {
+        "F of Paraxial f=+50 mm",
+        "F′ of Paraxial f=+50 mm",
+        "focus of Field 0",  # in front of the tube lens, so it stays
+    }
+    for_scan = key_planes.targets(model.state, (0,))
+    assert all(each.element_indices == (1,) for each in for_scan)
+
+
+def test_snapping_takes_the_nearest_anchor_and_plane_within_reach():
+    model = relay()
+    objective = model.make_paraxial_lens(10.0, 0.0)
+    own = key_planes.new_element_anchors(model.state, objective)
+    planes = key_planes.targets(model.state)
+    snapped_z, anchor, target = key_planes.snap(541.0, own, planes, 2.0)
+    # Its F (10 mm in front) on the tube lens's F′ at 550: no, its F′; or itself at 550.
+    assert snapped_z == pytest.approx(540.0)
+    assert (anchor.name, target.label) == ("its F′", "F′ of Paraxial f=+200 mm")
+    assert key_planes.snap(530.0, own, planes, 2.0) is None
+
+
+# ------------------------------------------------------------------ moving exactly
+
+
+def test_an_objective_is_put_with_its_rear_focal_plane_on_the_tube_focal_point():
+    """What #107 asks for: the example of an objective behind a tube lens, backwards."""
+    model = relay()
+    index = model.insert_element(model.make_paraxial_lens(10.0, 700.0))
+    model.state.image_z = 800.0
+    target = plane(key_planes.targets(model.state, (index,)), key_planes.REAR_FOCAL, 1)
+    front = next(a for a in key_planes.anchors(model.state, index) if a.name == "its F")
+    model.move_to(index, target.z_mm - front.offset_mm)
+    own_front = key_planes.focal_planes(model.state, (index,))[0]
+    assert own_front.z_mm == pytest.approx(target.z_mm)
+
+
+def test_an_aperture_moves_to_a_focus_inside_a_locked_gap():
+    model = relay()
+    model.set_gap_locked(0, True)
+    index = model.insert_element(model.make_aperture(60.0, 4.0))
+    focus = key_planes.foci(model.state)[0]
+    order = model.move_to(index, focus.z_mm)
+    new_index = order.index(index)
+    iris = model.state.elements[new_index]
+    assert isinstance(iris, PlacedAperture) and iris.z == pytest.approx(150.0)
+    assert [lens.z for lens in model.state.lenses] == [100.0, 350.0]
+    assert model.air_gaps()[0].locked and model.air_gaps()[1].locked
+
+
+def test_a_move_past_a_lens_gets_there_and_one_with_no_room_changes_nothing():
+    model = relay()
+    model.move_to(0, 600.0)  # past the tube lens
+    assert sorted(lens.z for lens in model.state.lenses)[-1] == pytest.approx(600.0)
+    before = [element.z for element in model.state.elements]
+    with pytest.raises(ValueError, match="no room"):
+        model.move_to(0, model.state.image_z + 50.0)  # behind the image plane
+    with pytest.raises(ValueError, match="no room"):
+        model.move_to(0, -50.0)  # in front of the start of the axis
+    assert [element.z for element in model.state.elements] == before
+    assert np.all(np.diff(before) > 0)
+
+
+def test_an_afocal_relay_has_no_f_number_and_raises_no_warning():
+    assert relay().compute_f_number() is None
+
+
+def test_scripts_and_agents_find_the_planes_and_move_onto_them():
+    bench = Bench()
+    front, rear = [each for each in bench.key_planes() if each.kind != key_planes.FOCUS]
+    assert rear.label == "F′ of ACT508-200-A" and rear.element_indices == (0,)
+    assert rear.distance_mm == pytest.approx(190.6, abs=0.2)
+    assert bench.move_element_to(0, 60.0).front_z_mm == 60.0
+    with pytest.raises(ValueError, match="no room"):
+        bench.move_element_to(0, 5000.0)
+
+    tools = DesignTools(relay())
+    result = tools.get_key_planes()
+    json.dumps(result, allow_nan=False)
+    assert [each["name"] for each in result["anchors"][0]] == ["itself", "its F", "its F′"]
+    assert tools.move_element_to(0, 80.0)["moved_element_index"] == 0

@@ -8,8 +8,9 @@ no Qt code.
 Most methods are one-line wrappers: the work, and the rules it follows, are in the module
 named in each docstring, as functions of an ``OpticalState``:
 
-- ``placement``: making, adding, inserting and deleting lenses; the source plane.
-- ``moving``: moving lenses along the axis and swapping neighbouring blocks.
+- ``placement``: making, adding, inserting and deleting elements; the source plane.
+- ``apertures``: variable apertures (irises).
+- ``moving``: moving elements along the axis and swapping neighbouring blocks.
 - ``gaps``: setting and locking the air gaps.
 - ``assemblies``: assemblies and flipping.
 - ``plossl``: Plossl pairs.
@@ -40,12 +41,16 @@ import numpy as np
 
 from raycrafter.core import (
     analysis,
+    apertures,
     assemblies,
+    detector,
     distortion,
     examples,
+    field_colours,
     fields,
     gap_optimisation,
     gaps,
+    key_planes,
     moving,
     optic_builder,
     placement,
@@ -53,17 +58,26 @@ from raycrafter.core import (
     project_file,
     replacement,
     scene,
+    stop,
     user_parts,
     zmx_import,
 )
 from raycrafter.core.history import UndoHistory, same_design
 from raycrafter.core.placement import (  # noqa: F401  (imported from here too)
-    FIRST_LENS_MIN_Z,
+    FIRST_ELEMENT_MIN_Z,
     INITIAL_LENS_Z,
     LENS_GAP_MM,
 )
 from raycrafter.core.plossl import PLOSSL_GAP_MM  # noqa: F401  (imported from here too)
-from raycrafter.core.state import AnyField, OpticalState, PlacedLens
+from raycrafter.core.ray_launch import AimMemory
+from raycrafter.core.state import (
+    AnyElement,
+    AnyField,
+    Detector,
+    OpticalState,
+    PlacedAperture,
+    PlacedLens,
+)
 from raycrafter.core.user_parts import UserPart
 from raycrafter.lenscatalog import thorlabs
 from raycrafter.lenscatalog.catalog import CatalogEntry
@@ -116,6 +130,7 @@ class OpticalModel:
         )  # the start-up bench counts as saved
         self.project_path: Path | None = None  # the project file last saved or opened
         self.parts_folder: Path = user_parts.default_parts_folder()
+        self.aim_memory = AimMemory()  # starts each redraw's aiming from the last
         self.history = UndoHistory(self.state)
 
     # --------------------------------------------------------------- adding and removing
@@ -124,7 +139,7 @@ class OpticalModel:
         """A catalogue lens at the given front-vertex z, not yet on the bench.
 
         Front ends use this to preview a lens (e.g. the ghost that follows the pointer)
-        before ``insert_lens`` puts it on the bench.
+        before ``insert_element`` puts it on the bench.
         """
         return placement.make_lens(self.catalog[part_number], front_z)
 
@@ -138,64 +153,89 @@ class OpticalModel:
         return placement.make_paraxial_lens(focal_length_mm, z, diameter_mm)
 
     def set_paraxial_lens(
-        self, lens_index: int, focal_length_mm: float, diameter_mm: float
+        self, element_index: int, focal_length_mm: float, diameter_mm: float
     ) -> None:
         """Change a paraxial lens's focal length and diameter (``placement.set_paraxial_lens``)."""
-        placement.set_paraxial_lens(self.state, lens_index, focal_length_mm, diameter_mm)
+        placement.set_paraxial_lens(self.state, element_index, focal_length_mm, diameter_mm)
 
     def add_lens(self, part_number: str) -> PlacedLens:
-        """Place a catalogue lens just after the last one and return it (``placement.append_lens``)."""
+        """Place a catalogue lens just after the last one and return it (``placement.append_element``)."""
         new_lens = self.make_lens(part_number)
-        placement.append_lens(self.state, new_lens)
+        placement.append_element(self.state, new_lens)
         return new_lens
 
     def free_front_z(
-        self, thickness_mm: float, requested_front_z: float, max_back_z: float = np.inf
-    ) -> float | None:
-        """Nearest front z where a new lens fits (see ``placement.free_front_z``)."""
-        return placement.free_front_z(self.state, thickness_mm, requested_front_z, max_back_z)
-
-    def insert_lens(self, new_lens: PlacedLens, max_image_z: float = np.inf) -> int:
-        """Put one lens on the bench at its own z; return its index (``placement.insert_lenses``)."""
-        return placement.insert_lenses(self.state, [new_lens], max_image_z)[0]
-
-    def insert_lenses(
         self,
-        new_lenses: list[PlacedLens],
+        thickness_mm: float,
+        requested_front_z: float,
+        max_back_z: float = np.inf,
+        first_lens_offset_mm: float | None = 0.0,
+    ) -> float | None:
+        """Nearest front z where new elements fit (see ``placement.free_front_z``)."""
+        return placement.free_front_z(
+            self.state, thickness_mm, requested_front_z, max_back_z, first_lens_offset_mm
+        )
+
+    def insert_element(self, new_element: AnyElement, max_image_z: float = np.inf) -> int:
+        """Put one element on the bench at its own z; its index (``placement.insert_elements``)."""
+        return placement.insert_elements(self.state, [new_element], max_image_z)[0]
+
+    def insert_elements(
+        self,
+        new_elements: list[AnyElement],
         max_image_z: float = np.inf,
         assembly_name: str | None = None,
     ) -> list[int]:
-        """Put a run of lenses on the bench as one block (see ``placement.insert_lenses``)."""
-        return placement.insert_lenses(self.state, new_lenses, max_image_z, assembly_name)
+        """Put a run of elements on the bench as one block (see ``placement.insert_elements``)."""
+        return placement.insert_elements(self.state, new_elements, max_image_z, assembly_name)
 
-    def delete_lens(self, lens_index: int) -> None:
-        """Remove one lens and the locks either side of it (see ``placement.delete_lens``)."""
-        placement.delete_lens(self.state, lens_index)
+    def delete_element(self, element_index: int) -> None:
+        """Remove one element and the locks either side of it (``placement.delete_element``)."""
+        placement.delete_element(self.state, element_index)
 
-    def flip_lens(self, lens_index: int) -> None:
+    def flip_lens(self, element_index: int) -> None:
         """Turn one lens around, unless paraxial or in an assembly (``assemblies.flip_lens``)."""
-        assemblies.flip_lens(self.state, lens_index)
+        assemblies.flip_lens(self.state, element_index)
+
+    # ---------------------------------------------------------------- apertures
+
+    def make_aperture(self, z: float, diameter_mm: float | None = None) -> PlacedAperture:
+        """An aperture not yet on the bench (see ``apertures.make_aperture``)."""
+        return apertures.make_aperture(z, diameter_mm)
+
+    def add_aperture(self, diameter_mm: float | None = None) -> PlacedAperture:
+        """Put an aperture just behind the last element (see ``placement.append_element``)."""
+        new_aperture = apertures.make_aperture(0.0, diameter_mm)
+        placement.append_element(self.state, new_aperture)
+        return new_aperture
+
+    def set_aperture_diameter(self, element_index: int, diameter_mm: float | None) -> None:
+        """Set or open an aperture (see ``apertures.set_aperture_diameter``)."""
+        apertures.set_aperture_diameter(self.state, element_index, diameter_mm)
 
     # ---------------------------------------------------------------- replacing lenses
 
-    def lens_focal_length_mm(self, lens_index: int) -> float:
+    def lens_focal_length_mm(self, element_index: int) -> float:
         """The focal length (mm) of one lens on its own, at the selected field's wavelength."""
+        lens = self.state.elements[element_index]
+        if not isinstance(lens, PlacedLens):
+            raise ValueError(f"Element {element_index} is not a lens")
         wavelength_nm = self.state.selected_field.wavelength_nm
-        return replacement.focal_length_mm(self.state.lenses[lens_index], wavelength_nm)
+        return replacement.focal_length_mm(lens, wavelength_nm)
 
-    def in_plossl_pair(self, lens_index: int) -> bool:
+    def in_plossl_pair(self, element_index: int) -> bool:
         """True if the lens is one of a Plossl pair."""
-        return assemblies.in_plossl_pair(self.state, lens_index)
+        return assemblies.in_plossl_pair(self.state, element_index)
 
     def replace_lens(
-        self, lens_index: int, new_lens: PlacedLens, split_plossl_pair: bool = False
+        self, element_index: int, new_lens: PlacedLens, split_plossl_pair: bool = False
     ) -> None:
         """Put ``new_lens`` in place of a lens (see ``replacement.replace_lens``)."""
-        replacement.replace_lens(self.state, lens_index, new_lens, split_plossl_pair)
+        replacement.replace_lens(self.state, element_index, new_lens, split_plossl_pair)
 
-    def replace_plossl_pair(self, lens_index: int, part_number: str) -> None:
+    def replace_plossl_pair(self, element_index: int, part_number: str) -> None:
         """Replace both lenses of a Plossl pair with ``part_number`` (``plossl``)."""
-        plossl.replace_plossl_pair(self.state, lens_index, self.make_lens(part_number))
+        plossl.replace_plossl_pair(self.state, element_index, self.make_lens(part_number))
 
     # ---------------------------------------------------------------- air gaps
 
@@ -203,20 +243,20 @@ class OpticalModel:
         """The air gap behind every lens (see ``gaps.air_gaps``)."""
         return gaps.air_gaps(self.state)
 
-    def set_gap(self, lens_index: int, gap_mm: float) -> None:
-        """Set the gap behind a lens, moving everything downstream (see ``gaps.set_gap``)."""
-        gaps.set_gap(self.state, lens_index, gap_mm)
+    def set_gap(self, element_index: int, gap_mm: float) -> None:
+        """Set the gap behind an element, moving everything downstream (see ``gaps.set_gap``)."""
+        gaps.set_gap(self.state, element_index, gap_mm)
 
-    def set_gap_locked(self, lens_index: int, locked: bool) -> None:
-        """Lock or unlock the gap behind a lens (see ``gaps.set_gap_locked``)."""
-        gaps.set_gap_locked(self.state, lens_index, locked)
+    def set_gap_locked(self, element_index: int, locked: bool) -> None:
+        """Lock or unlock the gap behind an element (see ``gaps.set_gap_locked``)."""
+        gaps.set_gap_locked(self.state, element_index, locked)
 
     def optimise_gap(
-        self, lens_index: int, goal: str, measure_after_lens_index: int | None = None
+        self, element_index: int, goal: str, measure_after_element_index: int | None = None
     ) -> gap_optimisation.GapOptimisation:
         """Find the best gap for a goal, changing nothing (``gap_optimisation.optimise_gap``)."""
         return gap_optimisation.optimise_gap(
-            self.state, lens_index, goal, measure_after_lens_index=measure_after_lens_index
+            self.state, element_index, goal, measure_after_element_index=measure_after_element_index
         )
 
     def apply_gap_optimisation(
@@ -246,19 +286,19 @@ class OpticalModel:
         """Move the source plane to ``source_z`` mm (see ``placement.set_source_z``)."""
         placement.set_source_z(self.state, source_z)
 
-    def lowest_first_front_z(self) -> float:
-        """The smallest z the first lens may have (``placement.lowest_first_front_z``)."""
-        return placement.lowest_first_front_z(self.state)
+    def highest_source_z(self) -> float:
+        """The largest z the source plane can move to (see ``placement.highest_source_z``)."""
+        return placement.highest_source_z(self.state)
 
     # ---------------------------------------------------------------- moving
 
-    def block_indices(self, lens_index: int) -> list[int]:
+    def block_indices(self, element_index: int) -> list[int]:
         """Indices of the lenses that move with this one: those joined to it by locked gaps."""
-        return gaps.block_indices(self.state, lens_index)
+        return gaps.block_indices(self.state, element_index)
 
-    def move_lens(self, lens_index: int, requested_front_z: float) -> list[int] | None:
-        """Move a lens and its block, as a drag does (see ``moving.move_lens``)."""
-        return moving.move_lens(self.state, lens_index, requested_front_z)
+    def move_element(self, element_index: int, requested_front_z: float) -> list[int] | None:
+        """Move an element and its block, as a drag does (see ``moving.move_element``)."""
+        return moving.move_element(self.state, element_index, requested_front_z)
 
     def swap_neighbouring_blocks(
         self, left_members: list[int], right_members: list[int]
@@ -268,37 +308,37 @@ class OpticalModel:
 
     # ---------------------------------------------------------------- assemblies
 
-    def assembly_indices(self, lens_index: int) -> list[int]:
+    def assembly_indices(self, element_index: int) -> list[int]:
         """Indices of the lenses in this lens's assembly (just itself if it is in none)."""
-        return assemblies.assembly_indices(self.state, lens_index)
+        return assemblies.assembly_indices(self.state, element_index)
 
-    def assembly_name(self, lens_index: int) -> str | None:
+    def assembly_name(self, element_index: int) -> str | None:
         """The name of this lens's assembly, or None if it is in none."""
-        return assemblies.assembly_name(self.state, lens_index)
+        return assemblies.assembly_name(self.state, element_index)
 
     def make_assembly(self, first_index: int, last_index: int, name: str | None = None) -> int:
         """Group a run of neighbouring lenses into an assembly (see ``assemblies``)."""
         return assemblies.make_assembly(self.state, first_index, last_index, name)
 
-    def split_assembly(self, lens_index: int) -> None:
+    def split_assembly(self, element_index: int) -> None:
         """Dissolve this lens's assembly and unlock the gaps inside it."""
-        assemblies.split_assembly(self.state, lens_index)
+        assemblies.split_assembly(self.state, element_index)
 
-    def flip_assembly(self, lens_index: int) -> list[int]:
+    def flip_assembly(self, element_index: int) -> list[int]:
         """Turn this lens's assembly round as a whole; returns the new order of old indices."""
-        return assemblies.flip_assembly(self.state, lens_index)
+        return assemblies.flip_assembly(self.state, element_index)
 
-    def reason_no_plossl(self, lens_index: int) -> str | None:
+    def reason_no_plossl(self, element_index: int) -> str | None:
         """Why a lens cannot become a Plossl pair, or None (``plossl.reason_not_possible``)."""
-        return plossl.reason_not_possible(self.state, lens_index)
+        return plossl.reason_not_possible(self.state, element_index)
 
-    def make_plossl(self, lens_index: int) -> None:
+    def make_plossl(self, element_index: int) -> None:
         """Turn the lens into a Plossl pair of two copies of itself (``plossl.make_plossl``)."""
-        plossl.make_plossl(self.state, lens_index)
+        plossl.make_plossl(self.state, element_index)
 
     # ---------------------------------------------------------------- user parts
 
-    def save_assembly_as_part(self, lens_index: int, name: str, overwrite: bool = False) -> Path:
+    def save_assembly_as_part(self, element_index: int, name: str, overwrite: bool = False) -> Path:
         """Save this lens's assembly as a user part in ``parts_folder``; return the file.
 
         Raises
@@ -307,10 +347,12 @@ class OpticalModel:
             If the lens is in no assembly, the name is blank, or (unless ``overwrite``)
             there is already a part of that name.
         """
-        if self.state.lenses[lens_index].assembly_id is None:
+        if self.state.elements[element_index].assembly_id is None:
             raise ValueError("Only an assembly can be saved as a user part")
-        members = self.assembly_indices(lens_index)
-        part = user_parts.part_from_lenses(name, [self.state.lenses[index] for index in members])
+        members = self.assembly_indices(element_index)
+        part = user_parts.part_from_elements(
+            name, [self.state.elements[index] for index in members]
+        )
         return user_parts.save_part(part, self.parts_folder, overwrite)
 
     def user_parts(self) -> list[UserPart]:
@@ -379,9 +421,72 @@ class OpticalModel:
             raise IndexError(f"There is no field {field_index}")
         self.state.selected_field_index = field_index
 
+    def set_colour_rule(self, rule: str) -> None:
+        """Colour the fields by a rule (see ``field_colours.set_colour_rule``)."""
+        field_colours.set_colour_rule(self.state, rule)
+
+    def set_field_colour(self, field_index: int, colour: str | None) -> None:
+        """Choose one field's colour (see ``field_colours.set_field_colour``)."""
+        field_colours.set_field_colour(self.state, field_index, colour)
+
+    def set_rays_per_field(self, ray_count: int) -> None:
+        """Set how many rays are drawn per field (see ``fields.set_rays_per_field``)."""
+        fields.set_rays_per_field(self.state, ray_count)
+
     def set_finite_object(self, finite: bool) -> None:
         """Make the fields object points or beams (see ``fields.set_finite_object``)."""
         fields.set_finite_object(self.state, finite)
+
+    # ---------------------------------------------------------------- key planes
+
+    def move_to(self, element_index: int, front_z: float) -> list[int] | None:
+        """Put an element exactly somewhere (see ``key_planes.move_to``)."""
+        return key_planes.move_to(self.state, element_index, front_z)
+
+    # ---------------------------------------------------------------- aperture stop
+
+    def set_stop(self, element_index: int | None) -> None:
+        """Choose the aperture stop, or none (see ``stop.set_stop``)."""
+        open_diameter_mm = None
+        if element_index is not None and 0 <= element_index < len(self.state.elements):
+            element = self.state.elements[element_index]
+            if isinstance(element, PlacedAperture) and element.is_open:
+                open_diameter_mm = analysis.open_aperture_diameter_mm(self.state, element_index)
+        stop.set_stop(self.state, element_index, open_diameter_mm)
+
+    def stop_clipped_by(self) -> int | None:
+        """What cuts the on-axis light before the stop (``analysis.stop_clipped_by``)."""
+        return analysis.stop_clipped_by(self.state)
+
+    def set_fields_fill_stop(self, fill: bool) -> None:
+        """Aim the fields at the stop, or not (see ``stop.set_fields_fill_stop``)."""
+        stop.set_fields_fill_stop(self.state, fill)
+
+    # ---------------------------------------------------------------- detector
+
+    def set_detector(
+        self,
+        shape: str | None = None,
+        diameter_mm: float | None = None,
+        width_mm: float | None = None,
+        height_mm: float | None = None,
+    ) -> Detector:
+        """Add or change the image plane's detector (see ``detector.set_detector``)."""
+        return detector.set_detector(self.state, shape, diameter_mm, width_mm, height_mm)
+
+    def remove_detector(self) -> None:
+        """Take the detector away (see ``detector.remove_detector``)."""
+        detector.remove_detector(self.state)
+
+    def place_detector(
+        self,
+        z_mm: float,
+        max_z_mm: float = np.inf,
+        image_fixed: bool = False,
+        new_detector: Detector | None = None,
+    ) -> bool:
+        """Move the image plane and give it a detector (see ``detector.place_detector``)."""
+        return detector.place_detector(self.state, z_mm, max_z_mm, image_fixed, new_detector)
 
     # ---------------------------------------------------------------- optics
 
@@ -397,9 +502,13 @@ class OpticalModel:
         self.state.image_z = analysis.find_best_focus_z(self.state)
         return self.state.image_z
 
-    def trace_fast(self) -> analysis.FastTrace:
+    def trace_fast(self, detector_ray_count: int = 0) -> analysis.FastTrace:
         """Every field's spot and rays, and the first-order summary (``analysis.trace_fast``)."""
-        return analysis.trace_fast(self.state)
+        return analysis.trace_fast(self.state, detector_ray_count, self.aim_memory)
+
+    def compute_detector(self) -> list[analysis.DetectorLight]:
+        """Each field's light at the detector (see ``analysis.compute_detector``)."""
+        return analysis.compute_detector(self.state)
 
     def compute_f_number(self) -> analysis.FNumberResult | None:
         """f-number from the transmitted beam (see ``analysis.compute_f_number``)."""

@@ -1,7 +1,7 @@
 """Build an Optiland ``Optic`` from the bench state, and export it as a Zemax file.
 
 A fresh Optiland system is built from ``OpticalState`` for every update, rather than
-editing a long-lived one (see log.md, "rebuild the Optiland system on every change"). The
+editing a long-lived one (see agent_docs/optics.md, "Rebuild the OL system on every change"). The
 glasses are the exception: each is loaded once and shared by every system (see ``glass``).
 
 Most analyses launch each field's rays themselves (``raycrafter.core.ray_launch``), so the
@@ -10,6 +10,8 @@ aperture play no part in them. The MTF and the Zemax export need Optiland's obje
 entrance pupil model instead (``build_optic_for_beam``): there a collimated beam is an
 object at infinity with an entrance pupil diameter equal to the beam diameter, and a
 converging or diverging beam moves the object to a finite (possibly virtual) distance.
+
+A set aperture is a flat surface in air; an open one is left out, as it blocks nothing.
 
 Every lens surface is given its clear aperture, so rays that pass outside a lens's rim are
 blocked: Optiland sets their intensity to zero, and the analyses leave them out. Without
@@ -30,9 +32,18 @@ from optiland.optic import Optic
 from optiland.physical_apertures import RadialAperture
 
 from raycrafter.core import ray_launch
-from raycrafter.core.state import AXIS_START_Z, BeamField, ObjectPoint, OpticalState, PlacedLens
+from raycrafter.core.state import (
+    AXIS_START_Z,
+    BeamField,
+    ObjectPoint,
+    OpticalState,
+    PlacedAperture,
+    PlacedLens,
+)
+from raycrafter.core.stop import filled_stop
 
 MAX_REMEMBERED_INDICES = 100  # sets of wavelengths a shared glass remembers (see ``glass``)
+CLOSED_INNER_RADIUS_MM = 1.0  # any value above 0 makes a closed aperture block every ray
 
 
 def glass(name: str) -> Material:
@@ -94,7 +105,7 @@ def build_optic(state: OpticalState) -> Optic:
         return build_optic_for_object(state, beam, field_heights_mm=[0.0])
     optic = Optic()
     optic.surfaces.add(index=0, radius=np.inf, thickness=np.inf)
-    _add_lens_and_image_surfaces(optic, state)
+    _add_element_and_image_surfaces(optic, state)
     optic.set_aperture("EPD", beam.diameter_mm)
     optic.fields.set_type("angle")
     optic.fields.add(y=0.0)
@@ -111,7 +122,7 @@ def is_diverging(lens: PlacedLens) -> bool:
     """
     if lens.paraxial_focal_length_mm is not None:
         return lens.paraxial_focal_length_mm < 0
-    alone = OpticalState(lenses=[lens], image_z=lens.back_z + 10.0)
+    alone = OpticalState(elements=[lens], image_z=lens.back_z + 10.0)
     focal_length_mm = float(build_optic(alone).paraxial.f2())
     return bool(np.isfinite(focal_length_mm) and focal_length_mm < 0)
 
@@ -146,9 +157,15 @@ def build_optic_for_beam(
         The system, ready to trace.
     """
     optic = Optic()
-    optic.surfaces.add(index=0, radius=np.inf, thickness=object_distance_mm(beam.vergence_dioptres))
-    _add_lens_and_image_surfaces(optic, state)
-    optic.set_aperture("EPD", beam.diameter_mm if beam_diameter_mm is None else beam_diameter_mm)
+    # The beam is described at the first lens; a set aperture in front of that lens is the
+    # first surface, so the object is that much nearer to it.
+    lens_offset_mm = state.first_lens_z() - state.first_surface_z() if state.lenses else 0.0
+    object_to_surface_mm = object_distance_mm(beam.vergence_dioptres) - lens_offset_mm
+    optic.surfaces.add(index=0, radius=np.inf, thickness=object_to_surface_mm)
+    _add_element_and_image_surfaces(optic, state)
+    _set_pupil(
+        optic, state, "EPD", beam.diameter_mm if beam_diameter_mm is None else beam_diameter_mm
+    )
     optic.fields.set_type("angle")
     for angle in field_angles if field_angles is not None else [abs(beam.angle_deg)]:
         optic.fields.add(y=angle)
@@ -186,8 +203,8 @@ def build_optic_for_object(
     optic = Optic()
     object_distance = max(state.first_surface_z() - state.source_z, 0.0)
     optic.surfaces.add(index=0, radius=np.inf, thickness=object_distance)
-    _add_lens_and_image_surfaces(optic, state)
-    optic.set_aperture("objectNA", point.numerical_aperture)
+    _add_element_and_image_surfaces(optic, state)
+    _set_pupil(optic, state, "objectNA", point.numerical_aperture)
     optic.fields.set_type("object_height")
     for height_mm in field_heights_mm:
         optic.fields.add(y=height_mm)
@@ -195,16 +212,30 @@ def build_optic_for_object(
     return optic
 
 
-def _add_lens_and_image_surfaces(optic: Optic, state: OpticalState) -> None:
-    """Add every lens surface, then the image surface, after the object surface.
+def _set_pupil(optic: Optic, state: OpticalState, kind: str, value: float) -> None:
+    """Set Optiland's system aperture: the field's own (``kind`` and ``value``), or, when
+    the fields fill the stop, whatever fills the stop."""
+    stop = filled_stop(state)
+    if stop is None:
+        optic.set_aperture(kind, value)
+    else:
+        optic.set_aperture("float_by_stop_size", 2.0 * stop.radius_mm)
 
-    Lenses are chained left to right; a paraxial lens is a single Optiland paraxial surface.
-    The last surface of each lens is followed by air up to the next lens (or the image
-    plane). Each lens surface has the lens's clear aperture, which blocks rays outside the
-    rim. The first surface is the stop. With no lenses a flat air surface at the start of
-    the axis takes that role, so the beam still reaches the image.
+
+def _add_element_and_image_surfaces(optic: Optic, state: OpticalState) -> None:
+    """Add the surfaces of every lens and set aperture, then the image surface.
+
+    Elements are chained left to right; a paraxial lens is a single Optiland paraxial
+    surface, and a set aperture a flat surface in air. An open aperture blocks nothing and
+    is left out. The last surface of each element is followed by air up to the next one (or
+    the image plane). Each lens surface has the lens's clear aperture, which blocks rays
+    outside the rim. The stop is the front surface of the element the fields fill
+    (``stop.filled_stop``), and otherwise of the first lens. With neither a lens nor a set
+    aperture, a flat air surface at the start of the axis takes that role, so the beam still
+    reaches the image.
     """
-    if not state.lenses:
+    surfaced = [element for element in state.elements if element.surface_count]
+    if not surfaced:
         optic.surfaces.add(
             index=1,
             radius=np.inf,
@@ -214,35 +245,52 @@ def _add_lens_and_image_surfaces(optic: Optic, state: OpticalState) -> None:
         optic.surfaces.add(index=2)
         return
 
+    first_lens = next((element for element in surfaced if isinstance(element, PlacedLens)), None)
+    stop_element = surfaced[0] if first_lens is None else first_lens
+    stop = filled_stop(state)
+    if stop is not None:
+        stop_element = state.elements[stop.element_index]
     surface_index = 1
-    for lens_number, lens in enumerate(state.lenses):
-        is_last_lens = lens_number == len(state.lenses) - 1
-        next_front_z = state.image_z if is_last_lens else state.lenses[lens_number + 1].z
-        gap_after_lens = max(next_front_z - lens.back_z, 0.0)
+    for element_number, element in enumerate(surfaced):
+        is_last_element = element_number == len(surfaced) - 1
+        next_front_z = state.image_z if is_last_element else surfaced[element_number + 1].z
+        gap_after = max(next_front_z - element.back_z, 0.0)
+        is_stop = element is stop_element
 
-        if lens.is_paraxial:
+        if isinstance(element, PlacedAperture):
+            optic.surfaces.add(
+                index=surface_index,
+                radius=np.inf,
+                thickness=gap_after,
+                is_stop=is_stop,
+                aperture=_opening(element),
+            )
+            surface_index += 1
+            continue
+
+        if element.is_paraxial:
             # An ideal thin lens is one flat Optiland "paraxial" surface that bends every
             # ray as a perfect lens of focal length f would.
             optic.surfaces.add(
                 index=surface_index,
                 surface_type="paraxial",
-                f=lens.paraxial_focal_length_mm,
-                thickness=gap_after_lens,
-                is_stop=(surface_index == 1),
-                aperture=RadialAperture(r_max=lens.semi_aperture),
+                f=element.paraxial_focal_length_mm,
+                thickness=gap_after,
+                is_stop=is_stop,
+                aperture=RadialAperture(r_max=element.semi_aperture),
             )
             surface_index += 1
             continue
 
-        surfaces = lens.surfaces_in_use()
+        surfaces = element.surfaces_in_use()
         for surface_number, surface in enumerate(surfaces):
             is_last_surface = surface_number == len(surfaces) - 1
             surface_settings: dict[str, object] = dict(
                 index=surface_index,
                 radius=surface.radius,
-                thickness=gap_after_lens if is_last_surface else surface.thickness_after,
-                is_stop=(surface_index == 1),
-                aperture=RadialAperture(r_max=lens.semi_aperture),
+                thickness=gap_after if is_last_surface else surface.thickness_after,
+                is_stop=is_stop and surface_number == 0,
+                aperture=RadialAperture(r_max=element.semi_aperture),
             )
             # Optiland uses air when no material is given ("material=None" is rejected).
             if surface.material_after != "air" and not is_last_surface:
@@ -250,6 +298,16 @@ def _add_lens_and_image_surfaces(optic: Optic, state: OpticalState) -> None:
             optic.surfaces.add(**surface_settings)
             surface_index += 1
     optic.surfaces.add(index=surface_index)
+
+
+def _opening(aperture: PlacedAperture) -> RadialAperture:
+    """Optiland's aperture for a set iris."""
+    assert aperture.diameter_mm is not None  # open ones have no surface
+    if aperture.diameter_mm == 0.0:
+        # r_max=0 alone would let a ray exactly on the axis through; asking for a radius of at
+        # least CLOSED_INNER_RADIUS_MM as well leaves no ray that qualifies.
+        return RadialAperture(r_max=0.0, r_min=CLOSED_INNER_RADIUS_MM)
+    return RadialAperture(r_max=aperture.diameter_mm / 2.0)
 
 
 def save_zmx(state: OpticalState, file_path: str) -> None:

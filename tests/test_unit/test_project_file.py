@@ -34,7 +34,7 @@ def model() -> OpticalModel:
     for _ in range(2):
         bench_model.add_lens("AC254-050-A")
     bench_model.make_assembly(2, 3, "Plossl pair")  # as make_plossl names it
-    bench_model.insert_lens(bench_model.make_paraxial_lens(-80.0, z=900.0))
+    bench_model.insert_element(bench_model.make_paraxial_lens(-80.0, z=900.0))
     bench_model.state.image_z = 1000.0
     bench_model.set_gap_locked(0, True)
     bench_model.set_gap_locked(4, True)  # the last lens: the gap to the image plane
@@ -75,7 +75,7 @@ def test_act508_back_focal_length_survives_a_save_and_load(tmp_path):
 
 def test_part_metadata_survives_a_save_and_load(model, tmp_path):
     """Issue #42: a catalogue lens keeps its vendor and part number."""
-    loaded = saved_and_loaded(model.state, tmp_path).lenses
+    loaded = saved_and_loaded(model.state, tmp_path).elements
     assert [(lens.part_number, lens.vendor) for lens in loaded] == [
         ("ACT508-200-A", "Thorlabs"),
         ("LA1509-A", "Thorlabs"),
@@ -83,6 +83,25 @@ def test_part_metadata_survives_a_save_and_load(model, tmp_path):
         ("AC254-050-A", "Thorlabs"),
         ("Paraxial f=-80 mm", None),
     ]
+
+
+def test_the_number_of_drawn_rays_is_saved_with_the_design(model, tmp_path):
+    model.set_rays_per_field(21)
+    assert saved_and_loaded(model.state, tmp_path).rays_per_field == 21
+
+
+def test_a_version_2_project_loads_with_five_rays_per_field(imported_model):
+    data = project_to_dict(imported_model.state)
+    data["format_version"] = 2
+    del data["rays_per_field"]
+    del data["imported_from"]["imported_design"]["rays_per_field"]
+    loaded = project_from_dict(data)
+    assert loaded.rays_per_field == loaded.imported_from.imported_design.rays_per_field == 5
+
+
+def test_drawing_more_rays_is_not_a_change_to_an_imported_design(imported_model):
+    imported_model.set_rays_per_field(21)
+    assert imported_model.state.modified_since_import() is False
 
 
 def test_the_file_is_plain_json_with_flat_surfaces_as_null(model, tmp_path):
@@ -94,19 +113,19 @@ def test_the_file_is_plain_json_with_flat_surfaces_as_null(model, tmp_path):
     data = json.loads(text)
     assert data["format_version"] == FORMAT_VERSION
     assert data["imported_from"] is None
-    plano_convex = data["lenses"][1]
+    plano_convex = data["elements"][1]
     assert plano_convex["flipped"] is True
     assert [surface["radius_mm"] for surface in plano_convex["surfaces"]].count(None) == 1
 
 
 def test_diverging_lenses_are_recognised_on_loading(model, tmp_path):
-    model.set_gap_locked(len(model.state.lenses) - 1, False)  # to add a lens behind the last
+    model.set_gap_locked(len(model.state.elements) - 1, False)  # to add a lens behind the last
     model.add_lens("LC1060-A")
     loaded = saved_and_loaded(model.state, tmp_path)
-    assert [lens.is_negative for lens in loaded.lenses] == [
-        lens.is_negative for lens in model.state.lenses
+    assert [lens.is_negative for lens in loaded.elements] == [
+        lens.is_negative for lens in model.state.elements
     ]
-    assert loaded.lenses[-1].is_negative and loaded.lenses[-2].is_negative  # LC1060, f=-80
+    assert loaded.elements[-1].is_negative and loaded.elements[-2].is_negative  # LC1060, f=-80
 
 
 # --------------------------------------------------------- the imported ZMX is kept
@@ -121,7 +140,7 @@ def test_an_imported_design_keeps_the_exact_file(imported_model, tmp_path):
 
 def test_the_imported_file_survives_edits_and_a_save_and_load(imported_model, tmp_path):
     source = imported_model.state.imported_from
-    imported_model.delete_lens(0)
+    imported_model.delete_element(0)
     imported_model.add_field()
     assert saved_and_loaded(imported_model.state, tmp_path).imported_from == source
 
@@ -133,8 +152,8 @@ def test_the_embedded_file_imports_again_with_its_part_metadata(imported_model, 
     copy_path.write_bytes(loaded.imported_from.content())
 
     reimported = load_zmx(str(copy_path), imported_model.catalog).state
-    assert [(lens.part_number, lens.vendor) for lens in reimported.lenses] == [
-        (lens.part_number, lens.vendor) for lens in loaded.lenses
+    assert [(lens.part_number, lens.vendor) for lens in reimported.elements] == [
+        (lens.part_number, lens.vendor) for lens in loaded.elements
     ]
 
 
@@ -159,7 +178,7 @@ def test_a_design_not_imported_has_no_import_to_compare_with(model):
 def test_reimporting_the_embedded_file_reproduces_the_design_as_imported(imported_model, tmp_path):
     """What a regression test of the importer does: same file, same importer, same bench."""
     source = imported_model.state.imported_from
-    imported_model.delete_lens(0)  # the user's edits do not matter
+    imported_model.delete_element(0)  # the user's edits do not matter
     copy_path = tmp_path / "copy" / source.file_name
     copy_path.parent.mkdir()
     copy_path.write_bytes(source.content())
@@ -182,10 +201,10 @@ def test_a_failed_save_keeps_the_import_record(imported_model, tmp_path):
 
 
 def test_undo_cannot_bring_back_a_forgotten_imported_file(imported_model, tmp_path):
-    imported_model.move_lens(0, imported_model.state.lenses[0].z + 5.0)
+    imported_model.move_element(0, imported_model.state.elements[0].z + 5.0)
     imported_model.record_undo_step()
     imported_model.save_project(tmp_path / "design.raycrafter", forget_import=True)
-    imported_model.move_lens(0, imported_model.state.lenses[0].z + 5.0)
+    imported_model.move_element(0, imported_model.state.elements[0].z + 5.0)
     imported_model.record_undo_step()
     imported_model.undo()
     imported_model.undo()
@@ -226,14 +245,15 @@ def edited_project(model, change) -> dict:
         (lambda data: data.update(format_version=FORMAT_VERSION + 1), "newer RayCrafter"),
         (lambda data: data.update(lock_focus=True), "unknown lock_focus"),
         (lambda data: data.pop("image_z_mm"), "missing image_z_mm"),
-        (lambda data: data["lenses"][0]["part"].pop("vendor"), "missing vendor"),
-        (lambda data: data["lenses"][0].update(type="mirror"), "type 'mirror'"),
+        (lambda data: data["elements"][0]["part"].pop("vendor"), "missing vendor"),
+        (lambda data: data["elements"][0].update(type="mirror"), "type 'mirror'"),
         (lambda data: data["fields"].clear(), "no fields"),
         (lambda data: data.update(selected_field=5), "selected_field is 5"),
-        (lambda data: data["lenses"].reverse(), "in order along the axis"),
-        (lambda data: data["lenses"][0].update(flipped=1), "true or false"),
+        (lambda data: data.update(rays_per_field=4), "odd number from 3 to 31"),
+        (lambda data: data["elements"].reverse(), "in order along the axis"),
+        (lambda data: data["elements"][0].update(flipped=1), "true or false"),
         (lambda data: data.update(image_z_mm="far"), "should be a number"),
-        (lambda data: data["lenses"][-1].update(locked_to_next=True), "no lens after it"),
+        (lambda data: data["elements"][-1].update(locked_to_next=True), "no element after it"),
         (lambda data: data.update(image_gap_locked=None), "true or false"),
         (
             lambda data: data["imported_from"]["imported_design"].pop("fields"),
@@ -253,8 +273,8 @@ def test_bad_project_data_is_refused_with_a_reason(imported_model, change, messa
 @pytest.mark.parametrize(
     ("change", "message"),
     [
-        (lambda data: data["assemblies"].clear(), "used by a lens but not listed"),
-        (lambda data: data["lenses"][3].update(assembly=None), "two or more neighbouring"),
+        (lambda data: data["assemblies"].clear(), "used by an element but not listed"),
+        (lambda data: data["elements"][3].update(assembly=None), "two or more neighbouring"),
         (lambda data: data.update(next_assembly=0), "above every assembly id"),
         (lambda data: data["assemblies"][0].pop("name"), "missing name"),
     ],
@@ -266,7 +286,7 @@ def test_bad_assemblies_are_refused(model, change, message):
 
 def test_an_unlocked_plossl_pair_is_refused(model):
     def unlock_pair(data):
-        data["lenses"][2]["locked_to_next"] = False
+        data["elements"][2]["locked_to_next"] = False
 
     with pytest.raises(ProjectFileError, match="inside the assembly 'Plossl pair' must all be"):
         project_from_dict(edited_project(model, unlock_pair))

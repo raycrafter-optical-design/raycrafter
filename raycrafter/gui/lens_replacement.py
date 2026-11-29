@@ -19,8 +19,9 @@ from typing import TYPE_CHECKING
 
 from PyQt6.QtWidgets import QMenu, QMessageBox
 
+from raycrafter.core.state import PlacedLens
+
 if TYPE_CHECKING:
-    from raycrafter.core.state import PlacedLens
     from raycrafter.gui.main_window import MainWindow
 
 STATUS_MESSAGE_MS = 5000
@@ -40,31 +41,39 @@ class LensReplacer:
     def __init__(self, window: MainWindow) -> None:
         self.window = window
 
-    def add_menu_entries(self, menu: QMenu, lens_index: int) -> None:
+    def add_menu_entries(self, menu: QMenu, element_index: int) -> None:
         """Add the three replace entries to the lens menu."""
         same_action = menu.addAction("Replace with same f…")
-        same_action.triggered.connect(lambda: self.replace_with_catalogue_lens(lens_index, True))
+        same_action.triggered.connect(lambda: self.replace_with_catalogue_lens(element_index, True))
         swap_action = menu.addAction("Swap lens…")
-        swap_action.triggered.connect(lambda: self.replace_with_catalogue_lens(lens_index, False))
+        swap_action.triggered.connect(
+            lambda: self.replace_with_catalogue_lens(element_index, False)
+        )
 
         paraxial_action = menu.addAction("Replace with paraxial")
-        lens = self.window.model.state.lenses[lens_index]
+        lens = self.lens_at(element_index)
         paraxial_action.setEnabled(not lens.is_paraxial)
-        paraxial_action.triggered.connect(lambda: self.replace_with_paraxial(lens_index))
+        paraxial_action.triggered.connect(lambda: self.replace_with_paraxial(element_index))
 
-    def replace_with_catalogue_lens(self, lens_index: int, same_focal_length: bool) -> None:
+    def lens_at(self, element_index: int) -> PlacedLens:
+        """The lens at this index; the replace actions are offered for lenses only."""
+        lens = self.window.model.state.elements[element_index]
+        assert isinstance(lens, PlacedLens)
+        return lens
+
+    def replace_with_catalogue_lens(self, element_index: int, same_focal_length: bool) -> None:
         """Let the user choose a catalogue lens in the lens browser to replace this one.
 
         Parameters
         ----------
-        lens_index : int
+        element_index : int
             The lens to replace.
         same_focal_length : bool
             If True, the browser shows only lenses of about the same focal length.
         """
         model = self.window.model
-        lens = model.state.lenses[lens_index]
-        focal_length_mm = model.lens_focal_length_mm(lens_index) if same_focal_length else None
+        lens = self.lens_at(element_index)
+        focal_length_mm = model.lens_focal_length_mm(element_index) if same_focal_length else None
         if focal_length_mm is not None and not math.isfinite(focal_length_mm):
             focal_length_mm = None  # a lens with no power: there is no focal length to match
         self.window.tools.start_replacement(lens, focal_length_mm, self.replace_with_part)
@@ -75,17 +84,17 @@ class LensReplacer:
         If the lens is one of a Plossl pair, the user is first asked what to do about the pair.
         """
         model = self.window.model
-        lens_index = next(
-            (index for index, other in enumerate(model.state.lenses) if other is lens), None
+        element_index = next(
+            (index for index, other in enumerate(model.state.elements) if other is lens), None
         )
-        if lens_index is None:  # e.g. deleted while the browser was open
+        if element_index is None:  # e.g. deleted while the browser was open
             self.window.statusBar().showMessage(
                 f"{lens.part_number} is no longer on the bench", STATUS_MESSAGE_MS
             )
             return
 
         choice = None
-        if model.in_plossl_pair(lens_index):
+        if model.in_plossl_pair(element_index):
             choice = self.ask_about_plossl_pair(
                 can_replace_both=not model.catalog[part_number].is_negative
             )
@@ -93,36 +102,36 @@ class LensReplacer:
                 return
         if choice == REPLACE_BOTH:
             self.apply(
-                lambda: model.replace_plossl_pair(lens_index, part_number),
+                lambda: model.replace_plossl_pair(element_index, part_number),
                 f"Replaced the Plossl pair with two {part_number}",
             )
             return
         new_lens = model.make_lens(part_number)
         self.apply(
             lambda: model.replace_lens(
-                lens_index, new_lens, split_plossl_pair=choice == SPLIT_PAIR
+                element_index, new_lens, split_plossl_pair=choice == SPLIT_PAIR
             ),
             f"Replaced {lens.part_number} with {part_number}",
         )
 
-    def replace_with_paraxial(self, lens_index: int) -> None:
+    def replace_with_paraxial(self, element_index: int) -> None:
         """Put an ideal thin lens of the same focal length in place of this lens."""
         model = self.window.model
-        lens = model.state.lenses[lens_index]
+        lens = self.lens_at(element_index)
         # Rounded to 0.1 mm, so the new lens is labelled "Paraxial f=+200 mm", not +199.948.
-        focal_length_mm = round(model.lens_focal_length_mm(lens_index), 1)
+        focal_length_mm = round(model.lens_focal_length_mm(element_index), 1)
         if not math.isfinite(focal_length_mm):
             self.window.statusBar().showMessage(
                 f"{lens.part_number} has no power, so it has no paraxial equivalent",
                 STATUS_MESSAGE_MS,
             )
             return
-        in_pair = model.in_plossl_pair(lens_index)
+        in_pair = model.in_plossl_pair(element_index)
         if in_pair and self.ask_about_plossl_pair(can_replace_both=False) is None:
             return
         new_lens = model.make_paraxial_lens(focal_length_mm)
         self.apply(
-            lambda: model.replace_lens(lens_index, new_lens, split_plossl_pair=in_pair),
+            lambda: model.replace_lens(element_index, new_lens, split_plossl_pair=in_pair),
             f"Replaced {lens.part_number} with a paraxial lens of f = {focal_length_mm:.1f} mm",
         )
 
@@ -160,6 +169,6 @@ class LensReplacer:
         except ValueError as error:
             self.window.statusBar().showMessage(str(error), STATUS_MESSAGE_MS)
             return
-        self.window.side_view.rebuild_lens_graphics()
+        self.window.side_view.rebuild_element_graphics()
         self.window.request_update()
         self.window.statusBar().showMessage(done_message, STATUS_MESSAGE_MS)

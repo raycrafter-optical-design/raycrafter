@@ -18,21 +18,24 @@ the bench, it is refused and nothing changes.
 from __future__ import annotations
 
 import copy
+from dataclasses import replace
 
 from raycrafter.core import assemblies, gaps, placement, replacement
-from raycrafter.core.state import OpticalState, PlacedLens
+from raycrafter.core.state import AnyElement, OpticalState, PlacedLens
 
 PLOSSL_GAP_MM = 1.0  # closest distance between the two facing surfaces of a Plossl pair
 OVERLAP_TOLERANCE_MM = 1e-9  # surfaces may touch, allowing for rounding
 
 
-def reason_not_possible(state: OpticalState, lens_index: int) -> str | None:
+def reason_not_possible(state: OpticalState, element_index: int) -> str | None:
     """Why this lens cannot be made into a Plossl pair, or None if it can be tried.
 
     It must be a real (not paraxial), positive lens that is in no assembly. Whether the pair
     also fits between the neighbours is only found out by ``make_plossl``.
     """
-    lens = state.lenses[lens_index]
+    lens = state.elements[element_index]
+    if not isinstance(lens, PlacedLens):
+        return "Only a lens can be made into a Plossl pair"
     if lens.is_paraxial:
         return "A paraxial lens cannot be made into a Plossl pair"
     if lens.is_negative:
@@ -42,18 +45,18 @@ def reason_not_possible(state: OpticalState, lens_index: int) -> str | None:
     return None
 
 
-def make_plossl(state: OpticalState, lens_index: int) -> None:
+def make_plossl(state: OpticalState, element_index: int) -> None:
     """Turn a lens into a Plossl pair: two copies of it, facing each other.
 
     The pair takes the lens's place, as the module docstring describes, and becomes an
-    assembly named PLOSSL_NAME. It occupies lenses ``lens_index`` and ``lens_index + 1``;
+    assembly named PLOSSL_NAME. It occupies lenses ``element_index`` and ``element_index + 1``;
     the later lenses' indices go up by one.
 
     Parameters
     ----------
     state : OpticalState
         The bench to change.
-    lens_index : int
+    element_index : int
         The lens to duplicate.
 
     Raises
@@ -62,17 +65,19 @@ def make_plossl(state: OpticalState, lens_index: int) -> None:
         If the lens cannot form a Plossl pair (``reason_not_possible``, or it has no power),
         or the pair does not fit. Nothing is changed then.
     """
-    reason = reason_not_possible(state, lens_index)
+    reason = reason_not_possible(state, element_index)
     if reason is not None:
         raise ValueError(reason)
-    lenses = state.lenses
-    original = lenses[lens_index]
+    lenses = state.elements
+    original = lenses[element_index]
+    assert isinstance(original, PlacedLens)  # reason_not_possible refused anything else
     planes = replacement.principal_planes_z([original], state.selected_field.wavelength_nm)
     if planes is None:
         raise ValueError(f"{original.part_number} has no power, so it cannot form a Plossl pair")
     optical_centre_z = 0.5 * (planes[0] + planes[1])
 
     left, right = copy.deepcopy(original), copy.deepcopy(original)
+    right.is_stop = False  # if the lens was the stop, the first of the pair now is
     face_as_plossl(left, right)
     # The pair is mirror symmetric, so its own optical centre is midway between its ends.
     shift = optical_centre_z - 0.5 * (left.z + right.back_z)
@@ -82,13 +87,12 @@ def make_plossl(state: OpticalState, lens_index: int) -> None:
     back_shift = right.back_z - original.back_z
 
     # The lenses joined to this one by locked gaps move with the nearer end of the pair.
-    block = gaps.block_indices(state, lens_index)
+    block = gaps.block_indices(state, element_index)
     first_moving, last_moving = block[0], block[-1]
-    in_front = lenses[first_moving:lens_index]
-    behind = lenses[lens_index + 1 : last_moving + 1]
+    in_front = lenses[first_moving:element_index]
+    behind = lenses[element_index + 1 : last_moving + 1]
     image_moves_too = last_moving == len(lenses) - 1 and state.image_gap_locked
     gap_from_source_mm = placement.source_gap_mm(state)
-    lowest_front_z = placement.lowest_first_front_z(state)
 
     # Everything is done on copies first, so that a refusal leaves the bench as it was.
     moved_front = [copy.deepcopy(lens) for lens in in_front]
@@ -106,19 +110,24 @@ def make_plossl(state: OpticalState, lens_index: int) -> None:
     )
 
     # Refuse if the surfaces would now overlap in front of or behind the pair, or at either
-    # end of the lenses that moved with it. ``new_last`` allows for the extra lens.
+    # end of the lenses that moved with it. ``new_last`` allows for the extra lens. The
+    # source plane is checked on a copy of the bench, with its locked gap kept.
     new_last = last_moving + 1
-    if first_moving == 0 and new_lenses[0].z < lowest_front_z - OVERLAP_TOLERANCE_MM:
+    widened = replace(state, elements=new_lenses)
+    placement.keep_source_gap(widened, gap_from_source_mm)
+    reaches_past_start = new_lenses[0].z < placement.FIRST_ELEMENT_MIN_Z - OVERLAP_TOLERANCE_MM
+    if (first_moving == 0 and reaches_past_start) or placement.source_plane_problem(widened):
         raise ValueError(
-            f"A Plossl pair of {original.part_number} does not fit here: it would reach past "
-            "the start of the bench. Move the lens back first"
+            f"A Plossl pair of {original.name} does not fit here: it would reach past "
+            "the start of the bench or the source plane. Move the lens back first"
         )
-    for gap_index in {first_moving - 1, lens_index - 1, lens_index + 1, new_last}:
+    for gap_index in {first_moving - 1, element_index - 1, element_index + 1, new_last}:
         if 0 <= gap_index < len(new_lenses) - 1:
             _refuse_overlap(new_lenses[gap_index], new_lenses[gap_index + 1], original)
 
-    state.lenses = new_lenses
-    assemblies.make_assembly(state, lens_index, lens_index + 1, assemblies.PLOSSL_NAME)
+    state.elements = new_lenses
+    state.source_z = widened.source_z
+    assemblies.make_assembly(state, element_index, element_index + 1, assemblies.PLOSSL_NAME)
     # make_assembly leaves the gap behind the pair unlocked: it keeps the original's lock.
     right.locked_to_next = original.locked_to_next
 
@@ -126,19 +135,17 @@ def make_plossl(state: OpticalState, lens_index: int) -> None:
         state.image_z += back_shift
     else:
         state.image_z = max(state.image_z, state.last_back_z() + gaps.MIN_IMAGE_GAP_MM)
-    if first_moving == 0:
-        placement.keep_source_gap(state, gap_from_source_mm)
 
 
-def _refuse_overlap(front: PlacedLens, back: PlacedLens, original: PlacedLens) -> None:
-    """Raise ValueError if the facing surfaces of two neighbouring lenses would overlap."""
+def _refuse_overlap(front: AnyElement, back: AnyElement, original: PlacedLens) -> None:
+    """Raise ValueError if the facing surfaces of two neighbouring elements would overlap."""
     gap_mm = back.z - front.back_z
     # The surfaces touch when the gap makes up for the sag of the closest points.
     clearance_mm = gap_mm + min(0.0, gaps.closest_sag_difference_mm(front, back))
     if clearance_mm < -OVERLAP_TOLERANCE_MM:
         raise ValueError(
             f"A Plossl pair of {original.part_number} does not fit here: it needs "
-            f"{-clearance_mm:.1f} mm more room. Move the neighbouring lenses away first"
+            f"{-clearance_mm:.1f} mm more room. Move its neighbours away first"
         )
 
 
@@ -169,7 +176,7 @@ def _inner_face_is_first(lens: PlacedLens) -> bool:
     return lens.positive_element_is_first()
 
 
-def replace_plossl_pair(state: OpticalState, lens_index: int, new_lens: PlacedLens) -> None:
+def replace_plossl_pair(state: OpticalState, element_index: int, new_lens: PlacedLens) -> None:
     """Replace both lenses of this lens's Plossl pair with two copies of ``new_lens``.
 
     The new pair is set up as ``make_plossl`` does (facing each other, PLOSSL_GAP_MM apart)
@@ -182,7 +189,7 @@ def replace_plossl_pair(state: OpticalState, lens_index: int, new_lens: PlacedLe
         If the lens is in no Plossl pair, the new lens is paraxial or diverging, or the new
         pair would overlap a neighbour. Nothing is changed then.
     """
-    if not assemblies.in_plossl_pair(state, lens_index):
+    if not assemblies.in_plossl_pair(state, element_index):
         raise ValueError("This lens is not one of a Plossl pair")
     if new_lens.is_negative or new_lens.is_paraxial:
         raise ValueError(
@@ -191,5 +198,9 @@ def replace_plossl_pair(state: OpticalState, lens_index: int, new_lens: PlacedLe
     left, right = copy.deepcopy(new_lens), copy.deepcopy(new_lens)
     left.z = 0.0
     face_as_plossl(left, right)
-    members = assemblies.assembly_indices(state, lens_index)
+    members = assemblies.assembly_indices(state, element_index)
+    if not all(isinstance(state.elements[index], PlacedLens) for index in members):
+        raise ValueError(
+            "This pair holds an aperture: delete it, replace the pair, then put it back"
+        )
     replacement.replace_lenses(state, members[0], members[-1], [left, right])

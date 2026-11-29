@@ -1,6 +1,7 @@
 """The bench as 3D geometry, shared by the app's 3D view and the HTML report (#52, #51).
 
-``build_scene`` turns an ``OpticalState`` into a list of ``SceneObject``: one for each lens,
+``build_scene`` turns an ``OpticalState`` into a list of ``SceneObject``: one for each lens
+and aperture,
 one for each field's rays, the source and image planes, and the optical axis. Each object is
 nothing but triangle meshes and polylines with a colour, so a viewer only has to draw those
 and knows no optics. It has no Qt code.
@@ -31,7 +32,7 @@ viewer (``raycrafter/report/assets/viewer3d.js``) reads::
         ],
     }
 
-``kind`` is "lens", "rays", "plane" or "axis"; ``opacity`` is that of the meshes (lines are
+``kind`` is "lens", "aperture", "detector", "rays", "plane" or "axis"; ``opacity`` is that of the meshes (lines are
 drawn solid); a face is three vertex numbers, counted from 0 within its mesh. Change
 SCENE_VERSION if this layout changes in a way an older viewer cannot read.
 """
@@ -43,10 +44,23 @@ from dataclasses import dataclass
 import numpy as np
 
 from raycrafter import palette
-from raycrafter.core.analysis import RayPaths, trace_ray_bundles
-from raycrafter.core.plot_geometry import field_name, source_caption
+from raycrafter.core.analysis import RayPaths, trace_fast, trace_ray_bundles
+from raycrafter.core.field_colours import field_colours
+from raycrafter.core.plot_geometry import (
+    aperture_blade_mm,
+    aperture_radius_mm,
+    detector_outline,
+    field_name,
+    source_caption,
+)
 from raycrafter.core.prescription import surface_sag
-from raycrafter.core.state import AXIS_START_Z, OpticalState, PlacedLens
+from raycrafter.core.state import (
+    AXIS_START_Z,
+    Detector,
+    OpticalState,
+    PlacedAperture,
+    PlacedLens,
+)
 
 SCENE_FORMAT = "raycrafter-scene"
 SCENE_VERSION = 1
@@ -55,12 +69,16 @@ LENS = "lens"
 RAYS = "rays"
 PLANE = "plane"
 AXIS = "axis"
+APERTURE = "aperture"
+DETECTOR = "detector"
 
 AROUND_STEPS = 64  # a circle about the axis is drawn as this many straight pieces
 RADIAL_STEPS = 12  # rings of triangles from the middle of a lens surface to its rim
 RAY_RINGS = 3  # each field shows its central ray and this many rings of rays about it
 LENS_OPACITY = 0.18  # surfaces overlap on screen, so a lens looks several times as dense
 PLANE_OPACITY = 0.12
+APERTURE_OPACITY = 0.35
+DETECTOR_OPACITY = 0.5
 MINIMUM_PLANE_RADIUS_MM = 12.7  # the source and image planes are at least this big
 DECIMALS = 3  # coordinates in the data format are rounded to 1 um
 
@@ -101,7 +119,7 @@ class SceneObject:
     name : str
         E.g. a part number, "Field 0" or "image".
     kind : str
-        LENS, RAYS, PLANE or AXIS.
+        LENS, APERTURE, DETECTOR, RAYS, PLANE or AXIS.
     colour : str
         Hex colour of its meshes and lines.
     opacity : float
@@ -181,6 +199,12 @@ def disc(radius_mm: float, z_mm: float) -> Mesh:
     return _revolve(radii, np.full(radii.size, z_mm))
 
 
+def ring(inner_radius_mm: float, outer_radius_mm: float, z_mm: float) -> Mesh:
+    """A flat ring across the axis at ``z_mm``, between two radii."""
+    radii = np.array([inner_radius_mm, outer_radius_mm])
+    return _revolve(radii, np.full(radii.size, z_mm))
+
+
 def element_meshes(lens: PlacedLens) -> list[Mesh]:
     """A catalogue lens as solids, one for each of its glass elements.
 
@@ -243,6 +267,20 @@ def lens_object(lens: PlacedLens) -> SceneObject:
     )
 
 
+def aperture_object(aperture: PlacedAperture, open_diameter_mm: float) -> SceneObject:
+    """An aperture: a flat ring around its opening, paler while it is open."""
+    opening_mm = aperture_radius_mm(aperture, open_diameter_mm)
+    inner_mm, outer_mm = aperture_blade_mm(opening_mm)
+    return SceneObject(
+        name=aperture.name,
+        kind=APERTURE,
+        colour=palette.APERTURE_OPEN if aperture.is_open else palette.APERTURE,
+        opacity=APERTURE_OPACITY,
+        meshes=(ring(inner_mm, outer_mm, aperture.z),),
+        lines=(circle(inner_mm, aperture.z), circle(outer_mm, aperture.z)),
+    )
+
+
 def ray_lines(paths: RayPaths) -> tuple[np.ndarray, ...]:
     """Each ray of one field as a polyline, ending where the ray is blocked."""
     lines = []
@@ -256,6 +294,26 @@ def ray_lines(paths: RayPaths) -> tuple[np.ndarray, ...]:
         if len(points) > 1:
             lines.append(points)
     return tuple(lines)
+
+
+def detector_object(detector: Detector, z_mm: float) -> SceneObject:
+    """The detector's active area: a flat plate, round or rectangular, in the image plane."""
+    outline_x, outline_y = detector_outline(detector, AROUND_STEPS + 1)
+    outline = np.column_stack([outline_x, outline_y, np.full(outline_x.size, z_mm)])
+    # A fan of triangles from the middle to each side of the outline.
+    vertices = np.vstack([[0.0, 0.0, z_mm], outline[:-1]])
+    corner_count = len(outline) - 1
+    faces = np.array(
+        [[0, 1 + (index + 1) % corner_count, 1 + index] for index in range(corner_count)]
+    )
+    return SceneObject(
+        name="detector",
+        kind=DETECTOR,
+        colour=palette.DETECTOR,
+        opacity=DETECTOR_OPACITY,
+        meshes=(Mesh(vertices, faces),),
+        lines=(outline,),
+    )
 
 
 def _plane_object(name: str, colour: str, z_mm: float, radius_mm: float) -> SceneObject:
@@ -279,8 +337,15 @@ def build_scene(state: OpticalState) -> Scene:
         (lens.semi_aperture for lens in state.lenses), default=MINIMUM_PLANE_RADIUS_MM
     )
     plane_radius_mm = max(lens_radius_mm, MINIMUM_PLANE_RADIUS_MM)
-    objects = [lens_object(lens) for lens in state.lenses]
+    open_diameters_mm = trace_fast(state).aperture_open_diameters_mm
+    objects = [
+        aperture_object(element, open_diameters_mm[index])
+        if isinstance(element, PlacedAperture)
+        else lens_object(element)
+        for index, element in enumerate(state.elements)
+    ]
 
+    colours = field_colours(state)
     image_reach_mm = 0.0  # how far from the axis the rays meet the image plane
     for field_index, (light, paths) in enumerate(
         zip(state.fields, trace_ray_bundles(state, RAY_RINGS))
@@ -291,13 +356,13 @@ def build_scene(state: OpticalState) -> Scene:
             SceneObject(
                 name=field_name(field_index),
                 kind=RAYS,
-                colour=light.display_colour(),
+                colour=colours[field_index],
                 lines=ray_lines(paths),
             )
         )
 
     # A source plane lying on the first lens (the default for beams) would only hide it.
-    source_on_first_lens = bool(state.lenses) and state.source_z == state.lenses[0].z
+    source_on_first_lens = bool(state.lenses) and state.source_z == state.first_lens_z()
     if state.has_finite_object or not source_on_first_lens:
         objects.append(
             _plane_object(source_caption(state), palette.SOURCE, state.source_z, plane_radius_mm)
@@ -306,6 +371,8 @@ def build_scene(state: OpticalState) -> Scene:
     # from a diverging system), when a huge disc would hide everything else.
     image_radius_mm = max(plane_radius_mm, min(1.1 * image_reach_mm, 3.0 * plane_radius_mm))
     objects.append(_plane_object("image", palette.IMAGE, state.image_z, image_radius_mm))
+    if state.detector is not None:
+        objects.append(detector_object(state.detector, state.image_z))
 
     axis_end_z = max(state.image_z, state.last_back_z())
     axis_line = np.array([[0.0, 0.0, AXIS_START_Z], [0.0, 0.0, axis_end_z]])

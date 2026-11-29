@@ -1,0 +1,182 @@
+# gui: the PyQt6 + pyqtgraph window
+
+## Scope
+`g.*`, `raycrafter.palette` (colours shared with the report), `raycrafter.__main__`.
+Tests: unit `test_scaled_slider` `test_compile_notice` `test_view_3d` `test_gui_conventions`; all of
+`tests/test_integration/gui/` (fixtures in its `conftest.py`, shared helpers `helpers.py`, one
+file per area: placing, gaps, assemblies, fields, lens_browser, side_view, files, undo,
+report_3d, window, apertures, detector, drop_downs, stop, key_planes). A new GUI test goes in its area's file.
+
+## Layout of the window (MW)
+- Left: `ToolPalette` (`g.tool_palette`; `Tool` enum). Top: `ContextBar` (`g.context_bar`;
+  per-tool pages + "Lock focus"; on macOS drawn in the title bar).
+- Top 2/5: SV. Bottom 3/5: three tab widgets: spot/through-focus/detector, MTF/ray fan, and
+  `MW.bottom_right` (a stack: field curvature/distortion tabs, or the active tool's panel:
+  `LensBrowser` or `FieldEditor`; switched by `MW.show_in_bottom_right`).
+- Status bar: readouts (`MW.update_readouts`). SV bottom-right: trace and draw times in ms.
+- MW delegates menus and tools to helper objects that "carry out X on the window's model":
+  `ToolActions`, `FileActions`, `GapOptimiser`, `LensReplacer`, `ReportActions`, `AgentLink`.
+
+## Map (one line each; details in module docstrings)
+- `main_window`: MW; menus (`build_element_menu` `build_gap_menu` `build_detector_menu`);
+  update path (`recompute_and_redraw` `update_slow_plots`); undo (`record_undo_step`). HOT.
+- `side_view`: SV: draws elements, rays, SP, IP (`update_view`, `fit_to_design`); drags
+  (`on_element_dragged`); ghost placement (`start_placement`, `move_ghost`); clicks and hover
+  (`on_scene_clicked`, `on_hover`); `is_dragging`. Edits OM directly while dragging, then emits
+  `changed`. HOT.
+- `lens_shapes`: shapes of lenses and apertures (`shape_for`), drag handle
+  (`ElementGraphics`); `Placement` ghost.
+- `tag_labels`: the SV's rounded tags: element name tag, and plane captions (source, object,
+  image) that stop at the plot edge (`PlaneLabel`).
+- `detector_graphics`: the detector on the SV (`SideDetector`: bar, hover, select,
+  `start_placement`).
+- `detector_panel`: the Detector tab: light over the active area, fraction per fld.
+- `detector_settings`: the context bar's shape, size and Remove for a selected detector.
+- `plane_guide`: the SV's focal point marks and the snapping during drags and placing
+  (`PlaneGuide`; Alt drags freely). `move_to_menu`: the element menu's "Move to".
+- `side_readouts`: the SV's square grid and trace/draw timings.
+- `ray_curves`: width, colour and antialiasing of the SV's rays.
+- `stop_marker`: the SV's "stop" tag over the aperture stop. The stop is chosen from the
+  element menu (`MW.set_stop`); the "Fields fill the stop" box and greyed sliders are in
+  `field_editor` (`show_stop`).
+- `gap_dimensions`: gap labels and the typed-gap box (`GapEditor`).
+- `analysis_panels`: one panel class per analysis plot (`SpotPanel` ... `DistortionPanel`).
+- `field_editor`: "Light" switch, value sliders (`VALUE_CONTROLS`), fld list, colour and ray
+  settings; emits `fields_changed` and `drag_finished`; `is_dragging` (part of
+  `MW.is_dragging`).
+- `lens_browser`: catalogue search tree + filters (`LensFilterControls` live in the context bar).
+- `tool_palette` (`Tool`, `TOOL_DETAILS`) `tool_actions` (`ToolActions.choose_tool`,
+  `on_element_selected`) `tool_icons` `context_bar` (`ContextBar`): tools, what they do, their
+  icons; settings of a selected paraxial lens or aperture (`aperture_slider`).
+- `file_actions`: File menu. `lens_replacement`: replace actions. `gap_optimiser`: collimate/focus
+  dialogs. `report_actions`: live report. `view_3d`: 3D window (draws `c.scene`).
+- `bench_viewer`: read-only list of lenses/flds with API indices.
+- `agent_link`: window end of the agent link (server is `m.link`); runs agent and connected
+  Bench calls on the window's OM, on the Qt thread (scripting.md).
+- Widgets: `range_slider` `scaled_slider` (`ScaledSlider`, `CentredSlider`) `aperture_slider`
+  `hue_strip` `axis_glyph` `undo_keys`.
+- `current_first_combo`: `CurrentFirstComboBox`, a drop-down that opens with the current choice
+  on top, the rest in their usual order; read and set it by data. Every drop-down is one
+  (CLAUDE.md "GUI conventions"; `test_gui_conventions`).
+- `style`: style sheet, app icon, `style_plot`, `force_light_colour_scheme`. `app`: `main()`.
+  `about_dialog`, `compile_notice` (tells the user numba is compiling).
+
+## The update path (read before adding anything that computes)
+1. Any change -> `MW.request_update(undo_merge_key=None)`: a 0 ms single-shot timer, so a burst
+   of drag events = one recompute.
+2. Fast path, `MW.recompute_and_redraw`: IP lock, refocus if "Lock focus", record undo (only if
+   not dragging), `OM.trace_fast` (all flds in one trace), through-focus, SV redraw, spot,
+   through-focus plot, readouts. Times shown in the SV corner. With the Detector tab showing,
+   the same trace carries its rays (`DETECTOR_RAYS`; fewer while dragging).
+3. While `MW.is_dragging()`: no SV refit, no f-number (last value kept), no undo record; slow
+   plots faded (`STALE_PLOT_OPACITY`).
+4. Slow path, `MW.update_slow_plots` after `SLOW_PLOT_DELAY_MS` (120) or on release: SV rays
+   antialiased, live report, 3D view, MTF or ray fan (whichever tab shows), field curvature or
+   distortion (only if shown).
+
+## How to add
+- An analysis plot: panel class in `analysis_panels`; slow path unless the user watches it
+  while dragging; compute only the visible tab; fade it during drags (`slow_plot_fades`).
+- A bench action: OM method first (bench.md), then a menu entry (`MW.build_element_menu` /
+  `build_gap_menu`) or a tool (`Tool` + `ToolActions` + icon + context-bar page). Show a refused
+  edit's `ValueError` in the status bar for `STATUS_MESSAGE_MS`.
+
+## Rules and pitfalls
+- Add tools return to Move after placing (`ToolActions.on_placement_finished`); only the
+  paraxial lens tool stays active.
+- MW holds no optical state beyond what it draws; all edits go through OM.
+- Measure anything added to the fast path (SV timings). Must stay smooth on Rob's slow Windows PC.
+  The SV "draw" time leaves out Qt's painting: time `side_view.grab()` for that.
+- Antialiased lines wider than 1 px paint tens of times slower. Many or often redrawn lines are
+  1 px, or have antialiasing off (`curve.opts["antialias"]`). SV rays: above 15 in total,
+  aliased until `SideView.set_rays_settled(True)` (slow path); see `g.ray_curves` for the rule.
+- SV refits its axes only when nothing is held, so they never move under the mouse.
+- A new draggable control: give it `is_dragging` and `drag_finished`, add it to
+  `MW.is_dragging`, and request an update on release.
+- Tests run headless (`QT_QPA_PLATFORM=offscreen`). Windows made in tests are kept alive for the
+  session (`keep_windows_alive`): garbage-collecting or deleting them crashed Qt.
+- macOS: context bar lives in the title bar (`put_in_title_bar`); light palette forced.
+- Icons are drawn in code; no image files are shipped.
+
+## Log
+### 261123 pyqtgraph, not matplotlib, for the GUI (pilot)
+D: GUI = PyQt6 + pyqtgraph; matplotlib only for the static report.
+W: pilot draw ~1 ms vs ~6 ms (full update ~26 vs ~65 ms); items can be dragged directly.
+
+### 261123 Fast and slow update paths (pilot)
+D: SV, spot, through-focus, status bar on every change (~17 ms). MTF, ray fan, field curvature
+120 ms after the last change, visible tab only.
+W: smooth dragging while still showing costlier analyses.
+
+### 261123 GUI in the plain install; Qt Designer later
+D: `pip install raycrafter` installs PyQt6 + pyqtgraph; layout stays in code.
+W: simplest install for colleagues. `c` has no Qt, so a `[gui]` extra can be split out later;
+`.ui` files when someone wants to edit the layout by hand.
+
+### 261124 Lens picker design (#1)
+D: "Add lens" -> category -> diameter -> lens tree, part-number search, filters for coating
+(default all), |f| range (log slider, on magnitude) and sign (hide +/-). After Insert a ghost
+follows the pointer and snaps to the nearest gap the lens fits.
+W: an "Uncoated" default hid every achromat. Log scale suits 4 mm-2.5 m. Snapping = no overlap.
+N: picker is now the in-window `LensBrowser` (#70).
+
+### 261124 Responsiveness first: only essential work on every frame
+D: work on every change must be something the user watches; the rest after settling or once
+nothing is dragged. First case: f-number only computed then.
+X: 261124 "f-number from the transmitted beam" (its ~3.5 ms per fast update).
+W: OL is much slower on some machines (Rob's Windows PC); nobody reads f/# while dragging.
+
+### 261124 Slow plots fade during a drag, update on release
+D: while a lens, the IP or a slider handle is dragged, MTF, ray fan, field curvature are faded
+(40%) and not recomputed; recomputed on release. f-number keeps its last value.
+X: pilot slow path's "after changes settle" (drags only; others still wait SLOW_PLOT_DELAY_MS);
+hiding f/# in "Responsiveness first".
+W: a pause mid-drag triggered the slow plots -> stutter on slow machines.
+
+### 261124 Fields replace the beam sliders (#7)
+D: a list of flds (diameter, angle, vergence, offset, wavelength, colour) edited live. Beam
+sliders and "Reset beam" removed. Spot and SV show every fld; through-focus, MTF, ray fan,
+field curvature, f-number, autofocus use the selected fld.
+W: sliders were a one-beam prototype; Rob chose one way of setting a beam.
+N: the fld window is now the in-window `FieldEditor` (#70).
+
+### 261124 SV fits the design (#17)
+D: SV and report keep 0-450 mm x ±32 mm if the design fits, else reach 10% beyond IP (and above
+the tallest lens). Refit after each update, never during a drag.
+W: fixed axes cut off long systems (SMOD4.5, 760 mm). Fitting to rays rejected: they diverge
+without limit after the last lens.
+
+### 261128 Rays 1 px wide; 3-51 drawn per field (#84)
+D: ray pen 1.3 -> 1.0 px; highlighted rays stay 3 px but aliased. `OS.rays_per_field`, odd, 3-51,
+default 5. Rob agreed.
+W: painting, not tracing, limits ray count: 12 lenses x 9 flds, 51 rays: 254 ms to paint at 1.3 px,
+under 11 ms now (offscreen, M-series Mac; 1x and 2x scale).
+
+### 261128 Rays aliased during changes, antialiased 1.3 px once settled (#84)
+D: Rob asked for aliased rays during interaction and 1.3 px antialiased ones after.
+X: 261128 "Rays 1 px wide; 3-51 drawn per field" (ray width and highlight; the range stands).
+W: keeps the old look at rest; painting stays under 12 ms during changes (12 lenses x 9 flds).
+
+### 261128 At most 31 rays per field; above 50 in total, settled rays are 1 px (#84)
+D: `MAX_RAYS_PER_FIELD` 31. `MAX_SMOOTH_THICK_RAYS` 50 (fields x rays). Rob's choice.
+W: more rays only clutter the drawing. Antialiasing 459 rays at 1.3 px took 0.25-0.8 s per
+repaint, which later repaints (hover) would repeat.
+X: the 3-51 range of 261128 "Rays 1 px wide; 3-51 drawn per field".
+
+### 261128 Up to 15 rays are always antialiased (#84)
+D: `MAX_ALWAYS_SMOOTH_RAYS` 15 (fields x rays), during changes too. Rob's choice.
+W: no change of look in simple designs; a frame stays near 25 ms in a 2500 px window at 2x (M-series
+Mac, offscreen; slow Windows PC not measured). Counted in total: paint time follows it, not rays/fld.
+
+### 261128 A catalogue lens is placed once, then back to Move
+D: after placing a catalogue lens the tool goes back to Move with it selected; the paraxial
+lens tool stays active. Rob's choice.
+W: the next ghost, snapped beside the new lens, looked like a second lens placed by mistake.
+Keeping the browser open with no ghost rejected.
+X: #70's add tools staying active until another tool.
+
+### 261128 Every drop-down opens with the selected entry on top
+D: all drop-downs are `CurrentFirstComboBox`; the other entries keep their usual order. A test
+refuses a plain `QComboBox`. Rob's rule.
+W: otherwise the highlight jumps as the list opens. A rule for the context bar only was my too
+narrow reading.

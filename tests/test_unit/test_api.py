@@ -9,7 +9,14 @@ import pytest
 from matplotlib.figure import Figure
 
 import raycrafter
-from raycrafter import api, assembly_methods, design_files, field_methods, gap_methods
+from raycrafter import (
+    aperture_methods,
+    api,
+    assembly_methods,
+    design_files,
+    field_methods,
+    gap_methods,
+)
 from raycrafter.api import Bench
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.state import state_from_dict, state_to_dict
@@ -20,7 +27,8 @@ from raycrafter.mcp_server.tools import LINK_ONLY_TOOL_NAMES, TOOL_NAMES, Design
 
 def test_the_examples_in_the_docstrings_are_right():
     """The docstring examples are the API's documentation, so they must actually work."""
-    for module in (api, assembly_methods, design_files, field_methods, gap_methods, selection):
+    modules = (api, aperture_methods, assembly_methods, design_files, field_methods)
+    for module in (*modules, gap_methods, selection):
         # The mixin modules (field_methods, ...) use Bench in their examples without importing it.
         result = doctest.testmod(module, optionflags=doctest.ELLIPSIS, extraglobs={"Bench": Bench})
         assert result.failed == 0
@@ -40,7 +48,7 @@ def test_summary_gives_the_known_act508_200_a_focal_lengths():
     assert summary.effective_focal_length_mm == pytest.approx(200.0, abs=0.1)
     assert summary.back_focal_length_mm == pytest.approx(190.6, abs=0.2)
     assert summary.f_number == pytest.approx(20.0, abs=0.1)
-    assert bench.image_z_mm == pytest.approx(bench.lenses[0].back_z_mm + 190.6, abs=0.2)
+    assert bench.image_z_mm == pytest.approx(bench.elements[0].back_z_mm + 190.6, abs=0.2)
 
 
 def test_analyses_are_full_resolution_numpy_arrays():
@@ -70,15 +78,15 @@ def test_moving_a_lens_past_its_neighbour_returns_its_new_index():
     bench = Bench(empty=True)
     bench.add_lens("LA1509-A")
     bench.add_lens("LA1509-A", front_z_mm=200)
-    moved = bench.move_lens(0, front_z_mm=260)
+    moved = bench.move_element(0, front_z_mm=260)
     assert moved.index == 1
-    assert [lens.index for lens in bench.lenses] == [0, 1]
+    assert [lens.index for lens in bench.elements] == [0, 1]
 
 
 def test_adding_a_lens_where_there_is_no_room_puts_it_in_the_nearest_gap():
     bench = Bench()  # ACT508-200-A from z = 100 mm
     bench.add_lens("LA1509-A", front_z_mm=105)
-    first, second = bench.lenses
+    first, second = bench.elements
     assert first.back_z_mm <= second.front_z_mm  # no overlap
 
 
@@ -86,8 +94,8 @@ def test_bad_requests_raise_value_error_with_a_reason():
     bench = Bench()
     with pytest.raises(ValueError, match="Unknown part number"):
         bench.add_lens("NOT-A-LENS")
-    with pytest.raises(ValueError, match="no lens 3"):
-        bench.move_lens(3, 50)
+    with pytest.raises(ValueError, match="no element 3"):
+        bench.move_element(3, 50)
     with pytest.raises(ValueError, match="colour"):
         bench.set_field(0, colour="orange")
 
@@ -112,16 +120,16 @@ def test_a_field_colour_can_be_set_and_reset_to_the_wavelengths():
 
 def test_snapshots_do_not_change_when_the_design_does():
     bench = Bench()
-    before = bench.lenses[0]
-    bench.move_lens(0, 150)
+    before = bench.elements[0]
+    bench.move_element(0, 150)
     assert before.front_z_mm == 100.0
-    assert bench.lenses[0].front_z_mm == 150.0
+    assert bench.elements[0].front_z_mm == 150.0
 
 
 def test_state_returns_a_copy():
     bench = Bench()
-    bench.state().lenses.clear()
-    assert len(bench.lenses) == 1
+    bench.state().elements.clear()
+    assert len(bench.elements) == 1
 
 
 # ----------------------------------------------------------------------------- output
@@ -129,7 +137,9 @@ def test_state_returns_a_copy():
 
 @pytest.mark.parametrize("kind", api.PLOT_KINDS)
 def test_every_plot_kind_gives_a_figure(kind):
-    assert isinstance(Bench().plot(kind), Figure)
+    bench = Bench()
+    bench.set_detector()  # for the detector plot, which needs one
+    assert isinstance(bench.plot(kind), Figure)
 
 
 def test_write_report(tmp_path):
@@ -144,7 +154,7 @@ def test_save_and_load_zmx_round_trip(tmp_path):
     assert saved_path.is_absolute()
 
     loaded = Bench.from_zmx(saved_path)
-    assert [lens.part_number for lens in loaded.lenses] == ["ACT508-200-A", "AC254-050-A"]
+    assert [lens.part_number for lens in loaded.elements] == ["ACT508-200-A", "AC254-050-A"]
     assert loaded.has_unsaved_changes is False
 
 
@@ -177,7 +187,7 @@ def test_unsaved_work_is_kept_unless_discarding_is_asked_for():
     with pytest.raises(ValueError, match="unsaved changes"):
         bench.new_design()
     bench.new_design(discard_unsaved=True)
-    assert bench.lenses == []
+    assert bench.elements == []
 
 
 # ----------------------------------------------------------------------------- state copying
@@ -218,15 +228,15 @@ def test_a_connected_bench_edits_the_windows_design(window):
 
     placed = bench.add_lens("AC254-050-A")
     bench.set_field(0, wavelength_nm=np.float64(633))  # NumPy numbers must cross the link
-    assert window_model.state.lenses[placed.index].part_number == "AC254-050-A"
+    assert window_model.state.elements[placed.index].part_number == "AC254-050-A"
     assert window_model.state.fields[0].wavelength_nm == 633
 
 
 def test_a_connected_bench_sees_changes_made_in_the_window(window):
     window_model, endpoint_path = window
     bench = Bench.connect(endpoint_path)
-    window_model.state.lenses[0].z = 120.0  # as if dragged by hand
-    assert bench.lenses[0].front_z_mm == 120.0
+    window_model.state.elements[0].z = 120.0  # as if dragged by hand
+    assert bench.elements[0].front_z_mm == 120.0
 
 
 def test_connected_analyses_match_headless_ones(window):

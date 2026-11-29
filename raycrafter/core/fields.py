@@ -1,4 +1,4 @@
-"""The two kinds of field, and switching a design between them.
+"""The two kinds of field, switching a design between them, and how many rays are drawn.
 
 A design's fields are either beams (``BeamField``: an object at infinity, each field an angle
 and a width) or the points of a finite object at the source plane (``ObjectPoint``: each
@@ -11,16 +11,55 @@ from __future__ import annotations
 import numpy as np
 
 from raycrafter.core.optic_builder import build_optic
-from raycrafter.core.state import AXIS_START_Z, AnyField, BeamField, ObjectPoint, OpticalState
+from raycrafter.core.state import (
+    AXIS_START_Z,
+    MAX_RAYS_PER_FIELD,
+    MIN_RAYS_PER_FIELD,
+    AnyField,
+    BeamField,
+    ColourRule,
+    ObjectPoint,
+    OpticalState,
+)
 
 # Where a finite object goes, in front of the first lens, when that lens has no front focal
 # point to put it at (a diverging lens, or a flat plate).
 DEFAULT_OBJECT_DISTANCE_MM = 50.0
 
 
+def check_rays_per_field(ray_count: int) -> None:
+    """Raise ValueError unless this is an allowed number of drawn rays per field.
+
+    It must be a whole, odd number (so that one ray is the field's central ray) from
+    MIN_RAYS_PER_FIELD to MAX_RAYS_PER_FIELD.
+    """
+    if (
+        not isinstance(ray_count, int)
+        or isinstance(ray_count, bool)
+        or not MIN_RAYS_PER_FIELD <= ray_count <= MAX_RAYS_PER_FIELD
+        or ray_count % 2 == 0
+    ):
+        raise ValueError(
+            f"The number of rays per field must be an odd number from {MIN_RAYS_PER_FIELD} "
+            f"to {MAX_RAYS_PER_FIELD}, not {ray_count!r}"
+        )
+
+
+def set_rays_per_field(state: OpticalState, ray_count: int) -> None:
+    """Draw this many rays across every field (side view and the report's ray diagram).
+
+    Raises
+    ------
+    ValueError
+        As ``check_rays_per_field``; nothing is changed then.
+    """
+    check_rays_per_field(ray_count)
+    state.rays_per_field = ray_count
+
+
 def source_to_lens_mm(state: OpticalState) -> float:
     """Distance (mm) from the source plane (a finite object's plane) to the first lens."""
-    return state.first_surface_z() - state.source_z
+    return state.first_lens_z() - state.source_z
 
 
 def field_height_mm(light: AnyField) -> float:
@@ -65,6 +104,9 @@ def set_finite_object(state: OpticalState, finite: bool) -> None:
         return
     if finite and state.lenses and source_to_lens_mm(state) <= 0.0:
         place_object_in_front(state)
+    if finite and state.elements:
+        # Nothing may stand in front of an object plane, as an aperture may with beams.
+        state.source_z = min(state.source_z, state.elements[0].z)
     distance_mm = source_to_lens_mm(state)
     converted: list[AnyField] = []
     for light in state.fields:
@@ -85,6 +127,8 @@ def set_finite_object(state: OpticalState, finite: bool) -> None:
                 )
             )
     state.fields = converted
+    if finite and state.colour_rule == ColourRule.OFFSET:
+        state.colour_rule = ColourRule.WAVELENGTH  # object points have no offset
 
 
 def place_object_in_front(state: OpticalState) -> None:
@@ -96,7 +140,7 @@ def place_object_in_front(state: OpticalState) -> None:
     way the source plane stops at the start of the axis if there is not room.
     """
     first_lens = state.lenses[0]
-    alone = OpticalState(lenses=[first_lens], image_z=first_lens.back_z + 10.0)
+    alone = OpticalState(elements=[first_lens], image_z=first_lens.back_z + 10.0)
     # Optiland gives the front focal point relative to the lens's front vertex.
     with np.errstate(divide="ignore", invalid="ignore"):
         front_focal_distance_mm = -float(build_optic(alone).paraxial.F1())

@@ -1,0 +1,116 @@
+# optics: building the OL system, launching and tracing rays, fields
+
+## Scope
+`c.optic_builder` `c.ray_launch` `c.aiming` `c.fields` `c.field_colours` `c.prescription`.
+Tests: unit `test_physics` (ACT508-200-A BFL etc.; must always pass) `test_fast_trace`
+`test_stop` `test_fields` `test_field_colours` `test_finite_object` `test_paraxial_lens` `test_prescription`.
+
+## Map
+- `c.prescription`: `LensSurface`; surfaces of one catalogue lens; `surface_sag`,
+  `flipped_prescription`, `lens_thickness`, `prescription_from_zmx_text`. No OL objects.
+- `c.optic_builder`: OS -> OL `Optic` (`build_optic`), rebuilt on every update; `glass` (cached,
+  shared by every build); clear apertures on every lens surface; a set iris is a flat surface,
+  an open one has none; the OL stop is the first lens surface, or the element the flds fill
+  (`filled_stop`); `build_optic_for_beam` /
+  `build_optic_for_object` (OL's own object + entrance pupil, for MTF and ZMX export);
+  `save_zmx`.
+- `c.ray_launch`: each fld's rays made in numpy (`launch_beam`, `launch_from_point`,
+  `pupil_points`), joined and traced in one call (`trace_rays`, via `optic.surfaces.trace`);
+  `beam_at_first_lens` carries a beam from SP to the first lens (MTF, ZMX export).
+  `launch_fields` is the entry point: when the flds fill the stop it aims them together
+  (`_Aim`; `unaimable_fields`). `AimMemory` (OM's `aim_memory`, used by `trace_fast`) starts
+  each redraw from the last solution.
+- `c.aiming`: `aim`, the vectorised Newton/Broyden solver for real ray aiming (no optics).
+- `c.fields`: the two kinds of fld (`BeamField` = object at infinity, `ObjectPoint` = finite
+  object on SP); switching a design between them; `field_height_mm`, `chief_ray_angle_deg`;
+  `set_rays_per_field` (rays drawn per fld, `OS.rays_per_field`; limits in `c.state`).
+- `c.field_colours`: the colour each fld is drawn in (`field_colours(state)`; never read
+  `field.colour` to draw): `OS.colour_rule` (`ColourRule` in `c.state`) by wavelength, angle,
+  offset or the user's choice. Palette and hue picking: `raycrafter.palette` (gui.md).
+
+## Rules and pitfalls
+- A design's flds are all beams or all object points, never mixed. With object points SP is the
+  object plane.
+- Each fld is traced at its own wavelength (nm in RaCr, um to OL).
+- Rim rays are aimed inside the stop by `STOP_FILL_FRACTION`; it must stay further inside
+  than the coarsest aiming tolerance, or edge rays are blocked.
+- Launch several flds with one `launch_fields` call: aiming them one by one costs a set of
+  traces each. Nothing should assume a ray starts where the fld describes it.
+- Blocked rays (outside a lens's clear aperture) get zero intensity; analyses drop them
+  (`c.analysis.transmitted`). No light -> say so, never crash or show NaN as a number.
+- OL's object, pupil and field angles are system-wide, so RaCr launches its own rays; only MTF
+  and ZMX export use OL's object model, and so ignore fld offset (#10).
+- Every OL bug workaround: one marked place + `optiland_fix.md` entry (dev.md).
+
+## Log
+### 261123 OL as the optics engine (pilot)
+D: OL for ray tracing and analysis, not our own engine.
+W: on SMOD4.5 matches Zemax to 4 digits for ray quantities; imports Thorlabs ZMF. Wavefront
+quantities (RMS WFE, Strehl, PSF, MTF) wrong off axis from an ideal-lens OPD bug (reported
+upstream; real-lens systems unaffected).
+
+### 261123 Rebuild the OL system on every change (pilot)
+D: OM keeps its own simple state; a fresh OL `Optic` is built from it per update.
+W: no stale surfaces after add/delete/flip; ~8 ms/build. Lens-level layer over OL's surfaces.
+
+### 261124 Lens surfaces have their clear aperture (#3)
+D: every surface blocks rays outside the lens's clear semi-aperture; analyses use only rays that
+get through ("no light" if none). MTF uses the on-axis transmitted part of the beam. Blocked
+rays drawn up to the rim plane.
+W: without apertures, beams wider than a lens traced through non-existent surface -> wrong
+results/NaN/crash. Matches Thorlabs' ZMX (fixed aperture per surface); Zemax check #4.
+
+### 261124 One wavelength (555 nm) for every lens
+D: all tracing at 555 nm; picker lists catalogue f. IR-designed lenses come out a few % off.
+X: superseded by 261124 "Each fld traced at its own wavelength".
+
+### 261124 Each fld traced at its own wavelength
+D: default 555 nm; dispersion shows (e.g. chromatic focal shift between blue and red flds).
+X: 261124 "One wavelength (555 nm) for every lens".
+W: Rob's choice; using wavelength only for colour would mislead.
+
+### 261124 Each fld's rays launched by RaCr, not OL (#7)
+D: OL system built once per update; rays made in numpy (`c.ray_launch`), traced with
+`optic.surfaces.trace`. MTF still uses OL's object and pupil, so ignores fld offset (#10).
+X: pilot "beam vergence is an object at -1000/V mm" (analyses.md), except MTF and ZMX export.
+Where a beam is defined: later superseded by 261126 SP (bench.md).
+W: OL's aperture/object/field angles are system-wide; one build per fld would cost ~8 ms each.
+
+### 261126 Faster updates: shared glasses, one trace for all flds (#27)
+D: each glass loaded once, shared by every build (`optic_builder.glass`); `trace_fast` traces
+every fld's spot and SV rays in one call. Threaded/every-few-frames tracing put off.
+W: glass lookups were nearly all of a rebuild; a trace call costs about the same for few rays as
+many. 12 lenses x 9 flds: 260 -> 66 ms/frame (M2, offscreen), 17 ms tracing; thread gains little.
+
+### 261126 A finite object is points on the SP (#29)
+D: flds are all beams (object at infinity) or all `ObjectPoint`s (x, y height, object-space NA)
+on SP (= object plane); no `object_z`. Rays fill a cone of half-angle asin(NA) about a chief ray
+aimed at the first lens centre (stop item later). Switching keeps each chief-ray angle; with SP
+on the lens, the object goes to its front focal plane. Project format 2.
+W: Rob's choices. SP (#41) already did what `object_z` would; one kind per design, as in Zemax,
+keeps magnification, MTF and ZMX export well defined.
+
+### 261128 Fields coloured by a design-wide rule (#86, #25)
+D: `OS.colour_rule`: wavelength (default), angle/position, offset, custom; `fld.colour` used only
+under custom. Ruled colours go in order of first appearance. Old files with a hand-picked colour
+open as custom. ZMX with several angles -> angle rule, one angle -> wavelength. Rob agreed.
+W: colours follow values as they change; first-appearance order keeps them still during a drag.
+Colouring a one-angle ZMX by angle would make all its fields alike (departs from the issue).
+
+### 261128 Fields fill the stop by aiming every ray (#83)
+D: the stop is a role on one aperture or lens; a design-wide setting makes every fld fill it,
+chief ray through its centre. Every ray is aimed (real ray aiming). Rob's choice: if that is
+too slow, skip aiming while components move and aim afterwards.
+W: with the setting off nothing changes; a typed beam width is physical (a laser, a scan).
+
+### 261128 A field that cannot fill the stop is launched as typed (#83)
+D: e.g. where the source is imaged onto the stop. Single rays that cannot get there count as
+blocked. Rob agreed.
+W: the rest of the design stays usable, and a message can say why.
+
+### 261128 Each redraw's aiming starts from the last solution (#83)
+D: `AimMemory` keeps the solved rays and their Jacobians; only a first guess, so results match
+aiming afresh. Skipping the aiming during drags is held back unless this proves too slow. Rob
+agreed.
+W: aimed trace, stop behind all lenses (M-series Mac), 12 lenses x 9 flds, dragging a lens:
+96 ms afresh, 47 ms from the last (18 ms unaimed).

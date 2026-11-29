@@ -1,0 +1,135 @@
+"""GUI tests: the File menu: new, save, open, import, export and unsaved changes."""
+
+from PyQt6.QtWidgets import QFileDialog, QMessageBox
+
+from raycrafter.gui.main_window import EDIT_MENU_TITLE, MainWindow
+from raycrafter.report import build_report_html
+
+
+def test_file_menu_new_save_open_import_and_export(
+    application, discard_unsaved_changes, monkeypatch, tmp_path
+):
+    window = MainWindow()
+    menu_titles = [action.text() for action in window.menuBar().actions()]
+    assert menu_titles == ["RayCrafter", "File", EDIT_MENU_TITLE, "View", "Help"]
+    file_menu = window.menuBar().actions()[1].menu()
+    assert [action.text() for action in file_menu.actions() if action.text()] == [
+        "New", "New from Example", "Open...", "Save", "Save As...", "Save Without Original ZMX...",
+        "Import ZMX...", "Export ZMX...",
+    ]  # fmt: skip
+    assert not window.model.has_unsaved_changes()  # the start-up bench counts as saved
+    assert window.windowTitle() == "Untitled[*] - RayCrafter"
+    assert window.context_bar.document_title.text().startswith("Untitled")
+
+    # Save with no project file yet asks where, adds the extension and marks the design saved.
+    window.model.add_lens("AC254-050-A")
+    window.model.flip_lens(1)
+    window.model.add_field()
+    window.record_undo_step()  # what a redraw does once a change is complete
+    assert window.isWindowModified()
+    project_path = tmp_path / "design.raycrafter"
+    monkeypatch.setattr(
+        QFileDialog, "getSaveFileName", lambda *_args: (str(tmp_path / "design"), "")
+    )
+    assert window.files.save()
+    assert window.model.project_path == project_path
+    assert window.windowTitle() == "design.raycrafter[*] - RayCrafter"
+    assert not window.isWindowModified()
+
+    # Export ZMX writes the file but leaves the design unsaved.
+    window.model.state.image_z += 5.0
+    zmx_path = tmp_path / "design.zmx"
+    monkeypatch.setattr(QFileDialog, "getSaveFileName", lambda *_args: (str(zmx_path), ""))
+    assert window.files.export_zmx() and zmx_path.exists()
+    assert window.model.has_unsaved_changes()
+
+    # New after a change asks first (the fixture answers "Discard"), then empties the bench.
+    window.files.new_design()
+    assert len(discard_unsaved_changes) == 1
+    assert window.model.state.elements == [] and len(window.side_view.element_graphics) == 0
+    assert window.windowTitle() == "Untitled[*] - RayCrafter"
+
+    # Open brings the project back, with both fields, part numbers and orientation.
+    monkeypatch.setattr(QFileDialog, "getOpenFileName", lambda *_args: (str(project_path), ""))
+    window.files.open_project()
+    lenses = window.model.state.elements
+    assert [lens.part_number for lens in lenses] == ["ACT508-200-A", "AC254-050-A"]
+    assert lenses[1].flipped and len(window.side_view.element_graphics) == 2
+    assert len(window.model.state.fields) == 2
+    assert not window.model.has_unsaved_changes()
+
+    # Import ZMX brings in the exported system, which has no project file yet.
+    save_without_import = window.files.save_without_import_action
+    assert not save_without_import.isEnabled()
+    monkeypatch.setattr(QFileDialog, "getOpenFileName", lambda *_args: (str(zmx_path), ""))
+    window.files.import_zmx()
+    assert window.model.project_path is None
+    assert window.model.state.imported_from.file_name == "design.zmx"
+    assert window.windowTitle() == "Untitled (imported from design.zmx)[*] - RayCrafter"
+    assert not window.model.has_unsaved_changes()
+    assert save_without_import.isEnabled()
+
+    # Once the design is edited, the title says so.
+    window.model.state.image_z += 5.0
+    window.record_undo_step()
+    assert window.windowTitle() == "Untitled (imported from design.zmx, modified)[*] - RayCrafter"
+
+    # Save Without Original ZMX asks first, then saves a design that is no longer an import.
+    monkeypatch.setattr(QMessageBox, "question", lambda *_args: QMessageBox.StandardButton.Save)
+    assert window.files.save_without_import()
+    assert window.model.state.imported_from is None and not save_without_import.isEnabled()
+    assert window.windowTitle() == "design.zmx.raycrafter[*] - RayCrafter"
+    window.close()
+
+
+def test_unsaved_changes_can_cancel_new(application, monkeypatch):
+    window = MainWindow()
+    window.model.add_lens("AC254-050-A")
+    monkeypatch.setattr(QMessageBox, "question", lambda *_args: QMessageBox.StandardButton.Cancel)
+    window.files.new_design()
+    assert len(window.model.state.elements) == 2  # nothing was thrown away
+    window.model.mark_saved()  # so the window can close without asking
+    window.close()
+
+
+def test_opening_a_project_with_lock_focus_on_leaves_nothing_unsaved(
+    application, monkeypatch, tmp_path
+):
+    """Lock focus refocusing an opened design once made it look changed (found in review)."""
+    window = MainWindow()
+    window.show()
+    window.model.state.image_z += 20.0  # saved away from best focus
+    project_path = tmp_path / "design.raycrafter"
+    window.model.save_project(project_path)
+    window.lock_focus_button.setChecked(True)
+    application.processEvents()
+
+    monkeypatch.setattr(
+        QFileDialog, "getOpenFileName", lambda *_args, **_kw: (str(project_path), "")
+    )
+    window.files.open_project()
+    application.processEvents()
+    window.recompute_and_redraw()
+    assert not window.model.has_unsaved_changes()
+    window.close()
+
+
+def test_new_from_example_opens_the_microscope_with_its_readouts(application):
+    window = MainWindow()
+    window.show()
+    file_menu = window.menuBar().actions()[1].menu()
+    examples_menu = next(
+        action.menu() for action in file_menu.actions() if action.text() == "New from Example"
+    )
+    next(a for a in examples_menu.actions() if a.text() == "Basic microscope").trigger()
+    window.recompute_and_redraw()
+    window.update_slow_plots()
+
+    assert window.model.state.has_finite_object
+    assert not window.model.has_unsaved_changes()
+    text = window.status_label.text()
+    assert "M=-20.00x" in text and "image y=0.000 mm" in text and "f/" not in text
+    window.model.select_field(1)
+    window.update_mtf_tab()
+    assert "y = +0.50 mm" in window.mtf_panel.getPlotItem().titleLabel.text
+    assert "Magnification" in build_report_html(window.model)

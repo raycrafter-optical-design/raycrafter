@@ -60,31 +60,33 @@ class GapOptimiser:
     def __init__(self, window: MainWindow) -> None:
         self.window = window
 
-    def add_menu_entries(self, menu: QMenu, lens_index: int) -> None:
+    def add_menu_entries(self, menu: QMenu, element_index: int) -> None:
         """Add the "Collimate…" entries and "Focus on image plane…" to a gap's menu.
 
         An entry that cannot be used is greyed out, with the reason as its tooltip.
         """
         menu.setToolTipsVisible(True)
-        entries = [(text, COLLIMATE, after) for text, after in self.collimate_entries(lens_index)]
+        entries = [
+            (text, COLLIMATE, after) for text, after in self.collimate_entries(element_index)
+        ]
         entries.append(("Focus on image plane…", FOCUS, None))
         for text, goal, measure_after in entries:
             action = menu.addAction(text)
-            reason = self.reason_not_possible(lens_index, goal)
+            reason = self.reason_not_possible(element_index, goal)
             action.setEnabled(reason is None)
             if reason is not None:
                 action.setToolTip(reason)
             action.triggered.connect(
                 lambda _checked=False, goal=goal, measure_after=measure_after: self.optimise(
-                    lens_index, goal, measure_after
+                    element_index, goal, measure_after
                 )
             )
 
-    def collimate_entries(self, lens_index: int) -> list[tuple[str, int | None]]:
+    def collimate_entries(self, element_index: int) -> list[tuple[str, int | None]]:
         """The text of each collimate entry, with the lens it measures after (None: system)."""
         state = self.window.model.state
-        element_end = element_end_behind_gap(state, lens_index)
-        if element_end == len(state.lenses) - 1:
+        element_end = element_end_behind_gap(state, element_index)
+        if element_end == len(state.elements) - 1:
             return [("Collimate output…", None)]
         # "&" would mark a keyboard mnemonic in a menu, so it is doubled to show as itself.
         name = self.element_name(element_end).replace("&", "&&")
@@ -93,28 +95,30 @@ class GapOptimiser:
             ("Collimate system output…", None),
         ]
 
-    def element_name(self, lens_index: int) -> str:
-        """What the element holding a lens is called: its assembly, else its part number."""
+    def element_name(self, element_index: int) -> str:
+        """What the element is called: its assembly, else its own name."""
         model = self.window.model
-        return model.assembly_name(lens_index) or model.state.lenses[lens_index].part_number
+        return model.assembly_name(element_index) or model.state.elements[element_index].name
 
-    def reason_not_possible(self, lens_index: int, goal: str) -> str | None:
+    def reason_not_possible(self, element_index: int, goal: str) -> str | None:
         """Why this gap cannot be optimised for this goal, or None if it can."""
         if goal == FOCUS and self.window.lock_focus_button.isChecked():
             return 'Turn off "Lock focus" first: it would move the image plane'
         try:
-            gap_optimisation.check_can_optimise(self.window.model.state, lens_index, goal)
+            gap_optimisation.check_can_optimise(self.window.model.state, element_index, goal)
         except ValueError as error:
             return str(error)
         return None
 
     def optimise(
-        self, lens_index: int, goal: str, measure_after_lens_index: int | None = None
+        self, element_index: int, goal: str, measure_after_element_index: int | None = None
     ) -> None:
         """Find the best gap, show it, and apply it if the user agrees."""
         QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
         try:
-            result = self.window.model.optimise_gap(lens_index, goal, measure_after_lens_index)
+            result = self.window.model.optimise_gap(
+                element_index, goal, measure_after_element_index
+            )
         except ValueError as error:
             self.window.statusBar().showMessage(str(error), STATUS_MESSAGE_MS)
             return
@@ -138,7 +142,7 @@ class GapOptimiser:
         lock_box.setChecked(True)
         box.setCheckBox(lock_box)
         flip_button = None
-        if result.flip_lens_index is not None:
+        if result.flip_element_index is not None:
             flip_button = box.addButton("Flip and apply", QMessageBox.ButtonRole.AcceptRole)
         apply_button = box.addButton("Apply", QMessageBox.ButtonRole.AcceptRole)
         box.addButton(QMessageBox.StandardButton.Cancel)
@@ -151,16 +155,17 @@ class GapOptimiser:
 
     def describe(self, result: GapOptimisation) -> str:
         """The result in words: which gap, the gap and merit before and after, any warning."""
-        lenses = self.window.model.state.lenses
-        if result.lens_index == SOURCE_GAP_INDEX:
-            gap_name = f"the gap from the source plane to {lenses[0].part_number}"
+        elements = self.window.model.state.elements
+        if result.element_index == SOURCE_GAP_INDEX:
+            first_lens = self.window.model.state.lenses[0]
+            gap_name = f"the gap from the source plane to {first_lens.name}"
         else:
-            before, after = lenses[result.lens_index], lenses[result.lens_index + 1]
-            gap_name = f"the gap between {before.part_number} and {after.part_number}"
+            before, after = elements[result.element_index], elements[result.element_index + 1]
+            gap_name = f"the gap between {before.name} and {after.name}"
         unit = result.merit_unit
         merit_name = MERIT_NAMES[result.goal]
-        measured_after = result.measured_after_lens_index
-        if measured_after is not None and measured_after < len(lenses) - 1:
+        measured_after = result.measured_after_element_index
+        if measured_after is not None and measured_after < len(elements) - 1:
             merit_name = f"RMS angle of the rays leaving {self.element_name(measured_after)}"
         lines = [
             f"Best length for {gap_name}:",
@@ -171,8 +176,8 @@ class GapOptimiser:
             f"Rays of the selected field that get through: {result.rays_through_after} of "
             f"{result.rays_launched}",
         ]
-        if result.flip_lens_index is not None and result.flipped_merit is not None:
-            flipped_part = lenses[result.flip_lens_index].part_number
+        if result.flip_element_index is not None and result.flipped_merit is not None:
+            flipped_part = elements[result.flip_element_index].name
             lines += [
                 "",
                 f"{flipped_part} turned round does clearly better: gap "
