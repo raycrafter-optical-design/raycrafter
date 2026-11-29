@@ -74,6 +74,7 @@ from raycrafter.gui.role_markers import RoleMarkers
 from raycrafter.gui.side_readouts import SquareGrid, TimingReadout
 from raycrafter.gui.style import PLOT_BOTTOM_GAP_PX, join_with_gaps, scaled_font, style_plot
 from raycrafter.gui.tag_labels import TAG_TRIM_PX, PlaneLabel, TagLabel
+from raycrafter.gui.teaching_overlays import TeachingOverlays
 
 SIDE_PLOT_MIN_HEIGHT_PX = 240  # the side view is never squeezed below this height
 SIDE_PLOT_TOP_GAP_PX = 8  # space between the top edge and the top of the y axis
@@ -193,6 +194,7 @@ class SideView(pg.PlotWidget):
         self.axis_glyph = AxisGlyph(side)
 
         self.ray_curves: list[pg.PlotCurveItem] = []  # one per field, made in update_view
+        self.teaching = TeachingOverlays(self.getPlotItem())  # drawn by the main window
         self.gap_dimensions = GapDimensions(side)
         self.detector = SideDetector(self)
         self.role_markers: RoleMarkers | None = None  # made once the name tag exists
@@ -331,6 +333,7 @@ class SideView(pg.PlotWidget):
             highlighted_indices=(self.highlighted_field_index, bold_index),
             ray_total=len(state.fields) * state.rays_per_field,
             settled=self.rays_settled and self.placement is None,
+            faded=self.teaching.active,
         )
 
     def set_rays_settled(self, settled: bool) -> None:

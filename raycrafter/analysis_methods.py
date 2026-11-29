@@ -16,6 +16,7 @@ from matplotlib.figure import Figure
 from raycrafter.core import analysis
 from raycrafter.core.distortion import GRID_POINTS, DistortionResult, compute_distortion
 from raycrafter.core.focal_rays import FocalRaysResult, compute_focal_rays
+from raycrafter.core.overlays import Annotations, compute_annotations
 from raycrafter.report import figures
 
 if TYPE_CHECKING:
@@ -236,6 +237,24 @@ class AnalysisMethods:
         """
         return compute_focal_rays(self._state(field_index))
 
+    def teaching_overlays(self, field_index: int | None = None) -> Annotations:
+        """The teaching overlays of one field (default: selected): chief and marginal rays,
+        stop and pupils, cardinal points and focal lengths (see
+        ``raycrafter.core.overlays``).
+
+        ``planes`` holds the stop, the pupils (``z_mm``, ``radius_mm``, ``virtual``) and the
+        principal planes; ``points`` the focal and nodal points; ``lengths`` the EFL, front
+        and back focal distances and working distance; ``rays`` the real chief and marginal
+        rays; ``notes`` what could not be shown. ``plot("teaching")`` draws them.
+
+        Example
+        -------
+        >>> bench = Bench()
+        >>> round(bench.teaching_overlays().point("focal_rear").z_mm, 1)  # F′ of the lens
+        307.2
+        """
+        return compute_annotations(self._state(field_index))
+
     def plot(self, kind: str, field_index: int | None = None) -> Figure:
         """Draw one analysis as a matplotlib ``Figure``, as the GUI and the report show it.
 
@@ -245,7 +264,7 @@ class AnalysisMethods:
             One of ``"ray_diagram"``, ``"spot_diagram"``, ``"detector"``, ``"through_focus"``,
             ``"mtf"``, ``"ray_fan"``, ``"field_curvature"``, ``"grid_distortion"``,
             ``"distortion"``, ``"footprint"``, ``"rms_vs_field"``, ``"back_aperture"``,
-            ``"pupil_walk"``, ``"focal_rays"`` (``PLOT_KINDS``).
+            ``"pupil_walk"``, ``"focal_rays"``, ``"teaching"`` (``PLOT_KINDS``).
         field_index : int, optional
             The field for the single-field plots; the selected one if left out.
 

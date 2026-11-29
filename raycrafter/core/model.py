@@ -18,6 +18,7 @@ named in each docstring, as functions of an ``OpticalState``:
 - ``gap_optimisation``: setting a gap to collimate the output or focus.
 - ``analysis``: spots, MTF, ray fans and the other analyses.
 - ``focal_rays``: the rays near the image plane, by wavelength.
+- ``overlays``: the teaching overlays.
 - ``collimation``: readouts of the light leaving the system.
 - ``back_aperture``: which element the beams are looked at on.
 - ``field_sweep``: footprints (image plane, back aperture), spot size against field angle.
@@ -63,6 +64,7 @@ from raycrafter.core import (
     moving,
     named_designs,
     optic_builder,
+    overlays,
     placement,
     plossl,
     project_file,
@@ -557,6 +559,10 @@ class OpticalModel:
     def compute_focal_rays(self, field_index: int | None = None) -> focal_rays.FocalRaysResult:
         """The rays near the image plane by wavelength (``focal_rays.compute_focal_rays``)."""
         return focal_rays.compute_focal_rays(self.state, field_index)
+
+    def compute_annotations(self) -> overlays.Annotations:
+        """The teaching overlays (see ``overlays.compute_annotations``)."""
+        return overlays.compute_annotations(self.state)
 
     def compute_collimation(self) -> collimation.CollimationResult:
         """The light leaving the last lens (see ``collimation.compute_collimation``)."""

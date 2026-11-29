@@ -151,3 +151,39 @@ class AnalysisTools:
             "wavelengths": wavelengths,
             "note": result.unavailable_reason or "null means there is no real focus.",
         }
+
+    def get_teaching_overlays(self) -> dict:
+        """What the teaching overlays show for the selected field: the aperture stop and the
+        entrance and exit pupils (z and radius in mm; virtual if the light only seems to pass
+        there), the focal (F, F′), principal (P, P′) and nodal (N, N′) points, and the EFL,
+        front and back focal distances and working distance. Pupils and cardinal points are
+        paraxial. With no stop chosen the first lens stands in. get_plot("teaching") draws
+        them."""
+        result = self.model.compute_annotations()
+        return {
+            "field_index": result.field_index,
+            "stop_chosen": result.stop_chosen,
+            "planes": [
+                {
+                    "kind": plane.kind,
+                    "z_mm": json_number(plane.z_mm),
+                    "radius_mm": None if plane.radius_mm is None else json_number(plane.radius_mm),
+                    "virtual": plane.virtual,
+                }
+                for plane in result.planes
+            ],
+            "points": [
+                {"kind": point.kind, "label": point.label, "z_mm": json_number(point.z_mm)}
+                for point in result.points
+            ],
+            "lengths": [
+                {
+                    "kind": length.kind,
+                    "mm": json_number(length.end_z_mm - length.start_z_mm),
+                    "from_z_mm": json_number(length.start_z_mm),
+                    "to_z_mm": json_number(length.end_z_mm),
+                }
+                for length in result.lengths
+            ],
+            "notes": result.notes,
+        }

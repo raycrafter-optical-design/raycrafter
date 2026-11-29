@@ -1,8 +1,7 @@
 """GUI tests: the named designs' bar in the context bar (#81)."""
 
 import time
-from pathlib import Path
-from urllib.parse import unquote, urlsplit
+from urllib.request import Request, urlopen
 
 import pytest
 from PyQt6.QtCore import Qt
@@ -99,22 +98,44 @@ def test_a_name_in_use_is_refused_with_a_message(window, monkeypatch):
     assert "already" in window.statusBar().currentMessage()
 
 
-def test_compare_builds_a_page_and_opens_it(window, monkeypatch, application):
+def test_compare_shows_its_progress_and_when_the_page_is_shown(window, monkeypatch, application):
     opened = []
     monkeypatch.setattr(design_bar.webbrowser, "open", opened.append)
+    bar = window.design_bar
     keep(window, monkeypatch, "One")
     window.model.state.fields[0].angle_deg = 1.0
-    window.design_bar.compare()
-    assert not window.design_bar.compare_button.isEnabled()  # while it builds
+    bar.compare_button.click()
+    # Pressed in and greyed out, saying what it is doing, until the page is shown.
+    assert bar.compare_button.isChecked() and not bar.compare_button.isEnabled()
+    assert bar.compare_button.text() == "Building…"
     for _ in range(600):
         application.processEvents()
         if opened:
             break
         time.sleep(0.1)
-    assert opened and opened[0].endswith(".html")
-    page = Path(unquote(urlsplit(opened[0]).path)).read_text(encoding="utf-8")
+    assert opened and opened[0].startswith("http://127.0.0.1:")
+    assert bar.compare_button.text() == "Opening…" and bar.compare_button.isChecked()
+
+    # As the browser would: fetch the page, then say it is shown.
+    page = urlopen(opened[0]).read().decode("utf-8")
     assert "<h2>One</h2>" in page and "<h2>One (edited)</h2>" in page
-    assert window.design_bar.compare_button.isEnabled()
+    urlopen(Request(opened[0] + "shown", method="POST")).read()
+    for _ in range(50):
+        application.processEvents()
+        if bar.compare_button.isEnabled():
+            break
+        time.sleep(0.05)
+    assert bar.compare_button.isEnabled() and not bar.compare_button.isChecked()
+    assert bar.compare_button.text() == "Compare"
+    assert "shown in your web browser" in window.statusBar().currentMessage()
+    bar.stop()
+
+
+def test_a_page_never_shown_frees_the_button(window, monkeypatch):
+    bar = window.design_bar
+    bar._set_comparison_stage("Sending…", "Opening…")
+    bar._on_comparison_not_shown()
+    assert bar.compare_button.isEnabled() and bar.compare_button.text() == "Compare"
 
 
 def test_option_arrows_step_through_the_designs_not_the_tabs(window, monkeypatch, application):

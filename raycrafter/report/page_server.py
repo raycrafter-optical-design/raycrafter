@@ -1,0 +1,98 @@
+"""One page served to the browsers of this computer, which tells RayCrafter when it is shown.
+
+A page opened from a file cannot say whether the browser has shown it. Served from
+``PageServer`` instead, at an address with a random token (so that other web pages cannot
+read it), it can: the server sees the browser fetch it, and a small script in the page asks
+for ``shown`` once the browser has drawn it. The comparison of named designs uses it, so that
+the window can say when the page is up (``raycrafter.gui.design_bar``). It has no Qt code.
+"""
+
+from __future__ import annotations
+
+import threading
+from collections.abc import Callable
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from secrets import token_urlsafe
+from urllib.parse import urlsplit
+
+from raycrafter.report.live_server import LOCAL_ADDRESS, _send
+
+# Added to the page: once the browser has drawn it, tell the server.
+SHOWN_SCRIPT = (
+    "<script>window.addEventListener('load', function () "
+    "{ fetch('shown', {method: 'POST'}).catch(function () {}); });</script>"
+)
+
+
+class PageServer:
+    """Serves one page until stopped; calls ``on_fetched`` and ``on_shown`` as the browser
+    fetches and then shows it (from the server's thread).
+
+    Parameters
+    ----------
+    page : str
+        The HTML page.
+    on_fetched, on_shown : callable
+        Called with no arguments, each the first time it happens.
+    """
+
+    def __init__(
+        self, page: str, on_fetched: Callable[[], None], on_shown: Callable[[], None]
+    ) -> None:
+        self.page = page.replace("</body>", f"{SHOWN_SCRIPT}</body>", 1)
+        self.token = token_urlsafe(16)
+        self._callbacks = {"fetched": on_fetched, "shown": on_shown}
+        self._called: set[str] = set()
+        self._http_server: ThreadingHTTPServer | None = None
+
+    @property
+    def url(self) -> str:
+        """The page's address; only while the server is running."""
+        if self._http_server is None:
+            raise RuntimeError("The page server is not running")
+        return f"http://{LOCAL_ADDRESS}:{self._http_server.server_address[1]}/{self.token}/"
+
+    def start(self) -> None:
+        """Start listening, in a background thread."""
+        server = self
+
+        class RequestHandler(BaseHTTPRequestHandler):
+            def do_GET(self) -> None:  # noqa: N802 (name fixed by http.server)
+                server._answer(self, "GET")
+
+            def do_POST(self) -> None:  # noqa: N802
+                server._answer(self, "POST")
+
+            def log_message(self, format, *args) -> None:  # silence the per-request log lines
+                pass
+
+        self._http_server = ThreadingHTTPServer((LOCAL_ADDRESS, 0), RequestHandler)
+        self._http_server.daemon_threads = True
+        threading.Thread(target=self._http_server.serve_forever, daemon=True).start()
+
+    def stop(self) -> None:
+        """Stop listening; the page stays open in the browser."""
+        if self._http_server is not None:
+            self._http_server.shutdown()
+            self._http_server.server_close()
+            self._http_server = None
+
+    def _answer(self, request: BaseHTTPRequestHandler, method: str) -> None:
+        """Send the page, or note that it is shown."""
+        path = urlsplit(request.path).path
+        try:
+            if method == "GET" and path == f"/{self.token}/":
+                _send(request, "text/html", self.page)
+                self._happened("fetched")
+            elif method == "POST" and path == f"/{self.token}/shown":
+                _send(request, "text/plain", "ok")
+                self._happened("shown")
+            else:
+                request.send_error(404)
+        except ConnectionError:
+            pass  # the browser went away before the answer was written
+
+    def _happened(self, event: str) -> None:
+        if event not in self._called:
+            self._called.add(event)
+            self._callbacks[event]()

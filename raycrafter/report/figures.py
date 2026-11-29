@@ -40,6 +40,7 @@ from raycrafter.core.field_sweep import (
 )
 from raycrafter.core.fields import chief_ray_angle_deg
 from raycrafter.core.focal_rays import FocalRaysResult, compute_focal_rays, focus_groups
+from raycrafter.core.overlays import Annotations, compute_annotations
 from raycrafter.core.plot_geometry import (
     MAPPING_NAMES,
     aperture_blade_mm,
@@ -56,7 +57,10 @@ from raycrafter.core.plot_geometry import (
     footprint_view_half_width_mm,
     grid_polylines,
     largest_magnitude,
+    length_line_heights_mm,
     lens_surface_arcs,
+    overlay_plane_labels,
+    principal_plane_half_height_mm,
     ray_fan_limit_um,
     ray_line_segments,
     ray_polylines,
@@ -160,9 +164,11 @@ def draw_aperture(axes, aperture: PlacedAperture, open_diameter_mm: float) -> No
         )
 
 
-def draw_ray_diagram(state: OpticalState, fast_trace: FastTrace) -> Figure:
+def draw_ray_diagram(
+    state: OpticalState, fast_trace: FastTrace, annotations: Annotations | None = None
+) -> Figure:
     """The side view: lenses and apertures, every field's rays (in its colour) and the image
-    plane."""
+    plane. With ``annotations``, the teaching overlays on top, the fields' rays faded."""
     figure, axes = new_axes(
         (13.0, 4.4), dict(left=0.05, right=0.99, top=0.97, bottom=0.14), "z (mm)", "y (mm)"
     )
@@ -171,9 +177,12 @@ def draw_ray_diagram(state: OpticalState, fast_trace: FastTrace) -> Figure:
     axes.set_ylim(*y_range)
     axes.axhline(0, color=palette.AXIS_LINE, linewidth=0.9, linestyle="--", zorder=1)
 
+    ray_alpha = 1.0 if annotations is None else palette.FADED_RAY_ALPHA
     for paths, field_colour in zip(fast_trace.paths, field_colours(state)):
         for ray_z, ray_y in ray_polylines(paths):
-            axes.plot(ray_z, ray_y, color=field_colour, linewidth=1.3, zorder=3)
+            axes.plot(ray_z, ray_y, color=field_colour, linewidth=1.3, zorder=3, alpha=ray_alpha)
+    if annotations is not None:
+        draw_annotations(axes, state, annotations, y_range)
 
     # Lenses: a filled glass body between the first and last surface, every surface outlined.
     for element_index, lens in enumerate(state.elements):
@@ -244,6 +253,83 @@ def draw_ray_diagram(state: OpticalState, fast_trace: FastTrace) -> Figure:
         bbox={"boxstyle": "round,pad=0.3", "facecolor": palette.IMAGE, "edgecolor": "none"},
     )
     return figure
+
+
+def draw_annotations(
+    axes, state: OpticalState, annotations: Annotations, y_range: tuple[float, float]
+) -> None:
+    """The teaching overlays (``raycrafter.core.overlays``) on a side view's axes."""
+    ray_colours = {"chief": palette.CHIEF_RAY, "marginal": palette.MARGINAL_RAY}
+    for ray in annotations.rays:
+        colour = ray_colours[ray.kind]
+        axes.plot(ray.z, ray.y, color=colour, linewidth=2.0, zorder=7)
+        for virtual_z, virtual_y in zip(ray.virtual_z, ray.virtual_y):
+            axes.plot(virtual_z, virtual_y, color=colour, linewidth=1.3, linestyle="--", zorder=7)
+
+    top = y_range[1]
+    labels = overlay_plane_labels(annotations)
+    for plane in annotations.planes:
+        style = "--" if plane.virtual else "-"
+        if plane.radius_mm is None:  # a principal plane: dotted across the lenses
+            half = principal_plane_half_height_mm(state)
+            axes.plot(
+                [plane.z_mm] * 2, [-half, half], color=palette.CARDINAL, linestyle=":", lw=1.4
+            )
+            axes.text(
+                plane.z_mm, half, plane.label, color=palette.CARDINAL, ha="center", va="bottom"
+            )
+            continue
+        colour = palette.STOP if plane.kind == "stop" else palette.PUPIL
+        for side in (1.0, -1.0):  # a short bar beyond each edge of the opening
+            edge = side * plane.radius_mm
+            axes.plot(
+                [plane.z_mm] * 2,
+                [edge, edge + side * 0.06 * top],
+                color=colour,
+                lw=3,
+                linestyle=style,
+                solid_capstyle="butt",
+                zorder=8,
+            )
+        label = labels[plane.kind]
+        if not label:
+            continue  # named with another plane, or by the diagram's own "stop" tag
+        # The entrance pupil is named above the axis, the exit pupil below it.
+        side = -1.0 if plane.kind == "exit_pupil" else 1.0
+        axes.text(
+            plane.z_mm,
+            side * min(plane.radius_mm + 0.08 * top, 0.9 * top),
+            label,
+            color=colour,
+            ha="center",
+            va="top" if side < 0 else "bottom",
+            fontsize=8.5,
+            zorder=8,
+        )
+
+    for point in annotations.points:
+        axes.plot(point.z_mm, 0.0, marker="o", markersize=5, color=palette.CARDINAL, zorder=8)
+        below = -0.06 * top if point.kind.startswith("focal") else -0.12 * top
+        axes.text(point.z_mm, below, point.label, color=palette.CARDINAL, ha="center", va="top")
+
+    heights = length_line_heights_mm(y_range, len(annotations.lengths))
+    for length, height in zip(annotations.lengths, heights):
+        axes.annotate(
+            "",
+            (length.end_z_mm, height),
+            (length.start_z_mm, height),
+            arrowprops={"arrowstyle": "<->", "color": palette.LENGTH, "lw": 1.0},
+        )
+        middle = 0.5 * (length.start_z_mm + length.end_z_mm)
+        axes.text(
+            middle,
+            height,
+            length.label,
+            color=palette.LENGTH,
+            ha="center",
+            va="bottom",
+            fontsize=8.5,
+        )
 
 
 def draw_spot_diagram(state: OpticalState, fast_trace: FastTrace) -> Figure:
@@ -691,6 +777,7 @@ PLOT_KINDS = (
     "back_aperture",
     "pupil_walk",
     "focal_rays",
+    "teaching",
 )
 
 
@@ -736,6 +823,8 @@ def draw_named_plot(state: OpticalState, kind: str) -> Figure:
         return draw_footprint(state, compute_footprint(state))
     if kind == "rms_vs_field":
         return draw_rms_vs_field(compute_rms_vs_field(state))
+    if kind == "teaching":
+        return draw_ray_diagram(state, analysis.trace_fast(state), compute_annotations(state))
     if kind == "focal_rays":
         return draw_selected_focal_rays(state)
     if kind == "back_aperture":

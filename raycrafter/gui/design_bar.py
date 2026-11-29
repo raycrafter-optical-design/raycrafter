@@ -7,7 +7,10 @@ came from is shown, with " (edited)" once the bench has changed since. Beside it
 - **+** keeps the bench as a new design, asking for a name and a note;
 - **Update** keeps the bench's changes in the current design;
 - **⋯** renames the current design, changes its note, or forgets it (the bench stays);
-- **Compare** opens a page in the web browser with every design side by side.
+- **Compare** opens a page in the web browser with every design side by side. While the page
+  is built and sent, the button stays pressed and greyed out, and says what is happening; the
+  page is served from this computer (``raycrafter.report.page_server``), so the window knows
+  when the browser has shown it.
 
 Option (Alt) with the left or right arrow key chooses the previous or next design (the
 shortcuts are made by the main window). Choosing a design while the bench has changes asks
@@ -17,14 +20,11 @@ brought back.
 
 from __future__ import annotations
 
-import os
-import tempfile
 import threading
 import webbrowser
-from pathlib import Path
 from typing import TYPE_CHECKING
 
-from PyQt6.QtCore import pyqtSignal
+from PyQt6.QtCore import QTimer, pyqtSignal
 from PyQt6.QtGui import QKeySequence
 from PyQt6.QtWidgets import (
     QDialog,
@@ -42,12 +42,16 @@ from PyQt6.QtWidgets import (
 from raycrafter.core.named_designs import MAX_NAME_LENGTH, suggested_name
 from raycrafter.gui.current_first_combo import CurrentFirstComboBox
 from raycrafter.report.comparison import ComparedDesign, comparison_request
+from raycrafter.report.page_server import PageServer
 from raycrafter.report.report_process import ReportProcess
 
 if TYPE_CHECKING:
     from raycrafter.gui.main_window import MainWindow
 
 STATUS_MESSAGE_MS = 5000
+COMPARE_TEXT = "Compare"
+SHOW_TIMEOUT_MS = 30000  # give up waiting for the browser to show the comparison after this
+BUILD_FAILED = "error: "  # starts what the building thread sends back when it failed
 DESIGN_BOX_WIDTH_PX = 170
 # The answers to "keep the bench's changes before choosing another design?"
 UPDATE, KEEP_AS_NEW, DISCARD, CANCEL = "update", "keep as new", "discard", "cancel"
@@ -83,6 +87,8 @@ class DesignBar(QWidget):
     """
 
     comparison_finished = pyqtSignal(str)
+    comparison_fetched = pyqtSignal()
+    comparison_shown = pyqtSignal()
 
     def __init__(self, window: MainWindow) -> None:
         super().__init__()
@@ -122,8 +128,9 @@ class DesignBar(QWidget):
         self.remove_action.triggered.connect(self.remove)
         self.more_button.setMenu(more_menu)
         self.compare_button = button(
-            "Compare", "Show every design side by side in the web browser", self.compare
+            COMPARE_TEXT, "Show every design side by side in the web browser", self.compare
         )
+        self.compare_button.setCheckable(True)  # held down while the page is on its way
 
         layout = QHBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -138,7 +145,13 @@ class DesignBar(QWidget):
         ):
             layout.addWidget(widget)
         self.comparison_finished.connect(self._on_comparison_finished)
+        self.comparison_fetched.connect(self._on_comparison_fetched)
+        self.comparison_shown.connect(self._on_comparison_shown)
         self.comparison_running = False
+        self.page_server: PageServer | None = None
+        self.give_up_timer = QTimer(self)  # if the browser never shows the page
+        self.give_up_timer.setSingleShot(True)
+        self.give_up_timer.timeout.connect(self._on_comparison_not_shown)
         self.refresh()
 
     @property
@@ -174,6 +187,7 @@ class DesignBar(QWidget):
         self.update_button.setEnabled(current is not None and edited)
         self.more_button.setEnabled(current is not None)
         self.compare_button.setEnabled(not self.comparison_running)
+        self.compare_button.setChecked(self.comparison_running)
         self.add_button.setText("+" if has_designs else "+ Keep design")
 
     # ------------------------------------------------------------------ asking
@@ -308,18 +322,16 @@ class DesignBar(QWidget):
             name = "Bench (not kept)" if current is None else f"{current} (edited)"
             designs.append(ComparedDesign(name, "The bench as it is now", self.model.state))
         request = comparison_request(designs)
-        target = Path(tempfile.gettempdir()) / f"raycrafter-comparison-{os.getpid()}.html"
-        self.comparison_running = True
-        self.refresh()
-        self._say("Building the comparison…")
+        self._set_comparison_stage(
+            f"Building the comparison of {len(designs)} designs…", "Building…"
+        )
 
         def build() -> None:
             builder = ReportProcess()
             try:
-                target.write_text(builder(request), encoding="utf-8")
-                self.comparison_finished.emit(str(target))
+                self.comparison_finished.emit(builder(request))
             except (OSError, RuntimeError) as error:
-                self.comparison_finished.emit(f"error: {error}")
+                self.comparison_finished.emit(f"{BUILD_FAILED}{error}")
             finally:
                 builder.close()
 
@@ -334,19 +346,60 @@ class DesignBar(QWidget):
         else:
             self.choose(name)
 
-    def _on_comparison_finished(self, outcome: str) -> None:
-        self.comparison_running = False
+    def stop(self) -> None:
+        """Stop serving the last comparison (when the window closes)."""
+        if self.page_server is not None:
+            self.page_server.stop()
+            self.page_server = None
+
+    def _set_comparison_stage(self, message: str, button_text: str | None) -> None:
+        """Show how far the comparison has got; None as the text ends it."""
+        self.comparison_running = button_text is not None
+        self.compare_button.setText(button_text or COMPARE_TEXT)
         self.refresh()
-        if outcome.startswith("error: "):
-            self._say(f"The comparison failed: {outcome.removeprefix('error: ')}")
+        self._say(message, None if self.comparison_running else STATUS_MESSAGE_MS)
+
+    def _on_comparison_finished(self, outcome: str) -> None:
+        """The page is built (or failed): serve it and open it in the browser."""
+        if outcome.startswith(BUILD_FAILED):
+            self._set_comparison_stage(
+                f"The comparison failed: {outcome.removeprefix(BUILD_FAILED)}", None
+            )
             return
-        webbrowser.open(Path(outcome).as_uri())
-        self._say("Comparison opened in your web browser")
+        if self.page_server is not None:
+            self.page_server.stop()  # the last comparison's page stays open, as it was
+        self.page_server = PageServer(
+            outcome, self.comparison_fetched.emit, self.comparison_shown.emit
+        )
+        try:
+            self.page_server.start()
+        except OSError as error:
+            self._set_comparison_stage(f"The comparison could not be served: {error}", None)
+            return
+        self._set_comparison_stage("Sending the comparison to your web browser…", "Opening…")
+        webbrowser.open(self.page_server.url)
+        self.give_up_timer.start(SHOW_TIMEOUT_MS)
+
+    def _on_comparison_fetched(self) -> None:
+        if self.comparison_running:
+            self._set_comparison_stage("Your web browser is drawing the comparison…", "Opening…")
+
+    def _on_comparison_shown(self) -> None:
+        self.give_up_timer.stop()
+        self._set_comparison_stage("Comparison shown in your web browser", None)
+
+    def _on_comparison_not_shown(self) -> None:
+        if self.comparison_running:
+            address = self.page_server.url if self.page_server is not None else ""
+            self._set_comparison_stage(
+                f"The browser has not shown the comparison yet; it is at {address}", None
+            )
 
     def _changed(self) -> None:
         """Show the change in the bar and in the window's title (unsaved changes)."""
         self.refresh()
         self.window.files.update_title()
 
-    def _say(self, message: str) -> None:
-        self.window.statusBar().showMessage(message, STATUS_MESSAGE_MS)
+    def _say(self, message: str, timeout_ms: int | None = STATUS_MESSAGE_MS) -> None:
+        """A message in the status bar; with no timeout it stays until the next one."""
+        self.window.statusBar().showMessage(message, timeout_ms or 0)

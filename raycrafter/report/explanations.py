@@ -181,3 +181,139 @@ EXPLANATIONS = {
         ],
     ),
 }
+
+
+# The teaching overlays (``raycrafter.core.overlays``, #85), by the kind of each item: a
+# heading, one line for the app's tooltips, and paragraphs for the report's notes.
+TEACHING_EXPLANATIONS = {
+    "chief": (
+        "Chief ray",
+        "Chief ray: from the edge of the field through the centre of the aperture stop",
+        [
+            "The <b>chief ray</b> leaves the object point (or arrives at the beam's angle) and "
+            "passes through the <i>centre</i> of the aperture stop. Where it meets the image "
+            "plane is where the image of that point is: it sets the image's size.",
+            "Seen from in front of the lenses it heads for the centre of the entrance pupil; "
+            "behind them it seems to come from the centre of the exit pupil.",
+        ],
+    ),
+    "marginal": (
+        "Marginal rays",
+        "Marginal rays: from the point on the axis through the edges of the aperture stop",
+        [
+            "The <b>marginal rays</b> leave the object point on the axis (or a beam along the "
+            "axis) and pass through the <i>edges</i> of the aperture stop. They are the widest "
+            "rays that get through, so they set how much light is gathered and the cone that "
+            "comes to focus: the f-number and numerical aperture.",
+            "Where they cross the axis again is the image. Where they are furthest from the "
+            "axis, a lens must be at least that big.",
+        ],
+    ),
+    "stop": (
+        "Aperture stop",
+        "Aperture stop: the opening that limits how much light gets through",
+        [
+            "The <b>aperture stop</b> is the opening, a lens rim or an iris, that limits the "
+            "cone of light from each object point. Choose it by right-clicking a lens or an "
+            "aperture. With none chosen, the front of the first lens stands in for it.",
+        ],
+    ),
+    "entrance_pupil": (
+        "Entrance pupil",
+        "Entrance pupil: the stop as seen from in front, through the lenses before it",
+        [
+            "The <b>entrance pupil</b> is the image of the stop formed by the elements in front "
+            "of it. Light that enters it gets through the stop. The chief ray aims at its centre.",
+            "It is often not where the stop is, and may be <i>virtual</i>: inside or behind the "
+            "lenses, where the light only seems to go. The dashed lines carry the rays on to it.",
+            "It is found with rays very close to the axis (paraxially), so the real rays drawn "
+            "need not pass exactly through it.",
+        ],
+    ),
+    "exit_pupil": (
+        "Exit pupil",
+        "Exit pupil: the stop as seen from behind, through the lenses after it",
+        [
+            "The <b>exit pupil</b> is the image of the stop formed by the elements behind it. "
+            "The light arriving at the image seems to come from it, and its size and distance "
+            "set the cone of light at the image.",
+            "When it is very far away the chief rays leave parallel to the axis: the system is "
+            "<i>telecentric</i> on that side.",
+        ],
+    ),
+    "principal": (
+        "Principal planes",
+        "Principal planes P and P′: where the lenses together seem to bend the light",
+        [
+            "A thick lens or several lenses bend light as if at two planes. A ray parallel to "
+            "the axis seems to bend once at the rear principal plane <b>P′</b> and heads for F′; "
+            "a ray through F seems to bend at the front principal plane <b>P</b>.",
+            "Focal lengths are measured from them. For a thin lens both are at the lens.",
+        ],
+    ),
+    "focal": (
+        "Focal points",
+        "Focal points F and F′: where light parallel to the axis comes to focus",
+        [
+            "A beam parallel to the axis comes to focus at the rear focal point <b>F′</b>; light "
+            "from the front focal point <b>F</b> leaves parallel to the axis.",
+            "These are paraxial: they belong to rays close to the axis, so a real wide beam may "
+            "focus a little short of F′ (spherical aberration).",
+        ],
+    ),
+    "nodal": (
+        "Nodal points",
+        "Nodal points N and N′: a ray towards N leaves from N′ at the same angle",
+        [
+            "A ray aimed at the front nodal point <b>N</b> leaves as if from the rear nodal "
+            "point <b>N′</b>, at the same angle to the axis. In air they are at the principal "
+            "planes.",
+        ],
+    ),
+    "efl": (
+        "Effective focal length",
+        "Effective focal length (EFL): from P′ to F′",
+        [
+            "The <b>effective focal length</b> is the distance from the rear principal plane to "
+            "the rear focal point. It sets the scale of the image: a beam at angle θ lands "
+            "EFL × tan θ from the axis.",
+        ],
+    ),
+    "ffd": (
+        "Front focal distance",
+        "Front focal distance (FFD): from F to the first lens",
+        ["The distance from the front focal point to the first lens's front vertex."],
+    ),
+    "bfl": (
+        "Back focal length",
+        "Back focal length (BFL): from the last lens to F′",
+        [
+            "The distance from the last lens's back vertex to the rear focal point: how far "
+            "behind the lenses a beam from far away comes to focus. Unlike the EFL it can be "
+            "measured with a ruler.",
+        ],
+    ),
+    "working_distance": (
+        "Working distance",
+        "Working distance (WD): from the last element to the image plane",
+        [
+            "The room between the last element and the image plane, e.g. between an "
+            "objective and the specimen.",
+        ],
+    ),
+}
+
+# Which explanation each kind of overlay uses, where it differs from its kind.
+TEACHING_EXPLANATION_OF = {
+    "principal_front": "principal",
+    "principal_rear": "principal",
+    "focal_front": "focal",
+    "focal_rear": "focal",
+    "nodal_front": "nodal",
+    "nodal_rear": "nodal",
+}
+
+
+def teaching_explanation(kind: str) -> tuple[str, str, list[str]]:
+    """The heading, one-line tooltip and paragraphs of an overlay of this kind."""
+    return TEACHING_EXPLANATIONS[TEACHING_EXPLANATION_OF.get(kind, kind)]

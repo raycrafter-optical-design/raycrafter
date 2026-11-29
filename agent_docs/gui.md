@@ -5,7 +5,7 @@
 Tests: unit `test_scaled_slider` `test_compile_notice` `test_view_3d` `test_gui_conventions`; all of
 `tests/test_integration/gui/` (fixtures in its `conftest.py`, shared helpers `helpers.py`, one
 file per area: placing, gaps, assemblies, fields, lens_browser, side_view, files, undo,
-report_3d, window, apertures, detector, drop_downs, stop, key_planes, sweeps, focal_rays). A new GUI test goes in its area's file.
+report_3d, window, apertures, detector, drop_downs, stop, key_planes, sweeps, focal_rays, named_designs, teaching). A new GUI test goes in its area's file.
 
 ## Layout of the window (MW)
 - Left: `ToolPalette` (`g.tool_palette`; `Tool` enum). Top: `ContextBar` (`g.context_bar`;
@@ -46,8 +46,11 @@ report_3d, window, apertures, detector, drop_downs, stop, key_planes, sweeps, fo
   `status_readouts`: the status bar's line (`StatusReadouts.show_trace`).
 - `design_bar`: `DesignBar` in the context bar: named designs' drop-down, +, Update, ⋯, Compare;
   Option/Alt+arrows step through the designs (`choose_neighbour`; shortcuts in MW)
-  (built in a separate `ReportProcess` from a thread). The context bar's page stack is as wide
+  (built in a separate `ReportProcess` from a thread, served by `r.page_server`; the button
+  stays pressed and says Building…/Opening… until the browser shows the page). The context bar's page stack is as wide
   as its current page (`ContextBar._fit_to_current_page`), leaving room for it.
+- `teaching_overlays`: `TeachingOverlays` on the SV (View > Teaching overlays; `GROUP_NAMES`);
+  `MW.show_teaching_group`, `MW.update_teaching_overlays` (fast path, only while one is on).
 - `element_menu`: the context menu of an element (`build_element_menu`).
 - `sweep_panels`: `FootprintPanel`, `RmsVsFieldPanel`, `BackAperturePanel`; each `refresh`es
   itself from OM.

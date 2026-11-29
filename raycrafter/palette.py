@@ -23,6 +23,13 @@ IMAGE = "#2f9e44"  # green: the image plane and "current image plane" markers
 STOP = "#862e9c"  # plum: the tag marking the aperture stop
 BACK_APERTURE = "#5c4033"  # brown: the tag marking the back aperture
 KEY_PLANE = "#d9480f"  # burnt orange: focal points, foci and what is snapped to them
+# The teaching overlays (raycrafter.core.overlays).
+CHIEF_RAY = "#d6336c"  # pink-red
+MARGINAL_RAY = "#1971c2"  # strong blue
+PUPIL = "#0c8599"  # teal-cyan: the entrance and exit pupils
+CARDINAL = "#5f3dc4"  # violet: focal, principal and nodal points
+LENGTH = "#495057"  # dark grey: dimension lines
+FADED_RAY_ALPHA = 0.25  # the fields' own rays, while the overlays are shown
 DETECTOR = "#0b7285"  # dark teal: the detector's active area
 DETECTOR_HOVER = "#063f4a"
 SOURCE = "#b5650d"  # brown-orange: the source plane, where the beams are defined

@@ -127,6 +127,7 @@ from raycrafter.gui.side_view import SideView
 from raycrafter.gui.status_readouts import StatusReadouts
 from raycrafter.gui.style import style_sheet
 from raycrafter.gui.sweep_panels import BackAperturePanel, FootprintPanel, RmsVsFieldPanel
+from raycrafter.gui.teaching_overlays import GROUP_NAMES
 from raycrafter.gui.tool_actions import ToolActions
 from raycrafter.gui.tool_palette import Tool, ToolPalette
 
@@ -358,6 +359,17 @@ class MainWindow(QMainWindow):
         view_menu.setToolTipsVisible(True)
         view_menu.addSeparator()
         self.view_3d_action = add_action(view_menu, "Show 3D View", self.show_3d_view)
+        view_menu.addSeparator()
+        teaching_menu = view_menu.addMenu("Teaching overlays")
+        teaching_menu.setToolTipsVisible(True)
+        self.teaching_actions = {}
+        for group, name in GROUP_NAMES.items():
+            action = teaching_menu.addAction(name)
+            action.setCheckable(True)
+            action.toggled.connect(
+                lambda shown, group=group: self.show_teaching_group(group, shown)
+            )
+            self.teaching_actions[group] = action
 
         help_menu = menu_bar.addMenu("Help")
         add_action(
@@ -749,6 +761,7 @@ class MainWindow(QMainWindow):
         """Closing the window (or Quit) asks first if there are unsaved changes."""
         if self.files.confirm_discard_changes("quitting"):
             self.reports.stop()
+            self.design_bar.stop()
             event.accept()
         else:
             event.ignore()
@@ -821,6 +834,7 @@ class MainWindow(QMainWindow):
             self.side_view.fit_to_design()
         self.side_view.set_rays_settled(False)  # until the slow plots are updated
         self.side_view.update_view(fast_trace.paths, fast_trace.aperture_open_diameters_mm)
+        self.update_teaching_overlays()  # on every change while shown, so they follow a drag
         self.field_editor.show_stop(
             fast_trace.stop_values[state.selected_field_index] if fast_trace.stop_values else None
         )
@@ -895,6 +909,24 @@ class MainWindow(QMainWindow):
         self.update_mtf_tab()
         self.update_field_tab()
         self.set_slow_plots_faded(False)
+
+    def show_teaching_group(self, group: str, shown: bool) -> None:
+        """Switch one group of the teaching overlays on or off (View > Teaching overlays)."""
+        overlays = self.side_view.teaching
+        if shown:
+            overlays.groups_shown.add(group)
+        else:
+            overlays.groups_shown.discard(group)
+        self.side_view.restyle_ray_curves()  # faded while any is shown
+        self.update_teaching_overlays()
+
+    def update_teaching_overlays(self) -> None:
+        """Recompute and redraw the teaching overlays; nothing at all while none is shown."""
+        overlays = self.side_view.teaching
+        if overlays.active:
+            overlays.show(self.model.state, self.model.compute_annotations())
+        else:
+            overlays.clear()
 
     def update_focus_tab(self) -> None:
         """Compute the rays through focus, if their tab is showing."""

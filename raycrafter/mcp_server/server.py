@@ -82,9 +82,10 @@ def _plot_tool(get_plot_png: Callable[[str], bytes]) -> Callable:
 
         kind is one of: ray_diagram, spot_diagram, detector, through_focus, mtf, ray_fan,
         field_curvature, grid_distortion, distortion, footprint, rms_vs_field, back_aperture,
-        pupil_walk, focal_rays. MTF, ray fan and through-focus show the selected field, and rms_vs_field
-        sweeps it. The detector plot needs a detector, the distortion plots a finite object,
-        and the last two an element marked as the back aperture.
+        pupil_walk, focal_rays, teaching (the ray diagram with the teaching overlays). MTF,
+        ray fan and through-focus show the selected field, and rms_vs_field sweeps it. The
+        detector plot needs a detector, the distortion plots a field off the axis, and
+        back_aperture and pupil_walk an element marked as the back aperture.
         """
         return Image(data=get_plot_png(kind), format="png")
 

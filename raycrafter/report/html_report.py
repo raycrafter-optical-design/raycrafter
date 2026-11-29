@@ -51,7 +51,11 @@ from raycrafter.core.state import (
 )
 from raycrafter.core.stop import stop_index
 from raycrafter.report import figures, viewer_3d
-from raycrafter.report.explanations import EXPLANATIONS
+from raycrafter.report.explanations import (
+    EXPLANATIONS,
+    TEACHING_EXPLANATION_OF,
+    TEACHING_EXPLANATIONS,
+)
 from raycrafter.report.viewer_3d import json_for_script, read_asset
 
 
@@ -128,6 +132,27 @@ def field_html(
         if offset_mm != 0.0:
             text += f", offset {offset_mm:+g} mm"
     return f'<span style="color:{colour}">{html.escape(text)}</span>'
+
+
+def tutorial_card(state, fast_trace, annotations) -> str:
+    """The "Tutorial" card: the ray diagram with the teaching overlays, and a "?" for each
+    thing they show. Hidden until the page's Tutorial switch is on (``report.js``)."""
+    kinds = [item.kind for item in (*annotations.rays, *annotations.planes)]
+    kinds += [item.kind for item in (*annotations.points, *annotations.lengths)]
+    keys = list(dict.fromkeys(TEACHING_EXPLANATION_OF.get(kind, kind) for kind in kinds))
+    buttons = "".join(
+        f'<button class="help teach" data-key="teach_{key}">'
+        f"{html.escape(TEACHING_EXPLANATIONS[key][0])}</button>"
+        for key in keys
+    )
+    notes = " &middot; ".join(html.escape(note) for note in annotations.notes)
+    subtitle = f"{field_name(annotations.field_index)}. Click a name to see what it means."
+    if notes:
+        subtitle += f" <b>{notes}</b>"
+    figure = figures.draw_ray_diagram(state, fast_trace, annotations)
+    body = figures.figure_to_inline_svg(figure) + f'<div class="teach-items">{buttons}</div>'
+    card = card_html("tutorial", "Tutorial", subtitle, body, "span-6 tutorial", with_help=False)
+    return card
 
 
 def message_html(message: str) -> str:
@@ -254,7 +279,9 @@ def build_report_html(model: OpticalModel) -> str:
     # "+ 0.0" turns a rounded -0.000 into 0.000.
     best_focus_text = f"{round(through_focus.best_offset, 3) + 0.0:+.3f}"
     angle_text = f"{field_name(state.selected_field_index)}, at {field_position_text(selected)}"
+    tutorial = tutorial_card(state, fast_trace, model.compute_annotations())
     cards = [
+        tutorial,
         card_html(
             "rays",
             "Ray diagram",
@@ -421,6 +448,10 @@ def build_report_html(model: OpticalModel) -> str:
         key: {"title": title, "paragraphs": paragraphs}
         for key, (title, paragraphs) in EXPLANATIONS.items()
     }
+    explanation_data |= {
+        f"teach_{key}": {"title": title, "paragraphs": paragraphs}
+        for key, (title, _tooltip, paragraphs) in TEACHING_EXPLANATIONS.items()
+    }
     explanation_json = json_for_script(explanation_data)
 
     collimated_note = ""
@@ -443,7 +474,9 @@ def build_report_html(model: OpticalModel) -> str:
 <main>
   <header>
     <h1>Lens system report</h1>
-    <p class="when">Generated {generated} by RayCrafter</p>
+    <p class="when">Generated {generated} by RayCrafter
+      <label class="tutorial-switch"><input type="checkbox" id="tutorial-switch"> Tutorial</label>
+    </p>
   </header>
   <div class="chips">{"".join(chips)}</div>
   {collimated_note}

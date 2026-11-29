@@ -9,7 +9,7 @@ integration `test_report.py`; gui `test_report_3d`.
 ## Map
 - `c.plot_geometry`: geometry and label text used by both GUI and report (`axis_ranges`,
   `lens_surface_arcs`, `aperture_blade_mm`, `detector_outline`, `footprint_view_half_width_mm`,
-  `back_aperture_view_half_width_mm`, `circle_outline`, `collimation_text`,
+  `back_aperture_view_half_width_mm`, `circle_outline`, `collimation_text`, `overlay_plane_labels`, `length_line_heights_mm`,
   `stop_warnings`, `ray_polylines`, readout text
   such as `f_number_text`). Change a drawing here once.
 - `c.scene`: bench -> 3D meshes and polylines (`build_scene`), JSON form `scene_to_dict`
@@ -24,6 +24,8 @@ integration `test_report.py`; gui `test_report_3d`.
 - `r.comparison`: page of named designs side by side (`build_comparison_html`; rows of plots
   share limits, `share_axis_limits`; plots with nothing drawn are left out; a click enlarges,
   `assets/compare.js`); built in the report worker (`comparison_request`).
+- `r.page_server`: `PageServer`, one page on 127.0.0.1 with a token; reports when the browser
+  fetches and shows it (the comparison's progress in `g.design_bar`).
 - `r.viewer_3d`: embeds the scene + three.js in the page.
 
 ## Rules and pitfalls

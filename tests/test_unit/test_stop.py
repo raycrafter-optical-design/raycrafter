@@ -472,7 +472,7 @@ def test_agent_tools_report_the_stop_and_what_is_wrong():
 
 def test_the_report_names_the_stop_and_the_values_it_sets():
     model = bench(("AC254-100-A", 100.0), ("iris", 150.0, 6.0))
-    assert "Aperture stop" not in build_report_html(model)
+    assert '<span class="label">Aperture stop</span>' not in build_report_html(model)
     model.set_stop(1)
     assert "not filled" in build_report_html(model)
     model.set_fields_fill_stop(True)

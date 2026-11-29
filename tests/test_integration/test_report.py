@@ -17,7 +17,9 @@ def test_report_contains_every_plot(focused_model):
     focused_model.state.selected_field.angle_deg = 3.0
     page = build_report_html(focused_model)
     assert page.startswith("<!DOCTYPE html>")
-    assert page.count("<svg") == 11  # ray diagram, eight analysis plots and two of distortion
+    assert (
+        page.count("<svg") == 12
+    )  # ray diagram, tutorial, eight analysis plots, two of distortion
     assert "ACT508-200-A" in page
 
 
@@ -37,7 +39,7 @@ def test_a_marked_back_aperture_adds_its_two_plots(focused_model):
     focused_model.set_back_aperture(0)
     page = build_report_html(focused_model)
     assert 'data-key="back_aperture"' in page and 'data-key="pupil_walk"' in page
-    assert page.count("<svg") == 11
+    assert page.count("<svg") == 12
     assert "ACT508-200-A (back aperture)" in page
 
 
@@ -45,7 +47,7 @@ def test_report_includes_a_paraxial_lens(focused_model):
     focused_model.insert_element(focused_model.make_paraxial_lens(-150.0, z=40.0))
     focused_model.autofocus()
     page = build_report_html(focused_model)
-    assert page.count("<svg") == 9
+    assert page.count("<svg") == 10
     assert "Paraxial f=-150 mm" in page
 
 
@@ -53,7 +55,7 @@ def test_a_finite_object_report_adds_the_two_distortion_plots():
     model = OpticalModel(add_default_lens=False)
     model.state = basic_microscope()
     page = build_report_html(model)
-    assert page.count("<svg") == 11
+    assert page.count("<svg") == 12
     assert 'data-key="grid_distortion"' in page and 'data-key="distortion"' in page
     assert "Max distortion +0.000%" in page
 

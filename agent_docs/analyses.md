@@ -1,9 +1,9 @@
 # analyses: what is computed from a traced design
 
 ## Scope
-`c.analysis` `c.distortion` `c.field_sweep` `c.collimation` `c.focal_rays`.
+`c.analysis` `c.distortion` `c.field_sweep` `c.collimation` `c.focal_rays` `c.overlays`.
 Tests: unit `test_physics` `test_fast_trace` `test_distortion` `test_field_sweep`
-`test_back_aperture` `test_collimation` `test_focal_rays`; gui
+`test_back_aperture` `test_collimation` `test_focal_rays` `test_overlays`; gui
 `test_report_3d` (distortion tab). A new analysis needs a check against a known value (CLAUDE.md).
 
 ## Map
@@ -33,6 +33,10 @@ Tests: unit `test_physics` `test_fast_trace` `test_distortion` `test_field_sweep
 - `c.focal_rays`: `compute_focal_rays` -> `FocalRaysResult`: one fld's meridional fan at every
   wavelength of the design near the IP, as straight lines, with each best focus (closed form,
   whole beam); `focus_groups` = flds alike but for wavelength and colour (#82).
+- `c.overlays`: `compute_annotations` -> `Annotations` (teaching overlays, #85): real chief and
+  marginal rays (aimed through the stop), stop and paraxial pupils (near-axis rays' axis
+  crossings), cardinal points (OL paraxial of the lenses alone) and lengths; groups `RAYS`
+  `PUPILS` `CARDINAL` `LENGTHS`. Wording in `r.explanations.TEACHING_EXPLANATIONS`.
 
 ## Selected fld vs all flds
 Spot, SV and detector: every fld. Through-focus, MTF, ray fan, field curvature, f-number,
@@ -106,3 +110,11 @@ W: gives the 2D field of view without touching state, files, field editor or ZMX
 ### 261129 Rays through focus are a bottom tab (#82)
 D: "Focus rays" tab beside spot and through-focus, slow path, zoomable. Rob chose a tab over
 turning the side view into the close-up, or a separate window.
+
+### 261129 Teaching overlays: one list, drawn by app and report (#85)
+D: `c.overlays` computes them; SV (`g.teaching_overlays`, View menu, four groups) and report
+(Tutorial switch, a card with a "?" per item) draw the same list. With no stop chosen the front
+of the first lens stands in, and says so (Rob's choice). Pupils from near-axis rays through the
+stop, not OL's EPL/XPL, which need OL's own aperture set up.
+W: as in the issue. Cost when on: ~2x the fast trace (17 vs 8 ms, 6 lenses, M-series), paid
+on every change so they follow a drag; nothing when off.

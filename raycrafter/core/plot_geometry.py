@@ -15,6 +15,7 @@ from raycrafter.core.distortion import DistortionResult
 from raycrafter.core.field_sweep import BackApertureResult, FootprintResult
 from raycrafter.core.fields import chief_ray_angle_deg, field_height_mm
 from raycrafter.core.focal_rays import WavelengthRays
+from raycrafter.core.overlays import Annotations
 from raycrafter.core.prescription import surface_sag
 from raycrafter.core.state import (
     AXIS_START_Z,
@@ -76,6 +77,46 @@ def axis_ranges(state: OpticalState) -> tuple[tuple[float, float], tuple[float, 
         DEFAULT_AXIS_Y_RANGE[1], tallest_semi_aperture * (1.0 + AXIS_Y_ROOM_FRACTION)
     )
     return (DEFAULT_AXIS_Z_RANGE[0], z_max), (-y_half_height, y_half_height)
+
+
+def length_line_heights_mm(y_range: tuple[float, float], count: int) -> list[float]:
+    """Heights (mm) for ``count`` dimension lines of the teaching overlays, stacked upwards
+    from near the bottom of the side view, clear of its row of gap labels."""
+    span = y_range[1] - y_range[0]
+    return [y_range[0] + (0.14 + 0.075 * number) * span for number in range(count)]
+
+
+COINCIDENT_PLANES_MM = 0.01  # planes this close are named together
+
+
+def overlay_plane_labels(annotations: Annotations) -> dict[str, str]:
+    """What each of the stop and pupils is called on the diagram, by kind; "" for one named
+    with another.
+
+    A pupil at the stop (as when nothing stands in front of or behind it) is named with it,
+    e.g. "stop · entrance pupil", so that the labels do not print over each other. A stop
+    standing in for none chosen is "stop (first lens)". The diagram's own "stop" tag names a
+    chosen stop, so it gets no label of its own unless a pupil shares it.
+    """
+    planes = {plane.kind: plane for plane in annotations.planes if plane.radius_mm is not None}
+    stop = planes.get("stop")
+    stop_name = "stop" if annotations.stop_chosen else "stop (first lens)"
+    labels = {kind: plane.label for kind, plane in planes.items()}
+    names_at_stop = [stop_name]
+    for kind in ("entrance_pupil", "exit_pupil"):
+        pupil = planes.get(kind)
+        if stop is not None and pupil is not None:
+            if abs(pupil.z_mm - stop.z_mm) < COINCIDENT_PLANES_MM:
+                names_at_stop.append(pupil.label)
+                labels[kind] = ""
+    alone = annotations.stop_chosen and len(names_at_stop) == 1
+    labels["stop"] = "" if alone else " · ".join(names_at_stop)
+    return labels
+
+
+def principal_plane_half_height_mm(state: OpticalState) -> float:
+    """How far from the axis (mm) a principal plane is drawn: as tall as the tallest lens."""
+    return max((lens.semi_aperture for lens in state.lenses), default=10.0)
 
 
 def lens_surface_arcs(lens: PlacedLens, point_count: int = 60) -> tuple[np.ndarray, list]:

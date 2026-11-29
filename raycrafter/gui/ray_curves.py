@@ -14,6 +14,8 @@ from __future__ import annotations
 
 import pyqtgraph as pg
 
+from raycrafter.palette import FADED_RAY_ALPHA
+
 RAY_WIDTH_PX = 1.3
 HIGHLIGHTED_RAY_WIDTH_PX = 3.0  # the rays of the field selected in the bench viewer
 THIN_RAY_WIDTH_PX = 1.0  # settled rays when there are too many to antialias when thicker
@@ -27,6 +29,7 @@ def style_ray_curves(
     highlighted_indices: tuple[int | None, ...],
     ray_total: int,
     settled: bool,
+    faded: bool = False,
 ) -> None:
     """Draw each field's rays in its colour, thicker (and on top) if highlighted.
 
@@ -42,6 +45,8 @@ def style_ray_curves(
         How many rays are drawn in all, which decides how smoothly (see above).
     settled : bool
         True once the design has stopped changing.
+    faded : bool
+        True to draw them pale, as while the teaching overlays are shown.
     """
     smooth = settled or ray_total <= MAX_ALWAYS_SMOOTH_RAYS
     too_many_to_thicken = ray_total > MAX_SMOOTH_THICK_RAYS
@@ -55,5 +60,8 @@ def style_ray_curves(
             else:
                 width = THIN_RAY_WIDTH_PX
         curve.opts["antialias"] = antialiased
-        curve.setPen(pg.mkPen(colour, width=width))
+        pen_colour = pg.mkColor(colour)
+        if faded:
+            pen_colour.setAlphaF(FADED_RAY_ALPHA)
+        curve.setPen(pg.mkPen(pen_colour, width=width))
         curve.setZValue(1 if highlighted else 0)
