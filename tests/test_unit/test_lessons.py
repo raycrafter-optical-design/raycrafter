@@ -40,7 +40,6 @@ def test_the_lessons_come_in_the_order_they_are_taken():
         "telescopes",
         "scan_relay",
         "microscope",
-        "koehler",
     ]
 
 

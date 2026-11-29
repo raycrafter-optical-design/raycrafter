@@ -29,10 +29,9 @@
 - Player script `raycrafter/lessons/assets/player.js`.
 - The lessons, in their order: `raycrafter.lessons.camera_lenses` (#98, without the RayMan
   step #94), `raycrafter.lessons.real_lenses` (#99), `raycrafter.lessons.telescopes` (#101),
-  `raycrafter.lessons.scan_relay` (#100), `raycrafter.lessons.microscope` (#102),
-  `raycrafter.lessons.koehler` (#103). None uses markers (#95), named planes (#96) or rays
-  coloured by position (#97); Koehler's second set of conjugate planes is a step of its own,
-  lit from the field diaphragm.
+  `raycrafter.lessons.scan_relay` (#100), `raycrafter.lessons.microscope` (#102). None uses
+  markers (#95), named planes (#96) or rays coloured by position (#97). A Koehler lesson (#103)
+  is on the git branch Kohler only (see the log).
 - `scripts/make_lesson_pages.py`: writes the pages into the docs repository's `lessons/`.
 
 ## How to add a lesson
@@ -80,3 +79,7 @@ lesson bar brings forward the program the page was in (noted when the page asks 
 macOS and Windows), or opens the address again if no page is listening. Rob chose buttons.
 W: on a laptop both are not in view. A browser inside the app or a lesson in the bottom panels
 left to a later issue. Opening the address each time would pile up tabs.
+
+### 261129 The Koehler lesson is set aside on its own branch (#103)
+D: removed from `dev`; kept on the branch `Kohler` (from 7d82b9c) in case it is wanted later.
+W: Rob judged it bad or wrong.
