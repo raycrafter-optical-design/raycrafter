@@ -274,3 +274,28 @@ def test_the_vignetting_tab_draws_when_shown(application, discard_unsaved_change
     assert names[:2] == ["transmitted", "relative illumination"]
     assert "At 10 deg" in panel.toolTip() and "first lens stands in" in panel.toolTip()
     window.close()
+
+
+def test_the_psf_and_strehl_tabs_draw_when_shown(application, discard_unsaved_changes):
+    window = MainWindow()
+    window.show()
+    window.spot_tabs.setCurrentWidget(window.psf_panel)
+    window.field_tabs.setCurrentWidget(window.wavefront_panel)
+    window.update_slow_plots()
+
+    psf = window.psf_panel
+    assert "Strehl 1.000" in psf.plot_widget.getPlotItem().titleLabel.text
+    assert psf.image.image.shape == (128, 128)
+    psf.second_button.setChecked(True)  # logarithmic
+    assert psf.image.image.min() >= -4.0 and psf.image.image.max() == 0.0
+
+    wavefront = window.wavefront_panel
+    assert len(wavefront.plot_widget.getPlotItem().listDataItems()) == 1  # one wavelength
+    wavefront.second_button.setChecked(True)
+    axis = wavefront.plot_widget.getPlotItem().getAxis("left")
+    assert axis.labelText == "RMS wavefront (waves)"
+
+    window.files.new_from_example("4f scan system")  # collimated: no image
+    window.update_slow_plots()
+    assert "No diffraction image" in psf.toolTip() and "No diffraction image" in wavefront.toolTip()
+    window.close()

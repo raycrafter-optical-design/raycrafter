@@ -30,6 +30,7 @@ from raycrafter.core.state import (
     PlacedLens,
 )
 from raycrafter.core.vignetting import VignettingResult
+from raycrafter.core.wavefront import PsfResult
 
 DEFAULT_AXIS_Z_RANGE = (AXIS_START_Z, 450.0)  # mm of optical axis shown for a design that fits
 DEFAULT_AXIS_Y_RANGE = (-32.0, 32.0)  # mm either side of the axis shown for a design that fits
@@ -39,6 +40,7 @@ AXIS_Y_ROOM_FRACTION = 0.15  # space above the tallest lens, as a fraction of it
 APERTURE_MIN_BLADE_MM = 5.0  # an aperture's blades are drawn at least this long
 APERTURE_BLADE_FRACTION = 0.25  # ... or this fraction of the opening's radius
 MIN_SPOT_HALF_WIDTH_UM = 5.0  # the spot plot never zooms in beyond +/-5 um
+PSF_LOG_DECADES = 4.0  # how far below its peak the logarithmic PSF picture reaches
 # The distortion curve never zooms in beyond this, so a perfect system shows a line on zero
 # rather than numerical noise.
 MIN_DISTORTION_LIMIT_PERCENT = 0.1
@@ -630,3 +632,28 @@ def vignetting_notes(result: VignettingResult) -> list[str]:
     if warning:
         notes.append(warning)
     return notes
+
+
+def strehl_text(strehl: float) -> str:
+    """A Strehl ratio as readouts show it; "-" where there is none."""
+    return f"{strehl:.3f}" if np.isfinite(strehl) else "-"
+
+
+def psf_text(result: PsfResult) -> str:
+    """The PSF's numbers in a line, e.g. "Strehl 0.912   RMS wavefront 0.048 waves"."""
+    if result.unavailable_reason:
+        return result.unavailable_reason
+    return (
+        f"Strehl {strehl_text(result.strehl)}   RMS wavefront "
+        f"{result.rms_wavefront_waves:.3f} waves   Airy radius {result.airy_radius_um:.2f} um"
+    )
+
+
+def psf_levels(intensity: np.ndarray, logarithmic: bool) -> tuple[np.ndarray, float, float]:
+    """The PSF as it is shown: the values, and those drawn darkest and brightest. Linear, from
+    0 to the brightest point; or the base-10 logarithm relative to it, over PSF_LOG_DECADES."""
+    peak = float(intensity.max(initial=0.0)) or 1.0
+    if not logarithmic:
+        return intensity, 0.0, peak
+    floor = 10.0**-PSF_LOG_DECADES
+    return np.log10(np.maximum(intensity / peak, floor)), -PSF_LOG_DECADES, 0.0

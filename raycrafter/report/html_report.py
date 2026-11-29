@@ -2,8 +2,8 @@
 
 The report has the ray diagram across the top, a 3D view of the design that can be turned
 round (``raycrafter.report.viewer_3d``), and the analysis plots below them (spot diagram,
-through-focus, MTF, ray fan, field curvature, footprint, RMS spot radius and vignetting against
-field angle
+through-focus, MTF, ray fan, field curvature, footprint, RMS spot radius, vignetting and
+Strehl ratio against field angle, the point spread function
 and, with a field off the axis, two of distortion; with real glass, transmission and pulse
 dispersion), with a row of summary tiles. Every plot has a "?" button that opens a note explaining how to
 read it. Plots are inline SVG and the style sheet and scripts (in ``assets``) are copied into
@@ -41,6 +41,7 @@ from raycrafter.core.plot_geometry import (
     focal_length_text,
     image_point_text,
     magnification_text,
+    psf_text,
     rms_radius_text,
     stop_warnings,
     unaimable_sweep_text,
@@ -63,6 +64,7 @@ from raycrafter.report.explanations import (
 )
 from raycrafter.report.glass_report import glass_cards, glass_chips
 from raycrafter.report.viewer_3d import json_for_script, read_asset
+from raycrafter.report.wavefront_figures import draw_psf, draw_wavefront_vs_field
 
 
 def card_html(
@@ -82,6 +84,29 @@ def card_html(
         f'<p class="sub">{subtitle_html}</p></div>'
         f"{help_button}</div>{body}</section>"
     )
+
+
+def wavefront_cards(model: OpticalModel) -> list[str]:
+    """The cards of the point spread function and of the Strehl ratio across the field."""
+    psf = model.compute_psf()
+    sweep = model.compute_wavefront_vs_field()
+    return [
+        card_html(
+            "psf",
+            "Point spread function",
+            html.escape(psf_text(psf)).replace("   ", " &middot; "),
+            figures.figure_to_inline_svg(draw_psf(psf)) + figures.notes_html(psf.notes),
+            "span-3",
+        ),
+        card_html(
+            "wavefront_vs_field",
+            "Strehl ratio and wavefront error against field angle",
+            html.escape(sweep.unavailable_reason or f"Field {sweep.field_index} swung"),
+            figures.figure_to_inline_svg(draw_wavefront_vs_field(sweep))
+            + figures.notes_html(sweep.notes),
+            "span-3",
+        ),
+    ]
 
 
 def chip_html(label: str, value: str) -> str:
@@ -383,6 +408,8 @@ def build_report_html(model: OpticalModel) -> str:
             "span-3",
         ),
     ]
+
+    cards += wavefront_cards(model)
 
     vignetting = model.compute_vignetting()
     cards.append(

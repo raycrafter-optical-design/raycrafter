@@ -2,9 +2,9 @@
 
 ## Scope
 `c.analysis` `c.distortion` `c.field_sweep` `c.collimation` `c.focal_rays` `c.overlays`
-`c.glass_path` `c.transmission` `c.dispersion` `c.vignetting`.
+`c.glass_path` `c.transmission` `c.dispersion` `c.vignetting` `c.wavefront`.
 Tests: unit `test_physics` `test_fast_trace` `test_distortion` `test_field_sweep`
-`test_back_aperture` `test_collimation` `test_focal_rays` `test_overlays` `test_glass` `test_vignetting`; gui
+`test_back_aperture` `test_collimation` `test_focal_rays` `test_overlays` `test_glass` `test_vignetting` `test_wavefront`; gui
 `test_report_3d` (distortion tab). A new analysis needs a check against a known value (CLAUDE.md).
 
 ## Map
@@ -56,6 +56,13 @@ Tests: unit `test_physics` `test_fast_trace` `test_distortion` `test_field_sweep
   pupil). NaN for collimated output and diverging beams. Plot data: `plot_geometry`
   (`vignetting_curves`, `vignetting_text`, `vignetting_notes`); GUI `g.sweep_panels`.
 
+- `c.wavefront`: `trace_wavefronts` -> `PupilWave`: each ray's phase at the chief ray's point on
+  the IP (start path + OL's `opd` + plane-wave extrapolation); wavefront error (piston and tilt
+  removed), PSF (Debye sum, `intensity`), `strehl` (peak search). `compute_psf` -> `PsfResult`
+  (#49), `compute_wavefront_vs_field` -> `WavefrontVsFieldResult` (#47). Grids: `pupil_grid`,
+  refined to `FINE_PUPIL_SAMPLES` where too steep. GUI `g.wavefront_panels`; report
+  `r.wavefront_figures`.
+
 ## Selected fld vs all flds
 Spot, SV and detector: every fld. Through-focus, MTF, ray fan, field curvature, f-number,
 autofocus: the selected fld (`OS.selected_field`). Footprint and RMS against angle: the
@@ -69,6 +76,9 @@ selected fld is swept; the footprint shows every fld too.
    (report3d.md). `DesignTools`/`Bench` access (scripting.md).
 
 ## Rules and pitfalls
+- `c.wavefront` uses its own rays, so offsets, a filled stop and vignetting count (OL's MTF and
+  wavefront ignore them, #10). Only OL's `opd` is OL's: wrong for paraxial lenses off axis
+  (see `optiland_fix.md`). Checked against OL on axis, theory, and SMOD4.5 on axis.
 - Ask `absorption_range_nm` before a glass's `k`: Optiland has no data for CaF2 and MgF2.
 - Optiland gives SF5 the data of N-SF5 (also SF10, BK7, FD10): results say so in their notes.
 - After the last surface rays are straight lines: move them to another plane with
@@ -160,3 +170,12 @@ stop, else first lens). None for a collimated output or a diverging beam. Rob ag
 W: dropped: the solid angle of one fld's rays at the IP (Rimmer), right only where the plane is
 in focus; ACT508-200-A rose to 104% at 20 deg, energy gives 76%. Both give cos^4 for a thin lens.
 N: Rob: these analyses are to be checked against Zemax (not yet done).
+
+### 261129 Wavefront, PSF and Strehl from RaCr's own rays (#47, #49)
+D: phases at the chief ray's point on the IP from RaCr's launched rays and OL's `opd`; PSF by
+the Debye sum over the rays (uniform amplitude); Strehl its peak; RMS with piston and tilt
+removed, on the current IP. None where the IP is far from a focus or the output collimated.
+Rob agreed. OL's wavefront and FFT PSF rejected: they ignore offsets (#10) and a filled stop.
+W: checked: first dark ring at 0.61 wl/NA, defocus RMS, Marechal, OL on axis (within 7% in
+RMS). SMOD4.5 against Zemax: on axis RMS 0.013/0.033/0.100 waves vs 0.009/0.027/0.072 (850,
+940, 1100 nm); off axis wrong from OL's ideal lens (#1248), which results say.

@@ -139,6 +139,7 @@ from raycrafter.gui.sweep_panels import (
 from raycrafter.gui.teaching_overlays import GROUP_NAMES
 from raycrafter.gui.tool_actions import ToolActions
 from raycrafter.gui.tool_palette import Tool, ToolPalette
+from raycrafter.gui.wavefront_panels import PsfPanel, WavefrontVsFieldPanel
 
 if TYPE_CHECKING:
     from raycrafter.gui.view_3d import View3DWindow
@@ -230,6 +231,8 @@ class MainWindow(QMainWindow):
         self.footprint_panel = FootprintPanel()
         self.rms_vs_field_panel = RmsVsFieldPanel()
         self.vignetting_panel = VignettingPanel()
+        self.psf_panel = PsfPanel()
+        self.wavefront_panel = WavefrontVsFieldPanel()
         self.back_aperture_panel = BackAperturePanel()
 
         # The slower plots fade while a drag leaves them out of date. The effect is switched
@@ -241,6 +244,8 @@ class MainWindow(QMainWindow):
             self.footprint_panel,
             self.rms_vs_field_panel,
             self.vignetting_panel,
+            self.psf_panel.plot_widget,
+            self.wavefront_panel.plot_widget,
             self.field_curvature_panel,
             *self.distortion_panel.plots,
             *self.back_aperture_panel.plots,
@@ -260,6 +265,7 @@ class MainWindow(QMainWindow):
                 ("Through-focus", self.through_focus_panel),
                 ("Focus rays", self.focal_rays_panel),
                 ("Detector", self.detector_panel),
+                ("PSF", self.psf_panel),
             ]
         )
         self.mtf_tabs = make_tabs(
@@ -276,6 +282,7 @@ class MainWindow(QMainWindow):
                 ("Field curvature", self.field_curvature_panel),
                 ("Distortion", self.distortion_panel),
                 ("Back aperture", self.back_aperture_panel),
+                ("Strehl/field", self.wavefront_panel),
             ]
         )
 
@@ -981,9 +988,10 @@ class MainWindow(QMainWindow):
             overlays.clear()
 
     def update_focus_tab(self) -> None:
-        """Compute the rays through focus, if their tab is showing."""
-        if self.spot_tabs.currentWidget() is self.focal_rays_panel:
-            self.focal_rays_panel.refresh(self.model)
+        """Compute the rays through focus or the PSF, if either tab is showing."""
+        shown = self.spot_tabs.currentWidget()
+        if shown is self.focal_rays_panel or shown is self.psf_panel:
+            shown.refresh(self.model)
 
     def select_field(self, field_index: int) -> None:
         """Make a field the selected one, as the field panel does."""
@@ -1016,8 +1024,8 @@ class MainWindow(QMainWindow):
             self.update_field_tab()  # it was not kept up to date while hidden
 
     def update_field_tab(self) -> None:
-        """Compute whichever of field curvature, distortion and the back aperture is showing,
-        as for the MTF.
+        """Compute whichever of field curvature, distortion, the back aperture and the Strehl
+        ratio is showing, as for the MTF.
 
         Nothing is computed while a tool's panel covers them (see ``show_in_bottom_right``).
         """
@@ -1035,5 +1043,7 @@ class MainWindow(QMainWindow):
                 self.model.compute_distortion(panel.reference, panel.mapping),
                 distortion_current_value(state),
             )
+        elif self.field_tabs.currentWidget() is self.wavefront_panel:
+            self.wavefront_panel.refresh(self.model)
         else:
             self.back_aperture_panel.refresh(self.model)

@@ -42,6 +42,8 @@ entry to "Retired".
 - **Upstream status:** open, issue
   [#1248](https://github.com/optiland/optiland/issues/1248). The finite-object case is drafted
   as a comment on it (Rob to post).
+- **Seen in RaCr's own wavefront** (`c.wavefront`, 261129): SMOD4.5 (ideal objective) matches
+  Zemax roughly on axis and is wrong off axis (about 1.3 waves per degree); results say so.
 - **Remove when:** a release fixes it; add a physics check against a known value.
 
 

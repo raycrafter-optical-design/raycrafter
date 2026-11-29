@@ -75,6 +75,7 @@ from raycrafter.core.state import OpticalState, PlacedAperture, PlacedLens
 from raycrafter.core.stop import stop_index
 from raycrafter.core.transmission import compute_transmission_spectrum
 from raycrafter.core.vignetting import VignettingResult, compute_vignetting
+from raycrafter.core.wavefront import compute_psf, compute_wavefront_vs_field
 
 # Keep text as text in the SVG, so the page's own font is used and stays crisp.
 rcParams["svg.fonttype"] = "none"
@@ -854,6 +855,8 @@ PLOT_KINDS = (
     "footprint",
     "rms_vs_field",
     "vignetting",
+    "psf",
+    "wavefront_vs_field",
     "back_aperture",
     "pupil_walk",
     "focal_rays",
@@ -907,6 +910,12 @@ def draw_named_plot(state: OpticalState, kind: str) -> Figure:
         return draw_rms_vs_field(compute_rms_vs_field(state))
     if kind == "vignetting":
         return draw_vignetting(compute_vignetting(state))
+    if kind in ("psf", "wavefront_vs_field"):
+        from raycrafter.report import wavefront_figures  # here: it imports this module
+
+        if kind == "psf":
+            return wavefront_figures.draw_psf(compute_psf(state))
+        return wavefront_figures.draw_wavefront_vs_field(compute_wavefront_vs_field(state))
     if kind == "teaching":
         return draw_ray_diagram(state, analysis.trace_fast(state), compute_annotations(state))
     if kind == "focal_rays":

@@ -44,6 +44,8 @@ def show_plots(window: MainWindow, kinds: tuple[str, ...]) -> None:
         "footprint": window.footprint_panel,
         "rms_vs_field": window.rms_vs_field_panel,
         "vignetting": window.vignetting_panel,
+        "psf": window.psf_panel,
+        "wavefront_vs_field": window.wavefront_panel,
         "field_curvature": window.field_curvature_panel,
         "grid_distortion": window.distortion_panel,
         "distortion": window.distortion_panel,

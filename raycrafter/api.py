@@ -100,6 +100,7 @@ from raycrafter.plane_methods import PlaneMethods
 from raycrafter.report import build_report_html, figures
 from raycrafter.stop_methods import StopMethods
 from raycrafter.sweep_methods import SweepMethods
+from raycrafter.wavefront_methods import WavefrontMethods
 
 PLOT_KINDS = figures.PLOT_KINDS
 
@@ -251,6 +252,7 @@ class Bench(
     PlaneMethods,
     StopMethods,
     SweepMethods,
+    WavefrontMethods,
 ):
     """A lens bench: a row of lenses on an optical axis, beams of light and an image plane.
 
@@ -261,7 +263,8 @@ class Bench(
     ``raycrafter.assembly_methods``; the gaps, and the source plane where the beams are
     defined, in ``raycrafter.gap_methods``; editing the fields in ``raycrafter.field_methods``;
     footprints, the back aperture and spot size across the field in ``raycrafter.sweep_methods``; transmission and pulse
-    dispersion in ``raycrafter.glass_methods``.
+    dispersion in ``raycrafter.glass_methods``; the PSF and Strehl ratio in
+    ``raycrafter.wavefront_methods``.
 
     Parameters
     ----------

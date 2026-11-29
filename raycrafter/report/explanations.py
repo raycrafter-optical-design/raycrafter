@@ -6,6 +6,30 @@ and so the GUI can reuse it later.
 """
 
 EXPLANATIONS = {
+    "psf": (
+        "Point spread function (PSF)",
+        [
+            "The image of a single point of light, with diffraction: what the system makes of a "
+            "star. A perfect system gives the <b>Airy pattern</b>, a bright disc with faint rings; "
+            "the dashed circle is the radius of its first dark ring.",
+            "The <b>Strehl ratio</b> is the brightness of the peak compared with that of a "
+            "perfect system of the same aperture: 1 is perfect, and 0.8 or more counts as "
+            "<b>diffraction limited</b>. The <b>RMS wavefront error</b> is how far the wavefront "
+            "is from a sphere, in waves.",
+            "Both are for the current image plane: defocus lowers them.",
+        ],
+    ),
+    "wavefront_vs_field": (
+        "Strehl ratio and wavefront error against field angle",
+        [
+            "How close to perfect the image is across the field of view, for each wavelength. "
+            "Above the dashed line at a <b>Strehl ratio of 0.8</b> the image is diffraction "
+            "limited; below, aberrations show.",
+            "The <b>RMS wavefront error</b> says the same in waves (about 0.075 at the limit) and "
+            "still means something where the Strehl ratio is tiny. A hollow marker means part "
+            "of the light is cut off at that angle.",
+        ],
+    ),
     "vignetting": (
         "Vignetting and relative illumination",
         [
