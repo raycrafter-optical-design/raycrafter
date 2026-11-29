@@ -25,8 +25,8 @@ report_3d, window, apertures, detector, drop_downs, stop, key_planes). A new GUI
   (`on_element_dragged`); ghost placement (`start_placement`, `move_ghost`); clicks and hover
   (`on_scene_clicked`, `on_hover`); `is_dragging`. Edits OM directly while dragging, then emits
   `changed`. HOT.
-- `lens_shapes`: shapes of lenses and apertures (`shape_for`), drag handle
-  (`ElementGraphics`); `Placement` ghost.
+- `lens_shapes`: shapes of lenses and apertures (`shape_for`), drag handle and the
+  selected element's glow (`ElementGraphics`); `Placement` ghost.
 - `tag_labels`: the SV's rounded tags: element name tag, and plane captions (source, object,
   image) that stop at the plot edge (`PlaneLabel`).
 - `detector_graphics`: the detector on the SV (`SideDetector`: bar, hover, select,
