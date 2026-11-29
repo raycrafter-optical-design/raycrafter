@@ -774,11 +774,11 @@ def stop_clipped_by(state: OpticalState) -> StopClipper | None:
             # was blocked earlier, is not counted.
             lost = (intensity[surface] <= 0) & (intensity[surface - 1] > 0)
             if lost.any():
-                return _clipper(state, optic, item, surface, lost)
+                return clipper_of(state, optic, item, surface, lost)
     return None
 
 
-def _clipper(
+def clipper_of(
     state: OpticalState, optic: Optic, item: AnyElement, surface: int, lost: np.ndarray
 ) -> StopClipper:
     """Who blocked the rays ``lost`` at ``surface``, which belongs to ``item``: an element,

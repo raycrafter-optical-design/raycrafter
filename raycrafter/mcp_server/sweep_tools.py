@@ -11,10 +11,10 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
-from raycrafter.core import field_sweep
+from raycrafter.core import field_sweep, vignetting
 from raycrafter.core.analysis import SpotResult
 from raycrafter.core.model import OpticalModel
-from raycrafter.core.plot_geometry import unaimable_sweep_text
+from raycrafter.core.plot_geometry import unaimable_sweep_text, vignetting_notes
 
 
 def _rounded(values, digits: int = 5) -> list[float | None]:
@@ -155,6 +155,40 @@ class SweepTools:
             "note": result.unavailable_reason
             or unaimable_sweep_text(result.unaimable_angles_deg)
             or "null means the light was blocked.",
+        }
+
+    def get_vignetting(
+        self,
+        max_angle_deg: float | None = None,
+        points: int = vignetting.VIGNETTING_POINTS,
+    ) -> dict:
+        """The share of the light transmitted, and the relative illumination, against field
+        angle.
+
+        The selected field is swung from 0 to max_angle_deg (as for get_footprint).
+        transmitted_percent is the share of its light that reaches the image plane, and
+        blockers say what stops the rest. relative_illumination_percent is how bright the
+        image of an evenly bright scene is compared with on the axis, with the aperture
+        filled (null where there is none: see notes). Glass and surface losses are not
+        included (get_transmission).
+        """
+        result = self.model.compute_vignetting(max_angle_deg, points)
+        return {
+            "field_index": result.field_index,
+            "angle_deg": _rounded(result.angles_deg, 4),
+            "transmitted_percent": _rounded(100.0 * result.transmitted, 2),
+            "relative_illumination_percent": _rounded(100.0 * result.relative_illumination, 2),
+            "blockers": [
+                {
+                    "name": blocker.name,
+                    "element_index": blocker.element_index,
+                    "mount_index": blocker.mount_index,
+                    "lost_percent": _rounded(100.0 * blocker.fraction, 2),
+                }
+                for blocker in result.blockers
+            ],
+            "notes": vignetting_notes(result),
+            "note": result.unavailable_reason,
         }
 
     def get_rms_vs_field(

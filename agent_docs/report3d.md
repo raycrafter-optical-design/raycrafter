@@ -19,6 +19,7 @@ integration `test_report.py`; gui `test_report_3d`.
   scripts and agents).
 - `r.glass_figures` (`draw_transmission`, `draw_dispersion`), `r.glass_report` (`glass_chips`,
   `glass_cards`: the tiles and the two cards with their tables, only with real glass).
+- `r.wavefront_figures`: `draw_psf`, `draw_wavefront_vs_field`.
 - `r.html_report`: one self-contained page (`build_report_html`, `build_report_from_data` from
   `state_to_dict` data). `r.explanations`: `EXPLANATIONS`, the "?" text per plot.
 - `r.live_report` (`LiveReport`: keeps one report current) -> `r.report_process` (builds reports

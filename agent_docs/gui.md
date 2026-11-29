@@ -53,6 +53,8 @@ mounts). A new GUI test goes in its area's file.
 - `glass_readout`: `GlassReadout`, the button at the right of the status bar (transmission and
   GDD of the selected fld; slow path only; hidden with no real glass). `glass_dialog`:
   `GlassDialog`, per lens, with the input pulse duration (#87, #88).
+- `wavefront_panels`: `PsfPanel` (bottom-left "PSF" tab, linear/log) and
+  `WavefrontVsFieldPanel` (bottom-right "Strehl/field" tab) (#47, #49).
 - `design_bar`: `DesignBar` in the context bar: named designs' drop-down, +, Update, ⋯, Compare;
   Option/Alt+arrows step through the designs (`choose_neighbour`; shortcuts in MW)
   (built in a separate `ReportProcess` from a thread, served by `r.page_server`; the button

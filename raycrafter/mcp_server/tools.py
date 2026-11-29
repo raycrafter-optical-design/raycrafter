@@ -41,6 +41,7 @@ from raycrafter.mcp_server.named_design_tools import NamedDesignTools
 from raycrafter.mcp_server.plane_tools import PlaneTools
 from raycrafter.mcp_server.stop_tools import StopTools, stop_properties
 from raycrafter.mcp_server.sweep_tools import SweepTools
+from raycrafter.mcp_server.wavefront_tools import WavefrontTools
 from raycrafter.palette import is_hex_colour
 from raycrafter.report import figures
 
@@ -68,6 +69,9 @@ READ_ONLY_TOOL_NAMES = [
     "get_teaching_overlays",
     "get_footprint",
     "get_rms_vs_field",
+    "get_vignetting",
+    "get_psf",
+    "get_wavefront_vs_field",
     "get_back_aperture",
     "get_plot",
     "list_user_parts",
@@ -193,6 +197,7 @@ class DesignTools(
     PlaneTools,
     StopTools,
     SweepTools,
+    WavefrontTools,
 ):
     """What an agent can ask of one ``OpticalModel``.
 

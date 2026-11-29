@@ -1,5 +1,5 @@
-"""The plots of the whole field of view: footprint, RMS spot against field angle, and the
-back aperture.
+"""The plots of the whole field of view: footprint, RMS spot and vignetting against field
+angle, and the back aperture.
 
 Each panel's ``refresh`` computes its analysis (``raycrafter.core.field_sweep``) on the
 model and draws it. These analyses trace many fields, so the main window calls ``refresh``
@@ -37,8 +37,12 @@ from raycrafter.core.plot_geometry import (
     grid_polylines,
     largest_magnitude,
     unaimable_sweep_text,
+    vignetting_curves,
+    vignetting_notes,
+    vignetting_text,
 )
 from raycrafter.core.state import Detector
+from raycrafter.core.vignetting import VignettingResult
 from raycrafter.gui.style import style_plot
 
 NO_BACK_APERTURE_TITLE = "Right-click a lens or aperture: Back aperture"
@@ -176,6 +180,51 @@ class RmsVsFieldPanel(pg.PlotWidget):
         plot.setYRange(0, (largest_magnitude(rms_um, airy_um) or 1.0) * 1.35, padding=0)
         plot.setTitle(f"RMS spot radius, {field_name(result.field_index)} swung", size="10pt")
         self.setToolTip(unaimable_sweep_text(result.unaimable_angles_deg))
+
+
+class VignettingPanel(pg.PlotWidget):
+    """The share of the light transmitted and the relative illumination against field angle,
+    with what is lost at each rim or mount. Hover for the numbers' assumptions."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        style_plot(self, "field angle (deg)", "percent")
+        plot = self.getPlotItem()
+        for axis_name in ("bottom", "left"):
+            plot.getAxis(axis_name).enableAutoSIPrefix(False)
+        self.legend = plot.addLegend(offset=(10, -10))  # bottom left, under the curves' start
+
+    def refresh(self, model: OpticalModel) -> None:
+        """Sweep the selected field of the model's design and draw the curves."""
+        self.show_result(model.compute_vignetting())
+
+    def show_result(self, result: VignettingResult) -> None:
+        """Draw the curves; with nothing to sweep, the title says why."""
+        plot = self.getPlotItem()
+        plot.clear()
+        self.legend.clear()
+        if result.unavailable_reason:
+            plot.setTitle(result.unavailable_reason, size="10pt")
+            self.setToolTip("")
+            return
+        curves = vignetting_curves(result)
+        for name, values, colour, dashed in curves:
+            style = Qt.PenStyle.DashLine if dashed else Qt.PenStyle.SolidLine
+            width = 1.0 if name.startswith("lost") else 2.0
+            plot.plot(
+                result.angles_deg,
+                values,
+                pen=pg.mkPen(colour, width=width, style=style),
+                name=name,
+                connect="finite",
+            )
+        plot.setXRange(0, result.angles_deg[-1], padding=0.02)
+        top = largest_magnitude(*[values for _n, values, _c, _d in curves], floor=100.0)
+        plot.setYRange(0, 1.05 * top, padding=0.02)
+        plot.setTitle(
+            f"Light across the field, {field_name(result.field_index)} swung", size="10pt"
+        )
+        self.setToolTip("\n".join([vignetting_text(result), *vignetting_notes(result)]))
 
 
 class BackAperturePanel(QWidget):

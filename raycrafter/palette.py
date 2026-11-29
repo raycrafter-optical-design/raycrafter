@@ -62,6 +62,10 @@ SOURCE = "#a2611a"  # brown-orange: the source plane, where the beams are define
 TANGENTIAL = "#3f6f96"  # also the through-focus curve
 SAGITTAL = "#c4611f"
 AIRY = "#8f7d65"  # Airy disk, Airy radius and diffraction limit
+TRANSMITTED = "#3f6f96"  # the share of the light transmitted, against field angle
+ILLUMINATION = "#c4611f"  # relative illumination, against field angle
+# Thin curves of the light lost at each rim or mount, in the order the light meets them.
+LOSS_COLOURS = ["#753a6e", "#2a6e70", "#a2611a", "#a8365a", "#5c4033", "#5a4b39"]
 FAINT = "#d6c39c"  # zero lines of the sweep plots, and slider grooves
 ZERO_LINE = "#e0d0ac"  # the cross through the middle of the spot diagram
 AXIS_LINE = "#b09c7c"  # dashed optical axis in the side view

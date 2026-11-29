@@ -6,6 +6,44 @@ and so the GUI can reuse it later.
 """
 
 EXPLANATIONS = {
+    "psf": (
+        "Point spread function (PSF)",
+        [
+            "The image of a single point of light, with diffraction: what the system makes of a "
+            "star. A perfect system gives the <b>Airy pattern</b>, a bright disc with faint rings; "
+            "the dashed circle is the radius of its first dark ring.",
+            "The <b>Strehl ratio</b> is the brightness of the peak compared with that of a "
+            "perfect system of the same aperture: 1 is perfect, and 0.8 or more counts as "
+            "<b>diffraction limited</b>. The <b>RMS wavefront error</b> is how far the wavefront "
+            "is from a sphere, in waves.",
+            "Both are for the current image plane: defocus lowers them.",
+        ],
+    ),
+    "wavefront_vs_field": (
+        "Strehl ratio and wavefront error against field angle",
+        [
+            "How close to perfect the image is across the field of view, for each wavelength. "
+            "Above the dashed line at a <b>Strehl ratio of 0.8</b> the image is diffraction "
+            "limited; below, aberrations show.",
+            "The <b>RMS wavefront error</b> says the same in waves (about 0.075 at the limit) and "
+            "still means something where the Strehl ratio is tiny. A hollow marker means part "
+            "of the light is cut off at that angle.",
+        ],
+    ),
+    "vignetting": (
+        "Vignetting and relative illumination",
+        [
+            "<b>Transmitted</b> is the share of the selected field's light that reaches the image "
+            "plane at each field angle. The thin curves show which lens rim, aperture or mount "
+            "stops the rest.",
+            "<b>Relative illumination</b> is how bright the image of an evenly bright scene is "
+            "there, compared with on the axis, with the aperture filled. It falls off even with "
+            "nothing cut off: for a thin lens as cos⁴ of the angle. Distortion and the focus "
+            "of the image plane change it, and it can rise above 100%.",
+            "Losses in the glass and at surfaces are not included (see Transmission). There is "
+            "no relative illumination for a collimated output, which forms no image.",
+        ],
+    ),
     "transmission": (
         "Transmission",
         [

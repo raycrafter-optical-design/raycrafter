@@ -25,6 +25,11 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from raycrafter.core import field_sweep
+from raycrafter.core.vignetting import (
+    VIGNETTING_POINTS,
+    VignettingResult,
+    compute_vignetting,
+)
 
 if TYPE_CHECKING:
     from raycrafter.core.state import OpticalState
@@ -128,6 +133,50 @@ class SweepMethods:
         [0.0, 2.5, 5.0]
         """
         return field_sweep.compute_rms_vs_field(self._state(field_index), max_angle_deg, points)
+
+    def vignetting(
+        self,
+        field_index: int | None = None,
+        max_angle_deg: float | None = None,
+        points: int = VIGNETTING_POINTS,
+    ) -> VignettingResult:
+        """The share of the light transmitted and the relative illumination for angles from 0
+        to ``max_angle_deg``.
+
+        One field (default: selected) is swung as for ``footprint``. The result has
+        ``angles_deg``, ``transmitted`` (the share of the light launched that reaches the
+        image plane), ``blockers`` (each element or mount that stops light: ``name``,
+        ``element_index``, ``mount_index`` and the ``fraction`` it stops at each angle;
+        ``blocked_at(i)`` lists them for one angle) and ``relative_illumination`` (how bright
+        the image of an evenly bright scene is, compared with on the axis, with the aperture
+        filled; NaN where there is none, see ``illumination_note``). The stop it fills is the
+        one chosen, else the front of the first lens (``stop_name``, ``stop_chosen``). Losses
+        in the glass are not included (see ``transmission``).
+
+        Parameters
+        ----------
+        field_index : int, optional
+            The field that is swung.
+        max_angle_deg : float, optional
+            As for ``footprint``.
+        points : int
+            Angles from 0 to the largest.
+
+        Raises
+        ------
+        ValueError
+            As ``footprint``.
+
+        Example
+        -------
+        >>> bench = Bench(empty=True)  # a thin lens that is the stop: the cos^4 law
+        >>> _ = bench.add_paraxial_lens(50, 100, diameter_mm=1)
+        >>> bench.set_image_z(150)
+        >>> result = bench.vignetting(max_angle_deg=20, points=3)
+        >>> [round(float(value), 2) for value in result.relative_illumination]
+        [1.0, 0.94, 0.78]
+        """
+        return compute_vignetting(self._state(field_index), max_angle_deg, points)
 
     def set_back_aperture(self, element_index: int | None) -> None:
         """Mark the lens or aperture the beams are looked at on, or none (None).

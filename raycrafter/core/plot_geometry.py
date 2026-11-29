@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import numpy as np
 
+from raycrafter import palette
 from raycrafter.core.analysis import FNumberResult, RayPaths, SpotResult, StopClipper, airy_radius
 from raycrafter.core.collimation import CollimationResult
 from raycrafter.core.distortion import DistortionResult
@@ -28,6 +29,8 @@ from raycrafter.core.state import (
     PlacedAperture,
     PlacedLens,
 )
+from raycrafter.core.vignetting import VignettingResult
+from raycrafter.core.wavefront import PsfResult
 
 DEFAULT_AXIS_Z_RANGE = (AXIS_START_Z, 450.0)  # mm of optical axis shown for a design that fits
 DEFAULT_AXIS_Y_RANGE = (-32.0, 32.0)  # mm either side of the axis shown for a design that fits
@@ -37,6 +40,7 @@ AXIS_Y_ROOM_FRACTION = 0.15  # space above the tallest lens, as a fraction of it
 APERTURE_MIN_BLADE_MM = 5.0  # an aperture's blades are drawn at least this long
 APERTURE_BLADE_FRACTION = 0.25  # ... or this fraction of the opening's radius
 MIN_SPOT_HALF_WIDTH_UM = 5.0  # the spot plot never zooms in beyond +/-5 um
+PSF_LOG_DECADES = 4.0  # how far below its peak the logarithmic PSF picture reaches
 # The distortion curve never zooms in beyond this, so a perfect system shows a line on zero
 # rather than numerical noise.
 MIN_DISTORTION_LIMIT_PERCENT = 0.1
@@ -579,3 +583,77 @@ def percent_text(fraction: float) -> str:
 def gdd_text(gdd_fs2: float) -> str:
     """A group delay dispersion as readouts show it, e.g. "3,350 fs²"; "-" if there is none."""
     return "-" if not np.isfinite(gdd_fs2) else f"{gdd_fs2:,.0f} fs²"
+
+
+def vignetting_curves(result: VignettingResult) -> list[tuple[str, np.ndarray, str, bool]]:
+    """The curves of the vignetting plot, against ``result.angles_deg``: (name, values in
+    percent, colour, dashed). The share transmitted, the relative illumination if there is
+    one, then the share lost at each thing that stops light."""
+    curves = [("transmitted", 100.0 * result.transmitted, palette.TRANSMITTED, False)]
+    if np.isfinite(result.relative_illumination).any():
+        curves.append(
+            (
+                "relative illumination",
+                100.0 * result.relative_illumination,
+                palette.ILLUMINATION,
+                True,
+            )
+        )
+    for number, blocker in enumerate(result.blockers):
+        colour = palette.LOSS_COLOURS[number % len(palette.LOSS_COLOURS)]
+        curves.append((f"lost: {blocker.name}", 100.0 * blocker.fraction, colour, False))
+    return curves
+
+
+def vignetting_text(result: VignettingResult) -> str:
+    """What happens at the largest angle, in a line: e.g. "At 10 deg: 41% transmitted,
+    59% lost at LA1708 (element 1)"."""
+    if result.unavailable_reason:
+        return result.unavailable_reason
+    parts = [f"{percent_text(result.transmitted[-1])} transmitted"]
+    parts += [f"{percent_text(share)} lost at {name}" for name, share in result.blocked_at(-1)]
+    illumination = result.relative_illumination[-1]
+    if np.isfinite(illumination):
+        parts.append(f"relative illumination {percent_text(illumination)}")
+    return f"At {result.angles_deg[-1]:.4g} deg: " + ", ".join(parts)
+
+
+def vignetting_notes(result: VignettingResult) -> list[str]:
+    """What the vignetting plot's numbers assume or lack."""
+    notes = []
+    if np.isfinite(result.relative_illumination).any():
+        stop = f"{result.stop_name} as the stop"
+        if not result.stop_chosen:
+            stop += " (no stop is chosen, so the first lens stands in)"
+        notes.append(f"Relative illumination: an evenly bright scene, with {stop}")
+    if result.illumination_note:
+        notes.append(result.illumination_note)
+    warning = unaimable_sweep_text(result.unaimable_angles_deg)
+    if warning:
+        notes.append(warning)
+    return notes
+
+
+def strehl_text(strehl: float) -> str:
+    """A Strehl ratio as readouts show it; "-" where there is none."""
+    return f"{strehl:.3f}" if np.isfinite(strehl) else "-"
+
+
+def psf_text(result: PsfResult) -> str:
+    """The PSF's numbers in a line, e.g. "Strehl 0.912   RMS wavefront 0.048 waves"."""
+    if result.unavailable_reason:
+        return result.unavailable_reason
+    return (
+        f"Strehl {strehl_text(result.strehl)}   RMS wavefront "
+        f"{result.rms_wavefront_waves:.3f} waves   Airy radius {result.airy_radius_um:.2f} um"
+    )
+
+
+def psf_levels(intensity: np.ndarray, logarithmic: bool) -> tuple[np.ndarray, float, float]:
+    """The PSF as it is shown: the values, and those drawn darkest and brightest. Linear, from
+    0 to the brightest point; or the base-10 logarithm relative to it, over PSF_LOG_DECADES."""
+    peak = float(intensity.max(initial=0.0)) or 1.0
+    if not logarithmic:
+        return intensity, 0.0, peak
+    floor = 10.0**-PSF_LOG_DECADES
+    return np.log10(np.maximum(intensity / peak, floor)), -PSF_LOG_DECADES, 0.0

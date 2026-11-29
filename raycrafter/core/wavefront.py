@@ -1,0 +1,439 @@
+"""The wavefront, the point spread function (PSF, #49) and the Strehl ratio (#47) of a field.
+
+All come from RayCrafter's own rays (``ray_launch``), so a beam's offset, a filled stop and
+vignetting are honoured. A grid of rays across the pupil is traced, and for each ray the
+optical path is carried to one point P, where the chief ray meets the image plane: the phase
+there of the plane wave travelling along the ray,
+
+    phase = path at the start + path through the system + (P - Q) . d,
+
+with Q the ray's point on the image plane and d its direction (in air). "Path at the start"
+brings the rays onto one wavefront as they are launched: nothing for an object point, the
+distance along the beam for a collimated beam, and the distance to the common point for a
+converging or diverging one.
+
+- The **wavefront error** is what is left of the phases after taking away their mean and
+  tilt: a tilt only moves the image sideways. Defocus stays, so it is that of the current
+  image plane. Its RMS is given in waves.
+- The **PSF** is the intensity of the sum of those plane waves around P (the Debye integral
+  over the pupil), every ray with the same strength. It is 1 at the centre for a perfect
+  wavefront, so its peak is the **Strehl ratio**; DIFFRACTION_LIMIT_STREHL (0.8) or more
+  counts as diffraction limited.
+
+These need an image: for a collimated output, or an image plane far from any focus, there is
+none to give. With aberrations too large for the grid to follow, the rays are traced more
+finely, and if that is still not enough no Strehl ratio is given (it is far below the limit).
+Optiland gives ideal (paraxial) lenses the wrong optical path, except on the axis with
+parallel light on one side of the lens
+(https://github.com/optiland/optiland/issues/1248), and the results say so.
+
+It has no Qt code.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field, replace
+
+import numpy as np
+
+from raycrafter.core.analysis import transmitted
+from raycrafter.core.field_sweep import checked_max_angle, why_no_sweep
+from raycrafter.core.fields import swung_to_angle
+from raycrafter.core.optic_builder import build_optic
+from raycrafter.core.ray_launch import join_rays, launch_fields_reporting, trace_rays
+from raycrafter.core.state import AnyField, BeamField, OpticalState
+
+DIFFRACTION_LIMIT_STREHL = 0.8
+PSF_PUPIL_SAMPLES = 65  # rays across the pupil for the PSF
+SWEEP_PUPIL_SAMPLES = 33  # ... and for the sweep over field angle ...
+FINE_PUPIL_SAMPLES = 129  # ... or this many where the wavefront is too steep for those
+PSF_PIXELS = 128  # along each side of the PSF picture
+PSF_HALF_WIDTH_AIRY = 5.0  # the picture reaches at least this many Airy radii from its centre
+PSF_SPOT_MARGIN = 2.5  # ... and this many RMS radii of the geometric spot
+WAVEFRONT_POINTS = 11  # field angles from 0 to the largest
+# There is an image only where the rays have narrowed to less than this much of what leaves
+# the last element.
+FOCUS_SHRINK = 0.5
+# The most the phase may change between neighbouring rays (waves) for their sum to be right.
+LARGEST_PHASE_STEP_WAVES = 0.5
+NO_IMAGE_REASON = (
+    "No diffraction image: the image plane is far from any focus, or the output is collimated"
+)
+PARAXIAL_NOTE = (
+    "The wavefront is not to be trusted with ideal (paraxial) lenses, except on the axis "
+    "with parallel light on one side of each (Optiland issue 1248)"
+)
+
+
+@dataclass
+class PupilWave:
+    """The plane waves arriving from one field's pupil, at the point P on the image plane."""
+
+    wavelength_nm: float
+    chief_point_mm: tuple[float, float] = (float("nan"), float("nan"))  # P: x, y
+    # One value for each ray that gets through:
+    phase_mm: np.ndarray = field(default_factory=lambda: np.empty(0))  # optical path at P
+    cosine_l: np.ndarray = field(default_factory=lambda: np.empty(0))
+    cosine_m: np.ndarray = field(default_factory=lambda: np.empty(0))
+    # Its place in the grid across the pupil.
+    row: np.ndarray = field(default_factory=lambda: np.empty(0, dtype=int))
+    column: np.ndarray = field(default_factory=lambda: np.empty(0, dtype=int))
+    fraction_through: float = 0.0  # of the rays launched
+    spot_rms_mm: float = float("nan")  # of the rays on the image plane (geometric)
+    focus_ratio: float = float("nan")  # their spread there over that leaving the last element
+    unavailable_reason: str = ""
+
+    @property
+    def wavelength_mm(self) -> float:
+        """The wavelength in mm."""
+        return self.wavelength_nm * 1e-6
+
+    def _tilt_fit(self) -> tuple[np.ndarray, np.ndarray]:
+        """The least-squares plane (piston and tilt in L, M) through the phases, and what is
+        left."""
+        basis = np.column_stack([np.ones_like(self.cosine_l), self.cosine_l, self.cosine_m])
+        coefficients = np.linalg.lstsq(basis, self.phase_mm, rcond=None)[0]
+        return coefficients, self.phase_mm - basis @ coefficients
+
+    @property
+    def error_waves(self) -> np.ndarray:
+        """Each ray's wavefront error in waves, with the mean and tilt taken away."""
+        return self._tilt_fit()[1] / self.wavelength_mm
+
+    @property
+    def rms_waves(self) -> float:
+        """The RMS wavefront error in waves; NaN with no light."""
+        return float(np.sqrt(np.mean(self.error_waves**2))) if self.phase_mm.size else np.nan
+
+    @property
+    def numerical_aperture(self) -> float:
+        """Half the widest spread of the rays' direction cosines."""
+        if not self.phase_mm.size:
+            return 0.0
+        return 0.5 * float(max(np.ptp(self.cosine_l), np.ptp(self.cosine_m)))
+
+    @property
+    def airy_radius_mm(self) -> float:
+        """0.61 wavelength / NA; NaN for parallel rays."""
+        na = self.numerical_aperture
+        return 0.61 * self.wavelength_mm / na if na > 0.0 else float("nan")
+
+    def largest_phase_step_waves(self) -> float:
+        """The most the wavefront error changes between neighbouring rays of the grid."""
+        grid = np.full((self.row.max() + 1, self.column.max() + 1), np.nan)
+        grid[self.row, self.column] = self.error_waves
+        steps = np.concatenate([np.abs(np.diff(grid, axis=axis)).ravel() for axis in (0, 1)])
+        steps = steps[np.isfinite(steps)]
+        return float(steps.max(initial=0.0))
+
+    @property
+    def is_resolved(self) -> bool:
+        """True if the grid of rays is fine enough for the wavefront's slopes."""
+        return self.largest_phase_step_waves() <= LARGEST_PHASE_STEP_WAVES
+
+    def intensity(self, x_mm: np.ndarray, y_mm: np.ndarray) -> np.ndarray:
+        """The PSF at every pair of offsets from P, shape (y, x): 1 where all the waves add
+        in step."""
+        wave_number = 2.0 * np.pi / self.wavelength_mm
+        along_x = np.exp(1j * wave_number * np.outer(self.cosine_l, x_mm))  # rays x columns
+        along_y = np.exp(1j * wave_number * np.outer(self.cosine_m, y_mm))  # rays x rows
+        waves = np.exp(1j * wave_number * self.phase_mm) / self.phase_mm.size
+        amplitude = (along_y * waves[:, None]).T @ along_x
+        return np.abs(amplitude) ** 2
+
+    def strehl(self) -> tuple[float, tuple[float, float]]:
+        """The PSF's peak near the middle of the image, and where it is (offsets from P, mm).
+
+        The search starts where the tilt of the wavefront puts the image, and looks ever more
+        closely around the brightest place found.
+        """
+        coefficients = self._tilt_fit()[0]
+        x, y = -float(coefficients[1]), -float(coefficients[2])
+        half_width = self.airy_radius_mm
+        best = 0.0
+        for _closer in range(4):
+            offsets = np.linspace(-half_width, half_width, 11)
+            values = self.intensity(x + offsets, y + offsets)
+            row, column = np.unravel_index(np.argmax(values), values.shape)
+            x, y = x + offsets[column], y + offsets[row]
+            best = float(values[row, column])
+            half_width /= 4.0
+        return best, (float(x), float(y))
+
+
+@dataclass
+class PsfResult:
+    """The point spread function of one field on the image plane.
+
+    ``intensity`` has one row for each of ``y_um`` and one column for each of ``x_um``,
+    offsets from where the chief ray lands, and is 1 at the peak a perfect wavefront would
+    give. With nothing to give it is empty and ``unavailable_reason`` says why.
+    """
+
+    field_index: int
+    wavelength_nm: float
+    x_um: np.ndarray = field(default_factory=lambda: np.empty(0))
+    y_um: np.ndarray = field(default_factory=lambda: np.empty(0))
+    intensity: np.ndarray = field(default_factory=lambda: np.empty((0, 0)))
+    strehl: float = float("nan")  # NaN where the aberrations are too large to compute it
+    rms_wavefront_waves: float = float("nan")
+    airy_radius_um: float = float("nan")
+    peak_um: tuple[float, float] = (float("nan"), float("nan"))
+    fraction_through: float = float("nan")  # of the rays launched
+    notes: list[str] = field(default_factory=list)
+    unavailable_reason: str = ""
+
+
+@dataclass
+class WavefrontVsFieldResult:
+    """RMS wavefront error and Strehl ratio against field angle, for each wavelength.
+
+    The arrays have one row per wavelength and one column per angle. With nothing to give
+    they are empty and ``unavailable_reason`` says why.
+    """
+
+    field_index: int
+    angles_deg: np.ndarray
+    wavelengths_nm: list[float]
+    rms_waves: np.ndarray
+    strehl: np.ndarray  # NaN where the aberrations are too large to compute it
+    vignetted: np.ndarray  # True where some of the rays are cut off
+    notes: list[str] = field(default_factory=list)
+    unavailable_reason: str = ""
+
+
+def pupil_grid(samples_across: int) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """The points of a square grid that lie in the unit pupil: x, y, row and column."""
+    line = np.linspace(-1.0, 1.0, samples_across)
+    column, row = np.meshgrid(np.arange(samples_across), np.arange(samples_across))
+    x, y = line[column], line[row]
+    inside = x**2 + y**2 <= 1.0 + 1e-12
+    return x[inside], y[inside], row[inside], column[inside]
+
+
+def trace_wavefronts(
+    state: OpticalState, lights: list[AnyField], samples_across: int
+) -> list[PupilWave]:
+    """The pupil waves of several fields of one kind, traced together (see the module
+    docstring). They need not be fields of the bench."""
+    waves = [PupilWave(light.wavelength_nm) for light in lights]
+    if not state.lenses:
+        return [replace(wave, unavailable_reason="No lens on the bench") for wave in waves]
+    grid_x, grid_y, row, column = pupil_grid(samples_across)
+    # The chief ray (0, 0) goes first, then the grid.
+    pupil_x, pupil_y = np.append(0.0, grid_x), np.append(0.0, grid_y)
+    optic = build_optic(state)
+    launched, unaimable = launch_fields_reporting(state, lights, optic, pupil_x, pupil_y)
+    rays = join_rays(launched)
+    # Read before the trace moves the rays on.
+    start = np.column_stack([np.asarray(getattr(rays, name), dtype=float) for name in "xyz"])
+    heading = np.column_stack([np.asarray(getattr(rays, name), dtype=float) for name in "LMN"])
+    trace_rays(optic, rays)
+    arrived = transmitted(rays) & np.isfinite(np.asarray(rays.opd, dtype=float))
+    end = np.column_stack([np.asarray(getattr(rays, name), dtype=float) for name in "xyz"])
+    direction = np.column_stack([np.asarray(getattr(rays, name), dtype=float) for name in "LMN"])
+    path = np.asarray(rays.opd, dtype=float)
+    to_last_mm = state.last_back_z() - state.image_z
+
+    for number, light in enumerate(lights):
+        wave = waves[number]
+        own = slice(number * pupil_x.size, (number + 1) * pupil_x.size)
+        through = arrived[own][1:]
+        if number in unaimable:
+            wave.unavailable_reason = "The field cannot fill the stop"
+            continue
+        if through.sum() < 3:
+            wave.unavailable_reason = "No light gets through"
+            continue
+        positions, directions = end[own], direction[own]
+        point = positions[0] if arrived[own][0] else positions[1:][through].mean(axis=0)
+        phase = (
+            _path_at_start(light, start[own], heading[own])
+            + path[own]
+            + np.sum((point - positions) * directions, axis=1)
+        )
+        reference = phase[0] if arrived[own][0] else phase[1:][through].mean()
+        wave.chief_point_mm = (float(point[0]), float(point[1]))
+        wave.phase_mm = (phase[1:] - reference)[through]
+        wave.cosine_l = directions[1:, 0][through]
+        wave.cosine_m = directions[1:, 1][through]
+        wave.row, wave.column = row[through], column[through]
+        wave.fraction_through = float(through.mean())
+
+        on_image = positions[1:, :2][through]
+        slopes = directions[1:, :2][through] / directions[1:, 2:][through]
+        at_last = on_image + slopes * to_last_mm
+        wave.spot_rms_mm = _rms_spread(on_image)
+        wave.focus_ratio = wave.spot_rms_mm / max(_rms_spread(at_last), 1e-12)
+    return waves
+
+
+def _rms_spread(points: np.ndarray) -> float:
+    """The RMS distance of points (n x 2) from their middle."""
+    return float(np.sqrt(np.mean(np.sum((points - points.mean(axis=0)) ** 2, axis=1))))
+
+
+def _path_at_start(light: AnyField, start: np.ndarray, heading: np.ndarray) -> np.ndarray:
+    """Each ray's optical path (mm) where it is launched, which puts the rays of a field on
+    one wavefront; only differences matter."""
+    if not isinstance(light, BeamField):  # they leave one point
+        return np.zeros(len(start))
+    if light.vergence_dioptres == 0.0:  # a plane wave across the first ray's direction
+        return start @ heading[0]
+    # All the rays' lines pass through one point: the least-squares meeting of them.
+    across = np.eye(3) - heading[:, :, None] * heading[:, None, :]
+    centre = np.linalg.solve(across.sum(axis=0), np.einsum("nij,nj->i", across, start))
+    distance = np.linalg.norm(start - centre, axis=1)
+    # Light converging on the point has further to go from further away; diverging, less.
+    return -distance if light.vergence_dioptres > 0.0 else distance
+
+
+def _notes(state: OpticalState) -> list[str]:
+    return [PARAXIAL_NOTE] if any(lens.is_paraxial for lens in state.lenses) else []
+
+
+def compute_psf(state: OpticalState) -> PsfResult:
+    """The PSF, Strehl ratio and RMS wavefront error of the selected field."""
+    number = state.selected_field_index
+    light = state.selected_field
+    (wave,) = trace_wavefronts(state, [light], PSF_PUPIL_SAMPLES)
+    if not wave.unavailable_reason and not wave.is_resolved:
+        (wave,) = trace_wavefronts(state, [light], FINE_PUPIL_SAMPLES)
+    reason = wave.unavailable_reason
+    if not reason and not wave.focus_ratio < FOCUS_SHRINK:
+        reason = NO_IMAGE_REASON
+    if reason:
+        return PsfResult(number, light.wavelength_nm, unavailable_reason=reason)
+
+    result = PsfResult(
+        number,
+        light.wavelength_nm,
+        rms_wavefront_waves=wave.rms_waves,
+        airy_radius_um=wave.airy_radius_mm * 1000.0,
+        fraction_through=wave.fraction_through,
+        notes=_notes(state),
+    )
+    strehl, peak_mm = wave.strehl()
+    if wave.is_resolved:
+        result.strehl = strehl
+        result.peak_um = (peak_mm[0] * 1000.0, peak_mm[1] * 1000.0)
+    else:
+        result.notes.append(
+            "The aberrations are too large for a diffraction calculation: far below the "
+            "diffraction limit. The spot diagram is the better guide"
+        )
+        peak_mm = (0.0, 0.0)
+    half_width_mm = max(
+        PSF_HALF_WIDTH_AIRY * wave.airy_radius_mm, PSF_SPOT_MARGIN * wave.spot_rms_mm
+    )
+    half_width_mm = min(half_width_mm, _widest_without_aliasing_mm(wave))
+    offsets = np.linspace(-half_width_mm, half_width_mm, PSF_PIXELS)
+    x_mm, y_mm = peak_mm[0] + offsets, peak_mm[1] + offsets
+    result.x_um, result.y_um = x_mm * 1000.0, y_mm * 1000.0
+    result.intensity = wave.intensity(x_mm, y_mm)
+    return result
+
+
+def _widest_without_aliasing_mm(wave: PupilWave) -> float:
+    """How far from the middle (mm) the sum over the rays holds: further out, the phase
+    between neighbouring rays changes too fast and the pattern repeats."""
+    grid = np.full((2, wave.row.max() + 1, wave.column.max() + 1), np.nan)
+    grid[0, wave.row, wave.column] = wave.cosine_l
+    grid[1, wave.row, wave.column] = wave.cosine_m
+    steps = np.concatenate([np.abs(np.diff(grid, axis=axis)).ravel() for axis in (1, 2)])
+    steps = steps[np.isfinite(steps)]
+    largest = float(steps.max(initial=0.0))
+    if largest == 0.0:
+        return float("inf")
+    return 0.9 * LARGEST_PHASE_STEP_WAVES * wave.wavelength_mm / largest
+
+
+def compute_wavefront_vs_field(
+    state: OpticalState, max_angle_deg: float | None = None, points: int = WAVEFRONT_POINTS
+) -> WavefrontVsFieldResult:
+    """RMS wavefront error and Strehl ratio for field angles from 0 to the largest, at every
+    wavelength of the design's fields.
+
+    The selected field is swung through the angles (``fields.swung_to_angle``). The image
+    plane stays where it is, so focus it first.
+
+    Parameters
+    ----------
+    state : OpticalState
+        The bench.
+    max_angle_deg : float, optional
+        The largest angle in front of the first lens; the default is as for
+        ``field_sweep.compute_footprint``.
+    points : int
+        Angles from 0 to the largest.
+
+    Raises
+    ------
+    ValueError
+        If the angle or the number of points is out of range.
+    """
+    max_angle = checked_max_angle(state, max_angle_deg, points)
+    reason = why_no_sweep(state) or ("" if state.lenses else "No lens on the bench")
+    angles = np.empty(0) if reason else np.linspace(0.0, max_angle, points)
+    wavelengths = [] if reason else sorted({light.wavelength_nm for light in state.fields})
+    shape = (len(wavelengths), angles.size)
+    result = WavefrontVsFieldResult(
+        state.selected_field_index,
+        angles,
+        wavelengths,
+        rms_waves=np.full(shape, np.nan),
+        strehl=np.full(shape, np.nan),
+        vignetted=np.zeros(shape, dtype=bool),
+        notes=_notes(state),
+        unavailable_reason=reason,
+    )
+    if reason:
+        return result
+    swept = [
+        replace(swung_to_angle(state, state.selected_field, angle), wavelength_nm=wavelength)
+        for wavelength in wavelengths
+        for angle in angles
+    ]
+    waves = trace_wavefronts(state, swept, SWEEP_PUPIL_SAMPLES)
+    # Whether there is an image at all is judged on the axis; off it the field may curve far
+    # from the plane, which is just what the curves are to show.
+    on_axis = [waves[row * angles.size] for row in range(len(wavelengths))]
+    if all(wave.unavailable_reason or not wave.focus_ratio < FOCUS_SHRINK for wave in on_axis):
+        reason = on_axis[0].unavailable_reason or NO_IMAGE_REASON
+        return replace(
+            result,
+            angles_deg=np.empty(0),
+            wavelengths_nm=[],
+            rms_waves=np.empty((0, 0)),
+            strehl=np.empty((0, 0)),
+            vignetted=np.empty((0, 0), dtype=bool),
+            unavailable_reason=reason,
+        )
+    too_steep = [
+        number
+        for number, wave in enumerate(waves)
+        if not wave.unavailable_reason and not wave.is_resolved
+    ]
+    if too_steep:
+        finer = trace_wavefronts(state, [swept[n] for n in too_steep], FINE_PUPIL_SAMPLES)
+        for number, wave in zip(too_steep, finer):
+            waves[number] = wave
+    ray_count = {n: pupil_grid(n)[0].size for n in (SWEEP_PUPIL_SAMPLES, FINE_PUPIL_SAMPLES)}
+    unresolved = False
+    for number, wave in enumerate(waves):
+        if wave.unavailable_reason:
+            continue
+        place = np.unravel_index(number, shape)
+        result.rms_waves[place] = wave.rms_waves
+        samples = FINE_PUPIL_SAMPLES if number in too_steep else SWEEP_PUPIL_SAMPLES
+        result.vignetted[place] = wave.phase_mm.size < ray_count[samples]
+        if wave.is_resolved:
+            result.strehl[place] = wave.strehl()[0]
+        else:
+            unresolved = True
+    if unresolved:
+        result.notes.append(
+            "No Strehl ratio where the aberrations are too large for the calculation (far "
+            "below the diffraction limit)"
+        )
+    return result

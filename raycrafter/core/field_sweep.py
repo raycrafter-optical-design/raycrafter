@@ -231,7 +231,7 @@ def default_max_angle_deg(state: OpticalState) -> float:
     return largest if largest > 0.0 else DEFAULT_MAX_ANGLE_DEG
 
 
-def _checked_max_angle(state: OpticalState, max_angle_deg: float | None, points: int) -> float:
+def checked_max_angle(state: OpticalState, max_angle_deg: float | None, points: int) -> float:
     """The largest angle to sweep to; ValueError if it or the number of angles is no good."""
     if not 2 <= points <= MAX_SWEEP_POINTS:
         raise ValueError(f"The number of angles must be from 2 to {MAX_SWEEP_POINTS}, not {points}")
@@ -244,7 +244,7 @@ def _checked_max_angle(state: OpticalState, max_angle_deg: float | None, points:
     return float(max_angle_deg)
 
 
-def _why_no_sweep(state: OpticalState) -> str:
+def why_no_sweep(state: OpticalState) -> str:
     """Why the selected field cannot be swung through angles ("" if it can)."""
     if state.has_finite_object and source_to_lens_mm(state) <= 0.0:
         return "The object is on the first lens"
@@ -333,8 +333,8 @@ def compute_footprint(
     ValueError
         If the angle or the number of points is out of range.
     """
-    max_angle = _checked_max_angle(state, max_angle_deg, points)
-    reason = _why_no_sweep(state)
+    max_angle = checked_max_angle(state, max_angle_deg, points)
+    reason = why_no_sweep(state)
     angles = np.empty(0) if reason else np.linspace(-max_angle, max_angle, points)
     scanned = [swung_to_angle(state, state.selected_field, angle) for angle in angles]
     field_count = len(state.fields)
@@ -392,8 +392,8 @@ def compute_rms_vs_field(
     ValueError
         If the angle or the number of points is out of range.
     """
-    max_angle = _checked_max_angle(state, max_angle_deg, points)
-    reason = _why_no_sweep(state)
+    max_angle = checked_max_angle(state, max_angle_deg, points)
+    reason = why_no_sweep(state)
     angles = np.empty(0) if reason else np.linspace(0.0, max_angle, points)
     wavelengths = [] if reason else sorted({light.wavelength_nm for light in state.fields})
     shape = (len(wavelengths), angles.size)
@@ -517,7 +517,7 @@ def compute_back_aperture(
     ValueError
         If the angle or the number of points is out of range.
     """
-    max_angle = _checked_max_angle(state, max_angle_deg, points)
+    max_angle = checked_max_angle(state, max_angle_deg, points)
     if points % 2 == 0:
         raise ValueError(f"The number of angles must be odd, so that one is 0, not {points}")
     if element_index is None:
@@ -538,7 +538,7 @@ def compute_back_aperture(
         )
 
     element = state.elements[element_index]
-    reason = _why_no_sweep(state)
+    reason = why_no_sweep(state)
     angles = np.empty(0) if reason else np.linspace(-max_angle, max_angle, points)
     scanned = [swung_to_angle(state, state.selected_field, angle) for angle in angles]
     field_count = len(state.fields)

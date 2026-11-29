@@ -58,7 +58,7 @@ def glass_cards(model: OpticalModel) -> list[dict]:
             subtitle_html=transmission_title,
             body=figures.figure_to_inline_svg(transmission_figure)
             + transmission_table
-            + _notes(result.notes),
+            + figures.notes_html(result.notes),
             width_class="span-3",
         ),
         dict(
@@ -67,7 +67,7 @@ def glass_cards(model: OpticalModel) -> list[dict]:
             subtitle_html=dispersion_title,
             body=figures.figure_to_inline_svg(dispersion_figure)
             + dispersion_table
-            + _notes(dispersion.notes),
+            + figures.notes_html(dispersion.notes),
             width_class="span-3",
         ),
     ]
@@ -79,13 +79,6 @@ def _table(headings: list[str], rows: list[list[str]]) -> str:
         "<tr>" + "".join(f"<td>{html.escape(cell)}</td>" for cell in row) + "</tr>" for row in rows
     )
     return f'<table class="data"><thead><tr>{head}</tr></thead><tbody>{body}</tbody></table>'
-
-
-def _notes(notes: list[str]) -> str:
-    if not notes:
-        return ""
-    items = "".join(f"<li>{html.escape(note)}</li>" for note in notes)
-    return f'<ul class="notes">{items}</ul>'
 
 
 def _transmission_table(result: TransmissionResult) -> str:
