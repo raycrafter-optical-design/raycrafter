@@ -10,7 +10,6 @@ and left locked.
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import replace
 
 from raycrafter.core import apertures, assemblies, focusing, gap_optimisation, gaps, plossl
 from raycrafter.core.back_aperture import set_back_aperture
@@ -30,7 +29,7 @@ OBJECT_Z_MM = 20.0  # where an example's object sits, leaving room in front of i
 FIRST_LENS_Z_MM = 60.0  # front of an example's first lens, leaving room to see the beams arrive
 HENE_NM = 632.8
 LASER_DIAMETER_MM = 2.5
-PINHOLE_DIAMETER_MM = 0.025
+TELESCOPE_FIELD_ANGLE_DEG = 1.5  # of the tilted beam into either telescope
 
 
 def basic_microscope(
@@ -111,8 +110,8 @@ def galilean_telescope() -> OpticalState:
     A 2 inch achromat of 300 mm (ACT508-300-A) as the objective and a 1 inch plano-concave
     lens of -30 mm (LC2679) as the eyepiece, with the gap that collimates the output locked.
     The eye is an ideal lens of 17 mm, wide enough to catch both beams, with the image plane
-    as its retina. Beams fill the objective on the axis (red) and at 2 degrees (blue); the
-    1 inch eyepiece cuts off part of the tilted one, as a Galilean telescope's does.
+    as its retina. Beams fill the objective on the axis (red) and at 1.5 degrees (blue), which
+    both pass the 1 inch eyepiece whole.
     """
     eye_focal_length_mm = 17.0
     eye_relief_mm = 10.0  # from the eyepiece to the eye
@@ -126,7 +125,7 @@ def galilean_telescope() -> OpticalState:
         source_z=objective.z,  # so that both beams are centred on the objective
         fields=[
             BeamField(diameter_mm=50.0, angle_deg=0.0, colour="#d62728"),
-            BeamField(diameter_mm=50.0, angle_deg=2.0, colour="#1c62d6"),
+            BeamField(diameter_mm=50.0, angle_deg=TELESCOPE_FIELD_ANGLE_DEG, colour="#1c62d6"),
         ],
         image_z=eye.z + eye_focal_length_mm,
         rays_per_field=7,
@@ -143,8 +142,7 @@ def keplerian_telescope() -> OpticalState:
 
     The same objective, eye and beams as ``galilean_telescope``, with a positive eyepiece: a
     1 inch achromat of 30 mm (AC254-030-A). The eye stands at the exit pupil, the image of
-    the objective, and the image plane is its retina. The eyepiece cuts off part of the
-    tilted beam.
+    the objective, and the image plane is its retina.
     """
     eye_focal_length_mm = 17.0
     state = galilean_telescope()
@@ -211,33 +209,6 @@ def scan_relay() -> OpticalState:
     return state
 
 
-def spatial_filter_expander() -> OpticalState:
-    """A 5x Keplerian beam expander with a pinhole at its focus, for a 2.5 mm HeNe beam.
-
-    Plano-convex lenses of 30 mm (LA1805) and 150 mm (LA1433), their curved faces outwards,
-    with a 25 um pinhole (an aperture) where the first lens focuses the beam. The gap between
-    the lenses collimates the output and is locked.
-    """
-    first = _catalogue_lens("LA1805")
-    second = _catalogue_lens("LA1433", flipped=True)
-    second.z = first.back_z + 180.0
-    state = OpticalState(
-        elements=[first, second],
-        source_z=first.z,
-        fields=[BeamField(diameter_mm=LASER_DIAMETER_MM, wavelength_nm=HENE_NM)],
-        image_z=second.back_z + 200.0,
-        rays_per_field=7,
-    )
-    _collimate_and_lock(state, 0)
-
-    # The pinhole goes where the first lens alone focuses the beam, inside the locked gap.
-    focus_bench = replace(state, elements=[first])
-    pinhole = apertures.make_aperture(focusing.focus_z(focus_bench), PINHOLE_DIAMETER_MM)
-    pinhole.locked_to_next = True
-    state.elements.insert(1, pinhole)
-    return state
-
-
 def _catalogue_lens(part_number: str, flipped: bool = False) -> PlacedLens:
     """A catalogue lens at FIRST_LENS_Z_MM, turned round if ``flipped``."""
     lens = make_lens(thorlabs.load_lenses()[part_number], FIRST_LENS_Z_MM)
@@ -275,6 +246,5 @@ EXAMPLES: dict[str, Callable[[], OpticalState]] = {
     "Galilean telescope": galilean_telescope,
     "Keplerian telescope": keplerian_telescope,
     "4f scan system": scan_relay,
-    "Spatial filter beam expander": spatial_filter_expander,
     "Basic microscope": basic_microscope,
 }

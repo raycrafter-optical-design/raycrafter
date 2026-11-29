@@ -33,24 +33,20 @@ def test_every_example_opens_as_a_saved_design(name):
     assert not model.has_unsaved_changes()
 
 
-@pytest.mark.parametrize(
-    "build, output_diameter_mm",
-    [(examples.galilean_beam_expander, 10.0), (examples.spatial_filter_expander, 12.5)],
-)
-def test_the_beam_expanders_give_a_wider_collimated_beam(build, output_diameter_mm):
-    state = build()
+def test_the_beam_expander_gives_a_four_times_wider_collimated_beam():
+    state = examples.galilean_beam_expander()
     result = compute_collimation(state)
     assert result.divergence_urad < 50.0
-    assert result.output_diameter_mm == pytest.approx(output_diameter_mm, rel=0.02)
+    assert result.output_diameter_mm == pytest.approx(10.0, rel=0.02)
     assert state.elements[0].locked_to_next
     assert [light.wavelength_nm for light in state.fields] == [632.8]
 
 
-def test_the_pinhole_lets_the_whole_beam_through():
-    state = examples.spatial_filter_expander()
-    without = replace(state, elements=[state.elements[0], state.elements[2]])
-    assert state.elements[1].diameter_mm == examples.PINHOLE_DIAMETER_MM
-    assert rays_through(state) == rays_through(without)
+@pytest.mark.parametrize("build", [examples.galilean_telescope, examples.keplerian_telescope])
+def test_neither_telescope_cuts_off_any_of_its_beams(build):
+    state = build()
+    assert rays_through(state, 0) == rays_through(state, 1)
+    assert [light.angle_deg for light in state.fields] == [0.0, 1.5]
 
 
 def test_the_telescope_is_collimated_and_magnifies_ten_times():
@@ -63,8 +59,7 @@ def test_the_telescope_is_collimated_and_magnifies_ten_times():
     assert on_axis[1] == pytest.approx(0.0, abs=1e-6)
     # The eye's focal length times the tangent of the angle behind the eyepiece, which the
     # eyepiece's distortion makes a little larger than 10 tan 2 degrees.
-    assert tilted[1] == pytest.approx(17.0 * 10.0 * np.tan(np.radians(2.0)), rel=0.15)
-    assert rays_through(state, 0) == analysis.trace_fast(state).spots[0].x.size
+    assert tilted[1] == pytest.approx(17.0 * 10.0 * np.tan(np.radians(1.5)), rel=0.15)
     assert [light.colour for light in state.fields] == ["#d62728", "#1c62d6"]
 
 
@@ -74,7 +69,7 @@ def test_the_keplerian_telescope_matches_the_galilean_one_upside_down():
     assert result.divergence_urad < 500.0
     assert result.angular_magnification == pytest.approx(-10.0, rel=0.02)
     tilted = analysis.trace_fast(state).chief_ray_image_points[1]
-    assert tilted[1] == pytest.approx(-17.0 * 10.0 * np.tan(np.radians(2.0)), rel=0.15)
+    assert tilted[1] == pytest.approx(-17.0 * 10.0 * np.tan(np.radians(1.5)), rel=0.15)
     galilean = examples.galilean_telescope()
     assert state.fields == galilean.fields
     assert state.elements[0].part_number == galilean.elements[0].part_number
