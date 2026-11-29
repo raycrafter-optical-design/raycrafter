@@ -27,7 +27,6 @@ from raycrafter.core.back_aperture import back_aperture_index
 from raycrafter.core.field_colours import field_colours
 from raycrafter.core.fields import chief_ray_angle_deg
 from raycrafter.core.model import OpticalModel
-from raycrafter.core.mount_state import mount_front_z
 from raycrafter.core.plot_geometry import (
     back_aperture_text,
     collimation_text,
@@ -290,12 +289,6 @@ def build_report_html(model: OpticalModel) -> str:
     ]
 
     element_names = ", ".join(element_html(element) for element in state.elements)
-    if state.mounts:
-        mount_names = ", ".join(
-            html.escape(f"{mount.name} at z = {mount_front_z(mount, state.elements):.1f} mm")
-            for mount in state.mounts
-        )
-        element_names += f" &middot; mounts: {mount_names}"
     colours = field_colours(state)
     stop_values = fast_trace.stop_values or [None] * len(state.fields)
     ray_subtitle = " &middot; ".join(

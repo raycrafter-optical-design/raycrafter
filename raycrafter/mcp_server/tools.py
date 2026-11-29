@@ -36,7 +36,6 @@ from raycrafter.mcp_server.analysis_tools import AnalysisTools, json_number
 from raycrafter.mcp_server.collimation_tools import CollimationTools
 from raycrafter.mcp_server.detector_tools import DetectorTools, detector_properties
 from raycrafter.mcp_server.glass_tools import GlassTools
-from raycrafter.mcp_server.mount_tools import MountTools, mount_properties
 from raycrafter.mcp_server.named_design_tools import NamedDesignTools
 from raycrafter.mcp_server.plane_tools import PlaneTools
 from raycrafter.mcp_server.stop_tools import StopTools, stop_properties
@@ -77,8 +76,6 @@ READ_ONLY_TOOL_NAMES = [
     "list_user_parts",
     "list_designs",
     "compare_designs",
-    "get_mounts",
-    "check_clashes",
 ]
 EDITING_TOOL_NAMES = [  # these change the design, so a window must redraw after them
     "add_lens",
@@ -127,13 +124,6 @@ EDITING_TOOL_NAMES = [  # these change the design, so a window must redraw after
     "load_zmx",
     "save_zmx",
     "save_step",
-    "add_mount",
-    "add_custom_mount",
-    "add_step_mount",
-    "set_mount",
-    "mount_follow_lens",
-    "remove_mount",
-    "save_mount_definition",
 ]
 TOOL_NAMES = READ_ONLY_TOOL_NAMES + EDITING_TOOL_NAMES
 
@@ -192,7 +182,6 @@ class DesignTools(
     CollimationTools,
     DetectorTools,
     GlassTools,
-    MountTools,
     NamedDesignTools,
     PlaneTools,
     StopTools,
@@ -235,8 +224,7 @@ class DesignTools(
         the exported ZMX file (null for an open aperture, which has none). ``source`` is the
         source plane, where every field's diameter, offset, angle and vergence are defined
         (see ``set_source_gap``). ``assembly`` is the id of the assembly the element is in
-        (null if none), and ``assembly_name`` its name. ``mounts`` lists the mechanical parts
-        about the axis (see ``get_mounts``); their bores add surfaces too.
+        (null if none), and ``assembly_name`` its name.
         """
         state = self.model.state
         gaps = self.model.air_gaps()
@@ -269,7 +257,6 @@ class DesignTools(
         source_gap = self.model.source_gap()
         return {
             "elements": elements,
-            "mounts": mount_properties(state),
             "fields": fields,
             "rays_per_field": state.rays_per_field,
             "colour_rule": str(state.colour_rule),
@@ -936,7 +923,6 @@ class DesignTools(
             "saved_to": str(export.file_path),
             "solid_count": export.solid_count,
             "ray_count": export.ray_count,
-            "mount_count": export.mount_count,
             "left_out": export.left_out,
         }
 

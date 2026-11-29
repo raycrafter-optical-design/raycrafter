@@ -68,7 +68,6 @@ from raycrafter.gui.lens_shapes import (
     paraxial_grab_margin_mm,
     shape_for,
 )
-from raycrafter.gui.mount_graphics import MountLayer
 from raycrafter.gui.plane_guide import PlaneGuide
 from raycrafter.gui.ray_curves import style_ray_curves
 from raycrafter.gui.role_markers import RoleMarkers
@@ -113,7 +112,6 @@ class SideView(pg.PlotWidget):
     """
 
     changed = pyqtSignal()
-    mount_clicked = pyqtSignal(int)  # a mount was clicked: its index
     detector_selected = pyqtSignal(bool)  # the detector was selected, or no longer is
     detector_placed = pyqtSignal()  # a click put the detector on the bench
     detector_menu_requested = pyqtSignal(object)  # a right click on it, at a global QPoint
@@ -199,7 +197,6 @@ class SideView(pg.PlotWidget):
         self.teaching = TeachingOverlays(self.getPlotItem())  # drawn by the main window
         self.gap_dimensions = GapDimensions(side)
         self.detector = SideDetector(self)
-        self.mounts = MountLayer(self)
         self.role_markers: RoleMarkers | None = None  # made once the name tag exists
         self.guide: PlaneGuide | None = None  # likewise
 
@@ -319,7 +316,6 @@ class SideView(pg.PlotWidget):
         self.update_image_line_movable()
         self.update_source_line()
         self.detector.update()
-        self.mounts.update()
 
         self.refresh_element_colours()
         self.update_gap_dimensions()
@@ -808,8 +804,6 @@ class SideView(pg.PlotWidget):
                 self.detector_placed.emit()
             return
         placement = self.placement
-        if placement is None and self.mounts.hovered_index is not None:
-            return  # the mount under the pointer takes the click (MountItem)
         if placement is None:
             gap = self.gap_dimensions.gap_at(event.scenePos())
             if gap is not None:
@@ -954,10 +948,8 @@ class SideView(pg.PlotWidget):
         self.drag_finished.emit()
 
     def is_dragging(self) -> bool:
-        """True while the mouse is holding a lens, a mount or a plane."""
-        if self.element_drag_active or self.mounts.dragging:
-            return True
-        return self.image_line.moving or self.source_line.moving
+        """True while the mouse is holding a lens or the image plane."""
+        return self.element_drag_active or self.image_line.moving or self.source_line.moving
 
     def stop_guide(self) -> None:
         """A dragged plane was released: no more snapping."""

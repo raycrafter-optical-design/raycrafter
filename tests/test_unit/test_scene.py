@@ -7,10 +7,7 @@ import numpy as np
 import pytest
 
 from raycrafter.core import OpticalModel, scene
-from raycrafter.core.mount_state import Bore, Mount
-from raycrafter.core.plot_geometry import axis_ranges, mount_outline
 from raycrafter.core.prescription import surface_sag
-from raycrafter.report import build_report_html
 
 
 def objects_of(built: scene.Scene, kind: str) -> list[scene.SceneObject]:
@@ -137,34 +134,3 @@ def test_the_data_format_is_plain_json(focused_model):
             vertex_count = len(mesh["vertices"]) / 3
             assert len(mesh["faces"]) % 3 == 0 and 0 <= max(mesh["faces"]) < vertex_count
         assert all(len(line) % 3 == 0 for line in item["lines"])
-
-
-def test_a_mount_is_a_hollow_solid_in_the_scene_and_the_report():
-    model = OpticalModel()
-    model.add_mount(Mount("tube", 20.0, 40.0, [Bore(0.0, 20.0, 30.0), Bore(5.0, 0.0, 10.0)]), 40.0)
-    model.add_mount(Mount("block", 10.0, 60.0, [Bore(0.0, 10.0, 25.4)], shape="square"), 150.0)
-
-    built = model.build_scene()
-
-    tube, block = objects_of(built, scene.MOUNT)
-    assert (tube.name, block.name) == ("tube", "block")
-    vertices = tube.meshes[0].vertices
-    radius = np.hypot(vertices[:, 0], vertices[:, 1])
-    assert radius.min() == pytest.approx(15.0) and radius.max() == pytest.approx(20.0)
-    assert (vertices[:, 2].min(), vertices[:, 2].max()) == pytest.approx((40.0, 60.0))
-    assert len(tube.lines) == 3  # two rims and the thin ring
-    # A closed surface with outward normals: the volume of the wall (64-sided, so a little less).
-    sides = scene.AROUND_STEPS
-    polygon_factor = sides / (2 * np.pi) * np.sin(2 * np.pi / sides)
-    wall_mm3 = np.pi * (20.0**2 - 15.0**2) * 20.0 * polygon_factor
-    assert signed_volume_mm3(tube.meshes[0]) == pytest.approx(wall_mm3)
-    square = block.meshes[0].vertices
-    assert np.abs(square[:, 0]).max() == pytest.approx(30.0)  # flat sides
-    assert np.hypot(square[:, 0], square[:, 1]).max() == pytest.approx(30.0 * np.sqrt(2.0))
-
-    z_range, y_range = axis_ranges(model.state)
-    assert y_range[1] > 30.0  # the view grows to hold the mount
-    walls, rings = mount_outline(model.state.mounts[0], 40.0)
-    assert walls == [(40.0, 60.0, 15.0, 20.0)] and rings == [(45.0, 5.0, 20.0)]
-    report = build_report_html(model)
-    assert "mounts: tube at z = 40.0 mm" in report

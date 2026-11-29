@@ -36,10 +36,20 @@ def volume_mm3(shape):
     return properties.Mass()
 
 
-def z_limits_mm(shape):
+def bounding_box(shape):
+    """The smallest and largest (x, y, z) of a shape, in mm."""
     box = Bnd_Box()
     BRepBndLib.AddOptimal_s(shape, box, False, False)
-    return box.CornerMin().Z(), box.CornerMax().Z()
+    low, high = box.CornerMin(), box.CornerMax()
+    return (
+        np.array([low.X(), low.Y(), low.Z()]),
+        np.array([high.X(), high.Y(), high.Z()]),
+    )
+
+
+def z_limits_mm(shape):
+    low, high = bounding_box(shape)
+    return low[2], high[2]
 
 
 def sag_mm(radius, height):
@@ -268,7 +278,7 @@ def test_a_blocked_ray_stops_where_it_is_blocked(empty_model, tmp_path):
 
     rods = exported_rods(empty_model, tmp_path, rings=3)
 
-    boxes = [step_kernel.bounding_box(rod) for rod in rods]
+    boxes = [bounding_box(rod) for rod in rods]
     reaches_image = [high[2] for _low, high in boxes]
     outer = [high for low, high in boxes if math.hypot(*(low[:2] + high[:2]) / 2.0) > 4.0]
     assert max(reaches_image) == pytest.approx(state.image_z, abs=0.2)  # the inner rays

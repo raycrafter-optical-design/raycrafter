@@ -182,7 +182,7 @@ class RmsVsFieldPanel(pg.PlotWidget):
 
 class VignettingPanel(pg.PlotWidget):
     """The share of the light transmitted and the relative illumination against field angle,
-    with what is lost at each rim or mount. Hover for the numbers' assumptions."""
+    with what is lost at each rim or aperture. Hover for the numbers' assumptions."""
 
     def __init__(self) -> None:
         super().__init__()

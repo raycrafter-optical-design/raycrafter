@@ -36,8 +36,6 @@ class StopInfo:
         and ``offset_mm`` for a beam, ``numerical_aperture`` for an object point).
     clipped_by_element : int or None
         The element that cuts the on-axis light before the stop does.
-    clipped_by_mount : int or None
-        The mount whose bore does, if it is a mount that cuts it.
     warnings : list of str
         The troubles in words; empty if there are none.
     """
@@ -46,7 +44,6 @@ class StopInfo:
     fields_fill_stop: bool
     fields: list[dict]
     clipped_by_element: int | None
-    clipped_by_mount: int | None
     warnings: list[str]
 
 

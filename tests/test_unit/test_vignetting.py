@@ -94,18 +94,6 @@ def test_each_thing_that_stops_light_is_named_and_the_shares_add_up():
     assert np.all(np.diff(result.transmitted) <= 1e-9)
 
 
-def test_a_mount_bore_is_named_as_what_cuts_the_light():
-    bench = thin_lens_at_the_stop(diameter_mm=20.0)
-    bench.add_custom_mount(
-        "Tube", 150.0, length_mm=5.0, outer_size_mm=30.0, bores=[{"diameter_mm": 14.0}]
-    )
-
-    result = bench.vignetting(max_angle_deg=12.0, points=4)
-
-    assert [blocker.mount_index for blocker in result.blockers] == [0]
-    assert result.blockers[0].name == "Tube"
-
-
 def test_relative_illumination_falls_for_a_real_lens():
     bench = Bench()  # an ACT508-200-A
     bench.autofocus()

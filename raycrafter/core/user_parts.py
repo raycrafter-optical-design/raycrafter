@@ -12,13 +12,14 @@ from __future__ import annotations
 
 import copy
 import json
+import os
 import re
+import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from raycrafter.core.data_folders import default_data_folder
 from raycrafter.core.project_file import ProjectFileError, element_from_dict, element_to_dict
-from raycrafter.core.state import AnyElement, PlacedLens, raycrafter_version
+from raycrafter.core.state import AnyElement, raycrafter_version
 
 PART_EXTENSION = ".raycrafter-part"
 FORMAT_NAME = "raycrafter-part"
@@ -64,8 +65,19 @@ class UserPart:
 
 
 def default_parts_folder() -> Path:
-    """The folder user parts are kept in (``default_data_folder``). It may not exist yet."""
-    return default_data_folder("parts")
+    """The folder user parts are kept in, in the usual place for application data.
+
+    ``~/Library/Application Support/RayCrafter/parts`` on macOS, ``%APPDATA%/RayCrafter/parts``
+    on Windows and ``$XDG_DATA_HOME/raycrafter/parts`` (by default
+    ``~/.local/share/raycrafter/parts``) elsewhere. It may not exist yet.
+    """
+    if sys.platform == "darwin":
+        return Path.home() / "Library" / "Application Support" / "RayCrafter" / "parts"
+    if sys.platform == "win32":
+        app_data = os.environ.get("APPDATA") or str(Path.home() / "AppData" / "Roaming")
+        return Path(app_data) / "RayCrafter" / "parts"
+    data_home = os.environ.get("XDG_DATA_HOME") or str(Path.home() / ".local" / "share")
+    return Path(data_home) / "raycrafter" / "parts"
 
 
 def part_from_elements(name: str, elements: list[AnyElement]) -> UserPart:
@@ -87,8 +99,6 @@ def part_from_elements(name: str, elements: list[AnyElement]) -> UserPart:
         element.z -= start_z
         element.assembly_id = None
         element.locked_to_next = False
-        if isinstance(element, PlacedLens):
-            element.anchor_id = None  # mounts belong to a design, not to a part
     return UserPart(name=name, elements=copies)
 
 

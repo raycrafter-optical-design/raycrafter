@@ -35,8 +35,7 @@ class StopTools:
         beam's ``diameter_mm`` and ``offset_mm`` at the source plane, or an object point's
         ``numerical_aperture``; ``fills_stop`` is false for a field that cannot, which is
         launched as typed. ``clipped_by_element`` is the element that cuts the on-axis light
-        before the stop does, or ``clipped_by_mount`` the mount whose bore does (both null if
-        nothing does), and ``warnings`` says both in words.
+        before the stop does (null if none), and ``warnings`` says both in words.
         """
         state = self.model.state
         values = self.model.trace_fast().stop_values
@@ -53,8 +52,7 @@ class StopTools:
         return {
             **stop_properties(state),
             "fields": fields,
-            "clipped_by_element": None if clipped_by is None else clipped_by.element_index,
-            "clipped_by_mount": None if clipped_by is None else clipped_by.mount_index,
+            "clipped_by_element": clipped_by,
             "warnings": stop_warnings(state, values, clipped_by),
         }
 

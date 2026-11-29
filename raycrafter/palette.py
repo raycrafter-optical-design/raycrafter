@@ -30,8 +30,6 @@ PUPIL = "#0c8599"  # teal-cyan: the entrance and exit pupils
 CARDINAL = "#5f3dc4"  # violet: focal, principal and nodal points
 LENGTH = "#495057"  # dark grey: dimension lines
 FADED_RAY_ALPHA = 0.25  # the fields' own rays, while the overlays are shown
-MOUNT = "#8d939a"  # grey: mechanical mounts
-MOUNT_SELECTED = "#495057"  # darker grey: the mount selected or under the pointer
 DETECTOR = "#0b7285"  # dark teal: the detector's active area
 DETECTOR_HOVER = "#063f4a"
 SOURCE = "#b5650d"  # brown-orange: the source plane, where the beams are defined
@@ -41,7 +39,7 @@ AIRY = "#868e96"  # Airy disk, Airy radius and diffraction limit
 TEXT = "#343a40"
 TRANSMITTED = "#3b7dd8"  # the share of the light transmitted, against field angle
 ILLUMINATION = "#e8590c"  # relative illumination, against field angle
-# Thin curves of the light lost at each rim or mount, in the order the light meets them.
+# Thin curves of the light lost at each rim or aperture, in the order the light meets them.
 LOSS_COLOURS = ["#862e9c", "#0b7285", "#b5650d", "#c2255c", "#5c4033", "#495057"]
 FAINT = "#ced4da"  # zero lines and borders
 AXIS_LINE = "#adb5bd"  # dashed optical axis in the side view
