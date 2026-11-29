@@ -2,6 +2,7 @@
 
 import pytest
 
+from raycrafter.core import analysis
 from raycrafter.lessons import lesson as lessons
 from raycrafter.lessons import pictures
 from raycrafter.lessons.lesson import (
@@ -30,6 +31,17 @@ def test_every_lesson_is_sound(name):
     lesson = load_lesson(name)
     assert lesson.title and lesson.steps
     assert check_lesson(lesson) == []
+
+
+def test_the_lessons_come_in_the_order_they_are_taken():
+    assert available_lessons() == [
+        "camera_lenses",
+        "real_lenses",
+        "telescopes",
+        "scan_relay",
+        "microscope",
+        "koehler",
+    ]
 
 
 def test_the_example_lesson_is_there():
@@ -97,6 +109,13 @@ def test_steps_can_be_compared_in_one_picture(kind):
     page = render_text(f"![Both](step:1,2/{kind})", designs, ["Short", "Long"])
     assert page.count("<svg") == (1 if kind in ("spots", "ray_fans") else 2)
     assert "Short" in page and "Long" in page and "<figcaption>Both</figcaption>" in page
+
+
+def test_a_lessons_diagram_shows_a_source_plane_far_in_front():
+    """The scanner of the scan lesson stands 300 mm in front of the first element."""
+    state = step_design(load_lesson("scan_relay"), 1)
+    z_range, _y_range = pictures.diagram_ranges(state, analysis.trace_fast(state))
+    assert z_range[0] < state.source_z
 
 
 def test_compared_pictures_share_their_scales():

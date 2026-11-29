@@ -75,7 +75,7 @@ mounts). A new GUI test goes in its area's file.
 - `tool_palette` (`Tool`, `TOOL_DETAILS`) `tool_actions` (`ToolActions.choose_tool`,
   `on_element_selected`) `tool_icons` `context_bar` (`ContextBar`): tools, what they do, their
   icons; settings of a selected paraxial lens or aperture (`aperture_slider`).
-- `file_actions`: File menu. `step_export_dialog`: `StepExportDialog`, which rays a STEP file
+- `file_actions`: File menu, and the example designs submenu that Help shares (`EXAMPLES`). `step_export_dialog`: `StepExportDialog`, which rays a STEP file
   gets. `recent_files`: the files of File > Open Recent (Qt-free JSON in
   `~/.raycrafter`; GUI tests redirect it in their `conftest.py`). `lens_replacement`: replace actions. `gap_optimiser`: collimate/focus
   dialogs. `report_actions`: live report. `view_3d`: 3D window (draws `c.scene`).

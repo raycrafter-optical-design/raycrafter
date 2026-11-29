@@ -27,13 +27,17 @@
   open/N (load unless already there), show-app/N, end; `LessonCallbacks` to the window.
 - `raycrafter.lessons.progress`: `~/.raycrafter/lessons.json` (`PROGRESS_FILE_VARIABLE`).
 - Player script `raycrafter/lessons/assets/player.js`.
-- `raycrafter.lessons.camera_lenses` (#98, without the RayMan step #94),
-  `raycrafter.lessons.real_lenses` (#99).
+- The lessons, in their order: `raycrafter.lessons.camera_lenses` (#98, without the RayMan
+  step #94), `raycrafter.lessons.real_lenses` (#99), `raycrafter.lessons.telescopes` (#101),
+  `raycrafter.lessons.scan_relay` (#100), `raycrafter.lessons.microscope` (#102),
+  `raycrafter.lessons.koehler` (#103). None uses markers (#95), named planes (#96) or rays
+  coloured by position (#97); Koehler's second set of conjugate planes is a step of its own,
+  lit from the field diaphragm.
 - `scripts/make_lesson_pages.py`: writes the pages into the docs repository's `lessons/`.
 
 ## How to add a lesson
 1. A folder in `raycrafter/lessons/` with `__init__.py`, `lesson.md` (header between `---`
-   lines: `title`, `summary`; intro; one `##` heading per step) and `steps.py` (`STEPS`).
+   lines: `title`, `summary`, `order`; intro; one `##` heading per step) and `steps.py` (`STEPS`).
 2. Each number the text quotes gets a `Check`; pictures use `step:N/KIND`. Each step's ray
    diagram is added by the page.
 3. `uv run pytest tests/test_unit/test_lessons.py` builds every step and checks the numbers.
@@ -45,6 +49,9 @@
   decimals as the text shows.
 - Lessons are package data: `pyproject.toml` ships `*/lesson.md`.
 - A `Check`'s measure shares its step's bench with the others: leave it as it was found.
+- A step's ray diagram already shows its overlays: do not add the same picture in the text.
+- A footprint on one element (`Bench.back_aperture_footprint`): use `rim_x`/`rim_y` for widths,
+  as the rays stop short of the rim.
 - Compare pictures with `step:1,2/KIND`: two separate pictures each pick their own scale.
 - Do not name a CSS class `grid`: the report's style sheet, which the pages include, has one.
 - Opening or reloading a page must not reload a step already on the bench (the student's

@@ -142,11 +142,14 @@ def diagram_ranges(
     state: OpticalState, fast_trace: analysis.FastTrace
 ) -> tuple[tuple[float, float], tuple[float, float]]:
     """The z and y ranges (mm) of a lesson's ray diagram: from a little in front of the
-    first element to a little behind the image plane, and just taller than what is there."""
+    first element (or the source plane, if that is further forward) to a little behind the
+    image plane, and just taller than what is there."""
     first_z = state.elements[0].z if state.elements else 0.0
     length_mm = state.image_z - first_z
     lead_mm = max(30.0, 0.25 * length_mm)
-    z_range = (max(0.0, first_z - lead_mm), state.image_z + 0.06 * length_mm + 5.0)
+    # The source plane (a scanner or an object, say) is always in view.
+    start_z = min(first_z - lead_mm, state.source_z - 10.0)
+    z_range = (max(0.0, start_z), state.image_z + 0.06 * length_mm + 5.0)
 
     heights = [8.0]
     heights += [lens.semi_aperture for lens in state.lenses]

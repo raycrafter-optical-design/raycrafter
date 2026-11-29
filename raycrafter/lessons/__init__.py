@@ -3,8 +3,8 @@
 Each lesson is a folder here holding two files, written to be read and reviewed by people:
 
 - ``lesson.md``: the text, in Markdown (tables allowed). It starts with a few ``key: value``
-  lines between two ``---`` lines (the ``title`` and a one-line ``summary``), then an
-  introduction. Each ``## `` heading starts a step, and its text says what to look at and
+  lines between two ``---`` lines (the ``title``, a one-line ``summary`` and ``order``, its
+  place in the list of lessons), then an introduction. Each ``## `` heading starts a step, and its text says what to look at and
   why. Each step is shown with its design's ray diagram. Another picture of a step's design
   is written as an image whose address is ``step:N/KIND``, e.g.
   ``![Where the beams land](step:2/sensor)``; ``step:1,2/KIND`` compares steps on the same

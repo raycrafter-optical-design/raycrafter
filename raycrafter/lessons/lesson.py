@@ -16,6 +16,7 @@ from raycrafter.core.overlays import GROUPS
 from raycrafter.core.state import OpticalState
 
 LESSONS_PACKAGE = "raycrafter.lessons"
+UNORDERED = 1000  # a lesson with no "order" in its header comes after those with one
 NUMBER_PATTERN = re.compile(r"[-+]?\d+(?:\.(\d+))?")
 # The address of a picture in a lesson's text: the step, or the steps to compare, and the kind.
 PICTURE_ADDRESS = r"step:(\d+(?:,\d+)*)/(\w+)"
@@ -95,13 +96,17 @@ class Lesson:
 
 
 def available_lessons() -> list[str]:
-    """The names of the lessons, in alphabetical order."""
+    """The names of the lessons, in the order they are meant to be taken: by the ``order``
+    number in each ``lesson.md``, then by name."""
     folder = resources.files(LESSONS_PACKAGE)
-    return sorted(
-        entry.name
-        for entry in folder.iterdir()
-        if entry.is_dir() and entry.joinpath("lesson.md").is_file()
-    )
+    found = []
+    for entry in folder.iterdir():
+        if entry.is_dir() and entry.joinpath("lesson.md").is_file():
+            header, _body = _split_header(
+                entry.joinpath("lesson.md").read_text("utf-8"), entry.name
+            )
+            found.append((int(header.get("order", UNORDERED)), entry.name))
+    return [name for _order, name in sorted(found)]
 
 
 def load_lesson(name: str) -> Lesson:

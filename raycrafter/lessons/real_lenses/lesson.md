@@ -1,6 +1,7 @@
 ---
 title: Real lenses against paraxial lenses
 summary: Paraxial lenses look perfect. Real ones are not, and a better lens does not fix everything.
+order: 2
 ---
 
 An ideal (paraxial) lens brings every parallel beam to a point, in one flat focal plane, in

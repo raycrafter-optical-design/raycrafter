@@ -1,6 +1,7 @@
 ---
 title: Camera lenses and focal length
 summary: How the focal length of a lens sets the size of the image and the field of view.
+order: 1
 ---
 
 A camera lens forms an image of a distant scene on its sensor. Light from one point of the
