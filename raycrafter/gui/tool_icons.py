@@ -1,8 +1,9 @@
 """Icons for the tool palette and the context bar, drawn in code so no image files are shipped.
 
 Each tool icon is one symbol in one colour, so the tools are easy to tell apart at a glance:
-an arrow (Move), a paraxial lens, a biconvex lens, a user part, an aperture, a detector
-chip, parallel rays (fields) and a focus target (Autofocus). The focus-lock icon is an italic f beside a padlock.
+an arrow (Move), a paraxial lens, a biconvex lens, a user part, an aperture, a detector chip,
+parallel rays (fields), the walls of a tube (mounts) and a focus target (Autofocus). The
+focus-lock icon is an italic f beside a padlock.
 """
 
 from __future__ import annotations
@@ -25,6 +26,7 @@ LENS_COLOUR = palette.LENS  # blue
 USER_PART_COLOUR = palette.SAGITTAL  # orange
 APERTURE_COLOUR = palette.APERTURE  # dark grey, as apertures are drawn
 DETECTOR_COLOUR = palette.DETECTOR  # dark teal, as the detector is drawn
+MOUNT_COLOUR = palette.MOUNT  # grey, as mounts are drawn
 FIELD_COLOUR = "#d6336c"  # pink
 AUTOFOCUS_COLOUR = palette.IMAGE  # green, the colour of the image plane
 FOCUS_LOCKED_COLOUR = palette.GHOST_BLOCKED  # red
@@ -150,6 +152,17 @@ def field_icon() -> QIcon:
             painter.drawLine(QPointF(8, y), QPointF(40, y))
 
     return _draw_icon(FIELD_COLOUR, draw)
+
+
+def mount_icon() -> QIcon:
+    """The side view's symbol for a mount: the two walls of a tube."""
+
+    def draw(painter: QPainter) -> None:
+        painter.setBrush(QColor(MOUNT_COLOUR))
+        painter.drawRect(QRectF(9, 9, 30, 7))
+        painter.drawRect(QRectF(9, 32, 30, 7))
+
+    return _draw_icon(MOUNT_COLOUR, draw)
 
 
 def autofocus_icon() -> QIcon:

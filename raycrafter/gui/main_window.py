@@ -124,6 +124,7 @@ from raycrafter.gui.gap_optimiser import GapOptimiser
 from raycrafter.gui.lens_browser import LensBrowser
 from raycrafter.gui.lens_replacement import LensReplacer
 from raycrafter.gui.lesson_actions import LessonActions
+from raycrafter.gui.mount_panel import MountPanel
 from raycrafter.gui.report_actions import ReportActions
 from raycrafter.gui.side_view import SideView
 from raycrafter.gui.status_readouts import StatusReadouts
@@ -179,6 +180,7 @@ class MainWindow(QMainWindow):
         self.reports = ReportActions(self)  # "Generate report", kept up to date
         self._build_widgets()
         self.tools = ToolActions(self)  # what the palette's tools do
+        self.mount_panel.connect_window(self)
         self._build_menus()
         self._connect_signals()
 
@@ -276,8 +278,9 @@ class MainWindow(QMainWindow):
         self.field_editor.fields_changed.connect(self.request_update)
         # Releasing one of its sliders brings back what is skipped during a drag.
         self.field_editor.drag_finished.connect(self.request_update)
+        self.mount_panel = MountPanel(self.model)
         self.bottom_right = QStackedWidget()
-        for panel in (self.field_tabs, self.lens_browser, self.field_editor):
+        for panel in (self.field_tabs, self.lens_browser, self.field_editor, self.mount_panel):
             self.bottom_right.addWidget(panel)
 
         bottom_row = QHBoxLayout()
@@ -458,8 +461,10 @@ class MainWindow(QMainWindow):
             action(self.side_view.hovered_index)
 
     def delete_under_pointer(self) -> None:
-        """Del: remove the detector or the element under the pointer, if either is."""
-        if self.side_view.detector.hovered:
+        """Del: remove the mount, detector or element under the pointer, if any is."""
+        if self.side_view.mounts.hovered_index is not None:
+            self.mount_panel.remove(self.side_view.mounts.hovered_index)
+        elif self.side_view.detector.hovered:
             self.remove_detector()
         else:
             self.act_on_hovered_element(self.delete_element)
@@ -752,6 +757,8 @@ class MainWindow(QMainWindow):
         self.side_view.cancel_placement()
         self.side_view.rebuild_element_graphics()
         self.field_editor.refresh()
+        self.mount_panel.select(None)  # its number may now mean another mount
+        self.mount_panel.refresh()
         self.status_label.forget()
         self.request_update()
 
@@ -860,6 +867,8 @@ class MainWindow(QMainWindow):
         )
         self.tools.show_selected_aperture(fast_trace.aperture_open_diameters_mm)
         self.refresh_bench_viewer()
+        if self.bottom_right.currentWidget() is self.mount_panel:
+            self.mount_panel.refresh()  # e.g. while a mount, or a lens it follows, is dragged
         self.spot_panel.show_result(fast_trace, field_colours(state))
         self.through_focus_panel.show_result(through_focus)
         if self.spot_tabs.currentWidget() is self.detector_panel:

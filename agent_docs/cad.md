@@ -2,10 +2,11 @@
 
 ## Scope
 `c.step_export` `c.step_kernel` `c.mount_state` `c.mounts` `c.mount_files` `c.mount_import`
-`c.clashes`. GUI end: File > Export STEP (`g.file_actions`, gui.md);
+`c.clashes`. GUI end: File > Export STEP (`g.file_actions`), `g.mount_panel` and
+`g.mount_graphics` (gui.md);
 `Bench.save_step` and the `save_step` agent tool (scripting.md).
 Tests: unit `test_step_export` `test_mounts` `test_step_mounts`; the layers' tests in `test_api`, `test_mcp_tools`, gui
-`test_files`.
+`test_files` `test_mounts`.
 
 ## Map
 - `c.mount_state`: data of a mount (`Mount`, `Bore`, `MatingFrame`, `MountShape`),

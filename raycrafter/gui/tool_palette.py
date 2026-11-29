@@ -23,6 +23,7 @@ from raycrafter.gui.tool_icons import (
     catalogue_lens_icon,
     detector_icon,
     field_icon,
+    mount_icon,
     move_icon,
     paraxial_lens_icon,
     user_part_icon,
@@ -42,6 +43,7 @@ class Tool(Enum):
     ADD_APERTURE = "add aperture"
     ADD_DETECTOR = "add detector"
     ADD_FIELD = "add field"
+    ADD_MOUNT = "add mount"
 
 
 # Per tool: icon maker, name for the tooltip, and keyboard shortcut. F is not used: it flips
@@ -54,6 +56,7 @@ TOOL_DETAILS: dict[Tool, tuple] = {
     Tool.ADD_APERTURE: (aperture_icon, "Add aperture", "A"),
     Tool.ADD_DETECTOR: (detector_icon, "Add detector to the image plane", "D"),
     Tool.ADD_FIELD: (field_icon, "Add field", "R"),
+    Tool.ADD_MOUNT: (mount_icon, "Add or edit mounts", "M"),
 }
 
 # Where the per-lens actions are, since they are not buttons.
