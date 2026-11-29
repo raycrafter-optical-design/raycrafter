@@ -5,7 +5,7 @@
 Tests: unit `test_scaled_slider` `test_compile_notice` `test_view_3d` `test_gui_conventions`; all of
 `tests/test_integration/gui/` (fixtures in its `conftest.py`, shared helpers `helpers.py`, one
 file per area: placing, gaps, assemblies, fields, lens_browser, side_view, files, undo,
-report_3d, window, apertures, detector, drop_downs, stop). A new GUI test goes in its area's file.
+report_3d, window, apertures, detector, drop_downs, stop, key_planes). A new GUI test goes in its area's file.
 
 ## Layout of the window (MW)
 - Left: `ToolPalette` (`g.tool_palette`; `Tool` enum). Top: `ContextBar` (`g.context_bar`;
@@ -32,6 +32,9 @@ report_3d, window, apertures, detector, drop_downs, stop). A new GUI test goes i
   `start_placement`).
 - `detector_panel`: the Detector tab: light over the active area, fraction per fld.
 - `detector_settings`: the context bar's shape, size and Remove for a selected detector.
+- `plane_guide`: the SV's focal point marks and the snapping during drags and placing
+  (`PlaneGuide`; Alt drags freely). `move_to_menu`: the element menu's "Move to".
+- `side_readouts`: the SV's square grid and trace/draw timings.
 - `ray_curves`: width, colour and antialiasing of the SV's rays.
 - `stop_marker`: the SV's "stop" tag over the aperture stop. The stop is chosen from the
   element menu (`MW.set_stop`); the "Fields fill the stop" box and greyed sliders are in

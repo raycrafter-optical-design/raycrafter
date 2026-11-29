@@ -1,0 +1,87 @@
+"""The ``Bench`` methods for key planes (focal points and foci) and putting elements on them.
+
+``Bench`` (``raycrafter.api``) inherits these, so a script calls them on a bench. They are
+kept apart from ``raycrafter.api`` to keep that file a manageable size.
+
+An objective is put with its rear focal plane on a tube lens's front focal point like this:
+
+>>> from raycrafter import Bench
+>>> bench = Bench(empty=True)
+>>> objective = bench.add_paraxial_lens(10.0)  # at z = 100 mm
+>>> tube = bench.add_paraxial_lens(200.0)
+>>> bench.set_image_z(600.0)
+>>> bench.move_element_to(tube.index, front_z_mm=330.0).front_z_mm
+330.0
+>>> (target,) = [p for p in bench.key_planes() if p.label == "F of Paraxial f=+200 mm"]
+>>> target.z_mm
+130.0
+>>> bench.move_element_to(objective.index, front_z_mm=target.z_mm - 10.0).front_z_mm
+120.0
+"""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
+from raycrafter.core.key_planes import KeyPlane
+
+if TYPE_CHECKING:
+    from raycrafter.api import ElementInfo
+
+
+class PlaneMethods:
+    """Finding key planes and moving elements onto them, for ``Bench`` to inherit.
+
+    Every method goes through ``Bench._call``, so it works the same on a headless bench and
+    on one connected to a RayCrafter window.
+    """
+
+    if TYPE_CHECKING:  # provided by Bench
+
+        def _call(self, tool_name: str, **arguments) -> dict: ...
+
+        @property
+        def elements(self) -> list[ElementInfo]: ...
+
+    def key_planes(self) -> list[KeyPlane]:
+        """Every focal point and focus, left to right (see ``raycrafter.core.key_planes``).
+
+        Each has ``z_mm``, ``kind``, ``owner``, ``element_indices``, ``distance_mm`` (of a
+        focal point, from the glass) and ``label``, e.g. ``"F\u2032 of AC254-100-A"``.
+
+        Example
+        -------
+        >>> bench = Bench()
+        >>> rear = bench.key_planes()[1]
+        >>> rear.label, round(rear.distance_mm, 1)
+        ('F\u2032 of ACT508-200-A', 190.6)
+        """
+        return [
+            KeyPlane(
+                z_mm=plane["z_mm"],
+                kind=plane["kind"],
+                element_indices=tuple(plane["element_indices"]),
+                owner=plane["owner"],
+                distance_mm=plane["distance_mm"],
+            )
+            for plane in self._call("get_key_planes")["planes"]
+        ]
+
+    def move_element_to(self, element_index: int, front_z_mm: float) -> ElementInfo:
+        """Put an element's front exactly at ``front_z_mm`` and return its snapshot.
+
+        Raises
+        ------
+        ValueError
+            If it cannot get exactly there; nothing is changed then.
+
+        Example
+        -------
+        >>> bench = Bench()
+        >>> bench.move_element_to(0, front_z_mm=60.0).front_z_mm
+        60.0
+        """
+        result = self._call(
+            "move_element_to", element_index=int(element_index), front_z_mm=float(front_z_mm)
+        )
+        return self.elements[result["moved_element_index"]]

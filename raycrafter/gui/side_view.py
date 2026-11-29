@@ -38,7 +38,7 @@ from __future__ import annotations
 import numpy as np
 import pyqtgraph as pg
 from PyQt6.QtCore import QEvent, QPoint, QPointF, Qt, QTimer, pyqtSignal
-from PyQt6.QtGui import QColor, QCursor, QFont, QTextOption
+from PyQt6.QtGui import QColor, QCursor, QFont
 
 from raycrafter import palette
 from raycrafter.core.analysis import RayPaths
@@ -68,16 +68,15 @@ from raycrafter.gui.lens_shapes import (
     paraxial_grab_margin_mm,
     shape_for,
 )
+from raycrafter.gui.plane_guide import PlaneGuide
 from raycrafter.gui.ray_curves import style_ray_curves
+from raycrafter.gui.side_readouts import SquareGrid, TimingReadout
 from raycrafter.gui.stop_marker import StopMarker
 from raycrafter.gui.style import PLOT_BOTTOM_GAP_PX, join_with_gaps, scaled_font, style_plot
 from raycrafter.gui.tag_labels import TAG_TRIM_PX, PlaneLabel, TagLabel
 
 SIDE_PLOT_MIN_HEIGHT_PX = 240  # the side view is never squeezed below this height
 SIDE_PLOT_TOP_GAP_PX = 8  # space between the top edge and the top of the y axis
-SIDE_GRID_CELL_PX = 40  # grid cells are this many screen pixels on each side
-TIMING_EDGE_GAP_PX = 7  # timings sit this far from the plot's right edge
-TIMING_BOTTOM_GAP_PX = 24  # and this far above its bottom edge, clear of the gap dimensions
 TIMING_FONT_SCALE = 2 / 3  # timing text is this fraction of the default axis number size
 TICK_FONT_SCALE = 0.9  # the axis numbers are a little smaller than the default
 LENS_NAME_GAP_PX = 3  # gap between the top of a lens and its name tag
@@ -173,13 +172,14 @@ class SideView(pg.PlotWidget):
         side.vb.sigResized.connect(self.update_grid)
         side.vb.sigResized.connect(self.on_view_resized)
         side.vb.sigResized.connect(self.axis_glyph.place)
-        side.vb.sigResized.connect(self.place_timing_label)  # it is placed in screen pixels
         self.image_line.sigPositionChanged.connect(self.on_image_dragged)
         # The signal passes the line itself; drag_finished takes no arguments.
         self.image_line.sigPositionChangeFinished.connect(lambda _line: self.drag_finished.emit())
         self.image_line.sigPositionChanged.connect(self.place_image_label)
         self.source_line.sigPositionChanged.connect(self.on_source_dragged)
         self.source_line.sigPositionChangeFinished.connect(lambda _line: self.drag_finished.emit())
+        for line in (self.image_line, self.source_line):
+            line.sigPositionChangeFinished.connect(lambda _line: self.stop_guide())
         self.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.customContextMenuRequested.connect(self.on_right_click)
         self.scene().sigMouseMoved.connect(self.on_hover)
@@ -188,13 +188,7 @@ class SideView(pg.PlotWidget):
 
     def _add_items(self, side: pg.PlotItem) -> None:
         """Create the grid, rays, image line, captions and lens name tag."""
-        # Square grid: drawn by hand (not with showGrid) so its cells stay square on screen
-        # even though the z and y axes cover very different distances in mm.
-        self.grid_curve = pg.PlotCurveItem(
-            pen=pg.mkPen(palette.SIDE_GRID, width=1), connect="finite"
-        )
-        self.grid_curve.setZValue(-10)  # behind the lenses and rays
-        side.addItem(self.grid_curve)
+        self.grid = SquareGrid(side)
 
         self.axis_glyph = AxisGlyph(side)
 
@@ -202,6 +196,7 @@ class SideView(pg.PlotWidget):
         self.gap_dimensions = GapDimensions(side)
         self.detector = SideDetector(self)
         self.stop_marker: StopMarker | None = None  # made once the name tag exists
+        self.guide: PlaneGuide | None = None  # likewise
 
         self.image_line = pg.InfiniteLine(
             angle=90,
@@ -226,12 +221,7 @@ class SideView(pg.PlotWidget):
         side.addItem(self.source_line)
         self.source_label = PlaneLabel(side, "source", palette.SOURCE)
 
-        # Trace and draw timings: small grey text in the bottom-right corner. Its font size is
-        # set in showEvent, once the style sheet has fixed the size of the axis numbers.
-        self.timing_label = pg.TextItem(color=palette.TIMING, anchor=(1, 1))
-        self.place_timing_label()
-        self.timing_label.setZValue(50)
-        side.addItem(self.timing_label, ignoreBounds=True)
+        self.timings = TimingReadout(side)  # its font is set in showEvent
 
         # Lens name tag: centred just above the hovered lens, text a little smaller than default.
         self.name_tag = TagLabel("", palette.LENS_HOVER, anchor=(0.5, 1))
@@ -242,6 +232,7 @@ class SideView(pg.PlotWidget):
         # near the top edge. Its position is therefore in plot-item pixels (see place_name_tag).
         self.name_tag.setParentItem(side)
         self.stop_marker = StopMarker(self)
+        self.guide = PlaneGuide(self)
 
     @staticmethod
     def _image_line_pen():
@@ -263,7 +254,7 @@ class SideView(pg.PlotWidget):
         side.setXRange(*z_range, padding=0)
         side.setYRange(*y_range, padding=0)
         self.update_grid()
-        self.place_timing_label()
+        self.timings.place()
 
     def image_max_z(self) -> float:
         """The furthest z (mm) the image plane can be dragged to: just inside the right edge."""
@@ -372,52 +363,12 @@ class SideView(pg.PlotWidget):
             side.removeItem(self.ray_curves.pop())
 
     def set_timings(self, trace_ms: float, draw_ms: float) -> None:
-        """Show the trace and draw times, right-aligned in the bottom-right corner."""
-        # TextItem only aligns text through HTML, which then also needs the colour.
-        self.timing_label.setHtml(
-            f'<div style="text-align: right; color: {palette.TIMING}">'
-            f"trace {trace_ms:.0f} ms<br>draw {draw_ms:.0f} ms</div>"
-        )
-        # Alignment only works once the text box has a fixed width, so fix it to the text's
-        # own. Wrapping is off and a few pixels of slack added, because idealWidth() can come
-        # out slightly narrower than the text needs, which wrapped it onto many lines.
-        document = self.timing_label.textItem.document()
-        text_option = document.defaultTextOption()
-        text_option.setWrapMode(QTextOption.WrapMode.NoWrap)
-        document.setDefaultTextOption(text_option)
-        self.timing_label.textItem.setTextWidth(document.idealWidth() + 12)
-        self.timing_label.updateTextPos()  # the anchored corner, for the new width
+        """Show the trace and draw times in the bottom-right corner."""
+        self.timings.show(trace_ms, draw_ms)
 
     def update_grid(self, *_args) -> None:
-        """Redraw the grid so every cell is the same size on screen (a true square).
-
-        The grid is anchored at the origin (z = 0, y = 0). Its spacing is set in data units
-        per axis so that each cell spans SIDE_GRID_CELL_PX pixels both across and up-down.
-        This runs whenever the plot is resized.
-        """
-        view_box = self.getPlotItem().vb
-        width_px, height_px = view_box.width(), view_box.height()
-        if width_px <= 0 or height_px <= 0:
-            return
-
-        z_min, z_max = self.z_range
-        y_min, y_max = self.y_range
-        cell_z_mm = SIDE_GRID_CELL_PX * (z_max - z_min) / width_px
-        cell_y_mm = SIDE_GRID_CELL_PX * (y_max - y_min) / height_px
-
-        # Lines of constant z (vertical) and constant y (horizontal), each as two end points.
-        x_points, y_points = [], []
-        z_steps = np.arange(np.ceil(z_min / cell_z_mm), np.floor(z_max / cell_z_mm) + 1)
-        for z_position in z_steps * cell_z_mm:
-            x_points += [z_position, z_position, np.nan]
-            y_points += [y_min, y_max, np.nan]
-
-        y_steps = np.arange(np.ceil(y_min / cell_y_mm), np.floor(y_max / cell_y_mm) + 1)
-        for y_position in y_steps * cell_y_mm:
-            x_points += [z_min, z_max, np.nan]
-            y_points += [y_position, y_position, np.nan]
-
-        self.grid_curve.setData(np.array(x_points), np.array(y_points))
+        """Redraw the square grid (see ``SquareGrid.draw``)."""
+        self.grid.draw(self.z_range, self.y_range)
 
     # ------------------------------------------------------------------ gaps
 
@@ -513,7 +464,7 @@ class SideView(pg.PlotWidget):
             for axis_name in ("bottom", "left"):
                 side.getAxis(axis_name).setStyle(tickFont=scaled_font(axis_font, TICK_FONT_SCALE))
             self.tick_fonts_scaled = True
-            self.timing_label.setFont(scaled_font(axis_font, TIMING_FONT_SCALE))
+            self.timings.set_font(scaled_font(axis_font, TIMING_FONT_SCALE))
         self.axis_glyph.place()
 
     # ------------------------------------------------------------- hover and colours
@@ -596,8 +547,9 @@ class SideView(pg.PlotWidget):
     def place_name_tag(self) -> None:
         """Show the name tag where it belongs, and the stop's tag around it."""
         self._place_hover_tag()
-        if self.stop_marker is not None:
+        if self.stop_marker is not None and self.guide is not None:
             self.stop_marker.update()
+            self.guide.update()
 
     def _place_hover_tag(self) -> None:
         """Show the hovered lens's part number centred above it, a few pixels clear of its top.
@@ -714,7 +666,11 @@ class SideView(pg.PlotWidget):
         if not state.lenses or state.source_gap_locked:
             return
         highest_z = self.model.highest_source_z()
-        wanted_z = float(np.clip(self.source_line.value(), AXIS_START_Z, highest_z))
+        assert self.guide is not None  # made with the plot
+        self.guide.start_plane_drag("source")
+        snapped_z = self.guide.snapped(self.source_line.value())
+        wanted_z = float(np.clip(snapped_z, AXIS_START_Z, highest_z))
+        self.guide.arrived(snapped_z, wanted_z)
         self.model.set_source_z(wanted_z)
         self.source_label.set_plane_z(wanted_z)
         self.changed.emit()
@@ -722,14 +678,6 @@ class SideView(pg.PlotWidget):
     def place_image_label(self, *_args) -> None:
         """Move the "image" caption to where the image line is."""
         self.image_label.set_plane_z(self.image_line.value())
-
-    def place_timing_label(self, *_args) -> None:
-        """Put the trace and draw timings in the bottom-right corner of the plot, above the
-        row of gap dimensions (the plane captions take the top corners)."""
-        view_box = self.getPlotItem().vb
-        corner = view_box.sceneBoundingRect().bottomRight()
-        wanted = QPointF(corner.x() - TIMING_EDGE_GAP_PX, corner.y() - TIMING_BOTTOM_GAP_PX)
-        self.timing_label.setPos(view_box.mapSceneToView(wanted))
 
     def on_hover(self, scene_position: QPointF) -> None:
         """Track the lens under the pointer; show a left/right arrow over anything draggable.
@@ -798,6 +746,8 @@ class SideView(pg.PlotWidget):
             placement.ghosts.append(ghost)
         placement.set_visible(False)  # shown once the pointer is over the plot
         self.placement = placement
+        assert self.guide is not None  # made with the plot
+        self.guide.start_placement(new_lenses)
         self.restyle_ray_curves()  # quickly: the ghost repaints them as it moves
 
         for graphics in self.element_graphics:
@@ -823,7 +773,8 @@ class SideView(pg.PlotWidget):
             return
 
         pointer_z = view_box.mapSceneToView(scene_position).x()
-        requested_front_z = pointer_z - placement.length_mm / 2.0
+        assert self.guide is not None  # made with the plot
+        requested_front_z = self.guide.snapped(pointer_z - placement.length_mm / 2.0)
         free_front_z = self.model.free_front_z(
             placement.length_mm,
             requested_front_z,
@@ -832,6 +783,7 @@ class SideView(pg.PlotWidget):
         )
         placement.fits = free_front_z is not None
         placement.move_to(requested_front_z if free_front_z is None else free_front_z)
+        self.guide.arrived(requested_front_z, placement.elements[0].z)
 
         placement.draw()
         placement.set_visible(True)
@@ -901,6 +853,8 @@ class SideView(pg.PlotWidget):
         """Remove the ghost and make the lenses on the bench draggable again."""
         placement.remove()
         self.placement = None
+        assert self.guide is not None  # made with the plot
+        self.guide.stop()
         self.restyle_ray_curves()
         for graphics in self.element_graphics:
             graphics.region.setMovable(True)
@@ -966,7 +920,12 @@ class SideView(pg.PlotWidget):
         self.close_gap_editor()
         self.element_drag_active = True
         index = self.element_graphics.index(graphics)
-        new_order = self.model.move_element(index, graphics.requested_front_z())
+        assert self.guide is not None  # made with the plot
+        self.guide.start_element_drag(index)
+        wanted_z = self.guide.snapped(graphics.requested_front_z())
+        element = self.model.state.elements[index]
+        new_order = self.model.move_element(index, wanted_z)
+        self.guide.arrived(wanted_z, element.z)
         if new_order is not None:
             # The lens list was reordered; reorder the graphics (and the hover marker) to match,
             # so the item being dragged keeps showing the lens it belongs to.
@@ -981,6 +940,8 @@ class SideView(pg.PlotWidget):
     def on_element_drag_finished(self) -> None:
         """The mouse was released after dragging a lens: bring the name tag back."""
         self.element_drag_active = False
+        assert self.guide is not None  # made with the plot
+        self.guide.stop()
         self.place_name_tag()
         self.drag_finished.emit()
 
@@ -988,10 +949,19 @@ class SideView(pg.PlotWidget):
         """True while the mouse is holding a lens or the image plane."""
         return self.element_drag_active or self.image_line.moving or self.source_line.moving
 
+    def stop_guide(self) -> None:
+        """A dragged plane was released: no more snapping."""
+        if self.guide is not None:
+            self.guide.stop()
+
     def on_image_dragged(self) -> None:
         """The image line was dragged: keep it behind the last lens and inside the view."""
         self.close_gap_editor()
         state = self.model.state
         minimum_z = state.last_back_z() + MIN_IMAGE_GAP_MM if state.elements else self.z_range[0]
-        state.image_z = float(np.clip(self.image_line.value(), minimum_z, self.image_max_z()))
+        assert self.guide is not None  # made with the plot
+        self.guide.start_plane_drag("image")
+        wanted_z = self.guide.snapped(self.image_line.value())
+        state.image_z = float(np.clip(wanted_z, minimum_z, self.image_max_z()))
+        self.guide.arrived(wanted_z, state.image_z)
         self.changed.emit()

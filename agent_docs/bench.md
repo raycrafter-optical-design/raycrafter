@@ -2,10 +2,10 @@
 
 ## Scope
 `c.__init__` (exports OM) `c.state` `c.model` `c.placement` `c.apertures` `c.detector`
-`c.stop` `c.moving` `c.gaps` `c.assemblies` `c.plossl` `c.replacement` `c.gap_optimisation` `c.history` `c.examples`.
+`c.stop` `c.key_planes` `c.moving` `c.gaps` `c.assemblies` `c.plossl` `c.replacement` `c.gap_optimisation` `c.history` `c.examples`.
 Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane` `test_assemblies`
 `test_plossl` `test_lens_replacement` `test_gap_optimisation` `test_undo` `test_unsaved_changes`
-`test_apertures` `test_aperture_in_locked_gap` `test_detector` `test_stop`; gui `test_placing` `test_gaps` `test_assemblies` `test_undo`
+`test_apertures` `test_aperture_in_locked_gap` `test_detector` `test_stop` `test_key_planes`; gui `test_placing` `test_gaps` `test_assemblies` `test_undo`
 `test_apertures` `test_detector`.
 
 ## Map
@@ -26,6 +26,8 @@ Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane
   `contains`. `c.analysis` traces them.
 - `c.stop`: which element is the aperture stop (`is_stop`, one at most) and whether the flds
   fill it (`OS.fields_fill_stop`): `set_stop`, `set_fields_fill_stop`, `filled_stop`.
+- `c.key_planes`: focal points of each lens or asm (`all_focal_planes`, `lens_unit`), foci of the
+  selected fld (`foci`); `anchors`, `targets`, `snap`, `move_to` (exact, or refused).
 - `c.moving`: `move_element` (drag an element with its block; swap neighbouring blocks; loose
   apertures).
 - `c.gaps`: `AirGap`, `air_gaps`, `set_gap`, `set_gap_locked`, `block_indices`/`blocks`,
@@ -178,3 +180,10 @@ locked gaps and asms, as deleting and placing it would. Rob's choice.
 W: being able to place one there but not drag it there was unexpected.
 X: in 261128 "Apertures may stand in a locked gap or inside an assembly", the aperture only
 sliding between its neighbours.
+
+### 261129 Focal points are marked, and elements snap or move to them (#77, #107)
+D: F and F' of a lens, or of an asm as one optic, are shown for what is hovered or selected;
+while dragging or placing, elements snap to them and to foci, by themselves or by their own F or
+F'; a menu moves them there exactly. Rob's choices.
+W: eyeballing is not enough for an iris at a focus or an objective's back focal plane. Images of
+the source or stop are left to #96: in the 4f systems of interest they fall on f.

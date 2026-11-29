@@ -654,7 +654,8 @@ def compute_ray_fan(state: OpticalState) -> RayFanResult:
 
 
 def compute_f_number(state: OpticalState) -> FNumberResult | None:
-    """The f-number from the transmitted beam diameter; None without lenses or beams.
+    """The f-number from the transmitted beam diameter; None without lenses or beams, or for
+    an afocal system.
 
     The beam is the selected field, put on axis (see ``transmitted_beam_diameter``). This
     needs an extra trace, so it is not part of ``trace_fast``: the GUI computes it only
@@ -666,7 +667,10 @@ def compute_f_number(state: OpticalState) -> FNumberResult | None:
         return None
     optic = build_optic(state)
     transmitted_diameter_mm, launched_diameter_mm = _measure_transmitted_diameter(state, optic)
-    effective_focal_length = float(optic.paraxial.f2())
+    with np.errstate(divide="ignore", invalid="ignore"):  # as in ``_system_summary``
+        effective_focal_length = float(optic.paraxial.f2())
+    if not np.isfinite(effective_focal_length):
+        return None  # an afocal system, such as a 4f relay, has no f-number
     if transmitted_diameter_mm > 0.0:
         f_number = abs(effective_focal_length) / transmitted_diameter_mm
     else:

@@ -38,7 +38,7 @@ SAME_FOCAL_LENGTH_TOLERANCE = 0.10  # "same f" lists lenses within ±10% of the 
 OVERLAP_TOLERANCE_MM = 1e-9  # lenses may touch, allowing for rounding
 
 
-def _alone(lenses: list[PlacedLens], wavelength_nm: float) -> OpticalState:
+def lenses_alone(lenses: list[PlacedLens], wavelength_nm: float) -> OpticalState:
     """A bench holding only copies of these lenses, traced at one wavelength."""
     copies = copy.deepcopy(lenses)
     return OpticalState(
@@ -55,7 +55,7 @@ def focal_length_mm(lens: PlacedLens, wavelength_nm: float) -> float:
     """
     if lens.paraxial_focal_length_mm is not None:
         return lens.paraxial_focal_length_mm
-    return float(optic_builder.build_optic(_alone([lens], wavelength_nm)).paraxial.f2())
+    return float(optic_builder.build_optic(lenses_alone([lens], wavelength_nm)).paraxial.f2())
 
 
 def principal_planes_z(
@@ -67,7 +67,7 @@ def principal_planes_z(
     """
     if len(lenses) == 1 and lenses[0].is_paraxial:
         return lenses[0].z, lenses[0].z  # a thin lens is its own principal plane
-    state = _alone(lenses, wavelength_nm)
+    state = lenses_alone(lenses, wavelength_nm)
     paraxial = optic_builder.build_optic(state).paraxial
     if not np.isfinite(float(paraxial.f2())):
         return None

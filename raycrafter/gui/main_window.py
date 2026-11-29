@@ -17,6 +17,9 @@ What each tool does is in ``raycrafter.gui.tool_actions``.
   (``raycrafter.gui.gap_optimiser``). Lenses joined by locked gaps move as one. The fields
   are defined at the source plane ("source"), which by default moves with the first lens;
   right-click its caption to unlock it, then drag it or type its gap.
+- Hovering or selecting a lens marks its focal points (those of its assembly, as one optic).
+  Dragged and placed elements snap to focal points and foci (Alt moves freely), and "Move to"
+  in the element menu puts one exactly on a plane.
 - Right-click a lens or aperture and tick "Aperture stop" to make it the stop (tagged "stop").
   "Fields fill the stop", in the field editor, then aims every field's rays to fill it; the
   status bar says if a field cannot, or if something clips the light before the stop.
@@ -121,6 +124,7 @@ from raycrafter.gui.file_actions import FileActions
 from raycrafter.gui.gap_optimiser import GapOptimiser
 from raycrafter.gui.lens_browser import LensBrowser
 from raycrafter.gui.lens_replacement import LensReplacer
+from raycrafter.gui.move_to_menu import add_move_to_menu
 from raycrafter.gui.report_actions import ReportActions
 from raycrafter.gui.side_view import SideView
 from raycrafter.gui.style import style_sheet
@@ -424,6 +428,16 @@ class MainWindow(QMainWindow):
         menu.addAction("Remove detector\tDel").triggered.connect(self.remove_detector)
         return menu
 
+    def move_element_to(self, element_index: int, front_z: float) -> None:
+        """Put an element exactly somewhere (the menu's "Move to"), or say why it cannot go."""
+        try:
+            self.model.move_to(element_index, front_z)
+        except ValueError as error:
+            self.statusBar().showMessage(str(error), STATUS_MESSAGE_MS)
+            return
+        self.side_view.rebuild_element_graphics()  # the order may have changed
+        self.request_update()
+
     def set_stop(self, element_index: int | None) -> None:
         """Make an element the aperture stop, or have none."""
         self.model.set_stop(element_index)
@@ -533,6 +547,8 @@ class MainWindow(QMainWindow):
         if isinstance(element, PlacedLens):
             menu.addSeparator()
             self.replacer.add_menu_entries(menu, element_index)
+
+        add_move_to_menu(menu, self.model.state, element_index, self.move_element_to)
 
         menu.addSeparator()
         stop_action = menu.addAction("Aperture stop")

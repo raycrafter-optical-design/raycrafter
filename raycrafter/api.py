@@ -94,6 +94,7 @@ from raycrafter.lenscatalog.catalog import CatalogEntry
 from raycrafter.lenscatalog.selection import search_catalog
 from raycrafter.mcp_server.link import LinkClient, LinkUnavailable
 from raycrafter.mcp_server.tools import DesignTools
+from raycrafter.plane_methods import PlaneMethods
 from raycrafter.report import build_report_html, figures
 from raycrafter.stop_methods import StopMethods
 
@@ -284,6 +285,7 @@ class Bench(
     DetectorMethods,
     GapMethods,
     FieldMethods,
+    PlaneMethods,
     StopMethods,
 ):
     """A lens bench: a row of lenses on an optical axis, beams of light and an image plane.

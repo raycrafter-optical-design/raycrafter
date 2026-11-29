@@ -35,6 +35,7 @@ from raycrafter.core.zmx_import import ZmxImportError
 from raycrafter.lenscatalog.catalog import CatalogEntry
 from raycrafter.lenscatalog.selection import search_catalog
 from raycrafter.mcp_server.detector_tools import DetectorTools, detector_properties
+from raycrafter.mcp_server.plane_tools import PlaneTools
 from raycrafter.mcp_server.stop_tools import StopTools, stop_properties
 from raycrafter.palette import is_hex_colour
 from raycrafter.report import figures
@@ -48,6 +49,7 @@ READ_ONLY_TOOL_NAMES = [
     "get_design",
     "get_detector",
     "get_stop",
+    "get_key_planes",
     "search_lenses",
     "get_lens",
     "get_summary",
@@ -66,6 +68,7 @@ EDITING_TOOL_NAMES = [  # these change the design, so a window must redraw after
     "add_aperture",
     "set_aperture",
     "move_element",
+    "move_element_to",
     "set_gap",
     "lock_gap",
     "set_source_gap",
@@ -170,7 +173,7 @@ def _thinning_indices(point_count: int) -> np.ndarray:
     return np.unique(np.linspace(0, point_count - 1, MAX_CURVE_POINTS).round().astype(int))
 
 
-class DesignTools(DetectorTools, StopTools):
+class DesignTools(DetectorTools, PlaneTools, StopTools):
     """What an agent can ask of one ``OpticalModel``.
 
     Parameters

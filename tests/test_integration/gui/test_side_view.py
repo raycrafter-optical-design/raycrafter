@@ -262,7 +262,7 @@ def test_the_timings_sit_bottom_right_clear_of_the_image_label(application):
     application.processEvents()
 
     plot_area = side_view.getPlotItem().vb.sceneBoundingRect()
-    timings = side_view.timing_label.sceneBoundingRect()
+    timings = side_view.timings.item.sceneBoundingRect()
     assert plot_area.contains(timings)
     assert plot_area.right() - timings.right() < 15
     assert plot_area.bottom() - timings.bottom() < 30

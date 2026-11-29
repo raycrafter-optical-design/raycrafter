@@ -21,6 +21,7 @@ APERTURE_OPEN_HOVER = "#6c757d"
 RAY = "#e8a317"  # amber: the rays in the app icon
 IMAGE = "#2f9e44"  # green: the image plane and "current image plane" markers
 STOP = "#862e9c"  # plum: the tag marking the aperture stop
+KEY_PLANE = "#d9480f"  # burnt orange: focal points, foci and what is snapped to them
 DETECTOR = "#0b7285"  # dark teal: the detector's active area
 DETECTOR_HOVER = "#063f4a"
 SOURCE = "#b5650d"  # brown-orange: the source plane, where the beams are defined

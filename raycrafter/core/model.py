@@ -50,6 +50,7 @@ from raycrafter.core import (
     fields,
     gap_optimisation,
     gaps,
+    key_planes,
     moving,
     optic_builder,
     placement,
@@ -435,6 +436,12 @@ class OpticalModel:
     def set_finite_object(self, finite: bool) -> None:
         """Make the fields object points or beams (see ``fields.set_finite_object``)."""
         fields.set_finite_object(self.state, finite)
+
+    # ---------------------------------------------------------------- key planes
+
+    def move_to(self, element_index: int, front_z: float) -> list[int] | None:
+        """Put an element exactly somewhere (see ``key_planes.move_to``)."""
+        return key_planes.move_to(self.state, element_index, front_z)
 
     # ---------------------------------------------------------------- aperture stop
 

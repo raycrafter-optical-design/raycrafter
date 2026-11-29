@@ -2,7 +2,7 @@
 
 ## Scope
 `raycrafter.api` `raycrafter.aperture_methods` `raycrafter.assembly_methods`
-`raycrafter.detector_methods` `raycrafter.stop_methods` `raycrafter.field_methods` `raycrafter.gap_methods`
+`raycrafter.detector_methods` `raycrafter.stop_methods` `raycrafter.plane_methods` `raycrafter.field_methods` `raycrafter.gap_methods`
 `raycrafter.design_files` `raycrafter.__init__` `m.*`. Window end of the link: `g.agent_link`
 (gui.md).
 Tests: unit `test_api` `test_mcp_tools` `test_mcp_server` `test_agent_link`; gui `test_window`
@@ -13,12 +13,13 @@ Tests: unit `test_api` `test_mcp_tools` `test_mcp_server` `test_agent_link`; gui
   `Bench.connect()` drives the open window. Edits go through `DesignTools`; analyses run locally
   on a copy and return NumPy results (`_call`, `_state`). HOT.
 - `*_methods.py`, `design_files.py`: `Bench` mixins (`aperture_methods`, assemblies/user parts,
-  flds, gaps/SP, detector, stop, files), split out to keep `api.py` under 1000 lines.
+  flds, gaps/SP, detector, stop, planes, files), split out to keep `api.py` under 1000 lines.
 - `raycrafter.__init__`: lazy `Bench` import so `import raycrafter` doesn't load OL/matplotlib.
 - `m.tools`: `DesignTools`: every agent operation as plain methods on an OM; no MCP library.
   HOT.
 - `m.detector_tools`: `DesignTools` mixin: get, set and remove the detector.
 - `m.stop_tools`: `DesignTools` mixin: get and set the aperture stop; make the flds fill it.
+- `m.plane_tools`: `DesignTools` mixin: `get_key_planes`, `move_element_to`.
 - `m.server`: publishes `DesignTools` over MCP (`build_server`, `main` = `raycrafter-mcp`).
 - `m.link`: localhost HTTP link (`LinkServer` in the window, `LinkClient` in MCP/Bench), port and
   token in `~/.raycrafter/agent_link.json` (`RAYCRAFTER_LINK_FILE` overrides; tests point it

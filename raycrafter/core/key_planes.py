@@ -1,0 +1,333 @@
+"""Key planes on the bench, and putting an element exactly on one.
+
+Two kinds of plane are found:
+
+- The **focal points** of every lens, and of every assembly taken as one optic (a Plossl
+  pair has one pair of focal points, not two): F in front and F′ behind, paraxial, at the
+  selected field's wavelength, with their distance from the outermost glass.
+- The **foci** of the selected field: in each air space after a lens or aperture, where its
+  traced rays come to their smallest spot, if they do come to one there.
+
+An element can be put on a plane by itself (e.g. an aperture at a focus) or by one of its own
+focal points (e.g. an objective's rear focal plane on a tube lens's focal point): these are
+its **anchors**. ``snap`` finds the anchor and plane that nearly coincide as an element is
+dragged, and ``move_to`` puts it there exactly.
+
+It has no Qt code.
+"""
+
+from __future__ import annotations
+
+import copy
+from dataclasses import dataclass, fields, replace
+
+import numpy as np
+
+from raycrafter.core import gaps, moving
+from raycrafter.core.optic_builder import build_optic
+from raycrafter.core.ray_launch import launch_rays, pupil_points, trace_rays
+from raycrafter.core.replacement import lenses_alone
+from raycrafter.core.state import AnyElement, OpticalState, PlacedLens
+
+FRONT_FOCAL = "front focal point"
+REAR_FOCAL = "rear focal point"
+FOCUS = "focus"
+
+FOCUS_RINGS = 3  # of the hexapolar pattern whose smallest spot is a focus
+# Rays count as coming to a focus in a space if their spot shrinks to this fraction of its
+# size as they enter it. A nearly collimated beam has a faint minimum that is no focus.
+FOCUS_SHRINK = 0.25
+FOCUS_REACH_MM = 2000.0  # a focus further than this behind the last element is not offered
+MOVE_TOLERANCE_MM = 1e-6
+
+
+@dataclass(frozen=True)
+class KeyPlane:
+    """A plane across the axis worth knowing about.
+
+    Attributes
+    ----------
+    z_mm : float
+        Where it is.
+    kind : str
+        FRONT_FOCAL, REAR_FOCAL or FOCUS.
+    element_indices : tuple of int
+        The lenses whose focal point it is; for a focus, the element the rays last left.
+    owner : str
+        The lens's or assembly's name; for a focus, the field's.
+    distance_mm : float or None
+        Of a focal point: from the outermost glass vertex on that side, counted away from
+        the glass (negative for a focal point inside or beyond it, as a diverging lens's).
+    """
+
+    z_mm: float
+    kind: str
+    element_indices: tuple[int, ...]
+    owner: str
+    distance_mm: float | None = None
+
+    @property
+    def symbol(self) -> str:
+        """ "F", "F′" or "focus"."""
+        return {FRONT_FOCAL: "F", REAR_FOCAL: "F′", FOCUS: "focus"}[self.kind]
+
+    @property
+    def label(self) -> str:
+        """What it is, e.g. "F′ of AC254-100-A" or "focus of Field 0"."""
+        return f"{self.symbol} of {self.owner}"
+
+
+@dataclass(frozen=True)
+class Anchor:
+    """A point of an element that can be put on a plane.
+
+    Attributes
+    ----------
+    offset_mm : float
+        Behind the element's front vertex (negative: in front of it).
+    name : str
+        "itself" (an aperture, or a thin lens's own plane), "its F" or "its F′".
+    """
+
+    offset_mm: float
+    name: str
+
+
+# ---------------------------------------------------------------------- finding planes
+
+
+def lens_unit(state: OpticalState, element_index: int) -> tuple[int, ...]:
+    """The lenses that act with this one as one optic: those of its assembly, or itself.
+
+    Empty for an aperture that is in no assembly.
+    """
+    element = state.elements[element_index]
+    if element.assembly_id is None:
+        return (element_index,) if isinstance(element, PlacedLens) else ()
+    return tuple(
+        index
+        for index, other in enumerate(state.elements)
+        if other.assembly_id == element.assembly_id and isinstance(other, PlacedLens)
+    )
+
+
+def focal_planes(state: OpticalState, indices: tuple[int, ...]) -> list[KeyPlane]:
+    """The two focal points of the lenses ``indices`` taken as one optic.
+
+    Empty if there are none (no lens, or no power, as an afocal pair has).
+    """
+    lenses = [state.elements[index] for index in indices]
+    glass = [lens for lens in lenses if isinstance(lens, PlacedLens)]
+    if not glass:
+        return []
+    first, last = glass[0], glass[-1]
+    if len(glass) == 1 and first.paraxial_focal_length_mm is not None:
+        focal_length_mm = first.paraxial_focal_length_mm
+        front_z, rear_z = first.z - focal_length_mm, first.z + focal_length_mm
+    else:
+        alone = lenses_alone(glass, state.selected_field.wavelength_um * 1000.0)
+        with np.errstate(divide="ignore", invalid="ignore"):
+            paraxial = build_optic(alone).paraxial
+            # Optiland gives the front focal point relative to the first surface, and the
+            # rear one relative to the image surface.
+            front_z = first.z + float(np.squeeze(paraxial.F1()))
+            rear_z = alone.image_z + float(np.squeeze(paraxial.F2()))
+    if len(indices) == 1:
+        owner = first.name
+    else:
+        assembly_id = state.elements[indices[0]].assembly_id
+        assert assembly_id is not None  # several lenses act as one only in an assembly
+        owner = state.assembly_names[assembly_id]
+    found = [
+        KeyPlane(front_z, FRONT_FOCAL, indices, owner, first.z - front_z),
+        KeyPlane(rear_z, REAR_FOCAL, indices, owner, rear_z - last.back_z),
+    ]
+    return [plane for plane in found if np.isfinite(plane.z_mm)]
+
+
+def all_focal_planes(state: OpticalState) -> list[KeyPlane]:
+    """The focal points of every lens outside an assembly and of every assembly."""
+    units = dict.fromkeys(lens_unit(state, index) for index in range(len(state.elements)))
+    return [plane for unit in units for plane in focal_planes(state, unit)]
+
+
+def foci(state: OpticalState) -> list[KeyPlane]:
+    """Where the selected field's rays come to a focus, in each space after an element."""
+    surfaced = [index for index, element in enumerate(state.elements) if element.surface_count]
+    if not surfaced:
+        return []
+    optic = build_optic(state)
+    pupil_x, pupil_y = pupil_points("hexapolar", FOCUS_RINGS)
+    trace_rays(optic, launch_rays(state, state.selected_field, optic, pupil_x, pupil_y))
+    records = {
+        name: np.asarray(getattr(optic.surfaces, name), dtype=float)
+        for name in ("x", "y", "z", "L", "M", "N", "intensity")
+    }
+    # Optiland's z has its own origin, anchored on the first surface.
+    bench_offset = state.first_surface_z() - float(optic.surfaces[1].geometry.cs.z)
+    field_number = state.selected_field_index
+
+    found = []
+    for position, element_index in enumerate(surfaced):
+        element = state.elements[element_index]
+        last_surface = state.surface_range(element_index)[1]
+        is_last = position == len(surfaced) - 1
+        # Behind the last element the focus may lie beyond the image plane.
+        space_end = (
+            element.back_z + FOCUS_REACH_MM if is_last else state.elements[surfaced[position + 1]].z
+        )
+        z_mm = _smallest_spot_z(
+            {name: values[last_surface] for name, values in records.items()},
+            bench_offset,
+            element.back_z,
+        )
+        if z_mm is not None and element.back_z < z_mm < space_end:
+            found.append(KeyPlane(z_mm, FOCUS, (element_index,), f"Field {field_number}"))
+    return found
+
+
+def _smallest_spot_z(
+    rays: dict[str, np.ndarray], bench_offset_mm: float, start_z: float
+) -> float | None:
+    """The z where straight rays, given as they leave a surface, make their smallest spot;
+    None if too few get there or they do not shrink to a focus."""
+    alive = (rays["intensity"] > 0) & np.isfinite(rays["x"]) & np.isfinite(rays["y"])
+    alive &= np.isfinite(rays["N"]) & (rays["N"] != 0)
+    if alive.sum() < 3:
+        return None
+    z = rays["z"][alive] + bench_offset_mm
+    slope_x = rays["L"][alive] / rays["N"][alive]
+    slope_y = rays["M"][alive] / rays["N"][alive]
+    # Each ray as position = at_zero + slope * z.
+    x_at_zero = rays["x"][alive] - slope_x * z
+    y_at_zero = rays["y"][alive] - slope_y * z
+    spread = np.var(slope_x) + np.var(slope_y)
+    if spread < 1e-14:
+        return None  # parallel rays
+    covariance = (
+        np.cov(x_at_zero, slope_x, bias=True)[0, 1] + np.cov(y_at_zero, slope_y, bias=True)[0, 1]
+    )
+    best_z = float(-covariance / spread)
+
+    def size(at_z: float) -> float:
+        return float(np.var(x_at_zero + slope_x * at_z) + np.var(y_at_zero + slope_y * at_z))
+
+    if size(best_z) > FOCUS_SHRINK**2 * size(start_z):
+        return None
+    return best_z
+
+
+# ---------------------------------------------------------------------- putting on planes
+
+
+def moving_with(state: OpticalState, element_index: int) -> tuple[int, ...]:
+    """The elements that move when this one is dragged: it alone for an aperture held in a
+    locked gap, and otherwise its block."""
+    if gaps.is_held_aperture(state, element_index):
+        return (element_index,)
+    return tuple(gaps.block_indices(state, element_index))
+
+
+def anchors(state: OpticalState, element_index: int) -> list[Anchor]:
+    """The anchors of an element on the bench."""
+    return _anchors_of(
+        state.elements[element_index],
+        focal_planes(state, lens_unit(state, element_index)),
+    )
+
+
+def new_element_anchors(state: OpticalState, new_element: AnyElement) -> list[Anchor]:
+    """The anchors of an element not yet on the bench."""
+    if not isinstance(new_element, PlacedLens):
+        return [Anchor(0.0, "itself")]
+    trial = replace(state, elements=[copy.copy(new_element)], assembly_names={})
+    trial.elements[0].assembly_id = None
+    return _anchors_of(trial.elements[0], focal_planes(trial, (0,)))
+
+
+def _anchors_of(element: AnyElement, own_planes: list[KeyPlane]) -> list[Anchor]:
+    """Itself, for an aperture or a thin lens, then a lens's (or its assembly's) F and F′."""
+    found = []
+    if element.thickness == 0.0:
+        found.append(Anchor(0.0, "itself"))
+    if isinstance(element, PlacedLens):
+        found += [Anchor(plane.z_mm - element.z, f"its {plane.symbol}") for plane in own_planes]
+    return found
+
+
+def targets(state: OpticalState, moving_indices: tuple[int, ...] = ()) -> list[KeyPlane]:
+    """The planes something can be put on while the elements ``moving_indices`` move.
+
+    Left out are the planes that would move with them: the focal points of a lens or assembly
+    among them, and the foci behind the first lens among them.
+    """
+    moving_lenses = [
+        index for index in moving_indices if isinstance(state.elements[index], PlacedLens)
+    ]
+    first_moving = min(moving_lenses, default=len(state.elements))
+    steady = [
+        plane
+        for plane in all_focal_planes(state)
+        if not set(plane.element_indices) & set(moving_indices)
+    ]
+    return steady + [plane for plane in foci(state) if plane.element_indices[0] < first_moving]
+
+
+def snap(
+    front_z: float, own_anchors: list[Anchor], planes: list[KeyPlane], tolerance_mm: float
+) -> tuple[float, Anchor, KeyPlane] | None:
+    """The front z that puts an anchor on a plane, if one is within ``tolerance_mm`` of it.
+
+    Returns
+    -------
+    tuple of (float, Anchor, KeyPlane), or None
+        The nearest such front z, with the anchor and the plane that meet there.
+    """
+    candidates = [
+        (abs(plane.z_mm - anchor.offset_mm - front_z), plane.z_mm - anchor.offset_mm, anchor, plane)
+        for anchor in own_anchors
+        for plane in planes
+    ]
+    close = [candidate for candidate in candidates if candidate[0] <= tolerance_mm]
+    if not close:
+        return None
+    _distance, snapped_z, anchor, plane = min(close, key=lambda candidate: candidate[0])
+    return snapped_z, anchor, plane
+
+
+def move_to(state: OpticalState, element_index: int, front_z: float) -> list[int] | None:
+    """Put an element's front exactly at ``front_z``, moving it as dragging it there would.
+
+    Returns
+    -------
+    list of int or None
+        The new order as a list of old indices, or None if it is unchanged.
+
+    Raises
+    ------
+    ValueError
+        If it cannot get there (it would overlap something, or a locked gap or the front of
+        the bench holds it). Nothing is changed then.
+    """
+    trial = copy.deepcopy(replace(state, imported_from=None))  # the import record is large
+    order = list(range(len(state.elements)))
+    index = element_index
+    # A drag carried past a neighbour swaps with it and then slides on: repeat until still.
+    for _ in range(len(state.elements) + 1):
+        before = trial.elements[index].z
+        step = moving.move_element(trial, index, front_z)
+        if step is not None:
+            order = [order[old] for old in step]
+            index = step.index(index)
+        if abs(trial.elements[index].z - front_z) <= MOVE_TOLERANCE_MM:
+            break
+        if abs(trial.elements[index].z - before) <= MOVE_TOLERANCE_MM and step is None:
+            break
+    if abs(trial.elements[index].z - front_z) > MOVE_TOLERANCE_MM:
+        raise ValueError(
+            "There is no room to put it there: something is in the way, or a locked gap holds it"
+        )
+    for state_field in fields(OpticalState):
+        if state_field.name != "imported_from":
+            setattr(state, state_field.name, getattr(trial, state_field.name))
+    return order if order != list(range(len(order))) else None
