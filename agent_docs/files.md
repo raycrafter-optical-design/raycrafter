@@ -19,7 +19,7 @@ Tests: unit `test_project_file` `test_zmx_import`; gui `test_files`.
 - New OS field -> save and load it here; bump `FORMAT_VERSION` if old readers would misread;
   old files must still load.
 - ZMX import is lossy and reports every simplification as a note; it refuses aspheres, conics,
-  mirrors and tilts. ZMX files carry no detector.
+  mirrors and tilts. ZMX files carry no detector or back aperture.
 - After Import ZMX the design counts as saved. "Lock focus" is not stored in files.
 - Known gaps parked as issues (#10, #11, #12, #24; air apertures not imported #22; detector
   not in ZMX #105).
@@ -78,4 +78,8 @@ W: one bump per issue (Rob). Older RayCrafter must refuse rather than silently d
 
 ### 261128 Project format 7: the aperture stop (#83)
 D: elements gain `is_stop`, designs `fields_fill_stop`; older files open with neither.
+W: one bump per issue (Rob).
+
+### 261129 Project format 8: the back aperture (#44)
+D: elements gain `is_back_aperture`; older files open with none. Why saved: see bench.md.
 W: one bump per issue (Rob).

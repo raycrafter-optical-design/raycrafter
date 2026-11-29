@@ -2,10 +2,11 @@
 
 ## Scope
 `c.__init__` (exports OM) `c.state` `c.model` `c.placement` `c.apertures` `c.detector`
-`c.stop` `c.key_planes` `c.moving` `c.gaps` `c.assemblies` `c.plossl` `c.replacement` `c.gap_optimisation` `c.history` `c.examples`.
+`c.stop` `c.back_aperture` `c.key_planes` `c.moving` `c.gaps` `c.assemblies` `c.plossl` `c.replacement` `c.gap_optimisation` `c.history` `c.examples`.
 Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane` `test_assemblies`
 `test_plossl` `test_lens_replacement` `test_gap_optimisation` `test_undo` `test_unsaved_changes`
-`test_apertures` `test_aperture_in_locked_gap` `test_detector` `test_stop` `test_key_planes`; gui `test_placing` `test_gaps` `test_assemblies` `test_undo`
+`test_apertures` `test_aperture_in_locked_gap` `test_detector` `test_stop` `test_back_aperture`
+`test_key_planes`; gui `test_placing` `test_gaps` `test_assemblies` `test_undo`
 `test_apertures` `test_detector`.
 
 ## Map
@@ -26,6 +27,8 @@ Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane
   `contains`. `c.analysis` traces them.
 - `c.stop`: which element is the aperture stop (`is_stop`, one at most) and whether the flds
   fill it (`OS.fields_fill_stop`): `set_stop`, `set_fields_fill_stop`, `filled_stop`.
+- `c.back_aperture`: which element the beams are looked at on (`is_back_aperture`, one at most):
+  `set_back_aperture`, `back_aperture_index`, `clear_radius_mm`. Analysed by `c.field_sweep`.
 - `c.key_planes`: focal points of each lens or asm (`all_focal_planes`, `lens_unit`), foci of the
   selected fld (`foci`); `anchors`, `targets`, `snap`, `move_to` (exact, or refused).
 - `c.moving`: `move_element` (drag an element with its block; swap neighbouring blocks; loose
@@ -65,6 +68,9 @@ Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane
 - Every edit that can move the first lens or put something in front of the SP checks
   `placement.source_plane_problem` (on a copy first) and refuses.
 - The detector is not an element: it lives on the IP, blocks nothing and is not in OL or ZMX.
+- The back aperture is a mark like the stop: replacing the lens passes it on, a Plossl keeps it
+  on its first lens, it changes no optics (left out of `modified_since_import`), not in ZMX. It
+  may be an open aperture (a plane with no light blocked).
 - A stop aperture is never open. Replacing the stop lens passes the role on. With no stop (cleared
   or deleted) `OS.fields_fill_stop` is off too.
 - An open aperture has no OL surface (`surface_count` 0), so it cannot change a result.
@@ -188,3 +194,9 @@ while dragging or placing, elements snap to them and to foci, by themselves or b
 F'; a menu moves them there exactly. Rob's choices.
 W: eyeballing is not enough for an iris at a focus or an objective's back focal plane. Images of
 the source or stop are left to #96: in the 4f systems of interest they fall on f.
+
+### 261129 The back aperture is a mark on an element, saved with the design (#44)
+D: one lens or aperture may be marked `is_back_aperture` (`c.back_aperture`); project format 8.
+It changes no optics. The window, report and scripts all use it. Rob's choice.
+W: choosing the plane afresh in each view (not saved) would let them disagree. A free z position
+rather than an element left to named planes (#96).

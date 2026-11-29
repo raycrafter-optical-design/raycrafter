@@ -31,8 +31,10 @@ from raycrafter.core.analysis import (
 from raycrafter.core.distortion import DistortionResult, compute_distortion
 from raycrafter.core.field_colours import field_colours
 from raycrafter.core.field_sweep import (
+    BackApertureResult,
     FootprintResult,
     RmsVsFieldResult,
+    compute_back_aperture,
     compute_footprint,
     compute_rms_vs_field,
 )
@@ -41,6 +43,8 @@ from raycrafter.core.plot_geometry import (
     aperture_blade_mm,
     aperture_radius_mm,
     axis_ranges,
+    back_aperture_view_half_width_mm,
+    circle_outline,
     detector_outline,
     detector_view_half_width_mm,
     distortion_limit_percent,
@@ -563,6 +567,58 @@ def draw_rms_vs_field(result: RmsVsFieldResult) -> Figure:
     return figure
 
 
+def draw_back_aperture(state: OpticalState, result: BackApertureResult) -> Figure:
+    """The back aperture face-on: its clear aperture, and each field's footprint in its
+    colour (an outline round the rim rays, a cross at the beam's centre)."""
+    figure, axes = new_axes(SQUARE_FIGURE_SIZE, GRID_MARGINS, "x (mm)", "y (mm)")
+    axes.set_aspect("equal", adjustable="box")
+    if not result.field_footprints:
+        axes.set_title(result.unavailable_reason, fontsize=10, color=palette.TEXT)
+        return figure
+    axes.set_title(result.element_name, fontsize=10, color=palette.TEXT)
+    if result.radius_mm is not None:
+        axes.plot(*circle_outline(result.radius_mm), color=palette.APERTURE, linewidth=1.8)
+
+    colours = field_colours(state)
+    for footprint, colour in zip(result.field_footprints, colours):
+        axes.plot(footprint.rim_x, footprint.rim_y, color=colour, linewidth=1.3)
+        axes.plot(*footprint.centre, color=colour, marker="+", markersize=9)
+
+    half_width = back_aperture_view_half_width_mm(result)
+    axes.set_xlim(-half_width, half_width)
+    axes.set_ylim(-half_width, half_width)
+    return figure
+
+
+def draw_pupil_walk(result: BackApertureResult) -> Figure:
+    """Where the beam's centre is on the back aperture (y and x) against scan angle."""
+    figure, axes = new_axes(WIDE_FIGURE_SIZE, WIDE_MARGINS, "scan angle (deg)", "beam centre (mm)")
+    if result.angles_deg.size == 0:
+        axes.set_title(result.unavailable_reason, fontsize=10, color=palette.TEXT)
+        return figure
+    centres = result.scan_centres
+    axes.axhline(0, color=palette.FAINT, linewidth=1)
+    for column, name, colour, style in (
+        (1, "y", palette.TANGENTIAL, "-"),
+        (0, "x", palette.SAGITTAL, "--"),
+    ):
+        axes.plot(
+            result.angles_deg,
+            centres[:, column],
+            color=colour,
+            linestyle=style,
+            linewidth=2,
+            marker="o",
+            markersize=3.5,
+            label=name,
+        )
+    # Never zoomed in on rounding noise: a conjugate plane shows a flat line on zero.
+    limit = largest_magnitude(centres, floor=0.1) * 1.1
+    axes.set_ylim(-limit, limit)
+    axes.legend(frameon=False, fontsize=9, labelcolor=palette.TEXT)
+    return figure
+
+
 # The plots that can be asked for by name (by scripts and AI agents), as in the GUI's panels.
 PLOT_KINDS = (
     "ray_diagram",
@@ -576,6 +632,8 @@ PLOT_KINDS = (
     "distortion",
     "footprint",
     "rms_vs_field",
+    "back_aperture",
+    "pupil_walk",
 )
 
 
@@ -587,6 +645,8 @@ def draw_named_plot(state: OpticalState, kind: str) -> Figure:
     at the selected field's wavelength. The detector plot shows every field. The footprint
     shows every field and a scan of the selected one, and RMS against field angle sweeps the
     selected one; both go to the largest angle of the design's fields (see ``field_sweep``).
+    The back aperture plots show every field on the marked element, and the beam centre as
+    the selected field is scanned; with no element marked they only say so.
 
     Raises
     ------
@@ -619,6 +679,10 @@ def draw_named_plot(state: OpticalState, kind: str) -> Figure:
         return draw_footprint(state, compute_footprint(state))
     if kind == "rms_vs_field":
         return draw_rms_vs_field(compute_rms_vs_field(state))
+    if kind == "back_aperture":
+        return draw_back_aperture(state, compute_back_aperture(state))
+    if kind == "pupil_walk":
+        return draw_pupil_walk(compute_back_aperture(state))
     if kind == "grid_distortion":
         return draw_distortion_grid(compute_distortion(state))
     return draw_distortion_curve(compute_distortion(state), field_height_mm(state.selected_field))

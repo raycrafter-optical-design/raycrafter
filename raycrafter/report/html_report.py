@@ -22,10 +22,12 @@ import html
 from datetime import datetime
 
 from raycrafter.core.analysis import StopSetValues, airy_radius
+from raycrafter.core.back_aperture import back_aperture_index
 from raycrafter.core.field_colours import field_colours
 from raycrafter.core.fields import chief_ray_angle_deg, field_height_mm
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.plot_geometry import (
+    back_aperture_text,
     detector_fraction_text,
     distortion_title,
     f_number_text,
@@ -90,6 +92,7 @@ def element_html(element: AnyElement) -> str:
     flipped = isinstance(element, PlacedLens) and element.flipped
     notes = " (flipped)" if flipped else ""
     notes += " (stop)" if element.is_stop else ""
+    notes += " (back aperture)" if element.is_back_aperture else ""
     return html.escape(element.name) + notes
 
 
@@ -331,6 +334,34 @@ def build_report_html(model: OpticalModel) -> str:
             "span-3",
         ),
     ]
+
+    if back_aperture_index(state) is not None:
+        back_aperture = model.compute_back_aperture()
+        inside = " &middot; ".join(
+            f'<span style="color:{colours[index]}">{field_name(index)}: '
+            f"{html.escape(detector_fraction_text(footprint.fraction_inside))} inside</span>"
+            for index, footprint in enumerate(back_aperture.field_footprints)
+        )
+        walk_notes = [html.escape(back_aperture_text(back_aperture))]
+        warning = unaimable_sweep_text(back_aperture.unaimable_angles_deg)
+        if warning:
+            walk_notes.append(f"<b>{html.escape(warning)}</b>")
+        cards += [
+            card_html(
+                "back_aperture",
+                "Back aperture",
+                inside,
+                figures.figure_to_inline_svg(figures.draw_back_aperture(state, back_aperture)),
+                "span-3",
+            ),
+            card_html(
+                "pupil_walk",
+                "Beam centre on the back aperture",
+                " &middot; ".join(walk_notes),
+                figures.figure_to_inline_svg(figures.draw_pupil_walk(back_aperture)),
+                "span-3",
+            ),
+        ]
 
     # Only a finite object with a field of view has a grid to distort.
     if distortion.has_grid:

@@ -2,7 +2,8 @@
 
 ## Scope
 `c.analysis` `c.distortion` `c.field_sweep`.
-Tests: unit `test_physics` `test_fast_trace` `test_distortion` `test_field_sweep`; gui
+Tests: unit `test_physics` `test_fast_trace` `test_distortion` `test_field_sweep`
+`test_back_aperture`; gui
 `test_report_3d` (distortion tab). A new analysis needs a check against a known value (CLAUDE.md).
 
 ## Map
@@ -22,7 +23,9 @@ Tests: unit `test_physics` `test_fast_trace` `test_distortion` `test_field_sweep
   the selected fld scanned over +/- angle, and its chief ray over a grid of x and y angles (2D
   field of view, #108): field of view = chief ray's extent, #45 #78);
   `compute_rms_vs_field` -> `RmsVsFieldResult` (angle 0 to max, each wavelength of the flds,
-  Airy radius, #46); `default_max_angle_deg`. Report and scripts only: no GUI panel yet.
+  Airy radius, #46); `compute_back_aperture` -> `BackApertureResult` (`PlaneFootprint` of every
+  fld and of a scan on the marked element; `walk_mm`, #44; on SMOD4.5 matches Zemax's footprint
+  extents to 4 decimals); `default_max_angle_deg`. Report and scripts only: no GUI panel yet.
 
 ## Selected fld vs all flds
 Spot, SV and detector: every fld. Through-focus, MTF, ray fan, field curvature, f-number,

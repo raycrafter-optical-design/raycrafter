@@ -20,7 +20,8 @@ Tests: unit `test_api` `test_mcp_tools` `test_mcp_server` `test_agent_link`; gui
 - `m.detector_tools`: `DesignTools` mixin: get, set and remove the detector.
 - `m.stop_tools`: `DesignTools` mixin: get and set the aperture stop; make the flds fill it.
 - `m.plane_tools`: `DesignTools` mixin: `get_key_planes`, `move_element_to`.
-- `m.sweep_tools`: `DesignTools` mixin: `get_footprint`, `get_rms_vs_field`.
+- `m.sweep_tools`: `DesignTools` mixin: `get_footprint`, `get_rms_vs_field`,
+  `get_back_aperture`, `set_back_aperture`.
 - `m.server`: publishes `DesignTools` over MCP (`build_server`, `main` = `raycrafter-mcp`).
 - `m.link`: localhost HTTP link (`LinkServer` in the window, `LinkClient` in MCP/Bench), port and
   token in `~/.raycrafter/agent_link.json` (`RAYCRAFTER_LINK_FILE` overrides; tests point it

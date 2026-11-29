@@ -55,8 +55,8 @@ FORMAT_NAME = "raycrafter-project"
 # 2: fields have a "kind", and may be object points (#29). 3: rays_per_field (#84).
 # 4: colour_rule; a field's own colour is used only under the "custom" rule (#86).
 # 5: "lenses" renamed to "elements", which may be apertures (#71). 6: detector (#91).
-# 7: an element may be the stop, and fields_fill_stop (#83).
-FORMAT_VERSION = 7
+# 7: an element may be the stop, and fields_fill_stop (#83). 8: back aperture (#44).
+FORMAT_VERSION = 8
 
 # The keys of a design: the project's own, and the imported bench inside imported_from.
 DESIGN_KEYS = [
@@ -85,7 +85,7 @@ PARAXIAL_LENS_KEYS = ["focal_length_mm"]
 APERTURE_KEYS = ["type", "front_z_mm", "diameter_mm"]
 DETECTOR_SIZE_KEYS = ["diameter_mm", "width_mm", "height_mm"]
 DETECTOR_KEYS = ["shape", *DETECTOR_SIZE_KEYS]
-BENCH_KEYS = ["assembly", "locked_to_next", "is_stop"]
+BENCH_KEYS = ["assembly", "locked_to_next", "is_stop", "is_back_aperture"]
 ASSEMBLY_KEYS = ["id", "name"]
 SURFACE_KEYS = ["radius_mm", "thickness_after_mm", "material_after"]
 # A field's keys depend on its kind: a beam, or a point of a finite object (#29).
@@ -229,6 +229,7 @@ def element_to_dict(element: AnyElement, on_bench: bool = True) -> dict:
         data["assembly"] = element.assembly_id
         data["locked_to_next"] = element.locked_to_next
         data["is_stop"] = element.is_stop
+        data["is_back_aperture"] = element.is_back_aperture
     return data
 
 
@@ -408,6 +409,7 @@ def _design_from_dict(data: dict, prefix: str) -> OpticalState:
     state.detector = _detector_from_dict(data["detector"], f"{prefix}detector")
     state.fields_fill_stop = _boolean(data["fields_fill_stop"], f"{prefix}fields_fill_stop")
     _check_stop(state.elements, prefix)
+    _check_back_aperture(state.elements, prefix)
     problem = source_plane_problem(state)
     if problem is not None:
         raise ProjectFileError(f"{prefix}source_z_mm is {source_z} mm. {problem}.")
@@ -436,6 +438,13 @@ def _check_stop(elements: list[AnyElement], prefix: str) -> None:
         raise ProjectFileError(f"The {prefix}design has {len(stops)} stops; there can be one.")
     if stops and isinstance(stops[0], PlacedAperture) and stops[0].is_open:
         raise ProjectFileError(f"The {prefix}design's stop is an open aperture; it needs a size.")
+
+
+def _check_back_aperture(elements: list[AnyElement], prefix: str) -> None:
+    """At most one element is the back aperture."""
+    count = sum(element.is_back_aperture for element in elements)
+    if count > 1:
+        raise ProjectFileError(f"The {prefix}design has {count} back apertures; there can be one.")
 
 
 def _assembly_names_from_list(data: object, prefix: str) -> dict[int, str]:
@@ -559,6 +568,16 @@ def _upgrade_from_version_6(data: dict) -> dict:
     return data
 
 
+def _upgrade_from_version_7(data: dict) -> dict:
+    """Version 7 had no back aperture."""
+    for design in _designs_in(data):
+        if isinstance(design.get("elements"), list):
+            for element in design["elements"]:
+                if isinstance(element, dict):
+                    element.setdefault("is_back_aperture", False)
+    return data
+
+
 # Format version -> function that turns a file of that version into the next version's layout.
 _UPGRADES: dict[int, Callable[[dict], dict]] = {
     1: _upgrade_from_version_1,
@@ -567,6 +586,7 @@ _UPGRADES: dict[int, Callable[[dict], dict]] = {
     4: _upgrade_from_version_4,
     5: _upgrade_from_version_5,
     6: _upgrade_from_version_6,
+    7: _upgrade_from_version_7,
 }
 
 
@@ -617,6 +637,7 @@ def element_from_dict(data: object, where: str, on_bench: bool = True) -> AnyEle
         element.assembly_id = None if assembly is None else _integer(assembly, f"{where} assembly")
         element.locked_to_next = _boolean(data["locked_to_next"], f"{where} locked_to_next")
         element.is_stop = _boolean(data["is_stop"], f"{where} is_stop")
+        element.is_back_aperture = _boolean(data["is_back_aperture"], f"{where} is_back_aperture")
     return element
 
 

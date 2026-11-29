@@ -61,6 +61,7 @@ READ_ONLY_TOOL_NAMES = [
     "get_distortion",
     "get_footprint",
     "get_rms_vs_field",
+    "get_back_aperture",
     "get_plot",
     "list_user_parts",
 ]
@@ -97,6 +98,7 @@ EDITING_TOOL_NAMES = [  # these change the design, so a window must redraw after
     "set_detector",
     "remove_detector",
     "set_stop",
+    "set_back_aperture",
     "set_fields_fill_stop",
     "autofocus",
     "optimise_gap",
@@ -223,6 +225,7 @@ class DesignTools(DetectorTools, PlaneTools, StopTools, SweepTools):
                 if element.surface_count
                 else None,
                 "is_stop": element.is_stop,
+                "is_back_aperture": element.is_back_aperture,
                 "front_z_mm": _number(element.z),
                 "back_z_mm": _number(element.back_z),
                 "gap_after_mm": _number(gaps[index].width_mm),

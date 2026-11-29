@@ -31,7 +31,7 @@ if TYPE_CHECKING:
 
 
 class SweepMethods:
-    """The footprint and RMS against field angle, for ``Bench`` to inherit.
+    """Footprints, the back aperture and RMS against field angle, for ``Bench`` to inherit.
 
     The analyses run here on a copy of the design (``Bench._state``), so they work the same
     on a headless bench and on one connected to a RayCrafter window.
@@ -40,6 +40,8 @@ class SweepMethods:
     if TYPE_CHECKING:  # provided by Bench
 
         def _state(self, field_index: int | None = None) -> OpticalState: ...
+
+        def _call(self, tool_name: str, **arguments) -> dict: ...
 
     def footprint(
         self,
@@ -126,3 +128,69 @@ class SweepMethods:
         [0.0, 2.5, 5.0]
         """
         return field_sweep.compute_rms_vs_field(self._state(field_index), max_angle_deg, points)
+
+    def set_back_aperture(self, element_index: int | None) -> None:
+        """Mark the lens or aperture the beams are looked at on, or none (None).
+
+        It changes no optics. It is saved with the design.
+
+        Raises
+        ------
+        ValueError
+            If there is no such element.
+        """
+        self._call("set_back_aperture", element_index=element_index)
+
+    def back_aperture_footprint(
+        self,
+        element_index: int | None = None,
+        field_index: int | None = None,
+        max_angle_deg: float | None = None,
+        points: int = field_sweep.FOOTPRINT_POINTS,
+    ) -> field_sweep.BackApertureResult:
+        """The beams on the back aperture, and how far the beam moves as it is scanned.
+
+        The result has ``field_footprints``, one for each of the design's fields (``x`` and
+        ``y`` of its rays in mm, ``rim_x`` and ``rim_y`` round its outline, ``centre``,
+        ``chief_ray_point`` and ``fraction_inside`` the clear aperture), and for the scan of
+        one field (default: selected) ``angles_deg``, ``scan_footprints``, ``scan_centres``,
+        ``walk_mm`` (how far the centre is from where it is at 0 degrees) and
+        ``max_walk_mm``. With no element given or marked, ``unavailable_reason`` says so.
+
+        Parameters
+        ----------
+        element_index : int, optional
+            The element to look at; the marked back aperture if left out.
+        field_index : int, optional
+            The field that is scanned.
+        max_angle_deg : float, optional
+            As for ``footprint``.
+        points : int
+            Angles in the scan; odd.
+
+        Raises
+        ------
+        IndexError
+            If there is no such element.
+        ValueError
+            If there is no such field, or the angle or number of points is out of range.
+
+        Example
+        -------
+        A scanner relayed 4 times larger onto a back aperture 200 mm behind a second lens:
+
+        >>> bench = Bench(empty=True)
+        >>> _ = bench.add_paraxial_lens(50, 100), bench.add_paraxial_lens(200, 350)
+        >>> _ = bench.add_aperture(550)
+        >>> bench.lock_source_gap(False)
+        >>> bench.set_source_gap(50)
+        >>> _ = bench.set_field(0, diameter_mm=3)
+        >>> bench.set_back_aperture(2)
+        >>> result = bench.back_aperture_footprint(max_angle_deg=5)
+        >>> round(result.max_walk_mm, 6)
+        0.0
+        >>> round(float(2 * result.field_footprints[0].rim_y.max()), 3)  # beam width, mm
+        12.0
+        """
+        state = self._state(field_index)
+        return field_sweep.compute_back_aperture(state, element_index, max_angle_deg, points)

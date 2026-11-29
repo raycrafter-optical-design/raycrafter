@@ -112,6 +112,27 @@ EXPLANATIONS = {
             "off some of the light, which can make a spot smaller.",
         ],
     ),
+    "back_aperture": (
+        "Back aperture",
+        [
+            "The plane of the element marked as the back aperture, seen face-on. The <b>dark "
+            "circle</b> is its clear aperture. Each field's beam is drawn in its colour: an outline "
+            "round the rays from the rim of the beam, and a cross at its centre.",
+            "Light outside the circle is lost. The percentage is the share of each field's light "
+            "that lands inside, taking the light to be uniform across the beam.",
+        ],
+    ),
+    "pupil_walk": (
+        "Beam centre against scan angle",
+        [
+            "Where the centre of the beam is on the back aperture as the selected field is swung "
+            "up and down. A <b>flat line on zero</b> means the scanner is imaged onto this plane "
+            "(they are <i>conjugate</i>), so the beam stays put and only changes its angle.",
+            "A sloping line means the beam walks across the aperture as it scans, and light is "
+            "lost towards the edges of the field. Beams swing about where they cross the source "
+            "plane (or about the aperture stop while the fields fill it).",
+        ],
+    ),
     "grid_distortion": (
         "Grid distortion",
         [

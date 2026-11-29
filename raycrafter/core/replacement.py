@@ -181,8 +181,11 @@ def replace_lenses(
 
     new_run = copy.deepcopy(new_lenses)
     was_stop = any(lens.is_stop for lens in old_run)
+    was_back_aperture = any(lens.is_back_aperture for lens in old_run)
     for position, lens in enumerate(new_run):
-        lens.is_stop = was_stop and position == 0  # the role passes to what takes its place
+        # The roles pass to what takes its place.
+        lens.is_stop = was_stop and position == 0
+        lens.is_back_aperture = was_back_aperture and position == 0
     new_length = new_run[-1].back_z - new_run[0].z
     if locked_before:
         front_z = old_run[0].z

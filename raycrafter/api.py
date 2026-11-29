@@ -155,6 +155,8 @@ class ElementInfo:
         (the object is surface 0); None for an open aperture, which has none.
     is_stop : bool
         True if the element is the aperture stop (see ``Bench.set_stop``).
+    is_back_aperture : bool
+        True if the beams are looked at on this element (see ``set_back_aperture``).
     """
 
     index: int
@@ -175,6 +177,7 @@ class ElementInfo:
     mount_type: str | None
     surface_range: tuple[int, int] | None
     is_stop: bool
+    is_back_aperture: bool
 
 
 @dataclass(frozen=True)
@@ -298,7 +301,7 @@ class Bench(
     ``raycrafter.design_files``; assemblies (such as Plossl pairs) and user parts in
     ``raycrafter.assembly_methods``; the gaps, and the source plane where the beams are
     defined, in ``raycrafter.gap_methods``; editing the fields in ``raycrafter.field_methods``;
-    the footprint and spot size across the field of view in ``raycrafter.sweep_methods``.
+    footprints, the back aperture and spot size across the field in ``raycrafter.sweep_methods``.
 
     Parameters
     ----------
@@ -846,7 +849,8 @@ class Bench(
         kind : str
             One of ``"ray_diagram"``, ``"spot_diagram"``, ``"detector"``, ``"through_focus"``,
             ``"mtf"``, ``"ray_fan"``, ``"field_curvature"``, ``"grid_distortion"``,
-            ``"distortion"``, ``"footprint"``, ``"rms_vs_field"`` (``PLOT_KINDS``).
+            ``"distortion"``, ``"footprint"``, ``"rms_vs_field"``, ``"back_aperture"``,
+            ``"pupil_walk"`` (``PLOT_KINDS``).
         field_index : int, optional
             The field for the single-field plots; the selected one if left out.
 
@@ -927,6 +931,7 @@ class Bench(
             gap_after_locked=gap.locked,
             surface_range=state.surface_range(index) if element.surface_count else None,
             is_stop=element.is_stop,
+            is_back_aperture=element.is_back_aperture,
         )
         if isinstance(element, PlacedAperture):
             diameter_mm = element.diameter_mm

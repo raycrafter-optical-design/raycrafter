@@ -60,6 +60,8 @@ def element_rows(state: OpticalState) -> list[tuple[str, int, list[str]]]:
         details = part_details(state, index)
         if element.is_stop:
             details.append("aperture stop")
+        if element.is_back_aperture:
+            details.append("back aperture")
         if isinstance(element, PlacedLens) and element.flipped:
             details.append("flipped")
         if element.assembly_id is not None:

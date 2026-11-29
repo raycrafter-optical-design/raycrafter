@@ -1,11 +1,15 @@
-"""What happens across the field of view: the footprint at the image plane, and spot size
-against field angle.
+"""What happens across the field of view: the footprint at the image plane and on the back
+aperture, and spot size against field angle.
 
-Both swing the selected field through a range of angles (``fields.swung_to_angle``), so a
+All swing the selected field through a range of angles (``fields.swung_to_angle``), so a
 beam keeps its width, offset and vergence and pivots where it crosses the source plane (put
 the source plane at a scanner), or at the aperture stop while the fields fill it. An object
-point is moved up and down instead. Everything is traced to the current image plane in one
-trace, with the spot diagram's pattern of rays, so the numbers agree with the spot diagram.
+point is moved up and down instead. The footprint and RMS are traced to the current image
+plane with the spot diagram's pattern of rays, so the numbers agree with the spot diagram.
+
+On the back aperture (``raycrafter.core.back_aperture``) the beam's centre and the share of
+light inside are measured with rays spread evenly over the area of the pupil, as for the
+detector; its outline is that of a ring of rays round the rim of the pupil.
 
 A field has one angle, in y, so the spots and RMS are swept along y. The footprint also
 makes a two-dimensional scan, of the chief ray over a square grid of x and y angles (each
@@ -23,6 +27,7 @@ from dataclasses import dataclass, field, replace
 import numpy as np
 from optiland.optic import Optic
 
+from raycrafter.core import detector
 from raycrafter.core.analysis import (
     SPOT_RINGS,
     SpotResult,
@@ -30,6 +35,7 @@ from raycrafter.core.analysis import (
     spot_from_rays,
     transmitted,
 )
+from raycrafter.core.back_aperture import back_aperture_index, clear_radius_mm
 from raycrafter.core.fields import chief_ray_angle_deg, source_to_lens_mm, swung_to_angle
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.ray_launch import (
@@ -47,6 +53,9 @@ FOOTPRINT_POINTS = 11  # angles from -max to +max; odd, so that one is on the ax
 FOOTPRINT_GRID_POINTS = 11  # x and y angles of the two-dimensional scan; odd likewise
 RMS_VS_FIELD_POINTS = 21  # angles from 0 to max
 MAX_SWEEP_POINTS = 201
+BACK_APERTURE_RAYS = 500  # spread over the pupil's area, for each field on the back aperture
+# Round the pupil's rim, for the footprint's outline; a multiple of 4, to reach its extremes.
+BACK_APERTURE_RIM_RAYS = 120
 
 # ----------------------------------------------------------------------------- results
 
@@ -134,6 +143,76 @@ class RmsVsFieldResult:
     airy_radius: np.ndarray
     unaimable_angles_deg: list[float] = field(default_factory=list)  # as in FootprintResult
     unavailable_reason: str = ""
+
+
+@dataclass
+class PlaneFootprint:
+    """One field's light on a plane across the axis; positions in mm from the axis.
+
+    Every ray that reaches the plane counts, including those the element there then cuts off.
+    """
+
+    x: np.ndarray  # of the rays spread over the pupil's area that reach the plane
+    y: np.ndarray
+    rim_x: np.ndarray  # round the pupil's rim, in order and closed; NaN for a ray lost earlier
+    rim_y: np.ndarray
+    chief_ray_point: tuple[float, float]  # NaN if the chief ray is lost earlier
+    # Of the light launched, the share inside the element's clear aperture (for an open
+    # aperture, which has none, the share that reaches the plane).
+    fraction_inside: float
+
+    @property
+    def centre(self) -> tuple[float, float]:
+        """The centroid of the light that reaches the plane; NaN if none does."""
+        if self.x.size == 0:
+            return float("nan"), float("nan")
+        return float(self.x.mean()), float(self.y.mean())
+
+
+@dataclass
+class BackApertureResult:
+    """The beams on the back aperture: the design's fields, and a scan of the selected field.
+
+    With no plane to look at, or nothing to scan, the lists are empty as far as they have to
+    be and ``unavailable_reason`` says why.
+    """
+
+    element_index: int | None
+    element_name: str
+    z_mm: float  # of the element's front vertex
+    radius_mm: float | None  # its clear radius; None for an open aperture
+    field_footprints: list[PlaneFootprint]  # one per field of the design
+    field_index: int  # the field that was scanned
+    angles_deg: np.ndarray  # of the scan, from -max to +max
+    scan_footprints: list[PlaneFootprint]
+    unaimable_angles_deg: list[float] = field(default_factory=list)
+    unavailable_reason: str = ""
+
+    @property
+    def scan_centres(self) -> np.ndarray:
+        """(angles, 2): the centre of the beam (x, y, mm) at each angle of the scan."""
+        return np.array([footprint.centre for footprint in self.scan_footprints]).reshape(-1, 2)
+
+    @property
+    def walk_mm(self) -> np.ndarray:
+        """How far (mm) the beam's centre is at each angle from where it is on the axis.
+
+        All zero when the scanner is imaged onto the plane. NaN where no light arrives, and
+        everywhere if none arrives on the axis.
+        """
+        centres = self.scan_centres
+        if centres.size == 0:
+            return np.empty(0)
+        shift = centres - centres[self.angles_deg.size // 2]  # the middle angle is 0
+        return np.hypot(shift[:, 0], shift[:, 1])
+
+    @property
+    def max_walk_mm(self) -> float:
+        """The largest of ``walk_mm``; NaN if it is NaN at an end of the scan."""
+        walk = self.walk_mm
+        if walk.size == 0 or not np.isfinite(walk[[0, -1]]).all():
+            return float("nan")
+        return float(np.nanmax(walk))
 
 
 # ----------------------------------------------------------------------------- helpers
@@ -345,3 +424,136 @@ def compute_rms_vs_field(
             result.airy_radius[row] = airy
     result.unaimable_angles_deg = sorted({float(angles[n % angles.size]) for n in unaimable})
     return result
+
+
+def _trace_to_element(
+    state: OpticalState, element_index: int, lights: list[AnyField]
+) -> tuple[list[PlaneFootprint], list[int]]:
+    """Every light's footprint on one element, from a single trace, and the numbers of the
+    lights that could not fill the stop."""
+    optic = build_optic(state)
+    # Half the points and their reflections through the centre, so that an even beam's
+    # centroid is exactly its centre.
+    half_x, half_y = detector.pupil_points(BACK_APERTURE_RAYS // 2)
+    area_x, area_y = np.concatenate([half_x, -half_x]), np.concatenate([half_y, -half_y])
+    rim_angle = np.linspace(0.0, 2.0 * np.pi, BACK_APERTURE_RIM_RAYS + 1)  # closed
+    # Each light's rays: its chief ray, those over the pupil's area, then the rim's.
+    pupil_x = np.concatenate([[0.0], area_x, np.cos(rim_angle)])
+    pupil_y = np.concatenate([[0.0], area_y, np.sin(rim_angle)])
+    launched, unaimable = launch_fields_reporting(state, lights, optic, pupil_x, pupil_y)
+    trace_rays(optic, join_rays(launched))
+
+    element = state.elements[element_index]
+    surface = state.surface_range(element_index)[0]
+    previous = surface - 1  # 0: the object surface, where the rays start
+    records = {
+        name: np.asarray(getattr(optic.surfaces, name), dtype=float)
+        for name in ("x", "y", "z", "L", "M", "N", "intensity")
+    }
+    arrives = records["intensity"][previous] > 0
+    if element.surface_count:  # where the rays meet its front surface
+        x, y = records["x"][surface], records["y"][surface]
+    else:  # an open aperture has no surface: carry the rays straight on to it
+        first_surface_local_z = float(optic.surfaces[1].geometry.cs.z)
+        plane_z = first_surface_local_z + (element.z - state.first_surface_z())
+        distance = plane_z - records["z"][previous]
+        x, y = (
+            records[name][previous]
+            + records[direction][previous] / records["N"][previous] * distance
+            for name, direction in (("x", "L"), ("y", "M"))
+        )
+    arrives = arrives & np.isfinite(x) & np.isfinite(y)
+    radius_mm = clear_radius_mm(element)
+    inside = arrives if radius_mm is None else arrives & (np.hypot(x, y) <= radius_mm)
+
+    footprints = []
+    for number in range(len(lights)):
+        chief = number * pupil_x.size
+        area = slice(chief + 1, chief + 1 + area_x.size)
+        rim = slice(area.stop, chief + pupil_x.size)
+        footprints.append(
+            PlaneFootprint(
+                x=x[area][arrives[area]],
+                y=y[area][arrives[area]],
+                rim_x=np.where(arrives[rim], x[rim], np.nan),
+                rim_y=np.where(arrives[rim], y[rim], np.nan),
+                chief_ray_point=(float(x[chief]), float(y[chief]))
+                if arrives[chief]
+                else (float("nan"), float("nan")),
+                fraction_inside=float(np.count_nonzero(inside[area])) / area_x.size,
+            )
+        )
+    return footprints, unaimable
+
+
+def compute_back_aperture(
+    state: OpticalState,
+    element_index: int | None = None,
+    max_angle_deg: float | None = None,
+    points: int = FOOTPRINT_POINTS,
+) -> BackApertureResult:
+    """The beams on the back aperture, and how far the beam moves as it is scanned.
+
+    The selected field is swung from -``max_angle_deg`` to +``max_angle_deg`` (see the
+    module docstring). An odd number of angles includes 0, from which ``walk_mm`` is
+    measured, so an even number is refused.
+
+    Parameters
+    ----------
+    state : OpticalState
+        The bench.
+    element_index : int, optional
+        The lens or aperture to look at; if not given, the one marked as the back aperture
+        (with none marked, the result only says so).
+    max_angle_deg : float, optional
+        As for ``compute_footprint``.
+    points : int
+        Angles in the scan: odd, from 3 to MAX_SWEEP_POINTS.
+
+    Raises
+    ------
+    IndexError
+        If there is no element ``element_index``.
+    ValueError
+        If the angle or the number of points is out of range.
+    """
+    max_angle = _checked_max_angle(state, max_angle_deg, points)
+    if points % 2 == 0:
+        raise ValueError(f"The number of angles must be odd, so that one is 0, not {points}")
+    if element_index is None:
+        element_index = back_aperture_index(state)
+    elif not 0 <= element_index < len(state.elements):
+        raise IndexError(f"There is no element {element_index}")
+    if element_index is None:
+        return BackApertureResult(
+            element_index=None,
+            element_name="",
+            z_mm=float("nan"),
+            radius_mm=None,
+            field_footprints=[],
+            field_index=state.selected_field_index,
+            angles_deg=np.empty(0),
+            scan_footprints=[],
+            unavailable_reason="No element is marked as the back aperture",
+        )
+
+    element = state.elements[element_index]
+    reason = _why_no_sweep(state)
+    angles = np.empty(0) if reason else np.linspace(-max_angle, max_angle, points)
+    scanned = [swung_to_angle(state, state.selected_field, angle) for angle in angles]
+    field_count = len(state.fields)
+    footprints, unaimable = _trace_to_element(state, element_index, [*state.fields, *scanned])
+    return BackApertureResult(
+        element_index=element_index,
+        element_name=element.name,
+        z_mm=element.z,
+        radius_mm=clear_radius_mm(element),
+        field_footprints=footprints[:field_count],
+        field_index=state.selected_field_index,
+        angles_deg=angles,
+        scan_footprints=footprints[field_count:],
+        unaimable_angles_deg=[
+            float(angles[number - field_count]) for number in unaimable if number >= field_count
+        ],
+        unavailable_reason=reason,
+    )

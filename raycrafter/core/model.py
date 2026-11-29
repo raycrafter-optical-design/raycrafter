@@ -17,7 +17,8 @@ named in each docstring, as functions of an ``OpticalState``:
 - ``replacement``: replacing a lens in place.
 - ``gap_optimisation``: setting a gap to collimate the output or focus.
 - ``analysis``: spots, MTF, ray fans and the other analyses.
-- ``field_sweep``: the footprint at the image plane and spot size against field angle.
+- ``back_aperture``: which element the beams are looked at on.
+- ``field_sweep``: footprints (image plane, back aperture), spot size against field angle.
 - ``scene``: the bench as 3D geometry.
 
 What stays here is what needs more than the state: the catalogue, the user parts folder,
@@ -44,6 +45,7 @@ from raycrafter.core import (
     analysis,
     apertures,
     assemblies,
+    back_aperture,
     detector,
     distortion,
     examples,
@@ -539,6 +541,19 @@ class OpticalModel:
     def compute_distortion(self, reference: str = "chief_ray") -> distortion.DistortionResult:
         """Grid distortion of a finite object (see ``distortion.compute_distortion``)."""
         return distortion.compute_distortion(self.state, reference)
+
+    def set_back_aperture(self, element_index: int | None) -> None:
+        """Mark the element the beams are looked at on (``back_aperture.set_back_aperture``)."""
+        back_aperture.set_back_aperture(self.state, element_index)
+
+    def compute_back_aperture(
+        self,
+        element_index: int | None = None,
+        max_angle_deg: float | None = None,
+        points: int = field_sweep.FOOTPRINT_POINTS,
+    ) -> field_sweep.BackApertureResult:
+        """The beams on the back aperture (see ``field_sweep.compute_back_aperture``)."""
+        return field_sweep.compute_back_aperture(self.state, element_index, max_angle_deg, points)
 
     def compute_footprint(
         self, max_angle_deg: float | None = None, points: int = field_sweep.FOOTPRINT_POINTS

@@ -11,7 +11,7 @@ import numpy as np
 
 from raycrafter.core.analysis import FNumberResult, RayPaths, SpotResult, airy_radius
 from raycrafter.core.distortion import DistortionResult
-from raycrafter.core.field_sweep import FootprintResult
+from raycrafter.core.field_sweep import BackApertureResult, FootprintResult
 from raycrafter.core.prescription import surface_sag
 from raycrafter.core.state import (
     AXIS_START_Z,
@@ -243,6 +243,38 @@ def field_of_view_text(result: FootprintResult) -> str:
         return f"chief ray blocked within {angles}"
     x, y = (f"{size:.4g}" if np.isfinite(size) else "blocked" for size in sizes)
     return f"x {x}, y {y} mm over {angles}"
+
+
+def back_aperture_text(result: BackApertureResult) -> str:
+    """The plane looked at and how far the beam moves on it, e.g. "Paraxial f=+16 mm: beam
+    centre moves up to 0.12 mm over ±5 deg", or why there is nothing to say."""
+    if result.unavailable_reason:
+        return result.unavailable_reason
+    angles = f"±{result.angles_deg[-1]:.4g} deg"
+    if not np.isfinite(result.max_walk_mm):
+        return f"{result.element_name}: the beam is lost within {angles}"
+    walk = round(result.max_walk_mm, 3) + 0.0
+    return f"{result.element_name}: beam centre moves up to {walk:g} mm over {angles}"
+
+
+def back_aperture_view_half_width_mm(result: BackApertureResult) -> float:
+    """How far (mm) a plot of the back aperture reaches from the axis: far enough for the
+    fields' footprints and the aperture's outline."""
+    footprints = result.field_footprints
+    reach = largest_magnitude(
+        *[each.x for each in footprints],
+        *[each.y for each in footprints],
+        *[each.rim_x for each in footprints],
+        *[each.rim_y for each in footprints],
+        floor=result.radius_mm or 0.0,
+    )
+    return DETECTOR_VIEW_MARGIN * (reach or 1.0)
+
+
+def circle_outline(radius_mm: float, points: int = 120) -> tuple[np.ndarray, np.ndarray]:
+    """The (x, y) of a closed circle about the axis."""
+    angle = np.linspace(0.0, 2.0 * np.pi, points)
+    return radius_mm * np.cos(angle), radius_mm * np.sin(angle)
 
 
 def unaimable_sweep_text(angles_deg: list[float]) -> str:
