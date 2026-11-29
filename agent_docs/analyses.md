@@ -2,9 +2,9 @@
 
 ## Scope
 `c.analysis` `c.distortion` `c.field_sweep` `c.collimation` `c.focal_rays` `c.overlays`
-`c.glass_path` `c.transmission` `c.dispersion`.
+`c.glass_path` `c.transmission` `c.dispersion` `c.vignetting`.
 Tests: unit `test_physics` `test_fast_trace` `test_distortion` `test_field_sweep`
-`test_back_aperture` `test_collimation` `test_focal_rays` `test_overlays` `test_glass`; gui
+`test_back_aperture` `test_collimation` `test_focal_rays` `test_overlays` `test_glass` `test_vignetting`; gui
 `test_report_3d` (distortion tab). A new analysis needs a check against a known value (CLAUDE.md).
 
 ## Map
@@ -48,6 +48,13 @@ Tests: unit `test_physics` `test_fast_trace` `test_distortion` `test_field_sweep
   cards: `r.glass_report`; window: `g.glass_readout`, `g.glass_dialog`.
 - `c.dispersion`: `compute_dispersion` -> `DispersionResult` (`pulse_duration_fs`),
   `compute_dispersion_spectrum`, `group_velocity_dispersion`, `broadened_pulse_fs` (#87).
+
+- `c.vignetting`: `compute_vignetting` -> `VignettingResult` (#50): the selected fld swept from 0;
+  share transmitted and `Blocker`s (element or mount, via `analysis.clipper_of`), and relative
+  illumination with the aperture filled (`stop.with_stop_filled`): light through per patch of
+  scene over the image area the chief ray maps it to (`covered_area`: polynomial fit over the
+  pupil). NaN for collimated output and diverging beams. Plot data: `plot_geometry`
+  (`vignetting_curves`, `vignetting_text`, `vignetting_notes`); GUI `g.sweep_panels`.
 
 ## Selected fld vs all flds
 Spot, SV and detector: every fld. Through-focus, MTF, ray fan, field curvature, f-number,

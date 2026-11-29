@@ -6,6 +6,20 @@ and so the GUI can reuse it later.
 """
 
 EXPLANATIONS = {
+    "vignetting": (
+        "Vignetting and relative illumination",
+        [
+            "<b>Transmitted</b> is the share of the selected field's light that reaches the image "
+            "plane at each field angle. The thin curves show which lens rim, aperture or mount "
+            "stops the rest.",
+            "<b>Relative illumination</b> is how bright the image of an evenly bright scene is "
+            "there, compared with on the axis, with the aperture filled. It falls off even with "
+            "nothing cut off: for a thin lens as cos⁴ of the angle. Distortion and the focus "
+            "of the image plane change it, and it can rise above 100%.",
+            "Losses in the glass and at surfaces are not included (see Transmission). There is "
+            "no relative illumination for a collimated output, which forms no image.",
+        ],
+    ),
     "transmission": (
         "Transmission",
         [

@@ -130,7 +130,12 @@ from raycrafter.gui.report_actions import ReportActions
 from raycrafter.gui.side_view import SideView
 from raycrafter.gui.status_readouts import StatusReadouts
 from raycrafter.gui.style import style_sheet
-from raycrafter.gui.sweep_panels import BackAperturePanel, FootprintPanel, RmsVsFieldPanel
+from raycrafter.gui.sweep_panels import (
+    BackAperturePanel,
+    FootprintPanel,
+    RmsVsFieldPanel,
+    VignettingPanel,
+)
 from raycrafter.gui.teaching_overlays import GROUP_NAMES
 from raycrafter.gui.tool_actions import ToolActions
 from raycrafter.gui.tool_palette import Tool, ToolPalette
@@ -224,6 +229,7 @@ class MainWindow(QMainWindow):
         self.distortion_panel = DistortionPanel()
         self.footprint_panel = FootprintPanel()
         self.rms_vs_field_panel = RmsVsFieldPanel()
+        self.vignetting_panel = VignettingPanel()
         self.back_aperture_panel = BackAperturePanel()
 
         # The slower plots fade while a drag leaves them out of date. The effect is switched
@@ -234,6 +240,7 @@ class MainWindow(QMainWindow):
             self.ray_fan_panel,
             self.footprint_panel,
             self.rms_vs_field_panel,
+            self.vignetting_panel,
             self.field_curvature_panel,
             *self.distortion_panel.plots,
             *self.back_aperture_panel.plots,
@@ -261,6 +268,7 @@ class MainWindow(QMainWindow):
                 ("Ray fan", self.ray_fan_panel),
                 ("Footprint", self.footprint_panel),
                 ("RMS/field", self.rms_vs_field_panel),
+                ("Vignetting", self.vignetting_panel),
             ]
         )
         self.field_tabs = make_tabs(
@@ -984,8 +992,8 @@ class MainWindow(QMainWindow):
         self.request_update()
 
     def update_mtf_tab(self) -> None:
-        """Compute whichever of the bottom-middle plots is showing (MTF, ray fan, footprint or
-        RMS against field); the others wait until selected."""
+        """Compute whichever of the bottom-middle plots is showing (MTF, ray fan, footprint,
+        RMS against field or vignetting); the others wait until selected."""
         field_position = field_position_text(self.model.state.selected_field)
         shown = self.mtf_tabs.currentWidget()
         if shown is self.mtf_panel:
@@ -994,6 +1002,8 @@ class MainWindow(QMainWindow):
             self.ray_fan_panel.show_result(self.model.compute_ray_fan(), field_position)
         elif shown is self.footprint_panel:
             self.footprint_panel.refresh(self.model)
+        elif shown is self.vignetting_panel:
+            self.vignetting_panel.refresh(self.model)
         else:
             self.rms_vs_field_panel.refresh(self.model)
 

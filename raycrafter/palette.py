@@ -39,6 +39,10 @@ TANGENTIAL = "#3b7dd8"  # also the through-focus curve
 SAGITTAL = "#e8590c"
 AIRY = "#868e96"  # Airy disk, Airy radius and diffraction limit
 TEXT = "#343a40"
+TRANSMITTED = "#3b7dd8"  # the share of the light transmitted, against field angle
+ILLUMINATION = "#e8590c"  # relative illumination, against field angle
+# Thin curves of the light lost at each rim or mount, in the order the light meets them.
+LOSS_COLOURS = ["#862e9c", "#0b7285", "#b5650d", "#c2255c", "#5c4033", "#495057"]
 FAINT = "#ced4da"  # zero lines and borders
 AXIS_LINE = "#adb5bd"  # dashed optical axis in the side view
 SIDE_GRID = "#e9ecef"  # faint square grid behind the side view

@@ -2,7 +2,8 @@
 
 The report has the ray diagram across the top, a 3D view of the design that can be turned
 round (``raycrafter.report.viewer_3d``), and the analysis plots below them (spot diagram,
-through-focus, MTF, ray fan, field curvature, footprint, RMS spot radius against field angle
+through-focus, MTF, ray fan, field curvature, footprint, RMS spot radius and vignetting against
+field angle
 and, with a field off the axis, two of distortion; with real glass, transmission and pulse
 dispersion), with a row of summary tiles. Every plot has a "?" button that opens a note explaining how to
 read it. Plots are inline SVG and the style sheet and scripts (in ``assets``) are copied into
@@ -43,6 +44,8 @@ from raycrafter.core.plot_geometry import (
     rms_radius_text,
     stop_warnings,
     unaimable_sweep_text,
+    vignetting_notes,
+    vignetting_text,
 )
 from raycrafter.core.state import (
     AnyElement,
@@ -380,6 +383,18 @@ def build_report_html(model: OpticalModel) -> str:
             "span-3",
         ),
     ]
+
+    vignetting = model.compute_vignetting()
+    cards.append(
+        card_html(
+            "vignetting",
+            "Vignetting and relative illumination",
+            html.escape(vignetting_text(vignetting)),
+            figures.figure_to_inline_svg(figures.draw_vignetting(vignetting))
+            + figures.notes_html(vignetting_notes(vignetting)),
+            "span-6",
+        )
+    )
 
     cards.append(
         card_html(

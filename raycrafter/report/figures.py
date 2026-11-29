@@ -9,6 +9,7 @@ into something that can be embedded in the report or sent to an agent.
 
 from __future__ import annotations
 
+import html
 import io
 import re
 
@@ -68,10 +69,12 @@ from raycrafter.core.plot_geometry import (
     ray_line_segments,
     ray_polylines,
     spot_view_half_width_um,
+    vignetting_curves,
 )
 from raycrafter.core.state import OpticalState, PlacedAperture, PlacedLens
 from raycrafter.core.stop import stop_index
 from raycrafter.core.transmission import compute_transmission_spectrum
+from raycrafter.core.vignetting import VignettingResult, compute_vignetting
 
 # Keep text as text in the SVG, so the page's own font is used and stays crisp.
 rcParams["svg.fonttype"] = "none"
@@ -103,6 +106,10 @@ def style_axes(axes) -> None:
         label.set_size(10)
 
 
+VIGNETTING_FIGURE_SIZE = (10.0, 3.2)  # inches: wide, with its legend beside it
+VIGNETTING_MARGINS = dict(left=0.07, right=0.72, top=0.93, bottom=0.15)
+
+
 def new_axes(figure_size: tuple, margins: dict, x_label: str, y_label: str):
     """A styled figure with one set of labelled axes; returns (figure, axes)."""
     figure = Figure(figsize=figure_size)
@@ -129,6 +136,14 @@ def figure_to_inline_svg(figure: Figure) -> str:
     root_tag_end = svg_text.index(">")
     root_tag = re.sub(r'\s(width|height)="[^"]*"', "", svg_text[:root_tag_end])
     return root_tag + svg_text[root_tag_end:]
+
+
+def notes_html(notes: list[str]) -> str:
+    """A short list of notes to go under a plot in a report; nothing if there are none."""
+    if not notes:
+        return ""
+    items = "".join(f"<li>{html.escape(note)}</li>" for note in notes)
+    return f'<ul class="notes">{items}</ul>'
 
 
 def figure_to_png_bytes(figure: Figure, dots_per_inch: int = 100) -> bytes:
@@ -728,6 +743,39 @@ def draw_back_aperture(state: OpticalState, result: BackApertureResult) -> Figur
     return figure
 
 
+def draw_vignetting(result: VignettingResult) -> Figure:
+    """The share of the light transmitted and the relative illumination against field angle,
+    with what is lost at each rim or mount."""
+    figure, axes = new_axes(
+        VIGNETTING_FIGURE_SIZE, VIGNETTING_MARGINS, "field angle (deg)", "percent"
+    )
+    if result.unavailable_reason:
+        axes.set_title(result.unavailable_reason, fontsize=10, color=palette.TEXT)
+        return figure
+    curves = vignetting_curves(result)
+    for name, values, colour, dashed in curves:
+        axes.plot(
+            result.angles_deg,
+            values,
+            color=colour,
+            linestyle="--" if dashed else "-",
+            linewidth=1.1 if name.startswith("lost") else 2.0,
+            label=name,
+        )
+    axes.set_xlim(0, result.angles_deg[-1])
+    # Relative illumination can pass 100%, where the image is brighter off the axis.
+    top = largest_magnitude(*[values for _name, values, _colour, _dashed in curves], floor=100.0)
+    axes.set_ylim(-2, 1.04 * top)
+    axes.legend(
+        loc="center left",
+        bbox_to_anchor=(1.01, 0.5),
+        frameon=False,
+        fontsize=8.5,
+        labelcolor=palette.TEXT,
+    )
+    return figure
+
+
 def draw_pupil_walk(result: BackApertureResult) -> Figure:
     """Where the beam's centre is on the back aperture (y and x) against scan angle."""
     figure, axes = new_axes(WIDE_FIGURE_SIZE, WIDE_MARGINS, "scan angle (deg)", "beam centre (mm)")
@@ -805,6 +853,7 @@ PLOT_KINDS = (
     "distortion",
     "footprint",
     "rms_vs_field",
+    "vignetting",
     "back_aperture",
     "pupil_walk",
     "focal_rays",
@@ -856,6 +905,8 @@ def draw_named_plot(state: OpticalState, kind: str) -> Figure:
         return draw_footprint(state, compute_footprint(state))
     if kind == "rms_vs_field":
         return draw_rms_vs_field(compute_rms_vs_field(state))
+    if kind == "vignetting":
+        return draw_vignetting(compute_vignetting(state))
     if kind == "teaching":
         return draw_ray_diagram(state, analysis.trace_fast(state), compute_annotations(state))
     if kind == "focal_rays":

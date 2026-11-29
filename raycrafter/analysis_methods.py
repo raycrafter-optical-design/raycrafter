@@ -264,7 +264,7 @@ class AnalysisMethods:
         kind : str
             One of ``"ray_diagram"``, ``"spot_diagram"``, ``"detector"``, ``"through_focus"``,
             ``"mtf"``, ``"ray_fan"``, ``"field_curvature"``, ``"grid_distortion"``,
-            ``"distortion"``, ``"footprint"``, ``"rms_vs_field"``, ``"back_aperture"``,
+            ``"distortion"``, ``"footprint"``, ``"rms_vs_field"``, ``"vignetting"``, ``"back_aperture"``,
             ``"pupil_walk"``, ``"focal_rays"``, ``"teaching"``, ``"transmission"``,
             ``"dispersion"`` (``PLOT_KINDS``).
         field_index : int, optional

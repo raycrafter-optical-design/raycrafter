@@ -81,6 +81,7 @@ from raycrafter.core import (
     stop,
     transmission,
     user_parts,
+    vignetting,
     zmx_import,
 )
 from raycrafter.core.history import UndoHistory, same_design
@@ -648,6 +649,12 @@ class OpticalModel:
     def compute_dispersion_spectrum(self) -> dispersion.DispersionSpectrum:
         """GDD against wavelength (``dispersion.compute_dispersion_spectrum``)."""
         return dispersion.compute_dispersion_spectrum(self.state)
+
+    def compute_vignetting(
+        self, max_angle_deg: float | None = None, points: int = vignetting.VIGNETTING_POINTS
+    ) -> vignetting.VignettingResult:
+        """Light lost against field angle (see ``vignetting.compute_vignetting``)."""
+        return vignetting.compute_vignetting(self.state, max_angle_deg, points)
 
     def set_back_aperture(self, element_index: int | None) -> None:
         """Mark the element the beams are looked at on (``back_aperture.set_back_aperture``)."""

@@ -28,7 +28,6 @@ It has no Qt code.
 
 from __future__ import annotations
 
-import copy
 from dataclasses import dataclass, field, replace
 
 import numpy as np
@@ -37,8 +36,13 @@ from raycrafter.core.analysis import _ray_paths, transmitted
 from raycrafter.core.optic_builder import build_optic, is_afocal
 from raycrafter.core.ray_launch import join_rays, launch_fields_reporting, trace_rays
 from raycrafter.core.replacement import lenses_alone
-from raycrafter.core.state import AnyField, ObjectPoint, OpticalState, PlacedAperture
-from raycrafter.core.stop import STOP_FILL_FRACTION, set_stop, stop_index, stop_radius_mm
+from raycrafter.core.state import AnyField, ObjectPoint, OpticalState
+from raycrafter.core.stop import (
+    STOP_FILL_FRACTION,
+    stop_index,
+    stop_radius_mm,
+    with_stop_filled,
+)
 
 RAYS, PUPILS, CARDINAL, LENGTHS = "rays", "pupils", "cardinal", "lengths"
 GROUPS = (RAYS, PUPILS, CARDINAL, LENGTHS)
@@ -137,26 +141,13 @@ def compute_annotations(state: OpticalState) -> Annotations:
     if not state.lenses:
         result.notes.append("No lens on the bench")
         return result
-    stopped = _with_stop_filled(state)
+    stopped = with_stop_filled(state)
     result.stop_chosen = stop_index(state) is not None
     if not result.stop_chosen:
         result.notes.append("No stop chosen: the front of the first lens stands in for it")
     _add_stop_rays_and_pupils(stopped, result)
     _add_cardinal_points(state, result)
     return result
-
-
-def _with_stop_filled(state: OpticalState) -> OpticalState:
-    """A copy of the bench whose fields fill the stop: the one chosen, else the first lens."""
-    stopped = copy.deepcopy(replace(state, imported_from=None))
-    index = stop_index(stopped)
-    if index is None:
-        index = next(n for n, element in enumerate(stopped.elements) if element.surface_count)
-        if isinstance(stopped.elements[index], PlacedAperture):  # a set aperture is in front
-            index = stopped.elements.index(stopped.lenses[0])
-        set_stop(stopped, index)
-    stopped.fields_fill_stop = True
-    return stopped
 
 
 def _on_axis(light: AnyField) -> AnyField:
@@ -205,7 +196,7 @@ def _add_stop_rays_and_pupils(state: OpticalState, result: Annotations) -> None:
         result.notes.append("The chief ray is blocked")
 
     index = stop_index(state)
-    assert index is not None  # set by _with_stop_filled
+    assert index is not None  # set by with_stop_filled
     stop_element = state.elements[index]
     stop_radius = stop_radius_mm(stop_element)
     result.planes.append(OverlayPlane("stop", "stop", stop_element.z, stop_radius, False, PUPILS))

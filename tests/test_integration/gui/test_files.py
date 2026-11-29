@@ -261,3 +261,16 @@ def test_the_status_bar_gives_the_glass_numbers_and_opens_them(
     assert not readout.isVisible() and dialog.table.rowCount() == 0
     assert "No lens of real glass" in dialog.heading.text()
     window.close()
+
+
+def test_the_vignetting_tab_draws_when_shown(application, discard_unsaved_changes):
+    window = MainWindow()
+    window.show()
+    window.mtf_tabs.setCurrentWidget(window.vignetting_panel)
+    window.update_slow_plots()
+
+    panel = window.vignetting_panel
+    names = [item.name() for item in panel.getPlotItem().listDataItems()]
+    assert names[:2] == ["transmitted", "relative illumination"]
+    assert "At 10 deg" in panel.toolTip() and "first lens stands in" in panel.toolTip()
+    window.close()

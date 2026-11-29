@@ -68,6 +68,7 @@ READ_ONLY_TOOL_NAMES = [
     "get_teaching_overlays",
     "get_footprint",
     "get_rms_vs_field",
+    "get_vignetting",
     "get_back_aperture",
     "get_plot",
     "list_user_parts",
