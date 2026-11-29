@@ -10,6 +10,7 @@ from __future__ import annotations
 import numpy as np
 
 from raycrafter.core.analysis import FNumberResult, RayPaths, SpotResult, airy_radius
+from raycrafter.core.collimation import CollimationResult
 from raycrafter.core.distortion import DistortionResult
 from raycrafter.core.field_sweep import BackApertureResult, FootprintResult
 from raycrafter.core.prescription import surface_sag
@@ -216,6 +217,24 @@ def stop_warnings(state: OpticalState, stop_values: list, clipped_by: int | None
             "before the stop does"
         )
     return warnings
+
+
+def collimation_text(result: CollimationResult) -> str:
+    """The output for display, e.g. "collimated: 12 µrad RMS (diffraction 135), Ø5.00 mm
+    (0.50x), angle -2.00x", or why there is none."""
+    if result.unavailable_reason:
+        return result.unavailable_reason
+    state = "collimated" if result.is_collimated else "not collimated"
+    text = (
+        f"{state}: {result.divergence_urad:.0f} µrad RMS "
+        f"(diffraction {result.diffraction_angle_urad:.0f}), "
+        f"Ø{result.output_diameter_mm:.2f} mm"
+    )
+    if np.isfinite(result.diameter_ratio):
+        text += f" ({result.diameter_ratio:.2f}x)"
+    if np.isfinite(result.angular_magnification):
+        text += f", angle {result.angular_magnification:.2f}x"
+    return text
 
 
 def footprint_view_half_width_mm(result: FootprintResult, detector: Detector | None) -> float:

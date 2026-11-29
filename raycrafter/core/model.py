@@ -17,6 +17,7 @@ named in each docstring, as functions of an ``OpticalState``:
 - ``replacement``: replacing a lens in place.
 - ``gap_optimisation``: setting a gap to collimate the output or focus.
 - ``analysis``: spots, MTF, ray fans and the other analyses.
+- ``collimation``: readouts of the light leaving the system.
 - ``back_aperture``: which element the beams are looked at on.
 - ``field_sweep``: footprints (image plane, back aperture), spot size against field angle.
 - ``scene``: the bench as 3D geometry.
@@ -46,6 +47,7 @@ from raycrafter.core import (
     apertures,
     assemblies,
     back_aperture,
+    collimation,
     detector,
     distortion,
     examples,
@@ -541,6 +543,10 @@ class OpticalModel:
     def compute_distortion(self, reference: str = "chief_ray") -> distortion.DistortionResult:
         """Grid distortion of a finite object (see ``distortion.compute_distortion``)."""
         return distortion.compute_distortion(self.state, reference)
+
+    def compute_collimation(self) -> collimation.CollimationResult:
+        """The light leaving the last lens (see ``collimation.compute_collimation``)."""
+        return collimation.compute_collimation(self.state)
 
     def set_back_aperture(self, element_index: int | None) -> None:
         """Mark the element the beams are looked at on (``back_aperture.set_back_aperture``)."""

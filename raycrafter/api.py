@@ -73,6 +73,7 @@ from matplotlib.figure import Figure
 
 from raycrafter.aperture_methods import ApertureMethods
 from raycrafter.assembly_methods import AssemblyMethods
+from raycrafter.collimation_methods import CollimationMethods
 from raycrafter.core import analysis, gaps
 from raycrafter.core.distortion import GRID_POINTS, DistortionResult, compute_distortion
 from raycrafter.core.field_colours import field_colours
@@ -286,6 +287,7 @@ class Bench(
     DesignFileMethods,
     ApertureMethods,
     AssemblyMethods,
+    CollimationMethods,
     DetectorMethods,
     GapMethods,
     FieldMethods,

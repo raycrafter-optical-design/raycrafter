@@ -1,9 +1,9 @@
 # analyses: what is computed from a traced design
 
 ## Scope
-`c.analysis` `c.distortion` `c.field_sweep`.
+`c.analysis` `c.distortion` `c.field_sweep` `c.collimation`.
 Tests: unit `test_physics` `test_fast_trace` `test_distortion` `test_field_sweep`
-`test_back_aperture`; gui
+`test_back_aperture` `test_collimation`; gui
 `test_report_3d` (distortion tab). A new analysis needs a check against a known value (CLAUDE.md).
 
 ## Map
@@ -26,6 +26,9 @@ Tests: unit `test_physics` `test_fast_trace` `test_distortion` `test_field_sweep
   Airy radius, #46); `compute_back_aperture` -> `BackApertureResult` (`PlaneFootprint` of every
   fld and of a scan on the marked element; `walk_mm`, #44; on SMOD4.5 matches Zemax's footprint
   extents to 4 decimals); `default_max_angle_deg`. Report and scripts only: no GUI panel yet.
+- `c.collimation`: `compute_collimation` -> `CollimationResult` for the selected fld: RMS
+  divergence after the last lens (as `c.gap_optimisation`'s merit), diffraction angle, output
+  and input diameter across the beam, angular magnification; `is_collimated` below 1 mrad (#39).
 
 ## Selected fld vs all flds
 Spot, SV and detector: every fld. Through-focus, MTF, ray fan, field curvature, f-number,

@@ -28,6 +28,7 @@ from raycrafter.core.fields import chief_ray_angle_deg, field_height_mm
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.plot_geometry import (
     back_aperture_text,
+    collimation_text,
     detector_fraction_text,
     distortion_title,
     f_number_text,
@@ -212,6 +213,9 @@ def build_report_html(model: OpticalModel) -> str:
         filled = "filled by the fields" if state.fields_fill_stop else "not filled"
         name = html.escape(state.elements[stop].name)
         chips.append(chip_html("Aperture stop", f"{name}, {filled}"))
+    collimation = model.compute_collimation()
+    if collimation.is_collimated:
+        chips.append(chip_html("Output", html.escape(collimation_text(collimation))))
     # With every field on the axis the range swept is only a default, so no tile then.
     off_axis = any(chief_ray_angle_deg(state, light) != 0.0 for light in state.fields)
     if off_axis and not footprint.unavailable_reason:
@@ -406,6 +410,13 @@ def build_report_html(model: OpticalModel) -> str:
     }
     explanation_json = json_for_script(explanation_data)
 
+    collimated_note = ""
+    if collimation.is_collimated:
+        collimated_note = (
+            '<p class="when">The output is collimated, so image-plane plots say little: see '
+            "the Output tile.</p>"
+        )
+
     generated = datetime.now().strftime("%d %B %Y, %H:%M")
     return f"""<!DOCTYPE html>
 <html lang="en">
@@ -422,6 +433,7 @@ def build_report_html(model: OpticalModel) -> str:
     <p class="when">Generated {generated} by RayCrafter</p>
   </header>
   <div class="chips">{"".join(chips)}</div>
+  {collimated_note}
   <div class="grid">{"".join(cards)}</div>
   <footer>Click the ? beside any plot to see what it shows. Esc closes the note.</footer>
 </main>

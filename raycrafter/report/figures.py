@@ -343,7 +343,8 @@ def draw_mtf(mtf: MtfResult) -> Figure:
             color=palette.TEXT,
         )
         return figure
-    axes.set_xlim(0, mtf.frequency[-1])
+    if mtf.frequency[-1] > 0.0:  # 0 for a parallel output beam, which has no cutoff (#57)
+        axes.set_xlim(0, mtf.frequency[-1])
     axes.set_ylim(0, 1.02)
     axes.legend(frameon=False, fontsize=9, labelcolor=palette.TEXT)
     return figure

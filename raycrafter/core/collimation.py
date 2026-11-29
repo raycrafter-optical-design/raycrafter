@@ -1,0 +1,157 @@
+"""The light leaving the last lens: how well collimated it is, and how wide (#39).
+
+For a beam expander or reducer, or an infinity-corrected objective, the output is collimated,
+so a spot on an image plane says little. These readouts, for the selected field, say instead:
+
+- the **divergence**: the RMS angle of the rays leaving the system to their mean direction
+  (as ``gap_optimisation`` measures it), beside the diffraction angle 1.22 wavelength / D of
+  a beam as wide as the output;
+- the **output diameter**, across the direction the beam travels, where it leaves the last
+  lens, and its ratio to the input diameter at the source plane;
+- the **angular magnification**: how much the output direction turns when the input beam is
+  tilted a little from the axis (e.g. -2 for a 2x beam reducer of two positive lenses).
+
+The output counts as collimated if the divergence is below COLLIMATED_DIVERGENCE_URAD.
+
+It has no Qt code.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, replace
+
+import numpy as np
+
+from raycrafter.core.analysis import SPOT_RINGS, transmitted
+from raycrafter.core.optic_builder import build_optic
+from raycrafter.core.ray_launch import (
+    join_rays,
+    launch_fields,
+    pupil_points,
+    trace_rays,
+)
+from raycrafter.core.state import AXIS_START_Z, AnyField, BeamField, OpticalState
+
+COLLIMATED_DIVERGENCE_URAD = 1000.0  # 1 mrad RMS
+TILT_STEP_DEG = 0.01  # the small tilt the angular magnification is measured with
+
+
+@dataclass(frozen=True)
+class CollimationResult:
+    """The output of the last lens, for the selected field. Values are NaN where there is
+    nothing to give; ``unavailable_reason`` says why there is no output at all."""
+
+    field_index: int
+    divergence_urad: float = float("nan")  # RMS angle to the mean direction
+    diffraction_angle_urad: float = float("nan")  # 1.22 wavelength / output diameter
+    output_diameter_mm: float = float("nan")
+    input_diameter_mm: float = float("nan")  # a beam's, at the source plane
+    angular_magnification: float = float("nan")  # of a beam, with a collimated output
+    unavailable_reason: str = ""
+
+    @property
+    def is_collimated(self) -> bool:
+        """True if the divergence is below COLLIMATED_DIVERGENCE_URAD."""
+        return self.divergence_urad < COLLIMATED_DIVERGENCE_URAD
+
+    @property
+    def diameter_ratio(self) -> float:
+        """Output diameter over input diameter; NaN if either is."""
+        return self.output_diameter_mm / self.input_diameter_mm
+
+
+def compute_collimation(state: OpticalState) -> CollimationResult:
+    """Trace the selected field and measure the light leaving the system.
+
+    The spot diagram's pattern of rays is traced; those that get through give the
+    divergence and diameter. Elements behind the last lens (apertures) only cut rays off.
+    """
+    number = state.selected_field_index
+    if not state.lenses:
+        return CollimationResult(number, unavailable_reason="No lens on the bench")
+    light = state.selected_field
+    optic = build_optic(state)
+    spot_x, spot_y = pupil_points("hexapolar", SPOT_RINGS)
+    (rays,) = launch_fields(state, [light], optic, spot_x, spot_y)
+
+    input_diameter_mm = float("nan")
+    if isinstance(light, BeamField):
+        # Read before the trace moves the rays on; they start at the start of the axis.
+        launched = np.asarray(rays.i, dtype=float) > 0
+        to_source_mm = state.beam_reference_z() - AXIS_START_Z
+        direction = _directions(rays)[launched]
+        crossing = np.column_stack([rays.x, rays.y])[launched]
+        crossing = crossing + to_source_mm * direction[:, :2] / direction[:, 2:]
+        if launched.any():
+            input_diameter_mm = _diameter_mm(crossing, direction)
+
+    trace_rays(optic, rays)
+    through = transmitted(rays)
+    if not through.any():
+        return CollimationResult(
+            number,
+            input_diameter_mm=input_diameter_mm,
+            unavailable_reason="No light gets through",
+        )
+    direction = _directions(rays)[through]
+    mean = direction.mean(axis=0)
+    # The sines of the angles to the mean direction, which are small near collimation.
+    sines = np.linalg.norm(np.cross(direction, mean / np.linalg.norm(mean)), axis=1)
+    divergence_urad = float(np.sqrt(np.mean(sines**2))) * 1e6
+
+    # Carry the straight rays back from the image plane to the back of the last lens.
+    back_mm = state.lenses[-1].back_z - state.image_z
+    at_lens = np.column_stack([rays.x, rays.y])[through]
+    at_lens = at_lens + back_mm * direction[:, :2] / direction[:, 2:]
+    output_diameter_mm = _diameter_mm(at_lens, direction)
+    diffraction_urad = float("nan")
+    if output_diameter_mm > 0.0:
+        diffraction_urad = 1.22 * light.wavelength_um * 1e-3 / output_diameter_mm * 1e6
+
+    result = CollimationResult(
+        field_index=number,
+        divergence_urad=divergence_urad,
+        diffraction_angle_urad=diffraction_urad,
+        output_diameter_mm=output_diameter_mm,
+        input_diameter_mm=input_diameter_mm,
+    )
+    if isinstance(light, BeamField) and result.is_collimated:
+        result = replace(result, angular_magnification=_angular_magnification(state, light))
+    return result
+
+
+def _directions(rays) -> np.ndarray:
+    """The rays' direction cosines, one row each."""
+    return np.column_stack([np.asarray(getattr(rays, name), dtype=float) for name in "LMN"])
+
+
+def _diameter_mm(points_mm: np.ndarray, direction: np.ndarray) -> float:
+    """Twice the farthest a ray is from the beam's middle, measured across the beam.
+
+    ``points_mm`` (n x 2) are where the rays cross a plane across the axis, ``direction``
+    their direction cosines. The offsets from the centroid are projected across the mean
+    direction, so a tilted beam is not counted wider than it is.
+    """
+    offsets = np.zeros((len(points_mm), 3))
+    offsets[:, :2] = points_mm - points_mm.mean(axis=0)
+    mean = direction.mean(axis=0)
+    mean = mean / np.linalg.norm(mean)
+    across = offsets - np.outer(offsets @ mean, mean)
+    return 2.0 * float(np.linalg.norm(across, axis=1).max())
+
+
+def _angular_magnification(state: OpticalState, beam: BeamField) -> float:
+    """The output chief ray's change of angle per change of the input beam's, near the axis.
+
+    The beam is traced on the axis and tilted by TILT_STEP_DEG; the ratio is of the slopes
+    (tangents) in y of the two chief rays. NaN if either is blocked.
+    """
+    optic = build_optic(state)
+    tilted: list[AnyField] = [replace(beam, angle_deg=angle) for angle in (0.0, TILT_STEP_DEG)]
+    centre = np.zeros(1)
+    rays = trace_rays(optic, join_rays(launch_fields(state, tilted, optic, centre, centre)))
+    if not transmitted(rays).all():
+        return float("nan")
+    direction = _directions(rays)
+    slopes = direction[:, 1] / direction[:, 2]
+    return float((slopes[1] - slopes[0]) / np.tan(np.radians(TILT_STEP_DEG)))

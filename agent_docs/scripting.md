@@ -2,7 +2,7 @@
 
 ## Scope
 `raycrafter.api` `raycrafter.aperture_methods` `raycrafter.assembly_methods`
-`raycrafter.detector_methods` `raycrafter.sweep_methods` `raycrafter.stop_methods` `raycrafter.plane_methods` `raycrafter.field_methods` `raycrafter.gap_methods`
+`raycrafter.detector_methods` `raycrafter.sweep_methods` `raycrafter.collimation_methods` `raycrafter.stop_methods` `raycrafter.plane_methods` `raycrafter.field_methods` `raycrafter.gap_methods`
 `raycrafter.design_files` `raycrafter.__init__` `m.*`. Window end of the link: `g.agent_link`
 (gui.md).
 Tests: unit `test_api` `test_mcp_tools` `test_mcp_server` `test_agent_link`; gui `test_window`
@@ -20,6 +20,7 @@ Tests: unit `test_api` `test_mcp_tools` `test_mcp_server` `test_agent_link`; gui
 - `m.detector_tools`: `DesignTools` mixin: get, set and remove the detector.
 - `m.stop_tools`: `DesignTools` mixin: get and set the aperture stop; make the flds fill it.
 - `m.plane_tools`: `DesignTools` mixin: `get_key_planes`, `move_element_to`.
+- `m.collimation_tools`: `DesignTools` mixin: `get_collimation`.
 - `m.sweep_tools`: `DesignTools` mixin: `get_footprint`, `get_rms_vs_field`,
   `get_back_aperture`, `set_back_aperture`.
 - `m.server`: publishes `DesignTools` over MCP (`build_server`, `main` = `raycrafter-mcp`).

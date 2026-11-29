@@ -34,6 +34,7 @@ from raycrafter.core.state import (
 from raycrafter.core.zmx_import import ZmxImportError
 from raycrafter.lenscatalog.catalog import CatalogEntry
 from raycrafter.lenscatalog.selection import search_catalog
+from raycrafter.mcp_server.collimation_tools import CollimationTools
 from raycrafter.mcp_server.detector_tools import DetectorTools, detector_properties
 from raycrafter.mcp_server.plane_tools import PlaneTools
 from raycrafter.mcp_server.stop_tools import StopTools, stop_properties
@@ -54,6 +55,7 @@ READ_ONLY_TOOL_NAMES = [
     "search_lenses",
     "get_lens",
     "get_summary",
+    "get_collimation",
     "get_mtf",
     "get_ray_fan",
     "get_through_focus",
@@ -178,7 +180,7 @@ def _thinning_indices(point_count: int) -> np.ndarray:
     return np.unique(np.linspace(0, point_count - 1, MAX_CURVE_POINTS).round().astype(int))
 
 
-class DesignTools(DetectorTools, PlaneTools, StopTools, SweepTools):
+class DesignTools(CollimationTools, DetectorTools, PlaneTools, StopTools, SweepTools):
     """What an agent can ask of one ``OpticalModel``.
 
     Parameters

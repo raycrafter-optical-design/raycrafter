@@ -28,7 +28,7 @@ Dates: YYMMDD. `(?)` marks a statement not checked against the code.
 | Topic | Owns | Read for |
 |---|---|---|
 | `optics.md` | `c.optic_builder` `c.ray_launch` `c.aiming` `c.fields` `c.field_colours` `c.prescription` | building the OL system, launching rays, fields, glass, wavelengths |
-| `analyses.md` | `c.analysis` `c.distortion` `c.field_sweep` | spot, through-focus, MTF, ray fan, field curvature, f-number, distortion, footprint, RMS against field angle; adding an analysis |
+| `analyses.md` | `c.analysis` `c.distortion` `c.field_sweep` `c.collimation` | spot, through-focus, MTF, ray fan, field curvature, f-number, distortion, footprint, back aperture, RMS against field angle, collimation; adding an analysis |
 | `bench.md` | `c.__init__` `c.state` `c.model` `c.placement` `c.apertures` `c.detector` `c.stop` `c.back_aperture` `c.key_planes` `c.moving` `c.gaps` `c.assemblies` `c.plossl` `c.replacement` `c.gap_optimisation` `c.history` `c.examples` | any edit to the bench: place, move, gaps, locks, asm, Plossl, replace, optimise gap, undo |
 | `catalog.md` | `l.*` `c.user_parts` `scripts/make_thorlabs_catalog.py` | lens catalogue, lens selection, user parts |
 | `files.md` | `c.project_file` `c.zmx_import` | `.raycrafter` project files, ZMX import and export |
