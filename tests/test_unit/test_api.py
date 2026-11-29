@@ -281,3 +281,37 @@ def test_summary_values_are_plain_python_numbers():
     for value in (summary.effective_focal_length_mm, summary.image_z_mm):
         assert type(value) is float
     assert not math.isnan(summary.rms_spot_radius_um[0])
+
+
+def test_mounts_from_a_script(tmp_path):
+    bench = Bench()
+    assert bench.mounts == [] and "Tube for 25.4 mm optics" in bench.available_mounts()
+
+    tube = bench.add_mount("Tube for 25.4 mm optics", front_z_mm=90)
+    assert (tube.front_z_mm, tube.back_z_mm, tube.follows_element) == (90.0, 115.0, None)
+    assert bench.mount_follow_lens(0, 0).follows_element == 0
+    bench.move_element(0, 150)
+    assert bench.mounts[0].front_z_mm == pytest.approx(140.0)
+
+    ring = bench.add_custom_mount("ring", 40.0, 5.0, 30.0, [{"diameter_mm": 6.0}])
+    assert ring.index == 1 and ring.bores[0].length_mm == 0.0
+    assert bench.set_mount(1, front_z_mm=50.0, name="stop ring").name == "stop ring"
+    with pytest.raises(ValueError, match="diameter_mm"):
+        bench.set_mount(1, bores=[{"length_mm": 1.0}])
+    with pytest.raises(ValueError, match="no mount"):
+        bench.add_mount("nothing", 10.0)
+
+    report = bench.check_clashes()  # the 50.8 mm lens does not fit the 25.4 mm tube
+    assert [(clash.first, clash.second) for clash in report.clashes] == [
+        ("ACT508-200-A", "Tube for 25.4 mm optics")
+    ]
+
+    export = bench.save_step(tmp_path / "design.step")
+    assert export.mount_count == 2
+    from_step = bench.add_step_mount(export.file_path, 60.0, name="whole design")
+    assert from_step.step_file == str(export.file_path)
+
+    bench.remove_mount(2)
+    bench.save_project(tmp_path / "design.raycrafter")
+    reopened = Bench.from_project(tmp_path / "design.raycrafter")
+    assert [mount.name for mount in reopened.mounts] == ["Tube for 25.4 mm optics", "stop ring"]

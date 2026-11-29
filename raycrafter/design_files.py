@@ -183,6 +183,7 @@ class DesignFileMethods:
             result["solid_count"],
             result["left_out"],
             result["ray_count"],
+            result["mount_count"],
         )
 
 
