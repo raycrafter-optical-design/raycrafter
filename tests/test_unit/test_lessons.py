@@ -3,6 +3,7 @@
 import pytest
 
 from raycrafter.lessons import lesson as lessons
+from raycrafter.lessons import pictures
 from raycrafter.lessons.lesson import (
     Check,
     Lesson,
@@ -14,7 +15,12 @@ from raycrafter.lessons.lesson import (
     step_design,
     step_designs,
 )
-from raycrafter.lessons.pages import lesson_page_html, lessons_index_html, render_text
+from raycrafter.lessons.pages import (
+    lesson_page_html,
+    lesson_player_html,
+    lessons_index_html,
+    render_text,
+)
 
 
 @pytest.mark.parametrize("name", available_lessons())
@@ -33,6 +39,14 @@ def test_the_example_lesson_is_there():
     designs = step_designs(lesson)
     assert designs[1].name == "Step 2: A 250 mm lens"
     assert designs[1].state.elements[0].paraxial_focal_length_mm == 250.0
+
+
+def test_the_real_lenses_lesson_compares_four_lenses():
+    designs = step_designs(load_lesson("real_lenses"))
+    names = [[lens.name for lens in each.state.lenses] for each in designs]
+    assert names[1:4] == [["LB1471"], ["AC254-050-A"], ["AC254-100-A", "AC254-100-A"]]
+    assert designs[0].state.elements[0].paraxial_focal_length_mm == 50.0
+    assert [light.angle_deg for light in designs[0].state.fields] == [0.0, 0.0, 0.0, 5.0, 10.0]
 
 
 def flat_lens_lesson(text: str, checks: tuple[Check, ...]) -> Lesson:
@@ -63,8 +77,10 @@ def test_a_check_compares_the_text_with_the_design(text, quoted, problem):
 
 
 def test_a_picture_must_name_a_step_and_a_plot():
-    problems = check_lesson(flat_lens_lesson("![x](step:2/footprint) ![y](step:1/pie)", ()))
-    assert len(problems) == 2
+    text = "![x](step:2/footprint) ![y](step:1/pie) ![z](step:1,2/spots) ![w](step:1;1/spots)"
+    problems = check_lesson(flat_lens_lesson(text, ()))
+    assert len(problems) == 4
+    assert check_lesson(flat_lens_lesson("![x](step:1,1/spots) ![y](step:1/sensor)", ())) == []
 
 
 def test_pictures_are_drawn_from_the_steps_designs():
@@ -72,6 +88,45 @@ def test_pictures_are_drawn_from_the_steps_designs():
     html = render_text("Look: ![The image](step:1/footprint)", [step_design(lesson, 1)])
     assert "<svg" in html and "<figcaption>The image</figcaption>" in html
     assert "step:1" not in html
+
+
+@pytest.mark.parametrize("kind", ["ray_diagram", "focal_rays", "spots", "ray_fans", "sensor"])
+def test_steps_can_be_compared_in_one_picture(kind):
+    lesson = load_lesson("camera_lenses")
+    designs = [step_design(lesson, number) for number in (1, 2)]
+    page = render_text(f"![Both](step:1,2/{kind})", designs, ["Short", "Long"])
+    assert page.count("<svg") == (1 if kind in ("spots", "ray_fans") else 2)
+    assert "Short" in page and "Long" in page and "<figcaption>Both</figcaption>" in page
+
+
+def test_compared_pictures_share_their_scales():
+    lesson = load_lesson("camera_lenses")
+    designs = [step_design(lesson, number) for number in (1, 2)]
+    figures_drawn = pictures._drawn_alike(designs, "ray_diagram")
+    first, second = (figure.axes[0] for figure in figures_drawn)
+    assert first.get_xlim() == second.get_xlim() and first.get_ylim() == second.get_ylim()
+    assert first.get_xlim()[1] > 350.0  # room for the longer design
+
+
+def test_an_unknown_picture_is_refused():
+    with pytest.raises(ValueError, match="Unknown picture"):
+        pictures.picture_html([], [], "pie")
+
+
+def test_pictures_in_one_paragraph_stand_side_by_side_and_tables_are_drawn():
+    designs = [step_design(load_lesson("camera_lenses"), 1)]
+    page = render_text("![a](step:1/sensor)\n![b](step:1/spots)\n\n| a |\n|---|\n| 1 |", designs)
+    assert page.startswith('<div class="pictures"><figure') and "<table>" in page
+
+
+@pytest.mark.parametrize("name", available_lessons())
+def test_every_step_of_a_page_has_its_ray_diagram(name):
+    lesson = load_lesson(name)
+    page = lesson_player_html(lesson)
+    steps = page.split('<article class="step" hidden>')[1:]
+    assert len(steps) == len(lesson.steps)
+    assert all('<figure class="picture stacked">' in step for step in steps)
+    assert 'id="switch"' in page and "step:" not in page.split("<script>")[0]
 
 
 def test_the_pages():

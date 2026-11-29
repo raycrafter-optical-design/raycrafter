@@ -290,6 +290,7 @@ class MainWindow(QMainWindow):
         # side view and the bottom row; ignoring it lets the stretch factors alone decide.
         for plot_area in (self.side_view, self.spot_tabs, self.mtf_tabs, self.bottom_right):
             plot_area.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Ignored)
+        layout.addWidget(self.lessons.bar)  # hidden unless a lesson is being played
         layout.addWidget(self.side_view, stretch=2)
         layout.addLayout(bottom_row, stretch=3)
         self.setCentralWidget(central)

@@ -165,14 +165,18 @@ def draw_aperture(axes, aperture: PlacedAperture, open_diameter_mm: float) -> No
 
 
 def draw_ray_diagram(
-    state: OpticalState, fast_trace: FastTrace, annotations: Annotations | None = None
+    state: OpticalState,
+    fast_trace: FastTrace,
+    annotations: Annotations | None = None,
+    ranges: tuple[tuple[float, float], tuple[float, float]] | None = None,
 ) -> Figure:
     """The side view: lenses and apertures, every field's rays (in its colour) and the image
-    plane. With ``annotations``, the teaching overlays on top, the fields' rays faded."""
+    plane. With ``annotations``, the teaching overlays on top, the fields' rays faded.
+    ``ranges`` (z and y, mm) replaces the side view's own (``plot_geometry.axis_ranges``)."""
     figure, axes = new_axes(
         (13.0, 4.4), dict(left=0.05, right=0.99, top=0.97, bottom=0.14), "z (mm)", "y (mm)"
     )
-    z_range, y_range = axis_ranges(state)
+    z_range, y_range = ranges or axis_ranges(state)
     axes.set_xlim(*z_range)
     axes.set_ylim(*y_range)
     axes.axhline(0, color=palette.AXIS_LINE, linewidth=0.9, linestyle="--", zorder=1)
@@ -219,7 +223,7 @@ def draw_ray_diagram(
             top_mm = element.semi_aperture
         axes.text(
             0.5 * (element.z + element.back_z),
-            min(top_mm + 1.0, y_range[1] - 1.5),
+            min(top_mm + 1.0, y_range[1] * 0.95),
             "stop",
             color="white",
             fontsize=9.0,
@@ -243,7 +247,7 @@ def draw_ray_diagram(
         )
     axes.text(
         state.image_z,
-        y_range[1] - 1.5,
+        y_range[1] * 0.95,
         "image",
         color="white",
         fontsize=9.5,

@@ -17,6 +17,8 @@ from raycrafter.core.state import OpticalState
 
 LESSONS_PACKAGE = "raycrafter.lessons"
 NUMBER_PATTERN = re.compile(r"[-+]?\d+(?:\.(\d+))?")
+# The address of a picture in a lesson's text: the step, or the steps to compare, and the kind.
+PICTURE_ADDRESS = r"step:(\d+(?:,\d+)*)/(\w+)"
 
 
 @dataclass(frozen=True)
@@ -58,7 +60,8 @@ class Step:
     build : callable
         Given an empty ``Bench``, puts the step's design on it.
     plots : tuple of str
-        The plots the step asks the student to look at (``figures.PLOT_KINDS``), first first.
+        The plots the step asks the student to look at (``figures.PLOT_KINDS``), first first:
+        the app brings their tabs to the front.
     overlays : tuple of str
         The teaching overlays to switch on (``raycrafter.core.overlays.GROUPS``).
     checks : tuple of Check
@@ -186,14 +189,19 @@ def check_lesson(lesson: Lesson) -> list[str]:
     Each step is built, and each of its checks compared with its text. Each picture must
     name an existing step and plot.
     """
+    # here: drawing imports matplotlib, which loading a lesson does not need
+    from raycrafter.lessons.pictures import PICTURE_KINDS
     from raycrafter.report.figures import PLOT_KINDS
 
     problems = []
     texts = [lesson.introduction] + [each.text for each in lesson.steps]
-    for picture in re.finditer(r"\(step:(\d+)/(\w+)\)", "\n".join(texts)):
-        number, kind = int(picture.group(1)), picture.group(2)
-        if not 1 <= number <= len(lesson.steps) or kind not in PLOT_KINDS:
-            problems.append(f"picture step:{number}/{kind} names no step or plot")
+    for picture in re.finditer(r"\(step:([^/)]*)/([^)]*)\)", "\n".join(texts)):
+        address = picture.group(0)[1:-1]
+        found = re.fullmatch(PICTURE_ADDRESS, address)
+        numbers = [int(number) for number in found.group(1).split(",")] if found else []
+        known_steps = all(1 <= number <= len(lesson.steps) for number in numbers)
+        if found is None or not known_steps or found.group(2) not in PICTURE_KINDS:
+            problems.append(f"picture {address} names no step or plot")
     for number, each in enumerate(lesson.steps, start=1):
         unknown = [kind for kind in each.step.plots if kind not in PLOT_KINDS]
         if unknown:

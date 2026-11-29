@@ -48,6 +48,10 @@ class LessonSession:
         """True while a lesson is being played."""
         return self._aside is not None
 
+    def is_showing(self, name: str, number: int) -> bool:
+        """True if step ``number`` of lesson ``name`` is the one on the bench."""
+        return self.lesson is not None and self.lesson.name == name and self.step_number == number
+
     def show_step(self, model: OpticalModel, name: str, number: int) -> None:
         """Put step ``number`` of lesson ``name`` on the model's bench, as the lesson
         intends; the first step shown sets the student's own design aside.

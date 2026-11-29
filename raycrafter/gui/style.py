@@ -30,6 +30,11 @@ QFrame#controls QLabel { border: none; background: transparent; }
 QPushButton { background: white; border: 1px solid #ced4da; border-radius: 4px; padding: 6px 10px; }
 QPushButton:hover { background: #e7f0ff; }
 QPushButton:disabled { color: #adb5bd; background: #f1f3f5; }
+QFrame#lessonBar { background: #e7f0ff; border: 1px solid #a5c4ee; border-radius: 6px; }
+QFrame#lessonBar QLabel { background: transparent; font-weight: 600; color: #1d3e6c; }
+QPushButton#switchToLessonButton { background: #3b7dd8; color: white; border: 1px solid #2f6bbd;
+    font-weight: 600; }
+QPushButton#switchToLessonButton:hover { background: #2f6bbd; }
 QComboBox { background: white; border: 1px solid #ced4da; border-radius: 4px; padding: 4px 8px; }
 QComboBox::drop-down { subcontrol-origin: padding; subcontrol-position: center right; width: 24px;
                        border: none; border-left: 1px solid #dee2e6; }

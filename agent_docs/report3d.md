@@ -23,7 +23,8 @@ integration `test_report.py`; gui `test_report_3d`.
   in a separate Python process) and `r.live_server` (serves it on 127.0.0.1; page reloads).
 - `r.comparison`: page of named designs side by side (`build_comparison_html`; rows of plots
   share limits, `share_axis_limits`; plots with nothing drawn are left out; a click enlarges,
-  `assets/compare.js`); built in the report worker (`comparison_request`).
+  `assets/compare.js`); built in the report worker (`comparison_request`). The lesson pictures
+  (lessons.md) reuse `share_axis_limits`, `figures` and `live_server.closed_by_browser`.
 - `r.page_server`: `PageServer`, one page on 127.0.0.1 with a token; reports when the browser
   fetches and shows it (the comparison's progress in `g.design_bar`).
 - `r.viewer_3d`: embeds the scene + three.js in the page.

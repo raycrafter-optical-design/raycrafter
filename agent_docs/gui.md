@@ -51,8 +51,11 @@ report_3d, window, apertures, detector, drop_downs, stop, key_planes, sweeps, fo
   as its current page (`ContextBar._fit_to_current_page`), leaving room for it.
 - `teaching_overlays`: `TeachingOverlays` on the SV (View > Teaching overlays; `GROUP_NAMES`);
   `MW.show_teaching_group`, `MW.update_teaching_overlays` (fast path, only while one is on).
-- `lesson_actions`: Help > Guided examples (`LessonActions`: server, step and end signals,
-  `show_plots`); MW's `analysis_tab_widgets`, `set_teaching_groups`.
+- `lesson_actions`: Help > Guided examples (`LessonActions`: server, signals for the page's
+  requests, "Switch to lesson", `show_plots`); MW's `analysis_tab_widgets`,
+  `set_teaching_groups`.
+- `lesson_bar`: `LessonBar` over the SV while a lesson is on. `window_switching`:
+  `bring_to_front`, `frontmost_other_program`, `switch_to_program` (macOS and Windows).
 - `element_menu`: the context menu of an element (`build_element_menu`).
 - `sweep_panels`: `FootprintPanel`, `RmsVsFieldPanel`, `BackAperturePanel`; each `refresh`es
   itself from OM.

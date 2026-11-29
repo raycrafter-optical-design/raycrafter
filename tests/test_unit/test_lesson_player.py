@@ -1,6 +1,8 @@
 """The lesson player's Qt-free parts (#92): the session, progress and the server."""
 
 import json
+import socket
+import time
 from pathlib import Path
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
@@ -9,7 +11,7 @@ import pytest
 
 from raycrafter.core.model import OpticalModel
 from raycrafter.lessons import progress
-from raycrafter.lessons.server import LessonServer
+from raycrafter.lessons.server import LessonCallbacks, LessonServer
 from raycrafter.lessons.session import LessonSession
 
 LESSON = "camera_lenses"
@@ -58,6 +60,16 @@ def test_leaving_a_lesson_restores_the_users_design(tmp_path):
     session.end(model)  # nothing happens without a lesson
 
 
+def test_the_session_knows_which_step_is_on_the_bench():
+    model, session = OpticalModel(), LessonSession()
+    assert not session.is_showing(LESSON, 1)
+    session.show_step(model, LESSON, 1)
+    assert session.is_showing(LESSON, 1)
+    assert not session.is_showing(LESSON, 2) and not session.is_showing("real_lenses", 1)
+    session.end(model)
+    assert not session.is_showing(LESSON, 1)
+
+
 def test_a_step_that_does_not_exist_is_refused():
     model, session = OpticalModel(), LessonSession()
     with pytest.raises(IndexError):
@@ -79,9 +91,17 @@ def test_progress_is_kept_and_survives_a_bad_file(progress_file):
 @pytest.fixture
 def server():
     calls = []
-    lesson_server = LessonServer(
-        lambda name, number: calls.append((name, number)), lambda: calls.append("end")
+
+    def told(action):
+        return lambda name, number: calls.append((action, name, number))
+
+    callbacks = LessonCallbacks(
+        load_step=told("load"),
+        open_step=told("open"),
+        show_app=told("show"),
+        end_lesson=lambda: calls.append("end"),
     )
+    lesson_server = LessonServer(callbacks)
     lesson_server.start()
     lesson_server.calls = calls
     yield lesson_server
@@ -107,8 +127,32 @@ def test_the_server_plays_a_lesson(server):
     }
     assert post(server.lesson_url(LESSON) + "step/2") == 200
     assert post(server.url + "end") == 200
-    assert server.calls == [(LESSON, 2), "end"]
+    assert server.calls == [("load", LESSON, 2), "end"]
     assert progress.lesson_progress(LESSON)["step"] == 2
+
+
+def test_opening_a_page_and_switching_to_the_app_are_passed_on(server):
+    assert post(server.lesson_url(LESSON) + "open/1") == 200
+    assert post(server.lesson_url(LESSON) + "show-app/3") == 200
+    assert server.calls == [("open", LESSON, 1), ("show", LESSON, 3)]
+
+
+def test_the_server_knows_whether_a_lesson_page_is_open(server):
+    port = int(server.url.split(":")[2].split("/")[0])
+    assert not server.page_is_open(LESSON)
+    path = f"/{server.token}/{LESSON}/listen"
+    with socket.create_connection(("127.0.0.1", port)) as page:  # a page, listening
+        page.sendall(f"GET {path} HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n".encode())
+        wait_until(lambda: server.page_is_open(LESSON))
+        assert not server.page_is_open("real_lenses")
+    wait_until(lambda: not server.page_is_open(LESSON))  # the tab was closed
+
+
+def wait_until(condition, timeout_s: float = 5.0) -> None:
+    deadline = time.monotonic() + timeout_s
+    while not condition():
+        assert time.monotonic() < deadline
+        time.sleep(0.02)
 
 
 @pytest.mark.parametrize("path", ["step/0", "step/9", "step/x", "nothing"])
@@ -123,4 +167,4 @@ def test_only_the_lessons_own_pages_may_drive_the_app(server):
     assert post(server.lesson_url(LESSON) + "step/1", origin="https://example.com") == 404
     own_origin = server.url.split(f"/{server.token}")[0]
     assert post(server.lesson_url(LESSON) + "step/1", origin=own_origin) == 200
-    assert server.calls == [(LESSON, 1)]
+    assert server.calls == [("load", LESSON, 1)]

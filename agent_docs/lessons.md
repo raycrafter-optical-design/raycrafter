@@ -2,8 +2,9 @@
 
 ## Scope
 `raycrafter.lessons.*` (each lesson a sub-package: `lesson.md` + `steps.py`),
-`scripts/make_lesson_pages.py`. Window end: `g.lesson_actions` (gui.md). Tests: unit
-`test_lessons` (checks every lesson) `test_lesson_player`; gui `test_lessons`.
+`scripts/make_lesson_pages.py`. Window end: `g.lesson_actions` `g.lesson_bar`
+`g.window_switching` (gui.md). Tests: unit `test_lessons` (checks every lesson)
+`test_lesson_player`; gui `test_lessons`.
 
 ## Map
 - `raycrafter.lessons.__init__`: how a lesson is written (read it first).
@@ -11,29 +12,43 @@
   (a computed number and its exact text), `Lesson`/`LessonStep`, `available_lessons`,
   `load_lesson` (`##` headings = steps), `step_design`/`step_designs` (named designs, #81),
   `check_lesson`.
-- `raycrafter.lessons.pages`: `render_text` (Markdown; `![..](step:N/KIND)` drawn from the
-  step designs), `lesson_page_html` (read-only page), `lessons_index_html`.
+- `raycrafter.lessons.pictures`: `picture_html` (one step or several compared on shared
+  scales), `step_diagram_html`, `diagram_ranges`; its own kinds `spots`, `ray_fans` (a grid,
+  steps by field angle) and `sensor`, besides `figures.PLOT_KINDS` (`PICTURE_KINDS`).
+- `raycrafter.lessons.pages`: `render_text` (Markdown with tables;
+  `![..](step:1,2/KIND)`; pictures in one paragraph stand side by side),
+  `lesson_page_html` (read-only page), `lesson_player_html`, `lessons_index_html`.
+  Style `assets/lesson.css`.
 - `raycrafter.lessons.session`: `LessonSession`: `show_step` (sets the user's bench, named
   designs, project path, saved marker and undo history aside; the steps become named designs),
   `end` (puts them back).
 - `raycrafter.lessons.server`: `LessonServer` on 127.0.0.1 with a token (and `Origin` check):
-  lesson list, player page, progress, POST step/N and end; callbacks to the window.
+  lesson list, player page, progress, long-poll "listen" (`page_is_open`), POST step/N (load),
+  open/N (load unless already there), show-app/N, end; `LessonCallbacks` to the window.
 - `raycrafter.lessons.progress`: `~/.raycrafter/lessons.json` (`PROGRESS_FILE_VARIABLE`).
-- `lesson_player_html` in `raycrafter.lessons.pages`, script `raycrafter/lessons/assets/player.js`.
-- `raycrafter.lessons.camera_lenses`: the example lesson (#98, without RayMan #94).
+- Player script `raycrafter/lessons/assets/player.js`.
+- `raycrafter.lessons.camera_lenses` (#98, without the RayMan step #94),
+  `raycrafter.lessons.real_lenses` (#99).
 - `scripts/make_lesson_pages.py`: writes the pages into the docs repository's `lessons/`.
 
 ## How to add a lesson
 1. A folder in `raycrafter/lessons/` with `__init__.py`, `lesson.md` (header between `---`
    lines: `title`, `summary`; intro; one `##` heading per step) and `steps.py` (`STEPS`).
-2. Each number the text quotes gets a `Check`; pictures use `step:N/KIND`.
+2. Each number the text quotes gets a `Check`; pictures use `step:N/KIND`. Each step's ray
+   diagram is added by the page.
 3. `uv run pytest tests/test_unit/test_lessons.py` builds every step and checks the numbers.
+4. Look at the pages (`scripts/make_lesson_pages.py DOCS_FOLDER`): tests do not see layout.
 
 ## Rules and pitfalls
 - Steps build with the public `Bench` API only, so lessons stay readable without AI.
 - A `Check`'s text must appear verbatim in its step's text; the value is rounded to as many
   decimals as the text shows.
 - Lessons are package data: `pyproject.toml` ships `*/lesson.md`.
+- A `Check`'s measure shares its step's bench with the others: leave it as it was found.
+- Compare pictures with `step:1,2/KIND`: two separate pictures each pick their own scale.
+- Do not name a CSS class `grid`: the report's style sheet, which the pages include, has one.
+- Opening or reloading a page must not reload a step already on the bench (the student's
+  edits): "open", not "step".
 
 ## Log
 ### 261129 Lessons are Markdown and Python in the package, checked by tests (#93)
@@ -51,3 +66,10 @@ saved marker and undo history are set aside for the lesson and restored at its e
 the steps become named designs. Progress in `~/.raycrafter/lessons.json`.
 W: as in the issue (hosted page rejected there). Setting aside everything, not only the bench,
 stops Save writing a lesson over the user's file and undo stepping into their design.
+
+### 261129 Switch buttons link the page and the window (#92)
+D: "Switch to RayCrafter" on the page raises the window; "Switch to lesson" in the window's
+lesson bar brings forward the program the page was in (noted when the page asks for something;
+macOS and Windows), or opens the address again if no page is listening. Rob chose buttons.
+W: on a laptop both are not in view. A browser inside the app or a lesson in the bottom panels
+left to a later issue. Opening the address each time would pile up tabs.

@@ -7,6 +7,9 @@ the bench (``raycrafter.lessons.session``), shows the plots the step names, and 
 its teaching overlays. Ending the lesson, or quitting, puts the student's own design, plots
 and overlays back. The server answers from its own thread, so its requests reach the window
 through Qt signals.
+
+The page's "Switch to RayCrafter" button brings the window to the front, and "Switch to
+lesson" in the window's lesson bar goes back to the browser (``window_switching``).
 """
 
 from __future__ import annotations
@@ -17,7 +20,9 @@ from typing import TYPE_CHECKING
 from PyQt6.QtCore import QObject, pyqtSignal
 from PyQt6.QtWidgets import QMessageBox
 
-from raycrafter.lessons.server import LessonServer
+from raycrafter.gui import window_switching
+from raycrafter.gui.lesson_bar import LessonBar
+from raycrafter.lessons.server import LessonCallbacks, LessonServer
 from raycrafter.lessons.session import LessonSession
 
 if TYPE_CHECKING:
@@ -60,9 +65,16 @@ class LessonActions(QObject):
     ----------
     window : MainWindow
         The window whose bench follows the lesson.
+
+    Attributes
+    ----------
+    bar : LessonBar
+        Shown in the window while a lesson is on; the window puts it in its layout.
     """
 
-    step_requested = pyqtSignal(str, int)
+    step_requested = pyqtSignal(str, int)  # load a step's design
+    open_requested = pyqtSignal(str, int)  # load it unless it is already on the bench
+    switch_requested = pyqtSignal(str, int)  # that, and bring the window forward
     end_requested = pyqtSignal()
 
     def __init__(self, window: MainWindow) -> None:
@@ -70,15 +82,26 @@ class LessonActions(QObject):
         self.window = window
         self.session = LessonSession()
         self.server: LessonServer | None = None
+        self.browser: str | int | None = None  # the program the lesson page was last in
+        self.bar = LessonBar()
+        self.bar.switch_button.clicked.connect(self.switch_to_lesson)
         self._tabs_before: list | None = None  # what to show again when the lesson ends
         self._overlays_before: set[str] | None = None
         self.step_requested.connect(self.show_step)
+        self.open_requested.connect(self.open_step)
+        self.switch_requested.connect(self.switch_to_app)
         self.end_requested.connect(self.end_lesson)
 
     def open_lessons(self) -> None:
         """Help > Guided examples: open the list of lessons in the web browser."""
         if self.server is None:
-            server = LessonServer(self.step_requested.emit, self.end_requested.emit)
+            callbacks = LessonCallbacks(
+                load_step=self.step_requested.emit,
+                open_step=self.open_requested.emit,
+                show_app=self.switch_requested.emit,
+                end_lesson=self.end_requested.emit,
+            )
+            server = LessonServer(callbacks)
             try:
                 server.start()
             except OSError as error:  # e.g. no local port can be opened
@@ -92,6 +115,7 @@ class LessonActions(QObject):
 
     def show_step(self, name: str, number: int) -> None:
         """Put a lesson step on the bench, with its plots and overlays."""
+        self._note_browser()
         window = self.window
         if window.is_dragging():
             return  # the page can ask again; a drag must not be cut short
@@ -111,8 +135,31 @@ class LessonActions(QObject):
         show_plots(window, step.step.plots)
         window.set_teaching_groups(set(step.step.overlays))
         window.files.update_title()
+        self.bar.show_step(lesson.title, number, len(lesson.steps), step.title)
         prefix = "Lesson started (your design is set aside): " if first_step else ""
         self._say(f"{prefix}{lesson.title}, step {number}: {step.title}")
+
+    def open_step(self, name: str, number: int) -> None:
+        """Put a step on the bench unless it is there already, keeping the student's edits."""
+        if self.session.is_showing(name, number):
+            self._note_browser()
+        else:
+            self.show_step(name, number)
+
+    def switch_to_app(self, name: str, number: int) -> None:
+        """The page's "Switch to RayCrafter": the step on the bench, and the window in front."""
+        self.open_step(name, number)
+        window_switching.bring_to_front(self.window)
+
+    def switch_to_lesson(self) -> None:
+        """Go to the lesson's page: back to the browser it is open in, or open it again."""
+        lesson = self.session.lesson
+        if lesson is None or self.server is None:
+            return
+        if self.server.page_is_open(lesson.name) and self.browser is not None:
+            if window_switching.switch_to_program(self.browser):
+                return
+        webbrowser.open(self.server.lesson_url(lesson.name))
 
     def end_lesson(self) -> None:
         """Put the student's own design, plots and overlays back."""
@@ -120,6 +167,7 @@ class LessonActions(QObject):
             return
         window = self.window
         self.session.end(window.model)
+        self.bar.hide()
         window.show_replaced_design()
         if self._tabs_before is not None:
             for tabs, shown in zip(window.analysis_tab_widgets(), self._tabs_before):
@@ -134,6 +182,10 @@ class LessonActions(QObject):
         if self.server is not None:
             self.server.stop()
             self.server = None
+
+    def _note_browser(self) -> None:
+        """A page has just asked for something, so what is in front is likely its browser."""
+        self.browser = window_switching.frontmost_other_program() or self.browser
 
     def _say(self, message: str) -> None:
         self.window.statusBar().showMessage(message, STATUS_MESSAGE_MS)
