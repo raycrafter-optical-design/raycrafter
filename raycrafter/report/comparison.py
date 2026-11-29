@@ -26,6 +26,7 @@ from raycrafter.core.collimation import compute_collimation
 from raycrafter.core.plot_geometry import (
     collimation_text,
     f_number_text,
+    focal_length_text,
     magnification_text,
     rms_radius_text,
 )
@@ -113,8 +114,8 @@ def summary_rows(state: OpticalState) -> dict[str, str]:
     rows = {"Elements": ", ".join(element.name for element in state.elements)}
     summary = fast_trace.summary
     if summary is not None:
-        rows["EFL"] = f"{summary.effective_focal_length:.2f} mm"
-        rows["BFL"] = f"{summary.back_focal_length:.2f} mm"
+        rows["EFL"] = focal_length_text(summary.effective_focal_length, 2)
+        rows["BFL"] = focal_length_text(summary.back_focal_length, 2)
         if summary.magnification is not None:
             rows["Magnification"] = magnification_text(summary.magnification)
     f_number = analysis.compute_f_number(state)

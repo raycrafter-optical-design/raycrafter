@@ -34,6 +34,7 @@ class DesignSummary:
     ----------
     effective_focal_length_mm, back_focal_length_mm : float or None
         Of the whole lens train; the back focal length is measured from the last vertex.
+        Both are infinite for an afocal system, such as a beam expander.
     magnification : float or None
         Paraxial magnification from the object plane to the image plane, for a finite
         object; None for beams (an object at infinity).

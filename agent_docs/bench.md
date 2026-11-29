@@ -2,12 +2,12 @@
 
 ## Scope
 `c.__init__` (exports OM) `c.state` `c.model` `c.placement` `c.apertures` `c.detector`
-`c.stop` `c.back_aperture` `c.key_planes` `c.moving` `c.gaps` `c.assemblies` `c.plossl` `c.replacement` `c.gap_optimisation` `c.history` `c.examples`
+`c.stop` `c.back_aperture` `c.key_planes` `c.moving` `c.gaps` `c.assemblies` `c.plossl` `c.replacement` `c.gap_optimisation` `c.focusing` `c.history` `c.examples`
 `c.named_designs`.
 Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane` `test_assemblies`
 `test_plossl` `test_lens_replacement` `test_gap_optimisation` `test_undo` `test_unsaved_changes`
 `test_apertures` `test_aperture_in_locked_gap` `test_detector` `test_stop` `test_back_aperture`
-`test_key_planes`; gui `test_placing` `test_gaps` `test_assemblies` `test_undo`
+`test_key_planes` `test_focusing`; gui `test_placing` `test_gaps` `test_assemblies` `test_undo`
 `test_apertures` `test_detector`.
 
 ## Map
@@ -42,6 +42,9 @@ Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane
 - `c.replacement`: replace a lens/run in place, anchored on rear PP.
 - `c.gap_optimisation`: `optimise_gap` (collimate / focus) on a copy; `apply_optimisation`;
   `suggest_flip`. Slow path only.
+- `c.focusing`: where the IP belongs: `focus_z` (autofocus and "Lock focus": a real focus,
+  else the image of the SP for a collimated output, else refused), `source_image_z`.
+  `gap_optimisation.apply_optimisation` sends the IP to it after collimating the system (#57).
 - `c.history`: `UndoHistory` of whole-OS deep copies; `same_design` ignores selected fld.
 - `c.named_designs`: `NamedDesign` (name, note, bench copy); add/update/edit/remove, choosing one
   (`design_for_bench`), `matching_design`. Held by OM beside the bench (`OM.named_designs`), not
@@ -87,6 +90,9 @@ Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane
   two locked ones and joins the asm; nothing else moves. Dragged on, or deleted, it leaves what
   was around it locked and the asm whole (`c.moving`).
 - SP never behind the first lens. SP gap locked at 0 mm by default, so SP follows the first lens.
+- The IP is moved only to a real focus or to the image of the SP (`c.focusing`); with
+  neither (diverging light; collimated output with the SP at the first lens) autofocus raises
+  and "Lock focus" leaves it. Never clamp it to the last lens.
 - Locked IP gap: IP moves with the last lens; refuses autofocus, "Lock focus", new lenses behind.
 - Edits are refused, never silently adjusted (typed gaps, Plossl overlap, replacement overlap).
 - `UndoHistory` does not watch: the front end calls `record` when nothing is held (MW does it in

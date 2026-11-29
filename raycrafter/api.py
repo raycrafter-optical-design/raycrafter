@@ -651,14 +651,24 @@ class Bench(
         self._call("set_image_z", image_z_mm=float(image_z_mm))
 
     def autofocus(self) -> float:
-        """Move the image plane to the smallest RMS spot of the selected field.
+        """Move the image plane to focus the selected field.
 
-        Refused if the gap to the image plane is locked (see ``lock_gap``).
+        It goes where the rays come together (their smallest RMS spot). If the output is
+        collimated and the source plane stands in front of the first lens, it goes to the
+        image of the source plane instead (in a 4f system, the tube lens's back focal
+        plane).
 
         Returns
         -------
         float
             The new image plane z, in mm.
+
+        Raises
+        ------
+        ValueError
+            If the gap to the image plane is locked (see ``lock_gap``), or there is
+            nowhere to focus: the light diverges, or is collimated with the source plane at
+            the first lens. The image plane is then left where it is.
 
         Example
         -------

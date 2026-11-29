@@ -14,7 +14,9 @@ The goals
   set the first lens so that collimated light leaves it before the next one is adjusted.
   Lenses behind the chosen one then play no part. The merit is the RMS angle of the rays to
   their mean direction, in microradians. The lenses behind the gap move together with the
-  image plane, as when a gap is typed.
+  image plane, as when a gap is typed. If this collimates the system's output and the
+  source plane stands in front of the first lens, the image plane then goes to the image of
+  the source plane (#57; in a 4f system, the back focal plane of the second lens).
 - **focus**: the smallest RMS spot on the image plane, which stays where it is (autofocus
   already covers moving the image plane instead). The merit is the RMS spot radius, in
   micrometres. The lenses behind the gap move; the image plane does not.
@@ -43,7 +45,14 @@ import numpy as np
 from optiland.optic import Optic
 from scipy.optimize import minimize_scalar
 
-from raycrafter.core import assemblies, gaps, optic_builder, placement
+from raycrafter.core import (
+    assemblies,
+    collimation,
+    focusing,
+    gaps,
+    optic_builder,
+    placement,
+)
 from raycrafter.core.analysis import SPOT_RINGS, transmitted
 from raycrafter.core.ray_launch import launch_rays, pupil_points, trace_rays
 from raycrafter.core.state import AnyElement, OpticalState, PlacedLens
@@ -216,11 +225,17 @@ def apply_gap(state: OpticalState, element_index: int, goal: str, gap_mm: float)
 
 def apply_optimisation(
     state: OpticalState, result: GapOptimisation, lock: bool = False, flip: bool = False
-) -> None:
+) -> float | None:
     """Set the gap ``optimise_gap`` found and, if ``lock``, lock it.
 
     With ``flip``, first turn round the lens the result suggests flipping, and set the gap
     found for that orientation instead.
+
+    Returns
+    -------
+    float or None
+        Where the image plane was moved to (mm), if it went to the image of the source plane
+        (see ``_move_image_to_source_image``); otherwise None.
 
     Raises
     ------
@@ -239,6 +254,28 @@ def apply_optimisation(
             state.source_gap_locked = True
         else:
             gaps.set_gap_locked(state, result.element_index, True)
+    return _move_image_to_source_image(state, result)
+
+
+def _move_image_to_source_image(state: OpticalState, result: GapOptimisation) -> float | None:
+    """After collimating the system's output, put the image plane where the source plane is
+    imaged, if it is imaged anywhere (``focusing.source_image_z``), and return that z.
+
+    Nothing moves (and None is returned) for another goal, a gap measured after an earlier
+    lens, a locked gap to the image plane, or an output that did not become collimated.
+    """
+    if result.goal != COLLIMATE or state.image_gap_locked:
+        return None
+    measured_after = result.measured_after_element_index
+    if measured_after is not None and any(
+        isinstance(element, PlacedLens) for element in state.elements[measured_after + 1 :]
+    ):
+        return None
+    image_z = focusing.source_image_z(state)
+    if image_z is None or not collimation.compute_collimation(state).is_collimated:
+        return None
+    state.image_z = image_z
+    return image_z
 
 
 def gap_limits_mm(state: OpticalState, element_index: int, goal: str) -> tuple[float, float]:

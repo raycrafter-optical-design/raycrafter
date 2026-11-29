@@ -128,10 +128,15 @@ class GapOptimiser:
         choice = self.ask_to_apply(result)
         if choice is None:
             return
-        self.window.model.apply_gap_optimisation(result, lock=choice.lock, flip=choice.flip)
+        image_z = self.window.model.apply_gap_optimisation(
+            result, lock=choice.lock, flip=choice.flip
+        )
         gap_mm = result.flipped_gap_mm if choice.flip else result.gap_after_mm
         self.window.request_update()
-        self.window.statusBar().showMessage(f"Gap set to {gap_mm:.3f} mm", STATUS_MESSAGE_MS)
+        message = f"Gap set to {gap_mm:.3f} mm"
+        if image_z is not None:
+            message += f"; image plane at the image of the source plane, z = {image_z:.1f} mm"
+        self.window.statusBar().showMessage(message, STATUS_MESSAGE_MS)
 
     def ask_to_apply(self, result: GapOptimisation) -> Choice | None:
         """Show the result and ask what to do; None if the user cancels."""

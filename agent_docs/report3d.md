@@ -9,7 +9,7 @@ integration `test_report.py`; gui `test_report_3d`.
 ## Map
 - `c.plot_geometry`: geometry and label text used by both GUI and report (`axis_ranges`,
   `lens_surface_arcs`, `aperture_blade_mm`, `detector_outline`, `footprint_view_half_width_mm`,
-  `back_aperture_view_half_width_mm`, `circle_outline`, `collimation_text`, `overlay_plane_labels`, `length_line_heights_mm`,
+  `back_aperture_view_half_width_mm`, `circle_outline`, `collimation_text`, `focal_length_text`, `overlay_plane_labels`, `length_line_heights_mm`,
   `stop_warnings`, `ray_polylines`, readout text
   such as `f_number_text`). Change a drawing here once.
 - `c.scene`: bench -> 3D meshes and polylines (`build_scene`), JSON form `scene_to_dict`

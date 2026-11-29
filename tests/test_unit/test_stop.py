@@ -256,7 +256,6 @@ def test_every_analysis_runs_with_filled_fields():
 
     model.set_finite_object(True)
     model.state.fields.append(ObjectPoint(height_y_mm=1.0))
-    model.autofocus()
     assert model.compute_distortion().has_grid
     assert model.compute_mtf().tangential.size
 

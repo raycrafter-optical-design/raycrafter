@@ -303,7 +303,10 @@ class DesignTools(
         return self._lens_summary(self._catalog_entry(part_number))
 
     def get_summary(self) -> dict:
-        """First-order properties and the spot of every field at the current image plane."""
+        """First-order properties and the spot of every field at the current image plane.
+
+        The focal lengths are null for an afocal system, such as a beam expander.
+        """
         state = self.model.state
         fast_trace = self.model.trace_fast()
         f_number = self.model.compute_f_number()
@@ -765,7 +768,13 @@ class DesignTools(
         return self.get_design()
 
     def autofocus(self) -> dict:
-        """Move the image plane to the smallest RMS spot of the selected field."""
+        """Move the image plane to focus the selected field.
+
+        It goes to the smallest RMS spot where the rays come together. With a collimated
+        output and the source plane in front of the first lens, it goes to the image of the
+        source plane (a 4f system's tube lens focal plane). Otherwise there is nowhere to
+        focus, which is an error, and the image plane is left where it is.
+        """
         if not self.model.state.lenses:
             raise ValueError("There are no lenses to focus")
         self.model.autofocus()
@@ -785,7 +794,9 @@ class DesignTools(
         ``goal`` is "collimate" (the rays leaving the last lens, or the lens given by
         ``measure_after_element_index``, are parallel; merit is their RMS angle in µrad; later
         lenses and the image plane move together) or "focus" (the
-        smallest RMS spot on the image plane, which stays put; merit in µm). Real rays of the
+        smallest RMS spot on the image plane, which stays put; merit in µm). If collimating
+        the system's output and the source plane is in front of the first lens, the image
+        plane then goes to the image of the source plane. Real rays of the
         selected field are used. ``element_index`` -1 means the gap from the source plane. The
         gap must be unlocked and not the gap to the image plane (use autofocus for that).
         Gaps that clip rays are never chosen. The result's ``optimisation`` gives the gap

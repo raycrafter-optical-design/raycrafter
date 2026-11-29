@@ -36,6 +36,7 @@ from raycrafter.core.plot_geometry import (
     field_name,
     field_of_view_text,
     field_position_text,
+    focal_length_text,
     image_point_text,
     magnification_text,
     rms_radius_text,
@@ -221,8 +222,8 @@ def build_report_html(model: OpticalModel) -> str:
     ]
     if summary is not None:
         chips += [
-            chip_html("EFL", f"{summary.effective_focal_length:.1f} mm"),
-            chip_html("BFL", f"{summary.back_focal_length:.1f} mm"),
+            chip_html("EFL", focal_length_text(summary.effective_focal_length)),
+            chip_html("BFL", focal_length_text(summary.back_focal_length)),
         ]
         if summary.magnification is not None:
             chips.append(chip_html("Magnification", magnification_text(summary.magnification)))

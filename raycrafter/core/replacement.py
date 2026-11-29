@@ -29,8 +29,6 @@ from __future__ import annotations
 import copy
 from dataclasses import fields, replace
 
-import numpy as np
-
 from raycrafter.core import assemblies, gaps, optic_builder, placement
 from raycrafter.core.state import BeamField, OpticalState, PlacedLens
 
@@ -69,7 +67,7 @@ def principal_planes_z(
         return lenses[0].z, lenses[0].z  # a thin lens is its own principal plane
     state = lenses_alone(lenses, wavelength_nm)
     paraxial = optic_builder.build_optic(state).paraxial
-    if not np.isfinite(float(paraxial.f2())):
+    if optic_builder.is_afocal(float(paraxial.f2())):
         return None
     # Optiland gives the front principal plane relative to the first surface, and the rear
     # one relative to the image surface.

@@ -61,6 +61,7 @@ dragged (a lens, a plane or a slider of the field editor):
 
 from __future__ import annotations
 
+import contextlib
 import sys
 import time
 from collections.abc import Callable, Hashable
@@ -191,7 +192,8 @@ class MainWindow(QMainWindow):
         self.slow_timer.setSingleShot(True)
         self.slow_timer.timeout.connect(self.update_slow_plots)
 
-        self.model.autofocus()
+        with contextlib.suppress(ValueError):  # nowhere to focus: leave the image plane
+            self.model.autofocus()
         self.side_view.rebuild_element_graphics()
         self.recompute_and_redraw()
 
@@ -534,7 +536,8 @@ class MainWindow(QMainWindow):
             return
         self.side_view.rebuild_element_graphics()
         if not self.model.state.image_gap_locked:
-            self.model.autofocus()  # the pair has a new focal length: the focus is stale
+            with contextlib.suppress(ValueError):
+                self.model.autofocus()  # the pair has a new focal length: the focus is stale
         self.request_update()
 
     def make_assembly(self, element_index: int) -> None:
@@ -631,12 +634,17 @@ class MainWindow(QMainWindow):
         self.request_update()
 
     def run_autofocus(self) -> None:
-        """Move the image plane to the minimum-RMS-spot position, unless its gap is locked."""
+        """Move the image plane to focus (``OpticalModel.autofocus``), or say why not."""
         try:
-            self.model.autofocus()
+            focus_z = self.model.autofocus()
         except ValueError as error:
             self.statusBar().showMessage(str(error), STATUS_MESSAGE_MS)
             return
+        if focus_z == self.model.source_image_z():
+            self.statusBar().showMessage(
+                f"Image plane at the image of the source plane, z = {focus_z:.1f} mm",
+                STATUS_MESSAGE_MS,
+            )
         self.request_update()
 
     def open_bench_viewer(self) -> None:
@@ -803,18 +811,20 @@ class MainWindow(QMainWindow):
         self.lock_focus_button.setEnabled(not image_gap_locked)
 
     def refocus_if_focus_in_view(self) -> None:
-        """With "Lock focus" on, move the image plane to best focus if that focus is visible.
+        """With "Lock focus" on, move the image plane to focus if that is visible.
 
-        If the best focus falls beyond the right edge of the side view, or the search can
-        only end against the back of the last lens (no real focus behind it, e.g. a negative
-        lens), the image plane stays where it was rather than jumping somewhere unhelpful.
+        If it falls beyond the right edge of the side view, or there is nowhere to focus
+        (see ``core.focusing``), the image plane stays where it was.
         """
         state = self.model.state
         if not state.lenses:
             return
 
         previous_image_z = state.image_z
-        focus_z = self.model.autofocus()
+        try:
+            focus_z = self.model.autofocus()
+        except ValueError:
+            return
         focus_is_in_view = (
             state.last_back_z() + MIN_IMAGE_GAP_MM <= focus_z <= self.side_view.image_max_z()
         )

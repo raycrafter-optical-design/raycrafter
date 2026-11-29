@@ -409,6 +409,13 @@ def rms_radius_text(spot: SpotResult, micrometre_symbol: str = "um") -> str:
     return f"{spot.rms_radius * 1000:.2f} {micrometre_symbol}"
 
 
+def focal_length_text(focal_length_mm: float, decimals: int = 1) -> str:
+    """A focal length for display, e.g. "50.0 mm"; "∞" for an afocal system."""
+    if np.isinf(focal_length_mm):
+        return "∞"
+    return f"{focal_length_mm:.{decimals}f} mm"
+
+
 def f_number_text(result: FNumberResult) -> str:
     """The f-number for display, e.g. "f/4.0", noting when a lens rim cuts the beam.
 

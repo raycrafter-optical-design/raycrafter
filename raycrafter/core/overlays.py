@@ -34,7 +34,7 @@ from dataclasses import dataclass, field, replace
 import numpy as np
 
 from raycrafter.core.analysis import _ray_paths, transmitted
-from raycrafter.core.optic_builder import build_optic
+from raycrafter.core.optic_builder import build_optic, is_afocal
 from raycrafter.core.ray_launch import join_rays, launch_fields_reporting, trace_rays
 from raycrafter.core.replacement import lenses_alone
 from raycrafter.core.state import AnyField, ObjectPoint, OpticalState, PlacedAperture
@@ -274,7 +274,7 @@ def _add_cardinal_points(state: OpticalState, result: Annotations) -> None:
     with np.errstate(divide="ignore", invalid="ignore"):
         paraxial = build_optic(alone).paraxial
         focal_length = float(paraxial.f2())
-        if not np.isfinite(focal_length):
+        if is_afocal(focal_length):
             result.notes.append("No focal points: the lenses together are afocal")
             return
         # Optiland gives the front points relative to the first surface, the rear ones

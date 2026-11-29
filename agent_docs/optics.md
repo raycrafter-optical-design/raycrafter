@@ -11,7 +11,8 @@ Tests: unit `test_physics` (ACT508-200-A BFL etc.; must always pass) `test_fast_
 - `c.optic_builder`: OS -> OL `Optic` (`build_optic`), rebuilt on every update; `glass` (cached,
   shared by every build); clear apertures on every lens surface; a set iris is a flat surface,
   an open one has none; the OL stop is the first lens surface, or the element the flds fill
-  (`filled_stop`); `build_optic_for_beam` /
+  (`filled_stop`); `is_afocal` (a focal length of 1000 km or more is
+  infinite, #57; use it, not `isfinite`); `build_optic_for_beam` /
   `build_optic_for_object` (OL's own object + entrance pupil, for MTF and ZMX export);
   `save_zmx`.
 - `c.ray_launch`: each fld's rays made in numpy (`launch_beam`, `launch_from_point`,

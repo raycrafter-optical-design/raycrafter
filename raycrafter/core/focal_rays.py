@@ -116,7 +116,7 @@ def compute_focal_rays(state: OpticalState, field_index: int | None = None) -> F
         spot = spot_from_rays(rays, wavelength * 1e-3, spot_rays)
         focus = float("nan")
         if spot.position_x.size >= 3 and spot.numerical_aperture > COLLIMATED_NA:
-            focus = _best_focus_offset(
+            focus = best_focus_offset(
                 (spot.position_x, spot.position_y), (spot.slope_x, spot.slope_y)
             )
         behind_lens = state.image_z + focus > state.last_back_z()
@@ -161,7 +161,7 @@ def _nothing(field_index: int, reason: str) -> FocalRaysResult:
     return FocalRaysResult(field_index, (0.0, 0.0), [], reason)
 
 
-def _best_focus_offset(positions: tuple, slopes: tuple) -> float:
+def best_focus_offset(positions: tuple, slopes: tuple) -> float:
     """The offset t along z that minimises the RMS radius of straight rays at
     position + slope t, from setting its derivative to zero:
     t = -(cov(x, x') + cov(y, y')) / (var(x') + var(y'))."""

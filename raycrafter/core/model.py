@@ -16,6 +16,7 @@ named in each docstring, as functions of an ``OpticalState``:
 - ``plossl``: Plossl pairs.
 - ``replacement``: replacing a lens in place.
 - ``gap_optimisation``: setting a gap to collimate the output or focus.
+- ``focusing``: autofocus, and the image of the source plane.
 - ``analysis``: spots, MTF, ray fans and the other analyses.
 - ``focal_rays``: the rays near the image plane, by wavelength.
 - ``overlays``: the teaching overlays.
@@ -58,6 +59,7 @@ from raycrafter.core import (
     field_sweep,
     fields,
     focal_rays,
+    focusing,
     gap_optimisation,
     gaps,
     key_planes,
@@ -277,9 +279,9 @@ class OpticalModel:
 
     def apply_gap_optimisation(
         self, result: gap_optimisation.GapOptimisation, lock: bool = False, flip: bool = False
-    ) -> None:
+    ) -> float | None:
         """Set the gap that was found (see ``gap_optimisation.apply_optimisation``)."""
-        gap_optimisation.apply_optimisation(self.state, result, lock, flip)
+        return gap_optimisation.apply_optimisation(self.state, result, lock, flip)
 
     # ---------------------------------------------------------------- the source plane
 
@@ -507,16 +509,20 @@ class OpticalModel:
     # ---------------------------------------------------------------- optics
 
     def autofocus(self) -> float:
-        """Move the image plane to the smallest RMS spot of the selected field, and return its z.
+        """Move the image plane to focus, and return its z (see ``focusing.focus_z``).
 
         Raises
         ------
         ValueError
-            If the gap to the image plane is locked.
+            If the gap to the image plane is locked, or there is nowhere to focus.
         """
         placement.refuse_if_image_gap_locked(self.state, "focus")
-        self.state.image_z = analysis.find_best_focus_z(self.state)
+        self.state.image_z = focusing.focus_z(self.state)
         return self.state.image_z
+
+    def source_image_z(self) -> float | None:
+        """Where the source plane is imaged (see ``focusing.source_image_z``)."""
+        return focusing.source_image_z(self.state)
 
     def trace_fast(self, detector_ray_count: int = 0) -> analysis.FastTrace:
         """Every field's spot and rays, and the first-order summary (``analysis.trace_fast``)."""

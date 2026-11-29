@@ -14,7 +14,7 @@ Tests: unit `test_physics` `test_fast_trace` `test_distortion` `test_field_sweep
   (`OS.rays_per_field` of them) + summary and open-aperture sizes in one trace; with a ray
   count, each fld's light at the detector too), `compute_detector`, `compute_through_focus`,
   `compute_ray_fan`, `compute_f_number`, `compute_mtf` (OL `FFTMTF`), `compute_field_curvature`,
-  `find_best_focus_z` (autofocus), `airy_radius`, `transmitted`, `stop_clipped_by` (what cuts
+  `airy_radius`, `transmitted`, `stop_clipped_by` (what cuts
   the on-axis light before the stop), `open_aperture_diameter_mm`.
 - `c.distortion`: `compute_distortion` -> `DistortionResult`: grid distortion, and the curve
   against object height (finite object) or field angle (beams, against f-tan and f-theta, #48);
@@ -31,8 +31,8 @@ Tests: unit `test_physics` `test_fast_trace` `test_distortion` `test_field_sweep
   divergence after the last lens (as `c.gap_optimisation`'s merit), diffraction angle, output
   and input diameter across the beam, angular magnification; `is_collimated` below 1 mrad (#39).
 - `c.focal_rays`: `compute_focal_rays` -> `FocalRaysResult`: one fld's meridional fan at every
-  wavelength of the design near the IP, as straight lines, with each best focus (closed form,
-  whole beam); `focus_groups` = flds alike but for wavelength and colour (#82).
+  wavelength of the design near the IP, as straight lines, with each best focus (`best_focus_offset`,
+  whole beam; also used by `c.focusing`); `focus_groups` = flds alike but for wavelength and colour (#82).
 - `c.overlays`: `compute_annotations` -> `Annotations` (teaching overlays, #85): real chief and
   marginal rays (aimed through the stop), stop and paraxial pupils (near-axis rays' axis
   crossings), cardinal points (OL paraxial of the lenses alone) and lengths; groups `RAYS`
@@ -52,7 +52,7 @@ selected fld is swept; the footprint shows every fld too.
 
 ## Rules and pitfalls
 - After the last surface rays are straight lines: move them to another plane with
-  position + slope * offset instead of re-tracing (through-focus, autofocus).
+  position + slope * offset instead of re-tracing (through-focus; autofocus is `c.focusing`, bench.md).
 - A fraction of the light needs equal-area pupil sampling (`c.detector.pupil_points`); the
   hexapolar spot rings overweight the pupil's edge.
 - The spot diagram centres each fld on its own centroid (`SpotResult.x`/`y`;

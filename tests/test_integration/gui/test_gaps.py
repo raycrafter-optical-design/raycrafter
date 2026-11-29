@@ -287,3 +287,43 @@ def test_the_gap_dialog_suggests_flipping_a_lens(application, monkeypatch):
     assert model.air_gaps()[0].width_mm == pytest.approx(140.35, abs=0.02)
     assert not model.air_gaps()[0].locked
     window.close()
+
+
+def two_paraxial_lenses(window: MainWindow) -> None:
+    """f = 50 mm at z = 100, then f = 200 mm at z = 350: an afocal pair, as in a 4f system."""
+    window.model.new_design()
+    for focal_length_mm, front_z in ((50.0, 100.0), (200.0, 350.0)):
+        window.model.insert_element(window.model.make_paraxial_lens(focal_length_mm, front_z))
+
+
+def test_autofocus_and_lock_focus_leave_a_beam_expander_alone(application):
+    window = MainWindow()
+    window.show()
+    two_paraxial_lenses(window)  # 250 mm apart: collimated light leaves them
+    window.show_replaced_design()
+    application.processEvents()
+    image_z = window.model.state.image_z
+
+    window.run_autofocus()
+    assert "collimated" in window.statusBar().currentMessage()
+    window.lock_focus_button.setChecked(True)
+    application.processEvents()
+    assert window.model.state.image_z == image_z
+    assert "EFL" not in window.status_label.text()
+    window.close()
+
+
+def test_autofocus_on_a_4f_system_says_where_the_image_plane_went(application):
+    window = MainWindow()
+    window.show()
+    two_paraxial_lenses(window)
+    window.model.set_source_gap_locked(False)
+    window.model.set_source_z(50.0)  # the front focal plane of the first lens
+    window.show_replaced_design()
+    application.processEvents()
+
+    window.run_autofocus()
+    application.processEvents()
+    assert window.model.state.image_z == pytest.approx(350.0 + 200.0)
+    assert "image of the source plane" in window.statusBar().currentMessage()
+    window.close()

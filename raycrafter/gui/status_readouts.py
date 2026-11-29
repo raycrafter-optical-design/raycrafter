@@ -10,6 +10,7 @@ from raycrafter.core.model import OpticalModel
 from raycrafter.core.plot_geometry import (
     collimation_status_texts,
     f_number_text,
+    focal_length_text,
     image_point_text,
     magnification_text,
     rms_radius_text,
@@ -72,8 +73,8 @@ class StatusReadouts(QLabel):
         summary = fast_trace.summary
         if summary is not None:
             readouts += [
-                f"EFL={summary.effective_focal_length:.1f} mm",
-                f"BFL={summary.back_focal_length:.1f} mm",
+                f"EFL={focal_length_text(summary.effective_focal_length)}",
+                f"BFL={focal_length_text(summary.back_focal_length)}",
             ]
             if summary.magnification is not None:
                 readouts.append(magnification_text(summary.magnification))
