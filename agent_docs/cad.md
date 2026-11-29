@@ -69,3 +69,9 @@ code paths. build123d and CadQuery pull in many more packages. Required dependen
 ### 261129 No edge flats or chamfers on exported lenses (#115)
 D: spherical surfaces run to the clear diameter, joined by a cylinder. Rob's choice.
 W: the Thorlabs catalogue gives no flat or chamfer sizes; estimating them would invent dimensions.
+
+### 261129 A mount has its own z and may follow a lens (#117)
+D: mounts are a list of their own in OS, not elements; each stands at its own z and can follow
+a lens, keeping its distance from it. Rob's choice.
+W: mounts surround lenses, so cannot take part in the elements' order. Cubes and long tubes need
+to stand alone. "Always on a lens" rejected.
