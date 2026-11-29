@@ -163,12 +163,14 @@ def test_plots_with_nothing_to_show_are_left_out(model):
     # Every field is on the axis, so no design has distortion: no row for it.
     designs = [ComparedDesign(each.name, each.note, each.state) for each in model.named_designs]
     page = build_comparison_html(designs)
-    assert ">Distortion</th>" not in page and ">Rays at focus</th>" in page
-    assert page.count('class="plot"') == 2 * (len(COMPARED_PLOTS) - 1)
+    assert ">Distortion</th>" not in page and ">Grid distortion</th>" not in page
+    assert ">Rays at focus</th>" in page
+    assert page.count('class="plot"') == 2 * (len(COMPARED_PLOTS) - 2)
     # One design with a tilted beam has it; the other says why it has none.
     designs[1].state.fields[0].angle_deg = 3.0
     page = build_comparison_html(designs)
-    assert ">Distortion</th>" in page and 'class="missing">Tilt a beam off the axis' in page
+    assert ">Distortion</th>" in page and ">Grid distortion</th>" in page
+    assert page.count('class="missing">Tilt a beam off the axis') == 2
     assert 'id="enlarged"' in page and "ArrowRight" in page
 
 

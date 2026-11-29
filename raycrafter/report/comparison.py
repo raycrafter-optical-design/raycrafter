@@ -43,6 +43,7 @@ COMPARED_PLOTS = (
     ("ray_fan", "Ray fan"),
     ("field_curvature", "Field curvature"),
     ("rms_vs_field", "RMS spot radius against field angle"),
+    ("grid_distortion", "Grid distortion"),
     ("distortion", "Distortion"),
 )
 
