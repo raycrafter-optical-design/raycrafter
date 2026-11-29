@@ -377,13 +377,22 @@ class DesignTools(
         new_lens = self.model.make_lens(self._catalog_entry(part_number).part_number)
         return self._place(new_lens, front_z_mm, f"{part_number} does not fit anywhere")
 
-    def add_paraxial_lens(self, focal_length_mm: float, front_z_mm: float | None = None) -> dict:
-        """Place an ideal, aberration-free thin lens (clear diameter 2 inches).
+    def add_paraxial_lens(
+        self,
+        focal_length_mm: float,
+        front_z_mm: float | None = None,
+        diameter_mm: float | None = None,
+    ) -> dict:
+        """Place an ideal, aberration-free thin lens (clear diameter 2 inches unless
+        ``diameter_mm`` is given).
 
         With no ``front_z_mm`` it goes just after the last lens, as ``add_lens`` does. The
         result includes ``new_element_index``.
         """
-        new_lens = self.model.make_paraxial_lens(focal_length_mm)
+        if diameter_mm is None:
+            new_lens = self.model.make_paraxial_lens(focal_length_mm)
+        else:
+            new_lens = self.model.make_paraxial_lens(focal_length_mm, diameter_mm=diameter_mm)
         if front_z_mm is None:
             elements = self.model.state.elements
             front_z_mm = elements[-1].back_z + LENS_GAP_MM if elements else INITIAL_LENS_Z

@@ -503,12 +503,15 @@ class Bench(
         return self.elements[result["new_element_index"]]
 
     def add_paraxial_lens(
-        self, focal_length_mm: float, front_z_mm: float | None = None
+        self,
+        focal_length_mm: float,
+        front_z_mm: float | None = None,
+        diameter_mm: float | None = None,
     ) -> ElementInfo:
         """Put an ideal thin lens on the bench and return its snapshot.
 
-        A paraxial lens focuses perfectly (no aberrations), has zero thickness and a 50.8 mm
-        (2 inch) clear diameter. It is useful for sketching a design before choosing parts.
+        A paraxial lens focuses perfectly (no aberrations) and has zero thickness. It is
+        useful for sketching a design before choosing parts.
 
         Parameters
         ----------
@@ -516,6 +519,8 @@ class Bench(
             Non-zero; negative for a diverging lens.
         front_z_mm : float, optional
             As for ``add_lens``.
+        diameter_mm : float, optional
+            Its clear diameter; 50.8 mm (2 inches) if left out.
 
         Example
         -------
@@ -526,6 +531,8 @@ class Bench(
         arguments = {"focal_length_mm": float(focal_length_mm)}
         if front_z_mm is not None:
             arguments["front_z_mm"] = float(front_z_mm)
+        if diameter_mm is not None:
+            arguments["diameter_mm"] = float(diameter_mm)
         result = self._call("add_paraxial_lens", **arguments)
         return self.elements[result["new_element_index"]]
 

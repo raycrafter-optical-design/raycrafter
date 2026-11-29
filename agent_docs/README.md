@@ -35,6 +35,7 @@ Dates: YYMMDD. `(?)` marks a statement not checked against the code.
 | `gui.md` | `g.*` `raycrafter.palette` `raycrafter.__main__` | anything in the window |
 | `report3d.md` | `r.*` `c.scene` `c.plot_geometry` | HTML report, live report, 3D scene, drawing geometry shared by GUI and report |
 | `scripting.md` | `raycrafter.api` `raycrafter.*_methods` `raycrafter.design_files` `raycrafter.__init__` `m.*` | Python `Bench`, MCP tools, agent link to the open window |
+| `lessons.md` | `raycrafter.lessons.*` `scripts/make_lesson_pages.py` | guided lessons: their format, checks, pages and (later) the player |
 | `dev.md` | `pyproject.toml` CI `tests/` layout, `scripts/` (other) | tooling, tests, CI, releases, OL upgrades, "Test in Zemax" checks |
 
 `tests/test_unit/test_<topic-ish>.py` and `tests/test_integration/gui/test_<area>.py`: each topic
@@ -51,6 +52,7 @@ file lists its own tests.
 | GUI-only change | gui |
 | New MCP tool / Bench method | scripting, plus the topic that owns the logic |
 | File format change | files, bench |
+| New lesson, or the lesson format | lessons, then scripting (`Bench`, which steps use) |
 | Release / OL upgrade | dev |
 
 ## Checklist: adding something to a design

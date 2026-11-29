@@ -16,6 +16,7 @@ dependencies = [
   "PyQt6>=6.8",  # QStyleHints.setColorScheme, used to force the light scheme
   "pyqtgraph>=0.14",
   "pyopengl>=3.1.7",
+  "markdown>=3.5",
 ]
 
 license = "MIT"
@@ -76,6 +77,8 @@ exclude = ["tests*"]
 "raycrafter.lenscatalog" = ["data/*.json.gz"]
 # The HTML report's style sheet and scripts, and the copy of three.js its 3D view uses.
 "raycrafter.report" = ["assets/*.css", "assets/*.js", "assets/three/*"]
+# The lessons' text (their steps are Python modules).
+"raycrafter.lessons" = ["*/lesson.md"]
 
 [tool.pytest.ini_options]
 addopts = "--cov=raycrafter"

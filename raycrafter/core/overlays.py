@@ -108,6 +108,16 @@ class Annotations:
     stop_chosen: bool = False  # False: the first lens stands in as the stop
     field_index: int = 0
 
+    def only(self, groups: tuple[str, ...] | set[str]) -> Annotations:
+        """A copy holding only the overlays of these groups (``GROUPS``)."""
+        return replace(
+            self,
+            rays=[each for each in self.rays if each.group in groups],
+            planes=[each for each in self.planes if each.group in groups],
+            points=[each for each in self.points if each.group in groups],
+            lengths=[each for each in self.lengths if each.group in groups],
+        )
+
     def plane(self, kind: str) -> OverlayPlane | None:
         """The plane of this kind, if there is one."""
         return next((plane for plane in self.planes if plane.kind == kind), None)

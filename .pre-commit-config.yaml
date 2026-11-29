@@ -35,6 +35,7 @@ repos:
             args: [--config-file=pyproject.toml]
             additional_dependencies:
                 - types-setuptools
+                - types-Markdown
     - repo: https://github.com/codespell-project/codespell
       # Configuration for codespell is in pyproject.toml
       rev: v2.4.3

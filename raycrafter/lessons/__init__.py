@@ -1,0 +1,18 @@
+"""Guided lessons: optics taught by building a system step by step (#93).
+
+Each lesson is a folder here holding two files, written to be read and reviewed by people:
+
+- ``lesson.md``: the text, in Markdown. It starts with a few ``key: value`` lines between two
+  ``---`` lines (the ``title`` and a one-line ``summary``), then an introduction. Each
+  ``## `` heading starts a step, and its text says what to look at and why. A picture of one
+  step's plot is written as an image whose address is ``step:N/KIND``, e.g.
+  ``![Where the beams land](step:2/footprint)`` (KIND is one of
+  ``raycrafter.report.figures.PLOT_KINDS``).
+- ``steps.py``: one ``Step`` for each heading (``raycrafter.lessons.lesson``). A step builds
+  its design with the Python API (``Bench``), names the plots and teaching overlays to show,
+  and lists ``Check``s: numbers the text quotes, computed from the design, so that a test
+  fails if the text and the optics ever disagree.
+
+``raycrafter.lessons.lesson`` loads and checks lessons, and ``raycrafter.lessons.pages``
+turns them into web pages. None of it uses Qt.
+"""
