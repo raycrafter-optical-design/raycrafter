@@ -35,6 +35,9 @@ class StatusReadouts(QLabel):
 
     def __init__(self) -> None:
         super().__init__()
+        # A label is otherwise never narrower than its text, so a long warning would widen the
+        # window, perhaps beyond the screen. In a narrow window the end is cut off instead.
+        self.setMinimumWidth(1)
         self.forget()
 
     def forget(self) -> None:

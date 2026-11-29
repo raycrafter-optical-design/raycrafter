@@ -91,7 +91,7 @@ report_3d, window, apertures, detector, drop_downs, stop, key_planes, sweeps, fo
   (CLAUDE.md "GUI conventions"; `test_gui_conventions`).
 - `style`: style sheet (`$name` colours filled in from `raycrafter.palette`), `app_palette`,
   app icon, `style_plot`, `force_light_colour_scheme`. A new colour goes in `palette`, not here.
-  `app`: `main()`.
+  `app`: `main()`, `fit_to_screen`.
   `about_dialog`, `compile_notice` (tells the user numba is compiling).
 
 ## The update path (read before adding anything that computes)
@@ -131,6 +131,9 @@ report_3d, window, apertures, detector, drop_downs, stop, key_planes, sweeps, fo
   session (`keep_windows_alive`): garbage-collecting or deleting them crashed Qt.
 - macOS: context bar lives in the title bar (`put_in_title_bar`); light palette forced.
 - Icons are drawn in code; no image files are shipped.
+- The window must fit a small laptop screen (about 1150 px wide, tested): nothing may force it
+  wider. A long label needs `setMinimumWidth(1)`; the bottom tab bars scroll when too narrow.
+  `g.app.fit_to_screen` stops it opening larger than the screen.
 
 ## Log
 ### 261123 pyqtgraph, not matplotlib, for the GUI (pilot)

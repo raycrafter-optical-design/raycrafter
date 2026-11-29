@@ -3,6 +3,21 @@
 from __future__ import annotations
 
 import sys
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:  # Qt is imported only once the user has been told it is being loaded
+    from PyQt6.QtCore import QRect
+    from PyQt6.QtWidgets import QWidget
+
+TITLE_BAR_ALLOWANCE_PX = 30  # the window's own title bar, above the size it is given
+
+
+def fit_to_screen(window: QWidget, available: QRect) -> None:
+    """Shrink a window that would open larger than ``available``, the usable part of the screen."""
+    window.resize(
+        min(window.width(), available.width()),
+        min(window.height(), available.height() - TITLE_BAR_ALLOWANCE_PX),
+    )
 
 
 def main() -> None:
@@ -37,6 +52,7 @@ def main() -> None:
     print("Setting up the optical system...", flush=True)
     with announce_numba_compilation():
         window = MainWindow()
+    fit_to_screen(window, app.primaryScreen().availableGeometry())
     window.show()
 
     # An AI agent can drive this window through the MCP server (raycrafter-mcp), unless the
