@@ -157,8 +157,9 @@ class DesignFileMethods:
         ``.step`` is added to a name with no extension. Edge flats and chamfers are not
         modelled. Needs the optional CAD library: ``pip install "raycrafter[cad]"``.
 
-        With ``ray_rings`` from 1 to 6, each field's rays are added as lines in its colour:
-        its central ray and that many rings of rays about it (1 ring is 7 rays, 3 are 37).
+        With ``ray_rings`` from 1 to 6, each field's rays are added in its colour as thin
+        solid rods: its central ray and that many rings of rays about it (1 ring is 7 rays,
+        3 are 37).
 
         Returns
         -------

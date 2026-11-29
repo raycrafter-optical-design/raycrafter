@@ -62,7 +62,7 @@ block light. A mount stands on its own or follows a lens, and can be a simple sh
 sizes or a real part read from its STEP file, such as one downloaded from its maker.
 
 File > Export STEP writes the lenses (an exact solid for each glass element), the mounts and,
-if wanted, the rays, in mm with z along the optical axis. "Check for clashes" lists the parts
+if wanted, the rays (as thin rods), in mm with z along the optical axis. "Check for clashes" lists the parts
 that occupy the same space. STEP files need an optional CAD library (about 60 MB to download):
 
 ```

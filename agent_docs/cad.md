@@ -25,7 +25,7 @@ Tests: unit `test_step_export` `test_mounts` `test_step_mounts`; the layers' tes
   No OCP import. OM wrapper: `save_step`.
 - `c.step_kernel`: the only importer of OCP: `glass_solid` (profile revolved about z, exact
   surfaces, validity checked), `mount_solid`, `read_step`, `moved`, `cylinders`,
-  `common_volume`, `polylines` (rays), `write_assembly` (XDE document: names, colours, see-through).
+  `common_volume`, `rods` (rays), `write_assembly` (XDE document: names, colours, see-through).
 - Glass pieces of a lens: `glass_elements` in `c.prescription`, shared with `c.scene`.
 
 ## Dependency
@@ -52,7 +52,8 @@ installed, first import ~10 s, later ~0.4 s). Also in the `dev` extra, so tests 
   is the MCP server's channel.
 - OCP names: static methods have an _s suffix; its collections count from 1.
 - Coordinates are the bench's (z = optical axis). Each lens part's origin is its front vertex.
-- Rays: lines from `trace_ray_bundles`, cut where blocked (`ray_lines` in `c.scene`).
+- Rays: from `trace_ray_bundles`, cut where blocked (`ray_lines` in `c.scene`), written as
+  solid cylinders (`rods`, `RAY_DIAMETER_MM`): online viewers drew nothing for bare STEP lines.
 - Not exported: paraxial lenses, apertures, detector. Not modelled: flats, chamfers; the
   clear diameter is used even where the ZMX data gives a larger mechanical one.
 - A vendor file is used whole: its own names and colours are not kept in the export.

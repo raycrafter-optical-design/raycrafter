@@ -915,8 +915,8 @@ class DesignTools(
         optional CAD library, ``pip install "raycrafter[cad]"``. This does not save the
         design.
 
-        With ``ray_rings`` from 1 to 6, each field's rays are added as lines: its central ray
-        and that many rings of rays about it (1 ring is 7 rays, 3 are 37).
+        With ``ray_rings`` from 1 to 6, each field's rays are added as thin solid rods: its
+        central ray and that many rings of rays about it (1 ring is 7 rays, 3 are 37).
         """
         export = self.model.save_step(file_path, ray_rings)
         return {

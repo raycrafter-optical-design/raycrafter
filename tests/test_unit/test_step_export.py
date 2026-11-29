@@ -7,19 +7,18 @@ import sys
 import numpy as np
 import pytest
 from OCP.Bnd import Bnd_Box
-from OCP.BRep import BRep_Tool
 from OCP.BRepBndLib import BRepBndLib
 from OCP.BRepGProp import BRepGProp
 from OCP.GProp import GProp_GProps
 from OCP.STEPControl import STEPControl_Reader
-from OCP.TopAbs import TopAbs_VERTEX
+from OCP.TopAbs import TopAbs_SOLID
 from OCP.TopExp import TopExp_Explorer
-from OCP.TopoDS import TopoDS
 
 from raycrafter.core import step_export, step_kernel
 from raycrafter.core.analysis import trace_ray_bundles
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.prescription import glass_elements
+from raycrafter.core.scene import ray_lines
 from raycrafter.core.state import PlacedAperture
 
 
@@ -188,62 +187,92 @@ def test_the_cad_library_is_not_loaded_until_a_file_is_written():
     subprocess.run([sys.executable, "-c", code], check=True)
 
 
-def vertex_points(shape):
-    """The (x, y, z) of every vertex of a shape, rounded to 1 um, without repeats."""
-    points = set()
-    explorer = TopExp_Explorer(shape, TopAbs_VERTEX)
+def solids_of(shape):
+    """Every solid within a shape."""
+    solids = []
+    explorer = TopExp_Explorer(shape, TopAbs_SOLID)
     while explorer.More():
-        point = BRep_Tool.Pnt_s(TopoDS.Vertex(explorer.Current()))
-        points.add(tuple(round(value, 3) + 0.0 for value in (point.X(), point.Y(), point.Z())))
+        solids.append(explorer.Current())
         explorer.Next()
-    return points
+    return solids
 
 
-def traced_points(state, rings):
-    """Every point of every traced ray, up to where it is blocked, rounded likewise."""
-    points = set()
+def centre_of(solid):
+    properties = GProp_GProps()
+    BRepGProp.VolumeProperties_s(solid, properties)
+    centre = properties.CentreOfMass()
+    return np.array([centre.X(), centre.Y(), centre.Z()])
+
+
+def ray_segments(state, rings):
+    """(start, end) of every straight stretch of every traced ray, up to where it is blocked."""
+    segments = []
     for paths in trace_ray_bundles(state, rings):
-        for ray in range(paths.z.shape[1]):
-            for x, y, z in zip(paths.x[:, ray], paths.y[:, ray], paths.z[:, ray]):
-                if not np.isfinite([x, y, z]).all():
-                    break
-                points.add(tuple(round(float(value), 3) + 0.0 for value in (x, y, z)))
-    return points
+        for points in ray_lines(paths):
+            segments += [
+                (start, end)
+                for start, end in zip(points[:-1], points[1:])
+                if np.linalg.norm(end - start) >= step_kernel.SHORTEST_ROD_MM
+            ]
+    return segments
 
 
-def test_exported_rays_are_the_traced_rays(tmp_path):
+def exported_rods(model, tmp_path, rings):
+    """The solids that exporting the rays adds to the file: those that are not the lenses'."""
+    lenses = solids_of(read_back(model.save_step(tmp_path / "lenses.step").file_path))
+    both = solids_of(read_back(model.save_step(tmp_path / "rays.step", rings).file_path))
+    lens_centres = [centre_of(solid) for solid in lenses]
+    return [
+        solid
+        for solid in both
+        if not any(np.allclose(centre_of(solid), centre, atol=1e-6) for centre in lens_centres)
+    ]
+
+
+def test_each_stretch_of_each_ray_is_a_solid_rod_in_its_place(tmp_path):
+    """Solids, because viewers drew nothing for the bare lines first exported (#116)."""
     model = OpticalModel()
     model.add_field()
     model.state.fields[1].angle_deg = 2.0
-    lenses_only = model.save_step(tmp_path / "lenses.step")
 
-    export = model.save_step(tmp_path / "rays.step", ray_rings=2)
+    rods = exported_rods(model, tmp_path, rings=2)
 
-    assert lenses_only.ray_count == 0
-    assert export.ray_count == 2 * step_export.rays_per_field(2) == 38
-    lens_points = vertex_points(read_back(lenses_only.file_path))
-    ray_points = vertex_points(read_back(export.file_path)) - lens_points
-    expected = traced_points(model.state, 2)
-    assert ray_points <= expected and len(expected - ray_points - lens_points) == 0
-    text = export.file_path.read_text()
+    expected = ray_segments(model.state, 2)
+    assert len(rods) == len(expected)
+    # A cylinder's centre is the middle of its stretch, and its volume gives its length.
+    found = sorted((*np.round(centre_of(rod), 4), round(volume_mm3(rod), 6)) for rod in rods)
+    area = math.pi * (step_export.RAY_DIAMETER_MM / 2.0) ** 2
+    wanted = sorted(
+        (*np.round((start + end) / 2.0, 4), round(area * np.linalg.norm(end - start), 6))
+        for start, end in expected
+    )
+    assert np.array(found) == pytest.approx(np.array(wanted), abs=2e-4)
+
+    text = (tmp_path / "rays.step").read_text()
     assert "'Field 0 rays'" in text and "'Field 1 rays'" in text
-    assert "CURVE_STYLE" in text  # the lines carry their field's colour
+    assert "GEOMETRIC_CURVE_SET" not in text  # no bare lines
+    assert text.count("STYLED_ITEM(") >= len(rods)  # every rod carries a colour
+
+
+def test_no_rays_are_exported_unless_asked_for(tmp_path):
+    model = OpticalModel()
+    export = model.save_step(tmp_path / "lenses.step")
+    assert export.ray_count == 0 and " rays'" not in export.file_path.read_text()
+    export = model.save_step(tmp_path / "rays.step", ray_rings=2)
+    assert export.ray_count == step_export.rays_per_field(2) == 19
 
 
 def test_a_blocked_ray_stops_where_it_is_blocked(empty_model, tmp_path):
     empty_model.add_lens("AC020-004-A")  # 2 mm across, in a 10 mm beam
     state = empty_model.state
 
-    export = empty_model.save_step(tmp_path / "blocked.step", ray_rings=3)
+    rods = exported_rods(empty_model, tmp_path, rings=3)
 
-    furthest_z = {point[2] for point in vertex_points(read_back(export.file_path))}
-    outer_rays = [
-        point
-        for point in vertex_points(read_back(export.file_path))
-        if math.hypot(point[0], point[1]) > 4.0
-    ]
-    assert max(furthest_z) == pytest.approx(state.image_z, abs=1e-3)  # the inner rays
-    assert outer_rays and max(point[2] for point in outer_rays) < state.image_z - 1.0
+    boxes = [step_kernel.bounding_box(rod) for rod in rods]
+    reaches_image = [high[2] for _low, high in boxes]
+    outer = [high for low, high in boxes if math.hypot(*(low[:2] + high[:2]) / 2.0) > 4.0]
+    assert max(reaches_image) == pytest.approx(state.image_z, abs=0.2)  # the inner rays
+    assert outer and max(high[2] for high in outer) < state.image_z - 1.0
 
 
 @pytest.mark.parametrize("rings", [-1, 7])

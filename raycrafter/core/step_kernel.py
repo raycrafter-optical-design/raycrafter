@@ -24,7 +24,6 @@ from OCP.BRepBndLib import BRepBndLib
 from OCP.BRepBuilderAPI import (
     BRepBuilderAPI_MakeEdge,
     BRepBuilderAPI_MakeFace,
-    BRepBuilderAPI_MakePolygon,
     BRepBuilderAPI_MakeWire,
     BRepBuilderAPI_Transform,
 )
@@ -57,6 +56,7 @@ from OCP.XCAFDoc import XCAFDoc_ColorType, XCAFDoc_DocumentTool
 from raycrafter.core.prescription import surface_sag
 
 SAME_POINT_MM = 1e-6  # points this close are one point: no edge is made between them
+SHORTEST_ROD_MM = 1e-3  # no rod is made for a shorter stretch of a ray
 
 
 class SolidError(ValueError):
@@ -79,9 +79,6 @@ class Part:
         Where the part's origin is on the optical axis.
     opacity : float
         How opaque its surfaces are, 0 to 1.
-    is_lines : bool
-        True for a part made of lines (rays) rather than surfaces, which are coloured
-        differently.
     """
 
     name: str
@@ -89,21 +86,30 @@ class Part:
     shapes: list[tuple[str, TopoDS_Shape]]
     z_mm: float = 0.0
     opacity: float = 1.0
-    is_lines: bool = False
 
 
-def polylines(lines: list[np.ndarray]) -> TopoDS_Shape:
-    """Several lines through (x, y, z) points (mm), each of shape (n_points, 3), as one shape."""
+def rods(lines: list[np.ndarray], diameter_mm: float) -> TopoDS_Shape:
+    """Thin solid rods along lines through (x, y, z) points (mm), as one shape.
+
+    Each line is an array of shape (n_points, 3), and each straight stretch of it becomes a
+    cylinder. Solids, not bare lines, as many viewers draw only surfaces and solids. The
+    cylinders are not mitred: where a ray bends, the notch left is far smaller than the rod.
+    """
     builder = BRep_Builder()
     compound = TopoDS_Compound()
     builder.MakeCompound(compound)
     for points in lines:
-        polygon = BRepBuilderAPI_MakePolygon()
-        for x, y, z in points:
-            # A point on top of the one before it (a surface touching the next) adds nothing.
-            polygon.Add(gp_Pnt(float(x), float(y), float(z)))
-        if polygon.IsDone():  # at least two different points
-            builder.Add(compound, polygon.Wire())
+        for start, end in zip(points[:-1], points[1:]):
+            along = end - start
+            length = float(np.linalg.norm(along))
+            if length < SHORTEST_ROD_MM:
+                continue  # one surface touching the next
+            axis = gp_Ax2(
+                gp_Pnt(*(float(value) for value in start)),
+                gp_Dir(*(float(value) for value in along / length)),
+            )
+            cylinder = BRepPrimAPI_MakeCylinder(axis, diameter_mm / 2.0, length).Shape()
+            builder.Add(compound, cylinder)
     return compound
 
 
@@ -383,10 +389,8 @@ def write_assembly(assembly_name: str, parts: list[Part], file_path: Path) -> No
     def add_shape(name: str, shape: TopoDS_Shape, part: Part):
         label = shape_tool.AddShape(shape, False)
         _set_name(label, name)
-        colour_type = XCAFDoc_ColorType.XCAFDoc_ColorSurf
-        if part.is_lines:
-            colour_type = XCAFDoc_ColorType.XCAFDoc_ColorCurv
-        colour_tool.SetColor(label, _colour(part.colour, part.opacity), colour_type)
+        colour = _colour(part.colour, part.opacity)
+        colour_tool.SetColor(label, colour, XCAFDoc_ColorType.XCAFDoc_ColorSurf)
         return label
 
     def add_component(parent, label, name: str, location: TopLoc_Location) -> None:

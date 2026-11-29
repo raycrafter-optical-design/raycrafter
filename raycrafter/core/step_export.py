@@ -12,9 +12,10 @@ lens has its own origin at its front vertex, placed at the lens's z.
 A mount with a STEP file is written as that file's shape, placed by its mating frame; any
 other as its simple envelope with its bores cut out (``mount_state.wall_sections``).
 
-On request each field's rays are written too, as lines in the field's colour, one part per
-field: the central ray and rings of rays about it across the beam, traced in 3D. A ray ends
-where it is blocked.
+On request each field's rays are written too, in the field's colour, one part per field: the
+central ray and rings of rays about it across the beam, traced in 3D. Each ray is a thin
+solid rod (RAY_DIAMETER_MM across), as many viewers do not draw bare lines. A ray ends where
+it is blocked.
 
 Not modelled: edge flats and chamfers, which the catalogue does not give, so the surfaces run
 to the full diameter. Paraxial lenses (no thickness) and apertures are left out, and
@@ -54,6 +55,7 @@ ASSEMBLY_NAME = "RayCrafter design"
 GLASS_OPACITY = 0.5  # CAD tools show the glass this opaque, so that rays show through it
 MOUNT_OPACITY = 0.45  # and mounts this opaque, so that what they hold shows
 MAX_RAY_RINGS = 6  # 127 rays for each field
+RAY_DIAMETER_MM = 0.2  # how thick each ray's rod is: visible, and thin beside the optics
 INSTALL_MESSAGE = (
     'STEP export needs the optional CAD library. Install it with: pip install "raycrafter[cad]"'
 )
@@ -234,7 +236,7 @@ def load_kernel() -> ModuleType:
 
 
 def _ray_parts(kernel: ModuleType, state: OpticalState, ray_rings: int) -> tuple[list, int]:
-    """One part of lines for each field that gets any light through, and how many rays."""
+    """One part of rods for each field that gets any light through, and how many rays."""
     colours = field_colours(state)
     parts = []
     ray_count = 0
@@ -243,8 +245,8 @@ def _ray_parts(kernel: ModuleType, state: OpticalState, ray_rings: int) -> tuple
         if not lines:
             continue
         name = f"{field_name(index)} rays"
-        shape = kernel.polylines(list(lines))
-        parts.append(kernel.Part(name, colours[index], [(name, shape)], is_lines=True))
+        shape = kernel.rods(list(lines), RAY_DIAMETER_MM)
+        parts.append(kernel.Part(name, colours[index], [(name, shape)]))
         ray_count += len(lines)
     return parts, ray_count
 
