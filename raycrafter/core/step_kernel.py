@@ -41,7 +41,7 @@ from OCP.GeomAbs import GeomAbs_SurfaceType
 from OCP.gp import gp_Ax1, gp_Ax2, gp_Dir, gp_Pnt, gp_Trsf, gp_Vec
 from OCP.GProp import GProp_GProps
 from OCP.IFSelect import IFSelect_RetDone
-from OCP.Message import Message, Message_Gravity
+from OCP.Message import Message
 from OCP.Quantity import Quantity_Color, Quantity_ColorRGBA, Quantity_TOC_sRGB
 from OCP.STEPCAFControl import STEPCAFControl_Writer
 from OCP.STEPControl import STEPControl_AsIs, STEPControl_Reader
@@ -342,10 +342,9 @@ def common_volume(first: TopoDS_Shape, second: TopoDS_Shape) -> float:
 
 
 def _quiet_kernel() -> None:
-    """Stop OpenCascade printing statistics to stdout, which is the MCP server's channel."""
-    printers = Message.DefaultMessenger_s().Printers()
-    for index in range(1, printers.Size() + 1):  # OpenCascade counts from 1
-        printers.Value(index).SetTraceLevel(Message_Gravity.Message_Fail)
+    """Stop OpenCascade printing to stdout, which is the MCP server's channel: statistics on
+    writing and, for a bad file, parse errors. Failures are reported by exceptions instead."""
+    Message.DefaultMessenger_s().ChangePrinters().Clear()
 
 
 def _set_name(label, name: str) -> None:

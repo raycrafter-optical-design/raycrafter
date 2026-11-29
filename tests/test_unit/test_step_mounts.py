@@ -5,6 +5,8 @@ then turned and shifted, so that it has the arbitrary origin and orientation a r
 """
 
 import math
+import subprocess
+import sys
 
 import numpy as np
 import pytest
@@ -146,12 +148,13 @@ def test_a_vendor_mount_clips_and_exports_with_its_own_shape(tmp_path):
 @pytest.mark.parametrize(
     "contents, reason", [(None, "could not be read"), ("not STEP", "could not be read")]
 )
-def test_a_file_that_is_not_step_is_refused(tmp_path, contents, reason):
+def test_a_file_that_is_not_step_is_refused(tmp_path, capfd, contents, reason):
     path = tmp_path / "bad.step"
     if contents:
         path.write_text(contents)
     with pytest.raises(step_export.StepExportError, match=reason):
         OpticalModel().mount_from_step(path)
+    assert capfd.readouterr().out == ""  # stdout is the MCP server's channel
 
 
 def test_a_solid_block_has_no_bore_to_offer(tmp_path):
@@ -215,3 +218,28 @@ def test_overlapping_lenses_clash():
     model = lens_model()
     model.state.elements.append(model.make_lens("LA1509", 101.0))
     assert len(model.find_clashes().clashes) == 1
+
+
+def test_the_cad_library_never_writes_to_stdout(tmp_path):
+    """stdout is the MCP server's channel. A separate process, so that text the library
+    buffers and writes only as it exits is caught too."""
+    (tmp_path / "half.step").write_text("ISO-10303-21;\nDATA;\n#1=NONSENSE(;\n")
+    code = """if True:
+        import sys
+        from pathlib import Path
+        from raycrafter.core.model import OpticalModel
+        folder = Path(sys.argv[1])
+        model = OpticalModel()
+        model.add_mount(model.available_mounts()["Tube for 25.4 mm optics"], 40.0)
+        model.save_step(folder / "ok.step", ray_rings=1)
+        model.find_clashes()
+        model.mount_from_step(folder / "ok.step")
+        try:
+            model.mount_from_step(folder / "half.step")
+        except ValueError:
+            pass
+    """
+    result = subprocess.run(
+        [sys.executable, "-c", code, str(tmp_path)], check=True, capture_output=True
+    )
+    assert result.stdout == b""
