@@ -15,6 +15,7 @@ from raycrafter.core.distortion import DistortionResult
 from raycrafter.core.field_sweep import BackApertureResult, FootprintResult
 from raycrafter.core.fields import chief_ray_angle_deg, field_height_mm
 from raycrafter.core.focal_rays import WavelengthRays
+from raycrafter.core.mount_state import Mount, wall_sections
 from raycrafter.core.overlays import Annotations
 from raycrafter.core.prescription import surface_sag
 from raycrafter.core.state import (
@@ -73,10 +74,42 @@ def axis_ranges(state: OpticalState) -> tuple[tuple[float, float], tuple[float, 
     tallest_semi_aperture = max((lens.semi_aperture for lens in state.lenses), default=0.0)
     if state.detector is not None:
         tallest_semi_aperture = max(tallest_semi_aperture, state.detector.half_height_mm)
+    for mount in state.mounts:
+        tallest_semi_aperture = max(tallest_semi_aperture, 0.5 * mount.outer_size_mm)
     y_half_height = max(
         DEFAULT_AXIS_Y_RANGE[1], tallest_semi_aperture * (1.0 + AXIS_Y_ROOM_FRACTION)
     )
     return (DEFAULT_AXIS_Z_RANGE[0], z_max), (-y_half_height, y_half_height)
+
+
+def mount_outline(
+    mount: Mount, front_z: float
+) -> tuple[list[tuple[float, float, float, float]], list[tuple[float, float, float]]]:
+    """A mount seen from the side: the walls above the axis, and its thin rings.
+
+    Returns
+    -------
+    walls : list of (z_start, z_end, y_inner, y_outer)
+        One for each of ``wall_sections``, in mm; the walls below the axis mirror them.
+    rings : list of (z, y_inner, y_outer)
+        Each bore of no length, drawn as a line from its opening to the outside.
+    """
+    outer = 0.5 * mount.outer_size_mm
+    walls = [
+        (
+            front_z + section.start_mm,
+            front_z + section.end_mm,
+            0.5 * section.inner_diameter_mm,
+            outer,
+        )
+        for section in wall_sections(mount)
+    ]
+    rings = [
+        (front_z + bore.offset_mm, 0.5 * bore.diameter_mm, outer)
+        for bore in mount.bores
+        if bore.length_mm == 0
+    ]
+    return walls, rings
 
 
 def length_line_heights_mm(y_range: tuple[float, float], count: int) -> list[float]:

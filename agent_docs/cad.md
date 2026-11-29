@@ -31,6 +31,9 @@ Tests: unit `test_step_export` `test_mounts` `test_step_mounts`; the layers' tes
 The optional extra `raycrafter[cad]` = `cadquery-ocp-novtk` (OpenCascade bindings, ~60 MB download, ~220 MB
 installed, first import ~10 s, later ~0.4 s). Also in the `dev` extra, so tests need it.
 
+- Views: `mount_outline` (`c.plot_geometry`; report, side view) and `mount_object`
+  (`c.scene`; 3D) draw the simple envelope; a STEP file's own shape is never drawn.
+
 ## Rules and pitfalls
 - A mount is not an element: it takes no part in order, gaps or locks and may overlap anything.
 - Following: the lens and the mount share an `anchor_id`; the position is computed

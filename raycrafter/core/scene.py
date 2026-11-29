@@ -1,7 +1,7 @@
 """The bench as 3D geometry, shared by the app's 3D view and the HTML report (#52, #51).
 
-``build_scene`` turns an ``OpticalState`` into a list of ``SceneObject``: one for each lens
-and aperture,
+``build_scene`` turns an ``OpticalState`` into a list of ``SceneObject``: one for each lens,
+aperture and mount,
 one for each field's rays, the source and image planes, and the optical axis. Each object is
 nothing but triangle meshes and polylines with a colour, so a viewer only has to draw those
 and knows no optics. It has no Qt code.
@@ -32,9 +32,10 @@ viewer (``raycrafter/report/assets/viewer3d.js``) reads::
         ],
     }
 
-``kind`` is "lens", "aperture", "detector", "rays", "plane" or "axis"; ``opacity`` is that of the meshes (lines are
-drawn solid); a face is three vertex numbers, counted from 0 within its mesh. Change
-SCENE_VERSION if this layout changes in a way an older viewer cannot read.
+``kind`` is "lens", "aperture", "mount", "detector", "rays", "plane" or "axis"; ``opacity``
+is that of the meshes (lines are drawn solid); a face is three vertex numbers, counted from 0
+within its mesh. Change SCENE_VERSION if this layout changes in a way an older viewer cannot
+read.
 """
 
 from __future__ import annotations
@@ -46,6 +47,7 @@ import numpy as np
 from raycrafter import palette
 from raycrafter.core.analysis import RayPaths, trace_fast, trace_ray_bundles
 from raycrafter.core.field_colours import field_colours
+from raycrafter.core.mount_state import Mount, MountShape, mount_front_z, wall_sections
 from raycrafter.core.plot_geometry import (
     aperture_blade_mm,
     aperture_radius_mm,
@@ -71,6 +73,7 @@ PLANE = "plane"
 AXIS = "axis"
 APERTURE = "aperture"
 DETECTOR = "detector"
+MOUNT = "mount"
 
 AROUND_STEPS = 64  # a circle about the axis is drawn as this many straight pieces
 RADIAL_STEPS = 12  # rings of triangles from the middle of a lens surface to its rim
@@ -79,6 +82,7 @@ LENS_OPACITY = 0.18  # surfaces overlap on screen, so a lens looks several times
 PLANE_OPACITY = 0.12
 APERTURE_OPACITY = 0.35
 DETECTOR_OPACITY = 0.5
+MOUNT_OPACITY = 0.16  # a mount surrounds lenses and rays, so it is faint
 MINIMUM_PLANE_RADIUS_MM = 12.7  # the source and image planes are at least this big
 DECIMALS = 3  # coordinates in the data format are rounded to 1 um
 
@@ -119,7 +123,7 @@ class SceneObject:
     name : str
         E.g. a part number, "Field 0" or "image".
     kind : str
-        LENS, APERTURE, DETECTOR, RAYS, PLANE or AXIS.
+        LENS, APERTURE, MOUNT, DETECTOR, RAYS, PLANE or AXIS.
     colour : str
         Hex colour of its meshes and lines.
     opacity : float
@@ -277,6 +281,60 @@ def aperture_object(aperture: PlacedAperture, open_diameter_mm: float) -> SceneO
     )
 
 
+def mount_object(mount: Mount, front_z: float) -> SceneObject:
+    """A mount's simple shape: for each stretch of one opening, the wall between that opening
+    and the round or square outside. A STEP file's own shape is not drawn."""
+    angles = np.linspace(0.0, 2.0 * np.pi, AROUND_STEPS, endpoint=False)
+    outer = np.full(angles.size, 0.5 * mount.outer_size_mm)
+    if mount.shape == MountShape.SQUARE:
+        # The distance to the side of the square in each direction.
+        outer /= np.maximum(np.abs(np.cos(angles)), np.abs(np.sin(angles)))
+
+    def loop(radii: np.ndarray, z_mm: float) -> np.ndarray:
+        return np.column_stack(
+            [radii * np.cos(angles), radii * np.sin(angles), np.full(angles.size, z_mm)]
+        )
+
+    meshes = []
+    lines = []
+    for section in wall_sections(mount):
+        inner = np.full(angles.size, 0.5 * section.inner_diameter_mm)
+        start, end = front_z + section.start_mm, front_z + section.end_mm
+        # Round the cross-section of the wall: front face, outside, back face, opening.
+        corners = [(inner, start), (outer, start), (outer, end), (inner, end), (inner, start)]
+        meshes += [
+            _band(loop(*first), loop(*second)) for first, second in zip(corners, corners[1:])
+        ]
+        for z_mm in (start, end):
+            rim = loop(outer, z_mm)
+            lines.append(np.vstack([rim, rim[:1]]))
+    for bore in mount.bores:
+        if bore.length_mm == 0:
+            lines.append(circle(0.5 * bore.diameter_mm, front_z + bore.offset_mm))
+    return SceneObject(
+        name=mount.name,
+        kind=MOUNT,
+        colour=palette.MOUNT,
+        opacity=MOUNT_OPACITY,
+        meshes=(join_meshes(meshes),),
+        lines=tuple(lines),
+    )
+
+
+def _band(first: np.ndarray, second: np.ndarray) -> Mesh:
+    """The surface between two closed loops with the same number of points."""
+    count = len(first)
+    here = np.arange(count)
+    next_around = np.roll(here, -1)
+    faces = np.concatenate(
+        [
+            np.column_stack([here, next_around, next_around + count]),
+            np.column_stack([here, next_around + count, here + count]),
+        ]
+    )
+    return Mesh(np.vstack([first, second]), faces)
+
+
 def ray_lines(paths: RayPaths) -> tuple[np.ndarray, ...]:
     """Each ray of one field as a polyline, ending where the ray is blocked."""
     lines = []
@@ -340,6 +398,8 @@ def build_scene(state: OpticalState) -> Scene:
         else lens_object(element)
         for index, element in enumerate(state.elements)
     ]
+
+    objects += [mount_object(mount, mount_front_z(mount, state.elements)) for mount in state.mounts]
 
     colours = field_colours(state)
     image_reach_mm = 0.0  # how far from the axis the rays meet the image plane

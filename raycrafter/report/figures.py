@@ -40,6 +40,7 @@ from raycrafter.core.field_sweep import (
 )
 from raycrafter.core.fields import chief_ray_angle_deg
 from raycrafter.core.focal_rays import FocalRaysResult, compute_focal_rays, focus_groups
+from raycrafter.core.mount_state import Mount, mount_front_z
 from raycrafter.core.overlays import Annotations, compute_annotations
 from raycrafter.core.plot_geometry import (
     MAPPING_NAMES,
@@ -59,6 +60,7 @@ from raycrafter.core.plot_geometry import (
     largest_magnitude,
     length_line_heights_mm,
     lens_surface_arcs,
+    mount_outline,
     overlay_plane_labels,
     principal_plane_half_height_mm,
     ray_fan_limit_um,
@@ -188,6 +190,9 @@ def draw_ray_diagram(
     if annotations is not None:
         draw_annotations(axes, state, annotations, y_range)
 
+    for mount in state.mounts:
+        draw_mount(axes, mount, mount_front_z(mount, state.elements))
+
     # Lenses: a filled glass body between the first and last surface, every surface outlined.
     for element_index, lens in enumerate(state.elements):
         if isinstance(lens, PlacedAperture):
@@ -257,6 +262,26 @@ def draw_ray_diagram(
         bbox={"boxstyle": "round,pad=0.3", "facecolor": palette.IMAGE, "edgecolor": "none"},
     )
     return figure
+
+
+def draw_mount(axes, mount: Mount, front_z: float) -> None:
+    """A mount on a side view: its walls above and below the axis, and its thin rings."""
+    walls, rings = mount_outline(mount, front_z)
+    for start, end, inner, outer in walls:
+        for low, high in ((inner, outer), (-outer, -inner)):
+            axes.fill_between(
+                [start, end],
+                low,
+                high,
+                facecolor=palette.MOUNT,
+                edgecolor=palette.MOUNT,
+                alpha=0.35,
+                linewidth=1.0,
+                zorder=1.5,
+            )
+    for z_mm, inner, outer in rings:
+        for low, high in ((inner, outer), (-outer, -inner)):
+            axes.plot([z_mm, z_mm], [low, high], color=palette.MOUNT, linewidth=2.0, zorder=1.5)
 
 
 def draw_annotations(
