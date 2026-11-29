@@ -59,6 +59,7 @@ READ_ONLY_TOOL_NAMES = [
     "get_through_focus",
     "get_field_curvature",
     "get_distortion",
+    "get_focal_rays",
     "get_footprint",
     "get_rms_vs_field",
     "get_back_aperture",

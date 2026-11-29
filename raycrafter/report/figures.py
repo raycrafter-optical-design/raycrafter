@@ -39,6 +39,7 @@ from raycrafter.core.field_sweep import (
     compute_rms_vs_field,
 )
 from raycrafter.core.fields import chief_ray_angle_deg
+from raycrafter.core.focal_rays import FocalRaysResult, compute_focal_rays, focus_groups
 from raycrafter.core.plot_geometry import (
     MAPPING_NAMES,
     aperture_blade_mm,
@@ -51,11 +52,13 @@ from raycrafter.core.plot_geometry import (
     distortion_current_value,
     distortion_limit_percent,
     distortion_title,
+    focus_entry_labels,
     footprint_view_half_width_mm,
     grid_polylines,
     largest_magnitude,
     lens_surface_arcs,
     ray_fan_limit_um,
+    ray_line_segments,
     ray_polylines,
     spot_view_half_width_um,
 )
@@ -70,6 +73,8 @@ WIDE_FIGURE_SIZE = (6.6, 3.9)  # the two plots in the bottom row
 SQUARE_MARGINS = dict(left=0.17, right=0.97, top=0.97, bottom=0.14)
 WIDE_MARGINS = dict(left=0.11, right=0.98, top=0.97, bottom=0.16)
 GRID_MARGINS = dict(left=0.17, right=0.97, top=0.92, bottom=0.14)  # room for a title
+FOCUS_FIGURE_SIZE = (13.4, 3.9)  # inches: the full width of the page
+FOCUS_MARGINS = dict(left=0.06, right=0.99, top=0.92, bottom=0.15)
 LEGEND_ABOVE_MARGINS = dict(left=0.11, right=0.98, top=0.84, bottom=0.16)
 
 _figure_counter = 0  # gives each SVG its own id prefix, so inline SVGs on one page cannot clash
@@ -635,6 +640,41 @@ def draw_pupil_walk(result: BackApertureResult) -> Figure:
     return figure
 
 
+def draw_focal_rays(result: FocalRaysResult, label: str) -> Figure:
+    """The rays near the image plane (green) for every wavelength, each in its colour, with
+    its best focus as a pale line. ``label`` names the field."""
+    figure, axes = new_axes(
+        FOCUS_FIGURE_SIZE, FOCUS_MARGINS, "distance from image plane (mm)", "height (um)"
+    )
+    if result.unavailable_reason:
+        axes.set_title(result.unavailable_reason, fontsize=10, color=palette.TEXT)
+        return figure
+    axes.set_title(label, fontsize=10, color=palette.TEXT)
+    axes.axvline(0, color=palette.IMAGE, linewidth=2)
+    colours = palette.curve_colours([each.wavelength_nm for each in result.wavelengths])
+    for rays, colour in zip(result.wavelengths, colours):
+        if np.isfinite(rays.best_focus_mm):
+            axes.axvline(rays.best_focus_mm, color=colour, linewidth=5, alpha=0.3)
+        z, y = ray_line_segments(result.z_range_mm, rays)
+        axes.plot(z, y, color=colour, linewidth=0.9, label=f"{rays.wavelength_nm:g} nm")
+    axes.set_xlim(*result.z_range_mm)
+    axes.legend(frameon=False, fontsize=9, labelcolor=palette.TEXT, loc="upper left")
+    return figure
+
+
+def _focus_label(state: OpticalState, result: FocalRaysResult) -> str:
+    """What the rays through focus show: the label of the traced field's entry."""
+    groups = focus_groups(state)
+    labels = focus_entry_labels(state, groups)
+    return next(label for group, label in zip(groups, labels) if result.field_index in group)
+
+
+def draw_selected_focal_rays(state: OpticalState) -> Figure:
+    """Compute and draw the rays through focus of the selected field."""
+    result = compute_focal_rays(state)
+    return draw_focal_rays(result, _focus_label(state, result))
+
+
 # The plots that can be asked for by name (by scripts and AI agents), as in the GUI's panels.
 PLOT_KINDS = (
     "ray_diagram",
@@ -650,6 +690,7 @@ PLOT_KINDS = (
     "rms_vs_field",
     "back_aperture",
     "pupil_walk",
+    "focal_rays",
 )
 
 
@@ -695,6 +736,8 @@ def draw_named_plot(state: OpticalState, kind: str) -> Figure:
         return draw_footprint(state, compute_footprint(state))
     if kind == "rms_vs_field":
         return draw_rms_vs_field(compute_rms_vs_field(state))
+    if kind == "focal_rays":
+        return draw_selected_focal_rays(state)
     if kind == "back_aperture":
         return draw_back_aperture(state, compute_back_aperture(state))
     if kind == "pupil_walk":

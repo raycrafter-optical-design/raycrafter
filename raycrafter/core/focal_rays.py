@@ -1,0 +1,182 @@
+"""Rays through focus: a close-up, in the y-z plane, of the rays near the image plane, for
+every wavelength of the design at once (#82).
+
+One field (a beam's shape, or an object point) is traced at every wavelength any field of the
+design has, whether or not a field has that combination. A meridional fan of rays shows the
+aberrations; after the last surface the rays are straight lines, so they are extended from
+the image plane to either side of it (never back past the last lens). Heights are measured
+from where one chief ray, that at the selected field's wavelength, meets the image plane, so
+lateral colour shows as a difference in height.
+
+Each wavelength's **best focus** is where the RMS spot radius of the whole beam is smallest,
+as for autofocus. Off axis it need not be where the drawn fan crosses (e.g. with
+astigmatism). A wavelength has none if its light is blocked, its focus is virtual (in front
+of the back of the last lens) or its output is collimated.
+
+It has no Qt code.
+"""
+
+from __future__ import annotations
+
+from dataclasses import asdict, dataclass, replace
+
+import numpy as np
+
+from raycrafter.core.analysis import SPOT_RINGS, spot_from_rays, transmitted
+from raycrafter.core.optic_builder import build_optic
+from raycrafter.core.ray_launch import join_rays, launch_fields, pupil_points, trace_rays
+from raycrafter.core.state import AnyField, OpticalState
+
+FAN_RAYS = 15  # across the beam, for each wavelength; odd, so one is the central ray
+DEPTHS_OF_FOCUS_SHOWN = 3.0  # the view reaches this many depths of focus beyond the foci
+SMALLEST_MARGIN_MM = 0.01
+LARGEST_MARGIN_MM = 100.0
+FURTHEST_FOCUS_MM = 2000.0  # a focus further than this from the image plane is none
+COLLIMATED_NA = 1e-4  # a cone narrower than this has no focus worth showing
+
+
+@dataclass
+class WavelengthRays:
+    """One wavelength's fan: straight lines from one end of the view to the other."""
+
+    wavelength_nm: float
+    start_y_um: np.ndarray  # each ray's height at the start of ``FocalRaysResult.z_range_mm``
+    end_y_um: np.ndarray  # and at its end; only rays that reach the image plane are given
+    best_focus_mm: float  # from the image plane, positive beyond it; NaN if there is none
+
+
+@dataclass
+class FocalRaysResult:
+    """The rays near the image plane for one field at every wavelength of the design.
+
+    With nothing to show, ``wavelengths`` is empty and ``unavailable_reason`` says why.
+    """
+
+    field_index: int  # the field that was traced
+    z_range_mm: tuple[float, float]  # of the view, from the image plane
+    wavelengths: list[WavelengthRays]  # shortest first
+    unavailable_reason: str = ""
+
+
+def focus_groups(state: OpticalState) -> list[tuple[int, ...]]:
+    """The fields' numbers, grouped so that fields differing only in wavelength or colour are
+    together, in the order the groups first appear."""
+    groups: dict[tuple, list[int]] = {}
+    for index, light in enumerate(state.fields):
+        shape = asdict(light)
+        del shape["wavelength_nm"], shape["colour"]
+        groups.setdefault(tuple(shape.items()), []).append(index)
+    return [tuple(group) for group in groups.values()]
+
+
+def compute_focal_rays(state: OpticalState, field_index: int | None = None) -> FocalRaysResult:
+    """Trace one field at every wavelength of the design, for a close-up of its focus.
+
+    Parameters
+    ----------
+    state : OpticalState
+        The bench.
+    field_index : int, optional
+        The field whose beam or object point is traced; the selected one if left out. The
+        heights are measured from its chief ray at the selected field's wavelength.
+
+    Raises
+    ------
+    IndexError
+        If there is no such field.
+    """
+    if field_index is None:
+        field_index = state.selected_field_index
+    if not 0 <= field_index < len(state.fields):
+        raise IndexError(f"There is no field {field_index}")
+    if not state.lenses:
+        return _nothing(field_index, "No lens on the bench")
+
+    wavelengths = sorted({light.wavelength_nm for light in state.fields})
+    traced: list[AnyField] = [
+        replace(state.fields[field_index], wavelength_nm=wavelength) for wavelength in wavelengths
+    ]
+    optic = build_optic(state)
+    fan_x, fan_y = pupil_points("line_y", FAN_RAYS)
+    spot_x, spot_y = pupil_points("hexapolar", SPOT_RINGS)
+    # Each wavelength's rays: its fan's, then its spot's.
+    pupil_x, pupil_y = np.concatenate([fan_x, spot_x]), np.concatenate([fan_y, spot_y])
+    rays = trace_rays(optic, join_rays(launch_fields(state, traced, optic, pupil_x, pupil_y)))
+    through = transmitted(rays)
+    y = np.asarray(rays.y, dtype=float)
+    slope_y = np.asarray(rays.M, dtype=float) / np.asarray(rays.N, dtype=float)
+
+    foci, depths = [], []
+    for number, wavelength in enumerate(wavelengths):
+        first = number * pupil_x.size
+        spot_rays = slice(first + FAN_RAYS, first + pupil_x.size)
+        spot = spot_from_rays(rays, wavelength * 1e-3, spot_rays)
+        focus = float("nan")
+        if spot.position_x.size >= 3 and spot.numerical_aperture > COLLIMATED_NA:
+            focus = _best_focus_offset(
+                (spot.position_x, spot.position_y), (spot.slope_x, spot.slope_y)
+            )
+        behind_lens = state.image_z + focus > state.last_back_z()
+        if not (behind_lens and abs(focus) <= FURTHEST_FOCUS_MM):
+            focus = float("nan")  # virtual, or too far off to be one
+        else:
+            depths.append(wavelength * 1e-6 / spot.numerical_aperture**2)
+        foci.append(focus)
+
+    if not through.any():
+        return _nothing(field_index, "No light reaches the image plane")
+    real_foci = [focus for focus in foci if np.isfinite(focus)]
+    if not real_foci:
+        return _nothing(field_index, "No real focus: it is virtual, or the output is collimated")
+
+    margin = np.clip(DEPTHS_OF_FOCUS_SHOWN * max(depths), SMALLEST_MARGIN_MM, LARGEST_MARGIN_MM)
+    start = max(min(0.0, *real_foci) - margin, state.last_back_z() - state.image_z)
+    end = max(0.0, *real_foci) + margin
+    centre_mm = _chief_height_mm(state, wavelengths, y, through, pupil_x.size)
+
+    result = []
+    for number, wavelength in enumerate(wavelengths):
+        fan = slice(number * pupil_x.size, number * pupil_x.size + FAN_RAYS)
+        arrived = through[fan]
+        height, slope = y[fan][arrived] - centre_mm, slope_y[fan][arrived]
+        result.append(
+            WavelengthRays(
+                wavelength_nm=wavelength,
+                start_y_um=(height + slope * start) * 1000.0,
+                end_y_um=(height + slope * end) * 1000.0,
+                best_focus_mm=foci[number],
+            )
+        )
+    return FocalRaysResult(field_index, (float(start), float(end)), result)
+
+
+def _nothing(field_index: int, reason: str) -> FocalRaysResult:
+    """A result with nothing in it but the reason why."""
+    return FocalRaysResult(field_index, (0.0, 0.0), [], reason)
+
+
+def _best_focus_offset(positions: tuple, slopes: tuple) -> float:
+    """The offset t along z that minimises the RMS radius of straight rays at
+    position + slope t, from setting its derivative to zero:
+    t = -(cov(x, x') + cov(y, y')) / (var(x') + var(y'))."""
+    covariance = sum(
+        np.mean((position - position.mean()) * (slope - slope.mean()))
+        for position, slope in zip(positions, slopes)
+    )
+    variance = sum(np.var(slope) for slope in slopes)
+    return float(-covariance / variance) if variance > 0.0 else float("nan")
+
+
+def _chief_height_mm(
+    state: OpticalState,
+    wavelengths: list[float],
+    y: np.ndarray,
+    through: np.ndarray,
+    rays_per_wavelength: int,
+) -> float:
+    """The height heights are measured from: the central ray of the fan at the selected
+    field's wavelength, where it meets the image plane. If it is blocked, the mean height
+    of the light that gets there."""
+    number = wavelengths.index(state.selected_field.wavelength_nm)
+    chief = number * rays_per_wavelength + FAN_RAYS // 2
+    return float(y[chief]) if through[chief] else float(y[through].mean())

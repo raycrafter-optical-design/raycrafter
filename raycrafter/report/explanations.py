@@ -133,6 +133,22 @@ EXPLANATIONS = {
             "plane (or about the aperture stop while the fields fill it).",
         ],
     ),
+    "focal_rays": (
+        "Rays at focus",
+        [
+            "A close-up side view of the rays crossing near the image plane (the green line), for "
+            "every wavelength of the design, each in its colour. The horizontal axis is the distance "
+            "from the image plane, the vertical axis the height, on its own, much finer, scale. "
+            "Heights are measured from one central ray, so a colour that lands higher than another "
+            "shows <i>lateral colour</i>.",
+            "Each <b>pale line</b> is the best focus of its wavelength: where the whole beam's spot "
+            "is smallest. Lines apart are <i>axial colour</i>. Rays from the rim crossing short of "
+            "those from the middle are <i>spherical aberration</i>; a lopsided bundle off axis is "
+            "<i>coma</i>.",
+            "Only the rays in the plane of the side view are drawn. Off axis the best focus, which "
+            "uses the whole beam, need not be where these cross (e.g. with astigmatism).",
+        ],
+    ),
     "grid_distortion": (
         "Grid distortion",
         [

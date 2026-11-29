@@ -1,9 +1,9 @@
 # analyses: what is computed from a traced design
 
 ## Scope
-`c.analysis` `c.distortion` `c.field_sweep` `c.collimation`.
+`c.analysis` `c.distortion` `c.field_sweep` `c.collimation` `c.focal_rays`.
 Tests: unit `test_physics` `test_fast_trace` `test_distortion` `test_field_sweep`
-`test_back_aperture` `test_collimation`; gui
+`test_back_aperture` `test_collimation` `test_focal_rays`; gui
 `test_report_3d` (distortion tab). A new analysis needs a check against a known value (CLAUDE.md).
 
 ## Map
@@ -30,6 +30,9 @@ Tests: unit `test_physics` `test_fast_trace` `test_distortion` `test_field_sweep
 - `c.collimation`: `compute_collimation` -> `CollimationResult` for the selected fld: RMS
   divergence after the last lens (as `c.gap_optimisation`'s merit), diffraction angle, output
   and input diameter across the beam, angular magnification; `is_collimated` below 1 mrad (#39).
+- `c.focal_rays`: `compute_focal_rays` -> `FocalRaysResult`: one fld's meridional fan at every
+  wavelength of the design near the IP, as straight lines, with each best focus (closed form,
+  whole beam); `focus_groups` = flds alike but for wavelength and colour (#82).
 
 ## Selected fld vs all flds
 Spot, SV and detector: every fld. Through-focus, MTF, ray fan, field curvature, f-number,
@@ -99,3 +102,7 @@ adds coma shift and lateral colour.
 D: the footprint scans the chief ray over x and y angles with `ray_launch.TiltedBeam`, never stored
 in a design. Fields still tilt in y only; no new field property or file format. Rob's choice.
 W: gives the 2D field of view without touching state, files, field editor or ZMX.
+
+### 261129 Rays through focus are a bottom tab (#82)
+D: "Focus rays" tab beside spot and through-focus, slow path, zoomable. Rob chose a tab over
+turning the side view into the close-up, or a separate window.

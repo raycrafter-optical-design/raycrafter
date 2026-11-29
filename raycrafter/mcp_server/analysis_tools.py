@@ -122,3 +122,32 @@ class AnalysisTools:
             "blocked_grid_points": result.blocked_point_count,
             "note": result.unavailable_reason or "null means the light of that point was blocked.",
         }
+
+    def get_focal_rays(self) -> dict:
+        """The selected field near the image plane, at every wavelength of the design: each
+        wavelength's best focus (mm from the image plane, positive beyond it) and the heights
+        (um) its fan of rays spans there and at the image plane. get_plot("focal_rays") draws
+        them."""
+        result = self.model.compute_focal_rays()
+        start, end = result.z_range_mm
+        wavelengths = []
+        for rays in result.wavelengths:
+            spans = {}
+            for name, offset in (("image_plane", 0.0), ("best_focus", rays.best_focus_mm)):
+                share = (offset - start) / (end - start)
+                heights = rays.start_y_um + share * (rays.end_y_um - rays.start_y_um)
+                lit = np.isfinite(heights).all() and heights.size > 0
+                ends = (heights.min(), heights.max()) if lit else (np.nan, np.nan)
+                spans[f"fan_y_range_at_{name}_um"] = [json_number(value, 3) for value in ends]
+            wavelengths.append(
+                {
+                    "wavelength_nm": rays.wavelength_nm,
+                    "best_focus_mm": json_number(rays.best_focus_mm),
+                    **spans,
+                }
+            )
+        return {
+            "field_index": result.field_index,
+            "wavelengths": wavelengths,
+            "note": result.unavailable_reason or "null means there is no real focus.",
+        }

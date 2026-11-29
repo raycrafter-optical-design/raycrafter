@@ -340,6 +340,16 @@ def build_report_html(model: OpticalModel) -> str:
         ),
     ]
 
+    cards.append(
+        card_html(
+            "focal_rays",
+            "Rays at focus",
+            "The selected field near the image plane, at every wavelength of the design",
+            figures.figure_to_inline_svg(figures.draw_selected_focal_rays(state)),
+            "span-6",
+        )
+    )
+
     if back_aperture_index(state) is not None:
         back_aperture = model.compute_back_aperture()
         inside = " &middot; ".join(

@@ -5,18 +5,17 @@
 Tests: unit `test_scaled_slider` `test_compile_notice` `test_view_3d` `test_gui_conventions`; all of
 `tests/test_integration/gui/` (fixtures in its `conftest.py`, shared helpers `helpers.py`, one
 file per area: placing, gaps, assemblies, fields, lens_browser, side_view, files, undo,
-report_3d, window, apertures, detector, drop_downs, stop, key_planes, sweeps). A new GUI test goes in its area's file.
+report_3d, window, apertures, detector, drop_downs, stop, key_planes, sweeps, focal_rays). A new GUI test goes in its area's file.
 
 ## Layout of the window (MW)
 - Left: `ToolPalette` (`g.tool_palette`; `Tool` enum). Top: `ContextBar` (`g.context_bar`;
   per-tool pages + "Lock focus"; on macOS drawn in the title bar).
-- Top 2/5: SV. Bottom 3/5: three tab widgets: spot/through-focus/detector, MTF/ray
+- Top 2/5: SV. Bottom 3/5: three tab widgets: spot/through-focus/focus rays/detector, MTF/ray
   fan/footprint/RMS against field, and `MW.bottom_right` (a stack: field
   curvature/distortion/back aperture tabs, or the active tool's panel:
   `LensBrowser` or `FieldEditor`; switched by `MW.show_in_bottom_right`).
-- Status bar: readouts (`MW.update_readouts`): image plane, then the image's
-  (`MW.image_readouts`) or, while the output is collimated, the output's
-  (`collimation_status_texts`), with a tooltip. SV bottom-right: trace and draw times in ms.
+- Status bar: `StatusReadouts` (`g.status_readouts`): image plane, then the image's or, while
+  the output is collimated, the output's (`collimation_status_texts`), with a tooltip. SV bottom-right: trace and draw times in ms.
 - MW delegates menus and tools to helper objects that "carry out X on the window's model":
   `ToolActions`, `FileActions`, `GapOptimiser`, `LensReplacer`, `ReportActions`, `AgentLink`.
 
@@ -42,6 +41,9 @@ report_3d, window, apertures, detector, drop_downs, stop, key_planes, sweeps). A
 - `role_markers`: the SV's "stop" and "back aperture" tags (`RoleMarkers`). Both roles are
   chosen from the element menu (`MW.set_stop`, `MW.set_back_aperture`); the "Fields fill the
   stop" box and greyed sliders are in `field_editor` (`show_stop`).
+- `focal_rays_panel`: the "Focus rays" tab (`FocalRaysPanel`): entry drop-down (selects the
+  fld through `MW.select_field`), zoomable plot (`style_plot(zoomable=True)`).
+  `status_readouts`: the status bar's line (`StatusReadouts.show_trace`).
 - `element_menu`: the context menu of an element (`build_element_menu`).
 - `sweep_panels`: `FootprintPanel`, `RmsVsFieldPanel`, `BackAperturePanel`; each `refresh`es
   itself from OM.

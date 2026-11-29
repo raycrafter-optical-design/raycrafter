@@ -254,16 +254,19 @@ class WheelIgnorer(QObject):
         return event.type() == QEvent.Type.Wheel
 
 
-def style_plot(widget: pg.PlotWidget, x_label: str = "", y_label: str = "") -> None:
+def style_plot(
+    widget: pg.PlotWidget, x_label: str = "", y_label: str = "", zoomable: bool = False
+) -> None:
     """Give a plot widget the shared look: no mouse interaction, light grid, labelled axes.
 
-    The wheel is also switched off, so a trackpad swipe cannot move the plot.
+    The wheel is also switched off, so a trackpad swipe cannot move the plot. A ``zoomable``
+    plot keeps both: the wheel zooms it and dragging pans it.
     """
     widget.setStyleSheet(
         f"QGraphicsView {{ border: 1px solid {palette.CANVAS_BORDER}; border-radius: 4px; }}"
     )
     plot = widget.getPlotItem()
-    plot.setMouseEnabled(False, False)
+    plot.setMouseEnabled(zoomable, zoomable)
     plot.hideButtons()
     plot.setMenuEnabled(False)
     plot.layout.setContentsMargins(0, 0, 0, PLOT_BOTTOM_GAP_PX)  # lifts the x label off the border
@@ -272,7 +275,8 @@ def style_plot(widget: pg.PlotWidget, x_label: str = "", y_label: str = "") -> N
     plot.setLabel("left", y_label)
     # Wheel events are sent to the viewport, so the filter goes there. It is parented to the
     # viewport so that it lives as long as the plot does.
-    widget.viewport().installEventFilter(WheelIgnorer(widget.viewport()))
+    if not zoomable:
+        widget.viewport().installEventFilter(WheelIgnorer(widget.viewport()))
 
 
 def scaled_font(font, scale: float):

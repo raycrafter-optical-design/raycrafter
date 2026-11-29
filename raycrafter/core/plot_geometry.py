@@ -14,6 +14,7 @@ from raycrafter.core.collimation import CollimationResult
 from raycrafter.core.distortion import DistortionResult
 from raycrafter.core.field_sweep import BackApertureResult, FootprintResult
 from raycrafter.core.fields import chief_ray_angle_deg, field_height_mm
+from raycrafter.core.focal_rays import WavelengthRays
 from raycrafter.core.prescription import surface_sag
 from raycrafter.core.state import (
     AXIS_START_Z,
@@ -418,6 +419,47 @@ def distortion_title(result: DistortionResult) -> str:
     if result.blocked_point_count:
         title += " (some points blocked)"
     return title
+
+
+def focus_entry_labels(state: OpticalState, groups: list[tuple[int, ...]]) -> list[str]:
+    """A label for each of ``focal_rays.focus_groups``: where its fields are, e.g.
+    "+2.0 deg", and where entries share that, what tells them apart."""
+    lights = [state.fields[group[0]] for group in groups]
+    labels = [field_position_text(light) for light in lights]
+    details = (
+        ("diameter_mm", "Ø{:g} mm"),
+        ("vergence_dioptres", "{:+g} D"),
+        ("offset_mm", "offset {:+g} mm"),
+        ("numerical_aperture", "NA {:g}"),
+    )
+    for position in set(labels):
+        alike = [number for number, label in enumerate(labels) if label == position]
+        if len(alike) < 2:
+            continue
+        for name, pattern in details:
+            values = [getattr(lights[number], name, None) for number in alike]
+            if len(set(values)) > 1:
+                for number, value in zip(alike, values):
+                    labels[number] += f", {pattern.format(value)}"
+    # Whatever still reads alike (angles that round to the same) is told apart by number.
+    return [
+        f"{label} (field {group[0]})" if labels.count(label) > 1 else label
+        for label, group in zip(labels, groups)
+    ]
+
+
+def ray_line_segments(
+    z_range_mm: tuple[float, float], rays: WavelengthRays
+) -> tuple[np.ndarray, np.ndarray]:
+    """The z and y of one wavelength's fan through focus as one line, broken by NaN between
+    the rays."""
+    count = rays.start_y_um.size
+    gaps = np.full(count, np.nan)
+    z = np.column_stack(
+        [np.full(count, z_range_mm[0]), np.full(count, z_range_mm[1]), gaps]
+    ).ravel()
+    y = np.column_stack([rays.start_y_um, rays.end_y_um, gaps]).ravel()
+    return z, y
 
 
 def distortion_limit_percent(result: DistortionResult) -> float:

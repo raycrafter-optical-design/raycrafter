@@ -80,7 +80,6 @@ from PyQt6.QtWidgets import (
     QGraphicsOpacityEffect,
     QHBoxLayout,
     QInputDialog,
-    QLabel,
     QMainWindow,
     QMenu,
     QMessageBox,
@@ -91,22 +90,15 @@ from PyQt6.QtWidgets import (
 )
 
 from raycrafter import palette
-from raycrafter.core.analysis import DetectorLight, FastTrace, airy_radius
-from raycrafter.core.collimation import CollimationResult
+from raycrafter.core.analysis import DetectorLight
 from raycrafter.core.detector import DETECTOR_RAYS, DRAG_DETECTOR_RAYS
 from raycrafter.core.field_colours import field_colours
 from raycrafter.core.fields import chief_ray_angle_deg
 from raycrafter.core.gaps import MIN_IMAGE_GAP_MM, SOURCE_GAP_INDEX
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.plot_geometry import (
-    collimation_status_texts,
     distortion_current_value,
-    f_number_text,
     field_position_text,
-    image_point_text,
-    magnification_text,
-    rms_radius_text,
-    stop_warnings,
 )
 from raycrafter.core.state import AnyElement
 from raycrafter.gui.about_dialog import DOCS_URL, AboutDialog
@@ -125,11 +117,13 @@ from raycrafter.gui.detector_panel import DetectorPanel
 from raycrafter.gui.element_menu import build_element_menu
 from raycrafter.gui.field_editor import FieldEditor
 from raycrafter.gui.file_actions import FileActions
+from raycrafter.gui.focal_rays_panel import FocalRaysPanel
 from raycrafter.gui.gap_optimiser import GapOptimiser
 from raycrafter.gui.lens_browser import LensBrowser
 from raycrafter.gui.lens_replacement import LensReplacer
 from raycrafter.gui.report_actions import ReportActions
 from raycrafter.gui.side_view import SideView
+from raycrafter.gui.status_readouts import StatusReadouts
 from raycrafter.gui.style import style_sheet
 from raycrafter.gui.sweep_panels import BackAperturePanel, FootprintPanel, RmsVsFieldPanel
 from raycrafter.gui.tool_actions import ToolActions
@@ -143,12 +137,6 @@ if TYPE_CHECKING:
 # looks the same but is not recognised, so the menu holds only RayCrafter's own items.
 EDIT_MENU_TITLE = "Edit\u200b" if sys.platform == "darwin" else "Edit"
 SLOW_PLOT_DELAY_MS = 120  # the slower plots wait this long after the last change
-COLLIMATED_TOOLTIP = (
-    "The output is collimated (below 1 mrad), so spots and other image-plane plots say "
-    "little.\nShown for the selected field after the last lens: RMS divergence, with the "
-    "diffraction angle as the limit;\nbeam diameter (output over input); angular "
-    "magnification."
-)
 STALE_PLOT_OPACITY = 0.4  # the slower plots are this faded while a drag makes them out of date
 STATUS_MESSAGE_MS = 5000
 STATUS_EDGE_GAP_PX = 5  # room between the status text and the window's edge
@@ -174,9 +162,6 @@ class MainWindow(QMainWindow):
         self.model = model if model is not None else OpticalModel()
         self.bench_viewer: BenchViewer | None = None  # made on first use, then kept
         self.view_3d: View3DWindow | None = None  # made on first use, then kept
-        self.f_number_readout: str | None = None  # last f-number text, kept during a drag
-        self.collimation: CollimationResult | None = None  # likewise
-        self.stop_clipped_by: int | None = None  # likewise: what clips before the stop
         # How the next redraw enters the undo history (see record_undo_step).
         self.undo_merge_key: Hashable | None = None
         self.next_redraw_is_undo_step = True
@@ -220,6 +205,8 @@ class MainWindow(QMainWindow):
         self.side_view = SideView(self.model)
         self.spot_panel = SpotPanel()
         self.through_focus_panel = ThroughFocusPanel()
+        self.focal_rays_panel = FocalRaysPanel()
+        self.focal_rays_panel.field_chosen.connect(self.select_field)
         self.detector_panel = DetectorPanel()
         self.mtf_panel = MtfPanel()
         self.ray_fan_panel = RayFanPanel()
@@ -240,6 +227,7 @@ class MainWindow(QMainWindow):
             self.field_curvature_panel,
             *self.distortion_panel.plots,
             *self.back_aperture_panel.plots,
+            *self.focal_rays_panel.plots,
         )
         for panel in slow_plots:
             fade = QGraphicsOpacityEffect(panel)
@@ -253,6 +241,7 @@ class MainWindow(QMainWindow):
             [
                 ("Spot", self.spot_panel),
                 ("Through-focus", self.through_focus_panel),
+                ("Focus rays", self.focal_rays_panel),
                 ("Detector", self.detector_panel),
             ]
         )
@@ -298,7 +287,7 @@ class MainWindow(QMainWindow):
         layout.addLayout(bottom_row, stretch=3)
         self.setCentralWidget(central)
 
-        self.status_label = QLabel()
+        self.status_label = StatusReadouts()
         self.status_label.setContentsMargins(STATUS_EDGE_GAP_PX, 0, 0, 0)  # clear of the edge
         self.statusBar().addWidget(self.status_label)
 
@@ -404,6 +393,7 @@ class MainWindow(QMainWindow):
 
         # Only the visible tab of each group is computed, so switching tab must trigger a redraw.
         self.spot_tabs.currentChanged.connect(lambda _index: self.update_detector_tab())
+        self.spot_tabs.currentChanged.connect(lambda _index: self.update_focus_tab())
         self.mtf_tabs.currentChanged.connect(lambda _index: self.update_mtf_tab())
         self.field_tabs.currentChanged.connect(lambda _index: self.update_field_tab())
         self.distortion_panel.settings_changed.connect(self.update_field_tab)
@@ -725,8 +715,7 @@ class MainWindow(QMainWindow):
         self.side_view.cancel_placement()
         self.side_view.rebuild_element_graphics()
         self.field_editor.refresh()
-        self.f_number_readout = None
-        self.stop_clipped_by = None
+        self.status_label.forget()
         self.request_update()
 
     def open_documentation(self) -> None:
@@ -833,7 +822,7 @@ class MainWindow(QMainWindow):
             self.tools.show_detector_settings()
         draw_ms = (time.perf_counter() - start) * 1000
 
-        self.update_readouts(fast_trace)
+        self.status_label.show_trace(self.model, fast_trace, self.is_dragging())
         self.side_view.set_timings(trace_ms, draw_ms)
 
         if self.is_dragging():
@@ -868,57 +857,6 @@ class MainWindow(QMainWindow):
         """Bring the Detector tab to the front."""
         self.spot_tabs.setCurrentWidget(self.detector_panel)
 
-    def update_readouts(self, fast_trace: FastTrace) -> None:
-        """Status bar: the image plane, then the readouts of the image there or, while the
-        output is collimated and those mean little, of the output; then any stop warnings."""
-        state = self.model.state
-        # Measuring the output takes extra traces, as the f-number does: during a drag the
-        # last values stay on show.
-        if not self.is_dragging():
-            self.collimation = self.model.compute_collimation()
-            self.stop_clipped_by = self.model.stop_clipped_by()
-        elif not fast_trace.stop_values:
-            self.stop_clipped_by = None
-        output = self.collimation
-        collimated = output is not None and output.is_collimated
-
-        readouts = [f"image z={state.image_z:.1f} mm"]
-        if output is not None and output.is_collimated:
-            readouts += collimation_status_texts(output)
-        else:
-            readouts += self.image_readouts(fast_trace)
-        readouts += stop_warnings(state, fast_trace.stop_values, self.stop_clipped_by)
-        self.status_label.setText("   ".join(readouts))
-        self.status_label.setToolTip(COLLIMATED_TOOLTIP if collimated else "")
-
-    def image_readouts(self, fast_trace: FastTrace) -> list[str]:
-        """The readouts of the image: RMS spot radius, first-order properties, Airy radius."""
-        state = self.model.state
-        readouts = [f"RMS={rms_radius_text(fast_trace.spot)}"]
-
-        summary = fast_trace.summary
-        if summary is not None:
-            readouts += [
-                f"EFL={summary.effective_focal_length:.1f} mm",
-                f"BFL={summary.back_focal_length:.1f} mm",
-            ]
-            if summary.magnification is not None:
-                readouts.append(magnification_text(summary.magnification))
-        if state.has_finite_object:
-            # The real image height: where the selected field's chief ray lands.
-            image_x, image_y = fast_trace.chief_ray_image_points[state.selected_field_index]
-            readouts.append(image_point_text(image_x, image_y))
-        # The f-number needs an extra trace: during a drag the last value stays on show.
-        if not self.is_dragging():
-            f_number = self.model.compute_f_number()
-            self.f_number_readout = None if f_number is None else f_number_text(f_number)
-        if self.f_number_readout is not None:
-            readouts.append(self.f_number_readout)
-        airy = airy_radius(fast_trace.spot)
-        if airy is not None:
-            readouts.append(f"Airy radius={airy * 1000:.1f} um")
-        return readouts
-
     def is_dragging(self) -> bool:
         """True while the mouse holds something that changes the design: an element, a plane,
         a slider of the field editor or the aperture slider."""
@@ -940,9 +878,21 @@ class MainWindow(QMainWindow):
         self.side_view.set_rays_settled(True)
         self.reports.design_settled()
         self.refresh_3d_view()
+        self.update_focus_tab()
         self.update_mtf_tab()
         self.update_field_tab()
         self.set_slow_plots_faded(False)
+
+    def update_focus_tab(self) -> None:
+        """Compute the rays through focus, if their tab is showing."""
+        if self.spot_tabs.currentWidget() is self.focal_rays_panel:
+            self.focal_rays_panel.refresh(self.model)
+
+    def select_field(self, field_index: int) -> None:
+        """Make a field the selected one, as the field panel does."""
+        self.model.select_field(field_index)
+        self.field_editor.refresh()
+        self.request_update()
 
     def update_mtf_tab(self) -> None:
         """Compute whichever of the bottom-middle plots is showing (MTF, ray fan, footprint or

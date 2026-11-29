@@ -15,6 +15,7 @@ from matplotlib.figure import Figure
 
 from raycrafter.core import analysis
 from raycrafter.core.distortion import GRID_POINTS, DistortionResult, compute_distortion
+from raycrafter.core.focal_rays import FocalRaysResult, compute_focal_rays
 from raycrafter.report import figures
 
 if TYPE_CHECKING:
@@ -212,6 +213,29 @@ class AnalysisMethods:
         """
         return compute_distortion(self._state(field_index), reference, grid_points, mapping)
 
+    def rays_through_focus(self, field_index: int | None = None) -> FocalRaysResult:
+        """The rays near the image plane for one field (default: selected), at every
+        wavelength of the design.
+
+        The result has ``z_range_mm`` (from the image plane) and, for each wavelength,
+        ``wavelength_nm``, ``start_y_um`` and ``end_y_um`` (each ray's height at the two ends
+        of that range; the rays are straight) and ``best_focus_mm`` (from the image plane;
+        NaN with no real focus). ``unavailable_reason`` says why there is nothing to show.
+
+        Raises
+        ------
+        ValueError
+            If there is no such field.
+
+        Example
+        -------
+        >>> bench = Bench()
+        >>> _ = bench.autofocus()
+        >>> abs(round(bench.rays_through_focus().wavelengths[0].best_focus_mm, 1))
+        0.0
+        """
+        return compute_focal_rays(self._state(field_index))
+
     def plot(self, kind: str, field_index: int | None = None) -> Figure:
         """Draw one analysis as a matplotlib ``Figure``, as the GUI and the report show it.
 
@@ -221,7 +245,7 @@ class AnalysisMethods:
             One of ``"ray_diagram"``, ``"spot_diagram"``, ``"detector"``, ``"through_focus"``,
             ``"mtf"``, ``"ray_fan"``, ``"field_curvature"``, ``"grid_distortion"``,
             ``"distortion"``, ``"footprint"``, ``"rms_vs_field"``, ``"back_aperture"``,
-            ``"pupil_walk"`` (``PLOT_KINDS``).
+            ``"pupil_walk"``, ``"focal_rays"`` (``PLOT_KINDS``).
         field_index : int, optional
             The field for the single-field plots; the selected one if left out.
 
