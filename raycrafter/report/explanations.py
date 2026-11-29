@@ -34,7 +34,7 @@ EXPLANATIONS = {
         "Vignetting and relative illumination",
         [
             "<b>Transmitted</b> is the share of the selected field's light that reaches the image "
-            "plane at each field angle. The thin curves show which lens rim, aperture or mount "
+            "plane at each field angle. The thin curves show which lens rim or aperture "
             "stops the rest.",
             "<b>Relative illumination</b> is how bright the image of an evenly bright scene is "
             "there, compared with on the axis, with the aperture filled. It falls off even with "

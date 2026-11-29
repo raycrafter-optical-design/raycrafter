@@ -54,8 +54,6 @@ PUPIL = "#237a76"  # teal-cyan: the entrance and exit pupils
 CARDINAL = "#58478c"  # violet: focal, principal and nodal points
 LENGTH = "#5a4b39"  # dark grey: dimension lines
 FADED_RAY_ALPHA = 0.25  # the fields' own rays, while the overlays are shown
-MOUNT = "#938674"  # grey: mechanical mounts
-MOUNT_SELECTED = "#574a39"  # darker grey: the mount selected or under the pointer
 DETECTOR = "#2a6e70"  # dark teal: the detector's active area
 DETECTOR_HOVER = "#123d3f"
 SOURCE = "#a2611a"  # brown-orange: the source plane, where the beams are defined
@@ -64,7 +62,7 @@ SAGITTAL = "#c4611f"
 AIRY = "#8f7d65"  # Airy disk, Airy radius and diffraction limit
 TRANSMITTED = "#3f6f96"  # the share of the light transmitted, against field angle
 ILLUMINATION = "#c4611f"  # relative illumination, against field angle
-# Thin curves of the light lost at each rim or mount, in the order the light meets them.
+# Thin curves of the light lost at each rim or aperture, in the order the light meets them.
 LOSS_COLOURS = ["#753a6e", "#2a6e70", "#a2611a", "#a8365a", "#5c4033", "#5a4b39"]
 FAINT = "#d6c39c"  # zero lines of the sweep plots, and slider grooves
 ZERO_LINE = "#e0d0ac"  # the cross through the middle of the spot diagram

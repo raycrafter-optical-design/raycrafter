@@ -21,8 +21,6 @@ Choosing a tool shows its settings in the context bar and starts it:
   follows the pointer; a click places it.
 - Add field: the field editor takes the place of the bottom-right plots. The rays of the
   field selected in its list are drawn thick on the bench.
-- Add mount: the mount panel (``raycrafter.gui.mount_panel``) takes the place of the
-  bottom-right plots. Clicking a mount on the bench chooses this tool with it selected.
 
 The lens menu's "Replace with same f…" and "Swap lens…" use the lens browser too
 (``start_replacement``): it shows the lenses that could take the place of one on the bench,
@@ -115,13 +113,7 @@ class ToolActions:
         window.lens_browser.end_replacement()  # if one was going on, it is abandoned
         self.bar.show_page(tool)
         self._replace_placement(None)  # whatever was being placed belongs to the old tool
-        panels = {
-            Tool.ADD_CATALOGUE_LENS: window.lens_browser,
-            Tool.ADD_FIELD: window.field_editor,
-            Tool.ADD_MOUNT: window.mount_panel,
-        }
-        if tool != Tool.ADD_MOUNT:
-            window.mount_panel.select(None)
+        panels = {Tool.ADD_CATALOGUE_LENS: window.lens_browser, Tool.ADD_FIELD: window.field_editor}
         window.show_in_bottom_right(panels.get(tool, window.field_tabs))
         side_view.show_selected_field_in_bold(tool == Tool.ADD_FIELD)
         if tool == Tool.MOVE and just_placed:
@@ -143,9 +135,6 @@ class ToolActions:
             self.on_catalogue_lens_chosen(window.lens_browser.selected_part_number())
         elif tool == Tool.ADD_FIELD:
             window.field_editor.refresh()  # the bench may have changed since it was last shown
-        elif tool == Tool.ADD_MOUNT:
-            window.mount_panel.refresh_available()
-            window.mount_panel.refresh()
 
     def select_element(self, element: AnyElement) -> None:
         """Select an element on the bench (if it is still there), as a click on it would."""

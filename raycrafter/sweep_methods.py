@@ -145,8 +145,8 @@ class SweepMethods:
 
         One field (default: selected) is swung as for ``footprint``. The result has
         ``angles_deg``, ``transmitted`` (the share of the light launched that reaches the
-        image plane), ``blockers`` (each element or mount that stops light: ``name``,
-        ``element_index``, ``mount_index`` and the ``fraction`` it stops at each angle;
+        image plane), ``blockers`` (each element that stops light: ``name``,
+        ``element_index`` and the ``fraction`` it stops at each angle;
         ``blocked_at(i)`` lists them for one angle) and ``relative_illumination`` (how bright
         the image of an evenly bright scene is, compared with on the axis, with the aperture
         filled; NaN where there is none, see ``illumination_note``). The stop it fills is the

@@ -94,7 +94,6 @@ from raycrafter.lenscatalog.catalog import CatalogEntry
 from raycrafter.lenscatalog.selection import search_catalog
 from raycrafter.mcp_server.link import LinkClient, LinkUnavailable
 from raycrafter.mcp_server.tools import DesignTools
-from raycrafter.mount_methods import MountMethods
 from raycrafter.named_design_methods import NamedDesignMethods
 from raycrafter.plane_methods import PlaneMethods
 from raycrafter.report import build_report_html, figures
@@ -247,7 +246,6 @@ class Bench(
     DetectorMethods,
     GapMethods,
     GlassMethods,
-    MountMethods,
     FieldMethods,
     PlaneMethods,
     StopMethods,

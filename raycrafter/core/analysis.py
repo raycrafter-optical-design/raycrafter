@@ -47,13 +47,11 @@ from raycrafter.core.ray_launch import (
 )
 from raycrafter.core.state import (
     AXIS_START_Z,
-    AnyElement,
     AnyField,
     BeamField,
     ObjectPoint,
     OpticalState,
     PlacedAperture,
-    PlacedLens,
 )
 from raycrafter.core.stop import filled_stop
 
@@ -726,29 +724,12 @@ def _measure_transmitted_diameter(state: OpticalState, optic: Optic) -> tuple[fl
     return 2.0 * float(half_widths[getting_through].max(initial=0.0)), nominal
 
 
-@dataclass(frozen=True)
-class StopClipper:
-    """What cuts the light before the aperture stop does: an element or a mount.
-
-    Attributes
-    ----------
-    element_index : int or None
-        The element, if it is one.
-    mount_index : int or None
-        The mount whose bore it is, if it is one.
-    """
-
-    element_index: int | None = None
-    mount_index: int | None = None
-
-
-def stop_clipped_by(state: OpticalState) -> StopClipper | None:
-    """What cuts the selected field's on-axis light before the stop does.
+def stop_clipped_by(state: OpticalState) -> int | None:
+    """The element that cuts the selected field's on-axis light before the stop does.
 
     Only while the fields fill the stop: the on-axis field is aimed to fill it, and an
-    element or a mount's bore in front that blocks any of those rays means the stop is not
-    what limits them. Off-axis clipping is ordinary vignetting and is not reported. The first
-    in the light's path is named; None if nothing clips.
+    element in front that blocks any of those rays means the stop is not what limits them.
+    Off-axis clipping is ordinary vignetting and is not reported. None if nothing clips.
     """
     stop = filled_stop(state)
     if stop is None:
@@ -762,49 +743,12 @@ def stop_clipped_by(state: OpticalState) -> StopClipper | None:
     optic = build_optic(state)
     _trace_field(state, optic, on_axis, "line_y", PUPIL_PROBE_RAYS)
     intensity = np.asarray(optic.surfaces.intensity, dtype=float)  # one row for each surface
-    stop_surface = state.surface_range(stop.element_index)[0]
-
-    surface = 0  # the object surface
-    for item in state.surface_sequence():
-        for _number in range(item.surface_count):
-            surface += 1
-            if surface >= stop_surface:
-                return None
-            # A ray dies here only if it was alive before: one that could not be aimed, or
-            # was blocked earlier, is not counted.
-            lost = (intensity[surface] <= 0) & (intensity[surface - 1] > 0)
-            if lost.any():
-                return clipper_of(state, optic, item, surface, lost)
+    for element_index in range(stop.element_index):
+        first, last = state.surface_range(element_index)
+        # A ray that could not be aimed is dead from the start (surface 0): not counted.
+        if np.any((intensity[first : last + 1] <= 0) & (intensity[0] > 0)):
+            return element_index
     return None
-
-
-def clipper_of(
-    state: OpticalState, optic: Optic, item: AnyElement, surface: int, lost: np.ndarray
-) -> StopClipper:
-    """Who blocked the rays ``lost`` at ``surface``, which belongs to ``item``: an element,
-    or a mount, whose bore is a surface of its own or narrows a lens face."""
-    for element_index, element in enumerate(state.elements):
-        if element is not item:
-            continue
-        if isinstance(element, PlacedLens):
-            x, y = (
-                np.asarray(getattr(optic.surfaces, name)[surface], dtype=float)[lost]
-                for name in ("x", "y")
-            )
-            if np.all(np.hypot(x, y) <= element.semi_aperture):  # inside the lens's own rim
-                for z, diameter_mm, mount_index in state.bore_ends():
-                    inside = element.z <= z <= element.back_z
-                    if inside and diameter_mm / 2.0 < element.semi_aperture:
-                        return StopClipper(mount_index=mount_index)
-        return StopClipper(element_index=element_index)
-    assert isinstance(item, PlacedAperture)  # a bore's end, which is no element
-    return StopClipper(
-        mount_index=next(
-            mount_index
-            for z, diameter_mm, mount_index in state.bore_ends()
-            if z == item.z and diameter_mm == item.diameter_mm
-        )
-    )
 
 
 def open_aperture_diameter_mm(state: OpticalState, element_index: int) -> float:

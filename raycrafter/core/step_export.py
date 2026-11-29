@@ -1,16 +1,12 @@
-"""Export a design as a STEP file, for CAD tools (#115, #116, #119).
+"""Export a design as a STEP file, for CAD tools (#115, #116).
 
-``export_step`` writes one STEP assembly holding the mounts and a solid for each glass element
-of each lens:
+``export_step`` writes one STEP assembly holding a solid for each glass element of each lens:
 its two surfaces, exact (not triangles), turned about the optical axis out to the clear
 diameter, and the cylindrical edge between them. A lens of one element is a part named by its
 part number; a cemented or air-spaced lens is a sub-assembly of its glass elements.
 
 Coordinates are the bench's, in mm: z along the optical axis, y up in the side view. Each
 lens has its own origin at its front vertex, placed at the lens's z.
-
-A mount with a STEP file is written as that file's shape, placed by its mating frame; any
-other as its simple envelope with its bores cut out (``mount_state.wall_sections``).
 
 On request each field's rays are written too, in the field's colour, one part per field: the
 central ray and rings of rays about it across the beam, traced in 3D. Each ray is a thin
@@ -38,13 +34,6 @@ from types import ModuleType
 from raycrafter import palette
 from raycrafter.core.analysis import trace_ray_bundles
 from raycrafter.core.field_colours import field_colours
-from raycrafter.core.mount_state import (
-    Mount,
-    MountShape,
-    frame_rotation,
-    mount_front_z,
-    wall_sections,
-)
 from raycrafter.core.plot_geometry import field_name
 from raycrafter.core.prescription import glass_elements
 from raycrafter.core.scene import ray_lines
@@ -53,7 +42,6 @@ from raycrafter.core.state import OpticalState, PlacedAperture, PlacedLens
 STEP_SUFFIXES = (".step", ".stp")
 ASSEMBLY_NAME = "RayCrafter design"
 GLASS_OPACITY = 0.5  # CAD tools show the glass this opaque, so that rays show through it
-MOUNT_OPACITY = 0.45  # and mounts this opaque, so that what they hold shows
 MAX_RAY_RINGS = 6  # 127 rays for each field
 RAY_DIAMETER_MM = 0.2  # how thick each ray's rod is: visible, and thin beside the optics
 INSTALL_MESSAGE = (
@@ -79,40 +67,12 @@ class StepExport:
         Anything on the bench that is not in the file, one sentence each.
     ray_count : int
         The number of rays in it.
-    mount_count : int
-        The number of mounts in it.
     """
 
     file_path: Path
     solid_count: int
     left_out: list[str] = field(default_factory=list)
     ray_count: int = 0
-    mount_count: int = 0
-
-
-@dataclass(frozen=True)
-class Body:
-    """One lens or mount as the CAD library's shapes.
-
-    Attributes
-    ----------
-    name : str
-        Unique among the bodies of the design.
-    z_mm : float
-        Where its own origin stands on the axis.
-    shapes : list of (str, shape)
-        Its named solids, relative to that origin.
-    is_mount : bool
-        True for a mount, False for a lens.
-    colour : str
-        Hex colour.
-    """
-
-    name: str
-    z_mm: float
-    shapes: list
-    is_mount: bool
-    colour: str
 
 
 def rays_per_field(ray_rings: int) -> int:
@@ -126,7 +86,7 @@ def step_available() -> bool:
 
 
 def export_step(state: OpticalState, file_path: str | Path, ray_rings: int = 0) -> StepExport:
-    """Write the lenses and mounts on the bench, and if asked the rays, to a STEP file.
+    """Write the lenses on the bench, and if asked the rays, to a STEP file.
 
     Parameters
     ----------
@@ -142,40 +102,33 @@ def export_step(state: OpticalState, file_path: str | Path, ray_rings: int = 0) 
     Returns
     -------
     StepExport
-        The file written, what it holds, and what was left out.
+        The file written, how many solids it holds, and what was left out.
 
     Raises
     ------
     StepExportError
-        If the CAD library is not installed, there is no lens with glass and no mount, a
-        lens cannot be made into a solid, a mount's STEP file cannot be read,
-        ``ray_rings`` is out of range, or the file cannot be written.
+        If the CAD library is not installed, no lens has any glass to export, a lens cannot
+        be made into a solid, ``ray_rings`` is out of range, or the file cannot be written.
     """
     if not 0 <= ray_rings <= MAX_RAY_RINGS:
         raise StepExportError(f"The number of ray rings must be from 0 to {MAX_RAY_RINGS}.")
-    if not state.mounts and all(
-        not isinstance(element, PlacedLens) or element.is_paraxial for element in state.elements
-    ):
-        raise StepExportError("There is no lens with glass in it, and no mount, to export.")
-    kernel = load_kernel()
+    lenses = [element for element in state.elements if isinstance(element, PlacedLens)]
+    solid_lenses = [lens for lens in lenses if not lens.is_paraxial]
+    if not solid_lenses:
+        raise StepExportError("There is no lens with glass in it to export.")
+    kernel = _load_kernel()
 
     target = Path(file_path)
     if not target.suffix:
         target = target.with_suffix(STEP_SUFFIXES[0])
 
-    bodies, mount_notes = design_bodies(kernel, state)
-    parts = [
-        kernel.Part(
-            body.name,
-            body.colour,
-            body.shapes,
-            body.z_mm,
-            opacity=MOUNT_OPACITY if body.is_mount else GLASS_OPACITY,
-        )
-        for body in bodies
-    ]
-    solid_count = sum(len(body.shapes) for body in bodies if not body.is_mount)
-    mount_count = sum(body.is_mount for body in bodies)
+    parts = []
+    solid_count = 0
+    for name, lens in zip(_unique_names(solid_lenses), solid_lenses):
+        solids = _lens_solids(kernel, name, lens)
+        colour = palette.LENS if lens.assembly_id is None else palette.ASSEMBLY
+        parts.append(kernel.Part(name, colour, solids, lens.z, opacity=GLASS_OPACITY))
+        solid_count += len(solids)
 
     ray_count = 0
     if ray_rings:
@@ -186,53 +139,7 @@ def export_step(state: OpticalState, file_path: str | Path, ray_rings: int = 0) 
         kernel.write_assembly(ASSEMBLY_NAME, parts, target)
     except OSError as error:
         raise StepExportError(f"Could not write {target}: {error}") from error
-    return StepExport(target, solid_count, _left_out(state) + mount_notes, ray_count, mount_count)
-
-
-def design_bodies(kernel: ModuleType, state: OpticalState) -> tuple[list[Body], list[str]]:
-    """Every lens with glass and every mount as shapes, and notes on any shape that had to
-    be simplified.
-
-    Raises
-    ------
-    StepExportError
-        If a lens cannot be made into a solid, or a mount's STEP file cannot be read.
-    """
-    lenses = [
-        element
-        for element in state.elements
-        if isinstance(element, PlacedLens) and not element.is_paraxial
-    ]
-    names = _unique_names([lens.name for lens in lenses] + [mount.name for mount in state.mounts])
-    bodies = []
-    for name, lens in zip(names, lenses):
-        colour = palette.LENS if lens.assembly_id is None else palette.ASSEMBLY
-        solids = _lens_solids(kernel, name, lens)
-        bodies.append(Body(name, lens.z, solids, False, colour))
-    notes = []
-    for name, mount in zip(names[len(lenses) :], state.mounts):
-        shape, note = _mount_shape(kernel, name, mount)
-        front_z = mount_front_z(mount, state.elements)
-        bodies.append(Body(name, front_z, [(name, shape)], True, palette.MOUNT))
-        if note:
-            notes.append(note)
-    return bodies, notes
-
-
-def load_kernel() -> ModuleType:
-    """``raycrafter.core.step_kernel``, which imports the CAD library (slow the first time).
-
-    Raises
-    ------
-    StepExportError
-        If the library is not installed or cannot be loaded.
-    """
-    if not step_available():
-        raise StepExportError(INSTALL_MESSAGE)
-    try:
-        return importlib.import_module("raycrafter.core.step_kernel")
-    except ImportError as error:  # installed, but e.g. a system library it needs is missing
-        raise StepExportError(f"The CAD library could not be loaded: {error}") from error
+    return StepExport(target, solid_count, _left_out(state), ray_count)
 
 
 def _ray_parts(kernel: ModuleType, state: OpticalState, ray_rings: int) -> tuple[list, int]:
@@ -251,16 +158,26 @@ def _ray_parts(kernel: ModuleType, state: OpticalState, ray_rings: int) -> tuple
     return parts, ray_count
 
 
-def _unique_names(names: list[str]) -> list[str]:
-    """The names, numbered where several are the same: "LA1509 (2)"."""
-    totals = Counter(names)
+def _load_kernel() -> ModuleType:
+    """``raycrafter.core.step_kernel``, which imports the CAD library (slow the first time)."""
+    if not step_available():
+        raise StepExportError(INSTALL_MESSAGE)
+    try:
+        return importlib.import_module("raycrafter.core.step_kernel")
+    except ImportError as error:  # installed, but e.g. a system library it needs is missing
+        raise StepExportError(f"The CAD library could not be loaded: {error}") from error
+
+
+def _unique_names(lenses: list[PlacedLens]) -> list[str]:
+    """Each lens's name, numbered where the bench has several of the same: "LA1509 (2)"."""
+    totals = Counter(lens.name for lens in lenses)
     seen: Counter = Counter()
-    unique = []
-    for name in names:
-        seen[name] += 1
-        number = f" ({seen[name]})" if totals[name] > 1 else ""
-        unique.append(name + number)
-    return unique
+    names = []
+    for lens in lenses:
+        seen[lens.name] += 1
+        number = f" ({seen[lens.name]})" if totals[lens.name] > 1 else ""
+        names.append(lens.name + number)
+    return names
 
 
 def _lens_solids(kernel: ModuleType, name: str, lens: PlacedLens) -> list:
@@ -283,28 +200,6 @@ def _lens_solids(kernel: ModuleType, name: str, lens: PlacedLens) -> list:
             raise StepExportError(f"{name} cannot be made into a solid: {error}") from error
         solids.append((solid_name, solid))
     return solids
-
-
-def _mount_shape(kernel: ModuleType, name: str, mount: Mount) -> tuple[object, str | None]:
-    """A mount's shape with its front face at z = 0, and a note if it is not its STEP file's."""
-    note = None
-    if mount.step_file is not None:
-        assert mount.frame is not None  # checked by mounts.check_mount
-        if Path(mount.step_file).is_file():
-            try:
-                shape = kernel.read_step(Path(mount.step_file))
-            except OSError as error:
-                raise StepExportError(f"{name}: {error}") from error
-            return kernel.moved(shape, frame_rotation(mount.frame), mount.frame.origin_mm), note
-        note = (
-            f"{name}: its STEP file {mount.step_file} was not found, so its simple shape was used."
-        )
-    openings = [
-        (section.start_mm, section.end_mm, section.inner_diameter_mm)
-        for section in wall_sections(mount)
-    ]
-    square = mount.shape == MountShape.SQUARE
-    return kernel.mount_solid(square, mount.outer_size_mm, mount.length_mm, openings), note
 
 
 def _left_out(state: OpticalState) -> list[str]:

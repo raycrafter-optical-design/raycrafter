@@ -51,7 +51,7 @@ Tests: unit `test_physics` `test_fast_trace` `test_distortion` `test_field_sweep
   `compute_dispersion_spectrum`, `group_velocity_dispersion`, `broadened_pulse_fs` (#87).
 
 - `c.vignetting`: `compute_vignetting` -> `VignettingResult` (#50): the selected fld swept from 0;
-  share transmitted and `Blocker`s (element or mount, via `analysis.clipper_of`), and relative
+  share transmitted and `Blocker`s (the element that stops each lost ray), and relative
   illumination with the aperture filled (`stop.with_stop_filled`): light through per patch of
   scene over the image area the chief ray maps it to (`covered_area`: polynomial fit over the
   pupil). NaN for collimated output and diverging beams. Plot data: `plot_geometry`

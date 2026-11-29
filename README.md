@@ -57,23 +57,19 @@ uvx --from "raycrafter[mcp] @ git+https://github.com/raycrafter-optical-design/r
 `pip install raycrafter`.
 
 
-## Mounts and CAD (STEP)
+## Export to CAD (STEP)
 
-The mount tool (M) adds tubes and plates about the lenses, drawn on the bench. A mount's bores
-block light. A mount stands on its own or follows a lens, and can be a simple shape of your own
-sizes or a real part read from its STEP file, such as one downloaded from its maker.
-
-File > Export STEP writes the lenses (an exact solid for each glass element), the mounts and,
-if wanted, the rays (as thin rods), in mm with z along the optical axis. "Check for clashes" lists the parts
-that occupy the same space. STEP files need an optional CAD library (about 60 MB to download):
+File > Export STEP writes the lenses (an exact solid for each glass element) and, if wanted,
+the rays (as thin rods), in mm with z along the optical axis. It needs an optional CAD library
+(about 60 MB to download):
 
 ```
 pip install "raycrafter[cad]"
 ```
 
-Edge flats and chamfers are not modelled, and paraxial lenses, apertures and the detector are
-not exported. From a script, use `bench.add_mount(...)`, `bench.add_step_mount(...)`,
-`bench.check_clashes()` and `bench.save_step("my_design.step", ray_rings=2)`.
+The rays can be added as lines. Edge flats and chamfers are not modelled, and paraxial lenses,
+apertures and the detector are not exported. From a script, use
+`bench.save_step("my_design.step", ray_rings=2)`.
 
 
 ## Use it from Python

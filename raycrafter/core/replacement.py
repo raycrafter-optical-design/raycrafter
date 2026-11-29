@@ -29,7 +29,7 @@ from __future__ import annotations
 import copy
 from dataclasses import fields, replace
 
-from raycrafter.core import assemblies, gaps, mounts, optic_builder, placement
+from raycrafter.core import assemblies, gaps, optic_builder, placement
 from raycrafter.core.state import BeamField, OpticalState, PlacedLens
 
 SAME_FOCAL_LENGTH_TOLERANCE = 0.10  # "same f" lists lenses within ±10% of the focal length
@@ -184,8 +184,6 @@ def replace_lenses(
         # The roles pass to what takes its place.
         lens.is_stop = was_stop and position == 0
         lens.is_back_aperture = was_back_aperture and position == 0
-        # Mounts that followed the lens it replaces follow it.
-        lens.anchor_id = old_run[position].anchor_id if position < len(old_run) else None
     new_length = new_run[-1].back_z - new_run[0].z
     if locked_before:
         front_z = old_run[0].z
@@ -227,8 +225,6 @@ def replace_lenses(
         raise ValueError(f"{name} does not fit here. {problem}")
 
     following = [elements[index] for index in followers]
-    for position in range(len(new_run), len(old_run)):  # lenses with no replacement
-        mounts.release_lens(state, first_index + position)
     for lens in new_run:
         lens.assembly_id = old_run[0].assembly_id
         lens.locked_to_next = True

@@ -6,8 +6,7 @@ Tests: unit `test_scaled_slider` `test_compile_notice` `test_view_3d` `test_gui_
 `test_recent_files`; all of
 `tests/test_integration/gui/` (fixtures in its `conftest.py`, shared helpers `helpers.py`, one
 file per area: placing, gaps, assemblies, fields, lens_browser, side_view, files, undo,
-report_3d, window, apertures, detector, drop_downs, stop, key_planes, sweeps, focal_rays, named_designs, teaching, lessons,
-mounts). A new GUI test goes in its area's file.
+report_3d, window, apertures, detector, drop_downs, stop, key_planes, sweeps, focal_rays, named_designs, teaching, lessons). A new GUI test goes in its area's file.
 
 ## Layout of the window (MW)
 - Left: `ToolPalette` (`g.tool_palette`; `Tool` enum). Top: `ContextBar` (`g.context_bar`;
@@ -15,7 +14,7 @@ mounts). A new GUI test goes in its area's file.
 - Top 2/5: SV. Bottom 3/5: three tab widgets: spot/through-focus/focus rays/detector, MTF/ray
   fan/footprint/RMS against field, and `MW.bottom_right` (a stack: field
   curvature/distortion/back aperture tabs, or the active tool's panel:
-  `LensBrowser`, `FieldEditor` or `MountPanel`; switched by `MW.show_in_bottom_right`).
+  `LensBrowser` or `FieldEditor`; switched by `MW.show_in_bottom_right`).
 - Status bar: `StatusReadouts` (`g.status_readouts`): image plane, then the image's or, while
   the output is collimated, the output's (`collimation_status_texts`), with a tooltip. SV bottom-right: trace and draw times in ms.
 - MW delegates menus and tools to helper objects that "carry out X on the window's model":
@@ -32,10 +31,6 @@ mounts). A new GUI test goes in its area's file.
   selected element's glow (`ElementGraphics`); `Placement` ghost.
 - `tag_labels`: the SV's rounded tags: element name tag, and plane captions (source, object,
   image) that stop at the plot edge (`PlaneLabel`).
-- `mount_graphics`: mounts on the SV (`MountLayer`, `MountItem`: walls drawn and held,
-  hover, click, drag; `SideView.mount_clicked`). `mount_panel`: `MountPanel` of the "Add
-  mount" tool in the bottom-right stack (add, edit, STEP files, clash check); it wires itself
-  to the window (`connect_window`).
 - `detector_graphics`: the detector on the SV (`SideDetector`: bar, hover, select,
   `start_placement`).
 - `detector_panel`: the Detector tab: light over the active area, fraction per fld.

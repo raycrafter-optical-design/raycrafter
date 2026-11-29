@@ -79,7 +79,6 @@ def make_plossl(state: OpticalState, element_index: int) -> None:
     left, right = copy.deepcopy(original), copy.deepcopy(original)
     # If the lens was the stop or the back aperture, the first of the pair now is.
     right.is_stop = right.is_back_aperture = False
-    right.anchor_id = None  # mounts that followed the lens follow the first of the pair
     face_as_plossl(left, right)
     # The pair is mirror symmetric, so its own optical centre is midway between its ends.
     shift = optical_centre_z - 0.5 * (left.z + right.back_z)

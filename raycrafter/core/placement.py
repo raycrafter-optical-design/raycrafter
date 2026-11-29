@@ -33,7 +33,7 @@ from dataclasses import replace
 
 import numpy as np
 
-from raycrafter.core import assemblies, gaps, mounts
+from raycrafter.core import assemblies, gaps
 from raycrafter.core.prescription import prescription_from_zmx_text
 from raycrafter.core.state import (
     AXIS_START_Z,
@@ -516,7 +516,6 @@ def delete_element(state: OpticalState, element_index: int) -> None:
         assemblies.split_assembly(state, element_index, unlock=False)
 
     gap_from_source_mm = source_gap_mm(state)
-    mounts.release_lens(state, element_index)  # mounts that followed it stay where they are
     if element_index > 0:
         elements[element_index - 1].locked_to_next = stays_locked and not is_last
     if is_last:

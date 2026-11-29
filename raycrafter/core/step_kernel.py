@@ -1,5 +1,4 @@
-"""Everything that calls the CAD library: making solids and rays, reading and writing STEP
-files, and measuring overlaps.
+"""Everything that calls the CAD library: making solids and rays, and writing STEP files.
 
 This is the only module that imports OCP, the Python bindings of the OpenCascade kernel, an
 optional extra (``raycrafter[cad]``). Import it only through
@@ -16,41 +15,26 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
-from OCP.Bnd import Bnd_Box
 from OCP.BRep import BRep_Builder
-from OCP.BRepAdaptor import BRepAdaptor_Surface
-from OCP.BRepAlgoAPI import BRepAlgoAPI_Common, BRepAlgoAPI_Cut
-from OCP.BRepBndLib import BRepBndLib
 from OCP.BRepBuilderAPI import (
     BRepBuilderAPI_MakeEdge,
     BRepBuilderAPI_MakeFace,
     BRepBuilderAPI_MakeWire,
-    BRepBuilderAPI_Transform,
 )
 from OCP.BRepCheck import BRepCheck_Analyzer
-from OCP.BRepGProp import BRepGProp, BRepGProp_Face
-from OCP.BRepPrimAPI import (
-    BRepPrimAPI_MakeBox,
-    BRepPrimAPI_MakeCylinder,
-    BRepPrimAPI_MakeRevol,
-)
-from OCP.BRepTools import BRepTools
+from OCP.BRepPrimAPI import BRepPrimAPI_MakeCylinder, BRepPrimAPI_MakeRevol
 from OCP.GC import GC_MakeArcOfCircle
-from OCP.GeomAbs import GeomAbs_SurfaceType
 from OCP.gp import gp_Ax1, gp_Ax2, gp_Dir, gp_Pnt, gp_Trsf, gp_Vec
-from OCP.GProp import GProp_GProps
 from OCP.IFSelect import IFSelect_RetDone
-from OCP.Message import Message
+from OCP.Message import Message, Message_Gravity
 from OCP.Quantity import Quantity_Color, Quantity_ColorRGBA, Quantity_TOC_sRGB
 from OCP.STEPCAFControl import STEPCAFControl_Writer
-from OCP.STEPControl import STEPControl_AsIs, STEPControl_Reader
+from OCP.STEPControl import STEPControl_AsIs
 from OCP.TCollection import TCollection_ExtendedString
 from OCP.TDataStd import TDataStd_Name
 from OCP.TDocStd import TDocStd_Document
-from OCP.TopAbs import TopAbs_FACE, TopAbs_SOLID
-from OCP.TopExp import TopExp_Explorer
 from OCP.TopLoc import TopLoc_Location
-from OCP.TopoDS import TopoDS, TopoDS_Compound, TopoDS_Shape
+from OCP.TopoDS import TopoDS_Compound, TopoDS_Shape
 from OCP.XCAFDoc import XCAFDoc_ColorType, XCAFDoc_DocumentTool
 
 from raycrafter.core.prescription import surface_sag
@@ -192,165 +176,11 @@ def glass_solid(
     return solid
 
 
-# ------------------------------------------------------------------------- mounts
-
-
-@dataclass(frozen=True)
-class Hole:
-    """A cylindrical face of a shape that faces its own axis, i.e. the wall of a round hole.
-
-    Attributes
-    ----------
-    point : tuple of float
-        A point on the hole's axis (mm).
-    direction : tuple of float
-        The unit direction of that axis.
-    radius : float
-        mm.
-    low, high : float
-        Where the face starts and ends along ``direction``, from ``point`` (mm).
-    """
-
-    point: tuple[float, float, float]
-    direction: tuple[float, float, float]
-    radius: float
-    low: float
-    high: float
-
-
-def mount_solid(
-    square: bool, outer_size: float, length: float, openings: list[tuple[float, float, float]]
-) -> TopoDS_Shape:
-    """A simple mount: a cylinder or square block along z from 0, with round openings cut out.
-
-    Parameters
-    ----------
-    square : bool
-        A square block of side ``outer_size``, rather than a cylinder of that diameter.
-    outer_size, length : float
-        mm.
-    openings : list of (start, end, diameter)
-        Each stretch along z with the diameter cut out of it (mm).
-    """
-    if square:
-        corner = gp_Pnt(-outer_size / 2.0, -outer_size / 2.0, 0.0)
-        shape = BRepPrimAPI_MakeBox(corner, outer_size, outer_size, length).Shape()
-    else:
-        shape = BRepPrimAPI_MakeCylinder(outer_size / 2.0, length).Shape()
-    for start, end, diameter in openings:
-        # A cut that stops exactly at an end face can leave a sliver, so it goes past it.
-        start = start - 1.0 if start <= 0.0 else start
-        end = end + 1.0 if end >= length else end
-        axis = gp_Ax2(gp_Pnt(0.0, 0.0, start), gp_Dir(0.0, 0.0, 1.0))
-        cylinder = BRepPrimAPI_MakeCylinder(axis, diameter / 2.0, end - start).Shape()
-        shape = BRepAlgoAPI_Cut(shape, cylinder).Shape()
-    return shape
-
-
-def read_step(file_path: Path) -> TopoDS_Shape:
-    """Everything in a STEP file as one shape, in mm.
-
-    Raises
-    ------
-    OSError
-        If the file cannot be read as STEP, or holds no shape.
-    """
-    _quiet_kernel()
-    reader = STEPControl_Reader()
-    if reader.ReadFile(str(file_path)) != IFSelect_RetDone:
-        raise OSError(f"{file_path.name} could not be read as a STEP file.")
-    reader.TransferRoots()
-    if reader.NbShapes() == 0:
-        raise OSError(f"{file_path.name} holds no shape.")
-    return reader.OneShape()
-
-
-def moved(
-    shape: TopoDS_Shape,
-    rotation: tuple[tuple[float, ...], ...] = ((1, 0, 0), (0, 1, 0), (0, 0, 1)),
-    origin: tuple[float, float, float] = (0.0, 0.0, 0.0),
-    z_mm: float = 0.0,
-) -> TopoDS_Shape:
-    """A copy of a shape with each point p moved to R (p - origin) + (0, 0, z)."""
-    shift = np.array([0.0, 0.0, z_mm]) - np.array(rotation, dtype=float) @ np.array(origin)
-    values = []
-    for row, offset in zip(rotation, shift):
-        values += [float(value) for value in row] + [float(offset)]
-    transform = gp_Trsf()
-    transform.SetValues(*values)
-    return BRepBuilderAPI_Transform(shape, transform, True).Shape()
-
-
-def bounding_box(shape: TopoDS_Shape) -> tuple[np.ndarray, np.ndarray]:
-    """The smallest and largest (x, y, z) of a shape, in mm."""
-    box = Bnd_Box()
-    BRepBndLib.AddOptimal_s(shape, box, False, False)
-    low, high = box.CornerMin(), box.CornerMax()
-    return (
-        np.array([low.X(), low.Y(), low.Z()]),
-        np.array([high.X(), high.Y(), high.Z()]),
-    )
-
-
-def cylinders(shape: TopoDS_Shape) -> tuple[list[Hole], list[float]]:
-    """The walls of the round holes of a shape, and the radii of its outward cylinders about
-    the z axis (to tell a round part from a square one)."""
-    holes: list[Hole] = []
-    outer_radii: list[float] = []
-    explorer = TopExp_Explorer(shape, TopAbs_FACE)
-    while explorer.More():
-        face = TopoDS.Face(explorer.Current())
-        explorer.Next()
-        surface = BRepAdaptor_Surface(face)
-        if surface.GetType() != GeomAbs_SurfaceType.GeomAbs_Cylinder:
-            continue
-        cylinder = surface.Cylinder()
-        location = cylinder.Axis().Location()
-        point = np.array([location.X(), location.Y(), location.Z()])
-        along = cylinder.Axis().Direction()
-        direction = np.array([along.X(), along.Y(), along.Z()])
-        u_low, u_high, v_low, v_high = BRepTools.UVBounds_s(face)
-        on_face, normal = gp_Pnt(), gp_Vec()
-        # The face's own normal, which points out of the material.
-        BRepGProp_Face(face).Normal(0.5 * (u_low + u_high), 0.5 * (v_low + v_high), on_face, normal)
-        from_axis = np.array([on_face.X(), on_face.Y(), on_face.Z()]) - point
-        from_axis -= direction * (from_axis @ direction)
-        if from_axis @ np.array([normal.X(), normal.Y(), normal.Z()]) < 0:
-            holes.append(
-                Hole(
-                    tuple(point.tolist()),
-                    tuple(direction.tolist()),
-                    cylinder.Radius(),
-                    v_low,
-                    v_high,
-                )
-            )
-        elif abs(direction[2]) > 0.999 and np.hypot(point[0], point[1]) < 0.05:
-            outer_radii.append(cylinder.Radius())
-    return holes, outer_radii
-
-
-def common_volume(first: TopoDS_Shape, second: TopoDS_Shape) -> float:
-    """The volume (mm^3) that two solid shapes both occupy; 0 if they only touch."""
-    _quiet_kernel()
-    common = BRepAlgoAPI_Common(first, second).Shape()
-    volume = 0.0
-    explorer = TopExp_Explorer(common, TopAbs_SOLID)
-    while explorer.More():
-        properties = GProp_GProps()
-        BRepGProp.VolumeProperties_s(explorer.Current(), properties)
-        volume += abs(properties.Mass())
-        explorer.Next()
-    return volume
-
-
-# ------------------------------------------------------------------------- writing
-
-
 def _quiet_kernel() -> None:
-    """Stop OpenCascade printing to stdout, which is the MCP server's channel: statistics on
-    writing and, for a bad file, parse errors. Failures are reported by exceptions instead."""
-    Message.DefaultMessenger_s().ChangePrinters().Clear()
+    """Stop OpenCascade printing statistics to stdout, which is the MCP server's channel."""
+    printers = Message.DefaultMessenger_s().Printers()
+    for index in range(1, printers.Size() + 1):  # OpenCascade counts from 1
+        printers.Value(index).SetTraceLevel(Message_Gravity.Message_Fail)
 
 
 def _set_name(label, name: str) -> None:

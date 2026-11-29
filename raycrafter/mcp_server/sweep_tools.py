@@ -182,7 +182,6 @@ class SweepTools:
                 {
                     "name": blocker.name,
                     "element_index": blocker.element_index,
-                    "mount_index": blocker.mount_index,
                     "lost_percent": _rounded(100.0 * blocker.fraction, 2),
                 }
                 for blocker in result.blockers

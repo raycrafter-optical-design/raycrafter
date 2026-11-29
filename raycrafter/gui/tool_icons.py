@@ -3,7 +3,7 @@
 Each tool icon is a fine ink drawing in a round medallion, as in an old instrument maker's
 catalogue, with one colour washed into it so the tools are easy to tell apart at a glance:
 an arrow (Move), a paraxial lens, a biconvex lens, a user part, an iris (aperture), a detector
-chip, parallel rays (fields), the walls of a tube (mounts) and a focus target (Autofocus).
+chip, parallel rays (fields) and a focus target (Autofocus).
 The chosen tool's medallion is filled blue-grey. The context bar's buttons are medallions too:
 the sign of a focal length, show or hide positive and negative lenses, and the focus lock (an
 italic f beside a padlock).
@@ -33,9 +33,8 @@ MOVE_COLOUR = palette.AIRY  # warm grey
 PARAXIAL_COLOUR = palette.ASSEMBLY  # plum
 LENS_COLOUR = palette.LENS  # slate blue
 USER_PART_COLOUR = palette.SAGITTAL  # orange
-APERTURE_COLOUR = palette.MOUNT_SELECTED  # dark grey, as apertures are drawn
+APERTURE_COLOUR = palette.APERTURE_OPEN_HOVER  # grey-brown: apertures are drawn in dark ink
 DETECTOR_COLOUR = palette.DETECTOR  # dark teal, as the detector is drawn
-MOUNT_COLOUR = palette.MOUNT  # grey, as mounts are drawn
 FIELD_COLOUR = palette.CHIEF_RAY  # rose
 AUTOFOCUS_COLOUR = palette.IMAGE  # green, the colour of the image plane
 FOCUS_LOCKED_COLOUR = palette.GHOST_BLOCKED  # red
@@ -253,29 +252,6 @@ def field_icon() -> QIcon:
         for y in (15, 24, 33):
             _line(painter, (10, y), (35, y))
             painter.drawPolygon(_points((38.5, y), (32.5, y - 2.8), (32.5, y + 2.8)))
-
-    return _tool_icon(draw)
-
-
-def mount_icon() -> QIcon:
-    """The two walls of a tube seen in section, hatched as on an engineering drawing."""
-
-    def draw(painter: QPainter) -> None:
-        _optical_axis(painter)
-        for top in (12.0, 29.5):
-            wall = QRectF(12, top, 24, 6.5)
-            painter.setPen(Qt.PenStyle.NoPen)
-            painter.setBrush(_wash(MOUNT_COLOUR))
-            painter.drawRect(wall)
-            painter.save()
-            painter.setClipRect(wall)
-            painter.setPen(_pen(palette.TEXT, 0.8))
-            for x in range(8, 40, 4):
-                _line(painter, (x, top + 6.5), (x + 6.5, top))
-            painter.restore()
-            painter.setPen(_pen(palette.TEXT, 1.4))
-            painter.setBrush(Qt.BrushStyle.NoBrush)
-            painter.drawRect(wall)
 
     return _tool_icon(draw)
 

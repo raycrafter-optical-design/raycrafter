@@ -157,7 +157,7 @@ def source_image_z(state: OpticalState) -> float | None:
     slope = c * distance_mm + d
     if slope == 0.0:
         return None
-    last_surface_z = state.surface_sequence()[-1].back_z
+    last_surface_z = next(each.back_z for each in reversed(state.elements) if each.surface_count)
     image_z = float(last_surface_z - height / slope)
     if not behind_last_element_z(state) <= image_z <= FURTHEST_IMAGE_MM:
         return None

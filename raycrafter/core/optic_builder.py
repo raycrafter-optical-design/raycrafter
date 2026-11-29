@@ -11,9 +11,7 @@ entrance pupil model instead (``build_optic_for_beam``): there a collimated beam
 object at infinity with an entrance pupil diameter equal to the beam diameter, and a
 converging or diverging beam moves the object to a finite (possibly virtual) distance.
 
-A set aperture is a flat surface in air; an open one is left out, as it blocks nothing. So is
-each end of a mount's bore (``OpticalState.surface_sequence``); one that ends within a lens
-narrows that lens surface's clear aperture instead.
+A set aperture is a flat surface in air; an open one is left out, as it blocks nothing.
 
 Every lens surface is given its clear aperture, so rays that pass outside a lens's rim are
 blocked: Optiland sets their intensity to zero, and the analyses leave them out. Without
@@ -248,7 +246,7 @@ def _add_element_and_image_surfaces(optic: Optic, state: OpticalState) -> None:
     aperture, a flat air surface at the start of the axis takes that role, so the beam still
     reaches the image.
     """
-    surfaced = state.surface_sequence()
+    surfaced = [element for element in state.elements if element.surface_count]
     if not surfaced:
         optic.surfaces.add(
             index=1,
@@ -282,7 +280,6 @@ def _add_element_and_image_surfaces(optic: Optic, state: OpticalState) -> None:
             surface_index += 1
             continue
 
-        front_semi_aperture, back_semi_aperture = state.clear_semi_apertures(element)
         if element.is_paraxial:
             # An ideal thin lens is one flat Optiland "paraxial" surface that bends every
             # ray as a perfect lens of focal length f would.
@@ -292,7 +289,7 @@ def _add_element_and_image_surfaces(optic: Optic, state: OpticalState) -> None:
                 f=element.paraxial_focal_length_mm,
                 thickness=gap_after,
                 is_stop=is_stop,
-                aperture=RadialAperture(r_max=front_semi_aperture),
+                aperture=RadialAperture(r_max=element.semi_aperture),
             )
             surface_index += 1
             continue
@@ -300,17 +297,12 @@ def _add_element_and_image_surfaces(optic: Optic, state: OpticalState) -> None:
         surfaces = element.surfaces_in_use()
         for surface_number, surface in enumerate(surfaces):
             is_last_surface = surface_number == len(surfaces) - 1
-            semi_aperture = element.semi_aperture
-            if surface_number == 0:
-                semi_aperture = front_semi_aperture
-            elif is_last_surface:
-                semi_aperture = back_semi_aperture
             surface_settings: dict[str, object] = dict(
                 index=surface_index,
                 radius=surface.radius,
                 thickness=gap_after if is_last_surface else surface.thickness_after,
                 is_stop=is_stop and surface_number == 0,
-                aperture=RadialAperture(r_max=semi_aperture),
+                aperture=RadialAperture(r_max=element.semi_aperture),
             )
             # Optiland uses air when no material is given ("material=None" is rejected).
             if surface.material_after != "air" and not is_last_surface:

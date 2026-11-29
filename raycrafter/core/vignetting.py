@@ -5,8 +5,8 @@ the other field sweeps), and at each angle two things are found:
 
 - **The share transmitted**: of the light launched as the design describes the field, the
   share that reaches the image plane, from rays spread evenly over the area of its pupil.
-  What stops the rest is named: each element (a lens rim or an aperture) and each mount, and
-  the rays that cannot reach a stop the fields are to fill.
+  What stops the rest is named: each element (a lens rim or an aperture), and the rays that
+  cannot reach a stop the fields are to fill.
 - **The relative illumination**: how bright the image of an evenly bright scene is there,
   compared with on the axis. The aperture is taken to be filled (the stop if one is chosen,
   else the front of the first lens), whatever the field's own width. It follows from the
@@ -39,7 +39,7 @@ from dataclasses import dataclass, field, replace
 import numpy as np
 from optiland.optic import Optic
 
-from raycrafter.core.analysis import clipper_of, transmitted
+from raycrafter.core.analysis import transmitted
 from raycrafter.core.collimation import compute_collimation
 from raycrafter.core.detector import pupil_points
 from raycrafter.core.field_sweep import checked_max_angle, why_no_sweep
@@ -51,7 +51,7 @@ from raycrafter.core.ray_launch import (
     launch_fields_reporting,
     trace_rays,
 )
-from raycrafter.core.state import AnyElement, AnyField, BeamField, ObjectPoint, OpticalState
+from raycrafter.core.state import AnyField, BeamField, ObjectPoint, OpticalState
 from raycrafter.core.stop import stop_index, with_stop_filled
 
 VIGNETTING_POINTS = 21  # angles from 0 to the largest
@@ -68,8 +68,7 @@ class Blocker:
     """Something that stops some of the light, and the share it stops at each angle."""
 
     name: str
-    element_index: int | None  # None for a mount, and for rays that cannot reach the stop
-    mount_index: int | None
+    element_index: int | None  # None for rays that no element stops
     fraction: np.ndarray  # of the light launched, 0 to 1, one for each angle
 
 
@@ -171,54 +170,27 @@ def _find_losses(state: OpticalState, result: VignettingResult) -> None:
         np.asarray(optic.surfaces.x, dtype=float)
     )  # surfaces x rays
     remaining = ~arrived.ravel()
-    found: dict[tuple, Blocker] = {}
+    found: dict[str, Blocker] = {}  # by name
 
-    def add(name: str, element_index, mount_index, lost: np.ndarray) -> None:
-        key = (element_index, mount_index)
-        if key not in found:
-            found[key] = Blocker(name, element_index, mount_index, np.zeros(result.angles_deg.size))
-        found[key].fraction += lost.reshape(shape).sum(axis=1) / VIGNETTING_RAYS
+    def add(name: str, element_index: int | None, lost: np.ndarray) -> None:
+        if name not in found:
+            found[name] = Blocker(name, element_index, np.zeros(result.angles_deg.size))
+        found[name].fraction += lost.reshape(shape).sum(axis=1) / VIGNETTING_RAYS
 
     never_launched = remaining & ~(np.asarray(optic.surfaces.intensity, dtype=float)[0] > 0)
     if never_launched.any():
-        add("cannot reach the stop", None, None, never_launched)
+        add("cannot reach the stop", None, never_launched)
         remaining &= ~never_launched
-    surface = 0  # the object surface
-    for item in state.surface_sequence():
-        for _number in range(item.surface_count):
-            surface += 1
+    for element_index, element in enumerate(state.elements):
+        first, last = state.surface_range(element_index)
+        for surface in range(first, last + 1):  # empty for an element with no surface
             lost = remaining & ~alive[surface]
             if lost.any():
-                for each in _by_culprit(state, optic, item, surface, lost):
-                    add(*each)
+                add(f"{element.name} (element {element_index})", element_index, lost)
                 remaining &= ~lost
     if remaining.any():  # reached the last element, but not the image plane
-        add("misses the image plane", None, -1, remaining)
+        add("misses the image plane", None, remaining)
     result.blockers = list(found.values())
-
-
-def _by_culprit(state: OpticalState, optic: Optic, item: AnyElement, surface: int, lost):
-    """The rays ``lost`` at one surface, shared among who stopped them: (name, element index,
-    mount index, rays). A lens face can be narrowed by a mount's bore, so rays inside the
-    lens's own rim and outside it are told apart."""
-    groups = [lost]
-    semi_aperture = getattr(item, "semi_aperture", None)
-    if semi_aperture is not None and state.mounts:
-        radius = np.hypot(
-            np.asarray(optic.surfaces.x[surface], dtype=float),
-            np.asarray(optic.surfaces.y[surface], dtype=float),
-        )
-        outside = lost & ~(radius <= semi_aperture)
-        groups = [group for group in (outside, lost & ~outside) if group.any()]
-    for group in groups:
-        culprit = clipper_of(state, optic, item, surface, group)
-        if culprit.mount_index is not None:
-            name = state.mounts[culprit.mount_index].name
-        else:
-            index = culprit.element_index
-            assert index is not None  # a clipper is an element or a mount
-            name = f"{state.elements[index].name} (element {index})"
-        yield name, culprit.element_index, culprit.mount_index, group
 
 
 def _find_illumination(state: OpticalState, result: VignettingResult) -> None:

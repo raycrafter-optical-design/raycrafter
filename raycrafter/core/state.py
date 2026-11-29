@@ -16,7 +16,6 @@ from dataclasses import asdict, dataclass, field, replace
 from enum import StrEnum
 
 import raycrafter
-from raycrafter.core.mount_state import Bore, MatingFrame, Mount, MountShape, mount_front_z
 from raycrafter.core.prescription import LensSurface, flipped_prescription, lens_thickness
 
 AXIS_START_Z = 0.0  # mm, where the beams start
@@ -88,7 +87,6 @@ class PlacedLens:
     mount_type: str | None = None
     is_stop: bool = False
     is_back_aperture: bool = False
-    anchor_id: int | None = None  # mounts with the same id follow this lens (c.mounts)
 
     @property
     def is_paraxial(self) -> bool:
@@ -464,9 +462,6 @@ class OpticalState:
         True if every field's rays are aimed to fill the aperture stop, rather than being
         launched as the field describes them. Has no effect without a stop (see
         ``raycrafter.core.stop``).
-    mounts : list of Mount
-        The mechanical parts about the axis (see ``raycrafter.core.mounts``), in the order
-        they were added. Their bores block light.
     """
 
     elements: list[AnyElement] = field(default_factory=list)
@@ -483,7 +478,6 @@ class OpticalState:
     colour_rule: ColourRule = ColourRule.WAVELENGTH
     detector: Detector | None = None
     fields_fill_stop: bool = False
-    mounts: list[Mount] = field(default_factory=list)
 
     @property
     def selected_field(self) -> AnyField:
@@ -511,65 +505,8 @@ class OpticalState:
         is surface 0 and the others follow from 1, left to right. An open aperture has none,
         so its last number is one less than its first.
         """
-        element = self.elements[element_index]
-        first = 1 + sum(each.surface_count for each in self.elements[:element_index])
-        first += sum(1 for ring in self.bore_surfaces() if ring.z <= element.z)
-        return first, first + element.surface_count - 1
-
-    def bore_surfaces(self) -> list[PlacedAperture]:
-        """The thin openings the mounts' bores add to the optical system, in order along z.
-
-        Each end of a bore blocks light as an aperture of its diameter would. An end that
-        falls within a lens adds nothing (see ``clear_semi_apertures``), and neither does one
-        behind the image plane, or in front of where the light starts.
-        """
-        rings = []
-        for z, diameter_mm, _mount_index in self.bore_ends():
-            if not AXIS_START_Z <= z < self.image_z:
-                continue
-            if self.has_finite_object and z <= self.source_z:
-                continue
-            if any(lens.z <= z <= lens.back_z for lens in self.lenses):
-                continue
-            rings.append(PlacedAperture(z=z, diameter_mm=diameter_mm))
-        return sorted(rings, key=lambda ring: ring.z)
-
-    def surface_sequence(self) -> list[AnyElement]:
-        """What the optical system is built from, in order along the axis: the elements that
-        have surfaces, and the mounts' bore ends as apertures (``bore_surfaces``)."""
-        surfaced: list[AnyElement] = [each for each in self.elements if each.surface_count]
-        rings = self.bore_surfaces()
-        if not rings:
-            return surfaced
-        # Sorting keeps the order of equals, so a bore comes before an element at its z.
-        return sorted([*rings, *surfaced], key=lambda each: each.z)
-
-    def clear_semi_apertures(self, lens: PlacedLens) -> tuple[float, float]:
-        """The radius (mm) that lets light through at a lens's front and back surfaces.
-
-        It is the lens's own, unless a bore ends within the lens and is narrower: that
-        narrows the surface nearer to the bore's end.
-        """
-        front = back = lens.semi_aperture
-        for z, diameter_mm, _mount_index in self.bore_ends():
-            if lens.z <= z <= lens.back_z:
-                if z - lens.z <= lens.back_z - z:
-                    front = min(front, diameter_mm / 2.0)
-                if z - lens.z >= lens.back_z - z:
-                    back = min(back, diameter_mm / 2.0)
-        return front, back
-
-    def bore_ends(self) -> list[tuple[float, float, int]]:
-        """(z, diameter, mount index) of both ends of every bore of every mount."""
-        ends = []
-        for index, mount in enumerate(self.mounts):
-            front_z = mount_front_z(mount, self.elements)
-            for bore in mount.bores:
-                start = front_z + bore.offset_mm
-                ends.append((start, bore.diameter_mm, index))
-                if bore.length_mm > 0:
-                    ends.append((start + bore.length_mm, bore.diameter_mm, index))
-        return ends
+        first = 1 + sum(lens.surface_count for lens in self.elements[:element_index])
+        return first, first + self.elements[element_index].surface_count - 1
 
     def modified_since_import(self) -> bool | None:
         """True if the bench differs from the one imported; None if it was not imported.
@@ -607,11 +544,13 @@ class OpticalState:
     def first_surface_z(self) -> float:
         """z of the optical system's first surface (mm), where Optiland's z is anchored.
 
-        This is the first lens, set aperture or mount bore, or the start of the axis if there
-        is none (see ``optic_builder``).
+        This is the first lens or set aperture, or the start of the axis if there is
+        neither (see ``optic_builder``).
         """
-        sequence = self.surface_sequence()
-        return sequence[0].z if sequence else AXIS_START_Z
+        for element in self.elements:
+            if element.surface_count:
+                return element.z
+        return AXIS_START_Z
 
 
 def state_to_dict(state: OpticalState) -> dict:
@@ -658,11 +597,9 @@ def state_from_dict(data: dict) -> OpticalState:
     if detector_data is not None:
         shape = DetectorShape(detector_data["shape"])
         detector = Detector(**{**detector_data, "shape": shape})
-    mounts = [_mount_from_state_dict(mount) for mount in data.get("mounts", [])]
     return OpticalState(
         **{
             **data,
-            "mounts": mounts,
             "detector": detector,
             "elements": elements,
             "fields": fields,
@@ -670,19 +607,4 @@ def state_from_dict(data: dict) -> OpticalState:
             "imported_from": imported_from,
             "colour_rule": ColourRule(data["colour_rule"]),
         },
-    )
-
-
-def _mount_from_state_dict(data: dict) -> Mount:
-    """One mount of ``state_from_dict``'s input."""
-    frame = data["frame"]
-    return Mount(
-        **{
-            **data,
-            "shape": MountShape(data["shape"]),
-            "bores": [Bore(**bore) for bore in data["bores"]],
-            "frame": None
-            if frame is None
-            else MatingFrame(**{**frame, "origin_mm": tuple(frame["origin_mm"])}),
-        }
     )
