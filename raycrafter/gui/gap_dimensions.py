@@ -19,7 +19,7 @@ from PyQt6.QtWidgets import QAbstractSpinBox, QDoubleSpinBox, QWidget
 
 from raycrafter import palette
 from raycrafter.core.gaps import AirGap
-from raycrafter.gui.style import join_with_gaps, scaled_font
+from raycrafter.gui.style import colour_with_alpha, join_with_gaps, scaled_font
 
 BOTTOM_MARGIN_PX = 4  # from the bottom of the plot to the lowest dimension line
 ROW_HEIGHT_PX = 16  # between one row of dimensions and the next
@@ -146,7 +146,7 @@ class GapDimensions:
         return self.labels[position].sceneBoundingRect().center()
 
     def _new_label(self) -> pg.TextItem:
-        label = pg.TextItem(anchor=(0.5, 1), fill=pg.mkBrush(255, 255, 255, 220))
+        label = pg.TextItem(anchor=(0.5, 1), fill=colour_with_alpha(palette.PAPER, 220))
         label.setFont(scaled_font(label.textItem.font(), LABEL_FONT_SCALE))
         label.textItem.document().setDocumentMargin(LABEL_MARGIN_PX)
         label.setZValue(LABEL_Z_VALUE)

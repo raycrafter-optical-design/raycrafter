@@ -195,7 +195,7 @@ class FieldMethods:
         >>> bench = Bench()
         >>> _ = bench.add_field(angle_deg=2.0)
         >>> [field.colour for field in bench.set_colour_rule("angle")]
-        ['#1c62d6', '#2b9a3e']
+        ['#2a5f9e', '#4b8038']
         """
         self._call("set_colour_rule", rule=str(rule))
         return self.fields

@@ -5,6 +5,7 @@ from dataclasses import replace
 import numpy as np
 import pytest
 
+from raycrafter import palette
 from raycrafter.core import analysis, examples
 from raycrafter.core.back_aperture import back_aperture_index
 from raycrafter.core.collimation import compute_collimation
@@ -60,7 +61,8 @@ def test_the_telescope_is_collimated_and_magnifies_ten_times():
     # The eye's focal length times the tangent of the angle behind the eyepiece, which the
     # eyepiece's distortion makes a little larger than 10 tan 2 degrees.
     assert tilted[1] == pytest.approx(17.0 * 10.0 * np.tan(np.radians(1.5)), rel=0.15)
-    assert [light.colour for light in state.fields] == ["#d62728", "#1c62d6"]
+    red, blue = palette.field_colour(2), palette.field_colour(0)
+    assert [light.colour for light in state.fields] == [red, blue]
 
 
 def test_the_keplerian_telescope_matches_the_galilean_one_upside_down():

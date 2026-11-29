@@ -34,11 +34,11 @@ from raycrafter.gui.aperture_slider import ApertureSlider
 from raycrafter.gui.current_first_combo import CurrentFirstComboBox
 from raycrafter.gui.detector_settings import DetectorSettings
 from raycrafter.gui.scaled_slider import ScaledSlider
-from raycrafter.gui.style import CONTEXT_BAR_BOX_HEIGHT_PX
-from raycrafter.gui.tool_icons import ITALIC_F, focus_lock_icon
+from raycrafter.gui.style import CONTEXT_BAR_BOX_HEIGHT_PX, MEDALLION_BUTTON_SIZE_PX
+from raycrafter.gui.tool_icons import ITALIC_F, focal_sign_icon, focus_lock_icon
 from raycrafter.gui.tool_palette import Tool
 
-BAR_HEIGHT_PX = 44
+BAR_HEIGHT_PX = 52
 WINDOW_BUTTONS_WIDTH_PX = 78  # room left at the bar's left end for the macOS window buttons
 FOCAL_LENGTH_LIMIT_MM = 9999.9  # the box takes any focal length up to this, either sign
 DIAMETER_LIMIT_MM = 9999.9
@@ -49,7 +49,6 @@ FOCAL_LENGTH_SLIDER_EXPONENT = 1.5
 DIAMETER_SLIDER_MAXIMUM_MM = 100.0
 DIAMETER_SLIDER_EXPONENT = 1.3
 USER_PART_BOX_WIDTH_PX = 200
-LOCK_ICON_SIZE = QSize(36, 24)
 NO_USER_PARTS = "No user parts saved yet"
 
 # Qt 6.9 added Qt::ExpandedClientAreaHint, which lets the window's content extend under the
@@ -209,7 +208,9 @@ class ContextBar(QToolBar):
         self.lock_focus_button = QToolButton()
         self.lock_focus_button.setObjectName("lockFocusButton")
         self.lock_focus_button.setCheckable(True)  # off by default
-        self.lock_focus_button.setIconSize(LOCK_ICON_SIZE)
+        self.lock_focus_button.setIconSize(
+            QSize(MEDALLION_BUTTON_SIZE_PX, MEDALLION_BUTTON_SIZE_PX)
+        )
         self.lock_focus_button.setToolTip(
             "Lock focus: keep the image plane at best focus as lenses or the beams change, "
             "whenever that focus is in view. Not available while the gap to the image plane "
@@ -237,7 +238,8 @@ class ContextBar(QToolBar):
         layout = self._new_page()
         self.sign_button = QToolButton()
         self.sign_button.setObjectName("signButton")
-        self.sign_button.setText("±")
+        self.sign_button.setIcon(focal_sign_icon())
+        self.sign_button.setIconSize(QSize(MEDALLION_BUTTON_SIZE_PX, MEDALLION_BUTTON_SIZE_PX))
         self.sign_button.setToolTip("Change the sign of the focal length")
         layout.addWidget(self.sign_button)
 

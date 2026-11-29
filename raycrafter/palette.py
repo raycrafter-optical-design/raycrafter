@@ -8,60 +8,84 @@ import re
 
 import numpy as np
 
-LENS = "#3b7dd8"  # blue
-LENS_HOVER = "#1c4f9c"  # darker blue for the lens under the pointer
-PARAXIAL_ARROW = "#1d3e6c"  # arrowheads of a paraxial lens: LENS at half brightness
-ASSEMBLY = "#7048e8"  # purple: a lens in an assembly (e.g. a Plossl pair)
-ASSEMBLY_HOVER = "#4c2fb0"
-GHOST_BLOCKED = "#e03131"  # red: a lens being placed where there is no room for it
-APERTURE = "#343a40"  # a set aperture (iris)
-APERTURE_HOVER = "#000000"
-APERTURE_OPEN = "#adb5bd"  # an open aperture, which blocks nothing
-APERTURE_OPEN_HOVER = "#6c757d"
-RAY = "#e8a317"  # amber: the rays in the app icon
-IMAGE = "#2f9e44"  # green: the image plane and "current image plane" markers
-STOP = "#862e9c"  # plum: the tag marking the aperture stop
+# The interface: sheets of warm paper with sepia ink (a slightly vintage look).
+WINDOW = "#eee0c2"  # parchment behind the panels, dialogs and the status bar
+BAR = "#e7d5b0"  # the tool palette and the context bar
+PANEL = "#f4e8d0"  # frames, table headers and buttons in the context bar
+PAPER = "#fbf4e4"  # plot canvases, text boxes and lists
+BORDER = "#c9b28a"  # borders of boxes and buttons
+BORDER_SOFT = "#dccaa5"  # dividers inside a box
+HOVER = "#ddc89f"  # a flat button under the pointer
+PRESSED = "#d1b887"  # a flat button that is latched on
+TEXT = "#3b2f22"  # sepia ink
+TEXT_SECONDARY = "#66553f"  # labels beside controls
+TEXT_MUTED = "#8c7961"  # hints, unselected tabs
+TEXT_DISABLED = "#b3a185"
+ACCENT = "#4a6f86"  # slate blue: selections, slider fill, the current tab
+ACCENT_DARK = "#35546a"
+ACCENT_TINT = "#e6dfc6"  # a pale wash of the accent: buttons under the pointer
+LOCK_TINT = "#f3d9c8"  # behind the latched "Lock focus" button
+
+# The tool palette's round icons (raycrafter.gui.tool_icons).
+MEDALLION = "#f6ebd3"  # the disc behind a tool's drawing
+MEDALLION_CHOSEN = "#b3c2c2"  # blue-grey: the chosen tool
+MEDALLION_RING = "#9a7f55"  # brass-brown ring round it
+
+# The bench and the plots: muted inks, dark enough to read on PAPER.
+LENS = "#47718f"  # slate blue
+LENS_HOVER = "#2b4a62"  # darker blue for the lens under the pointer
+PARAXIAL_ARROW = "#24394a"  # arrowheads of a paraxial lens: LENS at half brightness
+ASSEMBLY = "#7a5a8c"  # purple: a lens in an assembly (e.g. a Plossl pair)
+ASSEMBLY_HOVER = "#573d66"
+GHOST_BLOCKED = "#b53a2d"  # red: a lens being placed where there is no room for it
+APERTURE = "#3b2f22"  # a set aperture (iris)
+APERTURE_HOVER = "#150f08"
+APERTURE_OPEN = "#b3a185"  # an open aperture, which blocks nothing
+APERTURE_OPEN_HOVER = "#7d6c55"
+RAY = "#c98a1b"  # ochre: the rays in the app icon
+IMAGE = "#4f7d35"  # green: the image plane and "current image plane" markers
+STOP = "#753a6e"  # plum: the tag marking the aperture stop
 BACK_APERTURE = "#5c4033"  # brown: the tag marking the back aperture
-KEY_PLANE = "#d9480f"  # burnt orange: focal points, foci and what is snapped to them
+KEY_PLANE = "#b8521c"  # burnt orange: focal points, foci and what is snapped to them
 # The teaching overlays (raycrafter.core.overlays).
-CHIEF_RAY = "#d6336c"  # pink-red
-MARGINAL_RAY = "#1971c2"  # strong blue
-PUPIL = "#0c8599"  # teal-cyan: the entrance and exit pupils
-CARDINAL = "#5f3dc4"  # violet: focal, principal and nodal points
-LENGTH = "#495057"  # dark grey: dimension lines
+CHIEF_RAY = "#a83a5e"  # pink-red
+MARGINAL_RAY = "#2c6388"  # strong blue
+PUPIL = "#237a76"  # teal-cyan: the entrance and exit pupils
+CARDINAL = "#58478c"  # violet: focal, principal and nodal points
+LENGTH = "#5a4b39"  # dark grey: dimension lines
 FADED_RAY_ALPHA = 0.25  # the fields' own rays, while the overlays are shown
-MOUNT = "#8d939a"  # grey: mechanical mounts
-MOUNT_SELECTED = "#495057"  # darker grey: the mount selected or under the pointer
-DETECTOR = "#0b7285"  # dark teal: the detector's active area
-DETECTOR_HOVER = "#063f4a"
-SOURCE = "#b5650d"  # brown-orange: the source plane, where the beams are defined
-TANGENTIAL = "#3b7dd8"  # also the through-focus curve
-SAGITTAL = "#e8590c"
-AIRY = "#868e96"  # Airy disk, Airy radius and diffraction limit
-TEXT = "#343a40"
-FAINT = "#ced4da"  # zero lines and borders
-AXIS_LINE = "#adb5bd"  # dashed optical axis in the side view
-SIDE_GRID = "#e9ecef"  # faint square grid behind the side view
-TIMING = "#adb5bd"  # trace/draw timing text
-GAP_LINE = "#868e96"  # gap dimension lines in the side view
-GAP_EDITABLE = "#1c4f9c"  # label of a gap that can be typed
-GAP_FIXED = "#868e96"  # label of a gap that cannot (e.g. while "Lock focus" sets it)
-GAP_LOCKED = "#c2255c"  # label (and its box) of a locked gap
-CANVAS_BORDER = "#adb5bd"  # thin frame around each plot
+MOUNT = "#938674"  # grey: mechanical mounts
+MOUNT_SELECTED = "#574a39"  # darker grey: the mount selected or under the pointer
+DETECTOR = "#2a6e70"  # dark teal: the detector's active area
+DETECTOR_HOVER = "#123d3f"
+SOURCE = "#a2611a"  # brown-orange: the source plane, where the beams are defined
+TANGENTIAL = "#3f6f96"  # also the through-focus curve
+SAGITTAL = "#c4611f"
+AIRY = "#8f7d65"  # Airy disk, Airy radius and diffraction limit
+FAINT = "#d6c39c"  # zero lines of the sweep plots, and slider grooves
+ZERO_LINE = "#e0d0ac"  # the cross through the middle of the spot diagram
+AXIS_LINE = "#b09c7c"  # dashed optical axis in the side view
+SIDE_GRID = "#efe3c8"  # faint square grid behind the side view
+TIMING = "#b3a185"  # trace/draw timing text
+GAP_LINE = "#8f7d65"  # gap dimension lines in the side view
+GAP_EDITABLE = "#2b4a62"  # label of a gap that can be typed
+GAP_FIXED = "#8f7d65"  # label of a gap that cannot (e.g. while "Lock focus" sets it)
+GAP_LOCKED = "#a8365a"  # label (and its box) of a locked gap
+CANVAS_BORDER = "#c3ab80"  # thin frame around each plot
 
 # Colours for telling field angles apart, in the order Zemax uses (blue, green, red, ...),
-# dark enough to read on white. After the last one they repeat.
+# dark enough to read on PAPER. After the last one they repeat.
 FIELD_COLOURS = [
-    "#1c62d6",  # blue
-    "#2b9a3e",  # green
-    "#d62728",  # red
-    "#d9a400",  # yellow
-    "#8e44c9",  # purple
-    "#0f9fb0",  # cyan
-    "#e8590c",  # orange
-    "#c2255c",  # pink
-    "#5c3d2e",  # brown
-    "#495057",  # grey
+    "#2a5f9e",  # blue
+    "#4b8038",  # green
+    "#b0302f",  # red
+    "#b8860b",  # ochre
+    "#77498c",  # purple
+    "#1f8289",  # teal
+    "#c45a1c",  # orange
+    "#ab3d68",  # rose
+    "#6e4528",  # brown
+    "#5f5446",  # grey
 ]
 
 
@@ -71,7 +95,7 @@ def is_hex_colour(text: str) -> bool:
 
 
 # A hue picked by the user is darkened until its relative luminance (0 black, 1 white) is at
-# most this, so that yellows, greens and cyans still read on white.
+# most this, so that yellows, greens and cyans still read on paper.
 PICKED_HUE_BRIGHTNESS = 0.85
 PICKED_HUE_MAX_LUMINANCE = 0.4
 
@@ -88,7 +112,7 @@ def relative_luminance(colour: str) -> float:
 
 def hue_colour(hue: float) -> str:
     """A saturated colour of the given hue (0 to 1 round the colour wheel), dark enough to
-    read on white, as a hex string."""
+    read on paper, as a hex string."""
     brightness = PICKED_HUE_BRIGHTNESS
     while True:
         channels = colorsys.hsv_to_rgb(hue % 1.0, 1.0, brightness)
@@ -104,7 +128,7 @@ def field_colour(field_number: int) -> str:
 
 
 # Beam colours from wavelength are darkened to this fraction of full brightness, so that
-# yellow and green beams still stand out against the white background.
+# yellow and green beams still stand out against the pale background.
 BEAM_COLOUR_BRIGHTNESS = 0.8
 
 # Spectral colour stops, (wavelength in nm, (red, green, blue) from 0 to 1), after the

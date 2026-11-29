@@ -11,6 +11,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
+from raycrafter import palette
 from raycrafter.core import apertures, assemblies, focusing, gap_optimisation, gaps, plossl
 from raycrafter.core.back_aperture import set_back_aperture
 from raycrafter.core.overlays import compute_annotations
@@ -125,8 +126,12 @@ def galilean_telescope() -> OpticalState:
         elements=[objective, eyepiece, eye],
         source_z=objective.z,  # so that both beams are centred on the objective
         fields=[
-            BeamField(diameter_mm=50.0, angle_deg=0.0, colour="#d62728"),
-            BeamField(diameter_mm=50.0, angle_deg=TELESCOPE_FIELD_ANGLE_DEG, colour="#1c62d6"),
+            BeamField(diameter_mm=50.0, angle_deg=0.0, colour=palette.field_colour(2)),
+            BeamField(
+                diameter_mm=50.0,
+                angle_deg=TELESCOPE_FIELD_ANGLE_DEG,
+                colour=palette.field_colour(0),
+            ),
         ],
         image_z=eye.z + eye_focal_length_mm,
         rays_per_field=7,

@@ -11,6 +11,7 @@ import pyqtgraph as pg
 from PyQt6.QtCore import Qt
 from PyQt6.QtGui import QBrush, QColor, QPainter
 
+from raycrafter import palette
 from raycrafter.gui.style import scaled_font
 
 TAG_TRIM_PX = 2  # a tag's box is this much tighter than its text item, top and bottom
@@ -20,7 +21,7 @@ PLANE_LABEL_TOP_GAP = 0.01  # gap above a plane's label, as a fraction of the y 
 
 
 class TagLabel(pg.TextItem):
-    """White text on a solid, rounded, coloured box.
+    """Pale text on a solid, rounded, coloured box.
 
     pyqtgraph's own TextItem fill is a sharp-cornered rectangle, so the box is drawn here.
 
@@ -35,7 +36,7 @@ class TagLabel(pg.TextItem):
     """
 
     def __init__(self, text: str, colour: str, anchor: tuple[float, float]) -> None:
-        super().__init__(text, color="w", anchor=anchor)
+        super().__init__(text, color=palette.PAPER, anchor=anchor)
         self.box_colour = QColor(colour)
         self.setFont(scaled_font(self.textItem.font(), TAG_FONT_SCALE))
 

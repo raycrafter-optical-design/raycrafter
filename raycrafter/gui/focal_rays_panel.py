@@ -17,7 +17,7 @@ from raycrafter.core.focal_rays import FocalRaysResult, focus_groups
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.plot_geometry import focus_entry_labels, ray_line_segments
 from raycrafter.gui.current_first_combo import CurrentFirstComboBox
-from raycrafter.gui.style import style_plot
+from raycrafter.gui.style import colour_with_alpha, style_plot
 
 FOCUS_LINE_ALPHA = 90  # of 255: the best foci are pale, see-through lines
 
@@ -46,7 +46,7 @@ class FocalRaysPanel(QWidget):
         for axis_name in ("bottom", "left"):
             plot.getAxis(axis_name).enableAutoSIPrefix(False)
         # A pale backing keeps the legend readable over the rays.
-        self.legend = plot.addLegend(offset=(5, 5), brush=pg.mkBrush(255, 255, 255, 220))
+        self.legend = plot.addLegend(offset=(5, 5), brush=colour_with_alpha(palette.PAPER, 220))
         self.plots = (self.plot_widget,)
         self._ranges: tuple | None = None  # what "Reset view" goes back to
 

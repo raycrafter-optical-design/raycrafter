@@ -80,8 +80,8 @@ class SpotPanel(pg.PlotWidget):
         style_plot(self, "x (um)", "y (um)")
         plot = self.getPlotItem()
         plot.setAspectLocked(True)
-        plot.addLine(x=0, pen=pg.mkPen("#dee2e6"))
-        plot.addLine(y=0, pen=pg.mkPen("#dee2e6"))
+        plot.addLine(x=0, pen=pg.mkPen(palette.ZERO_LINE))
+        plot.addLine(y=0, pen=pg.mkPen(palette.ZERO_LINE))
         self.airy_curve = pg.PlotCurveItem(
             pen=pg.mkPen(palette.AIRY, width=1.2, style=Qt.PenStyle.DashLine)
         )

@@ -164,7 +164,7 @@ class MainWindow(QMainWindow):
         put_in_title_bar(self)  # on macOS, the context bar goes in the title bar
         self.resize(1450, 900)
         self.setStyleSheet(style_sheet())
-        pg.setConfigOptions(background="w", foreground=palette.TEXT, antialias=True)
+        pg.setConfigOptions(background=palette.PAPER, foreground=palette.TEXT, antialias=True)
 
         self.model = model if model is not None else OpticalModel()
         self.bench_viewer: BenchViewer | None = None  # made on first use, then kept

@@ -90,7 +90,9 @@ mounts). A new GUI test goes in its area's file.
 - `current_first_combo`: `CurrentFirstComboBox`, a drop-down that opens with the current choice
   on top, the rest in their usual order; read and set it by data. Every drop-down is one
   (CLAUDE.md "GUI conventions"; `test_gui_conventions`).
-- `style`: style sheet, app icon, `style_plot`, `force_light_colour_scheme`. `app`: `main()`.
+- `style`: style sheet (`$name` colours filled in from `raycrafter.palette`), `app_palette`,
+  app icon, `style_plot`, `force_light_colour_scheme`. A new colour goes in `palette`, not here.
+  `app`: `main()`.
   `about_dialog`, `compile_notice` (tells the user numba is compiling).
 
 ## The update path (read before adding anything that computes)
@@ -224,3 +226,9 @@ D: while collimated, the status bar swaps RMS, magnification, EFL, BFL, f/# and 
 divergence, diameter and angular magnification; measured when nothing is dragged, as f/# is.
 X: the status bar part of 261129 "Panels for the field sweeps" (a second readout beside them).
 W: the second readout filled the status bar. Rob chose this over a box on the SV or a tag.
+
+### 261129 Vintage look: sepia inks and round icons
+D: warm paper + sepia ink; colours named in `palette` and filled into the style sheet; tool and
+context-bar icons are medallions drawn in code, lettering serif; palette 68 px.
+W: must not look like a vanilla Qt app or other optical software (Rob). No circular context
+menu yet. N: details open, e.g. bar height (52 px, Rob's notes ask for the palette's width).

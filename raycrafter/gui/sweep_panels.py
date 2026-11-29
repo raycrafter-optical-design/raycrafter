@@ -156,8 +156,10 @@ class RmsVsFieldPanel(pg.PlotWidget):
             if np.isfinite(airy_um[row]):
                 name += f" (Airy {airy_um[row]:.2f})"
                 plot.addLine(y=airy_um[row], pen=pg.mkPen(colour, style=Qt.PenStyle.DashLine))
-            # White inside where some of the light is cut off.
-            brushes = [pg.mkBrush("w" if cut else colour) for cut in result.vignetted[row]]
+            # Paper-coloured inside where some of the light is cut off.
+            brushes = [
+                pg.mkBrush(palette.PAPER if cut else colour) for cut in result.vignetted[row]
+            ]
             plot.plot(
                 result.angles_deg,
                 rms_um[row],

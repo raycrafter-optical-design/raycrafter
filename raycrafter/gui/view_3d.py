@@ -20,6 +20,7 @@ from PyQt6.QtCore import Qt
 from PyQt6.QtGui import QColor, QVector3D
 from PyQt6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
+from raycrafter import palette
 from raycrafter.core.scene import (
     APERTURE,
     AXIS,
@@ -80,7 +81,7 @@ class View3DWindow(QWidget):
         self.scene_items: list = []
 
         self.gl_view = gl.GLViewWidget()
-        self.gl_view.setBackgroundColor("w")
+        self.gl_view.setBackgroundColor(palette.PAPER)
         self.gl_view.opts["fov"] = FIELD_OF_VIEW_DEG
 
         buttons = QHBoxLayout()
