@@ -35,16 +35,21 @@ entry to "Retired".
   apertures match `SurfaceExtras` before deleting the parser.
 
 ### Ideal-lens OPD error off axis
-- **Where:** no code workaround; the wavefront quantities (RMS WFE, Strehl, PSF, MTF) are wrong
-  off axis for ideal (paraxial) lenses. See `agent_docs/optics.md`, entry 261123 "OL as the optics engine".
-  They are also wrong on axis for a finite object (e.g. 0.27 waves rms at 2f-2f, NA 0.05), so
-  the MTF of an ideal-lens design with object points (#29) is low although its spot is perfect.
+- **Where:** `raycrafter/core/ideal_lens_path.py` (the whole module), used once, in
+  `core/wavefront.py`, `trace_wavefronts`. It corrects the traced rays' optical paths; it does
+  not change Optiland.
+- **Problem (0.6.3):** the path added at an ideal lens, f - sqrt(h^2 + f^2), depends only on
+  the ray height, so it is right only for light from or to the on-axis point one focal length
+  away: off axis the wavefront is many waves wrong (SMOD4.5, ideal objective: 1.35 waves at
+  1 deg, Zemax 0.013). Also wrong on axis for a finite object away from the focal planes
+  (e.g. 0.27 waves rms at 2f-2f, NA 0.05).
+- **Still wrong:** what Optiland computes itself: the MTF (`compute_mtf`, `FFTMTF`) of a design
+  with ideal lenses, off axis or with such a finite object.
 - **Upstream status:** open, issue
   [#1248](https://github.com/optiland/optiland/issues/1248). The finite-object case is drafted
   as a comment on it (Rob to post).
-- **Seen in RaCr's own wavefront** (`c.wavefront`, 261129): SMOD4.5 (ideal objective) matches
-  Zemax roughly on axis and is wrong off axis (about 1.3 waves per degree); results say so.
-- **Remove when:** a release fixes it; add a physics check against a known value.
+- **Remove when:** a release fixes it: `test_optiland_still_needs_the_workaround`
+  (`tests/test_unit/test_ideal_lens_path.py`) then fails.
 
 
 ### Looking a glass up by name is slow
