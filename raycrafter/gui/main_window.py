@@ -95,11 +95,12 @@ from raycrafter.core.analysis import DetectorLight, FastTrace, airy_radius
 from raycrafter.core.collimation import CollimationResult
 from raycrafter.core.detector import DETECTOR_RAYS, DRAG_DETECTOR_RAYS
 from raycrafter.core.field_colours import field_colours
-from raycrafter.core.fields import chief_ray_angle_deg, field_height_mm
+from raycrafter.core.fields import chief_ray_angle_deg
 from raycrafter.core.gaps import MIN_IMAGE_GAP_MM, SOURCE_GAP_INDEX
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.plot_geometry import (
     collimation_status_texts,
+    distortion_current_value,
     f_number_text,
     field_position_text,
     image_point_text,
@@ -405,7 +406,7 @@ class MainWindow(QMainWindow):
         self.spot_tabs.currentChanged.connect(lambda _index: self.update_detector_tab())
         self.mtf_tabs.currentChanged.connect(lambda _index: self.update_mtf_tab())
         self.field_tabs.currentChanged.connect(lambda _index: self.update_field_tab())
-        self.distortion_panel.reference_changed.connect(self.update_field_tab)
+        self.distortion_panel.settings_changed.connect(self.update_field_tab)
 
     # --------------------------------------------------------------- controls
 
@@ -980,9 +981,10 @@ class MainWindow(QMainWindow):
                 self.model.compute_field_curvature(), chief_ray_angle_deg(state, selected)
             )
         elif self.field_tabs.currentWidget() is self.distortion_panel:
-            self.distortion_panel.show_result(
-                self.model.compute_distortion(self.distortion_panel.reference),
-                field_height_mm(selected),
+            panel = self.distortion_panel
+            panel.show_result(
+                self.model.compute_distortion(panel.reference, panel.mapping),
+                distortion_current_value(state),
             )
         else:
             self.back_aperture_panel.refresh(self.model)

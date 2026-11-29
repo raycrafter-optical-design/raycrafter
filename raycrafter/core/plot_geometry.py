@@ -13,6 +13,7 @@ from raycrafter.core.analysis import FNumberResult, RayPaths, SpotResult, airy_r
 from raycrafter.core.collimation import CollimationResult
 from raycrafter.core.distortion import DistortionResult
 from raycrafter.core.field_sweep import BackApertureResult, FootprintResult
+from raycrafter.core.fields import chief_ray_angle_deg, field_height_mm
 from raycrafter.core.prescription import surface_sag
 from raycrafter.core.state import (
     AXIS_START_Z,
@@ -36,6 +37,7 @@ MIN_SPOT_HALF_WIDTH_UM = 5.0  # the spot plot never zooms in beyond +/-5 um
 # The distortion curve never zooms in beyond this, so a perfect system shows a line on zero
 # rather than numerical noise.
 MIN_DISTORTION_LIMIT_PERCENT = 0.1
+MAPPING_NAMES = {"f-tan": "f-tan θ", "f-theta": "f-θ"}  # the ideal rules for beams
 
 DETECTOR_VIEW_MARGIN = 1.15  # a detector plot reaches this far beyond what it must hold
 MAX_DETECTOR_VIEW_FACTOR = 3.0  # but no further than this many detector sizes
@@ -411,17 +413,25 @@ def distortion_title(result: DistortionResult) -> str:
         return "No image: light blocked"
     # "+ 0.0" turns a rounded -0.000 into 0.000.
     title = f"Max distortion {round(largest, 3) + 0.0:+.3f}%"
+    if result.is_angle_field:
+        title += f" ({MAPPING_NAMES[result.mapping]})"
     if result.blocked_point_count:
         title += " (some points blocked)"
     return title
 
 
 def distortion_limit_percent(result: DistortionResult) -> float:
-    """Half-width (%) of the zero-centred plot of distortion against object height."""
-    largest = largest_magnitude(
-        result.height_distortion_percent, floor=MIN_DISTORTION_LIMIT_PERCENT
-    )
-    return largest * 1.1
+    """Half-width (%) of the zero-centred plot of distortion against height or angle."""
+    curves = [result.height_distortion_percent, result.f_tan_percent, result.f_theta_percent]
+    return largest_magnitude(*curves, floor=MIN_DISTORTION_LIMIT_PERCENT) * 1.1
+
+
+def distortion_current_value(state: OpticalState) -> float:
+    """Where the selected field is on the distortion curve: an object point's height (mm),
+    or the size of a beam's angle (degrees)."""
+    if state.has_finite_object:
+        return field_height_mm(state.selected_field)
+    return abs(chief_ray_angle_deg(state, state.selected_field))
 
 
 def ray_fan_limit_um(largest_error_mm: float) -> float:

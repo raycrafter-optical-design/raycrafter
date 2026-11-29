@@ -140,22 +140,28 @@ EXPLANATIONS = {
             "grid</b> is a perfectly scaled copy of the object grid; the <b>blue grid</b> shows where "
             "its points really land. The corners of the grid are as far from the axis as the "
             "farthest object point.",
+            "With beams the grid is one of field angles, equally spaced in x and y, out to the most "
+            "oblique beam. The perfect copy then follows the rule <b>f-tan θ</b> (an ideal camera "
+            "lens; the report's choice) or <b>f-θ</b> (an ideal scan lens).",
             "Blue corners outside the grey ones is <i>pincushion</i> distortion; inside them is "
             "<i>barrel</i> distortion. Distortion moves image points without blurring them.",
-            "The grey grid is scaled by the magnification measured next to the axis on the image "
-            "plane. Each image point is that of the chief ray (the ray aimed at the centre of the "
-            "first lens). A missing point means its chief ray is blocked.",
+            "The grey grid is scaled by the magnification (or, for beams, the focal length) measured "
+            "next to the axis on the image plane. Each image point is that of the chief ray: the "
+            "central ray of a beam, or from an object point the ray aimed at the centre of the "
+            "first lens. A missing point means its chief ray is blocked.",
         ],
     ),
     "distortion": (
-        "Distortion against object height",
+        "Distortion against field",
         [
             "The vertical axis is the height of an object point above the axis; the horizontal axis is "
             "how much further from the axis its image lands than it would without distortion, in "
             "percent.",
             "Positive values are <b>pincushion</b> distortion, negative values <b>barrel</b> distortion. "
             "A system free of distortion gives a line on zero. The dashed horizontal line marks the "
-            "selected field's height.",
+            "selected field.",
+            "With beams the vertical axis is the field angle, and there are two curves: against "
+            "<b>f-tan θ</b> and against <b>f-θ</b>. A scan lens aims for zero on the second.",
         ],
     ),
 }

@@ -15,8 +15,6 @@ from __future__ import annotations
 import math
 from dataclasses import asdict
 
-import numpy as np
-
 from raycrafter.core import analysis
 from raycrafter.core.examples import EXAMPLES
 from raycrafter.core.gaps import SOURCE_GAP_INDEX
@@ -34,6 +32,7 @@ from raycrafter.core.state import (
 from raycrafter.core.zmx_import import ZmxImportError
 from raycrafter.lenscatalog.catalog import CatalogEntry
 from raycrafter.lenscatalog.selection import search_catalog
+from raycrafter.mcp_server.analysis_tools import AnalysisTools, json_number
 from raycrafter.mcp_server.collimation_tools import CollimationTools
 from raycrafter.mcp_server.detector_tools import DetectorTools, detector_properties
 from raycrafter.mcp_server.plane_tools import PlaneTools
@@ -42,7 +41,6 @@ from raycrafter.mcp_server.sweep_tools import SweepTools
 from raycrafter.palette import is_hex_colour
 from raycrafter.report import figures
 
-MAX_CURVE_POINTS = 25  # curves sent to the agent are thinned to about this many points
 DEFAULT_SEARCH_LIMIT = 20
 WAVELENGTH_COLOUR = "wavelength"  # set_field(colour=...) value meaning "colour of its wavelength"
 
@@ -117,12 +115,6 @@ TOOL_NAMES = READ_ONLY_TOOL_NAMES + EDITING_TOOL_NAMES
 LINK_ONLY_TOOL_NAMES = ["get_state"]
 
 
-def _number(value: float, digits: int = 4) -> float | None:
-    """A float rounded for sending, with NaN and infinity turned into None (not valid JSON)."""
-    value = float(value)
-    return round(value, digits) if np.isfinite(value) else None
-
-
 def _element_properties(element: AnyElement) -> dict:
     """An element's type ("lens" or "aperture") and the properties of that type."""
     if isinstance(element, PlacedAperture):
@@ -135,7 +127,7 @@ def _element_properties(element: AnyElement) -> dict:
         "part_number": element.part_number,
         "vendor": element.vendor,
         "mount_type": element.mount_type,
-        "semi_aperture_mm": _number(element.semi_aperture),
+        "semi_aperture_mm": json_number(element.semi_aperture),
         "flipped": element.flipped,
         "paraxial_focal_length_mm": element.paraxial_focal_length_mm,
     }
@@ -168,19 +160,9 @@ _FIELD_PROPERTY_NAMES = {
 }
 
 
-def _thinned(values: np.ndarray, indices: np.ndarray, digits: int = 5) -> list[float | None]:
-    """The chosen entries of an array, rounded and made JSON-safe."""
-    return [_number(values[index], digits) for index in indices]
-
-
-def _thinning_indices(point_count: int) -> np.ndarray:
-    """Evenly spaced indices, at most MAX_CURVE_POINTS of them, always including the last."""
-    if point_count <= MAX_CURVE_POINTS:
-        return np.arange(point_count)
-    return np.unique(np.linspace(0, point_count - 1, MAX_CURVE_POINTS).round().astype(int))
-
-
-class DesignTools(CollimationTools, DetectorTools, PlaneTools, StopTools, SweepTools):
+class DesignTools(
+    AnalysisTools, CollimationTools, DetectorTools, PlaneTools, StopTools, SweepTools
+):
     """What an agent can ask of one ``OpticalModel``.
 
     Parameters
@@ -228,9 +210,9 @@ class DesignTools(CollimationTools, DetectorTools, PlaneTools, StopTools, SweepT
                 else None,
                 "is_stop": element.is_stop,
                 "is_back_aperture": element.is_back_aperture,
-                "front_z_mm": _number(element.z),
-                "back_z_mm": _number(element.back_z),
-                "gap_after_mm": _number(gaps[index].width_mm),
+                "front_z_mm": json_number(element.z),
+                "back_z_mm": json_number(element.back_z),
+                "gap_after_mm": json_number(gaps[index].width_mm),
                 "gap_after_locked": gaps[index].locked,
                 "assembly": element.assembly_id,
                 "assembly_name": self.model.assembly_name(index),
@@ -252,13 +234,13 @@ class DesignTools(CollimationTools, DetectorTools, PlaneTools, StopTools, SweepT
             "rays_per_field": state.rays_per_field,
             "colour_rule": str(state.colour_rule),
             "source": {
-                "z_mm": _number(state.source_z),
+                "z_mm": json_number(state.source_z),
                 "gap_to_first_lens_mm": None
                 if source_gap is None
-                else _number(source_gap.width_mm),
+                else json_number(source_gap.width_mm),
                 "gap_locked": state.source_gap_locked,
             },
-            "image_z_mm": _number(state.image_z),
+            "image_z_mm": json_number(state.image_z),
             "detector": detector_properties(state.detector),
             "stop": stop_properties(state),
             "has_unsaved_changes": self.model.has_unsaved_changes(),
@@ -316,98 +298,29 @@ class DesignTools(CollimationTools, DetectorTools, PlaneTools, StopTools, SweepT
             spot_results.append(
                 {
                     "field_index": index,
-                    "rms_radius_um": _number(spot.rms_radius * 1000.0),
-                    "airy_radius_um": None if airy is None else _number(airy * 1000.0),
+                    "rms_radius_um": json_number(spot.rms_radius * 1000.0),
+                    "airy_radius_um": None if airy is None else json_number(airy * 1000.0),
                     "rays_transmitted": len(spot.x),
-                    "chief_ray_image_mm": [_number(image_x), _number(image_y)],
+                    "chief_ray_image_mm": [json_number(image_x), json_number(image_y)],
                 }
             )
         return {
             "effective_focal_length_mm": None
             if summary is None
-            else _number(summary.effective_focal_length),
-            "back_focal_length_mm": None if summary is None else _number(summary.back_focal_length),
+            else json_number(summary.effective_focal_length),
+            "back_focal_length_mm": None
+            if summary is None
+            else json_number(summary.back_focal_length),
             "magnification": None
             if summary is None or summary.magnification is None
-            else _number(summary.magnification),
-            "f_number": None if f_number is None else _number(f_number.f_number),
+            else json_number(summary.magnification),
+            "f_number": None if f_number is None else json_number(f_number.f_number),
             "transmitted_beam_diameter_mm": None
             if f_number is None
-            else _number(f_number.transmitted_beam_diameter),
+            else json_number(f_number.transmitted_beam_diameter),
             "beam_is_clipped": None if f_number is None else f_number.beam_is_clipped,
-            "image_z_mm": _number(state.image_z),
+            "image_z_mm": json_number(state.image_z),
             "spots": spot_results,
-        }
-
-    def get_mtf(self) -> dict:
-        """MTF of the selected field against spatial frequency, with the diffraction limit."""
-        result = self.model.compute_mtf()
-        indices = _thinning_indices(len(result.frequency))
-        return {
-            "field_index": self.model.state.selected_field_index,
-            "frequency_cycles_per_mm": _thinned(result.frequency, indices, 2),
-            "tangential": _thinned(result.tangential, indices),
-            "sagittal": _thinned(result.sagittal, indices),
-            "diffraction_limit": _thinned(result.diffraction_limit, indices),
-            "note": "Empty lists mean the beam is blocked, so no MTF can be computed.",
-        }
-
-    def get_ray_fan(self) -> dict:
-        """Transverse ray aberration (um) against pupil position, selected field."""
-        result = self.model.compute_ray_fan()
-        indices = _thinning_indices(len(result.pupil))
-        return {
-            "field_index": self.model.state.selected_field_index,
-            "pupil_position": _thinned(result.pupil, indices, 3),
-            "tangential_error_um": _thinned(result.tangential_error * 1000.0, indices, 3),
-            "sagittal_error_um": _thinned(result.sagittal_error * 1000.0, indices, 3),
-            "note": "null means the ray was blocked.",
-        }
-
-    def get_through_focus(self) -> dict:
-        """RMS spot radius (um) of the selected field against image plane offset (mm)."""
-        fast_trace = self.model.trace_fast()
-        result = self.model.compute_through_focus(fast_trace)
-        indices = _thinning_indices(len(result.offsets))
-        return {
-            "field_index": fast_trace.selected_field_index,
-            "offset_from_image_plane_mm": _thinned(result.offsets, indices, 3),
-            "rms_radius_um": _thinned(result.rms_current * 1000.0, indices, 3),
-            "best_offset_mm": _number(result.best_offset),
-            "airy_radius_um": None
-            if result.airy_radius is None
-            else _number(result.airy_radius * 1000.0),
-        }
-
-    def get_field_curvature(self) -> dict:
-        """Best-focus shift (mm, from the image plane) of both fans against field angle."""
-        result = self.model.compute_field_curvature()
-        indices = _thinning_indices(len(result.angles))
-        return {
-            "angle_deg": _thinned(result.angles, indices, 3),
-            "tangential_shift_mm": _thinned(result.tangential_shift, indices, 3),
-            "sagittal_shift_mm": _thinned(result.sagittal_shift, indices, 3),
-            "note": "null means too few rays got through to find a focus.",
-        }
-
-    def get_distortion(self, reference: str = "chief_ray") -> dict:
-        """Distortion (%) of a finite object against object height, and the largest value.
-
-        reference is "chief_ray" or "centroid" (how each image point is located). Positive is
-        pincushion, negative barrel. Needs object points (set_finite_object), at least one off
-        the axis; the farthest sets the field of view.
-        """
-        result = self.model.compute_distortion(reference)
-        indices = _thinning_indices(len(result.heights))
-        return {
-            "field_index": self.model.state.selected_field_index,
-            "reference": result.reference,
-            "magnification": _number(result.magnification),
-            "max_distortion_percent": _number(result.max_distortion_percent),
-            "object_height_mm": _thinned(result.heights, indices),
-            "distortion_percent": _thinned(result.height_distortion_percent, indices),
-            "blocked_grid_points": result.blocked_point_count,
-            "note": result.unavailable_reason or "null means the light of that point was blocked.",
         }
 
     def get_plot(self, kind: str) -> bytes:
@@ -638,7 +551,7 @@ class DesignTools(CollimationTools, DetectorTools, PlaneTools, StopTools, SweepT
                 {
                     "name": part.name,
                     "elements": [element.name for element in part.elements],
-                    "length_mm": _number(part.length_mm),
+                    "length_mm": json_number(part.length_mm),
                 }
                 for part in self.model.user_parts()
             ]
@@ -872,7 +785,7 @@ class DesignTools(CollimationTools, DetectorTools, PlaneTools, StopTools, SweepT
             flip = bool(flip_if_better) and result.flip_element_index is not None
             self.model.apply_gap_optimisation(result, lock=bool(lock), flip=flip)
         optimisation = {
-            name: _number(value) if isinstance(value, float) else value
+            name: json_number(value) if isinstance(value, float) else value
             for name, value in asdict(result).items()
         }
         return {**self.get_design(), "optimisation": optimisation}
@@ -968,8 +881,8 @@ class DesignTools(CollimationTools, DetectorTools, PlaneTools, StopTools, SweepT
             "part_number": entry.part_number,
             "vendor": entry.vendor,
             "mount_type": entry.mount_type,
-            "focal_length_mm": _number(entry.focal_length),
-            "clear_diameter_mm": _number(entry.clear_diameter_mm),
+            "focal_length_mm": json_number(entry.focal_length),
+            "clear_diameter_mm": json_number(entry.clear_diameter_mm),
             "category": entry.category,
             "family": entry.family,
             "coating": entry.coating,

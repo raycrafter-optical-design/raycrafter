@@ -5,6 +5,7 @@ import pytest
 from PyQt6.QtTest import QTest
 
 from raycrafter.core.examples import basic_microscope
+from raycrafter.core.state import BeamField
 from raycrafter.gui import report_actions
 from raycrafter.gui.main_window import MainWindow
 
@@ -128,8 +129,26 @@ def test_the_distortion_tab_is_computed_when_shown_and_follows_the_design(applic
     assert panel.stack.currentWidget() is panel.height_plot
     assert panel.height_curve.getData()[1][-1] == pytest.approx(0.5)
 
-    # With beams there is nothing to show, and the title says why.
+    # With beams that pivot where the microscope images, there is nothing to show, and the
+    # title says why.
     window.model.set_finite_object(False)
     window.update_slow_plots()
-    assert "finite object" in panel.grid_plot.getPlotItem().titleLabel.text
+    assert "land on one point" in panel.grid_plot.getPlotItem().titleLabel.text
     assert panel.height_curve.getData()[0] is None or panel.height_curve.getData()[0].size == 0
+
+
+def test_the_distortion_tab_shows_beams_against_either_rule(application):
+    window = MainWindow()
+    window.model.state.fields.append(BeamField(angle_deg=5.0))
+    window.show_replaced_design()
+    window.recompute_and_redraw()
+    panel = window.distortion_panel
+    assert panel.mapping_box.isHidden()
+    window.field_tabs.setCurrentWidget(panel)
+    assert not panel.mapping_box.isHidden()
+    assert panel.height_button.text() == "Against angle"
+    assert panel.grid_plot.getPlotItem().titleLabel.text.endswith("(f-tan θ)")
+    assert panel.theta_curve.getData()[1][-1] == pytest.approx(5.0)
+
+    panel.mapping_box.setCurrentIndex(panel.mapping_box.findData("f-theta"))
+    assert panel.grid_plot.getPlotItem().titleLabel.text.endswith("(f-θ)")

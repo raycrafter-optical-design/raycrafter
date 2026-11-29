@@ -540,9 +540,11 @@ class OpticalModel:
         """Best focus against field angle (see ``analysis.compute_field_curvature``)."""
         return analysis.compute_field_curvature(self.state)
 
-    def compute_distortion(self, reference: str = "chief_ray") -> distortion.DistortionResult:
-        """Grid distortion of a finite object (see ``distortion.compute_distortion``)."""
-        return distortion.compute_distortion(self.state, reference)
+    def compute_distortion(
+        self, reference: str = "chief_ray", mapping: str = "f-tan"
+    ) -> distortion.DistortionResult:
+        """Grid distortion of points or beam angles (``distortion.compute_distortion``)."""
+        return distortion.compute_distortion(self.state, reference, mapping=mapping)
 
     def compute_collimation(self) -> collimation.CollimationResult:
         """The light leaving the last lens (see ``collimation.compute_collimation``)."""

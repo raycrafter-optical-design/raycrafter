@@ -46,7 +46,8 @@ report_3d, window, apertures, detector, drop_downs, stop, key_planes, sweeps). A
 - `sweep_panels`: `FootprintPanel`, `RmsVsFieldPanel`, `BackAperturePanel`; each `refresh`es
   itself from OM.
 - `gap_dimensions`: gap labels and the typed-gap box (`GapEditor`).
-- `analysis_panels`: one panel class per analysis plot (`SpotPanel` ... `DistortionPanel`).
+- `analysis_panels`: one panel class per analysis plot (`SpotPanel` ... `DistortionPanel`, whose
+  `settings_changed` asks for a recompute: centroid box, and for beams the f-tan/f-theta box).
 - `field_editor`: "Light" switch, value sliders (`VALUE_CONTROLS`), fld list, colour and ray
   settings; emits `fields_changed` and `drag_finished`; `is_dragging` (part of
   `MW.is_dragging`).

@@ -38,8 +38,9 @@ from raycrafter.core.field_sweep import (
     compute_footprint,
     compute_rms_vs_field,
 )
-from raycrafter.core.fields import chief_ray_angle_deg, field_height_mm
+from raycrafter.core.fields import chief_ray_angle_deg
 from raycrafter.core.plot_geometry import (
+    MAPPING_NAMES,
     aperture_blade_mm,
     aperture_radius_mm,
     axis_ranges,
@@ -47,6 +48,7 @@ from raycrafter.core.plot_geometry import (
     circle_outline,
     detector_outline,
     detector_view_half_width_mm,
+    distortion_current_value,
     distortion_limit_percent,
     distortion_title,
     footprint_view_half_width_mm,
@@ -442,23 +444,38 @@ def draw_distortion_grid(result: DistortionResult) -> Figure:
     return figure
 
 
-def draw_distortion_curve(result: DistortionResult, current_height_mm: float) -> Figure:
-    """Distortion against object height; a dashed line marks the current field's height."""
-    figure, axes = new_axes(WIDE_FIGURE_SIZE, WIDE_MARGINS, "distortion (%)", "object height (mm)")
+def draw_distortion_curve(result: DistortionResult, current_value: float) -> Figure:
+    """Distortion against object height, or for beams against field angle by both rules; a
+    dashed line marks the current field (``plot_geometry.distortion_current_value``)."""
+    value_label = "field angle (deg)" if result.is_angle_field else "object height (mm)"
+    figure, axes = new_axes(WIDE_FIGURE_SIZE, WIDE_MARGINS, "distortion (%)", value_label)
     axes.axvline(0, color=palette.FAINT, linewidth=1)
     if result.has_grid:
-        axes.axhline(current_height_mm, color=palette.FAINT, linewidth=1, linestyle="--")
-        axes.set_ylim(0, result.heights[-1] * 1.02)
+        axes.axhline(current_value, color=palette.FAINT, linewidth=1, linestyle="--")
+        axes.set_ylim(0, result.curve_values[-1] * 1.02)
     else:
         axes.set_title(result.unavailable_reason, fontsize=10, color=palette.TEXT)
-    axes.plot(
-        result.height_distortion_percent,
-        result.heights,
-        color=palette.TANGENTIAL,
-        linewidth=2,
-        marker="o",
-        markersize=3,
-    )
+    curves: list[tuple]
+    if result.is_angle_field:
+        curves = [
+            (result.f_tan_percent, MAPPING_NAMES["f-tan"], palette.TANGENTIAL, "-"),
+            (result.f_theta_percent, MAPPING_NAMES["f-theta"], palette.SAGITTAL, "--"),
+        ]
+    else:
+        curves = [(result.height_distortion_percent, None, palette.TANGENTIAL, "-")]
+    for percent, label, colour, style in curves:
+        axes.plot(
+            percent,
+            result.curve_values,
+            color=colour,
+            linestyle=style,
+            linewidth=2,
+            marker="o",
+            markersize=3,
+            label=label,
+        )
+    if result.is_angle_field:
+        axes.legend(frameon=False, fontsize=9, labelcolor=palette.TEXT)
     limit = distortion_limit_percent(result)
     axes.set_xlim(-limit, limit)
     return figure
@@ -684,4 +701,4 @@ def draw_named_plot(state: OpticalState, kind: str) -> Figure:
         return draw_pupil_walk(compute_back_aperture(state))
     if kind == "grid_distortion":
         return draw_distortion_grid(compute_distortion(state))
-    return draw_distortion_curve(compute_distortion(state), field_height_mm(state.selected_field))
+    return draw_distortion_curve(compute_distortion(state), distortion_current_value(state))

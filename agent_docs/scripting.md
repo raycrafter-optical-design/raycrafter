@@ -1,7 +1,7 @@
 # scripting: the Python Bench, the MCP server and the agent link
 
 ## Scope
-`raycrafter.api` `raycrafter.aperture_methods` `raycrafter.assembly_methods`
+`raycrafter.api` `raycrafter.analysis_methods` `raycrafter.aperture_methods` `raycrafter.assembly_methods`
 `raycrafter.detector_methods` `raycrafter.sweep_methods` `raycrafter.collimation_methods` `raycrafter.stop_methods` `raycrafter.plane_methods` `raycrafter.field_methods` `raycrafter.gap_methods`
 `raycrafter.design_files` `raycrafter.__init__` `m.*`. Window end of the link: `g.agent_link`
 (gui.md).
@@ -12,7 +12,7 @@ Tests: unit `test_api` `test_mcp_tools` `test_mcp_server` `test_agent_link`; gui
 - `raycrafter.api`: `Bench` (+ `ElementInfo` `FieldInfo` `DesignSummary`). `Bench()` headless;
   `Bench.connect()` drives the open window. Edits go through `DesignTools`; analyses run locally
   on a copy and return NumPy results (`_call`, `_state`). HOT.
-- `*_methods.py`, `design_files.py`: `Bench` mixins (`aperture_methods`, assemblies/user parts,
+- `*_methods.py`, `design_files.py`: `Bench` mixins (`analysis_methods`, `aperture_methods`, assemblies/user parts,
   flds, gaps/SP, detector, stop, planes, sweeps, files), split out to keep `api.py` under 1000 lines.
 - `raycrafter.__init__`: lazy `Bench` import so `import raycrafter` doesn't load OL/matplotlib.
 - `m.tools`: `DesignTools`: every agent operation as plain methods on an OM; no MCP library.
@@ -20,6 +20,8 @@ Tests: unit `test_api` `test_mcp_tools` `test_mcp_server` `test_agent_link`; gui
 - `m.detector_tools`: `DesignTools` mixin: get, set and remove the detector.
 - `m.stop_tools`: `DesignTools` mixin: get and set the aperture stop; make the flds fill it.
 - `m.plane_tools`: `DesignTools` mixin: `get_key_planes`, `move_element_to`.
+- `m.analysis_tools`: `DesignTools` mixin: the curve getters (MTF, ray fan, through-focus,
+  field curvature, distortion); `json_number`.
 - `m.collimation_tools`: `DesignTools` mixin: `get_collimation`.
 - `m.sweep_tools`: `DesignTools` mixin: `get_footprint`, `get_rms_vs_field`,
   `get_back_aperture`, `set_back_aperture`.

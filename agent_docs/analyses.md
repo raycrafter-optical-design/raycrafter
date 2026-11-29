@@ -16,8 +16,9 @@ Tests: unit `test_physics` `test_fast_trace` `test_distortion` `test_field_sweep
   `compute_ray_fan`, `compute_f_number`, `compute_mtf` (OL `FFTMTF`), `compute_field_curvature`,
   `find_best_focus_z` (autofocus), `airy_radius`, `transmitted`, `stop_clipped_by` (what cuts
   the on-axis light before the stop), `open_aperture_diameter_mm`.
-- `c.distortion`: `compute_distortion` -> `DistortionResult` (grid distortion of a finite
-  object, or distortion against height); traced by RaCr.
+- `c.distortion`: `compute_distortion` -> `DistortionResult`: grid distortion, and the curve
+  against object height (finite object) or field angle (beams, against f-tan and f-theta, #48);
+  traced by RaCr.
 
 - `c.field_sweep`: `compute_footprint` -> `FootprintResult` (every fld's true spot on the IP;
   the selected fld scanned over +/- angle, and its chief ray over a grid of x and y angles (2D
@@ -61,6 +62,9 @@ selected fld is swept; the footprint shows every fld too.
   analysis centres on the primary wavelength's chief ray, so adds coma shift and lateral colour;
   centred that way, SMOD4.5 agreed with OL to 4 digits (not clipped, 12 rings), and the
   footprint's max radius with Zemax (0.4736 mm at 10 deg).
+- Distortion is radial and signed. OL's `GridDistortion` takes the unsigned vector difference,
+  so differs a little (SMOD4.5 f-tan: 1.751% radial, 1.7337% OL's way, which RaCr's grid matches
+  to 4 digits). Beams whose images all coincide (pivot imaged) give a reason, not a number.
 - f-number needs an extra trace: never on the fast path during a drag.
 - OL's wavefront quantities (OPD, MTF) are wrong off axis for ideal (paraxial) lenses (upstream
   bug); MTF ignores fld offset (#10); field curvature and MTF ignore a ZMX stop pivot (#24).

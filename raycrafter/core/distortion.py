@@ -1,64 +1,108 @@
-"""Grid distortion of a finite object: how far the image of a square grid is from a scaled copy.
+"""Distortion: how far the image of a square grid is from a scaled copy of it.
 
-A square grid of object points on the source plane is imaged, and each image point is compared
-with the *ideal* one, magnification times the object point. The field of view is set by the
-design's fields: the corners of the grid are as far from the axis as the farthest object point
-(as in Zemax and Optiland). The distortion of a point, in percent, is
+For a **finite object** (object points) the grid is a square of points on the source plane,
+and the ideal image of a point is the magnification times the point. For **beams** (an object
+at infinity, e.g. a scanned beam) it is a square grid of x and y field angles, and the ideal
+image of a pair of angles is a focal length times their projection:
+
+- ``"f-tan"``: f tan(angle), the rule of an ideal camera lens;
+- ``"f-theta"``: f angle, the rule of an ideal scan lens (angles in radians).
+
+The grid's field of view is set by the design's fields: its corners are as far out as the
+farthest object point, or the most oblique beam (as in Zemax and Optiland). A beam's angle in
+x or y is that of its slope in that direction (see ``ray_launch.TiltedBeam``), and the grid
+has equal steps of angle. The distortion of a point, in percent, is
 
     100 (r_image - r_ideal) / r_ideal
 
 with r the distance from the axis, so it is positive for pincushion and negative for barrel
-distortion.
+distortion. For beams, distances are from where the beam on the axis lands.
 
-The magnification of the ideal grid is that of a point very close to the axis, measured on the
-image plane itself (as Zemax and Optiland do). At the paraxial focus this is the paraxial
-magnification. Elsewhere it is not, and using the paraxial one would report a defocused image
-as distorted all over, even next to the axis.
+The scale of the ideal grid (the magnification, or the focal length) is that of a point very
+close to the axis, measured on the image plane itself (as Zemax and Optiland do). At the
+paraxial focus this is the paraxial value. Elsewhere it is not, and using the paraxial one
+would report a defocused image as distorted all over, even next to the axis.
 
-Where an object point's image is can be taken from its chief ray (the real ray aimed at the
-centre of the first lens) or from the centroid of its spot. Only a finite object is covered:
-beams (an object at infinity) have no object grid.
+Where a point's image is can be taken from its chief ray or from the centroid of its spot.
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 
 import numpy as np
 from optiland.optic import Optic
 
 from raycrafter.core.analysis import SPOT_RINGS, transmitted
-from raycrafter.core.fields import field_height_mm, source_to_lens_mm
+from raycrafter.core.fields import chief_ray_angle_deg, field_height_mm, source_to_lens_mm
 from raycrafter.core.optic_builder import build_optic
-from raycrafter.core.ray_launch import join_rays, launch_fields, pupil_points, trace_rays
-from raycrafter.core.state import AnyField, ObjectPoint, OpticalState
+from raycrafter.core.ray_launch import (
+    TiltedBeam,
+    join_rays,
+    launch_fields,
+    pupil_points,
+    trace_rays,
+)
+from raycrafter.core.state import AnyField, BeamField, ObjectPoint, OpticalState
 
 DISTORTION_REFERENCES = ("chief_ray", "centroid")  # how an image point is located
-GRID_POINTS = 11  # object points along each side of the grid
-HEIGHT_CURVE_POINTS = 21  # object heights of the distortion curve, from the axis outwards
+ANGLE_MAPPINGS = ("f-tan", "f-theta")  # the ideal rules for beams
+GRID_POINTS = 11  # object points (or angles) along each side of the grid
+HEIGHT_CURVE_POINTS = 21  # heights or angles of the distortion curve, from the axis outwards
 # The reference magnification is measured at this fraction of the field of view. Distortion
 # grows as the square of the height, so there it is about 1e-8 of that at the edge.
 NEAR_AXIS_FRACTION = 1e-4
+SMALLEST_IMAGE_MM = 1e-6  # beams whose images all lie this close together have no scale
 
 
 @dataclass
 class DistortionResult:
-    """The image of a grid of object points, and the distortion against object height.
+    """The image of a grid of object points or field angles, and the distortion against
+    object height or field angle.
 
     The grid arrays have shape (n, n), with y changing along the first axis and x along the
-    second. Image points are NaN where no light gets through. All the arrays are empty if
-    there is nothing to image; ``unavailable_reason`` then says why.
+    second. Image points are NaN where no light gets through. For a finite object the curve
+    is ``heights`` and ``height_distortion_percent``; for beams it is ``angles_deg`` with
+    ``f_tan_percent`` and ``f_theta_percent``; the other kind's arrays are empty. With
+    nothing to image all are empty, and ``unavailable_reason`` says why.
     """
 
     reference: str  # "chief_ray" or "centroid": how the image points were located
-    magnification: float  # of the ideal grid: image over object position next to the axis
-    object_x: np.ndarray  # mm on the object (source) plane
+    # Of the ideal grid, measured next to the axis: image over object position; for beams
+    # the focal length (mm).
+    magnification: float
+    # The grid: mm on the object (source) plane; for beams, field angles in degrees.
+    object_x: np.ndarray
     object_y: np.ndarray
     image_x: np.ndarray  # mm on the image plane
     image_y: np.ndarray
     heights: np.ndarray  # object heights (mm) of the curve, from 0 to the grid's corners
     height_distortion_percent: np.ndarray  # at each of ``heights``
     unavailable_reason: str = ""
+    # The rule of the ideal grid: "linear" for a finite object, else one of ANGLE_MAPPINGS.
+    mapping: str = "linear"
+    angles_deg: np.ndarray = field(default_factory=lambda: np.empty(0))  # of a beam's curve
+    f_tan_percent: np.ndarray = field(default_factory=lambda: np.empty(0))
+    f_theta_percent: np.ndarray = field(default_factory=lambda: np.empty(0))
+
+    @property
+    def is_angle_field(self) -> bool:
+        """True for the distortion of beams, against field angle."""
+        return self.mapping in ANGLE_MAPPINGS
+
+    @property
+    def curve_values(self) -> np.ndarray:
+        """What the curve is plotted against: field angles (deg) or object heights (mm)."""
+        return self.angles_deg if self.is_angle_field else self.heights
+
+    @property
+    def curve_percent(self) -> np.ndarray:
+        """The distortion (%) along the curve, by the same rule as the grid's."""
+        if self.mapping == "f-tan":
+            return self.f_tan_percent
+        if self.mapping == "f-theta":
+            return self.f_theta_percent
+        return self.height_distortion_percent
 
     @property
     def has_grid(self) -> bool:
@@ -68,12 +112,12 @@ class DistortionResult:
     @property
     def ideal_x(self) -> np.ndarray:
         """x (mm) of the undistorted image of each grid point."""
-        return self.magnification * self.object_x
+        return self.magnification * _projected(self.object_x, self.mapping)
 
     @property
     def ideal_y(self) -> np.ndarray:
         """y (mm) of the undistorted image of each grid point."""
-        return self.magnification * self.object_y
+        return self.magnification * _projected(self.object_y, self.mapping)
 
     @property
     def grid_distortion_percent(self) -> np.ndarray:
@@ -88,9 +132,7 @@ class DistortionResult:
 
         Both the grid and the curve are searched, so a maximum part way out is found too.
         """
-        values = np.concatenate(
-            [self.grid_distortion_percent.ravel(), self.height_distortion_percent]
-        )
+        values = np.concatenate([self.grid_distortion_percent.ravel(), self.curve_percent])
         values = values[np.isfinite(values)]
         if values.size == 0:
             return float("nan")
@@ -103,21 +145,29 @@ class DistortionResult:
 
 
 def compute_distortion(
-    state: OpticalState, reference: str = "chief_ray", grid_points: int = GRID_POINTS
+    state: OpticalState,
+    reference: str = "chief_ray",
+    grid_points: int = GRID_POINTS,
+    mapping: str = "f-tan",
 ) -> DistortionResult:
-    """Image a square grid of object points and measure how distorted it is.
+    """Image a square grid of object points, or of beam angles, and measure its distortion.
 
-    The selected field gives the wavelength, and the NA used for centroids. All the points
-    are traced together, one ray each for chief rays and a spot's worth each for centroids.
+    The selected field gives the wavelength, the NA used for centroids, and for beams the
+    width and offset (so they pivot where they cross the source plane, or at a filled stop).
+    All the points are traced together, one ray each for chief rays and a spot's worth each
+    for centroids.
 
     Parameters
     ----------
     state : OpticalState
-        The bench. Its fields must be object points, at least one off the axis.
+        The bench. At least one field must be off the axis.
     reference : str
         ``"chief_ray"`` (default) or ``"centroid"``, the centroid of the point's spot.
     grid_points : int
-        Object points along each side of the grid, at least 2.
+        Points along each side of the grid, at least 2.
+    mapping : str
+        For beams, the rule of the ideal grid: ``"f-tan"`` (default) or ``"f-theta"``. The
+        curves against angle are given for both. A finite object takes no notice of it.
 
     Returns
     -------
@@ -127,7 +177,7 @@ def compute_distortion(
     Raises
     ------
     ValueError
-        If ``reference`` or ``grid_points`` is not allowed.
+        If ``reference``, ``grid_points`` or ``mapping`` is not allowed.
     """
     if reference not in DISTORTION_REFERENCES:
         raise ValueError(
@@ -135,9 +185,13 @@ def compute_distortion(
         )
     if grid_points < 2:
         raise ValueError("A grid needs at least 2 points along each side")
+    if mapping not in ANGLE_MAPPINGS:
+        raise ValueError(f"Unknown mapping {mapping!r}; choose one of: {', '.join(ANGLE_MAPPINGS)}")
     reason = _why_unavailable(state)
     if reason:
         return _no_result(reference, reason)
+    if not state.has_finite_object:
+        return _beam_distortion(state, reference, grid_points, mapping)
 
     field_radius_mm = _field_of_view_radius_mm(state)
     # The square whose corners are on the circle of that radius.
@@ -150,7 +204,12 @@ def compute_distortion(
     # One trace for the near-axis point, then the curve's points (up the y axis), then the grid.
     all_x = np.concatenate([[0.0], np.zeros(heights.size), object_x.ravel()])
     all_y = np.concatenate([[near_axis_mm], heights, object_y.ravel()])
-    image_x, image_y = _image_points(state, build_optic(state), all_x, all_y, reference)
+    selected = state.selected_field
+    assert isinstance(selected, ObjectPoint)  # a finite object's fields are all points
+    points: list[AnyField] = [
+        replace(selected, height_x_mm=float(x), height_y_mm=float(y)) for x, y in zip(all_x, all_y)
+    ]
+    image_x, image_y = _image_points(state, build_optic(state), points, reference)
 
     magnification = float(image_y[0] / near_axis_mm)
     curve = slice(1, 1 + heights.size)
@@ -169,17 +228,86 @@ def compute_distortion(
     )
 
 
+def _beam_distortion(
+    state: OpticalState, reference: str, grid_points: int, mapping: str
+) -> DistortionResult:
+    """``compute_distortion`` for beams: the grid and the curves against field angle."""
+    max_angle_deg = _field_of_view_angle_deg(state)
+    # Equal steps of angle in x and y, the corners about as far out as the most oblique beam.
+    side = np.linspace(-1.0, 1.0, grid_points) * max_angle_deg / np.sqrt(2.0)
+    angle_x, angle_y = np.meshgrid(side, side)
+    angles = np.linspace(0.0, max_angle_deg, HEIGHT_CURVE_POINTS)
+    near_axis_deg = NEAR_AXIS_FRACTION * max_angle_deg
+
+    # One trace for the near-axis beam, then the curve's (from 0, up in y), then the grid.
+    all_x = np.concatenate([[0.0], np.zeros(angles.size), angle_x.ravel()])
+    all_y = np.concatenate([[near_axis_deg], angles, angle_y.ravel()])
+    selected = state.selected_field
+    assert isinstance(selected, BeamField)
+    beams: list[AnyField] = [
+        TiltedBeam.from_beam(replace(selected, angle_deg=float(y)), x) for x, y in zip(all_x, all_y)
+    ]
+    image_x, image_y = _image_points(state, build_optic(state), beams, reference)
+    # Measured from where the beam on the axis lands (the curve's first point).
+    origin_x, origin_y = image_x[1], image_y[1]
+    if not np.isfinite([origin_x, origin_y]).all():
+        return _no_result(reference, "The beam on the axis is blocked")
+    image_x, image_y = image_x - origin_x, image_y - origin_y
+    # Where the pivot of the beams is imaged onto the image plane, every angle lands on one
+    # point: there is no scale to compare with, only rounding noise.
+    if np.nanmax(np.hypot(image_x, image_y)) < SMALLEST_IMAGE_MM:
+        return _no_result(reference, "All angles land on one point: the beams' pivot is imaged")
+
+    curve = slice(1, 1 + angles.size)
+    grid = slice(curve.stop, None)
+    radius = np.hypot(image_x[curve], image_y[curve])
+    scales, curves = {}, {}
+    for rule in ANGLE_MAPPINGS:
+        scales[rule] = float(image_y[0] / _projected(near_axis_deg, rule))
+        curves[rule] = _distortion_percent(radius, np.abs(scales[rule] * _projected(angles, rule)))
+    empty = np.empty(0)
+    return DistortionResult(
+        reference=reference,
+        magnification=scales[mapping],
+        object_x=angle_x,
+        object_y=angle_y,
+        image_x=image_x[grid].reshape(angle_x.shape),
+        image_y=image_y[grid].reshape(angle_y.shape),
+        heights=empty,
+        height_distortion_percent=empty,
+        mapping=mapping,
+        angles_deg=angles,
+        f_tan_percent=curves["f-tan"],
+        f_theta_percent=curves["f-theta"],
+    )
+
+
+def _projected(values, mapping: str):
+    """What the ideal image position is proportional to: the object coordinate itself, or
+    for a field angle (degrees) its tangent ("f-tan") or its radians ("f-theta")."""
+    if mapping == "f-tan":
+        return np.tan(np.radians(values))
+    if mapping == "f-theta":
+        return np.radians(values)
+    return values
+
+
 def _field_of_view_radius_mm(state: OpticalState) -> float:
     """How far from the axis (mm) the farthest of the design's object points is."""
     return max(field_height_mm(light) for light in state.fields)
 
 
+def _field_of_view_angle_deg(state: OpticalState) -> float:
+    """The angle to the axis (degrees) of the design's most oblique beam."""
+    return max(abs(chief_ray_angle_deg(state, light)) for light in state.fields)
+
+
 def _why_unavailable(state: OpticalState) -> str:
     """Why the design has no grid to image, in a few words for a plot title ("" if it has)."""
-    if not state.has_finite_object:
-        return "Needs a finite object (object points)"
     if not state.lenses:
         return "No lens on the bench"
+    if not state.has_finite_object:
+        return "" if _field_of_view_angle_deg(state) > 0.0 else "Tilt a beam off the axis"
     if source_to_lens_mm(state) <= 0.0:
         return "The object is on the first lens"
     if _field_of_view_radius_mm(state) == 0.0:
@@ -204,28 +332,21 @@ def _no_result(reference: str, reason: str) -> DistortionResult:
 
 
 def _image_points(
-    state: OpticalState, optic: Optic, object_x: np.ndarray, object_y: np.ndarray, reference: str
+    state: OpticalState, optic: Optic, lights: list[AnyField], reference: str
 ) -> tuple[np.ndarray, np.ndarray]:
-    """Where each object point (mm) is imaged: (x, y) in mm, NaN if no light gets through.
+    """Where each light is imaged: (x, y) in mm, NaN if none of it gets through.
 
-    Each point sends out either its chief ray or a spot's pattern of rays, and its image is
-    the mean position of those that reach the image plane (for one ray, just its position).
+    Each sends out either its chief ray or a spot's pattern of rays, and its image is the
+    mean position of those that reach the image plane (for one ray, just its position).
     """
     if reference == "chief_ray":
         pupil_x, pupil_y = np.zeros(1), np.zeros(1)
     else:
         pupil_x, pupil_y = pupil_points("hexapolar", SPOT_RINGS)
-
-    selected = state.selected_field
-    assert isinstance(selected, ObjectPoint)  # checked by _why_unavailable
-    points: list[AnyField] = [
-        replace(selected, height_x_mm=float(x), height_y_mm=float(y))
-        for x, y in zip(object_x, object_y)
-    ]
-    rays = trace_rays(optic, join_rays(launch_fields(state, points, optic, pupil_x, pupil_y)))
+    rays = trace_rays(optic, join_rays(launch_fields(state, lights, optic, pupil_x, pupil_y)))
 
     # One row for each object point, one column for each of its rays.
-    shape = (object_x.size, pupil_x.size)
+    shape = (len(lights), pupil_x.size)
     getting_through = transmitted(rays).reshape(shape)
     ray_count = getting_through.sum(axis=1)
     image = []

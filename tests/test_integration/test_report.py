@@ -17,7 +17,7 @@ def test_report_contains_every_plot(focused_model):
     focused_model.state.selected_field.angle_deg = 3.0
     page = build_report_html(focused_model)
     assert page.startswith("<!DOCTYPE html>")
-    assert page.count("<svg") == 8  # ray diagram plus seven analysis plots
+    assert page.count("<svg") == 10  # ray diagram, seven analysis plots and two of distortion
     assert "ACT508-200-A" in page
 
 

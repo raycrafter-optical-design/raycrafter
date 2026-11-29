@@ -3,7 +3,7 @@
 The report has the ray diagram across the top, a 3D view of the design that can be turned
 round (``raycrafter.report.viewer_3d``), and the analysis plots below them (spot diagram,
 through-focus, MTF, ray fan, field curvature, footprint, RMS spot radius against field angle
-and, for a finite object, two of distortion),
+and, with a field off the axis, two of distortion),
 with a row of summary tiles. Every plot has a "?" button that opens a note explaining how to
 read it. Plots are inline SVG and the style sheet and scripts (in ``assets``) are copied into
 the page, so the result is a single HTML file that can be shared, and needs no other files or
@@ -24,12 +24,13 @@ from datetime import datetime
 from raycrafter.core.analysis import StopSetValues, airy_radius
 from raycrafter.core.back_aperture import back_aperture_index
 from raycrafter.core.field_colours import field_colours
-from raycrafter.core.fields import chief_ray_angle_deg, field_height_mm
+from raycrafter.core.fields import chief_ray_angle_deg
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.plot_geometry import (
     back_aperture_text,
     collimation_text,
     detector_fraction_text,
+    distortion_current_value,
     distortion_title,
     f_number_text,
     field_name,
@@ -367,13 +368,15 @@ def build_report_html(model: OpticalModel) -> str:
             ),
         ]
 
-    # Only a finite object with a field of view has a grid to distort.
+    # Only a design with a field off the axis has a grid to distort.
     if distortion.has_grid:
         cards += [
             card_html(
                 "grid_distortion",
                 "Grid distortion",
-                "Where a square grid of object points is imaged",
+                "Where a square grid of beam angles lands"
+                if distortion.is_angle_field
+                else "Where a square grid of object points is imaged",
                 figures.figure_to_inline_svg(figures.draw_distortion_grid(distortion)),
                 "span-3",
             ),
@@ -382,7 +385,7 @@ def build_report_html(model: OpticalModel) -> str:
                 "Distortion",
                 distortion_title(distortion),
                 figures.figure_to_inline_svg(
-                    figures.draw_distortion_curve(distortion, field_height_mm(selected))
+                    figures.draw_distortion_curve(distortion, distortion_current_value(state))
                 ),
                 "span-3",
             ),

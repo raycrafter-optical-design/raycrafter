@@ -34,6 +34,7 @@ from raycrafter.core.analysis import (
 )
 from raycrafter.core.distortion import DistortionResult
 from raycrafter.core.plot_geometry import (
+    MAPPING_NAMES,
     distortion_limit_percent,
     distortion_title,
     field_name,
@@ -43,6 +44,7 @@ from raycrafter.core.plot_geometry import (
     rms_radius_text,
     spot_view_half_width_um,
 )
+from raycrafter.gui.current_first_combo import CurrentFirstComboBox
 from raycrafter.gui.style import PLOT_MIN_SIZE_PX, style_plot
 
 TITLE_SIZE = "11pt"
@@ -307,16 +309,17 @@ def _show_plain_numbers(plot_widget: pg.PlotWidget) -> None:
 
 
 class DistortionPanel(QWidget):
-    """Grid distortion of a finite object, or the distortion against object height.
+    """Grid distortion, or the distortion against object height or field angle.
 
-    The grid shows the undistorted image of a square grid (grey, dashed) and where its points
-    really land (blue). Two buttons above the plot choose which of the two plots shows, and a
-    checkbox locates the image points by spot centroid rather than chief ray.
-    ``reference_changed`` is emitted when that box is clicked: the result must then be
-    computed again.
+    The grid shows the undistorted image of a square grid of object points or beam angles
+    (grey, dashed) and where its points really land (blue). Two buttons above the plot choose
+    which of the two plots shows, and a checkbox locates the image points by spot centroid
+    rather than chief ray. For beams a drop-down chooses the rule of the undistorted grid,
+    and the curve plot has a curve for each rule. ``settings_changed`` is emitted when the
+    box or the drop-down is used: the result must then be computed again.
     """
 
-    reference_changed = pyqtSignal()
+    settings_changed = pyqtSignal()
 
     def __init__(self) -> None:
         super().__init__()
@@ -340,12 +343,21 @@ class DistortionPanel(QWidget):
         self.centroid_checkbox.setToolTip(
             "Locate each image point by the centroid of its spot instead of its chief ray"
         )
-        self.centroid_checkbox.toggled.connect(lambda _checked: self.reference_changed.emit())
+        self.centroid_checkbox.toggled.connect(lambda _checked: self.settings_changed.emit())
+        self.mapping_box = CurrentFirstComboBox()
+        for mapping, name in MAPPING_NAMES.items():
+            self.mapping_box.addItem(name, mapping)
+        self.mapping_box.setToolTip(
+            "The undistorted grid: f-tan θ (a camera lens) or f-θ (a scan lens)"
+        )
+        self.mapping_box.currentIndexChanged.connect(lambda _index: self.settings_changed.emit())
+        self.mapping_box.hide()  # until a result for beams is shown
 
         controls = QHBoxLayout()
         controls.addWidget(self.grid_button)
         controls.addWidget(self.height_button)
         controls.addStretch()
+        controls.addWidget(self.mapping_box)
         controls.addWidget(self.centroid_checkbox)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -357,6 +369,11 @@ class DistortionPanel(QWidget):
     def reference(self) -> str:
         """How the image points are to be located: ``"chief_ray"`` or ``"centroid"``."""
         return "centroid" if self.centroid_checkbox.isChecked() else "chief_ray"
+
+    @property
+    def mapping(self) -> str:
+        """The rule of the undistorted grid for beams: ``"f-tan"`` or ``"f-theta"``."""
+        return self.mapping_box.currentData()
 
     def _build_grid_plot(self) -> pg.PlotWidget:
         """The plot of the ideal and real grids, with its two curves."""
@@ -374,16 +391,16 @@ class DistortionPanel(QWidget):
         return plot_widget
 
     def _build_height_plot(self) -> pg.PlotWidget:
-        """The plot of distortion (x) against object height (y)."""
+        """The plot of distortion (x) against object height or field angle (y)."""
         plot_widget = pg.PlotWidget()
         style_plot(plot_widget, "distortion (%)", "object height (mm)")
         _show_plain_numbers(plot_widget)
         plot = plot_widget.getPlotItem()
-        plot.setTitle("Distortion against object height", size=TITLE_SIZE)
         plot.addLine(x=0, pen=pg.mkPen(palette.FAINT))
         self.selected_height_line = plot.addLine(
             y=0, pen=pg.mkPen(palette.FAINT, style=Qt.PenStyle.DashLine)
         )
+        self.height_legend = plot.addLegend(offset=(5, 5))
         self.height_curve = plot.plot(
             pen=pg.mkPen(palette.TANGENTIAL, width=2),
             symbol="o",
@@ -391,13 +408,20 @@ class DistortionPanel(QWidget):
             symbolBrush=palette.TANGENTIAL,
             symbolPen=None,
         )
+        # The second curve of beams, against f-θ.
+        self.theta_curve = plot.plot(
+            pen=pg.mkPen(palette.SAGITTAL, width=2, style=Qt.PenStyle.DashLine)
+        )
         return plot_widget
 
-    def show_result(self, result: DistortionResult, selected_height_mm: float) -> None:
-        """Draw both plots; a dashed line marks the selected field's height (mm).
+    def show_result(self, result: DistortionResult, selected_value: float) -> None:
+        """Draw both plots; a dashed line marks the selected field's height (mm) or angle
+        (degrees).
 
         With nothing to show, both are empty and the grid plot's title says why.
         """
+        self.mapping_box.setVisible(result.is_angle_field)
+        self.height_button.setText("Against angle" if result.is_angle_field else "Against height")
         ideal_x, ideal_y = grid_polylines(result.ideal_x, result.ideal_y)
         self.ideal_curve.setData(ideal_x, ideal_y, connect="finite")
         # Blocked points are NaN; connect="finite" leaves gaps there.
@@ -414,13 +438,24 @@ class DistortionPanel(QWidget):
             xRange=(-half_width, half_width), yRange=(-half_width, half_width), padding=0
         )
 
-        self.height_curve.setData(
-            result.height_distortion_percent, result.heights, connect="finite"
-        )
+        angle_field = result.is_angle_field
+        self.height_legend.clear()
+        first = result.f_tan_percent if angle_field else result.height_distortion_percent
+        self.height_curve.setData(first, result.curve_values, connect="finite")
+        theta_values = result.curve_values if angle_field else np.empty(0)
+        self.theta_curve.setData(result.f_theta_percent, theta_values, connect="finite")
+        if angle_field:
+            self.height_legend.addItem(self.height_curve, MAPPING_NAMES["f-tan"])
+            self.height_legend.addItem(self.theta_curve, MAPPING_NAMES["f-theta"])
         self.selected_height_line.setVisible(result.has_grid)
-        self.selected_height_line.setValue(selected_height_mm)
+        self.selected_height_line.setValue(selected_value)
         height_plot = self.height_plot.getPlotItem()
+        height_plot.setTitle(
+            f"Distortion against {'field angle' if angle_field else 'object height'}",
+            size=TITLE_SIZE,
+        )
+        height_plot.setLabel("left", "field angle (deg)" if angle_field else "object height (mm)")
         limit = distortion_limit_percent(result)
         height_plot.setXRange(-limit, limit, padding=0)
-        top_mm = result.heights[-1] if result.has_grid else 1.0
-        height_plot.setYRange(0, top_mm, padding=0.02)
+        top = result.curve_values[-1] if result.has_grid else 1.0
+        height_plot.setYRange(0, top, padding=0.02)
