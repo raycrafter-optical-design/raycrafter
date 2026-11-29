@@ -7,11 +7,11 @@ Tests: unit `test_step_export`; the layers' tests in `test_api`, `test_mcp_tools
 `test_files`.
 
 ## Map
-- `c.step_export`: `export_step(state, path)` -> `StepExport` (file, solid count, `left_out`
-  notes); what goes in the file and how parts are named; `step_available`, `StepExportError`.
+- `c.step_export`: `export_step(state, path, ray_rings)` -> `StepExport` (file, solid and ray
+  counts, `left_out` notes); what goes in the file and how parts are named; `step_available`, `StepExportError`.
   No OCP import. OM wrapper: `save_step`.
 - `c.step_kernel`: the only importer of OCP: `glass_solid` (profile revolved about z, exact
-  surfaces, validity checked), `write_assembly` (XDE document: names, colours, see-through).
+  surfaces, validity checked), `polylines` (rays), `write_assembly` (XDE document: names, colours, see-through).
 - Glass pieces of a lens: `glass_elements` in `c.prescription`, shared with `c.scene`.
 
 ## Dependency
@@ -25,7 +25,8 @@ installed, first import ~10 s, later ~0.4 s). Also in the `dev` extra, so tests 
   is the MCP server's channel.
 - OCP names: static methods have an _s suffix; its collections count from 1.
 - Coordinates are the bench's (z = optical axis). Each lens part's origin is its front vertex.
-- Not exported: paraxial lenses, apertures, detector, rays. Not modelled: flats, chamfers; the
+- Rays: lines from `trace_ray_bundles`, cut where blocked (`ray_lines` in `c.scene`).
+- Not exported: paraxial lenses, apertures, detector. Not modelled: flats, chamfers; the
   clear diameter is used even where the ZMX data gives a larger mechanical one.
 - Exported solids are checked in tests by reading the file back (volume, z limits, names).
 

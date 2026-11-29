@@ -64,8 +64,9 @@ along the optical axis. It needs an optional CAD library (about 60 MB to downloa
 pip install "raycrafter[cad]"
 ```
 
-Edge flats and chamfers are not modelled, and paraxial lenses, apertures, the detector and the
-rays are not exported. From a script, use `bench.save_step("my_design.step")`.
+The rays can be added as lines. Edge flats and chamfers are not modelled, and paraxial lenses,
+apertures and the detector are not exported. From a script, use
+`bench.save_step("my_design.step", ray_rings=2)`.
 
 
 ## Use it from Python

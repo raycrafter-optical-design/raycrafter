@@ -12,7 +12,7 @@ An imported design keeps the original ZMX file and the bench as imported, in its
 file too. "Save Without Original ZMX" saves the project without them, so from then on the
 design is no longer an import.
 
-Export STEP writes the lenses' shapes for CAD tools. It needs the optional CAD library, and
+Export STEP writes the lenses' shapes, and if wanted the rays, for CAD tools. It needs the optional CAD library, and
 says how to install it if it is missing.
 
 New from Example starts from one of ``raycrafter.core.examples.EXAMPLES``, such as a basic
@@ -43,6 +43,7 @@ from raycrafter.core.step_export import (
 )
 from raycrafter.core.zmx_import import ZmxImportError
 from raycrafter.gui import recent_files
+from raycrafter.gui.step_export_dialog import StepExportDialog
 
 if TYPE_CHECKING:
     from raycrafter.gui.main_window import MainWindow
@@ -67,6 +68,7 @@ class FileActions:
         self.window = window
         self.save_without_import_action: QAction | None = None  # set by build_menu
         self.recent_menu: QMenu | None = None  # set by build_menu
+        self.step_ray_rings = 0  # the last choice of rays for a STEP file
 
     def build_menu(self, file_menu: QMenu) -> None:
         """Fill the window's File menu with these actions."""
@@ -345,9 +347,13 @@ class FileActions:
         bool
             True if the file was written.
         """
-        if not step_available():  # say so before asking where to save
+        if not step_available():  # say so before asking anything
             QMessageBox.information(self.window, "Export STEP", INSTALL_MESSAGE)
             return False
+        ray_rings = StepExportDialog.ask(self.window, self.step_ray_rings)
+        if ray_rings is None:
+            return False  # dialog cancelled
+        self.step_ray_rings = ray_rings
         suggested = Path(self._suggested_path()).with_suffix(STEP_SUFFIXES[0])
         file_path, _selected_filter = QFileDialog.getSaveFileName(
             self.window, "Export STEP file", str(suggested), STEP_FILTER
@@ -363,7 +369,7 @@ class FileActions:
         QApplication.processEvents()
         failure: str | None = None
         try:
-            export = self.model.save_step(file_path)
+            export = self.model.save_step(file_path, ray_rings)
         except StepExportError as error:
             failure = str(error)
         except Exception as error:  # show any kernel problem instead of crashing the GUI

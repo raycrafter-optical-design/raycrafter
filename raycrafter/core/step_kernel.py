@@ -1,4 +1,4 @@
-"""Everything that calls the CAD library: making glass solids and writing STEP files.
+"""Everything that calls the CAD library: making solids and rays, and writing STEP files.
 
 This is the only module that imports OCP, the Python bindings of the OpenCascade kernel, an
 optional extra (``raycrafter[cad]``). Import it only through
@@ -15,9 +15,11 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
+from OCP.BRep import BRep_Builder
 from OCP.BRepBuilderAPI import (
     BRepBuilderAPI_MakeEdge,
     BRepBuilderAPI_MakeFace,
+    BRepBuilderAPI_MakePolygon,
     BRepBuilderAPI_MakeWire,
 )
 from OCP.BRepCheck import BRepCheck_Analyzer
@@ -33,12 +35,11 @@ from OCP.TCollection import TCollection_ExtendedString
 from OCP.TDataStd import TDataStd_Name
 from OCP.TDocStd import TDocStd_Document
 from OCP.TopLoc import TopLoc_Location
-from OCP.TopoDS import TopoDS_Shape
+from OCP.TopoDS import TopoDS_Compound, TopoDS_Shape
 from OCP.XCAFDoc import XCAFDoc_ColorType, XCAFDoc_DocumentTool
 
 from raycrafter.core.prescription import surface_sag
 
-GLASS_OPACITY = 0.5  # CAD tools show the glass this opaque, so that rays show through it
 SAME_POINT_MM = 1e-6  # points this close are one point: no edge is made between them
 
 
@@ -48,7 +49,7 @@ class SolidError(ValueError):
 
 @dataclass
 class Part:
-    """One lens to write: its name, colour, place on the axis and glass solids.
+    """One named thing to write: a lens (its glass solids) or a field's rays.
 
     Attributes
     ----------
@@ -56,16 +57,38 @@ class Part:
         The part's name in the CAD tool.
     colour : str
         Hex colour, e.g. ``"#3b7dd8"``.
+    shapes : list of (str, TopoDS_Shape)
+        Named shapes, relative to the part's origin. More than one makes a sub-assembly.
     z_mm : float
         Where the part's origin is on the optical axis.
-    solids : list of (str, TopoDS_Shape)
-        Each glass element's name and solid, relative to the part's origin.
+    opacity : float
+        How opaque its surfaces are, 0 to 1.
+    is_lines : bool
+        True for a part made of lines (rays) rather than surfaces, which are coloured
+        differently.
     """
 
     name: str
     colour: str
-    z_mm: float
-    solids: list[tuple[str, TopoDS_Shape]]
+    shapes: list[tuple[str, TopoDS_Shape]]
+    z_mm: float = 0.0
+    opacity: float = 1.0
+    is_lines: bool = False
+
+
+def polylines(lines: list[np.ndarray]) -> TopoDS_Shape:
+    """Several lines through (x, y, z) points (mm), each of shape (n_points, 3), as one shape."""
+    builder = BRep_Builder()
+    compound = TopoDS_Compound()
+    builder.MakeCompound(compound)
+    for points in lines:
+        polygon = BRepBuilderAPI_MakePolygon()
+        for x, y, z in points:
+            # A point on top of the one before it (a surface touching the next) adds nothing.
+            polygon.Add(gp_Pnt(float(x), float(y), float(z)))
+        if polygon.IsDone():  # at least two different points
+            builder.Add(compound, polygon.Wire())
+    return compound
 
 
 def _point(z_mm: float, height_mm: float) -> gp_Pnt:
@@ -158,9 +181,9 @@ def _set_name(label, name: str) -> None:
     TDataStd_Name.Set_s(label, TCollection_ExtendedString(name))
 
 
-def _colour(hex_colour: str) -> Quantity_ColorRGBA:
+def _colour(hex_colour: str, opacity: float) -> Quantity_ColorRGBA:
     red, green, blue = (int(hex_colour[i : i + 2], 16) / 255 for i in (1, 3, 5))
-    return Quantity_ColorRGBA(Quantity_Color(red, green, blue, Quantity_TOC_sRGB), GLASS_OPACITY)
+    return Quantity_ColorRGBA(Quantity_Color(red, green, blue, Quantity_TOC_sRGB), opacity)
 
 
 def _translation(z_mm: float) -> TopLoc_Location:
@@ -187,24 +210,27 @@ def write_assembly(assembly_name: str, parts: list[Part], file_path: Path) -> No
     assembly = shape_tool.NewShape()
     _set_name(assembly, assembly_name)
 
-    def add_solid(name: str, solid: TopoDS_Shape, colour: str):
-        label = shape_tool.AddShape(solid, False)
+    def add_shape(name: str, shape: TopoDS_Shape, part: Part):
+        label = shape_tool.AddShape(shape, False)
         _set_name(label, name)
-        colour_tool.SetColor(label, _colour(colour), XCAFDoc_ColorType.XCAFDoc_ColorSurf)
+        colour_type = XCAFDoc_ColorType.XCAFDoc_ColorSurf
+        if part.is_lines:
+            colour_type = XCAFDoc_ColorType.XCAFDoc_ColorCurv
+        colour_tool.SetColor(label, _colour(part.colour, part.opacity), colour_type)
         return label
 
     def add_component(parent, label, name: str, location: TopLoc_Location) -> None:
         _set_name(shape_tool.AddComponent(parent, label, location), name)
 
     for part in parts:
-        if len(part.solids) == 1:
-            label = add_solid(part.name, part.solids[0][1], part.colour)
-        else:  # a sub-assembly of the glass elements
+        if len(part.shapes) == 1:
+            label = add_shape(part.name, part.shapes[0][1], part)
+        else:  # a sub-assembly, e.g. of a doublet's glass elements
             label = shape_tool.NewShape()
             _set_name(label, part.name)
-            for name, solid in part.solids:
-                solid_label = add_solid(name, solid, part.colour)
-                add_component(label, solid_label, name, TopLoc_Location())
+            for name, shape in part.shapes:
+                shape_label = add_shape(name, shape, part)
+                add_component(label, shape_label, name, TopLoc_Location())
         add_component(assembly, label, part.name, _translation(part.z_mm))
     shape_tool.UpdateAssemblies()
 

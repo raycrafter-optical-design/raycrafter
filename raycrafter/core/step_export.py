@@ -1,4 +1,4 @@
-"""Export the lenses of a design as a STEP file, for CAD tools (#115).
+"""Export a design as a STEP file, for CAD tools (#115, #116).
 
 ``export_step`` writes one STEP assembly holding a solid for each glass element of each lens:
 its two surfaces, exact (not triangles), turned about the optical axis out to the clear
@@ -7,6 +7,10 @@ part number; a cemented or air-spaced lens is a sub-assembly of its glass elemen
 
 Coordinates are the bench's, in mm: z along the optical axis, y up in the side view. Each
 lens has its own origin at its front vertex, placed at the lens's z.
+
+On request each field's rays are written too, as lines in the field's colour, one part per
+field: the central ray and rings of rays about it across the beam, traced in 3D. A ray ends
+where it is blocked.
 
 Not modelled: edge flats and chamfers, which the catalogue does not give, so the surfaces run
 to the full diameter. Paraxial lenses (no thickness) and apertures are left out, and
@@ -27,11 +31,17 @@ from pathlib import Path
 from types import ModuleType
 
 from raycrafter import palette
+from raycrafter.core.analysis import trace_ray_bundles
+from raycrafter.core.field_colours import field_colours
+from raycrafter.core.plot_geometry import field_name
 from raycrafter.core.prescription import glass_elements
+from raycrafter.core.scene import ray_lines
 from raycrafter.core.state import OpticalState, PlacedAperture, PlacedLens
 
 STEP_SUFFIXES = (".step", ".stp")
 ASSEMBLY_NAME = "RayCrafter design"
+GLASS_OPACITY = 0.5  # CAD tools show the glass this opaque, so that rays show through it
+MAX_RAY_RINGS = 6  # 127 rays for each field
 INSTALL_MESSAGE = (
     'STEP export needs the optional CAD library. Install it with: pip install "raycrafter[cad]"'
 )
@@ -53,11 +63,19 @@ class StepExport:
         The number of glass solids in it.
     left_out : list of str
         Anything on the bench that is not in the file, one sentence each.
+    ray_count : int
+        The number of rays in it.
     """
 
     file_path: Path
     solid_count: int
     left_out: list[str] = field(default_factory=list)
+    ray_count: int = 0
+
+
+def rays_per_field(ray_rings: int) -> int:
+    """The number of rays each field has with this many rings about its central ray."""
+    return 0 if ray_rings == 0 else 1 + 3 * ray_rings * (ray_rings + 1)
 
 
 def step_available() -> bool:
@@ -65,8 +83,8 @@ def step_available() -> bool:
     return importlib.util.find_spec("OCP") is not None
 
 
-def export_step(state: OpticalState, file_path: str | Path) -> StepExport:
-    """Write the lenses on the bench to a STEP file.
+def export_step(state: OpticalState, file_path: str | Path, ray_rings: int = 0) -> StepExport:
+    """Write the lenses on the bench, and if asked the rays, to a STEP file.
 
     Parameters
     ----------
@@ -75,6 +93,9 @@ def export_step(state: OpticalState, file_path: str | Path) -> StepExport:
     file_path : str or Path
         The file to write; ``.step`` is added to a name with no extension. An existing file
         is replaced only once the new one has been written.
+    ray_rings : int
+        0 for no rays; otherwise each field gets its central ray and this many rings of rays
+        about it (``rays_per_field``), up to MAX_RAY_RINGS.
 
     Returns
     -------
@@ -85,8 +106,10 @@ def export_step(state: OpticalState, file_path: str | Path) -> StepExport:
     ------
     StepExportError
         If the CAD library is not installed, no lens has any glass to export, a lens cannot
-        be made into a solid, or the file cannot be written.
+        be made into a solid, ``ray_rings`` is out of range, or the file cannot be written.
     """
+    if not 0 <= ray_rings <= MAX_RAY_RINGS:
+        raise StepExportError(f"The number of ray rings must be from 0 to {MAX_RAY_RINGS}.")
     lenses = [element for element in state.elements if isinstance(element, PlacedLens)]
     solid_lenses = [lens for lens in lenses if not lens.is_paraxial]
     if not solid_lenses:
@@ -102,14 +125,35 @@ def export_step(state: OpticalState, file_path: str | Path) -> StepExport:
     for name, lens in zip(_unique_names(solid_lenses), solid_lenses):
         solids = _lens_solids(kernel, name, lens)
         colour = palette.LENS if lens.assembly_id is None else palette.ASSEMBLY
-        parts.append(kernel.Part(name, colour, lens.z, solids))
+        parts.append(kernel.Part(name, colour, solids, lens.z, opacity=GLASS_OPACITY))
         solid_count += len(solids)
+
+    ray_count = 0
+    if ray_rings:
+        ray_parts, ray_count = _ray_parts(kernel, state, ray_rings)
+        parts += ray_parts
 
     try:
         kernel.write_assembly(ASSEMBLY_NAME, parts, target)
     except OSError as error:
         raise StepExportError(f"Could not write {target}: {error}") from error
-    return StepExport(target, solid_count, _left_out(state))
+    return StepExport(target, solid_count, _left_out(state), ray_count)
+
+
+def _ray_parts(kernel: ModuleType, state: OpticalState, ray_rings: int) -> tuple[list, int]:
+    """One part of lines for each field that gets any light through, and how many rays."""
+    colours = field_colours(state)
+    parts = []
+    ray_count = 0
+    for index, paths in enumerate(trace_ray_bundles(state, ray_rings)):
+        lines = ray_lines(paths)
+        if not lines:
+            continue
+        name = f"{field_name(index)} rays"
+        shape = kernel.polylines(list(lines))
+        parts.append(kernel.Part(name, colours[index], [(name, shape)], is_lines=True))
+        ray_count += len(lines)
+    return parts, ray_count
 
 
 def _load_kernel() -> ModuleType:

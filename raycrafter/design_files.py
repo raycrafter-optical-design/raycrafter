@@ -150,18 +150,22 @@ class DesignFileMethods:
         self._call("save_zmx", file_path=absolute_path)
         return Path(absolute_path)
 
-    def save_step(self, file_path: str | Path) -> StepExport:
-        """Export the lenses as a STEP file for CAD tools.
+    def save_step(self, file_path: str | Path, ray_rings: int = 0) -> StepExport:
+        """Export the lenses, and if asked the rays, as a STEP file for CAD tools.
 
         Each glass element becomes an exact solid, in mm, with z along the optical axis;
         ``.step`` is added to a name with no extension. Edge flats and chamfers are not
         modelled. Needs the optional CAD library: ``pip install "raycrafter[cad]"``.
 
+        With ``ray_rings`` from 1 to 6, each field's rays are added as lines in its colour:
+        its central ray and that many rings of rays about it (1 ring is 7 rays, 3 are 37).
+
         Returns
         -------
         StepExport
-            ``file_path`` (the file written), ``solid_count``, and ``left_out``: a sentence
-            for each kind of thing on the bench that the file does not hold.
+            ``file_path`` (the file written), ``solid_count``, ``ray_count``, and
+            ``left_out``: a sentence for each kind of thing on the bench that the file does
+            not hold.
 
         Raises
         ------
@@ -171,10 +175,15 @@ class DesignFileMethods:
 
         Example
         -------
-        >>> Bench().save_step("my_design.step")  # doctest: +SKIP
+        >>> Bench().save_step("my_design.step", ray_rings=2)  # doctest: +SKIP
         """
-        result = self._call("save_step", file_path=_absolute(file_path))
-        return StepExport(Path(result["saved_to"]), result["solid_count"], result["left_out"])
+        result = self._call("save_step", file_path=_absolute(file_path), ray_rings=ray_rings)
+        return StepExport(
+            Path(result["saved_to"]),
+            result["solid_count"],
+            result["left_out"],
+            result["ray_count"],
+        )
 
 
 def _absolute(file_path: str | Path) -> str:

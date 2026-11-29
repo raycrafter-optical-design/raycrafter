@@ -5,6 +5,7 @@ from PyQt6.QtWidgets import QApplication, QFileDialog, QMessageBox
 
 from raycrafter.gui import file_actions, recent_files
 from raycrafter.gui.main_window import EDIT_MENU_TITLE, MainWindow
+from raycrafter.gui.step_export_dialog import StepExportDialog
 from raycrafter.report import build_report_html
 
 
@@ -191,12 +192,16 @@ def test_export_step_writes_a_file_or_says_how_to_install_the_library(
     monkeypatch.setattr(
         QMessageBox, "information", lambda _parent, title, text: messages.append(text)
     )
+    monkeypatch.setattr(StepExportDialog, "ask", lambda _parent, _rings: 2)
+    # An unexpected error box would otherwise wait for ever with no screen to close it on.
+    monkeypatch.setattr(QMessageBox, "critical", lambda _parent, _title, text: pytest.fail(text))
     monkeypatch.setattr(
         QFileDialog, "getSaveFileName", lambda *_args: (str(tmp_path / "design"), "")
     )
 
     assert window.files.export_step()
-    assert (tmp_path / "design.step").exists() and messages == []
+    assert "Field 0 rays" in (tmp_path / "design.step").read_text() and messages == []
+    assert window.files.step_ray_rings == 2  # offered again next time
     assert QApplication.overrideCursor() is None  # the wait cursor is gone
 
     window.model.insert_element(window.model.make_paraxial_lens(50.0, z=300.0))
@@ -208,3 +213,10 @@ def test_export_step_writes_a_file_or_says_how_to_install_the_library(
     monkeypatch.setattr(QFileDialog, "getSaveFileName", lambda *_args: pytest.fail("asked"))
     assert not window.files.export_step()
     assert "raycrafter[cad]" in messages.pop()
+
+
+def test_step_dialog_offers_rays_with_the_last_choice_selected(application):
+    dialog = StepExportDialog(None, ray_rings=2)
+    assert dialog.rays.currentData() == 2
+    assert dialog.rays.itemText(dialog.rays.findData(0)) == "None"
+    assert dialog.rays.itemText(dialog.rays.findData(1)) == "7 for each field"

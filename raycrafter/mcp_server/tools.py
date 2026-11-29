@@ -893,19 +893,23 @@ class DesignTools(
             raise ValueError(f"Could not save {file_path}: {error}") from error
         return {"saved_to": file_path}
 
-    def save_step(self, file_path: str) -> dict:
-        """Export the lenses to a STEP file, to open in a CAD tool.
+    def save_step(self, file_path: str, ray_rings: int = 0) -> dict:
+        """Export the lenses, and if asked the rays, to a STEP file for a CAD tool.
 
         Each glass element is an exact solid, in mm, with z along the optical axis. Returns
         the file written, the number of solids and what was left out (paraxial lenses,
         apertures and the detector). Edge flats and chamfers are not modelled. Needs the
         optional CAD library, ``pip install "raycrafter[cad]"``. This does not save the
         design.
+
+        With ``ray_rings`` from 1 to 6, each field's rays are added as lines: its central ray
+        and that many rings of rays about it (1 ring is 7 rays, 3 are 37).
         """
-        export = self.model.save_step(file_path)
+        export = self.model.save_step(file_path, ray_rings)
         return {
             "saved_to": str(export.file_path),
             "solid_count": export.solid_count,
+            "ray_count": export.ray_count,
             "left_out": export.left_out,
         }
 

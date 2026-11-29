@@ -4,14 +4,20 @@ import math
 import subprocess
 import sys
 
+import numpy as np
 import pytest
 from OCP.Bnd import Bnd_Box
+from OCP.BRep import BRep_Tool
 from OCP.BRepBndLib import BRepBndLib
 from OCP.BRepGProp import BRepGProp
 from OCP.GProp import GProp_GProps
 from OCP.STEPControl import STEPControl_Reader
+from OCP.TopAbs import TopAbs_VERTEX
+from OCP.TopExp import TopExp_Explorer
+from OCP.TopoDS import TopoDS
 
 from raycrafter.core import step_export, step_kernel
+from raycrafter.core.analysis import trace_ray_bundles
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.prescription import glass_elements
 from raycrafter.core.state import PlacedAperture
@@ -180,3 +186,67 @@ def test_surfaces_that_cross_before_the_edge_are_refused():
 def test_the_cad_library_is_not_loaded_until_a_file_is_written():
     code = "import sys, raycrafter.core.model; assert 'OCP' not in sys.modules"
     subprocess.run([sys.executable, "-c", code], check=True)
+
+
+def vertex_points(shape):
+    """The (x, y, z) of every vertex of a shape, rounded to 1 um, without repeats."""
+    points = set()
+    explorer = TopExp_Explorer(shape, TopAbs_VERTEX)
+    while explorer.More():
+        point = BRep_Tool.Pnt_s(TopoDS.Vertex(explorer.Current()))
+        points.add(tuple(round(value, 3) + 0.0 for value in (point.X(), point.Y(), point.Z())))
+        explorer.Next()
+    return points
+
+
+def traced_points(state, rings):
+    """Every point of every traced ray, up to where it is blocked, rounded likewise."""
+    points = set()
+    for paths in trace_ray_bundles(state, rings):
+        for ray in range(paths.z.shape[1]):
+            for x, y, z in zip(paths.x[:, ray], paths.y[:, ray], paths.z[:, ray]):
+                if not np.isfinite([x, y, z]).all():
+                    break
+                points.add(tuple(round(float(value), 3) + 0.0 for value in (x, y, z)))
+    return points
+
+
+def test_exported_rays_are_the_traced_rays(tmp_path):
+    model = OpticalModel()
+    model.add_field()
+    model.state.fields[1].angle_deg = 2.0
+    lenses_only = model.save_step(tmp_path / "lenses.step")
+
+    export = model.save_step(tmp_path / "rays.step", ray_rings=2)
+
+    assert lenses_only.ray_count == 0
+    assert export.ray_count == 2 * step_export.rays_per_field(2) == 38
+    lens_points = vertex_points(read_back(lenses_only.file_path))
+    ray_points = vertex_points(read_back(export.file_path)) - lens_points
+    expected = traced_points(model.state, 2)
+    assert ray_points <= expected and len(expected - ray_points - lens_points) == 0
+    text = export.file_path.read_text()
+    assert "'Field 0 rays'" in text and "'Field 1 rays'" in text
+    assert "CURVE_STYLE" in text  # the lines carry their field's colour
+
+
+def test_a_blocked_ray_stops_where_it_is_blocked(empty_model, tmp_path):
+    empty_model.add_lens("AC020-004-A")  # 2 mm across, in a 10 mm beam
+    state = empty_model.state
+
+    export = empty_model.save_step(tmp_path / "blocked.step", ray_rings=3)
+
+    furthest_z = {point[2] for point in vertex_points(read_back(export.file_path))}
+    outer_rays = [
+        point
+        for point in vertex_points(read_back(export.file_path))
+        if math.hypot(point[0], point[1]) > 4.0
+    ]
+    assert max(furthest_z) == pytest.approx(state.image_z, abs=1e-3)  # the inner rays
+    assert outer_rays and max(point[2] for point in outer_rays) < state.image_z - 1.0
+
+
+@pytest.mark.parametrize("rings", [-1, 7])
+def test_the_number_of_ray_rings_is_limited(tmp_path, rings):
+    with pytest.raises(step_export.StepExportError, match="ray rings"):
+        OpticalModel().save_step(tmp_path / "design.step", ray_rings=rings)
