@@ -11,6 +11,7 @@ import numpy as np
 
 from raycrafter.core.analysis import FNumberResult, RayPaths, SpotResult, airy_radius
 from raycrafter.core.distortion import DistortionResult
+from raycrafter.core.field_sweep import FootprintResult
 from raycrafter.core.prescription import surface_sag
 from raycrafter.core.state import (
     AXIS_START_Z,
@@ -215,6 +216,36 @@ def stop_warnings(state: OpticalState, stop_values: list, clipped_by: int | None
             "before the stop does"
         )
     return warnings
+
+
+def footprint_view_half_width_mm(result: FootprintResult, detector: Detector | None) -> float:
+    """How far (mm) a plot of the footprint reaches from the axis, in x and y: far enough for
+    all the light, and for the detector if there is one."""
+    spots = [*result.field_spots, *result.scan_spots]
+    reach = largest_magnitude(
+        *[spot.position_x for spot in spots], *[spot.position_y for spot in spots]
+    )
+    if detector is not None:
+        reach = max(reach, detector.half_width_mm, detector.half_height_mm)
+    return DETECTOR_VIEW_MARGIN * (reach or 1.0)  # no light and no detector: any range will do
+
+
+def field_of_view_text(result: FootprintResult) -> str:
+    """The field of view for display, e.g. "3.492 mm over ±2 deg", or why there is none."""
+    if result.unavailable_reason:
+        return result.unavailable_reason
+    angles = f"±{result.max_angle_deg:.4g} deg"
+    if not np.isfinite(result.field_of_view_mm):
+        return f"chief ray blocked within {angles}"
+    return f"{result.field_of_view_mm:.4g} mm over {angles}"
+
+
+def unaimable_sweep_text(angles_deg: list[float]) -> str:
+    """The warning for the angles of a sweep that could not fill the stop ("" if none)."""
+    if not angles_deg:
+        return ""
+    angles = ", ".join(f"{angle:+.4g}" for angle in angles_deg)
+    return f"Cannot fill the stop at {angles} deg: launched as typed there"
 
 
 def source_caption(state: OpticalState) -> str:

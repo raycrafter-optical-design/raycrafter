@@ -2,7 +2,8 @@
 
 The report has the ray diagram across the top, a 3D view of the design that can be turned
 round (``raycrafter.report.viewer_3d``), and the analysis plots below them (spot diagram,
-through-focus, MTF, ray fan, field curvature and, for a finite object, two of distortion),
+through-focus, MTF, ray fan, field curvature, footprint, RMS spot radius against field angle
+and, for a finite object, two of distortion),
 with a row of summary tiles. Every plot has a "?" button that opens a note explaining how to
 read it. Plots are inline SVG and the style sheet and scripts (in ``assets``) are copied into
 the page, so the result is a single HTML file that can be shared, and needs no other files or
@@ -29,11 +30,13 @@ from raycrafter.core.plot_geometry import (
     distortion_title,
     f_number_text,
     field_name,
+    field_of_view_text,
     field_position_text,
     image_point_text,
     magnification_text,
     rms_radius_text,
     stop_warnings,
+    unaimable_sweep_text,
 )
 from raycrafter.core.state import (
     AnyElement,
@@ -173,6 +176,8 @@ def build_report_html(model: OpticalModel) -> str:
     ray_fan = model.compute_ray_fan()
     curvature = model.compute_field_curvature()
     distortion = model.compute_distortion()
+    footprint = model.compute_footprint()
+    rms_vs_field = model.compute_rms_vs_field()
 
     spot = fast_trace.spot
     summary = fast_trace.summary
@@ -204,6 +209,10 @@ def build_report_html(model: OpticalModel) -> str:
         filled = "filled by the fields" if state.fields_fill_stop else "not filled"
         name = html.escape(state.elements[stop].name)
         chips.append(chip_html("Aperture stop", f"{name}, {filled}"))
+    # With every field on the axis the range swept is only a default, so no tile then.
+    off_axis = any(chief_ray_angle_deg(state, light) != 0.0 for light in state.fields)
+    if off_axis and not footprint.unavailable_reason:
+        chips.append(chip_html("Field of view", html.escape(field_of_view_text(footprint))))
     detector_light = None if state.detector is None else model.compute_detector()
     if detector_light is not None:
         selected_fraction = detector_light[state.selected_field_index].fraction
@@ -285,6 +294,40 @@ def build_report_html(model: OpticalModel) -> str:
             figures.figure_to_inline_svg(
                 figures.draw_field_curvature(curvature, chief_ray_angle_deg(state, selected))
             ),
+            "span-3",
+        ),
+    ]
+
+    swung_name = field_name(footprint.field_index)
+    chief_points = [
+        f'<span style="color:{colours[index]}">{field_name(index)}: '
+        f"{html.escape(image_point_text(*point))}</span>"
+        for index, point in enumerate(footprint.field_chief_ray_points)
+    ]
+    footprint_notes = [
+        html.escape(f"Field of view: {field_of_view_text(footprint)} ({swung_name} swung)"),
+        *chief_points,
+    ]
+    rms_notes = [html.escape(f"{swung_name} swung, on the image plane")]
+    if rms_vs_field.vignetted.any():
+        rms_notes.append("hollow markers: some light is cut off")
+    for notes, result in ((footprint_notes, footprint), (rms_notes, rms_vs_field)):
+        warning = unaimable_sweep_text(result.unaimable_angles_deg)
+        if warning:
+            notes.append(f"<b>{html.escape(warning)}</b>")
+    cards += [
+        card_html(
+            "footprint",
+            "Footprint",
+            " &middot; ".join(footprint_notes),
+            figures.figure_to_inline_svg(figures.draw_footprint(state, footprint)),
+            "span-3",
+        ),
+        card_html(
+            "rms_vs_field",
+            "RMS spot radius against field angle",
+            " &middot; ".join(rms_notes),
+            figures.figure_to_inline_svg(figures.draw_rms_vs_field(rms_vs_field)),
             "span-3",
         ),
     ]

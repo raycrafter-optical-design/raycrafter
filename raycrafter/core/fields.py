@@ -8,6 +8,8 @@ switch (``set_finite_object``) converts every field at once.
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 import numpy as np
 
 from raycrafter.core.optic_builder import build_optic
@@ -85,6 +87,22 @@ def chief_ray_angle_deg(state: OpticalState, light: AnyField) -> float:
     height_mm = field_height_mm(light)
     angle_deg = float(np.degrees(np.arctan2(height_mm, distance_mm)))
     return -angle_deg if light.height_y_mm > 0.0 else angle_deg
+
+
+def swung_to_angle(state: OpticalState, light: AnyField, angle_deg: float) -> AnyField:
+    """A copy of a field with its chief ray at ``angle_deg`` in front of the first lens.
+
+    A beam is given that angle and keeps its offset, so beams swung through a range of
+    angles pivot where they cross the source plane (the place for a scanner), or at the
+    aperture stop while the fields fill it. An object point is moved in y, to -d tan(angle)
+    at a distance d in front of the first lens, so that its chief ray rises at that angle
+    (see ``chief_ray_angle_deg``); with the object on the first lens (d = 0) every angle
+    gives the point on the axis.
+    """
+    if isinstance(light, BeamField):
+        return replace(light, angle_deg=float(angle_deg))
+    height_mm = -source_to_lens_mm(state) * float(np.tan(np.radians(angle_deg)))
+    return replace(light, height_x_mm=0.0, height_y_mm=height_mm)
 
 
 def set_finite_object(state: OpticalState, finite: bool) -> None:

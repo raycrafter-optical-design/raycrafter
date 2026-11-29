@@ -28,7 +28,7 @@ from scipy.optimize import minimize_scalar
 
 from raycrafter.core import detector
 from raycrafter.core.apertures import open_diameter_mm
-from raycrafter.core.fields import source_to_lens_mm
+from raycrafter.core.fields import source_to_lens_mm, swung_to_angle
 from raycrafter.core.optic_builder import (
     build_optic,
     build_optic_for_beam,
@@ -849,25 +849,17 @@ def compute_field_curvature(state: OpticalState) -> FieldCurvatureResult:
     ``FieldCurvature`` class (see agent_docs/analyses.md).
 
     An object point is moved instead, below the axis, so that its chief ray rises through
-    the same angles (see ``fields.chief_ray_angle_deg``): its height is -d tan(angle) at a
-    distance d in front of the first lens. With the object on the first lens every shift is
-    NaN.
+    the same angles (see ``fields.swung_to_angle``). With the object on the first lens every
+    shift is NaN.
     """
     angles = np.linspace(0.0, FIELD_CURVATURE_MAX_ANGLE, FIELD_CURVATURE_POINTS)
     optic = build_optic(state)
     selected = state.selected_field
-    distance_mm = source_to_lens_mm(state)
-    if isinstance(selected, ObjectPoint) and distance_mm <= 0.0:
+    if isinstance(selected, ObjectPoint) and source_to_lens_mm(state) <= 0.0:
         no_focus = np.full(angles.size, np.nan)
         return FieldCurvatureResult(angles, no_focus, no_focus.copy())
 
-    swung_fields: list[AnyField] = []
-    for angle in angles:
-        if isinstance(selected, ObjectPoint):
-            height_mm = -distance_mm * float(np.tan(np.radians(angle)))
-            swung_fields.append(replace(selected, height_x_mm=0.0, height_y_mm=height_mm))
-        else:
-            swung_fields.append(replace(selected, angle_deg=float(angle)))
+    swung_fields = [swung_to_angle(state, selected, angle) for angle in angles]
 
     # Every angle's two fans (along y, then along x) in one launch and one trace.
     count = FIELD_CURVATURE_FAN_RAYS

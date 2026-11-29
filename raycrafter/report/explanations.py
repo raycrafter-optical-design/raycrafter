@@ -83,6 +83,35 @@ EXPLANATIONS = {
             "horizontal line, when present, marks the selected field's angle.",
         ],
     ),
+    "footprint": (
+        "Footprint on the image plane",
+        [
+            "The image plane seen face-on, with everything drawn <b>where it really lands</b> (the "
+            "spot diagram instead centres each field on itself). The design's fields are in their "
+            "colours, each with a ring around its chief ray, the central ray of the beam.",
+            "The <b>grey line</b> is the path of the chief ray as the selected field is swung from "
+            "one end of the angles to the other: its length is the <b>field of view</b> in this "
+            "plane. The pale grey dots are the whole spots along the way. A teal outline is the "
+            "detector.",
+            "Beams swing about the point where they cross the source plane, so put the source plane "
+            "at a scanner; while the fields fill the aperture stop they swing about the stop. The "
+            "swing is up and down only.",
+        ],
+    ),
+    "rms_vs_field": (
+        "RMS spot radius against field angle",
+        [
+            "How sharp the image is across the field of view: the vertical axis is the RMS spot "
+            "radius on the current image plane (smaller is better), the horizontal axis the angle "
+            "of the beam, or of the chief ray from an object point. There is one curve for each "
+            "wavelength of the design's fields.",
+            "Each <b>dashed line</b> is the Airy radius of its wavelength on the axis, the "
+            "diffraction limit. Where a curve lies below it, diffraction sets the sharpness.",
+            "Each spot is measured about its own centre, so a shift of one colour against another "
+            "does not count. <b>Hollow markers</b> show angles where a lens rim or an aperture cuts "
+            "off some of the light, which can make a spot smaller.",
+        ],
+    ),
     "grid_distortion": (
         "Grid distortion",
         [

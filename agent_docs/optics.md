@@ -22,7 +22,8 @@ Tests: unit `test_physics` (ACT508-200-A BFL etc.; must always pass) `test_fast_
   each redraw from the last solution.
 - `c.aiming`: `aim`, the vectorised Newton/Broyden solver for real ray aiming (no optics).
 - `c.fields`: the two kinds of fld (`BeamField` = object at infinity, `ObjectPoint` = finite
-  object on SP); switching a design between them; `field_height_mm`, `chief_ray_angle_deg`;
+  object on SP); switching a design between them; `field_height_mm`, `chief_ray_angle_deg`, `swung_to_angle`
+  (one fld at another angle, for analyses);
   `set_rays_per_field` (rays drawn per fld, `OS.rays_per_field`; limits in `c.state`).
 - `c.field_colours`: the colour each fld is drawn in (`field_colours(state)`; never read
   `field.colour` to draw): `OS.colour_rule` (`ColourRule` in `c.state`) by wavelength, angle,

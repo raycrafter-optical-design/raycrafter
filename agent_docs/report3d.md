@@ -8,7 +8,8 @@ integration `test_report.py`; gui `test_report_3d`.
 
 ## Map
 - `c.plot_geometry`: geometry and label text used by both GUI and report (`axis_ranges`,
-  `lens_surface_arcs`, `aperture_blade_mm`, `detector_outline`, `stop_warnings`, `ray_polylines`, readout text
+  `lens_surface_arcs`, `aperture_blade_mm`, `detector_outline`, `footprint_view_half_width_mm`,
+  `stop_warnings`, `ray_polylines`, readout text
   such as `f_number_text`). Change a drawing here once.
 - `c.scene`: bench -> 3D meshes and polylines (`build_scene`), JSON form `scene_to_dict`
   (`raycrafter-scene` v1; a `SceneObject` has a kind, e.g. `LENS`, `DETECTOR`). Drawn by

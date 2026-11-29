@@ -37,6 +37,7 @@ from raycrafter.lenscatalog.selection import search_catalog
 from raycrafter.mcp_server.detector_tools import DetectorTools, detector_properties
 from raycrafter.mcp_server.plane_tools import PlaneTools
 from raycrafter.mcp_server.stop_tools import StopTools, stop_properties
+from raycrafter.mcp_server.sweep_tools import SweepTools
 from raycrafter.palette import is_hex_colour
 from raycrafter.report import figures
 
@@ -58,6 +59,8 @@ READ_ONLY_TOOL_NAMES = [
     "get_through_focus",
     "get_field_curvature",
     "get_distortion",
+    "get_footprint",
+    "get_rms_vs_field",
     "get_plot",
     "list_user_parts",
 ]
@@ -173,7 +176,7 @@ def _thinning_indices(point_count: int) -> np.ndarray:
     return np.unique(np.linspace(0, point_count - 1, MAX_CURVE_POINTS).round().astype(int))
 
 
-class DesignTools(DetectorTools, PlaneTools, StopTools):
+class DesignTools(DetectorTools, PlaneTools, StopTools, SweepTools):
     """What an agent can ask of one ``OpticalModel``.
 
     Parameters

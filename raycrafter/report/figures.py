@@ -30,6 +30,12 @@ from raycrafter.core.analysis import (
 )
 from raycrafter.core.distortion import DistortionResult, compute_distortion
 from raycrafter.core.field_colours import field_colours
+from raycrafter.core.field_sweep import (
+    FootprintResult,
+    RmsVsFieldResult,
+    compute_footprint,
+    compute_rms_vs_field,
+)
 from raycrafter.core.fields import chief_ray_angle_deg, field_height_mm
 from raycrafter.core.plot_geometry import (
     aperture_blade_mm,
@@ -39,6 +45,7 @@ from raycrafter.core.plot_geometry import (
     detector_view_half_width_mm,
     distortion_limit_percent,
     distortion_title,
+    footprint_view_half_width_mm,
     grid_polylines,
     largest_magnitude,
     lens_surface_arcs,
@@ -57,6 +64,7 @@ WIDE_FIGURE_SIZE = (6.6, 3.9)  # the two plots in the bottom row
 SQUARE_MARGINS = dict(left=0.17, right=0.97, top=0.97, bottom=0.14)
 WIDE_MARGINS = dict(left=0.11, right=0.98, top=0.97, bottom=0.16)
 GRID_MARGINS = dict(left=0.17, right=0.97, top=0.92, bottom=0.14)  # room for a title
+LEGEND_ABOVE_MARGINS = dict(left=0.11, right=0.98, top=0.84, bottom=0.16)
 
 _figure_counter = 0  # gives each SVG its own id prefix, so inline SVGs on one page cannot clash
 
@@ -451,6 +459,107 @@ def draw_distortion_curve(result: DistortionResult, current_height_mm: float) ->
     return figure
 
 
+def draw_footprint(state: OpticalState, result: FootprintResult) -> Figure:
+    """The image plane face-on, everything at its true position: the design's fields in their
+    colours (each chief ray ringed), the scan of angles in grey, and the detector's outline."""
+    figure, axes = new_axes(SQUARE_FIGURE_SIZE, GRID_MARGINS, "x (mm)", "y (mm)")
+    axes.set_aspect("equal", adjustable="box")
+
+    if result.unavailable_reason:
+        axes.set_title(result.unavailable_reason, fontsize=10, color=palette.TEXT)
+    else:
+        for spot in result.scan_spots:
+            axes.scatter(spot.position_x, spot.position_y, s=2, color=palette.FAINT, linewidths=0)
+        chief_x, chief_y = result.scan_chief_ray_points.T
+        axes.plot(chief_x, chief_y, color=palette.AIRY, linewidth=1, marker="o", markersize=2.5)
+        for end in (0, -1):  # label the two ends of the scan with their angles
+            if np.isfinite(chief_y[end]):
+                axes.annotate(
+                    f"{result.angles_deg[end]:+.4g}°",
+                    (chief_x[end], chief_y[end]),
+                    xytext=(8, 0),
+                    textcoords="offset points",
+                    va="center",
+                    fontsize=9,
+                    color=palette.TEXT,
+                )
+
+    # The selected field is drawn last, so it lies on top.
+    selected_index = state.selected_field_index
+    drawing_order = [index for index in range(len(state.fields)) if index != selected_index]
+    colours = field_colours(state)
+    for index in drawing_order + [selected_index]:
+        spot = result.field_spots[index]
+        colour = colours[index]
+        axes.scatter(spot.position_x, spot.position_y, s=5, color=colour, linewidths=0, zorder=3)
+        axes.plot(
+            *result.field_chief_ray_points[index],
+            color=colour,
+            linestyle="none",
+            marker="o",
+            markersize=9,
+            markerfacecolor="none",
+            zorder=3,
+        )
+
+    if state.detector is not None:
+        axes.plot(*detector_outline(state.detector), color=palette.DETECTOR, linewidth=1.8)
+
+    half_width = footprint_view_half_width_mm(result, state.detector)
+    axes.set_xlim(-half_width, half_width)
+    axes.set_ylim(-half_width, half_width)
+    return figure
+
+
+def draw_rms_vs_field(result: RmsVsFieldResult) -> Figure:
+    """RMS spot radius against field angle, a curve for each wavelength, with its Airy radius
+    dashed in the same colour. A hollow marker means part of the light is cut off at that
+    angle."""
+    figure, axes = new_axes(
+        WIDE_FIGURE_SIZE, LEGEND_ABOVE_MARGINS, "field angle (deg)", "RMS spot radius (um)"
+    )
+    if result.unavailable_reason:
+        axes.set_title(result.unavailable_reason, fontsize=10, color=palette.TEXT)
+        return figure
+
+    colours = [palette.wavelength_colour(wavelength) for wavelength in result.wavelengths_nm]
+    if len(set(colours)) < len(colours):  # e.g. two infrared lines, both drawn deep red
+        colours = [palette.field_colour(number) for number in range(len(colours))]
+    rms_um = result.rms_radius * 1000.0
+    airy_um = result.airy_radius * 1000.0
+    for row, (wavelength, colour) in enumerate(zip(result.wavelengths_nm, colours)):
+        marker = "os^Dv"[row % 5]
+        style = dict(color=colour, linestyle="none", marker=marker, markersize=4)
+        label = f"{wavelength:g} nm"
+        if np.isfinite(airy_um[row]):
+            label += f" (Airy {airy_um[row]:.2f} um)"
+            axes.axhline(airy_um[row], color=colour, linewidth=1.1, linestyle="--")
+        axes.plot(
+            result.angles_deg,
+            rms_um[row],
+            color=colour,
+            linewidth=1.6,
+            marker=marker,
+            markersize=4,
+            markevery=[int(n) for n in np.flatnonzero(~result.vignetted[row])],
+            label=label,
+        )
+        cut = result.vignetted[row]
+        axes.plot(result.angles_deg[cut], rms_um[row][cut], markerfacecolor="white", **style)
+
+    axes.set_xlim(0, result.angles_deg[-1] * 1.02)
+    axes.set_ylim(0, (largest_magnitude(rms_um, airy_um) or 1.0) * 1.1)
+    axes.legend(
+        loc="lower center",
+        bbox_to_anchor=(0.5, 1.0),
+        ncols=2,
+        frameon=False,
+        fontsize=8,
+        labelcolor=palette.TEXT,
+    )
+    return figure
+
+
 # The plots that can be asked for by name (by scripts and AI agents), as in the GUI's panels.
 PLOT_KINDS = (
     "ray_diagram",
@@ -462,6 +571,8 @@ PLOT_KINDS = (
     "field_curvature",
     "grid_distortion",
     "distortion",
+    "footprint",
+    "rms_vs_field",
 )
 
 
@@ -470,7 +581,9 @@ def draw_named_plot(state: OpticalState, kind: str) -> Figure:
 
     MTF, ray fan, through-focus and field curvature show the selected field; the ray and
     spot diagrams show every field. The two distortion plots cover the whole field of view,
-    at the selected field's wavelength. The detector plot shows every field.
+    at the selected field's wavelength. The detector plot shows every field. The footprint
+    shows every field and a scan of the selected one, and RMS against field angle sweeps the
+    selected one; both go to the largest angle of the design's fields (see ``field_sweep``).
 
     Raises
     ------
@@ -499,6 +612,10 @@ def draw_named_plot(state: OpticalState, kind: str) -> Figure:
             analysis.compute_field_curvature(state),
             chief_ray_angle_deg(state, state.selected_field),
         )
+    if kind == "footprint":
+        return draw_footprint(state, compute_footprint(state))
+    if kind == "rms_vs_field":
+        return draw_rms_vs_field(compute_rms_vs_field(state))
     if kind == "grid_distortion":
         return draw_distortion_grid(compute_distortion(state))
     return draw_distortion_curve(compute_distortion(state), field_height_mm(state.selected_field))

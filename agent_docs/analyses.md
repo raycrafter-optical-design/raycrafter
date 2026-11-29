@@ -1,9 +1,9 @@
 # analyses: what is computed from a traced design
 
 ## Scope
-`c.analysis` `c.distortion`.
-Tests: unit `test_physics` `test_fast_trace` `test_distortion`; gui `test_report_3d`
-(distortion tab). A new analysis needs a check against a known value (CLAUDE.md).
+`c.analysis` `c.distortion` `c.field_sweep`.
+Tests: unit `test_physics` `test_fast_trace` `test_distortion` `test_field_sweep`; gui
+`test_report_3d` (distortion tab). A new analysis needs a check against a known value (CLAUDE.md).
 
 ## Map
 - `c.analysis`: result dataclasses (`SpotResult` `RayPaths` `SystemSummary` `FNumberResult`
@@ -18,9 +18,15 @@ Tests: unit `test_physics` `test_fast_trace` `test_distortion`; gui `test_report
 - `c.distortion`: `compute_distortion` -> `DistortionResult` (grid distortion of a finite
   object, or distortion against height); traced by RaCr.
 
+- `c.field_sweep`: `compute_footprint` -> `FootprintResult` (every fld's true spot on the IP;
+  the selected fld scanned over +/- angle: field of view = chief ray's extent, #45 #78);
+  `compute_rms_vs_field` -> `RmsVsFieldResult` (angle 0 to max, each wavelength of the flds,
+  Airy radius, #46); `default_max_angle_deg`. Report and scripts only: no GUI panel yet.
+
 ## Selected fld vs all flds
 Spot, SV and detector: every fld. Through-focus, MTF, ray fan, field curvature, f-number,
-autofocus: the selected fld (`OS.selected_field`).
+autofocus: the selected fld (`OS.selected_field`). Footprint and RMS against angle: the
+selected fld is swept; the footprint shows every fld too.
 
 ## How to add an analysis
 1. Result dataclass + `compute_x(state)` in `c.analysis` (or a new `c.<name>` if large, like
@@ -41,6 +47,12 @@ autofocus: the selected fld (`OS.selected_field`).
   where a ray starts. Launch many flds in one call (field curvature does: one trace). With a
   filled stop the MTF lets OL set its pupil from the stop (`float_by_stop_size`).
 - Use only transmitted rays; no light -> empty/NaN result with `has_light` False, never a crash.
+- Sweeping a fld through angles: `fields.swung_to_angle` (field curvature and `c.field_sweep`),
+  so a beam pivots where it crosses SP, or at the filled stop. Angles along y only.
+- RMS spot radius is about each spot's own centroid (as the spot diagram). OL's own RMS-against-field
+  analysis centres on the primary wavelength's chief ray, so adds coma shift and lateral colour;
+  centred that way, SMOD4.5 agreed with OL to 4 digits (not clipped, 12 rings), and the
+  footprint's max radius with Zemax (0.4736 mm at 10 deg).
 - f-number needs an extra trace: never on the fast path during a drag.
 - OL's wavefront quantities (OPD, MTF) are wrong off axis for ideal (paraxial) lenses (upstream
   bug); MTF ignores fld offset (#10); field curvature and MTF ignore a ZMX stop pivot (#24).

@@ -97,6 +97,7 @@ from raycrafter.mcp_server.tools import DesignTools
 from raycrafter.plane_methods import PlaneMethods
 from raycrafter.report import build_report_html, figures
 from raycrafter.stop_methods import StopMethods
+from raycrafter.sweep_methods import SweepMethods
 
 PLOT_KINDS = figures.PLOT_KINDS
 
@@ -287,6 +288,7 @@ class Bench(
     FieldMethods,
     PlaneMethods,
     StopMethods,
+    SweepMethods,
 ):
     """A lens bench: a row of lenses on an optical axis, beams of light and an image plane.
 
@@ -295,7 +297,8 @@ class Bench(
     ``Bench.from_zmx(path)``. Saving, opening, importing and exporting are described in
     ``raycrafter.design_files``; assemblies (such as Plossl pairs) and user parts in
     ``raycrafter.assembly_methods``; the gaps, and the source plane where the beams are
-    defined, in ``raycrafter.gap_methods``; editing the fields in ``raycrafter.field_methods``.
+    defined, in ``raycrafter.gap_methods``; editing the fields in ``raycrafter.field_methods``;
+    the footprint and spot size across the field of view in ``raycrafter.sweep_methods``.
 
     Parameters
     ----------
@@ -843,7 +846,7 @@ class Bench(
         kind : str
             One of ``"ray_diagram"``, ``"spot_diagram"``, ``"detector"``, ``"through_focus"``,
             ``"mtf"``, ``"ray_fan"``, ``"field_curvature"``, ``"grid_distortion"``,
-            ``"distortion"`` (``PLOT_KINDS``).
+            ``"distortion"``, ``"footprint"``, ``"rms_vs_field"`` (``PLOT_KINDS``).
         field_index : int, optional
             The field for the single-field plots; the selected one if left out.
 

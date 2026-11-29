@@ -17,6 +17,7 @@ named in each docstring, as functions of an ``OpticalState``:
 - ``replacement``: replacing a lens in place.
 - ``gap_optimisation``: setting a gap to collimate the output or focus.
 - ``analysis``: spots, MTF, ray fans and the other analyses.
+- ``field_sweep``: the footprint at the image plane and spot size against field angle.
 - ``scene``: the bench as 3D geometry.
 
 What stays here is what needs more than the state: the catalogue, the user parts folder,
@@ -47,6 +48,7 @@ from raycrafter.core import (
     distortion,
     examples,
     field_colours,
+    field_sweep,
     fields,
     gap_optimisation,
     gaps,
@@ -537,6 +539,18 @@ class OpticalModel:
     def compute_distortion(self, reference: str = "chief_ray") -> distortion.DistortionResult:
         """Grid distortion of a finite object (see ``distortion.compute_distortion``)."""
         return distortion.compute_distortion(self.state, reference)
+
+    def compute_footprint(
+        self, max_angle_deg: float | None = None, points: int = field_sweep.FOOTPRINT_POINTS
+    ) -> field_sweep.FootprintResult:
+        """Where the light lands, and the field of view (``field_sweep.compute_footprint``)."""
+        return field_sweep.compute_footprint(self.state, max_angle_deg, points)
+
+    def compute_rms_vs_field(
+        self, max_angle_deg: float | None = None, points: int = field_sweep.RMS_VS_FIELD_POINTS
+    ) -> field_sweep.RmsVsFieldResult:
+        """RMS spot radius against angle (see ``field_sweep.compute_rms_vs_field``)."""
+        return field_sweep.compute_rms_vs_field(self.state, max_angle_deg, points)
 
     # ---------------------------------------------------------------- undo and redo
 

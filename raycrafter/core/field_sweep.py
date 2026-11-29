@@ -1,0 +1,274 @@
+"""What happens across the field of view: the footprint at the image plane, and spot size
+against field angle.
+
+Both swing the selected field through a range of angles (``fields.swung_to_angle``), so a
+beam keeps its width, offset and vergence and pivots where it crosses the source plane (put
+the source plane at a scanner), or at the aperture stop while the fields fill it. An object
+point is moved up and down instead. Everything is traced to the current image plane in one
+trace, with the spot diagram's pattern of rays, so the numbers agree with the spot diagram.
+
+The scan is along y only, as a field has one angle. As elsewhere, a field that cannot fill
+the stop is launched as described; the results list the angles where that happened.
+
+It has no Qt code.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field, replace
+
+import numpy as np
+
+from raycrafter.core.analysis import (
+    SPOT_RINGS,
+    SpotResult,
+    airy_radius,
+    spot_from_rays,
+    transmitted,
+)
+from raycrafter.core.fields import chief_ray_angle_deg, source_to_lens_mm, swung_to_angle
+from raycrafter.core.optic_builder import build_optic
+from raycrafter.core.ray_launch import (
+    join_rays,
+    launch_fields_reporting,
+    pupil_points,
+    trace_rays,
+)
+from raycrafter.core.state import AnyField, OpticalState
+
+# The largest angle swept when none is asked for and every field is on the axis (degrees).
+DEFAULT_MAX_ANGLE_DEG = 10.0
+FOOTPRINT_POINTS = 11  # angles from -max to +max; odd, so that one is on the axis
+RMS_VS_FIELD_POINTS = 21  # angles from 0 to max
+MAX_SWEEP_POINTS = 201
+
+# ----------------------------------------------------------------------------- results
+
+
+@dataclass
+class FootprintResult:
+    """Where the light lands on the image plane: the design's fields, and a scan of angles.
+
+    All positions are in mm from the axis, as they really are (a spot diagram centres each
+    field on itself). A chief ray is the central ray of a field: of its beam or cone, or the
+    ray through the centre of the stop while the fields fill it. Its point is NaN if the ray
+    is blocked.
+
+    With nothing to scan, the scan is empty and ``unavailable_reason`` says why; the
+    design's own fields are still given.
+    """
+
+    field_spots: list[SpotResult]  # one per field of the design, in order
+    field_chief_ray_points: np.ndarray  # (fields, 2): x, y
+    field_index: int  # the field that was scanned
+    angles_deg: np.ndarray  # of the scan, from -max to +max
+    scan_spots: list[SpotResult]  # one per angle
+    scan_chief_ray_points: np.ndarray  # (angles, 2): x, y
+    # Angles whose light could not fill the stop, and so was launched as described.
+    unaimable_angles_deg: list[float] = field(default_factory=list)
+    unavailable_reason: str = ""
+
+    @property
+    def max_angle_deg(self) -> float:
+        """The largest angle of the scan (degrees); NaN if there is no scan."""
+        return float(self.angles_deg[-1]) if self.angles_deg.size else float("nan")
+
+    @property
+    def field_of_view_mm(self) -> float:
+        """The length (mm) along y of the line the chief ray draws over the scan.
+
+        NaN if there is no scan, or the chief ray is blocked at either end of it: the field
+        of view then ends somewhere inside the angles asked for.
+        """
+        heights = self.scan_chief_ray_points[:, 1]
+        if heights.size == 0 or not np.isfinite(heights[[0, -1]]).all():
+            return float("nan")
+        return float(np.nanmax(heights) - np.nanmin(heights))
+
+    @property
+    def max_radius_mm(self) -> float:
+        """The farthest from the axis (mm) that any ray of the scan lands; NaN if none does."""
+        radii = [np.hypot(spot.position_x, spot.position_y) for spot in self.scan_spots]
+        reaching = np.concatenate([np.empty(0), *radii])
+        return float(reaching.max()) if reaching.size else float("nan")
+
+
+@dataclass
+class RmsVsFieldResult:
+    """RMS spot radius against field angle at the image plane, for each wavelength.
+
+    The arrays ``rms_radius`` and ``vignetted`` have one row per wavelength and one column
+    per angle. With nothing to sweep, all are empty and ``unavailable_reason`` says why.
+    """
+
+    field_index: int  # the field that was swept
+    angles_deg: np.ndarray  # from 0 to the largest
+    wavelengths_nm: list[float]  # those of the design's fields, shortest first
+    rms_radius: np.ndarray  # mm, about each spot's centroid; NaN where no light gets through
+    vignetted: np.ndarray  # True where a lens rim or aperture cuts off some of the rays
+    # mm per wavelength, from the cone of the on-axis light; NaN for a parallel beam.
+    airy_radius: np.ndarray
+    unaimable_angles_deg: list[float] = field(default_factory=list)  # as in FootprintResult
+    unavailable_reason: str = ""
+
+
+# ----------------------------------------------------------------------------- helpers
+
+
+def default_max_angle_deg(state: OpticalState) -> float:
+    """The largest angle of the design's fields, or DEFAULT_MAX_ANGLE_DEG if all are on axis."""
+    largest = max(abs(chief_ray_angle_deg(state, light)) for light in state.fields)
+    return largest if largest > 0.0 else DEFAULT_MAX_ANGLE_DEG
+
+
+def _checked_max_angle(state: OpticalState, max_angle_deg: float | None, points: int) -> float:
+    """The largest angle to sweep to; ValueError if it or the number of angles is no good."""
+    if not 2 <= points <= MAX_SWEEP_POINTS:
+        raise ValueError(f"The number of angles must be from 2 to {MAX_SWEEP_POINTS}, not {points}")
+    if max_angle_deg is None:
+        return default_max_angle_deg(state)
+    if not 0.0 < max_angle_deg < 90.0:
+        raise ValueError(
+            f"The largest angle must be above 0 and below 90 degrees, not {max_angle_deg!r}"
+        )
+    return float(max_angle_deg)
+
+
+def _why_no_sweep(state: OpticalState) -> str:
+    """Why the selected field cannot be swung through angles ("" if it can)."""
+    if state.has_finite_object and source_to_lens_mm(state) <= 0.0:
+        return "The object is on the first lens"
+    return ""
+
+
+def _trace_spots(
+    state: OpticalState, lights: list[AnyField]
+) -> tuple[list[SpotResult], np.ndarray, list[int]]:
+    """Trace every light's chief ray and spot together.
+
+    Returns the spots, the chief rays' (x, y) at the image plane (NaN where blocked), and
+    the numbers of the lights that could not fill the stop.
+    """
+    optic = build_optic(state)
+    spot_x, spot_y = pupil_points("hexapolar", SPOT_RINGS)
+    # The chief ray (pupil point 0, 0) goes first, then the spot's rays.
+    pupil_x, pupil_y = np.append(0.0, spot_x), np.append(0.0, spot_y)
+    launched, unaimable = launch_fields_reporting(state, lights, optic, pupil_x, pupil_y)
+    rays = trace_rays(optic, join_rays(launched))
+    getting_through = transmitted(rays)
+
+    spots, chief_points = [], np.full((len(lights), 2), np.nan)
+    for number, light in enumerate(lights):
+        chief = number * pupil_x.size
+        spot_rays = slice(chief + 1, chief + pupil_x.size)
+        spots.append(spot_from_rays(rays, light.wavelength_um, spot_rays))
+        if getting_through[chief]:
+            chief_points[number] = float(rays.x[chief]), float(rays.y[chief])
+    return spots, chief_points, unaimable
+
+
+# ---------------------------------------------------------------------------- analyses
+
+
+def compute_footprint(
+    state: OpticalState, max_angle_deg: float | None = None, points: int = FOOTPRINT_POINTS
+) -> FootprintResult:
+    """Where the design's fields land on the image plane, and a scan of the selected field.
+
+    The scan swings the selected field from -``max_angle_deg`` to +``max_angle_deg`` (see the
+    module docstring); its chief ray's path across the image plane measures the field of
+    view there. For a scanner and relay in front of an objective, with the image plane at
+    the objective's focal plane, this is the field of view of the microscope.
+
+    Parameters
+    ----------
+    state : OpticalState
+        The bench.
+    max_angle_deg : float, optional
+        The scan's largest angle in front of the first lens. If not given, that of the
+        design's most oblique field, or DEFAULT_MAX_ANGLE_DEG if all are on the axis.
+    points : int
+        Angles in the scan, from 2 to MAX_SWEEP_POINTS.
+
+    Raises
+    ------
+    ValueError
+        If the angle or the number of points is out of range.
+    """
+    max_angle = _checked_max_angle(state, max_angle_deg, points)
+    reason = _why_no_sweep(state)
+    angles = np.empty(0) if reason else np.linspace(-max_angle, max_angle, points)
+    scanned = [swung_to_angle(state, state.selected_field, angle) for angle in angles]
+    field_count = len(state.fields)
+    spots, chief_points, unaimable = _trace_spots(state, [*state.fields, *scanned])
+    return FootprintResult(
+        field_spots=spots[:field_count],
+        field_chief_ray_points=chief_points[:field_count],
+        field_index=state.selected_field_index,
+        angles_deg=angles,
+        scan_spots=spots[field_count:],
+        scan_chief_ray_points=chief_points[field_count:],
+        unaimable_angles_deg=[
+            float(angles[number - field_count]) for number in unaimable if number >= field_count
+        ],
+        unavailable_reason=reason,
+    )
+
+
+def compute_rms_vs_field(
+    state: OpticalState, max_angle_deg: float | None = None, points: int = RMS_VS_FIELD_POINTS
+) -> RmsVsFieldResult:
+    """RMS spot radius at the image plane for field angles from 0 to the largest.
+
+    The selected field is swung through the angles (see the module docstring) at each
+    wavelength that any field of the design has. The image plane stays where it is: focus
+    it first to compare designs. The Airy radius of each wavelength is that of the swung
+    field on the axis.
+
+    Parameters
+    ----------
+    state : OpticalState
+        The bench.
+    max_angle_deg : float, optional
+        The largest angle in front of the first lens; the default is as for
+        ``compute_footprint``.
+    points : int
+        Angles from 0 to the largest, from 2 to MAX_SWEEP_POINTS.
+
+    Raises
+    ------
+    ValueError
+        If the angle or the number of points is out of range.
+    """
+    max_angle = _checked_max_angle(state, max_angle_deg, points)
+    reason = _why_no_sweep(state)
+    angles = np.empty(0) if reason else np.linspace(0.0, max_angle, points)
+    wavelengths = [] if reason else sorted({light.wavelength_nm for light in state.fields})
+    shape = (len(wavelengths), angles.size)
+    result = RmsVsFieldResult(
+        field_index=state.selected_field_index,
+        angles_deg=angles,
+        wavelengths_nm=wavelengths,
+        rms_radius=np.full(shape, np.nan),
+        vignetted=np.zeros(shape, dtype=bool),
+        airy_radius=np.full(len(wavelengths), np.nan),
+        unavailable_reason=reason,
+    )
+    if reason:
+        return result
+
+    swept = [
+        replace(swung_to_angle(state, state.selected_field, angle), wavelength_nm=wavelength)
+        for wavelength in wavelengths
+        for angle in angles
+    ]
+    spots, _chief_points, unaimable = _trace_spots(state, swept)
+    ray_count = pupil_points("hexapolar", SPOT_RINGS)[0].size
+    result.rms_radius[:] = np.reshape([spot.rms_radius for spot in spots], shape)
+    result.vignetted[:] = np.reshape([spot.position_x.size < ray_count for spot in spots], shape)
+    for row in range(len(wavelengths)):
+        airy = airy_radius(spots[row * angles.size])  # on the axis; None with no light
+        if airy is not None:
+            result.airy_radius[row] = airy
+    result.unaimable_angles_deg = sorted({float(angles[n % angles.size]) for n in unaimable})
+    return result

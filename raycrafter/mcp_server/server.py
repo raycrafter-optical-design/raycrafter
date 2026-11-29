@@ -81,9 +81,9 @@ def _plot_tool(get_plot_png: Callable[[str], bytes]) -> Callable:
         """A picture (PNG) of one analysis, as seen in the GUI.
 
         kind is one of: ray_diagram, spot_diagram, detector, through_focus, mtf, ray_fan,
-        field_curvature, grid_distortion, distortion. MTF, ray fan and through-focus show the
-        selected field. The detector plot needs a detector, the distortion plots a finite
-        object.
+        field_curvature, grid_distortion, distortion, footprint, rms_vs_field. MTF, ray fan and
+        through-focus show the selected field, and rms_vs_field sweeps it. The detector plot
+        needs a detector, the distortion plots a finite object.
         """
         return Image(data=get_plot_png(kind), format="png")
 
