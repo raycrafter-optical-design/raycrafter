@@ -2,7 +2,8 @@
 
 ## Scope
 `g.*`, `raycrafter.palette` (colours shared with the report), `raycrafter.__main__`.
-Tests: unit `test_scaled_slider` `test_compile_notice` `test_view_3d` `test_gui_conventions`; all of
+Tests: unit `test_scaled_slider` `test_compile_notice` `test_view_3d` `test_gui_conventions`
+`test_recent_files`; all of
 `tests/test_integration/gui/` (fixtures in its `conftest.py`, shared helpers `helpers.py`, one
 file per area: placing, gaps, assemblies, fields, lens_browser, side_view, files, undo,
 report_3d, window, apertures, detector, drop_downs, stop, key_planes). A new GUI test goes in its area's file.
@@ -48,7 +49,8 @@ report_3d, window, apertures, detector, drop_downs, stop, key_planes). A new GUI
 - `tool_palette` (`Tool`, `TOOL_DETAILS`) `tool_actions` (`ToolActions.choose_tool`,
   `on_element_selected`) `tool_icons` `context_bar` (`ContextBar`): tools, what they do, their
   icons; settings of a selected paraxial lens or aperture (`aperture_slider`).
-- `file_actions`: File menu. `lens_replacement`: replace actions. `gap_optimiser`: collimate/focus
+- `file_actions`: File menu. `recent_files`: the files of File > Open Recent (Qt-free JSON in
+  `~/.raycrafter`; GUI tests redirect it in their `conftest.py`). `lens_replacement`: replace actions. `gap_optimiser`: collimate/focus
   dialogs. `report_actions`: live report. `view_3d`: 3D window (draws `c.scene`).
 - `bench_viewer`: read-only list of lenses/flds with API indices.
 - `agent_link`: window end of the agent link (server is `m.link`); runs agent and connected

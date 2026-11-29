@@ -8,6 +8,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PyQt6.QtWidgets import QApplication, QMessageBox  # noqa: E402
 
+from raycrafter.gui import recent_files  # noqa: E402
 from raycrafter.gui.main_window import MainWindow  # noqa: E402
 
 
@@ -15,6 +16,14 @@ from raycrafter.gui.main_window import MainWindow  # noqa: E402
 def application():
     """One QApplication for all GUI tests (Qt allows only one per process)."""
     return QApplication.instance() or QApplication([])
+
+
+@pytest.fixture(autouse=True)
+def private_recent_files(monkeypatch, tmp_path):
+    """Keep each test's File > Open Recent list to itself, and out of the user's own."""
+    list_path = tmp_path / "recent_files.json"
+    monkeypatch.setenv(recent_files.RECENT_FILES_VARIABLE, str(list_path))
+    return list_path
 
 
 @pytest.fixture(autouse=True)
