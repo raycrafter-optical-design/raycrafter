@@ -134,7 +134,7 @@ def test_a_stop_far_wider_than_the_lenses_in_front_can_pass_is_reported_as_clipp
     # The last lens stands near the first one's focus, so filling it needs a huge beam.
     model = bench(("AC254-100-A", 100.0), ("AC254-050-A", 200.0))
     fill(model, 1)
-    assert analysis.stop_clipped_by(model.state) == 0
+    assert analysis.stop_clipped_by(model.state) == analysis.StopClipper(element_index=0)
     model.trace_fast()
 
 
@@ -218,7 +218,9 @@ def test_clipping_in_front_of_the_stop_is_reported():
     model = bench(("lens", 100.0, 100.0, 4.0), ("iris", 150.0, 5.0))
     assert analysis.stop_clipped_by(model.state) is None  # the setting is off
     fill(model, 1)
-    assert analysis.stop_clipped_by(model.state) == 0  # 10 mm needed through a 4 mm lens
+    assert analysis.stop_clipped_by(model.state) == analysis.StopClipper(
+        element_index=0
+    )  # 10 mm needed through a 4 mm lens
     model.state.elements[1].diameter_mm = 1.5
     assert analysis.stop_clipped_by(model.state) is None
 

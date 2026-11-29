@@ -524,7 +524,7 @@ class OpticalState:
         behind the image plane, or in front of where the light starts.
         """
         rings = []
-        for z, diameter_mm in self._bore_ends():
+        for z, diameter_mm, _mount_index in self.bore_ends():
             if not AXIS_START_Z <= z < self.image_z:
                 continue
             if self.has_finite_object and z <= self.source_z:
@@ -551,7 +551,7 @@ class OpticalState:
         narrows the surface nearer to the bore's end.
         """
         front = back = lens.semi_aperture
-        for z, diameter_mm in self._bore_ends():
+        for z, diameter_mm, _mount_index in self.bore_ends():
             if lens.z <= z <= lens.back_z:
                 if z - lens.z <= lens.back_z - z:
                     front = min(front, diameter_mm / 2.0)
@@ -559,16 +559,16 @@ class OpticalState:
                     back = min(back, diameter_mm / 2.0)
         return front, back
 
-    def _bore_ends(self) -> list[tuple[float, float]]:
-        """(z, diameter) of both ends of every bore of every mount."""
+    def bore_ends(self) -> list[tuple[float, float, int]]:
+        """(z, diameter, mount index) of both ends of every bore of every mount."""
         ends = []
-        for mount in self.mounts:
+        for index, mount in enumerate(self.mounts):
             front_z = mount_front_z(mount, self.elements)
             for bore in mount.bores:
                 start = front_z + bore.offset_mm
-                ends.append((start, bore.diameter_mm))
+                ends.append((start, bore.diameter_mm, index))
                 if bore.length_mm > 0:
-                    ends.append((start + bore.length_mm, bore.diameter_mm))
+                    ends.append((start + bore.length_mm, bore.diameter_mm, index))
         return ends
 
     def modified_since_import(self) -> bool | None:

@@ -7,9 +7,10 @@ import numpy as np
 import pytest
 
 from raycrafter.core import key_planes, mount_files, mounts
-from raycrafter.core.analysis import trace_fast, transmitted_beam_diameter
+from raycrafter.core.analysis import StopClipper, trace_fast, transmitted_beam_diameter
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.mount_state import Bore, MatingFrame, Mount, wall_sections
+from raycrafter.core.plot_geometry import stop_warnings
 from raycrafter.core.project_file import ProjectFileError, project_from_dict, project_to_dict
 from raycrafter.core.state import state_from_dict, state_to_dict
 
@@ -308,3 +309,27 @@ def test_the_gap_optimiser_moves_a_following_mounts_bores(model):
     model.follow_lens(0, 1)
     result = model.optimise_gap(0, "collimate")
     assert math.isfinite(result.gap_after_mm)
+
+
+@pytest.mark.parametrize("offset_into_lens_mm", [-40.0, 2.0], ids=["in air", "within a lens"])
+def test_a_mount_that_clips_before_the_stop_is_named_not_the_lens_behind_it(
+    model, offset_into_lens_mm
+):
+    model.add_lens("AC254-050-A")
+    model.set_stop(1)
+    model.set_fields_fill_stop(True)
+    assert model.stop_clipped_by() is None
+
+    model.add_mount(ring_mount(4.0, length_mm=0.0), model.state.elements[0].z + offset_into_lens_mm)
+
+    assert model.stop_clipped_by() == StopClipper(mount_index=0)
+    values = model.trace_fast().stop_values
+    warnings = stop_warnings(model.state, values, model.stop_clipped_by())
+    assert warnings == ["ring (mount 0) clips the light before the stop does"]
+
+
+def test_a_mount_behind_the_stop_is_not_reported(model):
+    model.set_stop(0)
+    model.set_fields_fill_stop(True)
+    model.add_mount(ring_mount(4.0), 200.0)
+    assert model.stop_clipped_by() is None

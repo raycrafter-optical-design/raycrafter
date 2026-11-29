@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from PyQt6.QtWidgets import QLabel
 
-from raycrafter.core.analysis import FastTrace, airy_radius
+from raycrafter.core.analysis import FastTrace, StopClipper, airy_radius
 from raycrafter.core.collimation import CollimationResult
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.plot_geometry import (
@@ -41,7 +41,7 @@ class StatusReadouts(QLabel):
         """Drop the values kept through drags, e.g. when another design replaces this one."""
         self._f_number: str | None = None
         self._output: CollimationResult | None = None
-        self._stop_clipped_by: int | None = None
+        self._stop_clipped_by: StopClipper | None = None
 
     def show_trace(self, model: OpticalModel, fast_trace: FastTrace, dragging: bool) -> None:
         """Show the readouts of the design as just traced."""
