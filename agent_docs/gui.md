@@ -6,7 +6,7 @@ Tests: unit `test_scaled_slider` `test_compile_notice` `test_view_3d` `test_gui_
 `test_recent_files`; all of
 `tests/test_integration/gui/` (fixtures in its `conftest.py`, shared helpers `helpers.py`, one
 file per area: placing, gaps, assemblies, fields, lens_browser, side_view, files, undo,
-report_3d, window, apertures, detector, drop_downs, stop, key_planes, sweeps, focal_rays, named_designs, teaching, lessons). A new GUI test goes in its area's file.
+report_3d, window, apertures, detector, drop_downs, stop, key_planes, sweeps, focal_rays, named_designs, teaching, lessons, focus_notice). A new GUI test goes in its area's file.
 
 ## Layout of the window (MW)
 - Left: `ToolPalette` (`g.tool_palette`; `Tool` enum). Top: `ContextBar` (`g.context_bar`;
@@ -70,7 +70,10 @@ report_3d, window, apertures, detector, drop_downs, stop, key_planes, sweeps, fo
 - `element_menu`: the context menu of an element (`build_element_menu`).
 - `sweep_panels`: `FootprintPanel`, `RmsVsFieldPanel`, `BackAperturePanel`; each `refresh`es
   itself from OM.
-- `gap_dimensions`: gap labels and the typed-gap box (`GapEditor`).
+- `gap_dimensions`: gap labels (with focal point notes, `c.focal_links.gap_notes`) and the
+  typed-gap box (`GapEditor`).
+- `focus_notice`: `FocusNotice`, the bar above SV after a lens change moves a plane off a focal
+  point ("Move back", "Dismiss"); refreshed by MW only when nothing is dragged (#57).
 - `analysis_panels`: one panel class per analysis plot (`SpotPanel` ... `DistortionPanel`, whose
   `settings_changed` asks for a recompute: centroid box, and for beams the f-tan/f-theta box).
 - `field_editor`: "Light" switch, value sliders (`VALUE_CONTROLS`), fld list, colour and ray
@@ -94,7 +97,7 @@ report_3d, window, apertures, detector, drop_downs, stop, key_planes, sweeps, fo
   (CLAUDE.md "GUI conventions"; `test_gui_conventions`).
 - `style`: style sheet (`$name` colours filled in from `raycrafter.palette`), `app_palette`,
   app icon, `style_plot`, `force_light_colour_scheme`. A new colour goes in `palette`, not here.
-  `app`: `main()`.
+  `app`: `main()`, `fit_to_screen`.
   `about_dialog`, `compile_notice` (tells the user numba is compiling).
 
 ## The update path (read before adding anything that computes)
@@ -134,6 +137,9 @@ report_3d, window, apertures, detector, drop_downs, stop, key_planes, sweeps, fo
   session (`keep_windows_alive`): garbage-collecting or deleting them crashed Qt.
 - macOS: context bar lives in the title bar (`put_in_title_bar`); light palette forced.
 - Icons are drawn in code; no image files are shipped.
+- The window must fit a small laptop screen (about 1150 px wide, tested): nothing may force it
+  wider. A long label needs `setMinimumWidth(1)`; the bottom tab bars scroll when too narrow.
+  `g.app.fit_to_screen` stops it opening larger than the screen.
 
 ## Log
 ### 261123 pyqtgraph, not matplotlib, for the GUI (pilot)

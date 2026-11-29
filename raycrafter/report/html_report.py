@@ -27,6 +27,7 @@ from matplotlib.figure import Figure
 
 from raycrafter.core.analysis import StopSetValues, airy_radius
 from raycrafter.core.back_aperture import back_aperture_index
+from raycrafter.core.beam_crossing import BeamCrossingResult
 from raycrafter.core.field_colours import field_colours
 from raycrafter.core.fields import chief_ray_angle_deg
 from raycrafter.core.model import OpticalModel
@@ -61,6 +62,7 @@ from raycrafter.core.state import (
 )
 from raycrafter.core.stop import stop_index
 from raycrafter.report import figures, viewer_3d
+from raycrafter.report.crossing_report import crossing_body, top_note_html
 from raycrafter.report.explanations import (
     EXPLANATIONS,
     TEACHING_EXPLANATION_OF,
@@ -152,6 +154,19 @@ def _colour_card(key: str, title: str, subtitle: str, figure: Figure, notes: lis
     """One of the three cards of ``colour_cards``, a third of the page wide."""
     body = figures.figure_to_inline_svg(figure) + figures.notes_html(notes)
     return card_html(key, title, html.escape(subtitle), body, "span-2")
+
+
+def crossing_card(result: BeamCrossingResult) -> str:
+    """The card on where scanned beams cross."""
+    subtitle = (
+        f"{field_name(result.field_index)}'s beam scanned from 0 to "
+        f"{result.angles_deg[-1]:g}&deg;. Each line follows the centre of the beam at one angle."
+    )
+    card = card_html(
+        "beam_crossing", "Where the beams cross", subtitle, crossing_body(result), "span-6"
+    )
+    # The note at the top of the page links to this id.
+    return card.replace("<section ", '<section id="beam-crossing" ', 1)
 
 
 def chip_html(label: str, value: str) -> str:
@@ -414,6 +429,13 @@ def build_report_html(model: OpticalModel) -> str:
         ),
     ]
 
+    crossing = model.compute_beam_crossing()
+    crossing_note = ""
+    if not crossing.unavailable_reason:
+        # High up: what it shows is easy to miss in the ray diagram.
+        cards.insert(2, crossing_card(crossing))  # after the tutorial and ray diagram cards
+        crossing_note = top_note_html(crossing)
+
     swung_name = field_name(footprint.field_index)
     chief_points = [
         f'<span style="color:{colours[index]}">{field_name(index)}: '
@@ -578,6 +600,7 @@ def build_report_html(model: OpticalModel) -> str:
   </header>
   <div class="chips">{"".join(chips)}</div>
   {collimated_note}
+  {crossing_note}
   <div class="grid">{"".join(cards)}</div>
   <footer>Click the ? beside any plot to see what it shows. Esc closes the note.</footer>
 </main>

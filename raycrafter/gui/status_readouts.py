@@ -35,6 +35,9 @@ class StatusReadouts(QLabel):
 
     def __init__(self) -> None:
         super().__init__()
+        # A label is otherwise never narrower than its text, so a long warning would widen the
+        # window, perhaps beyond the screen. In a narrow window the end is cut off instead.
+        self.setMinimumWidth(1)
         self.forget()
 
     def forget(self) -> None:
@@ -42,6 +45,11 @@ class StatusReadouts(QLabel):
         self._f_number: str | None = None
         self._output: CollimationResult | None = None
         self._stop_clipped_by: int | None = None
+
+    @property
+    def output_is_collimated(self) -> bool:
+        """Whether the selected field's output was collimated when last looked at."""
+        return self._output is not None and self._output.is_collimated
 
     def show_trace(self, model: OpticalModel, fast_trace: FastTrace, dragging: bool) -> None:
         """Show the readouts of the design as just traced."""

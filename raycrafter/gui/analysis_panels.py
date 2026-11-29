@@ -57,11 +57,13 @@ def make_tabs(tabs: list[tuple[str, QWidget]]) -> QTabWidget:
     tab_bar.setExpanding(False)
     tab_bar.setDrawBase(False)
 
-    # Tab labels must never be shortened with "...": switch eliding off and keep scroll arrows
-    # away. (Their font size is set on QTabBar itself in the style sheet, not on QTabBar::tab,
-    # so the width Qt reserves for a tab is computed from the same font that is painted.)
+    # Tab labels must never be shortened with "...", so eliding is off. In a window too narrow
+    # for every label the bar gets scroll arrows: without them its full width would set the
+    # narrowest the window can be, which was wider than some laptop screens. (The font size is
+    # set on QTabBar itself in the style sheet, not on QTabBar::tab, so the width Qt reserves
+    # for a tab is computed from the same font that is painted.)
     tab_bar.setElideMode(Qt.TextElideMode.ElideNone)
-    tab_bar.setUsesScrollButtons(False)
+    tab_bar.setUsesScrollButtons(True)
     for label, plot_widget in tabs:
         plot_widget.setMinimumSize(*PLOT_MIN_SIZE_PX)
         tab_widget.addTab(plot_widget, label)

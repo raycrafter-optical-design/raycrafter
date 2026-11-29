@@ -20,6 +20,8 @@ integration `test_report.py`; gui `test_report_3d`.
 - `r.glass_figures` (`draw_transmission`, `draw_dispersion`), `r.glass_report` (`glass_chips`,
   `glass_cards`: the tiles and the two cards with their tables, only with real glass).
 - `r.wavefront_figures`: `draw_psf`, `draw_wavefront_vs_field`.
+- `r.crossing_report`: the "Where the beams cross" card (`crossing_body`: findings in words, two
+  plots, tables) and the note at the top of the page that links to it (`top_note_html`).
 - `r.image_figures`: `draw_image_simulation` (source beside image; `PLOT_KINDS`
   "image_simulation"; takes seconds, so it is not a report card).
 - `r.polychromatic_figures`: `draw_colour_spot`, `draw_colour_mtf`, `draw_focal_shift`,

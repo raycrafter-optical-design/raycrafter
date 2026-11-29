@@ -1,0 +1,331 @@
+"""Planes that sit on a lens's focal point, and noticing when an edit takes one off it.
+
+A 4f relay, or an infinity-corrected objective, relies on a plane being on a focal point:
+the source (or object) plane on F of the first lens, the image plane on F' of the last, an
+aperture on F or F' of the lens beside it. A lens made of several parts counts as one when
+they are an assembly. Two things help the user see this (#57):
+
+- ``gap_notes`` says, for the label of the gap between such a plane and its lens, that the
+  plane is on the focal point, or that it is close to it but not on it.
+- ``FocusWatch`` notices when an edit that changes a lens (replacing or flipping it, making a
+  Plossl pair) takes a plane off a focal point it was on; ``put_back_on_focus`` moves it back.
+
+Focal points are paraxial, at the selected field's wavelength (as ``key_planes``). Relative to
+the glass they depend only on the lenses, so they are worked out once for each lens and then
+looked up: asking is cheap enough for every step of a drag.
+
+It has no Qt code.
+"""
+
+from __future__ import annotations
+
+import copy
+from collections.abc import Iterable
+from dataclasses import dataclass, replace
+
+from raycrafter.core import key_planes, placement
+from raycrafter.core.focusing import has_one_beam_angle
+from raycrafter.core.gaps import MIN_IMAGE_GAP_MM, SOURCE_GAP_INDEX
+from raycrafter.core.state import AXIS_START_Z, OpticalState, PlacedAperture, PlacedLens
+
+SOURCE = "source"
+IMAGE = "image"
+APERTURE = "aperture"
+FRONT = "F"
+REAR = "F′"
+
+# A plane is on a focal point within this (mm), or within ON_FOCUS_SHARE of the focal
+# distance if that is less (a short objective), but never asking more than ON_FOCUS_MIN_MM.
+ON_FOCUS_MM = 0.1
+ON_FOCUS_SHARE = 0.002
+ON_FOCUS_MIN_MM = 0.005
+# A plane off a focal point by less than this share of the focal distance is close to it:
+# near enough that it was probably meant to be on it.
+NEAR_SHARE = 0.25
+CACHE_SIZE = 256  # lenses whose focal distances are remembered
+
+# (plane, aperture's number along the axis or None, side): which relation a link is.
+LinkKey = tuple[str, int | None, str]
+
+_focal_distance_cache: dict[tuple, tuple[float, float] | None] = {}
+
+
+def on_focus_tolerance_mm(focal_distance_mm: float) -> float:
+    """How close (mm) a plane must be to a focal point to count as on it."""
+    share = ON_FOCUS_SHARE * abs(focal_distance_mm)
+    return min(ON_FOCUS_MM, max(ON_FOCUS_MIN_MM, share))
+
+
+@dataclass(frozen=True)
+class FocalLink:
+    """A plane beside a lens, and how far it is from that lens's focal point on its side."""
+
+    plane: str  # SOURCE, IMAGE or APERTURE
+    side: str  # FRONT or REAR
+    owner: str  # the lens or assembly whose focal point it is
+    plane_name: str  # e.g. "Source plane"
+    plane_z_mm: float
+    focus_z_mm: float
+    focal_distance_mm: float  # from the glass to the focal point
+    gap_index: int | None  # the gap between the two, if they are side by side
+    element_index: int | None = None  # the aperture's
+    aperture_number: int | None = None  # which aperture, counted along the axis
+
+    @property
+    def key(self) -> LinkKey:
+        """What the link relates, which stays the same when a lens is changed."""
+        return (self.plane, self.aperture_number, self.side)
+
+    @property
+    def offset_mm(self) -> float:
+        """Positive when the plane is further along the axis than the focal point."""
+        return self.plane_z_mm - self.focus_z_mm
+
+    @property
+    def is_on(self) -> bool:
+        """Whether the plane is on the focal point."""
+        return abs(self.offset_mm) <= on_focus_tolerance_mm(self.focal_distance_mm)
+
+    @property
+    def is_near(self) -> bool:
+        """Whether the plane is close to the focal point, but not on it."""
+        return not self.is_on and abs(self.offset_mm) <= NEAR_SHARE * self.focal_distance_mm
+
+    @property
+    def where_text(self) -> str:
+        """E.g. "9.17 mm in front of F of Plossl pair" or "on F of Plossl pair"."""
+        if self.is_on:
+            return f"on {self.side} of {self.owner}"
+        direction = "behind" if self.offset_mm > 0 else "in front of"
+        return f"{abs(self.offset_mm):.2f} mm {direction} {self.side} of {self.owner}"
+
+
+@dataclass(frozen=True)
+class GapNote:
+    """What to add to a gap's label about a focal point."""
+
+    text: str  # e.g. "= F" or "9.2 off F"
+    is_warning: bool  # True when the plane is close to the focal point but not on it
+    explanation: str  # a sentence, for a tooltip
+
+
+def focal_links(state: OpticalState) -> list[FocalLink]:
+    """The source plane, apertures and image plane, each against the focal point beside it.
+
+    A focal point that is not on the far side of the glass from the lens (as a diverging
+    lens's) is left out, as nothing can usefully be put there.
+    """
+    units = _lens_units(state)
+    if not units:
+        return []
+    links: list[FocalLink] = []
+
+    def add(unit: tuple[int, ...], side: str, plane: str, name: str, z: float, **where) -> None:
+        distances = _focal_distances(state, unit)
+        if distances is None:
+            return
+        first, last = state.elements[unit[0]], state.elements[unit[-1]]
+        if side == FRONT:
+            distance, focus_z = distances[0], first.z - distances[0]
+        else:
+            distance, focus_z = distances[1], last.back_z + distances[1]
+        if distance <= 0.0:
+            return
+        owner = first.name
+        if len(unit) > 1:
+            assert first.assembly_id is not None  # several lenses act as one only in an assembly
+            owner = state.assembly_names[first.assembly_id]
+        links.append(FocalLink(plane, side, owner, name, z, focus_z, distance, **where))
+
+    source_name = "Object plane" if state.has_finite_object else "Source plane"
+    add(units[0], FRONT, SOURCE, source_name, state.source_z, gap_index=SOURCE_GAP_INDEX)
+
+    apertures = [
+        index
+        for index, element in enumerate(state.elements)
+        if isinstance(element, PlacedAperture) and element.assembly_id is None
+    ]
+    unit_of = {index: unit for unit in units for index in unit}
+    for number, index in enumerate(apertures):
+        z = state.elements[index].z
+        where = dict(element_index=index, aperture_number=number)
+        if index - 1 in unit_of:
+            add(unit_of[index - 1], REAR, APERTURE, "Aperture", z, gap_index=index - 1, **where)
+        if index + 1 in unit_of:
+            add(unit_of[index + 1], FRONT, APERTURE, "Aperture", z, gap_index=index, **where)
+
+    last_element = len(state.elements) - 1
+    beside = last_element if last_element in unit_of else None  # no aperture in between
+    add(units[-1], REAR, IMAGE, "Image plane", state.image_z, gap_index=beside)
+    return links
+
+
+def planes_matter(state: OpticalState, output_is_collimated: bool) -> bool:
+    """Whether being nearly on a focal point is worth pointing out.
+
+    It is when the output is collimated and comes from beams at two or more angles, or from
+    object points: a relay or an infinity-corrected system. For a lens that brings light to a
+    focus, the best focus is not quite on F' and no mistake; for one beam angle no plane
+    behind the lenses is special.
+    """
+    return output_is_collimated and not has_one_beam_angle(state)
+
+
+def gap_notes(state: OpticalState, point_out_near: bool) -> dict[int, GapNote]:
+    """The notes for the gap labels, by the gap's index (``gaps.SOURCE_GAP_INDEX`` for the
+    source gap): where a plane is on a focal point and, if ``point_out_near`` (see
+    ``planes_matter``), where one is close to it."""
+    notes = {}
+    for link in focal_links(state):
+        if link.gap_index is None:
+            continue
+        sentence = f"{link.plane_name} is {link.where_text}."
+        if link.is_on:
+            notes[link.gap_index] = GapNote(f"= {link.side}", False, sentence)
+        elif point_out_near and link.is_near:
+            offset = abs(link.offset_mm)
+            shown = f"{offset:.1f}" if offset >= 1.0 else f"{offset:.2f}"
+            notes[link.gap_index] = GapNote(f"{shown} off {link.side}", True, sentence)
+    return notes
+
+
+class FocusWatch:
+    """Remembers which planes were on a focal point, to notice an edit that moves them off.
+
+    ``update`` is called with the bench after each settled change. A plane is reported when a
+    lens has changed (the number of lenses or assemblies staying the same) and the plane was
+    on a focal point before and no longer is; it stays reported until it is back on it, or
+    ``dismiss`` is called. Dragging a plane or typing a gap changes no lens, so is never
+    reported. Another design on the bench (a new state object, as opening, undoing or
+    choosing a named design gives) starts afresh.
+    """
+
+    def __init__(self) -> None:
+        self._state: OpticalState | None = None
+        self._lenses: tuple = ()
+        self._on: set[LinkKey] = set()
+        self._reported: set[LinkKey] = set()
+
+    def update(self, state: OpticalState, include_image: bool) -> list[FocalLink]:
+        """The links to report now. The image plane is left out unless ``include_image``
+        (false when it belongs elsewhere than on F', see ``planes_matter``)."""
+        links = {link.key: link for link in focal_links(state)}
+        lenses = _lens_summary(state)
+        if state is not self._state:
+            self._reported = set()
+        elif lenses != self._lenses and len(lenses) == len(self._lenses):
+            self._reported |= self._on
+
+        self._reported = {
+            key
+            for key in self._reported
+            if key in links and not links[key].is_on and (include_image or key[0] != IMAGE)
+        }
+        self._state, self._lenses = state, lenses
+        self._on = {key for key, link in links.items() if link.is_on}
+        return [link for key, link in links.items() if key in self._reported]
+
+    def dismiss(self) -> None:
+        """Stop reporting what is reported now."""
+        self._reported = set()
+
+
+def put_back_on_focus(state: OpticalState, keys: Iterable[LinkKey]) -> None:
+    """Move each plane of ``keys`` (``FocalLink.key``) onto its focal point.
+
+    The source plane moves, even in a locked gap, which keeps its new length; if the focal
+    point is in front of the start of the axis, the lenses and what follows them move along
+    instead. An aperture moves as if dragged there, and the image plane moves.
+
+    Raises
+    ------
+    ValueError
+        If one of them cannot get there. Nothing is changed then.
+    """
+    wanted = set(keys)
+    # Tried on a copy first, so that nothing changes if one of them is refused.
+    _move_all(copy.deepcopy(replace(state, imported_from=None)), wanted)  # the record is large
+    _move_all(state, wanted)
+
+
+def _move_all(state: OpticalState, wanted: set[LinkKey]) -> None:
+    """Move the planes of ``wanted`` onto their focal points, one after another."""
+    # In this order: moving the source or an aperture may move what the later ones refer to.
+    for plane in (SOURCE, APERTURE, IMAGE):
+        for key in [each for each in wanted if each[0] == plane]:
+            link = next((each for each in focal_links(state) if each.key == key), None)
+            if link is None:
+                raise ValueError("There is no longer a focal point to move it to")
+            if not link.is_on:
+                _move_onto(state, link)
+
+
+def _move_onto(state: OpticalState, link: FocalLink) -> None:
+    """Move one link's plane to its focal point (see ``put_back_on_focus``)."""
+    if link.plane == APERTURE:
+        assert link.element_index is not None
+        key_planes.move_to(state, link.element_index, link.focus_z_mm)
+    elif link.plane == IMAGE:
+        if link.focus_z_mm < state.last_back_z() + MIN_IMAGE_GAP_MM:
+            raise ValueError(f"{link.side} of {link.owner} is not behind the last element")
+        state.image_z = link.focus_z_mm
+    else:
+        shortfall_mm = max(0.0, AXIS_START_Z - link.focus_z_mm)
+        for element in state.elements:
+            element.z += shortfall_mm
+        state.image_z += shortfall_mm
+        state.source_z = link.focus_z_mm + shortfall_mm
+        problem = placement.source_plane_problem(state)
+        if problem:
+            raise ValueError(problem)
+
+
+def _lens_units(state: OpticalState) -> list[tuple[int, ...]]:
+    """The element indices of each lens or assembly, left to right."""
+    units = dict.fromkeys(
+        key_planes.lens_unit(state, index) for index in range(len(state.elements))
+    )
+    return [unit for unit in units if unit]
+
+
+def _focal_distances(state: OpticalState, unit: tuple[int, ...]) -> tuple[float, float] | None:
+    """From the glass of the lenses ``unit``: how far F is in front and F' behind (mm); None
+    if they have none (no power)."""
+    lenses = _lenses(state, unit)
+    key = (
+        state.selected_field.wavelength_nm,
+        tuple((*_lens_key(lens), round(lens.z - lenses[0].z, 9)) for lens in lenses),
+    )
+    if key not in _focal_distance_cache:
+        distances = [plane.distance_mm for plane in key_planes.focal_planes(state, unit)]
+        front_and_rear = [distance for distance in distances if distance is not None]
+        if len(_focal_distance_cache) >= CACHE_SIZE:
+            _focal_distance_cache.clear()
+        _focal_distance_cache[key] = (
+            (front_and_rear[0], front_and_rear[1]) if len(front_and_rear) == 2 else None
+        )
+    return _focal_distance_cache[key]
+
+
+def _lenses(state: OpticalState, unit: tuple[int, ...]) -> list[PlacedLens]:
+    """The lenses of a unit (``key_planes.lens_unit``)."""
+    elements = [state.elements[index] for index in unit]
+    return [element for element in elements if isinstance(element, PlacedLens)]
+
+
+def _lens_key(lens: PlacedLens) -> tuple:
+    """What of a lens decides its optics."""
+    surfaces = tuple(
+        (surface.radius, surface.thickness_after, surface.material_after)
+        for surface in lens.surfaces
+    )
+    return (surfaces, lens.flipped, lens.paraxial_focal_length_mm)
+
+
+def _lens_summary(state: OpticalState) -> tuple:
+    """The optics of each lens or assembly, in an order that dragging does not change."""
+    return tuple(
+        sorted(
+            repr([_lens_key(lens) for lens in _lenses(state, unit)]) for unit in _lens_units(state)
+        )
+    )

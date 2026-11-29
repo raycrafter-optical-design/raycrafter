@@ -2,12 +2,12 @@
 
 ## Scope
 `c.__init__` (exports OM) `c.state` `c.model` `c.placement` `c.apertures` `c.detector`
-`c.stop` `c.back_aperture` `c.key_planes` `c.moving` `c.gaps` `c.assemblies` `c.plossl` `c.replacement` `c.gap_optimisation` `c.focusing` `c.history` `c.examples`
+`c.stop` `c.back_aperture` `c.key_planes` `c.moving` `c.gaps` `c.assemblies` `c.plossl` `c.replacement` `c.gap_optimisation` `c.focusing` `c.focal_links` `c.history` `c.examples`
 `c.named_designs`.
 Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane` `test_assemblies`
 `test_plossl` `test_lens_replacement` `test_gap_optimisation` `test_undo` `test_unsaved_changes`
 `test_apertures` `test_aperture_in_locked_gap` `test_detector` `test_stop` `test_back_aperture`
-`test_key_planes` `test_focusing` `test_examples`; gui `test_placing` `test_gaps` `test_assemblies` `test_undo`
+`test_key_planes` `test_focusing` `test_focal_links` `test_examples`; gui `test_placing` `test_gaps` `test_assemblies` `test_undo`
 `test_apertures` `test_detector`.
 
 ## Map
@@ -47,6 +47,10 @@ Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane
   last element; else `source_image_z`); else refused. `autofocus` also puts SP on the first
   lens where `source_may_go_to_first_lens`. `gap_optimisation.apply_optimisation` does the same
   after collimating the system (#57).
+- `c.focal_links`: planes beside a lens or asm against its focal points (#57): `focal_links`
+  (SP, apertures, IP), `gap_notes` (what SV's gap labels add), `planes_matter` (when "close but
+  off" is worth saying), `FocusWatch` (a lens change took a plane off), `put_back_on_focus`.
+  Focal distances are cached per lens: cheap on every drag step.
 - `c.history`: `UndoHistory` of whole-OS deep copies; `same_design` ignores selected fld.
 - `c.named_designs`: `NamedDesign` (name, note, bench copy); add/update/edit/remove, choosing one
   (`design_for_bench`), `matching_design`. Held by OM beside the bench (`OM.named_designs`), not
@@ -229,3 +233,13 @@ first lens if every beam is collimated on the axis and the source gap unlocked (
 never moves SP). Two or more angles (and object points): IP at the image of SP, wherever SP is.
 W: Rob's choice. Going by where SP stood sent an expander's IP ~1.3 m away (SP 11 mm in front).
 Forcing 1 f behind the last lens rejected: beams cross there only in a true 4f.
+
+### 261129 Planes on focal points are labelled, and an edit that moves one off is reported (#57)
+D: gap labels show "= F"/"= F′", or "9.2 off F" when within 25% of the focal distance (only
+for a collimated output from several beam angles, or object points). A lens change that takes a
+plane off a focal point raises a bar with "Move back". Rob chose both, to try them. Thresholds
+and the condition: ours.
+W: Rob missed that a locked source gap, kept through a Plossl swap, left SP off F. An absent
+"snapped" mark was rejected as easy to overlook; a lock that holds "on F" is left for later
+(needs state and file format). Lens-to-lens spacing is not labelled: real-ray "Collimate" ends
+a little off confocal, so it would warn about good designs.

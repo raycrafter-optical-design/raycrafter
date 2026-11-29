@@ -227,6 +227,25 @@ EXPLANATIONS = {
             "plane (or about the aperture stop while the fields fill it).",
         ],
     ),
+    "beam_crossing": (
+        "Where the beams cross",
+        [
+            "A scanning system tilts a beam about the source plane (e.g. a scan mirror). Behind "
+            "the lenses the tilted beams cross one another. Where they cross, the beam <b>stays "
+            "still</b> and only changes its angle: that is the place for an objective's back "
+            "aperture. For a telescope it is the exit pupil.",
+            "In an ideal <b>4f relay</b> the source plane is on the front focal point F of the "
+            "first lens, the second lens's F is on the first lens's back focal point F′, and "
+            "the beams cross at F′ of the second lens. The first table shows how far each plane "
+            "is from that; a lens made of several parts counts as one when they are an assembly.",
+            "Autofocus puts the image plane on the image of the source plane, which is where "
+            "beams <i>near the axis</i> cross. Beams at larger angles cross elsewhere in real "
+            "lenses (<i>spherical aberration of the pupil</i>), as the second table lists.",
+            "The right plot shows how far the beam's centre is from the on-axis beam's at each "
+            "scan angle, on the image plane, on F′, and on the plane where it moves least. A "
+            "flat line on zero means the beam does not move there.",
+        ],
+    ),
     "focal_rays": (
         "Rays at focus",
         [

@@ -44,6 +44,7 @@ from raycrafter import palette
 from raycrafter.core.analysis import RayPaths
 from raycrafter.core.apertures import DEFAULT_OPEN_DIAMETER_MM
 from raycrafter.core.field_colours import field_colours
+from raycrafter.core.focal_links import gap_notes
 from raycrafter.core.gaps import MIN_IMAGE_GAP_MM, SOURCE_GAP_INDEX, AirGap
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.placement import lens_offset_mm
@@ -137,6 +138,7 @@ class SideView(pg.PlotWidget):
         self.selected_field_in_bold = False
         self.rays_settled = False  # True once changes have stopped (see set_rays_settled)
         self.image_line_locked = False  # True while "Lock focus" sets the image plane
+        self.point_out_off_focus = False  # see set_point_out_off_focus
         # True while the image line cannot be dragged: "Lock focus" is on or the gap to the
         # image plane is locked (see update_image_line_movable).
         self.image_line_fixed = False
@@ -385,7 +387,15 @@ class SideView(pg.PlotWidget):
         source_gap = self.model.source_gap()
         if source_gap is not None and not (source_gap.locked and source_gap.width_mm == 0.0):
             shown_gaps = [source_gap, *shown_gaps]
-        self.gap_dimensions.update(shown_gaps, self.gap_label_style)
+        notes = gap_notes(self.model.state, self.point_out_off_focus)
+        self.gap_dimensions.update(shown_gaps, self.gap_label_style, notes)
+
+    def set_point_out_off_focus(self, point_out: bool) -> None:
+        """Whether gap labels say that a plane is close to a focal point but not on it (see
+        ``focal_links.planes_matter``)."""
+        if point_out != self.point_out_off_focus:
+            self.point_out_off_focus = point_out
+            self.update_gap_dimensions()
 
     def gap_label_style(self, gap: AirGap) -> str:
         """How a gap's label is drawn (see ``GapDimensions.update``)."""

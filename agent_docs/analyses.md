@@ -3,10 +3,10 @@
 ## Scope
 `c.analysis` `c.distortion` `c.field_sweep` `c.collimation` `c.focal_rays` `c.overlays`
 `c.glass_path` `c.transmission` `c.dispersion` `c.vignetting` `c.wavefront` `c.ideal_lens_path`
-`c.polychromatic` `c.image_simulation`.
+`c.polychromatic` `c.beam_crossing` `c.image_simulation`.
 Tests: unit `test_physics` `test_fast_trace` `test_distortion` `test_field_sweep`
 `test_back_aperture` `test_collimation` `test_focal_rays` `test_overlays` `test_glass` `test_vignetting` `test_wavefront`
-`test_ideal_lens_path` `test_polychromatic` `test_image_simulation`; gui
+`test_ideal_lens_path` `test_polychromatic` `test_beam_crossing` `test_image_simulation`; gui
 `test_report_3d` (distortion tab). A new analysis needs a check against a known value (CLAUDE.md).
 
 ## Map
@@ -65,6 +65,11 @@ Tests: unit `test_physics` `test_fast_trace` `test_distortion` `test_field_sweep
   refined to `FINE_PUPIL_SAMPLES` where too steep. GUI `g.wavefront_panels`; report
   `r.wavefront_figures`.
 
+- `c.beam_crossing`: `compute_beam_crossing` -> `BeamCrossingResult` (#57): for beams at two or
+  more angles leaving collimated, the selected fld swung from 0, each beam centre as a line behind
+  the lenses: crossing z against angle, movement on any plane, plane of least movement, and for
+  two lenses or asms how far the planes are from a 4f relay's focal points (`PlaneOffset`).
+  Report only (`r.crossing_report`); no panel or script access yet.
 - `c.ideal_lens_path`: WORKAROUND for OL #1248: `path_correction` puts right the traced rays'
   optical paths at paraxial lenses, used by `trace_wavefronts` only (`optiland_fix.md`).
 
