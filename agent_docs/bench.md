@@ -81,6 +81,8 @@ Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane
 - A stop aperture is never open. Replacing the stop lens passes the role on. With no stop (cleared
   or deleted) `OS.fields_fill_stop` is off too.
 - An open aperture has no OL surface (`surface_count` 0), so it cannot change a result.
+- Mounts (`OS.mounts`, cad.md) add surfaces that belong to no element: build and number the
+  OL system only from `OS.surface_sequence`, `surface_range`, `first_surface_z`.
 - A block of apertures alone is "loose": lenses never swap with or push it (`c.moving`). Only a
   single aperture enters locked gaps; a joined group of them does not.
 - Elements never overlap. A lens block dragged past the centre of a neighbouring block -> swap.

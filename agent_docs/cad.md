@@ -1,12 +1,18 @@
-# cad: STEP files for CAD tools (milestone MUI5)
+# cad: mounts, and STEP files for CAD tools (milestone MUI5)
 
 ## Scope
-`c.step_export` `c.step_kernel`. GUI end: File > Export STEP (`g.file_actions`, gui.md);
+`c.step_export` `c.step_kernel` `c.mount_state` `c.mounts` `c.mount_files`. GUI end: File > Export STEP (`g.file_actions`, gui.md);
 `Bench.save_step` and the `save_step` agent tool (scripting.md).
-Tests: unit `test_step_export`; the layers' tests in `test_api`, `test_mcp_tools`, gui
+Tests: unit `test_step_export` `test_mounts`; the layers' tests in `test_api`, `test_mcp_tools`, gui
 `test_files`.
 
 ## Map
+- `c.mount_state`: data of a mount (`Mount`, `Bore`, `MatingFrame`, `MountShape`),
+  `mount_front_z`, `wall_sections` (shape for drawing and solids). Imported by `c.state`.
+- `c.mounts`: edits as functions of OS (`add_mount` `move_mount` `change_mount` `follow_lens`
+  `release_lens`, `check_mount`); OM has one-line wrappers.
+- `c.mount_files`: mount JSON (`mount_to_dict`, used by `c.project_file`), `GENERIC_MOUNTS`,
+  the user's saved definitions (`save_definition`, `available_mounts`).
 - `c.step_export`: `export_step(state, path, ray_rings)` -> `StepExport` (file, solid and ray
   counts, `left_out` notes); what goes in the file and how parts are named; `step_available`, `StepExportError`.
   No OCP import. OM wrapper: `save_step`.
@@ -19,6 +25,16 @@ The optional extra `raycrafter[cad]` = `cadquery-ocp-novtk` (OpenCascade binding
 installed, first import ~10 s, later ~0.4 s). Also in the `dev` extra, so tests need it.
 
 ## Rules and pitfalls
+- A mount is not an element: it takes no part in order, gaps or locks and may overlap anything.
+- Following: the lens and the mount share an `anchor_id`; the position is computed
+  (`mount_front_z`), never synced. Anything that removes or replaces a lens calls
+  `release_lens` or passes the id on (`c.replacement`, `c.plossl`; user parts clear it).
+- Bores and light: each end of a bore is a flat aperture surface (`OS.bore_surfaces`). Two ends
+  suffice for a straight bore, as rays between surfaces are straight. An end within a lens adds
+  no surface: it narrows the nearer lens face (`OS.clear_semi_apertures`).
+- So the optical system has surfaces that belong to no element: build and number it only from
+  `OS.surface_sequence`, `OS.surface_range` and `OS.first_surface_z`.
+- Ship no vendor STEP files or vendor mount sizes: generic mounts have round numbers.
 - Nothing but `c.step_kernel` imports OCP, and only `c.step_export` loads it, on first use. A
   base install must start and run without it.
 - OpenCascade prints to stdout unless its printers are silenced (`write_assembly` does): stdout

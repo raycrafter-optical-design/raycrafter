@@ -63,6 +63,8 @@ from raycrafter.core import (
     gap_optimisation,
     gaps,
     key_planes,
+    mount_files,
+    mounts,
     moving,
     named_designs,
     optic_builder,
@@ -78,6 +80,7 @@ from raycrafter.core import (
     zmx_import,
 )
 from raycrafter.core.history import UndoHistory, same_design
+from raycrafter.core.mount_state import Mount
 from raycrafter.core.placement import (  # noqa: F401  (imported from here too)
     FIRST_ELEMENT_MIN_Z,
     INITIAL_LENS_Z,
@@ -145,6 +148,7 @@ class OpticalModel:
         )  # the start-up bench counts as saved
         self.project_path: Path | None = None  # the project file last saved or opened
         self.parts_folder: Path = user_parts.default_parts_folder()
+        self.mounts_folder: Path = mount_files.default_mounts_folder()
         self.aim_memory = AimMemory()  # starts each redraw's aiming from the last
         self.history = UndoHistory(self.state)
         # Variants of the design kept with it (see ``named_designs``), and as last saved.
@@ -215,6 +219,38 @@ class OpticalModel:
     def flip_lens(self, element_index: int) -> None:
         """Turn one lens around, unless paraxial or in an assembly (``assemblies.flip_lens``)."""
         assemblies.flip_lens(self.state, element_index)
+
+    # ---------------------------------------------------------------- mounts
+
+    def available_mounts(self) -> dict[str, Mount]:
+        """The mounts that can be placed, by name (``mount_files.available_mounts``)."""
+        return mount_files.available_mounts(self.mounts_folder)
+
+    def add_mount(self, mount: Mount, z_mm: float) -> int:
+        """Put a mount on the bench; its index (``mounts.add_mount``)."""
+        return mounts.add_mount(self.state, mount, z_mm)
+
+    def remove_mount(self, mount_index: int) -> None:
+        """Take a mount off the bench (``mounts.remove_mount``)."""
+        mounts.remove_mount(self.state, mount_index)
+
+    def move_mount(self, mount_index: int, z_mm: float) -> None:
+        """Move a mount's front face (``mounts.move_mount``)."""
+        mounts.move_mount(self.state, mount_index, z_mm)
+
+    def change_mount(self, mount_index: int, **changes: object) -> None:
+        """Change a mount's name, shape, sizes or bores (``mounts.change_mount``)."""
+        mounts.change_mount(self.state, mount_index, **changes)
+
+    def follow_lens(self, mount_index: int, element_index: int | None) -> None:
+        """Make a mount follow a lens, or stand on its own (``mounts.follow_lens``)."""
+        mounts.follow_lens(self.state, mount_index, element_index)
+
+    def save_mount_definition(self, mount_index: int, overwrite: bool = False) -> Path:
+        """Save a mount to place in other designs (``mount_files.save_definition``)."""
+        return mount_files.save_definition(
+            self.state.mounts[mount_index], self.mounts_folder, overwrite
+        )
 
     # ---------------------------------------------------------------- apertures
 

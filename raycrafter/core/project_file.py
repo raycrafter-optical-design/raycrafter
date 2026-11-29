@@ -33,6 +33,7 @@ from raycrafter.core.apertures import make_aperture
 from raycrafter.core.detector import set_detector
 from raycrafter.core.field_colours import available_rules
 from raycrafter.core.fields import check_rays_per_field
+from raycrafter.core.mount_files import MountFileError, mount_from_dict, mount_to_dict
 from raycrafter.core.named_designs import NamedDesign, add_design
 from raycrafter.core.optic_builder import is_diverging
 from raycrafter.core.placement import source_plane_problem
@@ -58,8 +59,8 @@ FORMAT_NAME = "raycrafter-project"
 # 4: colour_rule; a field's own colour is used only under the "custom" rule (#86).
 # 5: "lenses" renamed to "elements", which may be apertures (#71). 6: detector (#91).
 # 7: an element may be the stop, and fields_fill_stop (#83). 8: back aperture (#44).
-# 9: named designs (#81).
-FORMAT_VERSION = 9
+# 9: named designs (#81). 10: mounts, and the lens each follows (#117).
+FORMAT_VERSION = 10
 
 # The keys of a design: the project's own, and the imported bench inside imported_from.
 DESIGN_KEYS = [
@@ -76,6 +77,7 @@ DESIGN_KEYS = [
     "colour_rule",
     "detector",
     "fields_fill_stop",
+    "mounts",
 ]
 TOP_LEVEL_KEYS = [
     "format",
@@ -97,6 +99,8 @@ APERTURE_KEYS = ["type", "front_z_mm", "diameter_mm"]
 DETECTOR_SIZE_KEYS = ["diameter_mm", "width_mm", "height_mm"]
 DETECTOR_KEYS = ["shape", *DETECTOR_SIZE_KEYS]
 BENCH_KEYS = ["assembly", "locked_to_next", "is_stop", "is_back_aperture"]
+# A lens on the bench also says what mounts follow it by.
+LENS_BENCH_KEYS = ["anchor"]
 ASSEMBLY_KEYS = ["id", "name"]
 SURFACE_KEYS = ["radius_mm", "thickness_after_mm", "material_after"]
 # A field's keys depend on its kind: a beam, or a point of a finite object (#29).
@@ -226,6 +230,7 @@ def _design_to_dict(state: OpticalState) -> dict:
         "colour_rule": str(state.colour_rule),
         "detector": _detector_to_dict(state.detector),
         "fields_fill_stop": state.fields_fill_stop,
+        "mounts": [mount_to_dict(mount) for mount in state.mounts],
     }
 
 
@@ -258,6 +263,8 @@ def element_to_dict(element: AnyElement, on_bench: bool = True) -> dict:
         data["locked_to_next"] = element.locked_to_next
         data["is_stop"] = element.is_stop
         data["is_back_aperture"] = element.is_back_aperture
+        if isinstance(element, PlacedLens):
+            data["anchor"] = element.anchor_id
     return data
 
 
@@ -481,6 +488,11 @@ def _design_from_dict(data: dict, prefix: str) -> OpticalState:
     state.fields_fill_stop = _boolean(data["fields_fill_stop"], f"{prefix}fields_fill_stop")
     _check_stop(state.elements, prefix)
     _check_back_aperture(state.elements, prefix)
+    for index, mount_data in enumerate(_list(data["mounts"], f"{prefix}mounts")):
+        try:
+            state.mounts.append(mount_from_dict(mount_data, f"{prefix}mount {index}"))
+        except MountFileError as error:
+            raise ProjectFileError(str(error)) from error
     problem = source_plane_problem(state)
     if problem is not None:
         raise ProjectFileError(f"{prefix}source_z_mm is {source_z} mm. {problem}.")
@@ -663,6 +675,17 @@ def _upgrade_from_version_8(data: dict) -> dict:
     return data
 
 
+def _upgrade_from_version_9(data: dict) -> dict:
+    """Version 9 had no mounts."""
+    for design in _designs_in(data):
+        design.setdefault("mounts", [])
+        if isinstance(design.get("elements"), list):
+            for element in design["elements"]:
+                if isinstance(element, dict) and element.get("type") != "aperture":
+                    element.setdefault("anchor", None)
+    return data
+
+
 # Format version -> function that turns a file of that version into the next version's layout.
 _UPGRADES: dict[int, Callable[[dict], dict]] = {
     1: _upgrade_from_version_1,
@@ -673,6 +696,7 @@ _UPGRADES: dict[int, Callable[[dict], dict]] = {
     6: _upgrade_from_version_6,
     7: _upgrade_from_version_7,
     8: _upgrade_from_version_8,
+    9: _upgrade_from_version_9,
 }
 
 
@@ -712,7 +736,8 @@ def element_from_dict(data: object, where: str, on_bench: bool = True) -> AnyEle
     if element_type not in keys_of_type:
         expected = ", ".join(f'"{name}"' for name in keys_of_type)
         raise ProjectFileError(f"{where} has type {element_type!r}; expected one of {expected}.")
-    _check_keys(data, keys_of_type[element_type] + (BENCH_KEYS if on_bench else []), where)
+    bench_keys = BENCH_KEYS + ([] if element_type == "aperture" else LENS_BENCH_KEYS)
+    _check_keys(data, keys_of_type[element_type] + (bench_keys if on_bench else []), where)
     element: AnyElement
     if element_type == "aperture":
         element = _aperture_from_dict(data, where)
@@ -724,6 +749,9 @@ def element_from_dict(data: object, where: str, on_bench: bool = True) -> AnyEle
         element.locked_to_next = _boolean(data["locked_to_next"], f"{where} locked_to_next")
         element.is_stop = _boolean(data["is_stop"], f"{where} is_stop")
         element.is_back_aperture = _boolean(data["is_back_aperture"], f"{where} is_back_aperture")
+        if isinstance(element, PlacedLens):
+            anchor = data["anchor"]
+            element.anchor_id = None if anchor is None else _integer(anchor, f"{where} anchor")
     return element
 
 

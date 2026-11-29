@@ -345,7 +345,12 @@ class _GapTrials:
         """The merit and the number of rays through, with the gap set to ``gap_mm``."""
         trial = copy.deepcopy(self.state)
         apply_gap(trial, self.element_index, self.goal, gap_mm)
-        _set_air_thicknesses(self.optic, trial)
+        if trial.mounts:
+            # A mount that follows a lens moves its bores with it, which can change how many
+            # surfaces there are and their order, so the system is built afresh.
+            self.optic = optic_builder.build_optic(trial)
+        else:
+            _set_air_thicknesses(self.optic, trial)
         # Moving the source plane needs no change to the system: the rays are launched
         # further from (or nearer to) the first surface instead, by ``launch_rays``.
 
