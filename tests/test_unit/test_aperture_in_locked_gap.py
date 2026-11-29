@@ -4,6 +4,7 @@ import pytest
 
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.project_file import load_project, save_project
+from raycrafter.core.state import PlacedAperture
 
 
 @pytest.fixture
@@ -229,3 +230,15 @@ def test_an_aperture_inside_an_assembly_is_saved_and_undone(afocal, tmp_path):
     assert load_project(tmp_path / "relay.raycrafter").elements == afocal.state.elements
     afocal.undo()
     assert positions(afocal) == [100.0, 250.0]
+
+
+def test_an_aperture_that_cannot_be_put_back_is_left_where_it_was():
+    model = OpticalModel()
+    model.set_finite_object(True)  # nothing may stand in front of the object plane
+    index = model.insert_element(model.make_aperture(150.0, 3.0))
+    model.set_gap_locked(0, True)
+    before = [(element.z, element.locked_to_next) for element in model.state.elements]
+    model.move_element(index, -500.0)  # in front of the start of the axis and the object
+    after = [(element.z, element.locked_to_next) for element in model.state.elements]
+    assert len(after) == 2 and any(isinstance(e, PlacedAperture) for e in model.state.elements)
+    assert after == before or model.state.elements[0].z >= model.state.source_z

@@ -521,5 +521,7 @@ def delete_element(state: OpticalState, element_index: int) -> None:
     if is_last:
         state.image_gap_locked = stays_locked
     del elements[element_index]
+    if element.is_stop:
+        state.fields_fill_stop = False  # the stop has gone, and with it what was to be filled
     keep_source_gap(state, gap_from_source_mm)
     state.source_z = max(AXIS_START_Z, min(state.source_z, highest_source_z(state)))

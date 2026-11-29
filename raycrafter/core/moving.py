@@ -102,7 +102,17 @@ def _move_single_aperture(
             aperture.z = requested_z
             return None
 
+    # Taken out and put back, so that what was around it closes up and what is around its
+    # new place opens to take it. If it cannot go back in, everything is put back as it was.
+    saved = (
+        [(element.z, element.locked_to_next, element.assembly_id) for element in before],
+        dict(state.assembly_names),
+        state.image_gap_locked,
+        state.source_z,
+        state.fields_fill_stop,
+    )
     placement.delete_element(state, element_index)
+    state.fields_fill_stop = saved[4]  # it is the same aperture, if it is the stop
     front_z = placement.free_front_z(
         state,
         0.0,
@@ -110,10 +120,19 @@ def _move_single_aperture(
         max_back_z=state.image_z - gaps.MIN_IMAGE_GAP_MM,
         first_lens_offset_mm=None,
     )
-    assert front_z is not None  # there is always the place it came from
-    aperture.z = front_z
-    aperture.locked_to_next, aperture.assembly_id = False, None
-    placement.insert_elements(state, [aperture])
+    try:
+        if front_z is None:
+            raise ValueError("no free place")
+        aperture.z = front_z
+        aperture.locked_to_next, aperture.assembly_id = False, None
+        placement.insert_elements(state, [aperture])
+    except ValueError:
+        for element, (z, locked, assembly_id) in zip(before, saved[0]):
+            element.z, element.locked_to_next, element.assembly_id = z, locked, assembly_id
+        state.elements = before
+        state.assembly_names = saved[1]
+        state.image_gap_locked, state.source_z = saved[2], saved[3]
+        return None
     return _new_order(before, state.elements)
 
 

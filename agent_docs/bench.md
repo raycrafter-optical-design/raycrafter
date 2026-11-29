@@ -65,7 +65,8 @@ Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane
 - Every edit that can move the first lens or put something in front of the SP checks
   `placement.source_plane_problem` (on a copy first) and refuses.
 - The detector is not an element: it lives on the IP, blocks nothing and is not in OL or ZMX.
-- A stop aperture is never open. Replacing the stop lens passes the role on.
+- A stop aperture is never open. Replacing the stop lens passes the role on. With no stop (cleared
+  or deleted) `OS.fields_fill_stop` is off too.
 - An open aperture has no OL surface (`surface_count` 0), so it cannot change a result.
 - A block of apertures alone is "loose": lenses never swap with or push it (`c.moving`). Only a
   single aperture enters locked gaps; a joined group of them does not.

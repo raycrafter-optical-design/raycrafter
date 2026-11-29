@@ -498,7 +498,12 @@ class _Aim:
                 self.tolerance_mm,
                 safe=chiefs,
             )
-        if not chiefs_reached.all() or np.any(last.on_target & ~on_target):
+        # The limits a fresh aiming applies (``find_chiefs``): filling the stop must not need
+        # a vast beam or steep rays. Beyond them, aim afresh, which then says so.
+        limit = MAX_AIMED_BEAM_RADIUS_MM if self.beams else MAX_AIMED_SLOPE
+        spread = np.abs(unknowns - self.chiefs[rows])
+        too_far = bool(np.any(spread[on_target] > limit))
+        if too_far or not chiefs_reached.all() or np.any(last.on_target & ~on_target):
             self.centres = None
             return None
         if self.beams:

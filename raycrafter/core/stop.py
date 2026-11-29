@@ -60,7 +60,7 @@ def set_stop(
     state : OpticalState
         The bench.
     element_index : int or None
-        A lens or an aperture.
+        A lens or an aperture; None for no stop, which also stops the fields filling one.
     open_diameter_mm : float, optional
         The diameter an open aperture is set to as it becomes the stop.
 
@@ -83,6 +83,8 @@ def set_stop(
             element.diameter_mm = float(open_diameter_mm)
     for other in state.elements:
         other.is_stop = other is element
+    if element is None:
+        state.fields_fill_stop = False  # nothing left to fill
 
 
 def set_fields_fill_stop(state: OpticalState, fill: bool) -> None:

@@ -4,7 +4,7 @@ Every place where RayCrafter works around an Optiland bug or gap, and every upst
 waiting for. Optiland lives at <https://github.com/optiland/optiland> (formerly
 `HarrisonKramer/optiland`).
 
-Pinned version: **0.6.3** (`pyproject.toml`). Last checked for a newer release: 2026-11-26
+Pinned version: **0.6.3** (`pyproject.toml`). Last checked for a newer release: 2026-11-29
 (0.6.3 is still the latest).
 
 How this file is used: see "Optiland" under Workflow in `CLAUDE.md`. Add an entry when a

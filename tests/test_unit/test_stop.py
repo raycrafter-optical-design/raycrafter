@@ -481,3 +481,36 @@ def test_the_report_names_the_stop_and_the_values_it_sets():
 
     model.set_aperture_diameter(1, 60.0)
     assert "clips the light before the stop" in build_report_html(model)
+
+
+# ------------------------------------------------------------------ release review fixes
+
+
+def test_removing_the_stop_also_stops_the_fields_filling_it():
+    model = bench(("AC254-100-A", 100.0), ("iris", 150.0, 6.0))
+    fill(model, 1)
+    model.set_stop(None)
+    assert not model.state.fields_fill_stop
+    fill(model, 1)
+    model.delete_element(1)
+    assert not model.state.fields_fill_stop
+
+
+def test_dragging_the_stop_aperture_keeps_it_the_filled_stop():
+    model = bench(("AC254-100-A", 100.0), ("iris", 150.0, 6.0))
+    fill(model, 1)
+    order = model.move_element(1, 40.0)
+    assert order is not None and model.state.elements[0].is_stop
+    assert model.state.fields_fill_stop
+
+
+def test_a_warm_start_does_not_fill_a_stop_that_a_fresh_aiming_refuses():
+    # The stop is moved towards the lens's focal plane, where filling it needs a vast beam.
+    model = bench(("lens", 100.0, 100.0, 4000.0), ("iris", 150.0, 5.0))
+    fill(model, 1)
+    model.trace_fast()
+    for z in (180.0, 195.0, 199.0, 199.9, 199.999, 200.0):
+        model.state.elements[1].z = z
+        warm = model.trace_fast()
+        cold = analysis.trace_fast(model.state)
+        assert (warm.stop_values[0] is None) == (cold.stop_values[0] is None), z
