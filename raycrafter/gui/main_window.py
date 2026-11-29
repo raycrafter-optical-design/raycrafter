@@ -92,12 +92,14 @@ from PyQt6.QtWidgets import (
 
 from raycrafter import palette
 from raycrafter.core.analysis import DetectorLight, FastTrace, airy_radius
+from raycrafter.core.collimation import CollimationResult
 from raycrafter.core.detector import DETECTOR_RAYS, DRAG_DETECTOR_RAYS
 from raycrafter.core.field_colours import field_colours
 from raycrafter.core.fields import chief_ray_angle_deg, field_height_mm
 from raycrafter.core.gaps import MIN_IMAGE_GAP_MM, SOURCE_GAP_INDEX
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.plot_geometry import (
+    collimation_status_texts,
     f_number_text,
     field_position_text,
     image_point_text,
@@ -117,7 +119,6 @@ from raycrafter.gui.analysis_panels import (
     make_tabs,
 )
 from raycrafter.gui.bench_viewer import BenchViewer
-from raycrafter.gui.collimation_readout import CollimationReadout
 from raycrafter.gui.context_bar import ContextBar, hide_title_text, put_in_title_bar
 from raycrafter.gui.detector_panel import DetectorPanel
 from raycrafter.gui.element_menu import build_element_menu
@@ -141,6 +142,12 @@ if TYPE_CHECKING:
 # looks the same but is not recognised, so the menu holds only RayCrafter's own items.
 EDIT_MENU_TITLE = "Edit\u200b" if sys.platform == "darwin" else "Edit"
 SLOW_PLOT_DELAY_MS = 120  # the slower plots wait this long after the last change
+COLLIMATED_TOOLTIP = (
+    "The output is collimated (below 1 mrad), so spots and other image-plane plots say "
+    "little.\nShown for the selected field after the last lens: RMS divergence, with the "
+    "diffraction angle as the limit;\nbeam diameter (output over input); angular "
+    "magnification."
+)
 STALE_PLOT_OPACITY = 0.4  # the slower plots are this faded while a drag makes them out of date
 STATUS_MESSAGE_MS = 5000
 STATUS_EDGE_GAP_PX = 5  # room between the status text and the window's edge
@@ -167,6 +174,7 @@ class MainWindow(QMainWindow):
         self.bench_viewer: BenchViewer | None = None  # made on first use, then kept
         self.view_3d: View3DWindow | None = None  # made on first use, then kept
         self.f_number_readout: str | None = None  # last f-number text, kept during a drag
+        self.collimation: CollimationResult | None = None  # likewise
         self.stop_clipped_by: int | None = None  # likewise: what clips before the stop
         # How the next redraw enters the undo history (see record_undo_step).
         self.undo_merge_key: Hashable | None = None
@@ -292,8 +300,6 @@ class MainWindow(QMainWindow):
         self.status_label = QLabel()
         self.status_label.setContentsMargins(STATUS_EDGE_GAP_PX, 0, 0, 0)  # clear of the edge
         self.statusBar().addWidget(self.status_label)
-        self.collimation_readout = CollimationReadout()
-        self.statusBar().addWidget(self.collimation_readout)
 
         self.tool_palette = ToolPalette(self)
         self.addToolBar(Qt.ToolBarArea.LeftToolBarArea, self.tool_palette)
@@ -862,12 +868,32 @@ class MainWindow(QMainWindow):
         self.spot_tabs.setCurrentWidget(self.detector_panel)
 
     def update_readouts(self, fast_trace: FastTrace) -> None:
-        """Status bar: image plane, RMS spot radius, first-order properties and Airy radius."""
+        """Status bar: the image plane, then the readouts of the image there or, while the
+        output is collimated and those mean little, of the output; then any stop warnings."""
         state = self.model.state
-        readouts = [
-            f"image z={state.image_z:.1f} mm",
-            f"RMS={rms_radius_text(fast_trace.spot)}",
-        ]
+        # Measuring the output takes extra traces, as the f-number does: during a drag the
+        # last values stay on show.
+        if not self.is_dragging():
+            self.collimation = self.model.compute_collimation()
+            self.stop_clipped_by = self.model.stop_clipped_by()
+        elif not fast_trace.stop_values:
+            self.stop_clipped_by = None
+        output = self.collimation
+        collimated = output is not None and output.is_collimated
+
+        readouts = [f"image z={state.image_z:.1f} mm"]
+        if output is not None and output.is_collimated:
+            readouts += collimation_status_texts(output)
+        else:
+            readouts += self.image_readouts(fast_trace)
+        readouts += stop_warnings(state, fast_trace.stop_values, self.stop_clipped_by)
+        self.status_label.setText("   ".join(readouts))
+        self.status_label.setToolTip(COLLIMATED_TOOLTIP if collimated else "")
+
+    def image_readouts(self, fast_trace: FastTrace) -> list[str]:
+        """The readouts of the image: RMS spot radius, first-order properties, Airy radius."""
+        state = self.model.state
+        readouts = [f"RMS={rms_radius_text(fast_trace.spot)}"]
 
         summary = fast_trace.summary
         if summary is not None:
@@ -887,16 +913,10 @@ class MainWindow(QMainWindow):
             self.f_number_readout = None if f_number is None else f_number_text(f_number)
         if self.f_number_readout is not None:
             readouts.append(self.f_number_readout)
-        # What clips before the stop takes another trace too, so it waits with the f-number.
-        if not self.is_dragging():
-            self.stop_clipped_by = self.model.stop_clipped_by()
-        elif not fast_trace.stop_values:
-            self.stop_clipped_by = None
-        readouts += stop_warnings(state, fast_trace.stop_values, self.stop_clipped_by)
         airy = airy_radius(fast_trace.spot)
         if airy is not None:
             readouts.append(f"Airy radius={airy * 1000:.1f} um")
-        self.status_label.setText("   ".join(readouts))
+        return readouts
 
     def is_dragging(self) -> bool:
         """True while the mouse holds something that changes the design: an element, a plane,
@@ -921,7 +941,6 @@ class MainWindow(QMainWindow):
         self.refresh_3d_view()
         self.update_mtf_tab()
         self.update_field_tab()
-        self.collimation_readout.refresh(self.model)
         self.set_slow_plots_faded(False)
 
     def update_mtf_tab(self) -> None:

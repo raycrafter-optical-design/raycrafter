@@ -14,7 +14,9 @@ report_3d, window, apertures, detector, drop_downs, stop, key_planes, sweeps). A
   fan/footprint/RMS against field, and `MW.bottom_right` (a stack: field
   curvature/distortion/back aperture tabs, or the active tool's panel:
   `LensBrowser` or `FieldEditor`; switched by `MW.show_in_bottom_right`).
-- Status bar: readouts (`MW.update_readouts`), then the collimated output readout (slow path). SV bottom-right: trace and draw times in ms.
+- Status bar: readouts (`MW.update_readouts`): image plane, then the image's
+  (`MW.image_readouts`) or, while the output is collimated, the output's
+  (`collimation_status_texts`), with a tooltip. SV bottom-right: trace and draw times in ms.
 - MW delegates menus and tools to helper objects that "carry out X on the window's model":
   `ToolActions`, `FileActions`, `GapOptimiser`, `LensReplacer`, `ReportActions`, `AgentLink`.
 
@@ -42,7 +44,7 @@ report_3d, window, apertures, detector, drop_downs, stop, key_planes, sweeps). A
   stop" box and greyed sliders are in `field_editor` (`show_stop`).
 - `element_menu`: the context menu of an element (`build_element_menu`).
 - `sweep_panels`: `FootprintPanel`, `RmsVsFieldPanel`, `BackAperturePanel`; each `refresh`es
-  itself from OM. `collimation_readout`: the status bar's `CollimationReadout`.
+  itself from OM.
 - `gap_dimensions`: gap labels and the typed-gap box (`GapEditor`).
 - `analysis_panels`: one panel class per analysis plot (`SpotPanel` ... `DistortionPanel`).
 - `field_editor`: "Light" switch, value sliders (`VALUE_CONTROLS`), fld list, colour and ray
@@ -72,10 +74,10 @@ report_3d, window, apertures, detector, drop_downs, stop, key_planes, sweeps). A
    not dragging), `OM.trace_fast` (all flds in one trace), through-focus, SV redraw, spot,
    through-focus plot, readouts. Times shown in the SV corner. With the Detector tab showing,
    the same trace carries its rays (`DETECTOR_RAYS`; fewer while dragging).
-3. While `MW.is_dragging()`: no SV refit, no f-number (last value kept), no undo record; slow
-   plots faded (`STALE_PLOT_OPACITY`).
+3. While `MW.is_dragging()`: no SV refit, no f-number or collimation (last values kept), no
+   undo record; slow plots faded (`STALE_PLOT_OPACITY`).
 4. Slow path, `MW.update_slow_plots` after `SLOW_PLOT_DELAY_MS` (120) or on release: SV rays
-   antialiased, live report, 3D view, collimation readout, and the tab showing in the middle
+   antialiased, live report, 3D view, and the tab showing in the middle
    (MTF, ray fan, footprint, RMS against field) and bottom right (field curvature, distortion,
    back aperture). The three sweep panels take ~7-9 ms each on a small design (M-series Mac).
 
@@ -190,3 +192,9 @@ narrow reading.
 D: footprint, RMS against field and back aperture are plot tabs, computed on the slow path only
 while shown; the collimated output readout shows in the status bar only while collimated.
 X: "No GUI panel at this stage" in 261129 "Field sweeps" (analyses.md). Rob chose panels.
+
+### 261129 A collimated output takes the place of the image readouts in the status bar (#39)
+D: while collimated, the status bar swaps RMS, magnification, EFL, BFL, f/# and Airy radius for
+divergence, diameter and angular magnification; measured when nothing is dragged, as f/# is.
+X: the status bar part of 261129 "Panels for the field sweeps" (a second readout beside them).
+W: the second readout filled the status bar. Rob chose this over a box on the SV or a tag.

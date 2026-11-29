@@ -21,6 +21,7 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 
 import numpy as np
+from optiland.optic import Optic
 
 from raycrafter.core.analysis import SPOT_RINGS, transmitted
 from raycrafter.core.optic_builder import build_optic
@@ -116,7 +117,8 @@ def compute_collimation(state: OpticalState) -> CollimationResult:
         input_diameter_mm=input_diameter_mm,
     )
     if isinstance(light, BeamField) and result.is_collimated:
-        result = replace(result, angular_magnification=_angular_magnification(state, light))
+        magnification = _angular_magnification(state, light, optic)
+        result = replace(result, angular_magnification=magnification)
     return result
 
 
@@ -140,13 +142,12 @@ def _diameter_mm(points_mm: np.ndarray, direction: np.ndarray) -> float:
     return 2.0 * float(np.linalg.norm(across, axis=1).max())
 
 
-def _angular_magnification(state: OpticalState, beam: BeamField) -> float:
+def _angular_magnification(state: OpticalState, beam: BeamField, optic: Optic) -> float:
     """The output chief ray's change of angle per change of the input beam's, near the axis.
 
     The beam is traced on the axis and tilted by TILT_STEP_DEG; the ratio is of the slopes
     (tangents) in y of the two chief rays. NaN if either is blocked.
     """
-    optic = build_optic(state)
     tilted: list[AnyField] = [replace(beam, angle_deg=angle) for angle in (0.0, TILT_STEP_DEG)]
     centre = np.zeros(1)
     rays = trace_rays(optic, join_rays(launch_fields(state, tilted, optic, centre, centre)))

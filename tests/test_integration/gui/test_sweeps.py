@@ -1,5 +1,5 @@
 """GUI tests: the footprint, RMS against field and back aperture tabs, the back aperture's
-menu entry and tag, and the collimated output readout (#39, #44, #45, #46)."""
+menu entry and tag, and the status bar's readouts of a collimated output (#39, #44, #45, #46)."""
 
 import pyqtgraph as pg
 import pytest
@@ -124,17 +124,29 @@ def test_marking_the_back_aperture_can_be_undone(window):
     assert back_aperture_index(window.model.state) is None
 
 
-def test_the_readout_shows_only_a_collimated_output(window):
-    readout = window.collimation_readout
-    assert not readout.isVisible()
+def test_a_collimated_output_takes_the_place_of_the_image_readouts(window):
+    status = window.status_label
+    assert "RMS=" in status.text() and "Collimated" not in status.text()
+    assert status.toolTip() == ""
+
     window.model.delete_element(0)
     window.model.insert_element(window.model.make_paraxial_lens(100.0, 50.0, 25.4))
     window.model.insert_element(window.model.make_paraxial_lens(50.0, 200.0, 25.4))
     window.side_view.rebuild_element_graphics()
     settle(window)
-    assert readout.isVisible()
-    assert readout.text().startswith("Output collimated")
-    assert "(0.50x)" in readout.text()
+    assert "Collimated: 0 µrad" in status.text()
+    assert "Ø5.0 mm (0.50x)" in status.text() and "angle -2.00x" in status.text()
+    for meaningless in ("RMS=", "EFL=", "BFL=", "f/", "Airy"):
+        assert meaningless not in status.text()
+    assert "image z=" in status.text()
+    assert "image-plane plots say little" in status.toolTip()
+
+
+def test_the_output_is_not_measured_during_a_drag(window, monkeypatch):
+    calls = count_calls(monkeypatch, window, "compute_collimation")
+    monkeypatch.setattr(window, "is_dragging", lambda: True)
+    window.recompute_and_redraw()
+    assert calls == []
 
 
 def test_every_new_tab_copes_with_an_empty_bench(window):
@@ -147,4 +159,4 @@ def test_every_new_tab_copes_with_an_empty_bench(window):
     ):
         tabs.setCurrentWidget(panel)
         settle(window)
-    assert not window.collimation_readout.isVisible()
+    assert "Collimated" not in window.status_label.text()

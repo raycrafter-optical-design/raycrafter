@@ -237,6 +237,22 @@ def collimation_text(result: CollimationResult) -> str:
     return text
 
 
+def collimation_status_texts(result: CollimationResult) -> list[str]:
+    """The status bar's readouts of a collimated output, short enough to stand in place of
+    the image-plane ones: e.g. "Collimated: 36 µrad (limit 43)", "Ø15.9 mm (3.97x)" and
+    "angle -0.25x". The limit is the diffraction angle."""
+    texts = [
+        f"Collimated: {result.divergence_urad:.0f} µrad (limit {result.diffraction_angle_urad:.0f})"
+    ]
+    diameter = f"Ø{result.output_diameter_mm:.1f} mm"
+    if np.isfinite(result.diameter_ratio):
+        diameter += f" ({result.diameter_ratio:.2f}x)"
+    texts.append(diameter)
+    if np.isfinite(result.angular_magnification):
+        texts.append(f"angle {result.angular_magnification:.2f}x")
+    return texts
+
+
 def footprint_view_half_width_mm(result: FootprintResult, detector: Detector | None) -> float:
     """How far (mm) a plot of the footprint reaches from the axis, in x and y: far enough for
     all the light, and for the detector if there is one."""
