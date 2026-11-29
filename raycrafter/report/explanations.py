@@ -89,13 +89,13 @@ EXPLANATIONS = {
             "The image plane seen face-on, with everything drawn <b>where it really lands</b> (the "
             "spot diagram instead centres each field on itself). The design's fields are in their "
             "colours, each with a ring around its chief ray, the central ray of the beam.",
-            "The <b>grey line</b> is the path of the chief ray as the selected field is swung from "
-            "one end of the angles to the other: its length is the <b>field of view</b> in this "
-            "plane. The pale grey dots are the whole spots along the way. A teal outline is the "
-            "detector.",
+            "The <b>darker grey line</b> is the path of the chief ray as the selected field is swung "
+            "up and down, with the whole spots along the way. The <b>pale grid</b> is where the "
+            "chief ray goes as it is scanned in x and y together, like a two-mirror scanner: its "
+            "width and height are the <b>field of view</b> in this plane, and a bowed grid shows "
+            "distortion. A teal outline is the detector.",
             "Beams swing about the point where they cross the source plane, so put the source plane "
-            "at a scanner; while the fields fill the aperture stop they swing about the stop. The "
-            "swing is up and down only.",
+            "at a scanner; while the fields fill the aperture stop they swing about the stop.",
         ],
     ),
     "rms_vs_field": (

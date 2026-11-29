@@ -48,17 +48,28 @@ class SweepTools:
         and objective, put the image plane at the objective's focal plane (move_element_to or
         set_image_z) to get the microscope's field of view.
 
-        field_of_view_mm is the length of the chief ray's path over the scan (null if it is
-        blocked at either end); max_radius_mm the farthest from the axis any ray of the scan
-        lands. ``fields`` says where the design's own fields land.
+        field_of_view_y_mm is the length of the chief ray's path over that scan, and
+        field_of_view_x_mm that of the same scan sideways (null if blocked at either end);
+        max_radius_mm the farthest from the axis any ray of the y scan lands. ``grid`` is the
+        chief ray over every pair of x and y angles (a two-mirror scanner), indexed
+        [y angle][x angle]. ``fields`` says where the design's own fields land.
         """
         result = self.model.compute_footprint(max_angle_deg, points)
-        field_of_view, max_radius = _rounded([result.field_of_view_mm, result.max_radius_mm])
+        view_x, view_y, max_radius = _rounded(
+            [result.field_of_view_x_mm, result.field_of_view_y_mm, result.max_radius_mm]
+        )
         return {
             "field_index": result.field_index,
             "image_z_mm": round(float(self.model.state.image_z), 4),
-            "field_of_view_mm": field_of_view,
+            "field_of_view_x_mm": view_x,
+            "field_of_view_y_mm": view_y,
             "max_radius_mm": max_radius,
+            "grid": {
+                "angle_deg": _rounded(result.grid_angles_deg, 4),
+                "chief_ray_image_mm": [
+                    [_rounded(point) for point in row] for row in result.grid_chief_ray_points
+                ],
+            },
             "scan": [
                 {"angle_deg": round(float(angle), 4), **_landing(spot, point)}
                 for angle, spot, point in zip(

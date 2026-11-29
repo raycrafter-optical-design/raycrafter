@@ -16,8 +16,9 @@ where it crosses the beam's reference plane (the source plane, ``OpticalState.so
 - a ray at pupil point (px, py), normalised to the beam radius r, crosses the reference
   plane at x = px r, y = offset + py r;
 - its slope is the beam angle plus the vergence: dy/dz = tan(angle) - V py r and
-  dx/dz = -V px r, with V in 1/mm. A converging beam (V > 0) thus aims at a point 1000/V mm
-  beyond the reference plane, which is how a real point object would light the lens.
+  dx/dz = -V px r (plus tan(angle_x) for a ``TiltedBeam``), with V in 1/mm. A converging
+  beam (V > 0) thus aims at a point 1000/V mm beyond the reference plane, which is how a
+  real point object would light the lens.
 
 An object point (``ObjectPoint``, ``launch_from_point``) is a point on the source plane, and
 its rays start there, in a cone about the chief ray (see ``launch_from_point``).
@@ -37,7 +38,7 @@ all, e.g. because the source is imaged onto the stop, is launched as described
 
 from __future__ import annotations
 
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, fields, replace
 
 import numpy as np
 from optiland.distribution import create_distribution
@@ -57,6 +58,30 @@ POINT_PROBE_STEP_SLOPE = 1e-5
 AIM_TOLERANCE = 1e-6  # of the stop's radius ...
 WARM_AIM_TOLERANCE = 1e-5  # ... a little coarser when starting from the last solution ...
 MIN_AIM_TOLERANCE_MM = 1e-7  # ... but no finer than this, e.g. for a closed aperture
+
+
+@dataclass
+class TiltedBeam(BeamField):
+    """A beam tilted in x as well, for a two-dimensional scan (see ``field_sweep``).
+
+    A design's fields tilt in y only: this kind is made by analyses and never put in an
+    ``OpticalState``. Its slope in x is tan(``angle_x_deg``), added as the y angle's is.
+    """
+
+    angle_x_deg: float = 0.0
+
+    @classmethod
+    def from_beam(cls, beam: BeamField, angle_x_deg: float) -> TiltedBeam:
+        """A copy of ``beam`` tilted by ``angle_x_deg`` in x."""
+        properties = {each.name: getattr(beam, each.name) for each in fields(BeamField)}
+        return cls(**properties, angle_x_deg=float(angle_x_deg))
+
+
+def _slope_x(beam: BeamField) -> float:
+    """dx/dz of a beam's central ray: 0 unless it is a ``TiltedBeam``."""
+    if not isinstance(beam, TiltedBeam):
+        return 0.0
+    return float(np.tan(np.radians(beam.angle_x_deg)))
 
 
 @dataclass
@@ -266,7 +291,7 @@ def launch_beam(
     # Where each ray crosses the reference plane, and its slopes there.
     x_at_reference = pupil_x * radius_mm
     y_at_reference = beam.offset_mm + pupil_y * radius_mm
-    slope_x = -vergence_per_mm * pupil_x * radius_mm
+    slope_x = _slope_x(beam) - vergence_per_mm * pupil_x * radius_mm
     slope_y = np.tan(np.radians(beam.angle_deg)) - vergence_per_mm * pupil_y * radius_mm
 
     wavelengths_um = np.full(pupil_x.size, beam.wavelength_um)
@@ -592,7 +617,8 @@ class _Aim:
         tangent = np.tan(np.radians([beam.angle_deg for beam in beams]))[rows]
         vergence_per_mm = np.array([beam.vergence_dioptres / 1000.0 for beam in beams])[rows]
         centres = unknowns if self.centres is None else self.centres[rows]
-        slope_x = -vergence_per_mm * (unknowns[:, 0] - centres[:, 0])
+        tangent_x = np.array([_slope_x(beam) for beam in beams])[rows]
+        slope_x = tangent_x - vergence_per_mm * (unknowns[:, 0] - centres[:, 0])
         slope_y = tangent - vergence_per_mm * (unknowns[:, 1] - centres[:, 1])
         return _rays_through_reference(
             self.state,

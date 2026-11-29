@@ -15,8 +15,9 @@ image plane at the objective's focal plane:
 >>> bench.set_source_gap(50)
 >>> bench.set_image_z(616)  # the lenses moved with the source gap
 >>> _ = bench.set_field(0, diameter_mm=3)
->>> round(bench.footprint(max_angle_deg=5).field_of_view_mm, 4)  # mm, for a +/-5 degree scan
-0.6999
+>>> result = bench.footprint(max_angle_deg=5)
+>>> round(result.field_of_view_x_mm, 4), round(result.field_of_view_y_mm, 4)  # mm
+(0.6999, 0.6999)
 """
 
 from __future__ import annotations
@@ -50,11 +51,14 @@ class SweepMethods:
 
         One field (default: selected) is swung up and down from -``max_angle_deg`` to
         +``max_angle_deg``: a beam about the point where it crosses the source plane (put the
-        source plane at a scanner), or about the aperture stop while the fields fill it.
+        source plane at a scanner), or about the aperture stop while the fields fill it. Its
+        chief ray is also scanned over a grid of x and y angles.
 
-        The result has ``field_of_view_mm`` (the length of the chief ray's path, NaN if it is
-        blocked at either end), ``max_radius_mm`` (the farthest any ray of the scan lands),
-        ``angles_deg``, ``scan_chief_ray_points`` and ``scan_spots`` for the scan, and
+        The result has ``field_of_view_x_mm`` and ``field_of_view_y_mm`` (the length of the
+        chief ray's path, NaN if it is blocked at either end), ``corner_chief_ray_mm``,
+        ``grid_angles_deg`` and ``grid_chief_ray_points`` (indexed [y angle, x angle]),
+        ``max_radius_mm`` (the farthest any ray of the y scan lands), ``angles_deg``,
+        ``scan_chief_ray_points`` and ``scan_spots`` for the y scan, and
         ``field_chief_ray_points`` and ``field_spots`` for the design's own fields. Positions
         are in mm from the axis; a spot's true ones are ``position_x`` and ``position_y``.
 

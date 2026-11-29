@@ -7,8 +7,11 @@ the source plane at a scanner), or at the aperture stop while the fields fill it
 point is moved up and down instead. Everything is traced to the current image plane in one
 trace, with the spot diagram's pattern of rays, so the numbers agree with the spot diagram.
 
-The scan is along y only, as a field has one angle. As elsewhere, a field that cannot fill
-the stop is launched as described; the results list the angles where that happened.
+A field has one angle, in y, so the spots and RMS are swept along y. The footprint also
+makes a two-dimensional scan, of the chief ray over a square grid of x and y angles (each
+the angle of the ray's slope in that direction, as Zemax's field angles are). As elsewhere,
+a field that cannot fill the stop is launched as described; the results say where that
+happened.
 
 It has no Qt code.
 """
@@ -18,6 +21,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field, replace
 
 import numpy as np
+from optiland.optic import Optic
 
 from raycrafter.core.analysis import (
     SPOT_RINGS,
@@ -29,16 +33,18 @@ from raycrafter.core.analysis import (
 from raycrafter.core.fields import chief_ray_angle_deg, source_to_lens_mm, swung_to_angle
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.ray_launch import (
+    TiltedBeam,
     join_rays,
     launch_fields_reporting,
     pupil_points,
     trace_rays,
 )
-from raycrafter.core.state import AnyField, OpticalState
+from raycrafter.core.state import AnyField, BeamField, OpticalState
 
 # The largest angle swept when none is asked for and every field is on the axis (degrees).
 DEFAULT_MAX_ANGLE_DEG = 10.0
 FOOTPRINT_POINTS = 11  # angles from -max to +max; odd, so that one is on the axis
+FOOTPRINT_GRID_POINTS = 11  # x and y angles of the two-dimensional scan; odd likewise
 RMS_VS_FIELD_POINTS = 21  # angles from 0 to max
 MAX_SWEEP_POINTS = 201
 
@@ -64,8 +70,13 @@ class FootprintResult:
     angles_deg: np.ndarray  # of the scan, from -max to +max
     scan_spots: list[SpotResult]  # one per angle
     scan_chief_ray_points: np.ndarray  # (angles, 2): x, y
+    # The angles of the two-dimensional scan, used for x and for y.
+    grid_angles_deg: np.ndarray = field(default_factory=lambda: np.empty(0))
+    # (n, n, 2): the chief ray's (x, y) for y angle [row] and x angle [column]; NaN if blocked.
+    grid_chief_ray_points: np.ndarray = field(default_factory=lambda: np.empty((0, 0, 2)))
     # Angles whose light could not fill the stop, and so was launched as described.
     unaimable_angles_deg: list[float] = field(default_factory=list)
+    unaimable_grid_points: int = 0  # likewise, of the two-dimensional scan
     unavailable_reason: str = ""
 
     @property
@@ -74,16 +85,29 @@ class FootprintResult:
         return float(self.angles_deg[-1]) if self.angles_deg.size else float("nan")
 
     @property
-    def field_of_view_mm(self) -> float:
-        """The length (mm) along y of the line the chief ray draws over the scan.
+    def field_of_view_y_mm(self) -> float:
+        """The length (mm) along y of the line the chief ray draws over the y scan.
 
         NaN if there is no scan, or the chief ray is blocked at either end of it: the field
         of view then ends somewhere inside the angles asked for.
         """
-        heights = self.scan_chief_ray_points[:, 1]
-        if heights.size == 0 or not np.isfinite(heights[[0, -1]]).all():
+        return _extent_mm(self.scan_chief_ray_points[:, 1])
+
+    @property
+    def field_of_view_x_mm(self) -> float:
+        """As ``field_of_view_y_mm``, along x: from the row of the two-dimensional scan with
+        no y angle."""
+        if self.grid_angles_deg.size == 0:
             return float("nan")
-        return float(np.nanmax(heights) - np.nanmin(heights))
+        return _extent_mm(self.grid_chief_ray_points[self.grid_angles_deg.size // 2, :, 0])
+
+    @property
+    def corner_chief_ray_mm(self) -> tuple[float, float]:
+        """Where the chief ray lands at the largest x and y angles together; NaN if blocked."""
+        if self.grid_angles_deg.size == 0:
+            return float("nan"), float("nan")
+        x, y = self.grid_chief_ray_points[-1, -1]
+        return float(x), float(y)
 
     @property
     def max_radius_mm(self) -> float:
@@ -115,6 +139,13 @@ class RmsVsFieldResult:
 # ----------------------------------------------------------------------------- helpers
 
 
+def _extent_mm(positions: np.ndarray) -> float:
+    """How far (mm) a line of chief ray positions reaches; NaN if empty or either end is."""
+    if positions.size == 0 or not np.isfinite(positions[[0, -1]]).all():
+        return float("nan")
+    return float(np.nanmax(positions) - np.nanmin(positions))
+
+
 def default_max_angle_deg(state: OpticalState) -> float:
     """The largest angle of the design's fields, or DEFAULT_MAX_ANGLE_DEG if all are on axis."""
     largest = max(abs(chief_ray_angle_deg(state, light)) for light in state.fields)
@@ -141,15 +172,41 @@ def _why_no_sweep(state: OpticalState) -> str:
     return ""
 
 
+def _grid_lights(state: OpticalState, light: AnyField, angles_deg: np.ndarray) -> list[AnyField]:
+    """The field at every pair of x and y angles: row by row, y angle changing last."""
+    lights: list[AnyField] = []
+    for angle_y in angles_deg:
+        swung = swung_to_angle(state, light, angle_y)
+        for angle_x in angles_deg:
+            if isinstance(swung, BeamField):
+                lights.append(TiltedBeam.from_beam(swung, angle_x))
+            else:  # an object point moves in x as it does in y
+                height_x_mm = -source_to_lens_mm(state) * float(np.tan(np.radians(angle_x)))
+                lights.append(replace(swung, height_x_mm=height_x_mm))
+    return lights
+
+
+def _trace_chief_rays(
+    state: OpticalState, optic: Optic, lights: list[AnyField]
+) -> tuple[np.ndarray, list[int]]:
+    """Trace only each light's chief ray: their (x, y) at the image plane (NaN where
+    blocked), and the numbers of the lights that could not fill the stop."""
+    centre = np.zeros(1)
+    launched, unaimable = launch_fields_reporting(state, lights, optic, centre, centre)
+    rays = trace_rays(optic, join_rays(launched))
+    arrived = transmitted(rays)[:, None]
+    positions = np.column_stack([np.asarray(rays.x, dtype=float), np.asarray(rays.y, dtype=float)])
+    return np.where(arrived, positions, np.nan), unaimable
+
+
 def _trace_spots(
-    state: OpticalState, lights: list[AnyField]
+    state: OpticalState, optic: Optic, lights: list[AnyField]
 ) -> tuple[list[SpotResult], np.ndarray, list[int]]:
     """Trace every light's chief ray and spot together.
 
     Returns the spots, the chief rays' (x, y) at the image plane (NaN where blocked), and
     the numbers of the lights that could not fill the stop.
     """
-    optic = build_optic(state)
     spot_x, spot_y = pupil_points("hexapolar", SPOT_RINGS)
     # The chief ray (pupil point 0, 0) goes first, then the spot's rays.
     pupil_x, pupil_y = np.append(0.0, spot_x), np.append(0.0, spot_y)
@@ -173,12 +230,14 @@ def _trace_spots(
 def compute_footprint(
     state: OpticalState, max_angle_deg: float | None = None, points: int = FOOTPRINT_POINTS
 ) -> FootprintResult:
-    """Where the design's fields land on the image plane, and a scan of the selected field.
+    """Where the design's fields land on the image plane, and scans of the selected field.
 
     The scan swings the selected field from -``max_angle_deg`` to +``max_angle_deg`` (see the
     module docstring); its chief ray's path across the image plane measures the field of
-    view there. For a scanner and relay in front of an objective, with the image plane at
-    the objective's focal plane, this is the field of view of the microscope.
+    view there. The two-dimensional scan takes the chief ray over FOOTPRINT_GRID_POINTS x
+    and y angles of the same range, for the field of view in x and the corners. For a scanner
+    and relay in front of an objective, with the image plane at the objective's focal plane,
+    this is the field of view of the microscope.
 
     Parameters
     ----------
@@ -200,7 +259,18 @@ def compute_footprint(
     angles = np.empty(0) if reason else np.linspace(-max_angle, max_angle, points)
     scanned = [swung_to_angle(state, state.selected_field, angle) for angle in angles]
     field_count = len(state.fields)
-    spots, chief_points, unaimable = _trace_spots(state, [*state.fields, *scanned])
+    optic = build_optic(state)
+    spots, chief_points, unaimable = _trace_spots(state, optic, [*state.fields, *scanned])
+
+    grid_angles = (
+        np.empty(0) if reason else np.linspace(-max_angle, max_angle, FOOTPRINT_GRID_POINTS)
+    )
+    grid_points = np.empty((0, 0, 2))
+    unaimable_grid: list[int] = []
+    if grid_angles.size:
+        grid = _grid_lights(state, state.selected_field, grid_angles)
+        flat_points, unaimable_grid = _trace_chief_rays(state, optic, grid)
+        grid_points = flat_points.reshape(grid_angles.size, grid_angles.size, 2)
     return FootprintResult(
         field_spots=spots[:field_count],
         field_chief_ray_points=chief_points[:field_count],
@@ -208,6 +278,9 @@ def compute_footprint(
         angles_deg=angles,
         scan_spots=spots[field_count:],
         scan_chief_ray_points=chief_points[field_count:],
+        grid_angles_deg=grid_angles,
+        grid_chief_ray_points=grid_points,
+        unaimable_grid_points=len(unaimable_grid),
         unaimable_angles_deg=[
             float(angles[number - field_count]) for number in unaimable if number >= field_count
         ],
@@ -262,7 +335,7 @@ def compute_rms_vs_field(
         for wavelength in wavelengths
         for angle in angles
     ]
-    spots, _chief_points, unaimable = _trace_spots(state, swept)
+    spots, _chief_points, unaimable = _trace_spots(state, build_optic(state), swept)
     ray_count = pupil_points("hexapolar", SPOT_RINGS)[0].size
     result.rms_radius[:] = np.reshape([spot.rms_radius for spot in spots], shape)
     result.vignetted[:] = np.reshape([spot.position_x.size < ray_count for spot in spots], shape)

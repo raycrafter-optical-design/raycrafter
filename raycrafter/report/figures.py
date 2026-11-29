@@ -461,15 +461,18 @@ def draw_distortion_curve(result: DistortionResult, current_height_mm: float) ->
 
 def draw_footprint(state: OpticalState, result: FootprintResult) -> Figure:
     """The image plane face-on, everything at its true position: the design's fields in their
-    colours (each chief ray ringed), the scan of angles in grey, and the detector's outline."""
+    colours (each chief ray ringed), the scan of angles in grey, the two-dimensional scan as
+    a faint grid, and the detector's outline."""
     figure, axes = new_axes(SQUARE_FIGURE_SIZE, GRID_MARGINS, "x (mm)", "y (mm)")
     axes.set_aspect("equal", adjustable="box")
 
     if result.unavailable_reason:
         axes.set_title(result.unavailable_reason, fontsize=10, color=palette.TEXT)
     else:
+        grid = result.grid_chief_ray_points
+        axes.plot(*grid_polylines(grid[..., 0], grid[..., 1]), color=palette.FAINT, linewidth=0.8)
         for spot in result.scan_spots:
-            axes.scatter(spot.position_x, spot.position_y, s=2, color=palette.FAINT, linewidths=0)
+            axes.scatter(spot.position_x, spot.position_y, s=2, color=palette.AIRY, linewidths=0)
         chief_x, chief_y = result.scan_chief_ray_points.T
         axes.plot(chief_x, chief_y, color=palette.AIRY, linewidth=1, marker="o", markersize=2.5)
         for end in (0, -1):  # label the two ends of the scan with their angles

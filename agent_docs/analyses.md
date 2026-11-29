@@ -19,7 +19,8 @@ Tests: unit `test_physics` `test_fast_trace` `test_distortion` `test_field_sweep
   object, or distortion against height); traced by RaCr.
 
 - `c.field_sweep`: `compute_footprint` -> `FootprintResult` (every fld's true spot on the IP;
-  the selected fld scanned over +/- angle: field of view = chief ray's extent, #45 #78);
+  the selected fld scanned over +/- angle, and its chief ray over a grid of x and y angles (2D
+  field of view, #108): field of view = chief ray's extent, #45 #78);
   `compute_rms_vs_field` -> `RmsVsFieldResult` (angle 0 to max, each wavelength of the flds,
   Airy radius, #46); `default_max_angle_deg`. Report and scripts only: no GUI panel yet.
 
@@ -48,7 +49,8 @@ selected fld is swept; the footprint shows every fld too.
   filled stop the MTF lets OL set its pupil from the stop (`float_by_stop_size`).
 - Use only transmitted rays; no light -> empty/NaN result with `has_light` False, never a crash.
 - Sweeping a fld through angles: `fields.swung_to_angle` (field curvature and `c.field_sweep`),
-  so a beam pivots where it crosses SP, or at the filled stop. Angles along y only.
+  so a beam pivots where it crosses SP, or at the filled stop. A design's flds tilt in y only;
+  x tilts exist only in the footprint's grid (`ray_launch.TiltedBeam`).
 - RMS spot radius is about each spot's own centroid (as the spot diagram). OL's own RMS-against-field
   analysis centres on the primary wavelength's chief ray, so adds coma shift and lateral colour;
   centred that way, SMOD4.5 agreed with OL to 4 digits (not clipped, 12 rings), and the
@@ -76,3 +78,14 @@ first" (computed only when not dragging).
 D: ideal grid scaled by the image/object ratio of a near-axis point on the IP, not paraxial M.
 Corners at the farthest object point. Traced by RaCr (`c.distortion`).
 W: with paraxial M a defocused image reads as distorted; Zemax and OL avoid it the same way.
+
+### 261129 Field sweeps: footprint and RMS against field angle (#45, #46, #78)
+D: the selected fld is swung in y, pivoting where it crosses SP, or at the filled stop. RMS is about
+each spot's own centroid, provisionally: Rob has no firm view yet. No GUI panel at this stage.
+W: agrees with the spot diagram and the #99 table. OL's reference (primary wavelength's chief ray)
+adds coma shift and lateral colour.
+
+### 261129 2D scans in the analyses only (#108)
+D: the footprint scans the chief ray over x and y angles with `ray_launch.TiltedBeam`, never stored
+in a design. Fields still tilt in y only; no new field property or file format. Rob's choice.
+W: gives the 2D field of view without touching state, files, field editor or ZMX.

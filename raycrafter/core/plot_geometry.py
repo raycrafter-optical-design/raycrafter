@@ -223,7 +223,9 @@ def footprint_view_half_width_mm(result: FootprintResult, detector: Detector | N
     all the light, and for the detector if there is one."""
     spots = [*result.field_spots, *result.scan_spots]
     reach = largest_magnitude(
-        *[spot.position_x for spot in spots], *[spot.position_y for spot in spots]
+        *[spot.position_x for spot in spots],
+        *[spot.position_y for spot in spots],
+        result.grid_chief_ray_points,
     )
     if detector is not None:
         reach = max(reach, detector.half_width_mm, detector.half_height_mm)
@@ -231,13 +233,16 @@ def footprint_view_half_width_mm(result: FootprintResult, detector: Detector | N
 
 
 def field_of_view_text(result: FootprintResult) -> str:
-    """The field of view for display, e.g. "3.492 mm over ±2 deg", or why there is none."""
+    """The field of view for display, e.g. "x 3.492, y 3.492 mm over ±2 deg", or why there
+    is none. A direction whose chief ray is blocked at an end says "blocked"."""
     if result.unavailable_reason:
         return result.unavailable_reason
     angles = f"±{result.max_angle_deg:.4g} deg"
-    if not np.isfinite(result.field_of_view_mm):
+    sizes = [result.field_of_view_x_mm, result.field_of_view_y_mm]
+    if not np.isfinite(sizes).any():
         return f"chief ray blocked within {angles}"
-    return f"{result.field_of_view_mm:.4g} mm over {angles}"
+    x, y = (f"{size:.4g}" if np.isfinite(size) else "blocked" for size in sizes)
+    return f"x {x}, y {y} mm over {angles}"
 
 
 def unaimable_sweep_text(angles_deg: list[float]) -> str:

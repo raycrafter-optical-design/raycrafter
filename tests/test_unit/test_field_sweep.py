@@ -54,7 +54,7 @@ def test_beams_land_at_f_tan_angle_and_the_field_of_view_follows(focal_length_mm
     assert result.max_angle_deg == 2.0
     assert result.field_chief_ray_points[:, 1] == pytest.approx([0.0, height_mm], abs=1e-9)
     assert result.scan_chief_ray_points[[0, -1], 1] == pytest.approx([-height_mm, height_mm])
-    assert result.field_of_view_mm == pytest.approx(2.0 * height_mm)
+    assert result.field_of_view_y_mm == pytest.approx(2.0 * height_mm)
     assert result.max_radius_mm == pytest.approx(height_mm)  # a paraxial lens's spots are points
 
 
@@ -72,7 +72,7 @@ def test_a_4f_scan_relay_gives_the_objectives_field_of_view(angle_deg):
 
     result = compute_footprint(model.state, angle_deg)
     expected_mm = 2.0 * objective_mm * tan_deg(angle_deg) * scan_mm / tube_mm
-    assert result.field_of_view_mm == pytest.approx(expected_mm, rel=1e-9)
+    assert result.field_of_view_y_mm == pytest.approx(expected_mm, rel=1e-9)
 
 
 def test_beams_swing_about_where_they_cross_the_source_plane():
@@ -112,7 +112,7 @@ def test_a_finite_objects_field_of_view_is_scaled_by_the_magnification():
     distance_mm = state.first_lens_z() - state.source_z
     result = compute_footprint(state, 1.0)
     height_mm = 20.0 * distance_mm * tan_deg(1.0)
-    assert result.field_of_view_mm == pytest.approx(2.0 * height_mm, rel=1e-6)
+    assert result.field_of_view_y_mm == pytest.approx(2.0 * height_mm, rel=1e-6)
     # The point below the axis (a rising chief ray, a positive angle) is imaged above it.
     assert result.scan_chief_ray_points[-1, 1] == pytest.approx(height_mm, rel=1e-6)
 
@@ -122,7 +122,7 @@ def test_a_blocked_chief_ray_leaves_no_field_of_view():
     model.state.source_gap_locked = False
     model.state.source_z = LENS_Z_MM - 200.0  # beams swung from far off miss the lens
     result = compute_footprint(model.state, 20.0)
-    assert math.isnan(result.field_of_view_mm)
+    assert math.isnan(result.field_of_view_y_mm)
     assert field_of_view_text(result) == "chief ray blocked within ±20 deg"
     assert math.isfinite(result.max_radius_mm)  # the middle of the scan still lands
 
@@ -139,6 +139,53 @@ def test_the_footprint_plot_holds_the_detector_and_the_light():
     assert footprint_view_half_width_mm(result, None) == pytest.approx(1.15 * result.max_radius_mm)
     model.set_detector(diameter_mm=20.0)
     assert footprint_view_half_width_mm(result, model.state.detector) == pytest.approx(11.5)
+
+
+# ------------------------------------------------------------------- two-dimensional scan
+
+
+def test_the_grid_of_a_paraxial_lens_is_f_times_the_slopes():
+    result = compute_footprint(paraxial_camera(50.0).state, 20.0)
+    slopes = np.tan(np.radians(result.grid_angles_deg))
+    expected_x, expected_y = np.meshgrid(50.0 * slopes, 50.0 * slopes)
+    np.testing.assert_allclose(result.grid_chief_ray_points[..., 0], expected_x, atol=1e-9)
+    np.testing.assert_allclose(result.grid_chief_ray_points[..., 1], expected_y, atol=1e-9)
+    assert result.field_of_view_x_mm == pytest.approx(result.field_of_view_y_mm)
+    assert result.corner_chief_ray_mm == pytest.approx((50.0 * slopes[-1],) * 2)
+
+
+@pytest.mark.parametrize("fill_stop", [False, True])
+def test_a_round_lens_treats_every_direction_alike(fill_stop):
+    model = OpticalModel()
+    if fill_stop:
+        model.insert_element(model.make_aperture(60.0, 8.0))
+        model.set_stop(0)
+        model.set_fields_fill_stop(True)
+    angle_deg = 6.0
+    result = compute_footprint(model.state, angle_deg)
+    grid = result.grid_chief_ray_points
+    middle = result.grid_angles_deg.size // 2
+    # The x scan is the y scan turned a quarter turn.
+    np.testing.assert_allclose(grid[middle, :, 0], grid[:, middle, 1], atol=1e-4)
+    np.testing.assert_allclose(grid[middle, :, 1], 0.0, atol=1e-4)
+    # A corner is the same as a single scan to the angle of its two slopes combined.
+    combined_deg = math.degrees(math.atan(math.sqrt(2.0) * tan_deg(angle_deg)))
+    radial = compute_footprint(model.state, combined_deg).scan_chief_ray_points[-1, 1]
+    assert math.hypot(*result.corner_chief_ray_mm) == pytest.approx(radial, abs=1e-4)
+
+
+def test_a_finite_objects_grid_is_the_object_grid_magnified():
+    state = basic_microscope()  # magnification -20
+    distance_mm = state.first_lens_z() - state.source_z
+    result = compute_footprint(state, 1.0)
+    assert result.field_of_view_x_mm == pytest.approx(40.0 * distance_mm * tan_deg(1.0), rel=1e-6)
+    assert result.unaimable_grid_points == 0
+
+
+def test_the_scan_leaves_the_designs_fields_tilted_in_y_only():
+    model = OpticalModel()
+    compute_footprint(model.state, 5.0)
+    assert type(model.state.fields[0]) is BeamField
 
 
 # ------------------------------------------------------------------- RMS against field angle
@@ -214,7 +261,7 @@ def test_an_object_on_the_first_lens_cannot_be_swept():
     assert footprint.unavailable_reason == sweep.unavailable_reason != ""
     assert footprint.angles_deg.size == sweep.angles_deg.size == 0
     assert len(footprint.field_spots) == 1  # the design's own field is still given
-    assert math.isnan(footprint.field_of_view_mm) and math.isnan(footprint.max_radius_mm)
+    assert math.isnan(footprint.field_of_view_y_mm) and math.isnan(footprint.max_radius_mm)
     assert sweep.rms_radius.shape == (0, 0)
 
 
@@ -251,14 +298,14 @@ def test_the_agent_tools_give_json_with_null_for_blocked_light():
     model = paraxial_camera(50.0)
     tools = DesignTools(model)
     footprint = tools.get_footprint(max_angle_deg=2.0, points=3)
-    assert footprint["field_of_view_mm"] == pytest.approx(100.0 * tan_deg(2.0), abs=1e-4)
+    assert footprint["field_of_view_y_mm"] == pytest.approx(100.0 * tan_deg(2.0), abs=1e-4)
     assert [each["angle_deg"] for each in footprint["scan"]] == [-2.0, 0.0, 2.0]
     assert footprint["fields"][1]["chief_ray_image_mm"][1] == pytest.approx(1.746, abs=1e-3)
 
     model.insert_element(model.make_aperture(LENS_Z_MM + 30.0, 0.0))
     footprint = tools.get_footprint()
     sweep = tools.get_rms_vs_field(points=3)
-    assert footprint["field_of_view_mm"] is None
+    assert footprint["field_of_view_y_mm"] is None
     assert footprint["scan"][0]["spot_y_range_mm"] == [None, None]
     assert sweep["curves"][0]["rms_radius_um"] == [None, None, None]
     assert sweep["curves"][0]["vignetted_angles_deg"] == [0.0, 1.0, 2.0]
