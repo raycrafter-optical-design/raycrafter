@@ -46,6 +46,11 @@ class StatusReadouts(QLabel):
         self._output: CollimationResult | None = None
         self._stop_clipped_by: int | None = None
 
+    @property
+    def output_is_collimated(self) -> bool:
+        """Whether the selected field's output was collimated when last looked at."""
+        return self._output is not None and self._output.is_collimated
+
     def show_trace(self, model: OpticalModel, fast_trace: FastTrace, dragging: bool) -> None:
         """Show the readouts of the design as just traced."""
         state = model.state

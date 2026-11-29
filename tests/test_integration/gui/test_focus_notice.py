@@ -1,0 +1,71 @@
+"""GUI tests: gap labels at focal points, and the bar that says a plane has left one."""
+
+from raycrafter.gui.main_window import MainWindow
+
+
+def relay_window() -> MainWindow:
+    """A window showing a 4f relay of ideal lenses with beams at two angles."""
+    window = MainWindow()
+    model = window.model
+    model.delete_element(0)
+    model.insert_element(model.make_paraxial_lens(75.0, z=100.0))
+    model.insert_element(model.make_paraxial_lens(300.0, z=475.0))
+    state = model.state
+    state.source_gap_locked = False
+    state.source_z = 25.0
+    state.source_gap_locked = True
+    state.image_z = 775.0
+    model.add_field()
+    state.selected_field.angle_deg = 5.0
+    window.show_new_design()
+    window.show()
+    window.recompute_and_redraw()
+    return window
+
+
+def gap_labels(window: MainWindow) -> list[str]:
+    return [
+        label.textItem.toPlainText()
+        for label in window.side_view.gap_dimensions.labels
+        if label.isVisible()
+    ]
+
+
+def replace_scan_lens(window: MainWindow) -> None:
+    window.model.replace_lens(0, window.model.make_paraxial_lens(70.0))
+    window.side_view.rebuild_element_graphics()
+    window.recompute_and_redraw()
+
+
+def test_the_bar_appears_after_a_lens_change_and_move_back_clears_it(application):
+    window = relay_window()
+    assert gap_labels(window)[0] == "75.00 mm  = F"
+    assert not window.focus_notice.isVisible()
+
+    replace_scan_lens(window)
+    assert window.focus_notice.isVisible()
+    assert "Source plane was on F" in window.focus_notice.label.text()
+    assert gap_labels(window)[0] == "75.00 mm  5.0 off F"
+
+    window.focus_notice.move_button.click()
+    window.recompute_and_redraw()
+    assert not window.focus_notice.isVisible()
+    assert gap_labels(window)[0] == "70.00 mm  = F"
+    window.close()
+
+
+def test_undo_clears_the_bar(application):
+    window = relay_window()
+    replace_scan_lens(window)
+    window.undo()
+    window.recompute_and_redraw()
+    assert not window.focus_notice.isVisible()
+    assert gap_labels(window)[0] == "75.00 mm  = F"
+    window.close()
+
+
+def test_the_bar_does_not_widen_the_window(application):
+    window = relay_window()
+    replace_scan_lens(window)
+    assert window.focus_notice.minimumSizeHint().width() < 600
+    window.close()

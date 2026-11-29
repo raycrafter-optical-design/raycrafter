@@ -6,7 +6,7 @@ Tests: unit `test_scaled_slider` `test_compile_notice` `test_view_3d` `test_gui_
 `test_recent_files`; all of
 `tests/test_integration/gui/` (fixtures in its `conftest.py`, shared helpers `helpers.py`, one
 file per area: placing, gaps, assemblies, fields, lens_browser, side_view, files, undo,
-report_3d, window, apertures, detector, drop_downs, stop, key_planes, sweeps, focal_rays, named_designs, teaching, lessons). A new GUI test goes in its area's file.
+report_3d, window, apertures, detector, drop_downs, stop, key_planes, sweeps, focal_rays, named_designs, teaching, lessons, focus_notice). A new GUI test goes in its area's file.
 
 ## Layout of the window (MW)
 - Left: `ToolPalette` (`g.tool_palette`; `Tool` enum). Top: `ContextBar` (`g.context_bar`;
@@ -67,7 +67,10 @@ report_3d, window, apertures, detector, drop_downs, stop, key_planes, sweeps, fo
 - `element_menu`: the context menu of an element (`build_element_menu`).
 - `sweep_panels`: `FootprintPanel`, `RmsVsFieldPanel`, `BackAperturePanel`; each `refresh`es
   itself from OM.
-- `gap_dimensions`: gap labels and the typed-gap box (`GapEditor`).
+- `gap_dimensions`: gap labels (with focal point notes, `c.focal_links.gap_notes`) and the
+  typed-gap box (`GapEditor`).
+- `focus_notice`: `FocusNotice`, the bar above SV after a lens change moves a plane off a focal
+  point ("Move back", "Dismiss"); refreshed by MW only when nothing is dragged (#57).
 - `analysis_panels`: one panel class per analysis plot (`SpotPanel` ... `DistortionPanel`, whose
   `settings_changed` asks for a recompute: centroid box, and for beams the f-tan/f-theta box).
 - `field_editor`: "Light" switch, value sliders (`VALUE_CONTROLS`), fld list, colour and ray

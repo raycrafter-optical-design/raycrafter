@@ -120,6 +120,7 @@ from raycrafter.gui.element_menu import build_element_menu
 from raycrafter.gui.field_editor import FieldEditor
 from raycrafter.gui.file_actions import FileActions
 from raycrafter.gui.focal_rays_panel import FocalRaysPanel
+from raycrafter.gui.focus_notice import FocusNotice
 from raycrafter.gui.gap_optimiser import GapOptimiser
 from raycrafter.gui.glass_readout import GlassReadout
 from raycrafter.gui.lens_browser import LensBrowser
@@ -311,6 +312,8 @@ class MainWindow(QMainWindow):
         for plot_area in (self.side_view, self.spot_tabs, self.mtf_tabs, self.bottom_right):
             plot_area.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Ignored)
         layout.addWidget(self.lessons.bar)  # hidden unless a lesson is being played
+        self.focus_notice = FocusNotice(self)  # hidden unless a plane has left a focal point
+        layout.addWidget(self.focus_notice)
         layout.addWidget(self.side_view, stretch=2)
         layout.addLayout(bottom_row, stretch=3)
         self.setCentralWidget(central)
@@ -893,6 +896,8 @@ class MainWindow(QMainWindow):
         draw_ms = (time.perf_counter() - start) * 1000
 
         self.status_label.show_trace(self.model, fast_trace, self.is_dragging())
+        if not self.is_dragging():
+            self.focus_notice.refresh(self.status_label.output_is_collimated)
         self.side_view.set_timings(trace_ms, draw_ms)
 
         if self.is_dragging():

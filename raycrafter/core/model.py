@@ -51,6 +51,7 @@ from raycrafter.core import (
     apertures,
     assemblies,
     back_aperture,
+    beam_crossing,
     collimation,
     detector,
     dispersion,
@@ -59,6 +60,7 @@ from raycrafter.core import (
     field_colours,
     field_sweep,
     fields,
+    focal_links,
     focal_rays,
     focusing,
     gap_optimisation,
@@ -634,6 +636,15 @@ class OpticalModel:
     ) -> polychromatic.FocalShiftResult:
         """Best focus against wavelength (``polychromatic.compute_focal_shift``)."""
         return polychromatic.compute_focal_shift(self.state, field_index, points)
+
+    def compute_beam_crossing(self) -> beam_crossing.BeamCrossingResult:
+        """Where scanned beams cross behind the lenses
+        (``beam_crossing.compute_beam_crossing``)."""
+        return beam_crossing.compute_beam_crossing(self.state)
+
+    def put_back_on_focus(self, keys: list[focal_links.LinkKey]) -> None:
+        """Move planes back onto focal points (``focal_links.put_back_on_focus``)."""
+        focal_links.put_back_on_focus(self.state, keys)
 
     def set_back_aperture(self, element_index: int | None) -> None:
         """Mark the element the beams are looked at on (``back_aperture.set_back_aperture``)."""
