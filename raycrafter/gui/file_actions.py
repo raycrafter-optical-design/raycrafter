@@ -1,5 +1,5 @@
-"""The File menu of the main window: New, New from Example, Open, Save, Save As, Import ZMX
-and Export ZMX.
+"""The File menu of the main window: New, New from Example, Open, Open Recent, Save, Save As,
+Import ZMX and Export ZMX.
 
 A design is saved as a RayCrafter project (``raycrafter.core.project_file``), which keeps
 everything. A Zemax file is a lossy exchange format: Import ZMX replaces the design with the
@@ -13,8 +13,12 @@ file too. "Save Without Original ZMX" saves the project without them, so from th
 design is no longer an import.
 
 New from Example starts from one of ``raycrafter.core.examples.EXAMPLES``, such as a basic
-microscope. New, New from Example, Open, Import ZMX and Quit ask first if the design has
-unsaved changes.
+microscope. New, New from Example, Open, Open Recent, Import ZMX and Quit ask first if the
+design has unsaved changes.
+
+Open Recent lists the last files opened, saved or imported from this menu
+(``raycrafter.gui.recent_files``). Each time the File menu opens, those that no longer exist
+are removed from the list.
 """
 
 from __future__ import annotations
@@ -28,6 +32,7 @@ from PyQt6.QtWidgets import QFileDialog, QMenu, QMessageBox
 from raycrafter.core.examples import EXAMPLES
 from raycrafter.core.project_file import FILE_EXTENSION, ProjectFileError
 from raycrafter.core.zmx_import import ZmxImportError
+from raycrafter.gui import recent_files
 
 if TYPE_CHECKING:
     from raycrafter.gui.main_window import MainWindow
@@ -50,6 +55,7 @@ class FileActions:
     def __init__(self, window: MainWindow) -> None:
         self.window = window
         self.save_without_import_action: QAction | None = None  # set by build_menu
+        self.recent_menu: QMenu | None = None  # set by build_menu
 
     def build_menu(self, file_menu: QMenu) -> None:
         """Fill the window's File menu with these actions."""
@@ -68,6 +74,11 @@ class FileActions:
             # Bind the name now; the lambda would otherwise see the loop's last one.
             action.triggered.connect(lambda _checked, name=name: self.new_from_example(name))
         add_action("Open...", self.open_project, QKeySequence.StandardKey.Open)
+        self.recent_menu = file_menu.addMenu("Open Recent")
+        self.recent_menu.setToolTipsVisible(True)  # each entry's tooltip is its full path
+        # Checked every time File is opened, as files can be moved or deleted at any time.
+        file_menu.aboutToShow.connect(self.update_recent_menu)
+        self.update_recent_menu()
         add_action("Save", self.save, QKeySequence.StandardKey.Save)
         add_action("Save As...", self.save_as, QKeySequence.StandardKey.SaveAs)
         self.save_without_import_action = add_action(
@@ -137,6 +148,36 @@ class FileActions:
         )
         if not file_path:
             return  # dialog cancelled
+        self._load_project(file_path)
+
+    def open_recent(self, file_path: Path) -> None:
+        """File > Open Recent: open a listed project, or import a listed Zemax file again."""
+        is_zmx = file_path.suffix.lower() == ".zmx"
+        action_text = "importing another design" if is_zmx else "opening another design"
+        if not self.confirm_discard_changes(action_text):
+            return
+        if is_zmx:
+            self._load_zmx(str(file_path))
+        else:
+            self._load_project(str(file_path))
+
+    def update_recent_menu(self) -> None:
+        """Fill Open Recent with the listed files that still exist; grey it out if none do."""
+        assert self.recent_menu is not None  # build_menu makes it before calling this
+        self.recent_menu.clear()
+        paths = recent_files.remove_missing_files()
+        names = [path.name for path in paths]
+        for path in paths:
+            text = path.name
+            if names.count(path.name) > 1:  # tell files of the same name apart
+                text += f" ({path.parent})"
+            # A single "&" would be read as marking a keyboard shortcut.
+            action = self.recent_menu.addAction(text.replace("&", "&&"))
+            action.setToolTip(str(path))
+            action.triggered.connect(lambda _checked, path=path: self.open_recent(path))
+        self.recent_menu.setEnabled(bool(paths))
+
+    def _load_project(self, file_path: str) -> None:
         try:
             self.model.load_project(file_path)
         except ProjectFileError as error:
@@ -145,6 +186,7 @@ class FileActions:
             )
             return
         self._show_replaced_design()
+        self._remember(file_path)
         self._show_status(f"Opened {file_path}")
 
     def save(self) -> bool:
@@ -220,6 +262,7 @@ class FileActions:
             )
             return False
         self.update_title()
+        self._remember(file_path)
         self._show_status(f"Saved {file_path}")
         return True
 
@@ -234,6 +277,9 @@ class FileActions:
         )
         if not file_path:
             return  # dialog cancelled
+        self._load_zmx(file_path)
+
+    def _load_zmx(self, file_path: str) -> None:
         try:
             notes = self.model.load_zmx(file_path)
         except ZmxImportError as error:
@@ -242,6 +288,7 @@ class FileActions:
             )
             return
         self._show_replaced_design()
+        self._remember(file_path)
         if notes:
             QMessageBox.information(
                 self.window,
@@ -305,6 +352,12 @@ class FileActions:
     def _show_replaced_design(self) -> None:
         self.window.show_replaced_design(counts_as_saved=True)
         self.update_title()
+
+    def _remember(self, file_path: str | Path) -> None:
+        """Put a file just used at the top of Open Recent."""
+        recent_files.add_recent_file(file_path)
+        # Not only when File opens: an empty submenu is greyed out until it is refilled.
+        self.update_recent_menu()
 
     def _show_status(self, message: str) -> None:
         self.window.statusBar().showMessage(message, STATUS_MESSAGE_MS)

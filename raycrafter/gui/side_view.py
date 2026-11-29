@@ -500,16 +500,12 @@ class SideView(pg.PlotWidget):
 
     def element_colour(self, index: int) -> str:
         """Blue for a lens (purple in an assembly), grey for an aperture (paler while open);
-        darker when it, or an element joined to it by locked gaps, is under the pointer,
-        selected or highlighted in the bench viewer."""
+        darker when it, or an element joined to it by locked gaps, is under the pointer
+        or highlighted in the bench viewer. Selection is shown by a glow instead."""
         element = self.model.state.elements[index]
         # Elements joined by locked gaps move as one, so they are highlighted as one.
         darkened = []
-        for marked_index in (
-            self.hovered_index,
-            self.selected_index,
-            self.highlighted_element_index,
-        ):
+        for marked_index in (self.hovered_index, self.highlighted_element_index):
             if marked_index is not None and marked_index < len(self.model.state.elements):
                 darkened += self.model.block_indices(marked_index)
         if isinstance(element, PlacedAperture):
@@ -529,7 +525,8 @@ class SideView(pg.PlotWidget):
         ):
             if isinstance(graphics.shape, ApertureShape):
                 graphics.shape.open_diameter_mm = self.open_diameter_mm(index)
-            graphics.update(element, self.element_colour(index))
+            selected = index == self.selected_index
+            graphics.update(element, self.element_colour(index), selected)
         self.place_name_tag()
 
     def set_selected_element(self, element_index: int | None) -> None:

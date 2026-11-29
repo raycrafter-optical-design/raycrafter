@@ -2,7 +2,8 @@
 
 ## Scope
 `g.*`, `raycrafter.palette` (colours shared with the report), `raycrafter.__main__`.
-Tests: unit `test_scaled_slider` `test_compile_notice` `test_view_3d` `test_gui_conventions`; all of
+Tests: unit `test_scaled_slider` `test_compile_notice` `test_view_3d` `test_gui_conventions`
+`test_recent_files`; all of
 `tests/test_integration/gui/` (fixtures in its `conftest.py`, shared helpers `helpers.py`, one
 file per area: placing, gaps, assemblies, fields, lens_browser, side_view, files, undo,
 report_3d, window, apertures, detector, drop_downs, stop, key_planes, sweeps, focal_rays, named_designs, teaching, lessons). A new GUI test goes in its area's file.
@@ -26,8 +27,8 @@ report_3d, window, apertures, detector, drop_downs, stop, key_planes, sweeps, fo
   (`on_element_dragged`); ghost placement (`start_placement`, `move_ghost`); clicks and hover
   (`on_scene_clicked`, `on_hover`); `is_dragging`. Edits OM directly while dragging, then emits
   `changed`. HOT.
-- `lens_shapes`: shapes of lenses and apertures (`shape_for`), drag handle
-  (`ElementGraphics`); `Placement` ghost.
+- `lens_shapes`: shapes of lenses and apertures (`shape_for`), drag handle and the
+  selected element's glow (`ElementGraphics`); `Placement` ghost.
 - `tag_labels`: the SV's rounded tags: element name tag, and plane captions (source, object,
   image) that stop at the plot edge (`PlaneLabel`).
 - `detector_graphics`: the detector on the SV (`SideDetector`: bar, hover, select,
@@ -69,7 +70,8 @@ report_3d, window, apertures, detector, drop_downs, stop, key_planes, sweeps, fo
 - `tool_palette` (`Tool`, `TOOL_DETAILS`) `tool_actions` (`ToolActions.choose_tool`,
   `on_element_selected`) `tool_icons` `context_bar` (`ContextBar`): tools, what they do, their
   icons; settings of a selected paraxial lens or aperture (`aperture_slider`).
-- `file_actions`: File menu. `lens_replacement`: replace actions. `gap_optimiser`: collimate/focus
+- `file_actions`: File menu. `recent_files`: the files of File > Open Recent (Qt-free JSON in
+  `~/.raycrafter`; GUI tests redirect it in their `conftest.py`). `lens_replacement`: replace actions. `gap_optimiser`: collimate/focus
   dialogs. `report_actions`: live report. `view_3d`: 3D window (draws `c.scene`).
 - `bench_viewer`: read-only list of lenses/flds with API indices.
 - `agent_link`: window end of the agent link (server is `m.link`); runs agent and connected

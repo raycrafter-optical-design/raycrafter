@@ -5,6 +5,7 @@ from PyQt6.QtCore import QPoint, QPointF, Qt
 from PyQt6.QtGui import QWheelEvent
 from PyQt6.QtWidgets import QApplication
 
+from raycrafter import palette
 from raycrafter.gui.analysis_panels import MtfPanel
 from raycrafter.gui.main_window import MainWindow
 from raycrafter.gui.ray_curves import (
@@ -44,6 +45,27 @@ def test_window_redraws_when_the_beam_is_wider_than_the_lens(application):
     window.mtf_tabs.setCurrentIndex(1)  # ray fan, with its blocked (NaN) rays
     window.update_mtf_tab()
     assert "RMS=no light" not in window.status_label.text()
+    window.close()
+
+
+def test_a_selected_lens_looks_different_from_a_hovered_one(application):
+    """Both were drawn in the same darker blue (issue #72)."""
+    window = MainWindow()
+    window.model.add_lens("AC254-050-A")
+    side_view = window.side_view
+    side_view.rebuild_element_graphics()
+    window.recompute_and_redraw()
+    first, second = side_view.element_graphics
+
+    side_view.set_selected_element(0)
+    side_view.set_hovered_element(1)
+    assert side_view.element_colour(0) == palette.LENS  # selecting does not darken
+    assert side_view.element_colour(1) == palette.LENS_HOVER
+    assert first.glow.isVisible() and not second.glow.isVisible()
+    assert first.glow.getData()[0] == pytest.approx(first.shape.outline.getData()[0], nan_ok=True)
+
+    side_view.set_selected_element(None)
+    assert not first.glow.isVisible()
     window.close()
 
 

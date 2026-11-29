@@ -2,6 +2,7 @@
 
 from PyQt6.QtWidgets import QFileDialog, QMessageBox
 
+from raycrafter.gui import recent_files
 from raycrafter.gui.main_window import EDIT_MENU_TITLE, MainWindow
 from raycrafter.report import build_report_html
 
@@ -14,8 +15,8 @@ def test_file_menu_new_save_open_import_and_export(
     assert menu_titles == ["RayCrafter", "File", EDIT_MENU_TITLE, "View", "Help"]
     file_menu = window.menuBar().actions()[1].menu()
     assert [action.text() for action in file_menu.actions() if action.text()] == [
-        "New", "New from Example", "Open...", "Save", "Save As...", "Save Without Original ZMX...",
-        "Import ZMX...", "Export ZMX...",
+        "New", "New from Example", "Open...", "Open Recent", "Save", "Save As...",
+        "Save Without Original ZMX...", "Import ZMX...", "Export ZMX...",
     ]  # fmt: skip
     assert not window.model.has_unsaved_changes()  # the start-up bench counts as saved
     assert window.windowTitle() == "Untitled[*] - RayCrafter"
@@ -133,3 +134,49 @@ def test_new_from_example_opens_the_microscope_with_its_readouts(application):
     window.update_mtf_tab()
     assert "y = +0.50 mm" in window.mtf_panel.getPlotItem().titleLabel.text
     assert "Magnification" in build_report_html(window.model)
+
+
+def test_open_recent_lists_files_opens_them_and_drops_missing_ones(
+    application, discard_unsaved_changes, monkeypatch, tmp_path
+):
+    window = MainWindow()
+    file_menu = window.menuBar().actions()[1].menu()
+    recent_menu = window.files.recent_menu
+
+    def listed():
+        file_menu.aboutToShow.emit()  # what pressing File does
+        return [action.text() for action in recent_menu.actions()]
+
+    assert listed() == [] and not recent_menu.isEnabled()
+
+    # Saving, importing and opening each put the file at the top.
+    first, second = tmp_path / "first.raycrafter", tmp_path / "R&D.raycrafter"
+    for path in (first, second):
+        monkeypatch.setattr(
+            QFileDialog, "getSaveFileName", lambda *_args, path=path: (str(path), "")
+        )
+        assert window.files.save_as()
+    zmx_path = tmp_path / "system.zmx"
+    monkeypatch.setattr(QFileDialog, "getSaveFileName", lambda *_args: (str(zmx_path), ""))
+    assert window.files.export_zmx()
+    assert listed() == ["R&&D.raycrafter", "first.raycrafter"]  # an export is not listed
+    monkeypatch.setattr(QFileDialog, "getOpenFileName", lambda *_args: (str(zmx_path), ""))
+    window.files.import_zmx()
+    assert listed() == ["system.zmx", "R&&D.raycrafter", "first.raycrafter"]
+    assert recent_menu.isEnabled()
+
+    # Choosing a project opens it, asking first about unsaved changes.
+    window.model.add_field()
+    recent_menu.actions()[2].trigger()
+    assert len(discard_unsaved_changes) == 1
+    assert window.model.project_path == first and len(window.model.state.fields) == 1
+    assert listed() == ["first.raycrafter", "system.zmx", "R&&D.raycrafter"]
+
+    # Choosing a Zemax file imports it again.
+    recent_menu.actions()[1].trigger()
+    assert window.model.state.imported_from.file_name == "system.zmx"
+
+    # A file deleted since is gone from the list the next time File is pressed.
+    second.unlink()
+    assert listed() == ["system.zmx", "first.raycrafter"]
+    assert recent_files.read_recent_files() == [zmx_path, first]

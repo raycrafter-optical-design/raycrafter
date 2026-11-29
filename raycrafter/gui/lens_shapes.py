@@ -32,6 +32,8 @@ PARAXIAL_LINE_WIDTH_PX = 3  # a paraxial lens is drawn as a line this thick
 APERTURE_LINE_WIDTH_PX = 5  # an aperture's blades are drawn this thick
 PARAXIAL_ARROW_SIZE_PX = 11  # size of the arrowheads at each end of a paraxial lens
 PARAXIAL_GRAB_HALF_WIDTH_PX = 5  # a paraxial lens can be hovered and dragged this far either side
+SELECTION_GLOW_ALPHA = 45  # opacity (0-255) of the glow round the selected element
+SELECTION_GLOW_EXTRA_WIDTH_PX = 5  # how much wider than the element's outline that glow is
 
 
 class ElementShape:
@@ -191,7 +193,8 @@ def drawn_half_height_mm(
 
 
 class ElementGraphics:
-    """An element on the bench: its shape plus an invisible region that lets it be dragged.
+    """An element on the bench: its shape, the glow that marks it as selected, and an
+    invisible region that lets it be dragged.
 
     The region spans the element from front to back vertex. A paraxial lens and an aperture
     have no thickness, so their region is widened by ``grab_margin_mm`` on each side to give
@@ -202,6 +205,10 @@ class ElementGraphics:
         self.plot_item = plot_item
         self.shape = shape_for(plot_item, element)
         self.grab_margin_mm = 0.0
+        # Not antialiased: wide antialiased lines are slow to paint, and this one is faint.
+        self.glow = pg.PlotCurveItem(connect="finite", antialias=False)
+        self.glow.setZValue(-1)  # under the element's own outline
+        plot_item.addItem(self.glow)
 
         # The region is invisible; it only provides whole-element dragging along z. pyqtgraph
         # derives a hover brush from the normal one, and with a transparent brush that came
@@ -218,9 +225,11 @@ class ElementGraphics:
             self.region.setZValue(self.region.zValue() + 1)
         plot_item.addItem(self.region)
 
-    def update(self, element: AnyElement, colour: str) -> None:
-        """Redraw the element and move its drag region to match."""
+    def update(self, element: AnyElement, colour: str, selected: bool = False) -> None:
+        """Redraw the element, with a glow if it is selected, and move its drag region to
+        match."""
         self.shape.draw(element, colour)
+        self._draw_glow(colour, selected)
         if element.thickness == 0.0:
             self.grab_margin_mm = paraxial_grab_margin_mm(self.plot_item)
         self.region.blockSignals(True)
@@ -229,13 +238,24 @@ class ElementGraphics:
         )
         self.region.blockSignals(False)
 
+    def _draw_glow(self, colour: str, selected: bool) -> None:
+        """A wide, faint line along the element's outline, shown while it is selected."""
+        self.glow.setVisible(selected)
+        if not selected:
+            return
+        outline_z, outline_y = self.shape.outline.getData()
+        width = self.shape.outline.opts["pen"].widthF() + SELECTION_GLOW_EXTRA_WIDTH_PX
+        pen = pg.mkPen(colour_with_alpha(colour, SELECTION_GLOW_ALPHA), width=width)
+        self.glow.setData(outline_z, outline_y, pen=pen)
+
     def requested_front_z(self) -> float:
         """Where the user has dragged the element's front vertex to (mm)."""
         return float(self.region.getRegion()[0]) + self.grab_margin_mm
 
     def remove(self) -> None:
-        """Take the element and its drag region off the plot."""
+        """Take the element, its glow and its drag region off the plot."""
         self.shape.remove()
+        self.plot_item.removeItem(self.glow)
         self.plot_item.removeItem(self.region)
 
 
