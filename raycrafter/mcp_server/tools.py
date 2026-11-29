@@ -35,6 +35,7 @@ from raycrafter.lenscatalog.selection import search_catalog
 from raycrafter.mcp_server.analysis_tools import AnalysisTools, json_number
 from raycrafter.mcp_server.collimation_tools import CollimationTools
 from raycrafter.mcp_server.detector_tools import DetectorTools, detector_properties
+from raycrafter.mcp_server.glass_tools import GlassTools
 from raycrafter.mcp_server.mount_tools import MountTools, mount_properties
 from raycrafter.mcp_server.named_design_tools import NamedDesignTools
 from raycrafter.mcp_server.plane_tools import PlaneTools
@@ -56,6 +57,8 @@ READ_ONLY_TOOL_NAMES = [
     "get_lens",
     "get_summary",
     "get_collimation",
+    "get_transmission",
+    "get_dispersion",
     "get_mtf",
     "get_ray_fan",
     "get_through_focus",
@@ -184,6 +187,7 @@ class DesignTools(
     AnalysisTools,
     CollimationTools,
     DetectorTools,
+    GlassTools,
     MountTools,
     NamedDesignTools,
     PlaneTools,

@@ -238,3 +238,26 @@ def test_step_dialog_offers_rays_with_the_last_choice_selected(application):
     assert dialog.rays.currentData() == 2
     assert dialog.rays.itemText(dialog.rays.findData(0)) == "None"
     assert dialog.rays.itemText(dialog.rays.findData(1)) == "7 for each field"
+
+
+def test_the_status_bar_gives_the_glass_numbers_and_opens_them(
+    application, discard_unsaved_changes
+):
+    window = MainWindow()
+    window.show()
+    window.update_slow_plots()
+    readout = window.glass_readout
+    assert readout.isVisible() and "Transmission 9" in readout.text() and "fs²" in readout.text()
+
+    readout.click()
+    dialog = readout.dialog
+    assert dialog.table.rowCount() == 2  # the one lens, and all of them
+    short = dialog.output_label.text()
+    dialog.pulse_box.setValue(1000.0)
+    assert dialog.output_label.text() != short and dialog.output_label.text().startswith("1,00")
+
+    window.files.new_from_example("Basic microscope")  # ideal lenses: no glass
+    window.update_slow_plots()
+    assert not readout.isVisible() and dialog.table.rowCount() == 0
+    assert "No lens of real glass" in dialog.heading.text()
+    window.close()

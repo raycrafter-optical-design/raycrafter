@@ -6,6 +6,31 @@ and so the GUI can reuse it later.
 """
 
 EXPLANATIONS = {
+    "transmission": (
+        "Transmission",
+        [
+            "The share of the light that gets through the lenses along the central ray of the "
+            "selected field. Light is lost by <b>reflection</b> at each surface and by "
+            "<b>absorption</b> in the glass.",
+            "Uncoated and cemented surfaces reflect as their refractive indices say, at normal "
+            "incidence. A coated surface is taken to reflect the limit its vendor publishes for "
+            "the coating, within the coating's range: an <b>assumption</b>, as a real coating "
+            "varies with wavelength and angle. Outside the range it is treated as uncoated.",
+            "Light cut off by lens rims and apertures is not counted here.",
+        ],
+    ),
+    "dispersion": (
+        "Pulse dispersion",
+        [
+            "Glass delays some colours more than others. The <b>group delay dispersion</b> "
+            "(GDD) is how much, and it lengthens a short laser pulse, which matters for "
+            "two-photon microscopy.",
+            "It is added up along the central ray of the selected field: each glass's group "
+            "velocity dispersion, from its dispersion formula, times the length of the path in it.",
+            "Only the lenses on the bench count. Paraxial lenses contain no glass; coatings, "
+            "air and third-order dispersion are left out.",
+        ],
+    ),
     "spot": (
         "Spot diagram",
         [

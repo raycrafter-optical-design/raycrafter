@@ -1,0 +1,202 @@
+"""The group delay dispersion (GDD) the glass adds, and what it does to a short pulse (#87).
+
+Along the central ray of a field (``glass_path``), each piece of glass adds
+
+    GDD = GVD x L,    with GVD = wavelength^3 / (2 pi c^2) x d2n / dwavelength^2
+
+(fs^2/mm), n being the glass's dispersion formula and L the path in it. A positive GDD makes
+red arrive before blue. An unchirped Gaussian pulse of duration t (full width at half maximum
+of its intensity) leaves with
+
+    t sqrt(1 + (4 ln 2 GDD / t^2)^2).
+
+Only the glass of the lenses on the bench counts: paraxial lenses contain none, and air,
+coatings, third-order dispersion and the difference in delay across the pupil are left out.
+
+It has no Qt code.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+import numpy as np
+
+from raycrafter.core.glass_path import (
+    central_ray_path,
+    dispersion_range_nm,
+    refractive_index,
+    substitution_notes,
+)
+from raycrafter.core.state import OpticalState
+from raycrafter.core.transmission import spectrum_wavelengths
+
+SPEED_OF_LIGHT_UM_PER_FS = 0.299792458
+DERIVATIVE_STEP_UM = 1e-3  # for the second derivative of the refractive index
+# The wavelengths (nm) the GDD is drawn over, and their spacing.
+SPECTRUM_RANGE_NM = (500.0, 1600.0)
+SPECTRUM_STEP_NM = 5.0
+
+
+@dataclass(frozen=True)
+class GlassDispersion:
+    """The dispersion of one piece of glass along the central ray."""
+
+    element_index: int
+    lens_name: str
+    glass: str
+    length_mm: float
+    gvd_fs2_per_mm: float
+
+    @property
+    def gdd_fs2(self) -> float:
+        """What this piece adds (fs^2)."""
+        return self.gvd_fs2_per_mm * self.length_mm
+
+
+@dataclass(frozen=True)
+class LensDispersion:
+    """One lens's share of the GDD."""
+
+    element_index: int
+    lens_name: str
+    gdd_fs2: float
+
+
+@dataclass
+class DispersionResult:
+    """The GDD of the lenses along one field's central ray, at its wavelength.
+
+    With nothing to give, ``gdd_fs2`` is NaN and ``unavailable_reason`` says why.
+    """
+
+    field_index: int
+    wavelength_nm: float
+    gdd_fs2: float
+    lenses: list[LensDispersion] = field(default_factory=list)
+    pieces: list[GlassDispersion] = field(default_factory=list)
+    notes: list[str] = field(default_factory=list)
+    unavailable_reason: str = ""
+
+    def pulse_duration_fs(self, input_duration_fs: float) -> float:
+        """The duration of an unchirped Gaussian pulse after the lenses (see
+        ``broadened_pulse_fs``)."""
+        return broadened_pulse_fs(input_duration_fs, self.gdd_fs2)
+
+
+@dataclass
+class DispersionSpectrum:
+    """The total GDD (fs^2) against wavelength, along the path of the field's own wavelength.
+    Empty with nothing to give."""
+
+    wavelengths_nm: np.ndarray
+    gdd_fs2: np.ndarray
+    unavailable_reason: str = ""
+
+
+def group_velocity_dispersion(material: str, wavelength_nm) -> np.ndarray:
+    """The GVD (fs^2/mm) of a glass at each wavelength (nm), from its dispersion formula.
+
+    Example
+    -------
+    >>> round(float(group_velocity_dispersion("N-BK7", 800.0)[0]), 1)
+    44.7
+    """
+    wavelengths_um = np.atleast_1d(np.asarray(wavelength_nm, dtype=float)) * 1e-3
+    step = DERIVATIVE_STEP_UM
+    samples_nm = (
+        np.concatenate([wavelengths_um - step, wavelengths_um, wavelengths_um + step]) * 1e3
+    )
+    below, at, above = refractive_index(material, samples_nm).reshape(3, -1)
+    second_derivative = (above - 2.0 * at + below) / step**2  # per um^2
+    per_um = wavelengths_um**3 / (2.0 * np.pi * SPEED_OF_LIGHT_UM_PER_FS**2) * second_derivative
+    return per_um * 1000.0  # fs^2 per um of glass -> per mm
+
+
+def broadened_pulse_fs(input_duration_fs: float, gdd_fs2: float) -> float:
+    """The duration (fs, FWHM) of an unchirped Gaussian pulse after ``gdd_fs2`` of GDD.
+
+    Raises
+    ------
+    ValueError
+        If the input duration is not positive.
+    """
+    if not input_duration_fs > 0.0:
+        raise ValueError("The pulse duration must be greater than 0 fs")
+    chirp = 4.0 * np.log(2.0) * gdd_fs2 / input_duration_fs**2
+    return float(input_duration_fs * np.sqrt(1.0 + chirp**2))
+
+
+def compute_dispersion(state: OpticalState, field_index: int | None = None) -> DispersionResult:
+    """The GDD of the lenses for one field (default: the selected one).
+
+    Raises
+    ------
+    IndexError
+        If there is no such field.
+    """
+    path = central_ray_path(state, field_index)
+    if path.unavailable_reason:
+        return DispersionResult(
+            path.field_index,
+            path.wavelength_nm,
+            float("nan"),
+            unavailable_reason=path.unavailable_reason,
+        )
+    notes = []
+    pieces = []
+    for piece in path.pieces:
+        fitted = dispersion_range_nm(piece.glass)
+        if fitted is not None and not fitted[0] <= path.wavelength_nm <= fitted[1]:
+            notes.append(
+                f"{path.wavelength_nm:g} nm is outside the dispersion formula of {piece.glass} "
+                f"({fitted[0]:.0f} to {fitted[1]:.0f} nm)"
+            )
+        gvd = float(group_velocity_dispersion(piece.glass, path.wavelength_nm)[0])
+        pieces.append(
+            GlassDispersion(piece.element_index, piece.lens_name, piece.glass, piece.length_mm, gvd)
+        )
+    lenses = [
+        LensDispersion(
+            index,
+            state.elements[index].name,
+            float(sum(piece.gdd_fs2 for piece in pieces if piece.element_index == index)),
+        )
+        for index in dict.fromkeys(piece.element_index for piece in pieces)
+    ]
+    if path.paraxial_lenses:
+        notes.append(
+            f"Paraxial lenses contain no glass, so add nothing: {', '.join(path.paraxial_lenses)}"
+        )
+    notes += substitution_notes([piece.glass for piece in path.pieces])
+    return DispersionResult(
+        path.field_index,
+        path.wavelength_nm,
+        float(sum(piece.gdd_fs2 for piece in pieces)),
+        lenses,
+        pieces,
+        list(dict.fromkeys(notes)),
+    )
+
+
+def compute_dispersion_spectrum(
+    state: OpticalState,
+    field_index: int | None = None,
+    wavelengths_nm: np.ndarray | None = None,
+) -> DispersionSpectrum:
+    """The total GDD against wavelength for one field's path through the glass.
+
+    By default over SPECTRUM_RANGE_NM, stretched to include the field's wavelength.
+    """
+    path = central_ray_path(state, field_index)
+    if wavelengths_nm is None:
+        wavelengths_nm = spectrum_wavelengths(
+            SPECTRUM_RANGE_NM, SPECTRUM_STEP_NM, path.wavelength_nm
+        )
+    wavelengths_nm = np.asarray(wavelengths_nm, dtype=float)
+    if path.unavailable_reason:
+        return DispersionSpectrum(np.empty(0), np.empty(0), path.unavailable_reason)
+    total = np.zeros_like(wavelengths_nm)
+    for piece in path.pieces:
+        total += group_velocity_dispersion(piece.glass, wavelengths_nm) * piece.length_mm
+    return DispersionSpectrum(wavelengths_nm, total)

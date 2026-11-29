@@ -28,6 +28,7 @@ from raycrafter.core.analysis import (
     ThroughFocusResult,
     airy_radius,
 )
+from raycrafter.core.dispersion import compute_dispersion_spectrum
 from raycrafter.core.distortion import DistortionResult, compute_distortion
 from raycrafter.core.field_colours import field_colours
 from raycrafter.core.field_sweep import (
@@ -70,6 +71,7 @@ from raycrafter.core.plot_geometry import (
 )
 from raycrafter.core.state import OpticalState, PlacedAperture, PlacedLens
 from raycrafter.core.stop import stop_index
+from raycrafter.core.transmission import compute_transmission_spectrum
 
 # Keep text as text in the SVG, so the page's own font is used and stays crisp.
 rcParams["svg.fonttype"] = "none"
@@ -807,6 +809,8 @@ PLOT_KINDS = (
     "pupil_walk",
     "focal_rays",
     "teaching",
+    "transmission",
+    "dispersion",
 )
 
 
@@ -856,6 +860,15 @@ def draw_named_plot(state: OpticalState, kind: str) -> Figure:
         return draw_ray_diagram(state, analysis.trace_fast(state), compute_annotations(state))
     if kind == "focal_rays":
         return draw_selected_focal_rays(state)
+    if kind in ("transmission", "dispersion"):
+        from raycrafter.report import glass_figures  # here: it imports this module
+
+        wavelength_nm = state.selected_field.wavelength_nm
+        if kind == "transmission":
+            return glass_figures.draw_transmission(
+                compute_transmission_spectrum(state), wavelength_nm
+            )
+        return glass_figures.draw_dispersion(compute_dispersion_spectrum(state), wavelength_nm)
     if kind == "back_aperture":
         return draw_back_aperture(state, compute_back_aperture(state))
     if kind == "pupil_walk":

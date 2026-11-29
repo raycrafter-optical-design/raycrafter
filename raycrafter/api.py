@@ -88,6 +88,7 @@ from raycrafter.design_files import DesignFileMethods
 from raycrafter.detector_methods import DetectorMethods
 from raycrafter.field_methods import FieldMethods
 from raycrafter.gap_methods import GapMethods
+from raycrafter.glass_methods import GlassMethods
 from raycrafter.lenscatalog import thorlabs
 from raycrafter.lenscatalog.catalog import CatalogEntry
 from raycrafter.lenscatalog.selection import search_catalog
@@ -244,6 +245,7 @@ class Bench(
     CollimationMethods,
     DetectorMethods,
     GapMethods,
+    GlassMethods,
     MountMethods,
     FieldMethods,
     PlaneMethods,
@@ -258,7 +260,8 @@ class Bench(
     ``raycrafter.design_files``; assemblies (such as Plossl pairs) and user parts in
     ``raycrafter.assembly_methods``; the gaps, and the source plane where the beams are
     defined, in ``raycrafter.gap_methods``; editing the fields in ``raycrafter.field_methods``;
-    footprints, the back aperture and spot size across the field in ``raycrafter.sweep_methods``.
+    footprints, the back aperture and spot size across the field in ``raycrafter.sweep_methods``; transmission and pulse
+    dispersion in ``raycrafter.glass_methods``.
 
     Parameters
     ----------

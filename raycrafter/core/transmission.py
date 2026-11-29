@@ -1,0 +1,317 @@
+"""How much light a design loses in its glass and at its surfaces (#88).
+
+Along the central ray of a field (``glass_path``):
+
+- **Absorption** in each piece of glass: it passes exp(-4 pi k L / wavelength) of the light,
+  with k the glass's extinction coefficient and L the length of the path in it.
+- **Reflection** at each surface, taken at normal incidence:
+
+  - between two glasses (cemented) and on an uncoated surface, Fresnel's
+    ((n1 - n2) / (n1 + n2))^2;
+  - on a coated surface, within the coating's range, the limit the vendor publishes for the
+    coating's average reflectance (``lenscatalog.thorlabs.coating_reflectance``). This is an
+    assumption: a real coating varies with wavelength and angle, and usually reflects less.
+    Outside its range the surface is taken to be uncoated, which a real coating may exceed.
+
+Which coating a lens has comes from the catalogue, by its part number; a lens that is not in
+it is taken to be uncoated. Paraxial lenses lose nothing. Light reflected more than once
+(ghosts) is counted as lost. Light blocked by rims and apertures is not a loss counted here.
+
+It has no Qt code.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from functools import lru_cache
+
+import numpy as np
+
+from raycrafter.core.glass_path import (
+    AIR,
+    GlassPiece,
+    SurfaceCrossing,
+    absorption_range_nm,
+    central_ray_path,
+    refractive_index,
+    substitution_notes,
+)
+from raycrafter.core.optic_builder import glass
+from raycrafter.core.state import OpticalState
+from raycrafter.lenscatalog import thorlabs
+from raycrafter.lenscatalog.catalog import UNCOATED, CatalogEntry
+
+COATED, UNCOATED_SURFACE, CEMENTED = "coated", "uncoated", "cemented"
+# The wavelengths (nm) the transmission is drawn over, and their spacing.
+SPECTRUM_RANGE_NM = (350.0, 1700.0)
+SPECTRUM_STEP_NM = 5.0
+
+
+@dataclass(frozen=True)
+class SurfaceLoss:
+    """The reflection at one surface."""
+
+    element_index: int
+    lens_name: str
+    surface_number: int  # as in the exported ZMX file
+    kind: str  # COATED, UNCOATED_SURFACE or CEMENTED
+    coating: str  # the lens's coating, as the catalogue names it ("" if unknown)
+    reflectance: float  # the share of the light reflected, 0 to 1
+
+
+@dataclass(frozen=True)
+class GlassLoss:
+    """The absorption in one piece of glass."""
+
+    element_index: int
+    lens_name: str
+    glass: str
+    length_mm: float
+    internal_transmission: float  # the share that gets through, 0 to 1
+    has_data: bool  # False: no absorption data, so it is taken to absorb nothing
+
+
+@dataclass(frozen=True)
+class LensTransmission:
+    """One lens's share: what its surfaces and its glass each pass, and both together."""
+
+    element_index: int
+    lens_name: str
+    surfaces: float  # the share its surfaces pass
+    glass: float  # the share its glass passes
+
+    @property
+    def total(self) -> float:
+        """The share of the light that gets through the lens."""
+        return self.surfaces * self.glass
+
+
+@dataclass
+class TransmissionResult:
+    """What gets through the lenses along one field's central ray, at its wavelength.
+
+    With nothing to give, ``total`` is NaN and ``unavailable_reason`` says why. ``notes``
+    holds the assumptions that matter for this design.
+    """
+
+    field_index: int
+    wavelength_nm: float
+    total: float
+    lenses: list[LensTransmission] = field(default_factory=list)
+    surfaces: list[SurfaceLoss] = field(default_factory=list)
+    pieces: list[GlassLoss] = field(default_factory=list)
+    notes: list[str] = field(default_factory=list)
+    unavailable_reason: str = ""
+
+
+@dataclass
+class TransmissionSpectrum:
+    """The transmission against wavelength, along the path of the field's own wavelength.
+
+    ``total`` is ``surfaces`` times ``glass``, each from 0 to 1. Empty with nothing to give.
+    """
+
+    wavelengths_nm: np.ndarray
+    total: np.ndarray
+    surfaces: np.ndarray
+    glass: np.ndarray
+    unavailable_reason: str = ""
+
+
+@lru_cache(maxsize=1)
+def _packaged_catalog() -> dict[str, CatalogEntry]:
+    return thorlabs.load_lenses()
+
+
+def compute_transmission(
+    state: OpticalState,
+    field_index: int | None = None,
+    catalog: Mapping[str, CatalogEntry] | None = None,
+) -> TransmissionResult:
+    """The transmission of the lenses for one field (default: the selected one).
+
+    Parameters
+    ----------
+    state : OpticalState
+        The bench.
+    field_index : int, optional
+        Whose central ray and wavelength.
+    catalog : mapping of str to CatalogEntry, optional
+        Where each lens's coating is looked up, by part number; the packaged catalogue if
+        left out.
+
+    Raises
+    ------
+    IndexError
+        If there is no such field.
+    """
+    path = central_ray_path(state, field_index)
+    if path.unavailable_reason:
+        return TransmissionResult(
+            path.field_index,
+            path.wavelength_nm,
+            float("nan"),
+            unavailable_reason=path.unavailable_reason,
+        )
+    catalog = _packaged_catalog() if catalog is None else catalog
+    wavelength = np.array([path.wavelength_nm])
+    notes: list[str] = []
+    surfaces = []
+    for crossing in path.surfaces:
+        kind, coating, reflectance = _reflection(crossing, wavelength, catalog, notes)
+        surfaces.append(
+            SurfaceLoss(
+                crossing.element_index,
+                crossing.lens_name,
+                crossing.surface_number,
+                kind,
+                coating,
+                float(reflectance[0]),
+            )
+        )
+    pieces = []
+    for piece in path.pieces:
+        passed = float(_internal_transmission(piece, wavelength)[0])
+        data_range = absorption_range_nm(piece.glass)
+        if data_range is None:
+            notes.append(f"No absorption data for {piece.glass}: it is taken to absorb nothing")
+        elif not data_range[0] <= path.wavelength_nm <= data_range[1]:
+            notes.append(
+                f"The absorption data for {piece.glass} cover {data_range[0]:.0f} to "
+                f"{data_range[1]:.0f} nm: the value at the nearer end is used"
+            )
+        pieces.append(
+            GlassLoss(
+                piece.element_index,
+                piece.lens_name,
+                piece.glass,
+                piece.length_mm,
+                passed,
+                data_range is not None,
+            )
+        )
+
+    lenses = []
+    for index in dict.fromkeys(piece.element_index for piece in path.surfaces):
+        lenses.append(
+            LensTransmission(
+                index,
+                state.elements[index].name,
+                float(np.prod([1 - s.reflectance for s in surfaces if s.element_index == index])),
+                float(
+                    np.prod([p.internal_transmission for p in pieces if p.element_index == index])
+                ),
+            )
+        )
+    if any(surface.kind == COATED for surface in surfaces):
+        notes.append(
+            "Coated surfaces are taken to reflect the vendor's published limit on the "
+            "coating's average (an assumption: a real coating varies with wavelength and angle)"
+        )
+    if path.paraxial_lenses:
+        notes.append(f"Paraxial lenses lose nothing: {', '.join(path.paraxial_lenses)}")
+    notes += substitution_notes([piece.glass for piece in path.pieces])
+    return TransmissionResult(
+        path.field_index,
+        path.wavelength_nm,
+        float(np.prod([lens.total for lens in lenses])),
+        lenses,
+        surfaces,
+        pieces,
+        list(dict.fromkeys(notes)),
+    )
+
+
+def compute_transmission_spectrum(
+    state: OpticalState,
+    field_index: int | None = None,
+    catalog: Mapping[str, CatalogEntry] | None = None,
+    wavelengths_nm: np.ndarray | None = None,
+) -> TransmissionSpectrum:
+    """The transmission against wavelength for one field's path through the glass.
+
+    The path lengths are those of the field's own wavelength; they hardly change with it.
+
+    Parameters
+    ----------
+    state, field_index, catalog
+        As ``compute_transmission``.
+    wavelengths_nm : numpy.ndarray, optional
+        Where to evaluate it; by default SPECTRUM_RANGE_NM, stretched to include the field's
+        wavelength.
+    """
+    path = central_ray_path(state, field_index)
+    if wavelengths_nm is None:
+        wavelengths_nm = spectrum_wavelengths(
+            SPECTRUM_RANGE_NM, SPECTRUM_STEP_NM, path.wavelength_nm
+        )
+    wavelengths_nm = np.asarray(wavelengths_nm, dtype=float)
+    if path.unavailable_reason:
+        empty = np.empty(0)
+        return TransmissionSpectrum(empty, empty, empty, empty, path.unavailable_reason)
+    catalog = _packaged_catalog() if catalog is None else catalog
+    surfaces = np.ones_like(wavelengths_nm)
+    for crossing in path.surfaces:
+        surfaces *= 1.0 - _reflection(crossing, wavelengths_nm, catalog, [])[2]
+    absorbed = np.ones_like(wavelengths_nm)
+    for piece in path.pieces:
+        absorbed *= _internal_transmission(piece, wavelengths_nm)
+    return TransmissionSpectrum(wavelengths_nm, surfaces * absorbed, surfaces, absorbed)
+
+
+def spectrum_wavelengths(
+    limits_nm: tuple[float, float], step_nm: float, include_nm: float
+) -> np.ndarray:
+    """Evenly spaced wavelengths over ``limits_nm``, stretched to include one more, which is
+    one of them."""
+    low, high = min(limits_nm[0], include_nm), max(limits_nm[1], include_nm)
+    return np.union1d(np.arange(low, high + step_nm / 2, step_nm), [include_nm])
+
+
+def fresnel_reflectance(index_before: np.ndarray, index_after: np.ndarray) -> np.ndarray:
+    """The share of light reflected at normal incidence between two refractive indices."""
+    return ((index_before - index_after) / (index_before + index_after)) ** 2
+
+
+def _reflection(
+    crossing: SurfaceCrossing,
+    wavelengths_nm: np.ndarray,
+    catalog: Mapping[str, CatalogEntry],
+    notes: list[str],
+) -> tuple[str, str, np.ndarray]:
+    """What kind of surface this is, the lens's coating, and its reflectance at each
+    wavelength; says in ``notes`` what had to be assumed (for the first wavelength)."""
+    bare = fresnel_reflectance(
+        refractive_index(crossing.material_before, wavelengths_nm),
+        refractive_index(crossing.material_after, wavelengths_nm),
+    )
+    entry = catalog.get(crossing.lens_name)
+    coating = "" if entry is None else entry.coating
+    if AIR not in (crossing.material_before, crossing.material_after):
+        return CEMENTED, coating, bare
+    if entry is None:
+        notes.append(
+            f"{crossing.lens_name} is not in the catalogue: its surfaces are taken to be uncoated"
+        )
+        return UNCOATED_SURFACE, coating, bare
+    if coating == UNCOATED:
+        return UNCOATED_SURFACE, coating, bare
+    limits = [thorlabs.coating_reflectance(coating, each) for each in wavelengths_nm]
+    if limits[0] is None:
+        notes.append(
+            f"{crossing.lens_name}: {wavelengths_nm[0]:g} nm is outside its coating's range "
+            f"({coating}), so its surfaces are taken to be uncoated"
+        )
+    reflectance = np.array(
+        [bare_value if limit is None else limit for limit, bare_value in zip(limits, bare)]
+    )
+    return (UNCOATED_SURFACE if limits[0] is None else COATED), coating, reflectance
+
+
+def _internal_transmission(piece: GlassPiece, wavelengths_nm: np.ndarray) -> np.ndarray:
+    """The share of the light that a piece of glass passes at each wavelength."""
+    if absorption_range_nm(piece.glass) is None:
+        return np.ones_like(wavelengths_nm)
+    k = np.ravel(np.asarray(glass(piece.glass).k(wavelengths_nm * 1e-3), dtype=float))
+    return np.exp(-4.0 * np.pi * k * piece.length_mm / (wavelengths_nm * 1e-6))

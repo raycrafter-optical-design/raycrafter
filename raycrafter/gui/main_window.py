@@ -121,6 +121,7 @@ from raycrafter.gui.field_editor import FieldEditor
 from raycrafter.gui.file_actions import FileActions
 from raycrafter.gui.focal_rays_panel import FocalRaysPanel
 from raycrafter.gui.gap_optimiser import GapOptimiser
+from raycrafter.gui.glass_readout import GlassReadout
 from raycrafter.gui.lens_browser import LensBrowser
 from raycrafter.gui.lens_replacement import LensReplacer
 from raycrafter.gui.lesson_actions import LessonActions
@@ -301,6 +302,8 @@ class MainWindow(QMainWindow):
         self.status_label = StatusReadouts()
         self.status_label.setContentsMargins(STATUS_EDGE_GAP_PX, 0, 0, 0)  # clear of the edge
         self.statusBar().addWidget(self.status_label)
+        self.glass_readout = GlassReadout(lambda: self.model)
+        self.statusBar().addPermanentWidget(self.glass_readout)
 
         self.tool_palette = ToolPalette(self)
         self.addToolBar(Qt.ToolBarArea.LeftToolBarArea, self.tool_palette)
@@ -936,6 +939,7 @@ class MainWindow(QMainWindow):
         self.reports.design_settled()
         self.refresh_3d_view()
         self.design_bar.refresh()  # whether the bench is now an edited design
+        self.glass_readout.refresh()
         self.update_focus_tab()
         self.update_mtf_tab()
         self.update_field_tab()

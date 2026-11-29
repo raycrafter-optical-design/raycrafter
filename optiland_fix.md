@@ -58,6 +58,18 @@ entry to "Retired".
   than giving the object.
 
 
+### No public way to ask what data a glass has
+- **Where:** `raycrafter/core/glass_path.py`, `absorption_range_nm` and `dispersion_range_nm`;
+  `raycrafter/core/optic_builder.py`, `_load_glass`, which marks the warning below as already
+  printed (`_k_warning_printed`).
+- **Problem (0.6.3):** nothing public says whether a material has absorption (extinction) data,
+  or over which wavelengths it or the dispersion formula holds; asking a material without data
+  for `k`, as every trace does, prints a warning to standard output, which the MCP server talks
+  to agents on. We read the private `_k`, `_k_wavelength` and `_formula_wavelength_range`.
+- **Upstream status:** not filed yet (searched 2026-11-29); drafted for Rob to file.
+- **Remove when:** a release offers these publicly.
+
+
 ## Retired
 
 Nothing yet.

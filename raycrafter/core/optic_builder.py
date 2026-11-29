@@ -73,7 +73,12 @@ def _load_glass(name: str) -> Material:
         # Some glass names (e.g. SF10) are in several of Optiland's catalogues. It warns and
         # picks Schott's, which is the right one for the Thorlabs lenses.
         warnings.simplefilter("ignore", OptilandMaterialWarning)
-        return Material(name)
+        material = Material(name)
+    # A glass without absorption data (CaF2, MgF2) makes Optiland print a warning to standard
+    # output the first time it is traced, which would corrupt the channel agents talk to
+    # RayCrafter on. Optiland has no public way to stop it (see optiland_fix.md).
+    material._k_warning_printed = True
+    return material
 
 
 def object_distance_mm(beam_vergence: float) -> float:

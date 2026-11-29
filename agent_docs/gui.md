@@ -50,6 +50,9 @@ mounts). A new GUI test goes in its area's file.
 - `focal_rays_panel`: the "Focus rays" tab (`FocalRaysPanel`): entry drop-down (selects the
   fld through `MW.select_field`), zoomable plot (`style_plot(zoomable=True)`).
   `status_readouts`: the status bar's line (`StatusReadouts.show_trace`).
+- `glass_readout`: `GlassReadout`, the button at the right of the status bar (transmission and
+  GDD of the selected fld; slow path only; hidden with no real glass). `glass_dialog`:
+  `GlassDialog`, per lens, with the input pulse duration (#87, #88).
 - `design_bar`: `DesignBar` in the context bar: named designs' drop-down, +, Update, ⋯, Compare;
   Option/Alt+arrows step through the designs (`choose_neighbour`; shortcuts in MW)
   (built in a separate `ReportProcess` from a thread, served by `r.page_server`; the button

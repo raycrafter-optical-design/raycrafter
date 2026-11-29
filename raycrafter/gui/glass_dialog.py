@@ -1,0 +1,118 @@
+"""The window of numbers for the glass, opened from the status bar: what the lenses transmit
+(#88), the dispersion they add and how long a short pulse becomes (#87)."""
+
+from __future__ import annotations
+
+from PyQt6.QtCore import Qt
+from PyQt6.QtWidgets import (
+    QAbstractItemView,
+    QDialog,
+    QDoubleSpinBox,
+    QFormLayout,
+    QHeaderView,
+    QLabel,
+    QTableWidget,
+    QTableWidgetItem,
+    QVBoxLayout,
+    QWidget,
+)
+
+from raycrafter.core.dispersion import DispersionResult
+from raycrafter.core.plot_geometry import gdd_text, percent_text
+from raycrafter.core.transmission import TransmissionResult
+
+DEFAULT_PULSE_FS = 100.0
+HEADINGS = ("Lens", "Transmission", "GDD (fs²)")
+
+
+class GlassDialog(QDialog):
+    """Non-modal: it stays open and follows the design.
+
+    Attributes
+    ----------
+    pulse_box : QDoubleSpinBox
+        The input pulse duration (fs). It is not part of the design.
+    """
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("Transmission and pulse dispersion")
+        self.resize(460, 420)
+        self._dispersion: DispersionResult | None = None
+
+        self.heading = QLabel()
+        self.heading.setWordWrap(True)
+        self.table = QTableWidget(0, len(HEADINGS))
+        self.table.setHorizontalHeaderLabels(HEADINGS)
+        self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+        self.table.verticalHeader().setVisible(False)
+        self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+
+        self.pulse_box = QDoubleSpinBox()
+        self.pulse_box.setRange(1.0, 100000.0)
+        self.pulse_box.setDecimals(0)
+        self.pulse_box.setValue(DEFAULT_PULSE_FS)
+        self.pulse_box.setSuffix(" fs")
+        self.pulse_box.setToolTip("Full width at half maximum of an unchirped Gaussian pulse")
+        self.pulse_box.valueChanged.connect(self._show_output_pulse)
+        self.output_label = QLabel()
+        form = QFormLayout()
+        form.addRow("Pulse going in", self.pulse_box)
+        form.addRow("Pulse coming out", self.output_label)
+
+        self.notes = QLabel()
+        self.notes.setWordWrap(True)
+        self.notes.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+
+        layout = QVBoxLayout(self)
+        layout.addWidget(self.heading)
+        layout.addWidget(self.table, stretch=1)
+        layout.addLayout(form)
+        layout.addWidget(self.notes)
+
+    def show_results(self, transmission: TransmissionResult, dispersion: DispersionResult) -> None:
+        """Show the numbers of the design as it is now."""
+        self._dispersion = dispersion
+        heading = (
+            f"Field {transmission.field_index} ({transmission.wavelength_nm:g} nm), along its "
+            "central ray. The web report lists every surface."
+        )
+        if not transmission.lenses:
+            heading = "No lens of real glass on the bench"
+        if transmission.unavailable_reason:
+            heading = transmission.unavailable_reason
+        self.heading.setText(heading)
+
+        gdd_by_lens = {lens.element_index: lens.gdd_fs2 for lens in dispersion.lenses}
+        rows = [
+            (
+                lens.lens_name,
+                percent_text(lens.total),
+                f"{gdd_by_lens.get(lens.element_index, 0):,.0f}",
+            )
+            for lens in transmission.lenses
+        ]
+        if rows:
+            rows.append(
+                ("All lenses", percent_text(transmission.total), f"{dispersion.gdd_fs2:,.0f}")
+            )
+        self.table.setRowCount(len(rows))
+        for row, values in enumerate(rows):
+            for column, value in enumerate(values):
+                item = QTableWidgetItem(value)
+                if column:
+                    item.setTextAlignment(
+                        Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
+                    )
+                self.table.setItem(row, column, item)
+        notes = dict.fromkeys(transmission.notes + dispersion.notes)
+        self.notes.setText("\n".join(f"• {note}" for note in notes))
+        self._show_output_pulse()
+
+    def _show_output_pulse(self) -> None:
+        result = self._dispersion
+        if result is None or result.unavailable_reason:
+            self.output_label.setText("-")
+            return
+        duration_fs = result.pulse_duration_fs(self.pulse_box.value())
+        self.output_label.setText(f"{duration_fs:,.0f} fs   (GDD {gdd_text(result.gdd_fs2)})")

@@ -1,9 +1,10 @@
 # analyses: what is computed from a traced design
 
 ## Scope
-`c.analysis` `c.distortion` `c.field_sweep` `c.collimation` `c.focal_rays` `c.overlays`.
+`c.analysis` `c.distortion` `c.field_sweep` `c.collimation` `c.focal_rays` `c.overlays`
+`c.glass_path` `c.transmission` `c.dispersion`.
 Tests: unit `test_physics` `test_fast_trace` `test_distortion` `test_field_sweep`
-`test_back_aperture` `test_collimation` `test_focal_rays` `test_overlays`; gui
+`test_back_aperture` `test_collimation` `test_focal_rays` `test_overlays` `test_glass`; gui
 `test_report_3d` (distortion tab). A new analysis needs a check against a known value (CLAUDE.md).
 
 ## Map
@@ -38,6 +39,16 @@ Tests: unit `test_physics` `test_fast_trace` `test_distortion` `test_field_sweep
   crossings), cardinal points (OL paraxial of the lenses alone) and lengths; groups `RAYS`
   `PUPILS` `CARDINAL` `LENGTHS`. Wording in `r.explanations.TEACHING_EXPLANATIONS`.
 
+- `c.glass_path`: `central_ray_path` -> `CentralRayPath`: the surfaces one fld's chief ray
+  crosses and its path in each glass (one trace); glass data questions (`refractive_index`,
+  `absorption_range_nm`, `dispersion_range_nm`, `substituted_glass`).
+- `c.transmission`: `compute_transmission` -> `TransmissionResult` (per surface, per glass, per
+  lens, `notes`), `compute_transmission_spectrum` (#88). Coating reflectance:
+  `l.thorlabs.coating_reflectance`, looked up by part number. Plots: `r.glass_figures`; report
+  cards: `r.glass_report`; window: `g.glass_readout`, `g.glass_dialog`.
+- `c.dispersion`: `compute_dispersion` -> `DispersionResult` (`pulse_duration_fs`),
+  `compute_dispersion_spectrum`, `group_velocity_dispersion`, `broadened_pulse_fs` (#87).
+
 ## Selected fld vs all flds
 Spot, SV and detector: every fld. Through-focus, MTF, ray fan, field curvature, f-number,
 autofocus: the selected fld (`OS.selected_field`). Footprint and RMS against angle: the
@@ -51,6 +62,8 @@ selected fld is swept; the footprint shows every fld too.
    (report3d.md). `DesignTools`/`Bench` access (scripting.md).
 
 ## Rules and pitfalls
+- Ask `absorption_range_nm` before a glass's `k`: Optiland has no data for CaF2 and MgF2.
+- Optiland gives SF5 the data of N-SF5 (also SF10, BK7, FD10): results say so in their notes.
 - After the last surface rays are straight lines: move them to another plane with
   position + slope * offset instead of re-tracing (through-focus; autofocus is `c.focusing`, bench.md).
 - A fraction of the light needs equal-area pupil sampling (`c.detector.pupil_points`); the
@@ -118,3 +131,16 @@ of the first lens stands in, and says so (Rob's choice). Pupils from near-axis r
 stop, not OL's EPL/XPL, which need OL's own aperture set up.
 W: as in the issue. Cost when on: ~2x the fast trace (17 vs 8 ms, 6 lenses, M-series), paid
 on every change so they follow a drag; nothing when off.
+
+### 261129 Coated surfaces reflect the vendor's published limit (#88)
+D: within a coating's range, a flat reflectance per surface (A, B, C 0.5%; AB, D 1%; E, E1
+1.25%; V coats 0.25% within 5 nm); outside it, and for lenses not in the catalogue, bare
+Fresnel. Normal incidence, along the selected fld's chief ray. Said wherever shown. Rob's
+choice of rule; the V-coat band width is ours.
+W: the catalogue has no reflectance curves. One value for all, or ignoring coatings, rejected.
+Known effect: a step at each range edge (e.g. A coats read 72% just past 700 nm).
+
+### 261129 GDD counts the bench's glass only (#87)
+D: no extra parts (objective, AOM) and no new design setting; the input pulse duration is typed
+in the window's dialog and in scripts, not saved. Footer shows one transmission and one GDD
+number; per-surface detail is in the web report. Rob's choices.

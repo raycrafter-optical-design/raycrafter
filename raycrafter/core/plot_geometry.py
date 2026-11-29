@@ -569,3 +569,13 @@ def ray_fan_limit_um(largest_error_mm: float) -> float:
     a zoomed-in plot of numerical noise.
     """
     return max(largest_error_mm * 1000.0 * 1.15, 1.0)
+
+
+def percent_text(fraction: float) -> str:
+    """A share of the light as readouts show it, e.g. "84.1%"; "-" if there is none."""
+    return "-" if not np.isfinite(fraction) else f"{100.0 * fraction:.1f}%"
+
+
+def gdd_text(gdd_fs2: float) -> str:
+    """A group delay dispersion as readouts show it, e.g. "3,350 fs²"; "-" if there is none."""
+    return "-" if not np.isfinite(gdd_fs2) else f"{gdd_fs2:,.0f} fs²"

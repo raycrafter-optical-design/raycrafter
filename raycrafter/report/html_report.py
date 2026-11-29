@@ -3,8 +3,8 @@
 The report has the ray diagram across the top, a 3D view of the design that can be turned
 round (``raycrafter.report.viewer_3d``), and the analysis plots below them (spot diagram,
 through-focus, MTF, ray fan, field curvature, footprint, RMS spot radius against field angle
-and, with a field off the axis, two of distortion),
-with a row of summary tiles. Every plot has a "?" button that opens a note explaining how to
+and, with a field off the axis, two of distortion; with real glass, transmission and pulse
+dispersion), with a row of summary tiles. Every plot has a "?" button that opens a note explaining how to
 read it. Plots are inline SVG and the style sheet and scripts (in ``assets``) are copied into
 the page, so the result is a single HTML file that can be shared, and needs no other files or
 internet connection. The app shows it as a page that updates itself (``raycrafter.report.live_report``).
@@ -12,7 +12,7 @@ internet connection. The app shows it as a page that updates itself (``raycrafte
 Example
 -------
 >>> from raycrafter.core import OpticalModel
->>> from raycrafter.report import build_report_html
+from raycrafter.report import build_report_html
 >>> page = build_report_html(OpticalModel())  # doctest: +SKIP
 """
 
@@ -58,6 +58,7 @@ from raycrafter.report.explanations import (
     TEACHING_EXPLANATION_OF,
     TEACHING_EXPLANATIONS,
 )
+from raycrafter.report.glass_report import glass_cards, glass_chips
 from raycrafter.report.viewer_3d import json_for_script, read_asset
 
 
@@ -255,6 +256,11 @@ def build_report_html(model: OpticalModel) -> str:
             chip_html("On detector", html.escape(detector_fraction_text(selected_fraction)))
         )
 
+    chips += [
+        chip_html(label, value)
+        for label, value in glass_chips(model.compute_transmission(), model.compute_dispersion())
+    ]
+
     element_names = ", ".join(element_html(element) for element in state.elements)
     if state.mounts:
         mount_names = ", ".join(
@@ -451,6 +457,8 @@ def build_report_html(model: OpticalModel) -> str:
                 "span-3",
             )
         )
+
+    cards += [card_html(**card) for card in glass_cards(model)]
 
     explanation_data = {
         key: {"title": title, "paragraphs": paragraphs}

@@ -54,6 +54,7 @@ from raycrafter.core import (
     clashes,
     collimation,
     detector,
+    dispersion,
     distortion,
     examples,
     field_colours,
@@ -78,6 +79,7 @@ from raycrafter.core import (
     scene,
     step_export,
     stop,
+    transmission,
     user_parts,
     zmx_import,
 )
@@ -630,6 +632,22 @@ class OpticalModel:
     def compute_collimation(self) -> collimation.CollimationResult:
         """The light leaving the last lens (see ``collimation.compute_collimation``)."""
         return collimation.compute_collimation(self.state)
+
+    def compute_transmission(self) -> transmission.TransmissionResult:
+        """What the glass and surfaces pass (``transmission.compute_transmission``)."""
+        return transmission.compute_transmission(self.state, catalog=self.catalog)
+
+    def compute_transmission_spectrum(self) -> transmission.TransmissionSpectrum:
+        """Transmission against wavelength (``transmission.compute_transmission_spectrum``)."""
+        return transmission.compute_transmission_spectrum(self.state, catalog=self.catalog)
+
+    def compute_dispersion(self) -> dispersion.DispersionResult:
+        """The GDD of the glass (``dispersion.compute_dispersion``)."""
+        return dispersion.compute_dispersion(self.state)
+
+    def compute_dispersion_spectrum(self) -> dispersion.DispersionSpectrum:
+        """GDD against wavelength (``dispersion.compute_dispersion_spectrum``)."""
+        return dispersion.compute_dispersion_spectrum(self.state)
 
     def set_back_aperture(self, element_index: int | None) -> None:
         """Mark the element the beams are looked at on (``back_aperture.set_back_aperture``)."""
