@@ -195,7 +195,7 @@ class MainWindow(QMainWindow):
         self.slow_timer.timeout.connect(self.update_slow_plots)
 
         with contextlib.suppress(ValueError):  # nowhere to focus: leave the image plane
-            self.model.autofocus()
+            self.model.autofocus(move_source=False)
         self.side_view.rebuild_element_graphics()
         self.recompute_and_redraw()
 
@@ -545,7 +545,9 @@ class MainWindow(QMainWindow):
         self.side_view.rebuild_element_graphics()
         if not self.model.state.image_gap_locked:
             with contextlib.suppress(ValueError):
-                self.model.autofocus()  # the pair has a new focal length: the focus is stale
+                self.model.autofocus(
+                    move_source=False
+                )  # the pair has a new focal length: the focus is stale
         self.request_update()
 
     def make_assembly(self, element_index: int) -> None:
@@ -648,11 +650,9 @@ class MainWindow(QMainWindow):
         except ValueError as error:
             self.statusBar().showMessage(str(error), STATUS_MESSAGE_MS)
             return
-        if focus_z == self.model.source_image_z():
-            self.statusBar().showMessage(
-                f"Image plane at the image of the source plane, z = {focus_z:.1f} mm",
-                STATUS_MESSAGE_MS,
-            )
+        message = self.gap_optimiser.describe_image_plane(focus_z)
+        if message:
+            self.statusBar().showMessage(message, STATUS_MESSAGE_MS)
         self.request_update()
 
     def open_bench_viewer(self) -> None:
@@ -832,7 +832,7 @@ class MainWindow(QMainWindow):
 
         previous_image_z = state.image_z
         try:
-            focus_z = self.model.autofocus()
+            focus_z = self.model.autofocus(move_source=False)
         except ValueError:
             return
         focus_is_in_view = (

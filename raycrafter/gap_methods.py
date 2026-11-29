@@ -175,9 +175,9 @@ class GapMethods:
         goal : str
             "collimate": the rays leaving the last lens (or the one given by
             ``measure_after_element_index``) are parallel (merit: their RMS angle, µrad); the
-            later lenses and the image plane move together, except that if the system's
-            output is collimated and the source plane stands in front of the first lens, the
-            image plane then goes to the image of the source plane. "focus": the smallest
+            later lenses and the image plane move together, except that after collimating the
+            system's output the image plane (and perhaps the source plane) goes where
+            ``autofocus`` puts it for a collimated output. "focus": the smallest
             RMS spot (µm) on the image plane, which stays where it is.
         apply : bool
             If False, only report the best gap; the bench is not changed.

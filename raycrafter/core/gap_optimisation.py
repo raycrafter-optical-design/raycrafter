@@ -234,8 +234,8 @@ def apply_optimisation(
     Returns
     -------
     float or None
-        Where the image plane was moved to (mm), if it went to the image of the source plane
-        (see ``_move_image_to_source_image``); otherwise None.
+        Where the image plane was moved to (mm), if collimating the output moved it (see
+        ``_place_planes_for_collimated_output``); otherwise None.
 
     Raises
     ------
@@ -254,15 +254,19 @@ def apply_optimisation(
             state.source_gap_locked = True
         else:
             gaps.set_gap_locked(state, result.element_index, True)
-    return _move_image_to_source_image(state, result)
+    return _place_planes_for_collimated_output(state, result)
 
 
-def _move_image_to_source_image(state: OpticalState, result: GapOptimisation) -> float | None:
-    """After collimating the system's output, put the image plane where the source plane is
-    imaged, if it is imaged anywhere (``focusing.source_image_z``), and return that z.
+def _place_planes_for_collimated_output(
+    state: OpticalState, result: GapOptimisation
+) -> float | None:
+    """After collimating the system's output, put the image plane (and perhaps the source
+    plane) where ``focusing`` says a collimated output has them; return the image's new z.
 
     Nothing moves (and None is returned) for another goal, a gap measured after an earlier
-    lens, a locked gap to the image plane, or an output that did not become collimated.
+    lens, a locked gap to the image plane, an output that did not become collimated, or a
+    source plane with no image where one is needed. Optimising the source gap itself never
+    moves the source plane.
     """
     if result.goal != COLLIMATE or state.image_gap_locked:
         return None
@@ -271,10 +275,13 @@ def _move_image_to_source_image(state: OpticalState, result: GapOptimisation) ->
         isinstance(element, PlacedLens) for element in state.elements[measured_after + 1 :]
     ):
         return None
-    image_z = focusing.source_image_z(state)
+    image_z = focusing.collimated_image_z(state)
     if image_z is None or not collimation.compute_collimation(state).is_collimated:
         return None
-    state.image_z = image_z
+    if focusing.has_one_beam_angle(state) and result.element_index != gaps.SOURCE_GAP_INDEX:
+        focusing.put_planes_for_collimated_output(state, image_z)
+    else:
+        state.image_z = image_z
     return image_z
 
 

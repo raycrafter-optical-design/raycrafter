@@ -785,9 +785,11 @@ class DesignTools(
         """Move the image plane to focus the selected field.
 
         It goes to the smallest RMS spot where the rays come together. With a collimated
-        output and the source plane in front of the first lens, it goes to the image of the
-        source plane (a 4f system's tube lens focal plane). Otherwise there is nowhere to
-        focus, which is an error, and the image plane is left where it is.
+        output: beams at one angle put it just behind the last element (and, if every beam is
+        collimated along the axis and the source gap unlocked, the source plane on the first
+        lens); beams at two or more angles put it at the image of the source plane, where
+        they cross (a 4f system's tube lens focal plane). Otherwise there is nowhere to
+        focus, which is an error, and nothing is moved.
         """
         if not self.model.state.lenses:
             raise ValueError("There are no lenses to focus")
@@ -808,9 +810,9 @@ class DesignTools(
         ``goal`` is "collimate" (the rays leaving the last lens, or the lens given by
         ``measure_after_element_index``, are parallel; merit is their RMS angle in µrad; later
         lenses and the image plane move together) or "focus" (the
-        smallest RMS spot on the image plane, which stays put; merit in µm). If collimating
-        the system's output and the source plane is in front of the first lens, the image
-        plane then goes to the image of the source plane. Real rays of the
+        smallest RMS spot on the image plane, which stays put; merit in µm). After collimating
+        the system's output the image plane goes where ``autofocus`` would put it for a
+        collimated output. Real rays of the
         selected field are used. ``element_index`` -1 means the gap from the source plane. The
         gap must be unlocked and not the gap to the image plane (use autofocus for that).
         Gaps that clip rays are never chosen. The result's ``optimisation`` gives the gap

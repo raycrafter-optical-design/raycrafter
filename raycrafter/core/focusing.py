@@ -1,20 +1,28 @@
-"""Where the image plane belongs: autofocus, "Lock focus" and the image of the source plane.
+"""Where the image plane belongs: autofocus, "Lock focus" and what a collimated output does.
 
 The image plane is moved only to somewhere that means something (#57):
 
 1. **A real focus.** Behind the last element, the selected field's rays come together: where
    their RMS radius is smallest, it is less than FOCUS_SHRINK of what it is as they leave
    that element. The image plane goes there.
-2. **The image of the source plane**, for a collimated output (below 1 mrad RMS, as in
-   ``collimation``), when the source plane stands in front of the first lens. In a 4f system
-   (a scan mirror at the front focal plane of a scan lens, then a tube lens) this is the
-   back focal plane of the tube lens, where the beams of every field angle cross.
-3. **Otherwise there is nowhere to put it** and it stays where it is. This is so for a beam
-   expander whose source plane is at its first lens, and for light that diverges.
+2. **A collimated output** (below 1 mrad RMS, as in ``collimation``) has no focus, and what
+   is done depends on how many angles the beams come in at:
+
+   - **One angle** (e.g. a laser beam expander): no plane behind the lenses is special, so
+     the image plane goes just behind the last element. With every beam also on the axis and
+     collimated, autofocus and "Collimate" put the source plane on the first lens too, which
+     changes none of those beams (not if the source gap is locked).
+   - **Two or more angles** (e.g. a scanned beam in a 4f system), and object points: the image
+     of the source plane, where the beams cross: the back focal plane of the tube lens when
+     the source plane is at the front focal plane of the scan lens.
+3. **Otherwise there is nowhere to put it** and it stays where it is. This is so for light that
+   diverges, and for a collimated output whose source plane has no real image.
 
 A collimated output may still have a focus far away (any residual convergence, e.g. from
 aberrations). It counts only within COLLIMATED_REACH_MM of the image plane, which covers a
 narrow beam brought to a focus by a long lens.
+
+"Lock focus" moves only the image plane (``focus_z``), never the source plane.
 
 It has no Qt code.
 """
@@ -27,13 +35,12 @@ from raycrafter.core import analysis, gaps
 from raycrafter.core.collimation import COLLIMATED_DIVERGENCE_URAD
 from raycrafter.core.focal_rays import best_focus_offset
 from raycrafter.core.optic_builder import build_optic
-from raycrafter.core.state import OpticalState
+from raycrafter.core.state import BeamField, OpticalState
 
 FOCUS_SHRINK = 0.5  # a focus narrows the light to less than this much of what leaves the lenses
 # With a collimated output, a focus further behind the image plane than this is not used.
 COLLIMATED_REACH_MM = 600.0
-# The source plane counts as standing in front of the first lens if it is further than this.
-SOURCE_IN_FRONT_MM = 0.01
+SAME_ANGLE_DEG = 1e-6  # beams closer in angle than this come in at one angle
 FURTHEST_IMAGE_MM = 10000.0  # a focus or image further along the axis than this is none
 
 
@@ -45,7 +52,7 @@ def focus_z(state: OpticalState) -> float:
     Raises
     ------
     ValueError
-        If there is no focus and no image of the source plane to go to, saying which.
+        If there is nowhere for it to go, saying why.
     """
     spot = analysis.trace_spot(state)
     if not spot.has_light:
@@ -61,24 +68,82 @@ def focus_z(state: OpticalState) -> float:
             "The light comes to no focus behind the last lens, so the image plane was left "
             "where it is"
         )
-    image_z = source_image_z(state)
+    image_z = collimated_image_z(state)
     if image_z is None:
         raise ValueError(
-            "The output is collimated, so there is no focus: the image plane was left where "
-            "it is. (With the source plane in front of the first lens, it goes to the image "
-            "of that plane.)"
+            "The output is collimated and the source plane has no real image behind the "
+            "lenses, so the image plane was left where it is"
         )
     return image_z
 
 
-def source_image_z(state: OpticalState) -> float | None:
-    """Where the lenses image the source plane (z in mm, paraxial), for a source plane that
-    stands in front of the first lens.
+def has_one_beam_angle(state: OpticalState) -> bool:
+    """True if the fields are beams that all come in at the same angle."""
+    if state.has_finite_object:
+        return False
+    angles = [light.angle_deg for light in state.fields if isinstance(light, BeamField)]
+    return max(angles) - min(angles) <= SAME_ANGLE_DEG
 
-    None if the source plane is at the first lens, or its image is not a real one behind the
-    last element (virtual, at infinity, or further than FURTHEST_IMAGE_MM).
+
+def behind_last_element_z(state: OpticalState) -> float:
+    """The nearest the image plane may be behind the last element (mm)."""
+    return state.last_back_z() + gaps.MIN_IMAGE_GAP_MM
+
+
+def collimated_image_z(state: OpticalState) -> float | None:
+    """Where the image plane goes for a collimated output: just behind the last element for
+    beams at one angle, else the image of the source plane (None if it has no real one)."""
+    if has_one_beam_angle(state):
+        return behind_last_element_z(state)
+    return source_image_z(state)
+
+
+def source_may_go_to_first_lens(state: OpticalState) -> bool:
+    """True if putting the source plane on the first lens would change no beam: the source gap
+    is unlocked and every field is a collimated beam along the axis."""
+    if state.source_gap_locked or state.has_finite_object or not state.lenses:
+        return False
+    return all(
+        light.angle_deg == 0.0 and light.offset_mm == 0.0 and light.vergence_dioptres == 0.0
+        for light in state.fields
+        if isinstance(light, BeamField)
+    )
+
+
+def put_planes_for_collimated_output(state: OpticalState, image_z: float) -> None:
+    """Put the image plane at ``image_z`` (from ``collimated_image_z``) and, where that
+    changes no beam, the source plane on the first lens."""
+    state.image_z = image_z
+    if source_may_go_to_first_lens(state):
+        state.source_z = state.first_lens_z()
+
+
+def autofocus(state: OpticalState) -> float:
+    """Move the image plane to ``focus_z`` and return that z.
+
+    Where that is just behind the last element, for a collimated output, the source plane goes
+    to the first lens too (``source_may_go_to_first_lens``).
+
+    Raises
+    ------
+    ValueError
+        As ``focus_z``; nothing is moved then.
     """
-    if not state.lenses or state.first_lens_z() - state.source_z <= SOURCE_IN_FRONT_MM:
+    image_z = focus_z(state)
+    if has_one_beam_angle(state) and image_z == behind_last_element_z(state):
+        put_planes_for_collimated_output(state, image_z)
+    else:
+        state.image_z = image_z
+    return image_z
+
+
+def source_image_z(state: OpticalState) -> float | None:
+    """Where the lenses image the source plane (z in mm, paraxial).
+
+    None if that image is not a real one behind the last element (virtual, at infinity, or
+    further than FURTHEST_IMAGE_MM).
+    """
+    if not state.lenses:
         return None
     optic = build_optic(state)
     last_surface = optic.surfaces.num_surfaces - 2  # the one before the image surface
@@ -94,7 +159,7 @@ def source_image_z(state: OpticalState) -> float | None:
         return None
     last_surface_z = state.surface_sequence()[-1].back_z
     image_z = float(last_surface_z - height / slope)
-    if not state.last_back_z() + gaps.MIN_IMAGE_GAP_MM <= image_z <= FURTHEST_IMAGE_MM:
+    if not behind_last_element_z(state) <= image_z <= FURTHEST_IMAGE_MM:
         return None
     return image_z
 

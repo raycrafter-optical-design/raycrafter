@@ -101,6 +101,7 @@ def galilean_beam_expander() -> OpticalState:
         rays_per_field=7,
     )
     _collimate_and_lock(state, 0)
+    state.image_z = state.last_back_z() + 200.0  # far enough on to see the output beam
     return state
 
 

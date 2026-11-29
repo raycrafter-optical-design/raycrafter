@@ -561,8 +561,10 @@ class OpticalModel:
 
     # ---------------------------------------------------------------- optics
 
-    def autofocus(self) -> float:
-        """Move the image plane to focus, and return its z (see ``focusing.focus_z``).
+    def autofocus(self, move_source: bool = True) -> float:
+        """Move the image plane to focus, and return its z (``focusing.autofocus``). With
+        ``move_source`` False, as for "Lock focus", only the image plane moves
+        (``focusing.focus_z``).
 
         Raises
         ------
@@ -570,6 +572,8 @@ class OpticalModel:
             If the gap to the image plane is locked, or there is nowhere to focus.
         """
         placement.refuse_if_image_gap_locked(self.state, "focus")
+        if move_source:
+            return focusing.autofocus(self.state)
         self.state.image_z = focusing.focus_z(self.state)
         return self.state.image_z
 

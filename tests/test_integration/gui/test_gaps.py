@@ -296,20 +296,25 @@ def two_paraxial_lenses(window: MainWindow) -> None:
         window.model.insert_element(window.model.make_paraxial_lens(focal_length_mm, front_z))
 
 
-def test_autofocus_and_lock_focus_leave_a_beam_expander_alone(application):
+def test_lock_focus_moves_only_the_image_plane_of_a_beam_expander(application):
     window = MainWindow()
     window.show()
     two_paraxial_lenses(window)  # 250 mm apart: collimated light leaves them
+    window.model.set_source_gap_locked(False)
+    window.model.set_source_z(80.0)
     window.show_replaced_design()
     application.processEvents()
-    image_z = window.model.state.image_z
 
-    window.run_autofocus()
-    assert "collimated" in window.statusBar().currentMessage()
     window.lock_focus_button.setChecked(True)
     application.processEvents()
-    assert window.model.state.image_z == image_z
+    assert window.model.state.image_z == pytest.approx(351.0)
+    assert window.model.state.source_z == 80.0
     assert "EFL" not in window.status_label.text()
+
+    window.lock_focus_button.setChecked(False)
+    window.run_autofocus()
+    assert window.model.state.source_z == pytest.approx(100.0)
+    assert "just behind the last element" in window.statusBar().currentMessage()
     window.close()
 
 
@@ -319,6 +324,7 @@ def test_autofocus_on_a_4f_system_says_where_the_image_plane_went(application):
     two_paraxial_lenses(window)
     window.model.set_source_gap_locked(False)
     window.model.set_source_z(50.0)  # the front focal plane of the first lens
+    window.model.add_field().angle_deg = 2.0  # a second angle: the beams cross somewhere
     window.show_replaced_design()
     application.processEvents()
 

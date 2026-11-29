@@ -655,9 +655,11 @@ class Bench(
     def autofocus(self) -> float:
         """Move the image plane to focus the selected field.
 
-        It goes where the rays come together (their smallest RMS spot). If the output is
-        collimated and the source plane stands in front of the first lens, it goes to the
-        image of the source plane instead (in a 4f system, the tube lens's back focal
+        It goes where the rays come together (their smallest RMS spot). A collimated output
+        has no focus. Then, with beams at one angle, it goes just behind the last element,
+        and the source plane to the first lens if its gap is unlocked and every beam is
+        collimated along the axis. With beams at two or more angles it goes to the image of
+        the source plane, where they cross (in a 4f system, the tube lens's back focal
         plane).
 
         Returns
@@ -669,8 +671,8 @@ class Bench(
         ------
         ValueError
             If the gap to the image plane is locked (see ``lock_gap``), or there is
-            nowhere to focus: the light diverges, or is collimated with the source plane at
-            the first lens. The image plane is then left where it is.
+            nowhere to focus: the light diverges, or the beams of a collimated output cross
+            nowhere behind the lenses. Nothing is moved then.
 
         Example
         -------

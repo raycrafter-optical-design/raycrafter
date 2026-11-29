@@ -64,17 +64,76 @@ def test_a_collimated_output_images_the_source_plane(source_in_front_mm):
     assert bench.autofocus() == pytest.approx(expected_z, abs=0.01)
 
 
-def test_a_beam_expander_with_the_source_at_its_first_lens_keeps_the_image_plane():
-    bench = four_f(source_in_front_mm=0.0)
-    image_before = bench.image_z_mm
-    result = bench.optimise_gap(0, "collimate")
+def beam_expander(source_in_front_mm: float = 0.0) -> Bench:
+    """One beam along the axis into lenses of 50 and 200 mm, not yet collimated."""
+    bench = four_f(source_in_front_mm)
+    bench.remove_fields([1, 2])
+    return bench
 
-    # The image plane moved with the lens behind the gap, as for any typed gap, no further.
-    moved_mm = result.gap_after_mm - result.gap_before_mm
-    assert bench.image_z_mm == pytest.approx(image_before + moved_mm)
-    with pytest.raises(ValueError, match="collimated"):
-        bench.autofocus()
-    assert bench.image_z_mm == pytest.approx(image_before + moved_mm)
+
+def last_element_z(bench: Bench) -> float:
+    return bench.elements[-1].back_z_mm
+
+
+@pytest.mark.parametrize("source_in_front_mm", [0.0, 11.4, 50.0])
+def test_collimating_one_beam_angle_puts_the_planes_on_the_lenses(source_in_front_mm):
+    """With the source plane 11.4 mm in front, the image once went 800 mm behind the lenses."""
+    bench = beam_expander(source_in_front_mm)
+    bench.lock_source_gap(False)
+    bench.optimise_gap(0, "collimate")
+
+    assert bench.image_z_mm == pytest.approx(last_element_z(bench) + 1.0)
+    assert bench.source_z_mm == pytest.approx(bench.elements[0].front_z_mm)
+
+
+def test_autofocus_brings_back_an_image_plane_left_far_from_a_beam_expander():
+    bench = beam_expander(11.4)
+    bench.optimise_gap(0, "collimate")
+    bench.set_source_z(bench.elements[0].front_z_mm - 11.4)
+    bench.set_image_z(1700.0)
+
+    assert bench.autofocus() == pytest.approx(last_element_z(bench) + 1.0)
+    assert bench.source_z_mm == pytest.approx(bench.elements[0].front_z_mm)
+
+
+@pytest.mark.parametrize(
+    "change", [{"angle_deg": 1.0}, {"offset_mm": 1.0}, {"vergence_dioptres": 0.1}]
+)
+def test_the_source_plane_stays_put_if_moving_it_would_change_the_beam(change):
+    bench = beam_expander(11.4)
+    bench.set_field(0, **change)
+    source_z = bench.source_z_mm
+    bench.optimise_gap(0, "collimate")
+
+    assert bench.source_z_mm == source_z
+    assert bench.image_z_mm == pytest.approx(last_element_z(bench) + 1.0)
+
+
+def test_a_locked_source_gap_is_left_alone():
+    bench = beam_expander(11.4)
+    bench.lock_source_gap(True)
+    bench.optimise_gap(0, "collimate")
+
+    assert bench.source_gap_mm == pytest.approx(11.4)
+
+
+def test_beams_at_one_angle_with_different_offsets_count_as_one_angle():
+    bench = beam_expander(11.4)
+    bench.add_field(offset_mm=2.0)
+    bench.optimise_gap(0, "collimate")
+
+    assert bench.image_z_mm == pytest.approx(last_element_z(bench) + 1.0)
+
+
+def test_with_several_angles_and_the_source_on_the_first_lens_the_image_is_where_they_cross():
+    bench = four_f(source_in_front_mm=0.0)
+    bench.optimise_gap(0, "collimate")
+
+    behind_tube_mm = TUBE_F_MM + (TUBE_F_MM / SCAN_F_MM) ** 2 * SCAN_F_MM
+    assert bench.image_z_mm == pytest.approx(
+        bench.elements[1].front_z_mm + behind_tube_mm, abs=0.01
+    )
+    assert bench.source_z_mm == pytest.approx(SCAN_LENS_Z_MM)
 
 
 def test_a_locked_image_gap_moves_with_the_lens_when_collimating():
@@ -159,7 +218,8 @@ def test_an_afocal_system_has_infinite_focal_lengths(rounded_telescope):
 def test_an_afocal_system_has_no_focal_points(rounded_telescope):
     state = rounded_telescope.state()
 
-    assert focusing.source_image_z(state) is None
+    # The source plane, on the first lens, is still imaged: at the exit pupil.
+    assert focusing.source_image_z(state) == pytest.approx(463.0)
     assert any("afocal" in note for note in compute_annotations(state).notes)
     state.elements[0].assembly_id = state.elements[1].assembly_id = 1
     state.assembly_names[1] = "Telescope"

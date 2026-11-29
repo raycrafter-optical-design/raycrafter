@@ -42,9 +42,11 @@ Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane
 - `c.replacement`: replace a lens/run in place, anchored on rear PP.
 - `c.gap_optimisation`: `optimise_gap` (collimate / focus) on a copy; `apply_optimisation`;
   `suggest_flip`. Slow path only.
-- `c.focusing`: where the IP belongs: `focus_z` (autofocus and "Lock focus": a real focus,
-  else the image of the SP for a collimated output, else refused), `source_image_z`.
-  `gap_optimisation.apply_optimisation` sends the IP to it after collimating the system (#57).
+- `c.focusing`: where the IP belongs. `focus_z` (the IP only, as "Lock focus" uses): a real
+  focus; else for a collimated output `collimated_image_z` (one beam angle: just behind the
+  last element; else `source_image_z`); else refused. `autofocus` also puts SP on the first
+  lens where `source_may_go_to_first_lens`. `gap_optimisation.apply_optimisation` does the same
+  after collimating the system (#57).
 - `c.history`: `UndoHistory` of whole-OS deep copies; `same_design` ignores selected fld.
 - `c.named_designs`: `NamedDesign` (name, note, bench copy); add/update/edit/remove, choosing one
   (`design_for_bench`), `matching_design`. Held by OM beside the bench (`OM.named_designs`), not
@@ -222,3 +224,10 @@ keeping, renaming and forgetting are not. A named design has no import record. R
 designs over sending snapshots to the browser or comparing saved files.
 W: outside OS, undo snapshots stay small and undo never changes the list. Matching by content
 keeps the current design right after undo. Lessons (#92) reuse the idea for their steps.
+
+### 261129 A collimated output: the number of beam angles decides (#57)
+D: one angle: IP just behind the last element; on autofocus and "Collimate", SP also goes to the
+first lens if every beam is collimated on the axis and the source gap unlocked ("Lock focus"
+never moves SP). Two or more angles (and object points): IP at the image of SP, wherever SP is.
+W: Rob's choice. Going by where SP stood sent an expander's IP ~1.3 m away (SP 11 mm in front).
+Forcing 1 f behind the last lens rejected: beams cross there only in a true 4f.

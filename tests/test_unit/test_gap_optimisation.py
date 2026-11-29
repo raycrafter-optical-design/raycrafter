@@ -68,13 +68,12 @@ def test_optimising_does_not_change_the_bench(catalog):
     assert model.state == state_before
 
 
-def test_collimating_moves_the_image_plane_with_the_lenses(catalog):
+def test_collimating_one_beam_puts_the_image_plane_just_behind_the_last_lens(catalog):
     model = make_bench(catalog, [(100.0, 100.0), (50.0, 180.0)])
-    image_gap_mm = model.air_gaps()[1].width_mm
     model.apply_gap_optimisation(model.optimise_gap(0, COLLIMATE), lock=True)
     assert model.air_gaps()[0].width_mm == pytest.approx(150.0, abs=1e-3)
     assert model.air_gaps()[0].locked
-    assert model.air_gaps()[1].width_mm == pytest.approx(image_gap_mm)
+    assert model.air_gaps()[1].width_mm == pytest.approx(1.0)
 
 
 def test_focusing_keeps_the_image_plane_where_it_is(catalog):

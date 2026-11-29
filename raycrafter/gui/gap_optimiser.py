@@ -21,7 +21,7 @@ from typing import TYPE_CHECKING
 from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import QApplication, QCheckBox, QMenu, QMessageBox
 
-from raycrafter.core import gap_optimisation
+from raycrafter.core import focusing, gap_optimisation
 from raycrafter.core.gap_optimisation import (
     COLLIMATE,
     FOCUS,
@@ -135,8 +135,18 @@ class GapOptimiser:
         self.window.request_update()
         message = f"Gap set to {gap_mm:.3f} mm"
         if image_z is not None:
-            message += f"; image plane at the image of the source plane, z = {image_z:.1f} mm"
+            message += f"; {self.describe_image_plane(image_z)}"
         self.window.statusBar().showMessage(message, STATUS_MESSAGE_MS)
+
+    def describe_image_plane(self, image_z: float) -> str:
+        """Where a collimated output has put the image plane, for the status bar; "" if the
+        image plane is at an ordinary focus."""
+        state = self.window.model.state
+        if focusing.has_one_beam_angle(state) and image_z == focusing.behind_last_element_z(state):
+            return "Collimated, one beam angle: image plane just behind the last element"
+        if image_z == self.window.model.source_image_z():
+            return f"image plane at the image of the source plane, z = {image_z:.1f} mm"
+        return ""
 
     def ask_to_apply(self, result: GapOptimisation) -> Choice | None:
         """Show the result and ask what to do; None if the user cancels."""
