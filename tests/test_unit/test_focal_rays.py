@@ -11,6 +11,7 @@ import numpy as np
 import pytest
 
 from raycrafter import Bench
+from raycrafter.core import focal_rays
 from raycrafter.core.focal_rays import FAN_RAYS, compute_focal_rays, focus_groups
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.plot_geometry import focus_entry_labels, ray_line_segments
@@ -65,6 +66,23 @@ def test_the_view_covers_the_image_plane_and_every_focus_and_the_rays_are_straig
     assert at_image[[0, -1]] == pytest.approx(edges * 1000.0, abs=1e-6)
     z, y = ray_line_segments(result.z_range_mm, middle)
     assert z.size == y.size == 3 * FAN_RAYS and np.isnan(y[2])
+
+
+def test_the_view_is_half_as_long_again_as_the_foci_need(monkeypatch):
+    model = lens_with_colours("LB1471")
+    wide = compute_focal_rays(model.state).z_range_mm
+    monkeypatch.setattr(focal_rays, "VIEW_WIDENING", 1.0)
+    narrow = compute_focal_rays(model.state).z_range_mm
+    assert wide[1] - wide[0] == pytest.approx(1.5 * (narrow[1] - narrow[0]))
+    assert sum(wide) == pytest.approx(sum(narrow))  # about the same middle
+
+
+def test_the_view_never_reaches_back_past_the_last_lens():
+    model = OpticalModel(add_default_lens=False)
+    model.insert_element(model.make_paraxial_lens(2.0, 50.0, 5.0))
+    model.state.fields = [BeamField(diameter_mm=0.02)]  # a very deep focus, 2 mm behind
+    model.state.image_z = 52.0
+    assert compute_focal_rays(model.state).z_range_mm[0] == pytest.approx(-2.0)
 
 
 def test_lateral_colour_shows_as_a_height_difference():

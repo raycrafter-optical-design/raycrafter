@@ -31,6 +31,9 @@ FAN_RAYS = 15  # across the beam, for each wavelength; odd, so one is the centra
 DEPTHS_OF_FOCUS_SHOWN = 3.0  # the view reaches this many depths of focus beyond the foci
 SMALLEST_MARGIN_MM = 0.01
 LARGEST_MARGIN_MM = 100.0
+# The view is this much longer than the image plane, the foci and that margin need, half the
+# extra at each end, to show how the rays arrive and leave.
+VIEW_WIDENING = 1.5
 FURTHEST_FOCUS_MM = 2000.0  # a focus further than this from the image plane is none
 COLLIMATED_NA = 1e-4  # a cone narrower than this has no focus worth showing
 
@@ -130,8 +133,11 @@ def compute_focal_rays(state: OpticalState, field_index: int | None = None) -> F
         return _nothing(field_index, "No real focus: it is virtual, or the output is collimated")
 
     margin = np.clip(DEPTHS_OF_FOCUS_SHOWN * max(depths), SMALLEST_MARGIN_MM, LARGEST_MARGIN_MM)
-    start = max(min(0.0, *real_foci) - margin, state.last_back_z() - state.image_z)
+    start = min(0.0, *real_foci) - margin
     end = max(0.0, *real_foci) + margin
+    extra = 0.5 * (VIEW_WIDENING - 1.0) * (end - start)
+    start = max(start - extra, state.last_back_z() - state.image_z)
+    end += extra
     centre_mm = _chief_height_mm(state, wavelengths, y, through, pupil_x.size)
 
     result = []
