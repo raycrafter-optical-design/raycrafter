@@ -5,6 +5,8 @@ from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
 import pytest
+from PyQt6.QtCore import Qt
+from PyQt6.QtTest import QTest
 
 from raycrafter.gui import design_bar
 from raycrafter.gui.main_window import MainWindow
@@ -113,3 +115,23 @@ def test_compare_builds_a_page_and_opens_it(window, monkeypatch, application):
     page = Path(unquote(urlsplit(opened[0]).path)).read_text(encoding="utf-8")
     assert "<h2>One</h2>" in page and "<h2>One (edited)</h2>" in page
     assert window.design_bar.compare_button.isEnabled()
+
+
+def test_option_arrows_step_through_the_designs_not_the_tabs(window, monkeypatch, application):
+    for name in ("A", "B", "C"):
+        window.model.state.fields[0].angle_deg = {"A": 0.0, "B": 1.0, "C": 2.0}[name]
+        keep(window, monkeypatch, name)
+    tab_bar = window.spot_tabs.tabBar()
+    tab_bar.setFocus()
+    application.processEvents()
+    tab_before = window.spot_tabs.currentIndex()
+    QTest.keyClick(tab_bar, Qt.Key.Key_Right, Qt.KeyboardModifier.AltModifier)
+    assert window.model.current_design() == "A"  # round from the last
+    QTest.keyClick(tab_bar, Qt.Key.Key_Left, Qt.KeyboardModifier.AltModifier)
+    assert window.model.current_design() == "C"
+    assert window.spot_tabs.currentIndex() == tab_before
+
+
+def test_with_no_designs_the_shortcut_says_so(window):
+    window.design_bar.choose_neighbour(1)
+    assert "no designs" in window.statusBar().currentMessage()

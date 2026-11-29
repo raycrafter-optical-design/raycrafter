@@ -9,8 +9,10 @@ came from is shown, with " (edited)" once the bench has changed since. Beside it
 - **⋯** renames the current design, changes its note, or forgets it (the bench stays);
 - **Compare** opens a page in the web browser with every design side by side.
 
-Choosing a design while the bench has changes asks whether to keep them first. Choosing is
-an undo step, so discarded changes can still be brought back.
+Option (Alt) with the left or right arrow key chooses the previous or next design (the
+shortcuts are made by the main window). Choosing a design while the bench has changes asks
+whether to keep them first. Choosing is an undo step, so discarded changes can still be
+brought back.
 """
 
 from __future__ import annotations
@@ -23,6 +25,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from PyQt6.QtCore import pyqtSignal
+from PyQt6.QtGui import QKeySequence
 from PyQt6.QtWidgets import (
     QDialog,
     QDialogButtonBox,
@@ -91,7 +94,10 @@ class DesignBar(QWidget):
             CurrentFirstComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon
         )
         self.design_box.setFixedWidth(DESIGN_BOX_WIDTH_PX)
-        self.design_box.setToolTip("Choose a design kept with this project")
+        keys = QKeySequence("Alt+Left, Alt+Right").toString(QKeySequence.SequenceFormat.NativeText)
+        self.design_box.setToolTip(
+            f"Choose a design kept with this project ({keys} steps through them)"
+        )
         self.design_box.activated.connect(self._on_design_activated)
 
         def button(text: str, tooltip: str, action) -> QToolButton:
@@ -272,6 +278,21 @@ class DesignBar(QWidget):
         model.choose_named_design(name)
         self.window.show_new_design()  # redraws, and makes the choice an undo step
         self._changed()
+
+    def choose_neighbour(self, step: int) -> None:
+        """Choose the design ``step`` places after the current one (before, if negative),
+        going round from the last to the first; the first design if none is current."""
+        names = [design.name for design in self.model.named_designs]
+        if not names:
+            self._say("There are no designs to switch between: keep one with +")
+            return
+        current = self.model.current_design()
+        if current is None:
+            target = names[0]
+        else:
+            target = names[(names.index(current) + step) % len(names)]
+        self.choose(target)
+        self._say(f"Design: {target}")
 
     def compare(self) -> None:
         """Build a page of every design side by side, then open it in the web browser.

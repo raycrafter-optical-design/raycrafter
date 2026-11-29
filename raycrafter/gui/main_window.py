@@ -140,6 +140,7 @@ EDIT_MENU_TITLE = "Edit\u200b" if sys.platform == "darwin" else "Edit"
 SLOW_PLOT_DELAY_MS = 120  # the slower plots wait this long after the last change
 STALE_PLOT_OPACITY = 0.4  # the slower plots are this faded while a drag makes them out of date
 STATUS_MESSAGE_MS = 5000
+PREVIOUS_DESIGN_KEY, NEXT_DESIGN_KEY = "Alt+Left", "Alt+Right"  # Option on a Mac
 STATUS_EDGE_GAP_PX = 5  # room between the status text and the window's edge
 
 
@@ -391,6 +392,14 @@ class MainWindow(QMainWindow):
                 activated=self.delete_under_pointer,
             )
         QShortcut(QKeySequence("Escape"), self, activated=self.tools.escape)
+        # Option (Alt) with the arrow keys steps through the named designs. Without these, a
+        # tab bar holding the keyboard focus took the keys to switch its plots.
+        for key, step in ((PREVIOUS_DESIGN_KEY, -1), (NEXT_DESIGN_KEY, 1)):
+            QShortcut(
+                QKeySequence(key),
+                self,
+                activated=lambda step=step: self.design_bar.choose_neighbour(step),
+            )
 
         self.side_view.detector_menu_requested.connect(self.show_detector_menu)
 
