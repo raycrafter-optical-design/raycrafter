@@ -35,7 +35,7 @@ def test_every_example_opens_as_a_saved_design(name):
 
 @pytest.mark.parametrize(
     "build, output_diameter_mm",
-    [(examples.galilean_beam_expander, 7.5), (examples.spatial_filter_expander, 12.5)],
+    [(examples.galilean_beam_expander, 10.0), (examples.spatial_filter_expander, 12.5)],
 )
 def test_the_beam_expanders_give_a_wider_collimated_beam(build, output_diameter_mm):
     state = build()
@@ -66,6 +66,18 @@ def test_the_telescope_is_collimated_and_magnifies_ten_times():
     assert tilted[1] == pytest.approx(17.0 * 10.0 * np.tan(np.radians(2.0)), rel=0.15)
     assert rays_through(state, 0) == analysis.trace_fast(state).spots[0].x.size
     assert [light.colour for light in state.fields] == ["#d62728", "#1c62d6"]
+
+
+def test_the_keplerian_telescope_matches_the_galilean_one_upside_down():
+    state = examples.keplerian_telescope()
+    result = compute_collimation(replace(state, elements=state.elements[:2]))  # without the eye
+    assert result.divergence_urad < 500.0
+    assert result.angular_magnification == pytest.approx(-10.0, rel=0.02)
+    tilted = analysis.trace_fast(state).chief_ray_image_points[1]
+    assert tilted[1] == pytest.approx(-17.0 * 10.0 * np.tan(np.radians(2.0)), rel=0.15)
+    galilean = examples.galilean_telescope()
+    assert state.fields == galilean.fields
+    assert state.elements[0].part_number == galilean.elements[0].part_number
 
 
 def test_the_scanned_beams_cross_at_the_back_aperture():

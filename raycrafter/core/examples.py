@@ -85,15 +85,15 @@ def basic_microscope(
 
 
 def galilean_beam_expander() -> OpticalState:
-    """A 3x Galilean beam expander for a 2.5 mm HeNe beam.
+    """A 4x Galilean beam expander for a 2.5 mm HeNe beam.
 
-    A plano-concave lens of -50 mm (LC1715) and a plano-convex lens of 150 mm (LA1433), both
+    A plano-concave lens of -50 mm (LC1715) and a plano-convex lens of 200 mm (LA1708), both
     1 inch, with their curved faces outwards, which keeps spherical aberration small. The gap
     between them is the one that collimates the output, and is locked.
     """
     negative = _catalogue_lens("LC1715")  # as catalogued, its curved face is towards the laser
-    positive = _catalogue_lens("LA1433", flipped=True)
-    positive.z = negative.back_z + 100.0  # the thin-lens separation, refined below
+    positive = _catalogue_lens("LA1708", flipped=True)
+    positive.z = negative.back_z + 150.0  # the thin-lens separation, refined below
     state = OpticalState(
         elements=[negative, positive],
         source_z=negative.z,  # the beam is defined at the first lens
@@ -134,6 +134,36 @@ def galilean_telescope() -> OpticalState:
     )
     _collimate_and_lock(state, 0, measure_after_element_index=1)  # between eyepiece and eye
     gaps.set_gap_locked(state, 1, True)  # the eye stays at the eyepiece
+    gaps.set_gap_locked(state, 2, True)  # and the retina in the eye
+    return state
+
+
+def keplerian_telescope() -> OpticalState:
+    """A 10x Keplerian telescope looked through by an eye, to compare with the Galilean one.
+
+    The same objective, eye and beams as ``galilean_telescope``, with a positive eyepiece: a
+    1 inch achromat of 30 mm (AC254-030-A). The eye stands at the exit pupil, the image of
+    the objective, and the image plane is its retina. The eyepiece cuts off part of the
+    tilted beam.
+    """
+    eye_focal_length_mm = 17.0
+    state = galilean_telescope()
+    objective = state.elements[0]
+    eyepiece = _catalogue_lens("AC254-030-A")  # curved face to the objective: less aberration
+    eyepiece.z = objective.back_z + 320.0
+    objective.locked_to_next = False
+    state.elements = [objective, eyepiece]
+    state.image_gap_locked = False
+    state.image_z = eyepiece.back_z + 100.0
+    _collimate_and_lock(state, 0)
+
+    exit_pupil = compute_annotations(state).plane("exit_pupil")
+    assert exit_pupil is not None  # a positive eyepiece images the objective behind itself
+    eye = make_paraxial_lens(eye_focal_length_mm, diameter_mm=40.0)
+    eye.z = exit_pupil.z_mm
+    state.elements.append(eye)
+    state.image_z = eye.z + eye_focal_length_mm
+    gaps.set_gap_locked(state, 1, True)  # the eye stays at the exit pupil
     gaps.set_gap_locked(state, 2, True)  # and the retina in the eye
     return state
 
@@ -243,6 +273,7 @@ def _collimate_and_lock(
 EXAMPLES: dict[str, Callable[[], OpticalState]] = {
     "Galilean beam expander": galilean_beam_expander,
     "Galilean telescope": galilean_telescope,
+    "Keplerian telescope": keplerian_telescope,
     "4f scan system": scan_relay,
     "Spatial filter beam expander": spatial_filter_expander,
     "Basic microscope": basic_microscope,

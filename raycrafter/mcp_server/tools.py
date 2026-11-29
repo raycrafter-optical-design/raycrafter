@@ -848,8 +848,8 @@ class DesignTools(
         """Start again with an empty bench (no lenses, one default field), or an example.
 
         ``example`` names a design to start from instead: "Galilean beam expander",
-        "Galilean telescope", "4f scan system", "Spatial filter beam expander" or "Basic
-        microscope" (two paraxial lenses, imaging a finite object). See
+        "Galilean telescope", "Keplerian telescope", "4f scan system", "Spatial filter
+        beam expander" or "Basic microscope" (two paraxial lenses, imaging a finite object). See
         ``raycrafter.core.examples``.
         """
         self._check_nothing_to_lose(discard_unsaved)
