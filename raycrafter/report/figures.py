@@ -530,9 +530,7 @@ def draw_rms_vs_field(result: RmsVsFieldResult) -> Figure:
         axes.set_title(result.unavailable_reason, fontsize=10, color=palette.TEXT)
         return figure
 
-    colours = [palette.wavelength_colour(wavelength) for wavelength in result.wavelengths_nm]
-    if len(set(colours)) < len(colours):  # e.g. two infrared lines, both drawn deep red
-        colours = [palette.field_colour(number) for number in range(len(colours))]
+    colours = palette.curve_colours(result.wavelengths_nm)
     rms_um = result.rms_radius * 1000.0
     airy_um = result.airy_radius * 1000.0
     for row, (wavelength, colour) in enumerate(zip(result.wavelengths_nm, colours)):

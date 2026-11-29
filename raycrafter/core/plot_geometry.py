@@ -264,16 +264,17 @@ def field_of_view_text(result: FootprintResult) -> str:
     return f"x {x}, y {y} mm over {angles}"
 
 
-def back_aperture_text(result: BackApertureResult) -> str:
+def back_aperture_text(result: BackApertureResult, with_name: bool = True) -> str:
     """The plane looked at and how far the beam moves on it, e.g. "Paraxial f=+16 mm: beam
     centre moves up to 0.12 mm over ±5 deg", or why there is nothing to say."""
     if result.unavailable_reason:
         return result.unavailable_reason
+    name = f"{result.element_name}: " if with_name else ""
     angles = f"±{result.angles_deg[-1]:.4g} deg"
     if not np.isfinite(result.max_walk_mm):
-        return f"{result.element_name}: the beam is lost within {angles}"
+        return f"{name}the beam is lost within {angles}"
     walk = round(result.max_walk_mm, 3) + 0.0
-    return f"{result.element_name}: beam centre moves up to {walk:g} mm over {angles}"
+    return f"{name}beam centre moves up to {walk:g} mm over {angles}"
 
 
 def back_aperture_view_half_width_mm(result: BackApertureResult) -> float:

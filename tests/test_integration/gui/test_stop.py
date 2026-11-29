@@ -40,7 +40,7 @@ def tick_fill(window: MainWindow, fill: bool = True) -> None:
 
 
 def test_the_menu_makes_an_element_the_stop_and_tags_it(window):
-    tag = window.side_view.stop_marker.tag
+    tag = window.side_view.role_markers.stop_tag
     assert not tag.isVisible()
     choose_stop(window, 1)
     assert stop_index(window.model.state) == 1
@@ -60,9 +60,9 @@ def test_hovering_the_stop_names_it_in_place_of_its_tag(window):
     side_view = window.side_view
     side_view.on_hover(scene_point_on_axis(side_view, 150.0))
     assert side_view.name_tag.toPlainText().endswith("· stop")
-    assert not side_view.stop_marker.tag.isVisible()
+    assert not side_view.role_markers.stop_tag.isVisible()
     side_view.set_hovered_element(None)
-    assert side_view.stop_marker.tag.isVisible()
+    assert side_view.role_markers.stop_tag.isVisible()
 
 
 def test_filling_the_stop_greys_the_sliders_it_sets_and_shows_their_values(window):

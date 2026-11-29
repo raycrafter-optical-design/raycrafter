@@ -21,6 +21,7 @@ APERTURE_OPEN_HOVER = "#6c757d"
 RAY = "#e8a317"  # amber: the rays in the app icon
 IMAGE = "#2f9e44"  # green: the image plane and "current image plane" markers
 STOP = "#862e9c"  # plum: the tag marking the aperture stop
+BACK_APERTURE = "#5c4033"  # brown: the tag marking the back aperture
 KEY_PLANE = "#d9480f"  # burnt orange: focal points, foci and what is snapped to them
 DETECTOR = "#0b7285"  # dark teal: the detector's active area
 DETECTOR_HOVER = "#063f4a"
@@ -109,6 +110,15 @@ _SPECTRUM_STOPS = [
     (645.0, (1.0, 0.0, 0.0)),  # red
     (780.0, (0.5, 0.0, 0.0)),  # deep red, used for the near infrared too
 ]
+
+
+def curve_colours(wavelengths_nm: list[float]) -> list[str]:
+    """A colour for each of several wavelengths' curves: that of the wavelength, unless two
+    would look alike (e.g. two infrared lines, both deep red); then the field colours."""
+    colours = [wavelength_colour(wavelength) for wavelength in wavelengths_nm]
+    if len(set(colours)) < len(colours):
+        return [field_colour(number) for number in range(len(colours))]
+    return colours
 
 
 def wavelength_colour(wavelength_nm: float) -> str:

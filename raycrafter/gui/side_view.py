@@ -70,8 +70,8 @@ from raycrafter.gui.lens_shapes import (
 )
 from raycrafter.gui.plane_guide import PlaneGuide
 from raycrafter.gui.ray_curves import style_ray_curves
+from raycrafter.gui.role_markers import RoleMarkers
 from raycrafter.gui.side_readouts import SquareGrid, TimingReadout
-from raycrafter.gui.stop_marker import StopMarker
 from raycrafter.gui.style import PLOT_BOTTOM_GAP_PX, join_with_gaps, scaled_font, style_plot
 from raycrafter.gui.tag_labels import TAG_TRIM_PX, PlaneLabel, TagLabel
 
@@ -195,7 +195,7 @@ class SideView(pg.PlotWidget):
         self.ray_curves: list[pg.PlotCurveItem] = []  # one per field, made in update_view
         self.gap_dimensions = GapDimensions(side)
         self.detector = SideDetector(self)
-        self.stop_marker: StopMarker | None = None  # made once the name tag exists
+        self.role_markers: RoleMarkers | None = None  # made once the name tag exists
         self.guide: PlaneGuide | None = None  # likewise
 
         self.image_line = pg.InfiniteLine(
@@ -231,7 +231,7 @@ class SideView(pg.PlotWidget):
         # children to the data area, which cut the corners off the tag when a tall lens reached
         # near the top edge. Its position is therefore in plot-item pixels (see place_name_tag).
         self.name_tag.setParentItem(side)
-        self.stop_marker = StopMarker(self)
+        self.role_markers = RoleMarkers(self)
         self.guide = PlaneGuide(self)
 
     @staticmethod
@@ -394,8 +394,8 @@ class SideView(pg.PlotWidget):
         """The dimensions are placed in screen pixels, so a new size moves them."""
         self.close_gap_editor()
         self.update_gap_dimensions()
-        if self.stop_marker is not None:
-            self.stop_marker.update()  # placed in screen pixels too
+        if self.role_markers is not None:
+            self.role_markers.update()  # placed in screen pixels too
 
     def why_gap_is_fixed(self, gap: AirGap) -> str | None:
         """Why this gap cannot be typed, in words for the user; None if it can."""
@@ -547,8 +547,8 @@ class SideView(pg.PlotWidget):
     def place_name_tag(self) -> None:
         """Show the name tag where it belongs, and the stop's tag around it."""
         self._place_hover_tag()
-        if self.stop_marker is not None and self.guide is not None:
-            self.stop_marker.update()
+        if self.role_markers is not None and self.guide is not None:
+            self.role_markers.update()
             self.guide.update()
 
     def _place_hover_tag(self) -> None:
@@ -594,6 +594,8 @@ class SideView(pg.PlotWidget):
         text = element.name if assembly_name is None else f"{element.name} · {assembly_name}"
         if element.is_stop:
             text += " · stop"
+        if element.is_back_aperture:
+            text += " · back aperture"
         self._show_name_tag(
             text,
             element.z,

@@ -25,7 +25,7 @@ Tests: unit `test_physics` `test_fast_trace` `test_distortion` `test_field_sweep
   `compute_rms_vs_field` -> `RmsVsFieldResult` (angle 0 to max, each wavelength of the flds,
   Airy radius, #46); `compute_back_aperture` -> `BackApertureResult` (`PlaneFootprint` of every
   fld and of a scan on the marked element; `walk_mm`, #44; on SMOD4.5 matches Zemax's footprint
-  extents to 4 decimals); `default_max_angle_deg`. Report and scripts only: no GUI panel yet.
+  extents to 4 decimals); `default_max_angle_deg`. GUI: `g.sweep_panels`.
 - `c.collimation`: `compute_collimation` -> `CollimationResult` for the selected fld: RMS
   divergence after the last lens (as `c.gap_optimisation`'s merit), diffraction angle, output
   and input diameter across the beam, angular magnification; `is_collimated` below 1 mrad (#39).

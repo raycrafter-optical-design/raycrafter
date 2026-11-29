@@ -5,15 +5,16 @@
 Tests: unit `test_scaled_slider` `test_compile_notice` `test_view_3d` `test_gui_conventions`; all of
 `tests/test_integration/gui/` (fixtures in its `conftest.py`, shared helpers `helpers.py`, one
 file per area: placing, gaps, assemblies, fields, lens_browser, side_view, files, undo,
-report_3d, window, apertures, detector, drop_downs, stop, key_planes). A new GUI test goes in its area's file.
+report_3d, window, apertures, detector, drop_downs, stop, key_planes, sweeps). A new GUI test goes in its area's file.
 
 ## Layout of the window (MW)
 - Left: `ToolPalette` (`g.tool_palette`; `Tool` enum). Top: `ContextBar` (`g.context_bar`;
   per-tool pages + "Lock focus"; on macOS drawn in the title bar).
-- Top 2/5: SV. Bottom 3/5: three tab widgets: spot/through-focus/detector, MTF/ray fan, and
-  `MW.bottom_right` (a stack: field curvature/distortion tabs, or the active tool's panel:
+- Top 2/5: SV. Bottom 3/5: three tab widgets: spot/through-focus/detector, MTF/ray
+  fan/footprint/RMS against field, and `MW.bottom_right` (a stack: field
+  curvature/distortion/back aperture tabs, or the active tool's panel:
   `LensBrowser` or `FieldEditor`; switched by `MW.show_in_bottom_right`).
-- Status bar: readouts (`MW.update_readouts`). SV bottom-right: trace and draw times in ms.
+- Status bar: readouts (`MW.update_readouts`), then the collimated output readout (slow path). SV bottom-right: trace and draw times in ms.
 - MW delegates menus and tools to helper objects that "carry out X on the window's model":
   `ToolActions`, `FileActions`, `GapOptimiser`, `LensReplacer`, `ReportActions`, `AgentLink`.
 
@@ -36,9 +37,12 @@ report_3d, window, apertures, detector, drop_downs, stop, key_planes). A new GUI
   (`PlaneGuide`; Alt drags freely). `move_to_menu`: the element menu's "Move to".
 - `side_readouts`: the SV's square grid and trace/draw timings.
 - `ray_curves`: width, colour and antialiasing of the SV's rays.
-- `stop_marker`: the SV's "stop" tag over the aperture stop. The stop is chosen from the
-  element menu (`MW.set_stop`); the "Fields fill the stop" box and greyed sliders are in
-  `field_editor` (`show_stop`).
+- `role_markers`: the SV's "stop" and "back aperture" tags (`RoleMarkers`). Both roles are
+  chosen from the element menu (`MW.set_stop`, `MW.set_back_aperture`); the "Fields fill the
+  stop" box and greyed sliders are in `field_editor` (`show_stop`).
+- `element_menu`: the context menu of an element (`build_element_menu`).
+- `sweep_panels`: `FootprintPanel`, `RmsVsFieldPanel`, `BackAperturePanel`; each `refresh`es
+  itself from OM. `collimation_readout`: the status bar's `CollimationReadout`.
 - `gap_dimensions`: gap labels and the typed-gap box (`GapEditor`).
 - `analysis_panels`: one panel class per analysis plot (`SpotPanel` ... `DistortionPanel`).
 - `field_editor`: "Light" switch, value sliders (`VALUE_CONTROLS`), fld list, colour and ray
@@ -71,8 +75,9 @@ report_3d, window, apertures, detector, drop_downs, stop, key_planes). A new GUI
 3. While `MW.is_dragging()`: no SV refit, no f-number (last value kept), no undo record; slow
    plots faded (`STALE_PLOT_OPACITY`).
 4. Slow path, `MW.update_slow_plots` after `SLOW_PLOT_DELAY_MS` (120) or on release: SV rays
-   antialiased, live report, 3D view, MTF or ray fan (whichever tab shows), field curvature or
-   distortion (only if shown).
+   antialiased, live report, 3D view, collimation readout, and the tab showing in the middle
+   (MTF, ray fan, footprint, RMS against field) and bottom right (field curvature, distortion,
+   back aperture). The three sweep panels take ~7-9 ms each on a small design (M-series Mac).
 
 ## How to add
 - An analysis plot: panel class in `analysis_panels`; slow path unless the user watches it
@@ -180,3 +185,8 @@ D: all drop-downs are `CurrentFirstComboBox`; the other entries keep their usual
 refuses a plain `QComboBox`. Rob's rule.
 W: otherwise the highlight jumps as the list opens. A rule for the context bar only was my too
 narrow reading.
+
+### 261129 Panels for the field sweeps; collimation in the status bar (#39, #44, #45, #46)
+D: footprint, RMS against field and back aperture are plot tabs, computed on the slow path only
+while shown; the collimated output readout shows in the status bar only while collimated.
+X: "No GUI panel at this stage" in 261129 "Field sweeps" (analyses.md). Rob chose panels.

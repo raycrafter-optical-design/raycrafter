@@ -105,7 +105,7 @@ from raycrafter.core.plot_geometry import (
     rms_radius_text,
     stop_warnings,
 )
-from raycrafter.core.state import AnyElement, PlacedLens
+from raycrafter.core.state import AnyElement
 from raycrafter.gui.about_dialog import DOCS_URL, AboutDialog
 from raycrafter.gui.analysis_panels import (
     DistortionPanel,
@@ -117,17 +117,19 @@ from raycrafter.gui.analysis_panels import (
     make_tabs,
 )
 from raycrafter.gui.bench_viewer import BenchViewer
+from raycrafter.gui.collimation_readout import CollimationReadout
 from raycrafter.gui.context_bar import ContextBar, hide_title_text, put_in_title_bar
 from raycrafter.gui.detector_panel import DetectorPanel
+from raycrafter.gui.element_menu import build_element_menu
 from raycrafter.gui.field_editor import FieldEditor
 from raycrafter.gui.file_actions import FileActions
 from raycrafter.gui.gap_optimiser import GapOptimiser
 from raycrafter.gui.lens_browser import LensBrowser
 from raycrafter.gui.lens_replacement import LensReplacer
-from raycrafter.gui.move_to_menu import add_move_to_menu
 from raycrafter.gui.report_actions import ReportActions
 from raycrafter.gui.side_view import SideView
 from raycrafter.gui.style import style_sheet
+from raycrafter.gui.sweep_panels import BackAperturePanel, FootprintPanel, RmsVsFieldPanel
 from raycrafter.gui.tool_actions import ToolActions
 from raycrafter.gui.tool_palette import Tool, ToolPalette
 
@@ -214,12 +216,23 @@ class MainWindow(QMainWindow):
         self.ray_fan_panel = RayFanPanel()
         self.field_curvature_panel = FieldCurvaturePanel()
         self.distortion_panel = DistortionPanel()
+        self.footprint_panel = FootprintPanel()
+        self.rms_vs_field_panel = RmsVsFieldPanel()
+        self.back_aperture_panel = BackAperturePanel()
 
         # The slower plots fade while a drag leaves them out of date. The effect is switched
         # off (not set to full opacity) when they are current, so it costs nothing then.
         self.slow_plot_fades: list[QGraphicsOpacityEffect] = []
-        slow_plots = (self.mtf_panel, self.ray_fan_panel, self.field_curvature_panel)
-        for panel in (*slow_plots, *self.distortion_panel.plots):
+        slow_plots = (
+            self.mtf_panel,
+            self.ray_fan_panel,
+            self.footprint_panel,
+            self.rms_vs_field_panel,
+            self.field_curvature_panel,
+            *self.distortion_panel.plots,
+            *self.back_aperture_panel.plots,
+        )
+        for panel in slow_plots:
             fade = QGraphicsOpacityEffect(panel)
             fade.setOpacity(STALE_PLOT_OPACITY)
             fade.setEnabled(False)
@@ -234,12 +247,23 @@ class MainWindow(QMainWindow):
                 ("Detector", self.detector_panel),
             ]
         )
-        self.mtf_tabs = make_tabs([("MTF", self.mtf_panel), ("Ray fan", self.ray_fan_panel)])
+        self.mtf_tabs = make_tabs(
+            [
+                ("MTF", self.mtf_panel),
+                ("Ray fan", self.ray_fan_panel),
+                ("Footprint", self.footprint_panel),
+                ("RMS/field", self.rms_vs_field_panel),
+            ]
+        )
         self.field_tabs = make_tabs(
-            [("Field curvature", self.field_curvature_panel), ("Distortion", self.distortion_panel)]
+            [
+                ("Field curvature", self.field_curvature_panel),
+                ("Distortion", self.distortion_panel),
+                ("Back aperture", self.back_aperture_panel),
+            ]
         )
 
-        # The bottom-right corner shows the field curvature and distortion, or the panel of
+        # The bottom-right corner shows the field curvature and the other field tabs, or the panel of
         # the "Add catalogue lens" or "Add field" tool while it is active (see
         # show_in_bottom_right).
         self.lens_browser = LensBrowser(self.model.catalog)
@@ -268,6 +292,8 @@ class MainWindow(QMainWindow):
         self.status_label = QLabel()
         self.status_label.setContentsMargins(STATUS_EDGE_GAP_PX, 0, 0, 0)  # clear of the edge
         self.statusBar().addWidget(self.status_label)
+        self.collimation_readout = CollimationReadout()
+        self.statusBar().addWidget(self.collimation_readout)
 
         self.tool_palette = ToolPalette(self)
         self.addToolBar(Qt.ToolBarArea.LeftToolBarArea, self.tool_palette)
@@ -448,6 +474,13 @@ class MainWindow(QMainWindow):
             )
         self.request_update()
 
+    def set_back_aperture(self, element_index: int | None) -> None:
+        """Mark an element as the back aperture, and show its tab; or mark none."""
+        self.model.set_back_aperture(element_index)
+        if element_index is not None:
+            self.field_tabs.setCurrentWidget(self.back_aperture_panel)
+        self.request_update()
+
     def delete_element(self, element_index: int) -> None:
         """Remove one lens."""
         self.model.delete_element(element_index)
@@ -526,61 +559,8 @@ class MainWindow(QMainWindow):
         self.build_element_menu(element_index).exec(global_position)
 
     def build_element_menu(self, element_index: int) -> QMenu:
-        """The context menu for one element. Entries that do not apply are greyed out (those
-        that only a lens could have are left out for an aperture).
-
-        A tab in an entry's text puts the keyboard shortcut in a right-hand column.
-        """
-        element = self.model.state.elements[element_index]
-        in_assembly = element.assembly_id is not None
-        menu = QMenu(self)
-
-        flip_action = menu.addAction("Flip assembly\tF" if in_assembly else "Flip\tF")
-        flip_action.setEnabled(
-            in_assembly or (isinstance(element, PlacedLens) and not element.is_paraxial)
-        )
-        flip_action.triggered.connect(lambda: self.flip_lens(element_index))
-
-        delete_action = menu.addAction("Delete\tDel")
-        delete_action.triggered.connect(lambda: self.delete_element(element_index))
-
-        if isinstance(element, PlacedLens):
-            menu.addSeparator()
-            self.replacer.add_menu_entries(menu, element_index)
-
-        add_move_to_menu(menu, self.model.state, element_index, self.move_element_to)
-
-        menu.addSeparator()
-        stop_action = menu.addAction("Aperture stop")
-        stop_action.setCheckable(True)
-        stop_action.setChecked(element.is_stop)
-        stop_action.triggered.connect(
-            lambda chosen: self.set_stop(element_index if chosen else None)
-        )
-
-        menu.addSeparator()
-        # Lenses joined by locked gaps can be made one assembly, unless they already are.
-        block = self.model.block_indices(element_index)
-        assembly_action = menu.addAction("Make assembly")
-        assembly_action.setToolTip("Lock the gaps between lenses first to choose which")
-        assembly_action.setEnabled(
-            len(block) > 1 and block != self.model.assembly_indices(element_index)
-        )
-        assembly_action.triggered.connect(lambda: self.make_assembly(element_index))
-        if in_assembly:
-            split_action = menu.addAction("Split assembly")
-            split_action.triggered.connect(lambda: self.split_assembly(element_index))
-            save_action = menu.addAction("Save as user part…")
-            save_action.triggered.connect(lambda: self.save_as_user_part(element_index))
-        elif isinstance(element, PlacedLens):
-            plossl_action = menu.addAction("Make Plossl")
-            reason = self.model.reason_no_plossl(element_index)
-            plossl_action.setEnabled(reason is None)
-            if reason is not None:
-                menu.setToolTipsVisible(True)
-                plossl_action.setToolTip(reason)
-            plossl_action.triggered.connect(lambda: self.make_plossl(element_index))
-        return menu
+        """The context menu for one element (see ``element_menu.build_element_menu``)."""
+        return build_element_menu(self, element_index)
 
     def show_gap_menu(self, element_index: int, global_position: QPoint) -> None:
         """Pop up the actions for the gap behind one element at the pointer."""
@@ -941,18 +921,25 @@ class MainWindow(QMainWindow):
         self.refresh_3d_view()
         self.update_mtf_tab()
         self.update_field_tab()
+        self.collimation_readout.refresh(self.model)
         self.set_slow_plots_faded(False)
 
     def update_mtf_tab(self) -> None:
-        """Compute whichever of the MTF and ray fan is showing; the other waits until selected."""
+        """Compute whichever of the bottom-middle plots is showing (MTF, ray fan, footprint or
+        RMS against field); the others wait until selected."""
         field_position = field_position_text(self.model.state.selected_field)
-        if self.mtf_tabs.currentWidget() is self.mtf_panel:
+        shown = self.mtf_tabs.currentWidget()
+        if shown is self.mtf_panel:
             self.mtf_panel.show_result(self.model.compute_mtf(), field_position)
-        else:
+        elif shown is self.ray_fan_panel:
             self.ray_fan_panel.show_result(self.model.compute_ray_fan(), field_position)
+        elif shown is self.footprint_panel:
+            self.footprint_panel.refresh(self.model)
+        else:
+            self.rms_vs_field_panel.refresh(self.model)
 
     def show_in_bottom_right(self, widget: QWidget) -> None:
-        """Show the field curvature and distortion tabs, or a tool's panel, bottom right."""
+        """Show the field tabs (field curvature and the rest), or a tool's panel, bottom right."""
         if self.bottom_right.currentWidget() is widget:
             return
         self.bottom_right.setCurrentWidget(widget)
@@ -960,7 +947,8 @@ class MainWindow(QMainWindow):
             self.update_field_tab()  # it was not kept up to date while hidden
 
     def update_field_tab(self) -> None:
-        """Compute whichever of field curvature and distortion is showing, as for the MTF.
+        """Compute whichever of field curvature, distortion and the back aperture is showing,
+        as for the MTF.
 
         Nothing is computed while a tool's panel covers them (see ``show_in_bottom_right``).
         """
@@ -972,8 +960,10 @@ class MainWindow(QMainWindow):
             self.field_curvature_panel.show_result(
                 self.model.compute_field_curvature(), chief_ray_angle_deg(state, selected)
             )
-        else:
+        elif self.field_tabs.currentWidget() is self.distortion_panel:
             self.distortion_panel.show_result(
                 self.model.compute_distortion(self.distortion_panel.reference),
                 field_height_mm(selected),
             )
+        else:
+            self.back_aperture_panel.refresh(self.model)
