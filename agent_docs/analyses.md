@@ -151,3 +151,12 @@ Known effect: a step at each range edge (e.g. A coats read 72% just past 700 nm)
 D: no extra parts (objective, AOM) and no new design setting; the input pulse duration is typed
 in the window's dialog and in scripts, not saved. Footer shows one transmission and one GDD
 number; per-surface detail is in the web report. Rob's choices.
+
+### 261129 Relative illumination from conservation of energy (#50)
+D: irradiance = light a patch of the scene sends through (area of the transmitted beam across
+its direction, or an object point's projected solid angle) over the image-plane area the patch
+maps to (chief rays turned a little in x and y), relative to the axis, aperture filled (chosen
+stop, else first lens). None for a collimated output or a diverging beam. Rob agreed.
+W: dropped: the solid angle of one fld's rays at the IP (Rimmer), right only where the plane is
+in focus; ACT508-200-A rose to 104% at 20 deg, energy gives 76%. Both give cos^4 for a thin lens.
+N: Rob: these analyses are to be checked against Zemax (not yet done).
