@@ -3,10 +3,10 @@
 ## Scope
 `c.analysis` `c.distortion` `c.field_sweep` `c.collimation` `c.focal_rays` `c.overlays`
 `c.glass_path` `c.transmission` `c.dispersion` `c.vignetting` `c.wavefront` `c.ideal_lens_path`
-`c.polychromatic`.
+`c.polychromatic` `c.image_simulation`.
 Tests: unit `test_physics` `test_fast_trace` `test_distortion` `test_field_sweep`
 `test_back_aperture` `test_collimation` `test_focal_rays` `test_overlays` `test_glass` `test_vignetting` `test_wavefront`
-`test_ideal_lens_path` `test_polychromatic`; gui
+`test_ideal_lens_path` `test_polychromatic` `test_image_simulation`; gui
 `test_report_3d` (distortion tab). A new analysis needs a check against a known value (CLAUDE.md).
 
 ## Map
@@ -76,6 +76,15 @@ Tests: unit `test_physics` `test_fast_trace` `test_distortion` `test_field_sweep
   resampled on direction cosines (`_resampled_pupil`, `_transfer`), phases at one point, so
   lateral colour counts; agrees with OL's `FFTMTF` to 0.01 for one wavelength. GUI
   `g.polychromatic_panel`; report `r.polychromatic_figures`.
+
+- `c.image_simulation` (#125): a picture as the design images it, geometric, on demand.
+  `prepare_image_simulation` -> `ImagePlan` traces one radius of a flat scene (tangents of
+  angles for beams, mm for an object) at each colour (`default_wavelengths_nm`: C, d, F, or the
+  design's), lit as the selected fld (centred); `render_image` (arrays only, so it can run in
+  a thread; progress and stop) interpolates and rotates each ray's landing point and adds up
+  light (linear; pictures are sRGB: `to_light`, `to_srgb`). Shading: ray blocking, plus
+  `c.vignetting.light_from_scene` for a filled aperture. `chessboard`, `load_picture`. GUI
+  `g.image_simulation_window`; plot `r.image_figures`. Not in the report (too slow to keep live).
 
 ## Selected fld vs all flds
 Spot, SV and detector: every fld. Through-focus, MTF, ray fan, field curvature, f-number,
@@ -203,3 +212,9 @@ for parallel light going in, was dropped). Not a monkeypatch: the evaluation rep
 replaces OL's thin-lens method (ray direction after a mirror), which would clash.
 N: SMOD4.5 vs Zemax, RMS waves at 0 / 10 deg: 850 nm 0.012/0.158 vs 0.009/0.181; 940
 0.028/0.123 vs 0.027/0.145; 1100 0.072/0.063 vs 0.072/0.087 (Zemax digitised, ~0.01).
+
+### 261129 Polychromatic MTF from RaCr's wavefronts (#89)
+D: the equal-power mean over wavelengths of each complex OTF, the pupil's autocorrelation from
+`c.wavefront`'s rays resampled on direction cosines, all phases at one image point. Rob agreed.
+W: lateral colour counts. OL's `FFTMTF` rejected: magnitudes only, and wrong for ideal lenses off
+axis. Transforming a computed PSF rejected: cutting it off biases the low frequencies.

@@ -215,7 +215,7 @@ def _find_illumination(state: OpticalState, result: VignettingResult) -> None:
         return
 
     optic = build_optic(filled)
-    light_through = _light_through(filled, optic, result.angles_deg)
+    light_through = light_from_scene(filled, optic, result.angles_deg)
     image_area = _image_area_per_patch(filled, optic, result.angles_deg)
     with np.errstate(divide="ignore", invalid="ignore"):
         irradiance = light_through / image_area
@@ -230,10 +230,16 @@ def _find_illumination(state: OpticalState, result: VignettingResult) -> None:
         result.illumination_note = "No relative illumination where the aperture cannot be filled"
 
 
-def _light_through(state: OpticalState, optic: Optic, angles_deg: np.ndarray) -> np.ndarray:
-    """At each angle, the light a patch of the scene sends through: the area of the beam that
-    gets through across its direction (mm^2), or an object point's projected solid angle.
-    NaN where the aperture cannot be filled."""
+def light_from_scene(
+    state: OpticalState, optic: Optic, angles_deg: np.ndarray, count_blocked: bool = False
+) -> np.ndarray:
+    """At each angle of the selected field, the light a patch of the scene sends through: the
+    area of the beam that gets through across its direction (mm^2), or an object point's
+    projected solid angle. NaN where the aperture cannot be filled.
+
+    With ``count_blocked``, all the light launched is counted, whether or not it gets
+    through (for a caller that follows each ray itself, as ``image_simulation`` does).
+    """
     pupil_x, pupil_y = pupil_points(VIGNETTING_RAYS)
     launched, unaimable = launch_fields_reporting(
         state, _swept(state, angles_deg), optic, pupil_x, pupil_y
@@ -245,7 +251,10 @@ def _light_through(state: OpticalState, optic: Optic, angles_deg: np.ndarray) ->
     shape = (angles_deg.size, VIGNETTING_RAYS)
     first, second = (np.array(getattr(rays, name), dtype=float).reshape(shape) for name in names)
     across = np.array(rays.N, dtype=float).reshape(shape) if beams else np.ones(shape)
-    arrived = transmitted(trace_rays(optic, rays)).reshape(shape)
+    if count_blocked:
+        arrived = np.ones(shape, dtype=bool)
+    else:
+        arrived = transmitted(trace_rays(optic, rays)).reshape(shape)
     return np.array(
         [
             np.nan

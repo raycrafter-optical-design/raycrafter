@@ -48,6 +48,9 @@ report_3d, window, apertures, detector, drop_downs, stop, key_planes, sweeps, fo
 - `glass_readout`: `GlassReadout`, the button at the right of the status bar (transmission and
   GDD of the selected fld; slow path only; hidden with no real glass). `glass_dialog`:
   `GlassDialog`, per lens, with the input pulse duration (#87, #88).
+- `image_simulation_window`: `ImageSimulationWindow` (View > Image simulation, #125): traces
+  on Render, then renders in a `QThread` (numpy only) with a progress bar and Stop; marked
+  stale when the design changes (`MW.update_slow_plots`), stopped when MW closes.
 - `polychromatic_panel`: `ColourPanel`, the bottom-right "Colour" tab: radio buttons for
   `COLOUR_VIEWS` (spot, MTF, focus shift at all wavelengths); computes only the chosen one (#89).
 - `wavefront_panels`: `PsfPanel` (bottom-left "PSF" tab, linear/log) and

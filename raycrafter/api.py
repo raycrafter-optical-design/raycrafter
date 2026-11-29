@@ -89,6 +89,7 @@ from raycrafter.detector_methods import DetectorMethods
 from raycrafter.field_methods import FieldMethods
 from raycrafter.gap_methods import GapMethods
 from raycrafter.glass_methods import GlassMethods
+from raycrafter.image_methods import ImageMethods
 from raycrafter.lenscatalog import thorlabs
 from raycrafter.lenscatalog.catalog import CatalogEntry
 from raycrafter.lenscatalog.selection import search_catalog
@@ -253,6 +254,7 @@ class Bench(
     SweepMethods,
     WavefrontMethods,
     PolychromaticMethods,
+    ImageMethods,
 ):
     """A lens bench: a row of lenses on an optical axis, beams of light and an image plane.
 
@@ -265,7 +267,7 @@ class Bench(
     footprints, the back aperture and spot size across the field in ``raycrafter.sweep_methods``; transmission and pulse
     dispersion in ``raycrafter.glass_methods``; the PSF and Strehl ratio in
     ``raycrafter.wavefront_methods``; the analyses at all wavelengths together in
-    ``raycrafter.polychromatic_methods``.
+    ``raycrafter.polychromatic_methods``; image simulation in ``raycrafter.image_methods``.
 
     Parameters
     ----------

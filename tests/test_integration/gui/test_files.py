@@ -1,6 +1,8 @@
 """GUI tests: the File menu: new, save, open, import, export and unsaved changes."""
 
+import numpy as np
 import pytest
+from matplotlib.image import imsave
 from PyQt6.QtWidgets import QApplication, QFileDialog, QMessageBox
 
 from raycrafter.core.examples import EXAMPLES
@@ -322,3 +324,46 @@ def test_the_colour_tab_draws_the_chosen_view_when_shown(application, discard_un
     panel.choose_view("focal_shift")
     assert "mm apart" in panel.shift_plot.getPlotItem().titleLabel.text
     window.close()
+
+
+def test_the_image_simulation_window_renders_when_asked(
+    application, discard_unsaved_changes, tmp_path
+):
+    window = MainWindow()
+    window.show()
+    window.image_simulation_action.trigger()
+    simulation_window = window.image_window
+    assert simulation_window.isVisible() and simulation_window.result is None
+
+    simulation_window.pixels_box.setCurrentIndex(simulation_window.pixels_box.findData(200))
+    simulation_window.render_image()
+    assert not simulation_window.render_button.isEnabled()
+    simulation_window.wait_until_rendered()
+    assert simulation_window.render_button.isEnabled()
+    assert simulation_window.image_item.image.shape == (200, 200, 3)
+    assert "656.3" in simulation_window.image_plot.getPlotItem().titleLabel.text
+
+    window.update_slow_plots()
+    assert simulation_window.stale_label.isHidden()  # nothing has changed
+    window.model.state.image_z += 5.0
+    window.update_slow_plots()
+    assert not simulation_window.stale_label.isHidden()
+
+    path = tmp_path / "stripes.png"
+    imsave(path, np.tile([[0.0, 1.0]], (10, 10)), cmap="gray")
+    simulation_window.add_picture(str(path))
+    simulation_window.render_image()
+    simulation_window.stop()
+    assert not simulation_window.is_rendering
+    simulation_window.render_image()
+    application.processEvents()  # the stopped one's late "finished" leaves this one running
+    window.files.new_from_example("4f scan system")  # while rendering the old design
+    simulation_window.wait_until_rendered()
+    assert simulation_window.source_item.image.shape == (10, 20, 3)
+    simulation_window.render_image()
+    simulation_window.wait_until_rendered()
+    assert "collimated" in simulation_window.notes_label.text()
+
+    simulation_window.render_image()
+    window.close()  # stops it
+    assert not simulation_window.is_rendering

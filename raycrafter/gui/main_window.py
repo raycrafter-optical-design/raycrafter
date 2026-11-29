@@ -122,6 +122,7 @@ from raycrafter.gui.file_actions import FileActions
 from raycrafter.gui.focal_rays_panel import FocalRaysPanel
 from raycrafter.gui.gap_optimiser import GapOptimiser
 from raycrafter.gui.glass_readout import GlassReadout
+from raycrafter.gui.image_simulation_window import ImageSimulationWindow
 from raycrafter.gui.lens_browser import LensBrowser
 from raycrafter.gui.lens_replacement import LensReplacer
 from raycrafter.gui.lesson_actions import LessonActions
@@ -185,6 +186,7 @@ class MainWindow(QMainWindow):
         self.gap_optimiser = GapOptimiser(self)  # the gap menu's optimise actions
         self.lessons = LessonActions(self)  # Help > Optics tutorials
         self.reports = ReportActions(self)  # "Generate report", kept up to date
+        self.image_window: ImageSimulationWindow | None = None  # made when first asked for
         self._build_widgets()
         self.tools = ToolActions(self)  # what the palette's tools do
         self._build_menus()
@@ -382,6 +384,12 @@ class MainWindow(QMainWindow):
         self.view_bench_action = add_action(view_menu, "View bench", self.open_bench_viewer)
         self.view_bench_action.setToolTip(
             "List the lenses and fields with the numbers scripts and AI agents use for them"
+        )
+        self.image_simulation_action = add_action(
+            view_menu, "Image simulation...", self.show_image_simulation
+        )
+        self.image_simulation_action.setToolTip(
+            "Show a chessboard, or any picture, as the design images it"
         )
         view_menu.setToolTipsVisible(True)
         view_menu.addSeparator()
@@ -802,6 +810,8 @@ class MainWindow(QMainWindow):
         self.lessons.end_lesson()
         if self.files.confirm_discard_changes("quitting"):
             self.reports.stop()
+            if self.image_window is not None:
+                self.image_window.stop()
             self.design_bar.stop()
             self.lessons.stop()
             event.accept()
@@ -814,6 +824,14 @@ class MainWindow(QMainWindow):
             self.statusBar().showMessage("Add a lens before generating a report", 5000)
             return
         self.reports.open_report()
+
+    def show_image_simulation(self) -> None:
+        """Open the image simulation window (``raycrafter.gui.image_simulation_window``)."""
+        if self.image_window is None:
+            self.image_window = ImageSimulationWindow(self.model, self)
+        self.image_window.show()
+        self.image_window.raise_()
+        self.image_window.activateWindow()
 
     def on_lock_focus_toggled(self, locked: bool) -> None:
         """Lock focus on: the image plane follows best focus and cannot be dragged."""
@@ -947,6 +965,8 @@ class MainWindow(QMainWindow):
             return  # they are recomputed when the drag ends
         self.side_view.set_rays_settled(True)
         self.reports.design_settled()
+        if self.image_window is not None:
+            self.image_window.design_changed()
         self.refresh_3d_view()
         self.design_bar.refresh()  # whether the bench is now an edited design
         self.glass_readout.refresh()

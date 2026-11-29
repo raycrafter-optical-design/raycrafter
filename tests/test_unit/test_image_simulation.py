@@ -1,0 +1,283 @@
+"""The image of a picture (#125), against the optics it must follow."""
+
+from dataclasses import replace
+
+import numpy as np
+import pytest
+
+from raycrafter.api import Bench
+from raycrafter.core.analysis import transmitted
+from raycrafter.core.detector import pupil_points
+from raycrafter.core.image_simulation import (
+    WHITE_WAVELENGTHS_NM,
+    as_picture,
+    chessboard,
+    compute_image_simulation,
+    default_picture_width,
+    default_wavelengths_nm,
+    design_wavelengths_nm,
+    load_picture,
+    prepare_image_simulation,
+    render_image,
+)
+from raycrafter.core.optic_builder import build_optic
+from raycrafter.core.ray_launch import launch_fields, trace_rays
+
+PIXELS = 200
+ONE_WAVELENGTH = (587.6,)
+
+
+def paraxial_camera(finite_distance_mm: float | None = None) -> Bench:
+    """An ideal 50 mm lens with a narrow beam, focused on a distant scene, or on an object
+    this far in front of it."""
+    bench = Bench(empty=True)
+    bench.add_paraxial_lens(50.0, 200.0)
+    bench.set_field(0, diameter_mm=2.0, wavelength_nm=ONE_WAVELENGTH[0])
+    if finite_distance_mm is None:
+        bench.set_image_z(250.0)
+    else:
+        bench.set_finite_object()
+        bench.set_source_z(200.0 - finite_distance_mm)
+        bench.set_field(0, height_y_mm=0.0, numerical_aperture=0.01)
+        image_distance = 1.0 / (1.0 / 50.0 - 1.0 / finite_distance_mm)
+        bench.set_image_z(200.0 + image_distance)
+    return bench
+
+
+def square_picture(centre_x: float, centre_y: float, half: float = 0.05) -> np.ndarray:
+    """Black with a white square; places run from -1 to 1 across and up the picture."""
+    line = (np.arange(1001) + 0.5) / 1001 * 2.0 - 1.0  # the pixels' centres
+    x, y = np.meshgrid(line, -line)  # the first row is the top
+    return ((np.abs(x - centre_x) <= half) & (np.abs(y - centre_y) <= half)).astype(float)
+
+
+def centroid_mm(result, channel: int = 0) -> tuple[float, float]:
+    """Where the light of one channel of a rendered image is centred, from the axis."""
+    light = result.image[:, :, channel]
+    rows, columns = light.shape
+    pixel = 2.0 * result.half_width_mm / columns
+    x = (np.arange(columns) - 0.5 * (columns - 1)) * pixel
+    y = (0.5 * (rows - 1) - np.arange(rows)) * pixel
+    return (
+        float((light.sum(axis=0) * x).sum() / light.sum()),
+        float((light.sum(axis=1) * y).sum() / light.sum()),
+    )
+
+
+def value_at(result, x_mm: float, y_mm: float, channel: int = 0) -> float:
+    """The mean brightness of a few pixels about a point of the image plane."""
+    rows, columns, _channels = result.image.shape
+    pixel = 2.0 * result.half_width_mm / columns
+    column = int(round(x_mm / pixel + 0.5 * (columns - 1)))
+    row = int(round(0.5 * (rows - 1) - y_mm / pixel))
+    return float(result.image[row - 2 : row + 3, column - 2 : column + 3, channel].mean())
+
+
+@pytest.mark.parametrize("object_distance_mm", [100.0, 150.0])  # magnification -1 and -0.5
+def test_a_paraxial_lens_gives_the_picture_scaled_by_the_magnification_and_inverted(
+    object_distance_mm,
+):
+    state = paraxial_camera(object_distance_mm).state()
+    width_mm = 4.0
+    magnification = -50.0 / (object_distance_mm - 50.0)
+
+    result = compute_image_simulation(
+        state, square_picture(0.5, 0.3), width_mm, ONE_WAVELENGTH, PIXELS
+    )
+
+    pixel = 2.0 * result.half_width_mm / PIXELS
+    expected = (magnification * 0.5 * 2.0, magnification * 0.3 * 2.0)
+    assert centroid_mm(result) == pytest.approx(expected, abs=pixel)
+    assert result.width_unit == "mm"
+    # The square keeps its size, scaled: it is 5% of the picture's width across.
+    bright = np.flatnonzero(result.image[:, :, 0].max(axis=0) > 0.5)
+    assert bright.size * pixel == pytest.approx(abs(magnification) * 0.05 * width_mm, abs=3 * pixel)
+
+
+def test_a_white_picture_dims_as_cos_to_the_fourth():
+    state = paraxial_camera().state()
+
+    result = compute_image_simulation(state, np.ones((8, 8)), 50.0, ONE_WAVELENGTH, PIXELS)
+
+    assert value_at(result, 0.0, 0.0) == pytest.approx(1.0, abs=0.01)
+    for angle_deg in (10.0, 20.0):
+        image_mm = 50.0 * np.tan(np.radians(angle_deg))
+        assert value_at(result, 0.0, image_mm) == pytest.approx(
+            np.cos(np.radians(angle_deg)) ** 4, abs=0.01
+        )
+
+
+def test_a_finite_white_object_dims_as_cos_to_the_fourth_too():
+    state = paraxial_camera(150.0).state()
+    width_mm = 100.0
+
+    result = compute_image_simulation(state, np.ones((8, 8)), width_mm, ONE_WAVELENGTH, PIXELS)
+
+    height_mm = 40.0
+    angle = np.arctan(height_mm / 150.0)
+    assert value_at(result, 0.0, -0.5 * height_mm) == pytest.approx(np.cos(angle) ** 4, abs=0.01)
+
+
+def test_shading_follows_the_relative_illumination_of_a_vignetting_design():
+    bench = Bench()
+    bench.set_stop(0)
+    bench.set_fields_fill_stop()  # as the relative illumination takes it
+    bench.add_aperture(front_z_mm=200.0, diameter_mm=30.0)  # cuts the light off the axis
+    bench.set_field(0, wavelength_nm=ONE_WAVELENGTH[0])
+    bench.autofocus()
+    state = bench.state()
+    angle_deg = 4.0
+    expected = bench.vignetting(max_angle_deg=angle_deg, points=2)
+    assert expected.transmitted[1] < 0.9
+
+    result = compute_image_simulation(state, np.ones((8, 8)), 10.0, ONE_WAVELENGTH, PIXELS)
+
+    landing = mean_landing_mm(state, angle_deg, ONE_WAVELENGTH[0])
+    shading = value_at(result, 0.0, landing) / value_at(result, 0.0, 0.0)
+    assert shading == pytest.approx(expected.relative_illumination[1], rel=0.05)
+
+
+def mean_landing_mm(state, angle_deg: float, wavelength_nm: float) -> float:
+    """Where a distant point this far above the axis lands: the mean height of its rays,
+    spread evenly over the beam or the stop. Its light travels downwards, at minus the
+    angle."""
+    beam = replace(state.selected_field, angle_deg=-angle_deg, wavelength_nm=wavelength_nm)
+    optic = build_optic(state)
+    (rays,) = launch_fields(state, [beam], optic, *pupil_points(2000))
+    trace_rays(optic, rays)
+    through = transmitted(rays)
+    return float(np.asarray(rays.y)[through].mean())
+
+
+def test_colours_land_apart_by_the_traced_lateral_colour():
+    bench = Bench(empty=True)
+    bench.add_lens("LA1509-A", 100.0)
+    bench.add_aperture(front_z_mm=40.0, diameter_mm=5.0)  # a stop in front gives lateral colour
+    bench.set_stop(0)
+    bench.set_fields_fill_stop()
+    bench.autofocus()
+    state = bench.state()
+    angle_deg = 8.0  # as far out as nothing is cut off
+    width_deg = 30.0
+    height_on_picture = np.tan(np.radians(angle_deg)) / np.tan(np.radians(width_deg / 2))
+
+    result = compute_image_simulation(
+        state, square_picture(0.0, height_on_picture, 0.03), width_deg, pixels=800
+    )
+
+    assert result.wavelengths_nm == WHITE_WAVELENGTHS_NM
+    traced = [mean_landing_mm(state, angle_deg, nm) for nm in WHITE_WAVELENGTHS_NM]
+    rendered = [centroid_mm(result, channel)[1] for channel in range(3)]
+    pixel = 2.0 * result.half_width_mm / 800
+    assert rendered == pytest.approx(traced, abs=pixel)
+    assert abs(traced[0] - traced[2]) > pixel  # red and blue are visibly apart
+    assert rendered[0] - rendered[2] == pytest.approx(traced[0] - traced[2], abs=0.3 * pixel)
+
+
+def test_the_wavelengths_are_white_light_or_the_designs_own():
+    bench = Bench()
+    assert default_wavelengths_nm(bench.state()) == WHITE_WAVELENGTHS_NM
+    bench.set_field(0, wavelength_nm=920.0)
+    assert default_wavelengths_nm(bench.state()) == (920.0,)
+    bench.add_field(wavelength_nm=1064.0)
+    assert design_wavelengths_nm(bench.state()) == (1064.0, 992.0, 920.0)
+    for wavelength in (800.0, 1000.0):
+        bench.add_field(wavelength_nm=wavelength)
+    assert default_wavelengths_nm(bench.state()) == (1064.0, 920.0, 800.0)
+
+
+def test_one_wavelength_is_shown_in_grey():
+    picture = np.zeros((40, 60, 3))
+    picture[:20, :, 0] = 1.0  # red above black
+
+    result = compute_image_simulation(paraxial_camera().state(), picture, 10.0, ONE_WAVELENGTH, 100)
+
+    assert np.array_equal(result.image[:, :, 0], result.image[:, :, 2])
+    # Red's share of the light of white, as a screen value.
+    assert result.source[0, 0] == pytest.approx([1.055 * 0.2126 ** (1 / 2.4) - 0.055] * 3)
+    assert result.image.shape[0] < result.image.shape[1]  # the picture's shape is kept
+    assert result.height < result.width
+
+
+def test_the_default_width_reaches_the_farthest_field():
+    bench = Bench()
+    bench.set_field(0, angle_deg=5.0)
+    width = default_picture_width(bench.state())
+    corner = np.hypot(*[np.tan(np.radians(width / 2))] * 2)
+    assert np.degrees(np.arctan(corner)) == pytest.approx(5.0, abs=0.01)
+
+    microscope = paraxial_camera(150.0)
+    microscope.set_field(0, height_y_mm=2.0)
+    assert default_picture_width(microscope.state()) == pytest.approx(4.0 / np.sqrt(2), abs=0.01)
+
+
+def test_a_beams_offset_is_set_aside_and_said():
+    bench = paraxial_camera()
+    bench.set_field(0, offset_mm=5.0)
+
+    result = compute_image_simulation(bench.state(), pixels=60)
+
+    assert "offset" in result.notes[0]
+    assert centroid_mm(result) == pytest.approx((0.0, 0.0), abs=0.3)
+
+
+def test_what_makes_no_image_says_why():
+    empty = compute_image_simulation(Bench(empty=True).state())
+    assert empty.unavailable_reason == "No lens on the bench" and empty.image.size == 0
+
+    telescope = Bench(empty=True)
+    telescope.add_paraxial_lens(100.0, 100.0)
+    telescope.add_paraxial_lens(50.0, 250.0)
+    telescope.set_image_z(400.0)
+    assert "collimated" in compute_image_simulation(telescope.state()).unavailable_reason
+
+
+@pytest.mark.parametrize(
+    "arguments",
+    [
+        dict(width=0.0),
+        dict(width=170.0),
+        dict(pixels=10),
+        dict(wavelengths_nm=(500.0, 600.0)),
+        dict(picture=np.zeros(10)),
+    ],
+)
+def test_impossible_settings_are_refused(arguments):
+    with pytest.raises(ValueError):
+        prepare_image_simulation(Bench().state(), **arguments)
+
+
+def test_rendering_reports_its_progress_and_can_be_stopped():
+    plan = prepare_image_simulation(Bench().state(), pixels=60)
+    shares: list[float] = []
+
+    assert render_image(plan, lambda share: shares.append(share) or True) is not None
+    assert shares == sorted(shares) and shares[-1] == 1.0
+    assert render_image(plan, lambda share: False) is None
+
+
+def test_it_is_light_that_adds_up_not_the_files_values():
+    """A mid grey (0.5 in the file) is 21% of the light of white."""
+    state = paraxial_camera().state()
+    mid_grey = np.full((8, 8), 0.5)
+
+    result = compute_image_simulation(state, mid_grey, 20.0, ONE_WAVELENGTH, 100)
+
+    assert value_at(result, 0.0, 0.0) == pytest.approx(0.214, abs=0.003)
+    assert result.shown[50, 50] == pytest.approx([0.5] * 3, abs=0.005)
+
+
+def test_pictures_are_read_from_files(tmp_path):
+    from matplotlib.image import imsave
+
+    path = tmp_path / "picture.png"
+    imsave(path, chessboard(pixels=64))
+    assert np.allclose(load_picture(path), chessboard(pixels=64), atol=0.01)
+
+    see_through = np.zeros((4, 4, 4), dtype=np.uint8)  # black, wholly see-through
+    assert np.all(as_picture(see_through) == 1.0)
+
+    broken = tmp_path / "broken.png"
+    broken.write_text("not a picture")
+    with pytest.raises(ValueError, match="Cannot read"):
+        load_picture(broken)

@@ -835,6 +835,7 @@ PLOT_KINDS = (
     "colour_spot",
     "colour_mtf",
     "focal_shift",
+    "image_simulation",
     "back_aperture",
     "pupil_walk",
     "focal_rays",
@@ -898,6 +899,10 @@ def draw_named_plot(state: OpticalState, kind: str) -> Figure:
         from raycrafter.report import polychromatic_figures  # here: it imports this module
 
         return polychromatic_figures.draw_colour_plot(state, kind)
+    if kind == "image_simulation":
+        from raycrafter.report import image_figures  # here: it imports this module
+
+        return image_figures.draw_selected_image_simulation(state)
     if kind == "teaching":
         return draw_ray_diagram(state, analysis.trace_fast(state), compute_annotations(state))
     if kind == "focal_rays":

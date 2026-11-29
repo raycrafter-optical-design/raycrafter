@@ -36,6 +36,7 @@ from raycrafter.mcp_server.analysis_tools import AnalysisTools, json_number
 from raycrafter.mcp_server.collimation_tools import CollimationTools
 from raycrafter.mcp_server.detector_tools import DetectorTools, detector_properties
 from raycrafter.mcp_server.glass_tools import GlassTools
+from raycrafter.mcp_server.image_tools import ImageTools
 from raycrafter.mcp_server.named_design_tools import NamedDesignTools
 from raycrafter.mcp_server.plane_tools import PlaneTools
 from raycrafter.mcp_server.polychromatic_tools import PolychromaticTools
@@ -75,6 +76,7 @@ READ_ONLY_TOOL_NAMES = [
     "get_polychromatic_spot",
     "get_polychromatic_mtf",
     "get_focal_shift",
+    "get_image_simulation",
     "get_back_aperture",
     "get_plot",
     "list_user_parts",
@@ -192,6 +194,7 @@ class DesignTools(
     SweepTools,
     WavefrontTools,
     PolychromaticTools,
+    ImageTools,
 ):
     """What an agent can ask of one ``OpticalModel``.
 
