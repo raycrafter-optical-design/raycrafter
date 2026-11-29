@@ -22,6 +22,7 @@ from PyQt6.QtWidgets import QMessageBox
 
 from raycrafter.gui import window_switching
 from raycrafter.gui.lesson_bar import LessonBar
+from raycrafter.gui.polychromatic_panel import COLOUR_VIEWS
 from raycrafter.lessons.server import LessonCallbacks, LessonServer
 from raycrafter.lessons.session import LessonSession
 
@@ -46,6 +47,7 @@ def show_plots(window: MainWindow, kinds: tuple[str, ...]) -> None:
         "vignetting": window.vignetting_panel,
         "psf": window.psf_panel,
         "wavefront_vs_field": window.wavefront_panel,
+        **dict.fromkeys(COLOUR_VIEWS, window.colour_panel),
         "field_curvature": window.field_curvature_panel,
         "grid_distortion": window.distortion_panel,
         "distortion": window.distortion_panel,
@@ -54,6 +56,8 @@ def show_plots(window: MainWindow, kinds: tuple[str, ...]) -> None:
     }
     window.show_in_bottom_right(window.field_tabs)
     for kind in reversed(kinds):
+        if kind in COLOUR_VIEWS:
+            window.colour_panel.choose_view(kind)
         panel = panels.get(kind)
         if panel is not None:
             for tabs in window.analysis_tab_widgets():

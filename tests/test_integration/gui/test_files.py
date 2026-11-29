@@ -299,3 +299,26 @@ def test_the_psf_and_strehl_tabs_draw_when_shown(application, discard_unsaved_ch
     window.update_slow_plots()
     assert "No diffraction image" in psf.toolTip() and "No diffraction image" in wavefront.toolTip()
     window.close()
+
+
+def test_the_colour_tab_draws_the_chosen_view_when_shown(application, discard_unsaved_changes):
+    window = MainWindow()
+    window.show()
+    window.model.add_field()  # a copy of the 555 nm field, which is then selected
+    window.model.state.selected_field.wavelength_nm = 486.1
+    panel = window.colour_panel
+    window.update_slow_plots()
+    assert not panel.spot_plot.getPlotItem().listDataItems()  # nothing while another tab shows
+
+    window.field_tabs.setCurrentWidget(panel)
+    window.update_slow_plots()
+    spot = panel.spot_plot.getPlotItem()
+    assert "Combined RMS radius" in spot.titleLabel.text
+    assert [label.text for _sample, label in panel.spot_legend.items] == ["486.1 nm", "555 nm"]
+
+    panel.choose_view("colour_mtf")  # computed as soon as it is chosen
+    assert len(panel.mtf_plot.getPlotItem().listDataItems()) == 4  # two curves, two limits
+
+    panel.choose_view("focal_shift")
+    assert "mm apart" in panel.shift_plot.getPlotItem().titleLabel.text
+    window.close()

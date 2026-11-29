@@ -48,6 +48,8 @@ report_3d, window, apertures, detector, drop_downs, stop, key_planes, sweeps, fo
 - `glass_readout`: `GlassReadout`, the button at the right of the status bar (transmission and
   GDD of the selected fld; slow path only; hidden with no real glass). `glass_dialog`:
   `GlassDialog`, per lens, with the input pulse duration (#87, #88).
+- `polychromatic_panel`: `ColourPanel`, the bottom-right "Colour" tab: radio buttons for
+  `COLOUR_VIEWS` (spot, MTF, focus shift at all wavelengths); computes only the chosen one (#89).
 - `wavefront_panels`: `PsfPanel` (bottom-left "PSF" tab, linear/log) and
   `WavefrontVsFieldPanel` (bottom-right "Strehl/field" tab) (#47, #49).
 - `design_bar`: `DesignBar` in the context bar: named designs' drop-down, +, Update, ⋯, Compare;

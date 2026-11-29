@@ -70,6 +70,7 @@ from raycrafter.core import (
     overlays,
     placement,
     plossl,
+    polychromatic,
     project_file,
     replacement,
     scene,
@@ -615,6 +616,24 @@ class OpticalModel:
         """Strehl and wavefront error across the field
         (``wavefront.compute_wavefront_vs_field``)."""
         return wavefront.compute_wavefront_vs_field(self.state, max_angle_deg, points)
+
+    def compute_polychromatic_spot(
+        self, field_index: int | None = None
+    ) -> polychromatic.PolychromaticSpotResult:
+        """The spot at all wavelengths (``polychromatic.compute_polychromatic_spot``)."""
+        return polychromatic.compute_polychromatic_spot(self.state, field_index)
+
+    def compute_polychromatic_mtf(
+        self, field_index: int | None = None
+    ) -> polychromatic.PolychromaticMtfResult:
+        """The MTF for all wavelengths (``polychromatic.compute_polychromatic_mtf``)."""
+        return polychromatic.compute_polychromatic_mtf(self.state, field_index)
+
+    def compute_focal_shift(
+        self, field_index: int | None = None, points: int = polychromatic.FOCAL_SHIFT_POINTS
+    ) -> polychromatic.FocalShiftResult:
+        """Best focus against wavelength (``polychromatic.compute_focal_shift``)."""
+        return polychromatic.compute_focal_shift(self.state, field_index, points)
 
     def set_back_aperture(self, element_index: int | None) -> None:
         """Mark the element the beams are looked at on (``back_aperture.set_back_aperture``)."""

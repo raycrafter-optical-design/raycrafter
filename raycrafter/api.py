@@ -96,6 +96,7 @@ from raycrafter.mcp_server.link import LinkClient, LinkUnavailable
 from raycrafter.mcp_server.tools import DesignTools
 from raycrafter.named_design_methods import NamedDesignMethods
 from raycrafter.plane_methods import PlaneMethods
+from raycrafter.polychromatic_methods import PolychromaticMethods
 from raycrafter.report import build_report_html, figures
 from raycrafter.stop_methods import StopMethods
 from raycrafter.sweep_methods import SweepMethods
@@ -251,6 +252,7 @@ class Bench(
     StopMethods,
     SweepMethods,
     WavefrontMethods,
+    PolychromaticMethods,
 ):
     """A lens bench: a row of lenses on an optical axis, beams of light and an image plane.
 
@@ -262,7 +264,8 @@ class Bench(
     defined, in ``raycrafter.gap_methods``; editing the fields in ``raycrafter.field_methods``;
     footprints, the back aperture and spot size across the field in ``raycrafter.sweep_methods``; transmission and pulse
     dispersion in ``raycrafter.glass_methods``; the PSF and Strehl ratio in
-    ``raycrafter.wavefront_methods``.
+    ``raycrafter.wavefront_methods``; the analyses at all wavelengths together in
+    ``raycrafter.polychromatic_methods``.
 
     Parameters
     ----------

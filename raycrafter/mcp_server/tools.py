@@ -38,6 +38,7 @@ from raycrafter.mcp_server.detector_tools import DetectorTools, detector_propert
 from raycrafter.mcp_server.glass_tools import GlassTools
 from raycrafter.mcp_server.named_design_tools import NamedDesignTools
 from raycrafter.mcp_server.plane_tools import PlaneTools
+from raycrafter.mcp_server.polychromatic_tools import PolychromaticTools
 from raycrafter.mcp_server.stop_tools import StopTools, stop_properties
 from raycrafter.mcp_server.sweep_tools import SweepTools
 from raycrafter.mcp_server.wavefront_tools import WavefrontTools
@@ -71,6 +72,9 @@ READ_ONLY_TOOL_NAMES = [
     "get_vignetting",
     "get_psf",
     "get_wavefront_vs_field",
+    "get_polychromatic_spot",
+    "get_polychromatic_mtf",
+    "get_focal_shift",
     "get_back_aperture",
     "get_plot",
     "list_user_parts",
@@ -187,6 +191,7 @@ class DesignTools(
     StopTools,
     SweepTools,
     WavefrontTools,
+    PolychromaticTools,
 ):
     """What an agent can ask of one ``OpticalModel``.
 

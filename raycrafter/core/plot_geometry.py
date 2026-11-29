@@ -17,6 +17,7 @@ from raycrafter.core.field_sweep import BackApertureResult, FootprintResult
 from raycrafter.core.fields import chief_ray_angle_deg, field_height_mm
 from raycrafter.core.focal_rays import WavelengthRays
 from raycrafter.core.overlays import Annotations
+from raycrafter.core.polychromatic import FocalShiftResult, PolychromaticSpotResult
 from raycrafter.core.prescription import surface_sag
 from raycrafter.core.state import (
     AXIS_START_Z,
@@ -609,6 +610,26 @@ def psf_text(result: PsfResult) -> str:
         f"Strehl {strehl_text(result.strehl)}   RMS wavefront "
         f"{result.rms_wavefront_waves:.3f} waves   Airy radius {result.airy_radius_um:.2f} um"
     )
+
+
+def colour_spot_text(result: PolychromaticSpotResult) -> str:
+    """The combined spot's numbers in a line, e.g. "Combined RMS radius 2.90 um, lateral
+    colour 0.64 um"."""
+    if result.unavailable_reason:
+        return result.unavailable_reason
+    text = f"Combined RMS radius {result.rms_radius_um:.2f} um"
+    if len(result.wavelengths) > 1:
+        text += f", lateral colour {result.lateral_colour_um:.2f} um"
+    return text
+
+
+def focal_shift_text(result: FocalShiftResult) -> str:
+    """How far apart the design's wavelengths focus, e.g. "Foci 0.105 mm apart"."""
+    if result.unavailable_reason:
+        return result.unavailable_reason
+    if not np.isfinite(result.spread_mm):
+        return "Focus shift against wavelength"
+    return f"Foci {result.spread_mm:.3f} mm apart"
 
 
 def psf_levels(intensity: np.ndarray, logarithmic: bool) -> tuple[np.ndarray, float, float]:

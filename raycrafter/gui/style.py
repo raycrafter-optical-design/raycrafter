@@ -84,7 +84,7 @@ QLabel#hintLabel { color: $text_muted; font-size: 11px; }
 QTabWidget::pane { border: none; }
 QTabWidget::tab-bar { alignment: left; }
 QTabBar { font-size: 11px; }
-QTabBar::tab { background: transparent; color: $text_muted; padding: 1px 10px 2px 10px; min-width: 64px;
+QTabBar::tab { background: transparent; color: $text_muted; padding: 1px 7px 2px 7px; min-width: 64px;
                margin-right: 2px; border-bottom: 2px solid transparent; }
 QTabBar::tab:hover { color: $text; }
 QTabBar::tab:selected { color: $text; border-bottom: 2px solid $accent; }

@@ -2,10 +2,11 @@
 
 ## Scope
 `c.analysis` `c.distortion` `c.field_sweep` `c.collimation` `c.focal_rays` `c.overlays`
-`c.glass_path` `c.transmission` `c.dispersion` `c.vignetting` `c.wavefront` `c.ideal_lens_path`.
+`c.glass_path` `c.transmission` `c.dispersion` `c.vignetting` `c.wavefront` `c.ideal_lens_path`
+`c.polychromatic`.
 Tests: unit `test_physics` `test_fast_trace` `test_distortion` `test_field_sweep`
 `test_back_aperture` `test_collimation` `test_focal_rays` `test_overlays` `test_glass` `test_vignetting` `test_wavefront`
-`test_ideal_lens_path`; gui
+`test_ideal_lens_path` `test_polychromatic`; gui
 `test_report_3d` (distortion tab). A new analysis needs a check against a known value (CLAUDE.md).
 
 ## Map
@@ -66,6 +67,15 @@ Tests: unit `test_physics` `test_fast_trace` `test_distortion` `test_field_sweep
 
 - `c.ideal_lens_path`: WORKAROUND for OL #1248: `path_correction` puts right the traced rays'
   optical paths at paraxial lenses, used by `trace_wavefronts` only (`optiland_fix.md`).
+
+- `c.polychromatic`: one fld at every wavelength of the design, equal power each (#89):
+  `compute_polychromatic_spot` -> `PolychromaticSpotResult` (rays about their common centroid,
+  lateral colour), `compute_focal_shift` -> `FocalShiftResult` (`real_focus_mm` of
+  `c.focal_rays` along the wavelengths), `compute_polychromatic_mtf` ->
+  `PolychromaticMtfResult`: each wavelength's OTF is the autocorrelation of its `PupilWave`
+  resampled on direction cosines (`_resampled_pupil`, `_transfer`), phases at one point, so
+  lateral colour counts; agrees with OL's `FFTMTF` to 0.01 for one wavelength. GUI
+  `g.polychromatic_panel`; report `r.polychromatic_figures`.
 
 ## Selected fld vs all flds
 Spot, SV and detector: every fld. Through-focus, MTF, ray fan, field curvature, f-number,

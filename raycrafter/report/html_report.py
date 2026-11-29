@@ -5,7 +5,8 @@ round (``raycrafter.report.viewer_3d``), and the analysis plots below them (spot
 through-focus, MTF, ray fan, field curvature, footprint, RMS spot radius, vignetting and
 Strehl ratio against field angle, the point spread function
 and, with a field off the axis, two of distortion; with real glass, transmission and pulse
-dispersion), with a row of summary tiles. Every plot has a "?" button that opens a note explaining how to
+dispersion; with several wavelengths, the spot, MTF and focus shift of them all), with a row
+of summary tiles. Every plot has a "?" button that opens a note explaining how to
 read it. Plots are inline SVG and the style sheet and scripts (in ``assets``) are copied into
 the page, so the result is a single HTML file that can be shared, and needs no other files or
 internet connection. The app shows it as a page that updates itself (``raycrafter.report.live_report``).
@@ -13,7 +14,7 @@ internet connection. The app shows it as a page that updates itself (``raycrafte
 Example
 -------
 >>> from raycrafter.core import OpticalModel
-from raycrafter.report import build_report_html
+>>> from raycrafter.report import build_report_html
 >>> page = build_report_html(OpticalModel())  # doctest: +SKIP
 """
 
@@ -21,6 +22,8 @@ from __future__ import annotations
 
 import html
 from datetime import datetime
+
+from matplotlib.figure import Figure
 
 from raycrafter.core.analysis import StopSetValues, airy_radius
 from raycrafter.core.back_aperture import back_aperture_index
@@ -30,6 +33,7 @@ from raycrafter.core.model import OpticalModel
 from raycrafter.core.plot_geometry import (
     back_aperture_text,
     collimation_text,
+    colour_spot_text,
     detector_fraction_text,
     distortion_current_value,
     distortion_title,
@@ -38,6 +42,7 @@ from raycrafter.core.plot_geometry import (
     field_of_view_text,
     field_position_text,
     focal_length_text,
+    focal_shift_text,
     image_point_text,
     magnification_text,
     psf_text,
@@ -62,6 +67,11 @@ from raycrafter.report.explanations import (
     TEACHING_EXPLANATIONS,
 )
 from raycrafter.report.glass_report import glass_cards, glass_chips
+from raycrafter.report.polychromatic_figures import (
+    draw_colour_mtf,
+    draw_colour_spot,
+    draw_focal_shift,
+)
 from raycrafter.report.viewer_3d import json_for_script, read_asset
 from raycrafter.report.wavefront_figures import draw_psf, draw_wavefront_vs_field
 
@@ -106,6 +116,42 @@ def wavefront_cards(model: OpticalModel) -> list[str]:
             "span-3",
         ),
     ]
+
+
+def colour_cards(model: OpticalModel) -> list[str]:
+    """The cards of the analyses at all wavelengths together; none for a design with only one
+    wavelength, which has no colour to show."""
+    if len({light.wavelength_nm for light in model.state.fields}) < 2:
+        return []
+    spot = model.compute_polychromatic_spot()
+    mtf = model.compute_polychromatic_mtf()
+    shift = model.compute_focal_shift()
+    mtf_subtitle = f"Field {mtf.field_index} at every wavelength"
+    return [
+        _colour_card(
+            "colour_spot",
+            "Spot at all wavelengths",
+            colour_spot_text(spot),
+            draw_colour_spot(spot),
+            spot.notes,
+        ),
+        _colour_card(
+            "colour_mtf", "Polychromatic MTF", mtf_subtitle, draw_colour_mtf(mtf), mtf.notes
+        ),
+        _colour_card(
+            "focal_shift",
+            "Focus shift with wavelength",
+            focal_shift_text(shift),
+            draw_focal_shift(shift),
+            shift.notes,
+        ),
+    ]
+
+
+def _colour_card(key: str, title: str, subtitle: str, figure: Figure, notes: list[str]) -> str:
+    """One of the three cards of ``colour_cards``, a third of the page wide."""
+    body = figures.figure_to_inline_svg(figure) + figures.notes_html(notes)
+    return card_html(key, title, html.escape(subtitle), body, "span-2")
 
 
 def chip_html(label: str, value: str) -> str:
@@ -403,6 +449,7 @@ def build_report_html(model: OpticalModel) -> str:
     ]
 
     cards += wavefront_cards(model)
+    cards += colour_cards(model)
 
     vignetting = model.compute_vignetting()
     cards.append(

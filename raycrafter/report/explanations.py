@@ -6,6 +6,37 @@ and so the GUI can reuse it later.
 """
 
 EXPLANATIONS = {
+    "colour_spot": (
+        "Spot at all wavelengths",
+        [
+            "Where the selected field's rays land on the image plane at <b>every wavelength</b> "
+            "of the design, drawn together about the middle of them all.",
+            "The <b>combined RMS radius</b> takes in all of them, with each wavelength given the "
+            "same power. <b>Lateral colour</b> is how far apart the wavelengths' own middles "
+            "are: it grows off the axis and shows as coloured edges.",
+        ],
+    ),
+    "colour_mtf": (
+        "Polychromatic MTF",
+        [
+            "How much contrast is left in fine detail when the light holds <b>every wavelength</b> "
+            "of the design, each with the same power: 1 is full contrast, 0 none.",
+            "Both kinds of colour error lower it: wavelengths focusing at different distances, "
+            "and landing in different places. The dashed curve is the <b>diffraction limit</b>, "
+            "the same apertures with no aberrations at all.",
+        ],
+    ),
+    "focal_shift": (
+        "Focus shift with wavelength",
+        [
+            "Glass bends short wavelengths more than long ones, so each colour has its <b>best "
+            "focus</b> at a different distance. The curve gives it, measured from the image "
+            "plane; the dots are the design's own wavelengths.",
+            "A single lens gives a steep curve (about its focal length over its Abbe number "
+            "from blue to red). An <b>achromat</b> bends the curve back, so that two colours "
+            "share one focus.",
+        ],
+    ),
     "psf": (
         "Point spread function (PSF)",
         [

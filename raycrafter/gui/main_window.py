@@ -125,6 +125,7 @@ from raycrafter.gui.glass_readout import GlassReadout
 from raycrafter.gui.lens_browser import LensBrowser
 from raycrafter.gui.lens_replacement import LensReplacer
 from raycrafter.gui.lesson_actions import LessonActions
+from raycrafter.gui.polychromatic_panel import ColourPanel
 from raycrafter.gui.report_actions import ReportActions
 from raycrafter.gui.side_view import SideView
 from raycrafter.gui.status_readouts import StatusReadouts
@@ -231,6 +232,7 @@ class MainWindow(QMainWindow):
         self.vignetting_panel = VignettingPanel()
         self.psf_panel = PsfPanel()
         self.wavefront_panel = WavefrontVsFieldPanel()
+        self.colour_panel = ColourPanel()
         self.back_aperture_panel = BackAperturePanel()
 
         # The slower plots fade while a drag leaves them out of date. The effect is switched
@@ -244,6 +246,7 @@ class MainWindow(QMainWindow):
             self.vignetting_panel,
             self.psf_panel.plot_widget,
             self.wavefront_panel.plot_widget,
+            *self.colour_panel.plots,
             self.field_curvature_panel,
             *self.distortion_panel.plots,
             *self.back_aperture_panel.plots,
@@ -281,6 +284,7 @@ class MainWindow(QMainWindow):
                 ("Distortion", self.distortion_panel),
                 ("Back aperture", self.back_aperture_panel),
                 ("Strehl/field", self.wavefront_panel),
+                ("Colour", self.colour_panel),
             ]
         )
 
@@ -1015,8 +1019,8 @@ class MainWindow(QMainWindow):
             self.update_field_tab()  # it was not kept up to date while hidden
 
     def update_field_tab(self) -> None:
-        """Compute whichever of field curvature, distortion, the back aperture and the Strehl
-        ratio is showing, as for the MTF.
+        """Compute whichever of field curvature, distortion, the back aperture, the Strehl
+        ratio and the colour plots is showing, as for the MTF.
 
         Nothing is computed while a tool's panel covers them (see ``show_in_bottom_right``).
         """
@@ -1036,5 +1040,7 @@ class MainWindow(QMainWindow):
             )
         elif self.field_tabs.currentWidget() is self.wavefront_panel:
             self.wavefront_panel.refresh(self.model)
+        elif self.field_tabs.currentWidget() is self.colour_panel:
+            self.colour_panel.refresh(self.model)
         else:
             self.back_aperture_panel.refresh(self.model)

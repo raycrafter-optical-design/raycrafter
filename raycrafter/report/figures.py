@@ -832,6 +832,9 @@ PLOT_KINDS = (
     "vignetting",
     "psf",
     "wavefront_vs_field",
+    "colour_spot",
+    "colour_mtf",
+    "focal_shift",
     "back_aperture",
     "pupil_walk",
     "focal_rays",
@@ -891,6 +894,10 @@ def draw_named_plot(state: OpticalState, kind: str) -> Figure:
         if kind == "psf":
             return wavefront_figures.draw_psf(compute_psf(state))
         return wavefront_figures.draw_wavefront_vs_field(compute_wavefront_vs_field(state))
+    if kind in ("colour_spot", "colour_mtf", "focal_shift"):
+        from raycrafter.report import polychromatic_figures  # here: it imports this module
+
+        return polychromatic_figures.draw_colour_plot(state, kind)
     if kind == "teaching":
         return draw_ray_diagram(state, analysis.trace_fast(state), compute_annotations(state))
     if kind == "focal_rays":

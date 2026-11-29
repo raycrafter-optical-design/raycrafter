@@ -22,7 +22,7 @@ from dataclasses import asdict, dataclass, replace
 
 import numpy as np
 
-from raycrafter.core.analysis import SPOT_RINGS, spot_from_rays, transmitted
+from raycrafter.core.analysis import SPOT_RINGS, SpotResult, spot_from_rays, transmitted
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.ray_launch import join_rays, launch_fields, pupil_points, trace_rays
 from raycrafter.core.state import AnyField, OpticalState
@@ -114,15 +114,8 @@ def compute_focal_rays(state: OpticalState, field_index: int | None = None) -> F
         first = number * pupil_x.size
         spot_rays = slice(first + FAN_RAYS, first + pupil_x.size)
         spot = spot_from_rays(rays, wavelength * 1e-3, spot_rays)
-        focus = float("nan")
-        if spot.position_x.size >= 3 and spot.numerical_aperture > COLLIMATED_NA:
-            focus = best_focus_offset(
-                (spot.position_x, spot.position_y), (spot.slope_x, spot.slope_y)
-            )
-        behind_lens = state.image_z + focus > state.last_back_z()
-        if not (behind_lens and abs(focus) <= FURTHEST_FOCUS_MM):
-            focus = float("nan")  # virtual, or too far off to be one
-        else:
+        focus = real_focus_mm(state, spot)
+        if np.isfinite(focus):
             depths.append(wavelength * 1e-6 / spot.numerical_aperture**2)
         foci.append(focus)
 
@@ -159,6 +152,17 @@ def compute_focal_rays(state: OpticalState, field_index: int | None = None) -> F
 def _nothing(field_index: int, reason: str) -> FocalRaysResult:
     """A result with nothing in it but the reason why."""
     return FocalRaysResult(field_index, (0.0, 0.0), [], reason)
+
+
+def real_focus_mm(state: OpticalState, spot: SpotResult) -> float:
+    """Where a spot's rays have their best focus, from the image plane (mm, positive beyond
+    it); NaN if there is none to show: too little light, a collimated output, or a focus that
+    is virtual (in front of the back of the last lens) or very far off."""
+    if spot.position_x.size < 3 or not spot.numerical_aperture > COLLIMATED_NA:
+        return float("nan")
+    focus = best_focus_offset((spot.position_x, spot.position_y), (spot.slope_x, spot.slope_y))
+    behind_lens = state.image_z + focus > state.last_back_z()
+    return focus if behind_lens and abs(focus) <= FURTHEST_FOCUS_MM else float("nan")
 
 
 def best_focus_offset(positions: tuple, slopes: tuple) -> float:
