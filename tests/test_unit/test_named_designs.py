@@ -16,6 +16,7 @@ from raycrafter.core.project_file import (
 from raycrafter.mcp_server.tools import DesignTools
 from raycrafter.report import figures
 from raycrafter.report.comparison import (
+    COMPARED_PLOTS,
     ComparedDesign,
     build_comparison_from_data,
     build_comparison_html,
@@ -156,6 +157,19 @@ def test_the_comparison_has_a_column_per_design_and_shared_scales(model):
     assert len(after) == 1 and max(limit[1] for limit in before) == next(iter(after))[1]
     with pytest.raises(ValueError, match="no designs"):
         build_comparison_html([])
+
+
+def test_plots_with_nothing_to_show_are_left_out(model):
+    # Every field is on the axis, so no design has distortion: no row for it.
+    designs = [ComparedDesign(each.name, each.note, each.state) for each in model.named_designs]
+    page = build_comparison_html(designs)
+    assert ">Distortion</th>" not in page and ">Rays at focus</th>" in page
+    assert page.count('class="plot"') == 2 * (len(COMPARED_PLOTS) - 1)
+    # One design with a tilted beam has it; the other says why it has none.
+    designs[1].state.fields[0].angle_deg = 3.0
+    page = build_comparison_html(designs)
+    assert ">Distortion</th>" in page and 'class="missing">Tilt a beam off the axis' in page
+    assert 'id="enlarged"' in page and "ArrowRight" in page
 
 
 def test_a_plot_with_nothing_drawn_keeps_its_own_scale(model):
