@@ -2,9 +2,10 @@
 
 ## Scope
 `c.analysis` `c.distortion` `c.field_sweep` `c.collimation` `c.focal_rays` `c.overlays`
-`c.glass_path` `c.transmission` `c.dispersion` `c.vignetting` `c.wavefront`.
+`c.glass_path` `c.transmission` `c.dispersion` `c.vignetting` `c.wavefront` `c.ideal_lens_path`.
 Tests: unit `test_physics` `test_fast_trace` `test_distortion` `test_field_sweep`
-`test_back_aperture` `test_collimation` `test_focal_rays` `test_overlays` `test_glass` `test_vignetting` `test_wavefront`; gui
+`test_back_aperture` `test_collimation` `test_focal_rays` `test_overlays` `test_glass` `test_vignetting` `test_wavefront`
+`test_ideal_lens_path`; gui
 `test_report_3d` (distortion tab). A new analysis needs a check against a known value (CLAUDE.md).
 
 ## Map
@@ -63,6 +64,9 @@ Tests: unit `test_physics` `test_fast_trace` `test_distortion` `test_field_sweep
   refined to `FINE_PUPIL_SAMPLES` where too steep. GUI `g.wavefront_panels`; report
   `r.wavefront_figures`.
 
+- `c.ideal_lens_path`: WORKAROUND for OL #1248: `path_correction` puts right the traced rays'
+  optical paths at paraxial lenses, used by `trace_wavefronts` only (`optiland_fix.md`).
+
 ## Selected fld vs all flds
 Spot, SV and detector: every fld. Through-focus, MTF, ray fan, field curvature, f-number,
 autofocus: the selected fld (`OS.selected_field`). Footprint and RMS against angle: the
@@ -77,8 +81,8 @@ selected fld is swept; the footprint shows every fld too.
 
 ## Rules and pitfalls
 - `c.wavefront` uses its own rays, so offsets, a filled stop and vignetting count (OL's MTF and
-  wavefront ignore them, #10). Only OL's `opd` is OL's: wrong for paraxial lenses off axis
-  (see `optiland_fix.md`). Checked against OL on axis, theory, and SMOD4.5 on axis.
+  wavefront ignore them, #10). Only the `opd` is OL's, corrected for paraxial lenses
+  (`c.ideal_lens_path`). Checked against OL on axis, theory, and SMOD4.5 against Zemax.
 - Ask `absorption_range_nm` before a glass's `k`: Optiland has no data for CaF2 and MgF2.
 - Optiland gives SF5 the data of N-SF5 (also SF10, BK7, FD10): results say so in their notes.
 - After the last surface rays are straight lines: move them to another plane with
@@ -179,3 +183,13 @@ Rob agreed. OL's wavefront and FFT PSF rejected: they ignore offsets (#10) and a
 W: checked: first dark ring at 0.61 wl/NA, defocus RMS, Marechal, OL on axis (within 7% in
 RMS). SMOD4.5 against Zemax: on axis RMS 0.013/0.033/0.100 waves vs 0.009/0.027/0.072 (850,
 940, 1100 nm); off axis wrong from OL's ideal lens (#1248), which results say.
+
+### 261129 Ideal lenses' optical path corrected in RaCr's wavefront (OL #1248, #47)
+D: `c.ideal_lens_path`: at each paraxial lens add W(a, V - 1/f) - W(a, V) in place of OL's
+path, W the exact path of a spherical or plane wave, (a, V) fitted per fld to the arriving
+slopes. Applied to the traced rays, OL unpatched. MTF (OL's own) stays wrong. Rob agreed.
+W: exact for any stigmatic light, on or off axis, so no case to detect (a first idea, right only
+for parallel light going in, was dropped). Not a monkeypatch: the evaluation repo already
+replaces OL's thin-lens method (ray direction after a mirror), which would clash.
+N: SMOD4.5 vs Zemax, RMS waves at 0 / 10 deg: 850 nm 0.012/0.158 vs 0.009/0.181; 940
+0.028/0.123 vs 0.027/0.145; 1100 0.072/0.063 vs 0.072/0.087 (Zemax digitised, ~0.01).

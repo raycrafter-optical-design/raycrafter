@@ -23,9 +23,8 @@ converging or diverging one.
 These need an image: for a collimated output, or an image plane far from any focus, there is
 none to give. With aberrations too large for the grid to follow, the rays are traced more
 finely, and if that is still not enough no Strehl ratio is given (it is far below the limit).
-Optiland gives ideal (paraxial) lenses the wrong optical path, except on the axis with
-parallel light on one side of the lens
-(https://github.com/optiland/optiland/issues/1248), and the results say so.
+Optiland gives ideal (paraxial) lenses the wrong optical path off the axis, which
+``ideal_lens_path`` puts right here.
 
 It has no Qt code.
 """
@@ -39,6 +38,7 @@ import numpy as np
 from raycrafter.core.analysis import transmitted
 from raycrafter.core.field_sweep import checked_max_angle, why_no_sweep
 from raycrafter.core.fields import swung_to_angle
+from raycrafter.core.ideal_lens_path import path_correction
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.ray_launch import join_rays, launch_fields_reporting, trace_rays
 from raycrafter.core.state import AnyField, BeamField, OpticalState
@@ -58,10 +58,6 @@ FOCUS_SHRINK = 0.5
 LARGEST_PHASE_STEP_WAVES = 0.5
 NO_IMAGE_REASON = (
     "No diffraction image: the image plane is far from any focus, or the output is collimated"
-)
-PARAXIAL_NOTE = (
-    "The wavefront is not to be trusted with ideal (paraxial) lenses, except on the axis "
-    "with parallel light on one side of each (Optiland issue 1248)"
 )
 
 
@@ -232,12 +228,14 @@ def trace_wavefronts(
     arrived = transmitted(rays) & np.isfinite(np.asarray(rays.opd, dtype=float))
     end = np.column_stack([np.asarray(getattr(rays, name), dtype=float) for name in "xyz"])
     direction = np.column_stack([np.asarray(getattr(rays, name), dtype=float) for name in "LMN"])
-    path = np.asarray(rays.opd, dtype=float)
+    # Optiland's optical path, put right for ideal lenses (WORKAROUND: ideal_lens_path).
+    groups = [slice(n * pupil_x.size, (n + 1) * pupil_x.size) for n in range(len(lights))]
+    path = np.asarray(rays.opd, dtype=float) + path_correction(state, optic, groups, arrived)
     to_last_mm = state.last_back_z() - state.image_z
 
     for number, light in enumerate(lights):
         wave = waves[number]
-        own = slice(number * pupil_x.size, (number + 1) * pupil_x.size)
+        own = groups[number]
         through = arrived[own][1:]
         if number in unaimable:
             wave.unavailable_reason = "The field cannot fill the stop"
@@ -288,10 +286,6 @@ def _path_at_start(light: AnyField, start: np.ndarray, heading: np.ndarray) -> n
     return -distance if light.vergence_dioptres > 0.0 else distance
 
 
-def _notes(state: OpticalState) -> list[str]:
-    return [PARAXIAL_NOTE] if any(lens.is_paraxial for lens in state.lenses) else []
-
-
 def compute_psf(state: OpticalState) -> PsfResult:
     """The PSF, Strehl ratio and RMS wavefront error of the selected field."""
     number = state.selected_field_index
@@ -311,7 +305,6 @@ def compute_psf(state: OpticalState) -> PsfResult:
         rms_wavefront_waves=wave.rms_waves,
         airy_radius_um=wave.airy_radius_mm * 1000.0,
         fraction_through=wave.fraction_through,
-        notes=_notes(state),
     )
     strehl, peak_mm = wave.strehl()
     if wave.is_resolved:
@@ -384,7 +377,6 @@ def compute_wavefront_vs_field(
         rms_waves=np.full(shape, np.nan),
         strehl=np.full(shape, np.nan),
         vignetted=np.zeros(shape, dtype=bool),
-        notes=_notes(state),
         unavailable_reason=reason,
     )
     if reason:

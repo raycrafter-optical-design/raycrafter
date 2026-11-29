@@ -9,7 +9,6 @@ from raycrafter.api import Bench
 from raycrafter.core import examples
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.wavefront import (
-    PARAXIAL_NOTE,
     compute_psf,
     pupil_grid,
     trace_wavefronts,
@@ -152,17 +151,6 @@ def test_a_collimated_output_has_no_psf(build):
     bench._tools.model.state = replace(state)
     sweep = bench.wavefront_vs_field(max_angle_deg=2.0, points=3)
     assert sweep.unavailable_reason and sweep.strehl.size == 0
-
-
-def test_designs_with_ideal_lenses_say_so():
-    bench = Bench(empty=True)
-    bench.add_paraxial_lens(100.0, 100.0)
-    bench.set_image_z(200.0)
-
-    result = bench.psf()
-
-    assert PARAXIAL_NOTE in result.notes
-    assert result.strehl == pytest.approx(1.0)  # right on the axis with a parallel beam
 
 
 def test_no_light_and_no_lens_give_reasons():
