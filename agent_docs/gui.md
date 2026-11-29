@@ -57,7 +57,7 @@ mounts). A new GUI test goes in its area's file.
   as its current page (`ContextBar._fit_to_current_page`), leaving room for it.
 - `teaching_overlays`: `TeachingOverlays` on the SV (View > Teaching overlays; `GROUP_NAMES`);
   `MW.show_teaching_group`, `MW.update_teaching_overlays` (fast path, only while one is on).
-- `lesson_actions`: Help > Guided examples (`LessonActions`: server, signals for the page's
+- `lesson_actions`: Help > Optics tutorials (`LessonActions`: server, signals for the page's
   requests, "Switch to lesson", `show_plots`); MW's `analysis_tab_widgets`,
   `set_teaching_groups`.
 - `lesson_bar`: `LessonBar` over the SV while a lesson is on. `window_switching`:

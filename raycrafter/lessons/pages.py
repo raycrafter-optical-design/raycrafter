@@ -78,7 +78,7 @@ def lesson_page_html(lesson: Lesson) -> str:
     introduction, steps = _step_articles(lesson, 'class="step"')
     note = (
         '<p class="play">To build these designs as you read, play this lesson in '
-        "RayCrafter: <strong>Help ▸ Guided examples</strong>. "
+        "RayCrafter: <strong>Help ▸ Optics tutorials</strong>. "
         '<a href="index.html">All lessons</a></p>'
     )
     return _page(lesson.title, lesson.summary, note + introduction + "".join(steps))
@@ -122,7 +122,7 @@ def lessons_index_html(names: list[str], link_suffix: str = ".html") -> str:
             f"<p>{html.escape(lesson.summary)}</p></li>"
         )
     body = f'<article><ul class="lesson-list">{"".join(entries)}</ul></article>'
-    return _page("RayCrafter lessons", "Guided examples, step by step", body)
+    return _page("RayCrafter lessons", "Optics tutorials, step by step", body)
 
 
 def _page(title: str, subtitle: str, body: str) -> str:

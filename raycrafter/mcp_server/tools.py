@@ -847,8 +847,10 @@ class DesignTools(
     def new_design(self, discard_unsaved: bool = False, example: str | None = None) -> dict:
         """Start again with an empty bench (no lenses, one default field), or an example.
 
-        ``example`` names a design to start from instead: "Basic microscope" (two paraxial
-        lenses, objective f = 10 mm and tube lens f = 200 mm, imaging a finite object).
+        ``example`` names a design to start from instead: "Galilean beam expander",
+        "Galilean telescope", "4f scan system", "Spatial filter beam expander" or "Basic
+        microscope" (two paraxial lenses, imaging a finite object). See
+        ``raycrafter.core.examples``.
         """
         self._check_nothing_to_lose(discard_unsaved)
         if example is None:

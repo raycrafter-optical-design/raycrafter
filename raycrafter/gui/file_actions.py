@@ -15,7 +15,7 @@ design is no longer an import.
 Export STEP writes the lenses' shapes, and if wanted the rays, for CAD tools. It needs the optional CAD library, and
 says how to install it if it is missing.
 
-New from Example starts from one of ``raycrafter.core.examples.EXAMPLES``, such as a basic
+New from Example (and Help > Examples) starts from one of ``raycrafter.core.examples.EXAMPLES``, such as a basic
 microscope. New, New from Example, Open, Open Recent, Import ZMX and Quit ask first if the
 design has unsaved changes.
 
@@ -81,11 +81,7 @@ class FileActions:
             return action
 
         add_action("New", self.new_design, QKeySequence.StandardKey.New)
-        examples_menu = file_menu.addMenu("New from Example")
-        for name in EXAMPLES:
-            action = examples_menu.addAction(name)
-            # Bind the name now; the lambda would otherwise see the loop's last one.
-            action.triggered.connect(lambda _checked, name=name: self.new_from_example(name))
+        self.add_examples_menu(file_menu, "New from Example")
         add_action("Open...", self.open_project, QKeySequence.StandardKey.Open)
         self.recent_menu = file_menu.addMenu("Open Recent")
         self.recent_menu.setToolTipsVisible(True)  # each entry's tooltip is its full path
@@ -101,6 +97,14 @@ class FileActions:
         add_action("Import ZMX...", self.import_zmx)
         add_action("Export ZMX...", self.export_zmx)
         add_action("Export STEP...", self.export_step)
+
+    def add_examples_menu(self, menu: QMenu, title: str) -> None:
+        """Add a submenu of the example designs to ``menu``: File's and Help's list the same."""
+        examples_menu = menu.addMenu(title)
+        for name in EXAMPLES:
+            action = examples_menu.addAction(name)
+            # Bind the name now; the lambda would otherwise see the loop's last one.
+            action.triggered.connect(lambda _checked, name=name: self.new_from_example(name))
 
     @property
     def model(self):
@@ -147,7 +151,8 @@ class FileActions:
         self._show_replaced_design()
 
     def new_from_example(self, name: str) -> None:
-        """File > New from Example > ``name``: start again from that example design."""
+        """Help > Examples (or File > New from Example) > ``name``: start again from that
+        example design."""
         if not self.confirm_discard_changes("starting a new design"):
             return
         self.model.new_design_from_example(name)

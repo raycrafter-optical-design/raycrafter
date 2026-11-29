@@ -3,6 +3,7 @@
 import pytest
 from PyQt6.QtWidgets import QApplication, QFileDialog, QMessageBox
 
+from raycrafter.core.examples import EXAMPLES
 from raycrafter.gui import file_actions, recent_files
 from raycrafter.gui.main_window import EDIT_MENU_TITLE, MainWindow
 from raycrafter.gui.step_export_dialog import StepExportDialog
@@ -136,6 +137,23 @@ def test_new_from_example_opens_the_microscope_with_its_readouts(application):
     window.update_mtf_tab()
     assert "y = +0.50 mm" in window.mtf_panel.getPlotItem().titleLabel.text
     assert "Magnification" in build_report_html(window.model)
+
+
+def test_help_has_the_tutorials_and_the_examples(application, discard_unsaved_changes):
+    window = MainWindow()
+    window.show()
+    help_menu = next(a.menu() for a in window.menuBar().actions() if a.text() == "Help")
+    names = [action.text() for action in help_menu.actions()]
+    assert "Optics tutorials" in names and "Examples" in names
+    examples_menu = next(a.menu() for a in help_menu.actions() if a.text() == "Examples")
+    assert [action.text() for action in examples_menu.actions()] == list(EXAMPLES)
+    for action in examples_menu.actions():
+        action.trigger()
+        window.recompute_and_redraw()
+        window.update_slow_plots()
+        assert window.model.state.elements == EXAMPLES[action.text()]().elements
+        assert not window.model.has_unsaved_changes()
+    window.close()
 
 
 def test_open_recent_lists_files_opens_them_and_drops_missing_ones(

@@ -176,7 +176,7 @@ class MainWindow(QMainWindow):
         self.files = FileActions(self)  # the File menu
         self.replacer = LensReplacer(self)  # the lens menu's replace actions
         self.gap_optimiser = GapOptimiser(self)  # the gap menu's optimise actions
-        self.lessons = LessonActions(self)  # Help > Guided examples
+        self.lessons = LessonActions(self)  # Help > Optics tutorials
         self.reports = ReportActions(self)  # "Generate report", kept up to date
         self._build_widgets()
         self.tools = ToolActions(self)  # what the palette's tools do
@@ -386,8 +386,10 @@ class MainWindow(QMainWindow):
             self.open_documentation,
             shortcut=QKeySequence.StandardKey.HelpContents,
         )
-        guided = add_action(help_menu, "Guided examples", self.lessons.open_lessons)
-        guided.setToolTip("Lessons in your web browser that build designs step by step here")
+        help_menu.setToolTipsVisible(True)
+        tutorials = add_action(help_menu, "Optics tutorials", self.lessons.open_lessons)
+        tutorials.setToolTip("Lessons in your web browser that build designs step by step here")
+        self.files.add_examples_menu(help_menu, "Examples")
 
     def _connect_signals(self) -> None:
         """Wire the side view, the focus lock and keyboard shortcuts to their handlers."""

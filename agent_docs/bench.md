@@ -7,7 +7,7 @@
 Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane` `test_assemblies`
 `test_plossl` `test_lens_replacement` `test_gap_optimisation` `test_undo` `test_unsaved_changes`
 `test_apertures` `test_aperture_in_locked_gap` `test_detector` `test_stop` `test_back_aperture`
-`test_key_planes` `test_focusing`; gui `test_placing` `test_gaps` `test_assemblies` `test_undo`
+`test_key_planes` `test_focusing` `test_examples`; gui `test_placing` `test_gaps` `test_assemblies` `test_undo`
 `test_apertures` `test_detector`.
 
 ## Map
@@ -49,7 +49,9 @@ Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane
 - `c.named_designs`: `NamedDesign` (name, note, bench copy); add/update/edit/remove, choosing one
   (`design_for_bench`), `matching_design`. Held by OM beside the bench (`OM.named_designs`), not
   in OS; OM's `current_design` and `design_is_edited` say which one the bench is (#81).
-- `c.examples`: built-in example designs (`basic_microscope`).
+- `c.examples`: built-in example designs (`EXAMPLES`: beam expanders, telescope, scan relay,
+  `basic_microscope`), parts on the bench with no teaching text; Help > Examples and File >
+  New from Example. Collimating gaps are solved when built, then locked.
 
 ## Who calls the bench
 - GUI: MW and its helpers call OM directly, then `MW.request_update()`.

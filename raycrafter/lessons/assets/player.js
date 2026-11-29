@@ -33,7 +33,7 @@
 
   function gone() {
     status.textContent = "RayCrafter did not answer: is it still open? " +
-      "If so, choose Help ▸ Guided examples again.";
+      "If so, choose Help ▸ Optics tutorials again.";
   }
 
   // Held open by RayCrafter, so that it knows this page is here ("Switch to lesson").
