@@ -13,6 +13,7 @@ Lengths are in mm. Along the axis a mount runs from its front face, its origin, 
 
 from __future__ import annotations
 
+import math
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
@@ -125,6 +126,30 @@ class WallSection:
     start_mm: float
     end_mm: float
     inner_diameter_mm: float
+
+
+def frame_rotation(frame: MatingFrame) -> tuple[tuple[float, ...], ...]:
+    """The rows of the rotation that turns a STEP file's directions into the mount's.
+
+    A point p of the file goes to R (p - origin), where the mount's z is along the optical
+    axis. ``frame.axis`` is turned onto z by the shortest turn (a half turn about y for
+    "-z"), then the roll is applied about z.
+    """
+    rows = {
+        "+z": ((1, 0, 0), (0, 1, 0), (0, 0, 1)),
+        "-z": ((-1, 0, 0), (0, 1, 0), (0, 0, -1)),
+        "+x": ((0, 0, -1), (0, 1, 0), (1, 0, 0)),
+        "-x": ((0, 0, 1), (0, 1, 0), (-1, 0, 0)),
+        "+y": ((1, 0, 0), (0, 0, -1), (0, 1, 0)),
+        "-y": ((1, 0, 0), (0, 0, 1), (0, -1, 0)),
+    }[frame.axis]
+    cos, sin = math.cos(math.radians(frame.roll_deg)), math.sin(math.radians(frame.roll_deg))
+    x_row, y_row, z_row = rows
+    return (
+        tuple(cos * x - sin * y for x, y in zip(x_row, y_row)),
+        tuple(sin * x + cos * y for x, y in zip(x_row, y_row)),
+        tuple(float(value) for value in z_row),
+    )
 
 
 def mount_front_z(mount: Mount, elements: Sequence) -> float:

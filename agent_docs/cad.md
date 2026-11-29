@@ -1,9 +1,10 @@
 # cad: mounts, and STEP files for CAD tools (milestone MUI5)
 
 ## Scope
-`c.step_export` `c.step_kernel` `c.mount_state` `c.mounts` `c.mount_files`. GUI end: File > Export STEP (`g.file_actions`, gui.md);
+`c.step_export` `c.step_kernel` `c.mount_state` `c.mounts` `c.mount_files` `c.mount_import`
+`c.clashes`. GUI end: File > Export STEP (`g.file_actions`, gui.md);
 `Bench.save_step` and the `save_step` agent tool (scripting.md).
-Tests: unit `test_step_export` `test_mounts`; the layers' tests in `test_api`, `test_mcp_tools`, gui
+Tests: unit `test_step_export` `test_mounts` `test_step_mounts`; the layers' tests in `test_api`, `test_mcp_tools`, gui
 `test_files`.
 
 ## Map
@@ -13,11 +14,17 @@ Tests: unit `test_step_export` `test_mounts`; the layers' tests in `test_api`, `
   `release_lens`, `check_mount`); OM has one-line wrappers.
 - `c.mount_files`: mount JSON (`mount_to_dict`, used by `c.project_file`), `GENERIC_MOUNTS`,
   the user's saved definitions (`save_definition`, `available_mounts`).
-- `c.step_export`: `export_step(state, path, ray_rings)` -> `StepExport` (file, solid and ray
-  counts, `left_out` notes); what goes in the file and how parts are named; `step_available`, `StepExportError`.
+- `c.mount_import`: `mount_from_step` proposes frame, envelope and bores from a STEP file's
+  cylindrical holes.
+- `c.clashes`: `find_clashes` -> `ClashReport`: common volume of every pair of `Body`s above
+  `CLASH_VOLUME_MM3`; contact is not a clash.
+- `c.step_export`: `design_bodies` (lens and mount shapes, shared with `c.clashes`),
+  `load_kernel`, `export_step(state, path, ray_rings)` -> `StepExport` (file, counts,
+  `left_out` notes); what goes in the file and how parts are named; `step_available`, `StepExportError`.
   No OCP import. OM wrapper: `save_step`.
 - `c.step_kernel`: the only importer of OCP: `glass_solid` (profile revolved about z, exact
-  surfaces, validity checked), `polylines` (rays), `write_assembly` (XDE document: names, colours, see-through).
+  surfaces, validity checked), `mount_solid`, `read_step`, `moved`, `cylinders`,
+  `common_volume`, `polylines` (rays), `write_assembly` (XDE document: names, colours, see-through).
 - Glass pieces of a lens: `glass_elements` in `c.prescription`, shared with `c.scene`.
 
 ## Dependency
@@ -35,7 +42,7 @@ installed, first import ~10 s, later ~0.4 s). Also in the `dev` extra, so tests 
 - So the optical system has surfaces that belong to no element: build and number it only from
   `OS.surface_sequence`, `OS.surface_range` and `OS.first_surface_z`.
 - Ship no vendor STEP files or vendor mount sizes: generic mounts have round numbers.
-- Nothing but `c.step_kernel` imports OCP, and only `c.step_export` loads it, on first use. A
+- Nothing but `c.step_kernel` imports OCP, and only `load_kernel` loads it, on first use. A
   base install must start and run without it.
 - OpenCascade prints to stdout unless its printers are silenced (`write_assembly` does): stdout
   is the MCP server's channel.
@@ -44,6 +51,7 @@ installed, first import ~10 s, later ~0.4 s). Also in the `dev` extra, so tests 
 - Rays: lines from `trace_ray_bundles`, cut where blocked (`ray_lines` in `c.scene`).
 - Not exported: paraxial lenses, apertures, detector. Not modelled: flats, chamfers; the
   clear diameter is used even where the ZMX data gives a larger mechanical one.
+- A vendor file is used whole: its own names and colours are not kept in the export.
 - Exported solids are checked in tests by reading the file back (volume, z limits, names).
 
 ## Log

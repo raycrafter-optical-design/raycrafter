@@ -51,6 +51,7 @@ from raycrafter.core import (
     apertures,
     assemblies,
     back_aperture,
+    clashes,
     collimation,
     detector,
     distortion,
@@ -64,6 +65,7 @@ from raycrafter.core import (
     gaps,
     key_planes,
     mount_files,
+    mount_import,
     mounts,
     moving,
     named_designs,
@@ -251,6 +253,20 @@ class OpticalModel:
         return mount_files.save_definition(
             self.state.mounts[mount_index], self.mounts_folder, overwrite
         )
+
+    def mount_from_step(
+        self,
+        file_path: str | Path,
+        axis: str | None = None,
+        centre_mm: tuple[float, float, float] | None = None,
+        name: str | None = None,
+    ) -> Mount:
+        """A mount proposed for a STEP file (``mount_import.mount_from_step``)."""
+        return mount_import.mount_from_step(file_path, axis, centre_mm, name)
+
+    def find_clashes(self) -> clashes.ClashReport:
+        """Which lenses and mounts occupy the same space (``clashes.find_clashes``)."""
+        return clashes.find_clashes(self.state)
 
     # ---------------------------------------------------------------- apertures
 
