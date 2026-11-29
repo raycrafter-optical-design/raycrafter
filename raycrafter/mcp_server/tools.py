@@ -35,6 +35,7 @@ from raycrafter.lenscatalog.selection import search_catalog
 from raycrafter.mcp_server.analysis_tools import AnalysisTools, json_number
 from raycrafter.mcp_server.collimation_tools import CollimationTools
 from raycrafter.mcp_server.detector_tools import DetectorTools, detector_properties
+from raycrafter.mcp_server.named_design_tools import NamedDesignTools
 from raycrafter.mcp_server.plane_tools import PlaneTools
 from raycrafter.mcp_server.stop_tools import StopTools, stop_properties
 from raycrafter.mcp_server.sweep_tools import SweepTools
@@ -65,6 +66,8 @@ READ_ONLY_TOOL_NAMES = [
     "get_back_aperture",
     "get_plot",
     "list_user_parts",
+    "list_designs",
+    "compare_designs",
 ]
 EDITING_TOOL_NAMES = [  # these change the design, so a window must redraw after them
     "add_lens",
@@ -103,6 +106,10 @@ EDITING_TOOL_NAMES = [  # these change the design, so a window must redraw after
     "set_fields_fill_stop",
     "autofocus",
     "optimise_gap",
+    "save_design",
+    "choose_design",
+    "edit_design",
+    "remove_design",
     "new_design",
     "save_project",
     "load_project",
@@ -113,7 +120,7 @@ TOOL_NAMES = READ_ONLY_TOOL_NAMES + EDITING_TOOL_NAMES
 
 # Calls the window's link answers that are not offered to agents: the Python API
 # (``raycrafter.api.Bench``) uses them to run analyses on a copy of the window's design.
-LINK_ONLY_TOOL_NAMES = ["get_state"]
+LINK_ONLY_TOOL_NAMES = ["get_state", "get_named_design_states"]
 
 
 def _element_properties(element: AnyElement) -> dict:
@@ -162,7 +169,13 @@ _FIELD_PROPERTY_NAMES = {
 
 
 class DesignTools(
-    AnalysisTools, CollimationTools, DetectorTools, PlaneTools, StopTools, SweepTools
+    AnalysisTools,
+    CollimationTools,
+    DetectorTools,
+    NamedDesignTools,
+    PlaneTools,
+    StopTools,
+    SweepTools,
 ):
     """What an agent can ask of one ``OpticalModel``.
 
@@ -187,6 +200,8 @@ class DesignTools(
         ``project_file`` is the RayCrafter project the design was last saved to or opened
         from (null if none). ``imported_from`` names the Zemax file the design was imported
         from and says whether the bench has been changed since (null if not imported).
+        ``current_design`` is the named design the bench came from (null if none; see
+        ``list_designs``).
 
         ``elements`` lists what is on the bench, left to right: lenses (``type`` "lens") and
         variable apertures (``type`` "aperture"; ``diameter_mm`` is null while it is open
@@ -245,6 +260,7 @@ class DesignTools(
             "detector": detector_properties(state.detector),
             "stop": stop_properties(state),
             "has_unsaved_changes": self.model.has_unsaved_changes(),
+            "current_design": self.model.current_design(),
             "project_file": str(self.model.project_path) if self.model.project_path else None,
             "imported_from": None
             if state.imported_from is None

@@ -21,6 +21,8 @@ integration `test_report.py`; gui `test_report_3d`.
   `state_to_dict` data). `r.explanations`: `EXPLANATIONS`, the "?" text per plot.
 - `r.live_report` (`LiveReport`: keeps one report current) -> `r.report_process` (builds reports
   in a separate Python process) and `r.live_server` (serves it on 127.0.0.1; page reloads).
+- `r.comparison`: page of named designs side by side (`build_comparison_html`; rows of plots
+  share limits, `share_axis_limits`); built in the report worker (`comparison_request`).
 - `r.viewer_3d`: embeds the scene + three.js in the page.
 
 ## Rules and pitfalls

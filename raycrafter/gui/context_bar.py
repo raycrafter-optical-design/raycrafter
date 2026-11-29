@@ -191,6 +191,8 @@ class ContextBar(QToolBar):
             Tool.ADD_USER_PART: self.user_part_page.parentWidget(),
         }
         self.addWidget(self.pages)
+        self.pages.currentChanged.connect(lambda _row: self._fit_to_current_page())
+        self._fit_to_current_page()
 
         spacer = QWidget()
         spacer.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
@@ -201,7 +203,7 @@ class ContextBar(QToolBar):
         self.document_title = QLabel()
         self.document_title.setObjectName("documentTitle")
         self.document_title.installEventFilter(self.dragger)  # it is part of the title bar
-        self.addWidget(self.document_title)
+        self.document_title_action = self.addWidget(self.document_title)
         self.addSeparator()
 
         self.lock_focus_button = QToolButton()
@@ -326,10 +328,25 @@ class ContextBar(QToolBar):
         """Use a page made elsewhere (e.g. the lens browser's filters) for a tool."""
         self.pages.addWidget(page)
         self.page_of_tool[tool] = page
+        self._fit_to_current_page()
 
     def show_page(self, tool: Tool) -> None:
         """Show the settings of a tool (an empty bar for a tool without any)."""
         self.pages.setCurrentWidget(self.page_of_tool.get(tool, self.empty_page.parentWidget()))
+
+    def _fit_to_current_page(self) -> None:
+        """Make the stack of pages as wide as the page showing, not as its widest page.
+
+        A stack counts no page whose size policy is "ignored", so only the current one is
+        given another; then the controls further along the bar (the named designs) have room.
+        """
+        for row in range(self.pages.count()):
+            page = self.pages.widget(row)
+            assert page is not None
+            shown = page is self.pages.currentWidget()
+            policy = QSizePolicy.Policy.Preferred if shown else QSizePolicy.Policy.Ignored
+            page.setSizePolicy(policy, policy)
+        self.pages.updateGeometry()
 
     # ------------------------------------------------------------------ values
 
@@ -357,6 +374,12 @@ class ContextBar(QToolBar):
     def chosen_user_part(self) -> str | None:
         """The name of the user part shown in the drop-down, or None if there are none."""
         return self.user_part_box.currentData()
+
+    def add_before_title(self, widget: QWidget) -> None:
+        """Put a widget, e.g. the named designs' bar, just left of the document's name."""
+        self.insertWidget(self.document_title_action, widget)
+        separator = self.insertSeparator(self.document_title_action)
+        assert separator is not None
 
     def set_document_title(self, title: str, modified: bool) -> None:
         """Show the document's name, with " (edited)" while it has unsaved changes."""

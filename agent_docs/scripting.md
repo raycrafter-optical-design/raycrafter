@@ -2,7 +2,7 @@
 
 ## Scope
 `raycrafter.api` `raycrafter.analysis_methods` `raycrafter.aperture_methods` `raycrafter.assembly_methods`
-`raycrafter.detector_methods` `raycrafter.sweep_methods` `raycrafter.collimation_methods` `raycrafter.stop_methods` `raycrafter.plane_methods` `raycrafter.field_methods` `raycrafter.gap_methods`
+`raycrafter.detector_methods` `raycrafter.sweep_methods` `raycrafter.collimation_methods` `raycrafter.named_design_methods` `raycrafter.stop_methods` `raycrafter.plane_methods` `raycrafter.field_methods` `raycrafter.gap_methods`
 `raycrafter.design_files` `raycrafter.__init__` `m.*`. Window end of the link: `g.agent_link`
 (gui.md).
 Tests: unit `test_api` `test_mcp_tools` `test_mcp_server` `test_agent_link`; gui `test_window`
@@ -22,6 +22,9 @@ Tests: unit `test_api` `test_mcp_tools` `test_mcp_server` `test_agent_link`; gui
 - `m.plane_tools`: `DesignTools` mixin: `get_key_planes`, `move_element_to`.
 - `m.analysis_tools`: `DesignTools` mixin: the curve getters (MTF, ray fan, through-focus,
   field curvature, distortion); `json_number`.
+- `m.named_design_tools`: `DesignTools` mixin: `list_designs`, `save_design`, `choose_design`,
+  `edit_design`, `remove_design`, `compare_designs`; link-only `get_named_design_states` (for
+  `Bench.write_comparison`).
 - `m.collimation_tools`: `DesignTools` mixin: `get_collimation`.
 - `m.sweep_tools`: `DesignTools` mixin: `get_footprint`, `get_rms_vs_field`,
   `get_back_aperture`, `set_back_aperture`.

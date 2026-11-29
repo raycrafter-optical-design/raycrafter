@@ -83,3 +83,8 @@ W: one bump per issue (Rob).
 ### 261129 Project format 8: the back aperture (#44)
 D: elements gain `is_back_aperture`; older files open with none. Why saved: see bench.md.
 W: one bump per issue (Rob).
+
+### 261129 Project format 9: named designs (#81)
+D: top-level `named_designs` list of {name, note, design}; the design has `DESIGN_KEYS`. Older
+files open with none. `read_project` gives bench and designs; `load_project` the bench alone.
+W: one bump per issue (Rob).

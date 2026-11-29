@@ -44,6 +44,9 @@ report_3d, window, apertures, detector, drop_downs, stop, key_planes, sweeps, fo
 - `focal_rays_panel`: the "Focus rays" tab (`FocalRaysPanel`): entry drop-down (selects the
   fld through `MW.select_field`), zoomable plot (`style_plot(zoomable=True)`).
   `status_readouts`: the status bar's line (`StatusReadouts.show_trace`).
+- `design_bar`: `DesignBar` in the context bar: named designs' drop-down, +, Update, ⋯, Compare
+  (built in a separate `ReportProcess` from a thread). The context bar's page stack is as wide
+  as its current page (`ContextBar._fit_to_current_page`), leaving room for it.
 - `element_menu`: the context menu of an element (`build_element_menu`).
 - `sweep_panels`: `FootprintPanel`, `RmsVsFieldPanel`, `BackAperturePanel`; each `refresh`es
   itself from OM.

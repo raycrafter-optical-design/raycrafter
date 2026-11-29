@@ -113,6 +113,7 @@ from raycrafter.gui.analysis_panels import (
 )
 from raycrafter.gui.bench_viewer import BenchViewer
 from raycrafter.gui.context_bar import ContextBar, hide_title_text, put_in_title_bar
+from raycrafter.gui.design_bar import DesignBar
 from raycrafter.gui.detector_panel import DetectorPanel
 from raycrafter.gui.element_menu import build_element_menu
 from raycrafter.gui.field_editor import FieldEditor
@@ -294,6 +295,8 @@ class MainWindow(QMainWindow):
         self.tool_palette = ToolPalette(self)
         self.addToolBar(Qt.ToolBarArea.LeftToolBarArea, self.tool_palette)
         self.context_bar = ContextBar(self)
+        self.design_bar = DesignBar(self)
+        self.context_bar.add_before_title(self.design_bar)
         self.context_bar.aperture_drag_finished.connect(self.request_update)
         self.addToolBar(Qt.ToolBarArea.TopToolBarArea, self.context_bar)
         self.lock_focus_button = self.context_bar.lock_focus_button  # "Lock focus"
@@ -878,6 +881,7 @@ class MainWindow(QMainWindow):
         self.side_view.set_rays_settled(True)
         self.reports.design_settled()
         self.refresh_3d_view()
+        self.design_bar.refresh()  # whether the bench is now an edited design
         self.update_focus_tab()
         self.update_mtf_tab()
         self.update_field_tab()

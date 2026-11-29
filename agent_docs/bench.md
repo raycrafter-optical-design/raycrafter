@@ -2,7 +2,8 @@
 
 ## Scope
 `c.__init__` (exports OM) `c.state` `c.model` `c.placement` `c.apertures` `c.detector`
-`c.stop` `c.back_aperture` `c.key_planes` `c.moving` `c.gaps` `c.assemblies` `c.plossl` `c.replacement` `c.gap_optimisation` `c.history` `c.examples`.
+`c.stop` `c.back_aperture` `c.key_planes` `c.moving` `c.gaps` `c.assemblies` `c.plossl` `c.replacement` `c.gap_optimisation` `c.history` `c.examples`
+`c.named_designs`.
 Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane` `test_assemblies`
 `test_plossl` `test_lens_replacement` `test_gap_optimisation` `test_undo` `test_unsaved_changes`
 `test_apertures` `test_aperture_in_locked_gap` `test_detector` `test_stop` `test_back_aperture`
@@ -42,6 +43,9 @@ Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane
 - `c.gap_optimisation`: `optimise_gap` (collimate / focus) on a copy; `apply_optimisation`;
   `suggest_flip`. Slow path only.
 - `c.history`: `UndoHistory` of whole-OS deep copies; `same_design` ignores selected fld.
+- `c.named_designs`: `NamedDesign` (name, note, bench copy); add/update/edit/remove, choosing one
+  (`design_for_bench`), `matching_design`. Held by OM beside the bench (`OM.named_designs`), not
+  in OS; OM's `current_design` and `design_is_edited` say which one the bench is (#81).
 - `c.examples`: built-in example designs (`basic_microscope`).
 
 ## Who calls the bench
@@ -200,3 +204,11 @@ D: one lens or aperture may be marked `is_back_aperture` (`c.back_aperture`); pr
 It changes no optics. The window, report and scripts all use it. Rob's choice.
 W: choosing the plane afresh in each view (not saved) would let them disagree. A free z position
 rather than an element left to named planes (#96).
+
+### 261129 Named designs are kept beside the bench, not in it (#81)
+D: OM holds `named_designs` (name, note, bench copy), saved in the project file. The current one
+is the design the bench matches, else the last chosen ("edited"). Choosing one is an undo step;
+keeping, renaming and forgetting are not. A named design has no import record. Rob chose named
+designs over sending snapshots to the browser or comparing saved files.
+W: outside OS, undo snapshots stay small and undo never changes the list. Matching by content
+keeps the current design right after undo. Lessons (#92) reuse the idea for their steps.

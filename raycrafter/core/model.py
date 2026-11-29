@@ -22,6 +22,7 @@ named in each docstring, as functions of an ``OpticalState``:
 - ``back_aperture``: which element the beams are looked at on.
 - ``field_sweep``: footprints (image plane, back aperture), spot size against field angle.
 - ``scene``: the bench as 3D geometry.
+- ``named_designs``: variants of the design kept under a name.
 
 What stays here is what needs more than the state: the catalogue, the user parts folder,
 the undo history, and saving and opening files.
@@ -60,6 +61,7 @@ from raycrafter.core import (
     gaps,
     key_planes,
     moving,
+    named_designs,
     optic_builder,
     placement,
     plossl,
@@ -140,6 +142,10 @@ class OpticalModel:
         self.parts_folder: Path = user_parts.default_parts_folder()
         self.aim_memory = AimMemory()  # starts each redraw's aiming from the last
         self.history = UndoHistory(self.state)
+        # Variants of the design kept with it (see ``named_designs``), and as last saved.
+        self.named_designs: list[named_designs.NamedDesign] = []
+        self.saved_named_designs: list[named_designs.NamedDesign] = []
+        self.chosen_design: str | None = None  # the named design last chosen or saved
 
     # --------------------------------------------------------------- adding and removing
 
@@ -581,6 +587,52 @@ class OpticalModel:
         """RMS spot radius against angle (see ``field_sweep.compute_rms_vs_field``)."""
         return field_sweep.compute_rms_vs_field(self.state, max_angle_deg, points)
 
+    # ---------------------------------------------------------------- named designs
+
+    def current_design(self) -> str | None:
+        """The named design the bench is: the one it matches, else the one last chosen or
+        saved (edited since), else None. See ``design_is_edited``."""
+        matching = named_designs.matching_design(self.named_designs, self.state, self.chosen_design)
+        if matching is not None:
+            return matching
+        names = [design.name for design in self.named_designs]
+        return self.chosen_design if self.chosen_design in names else None
+
+    def design_is_edited(self) -> bool:
+        """True if the bench differs from every named design (and there is at least one)."""
+        found = named_designs.matching_design(self.named_designs, self.state)
+        return bool(self.named_designs) and found is None
+
+    def add_named_design(self, name: str, note: str = "") -> None:
+        """Keep the bench as a new named design (``named_designs.add_design``)."""
+        named_designs.add_design(self.named_designs, self.state, name, note)
+        self.chosen_design = name.strip()
+
+    def update_named_design(self, name: str) -> None:
+        """Keep the bench in place of a named design (``named_designs.update_design``)."""
+        named_designs.update_design(self.named_designs, name, self.state)
+        self.chosen_design = name
+
+    def edit_named_design(self, name: str, new_name: str, note: str) -> None:
+        """Rename a named design, change its note (``named_designs.edit_design``)."""
+        named_designs.edit_design(self.named_designs, name, new_name, note)
+        if self.chosen_design == name:
+            self.chosen_design = new_name.strip()
+
+    def remove_named_design(self, name: str) -> None:
+        """Forget a named design; the bench stays (``named_designs.remove_design``)."""
+        named_designs.remove_design(self.named_designs, name)
+        if self.chosen_design == name:
+            self.chosen_design = None
+
+    def choose_named_design(self, name: str) -> None:
+        """Put a named design on the bench (``named_designs.design_for_bench``).
+
+        The bench's own edits are lost unless kept first; undo brings them back.
+        """
+        self.state = named_designs.design_for_bench(self.named_designs, name, self.state)
+        self.chosen_design = name
+
     # ---------------------------------------------------------------- undo and redo
 
     def record_undo_step(self, merge_key: Hashable | None = None) -> None:
@@ -614,11 +666,13 @@ class OpticalModel:
     def has_unsaved_changes(self) -> bool:
         """True if the design differs from the one last saved, opened, imported or started.
 
-        Which field is selected is saved in a project file, but choosing another one does
-        not count as a change. Nor does an image plane moved by less than
-        ``history.IMAGE_Z_TOLERANCE_MM``, as "Lock focus" refocusing an unchanged bench does.
+        Adding, changing or removing a named design counts. Which field is selected is saved
+        in a project file, but choosing another one does not count as a change. Nor does an
+        image plane moved by less than ``history.IMAGE_Z_TOLERANCE_MM``, as "Lock focus"
+        refocusing an unchanged bench does.
         """
-        return not same_design(self.state, self.saved_state)
+        changed_designs = self.named_designs != self.saved_named_designs
+        return changed_designs or not same_design(self.state, self.saved_state)
 
     def mark_saved(self) -> None:
         """Remember the current design as the saved one.
@@ -628,6 +682,7 @@ class OpticalModel:
         first autofocus).
         """
         self.saved_state = copy.deepcopy(self.state)
+        self.saved_named_designs = copy.deepcopy(self.named_designs)
 
     def new_design(self) -> None:
         """Start again: no lenses, one default field, no project file.
@@ -636,6 +691,8 @@ class OpticalModel:
         """
         self.state = OpticalState()
         self.project_path = None
+        self.named_designs = []
+        self.chosen_design = None
         self.mark_saved()
         self.clear_undo_history()
 
@@ -687,7 +744,7 @@ class OpticalModel:
         if not target.suffix:
             target = target.with_suffix(project_file.FILE_EXTENSION)
         state_to_save = replace(self.state, imported_from=None) if forget_import else self.state
-        project_file.save_project(state_to_save, target)
+        project_file.save_project(state_to_save, target, self.named_designs)
         self.state.imported_from = state_to_save.imported_from
         if forget_import:
             self.history.forget_imported_source()  # or undo would bring the record back
@@ -704,7 +761,10 @@ class OpticalModel:
             If the file cannot be read or is not a valid project. The design is then left
             as it was.
         """
-        self.state = project_file.load_project(file_path)
+        project = project_file.read_project(file_path)
+        self.state = project.state
+        self.named_designs = project.named_designs
+        self.chosen_design = named_designs.matching_design(self.named_designs, self.state)
         self.project_path = Path(file_path)
         self.mark_saved()
         self.clear_undo_history()
@@ -736,6 +796,8 @@ class OpticalModel:
         imported = zmx_import.load_zmx(file_path, self.catalog)
         self.state = imported.state
         self.project_path = None
+        self.named_designs = []
+        self.chosen_design = None
         self.mark_saved()
         self.clear_undo_history()
         return imported.notes
