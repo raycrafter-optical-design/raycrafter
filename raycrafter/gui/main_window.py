@@ -122,6 +122,7 @@ from raycrafter.gui.focal_rays_panel import FocalRaysPanel
 from raycrafter.gui.gap_optimiser import GapOptimiser
 from raycrafter.gui.lens_browser import LensBrowser
 from raycrafter.gui.lens_replacement import LensReplacer
+from raycrafter.gui.lesson_actions import LessonActions
 from raycrafter.gui.report_actions import ReportActions
 from raycrafter.gui.side_view import SideView
 from raycrafter.gui.status_readouts import StatusReadouts
@@ -173,6 +174,7 @@ class MainWindow(QMainWindow):
         self.files = FileActions(self)  # the File menu
         self.replacer = LensReplacer(self)  # the lens menu's replace actions
         self.gap_optimiser = GapOptimiser(self)  # the gap menu's optimise actions
+        self.lessons = LessonActions(self)  # Help > Guided examples
         self.reports = ReportActions(self)  # "Generate report", kept up to date
         self._build_widgets()
         self.tools = ToolActions(self)  # what the palette's tools do
@@ -378,6 +380,8 @@ class MainWindow(QMainWindow):
             self.open_documentation,
             shortcut=QKeySequence.StandardKey.HelpContents,
         )
+        guided = add_action(help_menu, "Guided examples", self.lessons.open_lessons)
+        guided.setToolTip("Lessons in your web browser that build designs step by step here")
 
     def _connect_signals(self) -> None:
         """Wire the side view, the focus lock and keyboard shortcuts to their handlers."""
@@ -758,10 +762,15 @@ class MainWindow(QMainWindow):
             self.title_text_hidden = True
 
     def closeEvent(self, event: QCloseEvent) -> None:
-        """Closing the window (or Quit) asks first if there are unsaved changes."""
+        """Closing the window (or Quit) asks first if there are unsaved changes.
+
+        A lesson is ended first, so that the question is about the user's own design.
+        """
+        self.lessons.end_lesson()
         if self.files.confirm_discard_changes("quitting"):
             self.reports.stop()
             self.design_bar.stop()
+            self.lessons.stop()
             event.accept()
         else:
             event.ignore()
@@ -909,6 +918,15 @@ class MainWindow(QMainWindow):
         self.update_mtf_tab()
         self.update_field_tab()
         self.set_slow_plots_faded(False)
+
+    def analysis_tab_widgets(self) -> list:
+        """The three tab widgets of plots below the side view."""
+        return [self.spot_tabs, self.mtf_tabs, self.field_tabs]
+
+    def set_teaching_groups(self, groups: set[str]) -> None:
+        """Show exactly these groups of teaching overlays, as if ticked in the View menu."""
+        for group, action in self.teaching_actions.items():
+            action.setChecked(group in groups)
 
     def show_teaching_group(self, group: str, shown: bool) -> None:
         """Switch one group of the teaching overlays on or off (View > Teaching overlays)."""

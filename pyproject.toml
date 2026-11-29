@@ -78,7 +78,7 @@ exclude = ["tests*"]
 # The HTML report's style sheet and scripts, and the copy of three.js its 3D view uses.
 "raycrafter.report" = ["assets/*.css", "assets/*.js", "assets/three/*"]
 # The lessons' text (their steps are Python modules).
-"raycrafter.lessons" = ["*/lesson.md"]
+"raycrafter.lessons" = ["*/lesson.md", "assets/*.js"]
 
 [tool.pytest.ini_options]
 addopts = "--cov=raycrafter"

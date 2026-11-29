@@ -1,0 +1,126 @@
+"""The lesson player's Qt-free parts (#92): the session, progress and the server."""
+
+import json
+from pathlib import Path
+from urllib.error import HTTPError
+from urllib.request import Request, urlopen
+
+import pytest
+
+from raycrafter.core.model import OpticalModel
+from raycrafter.lessons import progress
+from raycrafter.lessons.server import LessonServer
+from raycrafter.lessons.session import LessonSession
+
+LESSON = "camera_lenses"
+
+
+@pytest.fixture(autouse=True)
+def progress_file(tmp_path, monkeypatch):
+    path = tmp_path / "lessons.json"
+    monkeypatch.setenv(progress.PROGRESS_FILE_VARIABLE, str(path))
+    return path
+
+
+def focal_length(model: OpticalModel) -> float:
+    return model.state.elements[0].paraxial_focal_length_mm
+
+
+def test_moving_between_steps_restores_the_intended_design_after_edits():
+    model, session = OpticalModel(), LessonSession()
+    session.show_step(model, LESSON, 1)
+    assert focal_length(model) == 50.0 and not model.has_unsaved_changes()
+    model.state.elements[0].z += 30.0  # the student moves the lens
+    session.show_step(model, LESSON, 2)
+    session.show_step(model, LESSON, 1)
+    assert model.state.elements[0].z == 100.0
+    assert model.current_design() == "Step 1: A 50 mm lens"
+    assert [each.name for each in model.named_designs][1] == "Step 2: A 250 mm lens"
+
+
+def test_leaving_a_lesson_restores_the_users_design(tmp_path):
+    model, session = OpticalModel(), LessonSession()
+    model.add_named_design("Mine")
+    model.state.fields[0].angle_deg = 1.5
+    model.record_undo_step()
+    model.project_path = Path(tmp_path / "mine.raycrafter")
+    before = (model.state, model.named_designs, model.has_unsaved_changes(), model.history)
+
+    session.show_step(model, LESSON, 2)
+    assert model.project_path is None  # Save cannot write the lesson over the user's file
+    model.state.elements[0].z += 10.0
+    session.end(model)
+    assert not session.active
+    assert model.state is before[0] and model.named_designs is before[1]
+    assert model.has_unsaved_changes() == before[2] and model.history is before[3]
+    assert model.project_path == tmp_path / "mine.raycrafter"
+    assert model.state.fields[0].angle_deg == 1.5
+    session.end(model)  # nothing happens without a lesson
+
+
+def test_a_step_that_does_not_exist_is_refused():
+    model, session = OpticalModel(), LessonSession()
+    with pytest.raises(IndexError):
+        session.show_step(model, LESSON, 9)
+    with pytest.raises(ValueError):
+        session.show_step(model, "nonsense", 1)
+    assert not session.active and focal_length(model) is None
+
+
+def test_progress_is_kept_and_survives_a_bad_file(progress_file):
+    assert progress.lesson_progress(LESSON) == {"step": 1, "seen": []}
+    progress.record_step(LESSON, 2)
+    progress.record_step(LESSON, 3)
+    assert progress.lesson_progress(LESSON) == {"step": 3, "seen": [2, 3]}
+    progress_file.write_text("not json")
+    assert progress.lesson_progress(LESSON) == {"step": 1, "seen": []}
+
+
+@pytest.fixture
+def server():
+    calls = []
+    lesson_server = LessonServer(
+        lambda name, number: calls.append((name, number)), lambda: calls.append("end")
+    )
+    lesson_server.start()
+    lesson_server.calls = calls
+    yield lesson_server
+    lesson_server.stop()
+
+
+def post(url: str, origin: str | None = None) -> int:
+    headers = {} if origin is None else {"Origin": origin}
+    try:
+        return urlopen(Request(url, method="POST", headers=headers)).status
+    except HTTPError as error:
+        return error.code
+
+
+def test_the_server_plays_a_lesson(server):
+    index = urlopen(server.url).read().decode()
+    assert f'href="{LESSON}/"' in index
+    page = urlopen(server.lesson_url(LESSON)).read().decode()
+    assert 'id="next"' in page and page.count('class="step"') == 3
+    assert json.loads(urlopen(server.lesson_url(LESSON) + "progress").read()) == {
+        "step": 1,
+        "seen": [],
+    }
+    assert post(server.lesson_url(LESSON) + "step/2") == 200
+    assert post(server.url + "end") == 200
+    assert server.calls == [(LESSON, 2), "end"]
+    assert progress.lesson_progress(LESSON)["step"] == 2
+
+
+@pytest.mark.parametrize("path", ["step/0", "step/9", "step/x", "nothing"])
+def test_requests_that_make_no_sense_are_refused(server, path):
+    assert post(server.lesson_url(LESSON) + path) == 404
+    assert server.calls == []
+
+
+def test_only_the_lessons_own_pages_may_drive_the_app(server):
+    wrong_token = server.url.replace(server.token, "guess")
+    assert post(wrong_token + f"{LESSON}/step/1") == 404
+    assert post(server.lesson_url(LESSON) + "step/1", origin="https://example.com") == 404
+    own_origin = server.url.split(f"/{server.token}")[0]
+    assert post(server.lesson_url(LESSON) + "step/1", origin=own_origin) == 200
+    assert server.calls == [(LESSON, 1)]

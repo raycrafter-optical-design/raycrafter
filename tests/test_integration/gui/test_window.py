@@ -93,7 +93,10 @@ def test_help_menu_opens_the_documentation(application, monkeypatch):
     opened_urls = []
     monkeypatch.setattr(QDesktopServices, "openUrl", lambda url: opened_urls.append(url.toString()))
     help_menu = window.menuBar().actions()[-1].menu()
-    help_menu.actions()[0].trigger()
+    documentation = next(
+        action for action in help_menu.actions() if action.text() == "RayCrafter Documentation"
+    )
+    documentation.trigger()
     assert opened_urls == [DOCS_URL]
     window.close()
 

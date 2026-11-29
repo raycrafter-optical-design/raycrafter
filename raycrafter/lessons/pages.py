@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import html
 import re
+from importlib import resources
 
 import markdown
 
@@ -35,6 +36,13 @@ main.lesson { max-width: 900px; }
 .lesson figure.picture svg { max-width: 460px; display: block; margin: 0 auto; }
 .lesson figcaption { font-size: 13px; color: var(--muted); text-align: center; }
 .lesson .lesson-list a { font-size: 18px; font-weight: 600; }
+nav.player { position: sticky; top: 0; z-index: 5; display: flex; flex-wrap: wrap; gap: 8px;
+  align-items: center; background: var(--bg); padding: 10px 0; }
+nav.player button { font: inherit; font-size: 14px; padding: 5px 12px; border-radius: 8px;
+  border: 1px solid #adb5bd; background: white; cursor: pointer; }
+nav.player button:disabled { opacity: 0.4; cursor: default; }
+nav.player #step-count { font-weight: 600; min-width: 90px; text-align: center; }
+nav.player #player-status { flex-basis: 100%; margin: 0; font-size: 13px; color: var(--muted); }
 """
 
 
@@ -76,13 +84,43 @@ def lesson_page_html(lesson: Lesson) -> str:
     return _page(lesson.title, lesson.summary, "".join(articles))
 
 
-def lessons_index_html(names: list[str]) -> str:
-    """A page listing the lessons, each linking to ``NAME.html``."""
+def lesson_player_html(lesson: Lesson) -> str:
+    """The lesson for the player (#92): one step at a time, with buttons that move between
+    steps, reload a step, and end the lesson (``assets/player.js``, ``server``)."""
+    designs = [step_design(lesson, number) for number in range(1, len(lesson.steps) + 1)]
+    articles = [f"<article>{render_text(lesson.introduction, designs)}</article>"]
+    for number, (each, design) in enumerate(zip(lesson.steps, designs), start=1):
+        articles.append(
+            '<article class="step" hidden>'
+            f'<h2><span class="step-number">Step {number}.</span> {html.escape(each.title)}</h2>'
+            f"{render_text(each.text, designs)}"
+            "</article>"
+        )
+    controls = (
+        '<nav class="player">'
+        '<button id="previous">← Previous</button><span id="step-count"></span>'
+        '<button id="next">Next →</button>'
+        '<button id="reset" title="Put this step\'s design back on the bench">Reset step</button>'
+        '<button id="end" title="Put your own design back on the bench">End lesson</button>'
+        '<p id="player-status"></p></nav>'
+    )
+    script = f"<script>{_read_asset('player.js')}</script>"
+    return _page(lesson.title, lesson.summary, controls + "".join(articles) + script)
+
+
+def _read_asset(file_name: str) -> str:
+    """Text of one of the lessons' packaged asset files."""
+    return resources.files("raycrafter.lessons").joinpath("assets", file_name).read_text("utf-8")
+
+
+def lessons_index_html(names: list[str], link_suffix: str = ".html") -> str:
+    """A page listing the lessons, each linking to ``NAME`` and ``link_suffix`` (".html" for
+    the files of the online copy, "/" for the player's server)."""
     entries = []
     for name in names:
         lesson = load_lesson(name)
         entries.append(
-            f'<li><a href="{html.escape(name)}.html">{html.escape(lesson.title)}</a>'
+            f'<li><a href="{html.escape(name)}{link_suffix}">{html.escape(lesson.title)}</a>'
             f"<p>{html.escape(lesson.summary)}</p></li>"
         )
     body = f'<article><ul class="lesson-list">{"".join(entries)}</ul></article>'
