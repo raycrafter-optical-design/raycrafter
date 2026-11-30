@@ -88,7 +88,8 @@ Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane
 - The detector is not an element: it lives on the IP, blocks nothing and is not in OL or ZMX.
 - The back aperture is a mark like the stop: replacing the lens passes it on, a Plossl keeps it
   on its first lens, it changes no optics (left out of `modified_since_import`), not in ZMX. It
-  may be an open aperture (a plane with no light blocked).
+  may be an open aperture (a plane with no light blocked): it then has no size
+  (`c.back_aperture.has_no_size`) and every view draws it as a plane of fixed height.
 - A stop aperture is never open. Replacing the stop lens passes the role on. With no stop (cleared
   or deleted) `OS.fields_fill_stop` is off too.
 - An open aperture has no OL surface (`surface_count` 0), so it cannot change a result.
@@ -258,3 +259,9 @@ W: flipped, the on-axis spot is 4-8 times smaller but the tilted one 20-50% larg
 D: focal point in front of (or within 1 mm of) the axis start: the whole design shifts along. At
 or beyond the IP: the IP moves behind it, unless its gap is locked. Rob agreed.
 W: refusing left a warning with no way to act on it. Moving the IP may lose focus: accepted.
+
+### 261130 An open back aperture is drawn as a plane with no size (#138)
+D: dashed line of fixed height tagged "no size set", not a diaphragm following the beam; the
+element menu's "Set pupil diameter…" gives it one. Rules and results unchanged. Rob's choice.
+W: a pupil that opens with the beam is confusing. Rejected: requiring a size when marking it (it
+would block light, and a size copied from the beam is arbitrary).

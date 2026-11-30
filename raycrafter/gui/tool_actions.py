@@ -40,6 +40,7 @@ from collections.abc import Callable
 from typing import TYPE_CHECKING
 
 from raycrafter.core.apertures import DEFAULT_OPEN_DIAMETER_MM
+from raycrafter.core.back_aperture import has_no_size
 from raycrafter.core.detector import changed_detector
 from raycrafter.core.placement import PARAXIAL_SEMI_APERTURE_MM
 from raycrafter.core.state import AnyElement, Detector, PlacedAperture, PlacedLens
@@ -231,7 +232,10 @@ class ToolActions:
             # The stop cannot be opened: the slider reaches twice its present size instead.
             open_mm = max(2.0 * aperture.diameter_mm, DEFAULT_OPEN_DIAMETER_MM)
         self.bar.aperture_slider.show_aperture(
-            aperture.diameter_mm, open_mm, can_open=not aperture.is_stop
+            aperture.diameter_mm,
+            open_mm,
+            can_open=not aperture.is_stop,
+            no_size=has_no_size(aperture),
         )
 
     def on_aperture_changed(self, diameter_mm: float | None) -> None:

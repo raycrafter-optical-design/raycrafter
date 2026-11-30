@@ -18,7 +18,9 @@ from PyQt6.QtCore import Qt
 
 from raycrafter import palette
 from raycrafter.core.apertures import DEFAULT_OPEN_DIAMETER_MM
+from raycrafter.core.back_aperture import has_no_size
 from raycrafter.core.plot_geometry import (
+    NO_SIZE_PLANE_HALF_HEIGHT_MM,
     aperture_blade_mm,
     aperture_radius_mm,
     lens_surface_arcs,
@@ -30,6 +32,7 @@ LENS_FILL_ALPHA = 70  # fill opacity (0-255) of a lens on the bench
 GHOST_FILL_ALPHA = 35  # fill opacity of a lens being placed
 PARAXIAL_LINE_WIDTH_PX = 3  # a paraxial lens is drawn as a line this thick
 APERTURE_LINE_WIDTH_PX = 5  # an aperture's blades are drawn this thick
+NO_SIZE_LINE_WIDTH_PX = 2.5  # the dashed plane of a back aperture with no size
 PARAXIAL_ARROW_SIZE_PX = 11  # size of the arrowheads at each end of a paraxial lens
 PARAXIAL_GRAB_HALF_WIDTH_PX = 5  # a paraxial lens can be hovered and dragged this far either side
 SELECTION_GLOW_ALPHA = 45  # opacity (0-255) of the glow round the selected element
@@ -146,7 +149,8 @@ class LensShape(ElementShape):
 
 
 class ApertureShape(ElementShape):
-    """An aperture: a thick blade from each edge of its opening outwards.
+    """An aperture: a thick blade from each edge of its opening outwards. A back aperture
+    with no size is instead a dashed line of fixed height (#138).
 
     Attributes
     ----------
@@ -162,8 +166,15 @@ class ApertureShape(ElementShape):
         plot_item.addItem(self.outline)
 
     def draw(self, element: AnyElement, colour: str, dashed: bool = False) -> None:
-        """Draw the two blades about the opening."""
+        """Draw the two blades about the opening, or the plane of a back aperture with no
+        size."""
         assert isinstance(element, PlacedAperture)
+        if has_no_size(element):
+            reach = NO_SIZE_PLANE_HALF_HEIGHT_MM
+            self.outline.setData([element.z, element.z], [-reach, reach])
+            line_style = Qt.PenStyle.DotLine if dashed else Qt.PenStyle.DashLine
+            self.outline.setPen(pg.mkPen(colour, width=NO_SIZE_LINE_WIDTH_PX, style=line_style))
+            return
         inner, outer = aperture_blade_mm(aperture_radius_mm(element, self.open_diameter_mm))
         self.outline.setData(
             [element.z, element.z, np.nan, element.z, element.z],
@@ -187,6 +198,8 @@ def drawn_half_height_mm(
     element: AnyElement, open_diameter_mm: float = DEFAULT_OPEN_DIAMETER_MM
 ) -> float:
     """How far above the axis an element is drawn (mm)."""
+    if has_no_size(element):
+        return NO_SIZE_PLANE_HALF_HEIGHT_MM
     if isinstance(element, PlacedAperture):
         return aperture_blade_mm(aperture_radius_mm(element, open_diameter_mm))[1]
     return element.semi_aperture

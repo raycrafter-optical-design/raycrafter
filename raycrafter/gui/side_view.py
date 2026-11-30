@@ -43,6 +43,7 @@ from PyQt6.QtGui import QColor, QCursor, QFont
 from raycrafter import palette
 from raycrafter.core.analysis import RayPaths
 from raycrafter.core.apertures import DEFAULT_OPEN_DIAMETER_MM
+from raycrafter.core.back_aperture import has_no_size
 from raycrafter.core.field_colours import field_colours
 from raycrafter.core.focal_links import gap_notes
 from raycrafter.core.gaps import MIN_IMAGE_GAP_MM, SOURCE_GAP_INDEX, AirGap
@@ -53,6 +54,7 @@ from raycrafter.core.plot_geometry import (
     DEFAULT_AXIS_Z_RANGE,
     IMAGE_EDGE_GAP_MM,
     axis_ranges,
+    back_aperture_tag_text,
     ray_polylines,
     source_caption,
 )
@@ -521,7 +523,9 @@ class SideView(pg.PlotWidget):
         for marked_index in (self.hovered_index, self.highlighted_element_index):
             if marked_index is not None and marked_index < len(self.model.state.elements):
                 darkened += self.model.block_indices(marked_index)
-        if isinstance(element, PlacedAperture):
+        if has_no_size(element):
+            normal, hover = palette.BACK_APERTURE, palette.BACK_APERTURE_HOVER
+        elif isinstance(element, PlacedAperture):
             normal = palette.APERTURE_OPEN if element.is_open else palette.APERTURE
             hover = palette.APERTURE_OPEN_HOVER if element.is_open else palette.APERTURE_HOVER
         elif element.assembly_id is not None:
@@ -608,7 +612,7 @@ class SideView(pg.PlotWidget):
         if element.is_stop:
             text += " · stop"
         if element.is_back_aperture:
-            text += " · back aperture"
+            text += f" · {back_aperture_tag_text(element)}"
         self._show_name_tag(
             text,
             element.z,

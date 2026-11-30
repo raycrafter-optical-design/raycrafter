@@ -26,6 +26,7 @@ from raycrafter.core.analysis import (
     RayFanResult,
     airy_radius,
 )
+from raycrafter.core.back_aperture import has_no_size
 from raycrafter.core.dispersion import compute_dispersion_spectrum
 from raycrafter.core.distortion import DistortionResult, compute_distortion
 from raycrafter.core.field_colours import field_colours
@@ -49,9 +50,11 @@ from raycrafter.core.focus_curves import (
 from raycrafter.core.overlays import Annotations, compute_annotations
 from raycrafter.core.plot_geometry import (
     MAPPING_NAMES,
+    NO_SIZE_PLANE_HALF_HEIGHT_MM,
     aperture_blade_mm,
     aperture_radius_mm,
     axis_ranges,
+    back_aperture_tag_text,
     back_aperture_view_half_width_mm,
     circle_outline,
     detector_outline,
@@ -173,7 +176,34 @@ def draw_paraxial_lens(axes, lens: PlacedLens) -> None:
 
 
 def draw_aperture(axes, aperture: PlacedAperture, open_diameter_mm: float) -> None:
-    """An aperture: a thick blade from each edge of its opening outwards, paler while open."""
+    """An aperture: a thick blade from each edge of its opening outwards, paler while open.
+    A back aperture with no size is a dashed line of fixed height, with its tag."""
+    if has_no_size(aperture):
+        reach = NO_SIZE_PLANE_HALF_HEIGHT_MM
+        axes.plot(
+            [aperture.z, aperture.z],
+            [-reach, reach],
+            color=palette.BACK_APERTURE,
+            linewidth=1.8,
+            linestyle="--",
+            zorder=5.2,  # over the image plane, which may be just behind it
+        )
+        axes.text(
+            aperture.z,
+            reach + 1.0,
+            back_aperture_tag_text(aperture),
+            color="white",
+            fontsize=9.0,
+            ha="center",
+            va="bottom",
+            zorder=6,
+            bbox={
+                "boxstyle": "round,pad=0.25",
+                "facecolor": palette.BACK_APERTURE,
+                "edgecolor": "none",
+            },
+        )
+        return
     colour = palette.APERTURE_OPEN if aperture.is_open else palette.APERTURE
     inner_mm, outer_mm = aperture_blade_mm(aperture_radius_mm(aperture, open_diameter_mm))
     for side in (1.0, -1.0):

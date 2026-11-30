@@ -45,8 +45,10 @@ import numpy as np
 
 from raycrafter import palette
 from raycrafter.core.analysis import RayPaths, trace_fast, trace_ray_bundles
+from raycrafter.core.back_aperture import has_no_size
 from raycrafter.core.field_colours import field_colours
 from raycrafter.core.plot_geometry import (
+    NO_SIZE_PLANE_HALF_HEIGHT_MM,
     aperture_blade_mm,
     aperture_radius_mm,
     detector_outline,
@@ -264,7 +266,18 @@ def lens_object(lens: PlacedLens) -> SceneObject:
 
 
 def aperture_object(aperture: PlacedAperture, open_diameter_mm: float) -> SceneObject:
-    """An aperture: a flat ring around its opening, paler while it is open."""
+    """An aperture: a flat ring around its opening, paler while it is open. A back aperture
+    with no size is a faint disc of fixed size."""
+    if has_no_size(aperture):
+        reach = NO_SIZE_PLANE_HALF_HEIGHT_MM
+        return SceneObject(
+            name=aperture.name,
+            kind=APERTURE,
+            colour=palette.BACK_APERTURE,
+            opacity=PLANE_OPACITY,
+            meshes=(disc(reach, aperture.z),),
+            lines=(circle(reach, aperture.z),),
+        )
     opening_mm = aperture_radius_mm(aperture, open_diameter_mm)
     inner_mm, outer_mm = aperture_blade_mm(opening_mm)
     return SceneObject(

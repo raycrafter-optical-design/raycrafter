@@ -11,6 +11,7 @@ import numpy as np
 
 from raycrafter import palette
 from raycrafter.core.analysis import FNumberResult, RayPaths, SpotResult, airy_radius
+from raycrafter.core.back_aperture import has_no_size
 from raycrafter.core.collimation import CollimationResult
 from raycrafter.core.distortion import DistortionResult
 from raycrafter.core.field_sweep import BackApertureResult, FootprintResult
@@ -22,6 +23,7 @@ from raycrafter.core.prescription import surface_sag
 from raycrafter.core.scan_mirror import scan_angles_deg, side_outline
 from raycrafter.core.state import (
     AXIS_START_Z,
+    AnyElement,
     AnyField,
     BeamField,
     Detector,
@@ -49,6 +51,10 @@ MAPPING_NAMES = {"f-tan": "f-tan θ", "f-theta": "f-θ"}  # the ideal rules for 
 
 DETECTOR_VIEW_MARGIN = 1.15  # a detector plot reaches this far beyond what it must hold
 MAX_DETECTOR_VIEW_FACTOR = 3.0  # but no further than this many detector sizes
+
+
+# How far from the axis (mm) a back aperture with no size is drawn, whatever the beams do.
+NO_SIZE_PLANE_HALF_HEIGHT_MM = 15.0
 
 
 def axis_ranges(state: OpticalState) -> tuple[tuple[float, float], tuple[float, float]]:
@@ -145,6 +151,11 @@ def lens_surface_arcs(lens: PlacedLens, point_count: int = 60) -> tuple[np.ndarr
         surface_arcs_z.append(vertex_z + surface_sag(surface.radius, edge_y))
         vertex_z += surface.thickness_after
     return edge_y, surface_arcs_z
+
+
+def back_aperture_tag_text(element: AnyElement) -> str:
+    """What the tag over the back aperture says."""
+    return "back aperture \u00b7 no size set" if has_no_size(element) else "back aperture"
 
 
 def aperture_radius_mm(aperture: PlacedAperture, open_diameter_mm: float) -> float:
