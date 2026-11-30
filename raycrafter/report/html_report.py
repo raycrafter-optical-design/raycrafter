@@ -21,6 +21,7 @@ Example
 from __future__ import annotations
 
 import html
+from collections.abc import Callable
 from datetime import datetime
 
 from matplotlib.figure import Figure
@@ -97,24 +98,45 @@ def card_html(
     )
 
 
+def analysis_card_html(
+    key: str,
+    title: str,
+    unavailable_reason: str,
+    subtitle_html: str,
+    draw_body: Callable[[], str],
+    width_class: str,
+) -> str:
+    """The card of an analysis (see ``card_html``). Where it means nothing for the design,
+    the card has the reason in place of the subtitle and plot (``core.availability``)."""
+    if unavailable_reason:
+        reason = f'<p class="unavailable">{html.escape(unavailable_reason)}</p>'
+        return card_html(key, title, "Not available for this design", reason, width_class)
+    return card_html(key, title, subtitle_html, draw_body(), width_class)
+
+
 def wavefront_cards(model: OpticalModel) -> list[str]:
     """The cards of the point spread function and of the Strehl ratio across the field."""
     psf = model.compute_psf()
     sweep = model.compute_wavefront_vs_field()
+    against = " &middot; against a plane wave" if sweep.collimated else ""
     return [
-        card_html(
+        analysis_card_html(
             "psf",
             "Point spread function",
+            psf.unavailable_reason,
             html.escape(psf_text(psf)).replace("   ", " &middot; "),
-            figures.figure_to_inline_svg(draw_psf(psf)) + figures.notes_html(psf.notes),
+            lambda: figures.figure_to_inline_svg(draw_psf(psf)) + figures.notes_html(psf.notes),
             "span-3",
         ),
-        card_html(
+        analysis_card_html(
             "wavefront_vs_field",
             "Strehl ratio and wavefront error against field angle",
-            html.escape(sweep.unavailable_reason or f"Field {sweep.field_index} swung"),
-            figures.figure_to_inline_svg(draw_wavefront_vs_field(sweep))
-            + figures.notes_html(sweep.notes),
+            sweep.unavailable_reason,
+            f"Field {sweep.field_index} swung{against}",
+            lambda: (
+                figures.figure_to_inline_svg(draw_wavefront_vs_field(sweep))
+                + figures.notes_html(sweep.notes)
+            ),
             "span-3",
         ),
     ]
@@ -401,11 +423,12 @@ def build_report_html(model: OpticalModel) -> str:
             figures.figure_to_inline_svg(figures.draw_spot_diagram(state, fast_trace)),
             "span-2",
         ),
-        card_html(
+        analysis_card_html(
             "through_focus",
             "Through-focus",
+            through_focus.unavailable_reason,
             f"Best focus {best_focus_text} mm from the image plane",
-            figures.figure_to_inline_svg(figures.draw_through_focus(through_focus)),
+            lambda: figures.figure_to_inline_svg(figures.draw_through_focus(through_focus)),
             "span-2",
         ),
         card_html(
@@ -418,11 +441,12 @@ def build_report_html(model: OpticalModel) -> str:
             figures.figure_to_inline_svg(figures.draw_ray_fan(ray_fan)),
             "span-3",
         ),
-        card_html(
+        analysis_card_html(
             "field",
             "Field curvature",
+            curvature.unavailable_reason,
             "Best focus against field angle",
-            figures.figure_to_inline_svg(
+            lambda: figures.figure_to_inline_svg(
                 figures.draw_field_curvature(curvature, chief_ray_angle_deg(state, selected))
             ),
             "span-3",

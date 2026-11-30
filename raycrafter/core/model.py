@@ -18,6 +18,8 @@ named in each docstring, as functions of an ``OpticalState``:
 - ``gap_optimisation``: setting a gap to collimate the output or focus.
 - ``focusing``: autofocus, and the image of the source plane.
 - ``analysis``: spots, MTF, ray fans and the other analyses.
+- ``focus_curves``: through-focus and field curvature.
+- ``availability``: which analyses mean something for a design.
 - ``focal_rays``: the rays near the image plane, by wavelength.
 - ``overlays``: the teaching overlays.
 - ``collimation``: readouts of the light leaving the system.
@@ -50,6 +52,7 @@ from raycrafter.core import (
     analysis,
     apertures,
     assemblies,
+    availability,
     back_aperture,
     beam_crossing,
     collimation,
@@ -62,6 +65,7 @@ from raycrafter.core import (
     fields,
     focal_links,
     focal_rays,
+    focus_curves,
     focusing,
     gap_optimisation,
     gaps,
@@ -552,9 +556,15 @@ class OpticalModel:
         """The bench as 3D geometry, for the 3D views (``scene.build_scene``)."""
         return scene.build_scene(self.state)
 
-    def compute_through_focus(self, fast_trace: analysis.FastTrace) -> analysis.ThroughFocusResult:
-        """RMS radius against image plane position (see ``analysis.compute_through_focus``)."""
-        return analysis.compute_through_focus(self.state, fast_trace)
+    def unavailable_analyses(self) -> dict[str, str]:
+        """Why analyses mean nothing for this design (``availability.unavailable_reasons``)."""
+        return availability.unavailable_reasons(self.state)
+
+    def compute_through_focus(
+        self, fast_trace: analysis.FastTrace
+    ) -> focus_curves.ThroughFocusResult:
+        """RMS radius against image plane position (``focus_curves.compute_through_focus``)."""
+        return focus_curves.compute_through_focus(self.state, fast_trace)
 
     def compute_ray_fan(self) -> analysis.RayFanResult:
         """Transverse ray aberration (see ``analysis.compute_ray_fan``)."""
@@ -564,9 +574,9 @@ class OpticalModel:
         """FFT MTF of the selected field (see ``analysis.compute_mtf``)."""
         return analysis.compute_mtf(self.state)
 
-    def compute_field_curvature(self) -> analysis.FieldCurvatureResult:
-        """Best focus against field angle (see ``analysis.compute_field_curvature``)."""
-        return analysis.compute_field_curvature(self.state)
+    def compute_field_curvature(self) -> focus_curves.FieldCurvatureResult:
+        """Best focus against field angle (see ``focus_curves.compute_field_curvature``)."""
+        return focus_curves.compute_field_curvature(self.state)
 
     def compute_distortion(
         self, reference: str = "chief_ray", mapping: str = "f-tan"

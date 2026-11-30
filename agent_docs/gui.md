@@ -6,7 +6,7 @@ Tests: unit `test_scaled_slider` `test_compile_notice` `test_view_3d` `test_gui_
 `test_recent_files`; all of
 `tests/test_integration/gui/` (fixtures in its `conftest.py`, shared helpers `helpers.py`, one
 file per area: placing, gaps, assemblies, fields, lens_browser, side_view, files, undo,
-report_3d, window, apertures, detector, drop_downs, stop, key_planes, sweeps, focal_rays, named_designs, teaching, lessons, focus_notice). A new GUI test goes in its area's file.
+report_3d, window, apertures, detector, drop_downs, stop, key_planes, sweeps, focal_rays, named_designs, teaching, lessons, focus_notice, availability). A new GUI test goes in its area's file.
 
 ## Layout of the window (MW)
 - Left: `ToolPalette` (`g.tool_palette`; `Tool` enum). Top: `ContextBar` (`g.context_bar`;
@@ -110,7 +110,9 @@ report_3d, window, apertures, detector, drop_downs, stop, key_planes, sweeps, fo
 3. While `MW.is_dragging()`: no SV refit, no f-number or collimation (last values kept), no
    undo record; slow plots faded (`STALE_PLOT_OPACITY`).
 4. Slow path, `MW.update_slow_plots` after `SLOW_PLOT_DELAY_MS` (120) or on release: SV rays
-   antialiased, live report, 3D view, and the tab showing in the middle
+   antialiased, live report, 3D view, plots that mean nothing greyed out
+   (`MW.update_tab_availability` -> `analysis_panels.grey_out_tabs`, the reason as the tab's
+   tooltip; 4-10 ms), and the tab showing in the middle
    (MTF, ray fan, footprint, RMS against field) and bottom right (field curvature, distortion,
    back aperture). The three sweep panels take ~7-9 ms each on a small design (M-series Mac).
 

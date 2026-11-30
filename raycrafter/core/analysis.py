@@ -1,11 +1,12 @@
-"""Optical analyses of the bench: spots, through-focus, ray fans, MTF, field curvature, focus.
+"""Optical analyses of the bench: spots, ray fans, MTF, f-number, light at the detector.
 
 Every function takes an ``OpticalState``, builds the Optiland system from it and returns a
 small result dataclass holding plain numpy arrays, so that the GUI and the HTML report can
 draw the results without touching Optiland. Lengths are in mm unless the name says otherwise.
 
 The spots and side-view rays are computed for every field (beam). The other analyses, and
-autofocus, use the selected field (``OpticalState.selected_field``). Each field's rays are
+autofocus, use the selected field (``OpticalState.selected_field``). Through-focus and field
+curvature are in ``focus_curves``. Each field's rays are
 launched by ``raycrafter.core.ray_launch`` and traced at the field's own wavelength.
 
 Several analyses avoid re-tracing: after the last surface each ray is a straight line in air,
@@ -27,7 +28,6 @@ from optiland.rays import RealRays
 
 from raycrafter.core import detector
 from raycrafter.core.apertures import open_diameter_mm
-from raycrafter.core.fields import source_to_lens_mm, swung_to_angle
 from raycrafter.core.optic_builder import (
     build_optic,
     build_optic_for_beam,
@@ -57,13 +57,8 @@ from raycrafter.core.stop import filled_stop
 
 SPOT_RINGS = 6  # hexapolar rings for the spot diagram (127 rays)
 MTF_RAYS = 128
-FIELD_CURVATURE_MAX_ANGLE = 10.0  # degrees
-FIELD_CURVATURE_POINTS = 11
-FIELD_CURVATURE_FAN_RAYS = 21  # rays per fan for the field curvature estimate
 RAY_FAN_RAYS = 41  # rays across the pupil in each ray fan (odd, so one is the chief ray)
 PUPIL_PROBE_RAYS = 401  # rays across the beam used to find how much of it gets through
-THROUGH_FOCUS_DEPTHS = 4.0  # the through-focus window spans this many depths of focus
-THROUGH_FOCUS_MAX_HALF_RANGE_MM = 100.0  # ... but never more than this from the image plane
 
 
 # ----------------------------------------------------------------------------- results
@@ -183,16 +178,6 @@ class FastTrace:
 
 
 @dataclass
-class ThroughFocusResult:
-    """RMS spot radius against image plane position (straight-line propagation of the rays)."""
-
-    offsets: np.ndarray  # mm from the current image plane (positive = further from the lens)
-    rms_current: np.ndarray  # mm, for the selected field
-    best_offset: float  # mm, where the RMS is smallest
-    airy_radius: float | None  # mm; None for a parallel beam
-
-
-@dataclass
 class RayFanResult:
     """Transverse ray aberration at the image plane for the selected field (mm).
 
@@ -216,19 +201,6 @@ class MtfResult:
     tangential: np.ndarray
     sagittal: np.ndarray
     diffraction_limit: np.ndarray
-
-
-@dataclass
-class FieldCurvatureResult:
-    """Best-focus position of tangential and sagittal fans against field angle.
-
-    Shifts are in mm relative to the current image plane (positive = behind it). They are
-    NaN at angles where too few rays get through to find a focus.
-    """
-
-    angles: np.ndarray  # degrees
-    tangential_shift: np.ndarray
-    sagittal_shift: np.ndarray
 
 
 # ------------------------------------------------------------------------- helpers
@@ -578,53 +550,10 @@ def trace_ray_bundles(state: OpticalState, rings: int) -> list[RayPaths]:
     ]
 
 
-def trace_spot(state: OpticalState) -> SpotResult:
-    """Trace the spot of the selected field only."""
-    return _trace_spot(state, build_optic(state), state.selected_field)
-
-
-def compute_through_focus(state: OpticalState, fast_trace: FastTrace) -> ThroughFocusResult:
-    """RMS spot radius of the selected field for image planes either side of the current one.
-
-    The window is a few depths of focus (lambda / NA^2) wide, spans both the current image
-    plane and the best focus so both are always visible, and cannot reach back into the
-    last lens.
-    """
-    spot = fast_trace.spot
-    if not spot.has_light:
-        offsets = np.linspace(-1.0, 1.0, 161)
-        return ThroughFocusResult(
-            offsets=offsets,
-            rms_current=np.full(offsets.size, np.nan),
-            best_offset=0.0,
-            airy_radius=None,
-        )
-    max_offset = THROUGH_FOCUS_MAX_HALF_RANGE_MM
-    min_offset = max(state.last_back_z() - state.image_z + 0.5, -max_offset)
-
-    # A wide, coarse scan finds the best focus wherever it is; a fine scan then refines it.
-    coarse_offsets = np.linspace(min_offset, max_offset, 400)
-    coarse_best = coarse_offsets[np.argmin(rms_through_focus(spot, coarse_offsets))]
-    coarse_step = coarse_offsets[1] - coarse_offsets[0]
-    fine_offsets = np.linspace(coarse_best - coarse_step, coarse_best + coarse_step, 201)
-    best_offset = float(fine_offsets[np.argmin(rms_through_focus(spot, fine_offsets))])
-
-    wavelength_mm = spot.wavelength_um * 1e-3
-    if spot.numerical_aperture > 1e-4:
-        half_range = THROUGH_FOCUS_DEPTHS * wavelength_mm / spot.numerical_aperture**2
-    else:
-        half_range = max_offset
-    half_range = float(np.clip(half_range, 0.5, max_offset))
-
-    low = max(min(0.0, best_offset) - half_range, min_offset)
-    high = min(max(0.0, best_offset) + half_range, max_offset)
-    offsets = np.linspace(low, high, 161)
-    return ThroughFocusResult(
-        offsets=offsets,
-        rms_current=rms_through_focus(spot, offsets),
-        best_offset=best_offset,
-        airy_radius=airy_radius(spot),
-    )
+def trace_spot(state: OpticalState, light: AnyField | None = None) -> SpotResult:
+    """Trace the spot of one field (default: the selected one), which need not be a field of
+    the bench."""
+    return _trace_spot(state, build_optic(state), light or state.selected_field)
 
 
 def compute_ray_fan(state: OpticalState) -> RayFanResult:
@@ -825,67 +754,3 @@ def _optic_for_mtf(state: OpticalState) -> Optic | None:
     if beam_diameter_mm <= 0.0:
         return None
     return build_optic_for_beam(state, beam_at_lens, beam_diameter_mm=beam_diameter_mm)
-
-
-def _best_focus_offset(position: np.ndarray, slope: np.ndarray) -> float:
-    """Offset along z that minimises the variance of position + slope * offset.
-
-    Setting the derivative of var(position + slope * t) to zero gives the closed form
-    t = -cov(position, slope) / var(slope). NaN if fewer than three rays are given (too few
-    to define a focus; blocked rays are left out by the caller).
-    """
-    if position.size < 3:
-        return float("nan")
-    slope_variance = np.var(slope)
-    if slope_variance < 1e-18:
-        return 0.0
-    return float(-np.cov(position, slope, bias=True)[0, 1] / slope_variance)
-
-
-def compute_field_curvature(state: OpticalState) -> FieldCurvatureResult:
-    """Best-focus shift of the tangential and sagittal fans for field angles 0 to 10 degrees.
-
-    The selected field's beam is swung through the angles. At each angle a fan of rays
-    across the beam is traced to the image plane (a line in y for tangential, in x for
-    sagittal), and its best focus found in closed form (see ``_best_focus_offset``). Zero
-    means the image plane is in focus. This is used instead of Optiland's
-    ``FieldCurvature`` class (see agent_docs/analyses.md).
-
-    An object point is moved instead, below the axis, so that its chief ray rises through
-    the same angles (see ``fields.swung_to_angle``). With the object on the first lens every
-    shift is NaN.
-    """
-    angles = np.linspace(0.0, FIELD_CURVATURE_MAX_ANGLE, FIELD_CURVATURE_POINTS)
-    optic = build_optic(state)
-    selected = state.selected_field
-    if isinstance(selected, ObjectPoint) and source_to_lens_mm(state) <= 0.0:
-        no_focus = np.full(angles.size, np.nan)
-        return FieldCurvatureResult(angles, no_focus, no_focus.copy())
-
-    swung_fields = [swung_to_angle(state, selected, angle) for angle in angles]
-
-    # Every angle's two fans (along y, then along x) in one launch and one trace.
-    count = FIELD_CURVATURE_FAN_RAYS
-    along_y, along_x = pupil_points("line_y", count), pupil_points("line_x", count)
-    pupil_x = np.concatenate([along_y[0], along_x[0]])
-    pupil_y = np.concatenate([along_y[1], along_x[1]])
-    rays = trace_rays(optic, join_rays(launch_fields(state, swung_fields, optic, pupil_x, pupil_y)))
-    through = transmitted(rays)
-    x, y = np.asarray(rays.x, dtype=float), np.asarray(rays.y, dtype=float)
-    direction_z = np.asarray(rays.N, dtype=float)
-    slope_x = np.asarray(rays.L, dtype=float) / direction_z
-    slope_y = np.asarray(rays.M, dtype=float) / direction_z
-
-    tangential: list[float] = []
-    sagittal: list[float] = []
-    for number in range(angles.size):
-        first = number * pupil_x.size
-        for positions, slopes, shifts, start in (
-            (y, slope_y, tangential, first),
-            (x, slope_x, sagittal, first + count),
-        ):
-            fan = slice(start, start + count)
-            keep = through[fan]
-            shifts.append(_best_focus_offset(positions[fan][keep], slopes[fan][keep]))
-
-    return FieldCurvatureResult(angles, np.array(tangential), np.array(sagittal))

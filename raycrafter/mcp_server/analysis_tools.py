@@ -63,7 +63,11 @@ class AnalysisTools:
         }
 
     def get_through_focus(self) -> dict:
-        """RMS spot radius (um) of the selected field against image plane offset (mm)."""
+        """RMS spot radius (um) of the selected field against image plane offset (mm).
+
+        Where the light comes to no focus (e.g. a collimated output) the lists are empty and
+        note says why.
+        """
         fast_trace = self.model.trace_fast()
         result = self.model.compute_through_focus(fast_trace)
         indices = _thinning_indices(len(result.offsets))
@@ -75,17 +79,23 @@ class AnalysisTools:
             "airy_radius_um": None
             if result.airy_radius is None
             else json_number(result.airy_radius * 1000.0),
+            "note": result.unavailable_reason,
         }
 
     def get_field_curvature(self) -> dict:
-        """Best-focus shift (mm, from the image plane) of both fans against field angle."""
+        """Best-focus shift (mm, from the image plane) of both fans against field angle.
+
+        It needs a field off the axis and light that comes to a focus; otherwise the lists are
+        empty and note says why.
+        """
         result = self.model.compute_field_curvature()
         indices = _thinning_indices(len(result.angles))
         return {
             "angle_deg": _thinned(result.angles, indices, 3),
             "tangential_shift_mm": _thinned(result.tangential_shift, indices, 3),
             "sagittal_shift_mm": _thinned(result.sagittal_shift, indices, 3),
-            "note": "null means too few rays got through to find a focus.",
+            "note": result.unavailable_reason
+            or "null means too few rays got through to find a focus.",
         }
 
     def get_distortion(self, reference: str = "chief_ray", mapping: str = "f-tan") -> dict:

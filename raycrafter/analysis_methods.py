@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING
 
 from matplotlib.figure import Figure
 
-from raycrafter.core import analysis
+from raycrafter.core import analysis, focus_curves
 from raycrafter.core.distortion import GRID_POINTS, DistortionResult, compute_distortion
 from raycrafter.core.focal_rays import FocalRaysResult, compute_focal_rays
 from raycrafter.core.overlays import Annotations, compute_annotations
@@ -126,11 +126,13 @@ class AnalysisMethods:
         """
         return analysis.trace_fast(self._state()).spots
 
-    def through_focus(self, field_index: int | None = None) -> analysis.ThroughFocusResult:
+    def through_focus(self, field_index: int | None = None) -> focus_curves.ThroughFocusResult:
         """RMS spot radius against image plane position for one field (default: selected).
 
         ``offsets`` (mm from the current image plane, positive further from the lenses),
-        ``rms_current`` (mm), ``best_offset`` (mm) and ``airy_radius`` (mm or None).
+        ``rms_current`` (mm), ``best_offset`` (mm) and ``airy_radius`` (mm or None). Where
+        the light comes to no focus (e.g. a collimated output) the arrays are empty and
+        ``unavailable_reason`` says why.
 
         Example
         -------
@@ -139,7 +141,7 @@ class AnalysisMethods:
         True
         """
         state = self._state(field_index)
-        return analysis.compute_through_focus(state, analysis.trace_fast(state))
+        return focus_curves.compute_through_focus(state, analysis.trace_fast(state))
 
     def mtf(self, field_index: int | None = None) -> analysis.MtfResult:
         """MTF of one field (default: selected) at the image plane.
@@ -165,13 +167,15 @@ class AnalysisMethods:
         """
         return analysis.compute_ray_fan(self._state(field_index))
 
-    def field_curvature(self, field_index: int | None = None) -> analysis.FieldCurvatureResult:
+    def field_curvature(self, field_index: int | None = None) -> focus_curves.FieldCurvatureResult:
         """Best focus of tangential and sagittal fans as one field's beam is swung to 10 deg.
 
         ``angles`` (degrees), ``tangential_shift`` and ``sagittal_shift`` (mm from the image
-        plane, positive behind it; NaN where too few rays get through).
+        plane, positive behind it; NaN where too few rays get through). It needs a field off
+        the axis and light that comes to a focus; otherwise the arrays are empty and
+        ``unavailable_reason`` says why.
         """
-        return analysis.compute_field_curvature(self._state(field_index))
+        return focus_curves.compute_field_curvature(self._state(field_index))
 
     def distortion(
         self,

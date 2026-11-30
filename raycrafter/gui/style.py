@@ -88,6 +88,7 @@ QTabBar::tab { background: transparent; color: $text_muted; padding: 1px 7px 2px
                margin-right: 2px; border-bottom: 2px solid transparent; }
 QTabBar::tab:hover { color: $text; }
 QTabBar::tab:selected { color: $text; border-bottom: 2px solid $accent; }
+QTabBar::tab:disabled { color: $text_disabled; }
 
 /* The tool palette and the context bar: compact and flat, as in a graphics editor. */
 QToolBar#contextBar { background: $bar; border: none; border-bottom: 1px solid $border;

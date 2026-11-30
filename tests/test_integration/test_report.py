@@ -39,7 +39,7 @@ def test_a_marked_back_aperture_adds_its_two_plots(focused_model):
     focused_model.set_back_aperture(0)
     page = build_report_html(focused_model)
     assert 'data-key="back_aperture"' in page and 'data-key="pupil_walk"' in page
-    assert page.count("<svg") == 17
+    assert page.count("<svg") == 16  # no field curvature: every field is on the axis
     assert "ACT508-200-A (back aperture)" in page
 
 
@@ -47,7 +47,7 @@ def test_report_includes_a_paraxial_lens(focused_model):
     focused_model.insert_element(focused_model.make_paraxial_lens(-150.0, z=40.0))
     focused_model.autofocus()
     page = build_report_html(focused_model)
-    assert page.count("<svg") == 15
+    assert page.count("<svg") == 14  # no field curvature: every field is on the axis
     assert "Paraxial f=-150 mm" in page
 
 

@@ -110,6 +110,7 @@ from raycrafter.gui.analysis_panels import (
     RayFanPanel,
     SpotPanel,
     ThroughFocusPanel,
+    grey_out_tabs,
     make_tabs,
 )
 from raycrafter.gui.bench_viewer import BenchViewer
@@ -975,10 +976,23 @@ class MainWindow(QMainWindow):
         self.refresh_3d_view()
         self.design_bar.refresh()  # whether the bench is now an edited design
         self.glass_readout.refresh()
+        self.update_tab_availability()  # before the tabs: it may change which is in front
         self.update_focus_tab()
         self.update_mtf_tab()
         self.update_field_tab()
         self.set_slow_plots_faded(False)
+
+    def update_tab_availability(self) -> None:
+        """Grey out the plots that mean nothing for this design (``core.availability``)."""
+        reasons = self.model.unavailable_analyses()
+        grey_out_tabs(
+            self.spot_tabs,
+            {
+                self.through_focus_panel: reasons["through_focus"],
+                self.psf_panel: reasons["psf"],
+            },
+        )
+        grey_out_tabs(self.field_tabs, {self.field_curvature_panel: reasons["field_curvature"]})
 
     def analysis_tab_widgets(self) -> list:
         """The three tab widgets of plots below the side view."""

@@ -299,7 +299,11 @@ def test_the_psf_and_strehl_tabs_draw_when_shown(application, discard_unsaved_ch
 
     window.files.new_from_example("4f scan system")  # collimated: no image
     window.update_slow_plots()
-    assert "No diffraction image" in psf.toolTip() and "No diffraction image" in wavefront.toolTip()
+    # No PSF, but still a Strehl ratio, against a plane wave (#114).
+    index = window.spot_tabs.indexOf(psf)
+    assert not window.spot_tabs.isTabEnabled(index) and window.spot_tabs.currentWidget() is not psf
+    assert "collimated" in window.spot_tabs.tabToolTip(index)
+    assert "against a plane wave" in wavefront.plot_widget.getPlotItem().titleLabel.text
     window.close()
 
 

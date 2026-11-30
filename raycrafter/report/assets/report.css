@@ -74,6 +74,7 @@ table.data td { border-bottom: 1px solid var(--faint); padding: 3px 8px 3px 0; }
 p.warning { margin: 10px 0 24px; padding: 9px 14px; border-left: 4px solid var(--orange); background: white;
   border-radius: 6px; font-size: 14px; }
 p.warning a { color: var(--accent); }
+p.unavailable { margin: 32px 0; text-align: center; font-size: 14px; color: var(--muted); }
 ul.notes { margin: 10px 0 0; padding-left: 18px; font-size: 12.5px; color: var(--muted); }
 p.pulses { margin: 8px 0 0; font-size: 13px; }
 /* The Tutorial switch and card (teaching overlays, #85). */

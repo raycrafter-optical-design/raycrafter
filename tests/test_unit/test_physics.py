@@ -60,6 +60,8 @@ def test_diffraction_limited_mtf_lies_on_the_ideal_curve(focused_model):
 
 
 def test_field_curvature_is_zero_on_axis_at_best_focus(focused_model):
+    focused_model.add_field().angle_deg = 5.0  # something to curve over
+    focused_model.select_field(0)
     curvature = focused_model.compute_field_curvature()
     assert curvature.tangential_shift[0] == pytest.approx(0.0, abs=0.05)
     assert curvature.sagittal_shift[0] == pytest.approx(0.0, abs=0.05)
@@ -91,6 +93,8 @@ def test_a_lens_rim_limits_the_beam_to_the_lens_diameter():
 def test_analyses_use_only_the_rays_that_get_through_a_small_lens():
     # A 10 mm beam on a Ø2 mm lens used to give NaN everywhere and crash the MTF.
     model = bench_with("AC020-004-A", beam_diameter_mm=10.0)
+    model.add_field().angle_deg = 1.0  # field curvature needs a field off the axis
+    model.select_field(0)
     fast_trace = model.trace_fast()
     assert fast_trace.spot.has_light and np.isfinite(fast_trace.spot.rms_radius)
     assert np.isfinite(model.compute_through_focus(fast_trace).rms_current).all()

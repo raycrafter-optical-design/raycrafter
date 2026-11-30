@@ -3,22 +3,28 @@
 ## Scope
 `c.analysis` `c.distortion` `c.field_sweep` `c.collimation` `c.focal_rays` `c.overlays`
 `c.glass_path` `c.transmission` `c.dispersion` `c.vignetting` `c.wavefront` `c.ideal_lens_path`
-`c.polychromatic` `c.beam_crossing` `c.image_simulation`.
+`c.polychromatic` `c.beam_crossing` `c.image_simulation` `c.focus_curves` `c.availability`.
 Tests: unit `test_physics` `test_fast_trace` `test_distortion` `test_field_sweep`
 `test_back_aperture` `test_collimation` `test_focal_rays` `test_overlays` `test_glass` `test_vignetting` `test_wavefront`
-`test_ideal_lens_path` `test_polychromatic` `test_beam_crossing` `test_image_simulation`; gui
-`test_report_3d` (distortion tab). A new analysis needs a check against a known value (CLAUDE.md).
+`test_ideal_lens_path` `test_polychromatic` `test_beam_crossing` `test_image_simulation`
+`test_availability`; gui `test_report_3d` (distortion tab), `test_availability`. A new analysis needs a check against a known value (CLAUDE.md).
 
 ## Map
 - `c.analysis`: result dataclasses (`SpotResult` `RayPaths` `SystemSummary` `FNumberResult`
-  `DetectorLight` `FastTrace` `ThroughFocusResult` `RayFanResult` `MtfResult`
-  `FieldCurvatureResult`) and
+  `DetectorLight` `FastTrace` `RayFanResult` `MtfResult`) and
   functions of an OS: `trace_fast` (fast path: every fld's spot + SV rays
   (`OS.rays_per_field` of them) + summary and open-aperture sizes in one trace; with a ray
-  count, each fld's light at the detector too), `compute_detector`, `compute_through_focus`,
-  `compute_ray_fan`, `compute_f_number`, `compute_mtf` (OL `FFTMTF`), `compute_field_curvature`,
+  count, each fld's light at the detector too), `compute_detector`,
+  `compute_ray_fan`, `compute_f_number`, `compute_mtf` (OL `FFTMTF`), `rms_through_focus`,
   `airy_radius`, `transmitted`, `stop_clipped_by` (what cuts
   the on-axis light before the stop), `open_aperture_diameter_mm`.
+- `c.focus_curves`: `compute_through_focus` -> `ThroughFocusResult` (window spans the IP and
+  the focus), `compute_field_curvature` -> `FieldCurvatureResult`. Empty, with
+  `unavailable_reason`, where there is no focus.
+- `c.availability`: the rules for when an analysis means nothing (#114), "" or a one-line
+  reason: `focus_reason` (`focusing.real_focus_z`), `through_focus_reason`,
+  `field_curvature_reason` (also needs a fld off axis), `psf_reason`;
+  `unavailable_reasons` greys out MW's tabs.
 - `c.distortion`: `compute_distortion` -> `DistortionResult`: grid distortion, and the curve
   against object height (finite object) or field angle (beams, against f-tan and f-theta, #48);
   traced by RaCr.
@@ -61,7 +67,8 @@ Tests: unit `test_physics` `test_fast_trace` `test_distortion` `test_field_sweep
 - `c.wavefront`: `trace_wavefronts` -> `PupilWave`: each ray's phase at the chief ray's point on
   the IP (start path + OL's `opd` + plane-wave extrapolation); wavefront error (piston and tilt
   removed), PSF (Debye sum, `intensity`), `strehl` (peak search). `compute_psf` -> `PsfResult`
-  (#49), `compute_wavefront_vs_field` -> `WavefrontVsFieldResult` (#47). Grids: `pupil_grid`,
+  (#49), `compute_wavefront_vs_field` -> `WavefrontVsFieldResult` (#47). Collimated output:
+  `PupilWave.against_plane_wave` (`collimated` in the result; no PSF). Grids: `pupil_grid`,
   refined to `FINE_PUPIL_SAMPLES` where too steep. GUI `g.wavefront_panels`; report
   `r.wavefront_figures`.
 
@@ -102,7 +109,9 @@ selected fld is swept; the footprint shows every fld too.
 1. Result dataclass + `compute_x(state)` in `c.analysis` (or a new `c.<name>` if large, like
    `c.distortion`). Reuse `trace_fast` rays where possible; avoid extra traces.
 2. Test against a known value (paraxial formula, Zemax number, or OL).
-3. OM wrapper (bench.md). GUI panel on the slow path (gui.md). Report figure + explanation
+3. If it means nothing for some designs: a rule in `c.availability`, an `unavailable_reason`
+   in the result, and its tab in `MW.update_tab_availability`.
+4. OM wrapper (bench.md). GUI panel on the slow path (gui.md). Report figure + explanation
    (report3d.md). `DesignTools`/`Bench` access (scripting.md).
 
 ## Rules and pitfalls
@@ -232,3 +241,9 @@ shading from a filled aperture, as relative illumination, plus what blocks the f
 white = C, d, F unless the design is not visible; pupil places do not turn with the radius. Rob agreed.
 W: fast, and enough for a symmetric design. Rejected: shading from the fld's own cone (a fixed NA
 does not dim as cos^4); places turning (rings far from focus) or random per cell (grain).
+
+### 261130 Analyses that mean nothing are greyed with a reason; Strehl when collimated (#114)
+D: through-focus needs a real focus (autofocus's test), field curvature that and a fld off axis,
+PSF an image on the IP; else empty, with a reason, in every front end. A collimated output keeps
+RMS wavefront and Strehl. Rob agreed.
+W: a "best focus" there was arbitrary. Rejected: gating on "collimated" (a later lens may focus).

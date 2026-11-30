@@ -20,13 +20,10 @@ from matplotlib.figure import Figure
 from raycrafter import palette
 from raycrafter.core import analysis
 from raycrafter.core.analysis import (
-    FIELD_CURVATURE_MAX_ANGLE,
     DetectorLight,
     FastTrace,
-    FieldCurvatureResult,
     MtfResult,
     RayFanResult,
-    ThroughFocusResult,
     airy_radius,
 )
 from raycrafter.core.dispersion import compute_dispersion_spectrum
@@ -42,6 +39,13 @@ from raycrafter.core.field_sweep import (
 )
 from raycrafter.core.fields import chief_ray_angle_deg
 from raycrafter.core.focal_rays import FocalRaysResult, compute_focal_rays, focus_groups
+from raycrafter.core.focus_curves import (
+    FIELD_CURVATURE_MAX_ANGLE,
+    FieldCurvatureResult,
+    ThroughFocusResult,
+    compute_field_curvature,
+    compute_through_focus,
+)
 from raycrafter.core.overlays import Annotations, compute_annotations
 from raycrafter.core.plot_geometry import (
     MAPPING_NAMES,
@@ -407,11 +411,21 @@ def draw_detector(state: OpticalState, light: list[DetectorLight]) -> Figure:
     return figure
 
 
+def _say_why(axes, reason: str) -> None:
+    """Say in an empty plot's title why it is empty (the comparison page reads it there)."""
+    axes.figure.subplots_adjust(top=0.9)  # room for the title
+    axes.set_title(reason, fontsize=8.5, color=palette.TEXT, wrap=True)
+
+
 def draw_through_focus(result: ThroughFocusResult) -> Figure:
-    """RMS radius against image plane offset, with the best focus and the Airy radius."""
+    """RMS radius against image plane offset, with the best focus and the Airy radius; with
+    no focus, the title says why."""
     figure, axes = new_axes(
         SQUARE_FIGURE_SIZE, SQUARE_MARGINS, "image plane offset (mm)", "RMS radius (um)"
     )
+    if result.unavailable_reason:
+        _say_why(axes, result.unavailable_reason)
+        return figure
 
     rms_current_um = result.rms_current * 1000.0
     curve_maximum_um = largest_magnitude(rms_current_um) or 1.0  # no light: any range will do
@@ -496,10 +510,14 @@ def draw_ray_fan(fan: RayFanResult) -> Figure:
 
 
 def draw_field_curvature(curvature: FieldCurvatureResult, current_angle: float) -> Figure:
-    """Best-focus shift against field angle; a dashed line marks the current beam angle."""
+    """Best-focus shift against field angle; a dashed line marks the current beam angle. With
+    nothing to show, the title says why."""
     figure, axes = new_axes(
         WIDE_FIGURE_SIZE, WIDE_MARGINS, "focus shift from image plane (mm)", "field angle (deg)"
     )
+    if curvature.unavailable_reason:
+        _say_why(axes, curvature.unavailable_reason)
+        return figure
     axes.axvline(0, color=palette.IMAGE, linewidth=2)
     axes.axhline(abs(current_angle), color=palette.FAINT, linewidth=1, linestyle="--")
     axes.plot(
@@ -873,14 +891,14 @@ def draw_named_plot(state: OpticalState, kind: str) -> Figure:
     if kind == "detector":
         return draw_detector(state, analysis.compute_detector(state))
     if kind == "through_focus":
-        return draw_through_focus(analysis.compute_through_focus(state, fast_trace))
+        return draw_through_focus(compute_through_focus(state, fast_trace))
     if kind == "mtf":
         return draw_mtf(analysis.compute_mtf(state))
     if kind == "ray_fan":
         return draw_ray_fan(analysis.compute_ray_fan(state))
     if kind == "field_curvature":
         return draw_field_curvature(
-            analysis.compute_field_curvature(state),
+            compute_field_curvature(state),
             chief_ray_angle_deg(state, state.selected_field),
         )
     if kind == "footprint":

@@ -46,7 +46,8 @@ Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane
   focus; else for a collimated output `collimated_image_z` (one beam angle: just behind the
   last element; else `source_image_z`); else refused. `autofocus` also puts SP on the first
   lens where `source_may_go_to_first_lens`. `gap_optimisation.apply_optimisation` does the same
-  after collimating the system (#57).
+  after collimating the system (#57). Its tests `real_focus_z` and `is_collimated` are also
+  those of `c.availability` (analyses.md).
 - `c.focal_links`: planes beside a lens or asm against its focal points (#57): `focal_links`
   (SP, apertures, IP), `gap_notes` (what SV's gap labels add), `planes_matter` (when "close but
   off" is worth saying), `FocusWatch` (a lens change took a plane off), `put_back_on_focus`.

@@ -53,7 +53,9 @@ class WavefrontTools:
         wavelength.
 
         The selected field is swung from 0 to max_angle_deg (as for get_footprint). A Strehl
-        ratio of 0.8 or more is diffraction limited. Focus first (autofocus).
+        ratio of 0.8 or more is diffraction limited. Focus first (autofocus). With a
+        collimated output (collimated is true; nothing to focus) each wavefront is compared
+        with a plane wave.
         """
         result = self.model.compute_wavefront_vs_field(max_angle_deg, points)
         return {
@@ -70,6 +72,7 @@ class WavefrontTools:
                     result.wavelengths_nm, result.strehl, result.rms_waves, result.vignetted
                 )
             ],
+            "collimated": result.collimated,
             "notes": result.notes,
             "note": result.unavailable_reason,
         }

@@ -48,6 +48,8 @@ EXPLANATIONS = {
             "<b>diffraction limited</b>. The <b>RMS wavefront error</b> is how far the wavefront "
             "is from a sphere, in waves.",
             "Both are for the current image plane: defocus lowers them.",
+            "There is no PSF where there is no image: with the image plane far from any focus, "
+            "or a <b>collimated</b> output.",
         ],
     ),
     "wavefront_vs_field": (
@@ -59,6 +61,9 @@ EXPLANATIONS = {
             "The <b>RMS wavefront error</b> says the same in waves (about 0.075 at the limit) and "
             "still means something where the Strehl ratio is tiny. A hollow marker means part "
             "of the light is cut off at that angle.",
+            "A <b>collimated</b> output (as from a beam expander) forms no image, but its "
+            "wavefront can still be judged: it is compared with a flat one, and the Strehl "
+            "ratio is that of a perfect lens focusing the light.",
         ],
     ),
     "vignetting": (
@@ -137,6 +142,8 @@ EXPLANATIONS = {
             "dotted line would sharpen the image (the Autofocus button does this).",
             "The <b>dashed grey line</b> is the Airy radius, the diffraction limit. A curve that dips "
             "below it is diffraction limited at its best focus. A narrow dip means a shallow depth of focus.",
+            "There is no curve where the light comes to no focus behind the last lens, for "
+            "example when it leaves collimated.",
         ],
     ),
     "mtf": (
@@ -175,6 +182,7 @@ EXPLANATIONS = {
             "green line, the more out of focus the edges of the field are when the centre is sharp.",
             "Blue (tangential) and orange (sagittal) separating from each other is astigmatism. The dashed "
             "horizontal line, when present, marks the selected field's angle.",
+            "It is given only for a design with a field off the axis whose light comes to a focus.",
         ],
     ),
     "footprint": (
