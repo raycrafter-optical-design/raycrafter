@@ -1,9 +1,11 @@
 # optics: building the OL system, launching and tracing rays, fields
 
 ## Scope
-`c.optic_builder` `c.ray_launch` `c.aiming` `c.fields` `c.field_colours` `c.prescription`.
+`c.optic_builder` `c.ray_launch` `c.aiming` `c.scan_mirror` `c.fields` `c.field_colours`
+`c.prescription`.
 Tests: unit `test_physics` (ACT508-200-A BFL etc.; must always pass) `test_fast_trace`
-`test_stop` `test_fields` `test_field_colours` `test_finite_object` `test_paraxial_lens` `test_prescription`.
+`test_stop` `test_fields` `test_field_colours` `test_finite_object` `test_paraxial_lens`
+`test_prescription` `test_scan_mirror`.
 
 ## Map
 - `c.prescription`: `LensSurface`; surfaces of one catalogue lens; `surface_sag`,
@@ -23,6 +25,11 @@ Tests: unit `test_physics` (ACT508-200-A BFL etc.; must always pass) `test_fast_
   each redraw from the last solution.
   `TiltedBeam` is a beam tilted in x too, made by analyses only, never put in OS.
 - `c.aiming`: `aim`, the vectorised Newton/Broyden solver for real ray aiming (no optics).
+- `c.scan_mirror`: the overfilled mirror on SP (#79): `set_scan_mirror` (rules: the scan it
+  takes from the flds and the flds it then makes), what may be edited meanwhile
+  (`check_may_set`, `check_may_add_or_remove`, `fields_sharing`), `fields_match_mirror` (files),
+  and the geometry: `mirror_rays` (rays spread over the turned elliptical face),
+  `side_outline`. Geometry in its docstring. Setting: `ScanMirror` on `OS.scan_mirror`.
 - `c.fields`: the two kinds of fld (`BeamField` = object at infinity, `ObjectPoint` = finite
   object on SP); switching a design between them; `field_height_mm`, `chief_ray_angle_deg`, `swung_to_angle`
   (one fld at another angle, for analyses);
@@ -32,6 +39,12 @@ Tests: unit `test_physics` (ACT508-200-A BFL etc.; must always pass) `test_fast_
   offset or the user's choice. Palette and hue picking: `raycrafter.palette` (gui.md).
 
 ## Rules and pitfalls
+- With the scan mirror on, the flds are its scan (every angle x every wavelength, ordered by
+  angle then wavelength) and `launch_beam` takes only a fld's angle and vergence: the rays fill
+  the mirror's outline. Edit flds only through `c.fields.set_field_value` and the model's
+  add/remove, which keep to this. Ray paths drawn start on the face (`c.analysis`,
+  `_start_on_mirror`). Not applied to aimed flds, `beam_at_first_lens` (MTF, ZMX export) or
+  image simulation (switched off).
 - A design's flds are all beams or all object points, never mixed. With object points SP is the
   object plane.
 - Each fld is traced at its own wavelength (nm in RaCr, um to OL).
@@ -117,3 +130,13 @@ aiming afresh. Skipping the aiming during drags is held back unless this proves 
 agreed.
 W: aimed trace, stop behind all lenses (M-series Mac), 12 lenses x 9 flds, dragging a lens:
 96 ms afresh, 47 ms from the last (18 ms unaimed).
+
+### 261130 Overfilled scan mirror: its outline sets the beams (#79)
+D: optional mirror on SP (minor axis, thickness; face sqrt(2) x minor long; axis at half the
+thickness; 45 deg at rest). While on, the flds are its scan (angles to a max, every wavelength)
+and rays fill the face, uniform. No clipping or collision checks: SV draws it at true size. Off
+by default.
+W: Rob's choices: the lab's lasers overfill the mirror a little, so the beam's width along the
+scan changes (+8%/-9% at -/+10 deg). Tried first: a laser narrower than the mirror (little
+changes).
+N: Gaussian brightness across the outline is left to a beam profile issue.

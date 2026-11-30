@@ -45,6 +45,7 @@ import copy
 from collections.abc import Hashable
 from dataclasses import replace
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 
@@ -79,6 +80,7 @@ from raycrafter.core import (
     polychromatic,
     project_file,
     replacement,
+    scan_mirror,
     scene,
     step_export,
     stop,
@@ -416,6 +418,7 @@ class OpticalModel:
         BeamField or ObjectPoint
             The new field (the last in ``state.fields``).
         """
+        scan_mirror.check_may_add_or_remove(self.state)
         new_field = replace(self.state.selected_field, colour=None)
         self.state.fields.append(new_field)
         self.state.selected_field_index = len(self.state.fields) - 1
@@ -432,6 +435,7 @@ class OpticalModel:
         IndexError
             If any index is not a field; nothing is removed then.
         """
+        scan_mirror.check_may_add_or_remove(self.state)
         all_fields = self.state.fields
         for field_index in field_indices:
             if not 0 <= field_index < len(all_fields):
@@ -450,6 +454,10 @@ class OpticalModel:
         if not 0 <= field_index < len(self.state.fields):
             raise IndexError(f"There is no field {field_index}")
         self.state.selected_field_index = field_index
+
+    def set_field_value(self, field_index: int, attribute: str, value: float) -> None:
+        """Set one value of a field (see ``fields.set_field_value``)."""
+        fields.set_field_value(self.state, field_index, attribute, value)
 
     def set_colour_rule(self, rule: str) -> None:
         """Colour the fields by a rule (see ``field_colours.set_colour_rule``)."""
@@ -487,6 +495,10 @@ class OpticalModel:
     def stop_clipped_by(self) -> int | None:
         """What cuts the on-axis light before the stop (``analysis.stop_clipped_by``)."""
         return analysis.stop_clipped_by(self.state)
+
+    def set_scan_mirror(self, enabled: bool | None = None, **settings: Any) -> None:
+        """Set the scan mirror on the source plane (see ``scan_mirror.set_scan_mirror``)."""
+        scan_mirror.set_scan_mirror(self.state, enabled, **settings)
 
     def set_fields_fill_stop(self, fill: bool) -> None:
         """Aim the fields at the stop, or not (see ``stop.set_fields_fill_stop``)."""

@@ -96,6 +96,8 @@ def set_fields_fill_stop(state: OpticalState, fill: bool) -> None:
     ValueError
         If ``fill`` is True and there is no stop.
     """
+    if fill and state.scan_mirror.enabled:
+        raise ValueError("The scan mirror sets the beams: switch it off to fill the stop")
     if fill and stop_index(state) is None:
         raise ValueError("Choose an aperture stop first: right-click a lens or aperture")
     state.fields_fill_stop = bool(fill)

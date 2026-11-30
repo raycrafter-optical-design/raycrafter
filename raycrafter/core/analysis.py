@@ -26,7 +26,7 @@ from optiland.mtf import FFTMTF
 from optiland.optic import Optic
 from optiland.rays import RealRays
 
-from raycrafter.core import detector
+from raycrafter.core import detector, scan_mirror
 from raycrafter.core.apertures import open_diameter_mm
 from raycrafter.core.optic_builder import (
     build_optic,
@@ -306,6 +306,23 @@ def _trace_spot(state: OpticalState, optic: Optic, beam: AnyField) -> SpotResult
     return spot_from_rays(rays, beam.wavelength_um)
 
 
+def _start_on_mirror(
+    state: OpticalState,
+    paths: RayPaths,
+    light: AnyField,
+    pupil_x: np.ndarray,
+    pupil_y: np.ndarray,
+) -> RayPaths:
+    """With a scan mirror, a field's rays drawn from where they leave its face, not from the
+    start of the axis (``paths`` changed in place and returned)."""
+    if state.scan_mirror.enabled and isinstance(light, BeamField):
+        face = scan_mirror.mirror_rays(
+            state, pupil_x, pupil_y, light.angle_deg, light.vergence_dioptres / 1000.0
+        )
+        paths.x[0], paths.y[0], paths.z[0] = face.face_x, face.face_y, face.face_z
+    return paths
+
+
 def _ray_paths(state: OpticalState, optic: Optic, which: slice) -> RayPaths:
     """x, y and absolute z along the rays ``which`` of the most recent trace, for drawing.
 
@@ -457,7 +474,9 @@ def trace_fast(
             detector_rays = slice(fan_rays.stop, first_ray + pupil_x.size)
             detector_light.append(_detector_light(state, rays, getting_through, detector_rays))
         spots.append(spot_from_rays(rays, beam.wavelength_um, spot_rays))
-        paths.append(_ray_paths(state, optic, fan_rays))
+        paths.append(
+            _start_on_mirror(state, _ray_paths(state, optic, fan_rays), beam, fan_x, fan_y)
+        )
         chief_ray = spot_rays.stop + state.rays_per_field // 2  # the middle of the fan
         if getting_through[chief_ray]:
             chief_ray_image_points.append((float(rays.x[chief_ray]), float(rays.y[chief_ray])))
@@ -544,10 +563,12 @@ def trace_ray_bundles(state: OpticalState, rings: int) -> list[RayPaths]:
     optic = build_optic(state)
     pupil_x, pupil_y = pupil_points("hexapolar", rings)
     trace_rays(optic, join_rays(launch_fields(state, state.fields, optic, pupil_x, pupil_y)))
-    return [
-        _ray_paths(state, optic, slice(start, start + pupil_x.size))
-        for start in range(0, len(state.fields) * pupil_x.size, pupil_x.size)
-    ]
+    paths = []
+    for number, light in enumerate(state.fields):
+        first = number * pupil_x.size
+        traced = _ray_paths(state, optic, slice(first, first + pupil_x.size))
+        paths.append(_start_on_mirror(state, traced, light, pupil_x, pupil_y))
+    return paths
 
 
 def trace_spot(state: OpticalState, light: AnyField | None = None) -> SpotResult:

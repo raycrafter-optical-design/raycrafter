@@ -70,6 +70,7 @@ from raycrafter.core.plot_geometry import (
     ray_fan_limit_um,
     ray_line_segments,
     ray_polylines,
+    scan_mirror_outlines,
     spot_view_half_width_um,
     vignetting_curves,
 )
@@ -209,6 +210,17 @@ def draw_ray_diagram(
             axes.plot(ray_z, ray_y, color=field_colour, linewidth=1.3, zorder=3, alpha=ray_alpha)
     if annotations is not None:
         draw_annotations(axes, state, annotations, y_range)
+    for outline_z, outline_y, faint in scan_mirror_outlines(state):  # its cross-section
+        alpha = palette.FAINT_MIRROR_ALPHA if faint else 1.0
+        axes.fill(
+            outline_z,
+            outline_y,
+            facecolor=palette.MIRROR if not faint else "none",
+            edgecolor=palette.MIRROR,
+            linewidth=1.4,
+            alpha=alpha,
+            zorder=2.8,  # under the rays, so that where each starts on a face is seen
+        )
 
     # Lenses: a filled glass body between the first and last surface, every surface outlined.
     for element_index, lens in enumerate(state.elements):

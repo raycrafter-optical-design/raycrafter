@@ -26,7 +26,7 @@ import os
 import stat
 import tempfile
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
 from raycrafter.core.apertures import make_aperture
@@ -37,6 +37,7 @@ from raycrafter.core.named_designs import NamedDesign, add_design
 from raycrafter.core.optic_builder import is_diverging
 from raycrafter.core.placement import source_plane_problem
 from raycrafter.core.prescription import LensSurface
+from raycrafter.core.scan_mirror import check_settings, fields_match_mirror
 from raycrafter.core.state import (
     DEFAULT_RAYS_PER_FIELD,
     AnyElement,
@@ -49,6 +50,7 @@ from raycrafter.core.state import (
     OpticalState,
     PlacedAperture,
     PlacedLens,
+    ScanMirror,
     raycrafter_version,
 )
 
@@ -58,8 +60,8 @@ FORMAT_NAME = "raycrafter-project"
 # 4: colour_rule; a field's own colour is used only under the "custom" rule (#86).
 # 5: "lenses" renamed to "elements", which may be apertures (#71). 6: detector (#91).
 # 7: an element may be the stop, and fields_fill_stop (#83). 8: back aperture (#44).
-# 9: named designs (#81).
-FORMAT_VERSION = 9
+# 9: named designs (#81). 10: scan mirror (#79).
+FORMAT_VERSION = 10
 # Elements that touch may be listed out of order by this much, from rounding.
 Z_ORDER_TOLERANCE_MM = 1e-9
 
@@ -78,6 +80,7 @@ DESIGN_KEYS = [
     "colour_rule",
     "detector",
     "fields_fill_stop",
+    "scan_mirror",
 ]
 TOP_LEVEL_KEYS = [
     "format",
@@ -98,6 +101,8 @@ PARAXIAL_LENS_KEYS = ["focal_length_mm"]
 APERTURE_KEYS = ["type", "front_z_mm", "diameter_mm"]
 DETECTOR_SIZE_KEYS = ["diameter_mm", "width_mm", "height_mm"]
 DETECTOR_KEYS = ["shape", *DETECTOR_SIZE_KEYS]
+MIRROR_SIZE_KEYS = ["minor_diameter_mm", "thickness_mm", "max_scan_angle_deg"]
+MIRROR_KEYS = ["enabled", *MIRROR_SIZE_KEYS, "angle_count"]
 BENCH_KEYS = ["assembly", "locked_to_next", "is_stop", "is_back_aperture"]
 ASSEMBLY_KEYS = ["id", "name"]
 SURFACE_KEYS = ["radius_mm", "thickness_after_mm", "material_after"]
@@ -240,6 +245,7 @@ def _design_to_dict(state: OpticalState) -> dict:
         "colour_rule": str(state.colour_rule),
         "detector": _detector_to_dict(state.detector),
         "fields_fill_stop": state.fields_fill_stop,
+        "scan_mirror": {key: getattr(state.scan_mirror, key) for key in MIRROR_KEYS},
     }
 
 
@@ -494,6 +500,7 @@ def _design_from_dict(data: dict, prefix: str) -> OpticalState:
     state.colour_rule = ColourRule(colour_rule)
     state.detector = _detector_from_dict(data["detector"], f"{prefix}detector")
     state.fields_fill_stop = _boolean(data["fields_fill_stop"], f"{prefix}fields_fill_stop")
+    _read_scan_mirror(state, data["scan_mirror"], f"{prefix}scan_mirror")
     _check_stop(state.elements, prefix)
     _check_back_aperture(state.elements, prefix)
     problem = source_plane_problem(state)
@@ -515,6 +522,23 @@ def _detector_from_dict(data: object, where: str) -> Detector | None:
         return set_detector(state, shape=_text(data["shape"], f"{where}: shape"), **sizes)
     except ValueError as error:
         raise ProjectFileError(f"{where}: {error}.") from error
+
+
+def _read_scan_mirror(state: OpticalState, data: object, where: str) -> None:
+    """Set the design's scan mirror from the file's ``scan_mirror``."""
+    if not isinstance(data, dict):
+        raise ProjectFileError(f"{where} is not a JSON object.")
+    _check_keys(data, MIRROR_KEYS, where)
+    sizes = {key: _number(data[key], f"{where}: {key}") for key in MIRROR_SIZE_KEYS}
+    angle_count = _integer(data["angle_count"], f"{where}: angle_count")
+    try:
+        check_settings(angle_count=angle_count, **sizes)
+    except ValueError as error:
+        raise ProjectFileError(f"{where}: {error}.") from error
+    enabled = _boolean(data["enabled"], f"{where}: enabled")
+    state.scan_mirror = ScanMirror(enabled=enabled, angle_count=angle_count, **sizes)
+    if enabled and (state.fields_fill_stop or not fields_match_mirror(state)):
+        raise ProjectFileError(f"{where} is enabled, but the fields are not the beams it makes.")
 
 
 def _check_stop(elements: list[AnyElement], prefix: str) -> None:
@@ -678,6 +702,13 @@ def _upgrade_from_version_8(data: dict) -> dict:
     return data
 
 
+def _upgrade_from_version_9(data: dict) -> dict:
+    """Version 9 had no scan mirror."""
+    for design in _designs_in(data):
+        design.setdefault("scan_mirror", asdict(ScanMirror()))
+    return data
+
+
 # Format version -> function that turns a file of that version into the next version's layout.
 _UPGRADES: dict[int, Callable[[dict], dict]] = {
     1: _upgrade_from_version_1,
@@ -688,6 +719,7 @@ _UPGRADES: dict[int, Callable[[dict], dict]] = {
     6: _upgrade_from_version_6,
     7: _upgrade_from_version_7,
     8: _upgrade_from_version_8,
+    9: _upgrade_from_version_9,
 }
 
 

@@ -88,3 +88,8 @@ W: one bump per issue (Rob).
 D: top-level `named_designs` list of {name, note, design}; the design has `DESIGN_KEYS`. Older
 files open with none. `read_project` gives bench and designs; `load_project` the bench alone.
 W: one bump per issue (Rob).
+
+### 261130 Project format 10: the scan mirror (#79)
+D: designs gain a `scan_mirror` key (enabled, sizes, scan; an enabled one must match the
+flds); older files open without one.
+W: one bump per issue (Rob).

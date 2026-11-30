@@ -32,6 +32,8 @@ report_3d, window, apertures, detector, drop_downs, stop, key_planes, sweeps, fo
   selected element's glow (`ElementGraphics`); `Placement` ghost.
 - `tag_labels`: the SV's rounded tags: element name tag, and plane captions (source, object,
   image) that stop at the plot edge (`PlaneLabel`).
+- `mirror_graphics`: the scan mirror's cross-section on SV (`MirrorGraphics`; geometry from
+  `c.plot_geometry.scan_mirror_outlines`).
 - `detector_graphics`: the detector on the SV (`SideDetector`: bar, hover, select,
   `start_placement`).
 - `detector_panel`: the Detector tab: light over the active area, fraction per fld.
@@ -83,7 +85,8 @@ report_3d, window, apertures, detector, drop_downs, stop, key_planes, sweeps, fo
   `settings_changed` asks for a recompute: centroid box, and for beams the f-tan/f-theta box).
 - `field_editor`: "Light" switch, value sliders (`VALUE_CONTROLS`), fld list, colour and ray
   settings; emits `fields_changed` and `drag_finished`; `is_dragging` (part of
-  `MW.is_dragging`).
+  `MW.is_dragging`). Scan mirror (#79): `show_mirror` swaps the width and angle rows for the
+  mirror's (`MIRROR_CONTROLS`, `MIRROR_BOXES`), whose room is kept so nothing moves.
 - `lens_browser`: catalogue search tree + filters (`LensFilterControls` live in the context bar).
 - `tool_palette` (`Tool`, `TOOL_DETAILS`) `tool_actions` (`ToolActions.choose_tool`,
   `on_element_selected`) `tool_icons` `context_bar` (`ContextBar`): tools, what they do, their

@@ -310,3 +310,65 @@ def test_the_field_window_switches_the_design_to_object_points(application):
     assert not window.model.state.has_finite_object
     window.recompute_and_redraw()
     assert window.side_view.source_label.toPlainText() == "source"
+
+
+# ------------------------------------------------------------------ the scan mirror (#79)
+
+
+def places(editor) -> list[int]:
+    """How far down the editor the "Colour by" box and the mirror's box are."""
+    return [
+        widget.mapTo(editor, widget.rect().topLeft()).y()
+        for widget in (editor.colour_rule_box, editor.mirror_box)
+    ]
+
+
+def test_the_scan_mirror_turns_the_panel_into_a_scan_and_moves_nothing(application):
+    window, editor = editor_of_a_new_window(application)
+    window.resize(1280, 800)  # a small laptop screen
+    application.processEvents()
+    shown = lambda widget: widget.isVisibleTo(editor)  # noqa: E731
+    count_box = editor.mirror_boxes["angle_count"]
+    assert shown(editor.value_sliders["diameter_mm"]) and not shown(count_box)
+    before = places(editor)
+
+    editor.mirror_box.setChecked(True)
+    window.recompute_and_redraw()
+    application.processEvents()
+    assert places(editor) == before
+    for widget in (editor.colour_rule_box, editor.rays_box, count_box):  # none is squeezed
+        assert widget.height() >= widget.sizeHint().height()
+    assert shown(editor.mirror_sliders["minor_diameter_mm"]) and shown(count_box)
+    assert shown(editor.mirror_sliders["max_scan_angle_deg"])
+    assert not shown(editor.value_sliders["diameter_mm"])
+    assert not shown(editor.value_sliders["angle_deg"])
+    assert not editor.value_sliders["offset_mm"].isEnabled()
+    assert not editor.add_button.isEnabled() and editor.field_list.count() == 3
+    assert window.side_view.source_label.toPlainText() == "scan mirror"
+    assert sum(shape.isVisible() for shape in window.side_view.mirror.shapes) == 3
+    assert "Scan mirror" in build_report_html(window.model)
+
+    count_box.setValue(5)
+    window.recompute_and_redraw()  # an undo step of its own
+    editor.mirror_sliders["max_scan_angle_deg"].box.setValue(8.0)
+    window.recompute_and_redraw()
+    assert editor.field_list.count() == 5
+    assert [light.angle_deg for light in window.model.state.fields] == [-8, -4, 0, 4, 8]
+    assert editor.field_list.currentRow() == window.model.state.selected_field_index == 2
+
+    window.undo()  # the largest angle
+    assert window.model.state.scan_mirror.max_scan_angle_deg == 5.0
+    window.undo()  # the number of angles
+    assert editor.field_list.count() == 3 and count_box.value() == 3
+    window.undo()  # the mirror
+    window.recompute_and_redraw()
+    application.processEvents()
+    assert not editor.mirror_box.isChecked() and editor.field_list.count() == 1
+    assert editor.value_sliders["offset_mm"].isEnabled() and editor.add_button.isEnabled()
+    assert not any(shape.isVisible() for shape in window.side_view.mirror.shapes)
+    assert places(editor) == before
+
+    editor.light_kind_box.setCurrentIndex(1)  # object points: no mirror to be had
+    window.recompute_and_redraw()
+    assert not editor.mirror_box.isEnabled()
+    window.close()

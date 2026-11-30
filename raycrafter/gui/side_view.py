@@ -69,6 +69,7 @@ from raycrafter.gui.lens_shapes import (
     paraxial_grab_margin_mm,
     shape_for,
 )
+from raycrafter.gui.mirror_graphics import MirrorGraphics
 from raycrafter.gui.plane_guide import PlaneGuide
 from raycrafter.gui.ray_curves import style_ray_curves
 from raycrafter.gui.role_markers import RoleMarkers
@@ -199,6 +200,7 @@ class SideView(pg.PlotWidget):
         self.teaching = TeachingOverlays(self.getPlotItem())  # drawn by the main window
         self.gap_dimensions = GapDimensions(side)
         self.detector = SideDetector(self)
+        self.mirror = MirrorGraphics(self.getPlotItem())
         self.role_markers: RoleMarkers | None = None  # made once the name tag exists
         self.guide: PlaneGuide | None = None  # likewise
 
@@ -318,6 +320,7 @@ class SideView(pg.PlotWidget):
         self.update_image_line_movable()
         self.update_source_line()
         self.detector.update()
+        self.mirror.update(self.model.state)
 
         self.refresh_element_colours()
         self.update_gap_dimensions()

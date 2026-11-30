@@ -27,7 +27,7 @@ Dates: YYMMDD. `(?)` marks a statement not checked against the code.
 
 | Topic | Owns | Read for |
 |---|---|---|
-| `optics.md` | `c.optic_builder` `c.ray_launch` `c.aiming` `c.fields` `c.field_colours` `c.prescription` | building the OL system, launching rays, fields, glass, wavelengths |
+| `optics.md` | `c.optic_builder` `c.ray_launch` `c.aiming` `c.scan_mirror` `c.fields` `c.field_colours` `c.prescription` | building the OL system, launching rays, fields, the scan mirror, glass, wavelengths |
 | `analyses.md` | `c.analysis` `c.distortion` `c.field_sweep` `c.collimation` `c.focal_rays` `c.overlays` `c.glass_path` `c.transmission` `c.dispersion` `c.vignetting` `c.wavefront` `c.ideal_lens_path` `c.polychromatic` `c.beam_crossing` `c.image_simulation` `c.focus_curves` `c.availability` | spot, through-focus, MTF, ray fan, field curvature, f-number, distortion, footprint, back aperture, RMS against field angle, collimation, rays through focus, teaching overlays, transmission, pulse dispersion, vignetting and relative illumination, wavefront, PSF and Strehl ratio, all wavelengths together (spot, MTF, focus shift), where scanned beams cross, image simulation, which analyses mean anything for a design; adding an analysis |
 | `bench.md` | `c.__init__` `c.state` `c.model` `c.placement` `c.apertures` `c.detector` `c.stop` `c.back_aperture` `c.key_planes` `c.moving` `c.gaps` `c.assemblies` `c.plossl` `c.replacement` `c.gap_optimisation` `c.focusing` `c.focal_links` `c.history` `c.examples` `c.named_designs` | any edit to the bench: place, move, gaps, locks, autofocus, planes on focal points, asm, Plossl, replace, optimise gap, undo |
 | `catalog.md` | `l.*` `c.user_parts` `scripts/make_thorlabs_catalog.py` | lens catalogue, lens selection, user parts |

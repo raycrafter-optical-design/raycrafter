@@ -304,6 +304,9 @@ class MainWindow(QMainWindow):
         self.field_editor.fields_changed.connect(self.request_update)
         # Releasing one of its sliders brings back what is skipped during a drag.
         self.field_editor.drag_finished.connect(self.request_update)
+        self.field_editor.refused.connect(
+            lambda reason: self.statusBar().showMessage(reason, STATUS_MESSAGE_MS)
+        )
         self.bottom_right = QStackedWidget()
         for panel in (self.field_tabs, self.lens_browser, self.field_editor):
             self.bottom_right.addWidget(panel)

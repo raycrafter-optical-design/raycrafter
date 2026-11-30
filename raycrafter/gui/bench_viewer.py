@@ -269,6 +269,7 @@ class BenchViewer(QDialog):
             bool(field_indices)
             and not element_indices
             and len(field_indices) < len(self.model.state.fields)
+            and not self.model.state.scan_mirror.enabled  # it makes the fields
         )
         self.delete_button.setEnabled(can_delete_element or can_delete_fields)
 

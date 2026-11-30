@@ -23,6 +23,9 @@ where it crosses the beam's reference plane (the source plane, ``OpticalState.so
 An object point (``ObjectPoint``, ``launch_from_point``) is a point on the source plane, and
 its rays start there, in a cone about the chief ray (see ``launch_from_point``).
 
+With the scan mirror on (``raycrafter.core.scan_mirror``), a beam's rays instead fill the face
+of the mirror turned for its angle: (px, py) says where on the face a ray leaves it.
+
 ``beam_at_first_lens`` gives a beam described at the first lens instead, for the analyses
 that use Optiland's own object and pupil there.
 
@@ -45,7 +48,7 @@ from optiland.distribution import create_distribution
 from optiland.optic import Optic
 from optiland.rays import RealRays
 
-from raycrafter.core import aiming
+from raycrafter.core import aiming, scan_mirror
 from raycrafter.core.state import AXIS_START_Z, AnyField, BeamField, ObjectPoint, OpticalState
 from raycrafter.core.stop import STOP_FILL_FRACTION, FilledStop, filled_stop
 
@@ -290,10 +293,18 @@ def launch_beam(
     vergence_per_mm = beam.vergence_dioptres / 1000.0
 
     # Where each ray crosses the reference plane, and its slopes there.
-    x_at_reference = pupil_x * radius_mm
-    y_at_reference = beam.offset_mm + pupil_y * radius_mm
-    slope_x = _slope_x(beam) - vergence_per_mm * pupil_x * radius_mm
-    slope_y = np.tan(np.radians(beam.angle_deg)) - vergence_per_mm * pupil_y * radius_mm
+    if state.scan_mirror.enabled:  # the mirror's outline sets the beam, not its description
+        angle_x_deg = beam.angle_x_deg if isinstance(beam, TiltedBeam) else 0.0
+        reflected = scan_mirror.mirror_rays(
+            state, pupil_x, pupil_y, beam.angle_deg, vergence_per_mm, angle_x_deg
+        )
+        x_at_reference, y_at_reference = reflected.x, reflected.y
+        slope_x, slope_y = reflected.slope_x, reflected.slope_y
+    else:
+        x_at_reference = pupil_x * radius_mm
+        y_at_reference = beam.offset_mm + pupil_y * radius_mm
+        slope_x = _slope_x(beam) - vergence_per_mm * pupil_x * radius_mm
+        slope_y = np.tan(np.radians(beam.angle_deg)) - vergence_per_mm * pupil_y * radius_mm
 
     wavelengths_um = np.full(pupil_x.size, beam.wavelength_um)
     return _rays_through_reference(

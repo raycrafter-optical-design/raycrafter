@@ -15,7 +15,7 @@ from __future__ import annotations
 import math
 from dataclasses import asdict
 
-from raycrafter.core import analysis
+from raycrafter.core import analysis, scan_mirror
 from raycrafter.core.examples import EXAMPLES
 from raycrafter.core.gaps import SOURCE_GAP_INDEX
 from raycrafter.core.model import INITIAL_LENS_Z, LENS_GAP_MM, OpticalModel
@@ -37,6 +37,7 @@ from raycrafter.mcp_server.collimation_tools import CollimationTools
 from raycrafter.mcp_server.detector_tools import DetectorTools, detector_properties
 from raycrafter.mcp_server.glass_tools import GlassTools
 from raycrafter.mcp_server.image_tools import ImageTools
+from raycrafter.mcp_server.mirror_tools import MirrorTools, mirror_properties
 from raycrafter.mcp_server.named_design_tools import NamedDesignTools
 from raycrafter.mcp_server.plane_tools import PlaneTools
 from raycrafter.mcp_server.polychromatic_tools import PolychromaticTools
@@ -118,6 +119,7 @@ EDITING_TOOL_NAMES = [  # these change the design, so a window must redraw after
     "set_stop",
     "set_back_aperture",
     "set_fields_fill_stop",
+    "set_scan_mirror",
     "autofocus",
     "optimise_gap",
     "save_design",
@@ -187,6 +189,7 @@ class DesignTools(
     AnalysisTools,
     CollimationTools,
     DetectorTools,
+    MirrorTools,
     GlassTools,
     NamedDesignTools,
     PlaneTools,
@@ -214,7 +217,8 @@ class DesignTools(
 
         ``detector`` is the sensor on the image plane (null if none; see ``get_detector``).
         ``stop`` says which element is the aperture stop and whether the fields fill it (see
-        ``set_stop`` and ``get_stop``).
+        ``set_stop`` and ``get_stop``). ``scan_mirror`` is the mirror on the source plane,
+        which makes the fields while ``enabled`` (see ``set_scan_mirror``).
 
         ``project_file`` is the RayCrafter project the design was last saved to or opened
         from (null if none). ``imported_from`` names the Zemax file the design was imported
@@ -278,6 +282,7 @@ class DesignTools(
             "image_z_mm": json_number(state.image_z),
             "detector": detector_properties(state.detector),
             "stop": stop_properties(state),
+            "scan_mirror": mirror_properties(self.model),
             "has_unsaved_changes": self.model.has_unsaved_changes(),
             "current_design": self.model.current_design(),
             "project_file": str(self.model.project_path) if self.model.project_path else None,
@@ -680,9 +685,10 @@ class DesignTools(
                 f"colour must be a hex colour such as '#ff8800', or {WAVELENGTH_COLOUR!r}"
             )
 
-        for name, value in numbers.items():
-            if value is not None:
-                setattr(light, name, float(value))
+        given = {name: value for name, value in numbers.items() if value is not None}
+        scan_mirror.check_may_set(self.model.state, list(given))  # before anything changes
+        for name, value in given.items():
+            self.model.set_field_value(field_index, name, value)
         if colour is not None:
             chosen = None if colour == WAVELENGTH_COLOUR else colour
             self.model.set_field_colour(field_index, chosen)

@@ -19,6 +19,7 @@ from raycrafter.core.focal_rays import WavelengthRays
 from raycrafter.core.overlays import Annotations
 from raycrafter.core.polychromatic import FocalShiftResult, PolychromaticSpotResult
 from raycrafter.core.prescription import surface_sag
+from raycrafter.core.scan_mirror import scan_angles_deg, side_outline
 from raycrafter.core.state import (
     AXIS_START_Z,
     AnyField,
@@ -78,6 +79,8 @@ def axis_ranges(state: OpticalState) -> tuple[tuple[float, float], tuple[float, 
     tallest_semi_aperture = max((lens.semi_aperture for lens in state.lenses), default=0.0)
     if state.detector is not None:
         tallest_semi_aperture = max(tallest_semi_aperture, state.detector.half_height_mm)
+    for _z, outline_y, _faint in scan_mirror_outlines(state):
+        tallest_semi_aperture = max(tallest_semi_aperture, float(np.abs(outline_y).max()))
     y_half_height = max(
         DEFAULT_AXIS_Y_RANGE[1], tallest_semi_aperture * (1.0 + AXIS_Y_ROOM_FRACTION)
     )
@@ -371,8 +374,35 @@ def unaimable_sweep_text(angles_deg: list[float]) -> str:
 
 
 def source_caption(state: OpticalState) -> str:
-    """The side view's caption for the source plane: "object" for a finite object, else "source"."""
-    return "object" if state.has_finite_object else "source"
+    """The side view's caption for the source plane: "object" for a finite object, else
+    "scan mirror" if one is on it, else "source"."""
+    if state.has_finite_object:
+        return "object"
+    return "scan mirror" if state.scan_mirror.enabled else "source"
+
+
+def scan_mirror_text(state: OpticalState) -> str:
+    """The scan mirror's size and scan, e.g.
+    "10 mm minor axis, 0 mm thick; 3 angles to \u00b15 deg"."""
+    mirror = state.scan_mirror
+    count = scan_angles_deg(state).size
+    angles = (
+        "1 angle" if count == 1 else f"{count} angles to \u00b1{mirror.max_scan_angle_deg:g} deg"
+    )
+    return f"{mirror.minor_diameter_mm:g} mm minor axis, {mirror.thickness_mm:g} mm thick; {angles}"
+
+
+def scan_mirror_outlines(state: OpticalState) -> list[tuple[np.ndarray, np.ndarray, bool]]:
+    """What the side view draws of the scan mirror: the z and y (mm) of its cross-section at
+    rest, then turned for the two outermost beams, each with whether it is drawn faint.
+    Empty with no mirror."""
+    if not state.scan_mirror.enabled:
+        return []
+    outlines = [(*side_outline(state, 0.0), False)]
+    angles = scan_angles_deg(state)
+    if angles.size > 1:
+        outlines += [(*side_outline(state, angle), True) for angle in (angles[0], angles[-1])]
+    return outlines
 
 
 def field_position_text(light: AnyField) -> str:

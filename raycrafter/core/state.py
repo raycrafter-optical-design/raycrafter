@@ -415,6 +415,35 @@ class Detector:
 
 
 @dataclass
+class ScanMirror:
+    """The scan mirror on the source plane, overfilled by the laser (see ``scan_mirror``).
+
+    While it is enabled the fields are the beams of its scan.
+
+    Attributes
+    ----------
+    enabled : bool
+        Whether there is one. Without it each beam is as its field describes it, and keeps
+        its footprint on the source plane at every angle.
+    minor_diameter_mm : float
+        Width of the elliptical face across its short axis. Along its tilt it is the square
+        root of 2 times as long, so that at rest a beam off it is round.
+    thickness_mm : float
+        The mirror turns about an axis half of this behind its face; 0 puts it on the face.
+    max_scan_angle_deg : float
+        The scan's beams reach this angle to each side of the axis.
+    angle_count : int
+        How many angles the scan has.
+    """
+
+    enabled: bool = False
+    minor_diameter_mm: float = 10.0
+    thickness_mm: float = 0.0
+    max_scan_angle_deg: float = 5.0
+    angle_count: int = 3
+
+
+@dataclass
 class OpticalState:
     """Everything the user can change: the lenses, the beams and the image plane.
 
@@ -462,6 +491,9 @@ class OpticalState:
         True if every field's rays are aimed to fill the aperture stop, rather than being
         launched as the field describes them. Has no effect without a stop (see
         ``raycrafter.core.stop``).
+    scan_mirror : ScanMirror
+        The scan mirror on the source plane. While it is enabled it makes the fields, which
+        are then beams that do not fill the stop.
     """
 
     elements: list[AnyElement] = field(default_factory=list)
@@ -478,6 +510,7 @@ class OpticalState:
     colour_rule: ColourRule = ColourRule.WAVELENGTH
     detector: Detector | None = None
     fields_fill_stop: bool = False
+    scan_mirror: ScanMirror = field(default_factory=ScanMirror)
 
     @property
     def selected_field(self) -> AnyField:
@@ -525,6 +558,8 @@ class OpticalState:
                 selected_field_index=0,
                 rays_per_field=DEFAULT_RAYS_PER_FIELD,
                 detector=None,
+                # The size of a mirror that is switched off changes nothing.
+                scan_mirror=state.scan_mirror if state.scan_mirror.enabled else ScanMirror(),
             )
 
         return optics(self) != optics(self.imported_from.imported_design)
@@ -601,6 +636,7 @@ def state_from_dict(data: dict) -> OpticalState:
         **{
             **data,
             "detector": detector,
+            "scan_mirror": ScanMirror(**data["scan_mirror"]),
             "elements": elements,
             "fields": fields,
             "assembly_names": assembly_names,

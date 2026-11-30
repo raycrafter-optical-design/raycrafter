@@ -13,8 +13,8 @@ Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane
 ## Map
 - `c.state`: data only. Elements: `PlacedLens` (prescription, z, flip, size) and
   `PlacedAperture` (z, `diameter_mm`, None = open), both with `locked_to_next`, `assembly_id`.
-  `BeamField`/`ObjectPoint` (flds), `ImportedSource`, OS (`elements`; `lenses` = lenses only;
-  flds, `source_z`, `image_z`, locks, asm names, `detector`, `imported_from`).
+  `BeamField`/`ObjectPoint` (flds), `ImportedSource`, `ScanMirror` (optics.md), OS
+  (`elements`; `lenses` = lenses only; flds, `source_z`, `image_z`, locks, asm names, `detector`, `imported_from`).
   `state_to_dict`/`state_from_dict` = JSON form for other processes (report worker, agent
   link). HOT.
 - `c.model`: OM = OS + catalogue + user-parts folder + undo + saved marker + files. Edits are

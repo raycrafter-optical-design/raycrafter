@@ -20,6 +20,7 @@ Tests: unit `test_api` `test_mcp_tools` `test_mcp_server` `test_agent_link`; gui
   HOT.
 - `m.detector_tools`: `DesignTools` mixin: get, set and remove the detector.
 - `m.stop_tools`: `DesignTools` mixin: get and set the aperture stop; make the flds fill it.
+- `m.mirror_tools`: `DesignTools` mixin: `set_scan_mirror` (Bench side: `field_methods`).
 - `m.plane_tools`: `DesignTools` mixin: `get_key_planes`, `move_element_to`.
 - `m.analysis_tools`: `DesignTools` mixin: the curve getters (MTF, ray fan, through-focus,
   field curvature, distortion); `json_number`.

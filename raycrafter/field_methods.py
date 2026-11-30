@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from raycrafter.api import FieldInfo
-    from raycrafter.core.state import OpticalState
+    from raycrafter.core.state import OpticalState, ScanMirror
 
 
 class FieldMethods:
@@ -199,6 +199,67 @@ class FieldMethods:
         """
         self._call("set_colour_rule", rule=str(rule))
         return self.fields
+
+    @property
+    def scan_mirror(self) -> ScanMirror:
+        """A copy of the scan mirror's settings (see ``set_scan_mirror``)."""
+        return self._state().scan_mirror
+
+    def set_scan_mirror(
+        self,
+        enabled: bool = True,
+        minor_diameter_mm: float | None = None,
+        thickness_mm: float | None = None,
+        max_scan_angle_deg: float | None = None,
+        angle_count: int | None = None,
+    ) -> None:
+        """Scan the beams with a mirror on the source plane, or stop doing so.
+
+        The mirror is overfilled by the laser, so its outline sets each beam, which is taken
+        as uniform. While it is on, the fields are its scan: ``angle_count`` angles out to
+        ``max_scan_angle_deg`` on each side, each at every wavelength. Switching it on takes
+        these and the minor diameter from the fields unless they are given, and replaces the
+        fields; switching it off leaves them as ordinary beams. The MTF and ZMX export
+        ignore the mirror.
+
+        Parameters
+        ----------
+        enabled : bool
+            Whether there is a mirror.
+        minor_diameter_mm : float, optional
+            The short axis of the elliptical face: the beams' width out of the side view.
+            The face is the square root of 2 times as long, so a beam at angle a is that
+            length times the cosine of 45 + a / 2 degrees wide along the scan.
+        thickness_mm : float, optional
+            The mirror turns about an axis half of this behind its face (at first 0).
+        max_scan_angle_deg : float, optional
+            Angle of the outermost beams to the axis: twice the mirror's turn.
+        angle_count : int, optional
+            How many angles, evenly spread; an odd number includes 0.
+
+        Raises
+        ------
+        ValueError
+            If a value is out of range, or the design has object points.
+
+        Example
+        -------
+        >>> bench = Bench()
+        >>> bench.set_scan_mirror(max_scan_angle_deg=6.0, angle_count=5)
+        >>> [field.angle_deg for field in bench.fields]
+        [-6.0, -3.0, 0.0, 3.0, 6.0]
+        >>> bench.set_scan_mirror(False)
+        >>> len(bench.fields), bench.scan_mirror.enabled
+        (5, False)
+        """
+        settings = {
+            "minor_diameter_mm": minor_diameter_mm,
+            "thickness_mm": thickness_mm,
+            "max_scan_angle_deg": max_scan_angle_deg,
+            "angle_count": angle_count,
+        }
+        arguments = {name: value for name, value in settings.items() if value is not None}
+        self._call("set_scan_mirror", enabled=bool(enabled), **arguments)
 
     @property
     def rays_per_field(self) -> int:
