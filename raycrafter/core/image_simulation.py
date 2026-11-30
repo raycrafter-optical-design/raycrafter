@@ -11,11 +11,15 @@ The design is rotationally symmetric, so only points along one radius of the pic
 traced, at one wavelength for each colour channel; every other point follows by rotation.
 Then the light is added up on the image plane:
 
-- The picture is divided into small cells, each with its colour. Each cell sends one ray from
-  each of many places in the pupil, each from its own spot within the cell, so that the
-  cell's whole area is imaged.
-- Where a ray lands is found by interpolating between the two traced radii either side of its
-  start, then rotating. Rays that are blocked carry nothing, so vignetting shows.
+- The picture is divided into small cells, each with its colour. Each cell sends rays from
+  places spread evenly over the pupil, each ray from its own spot within the cell, so that
+  the cell's whole area is imaged. **The places in the pupil do not turn with the cell**:
+  if they did, their pattern would show as rings and swirls about the axis far from focus.
+- So each radius is traced from a fine polar grid of pupil places, and a ray of a cell at
+  some angle round the axis takes the grid's place that much turned back (between two
+  spokes of the grid, on its nearest ring). Where it lands is interpolated between the two
+  traced radii either side of its start, then rotated. Rays that are blocked carry
+  nothing, so vignetting shows.
 - Each ray is also weighted by how much light the scene sends into the system from there,
   taken, as for relative illumination, for a filled aperture (the stop if one is chosen,
   else the front of the first lens; ``vignetting.light_from_scene``), and for a distant
@@ -67,8 +71,12 @@ MAX_BEAM_WIDTH_DEG = 150.0
 MAX_DEFAULT_ANGLE_DEG = 60.0  # of the default picture's corners
 RADII = 65  # traced points from the middle of the picture to just beyond its corners
 RADII_MARGIN = 1.05
-PROBE_RAYS = 100  # at each, to size the image and the blur ...
-MOST_RAYS = 400  # ... and as many as this in the rendering where the blur is wide
+PROBE_RAYS = 100  # at each, to size the image and the blur
+# The polar grid of pupil places traced at each radius, from which the rays are taken.
+PUPIL_RINGS = 24  # from the centre of the pupil to its rim
+PUPIL_SPOKES = 128  # round the pupil
+FEWEST_RAYS = 100  # from each cell ...
+MOST_RAYS = 400  # ... and as many as this where the blur is wide
 RAYS_PER_BLUR_PIXEL = 0.3  # rays per pixel of the square of the blur's diameter
 IMAGE_MARGIN = 1.06
 LARGEST_BLUR_MARGIN = 0.25  # the frame widens for blur by at most this fraction
@@ -110,7 +118,7 @@ class ImageSimulationResult:
 
 @dataclass
 class _Traced:
-    """Where the rays from each traced radius land."""
+    """Where the rays from each traced radius land: one for each of a set of pupil places."""
 
     # Each of shape (channels, radii, rays):
     arrived: np.ndarray  # 1 for a ray that gets through, else 0
@@ -126,7 +134,7 @@ class ImagePlan:
     cells: np.ndarray = field(default_factory=lambda: np.empty((0, 0, 0)))  # rows, columns, channel
     cell_size: tuple[float, float] = (0.0, 0.0)  # x, y, in object units
     radius_step: float = 0.0  # between traced radii, in object units
-    traced: _Traced | None = None
+    traced: _Traced | None = None  # from the polar pupil grid, ring by ring
     illumination: np.ndarray = field(default_factory=lambda: np.empty((0, 0)))  # channels, radii
     shape: tuple[int, int] = (0, 0)  # of the image: rows, columns
     pixel_mm: float = 0.0
@@ -332,14 +340,12 @@ def prepare_image_simulation(
     angles_deg = -np.degrees(np.arctan(radii / distance))
     optic = build_optic(lit)
 
-    probe = _trace_radii(lit, optic, angles_deg, wavelengths, PROBE_RAYS)
+    probe = _trace_radii(lit, optic, angles_deg, wavelengths, pupil_points(PROBE_RAYS))
     frame = _frame(probe, radii, half_x, half_y, pixels)
     if isinstance(frame, str):
         return ImagePlan(replace(result, unavailable_reason=frame))
-    rays = int(np.clip(RAYS_PER_BLUR_PIXEL * frame.blur_pixels**2, PROBE_RAYS, MOST_RAYS))
-    traced = probe
-    if rays > PROBE_RAYS:
-        traced = _trace_radii(lit, optic, angles_deg, wavelengths, rays)
+    rays = int(np.clip(RAYS_PER_BLUR_PIXEL * frame.blur_pixels**2, FEWEST_RAYS, MOST_RAYS))
+    traced = _trace_radii(lit, optic, angles_deg, wavelengths, _pupil_grid())
 
     # Cells no bigger than a pixel's worth of picture where the magnification is largest.
     columns = int(
@@ -359,7 +365,7 @@ def prepare_image_simulation(
     # What a white picture gives a pixel next to the axis: the share of the rays that get
     # through, times the number of cells imaged into the pixel.
     middle = len(wavelengths) // 2
-    through_on_axis = float(traced.arrived[middle, 0].mean())
+    through_on_axis = float(probe.arrived[middle, 0].mean())
     cells_per_pixel = (frame.pixel_mm / frame.magnification) ** 2 / (cell_size[0] * cell_size[1])
     result.half_width_mm = 0.5 * frame.columns * frame.pixel_mm
     result.half_height_mm = 0.5 * frame.rows * frame.pixel_mm
@@ -402,15 +408,24 @@ def _lighting(state: OpticalState) -> tuple[OpticalState, list[str]]:
     return replace(state, fields=[centred], selected_field_index=0), notes
 
 
+def _pupil_grid() -> tuple[np.ndarray, np.ndarray]:
+    """The pupil places traced for rendering, ring by ring from the centre to the rim, each
+    ring going round from +y towards +x."""
+    radius = np.arange(PUPIL_RINGS)[:, None] / (PUPIL_RINGS - 1)
+    angle = 2.0 * np.pi * np.arange(PUPIL_SPOKES) / PUPIL_SPOKES
+    return (radius * np.sin(angle)).ravel(), (radius * np.cos(angle)).ravel()
+
+
 def _trace_radii(
     state: OpticalState,
     optic: Optic,
     angles_deg: np.ndarray,
     wavelengths: tuple[float, ...],
-    ray_count: int,
+    pupil: tuple[np.ndarray, np.ndarray],
 ) -> _Traced:
-    """Trace the light from every radius (its point on the +y axis) at every wavelength."""
-    pupil_x, pupil_y = pupil_points(ray_count)
+    """Trace the light from every radius (its point on the +y axis) at every wavelength, from
+    these places in the pupil."""
+    pupil_x, pupil_y = pupil
     lights = [
         replace(swung_to_angle(state, state.selected_field, angle), wavelength_nm=wavelength)
         for wavelength in wavelengths
@@ -418,7 +433,7 @@ def _trace_radii(
     ]
     launched, unaimable = launch_fields_reporting(state, lights, optic, pupil_x, pupil_y)
     rays = trace_rays(optic, join_rays(launched))
-    shape = (len(wavelengths), angles_deg.size, ray_count)
+    shape = (len(wavelengths), angles_deg.size, pupil_x.size)
     arrived = transmitted(rays).reshape(shape)
     for number in unaimable:
         arrived[np.unravel_index(number, shape[:2])] = False
@@ -569,6 +584,14 @@ def render_image(
     # (the same every time).
     random = np.random.default_rng(0)
     within_x, within_y = ((random.permutation(rays) + 0.5) / rays - 0.5 for _axis in range(2))
+    # Where in the pupil each ray goes through: places that cover it evenly (as in
+    # ``detector.pupil_points``), the same for every cell. A traced radius lies on the +y axis,
+    # so a cell turned round the axis takes the traced grid's places turned back by as much.
+    pupil_x, pupil_y = pupil_points(rays)
+    from_middle = np.hypot(pupil_x, pupil_y)
+    ring = (from_middle * (PUPIL_RINGS - 1) + 0.5).astype(int)  # the nearest
+    around = np.arctan2(pupil_x, pupil_y) / (2.0 * np.pi)  # from +y towards +x, in turns
+    cell_around = np.arctan2(cell_x, cell_y) / (2.0 * np.pi)
 
     image = np.zeros((*plan.shape, channels))
     cells_at_once = max(1, DEPOSITS_AT_ONCE // rays)
@@ -588,12 +611,24 @@ def render_image(
             place = radius / plan.radius_step
             inner = np.minimum(place.astype(int), radius_count - 2)
             share = np.clip(place - inner, 0.0, 1.0)  # towards the outer traced radius
-            # Each ray's place in a channel's table, at the inner traced radius.
-            index = inner * rays + np.arange(rays)
+            turn = ((around - cell_around[piece][bright][:, None]) % 1.0) * PUPIL_SPOKES
+            spoke = turn.astype(int) % PUPIL_SPOKES
+            onwards = turn - np.floor(turn)  # towards the next spoke
+            # Each ray's places in a channel's table: on its ring, at the spokes either side,
+            # at the inner traced radius.
+            places = PUPIL_RINGS * PUPIL_SPOKES
+            start = inner * places + ring * PUPIL_SPOKES
+            first_index = start + spoke
+            next_index = start + (spoke + 1) % PUPIL_SPOKES
 
             def between(table: np.ndarray) -> np.ndarray:
-                at_inner = table[channel].take(index)
-                return at_inner + share * (table[channel].take(index + rays) - at_inner)
+                values = table[channel]
+                at_first, at_next = values.take(first_index), values.take(next_index)
+                at_inner = at_first + onwards * (at_next - at_first)
+                at_first = values.take(first_index + places)
+                at_next = values.take(next_index + places)
+                at_outer = at_first + onwards * (at_next - at_first)
+                return at_inner + share * (at_outer - at_inner)
 
             arrived = between(plan.traced.arrived)
             landed_x, landed_y = between(plan.traced.x_mm), between(plan.traced.y_mm)

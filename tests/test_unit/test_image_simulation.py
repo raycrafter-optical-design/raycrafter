@@ -4,6 +4,7 @@ from dataclasses import replace
 
 import numpy as np
 import pytest
+from scipy.ndimage import gaussian_filter
 
 from raycrafter.api import Bench
 from raycrafter.core.analysis import transmitted
@@ -172,6 +173,22 @@ def test_colours_land_apart_by_the_traced_lateral_colour():
     assert rendered == pytest.approx(traced, abs=pixel)
     assert abs(traced[0] - traced[2]) > pixel  # red and blue are visibly apart
     assert rendered[0] - rendered[2] == pytest.approx(traced[0] - traced[2], abs=0.3 * pixel)
+
+
+def test_far_from_focus_an_even_picture_stays_even():
+    """With the same pupil places turned from cell to cell, their pattern showed as rings and
+    swirls about the axis."""
+    bench = Bench(empty=True)
+    bench.add_lens("AC254-030-A", 100.0)
+    bench.set_image_z(185.0)  # the focus is near 135 mm
+
+    result = compute_image_simulation(bench.state(), np.ones((8, 8)), None, ONE_WAVELENGTH, 200)
+
+    middle = result.image[50:150, 50:150, 0]
+    ripple = middle - gaussian_filter(middle, 3)
+    ripple = ripple[10:-10, 10:-10]  # the filter's edges aside
+    assert ripple.std() < 0.005 * middle.mean()
+    assert np.abs(ripple).max() < 0.03 * middle.mean()
 
 
 def test_the_wavelengths_are_white_light_or_the_designs_own():

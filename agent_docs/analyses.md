@@ -87,7 +87,9 @@ Tests: unit `test_physics` `test_fast_trace` `test_distortion` `test_field_sweep
   angles for beams, mm for an object) at each colour (`default_wavelengths_nm`: C, d, F, or the
   design's), lit as the selected fld (centred); `render_image` (arrays only, so it can run in
   a thread; progress and stop) interpolates and rotates each ray's landing point and adds up
-  light (linear; pictures are sRGB: `to_light`, `to_srgb`). Shading: ray blocking, plus
+  light (linear; pictures are sRGB: `to_light`, `to_srgb`). Pupil places stay fixed as the cell
+  turns round the axis (each radius is traced from a polar pupil grid, `_pupil_grid`): turning
+  them with it drew rings far from focus. Shading: ray blocking, plus
   `c.vignetting.light_from_scene` for a filled aperture. `chessboard`, `load_picture`. GUI
   `g.image_simulation_window`; plot `r.image_figures`. Not in the report (too slow to keep live).
 
