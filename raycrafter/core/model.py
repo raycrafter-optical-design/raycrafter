@@ -274,8 +274,8 @@ class OpticalModel:
         return gaps.air_gaps(self.state)
 
     def set_gap(self, element_index: int, gap_mm: float) -> None:
-        """Set the gap behind an element, moving everything downstream (see ``gaps.set_gap``)."""
-        gaps.set_gap(self.state, element_index, gap_mm)
+        """Set the gap behind an element, moving everything downstream (``placement.set_gap``)."""
+        placement.set_gap(self.state, element_index, gap_mm)
 
     def set_gap_locked(self, element_index: int, locked: bool) -> None:
         """Lock or unlock the gap behind an element (see ``gaps.set_gap_locked``)."""
@@ -700,16 +700,17 @@ class OpticalModel:
     def add_named_design(self, name: str, note: str = "") -> None:
         """Keep the bench as a new named design (``named_designs.add_design``)."""
         named_designs.add_design(self.named_designs, self.state, name, note)
-        self.chosen_design = name.strip()
+        self.chosen_design = self.history.current_tag = name.strip()
 
     def update_named_design(self, name: str) -> None:
         """Keep the bench in place of a named design (``named_designs.update_design``)."""
         named_designs.update_design(self.named_designs, name, self.state)
-        self.chosen_design = name
+        self.chosen_design = self.history.current_tag = name
 
     def edit_named_design(self, name: str, new_name: str, note: str) -> None:
         """Rename a named design, change its note (``named_designs.edit_design``)."""
         named_designs.edit_design(self.named_designs, name, new_name, note)
+        self.history.rename_tag(name, new_name.strip())
         if self.chosen_design == name:
             self.chosen_design = new_name.strip()
 
@@ -731,15 +732,15 @@ class OpticalModel:
 
     def record_undo_step(self, merge_key: Hashable | None = None) -> None:
         """Make the changes since the last step undoable as one (see ``UndoHistory.record``)."""
-        self.history.record(self.state, merge_key)
+        self.history.record(self.state, merge_key, self.chosen_design)
 
     def amend_undo_step(self) -> None:
         """Take the bench as it is into the current step, without making a new one."""
-        self.history.amend(self.state)
+        self.history.amend(self.state, self.chosen_design)
 
     def clear_undo_history(self) -> None:
         """Forget every undo step: the bench as it is now becomes the starting point."""
-        self.history.reset(self.state)
+        self.history.reset(self.state, self.chosen_design)
 
     def undo(self) -> bool:
         """Go back one step. Returns False (changing nothing) if there is none."""
@@ -753,6 +754,7 @@ class OpticalModel:
         if state is None:
             return False
         self.state = state
+        self.chosen_design = self.history.current_tag
         return True
 
     # ---------------------------------------------------------------- files
@@ -804,6 +806,7 @@ class OpticalModel:
         self.new_design()
         self.state = example
         self.mark_saved()
+        self.clear_undo_history()
 
     def save_project(
         self, file_path: str | Path | None = None, forget_import: bool = False

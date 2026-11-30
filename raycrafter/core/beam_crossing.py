@@ -87,7 +87,7 @@ class BeamCrossingResult:
     share_through: np.ndarray = field(default_factory=lambda: np.empty(0))
     field_angles_deg: tuple[float, ...] = ()  # the angles to list: the fields', off the axis
     image_z_mm: float = float("nan")
-    last_lens_z_mm: float = float("nan")  # the back of the last element
+    last_lens_z_mm: float = float("nan")  # the back of the last lens
     on_axis: SpotResult | None = None  # the rays of the beam at 0 degrees
     pivot_name: str = "Source plane"  # what the beams swing about
     offsets: tuple[PlaneOffset, ...] = ()
@@ -197,7 +197,7 @@ def compute_beam_crossing(state: OpticalState) -> BeamCrossingResult:
         share_through=np.where(seen, [spot.position_y.size / pupil_x.size for spot in spots], 0.0),
         field_angles_deg=tuple(sorted(float(angle) for angle in field_angles)),
         image_z_mm=state.image_z,
-        last_lens_z_mm=state.last_back_z(),
+        last_lens_z_mm=state.lenses[-1].back_z,
         on_axis=spots[0],
         pivot_name="Aperture stop" if filled_stop(state) else "Source plane",
         offsets=offsets,

@@ -55,6 +55,7 @@ def move_element(
         If the order changed, the new order as a list of old indices, so the caller can
         reorder anything it keeps per element. None when the order is unchanged.
     """
+    placement.check_position(requested_front_z)
     members = gaps.block_indices(state, element_index)
     loose = _loose_apertures(state)
     is_loose = _contains(loose, state.elements[element_index])
@@ -76,10 +77,13 @@ def move_element(
     new_index = _index_of(state.elements, before[element_index])
     _slide_or_swap(state, new_index, shift_wanted)
     state.image_gap_locked = image_gap_locked
-    _step_clear_of(state, moved, others)
+    # The block moved, or one it changed places with, may now cover a standing aperture.
+    for block in gaps.blocks(state):
+        _step_clear_of(state, [state.elements[index] for index in block], others)
     state.elements = _in_axis_order(state.elements + others, before)
 
-    if placement.source_plane_problem(state) is not None or _overlaps(state):
+    problem = placement.source_plane_problem(state)
+    if problem is not None or _overlaps(state) or _splits_an_assembly(state):
         for element, z in zip(before, positions):
             element.z = z
         state.elements, state.source_z, state.image_z = before, source_z, image_z
@@ -303,6 +307,16 @@ def _overlaps(state: OpticalState) -> bool:
     if any(back.z < front.back_z - placement.Z_TOLERANCE_MM for front, back in pairs):
         return True
     return bool(state.elements) and state.elements[-1].back_z > state.image_z + 1e-6
+
+
+def _splits_an_assembly(state: OpticalState) -> bool:
+    """True if the elements of some assembly are no longer neighbours."""
+    ids = [element.assembly_id for element in state.elements]
+    for assembly_id in set(ids) - {None}:
+        members = [index for index, each in enumerate(ids) if each == assembly_id]
+        if members[-1] - members[0] != len(members) - 1:
+            return True
+    return False
 
 
 def _in_axis_order(elements: list[AnyElement], previous: list[AnyElement]) -> list[AnyElement]:

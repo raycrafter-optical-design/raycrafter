@@ -25,7 +25,12 @@ from dataclasses import dataclass, replace
 
 from raycrafter.core import key_planes, placement
 from raycrafter.core.focusing import has_one_beam_angle
-from raycrafter.core.gaps import MIN_IMAGE_GAP_MM, SOURCE_GAP_INDEX
+from raycrafter.core.gaps import (
+    MIN_IMAGE_GAP_MM,
+    SOURCE_GAP_INDEX,
+    block_indices,
+    is_held_aperture,
+)
 from raycrafter.core.state import AXIS_START_Z, OpticalState, PlacedAperture, PlacedLens
 
 SOURCE = "source"
@@ -205,12 +210,18 @@ class FocusWatch:
         self._lenses: tuple = ()
         self._on: set[LinkKey] = set()
         self._reported: set[LinkKey] = set()
+        self._apertures = 0  # on the bench
 
     def update(self, state: OpticalState, include_image: bool) -> list[FocalLink]:
         """The links to report now. The image plane is left out unless ``include_image``
         (false when it belongs elsewhere than on F', see ``planes_matter``)."""
         links = {link.key: link for link in focal_links(state)}
         lenses = _lens_summary(state)
+        apertures = sum(isinstance(element, PlacedAperture) for element in state.elements)
+        if apertures != self._apertures:  # their numbers may now mean other apertures
+            self._apertures = apertures
+            self._on = {key for key in self._on if key[0] != APERTURE}
+            self._reported = {key for key in self._reported if key[0] != APERTURE}
         if state is not self._state:
             self._reported = set()
         elif lenses != self._lenses and len(lenses) == len(self._lenses):
@@ -235,7 +246,8 @@ def put_back_on_focus(state: OpticalState, keys: Iterable[LinkKey]) -> None:
 
     The source plane moves, even in a locked gap, which keeps its new length; if the focal
     point is in front of the start of the axis, the lenses and what follows them move along
-    instead. An aperture moves as if dragged there, and the image plane moves.
+    instead. An aperture moves by itself, even in a locked gap; to get past another element
+    it must be free to go alone, as when dragged. The image plane moves.
 
     Raises
     ------
@@ -264,7 +276,7 @@ def _move_onto(state: OpticalState, link: FocalLink) -> None:
     """Move one link's plane to its focal point (see ``put_back_on_focus``)."""
     if link.plane == APERTURE:
         assert link.element_index is not None
-        key_planes.move_to(state, link.element_index, link.focus_z_mm)
+        _move_aperture_onto(state, link.element_index, link)
     elif link.plane == IMAGE:
         if link.focus_z_mm < state.last_back_z() + MIN_IMAGE_GAP_MM:
             raise ValueError(f"{link.side} of {link.owner} is not behind the last element")
@@ -278,6 +290,25 @@ def _move_onto(state: OpticalState, link: FocalLink) -> None:
         problem = placement.source_plane_problem(state)
         if problem:
             raise ValueError(problem)
+
+
+def _move_aperture_onto(state: OpticalState, index: int, link: FocalLink) -> None:
+    """Move an aperture, and nothing else, to a link's focal point."""
+    elements, z = state.elements, link.focus_z_mm
+    lowest = elements[index - 1].back_z if index > 0 else placement.FIRST_ELEMENT_MIN_Z
+    if index == 0 and state.has_finite_object:  # nothing goes in front of an object plane
+        lowest = max(lowest, state.source_z)
+    is_last = index == len(elements) - 1
+    highest = state.image_z - MIN_IMAGE_GAP_MM if is_last else elements[index + 1].z
+    if lowest <= z <= highest:  # between the same neighbours: only the gaps beside it change
+        elements[index].z = z
+    elif len(block_indices(state, index)) == 1 or is_held_aperture(state, index):
+        key_planes.move_to(state, index, z)
+    else:
+        raise ValueError(
+            f"A locked gap joins the aperture to what is beside it, so it cannot be moved to "
+            f"{link.side} of {link.owner}: unlock the gap first"
+        )
 
 
 def _lens_units(state: OpticalState) -> list[tuple[int, ...]]:

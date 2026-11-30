@@ -16,7 +16,8 @@ The goals
   their mean direction, in microradians. The lenses behind the gap move together with the
   image plane, as when a gap is typed. If this collimates the system's output and the
   source plane stands in front of the first lens, the image plane then goes to the image of
-  the source plane (#57; in a 4f system, the back focal plane of the second lens).
+  the source plane (#57; in a 4f system, the back focal plane of the second lens), or with
+  beams at one angle only to just behind the last element (see ``focusing``).
 - **focus**: the smallest RMS spot on the image plane, which stays where it is (autofocus
   already covers moving the image plane instead). The merit is the RMS spot radius, in
   micrometres. The lenses behind the gap move; the image plane does not.
@@ -218,7 +219,7 @@ def apply_gap(state: OpticalState, element_index: int, goal: str, gap_mm: float)
     if element_index == gaps.SOURCE_GAP_INDEX:
         gaps.set_source_gap(state, gap_mm)
     else:
-        gaps.set_gap(state, element_index, gap_mm)
+        placement.set_gap(state, element_index, gap_mm)
     if goal == FOCUS:
         state.image_z = image_z
 

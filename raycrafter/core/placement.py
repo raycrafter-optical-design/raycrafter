@@ -29,6 +29,8 @@ Locked gaps (see ``gaps``):
 
 from __future__ import annotations
 
+import copy
+import math
 from dataclasses import replace
 
 import numpy as np
@@ -287,6 +289,35 @@ def set_source_z(state: OpticalState, source_z: float) -> None:
     state.source_z = min(source_z, highest_z)
 
 
+def set_gap(state: OpticalState, element_index: int, gap_mm: float) -> None:
+    """Set the gap behind an element (see ``gaps.set_gap``), keeping to the rules for the
+    front of the bench: where the first lens moves, a locked source plane moves with it.
+
+    Raises
+    ------
+    IndexError
+        If there is no such element.
+    ValueError
+        As ``gaps.set_gap``, and also if the first lens or the source plane would end up
+        where it cannot be. Nothing is changed then.
+    """
+    gap_from_source_mm = source_gap_mm(state)
+    # Tried on a copy first, so that nothing changes if it is refused.
+    trial = replace(state, elements=[copy.copy(element) for element in state.elements])
+    for bench in (trial, state):
+        gaps.set_gap(bench, element_index, gap_mm)
+        keep_source_gap(bench, gap_from_source_mm)
+        problem = source_plane_problem(bench)
+        if problem is not None:  # found on the trial copy, so the bench is not touched
+            raise ValueError(problem)
+
+
+def check_position(z_mm: float) -> None:
+    """Raise ValueError unless a position along the axis is a finite number."""
+    if not math.isfinite(z_mm):
+        raise ValueError("A position must be a finite number of mm")
+
+
 # ---------------------------------------------------------------------- adding and removing
 
 
@@ -316,14 +347,19 @@ def append_element(state: OpticalState, new_element: AnyElement) -> None:
         elements.append(new_element)
         _split_locked_gap(state, len(elements) - 1)
         return
+    first_lens = isinstance(new_element, PlacedLens) and not state.lenses
     if elements:
         new_element.z = elements[-1].back_z + LENS_GAP_MM
     else:
         lowest_z, _highest_z = front_limits(state, 0, lens_offset_mm([new_element]))
         new_element.z = max(INITIAL_LENS_Z, lowest_z)
+    if first_lens and not state.source_gap_locked:  # it goes behind the source plane
+        new_element.z = max(new_element.z, state.source_z)
     elements.append(new_element)
-    if isinstance(new_element, PlacedLens) and len(state.lenses) == 1:
+    if first_lens:
         keep_source_gap(state, 0.0)  # a locked source plane starts at the first lens
+        if state.has_finite_object:  # but nothing goes in front of an object plane
+            state.source_z = min(state.source_z, elements[0].z)
     state.image_z = max(state.image_z, new_element.back_z + IMAGE_CLEARANCE_MM)
 
 
@@ -366,6 +402,7 @@ def free_front_z(
     float or None
         The nearest allowed front z, or None if it fits nowhere.
     """
+    check_position(requested_front_z)
     elements = state.elements
     lone_aperture = thickness_mm == 0.0 and first_lens_offset_mm is None
     may_split = into_locked_gaps and lone_aperture
@@ -422,6 +459,8 @@ def insert_elements(
         If lenses would land in a locked gap, or the elements would overlap what is on the
         bench or break the rules for the front of the bench; nothing is changed then.
     """
+    for element in new_elements:
+        check_position(element.z)
     elements = state.elements
     lone_aperture = len(new_elements) == 1 and isinstance(new_elements[0], PlacedAperture)
     new_index = sum(1 for element in elements if element.z < new_elements[0].z)
