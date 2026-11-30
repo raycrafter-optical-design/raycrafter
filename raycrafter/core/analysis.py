@@ -22,13 +22,20 @@ from __future__ import annotations
 from dataclasses import dataclass, field, replace
 
 import numpy as np
+from optiland.apodization import GaussianApodization
 from optiland.mtf import FFTMTF
 from optiland.optic import Optic
 from optiland.rays import RealRays
 
 from raycrafter.core import detector, scan_mirror
 from raycrafter.core.apertures import open_diameter_mm
-from raycrafter.core.beam_profile import diffraction_note, ray_weights, weighted_mean
+from raycrafter.core.beam_profile import (
+    GAUSSIAN_EDGE_SD,
+    gaussian_diffraction_limit,
+    is_gaussian,
+    ray_weights,
+    weighted_mean,
+)
 from raycrafter.core.optic_builder import (
     build_optic,
     build_optic_for_beam,
@@ -206,7 +213,6 @@ class MtfResult:
     tangential: np.ndarray
     sagittal: np.ndarray
     diffraction_limit: np.ndarray
-    notes: list[str] = field(default_factory=list)
 
 
 # ------------------------------------------------------------------------- helpers
@@ -768,12 +774,14 @@ def compute_mtf(state: OpticalState) -> MtfResult:
     frequency = np.asarray(mtf.freq_tang[0], dtype=float)
     keep = frequency <= cutoff
 
-    # MTF of an aberration-free circular pupil.
+    # MTF of an aberration-free circular pupil, lit as the beam is.
     ratio = np.clip(frequency[keep] / cutoff, 0.0, 1.0)
-    ideal = (2 / np.pi) * (np.arccos(ratio) - ratio * np.sqrt(1 - ratio**2))
-    note = diffraction_note(state)
+    if isinstance(optic.apodization, GaussianApodization):
+        pupil_over_edge = 1.0 / (GAUSSIAN_EDGE_SD * optic.apodization.sigma)
+        ideal = gaussian_diffraction_limit(ratio, pupil_over_edge)
+    else:
+        ideal = (2 / np.pi) * (np.arccos(ratio) - ratio * np.sqrt(1 - ratio**2))
     return MtfResult(
-        notes=[note] if note else [],
         frequency=frequency[keep],
         tangential=np.asarray(mtf.mtf[0][0], dtype=float)[keep],
         sagittal=np.asarray(mtf.mtf[0][1], dtype=float)[keep],
@@ -800,4 +808,12 @@ def _optic_for_mtf(state: OpticalState) -> Optic | None:
     beam_diameter_mm = min(light.diameter_mm, transmitted_beam_diameter(state)) * width_scale
     if beam_diameter_mm <= 0.0:
         return None
-    return build_optic_for_beam(state, beam_at_lens, beam_diameter_mm=beam_diameter_mm)
+    optic = build_optic_for_beam(state, beam_at_lens, beam_diameter_mm=beam_diameter_mm)
+    if is_gaussian(state):
+        # The beam's edge in radii of Optiland's pupil: 1 unless something cuts the beam
+        # inside it. A filled stop is itself the edge, and Optiland's pupil is its image.
+        edge = 1.0
+        if filled_stop(state) is None:
+            edge = beam_at_lens.diameter_mm / beam_diameter_mm
+        optic.updater.set_apodization(GaussianApodization(sigma=edge / GAUSSIAN_EDGE_SD))
+    return optic

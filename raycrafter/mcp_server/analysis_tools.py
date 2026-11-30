@@ -47,9 +47,7 @@ class AnalysisTools:
             "tangential": _thinned(result.tangential, indices),
             "sagittal": _thinned(result.sagittal, indices),
             "diffraction_limit": _thinned(result.diffraction_limit, indices),
-            "note": " ".join(
-                ["Empty lists mean the beam is blocked, so no MTF can be computed.", *result.notes]
-            ),
+            "note": "Empty lists mean the beam is blocked, so no MTF can be computed.",
         }
 
     def get_ray_fan(self) -> dict:

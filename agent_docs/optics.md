@@ -33,7 +33,8 @@ Tests: unit `test_physics` (ACT508-200-A BFL etc.; must always pass) `test_fast_
   docstring. Setting: `ScanMirror` on `OS.scan_mirror`.
 - `c.beam_profile`: uniform or Gaussian beams (#133; `OS.beam_profile`): `ray_weights` (the
   brightness of each ray, from its pupil coordinates), `weighted_mean`, `share`,
-  `mirror_power_shares`, `set_beam_profile`, `diffraction_note`. Definition in its docstring.
+  `mirror_power_shares`, `set_beam_profile`, `gaussian_diffraction_limit`. Definition in its
+  docstring.
 - `c.fields`: the two kinds of fld (`BeamField` = object at infinity, `ObjectPoint` = finite
   object on SP); switching a design between them; `field_height_mm`, `chief_ray_angle_deg`, `swung_to_angle`
   (one fld at another angle, for analyses);
@@ -52,8 +53,9 @@ Tests: unit `test_physics` (ACT508-200-A BFL etc.; must always pass) `test_fast_
 - The profile moves no ray and is not in the rays' intensity (OL's, which absorption changes):
   anything that averages over rays or counts a share of them must weigh them with
   `c.beam_profile.ray_weights` (spots carry `SpotResult.weight`; footprints
-  `PlaneFootprint.weight`). Not yet: MTF, PSF, Strehl, wavefront error, Airy radius (their
-  notes say so). Never: object points, relative illumination, image simulation.
+  `PlaneFootprint.weight`; `PupilWave.amplitude` is its square root). OL's MTF gets the same
+  profile as an apodisation (`c.analysis._optic_for_mtf`). Never: Airy radius, object
+  points, relative illumination, image simulation.
 - A design's flds are all beams or all object points, never mixed. With object points SP is the
   object plane.
 - Each fld is traced at its own wavelength (nm in RaCr, um to OL).
@@ -157,3 +159,4 @@ Object points and scenes stay uniform. Stage 1: ray averages and power shares; s
 Strehl, MTF. The 2 SD level may become a setting later.
 W: Rob's choices. Rejected: always Gaussian (camera and telescope light is uniform, Zemax
 comparisons); Gaussian only with the mirror (a laser into a stop would stay uniform).
+N: 261130 stage 2 done: PSF, Strehl, wavefront error and both MTFs use the profile.

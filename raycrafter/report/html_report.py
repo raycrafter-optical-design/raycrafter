@@ -442,11 +442,7 @@ def build_report_html(model: OpticalModel) -> str:
             "span-2",
         ),
         card_html(
-            "mtf",
-            "MTF",
-            " &middot; ".join([angle_text, *mtf.notes]),
-            figures.figure_to_inline_svg(figures.draw_mtf(mtf)),
-            "span-2",
+            "mtf", "MTF", angle_text, figures.figure_to_inline_svg(figures.draw_mtf(mtf)), "span-2"
         ),
         card_html(
             "ray_fan",

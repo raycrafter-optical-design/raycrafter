@@ -391,7 +391,8 @@ def test_the_beam_profile_is_chosen_beside_the_light(application):
     window.update_slow_plots()
     assert window.model.state.beam_profile == BeamProfile.GAUSSIAN
     assert window.model.trace_fast().spot.rms_radius != pytest.approx(uniform_rms, rel=1e-3)
-    assert window.mtf_panel.getPlotItem().titleLabel.text.endswith("(uniform light)")
+    limit = window.mtf_panel.limit_curve.getData()[1]
+    assert limit is not None and limit.size
     assert "Beam profile" in build_report_html(window.model)
 
     window.undo()

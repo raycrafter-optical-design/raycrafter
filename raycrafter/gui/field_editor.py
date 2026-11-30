@@ -317,8 +317,7 @@ class FieldEditor(QWidget):
         self.profile_box.setFixedWidth(PROFILE_BOX_WIDTH_PX)
         self.profile_box.setToolTip(
             "The beam profile. Gaussian: cut off at 2 standard deviations (the beam's width,\n"
-            "the stop it fills, or a scan mirror at rest). The MTF, PSF and Strehl ratio do\n"
-            "not use it yet."
+            "the stop it fills, or a scan mirror at rest)."
         )
         self.profile_box.currentIndexChanged.connect(self.on_profile_changed)
         # One row across both columns of the form: beside the long labels of the other rows,

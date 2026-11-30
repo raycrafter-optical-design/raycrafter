@@ -7,7 +7,7 @@ import pytest
 
 from raycrafter.core import OpticalModel
 from raycrafter.core.beam_profile import (
-    DIFFRACTION_NOTE,
+    gaussian_diffraction_limit,
     mirror_power_shares,
     ray_weights,
 )
@@ -23,6 +23,7 @@ from raycrafter.core.state import (
     state_from_dict,
     state_to_dict,
 )
+from raycrafter.core.wavefront import PupilWave, pupil_grid
 from raycrafter.mcp_server.tools import DesignTools
 
 LENS_Z = 200.0
@@ -175,19 +176,120 @@ def test_switching_the_mirror_on_makes_the_beams_gaussian():
     assert model.state.beam_profile == BeamProfile.GAUSSIAN
 
 
-def test_diffraction_results_say_they_do_not_use_the_profile():
+def test_the_profile_in_words():
     model = OpticalModel()
-    model.autofocus()
-    assert model.compute_mtf().notes == [] and DIFFRACTION_NOTE not in model.compute_psf().notes
+    assert beam_profile_text(model.state) == ""
     model.set_beam_profile("gaussian")
-    for result in (
-        model.compute_mtf(),
-        model.compute_psf(),
-        model.compute_wavefront_vs_field(),
-        model.compute_polychromatic_mtf(),
-    ):
-        assert DIFFRACTION_NOTE in result.notes
     assert beam_profile_text(model.state) == "Gaussian, the beam's edge at 2 SD"
+
+
+# ------------------------------------------------------------------------------ diffraction
+
+
+def autocorrelated_limit(frequency: float, pupil_over_edge: float) -> float:
+    """The diffraction-limited MTF again, from the pupil's amplitude on a fine grid shifted
+    over itself."""
+    count = 2001
+    line = np.linspace(-1.0, 1.0, count)
+    x, y = np.meshgrid(line, line)
+    amplitude = np.where(x**2 + y**2 <= 1.0, np.exp(-((pupil_over_edge**2) * (x**2 + y**2))), 0.0)
+    shift = int(round(frequency * (count - 1)))
+    overlap = np.sum(amplitude[:, shift:] * amplitude[:, : count - shift])
+    return float(overlap / np.sum(amplitude**2))
+
+
+@pytest.mark.parametrize("pupil_over_edge", [1.0, 0.6])
+def test_the_diffraction_limit_of_a_gaussian_pupil(pupil_over_edge):
+    frequencies = np.array([0.0, 0.2, 0.5, 0.8])
+    ours = gaussian_diffraction_limit(frequencies, pupil_over_edge)
+    expected = [autocorrelated_limit(value, pupil_over_edge) for value in frequencies]
+    assert ours == pytest.approx(expected, abs=2e-3)
+    assert gaussian_diffraction_limit(np.array([1.0]), pupil_over_edge) == pytest.approx(0.0)
+
+
+def test_an_evenly_lit_pupil_is_the_limit_of_a_wide_gaussian():
+    ratio = np.linspace(0.0, 1.0, 11)
+    even = (2 / np.pi) * (np.arccos(ratio) - ratio * np.sqrt(1 - ratio**2))
+    assert gaussian_diffraction_limit(ratio, 1e-4) == pytest.approx(even, abs=1e-6)
+
+
+def defocused_wave(waves: float, gaussian: bool) -> PupilWave:
+    """A circular pupil with ``waves`` of defocus at its rim, lit evenly or by a Gaussian."""
+    x, y, row, column = pupil_grid(257)
+    radius_squared = x**2 + y**2
+    amplitude = np.exp(-radius_squared) if gaussian else np.ones_like(x)
+    return PupilWave(
+        500.0,
+        phase_mm=waves * 500e-6 * radius_squared,
+        cosine_l=0.05 * x,
+        cosine_m=0.05 * y,
+        row=row,
+        column=column,
+        amplitude=amplitude,
+    )
+
+
+@pytest.mark.parametrize("waves", [0.1, 0.35])
+def test_the_strehl_ratio_of_a_defocused_gaussian_pupil(waves):
+    # With u the square of the radius the on-axis amplitude is the integral over 0 to 1 of
+    # exp(-u) exp(2 pi i a u), over that of exp(-u).
+    exponent = 1.0 - 2j * math.pi * waves
+    expected = abs((1.0 - np.exp(-exponent)) / exponent / (1.0 - math.exp(-1.0))) ** 2
+    centre = np.zeros(1)
+    gaussian = defocused_wave(waves, True)
+    assert gaussian.intensity(centre, centre)[0, 0] == pytest.approx(expected, rel=2e-3)
+    even = defocused_wave(waves, False).intensity(centre, centre)[0, 0]
+    assert even == pytest.approx(np.sinc(waves) ** 2, rel=2e-3)
+
+
+def test_the_wavefront_error_of_a_defocused_gaussian_pupil():
+    # The spread of u = radius^2 is 1 / sqrt(12) of an even pupil's rim value, and 0.26265
+    # under the intensity exp(-2 u).
+    assert defocused_wave(0.2, False).rms_waves == pytest.approx(0.2 / math.sqrt(12), rel=2e-3)
+    assert defocused_wave(0.2, True).rms_waves == pytest.approx(0.2 * 0.26265, rel=2e-3)
+
+
+@pytest.mark.parametrize(
+    ("angle_deg", "iris_mm", "mirror"),
+    [(0.0, None, False), (1.0, None, False), (0.0, 12.0, False), (0.0, None, True)],
+)
+def test_the_two_mtf_calculations_agree_for_gaussian_light(angle_deg, iris_mm, mirror):
+    # The MTF tab is Optiland's, apodised; the Colour tab's is RayCrafter's own. The iris
+    # cuts the beam inside its edge; the mirror at rest is round, as Optiland takes it. The
+    # profile changes these curves by 0.04 to 0.08, far more than the agreement asked for.
+    model = OpticalModel()
+    model.state.fields[0].diameter_mm = 20.0
+    model.state.fields[0].angle_deg = angle_deg
+    if iris_mm is not None:
+        model.insert_element(model.make_aperture(80.0, iris_mm))
+    model.autofocus()
+    if mirror:
+        model.set_scan_mirror(True, max_scan_angle_deg=0.0, angle_count=1)
+    model.set_beam_profile("gaussian")
+    theirs = model.compute_mtf()
+    ours = model.compute_polychromatic_mtf()
+    frequency = theirs.frequency[theirs.frequency < 0.8 * theirs.frequency[-1]]
+    for name in ("tangential", "sagittal"):
+        expected = np.interp(frequency, theirs.frequency, getattr(theirs, name))
+        values = np.interp(frequency, ours.frequency, getattr(ours, name))
+        assert values == pytest.approx(expected, abs=0.005)
+    limit = np.interp(frequency, ours.frequency, ours.limit_tangential)
+    expected = np.interp(frequency, theirs.frequency, theirs.diffraction_limit)
+    assert limit == pytest.approx(expected, abs=0.005)
+
+
+def test_a_gaussian_beam_changes_the_psf_and_a_perfect_one_stays_perfect():
+    model = paraxial_model()
+    assert model.compute_psf().strehl == pytest.approx(1.0, abs=1e-3)
+    real = OpticalModel()
+    real.state.fields[0].diameter_mm = 30.0
+    real.autofocus()
+    uniform = real.compute_psf()
+    real.set_beam_profile("gaussian")
+    gaussian = real.compute_psf()
+    assert gaussian.strehl != pytest.approx(uniform.strehl, abs=1e-3)
+    assert gaussian.rms_wavefront_waves != pytest.approx(uniform.rms_wavefront_waves, rel=1e-2)
+    assert gaussian.intensity.max() <= 1.0 + 1e-9
 
 
 def test_a_scene_is_imaged_with_uniform_light():

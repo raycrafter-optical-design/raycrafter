@@ -29,7 +29,6 @@ from raycrafter.core.analysis import (
     RayFanResult,
     airy_radius,
 )
-from raycrafter.core.beam_profile import title_suffix
 from raycrafter.core.distortion import DistortionResult
 from raycrafter.core.focus_curves import (
     FIELD_CURVATURE_MAX_ANGLE,
@@ -252,8 +251,7 @@ class MtfPanel(pg.PlotWidget):
         if mtf.frequency.size == 0:
             plot.setTitle(f"No MTF: light blocked at {field_position}", size=TITLE_SIZE)
             return
-        plot.setTitle(f"MTF at {field_position}{title_suffix(mtf.notes)}", size=TITLE_SIZE)
-        self.setToolTip("\n".join(mtf.notes))
+        plot.setTitle(f"MTF at {field_position}", size=TITLE_SIZE)
         plot.setXRange(0, mtf.frequency[-1], padding=0)
 
 

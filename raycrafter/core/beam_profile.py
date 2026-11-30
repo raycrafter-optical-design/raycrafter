@@ -3,7 +3,10 @@
 A design's beams are uniform (the default) or Gaussian (``OpticalState.beam_profile``). The
 profile moves no ray: it says how much light each one stands for, and the analyses weigh the
 rays by it (spot sizes, best focus, and the shares of light on the detector, on the back
-aperture and through the system).
+aperture and through the system). In the diffraction results (MTF, PSF, Strehl ratio,
+wavefront error) it is the brightness across the pupil: each ray's wave has an amplitude of
+the square root of its weight, and the "diffraction limit" is that of a perfect system lit
+this way.
 
 A Gaussian beam is cut off at its edge, GAUSSIAN_EDGE_SD standard deviations of the intensity
 from its centre, which is its 1/e^2 radius. Its brightness at r times that radius is
@@ -19,9 +22,8 @@ is:
   mirror as a collimated one.
 
 Object points are uniform, and so is light from a scene: relative illumination and image
-simulation. The diffraction results (MTF, PSF, Strehl ratio, wavefront error) do not use the
-profile yet, and say so (``diffraction_note``). Neither does the Airy radius, which is that of
-an evenly lit pupil, wherever it is shown.
+simulation. The Airy radius is always that of an evenly lit pupil (a Gaussian one gives a
+slightly wider core with fainter rings).
 
 It has no Qt code.
 """
@@ -29,6 +31,7 @@ It has no Qt code.
 from __future__ import annotations
 
 import numpy as np
+from scipy.special import erf
 
 from raycrafter.core import scan_mirror
 from raycrafter.core.state import AnyField, BeamField, BeamProfile, OpticalState
@@ -38,8 +41,7 @@ GAUSSIAN_EDGE_SD = 2.0
 # Points of the integral over the mirror's outline: rings of equal area, and places round each.
 POWER_RINGS = 16
 POWER_SPOKES = 48
-DIFFRACTION_NOTE = "Computed for uniform light: the Gaussian beam profile is not used here yet"
-UNIFORM_SUFFIX = " (uniform light)"  # added to the title of a plot that needs the note
+LIMIT_NODES = 64  # of the integral of the Gaussian diffraction limit
 
 
 def set_beam_profile(state: OpticalState, profile: str) -> None:
@@ -61,16 +63,6 @@ def set_beam_profile(state: OpticalState, profile: str) -> None:
 def is_gaussian(state: OpticalState) -> bool:
     """Whether the design's light is Gaussian: its profile is, and its fields are beams."""
     return state.beam_profile == BeamProfile.GAUSSIAN and not state.has_finite_object
-
-
-def diffraction_note(state: OpticalState) -> str:
-    """What a diffraction result of this design must say about the profile ("" if nothing)."""
-    return DIFFRACTION_NOTE if is_gaussian(state) else ""
-
-
-def title_suffix(notes: list[str]) -> str:
-    """What a plot's title adds for a result with these notes ("" if nothing)."""
-    return UNIFORM_SUFFIX if DIFFRACTION_NOTE in notes else ""
 
 
 def gaussian_intensity(radius_squared: np.ndarray) -> np.ndarray:
@@ -122,6 +114,37 @@ def share(chosen: np.ndarray, weights: np.ndarray) -> float:
     """The share of the light (0 to 1) of the rays ``chosen`` picks out of all those
     ``weights`` is of."""
     return float(np.sum(weights[chosen]) / np.sum(weights))
+
+
+def gaussian_diffraction_limit(
+    frequency_over_cutoff: np.ndarray, pupil_over_edge: float = 1.0
+) -> np.ndarray:
+    """The MTF of an aberration-free circular pupil lit by a Gaussian beam, at frequencies
+    given as fractions (0 to 1) of the cutoff.
+
+    ``pupil_over_edge`` is the pupil's radius over that of the beam's edge: 1 where the edge
+    is the pupil's rim, less where something cuts the beam inside its edge; towards 0 the
+    pupil is evenly lit.
+
+    It is the autocorrelation of the amplitude exp(-(k r)^2) over the unit pupil. For a shift s
+    the product of the two copies is exp(-k^2 s^2 / 2) exp(-2 k^2 (x^2 + y^2)), about the
+    middle of their overlap; its integral over y is an error function, and that over x is
+    taken by Gauss-Legendre quadrature.
+    """
+    shifts = 2.0 * np.clip(np.asarray(frequency_over_cutoff, dtype=float), 0.0, 1.0)
+    shifts = np.concatenate([[0.0], np.atleast_1d(shifts)])[:, None]  # in pupil radii
+    k = pupil_over_edge
+    nodes, node_weights = np.polynomial.legendre.leggauss(LIMIT_NODES)
+    # Half the overlap of two unit discs runs from x = 0 to 1 - s/2. Substituting
+    # x + s/2 = cos(angle) takes the square root out of its height, sin(angle).
+    widest = np.arccos(shifts / 2.0)
+    angle = widest * (nodes + 1.0) / 2.0
+    x = np.cos(angle) - shifts / 2.0
+    across = erf(np.sqrt(2.0) * k * np.sin(angle))  # the integral over y, but for a factor
+    integrand = np.exp(-2.0 * (k * x) ** 2) * across * np.sin(angle)
+    overlap = np.sum(integrand * node_weights, axis=1) * widest[:, 0] / 2.0
+    values = np.exp(-((k * shifts[:, 0]) ** 2) / 2.0) * overlap
+    return values[1:] / values[0]
 
 
 def mirror_power_shares(state: OpticalState, angles_deg: np.ndarray) -> np.ndarray:

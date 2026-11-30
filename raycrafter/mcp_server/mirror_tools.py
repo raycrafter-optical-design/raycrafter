@@ -27,9 +27,10 @@ class MirrorTools:
         A Gaussian beam is cut off at its 1/e^2 radius, 2 standard deviations of the
         intensity: the beam's width, the stop while the fields fill it, or a scan mirror at
         rest. Each ray then counts by its brightness in spot sizes, best focus and the shares
-        of light on the detector, back aperture and through the system. Object points stay
-        uniform. The MTF, PSF, Strehl ratio and wavefront error are still computed for uniform
-        light. Switching a scan mirror on chooses "gaussian".
+        of light on the detector, back aperture and through the system, and the MTF, PSF,
+        Strehl ratio and wavefront error take it as the brightness across the pupil. Object
+        points stay uniform, and the Airy radius is that of an evenly lit pupil. Switching a
+        scan mirror on chooses "gaussian".
         """
         self.model.set_beam_profile(profile)
         return self.get_design()

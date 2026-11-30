@@ -31,7 +31,7 @@ from scipy.interpolate import LinearNDInterpolator
 from scipy.spatial import QhullError
 
 from raycrafter.core.analysis import SPOT_RINGS, SpotResult, airy_radius, spot_from_rays
-from raycrafter.core.beam_profile import diffraction_note, ray_weights, weighted_mean
+from raycrafter.core.beam_profile import ray_weights, weighted_mean
 from raycrafter.core.focal_rays import real_focus_mm
 from raycrafter.core.glass_path import formula_range_notes
 from raycrafter.core.optic_builder import build_optic
@@ -264,8 +264,6 @@ def compute_polychromatic_mtf(
         return PolychromaticMtfResult(field_index, unavailable_reason="Too little light")
 
     notes = _colour_notes(state, wavelengths)
-    if diffraction_note(state):
-        notes.append(diffraction_note(state))
     notes += [
         f"No light at {wave.wavelength_nm:g} nm: left out"
         for wave in traced
@@ -286,8 +284,9 @@ def compute_polychromatic_mtf(
 def _resampled_pupil(
     wave: PupilWave, common_point: tuple[float, float], frequency_step: float
 ) -> np.ndarray:
-    """The pupil on an even grid of direction cosines (rows along m, columns along l): a unit
-    phasor of the wave's phase at ``common_point`` inside the pupil, and 0 outside.
+    """The pupil on an even grid of direction cosines (rows along m, columns along l): a
+    phasor of the wave's amplitude, and of its phase at ``common_point``, inside the pupil,
+    and 0 outside.
 
     The grid's spacing is wavelength x ``frequency_step`` / PUPIL_OVERSAMPLING, so a shift of
     PUPIL_OVERSAMPLING samples is one step in frequency at this wavelength.
@@ -296,15 +295,19 @@ def _resampled_pupil(
     shift_x = common_point[0] - wave.chief_point_mm[0]
     shift_y = common_point[1] - wave.chief_point_mm[1]
     phase_mm = wave.phase_mm + shift_x * wave.cosine_l + shift_y * wave.cosine_m
-    interpolate = LinearNDInterpolator(np.column_stack([wave.cosine_l, wave.cosine_m]), phase_mm)
+    interpolate = LinearNDInterpolator(
+        np.column_stack([wave.cosine_l, wave.cosine_m]),
+        np.column_stack([phase_mm, wave.amplitude]),
+    )
     spacing = wave.wavelength_mm * frequency_step / PUPIL_OVERSAMPLING
     along_l, along_m = (
         np.arange(cosines.min(), cosines.max() + 0.5 * spacing, spacing)
         for cosines in (wave.cosine_l, wave.cosine_m)
     )
-    phase = interpolate(*np.meshgrid(along_l, along_m))  # NaN outside the rays
-    inside = np.isfinite(phase)
-    phasor = np.exp(2j * np.pi * np.nan_to_num(phase) / wave.wavelength_mm)
+    values = interpolate(*np.meshgrid(along_l, along_m))  # NaN outside the rays
+    inside = np.isfinite(values[..., 0])
+    phase, amplitude = np.nan_to_num(values[..., 0]), np.nan_to_num(values[..., 1])
+    phasor = amplitude * np.exp(2j * np.pi * phase / wave.wavelength_mm)
     return np.where(inside, phasor, 0.0)
 
 

@@ -15,7 +15,6 @@ from PyQt6.QtCore import QRectF, Qt
 from PyQt6.QtWidgets import QButtonGroup, QHBoxLayout, QRadioButton, QVBoxLayout, QWidget
 
 from raycrafter import palette
-from raycrafter.core.beam_profile import title_suffix
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.plot_geometry import circle_outline, field_name, psf_levels, psf_text
 from raycrafter.core.wavefront import (
@@ -123,8 +122,7 @@ class PsfPanel(_SwitchedPanel):
             padding=0,
         )
         strehl = f"Strehl {result.strehl:.3f}" if np.isfinite(result.strehl) else "Strehl -"
-        title = f"{field_name(result.field_index)}: {strehl}{title_suffix(result.notes)}"
-        plot.setTitle(title, size="10pt")
+        plot.setTitle(f"{field_name(result.field_index)}: {strehl}", size="10pt")
         self.setToolTip("\n".join([psf_text(result), *result.notes]))
 
 
@@ -187,6 +185,5 @@ class WavefrontVsFieldPanel(_SwitchedPanel):
         else:
             plot.setYRange(0, 1.35, padding=0)  # head room for the legend
         against = " (against a plane wave)" if result.collimated else ""
-        title = f"{field_name(result.field_index)} swung{against}{title_suffix(result.notes)}"
-        plot.setTitle(title, size="10pt")
+        plot.setTitle(f"{field_name(result.field_index)} swung{against}", size="10pt")
         self.setToolTip("\n".join(result.notes))

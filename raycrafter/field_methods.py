@@ -209,9 +209,10 @@ class FieldMethods:
         """Make the beams "uniform" (the default) or "gaussian".
 
         A Gaussian beam is cut off at its 1/e^2 radius: the beam's width, the stop while the
-        fields fill it, or a scan mirror at rest. Spot sizes, best focus and the shares of
-        light then count each ray by its brightness. Object points stay uniform, and the MTF,
-        PSF, Strehl ratio and wavefront error are still computed for uniform light.
+        fields fill it, or a scan mirror at rest. Spot sizes, best focus, the shares of light
+        and the diffraction results (MTF, PSF, Strehl ratio, wavefront error) then count each
+        ray by its brightness. Object points stay uniform, and the Airy radius is that of an
+        evenly lit pupil.
 
         Raises
         ------
