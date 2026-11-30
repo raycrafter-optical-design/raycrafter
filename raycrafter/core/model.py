@@ -120,8 +120,7 @@ class OpticalModel:
     Parameters
     ----------
     catalog : LensCatalog or dict, optional
-        Part number -> CatalogEntry for the lenses that can be placed. Defaults to the
-        packaged Thorlabs catalogue.
+        The lenses that can be placed. Defaults to the packaged lenses of every vendor.
     add_default_lens : bool
         If True (the default), start with one DEFAULT_LENS_PART on the axis.
 

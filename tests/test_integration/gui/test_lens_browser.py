@@ -27,8 +27,9 @@ def test_lens_browser_filters_and_selects(application):
     browser = window.lens_browser
     controls = browser.filter_controls
     assert controls.coating_combo.currentData() == SUITS_BEAMS  # the default
-    assert browser.tree.isColumnHidden(VENDOR_COLUMN)  # with one vendor it says nothing
-    assert not controls.vendor_combo.isEnabled()
+    assert not browser.tree.isColumnHidden(VENDOR_COLUMN)
+    offered = [controls.vendor_combo.itemText(row) for row in range(controls.vendor_combo.count())]
+    assert offered == ["All vendors", "Thorlabs", "Edmund Optics"]
 
     controls.coating_combo.setCurrentIndex(controls.coating_combo.findText(ALL_COATINGS))
     all_coatings_count = len(browser.shown_entries)
@@ -171,6 +172,14 @@ def test_the_lens_chosen_from_the_second_vendor_is_the_one_placed(application):
 
     assert window.side_view.placement.elements[0].vendor == "Acme"
     window.close()
+
+
+def test_with_one_vendor_there_is_nothing_to_choose(application):
+    browser = LensBrowser(thorlabs.load_lenses())
+
+    assert browser.tree.isColumnHidden(VENDOR_COLUMN)
+    assert not browser.filter_controls.vendor_combo.isEnabled()
+    browser.close()
 
 
 def test_clearing_a_search_brings_every_lens_back(application):

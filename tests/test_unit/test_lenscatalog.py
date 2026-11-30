@@ -16,9 +16,11 @@ from optiland.fileio import load_zemax_file
 
 from raycrafter.core import OpticalModel, optic_builder
 from raycrafter.core.lens_support import unsupported_feature
-from raycrafter.lenscatalog import thorlabs, vendors
+from raycrafter.lenscatalog import edmund_optics, thorlabs, vendors
 from raycrafter.lenscatalog.catalog import (
+    ACHROMATS,
     CATEGORY_ORDER,
+    COATING_NOT_STATED,
     UNCOATED,
     LensCatalog,
     read_packaged_catalog,
@@ -32,8 +34,65 @@ def lenses():
     return thorlabs.load_lenses()
 
 
+@pytest.fixture(scope="module")
+def edmund():
+    """The packaged Edmund Optics lenses."""
+    return edmund_optics.load_lenses()
+
+
 def test_the_package_holds_the_thorlabs_lenses_that_can_be_modelled(lenses):
     assert len(lenses) == 1409
+
+
+def test_the_package_holds_the_edmund_lenses_offered(edmund):
+    assert len(edmund) == 4958
+    assert not any(part.upper().endswith("INK") for part in edmund)
+    assert {entry.category for entry in edmund.values()} <= set(CATEGORY_ORDER)
+    assert {entry.vendor for entry in edmund.values()} == {"Edmund Optics"}
+
+
+@pytest.mark.parametrize(
+    "record, reason",
+    [
+        ({"category": "Achromats"}, None),
+        ({"category": "Ball, rod and drum lenses"}, "category not listed"),
+        ({"category": "Other"}, "category not listed"),
+    ],
+)
+def test_which_edmund_records_are_offered(record, reason):
+    found = edmund_optics.exclusion_reason("12345", record)
+
+    assert found is None if reason is None else found.startswith(reason)
+    assert edmund_optics.exclusion_reason("12345ink", record).startswith("inked")
+
+
+def test_every_edmund_coating_has_a_name(edmund):
+    names = {name for name, _range, _bands in edmund_optics.COATINGS.values()}
+    names |= {edmund_optics.UV_VIS_ACHROMAT_COATING[0], UNCOATED, COATING_NOT_STATED}
+
+    assert {entry.coating for entry in edmund.values()} <= names
+
+
+def test_an_edmund_coating_is_uncoated_only_if_the_file_says_so(edmund):
+    assert edmund["08068"].coating == UNCOATED  # "250mm FL, Uncoated"
+    not_stated = [entry for entry in edmund.values() if entry.coating == COATING_NOT_STATED]
+    assert not_stated
+    assert not any("uncoated" in entry.zmx_text.lower() for entry in not_stated)
+    assert not not_stated[0].suits_wavelengths([555.0])
+
+
+def test_the_near_ultraviolet_achromats_coating_starts_later(edmund):
+    coatings = {
+        (e.category == ACHROMATS, e.coating) for e in edmund.values() if "UV-VIS" in e.coating
+    }
+
+    assert coatings == {(True, "UV-VIS: 345-700 nm"), (False, "UV-VIS: 250-700 nm")}
+
+
+def test_no_two_vendors_share_a_part_number_so_far():
+    catalog = vendors.load_catalog()
+
+    assert len(list(catalog)) == len(catalog)
 
 
 @pytest.mark.parametrize("vendor", vendors.VENDORS, ids=lambda vendor: vendor.VENDOR_NAME)
@@ -69,11 +128,13 @@ def one_lens_per_family(lenses) -> list[str]:
     return sorted(first_of_family.values())
 
 
-def test_bench_rebuilds_each_kind_of_lens_like_optiland_imports_it(lenses):
+@pytest.mark.parametrize("vendor", vendors.VENDORS, ids=lambda vendor: vendor.VENDOR_NAME)
+def test_bench_rebuilds_each_kind_of_lens_like_optiland_imports_it(vendor):
     """Our prescription reading and system building must give the same EFL as Optiland's own
     ZMX import, at the lens's design wavelength. (At the default 555 nm, IR-designed lenses differ
     from their catalogue focal length by a few percent because of dispersion.)
     """
+    lenses = vendor.load_lenses()
     for part_number in one_lens_per_family(lenses):
         with tempfile.TemporaryDirectory() as folder, warnings.catch_warnings():
             warnings.simplefilter("ignore")  # Optiland warns about unused catalogue details
@@ -104,6 +165,18 @@ def two_vendors(lenses) -> LensCatalog:
         lenses["LA1509"], part_number=SHARED_PART, vendor=OTHER_VENDOR, reflectance_bands=()
     )
     return LensCatalog([*lenses.values(), other])
+
+
+def test_a_zemax_file_of_an_edmund_lens_is_recognised(tmp_path):
+    model = OpticalModel(add_default_lens=False)
+    model.add_lens("32886")
+    model.save_zmx(str(tmp_path / "edmund.zmx"))
+
+    model.load_zmx(str(tmp_path / "edmund.zmx"))
+
+    assert [(lens.part_number, lens.vendor) for lens in model.state.lenses] == [
+        ("32886", "Edmund Optics")
+    ]
 
 
 def test_the_combined_catalogue_holds_every_vendors_lenses():

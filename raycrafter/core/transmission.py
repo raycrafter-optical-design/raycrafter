@@ -11,9 +11,10 @@ Along the central ray of a field (``glass_path``):
   - between two glasses (cemented) and on an uncoated surface, Fresnel's
     ((n1 - n2) / (n1 + n2))^2;
   - on a coated surface, within the coating's range, the limit the vendor publishes for the
-    coating's average reflectance (``CatalogEntry.coating_reflectance``). This is an
-    assumption: a real coating varies with wavelength and angle, and usually reflects less.
-    Outside its range the surface is taken to be uncoated, which a real coating may exceed.
+    coating's reflectance (``CatalogEntry.coating_reflectance``). This is an assumption: a
+    real coating varies with wavelength and angle, and usually reflects less. Outside its
+    range, or with no published value or no stated coating, the surface is taken to be
+    uncoated, which a real coating may exceed.
 
 Which coating a lens has comes from the catalogue, by its vendor and part number; a lens
 that is not in it is taken to be uncoated. Paraxial lenses lose nothing. Light reflected more than once
@@ -25,7 +26,6 @@ It has no Qt code.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from functools import lru_cache
 
 import numpy as np
 
@@ -41,7 +41,12 @@ from raycrafter.core.glass_path import (
 from raycrafter.core.optic_builder import glass
 from raycrafter.core.state import OpticalState, PlacedLens
 from raycrafter.lenscatalog import vendors
-from raycrafter.lenscatalog.catalog import UNCOATED, CatalogEntry, LensCatalog
+from raycrafter.lenscatalog.catalog import (
+    COATING_NOT_STATED,
+    UNCOATED,
+    CatalogEntry,
+    LensCatalog,
+)
 
 COATED, UNCOATED_SURFACE, CEMENTED = "coated", "uncoated", "cemented"
 # The wavelengths (nm) the transmission is drawn over, and their spacing.
@@ -123,11 +128,6 @@ class TransmissionSpectrum:
     unavailable_reason: str = ""
 
 
-@lru_cache(maxsize=1)
-def _packaged_catalog() -> LensCatalog:
-    return vendors.load_catalog()
-
-
 def compute_transmission(
     state: OpticalState,
     field_index: int | None = None,
@@ -158,7 +158,7 @@ def compute_transmission(
             float("nan"),
             unavailable_reason=path.unavailable_reason,
         )
-    catalog = _packaged_catalog() if catalog is None else catalog
+    catalog = vendors.load_catalog() if catalog is None else catalog
     wavelength = np.array([path.wavelength_nm])
     notes: list[str] = []
     surfaces = []
@@ -260,7 +260,7 @@ def compute_transmission_spectrum(
     if path.unavailable_reason:
         empty = np.empty(0)
         return TransmissionSpectrum(empty, empty, empty, empty, path.unavailable_reason)
-    catalog = _packaged_catalog() if catalog is None else catalog
+    catalog = vendors.load_catalog() if catalog is None else catalog
     surfaces = np.ones_like(wavelengths_nm)
     for crossing in path.surfaces:
         entry = _catalog_entry(state, crossing, catalog)
@@ -318,10 +318,13 @@ def _reflection(
         return UNCOATED_SURFACE, coating, bare
     limits = [entry.coating_reflectance(each) for each in wavelengths_nm]
     if limits[0] is None:
-        notes.append(
-            f"{crossing.lens_name}: {wavelengths_nm[0]:g} nm is outside its coating's range "
-            f"({coating}), so its surfaces are taken to be uncoated"
-        )
+        if coating == COATING_NOT_STATED:
+            why = "its coating is not stated"
+        elif not entry.reflectance_bands:
+            why = f"there is no reflectance value for its coating ({coating})"
+        else:
+            why = f"{wavelengths_nm[0]:g} nm is outside its coating's range ({coating})"
+        notes.append(f"{crossing.lens_name}: {why}, so its surfaces are taken to be uncoated")
     reflectance = np.array(
         [bare_value if limit is None else limit for limit, bare_value in zip(limits, bare)]
     )

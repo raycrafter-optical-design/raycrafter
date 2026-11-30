@@ -1,7 +1,8 @@
 """Make the packaged lens catalogues from the vendors' full catalogues.
 
 Each vendor's full catalogue is a JSON file with a ``source`` block and a ``lenses``
-dictionary keyed by part number. RayCrafter ships the lenses it can model faithfully
+dictionary keyed by part number. RayCrafter ships the lenses it offers (see
+``exclusion_reason`` in each vendor's module) and can model faithfully
 (``raycrafter.core.lens_support``) as one gzipped JSON file per vendor, adding each lens's
 mechanical diameter. Coating variants of a lens share a prescription, so the files compress
 very well. Run this again whenever a full
@@ -21,6 +22,7 @@ import json
 import warnings
 from collections import Counter
 from pathlib import Path
+from types import ModuleType
 
 from raycrafter.core.lens_support import mechanical_diameter_mm, unsupported_reason
 from raycrafter.lenscatalog.vendors import VENDORS
@@ -30,12 +32,12 @@ OUTPUT_FOLDER = Path(__file__).parents[1] / "raycrafter" / "lenscatalog" / "data
 SOURCE_KEYS = ["vendor", "built_on", "optiland_version"]
 
 
-def make_packaged_catalog(full_catalog: dict) -> tuple[dict, Counter]:
+def make_packaged_catalog(full_catalog: dict, vendor: ModuleType) -> tuple[dict, Counter]:
     """The packaged form of a full catalogue, and a count of the lenses left out, by reason."""
     lenses = {}
     left_out: Counter = Counter()
     for part_number, record in full_catalog["lenses"].items():
-        reason = unsupported_reason(
+        reason = vendor.exclusion_reason(part_number, record) or unsupported_reason(
             record["zmx"], record["efl_mm"], record["max_clear_diameter_mm"] / 2.0
         )
         if reason is None:
@@ -60,7 +62,7 @@ def main() -> None:
         full_catalog = json.loads(input_path.read_text(encoding="utf-8"))
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")  # Optiland warns about glass details
-            packaged, left_out = make_packaged_catalog(full_catalog)
+            packaged, left_out = make_packaged_catalog(full_catalog, vendor)
 
         # mtime=0 keeps the gzip header free of a time stamp, so re-running the script on the
         # same input gives an identical file (and no spurious git change).

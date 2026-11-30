@@ -36,6 +36,7 @@ CATEGORY_ORDER = [
 ]
 
 UNCOATED = "Uncoated"  # the coating name of a lens with no anti-reflection coating
+COATING_NOT_STATED = "Not stated"  # the vendor's file does not say what coating, if any
 
 # What a coating reflects at one surface: ((shortest, longest wavelength in nm),
 # reflectance from 0 to 1), one pair for each band the vendor gives a value for.

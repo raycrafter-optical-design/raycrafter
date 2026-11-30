@@ -2,20 +2,26 @@
 
 Each vendor has a module in this package with ``VENDOR_NAME``, ``CATALOG_FILE_NAME`` (its
 packaged data), ``BUILD_INPUT_PATH`` (where ``scripts/make_catalogs.py`` finds its full
-catalogue) and ``load_lenses()``. To add a vendor, write its module and add it to
-``VENDORS``.
+catalogue), ``exclusion_reason(part_number, lens_record)`` (records the build leaves out
+whatever their shape) and ``load_lenses()``. To add a vendor, write its module and add it
+to ``VENDORS``.
 """
 
 from __future__ import annotations
 
-from raycrafter.lenscatalog import thorlabs
+import functools
+
+from raycrafter.lenscatalog import edmund_optics, thorlabs
 from raycrafter.lenscatalog.catalog import LensCatalog
 
-VENDORS = (thorlabs,)
+VENDORS = (thorlabs, edmund_optics)  # the order lenses are listed and matched in
 
 
+@functools.cache
 def load_catalog() -> LensCatalog:
-    """Load every packaged lens of every vendor.
+    """Every packaged lens of every vendor, read the first time it is asked for.
+
+    Every caller shares the one catalogue, so its entries must not be changed.
 
     Example
     -------

@@ -13,8 +13,9 @@ off-the-shelf lenses on an optical axis, drag them around, and see the spot diag
 through-focus curve, MTF, ray fan, field curvature and distortion update as you go. The ray
 tracing is done by [Optiland](https://github.com/optiland/optiland).
 
-- **Lenses:** the Thorlabs spherical lenses, achromats, air-spaced doublets, triplets and
-  matched pairs, plus ideal (paraxial) lenses.
+- **Lenses:** the spherical lenses, achromats, air-spaced doublets, triplets and matched
+  pairs of Thorlabs and Edmund Optics, plus ideal (paraxial) lenses. Not every lens is
+  [offered](https://github.com/raycrafter-optical-design/raycrafter/issues/144).
 - **Layout:** type the gaps between lenses and lock them; group lenses into assemblies (such
   as Plossl pairs) and save them as your own parts.
 - **Beams:** any number, each with its own width, angle, vergence, offset and wavelength.

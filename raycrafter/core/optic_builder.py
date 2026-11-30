@@ -69,7 +69,8 @@ def _load_glass(name: str) -> Material:
     """Look a glass up in Optiland's database (once for each name; see ``glass``)."""
     with warnings.catch_warnings():
         # Some glass names (e.g. SF10) are in several of Optiland's catalogues. It warns and
-        # picks Schott's, which is the right one for the Thorlabs lenses.
+        # picks Schott's. The catalogue lenses' glasses are to be checked against Zemax:
+        # https://github.com/raycrafter-optical-design/evaluation/issues/4
         warnings.simplefilter("ignore", OptilandMaterialWarning)
         material = Material(name)
     # A glass without absorption data (CaF2, MgF2) makes Optiland print a warning to standard

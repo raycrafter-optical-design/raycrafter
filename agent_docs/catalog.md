@@ -1,7 +1,8 @@
 # catalog: lens catalogues, lens selection, user parts
 
 ## Scope
-`l.catalog` `l.vendors` `l.thorlabs` `l.selection` `l/data/` (packaged `thorlabs.json.gz`),
+`l.catalog` `l.vendors` `l.thorlabs` `l.edmund_optics` `l.selection` `l/data/` (packaged
+`thorlabs.json.gz`, `edmund_optics.json.gz`),
 `c.lens_support` `c.user_parts`, `scripts/make_catalogs.py`.
 Tests: unit `test_lenscatalog` `test_lens_support` `test_lens_selection` `test_part_metadata`;
 gui `test_lens_browser`. A test checks the catalogue is in the wheel (dev.md).
@@ -11,9 +12,10 @@ gui `test_lens_browser`. A test checks the catalogue is in the wheel (dev.md).
   up by part number and optional vendor); `read_packaged_catalog`; category constants
   (`ACHROMATS`, `SPHERICAL_LENSES`, `UNCOATED`, ...).
 - `l.vendors`: `VENDORS` (the vendor modules); `load_catalog`, what OM, `Bench` and
-  transmission load.
-- `l.thorlabs`: the vendor module: records -> `CatalogEntry` (coating, reflectance, category,
-  mount); `load_lenses`.
+  transmission load: read once and shared, so never change an entry.
+- `l.thorlabs`, `l.edmund_optics`: the vendor modules: records -> `CatalogEntry` (coating,
+  reflectance, category, mount), `exclusion_reason` (records left out whatever their shape),
+  `load_lenses`.
 - `l.selection`: filtering and grouping for the lens browser: `LensFilter`, `matches_search`,
   `search_catalog` (scripts and agents), vendors, coatings, |f| and diameter spans, tree order.
 - `c.lens_support`: `unsupported_reason`: can RaCr model a lens file faithfully? In `c` as it
@@ -25,8 +27,9 @@ gui `test_lens_browser`. A test checks the catalogue is in the wheel (dev.md).
   keeping what `unsupported_reason` accepts.
 
 ## How to add a vendor
-1. `l/<vendor>.py` with `VENDOR_NAME`, `CATALOG_FILE_NAME`, `BUILD_INPUT_PATH`, `load_lenses`
-   (map families to categories, coatings to names, ranges and reflectances).
+1. `l/<vendor>.py` with `VENDOR_NAME`, `CATALOG_FILE_NAME`, `BUILD_INPUT_PATH`,
+   `exclusion_reason`, `load_lenses` (map families to categories, coatings to names, ranges
+   and reflectances).
 2. Add it to `l.vendors.VENDORS`; run `scripts/make_catalogs.py`.
 3. Update #144 with what it leaves out.
 
@@ -36,6 +39,10 @@ gui `test_lens_browser`. A test checks the catalogue is in the wheel (dev.md).
   aspheric terms, toroids. Missing types are all listed in #144. Aspheres: #2.
 - A part number may be used by two vendors: look up with the vendor (`LensCatalog.find`/`get`).
 - A packaged file's `source` block keeps only vendor, date, OL version and count (tested).
+- Edmund: coating values are published limits; sources in the comment above `COATINGS`
+  (their site refuses automated reading). Corning 7980 lenses trace as SILICA.
+  Glass choices are to be checked in Zemax (evaluation#4). #145: Thorlabs apertures are the
+  full diameter, Edmund's the clear one.
 - Coating variants share prescriptions (hence the heavy compression).
 - A lens is listed and filtered by `CatalogEntry.outer_diameter_mm` (mechanical, from the lens
   file's MEMA lines, added by the build); optics use the clear aperture.
@@ -69,3 +76,10 @@ D: the browser groups and filters by outside diameter; `search_lenses`' `min_dia
 the clear diameter.
 W: Edmund's 72 clear diameters (24.4 for a 25.4 mm lens) would clutter the tree and hide the
 size one buys by. Rob agreed.
+
+### 261130 Add Edmund Optics (#143)
+D: spherical singlets and achromats only (4958): no inked twins, balls, rods, eyepieces or
+unclassified lenses. A coating the file does not state is "Not stated", traced uncoated with a
+note. Reflectance: the vendor's published limit; none found for 2000 nm and RAR; 980 and
+1310 nm V-coats assumed like the others. Laser-line coatings get no design range, as Thorlabs'.
+W: Rob's choices. The vendor file used is from 2019, the newest there is.

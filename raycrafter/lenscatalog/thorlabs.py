@@ -105,6 +105,11 @@ def coating_name(coating_code: str) -> str:
     return COATING_NAMES.get(coating_code, f"{coating_code} coating")
 
 
+def exclusion_reason(part_number: str, lens_record: dict) -> str | None:
+    """None: every Thorlabs lens that can be modelled is offered (see ``vendors``)."""
+    return None
+
+
 def category_of(lens_record: dict) -> str:
     """The RayCrafter category of one Thorlabs lens record."""
     family_category = FAMILY_TO_CATEGORY.get(lens_record["family"])

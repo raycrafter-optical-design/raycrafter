@@ -90,7 +90,7 @@ def test_the_packaged_catalogue_keeps_good_lenses_and_few_source_facts(entry):
     source = {"vendor": "Acme", "built_on": "2026-11-30", "optiland_version": "0.6.3"}
     full = {"source": {**source, "note": "not wanted"}, "lenses": {PART: record, "X": conic}}
 
-    packaged, left_out = make_packaged_catalog(full)
+    packaged, left_out = make_packaged_catalog(full, thorlabs)
 
     kept = {**record, "mechanical_diameter_mm": 50.8}
     assert packaged == {"source": {**source, "n_lenses": 1}, "lenses": {PART: kept}}
