@@ -307,7 +307,8 @@ class DesignTools(
     ) -> dict:
         """Catalogue lenses matching all the given filters, nearest to the focal range first.
 
-        ``query`` is matched (case-insensitively) against the part number, family and coating.
+        ``query`` is matched (case-insensitively) against the part number, family, coating,
+        vendor and description.
         Focal lengths are signed: a diverging lens has a negative one.
         """
         matches = search_catalog(
@@ -974,6 +975,7 @@ class DesignTools(
         return {
             "part_number": entry.part_number,
             "vendor": entry.vendor,
+            "description": entry.description,
             "mount_type": entry.mount_type,
             "focal_length_mm": json_number(entry.focal_length),
             "clear_diameter_mm": json_number(entry.clear_diameter_mm),

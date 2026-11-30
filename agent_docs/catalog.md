@@ -14,8 +14,8 @@ gui `test_lens_browser`. A test checks the catalogue is in the wheel (dev.md).
   transmission load.
 - `l.thorlabs`: the vendor module: records -> `CatalogEntry` (coating, reflectance, category,
   mount); `load_lenses`.
-- `l.selection`: filtering and grouping for the lens browser: `LensFilter`, `search_catalog`,
-  coatings, focal-length and diameter spans, tree order.
+- `l.selection`: filtering and grouping for the lens browser: `LensFilter`, `matches_search`,
+  `search_catalog` (scripts and agents), vendors, coatings, |f| and diameter spans, tree order.
 - `c.lens_support`: `unsupported_reason`: can RaCr model a lens file faithfully? In `c` as it
   needs the prescription reader and glass data.
 - `c.user_parts`: asms (may hold apertures; listed under "lenses") saved by the user as JSON
@@ -37,6 +37,8 @@ gui `test_lens_browser`. A test checks the catalogue is in the wheel (dev.md).
 - A part number may be used by two vendors: look up with the vendor (`LensCatalog.find`/`get`).
 - A packaged file's `source` block keeps only vendor, date, OL version and count (tested).
 - Coating variants share prescriptions (hence the heavy compression).
+- A lens is listed and filtered by `CatalogEntry.outer_diameter_mm` (mechanical, from the lens
+  file's MEMA lines, added by the build); optics use the clear aperture.
 
 ## Log
 ### 261123 Ship only the lenses the GUI offers
@@ -61,3 +63,9 @@ X: 261124 "Ship the whole Thorlabs catalogue, gzipped" (aspheres in the file but
 ### 261130 Camera lenses and the like are not this catalogue (#143)
 N: Rob: the next imports (camera lenses etc.) will need much more filtering, and will probably
 be separate tools. Not decided in detail.
+
+### 261130 Browse by mechanical diameter (#143)
+D: the browser groups and filters by outside diameter; `search_lenses`' `min_diameter_mm` stays
+the clear diameter.
+W: Edmund's 72 clear diameters (24.4 for a 25.4 mm lens) would clutter the tree and hide the
+size one buys by. Rob agreed.

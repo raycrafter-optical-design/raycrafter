@@ -46,6 +46,22 @@ def unsupported_feature(zmx_text: str) -> str | None:
     return None
 
 
+def mechanical_diameter_mm(zmx_text: str) -> float | None:
+    """The outside diameter of a lens in mm, from its file; None if the file does not say.
+
+    It is twice the largest mechanical semi-diameter (``MEMA``) of the lens's surfaces. The
+    first and last surfaces of the file, the object and the image, are not part of the lens.
+    """
+    surface_blocks = re.split(r"^SURF\s+\d+\s*$", zmx_text, flags=re.MULTILINE)[1:]
+    semi_diameters = [
+        float(value)
+        for block in surface_blocks[1:-1]
+        for value in re.findall(r"^\s*MEMA\s+(\S+)", block, re.MULTILINE)
+    ]
+    largest = max(semi_diameters, default=0.0)
+    return round(2.0 * largest, 3) if largest > 0.0 else None
+
+
 def unsupported_reason(
     zmx_text: str, focal_length_mm: float, clear_semi_diameter_mm: float
 ) -> str | None:

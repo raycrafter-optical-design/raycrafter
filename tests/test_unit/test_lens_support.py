@@ -1,11 +1,16 @@
 """Which catalogue lenses RayCrafter can model, and so which are packaged."""
 
+import dataclasses
 import sys
 from pathlib import Path
 
 import pytest
 
-from raycrafter.core.lens_support import unsupported_feature, unsupported_reason
+from raycrafter.core.lens_support import (
+    mechanical_diameter_mm,
+    unsupported_feature,
+    unsupported_reason,
+)
 from raycrafter.lenscatalog import thorlabs
 
 sys.path.append(str(Path(__file__).parents[2] / "scripts"))
@@ -56,6 +61,25 @@ def test_an_aperture_wider_than_a_sphere_is_not_supported(entry):
     assert reason == "clear aperture wider than a surface's sphere"
 
 
+def test_the_mechanical_diameter_comes_from_the_lens_surfaces():
+    surfaces = ["0 0", "12.2 12.7", "12.2 12.5", "0 40"]  # clear and mechanical semi-diameters
+    zmx_text = "".join(
+        f"SURF {number}\n  DIAM {pair.split()[0]}\n  MEMA {pair.split()[1]} 0 0 0 1\n"
+        for number, pair in enumerate(surfaces)
+    )
+
+    assert mechanical_diameter_mm(zmx_text) == 25.4  # not the image surface's 80
+    assert mechanical_diameter_mm("SURF 0\nSURF 1\nSURF 2\n") is None
+
+
+def test_a_lens_is_listed_by_its_mechanical_diameter(entry):
+    assert entry.mechanical_diameter_mm == entry.outer_diameter_mm == 50.8
+    unknown = dataclasses.replace(entry, mechanical_diameter_mm=None)
+    wider = dataclasses.replace(entry, mechanical_diameter_mm=75.0)
+
+    assert (unknown.outer_diameter_mm, wider.outer_diameter_mm) == (50.8, 75.0)
+
+
 def test_the_packaged_catalogue_keeps_good_lenses_and_few_source_facts(entry):
     record = {
         "zmx": entry.zmx_text,
@@ -68,5 +92,6 @@ def test_the_packaged_catalogue_keeps_good_lenses_and_few_source_facts(entry):
 
     packaged, left_out = make_packaged_catalog(full)
 
-    assert packaged == {"source": {**source, "n_lenses": 1}, "lenses": {PART: record}}
+    kept = {**record, "mechanical_diameter_mm": 50.8}
+    assert packaged == {"source": {**source, "n_lenses": 1}, "lenses": {PART: kept}}
     assert left_out == {"conic surface": 1}

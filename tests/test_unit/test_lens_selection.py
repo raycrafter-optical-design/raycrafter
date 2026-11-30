@@ -38,7 +38,7 @@ def test_uncoated_comes_first_in_the_coating_list(entries):
 
 
 def test_part_number_search_ignores_case(entries):
-    shown = LensFilter(coating=None, part_number_text="la1050").apply(entries)
+    shown = LensFilter(coating=None, search_text="la1050").apply(entries)
     assert {entry.part_number for entry in shown} >= {"LA1050", "LA1050-A", "LA1050-B"}
     assert all("LA1050" in entry.part_number for entry in shown)
 
@@ -71,9 +71,9 @@ def test_diameter_range_and_span(entries):
     assert diameter_span_mm([]) is None
     lens_filter = LensFilter(coating=None, diameter_range_mm=(20.0, 30.0))
     shown = lens_filter.apply(entries)
-    assert shown and all(20.0 <= entry.clear_diameter_mm <= 30.0 for entry in shown)
+    assert shown and all(20.0 <= entry.outer_diameter_mm <= 30.0 for entry in shown)
     # Each range can be left out, so a slider's limits can come from the other filters.
-    outside = [entry for entry in entries if not 20.0 <= entry.clear_diameter_mm <= 30.0]
+    outside = [entry for entry in entries if not 20.0 <= entry.outer_diameter_mm <= 30.0]
     assert lens_filter.matches(outside[0], check_diameter=False)
 
 

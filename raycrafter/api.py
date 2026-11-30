@@ -398,8 +398,9 @@ class Bench(
         Parameters
         ----------
         query : str
-            Text that must appear in the part number, product family or coating (case does
-            not matter), e.g. ``"AC254"``, ``"plano-convex"`` or ``"B:"`` for B coating.
+            Text that must appear in the part number, product family, coating, vendor or
+            description (case does not matter), e.g. ``"AC254"``, ``"plano-convex"`` or
+            ``"B:"`` for B coating.
         min_focal_length_mm, max_focal_length_mm : float, optional
             Limits on the signed focal length: diverging lenses have negative ones.
         min_diameter_mm : float, optional

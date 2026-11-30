@@ -137,6 +137,8 @@ def entry_from_lens_record(part_number: str, lens_record: dict) -> CatalogEntry:
         mount_type=mount_type_of(lens_record),
         coating_range_nm=COATING_RANGES_NM.get(lens_record["coating"]),
         reflectance_bands=COATING_REFLECTANCE.get(lens_record["coating"], ()),
+        description=lens_record["description"],
+        mechanical_diameter_mm=lens_record["mechanical_diameter_mm"],
     )
 
 

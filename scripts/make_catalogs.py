@@ -2,8 +2,9 @@
 
 Each vendor's full catalogue is a JSON file with a ``source`` block and a ``lenses``
 dictionary keyed by part number. RayCrafter ships the lenses it can model faithfully
-(``raycrafter.core.lens_support``) as one gzipped JSON file per vendor. Coating variants of a
-lens share a prescription, so the files compress very well. Run this again whenever a full
+(``raycrafter.core.lens_support``) as one gzipped JSON file per vendor, adding each lens's
+mechanical diameter. Coating variants of a lens share a prescription, so the files compress
+very well. Run this again whenever a full
 catalogue changes, or RayCrafter learns to model more kinds of lens:
 
     uv run python scripts/make_catalogs.py path/to/folder/of/full/catalogues
@@ -21,7 +22,7 @@ import warnings
 from collections import Counter
 from pathlib import Path
 
-from raycrafter.core.lens_support import unsupported_reason
+from raycrafter.core.lens_support import mechanical_diameter_mm, unsupported_reason
 from raycrafter.lenscatalog.vendors import VENDORS
 
 OUTPUT_FOLDER = Path(__file__).parents[1] / "raycrafter" / "lenscatalog" / "data"
@@ -38,7 +39,8 @@ def make_packaged_catalog(full_catalog: dict) -> tuple[dict, Counter]:
             record["zmx"], record["efl_mm"], record["max_clear_diameter_mm"] / 2.0
         )
         if reason is None:
-            lenses[part_number] = record
+            diameter_mm = mechanical_diameter_mm(record["zmx"])
+            lenses[part_number] = {**record, "mechanical_diameter_mm": diameter_mm}
         else:
             left_out[reason] += 1
 

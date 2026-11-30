@@ -72,6 +72,11 @@ class CatalogEntry:
     reflectance_bands : ReflectanceBands
         The reflectance assumed for one coated surface, band by band; empty for an uncoated
         lens, or if the vendor gives no value.
+    description : str
+        The vendor's own words for the lens; may be only the part number.
+    mechanical_diameter_mm : float or None
+        The outside diameter in mm, which may be more than the clear diameter; None if the
+        lens file does not say.
     """
 
     part_number: str
@@ -85,11 +90,19 @@ class CatalogEntry:
     mount_type: str | None = None
     coating_range_nm: tuple[float, float] | None = None
     reflectance_bands: ReflectanceBands = ()
+    description: str = ""
+    mechanical_diameter_mm: float | None = None
 
     @property
     def clear_diameter_mm(self) -> float:
         """The clear diameter, in mm."""
         return 2.0 * self.semi_aperture
+
+    @property
+    def outer_diameter_mm(self) -> float:
+        """The size the lens is listed and filtered by, in mm: its mechanical diameter, or
+        the clear diameter if that is unknown (or larger, as in a few lens files)."""
+        return max(self.mechanical_diameter_mm or 0.0, self.clear_diameter_mm)
 
     @property
     def is_negative(self) -> bool:

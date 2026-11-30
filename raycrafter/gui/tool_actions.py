@@ -45,6 +45,7 @@ from raycrafter.core.detector import changed_detector
 from raycrafter.core.placement import PARAXIAL_SEMI_APERTURE_MM
 from raycrafter.core.state import AnyElement, Detector, PlacedAperture, PlacedLens
 from raycrafter.gui.tool_palette import Tool
+from raycrafter.lenscatalog.catalog import CatalogEntry
 
 if TYPE_CHECKING:
     from raycrafter.gui.main_window import MainWindow
@@ -74,7 +75,7 @@ class ToolActions:
         # While the lens browser is choosing a replacement: the lens to replace, and what to
         # do with the chosen part number (see start_replacement).
         self.lens_to_replace: PlacedLens | None = None
-        self.replace_with: Callable[[PlacedLens, str], None] | None = None
+        self.replace_with: Callable[[PlacedLens, CatalogEntry], None] | None = None
 
         # The settings of the next detector, when there is none on the bench to start from.
         self.last_detector = Detector()
@@ -133,7 +134,7 @@ class ToolActions:
             window.lens_browser.set_design_wavelengths(
                 [beam.wavelength_nm for beam in window.model.state.fields]
             )
-            self.on_catalogue_lens_chosen(window.lens_browser.selected_part_number())
+            self.on_catalogue_lens_chosen(window.lens_browser.selected_lens())
         elif tool == Tool.ADD_FIELD:
             window.field_editor.refresh()  # the bench may have changed since it was last shown
 
@@ -311,14 +312,15 @@ class ToolActions:
             return
         self._replace_placement(parts[name].elements_at(0.0), name)
 
-    def on_catalogue_lens_chosen(self, part_number: str | None) -> None:
+    def on_catalogue_lens_chosen(self, entry: CatalogEntry | None) -> None:
         """A lens was chosen in the browser: its ghost follows the pointer (None: no ghost)."""
         if self.tool != Tool.ADD_CATALOGUE_LENS or self.window.lens_browser.replacing:
             return
-        if part_number is None:
+        if entry is None:
             self._replace_placement(None)
         else:
-            self._replace_placement([self.window.model.make_lens(part_number)])
+            lens = self.window.model.make_lens(entry.part_number, vendor=entry.vendor)
+            self._replace_placement([lens])
 
     # ------------------------------------------------------------------ replacing
 
@@ -326,13 +328,13 @@ class ToolActions:
         self,
         lens: PlacedLens,
         focal_length_mm: float | None,
-        replace_with: Callable[[PlacedLens, str], None],
+        replace_with: Callable[[PlacedLens, CatalogEntry], None],
     ) -> None:
         """Let the user choose, in the lens browser, a catalogue lens to replace ``lens``.
 
         With a focal length, only lenses of about that focal length are offered (see
         ``LensBrowser.start_replacement``). Once the user presses Replace,
-        ``replace_with(lens, part_number)`` is called and the palette goes back to Move;
+        ``replace_with(lens, catalogue_entry)`` is called and the palette goes back to Move;
         Cancel, Escape or another tool abandons the replacement.
         """
         self.choose_tool(Tool.ADD_CATALOGUE_LENS)
@@ -343,12 +345,12 @@ class ToolActions:
             f"Choose a lens to replace {lens.part_number}, then press Replace. Esc cancels."
         )
 
-    def on_replacement_confirmed(self, part_number: str) -> None:
+    def on_replacement_confirmed(self, entry: CatalogEntry) -> None:
         """Replace was pressed: go back to Move, then put the chosen lens in place."""
         lens, replace_with = self.lens_to_replace, self.replace_with
         self.choose_tool(Tool.MOVE)
         if lens is not None and replace_with is not None:
-            replace_with(lens, part_number)
+            replace_with(lens, entry)
 
     def _replace_placement(self, new_lenses, assembly_name: str | None = None) -> None:
         """End any placement without ending the tool, then start placing ``new_lenses``."""
