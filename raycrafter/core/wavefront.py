@@ -32,7 +32,7 @@ for the ray at (u, v) on the plane (see ``PupilWave.against_plane_wave``). Its f
 cancels out of both numbers.
 
 With aberrations too large for the grid to follow, the rays are traced more finely, and if
-that is still not enough no Strehl ratio is given (it is far below the limit).
+that is still not enough no PSF or Strehl ratio is given (it is far below the limit).
 Optiland gives ideal (paraxial) lenses the wrong optical path off the axis, which
 ``ideal_lens_path`` puts right here.
 
@@ -80,6 +80,19 @@ NO_WAVEFRONT_REASON = (
 PLANE_WAVE_NOTE = (
     "The output is collimated: the wavefront is compared with a plane wave, and the Strehl "
     "ratio is that of a perfect lens focusing the output"
+)
+# A beam with less vergence than this is launched as a plane wave: its common point is too far
+# away to be found reliably, and it makes no difference to the wavefront.
+PLANE_BEAM_VERGENCE_DIOPTRES = 1e-6
+# The Strehl search first looks this many Airy radii (and RMS spot radii) around where the
+# wavefront's tilt puts the image, in steps of this fraction of an Airy radius.
+PEAK_SEARCH_AIRY_RADII = 4.0
+PEAK_SEARCH_SPOT_RADII = 2.0
+PEAK_SEARCH_STEP_AIRY_RADII = 0.25
+PEAK_SEARCH_MOST_PIXELS = 129
+TOO_ABERRATED_PSF_REASON = (
+    "The aberrations are too large for a diffraction calculation: far below the diffraction "
+    "limit. The spot diagram is the better guide"
 )
 # The perfect lens of ``PupilWave.against_plane_wave``; any focal length gives the same numbers.
 PERFECT_LENS_FOCAL_LENGTH_MM = 1000.0
@@ -190,20 +203,30 @@ class PupilWave:
     def strehl(self) -> tuple[float, tuple[float, float]]:
         """The PSF's peak near the middle of the image, and where it is (offsets from P, mm).
 
-        The search starts where the tilt of the wavefront puts the image, and looks ever more
-        closely around the brightest place found.
+        The search starts where the tilt of the wavefront puts the image. It first covers an
+        area wide enough to take in the secondary maxima of an aberrated image, then looks
+        ever more closely around the brightest place found.
         """
         coefficients = self._tilt_fit()[0]
         x, y = -float(coefficients[1]), -float(coefficients[2])
-        half_width = self.airy_radius_mm
+        airy_mm = self.airy_radius_mm
+        half_width = max(
+            PEAK_SEARCH_AIRY_RADII * airy_mm, PEAK_SEARCH_SPOT_RADII * self.spot_rms_mm
+        )
+        half_width = min(half_width, _widest_without_aliasing_mm(self))
+        pixels = PEAK_SEARCH_MOST_PIXELS
+        if np.isfinite(half_width / airy_mm):
+            wanted = 2 * int(np.ceil(half_width / (PEAK_SEARCH_STEP_AIRY_RADII * airy_mm))) + 1
+            pixels = min(wanted, pixels)
         best = 0.0
         for _closer in range(4):
-            offsets = np.linspace(-half_width, half_width, 11)
+            offsets = np.linspace(-half_width, half_width, pixels)
             values = self.intensity(x + offsets, y + offsets)
             row, column = np.unravel_index(np.argmax(values), values.shape)
             x, y = x + offsets[column], y + offsets[row]
             best = float(values[row, column])
-            half_width /= 4.0
+            half_width = offsets[1] - offsets[0]  # the next look: one step either side
+            pixels = 11
         return best, (float(x), float(y))
 
 
@@ -363,14 +386,24 @@ def _path_at_start(light: AnyField, start: np.ndarray, heading: np.ndarray) -> n
     one wavefront; only differences matter."""
     if not isinstance(light, BeamField):  # they leave one point
         return np.zeros(len(start))
-    if light.vergence_dioptres == 0.0:  # a plane wave across the first ray's direction
-        return start @ heading[0]
+    if abs(light.vergence_dioptres) < PLANE_BEAM_VERGENCE_DIOPTRES:
+        return start @ heading[0]  # a plane wave across the first ray's direction
     # All the rays' lines pass through one point: the least-squares meeting of them.
     across = np.eye(3) - heading[:, :, None] * heading[:, None, :]
     centre = np.linalg.solve(across.sum(axis=0), np.einsum("nij,nj->i", across, start))
-    distance = np.linalg.norm(start - centre, axis=1)
-    # Light converging on the point has further to go from further away; diverging, less.
-    return -distance if light.vergence_dioptres > 0.0 else distance
+    # The distance along each ray from the point: negative where the point is still ahead (a
+    # converging beam, or a diverging one whose virtual point is beyond the launch plane).
+    return np.sum((start - centre) * heading, axis=1)
+
+
+def output_is_collimated(state: OpticalState, light: AnyField) -> bool:
+    """True if a field leaves the lenses collimated and makes no image on the image plane.
+
+    A narrow cone brought to a focus diverges by less than the limit of ``collimation`` too,
+    so the angle alone does not decide.
+    """
+    (wave,) = trace_wavefronts(state, [light], SWEEP_PUPIL_SAMPLES)
+    return not wave.unavailable_reason and wave.is_collimated and not wave.has_image
 
 
 def psf_unavailable_reason(state: OpticalState) -> str:
@@ -396,6 +429,15 @@ def compute_psf(state: OpticalState) -> PsfResult:
         return PsfResult(number, light.wavelength_nm, unavailable_reason=reason)
     if not wave.is_resolved:
         (wave,) = trace_wavefronts(state, [light], FINE_PUPIL_SAMPLES)
+    if not wave.is_resolved:  # the sum over so few rays would be noise, not a picture
+        return PsfResult(
+            number,
+            light.wavelength_nm,
+            rms_wavefront_waves=wave.rms_waves,
+            airy_radius_um=wave.airy_radius_mm * 1000.0,
+            fraction_through=wave.fraction_through,
+            unavailable_reason=TOO_ABERRATED_PSF_REASON,
+        )
 
     result = PsfResult(
         number,
@@ -404,16 +446,8 @@ def compute_psf(state: OpticalState) -> PsfResult:
         airy_radius_um=wave.airy_radius_mm * 1000.0,
         fraction_through=wave.fraction_through,
     )
-    strehl, peak_mm = wave.strehl()
-    if wave.is_resolved:
-        result.strehl = strehl
-        result.peak_um = (peak_mm[0] * 1000.0, peak_mm[1] * 1000.0)
-    else:
-        result.notes.append(
-            "The aberrations are too large for a diffraction calculation: far below the "
-            "diffraction limit. The spot diagram is the better guide"
-        )
-        peak_mm = (0.0, 0.0)
+    result.strehl, peak_mm = wave.strehl()
+    result.peak_um = (peak_mm[0] * 1000.0, peak_mm[1] * 1000.0)
     half_width_mm = max(
         PSF_HALF_WIDTH_AIRY * wave.airy_radius_mm, PSF_SPOT_MARGIN * wave.spot_rms_mm
     )

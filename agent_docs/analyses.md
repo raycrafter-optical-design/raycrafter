@@ -61,7 +61,8 @@ Tests: unit `test_physics` `test_fast_trace` `test_distortion` `test_field_sweep
   share transmitted and `Blocker`s (the element that stops each lost ray), and relative
   illumination with the aperture filled (`stop.with_stop_filled`): light through per patch of
   scene over the image area the chief ray maps it to (`covered_area`: polynomial fit over the
-  pupil). NaN for collimated output and diverging beams. Plot data: `plot_geometry`
+  pupil). NaN for a collimated output with no image (`wavefront.output_is_collimated`) and diverging
+  beams. Plot data: `plot_geometry`
   (`vignetting_curves`, `vignetting_text`, `vignetting_notes`); GUI `g.sweep_panels`.
 
 - `c.wavefront`: `trace_wavefronts` -> `PupilWave`: each ray's phase at the chief ray's point on
@@ -69,7 +70,7 @@ Tests: unit `test_physics` `test_fast_trace` `test_distortion` `test_field_sweep
   removed), PSF (Debye sum, `intensity`), `strehl` (peak search). `compute_psf` -> `PsfResult`
   (#49), `compute_wavefront_vs_field` -> `WavefrontVsFieldResult` (#47). Collimated output:
   `PupilWave.against_plane_wave` (`collimated` in the result; no PSF). Grids: `pupil_grid`,
-  refined to `FINE_PUPIL_SAMPLES` where too steep. GUI `g.wavefront_panels`; report
+  refined to `FINE_PUPIL_SAMPLES` where too steep, and no PSF or Strehl if still too steep. GUI `g.wavefront_panels`; report
   `r.wavefront_figures`.
 
 - `c.beam_crossing`: `compute_beam_crossing` -> `BeamCrossingResult` (#57): for beams at two or
@@ -133,7 +134,8 @@ selected fld is swept; the footprint shows every fld too.
 - Use only transmitted rays; no light -> empty/NaN result with `has_light` False, never a crash.
 - Sweeping a fld through angles: `fields.swung_to_angle` (field curvature and `c.field_sweep`),
   so a beam pivots where it crosses SP, or at the filled stop. A design's flds tilt in y only;
-  x tilts exist only in the footprint's grid (`ray_launch.TiltedBeam`).
+  x tilts exist only inside analyses (`ray_launch.TiltedBeam`: footprint, distortion and
+  vignetting grids).
 - RMS spot radius is about each spot's own centroid (as the spot diagram). OL's own RMS-against-field
   analysis centres on the primary wavelength's chief ray, so adds coma shift and lateral colour;
   centred that way, SMOD4.5 agreed with OL to 4 digits (not clipped, 12 rings), and the

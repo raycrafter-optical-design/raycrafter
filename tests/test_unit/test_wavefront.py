@@ -84,6 +84,33 @@ def test_a_diverging_or_converging_beam_is_still_one_wavefront(vergence_dioptres
     assert bench.psf().strehl > 0.99
 
 
+@pytest.mark.parametrize("vergence_dioptres", [-10.0, -5.0, 5.0])
+def test_a_beams_wavefront_does_not_depend_on_where_the_design_is_on_the_axis(
+    vergence_dioptres,
+):
+    """A diverging beam's virtual point may lie beyond where the rays are launched."""
+    strehls = []
+    for lens_z_mm in (30.0, 150.0, 400.0):
+        bench = Bench(empty=True)
+        bench.add_lens("AC254-050-A", lens_z_mm)
+        bench.set_field(0, diameter_mm=4.0, vergence_dioptres=vergence_dioptres)
+        bench.autofocus()
+        strehls.append(bench.psf().strehl)
+
+    assert strehls[0] > 0.9
+    assert strehls[1:] == pytest.approx([strehls[0]] * 2, abs=0.002)
+
+
+def test_a_hardly_diverging_beam_is_as_good_as_a_plane_one():
+    plane = good_lens()
+    plane.set_field(0, angle_deg=2.0)
+    expected = plane.psf().strehl
+
+    plane.set_field(0, vergence_dioptres=-1e-12)
+
+    assert plane.psf().strehl == pytest.approx(expected, abs=0.001)
+
+
 def test_an_object_point_gives_a_psf_too():
     bench = Bench(empty=True)
     bench.add_lens("AC254-100-A", 200.0)
