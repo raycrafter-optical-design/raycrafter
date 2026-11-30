@@ -198,3 +198,15 @@ def test_the_window_opens_no_larger_than_the_screen(application):
     fit_to_screen(window, QRect(0, 0, 3000, 2000))  # a large screen changes nothing
     assert (window.width(), window.height()) == (1200, 600)
     window.close()
+
+
+def test_a_held_paraxial_slider_counts_as_dragging(application, discard_unsaved_changes):
+    window = MainWindow()
+    window.show()
+
+    window.context_bar.focal_length.slider.setSliderDown(True)
+    assert window.is_dragging()
+
+    window.context_bar.focal_length.slider.setSliderDown(False)
+    assert not window.is_dragging()
+    window.close()

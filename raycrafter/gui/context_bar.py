@@ -162,6 +162,7 @@ class ContextBar(QToolBar):
     user_part_activated = pyqtSignal(str)
     aperture_changed = pyqtSignal(object)
     aperture_drag_finished = pyqtSignal()
+    paraxial_drag_finished = pyqtSignal()
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__("Context", parent)
@@ -268,6 +269,8 @@ class ContextBar(QToolBar):
         self.sign_button.clicked.connect(self._change_focal_length_sign)
         self.focal_length.value_changed.connect(lambda _value: self._emit_paraxial_changed())
         self.diameter.value_changed.connect(lambda _value: self._emit_paraxial_changed())
+        self.focal_length.drag_finished.connect(self.paraxial_drag_finished.emit)
+        self.diameter.drag_finished.connect(self.paraxial_drag_finished.emit)
         return layout
 
     def _change_focal_length_sign(self) -> None:
@@ -323,8 +326,9 @@ class ContextBar(QToolBar):
         self.pages.setCurrentWidget(self.detector_page.parentWidget())
 
     def is_dragging(self) -> bool:
-        """True while the mouse holds the aperture slider."""
-        return self.aperture_slider.is_dragging()
+        """True while the mouse holds the aperture slider or one of the paraxial lens's."""
+        sliders = (self.aperture_slider, self.focal_length, self.diameter)
+        return any(slider.is_dragging() for slider in sliders)
 
     def add_page(self, tool: Tool, page: QWidget) -> None:
         """Use a page made elsewhere (e.g. the lens browser's filters) for a tool."""

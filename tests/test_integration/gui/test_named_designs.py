@@ -156,3 +156,22 @@ def test_option_arrows_step_through_the_designs_not_the_tabs(window, monkeypatch
 def test_with_no_designs_the_shortcut_says_so(window):
     window.design_bar.choose_neighbour(1)
     assert "no designs" in window.statusBar().currentMessage()
+
+
+def test_choosing_a_design_that_lock_focus_would_change_switches_it_off(window):
+    model = window.model
+    model.autofocus()
+    model.add_named_design("Focused")
+    focused_z = model.state.image_z
+    model.state.image_z = focused_z + 30.0
+    model.add_named_design("Defocused")
+    window.design_bar.choose("Focused")
+    window.lock_focus_button.setChecked(True)
+    window.recompute_and_redraw()
+
+    window.design_bar.choose("Defocused")
+    window.recompute_and_redraw()
+
+    assert not window.lock_focus_button.isChecked()
+    assert model.state.image_z == focused_z + 30.0
+    assert model.current_design() == "Defocused" and not model.design_is_edited()

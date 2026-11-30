@@ -152,6 +152,7 @@ class RmsVsFieldPanel(pg.PlotWidget):
         self.legend.clear()
         if result.unavailable_reason:
             plot.setTitle(result.unavailable_reason, size="10pt")
+            self.setToolTip("")  # not that of the design before
             return
         colours = palette.curve_colours(result.wavelengths_nm)
         rms_um, airy_um = result.rms_radius * 1000.0, result.airy_radius * 1000.0

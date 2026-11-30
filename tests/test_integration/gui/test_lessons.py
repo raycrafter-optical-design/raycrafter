@@ -1,6 +1,7 @@
 """GUI tests: playing a lesson in the window (#92)."""
 
 import pytest
+from PyQt6.QtWidgets import QMessageBox
 
 from raycrafter.core.overlays import RAYS
 from raycrafter.gui import window_switching
@@ -93,3 +94,65 @@ def test_the_lesson_bar_switches_back_to_the_browser(window, switching, monkeypa
 
     window.lessons.end_requested.emit()
     assert not window.lessons.bar.isVisible()
+
+
+def test_file_new_during_a_lesson_acts_on_the_users_own_design(window, discard_unsaved_changes):
+    window.model.state.fields[0].angle_deg = 1.0  # the user's own, unsaved change
+    window.recompute_and_redraw()
+    window.lessons.step_requested.emit("camera_lenses", 1)
+
+    window.files.new_design()
+
+    assert not window.lessons.session.active
+    assert len(discard_unsaved_changes) == 1  # about their own design
+    assert not window.model.state.elements
+
+
+def test_a_saved_copy_of_a_step_is_asked_about_before_leaving_it(window, monkeypatch, tmp_path):
+    window.lessons.step_requested.emit("camera_lenses", 1)
+    window.model.save_project(tmp_path / "mine")
+    window.model.state.elements[0].z += 5.0
+    asked = []
+
+    def cancel(*args):
+        asked.append(args)
+        return QMessageBox.StandardButton.Cancel
+
+    monkeypatch.setattr(QMessageBox, "question", cancel)
+    window.lessons.step_requested.emit("camera_lenses", 2)
+    window.close()
+
+    assert len(asked) == 2 and window.isVisible()
+    assert window.model.state.elements[0].z == 105.0
+    monkeypatch.setattr(QMessageBox, "question", lambda *_: QMessageBox.StandardButton.Discard)
+
+
+def test_lock_focus_is_off_during_a_lesson_and_back_afterwards(window):
+    window.model.autofocus()
+    window.lock_focus_button.setChecked(True)
+    window.recompute_and_redraw()
+
+    window.lessons.step_requested.emit("telescopes", 3)
+    window.recompute_and_redraw()
+
+    assert not window.lock_focus_button.isChecked()
+    window.lessons.end_requested.emit()
+    assert window.lock_focus_button.isChecked()
+
+
+def test_switching_after_the_lesson_has_ended_only_raises_the_window(window, switching):
+    window.lessons.step_requested.emit("camera_lenses", 1)
+    window.lessons.end_requested.emit()
+
+    window.lessons.switch_requested.emit("camera_lenses", 1)
+
+    assert not window.lessons.session.active and switching == ["front"]
+
+
+def test_switching_back_restores_a_step_the_student_flipped_away_from(window, switching):
+    window.lessons.step_requested.emit("camera_lenses", 1)
+    window.design_bar.choose_neighbour(1)
+
+    window.lessons.switch_requested.emit("camera_lenses", 1)
+
+    assert window.model.current_design().startswith("Step 1")

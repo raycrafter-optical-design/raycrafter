@@ -5,6 +5,7 @@ import pytest
 from matplotlib.image import imsave
 from PyQt6.QtWidgets import QApplication, QFileDialog, QMessageBox
 
+from raycrafter.core import image_simulation
 from raycrafter.core.examples import EXAMPLES
 from raycrafter.gui import file_actions, recent_files
 from raycrafter.gui.main_window import EDIT_MENU_TITLE, MainWindow
@@ -371,3 +372,24 @@ def test_the_image_simulation_window_renders_when_asked(
     simulation_window.render_image()
     window.close()  # stops it
     assert not simulation_window.is_rendering
+
+
+def test_a_stopped_rendering_leaves_the_old_image_marked_as_old(
+    application, discard_unsaved_changes, monkeypatch
+):
+    window = MainWindow()
+    window.show()
+    window.image_simulation_action.trigger()
+    simulation_window = window.image_window
+    simulation_window.pixels_box.setCurrentIndex(simulation_window.pixels_box.findData(200))
+    simulation_window.render_image()
+    simulation_window.wait_until_rendered()
+    window.model.state.image_z += 5.0
+    window.update_slow_plots()
+
+    monkeypatch.setattr(image_simulation, "render_image", lambda _plan, _progress: None)
+    simulation_window.render_image()
+    simulation_window.wait_until_rendered()
+
+    assert not simulation_window.stale_label.isHidden()
+    window.close()

@@ -54,7 +54,10 @@ def switch_to_program(program: str | int) -> bool:
     was not possible (e.g. it has since quit)."""
     if sys.platform == "darwin" and isinstance(program, str):
         # "open -b" brings a running application forward without opening anything in it.
-        finished = subprocess.run(["open", "-b", program], capture_output=True, timeout=5)
+        try:
+            finished = subprocess.run(["open", "-b", program], capture_output=True, timeout=5)
+        except (OSError, subprocess.TimeoutExpired):  # an unhandled error would end the app
+            return False
         return finished.returncode == 0
     if sys.platform == "win32" and isinstance(program, int):
         user32 = ctypes.windll.user32

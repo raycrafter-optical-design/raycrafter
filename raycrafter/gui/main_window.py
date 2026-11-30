@@ -49,7 +49,8 @@ spot, through-focus plot and status bar are recomputed on every change (coalesce
 burst of drag events costs one recompute). Everything else waits until nothing is being
 dragged (a lens, a plane or a slider of the field editor):
 
-- The MTF, ray fan, field curvature and distortion are faded while a drag goes on, then
+- The other plots (MTF, ray fan, footprint, field curvature, distortion, Strehl, colour and
+  the rest) are faded while a drag goes on, then
   recomputed once the mouse is released (or SLOW_PLOT_DELAY_MS after a change that is not a
   drag), and only for the tabs that are showing.
 - The f-number needs an extra trace, so during a drag the status bar keeps showing the
@@ -96,6 +97,7 @@ from raycrafter.core.detector import DETECTOR_RAYS, DRAG_DETECTOR_RAYS
 from raycrafter.core.field_colours import field_colours
 from raycrafter.core.fields import chief_ray_angle_deg
 from raycrafter.core.gaps import MIN_IMAGE_GAP_MM, SOURCE_GAP_INDEX
+from raycrafter.core.history import IMAGE_Z_TOLERANCE_MM
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.plot_geometry import (
     distortion_current_value,
@@ -333,6 +335,7 @@ class MainWindow(QMainWindow):
         self.design_bar = DesignBar(self)
         self.context_bar.add_before_title(self.design_bar)
         self.context_bar.aperture_drag_finished.connect(self.request_update)
+        self.context_bar.paraxial_drag_finished.connect(self.request_update)
         self.addToolBar(Qt.ToolBarArea.TopToolBarArea, self.context_bar)
         self.lock_focus_button = self.context_bar.lock_focus_button  # "Lock focus"
         self.context_bar.add_page(Tool.ADD_CATALOGUE_LENS, self.lens_browser.filter_controls)
@@ -785,8 +788,12 @@ class MainWindow(QMainWindow):
 
     def show_new_design(self) -> None:
         """Redraw everything after the lenses or the whole design changed behind the view."""
+        # What a placement just put on the bench may no longer be where it was, so ending the
+        # placement must not select it.
+        self.side_view.last_placed_elements = []
         self.side_view.cancel_placement()
         self.side_view.rebuild_element_graphics()
+        self.design_bar.refresh()
         self.field_editor.refresh()
         self.status_label.forget()
         self.request_update()
@@ -811,7 +818,9 @@ class MainWindow(QMainWindow):
 
         A lesson is ended first, so that the question is about the user's own design.
         """
-        self.lessons.end_lesson()
+        if not self.lessons.leave_lesson("quitting"):
+            event.ignore()
+            return
         if self.files.confirm_discard_changes("quitting"):
             self.reports.stop()
             if self.image_window is not None:
@@ -877,6 +886,20 @@ class MainWindow(QMainWindow):
         )
         if not focus_is_in_view:
             state.image_z = previous_image_z
+
+    def release_lock_focus_if_it_moves_the_image(self) -> bool:
+        """Switch "Lock focus" off if it would move the image plane of the design now on the
+        bench, so that a design just chosen shows as it was kept. True if it was."""
+        if not self.lock_focus_button.isChecked():
+            return False
+        state = self.model.state
+        kept_z = state.image_z
+        self.refocus_if_focus_in_view()
+        moves = abs(state.image_z - kept_z) > IMAGE_Z_TOLERANCE_MM
+        state.image_z = kept_z
+        if moves:
+            self.lock_focus_button.setChecked(False)
+        return moves
 
     # ------------------------------------------------------------------ redraw
 
