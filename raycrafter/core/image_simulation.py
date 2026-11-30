@@ -16,8 +16,8 @@ Then the light is added up on the image plane:
   the cell's whole area is imaged. **The places in the pupil do not turn with the cell**:
   if they did, their pattern would show as rings and swirls about the axis far from focus.
 - So each radius is traced from a fine polar grid of pupil places, and a ray of a cell at
-  some angle round the axis takes the grid's place that much turned back (between two
-  spokes of the grid, on its nearest ring). Where it lands is interpolated between the two
+  some angle round the axis takes the grid's place that much turned back. Where it lands is
+  interpolated between the grid's rings and spokes around that place and between the two
   traced radii either side of its start, then rotated. Rays that are blocked carry
   nothing, so vignetting shows.
 - Each ray is also weighted by how much light the scene sends into the system from there,
@@ -26,12 +26,17 @@ Then the light is added up on the image plane:
   scene by the cube of the cosine of the angle, for the flat chart's even brightness. So
   the image dims towards its edge (cos^4 for a thin lens at the stop), and further where
   the field's own rays are blocked.
+- Where the field is wider than the aperture already on the axis, it is imaged with the
+  aperture filled instead: the aperture's own dimming off the axis is then counted once, not
+  both in that weight and in the rays it blocks.
+- A distant scene sends parallel light, whatever the field's vergence, and where the source
+  plane is makes no difference: beams pivot at the stop, or at the first surface.
 
 A picture's values are those of an ordinary image file (sRGB): they are turned into light,
 which is what adds up, and ``ImageSimulationResult.image`` is light too, 1 being that of a
 white picture next to the axis (``shown`` turns it back for display). It is **geometric**:
 there is no diffraction, so a very good system looks perfect, and losses in glass and at
-surfaces are not included. A collimated output makes no image.
+surfaces are not included. An output that is collimated makes no image.
 
 The work is in two steps, so that a window can do the slow one beside its other work:
 ``prepare_image_simulation`` traces the rays, and ``render_image`` adds up the light (arrays
@@ -42,6 +47,7 @@ It has no Qt code.
 
 from __future__ import annotations
 
+import copy
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -49,18 +55,20 @@ from pathlib import Path
 import numpy as np
 from matplotlib.image import imread
 from optiland.optic import Optic
+from PIL import Image
 from scipy.ndimage import map_coordinates
 
 from raycrafter.core.analysis import transmitted
-from raycrafter.core.collimation import compute_collimation
 from raycrafter.core.detector import pupil_points
 from raycrafter.core.field_sweep import default_max_angle_deg, why_no_sweep
 from raycrafter.core.fields import field_height_mm, source_to_lens_mm, swung_to_angle
+from raycrafter.core.glass_path import formula_range_notes
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.ray_launch import join_rays, launch_fields_reporting, trace_rays
 from raycrafter.core.state import AnyField, BeamField, OpticalState
-from raycrafter.core.stop import with_stop_filled
+from raycrafter.core.stop import set_stop, stop_index, with_stop_filled
 from raycrafter.core.vignetting import light_from_scene
+from raycrafter.core.wavefront import SWEEP_PUPIL_SAMPLES, trace_wavefronts
 
 # The C, d and F lines of hydrogen and helium: the usual red, green and blue of lens design.
 WHITE_WAVELENGTHS_NM = (656.3, 587.6, 486.1)
@@ -85,6 +93,10 @@ DEPOSITS_AT_ONCE = 1_000_000  # rays added up between reports of progress
 CHESSBOARD_SQUARES = 8
 CHESSBOARD_PIXELS = 512
 LUMINANCE = np.array([0.2126, 0.7152, 0.0722])  # of red, green and blue, for one wavelength
+# A larger picture is shrunk to this on its longer side: no image has more cells across.
+LARGEST_PICTURE_SIDE = 2 * PIXEL_RANGE[1]
+MOST_TALL = 8  # the picture's height over its width, at most
+EXIF_ORIENTATION = 274  # the tag by which a camera says which way up a photograph is
 
 
 @dataclass
@@ -160,16 +172,30 @@ def load_picture(path: str | Path) -> np.ndarray:
         If the file cannot be read as a picture.
     """
     try:
-        return as_picture(imread(path))
+        with Image.open(path) as opened:
+            orientation = opened.getexif().get(EXIF_ORIENTATION, 1)
+        return as_picture(_upright(imread(path), orientation))
     except (OSError, SyntaxError) as error:  # Pillow raises SyntaxError for a broken file
         raise ValueError(f"Cannot read the picture {path}: {error}") from error
+
+
+def _upright(values: np.ndarray, orientation: int) -> np.ndarray:
+    """A photograph's pixels turned the way up its EXIF orientation (1 to 8) says."""
+    if orientation in (5, 6, 7, 8):  # stored on its side
+        values = np.swapaxes(values, 0, 1)
+    if orientation in (2, 3, 6, 7):  # left and right changed over
+        values = values[:, ::-1]
+    if orientation in (3, 4, 7, 8):  # top and bottom changed over
+        values = values[::-1]
+    return values
 
 
 def as_picture(values: np.ndarray) -> np.ndarray:
     """A grey, colour or see-through picture as an array (rows, columns, 3) of 0 to 1.
 
     Whole numbers are taken as 0 to the largest their type holds; see-through parts are put
-    on white.
+    on white. A picture larger than LARGEST_PICTURE_SIDE is shrunk by averaging blocks of
+    pixels.
 
     Raises
     ------
@@ -177,13 +203,17 @@ def as_picture(values: np.ndarray) -> np.ndarray:
         If the array is not a picture.
     """
     values = np.asarray(values)
-    if np.issubdtype(values.dtype, np.integer):
-        values = values / np.iinfo(values.dtype).max
-    values = np.asarray(values, dtype=float)
+    largest = np.iinfo(values.dtype).max if np.issubdtype(values.dtype, np.integer) else 1
     if values.ndim == 2:
         values = values[:, :, None]
     if values.ndim != 3 or values.shape[2] not in (1, 2, 3, 4) or min(values.shape[:2]) < 2:
         raise ValueError("A picture is an array of rows x columns, of grey or colour values")
+    block = -(-max(values.shape[:2]) // LARGEST_PICTURE_SIDE)  # rounded up
+    if block > 1 and min(values.shape[:2]) >= 2 * block:
+        rows, columns = (side // block for side in values.shape[:2])
+        trimmed = values[: rows * block, : columns * block]
+        values = trimmed.reshape(rows, block, columns, block, -1).mean(axis=(1, 3))
+    values = np.asarray(values, dtype=float) / largest
     if values.shape[2] in (2, 4):  # the last is how opaque each point is
         opacity = values[:, :, -1:]
         values = values[:, :, :-1] * opacity + (1.0 - opacity)
@@ -272,7 +302,7 @@ def compute_image_simulation(
         For red, green and blue, or one wavelength shown in grey. The default is
         ``default_wavelengths_nm``.
     pixels : int
-        Across the rendered image.
+        Across the rendered image; for a picture taller than wide, about this many down it.
 
     Raises
     ------
@@ -300,8 +330,12 @@ def prepare_image_simulation(
     wavelengths = _checked_wavelengths(state, wavelengths_nm)
     if not PIXEL_RANGE[0] <= pixels <= PIXEL_RANGE[1]:
         raise ValueError(f"The image must be {PIXEL_RANGE[0]} to {PIXEL_RANGE[1]} pixels across")
+    if aspect > MOST_TALL:
+        raise ValueError(f"The picture may be at most {MOST_TALL} times as tall as it is wide")
+    if aspect > 1.0:  # the number of pixels bounds the longer side
+        pixels = max(PIXEL_RANGE[0], int(round(pixels / aspect)))
     finite = state.has_finite_object
-    reason = why_no_sweep(state) or ("" if state.lenses else "No lens on the bench")
+    reason = why_no_sweep(state) if state.lenses else "No lens on the bench"
     if width is None:
         width = float("nan") if reason else default_picture_width(state, aspect)
     elif not (width > 0.0 and (finite or width <= MAX_BEAM_WIDTH_DEG)):
@@ -323,8 +357,8 @@ def prepare_image_simulation(
         return ImagePlan(replace(result, unavailable_reason=reason))
 
     lit, notes = _lighting(state)
-    result.notes = notes
-    if compute_collimation(lit).is_collimated:
+    result.notes = notes + formula_range_notes(state, list(wavelengths))
+    if _output_is_collimated(lit):
         reason = (
             "The output is collimated, so there is no image: add a lens (for a telescope, a "
             "paraxial lens as the eye)"
@@ -363,9 +397,9 @@ def prepare_image_simulation(
 
     illumination = _illumination(lit, angles_deg, wavelengths)
     # What a white picture gives a pixel next to the axis: the share of the rays that get
-    # through, times the number of cells imaged into the pixel.
+    # through, looked up as ``render_image`` does, times the number of cells imaged into it.
     middle = len(wavelengths) // 2
-    through_on_axis = float(probe.arrived[middle, 0].mean())
+    through_on_axis = _share_through(traced.arrived[middle, 0], rays)
     cells_per_pixel = (frame.pixel_mm / frame.magnification) ** 2 / (cell_size[0] * cell_size[1])
     result.half_width_mm = 0.5 * frame.columns * frame.pixel_mm
     result.half_height_mm = 0.5 * frame.rows * frame.pixel_mm
@@ -399,13 +433,66 @@ def _lighting(state: OpticalState) -> tuple[OpticalState, list[str]]:
     light = state.selected_field
     notes = []
     centred: AnyField
+    source_z = state.source_z
     if isinstance(light, BeamField):
         if light.offset_mm != 0.0 and not state.fields_fill_stop:
             notes.append("The beam's offset is not used: the picture is imaged with it centred")
-        centred = replace(light, angle_deg=0.0, offset_mm=0.0)
+        if light.vergence_dioptres != 0.0:
+            notes.append("The beam's vergence is not used: a distant scene sends parallel light")
+        centred = replace(light, angle_deg=0.0, offset_mm=0.0, vergence_dioptres=0.0)
+        # Beams swung to the scene's angles pivot on the source plane: put it at the stop.
+        stop = stop_index(state)
+        source_z = state.first_surface_z() if stop is None else state.elements[stop].z
     else:
         centred = replace(light, height_x_mm=0.0, height_y_mm=0.0)
-    return replace(state, fields=[centred], selected_field_index=0), notes
+    lit = replace(state, fields=[centred], selected_field_index=0, source_z=source_z)
+    if 0.0 < _share_through_on_axis(lit) < 1.0:
+        lit = _with_limiting_aperture_filled(lit)
+        notes.append(
+            "The field is wider than the aperture, so the picture is imaged with the aperture "
+            "filled"
+        )
+    return lit, notes
+
+
+def _share_through_on_axis(state: OpticalState) -> float:
+    """The share of the selected field's rays, on the axis, that reach the image plane."""
+    optic = build_optic(state)
+    traced = _trace_radii(
+        state,
+        optic,
+        np.zeros(1),
+        (state.selected_field.wavelength_nm,),
+        pupil_points(PROBE_RAYS),
+    )
+    return float(traced.arrived.mean())
+
+
+def _with_limiting_aperture_filled(state: OpticalState) -> OpticalState:
+    """A copy of the bench whose field fills what limits it on the axis: the chosen stop, or,
+    with none chosen, the lens or aperture that lets the most of the light filling it
+    through (the first of them in the light's path)."""
+    if stop_index(state) is not None:
+        return with_stop_filled(state)
+    candidates = []
+    for index, element in enumerate(state.elements):
+        if element.surface_count:
+            candidate = copy.deepcopy(replace(state, imported_from=None))
+            set_stop(candidate, index)
+            candidate.fields_fill_stop = True
+            candidates.append(candidate)
+    return max(candidates, key=_share_through_on_axis)
+
+
+def _output_is_collimated(state: OpticalState) -> bool:
+    """True if neither the field's own rays nor a filled aperture make an image on the image
+    plane, and the light of either leaves the lenses collimated (see
+    ``wavefront.output_is_collimated``)."""
+    waves = [
+        trace_wavefronts(each, [each.selected_field], SWEEP_PUPIL_SAMPLES)[0]
+        for each in (state, with_stop_filled(state))
+    ]
+    return not any(w.has_image for w in waves) and any(w.is_collimated for w in waves)
 
 
 def _pupil_grid() -> tuple[np.ndarray, np.ndarray]:
@@ -414,6 +501,29 @@ def _pupil_grid() -> tuple[np.ndarray, np.ndarray]:
     radius = np.arange(PUPIL_RINGS)[:, None] / (PUPIL_RINGS - 1)
     angle = 2.0 * np.pi * np.arange(PUPIL_SPOKES) / PUPIL_SPOKES
     return (radius * np.sin(angle)).ravel(), (radius * np.cos(angle)).ravel()
+
+
+def _at_ray_places(values: np.ndarray, from_middle: np.ndarray) -> np.ndarray:
+    """A quantity traced on the polar pupil grid (radii, rings x spokes), interpolated
+    between the rings to each ray's distance from the pupil's centre: shape (radii, rays,
+    spokes)."""
+    grid = values.reshape(values.shape[0], PUPIL_RINGS, PUPIL_SPOKES)
+    place = from_middle * (PUPIL_RINGS - 1)
+    ring = np.minimum(place.astype(int), PUPIL_RINGS - 2)  # the one inside each ray
+    outwards = (place - ring)[None, :, None]
+    return grid[:, ring] + outwards * (grid[:, ring + 1] - grid[:, ring])
+
+
+def _share_through(arrived_on_axis: np.ndarray, rays: int) -> float:
+    """The share of ``rays`` places spread over the pupil that get through on the axis,
+    looked up in the traced grid (rings x spokes) as ``render_image`` does."""
+    pupil_x, pupil_y = pupil_points(rays)
+    table = _at_ray_places(arrived_on_axis[None], np.hypot(pupil_x, pupil_y))[0]
+    turn = (np.arctan2(pupil_x, pupil_y) / (2.0 * np.pi) % 1.0) * PUPIL_SPOKES
+    spoke = turn.astype(int) % PUPIL_SPOKES
+    ray = np.arange(rays)
+    first, onwards = table[ray, spoke], turn - np.floor(turn)
+    return float(np.mean(first + onwards * (table[ray, (spoke + 1) % PUPIL_SPOKES] - first)))
 
 
 def _trace_radii(
@@ -584,12 +694,11 @@ def render_image(
     # (the same every time).
     random = np.random.default_rng(0)
     within_x, within_y = ((random.permutation(rays) + 0.5) / rays - 0.5 for _axis in range(2))
-    # Where in the pupil each ray goes through: places that cover it evenly (as in
-    # ``detector.pupil_points``), the same for every cell. A traced radius lies on the +y axis,
-    # so a cell turned round the axis takes the traced grid's places turned back by as much.
+    # Where in the pupil each ray goes through: places that cover it evenly, the same for
+    # every cell. A traced radius lies on the +y axis, so a cell turned round the axis takes
+    # the traced grid's places turned back by as much.
     pupil_x, pupil_y = pupil_points(rays)
     from_middle = np.hypot(pupil_x, pupil_y)
-    ring = (from_middle * (PUPIL_RINGS - 1) + 0.5).astype(int)  # the nearest
     around = np.arctan2(pupil_x, pupil_y) / (2.0 * np.pi)  # from +y towards +x, in turns
     cell_around = np.arctan2(cell_x, cell_y) / (2.0 * np.pi)
 
@@ -600,7 +709,14 @@ def render_image(
         for channel in range(channels)
         for first in range(0, rows * columns, cells_at_once)
     ]
+    tables: tuple[np.ndarray, ...] = ()
     for done, (channel, first) in enumerate(pieces):
+        if first == 0:  # the traced quantities of this channel, at the rays' pupil places
+            traced = plan.traced
+            tables = tuple(
+                _at_ray_places(values[channel], from_middle).ravel()
+                for values in (traced.arrived, traced.x_mm, traced.y_mm)
+            )
         piece = slice(first, first + cells_at_once)
         value = plan.cells[:, :, channel].ravel()[piece]
         bright = value > 0.0  # black sends no light
@@ -614,24 +730,22 @@ def render_image(
             turn = ((around - cell_around[piece][bright][:, None]) % 1.0) * PUPIL_SPOKES
             spoke = turn.astype(int) % PUPIL_SPOKES
             onwards = turn - np.floor(turn)  # towards the next spoke
-            # Each ray's places in a channel's table: on its ring, at the spokes either side,
-            # at the inner traced radius.
-            places = PUPIL_RINGS * PUPIL_SPOKES
-            start = inner * places + ring * PUPIL_SPOKES
+            # Each ray's places in the tables: at the spokes either side of it, at the inner
+            # traced radius.
+            per_radius = rays * PUPIL_SPOKES
+            start = inner * per_radius + np.arange(rays) * PUPIL_SPOKES
             first_index = start + spoke
             next_index = start + (spoke + 1) % PUPIL_SPOKES
 
-            def between(table: np.ndarray) -> np.ndarray:
-                values = table[channel]
+            def between(values: np.ndarray) -> np.ndarray:
                 at_first, at_next = values.take(first_index), values.take(next_index)
                 at_inner = at_first + onwards * (at_next - at_first)
-                at_first = values.take(first_index + places)
-                at_next = values.take(next_index + places)
+                at_first = values.take(first_index + per_radius)
+                at_next = values.take(next_index + per_radius)
                 at_outer = at_first + onwards * (at_next - at_first)
                 return at_inner + share * (at_outer - at_inner)
 
-            arrived = between(plan.traced.arrived)
-            landed_x, landed_y = between(plan.traced.x_mm), between(plan.traced.y_mm)
+            arrived, landed_x, landed_y = (between(values) for values in tables)
             # Rotate from the traced point on the +y axis round to the ray's own start.
             with np.errstate(invalid="ignore", divide="ignore"):
                 sine = np.where(radius > 0.0, x / radius, 0.0)

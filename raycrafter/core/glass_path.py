@@ -69,6 +69,8 @@ def central_ray_path(state: OpticalState, field_index: int | None = None) -> Cen
         If there is no such field.
     """
     number = state.selected_field_index if field_index is None else field_index
+    if not 0 <= number < len(state.fields):
+        raise IndexError(f"There is no field {number}")
     light = state.fields[number]
     path = CentralRayPath(number, light.wavelength_nm)
     path.paraxial_lenses = [lens.name for lens in state.lenses if lens.is_paraxial]
@@ -79,7 +81,6 @@ def central_ray_path(state: OpticalState, field_index: int | None = None) -> Cen
     ]
     if not state.lenses:
         path.unavailable_reason = "No lens on the bench"
-    if not real_lenses:
         return path
 
     optic = build_optic(state)
@@ -92,7 +93,8 @@ def central_ray_path(state: OpticalState, field_index: int | None = None) -> Cen
         [np.asarray(getattr(optic.surfaces, name), dtype=float)[:, 0] for name in "xyz"]
     )
     intensity = np.asarray(optic.surfaces.intensity, dtype=float)[:, 0]
-    last_number = state.surface_range(real_lenses[-1][0])[1]
+    last_lens = max(i for i, e in enumerate(state.elements) if isinstance(e, PlacedLens))
+    last_number = state.surface_range(last_lens)[1]
     if not intensity[last_number] > 0.0 or not np.isfinite(points[1 : last_number + 1]).all():
         path.unavailable_reason = "The central ray of the field is blocked"
         return path
@@ -147,6 +149,38 @@ def dispersion_range_nm(material: str) -> tuple[float, float] | None:
     if limits_um is None:
         return None
     return float(limits_um[0]) * 1000.0, float(limits_um[1]) * 1000.0
+
+
+def has_dispersion_formula(material: str) -> bool:
+    """True if a glass's index follows a formula. Without one it is interpolated between
+    measured points, which gives no useful second derivative. Optiland offers no public way
+    to ask (see ``optiland_fix.md``)."""
+    return str(glass(material)._n_formula).startswith("formula")
+
+
+def formula_range_notes(state: OpticalState, wavelengths_nm: list[float]) -> list[str]:
+    """A note for each glass on the bench whose dispersion formula does not cover all of the
+    wavelengths: its index there is a guess."""
+    materials = dict.fromkeys(
+        surface.material_after
+        for lens in state.lenses
+        if not lens.is_paraxial
+        for surface in lens.surfaces_in_use()
+        if surface.material_after != AIR
+    )
+    notes = []
+    for material in materials:
+        fitted = dispersion_range_nm(material)
+        if fitted is None:
+            continue
+        outside = [value for value in wavelengths_nm if not fitted[0] <= value <= fitted[1]]
+        if outside:
+            listed = ", ".join(f"{value:g}" for value in outside)
+            notes.append(
+                f"{listed} nm: outside the dispersion formula of {material} "
+                f"({fitted[0]:.0f} to {fitted[1]:.0f} nm)"
+            )
+    return notes
 
 
 def substituted_glass(material: str) -> str | None:

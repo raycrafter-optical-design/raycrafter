@@ -49,7 +49,9 @@ Tests: unit `test_physics` `test_fast_trace` `test_distortion` `test_field_sweep
 
 - `c.glass_path`: `central_ray_path` -> `CentralRayPath`: the surfaces one fld's chief ray
   crosses and its path in each glass (one trace); glass data questions (`refractive_index`,
-  `absorption_range_nm`, `dispersion_range_nm`, `substituted_glass`).
+  `absorption_range_nm`, `dispersion_range_nm`, `has_dispersion_formula`,
+  `formula_range_notes`, `substituted_glass`). Absorption data are used only near their
+  range (`transmission.ABSORPTION_MARGIN`); a material with no formula gives no GDD.
 - `c.transmission`: `compute_transmission` -> `TransmissionResult` (per surface, per glass, per
   lens, `notes`), `compute_transmission_spectrum` (#88). Coating reflectance:
   `l.thorlabs.coating_reflectance`, looked up by part number. Plots: `r.glass_figures`; report
@@ -93,12 +95,14 @@ Tests: unit `test_physics` `test_fast_trace` `test_distortion` `test_field_sweep
 - `c.image_simulation` (#125): a picture as the design images it, geometric, on demand.
   `prepare_image_simulation` -> `ImagePlan` traces one radius of a flat scene (tangents of
   angles for beams, mm for an object) at each colour (`default_wavelengths_nm`: C, d, F, or the
-  design's), lit as the selected fld (centred); `render_image` (arrays only, so it can run in
+  design's), lit as the selected fld (centred, no vergence, beams pivoting at the stop or first
+  surface; the limiting aperture filled if the fld overfills it); `render_image` (arrays only, so it can run in
   a thread; progress and stop) interpolates and rotates each ray's landing point and adds up
   light (linear; pictures are sRGB: `to_light`, `to_srgb`). Pupil places stay fixed as the cell
   turns round the axis (each radius is traced from a polar pupil grid, `_pupil_grid`): turning
   them with it drew rings far from focus. Shading: ray blocking, plus
-  `c.vignetting.light_from_scene` for a filled aperture. `chessboard`, `load_picture`. GUI
+  `c.vignetting.light_from_scene` for a filled aperture. `chessboard`, `load_picture` (EXIF
+  orientation; large pictures shrunk). GUI
   `g.image_simulation_window`; plot `r.image_figures`. Not in the report (too slow to keep live).
 
 ## Selected fld vs all flds

@@ -32,6 +32,7 @@ from scipy.spatial import QhullError
 
 from raycrafter.core.analysis import SPOT_RINGS, SpotResult, airy_radius, spot_from_rays
 from raycrafter.core.focal_rays import real_focus_mm
+from raycrafter.core.glass_path import formula_range_notes
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.ray_launch import join_rays, launch_fields, pupil_points, trace_rays
 from raycrafter.core.state import AnyField, OpticalState
@@ -142,7 +143,7 @@ def compute_polychromatic_spot(
     all_y = np.concatenate([spot.position_y for spot in lit])
     centre = np.array([all_x.mean(), all_y.mean()])
 
-    result = PolychromaticSpotResult(field_index, notes=_colour_notes(wavelengths))
+    result = PolychromaticSpotResult(field_index, notes=_colour_notes(state, wavelengths))
     for wavelength, spot in zip(wavelengths, spots):
         centroid = (float("nan"), float("nan"))
         if spot.has_light:
@@ -216,7 +217,7 @@ def compute_focal_shift(
         shift_mm=shift,
         design_wavelengths_nm=design,
         design_shift_mm=shift[np.searchsorted(curve, design)],
-        notes=_colour_notes(design),
+        notes=_colour_notes(state, design),
     )
 
 
@@ -260,7 +261,7 @@ def compute_polychromatic_mtf(
     except QhullError:  # the light left over fills no area
         return PolychromaticMtfResult(field_index, unavailable_reason="Too little light")
 
-    notes = _colour_notes(wavelengths)
+    notes = _colour_notes(state, wavelengths)
     notes += [
         f"No light at {wave.wavelength_nm:g} nm: left out"
         for wave in traced
@@ -330,9 +331,10 @@ def _design_wavelengths(state: OpticalState) -> list[float]:
     return sorted({light.wavelength_nm for light in state.fields})
 
 
-def _colour_notes(wavelengths: list[float]) -> list[str]:
+def _colour_notes(state: OpticalState, wavelengths: list[float]) -> list[str]:
     """What to say about the design's wavelengths."""
-    return [ONE_WAVELENGTH_NOTE] if len(wavelengths) == 1 else []
+    notes = [ONE_WAVELENGTH_NOTE] if len(wavelengths) == 1 else []
+    return notes + formula_range_notes(state, wavelengths)
 
 
 def _at_wavelengths(

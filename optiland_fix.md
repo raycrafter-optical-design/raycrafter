@@ -10,7 +10,7 @@ in the evaluation repository's
 ("evaluation issue N" below). This file lists only what RayCrafter's code works around: where,
 and when to remove it.
 
-Pinned version: **0.6.3** (`pyproject.toml`). Last checked for a newer release: 2026-11-29
+Pinned version: **0.6.3** (`pyproject.toml`). Last checked for a newer release: 2026-11-30
 (0.6.3 is still the latest).
 
 How this file is used: see "Optiland" under Workflow in `CLAUDE.md`. Add an entry when a
@@ -68,13 +68,14 @@ entry to "Retired".
 
 
 ### No public way to ask what data a glass has
-- **Where:** `raycrafter/core/glass_path.py`, `absorption_range_nm` and `dispersion_range_nm`;
+- **Where:** `raycrafter/core/glass_path.py`, `absorption_range_nm`, `dispersion_range_nm` and
+  `has_dispersion_formula`;
   `raycrafter/core/optic_builder.py`, `_load_glass`, which marks the warning below as already
   printed (`_k_warning_printed`).
 - **Problem (0.6.3):** nothing public says what data a material has, and asking a material
   without absorption data for `k`, as every trace does, prints to standard output, which the
   MCP server talks to agents on: evaluation issue 11. We read the private `_k`,
-  `_k_wavelength` and `_formula_wavelength_range`.
+  `_k_wavelength`, `_formula_wavelength_range` and `_n_formula`.
 - **Upstream status:** not filed yet (searched 2026-11-29); drafted for Rob to file.
 - **Remove when:** a release offers these publicly.
 
