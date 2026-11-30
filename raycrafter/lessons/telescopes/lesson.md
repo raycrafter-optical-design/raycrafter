@@ -6,7 +6,7 @@ order: 3
 
 A telescope takes in parallel beams from a distant scene and sends out parallel beams. It
 focuses nowhere, so it is called **afocal**. What it changes is the **angle** of each beam: a
-star 2° from the one you are pointing at looks many times further away from it. In this lesson
+star 1.6° from the one you are pointing at looks many times further away from it. In this lesson
 you will:
 
 - build a telescope from two ideal lenses and find where its magnification comes from;
@@ -14,18 +14,18 @@ you will:
 - replace the ideal lenses with real ones, and then with better ones.
 
 Two beams 30 mm wide arrive at the **objective**, the front lens: a red one along the axis and a
-blue one tilted by 2°, both in yellow light (588 nm).
+blue one tilted by 1.6°, both in yellow light (588 nm).
 
 ## The objective
 
 On the bench is an ideal lens of focal length 300 mm, the **objective**, with the image plane at
 its focus.
 
-Each beam comes to a point in the focal plane. The tilted beam's point is f × tan 2° from the
-axis: **10.48 mm**. A camera sensor placed here would record the scene. To look at it by eye,
+Each beam comes to a point in the focal plane. The tilted beam's point is f × tan 1.6° from the
+axis: **8.38 mm**. A camera sensor placed here would record the scene. To look at it by eye,
 you need a magnifying glass.
 
-![Each beam's focus, seen face-on](step:1/sensor)
+![Each beam's focus, seen face-on](step:1/image_plane)
 
 **In RayCrafter**
 
@@ -45,11 +45,11 @@ Look at what has changed:
 
 - The beam leaving the eyepiece is only **3.0 mm** wide, a tenth of what went in. The widths
   are in the ratio of the focal lengths, as the two cones of light meet at the same focus.
-- The beam that arrived at 2° leaves at **19.25°**, on the other side of the axis. Near the axis
+- The beam that arrived at 1.6° leaves at **15.61°**, on the other side of the axis. Near the axis
   the telescope makes angles **10.0 times** larger: its **angular magnification**, the ratio of
   the focal lengths.
 
-The reason is the little picture in the middle, 10.48 mm tall. The objective makes it from
+The reason is the little picture in the middle, 8.38 mm tall. The objective makes it from
 300 mm away, and the eyepiece looks at it from only 30 mm, so it covers ten times the angle. It
 is upside down: this arrangement, with two positive lenses, is a **Keplerian** telescope.
 
@@ -85,11 +85,11 @@ An ideal lens of 17 mm now stands at the exit pupil, with the image plane 17 mm 
 simple model of an eye and its **retina**. It is drawn 12 mm wide, more than a real pupil, so
 that it hides nothing.
 
-The eye focuses each parallel beam to a point. The tilted beam lands **5.94 mm** from the middle
-of the retina. Without the telescope it would land only **0.59 mm** from the middle: the image
+The eye focuses each parallel beam to a point. The tilted beam lands **4.75 mm** from the middle
+of the retina. Without the telescope it would land only **0.47 mm** from the middle: the image
 on the retina is ten times larger.
 
-![The retina: where each beam lands](step:4/sensor)
+![The retina: where each beam lands](step:4/image_plane)
 
 The beam entering the eye is 3 mm wide, so the Airy disk on the retina has a radius of
 **4.1 µm**. With ideal lenses the spots are points, inside it.
@@ -102,9 +102,8 @@ leaves parallel, and the eye sits at the new exit pupil, **30.2 mm** behind the 
 
 On the axis the spot on the retina has an **RMS radius** of **7.5 µm**, larger than the Airy
 disk, and the light leaves the eyepiece with a spread of **444 µrad**. The tilted beam is much
-worse: its spot is **399 µm**, nearly a hundred times the radius of the Airy disk, and its centre lands
-**7.86 mm** out, well beyond the ideal 5.94 mm (**distortion**). About **10%** of its rays miss
-the 1 inch eyepiece altogether (**vignetting**).
+worse: its spot is **213 µm**, about fifty times the radius of the Airy disk, and its centre
+lands **5.54 mm** out, well beyond the ideal 4.75 mm (**distortion**).
 
 ![The spots on the retina: ideal lenses, then single lenses](step:4,5/spots)
 
@@ -112,7 +111,7 @@ the 1 inch eyepiece altogether (**vignetting**).
 
 The eyepiece is to blame for most of this. The tilted beam crosses it far from its centre,
 through steeply curved glass. Replace only the objective with an ideal lens and the spot hardly
-improves; replace only the eyepiece and it shrinks more than twentyfold.
+improves; replace only the eyepiece and it shrinks more than fifteenfold.
 
 ## Better lenses
 
@@ -121,9 +120,9 @@ two achromats of 60 mm (AC254-060-A) facing each other, which share the bending 
 surfaces.
 
 On the axis the spot shrinks to **0.5 µm** and the spread of the light leaving to
-**28 µrad**. The tilted beam's spot is **28 µm**, fourteen times smaller than with single
-lenses, and it lands **6.09 mm** out, close to ideal. Only **4%** of its rays are lost. The
-telescope now magnifies **9.8 times**, and the eye relief is **26.8 mm**.
+**28 µrad**. The tilted beam's spot is **15 µm**, fourteen times smaller than with single
+lenses, and it lands **4.80 mm** out, close to ideal. The telescope now magnifies
+**9.8 times**, and the eye relief is **26.8 mm**.
 
 ![Single lenses beside the achromat and Plössl eyepiece](step:5,6/spots)
 
@@ -132,8 +131,8 @@ telescope now magnifies **9.8 times**, and the eye relief is **26.8 mm**.
 | Telescope | Ideal | Single lenses | Achromat and Plössl |
 |---|---|---|---|
 | Spot on the axis (RMS radius) | 0.0 µm | 7.5 µm | 0.5 µm |
-| Spot at 2° | 0.0 µm | 399 µm | 28 µm |
-| 2° beam lands at | 5.94 mm | 7.86 mm | 6.09 mm |
+| Spot at 1.6° | 0.0 µm | 213 µm | 15 µm |
+| 1.6° beam lands at | 4.75 mm | 5.54 mm | 4.80 mm |
 
 **In RayCrafter**
 

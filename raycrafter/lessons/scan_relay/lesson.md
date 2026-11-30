@@ -40,7 +40,7 @@ their central rays therefore run **parallel to the axis**, and each beam comes t
 tilted ones focus **4.37 mm** from the axis: f × tan 5°. The angle of the mirror has become the
 position of a spot.
 
-![The image plane seen face-on: where each beam focuses](step:2/sensor)
+![The image plane seen face-on: where each beam focuses](step:2/image_plane)
 
 **In RayCrafter**
 

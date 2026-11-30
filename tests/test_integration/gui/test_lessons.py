@@ -19,11 +19,12 @@ def window(application, tmp_path, monkeypatch):
 
 
 def test_a_step_puts_its_design_plots_and_overlays_on_show(window):
+    window.spot_tabs.setCurrentWidget(window.through_focus_panel)
     window.lessons.step_requested.emit("camera_lenses", 1)
     model = window.model
     assert model.state.elements[0].paraxial_focal_length_mm == 50.0
     assert window.mtf_tabs.currentWidget() is window.footprint_panel
-    assert window.spot_tabs.currentWidget() is window.detector_panel
+    assert window.spot_tabs.currentWidget() is window.spot_panel
     assert window.side_view.teaching.groups_shown == {RAYS}
     assert "step 1: A 50 mm lens" in window.statusBar().currentMessage()
     assert not model.has_unsaved_changes()

@@ -10,7 +10,8 @@ KIND is one of the report's plots (``figures.PLOT_KINDS``) or one made for lesso
 - ``spots``: each field angle's spot in its own panel, where the fields that differ only in
   wavelength are drawn together, with the Airy disk dashed;
 - ``ray_fans``: each field angle's transverse ray errors in its own panel;
-- ``sensor``: the image plane face-on, with the detector and where each beam lands on it.
+- ``image_plane``: the image plane face-on, with where each beam lands on it, and the
+  detector if there is one.
 
 Compared ``spots`` and ``ray_fans`` are one figure, a row for each step, and each column (field
 angle) keeps one scale all the way down. It has no Qt code.
@@ -34,9 +35,9 @@ from raycrafter.core.state import ObjectPoint, OpticalState
 from raycrafter.report import figures
 from raycrafter.report.comparison import share_axis_limits
 
-SPOTS, RAY_FANS, SENSOR = "spots", "ray_fans", "sensor"
+SPOTS, RAY_FANS, IMAGE_PLANE = "spots", "ray_fans", "image_plane"
 GRID_KINDS = (SPOTS, RAY_FANS)  # one figure, a row for each step and a column for each field
-PICTURE_KINDS = (*figures.PLOT_KINDS, SPOTS, RAY_FANS, SENSOR)
+PICTURE_KINDS = (*figures.PLOT_KINDS, SPOTS, RAY_FANS, IMAGE_PLANE)
 WIDE_KINDS = ("ray_diagram", "teaching", "focal_rays")  # compared one above the other
 
 # Smaller than the report's figures, so that their text stays readable at a page's width.
@@ -44,7 +45,7 @@ DIAGRAM_SIZE = (9.0, 3.4)  # inches: the ray diagram and the rays through focus
 PANEL_SIZE_INCHES = 2.7  # each panel of a grid
 FACE_ON_SIZE = (4.6, 3.8)  # a plot that stands beside others
 GRID_PX_PER_INCH = 105  # the widest a grid is shown
-SENSOR_SIZE = (4.2, 4.2)
+IMAGE_PLANE_SIZE = (4.2, 4.2)
 
 
 def picture_html(
@@ -110,9 +111,9 @@ def _drawn_alike(designs: list[OpticalState], kind: str) -> list[Figure]:
     """Each design's figure of this kind, all with the same axis ranges."""
     if kind == "focal_rays":
         return _focal_ray_figures(designs)
-    if kind == SENSOR:
-        half_width_mm = max(_sensor_half_width_mm(state) for state in designs)
-        return [_sensor_figure(state, half_width_mm) for state in designs]
+    if kind == IMAGE_PLANE:
+        half_width_mm = max(_image_plane_half_width_mm(state) for state in designs)
+        return [_image_plane_figure(state, half_width_mm) for state in designs]
     if kind == "ray_diagram":
         drawn = [_ray_diagram(state) for state in designs]
     else:
@@ -201,7 +202,7 @@ def _focal_ray_figures(designs: list[OpticalState]) -> list[Figure]:
     return drawn
 
 
-def _sensor_half_width_mm(state: OpticalState) -> float:
+def _image_plane_half_width_mm(state: OpticalState) -> float:
     """Half the width of the square view of the image plane: room for the detector, if
     there is one, and for every beam."""
     fast_trace = analysis.trace_fast(state)
@@ -212,18 +213,18 @@ def _sensor_half_width_mm(state: OpticalState) -> float:
     return 1.25 * max(reach)
 
 
-def _sensor_figure(state: OpticalState, half_width_mm: float) -> Figure:
+def _image_plane_figure(state: OpticalState, half_width_mm: float) -> Figure:
     """The image plane face-on: the detector's outline, and each beam's light where it lands,
     ringed and labelled with the height of its centre."""
     fast_trace = analysis.trace_fast(state)
     figure, axes = figures.new_axes(
-        SENSOR_SIZE, dict(left=0.15, right=0.97, top=0.97, bottom=0.13), "x (mm)", "y (mm)"
+        IMAGE_PLANE_SIZE, dict(left=0.15, right=0.97, top=0.97, bottom=0.13), "x (mm)", "y (mm)"
     )
     axes.set_aspect("equal", adjustable="box")
     if state.detector is not None:
         outline_x, outline_y = detector_outline(state.detector)
         axes.fill(outline_x, outline_y, color=palette.DETECTOR, alpha=0.08, linewidth=0)
-        axes.plot(outline_x, outline_y, color=palette.DETECTOR, linewidth=1.8, label="sensor")
+        axes.plot(outline_x, outline_y, color=palette.DETECTOR, linewidth=1.8, label="detector")
         axes.legend(frameon=False, fontsize=9, labelcolor=palette.TEXT, loc="upper left")
     colours = field_colours(state)
     for group in focus_groups(state):

@@ -14,7 +14,7 @@
   `check_lesson`.
 - `raycrafter.lessons.pictures`: `picture_html` (one step or several compared on shared
   scales), `step_diagram_html`, `diagram_ranges`; its own kinds `spots`, `ray_fans` (a grid,
-  steps by field angle) and `sensor`, besides `figures.PLOT_KINDS` (`PICTURE_KINDS`).
+  steps by field angle) and `image_plane`, besides `figures.PLOT_KINDS` (`PICTURE_KINDS`).
 - `raycrafter.lessons.pages`: `render_text` (Markdown with tables;
   `![..](step:1,2/KIND)`; pictures in one paragraph stand side by side),
   `lesson_page_html` (read-only page), `lesson_player_html`, `lessons_index_html`.
