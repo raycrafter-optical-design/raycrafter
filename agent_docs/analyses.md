@@ -247,3 +247,9 @@ D: through-focus needs a real focus (autofocus's test), field curvature that and
 PSF an image on the IP; else empty, with a reason, in every front end. A collimated output keeps
 RMS wavefront and Strehl. Rob agreed.
 W: a "best focus" there was arbitrary. Rejected: gating on "collimated" (a later lens may focus).
+
+### 261130 Collimated Strehl is against a plane wave (#114)
+D: each ray is carried to a plane across the beam on the IP and compared with a flat wavefront,
+tilt removed, i.e. focused by a perfect lens there (`PupilWave.against_plane_wave`). Rob agreed.
+W: parallel rays referred to a point on the IP, as for an image, mean nothing. Strehl and RMS do
+not depend on that lens's focal length. Checked against theory; not yet against Zemax.
