@@ -177,3 +177,54 @@ def test_making_a_plossl_takes_the_source_off_focus_and_it_can_be_put_back():
     assert link.key == SOURCE_KEY and link.owner == "Plossl pair"
     model.put_back_on_focus([link.key])
     assert focal_links(model.state)[0].is_on
+
+
+def lens_and_aperture(lens_z: float, aperture_z: float, new_focal_length_mm: float, lock: bool):
+    """A 100 mm ideal lens with an aperture on a focal point, then given another focal
+    length: the bench and the aperture's link."""
+    model = OpticalModel(add_default_lens=False)
+    model.insert_element(model.make_paraxial_lens(100.0, lens_z))
+    model.insert_element(model.make_aperture(aperture_z, 10.0))
+    model.set_gap_locked(0, lock)
+    lens = next(n for n, each in enumerate(model.state.elements) if each is model.state.lenses[0])
+    model.set_paraxial_lens(lens, new_focal_length_mm, 50.8)
+    (link,) = [each for each in focal_links(model.state) if each.plane == "aperture"]
+    return model, link
+
+
+@pytest.mark.parametrize("lock", [False, True])
+def test_the_image_plane_makes_room_for_an_aperture_whose_focus_is_beyond_it(lock):
+    model, link = lens_and_aperture(100.0, 200.0, 300.0, lock)
+    assert link.focus_z_mm > model.state.image_z
+
+    model.put_back_on_focus([link.key])
+
+    lens, aperture = model.state.elements
+    assert (lens.z, aperture.z) == pytest.approx((100.0, 400.0))
+    assert model.state.image_z > aperture.z
+
+
+def test_a_locked_image_gap_is_said_to_be_in_the_way():
+    model, link = lens_and_aperture(100.0, 200.0, 300.0, lock=False)
+    model.set_gap_locked(1, True)
+    before = model.state.image_z
+
+    with pytest.raises(ValueError, match="gap to it is locked"):
+        model.put_back_on_focus([link.key])
+
+    assert model.state.image_z == before
+
+
+@pytest.mark.parametrize("lock", [False, True])
+def test_the_design_moves_along_for_an_aperture_whose_focus_is_before_the_axis(lock):
+    model, link = lens_and_aperture(150.0, 50.0, 200.0, lock)
+    assert link.focus_z_mm < 0.0
+    lens_to_image = model.state.image_z - model.state.lenses[0].z
+
+    model.put_back_on_focus([link.key])
+
+    aperture, lens = model.state.elements
+    assert lens.z - aperture.z == pytest.approx(200.0)
+    assert aperture.z == pytest.approx(1.0)
+    assert model.state.image_z - lens.z == pytest.approx(lens_to_image)
+    assert model.state.source_z == pytest.approx(lens.z)

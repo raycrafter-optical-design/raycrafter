@@ -247,7 +247,10 @@ def put_back_on_focus(state: OpticalState, keys: Iterable[LinkKey]) -> None:
     The source plane moves, even in a locked gap, which keeps its new length; if the focal
     point is in front of the start of the axis, the lenses and what follows them move along
     instead. An aperture moves by itself, even in a locked gap; to get past another element
-    it must be free to go alone, as when dragged. The image plane moves.
+    it must be free to go alone, as when dragged. Room is made for it where needed: for a
+    focal point too near the start of the axis, or in front of it, the whole design moves
+    along; for one at or beyond the image plane, the image plane moves back behind it
+    (unless the gap to it is locked). The image plane moves.
 
     Raises
     ------
@@ -283,9 +286,7 @@ def _move_onto(state: OpticalState, link: FocalLink) -> None:
         state.image_z = link.focus_z_mm
     else:
         shortfall_mm = max(0.0, AXIS_START_Z - link.focus_z_mm)
-        for element in state.elements:
-            element.z += shortfall_mm
-        state.image_z += shortfall_mm
+        _shift_design(state, shortfall_mm)
         state.source_z = link.focus_z_mm + shortfall_mm
         problem = placement.source_plane_problem(state)
         if problem:
@@ -293,8 +294,22 @@ def _move_onto(state: OpticalState, link: FocalLink) -> None:
 
 
 def _move_aperture_onto(state: OpticalState, index: int, link: FocalLink) -> None:
-    """Move an aperture, and nothing else, to a link's focal point."""
+    """Move an aperture to a link's focal point, first making room for it there if the
+    focal point is off either end of the bench (see ``put_back_on_focus``)."""
     elements, z = state.elements, link.focus_z_mm
+    if state.has_finite_object and z < state.source_z:
+        raise ValueError(f"{link.side} of {link.owner} is in front of the object plane")
+    shortfall_mm = placement.FIRST_ELEMENT_MIN_Z - z
+    if shortfall_mm > 0.0:
+        _shift_design(state, shortfall_mm)
+        z = placement.FIRST_ELEMENT_MIN_Z
+    if z > state.image_z - MIN_IMAGE_GAP_MM:
+        if state.image_gap_locked:
+            raise ValueError(
+                f"{link.side} of {link.owner} is beyond the image plane, and the gap to it is "
+                "locked: unlock that gap first"
+            )
+        state.image_z = z + placement.IMAGE_CLEARANCE_MM
     lowest = elements[index - 1].back_z if index > 0 else placement.FIRST_ELEMENT_MIN_Z
     if index == 0 and state.has_finite_object:  # nothing goes in front of an object plane
         lowest = max(lowest, state.source_z)
@@ -309,6 +324,14 @@ def _move_aperture_onto(state: OpticalState, index: int, link: FocalLink) -> Non
             f"A locked gap joins the aperture to what is beside it, so it cannot be moved to "
             f"{link.side} of {link.owner}: unlock the gap first"
         )
+
+
+def _shift_design(state: OpticalState, shift_mm: float) -> None:
+    """Move the source plane, every element and the image plane along the axis together."""
+    for element in state.elements:
+        element.z += shift_mm
+    state.source_z += shift_mm
+    state.image_z += shift_mm
 
 
 def _lens_units(state: OpticalState) -> list[tuple[int, ...]]:

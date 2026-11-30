@@ -76,6 +76,10 @@ class FocusNotice(QFrame):
 
     def move_back(self) -> None:
         """Put every plane the bar names back on its focal point, or say why it cannot be."""
+        state = self.window.model.state
+        lens_z = state.first_lens_z()
+        lens_to_image_mm = state.image_z - lens_z
+        image_named = any(link.plane == IMAGE for link in self.links)
         # A plane that cannot get there must not keep the others from moving.
         problems = []
         try:
@@ -86,8 +90,15 @@ class FocusNotice(QFrame):
                     self.window.model.put_back_on_focus([link.key])
                 except ValueError as error:
                     problems.append(str(error))
-        if problems:
-            self.window.statusBar().showMessage("; ".join(problems), STATUS_MESSAGE_MS)
+        # Say what else had to move to make room for an aperture.
+        messages = list(problems)
+        if state.first_lens_z() > lens_z + 1e-9:
+            messages.append("The design was moved along to make room")
+        stretched = state.image_z - state.first_lens_z() > lens_to_image_mm + 1e-9
+        if stretched and not image_named:
+            messages.append("The image plane was moved back to make room")
+        if messages:
+            self.window.statusBar().showMessage("; ".join(messages), STATUS_MESSAGE_MS)
         self.window.side_view.rebuild_element_graphics()  # an aperture may have moved
         self.window.request_update()
 

@@ -50,7 +50,8 @@ Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane
   those of `c.availability` (analyses.md).
 - `c.focal_links`: planes beside a lens or asm against its focal points (#57): `focal_links`
   (SP, apertures, IP), `gap_notes` (what SV's gap labels add), `planes_matter` (when "close but
-  off" is worth saying), `FocusWatch` (a lens change took a plane off), `put_back_on_focus`.
+  off" is worth saying), `FocusWatch` (a lens change took a plane off), `put_back_on_focus`
+  (makes room for an aperture off either end: shifts the whole design, or moves the IP back).
   Focal distances are cached per lens: cheap on every drag step.
 - `c.history`: `UndoHistory` of whole-OS deep copies, each with a tag (OM: the chosen named
   design, so undo gives it back); `same_design` ignores selected fld.
@@ -252,3 +253,8 @@ a little off confocal, so it would warn about good designs.
 ### 261130 Telescope examples keep their eyepiece orientation
 D: curved face to the objective stays, in both examples. Rob's choice.
 W: flipped, the on-axis spot is 4-8 times smaller but the tilted one 20-50% larger.
+
+### 261130 "Move back" makes room for an aperture (#57)
+D: focal point in front of (or within 1 mm of) the axis start: the whole design shifts along. At
+or beyond the IP: the IP moves behind it, unless its gap is locked. Rob agreed.
+W: refusing left a warning with no way to act on it. Moving the IP may lose focus: accepted.
