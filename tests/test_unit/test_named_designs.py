@@ -1,0 +1,216 @@
+"""Named designs (#81): keeping variants of a design, choosing them, saving and comparing."""
+
+import json
+
+import pytest
+
+from raycrafter import Bench
+from raycrafter.core.model import OpticalModel
+from raycrafter.core.named_designs import suggested_name
+from raycrafter.core.project_file import (
+    ProjectFileError,
+    load_project,
+    project_to_dict,
+    read_project,
+)
+from raycrafter.mcp_server.tools import DesignTools
+from raycrafter.report import figures
+from raycrafter.report.comparison import (
+    COMPARED_PLOTS,
+    ComparedDesign,
+    build_comparison_from_data,
+    build_comparison_html,
+    comparison_request,
+    share_axis_limits,
+)
+
+
+@pytest.fixture
+def model() -> OpticalModel:
+    """An achromat kept as "Achromat", then a singlet in its place kept as "Singlet"."""
+    model = OpticalModel()
+    model.autofocus()
+    model.add_named_design("Achromat", "ACT508-200-A")
+    model.replace_lens(0, model.make_lens("LA1708-A"))
+    model.autofocus()
+    model.add_named_design("Singlet")
+    return model
+
+
+def part(model: OpticalModel) -> str:
+    return model.state.elements[0].part_number
+
+
+def test_choosing_a_design_puts_it_on_the_bench(model):
+    assert model.current_design() == "Singlet" and not model.design_is_edited()
+    model.choose_named_design("Achromat")
+    assert part(model) == "ACT508-200-A" and model.current_design() == "Achromat"
+
+
+def test_an_edited_bench_is_still_the_design_it_came_from_but_edited(model):
+    model.state.fields[0].angle_deg = 1.0
+    assert model.current_design() == "Singlet" and model.design_is_edited()
+    model.update_named_design("Singlet")
+    assert not model.design_is_edited()
+
+
+def test_after_an_undo_the_bench_is_the_design_it_matches(model):
+    model.record_undo_step()
+    model.choose_named_design("Achromat")
+    model.record_undo_step()
+    model.undo()
+    assert model.current_design() == "Singlet"
+
+
+def test_a_kept_design_is_a_copy(model):
+    model.state.elements[0].z += 5.0
+    model.choose_named_design("Singlet")
+    assert model.state.elements[0].z != pytest.approx(
+        model.named_designs[0].state.elements[0].z + 5
+    )
+    model.state.elements[0].z += 5.0
+    assert model.named_designs[1].state.elements[0].z != model.state.elements[0].z
+
+
+@pytest.mark.parametrize(
+    "name, reason", [("", "needs a name"), ("Singlet", "already"), ("x" * 61, "at most")]
+)
+def test_names_must_be_given_new_and_short(model, name, reason):
+    with pytest.raises(ValueError, match=reason):
+        model.add_named_design(name)
+    assert len(model.named_designs) == 2
+
+
+def test_renaming_and_removing(model):
+    model.edit_named_design("Singlet", " Plano-convex ", "LA1708-A")
+    assert [each.name for each in model.named_designs] == ["Achromat", "Plano-convex"]
+    assert model.current_design() == "Plano-convex"
+    model.remove_named_design("Plano-convex")
+    assert model.current_design() is None and part(model) == "LA1708-A"
+    assert suggested_name(model.named_designs) == "Design 2"
+    with pytest.raises(ValueError, match="no design"):
+        model.choose_named_design("Plano-convex")
+
+
+def test_they_are_saved_in_the_project_and_count_as_changes(model, tmp_path):
+    assert model.has_unsaved_changes()
+    path = model.save_project(tmp_path / "variants")
+    assert not model.has_unsaved_changes()
+    model.edit_named_design("Achromat", "Achromat", "a new note")
+    assert model.has_unsaved_changes()
+
+    project = read_project(path)
+    assert [each.name for each in project.named_designs] == ["Achromat", "Singlet"]
+    assert project.named_designs[0].note == "ACT508-200-A"
+    reopened = OpticalModel()
+    reopened.load_project(path)
+    assert reopened.current_design() == "Singlet" and not reopened.has_unsaved_changes()
+    reopened.new_design()
+    assert reopened.named_designs == []
+
+
+def test_an_imported_record_stays_with_the_bench(model):
+    model.state.imported_from = "a record"  # stands in for an ImportedSource
+    model.add_named_design("Imported")
+    assert model.named_designs[-1].state.imported_from is None
+    assert model.current_design() == "Imported"
+    model.choose_named_design("Achromat")
+    assert model.state.imported_from == "a record"
+
+
+def test_a_version_8_project_opens_with_none(tmp_path):
+    data = project_to_dict(OpticalModel().state)
+    data["format_version"] = 8
+    del data["named_designs"]
+    path = tmp_path / "old.raycrafter"
+    path.write_text(json.dumps(data), encoding="utf-8")
+    assert read_project(path).named_designs == []
+
+
+def test_a_bad_named_design_is_refused_with_its_name(model, tmp_path):
+    data = project_to_dict(model.state, model.named_designs)
+    data["named_designs"][1]["design"]["fields"] = []
+    path = tmp_path / "bad.raycrafter"
+    path.write_text(json.dumps(data), encoding="utf-8")
+    with pytest.raises(ProjectFileError, match="named design 'Singlet'"):
+        load_project(path)
+    data["named_designs"][1]["name"] = "Achromat"
+    data["named_designs"][1]["design"] = project_to_dict(model.state)
+    del data["named_designs"][1]["design"]["format"]
+    with pytest.raises(ProjectFileError):
+        load_project(path.with_name("missing.raycrafter"))
+
+
+# ---------------------------------------------------------------------------- comparison
+
+
+def test_the_comparison_has_a_column_per_design_and_shared_scales(model):
+    designs = [ComparedDesign(each.name, each.note, each.state) for each in model.named_designs]
+    page = build_comparison_from_data(json.loads(json.dumps(comparison_request(designs))))
+    assert page.startswith("<!DOCTYPE html>")
+    assert "<h2>Achromat</h2>" in page and "<h2>Singlet</h2>" in page
+    assert "ACT508-200-A" in page and "LA1708-A" in page
+    row = [figures.draw_named_plot(each.state, "spot_diagram") for each in designs]
+    before = [figure.axes[0].get_xlim() for figure in row]
+    share_axis_limits(row)
+    after = {figure.axes[0].get_xlim() for figure in row}
+    assert len(after) == 1 and max(limit[1] for limit in before) == next(iter(after))[1]
+    with pytest.raises(ValueError, match="no designs"):
+        build_comparison_html([])
+
+
+def test_plots_with_nothing_to_show_are_left_out(model):
+    # Every field is on the axis, so no design has distortion: no row for it.
+    designs = [ComparedDesign(each.name, each.note, each.state) for each in model.named_designs]
+    page = build_comparison_html(designs)
+    assert ">Distortion</th>" not in page and ">Grid distortion</th>" not in page
+    assert ">Rays at focus</th>" in page
+    assert page.count('class="plot"') == 2 * (len(COMPARED_PLOTS) - 2)
+    # One design with a tilted beam has it; the other says why it has none.
+    designs[1].state.fields[0].angle_deg = 3.0
+    page = build_comparison_html(designs)
+    assert ">Distortion</th>" in page and ">Grid distortion</th>" in page
+    assert page.count('class="missing">Tilt a beam off the axis') == 2
+    assert 'id="enlarged"' in page and "ArrowRight" in page
+
+
+def test_a_plot_with_nothing_drawn_keeps_its_own_scale(model):
+    model.insert_element(model.make_aperture(50.0, 0.0))  # no light at all
+    blocked = figures.draw_named_plot(model.state, "spot_diagram")
+    lit = figures.draw_named_plot(model.named_designs[0].state, "spot_diagram")
+    own = blocked.axes[0].get_xlim()
+    share_axis_limits([blocked, lit])
+    assert blocked.axes[0].get_xlim() == own
+
+
+# ------------------------------------------------------------------- scripts and agents
+
+
+def test_bench_and_agent_tools(tmp_path):
+    bench = Bench()
+    bench.save_design("First", note="as it starts")
+    bench.set_field(0, angle_deg=2.0)
+    assert bench.design_is_edited
+    bench.save_design("Second")
+    with pytest.raises(ValueError, match="overwrite"):
+        bench.save_design("Second")
+    bench.save_design("Second", note="tilted", overwrite=True)
+    assert [(each.name, each.is_current) for each in bench.designs] == [
+        ("First", False),
+        ("Second", True),
+    ]
+    bench.choose_design("First")
+    assert bench.fields[0].angle_deg == 0.0
+    bench.edit_design("First", note="flat")
+    assert bench.designs[0].note == "flat"
+    page = bench.write_comparison(tmp_path / "compare.html")
+    assert "<h2>Second</h2>" in page.read_text(encoding="utf-8")
+    bench.remove_design("Second")
+    assert [each.name for each in bench.designs] == ["First"]
+
+    tools = DesignTools(OpticalModel())
+    tools.save_design("Only")
+    assert tools.get_design()["current_design"] == "Only"
+    readouts = tools.compare_designs()["designs"][0]["readouts"]
+    assert readouts["Elements"] == "ACT508-200-A" and "EFL" in readouts
+    json.dumps(tools.list_designs(), allow_nan=False)

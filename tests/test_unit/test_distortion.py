@@ -14,6 +14,7 @@ from raycrafter.api import Bench
 from raycrafter.core import OpticalModel
 from raycrafter.core.distortion import compute_distortion
 from raycrafter.core.examples import basic_microscope
+from raycrafter.core.fields import set_finite_object
 from raycrafter.core.optic_builder import build_optic_for_object, glass
 from raycrafter.core.placement import make_paraxial_lens
 from raycrafter.core.plot_geometry import distortion_title, grid_polylines
@@ -152,8 +153,8 @@ def test_blocked_points_are_left_out_and_said_to_be(microscope):
     assert distortion_title(result).endswith("(some points blocked)")
 
 
-def beams(state):
-    state.fields = [BeamField(angle_deg=2.0)]
+def beams_on_axis(state):
+    state.fields = [BeamField()]
 
 
 def on_axis_only(state):
@@ -171,7 +172,7 @@ def no_lens(state):
 @pytest.mark.parametrize(
     ("change", "reason"),
     [
-        (beams, "finite object"),
+        (beams_on_axis, "Tilt a beam off"),
         (on_axis_only, "off the axis"),
         (object_on_the_lens, "on the first lens"),
         (no_lens, "No lens"),
@@ -216,3 +217,68 @@ def test_scripts_and_agents_get_the_distortion(microscope):
     bench.set_finite_object(True)
     bench.set_field(0, height_y_mm=0.5)
     assert bench.distortion(grid_points=3).image_y.shape == (3, 3)
+
+
+# ----------------------------------------------------------------------- beams (angle fields)
+
+
+def scan_lens(focal_length_mm: float = 100.0, angle_deg: float = 20.0):
+    """A paraxial lens at its focus, with beams on the axis and at ``angle_deg``."""
+    model = OpticalModel(add_default_lens=False)
+    model.insert_element(model.make_paraxial_lens(focal_length_mm, 50.0, 50.0))
+    model.state.fields = [
+        BeamField(diameter_mm=5.0),
+        BeamField(diameter_mm=5.0, angle_deg=angle_deg),
+    ]
+    model.state.image_z = 50.0 + focal_length_mm
+    return model.state
+
+
+@pytest.mark.parametrize("reference", ["chief_ray", "centroid"])
+def test_a_paraxial_lens_follows_f_tan_and_so_is_pincushion_against_f_theta(reference):
+    result = compute_distortion(scan_lens(), reference)
+    assert result.is_angle_field and result.mapping == "f-tan"
+    assert result.magnification == pytest.approx(100.0, rel=1e-9)
+    assert result.angles_deg[[0, -1]].tolist() == [0.0, 20.0]
+    assert np.abs(result.f_tan_percent).max() < 1e-7
+    assert np.abs(result.grid_distortion_percent).max() < 1e-7
+    angles = np.radians(result.angles_deg[1:])
+    expected = 100.0 * (np.tan(angles) / angles - 1.0)
+    assert result.f_theta_percent[1:] == pytest.approx(expected, abs=1e-5)
+    assert result.heights.size == 0
+
+
+def test_the_f_theta_grid_compares_with_angles():
+    result = compute_distortion(scan_lens(), mapping="f-theta")
+    assert result.ideal_x == pytest.approx(100.0 * np.radians(result.object_x))
+    # The corner: slopes tan(a) in x and y, against a in each, a = 20 / sqrt(2) degrees.
+    corner = np.radians(20.0 / np.sqrt(2.0))
+    expected = 100.0 * (np.tan(corner) / corner - 1.0)
+    assert result.grid_distortion_percent[-1, -1] == pytest.approx(expected, abs=1e-5)
+    assert result.max_distortion_percent == pytest.approx(result.f_theta_percent[-1])
+    assert distortion_title(result).endswith("(f-θ)")
+
+
+def test_beams_that_pivot_on_a_plane_imaged_onto_the_image_have_no_scale(microscope):
+    # The microscope's beams pivot at the source plane, which it images onto the image plane.
+    set_finite_object(microscope, False)
+    assert "land on one point" in compute_distortion(microscope).unavailable_reason
+
+
+def test_a_blocked_beam_on_the_axis_leaves_nothing_to_measure_from():
+    model = OpticalModel(add_default_lens=False)
+    model.state = scan_lens()
+    model.insert_element(model.make_aperture(80.0, 0.0))
+    assert compute_distortion(model.state).unavailable_reason == "The beam on the axis is blocked"
+
+
+def test_agents_get_both_curves_for_beams():
+    model = OpticalModel(add_default_lens=False)
+    model.state = scan_lens()
+    result = DesignTools(model).get_distortion(mapping="f-theta")
+    assert result["mapping"] == "f-theta" and result["focal_length_mm"] == 100.0
+    largest = result["max_distortion_percent"]
+    assert result["f_theta_percent"][-1] == pytest.approx(largest, abs=1e-4)
+    assert result["field_angle_deg"][-1] == 20.0
+    with pytest.raises(ValueError, match="mapping"):
+        compute_distortion(model.state, mapping="f-sine")

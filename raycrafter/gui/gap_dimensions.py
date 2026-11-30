@@ -3,7 +3,9 @@
 Each air gap is drawn along the bottom of the view as a line with arrowheads between the two
 vertices it runs between, labelled with its length. Labels that would overlap are raised to
 another row. A label is coloured by whether the gap can be typed; a locked gap's label is
-also boxed. ``GapDimensions.update`` runs on every change, including each step of a drag, so
+also boxed. Where a plane is on a lens's focal point, or close to it, the label says so
+("= F", or on an orange ground "9.2 off F"; see ``core.focal_links``).
+``GapDimensions.update`` runs on every change, including each step of a drag, so
 all the lines are one plot item and a label's text is set only when it changes.
 """
 
@@ -18,8 +20,9 @@ from PyQt6.QtGui import QFocusEvent, QKeyEvent
 from PyQt6.QtWidgets import QAbstractSpinBox, QDoubleSpinBox, QWidget
 
 from raycrafter import palette
+from raycrafter.core.focal_links import GapNote
 from raycrafter.core.gaps import AirGap
-from raycrafter.gui.style import join_with_gaps, scaled_font
+from raycrafter.gui.style import colour_with_alpha, join_with_gaps, scaled_font
 
 BOTTOM_MARGIN_PX = 4  # from the bottom of the plot to the lowest dimension line
 ROW_HEIGHT_PX = 16  # between one row of dimensions and the next
@@ -74,10 +77,16 @@ class GapDimensions:
             curve.setZValue(-5)  # above the grid, behind the lenses and rays
             plot_item.addItem(curve, ignoreBounds=True)
 
-    def update(self, gaps: list[AirGap], label_style: Callable[[AirGap], str]) -> None:
+    def update(
+        self,
+        gaps: list[AirGap],
+        label_style: Callable[[AirGap], str],
+        notes: dict[int, GapNote],
+    ) -> None:
         """Draw these gaps at the current axis ranges.
 
-        ``label_style`` gives each gap's look: EDITABLE, FIXED or LOCKED.
+        ``label_style`` gives each gap's look: EDITABLE, FIXED or LOCKED. ``notes`` are what
+        to add about focal points, by the gap's index.
         """
         self.gaps = gaps
         while len(self.labels) < len(gaps):
@@ -92,7 +101,8 @@ class GapDimensions:
 
         lines_z, lines_y, extensions_z, extensions_y = [], [], [], []
         for gap, label in zip(gaps, self.labels):
-            self._set_label_text(label, gap_text(gap.width_mm), label_style(gap))
+            note = notes.get(gap.element_index)
+            self._set_label_text(label, gap.width_mm, label_style(gap), note)
 
             # The lowest row in which this label clears the one before it.
             middle_z = 0.5 * (gap.start_z + gap.end_z)
@@ -146,7 +156,7 @@ class GapDimensions:
         return self.labels[position].sceneBoundingRect().center()
 
     def _new_label(self) -> pg.TextItem:
-        label = pg.TextItem(anchor=(0.5, 1), fill=pg.mkBrush(255, 255, 255, 220))
+        label = pg.TextItem(anchor=(0.5, 1), fill=colour_with_alpha(palette.PAPER, 220))
         label.setFont(scaled_font(label.textItem.font(), LABEL_FONT_SCALE))
         label.textItem.document().setDocumentMargin(LABEL_MARGIN_PX)
         label.setZValue(LABEL_Z_VALUE)
@@ -155,15 +165,28 @@ class GapDimensions:
         return label
 
     @staticmethod
-    def _set_label_text(label: pg.TextItem, text: str, style: str) -> None:
-        if label.shown_as == (text, style):
+    def _set_label_text(
+        label: pg.TextItem, width_mm: float, style: str, note: GapNote | None
+    ) -> None:
+        text = gap_text(width_mm)
+        if note is not None:
+            text += f"  {note.text}"
+        warning = note is not None and note.is_warning
+        if label.shown_as == (text, style, warning):
+            label.setToolTip("" if note is None else note.explanation)
             return
         colour = LABEL_COLOURS[style]
-        label.setText(text, color=colour)
-        # pyqtgraph keeps the border pen in ``label.border`` and draws it in ``paint``.
+        # A warning is light text on a filled ground: a colour alone is easy to miss.
+        label.setText(text, color=palette.PAPER if warning else colour)
+        # pyqtgraph keeps the pen and brush in ``label.border`` and ``label.fill`` and draws
+        # them in ``paint``.
+        label.fill = pg.mkBrush(
+            palette.KEY_PLANE if warning else colour_with_alpha(palette.PAPER, 220)
+        )
         label.border = pg.mkPen(colour if style == LOCKED else None)
+        label.setToolTip("" if note is None else note.explanation)
         label.update()
-        label.shown_as = (text, style)
+        label.shown_as = (text, style, warning)
 
     @staticmethod
     def _set_curve(curve: pg.PlotCurveItem, segments_z: list, segments_y: list) -> None:

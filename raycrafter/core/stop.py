@@ -18,7 +18,8 @@ It has no Qt code.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+import copy
+from dataclasses import dataclass, replace
 
 from raycrafter.core.state import AnyElement, OpticalState, PlacedAperture
 
@@ -98,6 +99,24 @@ def set_fields_fill_stop(state: OpticalState, fill: bool) -> None:
     if fill and stop_index(state) is None:
         raise ValueError("Choose an aperture stop first: right-click a lens or aperture")
     state.fields_fill_stop = bool(fill)
+
+
+def with_stop_filled(state: OpticalState) -> OpticalState:
+    """A copy of the bench whose fields fill the stop: the one chosen, else the front of the
+    first lens, which limits the light with none chosen. The bench must have a lens.
+
+    For the analyses that need the whole of the aperture lit, whatever the fields describe
+    (the teaching overlays, relative illumination).
+    """
+    stopped = copy.deepcopy(replace(state, imported_from=None))
+    index = stop_index(stopped)
+    if index is None:
+        index = next(n for n, element in enumerate(stopped.elements) if element.surface_count)
+        if isinstance(stopped.elements[index], PlacedAperture):  # a set aperture is in front
+            index = stopped.elements.index(stopped.lenses[0])
+        set_stop(stopped, index)
+    stopped.fields_fill_stop = True
+    return stopped
 
 
 def filled_stop(state: OpticalState) -> FilledStop | None:

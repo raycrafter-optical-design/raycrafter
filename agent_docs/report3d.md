@@ -8,17 +8,35 @@ integration `test_report.py`; gui `test_report_3d`.
 
 ## Map
 - `c.plot_geometry`: geometry and label text used by both GUI and report (`axis_ranges`,
-  `lens_surface_arcs`, `aperture_blade_mm`, `detector_outline`, `stop_warnings`, `ray_polylines`, readout text
+  `lens_surface_arcs`, `aperture_blade_mm`, `detector_outline`, `footprint_view_half_width_mm`,
+  `back_aperture_view_half_width_mm`, `circle_outline`, `collimation_text`, `focal_length_text`, `overlay_plane_labels`, `length_line_heights_mm`,
+  `stop_warnings`, `ray_polylines`, readout text
   such as `f_number_text`). Change a drawing here once.
 - `c.scene`: bench -> 3D meshes and polylines (`build_scene`), JSON form `scene_to_dict`
   (`raycrafter-scene` v1; a `SceneObject` has a kind, e.g. `LENS`, `DETECTOR`). Drawn by
   `g.view_3d` (pyqtgraph.opengl; `LINE_WIDTH_PX` per kind) and `r.viewer_3d` (three.js).
 - `r.figures`: matplotlib figures (`draw_*`; `PLOT_KINDS` and `draw_named_plot`, used by
   scripts and agents).
+- `r.glass_figures` (`draw_transmission`, `draw_dispersion`), `r.glass_report` (`glass_chips`,
+  `glass_cards`: the tiles and the two cards with their tables, only with real glass).
+- `r.wavefront_figures`: `draw_psf`, `draw_wavefront_vs_field`.
+- `r.crossing_report`: the "Where the beams cross" card (`crossing_body`: findings in words, two
+  plots, tables) and the note at the top of the page that links to it (`top_note_html`).
+- `r.image_figures`: `draw_image_simulation` (source beside image; `PLOT_KINDS`
+  "image_simulation"; takes seconds, so it is not a report card).
+- `r.polychromatic_figures`: `draw_colour_spot`, `draw_colour_mtf`, `draw_focal_shift`,
+  `draw_colour_plot` (by `PLOT_KINDS` name); cards only for two or more wavelengths
+  (`colour_cards`).
 - `r.html_report`: one self-contained page (`build_report_html`, `build_report_from_data` from
   `state_to_dict` data). `r.explanations`: `EXPLANATIONS`, the "?" text per plot.
 - `r.live_report` (`LiveReport`: keeps one report current) -> `r.report_process` (builds reports
   in a separate Python process) and `r.live_server` (serves it on 127.0.0.1; page reloads).
+- `r.comparison`: page of named designs side by side (`build_comparison_html`; rows of plots
+  share limits, `share_axis_limits`; plots with nothing drawn are left out; a click enlarges,
+  `assets/compare.js`); built in the report worker (`comparison_request`). The lesson pictures
+  (lessons.md) reuse `share_axis_limits`, `figures` and `live_server.closed_by_browser`.
+- `r.page_server`: `PageServer`, one page on 127.0.0.1 with a token; reports when the browser
+  fetches and shows it (the comparison's progress in `g.design_bar`).
 - `r.viewer_3d`: embeds the scene + three.js in the page.
 
 ## Rules and pitfalls

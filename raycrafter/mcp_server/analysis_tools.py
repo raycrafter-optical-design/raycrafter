@@ -1,0 +1,189 @@
+"""The agent tools that give an analysis of the selected field as numbers: MTF, ray fan,
+through-focus, field curvature and distortion.
+
+``DesignTools`` (``raycrafter.mcp_server.tools``) inherits these. They are kept apart from
+that module to keep it a manageable size.
+"""
+
+from __future__ import annotations
+
+import numpy as np
+
+from raycrafter.core.model import OpticalModel
+
+MAX_CURVE_POINTS = 25  # curves sent to the agent are thinned to about this many points
+
+
+def json_number(value: float, digits: int = 4) -> float | None:
+    """A float rounded for sending, with NaN and infinity turned into None (not valid JSON)."""
+    value = float(value)
+    return round(value, digits) if np.isfinite(value) else None
+
+
+def _thinned(values: np.ndarray, indices: np.ndarray, digits: int = 5) -> list[float | None]:
+    """The chosen entries of an array, rounded and made JSON-safe."""
+    return [json_number(values[index], digits) for index in indices]
+
+
+def _thinning_indices(point_count: int) -> np.ndarray:
+    """Evenly spaced indices, at most MAX_CURVE_POINTS of them, always including the last."""
+    if point_count <= MAX_CURVE_POINTS:
+        return np.arange(point_count)
+    return np.unique(np.linspace(0, point_count - 1, MAX_CURVE_POINTS).round().astype(int))
+
+
+class AnalysisTools:
+    """The curves of the analyses, for ``DesignTools`` to inherit."""
+
+    model: OpticalModel
+
+    def get_mtf(self) -> dict:
+        """MTF of the selected field against spatial frequency, with the diffraction limit."""
+        result = self.model.compute_mtf()
+        indices = _thinning_indices(len(result.frequency))
+        return {
+            "field_index": self.model.state.selected_field_index,
+            "frequency_cycles_per_mm": _thinned(result.frequency, indices, 2),
+            "tangential": _thinned(result.tangential, indices),
+            "sagittal": _thinned(result.sagittal, indices),
+            "diffraction_limit": _thinned(result.diffraction_limit, indices),
+            "note": "Empty lists mean the beam is blocked, so no MTF can be computed.",
+        }
+
+    def get_ray_fan(self) -> dict:
+        """Transverse ray aberration (um) against pupil position, selected field."""
+        result = self.model.compute_ray_fan()
+        indices = _thinning_indices(len(result.pupil))
+        return {
+            "field_index": self.model.state.selected_field_index,
+            "pupil_position": _thinned(result.pupil, indices, 3),
+            "tangential_error_um": _thinned(result.tangential_error * 1000.0, indices, 3),
+            "sagittal_error_um": _thinned(result.sagittal_error * 1000.0, indices, 3),
+            "note": "null means the ray was blocked.",
+        }
+
+    def get_through_focus(self) -> dict:
+        """RMS spot radius (um) of the selected field against image plane offset (mm)."""
+        fast_trace = self.model.trace_fast()
+        result = self.model.compute_through_focus(fast_trace)
+        indices = _thinning_indices(len(result.offsets))
+        return {
+            "field_index": fast_trace.selected_field_index,
+            "offset_from_image_plane_mm": _thinned(result.offsets, indices, 3),
+            "rms_radius_um": _thinned(result.rms_current * 1000.0, indices, 3),
+            "best_offset_mm": json_number(result.best_offset),
+            "airy_radius_um": None
+            if result.airy_radius is None
+            else json_number(result.airy_radius * 1000.0),
+        }
+
+    def get_field_curvature(self) -> dict:
+        """Best-focus shift (mm, from the image plane) of both fans against field angle."""
+        result = self.model.compute_field_curvature()
+        indices = _thinning_indices(len(result.angles))
+        return {
+            "angle_deg": _thinned(result.angles, indices, 3),
+            "tangential_shift_mm": _thinned(result.tangential_shift, indices, 3),
+            "sagittal_shift_mm": _thinned(result.sagittal_shift, indices, 3),
+            "note": "null means too few rays got through to find a focus.",
+        }
+
+    def get_distortion(self, reference: str = "chief_ray", mapping: str = "f-tan") -> dict:
+        """Distortion (%) against object height, or for beams against field angle, and the
+        largest value over a grid.
+
+        reference is "chief_ray" or "centroid" (how each image point is located). Positive is
+        pincushion, negative barrel. Needs a field off the axis; the farthest object point or
+        most oblique beam sets the field of view. For beams the curve is given against f-tan
+        and f-theta, and mapping ("f-tan" or "f-theta") chooses the rule of the grid behind
+        max_distortion_percent.
+        """
+        result = self.model.compute_distortion(reference, mapping)
+        indices = _thinning_indices(len(result.curve_values))
+        if result.is_angle_field:
+            curve = {
+                "mapping": result.mapping,
+                "focal_length_mm": json_number(result.magnification),
+                "field_angle_deg": _thinned(result.angles_deg, indices),
+                "f_tan_percent": _thinned(result.f_tan_percent, indices),
+                "f_theta_percent": _thinned(result.f_theta_percent, indices),
+            }
+        else:
+            curve = {
+                "magnification": json_number(result.magnification),
+                "object_height_mm": _thinned(result.heights, indices),
+                "distortion_percent": _thinned(result.height_distortion_percent, indices),
+            }
+        return {
+            "field_index": self.model.state.selected_field_index,
+            "reference": result.reference,
+            "max_distortion_percent": json_number(result.max_distortion_percent),
+            **curve,
+            "blocked_grid_points": result.blocked_point_count,
+            "note": result.unavailable_reason or "null means the light of that point was blocked.",
+        }
+
+    def get_focal_rays(self) -> dict:
+        """The selected field near the image plane, at every wavelength of the design: each
+        wavelength's best focus (mm from the image plane, positive beyond it) and the heights
+        (um) its fan of rays spans there and at the image plane. get_plot("focal_rays") draws
+        them."""
+        result = self.model.compute_focal_rays()
+        start, end = result.z_range_mm
+        wavelengths = []
+        for rays in result.wavelengths:
+            spans = {}
+            for name, offset in (("image_plane", 0.0), ("best_focus", rays.best_focus_mm)):
+                share = (offset - start) / (end - start)
+                heights = rays.start_y_um + share * (rays.end_y_um - rays.start_y_um)
+                lit = np.isfinite(heights).all() and heights.size > 0
+                ends = (heights.min(), heights.max()) if lit else (np.nan, np.nan)
+                spans[f"fan_y_range_at_{name}_um"] = [json_number(value, 3) for value in ends]
+            wavelengths.append(
+                {
+                    "wavelength_nm": rays.wavelength_nm,
+                    "best_focus_mm": json_number(rays.best_focus_mm),
+                    **spans,
+                }
+            )
+        return {
+            "field_index": result.field_index,
+            "wavelengths": wavelengths,
+            "note": result.unavailable_reason or "null means there is no real focus.",
+        }
+
+    def get_teaching_overlays(self) -> dict:
+        """What the teaching overlays show for the selected field: the aperture stop and the
+        entrance and exit pupils (z and radius in mm; virtual if the light only seems to pass
+        there), the focal (F, F′), principal (P, P′) and nodal (N, N′) points, and the EFL,
+        front and back focal distances and working distance. Pupils and cardinal points are
+        paraxial. With no stop chosen the first lens stands in. get_plot("teaching") draws
+        them."""
+        result = self.model.compute_annotations()
+        return {
+            "field_index": result.field_index,
+            "stop_chosen": result.stop_chosen,
+            "planes": [
+                {
+                    "kind": plane.kind,
+                    "z_mm": json_number(plane.z_mm),
+                    "radius_mm": None if plane.radius_mm is None else json_number(plane.radius_mm),
+                    "virtual": plane.virtual,
+                }
+                for plane in result.planes
+            ],
+            "points": [
+                {"kind": point.kind, "label": point.label, "z_mm": json_number(point.z_mm)}
+                for point in result.points
+            ],
+            "lengths": [
+                {
+                    "kind": length.kind,
+                    "mm": json_number(length.end_z_mm - length.start_z_mm),
+                    "from_z_mm": json_number(length.start_z_mm),
+                    "to_z_mm": json_number(length.end_z_mm),
+                }
+                for length in result.lengths
+            ],
+            "notes": result.notes,
+        }

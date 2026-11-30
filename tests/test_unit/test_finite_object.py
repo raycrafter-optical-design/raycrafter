@@ -12,7 +12,7 @@ import numpy as np
 import pytest
 
 from raycrafter.api import Bench
-from raycrafter.core import OpticalModel, analysis
+from raycrafter.core import OpticalModel, analysis, focusing
 from raycrafter.core.examples import basic_microscope
 from raycrafter.core.fields import (
     DEFAULT_OBJECT_DISTANCE_MM,
@@ -69,7 +69,7 @@ def test_the_microscope_image_is_one_tube_focal_length_behind_the_tube_lens(micr
     for spot in fast_trace.spots:
         assert spot.rms_radius < 1e-9  # paraxial lenses image perfectly
     tube_lens_z = microscope.elements[1].z
-    assert analysis.find_best_focus_z(microscope) == pytest.approx(tube_lens_z + TUBE_F_MM)
+    assert focusing.focus_z(microscope) == pytest.approx(tube_lens_z + TUBE_F_MM)
 
 
 def test_an_object_point_off_both_axes_images_in_both(microscope):

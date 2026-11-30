@@ -24,7 +24,7 @@ from dataclasses import dataclass, fields, replace
 import numpy as np
 
 from raycrafter.core import gaps, moving
-from raycrafter.core.optic_builder import build_optic
+from raycrafter.core.optic_builder import build_optic, is_afocal
 from raycrafter.core.ray_launch import launch_rays, pupil_points, trace_rays
 from raycrafter.core.replacement import lenses_alone
 from raycrafter.core.state import AnyElement, OpticalState, PlacedLens
@@ -132,6 +132,8 @@ def focal_planes(state: OpticalState, indices: tuple[int, ...]) -> list[KeyPlane
             # rear one relative to the image surface.
             front_z = first.z + float(np.squeeze(paraxial.F1()))
             rear_z = alone.image_z + float(np.squeeze(paraxial.F2()))
+            if is_afocal(float(np.squeeze(paraxial.f2()))):
+                return []
     if len(indices) == 1:
         owner = first.name
     else:

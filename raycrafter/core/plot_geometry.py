@@ -9,8 +9,15 @@ from __future__ import annotations
 
 import numpy as np
 
+from raycrafter import palette
 from raycrafter.core.analysis import FNumberResult, RayPaths, SpotResult, airy_radius
+from raycrafter.core.collimation import CollimationResult
 from raycrafter.core.distortion import DistortionResult
+from raycrafter.core.field_sweep import BackApertureResult, FootprintResult
+from raycrafter.core.fields import chief_ray_angle_deg, field_height_mm
+from raycrafter.core.focal_rays import WavelengthRays
+from raycrafter.core.overlays import Annotations
+from raycrafter.core.polychromatic import FocalShiftResult, PolychromaticSpotResult
 from raycrafter.core.prescription import surface_sag
 from raycrafter.core.state import (
     AXIS_START_Z,
@@ -22,6 +29,8 @@ from raycrafter.core.state import (
     PlacedAperture,
     PlacedLens,
 )
+from raycrafter.core.vignetting import VignettingResult
+from raycrafter.core.wavefront import PsfResult
 
 DEFAULT_AXIS_Z_RANGE = (AXIS_START_Z, 450.0)  # mm of optical axis shown for a design that fits
 DEFAULT_AXIS_Y_RANGE = (-32.0, 32.0)  # mm either side of the axis shown for a design that fits
@@ -31,9 +40,11 @@ AXIS_Y_ROOM_FRACTION = 0.15  # space above the tallest lens, as a fraction of it
 APERTURE_MIN_BLADE_MM = 5.0  # an aperture's blades are drawn at least this long
 APERTURE_BLADE_FRACTION = 0.25  # ... or this fraction of the opening's radius
 MIN_SPOT_HALF_WIDTH_UM = 5.0  # the spot plot never zooms in beyond +/-5 um
+PSF_LOG_DECADES = 4.0  # how far below its peak the logarithmic PSF picture reaches
 # The distortion curve never zooms in beyond this, so a perfect system shows a line on zero
 # rather than numerical noise.
 MIN_DISTORTION_LIMIT_PERCENT = 0.1
+MAPPING_NAMES = {"f-tan": "f-tan θ", "f-theta": "f-θ"}  # the ideal rules for beams
 
 DETECTOR_VIEW_MARGIN = 1.15  # a detector plot reaches this far beyond what it must hold
 MAX_DETECTOR_VIEW_FACTOR = 3.0  # but no further than this many detector sizes
@@ -71,6 +82,46 @@ def axis_ranges(state: OpticalState) -> tuple[tuple[float, float], tuple[float, 
         DEFAULT_AXIS_Y_RANGE[1], tallest_semi_aperture * (1.0 + AXIS_Y_ROOM_FRACTION)
     )
     return (DEFAULT_AXIS_Z_RANGE[0], z_max), (-y_half_height, y_half_height)
+
+
+def length_line_heights_mm(y_range: tuple[float, float], count: int) -> list[float]:
+    """Heights (mm) for ``count`` dimension lines of the teaching overlays, stacked upwards
+    from near the bottom of the side view, clear of its row of gap labels."""
+    span = y_range[1] - y_range[0]
+    return [y_range[0] + (0.14 + 0.075 * number) * span for number in range(count)]
+
+
+COINCIDENT_PLANES_MM = 0.01  # planes this close are named together
+
+
+def overlay_plane_labels(annotations: Annotations) -> dict[str, str]:
+    """What each of the stop and pupils is called on the diagram, by kind; "" for one named
+    with another.
+
+    A pupil at the stop (as when nothing stands in front of or behind it) is named with it,
+    e.g. "stop · entrance pupil", so that the labels do not print over each other. A stop
+    standing in for none chosen is "stop (first lens)". The diagram's own "stop" tag names a
+    chosen stop, so it gets no label of its own unless a pupil shares it.
+    """
+    planes = {plane.kind: plane for plane in annotations.planes if plane.radius_mm is not None}
+    stop = planes.get("stop")
+    stop_name = "stop" if annotations.stop_chosen else "stop (first lens)"
+    labels = {kind: plane.label for kind, plane in planes.items()}
+    names_at_stop = [stop_name]
+    for kind in ("entrance_pupil", "exit_pupil"):
+        pupil = planes.get(kind)
+        if stop is not None and pupil is not None:
+            if abs(pupil.z_mm - stop.z_mm) < COINCIDENT_PLANES_MM:
+                names_at_stop.append(pupil.label)
+                labels[kind] = ""
+    alone = annotations.stop_chosen and len(names_at_stop) == 1
+    labels["stop"] = "" if alone else " · ".join(names_at_stop)
+    return labels
+
+
+def principal_plane_half_height_mm(state: OpticalState) -> float:
+    """How far from the axis (mm) a principal plane is drawn: as tall as the tallest lens."""
+    return max((lens.semi_aperture for lens in state.lenses), default=10.0)
 
 
 def lens_surface_arcs(lens: PlacedLens, point_count: int = 60) -> tuple[np.ndarray, list]:
@@ -217,6 +268,108 @@ def stop_warnings(state: OpticalState, stop_values: list, clipped_by: int | None
     return warnings
 
 
+def collimation_text(result: CollimationResult) -> str:
+    """The output for display, e.g. "collimated: 12 µrad RMS (diffraction 135), Ø5.00 mm
+    (0.50x), angle -2.00x", or why there is none."""
+    if result.unavailable_reason:
+        return result.unavailable_reason
+    state = "collimated" if result.is_collimated else "not collimated"
+    text = (
+        f"{state}: {result.divergence_urad:.0f} µrad RMS "
+        f"(diffraction {result.diffraction_angle_urad:.0f}), "
+        f"Ø{result.output_diameter_mm:.2f} mm"
+    )
+    if np.isfinite(result.diameter_ratio):
+        text += f" ({result.diameter_ratio:.2f}x)"
+    if np.isfinite(result.angular_magnification):
+        text += f", angle {result.angular_magnification:.2f}x"
+    return text
+
+
+def collimation_status_texts(result: CollimationResult) -> list[str]:
+    """The status bar's readouts of a collimated output, short enough to stand in place of
+    the image-plane ones: e.g. "Collimated: 36 µrad (limit 43)", "Ø15.9 mm (3.97x)" and
+    "angle -0.25x". The limit is the diffraction angle."""
+    texts = [
+        f"Collimated: {result.divergence_urad:.0f} µrad (limit {result.diffraction_angle_urad:.0f})"
+    ]
+    diameter = f"Ø{result.output_diameter_mm:.1f} mm"
+    if np.isfinite(result.diameter_ratio):
+        diameter += f" ({result.diameter_ratio:.2f}x)"
+    texts.append(diameter)
+    if np.isfinite(result.angular_magnification):
+        texts.append(f"angle {result.angular_magnification:.2f}x")
+    return texts
+
+
+def footprint_view_half_width_mm(result: FootprintResult, detector: Detector | None) -> float:
+    """How far (mm) a plot of the footprint reaches from the axis, in x and y: far enough for
+    all the light, and for the detector if there is one."""
+    spots = [*result.field_spots, *result.scan_spots]
+    reach = largest_magnitude(
+        *[spot.position_x for spot in spots],
+        *[spot.position_y for spot in spots],
+        result.grid_chief_ray_points,
+    )
+    if detector is not None:
+        reach = max(reach, detector.half_width_mm, detector.half_height_mm)
+    return DETECTOR_VIEW_MARGIN * (reach or 1.0)  # no light and no detector: any range will do
+
+
+def field_of_view_text(result: FootprintResult) -> str:
+    """The field of view for display, e.g. "x 3.492, y 3.492 mm over ±2 deg", or why there
+    is none. A direction whose chief ray is blocked at an end says "blocked"."""
+    if result.unavailable_reason:
+        return result.unavailable_reason
+    angles = f"±{result.max_angle_deg:.4g} deg"
+    sizes = [result.field_of_view_x_mm, result.field_of_view_y_mm]
+    if not np.isfinite(sizes).any():
+        return f"chief ray blocked within {angles}"
+    x, y = (f"{size:.4g}" if np.isfinite(size) else "blocked" for size in sizes)
+    return f"x {x}, y {y} mm over {angles}"
+
+
+def back_aperture_text(result: BackApertureResult, with_name: bool = True) -> str:
+    """The plane looked at and how far the beam moves on it, e.g. "Paraxial f=+16 mm: beam
+    centre moves up to 0.12 mm over ±5 deg", or why there is nothing to say."""
+    if result.unavailable_reason:
+        return result.unavailable_reason
+    name = f"{result.element_name}: " if with_name else ""
+    angles = f"±{result.angles_deg[-1]:.4g} deg"
+    if not np.isfinite(result.max_walk_mm):
+        return f"{name}the beam is lost within {angles}"
+    walk = round(result.max_walk_mm, 3) + 0.0
+    return f"{name}beam centre moves up to {walk:g} mm over {angles}"
+
+
+def back_aperture_view_half_width_mm(result: BackApertureResult) -> float:
+    """How far (mm) a plot of the back aperture reaches from the axis: far enough for the
+    fields' footprints and the aperture's outline."""
+    footprints = result.field_footprints
+    reach = largest_magnitude(
+        *[each.x for each in footprints],
+        *[each.y for each in footprints],
+        *[each.rim_x for each in footprints],
+        *[each.rim_y for each in footprints],
+        floor=result.radius_mm or 0.0,
+    )
+    return DETECTOR_VIEW_MARGIN * (reach or 1.0)
+
+
+def circle_outline(radius_mm: float, points: int = 120) -> tuple[np.ndarray, np.ndarray]:
+    """The (x, y) of a closed circle about the axis."""
+    angle = np.linspace(0.0, 2.0 * np.pi, points)
+    return radius_mm * np.cos(angle), radius_mm * np.sin(angle)
+
+
+def unaimable_sweep_text(angles_deg: list[float]) -> str:
+    """The warning for the angles of a sweep that could not fill the stop ("" if none)."""
+    if not angles_deg:
+        return ""
+    angles = ", ".join(f"{angle:+.4g}" for angle in angles_deg)
+    return f"Cannot fill the stop at {angles} deg: launched as typed there"
+
+
 def source_caption(state: OpticalState) -> str:
     """The side view's caption for the source plane: "object" for a finite object, else "source"."""
     return "object" if state.has_finite_object else "source"
@@ -259,6 +412,13 @@ def rms_radius_text(spot: SpotResult, micrometre_symbol: str = "um") -> str:
     if not spot.has_light:
         return "no light"
     return f"{spot.rms_radius * 1000:.2f} {micrometre_symbol}"
+
+
+def focal_length_text(focal_length_mm: float, decimals: int = 1) -> str:
+    """A focal length for display, e.g. "50.0 mm"; "∞" for an afocal system."""
+    if np.isinf(focal_length_mm):
+        return "∞"
+    return f"{focal_length_mm:.{decimals}f} mm"
 
 
 def f_number_text(result: FNumberResult) -> str:
@@ -307,17 +467,66 @@ def distortion_title(result: DistortionResult) -> str:
         return "No image: light blocked"
     # "+ 0.0" turns a rounded -0.000 into 0.000.
     title = f"Max distortion {round(largest, 3) + 0.0:+.3f}%"
+    if result.is_angle_field:
+        title += f" ({MAPPING_NAMES[result.mapping]})"
     if result.blocked_point_count:
         title += " (some points blocked)"
     return title
 
 
-def distortion_limit_percent(result: DistortionResult) -> float:
-    """Half-width (%) of the zero-centred plot of distortion against object height."""
-    largest = largest_magnitude(
-        result.height_distortion_percent, floor=MIN_DISTORTION_LIMIT_PERCENT
+def focus_entry_labels(state: OpticalState, groups: list[tuple[int, ...]]) -> list[str]:
+    """A label for each of ``focal_rays.focus_groups``: where its fields are, e.g.
+    "+2.0 deg", and where entries share that, what tells them apart."""
+    lights = [state.fields[group[0]] for group in groups]
+    labels = [field_position_text(light) for light in lights]
+    details = (
+        ("diameter_mm", "Ø{:g} mm"),
+        ("vergence_dioptres", "{:+g} D"),
+        ("offset_mm", "offset {:+g} mm"),
+        ("numerical_aperture", "NA {:g}"),
     )
-    return largest * 1.1
+    for position in set(labels):
+        alike = [number for number, label in enumerate(labels) if label == position]
+        if len(alike) < 2:
+            continue
+        for name, pattern in details:
+            values = [getattr(lights[number], name, None) for number in alike]
+            if len(set(values)) > 1:
+                for number, value in zip(alike, values):
+                    labels[number] += f", {pattern.format(value)}"
+    # Whatever still reads alike (angles that round to the same) is told apart by number.
+    return [
+        f"{label} (field {group[0]})" if labels.count(label) > 1 else label
+        for label, group in zip(labels, groups)
+    ]
+
+
+def ray_line_segments(
+    z_range_mm: tuple[float, float], rays: WavelengthRays
+) -> tuple[np.ndarray, np.ndarray]:
+    """The z and y of one wavelength's fan through focus as one line, broken by NaN between
+    the rays."""
+    count = rays.start_y_um.size
+    gaps = np.full(count, np.nan)
+    z = np.column_stack(
+        [np.full(count, z_range_mm[0]), np.full(count, z_range_mm[1]), gaps]
+    ).ravel()
+    y = np.column_stack([rays.start_y_um, rays.end_y_um, gaps]).ravel()
+    return z, y
+
+
+def distortion_limit_percent(result: DistortionResult) -> float:
+    """Half-width (%) of the zero-centred plot of distortion against height or angle."""
+    curves = [result.height_distortion_percent, result.f_tan_percent, result.f_theta_percent]
+    return largest_magnitude(*curves, floor=MIN_DISTORTION_LIMIT_PERCENT) * 1.1
+
+
+def distortion_current_value(state: OpticalState) -> float:
+    """Where the selected field is on the distortion curve: an object point's height (mm),
+    or the size of a beam's angle (degrees)."""
+    if state.has_finite_object:
+        return field_height_mm(state.selected_field)
+    return abs(chief_ray_angle_deg(state, state.selected_field))
 
 
 def ray_fan_limit_um(largest_error_mm: float) -> float:
@@ -327,3 +536,107 @@ def ray_fan_limit_um(largest_error_mm: float) -> float:
     a zoomed-in plot of numerical noise.
     """
     return max(largest_error_mm * 1000.0 * 1.15, 1.0)
+
+
+def percent_text(fraction: float) -> str:
+    """A share of the light as readouts show it, e.g. "84.1%"; "-" if there is none."""
+    return "-" if not np.isfinite(fraction) else f"{100.0 * fraction:.1f}%"
+
+
+def gdd_text(gdd_fs2: float) -> str:
+    """A group delay dispersion as readouts show it, e.g. "3,350 fs²"; "-" if there is none."""
+    return "-" if not np.isfinite(gdd_fs2) else f"{gdd_fs2:,.0f} fs²"
+
+
+def vignetting_curves(result: VignettingResult) -> list[tuple[str, np.ndarray, str, bool]]:
+    """The curves of the vignetting plot, against ``result.angles_deg``: (name, values in
+    percent, colour, dashed). The share transmitted, the relative illumination if there is
+    one, then the share lost at each thing that stops light."""
+    curves = [("transmitted", 100.0 * result.transmitted, palette.TRANSMITTED, False)]
+    if np.isfinite(result.relative_illumination).any():
+        curves.append(
+            (
+                "relative illumination",
+                100.0 * result.relative_illumination,
+                palette.ILLUMINATION,
+                True,
+            )
+        )
+    for number, blocker in enumerate(result.blockers):
+        colour = palette.LOSS_COLOURS[number % len(palette.LOSS_COLOURS)]
+        curves.append((f"lost: {blocker.name}", 100.0 * blocker.fraction, colour, False))
+    return curves
+
+
+def vignetting_text(result: VignettingResult) -> str:
+    """What happens at the largest angle, in a line: e.g. "At 10 deg: 41% transmitted,
+    59% lost at LA1708 (element 1)"."""
+    if result.unavailable_reason:
+        return result.unavailable_reason
+    parts = [f"{percent_text(result.transmitted[-1])} transmitted"]
+    parts += [f"{percent_text(share)} lost at {name}" for name, share in result.blocked_at(-1)]
+    illumination = result.relative_illumination[-1]
+    if np.isfinite(illumination):
+        parts.append(f"relative illumination {percent_text(illumination)}")
+    return f"At {result.angles_deg[-1]:.4g} deg: " + ", ".join(parts)
+
+
+def vignetting_notes(result: VignettingResult) -> list[str]:
+    """What the vignetting plot's numbers assume or lack."""
+    notes = []
+    if np.isfinite(result.relative_illumination).any():
+        stop = f"{result.stop_name} as the stop"
+        if not result.stop_chosen:
+            stop += " (no stop is chosen, so the first lens stands in)"
+        notes.append(f"Relative illumination: an evenly bright scene, with {stop}")
+    if result.illumination_note:
+        notes.append(result.illumination_note)
+    warning = unaimable_sweep_text(result.unaimable_angles_deg)
+    if warning:
+        notes.append(warning)
+    return notes
+
+
+def strehl_text(strehl: float) -> str:
+    """A Strehl ratio as readouts show it; "-" where there is none."""
+    return f"{strehl:.3f}" if np.isfinite(strehl) else "-"
+
+
+def psf_text(result: PsfResult) -> str:
+    """The PSF's numbers in a line, e.g. "Strehl 0.912   RMS wavefront 0.048 waves"."""
+    if result.unavailable_reason:
+        return result.unavailable_reason
+    return (
+        f"Strehl {strehl_text(result.strehl)}   RMS wavefront "
+        f"{result.rms_wavefront_waves:.3f} waves   Airy radius {result.airy_radius_um:.2f} um"
+    )
+
+
+def colour_spot_text(result: PolychromaticSpotResult) -> str:
+    """The combined spot's numbers in a line, e.g. "Combined RMS radius 2.90 um, lateral
+    colour 0.64 um"."""
+    if result.unavailable_reason:
+        return result.unavailable_reason
+    text = f"Combined RMS radius {result.rms_radius_um:.2f} um"
+    if len(result.wavelengths) > 1:
+        text += f", lateral colour {result.lateral_colour_um:.2f} um"
+    return text
+
+
+def focal_shift_text(result: FocalShiftResult) -> str:
+    """How far apart the design's wavelengths focus, e.g. "Foci 0.105 mm apart"."""
+    if result.unavailable_reason:
+        return result.unavailable_reason
+    if not np.isfinite(result.spread_mm):
+        return "Focus shift against wavelength"
+    return f"Foci {result.spread_mm:.3f} mm apart"
+
+
+def psf_levels(intensity: np.ndarray, logarithmic: bool) -> tuple[np.ndarray, float, float]:
+    """The PSF as it is shown: the values, and those drawn darkest and brightest. Linear, from
+    0 to the brightest point; or the base-10 logarithm relative to it, over PSF_LOG_DECADES."""
+    peak = float(intensity.max(initial=0.0)) or 1.0
+    if not logarithmic:
+        return intensity, 0.0, peak
+    floor = 10.0**-PSF_LOG_DECADES
+    return np.log10(np.maximum(intensity / peak, floor)), -PSF_LOG_DECADES, 0.0

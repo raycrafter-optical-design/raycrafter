@@ -2,8 +2,11 @@
 
 The report has the ray diagram across the top, a 3D view of the design that can be turned
 round (``raycrafter.report.viewer_3d``), and the analysis plots below them (spot diagram,
-through-focus, MTF, ray fan, field curvature and, for a finite object, two of distortion),
-with a row of summary tiles. Every plot has a "?" button that opens a note explaining how to
+through-focus, MTF, ray fan, field curvature, footprint, RMS spot radius, vignetting and
+Strehl ratio against field angle, the point spread function
+and, with a field off the axis, two of distortion; with real glass, transmission and pulse
+dispersion; with several wavelengths, the spot, MTF and focus shift of them all), with a row
+of summary tiles. Every plot has a "?" button that opens a note explaining how to
 read it. Plots are inline SVG and the style sheet and scripts (in ``assets``) are copied into
 the page, so the result is a single HTML file that can be shared, and needs no other files or
 internet connection. The app shows it as a page that updates itself (``raycrafter.report.live_report``).
@@ -20,20 +23,35 @@ from __future__ import annotations
 import html
 from datetime import datetime
 
+from matplotlib.figure import Figure
+
 from raycrafter.core.analysis import StopSetValues, airy_radius
+from raycrafter.core.back_aperture import back_aperture_index
+from raycrafter.core.beam_crossing import BeamCrossingResult
 from raycrafter.core.field_colours import field_colours
-from raycrafter.core.fields import chief_ray_angle_deg, field_height_mm
+from raycrafter.core.fields import chief_ray_angle_deg
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.plot_geometry import (
+    back_aperture_text,
+    collimation_text,
+    colour_spot_text,
     detector_fraction_text,
+    distortion_current_value,
     distortion_title,
     f_number_text,
     field_name,
+    field_of_view_text,
     field_position_text,
+    focal_length_text,
+    focal_shift_text,
     image_point_text,
     magnification_text,
+    psf_text,
     rms_radius_text,
     stop_warnings,
+    unaimable_sweep_text,
+    vignetting_notes,
+    vignetting_text,
 )
 from raycrafter.core.state import (
     AnyElement,
@@ -44,8 +62,20 @@ from raycrafter.core.state import (
 )
 from raycrafter.core.stop import stop_index
 from raycrafter.report import figures, viewer_3d
-from raycrafter.report.explanations import EXPLANATIONS
+from raycrafter.report.crossing_report import crossing_body, top_note_html
+from raycrafter.report.explanations import (
+    EXPLANATIONS,
+    TEACHING_EXPLANATION_OF,
+    TEACHING_EXPLANATIONS,
+)
+from raycrafter.report.glass_report import glass_cards, glass_chips
+from raycrafter.report.polychromatic_figures import (
+    draw_colour_mtf,
+    draw_colour_spot,
+    draw_focal_shift,
+)
 from raycrafter.report.viewer_3d import json_for_script, read_asset
+from raycrafter.report.wavefront_figures import draw_psf, draw_wavefront_vs_field
 
 
 def card_html(
@@ -65,6 +95,78 @@ def card_html(
         f'<p class="sub">{subtitle_html}</p></div>'
         f"{help_button}</div>{body}</section>"
     )
+
+
+def wavefront_cards(model: OpticalModel) -> list[str]:
+    """The cards of the point spread function and of the Strehl ratio across the field."""
+    psf = model.compute_psf()
+    sweep = model.compute_wavefront_vs_field()
+    return [
+        card_html(
+            "psf",
+            "Point spread function",
+            html.escape(psf_text(psf)).replace("   ", " &middot; "),
+            figures.figure_to_inline_svg(draw_psf(psf)) + figures.notes_html(psf.notes),
+            "span-3",
+        ),
+        card_html(
+            "wavefront_vs_field",
+            "Strehl ratio and wavefront error against field angle",
+            html.escape(sweep.unavailable_reason or f"Field {sweep.field_index} swung"),
+            figures.figure_to_inline_svg(draw_wavefront_vs_field(sweep))
+            + figures.notes_html(sweep.notes),
+            "span-3",
+        ),
+    ]
+
+
+def colour_cards(model: OpticalModel) -> list[str]:
+    """The cards of the analyses at all wavelengths together; none for a design with only one
+    wavelength, which has no colour to show."""
+    if len({light.wavelength_nm for light in model.state.fields}) < 2:
+        return []
+    spot = model.compute_polychromatic_spot()
+    mtf = model.compute_polychromatic_mtf()
+    shift = model.compute_focal_shift()
+    mtf_subtitle = f"Field {mtf.field_index} at every wavelength"
+    return [
+        _colour_card(
+            "colour_spot",
+            "Spot at all wavelengths",
+            colour_spot_text(spot),
+            draw_colour_spot(spot),
+            spot.notes,
+        ),
+        _colour_card(
+            "colour_mtf", "Polychromatic MTF", mtf_subtitle, draw_colour_mtf(mtf), mtf.notes
+        ),
+        _colour_card(
+            "focal_shift",
+            "Focus shift with wavelength",
+            focal_shift_text(shift),
+            draw_focal_shift(shift),
+            shift.notes,
+        ),
+    ]
+
+
+def _colour_card(key: str, title: str, subtitle: str, figure: Figure, notes: list[str]) -> str:
+    """One of the three cards of ``colour_cards``, a third of the page wide."""
+    body = figures.figure_to_inline_svg(figure) + figures.notes_html(notes)
+    return card_html(key, title, html.escape(subtitle), body, "span-2")
+
+
+def crossing_card(result: BeamCrossingResult) -> str:
+    """The card on where scanned beams cross."""
+    subtitle = (
+        f"{field_name(result.field_index)}'s beam scanned from 0 to "
+        f"{result.angles_deg[-1]:g}&deg;. Each line follows the centre of the beam at one angle."
+    )
+    card = card_html(
+        "beam_crossing", "Where the beams cross", subtitle, crossing_body(result), "span-6"
+    )
+    # The note at the top of the page links to this id.
+    return card.replace("<section ", '<section id="beam-crossing" ', 1)
 
 
 def chip_html(label: str, value: str) -> str:
@@ -87,6 +189,7 @@ def element_html(element: AnyElement) -> str:
     flipped = isinstance(element, PlacedLens) and element.flipped
     notes = " (flipped)" if flipped else ""
     notes += " (stop)" if element.is_stop else ""
+    notes += " (back aperture)" if element.is_back_aperture else ""
     return html.escape(element.name) + notes
 
 
@@ -120,6 +223,27 @@ def field_html(
         if offset_mm != 0.0:
             text += f", offset {offset_mm:+g} mm"
     return f'<span style="color:{colour}">{html.escape(text)}</span>'
+
+
+def tutorial_card(state, fast_trace, annotations) -> str:
+    """The "Tutorial" card: the ray diagram with the teaching overlays, and a "?" for each
+    thing they show. Hidden until the page's Tutorial switch is on (``report.js``)."""
+    kinds = [item.kind for item in (*annotations.rays, *annotations.planes)]
+    kinds += [item.kind for item in (*annotations.points, *annotations.lengths)]
+    keys = list(dict.fromkeys(TEACHING_EXPLANATION_OF.get(kind, kind) for kind in kinds))
+    buttons = "".join(
+        f'<button class="help teach" data-key="teach_{key}">'
+        f"{html.escape(TEACHING_EXPLANATIONS[key][0])}</button>"
+        for key in keys
+    )
+    notes = " &middot; ".join(html.escape(note) for note in annotations.notes)
+    subtitle = f"{field_name(annotations.field_index)}. Click a name to see what it means."
+    if notes:
+        subtitle += f" <b>{notes}</b>"
+    figure = figures.draw_ray_diagram(state, fast_trace, annotations)
+    body = figures.figure_to_inline_svg(figure) + f'<div class="teach-items">{buttons}</div>'
+    card = card_html("tutorial", "Tutorial", subtitle, body, "span-6 tutorial", with_help=False)
+    return card
 
 
 def message_html(message: str) -> str:
@@ -173,6 +297,8 @@ def build_report_html(model: OpticalModel) -> str:
     ray_fan = model.compute_ray_fan()
     curvature = model.compute_field_curvature()
     distortion = model.compute_distortion()
+    footprint = model.compute_footprint()
+    rms_vs_field = model.compute_rms_vs_field()
 
     spot = fast_trace.spot
     summary = fast_trace.summary
@@ -186,8 +312,8 @@ def build_report_html(model: OpticalModel) -> str:
     ]
     if summary is not None:
         chips += [
-            chip_html("EFL", f"{summary.effective_focal_length:.1f} mm"),
-            chip_html("BFL", f"{summary.back_focal_length:.1f} mm"),
+            chip_html("EFL", focal_length_text(summary.effective_focal_length)),
+            chip_html("BFL", focal_length_text(summary.back_focal_length)),
         ]
         if summary.magnification is not None:
             chips.append(chip_html("Magnification", magnification_text(summary.magnification)))
@@ -204,12 +330,24 @@ def build_report_html(model: OpticalModel) -> str:
         filled = "filled by the fields" if state.fields_fill_stop else "not filled"
         name = html.escape(state.elements[stop].name)
         chips.append(chip_html("Aperture stop", f"{name}, {filled}"))
+    collimation = model.compute_collimation()
+    if collimation.is_collimated:
+        chips.append(chip_html("Output", html.escape(collimation_text(collimation))))
+    # With every field on the axis the range swept is only a default, so no tile then.
+    off_axis = any(chief_ray_angle_deg(state, light) != 0.0 for light in state.fields)
+    if off_axis and not footprint.unavailable_reason:
+        chips.append(chip_html("Field of view", html.escape(field_of_view_text(footprint))))
     detector_light = None if state.detector is None else model.compute_detector()
     if detector_light is not None:
         selected_fraction = detector_light[state.selected_field_index].fraction
         chips.append(
             chip_html("On detector", html.escape(detector_fraction_text(selected_fraction)))
         )
+
+    chips += [
+        chip_html(label, value)
+        for label, value in glass_chips(model.compute_transmission(), model.compute_dispersion())
+    ]
 
     element_names = ", ".join(element_html(element) for element in state.elements)
     colours = field_colours(state)
@@ -237,7 +375,9 @@ def build_report_html(model: OpticalModel) -> str:
     # "+ 0.0" turns a rounded -0.000 into 0.000.
     best_focus_text = f"{round(through_focus.best_offset, 3) + 0.0:+.3f}"
     angle_text = f"{field_name(state.selected_field_index)}, at {field_position_text(selected)}"
+    tutorial = tutorial_card(state, fast_trace, model.compute_annotations())
     cards = [
+        tutorial,
         card_html(
             "rays",
             "Ray diagram",
@@ -289,13 +429,109 @@ def build_report_html(model: OpticalModel) -> str:
         ),
     ]
 
-    # Only a finite object with a field of view has a grid to distort.
+    crossing = model.compute_beam_crossing()
+    crossing_note = ""
+    if not crossing.unavailable_reason:
+        # High up: what it shows is easy to miss in the ray diagram.
+        cards.insert(2, crossing_card(crossing))  # after the tutorial and ray diagram cards
+        crossing_note = top_note_html(crossing)
+
+    swung_name = field_name(footprint.field_index)
+    chief_points = [
+        f'<span style="color:{colours[index]}">{field_name(index)}: '
+        f"{html.escape(image_point_text(*point))}</span>"
+        for index, point in enumerate(footprint.field_chief_ray_points)
+    ]
+    footprint_notes = [
+        html.escape(f"Field of view: {field_of_view_text(footprint)} ({swung_name} swung)"),
+        *chief_points,
+    ]
+    rms_notes = [html.escape(f"{swung_name} swung, on the image plane")]
+    if rms_vs_field.vignetted.any():
+        rms_notes.append("hollow markers: some light is cut off")
+    for notes, result in ((footprint_notes, footprint), (rms_notes, rms_vs_field)):
+        warning = unaimable_sweep_text(result.unaimable_angles_deg)
+        if warning:
+            notes.append(f"<b>{html.escape(warning)}</b>")
+    cards += [
+        card_html(
+            "footprint",
+            "Footprint",
+            " &middot; ".join(footprint_notes),
+            figures.figure_to_inline_svg(figures.draw_footprint(state, footprint)),
+            "span-3",
+        ),
+        card_html(
+            "rms_vs_field",
+            "RMS spot radius against field angle",
+            " &middot; ".join(rms_notes),
+            figures.figure_to_inline_svg(figures.draw_rms_vs_field(rms_vs_field)),
+            "span-3",
+        ),
+    ]
+
+    cards += wavefront_cards(model)
+    cards += colour_cards(model)
+
+    vignetting = model.compute_vignetting()
+    cards.append(
+        card_html(
+            "vignetting",
+            "Vignetting and relative illumination",
+            html.escape(vignetting_text(vignetting)),
+            figures.figure_to_inline_svg(figures.draw_vignetting(vignetting))
+            + figures.notes_html(vignetting_notes(vignetting)),
+            "span-6",
+        )
+    )
+
+    cards.append(
+        card_html(
+            "focal_rays",
+            "Rays at focus",
+            "The selected field near the image plane, at every wavelength of the design",
+            figures.figure_to_inline_svg(figures.draw_selected_focal_rays(state)),
+            "span-6",
+        )
+    )
+
+    if back_aperture_index(state) is not None:
+        back_aperture = model.compute_back_aperture()
+        inside = " &middot; ".join(
+            f'<span style="color:{colours[index]}">{field_name(index)}: '
+            f"{html.escape(detector_fraction_text(footprint.fraction_inside))} inside</span>"
+            for index, footprint in enumerate(back_aperture.field_footprints)
+        )
+        walk_notes = [html.escape(back_aperture_text(back_aperture))]
+        warning = unaimable_sweep_text(back_aperture.unaimable_angles_deg)
+        if warning:
+            walk_notes.append(f"<b>{html.escape(warning)}</b>")
+        cards += [
+            card_html(
+                "back_aperture",
+                "Back aperture",
+                inside,
+                figures.figure_to_inline_svg(figures.draw_back_aperture(state, back_aperture)),
+                "span-3",
+            ),
+            card_html(
+                "pupil_walk",
+                "Beam centre on the back aperture",
+                " &middot; ".join(walk_notes),
+                figures.figure_to_inline_svg(figures.draw_pupil_walk(back_aperture)),
+                "span-3",
+            ),
+        ]
+
+    # Only a design with a field off the axis has a grid to distort.
     if distortion.has_grid:
         cards += [
             card_html(
                 "grid_distortion",
                 "Grid distortion",
-                "Where a square grid of object points is imaged",
+                "Where a square grid of beam angles lands"
+                if distortion.is_angle_field
+                else "Where a square grid of object points is imaged",
                 figures.figure_to_inline_svg(figures.draw_distortion_grid(distortion)),
                 "span-3",
             ),
@@ -304,7 +540,7 @@ def build_report_html(model: OpticalModel) -> str:
                 "Distortion",
                 distortion_title(distortion),
                 figures.figure_to_inline_svg(
-                    figures.draw_distortion_curve(distortion, field_height_mm(selected))
+                    figures.draw_distortion_curve(distortion, distortion_current_value(state))
                 ),
                 "span-3",
             ),
@@ -326,11 +562,24 @@ def build_report_html(model: OpticalModel) -> str:
             )
         )
 
+    cards += [card_html(**card) for card in glass_cards(model)]
+
     explanation_data = {
         key: {"title": title, "paragraphs": paragraphs}
         for key, (title, paragraphs) in EXPLANATIONS.items()
     }
+    explanation_data |= {
+        f"teach_{key}": {"title": title, "paragraphs": paragraphs}
+        for key, (title, _tooltip, paragraphs) in TEACHING_EXPLANATIONS.items()
+    }
     explanation_json = json_for_script(explanation_data)
+
+    collimated_note = ""
+    if collimation.is_collimated:
+        collimated_note = (
+            '<p class="when">The output is collimated, so image-plane plots say little: see '
+            "the Output tile.</p>"
+        )
 
     generated = datetime.now().strftime("%d %B %Y, %H:%M")
     return f"""<!DOCTYPE html>
@@ -345,9 +594,13 @@ def build_report_html(model: OpticalModel) -> str:
 <main>
   <header>
     <h1>Lens system report</h1>
-    <p class="when">Generated {generated} by RayCrafter</p>
+    <p class="when">Generated {generated} by RayCrafter
+      <label class="tutorial-switch"><input type="checkbox" id="tutorial-switch"> Tutorial</label>
+    </p>
   </header>
   <div class="chips">{"".join(chips)}</div>
+  {collimated_note}
+  {crossing_note}
   <div class="grid">{"".join(cards)}</div>
   <footer>Click the ? beside any plot to see what it shows. Esc closes the note.</footer>
 </main>

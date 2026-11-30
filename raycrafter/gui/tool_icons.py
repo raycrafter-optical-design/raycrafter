@@ -1,31 +1,41 @@
 """Icons for the tool palette and the context bar, drawn in code so no image files are shipped.
 
-Each tool icon is one symbol in one colour, so the tools are easy to tell apart at a glance:
-an arrow (Move), a paraxial lens, a biconvex lens, a user part, an aperture, a detector
-chip, parallel rays (fields) and a focus target (Autofocus). The focus-lock icon is an italic f beside a padlock.
+Each tool icon is a fine ink drawing in a round medallion, as in an old instrument maker's
+catalogue, with one colour washed into it so the tools are easy to tell apart at a glance:
+an arrow (Move), a paraxial lens, a biconvex lens, a user part, an iris (aperture), a detector
+chip, parallel rays (fields) and a focus target (Autofocus).
+The chosen tool's medallion is filled blue-grey. The context bar's buttons are medallions too:
+the sign of a focal length, show or hide positive and negative lenses, and the focus lock (an
+italic f beside a padlock).
 """
 
 from __future__ import annotations
 
+import math
 from collections.abc import Callable
 
 from PyQt6.QtCore import QPointF, QRectF, Qt
-from PyQt6.QtGui import QColor, QFont, QIcon, QPainter, QPen, QPixmap, QPolygonF
+from PyQt6.QtGui import QColor, QFont, QIcon, QPainter, QPainterPath, QPen, QPixmap, QPolygonF
 
 from raycrafter import palette
 
-ICON_CANVAS_PX = 48  # icons are drawn on this square canvas; Qt scales them down
+ICON_CANVAS_PX = 48  # icons are drawn in these coordinates; Qt scales them down
+# Tool icons have this many pixels per canvas unit, so their fine lines stay sharp on screen.
+MEDALLION_OVERSAMPLING = 4
+MEDALLION_RADIUS = 22.5  # of the outer ring, in canvas units
+INK_WIDTH = 1.7  # the drawing inside a medallion
+WASH_ALPHA = 120  # how strongly a tool's colour is washed into its drawing
 ITALIC_F = "\U0001d453"  # MATHEMATICAL ITALIC SMALL F: the cursive f of optics formulas
 ITALIC_F_FONT_FAMILY = "Times New Roman"  # a serif italic gives the f its flowing tail
 
 # One colour per tool, so the palette can be read by colour as well as shape.
-MOVE_COLOUR = palette.TEXT
-PARAXIAL_COLOUR = palette.ASSEMBLY  # purple
-LENS_COLOUR = palette.LENS  # blue
+MOVE_COLOUR = palette.AIRY  # warm grey
+PARAXIAL_COLOUR = palette.ASSEMBLY  # plum
+LENS_COLOUR = palette.LENS  # slate blue
 USER_PART_COLOUR = palette.SAGITTAL  # orange
-APERTURE_COLOUR = palette.APERTURE  # dark grey, as apertures are drawn
+APERTURE_COLOUR = palette.APERTURE_OPEN_HOVER  # grey-brown: apertures are drawn in dark ink
 DETECTOR_COLOUR = palette.DETECTOR  # dark teal, as the detector is drawn
-FIELD_COLOUR = "#d6336c"  # pink
+FIELD_COLOUR = palette.CHIEF_RAY  # rose
 AUTOFOCUS_COLOUR = palette.IMAGE  # green, the colour of the image plane
 FOCUS_LOCKED_COLOUR = palette.GHOST_BLOCKED  # red
 FOCUS_UNLOCKED_COLOUR = palette.AIRY  # grey
@@ -42,131 +52,228 @@ def italic_f_font(size_px: int) -> QFont:
     return font
 
 
-def _draw_icon(
-    colour: str, draw: Callable[[QPainter], None], width_px: int = ICON_CANVAS_PX
-) -> QIcon:
-    """An icon made by ``draw(painter)``, with the pen and brush already set to ``colour``."""
-    pixmap = QPixmap(width_px, ICON_CANVAS_PX)
+def _pen(colour: str | QColor, width: float = INK_WIDTH) -> QPen:
+    """A pen with round ends and corners."""
+    return QPen(
+        QColor(colour),
+        width,
+        Qt.PenStyle.SolidLine,
+        Qt.PenCapStyle.RoundCap,
+        Qt.PenJoinStyle.RoundJoin,
+    )
+
+
+def _wash(colour: str, alpha: int = WASH_ALPHA) -> QColor:
+    """A translucent fill of ``colour``."""
+    wash = QColor(colour)
+    wash.setAlpha(alpha)
+    return wash
+
+
+def _medallion_pixmap(
+    draw: Callable[[QPainter], None],
+    fill: str = palette.MEDALLION,
+    ring: str = palette.MEDALLION_RING,
+) -> QPixmap:
+    """A medallion (a disc inside a double ring) with ``draw(painter)`` on it, in ink."""
+    size_px = ICON_CANVAS_PX * MEDALLION_OVERSAMPLING
+    pixmap = QPixmap(size_px, size_px)
     pixmap.fill(Qt.GlobalColor.transparent)
     painter = QPainter(pixmap)
     painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-    painter.setPen(
-        QPen(
-            QColor(colour),
-            3.5,
-            Qt.PenStyle.SolidLine,
-            Qt.PenCapStyle.RoundCap,
-            Qt.PenJoinStyle.RoundJoin,
-        )
-    )
+    painter.scale(MEDALLION_OVERSAMPLING, MEDALLION_OVERSAMPLING)
+
+    centre = QPointF(ICON_CANVAS_PX / 2, ICON_CANVAS_PX / 2)
+    painter.setPen(_pen(ring, 1.1))
+    painter.setBrush(QColor(fill))
+    painter.drawEllipse(centre, MEDALLION_RADIUS, MEDALLION_RADIUS)
+    # The faint inner ring, as engraved dials have.
+    painter.setPen(_pen(_wash(ring, 110), 0.5))
+    painter.setBrush(Qt.BrushStyle.NoBrush)
+    painter.drawEllipse(centre, MEDALLION_RADIUS - 2.2, MEDALLION_RADIUS - 2.2)
+
+    painter.setPen(_pen(palette.TEXT))
     draw(painter)
     painter.end()
-    return QIcon(pixmap)
+    return pixmap
+
+
+def _tool_icon(draw: Callable[[QPainter], None]) -> QIcon:
+    """A tool's medallion, filled blue-grey while its button is checked."""
+    icon = QIcon()
+    icon.addPixmap(_medallion_pixmap(draw), QIcon.Mode.Normal, QIcon.State.Off)
+    chosen = _medallion_pixmap(draw, fill=palette.MEDALLION_CHOSEN)
+    icon.addPixmap(chosen, QIcon.Mode.Normal, QIcon.State.On)
+    return icon
 
 
 def _points(*coordinates: tuple[float, float]) -> QPolygonF:
     return QPolygonF([QPointF(x, y) for x, y in coordinates])
 
 
+def _line(painter: QPainter, start: tuple[float, float], end: tuple[float, float]) -> None:
+    painter.drawLine(QPointF(*start), QPointF(*end))
+
+
+def _biconvex_path(centre_x: float, top: float, bottom: float, half_width: float) -> QPainterPath:
+    """The outline of a biconvex lens: two arcs meeting in a point at the top and bottom."""
+    middle_y = (top + bottom) / 2
+    path = QPainterPath()
+    path.moveTo(centre_x, top)
+    # A quadratic curve reaches half way to its control point, hence twice the half width.
+    path.quadTo(centre_x + 2 * half_width, middle_y, centre_x, bottom)
+    path.quadTo(centre_x - 2 * half_width, middle_y, centre_x, top)
+    return path
+
+
+def _optical_axis(painter: QPainter, left: float = 9.0, right: float = 39.0) -> None:
+    """A faint dash-dot optical axis across the middle of a medallion."""
+    painter.save()
+    pen = _pen(_wash(palette.TEXT, 120), 0.8)
+    pen.setDashPattern([6, 3, 1, 3])
+    painter.setPen(pen)
+    _line(painter, (left, 24), (right, 24))
+    painter.restore()
+
+
 def move_icon() -> QIcon:
-    """A filled pointer arrow."""
+    """A pointer arrow."""
 
     def draw(painter: QPainter) -> None:
-        painter.setBrush(QColor(MOVE_COLOUR))
+        painter.setBrush(_wash(MOVE_COLOUR, 170))
         painter.drawPolygon(
-            _points((14, 8), (14, 38), (22, 30), (28, 42), (33, 40), (27, 28), (37, 28))
+            _points(
+                (17, 11), (17, 33.5), (22.3, 28.8), (26, 37), (30.2, 35.1), (26.6, 27.2), (33.5, 27)
+            )
         )
 
-    return _draw_icon(MOVE_COLOUR, draw)
+    return _tool_icon(draw)
 
 
 def paraxial_lens_icon() -> QIcon:
     """The side view's symbol for a paraxial lens: a line with an arrowhead at each end."""
 
     def draw(painter: QPainter) -> None:
-        painter.drawLine(QPointF(24, 8), QPointF(24, 40))
-        painter.drawPolyline(_points((17, 14), (24, 7), (31, 14)))
-        painter.drawPolyline(_points((17, 34), (24, 41), (31, 34)))
+        _optical_axis(painter)
+        painter.setPen(_pen(PARAXIAL_COLOUR, 2.2))
+        _line(painter, (24, 11), (24, 37))
+        painter.setBrush(QColor(PARAXIAL_COLOUR))
+        painter.drawPolygon(_points((24, 8.5), (20.2, 15), (27.8, 15)))
+        painter.drawPolygon(_points((24, 39.5), (20.2, 33), (27.8, 33)))
 
-    return _draw_icon(PARAXIAL_COLOUR, draw)
+    return _tool_icon(draw)
 
 
 def catalogue_lens_icon() -> QIcon:
-    """A biconvex lens, filled translucent like the lenses in the side view."""
+    """A biconvex lens on its axis, with a second arc to suggest the curve of the glass."""
 
     def draw(painter: QPainter) -> None:
-        fill = QColor(LENS_COLOUR)
-        fill.setAlpha(90)
-        painter.setBrush(fill)
-        painter.drawEllipse(QRectF(16, 6, 16, 36))
+        _optical_axis(painter)
+        painter.setBrush(_wash(LENS_COLOUR))
+        painter.drawPath(_biconvex_path(24, 9, 39, 8))
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        painter.setPen(_pen(palette.TEXT, 0.9))
+        meridian = QPainterPath()
+        meridian.moveTo(24, 9)
+        meridian.quadTo(31, 24, 24, 39)
+        painter.drawPath(meridian)
 
-    return _draw_icon(LENS_COLOUR, draw)
+    return _tool_icon(draw)
 
 
 def user_part_icon() -> QIcon:
-    """A box divided into three: several lenses held together as one part."""
+    """Two lenses held in a tube: several lenses kept together as one part."""
 
     def draw(painter: QPainter) -> None:
-        painter.drawRoundedRect(QRectF(9, 14, 30, 20), 3, 3)
-        painter.drawLine(QPointF(19, 14), QPointF(19, 34))
-        painter.drawLine(QPointF(29, 14), QPointF(29, 34))
+        _optical_axis(painter)
+        painter.setBrush(_wash(USER_PART_COLOUR))
+        painter.drawPath(_biconvex_path(18.5, 15, 33, 3.6))
+        painter.drawPath(_biconvex_path(29.5, 15, 33, 3.6))
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        # The tube, drawn as a bracket above and below the lenses.
+        painter.drawPolyline(_points((11.5, 16), (11.5, 12.5), (36.5, 12.5), (36.5, 16)))
+        painter.drawPolyline(_points((11.5, 32), (11.5, 35.5), (36.5, 35.5), (36.5, 32)))
 
-    return _draw_icon(USER_PART_COLOUR, draw)
+    return _tool_icon(draw)
 
 
 def aperture_icon() -> QIcon:
-    """The side view's symbol for an aperture: a blade above and below an opening."""
+    """An iris diaphragm: six blades round a hexagonal opening."""
 
     def draw(painter: QPainter) -> None:
-        painter.setPen(QPen(QColor(APERTURE_COLOUR), 6, Qt.PenStyle.SolidLine))
-        painter.drawLine(QPointF(24, 7), QPointF(24, 18))
-        painter.drawLine(QPointF(24, 30), QPointF(24, 41))
-        painter.setPen(QPen(QColor(APERTURE_COLOUR), 3))
-        painter.drawLine(QPointF(15, 7), QPointF(33, 7))
-        painter.drawLine(QPointF(15, 41), QPointF(33, 41))
+        centre = QPointF(24, 24)
+        outer_radius, opening_radius = 14.5, 6.0
+        corners = []
+        for blade in range(6):
+            angle = math.radians(60 * blade)
+            corners.append(centre + QPointF(math.cos(angle), math.sin(angle)) * opening_radius)
 
-    return _draw_icon(APERTURE_COLOUR, draw)
+        disc = QPainterPath()
+        disc.addEllipse(centre, outer_radius, outer_radius)
+        opening = QPainterPath()
+        opening.addPolygon(QPolygonF([*corners, corners[0]]))
+        painter.setBrush(_wash(APERTURE_COLOUR))
+        painter.drawPath(disc.subtracted(opening))
+
+        # Each blade's edge carries one side of the opening on to the rim.
+        painter.setPen(_pen(palette.TEXT, 1.1))
+        for blade, corner in enumerate(corners):
+            side = corner - corners[blade - 1]
+            side /= math.hypot(side.x(), side.y())
+            # How far along the side's direction the rim is, from the corner.
+            outward = corner - centre
+            along = outward.x() * side.x() + outward.y() * side.y()
+            reach = math.sqrt(along**2 + outer_radius**2 - opening_radius**2) - along
+            painter.drawLine(corner, corner + side * reach)
+
+    return _tool_icon(draw)
 
 
 def detector_icon() -> QIcon:
     """A camera chip: a square sensor with pins above and below it."""
 
     def draw(painter: QPainter) -> None:
-        painter.drawRect(QRectF(12, 12, 24, 24))
-        painter.setBrush(QColor(DETECTOR_COLOUR))
-        painter.drawRect(QRectF(19, 19, 10, 10))
-        for x in (17, 24, 31):
-            painter.drawLine(QPointF(x, 6), QPointF(x, 12))
-            painter.drawLine(QPointF(x, 36), QPointF(x, 42))
+        painter.drawRoundedRect(QRectF(13, 15, 22, 18), 2, 2)
+        painter.setBrush(_wash(DETECTOR_COLOUR, 180))
+        painter.drawRect(QRectF(18, 19, 12, 10))
+        for x in (17.5, 24, 30.5):
+            _line(painter, (x, 10.5), (x, 15))
+            _line(painter, (x, 33), (x, 37.5))
 
-    return _draw_icon(DETECTOR_COLOUR, draw)
+    return _tool_icon(draw)
 
 
 def field_icon() -> QIcon:
-    """Three parallel rays: a beam."""
+    """Three parallel rays, with arrowheads: a beam."""
 
     def draw(painter: QPainter) -> None:
-        for y in (14, 24, 34):
-            painter.drawLine(QPointF(8, y), QPointF(40, y))
+        painter.setPen(_pen(FIELD_COLOUR, 1.9))
+        painter.setBrush(QColor(FIELD_COLOUR))
+        for y in (15, 24, 33):
+            _line(painter, (10, y), (35, y))
+            painter.drawPolygon(_points((38.5, y), (32.5, y - 2.8), (32.5, y + 2.8)))
 
-    return _draw_icon(FIELD_COLOUR, draw)
+    return _tool_icon(draw)
 
 
 def autofocus_icon() -> QIcon:
     """A focus target: a circle with a dot and four ticks."""
 
     def draw(painter: QPainter) -> None:
-        painter.drawEllipse(QRectF(12, 12, 24, 24))
-        painter.drawPoint(QPointF(24, 24))
+        painter.setBrush(_wash(AUTOFOCUS_COLOUR, 60))
+        painter.drawEllipse(QPointF(24, 24), 10, 10)
         for start, end in (
-            ((24, 4), (24, 12)),
-            ((24, 36), (24, 44)),
-            ((4, 24), (12, 24)),
-            ((36, 24), (44, 24)),
+            ((24, 9), (24, 18)),
+            ((24, 30), (24, 39)),
+            ((9, 24), (18, 24)),
+            ((30, 24), (39, 24)),
         ):
-            painter.drawLine(QPointF(*start), QPointF(*end))
+            _line(painter, start, end)
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(QColor(AUTOFOCUS_COLOUR))
+        painter.drawEllipse(QPointF(24, 24), 2.8, 2.8)
 
-    return _draw_icon(AUTOFOCUS_COLOUR, draw)
+    return _tool_icon(draw)
 
 
 def focus_lock_icon(locked: bool) -> QIcon:
@@ -174,47 +281,57 @@ def focus_lock_icon(locked: bool) -> QIcon:
     colour = QColor(FOCUS_LOCKED_COLOUR if locked else FOCUS_UNLOCKED_COLOUR)
 
     def draw(painter: QPainter) -> None:
-        painter.setPen(QColor(palette.TEXT))
-        painter.setFont(italic_f_font(40))
-        painter.drawText(QRectF(0, 0, 30, ICON_CANVAS_PX), Qt.AlignmentFlag.AlignCenter, ITALIC_F)
+        painter.setFont(italic_f_font(28))
+        painter.drawText(QRectF(7, 8, 18, 31), Qt.AlignmentFlag.AlignCenter, ITALIC_F)
 
         # The open shackle is lifted and shifted right, free on one side.
-        body = QRectF(34, 22, 30, 22)
-        shackle = QRectF(40, 6, 18, 26) if locked else QRectF(48, 0, 18, 26)
-        painter.setPen(QPen(colour, 5, Qt.PenStyle.SolidLine, Qt.PenCapStyle.FlatCap))
+        body = QRectF(24, 23, 14, 11)
+        shackle = QRectF(27, 15, 8, 12) if locked else QRectF(31, 11, 8, 12)
+        painter.setPen(QPen(colour, 2.4, Qt.PenStyle.SolidLine, Qt.PenCapStyle.FlatCap))
         painter.setBrush(Qt.BrushStyle.NoBrush)
         painter.drawArc(shackle, 0, 180 * 16)  # Qt angles are in 1/16 of a degree
         middle_y = shackle.center().y()
-        painter.drawLine(QPointF(shackle.left(), middle_y), QPointF(shackle.left(), body.top()))
+        _line(painter, (shackle.left(), middle_y), (shackle.left(), body.top()))
         if locked:
-            painter.drawLine(
-                QPointF(shackle.right(), middle_y), QPointF(shackle.right(), body.top())
-            )
-        painter.setPen(Qt.PenStyle.NoPen)
+            _line(painter, (shackle.right(), middle_y), (shackle.right(), body.top()))
+        painter.setPen(_pen(palette.TEXT, 0.9))
         painter.setBrush(colour)
-        painter.drawRoundedRect(body, 4, 4)
+        painter.drawRoundedRect(body, 2, 2)
 
-    return _draw_icon(palette.TEXT, draw, width_px=72)
+    return QIcon(_medallion_pixmap(draw, fill=palette.LOCK_TINT if locked else palette.MEDALLION))
+
+
+def focal_sign_icon() -> QIcon:
+    """A plus over a minus: change the sign of a focal length."""
+
+    def draw(painter: QPainter) -> None:
+        painter.setPen(_pen(palette.TEXT, 2.6))
+        _line(painter, (16, 18), (32, 18))
+        _line(painter, (24, 10), (24, 26))
+        _line(painter, (16, 34), (32, 34))
+
+    return QIcon(_medallion_pixmap(draw))
 
 
 def lens_sign_icon(positive: bool) -> QIcon:
-    """A plus (green) or minus (red), drawn faded grey while the button is pressed (checked).
+    """A plus (green) or minus (red), drawn faded while the button is pressed (checked).
 
     Drawn rather than typed, so the sign is centred in its button whatever the font.
     """
 
-    def sign_pixmap(colour: str) -> QPixmap:
+    def sign(colour: str) -> Callable[[QPainter], None]:
         def draw(painter: QPainter) -> None:
-            pen = QPen(QColor(colour), 6, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap)
-            painter.setPen(pen)
-            painter.drawLine(QPointF(10, 24), QPointF(38, 24))
+            painter.setPen(_pen(colour, 4.0))
+            _line(painter, (14, 24), (34, 24))
             if positive:
-                painter.drawLine(QPointF(24, 10), QPointF(24, 38))
+                _line(painter, (24, 14), (24, 34))
 
-        return _draw_icon(colour, draw).pixmap(ICON_CANVAS_PX, ICON_CANVAS_PX)
+        return draw
 
     icon = QIcon()
     shown_colour = POSITIVE_LENSES_COLOUR if positive else NEGATIVE_LENSES_COLOUR
-    icon.addPixmap(sign_pixmap(shown_colour), QIcon.Mode.Normal, QIcon.State.Off)
-    icon.addPixmap(sign_pixmap(HIDDEN_LENSES_COLOUR), QIcon.Mode.Normal, QIcon.State.On)
+    shown = _medallion_pixmap(sign(shown_colour))
+    hidden = _medallion_pixmap(sign(HIDDEN_LENSES_COLOUR), fill=palette.WINDOW, ring=palette.BORDER)
+    icon.addPixmap(shown, QIcon.Mode.Normal, QIcon.State.Off)
+    icon.addPixmap(hidden, QIcon.Mode.Normal, QIcon.State.On)
     return icon

@@ -69,12 +69,11 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, cast
 
-from matplotlib.figure import Figure
-
+from raycrafter.analysis_methods import AnalysisMethods
 from raycrafter.aperture_methods import ApertureMethods
 from raycrafter.assembly_methods import AssemblyMethods
-from raycrafter.core import analysis, gaps
-from raycrafter.core.distortion import GRID_POINTS, DistortionResult, compute_distortion
+from raycrafter.collimation_methods import CollimationMethods
+from raycrafter.core import gaps
 from raycrafter.core.field_colours import field_colours
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.state import (
@@ -89,14 +88,20 @@ from raycrafter.design_files import DesignFileMethods
 from raycrafter.detector_methods import DetectorMethods
 from raycrafter.field_methods import FieldMethods
 from raycrafter.gap_methods import GapMethods
+from raycrafter.glass_methods import GlassMethods
+from raycrafter.image_methods import ImageMethods
 from raycrafter.lenscatalog import thorlabs
 from raycrafter.lenscatalog.catalog import CatalogEntry
 from raycrafter.lenscatalog.selection import search_catalog
 from raycrafter.mcp_server.link import LinkClient, LinkUnavailable
 from raycrafter.mcp_server.tools import DesignTools
+from raycrafter.named_design_methods import NamedDesignMethods
 from raycrafter.plane_methods import PlaneMethods
+from raycrafter.polychromatic_methods import PolychromaticMethods
 from raycrafter.report import build_report_html, figures
 from raycrafter.stop_methods import StopMethods
+from raycrafter.sweep_methods import SweepMethods
+from raycrafter.wavefront_methods import WavefrontMethods
 
 PLOT_KINDS = figures.PLOT_KINDS
 
@@ -154,6 +159,8 @@ class ElementInfo:
         (the object is surface 0); None for an open aperture, which has none.
     is_stop : bool
         True if the element is the aperture stop (see ``Bench.set_stop``).
+    is_back_aperture : bool
+        True if the beams are looked at on this element (see ``set_back_aperture``).
     """
 
     index: int
@@ -174,6 +181,7 @@ class ElementInfo:
     mount_type: str | None
     surface_range: tuple[int, int] | None
     is_stop: bool
+    is_back_aperture: bool
 
 
 @dataclass(frozen=True)
@@ -230,63 +238,23 @@ class FieldInfo:
     selected: bool
 
 
-@dataclass(frozen=True)
-class DesignSummary:
-    """First-order properties and spot sizes of the design, as returned by ``Bench.summary``.
-
-    A value is NaN when it cannot be computed because no light gets through, and the
-    first-order values are None when there are no lenses.
-
-    Attributes
-    ----------
-    effective_focal_length_mm, back_focal_length_mm : float or None
-        Of the whole lens train; the back focal length is measured from the last vertex.
-    magnification : float or None
-        Paraxial magnification from the object plane to the image plane, for a finite
-        object; None for beams (an object at infinity).
-    f_number : float or None
-        From the part of the beam that gets through every lens, for the selected field;
-        None for a finite object.
-    transmitted_beam_diameter_mm : float or None
-        How much of the selected field's beam gets through every lens.
-    beam_is_clipped : bool or None
-        True if a lens rim cuts the selected field's beam.
-    image_z_mm : float
-        Where the image plane is.
-    rms_spot_radius_um : list of float
-        RMS spot radius at the image plane, one per field.
-    airy_radius_um : list of float or None
-        Airy disc radius, one per field; None for a field that is not focused (parallel
-        light reaching the image plane).
-    chief_ray_image_mm : list of tuple of float
-        Where each field's chief ray meets the image plane, (x, y): the real image height.
-        NaN if the chief ray is blocked.
-    """
-
-    effective_focal_length_mm: float | None
-    back_focal_length_mm: float | None
-    magnification: float | None
-    f_number: float | None
-    transmitted_beam_diameter_mm: float | None
-    beam_is_clipped: bool | None
-    image_z_mm: float
-    rms_spot_radius_um: list[float]
-    airy_radius_um: list[float | None]
-    chief_ray_image_mm: list[tuple[float, float]]
-
-
-# ----------------------------------------------------------------------------- the bench
-
-
 class Bench(
+    AnalysisMethods,
+    NamedDesignMethods,
     DesignFileMethods,
     ApertureMethods,
     AssemblyMethods,
+    CollimationMethods,
     DetectorMethods,
     GapMethods,
+    GlassMethods,
     FieldMethods,
     PlaneMethods,
     StopMethods,
+    SweepMethods,
+    WavefrontMethods,
+    PolychromaticMethods,
+    ImageMethods,
 ):
     """A lens bench: a row of lenses on an optical axis, beams of light and an image plane.
 
@@ -295,7 +263,11 @@ class Bench(
     ``Bench.from_zmx(path)``. Saving, opening, importing and exporting are described in
     ``raycrafter.design_files``; assemblies (such as Plossl pairs) and user parts in
     ``raycrafter.assembly_methods``; the gaps, and the source plane where the beams are
-    defined, in ``raycrafter.gap_methods``; editing the fields in ``raycrafter.field_methods``.
+    defined, in ``raycrafter.gap_methods``; editing the fields in ``raycrafter.field_methods``;
+    footprints, the back aperture and spot size across the field in ``raycrafter.sweep_methods``; transmission and pulse
+    dispersion in ``raycrafter.glass_methods``; the PSF and Strehl ratio in
+    ``raycrafter.wavefront_methods``; the analyses at all wavelengths together in
+    ``raycrafter.polychromatic_methods``; image simulation in ``raycrafter.image_methods``.
 
     Parameters
     ----------
@@ -542,12 +514,15 @@ class Bench(
         return self.elements[result["new_element_index"]]
 
     def add_paraxial_lens(
-        self, focal_length_mm: float, front_z_mm: float | None = None
+        self,
+        focal_length_mm: float,
+        front_z_mm: float | None = None,
+        diameter_mm: float | None = None,
     ) -> ElementInfo:
         """Put an ideal thin lens on the bench and return its snapshot.
 
-        A paraxial lens focuses perfectly (no aberrations), has zero thickness and a 50.8 mm
-        (2 inch) clear diameter. It is useful for sketching a design before choosing parts.
+        A paraxial lens focuses perfectly (no aberrations) and has zero thickness. It is
+        useful for sketching a design before choosing parts.
 
         Parameters
         ----------
@@ -555,6 +530,8 @@ class Bench(
             Non-zero; negative for a diverging lens.
         front_z_mm : float, optional
             As for ``add_lens``.
+        diameter_mm : float, optional
+            Its clear diameter; 50.8 mm (2 inches) if left out.
 
         Example
         -------
@@ -565,6 +542,8 @@ class Bench(
         arguments = {"focal_length_mm": float(focal_length_mm)}
         if front_z_mm is not None:
             arguments["front_z_mm"] = float(front_z_mm)
+        if diameter_mm is not None:
+            arguments["diameter_mm"] = float(diameter_mm)
         result = self._call("add_paraxial_lens", **arguments)
         return self.elements[result["new_element_index"]]
 
@@ -683,14 +662,26 @@ class Bench(
         self._call("set_image_z", image_z_mm=float(image_z_mm))
 
     def autofocus(self) -> float:
-        """Move the image plane to the smallest RMS spot of the selected field.
+        """Move the image plane to focus the selected field.
 
-        Refused if the gap to the image plane is locked (see ``lock_gap``).
+        It goes where the rays come together (their smallest RMS spot). A collimated output
+        has no focus. Then, with beams at one angle, it goes just behind the last element,
+        and the source plane to the first lens if its gap is unlocked and every beam is
+        collimated along the axis. With beams at two or more angles it goes to the image of
+        the source plane, where they cross (in a 4f system, the tube lens's back focal
+        plane).
 
         Returns
         -------
         float
             The new image plane z, in mm.
+
+        Raises
+        ------
+        ValueError
+            If the gap to the image plane is locked (see ``lock_gap``), or there is
+            nowhere to focus: the light diverges, or the beams of a collimated output cross
+            nowhere behind the lenses. Nothing is moved then.
 
         Example
         -------
@@ -701,158 +692,7 @@ class Bench(
         self._call("autofocus")
         return self.image_z_mm
 
-    # ------------------------------------------------------------------ analyses
-
-    def summary(self) -> DesignSummary:
-        """First-order properties (focal lengths, f-number) and every field's spot size.
-
-        Example
-        -------
-        >>> bench = Bench()
-        >>> _ = bench.autofocus()
-        >>> summary = bench.summary()
-        >>> round(summary.effective_focal_length_mm), round(summary.f_number)
-        (200, 20)
-        """
-        state = self._state()
-        fast_trace = analysis.trace_fast(state)
-        f_number = analysis.compute_f_number(state)
-        first_order = fast_trace.summary
-        airy_radii_mm = [analysis.airy_radius(spot) for spot in fast_trace.spots]
-
-        def plain(value) -> float | None:  # NumPy scalars print badly; None stays None
-            return None if value is None else float(value)
-
-        return DesignSummary(
-            effective_focal_length_mm=plain(first_order and first_order.effective_focal_length),
-            back_focal_length_mm=plain(first_order and first_order.back_focal_length),
-            magnification=plain(first_order and first_order.magnification),
-            f_number=plain(f_number and f_number.f_number),
-            transmitted_beam_diameter_mm=plain(f_number and f_number.transmitted_beam_diameter),
-            beam_is_clipped=None if f_number is None else bool(f_number.beam_is_clipped),
-            image_z_mm=float(state.image_z),
-            rms_spot_radius_um=[float(spot.rms_radius) * 1000.0 for spot in fast_trace.spots],
-            airy_radius_um=[plain(radius and radius * 1000.0) for radius in airy_radii_mm],
-            chief_ray_image_mm=[(float(x), float(y)) for x, y in fast_trace.chief_ray_image_points],
-        )
-
-    def spots(self) -> list[analysis.SpotResult]:
-        """The spot diagram of every field at the image plane, one ``SpotResult`` each.
-
-        Positions are in mm: ``x`` and ``y`` relative to the spot's centroid, ``position_x``
-        and ``position_y`` absolute. ``rms_radius`` is in mm. Blocked rays are left out.
-
-        Example
-        -------
-        >>> spot = Bench().spots()[0]
-        >>> spot.x.shape == spot.y.shape
-        True
-        """
-        return analysis.trace_fast(self._state()).spots
-
-    def through_focus(self, field_index: int | None = None) -> analysis.ThroughFocusResult:
-        """RMS spot radius against image plane position for one field (default: selected).
-
-        ``offsets`` (mm from the current image plane, positive further from the lenses),
-        ``rms_current`` (mm), ``best_offset`` (mm) and ``airy_radius`` (mm or None).
-
-        Example
-        -------
-        >>> result = Bench().through_focus()
-        >>> result.offsets.shape == result.rms_current.shape
-        True
-        """
-        state = self._state(field_index)
-        return analysis.compute_through_focus(state, analysis.trace_fast(state))
-
-    def mtf(self, field_index: int | None = None) -> analysis.MtfResult:
-        """MTF of one field (default: selected) at the image plane.
-
-        ``frequency`` (cycles/mm), ``tangential``, ``sagittal`` and ``diffraction_limit``;
-        the arrays are empty if the beam is blocked.
-
-        Example
-        -------
-        >>> bench = Bench()
-        >>> _ = bench.autofocus()
-        >>> mtf = bench.mtf()
-        >>> float(mtf.tangential[0])  # 1 at zero frequency
-        1.0
-        """
-        return analysis.compute_mtf(self._state(field_index))
-
-    def ray_fan(self, field_index: int | None = None) -> analysis.RayFanResult:
-        """Transverse ray aberration of one field (default: selected).
-
-        ``pupil`` (-1 to 1), ``tangential_error`` and ``sagittal_error`` (mm from the chief
-        ray; NaN where a ray is blocked).
-        """
-        return analysis.compute_ray_fan(self._state(field_index))
-
-    def field_curvature(self, field_index: int | None = None) -> analysis.FieldCurvatureResult:
-        """Best focus of tangential and sagittal fans as one field's beam is swung to 10 deg.
-
-        ``angles`` (degrees), ``tangential_shift`` and ``sagittal_shift`` (mm from the image
-        plane, positive behind it; NaN where too few rays get through).
-        """
-        return analysis.compute_field_curvature(self._state(field_index))
-
-    def distortion(
-        self,
-        field_index: int | None = None,
-        reference: str = "chief_ray",
-        grid_points: int = GRID_POINTS,
-    ) -> DistortionResult:
-        """Grid distortion of a finite object, at one field's wavelength (default: selected).
-
-        A square grid of object points, its corners as far from the axis as the farthest
-        object point, is compared with a scaled copy of itself on the image plane (see
-        ``raycrafter.core.distortion``). The result has the ``magnification``, the grid
-        (``object_x``, ``image_x``, ``ideal_x`` and the same for y, in mm),
-        ``grid_distortion_percent``, ``max_distortion_percent``, and
-        ``height_distortion_percent`` against object ``heights``. With beams, or no object
-        point off the axis, the arrays are empty and ``unavailable_reason`` says why.
-
-        Parameters
-        ----------
-        field_index : int, optional
-            Whose wavelength (and NA, for centroids) to use.
-        reference : str
-            ``"chief_ray"`` or ``"centroid"``: how each image point is located.
-        grid_points : int
-            Object points along each side of the grid.
-
-        Raises
-        ------
-        ValueError
-            If ``reference`` or ``grid_points`` is not allowed.
-
-        Example
-        -------
-        >>> bench = Bench()
-        >>> bench.distortion().unavailable_reason  # a beam has no object grid
-        'Needs a finite object (object points)'
-        """
-        return compute_distortion(self._state(field_index), reference, grid_points)
-
-    def plot(self, kind: str, field_index: int | None = None) -> Figure:
-        """Draw one analysis as a matplotlib ``Figure``, as the GUI and the report show it.
-
-        Parameters
-        ----------
-        kind : str
-            One of ``"ray_diagram"``, ``"spot_diagram"``, ``"detector"``, ``"through_focus"``,
-            ``"mtf"``, ``"ray_fan"``, ``"field_curvature"``, ``"grid_distortion"``,
-            ``"distortion"`` (``PLOT_KINDS``).
-        field_index : int, optional
-            The field for the single-field plots; the selected one if left out.
-
-        Example
-        -------
-        >>> figure = Bench().plot("mtf")
-        >>> figure.savefig("mtf.png", dpi=150)  # doctest: +SKIP
-        """
-        return figures.draw_named_plot(self._state(field_index), kind)
+    # ------------------------------------------------------------------ report
 
     def write_report(self, file_path: str | Path, open_in_browser: bool = False) -> Path:
         """Write the HTML report (every plot, with explanations) and return where it went.
@@ -924,6 +764,7 @@ class Bench(
             gap_after_locked=gap.locked,
             surface_range=state.surface_range(index) if element.surface_count else None,
             is_stop=element.is_stop,
+            is_back_aperture=element.is_back_aperture,
         )
         if isinstance(element, PlacedAperture):
             diameter_mm = element.diameter_mm

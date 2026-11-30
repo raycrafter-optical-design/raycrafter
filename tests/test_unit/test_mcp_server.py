@@ -45,3 +45,15 @@ def test_a_bad_request_comes_back_as_a_tool_error_with_the_reason():
 def test_get_plot_returns_an_image():
     result = anyio.run(build_server().call_tool, "get_plot", {"kind": "spot_diagram"})
     assert result.content[0].type == "image" and result.content[0].mime_type == "image/png"
+
+
+def test_the_image_simulation_tool_takes_its_settings_and_returns_an_image():
+    server = build_server()
+    tools = {tool.name: tool for tool in anyio.run(server.list_tools)}
+    assert {"picture_path", "width", "pixels"} <= set(
+        tools["get_image_simulation"].input_schema["properties"]
+    )
+
+    result = anyio.run(server.call_tool, "get_image_simulation", {"pixels": 100})
+
+    assert result.content[0].type == "image"

@@ -16,6 +16,7 @@ dependencies = [
   "PyQt6>=6.8",  # QStyleHints.setColorScheme, used to force the light scheme
   "pyqtgraph>=0.14",
   "pyopengl>=3.1.7",
+  "markdown>=3.5",
 ]
 
 license = "MIT"
@@ -44,8 +45,12 @@ raycrafter-mcp = "raycrafter.mcp_server.server:main"  # needs the "mcp" extra
 # The MCP server that lets AI agents drive RayCrafter (raycrafter.mcp). Pinned to the minor
 # version we have tested against.
 mcp = ["mcp>=2.3,<2.4"]
+# STEP files for CAD (raycrafter.core.step_export): the OpenCascade kernel's Python bindings, a
+# download of about 60 MB, so only for those who ask. Pinned to the tested minor version.
+cad = ["cadquery-ocp-novtk>=8.0,<8.1"]
 dev = [
   "mcp>=2.3,<2.4",
+  "cadquery-ocp-novtk>=8.0,<8.1",
   "pytest",
   "pytest-cov",
   "coverage",
@@ -76,6 +81,8 @@ exclude = ["tests*"]
 "raycrafter.lenscatalog" = ["data/*.json.gz"]
 # The HTML report's style sheet and scripts, and the copy of three.js its 3D view uses.
 "raycrafter.report" = ["assets/*.css", "assets/*.js", "assets/three/*"]
+# The lessons' text (their steps are Python modules).
+"raycrafter.lessons" = ["*/lesson.md", "assets/*.js", "assets/*.css"]
 
 [tool.pytest.ini_options]
 addopts = "--cov=raycrafter"

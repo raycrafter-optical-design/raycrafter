@@ -1,11 +1,12 @@
 """GUI tests: the main window: style, Help and About, the bench viewer and the agent link."""
 
 import pytest
-from PyQt6.QtCore import Qt
+from PyQt6.QtCore import QRect, Qt
 from PyQt6.QtGui import QDesktopServices
 from PyQt6.QtTest import QTest
 
 from raycrafter.gui.about_dialog import DOCS_URL, PROJECT_URL, AboutDialog
+from raycrafter.gui.app import fit_to_screen
 from raycrafter.gui.main_window import MainWindow
 from raycrafter.gui.style import force_light_colour_scheme
 
@@ -93,7 +94,10 @@ def test_help_menu_opens_the_documentation(application, monkeypatch):
     opened_urls = []
     monkeypatch.setattr(QDesktopServices, "openUrl", lambda url: opened_urls.append(url.toString()))
     help_menu = window.menuBar().actions()[-1].menu()
-    help_menu.actions()[0].trigger()
+    documentation = next(
+        action for action in help_menu.actions() if action.text() == "RayCrafter Documentation"
+    )
+    documentation.trigger()
     assert opened_urls == [DOCS_URL]
     window.close()
 
@@ -166,3 +170,31 @@ def test_an_agent_edits_the_open_window_and_it_redraws(application, tmp_path):
         agent_link.stop()
         window.close()
     assert not endpoint_path.exists()
+
+
+# The narrowest laptop screens in use are about this wide, e.g. a 13" MacBook set to larger text.
+NARROW_SCREEN_PX = 1150
+
+
+def test_the_window_can_be_made_narrow_enough_for_a_small_laptop(application):
+    window = MainWindow()
+    window.show()
+    window.recompute_and_redraw()
+    window.update_slow_plots()
+    assert window.minimumSizeHint().width() <= NARROW_SCREEN_PX
+
+    # A long warning in the status bar must not widen it.
+    window.status_label.setText("a very long warning " * 100)
+    assert window.minimumSizeHint().width() <= NARROW_SCREEN_PX
+    window.close()
+
+
+def test_the_window_opens_no_larger_than_the_screen(application):
+    window = MainWindow()
+    fit_to_screen(window, QRect(0, 0, 1280, 700))
+    assert window.width() == 1280 and window.height() < 700
+
+    window.resize(1200, 600)
+    fit_to_screen(window, QRect(0, 0, 3000, 2000))  # a large screen changes nothing
+    assert (window.width(), window.height()) == (1200, 600)
+    window.close()

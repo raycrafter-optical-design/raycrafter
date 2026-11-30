@@ -27,6 +27,8 @@ tracing is done by [Optiland](https://github.com/optiland/optiland).
 [Documentation](https://raycrafter-optical-design.github.io/raycrafter-docs/)
 
 **Status:** pre-alpha. Expect anything to change, including the API.
+Detailed validation against Zemax is in the pipeline but is not yet started.
+Preliminary results, however, indicate good alignment with Zemax on many metrics.
 
 
 ## Install and run
@@ -53,6 +55,21 @@ uvx --from "raycrafter[mcp] @ git+https://github.com/raycrafter-optical-design/r
 
 `main` may contain changes not yet in the PyPI release, so behaviour may differ from
 `pip install raycrafter`.
+
+
+## Export to CAD (STEP)
+
+File > Export STEP writes the lenses (an exact solid for each glass element) and, if wanted,
+the rays (as thin rods), in mm with z along the optical axis. It needs an optional CAD library
+(about 60 MB to download):
+
+```
+pip install "raycrafter[cad]"
+```
+
+The rays can be added as lines. Edge flats and chamfers are not modelled, and paraxial lenses,
+apertures and the detector are not exported. From a script, use
+`bench.save_step("my_design.step", ray_rings=2)`.
 
 
 ## Use it from Python

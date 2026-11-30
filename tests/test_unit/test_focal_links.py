@@ -1,0 +1,179 @@
+"""Planes on lenses' focal points: the gap notes, noticing an edit that moves one off, and
+putting it back."""
+
+import pytest
+
+from raycrafter.core import OpticalModel
+from raycrafter.core.focal_links import (
+    APERTURE,
+    IMAGE,
+    REAR,
+    SOURCE,
+    FocusWatch,
+    focal_links,
+    gap_notes,
+    planes_matter,
+)
+from raycrafter.core.gaps import SOURCE_GAP_INDEX
+
+SCAN_Z, SCAN_F, TUBE_F = 100.0, 75.0, 300.0
+TUBE_Z = SCAN_Z + SCAN_F + TUBE_F
+SOURCE_KEY = (SOURCE, None, "F")
+IMAGE_KEY = (IMAGE, None, REAR)
+
+
+def relay(source_z: float = SCAN_Z - SCAN_F) -> OpticalModel:
+    """A 4f relay of ideal lenses with the source plane (by default) on the scan lens's F, in
+    a locked gap, and the image plane on the tube lens's F'."""
+    model = OpticalModel(add_default_lens=False)
+    model.insert_element(model.make_paraxial_lens(SCAN_F, z=SCAN_Z))
+    model.insert_element(model.make_paraxial_lens(TUBE_F, z=TUBE_Z))
+    model.state.source_z = source_z
+    model.state.source_gap_locked = True
+    model.state.image_z = TUBE_Z + TUBE_F
+    return model
+
+
+def replace_scan_lens(model: OpticalModel, focal_length_mm: float) -> None:
+    """Replace the scan lens in place; the locked source gap keeps the source where it is."""
+    model.replace_lens(0, model.make_paraxial_lens(focal_length_mm))
+
+
+def test_planes_on_focal_points_are_noted_on_their_gaps():
+    notes = gap_notes(relay().state, point_out_near=True)
+    assert {index: note.text for index, note in notes.items()} == {
+        SOURCE_GAP_INDEX: "= F",
+        1: "= F′",
+    }
+    assert not any(note.is_warning for note in notes.values())
+
+
+@pytest.mark.parametrize("offset_mm, text", [(-9.2, "9.2 off F"), (0.4, "0.40 off F")])
+def test_a_plane_close_to_a_focal_point_is_warned_about_only_when_it_matters(offset_mm, text):
+    state = relay(SCAN_Z - SCAN_F + offset_mm).state
+    note = gap_notes(state, point_out_near=True)[SOURCE_GAP_INDEX]
+    assert (note.text, note.is_warning) == (text, True)
+    assert "F of Paraxial f=+75 mm" in note.explanation
+    assert SOURCE_GAP_INDEX not in gap_notes(state, point_out_near=False)
+
+
+def test_a_plane_far_from_a_focal_point_says_nothing():
+    assert SOURCE_GAP_INDEX not in gap_notes(relay(SCAN_Z).state, point_out_near=True)
+
+
+def test_nearness_matters_only_for_a_collimated_output_from_several_angles():
+    model = relay()
+    assert not planes_matter(model.state, True)  # one beam
+    model.add_field()
+    model.state.selected_field.angle_deg = 5.0
+    assert planes_matter(model.state, True)
+    assert not planes_matter(model.state, False)
+
+
+def test_an_aperture_between_the_lenses_is_noted_on_the_gap_to_its_lens():
+    model = relay()
+    model.insert_element(model.make_aperture(z=SCAN_Z + SCAN_F, diameter_mm=5.0))
+    notes = gap_notes(model.state, point_out_near=False)
+    assert notes[0].text == "= F′" and notes[1].text == "= F"
+    sides = {link.side for link in focal_links(model.state) if link.plane == APERTURE}
+    assert sides == {"F", REAR}
+
+
+def test_a_diverging_lens_offers_nothing_to_put_a_plane_on():
+    model = OpticalModel(add_default_lens=False)
+    model.insert_element(model.make_paraxial_lens(-50.0, z=100.0))
+    assert focal_links(model.state) == []
+
+
+def test_replacing_the_lens_reports_the_source_plane_until_it_is_back():
+    model, watch = relay(), FocusWatch()
+    assert watch.update(model.state, include_image=True) == []
+
+    replace_scan_lens(model, 60.0)
+    (link,) = watch.update(model.state, include_image=True)
+    assert link.key == SOURCE_KEY
+    assert link.where_text == "15.00 mm in front of F of Paraxial f=+60 mm"
+    assert watch.update(model.state, include_image=True) == [link]  # it stays reported
+
+    model.put_back_on_focus([link.key])
+    assert model.state.source_z == pytest.approx(SCAN_Z - 60.0)
+    assert model.state.source_gap_locked  # the lock now holds the new length
+    assert watch.update(model.state, include_image=True) == []
+
+
+def test_moving_a_plane_or_a_lens_is_not_reported():
+    model, watch = relay(), FocusWatch()
+    watch.update(model.state, include_image=True)
+    model.state.image_z += 20.0
+    model.move_element(1, TUBE_Z + 30.0)
+    assert watch.update(model.state, include_image=True) == []
+
+
+def test_the_image_plane_is_reported_only_when_asked_for():
+    for include_image, keys in ((True, [IMAGE_KEY]), (False, [])):
+        model, watch = relay(), FocusWatch()
+        watch.update(model.state, include_image)
+        model.replace_lens(1, model.make_paraxial_lens(200.0))
+        assert [link.key for link in watch.update(model.state, include_image)] == keys
+
+
+def test_another_design_and_dismiss_clear_the_report():
+    model, watch = relay(), FocusWatch()
+    watch.update(model.state, include_image=True)
+    replace_scan_lens(model, 60.0)
+    assert watch.update(model.state, include_image=True)
+    watch.dismiss()
+    assert watch.update(model.state, include_image=True) == []
+
+    watch.update(relay().state, include_image=True)
+    other = relay()
+    replace_scan_lens(other, 60.0)  # a different state object: nothing to compare with
+    assert watch.update(other.state, include_image=True) == []
+
+
+def test_a_focal_point_before_the_axis_start_moves_the_lenses_instead():
+    model = relay()
+    replace_scan_lens(model, 150.0)  # its F would be at z = -50
+    model.put_back_on_focus([SOURCE_KEY])
+    state = model.state
+    assert state.source_z == 0.0
+    assert state.lenses[0].z == pytest.approx(150.0)
+    assert state.lenses[1].z - state.lenses[0].z == pytest.approx(TUBE_Z - SCAN_Z)
+
+
+def test_a_move_that_cannot_be_made_changes_nothing():
+    model = relay()
+    model.set_finite_object(True)
+    model.state.source_gap_locked = False
+    model.insert_element(model.make_aperture(z=SCAN_Z - 10.0, diameter_mm=5.0))
+    model.replace_lens(1, model.make_paraxial_lens(1.0))  # the aperture is now element 0
+    before = model.state.source_z
+    with pytest.raises(ValueError):  # the object would be behind the aperture
+        model.put_back_on_focus([SOURCE_KEY])
+    assert model.state.source_z == before
+
+
+def test_an_aperture_is_put_back():
+    model = relay()
+    model.insert_element(model.make_aperture(z=SCAN_Z + SCAN_F, diameter_mm=5.0))
+    model.move_element(1, SCAN_Z + SCAN_F + 12.0)
+    model.put_back_on_focus([(APERTURE, 0, REAR)])
+    assert model.state.elements[1].z == pytest.approx(SCAN_Z + SCAN_F)
+
+
+def test_making_a_plossl_takes_the_source_off_focus_and_it_can_be_put_back():
+    """The case that prompted this: the source stayed at the single achromat's focal point."""
+    model, watch = OpticalModel(add_default_lens=False), FocusWatch()
+    model.insert_element(model.make_lens("AC508-075-A", front_z=88.39))
+    state = model.state
+    state.source_gap_locked = False
+    state.source_z = focal_links(state)[0].focus_z_mm
+    state.source_gap_locked = True
+    watch.update(state, include_image=False)
+
+    model.replace_lens(0, model.make_lens("AC508-150-A"))
+    model.make_plossl(0)
+    (link,) = watch.update(state, include_image=False)
+    assert link.key == SOURCE_KEY and link.owner == "Plossl pair"
+    model.put_back_on_focus([link.key])
+    assert focal_links(model.state)[0].is_on

@@ -2,10 +2,12 @@
 
 ## Scope
 `c.__init__` (exports OM) `c.state` `c.model` `c.placement` `c.apertures` `c.detector`
-`c.stop` `c.key_planes` `c.moving` `c.gaps` `c.assemblies` `c.plossl` `c.replacement` `c.gap_optimisation` `c.history` `c.examples`.
+`c.stop` `c.back_aperture` `c.key_planes` `c.moving` `c.gaps` `c.assemblies` `c.plossl` `c.replacement` `c.gap_optimisation` `c.focusing` `c.focal_links` `c.history` `c.examples`
+`c.named_designs`.
 Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane` `test_assemblies`
 `test_plossl` `test_lens_replacement` `test_gap_optimisation` `test_undo` `test_unsaved_changes`
-`test_apertures` `test_aperture_in_locked_gap` `test_detector` `test_stop` `test_key_planes`; gui `test_placing` `test_gaps` `test_assemblies` `test_undo`
+`test_apertures` `test_aperture_in_locked_gap` `test_detector` `test_stop` `test_back_aperture`
+`test_key_planes` `test_focusing` `test_focal_links` `test_examples`; gui `test_placing` `test_gaps` `test_assemblies` `test_undo`
 `test_apertures` `test_detector`.
 
 ## Map
@@ -26,6 +28,8 @@ Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane
   `contains`. `c.analysis` traces them.
 - `c.stop`: which element is the aperture stop (`is_stop`, one at most) and whether the flds
   fill it (`OS.fields_fill_stop`): `set_stop`, `set_fields_fill_stop`, `filled_stop`.
+- `c.back_aperture`: which element the beams are looked at on (`is_back_aperture`, one at most):
+  `set_back_aperture`, `back_aperture_index`, `clear_radius_mm`. Analysed by `c.field_sweep`.
 - `c.key_planes`: focal points of each lens or asm (`all_focal_planes`, `lens_unit`), foci of the
   selected fld (`foci`); `anchors`, `targets`, `snap`, `move_to` (exact, or refused).
 - `c.moving`: `move_element` (drag an element with its block; swap neighbouring blocks; loose
@@ -38,8 +42,22 @@ Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane
 - `c.replacement`: replace a lens/run in place, anchored on rear PP.
 - `c.gap_optimisation`: `optimise_gap` (collimate / focus) on a copy; `apply_optimisation`;
   `suggest_flip`. Slow path only.
+- `c.focusing`: where the IP belongs. `focus_z` (the IP only, as "Lock focus" uses): a real
+  focus; else for a collimated output `collimated_image_z` (one beam angle: just behind the
+  last element; else `source_image_z`); else refused. `autofocus` also puts SP on the first
+  lens where `source_may_go_to_first_lens`. `gap_optimisation.apply_optimisation` does the same
+  after collimating the system (#57).
+- `c.focal_links`: planes beside a lens or asm against its focal points (#57): `focal_links`
+  (SP, apertures, IP), `gap_notes` (what SV's gap labels add), `planes_matter` (when "close but
+  off" is worth saying), `FocusWatch` (a lens change took a plane off), `put_back_on_focus`.
+  Focal distances are cached per lens: cheap on every drag step.
 - `c.history`: `UndoHistory` of whole-OS deep copies; `same_design` ignores selected fld.
-- `c.examples`: built-in example designs (`basic_microscope`).
+- `c.named_designs`: `NamedDesign` (name, note, bench copy); add/update/edit/remove, choosing one
+  (`design_for_bench`), `matching_design`. Held by OM beside the bench (`OM.named_designs`), not
+  in OS; OM's `current_design` and `design_is_edited` say which one the bench is (#81).
+- `c.examples`: built-in example designs (`EXAMPLES`: beam expanders, telescope, scan relay,
+  `basic_microscope`), parts on the bench with no teaching text; Help > Examples and File >
+  New from Example. Collimating gaps are solved when built, then locked.
 
 ## Who calls the bench
 - GUI: MW and its helpers call OM directly, then `MW.request_update()`.
@@ -65,6 +83,9 @@ Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane
 - Every edit that can move the first lens or put something in front of the SP checks
   `placement.source_plane_problem` (on a copy first) and refuses.
 - The detector is not an element: it lives on the IP, blocks nothing and is not in OL or ZMX.
+- The back aperture is a mark like the stop: replacing the lens passes it on, a Plossl keeps it
+  on its first lens, it changes no optics (left out of `modified_since_import`), not in ZMX. It
+  may be an open aperture (a plane with no light blocked).
 - A stop aperture is never open. Replacing the stop lens passes the role on. With no stop (cleared
   or deleted) `OS.fields_fill_stop` is off too.
 - An open aperture has no OL surface (`surface_count` 0), so it cannot change a result.
@@ -77,6 +98,9 @@ Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane
   two locked ones and joins the asm; nothing else moves. Dragged on, or deleted, it leaves what
   was around it locked and the asm whole (`c.moving`).
 - SP never behind the first lens. SP gap locked at 0 mm by default, so SP follows the first lens.
+- The IP is moved only to a real focus or to the image of the SP (`c.focusing`); with
+  neither (diverging light; collimated output with the SP at the first lens) autofocus raises
+  and "Lock focus" leaves it. Never clamp it to the last lens.
 - Locked IP gap: IP moves with the last lens; refuses autofocus, "Lock focus", new lenses behind.
 - Edits are refused, never silently adjusted (typed gaps, Plossl overlap, replacement overlap).
 - `UndoHistory` does not watch: the front end calls `record` when nothing is held (MW does it in
@@ -188,3 +212,34 @@ while dragging or placing, elements snap to them and to foci, by themselves or b
 F'; a menu moves them there exactly. Rob's choices.
 W: eyeballing is not enough for an iris at a focus or an objective's back focal plane. Images of
 the source or stop are left to #96: in the 4f systems of interest they fall on f.
+
+### 261129 The back aperture is a mark on an element, saved with the design (#44)
+D: one lens or aperture may be marked `is_back_aperture` (`c.back_aperture`); project format 8.
+It changes no optics. The window, report and scripts all use it. Rob's choice.
+W: choosing the plane afresh in each view (not saved) would let them disagree. A free z position
+rather than an element left to named planes (#96).
+
+### 261129 Named designs are kept beside the bench, not in it (#81)
+D: OM holds `named_designs` (name, note, bench copy), saved in the project file. The current one
+is the design the bench matches, else the last chosen ("edited"). Choosing one is an undo step;
+keeping, renaming and forgetting are not. A named design has no import record. Rob chose named
+designs over sending snapshots to the browser or comparing saved files.
+W: outside OS, undo snapshots stay small and undo never changes the list. Matching by content
+keeps the current design right after undo. Lessons (#92) reuse the idea for their steps.
+
+### 261129 A collimated output: the number of beam angles decides (#57)
+D: one angle: IP just behind the last element; on autofocus and "Collimate", SP also goes to the
+first lens if every beam is collimated on the axis and the source gap unlocked ("Lock focus"
+never moves SP). Two or more angles (and object points): IP at the image of SP, wherever SP is.
+W: Rob's choice. Going by where SP stood sent an expander's IP ~1.3 m away (SP 11 mm in front).
+Forcing 1 f behind the last lens rejected: beams cross there only in a true 4f.
+
+### 261129 Planes on focal points are labelled, and an edit that moves one off is reported (#57)
+D: gap labels show "= F"/"= F′", or "9.2 off F" when within 25% of the focal distance (only
+for a collimated output from several beam angles, or object points). A lens change that takes a
+plane off a focal point raises a bar with "Move back". Rob chose both, to try them. Thresholds
+and the condition: ours.
+W: Rob missed that a locked source gap, kept through a Plossl swap, left SP off F. An absent
+"snapped" mark was rejected as easy to overlook; a lock that holds "on F" is left for later
+(needs state and file format). Lens-to-lens spacing is not labelled: real-ray "Collimate" ends
+a little off confocal, so it would warn about good designs.

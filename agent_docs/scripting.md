@@ -1,8 +1,8 @@
 # scripting: the Python Bench, the MCP server and the agent link
 
 ## Scope
-`raycrafter.api` `raycrafter.aperture_methods` `raycrafter.assembly_methods`
-`raycrafter.detector_methods` `raycrafter.stop_methods` `raycrafter.plane_methods` `raycrafter.field_methods` `raycrafter.gap_methods`
+`raycrafter.api` `raycrafter.analysis_methods` `raycrafter.aperture_methods` `raycrafter.assembly_methods`
+`raycrafter.detector_methods` `raycrafter.sweep_methods` `raycrafter.collimation_methods` `raycrafter.named_design_methods` `raycrafter.stop_methods` `raycrafter.plane_methods` `raycrafter.field_methods` `raycrafter.gap_methods` `raycrafter.glass_methods` `raycrafter.wavefront_methods` `raycrafter.polychromatic_methods` `raycrafter.image_methods`
 `raycrafter.design_files` `raycrafter.__init__` `m.*`. Window end of the link: `g.agent_link`
 (gui.md).
 Tests: unit `test_api` `test_mcp_tools` `test_mcp_server` `test_agent_link`; gui `test_window`
@@ -12,14 +12,30 @@ Tests: unit `test_api` `test_mcp_tools` `test_mcp_server` `test_agent_link`; gui
 - `raycrafter.api`: `Bench` (+ `ElementInfo` `FieldInfo` `DesignSummary`). `Bench()` headless;
   `Bench.connect()` drives the open window. Edits go through `DesignTools`; analyses run locally
   on a copy and return NumPy results (`_call`, `_state`). HOT.
-- `*_methods.py`, `design_files.py`: `Bench` mixins (`aperture_methods`, assemblies/user parts,
-  flds, gaps/SP, detector, stop, planes, files), split out to keep `api.py` under 1000 lines.
+- `*_methods.py`, `design_files.py`: `Bench` mixins (`analysis_methods`, `aperture_methods`, assemblies/user parts,
+  flds, gaps/SP, detector, stop, planes, sweeps, files), split out to keep `api.py` under 1000 lines.
 - `raycrafter.__init__`: lazy `Bench` import so `import raycrafter` doesn't load OL/matplotlib.
 - `m.tools`: `DesignTools`: every agent operation as plain methods on an OM; no MCP library.
   HOT.
 - `m.detector_tools`: `DesignTools` mixin: get, set and remove the detector.
 - `m.stop_tools`: `DesignTools` mixin: get and set the aperture stop; make the flds fill it.
 - `m.plane_tools`: `DesignTools` mixin: `get_key_planes`, `move_element_to`.
+- `m.analysis_tools`: `DesignTools` mixin: the curve getters (MTF, ray fan, through-focus,
+  field curvature, distortion); `json_number`.
+- `m.named_design_tools`: `DesignTools` mixin: `list_designs`, `save_design`, `choose_design`,
+  `edit_design`, `remove_design`, `compare_designs`; link-only `get_named_design_states` (for
+  `Bench.write_comparison`).
+- `m.collimation_tools`: `DesignTools` mixin: `get_collimation`.
+- `m.glass_tools`: `DesignTools` mixin: `get_transmission`, `get_dispersion`. Bench side:
+  `raycrafter.glass_methods` (`transmission`, `dispersion` and their spectra; local, on a copy).
+- `m.image_tools`: `DesignTools` mixin: `get_image_simulation` (returns a PNG; `m.server`
+  wraps it as an image). Bench side: `raycrafter.image_methods`.
+- `m.polychromatic_tools`: `DesignTools` mixin: `get_polychromatic_spot`,
+  `get_polychromatic_mtf`, `get_focal_shift`. Bench side: `raycrafter.polychromatic_methods`.
+- `m.wavefront_tools`: `DesignTools` mixin: `get_psf`, `get_wavefront_vs_field`. Bench side:
+  `raycrafter.wavefront_methods`.
+- `m.sweep_tools`: `DesignTools` mixin: `get_footprint`, `get_rms_vs_field`,
+  `get_back_aperture`, `set_back_aperture`.
 - `m.server`: publishes `DesignTools` over MCP (`build_server`, `main` = `raycrafter-mcp`).
 - `m.link`: localhost HTTP link (`LinkServer` in the window, `LinkClient` in MCP/Bench), port and
   token in `~/.raycrafter/agent_link.json` (`RAYCRAFTER_LINK_FILE` overrides; tests point it

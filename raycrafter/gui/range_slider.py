@@ -87,13 +87,13 @@ class RangeSlider(QWidget):
 
         painter.setPen(Qt.PenStyle.NoPen)
         groove_top = centre_y - GROOVE_HEIGHT_PX / 2.0
-        painter.setBrush(QBrush(QColor(palette.FAINT)))
+        painter.setBrush(QBrush(QColor(palette.BORDER)))
         painter.drawRoundedRect(QRectF(left, groove_top, right - left, GROOVE_HEIGHT_PX), 2, 2)
-        painter.setBrush(QBrush(QColor(palette.LENS)))
+        painter.setBrush(QBrush(QColor(palette.ACCENT)))
         painter.drawRect(QRectF(low_x, groove_top, high_x - low_x, GROOVE_HEIGHT_PX))
 
-        painter.setPen(QPen(QColor(palette.LENS), 1.5))
-        painter.setBrush(QBrush(QColor("white")))
+        painter.setPen(QPen(QColor(palette.MEDALLION_RING), 1.5))
+        painter.setBrush(QBrush(QColor(palette.MEDALLION)))
         for handle_x in (low_x, high_x):
             radius = self.handle_radius_px
             painter.drawEllipse(QPointF(handle_x, centre_y), radius, radius)

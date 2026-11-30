@@ -7,11 +7,12 @@ Tests: unit `test_physics` (ACT508-200-A BFL etc.; must always pass) `test_fast_
 
 ## Map
 - `c.prescription`: `LensSurface`; surfaces of one catalogue lens; `surface_sag`,
-  `flipped_prescription`, `lens_thickness`, `prescription_from_zmx_text`. No OL objects.
+  `glass_elements` (also used by the 3D scene and STEP export), `flipped_prescription`, `lens_thickness`, `prescription_from_zmx_text`. No OL objects.
 - `c.optic_builder`: OS -> OL `Optic` (`build_optic`), rebuilt on every update; `glass` (cached,
   shared by every build); clear apertures on every lens surface; a set iris is a flat surface,
   an open one has none; the OL stop is the first lens surface, or the element the flds fill
-  (`filled_stop`); `build_optic_for_beam` /
+  (`filled_stop`); `is_afocal` (a focal length of 1000 km or more is
+  infinite, #57; use it, not `isfinite`); `build_optic_for_beam` /
   `build_optic_for_object` (OL's own object + entrance pupil, for MTF and ZMX export);
   `save_zmx`.
 - `c.ray_launch`: each fld's rays made in numpy (`launch_beam`, `launch_from_point`,
@@ -20,9 +21,11 @@ Tests: unit `test_physics` (ACT508-200-A BFL etc.; must always pass) `test_fast_
   `launch_fields` is the entry point: when the flds fill the stop it aims them together
   (`_Aim`; `unaimable_fields`). `AimMemory` (OM's `aim_memory`, used by `trace_fast`) starts
   each redraw from the last solution.
+  `TiltedBeam` is a beam tilted in x too, made by `c.field_sweep` only.
 - `c.aiming`: `aim`, the vectorised Newton/Broyden solver for real ray aiming (no optics).
 - `c.fields`: the two kinds of fld (`BeamField` = object at infinity, `ObjectPoint` = finite
-  object on SP); switching a design between them; `field_height_mm`, `chief_ray_angle_deg`;
+  object on SP); switching a design between them; `field_height_mm`, `chief_ray_angle_deg`, `swung_to_angle`
+  (one fld at another angle, for analyses);
   `set_rays_per_field` (rays drawn per fld, `OS.rays_per_field`; limits in `c.state`).
 - `c.field_colours`: the colour each fld is drawn in (`field_colours(state)`; never read
   `field.colour` to draw): `OS.colour_rule` (`ColourRule` in `c.state`) by wavelength, angle,

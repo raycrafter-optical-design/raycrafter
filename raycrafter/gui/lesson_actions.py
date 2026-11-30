@@ -1,0 +1,198 @@
+"""Help > Optics tutorials: the lessons, played in the web browser with the window following
+(#92).
+
+``LessonActions`` serves the lessons (``raycrafter.lessons.server``) and opens their list in
+the web browser. When the lesson page asks for a step, the window puts that step's design on
+the bench (``raycrafter.lessons.session``), shows the plots the step names, and switches on
+its teaching overlays. Ending the lesson, or quitting, puts the student's own design, plots
+and overlays back. The server answers from its own thread, so its requests reach the window
+through Qt signals.
+
+The page's "Switch to RayCrafter" button brings the window to the front, and "Switch to
+lesson" in the window's lesson bar goes back to the browser (``window_switching``).
+"""
+
+from __future__ import annotations
+
+import webbrowser
+from typing import TYPE_CHECKING
+
+from PyQt6.QtCore import QObject, pyqtSignal
+from PyQt6.QtWidgets import QMessageBox
+
+from raycrafter.gui import window_switching
+from raycrafter.gui.lesson_bar import LessonBar
+from raycrafter.gui.polychromatic_panel import COLOUR_VIEWS
+from raycrafter.lessons.server import LessonCallbacks, LessonServer
+from raycrafter.lessons.session import LessonSession
+
+if TYPE_CHECKING:
+    from raycrafter.gui.main_window import MainWindow
+
+STATUS_MESSAGE_MS = 5000
+
+
+def show_plots(window: MainWindow, kinds: tuple[str, ...]) -> None:
+    """Bring the tabs of these plots (``figures.PLOT_KINDS``) to the front; where two are
+    in one tab widget, the first named wins. The ray diagram is always shown."""
+    panels = {
+        "spot_diagram": window.spot_panel,
+        "through_focus": window.through_focus_panel,
+        "focal_rays": window.focal_rays_panel,
+        "detector": window.detector_panel,
+        "mtf": window.mtf_panel,
+        "ray_fan": window.ray_fan_panel,
+        "footprint": window.footprint_panel,
+        "rms_vs_field": window.rms_vs_field_panel,
+        "vignetting": window.vignetting_panel,
+        "psf": window.psf_panel,
+        "wavefront_vs_field": window.wavefront_panel,
+        **dict.fromkeys(COLOUR_VIEWS, window.colour_panel),
+        "field_curvature": window.field_curvature_panel,
+        "grid_distortion": window.distortion_panel,
+        "distortion": window.distortion_panel,
+        "back_aperture": window.back_aperture_panel,
+        "pupil_walk": window.back_aperture_panel,
+    }
+    window.show_in_bottom_right(window.field_tabs)
+    for kind in reversed(kinds):
+        if kind in COLOUR_VIEWS:
+            window.colour_panel.choose_view(kind)
+        panel = panels.get(kind)
+        if panel is not None:
+            for tabs in window.analysis_tab_widgets():
+                if tabs.indexOf(panel) >= 0:
+                    tabs.setCurrentWidget(panel)
+
+
+class LessonActions(QObject):
+    """Plays lessons on ``window``.
+
+    Parameters
+    ----------
+    window : MainWindow
+        The window whose bench follows the lesson.
+
+    Attributes
+    ----------
+    bar : LessonBar
+        Shown in the window while a lesson is on; the window puts it in its layout.
+    """
+
+    step_requested = pyqtSignal(str, int)  # load a step's design
+    open_requested = pyqtSignal(str, int)  # load it unless it is already on the bench
+    switch_requested = pyqtSignal(str, int)  # that, and bring the window forward
+    end_requested = pyqtSignal()
+
+    def __init__(self, window: MainWindow) -> None:
+        super().__init__(window)
+        self.window = window
+        self.session = LessonSession()
+        self.server: LessonServer | None = None
+        self.browser: str | int | None = None  # the program the lesson page was last in
+        self.bar = LessonBar()
+        self.bar.switch_button.clicked.connect(self.switch_to_lesson)
+        self._tabs_before: list | None = None  # what to show again when the lesson ends
+        self._overlays_before: set[str] | None = None
+        self.step_requested.connect(self.show_step)
+        self.open_requested.connect(self.open_step)
+        self.switch_requested.connect(self.switch_to_app)
+        self.end_requested.connect(self.end_lesson)
+
+    def open_lessons(self) -> None:
+        """Help > Optics tutorials: open the list of lessons in the web browser."""
+        if self.server is None:
+            callbacks = LessonCallbacks(
+                load_step=self.step_requested.emit,
+                open_step=self.open_requested.emit,
+                show_app=self.switch_requested.emit,
+                end_lesson=self.end_requested.emit,
+            )
+            server = LessonServer(callbacks)
+            try:
+                server.start()
+            except OSError as error:  # e.g. no local port can be opened
+                QMessageBox.critical(
+                    self.window, "Lessons", f"Could not start the lessons:\n{error}"
+                )
+                return
+            self.server = server
+        webbrowser.open(self.server.url)
+        self._say(f"Lessons opened at {self.server.url}")
+
+    def show_step(self, name: str, number: int) -> None:
+        """Put a lesson step on the bench, with its plots and overlays."""
+        self._note_browser()
+        window = self.window
+        if window.is_dragging():
+            return  # the page can ask again; a drag must not be cut short
+        first_step = not self.session.active
+        if first_step:
+            self._tabs_before = [tabs.currentWidget() for tabs in window.analysis_tab_widgets()]
+            self._overlays_before = set(window.side_view.teaching.groups_shown)
+        try:
+            self.session.show_step(window.model, name, number)
+        except (ValueError, IndexError) as error:
+            self._say(str(error))
+            return
+        lesson = self.session.lesson
+        assert lesson is not None  # set by show_step
+        step = lesson.steps[number - 1]
+        window.show_replaced_design(counts_as_saved=True)
+        show_plots(window, step.step.plots)
+        window.set_teaching_groups(set(step.step.overlays))
+        window.files.update_title()
+        self.bar.show_step(lesson.title, number, len(lesson.steps), step.title)
+        prefix = "Lesson started (your design is set aside): " if first_step else ""
+        self._say(f"{prefix}{lesson.title}, step {number}: {step.title}")
+
+    def open_step(self, name: str, number: int) -> None:
+        """Put a step on the bench unless it is there already, keeping the student's edits."""
+        if self.session.is_showing(name, number):
+            self._note_browser()
+        else:
+            self.show_step(name, number)
+
+    def switch_to_app(self, name: str, number: int) -> None:
+        """The page's "Switch to RayCrafter": the step on the bench, and the window in front."""
+        self.open_step(name, number)
+        window_switching.bring_to_front(self.window)
+
+    def switch_to_lesson(self) -> None:
+        """Go to the lesson's page: back to the browser it is open in, or open it again."""
+        lesson = self.session.lesson
+        if lesson is None or self.server is None:
+            return
+        if self.server.page_is_open(lesson.name) and self.browser is not None:
+            if window_switching.switch_to_program(self.browser):
+                return
+        webbrowser.open(self.server.lesson_url(lesson.name))
+
+    def end_lesson(self) -> None:
+        """Put the student's own design, plots and overlays back."""
+        if not self.session.active:
+            return
+        window = self.window
+        self.session.end(window.model)
+        self.bar.hide()
+        window.show_replaced_design()
+        if self._tabs_before is not None:
+            for tabs, shown in zip(window.analysis_tab_widgets(), self._tabs_before):
+                tabs.setCurrentWidget(shown)
+        window.set_teaching_groups(self._overlays_before or set())
+        window.files.update_title()
+        self._say("Lesson ended: your own design is back")
+
+    def stop(self) -> None:
+        """When the window closes: end any lesson and stop serving."""
+        self.end_lesson()
+        if self.server is not None:
+            self.server.stop()
+            self.server = None
+
+    def _note_browser(self) -> None:
+        """A page has just asked for something, so what is in front is likely its browser."""
+        self.browser = window_switching.frontmost_other_program() or self.browser
+
+    def _say(self, message: str) -> None:
+        self.window.statusBar().showMessage(message, STATUS_MESSAGE_MS)

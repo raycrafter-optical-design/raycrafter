@@ -1,0 +1,352 @@
+"""How much light is lost across the field: vignetting and relative illumination (#50).
+
+The selected field is swung from the axis out to an angle (``fields.swung_to_angle``, as for
+the other field sweeps), and at each angle two things are found:
+
+- **The share transmitted**: of the light launched as the design describes the field, the
+  share that reaches the image plane, from rays spread evenly over the area of its pupil.
+  What stops the rest is named: each element (a lens rim or an aperture), and the rays that
+  cannot reach a stop the fields are to fill.
+- **The relative illumination**: how bright the image of an evenly bright scene is there,
+  compared with on the axis. The aperture is taken to be filled (the stop if one is chosen,
+  else the front of the first lens), whatever the field's own width. It follows from the
+  conservation of energy: the light a small patch of the scene sends through the system,
+  divided by the area of the image plane that patch covers.
+
+  - The **light** from the patch: for a scene at infinity (beams), the area of the beam that
+    gets through, across its direction; for a point of a finite object, the projected solid
+    angle of the cone that gets through (the area its direction cosines L, M cover). Either
+    area is found from rays over the pupil: how the quantity varies with the place in the
+    pupil is fitted by a polynomial, and the area it magnifies each place by is summed over
+    the rays that get through.
+  - The **area it covers**: how far the chief ray moves on the image plane, in x and y, as
+    the field is turned a little (per solid angle of the scene, or per area of the object).
+    So distortion and the focus of the image plane count.
+
+  For a thin lens at the stop this gives the cos^4 law. It takes the blur to be small beside
+  the distance over which the brightness changes, and gives nothing where there is no image
+  (a collimated output) or for a beam that converges or diverges.
+
+Losses in the glass and at surfaces (``transmission``) are not included.
+
+It has no Qt code.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field, replace
+
+import numpy as np
+from optiland.optic import Optic
+
+from raycrafter.core.analysis import transmitted
+from raycrafter.core.collimation import compute_collimation
+from raycrafter.core.detector import pupil_points
+from raycrafter.core.field_sweep import checked_max_angle, why_no_sweep
+from raycrafter.core.fields import swung_to_angle
+from raycrafter.core.optic_builder import build_optic
+from raycrafter.core.ray_launch import (
+    TiltedBeam,
+    join_rays,
+    launch_fields_reporting,
+    trace_rays,
+)
+from raycrafter.core.state import AnyField, BeamField, ObjectPoint, OpticalState
+from raycrafter.core.stop import stop_index, with_stop_filled
+
+VIGNETTING_POINTS = 21  # angles from 0 to the largest
+VIGNETTING_RAYS = 600  # spread over the pupil's area, at each angle
+FIELD_STEP_DEG = 0.05  # the small turn of a field that measures the area its image covers
+# The highest total power of the polynomial fitted to a quantity over the pupil, and the
+# fewest rays it is fitted to.
+FIT_ORDER = 6
+FEWEST_RAYS_TO_FIT = 60
+
+
+@dataclass
+class Blocker:
+    """Something that stops some of the light, and the share it stops at each angle."""
+
+    name: str
+    element_index: int | None  # None for rays that no element stops
+    fraction: np.ndarray  # of the light launched, 0 to 1, one for each angle
+
+
+@dataclass
+class VignettingResult:
+    """What gets through, and how bright the image is, against field angle.
+
+    At each angle ``transmitted`` and the ``fraction`` of every blocker add up to 1. With
+    nothing to sweep the arrays are empty and ``unavailable_reason`` says why; where only
+    the relative illumination cannot be found, it is NaN and ``illumination_note`` says why.
+    """
+
+    field_index: int  # the field that was swept
+    angles_deg: np.ndarray  # from 0 to the largest
+    transmitted: np.ndarray  # share of the light launched that reaches the image plane
+    relative_illumination: np.ndarray  # to the axis's, for a filled aperture
+    blockers: list[Blocker] = field(default_factory=list)  # the first in the light's path first
+    stop_name: str = ""  # of the element taken as the stop for the relative illumination
+    stop_chosen: bool = False  # False: the first lens stands in for a stop
+    illumination_note: str = ""
+    unaimable_angles_deg: list[float] = field(default_factory=list)  # as in FootprintResult
+    unavailable_reason: str = ""
+
+    def blocked_at(self, angle_index: int) -> list[tuple[str, float]]:
+        """(name, share) of what stops light at one angle, the largest share first."""
+        shares = [
+            (blocker.name, float(blocker.fraction[angle_index]))
+            for blocker in self.blockers
+            if blocker.fraction[angle_index] > 0.0
+        ]
+        return sorted(shares, key=lambda each: -each[1])
+
+
+def compute_vignetting(
+    state: OpticalState, max_angle_deg: float | None = None, points: int = VIGNETTING_POINTS
+) -> VignettingResult:
+    """The share of the selected field transmitted, and the relative illumination, for field
+    angles from 0 to the largest (see the module docstring).
+
+    Parameters
+    ----------
+    state : OpticalState
+        The bench.
+    max_angle_deg : float, optional
+        The largest angle in front of the first lens. If not given, that of the design's most
+        oblique field, or ``field_sweep.DEFAULT_MAX_ANGLE_DEG`` if all are on the axis.
+    points : int
+        Angles from 0 to the largest.
+
+    Raises
+    ------
+    ValueError
+        If the angle or the number of points is out of range.
+    """
+    max_angle = checked_max_angle(state, max_angle_deg, points)
+    reason = why_no_sweep(state) or ("" if state.lenses else "No lens on the bench")
+    if reason:
+        empty = np.empty(0)
+        return VignettingResult(
+            state.selected_field_index, empty, empty, empty, unavailable_reason=reason
+        )
+    angles = np.linspace(0.0, max_angle, points)
+    result = VignettingResult(
+        state.selected_field_index,
+        angles,
+        transmitted=np.zeros(points),
+        relative_illumination=np.full(points, np.nan),
+    )
+    _find_losses(state, result)
+    _find_illumination(state, result)
+    return result
+
+
+def _swept(state: OpticalState, angles_deg: np.ndarray) -> list[AnyField]:
+    return [swung_to_angle(state, state.selected_field, angle) for angle in angles_deg]
+
+
+def _trace(state: OpticalState, angles_deg: np.ndarray) -> tuple[Optic, object, list[int]]:
+    """Trace the swung field's rays at every angle together: the system, the rays (angle by
+    angle) and the numbers of the angles whose light could not fill the stop."""
+    optic = build_optic(state)
+    pupil_x, pupil_y = pupil_points(VIGNETTING_RAYS)
+    launched, unaimable = launch_fields_reporting(
+        state, _swept(state, angles_deg), optic, pupil_x, pupil_y
+    )
+    return optic, trace_rays(optic, join_rays(launched)), unaimable
+
+
+def _find_losses(state: OpticalState, result: VignettingResult) -> None:
+    """Fill in the share transmitted at each angle, and who stops the rest."""
+    optic, rays, unaimable = _trace(state, result.angles_deg)
+    shape = (result.angles_deg.size, VIGNETTING_RAYS)
+    arrived = transmitted(rays).reshape(shape)
+    result.transmitted = arrived.mean(axis=1)
+    result.unaimable_angles_deg = [float(result.angles_deg[number]) for number in unaimable]
+
+    # A ray is lost at the first surface where it has no intensity, or no longer a position.
+    alive = (np.asarray(optic.surfaces.intensity, dtype=float) > 0) & np.isfinite(
+        np.asarray(optic.surfaces.x, dtype=float)
+    )  # surfaces x rays
+    remaining = ~arrived.ravel()
+    found: dict[str, Blocker] = {}  # by name
+
+    def add(name: str, element_index: int | None, lost: np.ndarray) -> None:
+        if name not in found:
+            found[name] = Blocker(name, element_index, np.zeros(result.angles_deg.size))
+        found[name].fraction += lost.reshape(shape).sum(axis=1) / VIGNETTING_RAYS
+
+    never_launched = remaining & ~(np.asarray(optic.surfaces.intensity, dtype=float)[0] > 0)
+    if never_launched.any():
+        add("cannot reach the stop", None, never_launched)
+        remaining &= ~never_launched
+    for element_index, element in enumerate(state.elements):
+        first, last = state.surface_range(element_index)
+        for surface in range(first, last + 1):  # empty for an element with no surface
+            lost = remaining & ~alive[surface]
+            if lost.any():
+                add(f"{element.name} (element {element_index})", element_index, lost)
+                remaining &= ~lost
+    if remaining.any():  # reached the last element, but not the image plane
+        add("misses the image plane", None, remaining)
+    result.blockers = list(found.values())
+
+
+def _find_illumination(state: OpticalState, result: VignettingResult) -> None:
+    """Fill in the relative illumination, from a copy of the bench with its aperture filled."""
+    filled = with_stop_filled(state)
+    index = stop_index(filled)
+    assert index is not None  # set by with_stop_filled
+    result.stop_name = filled.elements[index].name
+    result.stop_chosen = stop_index(state) is not None
+    light = filled.selected_field
+    if isinstance(light, BeamField) and light.vergence_dioptres != 0.0:
+        result.illumination_note = (
+            "No relative illumination for a converging or diverging beam: use object points "
+            "for a scene at a finite distance"
+        )
+        return
+    if compute_collimation(replace(filled, fields=_swept(filled, result.angles_deg[:1]),
+                                   selected_field_index=0)).is_collimated:  # fmt: skip
+        result.illumination_note = (
+            "No relative illumination: the output is collimated, so there is no image to light"
+        )
+        return
+
+    optic = build_optic(filled)
+    light_through = light_from_scene(filled, optic, result.angles_deg)
+    image_area = _image_area_per_patch(filled, optic, result.angles_deg)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        irradiance = light_through / image_area
+    if not (np.isfinite(irradiance[0]) and irradiance[0] > 0.0):
+        result.illumination_note = (
+            "No relative illumination: the aperture cannot be filled, or no light gets "
+            "through, on the axis"
+        )
+        return
+    result.relative_illumination = irradiance / irradiance[0]
+    if not np.isfinite(irradiance).all():
+        result.illumination_note = "No relative illumination where the aperture cannot be filled"
+
+
+def light_from_scene(
+    state: OpticalState, optic: Optic, angles_deg: np.ndarray, count_blocked: bool = False
+) -> np.ndarray:
+    """At each angle of the selected field, the light a patch of the scene sends through: the
+    area of the beam that gets through across its direction (mm^2), or an object point's
+    projected solid angle. NaN where the aperture cannot be filled.
+
+    With ``count_blocked``, all the light launched is counted, whether or not it gets
+    through (for a caller that follows each ray itself, as ``image_simulation`` does).
+    """
+    pupil_x, pupil_y = pupil_points(VIGNETTING_RAYS)
+    launched, unaimable = launch_fields_reporting(
+        state, _swept(state, angles_deg), optic, pupil_x, pupil_y
+    )
+    rays = join_rays(launched)
+    beams = not state.has_finite_object
+    # Read before the trace moves the rays on.
+    names = ("x", "y") if beams else ("L", "M")
+    shape = (angles_deg.size, VIGNETTING_RAYS)
+    first, second = (np.array(getattr(rays, name), dtype=float).reshape(shape) for name in names)
+    across = np.array(rays.N, dtype=float).reshape(shape) if beams else np.ones(shape)
+    if count_blocked:
+        arrived = np.ones(shape, dtype=bool)
+    else:
+        arrived = transmitted(trace_rays(optic, rays)).reshape(shape)
+    return np.array(
+        [
+            np.nan
+            if number in unaimable
+            # Rays of a beam start on a plane across the axis; seen along the beam, their
+            # area is smaller by the cosine of its angle.
+            else across[number].mean()
+            * covered_area(pupil_x, pupil_y, first[number], second[number], arrived[number])
+            for number in range(angles_deg.size)
+        ]
+    )
+
+
+def _image_area_per_patch(state: OpticalState, optic: Optic, angles_deg: np.ndarray) -> np.ndarray:
+    """At each angle, the area of the image plane covered per unit of the scene: per solid
+    angle for a scene at infinity (mm^2 per steradian), per area of a finite object. From
+    the chief rays of the field turned a little up, down and to the side."""
+    light = state.selected_field
+    # Four fields at each angle: turned down, turned up, as it is, and turned to the side.
+    nearby: list[AnyField] = []
+    steps_up, steps_side = [], []  # how far each is turned, in the scene's own measure
+    for angle in angles_deg:
+        down = swung_to_angle(state, light, angle - FIELD_STEP_DEG)
+        up = swung_to_angle(state, light, angle + FIELD_STEP_DEG)
+        here = swung_to_angle(state, light, angle)
+        if isinstance(here, ObjectPoint):  # measured in mm on the object
+            assert isinstance(up, ObjectPoint) and isinstance(down, ObjectPoint)
+            across_mm = abs(up.height_y_mm - here.height_y_mm)
+            side: AnyField = replace(here, height_x_mm=across_mm)
+            steps_up.append(up.height_y_mm - down.height_y_mm)
+            steps_side.append(across_mm)
+        else:  # measured by the slopes (dx/dz, dy/dz) of the beam
+            side = TiltedBeam.from_beam(here, FIELD_STEP_DEG)
+            slopes = np.tan(np.radians([angle - FIELD_STEP_DEG, angle + FIELD_STEP_DEG]))
+            steps_up.append(slopes[1] - slopes[0])
+            steps_side.append(np.tan(np.radians(FIELD_STEP_DEG)))
+        nearby += [down, up, here, side]
+    centre = np.zeros(1)
+    launched, unaimable = launch_fields_reporting(state, nearby, optic, centre, centre)
+    rays = trace_rays(optic, join_rays(launched))
+    positions = np.column_stack([np.asarray(rays.x, dtype=float), np.asarray(rays.y, dtype=float)])
+    at_down, at_up, at_here, at_side = positions.reshape(angles_deg.size, 4, 2).transpose(1, 0, 2)
+
+    # Steradians of a distant scene per unit area of the slopes; an object is its own measure.
+    scene_per_unit = np.ones(angles_deg.size)
+    if not state.has_finite_object:
+        scene_per_unit = (1.0 + np.tan(np.radians(angles_deg)) ** 2) ** -1.5
+    with np.errstate(divide="ignore", invalid="ignore"):
+        by_y = (at_up - at_down) / np.array(steps_up)[:, None]
+        by_x = (at_side - at_here) / np.array(steps_side)[:, None]
+        area = np.abs(by_x[:, 0] * by_y[:, 1] - by_x[:, 1] * by_y[:, 0]) / scene_per_unit
+    for number in unaimable:
+        area[number // 4] = np.nan
+    return area
+
+
+def covered_area(
+    pupil_x: np.ndarray,
+    pupil_y: np.ndarray,
+    first: np.ndarray,
+    second: np.ndarray,
+    arrived: np.ndarray,
+) -> float:
+    """The area that two quantities of the rays cover, over the part of the pupil that gets
+    through: the integral there of |d(first, second) / d(pupil)|.
+
+    Parameters
+    ----------
+    pupil_x, pupil_y : numpy.ndarray
+        Where in the unit pupil each ray is: points that each stand for the same area.
+    first, second : numpy.ndarray
+        The two quantities of each ray (NaN for a ray that has none).
+    arrived : numpy.ndarray
+        Boolean: which rays get through.
+
+    Returns
+    -------
+    float
+        0 if nothing gets through; NaN if too few rays have values to fit.
+    """
+    if not arrived.any():
+        return 0.0
+    usable = np.isfinite(first) & np.isfinite(second)
+    if usable.sum() < FEWEST_RAYS_TO_FIT:
+        return float("nan")
+    powers = [(i, total - i) for total in range(FIT_ORDER + 1) for i in range(total + 1)]
+    basis = np.column_stack([pupil_x**i * pupil_y**j for i, j in powers])
+    d_by_x = np.column_stack([i * pupil_x ** max(i - 1, 0) * pupil_y**j for i, j in powers])
+    d_by_y = np.column_stack([j * pupil_x**i * pupil_y ** max(j - 1, 0) for i, j in powers])
+    fits = [
+        np.linalg.lstsq(basis[usable], values[usable], rcond=None)[0] for values in (first, second)
+    ]
+    jacobian = (d_by_x @ fits[0]) * (d_by_y @ fits[1]) - (d_by_y @ fits[0]) * (d_by_x @ fits[1])
+    area_per_ray = np.pi / pupil_x.size  # of the unit pupil
+    return float(np.abs(jacobian[arrived]).sum() * area_per_ray)

@@ -39,7 +39,7 @@ from PyQt6.QtWidgets import (
 from raycrafter.core.replacement import SAME_FOCAL_LENGTH_TOLERANCE
 from raycrafter.gui.current_first_combo import CurrentFirstComboBox
 from raycrafter.gui.range_slider import RangeSlider
-from raycrafter.gui.style import CONTEXT_BAR_BOX_HEIGHT_PX
+from raycrafter.gui.style import CONTEXT_BAR_BOX_HEIGHT_PX, MEDALLION_BUTTON_SIZE_PX
 from raycrafter.gui.tool_icons import ITALIC_F, lens_sign_icon
 from raycrafter.lenscatalog.catalog import CatalogEntry
 from raycrafter.lenscatalog.selection import (
@@ -57,10 +57,9 @@ CATALOGUE_NAME = "Thorlabs"  # the only catalogue so far
 EXPAND_ALL_BELOW = 40  # with fewer lenses shown than this, every group is opened
 SLIDER_STEPS = 1000  # resolution of the range sliders
 RANGE_SLIDER_WIDTH_PX = 110
-RANGE_SLIDER_HANDLE_PX = 5  # small handles, like the context bar's other sliders
+RANGE_SLIDER_HANDLE_PX = 6  # small handles, like the context bar's other sliders
 RANGE_TEXT_WIDTH_PX = 84  # room for "4.0-2500 mm"
 COATING_COMBO_WIDTH_PX = 190  # room for "Suits the beams (555 nm)"
-SIGN_ICON_SIZE = QSize(14, 14)  # the + and - in their 22 px buttons
 SEARCH_TO_TREE_PX = 6
 TREE_TO_COUNT_PX = 11
 PART_NUMBER_ROLE = Qt.ItemDataRole.UserRole  # where a lens row keeps its part number
@@ -167,7 +166,7 @@ class LensFilterControls(QWidget):
         for button in (self.hide_positive_button, self.hide_negative_button):
             button.setObjectName("lensSignButton")
             button.setCheckable(True)
-            button.setIconSize(SIGN_ICON_SIZE)
+            button.setIconSize(QSize(MEDALLION_BUTTON_SIZE_PX, MEDALLION_BUTTON_SIZE_PX))
 
         self.focal_length_slider = RangeSlider(0, SLIDER_STEPS, RANGE_SLIDER_HANDLE_PX)
         self.focal_length_text = QLabel()

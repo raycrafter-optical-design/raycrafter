@@ -17,15 +17,37 @@ def test_report_contains_every_plot(focused_model):
     focused_model.state.selected_field.angle_deg = 3.0
     page = build_report_html(focused_model)
     assert page.startswith("<!DOCTYPE html>")
-    assert page.count("<svg") == 6  # ray diagram plus five analysis plots
+    assert (
+        page.count("<svg") == 17
+    )  # ray diagram, tutorial, eight analysis plots, two of distortion
     assert "ACT508-200-A" in page
+
+
+def test_report_gives_the_field_of_view_once_a_field_is_off_the_axis(focused_model):
+    on_axis_only = build_report_html(focused_model)
+    assert 'data-key="footprint"' in on_axis_only and 'data-key="rms_vs_field"' in on_axis_only
+    assert '<span class="label">Field of view</span>' not in on_axis_only
+
+    focused_model.state.selected_field.angle_deg = 3.0
+    page = build_report_html(focused_model)
+    assert '<span class="label">Field of view</span>' in page
+    assert "mm over ±3 deg" in page and "Field of view: x " in page
+
+
+def test_a_marked_back_aperture_adds_its_two_plots(focused_model):
+    assert 'data-key="back_aperture"' not in build_report_html(focused_model)
+    focused_model.set_back_aperture(0)
+    page = build_report_html(focused_model)
+    assert 'data-key="back_aperture"' in page and 'data-key="pupil_walk"' in page
+    assert page.count("<svg") == 17
+    assert "ACT508-200-A (back aperture)" in page
 
 
 def test_report_includes_a_paraxial_lens(focused_model):
     focused_model.insert_element(focused_model.make_paraxial_lens(-150.0, z=40.0))
     focused_model.autofocus()
     page = build_report_html(focused_model)
-    assert page.count("<svg") == 6
+    assert page.count("<svg") == 15
     assert "Paraxial f=-150 mm" in page
 
 
@@ -33,7 +55,7 @@ def test_a_finite_object_report_adds_the_two_distortion_plots():
     model = OpticalModel(add_default_lens=False)
     model.state = basic_microscope()
     page = build_report_html(model)
-    assert page.count("<svg") == 8
+    assert page.count("<svg") == 15
     assert 'data-key="grid_distortion"' in page and 'data-key="distortion"' in page
     assert "Max distortion +0.000%" in page
 

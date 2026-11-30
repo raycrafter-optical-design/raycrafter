@@ -1,0 +1,41 @@
+"""The back aperture: the element at whose plane the beams are looked at (#44).
+
+In a scanning system the beam should stay put on the objective's back aperture at every scan
+angle. One lens or aperture, or none (the default), is marked as that place
+(``is_back_aperture``). The mark blocks and bends no light: it only says which plane
+``field_sweep.compute_back_aperture`` looks at. It can be the objective itself, or an
+aperture (even an open one, which blocks nothing) put where the back aperture is.
+
+It has no Qt code.
+"""
+
+from __future__ import annotations
+
+from raycrafter.core.state import AnyElement, OpticalState, PlacedAperture
+
+
+def back_aperture_index(state: OpticalState) -> int | None:
+    """The index of the element marked as the back aperture, or None."""
+    marked = (index for index, element in enumerate(state.elements) if element.is_back_aperture)
+    return next(marked, None)
+
+
+def clear_radius_mm(element: AnyElement) -> float | None:
+    """How far from the axis (mm) light gets through the element; None for an open aperture."""
+    if isinstance(element, PlacedAperture):
+        return None if element.diameter_mm is None else 0.5 * element.diameter_mm
+    return element.semi_aperture
+
+
+def set_back_aperture(state: OpticalState, element_index: int | None) -> None:
+    """Mark an element as the back aperture (instead of any other), or none (None).
+
+    Raises
+    ------
+    IndexError
+        If there is no such element.
+    """
+    if element_index is not None and not 0 <= element_index < len(state.elements):
+        raise IndexError(f"There is no element {element_index}")
+    for index, element in enumerate(state.elements):
+        element.is_back_aperture = index == element_index

@@ -29,8 +29,6 @@ from __future__ import annotations
 import copy
 from dataclasses import fields, replace
 
-import numpy as np
-
 from raycrafter.core import assemblies, gaps, optic_builder, placement
 from raycrafter.core.state import BeamField, OpticalState, PlacedLens
 
@@ -69,7 +67,7 @@ def principal_planes_z(
         return lenses[0].z, lenses[0].z  # a thin lens is its own principal plane
     state = lenses_alone(lenses, wavelength_nm)
     paraxial = optic_builder.build_optic(state).paraxial
-    if not np.isfinite(float(paraxial.f2())):
+    if optic_builder.is_afocal(float(paraxial.f2())):
         return None
     # Optiland gives the front principal plane relative to the first surface, and the rear
     # one relative to the image surface.
@@ -181,8 +179,11 @@ def replace_lenses(
 
     new_run = copy.deepcopy(new_lenses)
     was_stop = any(lens.is_stop for lens in old_run)
+    was_back_aperture = any(lens.is_back_aperture for lens in old_run)
     for position, lens in enumerate(new_run):
-        lens.is_stop = was_stop and position == 0  # the role passes to what takes its place
+        # The roles pass to what takes its place.
+        lens.is_stop = was_stop and position == 0
+        lens.is_back_aperture = was_back_aperture and position == 0
     new_length = new_run[-1].back_z - new_run[0].z
     if locked_before:
         front_z = old_run[0].z

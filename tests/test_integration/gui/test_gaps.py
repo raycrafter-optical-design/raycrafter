@@ -287,3 +287,49 @@ def test_the_gap_dialog_suggests_flipping_a_lens(application, monkeypatch):
     assert model.air_gaps()[0].width_mm == pytest.approx(140.35, abs=0.02)
     assert not model.air_gaps()[0].locked
     window.close()
+
+
+def two_paraxial_lenses(window: MainWindow) -> None:
+    """f = 50 mm at z = 100, then f = 200 mm at z = 350: an afocal pair, as in a 4f system."""
+    window.model.new_design()
+    for focal_length_mm, front_z in ((50.0, 100.0), (200.0, 350.0)):
+        window.model.insert_element(window.model.make_paraxial_lens(focal_length_mm, front_z))
+
+
+def test_lock_focus_moves_only_the_image_plane_of_a_beam_expander(application):
+    window = MainWindow()
+    window.show()
+    two_paraxial_lenses(window)  # 250 mm apart: collimated light leaves them
+    window.model.set_source_gap_locked(False)
+    window.model.set_source_z(80.0)
+    window.show_replaced_design()
+    application.processEvents()
+
+    window.lock_focus_button.setChecked(True)
+    application.processEvents()
+    assert window.model.state.image_z == pytest.approx(351.0)
+    assert window.model.state.source_z == 80.0
+    assert "EFL" not in window.status_label.text()
+
+    window.lock_focus_button.setChecked(False)
+    window.run_autofocus()
+    assert window.model.state.source_z == pytest.approx(100.0)
+    assert "just behind the last element" in window.statusBar().currentMessage()
+    window.close()
+
+
+def test_autofocus_on_a_4f_system_says_where_the_image_plane_went(application):
+    window = MainWindow()
+    window.show()
+    two_paraxial_lenses(window)
+    window.model.set_source_gap_locked(False)
+    window.model.set_source_z(50.0)  # the front focal plane of the first lens
+    window.model.add_field().angle_deg = 2.0  # a second angle: the beams cross somewhere
+    window.show_replaced_design()
+    application.processEvents()
+
+    window.run_autofocus()
+    application.processEvents()
+    assert window.model.state.image_z == pytest.approx(350.0 + 200.0)
+    assert "image of the source plane" in window.statusBar().currentMessage()
+    window.close()

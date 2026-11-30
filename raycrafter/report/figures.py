@@ -9,6 +9,7 @@ into something that can be embedded in the report or sent to an agent.
 
 from __future__ import annotations
 
+import html
 import io
 import re
 
@@ -28,26 +29,51 @@ from raycrafter.core.analysis import (
     ThroughFocusResult,
     airy_radius,
 )
+from raycrafter.core.dispersion import compute_dispersion_spectrum
 from raycrafter.core.distortion import DistortionResult, compute_distortion
 from raycrafter.core.field_colours import field_colours
-from raycrafter.core.fields import chief_ray_angle_deg, field_height_mm
+from raycrafter.core.field_sweep import (
+    BackApertureResult,
+    FootprintResult,
+    RmsVsFieldResult,
+    compute_back_aperture,
+    compute_footprint,
+    compute_rms_vs_field,
+)
+from raycrafter.core.fields import chief_ray_angle_deg
+from raycrafter.core.focal_rays import FocalRaysResult, compute_focal_rays, focus_groups
+from raycrafter.core.overlays import Annotations, compute_annotations
 from raycrafter.core.plot_geometry import (
+    MAPPING_NAMES,
     aperture_blade_mm,
     aperture_radius_mm,
     axis_ranges,
+    back_aperture_view_half_width_mm,
+    circle_outline,
     detector_outline,
     detector_view_half_width_mm,
+    distortion_current_value,
     distortion_limit_percent,
     distortion_title,
+    focus_entry_labels,
+    footprint_view_half_width_mm,
     grid_polylines,
     largest_magnitude,
+    length_line_heights_mm,
     lens_surface_arcs,
+    overlay_plane_labels,
+    principal_plane_half_height_mm,
     ray_fan_limit_um,
+    ray_line_segments,
     ray_polylines,
     spot_view_half_width_um,
+    vignetting_curves,
 )
 from raycrafter.core.state import OpticalState, PlacedAperture, PlacedLens
 from raycrafter.core.stop import stop_index
+from raycrafter.core.transmission import compute_transmission_spectrum
+from raycrafter.core.vignetting import VignettingResult, compute_vignetting
+from raycrafter.core.wavefront import compute_psf, compute_wavefront_vs_field
 
 # Keep text as text in the SVG, so the page's own font is used and stays crisp.
 rcParams["svg.fonttype"] = "none"
@@ -57,6 +83,9 @@ WIDE_FIGURE_SIZE = (6.6, 3.9)  # the two plots in the bottom row
 SQUARE_MARGINS = dict(left=0.17, right=0.97, top=0.97, bottom=0.14)
 WIDE_MARGINS = dict(left=0.11, right=0.98, top=0.97, bottom=0.16)
 GRID_MARGINS = dict(left=0.17, right=0.97, top=0.92, bottom=0.14)  # room for a title
+FOCUS_FIGURE_SIZE = (13.4, 3.9)  # inches: the full width of the page
+FOCUS_MARGINS = dict(left=0.06, right=0.99, top=0.92, bottom=0.15)
+LEGEND_ABOVE_MARGINS = dict(left=0.11, right=0.98, top=0.84, bottom=0.16)
 
 _figure_counter = 0  # gives each SVG its own id prefix, so inline SVGs on one page cannot clash
 
@@ -74,6 +103,10 @@ def style_axes(axes) -> None:
     for label in (axes.xaxis.label, axes.yaxis.label):
         label.set_color("#495057")
         label.set_size(10)
+
+
+VIGNETTING_FIGURE_SIZE = (10.0, 3.2)  # inches: wide, with its legend beside it
+VIGNETTING_MARGINS = dict(left=0.07, right=0.72, top=0.93, bottom=0.15)
 
 
 def new_axes(figure_size: tuple, margins: dict, x_label: str, y_label: str):
@@ -102,6 +135,14 @@ def figure_to_inline_svg(figure: Figure) -> str:
     root_tag_end = svg_text.index(">")
     root_tag = re.sub(r'\s(width|height)="[^"]*"', "", svg_text[:root_tag_end])
     return root_tag + svg_text[root_tag_end:]
+
+
+def notes_html(notes: list[str]) -> str:
+    """A short list of notes to go under a plot in a report; nothing if there are none."""
+    if not notes:
+        return ""
+    items = "".join(f"<li>{html.escape(note)}</li>" for note in notes)
+    return f'<ul class="notes">{items}</ul>'
 
 
 def figure_to_png_bytes(figure: Figure, dots_per_inch: int = 100) -> bytes:
@@ -141,20 +182,29 @@ def draw_aperture(axes, aperture: PlacedAperture, open_diameter_mm: float) -> No
         )
 
 
-def draw_ray_diagram(state: OpticalState, fast_trace: FastTrace) -> Figure:
+def draw_ray_diagram(
+    state: OpticalState,
+    fast_trace: FastTrace,
+    annotations: Annotations | None = None,
+    ranges: tuple[tuple[float, float], tuple[float, float]] | None = None,
+) -> Figure:
     """The side view: lenses and apertures, every field's rays (in its colour) and the image
-    plane."""
+    plane. With ``annotations``, the teaching overlays on top, the fields' rays faded.
+    ``ranges`` (z and y, mm) replaces the side view's own (``plot_geometry.axis_ranges``)."""
     figure, axes = new_axes(
         (13.0, 4.4), dict(left=0.05, right=0.99, top=0.97, bottom=0.14), "z (mm)", "y (mm)"
     )
-    z_range, y_range = axis_ranges(state)
+    z_range, y_range = ranges or axis_ranges(state)
     axes.set_xlim(*z_range)
     axes.set_ylim(*y_range)
     axes.axhline(0, color=palette.AXIS_LINE, linewidth=0.9, linestyle="--", zorder=1)
 
+    ray_alpha = 1.0 if annotations is None else palette.FADED_RAY_ALPHA
     for paths, field_colour in zip(fast_trace.paths, field_colours(state)):
         for ray_z, ray_y in ray_polylines(paths):
-            axes.plot(ray_z, ray_y, color=field_colour, linewidth=1.3, zorder=3)
+            axes.plot(ray_z, ray_y, color=field_colour, linewidth=1.3, zorder=3, alpha=ray_alpha)
+    if annotations is not None:
+        draw_annotations(axes, state, annotations, y_range)
 
     # Lenses: a filled glass body between the first and last surface, every surface outlined.
     for element_index, lens in enumerate(state.elements):
@@ -191,7 +241,7 @@ def draw_ray_diagram(state: OpticalState, fast_trace: FastTrace) -> Figure:
             top_mm = element.semi_aperture
         axes.text(
             0.5 * (element.z + element.back_z),
-            min(top_mm + 1.0, y_range[1] - 1.5),
+            min(top_mm + 1.0, y_range[1] * 0.95),
             "stop",
             color="white",
             fontsize=9.0,
@@ -215,7 +265,7 @@ def draw_ray_diagram(state: OpticalState, fast_trace: FastTrace) -> Figure:
         )
     axes.text(
         state.image_z,
-        y_range[1] - 1.5,
+        y_range[1] * 0.95,
         "image",
         color="white",
         fontsize=9.5,
@@ -225,6 +275,83 @@ def draw_ray_diagram(state: OpticalState, fast_trace: FastTrace) -> Figure:
         bbox={"boxstyle": "round,pad=0.3", "facecolor": palette.IMAGE, "edgecolor": "none"},
     )
     return figure
+
+
+def draw_annotations(
+    axes, state: OpticalState, annotations: Annotations, y_range: tuple[float, float]
+) -> None:
+    """The teaching overlays (``raycrafter.core.overlays``) on a side view's axes."""
+    ray_colours = {"chief": palette.CHIEF_RAY, "marginal": palette.MARGINAL_RAY}
+    for ray in annotations.rays:
+        colour = ray_colours[ray.kind]
+        axes.plot(ray.z, ray.y, color=colour, linewidth=2.0, zorder=7)
+        for virtual_z, virtual_y in zip(ray.virtual_z, ray.virtual_y):
+            axes.plot(virtual_z, virtual_y, color=colour, linewidth=1.3, linestyle="--", zorder=7)
+
+    top = y_range[1]
+    labels = overlay_plane_labels(annotations)
+    for plane in annotations.planes:
+        style = "--" if plane.virtual else "-"
+        if plane.radius_mm is None:  # a principal plane: dotted across the lenses
+            half = principal_plane_half_height_mm(state)
+            axes.plot(
+                [plane.z_mm] * 2, [-half, half], color=palette.CARDINAL, linestyle=":", lw=1.4
+            )
+            axes.text(
+                plane.z_mm, half, plane.label, color=palette.CARDINAL, ha="center", va="bottom"
+            )
+            continue
+        colour = palette.STOP if plane.kind == "stop" else palette.PUPIL
+        for side in (1.0, -1.0):  # a short bar beyond each edge of the opening
+            edge = side * plane.radius_mm
+            axes.plot(
+                [plane.z_mm] * 2,
+                [edge, edge + side * 0.06 * top],
+                color=colour,
+                lw=3,
+                linestyle=style,
+                solid_capstyle="butt",
+                zorder=8,
+            )
+        label = labels[plane.kind]
+        if not label:
+            continue  # named with another plane, or by the diagram's own "stop" tag
+        # The entrance pupil is named above the axis, the exit pupil below it.
+        side = -1.0 if plane.kind == "exit_pupil" else 1.0
+        axes.text(
+            plane.z_mm,
+            side * min(plane.radius_mm + 0.08 * top, 0.9 * top),
+            label,
+            color=colour,
+            ha="center",
+            va="top" if side < 0 else "bottom",
+            fontsize=8.5,
+            zorder=8,
+        )
+
+    for point in annotations.points:
+        axes.plot(point.z_mm, 0.0, marker="o", markersize=5, color=palette.CARDINAL, zorder=8)
+        below = -0.06 * top if point.kind.startswith("focal") else -0.12 * top
+        axes.text(point.z_mm, below, point.label, color=palette.CARDINAL, ha="center", va="top")
+
+    heights = length_line_heights_mm(y_range, len(annotations.lengths))
+    for length, height in zip(annotations.lengths, heights):
+        axes.annotate(
+            "",
+            (length.end_z_mm, height),
+            (length.start_z_mm, height),
+            arrowprops={"arrowstyle": "<->", "color": palette.LENGTH, "lw": 1.0},
+        )
+        middle = 0.5 * (length.start_z_mm + length.end_z_mm)
+        axes.text(
+            middle,
+            height,
+            length.label,
+            color=palette.LENGTH,
+            ha="center",
+            va="bottom",
+            fontsize=8.5,
+        )
 
 
 def draw_spot_diagram(state: OpticalState, fast_trace: FastTrace) -> Figure:
@@ -331,7 +458,8 @@ def draw_mtf(mtf: MtfResult) -> Figure:
             color=palette.TEXT,
         )
         return figure
-    axes.set_xlim(0, mtf.frequency[-1])
+    if mtf.frequency[-1] > 0.0:  # 0 for a parallel output beam, which has no cutoff (#57)
+        axes.set_xlim(0, mtf.frequency[-1])
     axes.set_ylim(0, 1.02)
     axes.legend(frameon=False, fontsize=9, labelcolor=palette.TEXT)
     return figure
@@ -429,26 +557,263 @@ def draw_distortion_grid(result: DistortionResult) -> Figure:
     return figure
 
 
-def draw_distortion_curve(result: DistortionResult, current_height_mm: float) -> Figure:
-    """Distortion against object height; a dashed line marks the current field's height."""
-    figure, axes = new_axes(WIDE_FIGURE_SIZE, WIDE_MARGINS, "distortion (%)", "object height (mm)")
+def draw_distortion_curve(result: DistortionResult, current_value: float) -> Figure:
+    """Distortion against object height, or for beams against field angle by both rules; a
+    dashed line marks the current field (``plot_geometry.distortion_current_value``)."""
+    value_label = "field angle (deg)" if result.is_angle_field else "object height (mm)"
+    figure, axes = new_axes(WIDE_FIGURE_SIZE, WIDE_MARGINS, "distortion (%)", value_label)
     axes.axvline(0, color=palette.FAINT, linewidth=1)
     if result.has_grid:
-        axes.axhline(current_height_mm, color=palette.FAINT, linewidth=1, linestyle="--")
-        axes.set_ylim(0, result.heights[-1] * 1.02)
+        axes.axhline(current_value, color=palette.FAINT, linewidth=1, linestyle="--")
+        axes.set_ylim(0, result.curve_values[-1] * 1.02)
     else:
         axes.set_title(result.unavailable_reason, fontsize=10, color=palette.TEXT)
-    axes.plot(
-        result.height_distortion_percent,
-        result.heights,
-        color=palette.TANGENTIAL,
-        linewidth=2,
-        marker="o",
-        markersize=3,
-    )
+    curves: list[tuple]
+    if result.is_angle_field:
+        curves = [
+            (result.f_tan_percent, MAPPING_NAMES["f-tan"], palette.TANGENTIAL, "-"),
+            (result.f_theta_percent, MAPPING_NAMES["f-theta"], palette.SAGITTAL, "--"),
+        ]
+    else:
+        curves = [(result.height_distortion_percent, None, palette.TANGENTIAL, "-")]
+    for percent, label, colour, style in curves:
+        axes.plot(
+            percent,
+            result.curve_values,
+            color=colour,
+            linestyle=style,
+            linewidth=2,
+            marker="o",
+            markersize=3,
+            label=label,
+        )
+    if result.is_angle_field:
+        axes.legend(frameon=False, fontsize=9, labelcolor=palette.TEXT)
     limit = distortion_limit_percent(result)
     axes.set_xlim(-limit, limit)
     return figure
+
+
+def draw_footprint(state: OpticalState, result: FootprintResult) -> Figure:
+    """The image plane face-on, everything at its true position: the design's fields in their
+    colours (each chief ray ringed), the scan of angles in grey, the two-dimensional scan as
+    a faint grid, and the detector's outline."""
+    figure, axes = new_axes(SQUARE_FIGURE_SIZE, GRID_MARGINS, "x (mm)", "y (mm)")
+    axes.set_aspect("equal", adjustable="box")
+
+    if result.unavailable_reason:
+        axes.set_title(result.unavailable_reason, fontsize=10, color=palette.TEXT)
+    else:
+        grid = result.grid_chief_ray_points
+        axes.plot(*grid_polylines(grid[..., 0], grid[..., 1]), color=palette.FAINT, linewidth=0.8)
+        for spot in result.scan_spots:
+            axes.scatter(spot.position_x, spot.position_y, s=2, color=palette.AIRY, linewidths=0)
+        chief_x, chief_y = result.scan_chief_ray_points.T
+        axes.plot(chief_x, chief_y, color=palette.AIRY, linewidth=1, marker="o", markersize=2.5)
+        for end in (0, -1):  # label the two ends of the scan with their angles
+            if np.isfinite(chief_y[end]):
+                axes.annotate(
+                    f"{result.angles_deg[end]:+.4g}°",
+                    (chief_x[end], chief_y[end]),
+                    xytext=(8, 0),
+                    textcoords="offset points",
+                    va="center",
+                    fontsize=9,
+                    color=palette.TEXT,
+                )
+
+    # The selected field is drawn last, so it lies on top.
+    selected_index = state.selected_field_index
+    drawing_order = [index for index in range(len(state.fields)) if index != selected_index]
+    colours = field_colours(state)
+    for index in drawing_order + [selected_index]:
+        spot = result.field_spots[index]
+        colour = colours[index]
+        axes.scatter(spot.position_x, spot.position_y, s=5, color=colour, linewidths=0, zorder=3)
+        axes.plot(
+            *result.field_chief_ray_points[index],
+            color=colour,
+            linestyle="none",
+            marker="o",
+            markersize=9,
+            markerfacecolor="none",
+            zorder=3,
+        )
+
+    if state.detector is not None:
+        axes.plot(*detector_outline(state.detector), color=palette.DETECTOR, linewidth=1.8)
+
+    half_width = footprint_view_half_width_mm(result, state.detector)
+    axes.set_xlim(-half_width, half_width)
+    axes.set_ylim(-half_width, half_width)
+    return figure
+
+
+def draw_rms_vs_field(result: RmsVsFieldResult) -> Figure:
+    """RMS spot radius against field angle, a curve for each wavelength, with its Airy radius
+    dashed in the same colour. A hollow marker means part of the light is cut off at that
+    angle."""
+    figure, axes = new_axes(
+        WIDE_FIGURE_SIZE, LEGEND_ABOVE_MARGINS, "field angle (deg)", "RMS spot radius (um)"
+    )
+    if result.unavailable_reason:
+        axes.set_title(result.unavailable_reason, fontsize=10, color=palette.TEXT)
+        return figure
+
+    colours = palette.curve_colours(result.wavelengths_nm)
+    rms_um = result.rms_radius * 1000.0
+    airy_um = result.airy_radius * 1000.0
+    for row, (wavelength, colour) in enumerate(zip(result.wavelengths_nm, colours)):
+        marker = "os^Dv"[row % 5]
+        style = dict(color=colour, linestyle="none", marker=marker, markersize=4)
+        label = f"{wavelength:g} nm"
+        if np.isfinite(airy_um[row]):
+            label += f" (Airy {airy_um[row]:.2f} um)"
+            axes.axhline(airy_um[row], color=colour, linewidth=1.1, linestyle="--")
+        axes.plot(
+            result.angles_deg,
+            rms_um[row],
+            color=colour,
+            linewidth=1.6,
+            marker=marker,
+            markersize=4,
+            markevery=[int(n) for n in np.flatnonzero(~result.vignetted[row])],
+            label=label,
+        )
+        cut = result.vignetted[row]
+        axes.plot(result.angles_deg[cut], rms_um[row][cut], markerfacecolor="white", **style)
+
+    axes.set_xlim(0, result.angles_deg[-1] * 1.02)
+    axes.set_ylim(0, (largest_magnitude(rms_um, airy_um) or 1.0) * 1.1)
+    axes.legend(
+        loc="lower center",
+        bbox_to_anchor=(0.5, 1.0),
+        ncols=2,
+        frameon=False,
+        fontsize=8,
+        labelcolor=palette.TEXT,
+    )
+    return figure
+
+
+def draw_back_aperture(state: OpticalState, result: BackApertureResult) -> Figure:
+    """The back aperture face-on: its clear aperture, and each field's footprint in its
+    colour (an outline round the rim rays, a cross at the beam's centre)."""
+    figure, axes = new_axes(SQUARE_FIGURE_SIZE, GRID_MARGINS, "x (mm)", "y (mm)")
+    axes.set_aspect("equal", adjustable="box")
+    if not result.field_footprints:
+        axes.set_title(result.unavailable_reason, fontsize=10, color=palette.TEXT)
+        return figure
+    axes.set_title(result.element_name, fontsize=10, color=palette.TEXT)
+    if result.radius_mm is not None:
+        axes.plot(*circle_outline(result.radius_mm), color=palette.APERTURE, linewidth=1.8)
+
+    colours = field_colours(state)
+    for footprint, colour in zip(result.field_footprints, colours):
+        axes.plot(footprint.rim_x, footprint.rim_y, color=colour, linewidth=1.3)
+        axes.plot(*footprint.centre, color=colour, marker="+", markersize=9)
+
+    half_width = back_aperture_view_half_width_mm(result)
+    axes.set_xlim(-half_width, half_width)
+    axes.set_ylim(-half_width, half_width)
+    return figure
+
+
+def draw_vignetting(result: VignettingResult) -> Figure:
+    """The share of the light transmitted and the relative illumination against field angle,
+    with what is lost at each rim or aperture."""
+    figure, axes = new_axes(
+        VIGNETTING_FIGURE_SIZE, VIGNETTING_MARGINS, "field angle (deg)", "percent"
+    )
+    if result.unavailable_reason:
+        axes.set_title(result.unavailable_reason, fontsize=10, color=palette.TEXT)
+        return figure
+    curves = vignetting_curves(result)
+    for name, values, colour, dashed in curves:
+        axes.plot(
+            result.angles_deg,
+            values,
+            color=colour,
+            linestyle="--" if dashed else "-",
+            linewidth=1.1 if name.startswith("lost") else 2.0,
+            label=name,
+        )
+    axes.set_xlim(0, result.angles_deg[-1])
+    # Relative illumination can pass 100%, where the image is brighter off the axis.
+    top = largest_magnitude(*[values for _name, values, _colour, _dashed in curves], floor=100.0)
+    axes.set_ylim(-2, 1.04 * top)
+    axes.legend(
+        loc="center left",
+        bbox_to_anchor=(1.01, 0.5),
+        frameon=False,
+        fontsize=8.5,
+        labelcolor=palette.TEXT,
+    )
+    return figure
+
+
+def draw_pupil_walk(result: BackApertureResult) -> Figure:
+    """Where the beam's centre is on the back aperture (y and x) against scan angle."""
+    figure, axes = new_axes(WIDE_FIGURE_SIZE, WIDE_MARGINS, "scan angle (deg)", "beam centre (mm)")
+    if result.angles_deg.size == 0:
+        axes.set_title(result.unavailable_reason, fontsize=10, color=palette.TEXT)
+        return figure
+    centres = result.scan_centres
+    axes.axhline(0, color=palette.FAINT, linewidth=1)
+    for column, name, colour, style in (
+        (1, "y", palette.TANGENTIAL, "-"),
+        (0, "x", palette.SAGITTAL, "--"),
+    ):
+        axes.plot(
+            result.angles_deg,
+            centres[:, column],
+            color=colour,
+            linestyle=style,
+            linewidth=2,
+            marker="o",
+            markersize=3.5,
+            label=name,
+        )
+    # Never zoomed in on rounding noise: a conjugate plane shows a flat line on zero.
+    limit = largest_magnitude(centres, floor=0.1) * 1.1
+    axes.set_ylim(-limit, limit)
+    axes.legend(frameon=False, fontsize=9, labelcolor=palette.TEXT)
+    return figure
+
+
+def draw_focal_rays(result: FocalRaysResult, label: str) -> Figure:
+    """The rays near the image plane (green) for every wavelength, each in its colour, with
+    its best focus as a pale line. ``label`` names the field."""
+    figure, axes = new_axes(
+        FOCUS_FIGURE_SIZE, FOCUS_MARGINS, "distance from image plane (mm)", "height (um)"
+    )
+    if result.unavailable_reason:
+        axes.set_title(result.unavailable_reason, fontsize=10, color=palette.TEXT)
+        return figure
+    axes.set_title(label, fontsize=10, color=palette.TEXT)
+    axes.axvline(0, color=palette.IMAGE, linewidth=2)
+    colours = palette.curve_colours([each.wavelength_nm for each in result.wavelengths])
+    for rays, colour in zip(result.wavelengths, colours):
+        if np.isfinite(rays.best_focus_mm):
+            axes.axvline(rays.best_focus_mm, color=colour, linewidth=5, alpha=0.3)
+        z, y = ray_line_segments(result.z_range_mm, rays)
+        axes.plot(z, y, color=colour, linewidth=0.9, label=f"{rays.wavelength_nm:g} nm")
+    axes.set_xlim(*result.z_range_mm)
+    axes.legend(frameon=False, fontsize=9, labelcolor=palette.TEXT, loc="upper left")
+    return figure
+
+
+def _focus_label(state: OpticalState, result: FocalRaysResult) -> str:
+    """What the rays through focus show: the label of the traced field's entry."""
+    groups = focus_groups(state)
+    labels = focus_entry_labels(state, groups)
+    return next(label for group, label in zip(groups, labels) if result.field_index in group)
+
+
+def draw_selected_focal_rays(state: OpticalState) -> Figure:
+    """Compute and draw the rays through focus of the selected field."""
+    result = compute_focal_rays(state)
+    return draw_focal_rays(result, _focus_label(state, result))
 
 
 # The plots that can be asked for by name (by scripts and AI agents), as in the GUI's panels.
@@ -462,6 +827,21 @@ PLOT_KINDS = (
     "field_curvature",
     "grid_distortion",
     "distortion",
+    "footprint",
+    "rms_vs_field",
+    "vignetting",
+    "psf",
+    "wavefront_vs_field",
+    "colour_spot",
+    "colour_mtf",
+    "focal_shift",
+    "image_simulation",
+    "back_aperture",
+    "pupil_walk",
+    "focal_rays",
+    "teaching",
+    "transmission",
+    "dispersion",
 )
 
 
@@ -470,7 +850,11 @@ def draw_named_plot(state: OpticalState, kind: str) -> Figure:
 
     MTF, ray fan, through-focus and field curvature show the selected field; the ray and
     spot diagrams show every field. The two distortion plots cover the whole field of view,
-    at the selected field's wavelength. The detector plot shows every field.
+    at the selected field's wavelength. The detector plot shows every field. The footprint
+    shows every field and a scan of the selected one, and RMS against field angle sweeps the
+    selected one; both go to the largest angle of the design's fields (see ``field_sweep``).
+    The back aperture plots show every field on the marked element, and the beam centre as
+    the selected field is scanned; with no element marked they only say so.
 
     Raises
     ------
@@ -499,6 +883,43 @@ def draw_named_plot(state: OpticalState, kind: str) -> Figure:
             analysis.compute_field_curvature(state),
             chief_ray_angle_deg(state, state.selected_field),
         )
+    if kind == "footprint":
+        return draw_footprint(state, compute_footprint(state))
+    if kind == "rms_vs_field":
+        return draw_rms_vs_field(compute_rms_vs_field(state))
+    if kind == "vignetting":
+        return draw_vignetting(compute_vignetting(state))
+    if kind in ("psf", "wavefront_vs_field"):
+        from raycrafter.report import wavefront_figures  # here: it imports this module
+
+        if kind == "psf":
+            return wavefront_figures.draw_psf(compute_psf(state))
+        return wavefront_figures.draw_wavefront_vs_field(compute_wavefront_vs_field(state))
+    if kind in ("colour_spot", "colour_mtf", "focal_shift"):
+        from raycrafter.report import polychromatic_figures  # here: it imports this module
+
+        return polychromatic_figures.draw_colour_plot(state, kind)
+    if kind == "image_simulation":
+        from raycrafter.report import image_figures  # here: it imports this module
+
+        return image_figures.draw_selected_image_simulation(state)
+    if kind == "teaching":
+        return draw_ray_diagram(state, analysis.trace_fast(state), compute_annotations(state))
+    if kind == "focal_rays":
+        return draw_selected_focal_rays(state)
+    if kind in ("transmission", "dispersion"):
+        from raycrafter.report import glass_figures  # here: it imports this module
+
+        wavelength_nm = state.selected_field.wavelength_nm
+        if kind == "transmission":
+            return glass_figures.draw_transmission(
+                compute_transmission_spectrum(state), wavelength_nm
+            )
+        return glass_figures.draw_dispersion(compute_dispersion_spectrum(state), wavelength_nm)
+    if kind == "back_aperture":
+        return draw_back_aperture(state, compute_back_aperture(state))
+    if kind == "pupil_walk":
+        return draw_pupil_walk(compute_back_aperture(state))
     if kind == "grid_distortion":
         return draw_distortion_grid(compute_distortion(state))
-    return draw_distortion_curve(compute_distortion(state), field_height_mm(state.selected_field))
+    return draw_distortion_curve(compute_distortion(state), distortion_current_value(state))

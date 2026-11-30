@@ -67,6 +67,37 @@ COATING_RANGES_NM = {
     "C": (1050.0, 1700.0),
 }
 
+# The reflectance of one coated surface: the limit Thorlabs publishes for the average over
+# each anti-reflection coating's range (A, B and C: below 0.5%; AB and D: below 1%; E and E1:
+# below 1.25%). For the laser-line (V) coatings it publishes "less than 0.25% at the coating
+# wavelength" (on the 532/1064 nm "YAG" lenses; assumed for the others), taken here to hold
+# within V_COAT_HALF_WIDTH_NM of that wavelength. Read from thorlabs.com on 2026-11-29.
+V_COAT_HALF_WIDTH_NM = 5.0
+_V_COAT_REFLECTANCE = 0.0025
+_V_COAT_WAVELENGTHS_NM = {
+    "532": (532.0,),
+    "633": (633.0,),
+    "780": (780.0,),
+    "1064": (1064.0,),
+    "YAG": (532.0, 1064.0),
+}
+COATING_REFLECTANCE: dict[str, tuple[tuple[tuple[float, float], float], ...]] = {
+    "A": (((350.0, 700.0), 0.005),),
+    "AB": (((400.0, 1100.0), 0.01),),
+    "B": (((650.0, 1050.0), 0.005),),
+    "C": (((1050.0, 1700.0), 0.005),),
+    "D": (((1650.0, 3000.0), 0.01),),
+    "E": (((2000.0, 5000.0), 0.0125),),
+    "E1": (((2000.0, 5000.0), 0.0125),),
+    **{
+        code: tuple(
+            ((centre - V_COAT_HALF_WIDTH_NM, centre + V_COAT_HALF_WIDTH_NM), _V_COAT_REFLECTANCE)
+            for centre in centres
+        )
+        for code, centres in _V_COAT_WAVELENGTHS_NM.items()
+    },
+}
+
 # ---------------------------------------------------------------------------------------
 # Aspheres are not offered yet: LensSurface stores only a radius, so they would be traced
 # as spheres. Remove this exclusion once aspheres are supported; see
@@ -78,6 +109,26 @@ UNSUPPORTED_CATEGORIES = {ASPHERES}
 def coating_name(coating_code: str) -> str:
     """Readable name of a Thorlabs coating code, e.g. "B" -> "B: 650-1050 nm"."""
     return COATING_NAMES.get(coating_code, f"{coating_code} coating")
+
+
+def coating_reflectance(coating: str, wavelength_nm: float) -> float | None:
+    """The reflectance (0 to 1) assumed for one surface with this coating, by its readable
+    name, e.g. "B: 650-1050 nm".
+
+    None where the wavelength is outside the coating's range, or the coating is not one of
+    COATING_REFLECTANCE: the surface is then treated as uncoated.
+
+    Example
+    -------
+    >>> coating_reflectance("B: 650-1050 nm", 800.0), coating_reflectance("B: 650-1050 nm", 555.0)
+    (0.005, None)
+    """
+    for code, bands in COATING_REFLECTANCE.items():
+        if coating_name(code) == coating:
+            for (shortest_nm, longest_nm), reflectance in bands:
+                if shortest_nm <= wavelength_nm <= longest_nm:
+                    return reflectance
+    return None
 
 
 def category_of(lens_record: dict) -> str:

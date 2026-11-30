@@ -6,6 +6,100 @@ and so the GUI can reuse it later.
 """
 
 EXPLANATIONS = {
+    "colour_spot": (
+        "Spot at all wavelengths",
+        [
+            "Where the selected field's rays land on the image plane at <b>every wavelength</b> "
+            "of the design, drawn together about the middle of them all.",
+            "The <b>combined RMS radius</b> takes in all of them, with each wavelength given the "
+            "same power. <b>Lateral colour</b> is how far apart the wavelengths' own middles "
+            "are: it grows off the axis and shows as coloured edges.",
+        ],
+    ),
+    "colour_mtf": (
+        "Polychromatic MTF",
+        [
+            "How much contrast is left in fine detail when the light holds <b>every wavelength</b> "
+            "of the design, each with the same power: 1 is full contrast, 0 none.",
+            "Both kinds of colour error lower it: wavelengths focusing at different distances, "
+            "and landing in different places. The dashed curve is the <b>diffraction limit</b>, "
+            "the same apertures with no aberrations at all.",
+        ],
+    ),
+    "focal_shift": (
+        "Focus shift with wavelength",
+        [
+            "Glass bends short wavelengths more than long ones, so each colour has its <b>best "
+            "focus</b> at a different distance. The curve gives it, measured from the image "
+            "plane; the dots are the design's own wavelengths.",
+            "A single lens gives a steep curve (about its focal length over its Abbe number "
+            "from blue to red). An <b>achromat</b> bends the curve back, so that two colours "
+            "share one focus.",
+        ],
+    ),
+    "psf": (
+        "Point spread function (PSF)",
+        [
+            "The image of a single point of light, with diffraction: what the system makes of a "
+            "star. A perfect system gives the <b>Airy pattern</b>, a bright disc with faint rings; "
+            "the dashed circle is the radius of its first dark ring.",
+            "The <b>Strehl ratio</b> is the brightness of the peak compared with that of a "
+            "perfect system of the same aperture: 1 is perfect, and 0.8 or more counts as "
+            "<b>diffraction limited</b>. The <b>RMS wavefront error</b> is how far the wavefront "
+            "is from a sphere, in waves.",
+            "Both are for the current image plane: defocus lowers them.",
+        ],
+    ),
+    "wavefront_vs_field": (
+        "Strehl ratio and wavefront error against field angle",
+        [
+            "How close to perfect the image is across the field of view, for each wavelength. "
+            "Above the dashed line at a <b>Strehl ratio of 0.8</b> the image is diffraction "
+            "limited; below, aberrations show.",
+            "The <b>RMS wavefront error</b> says the same in waves (about 0.075 at the limit) and "
+            "still means something where the Strehl ratio is tiny. A hollow marker means part "
+            "of the light is cut off at that angle.",
+        ],
+    ),
+    "vignetting": (
+        "Vignetting and relative illumination",
+        [
+            "<b>Transmitted</b> is the share of the selected field's light that reaches the image "
+            "plane at each field angle. The thin curves show which lens rim or aperture "
+            "stops the rest.",
+            "<b>Relative illumination</b> is how bright the image of an evenly bright scene is "
+            "there, compared with on the axis, with the aperture filled. It falls off even with "
+            "nothing cut off: for a thin lens as cos⁴ of the angle. Distortion and the focus "
+            "of the image plane change it, and it can rise above 100%.",
+            "Losses in the glass and at surfaces are not included (see Transmission). There is "
+            "no relative illumination for a collimated output, which forms no image.",
+        ],
+    ),
+    "transmission": (
+        "Transmission",
+        [
+            "The share of the light that gets through the lenses along the central ray of the "
+            "selected field. Light is lost by <b>reflection</b> at each surface and by "
+            "<b>absorption</b> in the glass.",
+            "Uncoated and cemented surfaces reflect as their refractive indices say, at normal "
+            "incidence. A coated surface is taken to reflect the limit its vendor publishes for "
+            "the coating, within the coating's range: an <b>assumption</b>, as a real coating "
+            "varies with wavelength and angle. Outside the range it is treated as uncoated.",
+            "Light cut off by lens rims and apertures is not counted here.",
+        ],
+    ),
+    "dispersion": (
+        "Pulse dispersion",
+        [
+            "Glass delays some colours more than others. The <b>group delay dispersion</b> "
+            "(GDD) is how much, and it lengthens a short laser pulse, which matters for "
+            "two-photon microscopy.",
+            "It is added up along the central ray of the selected field: each glass's group "
+            "velocity dispersion, from its dispersion formula, times the length of the path in it.",
+            "Only the lenses on the bench count. Paraxial lenses contain no glass; coatings, "
+            "air and third-order dispersion are left out.",
+        ],
+    ),
     "spot": (
         "Spot diagram",
         [
@@ -83,6 +177,91 @@ EXPLANATIONS = {
             "horizontal line, when present, marks the selected field's angle.",
         ],
     ),
+    "footprint": (
+        "Footprint on the image plane",
+        [
+            "The image plane seen face-on, with everything drawn <b>where it really lands</b> (the "
+            "spot diagram instead centres each field on itself). The design's fields are in their "
+            "colours, each with a ring around its chief ray, the central ray of the beam.",
+            "The <b>darker grey line</b> is the path of the chief ray as the selected field is swung "
+            "up and down, with the whole spots along the way. The <b>pale grid</b> is where the "
+            "chief ray goes as it is scanned in x and y together, like a two-mirror scanner: its "
+            "width and height are the <b>field of view</b> in this plane, and a bowed grid shows "
+            "distortion. A teal outline is the detector.",
+            "Beams swing about the point where they cross the source plane, so put the source plane "
+            "at a scanner; while the fields fill the aperture stop they swing about the stop.",
+        ],
+    ),
+    "rms_vs_field": (
+        "RMS spot radius against field angle",
+        [
+            "How sharp the image is across the field of view: the vertical axis is the RMS spot "
+            "radius on the current image plane (smaller is better), the horizontal axis the angle "
+            "of the beam, or of the chief ray from an object point. There is one curve for each "
+            "wavelength of the design's fields.",
+            "Each <b>dashed line</b> is the Airy radius of its wavelength on the axis, the "
+            "diffraction limit. Where a curve lies below it, diffraction sets the sharpness.",
+            "Each spot is measured about its own centre, so a shift of one colour against another "
+            "does not count. <b>Hollow markers</b> show angles where a lens rim or an aperture cuts "
+            "off some of the light, which can make a spot smaller.",
+        ],
+    ),
+    "back_aperture": (
+        "Back aperture",
+        [
+            "The plane of the element marked as the back aperture, seen face-on. The <b>dark "
+            "circle</b> is its clear aperture. Each field's beam is drawn in its colour: an outline "
+            "round the rays from the rim of the beam, and a cross at its centre.",
+            "Light outside the circle is lost. The percentage is the share of each field's light "
+            "that lands inside, taking the light to be uniform across the beam.",
+        ],
+    ),
+    "pupil_walk": (
+        "Beam centre against scan angle",
+        [
+            "Where the centre of the beam is on the back aperture as the selected field is swung "
+            "up and down. A <b>flat line on zero</b> means the scanner is imaged onto this plane "
+            "(they are <i>conjugate</i>), so the beam stays put and only changes its angle.",
+            "A sloping line means the beam walks across the aperture as it scans, and light is "
+            "lost towards the edges of the field. Beams swing about where they cross the source "
+            "plane (or about the aperture stop while the fields fill it).",
+        ],
+    ),
+    "beam_crossing": (
+        "Where the beams cross",
+        [
+            "A scanning system tilts a beam about the source plane (e.g. a scan mirror). Behind "
+            "the lenses the tilted beams cross one another. Where they cross, the beam <b>stays "
+            "still</b> and only changes its angle: that is the place for an objective's back "
+            "aperture. For a telescope it is the exit pupil.",
+            "In an ideal <b>4f relay</b> the source plane is on the front focal point F of the "
+            "first lens, the second lens's F is on the first lens's back focal point F′, and "
+            "the beams cross at F′ of the second lens. The first table shows how far each plane "
+            "is from that; a lens made of several parts counts as one when they are an assembly.",
+            "Autofocus puts the image plane on the image of the source plane, which is where "
+            "beams <i>near the axis</i> cross. Beams at larger angles cross elsewhere in real "
+            "lenses (<i>spherical aberration of the pupil</i>), as the second table lists.",
+            "The right plot shows how far the beam's centre is from the on-axis beam's at each "
+            "scan angle, on the image plane, on F′, and on the plane where it moves least. A "
+            "flat line on zero means the beam does not move there.",
+        ],
+    ),
+    "focal_rays": (
+        "Rays at focus",
+        [
+            "A close-up side view of the rays crossing near the image plane (the green line), for "
+            "every wavelength of the design, each in its colour. The horizontal axis is the distance "
+            "from the image plane, the vertical axis the height, on its own, much finer, scale. "
+            "Heights are measured from one central ray, so a colour that lands higher than another "
+            "shows <i>lateral colour</i>.",
+            "Each <b>pale line</b> is the best focus of its wavelength: where the whole beam's spot "
+            "is smallest. Lines apart are <i>axial colour</i>. Rays from the rim crossing short of "
+            "those from the middle are <i>spherical aberration</i>; a lopsided bundle off axis is "
+            "<i>coma</i>.",
+            "Only the rays in the plane of the side view are drawn. Off axis the best focus, which "
+            "uses the whole beam, need not be where these cross (e.g. with astigmatism).",
+        ],
+    ),
     "grid_distortion": (
         "Grid distortion",
         [
@@ -90,22 +269,164 @@ EXPLANATIONS = {
             "grid</b> is a perfectly scaled copy of the object grid; the <b>blue grid</b> shows where "
             "its points really land. The corners of the grid are as far from the axis as the "
             "farthest object point.",
+            "With beams the grid is one of field angles, equally spaced in x and y, out to the most "
+            "oblique beam. The perfect copy then follows the rule <b>f-tan θ</b> (an ideal camera "
+            "lens; the report's choice) or <b>f-θ</b> (an ideal scan lens).",
             "Blue corners outside the grey ones is <i>pincushion</i> distortion; inside them is "
             "<i>barrel</i> distortion. Distortion moves image points without blurring them.",
-            "The grey grid is scaled by the magnification measured next to the axis on the image "
-            "plane. Each image point is that of the chief ray (the ray aimed at the centre of the "
-            "first lens). A missing point means its chief ray is blocked.",
+            "The grey grid is scaled by the magnification (or, for beams, the focal length) measured "
+            "next to the axis on the image plane. Each image point is that of the chief ray: the "
+            "central ray of a beam, or from an object point the ray aimed at the centre of the "
+            "first lens. A missing point means its chief ray is blocked.",
         ],
     ),
     "distortion": (
-        "Distortion against object height",
+        "Distortion against field",
         [
             "The vertical axis is the height of an object point above the axis; the horizontal axis is "
             "how much further from the axis its image lands than it would without distortion, in "
             "percent.",
             "Positive values are <b>pincushion</b> distortion, negative values <b>barrel</b> distortion. "
             "A system free of distortion gives a line on zero. The dashed horizontal line marks the "
-            "selected field's height.",
+            "selected field.",
+            "With beams the vertical axis is the field angle, and there are two curves: against "
+            "<b>f-tan θ</b> and against <b>f-θ</b>. A scan lens aims for zero on the second.",
         ],
     ),
 }
+
+
+# The teaching overlays (``raycrafter.core.overlays``, #85), by the kind of each item: a
+# heading, one line for the app's tooltips, and paragraphs for the report's notes.
+TEACHING_EXPLANATIONS = {
+    "chief": (
+        "Chief ray",
+        "Chief ray: from the edge of the field through the centre of the aperture stop",
+        [
+            "The <b>chief ray</b> leaves the object point (or arrives at the beam's angle) and "
+            "passes through the <i>centre</i> of the aperture stop. Where it meets the image "
+            "plane is where the image of that point is: it sets the image's size.",
+            "Seen from in front of the lenses it heads for the centre of the entrance pupil; "
+            "behind them it seems to come from the centre of the exit pupil.",
+        ],
+    ),
+    "marginal": (
+        "Marginal rays",
+        "Marginal rays: from the point on the axis through the edges of the aperture stop",
+        [
+            "The <b>marginal rays</b> leave the object point on the axis (or a beam along the "
+            "axis) and pass through the <i>edges</i> of the aperture stop. They are the widest "
+            "rays that get through, so they set how much light is gathered and the cone that "
+            "comes to focus: the f-number and numerical aperture.",
+            "Where they cross the axis again is the image. Where they are furthest from the "
+            "axis, a lens must be at least that big.",
+        ],
+    ),
+    "stop": (
+        "Aperture stop",
+        "Aperture stop: the opening that limits how much light gets through",
+        [
+            "The <b>aperture stop</b> is the opening, a lens rim or an iris, that limits the "
+            "cone of light from each object point. Choose it by right-clicking a lens or an "
+            "aperture. With none chosen, the front of the first lens stands in for it.",
+        ],
+    ),
+    "entrance_pupil": (
+        "Entrance pupil",
+        "Entrance pupil: the stop as seen from in front, through the lenses before it",
+        [
+            "The <b>entrance pupil</b> is the image of the stop formed by the elements in front "
+            "of it. Light that enters it gets through the stop. The chief ray aims at its centre.",
+            "It is often not where the stop is, and may be <i>virtual</i>: inside or behind the "
+            "lenses, where the light only seems to go. The dashed lines carry the rays on to it.",
+            "It is found with rays very close to the axis (paraxially), so the real rays drawn "
+            "need not pass exactly through it.",
+        ],
+    ),
+    "exit_pupil": (
+        "Exit pupil",
+        "Exit pupil: the stop as seen from behind, through the lenses after it",
+        [
+            "The <b>exit pupil</b> is the image of the stop formed by the elements behind it. "
+            "The light arriving at the image seems to come from it, and its size and distance "
+            "set the cone of light at the image.",
+            "When it is very far away the chief rays leave parallel to the axis: the system is "
+            "<i>telecentric</i> on that side.",
+        ],
+    ),
+    "principal": (
+        "Principal planes",
+        "Principal planes P and P′: where the lenses together seem to bend the light",
+        [
+            "A thick lens or several lenses bend light as if at two planes. A ray parallel to "
+            "the axis seems to bend once at the rear principal plane <b>P′</b> and heads for F′; "
+            "a ray through F seems to bend at the front principal plane <b>P</b>.",
+            "Focal lengths are measured from them. For a thin lens both are at the lens.",
+        ],
+    ),
+    "focal": (
+        "Focal points",
+        "Focal points F and F′: where light parallel to the axis comes to focus",
+        [
+            "A beam parallel to the axis comes to focus at the rear focal point <b>F′</b>; light "
+            "from the front focal point <b>F</b> leaves parallel to the axis.",
+            "These are paraxial: they belong to rays close to the axis, so a real wide beam may "
+            "focus a little short of F′ (spherical aberration).",
+        ],
+    ),
+    "nodal": (
+        "Nodal points",
+        "Nodal points N and N′: a ray towards N leaves from N′ at the same angle",
+        [
+            "A ray aimed at the front nodal point <b>N</b> leaves as if from the rear nodal "
+            "point <b>N′</b>, at the same angle to the axis. In air they are at the principal "
+            "planes.",
+        ],
+    ),
+    "efl": (
+        "Effective focal length",
+        "Effective focal length (EFL): from P′ to F′",
+        [
+            "The <b>effective focal length</b> is the distance from the rear principal plane to "
+            "the rear focal point. It sets the scale of the image: a beam at angle θ lands "
+            "EFL × tan θ from the axis.",
+        ],
+    ),
+    "ffd": (
+        "Front focal distance",
+        "Front focal distance (FFD): from F to the first lens",
+        ["The distance from the front focal point to the first lens's front vertex."],
+    ),
+    "bfl": (
+        "Back focal length",
+        "Back focal length (BFL): from the last lens to F′",
+        [
+            "The distance from the last lens's back vertex to the rear focal point: how far "
+            "behind the lenses a beam from far away comes to focus. Unlike the EFL it can be "
+            "measured with a ruler.",
+        ],
+    ),
+    "working_distance": (
+        "Working distance",
+        "Working distance (WD): from the last element to the image plane",
+        [
+            "The room between the last element and the image plane, e.g. between an "
+            "objective and the specimen.",
+        ],
+    ),
+}
+
+# Which explanation each kind of overlay uses, where it differs from its kind.
+TEACHING_EXPLANATION_OF = {
+    "principal_front": "principal",
+    "principal_rear": "principal",
+    "focal_front": "focal",
+    "focal_rear": "focal",
+    "nodal_front": "nodal",
+    "nodal_rear": "nodal",
+}
+
+
+def teaching_explanation(kind: str) -> tuple[str, str, list[str]]:
+    """The heading, one-line tooltip and paragraphs of an overlay of this kind."""
+    return TEACHING_EXPLANATIONS[TEACHING_EXPLANATION_OF.get(kind, kind)]

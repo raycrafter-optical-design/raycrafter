@@ -15,8 +15,6 @@ from __future__ import annotations
 import math
 from dataclasses import asdict
 
-import numpy as np
-
 from raycrafter.core import analysis
 from raycrafter.core.examples import EXAMPLES
 from raycrafter.core.gaps import SOURCE_GAP_INDEX
@@ -34,13 +32,20 @@ from raycrafter.core.state import (
 from raycrafter.core.zmx_import import ZmxImportError
 from raycrafter.lenscatalog.catalog import CatalogEntry
 from raycrafter.lenscatalog.selection import search_catalog
+from raycrafter.mcp_server.analysis_tools import AnalysisTools, json_number
+from raycrafter.mcp_server.collimation_tools import CollimationTools
 from raycrafter.mcp_server.detector_tools import DetectorTools, detector_properties
+from raycrafter.mcp_server.glass_tools import GlassTools
+from raycrafter.mcp_server.image_tools import ImageTools
+from raycrafter.mcp_server.named_design_tools import NamedDesignTools
 from raycrafter.mcp_server.plane_tools import PlaneTools
+from raycrafter.mcp_server.polychromatic_tools import PolychromaticTools
 from raycrafter.mcp_server.stop_tools import StopTools, stop_properties
+from raycrafter.mcp_server.sweep_tools import SweepTools
+from raycrafter.mcp_server.wavefront_tools import WavefrontTools
 from raycrafter.palette import is_hex_colour
 from raycrafter.report import figures
 
-MAX_CURVE_POINTS = 25  # curves sent to the agent are thinned to about this many points
 DEFAULT_SEARCH_LIMIT = 20
 WAVELENGTH_COLOUR = "wavelength"  # set_field(colour=...) value meaning "colour of its wavelength"
 
@@ -53,13 +58,30 @@ READ_ONLY_TOOL_NAMES = [
     "search_lenses",
     "get_lens",
     "get_summary",
+    "get_collimation",
+    "get_transmission",
+    "get_dispersion",
     "get_mtf",
     "get_ray_fan",
     "get_through_focus",
     "get_field_curvature",
     "get_distortion",
+    "get_focal_rays",
+    "get_teaching_overlays",
+    "get_footprint",
+    "get_rms_vs_field",
+    "get_vignetting",
+    "get_psf",
+    "get_wavefront_vs_field",
+    "get_polychromatic_spot",
+    "get_polychromatic_mtf",
+    "get_focal_shift",
+    "get_image_simulation",
+    "get_back_aperture",
     "get_plot",
     "list_user_parts",
+    "list_designs",
+    "compare_designs",
 ]
 EDITING_TOOL_NAMES = [  # these change the design, so a window must redraw after them
     "add_lens",
@@ -94,26 +116,26 @@ EDITING_TOOL_NAMES = [  # these change the design, so a window must redraw after
     "set_detector",
     "remove_detector",
     "set_stop",
+    "set_back_aperture",
     "set_fields_fill_stop",
     "autofocus",
     "optimise_gap",
+    "save_design",
+    "choose_design",
+    "edit_design",
+    "remove_design",
     "new_design",
     "save_project",
     "load_project",
     "load_zmx",
     "save_zmx",
+    "save_step",
 ]
 TOOL_NAMES = READ_ONLY_TOOL_NAMES + EDITING_TOOL_NAMES
 
 # Calls the window's link answers that are not offered to agents: the Python API
 # (``raycrafter.api.Bench``) uses them to run analyses on a copy of the window's design.
-LINK_ONLY_TOOL_NAMES = ["get_state"]
-
-
-def _number(value: float, digits: int = 4) -> float | None:
-    """A float rounded for sending, with NaN and infinity turned into None (not valid JSON)."""
-    value = float(value)
-    return round(value, digits) if np.isfinite(value) else None
+LINK_ONLY_TOOL_NAMES = ["get_state", "get_named_design_states"]
 
 
 def _element_properties(element: AnyElement) -> dict:
@@ -128,7 +150,7 @@ def _element_properties(element: AnyElement) -> dict:
         "part_number": element.part_number,
         "vendor": element.vendor,
         "mount_type": element.mount_type,
-        "semi_aperture_mm": _number(element.semi_aperture),
+        "semi_aperture_mm": json_number(element.semi_aperture),
         "flipped": element.flipped,
         "paraxial_focal_length_mm": element.paraxial_focal_length_mm,
     }
@@ -161,19 +183,19 @@ _FIELD_PROPERTY_NAMES = {
 }
 
 
-def _thinned(values: np.ndarray, indices: np.ndarray, digits: int = 5) -> list[float | None]:
-    """The chosen entries of an array, rounded and made JSON-safe."""
-    return [_number(values[index], digits) for index in indices]
-
-
-def _thinning_indices(point_count: int) -> np.ndarray:
-    """Evenly spaced indices, at most MAX_CURVE_POINTS of them, always including the last."""
-    if point_count <= MAX_CURVE_POINTS:
-        return np.arange(point_count)
-    return np.unique(np.linspace(0, point_count - 1, MAX_CURVE_POINTS).round().astype(int))
-
-
-class DesignTools(DetectorTools, PlaneTools, StopTools):
+class DesignTools(
+    AnalysisTools,
+    CollimationTools,
+    DetectorTools,
+    GlassTools,
+    NamedDesignTools,
+    PlaneTools,
+    StopTools,
+    SweepTools,
+    WavefrontTools,
+    PolychromaticTools,
+    ImageTools,
+):
     """What an agent can ask of one ``OpticalModel``.
 
     Parameters
@@ -197,6 +219,8 @@ class DesignTools(DetectorTools, PlaneTools, StopTools):
         ``project_file`` is the RayCrafter project the design was last saved to or opened
         from (null if none). ``imported_from`` names the Zemax file the design was imported
         from and says whether the bench has been changed since (null if not imported).
+        ``current_design`` is the named design the bench came from (null if none; see
+        ``list_designs``).
 
         ``elements`` lists what is on the bench, left to right: lenses (``type`` "lens") and
         variable apertures (``type`` "aperture"; ``diameter_mm`` is null while it is open
@@ -220,9 +244,10 @@ class DesignTools(DetectorTools, PlaneTools, StopTools):
                 if element.surface_count
                 else None,
                 "is_stop": element.is_stop,
-                "front_z_mm": _number(element.z),
-                "back_z_mm": _number(element.back_z),
-                "gap_after_mm": _number(gaps[index].width_mm),
+                "is_back_aperture": element.is_back_aperture,
+                "front_z_mm": json_number(element.z),
+                "back_z_mm": json_number(element.back_z),
+                "gap_after_mm": json_number(gaps[index].width_mm),
                 "gap_after_locked": gaps[index].locked,
                 "assembly": element.assembly_id,
                 "assembly_name": self.model.assembly_name(index),
@@ -244,16 +269,17 @@ class DesignTools(DetectorTools, PlaneTools, StopTools):
             "rays_per_field": state.rays_per_field,
             "colour_rule": str(state.colour_rule),
             "source": {
-                "z_mm": _number(state.source_z),
+                "z_mm": json_number(state.source_z),
                 "gap_to_first_lens_mm": None
                 if source_gap is None
-                else _number(source_gap.width_mm),
+                else json_number(source_gap.width_mm),
                 "gap_locked": state.source_gap_locked,
             },
-            "image_z_mm": _number(state.image_z),
+            "image_z_mm": json_number(state.image_z),
             "detector": detector_properties(state.detector),
             "stop": stop_properties(state),
             "has_unsaved_changes": self.model.has_unsaved_changes(),
+            "current_design": self.model.current_design(),
             "project_file": str(self.model.project_path) if self.model.project_path else None,
             "imported_from": None
             if state.imported_from is None
@@ -295,7 +321,10 @@ class DesignTools(DetectorTools, PlaneTools, StopTools):
         return self._lens_summary(self._catalog_entry(part_number))
 
     def get_summary(self) -> dict:
-        """First-order properties and the spot of every field at the current image plane."""
+        """First-order properties and the spot of every field at the current image plane.
+
+        The focal lengths are null for an afocal system, such as a beam expander.
+        """
         state = self.model.state
         fast_trace = self.model.trace_fast()
         f_number = self.model.compute_f_number()
@@ -308,98 +337,29 @@ class DesignTools(DetectorTools, PlaneTools, StopTools):
             spot_results.append(
                 {
                     "field_index": index,
-                    "rms_radius_um": _number(spot.rms_radius * 1000.0),
-                    "airy_radius_um": None if airy is None else _number(airy * 1000.0),
+                    "rms_radius_um": json_number(spot.rms_radius * 1000.0),
+                    "airy_radius_um": None if airy is None else json_number(airy * 1000.0),
                     "rays_transmitted": len(spot.x),
-                    "chief_ray_image_mm": [_number(image_x), _number(image_y)],
+                    "chief_ray_image_mm": [json_number(image_x), json_number(image_y)],
                 }
             )
         return {
             "effective_focal_length_mm": None
             if summary is None
-            else _number(summary.effective_focal_length),
-            "back_focal_length_mm": None if summary is None else _number(summary.back_focal_length),
+            else json_number(summary.effective_focal_length),
+            "back_focal_length_mm": None
+            if summary is None
+            else json_number(summary.back_focal_length),
             "magnification": None
             if summary is None or summary.magnification is None
-            else _number(summary.magnification),
-            "f_number": None if f_number is None else _number(f_number.f_number),
+            else json_number(summary.magnification),
+            "f_number": None if f_number is None else json_number(f_number.f_number),
             "transmitted_beam_diameter_mm": None
             if f_number is None
-            else _number(f_number.transmitted_beam_diameter),
+            else json_number(f_number.transmitted_beam_diameter),
             "beam_is_clipped": None if f_number is None else f_number.beam_is_clipped,
-            "image_z_mm": _number(state.image_z),
+            "image_z_mm": json_number(state.image_z),
             "spots": spot_results,
-        }
-
-    def get_mtf(self) -> dict:
-        """MTF of the selected field against spatial frequency, with the diffraction limit."""
-        result = self.model.compute_mtf()
-        indices = _thinning_indices(len(result.frequency))
-        return {
-            "field_index": self.model.state.selected_field_index,
-            "frequency_cycles_per_mm": _thinned(result.frequency, indices, 2),
-            "tangential": _thinned(result.tangential, indices),
-            "sagittal": _thinned(result.sagittal, indices),
-            "diffraction_limit": _thinned(result.diffraction_limit, indices),
-            "note": "Empty lists mean the beam is blocked, so no MTF can be computed.",
-        }
-
-    def get_ray_fan(self) -> dict:
-        """Transverse ray aberration (um) against pupil position, selected field."""
-        result = self.model.compute_ray_fan()
-        indices = _thinning_indices(len(result.pupil))
-        return {
-            "field_index": self.model.state.selected_field_index,
-            "pupil_position": _thinned(result.pupil, indices, 3),
-            "tangential_error_um": _thinned(result.tangential_error * 1000.0, indices, 3),
-            "sagittal_error_um": _thinned(result.sagittal_error * 1000.0, indices, 3),
-            "note": "null means the ray was blocked.",
-        }
-
-    def get_through_focus(self) -> dict:
-        """RMS spot radius (um) of the selected field against image plane offset (mm)."""
-        fast_trace = self.model.trace_fast()
-        result = self.model.compute_through_focus(fast_trace)
-        indices = _thinning_indices(len(result.offsets))
-        return {
-            "field_index": fast_trace.selected_field_index,
-            "offset_from_image_plane_mm": _thinned(result.offsets, indices, 3),
-            "rms_radius_um": _thinned(result.rms_current * 1000.0, indices, 3),
-            "best_offset_mm": _number(result.best_offset),
-            "airy_radius_um": None
-            if result.airy_radius is None
-            else _number(result.airy_radius * 1000.0),
-        }
-
-    def get_field_curvature(self) -> dict:
-        """Best-focus shift (mm, from the image plane) of both fans against field angle."""
-        result = self.model.compute_field_curvature()
-        indices = _thinning_indices(len(result.angles))
-        return {
-            "angle_deg": _thinned(result.angles, indices, 3),
-            "tangential_shift_mm": _thinned(result.tangential_shift, indices, 3),
-            "sagittal_shift_mm": _thinned(result.sagittal_shift, indices, 3),
-            "note": "null means too few rays got through to find a focus.",
-        }
-
-    def get_distortion(self, reference: str = "chief_ray") -> dict:
-        """Distortion (%) of a finite object against object height, and the largest value.
-
-        reference is "chief_ray" or "centroid" (how each image point is located). Positive is
-        pincushion, negative barrel. Needs object points (set_finite_object), at least one off
-        the axis; the farthest sets the field of view.
-        """
-        result = self.model.compute_distortion(reference)
-        indices = _thinning_indices(len(result.heights))
-        return {
-            "field_index": self.model.state.selected_field_index,
-            "reference": result.reference,
-            "magnification": _number(result.magnification),
-            "max_distortion_percent": _number(result.max_distortion_percent),
-            "object_height_mm": _thinned(result.heights, indices),
-            "distortion_percent": _thinned(result.height_distortion_percent, indices),
-            "blocked_grid_points": result.blocked_point_count,
-            "note": result.unavailable_reason or "null means the light of that point was blocked.",
         }
 
     def get_plot(self, kind: str) -> bytes:
@@ -438,13 +398,22 @@ class DesignTools(DetectorTools, PlaneTools, StopTools):
         new_lens = self.model.make_lens(self._catalog_entry(part_number).part_number)
         return self._place(new_lens, front_z_mm, f"{part_number} does not fit anywhere")
 
-    def add_paraxial_lens(self, focal_length_mm: float, front_z_mm: float | None = None) -> dict:
-        """Place an ideal, aberration-free thin lens (clear diameter 2 inches).
+    def add_paraxial_lens(
+        self,
+        focal_length_mm: float,
+        front_z_mm: float | None = None,
+        diameter_mm: float | None = None,
+    ) -> dict:
+        """Place an ideal, aberration-free thin lens (clear diameter 2 inches unless
+        ``diameter_mm`` is given).
 
         With no ``front_z_mm`` it goes just after the last lens, as ``add_lens`` does. The
         result includes ``new_element_index``.
         """
-        new_lens = self.model.make_paraxial_lens(focal_length_mm)
+        if diameter_mm is None:
+            new_lens = self.model.make_paraxial_lens(focal_length_mm)
+        else:
+            new_lens = self.model.make_paraxial_lens(focal_length_mm, diameter_mm=diameter_mm)
         if front_z_mm is None:
             elements = self.model.state.elements
             front_z_mm = elements[-1].back_z + LENS_GAP_MM if elements else INITIAL_LENS_Z
@@ -630,7 +599,7 @@ class DesignTools(DetectorTools, PlaneTools, StopTools):
                 {
                     "name": part.name,
                     "elements": [element.name for element in part.elements],
-                    "length_mm": _number(part.length_mm),
+                    "length_mm": json_number(part.length_mm),
                 }
                 for part in self.model.user_parts()
             ]
@@ -817,7 +786,15 @@ class DesignTools(DetectorTools, PlaneTools, StopTools):
         return self.get_design()
 
     def autofocus(self) -> dict:
-        """Move the image plane to the smallest RMS spot of the selected field."""
+        """Move the image plane to focus the selected field.
+
+        It goes to the smallest RMS spot where the rays come together. With a collimated
+        output: beams at one angle put it just behind the last element (and, if every beam is
+        collimated along the axis and the source gap unlocked, the source plane on the first
+        lens); beams at two or more angles put it at the image of the source plane, where
+        they cross (a 4f system's tube lens focal plane). Otherwise there is nowhere to
+        focus, which is an error, and nothing is moved.
+        """
         if not self.model.state.lenses:
             raise ValueError("There are no lenses to focus")
         self.model.autofocus()
@@ -837,7 +814,9 @@ class DesignTools(DetectorTools, PlaneTools, StopTools):
         ``goal`` is "collimate" (the rays leaving the last lens, or the lens given by
         ``measure_after_element_index``, are parallel; merit is their RMS angle in µrad; later
         lenses and the image plane move together) or "focus" (the
-        smallest RMS spot on the image plane, which stays put; merit in µm). Real rays of the
+        smallest RMS spot on the image plane, which stays put; merit in µm). After collimating
+        the system's output the image plane goes where ``autofocus`` would put it for a
+        collimated output. Real rays of the
         selected field are used. ``element_index`` -1 means the gap from the source plane. The
         gap must be unlocked and not the gap to the image plane (use autofocus for that).
         Gaps that clip rays are never chosen. The result's ``optimisation`` gives the gap
@@ -864,7 +843,7 @@ class DesignTools(DetectorTools, PlaneTools, StopTools):
             flip = bool(flip_if_better) and result.flip_element_index is not None
             self.model.apply_gap_optimisation(result, lock=bool(lock), flip=flip)
         optimisation = {
-            name: _number(value) if isinstance(value, float) else value
+            name: json_number(value) if isinstance(value, float) else value
             for name, value in asdict(result).items()
         }
         return {**self.get_design(), "optimisation": optimisation}
@@ -874,8 +853,10 @@ class DesignTools(DetectorTools, PlaneTools, StopTools):
     def new_design(self, discard_unsaved: bool = False, example: str | None = None) -> dict:
         """Start again with an empty bench (no lenses, one default field), or an example.
 
-        ``example`` names a design to start from instead: "Basic microscope" (two paraxial
-        lenses, objective f = 10 mm and tube lens f = 200 mm, imaging a finite object).
+        ``example`` names a design to start from instead: "Galilean beam expander",
+        "Galilean telescope", "Keplerian telescope", "4f scan system" or "Basic
+        microscope" (two paraxial lenses, imaging a finite object). See
+        ``raycrafter.core.examples``.
         """
         self._check_nothing_to_lose(discard_unsaved)
         if example is None:
@@ -933,6 +914,26 @@ class DesignTools(DetectorTools, PlaneTools, StopTools):
             raise ValueError(f"Could not save {file_path}: {error}") from error
         return {"saved_to": file_path}
 
+    def save_step(self, file_path: str, ray_rings: int = 0) -> dict:
+        """Export the lenses, and if asked the rays, to a STEP file for a CAD tool.
+
+        Each glass element is an exact solid, in mm, with z along the optical axis. Returns
+        the file written, the number of solids and what was left out (paraxial lenses,
+        apertures and the detector). Edge flats and chamfers are not modelled. Needs the
+        optional CAD library, ``pip install "raycrafter[cad]"``. This does not save the
+        design.
+
+        With ``ray_rings`` from 1 to 6, each field's rays are added as thin solid rods: its
+        central ray and that many rings of rays about it (1 ring is 7 rays, 3 are 37).
+        """
+        export = self.model.save_step(file_path, ray_rings)
+        return {
+            "saved_to": str(export.file_path),
+            "solid_count": export.solid_count,
+            "ray_count": export.ray_count,
+            "left_out": export.left_out,
+        }
+
     # ------------------------------------------------------------------ helpers
 
     def _place(self, new_element: AnyElement, front_z_mm: float, no_room_message: str) -> dict:
@@ -960,8 +961,8 @@ class DesignTools(DetectorTools, PlaneTools, StopTools):
             "part_number": entry.part_number,
             "vendor": entry.vendor,
             "mount_type": entry.mount_type,
-            "focal_length_mm": _number(entry.focal_length),
-            "clear_diameter_mm": _number(entry.clear_diameter_mm),
+            "focal_length_mm": json_number(entry.focal_length),
+            "clear_diameter_mm": json_number(entry.clear_diameter_mm),
             "category": entry.category,
             "family": entry.family,
             "coating": entry.coating,

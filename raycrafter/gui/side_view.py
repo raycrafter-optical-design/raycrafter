@@ -44,6 +44,7 @@ from raycrafter import palette
 from raycrafter.core.analysis import RayPaths
 from raycrafter.core.apertures import DEFAULT_OPEN_DIAMETER_MM
 from raycrafter.core.field_colours import field_colours
+from raycrafter.core.focal_links import gap_notes
 from raycrafter.core.gaps import MIN_IMAGE_GAP_MM, SOURCE_GAP_INDEX, AirGap
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.placement import lens_offset_mm
@@ -70,10 +71,11 @@ from raycrafter.gui.lens_shapes import (
 )
 from raycrafter.gui.plane_guide import PlaneGuide
 from raycrafter.gui.ray_curves import style_ray_curves
+from raycrafter.gui.role_markers import RoleMarkers
 from raycrafter.gui.side_readouts import SquareGrid, TimingReadout
-from raycrafter.gui.stop_marker import StopMarker
 from raycrafter.gui.style import PLOT_BOTTOM_GAP_PX, join_with_gaps, scaled_font, style_plot
 from raycrafter.gui.tag_labels import TAG_TRIM_PX, PlaneLabel, TagLabel
+from raycrafter.gui.teaching_overlays import TeachingOverlays
 
 SIDE_PLOT_MIN_HEIGHT_PX = 240  # the side view is never squeezed below this height
 SIDE_PLOT_TOP_GAP_PX = 8  # space between the top edge and the top of the y axis
@@ -136,6 +138,7 @@ class SideView(pg.PlotWidget):
         self.selected_field_in_bold = False
         self.rays_settled = False  # True once changes have stopped (see set_rays_settled)
         self.image_line_locked = False  # True while "Lock focus" sets the image plane
+        self.point_out_off_focus = False  # see set_point_out_off_focus
         # True while the image line cannot be dragged: "Lock focus" is on or the gap to the
         # image plane is locked (see update_image_line_movable).
         self.image_line_fixed = False
@@ -193,9 +196,10 @@ class SideView(pg.PlotWidget):
         self.axis_glyph = AxisGlyph(side)
 
         self.ray_curves: list[pg.PlotCurveItem] = []  # one per field, made in update_view
+        self.teaching = TeachingOverlays(self.getPlotItem())  # drawn by the main window
         self.gap_dimensions = GapDimensions(side)
         self.detector = SideDetector(self)
-        self.stop_marker: StopMarker | None = None  # made once the name tag exists
+        self.role_markers: RoleMarkers | None = None  # made once the name tag exists
         self.guide: PlaneGuide | None = None  # likewise
 
         self.image_line = pg.InfiniteLine(
@@ -231,7 +235,7 @@ class SideView(pg.PlotWidget):
         # children to the data area, which cut the corners off the tag when a tall lens reached
         # near the top edge. Its position is therefore in plot-item pixels (see place_name_tag).
         self.name_tag.setParentItem(side)
-        self.stop_marker = StopMarker(self)
+        self.role_markers = RoleMarkers(self)
         self.guide = PlaneGuide(self)
 
     @staticmethod
@@ -331,6 +335,7 @@ class SideView(pg.PlotWidget):
             highlighted_indices=(self.highlighted_field_index, bold_index),
             ray_total=len(state.fields) * state.rays_per_field,
             settled=self.rays_settled and self.placement is None,
+            faded=self.teaching.active,
         )
 
     def set_rays_settled(self, settled: bool) -> None:
@@ -382,7 +387,15 @@ class SideView(pg.PlotWidget):
         source_gap = self.model.source_gap()
         if source_gap is not None and not (source_gap.locked and source_gap.width_mm == 0.0):
             shown_gaps = [source_gap, *shown_gaps]
-        self.gap_dimensions.update(shown_gaps, self.gap_label_style)
+        notes = gap_notes(self.model.state, self.point_out_off_focus)
+        self.gap_dimensions.update(shown_gaps, self.gap_label_style, notes)
+
+    def set_point_out_off_focus(self, point_out: bool) -> None:
+        """Whether gap labels say that a plane is close to a focal point but not on it (see
+        ``focal_links.planes_matter``)."""
+        if point_out != self.point_out_off_focus:
+            self.point_out_off_focus = point_out
+            self.update_gap_dimensions()
 
     def gap_label_style(self, gap: AirGap) -> str:
         """How a gap's label is drawn (see ``GapDimensions.update``)."""
@@ -394,8 +407,8 @@ class SideView(pg.PlotWidget):
         """The dimensions are placed in screen pixels, so a new size moves them."""
         self.close_gap_editor()
         self.update_gap_dimensions()
-        if self.stop_marker is not None:
-            self.stop_marker.update()  # placed in screen pixels too
+        if self.role_markers is not None:
+            self.role_markers.update()  # placed in screen pixels too
 
     def why_gap_is_fixed(self, gap: AirGap) -> str | None:
         """Why this gap cannot be typed, in words for the user; None if it can."""
@@ -544,8 +557,8 @@ class SideView(pg.PlotWidget):
     def place_name_tag(self) -> None:
         """Show the name tag where it belongs, and the stop's tag around it."""
         self._place_hover_tag()
-        if self.stop_marker is not None and self.guide is not None:
-            self.stop_marker.update()
+        if self.role_markers is not None and self.guide is not None:
+            self.role_markers.update()
             self.guide.update()
 
     def _place_hover_tag(self) -> None:
@@ -591,6 +604,8 @@ class SideView(pg.PlotWidget):
         text = element.name if assembly_name is None else f"{element.name} · {assembly_name}"
         if element.is_stop:
             text += " · stop"
+        if element.is_back_aperture:
+            text += " · back aperture"
         self._show_name_tag(
             text,
             element.z,

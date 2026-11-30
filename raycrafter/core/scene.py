@@ -53,7 +53,7 @@ from raycrafter.core.plot_geometry import (
     field_name,
     source_caption,
 )
-from raycrafter.core.prescription import surface_sag
+from raycrafter.core.prescription import glass_elements, surface_sag
 from raycrafter.core.state import (
     AXIS_START_Z,
     Detector,
@@ -214,20 +214,16 @@ def element_meshes(lens: PlacedLens) -> list[Mesh]:
     radii = np.linspace(0.0, lens.semi_aperture, RADIAL_STEPS + 1)
     surfaces = lens.surfaces_in_use()
     meshes = []
-    vertex_z = lens.z
-    for front, back in zip(surfaces[:-1], surfaces[1:]):
-        back_vertex_z = vertex_z + front.thickness_after
-        if front.material_after != "air":
-            front_z = vertex_z + surface_sag(front.radius, radii)
-            back_z = back_vertex_z + surface_sag(back.radius, radii)
-            # The three parts are meshed separately, so the rims stay sharp when shaded.
-            parts = [
-                _revolve(radii, front_z),
-                _revolve(np.full(2, lens.semi_aperture), np.array([front_z[-1], back_z[-1]])),
-                _revolve(radii[::-1], back_z[::-1]),
-            ]
-            meshes.append(join_meshes(parts))
-        vertex_z = back_vertex_z
+    for element in glass_elements(surfaces):
+        front_z = lens.z + element.front_z + surface_sag(element.front_radius, radii)
+        back_z = lens.z + element.back_z + surface_sag(element.back_radius, radii)
+        # The three parts are meshed separately, so the rims stay sharp when shaded.
+        parts = [
+            _revolve(radii, front_z),
+            _revolve(np.full(2, lens.semi_aperture), np.array([front_z[-1], back_z[-1]])),
+            _revolve(radii[::-1], back_z[::-1]),
+        ]
+        meshes.append(join_meshes(parts))
     return meshes
 
 

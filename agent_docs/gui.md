@@ -6,15 +6,17 @@ Tests: unit `test_scaled_slider` `test_compile_notice` `test_view_3d` `test_gui_
 `test_recent_files`; all of
 `tests/test_integration/gui/` (fixtures in its `conftest.py`, shared helpers `helpers.py`, one
 file per area: placing, gaps, assemblies, fields, lens_browser, side_view, files, undo,
-report_3d, window, apertures, detector, drop_downs, stop, key_planes). A new GUI test goes in its area's file.
+report_3d, window, apertures, detector, drop_downs, stop, key_planes, sweeps, focal_rays, named_designs, teaching, lessons, focus_notice). A new GUI test goes in its area's file.
 
 ## Layout of the window (MW)
 - Left: `ToolPalette` (`g.tool_palette`; `Tool` enum). Top: `ContextBar` (`g.context_bar`;
   per-tool pages + "Lock focus"; on macOS drawn in the title bar).
-- Top 2/5: SV. Bottom 3/5: three tab widgets: spot/through-focus/detector, MTF/ray fan, and
-  `MW.bottom_right` (a stack: field curvature/distortion tabs, or the active tool's panel:
+- Top 2/5: SV. Bottom 3/5: three tab widgets: spot/through-focus/focus rays/detector, MTF/ray
+  fan/footprint/RMS against field, and `MW.bottom_right` (a stack: field
+  curvature/distortion/back aperture tabs, or the active tool's panel:
   `LensBrowser` or `FieldEditor`; switched by `MW.show_in_bottom_right`).
-- Status bar: readouts (`MW.update_readouts`). SV bottom-right: trace and draw times in ms.
+- Status bar: `StatusReadouts` (`g.status_readouts`): image plane, then the image's or, while
+  the output is collimated, the output's (`collimation_status_texts`), with a tooltip. SV bottom-right: trace and draw times in ms.
 - MW delegates menus and tools to helper objects that "carry out X on the window's model":
   `ToolActions`, `FileActions`, `GapOptimiser`, `LensReplacer`, `ReportActions`, `AgentLink`.
 
@@ -37,11 +39,43 @@ report_3d, window, apertures, detector, drop_downs, stop, key_planes). A new GUI
   (`PlaneGuide`; Alt drags freely). `move_to_menu`: the element menu's "Move to".
 - `side_readouts`: the SV's square grid and trace/draw timings.
 - `ray_curves`: width, colour and antialiasing of the SV's rays.
-- `stop_marker`: the SV's "stop" tag over the aperture stop. The stop is chosen from the
-  element menu (`MW.set_stop`); the "Fields fill the stop" box and greyed sliders are in
-  `field_editor` (`show_stop`).
-- `gap_dimensions`: gap labels and the typed-gap box (`GapEditor`).
-- `analysis_panels`: one panel class per analysis plot (`SpotPanel` ... `DistortionPanel`).
+- `role_markers`: the SV's "stop" and "back aperture" tags (`RoleMarkers`). Both roles are
+  chosen from the element menu (`MW.set_stop`, `MW.set_back_aperture`); the "Fields fill the
+  stop" box and greyed sliders are in `field_editor` (`show_stop`).
+- `focal_rays_panel`: the "Focus rays" tab (`FocalRaysPanel`): entry drop-down (selects the
+  fld through `MW.select_field`), zoomable plot (`style_plot(zoomable=True)`).
+  `status_readouts`: the status bar's line (`StatusReadouts.show_trace`).
+- `glass_readout`: `GlassReadout`, the button at the right of the status bar (transmission and
+  GDD of the selected fld; slow path only; hidden with no real glass). `glass_dialog`:
+  `GlassDialog`, per lens, with the input pulse duration (#87, #88).
+- `image_simulation_window`: `ImageSimulationWindow` (View > Image simulation, #125): traces
+  on Render, then renders in a `QThread` (numpy only) with a progress bar and Stop; marked
+  stale when the design changes (`MW.update_slow_plots`), stopped when MW closes.
+- `polychromatic_panel`: `ColourPanel`, the bottom-right "Colour" tab: radio buttons for
+  `COLOUR_VIEWS` (spot, MTF, focus shift at all wavelengths); computes only the chosen one (#89).
+- `wavefront_panels`: `PsfPanel` (bottom-left "PSF" tab, linear/log) and
+  `WavefrontVsFieldPanel` (bottom-right "Strehl/field" tab) (#47, #49).
+- `design_bar`: `DesignBar` in the context bar: named designs' drop-down, +, Update, ⋯, Compare;
+  Option/Alt+arrows step through the designs (`choose_neighbour`; shortcuts in MW)
+  (built in a separate `ReportProcess` from a thread, served by `r.page_server`; the button
+  stays pressed and says Building…/Opening… until the browser shows the page). The context bar's page stack is as wide
+  as its current page (`ContextBar._fit_to_current_page`), leaving room for it.
+- `teaching_overlays`: `TeachingOverlays` on the SV (View > Teaching overlays; `GROUP_NAMES`);
+  `MW.show_teaching_group`, `MW.update_teaching_overlays` (fast path, only while one is on).
+- `lesson_actions`: Help > Optics tutorials (`LessonActions`: server, signals for the page's
+  requests, "Switch to lesson", `show_plots`); MW's `analysis_tab_widgets`,
+  `set_teaching_groups`.
+- `lesson_bar`: `LessonBar` over the SV while a lesson is on. `window_switching`:
+  `bring_to_front`, `frontmost_other_program`, `switch_to_program` (macOS and Windows).
+- `element_menu`: the context menu of an element (`build_element_menu`).
+- `sweep_panels`: `FootprintPanel`, `RmsVsFieldPanel`, `BackAperturePanel`; each `refresh`es
+  itself from OM.
+- `gap_dimensions`: gap labels (with focal point notes, `c.focal_links.gap_notes`) and the
+  typed-gap box (`GapEditor`).
+- `focus_notice`: `FocusNotice`, the bar above SV after a lens change moves a plane off a focal
+  point ("Move back", "Dismiss"); refreshed by MW only when nothing is dragged (#57).
+- `analysis_panels`: one panel class per analysis plot (`SpotPanel` ... `DistortionPanel`, whose
+  `settings_changed` asks for a recompute: centroid box, and for beams the f-tan/f-theta box).
 - `field_editor`: "Light" switch, value sliders (`VALUE_CONTROLS`), fld list, colour and ray
   settings; emits `fields_changed` and `drag_finished`; `is_dragging` (part of
   `MW.is_dragging`).
@@ -49,7 +83,8 @@ report_3d, window, apertures, detector, drop_downs, stop, key_planes). A new GUI
 - `tool_palette` (`Tool`, `TOOL_DETAILS`) `tool_actions` (`ToolActions.choose_tool`,
   `on_element_selected`) `tool_icons` `context_bar` (`ContextBar`): tools, what they do, their
   icons; settings of a selected paraxial lens or aperture (`aperture_slider`).
-- `file_actions`: File menu. `recent_files`: the files of File > Open Recent (Qt-free JSON in
+- `file_actions`: File menu, and the example designs submenu that Help shares (`EXAMPLES`). `step_export_dialog`: `StepExportDialog`, which rays a STEP file
+  gets. `recent_files`: the files of File > Open Recent (Qt-free JSON in
   `~/.raycrafter`; GUI tests redirect it in their `conftest.py`). `lens_replacement`: replace actions. `gap_optimiser`: collimate/focus
   dialogs. `report_actions`: live report. `view_3d`: 3D window (draws `c.scene`).
 - `bench_viewer`: read-only list of lenses/flds with API indices.
@@ -60,7 +95,9 @@ report_3d, window, apertures, detector, drop_downs, stop, key_planes). A new GUI
 - `current_first_combo`: `CurrentFirstComboBox`, a drop-down that opens with the current choice
   on top, the rest in their usual order; read and set it by data. Every drop-down is one
   (CLAUDE.md "GUI conventions"; `test_gui_conventions`).
-- `style`: style sheet, app icon, `style_plot`, `force_light_colour_scheme`. `app`: `main()`.
+- `style`: style sheet (`$name` colours filled in from `raycrafter.palette`), `app_palette`,
+  app icon, `style_plot`, `force_light_colour_scheme`. A new colour goes in `palette`, not here.
+  `app`: `main()`, `fit_to_screen`.
   `about_dialog`, `compile_notice` (tells the user numba is compiling).
 
 ## The update path (read before adding anything that computes)
@@ -70,11 +107,12 @@ report_3d, window, apertures, detector, drop_downs, stop, key_planes). A new GUI
    not dragging), `OM.trace_fast` (all flds in one trace), through-focus, SV redraw, spot,
    through-focus plot, readouts. Times shown in the SV corner. With the Detector tab showing,
    the same trace carries its rays (`DETECTOR_RAYS`; fewer while dragging).
-3. While `MW.is_dragging()`: no SV refit, no f-number (last value kept), no undo record; slow
-   plots faded (`STALE_PLOT_OPACITY`).
+3. While `MW.is_dragging()`: no SV refit, no f-number or collimation (last values kept), no
+   undo record; slow plots faded (`STALE_PLOT_OPACITY`).
 4. Slow path, `MW.update_slow_plots` after `SLOW_PLOT_DELAY_MS` (120) or on release: SV rays
-   antialiased, live report, 3D view, MTF or ray fan (whichever tab shows), field curvature or
-   distortion (only if shown).
+   antialiased, live report, 3D view, and the tab showing in the middle
+   (MTF, ray fan, footprint, RMS against field) and bottom right (field curvature, distortion,
+   back aperture). The three sweep panels take ~7-9 ms each on a small design (M-series Mac).
 
 ## How to add
 - An analysis plot: panel class in `analysis_panels`; slow path unless the user watches it
@@ -99,6 +137,9 @@ report_3d, window, apertures, detector, drop_downs, stop, key_planes). A new GUI
   session (`keep_windows_alive`): garbage-collecting or deleting them crashed Qt.
 - macOS: context bar lives in the title bar (`put_in_title_bar`); light palette forced.
 - Icons are drawn in code; no image files are shipped.
+- The window must fit a small laptop screen (about 1150 px wide, tested): nothing may force it
+  wider. A long label needs `setMinimumWidth(1)`; the bottom tab bars scroll when too narrow.
+  `g.app.fit_to_screen` stops it opening larger than the screen.
 
 ## Log
 ### 261123 pyqtgraph, not matplotlib, for the GUI (pilot)
@@ -182,3 +223,20 @@ D: all drop-downs are `CurrentFirstComboBox`; the other entries keep their usual
 refuses a plain `QComboBox`. Rob's rule.
 W: otherwise the highlight jumps as the list opens. A rule for the context bar only was my too
 narrow reading.
+
+### 261129 Panels for the field sweeps; collimation in the status bar (#39, #44, #45, #46)
+D: footprint, RMS against field and back aperture are plot tabs, computed on the slow path only
+while shown; the collimated output readout shows in the status bar only while collimated.
+X: "No GUI panel at this stage" in 261129 "Field sweeps" (analyses.md). Rob chose panels.
+
+### 261129 A collimated output takes the place of the image readouts in the status bar (#39)
+D: while collimated, the status bar swaps RMS, magnification, EFL, BFL, f/# and Airy radius for
+divergence, diameter and angular magnification; measured when nothing is dragged, as f/# is.
+X: the status bar part of 261129 "Panels for the field sweeps" (a second readout beside them).
+W: the second readout filled the status bar. Rob chose this over a box on the SV or a tag.
+
+### 261129 Vintage look: sepia inks and round icons
+D: warm paper + sepia ink; colours named in `palette` and filled into the style sheet; tool and
+context-bar icons are medallions drawn in code, lettering serif; palette 68 px.
+W: must not look like a vanilla Qt app or other optical software (Rob). No circular context
+menu yet. N: details open, e.g. bar height (52 px, Rob's notes ask for the palette's width).

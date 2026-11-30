@@ -1,9 +1,14 @@
 """GUI tests: the File menu: new, save, open, import, export and unsaved changes."""
 
-from PyQt6.QtWidgets import QFileDialog, QMessageBox
+import numpy as np
+import pytest
+from matplotlib.image import imsave
+from PyQt6.QtWidgets import QApplication, QFileDialog, QMessageBox
 
-from raycrafter.gui import recent_files
+from raycrafter.core.examples import EXAMPLES
+from raycrafter.gui import file_actions, recent_files
 from raycrafter.gui.main_window import EDIT_MENU_TITLE, MainWindow
+from raycrafter.gui.step_export_dialog import StepExportDialog
 from raycrafter.report import build_report_html
 
 
@@ -16,7 +21,7 @@ def test_file_menu_new_save_open_import_and_export(
     file_menu = window.menuBar().actions()[1].menu()
     assert [action.text() for action in file_menu.actions() if action.text()] == [
         "New", "New from Example", "Open...", "Open Recent", "Save", "Save As...",
-        "Save Without Original ZMX...", "Import ZMX...", "Export ZMX...",
+        "Save Without Original ZMX...", "Import ZMX...", "Export ZMX...", "Export STEP...",
     ]  # fmt: skip
     assert not window.model.has_unsaved_changes()  # the start-up bench counts as saved
     assert window.windowTitle() == "Untitled[*] - RayCrafter"
@@ -136,6 +141,23 @@ def test_new_from_example_opens_the_microscope_with_its_readouts(application):
     assert "Magnification" in build_report_html(window.model)
 
 
+def test_help_has_the_tutorials_and_the_examples(application, discard_unsaved_changes):
+    window = MainWindow()
+    window.show()
+    help_menu = next(a.menu() for a in window.menuBar().actions() if a.text() == "Help")
+    names = [action.text() for action in help_menu.actions()]
+    assert "Optics tutorials" in names and "Examples" in names
+    examples_menu = next(a.menu() for a in help_menu.actions() if a.text() == "Examples")
+    assert [action.text() for action in examples_menu.actions()] == list(EXAMPLES)
+    for action in examples_menu.actions():
+        action.trigger()
+        window.recompute_and_redraw()
+        window.update_slow_plots()
+        assert window.model.state.elements == EXAMPLES[action.text()]().elements
+        assert not window.model.has_unsaved_changes()
+    window.close()
+
+
 def test_open_recent_lists_files_opens_them_and_drops_missing_ones(
     application, discard_unsaved_changes, monkeypatch, tmp_path
 ):
@@ -180,3 +202,168 @@ def test_open_recent_lists_files_opens_them_and_drops_missing_ones(
     second.unlink()
     assert listed() == ["system.zmx", "first.raycrafter"]
     assert recent_files.read_recent_files() == [zmx_path, first]
+
+
+def test_export_step_writes_a_file_or_says_how_to_install_the_library(
+    application, monkeypatch, tmp_path
+):
+    window = MainWindow()
+    messages = []
+    monkeypatch.setattr(
+        QMessageBox, "information", lambda _parent, title, text: messages.append(text)
+    )
+    monkeypatch.setattr(StepExportDialog, "ask", lambda _parent, _rings: 2)
+    # An unexpected error box would otherwise wait for ever with no screen to close it on.
+    monkeypatch.setattr(QMessageBox, "critical", lambda _parent, _title, text: pytest.fail(text))
+    monkeypatch.setattr(
+        QFileDialog, "getSaveFileName", lambda *_args: (str(tmp_path / "design"), "")
+    )
+
+    assert window.files.export_step()
+    assert "Field 0 rays" in (tmp_path / "design.step").read_text() and messages == []
+    assert window.files.step_ray_rings == 2  # offered again next time
+    assert QApplication.overrideCursor() is None  # the wait cursor is gone
+
+    window.model.insert_element(window.model.make_paraxial_lens(50.0, z=300.0))
+    assert window.files.export_step()
+    assert "Paraxial" in messages.pop()
+
+    # Without the library, nothing is asked and nothing written.
+    monkeypatch.setattr(file_actions, "step_available", lambda: False)
+    monkeypatch.setattr(QFileDialog, "getSaveFileName", lambda *_args: pytest.fail("asked"))
+    assert not window.files.export_step()
+    assert "raycrafter[cad]" in messages.pop()
+
+
+def test_step_dialog_offers_rays_with_the_last_choice_selected(application):
+    dialog = StepExportDialog(None, ray_rings=2)
+    assert dialog.rays.currentData() == 2
+    assert dialog.rays.itemText(dialog.rays.findData(0)) == "None"
+    assert dialog.rays.itemText(dialog.rays.findData(1)) == "7 for each field"
+
+
+def test_the_status_bar_gives_the_glass_numbers_and_opens_them(
+    application, discard_unsaved_changes
+):
+    window = MainWindow()
+    window.show()
+    window.update_slow_plots()
+    readout = window.glass_readout
+    assert readout.isVisible() and "Transmission 9" in readout.text() and "fs²" in readout.text()
+
+    readout.click()
+    dialog = readout.dialog
+    assert dialog.table.rowCount() == 2  # the one lens, and all of them
+    short = dialog.output_label.text()
+    dialog.pulse_box.setValue(1000.0)
+    assert dialog.output_label.text() != short and dialog.output_label.text().startswith("1,00")
+
+    window.files.new_from_example("Basic microscope")  # ideal lenses: no glass
+    window.update_slow_plots()
+    assert not readout.isVisible() and dialog.table.rowCount() == 0
+    assert "No lens of real glass" in dialog.heading.text()
+    window.close()
+
+
+def test_the_vignetting_tab_draws_when_shown(application, discard_unsaved_changes):
+    window = MainWindow()
+    window.show()
+    window.mtf_tabs.setCurrentWidget(window.vignetting_panel)
+    window.update_slow_plots()
+
+    panel = window.vignetting_panel
+    names = [item.name() for item in panel.getPlotItem().listDataItems()]
+    assert names[:2] == ["transmitted", "relative illumination"]
+    assert "At 10 deg" in panel.toolTip() and "first lens stands in" in panel.toolTip()
+    window.close()
+
+
+def test_the_psf_and_strehl_tabs_draw_when_shown(application, discard_unsaved_changes):
+    window = MainWindow()
+    window.show()
+    window.spot_tabs.setCurrentWidget(window.psf_panel)
+    window.field_tabs.setCurrentWidget(window.wavefront_panel)
+    window.update_slow_plots()
+
+    psf = window.psf_panel
+    assert "Strehl 1.000" in psf.plot_widget.getPlotItem().titleLabel.text
+    assert psf.image.image.shape == (128, 128)
+    psf.second_button.setChecked(True)  # logarithmic
+    assert psf.image.image.min() >= -4.0 and psf.image.image.max() == 0.0
+
+    wavefront = window.wavefront_panel
+    assert len(wavefront.plot_widget.getPlotItem().listDataItems()) == 1  # one wavelength
+    wavefront.second_button.setChecked(True)
+    axis = wavefront.plot_widget.getPlotItem().getAxis("left")
+    assert axis.labelText == "RMS wavefront (waves)"
+
+    window.files.new_from_example("4f scan system")  # collimated: no image
+    window.update_slow_plots()
+    assert "No diffraction image" in psf.toolTip() and "No diffraction image" in wavefront.toolTip()
+    window.close()
+
+
+def test_the_colour_tab_draws_the_chosen_view_when_shown(application, discard_unsaved_changes):
+    window = MainWindow()
+    window.show()
+    window.model.add_field()  # a copy of the 555 nm field, which is then selected
+    window.model.state.selected_field.wavelength_nm = 486.1
+    panel = window.colour_panel
+    window.update_slow_plots()
+    assert not panel.spot_plot.getPlotItem().listDataItems()  # nothing while another tab shows
+
+    window.field_tabs.setCurrentWidget(panel)
+    window.update_slow_plots()
+    spot = panel.spot_plot.getPlotItem()
+    assert "Combined RMS radius" in spot.titleLabel.text
+    assert [label.text for _sample, label in panel.spot_legend.items] == ["486.1 nm", "555 nm"]
+
+    panel.choose_view("colour_mtf")  # computed as soon as it is chosen
+    assert len(panel.mtf_plot.getPlotItem().listDataItems()) == 4  # two curves, two limits
+
+    panel.choose_view("focal_shift")
+    assert "mm apart" in panel.shift_plot.getPlotItem().titleLabel.text
+    window.close()
+
+
+def test_the_image_simulation_window_renders_when_asked(
+    application, discard_unsaved_changes, tmp_path
+):
+    window = MainWindow()
+    window.show()
+    window.image_simulation_action.trigger()
+    simulation_window = window.image_window
+    assert simulation_window.isVisible() and simulation_window.result is None
+
+    simulation_window.pixels_box.setCurrentIndex(simulation_window.pixels_box.findData(200))
+    simulation_window.render_image()
+    assert not simulation_window.render_button.isEnabled()
+    simulation_window.wait_until_rendered()
+    assert simulation_window.render_button.isEnabled()
+    assert simulation_window.image_item.image.shape == (200, 200, 3)
+    assert "656.3" in simulation_window.image_plot.getPlotItem().titleLabel.text
+
+    window.update_slow_plots()
+    assert simulation_window.stale_label.isHidden()  # nothing has changed
+    window.model.state.image_z += 5.0
+    window.update_slow_plots()
+    assert not simulation_window.stale_label.isHidden()
+
+    path = tmp_path / "stripes.png"
+    imsave(path, np.tile([[0.0, 1.0]], (10, 10)), cmap="gray")
+    simulation_window.add_picture(str(path))
+    simulation_window.render_image()
+    simulation_window.stop()
+    assert not simulation_window.is_rendering
+    simulation_window.render_image()
+    application.processEvents()  # the stopped one's late "finished" leaves this one running
+    window.files.new_from_example("4f scan system")  # while rendering the old design
+    simulation_window.wait_until_rendered()
+    assert simulation_window.source_item.image.shape == (10, 20, 3)
+    simulation_window.render_image()
+    simulation_window.wait_until_rendered()
+    assert "collimated" in simulation_window.notes_label.text()
+
+    simulation_window.render_image()
+    window.close()  # stops it
+    assert not simulation_window.is_rendering

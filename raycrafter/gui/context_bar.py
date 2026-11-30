@@ -34,11 +34,11 @@ from raycrafter.gui.aperture_slider import ApertureSlider
 from raycrafter.gui.current_first_combo import CurrentFirstComboBox
 from raycrafter.gui.detector_settings import DetectorSettings
 from raycrafter.gui.scaled_slider import ScaledSlider
-from raycrafter.gui.style import CONTEXT_BAR_BOX_HEIGHT_PX
-from raycrafter.gui.tool_icons import ITALIC_F, focus_lock_icon
+from raycrafter.gui.style import CONTEXT_BAR_BOX_HEIGHT_PX, MEDALLION_BUTTON_SIZE_PX
+from raycrafter.gui.tool_icons import ITALIC_F, focal_sign_icon, focus_lock_icon
 from raycrafter.gui.tool_palette import Tool
 
-BAR_HEIGHT_PX = 44
+BAR_HEIGHT_PX = 52
 WINDOW_BUTTONS_WIDTH_PX = 78  # room left at the bar's left end for the macOS window buttons
 FOCAL_LENGTH_LIMIT_MM = 9999.9  # the box takes any focal length up to this, either sign
 DIAMETER_LIMIT_MM = 9999.9
@@ -49,7 +49,6 @@ FOCAL_LENGTH_SLIDER_EXPONENT = 1.5
 DIAMETER_SLIDER_MAXIMUM_MM = 100.0
 DIAMETER_SLIDER_EXPONENT = 1.3
 USER_PART_BOX_WIDTH_PX = 200
-LOCK_ICON_SIZE = QSize(36, 24)
 NO_USER_PARTS = "No user parts saved yet"
 
 # Qt 6.9 added Qt::ExpandedClientAreaHint, which lets the window's content extend under the
@@ -191,6 +190,8 @@ class ContextBar(QToolBar):
             Tool.ADD_USER_PART: self.user_part_page.parentWidget(),
         }
         self.addWidget(self.pages)
+        self.pages.currentChanged.connect(lambda _row: self._fit_to_current_page())
+        self._fit_to_current_page()
 
         spacer = QWidget()
         spacer.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
@@ -201,13 +202,15 @@ class ContextBar(QToolBar):
         self.document_title = QLabel()
         self.document_title.setObjectName("documentTitle")
         self.document_title.installEventFilter(self.dragger)  # it is part of the title bar
-        self.addWidget(self.document_title)
+        self.document_title_action = self.addWidget(self.document_title)
         self.addSeparator()
 
         self.lock_focus_button = QToolButton()
         self.lock_focus_button.setObjectName("lockFocusButton")
         self.lock_focus_button.setCheckable(True)  # off by default
-        self.lock_focus_button.setIconSize(LOCK_ICON_SIZE)
+        self.lock_focus_button.setIconSize(
+            QSize(MEDALLION_BUTTON_SIZE_PX, MEDALLION_BUTTON_SIZE_PX)
+        )
         self.lock_focus_button.setToolTip(
             "Lock focus: keep the image plane at best focus as lenses or the beams change, "
             "whenever that focus is in view. Not available while the gap to the image plane "
@@ -235,7 +238,8 @@ class ContextBar(QToolBar):
         layout = self._new_page()
         self.sign_button = QToolButton()
         self.sign_button.setObjectName("signButton")
-        self.sign_button.setText("±")
+        self.sign_button.setIcon(focal_sign_icon())
+        self.sign_button.setIconSize(QSize(MEDALLION_BUTTON_SIZE_PX, MEDALLION_BUTTON_SIZE_PX))
         self.sign_button.setToolTip("Change the sign of the focal length")
         layout.addWidget(self.sign_button)
 
@@ -326,10 +330,25 @@ class ContextBar(QToolBar):
         """Use a page made elsewhere (e.g. the lens browser's filters) for a tool."""
         self.pages.addWidget(page)
         self.page_of_tool[tool] = page
+        self._fit_to_current_page()
 
     def show_page(self, tool: Tool) -> None:
         """Show the settings of a tool (an empty bar for a tool without any)."""
         self.pages.setCurrentWidget(self.page_of_tool.get(tool, self.empty_page.parentWidget()))
+
+    def _fit_to_current_page(self) -> None:
+        """Make the stack of pages as wide as the page showing, not as its widest page.
+
+        A stack counts no page whose size policy is "ignored", so only the current one is
+        given another; then the controls further along the bar (the named designs) have room.
+        """
+        for row in range(self.pages.count()):
+            page = self.pages.widget(row)
+            assert page is not None
+            shown = page is self.pages.currentWidget()
+            policy = QSizePolicy.Policy.Preferred if shown else QSizePolicy.Policy.Ignored
+            page.setSizePolicy(policy, policy)
+        self.pages.updateGeometry()
 
     # ------------------------------------------------------------------ values
 
@@ -357,6 +376,12 @@ class ContextBar(QToolBar):
     def chosen_user_part(self) -> str | None:
         """The name of the user part shown in the drop-down, or None if there are none."""
         return self.user_part_box.currentData()
+
+    def add_before_title(self, widget: QWidget) -> None:
+        """Put a widget, e.g. the named designs' bar, just left of the document's name."""
+        self.insertWidget(self.document_title_action, widget)
+        separator = self.insertSeparator(self.document_title_action)
+        assert separator is not None
 
     def set_document_title(self, title: str, modified: bool) -> None:
         """Show the document's name, with " (edited)" while it has unsaved changes."""

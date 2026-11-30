@@ -20,6 +20,7 @@ from mcp.server.mcpserver.utilities.types import Image
 from raycrafter.core.model import OpticalModel
 from raycrafter.mcp_server.link import LinkClient, LinkUnavailable
 from raycrafter.mcp_server.tools import TOOL_NAMES, DesignTools
+from raycrafter.report import image_figures
 
 SERVER_INSTRUCTIONS = (
     "RayCrafter designs optical systems from off-the-shelf lenses on an optical axis. Light "
@@ -81,13 +82,35 @@ def _plot_tool(get_plot_png: Callable[[str], bytes]) -> Callable:
         """A picture (PNG) of one analysis, as seen in the GUI.
 
         kind is one of: ray_diagram, spot_diagram, detector, through_focus, mtf, ray_fan,
-        field_curvature, grid_distortion, distortion. MTF, ray fan and through-focus show the
-        selected field. The detector plot needs a detector, the distortion plots a finite
-        object.
+        field_curvature, grid_distortion, distortion, footprint, rms_vs_field, back_aperture,
+        pupil_walk, vignetting (against field angle), psf, wavefront_vs_field (Strehl and
+        wavefront error), colour_spot, colour_mtf and focal_shift (all the design's wavelengths
+        together), image_simulation (a chessboard as the design images it), focal_rays,
+        teaching (the ray diagram with the teaching overlays), transmission and dispersion
+        (against wavelength). MTF, ray fan, through-focus, transmission and dispersion show the
+        selected field, and rms_vs_field sweeps it. The detector plot needs a detector, the
+        distortion plots a field off the axis, and back_aperture and pupil_walk an element
+        marked as the back aperture.
         """
         return Image(data=get_plot_png(kind), format="png")
 
     return get_plot
+
+
+def _image_simulation_tool(get_png: Callable[..., bytes]) -> Callable:
+    """The get_image_simulation tool: as ``DesignTools``' method, its PNG bytes wrapped as the
+    Image MCP wants."""
+
+    def get_image_simulation(
+        picture_path: str | None = None,
+        width: float | None = None,
+        pixels: int = image_figures.PLOT_PIXELS,
+    ) -> Image:
+        data = get_png(picture_path=picture_path, width=width, pixels=pixels)
+        return Image(data=data, format="png")
+
+    get_image_simulation.__doc__ = get_png.__doc__  # described once, on the method
+    return get_image_simulation
 
 
 def build_server(
@@ -109,6 +132,8 @@ def build_server(
         tool = _through_window_if_open(tool_name, getattr(tools, tool_name), link_client)
         if tool_name == "get_plot":
             tool = _plot_tool(tool)
+        elif tool_name == "get_image_simulation":
+            tool = _image_simulation_tool(tool)
         server.add_tool(_report_value_errors(tool), name=tool_name)
     return server
 

@@ -1,0 +1,279 @@
+"""The ``Bench`` methods for the analyses of a design: its summary, spots and plots.
+
+``Bench`` (``raycrafter.api``) inherits these, so a script calls them on a bench. They are
+kept apart from ``raycrafter.api`` to keep that file a manageable size. The analyses run
+here on a copy of the design (``Bench._state``), so they work the same on a headless bench
+and on one connected to a RayCrafter window.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import TYPE_CHECKING
+
+from matplotlib.figure import Figure
+
+from raycrafter.core import analysis
+from raycrafter.core.distortion import GRID_POINTS, DistortionResult, compute_distortion
+from raycrafter.core.focal_rays import FocalRaysResult, compute_focal_rays
+from raycrafter.core.overlays import Annotations, compute_annotations
+from raycrafter.report import figures
+
+if TYPE_CHECKING:
+    from raycrafter.core.state import OpticalState
+
+
+@dataclass(frozen=True)
+class DesignSummary:
+    """First-order properties and spot sizes of the design, as returned by ``Bench.summary``.
+
+    A value is NaN when it cannot be computed because no light gets through, and the
+    first-order values are None when there are no lenses.
+
+    Attributes
+    ----------
+    effective_focal_length_mm, back_focal_length_mm : float or None
+        Of the whole lens train; the back focal length is measured from the last vertex.
+        Both are infinite for an afocal system, such as a beam expander.
+    magnification : float or None
+        Paraxial magnification from the object plane to the image plane, for a finite
+        object; None for beams (an object at infinity).
+    f_number : float or None
+        From the part of the beam that gets through every lens, for the selected field;
+        None for a finite object.
+    transmitted_beam_diameter_mm : float or None
+        How much of the selected field's beam gets through every lens.
+    beam_is_clipped : bool or None
+        True if a lens rim cuts the selected field's beam.
+    image_z_mm : float
+        Where the image plane is.
+    rms_spot_radius_um : list of float
+        RMS spot radius at the image plane, one per field.
+    airy_radius_um : list of float or None
+        Airy disc radius, one per field; None for a field that is not focused (parallel
+        light reaching the image plane).
+    chief_ray_image_mm : list of tuple of float
+        Where each field's chief ray meets the image plane, (x, y): the real image height.
+        NaN if the chief ray is blocked.
+    """
+
+    effective_focal_length_mm: float | None
+    back_focal_length_mm: float | None
+    magnification: float | None
+    f_number: float | None
+    transmitted_beam_diameter_mm: float | None
+    beam_is_clipped: bool | None
+    image_z_mm: float
+    rms_spot_radius_um: list[float]
+    airy_radius_um: list[float | None]
+    chief_ray_image_mm: list[tuple[float, float]]
+
+
+# ----------------------------------------------------------------------------- the bench
+
+
+class AnalysisMethods:
+    """The analyses of a design, for ``Bench`` to inherit."""
+
+    if TYPE_CHECKING:  # provided by Bench
+
+        def _state(self, field_index: int | None = None) -> OpticalState: ...
+
+    def summary(self) -> DesignSummary:
+        """First-order properties (focal lengths, f-number) and every field's spot size.
+
+        Example
+        -------
+        >>> bench = Bench()
+        >>> _ = bench.autofocus()
+        >>> summary = bench.summary()
+        >>> round(summary.effective_focal_length_mm), round(summary.f_number)
+        (200, 20)
+        """
+        state = self._state()
+        fast_trace = analysis.trace_fast(state)
+        f_number = analysis.compute_f_number(state)
+        first_order = fast_trace.summary
+        airy_radii_mm = [analysis.airy_radius(spot) for spot in fast_trace.spots]
+
+        def plain(value) -> float | None:  # NumPy scalars print badly; None stays None
+            return None if value is None else float(value)
+
+        return DesignSummary(
+            effective_focal_length_mm=plain(first_order and first_order.effective_focal_length),
+            back_focal_length_mm=plain(first_order and first_order.back_focal_length),
+            magnification=plain(first_order and first_order.magnification),
+            f_number=plain(f_number and f_number.f_number),
+            transmitted_beam_diameter_mm=plain(f_number and f_number.transmitted_beam_diameter),
+            beam_is_clipped=None if f_number is None else bool(f_number.beam_is_clipped),
+            image_z_mm=float(state.image_z),
+            rms_spot_radius_um=[float(spot.rms_radius) * 1000.0 for spot in fast_trace.spots],
+            airy_radius_um=[plain(radius and radius * 1000.0) for radius in airy_radii_mm],
+            chief_ray_image_mm=[(float(x), float(y)) for x, y in fast_trace.chief_ray_image_points],
+        )
+
+    def spots(self) -> list[analysis.SpotResult]:
+        """The spot diagram of every field at the image plane, one ``SpotResult`` each.
+
+        Positions are in mm: ``x`` and ``y`` relative to the spot's centroid, ``position_x``
+        and ``position_y`` absolute. ``rms_radius`` is in mm. Blocked rays are left out.
+
+        Example
+        -------
+        >>> spot = Bench().spots()[0]
+        >>> spot.x.shape == spot.y.shape
+        True
+        """
+        return analysis.trace_fast(self._state()).spots
+
+    def through_focus(self, field_index: int | None = None) -> analysis.ThroughFocusResult:
+        """RMS spot radius against image plane position for one field (default: selected).
+
+        ``offsets`` (mm from the current image plane, positive further from the lenses),
+        ``rms_current`` (mm), ``best_offset`` (mm) and ``airy_radius`` (mm or None).
+
+        Example
+        -------
+        >>> result = Bench().through_focus()
+        >>> result.offsets.shape == result.rms_current.shape
+        True
+        """
+        state = self._state(field_index)
+        return analysis.compute_through_focus(state, analysis.trace_fast(state))
+
+    def mtf(self, field_index: int | None = None) -> analysis.MtfResult:
+        """MTF of one field (default: selected) at the image plane.
+
+        ``frequency`` (cycles/mm), ``tangential``, ``sagittal`` and ``diffraction_limit``;
+        the arrays are empty if the beam is blocked.
+
+        Example
+        -------
+        >>> bench = Bench()
+        >>> _ = bench.autofocus()
+        >>> mtf = bench.mtf()
+        >>> float(mtf.tangential[0])  # 1 at zero frequency
+        1.0
+        """
+        return analysis.compute_mtf(self._state(field_index))
+
+    def ray_fan(self, field_index: int | None = None) -> analysis.RayFanResult:
+        """Transverse ray aberration of one field (default: selected).
+
+        ``pupil`` (-1 to 1), ``tangential_error`` and ``sagittal_error`` (mm from the chief
+        ray; NaN where a ray is blocked).
+        """
+        return analysis.compute_ray_fan(self._state(field_index))
+
+    def field_curvature(self, field_index: int | None = None) -> analysis.FieldCurvatureResult:
+        """Best focus of tangential and sagittal fans as one field's beam is swung to 10 deg.
+
+        ``angles`` (degrees), ``tangential_shift`` and ``sagittal_shift`` (mm from the image
+        plane, positive behind it; NaN where too few rays get through).
+        """
+        return analysis.compute_field_curvature(self._state(field_index))
+
+    def distortion(
+        self,
+        field_index: int | None = None,
+        reference: str = "chief_ray",
+        grid_points: int = GRID_POINTS,
+        mapping: str = "f-tan",
+    ) -> DistortionResult:
+        """Grid distortion, at one field's wavelength (default: selected).
+
+        A square grid of object points (or, with beams, of field angles), its corners as far
+        out as the farthest field, is compared with a scaled copy of itself on the image
+        plane (see ``raycrafter.core.distortion``). The result has the ``magnification``
+        (for beams the focal length), the grid (``object_x``, ``image_x``, ``ideal_x`` and
+        the same for y), ``grid_distortion_percent``, ``max_distortion_percent``, and the
+        curve: ``heights`` with ``height_distortion_percent``, or for beams ``angles_deg``
+        with ``f_tan_percent`` and ``f_theta_percent``. With no field off the axis the
+        arrays are empty and ``unavailable_reason`` says why.
+
+        Parameters
+        ----------
+        field_index : int, optional
+            Whose wavelength (and NA, for centroids) to use.
+        reference : str
+            ``"chief_ray"`` or ``"centroid"``: how each image point is located.
+        grid_points : int
+            Points along each side of the grid.
+        mapping : str
+            For beams, the undistorted grid: ``"f-tan"`` or ``"f-theta"``.
+
+        Raises
+        ------
+        ValueError
+            If ``reference``, ``grid_points`` or ``mapping`` is not allowed.
+
+        Example
+        -------
+        >>> bench = Bench()
+        >>> bench.distortion().unavailable_reason  # the one beam is on the axis
+        'Tilt a beam off the axis'
+        """
+        return compute_distortion(self._state(field_index), reference, grid_points, mapping)
+
+    def rays_through_focus(self, field_index: int | None = None) -> FocalRaysResult:
+        """The rays near the image plane for one field (default: selected), at every
+        wavelength of the design.
+
+        The result has ``z_range_mm`` (from the image plane) and, for each wavelength,
+        ``wavelength_nm``, ``start_y_um`` and ``end_y_um`` (each ray's height at the two ends
+        of that range; the rays are straight) and ``best_focus_mm`` (from the image plane;
+        NaN with no real focus). ``unavailable_reason`` says why there is nothing to show.
+
+        Raises
+        ------
+        ValueError
+            If there is no such field.
+
+        Example
+        -------
+        >>> bench = Bench()
+        >>> _ = bench.autofocus()
+        >>> abs(round(bench.rays_through_focus().wavelengths[0].best_focus_mm, 1))
+        0.0
+        """
+        return compute_focal_rays(self._state(field_index))
+
+    def teaching_overlays(self, field_index: int | None = None) -> Annotations:
+        """The teaching overlays of one field (default: selected): chief and marginal rays,
+        stop and pupils, cardinal points and focal lengths (see
+        ``raycrafter.core.overlays``).
+
+        ``planes`` holds the stop, the pupils (``z_mm``, ``radius_mm``, ``virtual``) and the
+        principal planes; ``points`` the focal and nodal points; ``lengths`` the EFL, front
+        and back focal distances and working distance; ``rays`` the real chief and marginal
+        rays; ``notes`` what could not be shown. ``plot("teaching")`` draws them.
+
+        Example
+        -------
+        >>> bench = Bench()
+        >>> round(bench.teaching_overlays().point("focal_rear").z_mm, 1)  # F′ of the lens
+        307.2
+        """
+        return compute_annotations(self._state(field_index))
+
+    def plot(self, kind: str, field_index: int | None = None) -> Figure:
+        """Draw one analysis as a matplotlib ``Figure``, as the GUI and the report show it.
+
+        Parameters
+        ----------
+        kind : str
+            One of ``"ray_diagram"``, ``"spot_diagram"``, ``"detector"``, ``"through_focus"``,
+            ``"mtf"``, ``"ray_fan"``, ``"field_curvature"``, ``"grid_distortion"``,
+            ``"distortion"``, ``"footprint"``, ``"rms_vs_field"``, ``"vignetting"``,
+            ``"psf"``, ``"wavefront_vs_field"``, ``"back_aperture"``,
+            ``"pupil_walk"``, ``"focal_rays"``, ``"teaching"``, ``"transmission"``,
+            ``"dispersion"`` (``PLOT_KINDS``).
+        field_index : int, optional
+            The field for the single-field plots; the selected one if left out.
+
+        Example
+        -------
+        >>> figure = Bench().plot("mtf")
+        >>> figure.savefig("mtf.png", dpi=150)  # doctest: +SKIP
+        """
+        return figures.draw_named_plot(self._state(field_index), kind)

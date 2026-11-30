@@ -1,0 +1,49 @@
+"""The picture of an image simulation (#125): the source beside its image."""
+
+from __future__ import annotations
+
+import numpy as np
+from matplotlib.figure import Figure
+
+from raycrafter import palette
+from raycrafter.core.image_simulation import ImageSimulationResult, compute_image_simulation
+from raycrafter.core.state import OpticalState
+
+FIGURE_SIZE = (9.0, 4.6)  # inches
+PLOT_PIXELS = 300  # across the image drawn by name
+
+
+def draw_selected_image_simulation(state: OpticalState) -> Figure:
+    """Simulate the image of a chessboard with the design's defaults, and draw it."""
+    return draw_image_simulation(compute_image_simulation(state, pixels=PLOT_PIXELS))
+
+
+def draw_image_simulation(result: ImageSimulationResult) -> Figure:
+    """The picture (left) and its image on the image plane (right), as seen from the same
+    side: x to the right and y up, so that an inverted image is upside down."""
+    figure = Figure(figsize=FIGURE_SIZE)
+    source_axes, image_axes = figure.subplots(1, 2)
+    figure.subplots_adjust(left=0.07, right=0.98, top=0.91, bottom=0.12, wspace=0.22)
+    for axes in (source_axes, image_axes):
+        axes.tick_params(labelsize=8, colors=palette.TEXT)
+    if result.unavailable_reason:
+        image_axes.set_title(result.unavailable_reason, fontsize=8, color=palette.TEXT, wrap=True)
+        source_axes.set_axis_off()
+        image_axes.set_axis_off()
+        return figure
+    unit = result.width_unit
+    source_axes.imshow(np.clip(result.source, 0.0, 1.0), interpolation="nearest")
+    source_axes.set_title(
+        f"Picture: {result.width:.3g} x {result.height:.3g} {unit}",
+        fontsize=10,
+        color=palette.TEXT,
+    )
+    source_axes.set_xticks([])
+    source_axes.set_yticks([])
+    half_width, half_height = result.half_width_mm, result.half_height_mm
+    image_axes.imshow(result.shown, extent=(-half_width, half_width, -half_height, half_height))
+    wavelengths = ", ".join(f"{value:g}" for value in result.wavelengths_nm)
+    image_axes.set_title(f"Image at {wavelengths} nm", fontsize=10, color=palette.TEXT)
+    image_axes.set_xlabel("x (mm)", fontsize=9, color=palette.TEXT)
+    image_axes.set_ylabel("y (mm)", fontsize=9, color=palette.TEXT)
+    return figure

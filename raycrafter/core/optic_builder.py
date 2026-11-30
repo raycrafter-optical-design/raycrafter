@@ -44,6 +44,7 @@ from raycrafter.core.stop import filled_stop
 
 MAX_REMEMBERED_INDICES = 100  # sets of wavelengths a shared glass remembers (see ``glass``)
 CLOSED_INNER_RADIUS_MM = 1.0  # any value above 0 makes a closed aperture block every ray
+AFOCAL_FOCAL_LENGTH_MM = 1e9  # a focal length this long (1000 km) counts as infinite
 
 
 def glass(name: str) -> Material:
@@ -70,7 +71,12 @@ def _load_glass(name: str) -> Material:
         # Some glass names (e.g. SF10) are in several of Optiland's catalogues. It warns and
         # picks Schott's, which is the right one for the Thorlabs lenses.
         warnings.simplefilter("ignore", OptilandMaterialWarning)
-        return Material(name)
+        material = Material(name)
+    # A glass without absorption data (CaF2, MgF2) makes Optiland print a warning to standard
+    # output the first time it is traced, which would corrupt the channel agents talk to
+    # RayCrafter on. Optiland has no public way to stop it (see optiland_fix.md).
+    material._k_warning_printed = True
+    return material
 
 
 def object_distance_mm(beam_vergence: float) -> float:
@@ -89,6 +95,12 @@ def object_distance_mm(beam_vergence: float) -> float:
     if beam_vergence == 0.0:
         return np.inf
     return -1000.0 / beam_vergence
+
+
+def is_afocal(focal_length_mm: float) -> bool:
+    """True for a system with no power: an infinite focal length, or one so long
+    (AFOCAL_FOCAL_LENGTH_MM or more) that it is only rounding away from infinite (#57)."""
+    return not abs(focal_length_mm) < AFOCAL_FOCAL_LENGTH_MM
 
 
 def build_optic(state: OpticalState) -> Optic:

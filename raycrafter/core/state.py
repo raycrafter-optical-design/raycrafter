@@ -69,6 +69,9 @@ class PlacedLens:
     is_stop : bool
         True if the lens is the aperture stop (see ``raycrafter.core.stop``); at most one
         element is.
+    is_back_aperture : bool
+        True if the beams are looked at on this element (see
+        ``raycrafter.core.back_aperture``); at most one element is. It changes no optics.
     """
 
     part_number: str
@@ -83,6 +86,7 @@ class PlacedLens:
     vendor: str | None = None
     mount_type: str | None = None
     is_stop: bool = False
+    is_back_aperture: bool = False
 
     @property
     def is_paraxial(self) -> bool:
@@ -154,6 +158,8 @@ class PlacedAperture:
         As for ``PlacedLens``.
     is_stop : bool
         As for ``PlacedLens``; an aperture that is the stop has a set diameter.
+    is_back_aperture : bool
+        As for ``PlacedLens``.
     """
 
     z: float
@@ -161,6 +167,7 @@ class PlacedAperture:
     assembly_id: int | None = None
     locked_to_next: bool = False
     is_stop: bool = False
+    is_back_aperture: bool = False
 
     @property
     def is_open(self) -> bool:
@@ -504,8 +511,8 @@ class OpticalState:
     def modified_since_import(self) -> bool | None:
         """True if the bench differs from the one imported; None if it was not imported.
 
-        Which field is selected, how many rays are drawn and the detector do not count, as
-        none of them changes the optics.
+        Which field is selected, how many rays are drawn, the detector and which element is
+        the back aperture do not count, as none of them changes the optics.
         """
         if self.imported_from is None:
             return None
@@ -513,6 +520,7 @@ class OpticalState:
         def optics(state: OpticalState) -> OpticalState:
             return replace(
                 state,
+                elements=[replace(element, is_back_aperture=False) for element in state.elements],
                 imported_from=None,
                 selected_field_index=0,
                 rays_per_field=DEFAULT_RAYS_PER_FIELD,

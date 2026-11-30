@@ -25,13 +25,15 @@ import math
 import os
 import stat
 import tempfile
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from raycrafter.core.apertures import make_aperture
 from raycrafter.core.detector import set_detector
 from raycrafter.core.field_colours import available_rules
 from raycrafter.core.fields import check_rays_per_field
+from raycrafter.core.named_designs import NamedDesign, add_design
 from raycrafter.core.optic_builder import is_diverging
 from raycrafter.core.placement import source_plane_problem
 from raycrafter.core.prescription import LensSurface
@@ -55,8 +57,9 @@ FORMAT_NAME = "raycrafter-project"
 # 2: fields have a "kind", and may be object points (#29). 3: rays_per_field (#84).
 # 4: colour_rule; a field's own colour is used only under the "custom" rule (#86).
 # 5: "lenses" renamed to "elements", which may be apertures (#71). 6: detector (#91).
-# 7: an element may be the stop, and fields_fill_stop (#83).
-FORMAT_VERSION = 7
+# 7: an element may be the stop, and fields_fill_stop (#83). 8: back aperture (#44).
+# 9: named designs (#81).
+FORMAT_VERSION = 9
 
 # The keys of a design: the project's own, and the imported bench inside imported_from.
 DESIGN_KEYS = [
@@ -74,7 +77,15 @@ DESIGN_KEYS = [
     "detector",
     "fields_fill_stop",
 ]
-TOP_LEVEL_KEYS = ["format", "format_version", "written_by", *DESIGN_KEYS, "imported_from"]
+TOP_LEVEL_KEYS = [
+    "format",
+    "format_version",
+    "written_by",
+    *DESIGN_KEYS,
+    "imported_from",
+    "named_designs",
+]
+NAMED_DESIGN_KEYS = ["name", "note", "design"]
 PART_KEYS = ["vendor", "part_number", "mount_type", "clear_diameter_mm"]
 # An element has "type" and "front_z_mm", plus the keys of its type; a lens also has its
 # "part". On the bench it has the keys that join it to its neighbours, which an element in a
@@ -85,7 +96,7 @@ PARAXIAL_LENS_KEYS = ["focal_length_mm"]
 APERTURE_KEYS = ["type", "front_z_mm", "diameter_mm"]
 DETECTOR_SIZE_KEYS = ["diameter_mm", "width_mm", "height_mm"]
 DETECTOR_KEYS = ["shape", *DETECTOR_SIZE_KEYS]
-BENCH_KEYS = ["assembly", "locked_to_next", "is_stop"]
+BENCH_KEYS = ["assembly", "locked_to_next", "is_stop", "is_back_aperture"]
 ASSEMBLY_KEYS = ["id", "name"]
 SURFACE_KEYS = ["radius_mm", "thickness_after_mm", "material_after"]
 # A field's keys depend on its kind: a beam, or a point of a finite object (#29).
@@ -123,11 +134,21 @@ class ProjectFileError(ValueError):
     """The file is not a RayCrafter project RayCrafter can read; the message says why."""
 
 
+@dataclass
+class Project:
+    """What a project file holds: the bench, and the named designs kept with it (#81)."""
+
+    state: OpticalState
+    named_designs: list[NamedDesign] = field(default_factory=list)
+
+
 # ------------------------------------------------------------------------------ saving
 
 
-def save_project(state: OpticalState, file_path: str | Path) -> None:
-    """Write the design to a project file.
+def save_project(
+    state: OpticalState, file_path: str | Path, named_designs: Sequence[NamedDesign] = ()
+) -> None:
+    """Write the design, and any named designs, to a project file.
 
     The file is written to a temporary file in the same folder and then moved into place,
     so a failure part-way through leaves any earlier file intact.
@@ -138,9 +159,12 @@ def save_project(state: OpticalState, file_path: str | Path) -> None:
         The design to save.
     file_path : str or Path
         Where to write it; conventionally ending in ``FILE_EXTENSION``.
+    named_designs : sequence of NamedDesign
+        The variants kept with it (``raycrafter.core.named_designs``).
     """
+    data = project_to_dict(state, named_designs)
     # allow_nan=False makes json refuse inf and NaN; flat surfaces are written as null.
-    text = json.dumps(project_to_dict(state), indent=2, ensure_ascii=False, allow_nan=False)
+    text = json.dumps(data, indent=2, ensure_ascii=False, allow_nan=False)
     target = Path(file_path)
     file_descriptor, temp_name = tempfile.mkstemp(
         dir=target.parent, prefix=f".{target.name}.", suffix=".tmp"
@@ -168,7 +192,7 @@ def _permissions_for(target: Path) -> int:
     return 0o666 & ~umask
 
 
-def project_to_dict(state: OpticalState) -> dict:
+def project_to_dict(state: OpticalState, named_designs: Sequence[NamedDesign] = ()) -> dict:
     """The design as the dictionary that ``save_project`` writes as JSON."""
     return {
         "format": FORMAT_NAME,
@@ -176,6 +200,10 @@ def project_to_dict(state: OpticalState) -> dict:
         "written_by": raycrafter_version(),
         **_design_to_dict(state),
         "imported_from": _source_to_dict(state.imported_from),
+        "named_designs": [
+            {"name": design.name, "note": design.note, "design": _design_to_dict(design.state)}
+            for design in named_designs
+        ],
     }
 
 
@@ -229,6 +257,7 @@ def element_to_dict(element: AnyElement, on_bench: bool = True) -> dict:
         data["assembly"] = element.assembly_id
         data["locked_to_next"] = element.locked_to_next
         data["is_stop"] = element.is_stop
+        data["is_back_aperture"] = element.is_back_aperture
     return data
 
 
@@ -300,6 +329,17 @@ def _source_to_dict(source: ImportedSource | None) -> dict | None:
 
 
 def load_project(file_path: str | Path) -> OpticalState:
+    """Read the bench of a project file (``read_project`` gives its named designs too).
+
+    Raises
+    ------
+    ProjectFileError
+        As for ``read_project``.
+    """
+    return read_project(file_path).state
+
+
+def read_project(file_path: str | Path) -> Project:
     """Read a project file.
 
     Parameters
@@ -309,8 +349,8 @@ def load_project(file_path: str | Path) -> OpticalState:
 
     Returns
     -------
-    OpticalState
-        The saved design.
+    Project
+        The saved bench and named designs.
 
     Raises
     ------
@@ -327,16 +367,27 @@ def load_project(file_path: str | Path) -> OpticalState:
         data = json.loads(text, parse_constant=_refuse_constant)
     except json.JSONDecodeError as error:
         raise ProjectFileError(f"The file is not valid JSON: {error}") from error
-    return project_from_dict(data)
+    return project_contents_from_dict(data)
 
 
 def project_from_dict(data: object) -> OpticalState:
-    """Rebuild the design from the dictionary that ``project_to_dict`` makes.
+    """Rebuild the bench from the dictionary that ``project_to_dict`` makes.
 
     Raises
     ------
     ProjectFileError
-        As for ``load_project``.
+        As for ``read_project``.
+    """
+    return project_contents_from_dict(data).state
+
+
+def project_contents_from_dict(data: object) -> Project:
+    """Rebuild the bench and named designs from the dictionary ``project_to_dict`` makes.
+
+    Raises
+    ------
+    ProjectFileError
+        As for ``read_project``.
     """
     if not isinstance(data, dict) or data.get("format") != FORMAT_NAME:
         raise ProjectFileError("This is not a RayCrafter project file.")
@@ -344,7 +395,28 @@ def project_from_dict(data: object) -> OpticalState:
     _check_keys(data, TOP_LEVEL_KEYS, "the project")
     state = _design_from_dict(data, prefix="")
     state.imported_from = _source_from_dict(data["imported_from"])
-    return state
+    return Project(state, _named_designs_from_list(data["named_designs"]))
+
+
+def _named_designs_from_list(data: object) -> list[NamedDesign]:
+    """The named designs, from the file's list of them."""
+    designs: list[NamedDesign] = []
+    for index, entry in enumerate(_list(data, "named_designs")):
+        where = f"named design {index}"
+        if not isinstance(entry, dict):
+            raise ProjectFileError(f"{where} is not a JSON object.")
+        _check_keys(entry, NAMED_DESIGN_KEYS, where)
+        name = _text(entry["name"], f"{where} name")
+        design_data = entry["design"]
+        if not isinstance(design_data, dict):
+            raise ProjectFileError(f"{where} design is not a JSON object.")
+        _check_keys(design_data, DESIGN_KEYS, f"{where} design")
+        state = _design_from_dict(design_data, prefix=f"named design {name!r}: ")
+        try:
+            add_design(designs, state, name, _text(entry["note"], f"{where} note"))
+        except ValueError as error:
+            raise ProjectFileError(f"{where}: {error}.") from error
+    return designs
 
 
 def _design_from_dict(data: dict, prefix: str) -> OpticalState:
@@ -408,6 +480,7 @@ def _design_from_dict(data: dict, prefix: str) -> OpticalState:
     state.detector = _detector_from_dict(data["detector"], f"{prefix}detector")
     state.fields_fill_stop = _boolean(data["fields_fill_stop"], f"{prefix}fields_fill_stop")
     _check_stop(state.elements, prefix)
+    _check_back_aperture(state.elements, prefix)
     problem = source_plane_problem(state)
     if problem is not None:
         raise ProjectFileError(f"{prefix}source_z_mm is {source_z} mm. {problem}.")
@@ -436,6 +509,13 @@ def _check_stop(elements: list[AnyElement], prefix: str) -> None:
         raise ProjectFileError(f"The {prefix}design has {len(stops)} stops; there can be one.")
     if stops and isinstance(stops[0], PlacedAperture) and stops[0].is_open:
         raise ProjectFileError(f"The {prefix}design's stop is an open aperture; it needs a size.")
+
+
+def _check_back_aperture(elements: list[AnyElement], prefix: str) -> None:
+    """At most one element is the back aperture."""
+    count = sum(element.is_back_aperture for element in elements)
+    if count > 1:
+        raise ProjectFileError(f"The {prefix}design has {count} back apertures; there can be one.")
 
 
 def _assembly_names_from_list(data: object, prefix: str) -> dict[int, str]:
@@ -488,14 +568,22 @@ def _check_assemblies(
 
 
 def _designs_in(data: dict) -> list[dict]:
-    """The designs a project holds: its own, and the imported bench if there is one.
+    """The designs a project holds: its own, the imported bench if there is one, and the
+    named designs.
 
-    For the upgrades, which must change both. Anything malformed is left out.
+    For the upgrades, which must change them all. Anything malformed is left out.
     """
     designs = [data]
     source = data.get("imported_from")
     if isinstance(source, dict) and isinstance(source.get("imported_design"), dict):
         designs.append(source["imported_design"])
+    named = data.get("named_designs")
+    if isinstance(named, list):
+        designs += [
+            entry["design"]
+            for entry in named
+            if isinstance(entry, dict) and isinstance(entry.get("design"), dict)
+        ]
     return designs
 
 
@@ -559,6 +647,22 @@ def _upgrade_from_version_6(data: dict) -> dict:
     return data
 
 
+def _upgrade_from_version_7(data: dict) -> dict:
+    """Version 7 had no back aperture."""
+    for design in _designs_in(data):
+        if isinstance(design.get("elements"), list):
+            for element in design["elements"]:
+                if isinstance(element, dict):
+                    element.setdefault("is_back_aperture", False)
+    return data
+
+
+def _upgrade_from_version_8(data: dict) -> dict:
+    """Version 8 had no named designs."""
+    data.setdefault("named_designs", [])
+    return data
+
+
 # Format version -> function that turns a file of that version into the next version's layout.
 _UPGRADES: dict[int, Callable[[dict], dict]] = {
     1: _upgrade_from_version_1,
@@ -567,6 +671,8 @@ _UPGRADES: dict[int, Callable[[dict], dict]] = {
     4: _upgrade_from_version_4,
     5: _upgrade_from_version_5,
     6: _upgrade_from_version_6,
+    7: _upgrade_from_version_7,
+    8: _upgrade_from_version_8,
 }
 
 
@@ -617,6 +723,7 @@ def element_from_dict(data: object, where: str, on_bench: bool = True) -> AnyEle
         element.assembly_id = None if assembly is None else _integer(assembly, f"{where} assembly")
         element.locked_to_next = _boolean(data["locked_to_next"], f"{where} locked_to_next")
         element.is_stop = _boolean(data["is_stop"], f"{where} is_stop")
+        element.is_back_aperture = _boolean(data["is_back_aperture"], f"{where} is_back_aperture")
     return element
 
 

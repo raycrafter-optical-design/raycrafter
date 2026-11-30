@@ -24,15 +24,15 @@ import numpy as np
 from optiland.mtf import FFTMTF
 from optiland.optic import Optic
 from optiland.rays import RealRays
-from scipy.optimize import minimize_scalar
 
 from raycrafter.core import detector
 from raycrafter.core.apertures import open_diameter_mm
-from raycrafter.core.fields import source_to_lens_mm
+from raycrafter.core.fields import source_to_lens_mm, swung_to_angle
 from raycrafter.core.optic_builder import (
     build_optic,
     build_optic_for_beam,
     build_optic_for_object,
+    is_afocal,
 )
 from raycrafter.core.ray_launch import (
     AimMemory,
@@ -64,7 +64,6 @@ RAY_FAN_RAYS = 41  # rays across the pupil in each ray fan (odd, so one is the c
 PUPIL_PROBE_RAYS = 401  # rays across the beam used to find how much of it gets through
 THROUGH_FOCUS_DEPTHS = 4.0  # the through-focus window spans this many depths of focus
 THROUGH_FOCUS_MAX_HALF_RANGE_MM = 100.0  # ... but never more than this from the image plane
-AUTOFOCUS_SEARCH_LIMIT_MM = 600.0  # autofocus looks at most this far behind the image plane
 
 
 # ----------------------------------------------------------------------------- results
@@ -119,8 +118,8 @@ class RayPaths:
 class SystemSummary:
     """First-order (paraxial) properties of the whole lens train."""
 
-    effective_focal_length: float  # mm
-    back_focal_length: float  # mm, last lens vertex to the back focal point
+    effective_focal_length: float  # mm; infinite for an afocal system
+    back_focal_length: float  # mm, last lens vertex to the back focal point; likewise
     # Paraxial transverse magnification from the object plane to the image plane; None for an
     # object at infinity (beams), NaN when the object is on the first lens.
     magnification: float | None = None
@@ -423,14 +422,18 @@ def _system_summary(state: OpticalState, optic: Optic) -> SystemSummary | None:
     paraxial = optic.paraxial
     # An afocal system (e.g. two lenses a typed gap apart that makes a beam expander) has no
     # focal point: both lengths are then infinite, which is the answer rather than a fault.
+    # Rounding often leaves a huge finite value instead (``is_afocal``).
     # An object on the first lens has no paraxial marginal ray, so no magnification (NaN).
     with np.errstate(divide="ignore", invalid="ignore"):
         back_focal_point_z = state.image_z + float(paraxial.F2())
         effective_focal_length = float(paraxial.f2())
         magnification = float(paraxial.magnification()) if state.has_finite_object else None
+    back_focal_length = float(back_focal_point_z - state.lenses[-1].back_z)
+    if is_afocal(effective_focal_length):
+        effective_focal_length = back_focal_length = float("inf")
     return SystemSummary(
         effective_focal_length=effective_focal_length,
-        back_focal_length=float(back_focal_point_z - state.lenses[-1].back_z),
+        back_focal_length=back_focal_length,
         magnification=magnification,
     )
 
@@ -669,7 +672,7 @@ def compute_f_number(state: OpticalState) -> FNumberResult | None:
     transmitted_diameter_mm, launched_diameter_mm = _measure_transmitted_diameter(state, optic)
     with np.errstate(divide="ignore", invalid="ignore"):  # as in ``_system_summary``
         effective_focal_length = float(optic.paraxial.f2())
-    if not np.isfinite(effective_focal_length):
+    if is_afocal(effective_focal_length):
         return None  # an afocal system, such as a 4f relay, has no f-number
     if transmitted_diameter_mm > 0.0:
         f_number = abs(effective_focal_length) / transmitted_diameter_mm
@@ -849,25 +852,17 @@ def compute_field_curvature(state: OpticalState) -> FieldCurvatureResult:
     ``FieldCurvature`` class (see agent_docs/analyses.md).
 
     An object point is moved instead, below the axis, so that its chief ray rises through
-    the same angles (see ``fields.chief_ray_angle_deg``): its height is -d tan(angle) at a
-    distance d in front of the first lens. With the object on the first lens every shift is
-    NaN.
+    the same angles (see ``fields.swung_to_angle``). With the object on the first lens every
+    shift is NaN.
     """
     angles = np.linspace(0.0, FIELD_CURVATURE_MAX_ANGLE, FIELD_CURVATURE_POINTS)
     optic = build_optic(state)
     selected = state.selected_field
-    distance_mm = source_to_lens_mm(state)
-    if isinstance(selected, ObjectPoint) and distance_mm <= 0.0:
+    if isinstance(selected, ObjectPoint) and source_to_lens_mm(state) <= 0.0:
         no_focus = np.full(angles.size, np.nan)
         return FieldCurvatureResult(angles, no_focus, no_focus.copy())
 
-    swung_fields: list[AnyField] = []
-    for angle in angles:
-        if isinstance(selected, ObjectPoint):
-            height_mm = -distance_mm * float(np.tan(np.radians(angle)))
-            swung_fields.append(replace(selected, height_x_mm=0.0, height_y_mm=height_mm))
-        else:
-            swung_fields.append(replace(selected, angle_deg=float(angle)))
+    swung_fields = [swung_to_angle(state, selected, angle) for angle in angles]
 
     # Every angle's two fans (along y, then along x) in one launch and one trace.
     count = FIELD_CURVATURE_FAN_RAYS
@@ -894,26 +889,3 @@ def compute_field_curvature(state: OpticalState) -> FieldCurvatureResult:
             shifts.append(_best_focus_offset(positions[fan][keep], slopes[fan][keep]))
 
     return FieldCurvatureResult(angles, np.array(tangential), np.array(sagittal))
-
-
-def find_best_focus_z(state: OpticalState) -> float:
-    """The image plane z that minimises the RMS spot radius of the selected field.
-
-    The rays are traced once to the current image plane, then propagated in straight lines
-    (they are in air) to trial planes, so no re-tracing is needed. A coarse scan comes first
-    so the minimiser cannot land in a local minimum. The result is never in front of the
-    back of the last lens. If no light reaches the image plane, the image plane stays put.
-    """
-    spot = trace_spot(state)
-    if not spot.has_light:
-        return state.image_z
-    min_z = state.last_back_z()
-    offsets = np.linspace(min_z - state.image_z, AUTOFOCUS_SEARCH_LIMIT_MM, 400)
-    coarse_best_offset = offsets[np.argmin(rms_through_focus(spot, offsets))]
-    step = offsets[1] - offsets[0]
-    refined = minimize_scalar(
-        lambda offset: float(rms_through_focus(spot, [offset])[0]),
-        bounds=(coarse_best_offset - step, coarse_best_offset + step),
-        method="bounded",
-    )
-    return max(state.image_z + refined.x, min_z)

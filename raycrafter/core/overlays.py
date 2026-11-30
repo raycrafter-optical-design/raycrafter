@@ -1,0 +1,299 @@
+"""Teaching overlays: the chief and marginal rays, the stop and pupils, the cardinal points
+and the focal lengths, as one list that the side view and the report both draw (#85).
+
+Everything is for the selected field:
+
+- **Rays** (``RAYS``): the real chief ray of the selected field, through the centre of the
+  aperture stop, and the real marginal rays of the same field put on the axis, through the
+  stop's top and bottom edges.
+- **Stop and pupils** (``PUPILS``): the aperture stop, the entrance pupil (the stop as seen
+  from in front, through the elements before it) and the exit pupil (seen from behind). A
+  pupil is virtual where the light only seems to pass, e.g. inside the lenses; the drawn
+  rays are then carried on to it in dashed lines.
+- **Cardinal points** (``CARDINAL``): the front and rear focal points (F, F′), principal
+  planes (P, P′) and nodal points (N, N′) of all the lenses together.
+- **Lengths** (``LENGTHS``): the effective focal length (P′ to F′), the front and back focal
+  distances (from the outermost lens vertices to F and F′) and the working distance (from
+  the last element to the image plane).
+
+The stop is the element chosen as the stop; with none chosen, the front of the first lens,
+which is what limits the light then (and the result says so). The rays are real traces,
+aimed through the stop as when the fields fill it. The pupils and cardinal points are
+paraxial (near the axis), so the drawn rays need not pass exactly through them: they are
+found by tracing rays very close to the axis and the centre of the stop, and seeing where
+they cross the axis. Each item names its explanation (``raycrafter.report.explanations``).
+
+It has no Qt code.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field, replace
+
+import numpy as np
+
+from raycrafter.core.analysis import _ray_paths, transmitted
+from raycrafter.core.optic_builder import build_optic, is_afocal
+from raycrafter.core.ray_launch import join_rays, launch_fields_reporting, trace_rays
+from raycrafter.core.replacement import lenses_alone
+from raycrafter.core.state import AnyField, ObjectPoint, OpticalState
+from raycrafter.core.stop import (
+    STOP_FILL_FRACTION,
+    stop_index,
+    stop_radius_mm,
+    with_stop_filled,
+)
+
+RAYS, PUPILS, CARDINAL, LENGTHS = "rays", "pupils", "cardinal", "lengths"
+GROUPS = (RAYS, PUPILS, CARDINAL, LENGTHS)
+# The near-axis rays that find the pupils: their angle (or height) and place on the stop are
+# this small fraction of the real ones, so that they behave paraxially.
+PARAXIAL_FRACTION = 1e-4
+PARAXIAL_ANGLE_DEG = 1e-3
+LARGEST_PUPIL_DISTANCE_MM = 1e5  # a pupil further than this is at infinity (telecentric)
+
+
+@dataclass
+class OverlayRay:
+    """A real ray, drawn through the system; ``virtual_z``/``virtual_y`` carry it in a
+    straight dashed line to a virtual pupil (empty if none)."""
+
+    kind: str  # "chief" or "marginal"
+    z: np.ndarray  # mm, at every surface; NaN beyond where it is blocked
+    y: np.ndarray
+    virtual_z: list[np.ndarray] = field(default_factory=list)
+    virtual_y: list[np.ndarray] = field(default_factory=list)
+    group: str = RAYS
+
+
+@dataclass
+class OverlayPlane:
+    """A plane across the axis: the stop or a pupil (an opening of ``radius_mm``), or a
+    principal plane (``radius_mm`` None: drawn across the lenses)."""
+
+    kind: str  # "stop", "entrance_pupil", "exit_pupil", "principal_front", "principal_rear"
+    label: str
+    z_mm: float
+    radius_mm: float | None
+    virtual: bool
+    group: str
+
+
+@dataclass
+class OverlayPoint:
+    """A point on the axis: a focal or nodal point."""
+
+    kind: str  # "focal_front", "focal_rear", "nodal_front", "nodal_rear"
+    label: str  # "F", "F′", "N", "N′"
+    z_mm: float
+    group: str = CARDINAL
+
+
+@dataclass
+class OverlayLength:
+    """A dimension line along the axis from ``start_z_mm`` to ``end_z_mm``."""
+
+    kind: str  # "efl", "ffd", "bfl", "working_distance"
+    label: str  # e.g. "EFL 100.0 mm"
+    start_z_mm: float
+    end_z_mm: float
+    group: str = LENGTHS
+
+
+@dataclass
+class Annotations:
+    """Every teaching overlay of the design, and notes on what could not be shown."""
+
+    rays: list[OverlayRay] = field(default_factory=list)
+    planes: list[OverlayPlane] = field(default_factory=list)
+    points: list[OverlayPoint] = field(default_factory=list)
+    lengths: list[OverlayLength] = field(default_factory=list)
+    notes: list[str] = field(default_factory=list)
+    stop_chosen: bool = False  # False: the first lens stands in as the stop
+    field_index: int = 0
+
+    def only(self, groups: tuple[str, ...] | set[str]) -> Annotations:
+        """A copy holding only the overlays of these groups (``GROUPS``)."""
+        return replace(
+            self,
+            rays=[each for each in self.rays if each.group in groups],
+            planes=[each for each in self.planes if each.group in groups],
+            points=[each for each in self.points if each.group in groups],
+            lengths=[each for each in self.lengths if each.group in groups],
+        )
+
+    def plane(self, kind: str) -> OverlayPlane | None:
+        """The plane of this kind, if there is one."""
+        return next((plane for plane in self.planes if plane.kind == kind), None)
+
+    def point(self, kind: str) -> OverlayPoint | None:
+        """The point of this kind, if there is one."""
+        return next((point for point in self.points if point.kind == kind), None)
+
+    def length(self, kind: str) -> OverlayLength | None:
+        """The length of this kind, if there is one."""
+        return next((length for length in self.lengths if length.kind == kind), None)
+
+
+def compute_annotations(state: OpticalState) -> Annotations:
+    """Every teaching overlay for the selected field (see the module docstring)."""
+    result = Annotations(field_index=state.selected_field_index)
+    if not state.lenses:
+        result.notes.append("No lens on the bench")
+        return result
+    stopped = with_stop_filled(state)
+    result.stop_chosen = stop_index(state) is not None
+    if not result.stop_chosen:
+        result.notes.append("No stop chosen: the front of the first lens stands in for it")
+    _add_stop_rays_and_pupils(stopped, result)
+    _add_cardinal_points(state, result)
+    return result
+
+
+def _on_axis(light: AnyField) -> AnyField:
+    """The same field put on the axis."""
+    if isinstance(light, ObjectPoint):
+        return replace(light, height_x_mm=0.0, height_y_mm=0.0)
+    return replace(light, angle_deg=0.0)
+
+
+def _slightly_off_axis(light: AnyField, state: OpticalState) -> AnyField:
+    """The field put just off the axis, for a paraxial chief ray."""
+    if isinstance(light, ObjectPoint):
+        distance_mm = max(state.first_lens_z() - state.source_z, 1.0)
+        return replace(
+            light,
+            height_x_mm=0.0,
+            height_y_mm=-distance_mm * float(np.tan(np.radians(PARAXIAL_ANGLE_DEG))),
+        )
+    return replace(light, angle_deg=PARAXIAL_ANGLE_DEG)
+
+
+def _add_stop_rays_and_pupils(state: OpticalState, result: Annotations) -> None:
+    """The real chief and marginal rays, then the stop and pupils from paraxial rays.
+
+    One trace: the selected field and the paraxial chief light each send a ray through the
+    centre of the stop; the field on the axis sends the real marginal rays through its
+    edges, and the paraxial one through a point just off its centre.
+    """
+    optic = build_optic(state)
+    selected = state.selected_field
+    lights = [selected, _on_axis(selected), _slightly_off_axis(selected, state)]
+    pupil_x = np.zeros(4)
+    pupil_y = np.array([0.0, -1.0, 1.0, PARAXIAL_FRACTION])
+    launched, unaimable = launch_fields_reporting(state, lights, optic, pupil_x, pupil_y)
+    rays = trace_rays(optic, join_rays(launched))
+    paths = _ray_paths(state, optic, slice(None))
+    through = transmitted(rays)
+    if unaimable:
+        result.notes.append("The light cannot be aimed through the stop; it is drawn as typed")
+
+    chief, marginal_low, marginal_high = 0, 5, 6  # light 0's first ray; light 1's 2nd, 3rd
+    paraxial_marginal, paraxial_chief = 7, 8  # light 1's 4th ray; light 2's first
+    for kind, number in (("chief", chief), ("marginal", marginal_low), ("marginal", marginal_high)):
+        result.rays.append(OverlayRay(kind, paths.z[:, number], paths.y[:, number]))
+    if not through[chief]:
+        result.notes.append("The chief ray is blocked")
+
+    index = stop_index(state)
+    assert index is not None  # set by with_stop_filled
+    stop_element = state.elements[index]
+    stop_radius = stop_radius_mm(stop_element)
+    result.planes.append(OverlayPlane("stop", "stop", stop_element.z, stop_radius, False, PUPILS))
+    first_z = state.first_surface_z()
+    last_z = state.last_back_z()
+    for side, label, kind in (
+        ("front", "entrance pupil", "entrance_pupil"),
+        ("back", "exit pupil", "exit_pupil"),
+    ):
+        rows = (0, 1) if side == "front" else (-2, -1)  # the straight part in front or behind
+        chief_line = _line(paths, paraxial_chief, rows)
+        marginal_line = _line(paths, paraxial_marginal, rows)
+        if chief_line is None or marginal_line is None:
+            result.notes.append(f"No {label}: the rays near the axis are blocked")
+            continue
+        pupil_z = _axis_crossing_z(chief_line)
+        if pupil_z is None:
+            result.notes.append(f"The {label} is at infinity (telecentric)")
+            continue
+        # The ray crosses the stop at this fraction of its radius (as aimed), so its height
+        # at the pupil, scaled up as much, is the pupil's radius.
+        scale = PARAXIAL_FRACTION * STOP_FILL_FRACTION
+        radius = abs(_height_at(marginal_line, pupil_z)) / scale
+        virtual = pupil_z > first_z if side == "front" else pupil_z < last_z
+        result.planes.append(OverlayPlane(kind, label, pupil_z, radius, virtual, PUPILS))
+        if virtual:  # carry the real rays on to it, dashed
+            for ray, number in zip(result.rays, (chief, marginal_low, marginal_high)):
+                line = _line(paths, number, rows)
+                if line is None:
+                    continue
+                edge_z = line[0][1] if side == "front" else line[0][0]
+                z = np.array([edge_z, pupil_z])
+                ray.virtual_z.append(z)
+                ray.virtual_y.append(np.array([_height_at(line, each) for each in z]))
+
+
+def _line(paths, number: int, rows: tuple[int, int]):
+    """((z0, z1), (y0, y1)) of a ray between two rows of its path, or None if it is not
+    there (blocked)."""
+    z = paths.z[list(rows), number]
+    y = paths.y[list(rows), number]
+    if not (np.isfinite(z).all() and np.isfinite(y).all()) or z[0] == z[1]:
+        return None
+    return (float(z[0]), float(z[1])), (float(y[0]), float(y[1]))
+
+
+def _height_at(line, z_mm: float) -> float:
+    """The height (mm) of a straight line at ``z_mm``."""
+    (z0, z1), (y0, y1) = line
+    return y0 + (y1 - y0) * (z_mm - z0) / (z1 - z0)
+
+
+def _axis_crossing_z(line) -> float | None:
+    """Where a straight line crosses the axis; None if it is parallel to it, or nearly."""
+    (z0, z1), (y0, y1) = line
+    if y1 == y0:
+        return None
+    crossing = z0 - y0 * (z1 - z0) / (y1 - y0)
+    return crossing if abs(crossing - z0) < LARGEST_PUPIL_DISTANCE_MM else None
+
+
+def _add_cardinal_points(state: OpticalState, result: Annotations) -> None:
+    """The cardinal points of the lenses taken together, and the lengths between them."""
+    lenses = state.lenses
+    alone = lenses_alone(lenses, state.selected_field.wavelength_nm)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        paraxial = build_optic(alone).paraxial
+        focal_length = float(paraxial.f2())
+        if is_afocal(focal_length):
+            result.notes.append("No focal points: the lenses together are afocal")
+            return
+        # Optiland gives the front points relative to the first surface, the rear ones
+        # relative to the image surface.
+        front = {
+            name: lenses[0].z + float(getattr(paraxial, name)()) for name in ("F1", "P1", "N1")
+        }
+        rear = {
+            name: alone.image_z + float(getattr(paraxial, name)()) for name in ("F2", "P2", "N2")
+        }
+    result.points += [
+        OverlayPoint("focal_front", "F", front["F1"]),
+        OverlayPoint("focal_rear", "F′", rear["F2"]),
+        OverlayPoint("nodal_front", "N", front["N1"]),
+        OverlayPoint("nodal_rear", "N′", rear["N2"]),
+    ]
+    result.planes += [
+        OverlayPlane("principal_front", "P", front["P1"], None, False, CARDINAL),
+        OverlayPlane("principal_rear", "P′", rear["P2"], None, False, CARDINAL),
+    ]
+    first_z, last_z = lenses[0].z, lenses[-1].back_z
+    result.lengths += [
+        OverlayLength("efl", f"EFL {focal_length:.1f} mm", rear["P2"], rear["F2"]),
+        OverlayLength("ffd", f"FFD {first_z - front['F1']:.1f} mm", front["F1"], first_z),
+        OverlayLength("bfl", f"BFL {rear['F2'] - last_z:.1f} mm", last_z, rear["F2"]),
+    ]
+    last_element_z = state.last_back_z()
+    working = state.image_z - last_element_z
+    result.lengths.append(
+        OverlayLength("working_distance", f"WD {working:.1f} mm", last_element_z, state.image_z)
+    )

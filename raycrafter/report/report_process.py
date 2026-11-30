@@ -23,6 +23,7 @@ import subprocess
 import sys
 from typing import TextIO
 
+from raycrafter.report.comparison import build_comparison_from_data
 from raycrafter.report.html_report import build_report_from_data
 
 # "-P" keeps the current folder off the worker's import path, as it is off RayCrafter's own.
@@ -42,7 +43,8 @@ class ReportProcess:
         self._process: subprocess.Popen[str] | None = None
 
     def __call__(self, state_data: dict) -> str:
-        """The report of a design given as ``state_to_dict`` data.
+        """The report of a design given as ``state_to_dict`` data, or the comparison page of
+        ``comparison.comparison_request`` data.
 
         Raises
         ------
@@ -93,7 +95,11 @@ def serve(designs: TextIO, replies: TextIO) -> None:
     """The worker's loop: answer each line of ``designs`` with its report, until they end."""
     for line in designs:
         try:
-            reply = {"report": build_report_from_data(json.loads(line))}
+            request = json.loads(line)
+            if "comparison" in request:  # see raycrafter.report.comparison
+                reply = {"report": build_comparison_from_data(request)}
+            else:
+                reply = {"report": build_report_from_data(request)}
         except Exception as error:  # reported to RayCrafter; the worker carries on
             reply = {"error": f"{type(error).__name__}: {error}"}
         replies.write(json.dumps(reply) + "\n")

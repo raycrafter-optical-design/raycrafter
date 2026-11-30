@@ -16,8 +16,15 @@ named in each docstring, as functions of an ``OpticalState``:
 - ``plossl``: Plossl pairs.
 - ``replacement``: replacing a lens in place.
 - ``gap_optimisation``: setting a gap to collimate the output or focus.
+- ``focusing``: autofocus, and the image of the source plane.
 - ``analysis``: spots, MTF, ray fans and the other analyses.
+- ``focal_rays``: the rays near the image plane, by wavelength.
+- ``overlays``: the teaching overlays.
+- ``collimation``: readouts of the light leaving the system.
+- ``back_aperture``: which element the beams are looked at on.
+- ``field_sweep``: footprints (image plane, back aperture), spot size against field angle.
 - ``scene``: the bench as 3D geometry.
+- ``named_designs``: variants of the design kept under a name.
 
 What stays here is what needs more than the state: the catalogue, the user parts folder,
 the undo history, and saving and opening files.
@@ -43,23 +50,38 @@ from raycrafter.core import (
     analysis,
     apertures,
     assemblies,
+    back_aperture,
+    beam_crossing,
+    collimation,
     detector,
+    dispersion,
     distortion,
     examples,
     field_colours,
+    field_sweep,
     fields,
+    focal_links,
+    focal_rays,
+    focusing,
     gap_optimisation,
     gaps,
     key_planes,
     moving,
+    named_designs,
     optic_builder,
+    overlays,
     placement,
     plossl,
+    polychromatic,
     project_file,
     replacement,
     scene,
+    step_export,
     stop,
+    transmission,
     user_parts,
+    vignetting,
+    wavefront,
     zmx_import,
 )
 from raycrafter.core.history import UndoHistory, same_design
@@ -132,6 +154,10 @@ class OpticalModel:
         self.parts_folder: Path = user_parts.default_parts_folder()
         self.aim_memory = AimMemory()  # starts each redraw's aiming from the last
         self.history = UndoHistory(self.state)
+        # Variants of the design kept with it (see ``named_designs``), and as last saved.
+        self.named_designs: list[named_designs.NamedDesign] = []
+        self.saved_named_designs: list[named_designs.NamedDesign] = []
+        self.chosen_design: str | None = None  # the named design last chosen or saved
 
     # --------------------------------------------------------------- adding and removing
 
@@ -261,9 +287,9 @@ class OpticalModel:
 
     def apply_gap_optimisation(
         self, result: gap_optimisation.GapOptimisation, lock: bool = False, flip: bool = False
-    ) -> None:
+    ) -> float | None:
         """Set the gap that was found (see ``gap_optimisation.apply_optimisation``)."""
-        gap_optimisation.apply_optimisation(self.state, result, lock, flip)
+        return gap_optimisation.apply_optimisation(self.state, result, lock, flip)
 
     # ---------------------------------------------------------------- the source plane
 
@@ -490,17 +516,25 @@ class OpticalModel:
 
     # ---------------------------------------------------------------- optics
 
-    def autofocus(self) -> float:
-        """Move the image plane to the smallest RMS spot of the selected field, and return its z.
+    def autofocus(self, move_source: bool = True) -> float:
+        """Move the image plane to focus, and return its z (``focusing.autofocus``). With
+        ``move_source`` False, as for "Lock focus", only the image plane moves
+        (``focusing.focus_z``).
 
         Raises
         ------
         ValueError
-            If the gap to the image plane is locked.
+            If the gap to the image plane is locked, or there is nowhere to focus.
         """
         placement.refuse_if_image_gap_locked(self.state, "focus")
-        self.state.image_z = analysis.find_best_focus_z(self.state)
+        if move_source:
+            return focusing.autofocus(self.state)
+        self.state.image_z = focusing.focus_z(self.state)
         return self.state.image_z
+
+    def source_image_z(self) -> float | None:
+        """Where the source plane is imaged (see ``focusing.source_image_z``)."""
+        return focusing.source_image_z(self.state)
 
     def trace_fast(self, detector_ray_count: int = 0) -> analysis.FastTrace:
         """Every field's spot and rays, and the first-order summary (``analysis.trace_fast``)."""
@@ -534,9 +568,154 @@ class OpticalModel:
         """Best focus against field angle (see ``analysis.compute_field_curvature``)."""
         return analysis.compute_field_curvature(self.state)
 
-    def compute_distortion(self, reference: str = "chief_ray") -> distortion.DistortionResult:
-        """Grid distortion of a finite object (see ``distortion.compute_distortion``)."""
-        return distortion.compute_distortion(self.state, reference)
+    def compute_distortion(
+        self, reference: str = "chief_ray", mapping: str = "f-tan"
+    ) -> distortion.DistortionResult:
+        """Grid distortion of points or beam angles (``distortion.compute_distortion``)."""
+        return distortion.compute_distortion(self.state, reference, mapping=mapping)
+
+    def compute_focal_rays(self, field_index: int | None = None) -> focal_rays.FocalRaysResult:
+        """The rays near the image plane by wavelength (``focal_rays.compute_focal_rays``)."""
+        return focal_rays.compute_focal_rays(self.state, field_index)
+
+    def compute_annotations(self) -> overlays.Annotations:
+        """The teaching overlays (see ``overlays.compute_annotations``)."""
+        return overlays.compute_annotations(self.state)
+
+    def compute_collimation(self) -> collimation.CollimationResult:
+        """The light leaving the last lens (see ``collimation.compute_collimation``)."""
+        return collimation.compute_collimation(self.state)
+
+    def compute_transmission(self) -> transmission.TransmissionResult:
+        """What the glass and surfaces pass (``transmission.compute_transmission``)."""
+        return transmission.compute_transmission(self.state, catalog=self.catalog)
+
+    def compute_transmission_spectrum(self) -> transmission.TransmissionSpectrum:
+        """Transmission against wavelength (``transmission.compute_transmission_spectrum``)."""
+        return transmission.compute_transmission_spectrum(self.state, catalog=self.catalog)
+
+    def compute_dispersion(self) -> dispersion.DispersionResult:
+        """The GDD of the glass (``dispersion.compute_dispersion``)."""
+        return dispersion.compute_dispersion(self.state)
+
+    def compute_dispersion_spectrum(self) -> dispersion.DispersionSpectrum:
+        """GDD against wavelength (``dispersion.compute_dispersion_spectrum``)."""
+        return dispersion.compute_dispersion_spectrum(self.state)
+
+    def compute_vignetting(
+        self, max_angle_deg: float | None = None, points: int = vignetting.VIGNETTING_POINTS
+    ) -> vignetting.VignettingResult:
+        """Light lost against field angle (see ``vignetting.compute_vignetting``)."""
+        return vignetting.compute_vignetting(self.state, max_angle_deg, points)
+
+    def compute_psf(self) -> wavefront.PsfResult:
+        """The selected field's PSF (see ``wavefront.compute_psf``)."""
+        return wavefront.compute_psf(self.state)
+
+    def compute_wavefront_vs_field(
+        self, max_angle_deg: float | None = None, points: int = wavefront.WAVEFRONT_POINTS
+    ) -> wavefront.WavefrontVsFieldResult:
+        """Strehl and wavefront error across the field
+        (``wavefront.compute_wavefront_vs_field``)."""
+        return wavefront.compute_wavefront_vs_field(self.state, max_angle_deg, points)
+
+    def compute_polychromatic_spot(
+        self, field_index: int | None = None
+    ) -> polychromatic.PolychromaticSpotResult:
+        """The spot at all wavelengths (``polychromatic.compute_polychromatic_spot``)."""
+        return polychromatic.compute_polychromatic_spot(self.state, field_index)
+
+    def compute_polychromatic_mtf(
+        self, field_index: int | None = None
+    ) -> polychromatic.PolychromaticMtfResult:
+        """The MTF for all wavelengths (``polychromatic.compute_polychromatic_mtf``)."""
+        return polychromatic.compute_polychromatic_mtf(self.state, field_index)
+
+    def compute_focal_shift(
+        self, field_index: int | None = None, points: int = polychromatic.FOCAL_SHIFT_POINTS
+    ) -> polychromatic.FocalShiftResult:
+        """Best focus against wavelength (``polychromatic.compute_focal_shift``)."""
+        return polychromatic.compute_focal_shift(self.state, field_index, points)
+
+    def compute_beam_crossing(self) -> beam_crossing.BeamCrossingResult:
+        """Where scanned beams cross behind the lenses
+        (``beam_crossing.compute_beam_crossing``)."""
+        return beam_crossing.compute_beam_crossing(self.state)
+
+    def put_back_on_focus(self, keys: list[focal_links.LinkKey]) -> None:
+        """Move planes back onto focal points (``focal_links.put_back_on_focus``)."""
+        focal_links.put_back_on_focus(self.state, keys)
+
+    def set_back_aperture(self, element_index: int | None) -> None:
+        """Mark the element the beams are looked at on (``back_aperture.set_back_aperture``)."""
+        back_aperture.set_back_aperture(self.state, element_index)
+
+    def compute_back_aperture(
+        self,
+        element_index: int | None = None,
+        max_angle_deg: float | None = None,
+        points: int = field_sweep.FOOTPRINT_POINTS,
+    ) -> field_sweep.BackApertureResult:
+        """The beams on the back aperture (see ``field_sweep.compute_back_aperture``)."""
+        return field_sweep.compute_back_aperture(self.state, element_index, max_angle_deg, points)
+
+    def compute_footprint(
+        self, max_angle_deg: float | None = None, points: int = field_sweep.FOOTPRINT_POINTS
+    ) -> field_sweep.FootprintResult:
+        """Where the light lands, and the field of view (``field_sweep.compute_footprint``)."""
+        return field_sweep.compute_footprint(self.state, max_angle_deg, points)
+
+    def compute_rms_vs_field(
+        self, max_angle_deg: float | None = None, points: int = field_sweep.RMS_VS_FIELD_POINTS
+    ) -> field_sweep.RmsVsFieldResult:
+        """RMS spot radius against angle (see ``field_sweep.compute_rms_vs_field``)."""
+        return field_sweep.compute_rms_vs_field(self.state, max_angle_deg, points)
+
+    # ---------------------------------------------------------------- named designs
+
+    def current_design(self) -> str | None:
+        """The named design the bench is: the one it matches, else the one last chosen or
+        saved (edited since), else None. See ``design_is_edited``."""
+        matching = named_designs.matching_design(self.named_designs, self.state, self.chosen_design)
+        if matching is not None:
+            return matching
+        names = [design.name for design in self.named_designs]
+        return self.chosen_design if self.chosen_design in names else None
+
+    def design_is_edited(self) -> bool:
+        """True if the bench differs from every named design (and there is at least one)."""
+        found = named_designs.matching_design(self.named_designs, self.state)
+        return bool(self.named_designs) and found is None
+
+    def add_named_design(self, name: str, note: str = "") -> None:
+        """Keep the bench as a new named design (``named_designs.add_design``)."""
+        named_designs.add_design(self.named_designs, self.state, name, note)
+        self.chosen_design = name.strip()
+
+    def update_named_design(self, name: str) -> None:
+        """Keep the bench in place of a named design (``named_designs.update_design``)."""
+        named_designs.update_design(self.named_designs, name, self.state)
+        self.chosen_design = name
+
+    def edit_named_design(self, name: str, new_name: str, note: str) -> None:
+        """Rename a named design, change its note (``named_designs.edit_design``)."""
+        named_designs.edit_design(self.named_designs, name, new_name, note)
+        if self.chosen_design == name:
+            self.chosen_design = new_name.strip()
+
+    def remove_named_design(self, name: str) -> None:
+        """Forget a named design; the bench stays (``named_designs.remove_design``)."""
+        named_designs.remove_design(self.named_designs, name)
+        if self.chosen_design == name:
+            self.chosen_design = None
+
+    def choose_named_design(self, name: str) -> None:
+        """Put a named design on the bench (``named_designs.design_for_bench``).
+
+        The bench's own edits are lost unless kept first; undo brings them back.
+        """
+        self.state = named_designs.design_for_bench(self.named_designs, name, self.state)
+        self.chosen_design = name
 
     # ---------------------------------------------------------------- undo and redo
 
@@ -571,11 +750,13 @@ class OpticalModel:
     def has_unsaved_changes(self) -> bool:
         """True if the design differs from the one last saved, opened, imported or started.
 
-        Which field is selected is saved in a project file, but choosing another one does
-        not count as a change. Nor does an image plane moved by less than
-        ``history.IMAGE_Z_TOLERANCE_MM``, as "Lock focus" refocusing an unchanged bench does.
+        Adding, changing or removing a named design counts. Which field is selected is saved
+        in a project file, but choosing another one does not count as a change. Nor does an
+        image plane moved by less than ``history.IMAGE_Z_TOLERANCE_MM``, as "Lock focus"
+        refocusing an unchanged bench does.
         """
-        return not same_design(self.state, self.saved_state)
+        changed_designs = self.named_designs != self.saved_named_designs
+        return changed_designs or not same_design(self.state, self.saved_state)
 
     def mark_saved(self) -> None:
         """Remember the current design as the saved one.
@@ -585,6 +766,7 @@ class OpticalModel:
         first autofocus).
         """
         self.saved_state = copy.deepcopy(self.state)
+        self.saved_named_designs = copy.deepcopy(self.named_designs)
 
     def new_design(self) -> None:
         """Start again: no lenses, one default field, no project file.
@@ -593,6 +775,8 @@ class OpticalModel:
         """
         self.state = OpticalState()
         self.project_path = None
+        self.named_designs = []
+        self.chosen_design = None
         self.mark_saved()
         self.clear_undo_history()
 
@@ -644,7 +828,7 @@ class OpticalModel:
         if not target.suffix:
             target = target.with_suffix(project_file.FILE_EXTENSION)
         state_to_save = replace(self.state, imported_from=None) if forget_import else self.state
-        project_file.save_project(state_to_save, target)
+        project_file.save_project(state_to_save, target, self.named_designs)
         self.state.imported_from = state_to_save.imported_from
         if forget_import:
             self.history.forget_imported_source()  # or undo would bring the record back
@@ -661,7 +845,10 @@ class OpticalModel:
             If the file cannot be read or is not a valid project. The design is then left
             as it was.
         """
-        self.state = project_file.load_project(file_path)
+        project = project_file.read_project(file_path)
+        self.state = project.state
+        self.named_designs = project.named_designs
+        self.chosen_design = named_designs.matching_design(self.named_designs, self.state)
         self.project_path = Path(file_path)
         self.mark_saved()
         self.clear_undo_history()
@@ -673,6 +860,10 @@ class OpticalModel:
         and no assemblies or part metadata, so the design would be lost on quitting.
         """
         optic_builder.save_zmx(self.state, file_path)
+
+    def save_step(self, file_path: str | Path, ray_rings: int = 0) -> step_export.StepExport:
+        """Export the design as a STEP file for CAD (``step_export.export_step``)."""
+        return step_export.export_step(self.state, file_path, ray_rings)
 
     def load_zmx(self, file_path: str) -> list[str]:
         """Replace the bench with the system in a Zemax .zmx file, clearing the undo history.
@@ -693,6 +884,8 @@ class OpticalModel:
         imported = zmx_import.load_zmx(file_path, self.catalog)
         self.state = imported.state
         self.project_path = None
+        self.named_designs = []
+        self.chosen_design = None
         self.mark_saved()
         self.clear_undo_history()
         return imported.notes

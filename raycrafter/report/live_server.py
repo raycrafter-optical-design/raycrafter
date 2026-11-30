@@ -126,11 +126,11 @@ class LiveReportServer:
             while time.monotonic() < deadline and not self._stopping.is_set():
                 if self.live_report.wait_for_report_other_than(shown_revision, CHECK_S):
                     return
-                if _closed_by_browser(connection):
+                if closed_by_browser(connection):
                     return
 
 
-def _closed_by_browser(connection: socket.socket) -> bool:
+def closed_by_browser(connection: socket.socket) -> bool:
     """True if the other end has closed a connection on which it is waiting for an answer."""
     readable, _, _ = select.select([connection], [], [], 0)
     if not readable:

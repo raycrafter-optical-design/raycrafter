@@ -83,7 +83,7 @@ class HueStrip(QWidget):
         self.colour_picked.emit(colour)
 
     def paintEvent(self, event: QPaintEvent) -> None:  # noqa: N802
-        """The gradient of hues, and the marker: a small white frame at the current hue."""
+        """The gradient of hues, and the marker: a small pale frame at the current hue."""
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         gradient = QLinearGradient(QPointF(0, 0), QPointF(self.width(), 0))
@@ -100,6 +100,6 @@ class HueStrip(QWidget):
         left = min(max(centre - MARKER_WIDTH_PX / 2, 1.0), self.width() - MARKER_WIDTH_PX - 1.0)
         frame = QRectF(left, 1, MARKER_WIDTH_PX, self.height() - 2)
         painter.setBrush(Qt.BrushStyle.NoBrush)
-        for pen_colour, pen_width in ((palette.TEXT, 3.5), ("#ffffff", 1.8)):
+        for pen_colour, pen_width in ((palette.TEXT, 3.5), (palette.PAPER, 1.8)):
             painter.setPen(QPen(QColor(pen_colour), pen_width))
             painter.drawRoundedRect(frame, 2, 2)

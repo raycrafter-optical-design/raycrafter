@@ -28,13 +28,15 @@ Dates: YYMMDD. `(?)` marks a statement not checked against the code.
 | Topic | Owns | Read for |
 |---|---|---|
 | `optics.md` | `c.optic_builder` `c.ray_launch` `c.aiming` `c.fields` `c.field_colours` `c.prescription` | building the OL system, launching rays, fields, glass, wavelengths |
-| `analyses.md` | `c.analysis` `c.distortion` | spot, through-focus, MTF, ray fan, field curvature, f-number, distortion; adding an analysis |
-| `bench.md` | `c.__init__` `c.state` `c.model` `c.placement` `c.apertures` `c.detector` `c.stop` `c.key_planes` `c.moving` `c.gaps` `c.assemblies` `c.plossl` `c.replacement` `c.gap_optimisation` `c.history` `c.examples` | any edit to the bench: place, move, gaps, locks, asm, Plossl, replace, optimise gap, undo |
+| `analyses.md` | `c.analysis` `c.distortion` `c.field_sweep` `c.collimation` `c.focal_rays` `c.overlays` `c.glass_path` `c.transmission` `c.dispersion` `c.vignetting` `c.wavefront` `c.ideal_lens_path` `c.polychromatic` `c.beam_crossing` `c.image_simulation` | spot, through-focus, MTF, ray fan, field curvature, f-number, distortion, footprint, back aperture, RMS against field angle, collimation, rays through focus, teaching overlays, transmission, pulse dispersion, vignetting and relative illumination, wavefront, PSF and Strehl ratio, all wavelengths together (spot, MTF, focus shift), where scanned beams cross, image simulation; adding an analysis |
+| `bench.md` | `c.__init__` `c.state` `c.model` `c.placement` `c.apertures` `c.detector` `c.stop` `c.back_aperture` `c.key_planes` `c.moving` `c.gaps` `c.assemblies` `c.plossl` `c.replacement` `c.gap_optimisation` `c.focusing` `c.focal_links` `c.history` `c.examples` `c.named_designs` | any edit to the bench: place, move, gaps, locks, autofocus, planes on focal points, asm, Plossl, replace, optimise gap, undo |
 | `catalog.md` | `l.*` `c.user_parts` `scripts/make_thorlabs_catalog.py` | lens catalogue, lens selection, user parts |
 | `files.md` | `c.project_file` `c.zmx_import` | `.raycrafter` project files, ZMX import and export |
+| `cad.md` | `c.step_export` `c.step_kernel` | STEP files for CAD tools, the optional CAD library |
 | `gui.md` | `g.*` `raycrafter.palette` `raycrafter.__main__` | anything in the window |
 | `report3d.md` | `r.*` `c.scene` `c.plot_geometry` | HTML report, live report, 3D scene, drawing geometry shared by GUI and report |
 | `scripting.md` | `raycrafter.api` `raycrafter.*_methods` `raycrafter.design_files` `raycrafter.__init__` `m.*` | Python `Bench`, MCP tools, agent link to the open window |
+| `lessons.md` | `raycrafter.lessons.*` `scripts/make_lesson_pages.py` | guided lessons: their format, checks, pictures, pages and the player |
 | `dev.md` | `pyproject.toml` CI `tests/` layout, `scripts/` (other) | tooling, tests, CI, releases, OL upgrades, "Test in Zemax" checks |
 
 `tests/test_unit/test_<topic-ish>.py` and `tests/test_integration/gui/test_<area>.py`: each topic
@@ -51,6 +53,8 @@ file lists its own tests.
 | GUI-only change | gui |
 | New MCP tool / Bench method | scripting, plus the topic that owns the logic |
 | File format change | files, bench |
+| STEP export, anything CAD | cad, then scripting, gui |
+| New lesson, or the lesson format | lessons, then scripting (`Bench`, which steps use) |
 | Release / OL upgrade | dev |
 
 ## Checklist: adding something to a design
