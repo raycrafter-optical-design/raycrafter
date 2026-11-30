@@ -90,8 +90,8 @@ from raycrafter.field_methods import FieldMethods
 from raycrafter.gap_methods import GapMethods
 from raycrafter.glass_methods import GlassMethods
 from raycrafter.image_methods import ImageMethods
-from raycrafter.lenscatalog import thorlabs
-from raycrafter.lenscatalog.catalog import CatalogEntry
+from raycrafter.lenscatalog import vendors
+from raycrafter.lenscatalog.catalog import CatalogEntry, LensCatalog
 from raycrafter.lenscatalog.selection import search_catalog
 from raycrafter.mcp_server.link import LinkClient, LinkUnavailable
 from raycrafter.mcp_server.tools import DesignTools
@@ -320,7 +320,7 @@ class Bench(
         bench = cls.__new__(cls)
         bench._tools = None
         bench._link = LinkClient(None if endpoint_path is None else Path(endpoint_path))
-        bench._catalog = thorlabs.load_lenses()  # the same packaged catalogue the window has
+        bench._catalog = vendors.load_catalog()  # the same packaged catalogue the window has
         bench._call("get_design")  # fails here, with a clear message, if there is no window
         return bench
 
@@ -374,7 +374,7 @@ class Bench(
     # ------------------------------------------------------------------ the catalogue
 
     @property
-    def catalog(self) -> dict[str, CatalogEntry]:
+    def catalog(self) -> LensCatalog:
         """Every lens that can be placed: part number -> ``CatalogEntry``.
 
         Example
@@ -478,7 +478,9 @@ class Bench(
 
     # ------------------------------------------------------------------ editing lenses
 
-    def add_lens(self, part_number: str, front_z_mm: float | None = None) -> ElementInfo:
+    def add_lens(
+        self, part_number: str, front_z_mm: float | None = None, vendor: str | None = None
+    ) -> ElementInfo:
         """Put a catalogue lens on the bench and return its snapshot.
 
         Parameters
@@ -489,6 +491,8 @@ class Bench(
             Where its front vertex should go. Lenses never overlap, so it goes to the
             nearest place with room, which may be in another gap. Left out, the lens goes
             10 mm after the last lens (or at z = 100 mm on an empty bench).
+        vendor : str, optional
+            Who makes it, e.g. ``"Thorlabs"``; needed only if two vendors use the number.
 
         If the lens ends up behind the image plane, the image plane is moved back.
 
@@ -506,10 +510,13 @@ class Bench(
         0
         """
         if front_z_mm is None:
-            result = self._call("add_lens", part_number=part_number)
+            result = self._call("add_lens", part_number=part_number, vendor=vendor)
         else:
             result = self._call(
-                "insert_lens", part_number=part_number, front_z_mm=float(front_z_mm)
+                "insert_lens",
+                part_number=part_number,
+                front_z_mm=float(front_z_mm),
+                vendor=vendor,
             )
         return self.elements[result["new_element_index"]]
 
@@ -600,6 +607,7 @@ class Bench(
         part_number: str | None = None,
         paraxial_focal_length_mm: float | None = None,
         plossl_pair: str | None = None,
+        vendor: str | None = None,
     ) -> ElementInfo:
         """Swap a lens for a catalogue lens or a paraxial one, in place; return its snapshot.
 
@@ -619,6 +627,8 @@ class Bench(
         plossl_pair : str, optional
             Needed for a lens of a Plossl pair: "replace_both" replaces both lenses with
             ``part_number`` (it stays a Plossl pair), "split" splits the pair first.
+        vendor : str, optional
+            Who makes ``part_number``; needed only if two vendors use the number.
 
         Raises
         ------
@@ -640,6 +650,7 @@ class Bench(
         }
         if part_number is not None:
             arguments["part_number"] = part_number
+            arguments["vendor"] = vendor
         if paraxial_focal_length_mm is not None:
             arguments["paraxial_focal_length_mm"] = float(paraxial_focal_length_mm)
         self._call("replace_lens", **arguments)
@@ -781,10 +792,10 @@ class Bench(
             )
         if element.is_paraxial:
             focal_length = element.paraxial_focal_length_mm
-        elif element.part_number in self._catalog:
-            focal_length = self._catalog[element.part_number].focal_length
         else:
-            focal_length = None  # imported with its own prescription
+            entry = self._catalog.get(element.part_number, element.vendor)
+            # None for a lens imported with its own prescription
+            focal_length = None if entry is None else entry.focal_length
         return ElementInfo(
             kind="lens",
             part_number=element.part_number,

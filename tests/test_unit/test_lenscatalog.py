@@ -4,6 +4,7 @@ The catalogue is read with importlib.resources, so under tox (which installs the
 package, not the source folder) these tests also check that the data file is in the wheel.
 """
 
+import dataclasses
 import subprocess
 import sys
 import tempfile
@@ -14,8 +15,15 @@ import pytest
 from optiland.fileio import load_zemax_file
 
 from raycrafter.core import OpticalModel, optic_builder
-from raycrafter.lenscatalog import thorlabs
-from raycrafter.lenscatalog.catalog import ASPHERES, CATEGORY_ORDER, UNCOATED, read_packaged_catalog
+from raycrafter.core.lens_support import unsupported_feature
+from raycrafter.lenscatalog import thorlabs, vendors
+from raycrafter.lenscatalog.catalog import (
+    CATEGORY_ORDER,
+    UNCOATED,
+    LensCatalog,
+    read_packaged_catalog,
+)
+from raycrafter.mcp_server.tools import DesignTools
 
 
 @pytest.fixture(scope="module")
@@ -24,16 +32,25 @@ def lenses():
     return thorlabs.load_lenses()
 
 
-def test_catalogue_holds_all_rotationally_symmetric_thorlabs_lenses():
-    records = read_packaged_catalog(thorlabs.CATALOG_FILE_NAME)["lenses"]
-    assert len(records) == 1564
-    assert not any("cylindrical" in record["tags"] for record in records.values())
-
-
-def test_aspheres_are_not_offered_until_supported(lenses):
-    # See https://github.com/raycrafter-optical-design/raycrafter/issues/2
+def test_the_package_holds_the_thorlabs_lenses_that_can_be_modelled(lenses):
     assert len(lenses) == 1409
-    assert not any(entry.category == ASPHERES for entry in lenses.values())
+
+
+@pytest.mark.parametrize("vendor", vendors.VENDORS, ids=lambda vendor: vendor.VENDOR_NAME)
+def test_no_packaged_lens_has_a_shape_the_bench_cannot_hold(vendor):
+    # Aspheres, toroids, conics and mirrors would be traced with the wrong shape (#144).
+    records = read_packaged_catalog(vendor.CATALOG_FILE_NAME)["lenses"]
+
+    assert not {part: f for part, r in records.items() if (f := unsupported_feature(r["zmx"]))}
+
+
+@pytest.mark.parametrize("vendor", vendors.VENDORS, ids=lambda vendor: vendor.VENDOR_NAME)
+def test_a_packaged_catalogue_says_only_these_things_about_its_source(vendor):
+    packaged = read_packaged_catalog(vendor.CATALOG_FILE_NAME)
+
+    assert set(packaged) == {"source", "lenses"}
+    assert set(packaged["source"]) == {"vendor", "built_on", "optiland_version", "n_lenses"}
+    assert packaged["source"]["n_lenses"] == len(packaged["lenses"])
 
 
 def test_every_lens_has_a_known_category_and_a_coating_name(lenses):
@@ -74,10 +91,74 @@ def test_bench_rebuilds_each_kind_of_lens_like_optiland_imports_it(lenses):
         assert rebuilt_efl == pytest.approx(lenses[part_number].focal_length, rel=5e-3), part_number
 
 
+# ------------------------------------------------------------------ two vendors, one part number
+
+SHARED_PART = "AC254-100-A"
+OTHER_VENDOR = "Acme"
+
+
+@pytest.fixture()
+def two_vendors(lenses) -> LensCatalog:
+    """A catalogue where a second vendor sells an uncoated lens under a Thorlabs number."""
+    other = dataclasses.replace(
+        lenses["LA1509"], part_number=SHARED_PART, vendor=OTHER_VENDOR, reflectance_bands=()
+    )
+    return LensCatalog([*lenses.values(), other])
+
+
+def test_the_combined_catalogue_holds_every_vendors_lenses():
+    catalog = vendors.load_catalog()
+
+    assert len(catalog) == sum(len(vendor.load_lenses()) for vendor in vendors.VENDORS)
+    assert catalog.find("LA1509", "thorlabs").vendor == "Thorlabs"  # case does not matter
+
+
+def test_a_part_number_two_vendors_use_needs_the_vendor(two_vendors):
+    assert SHARED_PART in two_vendors
+    assert two_vendors.get(SHARED_PART) is None
+    with pytest.raises(ValueError, match="say which vendor"):
+        two_vendors.find(SHARED_PART)
+    with pytest.raises(KeyError):
+        two_vendors[SHARED_PART]
+    assert two_vendors.find(SHARED_PART, OTHER_VENDOR).vendor == OTHER_VENDOR
+    assert two_vendors.find(SHARED_PART, "Thorlabs").vendor == "Thorlabs"
+
+
+def test_unknown_lenses_are_refused_with_a_reason(two_vendors):
+    assert two_vendors.get("LA1509", OTHER_VENDOR) is None
+    with pytest.raises(ValueError, match="Unknown part number"):
+        two_vendors.find("LA1509", OTHER_VENDOR)
+
+
+def test_agents_choose_between_vendors(two_vendors):
+    tools = DesignTools(OpticalModel(two_vendors, add_default_lens=False))
+
+    with pytest.raises(ValueError, match="say which vendor"):
+        tools.add_lens(SHARED_PART)
+    tools.add_lens(SHARED_PART, vendor=OTHER_VENDOR)
+    tools.insert_lens(SHARED_PART, 300.0, vendor="Thorlabs")
+
+    assert [lens.vendor for lens in tools.model.state.lenses] == [OTHER_VENDOR, "Thorlabs"]
+    tools.replace_lens(0, SHARED_PART, vendor="Thorlabs")
+    assert tools.model.state.lenses[0].vendor == "Thorlabs"
+
+
+def test_transmission_uses_the_coating_of_the_lens_vendor(two_vendors):
+    model = OpticalModel(two_vendors, add_default_lens=False)
+    model.add_lens(SHARED_PART, "Thorlabs")
+    coated = model.compute_transmission()
+    model.delete_element(0)
+    model.add_lens(SHARED_PART, OTHER_VENDOR)
+    other = model.compute_transmission()
+
+    assert coated.surfaces[0].coating == "A: 350-700 nm"
+    assert other.surfaces[0].coating == UNCOATED
+
+
 def test_lens_catalogue_and_core_do_not_import_qt():
     # Run in a fresh interpreter, since this test process may already have imported Qt.
     code = (
-        "import sys, raycrafter.lenscatalog.thorlabs, raycrafter.lenscatalog.selection,"
+        "import sys, raycrafter.lenscatalog.vendors, raycrafter.lenscatalog.selection,"
         " raycrafter.core, raycrafter.report;"
         "sys.exit(any(name.startswith('PyQt6') for name in sys.modules))"
     )

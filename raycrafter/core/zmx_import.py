@@ -58,7 +58,7 @@ from raycrafter.core.state import (
     PlacedLens,
     raycrafter_version,
 )
-from raycrafter.lenscatalog.catalog import CatalogEntry
+from raycrafter.lenscatalog.catalog import LensCatalog
 
 FIRST_SURFACE_Z = 100.0  # mm; a Zemax file has no axis start, so its surface 1 is put here
 DEFAULT_SEMI_APERTURE_MM = 12.7  # used for a lens whose file gives no size at all
@@ -89,15 +89,15 @@ class ZmxImport:
     notes: list[str] = field(default_factory=list)
 
 
-def load_zmx(file_path: str, catalog: dict[str, CatalogEntry]) -> ZmxImport:
+def load_zmx(file_path: str, catalog: LensCatalog) -> ZmxImport:
     """Read a .zmx file and turn it into a bench.
 
     Parameters
     ----------
     file_path : str
         The Zemax file.
-    catalog : dict
-        Part number -> CatalogEntry; lenses found here keep their part number.
+    catalog : LensCatalog
+        Lenses found here keep their part number and vendor.
 
     Returns
     -------
@@ -309,7 +309,7 @@ class SurfaceGrouping:
 def _lenses_from_surfaces(
     surfaces: list,
     surface_extras: list[SurfaceExtras],
-    catalog: dict[str, CatalogEntry],
+    catalog: LensCatalog,
     notes: list[str],
 ) -> SurfaceGrouping:
     """Group the file's surfaces (object first, image last) into lenses."""
@@ -503,7 +503,7 @@ def _match_catalogue(
     surfaces: list[LensSurface],
     apertures: list[ClearAperture | None],
     front_z: float,
-    catalog: dict[str, CatalogEntry],
+    catalog: LensCatalog,
 ) -> PlacedLens | None:
     """The catalogue lens with this prescription, in either orientation, or None.
 

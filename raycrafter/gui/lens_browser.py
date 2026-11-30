@@ -41,7 +41,7 @@ from raycrafter.gui.current_first_combo import CurrentFirstComboBox
 from raycrafter.gui.range_slider import RangeSlider
 from raycrafter.gui.style import CONTEXT_BAR_BOX_HEIGHT_PX, MEDALLION_BUTTON_SIZE_PX
 from raycrafter.gui.tool_icons import ITALIC_F, lens_sign_icon
-from raycrafter.lenscatalog.catalog import CatalogEntry
+from raycrafter.lenscatalog.catalog import CatalogEntry, LensCatalog
 from raycrafter.lenscatalog.selection import (
     LensFilter,
     available_coatings,
@@ -233,8 +233,8 @@ class LensBrowser(QWidget):
 
     Parameters
     ----------
-    catalog : dict
-        Part number -> CatalogEntry: the lenses to choose from.
+    catalog : LensCatalog or dict
+        The lenses to choose from.
 
     Attributes
     ----------
@@ -255,7 +255,7 @@ class LensBrowser(QWidget):
     replace_confirmed = pyqtSignal(str)
     replace_cancelled = pyqtSignal()
 
-    def __init__(self, catalog: dict[str, CatalogEntry]) -> None:
+    def __init__(self, catalog: LensCatalog | dict[str, CatalogEntry]) -> None:
         super().__init__()
         self.entries = list(catalog.values())
         self.lens_filter = LensFilter()

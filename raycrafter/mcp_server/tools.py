@@ -323,9 +323,10 @@ class DesignTools(
             "lenses": [self._lens_summary(entry) for entry in matches[: max(limit, 0)]],
         }
 
-    def get_lens(self, part_number: str) -> dict:
-        """The catalogue details of one lens."""
-        return self._lens_summary(self._catalog_entry(part_number))
+    def get_lens(self, part_number: str, vendor: str | None = None) -> dict:
+        """The catalogue details of one lens. ``vendor`` is needed only if two vendors use
+        the part number."""
+        return self._lens_summary(self._catalog_entry(part_number, vendor))
 
     def get_summary(self) -> dict:
         """First-order properties and the spot of every field at the current image plane.
@@ -387,22 +388,25 @@ class DesignTools(
 
     # ------------------------------------------------------------------ editing lenses
 
-    def add_lens(self, part_number: str) -> dict:
+    def add_lens(self, part_number: str, vendor: str | None = None) -> dict:
         """Place a catalogue lens just after the last lens (the image plane moves if needed).
 
-        The result includes ``new_element_index``.
+        ``vendor`` is needed only if two vendors use the part number. The result includes
+        ``new_element_index``.
         """
-        self._catalog_entry(part_number)
-        self.model.add_lens(part_number)
+        entry = self._catalog_entry(part_number, vendor)
+        self.model.add_lens(entry.part_number, entry.vendor)
         return {**self.get_design(), "new_element_index": len(self.model.state.elements) - 1}
 
-    def insert_lens(self, part_number: str, front_z_mm: float) -> dict:
+    def insert_lens(self, part_number: str, front_z_mm: float, vendor: str | None = None) -> dict:
         """Place a catalogue lens with its front vertex as near ``front_z_mm`` as fits.
 
-        Lenses never overlap, so the lens goes into the nearest gap it fits in. The result
-        includes ``new_element_index``.
+        Lenses never overlap, so the lens goes into the nearest gap it fits in. ``vendor`` is
+        needed only if two vendors use the part number. The result includes
+        ``new_element_index``.
         """
-        new_lens = self.model.make_lens(self._catalog_entry(part_number).part_number)
+        entry = self._catalog_entry(part_number, vendor)
+        new_lens = self.model.make_lens(entry.part_number, vendor=entry.vendor)
         return self._place(new_lens, front_z_mm, f"{part_number} does not fit anywhere")
 
     def add_paraxial_lens(
@@ -517,6 +521,7 @@ class DesignTools(
         part_number: str | None = None,
         paraxial_focal_length_mm: float | None = None,
         plossl_pair: str | None = None,
+        vendor: str | None = None,
     ) -> dict:
         """Swap a lens for a catalogue lens (``part_number``) or a paraxial one, in place.
 
@@ -537,13 +542,14 @@ class DesignTools(
         if plossl_pair == "replace_both":
             if part_number is None:
                 raise ValueError("A Plossl pair can only be replaced with a catalogue lens")
-            self._catalog_entry(part_number)
-            self.model.replace_plossl_pair(element_index, part_number)
+            entry = self._catalog_entry(part_number, vendor)
+            self.model.replace_plossl_pair(element_index, entry.part_number, entry.vendor)
             return self.get_design()
         if paraxial_focal_length_mm is not None:
             new_lens = self.model.make_paraxial_lens(paraxial_focal_length_mm)
         else:
-            new_lens = self.model.make_lens(self._catalog_entry(str(part_number)).part_number)
+            entry = self._catalog_entry(str(part_number), vendor)
+            new_lens = self.model.make_lens(entry.part_number, vendor=entry.vendor)
         self.model.replace_lens(element_index, new_lens, split_plossl_pair=plossl_pair == "split")
         return self.get_design()
 
@@ -955,12 +961,12 @@ class DesignTools(
         new_element_index = self.model.insert_element(new_element)
         return {**self.get_design(), "new_element_index": new_element_index}
 
-    def _catalog_entry(self, part_number: str) -> CatalogEntry:
+    def _catalog_entry(self, part_number: str, vendor: str | None = None) -> CatalogEntry:
         """The catalogue entry for a part number, or a ValueError that suggests a search."""
-        entry = self.model.catalog.get(part_number)
-        if entry is None:
-            raise ValueError(f"Unknown part number {part_number!r}; use search_lenses to find one")
-        return entry
+        try:
+            return self.model.catalog.find(part_number, vendor)
+        except ValueError as error:
+            raise ValueError(f"{error}; use search_lenses to find one") from error
 
     @staticmethod
     def _lens_summary(entry: CatalogEntry) -> dict:

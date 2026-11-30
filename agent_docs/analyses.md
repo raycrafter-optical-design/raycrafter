@@ -54,8 +54,8 @@ Tests: unit `test_physics` `test_fast_trace` `test_distortion` `test_field_sweep
   range (`transmission.ABSORPTION_MARGIN`); a material with no formula gives no GDD.
 - `c.transmission`: `compute_transmission` -> `TransmissionResult` (per surface, per glass, per
   lens, `notes`), `compute_transmission_spectrum` (#88). Coating reflectance:
-  `l.thorlabs.coating_reflectance`, looked up by part number. Plots: `r.glass_figures`; report
-  cards: `r.glass_report`; window: `g.glass_readout`, `g.glass_dialog`.
+  `l.catalog.CatalogEntry.coating_reflectance`, looked up by vendor and part number. Plots:
+  `r.glass_figures`; report cards: `r.glass_report`; window: `g.glass_readout`, `g.glass_dialog`.
 - `c.dispersion`: `compute_dispersion` -> `DispersionResult` (`pulse_duration_fs`),
   `compute_dispersion_spectrum`, `group_velocity_dispersion`, `broadened_pulse_fs` (#87).
 

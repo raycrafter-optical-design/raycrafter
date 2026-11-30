@@ -1,10 +1,9 @@
 """Thorlabs lenses.
 
-The packaged file ``data/thorlabs.json.gz`` holds every lens in Thorlabs' Zemax catalogue
-except the cylindrical ones. It is made from the full decoded catalogue by
-``scripts/make_thorlabs_catalog.py``. This module turns its records into ``CatalogEntry``
-objects: it maps Thorlabs product families onto RayCrafter's categories and coating codes
-onto readable names.
+The packaged file ``data/thorlabs.json.gz`` holds the lenses of Thorlabs' Zemax catalogue
+that RayCrafter can model. It is made by ``scripts/make_catalogs.py``. This module turns its
+records into ``CatalogEntry`` objects: it maps Thorlabs product families onto RayCrafter's
+categories and coating codes onto readable names and reflectances.
 
 Example
 -------
@@ -27,11 +26,13 @@ from raycrafter.lenscatalog.catalog import (
     SPHERICAL_LENSES,
     UNCOATED,
     CatalogEntry,
+    ReflectanceBands,
     read_packaged_catalog,
 )
 
 CATALOG_FILE_NAME = "thorlabs.json.gz"
 VENDOR_NAME = "Thorlabs"
+BUILD_INPUT_PATH = "thorlabs/thorlabs_zmx.json"  # within the folder of full catalogues
 
 # Thorlabs family -> RayCrafter category. Families not listed take the category named by
 # their Thorlabs category in VENDOR_CATEGORY_TO_CATEGORY.
@@ -81,7 +82,7 @@ _V_COAT_WAVELENGTHS_NM = {
     "1064": (1064.0,),
     "YAG": (532.0, 1064.0),
 }
-COATING_REFLECTANCE: dict[str, tuple[tuple[tuple[float, float], float], ...]] = {
+COATING_REFLECTANCE: dict[str, ReflectanceBands] = {
     "A": (((350.0, 700.0), 0.005),),
     "AB": (((400.0, 1100.0), 0.01),),
     "B": (((650.0, 1050.0), 0.005),),
@@ -98,37 +99,10 @@ COATING_REFLECTANCE: dict[str, tuple[tuple[tuple[float, float], float], ...]] = 
     },
 }
 
-# ---------------------------------------------------------------------------------------
-# Aspheres are not offered yet: LensSurface stores only a radius, so they would be traced
-# as spheres. Remove this exclusion once aspheres are supported; see
-# https://github.com/raycrafter-optical-design/raycrafter/issues/2
-UNSUPPORTED_CATEGORIES = {ASPHERES}
-# ---------------------------------------------------------------------------------------
-
 
 def coating_name(coating_code: str) -> str:
     """Readable name of a Thorlabs coating code, e.g. "B" -> "B: 650-1050 nm"."""
     return COATING_NAMES.get(coating_code, f"{coating_code} coating")
-
-
-def coating_reflectance(coating: str, wavelength_nm: float) -> float | None:
-    """The reflectance (0 to 1) assumed for one surface with this coating, by its readable
-    name, e.g. "B: 650-1050 nm".
-
-    None where the wavelength is outside the coating's range, or the coating is not one of
-    COATING_REFLECTANCE: the surface is then treated as uncoated.
-
-    Example
-    -------
-    >>> coating_reflectance("B: 650-1050 nm", 800.0), coating_reflectance("B: 650-1050 nm", 555.0)
-    (0.005, None)
-    """
-    for code, bands in COATING_REFLECTANCE.items():
-        if coating_name(code) == coating:
-            for (shortest_nm, longest_nm), reflectance in bands:
-                if shortest_nm <= wavelength_nm <= longest_nm:
-                    return reflectance
-    return None
 
 
 def category_of(lens_record: dict) -> str:
@@ -162,33 +136,14 @@ def entry_from_lens_record(part_number: str, lens_record: dict) -> CatalogEntry:
         vendor=VENDOR_NAME,
         mount_type=mount_type_of(lens_record),
         coating_range_nm=COATING_RANGES_NM.get(lens_record["coating"]),
+        reflectance_bands=COATING_REFLECTANCE.get(lens_record["coating"], ()),
     )
-
-
-def entries_from_records(lens_records: dict) -> dict[str, CatalogEntry]:
-    """Turn catalogue records into entries, leaving out the categories not yet supported.
-
-    Parameters
-    ----------
-    lens_records : dict
-        Part number -> lens record, as in the ``lenses`` block of the catalogue file.
-
-    Returns
-    -------
-    dict
-        Part number -> CatalogEntry, in the catalogue's order.
-    """
-    entries = (
-        entry_from_lens_record(part_number, lens_record)
-        for part_number, lens_record in lens_records.items()
-    )
-    return {
-        entry.part_number: entry
-        for entry in entries
-        if entry.category not in UNSUPPORTED_CATEGORIES
-    }
 
 
 def load_lenses() -> dict[str, CatalogEntry]:
-    """Load the packaged Thorlabs lenses (all those RayCrafter can model)."""
-    return entries_from_records(read_packaged_catalog(CATALOG_FILE_NAME)["lenses"])
+    """Load the packaged Thorlabs lenses: part number -> CatalogEntry."""
+    records = read_packaged_catalog(CATALOG_FILE_NAME)["lenses"]
+    return {
+        part_number: entry_from_lens_record(part_number, record)
+        for part_number, record in records.items()
+    }

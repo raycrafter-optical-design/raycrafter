@@ -1,19 +1,20 @@
-"""Reading lens catalogues shipped with RayCrafter.
+"""Lens catalogue entries, and reading the catalogues shipped with RayCrafter.
 
-A catalogue is a gzipped JSON file in ``raycrafter/lenscatalog/data``. It has a ``source``
-block describing where it came from, a ``tree`` of vendor category -> family -> part
-numbers, and a ``lenses`` dictionary keyed by part number. Each lens entry includes its
-focal length (``efl_mm``), clear diameter, coating, tags and the full Zemax prescription as
-text (``zmx``). Vendor-specific rules (which lenses to offer, what the coating codes mean,
-which RayCrafter category each vendor family belongs to) live in their own modules, e.g.
-``raycrafter.lenscatalog.thorlabs``.
+A catalogue is a gzipped JSON file in ``raycrafter/lenscatalog/data``, one per vendor, made
+by ``scripts/make_catalogs.py``. It has a ``source`` block describing where it came from and
+a ``lenses`` dictionary keyed by part number. Each lens record includes its focal length
+(``efl_mm``), clear diameter, coating, tags and the full Zemax prescription as text
+(``zmx``). Vendor-specific rules (what the coating codes mean, which RayCrafter category
+each vendor family belongs to) live in one module per vendor, e.g.
+``raycrafter.lenscatalog.thorlabs``; ``raycrafter.lenscatalog.vendors`` lists them and loads
+them all together as a ``LensCatalog``.
 """
 
 from __future__ import annotations
 
 import gzip
 import json
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from importlib import resources
 
@@ -35,6 +36,10 @@ CATEGORY_ORDER = [
 ]
 
 UNCOATED = "Uncoated"  # the coating name of a lens with no anti-reflection coating
+
+# What a coating reflects at one surface: ((shortest, longest wavelength in nm),
+# reflectance from 0 to 1), one pair for each band the vendor gives a value for.
+ReflectanceBands = tuple[tuple[tuple[float, float], float], ...]
 
 
 @dataclass
@@ -64,6 +69,9 @@ class CatalogEntry:
     coating_range_nm : (float, float) or None
         The wavelengths (nm) the anti-reflection coating is designed for, e.g. (350, 700);
         None for an uncoated lens, or if the catalogue does not give a range.
+    reflectance_bands : ReflectanceBands
+        The reflectance assumed for one coated surface, band by band; empty for an uncoated
+        lens, or if the vendor gives no value.
     """
 
     part_number: str
@@ -76,6 +84,7 @@ class CatalogEntry:
     vendor: str
     mount_type: str | None = None
     coating_range_nm: tuple[float, float] | None = None
+    reflectance_bands: ReflectanceBands = ()
 
     @property
     def clear_diameter_mm(self) -> float:
@@ -102,6 +111,100 @@ class CatalogEntry:
         shortest_nm, longest_nm = self.coating_range_nm
         return all(shortest_nm <= wavelength <= longest_nm for wavelength in wavelengths_nm)
 
+    def coating_reflectance(self, wavelength_nm: float) -> float | None:
+        """The reflectance (0 to 1) assumed for one coated surface at this wavelength.
+
+        None outside every band the vendor gives a value for, and for a lens with no such
+        value: the surface is then treated as uncoated.
+        """
+        for (shortest_nm, longest_nm), reflectance in self.reflectance_bands:
+            if shortest_nm <= wavelength_nm <= longest_nm:
+                return reflectance
+        return None
+
+
+class LensCatalog:
+    """The lenses of any number of vendors, looked up by part number.
+
+    Two vendors may use the same part number, so every lookup takes an optional vendor name.
+    Without one, a part number must belong to a single vendor.
+
+    Parameters
+    ----------
+    entries : iterable of CatalogEntry
+        The lenses, in the order they are listed.
+
+    Example
+    -------
+    >>> from raycrafter.lenscatalog import vendors
+    >>> catalog = vendors.load_catalog()
+    >>> catalog["LA1509-A"].vendor
+    'Thorlabs'
+    >>> catalog.get("no such part") is None
+    True
+    """
+
+    def __init__(self, entries: Iterable[CatalogEntry]) -> None:
+        self._entries = list(entries)
+        self._by_part_number: dict[str, list[CatalogEntry]] = {}
+        for entry in self._entries:
+            self._by_part_number.setdefault(entry.part_number, []).append(entry)
+
+    def __len__(self) -> int:
+        return len(self._entries)
+
+    def __contains__(self, part_number: object) -> bool:
+        return part_number in self._by_part_number
+
+    def __iter__(self) -> Iterator[str]:
+        """The part numbers, each once, as for a dictionary keyed by part number."""
+        return iter(self._by_part_number)
+
+    def __getitem__(self, part_number: str) -> CatalogEntry:
+        """The lens with this part number; KeyError if there is none, or more than one."""
+        try:
+            return self.find(part_number)
+        except ValueError as error:
+            raise KeyError(str(error)) from error
+
+    def values(self) -> list[CatalogEntry]:
+        """Every lens of every vendor."""
+        return list(self._entries)
+
+    def items(self) -> list[tuple[str, CatalogEntry]]:
+        """(part number, lens) for every lens; a number two vendors use appears twice."""
+        return [(entry.part_number, entry) for entry in self._entries]
+
+    def get(self, part_number: str, vendor: str | None = None) -> CatalogEntry | None:
+        """The one lens with this part number (from this vendor, if given); else None."""
+        matches = self._matches(part_number, vendor)
+        return matches[0] if len(matches) == 1 else None
+
+    def find(self, part_number: str, vendor: str | None = None) -> CatalogEntry:
+        """The one lens with this part number (from this vendor, if given).
+
+        Raises
+        ------
+        ValueError
+            If no lens matches, or several vendors use the number and none was named.
+        """
+        matches = self._matches(part_number, vendor)
+        if len(matches) == 1:
+            return matches[0]
+        if not matches:
+            from_vendor = "" if vendor is None else f" from {vendor!r}"
+            raise ValueError(f"Unknown part number {part_number!r}{from_vendor}")
+        names = " and ".join(entry.vendor for entry in matches)
+        raise ValueError(f"{names} both have a part {part_number!r}: say which vendor")
+
+    def _matches(self, part_number: str, vendor: str | None) -> list[CatalogEntry]:
+        """The lenses with this part number, narrowed to one vendor if named."""
+        return [
+            entry
+            for entry in self._by_part_number.get(part_number, [])
+            if vendor is None or entry.vendor.lower() == vendor.lower()
+        ]
+
 
 def read_packaged_catalog(file_name: str) -> dict:
     """Load one of the gzipped catalogue JSON files shipped inside the package.
@@ -114,7 +217,7 @@ def read_packaged_catalog(file_name: str) -> dict:
     Returns
     -------
     dict
-        The parsed JSON, with ``source``, ``tree`` and ``lenses`` keys.
+        The parsed JSON, with ``source`` and ``lenses`` keys.
     """
     catalog_file = resources.files("raycrafter.lenscatalog").joinpath("data", file_name)
     return json.loads(gzip.decompress(catalog_file.read_bytes()).decode("utf-8"))

@@ -11,12 +11,12 @@ Along the central ray of a field (``glass_path``):
   - between two glasses (cemented) and on an uncoated surface, Fresnel's
     ((n1 - n2) / (n1 + n2))^2;
   - on a coated surface, within the coating's range, the limit the vendor publishes for the
-    coating's average reflectance (``lenscatalog.thorlabs.coating_reflectance``). This is an
+    coating's average reflectance (``CatalogEntry.coating_reflectance``). This is an
     assumption: a real coating varies with wavelength and angle, and usually reflects less.
     Outside its range the surface is taken to be uncoated, which a real coating may exceed.
 
-Which coating a lens has comes from the catalogue, by its part number; a lens that is not in
-it is taken to be uncoated. Paraxial lenses lose nothing. Light reflected more than once
+Which coating a lens has comes from the catalogue, by its vendor and part number; a lens
+that is not in it is taken to be uncoated. Paraxial lenses lose nothing. Light reflected more than once
 (ghosts) is counted as lost. Light blocked by rims and apertures is not a loss counted here.
 
 It has no Qt code.
@@ -24,7 +24,6 @@ It has no Qt code.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
 from dataclasses import dataclass, field
 from functools import lru_cache
 
@@ -40,9 +39,9 @@ from raycrafter.core.glass_path import (
     substitution_notes,
 )
 from raycrafter.core.optic_builder import glass
-from raycrafter.core.state import OpticalState
-from raycrafter.lenscatalog import thorlabs
-from raycrafter.lenscatalog.catalog import UNCOATED, CatalogEntry
+from raycrafter.core.state import OpticalState, PlacedLens
+from raycrafter.lenscatalog import vendors
+from raycrafter.lenscatalog.catalog import UNCOATED, CatalogEntry, LensCatalog
 
 COATED, UNCOATED_SURFACE, CEMENTED = "coated", "uncoated", "cemented"
 # The wavelengths (nm) the transmission is drawn over, and their spacing.
@@ -125,14 +124,14 @@ class TransmissionSpectrum:
 
 
 @lru_cache(maxsize=1)
-def _packaged_catalog() -> dict[str, CatalogEntry]:
-    return thorlabs.load_lenses()
+def _packaged_catalog() -> LensCatalog:
+    return vendors.load_catalog()
 
 
 def compute_transmission(
     state: OpticalState,
     field_index: int | None = None,
-    catalog: Mapping[str, CatalogEntry] | None = None,
+    catalog: LensCatalog | None = None,
 ) -> TransmissionResult:
     """The transmission of the lenses for one field (default: the selected one).
 
@@ -164,7 +163,8 @@ def compute_transmission(
     notes: list[str] = []
     surfaces = []
     for crossing in path.surfaces:
-        kind, coating, reflectance = _reflection(crossing, wavelength, catalog, notes)
+        entry = _catalog_entry(state, crossing, catalog)
+        kind, coating, reflectance = _reflection(crossing, entry, wavelength, notes)
         surfaces.append(
             SurfaceLoss(
                 crossing.element_index,
@@ -236,7 +236,7 @@ def compute_transmission(
 def compute_transmission_spectrum(
     state: OpticalState,
     field_index: int | None = None,
-    catalog: Mapping[str, CatalogEntry] | None = None,
+    catalog: LensCatalog | None = None,
     wavelengths_nm: np.ndarray | None = None,
 ) -> TransmissionSpectrum:
     """The transmission against wavelength for one field's path through the glass.
@@ -263,7 +263,8 @@ def compute_transmission_spectrum(
     catalog = _packaged_catalog() if catalog is None else catalog
     surfaces = np.ones_like(wavelengths_nm)
     for crossing in path.surfaces:
-        surfaces *= 1.0 - _reflection(crossing, wavelengths_nm, catalog, [])[2]
+        entry = _catalog_entry(state, crossing, catalog)
+        surfaces *= 1.0 - _reflection(crossing, entry, wavelengths_nm, [])[2]
     absorbed = np.ones_like(wavelengths_nm)
     for piece in path.pieces:
         absorbed *= _internal_transmission(piece, wavelengths_nm)
@@ -284,10 +285,19 @@ def fresnel_reflectance(index_before: np.ndarray, index_after: np.ndarray) -> np
     return ((index_before - index_after) / (index_before + index_after)) ** 2
 
 
+def _catalog_entry(
+    state: OpticalState, crossing: SurfaceCrossing, catalog: LensCatalog
+) -> CatalogEntry | None:
+    """The catalogue entry of the lens a surface belongs to; None if it is not in it."""
+    lens = state.elements[crossing.element_index]
+    assert isinstance(lens, PlacedLens)  # apertures have no glass surfaces
+    return catalog.get(crossing.lens_name, lens.vendor)
+
+
 def _reflection(
     crossing: SurfaceCrossing,
+    entry: CatalogEntry | None,
     wavelengths_nm: np.ndarray,
-    catalog: Mapping[str, CatalogEntry],
     notes: list[str],
 ) -> tuple[str, str, np.ndarray]:
     """What kind of surface this is, the lens's coating, and its reflectance at each
@@ -296,7 +306,6 @@ def _reflection(
         refractive_index(crossing.material_before, wavelengths_nm),
         refractive_index(crossing.material_after, wavelengths_nm),
     )
-    entry = catalog.get(crossing.lens_name)
     coating = "" if entry is None else entry.coating
     if AIR not in (crossing.material_before, crossing.material_after):
         return CEMENTED, coating, bare
@@ -307,7 +316,7 @@ def _reflection(
         return UNCOATED_SURFACE, coating, bare
     if coating == UNCOATED:
         return UNCOATED_SURFACE, coating, bare
-    limits = [thorlabs.coating_reflectance(coating, each) for each in wavelengths_nm]
+    limits = [entry.coating_reflectance(each) for each in wavelengths_nm]
     if limits[0] is None:
         notes.append(
             f"{crossing.lens_name}: {wavelengths_nm[0]:g} nm is outside its coating's range "

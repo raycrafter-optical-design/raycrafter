@@ -1,27 +1,42 @@
 # catalog: lens catalogues, lens selection, user parts
 
 ## Scope
-`l.catalog` `l.thorlabs` `l.selection` `l/data/` (packaged `thorlabs.json.gz`), `c.user_parts`,
-`scripts/make_thorlabs_catalog.py`.
-Tests: unit `test_lenscatalog` `test_lens_selection` `test_part_metadata`; gui
-`test_lens_browser`. A test checks the catalogue is in the wheel (dev.md).
+`l.catalog` `l.vendors` `l.thorlabs` `l.selection` `l/data/` (packaged `thorlabs.json.gz`),
+`c.lens_support` `c.user_parts`, `scripts/make_catalogs.py`.
+Tests: unit `test_lenscatalog` `test_lens_support` `test_lens_selection` `test_part_metadata`;
+gui `test_lens_browser`. A test checks the catalogue is in the wheel (dev.md).
 
 ## Map
-- `l.catalog`: `CatalogEntry`; `read_packaged_catalog`; category constants (`ACHROMATS`,
-  `SPHERICAL_LENSES`, `UNCOATED`, ...).
-- `l.thorlabs`: Thorlabs records -> `CatalogEntry` (coating, category, mount); `load_lenses`.
+- `l.catalog`: `CatalogEntry` (incl. coating reflectances); `LensCatalog` (all vendors, looked
+  up by part number and optional vendor); `read_packaged_catalog`; category constants
+  (`ACHROMATS`, `SPHERICAL_LENSES`, `UNCOATED`, ...).
+- `l.vendors`: `VENDORS` (the vendor modules); `load_catalog`, what OM, `Bench` and
+  transmission load.
+- `l.thorlabs`: the vendor module: records -> `CatalogEntry` (coating, reflectance, category,
+  mount); `load_lenses`.
 - `l.selection`: filtering and grouping for the lens browser: `LensFilter`, `search_catalog`,
   coatings, focal-length and diameter spans, tree order.
+- `c.lens_support`: `unsupported_reason`: can RaCr model a lens file faithfully? In `c` as it
+  needs the prescription reader and glass data.
 - `c.user_parts`: asms (may hold apertures; listed under "lenses") saved by the user as JSON
   (`raycrafter-part` v1) in the platform data
   folder (`default_parts_folder`); save/load; inserted like a catalogue lens.
-- `scripts/make_thorlabs_catalog.py`: builds the packaged file from the full decoded catalogue
-  (drops cylindrical lenses).
+- `scripts/make_catalogs.py`: builds each vendor's packaged file from its full catalogue (JSON),
+  keeping what `unsupported_reason` accepts.
+
+## How to add a vendor
+1. `l/<vendor>.py` with `VENDOR_NAME`, `CATALOG_FILE_NAME`, `BUILD_INPUT_PATH`, `load_lenses`
+   (map families to categories, coatings to names, ranges and reflectances).
+2. Add it to `l.vendors.VENDORS`; run `scripts/make_catalogs.py`.
+3. Update #144 with what it leaves out.
 
 ## Rules and pitfalls
 - `l` must import without Qt or the GUI (`from raycrafter.lenscatalog import thorlabs`).
-- Aspheres are in the data but not offered until `LensSurface` can represent them (#2).
-- Coating variants share prescriptions (hence the 27x compression).
+- Only lenses `c.lens_support` accepts are shipped: a `LensSurface` would silently drop conics,
+  aspheric terms, toroids. Missing types are all listed in #144. Aspheres: #2.
+- A part number may be used by two vendors: look up with the vendor (`LensCatalog.find`/`get`).
+- A packaged file's `source` block keeps only vendor, date, OL version and count (tested).
+- Coating variants share prescriptions (hence the heavy compression).
 
 ## Log
 ### 261123 Ship only the lenses the GUI offers
@@ -34,3 +49,15 @@ D: every Thorlabs lens except cylindrical (1564) as `thorlabs.json.gz` (~110 KB)
 Aspheres in the file but not offered (#2).
 X: 261123 "Ship only the lenses the GUI offers".
 W: picker categories and filters need the full range; 3 MB JSON compresses ~27x.
+
+### 261130 Several vendors; ship only what can be modelled (#143)
+D: one module per vendor, listed in `l.vendors`, combined in `LensCatalog` keyed by part number
+plus optional vendor. One build script ships only lenses `c.lens_support` accepts (spherical,
+focal length within 0.5%); data bundled in the wheel.
+W: Edmund has hybrids and conics a category filter would trace as spheres; clashes of numbers
+are plausible; a few vendors are only a few MB. Rob agreed.
+X: 261124 "Ship the whole Thorlabs catalogue, gzipped" (aspheres in the file but not offered).
+
+### 261130 Camera lenses and the like are not this catalogue (#143)
+N: Rob: the next imports (camera lenses etc.) will need much more filtering, and will probably
+be separate tools. Not decided in detail.

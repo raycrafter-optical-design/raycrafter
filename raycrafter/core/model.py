@@ -42,7 +42,7 @@ Example
 from __future__ import annotations
 
 import copy
-from collections.abc import Hashable
+from collections.abc import Hashable, Mapping
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -108,8 +108,8 @@ from raycrafter.core.state import (
     PlacedLens,
 )
 from raycrafter.core.user_parts import UserPart
-from raycrafter.lenscatalog import thorlabs
-from raycrafter.lenscatalog.catalog import CatalogEntry
+from raycrafter.lenscatalog import thorlabs, vendors
+from raycrafter.lenscatalog.catalog import CatalogEntry, LensCatalog
 
 DEFAULT_LENS_PART = "ACT508-200-A"  # the lens placed when the model is created
 
@@ -119,7 +119,7 @@ class OpticalModel:
 
     Parameters
     ----------
-    catalog : dict, optional
+    catalog : LensCatalog or dict, optional
         Part number -> CatalogEntry for the lenses that can be placed. Defaults to the
         packaged Thorlabs catalogue.
     add_default_lens : bool
@@ -148,12 +148,18 @@ class OpticalModel:
     """
 
     def __init__(
-        self, catalog: dict[str, CatalogEntry] | None = None, add_default_lens: bool = True
+        self,
+        catalog: LensCatalog | Mapping[str, CatalogEntry] | None = None,
+        add_default_lens: bool = True,
     ) -> None:
         self.state = OpticalState()
-        self.catalog = catalog if catalog is not None else thorlabs.load_lenses()
-        if add_default_lens and DEFAULT_LENS_PART in self.catalog:
-            self.add_lens(DEFAULT_LENS_PART)
+        if catalog is None:
+            catalog = vendors.load_catalog()
+        elif not isinstance(catalog, LensCatalog):
+            catalog = LensCatalog(catalog.values())
+        self.catalog = catalog
+        if add_default_lens and self.catalog.get(DEFAULT_LENS_PART, thorlabs.VENDOR_NAME):
+            self.add_lens(DEFAULT_LENS_PART, thorlabs.VENDOR_NAME)
         self.saved_state: OpticalState = copy.deepcopy(
             self.state
         )  # the start-up bench counts as saved
@@ -168,13 +174,16 @@ class OpticalModel:
 
     # --------------------------------------------------------------- adding and removing
 
-    def make_lens(self, part_number: str, front_z: float = INITIAL_LENS_Z) -> PlacedLens:
+    def make_lens(
+        self, part_number: str, front_z: float = INITIAL_LENS_Z, vendor: str | None = None
+    ) -> PlacedLens:
         """A catalogue lens at the given front-vertex z, not yet on the bench.
 
         Front ends use this to preview a lens (e.g. the ghost that follows the pointer)
-        before ``insert_element`` puts it on the bench.
+        before ``insert_element`` puts it on the bench. Raises ValueError for a part number
+        that is unknown, or that two vendors use while ``vendor`` is not given.
         """
-        return placement.make_lens(self.catalog[part_number], front_z)
+        return placement.make_lens(self.catalog.find(part_number, vendor), front_z)
 
     @staticmethod
     def make_paraxial_lens(
@@ -191,9 +200,9 @@ class OpticalModel:
         """Change a paraxial lens's focal length and diameter (``placement.set_paraxial_lens``)."""
         placement.set_paraxial_lens(self.state, element_index, focal_length_mm, diameter_mm)
 
-    def add_lens(self, part_number: str) -> PlacedLens:
+    def add_lens(self, part_number: str, vendor: str | None = None) -> PlacedLens:
         """Place a catalogue lens just after the last one and return it (``placement.append_element``)."""
-        new_lens = self.make_lens(part_number)
+        new_lens = self.make_lens(part_number, vendor=vendor)
         placement.append_element(self.state, new_lens)
         return new_lens
 
@@ -266,9 +275,12 @@ class OpticalModel:
         """Put ``new_lens`` in place of a lens (see ``replacement.replace_lens``)."""
         replacement.replace_lens(self.state, element_index, new_lens, split_plossl_pair)
 
-    def replace_plossl_pair(self, element_index: int, part_number: str) -> None:
+    def replace_plossl_pair(
+        self, element_index: int, part_number: str, vendor: str | None = None
+    ) -> None:
         """Replace both lenses of a Plossl pair with ``part_number`` (``plossl``)."""
-        plossl.replace_plossl_pair(self.state, element_index, self.make_lens(part_number))
+        new_lens = self.make_lens(part_number, vendor=vendor)
+        plossl.replace_plossl_pair(self.state, element_index, new_lens)
 
     # ---------------------------------------------------------------- air gaps
 

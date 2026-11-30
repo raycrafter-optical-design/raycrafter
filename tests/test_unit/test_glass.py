@@ -123,12 +123,16 @@ def test_a_coated_lens_within_and_outside_its_coatings_range():
     ],
 )
 def test_the_reflectance_assumed_for_each_coating(coating, wavelength_nm, reflectance):
-    assert thorlabs.coating_reflectance(coating, wavelength_nm) == reflectance
+    lenses = thorlabs.load_lenses().values()
+    entry = next(entry for entry in lenses if entry.coating == coating)
+
+    assert entry.coating_reflectance(wavelength_nm) == reflectance
 
 
 def test_every_coating_in_the_catalogue_has_a_reflectance():
-    coatings = {entry.coating for entry in thorlabs.load_lenses().values()} - {"Uncoated"}
-    assert coatings == {thorlabs.coating_name(code) for code in thorlabs.COATING_REFLECTANCE}
+    coated = [entry for entry in thorlabs.load_lenses().values() if entry.coating != "Uncoated"]
+
+    assert all(entry.reflectance_bands for entry in coated)
 
 
 def test_each_lens_has_its_share_and_the_shares_multiply():
