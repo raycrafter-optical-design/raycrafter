@@ -2,7 +2,7 @@
 
 A Keplerian telescope of about 10x: an objective of 300 mm, its front at z = 100 mm, and an
 eyepiece of about 30 mm, the gap between them collimating the output. Two 30 mm beams enter,
-along the axis and at 2 degrees, both centred on the front of the objective. In the later
+along the axis and at 1.6 degrees, both centred on the front of the objective. In the later
 steps an ideal 17 mm lens stands for the eye, at the exit pupil, with the image plane as its
 retina. The first four steps use ideal lenses, the last two real ones.
 """
@@ -20,14 +20,14 @@ EYEPIECE_DIAMETER_MM = 30.0
 EYE_F_MM = 17.0
 EYE_DIAMETER_MM = 12.0  # wider than a real pupil, so that it hides little
 BEAM_DIAMETER_MM = 30.0
-FIELD_ANGLE_DEG = 2.0
+FIELD_ANGLE_DEG = 1.6
 ON_AXIS, TILTED = 0, 1  # field numbers
 ON_AXIS_COLOUR, TILTED_COLOUR = "#d62728", "#1c62d6"
 WAVELENGTH_NM = 588.0
 
 
 def beams(bench) -> None:
-    """The two beams: red along the axis, blue at 2 degrees."""
+    """The two beams: red along the axis, blue at 1.6 degrees."""
     bench.set_field(0, diameter_mm=BEAM_DIAMETER_MM, wavelength_nm=WAVELENGTH_NM)
     bench.add_field(angle_deg=FIELD_ANGLE_DEG)
     bench.set_field(ON_AXIS, colour=ON_AXIS_COLOUR)
@@ -129,7 +129,7 @@ def angular_magnification(bench) -> float:
 
 
 def output_angle_deg(bench) -> float:
-    """The angle (degrees) at which the 2 degree beam leaves the ideal telescope."""
+    """The angle (degrees) at which the tilted beam leaves the ideal telescope."""
     chief = next(ray for ray in bench.teaching_overlays(TILTED).rays if ray.kind == "chief")
     behind_z, behind_y = chief.z[-2:], chief.y[-2:]  # the last surface and the image plane
     return abs(math.degrees(math.atan((behind_y[1] - behind_y[0]) / (behind_z[1] - behind_z[0]))))
@@ -165,7 +165,7 @@ def airy_um(bench) -> float:
 
 
 def naked_eye_height_mm(_bench) -> float:
-    """Where the 2 degree beam would land on the retina with no telescope: f tan(angle)."""
+    """Where the tilted beam would land on the retina with no telescope: f tan(angle)."""
     return EYE_F_MM * math.tan(math.radians(FIELD_ANGLE_DEG))
 
 
@@ -185,17 +185,11 @@ def real_magnification(bench) -> float:
     return abs(compute_collimation(without_eye(bench)).angular_magnification)
 
 
-def lost_percent(bench) -> float:
-    """How much of the tilted beam (percent of its rays) never reaches the retina."""
-    spots = bench.spots()
-    return 100.0 * (1.0 - spots[TILTED].x.size / spots[ON_AXIS].x.size)
-
-
 STEPS = [
     Step(
         build=objective_alone,
         plots=("spot_diagram", "ray_diagram"),
-        checks=(Check(tilted_focus_height_mm, "10.48 mm"),),
+        checks=(Check(tilted_focus_height_mm, "8.38 mm"),),
     ),
     Step(
         build=paraxial_telescope,
@@ -204,7 +198,7 @@ STEPS = [
         checks=(
             Check(output_diameter_mm, "3.0 mm"),
             Check(angular_magnification, "10.0 times"),
-            Check(output_angle_deg, "19.25°"),
+            Check(output_angle_deg, "15.61°"),
         ),
     ),
     Step(
@@ -220,8 +214,8 @@ STEPS = [
         build=paraxial_with_eye,
         plots=("spot_diagram", "detector"),
         checks=(
-            Check(retina_height_mm, "5.94 mm"),
-            Check(naked_eye_height_mm, "0.59 mm"),
+            Check(retina_height_mm, "4.75 mm"),
+            Check(naked_eye_height_mm, "0.47 mm"),
             Check(airy_um, "4.1 µm"),
         ),
     ),
@@ -230,11 +224,10 @@ STEPS = [
         plots=("spot_diagram", "ray_fan"),
         checks=(
             Check(retina_rms_um(ON_AXIS), "7.5 µm"),
-            Check(retina_rms_um(TILTED), "399 µm"),
-            Check(retina_height_mm, "7.86 mm"),
+            Check(retina_rms_um(TILTED), "213 µm"),
+            Check(retina_height_mm, "5.54 mm"),
             Check(divergence_urad, "444 µrad"),
             Check(eye_relief_mm, "30.2 mm"),
-            Check(lost_percent, "10%"),
         ),
     ),
     Step(
@@ -242,12 +235,11 @@ STEPS = [
         plots=("spot_diagram", "ray_fan"),
         checks=(
             Check(retina_rms_um(ON_AXIS), "0.5 µm"),
-            Check(retina_rms_um(TILTED), "28 µm"),
-            Check(retina_height_mm, "6.09 mm"),
+            Check(retina_rms_um(TILTED), "15 µm"),
+            Check(retina_height_mm, "4.80 mm"),
             Check(divergence_urad, "28 µrad"),
             Check(real_magnification, "9.8 times"),
             Check(eye_relief_mm, "26.8 mm"),
-            Check(lost_percent, "4%"),
         ),
     ),
 ]

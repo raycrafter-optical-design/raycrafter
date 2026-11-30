@@ -7,7 +7,7 @@ Each lesson is a folder here holding two files, written to be read and reviewed 
   place in the list of lessons), then an introduction. Each ``## `` heading starts a step, and its text says what to look at and
   why. Each step is shown with its design's ray diagram. Another picture of a step's design
   is written as an image whose address is ``step:N/KIND``, e.g.
-  ``![Where the beams land](step:2/sensor)``; ``step:1,2/KIND`` compares steps on the same
+  ``![Where the beams land](step:2/image_plane)``; ``step:1,2/KIND`` compares steps on the same
   scales. The kinds are listed in ``raycrafter.lessons.pictures``. Pictures in one
   paragraph stand side by side.
 - ``steps.py``: one ``Step`` for each heading (``raycrafter.lessons.lesson``). A step builds

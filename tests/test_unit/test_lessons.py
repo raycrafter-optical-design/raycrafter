@@ -91,7 +91,7 @@ def test_a_picture_must_name_a_step_and_a_plot():
     text = "![x](step:2/footprint) ![y](step:1/pie) ![z](step:1,2/spots) ![w](step:1;1/spots)"
     problems = check_lesson(flat_lens_lesson(text, ()))
     assert len(problems) == 4
-    assert check_lesson(flat_lens_lesson("![x](step:1,1/spots) ![y](step:1/sensor)", ())) == []
+    assert check_lesson(flat_lens_lesson("![x](step:1,1/spots) ![y](step:1/image_plane)", ())) == []
 
 
 def test_pictures_are_drawn_from_the_steps_designs():
@@ -101,7 +101,7 @@ def test_pictures_are_drawn_from_the_steps_designs():
     assert "step:1" not in html
 
 
-@pytest.mark.parametrize("kind", ["ray_diagram", "focal_rays", "spots", "ray_fans", "sensor"])
+@pytest.mark.parametrize("kind", ["ray_diagram", "focal_rays", "spots", "ray_fans", "image_plane"])
 def test_steps_can_be_compared_in_one_picture(kind):
     lesson = load_lesson("camera_lenses")
     designs = [step_design(lesson, number) for number in (1, 2)]
@@ -133,7 +133,9 @@ def test_an_unknown_picture_is_refused():
 
 def test_pictures_in_one_paragraph_stand_side_by_side_and_tables_are_drawn():
     designs = [step_design(load_lesson("camera_lenses"), 1)]
-    page = render_text("![a](step:1/sensor)\n![b](step:1/spots)\n\n| a |\n|---|\n| 1 |", designs)
+    page = render_text(
+        "![a](step:1/image_plane)\n![b](step:1/spots)\n\n| a |\n|---|\n| 1 |", designs
+    )
     assert page.startswith('<div class="pictures"><figure') and "<table>" in page
 
 
