@@ -7,7 +7,7 @@
 Tests: unit `test_physics` `test_fast_trace` `test_distortion` `test_field_sweep`
 `test_back_aperture` `test_collimation` `test_focal_rays` `test_overlays` `test_glass` `test_vignetting` `test_wavefront`
 `test_ideal_lens_path` `test_polychromatic` `test_beam_crossing` `test_image_simulation`
-`test_availability`; gui `test_report_3d` (distortion tab), `test_availability`. A new analysis needs a check against a known value (CLAUDE.md).
+`test_availability` `test_mtf`; gui `test_report_3d` (distortion tab), `test_availability`. A new analysis needs a check against a known value (CLAUDE.md).
 
 ## Map
 - `c.analysis`: result dataclasses (`SpotResult` `RayPaths` `SystemSummary` `FNumberResult`
@@ -140,6 +140,8 @@ drawn with `plot_geometry.power_curves`.
 - Rays come from `ray_launch.launch_fields`, so they fill the stop when asked to: never assume
   where a ray starts. Launch many flds in one call (field curvature does: one trace). With a
   filled stop the MTF lets OL set its pupil from the stop (`float_by_stop_size`).
+- `compute_mtf`'s `FFTMTF` must be given a pupil that gets through, or its cutoff is that of
+  the whole pupil; only its untraceable-ray errors are caught (`optiland_fix.md`).
 - Use only transmitted rays; no light -> empty/NaN result with `has_light` False, never a crash.
 - Sweeping a fld through angles: `fields.swung_to_angle` (field curvature and `c.field_sweep`),
   so a beam pivots where it crosses SP, or at the filled stop. A design's flds tilt in y only;
@@ -264,3 +266,9 @@ D: each ray is carried to a plane across the beam on the IP and compared with a 
 tilt removed, i.e. focused by a perfect lens there (`PupilWave.against_plane_wave`). Rob agreed.
 W: parallel rays referred to a point on the IP, as for an image, mean nothing. Strehl and RMS do
 not depend on that lens's focal length. Checked against theory; not yet against Zemax.
+
+### 261130 MTF: shrink the pupil to what gets through; catch two errors only (#14)
+D: keep the shrunk pupil; catch only OL's two untraceable-ray `ValueError`s, by message,
+around `FFTMTF`. Both are OL workarounds (`optiland_fix.md`).
+W: unshrunk, the cutoff is the whole pupil's (170 against 66 cycles/mm behind an iris). The
+bare catch could hide RaCr's own errors.

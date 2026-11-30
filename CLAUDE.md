@@ -33,6 +33,8 @@ little or no AI. If something would confuse a careful human reader, it is wrong.
   Delete the workaround once the fix is released. When new versions of Optiland are released:
   test them and upgrade as soon as possible. Every workaround, and every upstream fix we are
   waiting for, is recorded in `optiland_fix.md` (see Releases for the check at each release).
+- **Rob always files reports upstream** (Optiland or any other project: issues, pull requests
+  and comments). Agents search for existing reports and draft the text, but never post it.
 
 Package layout:
 
@@ -125,8 +127,8 @@ raycrafter/
   2. Go through `optiland_fix.md` and remove every workaround the new release makes
      unnecessary. Move its entry to "Retired".
   3. Re-patch anything that is still broken, and make sure each remaining workaround is in
-     `optiland_fix.md` with its upstream issue link (file an issue if there is none; ask Rob
-     before filing, and search existing issues first).
+     `optiland_fix.md` with its upstream issue link (if there is none, search existing issues,
+     then draft one for Rob to file).
   4. Run the full tests and pre-commit hooks.
   Only then start the adversarial code review below. Update the "last checked" date in
   `optiland_fix.md` even when there is no new release.

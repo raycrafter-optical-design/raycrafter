@@ -749,24 +749,20 @@ def compute_mtf(state: OpticalState) -> MtfResult:
     and object-space NA (``build_optic_for_object``); its chief ray is aimed at the centre of
     the first lens there too.
 
-    Optiland's MTF needs the ray through the edge of the pupil, so when a lens rim cuts the
-    beam the MTF is computed for the part of the beam that gets through on axis (which is
-    what the lens actually transmits). If the beam is cut further at the field's angle
-    (vignetting), or a rim cuts an object point's cone, Optiland cannot compute the MTF and
-    the result is empty.
+    When a lens rim or aperture cuts the beam, the MTF is computed for the part of the beam
+    that gets through on axis (see "Optiland's FFT MTF" below). An object point's cone is not
+    narrowed like this, so where a rim cuts it the cutoff frequency is too high (#142). The
+    result is empty if no light gets through, or Optiland cannot trace the rays it needs.
     """
     no_result = MtfResult(np.empty(0), np.empty(0), np.empty(0), np.empty(0))
-    try:
-        # A stop imaged to infinity (telecentric) makes Optiland's pupil position divide by
-        # zero; such a result is not finite, and is dropped below.
-        with np.errstate(divide="ignore", invalid="ignore"):
-            optic = _optic_for_mtf(state)
-            if optic is None:
-                return no_result
-            mtf = FFTMTF(optic, num_rays=MTF_RAYS)
-    except ValueError:
-        # Optiland raises "Working F/# could not be calculated due to raytrace errors" when
-        # the edge-of-pupil ray is blocked at this field angle.
+    # A stop imaged to infinity (telecentric) makes Optiland's pupil position divide by
+    # zero; such a result is not finite, and is dropped below.
+    with np.errstate(divide="ignore", invalid="ignore"):
+        optic = _optic_for_mtf(state)
+        if optic is None:
+            return no_result
+        mtf = _fft_mtf(optic)
+    if mtf is None:
         return no_result
     cutoff = float(mtf.max_freq)
     if not (np.isfinite(cutoff) and np.isfinite(np.asarray(mtf.mtf[0], dtype=float)).all()):
@@ -787,6 +783,31 @@ def compute_mtf(state: OpticalState) -> MtfResult:
         sagittal=np.asarray(mtf.mtf[0][1], dtype=float)[keep],
         diffraction_limit=ideal,
     )
+
+
+# --- Optiland's FFT MTF -----------------------------------------------------------------------
+# Two workarounds (see optiland_fix.md). Optiland takes the cutoff frequency from the rays
+# through the edge of the pupil, and if lens rims or apertures block them all it uses them
+# anyway: the cutoff is then that of the whole pupil, not of the light that gets through. So
+# the pupil is first shrunk to that light. And Optiland raises ValueError where rays it needs
+# cannot be traced at all (they miss a surface, say), which for us means there is no MTF.
+# Evaluation issue 12; not yet filed upstream.
+
+# The starts of the messages of those errors. Any other ValueError is a real fault.
+UNTRACEABLE_RAY_ERRORS = (
+    "Working F/# could not be calculated due to raytrace errors",
+    "No valid ray samples found for chief-ray wavefront",
+)
+
+
+def _fft_mtf(optic: Optic) -> FFTMTF | None:
+    """Optiland's FFT MTF; None if it cannot trace the rays it needs."""
+    try:
+        return FFTMTF(optic, num_rays=MTF_RAYS)
+    except ValueError as error:
+        if not str(error).startswith(UNTRACEABLE_RAY_ERRORS):
+            raise
+        return None
 
 
 def _optic_for_mtf(state: OpticalState) -> Optic | None:

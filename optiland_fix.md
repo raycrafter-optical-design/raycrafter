@@ -80,6 +80,21 @@ entry to "Retired".
 - **Remove when:** a release offers these publicly.
 
 
+### FFT MTF with a pupil that is partly blocked or cannot be traced
+- **Where:** `raycrafter/core/analysis.py`, section "Optiland's FFT MTF" (`_fft_mtf`,
+  `UNTRACEABLE_RAY_ERRORS`, `_optic_for_mtf`).
+- **Problem (0.6.3):** with the rays through the pupil's edge all blocked, `FFTMTF` gives the
+  cutoff frequency of the whole pupil, so we shrink the pupil of a beam to what gets through.
+  Where rays cannot be traced it raises `ValueError`, which we catch by its message:
+  evaluation issue 12.
+- **Still wrong:** an object point whose cone a lens rim or aperture cuts: its cone is not
+  narrowed, so the cutoff is too high (#142).
+- **Upstream status:** not filed yet (searched 2026-11-30); drafted for Rob to file.
+- **Remove when:** a release takes the cutoff from the light that gets through:
+  `test_optiland_still_needs_the_pupil_shrunk` (`tests/test_unit/test_mtf.py`) then fails.
+  Check the error messages again at every upgrade.
+
+
 ## Retired
 
 Nothing yet.
