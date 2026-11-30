@@ -248,3 +248,7 @@ W: Rob missed that a locked source gap, kept through a Plossl swap, left SP off 
 "snapped" mark was rejected as easy to overlook; a lock that holds "on F" is left for later
 (needs state and file format). Lens-to-lens spacing is not labelled: real-ray "Collimate" ends
 a little off confocal, so it would warn about good designs.
+
+### 261130 Telescope examples keep their eyepiece orientation
+D: curved face to the objective stays, in both examples. Rob's choice.
+W: flipped, the on-axis spot is 4-8 times smaller but the tilted one 20-50% larger.

@@ -4,6 +4,20 @@ Each release also has a release message on
 [GitHub](https://github.com/raycrafter-optical-design/raycrafter/releases).
 
 
+## [0.0.6](https://github.com/raycrafter-optical-design/raycrafter/releases/tag/v0.0.6) (2026-11-30)
+
+- Guided lessons in the web browser, which drive the window; teaching overlays ([#92](https://github.com/raycrafter-optical-design/raycrafter/issues/92), [#93](https://github.com/raycrafter-optical-design/raycrafter/issues/93), [#85](https://github.com/raycrafter-optical-design/raycrafter/issues/85)).
+- Named designs to switch between and compare, and example designs ([#81](https://github.com/raycrafter-optical-design/raycrafter/issues/81)).
+- Wavefront, PSF and Strehl ratio; vignetting and relative illumination; all wavelengths together ([#47](https://github.com/raycrafter-optical-design/raycrafter/issues/47), [#49](https://github.com/raycrafter-optical-design/raycrafter/issues/49), [#50](https://github.com/raycrafter-optical-design/raycrafter/issues/50), [#89](https://github.com/raycrafter-optical-design/raycrafter/issues/89)).
+- Glass transmission and pulse dispersion; image simulation ([#88](https://github.com/raycrafter-optical-design/raycrafter/issues/88), [#87](https://github.com/raycrafter-optical-design/raycrafter/issues/87), [#125](https://github.com/raycrafter-optical-design/raycrafter/issues/125)).
+- Footprint, back aperture, RMS against field, rays through focus and collimated-output readouts ([#45](https://github.com/raycrafter-optical-design/raycrafter/issues/45), [#44](https://github.com/raycrafter-optical-design/raycrafter/issues/44), [#46](https://github.com/raycrafter-optical-design/raycrafter/issues/46), [#82](https://github.com/raycrafter-optical-design/raycrafter/issues/82), [#39](https://github.com/raycrafter-optical-design/raycrafter/issues/39)).
+- Plots that mean nothing for a design say why; planes taken off a focal point are reported ([#114](https://github.com/raycrafter-optical-design/raycrafter/issues/114), [#57](https://github.com/raycrafter-optical-design/raycrafter/issues/57)).
+- STEP export for CAD, with an optional library ([#115](https://github.com/raycrafter-optical-design/raycrafter/issues/115), [#116](https://github.com/raycrafter-optical-design/raycrafter/issues/116)).
+- A new look, and File > Open Recent ([#72](https://github.com/raycrafter-optical-design/raycrafter/issues/72)).
+- Fixes from the pre-release review: wavefronts of diverging beams, image simulation, the report's transmission, lost work with named designs and lessons, and benches that saved but would not open.
+- Known problems: see the [`known problem` label](https://github.com/raycrafter-optical-design/raycrafter/issues?q=is%3Aissue+is%3Aopen+label%3A%22known+problem%22), e.g. [#126](https://github.com/raycrafter-optical-design/raycrafter/issues/126), [#127](https://github.com/raycrafter-optical-design/raycrafter/issues/127), [#128](https://github.com/raycrafter-optical-design/raycrafter/issues/128).
+
+
 ## [0.0.5](https://github.com/raycrafter-optical-design/raycrafter/releases/tag/v0.0.5) (2026-11-29)
 
 - New layout: a tool palette and a context bar, with the lens browser and field editor in the main window [#70](https://github.com/raycrafter-optical-design/raycrafter/issues/70).

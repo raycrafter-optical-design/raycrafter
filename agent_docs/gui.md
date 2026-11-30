@@ -250,3 +250,8 @@ D: warm paper + sepia ink; colours named in `palette` and filled into the style 
 context-bar icons are medallions drawn in code, lettering serif; palette 68 px.
 W: must not look like a vanilla Qt app or other optical software (Rob). No circular context
 menu yet. N: details open, e.g. bar height (52 px, Rob's notes ask for the palette's width).
+
+### 261130 Choosing a named design switches Lock focus off if it would move the image (#81)
+D: only then; the design shows as it was kept, with a message. Rob's choice.
+W: refocusing hid a deliberately defocused design and Update would have overwritten its image
+plane. Keeping the lock on and ignoring the image plane when comparing designs rejected.
