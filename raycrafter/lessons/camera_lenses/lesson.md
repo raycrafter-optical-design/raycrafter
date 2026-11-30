@@ -88,4 +88,4 @@ telephoto lens, and the shorter one is a wider-angle lens.
   does it land?
 
 What would happen to the f-number, and to the Airy disk, if the 250 mm lens had a beam five
-times wider?
+times wider? (Work it out first: to try it, the lens must be made wider too.)

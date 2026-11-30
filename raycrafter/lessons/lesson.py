@@ -40,7 +40,8 @@ class Check:
 
     def problem(self, bench, step_text: str) -> str | None:
         """What is wrong with this check on a built step, or None if nothing is."""
-        if self.text not in step_text:
+        # Not as part of a longer number: "15 µm" is not said by "115 µm".
+        if not re.search(r"(?<![\d.])" + re.escape(self.text), step_text):
             return f"the text does not say {self.text!r}"
         found = NUMBER_PATTERN.search(self.text)
         if found is None:

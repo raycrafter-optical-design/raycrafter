@@ -80,7 +80,7 @@ errors nearly cancel. Its RMS spot radius is **2.4 µm** on the axis, **38.7 µm
 ![The achromat's spots](step:3/spots)
 
 On the axis it is transformed. Spherical aberration is nearly gone, and the spot is now
-smaller than the Airy disk: the lens is **diffraction limited** there. The colour focal shift
+smaller than the Airy disk: at its best focus the lens is **diffraction limited** there. The colour focal shift
 is **0.12 mm**, a sixth of the single lens's.
 
 ![The single lens, then the achromat, on the same scales](step:2,3/focal_rays)
@@ -107,7 +107,8 @@ The colour focal shift is down to **0.04 mm**, inside the depth of focus. On the
 spot is a little larger than the single achromat's. Off the axis little has changed: the
 tangential and sagittal foci at 10° are **2.17 mm** and **1.08 mm** in front of the image
 plane,
-and the spot at its own best focus is **64.9 µm**, as some coma remains. Distortion is the
+and the spot at its own best focus is **64.9 µm**: coma is back, about as large as in the
+single lens, because the stop is now at the front of the pair. Distortion is the
 largest of the three, **0.53%**, though still small.
 
 ![The achromat beside the Plössl pair](step:3,4/field_curvature)

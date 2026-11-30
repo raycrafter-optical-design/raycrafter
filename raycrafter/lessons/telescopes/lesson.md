@@ -30,9 +30,11 @@ you need a magnifying glass.
 **In RayCrafter**
 
 - Open the **Spot** tab. Each beam's spot is a point, inside its Airy disk.
-- To build this yourself: **File ▸ New**, choose the **Add paraxial lens** tool, set the focal
-  length to 300 mm in the bar at the top, click on the axis, and press **Autofocus**. The
-  **Add field** tool sets a beam's width and angle.
+- To build this yourself: **File ▸ New** (this ends the lesson, asking about your own design
+  first), choose the **Add paraxial lens** tool, set the focal length to 300 mm in the bar at
+  the top, click on the axis, and press **Autofocus**. The **Add field** tool sets a beam's
+  width and angle. **Reset step** on this page brings the lesson back; what you built is kept
+  aside until you end it.
 
 ## The eyepiece
 
@@ -76,8 +78,10 @@ relief**.
 **In RayCrafter**
 
 - **View ▸ Teaching overlays** shows the pupils for any design.
-- A telescope is brighter than the eye alone because it gathers light over 30 mm and delivers
-  it through 3 mm. How wide would the exit pupil be with an eyepiece of 60 mm?
+- A star looks brighter through the telescope than to the eye alone, because it gathers light
+  over 30 mm and delivers it through 3 mm. (An extended object, such as the Moon, looks
+  larger, but its surface no brighter.) How wide would the exit pupil be with an eyepiece of
+  60 mm?
 
 ## The eye
 
@@ -137,7 +141,9 @@ lenses, and it lands **4.80 mm** out, close to ideal. The telescope now magnifie
 **In RayCrafter**
 
 - Press **Compare** to see every step's design side by side.
-- Swap the Plössl pair's lenses (right-click, **Swap lens…**) for other focal lengths. How do
-  the magnification and the eye relief change?
+- Swap the Plössl pair's lenses (right-click, **Swap lens…**) for other focal lengths. Then
+  delete the eye and collimate the output again (right-click the gap between the objective and
+  the eyepiece, unlocking it first if need be); the status bar shows the magnification. How do
+  it and the eye relief change?
 - **Help ▸ Examples ▸ Galilean telescope** has a negative eyepiece. How does its image on the
   retina differ in direction, and how long is it?

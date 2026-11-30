@@ -44,13 +44,14 @@ def beams(bench) -> None:
 
 
 def objective(bench, back_aperture_z_mm: float) -> None:
-    """The objective with its back aperture, marked as the one to watch, and the image plane
-    in the objective's front focal plane."""
+    """The objective with its back aperture, marked as the one to watch, the two locked
+    together, and the image plane in the objective's front focal plane."""
     aperture = bench.add_aperture(back_aperture_z_mm, diameter_mm=BACK_APERTURE_MM)
     lens = bench.add_paraxial_lens(
         OBJECTIVE_F_MM, back_aperture_z_mm + OBJECTIVE_F_MM, diameter_mm=25.4
     )
     bench.set_back_aperture(aperture.index)
+    bench.lock_gap(aperture.index)  # dragging the objective takes its back aperture along
     bench.set_image_z(lens.front_z_mm + OBJECTIVE_F_MM)
 
 

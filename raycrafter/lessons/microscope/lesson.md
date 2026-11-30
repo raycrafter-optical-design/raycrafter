@@ -41,7 +41,7 @@ between the two lenses does not appear in it.
 ![The image: three points, three spots](step:2/spots)
 
 Each spot is a point inside its Airy disk of radius **11.1 µm**. At the specimen that is a
-detail about 1.7 µm across.
+radius of about 1.7 µm: roughly the closest two points can be and still be told apart.
 
 Now suppose the specimen moves 0.5 mm along the axis, while the camera stays. The picture blurs,
 and it also changes **size**: the 1 mm point's centre moves to **6.56 mm** or **6.78 mm**,
@@ -85,7 +85,8 @@ sits where each point's light is in its own place, and sets which points are see
 
 The objective is now a biconvex lens of 30 mm (LB1757) and the tube lens one of 200 mm
 (LB1945), with the stop in the objective's back focal plane. Each microscope is focused on the
-point on the axis: the object distance makes the light parallel in infinity space, and the camera
+point on the axis: the object distance makes the light as nearly parallel as it can be in
+infinity space, and the camera
 is at the focus behind the tube lens.
 
 The spots grow enormously, to RMS radii of **553 µm**, **581 µm** and **673 µm** from the middle
@@ -114,5 +115,5 @@ whole field, contains many lenses.
 
 **In RayCrafter**
 
-- Close the stop until the achromats' spot on the axis is no larger than the Airy disk. What NA
-  have you got to?
+- Close the stop, pressing **Autofocus** after each change, until the achromats' spot on the
+  axis is no larger than the Airy disk. What NA have you got to?

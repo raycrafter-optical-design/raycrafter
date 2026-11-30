@@ -75,7 +75,7 @@ The objective is back, with its back aperture at the image of the scanner.
 
 Now **100%** of the red beam gets in, at every angle: the beam turns about the middle of the
 opening and does not move across it. The tube lens made the beam 12 mm wide, so it nearly fills
-the 13 mm aperture, and the focus is as small as this objective can make it.
+the 13 mm aperture, and the focus is nearly as small as this objective can make it.
 
 ![All three beams on the back aperture, on top of each other](step:4/back_aperture)
 
@@ -106,6 +106,7 @@ scan mirrors, often a second relay images one onto the other.
 **In RayCrafter**
 
 - The **Back aperture** tab shows the beams on the element marked as the back aperture
-  (right-click one to mark it). Drag the objective and watch the beams come together.
+  (right-click one to mark it). The objective and its aperture are locked together: drag them
+  back towards the tube lens and watch the beams come together.
 - **Help ▸ Examples ▸ 4f scan system** builds such a relay from real lenses. How far do its
   beams walk?
