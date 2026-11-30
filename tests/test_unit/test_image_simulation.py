@@ -388,3 +388,22 @@ def test_an_empty_bench_with_object_points_says_there_is_no_lens():
     result = compute_image_simulation(bench.state())
 
     assert result.unavailable_reason == "No lens on the bench"
+
+
+@pytest.mark.parametrize("extension", ["jpg", "png", "tif"])
+@pytest.mark.parametrize("orientation", range(1, 9))
+def test_a_photograph_is_shown_as_a_picture_viewer_shows_it(tmp_path, extension, orientation):
+    from PIL import Image, ImageOps
+
+    quarters = np.zeros((32, 32, 3), np.uint8)  # four colours, so every turn can be told
+    quarters[:16, :16], quarters[:16, 16:] = (255, 0, 0), (0, 255, 0)
+    quarters[16:, :16] = (0, 0, 255)
+    path = tmp_path / f"photo.{extension}"
+    stored = Image.fromarray(quarters)
+    exif = stored.getexif()
+    exif[274] = orientation
+    stored.save(path, exif=exif)
+    with Image.open(path) as opened:
+        as_viewed = np.asarray(ImageOps.exif_transpose(opened).convert("RGB")) / 255
+
+    assert load_picture(path) == pytest.approx(as_viewed, abs=0.1)

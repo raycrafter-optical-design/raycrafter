@@ -3,8 +3,8 @@
 Nothing is computed until **Render** is pressed, never while something is dragged. The rays
 are traced first, in the window's own thread (a fraction of a second); the light is then
 added up in a second thread (``raycrafter.core.image_simulation.render_image``, arrays only),
-so the rest of RayCrafter stays usable, with a bar to show how far it is and a button to
-stop it. A picture shown stays until the next rendering, with a note once the design has
+so the rest of RayCrafter stays usable, with a bar to show how far it is; the Render button
+reads **Stop** meanwhile. A picture shown stays until the next rendering, with a note once the design has
 changed.
 """
 
@@ -14,7 +14,7 @@ from pathlib import Path
 
 import numpy as np
 import pyqtgraph as pg
-from PyQt6.QtCore import QRectF, Qt, QThread, pyqtSignal
+from PyQt6.QtCore import QRectF, Qt, QThread, QTimer, pyqtSignal
 from PyQt6.QtWidgets import (
     QApplication,
     QDialog,
@@ -128,15 +128,13 @@ class ImageSimulationWindow(QDialog):
             self.pixels_box.addItem(f"{pixels} pixels", pixels)
         self.pixels_box.setCurrentIndex(self.pixels_box.findData(simulation.DEFAULT_PIXELS))
 
+        # One button: "Render", and "Stop" while a rendering is under way.
         self.render_button = QPushButton("Render")
         self.render_button.setDefault(True)
-        self.render_button.clicked.connect(self.render_image)
-        self.stop_button = QPushButton("Stop")
-        self.stop_button.clicked.connect(self.stop)
+        self.render_button.clicked.connect(self._render_or_stop)
         self.progress_bar = QProgressBar()
         self.progress_bar.setRange(0, 100)
-        for button in (self.render_button, self.stop_button):
-            button.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
+        self.render_button.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
 
         settings = QHBoxLayout()
         for label, widget in (
@@ -152,7 +150,6 @@ class ImageSimulationWindow(QDialog):
         settings.addStretch()
         run = QHBoxLayout()
         run.addWidget(self.render_button)
-        run.addWidget(self.stop_button)
         run.addWidget(self.progress_bar, stretch=100)
         run.addStretch(1)  # keeps the buttons to the left while the bar is hidden
 
@@ -256,6 +253,12 @@ class ImageSimulationWindow(QDialog):
         self._show_running(True)
         renderer.start()
 
+    def _render_or_stop(self) -> None:
+        if self.is_rendering:
+            self.stop()
+        else:
+            self.render_image()
+
     def stop(self) -> None:
         """Stop a rendering under way, keeping what is shown (one just finished is shown)."""
         if self._renderer is not None:
@@ -309,8 +312,14 @@ class ImageSimulationWindow(QDialog):
         self.image_plot.getPlotItem().setTitle(f"Image at {wavelengths} nm", size="10pt")
 
     def _show_running(self, running: bool) -> None:
+        self.render_button.setText("Stop" if running else "Render")
+        # The trace before a rendering blocks the window: a second click made meanwhile must
+        # not arrive as "Stop", so the button waits a double click's time before it works.
         self.render_button.setEnabled(not running)
-        self.stop_button.setEnabled(running)
+        if running:
+            QTimer.singleShot(
+                QApplication.doubleClickInterval(), lambda: self.render_button.setEnabled(True)
+            )
         self.progress_bar.setVisible(running)
 
     def done(self, result: int) -> None:

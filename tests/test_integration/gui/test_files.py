@@ -1,8 +1,11 @@
 """GUI tests: the File menu: new, save, open, import, export and unsaved changes."""
 
+import time
+
 import numpy as np
 import pytest
 from matplotlib.image import imsave
+from PyQt6.QtTest import QTest
 from PyQt6.QtWidgets import QApplication, QFileDialog, QMessageBox
 
 from raycrafter.core import image_simulation
@@ -342,9 +345,11 @@ def test_the_image_simulation_window_renders_when_asked(
 
     simulation_window.pixels_box.setCurrentIndex(simulation_window.pixels_box.findData(200))
     simulation_window.render_image()
-    assert not simulation_window.render_button.isEnabled()
+    assert simulation_window.render_button.text() == "Stop"
+    assert not simulation_window.render_button.isEnabled()  # not for a double click's second
     simulation_window.wait_until_rendered()
     assert simulation_window.render_button.isEnabled()
+    assert simulation_window.render_button.text() == "Render"
     assert simulation_window.image_item.image.shape == (200, 200, 3)
     assert "656.3" in simulation_window.image_plot.getPlotItem().titleLabel.text
 
@@ -392,4 +397,27 @@ def test_a_stopped_rendering_leaves_the_old_image_marked_as_old(
     simulation_window.wait_until_rendered()
 
     assert not simulation_window.stale_label.isHidden()
+    window.close()
+
+
+def test_the_render_button_stops_a_rendering_under_way(
+    application, discard_unsaved_changes, monkeypatch
+):
+    def until_asked_to_stop(_plan, progress):
+        while progress(0.5):
+            time.sleep(0.005)
+
+    window = MainWindow()
+    window.show()
+    window.image_simulation_action.trigger()
+    simulation_window = window.image_window
+    monkeypatch.setattr(image_simulation, "render_image", until_asked_to_stop)
+
+    simulation_window.render_button.click()
+    QTest.qWait(QApplication.doubleClickInterval() + 100)
+    assert simulation_window.is_rendering
+    simulation_window.render_button.click()
+
+    assert not simulation_window.is_rendering
+    assert simulation_window.render_button.text() == "Render"
     window.close()

@@ -173,7 +173,9 @@ def load_picture(path: str | Path) -> np.ndarray:
     """
     try:
         with Image.open(path) as opened:
-            orientation = opened.getexif().get(EXIF_ORIENTATION, 1)
+            # Pillow turns a TIFF the right way up itself as it reads it.
+            turned_when_read = opened.format == "TIFF"
+            orientation = 1 if turned_when_read else opened.getexif().get(EXIF_ORIENTATION, 1)
         return as_picture(_upright(imread(path), orientation))
     except (OSError, SyntaxError) as error:  # Pillow raises SyntaxError for a broken file
         raise ValueError(f"Cannot read the picture {path}: {error}") from error
