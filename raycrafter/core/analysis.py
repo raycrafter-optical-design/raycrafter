@@ -791,7 +791,7 @@ def compute_mtf(state: OpticalState) -> MtfResult:
 # anyway: the cutoff is then that of the whole pupil, not of the light that gets through. So
 # the pupil is first shrunk to that light. And Optiland raises ValueError where rays it needs
 # cannot be traced at all (they miss a surface, say), which for us means there is no MTF.
-# Evaluation issue 12; not yet filed upstream.
+# Evaluation issue 12; upstream: https://github.com/optiland/optiland/issues/1258
 
 # The starts of the messages of those errors. Any other ValueError is a real fault.
 UNTRACEABLE_RAY_ERRORS = (

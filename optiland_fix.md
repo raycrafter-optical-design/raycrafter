@@ -89,7 +89,8 @@ entry to "Retired".
   evaluation issue 12.
 - **Still wrong:** an object point whose cone a lens rim or aperture cuts: its cone is not
   narrowed, so the cutoff is too high (#142).
-- **Upstream status:** not filed yet (searched 2026-11-30); drafted for Rob to file.
+- **Upstream status:** open, issue
+  [#1258](https://github.com/optiland/optiland/issues/1258).
 - **Remove when:** a release takes the cutoff from the light that gets through:
   `test_optiland_still_needs_the_pupil_shrunk` (`tests/test_unit/test_mtf.py`) then fails.
   Check the error messages again at every upgrade.
