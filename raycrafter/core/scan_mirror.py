@@ -3,8 +3,8 @@
 While it is on (``ScanMirror.enabled``) the fields describe a scan: beams at
 ``angle_count`` angles from -``max_scan_angle_deg`` to +``max_scan_angle_deg``, each at every
 wavelength of the scan. The laser overfills the mirror a little, so the outline of the mirror
-sets each beam: its rays fill the face as it is seen at that angle. The beam is taken as
-uniform across that outline.
+sets each beam: its rays fill the face as it is seen at that angle. How bright each is comes
+from the beam profile (``raycrafter.core.beam_profile``).
 
 The geometry, in the side view (y up, z along the axis; the mirror turns about a line along x):
 
@@ -42,7 +42,7 @@ from dataclasses import dataclass, replace
 
 import numpy as np
 
-from raycrafter.core.state import BeamField, OpticalState, ScanMirror
+from raycrafter.core.state import BeamField, BeamProfile, OpticalState, ScanMirror
 
 REST_INCIDENCE_DEG = 45.0
 LENGTH_PER_MINOR = math.sqrt(2.0)  # of the face: round at rest, seen along the beam
@@ -88,8 +88,9 @@ def set_scan_mirror(
     beam's width, the largest angle and the number of angles from the beams' angles (3 angles,
     to 5 degrees if every beam is on the axis, if there are not two different ones), and every
     wavelength of the fields. The fields are then replaced by the scan's beams, which take the
-    selected beam's vergence and no offset, and "Fields fill the stop" is switched off.
-    Switching it off leaves those beams as ordinary fields.
+    selected beam's vergence and no offset, "Fields fill the stop" is switched off, and the
+    beam profile becomes Gaussian (a laser; it may be set back to uniform). Switching it off
+    leaves those beams as ordinary fields, and the profile as it is.
 
     What is not given is kept.
 
@@ -144,6 +145,8 @@ def set_scan_mirror(
     if enabled is not None:
         updated.enabled = bool(enabled)
     state.scan_mirror = updated
+    if switching_on:
+        state.beam_profile = BeamProfile.GAUSSIAN
     if updated.enabled:
         state.fields_fill_stop = False
         _make_scan_fields(state, wavelengths)
@@ -307,9 +310,7 @@ def mirror_rays(
     """
     mirror = state.scan_mirror
     side = math.radians(angle_x_deg)
-    # The mirror's own part of the turn: with a tilt to the side as well, it is that which
-    # leaves the slope in y right after the second turn.
-    turn = math.atan(math.tan(math.radians(angle_deg)) * math.cos(side))
+    turn = _turn(angle_deg, angle_x_deg)  # the mirror's own part
     # Points are (x, y, z), z measured from the source plane.
     middle, normal, along = _face(mirror.thickness_mm, turn)
     across = np.array([1.0, 0.0, 0.0])
@@ -354,6 +355,31 @@ def mirror_rays(
     )
 
 
+def laser_coordinates(
+    state: OpticalState,
+    pupil_x: np.ndarray,
+    pupil_y: np.ndarray,
+    angle_deg: float,
+    angle_x_deg: float = 0.0,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Where in the laser beam each ray of ``mirror_rays`` was before the mirror: across the
+    laser, which travels in +y, along x and along z, from its centre, in half minor diameters
+    of the mirror."""
+    mirror = state.scan_mirror
+    turn = _turn(angle_deg, angle_x_deg)
+    middle, _normal, along = _face(mirror.thickness_mm, turn)
+    half_mm = mirror.minor_diameter_mm / 2.0
+    z_mm = middle[2] + pupil_y * face_length_mm(mirror) / 2.0 * along[2]
+    return np.asarray(pupil_x, dtype=float), z_mm / half_mm
+
+
+def outline_width_along(state: OpticalState, angle_deg: float) -> float:
+    """The width of the mirror's outline in the laser beam along z, over its minor diameter:
+    1 at rest."""
+    _middle, _normal, along = _face(state.scan_mirror.thickness_mm, _turn(angle_deg, 0.0))
+    return float(LENGTH_PER_MINOR * along[2])
+
+
 def face_length_mm(mirror: ScanMirror) -> float:
     """The length of the elliptical face along its tilt."""
     return LENGTH_PER_MINOR * mirror.minor_diameter_mm
@@ -376,6 +402,13 @@ def side_outline(state: OpticalState, angle_deg: float) -> tuple[np.ndarray, np.
         ]
     )
     return state.source_z + corners[:, 2], corners[:, 1]
+
+
+def _turn(angle_deg: float, angle_x_deg: float) -> float:
+    """The angle (radians) the y-scanning mirror gives a beam: with a tilt to the side as
+    well, that which leaves the slope in y right after the second turn."""
+    side = math.radians(angle_x_deg)
+    return math.atan(math.tan(math.radians(angle_deg)) * math.cos(side))
 
 
 def _face(thickness_mm: float, turn: float) -> tuple[np.ndarray, np.ndarray, np.ndarray]:

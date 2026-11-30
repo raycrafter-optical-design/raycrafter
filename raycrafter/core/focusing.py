@@ -171,7 +171,9 @@ def real_focus_z(state: OpticalState, spot: analysis.SpotResult) -> float | None
     """
     if not spot.has_light:
         return None
-    offset_mm = best_focus_offset((spot.position_x, spot.position_y), (spot.slope_x, spot.slope_y))
+    offset_mm = best_focus_offset(
+        (spot.position_x, spot.position_y), (spot.slope_x, spot.slope_y), spot.weight
+    )
     best_z = state.image_z + offset_mm
     if not state.last_back_z() < best_z <= FURTHEST_IMAGE_MM:  # also False for NaN
         return None
@@ -189,4 +191,4 @@ def is_collimated(spot: analysis.SpotResult) -> bool:
     (they are straight behind the last lens), so that "Lock focus" costs no second trace.
     """
     directions = np.column_stack([spot.slope_x, spot.slope_y, np.ones_like(spot.slope_x)])
-    return rms_divergence_urad(directions) < COLLIMATED_DIVERGENCE_URAD
+    return rms_divergence_urad(directions, spot.weight) < COLLIMATED_DIVERGENCE_URAD

@@ -1,11 +1,11 @@
 # optics: building the OL system, launching and tracing rays, fields
 
 ## Scope
-`c.optic_builder` `c.ray_launch` `c.aiming` `c.scan_mirror` `c.fields` `c.field_colours`
-`c.prescription`.
+`c.optic_builder` `c.ray_launch` `c.aiming` `c.scan_mirror` `c.beam_profile` `c.fields`
+`c.field_colours` `c.prescription`.
 Tests: unit `test_physics` (ACT508-200-A BFL etc.; must always pass) `test_fast_trace`
 `test_stop` `test_fields` `test_field_colours` `test_finite_object` `test_paraxial_lens`
-`test_prescription` `test_scan_mirror`.
+`test_prescription` `test_scan_mirror` `test_beam_profile`.
 
 ## Map
 - `c.prescription`: `LensSurface`; surfaces of one catalogue lens; `surface_sag`,
@@ -29,7 +29,11 @@ Tests: unit `test_physics` (ACT508-200-A BFL etc.; must always pass) `test_fast_
   takes from the flds and the flds it then makes), what may be edited meanwhile
   (`check_may_set`, `check_may_add_or_remove`, `fields_sharing`), `fields_match_mirror` (files),
   and the geometry: `mirror_rays` (rays spread over the turned elliptical face),
-  `side_outline`. Geometry in its docstring. Setting: `ScanMirror` on `OS.scan_mirror`.
+  `side_outline`, `laser_coordinates` (where on the laser a ray came from). Geometry in its
+  docstring. Setting: `ScanMirror` on `OS.scan_mirror`.
+- `c.beam_profile`: uniform or Gaussian beams (#133; `OS.beam_profile`): `ray_weights` (the
+  brightness of each ray, from its pupil coordinates), `weighted_mean`, `share`,
+  `mirror_power_shares`, `set_beam_profile`, `diffraction_note`. Definition in its docstring.
 - `c.fields`: the two kinds of fld (`BeamField` = object at infinity, `ObjectPoint` = finite
   object on SP); switching a design between them; `field_height_mm`, `chief_ray_angle_deg`, `swung_to_angle`
   (one fld at another angle, for analyses);
@@ -45,6 +49,11 @@ Tests: unit `test_physics` (ACT508-200-A BFL etc.; must always pass) `test_fast_
   add/remove, which keep to this. Ray paths drawn start on the face (`c.analysis`,
   `_start_on_mirror`). Not applied to aimed flds, `beam_at_first_lens` (MTF, ZMX export) or
   image simulation (switched off).
+- The profile moves no ray and is not in the rays' intensity (OL's, which absorption changes):
+  anything that averages over rays or counts a share of them must weigh them with
+  `c.beam_profile.ray_weights` (spots carry `SpotResult.weight`; footprints
+  `PlaneFootprint.weight`). Not yet: MTF, PSF, Strehl, wavefront error, Airy radius (their
+  notes say so). Never: object points, relative illumination, image simulation.
 - A design's flds are all beams or all object points, never mixed. With object points SP is the
   object plane.
 - Each fld is traced at its own wavelength (nm in RaCr, um to OL).
@@ -140,3 +149,11 @@ W: Rob's choices: the lab's lasers overfill the mirror a little, so the beam's w
 scan changes (+8%/-9% at -/+10 deg). Tried first: a laser narrower than the mirror (little
 changes).
 N: Gaussian brightness across the outline is left to a beam profile issue.
+
+### 261130 Beam profile: uniform or Gaussian cut off at 2 SD (#133)
+D: design setting, uniform by default; the scan mirror switches it to Gaussian. Edge (2 SD = 1/e^2
+radius): beam width, filled stop, or mirror at rest (the laser stands still before the mirror).
+Object points and scenes stay uniform. Stage 1: ray averages and power shares; stage 2: PSF,
+Strehl, MTF. The 2 SD level may become a setting later.
+W: Rob's choices. Rejected: always Gaussian (camera and telescope light is uniform, Zemax
+comparisons); Gaussian only with the mirror (a laser into a stop would stay uniform).

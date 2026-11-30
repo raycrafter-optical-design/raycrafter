@@ -69,6 +69,9 @@ from raycrafter.core.plot_geometry import (
     length_line_heights_mm,
     lens_surface_arcs,
     overlay_plane_labels,
+    power_angles_deg,
+    power_axis_label,
+    power_curves,
     principal_plane_half_height_mm,
     ray_fan_limit_um,
     ray_line_segments,
@@ -841,6 +844,33 @@ def draw_pupil_walk(result: BackApertureResult) -> Figure:
     return figure
 
 
+def draw_pupil_power(result: BackApertureResult) -> Figure:
+    """The power off the scan mirror and in the back aperture against scan angle."""
+    curves = power_curves(result)
+    label = power_axis_label(result)
+    figure, axes = new_axes(WIDE_FIGURE_SIZE, WIDE_MARGINS, "scan angle (deg)", label)
+    if not curves:
+        axes.set_title(result.unavailable_reason, fontsize=10, color=palette.TEXT)
+        return figure
+    angles = power_angles_deg(result)
+    for name, values, colour, dashed in reversed(curves):  # the dashed one on top
+        style = "--" if dashed else "-"
+        axes.plot(
+            angles,
+            values,
+            color=colour,
+            linestyle=style,
+            linewidth=2,
+            marker="o",
+            markersize=3.5,
+            label=name,
+        )
+    low = min(float(np.nanmin(values, initial=100.0)) for _n, values, _c, _d in curves)
+    axes.set_ylim(max(0.0, low - 10.0), 102.0)
+    axes.legend(frameon=False, fontsize=9, labelcolor=palette.TEXT, loc="lower center")
+    return figure
+
+
 def draw_focal_rays(result: FocalRaysResult, label: str) -> Figure:
     """The rays near the image plane (green) for every wavelength, each in its colour, with
     its best focus as a pale line. ``label`` names the field."""
@@ -898,6 +928,7 @@ PLOT_KINDS = (
     "image_simulation",
     "back_aperture",
     "pupil_walk",
+    "pupil_power",
     "focal_rays",
     "teaching",
     "transmission",
@@ -980,6 +1011,8 @@ def draw_named_plot(state: OpticalState, kind: str) -> Figure:
         return draw_back_aperture(state, compute_back_aperture(state))
     if kind == "pupil_walk":
         return draw_pupil_walk(compute_back_aperture(state))
+    if kind == "pupil_power":
+        return draw_pupil_power(compute_back_aperture(state))
     if kind == "grid_distortion":
         return draw_distortion_grid(compute_distortion(state))
     return draw_distortion_curve(compute_distortion(state), distortion_current_value(state))

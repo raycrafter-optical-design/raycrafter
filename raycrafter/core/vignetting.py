@@ -40,6 +40,7 @@ import numpy as np
 from optiland.optic import Optic
 
 from raycrafter.core.analysis import transmitted
+from raycrafter.core.beam_profile import ray_weights
 from raycrafter.core.detector import pupil_points
 from raycrafter.core.field_sweep import checked_max_angle, why_no_sweep
 from raycrafter.core.fields import swung_to_angle
@@ -162,7 +163,12 @@ def _find_losses(state: OpticalState, result: VignettingResult) -> None:
     optic, rays, unaimable = _trace(state, result.angles_deg)
     shape = (result.angles_deg.size, VIGNETTING_RAYS)
     arrived = transmitted(rays).reshape(shape)
-    result.transmitted = arrived.mean(axis=1)
+    pupil_x, pupil_y = pupil_points(VIGNETTING_RAYS)
+    weights = np.array(
+        [ray_weights(state, light, pupil_x, pupil_y) for light in _swept(state, result.angles_deg)]
+    )
+    weights /= weights.sum(axis=1, keepdims=True)  # each ray's share of its angle's light
+    result.transmitted = (arrived * weights).sum(axis=1)
     result.unaimable_angles_deg = [float(result.angles_deg[number]) for number in unaimable]
 
     # A ray is lost at the first surface where it has no intensity, or no longer a position.
@@ -175,7 +181,7 @@ def _find_losses(state: OpticalState, result: VignettingResult) -> None:
     def add(name: str, element_index: int | None, lost: np.ndarray) -> None:
         if name not in found:
             found[name] = Blocker(name, element_index, np.zeros(result.angles_deg.size))
-        found[name].fraction += lost.reshape(shape).sum(axis=1) / VIGNETTING_RAYS
+        found[name].fraction += (lost.reshape(shape) * weights).sum(axis=1)
 
     never_launched = remaining & ~(np.asarray(optic.surfaces.intensity, dtype=float)[0] > 0)
     if never_launched.any():

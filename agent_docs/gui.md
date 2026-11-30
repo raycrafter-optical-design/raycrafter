@@ -86,7 +86,8 @@ report_3d, window, apertures, detector, drop_downs, stop, key_planes, sweeps, fo
 - `field_editor`: "Light" switch, value sliders (`VALUE_CONTROLS`), fld list, colour and ray
   settings; emits `fields_changed` and `drag_finished`; `is_dragging` (part of
   `MW.is_dragging`). Scan mirror (#79): `show_mirror` swaps the width and angle rows for the
-  mirror's (`MIRROR_CONTROLS`, `MIRROR_BOXES`), whose room is kept so nothing moves.
+  mirror's (`MIRROR_CONTROLS`, `MIRROR_BOXES`), whose room is kept so nothing moves. The beam
+  profile's drop-down is beside "Light" (`show_profile`, #133).
 - `lens_browser`: catalogue search tree + filters (`LensFilterControls` live in the context bar).
 - `tool_palette` (`Tool`, `TOOL_DETAILS`) `tool_actions` (`ToolActions.choose_tool`,
   `on_element_selected`) `tool_icons` `context_bar` (`ContextBar`): tools, what they do, their

@@ -62,7 +62,11 @@ class SweepTools:
         its light inside the clear aperture (for an open aperture, reaching it). ``scan``
         swings the selected field from -max_angle_deg to +max_angle_deg (an odd number of
         points): walk_mm is how far the beam's centre is from where it is at 0 degrees, zero
-        if the scanner is imaged onto this plane.
+        if the scanner is imaged onto this plane. With a Gaussian beam the shares count each
+        part of the beam by its brightness (see ``set_beam_profile``). ``mirror_power`` is,
+        with a scan mirror and a Gaussian beam, the share of the whole laser's power that
+        comes off the mirror at each angle (empty otherwise; it needs no back aperture);
+        multiply it by ``fraction_inside`` for the share of the laser inside the aperture.
         """
         try:
             result = self.model.compute_back_aperture(element_index, max_angle_deg, points)
@@ -99,6 +103,12 @@ class SweepTools:
                 )
             ],
             "max_walk_mm": _rounded([result.max_walk_mm])[0],
+            "mirror_power": [
+                {"angle_deg": angle, "fraction_of_laser": share}
+                for angle, share in zip(
+                    _rounded(result.mirror_angles_deg, 4), _rounded(result.mirror_share, 4)
+                )
+            ],
             "note": result.unavailable_reason
             or unaimable_sweep_text(result.unaimable_angles_deg)
             or "null means no light got there.",

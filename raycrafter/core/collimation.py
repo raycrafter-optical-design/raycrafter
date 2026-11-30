@@ -24,6 +24,7 @@ import numpy as np
 from optiland.optic import Optic
 
 from raycrafter.core.analysis import SPOT_RINGS, transmitted
+from raycrafter.core.beam_profile import ray_weights
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.ray_launch import (
     join_rays,
@@ -95,7 +96,9 @@ def compute_collimation(state: OpticalState) -> CollimationResult:
             unavailable_reason="No light gets through",
         )
     direction = _directions(rays)[through]
-    divergence_urad = rms_divergence_urad(direction)
+    divergence_urad = rms_divergence_urad(
+        direction, ray_weights(state, light, spot_x, spot_y)[through]
+    )
 
     # Carry the straight rays back from the image plane to the back of the last lens.
     back_mm = state.lenses[-1].back_z - state.image_z
@@ -119,13 +122,14 @@ def compute_collimation(state: OpticalState) -> CollimationResult:
     return result
 
 
-def rms_divergence_urad(directions: np.ndarray) -> float:
+def rms_divergence_urad(directions: np.ndarray, weights: np.ndarray | None = None) -> float:
     """The RMS angle (µrad) of rays to their mean direction, from their directions (n x 3,
-    of any length); the sines of the angles are taken, which are the angles near collimation."""
+    of any length); the sines of the angles are taken, which are the angles near collimation.
+    ``weights`` is the brightness of each ray; without it they all count alike."""
     unit = directions / np.linalg.norm(directions, axis=1, keepdims=True)
-    mean = unit.mean(axis=0)
+    mean = np.average(unit, axis=0, weights=weights)
     sines = np.linalg.norm(np.cross(unit, mean / np.linalg.norm(mean)), axis=1)
-    return float(np.sqrt(np.mean(sines**2))) * 1e6
+    return float(np.sqrt(np.average(sines**2, weights=weights))) * 1e6
 
 
 def _directions(rays) -> np.ndarray:

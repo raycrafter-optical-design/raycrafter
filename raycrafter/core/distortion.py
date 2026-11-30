@@ -34,6 +34,7 @@ import numpy as np
 from optiland.optic import Optic
 
 from raycrafter.core.analysis import SPOT_RINGS, transmitted
+from raycrafter.core.beam_profile import ray_weights
 from raycrafter.core.fields import chief_ray_angle_deg, field_height_mm, source_to_lens_mm
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.ray_launch import (
@@ -337,7 +338,8 @@ def _image_points(
     """Where each light is imaged: (x, y) in mm, NaN if none of it gets through.
 
     Each sends out either its chief ray or a spot's pattern of rays, and its image is the
-    mean position of those that reach the image plane (for one ray, just its position).
+    mean position of the light of those that reach the image plane (for one ray, just its
+    position).
     """
     if reference == "chief_ray":
         pupil_x, pupil_y = np.zeros(1), np.zeros(1)
@@ -348,14 +350,16 @@ def _image_points(
     # One row for each object point, one column for each of its rays.
     shape = (len(lights), pupil_x.size)
     getting_through = transmitted(rays).reshape(shape)
-    ray_count = getting_through.sum(axis=1)
+    weights = np.array([ray_weights(state, light, pupil_x, pupil_y) for light in lights])
+    weights = np.where(getting_through, weights, 0.0)
+    light_through = weights.sum(axis=1)
     image = []
     for positions in (rays.x, rays.y):
         positions = np.where(
             getting_through, np.asarray(positions, dtype=float).reshape(shape), 0.0
         )
         with np.errstate(invalid="ignore"):  # 0 / 0, giving NaN, where no ray gets through
-            image.append(positions.sum(axis=1) / ray_count)
+            image.append((positions * weights).sum(axis=1) / light_through)
     return image[0], image[1]
 
 

@@ -1,4 +1,4 @@
-"""The agent tool for the scan mirror on the source plane.
+"""The agent tools for the scan mirror on the source plane and the beam profile.
 
 ``DesignTools`` (``raycrafter.mcp_server.tools``) inherits it. It is kept apart from that
 module to keep it a manageable size.
@@ -13,13 +13,26 @@ from raycrafter.core.model import OpticalModel
 
 
 class MirrorTools:
-    """Setting the scan mirror, for ``DesignTools`` to inherit."""
+    """Setting the scan mirror and beam profile, for ``DesignTools`` to inherit."""
 
     model: OpticalModel
 
     if TYPE_CHECKING:  # provided by DesignTools
 
         def get_design(self) -> dict: ...
+
+    def set_beam_profile(self, profile: str) -> dict:
+        """Make the beams "uniform" (the default) or "gaussian".
+
+        A Gaussian beam is cut off at its 1/e^2 radius, 2 standard deviations of the
+        intensity: the beam's width, the stop while the fields fill it, or a scan mirror at
+        rest. Each ray then counts by its brightness in spot sizes, best focus and the shares
+        of light on the detector, back aperture and through the system. Object points stay
+        uniform. The MTF, PSF, Strehl ratio and wavefront error are still computed for uniform
+        light. Switching a scan mirror on chooses "gaussian".
+        """
+        self.model.set_beam_profile(profile)
+        return self.get_design()
 
     def set_scan_mirror(
         self,
@@ -44,8 +57,9 @@ class MirrorTools:
         The elliptical face is ``minor_diameter_mm`` across and the square root of 2 times
         that along its tilt, so a beam is round at rest. Along the scan it is the face's
         length times the cosine of 45 + angle / 2 degrees wide: narrower at positive angles.
-        The mirror turns about an axis half its ``thickness_mm`` behind the face. The beam is
-        taken as uniform. What is left out is kept. The MTF and ZMX export ignore the mirror.
+        The mirror turns about an axis half its ``thickness_mm`` behind the face. Switching it
+        on makes the beam profile Gaussian (see ``set_beam_profile``). What is left out is
+        kept. The MTF and ZMX export ignore the mirror.
         """
         self.model.set_scan_mirror(
             enabled,

@@ -28,6 +28,7 @@ from optiland.rays import RealRays
 
 from raycrafter.core import detector, scan_mirror
 from raycrafter.core.apertures import open_diameter_mm
+from raycrafter.core.beam_profile import diffraction_note, ray_weights, weighted_mean
 from raycrafter.core.optic_builder import (
     build_optic,
     build_optic_for_beam,
@@ -75,6 +76,9 @@ class SpotResult:
     the sine of the half-angle of the converging cone (0 for a parallel beam), and
     ``wavelength_um`` the wavelength the rays were traced at.
 
+    Each ray counts by its brightness (``weight``, see ``beam_profile``) in the centroid,
+    the RMS radius and the best focus.
+
     Only rays that reach the image plane are included. If none do, the arrays are empty and
     ``rms_radius`` is NaN.
     """
@@ -89,6 +93,7 @@ class SpotResult:
     slope_y: np.ndarray
     numerical_aperture: float
     wavelength_um: float
+    weight: np.ndarray
 
     @property
     def has_light(self) -> bool:
@@ -139,7 +144,7 @@ class DetectorLight:
 
     x: np.ndarray  # mm, where each ray that reaches the image plane meets it
     y: np.ndarray
-    fraction: float  # of the rays launched, those that land on the active area (0 to 1)
+    fraction: float  # of the light launched, that which lands on the active area (0 to 1)
 
 
 @dataclass
@@ -201,6 +206,7 @@ class MtfResult:
     tangential: np.ndarray
     sagittal: np.ndarray
     diffraction_limit: np.ndarray
+    notes: list[str] = field(default_factory=list)
 
 
 # ------------------------------------------------------------------------- helpers
@@ -218,10 +224,13 @@ def transmitted(rays) -> np.ndarray:
     return (np.asarray(rays.i, dtype=float) > 0) & finite
 
 
-def spot_from_rays(rays, wavelength_um: float, which: slice = slice(None)) -> SpotResult:
+def spot_from_rays(
+    rays, wavelength_um: float, which: slice = slice(None), *, brightness: np.ndarray
+) -> SpotResult:
     """Build a SpotResult from the transmitted Optiland rays traced to the image plane.
 
-    ``which`` picks the spot's rays out of a trace that holds others too.
+    ``which`` picks the spot's rays out of a trace that holds others too, and ``brightness``
+    is the weight of each of those (``beam_profile.ray_weights``).
     """
     keep = np.zeros(np.size(rays.x), dtype=bool)
     keep[which] = transmitted(rays)[which]
@@ -238,6 +247,7 @@ def spot_from_rays(rays, wavelength_um: float, which: slice = slice(None)) -> Sp
             slope_y=no_rays,
             numerical_aperture=0.0,
             wavelength_um=wavelength_um,
+            weight=no_rays,
         )
 
     x, y = np.asarray(rays.x, dtype=float)[keep], np.asarray(rays.y, dtype=float)[keep]
@@ -245,8 +255,11 @@ def spot_from_rays(rays, wavelength_um: float, which: slice = slice(None)) -> Sp
     direction_y = np.asarray(rays.M, dtype=float)[keep]
     direction_z = np.asarray(rays.N, dtype=float)[keep]
 
-    centroid_x, centroid_y = x.mean(), y.mean()
-    rms_radius = float(np.sqrt(np.mean((x - centroid_x) ** 2 + (y - centroid_y) ** 2)))
+    arrived_among_them = keep[which]
+    weight = np.asarray(brightness, dtype=float)[arrived_among_them]
+    centroid_x, centroid_y = weighted_mean(x, weight), weighted_mean(y, weight)
+    squared = (x - centroid_x) ** 2 + (y - centroid_y) ** 2
+    rms_radius = float(np.sqrt(weighted_mean(squared, weight)))
 
     # Numerical aperture: the largest angle of any ray from the mean direction of the beam
     # (using the mean direction handles tilted beams). A parallel beam gives zero.
@@ -263,6 +276,7 @@ def spot_from_rays(rays, wavelength_um: float, which: slice = slice(None)) -> Sp
         slope_y=direction_y / direction_z,
         numerical_aperture=float(cone_sine.max()),
         wavelength_um=wavelength_um,
+        weight=weight,
     )
 
 
@@ -278,8 +292,10 @@ def rms_through_focus(spot: SpotResult, offsets) -> np.ndarray:
     offsets = np.asarray(offsets, dtype=float)[:, None]
     xs = spot.position_x[None, :] + spot.slope_x[None, :] * offsets
     ys = spot.position_y[None, :] + spot.slope_y[None, :] * offsets
-    spread = (xs - xs.mean(axis=1, keepdims=True)) ** 2 + (ys - ys.mean(axis=1, keepdims=True)) ** 2
-    return np.sqrt(spread.mean(axis=1))
+    share_of_light = spot.weight / spot.weight.sum()
+    spread = (xs - (xs @ share_of_light)[:, None]) ** 2
+    spread += (ys - (ys @ share_of_light)[:, None]) ** 2
+    return np.sqrt(spread @ share_of_light)
 
 
 def airy_radius(spot: SpotResult) -> float | None:
@@ -303,7 +319,8 @@ def _trace_field(
 def _trace_spot(state: OpticalState, optic: Optic, beam: AnyField) -> SpotResult:
     """Trace a hexapolar spot for one field."""
     rays = _trace_field(state, optic, beam, "hexapolar", SPOT_RINGS)
-    return spot_from_rays(rays, beam.wavelength_um)
+    weights = ray_weights(state, beam, *pupil_points("hexapolar", SPOT_RINGS))
+    return spot_from_rays(rays, beam.wavelength_um, brightness=weights)
 
 
 def _start_on_mirror(
@@ -472,8 +489,12 @@ def trace_fast(
         fan_rays = slice(spot_rays.stop, spot_rays.stop + fan_x.size)
         if detector_ray_count:
             detector_rays = slice(fan_rays.stop, first_ray + pupil_x.size)
-            detector_light.append(_detector_light(state, rays, getting_through, detector_rays))
-        spots.append(spot_from_rays(rays, beam.wavelength_um, spot_rays))
+            detector_weights = ray_weights(state, beam, detector_x, detector_y)
+            detector_light.append(
+                _detector_light(state, rays, getting_through, detector_rays, detector_weights)
+            )
+        spot_weights = ray_weights(state, beam, spot_x, spot_y)
+        spots.append(spot_from_rays(rays, beam.wavelength_um, spot_rays, brightness=spot_weights))
         paths.append(
             _start_on_mirror(state, _ray_paths(state, optic, fan_rays), beam, fan_x, fan_y)
         )
@@ -516,15 +537,17 @@ def _stop_set_values(
 
 
 def _detector_light(
-    state: OpticalState, rays, getting_through: np.ndarray, which: slice
+    state: OpticalState, rays, getting_through: np.ndarray, which: slice, weights: np.ndarray
 ) -> DetectorLight:
-    """The light of the rays ``which`` picks out of a trace to the image plane."""
+    """The light of the rays ``which`` picks out of a trace to the image plane, whose
+    brightness is ``weights``."""
     assert state.detector is not None  # such rays are only launched when there is one
     arrived = getting_through[which]
     x = np.asarray(rays.x, dtype=float)[which][arrived]
     y = np.asarray(rays.y, dtype=float)[which][arrived]
-    on_it = np.count_nonzero(detector.contains(state.detector, x, y))
-    return DetectorLight(x=x, y=y, fraction=float(on_it) / arrived.size)
+    on_it = detector.contains(state.detector, x, y)
+    fraction = float(np.sum(weights[arrived][on_it]) / np.sum(weights))
+    return DetectorLight(x=x, y=y, fraction=fraction)
 
 
 def compute_detector(
@@ -549,8 +572,9 @@ def compute_detector(
             rays,
             getting_through,
             slice(field_number * ray_count, (field_number + 1) * ray_count),
+            ray_weights(state, light, pupil_x, pupil_y),
         )
-        for field_number in range(len(state.fields))
+        for field_number, light in enumerate(state.fields)
     ]
 
 
@@ -747,7 +771,9 @@ def compute_mtf(state: OpticalState) -> MtfResult:
     # MTF of an aberration-free circular pupil.
     ratio = np.clip(frequency[keep] / cutoff, 0.0, 1.0)
     ideal = (2 / np.pi) * (np.arccos(ratio) - ratio * np.sqrt(1 - ratio**2))
+    note = diffraction_note(state)
     return MtfResult(
+        notes=[note] if note else [],
         frequency=frequency[keep],
         tangential=np.asarray(mtf.mtf[0][0], dtype=float)[keep],
         sagittal=np.asarray(mtf.mtf[0][1], dtype=float)[keep],

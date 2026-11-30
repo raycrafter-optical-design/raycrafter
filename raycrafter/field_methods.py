@@ -201,6 +201,34 @@ class FieldMethods:
         return self.fields
 
     @property
+    def beam_profile(self) -> str:
+        """Whether the beams are "uniform" or "gaussian" (see ``set_beam_profile``)."""
+        return str(self._state().beam_profile)
+
+    def set_beam_profile(self, profile: str) -> None:
+        """Make the beams "uniform" (the default) or "gaussian".
+
+        A Gaussian beam is cut off at its 1/e^2 radius: the beam's width, the stop while the
+        fields fill it, or a scan mirror at rest. Spot sizes, best focus and the shares of
+        light then count each ray by its brightness. Object points stay uniform, and the MTF,
+        PSF, Strehl ratio and wavefront error are still computed for uniform light.
+
+        Raises
+        ------
+        ValueError
+            If there is no such profile.
+
+        Example
+        -------
+        >>> bench = Bench()
+        >>> uniform = bench.spots()[0].rms_radius
+        >>> bench.set_beam_profile("gaussian")
+        >>> bench.beam_profile, bool(bench.spots()[0].rms_radius < uniform)
+        ('gaussian', True)
+        """
+        self._call("set_beam_profile", profile=str(profile))
+
+    @property
     def scan_mirror(self) -> ScanMirror:
         """A copy of the scan mirror's settings (see ``set_scan_mirror``)."""
         return self._state().scan_mirror
@@ -215,12 +243,12 @@ class FieldMethods:
     ) -> None:
         """Scan the beams with a mirror on the source plane, or stop doing so.
 
-        The mirror is overfilled by the laser, so its outline sets each beam, which is taken
-        as uniform. While it is on, the fields are its scan: ``angle_count`` angles out to
-        ``max_scan_angle_deg`` on each side, each at every wavelength. Switching it on takes
-        these and the minor diameter from the fields unless they are given, and replaces the
-        fields; switching it off leaves them as ordinary beams. The MTF and ZMX export
-        ignore the mirror.
+        The mirror is overfilled by the laser, so its outline sets each beam; switching it on
+        makes the beam profile Gaussian (see ``set_beam_profile``). While it is on, the
+        fields are its scan: ``angle_count`` angles out to ``max_scan_angle_deg`` on each
+        side, each at every wavelength. Switching it on takes these and the minor diameter
+        from the fields unless they are given, and replaces the fields; switching it off
+        leaves them as ordinary beams. The MTF and ZMX export ignore the mirror.
 
         Parameters
         ----------

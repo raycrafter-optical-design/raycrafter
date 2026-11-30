@@ -83,7 +83,7 @@ def _plot_tool(get_plot_png: Callable[[str], bytes]) -> Callable:
 
         kind is one of: ray_diagram, spot_diagram, detector, through_focus, mtf, ray_fan,
         field_curvature, grid_distortion, distortion, footprint, rms_vs_field, back_aperture,
-        pupil_walk, vignetting (against field angle), psf, wavefront_vs_field (Strehl and
+        pupil_walk, pupil_power, vignetting (against field angle), psf, wavefront_vs_field (Strehl and
         wavefront error), colour_spot, colour_mtf and focal_shift (all the design's wavelengths
         together), image_simulation (a chessboard as the design images it), focal_rays,
         teaching (the ray diagram with the teaching overlays), transmission and dispersion

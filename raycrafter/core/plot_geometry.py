@@ -12,6 +12,7 @@ import numpy as np
 from raycrafter import palette
 from raycrafter.core.analysis import FNumberResult, RayPaths, SpotResult, airy_radius
 from raycrafter.core.back_aperture import has_no_size
+from raycrafter.core.beam_profile import GAUSSIAN_EDGE_SD, is_gaussian
 from raycrafter.core.collimation import CollimationResult
 from raycrafter.core.distortion import DistortionResult
 from raycrafter.core.field_sweep import BackApertureResult, FootprintResult
@@ -32,6 +33,7 @@ from raycrafter.core.state import (
     PlacedAperture,
     PlacedLens,
 )
+from raycrafter.core.stop import filled_stop
 from raycrafter.core.vignetting import VignettingResult
 from raycrafter.core.wavefront import PsfResult
 
@@ -354,6 +356,57 @@ def back_aperture_text(result: BackApertureResult, with_name: bool = True) -> st
         return f"{name}the beam is lost within {angles}"
     walk = round(result.max_walk_mm, 3) + 0.0
     return f"{name}beam centre moves up to {walk:g} mm over {angles}"
+
+
+def power_curves(result: BackApertureResult) -> list[tuple[str, np.ndarray, str, bool]]:
+    """The curves of the power plot, against ``power_angles_deg``: (name, values in percent,
+    colour, dashed). With the share of the laser off the scan mirror known, that and how much
+    of the laser is in the back aperture; without it, the share of the beam's light there."""
+    curves = []
+    from_mirror = result.mirror_share
+    if from_mirror.size:
+        curves.append(("off the mirror", 100.0 * from_mirror, palette.MIRROR, True))
+    if result.scan_footprints:
+        there = "reaching" if result.radius_mm is None else "inside"
+        inside = result.share_inside * (from_mirror if from_mirror.size else 1.0)
+        name = f"{there} the back aperture"
+        curves.append((name, 100.0 * inside, palette.BACK_APERTURE, False))
+    return curves
+
+
+def power_angles_deg(result: BackApertureResult) -> np.ndarray:
+    """The scan angles of ``power_curves``."""
+    return result.angles_deg if result.scan_footprints else result.mirror_angles_deg
+
+
+def power_axis_label(result: BackApertureResult) -> str:
+    """What the percentages of ``power_curves`` are shares of."""
+    return "% of the laser's power" if result.mirror_share.size else "% of the beam's light"
+
+
+def power_text(result: BackApertureResult) -> str:
+    """The power plot's numbers in a line, from end to end of the scan, e.g. "off the mirror:
+    88% to 84%", or why there are none."""
+    curves = power_curves(result)
+    if not curves:
+        return result.unavailable_reason
+    angles = power_angles_deg(result)
+    parts = [
+        f"{name}: {values[0]:.1f}% at {angles[0]:+.4g} deg, "
+        f"{values[angles.size // 2]:.1f}% at 0, {values[-1]:.1f}% at {angles[-1]:+.4g} deg"
+        for name, values, _colour, _dashed in curves
+    ]
+    return "; ".join(parts)
+
+
+def beam_profile_text(state: OpticalState) -> str:
+    """The beam profile in words, "" for uniform light, which needs no saying."""
+    if not is_gaussian(state):
+        return ""
+    edge = "the mirror at rest" if state.scan_mirror.enabled else "the beam's edge"
+    if filled_stop(state) is not None:
+        edge = "the stop"
+    return f"Gaussian, {edge} at {GAUSSIAN_EDGE_SD:g} SD"
 
 
 def back_aperture_view_half_width_mm(result: BackApertureResult) -> float:

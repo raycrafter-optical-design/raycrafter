@@ -270,7 +270,7 @@ class AnalysisMethods:
             ``"mtf"``, ``"ray_fan"``, ``"field_curvature"``, ``"grid_distortion"``,
             ``"distortion"``, ``"footprint"``, ``"rms_vs_field"``, ``"vignetting"``,
             ``"psf"``, ``"wavefront_vs_field"``, ``"back_aperture"``,
-            ``"pupil_walk"``, ``"focal_rays"``, ``"teaching"``, ``"transmission"``,
+            ``"pupil_walk"``, ``"pupil_power"``, ``"focal_rays"``, ``"teaching"``, ``"transmission"``,
             ``"dispersion"``, ``"colour_spot"``, ``"colour_mtf"``, ``"focal_shift"``,
             ``"image_simulation"`` (``PLOT_KINDS``).
         field_index : int, optional

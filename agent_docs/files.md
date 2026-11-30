@@ -93,3 +93,7 @@ W: one bump per issue (Rob).
 D: designs gain a `scan_mirror` key (enabled, sizes, scan; an enabled one must match the
 flds); older files open without one.
 W: one bump per issue (Rob).
+
+### 261130 Project format 11: the beam profile (#133)
+D: designs gain a `beam_profile` key; older files open uniform.
+W: one bump per issue (Rob).

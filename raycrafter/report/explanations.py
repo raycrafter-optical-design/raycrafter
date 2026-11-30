@@ -235,6 +235,18 @@ EXPLANATIONS = {
             "plane (or about the aperture stop while the fields fill it).",
         ],
     ),
+    "pupil_power": (
+        "Power against scan angle",
+        [
+            "How much light there is as the selected field is swung up and down. With a "
+            "<b>scan mirror</b> and a Gaussian beam, the dashed line is the share of the whole "
+            "laser that comes off the mirror: the laser stands still while the mirror turns, "
+            "so more of it is caught at one end of the scan than at the other.",
+            "The solid line is the share inside the back aperture (all that reaches it, if it "
+            "has no size set), of the laser's power with a mirror, else of the beam's light. "
+            "Losses in the glass and its coatings are not counted here.",
+        ],
+    ),
     "beam_crossing": (
         "Where the beams cross",
         [

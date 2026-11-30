@@ -110,6 +110,11 @@ Spot, SV and detector: every fld. Through-focus, MTF, ray fan, field curvature, 
 autofocus: the selected fld (`OS.selected_field`). Footprint and RMS against angle: the
 selected fld is swept; the footprint shows every fld too.
 
+## Beam profile (#133)
+Every ray average or share takes `c.beam_profile.ray_weights` (optics.md); `c.field_sweep`'s
+back aperture result also carries `mirror_share` (power off the scan mirror against angle),
+drawn with `plot_geometry.power_curves`.
+
 ## How to add an analysis
 1. Result dataclass + `compute_x(state)` in `c.analysis` (or a new `c.<name>` if large, like
    `c.distortion`). Reuse `trace_fast` rays where possible; avoid extra traces.

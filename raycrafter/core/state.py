@@ -201,6 +201,13 @@ class PlacedAperture:
 AnyElement = PlacedLens | PlacedAperture
 
 
+class BeamProfile(StrEnum):
+    """How bright a beam is across itself (see ``raycrafter.core.beam_profile``)."""
+
+    UNIFORM = "uniform"
+    GAUSSIAN = "gaussian"
+
+
 class ColourRule(StrEnum):
     """How the fields are coloured (see ``raycrafter.core.field_colours``)."""
 
@@ -494,6 +501,8 @@ class OpticalState:
     scan_mirror : ScanMirror
         The scan mirror on the source plane. While it is enabled it makes the fields, which
         are then beams that do not fill the stop.
+    beam_profile : BeamProfile
+        Whether the beams are uniform or Gaussian (see ``raycrafter.core.beam_profile``).
     """
 
     elements: list[AnyElement] = field(default_factory=list)
@@ -511,6 +520,7 @@ class OpticalState:
     detector: Detector | None = None
     fields_fill_stop: bool = False
     scan_mirror: ScanMirror = field(default_factory=ScanMirror)
+    beam_profile: BeamProfile = BeamProfile.UNIFORM
 
     @property
     def selected_field(self) -> AnyField:
@@ -637,6 +647,7 @@ def state_from_dict(data: dict) -> OpticalState:
             **data,
             "detector": detector,
             "scan_mirror": ScanMirror(**data["scan_mirror"]),
+            "beam_profile": BeamProfile(data["beam_profile"]),
             "elements": elements,
             "fields": fields,
             "assembly_names": assembly_names,

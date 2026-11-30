@@ -30,6 +30,7 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
 from raycrafter.core.apertures import make_aperture
+from raycrafter.core.beam_profile import set_beam_profile
 from raycrafter.core.detector import set_detector
 from raycrafter.core.field_colours import available_rules
 from raycrafter.core.fields import check_rays_per_field
@@ -43,6 +44,7 @@ from raycrafter.core.state import (
     AnyElement,
     AnyField,
     BeamField,
+    BeamProfile,
     ColourRule,
     Detector,
     ImportedSource,
@@ -60,8 +62,8 @@ FORMAT_NAME = "raycrafter-project"
 # 4: colour_rule; a field's own colour is used only under the "custom" rule (#86).
 # 5: "lenses" renamed to "elements", which may be apertures (#71). 6: detector (#91).
 # 7: an element may be the stop, and fields_fill_stop (#83). 8: back aperture (#44).
-# 9: named designs (#81). 10: scan mirror (#79).
-FORMAT_VERSION = 10
+# 9: named designs (#81). 10: scan mirror (#79). 11: beam profile (#133).
+FORMAT_VERSION = 11
 # Elements that touch may be listed out of order by this much, from rounding.
 Z_ORDER_TOLERANCE_MM = 1e-9
 
@@ -81,6 +83,7 @@ DESIGN_KEYS = [
     "detector",
     "fields_fill_stop",
     "scan_mirror",
+    "beam_profile",
 ]
 TOP_LEVEL_KEYS = [
     "format",
@@ -246,6 +249,7 @@ def _design_to_dict(state: OpticalState) -> dict:
         "detector": _detector_to_dict(state.detector),
         "fields_fill_stop": state.fields_fill_stop,
         "scan_mirror": {key: getattr(state.scan_mirror, key) for key in MIRROR_KEYS},
+        "beam_profile": str(state.beam_profile),
     }
 
 
@@ -501,6 +505,11 @@ def _design_from_dict(data: dict, prefix: str) -> OpticalState:
     state.detector = _detector_from_dict(data["detector"], f"{prefix}detector")
     state.fields_fill_stop = _boolean(data["fields_fill_stop"], f"{prefix}fields_fill_stop")
     _read_scan_mirror(state, data["scan_mirror"], f"{prefix}scan_mirror")
+    profile = _text(data["beam_profile"], f"{prefix}beam_profile")
+    try:
+        set_beam_profile(state, profile)
+    except ValueError as error:
+        raise ProjectFileError(f"{prefix}beam_profile: {error}.") from error
     _check_stop(state.elements, prefix)
     _check_back_aperture(state.elements, prefix)
     problem = source_plane_problem(state)
@@ -709,6 +718,13 @@ def _upgrade_from_version_9(data: dict) -> dict:
     return data
 
 
+def _upgrade_from_version_10(data: dict) -> dict:
+    """Version 10 had no beam profile: every beam was uniform."""
+    for design in _designs_in(data):
+        design.setdefault("beam_profile", str(BeamProfile.UNIFORM))
+    return data
+
+
 # Format version -> function that turns a file of that version into the next version's layout.
 _UPGRADES: dict[int, Callable[[dict], dict]] = {
     1: _upgrade_from_version_1,
@@ -720,6 +736,7 @@ _UPGRADES: dict[int, Callable[[dict], dict]] = {
     7: _upgrade_from_version_7,
     8: _upgrade_from_version_8,
     9: _upgrade_from_version_9,
+    10: _upgrade_from_version_10,
 }
 
 

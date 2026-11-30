@@ -6,7 +6,7 @@ from PyQt6.QtCore import QPointF, Qt
 from PyQt6.QtTest import QTest
 
 from raycrafter.core.field_colours import field_colours
-from raycrafter.core.state import ColourRule
+from raycrafter.core.state import BeamProfile, ColourRule
 from raycrafter.gui.main_window import MainWindow
 from raycrafter.gui.tool_palette import Tool
 from raycrafter.report import build_report_html
@@ -338,6 +338,8 @@ def test_the_scan_mirror_turns_the_panel_into_a_scan_and_moves_nothing(applicati
     assert places(editor) == before
     for widget in (editor.colour_rule_box, editor.rays_box, count_box):  # none is squeezed
         assert widget.height() >= widget.sizeHint().height()
+    for box in (editor.light_kind_box, editor.profile_box):  # nor is a drop-down's text cut
+        assert box.width() >= box.sizeHint().width()
     assert shown(editor.mirror_sliders["minor_diameter_mm"]) and shown(count_box)
     assert shown(editor.mirror_sliders["max_scan_angle_deg"])
     assert not shown(editor.value_sliders["diameter_mm"])
@@ -371,4 +373,46 @@ def test_the_scan_mirror_turns_the_panel_into_a_scan_and_moves_nothing(applicati
     editor.light_kind_box.setCurrentIndex(1)  # object points: no mirror to be had
     window.recompute_and_redraw()
     assert not editor.mirror_box.isEnabled()
+    window.close()
+
+
+# ------------------------------------------------------------------ the beam profile (#133)
+
+
+def test_the_beam_profile_is_chosen_beside_the_light(application):
+    window, editor = editor_of_a_new_window(application)
+    box = editor.profile_box
+    assert box.isVisibleTo(editor) and box.currentData() == BeamProfile.UNIFORM
+    window.recompute_and_redraw()
+    uniform_rms = window.model.trace_fast().spot.rms_radius
+
+    box.setCurrentIndex(box.findData(BeamProfile.GAUSSIAN))
+    window.recompute_and_redraw()
+    window.update_slow_plots()
+    assert window.model.state.beam_profile == BeamProfile.GAUSSIAN
+    assert window.model.trace_fast().spot.rms_radius != pytest.approx(uniform_rms, rel=1e-3)
+    assert window.mtf_panel.getPlotItem().titleLabel.text.endswith("(uniform light)")
+    assert "Beam profile" in build_report_html(window.model)
+
+    window.undo()
+    assert box.currentData() == BeamProfile.UNIFORM
+
+    editor.mirror_box.setChecked(True)  # a mirror makes the beams Gaussian
+    window.recompute_and_redraw()
+    assert box.currentData() == BeamProfile.GAUSSIAN
+    window.tools.escape()  # the plots come back in place of the field editor
+    panel = window.back_aperture_panel
+    window.field_tabs.setCurrentWidget(panel)
+    panel.power_button.click()
+    window.update_slow_plots()
+    assert panel.stack.currentWidget() is panel.power_plot
+    # No back aperture is marked, and the power off the mirror needs none.
+    assert [curve.name() for curve in panel.power_plot.getPlotItem().listDataItems()] == [
+        "off the mirror"
+    ]
+
+    window.tool_palette.tool_actions[Tool.ADD_FIELD].trigger()
+    editor.light_kind_box.setCurrentIndex(editor.light_kind_box.findData(True))
+    window.recompute_and_redraw()
+    assert not box.isVisibleTo(editor)  # object points are uniform
     window.close()

@@ -46,6 +46,7 @@ from dataclasses import dataclass, field, replace
 import numpy as np
 
 from raycrafter.core.analysis import transmitted
+from raycrafter.core.beam_profile import diffraction_note
 from raycrafter.core.collimation import COLLIMATED_DIVERGENCE_URAD, rms_divergence_urad
 from raycrafter.core.field_sweep import checked_max_angle, why_no_sweep
 from raycrafter.core.fields import swung_to_angle
@@ -456,6 +457,9 @@ def compute_psf(state: OpticalState) -> PsfResult:
     x_mm, y_mm = peak_mm[0] + offsets, peak_mm[1] + offsets
     result.x_um, result.y_um = x_mm * 1000.0, y_mm * 1000.0
     result.intensity = wave.intensity(x_mm, y_mm)
+    note = diffraction_note(state)
+    if note:
+        result.notes.append(note)
     return result
 
 
@@ -568,6 +572,9 @@ def compute_wavefront_vs_field(
             "No Strehl ratio where the aberrations are too large for the calculation (far "
             "below the diffraction limit)"
         )
+    note = diffraction_note(state)
+    if note:
+        result.notes.append(note)
     return result
 
 

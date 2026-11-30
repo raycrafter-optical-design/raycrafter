@@ -31,6 +31,7 @@ from scipy.interpolate import LinearNDInterpolator
 from scipy.spatial import QhullError
 
 from raycrafter.core.analysis import SPOT_RINGS, SpotResult, airy_radius, spot_from_rays
+from raycrafter.core.beam_profile import diffraction_note, ray_weights, weighted_mean
 from raycrafter.core.focal_rays import real_focus_mm
 from raycrafter.core.glass_path import formula_range_notes
 from raycrafter.core.optic_builder import build_optic
@@ -141,15 +142,16 @@ def compute_polychromatic_spot(
         )
     all_x = np.concatenate([spot.position_x for spot in lit])
     all_y = np.concatenate([spot.position_y for spot in lit])
-    centre = np.array([all_x.mean(), all_y.mean()])
+    all_weight = np.concatenate([spot.weight for spot in lit])
+    centre = np.array([weighted_mean(all_x, all_weight), weighted_mean(all_y, all_weight)])
 
     result = PolychromaticSpotResult(field_index, notes=_colour_notes(state, wavelengths))
     for wavelength, spot in zip(wavelengths, spots):
         centroid = (float("nan"), float("nan"))
         if spot.has_light:
             centroid = (
-                float(spot.position_x.mean() - centre[0]) * 1000.0,
-                float(spot.position_y.mean() - centre[1]) * 1000.0,
+                float(weighted_mean(spot.position_x, spot.weight) - centre[0]) * 1000.0,
+                float(weighted_mean(spot.position_y, spot.weight) - centre[1]) * 1000.0,
             )
         else:
             result.notes.append(f"No light reaches the image plane at {wavelength:g} nm")
@@ -162,9 +164,9 @@ def compute_polychromatic_spot(
                 centroid,
             )
         )
-    # Every ray carries the same power: a wavelength that loses rays counts for less.
+    # Every wavelength carries the same power: one that loses light counts for less.
     squared = (all_x - centre[0]) ** 2 + (all_y - centre[1]) ** 2
-    result.rms_radius_um = float(np.sqrt(squared.mean())) * 1000.0
+    result.rms_radius_um = float(np.sqrt(weighted_mean(squared, all_weight))) * 1000.0
     centroids = np.array([each.centroid_um for each in result.wavelengths])
     centroids = centroids[np.isfinite(centroids).all(axis=1)]
     apart = np.linalg.norm(centroids[:, None, :] - centroids[None, :, :], axis=2)
@@ -262,6 +264,8 @@ def compute_polychromatic_mtf(
         return PolychromaticMtfResult(field_index, unavailable_reason="Too little light")
 
     notes = _colour_notes(state, wavelengths)
+    if diffraction_note(state):
+        notes.append(diffraction_note(state))
     notes += [
         f"No light at {wave.wavelength_nm:g} nm: left out"
         for wave in traced
@@ -354,6 +358,11 @@ def _trace_spots(
     lights = _at_wavelengths(state, field_index, wavelengths)
     rays = trace_rays(optic, join_rays(launch_fields(state, lights, optic, pupil_x, pupil_y)))
     return [
-        spot_from_rays(rays, wavelength * 1e-3, slice(n * pupil_x.size, (n + 1) * pupil_x.size))
+        spot_from_rays(
+            rays,
+            wavelength * 1e-3,
+            slice(n * pupil_x.size, (n + 1) * pupil_x.size),
+            brightness=ray_weights(state, lights[n], pupil_x, pupil_y),
+        )
         for n, wavelength in enumerate(wavelengths)
     ]

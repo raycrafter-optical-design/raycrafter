@@ -56,6 +56,7 @@ from raycrafter.core import (
     availability,
     back_aperture,
     beam_crossing,
+    beam_profile,
     collimation,
     detector,
     dispersion,
@@ -495,6 +496,10 @@ class OpticalModel:
     def stop_clipped_by(self) -> int | None:
         """What cuts the on-axis light before the stop (``analysis.stop_clipped_by``)."""
         return analysis.stop_clipped_by(self.state)
+
+    def set_beam_profile(self, profile: str) -> None:
+        """Make the beams uniform or Gaussian (see ``beam_profile.set_beam_profile``)."""
+        beam_profile.set_beam_profile(self.state, profile)
 
     def set_scan_mirror(self, enabled: bool | None = None, **settings: Any) -> None:
         """Set the scan mirror on the source plane (see ``scan_mirror.set_scan_mirror``)."""

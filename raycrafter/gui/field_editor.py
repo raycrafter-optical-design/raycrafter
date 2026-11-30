@@ -8,7 +8,8 @@ point of a finite object on the source plane (``ObjectPoint``). Every field of a
 of one kind, chosen by the "Light" switch at the top; switching converts them all
 (``OpticalModel.set_finite_object``).
 
-Below the switch are the values of the current field, each a slider for the common values
+Beside it, for beams, is the beam profile (``raycrafter.core.beam_profile``). Below the
+switch are the values of the current field, each a slider for the common values
 and a box for any value (see ``VALUE_CONTROLS``). The bottom half has the list of fields,
 each with a swatch of its colour ("+" adds a copy of the selected field and "-" removes
 the selected ones; one always remains), and beside it the settings of the colours and the
@@ -67,6 +68,7 @@ from raycrafter.core.state import (
     MAX_RAYS_PER_FIELD,
     MIN_RAYS_PER_FIELD,
     AnyField,
+    BeamProfile,
     ColourRule,
     ObjectPoint,
 )
@@ -80,7 +82,8 @@ SWATCH_SIZE_PX = 12  # the colour square beside each field in the list
 LIST_WIDTH_PX = 143
 VALUE_BOX_WIDTH_PX = 82
 RAYS_BOX_WIDTH_PX = 70
-LIGHT_BOX_WIDTH_PX = 210
+LIGHT_BOX_WIDTH_PX = 215
+PROFILE_BOX_WIDTH_PX = 105
 WHEEL_BUTTON_SIZE_PX = 26
 STRIP_BUTTON_SIZE_PX = (18, 15)  # the small square "+" and "-" under the list
 
@@ -203,6 +206,9 @@ MIRROR_BOXES = [
     ),
 ]
 
+# The beam profile's drop-down beside it: (text, profile) per item.
+PROFILES = [("Uniform", BeamProfile.UNIFORM), ("Gaussian", BeamProfile.GAUSSIAN)]
+
 # The "Light" switch: (text, True for a finite object) per item.
 LIGHT_KINDS = [("Beams (object at infinity)", False), ("Object points (finite object)", True)]
 
@@ -305,7 +311,25 @@ class FieldEditor(QWidget):
         self.form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
         self.form.setLabelAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
         self.form.setVerticalSpacing(4)
-        self.form.addRow("Light", self.light_kind_box)
+        self.profile_box = CurrentFirstComboBox()
+        for text, profile in PROFILES:
+            self.profile_box.addItem(text, profile)
+        self.profile_box.setFixedWidth(PROFILE_BOX_WIDTH_PX)
+        self.profile_box.setToolTip(
+            "The beam profile. Gaussian: cut off at 2 standard deviations (the beam's width,\n"
+            "the stop it fills, or a scan mirror at rest). The MTF, PSF and Strehl ratio do\n"
+            "not use it yet."
+        )
+        self.profile_box.currentIndexChanged.connect(self.on_profile_changed)
+        # One row across both columns of the form: beside the long labels of the other rows,
+        # the two drop-downs would have no room for their text.
+        light_row = QHBoxLayout()
+        light_row.addWidget(QLabel("Light"))
+        light_row.addSpacing(10)
+        light_row.addWidget(self.light_kind_box)
+        light_row.addWidget(self.profile_box)
+        light_row.addStretch(1)
+        self.form.addRow(light_row)
         self.value_sliders: dict[str, ScaledSlider] = {}
         self.mirror_sliders: dict[str, ScaledSlider] = {}
         for control in VALUE_CONTROLS:
@@ -496,6 +520,7 @@ class FieldEditor(QWidget):
             slider = self.value_sliders[control.attribute]
             self._show_value(slider, control, getattr(light, control.attribute))
         self.show_colours()
+        self.show_profile()
         self.show_mirror()
 
     @staticmethod
@@ -531,6 +556,21 @@ class FieldEditor(QWidget):
         """True while the mouse holds one of the sliders or the hue strip."""
         sliders = [*self.value_sliders.values(), *self.mirror_sliders.values()]
         return self.hue_strip.is_dragging() or any(slider.is_dragging() for slider in sliders)
+
+    # ------------------------------------------------------------------ the beam profile
+
+    def show_profile(self) -> None:
+        """Show the beam profile; object points, which are uniform, have none to choose."""
+        state = self.model.state
+        self.profile_box.blockSignals(True)
+        self.profile_box.setCurrentIndex(self.profile_box.findData(state.beam_profile))
+        self.profile_box.blockSignals(False)
+        self.profile_box.setVisible(not state.has_finite_object)
+
+    def on_profile_changed(self, _index: int) -> None:
+        """Another beam profile was chosen."""
+        self.model.set_beam_profile(self.profile_box.currentData())
+        self.fields_changed.emit(None)
 
     # ------------------------------------------------------------------ the scan mirror
 
@@ -610,6 +650,7 @@ class FieldEditor(QWidget):
         ``values`` is None when the stop sets nothing for the selected field (the setting is
         off, there is no stop, or the field cannot fill it). Cheap enough for every redraw.
         """
+        self.show_profile()
         state = self.model.state
         has_stop = stop_index(state) is not None
         mirrored = state.scan_mirror.enabled

@@ -21,6 +21,7 @@ from PyQt6.QtWidgets import (
 )
 
 from raycrafter import palette
+from raycrafter.core.beam_profile import title_suffix
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.plot_geometry import circle_outline, colour_spot_text, focal_shift_text
 from raycrafter.core.polychromatic import (
@@ -123,7 +124,7 @@ class ColourPanel(QWidget):
         plot = self.mtf_plot.getPlotItem()
         plot.clear()
         self.mtf_legend.clear()
-        title = result.unavailable_reason or "MTF at all wavelengths"
+        title = result.unavailable_reason or "MTF at all wavelengths" + title_suffix(result.notes)
         _title(plot, title, result.notes)
         if result.unavailable_reason:
             return
