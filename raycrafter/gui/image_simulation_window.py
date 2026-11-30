@@ -132,6 +132,9 @@ class ImageSimulationWindow(QDialog):
         self.render_button = QPushButton("Render")
         self.render_button.setDefault(True)
         self.render_button.clicked.connect(self._render_or_stop)
+        self.stop_delay = QTimer(self)  # before "Stop" works (see _show_running)
+        self.stop_delay.setSingleShot(True)
+        self.stop_delay.timeout.connect(lambda: self.render_button.setEnabled(True))
         self.progress_bar = QProgressBar()
         self.progress_bar.setRange(0, 100)
         self.render_button.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
@@ -317,9 +320,9 @@ class ImageSimulationWindow(QDialog):
         # not arrive as "Stop", so the button waits a double click's time before it works.
         self.render_button.setEnabled(not running)
         if running:
-            QTimer.singleShot(
-                QApplication.doubleClickInterval(), lambda: self.render_button.setEnabled(True)
-            )
+            self.stop_delay.start(QApplication.doubleClickInterval())
+        else:
+            self.stop_delay.stop()
         self.progress_bar.setVisible(running)
 
     def done(self, result: int) -> None:

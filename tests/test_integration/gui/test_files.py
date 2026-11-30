@@ -413,11 +413,18 @@ def test_the_render_button_stops_a_rendering_under_way(
     simulation_window = window.image_window
     monkeypatch.setattr(image_simulation, "render_image", until_asked_to_stop)
 
-    simulation_window.render_button.click()
-    QTest.qWait(QApplication.doubleClickInterval() + 100)
-    assert simulation_window.is_rendering
-    simulation_window.render_button.click()
+    try:
+        simulation_window.render_button.click()
+        assert simulation_window.is_rendering
+        # "Stop" works once a double click's time has passed; a slow machine may take longer.
+        deadline = time.monotonic() + 10.0
+        while not simulation_window.render_button.isEnabled() and time.monotonic() < deadline:
+            QTest.qWait(50)
+        assert simulation_window.render_button.isEnabled(), simulation_window.stop_delay.isActive()
+        simulation_window.render_button.click()
 
-    assert not simulation_window.is_rendering
-    assert simulation_window.render_button.text() == "Render"
-    window.close()
+        assert not simulation_window.is_rendering
+        assert simulation_window.render_button.text() == "Render"
+    finally:
+        simulation_window.stop()  # a thread left running would abort the whole test run
+        window.close()
