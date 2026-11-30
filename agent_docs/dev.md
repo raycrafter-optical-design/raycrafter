@@ -34,6 +34,19 @@ Pinned `optiland>=0.6.3,<0.7`. Every workaround in one marked place + an entry i
 Checks needing a Zemax licence are GitHub issues labelled "Test in Zemax"; results can become
 reference tests.
 
+## The evaluation repository
+`raycrafter-optical-design/evaluation` (beside this repo) holds the evidence against Zemax. One
+owner for each thing:
+- RaCr owns its calculations; evaluation calls `raycrafter` (pinned to a commit recorded in each
+  result) and never reimplements them.
+- Evaluation owns Zemax files, reference output, tolerances, verdicts and pages.
+- Optiland problems are described there (its list of issues found); `optiland_fix.md` lists only
+  what RaCr works around.
+- Zemax file preparation (tilts, pickups, configurations, unfolding) is done there until RaCr
+  needs it, then moves here.
+After a change to numbers it compares (spots, footprints, wavefront, Strehl), re-pin and re-run
+it there (its README).
+
 ## Log
 ### 261123 Tooling for the first package
 D: start from the NIU python-cookiecutter. pre-commit: ruff (format 100, lint 120), lenient mypy,
@@ -80,3 +93,10 @@ D: docs point to code by module, class or function name only. The README has a c
 adding something to a design.
 W: Rob's choice: names can be grepped, counts went stale. Features that add to the OS cross
 nearly every topic, and their touch points had to be searched for each time.
+
+### 261129 Evaluation against Zemax: one owner for each thing (evaluation#3)
+D: as in "The evaluation repository" above. SMOD4.5 shows RaCr beside OL, with the file unfolded
+and its ideal objective widened (stated on the page). Rob agreed.
+W: no second copy to drift: its pages showed OL's wavefront wrong off axis after RaCr had
+corrected it, and #1248 was described in both repos. Widening lenses on import stays rejected
+(files.md 261124, #20): the comparison states the one change it needs.
