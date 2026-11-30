@@ -15,7 +15,8 @@ came from is shown, with " (edited)" once the bench has changed since. Beside it
 Option (Alt) with the left or right arrow key chooses the previous or next design (the
 shortcuts are made by the main window). Choosing a design while the bench has changes asks
 whether to keep them first. Choosing is an undo step, so discarded changes can still be
-brought back. "Lock focus" is switched off if it would move the chosen design's image plane.
+brought back. "Lock focus" is switched off if it would move the chosen design's image plane, and comes back
+at the next design it would not move.
 """
 
 from __future__ import annotations
@@ -290,11 +291,11 @@ class DesignBar(QWidget):
             if answer == UPDATE and current is not None:
                 model.update_named_design(current)
         model.choose_named_design(name)
-        unlocked = self.window.release_lock_focus_if_it_moves_the_image()
+        lock_change = self.window.suit_lock_focus_to_chosen_design()
         self.window.show_new_design()  # redraws, and makes the choice an undo step
         self._changed()
-        if unlocked:
-            self._say("Lock focus is off, so that the design shows as it was kept")
+        if lock_change:
+            self._say(f"Design: {name} ({lock_change})")
 
     def choose_neighbour(self, step: int) -> None:
         """Choose the design ``step`` places after the current one (before, if negative),
@@ -308,10 +309,10 @@ class DesignBar(QWidget):
             target = names[0]
         else:
             target = names[(names.index(current) + step) % len(names)]
-        locked = self.window.lock_focus_button.isChecked()
+        self.window.statusBar().clearMessage()
         self.choose(target)
-        unlocked = locked and not self.window.lock_focus_button.isChecked()
-        self._say(f"Design: {target}" + (" (Lock focus switched off)" if unlocked else ""))
+        if not self.window.statusBar().currentMessage():  # it may already say more
+            self._say(f"Design: {target}")
 
     def compare(self) -> None:
         """Build a page of every design side by side, then open it in the web browser.

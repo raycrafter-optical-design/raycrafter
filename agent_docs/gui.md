@@ -59,8 +59,8 @@ report_3d, window, apertures, detector, drop_downs, stop, key_planes, sweeps, fo
   `WavefrontVsFieldPanel` (bottom-right "Strehl/field" tab) (#47, #49).
 - `design_bar`: `DesignBar` in the context bar: named designs' drop-down, +, Update, ⋯, Compare;
   Option/Alt+arrows step through the designs (`choose_neighbour`; shortcuts in MW). Choosing
-  one switches "Lock focus" off if it would move its image plane
-  (`MW.release_lock_focus_if_it_moves_the_image`). The Compare page is built in a separate
+  one switches "Lock focus" off if it would move its image plane, and back on at the next it
+  would not (`MW.suit_lock_focus_to_chosen_design`). The Compare page is built in a separate
   `ReportProcess` from a thread and served by `r.page_server`; the button stays pressed and
   says Building…/Opening… until the browser shows the page. The context bar's page stack is as
   wide as its current page (`ContextBar._fit_to_current_page`), leaving room for the bar.
@@ -256,3 +256,9 @@ menu yet. N: details open, e.g. bar height (52 px, Rob's notes ask for the palet
 D: only then; the design shows as it was kept, with a message. Rob's choice.
 W: refocusing hid a deliberately defocused design and Update would have overwritten its image
 plane. Keeping the lock on and ignoring the image plane when comparing designs rejected.
+
+### 261130 Lock focus comes back after a named design switched it off (#81)
+D: at the next chosen design whose image plane it would not move, unless the button was used in
+between. Rob's choice.
+X: adds to 261130 "Choosing a named design switches Lock focus off if it would move the image".
+W: leaving it off meant turning it on by hand each time; the status message was easy to miss.

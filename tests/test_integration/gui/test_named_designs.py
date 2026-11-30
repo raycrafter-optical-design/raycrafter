@@ -175,3 +175,44 @@ def test_choosing_a_design_that_lock_focus_would_change_switches_it_off(window):
     assert not window.lock_focus_button.isChecked()
     assert model.state.image_z == focused_z + 30.0
     assert model.current_design() == "Defocused" and not model.design_is_edited()
+
+
+def focused_and_defocused(window) -> None:
+    """Two kept designs, with "Focused" chosen and "Lock focus" on."""
+    model = window.model
+    model.autofocus()
+    model.add_named_design("Focused")
+    model.state.image_z += 30.0
+    model.add_named_design("Defocused")
+    window.design_bar.choose("Focused")
+    window.lock_focus_button.setChecked(True)
+    window.recompute_and_redraw()
+
+
+def choose(window, name: str) -> None:
+    window.design_bar.choose(name)
+    window.recompute_and_redraw()
+
+
+def test_lock_focus_comes_back_at_a_design_it_would_not_move(window):
+    focused_and_defocused(window)
+
+    for _round in range(2):
+        choose(window, "Defocused")
+        assert not window.lock_focus_button.isChecked()
+        choose(window, "Focused")
+        assert window.lock_focus_button.isChecked()
+        assert "back on" in window.statusBar().currentMessage()
+        assert not window.model.design_is_edited()
+
+
+def test_lock_focus_stays_off_once_the_user_has_used_the_button(window):
+    focused_and_defocused(window)
+    choose(window, "Defocused")
+    window.lock_focus_button.setChecked(True)  # the user turns it on ...
+    window.lock_focus_button.setChecked(False)  # ... and off again
+    window.model.undo()
+
+    choose(window, "Focused")
+
+    assert not window.lock_focus_button.isChecked()

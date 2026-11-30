@@ -148,6 +148,7 @@ class LessonActions(QObject):
         step = lesson.steps[number - 1]
         self._ended_lesson = None
         window.lock_focus_button.setChecked(False)  # a step shows as the lesson gives it
+        window.lock_focus_released = False  # nor is it to come back during the lesson
         window.show_replaced_design(counts_as_saved=True)
         show_plots(window, step.step.plots)
         window.set_teaching_groups(set(step.step.overlays))

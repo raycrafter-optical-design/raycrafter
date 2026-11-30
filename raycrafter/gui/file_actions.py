@@ -427,6 +427,7 @@ class FileActions:
             self.save_without_import_action.setEnabled(self.model.state.imported_from is not None)
 
     def _show_replaced_design(self) -> None:
+        self.window.lock_focus_released = False  # that was for the design before
         self.window.show_replaced_design(counts_as_saved=True)
         self.update_title()
 

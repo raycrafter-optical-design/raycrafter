@@ -184,6 +184,8 @@ class MainWindow(QMainWindow):
         self.undo_merge_key: Hashable | None = None
         self.next_redraw_is_undo_step = True
         self.next_redraw_counts_as_saved = False  # see show_replaced_design
+        # "Lock focus" was switched off for a named design, and is to come back.
+        self.lock_focus_released = False
         self.title_text_hidden = False  # see showEvent
         self.files = FileActions(self)  # the File menu
         self.replacer = LensReplacer(self)  # the lens menu's replace actions
@@ -848,6 +850,7 @@ class MainWindow(QMainWindow):
 
     def on_lock_focus_toggled(self, locked: bool) -> None:
         """Lock focus on: the image plane follows best focus and cannot be dragged."""
+        self.lock_focus_released = False  # the button now says what is wanted
         self.side_view.set_image_line_locked(locked)
         self.request_update()
 
@@ -887,19 +890,33 @@ class MainWindow(QMainWindow):
         if not focus_is_in_view:
             state.image_z = previous_image_z
 
-    def release_lock_focus_if_it_moves_the_image(self) -> bool:
-        """Switch "Lock focus" off if it would move the image plane of the design now on the
-        bench, so that a design just chosen shows as it was kept. True if it was."""
-        if not self.lock_focus_button.isChecked():
-            return False
+    def suit_lock_focus_to_chosen_design(self) -> str:
+        """Keep "Lock focus" from moving the image plane of a named design just put on the
+        bench, so that it shows as it was kept.
+
+        The lock is switched off if it would move that plane, and back on at the next design
+        it would not move, unless the user has used the button in between.
+
+        Returns
+        -------
+        str
+            What was done, in words for the user; "" if nothing.
+        """
         state = self.model.state
+        locked = self.lock_focus_button.isChecked()
+        if not (locked or self.lock_focus_released):
+            return ""
+        if state.elements and state.image_gap_locked:  # the lock cannot apply to this design
+            return ""
         kept_z = state.image_z
         self.refocus_if_focus_in_view()
         moves = abs(state.image_z - kept_z) > IMAGE_Z_TOLERANCE_MM
         state.image_z = kept_z
-        if moves:
-            self.lock_focus_button.setChecked(False)
-        return moves
+        if moves != locked:
+            return ""
+        self.lock_focus_button.setChecked(not moves)
+        self.lock_focus_released = moves  # after the toggle, which forgets it
+        return "Lock focus switched off" if moves else "Lock focus back on"
 
     # ------------------------------------------------------------------ redraw
 
