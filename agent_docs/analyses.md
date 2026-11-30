@@ -225,3 +225,10 @@ D: the equal-power mean over wavelengths of each complex OTF, the pupil's autoco
 `c.wavefront`'s rays resampled on direction cosines, all phases at one image point. Rob agreed.
 W: lateral colour counts. OL's `FFTMTF` rejected: magnitudes only, and wrong for ideal lenses off
 axis. Transforming a computed PSF rejected: cutting it off biases the low frequencies.
+
+### 261129 Image simulation: geometric, from one traced radius (#125)
+D: one radius of a flat scene traced per colour and rotated, light added up picture to image;
+shading from a filled aperture, as relative illumination, plus what blocks the fld's own rays;
+white = C, d, F unless the design is not visible; pupil places do not turn with the radius. Rob agreed.
+W: fast, and enough for a symmetric design. Rejected: shading from the fld's own cone (a fixed NA
+does not dim as cos^4); places turning (rings far from focus) or random per cell (grain).
