@@ -111,6 +111,11 @@ raycrafter/
 - Expect that people may have changed files you recently worked on or are working on now.
   Re-read a file before modifying it; otherwise you risk reverting a human developer's saved
   changes.
+- If you make changes that are unlikely to affect the codebase, you don't need to run the
+  test suite. e.g. you alter a tutorial or change some colours. The full test suite will
+  run when merging into dev. Where possible, you can also run only a sub-set of the tests
+  following changes.
+
 
 ## Releases
 
