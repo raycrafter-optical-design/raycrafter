@@ -54,7 +54,10 @@
 - Compare pictures with `step:1,2/KIND`: two separate pictures each pick their own scale.
 - Do not name a CSS class `grid`: the report's style sheet, which the pages include, has one.
 - Opening or reloading a page must not reload a step already on the bench (the student's
-  edits): "open", not "step".
+  edits): "open", not "step". After "End lesson", "show-app" only raises the window.
+- The student's work must not be lost: the window ends the lesson before File actions that
+  replace the design, asks about a step's bench saved to a file and changed since, and
+  ignores page requests while a dialog is open (`g.lesson_actions`).
 
 ## Log
 ### 261129 Lessons are Markdown and Python in the package, checked by tests (#93)

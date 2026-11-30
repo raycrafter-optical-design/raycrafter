@@ -113,6 +113,12 @@ class FileActions:
 
     # ------------------------------------------------------------------ asking first
 
+    def ready_to_replace(self, action_text: str) -> bool:
+        """Before another design replaces the one on the bench: end any lesson, so that what
+        follows acts on the user's own design, and ask about its unsaved changes."""
+        lesson_left = self.window.lessons.leave_lesson(action_text)
+        return lesson_left and self.confirm_discard_changes(action_text)
+
     def confirm_discard_changes(self, action_text: str) -> bool:
         """If there are unsaved changes, ask whether to save them first.
 
@@ -145,7 +151,7 @@ class FileActions:
 
     def new_design(self) -> None:
         """File > New: an empty bench with one default field."""
-        if not self.confirm_discard_changes("starting a new design"):
+        if not self.ready_to_replace("starting a new design"):
             return
         self.model.new_design()
         self._show_replaced_design()
@@ -153,14 +159,14 @@ class FileActions:
     def new_from_example(self, name: str) -> None:
         """Help > Examples (or File > New from Example) > ``name``: start again from that
         example design."""
-        if not self.confirm_discard_changes("starting a new design"):
+        if not self.ready_to_replace("starting a new design"):
             return
         self.model.new_design_from_example(name)
         self._show_replaced_design()
 
     def open_project(self) -> None:
         """File > Open: replace the design with a saved project."""
-        if not self.confirm_discard_changes("opening another design"):
+        if not self.ready_to_replace("opening another design"):
             return
         file_path, _selected_filter = QFileDialog.getOpenFileName(
             self.window, "Open RayCrafter project", self._start_folder(), PROJECT_FILTER
@@ -173,7 +179,7 @@ class FileActions:
         """File > Open Recent: open a listed project, or import a listed Zemax file again."""
         is_zmx = file_path.suffix.lower() == ".zmx"
         action_text = "importing another design" if is_zmx else "opening another design"
-        if not self.confirm_discard_changes(action_text):
+        if not self.ready_to_replace(action_text):
             return
         if is_zmx:
             self._load_zmx(str(file_path))
@@ -289,7 +295,7 @@ class FileActions:
 
     def import_zmx(self) -> None:
         """File > Import ZMX: replace the design with the system in a Zemax file."""
-        if not self.confirm_discard_changes("importing another design"):
+        if not self.ready_to_replace("importing another design"):
             return
         file_path, _selected_filter = QFileDialog.getOpenFileName(
             self.window, "Import Zemax file", self._start_folder(), ZMX_FILTER

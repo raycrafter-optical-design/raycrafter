@@ -94,7 +94,8 @@ class ImageSimulationWindow(QDialog):
         self.resize(*WINDOW_SIZE_PX)
         self.result: simulation.ImageSimulationResult | None = None  # the one shown
         self._renderer: _Renderer | None = None
-        self._rendered_design: dict | None = None  # of what is shown or being rendered
+        self._rendered_design: dict | None = None
+        self._pending_design: dict | None = None  # of what is shown or being rendered
         self._finite = model.state.has_finite_object  # what the width box's unit suits
         self._build_widgets()
         self._show_width_unit()
@@ -244,7 +245,8 @@ class ImageSimulationWindow(QDialog):
             QMessageBox.warning(self, "Image simulation", str(error))
             return
         QApplication.restoreOverrideCursor()
-        self._rendered_design = state_to_dict(self.model.state)
+        # Taken as the design shown only once its image is.
+        self._pending_design = state_to_dict(self.model.state)
         self.stale_label.hide()
         renderer = _Renderer(plan, self)
         renderer.progressed.connect(self.progress_bar.setValue)
@@ -277,7 +279,9 @@ class ImageSimulationWindow(QDialog):
         if renderer.error is not None:
             QMessageBox.warning(self, "Image simulation", f"Rendering failed: {renderer.error}")
         elif renderer.result is not None:
+            self._rendered_design = self._pending_design
             self.show_result(renderer.result)
+        self.design_changed()  # what is shown may not be the design as it is now
 
     def show_result(self, result: simulation.ImageSimulationResult) -> None:
         """Draw the picture and its image, or say why there is none."""

@@ -62,12 +62,14 @@ def test_leaving_a_lesson_restores_the_users_design(tmp_path):
 
 def test_the_session_knows_which_step_is_on_the_bench():
     model, session = OpticalModel(), LessonSession()
-    assert not session.is_showing(LESSON, 1)
+    assert not session.is_showing(model, LESSON, 1)
     session.show_step(model, LESSON, 1)
-    assert session.is_showing(LESSON, 1)
-    assert not session.is_showing(LESSON, 2) and not session.is_showing("real_lenses", 1)
+    assert session.is_showing(model, LESSON, 1)
+    assert not session.is_showing(model, LESSON, 2) and not session.is_showing(
+        model, "real_lenses", 1
+    )
     session.end(model)
-    assert not session.is_showing(LESSON, 1)
+    assert not session.is_showing(model, LESSON, 1)
 
 
 def test_a_step_that_does_not_exist_is_refused():

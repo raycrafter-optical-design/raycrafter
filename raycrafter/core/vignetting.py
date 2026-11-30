@@ -40,7 +40,6 @@ import numpy as np
 from optiland.optic import Optic
 
 from raycrafter.core.analysis import transmitted
-from raycrafter.core.collimation import compute_collimation
 from raycrafter.core.detector import pupil_points
 from raycrafter.core.field_sweep import checked_max_angle, why_no_sweep
 from raycrafter.core.fields import swung_to_angle
@@ -53,6 +52,7 @@ from raycrafter.core.ray_launch import (
 )
 from raycrafter.core.state import AnyField, BeamField, ObjectPoint, OpticalState
 from raycrafter.core.stop import stop_index, with_stop_filled
+from raycrafter.core.wavefront import output_is_collimated
 
 VIGNETTING_POINTS = 21  # angles from 0 to the largest
 VIGNETTING_RAYS = 600  # spread over the pupil's area, at each angle
@@ -207,8 +207,7 @@ def _find_illumination(state: OpticalState, result: VignettingResult) -> None:
             "for a scene at a finite distance"
         )
         return
-    if compute_collimation(replace(filled, fields=_swept(filled, result.angles_deg[:1]),
-                                   selected_field_index=0)).is_collimated:  # fmt: skip
+    if output_is_collimated(filled, _swept(filled, result.angles_deg[:1])[0]):
         result.illumination_note = (
             "No relative illumination: the output is collimated, so there is no image to light"
         )

@@ -110,13 +110,6 @@ def tilted_focus_height_mm(bench) -> float:
     return bench.summary().chief_ray_image_mm[TILTED][1]
 
 
-def telescope_only(bench):
-    """A copy of the bench without the eye, if it has one."""
-    trial = type(bench)(empty=True)
-    paraxial_telescope(trial)
-    return trial
-
-
 def output_diameter_mm(bench) -> float:
     """The width (mm) of the beam leaving the eyepiece."""
     return bench.collimation(ON_AXIS).output_diameter_mm

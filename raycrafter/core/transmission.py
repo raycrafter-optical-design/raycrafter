@@ -3,7 +3,9 @@
 Along the central ray of a field (``glass_path``):
 
 - **Absorption** in each piece of glass: it passes exp(-4 pi k L / wavelength) of the light,
-  with k the glass's extinction coefficient and L the length of the path in it.
+  with k the glass's extinction coefficient and L the length of the path in it. A little
+  outside the range of the data (ABSORPTION_MARGIN) k is that at the nearer end; further out
+  there is nothing to go on, and the glass is taken to absorb nothing.
 - **Reflection** at each surface, taken at normal incidence:
 
   - between two glasses (cemented) and on an uncoated surface, Fresnel's
@@ -46,6 +48,9 @@ COATED, UNCOATED_SURFACE, CEMENTED = "coated", "uncoated", "cemented"
 # The wavelengths (nm) the transmission is drawn over, and their spacing.
 SPECTRUM_RANGE_NM = (350.0, 1700.0)
 SPECTRUM_STEP_NM = 5.0
+# How far beyond its absorption data, as a share of the end wavelength, a glass's value at
+# that end still stands.
+ABSORPTION_MARGIN = 0.1
 
 
 @dataclass(frozen=True)
@@ -177,9 +182,14 @@ def compute_transmission(
         if data_range is None:
             notes.append(f"No absorption data for {piece.glass}: it is taken to absorb nothing")
         elif not data_range[0] <= path.wavelength_nm <= data_range[1]:
+            used = (
+                "the value at the nearer end is used"
+                if _has_absorption_data(piece.glass, wavelength)[0]
+                else "this is too far out, so it is taken to absorb nothing"
+            )
             notes.append(
                 f"The absorption data for {piece.glass} cover {data_range[0]:.0f} to "
-                f"{data_range[1]:.0f} nm: the value at the nearer end is used"
+                f"{data_range[1]:.0f} nm: {used}"
             )
         pieces.append(
             GlassLoss(
@@ -188,7 +198,7 @@ def compute_transmission(
                 piece.glass,
                 piece.length_mm,
                 passed,
-                data_range is not None,
+                bool(_has_absorption_data(piece.glass, wavelength)[0]),
             )
         )
 
@@ -309,9 +319,23 @@ def _reflection(
     return (UNCOATED_SURFACE if limits[0] is None else COATED), coating, reflectance
 
 
+def _has_absorption_data(material: str, wavelengths_nm: np.ndarray) -> np.ndarray:
+    """Where a glass's absorption data say anything: within their range or a little beyond."""
+    data_range = absorption_range_nm(material)
+    if data_range is None:
+        return np.zeros(wavelengths_nm.shape, dtype=bool)
+    low, high = data_range
+    return (wavelengths_nm >= low * (1.0 - ABSORPTION_MARGIN)) & (
+        wavelengths_nm <= high * (1.0 + ABSORPTION_MARGIN)
+    )
+
+
 def _internal_transmission(piece: GlassPiece, wavelengths_nm: np.ndarray) -> np.ndarray:
     """The share of the light that a piece of glass passes at each wavelength."""
-    if absorption_range_nm(piece.glass) is None:
-        return np.ones_like(wavelengths_nm)
-    k = np.ravel(np.asarray(glass(piece.glass).k(wavelengths_nm * 1e-3), dtype=float))
-    return np.exp(-4.0 * np.pi * k * piece.length_mm / (wavelengths_nm * 1e-6))
+    passed = np.ones_like(wavelengths_nm)
+    known = _has_absorption_data(piece.glass, wavelengths_nm)
+    if known.any():
+        within = wavelengths_nm[known]
+        k = np.ravel(np.asarray(glass(piece.glass).k(within * 1e-3), dtype=float))
+        passed[known] = np.exp(-4.0 * np.pi * k * piece.length_mm / (within * 1e-6))
+    return passed

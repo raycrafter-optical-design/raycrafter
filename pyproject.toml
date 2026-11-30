@@ -13,6 +13,7 @@ dependencies = [
   "numpy",
   "scipy",
   "matplotlib",
+  "pillow",
   "PyQt6>=6.8",  # QStyleHints.setColorScheme, used to force the light scheme
   "pyqtgraph>=0.14",
   "pyopengl>=3.1.7",

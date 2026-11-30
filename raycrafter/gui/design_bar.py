@@ -15,7 +15,7 @@ came from is shown, with " (edited)" once the bench has changed since. Beside it
 Option (Alt) with the left or right arrow key chooses the previous or next design (the
 shortcuts are made by the main window). Choosing a design while the bench has changes asks
 whether to keep them first. Choosing is an undo step, so discarded changes can still be
-brought back.
+brought back. "Lock focus" is switched off if it would move the chosen design's image plane.
 """
 
 from __future__ import annotations
@@ -290,8 +290,11 @@ class DesignBar(QWidget):
             if answer == UPDATE and current is not None:
                 model.update_named_design(current)
         model.choose_named_design(name)
+        unlocked = self.window.release_lock_focus_if_it_moves_the_image()
         self.window.show_new_design()  # redraws, and makes the choice an undo step
         self._changed()
+        if unlocked:
+            self._say("Lock focus is off, so that the design shows as it was kept")
 
     def choose_neighbour(self, step: int) -> None:
         """Choose the design ``step`` places after the current one (before, if negative),
@@ -305,8 +308,10 @@ class DesignBar(QWidget):
             target = names[0]
         else:
             target = names[(names.index(current) + step) % len(names)]
+        locked = self.window.lock_focus_button.isChecked()
         self.choose(target)
-        self._say(f"Design: {target}")
+        unlocked = locked and not self.window.lock_focus_button.isChecked()
+        self._say(f"Design: {target}" + (" (Lock focus switched off)" if unlocked else ""))
 
     def compare(self) -> None:
         """Build a page of every design side by side, then open it in the web browser.

@@ -117,6 +117,20 @@ def test_a_collimated_output_has_no_relative_illumination(build, reason):
     assert result.transmitted[0] == pytest.approx(1.0)
 
 
+def test_a_narrow_cone_brought_to_a_focus_still_has_an_image_to_light():
+    bench = Bench(empty=True)
+    bench.add_paraxial_lens(500.0, 100.0)
+    bench.set_field(0, diameter_mm=1.0)
+    bench.add_aperture(90.0, 1.0)
+    bench.set_stop(0)
+    bench.autofocus()
+
+    result = bench.vignetting()
+
+    assert result.illumination_note == ""
+    assert result.relative_illumination[0] == pytest.approx(1.0)
+
+
 def test_a_diverging_beam_has_no_relative_illumination():
     bench = thin_lens_at_the_stop()
     bench.set_field(0, vergence_dioptres=-2.0)

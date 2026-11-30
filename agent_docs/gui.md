@@ -6,14 +6,15 @@ Tests: unit `test_scaled_slider` `test_compile_notice` `test_view_3d` `test_gui_
 `test_recent_files`; all of
 `tests/test_integration/gui/` (fixtures in its `conftest.py`, shared helpers `helpers.py`, one
 file per area: placing, gaps, assemblies, fields, lens_browser, side_view, files, undo,
-report_3d, window, apertures, detector, drop_downs, stop, key_planes, sweeps, focal_rays, named_designs, teaching, lessons, focus_notice). A new GUI test goes in its area's file.
+report_3d, window, apertures, detector, drop_downs, stop, key_planes, sweeps, focal_rays, named_designs, teaching, lessons, focus_notice, availability). A new GUI test goes in its area's file.
 
 ## Layout of the window (MW)
 - Left: `ToolPalette` (`g.tool_palette`; `Tool` enum). Top: `ContextBar` (`g.context_bar`;
   per-tool pages + "Lock focus"; on macOS drawn in the title bar).
-- Top 2/5: SV. Bottom 3/5: three tab widgets: spot/through-focus/focus rays/detector, MTF/ray
-  fan/footprint/RMS against field, and `MW.bottom_right` (a stack: field
-  curvature/distortion/back aperture tabs, or the active tool's panel:
+- Top 2/5: SV. Bottom 3/5: three tab widgets: spot/through-focus/focus rays/detector/PSF,
+  MTF/ray fan/footprint/RMS against field/vignetting, and `MW.bottom_right` (a stack: field
+  curvature/distortion/back aperture/Strehl against field/colour tabs, or the active tool's
+  panel:
   `LensBrowser` or `FieldEditor`; switched by `MW.show_in_bottom_right`).
 - Status bar: `StatusReadouts` (`g.status_readouts`): image plane, then the image's or, while
   the output is collimated, the output's (`collimation_status_texts`), with a tooltip. SV bottom-right: trace and draw times in ms.
@@ -44,7 +45,7 @@ report_3d, window, apertures, detector, drop_downs, stop, key_planes, sweeps, fo
   stop" box and greyed sliders are in `field_editor` (`show_stop`).
 - `focal_rays_panel`: the "Focus rays" tab (`FocalRaysPanel`): entry drop-down (selects the
   fld through `MW.select_field`), zoomable plot (`style_plot(zoomable=True)`).
-  `status_readouts`: the status bar's line (`StatusReadouts.show_trace`).
+- `status_readouts`: the status bar's line (`StatusReadouts.show_trace`).
 - `glass_readout`: `GlassReadout`, the button at the right of the status bar (transmission and
   GDD of the selected fld; slow path only; hidden with no real glass). `glass_dialog`:
   `GlassDialog`, per lens, with the input pulse duration (#87, #88).
@@ -56,20 +57,23 @@ report_3d, window, apertures, detector, drop_downs, stop, key_planes, sweeps, fo
 - `wavefront_panels`: `PsfPanel` (bottom-left "PSF" tab, linear/log) and
   `WavefrontVsFieldPanel` (bottom-right "Strehl/field" tab) (#47, #49).
 - `design_bar`: `DesignBar` in the context bar: named designs' drop-down, +, Update, ⋯, Compare;
-  Option/Alt+arrows step through the designs (`choose_neighbour`; shortcuts in MW)
-  (built in a separate `ReportProcess` from a thread, served by `r.page_server`; the button
-  stays pressed and says Building…/Opening… until the browser shows the page). The context bar's page stack is as wide
-  as its current page (`ContextBar._fit_to_current_page`), leaving room for it.
+  Option/Alt+arrows step through the designs (`choose_neighbour`; shortcuts in MW). Choosing
+  one switches "Lock focus" off if it would move its image plane
+  (`MW.release_lock_focus_if_it_moves_the_image`). The Compare page is built in a separate
+  `ReportProcess` from a thread and served by `r.page_server`; the button stays pressed and
+  says Building…/Opening… until the browser shows the page. The context bar's page stack is as
+  wide as its current page (`ContextBar._fit_to_current_page`), leaving room for the bar.
 - `teaching_overlays`: `TeachingOverlays` on the SV (View > Teaching overlays; `GROUP_NAMES`);
   `MW.show_teaching_group`, `MW.update_teaching_overlays` (fast path, only while one is on).
 - `lesson_actions`: Help > Optics tutorials (`LessonActions`: server, signals for the page's
   requests, "Switch to lesson", `show_plots`); MW's `analysis_tab_widgets`,
-  `set_teaching_groups`.
+  `set_teaching_groups`. "Lock focus" is off during a lesson; File actions that replace the
+  design go through `FileActions.ready_to_replace`, which ends the lesson first.
 - `lesson_bar`: `LessonBar` over the SV while a lesson is on. `window_switching`:
   `bring_to_front`, `frontmost_other_program`, `switch_to_program` (macOS and Windows).
 - `element_menu`: the context menu of an element (`build_element_menu`).
-- `sweep_panels`: `FootprintPanel`, `RmsVsFieldPanel`, `BackAperturePanel`; each `refresh`es
-  itself from OM.
+- `sweep_panels`: `FootprintPanel`, `RmsVsFieldPanel`, `VignettingPanel`,
+  `BackAperturePanel`; each `refresh`es itself from OM.
 - `gap_dimensions`: gap labels (with focal point notes, `c.focal_links.gap_notes`) and the
   typed-gap box (`GapEditor`).
 - `focus_notice`: `FocusNotice`, the bar above SV after a lens change moves a plane off a focal
@@ -105,14 +109,20 @@ report_3d, window, apertures, detector, drop_downs, stop, key_planes, sweeps, fo
    of drag events = one recompute.
 2. Fast path, `MW.recompute_and_redraw`: IP lock, refocus if "Lock focus", record undo (only if
    not dragging), `OM.trace_fast` (all flds in one trace), through-focus, SV redraw, spot,
-   through-focus plot, readouts. Times shown in the SV corner. With the Detector tab showing,
+   through-focus plot, teaching overlays if any are on (10-20 ms), readouts. Times shown in
+   the SV corner. With the Detector tab showing,
    the same trace carries its rays (`DETECTOR_RAYS`; fewer while dragging).
 3. While `MW.is_dragging()`: no SV refit, no f-number or collimation (last values kept), no
-   undo record; slow plots faded (`STALE_PLOT_OPACITY`).
+   focus notice or stop check, no undo record; slow plots faded (`STALE_PLOT_OPACITY`).
 4. Slow path, `MW.update_slow_plots` after `SLOW_PLOT_DELAY_MS` (120) or on release: SV rays
-   antialiased, live report, 3D view, and the tab showing in the middle
-   (MTF, ray fan, footprint, RMS against field) and bottom right (field curvature, distortion,
-   back aperture). The three sweep panels take ~7-9 ms each on a small design (M-series Mac).
+   antialiased, live report, 3D view, plots that mean nothing greyed out
+   (`MW.update_tab_availability` -> `analysis_panels.grey_out_tabs`, the reason as the tab's
+   tooltip; 4-10 ms), and the tab showing in the middle
+   (MTF, ray fan, footprint, RMS against field, vignetting), bottom left (focus rays or PSF)
+   and bottom right (field curvature, distortion, back aperture, Strehl against field, colour);
+   the design bar, glass readout and the image window's "stale" mark. Footprint, RMS against
+   field and back aperture take ~7-9 ms each on a small design (M-series Mac); Strehl against
+   field about 200 ms on the telescope examples.
 
 ## How to add
 - An analysis plot: panel class in `analysis_panels`; slow path unless the user watches it
@@ -240,3 +250,8 @@ D: warm paper + sepia ink; colours named in `palette` and filled into the style 
 context-bar icons are medallions drawn in code, lettering serif; palette 68 px.
 W: must not look like a vanilla Qt app or other optical software (Rob). No circular context
 menu yet. N: details open, e.g. bar height (52 px, Rob's notes ask for the palette's width).
+
+### 261130 Choosing a named design switches Lock focus off if it would move the image (#81)
+D: only then; the design shows as it was kept, with a message. Rob's choice.
+W: refocusing hid a deliberately defocused design and Update would have overwritten its image
+plane. Keeping the lock on and ignoring the image plane when comparing designs rejected.

@@ -24,15 +24,17 @@ from PyQt6.QtWidgets import (
 
 from raycrafter import palette
 from raycrafter.core.analysis import (
-    FIELD_CURVATURE_MAX_ANGLE,
     FastTrace,
-    FieldCurvatureResult,
     MtfResult,
     RayFanResult,
-    ThroughFocusResult,
     airy_radius,
 )
 from raycrafter.core.distortion import DistortionResult
+from raycrafter.core.focus_curves import (
+    FIELD_CURVATURE_MAX_ANGLE,
+    FieldCurvatureResult,
+    ThroughFocusResult,
+)
 from raycrafter.core.plot_geometry import (
     MAPPING_NAMES,
     distortion_limit_percent,
@@ -68,6 +70,28 @@ def make_tabs(tabs: list[tuple[str, QWidget]]) -> QTabWidget:
         plot_widget.setMinimumSize(*PLOT_MIN_SIZE_PX)
         tab_widget.addTab(plot_widget, label)
     return tab_widget
+
+
+def grey_out_tabs(tab_widget: QTabWidget, reasons: dict[QWidget, str]) -> None:
+    """Grey out the tabs of these plots that have a reason (shown as the tab's tooltip), and
+    enable those with none. If the tab in front is greyed out, the first enabled one comes
+    to the front."""
+    shown = tab_widget.currentWidget()
+    # Qt moves off a tab as it is disabled, so the choice is made afterwards, and quietly.
+    tab_widget.blockSignals(True)
+    for plot_widget, reason in reasons.items():
+        index = tab_widget.indexOf(plot_widget)
+        if index >= 0:
+            tab_widget.setTabEnabled(index, not reason)
+            tab_widget.setTabToolTip(index, reason)
+    enabled = [index for index in range(tab_widget.count()) if tab_widget.isTabEnabled(index)]
+    front = tab_widget.indexOf(shown)
+    if front not in enabled and enabled:
+        front = enabled[0]
+    tab_widget.setCurrentIndex(front)
+    tab_widget.blockSignals(False)
+    if tab_widget.currentWidget() is not shown:
+        tab_widget.currentChanged.emit(front)  # so the newly shown plot is computed
 
 
 class SpotPanel(pg.PlotWidget):
@@ -146,7 +170,7 @@ class ThroughFocusPanel(pg.PlotWidget):
     """RMS spot radius of the selected field against image plane position.
 
     Green is the current image plane, the dotted blue line the best focus and the dashed
-    grey line the Airy radius.
+    grey line the Airy radius. With no focus to show, the title says why (hover for it).
     """
 
     def __init__(self) -> None:
@@ -154,7 +178,7 @@ class ThroughFocusPanel(pg.PlotWidget):
         style_plot(self, "image plane offset (mm)", "RMS radius (um)")
         plot = self.getPlotItem()
         plot.setTitle("Through-focus RMS radius", size=TITLE_SIZE)
-        plot.addLine(x=0, pen=pg.mkPen(palette.IMAGE, width=2))
+        self.image_line = plot.addLine(x=0, pen=pg.mkPen(palette.IMAGE, width=2))
         self.best_focus_line = plot.addLine(
             x=0, pen=pg.mkPen(palette.TANGENTIAL, width=1, style=Qt.PenStyle.DotLine)
         )
@@ -168,6 +192,15 @@ class ThroughFocusPanel(pg.PlotWidget):
 
     def show_result(self, result: ThroughFocusResult) -> None:
         """Draw RMS radius against offset, with the best focus and the Airy radius marked."""
+        plot = self.getPlotItem()
+        reason = result.unavailable_reason
+        _show_availability(self, "Through-focus RMS radius", reason, "No focus (hover for why)")
+        for line in (self.image_line, self.best_focus_line):
+            line.setVisible(not reason)
+        if reason:
+            self.current_curve.setData([], [])
+            self.airy_line.setVisible(False)
+            return
         rms_current_um = result.rms_current * 1000.0
         self.current_curve.setData(result.offsets, rms_current_um, connect="finite")
         curve_maximum_um = largest_magnitude(rms_current_um) or 1.0  # no light: any range
@@ -182,7 +215,6 @@ class ThroughFocusPanel(pg.PlotWidget):
             self.airy_line.setValue(airy_um)
             y_maximum_um = max(curve_maximum_um, min(airy_um, 3.0 * curve_maximum_um))
 
-        plot = self.getPlotItem()
         plot.setXRange(result.offsets[0], result.offsets[-1], padding=0)
         plot.setYRange(0, y_maximum_um * 1.08, padding=0)
 
@@ -291,6 +323,13 @@ class FieldCurvaturePanel(pg.PlotWidget):
         ``field_angle`` is the angle of the field's chief ray in degrees (for an object point,
         see ``fields.chief_ray_angle_deg``).
         """
+        _show_availability(
+            self,
+            "Best focus against field angle",
+            curvature.unavailable_reason,
+            "No field curvature (hover for why)",
+        )
+        self.current_angle_line.setVisible(not curvature.unavailable_reason)
         # Angles with too little light are NaN; connect="finite" leaves gaps there.
         self.tangential_curve.setData(
             curvature.tangential_shift, curvature.angles, connect="finite"
@@ -302,6 +341,13 @@ class FieldCurvaturePanel(pg.PlotWidget):
             curvature.tangential_shift, curvature.sagittal_shift, floor=0.5
         )
         self.getPlotItem().setXRange(-largest_shift * 1.1, largest_shift * 1.1, padding=0)
+
+
+def _show_availability(panel: pg.PlotWidget, title: str, reason: str, short: str) -> None:
+    """Title a plot, or where there is a ``reason`` it shows nothing, say so briefly in the
+    title and give the reason on hovering."""
+    panel.getPlotItem().setTitle(short if reason else title, size=TITLE_SIZE)
+    panel.setToolTip(reason)
 
 
 def _show_plain_numbers(plot_widget: pg.PlotWidget) -> None:

@@ -20,9 +20,19 @@ converging or diverging one.
   wavefront, so its peak is the **Strehl ratio**; DIFFRACTION_LIMIT_STREHL (0.8) or more
   counts as diffraction limited.
 
-These need an image: for a collimated output, or an image plane far from any focus, there is
-none to give. With aberrations too large for the grid to follow, the rays are traced more
-finely, and if that is still not enough no Strehl ratio is given (it is far below the limit).
+The PSF needs an image: for a collimated output, or an image plane far from any focus, there
+is none to give.
+
+A **collimated output** (as in ``collimation``) still has a wavefront error and a Strehl
+ratio (#114): its wavefront is compared with a plane wave travelling along the beam, where it
+crosses the image plane, with tilt taken away. Each ray's phase is its path to a plane across
+the beam's mean direction. The Strehl ratio is the one that a perfect lens placed there would
+give, so it is computed as for an image, with that lens's direction cosines -u / f and -v / f
+for the ray at (u, v) on the plane (see ``PupilWave.against_plane_wave``). Its focal length
+cancels out of both numbers.
+
+With aberrations too large for the grid to follow, the rays are traced more finely, and if
+that is still not enough no PSF or Strehl ratio is given (it is far below the limit).
 Optiland gives ideal (paraxial) lenses the wrong optical path off the axis, which
 ``ideal_lens_path`` puts right here.
 
@@ -36,6 +46,7 @@ from dataclasses import dataclass, field, replace
 import numpy as np
 
 from raycrafter.core.analysis import transmitted
+from raycrafter.core.collimation import COLLIMATED_DIVERGENCE_URAD, rms_divergence_urad
 from raycrafter.core.field_sweep import checked_max_angle, why_no_sweep
 from raycrafter.core.fields import swung_to_angle
 from raycrafter.core.ideal_lens_path import path_correction
@@ -59,6 +70,32 @@ LARGEST_PHASE_STEP_WAVES = 0.5
 NO_IMAGE_REASON = (
     "No diffraction image: the image plane is far from any focus, or the output is collimated"
 )
+COLLIMATED_PSF_REASON = (
+    "No diffraction image: the output is collimated (see the Strehl ratio against field angle)"
+)
+FAR_FROM_FOCUS_PSF_REASON = "No diffraction image: the image plane is far from any focus"
+NO_WAVEFRONT_REASON = (
+    "No diffraction image: the image plane is far from any focus, and the output is not collimated"
+)
+PLANE_WAVE_NOTE = (
+    "The output is collimated: the wavefront is compared with a plane wave, and the Strehl "
+    "ratio is that of a perfect lens focusing the output"
+)
+# A beam with less vergence than this is launched as a plane wave: its common point is too far
+# away to be found reliably, and it makes no difference to the wavefront.
+PLANE_BEAM_VERGENCE_DIOPTRES = 1e-6
+# The Strehl search first looks this many Airy radii (and RMS spot radii) around where the
+# wavefront's tilt puts the image, in steps of this fraction of an Airy radius.
+PEAK_SEARCH_AIRY_RADII = 4.0
+PEAK_SEARCH_SPOT_RADII = 2.0
+PEAK_SEARCH_STEP_AIRY_RADII = 0.25
+PEAK_SEARCH_MOST_PIXELS = 129
+TOO_ABERRATED_PSF_REASON = (
+    "The aberrations are too large for a diffraction calculation: far below the diffraction "
+    "limit. The spot diagram is the better guide"
+)
+# The perfect lens of ``PupilWave.against_plane_wave``; any focal length gives the same numbers.
+PERFECT_LENS_FOCAL_LENGTH_MM = 1000.0
 
 
 @dataclass
@@ -77,12 +114,38 @@ class PupilWave:
     fraction_through: float = 0.0  # of the rays launched
     spot_rms_mm: float = float("nan")  # of the rays on the image plane (geometric)
     focus_ratio: float = float("nan")  # their spread there over that leaving the last element
+    divergence_urad: float = float("nan")  # RMS angle of the rays to their mean direction
+    # The same rays on a plane through P across their mean direction: the optical path to it,
+    # and where each crosses it, (u, v) from P (n x 2).
+    plane_phase_mm: np.ndarray = field(default_factory=lambda: np.empty(0))
+    across_mm: np.ndarray = field(default_factory=lambda: np.empty((0, 2)))
     unavailable_reason: str = ""
 
     @property
     def wavelength_mm(self) -> float:
         """The wavelength in mm."""
         return self.wavelength_nm * 1e-6
+
+    @property
+    def has_image(self) -> bool:
+        """True if the rays have narrowed to an image on the image plane."""
+        return self.focus_ratio < FOCUS_SHRINK
+
+    @property
+    def is_collimated(self) -> bool:
+        """True if the rays leave the lenses collimated."""
+        return self.divergence_urad < COLLIMATED_DIVERGENCE_URAD
+
+    def against_plane_wave(self) -> PupilWave:
+        """This wavefront compared with a plane wave: as a perfect lens on the plane would
+        bring it to a focus (see the module docstring). Its ``intensity`` is then that in the
+        lens's focal plane."""
+        return replace(
+            self,
+            phase_mm=self.plane_phase_mm,
+            cosine_l=-self.across_mm[:, 0] / PERFECT_LENS_FOCAL_LENGTH_MM,
+            cosine_m=-self.across_mm[:, 1] / PERFECT_LENS_FOCAL_LENGTH_MM,
+        )
 
     def _tilt_fit(self) -> tuple[np.ndarray, np.ndarray]:
         """The least-squares plane (piston and tilt in L, M) through the phases, and what is
@@ -140,20 +203,30 @@ class PupilWave:
     def strehl(self) -> tuple[float, tuple[float, float]]:
         """The PSF's peak near the middle of the image, and where it is (offsets from P, mm).
 
-        The search starts where the tilt of the wavefront puts the image, and looks ever more
-        closely around the brightest place found.
+        The search starts where the tilt of the wavefront puts the image. It first covers an
+        area wide enough to take in the secondary maxima of an aberrated image, then looks
+        ever more closely around the brightest place found.
         """
         coefficients = self._tilt_fit()[0]
         x, y = -float(coefficients[1]), -float(coefficients[2])
-        half_width = self.airy_radius_mm
+        airy_mm = self.airy_radius_mm
+        half_width = max(
+            PEAK_SEARCH_AIRY_RADII * airy_mm, PEAK_SEARCH_SPOT_RADII * self.spot_rms_mm
+        )
+        half_width = min(half_width, _widest_without_aliasing_mm(self))
+        pixels = PEAK_SEARCH_MOST_PIXELS
+        if np.isfinite(half_width / airy_mm):
+            wanted = 2 * int(np.ceil(half_width / (PEAK_SEARCH_STEP_AIRY_RADII * airy_mm))) + 1
+            pixels = min(wanted, pixels)
         best = 0.0
         for _closer in range(4):
-            offsets = np.linspace(-half_width, half_width, 11)
+            offsets = np.linspace(-half_width, half_width, pixels)
             values = self.intensity(x + offsets, y + offsets)
             row, column = np.unravel_index(np.argmax(values), values.shape)
             x, y = x + offsets[column], y + offsets[row]
             best = float(values[row, column])
-            half_width /= 4.0
+            half_width = offsets[1] - offsets[0]  # the next look: one step either side
+            pixels = 11
         return best, (float(x), float(y))
 
 
@@ -185,7 +258,8 @@ class WavefrontVsFieldResult:
     """RMS wavefront error and Strehl ratio against field angle, for each wavelength.
 
     The arrays have one row per wavelength and one column per angle. With nothing to give
-    they are empty and ``unavailable_reason`` says why.
+    they are empty and ``unavailable_reason`` says why. ``collimated`` is True where the
+    output is collimated, so the wavefronts are compared with plane waves.
     """
 
     field_index: int
@@ -196,6 +270,7 @@ class WavefrontVsFieldResult:
     vignetted: np.ndarray  # True where some of the rays are cut off
     notes: list[str] = field(default_factory=list)
     unavailable_reason: str = ""
+    collimated: bool = False
 
 
 def pupil_grid(samples_across: int) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
@@ -258,12 +333,47 @@ def trace_wavefronts(
         wave.row, wave.column = row[through], column[through]
         wave.fraction_through = float(through.mean())
 
+        wave.divergence_urad = rms_divergence_urad(directions[1:][through])
+        wave.plane_phase_mm, wave.across_mm = _on_plane_across_beam(
+            _path_at_start(light, start[own], heading[own]) + path[own],
+            positions,
+            directions,
+            point,
+            through,
+        )
+
         on_image = positions[1:, :2][through]
         slopes = directions[1:, :2][through] / directions[1:, 2:][through]
         at_last = on_image + slopes * to_last_mm
         wave.spot_rms_mm = _rms_spread(on_image)
         wave.focus_ratio = wave.spot_rms_mm / max(_rms_spread(at_last), 1e-12)
     return waves
+
+
+def _on_plane_across_beam(
+    path_mm: np.ndarray,
+    positions: np.ndarray,
+    directions: np.ndarray,
+    point: np.ndarray,
+    through: np.ndarray,
+) -> tuple[np.ndarray, np.ndarray]:
+    """The rays that get through, carried to the plane through ``point`` across their mean
+    direction: their optical path there (less its mean: only differences matter), and where
+    they cross it, (u, v) from ``point`` with u near x and v near y.
+
+    ``path_mm``, ``positions`` and ``directions`` are those of every ray where it ends, the
+    chief ray first; ``through`` picks out the grid rays that arrive.
+    """
+    mean = directions[1:][through].mean(axis=0)
+    mean = mean / np.linalg.norm(mean)
+    to_plane_mm = (point - positions) @ mean / (directions @ mean)
+    phase = path_mm + to_plane_mm
+    from_point = positions + to_plane_mm[:, None] * directions - point
+    u_axis = np.cross([0.0, 1.0, 0.0], mean)
+    u_axis = u_axis / np.linalg.norm(u_axis)
+    axes = np.column_stack([u_axis, np.cross(mean, u_axis)])
+    phase = phase[1:][through]
+    return phase - phase.mean(), from_point[1:][through] @ axes
 
 
 def _rms_spread(points: np.ndarray) -> float:
@@ -276,14 +386,37 @@ def _path_at_start(light: AnyField, start: np.ndarray, heading: np.ndarray) -> n
     one wavefront; only differences matter."""
     if not isinstance(light, BeamField):  # they leave one point
         return np.zeros(len(start))
-    if light.vergence_dioptres == 0.0:  # a plane wave across the first ray's direction
-        return start @ heading[0]
+    if abs(light.vergence_dioptres) < PLANE_BEAM_VERGENCE_DIOPTRES:
+        return start @ heading[0]  # a plane wave across the first ray's direction
     # All the rays' lines pass through one point: the least-squares meeting of them.
     across = np.eye(3) - heading[:, :, None] * heading[:, None, :]
     centre = np.linalg.solve(across.sum(axis=0), np.einsum("nij,nj->i", across, start))
-    distance = np.linalg.norm(start - centre, axis=1)
-    # Light converging on the point has further to go from further away; diverging, less.
-    return -distance if light.vergence_dioptres > 0.0 else distance
+    # The distance along each ray from the point: negative where the point is still ahead (a
+    # converging beam, or a diverging one whose virtual point is beyond the launch plane).
+    return np.sum((start - centre) * heading, axis=1)
+
+
+def output_is_collimated(state: OpticalState, light: AnyField) -> bool:
+    """True if a field leaves the lenses collimated and makes no image on the image plane.
+
+    A narrow cone brought to a focus diverges by less than the limit of ``collimation`` too,
+    so the angle alone does not decide.
+    """
+    (wave,) = trace_wavefronts(state, [light], SWEEP_PUPIL_SAMPLES)
+    return not wave.unavailable_reason and wave.is_collimated and not wave.has_image
+
+
+def psf_unavailable_reason(state: OpticalState) -> str:
+    """Why the selected field has no PSF ("" if it has one)."""
+    (wave,) = trace_wavefronts(state, [state.selected_field], PSF_PUPIL_SAMPLES)
+    return _no_psf_reason(wave)
+
+
+def _no_psf_reason(wave: PupilWave) -> str:
+    """Why a pupil wave makes no image ("" if it does)."""
+    if wave.unavailable_reason or wave.has_image:
+        return wave.unavailable_reason
+    return COLLIMATED_PSF_REASON if wave.is_collimated else FAR_FROM_FOCUS_PSF_REASON
 
 
 def compute_psf(state: OpticalState) -> PsfResult:
@@ -291,13 +424,20 @@ def compute_psf(state: OpticalState) -> PsfResult:
     number = state.selected_field_index
     light = state.selected_field
     (wave,) = trace_wavefronts(state, [light], PSF_PUPIL_SAMPLES)
-    if not wave.unavailable_reason and not wave.is_resolved:
-        (wave,) = trace_wavefronts(state, [light], FINE_PUPIL_SAMPLES)
-    reason = wave.unavailable_reason
-    if not reason and not wave.focus_ratio < FOCUS_SHRINK:
-        reason = NO_IMAGE_REASON
+    reason = _no_psf_reason(wave)
     if reason:
         return PsfResult(number, light.wavelength_nm, unavailable_reason=reason)
+    if not wave.is_resolved:
+        (wave,) = trace_wavefronts(state, [light], FINE_PUPIL_SAMPLES)
+    if not wave.is_resolved:  # the sum over so few rays would be noise, not a picture
+        return PsfResult(
+            number,
+            light.wavelength_nm,
+            rms_wavefront_waves=wave.rms_waves,
+            airy_radius_um=wave.airy_radius_mm * 1000.0,
+            fraction_through=wave.fraction_through,
+            unavailable_reason=TOO_ABERRATED_PSF_REASON,
+        )
 
     result = PsfResult(
         number,
@@ -306,16 +446,8 @@ def compute_psf(state: OpticalState) -> PsfResult:
         airy_radius_um=wave.airy_radius_mm * 1000.0,
         fraction_through=wave.fraction_through,
     )
-    strehl, peak_mm = wave.strehl()
-    if wave.is_resolved:
-        result.strehl = strehl
-        result.peak_um = (peak_mm[0] * 1000.0, peak_mm[1] * 1000.0)
-    else:
-        result.notes.append(
-            "The aberrations are too large for a diffraction calculation: far below the "
-            "diffraction limit. The spot diagram is the better guide"
-        )
-        peak_mm = (0.0, 0.0)
+    result.strehl, peak_mm = wave.strehl()
+    result.peak_um = (peak_mm[0] * 1000.0, peak_mm[1] * 1000.0)
     half_width_mm = max(
         PSF_HALF_WIDTH_AIRY * wave.airy_radius_mm, PSF_SPOT_MARGIN * wave.spot_rms_mm
     )
@@ -348,7 +480,8 @@ def compute_wavefront_vs_field(
     wavelength of the design's fields.
 
     The selected field is swung through the angles (``fields.swung_to_angle``). The image
-    plane stays where it is, so focus it first.
+    plane stays where it is, so focus it first. With a collimated output there is nothing to
+    focus: each wavefront is compared with a plane wave (see the module docstring).
 
     Parameters
     ----------
@@ -390,8 +523,11 @@ def compute_wavefront_vs_field(
     # Whether there is an image at all is judged on the axis; off it the field may curve far
     # from the plane, which is just what the curves are to show.
     on_axis = [waves[row * angles.size] for row in range(len(wavelengths))]
-    if all(wave.unavailable_reason or not wave.focus_ratio < FOCUS_SHRINK for wave in on_axis):
-        reason = on_axis[0].unavailable_reason or NO_IMAGE_REASON
+    lit = [wave for wave in on_axis if not wave.unavailable_reason]
+    has_image = any(wave.has_image for wave in lit)
+    collimated = not has_image and any(wave.is_collimated for wave in lit)
+    if not has_image and not collimated:
+        reason = on_axis[0].unavailable_reason or NO_WAVEFRONT_REASON
         return replace(
             result,
             angles_deg=np.empty(0),
@@ -401,6 +537,10 @@ def compute_wavefront_vs_field(
             vignetted=np.empty((0, 0), dtype=bool),
             unavailable_reason=reason,
         )
+    if collimated:
+        waves = [_against_plane_wave(wave) for wave in waves]
+        result.collimated = True
+        result.notes.append(PLANE_WAVE_NOTE)
     too_steep = [
         number
         for number, wave in enumerate(waves)
@@ -409,7 +549,7 @@ def compute_wavefront_vs_field(
     if too_steep:
         finer = trace_wavefronts(state, [swept[n] for n in too_steep], FINE_PUPIL_SAMPLES)
         for number, wave in zip(too_steep, finer):
-            waves[number] = wave
+            waves[number] = _against_plane_wave(wave) if collimated else wave
     ray_count = {n: pupil_grid(n)[0].size for n in (SWEEP_PUPIL_SAMPLES, FINE_PUPIL_SAMPLES)}
     unresolved = False
     for number, wave in enumerate(waves):
@@ -429,3 +569,8 @@ def compute_wavefront_vs_field(
             "below the diffraction limit)"
         )
     return result
+
+
+def _against_plane_wave(wave: PupilWave) -> PupilWave:
+    """``PupilWave.against_plane_wave`` for a wave with light; one with none is left alone."""
+    return wave if wave.unavailable_reason else wave.against_plane_wave()

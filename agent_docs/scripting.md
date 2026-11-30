@@ -6,7 +6,8 @@
 `raycrafter.design_files` `raycrafter.__init__` `m.*`. Window end of the link: `g.agent_link`
 (gui.md).
 Tests: unit `test_api` `test_mcp_tools` `test_mcp_server` `test_agent_link`; gui `test_window`
-(agent edits the open window). Docstring examples are not run as doctests.
+(agent edits the open window). `test_api` runs the docstring examples of `Bench`, every `*_methods` mixin,
+`design_files` and `l.selection`.
 
 ## Map
 - `raycrafter.api`: `Bench` (+ `ElementInfo` `FieldInfo` `DesignSummary`). `Bench()` headless;

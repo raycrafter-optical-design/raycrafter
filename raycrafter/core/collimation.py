@@ -95,10 +95,7 @@ def compute_collimation(state: OpticalState) -> CollimationResult:
             unavailable_reason="No light gets through",
         )
     direction = _directions(rays)[through]
-    mean = direction.mean(axis=0)
-    # The sines of the angles to the mean direction, which are small near collimation.
-    sines = np.linalg.norm(np.cross(direction, mean / np.linalg.norm(mean)), axis=1)
-    divergence_urad = float(np.sqrt(np.mean(sines**2))) * 1e6
+    divergence_urad = rms_divergence_urad(direction)
 
     # Carry the straight rays back from the image plane to the back of the last lens.
     back_mm = state.lenses[-1].back_z - state.image_z
@@ -120,6 +117,15 @@ def compute_collimation(state: OpticalState) -> CollimationResult:
         magnification = _angular_magnification(state, light, optic)
         result = replace(result, angular_magnification=magnification)
     return result
+
+
+def rms_divergence_urad(directions: np.ndarray) -> float:
+    """The RMS angle (µrad) of rays to their mean direction, from their directions (n x 3,
+    of any length); the sines of the angles are taken, which are the angles near collimation."""
+    unit = directions / np.linalg.norm(directions, axis=1, keepdims=True)
+    mean = unit.mean(axis=0)
+    sines = np.linalg.norm(np.cross(unit, mean / np.linalg.norm(mean)), axis=1)
+    return float(np.sqrt(np.mean(sines**2))) * 1e6
 
 
 def _directions(rays) -> np.ndarray:

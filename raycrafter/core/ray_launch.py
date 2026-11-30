@@ -62,7 +62,8 @@ MIN_AIM_TOLERANCE_MM = 1e-7  # ... but no finer than this, e.g. for a closed ape
 
 @dataclass
 class TiltedBeam(BeamField):
-    """A beam tilted in x as well, for a two-dimensional scan (see ``field_sweep``).
+    """A beam tilted in x as well, for a two-dimensional scan or a small turn of a field to the
+    side (``field_sweep``, ``distortion``, ``vignetting``).
 
     A design's fields tilt in y only: this kind is made by analyses and never put in an
     ``OpticalState``. Its slope in x is tan(``angle_x_deg``), added as the y angle's is.

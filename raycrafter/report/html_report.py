@@ -21,6 +21,7 @@ Example
 from __future__ import annotations
 
 import html
+from collections.abc import Callable
 from datetime import datetime
 
 from matplotlib.figure import Figure
@@ -97,24 +98,45 @@ def card_html(
     )
 
 
+def analysis_card_html(
+    key: str,
+    title: str,
+    unavailable_reason: str,
+    subtitle_html: str,
+    draw_body: Callable[[], str],
+    width_class: str,
+) -> str:
+    """The card of an analysis (see ``card_html``). Where it means nothing for the design,
+    the card has the reason in place of the subtitle and plot (``core.availability``)."""
+    if unavailable_reason:
+        reason = f'<p class="unavailable">{html.escape(unavailable_reason)}</p>'
+        return card_html(key, title, "Not available for this design", reason, width_class)
+    return card_html(key, title, subtitle_html, draw_body(), width_class)
+
+
 def wavefront_cards(model: OpticalModel) -> list[str]:
     """The cards of the point spread function and of the Strehl ratio across the field."""
     psf = model.compute_psf()
     sweep = model.compute_wavefront_vs_field()
+    against = " &middot; against a plane wave" if sweep.collimated else ""
     return [
-        card_html(
+        analysis_card_html(
             "psf",
             "Point spread function",
+            psf.unavailable_reason,
             html.escape(psf_text(psf)).replace("   ", " &middot; "),
-            figures.figure_to_inline_svg(draw_psf(psf)) + figures.notes_html(psf.notes),
+            lambda: figures.figure_to_inline_svg(draw_psf(psf)) + figures.notes_html(psf.notes),
             "span-3",
         ),
-        card_html(
+        analysis_card_html(
             "wavefront_vs_field",
             "Strehl ratio and wavefront error against field angle",
-            html.escape(sweep.unavailable_reason or f"Field {sweep.field_index} swung"),
-            figures.figure_to_inline_svg(draw_wavefront_vs_field(sweep))
-            + figures.notes_html(sweep.notes),
+            sweep.unavailable_reason,
+            f"Field {sweep.field_index} swung{against}",
+            lambda: (
+                figures.figure_to_inline_svg(draw_wavefront_vs_field(sweep))
+                + figures.notes_html(sweep.notes)
+            ),
             "span-3",
         ),
     ]
@@ -269,11 +291,9 @@ def build_report_from_data(state_data: dict) -> str:
 
     With no lens on the bench, the page only says so.
     """
-    state = state_from_dict(state_data)
-    if not state.lenses:
-        return message_html("There is no lens on the bench: add one to see its report.")
-    model = OpticalModel(catalog={}, add_default_lens=False)  # no catalogue is needed
-    model.state = state
+    # The catalogue tells the transmission which coating each lens has.
+    model = OpticalModel(add_default_lens=False)
+    model.state = state_from_dict(state_data)
     return build_report_html(model)
 
 
@@ -288,9 +308,11 @@ def build_report_html(model: OpticalModel) -> str:
     Returns
     -------
     str
-        A complete, self-contained HTML document.
+        A complete, self-contained HTML document. With no lens on the bench it only says so.
     """
     state = model.state
+    if not state.lenses:
+        return message_html("There is no lens on the bench: add one to see its report.")
     fast_trace = model.trace_fast()
     through_focus = model.compute_through_focus(fast_trace)
     mtf = model.compute_mtf()
@@ -310,27 +332,30 @@ def build_report_html(model: OpticalModel) -> str:
         chip_html("Image plane", f"z = {state.image_z:.1f} mm"),
         chip_html("RMS radius", rms_radius_text(spot, "µm")),
     ]
-    if summary is not None:
+    collimation = model.compute_collimation()
+    # A collimated output has no image, so no f-number or Airy radius; from beams it also
+    # makes the system afocal, with no focal length worth quoting.
+    has_image = not collimation.is_collimated
+    if summary is not None and (has_image or state.has_finite_object):
         chips += [
             chip_html("EFL", focal_length_text(summary.effective_focal_length)),
             chip_html("BFL", focal_length_text(summary.back_focal_length)),
         ]
-        if summary.magnification is not None:
-            chips.append(chip_html("Magnification", magnification_text(summary.magnification)))
+    if summary is not None and summary.magnification is not None:
+        chips.append(chip_html("Magnification", magnification_text(summary.magnification)))
     if state.has_finite_object:
         image_x, image_y = fast_trace.chief_ray_image_points[state.selected_field_index]
         chips.append(chip_html("Image height", image_point_text(image_x, image_y)))
-    f_number = model.compute_f_number()
+    f_number = model.compute_f_number() if has_image else None
     if f_number is not None:
         chips.append(chip_html("f-number", f_number_text(f_number)))
-    if airy is not None:
+    if airy is not None and has_image:
         chips.append(chip_html("Airy radius", f"{airy * 1000:.1f} µm"))
     stop = stop_index(state)
     if stop is not None:
         filled = "filled by the fields" if state.fields_fill_stop else "not filled"
         name = html.escape(state.elements[stop].name)
         chips.append(chip_html("Aperture stop", f"{name}, {filled}"))
-    collimation = model.compute_collimation()
     if collimation.is_collimated:
         chips.append(chip_html("Output", html.escape(collimation_text(collimation))))
     # With every field on the axis the range swept is only a default, so no tile then.
@@ -401,11 +426,12 @@ def build_report_html(model: OpticalModel) -> str:
             figures.figure_to_inline_svg(figures.draw_spot_diagram(state, fast_trace)),
             "span-2",
         ),
-        card_html(
+        analysis_card_html(
             "through_focus",
             "Through-focus",
+            through_focus.unavailable_reason,
             f"Best focus {best_focus_text} mm from the image plane",
-            figures.figure_to_inline_svg(figures.draw_through_focus(through_focus)),
+            lambda: figures.figure_to_inline_svg(figures.draw_through_focus(through_focus)),
             "span-2",
         ),
         card_html(
@@ -418,11 +444,12 @@ def build_report_html(model: OpticalModel) -> str:
             figures.figure_to_inline_svg(figures.draw_ray_fan(ray_fan)),
             "span-3",
         ),
-        card_html(
+        analysis_card_html(
             "field",
             "Field curvature",
+            curvature.unavailable_reason,
             "Best focus against field angle",
-            figures.figure_to_inline_svg(
+            lambda: figures.figure_to_inline_svg(
                 figures.draw_field_curvature(curvature, chief_ray_angle_deg(state, selected))
             ),
             "span-3",

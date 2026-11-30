@@ -46,12 +46,14 @@ Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane
   focus; else for a collimated output `collimated_image_z` (one beam angle: just behind the
   last element; else `source_image_z`); else refused. `autofocus` also puts SP on the first
   lens where `source_may_go_to_first_lens`. `gap_optimisation.apply_optimisation` does the same
-  after collimating the system (#57).
+  after collimating the system (#57). Its tests `real_focus_z` and `is_collimated` are also
+  those of `c.availability` (analyses.md).
 - `c.focal_links`: planes beside a lens or asm against its focal points (#57): `focal_links`
   (SP, apertures, IP), `gap_notes` (what SV's gap labels add), `planes_matter` (when "close but
   off" is worth saying), `FocusWatch` (a lens change took a plane off), `put_back_on_focus`.
   Focal distances are cached per lens: cheap on every drag step.
-- `c.history`: `UndoHistory` of whole-OS deep copies; `same_design` ignores selected fld.
+- `c.history`: `UndoHistory` of whole-OS deep copies, each with a tag (OM: the chosen named
+  design, so undo gives it back); `same_design` ignores selected fld.
 - `c.named_designs`: `NamedDesign` (name, note, bench copy); add/update/edit/remove, choosing one
   (`design_for_bench`), `matching_design`. Held by OM beside the bench (`OM.named_designs`), not
   in OS; OM's `current_design` and `design_is_edited` say which one the bench is (#81).
@@ -98,9 +100,12 @@ Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane
   two locked ones and joins the asm; nothing else moves. Dragged on, or deleted, it leaves what
   was around it locked and the asm whole (`c.moving`).
 - SP never behind the first lens. SP gap locked at 0 mm by default, so SP follows the first lens.
-- The IP is moved only to a real focus or to the image of the SP (`c.focusing`); with
-  neither (diverging light; collimated output with the SP at the first lens) autofocus raises
-  and "Lock focus" leaves it. Never clamp it to the last lens.
+  Edits that can move the first lens go through `c.placement` (e.g. `placement.set_gap`, not
+  `gaps.set_gap`). `project_file.save_project` refuses a design that would not load.
+- The IP is moved only to a real focus, or for a collimated output to where `c.focusing` puts
+  it (one beam angle: just behind the last element; else the image of the SP). With neither
+  (diverging light; several angles with the SP at the first lens) autofocus raises and "Lock
+  focus" leaves it. Never clamp it to the last lens.
 - Locked IP gap: IP moves with the last lens; refuses autofocus, "Lock focus", new lenses behind.
 - Edits are refused, never silently adjusted (typed gaps, Plossl overlap, replacement overlap).
 - `UndoHistory` does not watch: the front end calls `record` when nothing is held (MW does it in
@@ -243,3 +248,7 @@ W: Rob missed that a locked source gap, kept through a Plossl swap, left SP off 
 "snapped" mark was rejected as easy to overlook; a lock that holds "on F" is left for later
 (needs state and file format). Lens-to-lens spacing is not labelled: real-ray "Collimate" ends
 a little off confocal, so it would warn about good designs.
+
+### 261130 Telescope examples keep their eyepiece orientation
+D: curved face to the objective stays, in both examples. Rob's choice.
+W: flipped, the on-axis spot is 4-8 times smaller but the tilted one 20-50% larger.

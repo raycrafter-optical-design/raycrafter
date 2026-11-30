@@ -60,6 +60,8 @@ FORMAT_NAME = "raycrafter-project"
 # 7: an element may be the stop, and fields_fill_stop (#83). 8: back aperture (#44).
 # 9: named designs (#81).
 FORMAT_VERSION = 9
+# Elements that touch may be listed out of order by this much, from rounding.
+Z_ORDER_TOLERANCE_MM = 1e-9
 
 # The keys of a design: the project's own, and the imported bench inside imported_from.
 DESIGN_KEYS = [
@@ -151,7 +153,8 @@ def save_project(
     """Write the design, and any named designs, to a project file.
 
     The file is written to a temporary file in the same folder and then moved into place,
-    so a failure part-way through leaves any earlier file intact.
+    so a failure part-way through leaves any earlier file intact. Nothing is written if the
+    file could not be opened again.
 
     Parameters
     ----------
@@ -161,10 +164,21 @@ def save_project(
         Where to write it; conventionally ending in ``FILE_EXTENSION``.
     named_designs : sequence of NamedDesign
         The variants kept with it (``raycrafter.core.named_designs``).
+
+    Raises
+    ------
+    ProjectFileError
+        If the design breaks a rule that opening a file checks.
     """
     data = project_to_dict(state, named_designs)
     # allow_nan=False makes json refuse inf and NaN; flat surfaces are written as null.
     text = json.dumps(data, indent=2, ensure_ascii=False, allow_nan=False)
+    try:  # never replace a good file with one that cannot be read back
+        project_contents_from_dict(json.loads(text))
+    except ProjectFileError as error:
+        raise ProjectFileError(
+            f"The design was not saved, as the file could not be opened again. {error}"
+        ) from error
     target = Path(file_path)
     file_descriptor, temp_name = tempfile.mkstemp(
         dir=target.parent, prefix=f".{target.name}.", suffix=".tmp"
@@ -426,7 +440,8 @@ def _design_from_dict(data: dict, prefix: str) -> OpticalState:
         for index, element_data in enumerate(_list(data["elements"], f"{prefix}elements"))
     ]
     front_positions = [element.z for element in elements]
-    if front_positions != sorted(front_positions):
+    pairs = zip(front_positions, front_positions[1:])
+    if any(back < front - Z_ORDER_TOLERANCE_MM for front, back in pairs):  # rounding aside
         raise ProjectFileError(f"The {prefix}elements must be listed in order along the axis.")
     assembly_names = _assembly_names_from_list(data["assemblies"], prefix)
     next_assembly_id = _integer(data["next_assembly"], f"{prefix}next_assembly")

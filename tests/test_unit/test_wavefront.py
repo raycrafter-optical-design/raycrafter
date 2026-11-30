@@ -84,6 +84,33 @@ def test_a_diverging_or_converging_beam_is_still_one_wavefront(vergence_dioptres
     assert bench.psf().strehl > 0.99
 
 
+@pytest.mark.parametrize("vergence_dioptres", [-10.0, -5.0, 5.0])
+def test_a_beams_wavefront_does_not_depend_on_where_the_design_is_on_the_axis(
+    vergence_dioptres,
+):
+    """A diverging beam's virtual point may lie beyond where the rays are launched."""
+    strehls = []
+    for lens_z_mm in (30.0, 150.0, 400.0):
+        bench = Bench(empty=True)
+        bench.add_lens("AC254-050-A", lens_z_mm)
+        bench.set_field(0, diameter_mm=4.0, vergence_dioptres=vergence_dioptres)
+        bench.autofocus()
+        strehls.append(bench.psf().strehl)
+
+    assert strehls[0] > 0.9
+    assert strehls[1:] == pytest.approx([strehls[0]] * 2, abs=0.002)
+
+
+def test_a_hardly_diverging_beam_is_as_good_as_a_plane_one():
+    plane = good_lens()
+    plane.set_field(0, angle_deg=2.0)
+    expected = plane.psf().strehl
+
+    plane.set_field(0, vergence_dioptres=-1e-12)
+
+    assert plane.psf().strehl == pytest.approx(expected, abs=0.001)
+
+
 def test_an_object_point_gives_a_psf_too():
     bench = Bench(empty=True)
     bench.add_lens("AC254-100-A", 200.0)
@@ -143,14 +170,67 @@ def test_a_badly_aberrated_system_gives_no_false_strehl():
 
 
 @pytest.mark.parametrize("build", [examples.scan_relay, examples.galilean_beam_expander])
-def test_a_collimated_output_has_no_psf(build):
+def test_a_collimated_output_has_no_psf_but_a_strehl_ratio(build):
+    """Issue #114."""
     state = build()
 
-    assert "No diffraction image" in compute_psf(state).unavailable_reason
+    assert compute_psf(state).unavailable_reason.startswith(
+        "No diffraction image: the output is collimated"
+    )
     bench = Bench(empty=True)
     bench._tools.model.state = replace(state)
     sweep = bench.wavefront_vs_field(max_angle_deg=2.0, points=3)
-    assert sweep.unavailable_reason and sweep.strehl.size == 0
+    assert not sweep.unavailable_reason and sweep.collimated
+    assert np.all(np.isfinite(sweep.rms_waves)) and np.all(sweep.strehl[:, 0] > 0.8)
+
+
+def paraxial_expander() -> Bench:
+    bench = Bench(empty=True)
+    bench.add_paraxial_lens(100.0, 100.0)
+    bench.add_paraxial_lens(50.0, 250.0)
+    bench.set_field(0, diameter_mm=10.0, wavelength_nm=WAVELENGTH_NM)
+    return bench
+
+
+def test_an_ideal_beam_expander_has_a_perfect_wavefront_on_and_off_the_axis():
+    sweep = paraxial_expander().wavefront_vs_field(max_angle_deg=2.0, points=3)
+
+    assert sweep.collimated
+    assert sweep.rms_waves[0] == pytest.approx(0.0, abs=1e-4)
+    assert sweep.strehl[0] == pytest.approx(1.0, abs=1e-4)
+
+
+def test_a_weak_lens_leaves_the_defocus_theory_gives_against_a_plane_wave():
+    """A collimated beam of radius a through a lens of long focal length f leaves with a
+    parabolic wavefront, a^2 / 2f from centre to rim. Its RMS over a filled circle is that
+    over 2 sqrt(3); over the grid of rays, that times the spread of r^2 across its points."""
+    bench = Bench(empty=True)
+    bench.add_paraxial_lens(10000.0, 100.0)
+    bench.set_field(0, diameter_mm=2.0, wavelength_nm=WAVELENGTH_NM)
+    bench.set_image_z(110.0)
+
+    sweep = bench.wavefront_vs_field(max_angle_deg=1.0, points=2)
+
+    # On the image plane, 10 mm on, the beam has radius a (1 - d / f) and curvature f - d.
+    radius_mm, curvature_mm = 1.0 * (1.0 - 10.0 / 10000.0), 10000.0 - 10.0
+    x, y, _row, _column = pupil_grid(33)
+    rim_waves = radius_mm**2 / (2 * curvature_mm) / (WAVELENGTH_NM * 1e-6)
+    expected = rim_waves * np.std(x**2 + y**2)
+    assert expected == pytest.approx(rim_waves / (2 * np.sqrt(3)), rel=0.02)
+    assert sweep.collimated
+    assert sweep.rms_waves[0, 0] == pytest.approx(expected, rel=0.001)
+    marechal = np.exp(-((2.0 * np.pi * expected) ** 2))
+    assert sweep.strehl[0, 0] == pytest.approx(marechal, abs=0.001)
+
+
+def test_a_diverging_output_has_neither():
+    bench = Bench(empty=True)
+    bench.add_paraxial_lens(-100.0, 100.0)
+    bench.set_field(0, diameter_mm=10.0)
+
+    assert "far from any focus" in bench.psf().unavailable_reason
+    sweep = bench.wavefront_vs_field(max_angle_deg=2.0, points=3)
+    assert "not collimated" in sweep.unavailable_reason and sweep.strehl.size == 0
 
 
 def test_no_light_and_no_lens_give_reasons():

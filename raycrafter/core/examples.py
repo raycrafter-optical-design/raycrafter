@@ -118,7 +118,8 @@ def galilean_telescope() -> OpticalState:
     eye_focal_length_mm = 17.0
     eye_relief_mm = 10.0  # from the eyepiece to the eye
     objective = _catalogue_lens("ACT508-300-A")
-    eyepiece = _catalogue_lens("LC2679")  # curved face to the objective: less aberration
+    # Curved face to the objective: a smaller tilted spot, though a larger one on the axis.
+    eyepiece = _catalogue_lens("LC2679")
     eyepiece.z = objective.back_z + 260.0
     eye = make_paraxial_lens(eye_focal_length_mm, diameter_mm=40.0)
     eye.z = eyepiece.back_z + eye_relief_mm
@@ -153,7 +154,8 @@ def keplerian_telescope() -> OpticalState:
     eye_focal_length_mm = 17.0
     state = galilean_telescope()
     objective = state.elements[0]
-    eyepiece = _catalogue_lens("AC254-030-A")  # curved face to the objective: less aberration
+    # Curved face to the objective: a smaller tilted spot, though a larger one on the axis.
+    eyepiece = _catalogue_lens("AC254-030-A")
     eyepiece.z = objective.back_z + 320.0
     objective.locked_to_next = False
     state.elements = [objective, eyepiece]

@@ -18,6 +18,8 @@ named in each docstring, as functions of an ``OpticalState``:
 - ``gap_optimisation``: setting a gap to collimate the output or focus.
 - ``focusing``: autofocus, and the image of the source plane.
 - ``analysis``: spots, MTF, ray fans and the other analyses.
+- ``focus_curves``: through-focus and field curvature.
+- ``availability``: which analyses mean something for a design.
 - ``focal_rays``: the rays near the image plane, by wavelength.
 - ``overlays``: the teaching overlays.
 - ``collimation``: readouts of the light leaving the system.
@@ -50,6 +52,7 @@ from raycrafter.core import (
     analysis,
     apertures,
     assemblies,
+    availability,
     back_aperture,
     beam_crossing,
     collimation,
@@ -62,6 +65,7 @@ from raycrafter.core import (
     fields,
     focal_links,
     focal_rays,
+    focus_curves,
     focusing,
     gap_optimisation,
     gaps,
@@ -270,8 +274,8 @@ class OpticalModel:
         return gaps.air_gaps(self.state)
 
     def set_gap(self, element_index: int, gap_mm: float) -> None:
-        """Set the gap behind an element, moving everything downstream (see ``gaps.set_gap``)."""
-        gaps.set_gap(self.state, element_index, gap_mm)
+        """Set the gap behind an element, moving everything downstream (``placement.set_gap``)."""
+        placement.set_gap(self.state, element_index, gap_mm)
 
     def set_gap_locked(self, element_index: int, locked: bool) -> None:
         """Lock or unlock the gap behind an element (see ``gaps.set_gap_locked``)."""
@@ -552,9 +556,15 @@ class OpticalModel:
         """The bench as 3D geometry, for the 3D views (``scene.build_scene``)."""
         return scene.build_scene(self.state)
 
-    def compute_through_focus(self, fast_trace: analysis.FastTrace) -> analysis.ThroughFocusResult:
-        """RMS radius against image plane position (see ``analysis.compute_through_focus``)."""
-        return analysis.compute_through_focus(self.state, fast_trace)
+    def unavailable_analyses(self) -> dict[str, str]:
+        """Why analyses mean nothing for this design (``availability.unavailable_reasons``)."""
+        return availability.unavailable_reasons(self.state)
+
+    def compute_through_focus(
+        self, fast_trace: analysis.FastTrace
+    ) -> focus_curves.ThroughFocusResult:
+        """RMS radius against image plane position (``focus_curves.compute_through_focus``)."""
+        return focus_curves.compute_through_focus(self.state, fast_trace)
 
     def compute_ray_fan(self) -> analysis.RayFanResult:
         """Transverse ray aberration (see ``analysis.compute_ray_fan``)."""
@@ -564,9 +574,9 @@ class OpticalModel:
         """FFT MTF of the selected field (see ``analysis.compute_mtf``)."""
         return analysis.compute_mtf(self.state)
 
-    def compute_field_curvature(self) -> analysis.FieldCurvatureResult:
-        """Best focus against field angle (see ``analysis.compute_field_curvature``)."""
-        return analysis.compute_field_curvature(self.state)
+    def compute_field_curvature(self) -> focus_curves.FieldCurvatureResult:
+        """Best focus against field angle (see ``focus_curves.compute_field_curvature``)."""
+        return focus_curves.compute_field_curvature(self.state)
 
     def compute_distortion(
         self, reference: str = "chief_ray", mapping: str = "f-tan"
@@ -690,16 +700,17 @@ class OpticalModel:
     def add_named_design(self, name: str, note: str = "") -> None:
         """Keep the bench as a new named design (``named_designs.add_design``)."""
         named_designs.add_design(self.named_designs, self.state, name, note)
-        self.chosen_design = name.strip()
+        self.chosen_design = self.history.current_tag = name.strip()
 
     def update_named_design(self, name: str) -> None:
         """Keep the bench in place of a named design (``named_designs.update_design``)."""
         named_designs.update_design(self.named_designs, name, self.state)
-        self.chosen_design = name
+        self.chosen_design = self.history.current_tag = name
 
     def edit_named_design(self, name: str, new_name: str, note: str) -> None:
         """Rename a named design, change its note (``named_designs.edit_design``)."""
         named_designs.edit_design(self.named_designs, name, new_name, note)
+        self.history.rename_tag(name, new_name.strip())
         if self.chosen_design == name:
             self.chosen_design = new_name.strip()
 
@@ -721,15 +732,15 @@ class OpticalModel:
 
     def record_undo_step(self, merge_key: Hashable | None = None) -> None:
         """Make the changes since the last step undoable as one (see ``UndoHistory.record``)."""
-        self.history.record(self.state, merge_key)
+        self.history.record(self.state, merge_key, self.chosen_design)
 
     def amend_undo_step(self) -> None:
         """Take the bench as it is into the current step, without making a new one."""
-        self.history.amend(self.state)
+        self.history.amend(self.state, self.chosen_design)
 
     def clear_undo_history(self) -> None:
         """Forget every undo step: the bench as it is now becomes the starting point."""
-        self.history.reset(self.state)
+        self.history.reset(self.state, self.chosen_design)
 
     def undo(self) -> bool:
         """Go back one step. Returns False (changing nothing) if there is none."""
@@ -743,6 +754,7 @@ class OpticalModel:
         if state is None:
             return False
         self.state = state
+        self.chosen_design = self.history.current_tag
         return True
 
     # ---------------------------------------------------------------- files
@@ -794,6 +806,7 @@ class OpticalModel:
         self.new_design()
         self.state = example
         self.mark_saved()
+        self.clear_undo_history()
 
     def save_project(
         self, file_path: str | Path | None = None, forget_import: bool = False

@@ -3,22 +3,28 @@
 ## Scope
 `c.analysis` `c.distortion` `c.field_sweep` `c.collimation` `c.focal_rays` `c.overlays`
 `c.glass_path` `c.transmission` `c.dispersion` `c.vignetting` `c.wavefront` `c.ideal_lens_path`
-`c.polychromatic` `c.beam_crossing` `c.image_simulation`.
+`c.polychromatic` `c.beam_crossing` `c.image_simulation` `c.focus_curves` `c.availability`.
 Tests: unit `test_physics` `test_fast_trace` `test_distortion` `test_field_sweep`
 `test_back_aperture` `test_collimation` `test_focal_rays` `test_overlays` `test_glass` `test_vignetting` `test_wavefront`
-`test_ideal_lens_path` `test_polychromatic` `test_beam_crossing` `test_image_simulation`; gui
-`test_report_3d` (distortion tab). A new analysis needs a check against a known value (CLAUDE.md).
+`test_ideal_lens_path` `test_polychromatic` `test_beam_crossing` `test_image_simulation`
+`test_availability`; gui `test_report_3d` (distortion tab), `test_availability`. A new analysis needs a check against a known value (CLAUDE.md).
 
 ## Map
 - `c.analysis`: result dataclasses (`SpotResult` `RayPaths` `SystemSummary` `FNumberResult`
-  `DetectorLight` `FastTrace` `ThroughFocusResult` `RayFanResult` `MtfResult`
-  `FieldCurvatureResult`) and
+  `DetectorLight` `FastTrace` `RayFanResult` `MtfResult`) and
   functions of an OS: `trace_fast` (fast path: every fld's spot + SV rays
   (`OS.rays_per_field` of them) + summary and open-aperture sizes in one trace; with a ray
-  count, each fld's light at the detector too), `compute_detector`, `compute_through_focus`,
-  `compute_ray_fan`, `compute_f_number`, `compute_mtf` (OL `FFTMTF`), `compute_field_curvature`,
+  count, each fld's light at the detector too), `compute_detector`,
+  `compute_ray_fan`, `compute_f_number`, `compute_mtf` (OL `FFTMTF`), `rms_through_focus`,
   `airy_radius`, `transmitted`, `stop_clipped_by` (what cuts
   the on-axis light before the stop), `open_aperture_diameter_mm`.
+- `c.focus_curves`: `compute_through_focus` -> `ThroughFocusResult` (window spans the IP and
+  the focus), `compute_field_curvature` -> `FieldCurvatureResult`. Empty, with
+  `unavailable_reason`, where there is no focus.
+- `c.availability`: the rules for when an analysis means nothing (#114), "" or a one-line
+  reason: `focus_reason` (`focusing.real_focus_z`), `through_focus_reason`,
+  `field_curvature_reason` (also needs a fld off axis), `psf_reason`;
+  `unavailable_reasons` greys out MW's tabs.
 - `c.distortion`: `compute_distortion` -> `DistortionResult`: grid distortion, and the curve
   against object height (finite object) or field angle (beams, against f-tan and f-theta, #48);
   traced by RaCr.
@@ -43,7 +49,9 @@ Tests: unit `test_physics` `test_fast_trace` `test_distortion` `test_field_sweep
 
 - `c.glass_path`: `central_ray_path` -> `CentralRayPath`: the surfaces one fld's chief ray
   crosses and its path in each glass (one trace); glass data questions (`refractive_index`,
-  `absorption_range_nm`, `dispersion_range_nm`, `substituted_glass`).
+  `absorption_range_nm`, `dispersion_range_nm`, `has_dispersion_formula`,
+  `formula_range_notes`, `substituted_glass`). Absorption data are used only near their
+  range (`transmission.ABSORPTION_MARGIN`); a material with no formula gives no GDD.
 - `c.transmission`: `compute_transmission` -> `TransmissionResult` (per surface, per glass, per
   lens, `notes`), `compute_transmission_spectrum` (#88). Coating reflectance:
   `l.thorlabs.coating_reflectance`, looked up by part number. Plots: `r.glass_figures`; report
@@ -55,14 +63,16 @@ Tests: unit `test_physics` `test_fast_trace` `test_distortion` `test_field_sweep
   share transmitted and `Blocker`s (the element that stops each lost ray), and relative
   illumination with the aperture filled (`stop.with_stop_filled`): light through per patch of
   scene over the image area the chief ray maps it to (`covered_area`: polynomial fit over the
-  pupil). NaN for collimated output and diverging beams. Plot data: `plot_geometry`
+  pupil). NaN for a collimated output with no image (`wavefront.output_is_collimated`) and diverging
+  beams. Plot data: `plot_geometry`
   (`vignetting_curves`, `vignetting_text`, `vignetting_notes`); GUI `g.sweep_panels`.
 
 - `c.wavefront`: `trace_wavefronts` -> `PupilWave`: each ray's phase at the chief ray's point on
   the IP (start path + OL's `opd` + plane-wave extrapolation); wavefront error (piston and tilt
   removed), PSF (Debye sum, `intensity`), `strehl` (peak search). `compute_psf` -> `PsfResult`
-  (#49), `compute_wavefront_vs_field` -> `WavefrontVsFieldResult` (#47). Grids: `pupil_grid`,
-  refined to `FINE_PUPIL_SAMPLES` where too steep. GUI `g.wavefront_panels`; report
+  (#49), `compute_wavefront_vs_field` -> `WavefrontVsFieldResult` (#47). Collimated output:
+  `PupilWave.against_plane_wave` (`collimated` in the result; no PSF). Grids: `pupil_grid`,
+  refined to `FINE_PUPIL_SAMPLES` where too steep, and no PSF or Strehl if still too steep. GUI `g.wavefront_panels`; report
   `r.wavefront_figures`.
 
 - `c.beam_crossing`: `compute_beam_crossing` -> `BeamCrossingResult` (#57): for beams at two or
@@ -85,12 +95,14 @@ Tests: unit `test_physics` `test_fast_trace` `test_distortion` `test_field_sweep
 - `c.image_simulation` (#125): a picture as the design images it, geometric, on demand.
   `prepare_image_simulation` -> `ImagePlan` traces one radius of a flat scene (tangents of
   angles for beams, mm for an object) at each colour (`default_wavelengths_nm`: C, d, F, or the
-  design's), lit as the selected fld (centred); `render_image` (arrays only, so it can run in
+  design's), lit as the selected fld (centred, no vergence, beams pivoting at the stop or first
+  surface; the limiting aperture filled if the fld overfills it); `render_image` (arrays only, so it can run in
   a thread; progress and stop) interpolates and rotates each ray's landing point and adds up
   light (linear; pictures are sRGB: `to_light`, `to_srgb`). Pupil places stay fixed as the cell
   turns round the axis (each radius is traced from a polar pupil grid, `_pupil_grid`): turning
   them with it drew rings far from focus. Shading: ray blocking, plus
-  `c.vignetting.light_from_scene` for a filled aperture. `chessboard`, `load_picture`. GUI
+  `c.vignetting.light_from_scene` for a filled aperture. `chessboard`, `load_picture` (EXIF
+  orientation; large pictures shrunk). GUI
   `g.image_simulation_window`; plot `r.image_figures`. Not in the report (too slow to keep live).
 
 ## Selected fld vs all flds
@@ -102,7 +114,9 @@ selected fld is swept; the footprint shows every fld too.
 1. Result dataclass + `compute_x(state)` in `c.analysis` (or a new `c.<name>` if large, like
    `c.distortion`). Reuse `trace_fast` rays where possible; avoid extra traces.
 2. Test against a known value (paraxial formula, Zemax number, or OL).
-3. OM wrapper (bench.md). GUI panel on the slow path (gui.md). Report figure + explanation
+3. If it means nothing for some designs: a rule in `c.availability`, an `unavailable_reason`
+   in the result, and its tab in `MW.update_tab_availability`.
+4. OM wrapper (bench.md). GUI panel on the slow path (gui.md). Report figure + explanation
    (report3d.md). `DesignTools`/`Bench` access (scripting.md).
 
 ## Rules and pitfalls
@@ -124,7 +138,8 @@ selected fld is swept; the footprint shows every fld too.
 - Use only transmitted rays; no light -> empty/NaN result with `has_light` False, never a crash.
 - Sweeping a fld through angles: `fields.swung_to_angle` (field curvature and `c.field_sweep`),
   so a beam pivots where it crosses SP, or at the filled stop. A design's flds tilt in y only;
-  x tilts exist only in the footprint's grid (`ray_launch.TiltedBeam`).
+  x tilts exist only inside analyses (`ray_launch.TiltedBeam`: footprint, distortion and
+  vignetting grids).
 - RMS spot radius is about each spot's own centroid (as the spot diagram). OL's own RMS-against-field
   analysis centres on the primary wavelength's chief ray, so adds coma shift and lateral colour;
   centred that way, SMOD4.5 agreed with OL to 4 digits (not clipped, 12 rings), and the
@@ -232,3 +247,15 @@ shading from a filled aperture, as relative illumination, plus what blocks the f
 white = C, d, F unless the design is not visible; pupil places do not turn with the radius. Rob agreed.
 W: fast, and enough for a symmetric design. Rejected: shading from the fld's own cone (a fixed NA
 does not dim as cos^4); places turning (rings far from focus) or random per cell (grain).
+
+### 261130 Analyses that mean nothing are greyed with a reason; Strehl when collimated (#114)
+D: through-focus needs a real focus (autofocus's test), field curvature that and a fld off axis,
+PSF an image on the IP; else empty, with a reason, in every front end. A collimated output keeps
+RMS wavefront and Strehl. Rob agreed.
+W: a "best focus" there was arbitrary. Rejected: gating on "collimated" (a later lens may focus).
+
+### 261130 Collimated Strehl is against a plane wave (#114)
+D: each ray is carried to a plane across the beam on the IP and compared with a flat wavefront,
+tilt removed, i.e. focused by a perfect lens there (`PupilWave.against_plane_wave`). Rob agreed.
+W: parallel rays referred to a point on the IP, as for an image, mean nothing. Strehl and RMS do
+not depend on that lens's focal length. Checked against theory; not yet against Zemax.

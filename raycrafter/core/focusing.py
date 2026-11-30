@@ -32,7 +32,7 @@ from __future__ import annotations
 import numpy as np
 
 from raycrafter.core import analysis, gaps
-from raycrafter.core.collimation import COLLIMATED_DIVERGENCE_URAD
+from raycrafter.core.collimation import COLLIMATED_DIVERGENCE_URAD, rms_divergence_urad
 from raycrafter.core.focal_rays import best_focus_offset
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.state import BeamField, OpticalState
@@ -57,13 +57,11 @@ def focus_z(state: OpticalState) -> float:
     spot = analysis.trace_spot(state)
     if not spot.has_light:
         return state.image_z
-    collimated = _divergence_urad(spot) < COLLIMATED_DIVERGENCE_URAD
-    best_z = _real_focus_z(state, spot)
-    reach_z = state.image_z + COLLIMATED_REACH_MM if collimated else FURTHEST_IMAGE_MM
-    if best_z is not None and best_z <= reach_z:
+    best_z = real_focus_z(state, spot)
+    if best_z is not None:
         return best_z
 
-    if not collimated:
+    if not is_collimated(spot):
         raise ValueError(
             "The light comes to no focus behind the last lens, so the image plane was left "
             "where it is"
@@ -164,30 +162,31 @@ def source_image_z(state: OpticalState) -> float | None:
     return image_z
 
 
-def _real_focus_z(state: OpticalState, spot: analysis.SpotResult) -> float | None:
-    """The z of the smallest RMS spot behind the last element, or None if that is no focus.
+def real_focus_z(state: OpticalState, spot: analysis.SpotResult) -> float | None:
+    """The z (mm) of a real focus of a spot's light, or None if it comes to none (see the
+    module docstring). The spot must have been traced to the current image plane.
 
-    The rays were traced once to the current image plane and are straight lines in air, so
-    the best focus follows from their positions and slopes (``focal_rays.best_focus_offset``)
-    with nothing traced again.
+    The rays are straight lines in air, so where their RMS radius is smallest follows from
+    their positions and slopes (``focal_rays.best_focus_offset``) with nothing traced again.
     """
+    if not spot.has_light:
+        return None
     offset_mm = best_focus_offset((spot.position_x, spot.position_y), (spot.slope_x, spot.slope_y))
     best_z = state.image_z + offset_mm
     if not state.last_back_z() < best_z <= FURTHEST_IMAGE_MM:  # also False for NaN
+        return None
+    if is_collimated(spot) and best_z > state.image_z + COLLIMATED_REACH_MM:
         return None
     offsets = [state.last_back_z() - state.image_z, best_z - state.image_z]
     at_lens, at_best = analysis.rms_through_focus(spot, offsets)
     return best_z if at_best < FOCUS_SHRINK * at_lens else None
 
 
-def _divergence_urad(spot: analysis.SpotResult) -> float:
-    """The RMS angle (µrad) of the spot's rays to their mean direction.
+def is_collimated(spot: analysis.SpotResult) -> bool:
+    """True if a spot's rays leave the lenses collimated.
 
     The same measure as ``collimation.compute_collimation`` takes, from rays already traced
     (they are straight behind the last lens), so that "Lock focus" costs no second trace.
     """
     directions = np.column_stack([spot.slope_x, spot.slope_y, np.ones_like(spot.slope_x)])
-    directions /= np.linalg.norm(directions, axis=1, keepdims=True)
-    mean = directions.mean(axis=0)
-    sines = np.linalg.norm(np.cross(directions, mean / np.linalg.norm(mean)), axis=1)
-    return float(np.sqrt(np.mean(sines**2))) * 1e6
+    return rms_divergence_urad(directions) < COLLIMATED_DIVERGENCE_URAD

@@ -1,34 +1,33 @@
 """The Python scripting API (raycrafter.api.Bench), headless and connected to a window."""
 
 import doctest
+import importlib
 import json
 import math
+from pathlib import Path
 
 import numpy as np
 import pytest
 from matplotlib.figure import Figure
 
 import raycrafter
-from raycrafter import (
-    aperture_methods,
-    api,
-    assembly_methods,
-    design_files,
-    field_methods,
-    gap_methods,
-)
+from raycrafter import api, design_files
 from raycrafter.api import Bench
+from raycrafter.core.examples import scan_relay
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.state import state_from_dict, state_to_dict
 from raycrafter.lenscatalog import selection
 from raycrafter.mcp_server.link import LinkServer
 from raycrafter.mcp_server.tools import LINK_ONLY_TOOL_NAMES, TOOL_NAMES, DesignTools
+from raycrafter.report.html_report import build_report_from_data
 
 
 def test_the_examples_in_the_docstrings_are_right():
     """The docstring examples are the API's documentation, so they must actually work."""
-    modules = (api, aperture_methods, assembly_methods, design_files, field_methods)
-    for module in (*modules, gap_methods, selection):
+    package = Path(raycrafter.__file__).parent
+    mixins = sorted(path.stem for path in package.glob("*_methods.py"))
+    modules = [importlib.import_module(f"raycrafter.{name}") for name in mixins]
+    for module in (api, design_files, selection, *modules):
         # The mixin modules (field_methods, ...) use Bench in their examples without importing it.
         result = doctest.testmod(module, optionflags=doctest.ELLIPSIS, extraglobs={"Bench": Bench})
         assert result.failed == 0
@@ -281,3 +280,30 @@ def test_summary_values_are_plain_python_numbers():
     for value in (summary.effective_focal_length_mm, summary.image_z_mm):
         assert type(value) is float
     assert not math.isnan(summary.rms_spot_radius_um[0])
+
+
+def test_the_reports_from_a_script_and_from_the_window_agree_about_coatings():
+    bench = Bench()  # a coated achromat
+
+    from_window = build_report_from_data(state_to_dict(bench.state()))
+
+    assert "not in the catalogue" not in from_window
+    transmission = f"{100.0 * bench.transmission().total:.1f}%"
+    assert transmission in from_window
+
+
+def test_the_report_of_an_empty_bench_says_there_is_no_lens(tmp_path):
+    path = Bench(empty=True).write_report(tmp_path / "report.html")
+
+    assert "There is no lens on the bench" in path.read_text(encoding="utf-8")
+
+
+def test_a_collimated_output_is_given_no_f_number_in_the_report():
+    page = build_report_from_data(state_to_dict(scan_relay()))
+
+    assert "f-number" not in page.split("<main>")[1].split("</header>")[0]
+
+
+def test_a_missing_element_is_a_value_error_for_the_back_aperture():
+    with pytest.raises(ValueError, match="no element"):
+        Bench().back_aperture_footprint(9)

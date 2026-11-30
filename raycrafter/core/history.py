@@ -3,7 +3,8 @@
 ``UndoHistory`` does not watch the bench. A front end tells it when an action is complete
 (``record``), e.g. when a drag ends rather than on every movement, so that one action is one
 step. Because whole ``OpticalState`` copies are kept, anything stored in the state can be
-undone without code of its own here.
+undone without code of its own here. Beside each snapshot is a *tag*, which comes back with
+it: the model keeps there the named design the bench was then (``named_designs``).
 """
 
 from __future__ import annotations
@@ -49,19 +50,27 @@ class UndoHistory:
     ----------
     state : OpticalState
         The starting point: there is nothing to undo before it.
+    tag : str, optional
+        That of the starting point (see ``current_tag``).
     clock : callable, optional
         Returns the time in seconds; used to merge changes made in quick succession.
     """
 
-    def __init__(self, state: OpticalState, clock: Callable[[], float] = time.monotonic) -> None:
+    def __init__(
+        self,
+        state: OpticalState,
+        clock: Callable[[], float] = time.monotonic,
+        tag: str | None = None,
+    ) -> None:
         self._clock = clock
-        self.reset(state)
+        self.reset(state, tag)
 
-    def reset(self, state: OpticalState) -> None:
+    def reset(self, state: OpticalState, tag: str | None = None) -> None:
         """Forget every step and start again from ``state``."""
         self._current = copy.deepcopy(state)
-        self._undo_states: list[OpticalState] = []
-        self._redo_states: list[OpticalState] = []
+        self.current_tag = tag  # that of the snapshot shown
+        self._undo_states: list[tuple[OpticalState, str | None]] = []
+        self._redo_states: list[tuple[OpticalState, str | None]] = []
         self._merge_key: Hashable | None = None  # of the last step, while it can still grow
         self._merge_time_s = 0.0
 
@@ -75,7 +84,9 @@ class UndoHistory:
         """True if there is an undone step to redo."""
         return bool(self._redo_states)
 
-    def record(self, state: OpticalState, merge_key: Hashable | None = None) -> None:
+    def record(
+        self, state: OpticalState, merge_key: Hashable | None = None, tag: str | None = None
+    ) -> None:
         """Note the bench as it is after an action. Nothing happens if nothing changed.
 
         Selecting another field is not a step of its own, even though "Lock focus" may then
@@ -89,13 +100,16 @@ class UndoHistory:
             Names what was changed, e.g. one value in a spin box. Changes with the same key
             less than MERGE_WINDOW_S apart become a single step. Leave it out for actions
             that are always a step of their own.
+        tag : str, optional
+            What goes with the snapshot (see the module docstring).
         """
         selection_changed = state.selected_field_index != self._current.selected_field_index
         if selection_changed and _same_apart_from_image(state, self._current):
-            self.amend(state)
+            self.amend(state, tag)
             return
         if same_design(state, self._current):
             self._current = replace(self._current, selected_field_index=state.selected_field_index)
+            self.current_tag = tag
             return
 
         now = self._clock()
@@ -105,31 +119,38 @@ class UndoHistory:
             and now - self._merge_time_s <= MERGE_WINDOW_S
         )
         if not merging:
-            self._undo_states.append(self._current)
+            self._undo_states.append((self._current, self.current_tag))
             del self._undo_states[:-MAX_UNDO_STEPS]
-        self._current = copy.deepcopy(state)
+        self._current, self.current_tag = copy.deepcopy(state), tag
         self._redo_states.clear()
         self._merge_key, self._merge_time_s = merge_key, now
 
         # A merged change that ends where it started (a value stepped up and back down)
         # leaves nothing to undo.
-        if merging and same_design(self._current, self._undo_states[-1]):
-            self._current = self._undo_states.pop()
+        if merging and same_design(self._current, self._undo_states[-1][0]):
+            self._current, self.current_tag = self._undo_states.pop()
             self._stop_merging()
 
-    def amend(self, state: OpticalState) -> None:
+    def rename_tag(self, old: str, new: str) -> None:
+        """Give every snapshot tagged ``old`` the tag ``new``."""
+        for snapshots in (self._undo_states, self._redo_states):
+            snapshots[:] = [(state, new if tag == old else tag) for state, tag in snapshots]
+        if self.current_tag == old:
+            self.current_tag = new
+
+    def amend(self, state: OpticalState, tag: str | None = None) -> None:
         """Replace the current snapshot without making a step; redo remains available.
 
         For changes that are not user actions, e.g. "Lock focus" refocusing after an undo.
         """
-        self._current = copy.deepcopy(state)
+        self._current, self.current_tag = copy.deepcopy(state), tag
         self._stop_merging()
 
     def forget_imported_source(self) -> None:
         """Drop the record of the imported file from every snapshot, so undo cannot bring it
         back (see ``OpticalModel.save_project(forget_import=True)``)."""
         for snapshots in (self._undo_states, self._redo_states):
-            snapshots[:] = [replace(state, imported_from=None) for state in snapshots]
+            snapshots[:] = [(replace(state, imported_from=None), tag) for state, tag in snapshots]
         self._current = replace(self._current, imported_from=None)
 
     def undo(self) -> OpticalState | None:
@@ -141,13 +162,15 @@ class UndoHistory:
         return self._step(self._redo_states, self._undo_states)
 
     def _step(
-        self, source: list[OpticalState], destination: list[OpticalState]
+        self,
+        source: list[tuple[OpticalState, str | None]],
+        destination: list[tuple[OpticalState, str | None]],
     ) -> OpticalState | None:
         """Move the current snapshot onto ``destination`` and take the next from ``source``."""
         if not source:
             return None
-        destination.append(self._current)
-        self._current = source.pop()
+        destination.append((self._current, self.current_tag))
+        self._current, self.current_tag = source.pop()
         self._stop_merging()
         return copy.deepcopy(self._current)
 

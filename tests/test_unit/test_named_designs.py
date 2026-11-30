@@ -160,12 +160,12 @@ def test_the_comparison_has_a_column_per_design_and_shared_scales(model):
 
 
 def test_plots_with_nothing_to_show_are_left_out(model):
-    # Every field is on the axis, so no design has distortion: no row for it.
+    # Every field is on the axis, so no design has distortion or field curvature: no rows.
     designs = [ComparedDesign(each.name, each.note, each.state) for each in model.named_designs]
     page = build_comparison_html(designs)
     assert ">Distortion</th>" not in page and ">Grid distortion</th>" not in page
     assert ">Rays at focus</th>" in page
-    assert page.count('class="plot"') == 2 * (len(COMPARED_PLOTS) - 2)
+    assert page.count('class="plot"') == 2 * (len(COMPARED_PLOTS) - 3)
     # One design with a tilted beam has it; the other says why it has none.
     designs[1].state.fields[0].angle_deg = 3.0
     page = build_comparison_html(designs)

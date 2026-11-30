@@ -19,6 +19,7 @@ from raycrafter.core.fields import (
     chief_ray_angle_deg,
     set_finite_object,
 )
+from raycrafter.core.focus_curves import compute_field_curvature
 from raycrafter.core.optic_builder import build_optic, save_zmx
 from raycrafter.core.placement import make_paraxial_lens
 from raycrafter.core.project_file import (
@@ -147,7 +148,7 @@ def test_the_mtf_of_an_object_point_is_that_of_the_same_cone_as_a_beam(height_mm
 
 
 def test_field_curvature_of_the_paraxial_microscope_is_flat(microscope):
-    curvature = analysis.compute_field_curvature(microscope)
+    curvature = compute_field_curvature(microscope)
     assert np.all(np.isfinite(curvature.tangential_shift))
     assert np.abs(curvature.tangential_shift).max() < 1e-6
     assert np.abs(curvature.sagittal_shift).max() < 1e-6
@@ -157,11 +158,13 @@ def test_a_finite_object_has_no_f_number(microscope):
     assert analysis.compute_f_number(microscope) is None
 
 
-def test_an_object_on_the_first_lens_gives_nan_rather_than_an_error(microscope):
+def test_an_object_on_the_first_lens_gives_a_reason_rather_than_an_error(microscope):
     microscope.source_z = microscope.elements[0].z
     fast_trace = analysis.trace_fast(microscope)
     assert np.isnan(fast_trace.summary.magnification)
-    assert np.all(np.isnan(analysis.compute_field_curvature(microscope).tangential_shift))
+    assert (
+        compute_field_curvature(microscope).unavailable_reason == "The object is on the first lens"
+    )
 
 
 # ------------------------------------------------------------- switching field kind

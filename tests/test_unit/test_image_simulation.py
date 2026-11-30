@@ -28,11 +28,13 @@ PIXELS = 200
 ONE_WAVELENGTH = (587.6,)
 
 
-def paraxial_camera(finite_distance_mm: float | None = None) -> Bench:
+def paraxial_camera(
+    finite_distance_mm: float | None = None, diameter_mm: float | None = None
+) -> Bench:
     """An ideal 50 mm lens with a narrow beam, focused on a distant scene, or on an object
     this far in front of it."""
     bench = Bench(empty=True)
-    bench.add_paraxial_lens(50.0, 200.0)
+    bench.add_paraxial_lens(50.0, 200.0, diameter_mm=diameter_mm)
     bench.set_field(0, diameter_mm=2.0, wavelength_nm=ONE_WAVELENGTH[0])
     if finite_distance_mm is None:
         bench.set_image_z(250.0)
@@ -298,3 +300,91 @@ def test_pictures_are_read_from_files(tmp_path):
     broken.write_text("not a picture")
     with pytest.raises(ValueError, match="Cannot read"):
         load_picture(broken)
+
+
+@pytest.mark.parametrize("numerical_aperture", [0.06, 0.1])  # the lens takes 0.05
+def test_a_field_wider_than_the_aperture_still_dims_as_cos_to_the_fourth(numerical_aperture):
+    """The aperture's own dimming must not be counted twice."""
+    bench = paraxial_camera(100.0, diameter_mm=10.0)
+    bench.set_field(0, numerical_aperture=numerical_aperture)
+
+    result = compute_image_simulation(bench.state(), np.ones((8, 8)), 90.0, ONE_WAVELENGTH, PIXELS)
+
+    height_mm = 100.0 * np.tan(np.radians(20.0))
+    assert value_at(result, 0.0, -height_mm) == pytest.approx(
+        np.cos(np.radians(20.0)) ** 4, abs=0.01
+    )
+    assert "aperture filled" in " ".join(result.notes)
+
+
+@pytest.mark.parametrize("iris_mm", [6.0, 3.5, 2.2, 1.8])
+def test_white_next_to_the_axis_is_one_however_far_the_aperture_is_stopped_down(iris_mm):
+    bench = paraxial_camera(diameter_mm=10.0)
+    bench.set_field(0, diameter_mm=10.0)
+    bench.add_aperture(front_z_mm=199.0, diameter_mm=iris_mm)
+    bench.set_image_z(250.0)
+
+    result = compute_image_simulation(bench.state(), np.ones((8, 8)), 10.0, ONE_WAVELENGTH, 100)
+
+    assert result.unavailable_reason == ""
+    assert value_at(result, 0.0, 0.0) == pytest.approx(1.0, abs=0.01)
+
+
+def test_a_slow_beam_brought_to_a_focus_is_not_taken_for_collimated():
+    bench = Bench(empty=True)
+    bench.add_paraxial_lens(500.0, 100.0)
+    bench.set_field(0, diameter_mm=1.0)
+    bench.set_image_z(600.0)
+
+    assert compute_image_simulation(bench.state(), pixels=60).unavailable_reason == ""
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [dict(vergence_dioptres=-10.0), dict(), dict(vergence_dioptres=3.0)],
+)
+def test_a_distant_scene_is_lit_alike_whatever_the_beams_vergence_and_source_plane(changes):
+    bench = paraxial_camera(diameter_mm=10.0)
+    expected = compute_image_simulation(bench.state(), np.ones((8, 8)), 30.0, ONE_WAVELENGTH, 100)
+
+    bench.set_field(0, **changes)
+    bench.lock_source_gap(False)
+    bench.set_source_z(0.0)
+    result = compute_image_simulation(bench.state(), np.ones((8, 8)), 30.0, ONE_WAVELENGTH, 100)
+
+    assert result.image == pytest.approx(expected.image, abs=1e-6)
+
+
+def test_a_very_tall_picture_is_bounded_or_refused():
+    state = paraxial_camera().state()
+
+    plan = prepare_image_simulation(state, np.ones((600, 100)), pixels=400)
+
+    assert max(plan.shape) < 500
+    with pytest.raises(ValueError, match="times as tall"):
+        prepare_image_simulation(state, np.ones((3000, 60)))
+
+
+def test_a_large_picture_is_shrunk():
+    assert as_picture(np.ones((3000, 6000), dtype=np.uint8) * 255).shape == (1000, 2000, 3)
+
+
+def test_a_photograph_is_turned_the_way_up_it_was_taken(tmp_path):
+    from PIL import Image
+
+    path = tmp_path / "turned.jpg"
+    stored = Image.new("L", (64, 32), 255)
+    exif = stored.getexif()
+    exif[274] = 6  # to be shown turned a quarter clockwise
+    stored.save(path, exif=exif)
+
+    assert load_picture(path).shape == (64, 32, 3)
+
+
+def test_an_empty_bench_with_object_points_says_there_is_no_lens():
+    bench = Bench(empty=True)
+    bench.set_finite_object()
+
+    result = compute_image_simulation(bench.state())
+
+    assert result.unavailable_reason == "No lens on the bench"

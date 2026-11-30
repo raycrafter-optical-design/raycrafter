@@ -52,7 +52,7 @@ class PlaneMethods:
         Example
         -------
         >>> bench = Bench()
-        >>> rear = bench.key_planes()[1]
+        >>> rear = bench.key_planes()[2]
         >>> rear.label, round(rear.distance_mm, 1)
         ('F\u2032 of ACT508-200-A', 190.6)
         """

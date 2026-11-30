@@ -184,5 +184,6 @@ class WavefrontVsFieldPanel(_SwitchedPanel):
             plot.setYRange(0, 1.25 * top, padding=0)
         else:
             plot.setYRange(0, 1.35, padding=0)  # head room for the legend
-        plot.setTitle(f"{field_name(result.field_index)} swung", size="10pt")
+        against = " (against a plane wave)" if result.collimated else ""
+        plot.setTitle(f"{field_name(result.field_index)} swung{against}", size="10pt")
         self.setToolTip("\n".join(result.notes))

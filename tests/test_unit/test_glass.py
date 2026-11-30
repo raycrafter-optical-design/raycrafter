@@ -8,13 +8,20 @@ import pytest
 from raycrafter.api import Bench
 from raycrafter.core.dispersion import broadened_pulse_fs, group_velocity_dispersion
 from raycrafter.core.glass_path import (
+    GlassPiece,
     absorption_range_nm,
     central_ray_path,
     refractive_index,
     substituted_glass,
 )
 from raycrafter.core.model import OpticalModel
-from raycrafter.core.transmission import CEMENTED, COATED, UNCOATED_SURFACE
+from raycrafter.core.transmission import (
+    CEMENTED,
+    COATED,
+    UNCOATED_SURFACE,
+    _internal_transmission,
+    compute_transmission,
+)
 from raycrafter.lenscatalog import thorlabs
 from raycrafter.mcp_server.tools import DesignTools
 from raycrafter.report import build_report_html
@@ -217,3 +224,38 @@ def test_the_report_lists_every_surface():
 
     assert "Transmission" in page and "Pulse dispersion" in page
     assert "surface 3, coated" in page and "Glass GDD" in page
+
+
+@pytest.mark.parametrize("material, wavelength_nm", [("BAF2", 800.0), ("SILICON", 1550.0)])
+def test_absorption_data_far_from_the_wavelength_are_not_used(material, wavelength_nm):
+    """Both are transparent there; their data are for other wavelengths."""
+    piece = GlassPiece(0, "lens", material, 5.0)
+
+    passed = _internal_transmission(piece, np.array([wavelength_nm]))
+
+    assert passed == pytest.approx(1.0)
+
+
+def test_a_material_with_no_dispersion_formula_gives_no_gdd():
+    assert np.isnan(group_velocity_dispersion("WATER", 800.0)[0])
+    assert np.isfinite(group_velocity_dispersion("N-BK7", 800.0)[0])
+
+
+def test_there_is_no_field_minus_one():
+    with pytest.raises(IndexError):
+        compute_transmission(Bench().state(), -1)
+
+
+def test_a_closed_iris_blocks_the_ray_through_paraxial_lenses_too():
+    bench = Bench(empty=True)
+    bench.add_aperture(90.0, diameter_mm=0.0)
+    bench.add_paraxial_lens(100.0, 100.0)
+
+    assert "blocked" in bench.transmission().unavailable_reason
+
+
+def test_a_wavelength_outside_a_glasss_formula_is_said():
+    bench = bench_with("LA1509", 150.0)
+
+    for result in (bench.polychromatic_spot(), bench.focal_shift()):
+        assert any("outside the dispersion formula" in note for note in result.notes)

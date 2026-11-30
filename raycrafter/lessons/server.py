@@ -209,7 +209,7 @@ class LessonServer:
 
     def _is_a_step(self, name: str, number: str) -> bool:
         """True if ``number`` (as text, from an address) is a step of the lesson."""
-        return number.isdigit() and 1 <= int(number) <= len(load_lesson(name).steps)
+        return number.isdecimal() and 1 <= int(number) <= len(load_lesson(name).steps)
 
     def _lesson_page(self, name: str) -> str:
         if name not in self._pages:

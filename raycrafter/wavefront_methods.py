@@ -63,6 +63,8 @@ class WavefrontMethods:
         the design's fields. Focus first (``autofocus``). The result has ``angles_deg``,
         ``wavelengths_nm``, ``strehl`` and ``rms_waves`` (one row per wavelength),
         ``vignetted`` and ``notes``. A Strehl ratio of 0.8 or more is diffraction limited.
+        With a collimated output (``collimated`` is True, and nothing to focus) each
+        wavefront is compared with a plane wave.
 
         Parameters
         ----------
