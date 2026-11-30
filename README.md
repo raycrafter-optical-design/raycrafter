@@ -67,7 +67,7 @@ the rays (as thin rods), in mm with z along the optical axis. It needs an option
 pip install "raycrafter[cad]"
 ```
 
-The rays can be added as lines. Edge flats and chamfers are not modelled, and paraxial lenses,
+Edge flats and chamfers are not modelled, and paraxial lenses,
 apertures and the detector are not exported. From a script, use
 `bench.save_step("my_design.step", ray_rings=2)`.
 

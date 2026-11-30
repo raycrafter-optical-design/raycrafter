@@ -85,7 +85,10 @@ class AgentLink(QObject):
         self._request_received.emit(request)
         if not request.finished.wait(REQUEST_TIMEOUT_S):
             request.abandoned = True
-            raise ValueError("The RayCrafter window is busy and did not run the request")
+            raise ValueError(
+                "The RayCrafter window did not answer in time: it is busy, or still working "
+                "on the request"
+            )
         if request.error is not None:
             raise request.error
         return request.result

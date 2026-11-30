@@ -219,10 +219,9 @@ class SweepMethods:
 
         Raises
         ------
-        IndexError
-            If there is no such element.
         ValueError
-            If there is no such field, or the angle or number of points is out of range.
+            If there is no such element or field, or the angle or number of points is out of
+            range.
 
         Example
         -------
@@ -242,4 +241,7 @@ class SweepMethods:
         12.0
         """
         state = self._state(field_index)
-        return field_sweep.compute_back_aperture(state, element_index, max_angle_deg, points)
+        try:
+            return field_sweep.compute_back_aperture(state, element_index, max_angle_deg, points)
+        except IndexError as error:
+            raise ValueError(str(error)) from error

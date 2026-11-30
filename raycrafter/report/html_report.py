@@ -291,11 +291,9 @@ def build_report_from_data(state_data: dict) -> str:
 
     With no lens on the bench, the page only says so.
     """
-    state = state_from_dict(state_data)
-    if not state.lenses:
-        return message_html("There is no lens on the bench: add one to see its report.")
-    model = OpticalModel(catalog={}, add_default_lens=False)  # no catalogue is needed
-    model.state = state
+    # The catalogue tells the transmission which coating each lens has.
+    model = OpticalModel(add_default_lens=False)
+    model.state = state_from_dict(state_data)
     return build_report_html(model)
 
 
@@ -310,9 +308,11 @@ def build_report_html(model: OpticalModel) -> str:
     Returns
     -------
     str
-        A complete, self-contained HTML document.
+        A complete, self-contained HTML document. With no lens on the bench it only says so.
     """
     state = model.state
+    if not state.lenses:
+        return message_html("There is no lens on the bench: add one to see its report.")
     fast_trace = model.trace_fast()
     through_focus = model.compute_through_focus(fast_trace)
     mtf = model.compute_mtf()
@@ -332,27 +332,30 @@ def build_report_html(model: OpticalModel) -> str:
         chip_html("Image plane", f"z = {state.image_z:.1f} mm"),
         chip_html("RMS radius", rms_radius_text(spot, "µm")),
     ]
-    if summary is not None:
+    collimation = model.compute_collimation()
+    # A collimated output has no image, so no f-number or Airy radius; from beams it also
+    # makes the system afocal, with no focal length worth quoting.
+    has_image = not collimation.is_collimated
+    if summary is not None and (has_image or state.has_finite_object):
         chips += [
             chip_html("EFL", focal_length_text(summary.effective_focal_length)),
             chip_html("BFL", focal_length_text(summary.back_focal_length)),
         ]
-        if summary.magnification is not None:
-            chips.append(chip_html("Magnification", magnification_text(summary.magnification)))
+    if summary is not None and summary.magnification is not None:
+        chips.append(chip_html("Magnification", magnification_text(summary.magnification)))
     if state.has_finite_object:
         image_x, image_y = fast_trace.chief_ray_image_points[state.selected_field_index]
         chips.append(chip_html("Image height", image_point_text(image_x, image_y)))
-    f_number = model.compute_f_number()
+    f_number = model.compute_f_number() if has_image else None
     if f_number is not None:
         chips.append(chip_html("f-number", f_number_text(f_number)))
-    if airy is not None:
+    if airy is not None and has_image:
         chips.append(chip_html("Airy radius", f"{airy * 1000:.1f} µm"))
     stop = stop_index(state)
     if stop is not None:
         filled = "filled by the fields" if state.fields_fill_stop else "not filled"
         name = html.escape(state.elements[stop].name)
         chips.append(chip_html("Aperture stop", f"{name}, {filled}"))
-    collimation = model.compute_collimation()
     if collimation.is_collimated:
         chips.append(chip_html("Output", html.escape(collimation_text(collimation))))
     # With every field on the axis the range swept is only a default, so no tile then.

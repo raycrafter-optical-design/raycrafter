@@ -271,7 +271,8 @@ class AnalysisMethods:
             ``"distortion"``, ``"footprint"``, ``"rms_vs_field"``, ``"vignetting"``,
             ``"psf"``, ``"wavefront_vs_field"``, ``"back_aperture"``,
             ``"pupil_walk"``, ``"focal_rays"``, ``"teaching"``, ``"transmission"``,
-            ``"dispersion"`` (``PLOT_KINDS``).
+            ``"dispersion"``, ``"colour_spot"``, ``"colour_mtf"``, ``"focal_shift"``,
+            ``"image_simulation"`` (``PLOT_KINDS``).
         field_index : int, optional
             The field for the single-field plots; the selected one if left out.
 

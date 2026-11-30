@@ -71,7 +71,7 @@ NO_IMAGE_REASON = (
     "No diffraction image: the image plane is far from any focus, or the output is collimated"
 )
 COLLIMATED_PSF_REASON = (
-    "No diffraction image: the output is collimated (its Strehl ratio is under Strehl/field)"
+    "No diffraction image: the output is collimated (see the Strehl ratio against field angle)"
 )
 FAR_FROM_FOCUS_PSF_REASON = "No diffraction image: the image plane is far from any focus"
 NO_WAVEFRONT_REASON = (

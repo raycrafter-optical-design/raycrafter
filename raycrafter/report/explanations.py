@@ -285,7 +285,8 @@ EXPLANATIONS = {
             "The grey grid is scaled by the magnification (or, for beams, the focal length) measured "
             "next to the axis on the image plane. Each image point is that of the chief ray: the "
             "central ray of a beam, or from an object point the ray aimed at the centre of the "
-            "first lens. A missing point means its chief ray is blocked.",
+            "first lens (while the fields fill the aperture stop, through the centre of the "
+            "stop). A missing point means its chief ray is blocked.",
         ],
     ),
     "distortion": (

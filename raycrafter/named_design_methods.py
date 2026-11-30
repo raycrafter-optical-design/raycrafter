@@ -25,7 +25,8 @@ from raycrafter.report.comparison import ComparedDesign, build_comparison_html
 
 @dataclass(frozen=True)
 class DesignInfo:
-    """A named design: its name and note, and whether the bench is it."""
+    """A named design: its name and note, and whether it is the current one: the one the bench
+    is, or came from and has been edited since."""
 
     name: str
     note: str

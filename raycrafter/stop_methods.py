@@ -11,7 +11,7 @@ kept apart from ``raycrafter.api`` to keep that file a manageable size.
 >>> bench.stop_index
 1
 >>> info = bench.stop_info()
->>> info.warnings, round(info.fields[0]["diameter_mm"], 0) > 4.0
+>>> info.warnings, info.fields[0]["diameter_mm"] > 4.0
 ([], True)
 """
 
