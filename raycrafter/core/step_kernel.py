@@ -19,14 +19,15 @@ from OCP.BRep import BRep_Builder
 from OCP.BRepBuilderAPI import (
     BRepBuilderAPI_MakeEdge,
     BRepBuilderAPI_MakeFace,
+    BRepBuilderAPI_MakePolygon,
     BRepBuilderAPI_MakeWire,
 )
 from OCP.BRepCheck import BRepCheck_Analyzer
-from OCP.BRepPrimAPI import BRepPrimAPI_MakeCylinder, BRepPrimAPI_MakeRevol
+from OCP.BRepPrimAPI import BRepPrimAPI_MakeCylinder, BRepPrimAPI_MakePrism, BRepPrimAPI_MakeRevol
 from OCP.collections import HArray1_gp_Pnt
 from OCP.GC import GC_MakeArcOfCircle
 from OCP.GeomAPI import GeomAPI_Interpolate
-from OCP.gp import gp_Ax1, gp_Ax2, gp_Dir, gp_Pnt, gp_Trsf, gp_Vec
+from OCP.gp import gp_Ax1, gp_Ax2, gp_Dir, gp_Elips, gp_Pnt, gp_Trsf, gp_Vec
 from OCP.IFSelect import IFSelect_RetDone
 from OCP.Message import Message, Message_Gravity
 from OCP.Quantity import Quantity_Color, Quantity_ColorRGBA, Quantity_TOC_sRGB
@@ -53,7 +54,7 @@ class SolidError(ValueError):
 
 @dataclass
 class Part:
-    """One named thing to write: a lens (its glass solids) or a field's rays.
+    """One named thing to write: a lens (its glass solids), a mirror or a field's rays.
 
     Attributes
     ----------
@@ -63,8 +64,12 @@ class Part:
         Hex colour, e.g. ``"#3b7dd8"``.
     shapes : list of (str, TopoDS_Shape)
         Named shapes, relative to the part's origin. More than one makes a sub-assembly.
-    z_mm : float
-        Where the part's origin is on the optical axis.
+    origin_mm : tuple of float
+        Where the part's origin is in space (x, y, z).
+    rotation : numpy.ndarray, optional
+        Shape (3, 3), a proper rotation (determinant +1): the part's own axes, as columns, in
+        space. None for the identity. A reflection is refused by the kernel; a lens, which is
+        symmetric about its axis, is placed by the rotation that has the same axis.
     opacity : float
         How opaque its surfaces are, 0 to 1.
     """
@@ -72,7 +77,8 @@ class Part:
     name: str
     colour: str
     shapes: list[tuple[str, TopoDS_Shape]]
-    z_mm: float = 0.0
+    origin_mm: tuple[float, float, float] = (0.0, 0.0, 0.0)
+    rotation: np.ndarray | None = None
     opacity: float = 1.0
 
 
@@ -99,6 +105,53 @@ def rods(lines: list[np.ndarray], diameter_mm: float) -> TopoDS_Shape:
             cylinder = BRepPrimAPI_MakeCylinder(axis, diameter_mm / 2.0, length).Shape()
             builder.Add(compound, cylinder)
     return compound
+
+
+def plate(
+    centre: np.ndarray,
+    across: np.ndarray,
+    along: np.ndarray,
+    half_across_mm: float,
+    half_along_mm: float,
+    is_rectangle: bool,
+    back: np.ndarray,
+    thickness_mm: float,
+) -> TopoDS_Shape:
+    """A flat plate (a fold mirror) in space coordinates, as one solid.
+
+    Its face is a rectangle or an ellipse about ``centre``, with the given half sizes along the
+    unit vectors ``across`` and ``along``; the plate stands out from the face by
+    ``thickness_mm`` in the direction of the unit vector ``back`` (perpendicular to both).
+    Built where it stands, not moved: a mirror's axes may be left-handed, which no placement
+    of a solid can have.
+    """
+    origin = gp_Pnt(*(float(value) for value in centre))
+    if is_rectangle:
+        corners = [
+            centre + sign_across * half_across_mm * across + sign_along * half_along_mm * along
+            for sign_across, sign_along in ((-1, -1), (1, -1), (1, 1), (-1, 1))
+        ]
+        if np.dot(np.cross(across, along), back) < 0.0:
+            corners.reverse()  # the face must face the way the plate stands out
+        polygon = BRepBuilderAPI_MakePolygon()
+        for corner in corners:
+            polygon.Add(gp_Pnt(*(float(value) for value in corner)))
+        polygon.Close()
+        wire = polygon.Wire()
+    else:
+        major_first = half_across_mm >= half_along_mm
+        x_direction = across if major_first else along
+        ellipse = gp_Elips(
+            gp_Ax2(
+                origin, gp_Dir(*(float(v) for v in back)), gp_Dir(*(float(v) for v in x_direction))
+            ),
+            max(half_across_mm, half_along_mm),
+            min(half_across_mm, half_along_mm),
+        )
+        wire = BRepBuilderAPI_MakeWire(BRepBuilderAPI_MakeEdge(ellipse).Edge()).Wire()
+    face = BRepBuilderAPI_MakeFace(wire, True).Face()
+    step = gp_Vec(*(float(value) for value in back * thickness_mm))
+    return BRepPrimAPI_MakePrism(face, step).Shape()
 
 
 def _point(z_mm: float, height_mm: float) -> gp_Pnt:
@@ -227,10 +280,17 @@ def _colour(hex_colour: str, opacity: float) -> Quantity_ColorRGBA:
     return Quantity_ColorRGBA(Quantity_Color(red, green, blue, Quantity_TOC_sRGB), opacity)
 
 
-def _translation(z_mm: float) -> TopLoc_Location:
-    move = gp_Trsf()
-    move.SetTranslation(gp_Vec(0.0, 0.0, float(z_mm)))
-    return TopLoc_Location(move)
+def _location(
+    origin_mm: tuple[float, float, float], rotation: np.ndarray | None
+) -> TopLoc_Location:
+    """Where a part's own axes are in space: rotated, then moved to ``origin_mm``."""
+    matrix = np.eye(3) if rotation is None else np.asarray(rotation, dtype=float)
+    place = gp_Trsf()
+    # The kernel takes the three rows of the 3 x 4 matrix; it refuses one that is not a rotation.
+    place.SetValues(
+        *(float(value) for row, shift in zip(matrix, origin_mm) for value in (*row, shift))
+    )
+    return TopLoc_Location(place)
 
 
 def write_assembly(assembly_name: str, parts: list[Part], file_path: Path) -> None:
@@ -270,7 +330,7 @@ def write_assembly(assembly_name: str, parts: list[Part], file_path: Path) -> No
             for name, shape in part.shapes:
                 shape_label = add_shape(name, shape, part)
                 add_component(label, shape_label, name, TopLoc_Location())
-        add_component(assembly, label, part.name, _translation(part.z_mm))
+        add_component(assembly, label, part.name, _location(part.origin_mm, part.rotation))
     shape_tool.UpdateAssemblies()
 
     writer = STEPCAFControl_Writer()
