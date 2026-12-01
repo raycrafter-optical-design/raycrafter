@@ -15,6 +15,7 @@ from dataclasses import dataclass, field
 import numpy as np
 import pyqtgraph as pg
 from PyQt6.QtCore import Qt
+from PyQt6.QtWidgets import QGraphicsPathItem
 
 from raycrafter import palette
 from raycrafter.core.apertures import DEFAULT_OPEN_DIAMETER_MM
@@ -23,7 +24,7 @@ from raycrafter.core.plot_geometry import (
     NO_SIZE_PLANE_HALF_HEIGHT_MM,
     aperture_blade_mm,
     aperture_radius_mm,
-    lens_surface_arcs,
+    lens_outline,
 )
 from raycrafter.core.state import AnyElement, PlacedAperture, PlacedLens
 from raycrafter.gui.style import colour_with_alpha, join_with_gaps
@@ -97,10 +98,9 @@ class LensShape(ElementShape):
             )
             self.items = [self.outline, self.arrowheads]
         else:
-            # The front and back outlines drive the fill; the outline curve draws the shape.
-            self.front_curve = pg.PlotCurveItem()
-            self.back_curve = pg.PlotCurveItem()
-            self.fill = pg.FillBetweenItem(self.front_curve, self.back_curve)
+            # The fill is one path holding every glass body; the outline curve draws the lines.
+            self.fill = QGraphicsPathItem()
+            self.fill.setPen(pg.mkPen(None))
             self.items = [self.fill, self.outline]
         for item in self.items:
             plot_item.addItem(item)
@@ -116,20 +116,11 @@ class LensShape(ElementShape):
             self._draw_paraxial(element, colour, line_style)
             return
 
-        edge_y, surface_arcs_z = lens_surface_arcs(element)
-
-        # The glass body runs from the first surface to the last; internal cemented surfaces
-        # are drawn as lines on top.
-        front_z, back_z = surface_arcs_z[0], surface_arcs_z[-1]
-        self.front_curve.setData(front_z, edge_y)
-        self.back_curve.setData(back_z, edge_y)
-
-        rim_segments_z = [[front_z[0], back_z[0]], [front_z[-1], back_z[-1]]]
-        rim_segments_y = [[edge_y[0]] * 2, [edge_y[-1]] * 2]
-        outline_z, outline_y = join_with_gaps(
-            surface_arcs_z + rim_segments_z, [edge_y] * len(surface_arcs_z) + rim_segments_y
-        )
-        self.outline.setData(outline_z, outline_y)
+        shapes = lens_outline(element)
+        path = pg.arrayToQPath(*_joined(shapes.bodies), connect="finite")
+        path.setFillRule(Qt.FillRule.WindingFill)
+        self.fill.setPath(path)
+        self.outline.setData(*_joined(shapes.lines))
 
         self.outline.setPen(pg.mkPen(colour, width=1.8, style=line_style))
         fill_alpha = GHOST_FILL_ALPHA if dashed else LENS_FILL_ALPHA
@@ -146,6 +137,11 @@ class LensShape(ElementShape):
         self.arrowheads.setData(
             x=[lens.z, lens.z], y=[half_height, -half_height], symbol=[top_symbol, bottom_symbol]
         )
+
+
+def _joined(pieces: list[tuple[np.ndarray, np.ndarray]]) -> tuple[np.ndarray, np.ndarray]:
+    """Several (z, y) pieces as one pair of arrays, with a gap (NaN) between pieces."""
+    return join_with_gaps([z for z, _y in pieces], [y for _z, y in pieces])
 
 
 class ApertureShape(ElementShape):

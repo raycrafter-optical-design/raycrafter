@@ -7,6 +7,8 @@ picture.
 
 from __future__ import annotations
 
+from dataclasses import dataclass
+
 import numpy as np
 
 from raycrafter import palette
@@ -20,7 +22,12 @@ from raycrafter.core.fields import chief_ray_angle_deg, field_height_mm
 from raycrafter.core.focal_rays import WavelengthRays
 from raycrafter.core.overlays import Annotations
 from raycrafter.core.polychromatic import FocalShiftResult, PolychromaticSpotResult
-from raycrafter.core.prescription import surface_sag
+from raycrafter.core.prescription import (
+    face_sag,
+    glass_elements,
+    surface_sag,
+    surfaces_in_air,
+)
 from raycrafter.core.scan_mirror import scan_angles_deg, side_outline
 from raycrafter.core.state import (
     AXIS_START_Z,
@@ -136,24 +143,93 @@ def principal_plane_half_height_mm(state: OpticalState) -> float:
     return max((lens.semi_aperture for lens in state.lenses), default=10.0)
 
 
-def lens_surface_arcs(lens: PlacedLens, point_count: int = 60) -> tuple[np.ndarray, list]:
-    """The curve of every surface of a lens, in its current position and orientation.
+@dataclass(frozen=True)
+class LensOutline:
+    """How a lens with glass in it is drawn in the side view, each part as (z, y) arrays.
 
-    Returns
-    -------
-    edge_y : numpy.ndarray
-        Heights from -semi_aperture to +semi_aperture (mm).
-    surface_arcs_z : list of numpy.ndarray
-        For each surface, front to back, the z of the surface at each height in ``edge_y``.
-        The first and last arcs bound the glass body; the ones between are cemented faces.
+    Attributes
+    ----------
+    bodies : list of (numpy.ndarray, numpy.ndarray)
+        Closed shapes to fill as glass.
+    lines : list of (numpy.ndarray, numpy.ndarray)
+        Lines to draw: the surfaces, the edges, and the blades of any opening in air.
     """
+
+    bodies: list[tuple[np.ndarray, np.ndarray]]
+    lines: list[tuple[np.ndarray, np.ndarray]]
+
+
+def lens_outline(lens: PlacedLens, point_count: int = 60) -> LensOutline:
+    """The shapes that draw a lens, in its current position and orientation.
+
+    A lens whose surfaces all have the lens's clear aperture is one body, from its first
+    surface to its last, with every surface drawn across it. Where surfaces have their own
+    (a complete design, #146), each glass element is a body of its own, its narrower face
+    flat out to the wider one's rim, and a surface in air is drawn as the blades about its
+    opening.
+
+    Parameters
+    ----------
+    lens : PlacedLens
+        A lens with surfaces (not a paraxial one).
+    point_count : int
+        How many points each surface is drawn with.
+    """
+    if all(surface.semi_aperture_mm is None for surface in lens.surfaces):
+        return _single_body_outline(lens, point_count)
+
+    surfaces = lens.surfaces_in_use()
+    bodies, lines = [], []
+    for element in glass_elements(surfaces, lens.semi_aperture):
+        outer_mm = element.outer_radius_mm
+        corners = [element.front_semi_aperture_mm, element.back_semi_aperture_mm]
+        edge_y = np.union1d(
+            np.linspace(-outer_mm, outer_mm, point_count), [*corners, *np.negative(corners)]
+        )
+        front_z = (
+            lens.z
+            + element.front_z
+            + face_sag(element.front, np.abs(edge_y), element.front_semi_aperture_mm)
+        )
+        back_z = front_z + element.thickness_at_mm(np.abs(edge_y))
+        body, body_lines = _glass_body(edge_y, [front_z, back_z])
+        bodies.append(body)
+        lines += body_lines
+
+    semi_apertures_mm = lens.surface_semi_apertures_mm()
+    for number, vertex_z in surfaces_in_air(surfaces):
+        opening_mm = semi_apertures_mm[number]
+        if opening_mm < lens.semi_aperture:
+            rim_sag = float(surface_sag(surfaces[number], np.array(opening_mm)))
+            blade_z = np.full(2, lens.z + vertex_z + rim_sag)
+            for side in (1.0, -1.0):
+                lines.append((blade_z, side * np.array([opening_mm, lens.semi_aperture])))
+    return LensOutline(bodies, lines)
+
+
+def _single_body_outline(lens: PlacedLens, point_count: int) -> LensOutline:
+    """One body from the first surface to the last, all of them as wide as the lens."""
     edge_y = np.linspace(-lens.semi_aperture, lens.semi_aperture, point_count)
     surface_arcs_z = []
     vertex_z = lens.z
     for surface in lens.surfaces_in_use():
         surface_arcs_z.append(vertex_z + surface_sag(surface, edge_y))
         vertex_z += surface.thickness_after
-    return edge_y, surface_arcs_z
+    body, lines = _glass_body(edge_y, surface_arcs_z)
+    return LensOutline([body], lines)
+
+
+def _glass_body(
+    edge_y: np.ndarray, surface_arcs_z: list[np.ndarray]
+) -> tuple[tuple[np.ndarray, np.ndarray], list[tuple[np.ndarray, np.ndarray]]]:
+    """The glass from the first of these surfaces to the last, and its lines: every surface
+    (the ones between are cemented faces) and the bottom and top edges."""
+    front_z, back_z = surface_arcs_z[0], surface_arcs_z[-1]
+    body = (np.concatenate([front_z, back_z[::-1]]), np.concatenate([edge_y, edge_y[::-1]]))
+    lines = [(arc_z, edge_y) for arc_z in surface_arcs_z]
+    for rim in (0, -1):
+        lines.append((np.array([front_z[rim], back_z[rim]]), np.full(2, edge_y[rim])))
+    return body, lines
 
 
 def back_aperture_tag_text(element: AnyElement) -> str:

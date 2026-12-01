@@ -27,7 +27,10 @@ Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane
   `changed_detector`, `remove_detector`, `place_detector`; equal-area `pupil_points` and
   `contains`. `c.analysis` traces them.
 - `c.stop`: which element is the aperture stop (`is_stop`, one at most) and whether the flds
-  fill it (`OS.fields_fill_stop`): `set_stop`, `set_fields_fill_stop`, `filled_stop`.
+  fill it (`OS.fields_fill_stop`): `set_stop`, `set_fields_fill_stop`, `filled_stop`; where in
+  the element it is (`stop_surface_number`, `stop_z_mm`, `stop_radius_mm`: a design's own
+  stop, else the front). A design brings its stop (`take_up_own_stop`, called by
+  `c.placement` and `c.replacement` as lenses go on the bench).
 - `c.back_aperture`: which element the beams are looked at on (`is_back_aperture`, one at most):
   `set_back_aperture`, `back_aperture_index`, `clear_radius_mm`. Analysed by `c.field_sweep`.
 - `c.key_planes`: focal points of each lens or asm (`all_focal_planes`, `lens_unit`), foci of the
@@ -279,3 +282,9 @@ written to project or ZMX files; a replacement takes over the old lens's id. Par
 W: an index changes as elements move, also by hand between two calls of a connected script.
 Scripts need to hold a lens only while they run; saving ids needs a new file format. Random,
 not counted: a stale id never matches an element of a later session.
+
+### 261201 A design brings its own stop, filled (#146)
+D: a lens with its own stop put on a bench with no stop becomes the stop and the fields fill it
+(not with the scan mirror on). Added, inserted or swapped in; not on loading a file.
+W: Rob chose this over only tagging it, or nothing: a design's rays should go through its iris
+without being asked. Typed widths and object NA are then unused until filling is unticked.

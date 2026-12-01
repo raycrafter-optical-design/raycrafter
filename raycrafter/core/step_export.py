@@ -1,11 +1,11 @@
 """Export a design as a STEP file, for CAD tools (#115, #116).
 
 ``export_step`` writes one STEP assembly holding a solid for each glass element of each lens:
-its two surfaces (not triangles) turned about the optical axis out to the clear diameter, and
-the cylindrical edge between them. Spheres and flats are exact; a conic or aspheric surface is
-a smooth curve through points of its profile, within far less than a wavelength. A lens of one
-element is a part named by its part number; a cemented or air-spaced lens is a sub-assembly of
-its glass elements.
+its two surfaces (not triangles) turned about the optical axis, each out to its clear diameter
+(the narrower one flat from there to the wider), and the cylindrical edge between them. Spheres
+and flats are exact; a conic or aspheric surface is a smooth curve through points of its
+profile, within far less than a wavelength. A lens of one element is a part named by its part
+number; a cemented or air-spaced lens is a sub-assembly of its glass elements.
 
 Coordinates are the bench's, in mm: z along the optical axis, y up in the side view. Each
 lens has its own origin at its front vertex, placed at the lens's z.
@@ -184,7 +184,7 @@ def _unique_names(lenses: list[PlacedLens]) -> list[str]:
 
 def _lens_solids(kernel: ModuleType, name: str, lens: PlacedLens) -> list:
     """(name, solid) for each glass element, with the lens's front vertex at z = 0."""
-    elements = glass_elements(lens.surfaces_in_use())
+    elements = glass_elements(lens.surfaces_in_use(), lens.semi_aperture)
     solids = []
     for number, element in enumerate(elements, start=1):
         solid_name = name
@@ -196,7 +196,8 @@ def _lens_solids(kernel: ModuleType, name: str, lens: PlacedLens) -> list:
                 element.front_z,
                 element.back,
                 element.back_z,
-                lens.semi_aperture,
+                element.front_semi_aperture_mm,
+                element.back_semi_aperture_mm,
             )
         except kernel.SolidError as error:
             raise StepExportError(f"{name} cannot be made into a solid: {error}") from error

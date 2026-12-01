@@ -545,22 +545,22 @@ def _match_catalogue(
 
     Only entries with the same curvatures (read cheaply from their ZMX text) are parsed and
     compared in full, since parsing every entry with Optiland would take seconds. The clear
-    aperture must match too when the file gives one.
+    apertures must match too, surface by surface, where the file gives them.
     """
     curvature_key = _curvature_key([surface.radius for surface in surfaces])
     known_apertures = [aperture.semi_aperture_mm for aperture in apertures if aperture]
     for part_number, entry in catalog.items():
         if _catalogue_curvature_key(entry.zmx_text) != curvature_key:
             continue
-        if known_apertures and any(
-            abs(aperture - entry.semi_aperture) > SEMI_APERTURE_TOLERANCE_MM
-            for aperture in known_apertures
-        ):
-            continue
-        catalogue_surfaces = prescription_from_zmx_text(entry.zmx_text)
+        widest_mm = entry.semi_aperture + SEMI_APERTURE_TOLERANCE_MM
+        if any(aperture > widest_mm for aperture in known_apertures):
+            continue  # no surface of the entry is this wide: not worth parsing it
+        catalogue_surfaces = prescription_from_zmx_text(entry.zmx_text, entry.per_surface_apertures)
         for flipped in (False, True):
             oriented = flipped_prescription(catalogue_surfaces) if flipped else catalogue_surfaces
-            if _same_prescription(oriented, surfaces):
+            if _same_prescription(oriented, surfaces) and _same_apertures(
+                oriented, apertures, entry.semi_aperture
+            ):
                 return PlacedLens(
                     part_number=part_number,
                     surfaces=catalogue_surfaces,
@@ -572,6 +572,20 @@ def _match_catalogue(
                     mount_type=entry.mount_type,
                 )
     return None
+
+
+def _same_apertures(
+    expected: list[LensSurface], found: list[ClearAperture | None], lens_semi_aperture_mm: float
+) -> bool:
+    """True if every aperture the file gives is that of the catalogue surface it is on."""
+    for surface, aperture in zip(expected, found):
+        if aperture is None:
+            continue
+        own_mm = surface.semi_aperture_mm
+        expected_mm = lens_semi_aperture_mm if own_mm is None else own_mm
+        if abs(aperture.semi_aperture_mm - expected_mm) > SEMI_APERTURE_TOLERANCE_MM:
+            return False
+    return True
 
 
 def _curvature_key(radii: list[float]) -> tuple[float, ...]:

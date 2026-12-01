@@ -401,7 +401,9 @@ class DesignTools(
         """Place a catalogue lens just after the last lens (the image plane moves if needed).
 
         ``vendor`` is needed only if two vendors use the part number. The result includes
-        ``new_element_index``.
+        ``new_element_index``. A complete design (vendor "Other") put on a bench with no
+        aperture stop becomes the stop, at its own iris, and the fields are set to fill it
+        (``set_fields_fill_stop`` turns that off).
         """
         entry = self._catalog_entry(part_number, vendor)
         self.model.add_lens(entry.part_number, entry.vendor)

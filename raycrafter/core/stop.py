@@ -5,7 +5,9 @@ one aperture, one lens or nothing (the default): ``is_stop`` on the element.
 
 - An aperture that is the stop has a set diameter (an open one is set to its present size
   as it becomes the stop, and cannot be opened while it is the stop).
-- A lens that is the stop limits the light at its front surface, to its clear aperture.
+- A lens that is the stop limits the light at one of its surfaces, to that surface's clear
+  aperture: at a complete design's own stop (``LensSurface.is_own_stop``), which may be inside
+  it; otherwise at its front surface.
 
 With ``OpticalState.fields_fill_stop`` on, every field is launched so that its rays fill the
 stop (``ray_launch`` aims them): a beam keeps its angle and vergence, and the stop sets its
@@ -13,15 +15,19 @@ offset and width; an object point keeps its position, and the stop sets its dire
 cone. The chief ray passes through the centre of the stop. With the setting off, or no stop,
 rays are launched as the fields describe them.
 
+A complete design brings its stop with it: put on a bench with no stop, it becomes the stop
+and the fields fill it (``take_up_own_stop``).
+
 It has no Qt code.
 """
 
 from __future__ import annotations
 
 import copy
+from collections.abc import Sequence
 from dataclasses import dataclass, replace
 
-from raycrafter.core.state import AnyElement, OpticalState, PlacedAperture
+from raycrafter.core.state import AnyElement, OpticalState, PlacedAperture, PlacedLens
 
 # Rays are aimed this fraction of the way to the stop's edge, so that the outermost ones, which
 # are solved only to a tolerance (``ray_launch.AIM_TOLERANCE``), never end up outside it,
@@ -34,7 +40,7 @@ class FilledStop:
     """The stop the fields are to fill."""
 
     element_index: int
-    surface_index: int  # of its front surface in the optical system (the object is 0)
+    surface_index: int  # of its surface in the optical system (the object is 0)
     radius_mm: float
 
 
@@ -43,12 +49,52 @@ def stop_index(state: OpticalState) -> int | None:
     return next((index for index, element in enumerate(state.elements) if element.is_stop), None)
 
 
+def stop_surface_number(element: AnyElement) -> int:
+    """Which of an element's surfaces, counted from its front, is the stop when the element
+    is: a design's own stop, and otherwise the first."""
+    if not isinstance(element, PlacedLens) or element.is_paraxial:
+        return 0
+    surfaces = element.surfaces_in_use()
+    return next((number for number, surface in enumerate(surfaces) if surface.is_own_stop), 0)
+
+
+def stop_z_mm(element: AnyElement) -> float:
+    """Where along the axis (mm) the stop is when this element is: its surface's vertex."""
+    number = stop_surface_number(element)
+    if number == 0:
+        return element.z
+    assert isinstance(element, PlacedLens)
+    return element.z + sum(
+        surface.thickness_after for surface in element.surfaces_in_use()[:number]
+    )
+
+
+def has_own_stop(element: AnyElement) -> bool:
+    """True for a lens with a stop of its own (a complete design's)."""
+    if not isinstance(element, PlacedLens):
+        return False
+    return any(surface.is_own_stop for surface in element.surfaces)
+
+
+def take_up_own_stop(state: OpticalState, added: Sequence[AnyElement]) -> None:
+    """If the bench has no stop and one of these elements, just put on it, is a lens with a
+    stop of its own, make the first such the stop and have the fields fill it, as in the real
+    lens. The fields are left as typed while the scan mirror is on, which sets the beams.
+    """
+    if stop_index(state) is not None:
+        return
+    design = next((element for element in added if has_own_stop(element)), None)
+    if design is not None:
+        design.is_stop = True
+        state.fields_fill_stop = not state.scan_mirror.enabled
+
+
 def stop_radius_mm(element: AnyElement) -> float:
     """How far from the axis (mm) light gets through an element that is the stop."""
     if isinstance(element, PlacedAperture):
         assert element.diameter_mm is not None  # a stop aperture is never open
         return 0.5 * element.diameter_mm
-    return element.semi_aperture
+    return element.surface_semi_apertures_mm()[stop_surface_number(element)]
 
 
 def set_stop(
@@ -104,8 +150,9 @@ def set_fields_fill_stop(state: OpticalState, fill: bool) -> None:
 
 
 def with_stop_filled(state: OpticalState) -> OpticalState:
-    """A copy of the bench whose fields fill the stop: the one chosen, else the front of the
-    first lens, which limits the light with none chosen. The bench must have a lens.
+    """A copy of the bench whose fields fill the stop: the one chosen, else the first lens
+    (at its own stop, or its front), which stands in with none chosen. The bench must have a
+    lens.
 
     For the analyses that need the whole of the aperture lit, whatever the fields describe
     (the teaching overlays, relative illumination).
@@ -128,6 +175,6 @@ def filled_stop(state: OpticalState) -> FilledStop | None:
         return None
     return FilledStop(
         element_index=index,
-        surface_index=state.surface_range(index)[0],
+        surface_index=state.surface_range(index)[0] + stop_surface_number(state.elements[index]),
         radius_mm=stop_radius_mm(state.elements[index]),
     )

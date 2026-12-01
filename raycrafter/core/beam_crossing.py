@@ -40,7 +40,7 @@ from raycrafter.core.ray_launch import (
     trace_rays,
 )
 from raycrafter.core.state import BeamField, OpticalState
-from raycrafter.core.stop import filled_stop
+from raycrafter.core.stop import filled_stop, stop_z_mm
 
 NEAR_AXIS_DEG = 0.1  # a beam this close to the axis shows where the paraxial beams cross
 CURVE_POINTS = 21  # angles from 0 to the largest, for the curves of the beam's movement
@@ -233,7 +233,7 @@ def _relay_focal_points(state: OpticalState) -> tuple[tuple[PlaneOffset, ...], K
     stop = filled_stop(state)
     pivot_name, pivot_z = "Source plane", state.source_z
     if stop is not None:
-        pivot_name, pivot_z = "Aperture stop", state.elements[stop.element_index].z
+        pivot_name, pivot_z = "Aperture stop", stop_z_mm(state.elements[stop.element_index])
     rows = (
         (pivot_name, pivot_z, f"F of {first_front.owner}", first_front),
         (f"F of {second_front.owner}", second_front.z_mm, f"F′ of {first_rear.owner}", first_rear),

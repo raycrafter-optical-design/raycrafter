@@ -18,8 +18,8 @@ from raycrafter.gui.lens_browser import (
 from raycrafter.gui.main_window import MainWindow
 from raycrafter.gui.range_slider import RangeSlider
 from raycrafter.gui.tool_palette import Tool
-from raycrafter.lenscatalog import thorlabs
-from raycrafter.lenscatalog.catalog import UNCOATED, LensCatalog
+from raycrafter.lenscatalog import other, thorlabs
+from raycrafter.lenscatalog.catalog import CAMERA_LENSES, UNCOATED, LensCatalog
 
 
 def test_lens_browser_filters_and_selects(application):
@@ -29,7 +29,7 @@ def test_lens_browser_filters_and_selects(application):
     assert controls.coating_combo.currentData() == SUITS_BEAMS  # the default
     assert not browser.tree.isColumnHidden(VENDOR_COLUMN)
     offered = [controls.vendor_combo.itemText(row) for row in range(controls.vendor_combo.count())]
-    assert offered == ["All vendors", "Thorlabs", "Edmund Optics"]
+    assert offered == ["All vendors", "Thorlabs", "Edmund Optics", "Other"]
 
     controls.coating_combo.setCurrentIndex(controls.coating_combo.findText(ALL_COATINGS))
     all_coatings_count = len(browser.shown_entries)
@@ -192,6 +192,32 @@ def test_clearing_a_search_brings_every_lens_back(application):
     browser.search_box.clear()
 
     assert len(browser.shown_entries) == len(browser.entries)
+    browser.close()
+
+
+def test_designs_sit_straight_under_their_category(application):
+    window = MainWindow()
+    window.tool_palette.tool_actions[Tool.ADD_CATALOGUE_LENS].trigger()
+    browser = window.lens_browser
+    choose(browser.filter_controls.vendor_combo, "Other")  # few lenses: every group opens
+    assert browser.select_part_number("Note60-Fig1")
+    row = browser.tree.selectedItems()[0]
+    assert row.parent().text(0).startswith(CAMERA_LENSES)
+    assert window.side_view.placement.elements[0].part_number == "Note60-Fig1"
+    window.close()
+
+
+def test_a_closed_design_category_gets_its_rows_when_opened(application):
+    catalog = LensCatalog([*thorlabs.load_lenses().values(), *other.load_lenses().values()])
+    browser = LensBrowser(catalog)
+    category = browser.group_rows[CAMERA_LENSES]
+    assert category.childCount() == 0
+
+    category.setExpanded(True)
+
+    assert category.childCount() == 48
+    browser.refresh()  # the rebuilt tree keeps it open, with its rows
+    assert browser.group_rows[CAMERA_LENSES].childCount() == 48
     browser.close()
 
 

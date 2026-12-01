@@ -707,8 +707,9 @@ def _measure_transmitted_diameter(state: OpticalState, optic: Optic) -> tuple[fl
 def stop_clipped_by(state: OpticalState) -> int | None:
     """The element that cuts the selected field's on-axis light before the stop does.
 
-    Only while the fields fill the stop: the on-axis field is aimed to fill it, and an
-    element in front that blocks any of those rays means the stop is not what limits them.
+    Only while the fields fill the stop: the on-axis field is aimed to fill it, and a surface
+    in front that blocks any of those rays (of an element in front, or of the stop's own lens
+    ahead of its stop) means the stop is not what limits them.
     Off-axis clipping is ordinary vignetting and is not reported. None if nothing clips.
     """
     stop = filled_stop(state)
@@ -723,8 +724,9 @@ def stop_clipped_by(state: OpticalState) -> int | None:
     optic = build_optic(state)
     _trace_field(state, optic, on_axis, "line_y", PUPIL_PROBE_RAYS)
     intensity = np.asarray(optic.surfaces.intensity, dtype=float)  # one row for each surface
-    for element_index in range(stop.element_index):
+    for element_index in range(stop.element_index + 1):
         first, last = state.surface_range(element_index)
+        last = min(last, stop.surface_index - 1)  # only what the light meets before the stop
         # A ray that could not be aimed is dead from the start (surface 0): not counted.
         if np.any((intensity[first : last + 1] <= 0) & (intensity[0] > 0)):
             return element_index

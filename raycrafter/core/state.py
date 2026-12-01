@@ -63,7 +63,8 @@ class PlacedLens:
         The prescription in the catalogue orientation (see ``surfaces_in_use`` for the
         current one).
     semi_aperture : float
-        Half the clear diameter, in mm.
+        Half the clear diameter, in mm. Where surfaces have their own
+        (``surface_semi_apertures_mm``), the widest: what the lens is listed and labelled by.
     z : float
         z of the front vertex, in mm.
     flipped : bool
@@ -130,6 +131,16 @@ class PlacedLens:
     def surfaces_in_use(self) -> list[LensSurface]:
         """The surfaces in the current orientation."""
         return flipped_prescription(self.surfaces) if self.flipped else self.surfaces
+
+    def surface_semi_apertures_mm(self) -> list[float]:
+        """Half the clear diameter (mm) of each surface, front to back in the current
+        orientation: its own where it has one, else the lens's. One for a paraxial lens."""
+        if self.is_paraxial:
+            return [self.semi_aperture]
+        return [
+            self.semi_aperture if surface.semi_aperture_mm is None else surface.semi_aperture_mm
+            for surface in self.surfaces_in_use()
+        ]
 
     def positive_element_is_first(self) -> bool:
         """True if, in the catalogue orientation, the front glass element is the stronger one.

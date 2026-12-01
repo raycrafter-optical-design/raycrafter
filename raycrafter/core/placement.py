@@ -45,6 +45,7 @@ from raycrafter.core.state import (
     PlacedLens,
     new_element_id,
 )
+from raycrafter.core.stop import take_up_own_stop
 from raycrafter.lenscatalog.catalog import CatalogEntry
 
 INITIAL_LENS_Z = 100.0  # mm, front vertex of the first lens
@@ -64,7 +65,7 @@ def make_lens(entry: CatalogEntry, front_z: float = INITIAL_LENS_Z) -> PlacedLen
     """A catalogue lens at the given front-vertex z, not yet on the bench."""
     return PlacedLens(
         part_number=entry.part_number,
-        surfaces=prescription_from_zmx_text(entry.zmx_text),
+        surfaces=prescription_from_zmx_text(entry.zmx_text, entry.per_surface_apertures),
         semi_aperture=entry.semi_aperture,
         z=front_z,
         is_negative=entry.is_negative,
@@ -373,6 +374,7 @@ def append_element(state: OpticalState, new_element: AnyElement) -> None:
         if state.has_finite_object:  # but nothing goes in front of an object plane
             state.source_z = min(state.source_z, elements[0].z)
     state.image_z = max(state.image_z, new_element.back_z + IMAGE_CLEARANCE_MM)
+    take_up_own_stop(state, [new_element])
 
 
 def free_front_z(
@@ -520,6 +522,7 @@ def insert_elements(
     if state.image_z < minimum_image_z:
         pushed_image_z = min(new_elements[-1].back_z + IMAGE_CLEARANCE_MM, max_image_z)
         state.image_z = max(pushed_image_z, minimum_image_z)
+    take_up_own_stop(state, new_elements)
     return new_indices
 
 
