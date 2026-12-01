@@ -106,7 +106,11 @@ raycrafter/
   issue is then closed with a comment linking to those known problems. This lets us move
   forward quickly. We will review this choice as the project develops: later we may be
   stricter and keep a feature's issue open until all its ramifications are resolved.
-- Before committing, run `uv run pre-commit run --all-files` and `uv run pytest`.
+- Before committing, run `uv run pre-commit run --all-files`. Then run the tests for the
+  modules you changed (and the topics that use them), not the whole suite. Name in the commit
+  message which tests were run.
+- **Full suite.** `uv run pytest` runs in full before merging `dev` into `main`, and again
+  before a release. A release made straight after that merge does not need a second run.
 - Agents may create or comment on issues, push `dev` and feature branches, and open pull
   requests into `dev`.
 - Small changes on `main` may be committed and pushed without asking. Merging `dev` into
