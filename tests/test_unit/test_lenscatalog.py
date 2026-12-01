@@ -41,7 +41,8 @@ def edmund():
 
 
 def test_the_package_holds_the_thorlabs_lenses_that_can_be_modelled(lenses):
-    assert len(lenses) == 1546
+    assert len(lenses) == 2781
+    assert not any(part.endswith("-Z") for part in lenses)
 
 
 def test_the_package_holds_the_edmund_lenses_offered(edmund):

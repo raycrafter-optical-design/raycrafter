@@ -40,9 +40,8 @@ gui `test_lens_browser`. A test checks the catalogue is in the wheel (dev.md).
 - Edmund records left out by name (`exclusion_reason`): inked twins, and the aspheres whose
   file has a wrong thickness (`WRONG_THICKNESS_PARTS`). The focal length check cannot find a
   wrong thickness or asphere term: after adding aspheres, trace their on-axis spots.
-- The packaged Thorlabs file (261201) leaves out 1237 fused silica lenses that
-  `scripts/make_catalogs.py` now accepts from the newer full catalogue: only the aspheres were
-  added from it. A plain rebuild adds them.
+- Offer every lens that can be traced, but none likely to be odd (log 261201). Thorlabs'
+  fused silica lenses arrive from the full catalogue with their glass already named SILICA.
 - A part number may be used by two vendors: look up with the vendor (`LensCatalog.find`/`get`).
 - A packaged file's `source` block keeps only vendor, date, OL version and count (tested).
 - Edmund: coating values are published limits; sources in the comment above `COATINGS`
@@ -89,3 +88,9 @@ unclassified lenses. A coating the file does not state is "Not stated", traced u
 note. Reflectance: the vendor's published limit; none found for 2000 nm and RAR; 980 and
 1310 nm V-coats assumed like the others. Laser-line coatings get no design range, as Thorlabs'.
 W: Rob's choices. The vendor file used is from 2019, the newest there is.
+
+### 261201 Offer every lens that can be traced, unless it is likely to be odd (#2)
+D: both vendors' aspheres and Thorlabs' 1235 fused silica lenses (as SILICA) are offered.
+Out: balls, rods, eyepieces, relay, unclassified and inked parts; hybrids (model glass);
+Edmund 33009-33020, whose file thickness cannot be right; Thorlabs' two -Z numbers.
+W: Rob's choice. X: 261130 "Add Edmund Optics" (spherical singlets and achromats only).

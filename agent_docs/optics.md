@@ -178,3 +178,15 @@ N: 261130 stage 2 done: PSF, Strehl, wavefront error and both MTFs use the profi
 D: `_load_glass` names that catalogue for these three. Rob agreed.
 W: by name OL 0.6.3 loads the N- glasses (index 2.4e-4 off for SF5 at 1064 nm). With the right
 data SF5 designs match Zemax's rays; SF10 and SF11 are not checked in Zemax.
+
+### 261201 Surfaces are spheres, conics or even aspheres, without an r^2 term (#2)
+D: `LensSurface` holds a conic constant and even coefficients; a surface with an r^2 term is
+refused by the catalogue build, ZMX import and project loading. Rob agreed.
+W: OL 0.6.3's paraxial trace ignores the term (fixed upstream, unreleased), so focal lengths and
+pupils would be wrong; no catalogue lens has one.
+
+### 261201 Two Optiland asphere workarounds (#2)
+D: a ray OL cannot place on an even asphere is dropped (`_CheckedEvenAsphere`); ZMX export writes
+the aspheric coefficients itself. Rob agreed.
+W: OL 0.6.3 counts such a ray as transmitted and omits coefficients of 1e-16 or less. Its limit of
+100 iterations is kept: at 30 about 1% of real hits were lost.

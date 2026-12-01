@@ -128,3 +128,9 @@ air surface there with `STOP`, EPD the beam's width there. Later surfaces number
 than in RaCr. Offsets still not written. Rob's choice, after comparing both in Zemax.
 W: Zemax turns tilted beams about its one stop; with it on the first lens the 4f scan system's
 5 deg beam landed 19.6 mm from the axis instead of on it.
+
+### 261201 Project format 12: aspheric surfaces (#2)
+D: each surface gains `conic` and `aspheric_coefficients`; user parts are format 2, and version 1
+is still read. The surfaces themselves: optics.md 261201.
+W: one bump per issue (Rob).
+N: `c.project_file` is just over 1000 lines; split off the upgrade steps when it next grows.
