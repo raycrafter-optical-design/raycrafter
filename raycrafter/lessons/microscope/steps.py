@@ -87,7 +87,7 @@ def real_microscope(bench, objective_part: str, tube_part: str, flip: bool) -> N
     # Focus the microscope as a user would: collimate the infinity space with the object
     # distance, then put the camera at the focus behind the tube lens.
     bench.select_field(0)
-    bench.optimise_gap(-1, "collimate", measure_after_element_index=0)
+    bench.optimise_gap(-1, "collimate", measure_after_element=0)
     bench.autofocus()
 
 

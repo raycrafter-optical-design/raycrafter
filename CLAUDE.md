@@ -132,7 +132,13 @@ raycrafter/
   3. Re-patch anything that is still broken, and make sure each remaining workaround is in
      `optiland_fix.md` with its upstream issue link (if there is none, search existing issues,
      then draft one for Rob to file).
-  4. Run the full tests and pre-commit hooks.
+  4. The `evaluation` repo is the place that must hold the ground truth of what patches we
+     have applied to temporarily get around Optiland bugs. You should file very detailed
+     Issues there associated with those patches explaining what you did and why. Propose if
+     we are to file a PR (if the fix is easy) or supply a bug report. You should look at the
+     previous bug reports that have been filed by us to see how we are doing them. Label these
+     Issues `Upstream`.
+  5. Run the full tests and pre-commit hooks.
   Only then start the adversarial code review below. Update the "last checked" date in
   `optiland_fix.md` even when there is no new release.
 - When it is time for a new release, you will first conduct an adversarial code review of

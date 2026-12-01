@@ -30,7 +30,7 @@ import copy
 from dataclasses import fields, replace
 
 from raycrafter.core import assemblies, gaps, optic_builder, placement
-from raycrafter.core.state import BeamField, OpticalState, PlacedLens
+from raycrafter.core.state import BeamField, OpticalState, PlacedLens, new_element_id
 
 SAME_FOCAL_LENGTH_TOLERANCE = 0.10  # "same f" lists lenses within ±10% of the focal length
 OVERLAP_TOLERANCE_MM = 1e-9  # lenses may touch, allowing for rounding
@@ -128,6 +128,7 @@ def replace_lens(
     if not isinstance(old_lens, PlacedLens):
         raise ValueError("Only a lens can be replaced")
     new_lens = copy.deepcopy(new_lens)
+    new_lens.element_id = old_lens.element_id  # a script's reference passes to the new lens
     new_lens.flipped = old_lens.flipped and not (old_lens.is_paraxial or new_lens.is_paraxial)
 
     # Split and replace on a copy, so that a refusal leaves the pair as it was.
@@ -181,7 +182,10 @@ def replace_lenses(
     was_stop = any(lens.is_stop for lens in old_run)
     was_back_aperture = any(lens.is_back_aperture for lens in old_run)
     for position, lens in enumerate(new_run):
-        # The roles pass to what takes its place.
+        # The ids and roles pass to what takes its place.
+        lens.element_id = (
+            old_run[position].element_id if position < len(old_run) else new_element_id()
+        )
         lens.is_stop = was_stop and position == 0
         lens.is_back_aperture = was_back_aperture and position == 0
     new_length = new_run[-1].back_z - new_run[0].z

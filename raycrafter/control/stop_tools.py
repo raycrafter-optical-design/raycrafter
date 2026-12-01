@@ -56,16 +56,14 @@ class StopTools:
             "warnings": stop_warnings(state, values, clipped_by),
         }
 
-    def set_stop(self, element_index: int | None = None) -> dict:
-        """Make a lens or aperture the aperture stop; without ``element_index``, have none.
+    def set_stop(self, element: int | str | None = None) -> dict:
+        """Make a lens or aperture the aperture stop; without ``element``, have none.
 
         There is one stop at most. An open aperture is set to its present size as it becomes
         the stop, and cannot be opened while it is. Choosing a stop changes no results until
         the fields are made to fill it (``set_fields_fill_stop``).
         """
-        if element_index is not None and not 0 <= element_index < len(self.model.state.elements):
-            raise ValueError(f"There is no element {element_index}")
-        self.model.set_stop(element_index)
+        self.model.set_stop(None if element is None else self.model.state.element_index(element))
         return self.get_design()
 
     def set_fields_fill_stop(self, fill: bool = True) -> dict:

@@ -25,6 +25,8 @@ from __future__ import annotations
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from raycrafter.core.state import plain_reference
+
 if TYPE_CHECKING:
     from raycrafter.api import ElementInfo
 
@@ -43,14 +45,15 @@ class AssemblyMethods:
         @property
         def elements(self) -> list[ElementInfo]: ...
 
-    def make_plossl(self, element_index: int) -> None:
+    def make_plossl(self, element: int | str) -> None:
         """Turn one lens into a Plossl pair: two copies of it facing each other.
 
         The pair is centred on the optical centre of the original lens, with the positive
         elements (of a singlet, the more strongly curved faces) inside and 1 mm apart. A
         locked gap either side keeps its length, so what is joined to it moves outwards.
-        The pair is an assembly called "Plossl pair", at indices ``element_index`` and
-        ``element_index + 1``; ``split_assembly`` turns it back into two separate lenses.
+        The pair is an assembly called "Plossl pair", at the original lens's index and the
+        next; the first of the pair keeps the original's id. ``split_assembly`` turns it
+        back into two separate lenses.
 
         Raises
         ------
@@ -67,12 +70,12 @@ class AssemblyMethods:
         >>> [lens.assembly_name for lens in bench.elements]
         ['Plossl pair', 'Plossl pair']
         """
-        self._call("make_plossl", element_index=int(element_index))
+        self._call("make_plossl", element=plain_reference(element))
 
     def make_assembly(
-        self, first_element_index: int, last_element_index: int, name: str | None = None
+        self, first_element: int | str, last_element: int | str, name: str | None = None
     ) -> None:
-        """Group lenses ``first_element_index`` to ``last_element_index`` into an assembly.
+        """Group lenses ``first_element`` to ``last_element`` into an assembly.
 
         The gaps between them are locked at their current lengths, so they move as one.
         Assemblies wholly inside the run are absorbed into the new one. Without a name it is
@@ -85,16 +88,16 @@ class AssemblyMethods:
         """
         self._call(
             "make_assembly",
-            first_element_index=int(first_element_index),
-            last_element_index=int(last_element_index),
+            first_element=plain_reference(first_element),
+            last_element=plain_reference(last_element),
             name=name,
         )
 
-    def split_assembly(self, element_index: int) -> None:
+    def split_assembly(self, element: int | str) -> None:
         """Dissolve the assembly this lens is in; its lenses stay where they are, unlocked."""
-        self._call("split_assembly", element_index=int(element_index))
+        self._call("split_assembly", element=plain_reference(element))
 
-    def flip_assembly(self, element_index: int) -> None:
+    def flip_assembly(self, element: int | str) -> None:
         """Turn this lens's assembly round in place: lenses in reverse order, each flipped.
 
         The indices of the lenses inside it are reversed. Flipping twice restores it.
@@ -104,9 +107,9 @@ class AssemblyMethods:
         ValueError
             If the lens is in no assembly (use ``flip_lens``).
         """
-        self._call("flip_assembly", element_index=int(element_index))
+        self._call("flip_assembly", element=plain_reference(element))
 
-    def save_user_part(self, element_index: int, name: str, overwrite: bool = False) -> Path:
+    def save_user_part(self, element: int | str, name: str, overwrite: bool = False) -> Path:
         """Save this lens's assembly as a user part called ``name``; return the file.
 
         Parts are kept in the user's parts folder (see
@@ -120,7 +123,7 @@ class AssemblyMethods:
             is False.
         """
         result = self._call(
-            "save_user_part", element_index=int(element_index), name=name, overwrite=bool(overwrite)
+            "save_user_part", element=plain_reference(element), name=name, overwrite=bool(overwrite)
         )
         return Path(result["file"])
 

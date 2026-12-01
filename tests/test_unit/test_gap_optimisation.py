@@ -282,8 +282,8 @@ def test_places_that_cannot_be_measured_are_refused(catalog, goal, measure_after
 
 def test_agents_choose_where_to_measure(catalog):
     tools = DesignTools(point_source_bench(catalog, [(100.0, 100.0), (50.0, 250.0)]))
-    result = tools.optimise_gap(SOURCE_GAP_INDEX, "collimate", measure_after_element_index=0)
+    result = tools.optimise_gap(SOURCE_GAP_INDEX, "collimate", measure_after_element=0)
     assert result["source"]["gap_to_first_lens_mm"] == pytest.approx(100.0, abs=1e-3)
     assert result["optimisation"]["measured_after_element_index"] == 0
     with pytest.raises(ValueError, match="no element 5"):
-        tools.optimise_gap(0, "collimate", measure_after_element_index=5)
+        tools.optimise_gap(0, "collimate", measure_after_element=5)
