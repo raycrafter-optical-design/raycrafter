@@ -277,8 +277,18 @@ def field_icon() -> QIcon:
     return _tool_icon(draw)
 
 
-def autofocus_icon() -> QIcon:
-    """A focus target: a circle with a dot and four ticks."""
+FOCUS_CRITERION_LETTERS = {"spot": "S", "wavefront": "W"}  # what best focus means, on the icon
+MENU_MARK_COLOUR = palette.TEXT_MUTED  # dark beige: the options triangle is a hint, not ink
+CORNER_MARK_FONT_PX = 12  # the letter's size, in canvas units
+
+
+def autofocus_icon(criterion: str = "spot") -> QIcon:
+    """A focus target: a circle with a dot and four ticks.
+
+    A small letter in the bottom left says what best focus means (S spot, W wavefront), and the
+    small triangle in the bottom right, as in other software, says the button has a menu of
+    options (right-click). Both are in the corners, outside the medallion's circle.
+    """
 
     def draw(painter: QPainter) -> None:
         painter.setBrush(_wash(AUTOFOCUS_COLOUR, 60))
@@ -293,6 +303,21 @@ def autofocus_icon() -> QIcon:
         painter.setPen(Qt.PenStyle.NoPen)
         painter.setBrush(QColor(AUTOFOCUS_COLOUR))
         painter.drawEllipse(QPointF(24, 24), 2.8, 2.8)
+
+        # A small, soft triangle in dark beige, well clear of the medallion's ring.
+        painter.setPen(_pen(MENU_MARK_COLOUR, 0.8))
+        painter.setBrush(QColor(MENU_MARK_COLOUR))
+        painter.drawPolygon(_points((46.5, 40), (46.5, 46.5), (40, 46.5)))
+        font = QFont(ITALIC_F_FONT_FAMILY)
+        font.setBold(True)
+        font.setPixelSize(CORNER_MARK_FONT_PX)
+        painter.setFont(font)
+        painter.setPen(_pen(palette.TEXT))
+        painter.drawText(
+            QRectF(0.5, 33.5, 13, 14),
+            Qt.AlignmentFlag.AlignCenter,
+            FOCUS_CRITERION_LETTERS[criterion],
+        )
 
     return _tool_icon(draw)
 

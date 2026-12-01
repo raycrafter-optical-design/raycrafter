@@ -1,10 +1,11 @@
-"""The tool palette: the narrow strip of labelled tool icons down the left of the main window.
+"""The tool palette: the narrow strip of tool icons (no words) down the left of the main window.
 
 One tool is active at a time, as in a graphics editor. Move is the default. After placing
 something an add tool goes back to Move, except the paraxial lens tool, which stays active so
 that several can be placed in a row (see ``raycrafter.gui.tool_actions``). Below a separator,
 Autofocus is an action, not a tool: it runs once and leaves the active tool as it was. Its
-right-click menu chooses what best focus means.
+right-click menu chooses what best focus means; the icon shows that choice (S or W) and a
+corner triangle marks the menu.
 
 What each tool does is up to the main window (see ``raycrafter.gui.tool_actions``); this
 module only shows the tools and reports the user's choice.
@@ -66,13 +67,6 @@ FOCUS_CRITERION_NAMES = {
     FOCUS_ON_WAVEFRONT: "Smallest wavefront error (RMS)",
 }
 
-# Where the per-lens actions are, since they are not buttons.
-MOVE_HINT = (
-    "\nDrag a lens to move it; drag it past its neighbour to swap them."
-    "\nRight-click a lens to flip it (F), delete it (Del), make a Plossl pair or an assembly."
-    "\nClick a gap to type it; right-click it to lock it."
-)
-
 
 class ToolPalette(QToolBar):
     """The tool buttons (one checked at a time) and the Autofocus button.
@@ -104,16 +98,13 @@ class ToolPalette(QToolBar):
         self.setOrientation(Qt.Orientation.Vertical)
         self.setFixedWidth(PALETTE_WIDTH_PX)
         self.setIconSize(QSize(TOOL_ICON_SIZE_PX, TOOL_ICON_SIZE_PX))
-        self.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextUnderIcon)
+        self.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonIconOnly)
         self.toggleViewAction().setVisible(False)  # no right-click menu offering to hide it
 
         self.tool_group = QActionGroup(self)  # exclusive: checking one unchecks the others
         self.tool_actions: dict[Tool, QAction] = {}
         for tool, (make_icon, label, name, shortcut) in TOOL_DETAILS.items():
-            tooltip = f"{name} ({shortcut})"
-            if tool == Tool.MOVE:
-                tooltip += MOVE_HINT
-            action = self._add_button(make_icon(), label, tooltip)
+            action = self._add_button(make_icon(), label, f"{name} ({shortcut})")
             action.setCheckable(True)
             action.setShortcut(QKeySequence(shortcut))
             # Shortcuts work wherever the focus is in the window, except in a text box, which
@@ -128,7 +119,7 @@ class ToolPalette(QToolBar):
         self.autofocus_action = self._add_button(
             autofocus_icon(),
             "Focus",
-            "Autofocus: move the image plane to best focus.\nRight-click to choose what is best.",
+            "Autofocus",
         )
         self.autofocus_action.triggered.connect(self.autofocus_requested.emit)
         self._add_focus_criteria()
@@ -149,12 +140,17 @@ class ToolPalette(QToolBar):
             self.focus_criteria_menu.addAction(action)
             self.focus_criterion_actions[criterion] = action
         self.focus_criterion_actions[FOCUS_ON_SPOT].setChecked(True)
+        self.focus_criterion_chosen.connect(self._show_focus_criterion_on_icon)
 
         button = self.widgetForAction(self.autofocus_action)
         button.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         # Not a lambda that holds the button: Python's garbage collector clears that cycle while
         # Qt still has the connection, and the next right-click crashes.
         button.customContextMenuRequested.connect(self._show_focus_criteria)
+
+    def _show_focus_criterion_on_icon(self, criterion: str) -> None:
+        """Put the chosen criterion's letter (S or W) on the Focus icon."""
+        self.autofocus_action.setIcon(autofocus_icon(criterion))
 
     def _show_focus_criteria(self, place: QPoint) -> None:
         """Open the Focus button's menu where it was right-clicked (``place`` is in the button)."""

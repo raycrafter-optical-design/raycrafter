@@ -15,7 +15,6 @@ import threading
 from pathlib import Path
 
 from PyQt6.QtCore import QObject, pyqtSignal
-from PyQt6.QtWidgets import QLabel
 
 from raycrafter.control.link import LinkServer
 from raycrafter.control.tools import (
@@ -27,9 +26,6 @@ from raycrafter.control.tools import (
 
 REQUEST_TIMEOUT_S = 100.0  # shorter than the client's wait, so the client gets a clear answer
 STATUS_MESSAGE_MS = 3000
-
-
-STATUS_EDGE_GAP_PX = 5  # room between the status text and the window's edge
 
 
 class _Request:
@@ -62,20 +58,16 @@ class AgentLink(QObject):
         self.window = window
         self.tools = DesignTools(window.model)
         self.server = LinkServer(self._handle_on_server_thread, endpoint_path)
-        self.status_label = QLabel("AI agent link on")
-        self.status_label.setContentsMargins(0, 0, STATUS_EDGE_GAP_PX, 0)  # clear of the edge
         # Emitted from a server thread and received here (the GUI thread), so Qt queues it.
         self._request_received.connect(self._run_on_gui_thread)
 
     def start(self) -> None:
-        """Start listening and show that the link is on in the status bar."""
+        """Start listening."""
         self.server.start()
-        self.window.statusBar().addPermanentWidget(self.status_label)
 
     def stop(self) -> None:
         """Stop listening and remove the endpoint file."""
         self.server.stop()
-        self.window.statusBar().removeWidget(self.status_label)
 
     def _handle_on_server_thread(self, tool_name: str, arguments: dict) -> object:
         """Hand a call to the GUI thread and wait for its result (runs on a server thread)."""
