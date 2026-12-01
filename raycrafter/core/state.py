@@ -12,6 +12,7 @@ from __future__ import annotations
 import base64
 import copy
 import hashlib
+import math
 import secrets
 from dataclasses import asdict, dataclass, field, replace
 from enum import StrEnum
@@ -222,6 +223,100 @@ class PlacedAperture:
     def back_z(self) -> float:
         """The same as ``z``, as it has no thickness (mm)."""
         return self.z
+
+
+class MirrorShape(StrEnum):
+    """The outline of a fold mirror's face."""
+
+    ROUND = "round"
+    RECTANGLE = "rectangle"
+    ELLIPSE = "ellipse"  # made for 45 degrees: seen along the beam there, it is round
+
+
+@dataclass
+class PlacedMirror:
+    """A flat fold mirror on the light path (#150), perfectly reflecting.
+
+    The design stays a straight path: z is distance along the light, and the mirror has no
+    thickness along it. It is traced unfolded, as a tilted flat surface in air that blocks rays
+    outside its outline; ``fold_path`` says where the folded path is in space.
+
+    Light meets the mirror along +z and is turned towards the transverse direction
+    t = (cos(turn), sin(turn)) in x and y. With angle of incidence i, the mirror's unit normal is
+    sin(i) t - cos(i) z, and unfolded x, y and z after it are the mirror images of the axes in
+    front of it.
+
+    Attributes
+    ----------
+    z : float
+        Where the axis meets the face (mm, along the path).
+    incidence_deg : float
+        Angle between the axis and the face's normal. The path turns by 180 - 2 x this.
+    turn_deg : float
+        The direction the light turns towards, seen in the axes just in front of the mirror:
+        0 is +x, 90 is +y (up in the side view), 180 is -x and 270 is -y.
+    shape : MirrorShape
+        The outline of the face.
+    diameter_mm : float
+        Of a round face; of an elliptical one, the minor diameter, across the tilt. Along the
+        tilt an ellipse is the square root of 2 times as long.
+    width_mm, length_mm : float
+        Of a rectangular face: across the tilt and along it. The sizes of the other shapes are
+        kept, so that changing back restores them.
+    label : str
+        The user's name for the mirror, or "".
+    assembly_id, locked_to_next, element_id
+        As for ``PlacedLens``.
+    is_stop, is_back_aperture : bool
+        Always False: a mirror takes neither role. Here so that every element has them.
+    """
+
+    z: float
+    incidence_deg: float = 45.0
+    turn_deg: float = 90.0
+    shape: MirrorShape = MirrorShape.ELLIPSE
+    diameter_mm: float = 25.4
+    width_mm: float = 25.4
+    length_mm: float = 36.0
+    label: str = ""
+    assembly_id: int | None = None
+    locked_to_next: bool = False
+    is_stop: bool = False
+    is_back_aperture: bool = False
+    element_id: str = field(default_factory=new_element_id, compare=False)
+
+    @property
+    def name(self) -> str:
+        """What the mirror is called on the bench."""
+        return self.label or "Fold mirror"
+
+    @property
+    def surface_count(self) -> int:
+        """How many surfaces it adds to the optical system: one."""
+        return 1
+
+    @property
+    def thickness(self) -> float:
+        """Zero: along the path, only its face counts."""
+        return 0.0
+
+    @property
+    def back_z(self) -> float:
+        """The same as ``z``, as it has no thickness (mm)."""
+        return self.z
+
+    @property
+    def half_width_mm(self) -> float:
+        """Half the face's size across the tilt."""
+        return 0.5 * (self.width_mm if self.shape == MirrorShape.RECTANGLE else self.diameter_mm)
+
+    @property
+    def half_length_mm(self) -> float:
+        """Half the face's size along the tilt."""
+        if self.shape == MirrorShape.RECTANGLE:
+            return 0.5 * self.length_mm
+        stretch = math.sqrt(2.0) if self.shape == MirrorShape.ELLIPSE else 1.0
+        return 0.5 * self.diameter_mm * stretch
 
 
 # Anything that stands on the axis between the source plane and the image plane.
