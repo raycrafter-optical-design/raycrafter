@@ -7,7 +7,7 @@ nothing but triangle meshes and polylines with a colour, so a viewer only has to
 and knows no optics. It has no Qt code.
 
 Coordinates are the bench's, in mm: z along the optical axis (the way the light goes), y up
-in the side view and x towards the viewer's side of it, a right-handed system. Each viewer
+in the side view and x away from its viewer, a right-handed system. Each viewer
 turns these into its own idea of "up". With fold mirrors (#155) the scene is in space, not
 along the straight path the design is kept as: every mesh and line is put where
 ``raycrafter.core.fold_path`` says its leg of the path is. An object belongs to a leg by its
