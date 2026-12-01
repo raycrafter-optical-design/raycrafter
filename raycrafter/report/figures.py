@@ -47,6 +47,7 @@ from raycrafter.core.focus_curves import (
     compute_field_curvature,
     compute_through_focus,
 )
+from raycrafter.core.fold_mirrors import rim_points
 from raycrafter.core.overlays import Annotations, compute_annotations
 from raycrafter.core.plot_geometry import (
     MAPPING_NAMES,
@@ -80,7 +81,7 @@ from raycrafter.core.plot_geometry import (
     spot_view_half_width_um,
     vignetting_curves,
 )
-from raycrafter.core.state import OpticalState, PlacedAperture, PlacedLens
+from raycrafter.core.state import OpticalState, PlacedAperture, PlacedLens, PlacedMirror
 from raycrafter.core.stop import stop_index
 from raycrafter.core.transmission import compute_transmission_spectrum
 from raycrafter.core.vignetting import VignettingResult, compute_vignetting
@@ -260,6 +261,10 @@ def draw_ray_diagram(
         if isinstance(lens, PlacedAperture):
             draw_aperture(axes, lens, fast_trace.aperture_open_diameters_mm[element_index])
             continue
+        if isinstance(lens, PlacedMirror):
+            rim = rim_points(lens)
+            axes.plot(rim[:, 2], rim[:, 1], color=palette.MIRROR, linewidth=1.6, zorder=4)
+            continue
         colour = palette.ASSEMBLY if lens.assembly_id is not None else palette.LENS
         if lens.is_paraxial:
             draw_paraxial_lens(axes, lens)
@@ -287,6 +292,7 @@ def draw_ray_diagram(
                 aperture_radius_mm(element, fast_trace.aperture_open_diameters_mm[stop])
             )
         else:
+            assert isinstance(element, PlacedLens)  # a mirror is never the stop
             top_mm = element.semi_aperture
         axes.text(
             0.5 * (element.z + element.back_z),

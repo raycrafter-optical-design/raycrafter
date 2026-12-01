@@ -60,6 +60,7 @@ from raycrafter.core.state import (
     ObjectPoint,
     OpticalState,
     PlacedAperture,
+    PlacedMirror,
 )
 from raycrafter.core.stop import filled_stop
 
@@ -352,7 +353,8 @@ def _ray_paths(state: OpticalState, optic: Optic, which: slice) -> RayPaths:
     Row 0 of Optiland's per-surface arrays is the (object) surface at infinity, which leaves
     the rays where they were launched, at the start of the axis; row 1 is the first lens
     surface. A ray blocked by a lens rim is drawn up to the plane of that surface's rim,
-    where it would hit the lens mount, and no further.
+    where it would hit the lens mount, and no further. One that misses a fold mirror is drawn up
+    to the plane of the mirror's face.
     """
     # Optiland keeps the per-surface ray positions of the most recent trace on its surfaces.
     z_local = np.array(optic.surfaces.z[:, which], dtype=float)
@@ -366,13 +368,20 @@ def _ray_paths(state: OpticalState, optic: Optic, which: slice) -> RayPaths:
     # Optiland stops a blocked ray where it meets the surface's mathematical continuation
     # beyond the rim (and gives NaN if the sphere does not reach that far). Instead, end it
     # on the plane of the rim: continue its straight line from the previous surface to there.
+    mirror_surfaces = {
+        state.surface_range(index)[0]
+        for index, element in enumerate(state.elements)
+        if isinstance(element, PlacedMirror)
+    }
     for ray_index in range(intensity.shape[1]):
         blocked_at = np.flatnonzero(intensity[:, ray_index] <= 0)
         if blocked_at.size == 0:
             continue
         surface_index = int(blocked_at[0])
         surface = optic.surfaces[surface_index]
-        if surface.aperture is not None:  # blocked by a rim (not, say, total internal reflection)
+        # Blocked by a rim (not, say, total internal reflection); a mirror's face is flat, so the
+        # ray already ends on it.
+        if surface.aperture is not None and surface_index not in mirror_surfaces:
             rim_z = float(surface.geometry.cs.z + surface.geometry.sag(0.0, surface.aperture.r_max))
             previous = surface_index - 1
             z_local[surface_index, ray_index] = rim_z

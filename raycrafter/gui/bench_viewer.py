@@ -36,6 +36,7 @@ from raycrafter.core.state import (
     OpticalState,
     PlacedAperture,
     PlacedLens,
+    PlacedMirror,
 )
 from raycrafter.gui.field_editor import colour_swatch
 
@@ -52,6 +53,8 @@ def part_details(element: AnyElement, focal_length_mm: float | None) -> list[str
         if element.is_open:
             return ["open"]
         return [f"Ø{element.diameter_mm:g} mm"]
+    if isinstance(element, PlacedMirror):
+        return [f"{element.shape.value}, {element.incidence_deg:g}°"]
     details = [element.vendor, element.mount_type, f"Ø{2.0 * element.semi_aperture:g} mm"]
     if focal_length_mm is not None:
         details.append(focal_length_label(focal_length_mm, with_units=True))

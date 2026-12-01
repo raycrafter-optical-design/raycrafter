@@ -15,7 +15,7 @@ import copy
 from dataclasses import replace
 
 from raycrafter.core import placement
-from raycrafter.core.state import AnyElement, OpticalState, PlacedLens
+from raycrafter.core.state import AnyElement, OpticalState, PlacedLens, PlacedMirror
 
 PLOSSL_NAME = "Plossl pair"
 
@@ -132,9 +132,12 @@ def flip_assembly(state: OpticalState, element_index: int) -> list[int]:
     ------
     ValueError
         If the assembly holds the first lens and turning it would break the rules for the
-        source plane (``placement.source_plane_problem``). Nothing is changed then.
+        source plane (``placement.source_plane_problem``), or if it holds a fold mirror, as
+        light would then meet the fold from the other side. Nothing is changed then.
     """
     members = assembly_indices(state, element_index)
+    if any(isinstance(state.elements[index], PlacedMirror) for index in members):
+        raise ValueError("A fold mirror, or an assembly that holds one, cannot be turned round")
 
     # Try it on copies first, so that a refusal leaves the bench as it was.
     trial = replace(state, elements=[copy.copy(element) for element in state.elements])

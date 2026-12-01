@@ -19,13 +19,14 @@ from PyQt6.QtCore import Qt
 from raycrafter import palette
 from raycrafter.core.apertures import DEFAULT_OPEN_DIAMETER_MM
 from raycrafter.core.back_aperture import has_no_size
+from raycrafter.core.fold_mirrors import rim_points
 from raycrafter.core.plot_geometry import (
     NO_SIZE_PLANE_HALF_HEIGHT_MM,
     aperture_blade_mm,
     aperture_radius_mm,
     lens_surface_arcs,
 )
-from raycrafter.core.state import AnyElement, PlacedAperture, PlacedLens
+from raycrafter.core.state import AnyElement, PlacedAperture, PlacedLens, PlacedMirror
 from raycrafter.gui.style import colour_with_alpha, join_with_gaps
 
 LENS_FILL_ALPHA = 70  # fill opacity (0-255) of a lens on the bench
@@ -187,10 +188,30 @@ class ApertureShape(ElementShape):
         self.outline.setPen(pen)
 
 
+class MirrorShapeOnPlot(ElementShape):
+    """A fold mirror: the outline of its tilted face, as seen from the side."""
+
+    def __init__(self, plot_item: pg.PlotItem) -> None:
+        super().__init__(plot_item)
+        self.outline = pg.PlotCurveItem(connect="finite")
+        self.items = [self.outline]
+        plot_item.addItem(self.outline)
+
+    def draw(self, element: AnyElement, colour: str, dashed: bool = False) -> None:
+        """Draw the outline of the face at its true angle and size."""
+        assert isinstance(element, PlacedMirror)
+        rim = rim_points(element)
+        self.outline.setData(rim[:, 2], rim[:, 1])
+        style = Qt.PenStyle.DotLine if dashed else Qt.PenStyle.SolidLine
+        self.outline.setPen(pg.mkPen(colour, width=APERTURE_LINE_WIDTH_PX, style=style))
+
+
 def shape_for(plot_item: pg.PlotItem, element: AnyElement) -> ElementShape:
     """A new shape of the right kind for this element, on the plot."""
     if isinstance(element, PlacedAperture):
         return ApertureShape(plot_item)
+    if isinstance(element, PlacedMirror):
+        return MirrorShapeOnPlot(plot_item)
     return LensShape(plot_item, paraxial=element.is_paraxial)
 
 
@@ -202,6 +223,8 @@ def drawn_half_height_mm(
         return NO_SIZE_PLANE_HALF_HEIGHT_MM
     if isinstance(element, PlacedAperture):
         return aperture_blade_mm(aperture_radius_mm(element, open_diameter_mm))[1]
+    if isinstance(element, PlacedMirror):
+        return float(np.abs(rim_points(element)[:, 1]).max())
     return element.semi_aperture
 
 

@@ -41,8 +41,8 @@ from raycrafter.core.state import (
     AXIS_START_Z,
     AnyElement,
     OpticalState,
-    PlacedAperture,
     PlacedLens,
+    is_thin_insert,
     new_element_id,
 )
 from raycrafter.lenscatalog.catalog import CatalogEntry
@@ -348,9 +348,7 @@ def append_element(state: OpticalState, new_element: AnyElement) -> None:
     """
     _give_own_ids(state, [new_element])
     elements = state.elements
-    splits_image_gap = (
-        isinstance(new_element, PlacedAperture) and bool(elements) and state.image_gap_locked
-    )
+    splits_image_gap = is_thin_insert(new_element) and bool(elements) and state.image_gap_locked
     if not splits_image_gap:
         refuse_if_image_gap_locked(state, "add an element behind the last one")
     if splits_image_gap:
@@ -474,7 +472,7 @@ def insert_elements(
     for element in new_elements:
         check_position(element.z)
     elements = state.elements
-    lone_aperture = len(new_elements) == 1 and isinstance(new_elements[0], PlacedAperture)
+    lone_aperture = len(new_elements) == 1 and is_thin_insert(new_elements[0])
     new_index = sum(1 for element in elements if element.z < new_elements[0].z)
     if new_index == 0 and new_elements[0].z < FIRST_ELEMENT_MIN_Z - Z_TOLERANCE_MM:
         raise ValueError(
@@ -487,7 +485,7 @@ def insert_elements(
         furthest_z = state.image_z - gaps.MIN_IMAGE_GAP_MM
         if elements and state.image_gap_locked and new_elements[0].z > furthest_z:
             raise ValueError(
-                "The gap to the image plane is locked: the aperture must go in front of it"
+                "The gap to the image plane is locked: the new element must go in front of it"
             )
     elif new_index > 0 and elements[new_index - 1].locked_to_next and not lone_aperture:
         raise ValueError("That gap is locked: unlock it to put a lens in it")
@@ -556,7 +554,7 @@ def delete_element(state: OpticalState, element_index: int) -> None:
     element = elements[element_index]
     is_last = element_index == len(elements) - 1
     stays_locked = False  # whether what was either side of it is now joined by a locked gap
-    if isinstance(element, PlacedAperture):
+    if is_thin_insert(element):
         locked_behind = state.image_gap_locked if is_last else element.locked_to_next
         stays_locked = (
             element_index > 0 and elements[element_index - 1].locked_to_next and locked_behind

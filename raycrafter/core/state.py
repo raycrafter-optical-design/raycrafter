@@ -320,7 +320,16 @@ class PlacedMirror:
 
 
 # Anything that stands on the axis between the source plane and the image plane.
-AnyElement = PlacedLens | PlacedAperture
+AnyElement = PlacedLens | PlacedAperture | PlacedMirror
+
+
+def is_thin_insert(element: AnyElement) -> bool:
+    """True for an element with no thickness that bends no light: an aperture or a fold mirror.
+
+    Unlike a lens it may be put into a locked gap or an assembly, and taken out again, without
+    disturbing what is around it (see ``placement`` and ``moving``).
+    """
+    return isinstance(element, (PlacedAperture, PlacedMirror))
 
 
 class BeamProfile(StrEnum):
@@ -578,7 +587,7 @@ class OpticalState:
 
     Attributes
     ----------
-    elements : list of PlacedLens or PlacedAperture
+    elements : list of PlacedLens, PlacedAperture or PlacedMirror
         What is on the bench, ordered left to right along the axis. ``lenses`` gives only
         the lenses.
     next_assembly_id : int
@@ -752,19 +761,19 @@ def state_to_dict(state: OpticalState) -> dict:
     return asdict(state)
 
 
+def _element_from_dict(data: dict) -> AnyElement:
+    """One element of ``state_to_dict`` output, whose kind its keys tell."""
+    if "incidence_deg" in data:
+        return PlacedMirror(**{**data, "shape": MirrorShape(data["shape"])})
+    if "diameter_mm" in data:
+        return PlacedAperture(**data)
+    surfaces = [LensSurface(**surface) for surface in data["surfaces"]]
+    return PlacedLens(**{**data, "surfaces": surfaces})
+
+
 def state_from_dict(data: dict) -> OpticalState:
     """Rebuild an ``OpticalState`` from ``state_to_dict`` output."""
-    elements = [
-        PlacedAperture(**lens_data)
-        if "diameter_mm" in lens_data
-        else PlacedLens(
-            **{
-                **lens_data,
-                "surfaces": [LensSurface(**surface) for surface in lens_data["surfaces"]],
-            }
-        )
-        for lens_data in data["elements"]
-    ]
+    elements = [_element_from_dict(element_data) for element_data in data["elements"]]
     # ``asdict`` does not record a field's class, but only an object point has an NA.
     fields = [
         ObjectPoint(**field_data) if "numerical_aperture" in field_data else BeamField(**field_data)

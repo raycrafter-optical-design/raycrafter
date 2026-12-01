@@ -62,6 +62,7 @@ from raycrafter.core.state import (
     OpticalState,
     PlacedAperture,
     PlacedLens,
+    PlacedMirror,
 )
 
 SCENE_FORMAT = "raycrafter-scene"
@@ -352,6 +353,7 @@ def build_scene(state: OpticalState) -> Scene:
         if isinstance(element, PlacedAperture)
         else lens_object(element)
         for index, element in enumerate(state.elements)
+        if not isinstance(element, PlacedMirror)  # not drawn yet (#155)
     ]
 
     colours = field_colours(state)

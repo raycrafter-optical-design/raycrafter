@@ -39,6 +39,7 @@ from raycrafter.core.state import (
     ObjectPoint,
     PlacedAperture,
     PlacedLens,
+    PlacedMirror,
     state_to_dict,
 )
 from raycrafter.core.zmx_import import ZmxImportError
@@ -142,11 +143,22 @@ LINK_ONLY_TOOL_NAMES = ["get_state", "get_named_design_states"]
 
 
 def _element_properties(element: AnyElement) -> dict:
-    """An element's type ("lens" or "aperture") and the properties of that type."""
+    """An element's type ("lens", "aperture" or "fold_mirror") and the properties of that type."""
     if isinstance(element, PlacedAperture):
         return {
             "type": "aperture",
             "diameter_mm": element.diameter_mm,  # null while open
+        }
+    if isinstance(element, PlacedMirror):
+        return {
+            "type": "fold_mirror",
+            "incidence_deg": element.incidence_deg,
+            "turn_deg": element.turn_deg,
+            "shape": str(element.shape),
+            "diameter_mm": element.diameter_mm,
+            "width_mm": element.width_mm,
+            "length_mm": element.length_mm,
+            "label": element.label,
         }
     return {
         "type": "lens",

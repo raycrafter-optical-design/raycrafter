@@ -1,12 +1,12 @@
 # bench: the bench state and every edit to it
 
 ## Scope
-`c.__init__` (exports OM) `c.state` `c.model` `c.placement` `c.apertures` `c.detector`
+`c.__init__` (exports OM) `c.state` `c.model` `c.placement` `c.apertures` `c.fold_mirrors` `c.detector`
 `c.stop` `c.back_aperture` `c.key_planes` `c.moving` `c.gaps` `c.assemblies` `c.plossl` `c.replacement` `c.gap_optimisation` `c.focusing` `c.focal_links` `c.history` `c.examples`
 `c.named_designs`.
 Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane` `test_assemblies`
 `test_plossl` `test_lens_replacement` `test_gap_optimisation` `test_undo` `test_unsaved_changes`
-`test_apertures` `test_aperture_in_locked_gap` `test_detector` `test_stop` `test_back_aperture`
+`test_apertures` `test_fold_mirrors` `test_aperture_in_locked_gap` `test_detector` `test_stop` `test_back_aperture`
 `test_key_planes` `test_focusing` `test_focal_links` `test_examples`; gui `test_placing` `test_gaps` `test_assemblies` `test_undo`
 `test_apertures` `test_detector`.
 
@@ -23,6 +23,9 @@ Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane
   (`source_plane_problem`, `front_limits`, `keep_source_gap`, `FIRST_ELEMENT_MIN_Z`).
 - `c.apertures`: `make_aperture`, `set_aperture_diameter`, `open_diameter_mm` (drawn size of
   an open one).
+- `c.fold_mirrors`: flat fold mirrors (`PlacedMirror`, #150): `make_mirror`, `set_mirror`,
+  `face_axes`, `rim_points` (outline for drawing). Traced unfolded, as a tilted air surface with
+  the face's outline (`c.optic_builder`); `z` stays distance along the light.
 - `c.detector`: the sensor on the IP (`OS.detector`, one at most): `set_detector`,
   `changed_detector`, `remove_detector`, `place_detector`; equal-area `pupil_points` and
   `contains`. `c.analysis` traces them.
@@ -91,6 +94,10 @@ Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane
   (`first_surface_z`).
 - Every edit that can move the first lens or put something in front of the SP checks
   `placement.source_plane_problem` (on a copy first) and refuses.
+- A fold mirror is a "thin insert" (`c.state.is_thin_insert`) as an aperture is: the rules for
+  placing, locked gaps and deleting test that, not `PlacedAperture`. It is never the stop or the
+  back aperture, and an assembly holding one cannot be flipped. Its face reaches in front of and
+  behind its z; nothing keeps it clear of its neighbours.
 - The detector is not an element: it lives on the IP, blocks nothing and is not in OL or ZMX.
 - The back aperture is a mark like the stop: replacing the lens passes it on, a Plossl keeps it
   on its first lens, it changes no optics (left out of `modified_since_import`), not in ZMX. It

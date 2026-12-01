@@ -34,7 +34,7 @@ from raycrafter.core.optic_builder import (
     build_optic_for_object,
     object_distance_mm,
 )
-from raycrafter.core.state import BeamField, ObjectPoint, OpticalState, PlacedLens
+from raycrafter.core.state import BeamField, ObjectPoint, OpticalState, PlacedLens, PlacedMirror
 from raycrafter.core.stop import filled_stop
 from raycrafter.lenscatalog import vendors
 
@@ -52,6 +52,8 @@ def save_zmx(state: OpticalState, file_path: str) -> None:
     file_path : str
         Where to write the file.
     """
+    if any(isinstance(element, PlacedMirror) for element in state.elements):
+        raise ValueError("Designs with fold mirrors cannot be saved as ZMX files yet")
     optic = _optic_for_export(state)
     with warnings.catch_warnings():
         # Glasses missing from Zemax's catalogue are written as model glass; that warning is

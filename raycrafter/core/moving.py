@@ -12,7 +12,8 @@ and open to take it in, as when it is deleted and placed afresh (``placement``).
 apertures alone likewise goes past lenses, though not into locked gaps, and a lens dragged
 past apertures leaves them where they stand. Dragging a lens of a block moves the whole
 block, the apertures in it too. (An aperture that a locked gap joins to the image plane and
-to nothing in front moves like a lens, taking the image plane with it.)
+to nothing in front moves like a lens, taking the image plane with it.) A fold mirror, which has
+no thickness along the path either, follows the rules for apertures throughout.
 
 Every function works on an ``OpticalState`` and has no Qt code; ``OpticalModel`` offers them
 as methods.
@@ -25,7 +26,7 @@ from dataclasses import replace
 import numpy as np
 
 from raycrafter.core import gaps, placement
-from raycrafter.core.state import AnyElement, OpticalState, PlacedAperture
+from raycrafter.core.state import AnyElement, OpticalState, is_thin_insert
 
 
 def block_centre_z(state: OpticalState, members: list[int]) -> float:
@@ -180,7 +181,7 @@ def _loose_apertures(state: OpticalState) -> list[AnyElement]:
     for members in gaps.blocks(state):
         block = [state.elements[index] for index in members]
         joined_to_image = state.image_gap_locked and members[-1] == len(state.elements) - 1
-        if all(isinstance(element, PlacedAperture) for element in block) and not joined_to_image:
+        if all(is_thin_insert(element) for element in block) and not joined_to_image:
             loose += block
     return loose
 

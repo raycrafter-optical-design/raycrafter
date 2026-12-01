@@ -60,7 +60,7 @@ from raycrafter.core.plot_geometry import (
     ray_polylines,
     source_caption,
 )
-from raycrafter.core.state import AXIS_START_Z, AnyElement, PlacedAperture, PlacedLens
+from raycrafter.core.state import AXIS_START_Z, AnyElement, PlacedAperture, PlacedLens, PlacedMirror
 from raycrafter.gui.axis_glyph import AxisGlyph
 from raycrafter.gui.detector_graphics import SideDetector
 from raycrafter.gui.gap_dimensions import EDITABLE, FIXED, LOCKED, GapDimensions, GapEditor
@@ -538,6 +538,8 @@ class SideView(pg.PlotWidget):
         elif isinstance(element, PlacedAperture):
             normal = palette.APERTURE_OPEN if element.is_open else palette.APERTURE
             hover = palette.APERTURE_OPEN_HOVER if element.is_open else palette.APERTURE_HOVER
+        elif isinstance(element, PlacedMirror):
+            normal = hover = palette.MIRROR
         elif element.assembly_id is not None:
             normal, hover = palette.ASSEMBLY, palette.ASSEMBLY_HOVER
         else:

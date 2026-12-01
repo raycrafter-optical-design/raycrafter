@@ -29,6 +29,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
+from raycrafter.core import fold_mirrors
 from raycrafter.core.apertures import make_aperture
 from raycrafter.core.beam_profile import set_beam_profile
 from raycrafter.core.detector import set_detector
@@ -57,6 +58,7 @@ from raycrafter.core.state import (
     OpticalState,
     PlacedAperture,
     PlacedLens,
+    PlacedMirror,
     ScanMirror,
     raycrafter_version,
 )
@@ -68,7 +70,8 @@ FORMAT_NAME = "raycrafter-project"
 # 5: "lenses" renamed to "elements", which may be apertures (#71). 6: detector (#91).
 # 7: an element may be the stop, and fields_fill_stop (#83). 8: back aperture (#44).
 # 9: named designs (#81). 10: scan mirror (#79). 11: beam profile (#133).
-FORMAT_VERSION = 12
+# 12: conics and aspheres (#2). 13: an element may be a fold mirror (#150).
+FORMAT_VERSION = 13
 # Elements that touch may be listed out of order by this much, from rounding.
 Z_ORDER_TOLERANCE_MM = 1e-9
 
@@ -107,6 +110,17 @@ COMMON_LENS_KEYS = ["type", "part", "front_z_mm"]
 GLASS_LENS_KEYS = ["flipped", "surfaces"]
 PARAXIAL_LENS_KEYS = ["focal_length_mm"]
 APERTURE_KEYS = ["type", "front_z_mm", "diameter_mm"]
+FOLD_MIRROR_KEYS = [
+    "type",
+    "front_z_mm",
+    "incidence_deg",
+    "turn_deg",
+    "shape",
+    "diameter_mm",
+    "width_mm",
+    "length_mm",
+    "label",
+]
 DETECTOR_SIZE_KEYS = ["diameter_mm", "width_mm", "height_mm"]
 DETECTOR_KEYS = ["shape", *DETECTOR_SIZE_KEYS]
 MIRROR_SIZE_KEYS = ["minor_diameter_mm", "thickness_mm", "max_scan_angle_deg"]
@@ -275,7 +289,7 @@ def _detector_to_dict(detector: Detector | None) -> dict | None:
 
 
 def element_to_dict(element: AnyElement, on_bench: bool = True) -> dict:
-    """One lens or aperture as a dictionary ready for JSON.
+    """One lens, aperture or fold mirror as a dictionary ready for JSON.
 
     With ``on_bench`` False, for an element of a user part, the keys that join it to its
     neighbours (its assembly and lock) are left out.
@@ -285,6 +299,18 @@ def element_to_dict(element: AnyElement, on_bench: bool = True) -> dict:
             "type": "aperture",
             "front_z_mm": element.z,
             "diameter_mm": element.diameter_mm,  # null while open
+        }
+    elif isinstance(element, PlacedMirror):
+        data = {
+            "type": "fold_mirror",
+            "front_z_mm": element.z,
+            "incidence_deg": element.incidence_deg,
+            "turn_deg": element.turn_deg,
+            "shape": str(element.shape),
+            "diameter_mm": element.diameter_mm,
+            "width_mm": element.width_mm,
+            "length_mm": element.length_mm,
+            "label": element.label,
         }
     else:
         data = _lens_to_dict(element)
@@ -564,7 +590,15 @@ def _read_scan_mirror(state: OpticalState, data: object, where: str) -> None:
 
 
 def _check_stop(elements: list[AnyElement], prefix: str) -> None:
-    """At most one element is the stop, and an aperture that is has a set diameter."""
+    """At most one element is the stop, and an aperture that is has a set diameter.
+
+    A fold mirror is neither the stop nor the back aperture.
+    """
+    for element in elements:
+        if isinstance(element, PlacedMirror) and (element.is_stop or element.is_back_aperture):
+            raise ProjectFileError(
+                f"The {prefix}design has a fold mirror as its stop or back aperture."
+            )
     stops = [element for element in elements if element.is_stop]
     if len(stops) > 1:
         raise ProjectFileError(f"The {prefix}design has {len(stops)} stops; there can be one.")
@@ -747,6 +781,11 @@ def _upgrade_from_version_11(data: dict) -> dict:
     return data
 
 
+def _upgrade_from_version_12(data: dict) -> dict:
+    """Version 12 had no fold mirrors, which an older RayCrafter could not read."""
+    return data
+
+
 def make_surfaces_spherical(element_data: object) -> None:
     """Give the surfaces of an element saved before aspheres (#2) their conic constant and
     aspheric coefficients: none. Also used for user parts.
@@ -773,6 +812,7 @@ _UPGRADES: dict[int, Callable[[dict], dict]] = {
     9: _upgrade_from_version_9,
     10: _upgrade_from_version_10,
     11: _upgrade_from_version_11,
+    12: _upgrade_from_version_12,
 }
 
 
@@ -808,6 +848,7 @@ def element_from_dict(data: object, where: str, on_bench: bool = True) -> AnyEle
         "lens": COMMON_LENS_KEYS + GLASS_LENS_KEYS,
         "paraxial": COMMON_LENS_KEYS + PARAXIAL_LENS_KEYS,
         "aperture": APERTURE_KEYS,
+        "fold_mirror": FOLD_MIRROR_KEYS,
     }
     if element_type not in keys_of_type:
         expected = ", ".join(f'"{name}"' for name in keys_of_type)
@@ -816,6 +857,8 @@ def element_from_dict(data: object, where: str, on_bench: bool = True) -> AnyEle
     element: AnyElement
     if element_type == "aperture":
         element = _aperture_from_dict(data, where)
+    elif element_type == "fold_mirror":
+        element = _fold_mirror_from_dict(data, where)
     else:
         element = _lens_from_dict(data, where)
     if on_bench:
@@ -832,6 +875,22 @@ def _aperture_from_dict(data: dict, where: str) -> PlacedAperture:
     diameter_mm = None if diameter is None else _number(diameter, f"{where} diameter_mm")
     try:
         return make_aperture(_number(data["front_z_mm"], f"{where} front_z_mm"), diameter_mm)
+    except ValueError as error:
+        raise ProjectFileError(f"{where}: {error}.") from error
+
+
+def _fold_mirror_from_dict(data: dict, where: str) -> PlacedMirror:
+    numbers = {
+        key: _number(data[key], f"{where} {key}")
+        for key in ("incidence_deg", "turn_deg", *fold_mirrors.SIZE_NAMES)
+    }
+    try:
+        return fold_mirrors.make_mirror(
+            _number(data["front_z_mm"], f"{where} front_z_mm"),
+            shape=_text(data["shape"], f"{where} shape"),
+            label=_text(data["label"], f"{where} label"),
+            **numbers,
+        )
     except ValueError as error:
         raise ProjectFileError(f"{where}: {error}.") from error
 

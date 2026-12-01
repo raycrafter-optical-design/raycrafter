@@ -88,6 +88,7 @@ from raycrafter.core.state import (
     ObjectPoint,
     OpticalState,
     PlacedAperture,
+    PlacedMirror,
     plain_reference,
     state_from_dict,
 )
@@ -819,6 +820,18 @@ class Bench(
                 kind="aperture",
                 part_number=None,
                 clear_diameter_mm=None if diameter_mm is None else float(diameter_mm),
+                focal_length_mm=None,
+                flipped=False,
+                is_paraxial=False,
+                vendor=None,
+                mount_type=None,
+                **common,
+            )
+        if isinstance(element, PlacedMirror):
+            return ElementInfo(
+                kind="fold_mirror",
+                part_number=None,
+                clear_diameter_mm=None,
                 focal_length_mm=None,
                 flipped=False,
                 is_paraxial=False,

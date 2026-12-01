@@ -69,6 +69,7 @@ from raycrafter.core import (
     focal_rays,
     focus_curves,
     focusing,
+    fold_mirrors,
     gap_optimisation,
     gaps,
     key_planes,
@@ -106,6 +107,7 @@ from raycrafter.core.state import (
     OpticalState,
     PlacedAperture,
     PlacedLens,
+    PlacedMirror,
 )
 from raycrafter.core.user_parts import UserPart
 from raycrafter.lenscatalog import thorlabs, vendors
@@ -253,6 +255,22 @@ class OpticalModel:
     def set_aperture_diameter(self, element_index: int, diameter_mm: float | None) -> None:
         """Set or open an aperture (see ``apertures.set_aperture_diameter``)."""
         apertures.set_aperture_diameter(self.state, element_index, diameter_mm)
+
+    # ---------------------------------------------------------------- fold mirrors
+
+    def make_mirror(self, z: float, **settings: Any) -> PlacedMirror:
+        """A fold mirror not yet on the bench (see ``fold_mirrors.make_mirror``)."""
+        return fold_mirrors.make_mirror(z, **settings)
+
+    def add_mirror(self, **settings: Any) -> PlacedMirror:
+        """Put a fold mirror just behind the last element (see ``placement.append_element``)."""
+        new_mirror = fold_mirrors.make_mirror(0.0, **settings)
+        placement.append_element(self.state, new_mirror)
+        return new_mirror
+
+    def set_mirror(self, element_index: int, **settings: Any) -> None:
+        """Change a fold mirror's settings (see ``fold_mirrors.set_mirror``)."""
+        fold_mirrors.set_mirror(self.state, element_index, **settings)
 
     # ---------------------------------------------------------------- replacing lenses
 
