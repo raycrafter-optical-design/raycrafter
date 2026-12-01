@@ -326,6 +326,13 @@ def test_a_setting_out_of_range_is_refused_and_nothing_changes(settings):
     assert model.state.scan_mirror == ScanMirror() and model.state.fields == fields
 
 
+def test_a_whole_number_of_angles_may_be_given_as_a_float():
+    model = OpticalModel()
+    model.set_scan_mirror(True, angle_count=5.0)
+    assert len(model.state.fields) == 5
+    assert isinstance(model.state.scan_mirror.angle_count, int)
+
+
 # ------------------------------------------------------------------------------ files
 
 

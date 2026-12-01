@@ -27,13 +27,17 @@ A lens of a Plossl pair is not replaced on its own unless the pair is split firs
 from __future__ import annotations
 
 import copy
-from dataclasses import fields, replace
+import functools
+from dataclasses import astuple, fields, replace
 
 from raycrafter.core import assemblies, gaps, optic_builder, placement
+from raycrafter.core.prescription import LensSurface
 from raycrafter.core.state import BeamField, OpticalState, PlacedLens, new_element_id
+from raycrafter.core.stop import take_up_own_stop
 
 SAME_FOCAL_LENGTH_TOLERANCE = 0.10  # "same f" lists lenses within ±10% of the focal length
 OVERLAP_TOLERANCE_MM = 1e-9  # lenses may touch, allowing for rounding
+REMEMBERED_FOCAL_LENGTHS = 1000  # of different lenses and wavelengths (``focal_length_mm``)
 
 
 def lenses_alone(lenses: list[PlacedLens], wavelength_nm: float) -> OpticalState:
@@ -53,6 +57,19 @@ def focal_length_mm(lens: PlacedLens, wavelength_nm: float) -> float:
     """
     if lens.paraxial_focal_length_mm is not None:
         return lens.paraxial_focal_length_mm
+    surfaces = tuple(astuple(surface) for surface in lens.surfaces_in_use())
+    return _focal_length_of_surfaces_mm(surfaces, wavelength_nm)
+
+
+@functools.lru_cache(maxsize=REMEMBERED_FOCAL_LENGTHS)
+def _focal_length_of_surfaces_mm(surface_values: tuple, wavelength_nm: float) -> float:
+    """The focal length of a lens with these surfaces (each a ``LensSurface`` as a tuple).
+
+    Remembered, as the bench viewer asks for every lens on each change, even during a drag.
+    """
+    surfaces = [LensSurface(*values) for values in surface_values]
+    # Its place and size do not matter: the trace is paraxial.
+    lens = PlacedLens(part_number="", surfaces=surfaces, semi_aperture=1.0, z=10.0)
     return float(optic_builder.build_optic(lenses_alone([lens], wavelength_nm)).paraxial.f2())
 
 
@@ -234,6 +251,7 @@ def replace_lenses(
         lens.locked_to_next = True
     new_run[-1].locked_to_next = old_run[-1].locked_to_next
     elements[first_index : last_index + 1] = new_run
+    take_up_own_stop(state, new_run)
 
     for element in following:
         element.z += growth_mm

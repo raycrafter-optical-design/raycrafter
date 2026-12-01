@@ -40,7 +40,7 @@ from raycrafter.core.ray_launch import (
     trace_rays,
 )
 from raycrafter.core.state import BeamField, OpticalState
-from raycrafter.core.stop import filled_stop
+from raycrafter.core.stop import filled_stop, stop_z_mm
 
 NEAR_AXIS_DEG = 0.1  # a beam this close to the axis shows where the paraxial beams cross
 CURVE_POINTS = 21  # angles from 0 to the largest, for the curves of the beam's movement
@@ -176,12 +176,13 @@ def compute_beam_crossing(state: OpticalState) -> BeamCrossingResult:
     swung = [swung_to_angle(state, selected, angle) for angle in angles]
     launched, unaimable = launch_fields_reporting(state, swung, optic, pupil_x, pupil_y)
     rays = trace_rays(optic, join_rays(launched))
+    weights = [ray_weights(state, light, pupil_x, pupil_y) for light in swung]
     spots = [
         spot_from_rays(
             rays,
             selected.wavelength_um,
             slice(number * pupil_x.size, (number + 1) * pupil_x.size),
-            brightness=ray_weights(state, swung[number], pupil_x, pupil_y),
+            brightness=weights[number],
         )
         for number in range(angles.size)
     ]
@@ -199,7 +200,11 @@ def compute_beam_crossing(state: OpticalState) -> BeamCrossingResult:
             [_mean(spot.position_y, spot.weight, use) for spot, use in zip(spots, seen)]
         ),
         slope=np.array([_mean(spot.slope_y, spot.weight, use) for spot, use in zip(spots, seen)]),
-        share_through=np.where(seen, [spot.position_y.size / pupil_x.size for spot in spots], 0.0),
+        share_through=np.where(
+            seen,
+            [spot.weight.sum() / launched.sum() for spot, launched in zip(spots, weights)],
+            0.0,
+        ),
         field_angles_deg=tuple(sorted(float(angle) for angle in field_angles)),
         image_z_mm=state.image_z,
         last_lens_z_mm=state.lenses[-1].back_z,
@@ -228,7 +233,7 @@ def _relay_focal_points(state: OpticalState) -> tuple[tuple[PlaneOffset, ...], K
     stop = filled_stop(state)
     pivot_name, pivot_z = "Source plane", state.source_z
     if stop is not None:
-        pivot_name, pivot_z = "Aperture stop", state.elements[stop.element_index].z
+        pivot_name, pivot_z = "Aperture stop", stop_z_mm(state.elements[stop.element_index])
     rows = (
         (pivot_name, pivot_z, f"F of {first_front.owner}", first_front),
         (f"F of {second_front.owner}", second_front.z_mm, f"F′ of {first_rear.owner}", first_rear),

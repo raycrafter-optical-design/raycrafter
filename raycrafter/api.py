@@ -453,7 +453,8 @@ class Bench(
             Smallest acceptable clear diameter.
         category : str, optional
             One of ``"Spherical lenses"``, ``"Achromats"``, ``"Air-spaced doublets"``,
-            ``"Achromatic triplets"``, ``"Matched achromatic pairs"``, ``"Aspheres"``.
+            ``"Achromatic triplets"``, ``"Matched achromatic pairs"``, ``"Aspheres"``, or for
+            complete designs ``"Microscope objectives"``, ``"Eyepieces"``, ``"Camera lenses"``.
 
         Returns
         -------

@@ -2,7 +2,7 @@
 
 This is the logic behind the GUI's lens browser (the "Add catalogue lens" tool), kept free of Qt so it can be
 tested on its own and reused by other front ends. ``LensFilter`` decides which lenses are shown;
-``group_for_tree`` arranges them as category -> clear diameter -> lenses. ``search_catalog`` is
+``group_for_tree`` arranges them as category -> diameter -> lenses. ``search_catalog`` is
 the simpler keyword-and-range search used by scripts and AI agents.
 
 Example
@@ -22,7 +22,12 @@ import re
 from collections.abc import Iterable
 from dataclasses import dataclass
 
-from raycrafter.lenscatalog.catalog import CATEGORY_ORDER, UNCOATED, CatalogEntry
+from raycrafter.lenscatalog.catalog import (
+    CATEGORY_ORDER,
+    DESIGN_CATEGORIES,
+    UNCOATED,
+    CatalogEntry,
+)
 
 MM_PER_INCH = 25.4
 # Diameters that are these fractions of an inch are labelled in inches too, e.g. 'Ø 25.4 mm (1")'.
@@ -222,22 +227,25 @@ def tree_order(entry: CatalogEntry) -> tuple:
 
 def group_for_tree(
     entries: Iterable[CatalogEntry],
-) -> dict[str, dict[float, list[CatalogEntry]]]:
+) -> dict[str, dict[float | None, list[CatalogEntry]]]:
     """Arrange lenses as category -> diameter (mm) -> lenses, ready to show as a tree.
 
     Categories follow CATEGORY_ORDER (empty ones are left out), diameters increase, and the
-    lenses of each diameter are ordered by ``tree_order``.
+    lenses of each diameter are ordered by ``tree_order``. A category of complete designs
+    (``catalog.DESIGN_CATEGORIES``) is not divided by diameter: all its lenses are under
+    the diameter None.
     """
-    grouped: dict[str, dict[float, list[CatalogEntry]]] = {}
+    grouped: dict[str, dict[float | None, list[CatalogEntry]]] = {}
     for entry in entries:
-        by_diameter = grouped.setdefault(entry.category, {})
-        by_diameter.setdefault(entry.outer_diameter_mm, []).append(entry)
+        diameter = None if entry.category in DESIGN_CATEGORIES else entry.outer_diameter_mm
+        grouped.setdefault(entry.category, {}).setdefault(diameter, []).append(entry)
 
-    ordered: dict[str, dict[float, list[CatalogEntry]]] = {}
+    ordered: dict[str, dict[float | None, list[CatalogEntry]]] = {}
     for category in sorted(grouped, key=CATEGORY_ORDER.index):
         ordered[category] = {
             diameter: sorted(grouped[category][diameter], key=tree_order)
-            for diameter in sorted(grouped[category])
+            # A design category has only the one key, None.
+            for diameter in sorted(grouped[category], key=lambda diameter: diameter or 0.0)
         }
     return ordered
 

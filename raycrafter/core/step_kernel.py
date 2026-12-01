@@ -40,7 +40,7 @@ from OCP.TopLoc import TopLoc_Location
 from OCP.TopoDS import TopoDS_Compound, TopoDS_Shape
 from OCP.XCAFDoc import XCAFDoc_ColorType, XCAFDoc_DocumentTool
 
-from raycrafter.core.prescription import LensSurface, surface_sag
+from raycrafter.core.prescription import GlassElement, LensSurface, surface_sag
 
 SAME_POINT_MM = 1e-6  # points this close are one point: no edge is made between them
 SHORTEST_ROD_MM = 1e-3  # no rod is made for a shorter stretch of a ray
@@ -159,13 +159,16 @@ def _point(z_mm: float, height_mm: float) -> gp_Pnt:
     return gp_Pnt(0.0, float(height_mm), float(z_mm))
 
 
-def _surface_profile(surface: LensSurface, vertex_z: float, semi_aperture: float) -> list:
-    """One surface's profile from the axis to the rim, as pieces of (z, height) points.
+def _surface_profile(
+    surface: LensSurface, vertex_z: float, semi_aperture: float, outer_radius: float
+) -> list:
+    """One face's profile from the axis to the edge, as pieces of (z, height) points.
 
     A piece of two points is straight and one of three an arc through them (a sphere), both
     exact. A longer one is a conic or asphere, to be made a smooth curve through its points.
-    A surface that ends before the rim (a ball lens, say) ends in a flat ring out to the rim,
-    as in the other views (``surface_sag`` clips the height).
+    A face with a narrower clear aperture than the glass element, or whose surface ends before
+    it (a ball lens, say), ends in a flat ring out to the edge, as in the other views
+    (``face_sag``).
     """
     end_height = min(semi_aperture, surface.reach_mm)
     if surface.is_flat:
@@ -180,8 +183,8 @@ def _surface_profile(surface: LensSurface, vertex_z: float, semi_aperture: float
         for sag, height in zip(surface_sag(surface, heights), heights)
     ]
     pieces = [points]
-    if end_height < semi_aperture:
-        pieces.append([points[-1], (points[-1][0], semi_aperture)])
+    if end_height < outer_radius:
+        pieces.append([points[-1], (points[-1][0], outer_radius)])
     return pieces
 
 
@@ -217,7 +220,8 @@ def glass_solid(
     front_z: float,
     back: LensSurface,
     back_z: float,
-    semi_aperture: float,
+    front_semi_aperture: float,
+    back_semi_aperture: float,
 ) -> TopoDS_Shape:
     """The solid of one glass element: its two surfaces and a round edge.
 
@@ -227,18 +231,23 @@ def glass_solid(
         The two surfaces.
     front_z, back_z : float
         z of the two surfaces' vertices, in mm.
-    semi_aperture : float
-        Radius of the cylindrical edge, in mm.
+    front_semi_aperture, back_semi_aperture : float
+        Clear radius of each face in mm. The cylindrical edge has the wider one; the narrower
+        face is flat from its own rim out to it.
 
     Raises
     ------
     SolidError
-        If the surfaces cross inside the rim, or the kernel cannot close the solid.
+        If the surfaces cross inside the edge, or the kernel cannot close the solid.
     """
-    front_pieces = _surface_profile(front, front_z, semi_aperture)
-    back_pieces = _surface_profile(back, back_z, semi_aperture)
+    outer_radius = max(front_semi_aperture, back_semi_aperture)
+    front_pieces = _surface_profile(front, front_z, front_semi_aperture, outer_radius)
+    back_pieces = _surface_profile(back, back_z, back_semi_aperture, outer_radius)
     front_rim, back_rim = front_pieces[-1][-1], back_pieces[-1][-1]
-    if back_rim[0] < front_rim[0] - SAME_POINT_MM:
+    element = GlassElement(
+        front, front_z, back, back_z, "", front_semi_aperture, back_semi_aperture
+    )
+    if element.thinnest_mm() < -SAME_POINT_MM:
         raise SolidError("its two surfaces cross before the edge of the lens.")
 
     # Once round the profile: out along the front, across the edge, in along the back and

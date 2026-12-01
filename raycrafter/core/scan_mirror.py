@@ -136,6 +136,8 @@ def set_scan_mirror(
     }
     changes: dict = {name: value for name, value in given.items() if value is not None}
     check_settings(**changes)
+    if angle_count is not None:
+        changes["angle_count"] = int(angle_count)  # a script may give 3.0
     # The wavelengths are read from the fields before the scan changes shape.
     if switching_on:
         wavelengths = list(dict.fromkeys(light.wavelength_nm for light in state.fields))

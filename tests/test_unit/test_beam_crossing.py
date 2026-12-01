@@ -116,3 +116,15 @@ def test_the_report_says_when_the_source_plane_is_off_the_focus():
     off_focus = build_report_html(paraxial_relay(FIRST_LENS_Z - SCAN_F_MM - 10.0))
     assert 'class="warning"' in off_focus and 'id="beam-crossing"' in off_focus
     assert "The source plane is 10.00 mm in front of F of" in off_focus
+
+
+def test_the_share_let_through_counts_each_ray_by_its_brightness():
+    shares = {}
+    for profile in ("uniform", "gaussian"):
+        model = paraxial_relay()
+        model.set_beam_profile(profile)
+        model.state.lenses[1].semi_aperture = 15.0  # cuts the oblique beams, at their edge
+        shares[profile] = compute_beam_crossing(model.state).share_through
+    cut = (shares["uniform"] < 1.0) & (shares["uniform"] > 0.5)
+    assert cut.any()
+    assert (shares["gaussian"][cut] > shares["uniform"][cut]).all()

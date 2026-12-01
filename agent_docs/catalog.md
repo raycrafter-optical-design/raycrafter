@@ -1,8 +1,8 @@
 # catalog: lens catalogues, lens selection, user parts
 
 ## Scope
-`l.catalog` `l.vendors` `l.thorlabs` `l.edmund_optics` `l.selection` `l/data/` (packaged
-`thorlabs.json.gz`, `edmund_optics.json.gz`),
+`l.catalog` `l.vendors` `l.thorlabs` `l.edmund_optics` `l.other` `l.selection` `l/data/`
+(packaged `thorlabs.json.gz`, `edmund_optics.json.gz`, `other.json.gz`),
 `c.lens_support` `c.user_parts`, `scripts/make_catalogs.py`.
 Tests: unit `test_lenscatalog` `test_lens_support` `test_lens_selection` `test_part_metadata`;
 gui `test_lens_browser`. A test checks the catalogue is in the wheel (dev.md).
@@ -16,6 +16,8 @@ gui `test_lens_browser`. A test checks the catalogue is in the wheel (dev.md).
 - `l.thorlabs`, `l.edmund_optics`: the vendor modules: records -> `CatalogEntry` (coating,
   reflectance, category, mount), `exclusion_reason` (records left out whatever their shape),
   `load_lenses`.
+- `l.other`: vendor "Other" (for testing): complete designs, in the categories
+  `DESIGN_CATEGORIES`; the description stands in for the product family.
 - `l.selection`: filtering and grouping for the lens browser: `LensFilter`, `matches_search`,
   `search_catalog` (scripts and agents), vendors, coatings, |f| and diameter spans, tree order.
 - `c.lens_support`: `unsupported_reason`: can RaCr model a lens file faithfully? In `c` as it
@@ -24,11 +26,11 @@ gui `test_lens_browser`. A test checks the catalogue is in the wheel (dev.md).
   (`raycrafter-part` v1) in the platform data
   folder (`default_parts_folder`); save/load; inserted like a catalogue lens.
 - `scripts/make_catalogs.py`: builds each vendor's packaged file from its full catalogue (JSON),
-  keeping what `unsupported_reason` accepts.
+  keeping what `unsupported_reason` accepts. `--vendor` remakes only the named ones.
 
 ## How to add a vendor
-1. `l/<vendor>.py` with `VENDOR_NAME`, `CATALOG_FILE_NAME`, `BUILD_INPUT_PATH`,
-   `exclusion_reason`, `load_lenses` (map families to categories, coatings to names, ranges
+1. `l/<vendor>.py` with `VENDOR_NAME`, `VENDOR_CODE`, `CATALOG_FILE_NAME`, `BUILD_INPUT_PATH`,
+   `PER_SURFACE_APERTURES`, `exclusion_reason`, `load_lenses` (map families to categories, coatings to names, ranges
    and reflectances).
 2. Add it to `l.vendors.VENDORS`; run `scripts/make_catalogs.py`.
 3. Update #144 with what it leaves out.
@@ -40,15 +42,25 @@ gui `test_lens_browser`. A test checks the catalogue is in the wheel (dev.md).
 - Edmund records left out by name (`exclusion_reason`): inked twins, and the aspheres whose
   file has a wrong thickness (`WRONG_THICKNESS_PARTS`). The focal length check cannot find a
   wrong thickness or asphere term: after adding aspheres, trace their on-axis spots.
-- The packaged Thorlabs file (261201) leaves out 1237 fused silica lenses that
-  `scripts/make_catalogs.py` now accepts from the newer full catalogue: only the aspheres were
-  added from it. A plain rebuild adds them.
+- Offer every lens that can be traced, but none likely to be odd (log 261201). Thorlabs'
+  fused silica lenses arrive from the full catalogue with their glass already named SILICA.
 - A part number may be used by two vendors: look up with the vendor (`LensCatalog.find`/`get`).
 - A packaged file's `source` block keeps only vendor, date, OL version and count (tested).
 - Edmund: coating values are published limits; sources in the comment above `COATINGS`
   (their site refuses automated reading). Corning 7980 lenses trace as SILICA.
   Glass choices are to be checked in Zemax (evaluation#4). #145: Thorlabs apertures are the
   full diameter, Edmund's the clear one.
+- The bench keeps only glass names, so a lens whose file means another glass by a name
+  (Schott `F2`) is left out (`unsupported_reason`).
+- Design categories have no diameter level in the tree (`group_for_tree` keys them None).
+  Coating "Not stated" with an unlimited range, so "Suits the beams" lists them.
+- `CatalogEntry.per_surface_apertures` (set by the vendor's `PER_SURFACE_APERTURES`; designs
+  only): each surface gets the file's `DIAM` (read from its text, as OL keeps only the stop's),
+  `semi_aperture` is the widest. The file's STOP is marked and kept wherever it is, except one
+  listed a negative distance in front of the glass (a pupil, not a part); designs left with no
+  stop are not offered. On a bench with no stop a design becomes it, filled (bench.md).
+  Designs whose surfaces cross within those sizes are left out. Many `DIAM`s are real sizes,
+  others only what the design's own fields need (the browser's tooltip says so, #146).
 - Coating variants share prescriptions (hence the heavy compression).
 - A lens is listed and filtered by `CatalogEntry.outer_diameter_mm` (mechanical, from the lens
   file's MEMA lines, added by the build); optics use the clear aperture.
@@ -89,3 +101,21 @@ unclassified lenses. A coating the file does not state is "Not stated", traced u
 note. Reflectance: the vendor's published limit; none found for 2000 nm and RAR; 980 and
 1310 nm V-coats assumed like the others. Laser-line coatings get no design range, as Thorlabs'.
 W: Rob's choices. The vendor file used is from 2019, the newest there is.
+
+### 261201 Offer every lens that can be traced, unless it is likely to be odd (#2)
+D: both vendors' aspheres and Thorlabs' 1235 fused silica lenses (as SILICA) are offered.
+Out: balls, rods, eyepieces, relay, unclassified and inked parts; hybrids (model glass);
+Edmund 33009-33020, whose file thickness cannot be right; Thorlabs' two -Z numbers.
+W: Rob's choice. X: 261130 "Add Edmund Optics" (spherical singlets and achromats only).
+
+### 261201 An aperture for each surface of a design (#146)
+D: designs take each surface's `DIAM`, including those worked out from the design's own rays;
+designs whose surfaces cross or overlap within them are left out (34 -> 82 offered).
+W: Rob agreed. Shrinking diameters would invent sizes; ray-derived ones are as the file draws
+them. A survey: files' own rays reach a median 96% of the fixed ones.
+
+### 261201 Only designs with a real stop (#146)
+D: a design whose file gives only a pupil inside the glass (stop a negative distance in front
+of it) is not offered (82 -> 67; 14 of the 15 are microscope objectives).
+W: Rob chose this over keeping them with a warning: their stop would sit at the front surface.
+X: in 261201 "An aperture for each surface of a design", the number offered.

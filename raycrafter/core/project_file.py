@@ -70,8 +70,9 @@ FORMAT_NAME = "raycrafter-project"
 # 5: "lenses" renamed to "elements", which may be apertures (#71). 6: detector (#91).
 # 7: an element may be the stop, and fields_fill_stop (#83). 8: back aperture (#44).
 # 9: named designs (#81). 10: scan mirror (#79). 11: beam profile (#133).
-# 12: conics and aspheres (#2). 13: an element may be a fold mirror (#150).
-FORMAT_VERSION = 13
+# 12: aspheric surfaces (#2). 13, 14: a surface's own clear aperture and stop (#146).
+# 15: an element may be a fold mirror (#150).
+FORMAT_VERSION = 15
 # Elements that touch may be listed out of order by this much, from rounding.
 Z_ORDER_TOLERANCE_MM = 1e-9
 
@@ -133,6 +134,8 @@ SURFACE_KEYS = [
     "material_after",
     "conic",
     "aspheric_coefficients",  # a_1, a_2, ... of the sag's a_i h^(2i), with h and sag in mm
+    "semi_aperture_mm",
+    "is_own_stop",
 ]
 # A field's keys depend on its kind: a beam, or a point of a finite object (#29).
 FIELD_KEYS = {
@@ -347,6 +350,8 @@ def _lens_to_dict(lens: PlacedLens) -> dict:
             "material_after": surface.material_after,
             "conic": surface.conic,
             "aspheric_coefficients": list(surface.aspheric_coefficients),
+            "semi_aperture_mm": surface.semi_aperture_mm,
+            "is_own_stop": surface.is_own_stop,
         }
         for surface in lens.surfaces
     ]
@@ -774,29 +779,50 @@ def _upgrade_from_version_10(data: dict) -> dict:
 
 def _upgrade_from_version_11(data: dict) -> dict:
     """Version 11 had spherical and flat surfaces only."""
-    for design in _designs_in(data):
-        if isinstance(design.get("elements"), list):
-            for element in design["elements"]:
-                make_surfaces_spherical(element)
-    return data
+    return _upgrade_surfaces(data)
 
 
 def _upgrade_from_version_12(data: dict) -> dict:
-    """Version 12 had no fold mirrors, which an older RayCrafter could not read."""
+    """Version 12 gave every surface of a lens the lens's clear aperture."""
+    return _upgrade_surfaces(data)
+
+
+def _upgrade_from_version_13(data: dict) -> dict:
+    """Version 13 had no stop of a lens's own: a lens that is the stop had it at the front."""
+    return _upgrade_surfaces(data)
+
+
+def _upgrade_from_version_14(data: dict) -> dict:
+    """Version 14 had no fold mirrors, which an older RayCrafter could not read."""
     return data
 
 
-def make_surfaces_spherical(element_data: object) -> None:
-    """Give the surfaces of an element saved before aspheres (#2) their conic constant and
-    aspheric coefficients: none. Also used for user parts.
+def _upgrade_surfaces(data: dict) -> dict:
+    """Add whatever a design's surfaces lack (``add_missing_surface_keys``)."""
+    for design in _designs_in(data):
+        add_missing_surface_keys(design.get("elements"))
+    return data
 
-    Anything malformed is left as it is, for the checks that follow to name.
+
+def add_missing_surface_keys(elements: object) -> None:
+    """Give each surface of these element dictionaries what older files may lack: no conic
+    constant or aspheric terms (#2), no clear aperture and no stop of its own (#146). Also
+    used for user parts.
+
+    Every key is added at each step, as development versions of RayCrafter used the numbers
+    12 and 13 for files with either kind. Anything malformed is left for the checks that
+    follow to name.
     """
-    if isinstance(element_data, dict) and isinstance(element_data.get("surfaces"), list):
-        for surface in element_data["surfaces"]:
-            if isinstance(surface, dict):
-                surface.setdefault("conic", 0.0)
-                surface.setdefault("aspheric_coefficients", [])
+    if not isinstance(elements, list):
+        return
+    for element in elements:
+        if isinstance(element, dict) and isinstance(element.get("surfaces"), list):
+            for surface in element["surfaces"]:
+                if isinstance(surface, dict):
+                    surface.setdefault("conic", 0.0)
+                    surface.setdefault("aspheric_coefficients", [])
+                    surface.setdefault("semi_aperture_mm", None)
+                    surface.setdefault("is_own_stop", False)
 
 
 # Format version -> function that turns a file of that version into the next version's layout.
@@ -813,6 +839,8 @@ _UPGRADES: dict[int, Callable[[dict], dict]] = {
     10: _upgrade_from_version_10,
     11: _upgrade_from_version_11,
     12: _upgrade_from_version_12,
+    13: _upgrade_from_version_13,
+    14: _upgrade_from_version_14,
 }
 
 
@@ -948,12 +976,19 @@ def _surface_from_dict(data: object, where: str) -> LensSurface:
     reason = unsupported_asphere_reason(coefficients)
     if reason is not None:
         raise ProjectFileError(f"{where} is {reason}, which RayCrafter does not support.")
+    semi_aperture_mm = data["semi_aperture_mm"]
+    if semi_aperture_mm is not None:
+        semi_aperture_mm = _number(semi_aperture_mm, f"{where} semi_aperture_mm")
+        if semi_aperture_mm <= 0:
+            raise ProjectFileError(f"{where} has a semi-aperture of {semi_aperture_mm} mm.")
     return LensSurface(
         radius=math.inf if radius is None else _number(radius, f"{where} radius_mm"),
         thickness_after=_number(data["thickness_after_mm"], f"{where} thickness_after_mm"),
         material_after=_text(data["material_after"], f"{where} material_after"),
         conic=_number(data["conic"], f"{where} conic"),
         aspheric_coefficients=coefficients,
+        semi_aperture_mm=semi_aperture_mm,
+        is_own_stop=_boolean(data["is_own_stop"], f"{where} is_own_stop"),
     )
 
 

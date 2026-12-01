@@ -103,7 +103,7 @@ def test_a_lens_has_the_volume_and_place_its_prescription_says(
     if flipped:
         empty_model.flip_lens(0)
     lens = empty_model.state.elements[0]
-    elements = glass_elements(lens.surfaces_in_use())
+    elements = glass_elements(lens.surfaces_in_use(), lens.semi_aperture)
 
     export = empty_model.save_step(tmp_path / "lens.step")
 
@@ -185,7 +185,7 @@ def test_exporting_replaces_a_file_and_prints_nothing(tmp_path, capfd):
 def test_a_surface_narrower_than_the_lens_ends_in_a_flat_ring():
     # A hemisphere of radius 5 mm in a 6 mm radius cylinder, flat at the back.
     sphere, flat = surface(5.0), surface(math.inf)
-    solid = step_kernel.glass_solid(sphere, 0.0, flat, 8.0, 6.0)
+    solid = step_kernel.glass_solid(sphere, 0.0, flat, 8.0, 6.0, 6.0)
     behind_the_ring = math.pi * 6.0**2 * (8.0 - 5.0)
     under_the_ring = math.pi * 6.0**2 * 5.0 - 2.0 / 3.0 * math.pi * 5.0**3
     flat_part = behind_the_ring
@@ -200,7 +200,7 @@ def test_an_aspheric_lens_has_the_volume_its_sag_says(empty_model, tmp_path, par
     if flipped:
         empty_model.flip_lens(0)
     lens = empty_model.state.elements[0]
-    (element,) = glass_elements(lens.surfaces_in_use())
+    (element,) = glass_elements(lens.surfaces_in_use(), lens.semi_aperture)
 
     export = empty_model.save_step(tmp_path / "asphere.step")
 
@@ -219,17 +219,29 @@ def test_an_aspheric_lens_has_the_volume_its_sag_says(empty_model, tmp_path, par
 
 @pytest.mark.parametrize("conic", [-2.0, -1.0, 0.8])
 def test_a_conic_surface_makes_a_solid(conic):
-    solid = step_kernel.glass_solid(surface(10.0, conic=conic), 0.0, surface(math.inf), 8.0, 6.0)
+    curved, flat = surface(10.0, conic=conic), surface(math.inf)
+    solid = step_kernel.glass_solid(curved, 0.0, flat, 8.0, 6.0, 6.0)
     heights = np.linspace(0.0, 6.0, 200_001)
     middle = 0.5 * (heights[:-1] + heights[1:])
-    sag = surface_sag(surface(10.0, conic=conic), middle)
+    sag = surface_sag(curved, middle)
     expected = np.sum((8.0 - sag) * math.pi * np.diff(heights**2))
     assert volume_mm3(solid) == pytest.approx(expected, rel=1e-6)
 
 
+def test_a_narrower_face_is_flat_out_to_the_wider_one_s_edge():
+    # Flat front 10 mm in radius; a back face of radius 20 mm that is clear to 6 mm (#146).
+    solid = step_kernel.glass_solid(surface(math.inf), 0.0, surface(-20.0), 4.0, 10.0, 6.0)
+    rim_depth = -sag_mm(-20.0, 6.0)
+    cap = math.pi * rim_depth**2 * (3 * 20.0 - rim_depth) / 3
+    under_sphere = math.pi * 6.0**2 * rim_depth - cap
+    under_ring = math.pi * (10.0**2 - 6.0**2) * rim_depth
+    expected = math.pi * 10.0**2 * 4.0 - under_sphere - under_ring
+    assert volume_mm3(solid) == pytest.approx(expected, rel=1e-7)
+
+
 def test_surfaces_that_cross_before_the_edge_are_refused():
     with pytest.raises(step_kernel.SolidError, match="cross"):
-        step_kernel.glass_solid(surface(20.0), 0.0, surface(-20.0), 1.0, 10.0)
+        step_kernel.glass_solid(surface(20.0), 0.0, surface(-20.0), 1.0, 10.0, 10.0)
 
 
 def test_the_cad_library_is_not_loaded_until_a_file_is_written():
@@ -391,7 +403,7 @@ def lens_boxes(lens, vertex, direction):
     radii = np.linspace(0.0, lens.semi_aperture, 4001)
     reach = np.sqrt(1.0 - direction**2)
     boxes = []
-    for element in glass_elements(lens.surfaces_in_use()):
+    for element in glass_elements(lens.surfaces_in_use(), lens.semi_aperture):
         axial = [
             z + np.array([sag_mm(surface.radius, r) for r in radii])
             for surface, z in ((element.front, element.front_z), (element.back, element.back_z))

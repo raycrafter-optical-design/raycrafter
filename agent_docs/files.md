@@ -74,7 +74,10 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   and mirrors may stand in front of them (`placement.source_plane_problem`). Several
   configurations (MNUM): the saved one is imported, with a note.
 - Project format 12 and user part format 2 added each surface's conic and coefficients
-  (`make_surfaces_spherical` upgrades older ones).
+  (`add_missing_surface_keys` upgrades older ones).
+- Formats 13 and 14 (user parts 3 and 4) added a surface's own aperture and stop (#146). The log's
+  #146 entries number them 12 and 13, as on that branch: files from it open too, as every
+  upgrade from 11, 12 and 13 adds all the missing keys.
 - After Import ZMX the design counts as saved. "Lock focus" is not stored in files.
 - Known gaps parked as issues (#10, #11, #12, #24; air apertures not imported #22; detector
   not in ZMX #105).
@@ -165,3 +168,18 @@ air surface there with `STOP`, EPD the beam's width there. Later surfaces number
 than in RaCr. Offsets still not written. Rob's choice, after comparing both in Zemax.
 W: Zemax turns tilted beams about its one stop; with it on the first lens the 4f scan system's
 5 deg beam landed 19.6 mm from the axis instead of on it.
+
+### 261201 Project format 12: aspheric surfaces (#2)
+D: each surface gains `conic` and `aspheric_coefficients`; user parts are format 2, and version 1
+is still read. The surfaces themselves: optics.md 261201.
+W: one bump per issue (Rob).
+N: `c.project_file` is just over 1000 lines; split off the upgrade steps when it next grows.
+
+### 261201 Project format 12: a clear aperture for each surface (#146)
+D: each saved surface gains `semi_aperture_mm` (null: the lens's); older files open with null.
+User parts become version 2, and version 1 still loads.
+W: one bump per issue (Rob).
+
+### 261201 Project format 13: a lens's own stop (#146)
+D: each saved surface gains `is_own_stop`; older files open with false. User parts: version 3.
+W: bumped again within #146 so that files saved while trying format 12 keep opening.

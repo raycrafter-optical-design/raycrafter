@@ -383,4 +383,4 @@ def test_a_user_part_keeps_its_mirror(tmp_path):
     part = part_from_elements("folded", bench(big_mirror(turn_deg=180.0)).elements)
     loaded = load_part(save_part(part, tmp_path))
     assert loaded.elements == part.elements
-    assert json.loads(loaded.file_path.read_text())["format_version"] == 3
+    assert json.loads(loaded.file_path.read_text())["format_version"] == 5

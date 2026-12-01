@@ -64,7 +64,12 @@ from raycrafter.core.plot_geometry import (
     field_name,
     source_caption,
 )
-from raycrafter.core.prescription import glass_elements, surface_sag
+from raycrafter.core.prescription import (
+    LensSurface,
+    glass_elements,
+    surface_sag,
+    surfaces_in_air,
+)
 from raycrafter.core.state import (
     AXIS_START_Z,
     Detector,
@@ -223,23 +228,39 @@ def ring(inner_radius_mm: float, outer_radius_mm: float, z_mm: float) -> Mesh:
 def element_meshes(lens: PlacedLens) -> list[Mesh]:
     """A catalogue lens as solids, one for each of its glass elements.
 
-    Each solid is bounded by its two surfaces, out to the clear aperture, and the cylinder
-    joining their rims. The cemented face of a doublet therefore belongs to both solids.
+    Each solid is bounded by its two surfaces, each out to its clear aperture (and flat from
+    there to the wider one's), and the cylinder joining their rims. The cemented face of a
+    doublet therefore belongs to both solids.
     """
-    radii = np.linspace(0.0, lens.semi_aperture, RADIAL_STEPS + 1)
-    surfaces = lens.surfaces_in_use()
     meshes = []
-    for element in glass_elements(surfaces):
-        front_z = lens.z + element.front_z + surface_sag(element.front, radii)
-        back_z = lens.z + element.back_z + surface_sag(element.back, radii)
-        # The three parts are meshed separately, so the rims stay sharp when shaded.
-        parts = [
-            _revolve(radii, front_z),
-            _revolve(np.full(2, lens.semi_aperture), np.array([front_z[-1], back_z[-1]])),
-            _revolve(radii[::-1], back_z[::-1]),
-        ]
+    for element in glass_elements(lens.surfaces_in_use(), lens.semi_aperture):
+        outer_mm = element.outer_radius_mm
+        front = _face_parts(
+            element.front, lens.z + element.front_z, element.front_semi_aperture_mm, outer_mm
+        )
+        back = _face_parts(
+            element.back, lens.z + element.back_z, element.back_semi_aperture_mm, outer_mm
+        )
+        edge_z = np.array([front[-1][1][-1], back[-1][1][-1]])
+        # The parts are meshed separately, so the rims stay sharp when shaded.
+        parts = [_revolve(radii, z) for radii, z in front]
+        parts.append(_revolve(np.full(2, outer_mm), edge_z))
+        parts += [_revolve(radii[::-1], z[::-1]) for radii, z in reversed(back)]
         meshes.append(join_meshes(parts))
     return meshes
+
+
+def _face_parts(
+    surface: LensSurface, vertex_z: float, semi_aperture_mm: float, outer_mm: float
+) -> list[tuple[np.ndarray, np.ndarray]]:
+    """One face of a glass element as (radius, z) profiles from the axis outwards: its
+    surface out to its own clear radius, then any flat ring out to the element's."""
+    radii = np.linspace(0.0, semi_aperture_mm, RADIAL_STEPS + 1)
+    parts = [(radii, vertex_z + surface_sag(surface, radii))]
+    if semi_aperture_mm < outer_mm:
+        rim_z = parts[0][1][-1]
+        parts.append((np.array([semi_aperture_mm, outer_mm]), np.full(2, rim_z)))
+    return parts
 
 
 def join_meshes(meshes: list[Mesh]) -> Mesh:
@@ -259,23 +280,58 @@ def lens_object(lens: PlacedLens) -> SceneObject:
     colour = palette.LENS if lens.assembly_id is None else palette.ASSEMBLY
     if lens.is_paraxial:
         meshes = [disc(lens.semi_aperture, lens.z)]
-        rim_zs = [lens.z]
+        lines = [circle(lens.semi_aperture, lens.z)]
     else:
         meshes = element_meshes(lens)
-        rim_zs = []
-        vertex_z = lens.z
-        for surface in lens.surfaces_in_use():
-            rim_sag = surface_sag(surface, np.array(lens.semi_aperture))
-            rim_zs.append(vertex_z + float(rim_sag))
-            vertex_z += surface.thickness_after
+        lines = _rim_circles(lens)
+        opening_meshes, opening_lines = _openings_in_air(lens)
+        meshes += opening_meshes
+        lines += opening_lines
     return SceneObject(
         name=lens.part_number,
         kind=LENS,
         colour=colour,
         opacity=LENS_OPACITY,
         meshes=tuple(meshes),
-        lines=tuple(circle(lens.semi_aperture, rim_z) for rim_z in rim_zs),
+        lines=tuple(lines),
     )
+
+
+def _rim_circles(lens: PlacedLens) -> list[np.ndarray]:
+    """The rim of every surface, and the edge of each flat ring beyond a narrower face."""
+    surfaces = lens.surfaces_in_use()
+    lines = []
+    rim_zs = []
+    vertex_z = lens.z
+    for surface, semi_aperture_mm in zip(surfaces, lens.surface_semi_apertures_mm()):
+        rim_zs.append(vertex_z + float(surface_sag(surface, np.array(semi_aperture_mm))))
+        lines.append(circle(semi_aperture_mm, rim_zs[-1]))
+        vertex_z += surface.thickness_after
+    for element in glass_elements(surfaces, lens.semi_aperture):
+        for face_z, semi_aperture_mm, face in (
+            (element.front_z, element.front_semi_aperture_mm, element.front),
+            (element.back_z, element.back_semi_aperture_mm, element.back),
+        ):
+            if semi_aperture_mm < element.outer_radius_mm:
+                rim_sag = float(surface_sag(face, np.array(semi_aperture_mm)))
+                lines.append(circle(element.outer_radius_mm, lens.z + face_z + rim_sag))
+    return lines
+
+
+def _openings_in_air(lens: PlacedLens) -> tuple[list[Mesh], list[np.ndarray]]:
+    """A flat ring, and its outer edge, about each opening in air narrower than the lens
+    (the stop inside a complete design)."""
+    surfaces = lens.surfaces_in_use()
+    semi_apertures_mm = lens.surface_semi_apertures_mm()
+    meshes, lines = [], []
+    for number, vertex_z in surfaces_in_air(surfaces):
+        opening_mm = semi_apertures_mm[number]
+        if opening_mm < lens.semi_aperture:
+            rim_sag = float(surface_sag(surfaces[number], np.array(opening_mm)))
+            z_mm = lens.z + vertex_z + rim_sag
+            meshes.append(ring(opening_mm, lens.semi_aperture, z_mm))
+            lines.append(circle(lens.semi_aperture, z_mm))
+    return meshes, lines
 
 
 def aperture_object(aperture: PlacedAperture, open_diameter_mm: float) -> SceneObject:

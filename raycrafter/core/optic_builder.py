@@ -50,7 +50,7 @@ from raycrafter.core.state import (
     PlacedLens,
     PlacedMirror,
 )
-from raycrafter.core.stop import filled_stop
+from raycrafter.core.stop import filled_stop, stop_surface_number
 
 MAX_REMEMBERED_INDICES = 100  # sets of wavelengths a shared glass remembers (see ``glass``)
 CLOSED_INNER_RADIUS_MM = 1.0  # any value above 0 makes a closed aperture block every ray
@@ -258,9 +258,10 @@ def _add_element_and_image_surfaces(optic: Optic, state: OpticalState) -> None:
     Elements are chained left to right; a paraxial lens is a single Optiland paraxial
     surface, a set aperture a flat surface in air and a fold mirror a tilted one. An open aperture blocks nothing and
     is left out. The last surface of each element is followed by air up to the next one (or
-    the image plane). Each lens surface has the lens's clear aperture, which blocks rays
-    outside the rim. The stop is the front surface of the element the fields fill
-    (``stop.filled_stop``), and otherwise of the first lens. With neither a lens nor a set
+    the image plane). Each lens surface has its clear aperture (its own, or else the
+    lens's), which blocks rays outside the rim. The stop is on the element the fields fill
+    (``stop.filled_stop``), at the surface ``stop.stop_surface_number`` gives, and otherwise
+    the front surface of the first lens. With neither a lens nor a set
     aperture, a flat air surface at the start of the axis takes that role, so the beam still
     reaches the image.
     """
@@ -330,14 +331,18 @@ def _add_element_and_image_surfaces(optic: Optic, state: OpticalState) -> None:
             continue
 
         surfaces = element.surfaces_in_use()
+        semi_apertures_mm = element.surface_semi_apertures_mm()
+        # Fields launched as typed are centred on the first lens's front, where Optiland's
+        # pupil must then be too (MTF, ZMX export); a filled stop is where it is.
+        stop_surface = 0 if stop is None else stop_surface_number(element)
         for surface_number, surface in enumerate(surfaces):
             is_last_surface = surface_number == len(surfaces) - 1
             surface_settings: dict[str, object] = dict(
                 **_shape_settings(surface),
                 index=surface_index,
                 thickness=gap_after if is_last_surface else surface.thickness_after,
-                is_stop=is_stop and surface_number == 0,
-                aperture=RadialAperture(r_max=element.semi_aperture),
+                is_stop=is_stop and surface_number == stop_surface,
+                aperture=RadialAperture(r_max=semi_apertures_mm[surface_number]),
             )
             # Optiland uses air when no material is given ("material=None" is rejected).
             if surface.material_after != "air" and not is_last_surface:

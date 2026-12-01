@@ -26,6 +26,9 @@ AIR_SPACED_DOUBLETS = "Air-spaced doublets"
 ACHROMATIC_TRIPLETS = "Achromatic triplets"
 MATCHED_ACHROMATIC_PAIRS = "Matched achromatic pairs"
 ASPHERES = "Aspheres"
+MICROSCOPE_OBJECTIVES = "Microscope objectives"
+EYEPIECES = "Eyepieces"
+CAMERA_LENSES = "Camera lenses"
 CATEGORY_ORDER = [
     SPHERICAL_LENSES,
     ACHROMATS,
@@ -33,7 +36,13 @@ CATEGORY_ORDER = [
     ACHROMATIC_TRIPLETS,
     MATCHED_ACHROMATIC_PAIRS,
     ASPHERES,
+    MICROSCOPE_OBJECTIVES,
+    EYEPIECES,
+    CAMERA_LENSES,
 ]
+# Complete designs rather than single parts. Hardly any two share a diameter, so the lens
+# picker lists them without diameter groups.
+DESIGN_CATEGORIES = {MICROSCOPE_OBJECTIVES, EYEPIECES, CAMERA_LENSES}
 
 UNCOATED = "Uncoated"  # the coating name of a lens with no anti-reflection coating
 COATING_NOT_STATED = "Not stated"  # the vendor's file does not say what coating, if any
@@ -78,6 +87,10 @@ class CatalogEntry:
     mechanical_diameter_mm : float or None
         The outside diameter in mm, which may be more than the clear diameter; None if the
         lens file does not say.
+    per_surface_apertures : bool
+        True for a complete design, whose surfaces each have the clear aperture the lens file
+        gives them; ``semi_aperture`` is then the widest. False (a singlet or doublet) if
+        every surface has the lens's.
     """
 
     part_number: str
@@ -93,6 +106,7 @@ class CatalogEntry:
     reflectance_bands: ReflectanceBands = ()
     description: str = ""
     mechanical_diameter_mm: float | None = None
+    per_surface_apertures: bool = False
 
     @property
     def clear_diameter_mm(self) -> float:

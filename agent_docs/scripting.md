@@ -95,3 +95,9 @@ thread via a signal. On by default; `--no-agent-link` turns it off.
 W: the Claude app starts the MCP server itself over stdio (a separate process). Window hosting
 MCP over HTTP rejected: the app launches local servers, not connects. Fallback keeps the server
 useful with no window.
+
+### 261201 The agent tools and the window link are `raycrafter.control` (#33)
+D: `DesignTools`, its mixins and the link moved out of `m`, which holds only the MCP server. No
+aliases for the old import paths. Rob agreed.
+W: `Bench` and the window use them too. The name "remote" rejected: a headless `Bench` is local.
+X: 261124 "MCP server uses the official `mcp` SDK, in its own package" (where the tools live).

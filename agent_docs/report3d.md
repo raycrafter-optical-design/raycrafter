@@ -8,7 +8,7 @@ integration `test_report.py`; gui `test_report_3d`.
 
 ## Map
 - `c.plot_geometry`: geometry and label text used by both GUI and report (`axis_ranges`,
-  `lens_surface_arcs`, `aperture_blade_mm`, `detector_outline`, `footprint_view_half_width_mm`,
+  `lens_outline` -> `LensOutline`, `aperture_blade_mm`, `detector_outline`, `footprint_view_half_width_mm`,
   `back_aperture_view_half_width_mm`, `circle_outline`, `collimation_text`, `focal_length_text`, `overlay_plane_labels`, `length_line_heights_mm`,
   `stop_warnings`, `ray_polylines`, readout text
   such as `f_number_text`). Change a drawing here once. A fold mirror's drawing: `mirror_outline_mm`
@@ -60,6 +60,9 @@ integration `test_report.py`; gui `test_report_3d`.
 - `r.viewer_3d`: embeds the scene + three.js in the page.
 
 ## Rules and pitfalls
+- A lens with its own surface apertures (#146) is drawn element by element: each face to its
+  own clear radius, flat from there to the element's wider one, and blades about a narrower
+  opening in air (`surfaces_in_air`). Others are one body. Side view, report, 3D and STEP agree.
 - `r` must not import Qt. Report building never runs in the GUI process (it stalls drags).
 - GUI and report must draw the same thing: shared geometry goes in `c.plot_geometry` / `c.scene`.
 - A report must work offline as one file (three.js embedded, ~1.5 MB).
@@ -80,3 +83,9 @@ X: "live page left for later" in 261126 "One 3D scene".
 W: Rob wanted automatic updates that don't slow the GUI. A thread stalled drag redraws to
 ~100 ms. `multiprocessing` reruns the launching script and leaves workers if killed -> plain
 subprocess (~430 MB). Rob agreed.
+
+### 261201 Faces of different sizes: a flat step to the wider one (#146)
+D: each glass element reaches its wider face; the narrower is flat from its rim out to there, in
+side view, report, 3D, STEP and gap clearance. Only lenses with their own surface apertures are
+drawn element by element, with blades about openings in air; others as before.
+W: Rob agreed to the flat step; it keeps catalogue lenses looking as they did.

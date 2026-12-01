@@ -312,6 +312,15 @@ def test_the_field_window_switches_the_design_to_object_points(application):
     assert window.side_view.source_label.toPlainText() == "source"
 
 
+def test_the_light_drop_downs_fit_their_text_in_a_wider_font(application):
+    _window, editor = editor_of_a_new_window(application)
+    for box in (editor.light_kind_box, editor.profile_box):
+        box.setStyleSheet("font-size: 15px")  # wider than Linux's, with room to spare
+    application.processEvents()
+    for box in (editor.light_kind_box, editor.profile_box):
+        assert box.width() >= box.sizeHint().width()
+
+
 # ------------------------------------------------------------------ the scan mirror (#79)
 
 

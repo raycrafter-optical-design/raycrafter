@@ -119,6 +119,8 @@ def test_a_coated_lens_within_and_outside_its_coatings_range():
         ("633 coating", 633.0, 0.0025),
         ("633 coating", 650.0, None),
         ("YAG coating", 1064.0, 0.0025),
+        ("UV: 245-400 nm", 355.0, 0.005),
+        ("1550 coating", 1550.0, 0.0025),
         ("Uncoated", 600.0, None),
     ],
 )

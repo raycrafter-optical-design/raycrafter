@@ -10,12 +10,13 @@ Tests: unit `test_physics` (ACT508-200-A BFL etc.; must always pass) `test_fast_
 ## Map
 - `c.prescription`: `LensSurface` (sphere, conic or even asphere; sag formula in the module
   docstring), `lens_surface_from_geometry`, `unsupported_asphere_reason`; surfaces of one
-  catalogue lens; `surface_sag`,
-  `glass_elements` (also used by the 3D scene and STEP export), `flipped_prescription`, `lens_thickness`, `prescription_from_zmx_text`,
-  `without_trailing_dummies` (a flat surface in air behind the last glass is no part of a lens;
-  also applied on loading, `c.project_file`, #147). No OL objects.
+  catalogue lens; `surface_sag`, `face_sag`,
+  `glass_elements` (also used by the drawings, the 3D scene and STEP export), `surfaces_in_air`, `flipped_prescription`, `lens_thickness`, `prescription_from_zmx_text`,
+  `without_trailing_dummies` (a flat surface in air behind the last glass is no part of a lens,
+  unless it has its own clear aperture; also applied on loading, `c.project_file`, #147).
+  No OL objects.
 - `c.optic_builder`: OS -> OL `Optic` (`build_optic`), rebuilt on every update; `glass` (cached,
-  shared by every build); clear apertures on every lens surface; a set iris is a flat surface,
+  shared by every build); clear apertures on every lens surface (its own, else the lens's); a set iris is a flat surface,
   an open one has none; the OL stop is the first lens surface, or the element the flds fill
   (`filled_stop`); `is_afocal` (a focal length of 1000 km or more is
   infinite, #57; use it, not `isfinite`); `build_optic_for_beam` /
@@ -59,6 +60,12 @@ Tests: unit `test_physics` (ACT508-200-A BFL etc.; must always pass) `test_fast_
   a surface's rays are not all near its vertex z. Rays that would meet its back get NaN.
 - Load glasses through `c.optic_builder.glass`, never `Material(name)`: by name alone Optiland
   gives SF5, SF10 and SF11 the wrong data (`optiland_fix.md`).
+- A surface may have its own clear aperture (`LensSurface.semi_aperture_mm`, #146; None for
+  catalogue singlets and doublets). `PlacedLens.semi_aperture` is then the widest, for lists and
+  labels. Where one face is meant, use `PlacedLens.surface_semi_apertures_mm` (stop and back
+  aperture: the front one; a stop: `stop.stop_surface_number`). `glass_elements` gives each element its two face sizes, `face_sag`
+  a face's shape out to the element's edge (drawing: report3d.md). Only designs get it from
+  a catalogue (catalog.md); ZMX import of other files still gives a lens one size.
 - With the scan mirror on, the flds are its scan (every angle x every wavelength, ordered by
   angle then wavelength) and `launch_beam` takes only a fld's angle and vergence: the rays fill
   the mirror's outline. Edit flds only through `c.fields.set_field_value` and the model's
@@ -74,6 +81,10 @@ Tests: unit `test_physics` (ACT508-200-A BFL etc.; must always pass) `test_fast_
 - A design's flds are all beams or all object points, never mixed. With object points SP is the
   object plane.
 - Each fld is traced at its own wavelength (nm in RaCr, um to OL).
+- A design may carry its own stop (`LensSurface.is_own_stop`, from the file's STOP). A lens that
+  is the stop has it there (`c.stop.stop_surface_number`, `stop_z_mm`), else at its front. OL's
+  stop is there only while the flds fill it; flds launched as typed keep OL's pupil at the front
+  of the first lens, where they are centred (else the MTF would follow another chief ray).
 - Rim rays are aimed inside the stop by `STOP_FILL_FRACTION`; it must stay further inside
   than the coarsest aiming tolerance, or edge rays are blocked.
 - Launch several flds with one `launch_fields` call: aiming them one by one costs a set of
@@ -180,3 +191,15 @@ N: 261130 stage 2 done: PSF, Strehl, wavefront error and both MTFs use the profi
 D: `_load_glass` names that catalogue for these three. Rob agreed.
 W: by name OL 0.6.3 loads the N- glasses (index 2.4e-4 off for SF5 at 1064 nm). With the right
 data SF5 designs match Zemax's rays; SF10 and SF11 are not checked in Zemax.
+
+### 261201 Surfaces are spheres, conics or even aspheres, without an r^2 term (#2)
+D: `LensSurface` holds a conic constant and even coefficients; a surface with an r^2 term is
+refused by the catalogue build, ZMX import and project loading. Rob agreed.
+W: OL 0.6.3's paraxial trace ignores the term (fixed upstream, unreleased), so focal lengths and
+pupils would be wrong; no catalogue lens has one.
+
+### 261201 Two Optiland asphere workarounds (#2)
+D: a ray OL cannot place on an even asphere is dropped (`_CheckedEvenAsphere`); ZMX export writes
+the aspheric coefficients itself. Rob agreed.
+W: OL 0.6.3 counts such a ray as transmitted and omits coefficients of 1e-16 or less. Its limit of
+100 iterations is kept: at 30 about 1% of real hits were lost.

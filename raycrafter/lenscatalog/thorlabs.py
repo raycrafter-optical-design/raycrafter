@@ -33,7 +33,12 @@ from raycrafter.lenscatalog.catalog import (
 CATALOG_FILE_NAME = "thorlabs.json.gz"
 VENDOR_NAME = "Thorlabs"
 VENDOR_CODE = "TL"  # the short name shown on the bench, e.g. "TL, Ø25.5, f=200"
+PER_SURFACE_APERTURES = False  # singlets and doublets: one clear aperture each
 BUILD_INPUT_PATH = "thorlabs/thorlabs_zmx.json"  # within the folder of full catalogues
+
+# LC4210-AB-Z and LC4232-AB-Z: described as the -AB coated lenses, under numbers of their own
+# with a coating code, "Z", that means nothing known.
+ODD_SUFFIX = "-Z"
 
 # Thorlabs family -> RayCrafter category. Families not listed take the category named by
 # their Thorlabs category in VENDOR_CATEGORY_TO_CATEGORY.
@@ -49,7 +54,7 @@ VENDOR_CATEGORY_TO_CATEGORY = {
     "Aspheres": ASPHERES,
 }
 
-# Thorlabs coating suffixes. The four broadband anti-reflection coatings get their design
+# Thorlabs coating suffixes. The broadband anti-reflection coatings get their design
 # wavelength range; the rarer codes are shown as they are.
 COATING_NAMES = {
     "": UNCOATED,
@@ -57,6 +62,7 @@ COATING_NAMES = {
     "AB": "AB: 400-1100 nm",
     "B": "B: 650-1050 nm",
     "C": "C: 1050-1700 nm",
+    "UV": "UV: 245-400 nm",
 }
 
 # The design wavelength range (nm) of each broadband coating, used to offer only lenses
@@ -67,13 +73,16 @@ COATING_RANGES_NM = {
     "AB": (400.0, 1100.0),
     "B": (650.0, 1050.0),
     "C": (1050.0, 1700.0),
+    "UV": (245.0, 400.0),
 }
 
 # The reflectance of one coated surface: the limit Thorlabs publishes for the average over
 # each anti-reflection coating's range (A, B and C: below 0.5%; AB and D: below 1%; E and E1:
 # below 1.25%). For the laser-line (V) coatings it publishes "less than 0.25% at the coating
 # wavelength" (on the 532/1064 nm "YAG" lenses; assumed for the others), taken here to hold
-# within V_COAT_HALF_WIDTH_NM of that wavelength. Read from thorlabs.com on 2026-11-29.
+# within V_COAT_HALF_WIDTH_NM of that wavelength. Read from thorlabs.com on 2026-11-29. The
+# UV coating's limit (average below 0.5%) was read on 2026-12-01 from web search results
+# quoting thorlabs.com, not from the page itself.
 V_COAT_HALF_WIDTH_NM = 5.0
 _V_COAT_REFLECTANCE = 0.0025
 _V_COAT_WAVELENGTHS_NM = {
@@ -81,6 +90,7 @@ _V_COAT_WAVELENGTHS_NM = {
     "633": (633.0,),
     "780": (780.0,),
     "1064": (1064.0,),
+    "1550": (1550.0,),
     "YAG": (532.0, 1064.0),
 }
 COATING_REFLECTANCE: dict[str, ReflectanceBands] = {
@@ -88,6 +98,7 @@ COATING_REFLECTANCE: dict[str, ReflectanceBands] = {
     "AB": (((400.0, 1100.0), 0.01),),
     "B": (((650.0, 1050.0), 0.005),),
     "C": (((1050.0, 1700.0), 0.005),),
+    "UV": (((245.0, 400.0), 0.005),),
     "D": (((1650.0, 3000.0), 0.01),),
     "E": (((2000.0, 5000.0), 0.0125),),
     "E1": (((2000.0, 5000.0), 0.0125),),
@@ -107,7 +118,12 @@ def coating_name(coating_code: str) -> str:
 
 
 def exclusion_reason(part_number: str, lens_record: dict) -> str | None:
-    """None: every Thorlabs lens that can be modelled is offered (see ``vendors``)."""
+    """Why this record is not offered, whatever its shape; None if it may be.
+
+    ``scripts/make_catalogs.py`` asks this before checking that the lens can be modelled.
+    """
+    if part_number.upper().endswith(ODD_SUFFIX):
+        return "part number ending -Z, a variant of unknown kind"
     return None
 
 
