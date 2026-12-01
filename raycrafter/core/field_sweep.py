@@ -36,6 +36,12 @@ from raycrafter.core.analysis import (
     transmitted,
 )
 from raycrafter.core.back_aperture import back_aperture_index, clear_radius_mm
+from raycrafter.core.beam_profile import (
+    mirror_power_shares,
+    ray_weights,
+    share,
+    weighted_mean,
+)
 from raycrafter.core.fields import chief_ray_angle_deg, source_to_lens_mm, swung_to_angle
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.ray_launch import (
@@ -160,13 +166,12 @@ class PlaneFootprint:
     # Of the light launched, the share inside the element's clear aperture (for an open
     # aperture, which has none, the share that reaches the plane).
     fraction_inside: float
+    weight: np.ndarray  # the brightness of each of the rays at x, y (``beam_profile``)
 
     @property
     def centre(self) -> tuple[float, float]:
         """The centroid of the light that reaches the plane; NaN if none does."""
-        if self.x.size == 0:
-            return float("nan"), float("nan")
-        return float(self.x.mean()), float(self.y.mean())
+        return weighted_mean(self.x, self.weight), weighted_mean(self.y, self.weight)
 
 
 @dataclass
@@ -187,6 +192,16 @@ class BackApertureResult:
     scan_footprints: list[PlaneFootprint]
     unaimable_angles_deg: list[float] = field(default_factory=list)
     unavailable_reason: str = ""
+    # The share of the whole laser that comes off the scan mirror at each of these angles
+    # (``beam_profile.mirror_power_shares``): empty without a mirror and a Gaussian beam.
+    # It needs no back aperture.
+    mirror_angles_deg: np.ndarray = field(default_factory=lambda: np.empty(0))
+    mirror_share: np.ndarray = field(default_factory=lambda: np.empty(0))
+
+    @property
+    def share_inside(self) -> np.ndarray:
+        """At each angle of the scan, the share of the beam's light inside the element."""
+        return np.array([footprint.fraction_inside for footprint in self.scan_footprints])
 
     @property
     def scan_centres(self) -> np.ndarray:
@@ -297,7 +312,8 @@ def _trace_spots(
     for number, light in enumerate(lights):
         chief = number * pupil_x.size
         spot_rays = slice(chief + 1, chief + pupil_x.size)
-        spots.append(spot_from_rays(rays, light.wavelength_um, spot_rays))
+        weights = ray_weights(state, light, spot_x, spot_y)
+        spots.append(spot_from_rays(rays, light.wavelength_um, spot_rays, brightness=weights))
         if getting_through[chief]:
             chief_points[number] = float(rays.x[chief]), float(rays.y[chief])
     return spots, chief_points, unaimable
@@ -471,8 +487,10 @@ def _trace_to_element(
         chief = number * pupil_x.size
         area = slice(chief + 1, chief + 1 + area_x.size)
         rim = slice(area.stop, chief + pupil_x.size)
+        weights = ray_weights(state, lights[number], area_x, area_y)
         footprints.append(
             PlaneFootprint(
+                weight=weights[arrives[area]],
                 x=x[area][arrives[area]],
                 y=y[area][arrives[area]],
                 rim_x=np.where(arrives[rim], x[rim], np.nan),
@@ -480,7 +498,7 @@ def _trace_to_element(
                 chief_ray_point=(float(x[chief]), float(y[chief]))
                 if arrives[chief]
                 else (float("nan"), float("nan")),
-                fraction_inside=float(np.count_nonzero(inside[area])) / area_x.size,
+                fraction_inside=share(inside[area], weights),
             )
         )
     return footprints, unaimable
@@ -524,8 +542,14 @@ def compute_back_aperture(
         element_index = back_aperture_index(state)
     elif not 0 <= element_index < len(state.elements):
         raise IndexError(f"There is no element {element_index}")
+    reason = why_no_sweep(state)
+    angles = np.empty(0) if reason else np.linspace(-max_angle, max_angle, points)
+    mirror_share = mirror_power_shares(state, angles)
+    mirror_angles = angles if mirror_share.size else np.empty(0)
     if element_index is None:
         return BackApertureResult(
+            mirror_angles_deg=mirror_angles,
+            mirror_share=mirror_share,
             element_index=None,
             element_name="",
             z_mm=float("nan"),
@@ -538,12 +562,12 @@ def compute_back_aperture(
         )
 
     element = state.elements[element_index]
-    reason = why_no_sweep(state)
-    angles = np.empty(0) if reason else np.linspace(-max_angle, max_angle, points)
     scanned = [swung_to_angle(state, state.selected_field, angle) for angle in angles]
     field_count = len(state.fields)
     footprints, unaimable = _trace_to_element(state, element_index, [*state.fields, *scanned])
     return BackApertureResult(
+        mirror_angles_deg=mirror_angles,
+        mirror_share=mirror_share,
         element_index=element_index,
         element_name=element.name,
         z_mm=element.z,

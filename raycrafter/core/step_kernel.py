@@ -23,7 +23,9 @@ from OCP.BRepBuilderAPI import (
 )
 from OCP.BRepCheck import BRepCheck_Analyzer
 from OCP.BRepPrimAPI import BRepPrimAPI_MakeCylinder, BRepPrimAPI_MakeRevol
+from OCP.collections import HArray1_gp_Pnt
 from OCP.GC import GC_MakeArcOfCircle
+from OCP.GeomAPI import GeomAPI_Interpolate
 from OCP.gp import gp_Ax1, gp_Ax2, gp_Dir, gp_Pnt, gp_Trsf, gp_Vec
 from OCP.IFSelect import IFSelect_RetDone
 from OCP.Message import Message, Message_Gravity
@@ -37,10 +39,12 @@ from OCP.TopLoc import TopLoc_Location
 from OCP.TopoDS import TopoDS_Compound, TopoDS_Shape
 from OCP.XCAFDoc import XCAFDoc_ColorType, XCAFDoc_DocumentTool
 
-from raycrafter.core.prescription import surface_sag
+from raycrafter.core.prescription import LensSurface, surface_sag
 
 SAME_POINT_MM = 1e-6  # points this close are one point: no edge is made between them
 SHORTEST_ROD_MM = 1e-3  # no rod is made for a shorter stretch of a ray
+ASPHERE_PROFILE_POINTS = 100  # a conic or asphere's profile is a smooth curve through these
+SLOPE_STEP_MM = 1e-6  # for the slope of such a profile at its ends
 
 
 class SolidError(ValueError):
@@ -102,36 +106,72 @@ def _point(z_mm: float, height_mm: float) -> gp_Pnt:
     return gp_Pnt(0.0, float(height_mm), float(z_mm))
 
 
-def _surface_profile(radius: float, vertex_z: float, semi_aperture: float) -> list:
-    """One surface's profile from the axis to the rim, as (start, middle, end) pieces.
+def _surface_profile(surface: LensSurface, vertex_z: float, semi_aperture: float) -> list:
+    """One surface's profile from the axis to the rim, as pieces of (z, height) points.
 
-    The middle point is None for a straight piece. A surface whose sphere is narrower than
-    the lens (a ball lens, say) ends in a flat ring out to the rim, as in the other views
-    (``surface_sag`` clips the height).
+    A piece of two points is straight and one of three an arc through them (a sphere), both
+    exact. A longer one is a conic or asphere, to be made a smooth curve through its points.
+    A surface that ends before the rim (a ball lens, say) ends in a flat ring out to the rim,
+    as in the other views (``surface_sag`` clips the height).
     """
-    sphere_height = min(semi_aperture, abs(radius))
-    heights = np.array([0.0, 0.5 * sphere_height, sphere_height])
-    points = [(vertex_z + z, height) for z, height in zip(surface_sag(radius, heights), heights)]
-    middle = None if math.isinf(radius) else points[1]
-    pieces = [(points[0], middle, points[2])]
-    if sphere_height < semi_aperture:
-        pieces.append((points[2], None, (points[2][0], semi_aperture)))
+    end_height = min(semi_aperture, surface.reach_mm)
+    if surface.is_flat:
+        count = 2
+    elif surface.is_spherical:
+        count = 3
+    else:
+        count = ASPHERE_PROFILE_POINTS
+    heights = np.linspace(0.0, end_height, count)
+    points = [
+        (float(vertex_z + sag), float(height))
+        for sag, height in zip(surface_sag(surface, heights), heights)
+    ]
+    pieces = [points]
+    if end_height < semi_aperture:
+        pieces.append([points[-1], (points[-1][0], semi_aperture)])
     return pieces
 
 
+def _edge(surface: LensSurface, piece: list):
+    """The CAD edge for one piece of a profile (see ``_surface_profile``)."""
+    if len(piece) == 2:
+        return BRepBuilderAPI_MakeEdge(_point(*piece[0]), _point(*piece[1]))
+    if len(piece) == 3:
+        arc = GC_MakeArcOfCircle(*(_point(*point) for point in piece))
+        return BRepBuilderAPI_MakeEdge(arc.Value())
+    points = HArray1_gp_Pnt(1, len(piece))
+    for number, point in enumerate(piece, start=1):  # OpenCascade counts from 1
+        points.SetValue(number, _point(*point))
+    spline = GeomAPI_Interpolate(points, False, SAME_POINT_MM)
+    # The slope at both ends is given, so that the apex is smooth when turned about the axis.
+    spline.Load(_tangent(surface, piece[0][1]), _tangent(surface, piece[-1][1]), True)
+    spline.Perform()
+    if not spline.IsDone():
+        raise SolidError("the CAD library cannot draw an aspheric surface.")
+    return BRepBuilderAPI_MakeEdge(spline.Curve())
+
+
+def _tangent(surface: LensSurface, height: float) -> gp_Vec:
+    """The direction of a surface's profile at a height, towards the rim."""
+    lower = max(height - SLOPE_STEP_MM, -SLOPE_STEP_MM)
+    upper = min(height + SLOPE_STEP_MM, surface.reach_mm)
+    sags = surface_sag(surface, np.array([lower, upper]))  # even in height, so 0 slope at 0
+    return gp_Vec(0.0, 1.0, float((sags[1] - sags[0]) / (upper - lower)))
+
+
 def glass_solid(
-    front_radius: float,
+    front: LensSurface,
     front_z: float,
-    back_radius: float,
+    back: LensSurface,
     back_z: float,
     semi_aperture: float,
 ) -> TopoDS_Shape:
-    """The solid of one glass element: two spherical (or flat) surfaces and a round edge.
+    """The solid of one glass element: its two surfaces and a round edge.
 
     Parameters
     ----------
-    front_radius, back_radius : float
-        Radii of curvature in mm; ``inf`` for a flat surface.
+    front, back : LensSurface
+        The two surfaces.
     front_z, back_z : float
         z of the two surfaces' vertices, in mm.
     semi_aperture : float
@@ -142,29 +182,24 @@ def glass_solid(
     SolidError
         If the surfaces cross inside the rim, or the kernel cannot close the solid.
     """
-    front = _surface_profile(front_radius, front_z, semi_aperture)
-    back = _surface_profile(back_radius, back_z, semi_aperture)
-    front_rim, back_rim = front[-1][2], back[-1][2]
+    front_pieces = _surface_profile(front, front_z, semi_aperture)
+    back_pieces = _surface_profile(back, back_z, semi_aperture)
+    front_rim, back_rim = front_pieces[-1][-1], back_pieces[-1][-1]
     if back_rim[0] < front_rim[0] - SAME_POINT_MM:
         raise SolidError("its two surfaces cross before the edge of the lens.")
 
     # Once round the profile: out along the front, across the edge, in along the back and
-    # home along the axis.
-    pieces = list(front)
-    pieces.append((front_rim, None, back_rim))
-    pieces += [(end, middle, start) for start, middle, end in reversed(back)]
-    pieces.append((back[0][0], None, front[0][0]))
+    # home along the axis. The kernel turns each edge the way round it is needed.
+    pieces = [(front, piece) for piece in front_pieces]
+    pieces.append((front, [front_rim, back_rim]))
+    pieces += [(back, piece) for piece in reversed(back_pieces)]
+    pieces.append((back, [back_pieces[0][0], front_pieces[0][0]]))
 
     wire = BRepBuilderAPI_MakeWire()
-    for start, middle, end in pieces:
-        if math.dist(start, end) < SAME_POINT_MM:
+    for surface, piece in pieces:
+        if math.dist(piece[0], piece[-1]) < SAME_POINT_MM:
             continue  # a sharp edge: the two surfaces meet at the rim
-        if middle is None:
-            edge = BRepBuilderAPI_MakeEdge(_point(*start), _point(*end))
-        else:
-            arc = GC_MakeArcOfCircle(_point(*start), _point(*middle), _point(*end))
-            edge = BRepBuilderAPI_MakeEdge(arc.Value())
-        wire.Add(edge.Edge())
+        wire.Add(_edge(surface, piece).Edge())
     if not wire.IsDone():
         raise SolidError("its outline does not close.")
 

@@ -1,15 +1,17 @@
 """The lens browser: find a catalogue lens and pick it, inside the main window.
 
-It has two parts. The browser itself (``LensBrowser``: a part-number search box and a tree
-of lenses) takes the place of the bottom-right plots while the "Add catalogue lens" tool is
-active. Its filters (``LensFilterControls``) are shown in the context bar: show or hide the
-positive and negative lenses, the |f| and clear-diameter ranges, the coating, and the
-catalogue. Both parts stay in the window, so the user can filter while watching the list.
+It has two parts. The browser itself (``LensBrowser``: a search box and a tree of lenses)
+takes the place of the bottom-right plots while the "Add catalogue lens" tool is active. Its
+filters (``LensFilterControls``) are shown in the context bar: show or hide the positive and
+negative lenses, the |f| and diameter ranges, the vendor, and the coating (the chosen
+vendor's coatings). Both parts stay in the window, so the user can filter while watching
+the list.
 
-The tree is category -> clear diameter -> lenses, positive lenses before negative ones and
-shortest focal length first. By default only lenses whose coating suits the wavelengths of
-the beams are shown. The filtering itself is done by ``raycrafter.lenscatalog.selection``;
-this module only displays it.
+The tree is category -> diameter -> lenses, positive lenses before negative ones and
+shortest focal length first. A diameter group gets its rows only when it is first opened:
+building thousands of rows on every filter change would be too slow. By default only lenses
+whose coating suits the wavelengths of the beams are shown. The filtering itself is done by
+``raycrafter.lenscatalog.selection``; this module only displays it.
 
 Choosing a lens emits ``lens_selected``, and the tool makes its ghost follow the pointer.
 The browser is also used to replace a lens on the bench (``start_replacement``): it then
@@ -41,10 +43,11 @@ from raycrafter.gui.current_first_combo import CurrentFirstComboBox
 from raycrafter.gui.range_slider import RangeSlider
 from raycrafter.gui.style import CONTEXT_BAR_BOX_HEIGHT_PX, MEDALLION_BUTTON_SIZE_PX
 from raycrafter.gui.tool_icons import ITALIC_F, lens_sign_icon
-from raycrafter.lenscatalog.catalog import CatalogEntry
+from raycrafter.lenscatalog.catalog import CatalogEntry, LensCatalog
 from raycrafter.lenscatalog.selection import (
     LensFilter,
     available_coatings,
+    available_vendors,
     diameter_label,
     diameter_span_mm,
     focal_length_span_mm,
@@ -53,17 +56,22 @@ from raycrafter.lenscatalog.selection import (
 
 ALL_COATINGS = "All coatings"  # the coating drop-down's "no filter" option
 SUITS_BEAMS = "suits beams"  # data of the drop-down's default: coatings that suit the beams
-CATALOGUE_NAME = "Thorlabs"  # the only catalogue so far
+ALL_VENDORS = "All vendors"  # the vendor drop-down's "no filter" option
 EXPAND_ALL_BELOW = 40  # with fewer lenses shown than this, every group is opened
+# While searching or replacing, every group is opened if no more lenses than this are shown;
+# with more, only the categories are, as building so many rows would be slow.
+AUTO_OPEN_AT_MOST = 500
 SLIDER_STEPS = 1000  # resolution of the range sliders
 RANGE_SLIDER_WIDTH_PX = 110
 RANGE_SLIDER_HANDLE_PX = 6  # small handles, like the context bar's other sliders
 RANGE_TEXT_WIDTH_PX = 84  # room for "4.0-2500 mm"
 COATING_COMBO_WIDTH_PX = 190  # room for "Suits the beams (555 nm)"
+VENDOR_COMBO_WIDTH_PX = 130  # room for "Edmund Optics"
 SEARCH_TO_TREE_PX = 6
 TREE_TO_COUNT_PX = 11
-PART_NUMBER_ROLE = Qt.ItemDataRole.UserRole  # where a lens row keeps its part number
+LENS_ROLE = Qt.ItemDataRole.UserRole  # where a lens row keeps its CatalogEntry
 GROUP_KEY_ROLE = Qt.ItemDataRole.UserRole + 1  # where a group row keeps its key (see below)
+LENS_COLUMN, FOCAL_LENGTH_COLUMN, VENDOR_COLUMN, TYPE_COLUMN = range(4)
 
 
 # ---------------------------------------------------------------------- range sliders
@@ -116,6 +124,13 @@ class ChosenRange:
             self.span[1] if self.high is None else min(self.high, self.span[1]),
         )
 
+    def chosen_limits_mm(self) -> tuple[float, float]:
+        """Only what the user chose: a free end sets no limit."""
+        return (
+            0.0 if self.low is None else self.low,
+            math.inf if self.high is None else self.high,
+        )
+
     def set_from_steps(self, low_step: int, high_step: int) -> None:
         """Take a slider position; an end at the slider's end becomes free."""
         if self.span is None:
@@ -145,15 +160,21 @@ class ChosenRange:
 class LensFilterControls(QWidget):
     """The lens filters, laid out in a row for the context bar.
 
+    Parameters
+    ----------
+    vendors : list of str
+        The vendors to choose from; with only one, the vendor drop-down is greyed out.
+
     Signals
     -------
     changed
-        The user changed a filter.
+        The user changed a filter. The vendor drop-down is not included: the browser listens
+        to it itself, as it changes the coatings on offer first (``set_coatings``).
     """
 
     changed = pyqtSignal()
 
-    def __init__(self, coatings: list[str]) -> None:
+    def __init__(self, vendors: list[str]) -> None:
         super().__init__()
         # Latched buttons: pressed (checked) means those lenses are hidden; they are then
         # drawn faded grey (see the style sheet).
@@ -179,20 +200,22 @@ class LensFilterControls(QWidget):
         self.focal_length_slider.setToolTip(
             "Range of focal length shown (its size: positive and negative lenses alike)"
         )
-        self.diameter_slider.setToolTip("Range of clear diameter shown")
+        self.diameter_slider.setToolTip("Range of lens diameter shown")
 
         self.coating_combo = CurrentFirstComboBox()
         self.coating_combo.addItem("Suits the beams", SUITS_BEAMS)  # see set_design_wavelengths
         self.coating_combo.addItem(ALL_COATINGS, None)
-        for coating in coatings:
-            self.coating_combo.addItem(coating, coating)
         self.coating_combo.setFixedWidth(COATING_COMBO_WIDTH_PX)
         self.coating_combo.setToolTip("Coating")
 
-        self.catalogue_combo = CurrentFirstComboBox()
-        self.catalogue_combo.addItem(CATALOGUE_NAME)
-        self.catalogue_combo.setEnabled(False)  # one catalogue so far
-        self.catalogue_combo.setToolTip("Catalogue (only Thorlabs so far)")
+        self.vendor_combo = CurrentFirstComboBox()
+        if len(vendors) > 1:
+            self.vendor_combo.addItem(ALL_VENDORS, None)
+        for vendor in vendors:
+            self.vendor_combo.addItem(vendor, vendor)
+        self.vendor_combo.setEnabled(len(vendors) > 1)
+        self.vendor_combo.setFixedWidth(VENDOR_COMBO_WIDTH_PX)
+        self.vendor_combo.setToolTip("Vendor")
 
         focal_length_label = QLabel(ITALIC_F)
         focal_length_label.setObjectName("italicF")
@@ -213,16 +236,34 @@ class LensFilterControls(QWidget):
         layout.addWidget(self.diameter_slider)
         layout.addWidget(self.diameter_text)
         layout.addSpacing(4)
+        layout.addWidget(self.vendor_combo)
         layout.addWidget(self.coating_combo)
-        layout.addWidget(self.catalogue_combo)
         layout.addStretch(1)
 
-        for combo in (self.coating_combo, self.catalogue_combo):
+        for combo in (self.vendor_combo, self.coating_combo):
             combo.setFixedHeight(CONTEXT_BAR_BOX_HEIGHT_PX)  # as on the bar's other pages
 
         self.hide_positive_button.toggled.connect(self.changed.emit)
         self.hide_negative_button.toggled.connect(self.changed.emit)
         self.coating_combo.currentIndexChanged.connect(self.changed.emit)
+
+    def set_coatings(self, coatings: list[str]) -> None:
+        """Offer these coatings, after "Suits the beams" and "All coatings".
+
+        The choice is kept if it is still on offer; otherwise it goes back to "Suits the
+        beams". Neither counts as the user changing a filter.
+        """
+        combo = self.coating_combo
+        chosen = combo.currentData()
+        combo.blockSignals(True)
+        for row in reversed(range(combo.count())):  # rows move about, so go by their data
+            if combo.itemData(row) not in (SUITS_BEAMS, None):
+                combo.removeItem(row)
+        for coating in coatings:
+            combo.addItem(coating, coating)
+        kept = chosen is None or chosen == SUITS_BEAMS or chosen in coatings
+        combo.setCurrentIndex(combo.findData(chosen if kept else SUITS_BEAMS))
+        combo.blockSignals(False)
 
 
 # ---------------------------------------------------------------------- the browser
@@ -233,8 +274,8 @@ class LensBrowser(QWidget):
 
     Parameters
     ----------
-    catalog : dict
-        Part number -> CatalogEntry: the lenses to choose from.
+    catalog : LensCatalog or dict
+        The lenses to choose from.
 
     Attributes
     ----------
@@ -244,20 +285,26 @@ class LensBrowser(QWidget):
     Signals
     -------
     lens_selected(object)
-        Outside replacing: the user chose a lens (its part number), or None.
-    replace_confirmed(str)
-        Replacing: the user pressed Replace (or double-clicked a lens).
+        Outside replacing: the user chose a lens (its CatalogEntry), or None.
+    replace_confirmed(object)
+        Replacing: the user pressed Replace (or double-clicked a lens): its CatalogEntry.
     replace_cancelled
         Replacing: the user pressed Cancel.
     """
 
     lens_selected = pyqtSignal(object)
-    replace_confirmed = pyqtSignal(str)
+    replace_confirmed = pyqtSignal(object)
     replace_cancelled = pyqtSignal()
 
-    def __init__(self, catalog: dict[str, CatalogEntry]) -> None:
+    def __init__(self, catalog: LensCatalog | dict[str, CatalogEntry]) -> None:
         super().__init__()
         self.entries = list(catalog.values())
+        self.vendors = available_vendors(self.entries)
+        self.shown_entries: list[CatalogEntry] = []  # those that pass the filters
+        # The group rows of the tree, by key and in the order shown, and the lenses of the
+        # diameter groups that have no rows yet (see _fill_group).
+        self.group_rows: dict[str, QTreeWidgetItem] = {}
+        self.unfilled_groups: dict[str, list[CatalogEntry]] = {}
         self.lens_filter = LensFilter()
         self.design_wavelengths_nm: tuple[float, ...] = ()  # the beams' (set_design_wavelengths)
         self.focal_length_range = ChosenRange()
@@ -271,7 +318,8 @@ class LensBrowser(QWidget):
         self.replacing = False
         self.filters_before_replacing: tuple | None = None  # put back by end_replacement
 
-        self.filter_controls = LensFilterControls(available_coatings(self.entries))
+        self.filter_controls = LensFilterControls(self.vendors)
+        self.filter_controls.set_coatings(available_coatings(self.entries))
         self._build_widgets()
         self._connect_signals()
         self.refresh()
@@ -281,7 +329,7 @@ class LensBrowser(QWidget):
     def _build_widgets(self) -> None:
         """Search box, tree, then the lens count with (while replacing) the buttons."""
         self.search_box = QLineEdit()
-        self.search_box.setPlaceholderText("Search part numbers, e.g. LA1 or AC254")
+        self.search_box.setPlaceholderText("Search part numbers and descriptions, e.g. AC254")
         self.search_box.setClearButtonEnabled(True)
         self.expand_button = QPushButton("Expand all")
         self.expand_button.setToolTip("Open or close every group of the list")
@@ -291,13 +339,13 @@ class LensBrowser(QWidget):
 
         self.tree = QTreeWidget()
         self.tree.setObjectName("lensTree")  # its text is a little smaller (see the style sheet)
-        self.tree.setColumnCount(3)
-        self.tree.setHeaderLabels(["Lens", "f (mm)", "Type"])
-        # The coating is not shown: it is in the part number's suffix (e.g. -A).
+        self.tree.setColumnCount(4)
+        self.tree.setHeaderLabels(["Lens", "f (mm)", "Vendor", "Type"])
+        # The coating and description are in each row's tooltip.
         self.tree.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self.tree.setUniformRowHeights(True)  # much faster with many rows
         header = self.tree.header()
-        for column in (0, 1):  # part number and f: as wide as their text
+        for column in (LENS_COLUMN, FOCAL_LENGTH_COLUMN, VENDOR_COLUMN):  # as wide as the text
             header.setSectionResizeMode(column, QHeaderView.ResizeMode.ResizeToContents)
         header.setStretchLastSection(True)  # the product family takes the remaining width
 
@@ -326,6 +374,7 @@ class LensBrowser(QWidget):
         controls = self.filter_controls
         self.search_box.textChanged.connect(self.refresh)
         controls.changed.connect(self.refresh)
+        controls.vendor_combo.currentIndexChanged.connect(self.on_vendor_changed)
         controls.focal_length_slider.values_changed.connect(
             lambda low, high: self._on_range_moved(self.focal_length_range, low, high)
         )
@@ -357,9 +406,10 @@ class LensBrowser(QWidget):
 
         With a focal length, only lenses of the same sign within
         ``replacement.SAME_FOCAL_LENGTH_TOLERANCE`` of it are shown ("Replace with same f"),
-        and every group of the tree is opened, so the user only has to scroll. With None
+        and the tree's groups are opened (see ``rebuild_tree``), so the user only has to
+        scroll. With None
         ("Swap lens"), the focal length and sign filters are cleared. The search text is
-        cleared too, and the coating filter left as the user set it. ``end_replacement``
+        cleared too, and the vendor and coating filters left as the user set them. ``end_replacement``
         puts the filters back as they were.
         """
         controls = self.filter_controls
@@ -432,48 +482,70 @@ class LensBrowser(QWidget):
 
     # ------------------------------------------------------------------ results
 
-    def selected_part_number(self) -> str | None:
-        """The part number of the selected lens, or None if no lens row is selected."""
+    def selected_lens(self) -> CatalogEntry | None:
+        """The selected lens, or None if no lens row is selected."""
         selected = self.tree.selectedItems()
         if not selected:
             return None
-        return selected[0].data(0, PART_NUMBER_ROLE)
+        return selected[0].data(LENS_COLUMN, LENS_ROLE)
 
-    def select_part_number(self, part_number: str) -> bool:
-        """Select (and scroll to) a lens row, opening its groups. False if it is not shown."""
-        for item in self._lens_items():
-            if item.data(0, PART_NUMBER_ROLE) == part_number:
-                parent = item.parent()
+    def select_lens(self, entry: CatalogEntry) -> bool:
+        """Select (and scroll to) a lens's row, opening its groups. False if it is not shown."""
+        key = _diameter_group_key(entry.category, entry.outer_diameter_mm)
+        group = self.group_rows.get(key)
+        if group is None:
+            return False
+        self._fill_group(group)
+        for row in _children(group):
+            if row.data(LENS_COLUMN, LENS_ROLE) is entry:
+                parent = row.parent()
                 while parent is not None:
                     parent.setExpanded(True)
                     parent = parent.parent()
-                self.tree.setCurrentItem(item)
-                self.tree.scrollToItem(item)
+                self.tree.setCurrentItem(row)
+                self.tree.scrollToItem(row)
                 return True
+        return False
+
+    def select_part_number(self, part_number: str, vendor: str | None = None) -> bool:
+        """Select the first shown lens with this part number (of this vendor, if given).
+
+        False if no such lens is shown.
+        """
+        for entry in self.shown_entries:
+            if entry.part_number == part_number and vendor in (None, entry.vendor):
+                return self.select_lens(entry)
         return False
 
     def on_selection_changed(self) -> None:
         """Report the chosen lens; while replacing, only enable Replace."""
         self.update_replace_button()
         if not self.replacing:
-            self.lens_selected.emit(self.selected_part_number())
+            self.lens_selected.emit(self.selected_lens())
 
     def update_replace_button(self) -> None:
         """Replace is available only while a lens (not a group) is selected."""
-        self.replace_button.setEnabled(self.selected_part_number() is not None)
+        self.replace_button.setEnabled(self.selected_lens() is not None)
 
     def confirm_replacement(self) -> None:
         """Replace (or a double-click while replacing): report the chosen lens."""
-        part_number = self.selected_part_number()
-        if self.replacing and part_number is not None:
-            self.replace_confirmed.emit(part_number)
+        entry = self.selected_lens()
+        if self.replacing and entry is not None:
+            self.replace_confirmed.emit(entry)
 
     def on_item_double_clicked(self, item: QTreeWidgetItem, _column: int) -> None:
         """While replacing, double-clicking a lens is the same as choosing it and Replace."""
-        if item.data(0, PART_NUMBER_ROLE) is not None:
+        if item.data(LENS_COLUMN, LENS_ROLE) is not None:
             self.confirm_replacement()
 
     # ------------------------------------------------------------------ filtering
+
+    def on_vendor_changed(self) -> None:
+        """Another vendor: offer its coatings, then filter."""
+        vendor = self.filter_controls.vendor_combo.currentData()
+        listed = [entry for entry in self.entries if vendor in (None, entry.vendor)]
+        self.filter_controls.set_coatings(available_coatings(listed))
+        self.refresh()
 
     def refresh(self) -> None:
         """Read the filters, update the range sliders and rebuild the tree."""
@@ -483,20 +555,23 @@ class LensBrowser(QWidget):
         suits_beams = coating_choice == SUITS_BEAMS
         lens_filter.coating = None if suits_beams else coating_choice
         lens_filter.wavelengths_nm = self.design_wavelengths_nm if suits_beams else None
-        lens_filter.part_number_text = self.search_box.text()
+        lens_filter.search_text = self.search_box.text()
+        lens_filter.vendor = controls.vendor_combo.currentData()
         lens_filter.hide_positive = controls.hide_positive_button.isChecked()
         lens_filter.hide_negative = controls.hide_negative_button.isChecked()
 
-        # Each slider spans the lenses that pass every other filter. The |f| span is taken
-        # with the diameter range as it was, and then the diameter span with the new |f|
-        # range, so that each always covers the lenses the other leaves.
+        # Each slider spans the lenses that pass every other filter, including what the user
+        # chose on the other slider. A free end of the other slider must not limit it: its
+        # value follows the list, which would still be the list of the previous filters.
+        lens_filter.diameter_range_mm = self.diameter_range.chosen_limits_mm()
         self.focal_length_range.span = focal_length_span_mm(
             entry for entry in self.entries if lens_filter.matches(entry, check_focal_length=False)
         )
-        lens_filter.focal_length_range_mm = self.focal_length_range.range_mm()
+        lens_filter.focal_length_range_mm = self.focal_length_range.chosen_limits_mm()
         self.diameter_range.span = diameter_span_mm(
             entry for entry in self.entries if lens_filter.matches(entry, check_diameter=False)
         )
+        lens_filter.focal_length_range_mm = self.focal_length_range.range_mm()
         lens_filter.diameter_range_mm = self.diameter_range.range_mm()
         self._show_range(self.focal_length_range, controls.focal_length_slider)
         self._show_range(self.diameter_range, controls.diameter_slider)
@@ -521,76 +596,102 @@ class LensBrowser(QWidget):
     def rebuild_tree(self, shown_entries: list[CatalogEntry]) -> None:
         """Replace the tree's rows with the given lenses, keeping open groups and selection.
 
-        While a search text is typed, while choosing a lens of the same focal length, or when
-        only a few lenses are shown, every group is opened, so the matches are visible.
+        With only a few lenses shown, every group is opened, so they are all visible. So it
+        is while a search text is typed or a lens of the same focal length is being chosen,
+        unless there are too many lenses; then only the categories are.
         """
-        previously_selected = self.selected_part_number()
-        expand_everything = (
-            self.open_every_group
-            or bool(self.lens_filter.part_number_text.strip())
-            or len(shown_entries) < EXPAND_ALL_BELOW
+        previously_selected = self.selected_lens()
+        wants_open = self.open_every_group or bool(self.lens_filter.search_text.strip())
+        open_all = len(shown_entries) < EXPAND_ALL_BELOW or (
+            wants_open and len(shown_entries) <= AUTO_OPEN_AT_MOST
         )
 
         self.tree.blockSignals(True)  # no expand/collapse or selection signals while rebuilding
         self.tree.setUpdatesEnabled(False)
         self.tree.clear()
+        self.shown_entries = shown_entries
+        self.group_rows = {}
+        self.unfilled_groups = {}
+        # With one vendor listed, a column repeating its name would say nothing.
+        several_vendors = len(self.vendors) > 1 and self.lens_filter.vendor is None
+        self.tree.setColumnHidden(VENDOR_COLUMN, not several_vendors)
+
+        # Every group row is made before any lens row: marking a row as spanning the columns
+        # takes a tree of thousands of rows about 10 ms each time.
+        groups_to_open = []
         for category, by_diameter in group_for_tree(shown_entries).items():
             category_count = sum(len(lenses) for lenses in by_diameter.values())
             category_item = self._add_group_item(
                 self.tree.invisibleRootItem(), f"{category}  ({category_count})", category
             )
+            category_item.setExpanded(
+                open_all or wants_open or category in self.expanded_group_keys
+            )
             for diameter_mm, lenses in by_diameter.items():
+                key = _diameter_group_key(category, diameter_mm)
                 diameter_item = self._add_group_item(
-                    category_item,
-                    f"{diameter_label(diameter_mm)}  ({len(lenses)})",
-                    f"{category}|{diameter_mm:g}",
+                    category_item, f"{diameter_label(diameter_mm)}  ({len(lenses)})", key
                 )
-                for entry in lenses:
-                    self._add_lens_item(diameter_item, entry)
+                diameter_item.setChildIndicatorPolicy(
+                    QTreeWidgetItem.ChildIndicatorPolicy.ShowIndicator  # before it has rows
+                )
+                self.unfilled_groups[key] = lenses
+                if open_all or key in self.expanded_group_keys:
+                    groups_to_open.append(diameter_item)
 
-        for item in self._group_items():
-            key = item.data(0, GROUP_KEY_ROLE)
-            item.setExpanded(expand_everything or key in self.expanded_group_keys)
+        for diameter_item in groups_to_open:
+            self._fill_group(diameter_item)
+            diameter_item.setExpanded(True)
+
         self.tree.setUpdatesEnabled(True)
         self.tree.blockSignals(False)
 
-        if previously_selected is not None and not self.select_part_number(previously_selected):
+        if previously_selected is not None and not self.select_lens(previously_selected):
             self.on_selection_changed()  # the chosen lens was filtered out
         self.count_label.setText(f"{len(shown_entries)} of {len(self.entries)} lenses shown")
         self.update_expand_button()
         self.update_replace_button()
 
-    @staticmethod
-    def _add_group_item(parent: QTreeWidgetItem, text: str, key: str) -> QTreeWidgetItem:
+    def _add_group_item(self, parent: QTreeWidgetItem, text: str, key: str) -> QTreeWidgetItem:
         """A category or diameter row, which opens and closes but cannot be selected."""
         item = QTreeWidgetItem(parent, [text])
         item.setData(0, GROUP_KEY_ROLE, key)
         item.setFlags(Qt.ItemFlag.ItemIsEnabled)  # groups open and close but cannot be chosen
         item.setFirstColumnSpanned(True)
+        self.group_rows[key] = item
         return item
+
+    def _fill_group(self, group: QTreeWidgetItem) -> None:
+        """Give a diameter group its lens rows, if it does not have them yet."""
+        for entry in self.unfilled_groups.pop(group.data(0, GROUP_KEY_ROLE), []):
+            self._add_lens_item(group, entry)
 
     @staticmethod
     def _add_lens_item(parent: QTreeWidgetItem, entry: CatalogEntry) -> None:
-        """One lens row: part number, focal length and product family."""
-        item = QTreeWidgetItem(parent, [entry.part_number, f"{entry.focal_length:g}", entry.family])
-        item.setData(0, PART_NUMBER_ROLE, entry.part_number)
-        item.setTextAlignment(1, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-
-    def _all_items(self) -> list[QTreeWidgetItem]:
-        """Every row of the tree, depth first."""
-        items = []
-        pending = [self.tree.topLevelItem(index) for index in range(self.tree.topLevelItemCount())]
-        while pending:
-            item = pending.pop(0)
-            items.append(item)
-            pending[0:0] = [item.child(index) for index in range(item.childCount())]
-        return items
+        """One lens row: part number, focal length, vendor and product family."""
+        texts = [entry.part_number, f"{entry.focal_length:g}", entry.vendor, entry.family]
+        item = QTreeWidgetItem(parent, texts)
+        item.setData(LENS_COLUMN, LENS_ROLE, entry)
+        item.setTextAlignment(
+            FOCAL_LENGTH_COLUMN, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
+        )
+        lines = [f"{entry.vendor} {entry.part_number}", entry.description, entry.coating]
+        tooltip = "\n".join(line for line in lines if line)
+        for column in range(len(texts)):
+            item.setToolTip(column, tooltip)
 
     def _group_items(self) -> list[QTreeWidgetItem]:
-        return [item for item in self._all_items() if item.data(0, GROUP_KEY_ROLE) is not None]
+        """The category and diameter rows, in the order they are shown."""
+        return list(self.group_rows.values())
 
     def _lens_items(self) -> list[QTreeWidgetItem]:
-        return [item for item in self._all_items() if item.data(0, PART_NUMBER_ROLE) is not None]
+        """The lens rows built so far (those of every group opened since the last rebuild)."""
+        return [
+            row
+            for group in self._group_items()
+            for row in _children(group)
+            if row.data(LENS_COLUMN, LENS_ROLE) is not None
+        ]
 
     def toggle_expand_all(self) -> None:
         """Open every group, or close them all if every one is already open."""
@@ -609,12 +710,23 @@ class LensBrowser(QWidget):
         self.expand_button.setText("Collapse all" if all_open else "Expand all")
 
     def on_group_toggled(self, item: QTreeWidgetItem, expanded: bool) -> None:
-        """Remember which groups the user opened, so a rebuild can open them again."""
+        """Build an opened group's rows, and remember it so a rebuild can open it again."""
         key = item.data(0, GROUP_KEY_ROLE)
         if key is None:
             return
         if expanded:
+            self._fill_group(item)
             self.expanded_group_keys.add(key)
         else:
             self.expanded_group_keys.discard(key)
         self.update_expand_button()
+
+
+def _diameter_group_key(category: str, diameter_mm: float) -> str:
+    """What a diameter group of the tree is known by across rebuilds."""
+    return f"{category}|{diameter_mm:g}"
+
+
+def _children(item: QTreeWidgetItem) -> list[QTreeWidgetItem]:
+    """The rows directly under a row."""
+    return [item.child(index) for index in range(item.childCount())]

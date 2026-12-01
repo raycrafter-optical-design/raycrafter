@@ -33,6 +33,10 @@ little or no AI. If something would confuse a careful human reader, it is wrong.
   Delete the workaround once the fix is released. When new versions of Optiland are released:
   test them and upgrade as soon as possible. Every workaround, and every upstream fix we are
   waiting for, is recorded in `optiland_fix.md` (see Releases for the check at each release).
+- **Rob always files reports upstream** (Optiland or any other project: issues, pull requests
+  and comments). Agents search for existing reports and draft the text, but never post it.
+- If we find an issue in Optiland (or other upstreams) that has a fairly easy clear fix, you
+  may flag it as such and suggest we file a PR. Do not act on this until a plan is confirmed.
 
 Package layout:
 
@@ -42,7 +46,8 @@ raycrafter/
   lenscatalog/   lens catalogues (JSON data plus loaders)
   report/        HTML report (matplotlib figures)
   gui/           PyQt6 + pyqtgraph application
-  mcp_server/    tools for AI agents (MCP), and the link to the open window
+  control/       the operations agents and scripts perform, and the link to the open window
+  mcp_server/    publishes those operations to AI agents over MCP
   api.py         the Python scripting interface, ``Bench`` (with the ``*_methods.py`` mixins)
   palette.py     colours shared by the GUI and the report
 ```
@@ -125,9 +130,15 @@ raycrafter/
   2. Go through `optiland_fix.md` and remove every workaround the new release makes
      unnecessary. Move its entry to "Retired".
   3. Re-patch anything that is still broken, and make sure each remaining workaround is in
-     `optiland_fix.md` with its upstream issue link (file an issue if there is none; ask Rob
-     before filing, and search existing issues first).
-  4. Run the full tests and pre-commit hooks.
+     `optiland_fix.md` with its upstream issue link (if there is none, search existing issues,
+     then draft one for Rob to file).
+  4. The `evaluation` repo is the place that must hold the ground truth of what patches we
+     have applied to temporarily get around Optiland bugs. You should file very detailed
+     Issues there associated with those patches explaining what you did and why. Propose if
+     we are to file a PR (if the fix is easy) or supply a bug report. You should look at the
+     previous bug reports that have been filed by us to see how we are doing them. Label these
+     Issues `Upstream`.
+  5. Run the full tests and pre-commit hooks.
   Only then start the adversarial code review below. Update the "last checked" date in
   `optiland_fix.md` even when there is no new release.
 - When it is time for a new release, you will first conduct an adversarial code review of

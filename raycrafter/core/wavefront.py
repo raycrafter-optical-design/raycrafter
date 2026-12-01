@@ -14,11 +14,12 @@ converging or diverging one.
 
 - The **wavefront error** is what is left of the phases after taking away their mean and
   tilt: a tilt only moves the image sideways. Defocus stays, so it is that of the current
-  image plane. Its RMS is given in waves.
+  image plane. Its RMS is given in waves, each ray counted by its brightness.
 - The **PSF** is the intensity of the sum of those plane waves around P (the Debye integral
-  over the pupil), every ray with the same strength. It is 1 at the centre for a perfect
-  wavefront, so its peak is the **Strehl ratio**; DIFFRACTION_LIMIT_STREHL (0.8) or more
-  counts as diffraction limited.
+  over the pupil), each with an amplitude of the square root of its ray's brightness
+  (``beam_profile``; all alike for uniform light). It is 1 at the centre for a perfect
+  wavefront lit the same way, so its peak is the **Strehl ratio**;
+  DIFFRACTION_LIMIT_STREHL (0.8) or more counts as diffraction limited.
 
 The PSF needs an image: for a collimated output, or an image plane far from any focus, there
 is none to give.
@@ -46,6 +47,7 @@ from dataclasses import dataclass, field, replace
 import numpy as np
 
 from raycrafter.core.analysis import transmitted
+from raycrafter.core.beam_profile import ray_weights, share
 from raycrafter.core.collimation import COLLIMATED_DIVERGENCE_URAD, rms_divergence_urad
 from raycrafter.core.field_sweep import checked_max_angle, why_no_sweep
 from raycrafter.core.fields import swung_to_angle
@@ -111,7 +113,9 @@ class PupilWave:
     # Its place in the grid across the pupil.
     row: np.ndarray = field(default_factory=lambda: np.empty(0, dtype=int))
     column: np.ndarray = field(default_factory=lambda: np.empty(0, dtype=int))
-    fraction_through: float = 0.0  # of the rays launched
+    # Of its wave: the square root of the ray's brightness (``beam_profile.ray_weights``).
+    amplitude: np.ndarray = field(default_factory=lambda: np.empty(0))
+    fraction_through: float = 0.0  # of the light launched
     spot_rms_mm: float = float("nan")  # of the rays on the image plane (geometric)
     focus_ratio: float = float("nan")  # their spread there over that leaving the last element
     divergence_urad: float = float("nan")  # RMS angle of the rays to their mean direction
@@ -148,10 +152,11 @@ class PupilWave:
         )
 
     def _tilt_fit(self) -> tuple[np.ndarray, np.ndarray]:
-        """The least-squares plane (piston and tilt in L, M) through the phases, and what is
-        left."""
+        """The least-squares plane (piston and tilt in L, M) through the phases, each ray
+        counted by its brightness, and what is left."""
         basis = np.column_stack([np.ones_like(self.cosine_l), self.cosine_l, self.cosine_m])
-        coefficients = np.linalg.lstsq(basis, self.phase_mm, rcond=None)[0]
+        weighted = basis * self.amplitude[:, None]
+        coefficients = np.linalg.lstsq(weighted, self.phase_mm * self.amplitude, rcond=None)[0]
         return coefficients, self.phase_mm - basis @ coefficients
 
     @property
@@ -162,7 +167,9 @@ class PupilWave:
     @property
     def rms_waves(self) -> float:
         """The RMS wavefront error in waves; NaN with no light."""
-        return float(np.sqrt(np.mean(self.error_waves**2))) if self.phase_mm.size else np.nan
+        if not self.phase_mm.size:
+            return float("nan")
+        return float(np.sqrt(np.average(self.error_waves**2, weights=self.amplitude**2)))
 
     @property
     def numerical_aperture(self) -> float:
@@ -196,7 +203,7 @@ class PupilWave:
         wave_number = 2.0 * np.pi / self.wavelength_mm
         along_x = np.exp(1j * wave_number * np.outer(self.cosine_l, x_mm))  # rays x columns
         along_y = np.exp(1j * wave_number * np.outer(self.cosine_m, y_mm))  # rays x rows
-        waves = np.exp(1j * wave_number * self.phase_mm) / self.phase_mm.size
+        waves = self.amplitude * np.exp(1j * wave_number * self.phase_mm) / self.amplitude.sum()
         amplitude = (along_y * waves[:, None]).T @ along_x
         return np.abs(amplitude) ** 2
 
@@ -248,7 +255,7 @@ class PsfResult:
     rms_wavefront_waves: float = float("nan")
     airy_radius_um: float = float("nan")
     peak_um: tuple[float, float] = (float("nan"), float("nan"))
-    fraction_through: float = float("nan")  # of the rays launched
+    fraction_through: float = float("nan")  # of the light launched
     notes: list[str] = field(default_factory=list)
     unavailable_reason: str = ""
 
@@ -331,9 +338,11 @@ def trace_wavefronts(
         wave.cosine_l = directions[1:, 0][through]
         wave.cosine_m = directions[1:, 1][through]
         wave.row, wave.column = row[through], column[through]
-        wave.fraction_through = float(through.mean())
+        brightness = ray_weights(state, light, pupil_x, pupil_y)[1:]
+        wave.amplitude = np.sqrt(brightness[through])
+        wave.fraction_through = share(through, brightness)
 
-        wave.divergence_urad = rms_divergence_urad(directions[1:][through])
+        wave.divergence_urad = rms_divergence_urad(directions[1:][through], brightness[through])
         wave.plane_phase_mm, wave.across_mm = _on_plane_across_beam(
             _path_at_start(light, start[own], heading[own]) + path[own],
             positions,

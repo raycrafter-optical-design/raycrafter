@@ -1,6 +1,6 @@
 """The agent tools for what the glass does: transmission and pulse dispersion.
 
-``DesignTools`` (``raycrafter.mcp_server.tools``) inherits them. They are kept apart from that
+``DesignTools`` (``raycrafter.control.tools``) inherits them. They are kept apart from that
 module to keep it a manageable size.
 """
 

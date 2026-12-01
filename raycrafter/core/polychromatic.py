@@ -31,6 +31,7 @@ from scipy.interpolate import LinearNDInterpolator
 from scipy.spatial import QhullError
 
 from raycrafter.core.analysis import SPOT_RINGS, SpotResult, airy_radius, spot_from_rays
+from raycrafter.core.beam_profile import ray_weights, weighted_mean
 from raycrafter.core.focal_rays import real_focus_mm
 from raycrafter.core.glass_path import formula_range_notes
 from raycrafter.core.optic_builder import build_optic
@@ -141,15 +142,16 @@ def compute_polychromatic_spot(
         )
     all_x = np.concatenate([spot.position_x for spot in lit])
     all_y = np.concatenate([spot.position_y for spot in lit])
-    centre = np.array([all_x.mean(), all_y.mean()])
+    all_weight = np.concatenate([spot.weight for spot in lit])
+    centre = np.array([weighted_mean(all_x, all_weight), weighted_mean(all_y, all_weight)])
 
     result = PolychromaticSpotResult(field_index, notes=_colour_notes(state, wavelengths))
     for wavelength, spot in zip(wavelengths, spots):
         centroid = (float("nan"), float("nan"))
         if spot.has_light:
             centroid = (
-                float(spot.position_x.mean() - centre[0]) * 1000.0,
-                float(spot.position_y.mean() - centre[1]) * 1000.0,
+                float(weighted_mean(spot.position_x, spot.weight) - centre[0]) * 1000.0,
+                float(weighted_mean(spot.position_y, spot.weight) - centre[1]) * 1000.0,
             )
         else:
             result.notes.append(f"No light reaches the image plane at {wavelength:g} nm")
@@ -162,9 +164,9 @@ def compute_polychromatic_spot(
                 centroid,
             )
         )
-    # Every ray carries the same power: a wavelength that loses rays counts for less.
+    # Every wavelength carries the same power: one that loses light counts for less.
     squared = (all_x - centre[0]) ** 2 + (all_y - centre[1]) ** 2
-    result.rms_radius_um = float(np.sqrt(squared.mean())) * 1000.0
+    result.rms_radius_um = float(np.sqrt(weighted_mean(squared, all_weight))) * 1000.0
     centroids = np.array([each.centroid_um for each in result.wavelengths])
     centroids = centroids[np.isfinite(centroids).all(axis=1)]
     apart = np.linalg.norm(centroids[:, None, :] - centroids[None, :, :], axis=2)
@@ -282,8 +284,9 @@ def compute_polychromatic_mtf(
 def _resampled_pupil(
     wave: PupilWave, common_point: tuple[float, float], frequency_step: float
 ) -> np.ndarray:
-    """The pupil on an even grid of direction cosines (rows along m, columns along l): a unit
-    phasor of the wave's phase at ``common_point`` inside the pupil, and 0 outside.
+    """The pupil on an even grid of direction cosines (rows along m, columns along l): a
+    phasor of the wave's amplitude, and of its phase at ``common_point``, inside the pupil,
+    and 0 outside.
 
     The grid's spacing is wavelength x ``frequency_step`` / PUPIL_OVERSAMPLING, so a shift of
     PUPIL_OVERSAMPLING samples is one step in frequency at this wavelength.
@@ -292,15 +295,19 @@ def _resampled_pupil(
     shift_x = common_point[0] - wave.chief_point_mm[0]
     shift_y = common_point[1] - wave.chief_point_mm[1]
     phase_mm = wave.phase_mm + shift_x * wave.cosine_l + shift_y * wave.cosine_m
-    interpolate = LinearNDInterpolator(np.column_stack([wave.cosine_l, wave.cosine_m]), phase_mm)
+    interpolate = LinearNDInterpolator(
+        np.column_stack([wave.cosine_l, wave.cosine_m]),
+        np.column_stack([phase_mm, wave.amplitude]),
+    )
     spacing = wave.wavelength_mm * frequency_step / PUPIL_OVERSAMPLING
     along_l, along_m = (
         np.arange(cosines.min(), cosines.max() + 0.5 * spacing, spacing)
         for cosines in (wave.cosine_l, wave.cosine_m)
     )
-    phase = interpolate(*np.meshgrid(along_l, along_m))  # NaN outside the rays
-    inside = np.isfinite(phase)
-    phasor = np.exp(2j * np.pi * np.nan_to_num(phase) / wave.wavelength_mm)
+    values = interpolate(*np.meshgrid(along_l, along_m))  # NaN outside the rays
+    inside = np.isfinite(values[..., 0])
+    phase, amplitude = np.nan_to_num(values[..., 0]), np.nan_to_num(values[..., 1])
+    phasor = amplitude * np.exp(2j * np.pi * phase / wave.wavelength_mm)
     return np.where(inside, phasor, 0.0)
 
 
@@ -354,6 +361,11 @@ def _trace_spots(
     lights = _at_wavelengths(state, field_index, wavelengths)
     rays = trace_rays(optic, join_rays(launch_fields(state, lights, optic, pupil_x, pupil_y)))
     return [
-        spot_from_rays(rays, wavelength * 1e-3, slice(n * pupil_x.size, (n + 1) * pupil_x.size))
+        spot_from_rays(
+            rays,
+            wavelength * 1e-3,
+            slice(n * pupil_x.size, (n + 1) * pupil_x.size),
+            brightness=ray_weights(state, lights[n], pupil_x, pupil_y),
+        )
         for n, wavelength in enumerate(wavelengths)
     ]

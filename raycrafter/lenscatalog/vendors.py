@@ -1,0 +1,44 @@
+"""The vendors whose lenses RayCrafter ships, and the combined catalogue.
+
+Each vendor has a module in this package with ``VENDOR_NAME``, ``CATALOG_FILE_NAME`` (its
+packaged data), ``BUILD_INPUT_PATH`` (where ``scripts/make_catalogs.py`` finds its full
+catalogue), ``exclusion_reason(part_number, lens_record)`` (records the build leaves out
+whatever their shape) and ``load_lenses()``. To add a vendor, write its module and add it
+to ``VENDORS``.
+"""
+
+from __future__ import annotations
+
+import functools
+
+from raycrafter.lenscatalog import edmund_optics, thorlabs
+from raycrafter.lenscatalog.catalog import LensCatalog
+
+VENDORS = (thorlabs, edmund_optics)  # the order lenses are listed and matched in
+
+
+def vendor_code(vendor_name: str | None) -> str | None:
+    """The short code of a vendor, from its full name, e.g. "TL" for "Thorlabs".
+
+    Returns None for a name that is not a shipped vendor (or for no name), such as a user
+    part's own maker.
+    """
+    for vendor in VENDORS:
+        if vendor.VENDOR_NAME == vendor_name:
+            return vendor.VENDOR_CODE
+    return None
+
+
+@functools.cache
+def load_catalog() -> LensCatalog:
+    """Every packaged lens of every vendor, read the first time it is asked for.
+
+    Every caller shares the one catalogue, so its entries must not be changed.
+
+    Example
+    -------
+    >>> from raycrafter.lenscatalog import vendors
+    >>> vendors.load_catalog()["ACT508-200-A"].focal_length
+    200.0
+    """
+    return LensCatalog(entry for vendor in VENDORS for entry in vendor.load_lenses().values())

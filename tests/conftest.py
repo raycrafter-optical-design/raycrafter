@@ -2,8 +2,8 @@
 
 import pytest
 
+from raycrafter.control.link import ENDPOINT_FILE_VARIABLE
 from raycrafter.core import OpticalModel
-from raycrafter.mcp_server.link import ENDPOINT_FILE_VARIABLE
 
 
 @pytest.fixture(scope="session", autouse=True)

@@ -46,7 +46,9 @@ EXPLANATIONS = {
             "The <b>Strehl ratio</b> is the brightness of the peak compared with that of a "
             "perfect system of the same aperture: 1 is perfect, and 0.8 or more counts as "
             "<b>diffraction limited</b>. The <b>RMS wavefront error</b> is how far the wavefront "
-            "is from a sphere, in waves.",
+            "is from a sphere, in waves. With a <b>Gaussian</b> beam each part of the aperture counts by "
+            "its brightness, and the perfect system is lit the same way; the dashed circle stays that of "
+            "an evenly lit aperture.",
             "Both are for the current image plane: defocus lowers them.",
             "There is no PSF where there is no image: with the image plane far from any focus, "
             "or a <b>collimated</b> output.",
@@ -154,7 +156,8 @@ EXPLANATIONS = {
             "is the contrast that survives, from 1 (perfect) down to 0 (detail is lost).",
             "The <b>dashed grey curve</b> is the diffraction limit, the best any lens could do for this "
             "aperture. The closer the blue (tangential) and orange (sagittal) curves lie to it, the better the "
-            "lens.",
+            "lens. With a <b>Gaussian</b> beam the limit is that of a perfect lens lit the same way: its "
+            "dim rim adds less fine detail.",
             "Tangential and sagittal refer to detail oriented across and along the line to the field centre; "
             "when they split apart the image is astigmatic.",
         ],
@@ -233,6 +236,18 @@ EXPLANATIONS = {
             "A sloping line means the beam walks across the aperture as it scans, and light is "
             "lost towards the edges of the field. Beams swing about where they cross the source "
             "plane (or about the aperture stop while the fields fill it).",
+        ],
+    ),
+    "pupil_power": (
+        "Power against scan angle",
+        [
+            "How much light there is as the selected field is swung up and down. With a "
+            "<b>scan mirror</b> and a Gaussian beam, the dashed line is the share of the whole "
+            "laser that comes off the mirror: the laser stands still while the mirror turns, "
+            "so more of it is caught at one end of the scan than at the other.",
+            "The solid line is the share inside the back aperture (all that reaches it, if it "
+            "has no size set), of the laser's power with a mirror, else of the beam's light. "
+            "Losses in the glass and its coatings are not counted here.",
         ],
     ),
     "beam_crossing": (

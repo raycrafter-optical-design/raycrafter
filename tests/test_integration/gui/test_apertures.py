@@ -1,7 +1,10 @@
 """GUI tests: the aperture tool, its diameter slider and how apertures are shown."""
 
+import numpy as np
 import pytest
+from PyQt6.QtWidgets import QInputDialog
 
+from raycrafter.core.plot_geometry import NO_SIZE_PLANE_HALF_HEIGHT_MM
 from raycrafter.core.state import PlacedAperture
 from raycrafter.gui.main_window import MainWindow
 from raycrafter.gui.tool_palette import Tool
@@ -187,4 +190,46 @@ def test_an_aperture_is_placed_and_dragged_between_locked_lenses_and_out(applica
         assert side_view.element_graphics[iris_index] is graphics
         assert [lens.z for lens in model.state.lenses] == lens_z
     window.recompute_and_redraw()
+    window.close()
+
+
+# ----------------------------------------------------- a back aperture with no size (#138)
+
+
+def drawn_heights(window: MainWindow) -> list[float]:
+    """The lowest and highest points of the first element's outline."""
+    _z, y = window.side_view.element_graphics[0].shape.outline.getData()
+    finite = y[np.isfinite(y)]
+    return [float(finite.min()), float(finite.max())]
+
+
+def test_an_open_back_aperture_is_a_plane_with_no_size(application, monkeypatch):
+    window = window_with_a_placed_aperture(application)
+    side_view = window.side_view
+    blades = drawn_heights(window)
+    assert "Set pupil diameter…" not in [a.text() for a in window.build_element_menu(0).actions()]
+
+    window.set_back_aperture(0)
+    window.recompute_and_redraw()
+    plane = [-NO_SIZE_PLANE_HALF_HEIGHT_MM, NO_SIZE_PLANE_HALF_HEIGHT_MM]
+    assert drawn_heights(window) == plane != blades
+    window.model.state.fields[0].diameter_mm = 30.0  # a wider beam changes nothing
+    window.recompute_and_redraw()
+    assert drawn_heights(window) == plane
+    assert side_view.role_markers.back_aperture_tag.toPlainText().endswith("no size set")
+    assert window.context_bar.aperture_slider.box.text() == "no size set"
+    assert "no size set" not in window.model.state.elements[0].name
+    assert build_report_html(window.model)
+
+    monkeypatch.setattr(QInputDialog, "getDouble", lambda *args, **options: (13.0, True))
+    element_menu_action(window, 0, "Set pupil diameter…").trigger()
+    window.recompute_and_redraw()
+    assert aperture_of(window).diameter_mm == 13.0
+    assert drawn_heights(window)[1] != plane[1]
+    assert side_view.role_markers.back_aperture_tag.toPlainText() == "back aperture"
+    assert window.context_bar.aperture_slider.box.text() == "13.00 mm"
+
+    window.undo()
+    window.recompute_and_redraw()
+    assert aperture_of(window).is_open and drawn_heights(window) == plane
     window.close()

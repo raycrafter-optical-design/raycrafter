@@ -23,6 +23,7 @@ from dataclasses import asdict, dataclass, replace
 import numpy as np
 
 from raycrafter.core.analysis import SPOT_RINGS, SpotResult, spot_from_rays, transmitted
+from raycrafter.core.beam_profile import ray_weights, weighted_mean
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.ray_launch import join_rays, launch_fields, pupil_points, trace_rays
 from raycrafter.core.state import AnyField, OpticalState
@@ -113,7 +114,8 @@ def compute_focal_rays(state: OpticalState, field_index: int | None = None) -> F
     for number, wavelength in enumerate(wavelengths):
         first = number * pupil_x.size
         spot_rays = slice(first + FAN_RAYS, first + pupil_x.size)
-        spot = spot_from_rays(rays, wavelength * 1e-3, spot_rays)
+        weights = ray_weights(state, traced[number], spot_x, spot_y)
+        spot = spot_from_rays(rays, wavelength * 1e-3, spot_rays, brightness=weights)
         focus = real_focus_mm(state, spot)
         if np.isfinite(focus):
             depths.append(wavelength * 1e-6 / spot.numerical_aperture**2)
@@ -160,20 +162,24 @@ def real_focus_mm(state: OpticalState, spot: SpotResult) -> float:
     is virtual (in front of the back of the last lens) or very far off."""
     if spot.position_x.size < 3 or not spot.numerical_aperture > COLLIMATED_NA:
         return float("nan")
-    focus = best_focus_offset((spot.position_x, spot.position_y), (spot.slope_x, spot.slope_y))
+    focus = best_focus_offset(
+        (spot.position_x, spot.position_y), (spot.slope_x, spot.slope_y), spot.weight
+    )
     behind_lens = state.image_z + focus > state.last_back_z()
     return focus if behind_lens and abs(focus) <= FURTHEST_FOCUS_MM else float("nan")
 
 
-def best_focus_offset(positions: tuple, slopes: tuple) -> float:
+def best_focus_offset(positions: tuple, slopes: tuple, weights: np.ndarray) -> float:
     """The offset t along z that minimises the RMS radius of straight rays at
     position + slope t, from setting its derivative to zero:
-    t = -(cov(x, x') + cov(y, y')) / (var(x') + var(y'))."""
-    covariance = sum(
-        np.mean((position - position.mean()) * (slope - slope.mean()))
-        for position, slope in zip(positions, slopes)
-    )
-    variance = sum(np.var(slope) for slope in slopes)
+    t = -(cov(x, x') + cov(y, y')) / (var(x') + var(y')), each ray counted by its weight."""
+    covariance = variance = 0.0
+    for position, slope in zip(positions, slopes):
+        from_mean = slope - weighted_mean(slope, weights)
+        covariance += weighted_mean(
+            (position - weighted_mean(position, weights)) * from_mean, weights
+        )
+        variance += weighted_mean(from_mean**2, weights)
     return float(-covariance / variance) if variance > 0.0 else float("nan")
 
 

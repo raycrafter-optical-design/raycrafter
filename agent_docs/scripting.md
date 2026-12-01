@@ -3,7 +3,7 @@
 ## Scope
 `raycrafter.api` `raycrafter.analysis_methods` `raycrafter.aperture_methods` `raycrafter.assembly_methods`
 `raycrafter.detector_methods` `raycrafter.sweep_methods` `raycrafter.collimation_methods` `raycrafter.named_design_methods` `raycrafter.stop_methods` `raycrafter.plane_methods` `raycrafter.field_methods` `raycrafter.gap_methods` `raycrafter.glass_methods` `raycrafter.wavefront_methods` `raycrafter.polychromatic_methods` `raycrafter.image_methods`
-`raycrafter.design_files` `raycrafter.__init__` `m.*`. Window end of the link: `g.agent_link`
+`raycrafter.design_files` `raycrafter.__init__` `ct.*` `m.*`. Window end of the link: `g.agent_link`
 (gui.md).
 Tests: unit `test_api` `test_mcp_tools` `test_mcp_server` `test_agent_link`; gui `test_window`
 (agent edits the open window). `test_api` runs the docstring examples of `Bench`, every `*_methods` mixin,
@@ -16,29 +16,31 @@ Tests: unit `test_api` `test_mcp_tools` `test_mcp_server` `test_agent_link`; gui
 - `*_methods.py`, `design_files.py`: `Bench` mixins (`analysis_methods`, `aperture_methods`, assemblies/user parts,
   flds, gaps/SP, detector, stop, planes, sweeps, files), split out to keep `api.py` under 1000 lines.
 - `raycrafter.__init__`: lazy `Bench` import so `import raycrafter` doesn't load OL/matplotlib.
-- `m.tools`: `DesignTools`: every agent operation as plain methods on an OM; no MCP library.
+- `ct.tools`: `DesignTools`: every agent operation as plain methods on an OM; no MCP library.
   HOT.
-- `m.detector_tools`: `DesignTools` mixin: get, set and remove the detector.
-- `m.stop_tools`: `DesignTools` mixin: get and set the aperture stop; make the flds fill it.
-- `m.plane_tools`: `DesignTools` mixin: `get_key_planes`, `move_element_to`.
-- `m.analysis_tools`: `DesignTools` mixin: the curve getters (MTF, ray fan, through-focus,
+- `ct.detector_tools`: `DesignTools` mixin: get, set and remove the detector.
+- `ct.stop_tools`: `DesignTools` mixin: get and set the aperture stop; make the flds fill it.
+- `ct.mirror_tools`: `DesignTools` mixin: `set_scan_mirror`, `set_beam_profile` (Bench side:
+  `field_methods`).
+- `ct.plane_tools`: `DesignTools` mixin: `get_key_planes`, `move_element_to`.
+- `ct.analysis_tools`: `DesignTools` mixin: the curve getters (MTF, ray fan, through-focus,
   field curvature, distortion); `json_number`.
-- `m.named_design_tools`: `DesignTools` mixin: `list_designs`, `save_design`, `choose_design`,
+- `ct.named_design_tools`: `DesignTools` mixin: `list_designs`, `save_design`, `choose_design`,
   `edit_design`, `remove_design`, `compare_designs`; link-only `get_named_design_states` (for
   `Bench.write_comparison`).
-- `m.collimation_tools`: `DesignTools` mixin: `get_collimation`.
-- `m.glass_tools`: `DesignTools` mixin: `get_transmission`, `get_dispersion`. Bench side:
+- `ct.collimation_tools`: `DesignTools` mixin: `get_collimation`.
+- `ct.glass_tools`: `DesignTools` mixin: `get_transmission`, `get_dispersion`. Bench side:
   `raycrafter.glass_methods` (`transmission`, `dispersion` and their spectra; local, on a copy).
-- `m.image_tools`: `DesignTools` mixin: `get_image_simulation` (returns a PNG; `m.server`
+- `ct.image_tools`: `DesignTools` mixin: `get_image_simulation` (returns a PNG; `m.server`
   wraps it as an image). Bench side: `raycrafter.image_methods`.
-- `m.polychromatic_tools`: `DesignTools` mixin: `get_polychromatic_spot`,
+- `ct.polychromatic_tools`: `DesignTools` mixin: `get_polychromatic_spot`,
   `get_polychromatic_mtf`, `get_focal_shift`. Bench side: `raycrafter.polychromatic_methods`.
-- `m.wavefront_tools`: `DesignTools` mixin: `get_psf`, `get_wavefront_vs_field`. Bench side:
+- `ct.wavefront_tools`: `DesignTools` mixin: `get_psf`, `get_wavefront_vs_field`. Bench side:
   `raycrafter.wavefront_methods`.
-- `m.sweep_tools`: `DesignTools` mixin: `get_footprint`, `get_rms_vs_field`,
+- `ct.sweep_tools`: `DesignTools` mixin: `get_footprint`, `get_rms_vs_field`,
   `get_back_aperture`, `set_back_aperture`.
 - `m.server`: publishes `DesignTools` over MCP (`build_server`, `main` = `raycrafter-mcp`).
-- `m.link`: localhost HTTP link (`LinkServer` in the window, `LinkClient` in MCP/Bench), port and
+- `ct.link`: localhost HTTP link (`LinkServer` in the window, `LinkClient` in MCP/Bench), port and
   token in `~/.raycrafter/agent_link.json` (`RAYCRAFTER_LINK_FILE` overrides; tests point it
   nowhere).
 
@@ -48,18 +50,22 @@ Tests: unit `test_api` `test_mcp_tools` `test_mcp_server` `test_agent_link`; gui
 
 ## How to add an operation
 OM method first (bench.md) -> `DesignTools` method (docstring = what the agent sees) -> add its
-name to `READ_ONLY_TOOL_NAMES` or `EDITING_TOOL_NAMES` in `m.tools` (editing ones make the
+name to `READ_ONLY_TOOL_NAMES` or `EDITING_TOOL_NAMES` in `ct.tools` (editing ones make the
 window redraw; `m.server` publishes `TOOL_NAMES`) -> `Bench` method in `api` or a mixin ->
 tests in `test_mcp_tools` and `test_api`. Rules stay in `c`; never re-check them here.
 New element or fld property: also `_element_properties` / `_field_properties` +
-`_FIELD_PROPERTY_NAMES` (`m.tools`) and `ElementInfo` / `FieldInfo` filled by `_element_info` /
+`_FIELD_PROPERTY_NAMES` (`ct.tools`) and `ElementInfo` / `FieldInfo` filled by `_element_info` /
 `_field_info` (`api`). New plot: `PLOT_KINDS` (report3d.md); tests draw every kind, so one that
 needs something on the bench must be set up in them.
 
 ## Rules and pitfalls
+- A method that takes an element takes `element: int | str` (index or id, bench.md) and
+  resolves it with `DesignTools._element_index`; `Bench` sends it with `plain_reference` and
+  returns the snapshot with `Bench.element`. Results report indices (`new_element_index`, ...);
+  `get_design` gives each element's `id`. -1 still means the source gap in `optimise_gap`.
 - No undo for agents/scripts (Rob's choice). File access unrestricted.
 - Requests that make no sense raise `ValueError` with an explanation.
-- Only `m.server` imports the `mcp` library; `m.tools` and `m.link` work without the extra.
+- Only `m.server` imports the `mcp` library; `ct` works without the extra and never imports `m`.
 - `m.server` must print nothing to stdout (it is the MCP channel).
 
 ## Log
@@ -78,3 +84,9 @@ thread via a signal. On by default; `--no-agent-link` turns it off.
 W: the Claude app starts the MCP server itself over stdio (a separate process). Window hosting
 MCP over HTTP rejected: the app launches local servers, not connects. Fallback keeps the server
 useful with no window.
+
+### 261201 The agent tools and the window link are `raycrafter.control` (#33)
+D: `DesignTools`, its mixins and the link moved out of `m`, which holds only the MCP server. No
+aliases for the old import paths. Rob agreed.
+W: `Bench` and the window use them too. The name "remote" rejected: a headless `Bench` is local.
+X: 261124 "MCP server uses the official `mcp` SDK, in its own package" (where the tools live).

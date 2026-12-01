@@ -47,20 +47,30 @@ class ApertureSlider(ScaledSlider):
         )
 
     def show_aperture(
-        self, diameter_mm: float | None, open_diameter_mm: float, can_open: bool = True
+        self,
+        diameter_mm: float | None,
+        open_diameter_mm: float,
+        can_open: bool = True,
+        no_size: bool = False,
     ) -> None:
         """Show an aperture's diameter (None: open), without emitting ``diameter_changed``.
 
         With ``can_open`` False (the aperture is the stop), the slider's right end is just
-        the diameter ``open_diameter_mm``. Nothing moves while the handle is held: it is
-        where the user has it.
+        the diameter ``open_diameter_mm``. With ``no_size`` (a back aperture that only marks
+        a plane) the box says so instead of giving the diameter that follows the rays. Nothing
+        moves while the handle is held: it is where the user has it.
         """
         if self.is_dragging():
             return
         self.can_open = can_open
         self.slider_maximum = open_diameter_mm
         self._show_open(diameter_mm is None)
-        if diameter_mm is None:
+        # A spin box shows its special text in place of its lowest value.
+        self.box.setSpecialValueText("no size set" if no_size else "")
+        if no_size:
+            self.set_value(0.0)
+            self._set_step(SLIDER_STEPS)
+        elif diameter_mm is None:
             self.set_value(open_diameter_mm)
             self._set_step(SLIDER_STEPS)
         else:

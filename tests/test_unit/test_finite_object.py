@@ -12,6 +12,7 @@ import numpy as np
 import pytest
 
 from raycrafter.api import Bench
+from raycrafter.control.tools import DesignTools
 from raycrafter.core import OpticalModel, analysis, focusing
 from raycrafter.core.examples import basic_microscope
 from raycrafter.core.fields import (
@@ -20,7 +21,7 @@ from raycrafter.core.fields import (
     set_finite_object,
 )
 from raycrafter.core.focus_curves import compute_field_curvature
-from raycrafter.core.optic_builder import build_optic, save_zmx
+from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.placement import make_paraxial_lens
 from raycrafter.core.project_file import (
     ProjectFileError,
@@ -37,7 +38,7 @@ from raycrafter.core.state import (
     state_from_dict,
     state_to_dict,
 )
-from raycrafter.mcp_server.tools import DesignTools
+from raycrafter.core.zmx_export import save_zmx
 
 OBJECTIVE_F_MM = 10.0
 TUBE_F_MM = 200.0

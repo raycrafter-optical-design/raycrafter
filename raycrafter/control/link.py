@@ -1,10 +1,11 @@
-"""A private link between the RayCrafter window and the MCP server (no Qt, no MCP library).
+"""A private link between the RayCrafter window and other programs (no Qt, no MCP library).
 
-The Claude app starts ``raycrafter-mcp`` as a separate process, so the server cannot reach the
-window's design directly. Instead the window runs a ``LinkServer``: a tiny HTTP server on
-127.0.0.1 only. It writes its port and a random token to an *endpoint file* in the user's home
-folder (readable only by the user). A ``LinkClient`` in the MCP server reads that file and
-sends each tool call to the window, which answers with the result.
+The MCP server (which the Claude app starts as a separate process, ``raycrafter-mcp``) and
+Python scripts cannot reach the window's design directly. Instead the window runs a
+``LinkServer``: a tiny HTTP server on 127.0.0.1 only. It writes its port and a random token to
+an *endpoint file* in the user's home folder (readable only by the user). A ``LinkClient`` in
+the MCP server or the script reads that file and sends each tool call to the window, which
+answers with the result.
 
 Protocol: ``POST /call`` with the header ``X-RayCrafter-Token`` and a JSON body
 ``{"tool": name, "arguments": {...}}``. The reply is ``{"ok": true, "result": ...}`` or

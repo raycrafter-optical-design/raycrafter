@@ -4,6 +4,7 @@ The catalogue is read with importlib.resources, so under tox (which installs the
 package, not the source folder) these tests also check that the data file is in the wheel.
 """
 
+import dataclasses
 import subprocess
 import sys
 import tempfile
@@ -13,9 +14,18 @@ from pathlib import Path
 import pytest
 from optiland.fileio import load_zemax_file
 
+from raycrafter.control.tools import DesignTools
 from raycrafter.core import OpticalModel, optic_builder
-from raycrafter.lenscatalog import thorlabs
-from raycrafter.lenscatalog.catalog import ASPHERES, CATEGORY_ORDER, UNCOATED, read_packaged_catalog
+from raycrafter.core.lens_support import unsupported_feature
+from raycrafter.lenscatalog import edmund_optics, thorlabs, vendors
+from raycrafter.lenscatalog.catalog import (
+    ACHROMATS,
+    CATEGORY_ORDER,
+    COATING_NOT_STATED,
+    UNCOATED,
+    LensCatalog,
+    read_packaged_catalog,
+)
 
 
 @pytest.fixture(scope="module")
@@ -24,16 +34,92 @@ def lenses():
     return thorlabs.load_lenses()
 
 
-def test_catalogue_holds_all_rotationally_symmetric_thorlabs_lenses():
-    records = read_packaged_catalog(thorlabs.CATALOG_FILE_NAME)["lenses"]
-    assert len(records) == 1564
-    assert not any("cylindrical" in record["tags"] for record in records.values())
+@pytest.fixture(scope="module")
+def edmund():
+    """The packaged Edmund Optics lenses."""
+    return edmund_optics.load_lenses()
 
 
-def test_aspheres_are_not_offered_until_supported(lenses):
-    # See https://github.com/raycrafter-optical-design/raycrafter/issues/2
-    assert len(lenses) == 1409
-    assert not any(entry.category == ASPHERES for entry in lenses.values())
+def test_the_package_holds_the_thorlabs_lenses_that_can_be_modelled(lenses):
+    assert len(lenses) == 2781
+    assert not any(part.endswith("-Z") for part in lenses)
+
+
+def test_the_package_holds_the_edmund_lenses_offered(edmund):
+    assert len(edmund) == 5142
+    assert not any(part.upper().endswith("INK") for part in edmund)
+    assert {entry.category for entry in edmund.values()} <= set(CATEGORY_ORDER)
+    assert {entry.vendor for entry in edmund.values()} == {"Edmund Optics"}
+
+
+@pytest.mark.parametrize(
+    "record, reason",
+    [
+        ({"category": "Achromats"}, None),
+        ({"category": "Aspheres"}, None),
+        ({"category": "Ball, rod and drum lenses"}, "category not listed"),
+        ({"category": "Other"}, "category not listed"),
+    ],
+)
+def test_which_edmund_records_are_offered(record, reason):
+    found = edmund_optics.exclusion_reason("12345", record)
+
+    assert found is None if reason is None else found.startswith(reason)
+    assert edmund_optics.exclusion_reason("12345ink", record).startswith("inked")
+
+
+def test_the_edmund_aspheres_with_a_wrong_thickness_are_left_out(edmund):
+    reason = edmund_optics.exclusion_reason("33017", {"category": "Aspheres"})
+
+    assert reason == "wrong centre thickness in the lens file"
+    assert not {"33009", "33020"} & set(edmund)
+    assert {entry.category for entry in edmund.values()} >= {"Aspheres"}
+
+
+def test_every_edmund_coating_has_a_name(edmund):
+    names = {name for name, _range, _bands in edmund_optics.COATINGS.values()}
+    names |= {edmund_optics.UV_VIS_ACHROMAT_COATING[0], UNCOATED, COATING_NOT_STATED}
+
+    assert {entry.coating for entry in edmund.values()} <= names
+
+
+def test_an_edmund_coating_is_uncoated_only_if_the_file_says_so(edmund):
+    assert edmund["08068"].coating == UNCOATED  # "250mm FL, Uncoated"
+    not_stated = [entry for entry in edmund.values() if entry.coating == COATING_NOT_STATED]
+    assert not_stated
+    assert not any("uncoated" in entry.zmx_text.lower() for entry in not_stated)
+    assert not not_stated[0].suits_wavelengths([555.0])
+
+
+def test_the_near_ultraviolet_achromats_coating_starts_later(edmund):
+    coatings = {
+        (e.category == ACHROMATS, e.coating) for e in edmund.values() if "UV-VIS" in e.coating
+    }
+
+    assert coatings == {(True, "UV-VIS: 345-700 nm"), (False, "UV-VIS: 250-700 nm")}
+
+
+def test_no_two_vendors_share_a_part_number_so_far():
+    catalog = vendors.load_catalog()
+
+    assert len(list(catalog)) == len(catalog)
+
+
+@pytest.mark.parametrize("vendor", vendors.VENDORS, ids=lambda vendor: vendor.VENDOR_NAME)
+def test_no_packaged_lens_has_a_shape_the_bench_cannot_hold(vendor):
+    # Toroids, mirrors and the like would be traced with the wrong shape (#144).
+    records = read_packaged_catalog(vendor.CATALOG_FILE_NAME)["lenses"]
+
+    assert not {part: f for part, r in records.items() if (f := unsupported_feature(r["zmx"]))}
+
+
+@pytest.mark.parametrize("vendor", vendors.VENDORS, ids=lambda vendor: vendor.VENDOR_NAME)
+def test_a_packaged_catalogue_says_only_these_things_about_its_source(vendor):
+    packaged = read_packaged_catalog(vendor.CATALOG_FILE_NAME)
+
+    assert set(packaged) == {"source", "lenses"}
+    assert set(packaged["source"]) == {"vendor", "built_on", "optiland_version", "n_lenses"}
+    assert packaged["source"]["n_lenses"] == len(packaged["lenses"])
 
 
 def test_every_lens_has_a_known_category_and_a_coating_name(lenses):
@@ -52,11 +138,13 @@ def one_lens_per_family(lenses) -> list[str]:
     return sorted(first_of_family.values())
 
 
-def test_bench_rebuilds_each_kind_of_lens_like_optiland_imports_it(lenses):
+@pytest.mark.parametrize("vendor", vendors.VENDORS, ids=lambda vendor: vendor.VENDOR_NAME)
+def test_bench_rebuilds_each_kind_of_lens_like_optiland_imports_it(vendor):
     """Our prescription reading and system building must give the same EFL as Optiland's own
     ZMX import, at the lens's design wavelength. (At the default 555 nm, IR-designed lenses differ
     from their catalogue focal length by a few percent because of dispersion.)
     """
+    lenses = vendor.load_lenses()
     for part_number in one_lens_per_family(lenses):
         with tempfile.TemporaryDirectory() as folder, warnings.catch_warnings():
             warnings.simplefilter("ignore")  # Optiland warns about unused catalogue details
@@ -74,10 +162,86 @@ def test_bench_rebuilds_each_kind_of_lens_like_optiland_imports_it(lenses):
         assert rebuilt_efl == pytest.approx(lenses[part_number].focal_length, rel=5e-3), part_number
 
 
+# ------------------------------------------------------------------ two vendors, one part number
+
+SHARED_PART = "AC254-100-A"
+OTHER_VENDOR = "Acme"
+
+
+@pytest.fixture()
+def two_vendors(lenses) -> LensCatalog:
+    """A catalogue where a second vendor sells an uncoated lens under a Thorlabs number."""
+    other = dataclasses.replace(
+        lenses["LA1509"], part_number=SHARED_PART, vendor=OTHER_VENDOR, reflectance_bands=()
+    )
+    return LensCatalog([*lenses.values(), other])
+
+
+def test_a_zemax_file_of_an_edmund_lens_is_recognised(tmp_path):
+    model = OpticalModel(add_default_lens=False)
+    model.add_lens("32886")
+    model.save_zmx(str(tmp_path / "edmund.zmx"))
+
+    model.load_zmx(str(tmp_path / "edmund.zmx"))
+
+    assert [(lens.part_number, lens.vendor) for lens in model.state.lenses] == [
+        ("32886", "Edmund Optics")
+    ]
+
+
+def test_the_combined_catalogue_holds_every_vendors_lenses():
+    catalog = vendors.load_catalog()
+
+    assert len(catalog) == sum(len(vendor.load_lenses()) for vendor in vendors.VENDORS)
+    assert catalog.find("LA1509", "thorlabs").vendor == "Thorlabs"  # case does not matter
+
+
+def test_a_part_number_two_vendors_use_needs_the_vendor(two_vendors):
+    assert SHARED_PART in two_vendors
+    assert two_vendors.get(SHARED_PART) is None
+    with pytest.raises(ValueError, match="say which vendor"):
+        two_vendors.find(SHARED_PART)
+    with pytest.raises(KeyError):
+        two_vendors[SHARED_PART]
+    assert two_vendors.find(SHARED_PART, OTHER_VENDOR).vendor == OTHER_VENDOR
+    assert two_vendors.find(SHARED_PART, "Thorlabs").vendor == "Thorlabs"
+
+
+def test_unknown_lenses_are_refused_with_a_reason(two_vendors):
+    assert two_vendors.get("LA1509", OTHER_VENDOR) is None
+    with pytest.raises(ValueError, match="Unknown part number"):
+        two_vendors.find("LA1509", OTHER_VENDOR)
+
+
+def test_agents_choose_between_vendors(two_vendors):
+    tools = DesignTools(OpticalModel(two_vendors, add_default_lens=False))
+
+    with pytest.raises(ValueError, match="say which vendor"):
+        tools.add_lens(SHARED_PART)
+    tools.add_lens(SHARED_PART, vendor=OTHER_VENDOR)
+    tools.insert_lens(SHARED_PART, 300.0, vendor="Thorlabs")
+
+    assert [lens.vendor for lens in tools.model.state.lenses] == [OTHER_VENDOR, "Thorlabs"]
+    tools.replace_lens(0, SHARED_PART, vendor="Thorlabs")
+    assert tools.model.state.lenses[0].vendor == "Thorlabs"
+
+
+def test_transmission_uses_the_coating_of_the_lens_vendor(two_vendors):
+    model = OpticalModel(two_vendors, add_default_lens=False)
+    model.add_lens(SHARED_PART, "Thorlabs")
+    coated = model.compute_transmission()
+    model.delete_element(0)
+    model.add_lens(SHARED_PART, OTHER_VENDOR)
+    other = model.compute_transmission()
+
+    assert coated.surfaces[0].coating == "A: 350-700 nm"
+    assert other.surfaces[0].coating == UNCOATED
+
+
 def test_lens_catalogue_and_core_do_not_import_qt():
     # Run in a fresh interpreter, since this test process may already have imported Qt.
     code = (
-        "import sys, raycrafter.lenscatalog.thorlabs, raycrafter.lenscatalog.selection,"
+        "import sys, raycrafter.lenscatalog.vendors, raycrafter.lenscatalog.selection,"
         " raycrafter.core, raycrafter.report;"
         "sys.exit(any(name.startswith('PyQt6') for name in sys.modules))"
     )

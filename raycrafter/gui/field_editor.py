@@ -8,12 +8,19 @@ point of a finite object on the source plane (``ObjectPoint``). Every field of a
 of one kind, chosen by the "Light" switch at the top; switching converts them all
 (``OpticalModel.set_finite_object``).
 
-Below the switch are the values of the current field, each a slider for the common values
+Beside it, for beams, is the beam profile (``raycrafter.core.beam_profile``). Below the
+switch are the values of the current field, each a slider for the common values
 and a box for any value (see ``VALUE_CONTROLS``). The bottom half has the list of fields,
 each with a swatch of its colour ("+" adds a copy of the selected field and "-" removes
 the selected ones; one always remains), and beside it the settings of the colours and the
 number of rays drawn, which is shared by all fields. The field that is current in the list
 is also the one the single-field analyses use.
+
+"Scan mirror" puts one on the source plane (``raycrafter.core.scan_mirror``), and the
+panel then describes its scan: the "Width" and "Angle" rows give way to the mirror's minor
+axis and the largest scan angle, the offset is greyed out, the list shows the beams the scan
+makes, and below the box are the number of angles and the mirror's thickness. The room for
+these is kept while they are hidden, so that nothing moves.
 
 "Colour by" chooses how the whole design is coloured (``raycrafter.core.field_colours``).
 The hue strip and the colour-wheel button give the current field a colour of the user's
@@ -26,6 +33,7 @@ Every change is applied to the model at once. While a slider or the hue strip is
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import Any
 
 from PyQt6.QtCore import QPointF, QRectF, Qt, pyqtSignal
 from PyQt6.QtGui import QBrush, QColor, QConicalGradient, QIcon, QPainter, QPixmap
@@ -33,6 +41,7 @@ from PyQt6.QtWidgets import (
     QAbstractItemView,
     QCheckBox,
     QColorDialog,
+    QDoubleSpinBox,
     QFormLayout,
     QGridLayout,
     QHBoxLayout,
@@ -49,10 +58,17 @@ from raycrafter.core.analysis import StopSetValues
 from raycrafter.core.field_colours import available_rules, field_colours
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.plot_geometry import field_name
+from raycrafter.core.scan_mirror import (
+    ANGLE_COUNT_RANGE,
+    MINOR_DIAMETER_RANGE_MM,
+    SCAN_ANGLE_RANGE_DEG,
+    THICKNESS_RANGE_MM,
+)
 from raycrafter.core.state import (
     MAX_RAYS_PER_FIELD,
     MIN_RAYS_PER_FIELD,
     AnyField,
+    BeamProfile,
     ColourRule,
     ObjectPoint,
 )
@@ -66,7 +82,8 @@ SWATCH_SIZE_PX = 12  # the colour square beside each field in the list
 LIST_WIDTH_PX = 143
 VALUE_BOX_WIDTH_PX = 82
 RAYS_BOX_WIDTH_PX = 70
-LIGHT_BOX_WIDTH_PX = 210
+LIGHT_BOX_WIDTH_PX = 215
+PROFILE_BOX_WIDTH_PX = 105
 WHEEL_BUTTON_SIZE_PX = 26
 STRIP_BUTTON_SIZE_PX = (18, 15)  # the small square "+" and "-" under the list
 
@@ -164,6 +181,34 @@ STOP_SET_ATTRIBUTES = ("diameter_mm", "offset_mm", "numerical_aperture")
 # Every value once, in the order of the form (the wavelength is shared).
 VALUE_CONTROLS = BEAM_CONTROLS[:-1] + OBJECT_POINT_CONTROLS
 
+# The scan mirror's values with a slider: (the field's value whose row each takes, control).
+MIRROR_CONTROLS = {
+    "diameter_mm": ValueControl(
+        "minor_diameter_mm",
+        "Mirror minor axis (mm)",
+        (0.5, 30.0),
+        MINOR_DIAMETER_RANGE_MM,
+        0.5,
+        1,
+        exponent=2.0,
+    ),
+    "angle_deg": ValueControl(
+        "max_scan_angle_deg", "Max scan angle (deg)", (0.0, 15.0), SCAN_ANGLE_RANGE_DEG, 0.1, 1
+    ),
+}
+# Its other values, with a box only: (attribute, label, what it is).
+MIRROR_BOXES = [
+    ("angle_count", "Number of angles", "Beams, spread from minus to plus the largest angle"),
+    (
+        "thickness_mm",
+        "Mirror thickness (mm)",
+        "The mirror turns about an axis half this behind its face (0: on the face)",
+    ),
+]
+
+# The beam profile's drop-down beside it: (text, profile) per item.
+PROFILES = [("Uniform", BeamProfile.UNIFORM), ("Gaussian", BeamProfile.GAUSSIAN)]
+
 # The "Light" switch: (text, True for a finite object) per item.
 LIGHT_KINDS = [("Beams (object at infinity)", False), ("Object points (finite object)", True)]
 
@@ -224,10 +269,13 @@ class FieldEditor(QWidget):
         treat a run of small steps as one.
     drag_finished
         A slider or the hue strip was released.
+    refused(str)
+        A change was refused; the argument says why, in words for the user.
     """
 
     fields_changed = pyqtSignal(object)
     drag_finished = pyqtSignal()
+    refused = pyqtSignal(str)
 
     def __init__(self, model: OpticalModel) -> None:
         super().__init__()
@@ -263,8 +311,26 @@ class FieldEditor(QWidget):
         self.form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
         self.form.setLabelAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
         self.form.setVerticalSpacing(4)
-        self.form.addRow("Light", self.light_kind_box)
+        self.profile_box = CurrentFirstComboBox()
+        for text, profile in PROFILES:
+            self.profile_box.addItem(text, profile)
+        self.profile_box.setFixedWidth(PROFILE_BOX_WIDTH_PX)
+        self.profile_box.setToolTip(
+            "The beam profile. Gaussian: cut off at 2 standard deviations (the beam's width,\n"
+            "the stop it fills, or a scan mirror at rest)."
+        )
+        self.profile_box.currentIndexChanged.connect(self.on_profile_changed)
+        # One row across both columns of the form: beside the long labels of the other rows,
+        # the two drop-downs would have no room for their text.
+        light_row = QHBoxLayout()
+        light_row.addWidget(QLabel("Light"))
+        light_row.addSpacing(10)
+        light_row.addWidget(self.light_kind_box)
+        light_row.addWidget(self.profile_box)
+        light_row.addStretch(1)
+        self.form.addRow(light_row)
         self.value_sliders: dict[str, ScaledSlider] = {}
+        self.mirror_sliders: dict[str, ScaledSlider] = {}
         for control in VALUE_CONTROLS:
             slider = control.make_slider()
             # Bind the attribute name now; the lambda would otherwise see the loop's last one.
@@ -274,12 +340,55 @@ class FieldEditor(QWidget):
             slider.drag_finished.connect(self.drag_finished.emit)
             self.value_sliders[control.attribute] = slider
             self.form.addRow(control.label, slider)
+            if control.attribute in MIRROR_CONTROLS:
+                self._add_mirror_slider(MIRROR_CONTROLS[control.attribute])
         self.value_boxes = {name: slider.box for name, slider in self.value_sliders.items()}
 
         column = QVBoxLayout()
         column.addLayout(self.form)
         column.addStretch(1)
         return column
+
+    def _add_mirror_slider(self, control: ValueControl) -> None:
+        """A row for one of the scan mirror's values, shown while it is on."""
+        slider = control.make_slider()
+        slider.value_changed.connect(
+            lambda value, attribute=control.attribute: self.set_mirror_value(attribute, value)
+        )
+        slider.drag_finished.connect(self.drag_finished.emit)
+        self.mirror_sliders[control.attribute] = slider
+        self.form.addRow(control.label, slider)
+
+    def _add_mirror_boxes(self, grid: QGridLayout, first_row: int) -> None:
+        """The mirror's boxes, in rows of ``grid`` that keep their room while hidden."""
+        self.mirror_boxes: dict[str, QSpinBox | QDoubleSpinBox] = {}
+        self.mirror_box_rows: list[tuple[QLabel, QSpinBox | QDoubleSpinBox]] = []
+        for row, (attribute, text, tip) in enumerate(MIRROR_BOXES, start=first_row):
+            box: QSpinBox | QDoubleSpinBox
+            if attribute == "angle_count":
+                box = QSpinBox()
+                box.setRange(*ANGLE_COUNT_RANGE)
+            else:
+                box = QDoubleSpinBox()
+                box.setDecimals(2)
+                box.setRange(*THICKNESS_RANGE_MM)
+                box.setSingleStep(0.5)
+            box.setKeyboardTracking(False)  # wait for the whole number
+            box.setFixedWidth(VALUE_BOX_WIDTH_PX)
+            box.setToolTip(tip)
+            leave_undo_keys_to_window(box)
+            box.valueChanged.connect(
+                lambda value, attribute=attribute: self.set_mirror_value(attribute, value)
+            )
+            label = QLabel(text)
+            grid.addWidget(label, row, 0)
+            grid.addWidget(box, row, 1, Qt.AlignmentFlag.AlignLeft)
+            for widget in (label, box):
+                policy = widget.sizePolicy()
+                policy.setRetainSizeWhenHidden(True)
+                widget.setSizePolicy(policy)
+            self.mirror_boxes[attribute] = box
+            self.mirror_box_rows.append((label, box))
 
     def _build_field_list(self) -> QVBoxLayout:
         """The list of fields with its "+" and "-" directly below it."""
@@ -356,7 +465,11 @@ class FieldEditor(QWidget):
         grid.addWidget(self.rays_box, 2, 1, left)
         self.fill_stop_box = QCheckBox("Fields fill the stop")
         self.fill_stop_box.toggled.connect(self.set_fields_fill_stop)
-        grid.addWidget(self.fill_stop_box, 3, 0, 1, 2, left)
+        self.mirror_box = QCheckBox("Scan mirror")
+        self.mirror_box.toggled.connect(self.set_mirror_enabled)
+        grid.addWidget(self.fill_stop_box, 3, 0, left)
+        grid.addWidget(self.mirror_box, 3, 1, left)
+        self._add_mirror_boxes(grid, first_row=4)
         column = QVBoxLayout()
         column.addLayout(grid)
         column.addStretch(1)
@@ -406,6 +519,8 @@ class FieldEditor(QWidget):
             slider = self.value_sliders[control.attribute]
             self._show_value(slider, control, getattr(light, control.attribute))
         self.show_colours()
+        self.show_profile()
+        self.show_mirror()
 
     @staticmethod
     def _show_value(slider: ScaledSlider, control: ValueControl, value: float) -> None:
@@ -433,13 +548,97 @@ class FieldEditor(QWidget):
         """ "-" works only when something is selected and at least one field would remain."""
         selected_count = len(self.field_list.selectedIndexes())
         field_count = len(self.model.state.fields)
-        self.remove_button.setEnabled(0 < selected_count < field_count)
+        mirrored = self.model.state.scan_mirror.enabled  # it makes the fields
+        self.remove_button.setEnabled(0 < selected_count < field_count and not mirrored)
 
     def is_dragging(self) -> bool:
         """True while the mouse holds one of the sliders or the hue strip."""
-        return self.hue_strip.is_dragging() or any(
-            slider.is_dragging() for slider in self.value_sliders.values()
+        sliders = [*self.value_sliders.values(), *self.mirror_sliders.values()]
+        return self.hue_strip.is_dragging() or any(slider.is_dragging() for slider in sliders)
+
+    # ------------------------------------------------------------------ the beam profile
+
+    def show_profile(self) -> None:
+        """Show the beam profile; object points, which are uniform, have none to choose."""
+        state = self.model.state
+        self.profile_box.blockSignals(True)
+        self.profile_box.setCurrentIndex(self.profile_box.findData(state.beam_profile))
+        self.profile_box.blockSignals(False)
+        self.profile_box.setVisible(not state.has_finite_object)
+
+    def on_profile_changed(self, _index: int) -> None:
+        """Another beam profile was chosen."""
+        self.model.set_beam_profile(self.profile_box.currentData())
+        self.fields_changed.emit(None)
+
+    # ------------------------------------------------------------------ the scan mirror
+
+    def show_mirror(self) -> None:
+        """Show the rows and settings that go with the scan mirror, on or off. Cheap enough
+        for every redraw."""
+        state = self.model.state
+        if self.field_list.count() != len(state.fields):  # the scan made or removed beams
+            self.refresh()
+            return
+        if self.field_list.currentRow() != state.selected_field_index:
+            self.field_list.blockSignals(True)
+            self.field_list.setCurrentRow(state.selected_field_index)
+            self.field_list.blockSignals(False)
+        mirror = state.scan_mirror
+        self.mirror_box.setToolTip(
+            "A scan mirror turns beams: object points have none"
+            if state.has_finite_object
+            else "A mirror on the source plane, overfilled by the laser: its outline sets\n"
+            "each beam of the scan"
         )
+        self.mirror_box.setEnabled(not state.has_finite_object)
+        self.mirror_box.blockSignals(True)
+        self.mirror_box.setChecked(mirror.enabled)
+        self.mirror_box.blockSignals(False)
+
+        beams = not state.has_finite_object
+        for field_attribute, control in MIRROR_CONTROLS.items():
+            slider = self.mirror_sliders[control.attribute]
+            self.form.setRowVisible(
+                self.value_sliders[field_attribute], beams and not mirror.enabled
+            )
+            self.form.setRowVisible(slider, mirror.enabled)
+            if not slider.is_dragging():
+                self._show_value(slider, control, getattr(mirror, control.attribute))
+        if mirror.enabled:
+            offset_slider = self.value_sliders["offset_mm"]
+            offset_slider.set_value(0.0)
+            offset_slider.setEnabled(False)
+        for attribute, box in self.mirror_boxes.items():
+            box.blockSignals(True)
+            box.setValue(getattr(mirror, attribute))
+            box.blockSignals(False)
+        for label, box in self.mirror_box_rows:
+            label.setVisible(mirror.enabled)
+            box.setVisible(mirror.enabled)
+        self.add_button.setEnabled(not mirror.enabled)
+        self.update_remove_button()
+
+    def set_mirror_enabled(self, enabled: bool) -> None:
+        """The "Scan mirror" box was ticked or cleared."""
+        try:
+            self.model.set_scan_mirror(enabled)
+        except ValueError as error:  # e.g. a field's angle is beyond what a scan can have
+            self.mirror_box.setToolTip(str(error))
+            self.show_mirror()
+            self.refused.emit(str(error))
+            return
+        self.refresh()
+        self.fields_changed.emit(None)
+
+    def set_mirror_value(self, attribute: str, value: float) -> None:
+        """One of the mirror's values was changed."""
+        setting: dict[str, Any] = {attribute: value}
+        self.model.set_scan_mirror(**setting)
+        self.show_mirror()
+        self.show_colours()
+        # A run of steps of one value is one step to undo.
+        self.fields_changed.emit(("scan_mirror", attribute))
 
     # ------------------------------------------------------------------ the stop
 
@@ -450,14 +649,18 @@ class FieldEditor(QWidget):
         ``values`` is None when the stop sets nothing for the selected field (the setting is
         off, there is no stop, or the field cannot fill it). Cheap enough for every redraw.
         """
+        self.show_profile()
         state = self.model.state
         has_stop = stop_index(state) is not None
-        self.fill_stop_box.setEnabled(has_stop)
-        self.fill_stop_box.setToolTip(
-            "Aim every field's rays so that they fill the aperture stop"
-            if has_stop
-            else "Choose an aperture stop first: right-click a lens or aperture"
-        )
+        mirrored = state.scan_mirror.enabled
+        self.fill_stop_box.setEnabled(has_stop and not mirrored)
+        if mirrored:
+            tip = "The scan mirror sets the beams"
+        elif has_stop:
+            tip = "Aim every field's rays so that they fill the aperture stop"
+        else:
+            tip = "Choose an aperture stop first: right-click a lens or aperture"
+        self.fill_stop_box.setToolTip(tip)
         self.fill_stop_box.blockSignals(True)
         self.fill_stop_box.setChecked(state.fields_fill_stop)
         self.fill_stop_box.blockSignals(False)
@@ -474,6 +677,7 @@ class FieldEditor(QWidget):
             elif not slider.isEnabled():
                 self._show_value(slider, control, getattr(light, control.attribute))
                 slider.setEnabled(True)
+        self.show_mirror()
 
     def set_fields_fill_stop(self, fill: bool) -> None:
         """The box was ticked or cleared."""
@@ -517,7 +721,7 @@ class FieldEditor(QWidget):
 
     def set_field_value(self, attribute: str, value: float) -> None:
         """A slider or box changed: apply the value to the selected field straight away."""
-        setattr(self.model.state.selected_field, attribute, float(value))
+        self.model.set_field_value(self.model.state.selected_field_index, attribute, value)
         self.show_colours()  # a colour rule may follow this value
         self.fields_changed.emit(("field", self.model.state.selected_field_index, attribute))
 

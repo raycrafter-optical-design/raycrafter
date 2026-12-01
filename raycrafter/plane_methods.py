@@ -24,6 +24,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from raycrafter.core.key_planes import KeyPlane
+from raycrafter.core.state import plain_reference
 
 if TYPE_CHECKING:
     from raycrafter.api import ElementInfo
@@ -67,7 +68,7 @@ class PlaneMethods:
             for plane in self._call("get_key_planes")["planes"]
         ]
 
-    def move_element_to(self, element_index: int, front_z_mm: float) -> ElementInfo:
+    def move_element_to(self, element: int | str, front_z_mm: float) -> ElementInfo:
         """Put an element's front exactly at ``front_z_mm`` and return its snapshot.
 
         Raises
@@ -82,6 +83,6 @@ class PlaneMethods:
         60.0
         """
         result = self._call(
-            "move_element_to", element_index=int(element_index), front_z_mm=float(front_z_mm)
+            "move_element_to", element=plain_reference(element), front_z_mm=float(front_z_mm)
         )
         return self.elements[result["moved_element_index"]]

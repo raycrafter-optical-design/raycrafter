@@ -6,10 +6,10 @@ import numpy as np
 import pytest
 
 from raycrafter import Bench
+from raycrafter.control.tools import DesignTools
 from raycrafter.core import key_planes
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.state import PlacedAperture
-from raycrafter.mcp_server.tools import DesignTools
 
 
 def relay(

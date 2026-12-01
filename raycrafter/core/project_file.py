@@ -26,22 +26,30 @@ import os
 import stat
 import tempfile
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
 from raycrafter.core.apertures import make_aperture
+from raycrafter.core.beam_profile import set_beam_profile
 from raycrafter.core.detector import set_detector
 from raycrafter.core.field_colours import available_rules
 from raycrafter.core.fields import check_rays_per_field
 from raycrafter.core.named_designs import NamedDesign, add_design
 from raycrafter.core.optic_builder import is_diverging
 from raycrafter.core.placement import source_plane_problem
-from raycrafter.core.prescription import LensSurface
+from raycrafter.core.prescription import (
+    LensSurface,
+    lens_thickness,
+    unsupported_asphere_reason,
+    without_trailing_dummies,
+)
+from raycrafter.core.scan_mirror import check_settings, fields_match_mirror
 from raycrafter.core.state import (
     DEFAULT_RAYS_PER_FIELD,
     AnyElement,
     AnyField,
     BeamField,
+    BeamProfile,
     ColourRule,
     Detector,
     ImportedSource,
@@ -49,6 +57,7 @@ from raycrafter.core.state import (
     OpticalState,
     PlacedAperture,
     PlacedLens,
+    ScanMirror,
     raycrafter_version,
 )
 
@@ -58,8 +67,9 @@ FORMAT_NAME = "raycrafter-project"
 # 4: colour_rule; a field's own colour is used only under the "custom" rule (#86).
 # 5: "lenses" renamed to "elements", which may be apertures (#71). 6: detector (#91).
 # 7: an element may be the stop, and fields_fill_stop (#83). 8: back aperture (#44).
-# 9: named designs (#81).
-FORMAT_VERSION = 9
+# 9: named designs (#81). 10: scan mirror (#79). 11: beam profile (#133).
+# 12: aspheric surfaces (#2).
+FORMAT_VERSION = 12
 # Elements that touch may be listed out of order by this much, from rounding.
 Z_ORDER_TOLERANCE_MM = 1e-9
 
@@ -78,6 +88,8 @@ DESIGN_KEYS = [
     "colour_rule",
     "detector",
     "fields_fill_stop",
+    "scan_mirror",
+    "beam_profile",
 ]
 TOP_LEVEL_KEYS = [
     "format",
@@ -98,9 +110,17 @@ PARAXIAL_LENS_KEYS = ["focal_length_mm"]
 APERTURE_KEYS = ["type", "front_z_mm", "diameter_mm"]
 DETECTOR_SIZE_KEYS = ["diameter_mm", "width_mm", "height_mm"]
 DETECTOR_KEYS = ["shape", *DETECTOR_SIZE_KEYS]
+MIRROR_SIZE_KEYS = ["minor_diameter_mm", "thickness_mm", "max_scan_angle_deg"]
+MIRROR_KEYS = ["enabled", *MIRROR_SIZE_KEYS, "angle_count"]
 BENCH_KEYS = ["assembly", "locked_to_next", "is_stop", "is_back_aperture"]
 ASSEMBLY_KEYS = ["id", "name"]
-SURFACE_KEYS = ["radius_mm", "thickness_after_mm", "material_after"]
+SURFACE_KEYS = [
+    "radius_mm",
+    "thickness_after_mm",
+    "material_after",
+    "conic",
+    "aspheric_coefficients",  # a_1, a_2, ... of the sag's a_i h^(2i), with h and sag in mm
+]
 # A field's keys depend on its kind: a beam, or a point of a finite object (#29).
 FIELD_KEYS = {
     "beam": [
@@ -240,6 +260,8 @@ def _design_to_dict(state: OpticalState) -> dict:
         "colour_rule": str(state.colour_rule),
         "detector": _detector_to_dict(state.detector),
         "fields_fill_stop": state.fields_fill_stop,
+        "scan_mirror": {key: getattr(state.scan_mirror, key) for key in MIRROR_KEYS},
+        "beam_profile": str(state.beam_profile),
     }
 
 
@@ -298,6 +320,8 @@ def _lens_to_dict(lens: PlacedLens) -> dict:
             "radius_mm": None if math.isinf(surface.radius) else surface.radius,
             "thickness_after_mm": surface.thickness_after,
             "material_after": surface.material_after,
+            "conic": surface.conic,
+            "aspheric_coefficients": list(surface.aspheric_coefficients),
         }
         for surface in lens.surfaces
     ]
@@ -494,6 +518,12 @@ def _design_from_dict(data: dict, prefix: str) -> OpticalState:
     state.colour_rule = ColourRule(colour_rule)
     state.detector = _detector_from_dict(data["detector"], f"{prefix}detector")
     state.fields_fill_stop = _boolean(data["fields_fill_stop"], f"{prefix}fields_fill_stop")
+    _read_scan_mirror(state, data["scan_mirror"], f"{prefix}scan_mirror")
+    profile = _text(data["beam_profile"], f"{prefix}beam_profile")
+    try:
+        set_beam_profile(state, profile)
+    except ValueError as error:
+        raise ProjectFileError(f"{prefix}beam_profile: {error}.") from error
     _check_stop(state.elements, prefix)
     _check_back_aperture(state.elements, prefix)
     problem = source_plane_problem(state)
@@ -515,6 +545,23 @@ def _detector_from_dict(data: object, where: str) -> Detector | None:
         return set_detector(state, shape=_text(data["shape"], f"{where}: shape"), **sizes)
     except ValueError as error:
         raise ProjectFileError(f"{where}: {error}.") from error
+
+
+def _read_scan_mirror(state: OpticalState, data: object, where: str) -> None:
+    """Set the design's scan mirror from the file's ``scan_mirror``."""
+    if not isinstance(data, dict):
+        raise ProjectFileError(f"{where} is not a JSON object.")
+    _check_keys(data, MIRROR_KEYS, where)
+    sizes = {key: _number(data[key], f"{where}: {key}") for key in MIRROR_SIZE_KEYS}
+    angle_count = _integer(data["angle_count"], f"{where}: angle_count")
+    try:
+        check_settings(angle_count=angle_count, **sizes)
+    except ValueError as error:
+        raise ProjectFileError(f"{where}: {error}.") from error
+    enabled = _boolean(data["enabled"], f"{where}: enabled")
+    state.scan_mirror = ScanMirror(enabled=enabled, angle_count=angle_count, **sizes)
+    if enabled and (state.fields_fill_stop or not fields_match_mirror(state)):
+        raise ProjectFileError(f"{where} is enabled, but the fields are not the beams it makes.")
 
 
 def _check_stop(elements: list[AnyElement], prefix: str) -> None:
@@ -678,6 +725,42 @@ def _upgrade_from_version_8(data: dict) -> dict:
     return data
 
 
+def _upgrade_from_version_9(data: dict) -> dict:
+    """Version 9 had no scan mirror."""
+    for design in _designs_in(data):
+        design.setdefault("scan_mirror", asdict(ScanMirror()))
+    return data
+
+
+def _upgrade_from_version_10(data: dict) -> dict:
+    """Version 10 had no beam profile: every beam was uniform."""
+    for design in _designs_in(data):
+        design.setdefault("beam_profile", str(BeamProfile.UNIFORM))
+    return data
+
+
+def _upgrade_from_version_11(data: dict) -> dict:
+    """Version 11 had spherical and flat surfaces only."""
+    for design in _designs_in(data):
+        if isinstance(design.get("elements"), list):
+            for element in design["elements"]:
+                make_surfaces_spherical(element)
+    return data
+
+
+def make_surfaces_spherical(element_data: object) -> None:
+    """Give the surfaces of an element saved before aspheres (#2) their conic constant and
+    aspheric coefficients: none. Also used for user parts.
+
+    Anything malformed is left as it is, for the checks that follow to name.
+    """
+    if isinstance(element_data, dict) and isinstance(element_data.get("surfaces"), list):
+        for surface in element_data["surfaces"]:
+            if isinstance(surface, dict):
+                surface.setdefault("conic", 0.0)
+                surface.setdefault("aspheric_coefficients", [])
+
+
 # Format version -> function that turns a file of that version into the next version's layout.
 _UPGRADES: dict[int, Callable[[dict], dict]] = {
     1: _upgrade_from_version_1,
@@ -688,6 +771,9 @@ _UPGRADES: dict[int, Callable[[dict], dict]] = {
     6: _upgrade_from_version_6,
     7: _upgrade_from_version_7,
     8: _upgrade_from_version_8,
+    9: _upgrade_from_version_9,
+    10: _upgrade_from_version_10,
+    11: _upgrade_from_version_11,
 }
 
 
@@ -776,14 +862,17 @@ def _lens_from_dict(data: dict, where: str) -> PlacedLens:
             raise ProjectFileError(f"{where} is a paraxial lens with zero focal length.")
         lens.paraxial_focal_length_mm = focal_length_mm
     else:
-        surfaces = _list(data["surfaces"], f"{where} surfaces")
-        if len(surfaces) < 2:
-            raise ProjectFileError(f"{where} has {len(surfaces)} surface(s); a lens needs 2.")
-        lens.surfaces = [
+        surfaces = [
             _surface_from_dict(surface, f"{where} surface {number}")
-            for number, surface in enumerate(surfaces)
+            for number, surface in enumerate(_list(data["surfaces"], f"{where} surfaces"))
         ]
         lens.flipped = _boolean(data["flipped"], f"{where} flipped")
+        # Files saved before #147 was fixed may hold a lens with a dummy surface at its back.
+        lens.surfaces = without_trailing_dummies(surfaces)
+        if len(lens.surfaces) < 2:
+            raise ProjectFileError(f"{where} has {len(lens.surfaces)} surface(s); a lens needs 2.")
+        if lens.flipped:  # the dummy's air was in front: keep the glass where it was
+            lens.z += lens_thickness(surfaces) - lens.thickness
     # Not stored, as it follows from the prescription.
     lens.is_negative = is_diverging(lens)
     return lens
@@ -794,10 +883,19 @@ def _surface_from_dict(data: object, where: str) -> LensSurface:
         raise ProjectFileError(f"{where} is not a JSON object.")
     _check_keys(data, SURFACE_KEYS, where)
     radius = data["radius_mm"]
+    coefficients = tuple(
+        _number(value, f"{where} aspheric_coefficients")
+        for value in _list(data["aspheric_coefficients"], f"{where} aspheric_coefficients")
+    )
+    reason = unsupported_asphere_reason(coefficients)
+    if reason is not None:
+        raise ProjectFileError(f"{where} is {reason}, which RayCrafter does not support.")
     return LensSurface(
         radius=math.inf if radius is None else _number(radius, f"{where} radius_mm"),
         thickness_after=_number(data["thickness_after_mm"], f"{where} thickness_after_mm"),
         material_after=_text(data["material_after"], f"{where} material_after"),
+        conic=_number(data["conic"], f"{where} conic"),
+        aspheric_coefficients=coefficients,
     )
 
 

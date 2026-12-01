@@ -1,0 +1,187 @@
+"""What an exported ZMX file says to Zemax, line by line."""
+
+import warnings
+
+import numpy as np
+import pytest
+from optiland.fileio import load_zemax_file
+
+from raycrafter.core import OpticalModel
+from raycrafter.core.examples import EXAMPLES, basic_microscope, galilean_telescope, scan_relay
+from raycrafter.core.optic_builder import build_optic
+from raycrafter.core.ray_launch import launch_rays, trace_rays
+from raycrafter.core.zmx_export import (
+    glass_catalogues,
+    save_zmx,
+    set_glass_catalogues,
+    source_plane_stop_gap_mm,
+)
+from raycrafter.core.zmx_import import _read_optic
+
+
+def surface_blocks(state, tmp_path) -> list[list[str]]:
+    """The exported file's surfaces (object first), each as its lines without indentation."""
+    path = tmp_path / "design.zmx"
+    save_zmx(state, str(path))
+    blocks = path.read_text(encoding="ascii").split("\nSURF ")[1:]
+    return [[line.strip() for line in block.split("\n")[1:]] for block in blocks]
+
+
+def values(block: list[str], operand: str) -> list[str] | None:
+    """The values on a surface's line starting with ``operand``; None if it has no such line."""
+    found = [line.split()[1:] for line in block if line.split()[:1] == [operand]]
+    assert len(found) <= 1
+    return found[0] if found else None
+
+
+@pytest.mark.parametrize("make_example", EXAMPLES.values(), ids=EXAMPLES.keys())
+def test_every_surface_with_an_aperture_has_a_fixed_semi_diameter(make_example, tmp_path):
+    blocks = surface_blocks(make_example(), tmp_path)
+
+    with_aperture = [block for block in blocks if values(block, "CLAP")]
+    assert with_aperture
+    for block in with_aperture:
+        radius_mm = float(values(block, "CLAP")[1])
+        for operand, is_fixed in (("DIAM", "1"), ("MEMA", "0")):
+            written = values(block, operand)
+            assert float(written[0]) == radius_mm
+            assert written[1:] == [is_fixed, "0", "0", "1", '""']
+    # The object and image surfaces are sized by Zemax.
+    assert values(blocks[0], "DIAM") is None
+    assert values(blocks[-1], "DIAM") is None
+
+
+def test_semi_diameters_are_those_of_the_lenses(tmp_path):
+    state = galilean_telescope()  # a 2 inch objective, a 1 inch eyepiece and a 40 mm eye
+
+    blocks = surface_blocks(state, tmp_path)
+
+    radii_mm = [float(values(block, "DIAM")[0]) for block in blocks[1:-1]]
+    assert radii_mm == [25.4, 25.4, 25.4, 12.7, 12.7, 20.0]
+
+
+def test_a_filled_stop_has_its_radius_as_semi_diameter(tmp_path):
+    model = OpticalModel()
+    model.add_lens("AC254-100-A")
+    model.add_aperture(diameter_mm=6.0)
+    model.set_stop(len(model.state.elements) - 1)
+    model.set_fields_fill_stop(True)
+
+    blocks = surface_blocks(model.state, tmp_path)
+
+    stop = next(block for block in blocks if "STOP" in block)
+    assert float(values(stop, "DIAM")[0]) == 3.0  # not 6, the diameter Optiland writes
+    assert values(stop, "DIAM")[1] == "1"
+
+    # Reading it back, the stop is as wide as it was.
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")  # as load_zmx does: ambiguous glass names
+        assert _read_optic(str(tmp_path / "design.zmx")).aperture.value == 6.0
+
+
+def test_ideal_lenses_ask_for_the_perfect_opd_mode(tmp_path):
+    blocks = surface_blocks(basic_microscope(), tmp_path)
+
+    ideal = [block for block in blocks if "TYPE PARAXIAL" in block]
+    assert len(ideal) == 2
+    assert all("PARM 2 1" in block for block in ideal)
+    assert not any("PARM 2 1" in block for block in blocks if block not in ideal)
+
+
+def test_glass_catalogues_are_those_of_the_vendor_files(tmp_path):
+    state = scan_relay()  # AC254-100-A twice, then ACT508-250-A, then an aperture
+
+    assert glass_catalogues(state) == ["SCHOTT", "INFRARED", "MISC"]
+    assert glass_catalogues(galilean_telescope())[:3] == ["SCHOTT", "OHARA", "INFRARED"]
+
+    path = tmp_path / "design.zmx"
+    save_zmx(state, str(path))
+    header = path.read_text(encoding="ascii").split("\nSURF ")[0].split("\n")
+    assert [line for line in header if line.startswith("GCAT")] == ["GCAT SCHOTT INFRARED MISC"]
+
+
+def test_a_bench_without_catalogue_lenses_names_the_default_catalogue():
+    assert glass_catalogues(basic_microscope()) == ["SCHOTT"]
+
+
+def test_the_stop_goes_to_a_source_plane_in_front_of_the_first_lens(tmp_path):
+    state = scan_relay()  # the scanner is the source plane, in front of the scan lens
+    gap_mm = state.first_surface_z() - state.source_z
+
+    blocks = surface_blocks(state, tmp_path)
+
+    assert [number for number, block in enumerate(blocks) if "STOP" in block] == [1]
+    assert float(values(blocks[1], "DISZ")[0]) == pytest.approx(gap_mm)
+    assert values(blocks[1], "GLAS") is None and values(blocks[1], "DIAM") is None
+    # The object, the new stop, the three lenses' surfaces and the image.
+    lens_surfaces = sum(element.surface_count for element in state.elements)
+    assert len(blocks) == 3 + lens_surfaces
+
+
+def test_the_beams_of_the_exported_scan_relay_are_raycrafters(tmp_path):
+    state = scan_relay()
+    path = tmp_path / "relay.zmx"
+    save_zmx(state, str(path))
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        optic = load_zemax_file(str(path))
+    pupil_y = np.array([-1.0, 0.0, 1.0])
+    largest_angle_deg = max(field.angle_deg for field in state.fields)
+
+    for field in state.fields:
+        system = build_optic(state)
+        rays = launch_rays(state, field, system, np.zeros(3), pupil_y)
+        trace_rays(system, rays)
+        for py, ours_mm in zip(pupil_y, system.surfaces.y[-1]):
+            optic.trace_generic(
+                0.0, field.angle_deg / largest_angle_deg, 0.0, py, field.wavelength_um
+            )
+            # The file's glasses are loaded by name by Optiland, which gets SF5 slightly
+            # wrong, hence the tolerance.
+            assert float(optic.surfaces.y[-1][0]) == pytest.approx(float(ours_mm), abs=0.01)
+
+
+@pytest.mark.parametrize("vergence_dioptres", [0.0, 2.0, -2.0])
+def test_a_beam_with_its_source_plane_in_front_loads_back(vergence_dioptres, tmp_path):
+    model = OpticalModel()
+    model.state.source_z = model.state.first_surface_z() - 40.0
+    beam = model.state.fields[0]
+    beam.vergence_dioptres = vergence_dioptres
+    path = tmp_path / "design.zmx"
+
+    save_zmx(model.state, str(path))
+    loaded = OpticalModel()
+    loaded.load_zmx(str(path))
+
+    state = loaded.state
+    assert state.first_surface_z() - state.source_z == pytest.approx(40.0)
+    assert state.fields[0].diameter_mm == pytest.approx(beam.diameter_mm)
+    assert state.fields[0].vergence_dioptres == pytest.approx(vergence_dioptres)
+
+
+def test_the_stop_stays_on_the_bench_with_the_source_plane_at_the_first_lens():
+    assert source_plane_stop_gap_mm(galilean_telescope()) is None
+
+
+def test_the_stop_stays_where_the_fields_fill_it():
+    model = OpticalModel()
+    model.state.source_z = model.state.first_surface_z() - 40.0
+    model.set_stop(0)
+    model.set_fields_fill_stop(True)
+
+    assert source_plane_stop_gap_mm(model.state) is None
+
+
+def test_a_finite_object_gets_no_stop_at_the_source_plane():
+    assert source_plane_stop_gap_mm(basic_microscope()) is None
+
+
+def test_a_catalogue_line_already_written_is_replaced():
+    lines = ["MODE SEQ", "GCAT OLD", "SURF 0", "  DISZ INFINITY"]
+
+    assert set_glass_catalogues(lines, ["SCHOTT"]) == [
+        "MODE SEQ",
+        "GCAT SCHOTT",
+        "SURF 0",
+        "  DISZ INFINITY",
+    ]

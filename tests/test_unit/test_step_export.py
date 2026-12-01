@@ -17,9 +17,13 @@ from OCP.TopExp import TopExp_Explorer
 from raycrafter.core import step_export, step_kernel
 from raycrafter.core.analysis import trace_ray_bundles
 from raycrafter.core.model import OpticalModel
-from raycrafter.core.prescription import glass_elements
+from raycrafter.core.prescription import LensSurface, glass_elements, surface_sag
 from raycrafter.core.scene import ray_lines
 from raycrafter.core.state import PlacedAperture
+
+
+def surface(radius, **shape):
+    return LensSurface(radius, 0.0, "air", **shape)
 
 
 def read_back(file_path):
@@ -32,7 +36,8 @@ def read_back(file_path):
 
 def volume_mm3(shape):
     properties = GProp_GProps()
-    BRepGProp.VolumeProperties_s(shape, properties)
+    # Adaptive integration: the default is out by 0.03% on a solid with a spline surface.
+    BRepGProp.VolumeProperties_s(shape, properties, 1e-9, False)
     return properties.Mass()
 
 
@@ -74,8 +79,8 @@ def exact_volume_mm3(element, semi_aperture):
     cylinder = math.pi * semi_aperture**2 * thickness
     return (
         cylinder
-        + volume_under_surface(element.back_radius)
-        - volume_under_surface(element.front_radius)
+        + volume_under_surface(element.back.radius)
+        - volume_under_surface(element.front.radius)
     )
 
 
@@ -108,8 +113,8 @@ def test_a_lens_has_the_volume_and_place_its_prescription_says(
     assert volume_mm3(shape) == pytest.approx(expected, rel=1e-7)
     # Along the axis the file spans from the first surface to the last, vertex or rim.
     first, last = elements[0], elements[-1]
-    front = lens.z + first.front_z + min(0.0, sag_mm(first.front_radius, lens.semi_aperture))
-    back = lens.z + last.back_z + max(0.0, sag_mm(last.back_radius, lens.semi_aperture))
+    front = lens.z + first.front_z + min(0.0, sag_mm(first.front.radius, lens.semi_aperture))
+    back = lens.z + last.back_z + max(0.0, sag_mm(last.back.radius, lens.semi_aperture))
     assert z_limits_mm(shape) == pytest.approx((front, back), abs=1e-5)
 
 
@@ -179,7 +184,8 @@ def test_exporting_replaces_a_file_and_prints_nothing(tmp_path, capfd):
 
 def test_a_surface_narrower_than_the_lens_ends_in_a_flat_ring():
     # A hemisphere of radius 5 mm in a 6 mm radius cylinder, flat at the back.
-    solid = step_kernel.glass_solid(5.0, 0.0, math.inf, 8.0, 6.0)
+    sphere, flat = surface(5.0), surface(math.inf)
+    solid = step_kernel.glass_solid(sphere, 0.0, flat, 8.0, 6.0)
     behind_the_ring = math.pi * 6.0**2 * (8.0 - 5.0)
     under_the_ring = math.pi * 6.0**2 * 5.0 - 2.0 / 3.0 * math.pi * 5.0**3
     flat_part = behind_the_ring
@@ -187,9 +193,43 @@ def test_a_surface_narrower_than_the_lens_ends_in_a_flat_ring():
     assert volume_mm3(solid) == pytest.approx(flat_part + hemisphere_part, rel=1e-7)
 
 
+@pytest.mark.parametrize("flipped", [False, True])
+@pytest.mark.parametrize("part_number", ["AL2550G-A", "ACL2520U-A", "67248"])
+def test_an_aspheric_lens_has_the_volume_its_sag_says(empty_model, tmp_path, part_number, flipped):
+    empty_model.add_lens(part_number)
+    if flipped:
+        empty_model.flip_lens(0)
+    lens = empty_model.state.elements[0]
+    (element,) = glass_elements(lens.surfaces_in_use())
+
+    export = empty_model.save_step(tmp_path / "asphere.step")
+
+    # The volume between the two surfaces, summed over thin rings.
+    edges = np.linspace(0.0, lens.semi_aperture, 200_001)
+    heights = 0.5 * (edges[:-1] + edges[1:])
+    thickness = (
+        element.back_z
+        + surface_sag(element.back, heights)
+        - element.front_z
+        - surface_sag(element.front, heights)
+    )
+    expected = np.sum(thickness * math.pi * np.diff(edges**2))
+    assert volume_mm3(read_back(export.file_path)) == pytest.approx(expected, rel=1e-6)
+
+
+@pytest.mark.parametrize("conic", [-2.0, -1.0, 0.8])
+def test_a_conic_surface_makes_a_solid(conic):
+    solid = step_kernel.glass_solid(surface(10.0, conic=conic), 0.0, surface(math.inf), 8.0, 6.0)
+    heights = np.linspace(0.0, 6.0, 200_001)
+    middle = 0.5 * (heights[:-1] + heights[1:])
+    sag = surface_sag(surface(10.0, conic=conic), middle)
+    expected = np.sum((8.0 - sag) * math.pi * np.diff(heights**2))
+    assert volume_mm3(solid) == pytest.approx(expected, rel=1e-6)
+
+
 def test_surfaces_that_cross_before_the_edge_are_refused():
     with pytest.raises(step_kernel.SolidError, match="cross"):
-        step_kernel.glass_solid(20.0, 0.0, -20.0, 1.0, 10.0)
+        step_kernel.glass_solid(surface(20.0), 0.0, surface(-20.0), 1.0, 10.0)
 
 
 def test_the_cad_library_is_not_loaded_until_a_file_is_written():

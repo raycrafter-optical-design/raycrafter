@@ -6,6 +6,7 @@ import numpy as np
 import pytest
 
 from raycrafter.api import Bench
+from raycrafter.control.tools import DesignTools
 from raycrafter.core import examples
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.wavefront import (
@@ -13,7 +14,6 @@ from raycrafter.core.wavefront import (
     pupil_grid,
     trace_wavefronts,
 )
-from raycrafter.mcp_server.tools import DesignTools
 from raycrafter.report import build_report_html
 
 WAVELENGTH_NM = 587.6

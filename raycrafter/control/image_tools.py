@@ -1,6 +1,6 @@
 """The agent tool for image simulation: a picture as the design images it.
 
-``DesignTools`` (``raycrafter.mcp_server.tools``) inherits it. It is kept apart from that
+``DesignTools`` (``raycrafter.control.tools``) inherits it. It is kept apart from that
 module to keep it a manageable size.
 """
 

@@ -4,7 +4,8 @@ In a scanning system the beam should stay put on the objective's back aperture a
 angle. One lens or aperture, or none (the default), is marked as that place
 (``is_back_aperture``). The mark blocks and bends no light: it only says which plane
 ``field_sweep.compute_back_aperture`` looks at. It can be the objective itself, or an
-aperture (even an open one, which blocks nothing) put where the back aperture is.
+aperture (even an open one, which blocks nothing) put where the back aperture is. An open
+one marks a position only: it has no size (``has_no_size``), and is drawn as a plane (#138).
 
 It has no Qt code.
 """
@@ -25,6 +26,11 @@ def clear_radius_mm(element: AnyElement) -> float | None:
     if isinstance(element, PlacedAperture):
         return None if element.diameter_mm is None else 0.5 * element.diameter_mm
     return element.semi_aperture
+
+
+def has_no_size(element: AnyElement) -> bool:
+    """Whether this is a back aperture that only marks a plane: an open aperture."""
+    return element.is_back_aperture and clear_radius_mm(element) is None
 
 
 def set_back_aperture(state: OpticalState, element_index: int | None) -> None:

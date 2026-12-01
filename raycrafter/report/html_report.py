@@ -34,6 +34,7 @@ from raycrafter.core.fields import chief_ray_angle_deg
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.plot_geometry import (
     back_aperture_text,
+    beam_profile_text,
     collimation_text,
     colour_spot_text,
     detector_fraction_text,
@@ -47,8 +48,10 @@ from raycrafter.core.plot_geometry import (
     focal_shift_text,
     image_point_text,
     magnification_text,
+    power_text,
     psf_text,
     rms_radius_text,
+    scan_mirror_text,
     stop_warnings,
     unaimable_sweep_text,
     vignetting_notes,
@@ -356,6 +359,10 @@ def build_report_html(model: OpticalModel) -> str:
         filled = "filled by the fields" if state.fields_fill_stop else "not filled"
         name = html.escape(state.elements[stop].name)
         chips.append(chip_html("Aperture stop", f"{name}, {filled}"))
+    if state.scan_mirror.enabled:
+        chips.append(chip_html("Scan mirror", html.escape(scan_mirror_text(state))))
+    if beam_profile_text(state):
+        chips.append(chip_html("Beam profile", html.escape(beam_profile_text(state))))
     if collimation.is_collimated:
         chips.append(chip_html("Output", html.escape(collimation_text(collimation))))
     # With every field on the axis the range swept is only a default, so no tile then.
@@ -522,8 +529,8 @@ def build_report_html(model: OpticalModel) -> str:
         )
     )
 
+    back_aperture = model.compute_back_aperture()
     if back_aperture_index(state) is not None:
-        back_aperture = model.compute_back_aperture()
         inside = " &middot; ".join(
             f'<span style="color:{colours[index]}">{field_name(index)}: '
             f"{html.escape(detector_fraction_text(footprint.fraction_inside))} inside</span>"
@@ -549,6 +556,17 @@ def build_report_html(model: OpticalModel) -> str:
                 "span-3",
             ),
         ]
+    # The power off a scan mirror needs no back aperture to be marked.
+    if back_aperture_index(state) is not None or back_aperture.mirror_share.size:
+        cards.append(
+            card_html(
+                "pupil_power",
+                "Power against scan angle",
+                html.escape(power_text(back_aperture)),
+                figures.figure_to_inline_svg(figures.draw_pupil_power(back_aperture)),
+                "span-6",
+            )
+        )
 
     # Only a design with a field off the axis has a grid to distort.
     if distortion.has_grid:

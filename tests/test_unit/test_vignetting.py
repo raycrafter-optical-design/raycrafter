@@ -4,11 +4,11 @@ import numpy as np
 import pytest
 
 from raycrafter.api import Bench
+from raycrafter.control.tools import DesignTools
 from raycrafter.core import examples
 from raycrafter.core.detector import pupil_points
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.vignetting import compute_vignetting, covered_area
-from raycrafter.mcp_server.tools import DesignTools
 from raycrafter.report import build_report_html
 
 

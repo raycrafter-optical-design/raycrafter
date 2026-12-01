@@ -11,12 +11,12 @@ import numpy as np
 import pytest
 
 from raycrafter import Bench
+from raycrafter.control.tools import DesignTools
 from raycrafter.core import focal_rays
 from raycrafter.core.focal_rays import FAN_RAYS, compute_focal_rays, focus_groups
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.plot_geometry import focus_entry_labels, ray_line_segments
 from raycrafter.core.state import BeamField
-from raycrafter.mcp_server.tools import DesignTools
 
 N_BK7_ABBE_NUMBER = 64.17
 

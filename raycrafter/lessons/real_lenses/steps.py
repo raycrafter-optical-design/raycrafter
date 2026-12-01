@@ -194,7 +194,7 @@ STEPS = [
         plots=("focal_rays", "ray_fan", "field_curvature"),
         checks=(
             *spot_checks("2.4 µm", "38.7 µm", "157.7 µm"),
-            Check(colour_shift_mm, "0.12 mm"),
+            Check(colour_shift_mm, "0.11 mm"),
             *off_axis_checks("2.51 mm", "1.16 mm", "53.5 µm"),
             Check(edge_ray_um(-1), "270 µm"),
             Check(edge_ray_um(0), "271 µm"),

@@ -10,7 +10,11 @@ in the evaluation repository's
 ("evaluation issue N" below). This file lists only what RayCrafter's code works around: where,
 and when to remove it.
 
-Pinned version: **0.6.3** (`pyproject.toml`). Last checked for a newer release: 2026-11-30
+Each entry names its tracking issue in the evaluation repository (label `Upstream`), which
+says what is patched and why, and what to do upstream. The follow-up checklist is
+[evaluation#25](https://github.com/raycrafter-optical-design/evaluation/issues/25).
+
+Pinned version: **0.6.3** (`pyproject.toml`). Last checked for a newer release: 2026-12-01
 (0.6.3 is still the latest).
 
 How this file is used: see "Optiland" under Workflow in `CLAUDE.md`. Add an entry when a
@@ -21,6 +25,7 @@ entry to "Retired".
 ## Active workarounds
 
 ### Zemax reader ignores SQAP, COMM and non-stop DIAM
+- **Tracked in:** [evaluation#11](https://github.com/raycrafter-optical-design/evaluation/issues/11).
 - **Where:** `raycrafter/core/zmx_import.py`, section "what Optiland does not read"
   (`SurfaceExtras`, `_read_surface_extras`, and their callers).
 - **Problem (0.6.3):** the reader drops rectangular apertures (`SQAP`), surface comments
@@ -35,12 +40,13 @@ entry to "Retired".
     [#1017](https://github.com/optiland/optiland/pull/1017).
   - Also on `main`: `OBSC` ([#953](https://github.com/optiland/optiland/pull/953)) and `SPID`
     ([#1015](https://github.com/optiland/optiland/pull/1015)).
-  - `COMM`: nothing found upstream (searched 2026-11-24). Probably stays a workaround; file an
-    issue only if we still need it after the next release.
+  - `COMM`: our issue [#1249](https://github.com/optiland/optiland/issues/1249), open; still
+    dropped on `main` (checked 2026-12-01).
 - **Remove when:** a release contains #954 and #929/#1017. Check that Optiland's imported
   apertures match `SurfaceExtras` before deleting the parser.
 
 ### Ideal-lens OPD error off axis
+- **Tracked in:** [evaluation#12](https://github.com/raycrafter-optical-design/evaluation/issues/12).
 - **Where:** `raycrafter/core/ideal_lens_path.py` (the whole module), used once, in
   `core/wavefront.py`, `trace_wavefronts`. It corrects the traced rays' optical paths; it does
   not change Optiland.
@@ -49,12 +55,14 @@ entry to "Retired".
 - **Still wrong:** what Optiland computes itself: the MTF (`compute_mtf`, `FFTMTF`) of a design
   with ideal lenses, off axis or with a finite object away from the focal planes.
 - **Upstream status:** open, issue
-  [#1248](https://github.com/optiland/optiland/issues/1248). Comments drafted for Rob to post.
+  [#1248](https://github.com/optiland/optiland/issues/1248), taken by the maintainer; our
+  proposed fix posted there 2026-11-29.
 - **Remove when:** a release fixes it: `test_optiland_still_needs_the_workaround`
   (`tests/test_unit/test_ideal_lens_path.py`) then fails.
 
 
 ### Looking a glass up by name is slow
+- **Tracked in:** [evaluation#13](https://github.com/raycrafter-optical-design/evaluation/issues/13).
 - **Where:** `raycrafter/core/optic_builder.py`, `glass` (and `_load_glass`).
 - **Problem (0.6.3):** `Material(name)` searches the glass database and reads the glass's YAML
   file every time, about 4 ms for each glass surface. We load each glass once and pass the
@@ -62,12 +70,14 @@ entry to "Retired".
   wavelengths, and there is no public way to empty it, so we clear the private `_n_cache` and
   `_k_cache`.
 - **Upstream status:** open, issue
-  [#1250](https://github.com/optiland/optiland/issues/1250).
+  [#1250](https://github.com/optiland/optiland/issues/1250); PR
+  [#1256](https://github.com/optiland/optiland/pull/1256) by another user, open (2026-12-01).
 - **Remove when:** a release caches the lookup itself, so that giving a name costs no more
   than giving the object.
 
 
 ### No public way to ask what data a glass has
+- **Tracked in:** [evaluation#14](https://github.com/raycrafter-optical-design/evaluation/issues/14).
 - **Where:** `raycrafter/core/glass_path.py`, `absorption_range_nm`, `dispersion_range_nm` and
   `has_dispersion_formula`;
   `raycrafter/core/optic_builder.py`, `_load_glass`, which marks the warning below as already
@@ -78,6 +88,113 @@ entry to "Retired".
   `_k_wavelength`, `_formula_wavelength_range` and `_n_formula`.
 - **Upstream status:** not filed yet (searched 2026-11-29); drafted for Rob to file.
 - **Remove when:** a release offers these publicly.
+
+
+### FFT MTF with a pupil that is partly blocked or cannot be traced
+- **Tracked in:** [evaluation#15](https://github.com/raycrafter-optical-design/evaluation/issues/15).
+- **Where:** `raycrafter/core/analysis.py`, section "Optiland's FFT MTF" (`_fft_mtf`,
+  `UNTRACEABLE_RAY_ERRORS`, `_optic_for_mtf`).
+- **Problem (0.6.3):** with the rays through the pupil's edge all blocked, `FFTMTF` gives the
+  cutoff frequency of the whole pupil, so we shrink the pupil of a beam to what gets through.
+  Where rays cannot be traced it raises `ValueError`, which we catch by its message:
+  evaluation issue 12.
+- **Still wrong:** an object point whose cone a lens rim or aperture cuts: its cone is not
+  narrowed, so the cutoff is too high (#142).
+- **Upstream status:** open, issue
+  [#1258](https://github.com/optiland/optiland/issues/1258).
+- **Remove when:** a release takes the cutoff from the light that gets through:
+  `test_optiland_still_needs_the_pupil_shrunk` (`tests/test_unit/test_mtf.py`) then fails.
+  Check the error messages again at every upgrade.
+
+
+### SF5, SF10 and SF11 load the data of their N- successors
+- **Tracked in:** [evaluation#16](https://github.com/raycrafter-optical-design/evaluation/issues/16).
+- **Where:** `raycrafter/core/optic_builder.py`, `_load_glass` (`OLD_SCHOTT_GLASSES`).
+- **Problem (0.6.3):** `Material("SF5")` loads Schott's N-SF5, a different glass; SF10 and
+  SF11 likewise: evaluation issue 17. We name the catalogue that holds the old glasses' data.
+  Glasses Optiland loads from a ZMX file itself are not affected by this workaround; RayCrafter
+  takes only their names from such a file.
+- **Upstream status:** open, issue
+  [#1261](https://github.com/optiland/optiland/issues/1261), fix in PR
+  [#1262](https://github.com/optiland/optiland/pull/1262) (filed 2026-12-01). On
+  `main` the reader raises on a file that names SF5 without giving its index, as Thorlabs'
+  do, so the lens catalogue would fail to load: **do not upgrade to a release with that
+  fault.**
+- **Remove when:** a release loads the right data by name:
+  `test_optiland_still_needs_the_old_glass_workaround` (`tests/test_unit/test_glass_names.py`)
+  then fails.
+
+
+### Zemax reader halves a floating stop
+- **Tracked in:** [evaluation#17](https://github.com/raycrafter-optical-design/evaluation/issues/17).
+- **Where:** `raycrafter/core/zmx_import.py`, `_read_optic`.
+- **Problem (0.6.3):** with the aperture set by the stop's size (`FLOA`), the reader takes the
+  stop's `DIAM`, a semi-diameter, as its diameter: evaluation issue 16. The writer has the
+  matching mistake, which `c.zmx_export.fix_semi_diameters` corrects.
+- **Upstream status:** reader and writer are fixed on Optiland `main`, **not yet released**
+  (checked 2026-12-01).
+- **Remove when:** a release contains the fix. Delete the doubling at the same upgrade, or the
+  stop comes out twice as wide (`test_zmx_export.py` then fails).
+
+
+### Zemax writer: semi-diameters, glass catalogues, ideal-lens OPD mode
+- **Tracked in:** [evaluation#18](https://github.com/raycrafter-optical-design/evaluation/issues/18), [evaluation#19](https://github.com/raycrafter-optical-design/evaluation/issues/19).
+- **Where:** `raycrafter/core/zmx_export.py`, which corrects the text `save_zemax_file` wrote.
+- **Problem (0.6.3):** each of these has its own function there.
+  - `fix_semi_diameters`: no `DIAM` for a surface with a physical aperture, and a bare
+    `DIAM <value>` otherwise, which Zemax reads as automatic (evaluation issue 14, confirmed
+    in Zemax). On a stop the fields fill, that value is the diameter, not the radius.
+  - `set_glass_catalogues`: `GCAT` only for glasses made with an explicit reference.
+  - `set_paraxial_opd_mode`: no `PARM 2` on a `PARAXIAL` surface.
+- **Upstream status:** on Optiland `main`, **not yet released** (checked 2026-12-01): the stop's
+  `DIAM` is a radius, and catalogue glasses are named in `GCAT`. The missing `DIAM` flag is
+  unchanged there and not filed (drafted for Rob). `PARM 2`: not filed.
+- **Remove when:** per function, a release writes the same. For the catalogues, check that old
+  names (BK7, SF2) still get theirs.
+
+
+### A ray that cannot be placed on an even asphere counts as transmitted
+- **Tracked in:** [evaluation#8](https://github.com/raycrafter-optical-design/evaluation/issues/8).
+- **Where:** `raycrafter/core/optic_builder.py`, section "Optiland's even asphere"
+  (`_CheckedEvenAsphere`), put on every surface with aspheric terms.
+- **Problem (0.6.3):** the Newton-Raphson solve keeps its last guess for a ray that does not
+  converge. The ray refracts there, off the surface by up to hundreds of mm, and keeps its
+  intensity. Seen for tilted rays on Thorlabs aspheres; none for rays parallel to the axis.
+- **Upstream status:** fixed on Optiland `main`, **not yet released** (checked 2026-12-01): PR
+  [#1192](https://github.com/optiland/optiland/pull/1192), which also stops a missed ray
+  holding the others in the loop (here 100 iterations, up to about 50 ms a redraw).
+- **Remove when:** a release contains #1192:
+  `test_optiland_still_needs_the_asphere_intersection_workaround`
+  (`tests/test_unit/test_aspheres.py`) then fails.
+
+
+### Zemax writer leaves out small aspheric coefficients
+- **Tracked in:** [evaluation#9](https://github.com/raycrafter-optical-design/evaluation/issues/9).
+- **Where:** `raycrafter/core/zmx_export.py`, `write_aspheric_coefficients`.
+- **Problem (0.6.3):** the writer omits a `PARM` of 1e-16 or less in size. High-order
+  coefficients are often smaller: on Thorlabs AL7560 those left out add 0.3 mm of sag at the
+  rim.
+- **Upstream status:** unchanged on `main` (checked 2026-12-01). Not filed (searched
+  2026-12-01); drafted for Rob.
+- **Remove when:** a release writes every non-zero `PARM`:
+  `test_optiland_still_needs_the_coefficient_workaround` (`tests/test_unit/test_aspheres.py`)
+  then fails.
+
+
+## Waiting for a release
+
+Gaps RayCrafter does not work around, but refuses.
+
+### Paraxial trace ignores an asphere's r^2 term
+- **Tracked in:** [evaluation#10](https://github.com/raycrafter-optical-design/evaluation/issues/10).
+- **Where:** `raycrafter/core/prescription.py`, `unsupported_asphere_reason`, which refuses a
+  surface with a non-zero r^2 coefficient (no catalogue lens has one).
+- **Problem (0.6.3):** the paraxial trace uses only the base radius, so focal lengths and
+  principal planes would ignore the term.
+- **Upstream status:** fixed on `main`, **not yet released**: PR
+  [#1131](https://github.com/optiland/optiland/pull/1131).
+- **Allow when:** a release contains #1131. RayCrafter's own uses of 1 / radius as the vertex
+  curvature then need the term too.
 
 
 ## Retired

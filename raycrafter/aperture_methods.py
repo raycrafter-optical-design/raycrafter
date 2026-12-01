@@ -18,6 +18,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from raycrafter.core.state import plain_reference
+
 if TYPE_CHECKING:
     from raycrafter.api import ElementInfo
 
@@ -35,6 +37,8 @@ class ApertureMethods:
 
         @property
         def elements(self) -> list[ElementInfo]: ...
+
+        def element(self, element: int | str) -> ElementInfo: ...
 
     def add_aperture(
         self, front_z_mm: float | None = None, diameter_mm: float | None = None
@@ -64,7 +68,7 @@ class ApertureMethods:
         result = self._call("add_aperture", **arguments)
         return self.elements[result["new_element_index"]]
 
-    def set_aperture(self, element_index: int, diameter_mm: float | None = None) -> ElementInfo:
+    def set_aperture(self, element: int | str, diameter_mm: float | None = None) -> ElementInfo:
         """Set an aperture's diameter (0 is closed), or open it (None), and return it.
 
         Raises
@@ -80,5 +84,5 @@ class ApertureMethods:
         True
         """
         diameter = None if diameter_mm is None else float(diameter_mm)
-        self._call("set_aperture", element_index=int(element_index), diameter_mm=diameter)
-        return self.elements[int(element_index)]
+        self._call("set_aperture", element=plain_reference(element), diameter_mm=diameter)
+        return self.element(element)

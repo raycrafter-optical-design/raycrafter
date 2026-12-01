@@ -20,6 +20,7 @@ from typing import TYPE_CHECKING
 from PyQt6.QtWidgets import QMenu, QMessageBox
 
 from raycrafter.core.state import PlacedLens
+from raycrafter.lenscatalog.catalog import CatalogEntry
 
 if TYPE_CHECKING:
     from raycrafter.gui.main_window import MainWindow
@@ -78,8 +79,8 @@ class LensReplacer:
             focal_length_mm = None  # a lens with no power: there is no focal length to match
         self.window.tools.start_replacement(lens, focal_length_mm, self.replace_with_part)
 
-    def replace_with_part(self, lens: PlacedLens, part_number: str) -> None:
-        """Put the catalogue lens ``part_number`` in place of ``lens``, if it is still there.
+    def replace_with_part(self, lens: PlacedLens, entry: CatalogEntry) -> None:
+        """Put the catalogue lens ``entry`` in place of ``lens``, if it is still there.
 
         If the lens is one of a Plossl pair, the user is first asked what to do about the pair.
         """
@@ -93,20 +94,19 @@ class LensReplacer:
             )
             return
 
+        part_number, vendor = entry.part_number, entry.vendor
         choice = None
         if model.in_plossl_pair(element_index):
-            choice = self.ask_about_plossl_pair(
-                can_replace_both=not model.catalog[part_number].is_negative
-            )
+            choice = self.ask_about_plossl_pair(can_replace_both=not entry.is_negative)
             if choice is None:
                 return
         if choice == REPLACE_BOTH:
             self.apply(
-                lambda: model.replace_plossl_pair(element_index, part_number),
+                lambda: model.replace_plossl_pair(element_index, part_number, vendor),
                 f"Replaced the Plossl pair with two {part_number}",
             )
             return
-        new_lens = model.make_lens(part_number)
+        new_lens = model.make_lens(part_number, vendor=vendor)
         self.apply(
             lambda: model.replace_lens(
                 element_index, new_lens, split_plossl_pair=choice == SPLIT_PAIR

@@ -27,11 +27,15 @@ report_3d, window, apertures, detector, drop_downs, stop, key_planes, sweeps, fo
 - `side_view`: SV: draws elements, rays, SP, IP (`update_view`, `fit_to_design`); drags
   (`on_element_dragged`); ghost placement (`start_placement`, `move_ghost`); clicks and hover
   (`on_scene_clicked`, `on_hover`); `is_dragging`. Edits OM directly while dragging, then emits
-  `changed`. HOT.
+  `changed`. HOT. Option (Alt) held over a lens swaps its name tag for the supplier, diameter
+  and focal length (`option_key_held`, `plot_geometry.lens_label_text`); `MW.keyPressEvent`
+  redraws the tag on Option press and release.
 - `lens_shapes`: shapes of lenses and apertures (`shape_for`), drag handle and the
   selected element's glow (`ElementGraphics`); `Placement` ghost.
 - `tag_labels`: the SV's rounded tags: element name tag, and plane captions (source, object,
   image) that stop at the plot edge (`PlaneLabel`).
+- `mirror_graphics`: the scan mirror's cross-section on SV (`MirrorGraphics`; geometry from
+  `c.plot_geometry.scan_mirror_outlines`).
 - `detector_graphics`: the detector on the SV (`SideDetector`: bar, hover, select,
   `start_placement`).
 - `detector_panel`: the Detector tab: light over the active area, fraction per fld.
@@ -83,8 +87,15 @@ report_3d, window, apertures, detector, drop_downs, stop, key_planes, sweeps, fo
   `settings_changed` asks for a recompute: centroid box, and for beams the f-tan/f-theta box).
 - `field_editor`: "Light" switch, value sliders (`VALUE_CONTROLS`), fld list, colour and ray
   settings; emits `fields_changed` and `drag_finished`; `is_dragging` (part of
-  `MW.is_dragging`).
-- `lens_browser`: catalogue search tree + filters (`LensFilterControls` live in the context bar).
+  `MW.is_dragging`). Scan mirror (#79): `show_mirror` swaps the width and angle rows for the
+  mirror's (`MIRROR_CONTROLS`, `MIRROR_BOXES`), whose room is kept so nothing moves. The beam
+  profile's drop-down is beside "Light" (`show_profile`, #133).
+- `lens_browser`: catalogue search tree + filters (`LensFilterControls` live in the context bar:
+  signs, |f|, diameter, vendor, the vendor's coatings). Emits `CatalogEntry` objects. A diameter
+  group's rows are built when it is first opened (`_fill_group`; `shown_entries` is the list,
+  `_lens_items` only the rows built). Make every group row before any lens row: with thousands of
+  rows `setFirstColumnSpanned` costs ~10 ms a call. A slider's free end never limits the other's
+  span (`ChosenRange.chosen_limits_mm`).
 - `tool_palette` (`Tool`, `TOOL_DETAILS`) `tool_actions` (`ToolActions.choose_tool`,
   `on_element_selected`) `tool_icons` `context_bar` (`ContextBar`): tools, what they do, their
   icons; settings of a selected paraxial lens or aperture (`aperture_slider`).
@@ -93,7 +104,7 @@ report_3d, window, apertures, detector, drop_downs, stop, key_planes, sweeps, fo
   `~/.raycrafter`; GUI tests redirect it in their `conftest.py`). `lens_replacement`: replace actions. `gap_optimiser`: collimate/focus
   dialogs. `report_actions`: live report. `view_3d`: 3D window (draws `c.scene`).
 - `bench_viewer`: read-only list of lenses/flds with API indices.
-- `agent_link`: window end of the agent link (server is `m.link`); runs agent and connected
+- `agent_link`: window end of the agent link (server is `ct.link`); runs agent and connected
   Bench calls on the window's OM, on the Qt thread (scripting.md).
 - Widgets: `range_slider` `scaled_slider` (`ScaledSlider`, `CentredSlider`) `aperture_slider`
   `hue_strip` `axis_glyph` `undo_keys`.

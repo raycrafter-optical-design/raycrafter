@@ -9,6 +9,7 @@ from PyQt6.QtCore import QPointF
 
 from raycrafter import palette
 from raycrafter.core.back_aperture import back_aperture_index
+from raycrafter.core.plot_geometry import back_aperture_tag_text
 from raycrafter.core.stop import stop_index
 from raycrafter.gui.tag_labels import TAG_TRIM_PX, TagLabel
 
@@ -50,6 +51,10 @@ class RoleMarkers:
         raise_px = 0.0
         if above_stop:
             raise_px = self.stop_tag.boundingRect().height() - 2 * TAG_TRIM_PX + TAG_GAP_PX
+        if back_aperture is not None:
+            text = back_aperture_tag_text(state.elements[back_aperture])
+            if text != self.back_aperture_tag.toPlainText():
+                self.back_aperture_tag.setText(text)
         self._place(self.back_aperture_tag, back_aperture, raise_px)
 
     def _place(self, tag: TagLabel, index: int | None, raise_px: float) -> None:

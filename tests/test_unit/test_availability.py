@@ -6,9 +6,9 @@ import numpy as np
 import pytest
 
 from raycrafter.api import Bench
+from raycrafter.control.tools import DesignTools
 from raycrafter.core import availability
 from raycrafter.core.model import OpticalModel
-from raycrafter.mcp_server.tools import DesignTools
 from raycrafter.report import build_report_html, figures
 
 

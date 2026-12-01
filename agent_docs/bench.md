@@ -13,8 +13,8 @@ Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane
 ## Map
 - `c.state`: data only. Elements: `PlacedLens` (prescription, z, flip, size) and
   `PlacedAperture` (z, `diameter_mm`, None = open), both with `locked_to_next`, `assembly_id`.
-  `BeamField`/`ObjectPoint` (flds), `ImportedSource`, OS (`elements`; `lenses` = lenses only;
-  flds, `source_z`, `image_z`, locks, asm names, `detector`, `imported_from`).
+  `BeamField`/`ObjectPoint` (flds), `ImportedSource`, `ScanMirror` (optics.md), OS
+  (`elements`; `lenses` = lenses only; flds, `source_z`, `image_z`, locks, asm names, `detector`, `imported_from`).
   `state_to_dict`/`state_from_dict` = JSON form for other processes (report worker, agent
   link). HOT.
 - `c.model`: OM = OS + catalogue + user-parts folder + undo + saved marker + files. Edits are
@@ -64,7 +64,7 @@ Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane
 
 ## Who calls the bench
 - GUI: MW and its helpers call OM directly, then `MW.request_update()`.
-- Scripts and MCP: `raycrafter.api.Bench` -> `m.tools.DesignTools` -> OM. Connected Bench / MCP
+- Scripts and MCP: `raycrafter.api.Bench` -> `ct.tools.DesignTools` -> OM. Connected Bench / MCP
   -> agent link -> the window's OM on the Qt thread. So GUI and scripts share the rules.
 
 ## How to add a bench edit
@@ -78,6 +78,12 @@ Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane
    `state_from_dict`, window, scripts, report). Undo needs nothing (snapshots).
 
 ## Rules and pitfalls
+- Every element has an `element_id` (`c.state.new_element_id`): not compared, not saved in
+  files, kept by moves, flips, undo and the link. Core functions take indices;
+  `OS.element_index` turns an index or id into one at the edge (agent tools, `Bench`). A new
+  edit that copies an element decides which copy keeps the id: a replacement takes the old
+  one's (`c.replacement`), added copies get new ones (`c.plossl`, `UserPart.elements_at`;
+  `c.placement` renews any id already taken).
 - `OS.elements` mixes lenses and apertures: index code works on elements; code that needs optics
   of a lens uses `OS.lenses` or `isinstance(e, PlacedLens)`.
 - "First lens" and "first element" differ. Source gap, object-point aiming and object distance
@@ -88,7 +94,8 @@ Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane
 - The detector is not an element: it lives on the IP, blocks nothing and is not in OL or ZMX.
 - The back aperture is a mark like the stop: replacing the lens passes it on, a Plossl keeps it
   on its first lens, it changes no optics (left out of `modified_since_import`), not in ZMX. It
-  may be an open aperture (a plane with no light blocked).
+  may be an open aperture (a plane with no light blocked): it then has no size
+  (`c.back_aperture.has_no_size`) and every view draws it as a plane of fixed height.
 - A stop aperture is never open. Replacing the stop lens passes the role on. With no stop (cleared
   or deleted) `OS.fields_fill_stop` is off too.
 - An open aperture has no OL surface (`surface_count` 0), so it cannot change a result.
@@ -258,3 +265,17 @@ W: flipped, the on-axis spot is 4-8 times smaller but the tilted one 20-50% larg
 D: focal point in front of (or within 1 mm of) the axis start: the whole design shifts along. At
 or beyond the IP: the IP moves behind it, unless its gap is locked. Rob agreed.
 W: refusing left a warning with no way to act on it. Moving the IP may lose focus: accepted.
+
+### 261130 An open back aperture is drawn as a plane with no size (#138)
+D: dashed line of fixed height tagged "no size set", not a diaphragm following the beam; the
+element menu's "Set pupil diameter…" gives it one. Rules and results unchanged. Rob's choice.
+W: a pupil that opens with the beam is confusing. Rejected: requiring a size when marking it (it
+would block light, and a size copied from the beam is arbitrary).
+
+### 261201 Elements have ids that are not saved (#32)
+D: a random string per element, accepted by `Bench` and agent tools wherever an index is. Not
+written to project or ZMX files; a replacement takes over the old lens's id. Parameters named
+`element_index` became `element` there, no aliases. Rob agreed.
+W: an index changes as elements move, also by hand between two calls of a connected script.
+Scripts need to hold a lens only while they run; saving ids needs a new file format. Random,
+not counted: a stale id never matches an element of a later session.

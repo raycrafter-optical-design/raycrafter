@@ -1,6 +1,6 @@
 """The agent tools for the detector, the sensor on the image plane.
 
-``DesignTools`` (``raycrafter.mcp_server.tools``) inherits these. They are kept apart from
+``DesignTools`` (``raycrafter.control.tools``) inherits these. They are kept apart from
 that module to keep it a manageable size.
 """
 

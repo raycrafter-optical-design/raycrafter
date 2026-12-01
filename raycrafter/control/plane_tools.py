@@ -1,6 +1,6 @@
 """The agent tools for key planes (focal points and foci) and putting elements on them.
 
-``DesignTools`` (``raycrafter.mcp_server.tools``) inherits these. They are kept apart from
+``DesignTools`` (``raycrafter.control.tools``) inherits these. They are kept apart from
 that module to keep it a manageable size.
 """
 
@@ -21,7 +21,7 @@ class PlaneTools:
 
         def get_design(self) -> dict: ...
 
-        def _check_element_index(self, element_index: int) -> None: ...
+        def _element_index(self, element: int | str) -> int: ...
 
     def get_key_planes(self) -> dict:
         """The focal points of every lens and assembly, and where the light comes to a focus.
@@ -62,14 +62,14 @@ class PlaneTools:
             ],
         }
 
-    def move_element_to(self, element_index: int, front_z_mm: float) -> dict:
+    def move_element_to(self, element: int | str, front_z_mm: float) -> dict:
         """Put an element's front vertex exactly at ``front_z_mm``, or refuse.
 
         Unlike ``move_element``, which goes as near as it can, this fails (changing nothing)
         if the element cannot get exactly there. Elements joined to it by locked gaps come
         too. The result includes ``moved_element_index``.
         """
-        self._check_element_index(element_index)
+        element_index = self._element_index(element)
         new_order = self.model.move_to(element_index, float(front_z_mm))
         moved = element_index if new_order is None else new_order.index(element_index)
         return {**self.get_design(), "moved_element_index": moved}

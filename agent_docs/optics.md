@@ -1,20 +1,26 @@
 # optics: building the OL system, launching and tracing rays, fields
 
 ## Scope
-`c.optic_builder` `c.ray_launch` `c.aiming` `c.fields` `c.field_colours` `c.prescription`.
+`c.optic_builder` `c.ray_launch` `c.aiming` `c.scan_mirror` `c.beam_profile` `c.fields`
+`c.field_colours` `c.prescription`.
 Tests: unit `test_physics` (ACT508-200-A BFL etc.; must always pass) `test_fast_trace`
-`test_stop` `test_fields` `test_field_colours` `test_finite_object` `test_paraxial_lens` `test_prescription`.
+`test_stop` `test_fields` `test_field_colours` `test_finite_object` `test_paraxial_lens`
+`test_prescription` `test_aspheres` `test_scan_mirror` `test_beam_profile`.
 
 ## Map
-- `c.prescription`: `LensSurface`; surfaces of one catalogue lens; `surface_sag`,
-  `glass_elements` (also used by the 3D scene and STEP export), `flipped_prescription`, `lens_thickness`, `prescription_from_zmx_text`. No OL objects.
+- `c.prescription`: `LensSurface` (sphere, conic or even asphere; sag formula in the module
+  docstring), `lens_surface_from_geometry`, `unsupported_asphere_reason`; surfaces of one
+  catalogue lens; `surface_sag`,
+  `glass_elements` (also used by the 3D scene and STEP export), `flipped_prescription`, `lens_thickness`, `prescription_from_zmx_text`,
+  `without_trailing_dummies` (a flat surface in air behind the last glass is no part of a lens;
+  also applied on loading, `c.project_file`, #147). No OL objects.
 - `c.optic_builder`: OS -> OL `Optic` (`build_optic`), rebuilt on every update; `glass` (cached,
   shared by every build); clear apertures on every lens surface; a set iris is a flat surface,
   an open one has none; the OL stop is the first lens surface, or the element the flds fill
   (`filled_stop`); `is_afocal` (a focal length of 1000 km or more is
   infinite, #57; use it, not `isfinite`); `build_optic_for_beam` /
-  `build_optic_for_object` (OL's own object + entrance pupil, for MTF and ZMX export);
-  `save_zmx`.
+  `build_optic_for_object` (OL's own object + entrance pupil, for MTF and ZMX export,
+  `c.zmx_export`).
 - `c.ray_launch`: each fld's rays made in numpy (`launch_beam`, `launch_from_point`,
   `pupil_points`), joined and traced in one call (`trace_rays`, via `optic.surfaces.trace`);
   `beam_at_first_lens` carries a beam from SP to the first lens (MTF, ZMX export).
@@ -23,6 +29,16 @@ Tests: unit `test_physics` (ACT508-200-A BFL etc.; must always pass) `test_fast_
   each redraw from the last solution.
   `TiltedBeam` is a beam tilted in x too, made by analyses only, never put in OS.
 - `c.aiming`: `aim`, the vectorised Newton/Broyden solver for real ray aiming (no optics).
+- `c.scan_mirror`: the overfilled mirror on SP (#79): `set_scan_mirror` (rules: the scan it
+  takes from the flds and the flds it then makes), what may be edited meanwhile
+  (`check_may_set`, `check_may_add_or_remove`, `fields_sharing`), `fields_match_mirror` (files),
+  and the geometry: `mirror_rays` (rays spread over the turned elliptical face),
+  `side_outline`, `laser_coordinates` (where on the laser a ray came from). Geometry in its
+  docstring. Setting: `ScanMirror` on `OS.scan_mirror`.
+- `c.beam_profile`: uniform or Gaussian beams (#133; `OS.beam_profile`): `ray_weights` (the
+  brightness of each ray, from its pupil coordinates), `weighted_mean`, `share`,
+  `mirror_power_shares`, `set_beam_profile`, `gaussian_diffraction_limit`. Definition in its
+  docstring.
 - `c.fields`: the two kinds of fld (`BeamField` = object at infinity, `ObjectPoint` = finite
   object on SP); switching a design between them; `field_height_mm`, `chief_ray_angle_deg`, `swung_to_angle`
   (one fld at another angle, for analyses);
@@ -32,6 +48,27 @@ Tests: unit `test_physics` (ACT508-200-A BFL etc.; must always pass) `test_fast_
   offset or the user's choice. Palette and hue picking: `raycrafter.palette` (gui.md).
 
 ## Rules and pitfalls
+- A surface is more than its radius: use `surface_sag(surface, h)`, `LensSurface.is_flat`
+  (not `isinf(radius)`: a flat base may carry aspheric terms) and `reach_mm`, and compare
+  shapes with conic and coefficients too. 1/radius is still the vertex curvature, as an h^2
+  term is refused.
+- Optiland keeps a ray it failed to place on an even asphere: every `even_asphere` surface is
+  given `c.optic_builder`'s checked geometry (`optiland_fix.md`). A conic without aspheric
+  terms stays a standard surface (exact, faster).
+- Load glasses through `c.optic_builder.glass`, never `Material(name)`: by name alone Optiland
+  gives SF5, SF10 and SF11 the wrong data (`optiland_fix.md`).
+- With the scan mirror on, the flds are its scan (every angle x every wavelength, ordered by
+  angle then wavelength) and `launch_beam` takes only a fld's angle and vergence: the rays fill
+  the mirror's outline. Edit flds only through `c.fields.set_field_value` and the model's
+  add/remove, which keep to this. Ray paths drawn start on the face (`c.analysis`,
+  `_start_on_mirror`). Not applied to aimed flds, `beam_at_first_lens` (MTF, ZMX export) or
+  image simulation (switched off).
+- The profile moves no ray and is not in the rays' intensity (OL's, which absorption changes):
+  anything that averages over rays or counts a share of them must weigh them with
+  `c.beam_profile.ray_weights` (spots carry `SpotResult.weight`; footprints
+  `PlaneFootprint.weight`; `PupilWave.amplitude` is its square root). OL's MTF gets the same
+  profile as an apodisation (`c.analysis._optic_for_mtf`). Never: Airy radius, object
+  points, relative illumination, image simulation.
 - A design's flds are all beams or all object points, never mixed. With object points SP is the
   object plane.
 - Each fld is traced at its own wavelength (nm in RaCr, um to OL).
@@ -117,3 +154,39 @@ aiming afresh. Skipping the aiming during drags is held back unless this proves 
 agreed.
 W: aimed trace, stop behind all lenses (M-series Mac), 12 lenses x 9 flds, dragging a lens:
 96 ms afresh, 47 ms from the last (18 ms unaimed).
+
+### 261130 Overfilled scan mirror: its outline sets the beams (#79)
+D: optional mirror on SP (minor axis, thickness; face sqrt(2) x minor long; axis at half the
+thickness; 45 deg at rest). While on, the flds are its scan (angles to a max, every wavelength)
+and rays fill the face, uniform. No clipping or collision checks: SV draws it at true size. Off
+by default.
+W: Rob's choices: the lab's lasers overfill the mirror a little, so the beam's width along the
+scan changes (+8%/-9% at -/+10 deg). Tried first: a laser narrower than the mirror (little
+changes).
+N: Gaussian brightness across the outline is left to a beam profile issue.
+
+### 261130 Beam profile: uniform or Gaussian cut off at 2 SD (#133)
+D: design setting, uniform by default; the scan mirror switches it to Gaussian. Edge (2 SD = 1/e^2
+radius): beam width, filled stop, or mirror at rest (the laser stands still before the mirror).
+Object points and scenes stay uniform. Stage 1: ray averages and power shares; stage 2: PSF,
+Strehl, MTF. The 2 SD level may become a setting later.
+W: Rob's choices. Rejected: always Gaussian (camera and telescope light is uniform, Zemax
+comparisons); Gaussian only with the mirror (a laser into a stop would stay uniform).
+N: 261130 stage 2 done: PSF, Strehl, wavefront error and both MTFs use the profile.
+
+### 261201 SF5, SF10, SF11 from Optiland's SCHOTT-SF catalogue
+D: `_load_glass` names that catalogue for these three. Rob agreed.
+W: by name OL 0.6.3 loads the N- glasses (index 2.4e-4 off for SF5 at 1064 nm). With the right
+data SF5 designs match Zemax's rays; SF10 and SF11 are not checked in Zemax.
+
+### 261201 Surfaces are spheres, conics or even aspheres, without an r^2 term (#2)
+D: `LensSurface` holds a conic constant and even coefficients; a surface with an r^2 term is
+refused by the catalogue build, ZMX import and project loading. Rob agreed.
+W: OL 0.6.3's paraxial trace ignores the term (fixed upstream, unreleased), so focal lengths and
+pupils would be wrong; no catalogue lens has one.
+
+### 261201 Two Optiland asphere workarounds (#2)
+D: a ray OL cannot place on an even asphere is dropped (`_CheckedEvenAsphere`); ZMX export writes
+the aspheric coefficients itself. Rob agreed.
+W: OL 0.6.3 counts such a ray as transmitted and omits coefficients of 1e-16 or less. Its limit of
+100 iterations is kept: at 30 about 1% of real hits were lost.

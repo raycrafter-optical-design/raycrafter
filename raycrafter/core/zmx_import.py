@@ -8,9 +8,10 @@ RayCrafter (or a vendor lens from any Zemax file) comes back with its part numbe
 orientation and catalogue data; a lens that is not found keeps its prescription and is
 named "Imported lens N".
 
-Some things a Zemax file can describe have no place in RayCrafter yet. Aspheres, mirrors,
-tilts and decentres make the import fail with ``ZmxImportError``. Others are simplified,
-and each simplification is reported in ``ZmxImport.notes`` so the user can be told.
+Some things a Zemax file can describe have no place in RayCrafter yet. Mirrors, tilts,
+decentres and surfaces other than spheres, conics and even aspheres without an r^2 term make
+the import fail with ``ZmxImportError``. Others are simplified, and each simplification is
+reported in ``ZmxImport.notes`` so the user can be told.
 Because the import is lossy, the file's exact bytes are kept with the design
 (``OpticalState.imported_from``) and saved in its project file, so it can be imported again.
 
@@ -35,17 +36,19 @@ from __future__ import annotations
 
 import re
 import warnings
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from functools import lru_cache
 from pathlib import Path
 
 import numpy as np
 from optiland.fileio import load_zemax_file
+from optiland.optic import Optic
 
 from raycrafter.core.optic_builder import is_diverging
 from raycrafter.core.prescription import (
     LensSurface,
     flipped_prescription,
+    lens_surface_from_geometry,
     prescription_from_zmx_text,
 )
 from raycrafter.core.state import (
@@ -58,12 +61,13 @@ from raycrafter.core.state import (
     PlacedLens,
     raycrafter_version,
 )
-from raycrafter.lenscatalog.catalog import CatalogEntry
+from raycrafter.lenscatalog.catalog import LensCatalog
 
 FIRST_SURFACE_Z = 100.0  # mm; a Zemax file has no axis start, so its surface 1 is put here
 DEFAULT_SEMI_APERTURE_MM = 12.7  # used for a lens whose file gives no size at all
 DEFAULT_BEAM_DIAMETER_MM = 10.0  # used when the file's aperture is not an entrance pupil
 RADIUS_TOLERANCE = 1e-6  # relative; radii match the catalogue when this close
+ASPHERE_TOLERANCE = 1e-6  # as above, for conic constants and aspheric coefficients
 THICKNESS_TOLERANCE_MM = 1e-3
 SEMI_APERTURE_TOLERANCE_MM = 0.01
 RAY_CHECK_RINGS = 6  # hexapolar rings per field and wavelength when checking apertures
@@ -89,15 +93,15 @@ class ZmxImport:
     notes: list[str] = field(default_factory=list)
 
 
-def load_zmx(file_path: str, catalog: dict[str, CatalogEntry]) -> ZmxImport:
+def load_zmx(file_path: str, catalog: LensCatalog) -> ZmxImport:
     """Read a .zmx file and turn it into a bench.
 
     Parameters
     ----------
     file_path : str
         The Zemax file.
-    catalog : dict
-        Part number -> CatalogEntry; lenses found here keep their part number.
+    catalog : LensCatalog
+        Lenses found here keep their part number and vendor.
 
     Returns
     -------
@@ -113,10 +117,7 @@ def load_zmx(file_path: str, catalog: dict[str, CatalogEntry]) -> ZmxImport:
     # on, when it first looks up a glass's refractive index.
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        try:
-            optic = load_zemax_file(file_path)
-        except Exception as error:  # Optiland raises many kinds of error for a bad file
-            raise ZmxImportError(f"Optiland could not read the file: {error}") from error
+        optic = _read_optic(file_path)
 
         surfaces = optic.surfaces.surfaces
         surface_extras = _read_surface_extras(file_path, len(surfaces))
@@ -161,6 +162,30 @@ def load_zmx(file_path: str, catalog: dict[str, CatalogEntry]) -> ZmxImport:
         notes=notes,
     )
     return ZmxImport(state, notes)
+
+
+# ----------------------------------------------------------------- reading the file
+
+
+def _read_optic(file_path: str) -> Optic:
+    """The file as an Optiland system, with the size of a floating stop put right.
+
+    Optiland workaround (Optiland 0.6.3): where the system aperture is the stop's size
+    (FLOA), the reader takes the stop's semi-diameter (DIAM) as its diameter, so the stop
+    comes out half as wide. Fixed on Optiland main, not yet released; see optiland_fix.md.
+
+    Raises
+    ------
+    ZmxImportError
+        If Optiland cannot read the file.
+    """
+    try:
+        optic = load_zemax_file(file_path)
+    except Exception as error:  # Optiland raises many kinds of error for a bad file
+        raise ZmxImportError(f"Optiland could not read the file: {error}") from error
+    if optic.aperture is not None and optic.aperture.ap_type == "float_by_stop_size":
+        optic.set_aperture("float_by_stop_size", 2.0 * float(optic.aperture.value))
+    return optic
 
 
 # ------------------------------------------------------- what Optiland does not read
@@ -309,7 +334,7 @@ class SurfaceGrouping:
 def _lenses_from_surfaces(
     surfaces: list,
     surface_extras: list[SurfaceExtras],
-    catalog: dict[str, CatalogEntry],
+    catalog: LensCatalog,
     notes: list[str],
 ) -> SurfaceGrouping:
     """Group the file's surfaces (object first, image last) into lenses."""
@@ -322,8 +347,7 @@ def _lenses_from_surfaces(
     unmatched_count = 0
 
     for surface_number, surface in enumerate(surfaces[1:-1], start=1):
-        _check_supported(surface, surface_number)
-        radius = float(surface.geometry.radius) if hasattr(surface.geometry, "radius") else np.inf
+        shape = _surface_shape(surface, surface_number)
         thickness = float(surface.thickness)
         extras = surface_extras[surface_number]
         aperture = _clear_aperture(surface, extras)
@@ -339,12 +363,14 @@ def _lenses_from_surfaces(
         elif material != "air":
             if not current_surfaces:
                 lens_front_z = z
-            current_surfaces.append(LensSurface(radius, thickness, material))
+            current_surfaces.append(
+                replace(shape, thickness_after=thickness, material_after=material)
+            )
             current_numbers.append(surface_number)
             current_apertures.append(aperture)
         elif current_surfaces:
             # Air after glass: this surface is the back of the lens being collected.
-            current_surfaces.append(LensSurface(radius, 0.0, "air"))
+            current_surfaces.append(shape)
             current_numbers.append(surface_number)
             current_apertures.append(aperture)
             matched = _match_catalogue(current_surfaces, current_apertures, lens_front_z, catalog)
@@ -364,7 +390,7 @@ def _lenses_from_surfaces(
         else:
             # Air on both sides: a dummy surface, a stop or a baffle. Only its thickness and
             # any aperture matter.
-            if not np.isinf(radius):
+            if not shape.is_flat:
                 notes.append(
                     f"Surface {surface_number} is curved but has air on both sides; ignored."
                 )
@@ -382,17 +408,21 @@ def _lenses_from_surfaces(
     return grouping
 
 
-def _check_supported(surface, surface_number: int) -> None:
-    """Raise ZmxImportError for a surface RayCrafter cannot represent."""
+def _surface_shape(surface, surface_number: int) -> LensSurface:
+    """The shape of a file's surface, as a ``LensSurface`` with nothing behind it.
+
+    A paraxial surface gives a plane.
+
+    Raises
+    ------
+    ZmxImportError
+        For a surface RayCrafter cannot represent.
+    """
     surface_type = getattr(surface, "surface_type", "standard")
-    if surface_type not in ("standard", "paraxial"):
+    if surface_type not in ("standard", "even_asphere", "paraxial"):
         raise ZmxImportError(
             f"Surface {surface_number} is of type '{surface_type}', which RayCrafter does not "
-            "support yet (aspheric lenses are issue #2)."
-        )
-    if float(getattr(surface.geometry, "k", 0.0) or 0.0) != 0.0:
-        raise ZmxImportError(
-            f"Surface {surface_number} is a conic, which RayCrafter does not support yet."
+            "support."
         )
     if getattr(surface.interaction_model, "is_reflective", False):
         raise ZmxImportError(f"Surface {surface_number} is a mirror; RayCrafter has no mirrors.")
@@ -401,6 +431,12 @@ def _check_supported(surface, surface_number: int) -> None:
         raise ZmxImportError(
             f"Surface {surface_number} is tilted or decentred; RayCrafter has one straight axis."
         )
+    if surface_type == "paraxial":
+        return LensSurface(np.inf, 0.0, "air")
+    try:
+        return lens_surface_from_geometry(surface.geometry, 0.0, "air")
+    except ValueError as error:
+        raise ZmxImportError(f"Surface {surface_number}: {error}.") from error
 
 
 def _material_name(surface, surface_number: int) -> str:
@@ -503,7 +539,7 @@ def _match_catalogue(
     surfaces: list[LensSurface],
     apertures: list[ClearAperture | None],
     front_z: float,
-    catalog: dict[str, CatalogEntry],
+    catalog: LensCatalog,
 ) -> PlacedLens | None:
     """The catalogue lens with this prescription, in either orientation, or None.
 
@@ -555,7 +591,7 @@ def _catalogue_curvature_key(zmx_text: str) -> tuple[float, ...]:
 
 
 def _same_prescription(expected: list[LensSurface], found: list[LensSurface]) -> bool:
-    """True if two prescriptions have the same radii, glass thicknesses and glasses."""
+    """True if two prescriptions have the same shapes, glass thicknesses and glasses."""
     if len(expected) != len(found):
         return False
     for index, (one, other) in enumerate(zip(expected, found)):
@@ -564,6 +600,8 @@ def _same_prescription(expected: list[LensSurface], found: list[LensSurface]) ->
         if np.isfinite(one.radius) and not np.isclose(
             one.radius, other.radius, rtol=RADIUS_TOLERANCE
         ):
+            return False
+        if not _same_asphere(one, other):
             return False
         if one.material_after.upper() != other.material_after.upper():
             return False
@@ -574,6 +612,19 @@ def _same_prescription(expected: list[LensSurface], found: list[LensSurface]) ->
         ):
             return False
     return True
+
+
+def _same_asphere(one: LensSurface, other: LensSurface) -> bool:
+    """True if two surfaces have the same conic constant and aspheric coefficients."""
+    if len(one.aspheric_coefficients) != len(other.aspheric_coefficients):
+        return False
+    if not np.isclose(one.conic, other.conic, rtol=ASPHERE_TOLERANCE, atol=ASPHERE_TOLERANCE):
+        return False
+    # The coefficients can be tiny (1e-20), so they are only compared relative to themselves.
+    return all(
+        np.isclose(first, second, rtol=ASPHERE_TOLERANCE, atol=0.0)
+        for first, second in zip(one.aspheric_coefficients, other.aspheric_coefficients)
+    )
 
 
 # ------------------------------------------------------------- apertures and rays

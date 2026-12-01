@@ -5,12 +5,12 @@ import copy
 import pytest
 
 from raycrafter import Bench
+from raycrafter.control.tools import DesignTools
 from raycrafter.core import replacement
 from raycrafter.core.assemblies import PLOSSL_NAME
 from raycrafter.core.model import PLOSSL_GAP_MM, OpticalModel
 from raycrafter.lenscatalog import thorlabs
 from raycrafter.lenscatalog.selection import LensFilter
-from raycrafter.mcp_server.tools import DesignTools
 
 WAVELENGTH_NM = 555.0
 
@@ -234,3 +234,17 @@ def test_scripts_replace_both_lenses_of_a_plossl_pair():
     bench.replace_lens(0, "AC254-100-A", plossl_pair="replace_both")
     assert [lens.part_number for lens in bench.elements] == ["AC254-100-A", "AC254-100-A"]
     assert bench.elements[0].assembly_name == PLOSSL_NAME
+
+
+def test_a_focal_length_is_worked_out_once_wherever_the_lens_is(monkeypatch):
+    model = OpticalModel(add_default_lens=False)
+    lens = model.add_lens("AC254-100-A")
+    expected = replacement.focal_length_mm(lens, WAVELENGTH_NM)
+    assert expected == pytest.approx(100.0, rel=0.01)
+
+    def build_again(_state):
+        raise AssertionError("built the system again")
+
+    monkeypatch.setattr(replacement.optic_builder, "build_optic", build_again)
+    lens.z += 5.0  # as during a drag
+    assert replacement.focal_length_mm(lens, WAVELENGTH_NM) == expected

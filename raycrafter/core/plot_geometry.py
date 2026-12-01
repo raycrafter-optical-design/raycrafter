@@ -11,6 +11,8 @@ import numpy as np
 
 from raycrafter import palette
 from raycrafter.core.analysis import FNumberResult, RayPaths, SpotResult, airy_radius
+from raycrafter.core.back_aperture import has_no_size
+from raycrafter.core.beam_profile import GAUSSIAN_EDGE_SD, is_gaussian
 from raycrafter.core.collimation import CollimationResult
 from raycrafter.core.distortion import DistortionResult
 from raycrafter.core.field_sweep import BackApertureResult, FootprintResult
@@ -19,8 +21,10 @@ from raycrafter.core.focal_rays import WavelengthRays
 from raycrafter.core.overlays import Annotations
 from raycrafter.core.polychromatic import FocalShiftResult, PolychromaticSpotResult
 from raycrafter.core.prescription import surface_sag
+from raycrafter.core.scan_mirror import scan_angles_deg, side_outline
 from raycrafter.core.state import (
     AXIS_START_Z,
+    AnyElement,
     AnyField,
     BeamField,
     Detector,
@@ -29,8 +33,10 @@ from raycrafter.core.state import (
     PlacedAperture,
     PlacedLens,
 )
+from raycrafter.core.stop import filled_stop
 from raycrafter.core.vignetting import VignettingResult
 from raycrafter.core.wavefront import PsfResult
+from raycrafter.lenscatalog.vendors import vendor_code
 
 DEFAULT_AXIS_Z_RANGE = (AXIS_START_Z, 450.0)  # mm of optical axis shown for a design that fits
 DEFAULT_AXIS_Y_RANGE = (-32.0, 32.0)  # mm either side of the axis shown for a design that fits
@@ -48,6 +54,10 @@ MAPPING_NAMES = {"f-tan": "f-tan θ", "f-theta": "f-θ"}  # the ideal rules for 
 
 DETECTOR_VIEW_MARGIN = 1.15  # a detector plot reaches this far beyond what it must hold
 MAX_DETECTOR_VIEW_FACTOR = 3.0  # but no further than this many detector sizes
+
+
+# How far from the axis (mm) a back aperture with no size is drawn, whatever the beams do.
+NO_SIZE_PLANE_HALF_HEIGHT_MM = 15.0
 
 
 def axis_ranges(state: OpticalState) -> tuple[tuple[float, float], tuple[float, float]]:
@@ -78,6 +88,8 @@ def axis_ranges(state: OpticalState) -> tuple[tuple[float, float], tuple[float, 
     tallest_semi_aperture = max((lens.semi_aperture for lens in state.lenses), default=0.0)
     if state.detector is not None:
         tallest_semi_aperture = max(tallest_semi_aperture, state.detector.half_height_mm)
+    for _z, outline_y, _faint in scan_mirror_outlines(state):
+        tallest_semi_aperture = max(tallest_semi_aperture, float(np.abs(outline_y).max()))
     y_half_height = max(
         DEFAULT_AXIS_Y_RANGE[1], tallest_semi_aperture * (1.0 + AXIS_Y_ROOM_FRACTION)
     )
@@ -139,9 +151,44 @@ def lens_surface_arcs(lens: PlacedLens, point_count: int = 60) -> tuple[np.ndarr
     surface_arcs_z = []
     vertex_z = lens.z
     for surface in lens.surfaces_in_use():
-        surface_arcs_z.append(vertex_z + surface_sag(surface.radius, edge_y))
+        surface_arcs_z.append(vertex_z + surface_sag(surface, edge_y))
         vertex_z += surface.thickness_after
     return edge_y, surface_arcs_z
+
+
+def back_aperture_tag_text(element: AnyElement) -> str:
+    """What the tag over the back aperture says."""
+    return "back aperture \u00b7 no size set" if has_no_size(element) else "back aperture"
+
+
+def short_number(value: float) -> str:
+    """A number for a label, to 0.1 and without trailing zeros: "25.5", "200", "-100"."""
+    return f"{round(value, 1):g}"
+
+
+def focal_length_label(focal_length_mm: float, with_units: bool) -> str:
+    """A focal length for a label: "f=200", or "f=200 mm" if ``with_units``; "f=\u221e" for a lens
+    with no power."""
+    if np.isinf(focal_length_mm):
+        return "f=\u221e"
+    units = " mm" if with_units else ""
+    return f"f={short_number(focal_length_mm)}{units}"
+
+
+def lens_label_text(lens: PlacedLens, focal_length_mm: float) -> str:
+    """A lens's label while Option (Alt) is held over it: its supplier, clear diameter and
+    focal length, e.g. "TL, \u00d825.5, f=200" or "EO, \u00d875, f=120".
+
+    The label drops units to stay short. A supplier with no short code is named in full, and
+    a lens with no supplier leaves that part out.
+    """
+    parts = []
+    supplier = vendor_code(lens.vendor) or lens.vendor
+    if supplier:
+        parts.append(supplier)
+    parts.append(f"\u00d8{short_number(2.0 * lens.semi_aperture)}")
+    parts.append(focal_length_label(focal_length_mm, with_units=False))
+    return ", ".join(parts)
 
 
 def aperture_radius_mm(aperture: PlacedAperture, open_diameter_mm: float) -> float:
@@ -342,6 +389,57 @@ def back_aperture_text(result: BackApertureResult, with_name: bool = True) -> st
     return f"{name}beam centre moves up to {walk:g} mm over {angles}"
 
 
+def power_curves(result: BackApertureResult) -> list[tuple[str, np.ndarray, str, bool]]:
+    """The curves of the power plot, against ``power_angles_deg``: (name, values in percent,
+    colour, dashed). With the share of the laser off the scan mirror known, that and how much
+    of the laser is in the back aperture; without it, the share of the beam's light there."""
+    curves = []
+    from_mirror = result.mirror_share
+    if from_mirror.size:
+        curves.append(("off the mirror", 100.0 * from_mirror, palette.MIRROR, True))
+    if result.scan_footprints:
+        there = "reaching" if result.radius_mm is None else "inside"
+        inside = result.share_inside * (from_mirror if from_mirror.size else 1.0)
+        name = f"{there} the back aperture"
+        curves.append((name, 100.0 * inside, palette.BACK_APERTURE, False))
+    return curves
+
+
+def power_angles_deg(result: BackApertureResult) -> np.ndarray:
+    """The scan angles of ``power_curves``."""
+    return result.angles_deg if result.scan_footprints else result.mirror_angles_deg
+
+
+def power_axis_label(result: BackApertureResult) -> str:
+    """What the percentages of ``power_curves`` are shares of."""
+    return "% of the laser's power" if result.mirror_share.size else "% of the beam's light"
+
+
+def power_text(result: BackApertureResult) -> str:
+    """The power plot's numbers in a line, from end to end of the scan, e.g. "off the mirror:
+    88% to 84%", or why there are none."""
+    curves = power_curves(result)
+    if not curves:
+        return result.unavailable_reason
+    angles = power_angles_deg(result)
+    parts = [
+        f"{name}: {values[0]:.1f}% at {angles[0]:+.4g} deg, "
+        f"{values[angles.size // 2]:.1f}% at 0, {values[-1]:.1f}% at {angles[-1]:+.4g} deg"
+        for name, values, _colour, _dashed in curves
+    ]
+    return "; ".join(parts)
+
+
+def beam_profile_text(state: OpticalState) -> str:
+    """The beam profile in words, "" for uniform light, which needs no saying."""
+    if not is_gaussian(state):
+        return ""
+    edge = "the mirror at rest" if state.scan_mirror.enabled else "the beam's edge"
+    if filled_stop(state) is not None:
+        edge = "the stop"
+    return f"Gaussian, {edge} at {GAUSSIAN_EDGE_SD:g} SD"
+
+
 def back_aperture_view_half_width_mm(result: BackApertureResult) -> float:
     """How far (mm) a plot of the back aperture reaches from the axis: far enough for the
     fields' footprints and the aperture's outline."""
@@ -371,8 +469,35 @@ def unaimable_sweep_text(angles_deg: list[float]) -> str:
 
 
 def source_caption(state: OpticalState) -> str:
-    """The side view's caption for the source plane: "object" for a finite object, else "source"."""
-    return "object" if state.has_finite_object else "source"
+    """The side view's caption for the source plane: "object" for a finite object, else
+    "scan mirror" if one is on it, else "source"."""
+    if state.has_finite_object:
+        return "object"
+    return "scan mirror" if state.scan_mirror.enabled else "source"
+
+
+def scan_mirror_text(state: OpticalState) -> str:
+    """The scan mirror's size and scan, e.g.
+    "10 mm minor axis, 0 mm thick; 3 angles to \u00b15 deg"."""
+    mirror = state.scan_mirror
+    count = scan_angles_deg(state).size
+    angles = (
+        "1 angle" if count == 1 else f"{count} angles to \u00b1{mirror.max_scan_angle_deg:g} deg"
+    )
+    return f"{mirror.minor_diameter_mm:g} mm minor axis, {mirror.thickness_mm:g} mm thick; {angles}"
+
+
+def scan_mirror_outlines(state: OpticalState) -> list[tuple[np.ndarray, np.ndarray, bool]]:
+    """What the side view draws of the scan mirror: the z and y (mm) of its cross-section at
+    rest, then turned for the two outermost beams, each with whether it is drawn faint.
+    Empty with no mirror."""
+    if not state.scan_mirror.enabled:
+        return []
+    outlines = [(*side_outline(state, 0.0), False)]
+    angles = scan_angles_deg(state)
+    if angles.size > 1:
+        outlines += [(*side_outline(state, angle), True) for angle in (angles[0], angles[-1])]
+    return outlines
 
 
 def field_position_text(light: AnyField) -> str:

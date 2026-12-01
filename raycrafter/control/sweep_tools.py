@@ -1,7 +1,7 @@
 """The agent tools for the whole field of view: the footprint on the image plane, and spot
 size against field angle.
 
-``DesignTools`` (``raycrafter.mcp_server.tools``) inherits these. They are kept apart from
+``DesignTools`` (``raycrafter.control.tools``) inherits these. They are kept apart from
 that module to keep it a manageable size.
 """
 
@@ -40,34 +40,35 @@ class SweepTools:
 
         def get_design(self) -> dict: ...
 
-    def set_back_aperture(self, element_index: int | None = None) -> dict:
+    def set_back_aperture(self, element: int | str | None = None) -> dict:
         """Mark the lens or aperture the beams are looked at on (get_back_aperture), or none
-        (leave element_index out). It changes no optics."""
-        try:
-            self.model.set_back_aperture(element_index)
-        except IndexError as error:
-            raise ValueError(str(error)) from error
+        (leave element out). It changes no optics."""
+        self.model.set_back_aperture(
+            None if element is None else self.model.state.element_index(element)
+        )
         return self.get_design()
 
     def get_back_aperture(
         self,
-        element_index: int | None = None,
+        element: int | str | None = None,
         max_angle_deg: float | None = None,
         points: int = field_sweep.FOOTPRINT_POINTS,
     ) -> dict:
         """The beams on the back aperture, and how far the beam moves as it is scanned (mm).
 
-        element_index is the element to look at (default: the one marked with
+        element is the one to look at (default: the one marked with
         set_back_aperture). ``fields`` has each field's beam centre, extent and the share of
         its light inside the clear aperture (for an open aperture, reaching it). ``scan``
         swings the selected field from -max_angle_deg to +max_angle_deg (an odd number of
         points): walk_mm is how far the beam's centre is from where it is at 0 degrees, zero
-        if the scanner is imaged onto this plane.
+        if the scanner is imaged onto this plane. With a Gaussian beam the shares count each
+        part of the beam by its brightness (see ``set_beam_profile``). ``mirror_power`` is,
+        with a scan mirror and a Gaussian beam, the share of the whole laser's power that
+        comes off the mirror at each angle (empty otherwise; it needs no back aperture);
+        multiply it by ``fraction_inside`` for the share of the laser inside the aperture.
         """
-        try:
-            result = self.model.compute_back_aperture(element_index, max_angle_deg, points)
-        except IndexError as error:
-            raise ValueError(str(error)) from error
+        element_index = None if element is None else self.model.state.element_index(element)
+        result = self.model.compute_back_aperture(element_index, max_angle_deg, points)
 
         def beam(footprint: field_sweep.PlaneFootprint) -> dict:
             extent = {}
@@ -99,6 +100,12 @@ class SweepTools:
                 )
             ],
             "max_walk_mm": _rounded([result.max_walk_mm])[0],
+            "mirror_power": [
+                {"angle_deg": angle, "fraction_of_laser": share}
+                for angle, share in zip(
+                    _rounded(result.mirror_angles_deg, 4), _rounded(result.mirror_share, 4)
+                )
+            ],
             "note": result.unavailable_reason
             or unaimable_sweep_text(result.unaimable_angles_deg)
             or "null means no light got there.",

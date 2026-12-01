@@ -7,7 +7,7 @@
 Tests: unit `test_physics` `test_fast_trace` `test_distortion` `test_field_sweep`
 `test_back_aperture` `test_collimation` `test_focal_rays` `test_overlays` `test_glass` `test_vignetting` `test_wavefront`
 `test_ideal_lens_path` `test_polychromatic` `test_beam_crossing` `test_image_simulation`
-`test_availability`; gui `test_report_3d` (distortion tab), `test_availability`. A new analysis needs a check against a known value (CLAUDE.md).
+`test_availability` `test_mtf`; gui `test_report_3d` (distortion tab), `test_availability`. A new analysis needs a check against a known value (CLAUDE.md).
 
 ## Map
 - `c.analysis`: result dataclasses (`SpotResult` `RayPaths` `SystemSummary` `FNumberResult`
@@ -54,8 +54,8 @@ Tests: unit `test_physics` `test_fast_trace` `test_distortion` `test_field_sweep
   range (`transmission.ABSORPTION_MARGIN`); a material with no formula gives no GDD.
 - `c.transmission`: `compute_transmission` -> `TransmissionResult` (per surface, per glass, per
   lens, `notes`), `compute_transmission_spectrum` (#88). Coating reflectance:
-  `l.thorlabs.coating_reflectance`, looked up by part number. Plots: `r.glass_figures`; report
-  cards: `r.glass_report`; window: `g.glass_readout`, `g.glass_dialog`.
+  `l.catalog.CatalogEntry.coating_reflectance`, looked up by vendor and part number. Plots:
+  `r.glass_figures`; report cards: `r.glass_report`; window: `g.glass_readout`, `g.glass_dialog`.
 - `c.dispersion`: `compute_dispersion` -> `DispersionResult` (`pulse_duration_fs`),
   `compute_dispersion_spectrum`, `group_velocity_dispersion`, `broadened_pulse_fs` (#87).
 
@@ -110,6 +110,11 @@ Spot, SV and detector: every fld. Through-focus, MTF, ray fan, field curvature, 
 autofocus: the selected fld (`OS.selected_field`). Footprint and RMS against angle: the
 selected fld is swept; the footprint shows every fld too.
 
+## Beam profile (#133)
+Every ray average or share takes `c.beam_profile.ray_weights` (optics.md); `c.field_sweep`'s
+back aperture result also carries `mirror_share` (power off the scan mirror against angle),
+drawn with `plot_geometry.power_curves`.
+
 ## How to add an analysis
 1. Result dataclass + `compute_x(state)` in `c.analysis` (or a new `c.<name>` if large, like
    `c.distortion`). Reuse `trace_fast` rays where possible; avoid extra traces.
@@ -124,7 +129,7 @@ selected fld is swept; the footprint shows every fld too.
   wavefront ignore them, #10). Only the `opd` is OL's, corrected for paraxial lenses
   (`c.ideal_lens_path`). Checked against OL on axis, theory, and SMOD4.5 against Zemax.
 - Ask `absorption_range_nm` before a glass's `k`: Optiland has no data for CaF2 and MgF2.
-- Optiland gives SF5 the data of N-SF5 (also SF10, BK7, FD10): results say so in their notes.
+- Optiland gives BK7 the data of N-BK7 (also FD10): results say so in their notes.
 - After the last surface rays are straight lines: move them to another plane with
   position + slope * offset instead of re-tracing (through-focus; autofocus is `c.focusing`, bench.md).
 - A fraction of the light needs equal-area pupil sampling (`c.detector.pupil_points`); the
@@ -135,6 +140,8 @@ selected fld is swept; the footprint shows every fld too.
 - Rays come from `ray_launch.launch_fields`, so they fill the stop when asked to: never assume
   where a ray starts. Launch many flds in one call (field curvature does: one trace). With a
   filled stop the MTF lets OL set its pupil from the stop (`float_by_stop_size`).
+- `compute_mtf`'s `FFTMTF` must be given a pupil that gets through, or its cutoff is that of
+  the whole pupil; only its untraceable-ray errors are caught (`optiland_fix.md`).
 - Use only transmitted rays; no light -> empty/NaN result with `has_light` False, never a crash.
 - Sweeping a fld through angles: `fields.swung_to_angle` (field curvature and `c.field_sweep`),
   so a beam pivots where it crosses SP, or at the filled stop. A design's flds tilt in y only;
@@ -259,3 +266,9 @@ D: each ray is carried to a plane across the beam on the IP and compared with a 
 tilt removed, i.e. focused by a perfect lens there (`PupilWave.against_plane_wave`). Rob agreed.
 W: parallel rays referred to a point on the IP, as for an image, mean nothing. Strehl and RMS do
 not depend on that lens's focal length. Checked against theory; not yet against Zemax.
+
+### 261130 MTF: shrink the pupil to what gets through; catch two errors only (#14)
+D: keep the shrunk pupil; catch only OL's two untraceable-ray `ValueError`s, by message,
+around `FFTMTF`. Both are OL workarounds (`optiland_fix.md`).
+W: unshrunk, the cutoff is the whole pupil's (170 against 66 cycles/mm behind an iris). The
+bare catch could hide RaCr's own errors.

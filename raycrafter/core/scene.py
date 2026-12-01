@@ -45,8 +45,10 @@ import numpy as np
 
 from raycrafter import palette
 from raycrafter.core.analysis import RayPaths, trace_fast, trace_ray_bundles
+from raycrafter.core.back_aperture import has_no_size
 from raycrafter.core.field_colours import field_colours
 from raycrafter.core.plot_geometry import (
+    NO_SIZE_PLANE_HALF_HEIGHT_MM,
     aperture_blade_mm,
     aperture_radius_mm,
     detector_outline,
@@ -215,8 +217,8 @@ def element_meshes(lens: PlacedLens) -> list[Mesh]:
     surfaces = lens.surfaces_in_use()
     meshes = []
     for element in glass_elements(surfaces):
-        front_z = lens.z + element.front_z + surface_sag(element.front_radius, radii)
-        back_z = lens.z + element.back_z + surface_sag(element.back_radius, radii)
+        front_z = lens.z + element.front_z + surface_sag(element.front, radii)
+        back_z = lens.z + element.back_z + surface_sag(element.back, radii)
         # The three parts are meshed separately, so the rims stay sharp when shaded.
         parts = [
             _revolve(radii, front_z),
@@ -250,7 +252,7 @@ def lens_object(lens: PlacedLens) -> SceneObject:
         rim_zs = []
         vertex_z = lens.z
         for surface in lens.surfaces_in_use():
-            rim_sag = surface_sag(surface.radius, np.array(lens.semi_aperture))
+            rim_sag = surface_sag(surface, np.array(lens.semi_aperture))
             rim_zs.append(vertex_z + float(rim_sag))
             vertex_z += surface.thickness_after
     return SceneObject(
@@ -264,7 +266,18 @@ def lens_object(lens: PlacedLens) -> SceneObject:
 
 
 def aperture_object(aperture: PlacedAperture, open_diameter_mm: float) -> SceneObject:
-    """An aperture: a flat ring around its opening, paler while it is open."""
+    """An aperture: a flat ring around its opening, paler while it is open. A back aperture
+    with no size is a faint disc of fixed size."""
+    if has_no_size(aperture):
+        reach = NO_SIZE_PLANE_HALF_HEIGHT_MM
+        return SceneObject(
+            name=aperture.name,
+            kind=APERTURE,
+            colour=palette.BACK_APERTURE,
+            opacity=PLANE_OPACITY,
+            meshes=(disc(reach, aperture.z),),
+            lines=(circle(reach, aperture.z),),
+        )
     opening_mm = aperture_radius_mm(aperture, open_diameter_mm)
     inner_mm, outer_mm = aperture_blade_mm(opening_mm)
     return SceneObject(

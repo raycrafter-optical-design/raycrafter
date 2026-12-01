@@ -12,6 +12,7 @@ from __future__ import annotations
 import base64
 import copy
 import hashlib
+import secrets
 from dataclasses import asdict, dataclass, field, replace
 from enum import StrEnum
 
@@ -25,6 +26,25 @@ DEFAULT_WAVELENGTH_NM = 555.0  # green, where the eye is most sensitive
 DEFAULT_RAYS_PER_FIELD = 5
 MIN_RAYS_PER_FIELD = 3
 MAX_RAYS_PER_FIELD = 31  # more rays only clutter the drawing
+
+# How a script or agent names an element: its index along the axis, or its id.
+ElementRef = int | str
+
+
+def new_element_id() -> str:
+    """A new id for an element, e.g. ``"e3f9a1c2"``.
+
+    An id names one element wherever it is moved to. It is random, so that an id kept from
+    another session does not match a different element, and starts with a letter, so that it
+    cannot be taken for an index. Ids are not saved in files.
+    """
+    return f"e{secrets.token_hex(4)}"
+
+
+def plain_reference(element: ElementRef) -> ElementRef:
+    """An element reference ready to send to another process: an id as it is, and an index
+    (which may be a NumPy integer) as an ``int``."""
+    return element if isinstance(element, str) else int(element)
 
 
 @dataclass
@@ -72,6 +92,9 @@ class PlacedLens:
     is_back_aperture : bool
         True if the beams are looked at on this element (see
         ``raycrafter.core.back_aperture``); at most one element is. It changes no optics.
+    element_id : str
+        Names this element however it is moved (see ``new_element_id``). Not compared: two
+        benches that differ only in ids are the same design.
     """
 
     part_number: str
@@ -87,6 +110,7 @@ class PlacedLens:
     mount_type: str | None = None
     is_stop: bool = False
     is_back_aperture: bool = False
+    element_id: str = field(default_factory=new_element_id, compare=False)
 
     @property
     def is_paraxial(self) -> bool:
@@ -160,6 +184,8 @@ class PlacedAperture:
         As for ``PlacedLens``; an aperture that is the stop has a set diameter.
     is_back_aperture : bool
         As for ``PlacedLens``.
+    element_id : str
+        As for ``PlacedLens``.
     """
 
     z: float
@@ -168,6 +194,7 @@ class PlacedAperture:
     locked_to_next: bool = False
     is_stop: bool = False
     is_back_aperture: bool = False
+    element_id: str = field(default_factory=new_element_id, compare=False)
 
     @property
     def is_open(self) -> bool:
@@ -199,6 +226,13 @@ class PlacedAperture:
 
 # Anything that stands on the axis between the source plane and the image plane.
 AnyElement = PlacedLens | PlacedAperture
+
+
+class BeamProfile(StrEnum):
+    """How bright a beam is across itself (see ``raycrafter.core.beam_profile``)."""
+
+    UNIFORM = "uniform"
+    GAUSSIAN = "gaussian"
 
 
 class ColourRule(StrEnum):
@@ -415,6 +449,35 @@ class Detector:
 
 
 @dataclass
+class ScanMirror:
+    """The scan mirror on the source plane, overfilled by the laser (see ``scan_mirror``).
+
+    While it is enabled the fields are the beams of its scan.
+
+    Attributes
+    ----------
+    enabled : bool
+        Whether there is one. Without it each beam is as its field describes it, and keeps
+        its footprint on the source plane at every angle.
+    minor_diameter_mm : float
+        Width of the elliptical face across its short axis. Along its tilt it is the square
+        root of 2 times as long, so that at rest a beam off it is round.
+    thickness_mm : float
+        The mirror turns about an axis half of this behind its face; 0 puts it on the face.
+    max_scan_angle_deg : float
+        The scan's beams reach this angle to each side of the axis.
+    angle_count : int
+        How many angles the scan has.
+    """
+
+    enabled: bool = False
+    minor_diameter_mm: float = 10.0
+    thickness_mm: float = 0.0
+    max_scan_angle_deg: float = 5.0
+    angle_count: int = 3
+
+
+@dataclass
 class OpticalState:
     """Everything the user can change: the lenses, the beams and the image plane.
 
@@ -462,6 +525,11 @@ class OpticalState:
         True if every field's rays are aimed to fill the aperture stop, rather than being
         launched as the field describes them. Has no effect without a stop (see
         ``raycrafter.core.stop``).
+    scan_mirror : ScanMirror
+        The scan mirror on the source plane. While it is enabled it makes the fields, which
+        are then beams that do not fill the stop.
+    beam_profile : BeamProfile
+        Whether the beams are uniform or Gaussian (see ``raycrafter.core.beam_profile``).
     """
 
     elements: list[AnyElement] = field(default_factory=list)
@@ -478,6 +546,8 @@ class OpticalState:
     colour_rule: ColourRule = ColourRule.WAVELENGTH
     detector: Detector | None = None
     fields_fill_stop: bool = False
+    scan_mirror: ScanMirror = field(default_factory=ScanMirror)
+    beam_profile: BeamProfile = BeamProfile.UNIFORM
 
     @property
     def selected_field(self) -> AnyField:
@@ -498,12 +568,35 @@ class OpticalState:
         """z of the back of the rightmost element (0 if the bench is empty)."""
         return self.elements[-1].back_z if self.elements else AXIS_START_Z
 
+    def element_index(self, element: ElementRef) -> int:
+        """Where an element is in ``elements``, given its index or its id.
+
+        Raises
+        ------
+        ValueError
+            If there is no such element.
+        """
+        if isinstance(element, str):
+            for index, candidate in enumerate(self.elements):
+                if candidate.element_id == element:
+                    return index
+            raise ValueError(
+                f"There is no element with id {element!r}: it may have been removed, or the "
+                "design opened again. (An index is given as a number, not as text.)"
+            )
+        if not 0 <= element < len(self.elements):
+            raise ValueError(
+                f"There is no element {element}; the bench has {len(self.elements)} element(s)"
+            )
+        return int(element)
+
     def surface_range(self, element_index: int) -> tuple[int, int]:
         """The numbers of the first and last surface of one element.
 
-        Surfaces are numbered as in the optical system and the exported ZMX file: the object
-        is surface 0 and the others follow from 1, left to right. An open aperture has none,
-        so its last number is one less than its first.
+        Surfaces are numbered as in the optical system: the object is surface 0 and the others
+        follow from 1, left to right. An open aperture has none, so its last number is one
+        less than its first. An exported ZMX file numbers them one higher if its stop is at
+        the source plane (see ``zmx_export``).
         """
         first = 1 + sum(lens.surface_count for lens in self.elements[:element_index])
         return first, first + self.elements[element_index].surface_count - 1
@@ -525,6 +618,8 @@ class OpticalState:
                 selected_field_index=0,
                 rays_per_field=DEFAULT_RAYS_PER_FIELD,
                 detector=None,
+                # The size of a mirror that is switched off changes nothing.
+                scan_mirror=state.scan_mirror if state.scan_mirror.enabled else ScanMirror(),
             )
 
         return optics(self) != optics(self.imported_from.imported_design)
@@ -601,6 +696,8 @@ def state_from_dict(data: dict) -> OpticalState:
         **{
             **data,
             "detector": detector,
+            "scan_mirror": ScanMirror(**data["scan_mirror"]),
+            "beam_profile": BeamProfile(data["beam_profile"]),
             "elements": elements,
             "fields": fields,
             "assembly_names": assembly_names,

@@ -5,6 +5,7 @@ import pytest
 from optiland.materials import Material
 
 from raycrafter.api import Bench
+from raycrafter.control.tools import DesignTools
 from raycrafter.core import polychromatic
 from raycrafter.core.analysis import compute_mtf, trace_fast
 from raycrafter.core.model import OpticalModel
@@ -14,7 +15,6 @@ from raycrafter.core.polychromatic import (
     compute_polychromatic_mtf,
     compute_polychromatic_spot,
 )
-from raycrafter.mcp_server.tools import DesignTools
 from raycrafter.report import build_report_html
 
 F_LINE_NM, D_LINE_NM, C_LINE_NM = 486.1, 587.6, 656.3

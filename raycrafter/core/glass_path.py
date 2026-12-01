@@ -32,7 +32,7 @@ class SurfaceCrossing:
 
     element_index: int
     lens_name: str
-    surface_number: int  # as in the exported ZMX file (the object is surface 0)
+    surface_number: int  # as in ``OpticalState.surface_range`` (the object is surface 0)
     material_before: str  # a glass name, or "air"
     material_after: str
 
@@ -184,7 +184,7 @@ def formula_range_notes(state: OpticalState, wavelengths_nm: list[float]) -> lis
 
 
 def substituted_glass(material: str) -> str | None:
-    """The other glass whose data Optiland uses for this name (e.g. N-SF5 for "SF5"), or
+    """The other glass whose data Optiland uses for this name (e.g. N-BK7 for "BK7"), or
     None if the data are the glass's own."""
     source = Path(glass(material).filename)
     own_names = {source.stem.lower(), *(part.lower() for part in source.parts)}

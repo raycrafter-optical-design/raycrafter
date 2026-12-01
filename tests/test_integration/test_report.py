@@ -34,12 +34,13 @@ def test_report_gives_the_field_of_view_once_a_field_is_off_the_axis(focused_mod
     assert "mm over ±3 deg" in page and "Field of view: x " in page
 
 
-def test_a_marked_back_aperture_adds_its_two_plots(focused_model):
+def test_a_marked_back_aperture_adds_its_three_plots(focused_model):
     assert 'data-key="back_aperture"' not in build_report_html(focused_model)
     focused_model.set_back_aperture(0)
     page = build_report_html(focused_model)
     assert 'data-key="back_aperture"' in page and 'data-key="pupil_walk"' in page
-    assert page.count("<svg") == 16  # no field curvature: every field is on the axis
+    assert 'data-key="pupil_power"' in page
+    assert page.count("<svg") == 17  # no field curvature: every field is on the axis
     assert "ACT508-200-A (back aperture)" in page
 
 

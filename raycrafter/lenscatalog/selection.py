@@ -10,7 +10,7 @@ Example
 >>> from raycrafter.lenscatalog import thorlabs
 >>> from raycrafter.lenscatalog.selection import LensFilter, group_for_tree
 >>> lenses = thorlabs.load_lenses().values()
->>> shown = LensFilter(part_number_text="LA1").apply(lenses)
+>>> shown = LensFilter(search_text="LA1").apply(lenses)
 >>> tree = group_for_tree(shown)
 >>> list(tree)
 ['Spherical lenses']
@@ -18,6 +18,7 @@ Example
 
 from __future__ import annotations
 
+import re
 from collections.abc import Iterable
 from dataclasses import dataclass
 
@@ -34,6 +35,8 @@ class LensFilter:
 
     Attributes
     ----------
+    vendor : str or None
+        Show only this vendor's lenses; None shows every vendor's.
     coating : str or None
         Show only lenses with this coating name; None shows every coating.
     focal_length_range_mm : (float, float) or None
@@ -41,12 +44,12 @@ class LensFilter:
         None means no limit. The magnitude is used so that one range serves both positive
         and negative lenses; the sign is chosen with ``hide_positive`` and ``hide_negative``.
     diameter_range_mm : (float, float) or None
-        Show only lenses whose clear diameter lies within this range (inclusive, mm). None
-        means no limit.
+        Show only lenses whose diameter (``CatalogEntry.outer_diameter_mm``) lies within
+        this range (inclusive, mm). None means no limit.
     hide_positive, hide_negative : bool
         Leave out converging or diverging lenses.
-    part_number_text : str
-        Show only lenses whose part number contains this text (case does not matter).
+    search_text : str
+        Show only lenses that match every word of this (see ``matches_search``).
     wavelengths_nm : tuple of float or None
         Show only lenses whose coating suits all these wavelengths (see
         ``CatalogEntry.suits_wavelengths``); None shows every coating.
@@ -57,8 +60,9 @@ class LensFilter:
     diameter_range_mm: tuple[float, float] | None = None
     hide_positive: bool = False
     hide_negative: bool = False
-    part_number_text: str = ""
+    search_text: str = ""
     wavelengths_nm: tuple[float, ...] | None = None
+    vendor: str | None = None
 
     def matches(
         self, entry: CatalogEntry, check_focal_length: bool = True, check_diameter: bool = True
@@ -69,6 +73,8 @@ class LensFilter:
         test, so either range test can be left out with ``check_focal_length=False`` or
         ``check_diameter=False``.
         """
+        if self.vendor is not None and entry.vendor != self.vendor:
+            return False
         if self.coating is not None and entry.coating != self.coating:
             return False
         if self.wavelengths_nm is not None and not entry.suits_wavelengths(self.wavelengths_nm):
@@ -77,15 +83,36 @@ class LensFilter:
             return False
         if not entry.is_negative and self.hide_positive:
             return False
-        if self.part_number_text.strip().upper() not in entry.part_number.upper():
+        if not matches_search(entry, self.search_text):
             return False
         if check_focal_length and not _within(abs(entry.focal_length), self.focal_length_range_mm):
             return False
-        return not check_diameter or _within(entry.clear_diameter_mm, self.diameter_range_mm)
+        return not check_diameter or _within(entry.outer_diameter_mm, self.diameter_range_mm)
 
     def apply(self, entries: Iterable[CatalogEntry]) -> list[CatalogEntry]:
         """The entries that should be shown, in their original order."""
         return [entry for entry in entries if self.matches(entry)]
+
+
+def matches_search(entry: CatalogEntry, search_text: str) -> bool:
+    """True if every word of the search is found in the lens (case does not matter).
+
+    A word is found anywhere in the part number, or at the start of a word of the vendor's
+    name or description, so that "la" does not find every "plano" lens.
+
+    Example
+    -------
+    >>> from raycrafter.lenscatalog import thorlabs
+    >>> lens = thorlabs.load_lenses()["LA1509-A"]
+    >>> matches_search(lens, "a1509 convex"), matches_search(lens, "onvex")
+    (True, False)
+    """
+    words = search_text.lower().split()
+    part_number = entry.part_number.lower()
+    text = f"{entry.vendor} {entry.description}".lower()
+    return all(
+        word in part_number or re.search(rf"(?<![a-z0-9]){re.escape(word)}", text) for word in words
+    )
 
 
 def search_catalog(
@@ -105,7 +132,8 @@ def search_catalog(
     entries : iterable of CatalogEntry
         The lenses to search, e.g. ``thorlabs.load_lenses().values()``.
     query : str
-        Text that must appear in the part number, family or coating (case does not matter).
+        Text that must appear in the part number, family, coating, vendor or description
+        (case does not matter).
     min_focal_length_mm, max_focal_length_mm : float, optional
         Limits on the *signed* focal length: a diverging lens has a negative one.
     min_diameter_mm : float, optional
@@ -133,7 +161,9 @@ def search_catalog(
     needle = query.lower()
     matches = []
     for entry in entries:
-        text = f"{entry.part_number} {entry.family} {entry.coating}".lower()
+        text = (
+            f"{entry.part_number} {entry.family} {entry.coating} {entry.vendor} {entry.description}"
+        ).lower()
         if needle not in text:
             continue
         if min_focal_length_mm is not None and entry.focal_length < min_focal_length_mm:
@@ -161,6 +191,11 @@ def available_coatings(entries: Iterable[CatalogEntry]) -> list[str]:
     return sorted(coatings, key=lambda coating: (coating != UNCOATED, coating))
 
 
+def available_vendors(entries: Iterable[CatalogEntry]) -> list[str]:
+    """The vendors of the given lenses, each once, in the order they first appear."""
+    return list(dict.fromkeys(entry.vendor for entry in entries))
+
+
 def focal_length_span_mm(entries: Iterable[CatalogEntry]) -> tuple[float, float] | None:
     """Smallest and largest |focal length| (mm) of the given lenses; None if there are none."""
     magnitudes = [abs(entry.focal_length) for entry in entries]
@@ -170,8 +205,8 @@ def focal_length_span_mm(entries: Iterable[CatalogEntry]) -> tuple[float, float]
 
 
 def diameter_span_mm(entries: Iterable[CatalogEntry]) -> tuple[float, float] | None:
-    """Smallest and largest clear diameter (mm) of the given lenses; None if there are none."""
-    diameters = [entry.clear_diameter_mm for entry in entries]
+    """Smallest and largest diameter (mm) of the given lenses; None if there are none."""
+    diameters = [entry.outer_diameter_mm for entry in entries]
     if not diameters:
         return None
     return min(diameters), max(diameters)
@@ -188,7 +223,7 @@ def tree_order(entry: CatalogEntry) -> tuple:
 def group_for_tree(
     entries: Iterable[CatalogEntry],
 ) -> dict[str, dict[float, list[CatalogEntry]]]:
-    """Arrange lenses as category -> clear diameter (mm) -> lenses, ready to show as a tree.
+    """Arrange lenses as category -> diameter (mm) -> lenses, ready to show as a tree.
 
     Categories follow CATEGORY_ORDER (empty ones are left out), diameters increase, and the
     lenses of each diameter are ordered by ``tree_order``.
@@ -196,7 +231,7 @@ def group_for_tree(
     grouped: dict[str, dict[float, list[CatalogEntry]]] = {}
     for entry in entries:
         by_diameter = grouped.setdefault(entry.category, {})
-        by_diameter.setdefault(entry.clear_diameter_mm, []).append(entry)
+        by_diameter.setdefault(entry.outer_diameter_mm, []).append(entry)
 
     ordered: dict[str, dict[float, list[CatalogEntry]]] = {}
     for category in sorted(grouped, key=CATEGORY_ORDER.index):

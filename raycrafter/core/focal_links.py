@@ -21,7 +21,7 @@ from __future__ import annotations
 
 import copy
 from collections.abc import Iterable
-from dataclasses import dataclass, replace
+from dataclasses import astuple, dataclass, replace
 
 from raycrafter.core import key_planes, placement
 from raycrafter.core.focusing import has_one_beam_angle
@@ -369,10 +369,7 @@ def _lenses(state: OpticalState, unit: tuple[int, ...]) -> list[PlacedLens]:
 
 def _lens_key(lens: PlacedLens) -> tuple:
     """What of a lens decides its optics."""
-    surfaces = tuple(
-        (surface.radius, surface.thickness_after, surface.material_after)
-        for surface in lens.surfaces
-    )
+    surfaces = tuple(astuple(surface) for surface in lens.surfaces)
     return (surfaces, lens.flipped, lens.paraxial_focal_length_mm)
 
 

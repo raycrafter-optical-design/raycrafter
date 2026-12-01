@@ -9,7 +9,7 @@ Workflow rules are in `CLAUDE.md` ("Agent workflow"); this file is the index.
 |---|---|
 | RaCr | RayCrafter |
 | OL | Optiland (pinned; see `optiland_fix.md`) |
-| `c.` `g.` `r.` `l.` `m.` | `raycrafter.core` `.gui` `.report` `.lenscatalog` `.mcp_server` |
+| `c.` `g.` `r.` `l.` `m.` `ct.` | `raycrafter.core` `.gui` `.report` `.lenscatalog` `.mcp_server` `.control` |
 | OM | `c.model.OpticalModel` |
 | OS | `c.state.OpticalState` |
 | MW / SV | `g.main_window.MainWindow` / `g.side_view.SideView` |
@@ -27,15 +27,15 @@ Dates: YYMMDD. `(?)` marks a statement not checked against the code.
 
 | Topic | Owns | Read for |
 |---|---|---|
-| `optics.md` | `c.optic_builder` `c.ray_launch` `c.aiming` `c.fields` `c.field_colours` `c.prescription` | building the OL system, launching rays, fields, glass, wavelengths |
+| `optics.md` | `c.optic_builder` `c.ray_launch` `c.aiming` `c.scan_mirror` `c.beam_profile` `c.fields` `c.field_colours` `c.prescription` | building the OL system, launching rays, fields, the scan mirror, the beam profile, glass, wavelengths |
 | `analyses.md` | `c.analysis` `c.distortion` `c.field_sweep` `c.collimation` `c.focal_rays` `c.overlays` `c.glass_path` `c.transmission` `c.dispersion` `c.vignetting` `c.wavefront` `c.ideal_lens_path` `c.polychromatic` `c.beam_crossing` `c.image_simulation` `c.focus_curves` `c.availability` | spot, through-focus, MTF, ray fan, field curvature, f-number, distortion, footprint, back aperture, RMS against field angle, collimation, rays through focus, teaching overlays, transmission, pulse dispersion, vignetting and relative illumination, wavefront, PSF and Strehl ratio, all wavelengths together (spot, MTF, focus shift), where scanned beams cross, image simulation, which analyses mean anything for a design; adding an analysis |
 | `bench.md` | `c.__init__` `c.state` `c.model` `c.placement` `c.apertures` `c.detector` `c.stop` `c.back_aperture` `c.key_planes` `c.moving` `c.gaps` `c.assemblies` `c.plossl` `c.replacement` `c.gap_optimisation` `c.focusing` `c.focal_links` `c.history` `c.examples` `c.named_designs` | any edit to the bench: place, move, gaps, locks, autofocus, planes on focal points, asm, Plossl, replace, optimise gap, undo |
-| `catalog.md` | `l.*` `c.user_parts` `scripts/make_thorlabs_catalog.py` | lens catalogue, lens selection, user parts |
-| `files.md` | `c.project_file` `c.zmx_import` | `.raycrafter` project files, ZMX import and export |
+| `catalog.md` | `l.*` `c.lens_support` `c.user_parts` `scripts/make_catalogs.py` | lens catalogue, lens selection, user parts |
+| `files.md` | `c.project_file` `c.zmx_import` `c.zmx_export` | `.raycrafter` project files, ZMX import and export |
 | `cad.md` | `c.step_export` `c.step_kernel` | STEP files for CAD tools, the optional CAD library |
 | `gui.md` | `g.*` `raycrafter.palette` `raycrafter.__main__` | anything in the window |
 | `report3d.md` | `r.*` `c.scene` `c.plot_geometry` | HTML report, live report, 3D scene, drawing geometry shared by GUI and report |
-| `scripting.md` | `raycrafter.api` `raycrafter.*_methods` `raycrafter.design_files` `raycrafter.__init__` `m.*` | Python `Bench`, MCP tools, agent link to the open window |
+| `scripting.md` | `raycrafter.api` `raycrafter.*_methods` `raycrafter.design_files` `raycrafter.__init__` `ct.*` `m.*` | Python `Bench`, MCP tools, agent link to the open window |
 | `lessons.md` | `raycrafter.lessons.*` `scripts/make_lesson_pages.py` | guided lessons: their format, checks, pictures, pages and the player |
 | `dev.md` | `pyproject.toml` CI `tests/` layout, `scripts/` (other) | tooling, tests, CI, releases, OL upgrades, "Test in Zemax" checks |
 
@@ -69,7 +69,7 @@ What is left unsupported and matters gets a `known problem` issue (CLAUDE.md).
 3. Project file (files.md): `DESIGN_KEYS`, `_design_to_dict`, `_design_from_dict`; an element
    also `element_to_dict` / `element_from_dict` (shared with `c.user_parts`); bump
    `FORMAT_VERSION` and add `_upgrade_from_version_N` to `_UPGRADES`.
-4. ZMX: `c.optic_builder.save_zmx` and `c.zmx_import.load_zmx`.
+4. ZMX: `c.zmx_export.save_zmx` and `c.zmx_import.load_zmx`.
 5. Optics and analyses: `build_optic`, `launch_rays`, `trace_fast`; time the fast path.
 6. Window (gui.md): `Tool`, `TOOL_DETAILS`, `tool_icons`, `ToolActions.choose_tool`, a
    `ContextBar` page; `SideView.update_view`, `axis_ranges`; `MW.is_dragging`,
@@ -105,14 +105,15 @@ Assumptions to check:
 ## Dependency direction (verified 261128)
 
 `c.prescription` <- `c.state` <- everything else in `c`. `c.optic_builder` builds the OL `Optic`
-from an OS; `c.analysis` traces it; `r` and `g` draw results; `raycrafter.api` and `m` drive OM.
+from an OS; `c.analysis` traces it; `r` and `g` draw results; `raycrafter.api` and `ct` drive OM
+(`m` publishes `ct` over MCP).
 `c.model` imports `l` (catalogue). OS is the hub: changing it touches files (project format),
 history (snapshots, free), scripting (`state_to_dict`), and gui.
 
 ## Hot files (conflict risk in parallel work)
 
 Commits touching them, of the 92 to 261128: `g.main_window` 32, `c.model` 27, `g.side_view` 22,
-`m.tools` 19, `c.state` 12, `raycrafter.api` 12, `palette` 11. Most edits there are additive
+`ct.tools` 19, `c.state` 12, `raycrafter.api` 12, `palette` 11. Most edits there are additive
 (a wrapper, a menu entry, a tool). Changing OS fields or the MW update path needs Rob's agreement
 before parallel work starts.
 

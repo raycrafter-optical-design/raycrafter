@@ -43,6 +43,7 @@ from raycrafter.core.state import (
     OpticalState,
     PlacedAperture,
     PlacedLens,
+    new_element_id,
 )
 from raycrafter.lenscatalog.catalog import CatalogEntry
 
@@ -321,6 +322,16 @@ def check_position(z_mm: float) -> None:
 # ---------------------------------------------------------------------- adding and removing
 
 
+def _give_own_ids(state: OpticalState, new_elements: list[AnyElement]) -> None:
+    """Give a new id to any element about to join the bench whose id is already taken, as
+    one copied from an element on the bench would be: no two elements share an id."""
+    taken = {element.element_id for element in state.elements}
+    for element in new_elements:
+        if element.element_id in taken:
+            element.element_id = new_element_id()
+        taken.add(element.element_id)
+
+
 def append_element(state: OpticalState, new_element: AnyElement) -> None:
     """Put an element just to the right of the rightmost one (at INITIAL_LENS_Z on an empty
     bench).
@@ -335,6 +346,7 @@ def append_element(state: OpticalState, new_element: AnyElement) -> None:
         If the new element is a lens and the gap to the image plane is locked, as it would
         split that gap.
     """
+    _give_own_ids(state, [new_element])
     elements = state.elements
     splits_image_gap = (
         isinstance(new_element, PlacedAperture) and bool(elements) and state.image_gap_locked
@@ -495,6 +507,7 @@ def insert_elements(
     if problem is not None:
         raise ValueError(problem)
 
+    _give_own_ids(state, new_elements)
     elements[new_index:new_index] = new_elements
     state.source_z = widened.source_z
     new_indices = list(range(new_index, new_index + len(new_elements)))

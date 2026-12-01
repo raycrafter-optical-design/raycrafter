@@ -18,12 +18,17 @@ import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from raycrafter.core.project_file import ProjectFileError, element_from_dict, element_to_dict
-from raycrafter.core.state import AnyElement, raycrafter_version
+from raycrafter.core.project_file import (
+    ProjectFileError,
+    element_from_dict,
+    element_to_dict,
+    make_surfaces_spherical,
+)
+from raycrafter.core.state import AnyElement, new_element_id, raycrafter_version
 
 PART_EXTENSION = ".raycrafter-part"
 FORMAT_NAME = "raycrafter-part"
-FORMAT_VERSION = 1
+FORMAT_VERSION = 2  # 2 added aspheric surfaces; version 1 is still read
 # The elements are listed under "lenses", the name they had before apertures (#71).
 PART_FILE_KEYS = ["format", "format_version", "written_by", "name", "lenses"]
 
@@ -57,10 +62,12 @@ class UserPart:
         return self.elements[-1].back_z - self.elements[0].z
 
     def elements_at(self, front_z: float) -> list[AnyElement]:
-        """Fresh copies of the elements, with the first front vertex at ``front_z`` (mm)."""
+        """Fresh copies of the elements, each with a new id, with the first front vertex at
+        ``front_z`` (mm)."""
         placed = copy.deepcopy(self.elements)
         for element in placed:
             element.z += front_z
+            element.element_id = new_element_id()
         return placed
 
 
@@ -148,16 +155,20 @@ def load_part(file_path: Path) -> UserPart:
         raise UserPartError(f"{file_path.name} could not be read: {error}") from error
     if not isinstance(data, dict) or data.get("format") != FORMAT_NAME:
         raise UserPartError(f"{file_path.name} is not a RayCrafter user part")
-    if data.get("format_version") != FORMAT_VERSION:
+    version = data.get("format_version")
+    if version not in range(1, FORMAT_VERSION + 1):
         raise UserPartError(
-            f"{file_path.name} has format version {data.get('format_version')!r}; this "
-            f"RayCrafter reads version {FORMAT_VERSION}"
+            f"{file_path.name} has format version {version!r}; this RayCrafter reads versions "
+            f"1 to {FORMAT_VERSION}"
         )
     if sorted(data) != sorted(PART_FILE_KEYS):
         raise UserPartError(f"{file_path.name} should have exactly the keys {PART_FILE_KEYS}")
     element_list = data["lenses"]
     if not isinstance(data["name"], str) or not isinstance(element_list, list) or not element_list:
         raise UserPartError(f"{file_path.name} needs a name and at least one element")
+    if version == 1:
+        for element_data in element_list:
+            make_surfaces_spherical(element_data)
     try:
         elements = [
             element_from_dict(element_data, f"element {index}", on_bench=False)
@@ -165,6 +176,10 @@ def load_part(file_path: Path) -> UserPart:
         ]
     except ProjectFileError as error:
         raise UserPartError(f"{file_path.name}: {error}") from error
+    # Loading can move the first front vertex, if its lens loses a dummy surface (#147).
+    start_z = elements[0].z
+    for element in elements:
+        element.z -= start_z
     return UserPart(name=data["name"], elements=elements, file_path=file_path)
 
 

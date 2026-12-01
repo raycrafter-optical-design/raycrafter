@@ -31,7 +31,7 @@ from raycrafter.core.transmission import (
 
 if TYPE_CHECKING:
     from raycrafter.core.state import OpticalState
-    from raycrafter.lenscatalog.catalog import CatalogEntry
+    from raycrafter.lenscatalog.catalog import LensCatalog
 
 
 class GlassMethods:
@@ -42,7 +42,7 @@ class GlassMethods:
         def _state(self, field_index: int | None = None) -> OpticalState: ...
 
         @property
-        def catalog(self) -> dict[str, CatalogEntry]: ...
+        def catalog(self) -> LensCatalog: ...
 
     def transmission(self, field_index: int | None = None) -> TransmissionResult:
         """The share of the light that gets through the glass and surfaces of the lenses,

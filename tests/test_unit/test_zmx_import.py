@@ -225,12 +225,12 @@ def test_apertures_in_the_file_are_read_reported_or_respected(tmp_path):
     assert "it blocks some of the file's rays" in notes
 
 
-def test_a_conic_surface_is_refused(mixed_bench, tmp_path):
-    zmx_path = tmp_path / "conic.zmx"
+def test_a_surface_of_another_shape_is_refused(mixed_bench, tmp_path):
+    zmx_path = tmp_path / "toroid.zmx"
     mixed_bench.save_zmx(str(zmx_path))
-    text = zmx_path.read_text().replace("SURF 1\n", "SURF 1\n  CONI -1.0\n", 1)
+    text = zmx_path.read_text().replace("TYPE STANDARD", "TYPE TOROIDAL")
     zmx_path.write_text(text)
-    with pytest.raises(ZmxImportError, match="conic"):
+    with pytest.raises(ZmxImportError, match="toroidal"):
         load_zmx(str(zmx_path), mixed_bench.catalog)
 
 

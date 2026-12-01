@@ -4,8 +4,8 @@
 ci:
     autoupdate_schedule: monthly
 
-# Files copied unchanged from other projects are left as they are.
-exclude: ^raycrafter/report/assets/three/(LICENSE|.*\.js)$
+# Files copied unchanged from other projects, and files saved by Zemax, are left as they are.
+exclude: ^(raycrafter/report/assets/three/(LICENSE|.*\.js)|tests/data/zemax/.*\.zmx)$
 
 repos:
     - repo: https://github.com/pre-commit/pre-commit-hooks

@@ -39,10 +39,12 @@ import numpy as np
 import pyqtgraph as pg
 from PyQt6.QtCore import QEvent, QPoint, QPointF, Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import QColor, QCursor, QFont
+from PyQt6.QtWidgets import QApplication
 
 from raycrafter import palette
 from raycrafter.core.analysis import RayPaths
 from raycrafter.core.apertures import DEFAULT_OPEN_DIAMETER_MM
+from raycrafter.core.back_aperture import has_no_size
 from raycrafter.core.field_colours import field_colours
 from raycrafter.core.focal_links import gap_notes
 from raycrafter.core.gaps import MIN_IMAGE_GAP_MM, SOURCE_GAP_INDEX, AirGap
@@ -53,10 +55,12 @@ from raycrafter.core.plot_geometry import (
     DEFAULT_AXIS_Z_RANGE,
     IMAGE_EDGE_GAP_MM,
     axis_ranges,
+    back_aperture_tag_text,
+    lens_label_text,
     ray_polylines,
     source_caption,
 )
-from raycrafter.core.state import AXIS_START_Z, AnyElement, PlacedAperture
+from raycrafter.core.state import AXIS_START_Z, AnyElement, PlacedAperture, PlacedLens
 from raycrafter.gui.axis_glyph import AxisGlyph
 from raycrafter.gui.detector_graphics import SideDetector
 from raycrafter.gui.gap_dimensions import EDITABLE, FIXED, LOCKED, GapDimensions, GapEditor
@@ -69,6 +73,7 @@ from raycrafter.gui.lens_shapes import (
     paraxial_grab_margin_mm,
     shape_for,
 )
+from raycrafter.gui.mirror_graphics import MirrorGraphics
 from raycrafter.gui.plane_guide import PlaneGuide
 from raycrafter.gui.ray_curves import style_ray_curves
 from raycrafter.gui.role_markers import RoleMarkers
@@ -84,6 +89,14 @@ TICK_FONT_SCALE = 0.9  # the axis numbers are a little smaller than the default
 LENS_NAME_GAP_PX = 3  # gap between the top of a lens and its name tag
 IMAGE_HOVER_TOLERANCE_PX = 6  # a pointer this close to the image line counts as over it
 GHOST_Z_VALUE = 80  # the ghost is drawn above the lenses on the bench
+
+
+def option_key_held() -> bool:
+    """True while Option (Alt on Windows) is held: it changes the lens label under the pointer.
+
+    Qt reports Option as the Alt modifier on macOS too.
+    """
+    return bool(QApplication.keyboardModifiers() & Qt.KeyboardModifier.AltModifier)
 
 
 class SideView(pg.PlotWidget):
@@ -199,6 +212,7 @@ class SideView(pg.PlotWidget):
         self.teaching = TeachingOverlays(self.getPlotItem())  # drawn by the main window
         self.gap_dimensions = GapDimensions(side)
         self.detector = SideDetector(self)
+        self.mirror = MirrorGraphics(self.getPlotItem())
         self.role_markers: RoleMarkers | None = None  # made once the name tag exists
         self.guide: PlaneGuide | None = None  # likewise
 
@@ -318,6 +332,7 @@ class SideView(pg.PlotWidget):
         self.update_image_line_movable()
         self.update_source_line()
         self.detector.update()
+        self.mirror.update(self.model.state)
 
         self.refresh_element_colours()
         self.update_gap_dimensions()
@@ -518,7 +533,9 @@ class SideView(pg.PlotWidget):
         for marked_index in (self.hovered_index, self.highlighted_element_index):
             if marked_index is not None and marked_index < len(self.model.state.elements):
                 darkened += self.model.block_indices(marked_index)
-        if isinstance(element, PlacedAperture):
+        if has_no_size(element):
+            normal, hover = palette.BACK_APERTURE, palette.BACK_APERTURE_HOVER
+        elif isinstance(element, PlacedAperture):
             normal = palette.APERTURE_OPEN if element.is_open else palette.APERTURE
             hover = palette.APERTURE_OPEN_HOVER if element.is_open else palette.APERTURE_HOVER
         elif element.assembly_id is not None:
@@ -600,12 +617,17 @@ class SideView(pg.PlotWidget):
             return
 
         element = self.model.state.elements[self.hovered_index]
+        name = element.name
+        if isinstance(element, PlacedLens) and option_key_held():
+            # Option (Alt) swaps the part number for the supplier, diameter and focal length.
+            focal_length_mm = self.model.lens_focal_length_mm(self.hovered_index)
+            name = lens_label_text(element, focal_length_mm)
         assembly_name = self.model.assembly_name(self.hovered_index)
-        text = element.name if assembly_name is None else f"{element.name} · {assembly_name}"
+        text = name if assembly_name is None else f"{name} · {assembly_name}"
         if element.is_stop:
             text += " · stop"
         if element.is_back_aperture:
-            text += " · back aperture"
+            text += f" · {back_aperture_tag_text(element)}"
         self._show_name_tag(
             text,
             element.z,

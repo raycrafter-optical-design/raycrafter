@@ -12,6 +12,7 @@ from dataclasses import replace
 
 import numpy as np
 
+from raycrafter.core import scan_mirror
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.state import (
     AXIS_START_Z,
@@ -105,6 +106,22 @@ def swung_to_angle(state: OpticalState, light: AnyField, angle_deg: float) -> An
     return replace(light, height_x_mm=0.0, height_y_mm=height_mm)
 
 
+def set_field_value(state: OpticalState, field_index: int, attribute: str, value: float) -> None:
+    """Set one value of a field, e.g. its ``angle_deg``.
+
+    Under a scan mirror a wavelength changes at every angle and a vergence in every beam
+    (``scan_mirror.fields_sharing``).
+
+    Raises
+    ------
+    ValueError
+        If the scan mirror sets that value.
+    """
+    scan_mirror.check_may_set(state, [attribute])
+    for light in scan_mirror.fields_sharing(state, field_index, attribute):
+        setattr(light, attribute, float(value))
+
+
 def set_finite_object(state: OpticalState, finite: bool) -> None:
     """Make every field an object point (``finite``) or a beam, keeping its chief ray.
 
@@ -120,6 +137,8 @@ def set_finite_object(state: OpticalState, finite: bool) -> None:
     """
     if finite == state.has_finite_object:
         return
+    if finite:
+        state.scan_mirror.enabled = False  # a mirror turns beams
     if finite and state.lenses and source_to_lens_mm(state) <= 0.0:
         place_object_in_front(state)
     if finite and state.elements:

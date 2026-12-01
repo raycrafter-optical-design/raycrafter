@@ -4,13 +4,33 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from PyQt6.QtWidgets import QMenu
+from PyQt6.QtWidgets import QInputDialog, QMenu
 
+from raycrafter.core.back_aperture import has_no_size
 from raycrafter.core.state import PlacedLens
 from raycrafter.gui.move_to_menu import add_move_to_menu
 
+SUGGESTED_PUPIL_DIAMETER_MM = 10.0  # what "Set pupil diameter…" starts with
+LARGEST_PUPIL_DIAMETER_MM = 200.0
+
 if TYPE_CHECKING:
     from raycrafter.gui.main_window import MainWindow
+
+
+def ask_pupil_diameter(window: MainWindow, element_index: int) -> None:
+    """Ask for the diameter of a back aperture that has none, and set it."""
+    diameter_mm, accepted = QInputDialog.getDouble(
+        window,
+        "Pupil diameter",
+        "Diameter of the back aperture (mm):",
+        value=SUGGESTED_PUPIL_DIAMETER_MM,
+        min=0.1,
+        max=LARGEST_PUPIL_DIAMETER_MM,
+        decimals=2,
+    )
+    if accepted:
+        window.model.set_aperture_diameter(element_index, diameter_mm)
+        window.request_update()
 
 
 def build_element_menu(window: MainWindow, element_index: int) -> QMenu:
@@ -52,6 +72,12 @@ def build_element_menu(window: MainWindow, element_index: int) -> QMenu:
     back_action.triggered.connect(
         lambda chosen: window.set_back_aperture(element_index if chosen else None)
     )
+
+    if has_no_size(element):
+        size_action = menu.addAction("Set pupil diameter…")
+        size_action.setToolTip("Give the back aperture a size: light outside it is then blocked")
+        menu.setToolTipsVisible(True)
+        size_action.triggered.connect(lambda: ask_pupil_diameter(window, element_index))
 
     menu.addSeparator()
     # Lenses joined by locked gaps can be made one assembly, unless they already are.

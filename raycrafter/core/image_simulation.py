@@ -65,7 +65,7 @@ from raycrafter.core.fields import field_height_mm, source_to_lens_mm, swung_to_
 from raycrafter.core.glass_path import formula_range_notes
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.ray_launch import join_rays, launch_fields_reporting, trace_rays
-from raycrafter.core.state import AnyField, BeamField, OpticalState
+from raycrafter.core.state import AnyField, BeamField, BeamProfile, OpticalState, ScanMirror
 from raycrafter.core.stop import set_stop, stop_index, with_stop_filled
 from raycrafter.core.vignetting import light_from_scene
 from raycrafter.core.wavefront import SWEEP_PUPIL_SAMPLES, trace_wavefronts
@@ -447,7 +447,15 @@ def _lighting(state: OpticalState) -> tuple[OpticalState, list[str]]:
         source_z = state.first_surface_z() if stop is None else state.elements[stop].z
     else:
         centred = replace(light, height_x_mm=0.0, height_y_mm=0.0)
-    lit = replace(state, fields=[centred], selected_field_index=0, source_z=source_z)
+    # A picture's light comes from the scene: uniform, with no scan mirror in its way.
+    lit = replace(
+        state,
+        fields=[centred],
+        selected_field_index=0,
+        source_z=source_z,
+        scan_mirror=ScanMirror(),
+        beam_profile=BeamProfile.UNIFORM,
+    )
     if 0.0 < _share_through_on_axis(lit) < 1.0:
         lit = _with_limiting_aperture_filled(lit)
         notes.append(

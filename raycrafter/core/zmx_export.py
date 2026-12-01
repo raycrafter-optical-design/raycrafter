@@ -1,0 +1,279 @@
+"""Save a RayCrafter bench as a Zemax .zmx file.
+
+Optiland writes the file, from the system ``optic_builder`` builds, and its text is then
+corrected where Zemax would otherwise understand it differently. Each correction is a
+function of the file's lines, and says what Optiland writes and what Zemax needs. Every one
+is listed in ``optiland_fix.md``.
+
+Zemax gives every field the same object and entrance pupil, so those come from the selected
+field. Every field's angle and wavelength is written (each once), with the selected field's
+wavelength as the primary one. Field offsets are not exported. A finite object is written as
+one: object distance, object-space NA and object heights (each point's distance from the
+axis).
+
+A Zemax file has one stop, and its tilted beams turn about it. RayCrafter's beams turn about
+the source plane, so when that is in front of the first surface (a scan mirror, say) and the
+fields do not fill a stop, the file gets one more surface: a flat one in air at the source
+plane, which carries the stop, with the beam's width there as the entrance pupil diameter.
+It is surface 1, so every later surface has a number one higher than in RayCrafter.
+"""
+
+from __future__ import annotations
+
+import warnings
+from pathlib import Path
+
+import numpy as np
+from optiland.fileio import save_zemax_file
+from optiland.geometries import EvenAsphere
+from optiland.optic import Optic
+
+from raycrafter.core import ray_launch
+from raycrafter.core.optic_builder import (
+    build_optic_for_beam,
+    build_optic_for_object,
+    object_distance_mm,
+)
+from raycrafter.core.state import BeamField, ObjectPoint, OpticalState, PlacedLens
+from raycrafter.core.stop import filled_stop
+from raycrafter.lenscatalog import vendors
+
+DEFAULT_GLASS_CATALOGUE = "SCHOTT"  # named when no lens on the bench says which it needs
+MIN_SOURCE_GAP_MM = 1e-6  # a source plane nearer to the first surface than this is on it
+
+
+def save_zmx(state: OpticalState, file_path: str) -> None:
+    """Write the system to a Zemax .zmx file (see this module's docstring for what is kept).
+
+    Parameters
+    ----------
+    state : OpticalState
+        The bench.
+    file_path : str
+        Where to write the file.
+    """
+    optic = _optic_for_export(state)
+    with warnings.catch_warnings():
+        # Glasses missing from Zemax's catalogue are written as model glass; that warning is
+        # expected.
+        warnings.simplefilter("ignore")
+        save_zemax_file(optic, file_path)
+
+    path = Path(file_path)
+    lines = path.read_text(encoding="utf-8").split("\n")
+    # First, as it numbers the surfaces as the optic does.
+    lines = write_aspheric_coefficients(lines, aspheric_coefficients(optic))
+    lines = fix_semi_diameters(lines)
+    lines = set_glass_catalogues(lines, glass_catalogues(state))
+    lines = set_paraxial_opd_mode(lines)
+    gap_mm = source_plane_stop_gap_mm(state)
+    if gap_mm is not None:
+        beam = state.selected_field
+        assert isinstance(beam, BeamField)  # an object point gets no stop there
+        distance_mm = object_distance_mm(beam.vergence_dioptres)
+        lines = put_stop_at_source_plane(lines, gap_mm, distance_mm)
+    path.write_text("\n".join(lines), encoding="utf-8")
+
+
+def _optic_for_export(state: OpticalState) -> Optic:
+    """The Optiland system to write, with the selected field's object and pupil and every
+    field's angle (or object height) and wavelength."""
+    selected = state.selected_field
+    if isinstance(selected, ObjectPoint):
+        heights_mm = sorted(
+            {
+                float(np.hypot(point.height_x_mm, point.height_y_mm))
+                for point in state.fields
+                if isinstance(point, ObjectPoint)
+            }
+        )
+        optic = build_optic_for_object(state, selected, field_heights_mm=heights_mm)
+    else:
+        field_angles = sorted(
+            {abs(beam.angle_deg) for beam in state.fields if isinstance(beam, BeamField)}
+        )
+        if source_plane_stop_gap_mm(state) is None:
+            # Zemax's object and pupil are at the first lens, so describe the beam there.
+            beam = ray_launch.beam_at_first_lens(state, selected)
+        else:
+            beam = selected  # the pupil is the beam as it is at the source plane
+        optic = build_optic_for_beam(state, beam, field_angles=field_angles)
+    for wavelength_nm in sorted({field.wavelength_nm for field in state.fields}):
+        if wavelength_nm != selected.wavelength_nm:
+            optic.wavelengths.add(wavelength_nm / 1000.0)
+    return optic
+
+
+def source_plane_stop_gap_mm(state: OpticalState) -> float | None:
+    """How far (mm) the source plane is in front of the first surface, if the file's stop
+    belongs there; None if the stop stays on a surface of the bench.
+
+    It belongs at the source plane for beams that do not fill a stop, when the source plane
+    is in front of the first lens or set aperture.
+    """
+    if not isinstance(state.selected_field, BeamField) or filled_stop(state) is not None:
+        return None
+    if not any(element.surface_count for element in state.elements):
+        return None
+    gap_mm = state.first_surface_z() - state.source_z
+    return gap_mm if gap_mm > MIN_SOURCE_GAP_MM else None
+
+
+def put_stop_at_source_plane(
+    lines: list[str], gap_mm: float, object_to_source_mm: float
+) -> list[str]:
+    """Move the stop to a new flat surface in air, ``gap_mm`` in front of the first surface.
+
+    Parameters
+    ----------
+    lines : list of str
+        The file as written, with its pupil describing the beam at the source plane.
+    gap_mm : float
+        From the new surface to the first one.
+    object_to_source_mm : float
+        From the object to the new surface; infinite for a collimated beam.
+    """
+    without_stop = [line for line in lines if line != "  STOP"]
+    header, object_surface, *later_surfaces = _surface_blocks(without_stop)
+    distance = "INFINITY" if np.isinf(object_to_source_mm) else repr(float(object_to_source_mm))
+    object_surface = [
+        f"  DISZ {distance}" if line.startswith("  DISZ ") else line for line in object_surface
+    ]
+    stop_surface = [
+        "SURF 1",
+        "  TYPE STANDARD",
+        "  STOP",
+        "  CURV 0.0",
+        "  MIRR 2 0",
+        f"  DISZ {float(gap_mm)!r}",
+    ]
+    renumbered = [
+        [f"SURF {number}", *surface[1:]] for number, surface in enumerate(later_surfaces, start=2)
+    ]
+    surfaces = [object_surface, stop_surface, *renumbered]
+    return header + [line for surface in surfaces for line in surface]
+
+
+def aspheric_coefficients(optic: Optic) -> dict[int, list[float]]:
+    """The aspheric coefficients of the optic's even aspheres, by surface number."""
+    return {
+        number: [float(value) for value in surface.geometry.coefficients]
+        for number, surface in enumerate(optic.surfaces.surfaces)
+        if isinstance(surface.geometry, EvenAsphere)
+    }
+
+
+def write_aspheric_coefficients(
+    lines: list[str], coefficients_by_surface: dict[int, list[float]]
+) -> list[str]:
+    """Write every aspheric coefficient of each ``EVENASPH`` surface, however small.
+
+    Optiland 0.6.3 leaves out a ``PARM`` of 1e-16 or less, but the coefficients of high
+    powers of h are often smaller than that, and matter: 1e-19 h^16 is 0.2 um at h = 12 mm,
+    and far more on a larger lens. ``PARM n`` is the coefficient of h^(2n); a missing one is
+    zero.
+
+    Parameters
+    ----------
+    lines : list of str
+        The file as written.
+    coefficients_by_surface : dict of int to list of float
+        The coefficients, from h^2 upwards, of each surface that has them.
+    """
+    corrected: list[str] = []
+    # The first block is the file's header, so block n + 1 is surface n.
+    for number, block in enumerate(_surface_blocks(lines), start=-1):
+        if number in coefficients_by_surface:
+            block = [line for line in block if not line.startswith("  PARM ")]
+            position = block.index("  TYPE EVENASPH") + 1
+            block[position:position] = [
+                f"  PARM {term} {value:.16E}"
+                for term, value in enumerate(coefficients_by_surface[number], start=1)
+                if value != 0.0
+            ]
+        corrected += block
+    return corrected
+
+
+def fix_semi_diameters(lines: list[str]) -> list[str]:
+    """Give every surface with a round aperture a fixed semi-diameter of the same size.
+
+    Optiland 0.6.3 writes no ``DIAM`` for such a surface, so Zemax sizes it to the rays.
+    Where it does write one (the stop, when the fields fill it), it is ``DIAM <value>`` alone,
+    which Zemax reads as automatic, and the value is the stop's diameter. Zemax needs
+    ``DIAM <radius> 1 0 0 1 ""``, the 1 marking it as fixed, and takes the mechanical
+    semi-diameter from ``MEMA``. The aperture (``CLAP``) stays: it is what blocks rays.
+    Surfaces without one (object, image), and a closed iris (outer radius 0), are left to
+    Zemax.
+    """
+    corrected: list[str] = []
+    for block in _surface_blocks(lines):
+        clap = next((line.split() for line in block if line.startswith("  CLAP ")), None)
+        radius_mm = 0.0 if clap is None else float(clap[2])
+        if radius_mm > 0:
+            block = [line for line in block if not line.startswith("  DIAM ")]
+            position = next(
+                number for number, line in enumerate(block) if line.startswith("  CLAP ")
+            )
+            block[position:position] = [
+                f'  DIAM {radius_mm!r} 1 0 0 1 ""',
+                f'  MEMA {radius_mm!r} 0 0 0 1 ""',
+            ]
+        corrected += block
+    return corrected
+
+
+def glass_catalogues(state: OpticalState) -> list[str]:
+    """The Zemax glass catalogues the bench's lenses need, each once, in bench order.
+
+    They are those named (``GCAT``) in the vendors' own files for the lenses. A bench with
+    no catalogue lens gets ``DEFAULT_GLASS_CATALOGUE``.
+    """
+    catalog = vendors.load_catalog()
+    names: list[str] = []
+    for element in state.elements:
+        if not isinstance(element, PlacedLens) or element.vendor is None:
+            continue
+        entry = catalog.get(element.part_number, element.vendor)
+        if entry is None:
+            continue  # a user's own part
+        for line in entry.zmx_text.splitlines():
+            if line.startswith("GCAT "):
+                names += line.split()[1:]
+    return list(dict.fromkeys(names)) or [DEFAULT_GLASS_CATALOGUE]
+
+
+def set_glass_catalogues(lines: list[str], catalogues: list[str]) -> list[str]:
+    """Name the glass catalogues (``GCAT``) in the file's header.
+
+    Optiland 0.6.3 names only the catalogues of glasses made with an explicit reference,
+    which RayCrafter's are not. Old glass names, such as BK7 and SF2, are in catalogues
+    Zemax may not search unless told to.
+    """
+    first_surface = next(number for number, line in enumerate(lines) if line.startswith("SURF "))
+    header = [line for line in lines[:first_surface] if not line.startswith("GCAT ")]
+    return [*header, "GCAT " + " ".join(catalogues), *lines[first_surface:]]
+
+
+def set_paraxial_opd_mode(lines: list[str]) -> list[str]:
+    """Ask Zemax to treat every ``PARAXIAL`` surface as a perfect lens in optical path too.
+
+    Optiland 0.6.3 writes only the focal length (``PARM 1``). ``PARM 2`` is Zemax's OPD
+    mode, and 1 is what Zemax's own files carry. It changes wavefront results, not rays.
+    """
+    corrected: list[str] = []
+    for block in _surface_blocks(lines):
+        if "  TYPE PARAXIAL" in block:
+            position = next(
+                number for number, line in enumerate(block) if line.startswith("  PARM 1 ")
+            )
+            block = [*block[: position + 1], "  PARM 2 1", *block[position + 1 :]]
+        corrected += block
+    return corrected
+
+
+def _surface_blocks(lines: list[str]) -> list[list[str]]:
+    """The lines split before every ``SURF``: the header first, then one block per surface."""
+    starts = [0] + [number for number, line in enumerate(lines) if line.startswith("SURF ")]
+    ends = starts[1:] + [len(lines)]
+    return [lines[start:end] for start, end in zip(starts, ends)]

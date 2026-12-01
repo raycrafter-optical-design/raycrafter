@@ -6,6 +6,7 @@ import numpy as np
 import pytest
 
 from raycrafter import Bench
+from raycrafter.control.tools import DesignTools
 from raycrafter.core import analysis
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.optic_builder import build_optic
@@ -18,7 +19,6 @@ from raycrafter.core.project_file import (
 from raycrafter.core.ray_launch import launch_rays, pupil_points, trace_rays, unaimable_fields
 from raycrafter.core.state import AXIS_START_Z, BeamField, ObjectPoint
 from raycrafter.core.stop import filled_stop, stop_index
-from raycrafter.mcp_server.tools import DesignTools
 from raycrafter.report import build_report_html
 
 

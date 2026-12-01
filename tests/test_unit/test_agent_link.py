@@ -5,10 +5,10 @@ import json
 import anyio
 import pytest
 
+from raycrafter.control.link import LinkClient, LinkServer, LinkUnavailable
+from raycrafter.control.tools import DesignTools
 from raycrafter.core.model import OpticalModel
-from raycrafter.mcp_server.link import LinkClient, LinkServer, LinkUnavailable
 from raycrafter.mcp_server.server import build_server
-from raycrafter.mcp_server.tools import DesignTools
 
 
 @pytest.fixture

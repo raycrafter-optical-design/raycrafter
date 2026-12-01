@@ -66,7 +66,7 @@ provides this with **worktrees**: extra folders, each with its own branch checke
 sharing one repository. So each parallel job is one worktree on one branch.
 
 - Work in parallel only on topics that do not overlap. The files that most changes touch
-  (`main_window.py`, `model.py`, `side_view.py`, `mcp_server/tools.py`, `state.py`) are listed in
+  (`main_window.py`, `model.py`, `side_view.py`, `control/tools.py`, `state.py`) are listed in
   `agent_docs/README.md`; two jobs that both need to change one of them heavily, or that change
   `OpticalState`, should be agreed first or done one after the other.
 - **Keep worktrees out of Dropbox**, so that Dropbox does not sync several checkouts to every

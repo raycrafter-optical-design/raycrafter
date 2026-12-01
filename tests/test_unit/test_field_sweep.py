@@ -11,6 +11,7 @@ import numpy as np
 import pytest
 
 from raycrafter import Bench
+from raycrafter.control.tools import DesignTools
 from raycrafter.core import analysis
 from raycrafter.core.examples import basic_microscope
 from raycrafter.core.field_sweep import (
@@ -21,7 +22,6 @@ from raycrafter.core.field_sweep import (
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.plot_geometry import field_of_view_text, footprint_view_half_width_mm
 from raycrafter.core.state import BeamField, ObjectPoint, state_to_dict
-from raycrafter.mcp_server.tools import DesignTools
 
 LENS_Z_MM = 300.0
 

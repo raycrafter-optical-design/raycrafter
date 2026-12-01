@@ -2,7 +2,7 @@
 
 Run ``raycrafter-mcp`` (or ``python -m raycrafter.mcp_server.server``) and an MCP client such
 as the Claude desktop app can then start it over stdio and call the tools. If a RayCrafter
-window is open, the tools act on its design (see ``raycrafter.mcp_server.link``); otherwise
+window is open, the tools act on its design (see ``raycrafter.control.link``); otherwise
 they act on the server's own headless ``OpticalModel``. Nothing may be printed to standard
 output, because that is the channel the protocol itself uses.
 """
@@ -17,9 +17,9 @@ from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.server.mcpserver.utilities.types import Image
 
+from raycrafter.control.link import LinkClient, LinkUnavailable
+from raycrafter.control.tools import TOOL_NAMES, DesignTools
 from raycrafter.core.model import OpticalModel
-from raycrafter.mcp_server.link import LinkClient, LinkUnavailable
-from raycrafter.mcp_server.tools import TOOL_NAMES, DesignTools
 from raycrafter.report import image_figures
 
 SERVER_INSTRUCTIONS = (
@@ -27,7 +27,8 @@ SERVER_INSTRUCTIONS = (
     "enters from the left (small z) along the axis, passes the lenses in order of z, and "
     "reaches the image plane. Start with get_design, find lenses with search_lenses, edit "
     "with the lens and field tools, then read the result with get_summary and the other "
-    "analyses. Distances are in mm and angles in degrees; lens and field indices start at 0. "
+    "analyses. Distances are in mm and angles in degrees; element and field indices start at "
+    "0, and an element's id (text) does not change when its index does. "
     "Every result says in connected_to whether it came from the user's open RayCrafter "
     "window (which shows your changes live) or from a headless design with no window."
 )
@@ -83,7 +84,7 @@ def _plot_tool(get_plot_png: Callable[[str], bytes]) -> Callable:
 
         kind is one of: ray_diagram, spot_diagram, detector, through_focus, mtf, ray_fan,
         field_curvature, grid_distortion, distortion, footprint, rms_vs_field, back_aperture,
-        pupil_walk, vignetting (against field angle), psf, wavefront_vs_field (Strehl and
+        pupil_walk, pupil_power, vignetting (against field angle), psf, wavefront_vs_field (Strehl and
         wavefront error), colour_spot, colour_mtf and focal_shift (all the design's wavelengths
         together), image_simulation (a chessboard as the design images it), focal_rays,
         teaching (the ray diagram with the teaching overlays), transmission and dispersion

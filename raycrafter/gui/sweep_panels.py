@@ -36,6 +36,10 @@ from raycrafter.core.plot_geometry import (
     footprint_view_half_width_mm,
     grid_polylines,
     largest_magnitude,
+    power_angles_deg,
+    power_axis_label,
+    power_curves,
+    power_text,
     unaimable_sweep_text,
     vignetting_curves,
     vignetting_notes,
@@ -229,8 +233,9 @@ class VignettingPanel(pg.PlotWidget):
 
 
 class BackAperturePanel(QWidget):
-    """The beams on the back aperture, or where the beam's centre is against scan angle;
-    two buttons above the plot choose which."""
+    """The beams on the back aperture, where the beam's centre is against scan angle, or the
+    power there against scan angle; buttons above the plot choose which. The power off a scan
+    mirror is shown whether or not a back aperture is marked."""
 
     def __init__(self) -> None:
         super().__init__()
@@ -240,23 +245,29 @@ class BackAperturePanel(QWidget):
         # At the top middle, clear of a walk curve, which runs through the middle of the plot.
         self.walk_legend = self.walk_plot.getPlotItem().addLegend(colCount=2)
         self.walk_legend.anchor((0.5, 0), (0.5, 0), offset=(0, 2))
-        self.plots = (self.footprint_plot, self.walk_plot)
+        self.power_plot = _plain_plot("scan angle (deg)", "%")
+        self.power_legend = self.power_plot.getPlotItem().addLegend(colCount=2)
+        self.power_legend.anchor((0.5, 1), (0.5, 1), offset=(0, -2))
+        self.plots = (self.footprint_plot, self.walk_plot, self.power_plot)
         self.stack = QStackedWidget()
         for plot_widget in self.plots:
             self.stack.addWidget(plot_widget)
 
         self.footprint_button = QRadioButton("Footprint")
         self.walk_button = QRadioButton("Beam centre")
+        self.power_button = QRadioButton("Power")
         self.footprint_button.setChecked(True)
         view_buttons = QButtonGroup(self)
-        view_buttons.addButton(self.footprint_button)
-        view_buttons.addButton(self.walk_button)
-        self.footprint_button.toggled.connect(
-            lambda footprint_chosen: self.stack.setCurrentIndex(0 if footprint_chosen else 1)
-        )
         controls = QHBoxLayout()
-        controls.addWidget(self.footprint_button)
-        controls.addWidget(self.walk_button)
+        buttons = (self.footprint_button, self.walk_button, self.power_button)
+        for number, button in enumerate(buttons):
+            view_buttons.addButton(button, number)
+            controls.addWidget(button)
+        view_buttons.idClicked.connect(self.stack.setCurrentIndex)
+        for number, button in enumerate(buttons):  # as a script may choose one
+            button.toggled.connect(
+                lambda chosen, number=number: chosen and self.stack.setCurrentIndex(number)
+            )
         controls.addStretch()
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -274,12 +285,13 @@ class BackAperturePanel(QWidget):
     def show_result(
         self, result: BackApertureResult, colours: list[str], selected_index: int
     ) -> None:
-        """Draw both plots; with nothing marked, the titles say how to mark an element."""
+        """Draw the plots; with nothing marked, the titles say how to mark an element."""
         footprint_plot = self.footprint_plot.getPlotItem()
         walk_plot = self.walk_plot.getPlotItem()
         footprint_plot.clear()
         walk_plot.clear()
         self.walk_legend.clear()
+        self._show_power(result)
         if not result.field_footprints:
             footprint_plot.setTitle(NO_BACK_APERTURE_TITLE, size="10pt")
             walk_plot.setTitle(NO_BACK_APERTURE_TITLE, size="10pt")
@@ -328,3 +340,26 @@ class BackAperturePanel(QWidget):
         limit = largest_magnitude(centres, floor=0.1) * 1.1
         walk_plot.setYRange(-limit, limit, padding=0)
         walk_plot.setXRange(result.angles_deg[0], result.angles_deg[-1], padding=0.02)
+
+    def _show_power(self, result: BackApertureResult) -> None:
+        """Draw the power against scan angle."""
+        plot = self.power_plot.getPlotItem()
+        plot.clear()
+        self.power_legend.clear()
+        curves = power_curves(result)
+        if not curves:
+            plot.setTitle(NO_BACK_APERTURE_TITLE, size="10pt")
+            self.power_plot.setToolTip("")
+            return
+        angles = power_angles_deg(result)
+        # The mirror's dashed curve is drawn last, so that it shows where the two lie together.
+        for name, values, colour, dashed in reversed(curves):
+            style = Qt.PenStyle.DashLine if dashed else Qt.PenStyle.SolidLine
+            pen = pg.mkPen(colour, width=2, style=style)
+            plot.plot(angles, values, pen=pen, name=name, connect="finite")
+        plot.setTitle(power_axis_label(result), size="9pt")
+        self.power_plot.setToolTip(power_text(result))
+        # From a little below the lowest curve, so that a change of a few percent is seen.
+        low = min(float(np.nanmin(values, initial=100.0)) for _n, values, _c, _d in curves)
+        plot.setYRange(max(0.0, low - 10.0), 101.0, padding=0.02)
+        plot.setXRange(angles[0], angles[-1], padding=0.02)

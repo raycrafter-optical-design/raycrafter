@@ -22,12 +22,20 @@ from __future__ import annotations
 from dataclasses import dataclass, field, replace
 
 import numpy as np
+from optiland.apodization import GaussianApodization
 from optiland.mtf import FFTMTF
 from optiland.optic import Optic
 from optiland.rays import RealRays
 
-from raycrafter.core import detector
+from raycrafter.core import detector, scan_mirror
 from raycrafter.core.apertures import open_diameter_mm
+from raycrafter.core.beam_profile import (
+    GAUSSIAN_EDGE_SD,
+    gaussian_diffraction_limit,
+    is_gaussian,
+    ray_weights,
+    weighted_mean,
+)
 from raycrafter.core.optic_builder import (
     build_optic,
     build_optic_for_beam,
@@ -75,6 +83,9 @@ class SpotResult:
     the sine of the half-angle of the converging cone (0 for a parallel beam), and
     ``wavelength_um`` the wavelength the rays were traced at.
 
+    Each ray counts by its brightness (``weight``, see ``beam_profile``) in the centroid,
+    the RMS radius and the best focus.
+
     Only rays that reach the image plane are included. If none do, the arrays are empty and
     ``rms_radius`` is NaN.
     """
@@ -89,6 +100,7 @@ class SpotResult:
     slope_y: np.ndarray
     numerical_aperture: float
     wavelength_um: float
+    weight: np.ndarray
 
     @property
     def has_light(self) -> bool:
@@ -139,7 +151,7 @@ class DetectorLight:
 
     x: np.ndarray  # mm, where each ray that reaches the image plane meets it
     y: np.ndarray
-    fraction: float  # of the rays launched, those that land on the active area (0 to 1)
+    fraction: float  # of the light launched, that which lands on the active area (0 to 1)
 
 
 @dataclass
@@ -218,10 +230,13 @@ def transmitted(rays) -> np.ndarray:
     return (np.asarray(rays.i, dtype=float) > 0) & finite
 
 
-def spot_from_rays(rays, wavelength_um: float, which: slice = slice(None)) -> SpotResult:
+def spot_from_rays(
+    rays, wavelength_um: float, which: slice = slice(None), *, brightness: np.ndarray
+) -> SpotResult:
     """Build a SpotResult from the transmitted Optiland rays traced to the image plane.
 
-    ``which`` picks the spot's rays out of a trace that holds others too.
+    ``which`` picks the spot's rays out of a trace that holds others too, and ``brightness``
+    is the weight of each of those (``beam_profile.ray_weights``).
     """
     keep = np.zeros(np.size(rays.x), dtype=bool)
     keep[which] = transmitted(rays)[which]
@@ -238,6 +253,7 @@ def spot_from_rays(rays, wavelength_um: float, which: slice = slice(None)) -> Sp
             slope_y=no_rays,
             numerical_aperture=0.0,
             wavelength_um=wavelength_um,
+            weight=no_rays,
         )
 
     x, y = np.asarray(rays.x, dtype=float)[keep], np.asarray(rays.y, dtype=float)[keep]
@@ -245,8 +261,11 @@ def spot_from_rays(rays, wavelength_um: float, which: slice = slice(None)) -> Sp
     direction_y = np.asarray(rays.M, dtype=float)[keep]
     direction_z = np.asarray(rays.N, dtype=float)[keep]
 
-    centroid_x, centroid_y = x.mean(), y.mean()
-    rms_radius = float(np.sqrt(np.mean((x - centroid_x) ** 2 + (y - centroid_y) ** 2)))
+    arrived_among_them = keep[which]
+    weight = np.asarray(brightness, dtype=float)[arrived_among_them]
+    centroid_x, centroid_y = weighted_mean(x, weight), weighted_mean(y, weight)
+    squared = (x - centroid_x) ** 2 + (y - centroid_y) ** 2
+    rms_radius = float(np.sqrt(weighted_mean(squared, weight)))
 
     # Numerical aperture: the largest angle of any ray from the mean direction of the beam
     # (using the mean direction handles tilted beams). A parallel beam gives zero.
@@ -263,6 +282,7 @@ def spot_from_rays(rays, wavelength_um: float, which: slice = slice(None)) -> Sp
         slope_y=direction_y / direction_z,
         numerical_aperture=float(cone_sine.max()),
         wavelength_um=wavelength_um,
+        weight=weight,
     )
 
 
@@ -278,8 +298,10 @@ def rms_through_focus(spot: SpotResult, offsets) -> np.ndarray:
     offsets = np.asarray(offsets, dtype=float)[:, None]
     xs = spot.position_x[None, :] + spot.slope_x[None, :] * offsets
     ys = spot.position_y[None, :] + spot.slope_y[None, :] * offsets
-    spread = (xs - xs.mean(axis=1, keepdims=True)) ** 2 + (ys - ys.mean(axis=1, keepdims=True)) ** 2
-    return np.sqrt(spread.mean(axis=1))
+    share_of_light = spot.weight / spot.weight.sum()
+    spread = (xs - (xs @ share_of_light)[:, None]) ** 2
+    spread += (ys - (ys @ share_of_light)[:, None]) ** 2
+    return np.sqrt(spread @ share_of_light)
 
 
 def airy_radius(spot: SpotResult) -> float | None:
@@ -303,7 +325,25 @@ def _trace_field(
 def _trace_spot(state: OpticalState, optic: Optic, beam: AnyField) -> SpotResult:
     """Trace a hexapolar spot for one field."""
     rays = _trace_field(state, optic, beam, "hexapolar", SPOT_RINGS)
-    return spot_from_rays(rays, beam.wavelength_um)
+    weights = ray_weights(state, beam, *pupil_points("hexapolar", SPOT_RINGS))
+    return spot_from_rays(rays, beam.wavelength_um, brightness=weights)
+
+
+def _start_on_mirror(
+    state: OpticalState,
+    paths: RayPaths,
+    light: AnyField,
+    pupil_x: np.ndarray,
+    pupil_y: np.ndarray,
+) -> RayPaths:
+    """With a scan mirror, a field's rays drawn from where they leave its face, not from the
+    start of the axis (``paths`` changed in place and returned)."""
+    if state.scan_mirror.enabled and isinstance(light, BeamField):
+        face = scan_mirror.mirror_rays(
+            state, pupil_x, pupil_y, light.angle_deg, light.vergence_dioptres / 1000.0
+        )
+        paths.x[0], paths.y[0], paths.z[0] = face.face_x, face.face_y, face.face_z
+    return paths
 
 
 def _ray_paths(state: OpticalState, optic: Optic, which: slice) -> RayPaths:
@@ -455,9 +495,15 @@ def trace_fast(
         fan_rays = slice(spot_rays.stop, spot_rays.stop + fan_x.size)
         if detector_ray_count:
             detector_rays = slice(fan_rays.stop, first_ray + pupil_x.size)
-            detector_light.append(_detector_light(state, rays, getting_through, detector_rays))
-        spots.append(spot_from_rays(rays, beam.wavelength_um, spot_rays))
-        paths.append(_ray_paths(state, optic, fan_rays))
+            detector_weights = ray_weights(state, beam, detector_x, detector_y)
+            detector_light.append(
+                _detector_light(state, rays, getting_through, detector_rays, detector_weights)
+            )
+        spot_weights = ray_weights(state, beam, spot_x, spot_y)
+        spots.append(spot_from_rays(rays, beam.wavelength_um, spot_rays, brightness=spot_weights))
+        paths.append(
+            _start_on_mirror(state, _ray_paths(state, optic, fan_rays), beam, fan_x, fan_y)
+        )
         chief_ray = spot_rays.stop + state.rays_per_field // 2  # the middle of the fan
         if getting_through[chief_ray]:
             chief_ray_image_points.append((float(rays.x[chief_ray]), float(rays.y[chief_ray])))
@@ -497,15 +543,17 @@ def _stop_set_values(
 
 
 def _detector_light(
-    state: OpticalState, rays, getting_through: np.ndarray, which: slice
+    state: OpticalState, rays, getting_through: np.ndarray, which: slice, weights: np.ndarray
 ) -> DetectorLight:
-    """The light of the rays ``which`` picks out of a trace to the image plane."""
+    """The light of the rays ``which`` picks out of a trace to the image plane, whose
+    brightness is ``weights``."""
     assert state.detector is not None  # such rays are only launched when there is one
     arrived = getting_through[which]
     x = np.asarray(rays.x, dtype=float)[which][arrived]
     y = np.asarray(rays.y, dtype=float)[which][arrived]
-    on_it = np.count_nonzero(detector.contains(state.detector, x, y))
-    return DetectorLight(x=x, y=y, fraction=float(on_it) / arrived.size)
+    on_it = detector.contains(state.detector, x, y)
+    fraction = float(np.sum(weights[arrived][on_it]) / np.sum(weights))
+    return DetectorLight(x=x, y=y, fraction=fraction)
 
 
 def compute_detector(
@@ -530,8 +578,9 @@ def compute_detector(
             rays,
             getting_through,
             slice(field_number * ray_count, (field_number + 1) * ray_count),
+            ray_weights(state, light, pupil_x, pupil_y),
         )
-        for field_number in range(len(state.fields))
+        for field_number, light in enumerate(state.fields)
     ]
 
 
@@ -544,10 +593,12 @@ def trace_ray_bundles(state: OpticalState, rings: int) -> list[RayPaths]:
     optic = build_optic(state)
     pupil_x, pupil_y = pupil_points("hexapolar", rings)
     trace_rays(optic, join_rays(launch_fields(state, state.fields, optic, pupil_x, pupil_y)))
-    return [
-        _ray_paths(state, optic, slice(start, start + pupil_x.size))
-        for start in range(0, len(state.fields) * pupil_x.size, pupil_x.size)
-    ]
+    paths = []
+    for number, light in enumerate(state.fields):
+        first = number * pupil_x.size
+        traced = _ray_paths(state, optic, slice(first, first + pupil_x.size))
+        paths.append(_start_on_mirror(state, traced, light, pupil_x, pupil_y))
+    return paths
 
 
 def trace_spot(state: OpticalState, light: AnyField | None = None) -> SpotResult:
@@ -698,24 +749,20 @@ def compute_mtf(state: OpticalState) -> MtfResult:
     and object-space NA (``build_optic_for_object``); its chief ray is aimed at the centre of
     the first lens there too.
 
-    Optiland's MTF needs the ray through the edge of the pupil, so when a lens rim cuts the
-    beam the MTF is computed for the part of the beam that gets through on axis (which is
-    what the lens actually transmits). If the beam is cut further at the field's angle
-    (vignetting), or a rim cuts an object point's cone, Optiland cannot compute the MTF and
-    the result is empty.
+    When a lens rim or aperture cuts the beam, the MTF is computed for the part of the beam
+    that gets through on axis (see "Optiland's FFT MTF" below). An object point's cone is not
+    narrowed like this, so where a rim cuts it the cutoff frequency is too high (#142). The
+    result is empty if no light gets through, or Optiland cannot trace the rays it needs.
     """
     no_result = MtfResult(np.empty(0), np.empty(0), np.empty(0), np.empty(0))
-    try:
-        # A stop imaged to infinity (telecentric) makes Optiland's pupil position divide by
-        # zero; such a result is not finite, and is dropped below.
-        with np.errstate(divide="ignore", invalid="ignore"):
-            optic = _optic_for_mtf(state)
-            if optic is None:
-                return no_result
-            mtf = FFTMTF(optic, num_rays=MTF_RAYS)
-    except ValueError:
-        # Optiland raises "Working F/# could not be calculated due to raytrace errors" when
-        # the edge-of-pupil ray is blocked at this field angle.
+    # A stop imaged to infinity (telecentric) makes Optiland's pupil position divide by
+    # zero; such a result is not finite, and is dropped below.
+    with np.errstate(divide="ignore", invalid="ignore"):
+        optic = _optic_for_mtf(state)
+        if optic is None:
+            return no_result
+        mtf = _fft_mtf(optic)
+    if mtf is None:
         return no_result
     cutoff = float(mtf.max_freq)
     if not (np.isfinite(cutoff) and np.isfinite(np.asarray(mtf.mtf[0], dtype=float)).all()):
@@ -723,15 +770,44 @@ def compute_mtf(state: OpticalState) -> MtfResult:
     frequency = np.asarray(mtf.freq_tang[0], dtype=float)
     keep = frequency <= cutoff
 
-    # MTF of an aberration-free circular pupil.
+    # MTF of an aberration-free circular pupil, lit as the beam is.
     ratio = np.clip(frequency[keep] / cutoff, 0.0, 1.0)
-    ideal = (2 / np.pi) * (np.arccos(ratio) - ratio * np.sqrt(1 - ratio**2))
+    if isinstance(optic.apodization, GaussianApodization):
+        pupil_over_edge = 1.0 / (GAUSSIAN_EDGE_SD * optic.apodization.sigma)
+        ideal = gaussian_diffraction_limit(ratio, pupil_over_edge)
+    else:
+        ideal = (2 / np.pi) * (np.arccos(ratio) - ratio * np.sqrt(1 - ratio**2))
     return MtfResult(
         frequency=frequency[keep],
         tangential=np.asarray(mtf.mtf[0][0], dtype=float)[keep],
         sagittal=np.asarray(mtf.mtf[0][1], dtype=float)[keep],
         diffraction_limit=ideal,
     )
+
+
+# --- Optiland's FFT MTF -----------------------------------------------------------------------
+# Two workarounds (see optiland_fix.md). Optiland takes the cutoff frequency from the rays
+# through the edge of the pupil, and if lens rims or apertures block them all it uses them
+# anyway: the cutoff is then that of the whole pupil, not of the light that gets through. So
+# the pupil is first shrunk to that light. And Optiland raises ValueError where rays it needs
+# cannot be traced at all (they miss a surface, say), which for us means there is no MTF.
+# Evaluation issue 12; upstream: https://github.com/optiland/optiland/issues/1258
+
+# The starts of the messages of those errors. Any other ValueError is a real fault.
+UNTRACEABLE_RAY_ERRORS = (
+    "Working F/# could not be calculated due to raytrace errors",
+    "No valid ray samples found for chief-ray wavefront",
+)
+
+
+def _fft_mtf(optic: Optic) -> FFTMTF | None:
+    """Optiland's FFT MTF; None if it cannot trace the rays it needs."""
+    try:
+        return FFTMTF(optic, num_rays=MTF_RAYS)
+    except ValueError as error:
+        if not str(error).startswith(UNTRACEABLE_RAY_ERRORS):
+            raise
+        return None
 
 
 def _optic_for_mtf(state: OpticalState) -> Optic | None:
@@ -753,4 +829,12 @@ def _optic_for_mtf(state: OpticalState) -> Optic | None:
     beam_diameter_mm = min(light.diameter_mm, transmitted_beam_diameter(state)) * width_scale
     if beam_diameter_mm <= 0.0:
         return None
-    return build_optic_for_beam(state, beam_at_lens, beam_diameter_mm=beam_diameter_mm)
+    optic = build_optic_for_beam(state, beam_at_lens, beam_diameter_mm=beam_diameter_mm)
+    if is_gaussian(state):
+        # The beam's edge in radii of Optiland's pupil: 1 unless something cuts the beam
+        # inside it. A filled stop is itself the edge, and Optiland's pupil is its image.
+        edge = 1.0
+        if filled_stop(state) is None:
+            edge = beam_at_lens.diameter_mm / beam_diameter_mm
+        optic.updater.set_apodization(GaussianApodization(sigma=edge / GAUSSIAN_EDGE_SD))
+    return optic

@@ -20,6 +20,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from raycrafter.core.state import plain_reference
+
 
 @dataclass(frozen=True)
 class StopInfo:
@@ -67,7 +69,7 @@ class StopMethods:
         """The stop, and what filling it does to each field."""
         return StopInfo(**self._call("get_stop"))
 
-    def set_stop(self, element_index: int | None = None) -> None:
+    def set_stop(self, element: int | str | None = None) -> None:
         """Make a lens or aperture the aperture stop; with None, have none.
 
         An open aperture is set to its present size as it becomes the stop. Nothing changes
@@ -85,10 +87,10 @@ class StopMethods:
         >>> bench.stop_index
         0
         """
-        if element_index is None:
+        if element is None:
             self._call("set_stop")
         else:
-            self._call("set_stop", element_index=int(element_index))
+            self._call("set_stop", element=plain_reference(element))
 
     def set_fields_fill_stop(self, fill: bool = True) -> None:
         """Aim every field's rays to fill the stop, or launch them as typed.

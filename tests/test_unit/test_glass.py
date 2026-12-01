@@ -6,6 +6,7 @@ import numpy as np
 import pytest
 
 from raycrafter.api import Bench
+from raycrafter.control.tools import DesignTools
 from raycrafter.core.dispersion import broadened_pulse_fs, group_velocity_dispersion
 from raycrafter.core.glass_path import (
     GlassPiece,
@@ -22,8 +23,7 @@ from raycrafter.core.transmission import (
     _internal_transmission,
     compute_transmission,
 )
-from raycrafter.lenscatalog import thorlabs
-from raycrafter.mcp_server.tools import DesignTools
+from raycrafter.lenscatalog import edmund_optics, thorlabs
 from raycrafter.report import build_report_html
 
 
@@ -119,16 +119,58 @@ def test_a_coated_lens_within_and_outside_its_coatings_range():
         ("633 coating", 633.0, 0.0025),
         ("633 coating", 650.0, None),
         ("YAG coating", 1064.0, 0.0025),
+        ("UV: 245-400 nm", 355.0, 0.005),
+        ("1550 coating", 1550.0, 0.0025),
         ("Uncoated", 600.0, None),
     ],
 )
 def test_the_reflectance_assumed_for_each_coating(coating, wavelength_nm, reflectance):
-    assert thorlabs.coating_reflectance(coating, wavelength_nm) == reflectance
+    lenses = thorlabs.load_lenses().values()
+    entry = next(entry for entry in lenses if entry.coating == coating)
+
+    assert entry.coating_reflectance(wavelength_nm) == reflectance
 
 
 def test_every_coating_in_the_catalogue_has_a_reflectance():
-    coatings = {entry.coating for entry in thorlabs.load_lenses().values()} - {"Uncoated"}
-    assert coatings == {thorlabs.coating_name(code) for code in thorlabs.COATING_REFLECTANCE}
+    coated = [entry for entry in thorlabs.load_lenses().values() if entry.coating != "Uncoated"]
+
+    assert all(entry.reflectance_bands for entry in coated)
+
+
+@pytest.mark.parametrize(
+    "coating, wavelength_nm, reflectance",
+    [
+        ("VIS 0°: 425-675 nm", 555.0, 0.004),
+        ("VIS 0°: 425-675 nm", 700.0, None),
+        ("VIS-NIR: 400-1000 nm", 880.0, 0.0025),  # the tighter limit at its laser line
+        ("VIS-NIR: 400-1000 nm", 700.0, 0.0125),
+        ("YAG-BBAR: 500-1100 nm", 1064.0, 0.0025),
+        ("YAG-BBAR: 500-1100 nm", 800.0, 0.01),
+        ("MgF2: 400-700 nm", 550.0, 0.0175),
+        ("532 nm V-coat", 532.0, 0.0025),
+        ("532 nm V-coat", 550.0, None),
+        ("RAR-SW coating", 550.0, None),
+    ],
+)
+def test_the_reflectance_assumed_for_edmunds_coatings(coating, wavelength_nm, reflectance):
+    lenses = edmund_optics.load_lenses().values()
+    entry = next(entry for entry in lenses if entry.coating == coating)
+
+    assert entry.coating_reflectance(wavelength_nm) == reflectance
+
+
+@pytest.mark.parametrize(
+    "coating, why",
+    [("Not stated", "coating is not stated"), ("RAR-SW coating", "no reflectance value")],
+)
+def test_a_lens_without_a_coating_value_is_traced_as_uncoated_and_says_so(coating, why):
+    lenses = edmund_optics.load_lenses()
+    part_number = next(part for part, entry in lenses.items() if entry.coating == coating)
+
+    result = bench_with(part_number).transmission()
+
+    assert {surface.kind for surface in result.surfaces} <= {UNCOATED_SURFACE, CEMENTED}
+    assert any(why in note for note in result.notes)
 
 
 def test_each_lens_has_its_share_and_the_shares_multiply():
@@ -174,7 +216,8 @@ def test_tracing_a_glass_without_absorption_data_prints_nothing(capsys):
 
 
 def test_glass_data_borrowed_from_another_glass_is_reported():
-    assert substituted_glass("SF5") == "N-SF5"
+    assert substituted_glass("BK7") == "N-BK7"
+    assert substituted_glass("SF5") is None  # RayCrafter loads its own data
     assert substituted_glass("N-BK7") is None
     assert substituted_glass("CAF2") is None
 

@@ -74,6 +74,7 @@ from PyQt6.QtGui import (
     QAction,
     QCloseEvent,
     QDesktopServices,
+    QKeyEvent,
     QKeySequence,
     QShortcut,
     QShowEvent,
@@ -304,6 +305,9 @@ class MainWindow(QMainWindow):
         self.field_editor.fields_changed.connect(self.request_update)
         # Releasing one of its sliders brings back what is skipped during a drag.
         self.field_editor.drag_finished.connect(self.request_update)
+        self.field_editor.refused.connect(
+            lambda reason: self.statusBar().showMessage(reason, STATUS_MESSAGE_MS)
+        )
         self.bottom_right = QStackedWidget()
         for panel in (self.field_tabs, self.lens_browser, self.field_editor):
             self.bottom_right.addWidget(panel)
@@ -386,16 +390,20 @@ class MainWindow(QMainWindow):
         self.redo_action.setShortcuts([shift_redo, *other_redo_keys])
 
         view_menu = menu_bar.addMenu("View")
-        self.web_report_action = add_action(view_menu, "Web report", self.generate_report)
+        self.web_report_action = add_action(
+            view_menu, "Web report", self.generate_report, shortcut="Ctrl+R"
+        )
         self.web_report_action.setToolTip(
             "Open a report in your web browser; the page updates as the design changes"
         )
-        self.view_bench_action = add_action(view_menu, "View bench", self.open_bench_viewer)
+        self.view_bench_action = add_action(
+            view_menu, "View bench", self.open_bench_viewer, shortcut="Ctrl+B"
+        )
         self.view_bench_action.setToolTip(
             "List the lenses and fields with the numbers scripts and AI agents use for them"
         )
         self.image_simulation_action = add_action(
-            view_menu, "Image simulation...", self.show_image_simulation
+            view_menu, "Image simulation...", self.show_image_simulation, shortcut="Ctrl+I"
         )
         self.image_simulation_action.setToolTip(
             "Show a chessboard, or any picture, as the design images it"
@@ -497,6 +505,18 @@ class MainWindow(QMainWindow):
         """Keyboard shortcuts: run ``action(index)`` for the lens under the pointer, if any."""
         if self.side_view.hovered_index is not None:
             action(self.side_view.hovered_index)
+
+    def keyPressEvent(self, event: QKeyEvent) -> None:
+        """Pressing Option (Alt) changes the label of the lens under the pointer, so redraw it."""
+        if event.key() == Qt.Key.Key_Alt:
+            self.side_view.place_name_tag()
+        super().keyPressEvent(event)
+
+    def keyReleaseEvent(self, event: QKeyEvent) -> None:
+        """Releasing Option (Alt) restores the part number on the lens label."""
+        if event.key() == Qt.Key.Key_Alt:
+            self.side_view.place_name_tag()
+        super().keyReleaseEvent(event)
 
     def delete_under_pointer(self) -> None:
         """Del: remove the detector or the element under the pointer, if either is."""

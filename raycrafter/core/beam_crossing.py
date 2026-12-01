@@ -25,6 +25,7 @@ import numpy as np
 from scipy.optimize import minimize_scalar
 
 from raycrafter.core.analysis import SPOT_RINGS, SpotResult, spot_from_rays
+from raycrafter.core.beam_profile import ray_weights, weighted_mean
 from raycrafter.core.collimation import compute_collimation
 from raycrafter.core.field_sweep import default_max_angle_deg
 from raycrafter.core.fields import swung_to_angle
@@ -113,7 +114,8 @@ class BeamCrossingResult:
         assert spot is not None  # set whenever there is a result
         x = spot.position_x + spot.slope_x * offset_mm
         y = spot.position_y + spot.slope_y * offset_mm
-        return float(2.0 * np.hypot(x - x.mean(), y - y.mean()).max())
+        from_x, from_y = weighted_mean(x, spot.weight), weighted_mean(y, spot.weight)
+        return float(2.0 * np.hypot(x - from_x, y - from_y).max())
 
     @property
     def crossing_z_mm(self) -> np.ndarray:
@@ -174,11 +176,13 @@ def compute_beam_crossing(state: OpticalState) -> BeamCrossingResult:
     swung = [swung_to_angle(state, selected, angle) for angle in angles]
     launched, unaimable = launch_fields_reporting(state, swung, optic, pupil_x, pupil_y)
     rays = trace_rays(optic, join_rays(launched))
+    weights = [ray_weights(state, light, pupil_x, pupil_y) for light in swung]
     spots = [
         spot_from_rays(
             rays,
             selected.wavelength_um,
             slice(number * pupil_x.size, (number + 1) * pupil_x.size),
+            brightness=weights[number],
         )
         for number in range(angles.size)
     ]
@@ -192,9 +196,15 @@ def compute_beam_crossing(state: OpticalState) -> BeamCrossingResult:
     result = BeamCrossingResult(
         field_index=state.selected_field_index,
         angles_deg=angles,
-        centre_mm=np.array([_mean(spot.position_y, use) for spot, use in zip(spots, seen)]),
-        slope=np.array([_mean(spot.slope_y, use) for spot, use in zip(spots, seen)]),
-        share_through=np.where(seen, [spot.position_y.size / pupil_x.size for spot in spots], 0.0),
+        centre_mm=np.array(
+            [_mean(spot.position_y, spot.weight, use) for spot, use in zip(spots, seen)]
+        ),
+        slope=np.array([_mean(spot.slope_y, spot.weight, use) for spot, use in zip(spots, seen)]),
+        share_through=np.where(
+            seen,
+            [spot.weight.sum() / launched.sum() for spot, launched in zip(spots, weights)],
+            0.0,
+        ),
         field_angles_deg=tuple(sorted(float(angle) for angle in field_angles)),
         image_z_mm=state.image_z,
         last_lens_z_mm=state.lenses[-1].back_z,
@@ -207,9 +217,9 @@ def compute_beam_crossing(state: OpticalState) -> BeamCrossingResult:
     return result
 
 
-def _mean(values: np.ndarray, use: bool) -> float:
-    """The mean, or NaN for a beam that is wholly blocked or not to be used."""
-    return float(values.mean()) if use else float("nan")
+def _mean(values: np.ndarray, weights: np.ndarray, use: bool) -> float:
+    """The weighted mean, or NaN for a beam that is wholly blocked or not to be used."""
+    return weighted_mean(values, weights) if use else float("nan")
 
 
 def _relay_focal_points(state: OpticalState) -> tuple[tuple[PlaneOffset, ...], KeyPlane | None]:

@@ -7,7 +7,7 @@ import anyio
 import pytest
 from mcp.server.mcpserver.exceptions import ToolError
 
-from raycrafter.mcp_server.link import LinkClient
+from raycrafter.control.link import LinkClient
 from raycrafter.mcp_server.server import TOOL_NAMES, build_server
 
 

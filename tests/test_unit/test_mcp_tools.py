@@ -1,11 +1,11 @@
-"""The agent tool layer (raycrafter.mcp_server.tools) acting on a headless model."""
+"""The agent tool layer (raycrafter.control.tools) acting on a headless model."""
 
 import json
 
 import pytest
 
+from raycrafter.control.tools import DesignTools
 from raycrafter.core.model import OpticalModel
-from raycrafter.mcp_server.tools import DesignTools
 from raycrafter.report.figures import PLOT_KINDS
 
 

@@ -3,6 +3,7 @@
 import pytest
 from PyQt6.QtCore import QPoint, QPointF, Qt
 from PyQt6.QtGui import QWheelEvent
+from PyQt6.QtTest import QTest
 from PyQt6.QtWidgets import QApplication
 
 from raycrafter import palette
@@ -289,4 +290,27 @@ def test_the_timings_sit_bottom_right_clear_of_the_image_label(application):
     assert plot_area.right() - timings.right() < 15
     assert plot_area.bottom() - timings.bottom() < 30
     assert not timings.intersects(side_view.image_label.sceneBoundingRect())
+    window.close()
+
+
+def test_option_key_changes_the_hovered_lens_label_at_once(application, monkeypatch):
+    """Holding Option (Alt) shows supplier, diameter and focal length over the lens, and
+    releasing it puts the part number back, even though the pointer has not moved."""
+    window = MainWindow()
+    window.model.add_lens("ACT508-200-A")
+    window.side_view.rebuild_element_graphics()
+    window.recompute_and_redraw()
+    side_view = window.side_view
+    side_view.set_hovered_element(0)
+    side_view.place_name_tag()
+    assert side_view.name_tag.toPlainText() == "ACT508-200-A"
+
+    # The window reads the keyboard state; here it is faked, as a test cannot hold a key.
+    monkeypatch.setattr("raycrafter.gui.side_view.option_key_held", lambda: True)
+    QTest.keyPress(window, Qt.Key.Key_Alt)
+    assert side_view.name_tag.toPlainText() == "TL, Ø50.8, f=200"
+
+    monkeypatch.setattr("raycrafter.gui.side_view.option_key_held", lambda: False)
+    QTest.keyRelease(window, Qt.Key.Key_Alt)
+    assert side_view.name_tag.toPlainText() == "ACT508-200-A"
     window.close()

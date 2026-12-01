@@ -6,6 +6,7 @@ import numpy as np
 import pytest
 
 from raycrafter import Bench
+from raycrafter.control.tools import DesignTools
 from raycrafter.core import analysis, detector
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.plot_geometry import axis_ranges, detector_fraction_text
@@ -24,7 +25,6 @@ from raycrafter.core.state import (
     state_from_dict,
     state_to_dict,
 )
-from raycrafter.mcp_server.tools import DesignTools
 from raycrafter.report import build_report_html
 
 FOCAL_LENGTH_MM = 100.0

@@ -1,13 +1,25 @@
 """GUI tests: the lens browser and its controls."""
 
+import dataclasses
+
 from PyQt6.QtCore import QPoint, Qt
 from PyQt6.QtTest import QTest
 from PyQt6.QtWidgets import QListView
 
-from raycrafter.gui.lens_browser import ALL_COATINGS, SUITS_BEAMS
+from raycrafter.core import OpticalModel
+from raycrafter.gui.lens_browser import (
+    ALL_COATINGS,
+    AUTO_OPEN_AT_MOST,
+    LENS_ROLE,
+    SUITS_BEAMS,
+    VENDOR_COLUMN,
+    LensBrowser,
+)
 from raycrafter.gui.main_window import MainWindow
 from raycrafter.gui.range_slider import RangeSlider
 from raycrafter.gui.tool_palette import Tool
+from raycrafter.lenscatalog import thorlabs
+from raycrafter.lenscatalog.catalog import UNCOATED, LensCatalog
 
 
 def test_lens_browser_filters_and_selects(application):
@@ -15,22 +27,24 @@ def test_lens_browser_filters_and_selects(application):
     browser = window.lens_browser
     controls = browser.filter_controls
     assert controls.coating_combo.currentData() == SUITS_BEAMS  # the default
-    assert browser.tree.columnCount() == 3  # no coating column: it is in the part number
+    assert not browser.tree.isColumnHidden(VENDOR_COLUMN)
+    offered = [controls.vendor_combo.itemText(row) for row in range(controls.vendor_combo.count())]
+    assert offered == ["All vendors", "Thorlabs", "Edmund Optics"]
 
     controls.coating_combo.setCurrentIndex(controls.coating_combo.findText(ALL_COATINGS))
-    all_coatings_count = len(browser._lens_items())
+    all_coatings_count = len(browser.shown_entries)
     controls.coating_combo.setCurrentIndex(controls.coating_combo.findText("Uncoated"))
-    assert 0 < len(browser._lens_items()) < all_coatings_count
+    assert 0 < len(browser.shown_entries) < all_coatings_count
     controls.coating_combo.setCurrentIndex(controls.coating_combo.findText(ALL_COATINGS))
 
     browser.search_box.setText("act508-200")
     assert {item.text(0) for item in browser._lens_items()} >= {"ACT508-200-A", "ACT508-200-B"}
     assert browser.select_part_number("ACT508-200-A")
-    assert browser.selected_part_number() == "ACT508-200-A"
+    assert browser.selected_lens().part_number == "ACT508-200-A"
 
     controls.hide_positive_button.setChecked(True)  # pressed: positive lenses are hidden
-    assert browser._lens_items() == []
-    assert browser.selected_part_number() is None
+    assert browser.shown_entries == [] and browser._lens_items() == []
+    assert browser.selected_lens() is None
 
     # "Expand all" opens every group; then the button closes them all.
     controls.hide_positive_button.setChecked(False)
@@ -48,22 +62,137 @@ def test_lens_browser_range_sliders_narrow_the_list(application):
     window = MainWindow()
     browser = window.lens_browser
     controls = browser.filter_controls
-    shown_before = len(browser._lens_items())
+    shown_before = len(browser.shown_entries)
     controls.focal_length_slider.values_changed.emit(0, 500)  # the shorter half, on a log scale
     shortest, longest = browser.lens_filter.focal_length_range_mm
     assert longest < browser.focal_length_range.span[1]
-    focal_lengths = [abs(float(item.text(1))) for item in browser._lens_items()]
+    focal_lengths = [abs(entry.focal_length) for entry in browser.shown_entries]
     assert 0 < len(focal_lengths) < shown_before
     assert max(focal_lengths) <= longest
     assert controls.focal_length_text.text().endswith(" mm")
 
     # The diameter slider narrows the list further; its span follows the |f| range.
-    shown_before = len(browser._lens_items())
+    shown_before = len(browser.shown_entries)
     controls.diameter_slider.values_changed.emit(500, 1000)  # the wider lenses
     narrowest, widest = browser.lens_filter.diameter_range_mm
     assert narrowest > browser.diameter_range.span[0]
-    assert 0 < len(browser._lens_items()) < shown_before
+    assert 0 < len(browser.shown_entries) < shown_before
     window.close()
+
+
+def two_vendor_catalogue() -> LensCatalog:
+    """Thorlabs, and "Acme": copies of its uncoated lenses under the same part numbers, with
+    a coating of Acme's own on some."""
+    lenses = list(thorlabs.load_lenses().values())
+    acme = [
+        dataclasses.replace(
+            entry,
+            vendor="Acme",
+            description=f"Acme glass {entry.part_number}",
+            coating="Acme AR" if entry.part_number.startswith("LB") else UNCOATED,
+        )
+        for entry in lenses
+        if entry.coating == UNCOATED
+    ]
+    return LensCatalog(lenses + acme)
+
+
+def choose(combo, text: str) -> None:
+    combo.setCurrentIndex(combo.findText(text))
+
+
+def test_choosing_a_vendor_lists_its_lenses_and_coatings(application):
+    browser = LensBrowser(two_vendor_catalogue())
+    controls = browser.filter_controls
+    coatings = controls.coating_combo
+    choose(coatings, ALL_COATINGS)
+    assert not browser.tree.isColumnHidden(VENDOR_COLUMN)
+
+    choose(controls.vendor_combo, "Acme")
+
+    assert {entry.vendor for entry in browser.shown_entries} == {"Acme"}
+    assert browser.tree.isColumnHidden(VENDOR_COLUMN)
+    offered = {coatings.itemData(row) for row in range(coatings.count())}
+    assert offered == {SUITS_BEAMS, None, UNCOATED, "Acme AR"}
+
+    choose(coatings, "Acme AR")
+    choose(controls.vendor_combo, "Thorlabs")  # which has no such coating
+    assert coatings.currentData() == SUITS_BEAMS
+    assert coatings.findData("Acme AR") == -1
+    browser.close()
+
+
+def test_the_search_finds_vendor_and_description(application):
+    browser = LensBrowser(two_vendor_catalogue())
+    choose(browser.filter_controls.coating_combo, ALL_COATINGS)  # "Acme AR" has no range
+
+    browser.search_box.setText("acme glass LB1")
+
+    assert browser.shown_entries
+    assert all(entry.vendor == "Acme" for entry in browser.shown_entries)
+    assert all(entry.part_number.startswith("LB1") for entry in browser.shown_entries)
+    browser.close()
+
+
+def test_a_group_builds_its_rows_only_when_it_is_opened(application):
+    browser = LensBrowser(two_vendor_catalogue())
+    assert browser._lens_items() == []  # too many lenses: every group starts closed
+    category = browser.tree.topLevelItem(0)
+    category.setExpanded(True)
+    group = category.child(0)
+    assert group.childCount() == 0
+
+    group.setExpanded(True)
+
+    assert group.childCount() > 0
+    first = group.child(0)
+    assert first.toolTip(0).startswith(first.data(0, LENS_ROLE).vendor)
+    browser.close()
+
+
+def test_a_wide_search_opens_only_the_categories(application):
+    browser = LensBrowser(two_vendor_catalogue())
+
+    browser.search_box.setText("L")  # most of the catalogue
+
+    assert len(browser.shown_entries) > AUTO_OPEN_AT_MOST
+    assert browser._lens_items() == []
+    assert browser.tree.topLevelItem(0).isExpanded()
+    browser.close()
+
+
+def test_the_lens_chosen_from_the_second_vendor_is_the_one_placed(application):
+    window = MainWindow(model=OpticalModel(two_vendor_catalogue()))
+    window.tool_palette.tool_actions[Tool.ADD_CATALOGUE_LENS].trigger()
+    browser = window.lens_browser
+    choose(browser.filter_controls.coating_combo, ALL_COATINGS)
+    browser.search_box.setText("LB1471")
+
+    assert browser.select_part_number("LB1471", "Acme")
+
+    assert window.side_view.placement.elements[0].vendor == "Acme"
+    window.close()
+
+
+def test_with_one_vendor_there_is_nothing_to_choose(application):
+    browser = LensBrowser(thorlabs.load_lenses())
+
+    assert browser.tree.isColumnHidden(VENDOR_COLUMN)
+    assert not browser.filter_controls.vendor_combo.isEnabled()
+    browser.close()
+
+
+def test_clearing_a_search_brings_every_lens_back(application):
+    # The sliders' free ends once kept the span of the lenses the search had left.
+    browser = LensBrowser(thorlabs.load_lenses())
+    choose(browser.filter_controls.coating_combo, ALL_COATINGS)
+    assert len(browser.shown_entries) == len(browser.entries)
+
+    browser.search_box.setText("LA1509")
+    browser.search_box.clear()
+
+    assert len(browser.shown_entries) == len(browser.entries)
+    browser.close()
 
 
 def test_range_slider_handles_follow_the_mouse_and_cannot_cross(application):

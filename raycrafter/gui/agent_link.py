@@ -3,7 +3,7 @@
 Scripts connect with ``raycrafter.api.Bench.connect()``; they use the same calls as agents,
 plus ``LINK_ONLY_TOOL_NAMES``.
 
-``AgentLink`` runs a ``LinkServer`` (``raycrafter.mcp_server.link``) that receives tool calls on
+``AgentLink`` runs a ``LinkServer`` (``raycrafter.control.link``) that receives tool calls on
 a background thread. Qt widgets and the model may only be touched from the GUI thread, so each
 call is handed to the GUI thread with a signal; the server thread waits there for the answer.
 After a call that edits the design, the window redraws, so the user watches the agent work.
@@ -17,8 +17,8 @@ from pathlib import Path
 from PyQt6.QtCore import QObject, pyqtSignal
 from PyQt6.QtWidgets import QLabel
 
-from raycrafter.mcp_server.link import LinkServer
-from raycrafter.mcp_server.tools import (
+from raycrafter.control.link import LinkServer
+from raycrafter.control.tools import (
     EDITING_TOOL_NAMES,
     LINK_ONLY_TOOL_NAMES,
     TOOL_NAMES,

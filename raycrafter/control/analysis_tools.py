@@ -1,7 +1,7 @@
 """The agent tools that give an analysis of the selected field as numbers: MTF, ray fan,
 through-focus, field curvature and distortion.
 
-``DesignTools`` (``raycrafter.mcp_server.tools``) inherits these. They are kept apart from
+``DesignTools`` (``raycrafter.control.tools``) inherits these. They are kept apart from
 that module to keep it a manageable size.
 """
 

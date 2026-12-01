@@ -1,0 +1,318 @@
+"""The beam profile (#133), against integrals of a Gaussian worked out by hand."""
+
+import math
+
+import numpy as np
+import pytest
+
+from raycrafter.control.tools import DesignTools
+from raycrafter.core import OpticalModel
+from raycrafter.core.beam_profile import (
+    gaussian_diffraction_limit,
+    mirror_power_shares,
+    ray_weights,
+)
+from raycrafter.core.detector import pupil_points
+from raycrafter.core.field_sweep import compute_back_aperture
+from raycrafter.core.image_simulation import _lighting
+from raycrafter.core.plot_geometry import beam_profile_text, power_curves
+from raycrafter.core.project_file import ProjectFileError, project_from_dict, project_to_dict
+from raycrafter.core.state import (
+    BeamField,
+    BeamProfile,
+    ObjectPoint,
+    state_from_dict,
+    state_to_dict,
+)
+from raycrafter.core.wavefront import PupilWave, pupil_grid
+
+LENS_Z = 200.0
+
+
+def inside(radius_over_edge: float) -> float:
+    """The share of a beam's light (cut off at its 1/e^2 radius) inside a circle: the issue's
+    1 - exp(-2 a^2 / w^2), over that of the whole cut beam."""
+    return (1.0 - math.exp(-2.0 * radius_over_edge**2)) / (1.0 - math.exp(-2.0))
+
+
+def paraxial_model(beam_mm: float = 10.0, defocus_mm: float = 0.0) -> OpticalModel:
+    """A Gaussian beam into an ideal 100 mm lens, the image plane near its focus."""
+    model = OpticalModel(add_default_lens=False)
+    model.insert_element(model.make_paraxial_lens(100.0, LENS_Z, 50.0))
+    model.state.fields = [BeamField(diameter_mm=beam_mm)]
+    model.state.image_z = LENS_Z + 100.0 + defocus_mm
+    model.set_beam_profile("gaussian")
+    return model
+
+
+def test_a_ray_is_as_bright_as_the_gaussian_at_its_place():
+    model = paraxial_model()
+    x, y = np.array([0.0, 1.0, 0.6]), np.array([0.0, 0.0, 0.8])
+    weights = ray_weights(model.state, model.state.fields[0], x, y)
+    assert weights == pytest.approx([1.0, math.exp(-2.0), math.exp(-2.0)])
+    point = ObjectPoint()
+    assert ray_weights(model.state, point, x, y) == pytest.approx([1.0, 1.0, 1.0])
+    model.set_beam_profile("uniform")
+    assert ray_weights(model.state, model.state.fields[0], x, y) == pytest.approx([1.0] * 3)
+
+
+@pytest.mark.parametrize("detector_diameter_mm", [0.2, 0.5, 0.8])
+def test_the_light_on_a_detector_out_of_focus(detector_diameter_mm):
+    # 10 mm of beam, 10 mm past the focus of a 100 mm lens: a disc 1 mm across.
+    model = paraxial_model(defocus_mm=10.0)
+    model.set_detector(diameter_mm=detector_diameter_mm)
+    (light,) = model.compute_detector()
+    assert light.fraction == pytest.approx(inside(detector_diameter_mm / 1.0), abs=2e-3)
+
+
+@pytest.mark.parametrize("aperture_mm", [3.0, 6.0, 9.0])
+def test_the_light_inside_an_aperture_and_through_it(aperture_mm):
+    model = paraxial_model()
+    model.insert_element(model.make_aperture(LENS_Z - 20.0, aperture_mm))
+    model.set_back_aperture(0)
+    expected = inside(aperture_mm / 10.0)
+    result = compute_back_aperture(model.state, max_angle_deg=0.5, points=3)
+    # 500 rays count a sharp edge to a few parts in a thousand.
+    assert result.field_footprints[0].fraction_inside == pytest.approx(expected, abs=6e-3)
+    assert model.compute_vignetting(0.5, 2).transmitted[0] == pytest.approx(expected, abs=6e-3)
+    assert result.mirror_share.size == 0  # no mirror
+    ((name, values, _colour, _dashed),) = power_curves(result)
+    assert name == "inside the back aperture"
+    assert values[1] == pytest.approx(100.0 * expected, abs=0.6)
+
+
+def test_the_spot_of_a_gaussian_beam_is_its_weighted_rms():
+    model = paraxial_model(defocus_mm=10.0)
+    spot = model.trace_fast().spot
+    radius = np.hypot(spot.position_x, spot.position_y) / 0.5  # over the disc's radius
+    weight = np.exp(-2.0 * radius**2)
+    assert spot.rms_radius == pytest.approx(0.5 * math.sqrt(np.average(radius**2, weights=weight)))
+    # A disc's RMS radius is 0.707 of its radius when even, 0.586 under this Gaussian; the
+    # spot's rings of rays count the rim a little too heavily in both.
+    model.set_beam_profile("uniform")
+    ratio = spot.rms_radius / model.trace_fast().spot.rms_radius
+    assert ratio == pytest.approx(0.5861 / 0.7071, rel=0.05)
+
+
+def test_best_focus_follows_the_light():
+    # A plano-convex singlet focuses its rim short (spherical aberration). Under a Gaussian
+    # beam the dim rim counts for less, so the best focus moves out towards the paraxial one.
+    model = OpticalModel(add_default_lens=False)
+    model.insert_element(model.make_lens("LA1131", front_z=100.0))
+    model.state.fields[0].diameter_mm = 20.0
+    model.autofocus()
+    uniform_z = model.state.image_z
+    model.set_beam_profile("gaussian")
+    model.autofocus()
+    paraxial_z = model.state.lenses[0].back_z + model.trace_fast().summary.back_focal_length
+    assert uniform_z + 0.05 < model.state.image_z < paraxial_z
+    through = model.compute_through_focus(model.trace_fast())
+    assert through.best_offset == pytest.approx(0.0, abs=1e-9)
+    assert np.argmin(through.rms_current) == np.argmin(np.abs(through.offsets))
+
+
+@pytest.mark.parametrize(
+    ("angle_deg", "percent"), [(-10.0, 88.5), (-5.0, 87.5), (0.0, 86.5), (5.0, 85.2), (10.0, 83.6)]
+)
+def test_the_power_off_the_mirror_against_scan_angle(angle_deg, percent):
+    model = paraxial_model()
+    model.set_scan_mirror(True)
+    (share,) = mirror_power_shares(model.state, np.array([angle_deg]))
+    assert 100.0 * share == pytest.approx(percent, abs=0.05)
+
+
+def test_the_power_at_rest_is_exact_and_matches_a_count_of_rays():
+    model = paraxial_model()
+    model.set_scan_mirror(True, thickness_mm=3.0)
+    (rest,) = mirror_power_shares(model.state, np.zeros(1))
+    assert rest == pytest.approx(1.0 - math.exp(-2.0), abs=1e-12)
+    # The integral again, from 20000 rays of equal area over the turned outline.
+    angle = 12.0
+    x, y = pupil_points(20000)
+    weights = ray_weights(model.state, BeamField(angle_deg=angle), x, y)
+    area_over_rest = math.sqrt(2.0) * math.sin(math.radians(45.0 - angle / 2.0))
+    expected = 2.0 * area_over_rest * weights.mean()
+    assert mirror_power_shares(model.state, np.array([angle]))[0] == pytest.approx(expected, 1e-4)
+
+
+def test_the_power_into_a_back_aperture_is_the_mirrors_times_the_share_inside():
+    model = paraxial_model()
+    model.insert_element(model.make_aperture(LENS_Z - 20.0, 6.0))
+    model.set_back_aperture(0)
+    model.set_scan_mirror(True, max_scan_angle_deg=4.0)
+    result = compute_back_aperture(model.state, max_angle_deg=4.0, points=3)
+    off_mirror, into = power_curves(result)
+    assert off_mirror[1] == pytest.approx(100.0 * result.mirror_share)
+    assert into[1] == pytest.approx(100.0 * result.mirror_share * result.share_inside)
+    model.set_back_aperture(None)  # the mirror's power needs no back aperture
+    result = compute_back_aperture(model.state, max_angle_deg=4.0, points=3)
+    assert [name for name, *_rest in power_curves(result)] == ["off the mirror"]
+    reply = DesignTools(model).get_back_aperture(max_angle_deg=4.0, points=3)
+    assert reply["mirror_power"][1] == {"angle_deg": 0.0, "fraction_of_laser": 0.8647}
+
+
+def test_a_mirrors_rays_are_as_bright_as_the_laser_they_came_off():
+    model = paraxial_model()
+    model.set_scan_mirror(True)
+    x, y = np.array([0.0, 0.0]), np.array([1.0, -1.0])
+    light = BeamField(angle_deg=10.0)
+    weights = ray_weights(model.state, light, x, y)
+    # The ends of the turned mirror reach z = r sqrt(2) sin(40 deg) across the laser.
+    reach = math.sqrt(2.0) * math.sin(math.radians(40.0))
+    assert weights == pytest.approx([math.exp(-2.0 * reach**2)] * 2)
+
+
+def test_switching_the_mirror_on_makes_the_beams_gaussian():
+    model = OpticalModel()
+    assert model.state.beam_profile == BeamProfile.UNIFORM
+    model.set_scan_mirror(True)
+    assert model.state.beam_profile == BeamProfile.GAUSSIAN
+    model.set_beam_profile("uniform")
+    model.set_scan_mirror(max_scan_angle_deg=3.0)  # a change leaves the choice alone
+    assert model.state.beam_profile == BeamProfile.UNIFORM
+    model.set_scan_mirror(False)
+    model.set_scan_mirror(True)
+    model.set_scan_mirror(False)
+    assert model.state.beam_profile == BeamProfile.GAUSSIAN
+
+
+def test_the_profile_in_words():
+    model = OpticalModel()
+    assert beam_profile_text(model.state) == ""
+    model.set_beam_profile("gaussian")
+    assert beam_profile_text(model.state) == "Gaussian, the beam's edge at 2 SD"
+
+
+# ------------------------------------------------------------------------------ diffraction
+
+
+def autocorrelated_limit(frequency: float, pupil_over_edge: float) -> float:
+    """The diffraction-limited MTF again, from the pupil's amplitude on a fine grid shifted
+    over itself."""
+    count = 2001
+    line = np.linspace(-1.0, 1.0, count)
+    x, y = np.meshgrid(line, line)
+    amplitude = np.where(x**2 + y**2 <= 1.0, np.exp(-((pupil_over_edge**2) * (x**2 + y**2))), 0.0)
+    shift = int(round(frequency * (count - 1)))
+    overlap = np.sum(amplitude[:, shift:] * amplitude[:, : count - shift])
+    return float(overlap / np.sum(amplitude**2))
+
+
+@pytest.mark.parametrize("pupil_over_edge", [1.0, 0.6])
+def test_the_diffraction_limit_of_a_gaussian_pupil(pupil_over_edge):
+    frequencies = np.array([0.0, 0.2, 0.5, 0.8])
+    ours = gaussian_diffraction_limit(frequencies, pupil_over_edge)
+    expected = [autocorrelated_limit(value, pupil_over_edge) for value in frequencies]
+    assert ours == pytest.approx(expected, abs=2e-3)
+    assert gaussian_diffraction_limit(np.array([1.0]), pupil_over_edge) == pytest.approx(0.0)
+
+
+def test_an_evenly_lit_pupil_is_the_limit_of_a_wide_gaussian():
+    ratio = np.linspace(0.0, 1.0, 11)
+    even = (2 / np.pi) * (np.arccos(ratio) - ratio * np.sqrt(1 - ratio**2))
+    assert gaussian_diffraction_limit(ratio, 1e-4) == pytest.approx(even, abs=1e-6)
+
+
+def defocused_wave(waves: float, gaussian: bool) -> PupilWave:
+    """A circular pupil with ``waves`` of defocus at its rim, lit evenly or by a Gaussian."""
+    x, y, row, column = pupil_grid(257)
+    radius_squared = x**2 + y**2
+    amplitude = np.exp(-radius_squared) if gaussian else np.ones_like(x)
+    return PupilWave(
+        500.0,
+        phase_mm=waves * 500e-6 * radius_squared,
+        cosine_l=0.05 * x,
+        cosine_m=0.05 * y,
+        row=row,
+        column=column,
+        amplitude=amplitude,
+    )
+
+
+@pytest.mark.parametrize("waves", [0.1, 0.35])
+def test_the_strehl_ratio_of_a_defocused_gaussian_pupil(waves):
+    # With u the square of the radius the on-axis amplitude is the integral over 0 to 1 of
+    # exp(-u) exp(2 pi i a u), over that of exp(-u).
+    exponent = 1.0 - 2j * math.pi * waves
+    expected = abs((1.0 - np.exp(-exponent)) / exponent / (1.0 - math.exp(-1.0))) ** 2
+    centre = np.zeros(1)
+    gaussian = defocused_wave(waves, True)
+    assert gaussian.intensity(centre, centre)[0, 0] == pytest.approx(expected, rel=2e-3)
+    even = defocused_wave(waves, False).intensity(centre, centre)[0, 0]
+    assert even == pytest.approx(np.sinc(waves) ** 2, rel=2e-3)
+
+
+def test_the_wavefront_error_of_a_defocused_gaussian_pupil():
+    # The spread of u = radius^2 is 1 / sqrt(12) of an even pupil's rim value, and 0.26265
+    # under the intensity exp(-2 u).
+    assert defocused_wave(0.2, False).rms_waves == pytest.approx(0.2 / math.sqrt(12), rel=2e-3)
+    assert defocused_wave(0.2, True).rms_waves == pytest.approx(0.2 * 0.26265, rel=2e-3)
+
+
+@pytest.mark.parametrize(
+    ("angle_deg", "iris_mm", "mirror"),
+    [(0.0, None, False), (1.0, None, False), (0.0, 12.0, False), (0.0, None, True)],
+)
+def test_the_two_mtf_calculations_agree_for_gaussian_light(angle_deg, iris_mm, mirror):
+    # The MTF tab is Optiland's, apodised; the Colour tab's is RayCrafter's own. The iris
+    # cuts the beam inside its edge; the mirror at rest is round, as Optiland takes it. The
+    # profile changes these curves by 0.04 to 0.08, far more than the agreement asked for.
+    model = OpticalModel()
+    model.state.fields[0].diameter_mm = 20.0
+    model.state.fields[0].angle_deg = angle_deg
+    if iris_mm is not None:
+        model.insert_element(model.make_aperture(80.0, iris_mm))
+    model.autofocus()
+    if mirror:
+        model.set_scan_mirror(True, max_scan_angle_deg=0.0, angle_count=1)
+    model.set_beam_profile("gaussian")
+    theirs = model.compute_mtf()
+    ours = model.compute_polychromatic_mtf()
+    frequency = theirs.frequency[theirs.frequency < 0.8 * theirs.frequency[-1]]
+    for name in ("tangential", "sagittal"):
+        expected = np.interp(frequency, theirs.frequency, getattr(theirs, name))
+        values = np.interp(frequency, ours.frequency, getattr(ours, name))
+        assert values == pytest.approx(expected, abs=0.005)
+    limit = np.interp(frequency, ours.frequency, ours.limit_tangential)
+    expected = np.interp(frequency, theirs.frequency, theirs.diffraction_limit)
+    assert limit == pytest.approx(expected, abs=0.005)
+
+
+def test_a_gaussian_beam_changes_the_psf_and_a_perfect_one_stays_perfect():
+    model = paraxial_model()
+    assert model.compute_psf().strehl == pytest.approx(1.0, abs=1e-3)
+    real = OpticalModel()
+    real.state.fields[0].diameter_mm = 30.0
+    real.autofocus()
+    uniform = real.compute_psf()
+    real.set_beam_profile("gaussian")
+    gaussian = real.compute_psf()
+    assert gaussian.strehl != pytest.approx(uniform.strehl, abs=1e-3)
+    assert gaussian.rms_wavefront_waves != pytest.approx(uniform.rms_wavefront_waves, rel=1e-2)
+    assert gaussian.intensity.max() <= 1.0 + 1e-9
+
+
+def test_a_scene_is_imaged_with_uniform_light():
+    model = paraxial_model()
+    lit, _notes = _lighting(model.state)
+    assert lit.beam_profile == BeamProfile.UNIFORM
+    assert model.state.beam_profile == BeamProfile.GAUSSIAN
+
+
+def test_an_unknown_profile_is_refused():
+    with pytest.raises(ValueError, match="beam profile"):
+        OpticalModel().set_beam_profile("top hat")
+
+
+def test_the_profile_is_saved_and_sent_to_other_processes():
+    model = paraxial_model()
+    assert state_from_dict(state_to_dict(model.state)) == model.state
+    assert project_from_dict(project_to_dict(model.state)).beam_profile == BeamProfile.GAUSSIAN
+    data = project_to_dict(model.state)
+    data["format_version"] = 10
+    del data["beam_profile"]
+    assert project_from_dict(data).beam_profile == BeamProfile.UNIFORM
+    data = project_to_dict(model.state)
+    data["beam_profile"] = "flat"
+    with pytest.raises(ProjectFileError, match="beam_profile"):
+        project_from_dict(data)

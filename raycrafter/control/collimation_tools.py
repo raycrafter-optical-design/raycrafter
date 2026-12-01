@@ -1,6 +1,6 @@
 """The agent tool for the light leaving the system: how well collimated it is.
 
-``DesignTools`` (``raycrafter.mcp_server.tools``) inherits it. It is kept apart from that
+``DesignTools`` (``raycrafter.control.tools``) inherits it. It is kept apart from that
 module to keep it a manageable size.
 """
 

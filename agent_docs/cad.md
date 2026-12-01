@@ -10,8 +10,9 @@ Tests: unit `test_step_export`; the layers' tests in `test_api`, `test_mcp_tools
 - `c.step_export`: `export_step(state, path, ray_rings)` -> `StepExport` (file, solid and ray
   counts, `left_out` notes); what goes in the file and how parts are named; `step_available`, `StepExportError`.
   No OCP import. OM wrapper: `save_step`.
-- `c.step_kernel`: the only importer of OCP: `glass_solid` (profile revolved about z, exact
-  surfaces, validity checked), `rods` (rays), `write_assembly` (XDE document: names, colours, see-through).
+- `c.step_kernel`: the only importer of OCP: `glass_solid` (profile revolved about z; spheres
+  and flats exact, conics and aspheres a spline through `ASPHERE_PROFILE_POINTS`; validity
+  checked), `rods` (rays), `write_assembly` (XDE document: names, colours, see-through).
 - Glass pieces of a lens: `glass_elements` in `c.prescription`, shared with `c.scene`.
 
 ## Dependency
@@ -32,6 +33,7 @@ installed, first import ~10 s, later ~0.4 s). Also in the `dev` extra, so tests 
 - Not exported: paraxial lenses, apertures, detector. Not modelled: flats, chamfers; the
   clear diameter is used even where the ZMX data gives a larger mechanical one.
 - Exported solids are checked in tests by reading the file back (volume, z limits, names).
+  Measure volumes with adaptive integration: OCP's default is 0.03% out on a spline surface.
 
 ## Log
 

@@ -26,6 +26,7 @@ from raycrafter.core.analysis import (
     RayFanResult,
     airy_radius,
 )
+from raycrafter.core.back_aperture import has_no_size
 from raycrafter.core.dispersion import compute_dispersion_spectrum
 from raycrafter.core.distortion import DistortionResult, compute_distortion
 from raycrafter.core.field_colours import field_colours
@@ -49,9 +50,11 @@ from raycrafter.core.focus_curves import (
 from raycrafter.core.overlays import Annotations, compute_annotations
 from raycrafter.core.plot_geometry import (
     MAPPING_NAMES,
+    NO_SIZE_PLANE_HALF_HEIGHT_MM,
     aperture_blade_mm,
     aperture_radius_mm,
     axis_ranges,
+    back_aperture_tag_text,
     back_aperture_view_half_width_mm,
     circle_outline,
     detector_outline,
@@ -66,10 +69,14 @@ from raycrafter.core.plot_geometry import (
     length_line_heights_mm,
     lens_surface_arcs,
     overlay_plane_labels,
+    power_angles_deg,
+    power_axis_label,
+    power_curves,
     principal_plane_half_height_mm,
     ray_fan_limit_um,
     ray_line_segments,
     ray_polylines,
+    scan_mirror_outlines,
     spot_view_half_width_um,
     vignetting_curves,
 )
@@ -172,7 +179,34 @@ def draw_paraxial_lens(axes, lens: PlacedLens) -> None:
 
 
 def draw_aperture(axes, aperture: PlacedAperture, open_diameter_mm: float) -> None:
-    """An aperture: a thick blade from each edge of its opening outwards, paler while open."""
+    """An aperture: a thick blade from each edge of its opening outwards, paler while open.
+    A back aperture with no size is a dashed line of fixed height, with its tag."""
+    if has_no_size(aperture):
+        reach = NO_SIZE_PLANE_HALF_HEIGHT_MM
+        axes.plot(
+            [aperture.z, aperture.z],
+            [-reach, reach],
+            color=palette.BACK_APERTURE,
+            linewidth=1.8,
+            linestyle="--",
+            zorder=5.2,  # over the image plane, which may be just behind it
+        )
+        axes.text(
+            aperture.z,
+            reach + 1.0,
+            back_aperture_tag_text(aperture),
+            color="white",
+            fontsize=9.0,
+            ha="center",
+            va="bottom",
+            zorder=6,
+            bbox={
+                "boxstyle": "round,pad=0.25",
+                "facecolor": palette.BACK_APERTURE,
+                "edgecolor": "none",
+            },
+        )
+        return
     colour = palette.APERTURE_OPEN if aperture.is_open else palette.APERTURE
     inner_mm, outer_mm = aperture_blade_mm(aperture_radius_mm(aperture, open_diameter_mm))
     for side in (1.0, -1.0):
@@ -209,6 +243,17 @@ def draw_ray_diagram(
             axes.plot(ray_z, ray_y, color=field_colour, linewidth=1.3, zorder=3, alpha=ray_alpha)
     if annotations is not None:
         draw_annotations(axes, state, annotations, y_range)
+    for outline_z, outline_y, faint in scan_mirror_outlines(state):  # its cross-section
+        alpha = palette.FAINT_MIRROR_ALPHA if faint else 1.0
+        axes.fill(
+            outline_z,
+            outline_y,
+            facecolor=palette.MIRROR if not faint else "none",
+            edgecolor=palette.MIRROR,
+            linewidth=1.4,
+            alpha=alpha,
+            zorder=2.8,  # under the rays, so that where each starts on a face is seen
+        )
 
     # Lenses: a filled glass body between the first and last surface, every surface outlined.
     for element_index, lens in enumerate(state.elements):
@@ -799,6 +844,33 @@ def draw_pupil_walk(result: BackApertureResult) -> Figure:
     return figure
 
 
+def draw_pupil_power(result: BackApertureResult) -> Figure:
+    """The power off the scan mirror and in the back aperture against scan angle."""
+    curves = power_curves(result)
+    label = power_axis_label(result)
+    figure, axes = new_axes(WIDE_FIGURE_SIZE, WIDE_MARGINS, "scan angle (deg)", label)
+    if not curves:
+        axes.set_title(result.unavailable_reason, fontsize=10, color=palette.TEXT)
+        return figure
+    angles = power_angles_deg(result)
+    for name, values, colour, dashed in reversed(curves):  # the dashed one on top
+        style = "--" if dashed else "-"
+        axes.plot(
+            angles,
+            values,
+            color=colour,
+            linestyle=style,
+            linewidth=2,
+            marker="o",
+            markersize=3.5,
+            label=name,
+        )
+    low = min(float(np.nanmin(values, initial=100.0)) for _n, values, _c, _d in curves)
+    axes.set_ylim(max(0.0, low - 10.0), 102.0)
+    axes.legend(frameon=False, fontsize=9, labelcolor=palette.TEXT, loc="lower center")
+    return figure
+
+
 def draw_focal_rays(result: FocalRaysResult, label: str) -> Figure:
     """The rays near the image plane (green) for every wavelength, each in its colour, with
     its best focus as a pale line. ``label`` names the field."""
@@ -856,6 +928,7 @@ PLOT_KINDS = (
     "image_simulation",
     "back_aperture",
     "pupil_walk",
+    "pupil_power",
     "focal_rays",
     "teaching",
     "transmission",
@@ -938,6 +1011,8 @@ def draw_named_plot(state: OpticalState, kind: str) -> Figure:
         return draw_back_aperture(state, compute_back_aperture(state))
     if kind == "pupil_walk":
         return draw_pupil_walk(compute_back_aperture(state))
+    if kind == "pupil_power":
+        return draw_pupil_power(compute_back_aperture(state))
     if kind == "grid_distortion":
         return draw_distortion_grid(compute_distortion(state))
     return draw_distortion_curve(compute_distortion(state), distortion_current_value(state))
