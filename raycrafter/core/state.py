@@ -12,6 +12,7 @@ from __future__ import annotations
 import base64
 import copy
 import hashlib
+import secrets
 from dataclasses import asdict, dataclass, field, replace
 from enum import StrEnum
 
@@ -25,6 +26,25 @@ DEFAULT_WAVELENGTH_NM = 555.0  # green, where the eye is most sensitive
 DEFAULT_RAYS_PER_FIELD = 5
 MIN_RAYS_PER_FIELD = 3
 MAX_RAYS_PER_FIELD = 31  # more rays only clutter the drawing
+
+# How a script or agent names an element: its index along the axis, or its id.
+ElementRef = int | str
+
+
+def new_element_id() -> str:
+    """A new id for an element, e.g. ``"e3f9a1c2"``.
+
+    An id names one element wherever it is moved to. It is random, so that an id kept from
+    another session does not match a different element, and starts with a letter, so that it
+    cannot be taken for an index. Ids are not saved in files.
+    """
+    return f"e{secrets.token_hex(4)}"
+
+
+def plain_reference(element: ElementRef) -> ElementRef:
+    """An element reference ready to send to another process: an id as it is, and an index
+    (which may be a NumPy integer) as an ``int``."""
+    return element if isinstance(element, str) else int(element)
 
 
 @dataclass
@@ -72,6 +92,9 @@ class PlacedLens:
     is_back_aperture : bool
         True if the beams are looked at on this element (see
         ``raycrafter.core.back_aperture``); at most one element is. It changes no optics.
+    element_id : str
+        Names this element however it is moved (see ``new_element_id``). Not compared: two
+        benches that differ only in ids are the same design.
     """
 
     part_number: str
@@ -87,6 +110,7 @@ class PlacedLens:
     mount_type: str | None = None
     is_stop: bool = False
     is_back_aperture: bool = False
+    element_id: str = field(default_factory=new_element_id, compare=False)
 
     @property
     def is_paraxial(self) -> bool:
@@ -160,6 +184,8 @@ class PlacedAperture:
         As for ``PlacedLens``; an aperture that is the stop has a set diameter.
     is_back_aperture : bool
         As for ``PlacedLens``.
+    element_id : str
+        As for ``PlacedLens``.
     """
 
     z: float
@@ -168,6 +194,7 @@ class PlacedAperture:
     locked_to_next: bool = False
     is_stop: bool = False
     is_back_aperture: bool = False
+    element_id: str = field(default_factory=new_element_id, compare=False)
 
     @property
     def is_open(self) -> bool:
@@ -540,6 +567,28 @@ class OpticalState:
     def last_back_z(self) -> float:
         """z of the back of the rightmost element (0 if the bench is empty)."""
         return self.elements[-1].back_z if self.elements else AXIS_START_Z
+
+    def element_index(self, element: ElementRef) -> int:
+        """Where an element is in ``elements``, given its index or its id.
+
+        Raises
+        ------
+        ValueError
+            If there is no such element.
+        """
+        if isinstance(element, str):
+            for index, candidate in enumerate(self.elements):
+                if candidate.element_id == element:
+                    return index
+            raise ValueError(
+                f"There is no element with id {element!r}: it may have been removed, or the "
+                "design opened again. (An index is given as a number, not as text.)"
+            )
+        if not 0 <= element < len(self.elements):
+            raise ValueError(
+                f"There is no element {element}; the bench has {len(self.elements)} element(s)"
+            )
+        return int(element)
 
     def surface_range(self, element_index: int) -> tuple[int, int]:
         """The numbers of the first and last surface of one element.

@@ -19,7 +19,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from raycrafter.core.project_file import ProjectFileError, element_from_dict, element_to_dict
-from raycrafter.core.state import AnyElement, raycrafter_version
+from raycrafter.core.state import AnyElement, new_element_id, raycrafter_version
 
 PART_EXTENSION = ".raycrafter-part"
 FORMAT_NAME = "raycrafter-part"
@@ -57,10 +57,12 @@ class UserPart:
         return self.elements[-1].back_z - self.elements[0].z
 
     def elements_at(self, front_z: float) -> list[AnyElement]:
-        """Fresh copies of the elements, with the first front vertex at ``front_z`` (mm)."""
+        """Fresh copies of the elements, each with a new id, with the first front vertex at
+        ``front_z`` (mm)."""
         placed = copy.deepcopy(self.elements)
         for element in placed:
             element.z += front_z
+            element.element_id = new_element_id()
         return placed
 
 

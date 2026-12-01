@@ -28,6 +28,7 @@ import math
 from typing import TYPE_CHECKING
 
 from raycrafter.core.gap_optimisation import GapOptimisation
+from raycrafter.core.state import plain_reference
 
 if TYPE_CHECKING:
     from raycrafter.api import ElementInfo
@@ -47,7 +48,9 @@ class GapMethods:
         @property
         def elements(self) -> list[ElementInfo]: ...
 
-    def set_gap(self, element_index: int, gap_mm: float) -> ElementInfo:
+        def element(self, element: int | str) -> ElementInfo: ...
+
+    def set_gap(self, element: int | str, gap_mm: float) -> ElementInfo:
         """Set the air gap behind an element and return that element's snapshot.
 
         The gap runs from the element's back vertex to the next element's front vertex, or to
@@ -72,10 +75,10 @@ class GapMethods:
         >>> bench.elements[1].front_z_mm
         250.0
         """
-        self._call("set_gap", element_index=int(element_index), gap_mm=float(gap_mm))
-        return self.elements[int(element_index)]
+        self._call("set_gap", element=plain_reference(element), gap_mm=float(gap_mm))
+        return self.element(element)
 
-    def lock_gap(self, element_index: int, locked: bool = True) -> ElementInfo:
+    def lock_gap(self, element: int | str, locked: bool = True) -> ElementInfo:
         """Lock (or, with ``locked=False``, unlock) the gap behind an element; return its
         snapshot.
 
@@ -98,8 +101,8 @@ class GapMethods:
         >>> bench.elements[0].front_z_mm
         190.0
         """
-        self._call("lock_gap", element_index=int(element_index), locked=bool(locked))
-        return self.elements[int(element_index)]
+        self._call("lock_gap", element=plain_reference(element), locked=bool(locked))
+        return self.element(element)
 
     @property
     def source_z_mm(self) -> float:
@@ -153,12 +156,12 @@ class GapMethods:
 
     def optimise_gap(
         self,
-        element_index: int,
+        element: int | str,
         goal: str = "collimate",
         apply: bool = True,
         lock: bool = False,
         flip_if_better: bool = False,
-        measure_after_element_index: int | None = None,
+        measure_after_element: int | str | None = None,
     ) -> GapOptimisation:
         """Find, and by default set, the gap behind an element that best meets a goal.
 
@@ -169,12 +172,13 @@ class GapMethods:
 
         Parameters
         ----------
-        element_index : int
-            The element in front of the gap; -1 for the gap from the source plane. The gap must
+        element : int or str
+            The element in front of the gap, by index or id; -1 for the gap from the source
+            plane. The gap must
             be unlocked, and not the gap to the image plane (use ``autofocus`` for that).
         goal : str
             "collimate": the rays leaving the last lens (or the one given by
-            ``measure_after_element_index``) are parallel (merit: their RMS angle, µrad); the
+            ``measure_after_element``) are parallel (merit: their RMS angle, µrad); the
             later lenses and the image plane move together, except that after collimating the
             system's output the image plane (and perhaps the source plane) goes where
             ``autofocus`` puts it for a collimated output. "focus": the smallest
@@ -187,7 +191,7 @@ class GapMethods:
             Each lens next to the gap is also tried turned round. If that is clearly better,
             the result's ``flip_element_index`` names the lens; with this True, it is flipped
             and its own best gap set. Lenses are never flipped otherwise.
-        measure_after_element_index : int, optional
+        measure_after_element : int or str, optional
             "collimate" only: a lens behind the gap after which the light is to be parallel;
             lenses behind it are ignored. By default the last lens.
 
@@ -211,19 +215,19 @@ class GapMethods:
         >>> _ = bench.set_finite_object()
         >>> bench.lock_source_gap(False)
         >>> bench.set_source_gap(80.0)
-        >>> result = bench.optimise_gap(-1, "collimate", measure_after_element_index=0)
+        >>> result = bench.optimise_gap(-1, "collimate", measure_after_element=0)
         >>> round(result.gap_after_mm, 3)
         100.0
         """
         result = self._call(
             "optimise_gap",
-            element_index=int(element_index),
+            element=plain_reference(element),
             goal=goal,
             apply=bool(apply),
             lock=bool(lock),
             flip_if_better=bool(flip_if_better),
-            measure_after_element_index=(
-                None if measure_after_element_index is None else int(measure_after_element_index)
+            measure_after_element=(
+                None if measure_after_element is None else plain_reference(measure_after_element)
             ),
         )["optimisation"]
         # JSON has no NaN, so a merit with no light came back as None.

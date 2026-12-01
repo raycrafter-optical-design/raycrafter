@@ -59,6 +59,10 @@ New element or fld property: also `_element_properties` / `_field_properties` +
 needs something on the bench must be set up in them.
 
 ## Rules and pitfalls
+- A method that takes an element takes `element: int | str` (index or id, bench.md) and
+  resolves it with `DesignTools._element_index`; `Bench` sends it with `plain_reference` and
+  returns the snapshot with `Bench.element`. Results report indices (`new_element_index`, ...);
+  `get_design` gives each element's `id`. -1 still means the source gap in `optimise_gap`.
 - No undo for agents/scripts (Rob's choice). File access unrestricted.
 - Requests that make no sense raise `ValueError` with an explanation.
 - Only `m.server` imports the `mcp` library; `m.tools` and `m.link` work without the extra.

@@ -25,6 +25,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from raycrafter.core import field_sweep
+from raycrafter.core.state import plain_reference
 from raycrafter.core.vignetting import (
     VIGNETTING_POINTS,
     VignettingResult,
@@ -178,7 +179,7 @@ class SweepMethods:
         """
         return compute_vignetting(self._state(field_index), max_angle_deg, points)
 
-    def set_back_aperture(self, element_index: int | None) -> None:
+    def set_back_aperture(self, element: int | str | None) -> None:
         """Mark the lens or aperture the beams are looked at on, or none (None).
 
         It changes no optics. It is saved with the design.
@@ -188,11 +189,14 @@ class SweepMethods:
         ValueError
             If there is no such element.
         """
-        self._call("set_back_aperture", element_index=element_index)
+        self._call(
+            "set_back_aperture",
+            element=None if element is None else plain_reference(element),
+        )
 
     def back_aperture_footprint(
         self,
-        element_index: int | None = None,
+        element: int | str | None = None,
         field_index: int | None = None,
         max_angle_deg: float | None = None,
         points: int = field_sweep.FOOTPRINT_POINTS,
@@ -208,8 +212,8 @@ class SweepMethods:
 
         Parameters
         ----------
-        element_index : int, optional
-            The element to look at; the marked back aperture if left out.
+        element : int or str, optional
+            The element to look at, by index or id; the marked back aperture if left out.
         field_index : int, optional
             The field that is scanned.
         max_angle_deg : float, optional
@@ -241,7 +245,5 @@ class SweepMethods:
         12.0
         """
         state = self._state(field_index)
-        try:
-            return field_sweep.compute_back_aperture(state, element_index, max_angle_deg, points)
-        except IndexError as error:
-            raise ValueError(str(error)) from error
+        element_index = None if element is None else state.element_index(element)
+        return field_sweep.compute_back_aperture(state, element_index, max_angle_deg, points)

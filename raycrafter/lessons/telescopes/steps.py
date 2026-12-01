@@ -78,9 +78,7 @@ def paraxial_with_eye(bench) -> None:
 def collimate(bench, last_telescope_element: int) -> None:
     """Set the gap behind the objective so that the light leaves the eyepiece parallel."""
     bench.select_field(ON_AXIS)
-    bench.optimise_gap(
-        0, "collimate", lock=True, measure_after_element_index=last_telescope_element
-    )
+    bench.optimise_gap(0, "collimate", lock=True, measure_after_element=last_telescope_element)
 
 
 def single_lenses(bench) -> None:

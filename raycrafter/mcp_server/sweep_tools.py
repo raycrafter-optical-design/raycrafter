@@ -40,24 +40,23 @@ class SweepTools:
 
         def get_design(self) -> dict: ...
 
-    def set_back_aperture(self, element_index: int | None = None) -> dict:
+    def set_back_aperture(self, element: int | str | None = None) -> dict:
         """Mark the lens or aperture the beams are looked at on (get_back_aperture), or none
-        (leave element_index out). It changes no optics."""
-        try:
-            self.model.set_back_aperture(element_index)
-        except IndexError as error:
-            raise ValueError(str(error)) from error
+        (leave element out). It changes no optics."""
+        self.model.set_back_aperture(
+            None if element is None else self.model.state.element_index(element)
+        )
         return self.get_design()
 
     def get_back_aperture(
         self,
-        element_index: int | None = None,
+        element: int | str | None = None,
         max_angle_deg: float | None = None,
         points: int = field_sweep.FOOTPRINT_POINTS,
     ) -> dict:
         """The beams on the back aperture, and how far the beam moves as it is scanned (mm).
 
-        element_index is the element to look at (default: the one marked with
+        element is the one to look at (default: the one marked with
         set_back_aperture). ``fields`` has each field's beam centre, extent and the share of
         its light inside the clear aperture (for an open aperture, reaching it). ``scan``
         swings the selected field from -max_angle_deg to +max_angle_deg (an odd number of
@@ -68,10 +67,8 @@ class SweepTools:
         comes off the mirror at each angle (empty otherwise; it needs no back aperture);
         multiply it by ``fraction_inside`` for the share of the laser inside the aperture.
         """
-        try:
-            result = self.model.compute_back_aperture(element_index, max_angle_deg, points)
-        except IndexError as error:
-            raise ValueError(str(error)) from error
+        element_index = None if element is None else self.model.state.element_index(element)
+        result = self.model.compute_back_aperture(element_index, max_angle_deg, points)
 
         def beam(footprint: field_sweep.PlaneFootprint) -> dict:
             extent = {}

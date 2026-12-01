@@ -78,6 +78,12 @@ Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane
    `state_from_dict`, window, scripts, report). Undo needs nothing (snapshots).
 
 ## Rules and pitfalls
+- Every element has an `element_id` (`c.state.new_element_id`): not compared, not saved in
+  files, kept by moves, flips, undo and the link. Core functions take indices;
+  `OS.element_index` turns an index or id into one at the edge (agent tools, `Bench`). A new
+  edit that copies an element decides which copy keeps the id: a replacement takes the old
+  one's (`c.replacement`), added copies get new ones (`c.plossl`, `UserPart.elements_at`;
+  `c.placement` renews any id already taken).
 - `OS.elements` mixes lenses and apertures: index code works on elements; code that needs optics
   of a lens uses `OS.lenses` or `isinstance(e, PlacedLens)`.
 - "First lens" and "first element" differ. Source gap, object-point aiming and object distance
@@ -265,3 +271,11 @@ D: dashed line of fixed height tagged "no size set", not a diaphragm following t
 element menu's "Set pupil diameter…" gives it one. Rules and results unchanged. Rob's choice.
 W: a pupil that opens with the beam is confusing. Rejected: requiring a size when marking it (it
 would block light, and a size copied from the beam is arbitrary).
+
+### 261201 Elements have ids that are not saved (#32)
+D: a random string per element, accepted by `Bench` and agent tools wherever an index is. Not
+written to project or ZMX files; a replacement takes over the old lens's id. Parameters named
+`element_index` became `element` there, no aliases. Rob agreed.
+W: an index changes as elements move, also by hand between two calls of a connected script.
+Scripts need to hold a lens only while they run; saving ids needs a new file format. Random,
+not counted: a stale id never matches an element of a later session.
