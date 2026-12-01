@@ -1,9 +1,9 @@
 # report3d: HTML report, live report, 3D scene, shared drawing geometry
 
 ## Scope
-`r.*` (incl. `r/assets/`: three.js 0.160.0), `c.scene`, `c.plot_geometry`. GUI ends:
+`r.*` (incl. `r/assets/`: three.js 0.160.0), `c.scene`, `c.plot_geometry`, `c.fold_path`. GUI ends:
 `g.report_actions`, `g.view_3d` (gui.md).
-Tests: unit `test_scene` `test_plot_geometry` `test_live_report` `test_view_3d`;
+Tests: unit `test_scene` `test_plot_geometry` `test_fold_path` `test_live_report` `test_view_3d`;
 integration `test_report.py`; gui `test_report_3d`.
 
 ## Map
@@ -12,6 +12,10 @@ integration `test_report.py`; gui `test_report_3d`.
   `back_aperture_view_half_width_mm`, `circle_outline`, `collimation_text`, `focal_length_text`, `overlay_plane_labels`, `length_line_heights_mm`,
   `stop_warnings`, `ray_polylines`, readout text
   such as `f_number_text`). Change a drawing here once.
+- `c.fold_path`: where a folded (mirror) path is in space: `legs`, `to_space`, `to_path`,
+  `directions_to_space`, `is_folded`, `is_in_side_plane`, `image_is_turned_over`,
+  `mirror_face_point_z`. Axes after a mirror are its mirror images (left-handed after an odd
+  number, as Zemax's local axes).
 - `c.scene`: bench -> 3D meshes and polylines (`build_scene`), JSON form `scene_to_dict`
   (`raycrafter-scene` v1; a `SceneObject` has a kind, e.g. `LENS`, `DETECTOR`). Drawn by
   `g.view_3d` (pyqtgraph.opengl; `LINE_WIDTH_PX` per kind) and `r.viewer_3d` (three.js).
