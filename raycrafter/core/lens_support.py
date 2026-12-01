@@ -20,13 +20,23 @@ import numpy as np
 from optiland.fileio import load_zemax_file
 
 from raycrafter.core.glass_path import refractive_index
-from raycrafter.core.prescription import LensSurface, prescription_from_zmx_text
+from raycrafter.core.prescription import (
+    LensSurface,
+    glass_elements,
+    prescription_from_zmx_text,
+    surface_sag,
+)
 
 # How far the focal length RayCrafter computes may be from the vendor's, as a share of it.
 FOCAL_LENGTH_TOLERANCE = 0.005
 # A clear aperture this much wider than a sphere is taken to be rounding (a ball lens).
 SPHERE_MARGIN = 0.001
 D_LINE_NM = 587.6  # used if a lens file names no wavelength
+# How far (mm) a design's surfaces may pass through each other and still be taken to touch.
+# For the two faces of a piece of glass it is only rounding: no solid can be made of faces
+# that cross (STEP export). Two surfaces facing each other across air are allowed more.
+GLASS_CROSSING_MM = 1e-6
+AIR_CROSSING_MM = 0.01
 VISIBLE_LINES_NM = (486.1, 587.6, 656.3)  # where two glasses of one name are compared
 # Glasses whose indices differ by more than this are not the same glass.
 INDEX_TOLERANCE = 0.0002
@@ -58,13 +68,16 @@ def unsupported_feature(zmx_text: str) -> str | None:
 def mechanical_diameter_mm(zmx_text: str) -> float | None:
     """The outside diameter of a lens in mm, from its file; None if the file does not say.
 
-    It is twice the largest mechanical semi-diameter (``MEMA``) of the lens's surfaces. The
-    first and last surfaces of the file, the object and the image, are not part of the lens.
+    It is twice the largest mechanical semi-diameter (``MEMA``) of the surfaces that bound
+    glass. Others (the object and image, dummy surfaces, a stop in air) may be drawn far
+    wider than the lens.
     """
     surface_blocks = re.split(r"^SURF\s+\d+\s*$", zmx_text, flags=re.MULTILINE)[1:]
+    has_glass = [bool(re.search(r"^\s*GLAS\s", block, re.MULTILINE)) for block in surface_blocks]
     semi_diameters = [
         float(value)
-        for block in surface_blocks[1:-1]
+        for number, block in enumerate(surface_blocks)
+        if has_glass[number] or (number > 0 and has_glass[number - 1])
         for value in re.findall(r"^\s*MEMA\s+(\S+)", block, re.MULTILINE)
     ]
     largest = max(semi_diameters, default=0.0)
@@ -72,7 +85,10 @@ def mechanical_diameter_mm(zmx_text: str) -> float | None:
 
 
 def unsupported_reason(
-    zmx_text: str, focal_length_mm: float, clear_semi_diameter_mm: float
+    zmx_text: str,
+    focal_length_mm: float,
+    clear_semi_diameter_mm: float,
+    surface_apertures: bool = False,
 ) -> str | None:
     """Why RayCrafter cannot model this lens, or None if it can.
 
@@ -87,21 +103,34 @@ def unsupported_reason(
         The vendor's effective focal length.
     clear_semi_diameter_mm : float
         Half the clear diameter.
+    surface_apertures : bool
+        True for a complete design, each of whose surfaces has the semi-diameter the file
+        gives it; they must then also stay clear of one another within those.
     """
     feature = unsupported_feature(zmx_text)
     if feature is not None:
         return feature
 
-    surfaces = prescription_from_zmx_text(zmx_text)
+    surfaces = prescription_from_zmx_text(zmx_text, surface_apertures)
     if len(surfaces) < 2:
         return "fewer than two surfaces"
     if surfaces[-1].material_after != "air":
         return "does not end in air"
     if any(surface.thickness_after < 0 for surface in surfaces[:-1]):
         return "negative thickness"
-    narrowest_mm = clear_semi_diameter_mm * (1.0 - SPHERE_MARGIN)
-    if any(abs(surface.radius) < narrowest_mm for surface in surfaces):
+    semi_apertures_mm = [
+        clear_semi_diameter_mm if surface.semi_aperture_mm is None else surface.semi_aperture_mm
+        for surface in surfaces
+    ]
+    if min(semi_apertures_mm) <= 0.0:
+        return "a surface with no clear aperture"
+    if any(
+        abs(surface.radius) < semi_aperture_mm * (1.0 - SPHERE_MARGIN)
+        for surface, semi_aperture_mm in zip(surfaces, semi_apertures_mm)
+    ):
         return "clear aperture wider than a surface's sphere"
+    if surface_apertures and _surfaces_cross(surfaces, semi_apertures_mm):
+        return "surfaces cross within their clear apertures"
 
     if _glass_looked_up_differently(zmx_text):
         return "a glass name means another glass to RayCrafter"
@@ -111,6 +140,28 @@ def unsupported_reason(
     if not error <= FOCAL_LENGTH_TOLERANCE:  # "not <=" also rejects NaN
         return "focal length disagrees with the vendor's"
     return None
+
+
+def _surfaces_cross(surfaces: list[LensSurface], semi_apertures_mm: list[float]) -> bool:
+    """True if the two faces of a glass element cross within the element, or two surfaces
+    facing each other across air do within the narrower one.
+
+    The distance between two such faces changes one way only between their rims, so it is
+    enough to look at the rims.
+    """
+    for element in glass_elements(surfaces, max(semi_apertures_mm)):
+        rims = np.array([element.front_semi_aperture_mm, element.back_semi_aperture_mm])
+        if element.thickness_at_mm(rims).min() < -GLASS_CROSSING_MM:
+            return True
+
+    for number, (front, back) in enumerate(zip(surfaces[:-1], surfaces[1:])):
+        if front.material_after != "air":
+            continue
+        rim = np.array(min(semi_apertures_mm[number : number + 2]))
+        gap = front.thickness_after + surface_sag(back.radius, rim) - surface_sag(front.radius, rim)
+        if gap < -AIR_CROSSING_MM:
+            return True
+    return False
 
 
 def _glass_looked_up_differently(zmx_text: str) -> bool:

@@ -3,8 +3,13 @@
 The packaged file ``data/other.json.gz`` holds the designs that RayCrafter can model. It is
 made by ``scripts/make_catalogs.py``. These are published designs (from patents and books) to
 study or start from, not parts that can be bought, listed for testing under the vendor
-"Other". Each is traced with one clear diameter for all of its surfaces, the widest in the
-file, and its own stop is ignored.
+"Other".
+
+Each surface has the clear aperture the file gives it, and the lens is listed by the widest.
+Many of these are the size of the real element; others the file worked out from the rays of
+the design's own fields, so wider beams or larger angles are clipped even where the real
+glass may be larger. A stop between or behind the elements blocks light; one in front of the
+first glass is not kept (#146).
 
 The designs come from www.lens-designs.com. Unless a file's notes say otherwise, they are
 under the MIT License (see ``LICENCE_NOTICE``); each design's notes stay in its ``zmx`` text.
@@ -33,6 +38,7 @@ from raycrafter.lenscatalog.catalog import (
 CATALOG_FILE_NAME = "other.json.gz"
 VENDOR_NAME = "Other"
 VENDOR_CODE = "Other"  # the short name shown on the bench, e.g. "Other, Ø30.1, f=50"
+PER_SURFACE_APERTURES = True  # these are complete designs
 BUILD_INPUT_PATH = "lens_designs/lens_designs_zmx.json"  # within the full catalogues
 
 VENDOR_CATEGORY_TO_CATEGORY = {
@@ -104,6 +110,7 @@ def entry_from_lens_record(part_number: str, lens_record: dict) -> CatalogEntry:
         coating_range_nm=ANY_WAVELENGTH_NM,
         description=description,
         mechanical_diameter_mm=lens_record["mechanical_diameter_mm"],
+        per_surface_apertures=PER_SURFACE_APERTURES,
     )
 
 

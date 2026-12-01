@@ -1,6 +1,7 @@
 """Which catalogue lenses RayCrafter can model, and so which are packaged."""
 
 import dataclasses
+import math
 import re
 import sys
 from pathlib import Path
@@ -12,7 +13,9 @@ from raycrafter.core.lens_support import (
     unsupported_feature,
     unsupported_reason,
 )
-from raycrafter.lenscatalog import thorlabs
+from raycrafter.core.model import OpticalModel
+from raycrafter.core.prescription import prescription_from_zmx_text
+from raycrafter.lenscatalog import other, thorlabs
 
 sys.path.append(str(Path(__file__).parents[2] / "scripts"))
 from make_catalogs import make_packaged_catalog  # noqa: E402
@@ -79,13 +82,16 @@ def test_an_aperture_wider_than_a_sphere_is_not_supported(entry):
 
 
 def test_the_mechanical_diameter_comes_from_the_lens_surfaces():
-    surfaces = ["0 0", "12.2 12.7", "12.2 12.5", "0 40"]  # clear and mechanical semi-diameters
+    # Clear and mechanical semi-diameters: object, dummy in air, a singlet, image.
+    surfaces = ["0 0", "30 30", "12.2 12.7", "12.2 12.5", "0 40"]
+    glass_surface = 2
     zmx_text = "".join(
         f"SURF {number}\n  DIAM {pair.split()[0]}\n  MEMA {pair.split()[1]} 0 0 0 1\n"
+        + ("  GLAS N-BK7 0 0\n" if number == glass_surface else "")
         for number, pair in enumerate(surfaces)
     )
 
-    assert mechanical_diameter_mm(zmx_text) == 25.4  # not the image surface's 80
+    assert mechanical_diameter_mm(zmx_text) == 25.4  # not the dummy's 60 or the image's 80
     assert mechanical_diameter_mm("SURF 0\nSURF 1\nSURF 2\n") is None
 
 
@@ -112,3 +118,64 @@ def test_the_packaged_catalogue_keeps_good_lenses_and_few_source_facts(entry):
     kept = {**record, "mechanical_diameter_mm": 50.8}
     assert packaged == {"source": {**source, "n_lenses": 1}, "lenses": {PART: kept}}
     assert left_out == {"conic surface": 1}
+
+
+# ------------------------------------------------- complete designs: an aperture per surface
+
+
+def with_semi_diameter(zmx_text: str, surface_number: int, semi_diameter_mm: float) -> str:
+    """The design file with another semi-diameter (DIAM) for one surface."""
+    blocks = re.split(r"(?m)^(SURF\s+\d+\s*)$", zmx_text)
+    position = 2 * surface_number + 2  # text before, then a heading and a body per surface
+    blocks[position] = re.sub(r"(DIAM\s+)\S+", rf"\g<1>{semi_diameter_mm}", blocks[position])
+    return "".join(blocks)
+
+
+def test_a_design_on_the_bench_has_the_file_s_semi_diameter_on_every_surface():
+    design = other.load_lenses()["Note60-Fig1"]
+    model = OpticalModel(add_default_lens=False)
+
+    model.add_lens(design.part_number)
+
+    lens = model.state.elements[0]
+    file_semi_diameters = [float(value) for value in re.findall(r"DIAM\s+(\S+)", design.zmx_text)]
+    own = [surface.semi_aperture_mm for surface in lens.surfaces]
+    assert None not in own and set(own) <= set(file_semi_diameters)
+    assert len(set(own)) > 1
+    assert lens.semi_aperture == pytest.approx(max(own))
+
+
+def test_a_catalogue_lens_has_no_surface_apertures(entry):
+    surfaces = prescription_from_zmx_text(entry.zmx_text, entry.per_surface_apertures)
+
+    assert [surface.semi_aperture_mm for surface in surfaces] == [None] * 3
+
+
+def test_a_design_keeps_a_stop_behind_its_last_glass():
+    design = other.load_lenses()["Note33-Fig1"]
+
+    surfaces = prescription_from_zmx_text(design.zmx_text, surface_apertures=True)
+
+    assert [surface.material_after for surface in surfaces[-2:]] == ["air", "air"]
+    assert math.isinf(surfaces[-1].radius) and surfaces[-1].semi_aperture_mm > 0
+
+
+def test_a_design_whose_surfaces_cross_within_their_apertures_is_not_supported():
+    design = other.load_lenses()["Note60-Fig1"]
+    # Far wider faces than the first element has glass for, but within both spheres.
+    surfaces = prescription_from_zmx_text(design.zmx_text, surface_apertures=True)
+    wide_mm = 0.99 * min(abs(surface.radius) for surface in surfaces[:2])
+    text = with_semi_diameter(design.zmx_text, 1, wide_mm)
+    text = with_semi_diameter(text, 2, wide_mm)
+
+    reason = unsupported_reason(text, design.focal_length, design.semi_aperture, True)
+
+    assert reason == "surfaces cross within their clear apertures"
+
+
+def test_every_packaged_design_passes_the_check():
+    for design in list(other.load_lenses().values())[::8]:  # a sample: each takes a while
+        assert (
+            unsupported_reason(design.zmx_text, design.focal_length, design.semi_aperture, True)
+            is None
+        )

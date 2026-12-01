@@ -519,7 +519,7 @@ def _match_catalogue(
         widest_mm = entry.semi_aperture + SEMI_APERTURE_TOLERANCE_MM
         if any(aperture > widest_mm for aperture in known_apertures):
             continue  # no surface of the entry is this wide: not worth parsing it
-        catalogue_surfaces = prescription_from_zmx_text(entry.zmx_text)
+        catalogue_surfaces = prescription_from_zmx_text(entry.zmx_text, entry.per_surface_apertures)
         for flipped in (False, True):
             oriented = flipped_prescription(catalogue_surfaces) if flipped else catalogue_surfaces
             if _same_prescription(oriented, surfaces) and _same_apertures(

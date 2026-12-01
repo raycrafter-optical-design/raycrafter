@@ -29,8 +29,8 @@ gui `test_lens_browser`. A test checks the catalogue is in the wheel (dev.md).
   keeping what `unsupported_reason` accepts. `--vendor` remakes only the named ones.
 
 ## How to add a vendor
-1. `l/<vendor>.py` with `VENDOR_NAME`, `CATALOG_FILE_NAME`, `BUILD_INPUT_PATH`,
-   `exclusion_reason`, `load_lenses` (map families to categories, coatings to names, ranges
+1. `l/<vendor>.py` with `VENDOR_NAME`, `VENDOR_CODE`, `CATALOG_FILE_NAME`, `BUILD_INPUT_PATH`,
+   `PER_SURFACE_APERTURES`, `exclusion_reason`, `load_lenses` (map families to categories, coatings to names, ranges
    and reflectances).
 2. Add it to `l.vendors.VENDORS`; run `scripts/make_catalogs.py`.
 3. Update #144 with what it leaves out.
@@ -48,8 +48,12 @@ gui `test_lens_browser`. A test checks the catalogue is in the wheel (dev.md).
 - The bench keeps only glass names, so a lens whose file means another glass by a name
   (Schott `F2`) is left out (`unsupported_reason`).
 - Design categories have no diameter level in the tree (`group_for_tree` keys them None).
-  A design keeps one clear diameter (its widest) for every surface, and its stop is ignored.
   Coating "Not stated" with an unlimited range, so "Suits the beams" lists them.
+- `CatalogEntry.per_surface_apertures` (set by the vendor's `PER_SURFACE_APERTURES`; designs
+  only): each surface gets the file's `DIAM` (read from its text, as OL keeps only the stop's),
+  `semi_aperture` is the widest, a stop behind the glass is kept, one in front of it is not.
+  Designs whose surfaces cross within those sizes are left out. Many `DIAM`s are real sizes,
+  others only what the design's own fields need (the browser's tooltip says so, #146).
 - Coating variants share prescriptions (hence the heavy compression).
 - A lens is listed and filtered by `CatalogEntry.outer_diameter_mm` (mechanical, from the lens
   file's MEMA lines, added by the build); optics use the clear aperture.
@@ -90,3 +94,9 @@ unclassified lenses. A coating the file does not state is "Not stated", traced u
 note. Reflectance: the vendor's published limit; none found for 2000 nm and RAR; 980 and
 1310 nm V-coats assumed like the others. Laser-line coatings get no design range, as Thorlabs'.
 W: Rob's choices. The vendor file used is from 2019, the newest there is.
+
+### 261201 An aperture for each surface of a design (#146)
+D: designs take each surface's `DIAM`, including those worked out from the design's own rays;
+designs whose surfaces cross or overlap within them are left out (34 -> 82 offered).
+W: Rob agreed. Shrinking diameters would invent sizes; ray-derived ones are as the file draws
+them. A survey: files' own rays reach a median 96% of the fixed ones.

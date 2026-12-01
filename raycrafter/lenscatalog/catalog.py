@@ -87,6 +87,10 @@ class CatalogEntry:
     mechanical_diameter_mm : float or None
         The outside diameter in mm, which may be more than the clear diameter; None if the
         lens file does not say.
+    per_surface_apertures : bool
+        True for a complete design, whose surfaces each have the clear aperture the lens file
+        gives them; ``semi_aperture`` is then the widest. False (a singlet or doublet) if
+        every surface has the lens's.
     """
 
     part_number: str
@@ -102,6 +106,7 @@ class CatalogEntry:
     reflectance_bands: ReflectanceBands = ()
     description: str = ""
     mechanical_diameter_mm: float | None = None
+    per_surface_apertures: bool = False
 
     @property
     def clear_diameter_mm(self) -> float:

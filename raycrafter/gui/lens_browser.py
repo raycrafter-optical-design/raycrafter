@@ -70,6 +70,10 @@ COATING_COMBO_WIDTH_PX = 190  # room for "Suits the beams (555 nm)"
 VENDOR_COMBO_WIDTH_PX = 130  # room for "Edmund Optics"
 SEARCH_TO_TREE_PX = 6
 TREE_TO_COUNT_PX = 11
+# Said of every complete design: its file may size surfaces by its own rays (#146).
+DESIGN_APERTURES_NOTE = (
+    "Surface sizes are the design file's; some may be only what its own fields need."
+)
 LENS_ROLE = Qt.ItemDataRole.UserRole  # where a lens row keeps its CatalogEntry
 GROUP_KEY_ROLE = Qt.ItemDataRole.UserRole + 1  # where a group row keeps its key (see below)
 LENS_COLUMN, FOCAL_LENGTH_COLUMN, VENDOR_COLUMN, TYPE_COLUMN = range(4)
@@ -682,6 +686,8 @@ class LensBrowser(QWidget):
             FOCAL_LENGTH_COLUMN, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
         )
         lines = [f"{entry.vendor} {entry.part_number}", entry.description, entry.coating]
+        if entry.per_surface_apertures:
+            lines.append(DESIGN_APERTURES_NOTE)
         tooltip = "\n".join(line for line in lines if line)
         for column in range(len(texts)):
             item.setToolTip(column, tooltip)

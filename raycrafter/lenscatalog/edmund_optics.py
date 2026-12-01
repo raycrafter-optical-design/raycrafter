@@ -37,6 +37,7 @@ from raycrafter.lenscatalog.catalog import (
 CATALOG_FILE_NAME = "edmund_optics.json.gz"
 VENDOR_NAME = "Edmund Optics"
 VENDOR_CODE = "EO"  # the short name shown on the bench, e.g. "EO, Ø75, f=120"
+PER_SURFACE_APERTURES = False  # singlets and doublets: one clear aperture each
 BUILD_INPUT_PATH = "edmund_optics/edmund_optics_zmx.json"  # within the full catalogues
 
 # The Edmund categories RayCrafter lists. The rest (balls and rods, eyepieces and relay

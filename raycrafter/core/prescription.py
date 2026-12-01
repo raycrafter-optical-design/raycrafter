@@ -9,6 +9,7 @@ simple geometry such as surface sag and lens thickness. It has no Qt code.
 
 from __future__ import annotations
 
+import re
 import tempfile
 import warnings
 from dataclasses import dataclass
@@ -41,7 +42,7 @@ class LensSurface:
     semi_aperture_mm: float | None = None
 
 
-def prescription_from_zmx_text(zmx_text: str) -> list[LensSurface]:
+def prescription_from_zmx_text(zmx_text: str, surface_apertures: bool = False) -> list[LensSurface]:
     """Parse ZMX text with Optiland and return the lens surfaces.
 
     The text is written to a temporary UTF-8 file because Optiland's reader needs a path.
@@ -54,6 +55,11 @@ def prescription_from_zmx_text(zmx_text: str) -> list[LensSurface]:
     ----------
     zmx_text : str
         Contents of a Zemax .zmx file for one lens.
+    surface_apertures : bool
+        True for a complete design (``CatalogEntry.per_surface_apertures``): each surface is
+        given the semi-diameter the file gives it (``DIAM``), and a stop behind the last glass
+        is kept, with the air in front of it. False (catalogue singlets and doublets): no
+        surface has a clear aperture of its own.
 
     Returns
     -------
@@ -80,6 +86,9 @@ def prescription_from_zmx_text(zmx_text: str) -> list[LensSurface]:
             )
         )
 
+    if surface_apertures:
+        _read_surface_apertures(zmx_text, lens_surfaces)
+
     while (
         lens_surfaces
         and np.isinf(lens_surfaces[0].radius)
@@ -89,12 +98,39 @@ def prescription_from_zmx_text(zmx_text: str) -> list[LensSurface]:
     return without_trailing_dummies(lens_surfaces)
 
 
+def _read_surface_apertures(zmx_text: str, lens_surfaces: list[LensSurface]) -> None:
+    """Give each surface the semi-diameter (``DIAM``) the file gives it. Optiland's reader
+    keeps only the stop's, so the file's text is read here.
+
+    ``lens_surfaces`` are the file's surfaces between its object and image. Those behind both
+    the last glass and the stop are left without one: they are no part of the lens.
+    """
+    blocks = re.split(r"(?m)^SURF\s+\d+\s*$", zmx_text)[2:]  # from SURF 1 on
+    blocks = blocks[: len(lens_surfaces)]
+    stop = next(
+        (number for number, block in enumerate(blocks) if re.search(r"(?m)^\s*STOP\b", block)), -1
+    )
+    last_back_face = max(
+        (
+            number + 1
+            for number, surface in enumerate(lens_surfaces)
+            if surface.material_after != "air"
+        ),
+        default=-1,
+    )
+    for surface, block in zip(lens_surfaces[: max(stop, last_back_face) + 1], blocks):
+        semi_diameter = re.search(r"(?m)^\s*DIAM\s+(\S+)", block)
+        if semi_diameter:
+            surface.semi_aperture_mm = float(semi_diameter.group(1))
+
+
 def without_trailing_dummies(lens_surfaces: list[LensSurface]) -> list[LensSurface]:
     """The surfaces without any dummy ones at the back: flat, with air on both sides.
 
     Nothing happens to the light at such a surface, but left in place it would make the air in
     front of it count as part of the lens (#147). A flat back face of a piece of glass has
-    glass in front of it, so it is kept.
+    glass in front of it, so it is kept; so is a surface with a clear aperture of its own,
+    which blocks light (a design's stop behind its glass).
     """
     kept = list(lens_surfaces)
     while (
@@ -102,6 +138,7 @@ def without_trailing_dummies(lens_surfaces: list[LensSurface]) -> list[LensSurfa
         and np.isinf(kept[-1].radius)
         and kept[-1].material_after == "air"
         and kept[-2].material_after == "air"
+        and kept[-1].semi_aperture_mm is None
     ):
         kept.pop()
     return kept

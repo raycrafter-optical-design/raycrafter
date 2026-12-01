@@ -63,7 +63,7 @@ def make_lens(entry: CatalogEntry, front_z: float = INITIAL_LENS_Z) -> PlacedLen
     """A catalogue lens at the given front-vertex z, not yet on the bench."""
     return PlacedLens(
         part_number=entry.part_number,
-        surfaces=prescription_from_zmx_text(entry.zmx_text),
+        surfaces=prescription_from_zmx_text(entry.zmx_text, entry.per_surface_apertures),
         semi_aperture=entry.semi_aperture,
         z=front_z,
         is_negative=entry.is_negative,

@@ -2,8 +2,9 @@
 
 Each vendor has a module in this package with ``VENDOR_NAME``, ``CATALOG_FILE_NAME`` (its
 packaged data), ``BUILD_INPUT_PATH`` (where ``scripts/make_catalogs.py`` finds its full
-catalogue), ``exclusion_reason(part_number, lens_record)`` (records the build leaves out
-whatever their shape) and ``load_lenses()``. To add a vendor, write its module and add it
+catalogue), ``PER_SURFACE_APERTURES`` (as ``CatalogEntry.per_surface_apertures``),
+``exclusion_reason(part_number, lens_record)`` (records the build leaves out whatever their
+shape) and ``load_lenses()``. To add a vendor, write its module and add it
 to ``VENDORS``.
 """
 
