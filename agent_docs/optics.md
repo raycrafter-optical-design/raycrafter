@@ -50,7 +50,7 @@ Tests: unit `test_physics` (ACT508-200-A BFL etc.; must always pass) `test_fast_
 - A surface may have its own clear aperture (`LensSurface.semi_aperture_mm`, #146; None for
   catalogue singlets and doublets). `PlacedLens.semi_aperture` is then the widest, for lists and
   labels. Where one face is meant, use `PlacedLens.surface_semi_apertures_mm` (stop and back
-  aperture: the front one). `glass_elements` gives each element its two face sizes, `face_sag`
+  aperture: the front one; a stop: `stop.stop_surface_number`). `glass_elements` gives each element its two face sizes, `face_sag`
   a face's shape out to the element's edge (drawing: report3d.md). Only designs get it from
   a catalogue (catalog.md); ZMX import of other files still gives a lens one size.
 - With the scan mirror on, the flds are its scan (every angle x every wavelength, ordered by
@@ -68,6 +68,10 @@ Tests: unit `test_physics` (ACT508-200-A BFL etc.; must always pass) `test_fast_
 - A design's flds are all beams or all object points, never mixed. With object points SP is the
   object plane.
 - Each fld is traced at its own wavelength (nm in RaCr, um to OL).
+- A design may carry its own stop (`LensSurface.is_own_stop`, from the file's STOP). A lens that
+  is the stop has it there (`c.stop.stop_surface_number`, `stop_z_mm`), else at its front. OL's
+  stop is there only while the flds fill it; flds launched as typed keep OL's pupil at the front
+  of the first lens, where they are centred (else the MTF would follow another chief ray).
 - Rim rays are aimed inside the stop by `STOP_FILL_FRACTION`; it must stay further inside
   than the coarsest aiming tolerance, or edge rays are blocked.
 - Launch several flds with one `launch_fields` call: aiming them one by one costs a set of

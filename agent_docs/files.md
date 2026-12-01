@@ -102,3 +102,7 @@ W: one bump per issue (Rob).
 D: each saved surface gains `semi_aperture_mm` (null: the lens's); older files open with null.
 User parts become version 2, and version 1 still loads.
 W: one bump per issue (Rob).
+
+### 261201 Project format 13: a lens's own stop (#146)
+D: each saved surface gains `is_own_stop`; older files open with false. User parts: version 3.
+W: bumped again within #146 so that files saved while trying format 12 keep opening.

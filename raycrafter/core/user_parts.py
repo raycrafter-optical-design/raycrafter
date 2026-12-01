@@ -20,7 +20,7 @@ from pathlib import Path
 
 from raycrafter.core.project_file import (
     ProjectFileError,
-    add_surface_apertures,
+    add_missing_surface_keys,
     element_from_dict,
     element_to_dict,
 )
@@ -28,7 +28,7 @@ from raycrafter.core.state import AnyElement, raycrafter_version
 
 PART_EXTENSION = ".raycrafter-part"
 FORMAT_NAME = "raycrafter-part"
-FORMAT_VERSION = 2  # 2: each surface may have its own clear aperture (#146)
+FORMAT_VERSION = 3  # 2: a surface's own clear aperture; 3: a lens's own stop (#146)
 # The elements are listed under "lenses", the name they had before apertures (#71).
 PART_FILE_KEYS = ["format", "format_version", "written_by", "name", "lenses"]
 
@@ -164,8 +164,8 @@ def load_part(file_path: Path) -> UserPart:
     element_list = data["lenses"]
     if not isinstance(data["name"], str) or not isinstance(element_list, list) or not element_list:
         raise UserPartError(f"{file_path.name} needs a name and at least one element")
-    if version == 1:
-        add_surface_apertures(element_list)
+    if version != FORMAT_VERSION:  # an older part lacks keys added since
+        add_missing_surface_keys(element_list)
     try:
         elements = [
             element_from_dict(element_data, f"element {index}", on_bench=False)

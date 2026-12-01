@@ -12,7 +12,7 @@ from __future__ import annotations
 import re
 import tempfile
 import warnings
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 import numpy as np
@@ -34,12 +34,17 @@ class LensSurface:
     semi_aperture_mm : float or None
         Half the clear diameter of this surface, in mm; None (the default, as for catalogue
         singlets and doublets) if it is that of the whole lens.
+    is_own_stop : bool
+        True for the surface of a complete design where its own aperture stop is: where the
+        stop is when the lens is made the stop (``raycrafter.core.stop``). A lens with no
+        such surface has it at the front.
     """
 
     radius: float
     thickness_after: float
     material_after: str
     semi_aperture_mm: float | None = None
+    is_own_stop: bool = False
 
 
 def prescription_from_zmx_text(zmx_text: str, surface_apertures: bool = False) -> list[LensSurface]:
@@ -48,8 +53,8 @@ def prescription_from_zmx_text(zmx_text: str, surface_apertures: bool = False) -
     The text is written to a temporary UTF-8 file because Optiland's reader needs a path.
     The object and image surfaces are dropped (the bench places its own image plane), and so
     are any leading flat air surface (the air-spaced doublets have one) and any trailing dummy
-    surfaces (``without_trailing_dummies``). A surface is followed by glass if Optiland gives
-    its following material a name; otherwise it is air.
+    surfaces (``without_trailing_dummies``), but never a design's stop. A surface is followed
+    by glass if Optiland gives its following material a name; otherwise it is air.
 
     Parameters
     ----------
@@ -57,9 +62,10 @@ def prescription_from_zmx_text(zmx_text: str, surface_apertures: bool = False) -
         Contents of a Zemax .zmx file for one lens.
     surface_apertures : bool
         True for a complete design (``CatalogEntry.per_surface_apertures``): each surface is
-        given the semi-diameter the file gives it (``DIAM``), and a stop behind the last glass
-        is kept, with the air in front of it. False (catalogue singlets and doublets): no
-        surface has a clear aperture of its own.
+        given the semi-diameter the file gives it (``DIAM``), and the file's stop is marked
+        (``LensSurface.is_own_stop``) and kept, with the air about it, even in front of the
+        first glass or behind the last. False (catalogue singlets and doublets): no surface
+        has a clear aperture or a stop of its own.
 
     Returns
     -------
@@ -87,20 +93,21 @@ def prescription_from_zmx_text(zmx_text: str, surface_apertures: bool = False) -
         )
 
     if surface_apertures:
-        _read_surface_apertures(zmx_text, lens_surfaces)
+        _read_design_surfaces(zmx_text, lens_surfaces)
 
     while (
         lens_surfaces
         and np.isinf(lens_surfaces[0].radius)
         and lens_surfaces[0].material_after == "air"
+        and not lens_surfaces[0].is_own_stop
     ):
         lens_surfaces.pop(0)
     return without_trailing_dummies(lens_surfaces)
 
 
-def _read_surface_apertures(zmx_text: str, lens_surfaces: list[LensSurface]) -> None:
-    """Give each surface the semi-diameter (``DIAM``) the file gives it. Optiland's reader
-    keeps only the stop's, so the file's text is read here.
+def _read_design_surfaces(zmx_text: str, lens_surfaces: list[LensSurface]) -> None:
+    """Give each surface the semi-diameter (``DIAM``) the file gives it, and mark the stop.
+    Optiland's reader keeps only the stop's size, so the file's text is read here.
 
     ``lens_surfaces`` are the file's surfaces between its object and image. Those behind both
     the last glass and the stop are left without one: they are no part of the lens.
@@ -122,6 +129,14 @@ def _read_surface_apertures(zmx_text: str, lens_surfaces: list[LensSurface]) -> 
         semi_diameter = re.search(r"(?m)^\s*DIAM\s+(\S+)", block)
         if semi_diameter:
             surface.semi_aperture_mm = float(semi_diameter.group(1))
+    # A stop listed in front of the first glass but a negative distance from it stands for a
+    # pupil seen inside the lens: no part is there, so it is not kept.
+    first_glass = next(
+        (n for n, surface in enumerate(lens_surfaces) if surface.material_after != "air"), 0
+    )
+    is_virtual = any(surface.thickness_after < 0 for surface in lens_surfaces[stop:first_glass])
+    if 0 <= stop < len(lens_surfaces) and not is_virtual:
+        lens_surfaces[stop].is_own_stop = True
 
 
 def without_trailing_dummies(lens_surfaces: list[LensSurface]) -> list[LensSurface]:
@@ -251,8 +266,8 @@ def flipped_prescription(lens_surfaces: list[LensSurface]) -> list[LensSurface]:
     """Return the lens turned around: surface order reversed and radii negated.
 
     The glass that followed surface k now precedes it, so each surface takes the thickness
-    and material that used to sit *before* it in the original order. Its clear aperture
-    stays with it.
+    and material that used to sit *before* it in the original order. Its clear aperture, and
+    its being the stop, stay with it.
     """
     surface_count = len(lens_surfaces)
     flipped = []
@@ -265,7 +280,9 @@ def flipped_prescription(lens_surfaces: list[LensSurface]) -> list[LensSurface]:
         else:
             thickness, material = 0.0, "air"
         old = lens_surfaces[old_index]
-        flipped.append(LensSurface(-old.radius, thickness, material, old.semi_aperture_mm))
+        flipped.append(
+            replace(old, radius=-old.radius, thickness_after=thickness, material_after=material)
+        )
     return flipped
 
 

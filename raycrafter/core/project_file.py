@@ -67,7 +67,7 @@ FORMAT_NAME = "raycrafter-project"
 # 5: "lenses" renamed to "elements", which may be apertures (#71). 6: detector (#91).
 # 7: an element may be the stop, and fields_fill_stop (#83). 8: back aperture (#44).
 # 9: named designs (#81). 10: scan mirror (#79). 11: beam profile (#133).
-FORMAT_VERSION = 12
+FORMAT_VERSION = 13
 # Elements that touch may be listed out of order by this much, from rounding.
 Z_ORDER_TOLERANCE_MM = 1e-9
 
@@ -112,7 +112,13 @@ MIRROR_SIZE_KEYS = ["minor_diameter_mm", "thickness_mm", "max_scan_angle_deg"]
 MIRROR_KEYS = ["enabled", *MIRROR_SIZE_KEYS, "angle_count"]
 BENCH_KEYS = ["assembly", "locked_to_next", "is_stop", "is_back_aperture"]
 ASSEMBLY_KEYS = ["id", "name"]
-SURFACE_KEYS = ["radius_mm", "thickness_after_mm", "material_after", "semi_aperture_mm"]
+SURFACE_KEYS = [
+    "radius_mm",
+    "thickness_after_mm",
+    "material_after",
+    "semi_aperture_mm",
+    "is_own_stop",
+]
 # A field's keys depend on its kind: a beam, or a point of a finite object (#29).
 FIELD_KEYS = {
     "beam": [
@@ -313,6 +319,7 @@ def _lens_to_dict(lens: PlacedLens) -> dict:
             "thickness_after_mm": surface.thickness_after,
             "material_after": surface.material_after,
             "semi_aperture_mm": surface.semi_aperture_mm,
+            "is_own_stop": surface.is_own_stop,
         }
         for surface in lens.surfaces
     ]
@@ -733,13 +740,20 @@ def _upgrade_from_version_10(data: dict) -> dict:
 def _upgrade_from_version_11(data: dict) -> dict:
     """Version 11 gave every surface of a lens the lens's clear aperture."""
     for design in _designs_in(data):
-        add_surface_apertures(design.get("elements"))
+        add_missing_surface_keys(design.get("elements"))
     return data
 
 
-def add_surface_apertures(elements: object) -> None:
-    """Give each surface of these element dictionaries the ``semi_aperture_mm`` that files
-    from before #146 lack: none of its own. Anything malformed is left for the checks that
+def _upgrade_from_version_12(data: dict) -> dict:
+    """Version 12 had no stop of a lens's own: a lens that is the stop had it at the front."""
+    for design in _designs_in(data):
+        add_missing_surface_keys(design.get("elements"))
+    return data
+
+
+def add_missing_surface_keys(elements: object) -> None:
+    """Give each surface of these element dictionaries what files from before #146 may lack:
+    no clear aperture and no stop of its own. Anything malformed is left for the checks that
     follow to name."""
     if not isinstance(elements, list):
         return
@@ -748,6 +762,7 @@ def add_surface_apertures(elements: object) -> None:
             for surface in element["surfaces"]:
                 if isinstance(surface, dict):
                     surface.setdefault("semi_aperture_mm", None)
+                    surface.setdefault("is_own_stop", False)
 
 
 # Format version -> function that turns a file of that version into the next version's layout.
@@ -763,6 +778,7 @@ _UPGRADES: dict[int, Callable[[dict], dict]] = {
     9: _upgrade_from_version_9,
     10: _upgrade_from_version_10,
     11: _upgrade_from_version_11,
+    12: _upgrade_from_version_12,
 }
 
 
@@ -882,6 +898,7 @@ def _surface_from_dict(data: object, where: str) -> LensSurface:
         thickness_after=_number(data["thickness_after_mm"], f"{where} thickness_after_mm"),
         material_after=_text(data["material_after"], f"{where} material_after"),
         semi_aperture_mm=semi_aperture_mm,
+        is_own_stop=_boolean(data["is_own_stop"], f"{where} is_own_stop"),
     )
 
 

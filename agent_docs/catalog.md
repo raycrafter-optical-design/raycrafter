@@ -51,7 +51,8 @@ gui `test_lens_browser`. A test checks the catalogue is in the wheel (dev.md).
   Coating "Not stated" with an unlimited range, so "Suits the beams" lists them.
 - `CatalogEntry.per_surface_apertures` (set by the vendor's `PER_SURFACE_APERTURES`; designs
   only): each surface gets the file's `DIAM` (read from its text, as OL keeps only the stop's),
-  `semi_aperture` is the widest, a stop behind the glass is kept, one in front of it is not.
+  `semi_aperture` is the widest. The file's STOP is marked and kept wherever it is, except one
+  listed a negative distance in front of the glass (a pupil, not a part: 15 designs).
   Designs whose surfaces cross within those sizes are left out. Many `DIAM`s are real sizes,
   others only what the design's own fields need (the browser's tooltip says so, #146).
 - Coating variants share prescriptions (hence the heavy compression).

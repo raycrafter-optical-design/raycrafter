@@ -1,6 +1,7 @@
 """A clear aperture for each lens surface (issue #146)."""
 
 import json
+from dataclasses import replace
 
 import numpy as np
 import pytest
@@ -17,9 +18,10 @@ from raycrafter.core.prescription import (
     surface_sag,
 )
 from raycrafter.core.project_file import project_from_dict, project_to_dict
+from raycrafter.core.ray_launch import launch_fields
 from raycrafter.core.scene import element_meshes, lens_object
 from raycrafter.core.state import PlacedAperture, PlacedLens, state_from_dict, state_to_dict
-from raycrafter.core.stop import stop_radius_mm
+from raycrafter.core.stop import filled_stop, stop_radius_mm, stop_surface_number, stop_z_mm
 
 # The lens is ACT508-200-A: three surfaces, 25.4 mm semi-aperture, a 7.5 mm beam radius or more.
 OWN_SEMI_APERTURES_MM = [20.0, None, 3.0]
@@ -96,7 +98,7 @@ def test_a_version_11_project_loads_with_no_surface_apertures():
     data = project_to_dict(state)
     data["format_version"] = 11
     for surface in data["elements"][0]["surfaces"]:
-        del surface["semi_aperture_mm"]
+        del surface["semi_aperture_mm"], surface["is_own_stop"]
     assert project_from_dict(data) == state
 
 
@@ -106,7 +108,7 @@ def test_a_version_1_user_part_still_loads(tmp_path):
     data = json.loads(file_path.read_text(encoding="utf-8"))
     data["format_version"] = 1
     for surface in data["lenses"][0]["surfaces"]:
-        del surface["semi_aperture_mm"]
+        del surface["semi_aperture_mm"], surface["is_own_stop"]
     file_path.write_text(json.dumps(data), encoding="utf-8")
     assert user_parts.load_part(file_path).elements[0].surfaces == lens.surfaces
 
@@ -163,3 +165,79 @@ def test_the_3d_view_gives_each_element_its_own_size(design):
     drawn = lens_object(design)
     assert len(drawn.meshes) == 3  # the two elements and the ring about the stop
     assert np.hypot(*drawn.meshes[2].vertices[:, :2].T).min() == pytest.approx(2.0)
+
+
+# --------------------------------------------------------------------- a design's own stop
+
+# One design with its stop in air inside it, one in front of its glass and one behind it.
+DESIGNS_WITH_STOPS = ["Note60-Fig1", "UK565851-1", "Note33-Fig1"]
+
+
+def design_model(part_number: str) -> OpticalModel:
+    """A bench with one design on it, filling its stop."""
+    bench_model = OpticalModel(add_default_lens=False)
+    bench_model.add_lens(part_number)
+    bench_model.set_stop(0)
+    bench_model.set_fields_fill_stop(True)
+    return bench_model
+
+
+def heights_at_the_stop(state, angle_deg: float) -> np.ndarray:
+    """The heights (mm) at the stop surface of the chief ray and the two marginal rays."""
+    optic = build_optic(state)
+    stop = filled_stop(state)
+    beam = replace(state.selected_field, angle_deg=angle_deg)
+    rays = launch_fields(state, [beam], optic, np.zeros(3), np.array([0.0, -1.0, 1.0]))[0]
+    optic.surfaces.trace(rays)
+    return np.asarray(optic.surfaces.y, dtype=float)[stop.surface_index]
+
+
+@pytest.mark.parametrize("part_number", DESIGNS_WITH_STOPS)
+@pytest.mark.parametrize("flipped", [False, True])
+def test_the_fields_fill_a_design_at_its_own_stop(part_number, flipped):
+    bench_model = design_model(part_number)
+    if flipped:
+        bench_model.flip_lens(0)
+    lens = bench_model.state.elements[0]
+    number = stop_surface_number(lens)
+    assert [surface.is_own_stop for surface in lens.surfaces_in_use()].index(True) == number
+    assert build_optic(bench_model.state).surfaces.stop_index == number + 1
+    radius_mm = stop_radius_mm(lens)
+    assert radius_mm == lens.surface_semi_apertures_mm()[number]
+
+    chief_off_axis = heights_at_the_stop(bench_model.state, angle_deg=2.0)[0]
+    on_axis = heights_at_the_stop(bench_model.state, angle_deg=0.0)
+
+    assert chief_off_axis == pytest.approx(0.0, abs=1e-4 * radius_mm)
+    # Off the axis a marginal ray may be vignetted, so the stop's edges are checked on it.
+    assert list(on_axis) == pytest.approx([0.0, -radius_mm, radius_mm], rel=1e-3, abs=1e-6)
+
+
+def test_a_design_s_stop_is_where_its_surface_is():
+    internal, front, rear = (design_model(name).state.elements[0] for name in DESIGNS_WITH_STOPS)
+    assert internal.z < stop_z_mm(internal) < internal.back_z
+    assert stop_z_mm(front) == front.z and front.surfaces[0].material_after == "air"
+    assert stop_z_mm(rear) == pytest.approx(rear.back_z)
+
+
+def test_a_stop_a_negative_distance_in_front_of_the_glass_is_not_kept():
+    # The file lists it first, 4 mm behind the first surface: a pupil, not a part.
+    lens = design_model("Imaging_Optics_Figure_7_6").state.elements[0]
+    assert not any(surface.is_own_stop for surface in lens.surfaces)
+    assert lens.surfaces[0].material_after != "air"
+    assert stop_surface_number(lens) == 0
+
+
+def test_without_a_filled_stop_the_optic_s_pupil_stays_at_the_front():
+    bench_model = design_model("Note60-Fig1")
+    bench_model.set_fields_fill_stop(False)
+    assert build_optic(bench_model.state).surfaces.stop_index == 1
+
+
+def test_a_version_12_project_loads_with_no_stop_of_a_lens_s_own():
+    state = OpticalModel().state
+    data = project_to_dict(state)
+    data["format_version"] = 12
+    for surface in data["elements"][0]["surfaces"]:
+        del surface["is_own_stop"]
+    assert project_from_dict(data) == state

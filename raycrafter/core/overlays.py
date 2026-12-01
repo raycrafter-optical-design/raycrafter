@@ -41,6 +41,8 @@ from raycrafter.core.stop import (
     STOP_FILL_FRACTION,
     stop_index,
     stop_radius_mm,
+    stop_surface_number,
+    stop_z_mm,
     with_stop_filled,
 )
 
@@ -144,7 +146,8 @@ def compute_annotations(state: OpticalState) -> Annotations:
     stopped = with_stop_filled(state)
     result.stop_chosen = stop_index(state) is not None
     if not result.stop_chosen:
-        result.notes.append("No stop chosen: the front of the first lens stands in for it")
+        where = "front" if stop_surface_number(state.lenses[0]) == 0 else "own stop"
+        result.notes.append(f"No stop chosen: the {where} of the first lens stands in for it")
     _add_stop_rays_and_pupils(stopped, result)
     _add_cardinal_points(state, result)
     return result
@@ -199,7 +202,8 @@ def _add_stop_rays_and_pupils(state: OpticalState, result: Annotations) -> None:
     assert index is not None  # set by with_stop_filled
     stop_element = state.elements[index]
     stop_radius = stop_radius_mm(stop_element)
-    result.planes.append(OverlayPlane("stop", "stop", stop_element.z, stop_radius, False, PUPILS))
+    stop_z = stop_z_mm(stop_element)
+    result.planes.append(OverlayPlane("stop", "stop", stop_z, stop_radius, False, PUPILS))
     first_z = state.first_surface_z()
     last_z = state.last_back_z()
     for side, label, kind in (
