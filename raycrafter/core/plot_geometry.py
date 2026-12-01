@@ -733,7 +733,8 @@ def distortion_title(result: DistortionResult) -> str:
     # "+ 0.0" turns a rounded -0.000 into 0.000.
     title = f"Max distortion {round(largest, 3) + 0.0:+.3f}%"
     if result.is_angle_field:
-        title += f" ({MAPPING_NAMES[result.mapping]})"
+        measured_on = ", output angles" if result.output_angles else ""
+        title += f" ({MAPPING_NAMES[result.mapping]}{measured_on})"
     if result.blocked_point_count:
         title += " (some points blocked)"
     return title

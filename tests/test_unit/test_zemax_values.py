@@ -1,10 +1,13 @@
 """RayCrafter's rays against numbers calculated by Zemax (see ``tests/data/zemax``)."""
 
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
 import pytest
 
+from raycrafter.core.distortion import compute_distortion
+from raycrafter.core.examples import EXAMPLES
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.ray_launch import launch_rays, trace_rays
 from raycrafter.core.zmx_import import load_zmx
@@ -35,3 +38,21 @@ def test_the_rays_reach_as_far_from_the_axis_as_in_zemax(name):
         furthest_mm = max(furthest_mm, float(radius_mm.max()))
 
     assert furthest_mm == pytest.approx(zemax_image_semi_diameter_mm(path), abs=1e-9)
+
+
+# Zemax's Grid Distortion of the 4f scan system with "Afocal Image Space" ticked, at three
+# field radii (degrees) of its grid: the distortion (%) in the same row of its listing.
+# OpticStudio 2024 R1.03, 2026-12-01, file ``r03_04_4f_scan.zmx`` (the example, exported).
+ZEMAX_AFOCAL_DISTORTION = [(1.77170, -0.030371), (3.54002, -0.121190), (5.0, -0.241561)]
+
+
+@pytest.mark.parametrize("angle_deg, zemax_percent", ZEMAX_AFOCAL_DISTORTION)
+def test_the_distortion_of_a_collimated_output_agrees_with_zemaxs_afocal_image_space(
+    angle_deg, zemax_percent
+):
+    state = EXAMPLES["4f scan system"]()
+    state = replace(state, fields=[replace(state.fields[0], angle_deg=angle_deg)])
+    result = compute_distortion(state)
+    assert result.output_angles
+    # The curve's last point is at the field radius.
+    assert result.f_tan_percent[-1] == pytest.approx(zemax_percent, abs=3e-6)

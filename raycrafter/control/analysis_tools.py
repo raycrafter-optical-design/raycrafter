@@ -115,14 +115,22 @@ class AnalysisTools:
         pincushion, negative barrel. Needs a field off the axis; the farthest object point or
         most oblique beam sets the field of view. For beams the curve is given against f-tan
         and f-theta, and mapping ("f-tan" or "f-theta") chooses the rule of the grid behind
-        max_distortion_percent.
+        max_distortion_percent. If the output is collimated (a relay, a beam expander), there
+        is no image to measure: the distortion is that of the angles the rays leave at
+        (measured_on_output_angles is true, and angular_magnification replaces
+        focal_length_mm), as in Zemax's afocal image space.
         """
         result = self.model.compute_distortion(reference, mapping)
         indices = _thinning_indices(len(result.curve_values))
         if result.is_angle_field:
+            # With a collimated output the scale is the angular magnification, with no unit.
+            scale = {"angular_magnification": json_number(result.magnification)}
+            if not result.output_angles:
+                scale = {"focal_length_mm": json_number(result.magnification)}
             curve = {
                 "mapping": result.mapping,
-                "focal_length_mm": json_number(result.magnification),
+                **scale,
+                "measured_on_output_angles": result.output_angles,
                 "field_angle_deg": _thinned(result.angles_deg, indices),
                 "f_tan_percent": _thinned(result.f_tan_percent, indices),
                 "f_theta_percent": _thinned(result.f_theta_percent, indices),

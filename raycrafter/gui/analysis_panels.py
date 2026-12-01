@@ -489,6 +489,8 @@ class DistortionPanel(QWidget):
 
         grid_plot = self.grid_plot.getPlotItem()
         grid_plot.setTitle(distortion_title(result), size=TITLE_SIZE)
+        grid_plot.setLabel("bottom", result.image_axis_labels[0])
+        grid_plot.setLabel("left", result.image_axis_labels[1])
         half_width = largest_magnitude(ideal_x, ideal_y, image_x, image_y) or 1.0
         half_width *= 1.08
         grid_plot.setRange(

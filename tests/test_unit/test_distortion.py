@@ -14,7 +14,7 @@ from raycrafter.api import Bench
 from raycrafter.control.tools import DesignTools
 from raycrafter.core import OpticalModel
 from raycrafter.core.distortion import compute_distortion
-from raycrafter.core.examples import basic_microscope
+from raycrafter.core.examples import EXAMPLES, basic_microscope
 from raycrafter.core.fields import set_finite_object
 from raycrafter.core.optic_builder import build_optic_for_object, glass
 from raycrafter.core.placement import make_paraxial_lens
@@ -282,3 +282,78 @@ def test_agents_get_both_curves_for_beams():
     assert result["field_angle_deg"][-1] == 20.0
     with pytest.raises(ValueError, match="mapping"):
         compute_distortion(model.state, mapping="f-sine")
+
+
+# ------------------------------------------------------------- beams leaving collimated (#124)
+
+
+def beam_reducer(first_focal_length_mm: float = 100.0, second_focal_length_mm: float = 50.0):
+    """Two paraxial lenses a focal-length sum apart, with beams on the axis and at 5 degrees.
+
+    An ideal afocal pair: the angular magnification is -first/second, whatever the angle,
+    and it has no distortion in tangents.
+    """
+    model = OpticalModel(add_default_lens=False)
+    model.insert_element(model.make_paraxial_lens(first_focal_length_mm, 50.0, 50.0))
+    model.insert_element(
+        model.make_paraxial_lens(
+            second_focal_length_mm, 50.0 + first_focal_length_mm + second_focal_length_mm, 50.0
+        )
+    )
+    model.state.fields = [BeamField(diameter_mm=5.0), BeamField(diameter_mm=5.0, angle_deg=5.0)]
+    model.state.image_z = 400.0
+    return model.state
+
+
+def test_a_collimated_output_is_measured_on_the_directions_of_the_rays():
+    result = compute_distortion(beam_reducer())
+    assert result.output_angles
+    assert result.magnification == pytest.approx(-2.0, rel=1e-9)  # the angular magnification
+    assert np.abs(result.f_tan_percent).max() < 1e-7
+    assert np.abs(result.grid_distortion_percent).max() < 1e-7
+    # The image coordinates are the slopes of the rays that leave: -2 tan(angle).
+    assert result.image_x == pytest.approx(-2.0 * np.tan(np.radians(result.object_x)), abs=1e-9)
+    assert result.image_axis_labels == ("output slope x (tan θ)", "output slope y (tan θ)")
+    assert distortion_title(result).endswith("(f-tan θ, output angles)")
+
+
+def test_the_f_theta_rule_for_a_collimated_output_compares_angles():
+    result = compute_distortion(beam_reducer(), mapping="f-theta")
+    assert result.image_axis_labels[0] == "output angle x (rad)"
+    angles = np.radians(result.angles_deg[1:])
+    expected = 100.0 * (np.arctan(2.0 * np.tan(angles)) / (2.0 * angles) - 1.0)
+    assert result.f_theta_percent[1:] == pytest.approx(expected, abs=1e-5)
+    assert result.image_y[-1, -1] == pytest.approx(
+        -np.arctan(2.0 * np.tan(np.radians(result.object_y[-1, -1])))
+    )
+
+
+@pytest.mark.parametrize("reference", ["chief_ray", "centroid"])
+def test_a_lens_that_focuses_is_still_measured_on_the_image_plane(reference):
+    result = compute_distortion(scan_lens(), reference)
+    assert not result.output_angles
+    assert result.image_axis_labels == ("image x (mm)", "image y (mm)")
+    assert "output angles" not in distortion_title(result)
+
+
+def test_the_4f_scan_system_is_no_longer_hundreds_of_percent_off():
+    # Its image plane is where the scanner is imaged, so every angle landed within 0.1 mm of
+    # the axis and the distortion measured there was 558 %. The leaving angles tell a
+    # different story (the Zemax values are in test_zemax_values).
+    result = compute_distortion(EXAMPLES["4f scan system"]())
+    assert result.output_angles
+    assert abs(result.max_distortion_percent) < 0.3
+    assert abs(result.magnification) == pytest.approx(0.203727, abs=1e-6)
+
+
+def test_agents_get_the_angular_magnification_of_a_collimated_output():
+    model = OpticalModel(add_default_lens=False)
+    model.state = beam_reducer()
+    result = DesignTools(model).get_distortion()
+    assert result["measured_on_output_angles"] is True
+    assert result["angular_magnification"] == pytest.approx(-2.0)
+    assert "focal_length_mm" not in result
+    model.state = scan_lens()
+    focusing = DesignTools(model).get_distortion()
+    assert focusing["measured_on_output_angles"] is False
+    assert focusing["focal_length_mm"] == 100.0 and "angular_magnification" not in focusing
