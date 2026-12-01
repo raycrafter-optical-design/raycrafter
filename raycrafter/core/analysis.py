@@ -856,6 +856,12 @@ def compute_mtf(state: OpticalState) -> MtfResult:
     that gets through on axis (see "Optiland's FFT MTF" below). An object point's cone is not
     narrowed like this, so where a rim cuts it the cutoff frequency is too high (#142). The
     result is empty if no light gets through, or Optiland cannot trace the rays it needs.
+
+    A fold mirror can clip the beam unevenly. Optiland's pupil is then the smallest circle
+    holding what gets through (``transmitted_beam_diameter``) and the rays the mirror blocks
+    are dark in it, so each curve is that of the true pupil along its own axis (tangential
+    is along y, sagittal along x: they swap if the mirror turns the light the other way). The
+    diffraction-limit curve is still that of the circle, so a narrower axis falls below it.
     """
     no_result = MtfResult(np.empty(0), np.empty(0), np.empty(0), np.empty(0))
     # A stop imaged to infinity (telecentric) makes Optiland's pupil position divide by
