@@ -1,6 +1,7 @@
 """Which catalogue lenses RayCrafter can model, and so which are packaged."""
 
 import dataclasses
+import re
 import sys
 from pathlib import Path
 
@@ -43,6 +44,22 @@ def with_line_after_first_surface(zmx_text: str, line: str) -> str:
 )
 def test_shapes_a_lens_surface_cannot_hold_are_found(entry, line, feature):
     assert unsupported_feature(with_line_after_first_surface(entry.zmx_text, line)) == feature
+
+
+def test_a_model_glass_is_not_supported():
+    # It would be read as air.
+    assert unsupported_feature("SURF 1\n  GLAS ___BLANK 1 0 1.5168 64.2\n") == "model glass"
+
+
+def test_a_glass_name_that_means_another_glass_to_the_bench_is_not_supported(entry):
+    # With Schott's catalogue listed, and a glass line as the designs write it, "F2" is
+    # Schott's; by name alone it is CDGM's (#144).
+    text = re.sub(r"^GCAT .*$", "GCAT SCHOTT", entry.zmx_text, flags=re.MULTILINE)
+    text = re.sub(r"GLAS .*", "GLAS F2 0 0 1.5 40 0 0 0 0 0 0", text, count=1)
+
+    reason = unsupported_reason(text, entry.focal_length, entry.semi_aperture)
+
+    assert reason == "a glass name means another glass to RayCrafter"
 
 
 def test_a_spherical_lens_with_the_vendors_focal_length_is_supported(entry):

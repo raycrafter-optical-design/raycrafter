@@ -11,10 +11,10 @@ from __future__ import annotations
 
 import functools
 
-from raycrafter.lenscatalog import edmund_optics, thorlabs
+from raycrafter.lenscatalog import edmund_optics, other, thorlabs
 from raycrafter.lenscatalog.catalog import LensCatalog
 
-VENDORS = (thorlabs, edmund_optics)  # the order lenses are listed and matched in
+VENDORS = (thorlabs, edmund_optics, other)  # the order lenses are listed and matched in
 
 
 def vendor_code(vendor_name: str | None) -> str | None:

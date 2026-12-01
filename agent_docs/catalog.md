@@ -1,8 +1,8 @@
 # catalog: lens catalogues, lens selection, user parts
 
 ## Scope
-`l.catalog` `l.vendors` `l.thorlabs` `l.edmund_optics` `l.selection` `l/data/` (packaged
-`thorlabs.json.gz`, `edmund_optics.json.gz`),
+`l.catalog` `l.vendors` `l.thorlabs` `l.edmund_optics` `l.other` `l.selection` `l/data/`
+(packaged `thorlabs.json.gz`, `edmund_optics.json.gz`, `other.json.gz`),
 `c.lens_support` `c.user_parts`, `scripts/make_catalogs.py`.
 Tests: unit `test_lenscatalog` `test_lens_support` `test_lens_selection` `test_part_metadata`;
 gui `test_lens_browser`. A test checks the catalogue is in the wheel (dev.md).
@@ -16,6 +16,8 @@ gui `test_lens_browser`. A test checks the catalogue is in the wheel (dev.md).
 - `l.thorlabs`, `l.edmund_optics`: the vendor modules: records -> `CatalogEntry` (coating,
   reflectance, category, mount), `exclusion_reason` (records left out whatever their shape),
   `load_lenses`.
+- `l.other`: vendor "Other" (for testing): complete designs, in the categories
+  `DESIGN_CATEGORIES`; the description stands in for the product family.
 - `l.selection`: filtering and grouping for the lens browser: `LensFilter`, `matches_search`,
   `search_catalog` (scripts and agents), vendors, coatings, |f| and diameter spans, tree order.
 - `c.lens_support`: `unsupported_reason`: can RaCr model a lens file faithfully? In `c` as it
@@ -24,7 +26,7 @@ gui `test_lens_browser`. A test checks the catalogue is in the wheel (dev.md).
   (`raycrafter-part` v1) in the platform data
   folder (`default_parts_folder`); save/load; inserted like a catalogue lens.
 - `scripts/make_catalogs.py`: builds each vendor's packaged file from its full catalogue (JSON),
-  keeping what `unsupported_reason` accepts.
+  keeping what `unsupported_reason` accepts. `--vendor` remakes only the named ones.
 
 ## How to add a vendor
 1. `l/<vendor>.py` with `VENDOR_NAME`, `CATALOG_FILE_NAME`, `BUILD_INPUT_PATH`,
@@ -43,6 +45,11 @@ gui `test_lens_browser`. A test checks the catalogue is in the wheel (dev.md).
   (their site refuses automated reading). Corning 7980 lenses trace as SILICA.
   Glass choices are to be checked in Zemax (evaluation#4). #145: Thorlabs apertures are the
   full diameter, Edmund's the clear one.
+- The bench keeps only glass names, so a lens whose file means another glass by a name
+  (Schott `F2`) is left out (`unsupported_reason`).
+- Design categories have no diameter level in the tree (`group_for_tree` keys them None).
+  A design keeps one clear diameter (its widest) for every surface, and its stop is ignored.
+  Coating "Not stated" with an unlimited range, so "Suits the beams" lists them.
 - Coating variants share prescriptions (hence the heavy compression).
 - A lens is listed and filtered by `CatalogEntry.outer_diameter_mm` (mechanical, from the lens
   file's MEMA lines, added by the build); optics use the clear aperture.

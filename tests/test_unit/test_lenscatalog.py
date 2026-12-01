@@ -16,11 +16,12 @@ from optiland.fileio import load_zemax_file
 
 from raycrafter.core import OpticalModel, optic_builder
 from raycrafter.core.lens_support import unsupported_feature
-from raycrafter.lenscatalog import edmund_optics, thorlabs, vendors
+from raycrafter.lenscatalog import edmund_optics, other, thorlabs, vendors
 from raycrafter.lenscatalog.catalog import (
     ACHROMATS,
     CATEGORY_ORDER,
     COATING_NOT_STATED,
+    DESIGN_CATEGORIES,
     UNCOATED,
     LensCatalog,
     read_packaged_catalog,
@@ -49,6 +50,21 @@ def test_the_package_holds_the_edmund_lenses_offered(edmund):
     assert not any(part.upper().endswith("INK") for part in edmund)
     assert {entry.category for entry in edmund.values()} <= set(CATEGORY_ORDER)
     assert {entry.vendor for entry in edmund.values()} == {"Edmund Optics"}
+
+
+def test_the_package_holds_the_other_designs_that_can_be_modelled():
+    designs = other.load_lenses()
+
+    assert len(designs) == 34
+    assert {entry.category for entry in designs.values()} == DESIGN_CATEGORIES
+    assert {entry.vendor for entry in designs.values()} == {"Other"}
+
+
+def test_a_design_is_listed_whatever_the_wavelengths_of_the_beams():
+    designs = other.load_lenses().values()
+
+    assert all(entry.coating == COATING_NOT_STATED for entry in designs)
+    assert all(entry.suits_wavelengths([266.0, 1550.0]) for entry in designs)
 
 
 @pytest.mark.parametrize(

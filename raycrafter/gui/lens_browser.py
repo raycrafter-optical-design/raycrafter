@@ -8,7 +8,8 @@ vendor's coatings). Both parts stay in the window, so the user can filter while 
 the list.
 
 The tree is category -> diameter -> lenses, positive lenses before negative ones and
-shortest focal length first. A diameter group gets its rows only when it is first opened:
+shortest focal length first. A category of complete designs (objectives, eyepieces, camera
+lenses) has no diameter level. A group gets its lens rows only when it is first opened:
 building thousands of rows on every filter change would be too slow. By default only lenses
 whose coating suits the wavelengths of the beams are shown. The filtering itself is done by
 ``raycrafter.lenscatalog.selection``; this module only displays it.
@@ -43,7 +44,7 @@ from raycrafter.gui.current_first_combo import CurrentFirstComboBox
 from raycrafter.gui.range_slider import RangeSlider
 from raycrafter.gui.style import CONTEXT_BAR_BOX_HEIGHT_PX, MEDALLION_BUTTON_SIZE_PX
 from raycrafter.gui.tool_icons import ITALIC_F, lens_sign_icon
-from raycrafter.lenscatalog.catalog import CatalogEntry, LensCatalog
+from raycrafter.lenscatalog.catalog import DESIGN_CATEGORIES, CatalogEntry, LensCatalog
 from raycrafter.lenscatalog.selection import (
     LensFilter,
     available_coatings,
@@ -302,7 +303,7 @@ class LensBrowser(QWidget):
         self.vendors = available_vendors(self.entries)
         self.shown_entries: list[CatalogEntry] = []  # those that pass the filters
         # The group rows of the tree, by key and in the order shown, and the lenses of the
-        # diameter groups that have no rows yet (see _fill_group).
+        # groups that have no lens rows yet (see _fill_group).
         self.group_rows: dict[str, QTreeWidgetItem] = {}
         self.unfilled_groups: dict[str, list[CatalogEntry]] = {}
         self.lens_filter = LensFilter()
@@ -491,7 +492,7 @@ class LensBrowser(QWidget):
 
     def select_lens(self, entry: CatalogEntry) -> bool:
         """Select (and scroll to) a lens's row, opening its groups. False if it is not shown."""
-        key = _diameter_group_key(entry.category, entry.outer_diameter_mm)
+        key = _group_key(entry)
         group = self.group_rows.get(key)
         if group is None:
             return False
@@ -628,20 +629,25 @@ class LensBrowser(QWidget):
                 open_all or wants_open or category in self.expanded_group_keys
             )
             for diameter_mm, lenses in by_diameter.items():
+                if diameter_mm is None:  # the lens rows go straight under the category
+                    self.unfilled_groups[category] = lenses
+                    if category_item.isExpanded():
+                        groups_to_open.append(category_item)
+                    else:
+                        _show_indicator(category_item)
+                    continue
                 key = _diameter_group_key(category, diameter_mm)
                 diameter_item = self._add_group_item(
                     category_item, f"{diameter_label(diameter_mm)}  ({len(lenses)})", key
                 )
-                diameter_item.setChildIndicatorPolicy(
-                    QTreeWidgetItem.ChildIndicatorPolicy.ShowIndicator  # before it has rows
-                )
+                _show_indicator(diameter_item)
                 self.unfilled_groups[key] = lenses
                 if open_all or key in self.expanded_group_keys:
                     groups_to_open.append(diameter_item)
 
-        for diameter_item in groups_to_open:
-            self._fill_group(diameter_item)
-            diameter_item.setExpanded(True)
+        for group_item in groups_to_open:
+            self._fill_group(group_item)
+            group_item.setExpanded(True)
 
         self.tree.setUpdatesEnabled(True)
         self.tree.blockSignals(False)
@@ -662,7 +668,7 @@ class LensBrowser(QWidget):
         return item
 
     def _fill_group(self, group: QTreeWidgetItem) -> None:
-        """Give a diameter group its lens rows, if it does not have them yet."""
+        """Give a group its lens rows, if it has some and does not show them yet."""
         for entry in self.unfilled_groups.pop(group.data(0, GROUP_KEY_ROLE), []):
             self._add_lens_item(group, entry)
 
@@ -725,6 +731,18 @@ class LensBrowser(QWidget):
 def _diameter_group_key(category: str, diameter_mm: float) -> str:
     """What a diameter group of the tree is known by across rebuilds."""
     return f"{category}|{diameter_mm:g}"
+
+
+def _group_key(entry: CatalogEntry) -> str:
+    """The key of the group a lens's row is directly under."""
+    if entry.category in DESIGN_CATEGORIES:
+        return entry.category
+    return _diameter_group_key(entry.category, entry.outer_diameter_mm)
+
+
+def _show_indicator(group: QTreeWidgetItem) -> None:
+    """Let a group be opened before it has any rows."""
+    group.setChildIndicatorPolicy(QTreeWidgetItem.ChildIndicatorPolicy.ShowIndicator)
 
 
 def _children(item: QTreeWidgetItem) -> list[QTreeWidgetItem]:

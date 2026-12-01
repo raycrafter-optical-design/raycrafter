@@ -10,6 +10,7 @@ catalogue changes, or RayCrafter learns to model more kinds of lens:
 
     uv run python scripts/make_catalogs.py path/to/folder/of/full/catalogues
 
+Add ``--vendor NAME`` (more than once if need be) to remake only those vendors' files.
 Where each vendor's file is within that folder is set by ``BUILD_INPUT_PATH`` in its module.
 The script prints how many lenses it left out, and why.
 """
@@ -55,9 +56,17 @@ def main() -> None:
     """Read each vendor's full catalogue and write the packaged one."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("full_catalogs", type=Path, help="folder holding the full catalogues")
+    parser.add_argument(
+        "--vendor",
+        action="append",
+        choices=[vendor.VENDOR_NAME for vendor in VENDORS],
+        help="remake only this vendor's file (may be repeated); the default is every vendor",
+    )
     arguments = parser.parse_args()
 
     for vendor in VENDORS:
+        if arguments.vendor and vendor.VENDOR_NAME not in arguments.vendor:
+            continue
         input_path = arguments.full_catalogs / vendor.BUILD_INPUT_PATH
         full_catalog = json.loads(input_path.read_text(encoding="utf-8"))
         with warnings.catch_warnings():
