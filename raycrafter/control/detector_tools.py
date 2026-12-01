@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from raycrafter.control.analysis_tools import orientation_key
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.state import Detector
 
@@ -43,6 +44,7 @@ class DetectorTools:
         return {
             "detector": detector_properties(detector),
             "image_z_mm": round(self.model.state.image_z, 4),
+            **orientation_key(self.model.state),
             "fields": [
                 {"field_index": index, "fraction_on_detector": round(each.fraction, 4)}
                 for index, each in enumerate(light)

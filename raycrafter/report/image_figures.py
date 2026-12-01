@@ -46,4 +46,8 @@ def draw_image_simulation(result: ImageSimulationResult) -> Figure:
     image_axes.set_title(f"Image at {wavelengths} nm", fontsize=10, color=palette.TEXT)
     image_axes.set_xlabel("x (mm)", fontsize=9, color=palette.TEXT)
     image_axes.set_ylabel("y (mm)", fontsize=9, color=palette.TEXT)
+    if result.image_orientation:
+        figure.text(
+            0.01, 0.005, result.image_orientation, fontsize=7, color=palette.TEXT_MUTED, wrap=True
+        )
     return figure

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import numpy as np
 
+from raycrafter.control.analysis_tools import orientation_key
 from raycrafter.core import polychromatic
 from raycrafter.core.model import OpticalModel
 
@@ -47,6 +48,7 @@ class PolychromaticTools:
                 }
                 for each in result.wavelengths
             ],
+            **orientation_key(self.model.state),
             "notes": result.notes,
             "note": result.unavailable_reason,
         }

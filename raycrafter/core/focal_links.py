@@ -31,7 +31,13 @@ from raycrafter.core.gaps import (
     block_indices,
     is_held_aperture,
 )
-from raycrafter.core.state import AXIS_START_Z, OpticalState, PlacedAperture, PlacedLens
+from raycrafter.core.state import (
+    AXIS_START_Z,
+    OpticalState,
+    PlacedAperture,
+    PlacedLens,
+    PlacedMirror,
+)
 
 SOURCE = "source"
 IMAGE = "image"
@@ -154,15 +160,35 @@ def focal_links(state: OpticalState) -> list[FocalLink]:
     for number, index in enumerate(apertures):
         z = state.elements[index].z
         where = dict(element_index=index, aperture_number=number)
-        if index - 1 in unit_of:
-            add(unit_of[index - 1], REAR, APERTURE, "Aperture", z, gap_index=index - 1, **where)
-        if index + 1 in unit_of:
-            add(unit_of[index + 1], FRONT, APERTURE, "Aperture", z, gap_index=index, **where)
+        # A fold mirror between them is looked through: distances are along the path.
+        in_front = _past_mirrors(state, index - 1, -1)
+        if in_front in unit_of:
+            add(unit_of[in_front], REAR, APERTURE, "Aperture", z, gap_index=index - 1, **where)
+        behind = _past_mirrors(state, index + 1, 1)
+        if behind in unit_of:
+            add(unit_of[behind], FRONT, APERTURE, "Aperture", z, gap_index=index, **where)
 
     last_element = len(state.elements) - 1
-    beside = last_element if last_element in unit_of else None  # no aperture in between
-    add(units[-1], REAR, IMAGE, "Image plane", state.image_z, gap_index=beside)
+    beside = _past_mirrors(state, last_element, -1)  # None if an aperture is in between
+    add(
+        units[-1],
+        REAR,
+        IMAGE,
+        "Image plane",
+        state.image_z,
+        gap_index=last_element if beside in unit_of else None,
+    )
     return links
+
+
+def _past_mirrors(state: OpticalState, index: int, step: int) -> int | None:
+    """The index of the first element from ``index`` on, going ``step`` (1 or -1) at a time,
+    that is not a fold mirror; None if the bench ends first."""
+    while 0 <= index < len(state.elements):
+        if not isinstance(state.elements[index], PlacedMirror):
+            return index
+        index += step
+    return None
 
 
 def planes_matter(state: OpticalState, output_is_collimated: bool) -> bool:

@@ -110,6 +110,35 @@ def image_is_turned_over(state: OpticalState) -> bool:
     return len(mirrors_of(state)) % 2 == 1
 
 
+# The plots (``report.figures.PLOT_KINDS``) with a picture whose orientation matters: they carry
+# the sentence of ``image_orientation_text``. The image simulation says it in its own result.
+ORIENTED_PLOTS = (
+    "spot_diagram",
+    "detector",
+    "footprint",
+    "psf",
+    "grid_distortion",
+    "back_aperture",
+    "colour_spot",
+)
+
+
+def image_orientation_text(state: OpticalState) -> str:
+    """The sentence that says the real image is mirrored compared with the plots, or "" if it
+    is not (an even number of fold mirrors, or none).
+
+    Every result is in the axes of the unfolded design, where x is to the right when y is up.
+    Each fold mirror reverses the handedness of the axes, so after an odd number the real image
+    is the mirror image of the plotted one. It is not turned round in the plots.
+    """
+    if not image_is_turned_over(state):
+        return ""
+    return (
+        "Axes are those of the unfolded design. With an odd number of fold mirrors the real "
+        "image is mirrored compared with this one: with y up, x runs the other way."
+    )
+
+
 def is_in_side_plane(state: OpticalState) -> bool:
     """True if every leg stays in the y-z plane of the side view (also with no mirrors)."""
     return all(abs(leg.frame[0, 2]) <= SIDE_PLANE_TOLERANCE for leg in legs(state))

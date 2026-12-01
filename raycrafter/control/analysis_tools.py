@@ -9,7 +9,9 @@ from __future__ import annotations
 
 import numpy as np
 
+from raycrafter.core.fold_path import image_orientation_text
 from raycrafter.core.model import OpticalModel
+from raycrafter.core.state import OpticalState
 
 MAX_CURVE_POINTS = 25  # curves sent to the agent are thinned to about this many points
 
@@ -18,6 +20,13 @@ def json_number(value: float, digits: int = 4) -> float | None:
     """A float rounded for sending, with NaN and infinity turned into None (not valid JSON)."""
     value = float(value)
     return round(value, digits) if np.isfinite(value) else None
+
+
+def orientation_key(state: OpticalState) -> dict:
+    """``{"image_orientation": sentence}`` for a result that is a picture of the image, if the
+    folds of the design make the real image a mirror image of it; else nothing."""
+    note = image_orientation_text(state)
+    return {"image_orientation": note} if note else {}
 
 
 def _thinned(values: np.ndarray, indices: np.ndarray, digits: int = 5) -> list[float | None]:
@@ -130,6 +139,7 @@ class AnalysisTools:
             "max_distortion_percent": json_number(result.max_distortion_percent),
             **curve,
             "blocked_grid_points": result.blocked_point_count,
+            **orientation_key(self.model.state),
             "note": result.unavailable_reason or "null means the light of that point was blocked.",
         }
 

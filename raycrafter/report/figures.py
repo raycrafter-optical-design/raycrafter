@@ -47,6 +47,7 @@ from raycrafter.core.focus_curves import (
     compute_field_curvature,
     compute_through_focus,
 )
+from raycrafter.core.fold_path import ORIENTED_PLOTS, image_orientation_text
 from raycrafter.core.overlays import Annotations, compute_annotations
 from raycrafter.core.plot_geometry import (
     MAPPING_NAMES,
@@ -962,6 +963,20 @@ PLOT_KINDS = (
 
 
 def draw_named_plot(state: OpticalState, kind: str) -> Figure:
+    """Run the analysis behind one of PLOT_KINDS on ``state`` and draw it (see ``_draw_plot``).
+
+    A picture of the image (``fold_path.ORIENTED_PLOTS``) says, in a footnote, if the folds
+    of the design make the real image a mirror image of it.
+    """
+    figure = _draw_plot(state, kind)
+    note = image_orientation_text(state) if kind in ORIENTED_PLOTS else ""
+    if note:
+        figure.text(0.01, 0.003, note, fontsize=7, color=palette.TEXT_MUTED, va="bottom", wrap=True)
+        figure.subplots_adjust(bottom=max(figure.subplotpars.bottom, 0.18))
+    return figure
+
+
+def _draw_plot(state: OpticalState, kind: str) -> Figure:
     """Run the analysis behind one of PLOT_KINDS on ``state`` and draw it.
 
     MTF, ray fan, through-focus and field curvature show the selected field; the ray and

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import numpy as np
 
+from raycrafter.control.analysis_tools import orientation_key
 from raycrafter.core import wavefront
 from raycrafter.core.model import OpticalModel
 
@@ -40,6 +41,7 @@ class WavefrontTools:
             "airy_radius_um": _number(result.airy_radius_um),
             "peak_um": [_number(value, 3) for value in result.peak_um],
             "fraction_through": _number(result.fraction_through),
+            **orientation_key(self.model.state),
             "notes": result.notes,
             "note": result.unavailable_reason,
         }

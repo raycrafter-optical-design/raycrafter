@@ -39,7 +39,7 @@ from raycrafter.core.glass_path import (
     substitution_notes,
 )
 from raycrafter.core.optic_builder import glass
-from raycrafter.core.state import OpticalState, PlacedLens
+from raycrafter.core.state import OpticalState, PlacedLens, PlacedMirror
 from raycrafter.lenscatalog import vendors
 from raycrafter.lenscatalog.catalog import (
     COATING_NOT_STATED,
@@ -222,6 +222,8 @@ def compute_transmission(
     if path.paraxial_lenses:
         notes.append(f"Paraxial lenses lose nothing: {', '.join(path.paraxial_lenses)}")
     notes += substitution_notes([piece.glass for piece in path.pieces])
+    if any(isinstance(element, PlacedMirror) for element in state.elements):
+        notes.append("Fold mirrors are taken as perfect: they lose no light")
     return TransmissionResult(
         path.field_index,
         path.wavelength_nm,

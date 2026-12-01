@@ -72,6 +72,15 @@ def make_tabs(tabs: list[tuple[str, QWidget]]) -> QTabWidget:
     return tab_widget
 
 
+def note_on_tabs(tab_widget: QTabWidget, panels: list[QWidget], note: str) -> None:
+    """Give the tabs of these panels ``note`` as their tooltip, where they are not greyed out
+    (a greyed-out tab keeps its reason); an empty note clears it."""
+    for panel in panels:
+        index = tab_widget.indexOf(panel)
+        if index >= 0 and tab_widget.isTabEnabled(index):
+            tab_widget.setTabToolTip(index, note)
+
+
 def grey_out_tabs(tab_widget: QTabWidget, reasons: dict[QWidget, str]) -> None:
     """Grey out the tabs of these plots that have a reason (shown as the tab's tooltip), and
     enable those with none. If the tab in front is greyed out, the first enabled one comes
