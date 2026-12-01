@@ -41,7 +41,8 @@ gui `test_lens_browser`. A test checks the catalogue is in the wheel (dev.md).
   even aspheres, and would silently drop a toroid, say. Missing types are all listed in #144.
 - Edmund records left out by name (`exclusion_reason`): inked twins, and the aspheres whose
   file has a wrong thickness (`WRONG_THICKNESS_PARTS`). The focal length check cannot find a
-  wrong thickness or asphere term: after adding aspheres, trace their on-axis spots.
+  wrong thickness or asphere term: after adding aspheres, trace their spots, on axis and off,
+  with and without the asphere. `l.other` leaves out `WRONG_CONIC_PARTS`, found that way.
 - Offer every lens that can be traced, but none likely to be odd (log 261201). Thorlabs'
   fused silica lenses arrive from the full catalogue with their glass already named SILICA.
 - A part number may be used by two vendors: look up with the vendor (`LensCatalog.find`/`get`).

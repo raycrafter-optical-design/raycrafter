@@ -56,9 +56,15 @@ def test_the_package_holds_the_edmund_lenses_offered(edmund):
 def test_the_package_holds_the_other_designs_that_can_be_modelled():
     designs = other.load_lenses()
 
-    assert len(designs) == 67
+    assert len(designs) == 74
     assert {entry.category for entry in designs.values()} == DESIGN_CATEGORIES
     assert {entry.vendor for entry in designs.values()} == {"Other"}
+
+
+def test_a_design_with_a_wrong_conic_constant_is_left_out():
+    (part_number,) = other.WRONG_CONIC_PARTS
+    assert other.exclusion_reason(part_number, {}).startswith("wrong conic")
+    assert part_number not in other.load_lenses()
 
 
 def test_a_design_is_listed_whatever_the_wavelengths_of_the_beams():
