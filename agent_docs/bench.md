@@ -97,7 +97,8 @@ Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane
 - A fold mirror is a "thin insert" (`c.state.is_thin_insert`) as an aperture is: the rules for
   placing, locked gaps and deleting test that, not `PlacedAperture`. It is never the stop or the
   back aperture, and an assembly holding one cannot be flipped. Its face reaches in front of and
-  behind its z; nothing keeps it clear of its neighbours.
+  behind its z; nothing keeps it clear of its neighbours. `OS.last_back_z_ignoring_mirrors` and
+  `first_surface_z_ignoring_mirrors` are what analyses use to see the lenses (analyses.md).
 - The detector is not an element: it lives on the IP, blocks nothing and is not in OL or ZMX.
 - The back aperture is a mark like the stop: replacing the lens passes it on, a Plossl keeps it
   on its first lens, it changes no optics (left out of `modified_since_import`), not in ZMX. It

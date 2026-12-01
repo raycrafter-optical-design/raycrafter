@@ -672,6 +672,25 @@ class OpticalState:
         """z of the back of the rightmost element (0 if the bench is empty)."""
         return self.elements[-1].back_z if self.elements else AXIS_START_Z
 
+    def last_back_z_ignoring_mirrors(self) -> float:
+        """z of the back of the rightmost element that is not a fold mirror (0 if none).
+
+        A fold mirror bends nothing and the design is traced unfolded, so the light is straight
+        behind the last lens, as seen from there and not from a mirror behind it. The same as
+        ``last_back_z`` on a bench with no mirror.
+        """
+        flat = [element for element in self.elements if not isinstance(element, PlacedMirror)]
+        return flat[-1].back_z if flat else AXIS_START_Z
+
+    def first_surface_z_ignoring_mirrors(self) -> float:
+        """z of the front of the leftmost element with a surface that is not a fold mirror (the
+        start of the axis if none): where the light first meets something that is not a fold.
+        ``first_surface_z`` on a bench with no mirror."""
+        for element in self.elements:
+            if element.surface_count and not isinstance(element, PlacedMirror):
+                return element.z
+        return AXIS_START_Z
+
     def element_index(self, element: ElementRef) -> int:
         """Where an element is in ``elements``, given its index or its id.
 

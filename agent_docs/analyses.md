@@ -7,7 +7,7 @@
 Tests: unit `test_physics` `test_fast_trace` `test_distortion` `test_field_sweep`
 `test_back_aperture` `test_collimation` `test_focal_rays` `test_overlays` `test_glass` `test_vignetting` `test_wavefront`
 `test_ideal_lens_path` `test_polychromatic` `test_beam_crossing` `test_image_simulation`
-`test_availability` `test_mtf`; gui `test_report_3d` (distortion tab), `test_availability`. A new analysis needs a check against a known value (CLAUDE.md).
+`test_availability` `test_mtf` `test_fold_mirror_analyses`; gui `test_report_3d` (distortion tab), `test_availability`. A new analysis needs a check against a known value (CLAUDE.md).
 
 ## Map
 - `c.analysis`: result dataclasses (`SpotResult` `RayPaths` `SystemSummary` `FNumberResult`
@@ -104,6 +104,30 @@ Tests: unit `test_physics` `test_fast_trace` `test_distortion` `test_field_sweep
   `c.vignetting.light_from_scene` for a filled aperture. `chessboard`, `load_picture` (EXIF
   orientation; large pictures shrunk). GUI
   `g.image_simulation_window`; plot `r.image_figures`. Not in the report (too slow to keep live).
+
+## Fold mirrors (#157)
+A mirror (`PlacedMirror`) bends nothing and is traced as a tilted flat air surface that only clips,
+so with one that clips nothing every result equals the bench without it
+(`test_fold_mirror_analyses` checks every read-only tool and every plot). Rules:
+- Distances are along the path (z). What the light does behind the last lens is seen from that
+  lens, not from a mirror after it: `OS.last_back_z_ignoring_mirrors` (focus test, PSF
+  `focus_ratio`, through-focus window, focal rays, overlays' working distance and virtual pupils);
+  likewise `OS.first_surface_z_ignoring_mirrors` (overlays, image simulation's pivot). Where the
+  image plane may go still counts the mirror (`OS.last_back_z`, `focusing.behind_last_element_z`):
+  `focusing.focus_z` refuses a focus in front of a mirror.
+- A clip is not rotationally symmetric. `c.image_simulation` (one traced radius, rotated) refuses
+  where a mirror clips any of the light, found with 16 directions round the axis, mirrors in and
+  out (`_mirror_clipping_reason`). The transmitted beam (`analysis._probe_transmitted_beam`: f-number,
+  MTF pupil) is found from fans in 36 directions where a mirror clips (the f-number from the circle of
+  the same area; the MTF pupil is the circle holding it, Optiland masks the rest by the blocked rays,
+  so tangential and sagittal swap with the turn); a bench with none keeps the one fan.
+- `c.focal_links` looks through mirrors (`_past_mirrors`): a gap label is on the gap in front of
+  the plane. `c.key_planes.foci` skips mirrors.
+- Orientation: with an odd number of mirrors the real image is mirrored; results stay in unfolded
+  axes and say so with `c.fold_path.image_orientation_text` (nothing for an even number): figures
+  (`draw_named_plot` footnote, `ORIENTED_PLOTS`), report subtitles (`with_orientation`),
+  `image_orientation` key of the tools, `ImageSimulationResult.image_orientation`, tab tooltips.
+- Transmission and dispersion notes say mirrors are perfect and add no GDD.
 
 ## Selected fld vs all flds
 Spot, SV and detector: every fld. Through-focus, MTF, ray fan, field curvature, f-number,

@@ -18,8 +18,9 @@ integration `test_report.py`; gui `test_report_3d`.
   mirror with `figures.draw_fold_mirror` (same look and the same tag as the window).
 - `c.fold_path`: where a folded (mirror) path is in space: `legs`, `to_space`, `to_path`,
   `directions_to_space`, `is_folded`, `is_in_side_plane`, `image_is_turned_over`,
-  `mirror_face_point_z`. Axes after a mirror are its mirror images (left-handed after an odd
-  number, as Zemax's local axes).
+  `mirror_face_point_z`, and the one sentence that says the real image is mirrored,
+  `image_orientation_text` (+ `ORIENTED_PLOTS`; analyses.md "Fold mirrors"). Axes after a mirror
+  are its mirror images (left-handed after an odd number, as Zemax's local axes).
 - `c.scene`: bench -> 3D meshes and polylines (`build_scene`), JSON form `scene_to_dict`
   (`raycrafter-scene` v1; a `SceneObject` has a kind, e.g. `LENS`, `MIRROR`, `DETECTOR`). Drawn by
   `g.view_3d` (pyqtgraph.opengl; `LINE_WIDTH_PX` per kind) and `r.viewer_3d` (three.js).

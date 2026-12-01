@@ -62,10 +62,23 @@ from raycrafter.core.analysis import transmitted
 from raycrafter.core.detector import pupil_points
 from raycrafter.core.field_sweep import default_max_angle_deg, why_no_sweep
 from raycrafter.core.fields import field_height_mm, source_to_lens_mm, swung_to_angle
+from raycrafter.core.fold_path import image_orientation_text
 from raycrafter.core.glass_path import formula_range_notes
 from raycrafter.core.optic_builder import build_optic
-from raycrafter.core.ray_launch import join_rays, launch_fields_reporting, trace_rays
-from raycrafter.core.state import AnyField, BeamField, BeamProfile, OpticalState, ScanMirror
+from raycrafter.core.ray_launch import (
+    TiltedBeam,
+    join_rays,
+    launch_fields_reporting,
+    trace_rays,
+)
+from raycrafter.core.state import (
+    AnyField,
+    BeamField,
+    BeamProfile,
+    OpticalState,
+    PlacedMirror,
+    ScanMirror,
+)
 from raycrafter.core.stop import set_stop, stop_index, with_stop_filled
 from raycrafter.core.vignetting import light_from_scene
 from raycrafter.core.wavefront import SWEEP_PUPIL_SAMPLES, trace_wavefronts
@@ -80,6 +93,7 @@ MAX_DEFAULT_ANGLE_DEG = 60.0  # of the default picture's corners
 RADII = 65  # traced points from the middle of the picture to just beyond its corners
 RADII_MARGIN = 1.05
 PROBE_RAYS = 100  # at each, to size the image and the blur
+MIRROR_PROBE_AZIMUTHS = 16  # directions round the axis in which a fold mirror's clipping is sought
 # The polar grid of pupil places traced at each radius, from which the rays are taken.
 PUPIL_RINGS = 24  # from the centre of the pupil to its rim
 PUPIL_SPOKES = 128  # round the pupil
@@ -120,6 +134,8 @@ class ImageSimulationResult:
     wavelengths_nm: tuple[float, ...] = ()  # red, green, blue; or a single one, shown grey
     rays_per_cell: int = 0
     notes: list[str] = field(default_factory=list)
+    # Said where the picture is shown, if the folds make the real image a mirror image of it.
+    image_orientation: str = ""
     unavailable_reason: str = ""
 
     @property
@@ -360,6 +376,7 @@ def prepare_image_simulation(
 
     lit, notes = _lighting(state)
     result.notes = notes + formula_range_notes(state, list(wavelengths))
+    result.image_orientation = image_orientation_text(state)
     if _output_is_collimated(lit):
         reason = (
             "The output is collimated, so there is no image: add a lens (for a telescope, a "
@@ -374,6 +391,9 @@ def prepare_image_simulation(
     radii = np.linspace(0.0, RADII_MARGIN * np.hypot(half_x, half_y), RADII)
     distance = source_to_lens_mm(state) if finite else 1.0
     angles_deg = -np.degrees(np.arctan(radii / distance))
+    reason = _mirror_clipping_reason(lit, angles_deg, wavelengths[len(wavelengths) // 2])
+    if reason:
+        return ImagePlan(replace(result, unavailable_reason=reason))
     optic = build_optic(lit)
 
     probe = _trace_radii(lit, optic, angles_deg, wavelengths, pupil_points(PROBE_RAYS))
@@ -442,9 +462,12 @@ def _lighting(state: OpticalState) -> tuple[OpticalState, list[str]]:
         if light.vergence_dioptres != 0.0:
             notes.append("The beam's vergence is not used: a distant scene sends parallel light")
         centred = replace(light, angle_deg=0.0, offset_mm=0.0, vergence_dioptres=0.0)
-        # Beams swung to the scene's angles pivot on the source plane: put it at the stop.
+        # Beams swung to the scene's angles pivot on the source plane: put it at the stop, or
+        # with none at the first surface that is not a fold (a mirror in front changes nothing).
         stop = stop_index(state)
-        source_z = state.first_surface_z() if stop is None else state.elements[stop].z
+        source_z = (
+            state.first_surface_z_ignoring_mirrors() if stop is None else state.elements[stop].z
+        )
     else:
         centred = replace(light, height_x_mm=0.0, height_y_mm=0.0)
     # A picture's light comes from the scene: uniform, with no scan mirror in its way.
@@ -486,12 +509,76 @@ def _with_limiting_aperture_filled(state: OpticalState) -> OpticalState:
         return with_stop_filled(state)
     candidates = []
     for index, element in enumerate(state.elements):
-        if element.surface_count:
+        if element.surface_count and not isinstance(element, PlacedMirror):  # never the stop
             candidate = copy.deepcopy(replace(state, imported_from=None))
             set_stop(candidate, index)
             candidate.fields_fill_stop = True
             candidates.append(candidate)
     return max(candidates, key=_share_through_on_axis)
+
+
+def _mirror_clipping_reason(
+    state: OpticalState, angles_deg: np.ndarray, wavelength_nm: float
+) -> str:
+    """Why there is no picture if a fold mirror cuts any of the light it is made from, else "".
+
+    A tilted outline is not rotationally symmetric, so one traced radius cannot stand for the
+    rest. Light from every radius is therefore traced in ``MIRROR_PROBE_AZIMUTHS`` directions
+    round the axis, with the mirrors and without, and the light is compared: both the light of
+    the field itself and that of a filled aperture (which weights the shading). With no mirror
+    on the bench, or none that cuts anything, the picture is that of the bench without them.
+    """
+    if not any(isinstance(element, PlacedMirror) for element in state.elements):
+        return ""
+    for variant in (state, with_stop_filled(state)):
+        lights = _scene_lights(variant, angles_deg, wavelength_nm)
+        bare = replace(
+            variant, elements=[e for e in variant.elements if not isinstance(e, PlacedMirror)]
+        )
+        if np.any(_arrived(variant, lights) != _arrived(bare, lights)):
+            return (
+                "A fold mirror cuts part of the light, and a picture is made from one radius "
+                "of the scene turned round the axis, which is wrong for a tilted outline: "
+                "make the mirror larger or move it"
+            )
+    return ""
+
+
+def _scene_lights(
+    state: OpticalState, angles_deg: np.ndarray, wavelength_nm: float
+) -> list[AnyField]:
+    """The selected field's light from every traced radius, in turn in several directions
+    round the axis: beams tilted in x as well as y, object points off the axis in both."""
+    selected = state.selected_field
+    lights: list[AnyField] = []
+    for angle in angles_deg:
+        swung = swung_to_angle(state, selected, float(angle))
+        for azimuth in np.linspace(0.0, 2.0 * np.pi, MIRROR_PROBE_AZIMUTHS, endpoint=False):
+            turned: AnyField
+            if isinstance(swung, BeamField):
+                slope = float(np.tan(np.radians(swung.angle_deg)))
+                tilted_y = float(np.degrees(np.arctan(slope * np.cos(azimuth))))
+                tilted_x = float(np.degrees(np.arctan(slope * np.sin(azimuth))))
+                turned = TiltedBeam.from_beam(replace(swung, angle_deg=tilted_y), tilted_x)
+            else:
+                height = swung.height_y_mm
+                turned = replace(
+                    swung,
+                    height_x_mm=height * float(np.sin(azimuth)),
+                    height_y_mm=height * float(np.cos(azimuth)),
+                )
+            lights.append(replace(turned, wavelength_nm=wavelength_nm))
+    return lights
+
+
+def _arrived(state: OpticalState, lights: list[AnyField]) -> np.ndarray:
+    """For each light, which of ``PROBE_RAYS`` places in its pupil get through the bench."""
+    pupil_x, pupil_y = pupil_points(PROBE_RAYS)
+    optic = build_optic(state)
+    launched, unaimable = launch_fields_reporting(state, lights, optic, pupil_x, pupil_y)
+    arrived = transmitted(trace_rays(optic, join_rays(launched))).reshape(len(lights), -1)
+    arrived[list(unaimable)] = False
+    return arrived
 
 
 def _output_is_collimated(state: OpticalState) -> bool:

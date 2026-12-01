@@ -59,6 +59,11 @@ def focus_z(state: OpticalState) -> float:
         return state.image_z
     best_z = real_focus_z(state, spot)
     if best_z is not None:
+        if not state.last_back_z() < best_z:  # a focus in front of a fold mirror behind the lens
+            raise ValueError(
+                "The light comes to a focus in front of a fold mirror, where the image plane "
+                "cannot go, so it was left where it is"
+            )
         return best_z
 
     if not is_collimated(spot):
@@ -175,11 +180,14 @@ def real_focus_z(state: OpticalState, spot: analysis.SpotResult) -> float | None
         (spot.position_x, spot.position_y), (spot.slope_x, spot.slope_y), spot.weight
     )
     best_z = state.image_z + offset_mm
-    if not state.last_back_z() < best_z <= FURTHEST_IMAGE_MM:  # also False for NaN
+    # The light is straight behind the last lens, so a focus there counts, even in front of a fold
+    # mirror (``focus_z`` then cannot put the image plane there).
+    if not state.last_back_z_ignoring_mirrors() < best_z <= FURTHEST_IMAGE_MM:  # also False for NaN
         return None
     if is_collimated(spot) and best_z > state.image_z + COLLIMATED_REACH_MM:
         return None
-    offsets = [state.last_back_z() - state.image_z, best_z - state.image_z]
+    # The light is straight behind the last lens: a mirror after it does not change the test.
+    offsets = [state.last_back_z_ignoring_mirrors() - state.image_z, best_z - state.image_z]
     at_lens, at_best = analysis.rms_through_focus(spot, offsets)
     return best_z if at_best < FOCUS_SHRINK * at_lens else None
 
