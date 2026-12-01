@@ -34,7 +34,7 @@ Dates: YYMMDD. `(?)` marks a statement not checked against the code.
 | `files.md` | `c.project_file` `c.zmx_import` `c.zmx_export` | `.raycrafter` project files, ZMX import and export |
 | `cad.md` | `c.step_export` `c.step_kernel` | STEP files for CAD tools, the optional CAD library |
 | `gui.md` | `g.*` `raycrafter.palette` `raycrafter.__main__` | anything in the window |
-| `report3d.md` | `r.*` `c.scene` `c.plot_geometry` | HTML report, live report, 3D scene, drawing geometry shared by GUI and report |
+| `report3d.md` | `r.*` `c.scene` `c.plot_geometry` `c.fold_path` | HTML report, live report, 3D scene, drawing geometry shared by GUI and report |
 | `scripting.md` | `raycrafter.api` `raycrafter.*_methods` `raycrafter.design_files` `raycrafter.__init__` `ct.*` `m.*` | Python `Bench`, MCP tools, agent link to the open window |
 | `lessons.md` | `raycrafter.lessons.*` `scripts/make_lesson_pages.py` | guided lessons: their format, checks, pictures, pages and the player |
 | `dev.md` | `pyproject.toml` CI `tests/` layout, `scripts/` (other) | tooling, tests, CI, releases, OL upgrades, "Test in Zemax" checks |
