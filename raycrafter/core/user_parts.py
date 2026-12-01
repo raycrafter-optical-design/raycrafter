@@ -165,6 +165,10 @@ def load_part(file_path: Path) -> UserPart:
         ]
     except ProjectFileError as error:
         raise UserPartError(f"{file_path.name}: {error}") from error
+    # Loading can move the first front vertex, if its lens loses a dummy surface (#147).
+    start_z = elements[0].z
+    for element in elements:
+        element.z -= start_z
     return UserPart(name=data["name"], elements=elements, file_path=file_path)
 
 

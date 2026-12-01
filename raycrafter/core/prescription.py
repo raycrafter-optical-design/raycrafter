@@ -41,8 +41,9 @@ def prescription_from_zmx_text(zmx_text: str) -> list[LensSurface]:
 
     The text is written to a temporary UTF-8 file because Optiland's reader needs a path.
     The object and image surfaces are dropped (the bench places its own image plane), and so
-    is any leading flat air surface (the air-spaced doublets have one). A surface is followed
-    by glass if Optiland gives its following material a name; otherwise it is air.
+    are any leading flat air surface (the air-spaced doublets have one) and any trailing dummy
+    surfaces (``without_trailing_dummies``). A surface is followed by glass if Optiland gives
+    its following material a name; otherwise it is air.
 
     Parameters
     ----------
@@ -80,7 +81,25 @@ def prescription_from_zmx_text(zmx_text: str) -> list[LensSurface]:
         and lens_surfaces[0].material_after == "air"
     ):
         lens_surfaces.pop(0)
-    return lens_surfaces
+    return without_trailing_dummies(lens_surfaces)
+
+
+def without_trailing_dummies(lens_surfaces: list[LensSurface]) -> list[LensSurface]:
+    """The surfaces without any dummy ones at the back: flat, with air on both sides.
+
+    Nothing happens to the light at such a surface, but left in place it would make the air in
+    front of it count as part of the lens (#147). A flat back face of a piece of glass has
+    glass in front of it, so it is kept.
+    """
+    kept = list(lens_surfaces)
+    while (
+        len(kept) >= 2
+        and np.isinf(kept[-1].radius)
+        and kept[-1].material_after == "air"
+        and kept[-2].material_after == "air"
+    ):
+        kept.pop()
+    return kept
 
 
 @dataclass(frozen=True)
