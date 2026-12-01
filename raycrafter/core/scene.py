@@ -39,8 +39,9 @@ viewer (``raycrafter/report/assets/viewer3d.js``) reads::
     }
 
 ``kind`` is "lens", "aperture", "mirror", "detector", "rays", "plane" or "axis"; ``opacity`` is
-that of the meshes (lines are drawn solid); a face is three vertex numbers, counted from 0 within its mesh. Change
-SCENE_VERSION if this layout changes in a way an older viewer cannot read.
+that of the meshes (lines are drawn solid); a face is three vertex numbers, counted from 0
+within its mesh. Change SCENE_VERSION if this layout changes in a way an older viewer cannot
+read.
 """
 
 from __future__ import annotations
@@ -360,8 +361,9 @@ def in_space(item: SceneObject, legs_list: list[fold_path.Leg], leg: int) -> Sce
 def rays_in_space(state: OpticalState, legs_list: list[fold_path.Leg], paths: RayPaths) -> RayPaths:
     """A field's rays (``RayPaths``, in path coordinates) as points in space.
 
-    Row 0 is on the leg of the source plane (the first unless the source is behind a mirror);
-    row k is on the leg after the mirrors with a lower surface number. The row of a mirror's
+    Row 0, the start of the axis, is on the first leg: beams are traced from there, in front of
+    every mirror, whatever ``source_z`` is. Row k is on the leg after the mirrors with a lower
+    surface number. The row of a mirror's
     own surface is the point on its face, which is on the leg in front of it and the one
     behind it alike. Which leg a row is on comes from its surface, never from its z: a face
     point of a tilted mirror, or the start of a ray, may be beyond a neighbouring vertex.
@@ -373,10 +375,8 @@ def rays_in_space(state: OpticalState, legs_list: list[fold_path.Leg], paths: Ra
         for index, element in enumerate(state.elements)
         if isinstance(element, PlacedMirror)
     ]
-    source_leg = sum(mirror.z < state.source_z for mirror in fold_path.mirrors_of(state))
     rows = np.arange(paths.z.shape[0])
-    leg_of_row = np.maximum(np.searchsorted(mirror_surfaces, rows, side="left"), source_leg)
-    leg_of_row[0] = source_leg
+    leg_of_row = np.searchsorted(mirror_surfaces, rows, side="left")
     X, Y, Z = fold_path.to_space(legs_list, paths.x, paths.y, paths.z, leg=leg_of_row[:, None])
     return RayPaths(z=Z, y=Y, x=X)
 

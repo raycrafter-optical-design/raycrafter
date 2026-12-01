@@ -461,3 +461,43 @@ def test_without_mirrors_the_scene_is_what_it_was_before_folds():
             assert (found is None) == (wanted is None)
             if found is not None:
                 assert found == pytest.approx(wanted, abs=1e-3)
+
+
+def test_rays_fold_at_a_mirror_in_front_of_the_source_plane():
+    """Beams are traced from the start of the axis, in front of every mirror, wherever the
+    source plane is: with the mirror at z = 60 and the source at 150 the rays still fold."""
+    state = folded_state([big_mirror(60.0, 45.0, 90.0), lens_at(200.0)])
+    state.source_z = 150.0
+    state.fields = [BeamField(diameter_mm=10.0), BeamField(diameter_mm=10.0, angle_deg=3.0)]
+    straight, tilted = objects_of(scene.build_scene(state), scene.RAYS)
+    normal = mirror_normal(45.0, 90.0)
+    # The central ray: from (0, 0, 0) to the face at (0, 0, 60), then along +y.
+    central = straight.lines[0]
+    assert central[0] == pytest.approx([0.0, 0.0, 0.0], abs=1e-9)
+    assert central[1] == pytest.approx([0.0, 0.0, 60.0], abs=1e-9)
+    assert central[2][[0, 2]] == pytest.approx([0.0, 60.0], abs=1e-9) and central[2][1] > 0.0
+    for line in straight.lines + tilted.lines:
+        assert (line[1] - [0.0, 0.0, 60.0]) @ normal == pytest.approx(0.0, abs=1e-6)
+        coming = line[1] - line[0]
+        going = line[2] - line[1]
+        expected = reflect(coming / np.linalg.norm(coming), normal)
+        assert going / np.linalg.norm(going) == pytest.approx(expected, abs=1e-9)
+
+
+def test_a_set_aperture_before_a_mirror_keeps_its_ray_points_on_the_first_leg():
+    state = folded_state(
+        [PlacedAperture(diameter_mm=40.0, z=50.0), big_mirror(60.0), lens_at(200.0)]
+    )
+    state.source_z = 50.0
+    (rays,) = objects_of(scene.build_scene(state), scene.RAYS)
+    paths = trace_ray_bundles(state, scene.RAY_RINGS)[0]
+    mirror_row = state.surface_range(1)[0]
+    assert mirror_row == 2  # the aperture has a surface, so the mirror's row is 2
+    for number, line in enumerate(rays.lines):
+        # Rows 0, 1 and the face point are as traced; the leg after the mirror goes up in y.
+        expected = np.column_stack([paths.x[:2, number], paths.y[:2, number], paths.z[:2, number]])
+        assert line[:2] == pytest.approx(expected, abs=1e-9)
+        assert (line[mirror_row] - [0.0, 0.0, 60.0]) @ mirror_normal(45.0, 90.0) == pytest.approx(
+            0.0, abs=1e-6
+        )
+        assert line[mirror_row + 1][1] > line[mirror_row][1]
