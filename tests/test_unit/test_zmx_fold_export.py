@@ -131,7 +131,13 @@ def read_in_optiland(path: Path):
 
 def test_a_design_without_mirrors_is_written_as_before(tmp_path):
     """``GOLDEN`` was written by the exporter before folds existed."""
-    path = exported(galilean_telescope(), tmp_path, "design.zmx")
+    state = galilean_telescope()
+    # The gap the example found then, between the objective and the eyepiece.
+    change_mm = 262.08960260273511 - (state.elements[1].z - state.elements[0].back_z)
+    for element in state.elements[1:]:
+        element.z += change_mm
+    state.image_z += change_mm
+    path = exported(state, tmp_path, "design.zmx")
 
     # The end-of-file hook gave the golden file a final newline.
     assert path.read_bytes().rstrip(b"\n") == GOLDEN.read_bytes().rstrip(b"\n")

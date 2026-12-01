@@ -11,6 +11,7 @@ from raycrafter.core.beam_profile import (
     gaussian_diffraction_limit,
     mirror_power_shares,
     ray_weights,
+    ring_weights,
 )
 from raycrafter.core.detector import pupil_points
 from raycrafter.core.field_sweep import compute_back_aperture
@@ -85,13 +86,12 @@ def test_the_spot_of_a_gaussian_beam_is_its_weighted_rms():
     model = paraxial_model(defocus_mm=10.0)
     spot = model.trace_fast().spot
     radius = np.hypot(spot.position_x, spot.position_y) / 0.5  # over the disc's radius
-    weight = np.exp(-2.0 * radius**2)
+    weight = np.exp(-2.0 * radius**2) * ring_weights(radius.size)
     assert spot.rms_radius == pytest.approx(0.5 * math.sqrt(np.average(radius**2, weights=weight)))
-    # A disc's RMS radius is 0.707 of its radius when even, 0.586 under this Gaussian; the
-    # spot's rings of rays count the rim a little too heavily in both.
+    # A disc's RMS radius is 0.707 of its radius when even, 0.586 under this Gaussian.
     model.set_beam_profile("uniform")
     ratio = spot.rms_radius / model.trace_fast().spot.rms_radius
-    assert ratio == pytest.approx(0.5861 / 0.7071, rel=0.05)
+    assert ratio == pytest.approx(0.5861 / 0.7071, rel=0.005)
 
 
 def test_best_focus_follows_the_light():

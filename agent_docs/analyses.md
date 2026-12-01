@@ -138,7 +138,8 @@ autofocus: the selected fld (`OS.selected_field`). Footprint and RMS against ang
 selected fld is swept; the footprint shows every fld too.
 
 ## Beam profile (#133)
-Every ray average or share takes `c.beam_profile.ray_weights` (optics.md); `c.field_sweep`'s
+Every ray average or share takes `c.beam_profile.ray_weights`; a hexapolar spot takes
+`spot_weights` (that times `ring_weights`, the area each ray stands for) (optics.md); `c.field_sweep`'s
 back aperture result also carries `mirror_share` (power off the scan mirror against angle),
 drawn with `plot_geometry.power_curves`.
 
@@ -159,8 +160,9 @@ drawn with `plot_geometry.power_curves`.
 - Optiland gives BK7 the data of N-BK7 (also FD10): results say so in their notes.
 - After the last surface rays are straight lines: move them to another plane with
   position + slope * offset instead of re-tracing (through-focus; autofocus is `c.focusing`, bench.md).
-- A fraction of the light needs equal-area pupil sampling (`c.detector.pupil_points`); the
-  hexapolar spot rings overweight the pupil's edge.
+- A fraction of the light needs equal-area pupil sampling (`c.detector.pupil_points`). Hexapolar
+  spot rays must be weighted with `spot_weights`; six rings still resolve a cut beam coarsely
+  (Nikkor 105 mm f/1.8, rim clipped: best focus 0.03 mm and RMS 21% off).
 - The spot diagram centres each fld on its own centroid (`SpotResult.x`/`y`;
   `spot_view_half_width_um`); true positions are `position_x`/`position_y` (the detector plot
   draws true positions).
@@ -329,3 +331,11 @@ D: none only if collimated with no image on the IP (`wavefront.output_is_collima
 defocused, and for a weak lens at its focus. Rob agreed.
 W: not the nearly-afocal rule (#130): a long-focus lens has an image. `c.availability` imports
 `c.analysis`, so `compute_mtf` could not stay there.
+
+### 261201 Hexapolar spot rays are weighted by the pupil area they stand for
+D: `ring_weights`: exact averages of 1, r^2, r^4, r^6; all spots, foci, collimation, centroids.
+Rob agreed to the fix. Positions and ray count unchanged.
+W: equal weights overcount the rim (defocused RMS 8% too big, best focus of a lens with spherical
+aberration 0.77, not 2/3, of the way to the marginal focus). Dense even sampling agrees. Rejected:
+equal-area rings (no rim ray, so wrong NA), more rings (slower, error falls as 1/rings).
+N: Optiland's hexapolar RMS counts rays alike, so differs.

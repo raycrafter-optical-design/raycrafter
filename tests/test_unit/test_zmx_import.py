@@ -191,7 +191,8 @@ def test_fields_are_aimed_through_a_stop_in_front_of_the_first_lens(tmp_path):
         optic.trace(0.0, relative_field, 0.55, 6, "hexapolar")
         x, y = np.asarray(optic.surfaces.x)[-1], np.asarray(optic.surfaces.y)[-1]
         rms_radius = np.sqrt(np.mean((x - x.mean()) ** 2 + (y - y.mean()) ** 2))
-        assert spot.rms_radius == pytest.approx(rms_radius, rel=1e-6)
+        # Optiland counts every ray alike, so compare with RayCrafter's rays counted so.
+        assert np.sqrt(spot.x.var() + spot.y.var()) == pytest.approx(rms_radius, rel=1e-6)
 
 
 def test_apertures_in_the_file_are_read_reported_or_respected(tmp_path):

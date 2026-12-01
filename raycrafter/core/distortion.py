@@ -44,7 +44,7 @@ from optiland.optic import Optic
 
 from raycrafter.core.analysis import SPOT_RINGS, transmitted
 from raycrafter.core.availability import has_afocal_output
-from raycrafter.core.beam_profile import ray_weights
+from raycrafter.core.beam_profile import spot_weights
 from raycrafter.core.fields import chief_ray_angle_deg, field_height_mm, source_to_lens_mm
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.ray_launch import (
@@ -417,7 +417,7 @@ def _averaged(
     # One row for each object point, one column for each of its rays.
     shape = (len(lights), pupil_x.size)
     getting_through = transmitted(rays).reshape(shape)
-    weights = np.array([ray_weights(state, light, pupil_x, pupil_y) for light in lights])
+    weights = np.array([spot_weights(state, light, pupil_x, pupil_y) for light in lights])
     weights = np.where(getting_through, weights, 0.0)
     light_through = weights.sum(axis=1)
     averages = []

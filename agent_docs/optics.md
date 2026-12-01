@@ -40,7 +40,8 @@ Tests: unit `test_physics` (ACT508-200-A BFL etc.; must always pass) `test_fast_
   `side_outline`, `laser_coordinates` (where on the laser a ray came from). Geometry in its
   docstring. Setting: `ScanMirror` on `OS.scan_mirror`.
 - `c.beam_profile`: uniform or Gaussian beams (#133; `OS.beam_profile`): `ray_weights` (the
-  brightness of each ray, from its pupil coordinates), `weighted_mean`, `share`,
+  brightness of each ray, from its pupil coordinates), `spot_weights`/`ring_weights` (hexapolar
+  rays: times the area each stands for), `weighted_mean`, `share`,
   `mirror_power_shares`, `set_beam_profile`, `gaussian_diffraction_limit`. Definition in its
   docstring.
 - `c.fields`: the two kinds of fld (`BeamField` = object at infinity, `ObjectPoint` = finite

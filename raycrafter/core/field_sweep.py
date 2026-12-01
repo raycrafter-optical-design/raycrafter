@@ -40,6 +40,7 @@ from raycrafter.core.beam_profile import (
     mirror_power_shares,
     ray_weights,
     share,
+    spot_weights,
     weighted_mean,
 )
 from raycrafter.core.fields import chief_ray_angle_deg, source_to_lens_mm, swung_to_angle
@@ -312,7 +313,7 @@ def _trace_spots(
     for number, light in enumerate(lights):
         chief = number * pupil_x.size
         spot_rays = slice(chief + 1, chief + pupil_x.size)
-        weights = ray_weights(state, light, spot_x, spot_y)
+        weights = spot_weights(state, light, spot_x, spot_y)
         spots.append(spot_from_rays(rays, light.wavelength_um, spot_rays, brightness=weights))
         if getting_through[chief]:
             chief_points[number] = float(rays.x[chief]), float(rays.y[chief])

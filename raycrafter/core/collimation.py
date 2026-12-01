@@ -24,7 +24,7 @@ import numpy as np
 from optiland.optic import Optic
 
 from raycrafter.core.analysis import SPOT_RINGS, transmitted
-from raycrafter.core.beam_profile import ray_weights
+from raycrafter.core.beam_profile import spot_weights
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.ray_launch import (
     join_rays,
@@ -97,7 +97,7 @@ def compute_collimation(state: OpticalState) -> CollimationResult:
         )
     direction = _directions(rays)[through]
     divergence_urad = rms_divergence_urad(
-        direction, ray_weights(state, light, spot_x, spot_y)[through]
+        direction, spot_weights(state, light, spot_x, spot_y)[through]
     )
 
     # Carry the straight rays back from the image plane to the back of the last lens.

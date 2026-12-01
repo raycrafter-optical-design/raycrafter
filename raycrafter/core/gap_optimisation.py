@@ -55,7 +55,7 @@ from raycrafter.core import (
     placement,
 )
 from raycrafter.core.analysis import SPOT_RINGS, transmitted
-from raycrafter.core.beam_profile import ray_weights, weighted_mean
+from raycrafter.core.beam_profile import spot_weights, weighted_mean
 from raycrafter.core.ray_launch import launch_rays, pupil_points, trace_rays
 from raycrafter.core.state import AnyElement, OpticalState, PlacedLens
 
@@ -366,7 +366,7 @@ class _GapTrials:
         count = int(through.sum())
         if count == 0:
             return math.nan, 0
-        weights = ray_weights(trial, beam, self.pupil_x, self.pupil_y)[through]
+        weights = spot_weights(trial, beam, self.pupil_x, self.pupil_y)[through]
         if self.goal == COLLIMATE:
             # RMS angle to the mean direction, from the direction cosines (the sines of
             # the angles, which are small).

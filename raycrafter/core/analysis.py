@@ -30,6 +30,7 @@ from raycrafter.core import detector, scan_mirror
 from raycrafter.core.apertures import open_diameter_mm
 from raycrafter.core.beam_profile import (
     ray_weights,
+    spot_weights,
     weighted_mean,
 )
 from raycrafter.core.fold_mirrors import rim_points
@@ -80,8 +81,8 @@ class SpotResult:
     the sine of the half-angle of the converging cone (0 for a parallel beam), and
     ``wavelength_um`` the wavelength the rays were traced at.
 
-    Each ray counts by its brightness (``weight``, see ``beam_profile``) in the centroid,
-    the RMS radius and the best focus.
+    Each ray counts by the light it stands for (``weight``, see ``beam_profile.spot_weights``)
+    in the centroid, the RMS radius and the best focus.
 
     Only rays that reach the image plane are included. If none do, the arrays are empty and
     ``rms_radius`` is NaN.
@@ -221,7 +222,7 @@ def spot_from_rays(
     """Build a SpotResult from the transmitted Optiland rays traced to the image plane.
 
     ``which`` picks the spot's rays out of a trace that holds others too, and ``brightness``
-    is the weight of each of those (``beam_profile.ray_weights``).
+    is the weight of each of those (``beam_profile.spot_weights``).
     """
     keep = np.zeros(np.size(rays.x), dtype=bool)
     keep[which] = transmitted(rays)[which]
@@ -310,7 +311,7 @@ def _trace_field(
 def _trace_spot(state: OpticalState, optic: Optic, beam: AnyField) -> SpotResult:
     """Trace a hexapolar spot for one field."""
     rays = _trace_field(state, optic, beam, "hexapolar", SPOT_RINGS)
-    weights = ray_weights(state, beam, *pupil_points("hexapolar", SPOT_RINGS))
+    weights = spot_weights(state, beam, *pupil_points("hexapolar", SPOT_RINGS))
     return spot_from_rays(rays, beam.wavelength_um, brightness=weights)
 
 
@@ -500,8 +501,8 @@ def trace_fast(
             detector_light.append(
                 _detector_light(state, rays, getting_through, detector_rays, detector_weights)
             )
-        spot_weights = ray_weights(state, beam, spot_x, spot_y)
-        spots.append(spot_from_rays(rays, beam.wavelength_um, spot_rays, brightness=spot_weights))
+        weights = spot_weights(state, beam, spot_x, spot_y)
+        spots.append(spot_from_rays(rays, beam.wavelength_um, spot_rays, brightness=weights))
         paths.append(
             _start_on_mirror(state, _ray_paths(state, optic, fan_rays), beam, fan_x, fan_y)
         )

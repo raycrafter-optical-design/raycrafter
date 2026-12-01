@@ -31,33 +31,33 @@ does not matter.
 ## A biconvex lens
 
 The ideal lens is now a single piece of glass, Thorlabs LB1471, curved the same on both
-sides. The spots are no longer points. Their **RMS radius** is **15.8 µm** on the axis,
-**46.5 µm** at 5° and **158.3 µm** at 10°.
+sides. The spots are no longer points. Their **RMS radius** is **13.2 µm** on the axis,
+**41.9 µm** at 5° and **145.6 µm** at 10°.
 
 ![The biconvex lens's spots. All three panels have one scale](step:2/spots)
 
 **Spherical aberration.** On the axis, rays through the edge of the lens are bent too much
-and cross the axis before the central ones. The edge ray misses by **18 µm**. In the ray fan,
+and cross the axis before the central ones. The edge ray misses by **27 µm**. In the ray fan,
 which plots where each ray lands against where it crossed the beam, this is the S-shaped
 curve.
 
 **Colour.** Glass bends blue light more than red, so the red focus is **0.75 mm** further
 from the lens than the blue one, more than ten depths of focus. With the image plane at the
-yellow focus, the blue spot has an RMS radius of **43.8 µm**.
+yellow focus, the blue spot has an RMS radius of **40.1 µm**.
 
 ![Each colour focuses in its own place](step:2/focal_rays)
 
 **Field curvature and astigmatism.** At 10° the sharpest image is not on the flat image
-plane. The rays spread in the plane of the diagram (the *tangential* fan) meet **2.28 mm**
+plane. The rays spread in the plane of the diagram (the *tangential* fan) meet **2.37 mm**
 in front of it, nearer the lens, and the rays spread across it (the *sagittal* fan) meet
-**1.04 mm** in front of it. The surface of best focus is curved (**field curvature**), and there are
+**1.12 mm** in front of it. The surface of best focus is curved (**field curvature**), and there are
 two of them (**astigmatism**). Moving the image plane to suit the 10° beam alone shrinks its
-spot to **70.7 µm**, so defocus is more than half the problem.
+spot to **63.2 µm**, so defocus is more than half the problem.
 
 ![Best focus against field angle](step:2/field_curvature)
 
-**Coma.** The rest of the 10° fan is lopsided: one edge ray lands **433 µm** from the chief
-ray and the other only **114 µm**, so the spot is drawn out to one side like a comet.
+**Coma.** The rest of the 10° fan is lopsided: one edge ray lands **442 µm** from the chief
+ray and the other only **123 µm**, so the spot is drawn out to one side like a comet.
 
 ![The ray errors at each angle, all on one scale](step:2/ray_fans)
 
@@ -74,23 +74,23 @@ ray and the other only **114 µm**, so the spot is drawn out to one side like a 
 ## An achromat
 
 The lens is now AC254-050-A, two glasses cemented together and chosen so that their colour
-errors nearly cancel. Its RMS spot radius is **2.4 µm** on the axis, **38.7 µm** at 5° and
-**157.7 µm** at 10°.
+errors nearly cancel. Its RMS spot radius is **2.0 µm** on the axis, **35.9 µm** at 5° and
+**146.4 µm** at 10°.
 
 ![The achromat's spots](step:3/spots)
 
 On the axis it is transformed. Spherical aberration is nearly gone, and the spot is now
 smaller than the Airy disk: at its best focus the lens is **diffraction limited** there. The colour focal shift
-is **0.11 mm**, less than a sixth of the single lens's.
+is **0.12 mm**, less than a sixth of the single lens's.
 
 ![The single lens, then the achromat, on the same scales](step:2,3/focal_rays)
 
-Coma is nearly gone too: at 10° the two edge rays miss by **271 µm** and **270 µm**, equally
+Coma is nearly gone too: at 10° the two edge rays miss by **272 µm** and **272 µm**, equally
 and oppositely.
 
 But at 10° the spot is as large as before. The tangential and sagittal foci are
-**2.51 mm** and **1.16 mm** in front of the image plane, much where the single lens put them. At its
-own best focus the 10° spot shrinks to **53.5 µm**, better than the single lens, thanks to the
+**2.52 mm** and **1.17 mm** in front of the image plane, much where the single lens put them. At its
+own best focus the 10° spot shrinks to **49.7 µm**, better than the single lens, thanks to the
 loss of coma. Distortion is **0.16%**.
 
 ![Field curvature: the single lens beside the achromat](step:2,3/field_curvature)
@@ -99,15 +99,15 @@ loss of coma. Distortion is **0.16%**.
 
 Two achromats of twice the focal length (AC254-100-A), facing each other almost touching,
 make a **Plössl pair** of about 50 mm. Each surface now has less bending to do. The RMS spot
-radius is **5.5 µm** on the axis, **41.8 µm** at 5° and **145.0 µm** at 10°.
+radius is **4.6 µm** on the axis, **37.8 µm** at 5° and **133.4 µm** at 10°.
 
 ![The Plössl pair's spots](step:4/spots)
 
 The colour focal shift is down to **0.04 mm**, inside the depth of focus. On the axis the
 spot is a little larger than the single achromat's. Off the axis little has changed: the
-tangential and sagittal foci at 10° are **2.17 mm** and **1.08 mm** in front of the image
+tangential and sagittal foci at 10° are **2.19 mm** and **1.11 mm** in front of the image
 plane,
-and the spot at its own best focus is **64.9 µm**: coma is back, about as large as in the
+and the spot at its own best focus is **57.9 µm**: coma is back, about as large as in the
 single lens, because the stop is now at the front of the pair. Distortion is the
 largest of the three, **0.53%**, though still small.
 
@@ -123,10 +123,10 @@ All four lenses, with one scale down each column:
 
 | RMS spot radius | Ideal | Biconvex | Achromat | Plössl |
 |---|---|---|---|---|
-| on the axis | 0.0 µm | 15.8 µm | 2.4 µm | 5.5 µm |
-| at 5° | 0.0 µm | 46.5 µm | 38.7 µm | 41.8 µm |
-| at 10° | 0.0 µm | 158.3 µm | 157.7 µm | 145.0 µm |
-| Colour focal shift | 0.00 mm | 0.75 mm | 0.11 mm | 0.04 mm |
+| on the axis | 0.0 µm | 13.2 µm | 2.0 µm | 4.6 µm |
+| at 5° | 0.0 µm | 41.9 µm | 35.9 µm | 37.8 µm |
+| at 10° | 0.0 µm | 145.6 µm | 146.4 µm | 133.4 µm |
+| Colour focal shift | 0.00 mm | 0.75 mm | 0.12 mm | 0.04 mm |
 
 The better lenses gain mainly **on the axis and in colour**. At 10° they barely differ. The
 reason is that field curvature and astigmatism dominate there, and for a thin lens with the
@@ -139,7 +139,7 @@ shape or its glass. Swapping one 50 mm lens for a better one cannot remove them.
 (Option or Alt with the arrow keys), add an aperture 10 mm across 15 mm in front of it,
 right-click it and tick **Aperture stop**, tick **Fields fill the stop** in the field editor,
 and autofocus with the yellow beam on the axis selected. The spot on the axis is unchanged,
-**15.8 µm**, but the spot at 5° falls to **28.8 µm** and at 10° to **97.5 µm**. Each beam
+**13.2 µm**, but the spot at 5° falls to **25.9 µm** and at 10° to **90.3 µm**. Each beam
 now passes through a different part of the lens, which changes its coma and astigmatism.
 
 Field curvature that remains needs more lenses, such as a *field flattener* near the image.

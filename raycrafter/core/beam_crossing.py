@@ -25,7 +25,7 @@ import numpy as np
 from scipy.optimize import minimize_scalar
 
 from raycrafter.core.analysis import SPOT_RINGS, SpotResult, spot_from_rays
-from raycrafter.core.beam_profile import ray_weights, weighted_mean
+from raycrafter.core.beam_profile import spot_weights, weighted_mean
 from raycrafter.core.collimation import compute_collimation
 from raycrafter.core.field_sweep import default_max_angle_deg
 from raycrafter.core.fields import swung_to_angle
@@ -176,7 +176,7 @@ def compute_beam_crossing(state: OpticalState) -> BeamCrossingResult:
     swung = [swung_to_angle(state, selected, angle) for angle in angles]
     launched, unaimable = launch_fields_reporting(state, swung, optic, pupil_x, pupil_y)
     rays = trace_rays(optic, join_rays(launched))
-    weights = [ray_weights(state, light, pupil_x, pupil_y) for light in swung]
+    weights = [spot_weights(state, light, pupil_x, pupil_y) for light in swung]
     spots = [
         spot_from_rays(
             rays,

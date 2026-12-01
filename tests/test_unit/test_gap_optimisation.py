@@ -49,10 +49,11 @@ def test_a_paraxial_pair_collimates_at_the_sum_of_focal_lengths(
     assert not result.at_bound
 
 
-@pytest.mark.parametrize(("flip_second", "expected_gap_mm"), [(False, 146.84), (True, 140.49)])
+@pytest.mark.parametrize(("flip_second", "expected_gap_mm"), [(False, 146.88), (True, 140.50)])
 def test_a_real_doublet_pair_collimates_at_the_stored_gap(catalog, flip_second, expected_gap_mm):
-    """AC254-100-A then AC254-050-A, 10 mm beam at 555 nm; matches the trial in issue #38,
-    which used Optiland's own optimiser (146.83 and 140.49 mm)."""
+    """AC254-100-A then AC254-050-A, 10 mm beam at 555 nm; as a dense, even sampling of
+    the beam gives (146.878 and 140.497 mm). The trial in issue #38 counted every ray of
+    Optiland's rings alike, rim and all (146.83 and 140.49 mm)."""
     model = make_bench(catalog, [("AC254-100-A", 100.0), ("AC254-050-A", 220.0)])
     if flip_second:
         model.flip_lens(1)
@@ -163,13 +164,13 @@ def doublet_pair(catalog, flip_second: bool = False) -> OpticalModel:
 
 
 def test_flipping_the_second_doublet_is_suggested(catalog):
-    """In catalogue orientation the residual is about 600 µrad; flipped, about 85 µrad."""
+    """In catalogue orientation the residual is about 507 µrad; flipped, about 75 µrad."""
     model = doublet_pair(catalog)
     result = model.optimise_gap(0, COLLIMATE)
-    assert result.merit_after == pytest.approx(601, abs=5)
+    assert result.merit_after == pytest.approx(507, abs=5)
     assert result.flip_element_index == 1
-    assert result.flipped_merit == pytest.approx(85, abs=2)
-    assert result.flipped_gap_mm == pytest.approx(140.35, abs=0.02)
+    assert result.flipped_merit == pytest.approx(75.2, abs=2)
+    assert result.flipped_gap_mm == pytest.approx(140.374, abs=0.01)
     assert not model.state.elements[1].flipped  # suggested, not done
 
 
@@ -206,7 +207,7 @@ def test_agents_flip_only_when_they_ask(catalog):
     tools = DesignTools(doublet_pair(catalog))
     result = tools.optimise_gap(0, "collimate", flip_if_better=True)
     assert result["elements"][1]["flipped"]
-    assert result["elements"][0]["gap_after_mm"] == pytest.approx(140.35, abs=0.02)
+    assert result["elements"][0]["gap_after_mm"] == pytest.approx(140.374, abs=0.01)
 
 
 # ------------------------------------------------------------------ where it is measured (#66)
@@ -255,7 +256,7 @@ def test_a_flip_is_judged_where_the_light_is_measured(catalog):
     model.insert_element(model.make_paraxial_lens(80.0, 450.0))
     result = model.optimise_gap(0, COLLIMATE, measure_after_element_index=1)
     assert result.flip_element_index == 1
-    assert result.flipped_merit == pytest.approx(85, abs=2)
+    assert result.flipped_merit == pytest.approx(75.2, abs=2)
 
 
 def test_the_element_behind_a_gap_is_the_next_lens_or_its_assembly(catalog):

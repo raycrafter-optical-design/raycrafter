@@ -31,7 +31,7 @@ from scipy.interpolate import LinearNDInterpolator
 from scipy.spatial import QhullError
 
 from raycrafter.core.analysis import SPOT_RINGS, SpotResult, airy_radius, spot_from_rays
-from raycrafter.core.beam_profile import ray_weights, weighted_mean
+from raycrafter.core.beam_profile import spot_weights, weighted_mean
 from raycrafter.core.focal_rays import real_focus_mm
 from raycrafter.core.glass_path import formula_range_notes
 from raycrafter.core.optic_builder import build_optic
@@ -365,7 +365,7 @@ def _trace_spots(
             rays,
             wavelength * 1e-3,
             slice(n * pupil_x.size, (n + 1) * pupil_x.size),
-            brightness=ray_weights(state, lights[n], pupil_x, pupil_y),
+            brightness=spot_weights(state, lights[n], pupil_x, pupil_y),
         )
         for n, wavelength in enumerate(wavelengths)
     ]

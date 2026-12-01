@@ -284,7 +284,7 @@ def test_the_gap_dialog_suggests_flipping_a_lens(application, monkeypatch):
     window.gap_optimiser.optimise(0, "collimate")
     assert "AC254-050-A turned round does clearly better" in shown[0]
     assert model.state.elements[1].flipped
-    assert model.air_gaps()[0].width_mm == pytest.approx(140.35, abs=0.02)
+    assert model.air_gaps()[0].width_mm == pytest.approx(140.374, abs=0.01)
     assert not model.air_gaps()[0].locked
     window.close()
 
