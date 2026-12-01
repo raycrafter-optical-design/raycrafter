@@ -3,7 +3,8 @@
 A fold mirror (``state.PlacedMirror``) is an element of the bench with no thickness along the
 light path. The design stays a straight path: the mirror is traced as a tilted flat surface in
 air that blocks rays outside its outline (``optic_builder``), so no reflection is traced and
-every distance and result is as it would be without it, but for the light its edge blocks.
+every distance and result is as it would be without it, but for the light it blocks: what
+misses the face, or would meet its back.
 Where the folded path is in space is worked out apart from the tracing, for drawing and files.
 
 It is placed and moved as an aperture is (``state.is_thin_insert``): it may go into a locked gap
@@ -83,6 +84,8 @@ def set_mirror(state: OpticalState, element_index: int, **settings: Any) -> None
     ValueError
         If the element is not a mirror, or as ``make_mirror``. Nothing is changed then.
     """
+    if not 0 <= element_index < len(state.elements):
+        raise IndexError(f"There is no element {element_index}")
     element = state.elements[element_index]
     if not isinstance(element, PlacedMirror):
         raise ValueError(f"Element {element_index} ({element.name}) is not a fold mirror")
@@ -111,13 +114,18 @@ def _apply(mirror: PlacedMirror, settings: dict[str, Any]) -> None:
                 names = ", ".join(shape.value for shape in MirrorShape)
                 raise ValueError(f"A mirror's shape is one of {names}, not {value!r}") from None
         elif name == "label":
-            mirror.label = str(value).strip()
+            mirror.label = "" if value is None else str(value).strip()
         elif name in ("incidence_deg", "turn_deg", *SIZE_NAMES):
-            setattr(mirror, name, float(value))
+            try:
+                setattr(mirror, name, float(value))
+            except (TypeError, ValueError):
+                raise ValueError(f"A mirror's {name} must be a number, not {value!r}") from None
         else:
             raise ValueError(f"A mirror has no setting {name!r}")
     check_mirror(mirror)
     mirror.turn_deg %= 360.0
+    if mirror.turn_deg == 360.0:  # as a tiny negative angle rounds to
+        mirror.turn_deg = 0.0
 
 
 def face_axes(mirror: PlacedMirror) -> np.ndarray:

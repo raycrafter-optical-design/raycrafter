@@ -364,7 +364,7 @@ def test_meshes_on_a_left_handed_leg_keep_outward_normals(mirrors):
         assert plate.colour == palette.MIRROR and plate.kind == "mirror"
 
 
-def test_a_ray_that_misses_a_mirror_ends_on_the_face_plane():
+def test_a_ray_that_misses_a_mirror_ends_at_it():
     state = folded_state([lens_at(LENS_Z), fold_mirrors.make_mirror(200.0, diameter_mm=3.0)])
     state.fields = [BeamField(diameter_mm=10.0)]
     (rays,) = objects_of(scene.build_scene(state), scene.RAYS)
@@ -373,8 +373,11 @@ def test_a_ray_that_misses_a_mirror_ends_on_the_face_plane():
     passed = [line for line in rays.lines if len(line) > mirror_row + 1]
     assert stopped and passed
     normal = mirror_normal(45.0, 90.0)
+    reach = 1.5  # along the path: a 3 mm ellipse at 45 degrees (3 x sqrt(2) / 2 x sin 45)
     for line in stopped:
-        assert (line[-1] - [0, 0, 200.0]) @ normal == pytest.approx(0.0, abs=1e-6)
+        assert abs(line[-1][2] - 200.0) <= reach + 1e-6  # no further than the mirror
+        if abs(line[-1][2] - 200.0) < reach - 1e-6:  # beside the mirror: on its plane
+            assert (line[-1] - [0, 0, 200.0]) @ normal == pytest.approx(0.0, abs=1e-6)
 
 
 def test_the_scan_mirror_starts_the_rays_on_the_first_leg():

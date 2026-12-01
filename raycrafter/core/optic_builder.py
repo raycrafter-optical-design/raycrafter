@@ -28,7 +28,7 @@ import math
 import warnings
 
 import numpy as np
-from optiland.geometries import EvenAsphere
+from optiland.geometries import EvenAsphere, Plane
 from optiland.materials import Material
 from optiland.materials.warnings import OptilandMaterialWarning
 from optiland.optic import Optic
@@ -310,6 +310,8 @@ def _add_element_and_image_surfaces(optic: Optic, state: OpticalState) -> None:
                 rx=math.radians(element.incidence_deg),
                 rz=math.radians(element.turn_deg - 90.0),
             )
+            mirror_surface = optic.surfaces.surfaces[surface_index]
+            mirror_surface.geometry = _MirrorFace(mirror_surface.geometry.cs)
             surface_index += 1
             continue
 
@@ -393,6 +395,20 @@ def _check_asphere_intersections(optic: Optic, surface_index: int) -> None:
         max_iter=geometry.max_iter,
         coefficients=geometry.coefficients,
     )
+
+
+class _MirrorFace(Plane):
+    """The plane of a fold mirror's face: a ray that would meet its back does not meet it.
+
+    Traced unfolded, light goes on through the face, so a ray on the wrong side of it (its
+    angle to the normal 90 degrees or more, as with a steep mirror and a wide field) would
+    count as reflected. It gets NaN, as any ray that misses a surface does.
+    """
+
+    def distance(self, rays):
+        """How far each ray travels to the face; NaN if it would meet the back of it."""
+        # In the face's own axes its z is the side the unfolded light goes on to.
+        return np.where(rays.N > 0.0, super().distance(rays), np.nan)
 
 
 def _face_outline(mirror: PlacedMirror) -> BaseAperture:

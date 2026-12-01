@@ -87,7 +87,7 @@ Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane
   edit that copies an element decides which copy keeps the id: a replacement takes the old
   one's (`c.replacement`), added copies get new ones (`c.plossl`, `UserPart.elements_at`;
   `c.placement` renews any id already taken).
-- `OS.elements` mixes lenses and apertures: index code works on elements; code that needs optics
+- `OS.elements` mixes lenses, apertures and fold mirrors: index code works on elements; code that needs optics
   of a lens uses `OS.lenses` or `isinstance(e, PlacedLens)`.
 - "First lens" and "first element" differ. Source gap, object-point aiming and object distance
   use the first *lens* (`first_lens_z`); OL's z origin uses the first *surface*
@@ -286,3 +286,12 @@ written to project or ZMX files; a replacement takes over the old lens's id. Par
 W: an index changes as elements move, also by hand between two calls of a connected script.
 Scripts need to hold a lens only while they run; saving ids needs a new file format. Random,
 not counted: a stale id never matches an element of a later session.
+
+### 261201 Fold mirrors: straight path, traced unfolded (#60, #150)
+D: a flat mirror is an element (`PlacedMirror`) with no thickness along the path, traced as a
+tilted air surface that clips; nothing reflects. z is distance along the light. Round,
+rectangular or elliptical (45 degrees). Never the stop; may go into locked gaps and assemblies,
+as apertures may; an assembly holding one is not flipped. Rob agreed.
+W: OL is wrong or refuses after a mirror (thin lens, paraxial engine: evaluation issues 1, 2, 8),
+and unfolded every length rule and analysis carries over. Cannot do tilted plates, curved or
+scanning mid-path mirrors (#151).

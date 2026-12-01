@@ -19,6 +19,7 @@ from raycrafter.core.state import (
     state_from_dict,
     state_to_dict,
 )
+from raycrafter.core.user_parts import load_part, part_from_elements, save_part
 from raycrafter.core.zmx_export import save_zmx
 
 LENS_Z = 100.0
@@ -154,10 +155,22 @@ def test_a_blocked_ray_is_drawn_to_the_face_and_no_further():
     last_point = [np.flatnonzero(np.isfinite(paths.z[:, ray]))[-1] for ray in (0, -1)]
     for ray, row in zip((0, -1), last_point):
         assert row < paths.z.shape[0] - 1  # it does not reach the image plane
-        y, z = paths.y[row, ray], paths.z[row, ray]
-        # Turn 90, incidence 45: the normal is (y, z) = (1, -1) / sqrt 2, so points on the face
-        # have y = z - MIRROR_Z.
-        assert y == pytest.approx(z - MIRROR_Z, abs=1e-6)
+        # Turn 90, incidence 45: the face's plane is y = z - MIRROR_Z, and the 2 mm ellipse
+        # reaches 1 mm to each side of MIRROR_Z; these rays, about 5 mm off the axis, meet the
+        # plane beyond that, so each stops level with the edge it passes.
+        assert abs(paths.y[row, ray]) > 4.0
+        edge = MIRROR_Z + math.copysign(1.0, paths.y[row, ray])
+        assert paths.z[row, ray] == pytest.approx(edge, abs=1e-6)
+
+
+def test_a_ray_blocked_just_outside_the_edge_is_drawn_to_the_face():
+    # A slit 2 mm wide across the tilt (x): rays off to the side in x meet the plane of the face
+    # well within its 60 mm length along the tilt.
+    mirror = fold_mirrors.make_mirror(MIRROR_Z, shape="rectangle", width_mm=2.0, length_mm=60.0)
+    for paths in analysis.trace_ray_bundles(bench(mirror), 2):
+        blocked = np.isnan(paths.z[-1]) & np.isfinite(paths.z[4])
+        assert blocked.any()
+        np.testing.assert_allclose(paths.y[4][blocked], paths.z[4][blocked] - MIRROR_Z, atol=1e-6)
 
 
 # ---------------------------------------------------------------------- the face
@@ -296,3 +309,85 @@ def test_mirror_settings_make_another_like_it_without_its_name():
     copy = fold_mirrors.make_mirror(99.0, **settings)
     assert copy.label == "" and copy.z == 99.0
     assert fold_mirrors.mirror_settings(copy) == settings
+
+
+# ------------------------------------------------------------ found in review (#150)
+
+
+@pytest.mark.parametrize(("incidence_deg", "angle_deg"), [(85.0, 6.0), (80.0, 12.0), (60.0, 35.0)])
+def test_rays_that_would_meet_the_back_of_the_mirror_are_blocked(incidence_deg, angle_deg):
+    """Turned up, a mirror faces light travelling down: rays rising past its plane miss it."""
+    mirror = fold_mirrors.make_mirror(
+        50.0, shape="round", diameter_mm=900.0, incidence_deg=incidence_deg
+    )
+
+    def passing(angle):
+        state = bench(beam=BeamField(diameter_mm=1.0, angle_deg=angle))
+        state.source_z = 50.0
+        state.elements.insert(0, mirror)
+        state.elements[1].semi_aperture = 400.0
+        optic = build_optic(state)
+        x, y = pupil_points("hexapolar", 2)
+        rays = launch_rays(state, state.fields[0], optic, x, y)
+        directions = np.stack([rays.L, rays.M, rays.N])
+        optic.surfaces.surfaces[1].trace(rays)  # the mirror alone
+        return directions, np.asarray(rays.i) > 0
+
+    i = math.radians(incidence_deg)
+    normal = np.array([0.0, math.sin(i), -math.cos(i)])
+    for angle in (angle_deg, 0.0, -angle_deg):
+        directions, through = passing(angle)
+        np.testing.assert_array_equal(through, normal @ directions < 0.0)
+    assert not passing(angle_deg)[1].any() and passing(0.0)[1].all()
+
+
+@pytest.mark.parametrize(("incidence_deg", "angle_deg"), [(45.0, 0.0), (85.0, 0.0), (85.0, 5.0)])
+@pytest.mark.parametrize("z", [50.0, 200.0])
+def test_a_blocked_ray_is_not_drawn_beyond_the_mirror(incidence_deg, angle_deg, z):
+    mirror = fold_mirrors.make_mirror(
+        z, shape="round", diameter_mm=1.0, incidence_deg=incidence_deg
+    )
+    state = bench(beam=BeamField(diameter_mm=20.0, angle_deg=angle_deg))
+    state.elements = sorted([*state.elements, mirror], key=lambda element: element.z)
+    reach = 0.5 * math.sin(math.radians(incidence_deg))  # of a 1 mm face along the path
+    surface = state.surface_range(state.elements.index(mirror))[0]
+    paths = analysis.trace_fast(state).paths[0]
+    ended_there = np.isnan(paths.z[surface + 1]) & np.isfinite(paths.z[surface])
+    assert ended_there.any()
+    drawn = paths.z[surface][ended_there]
+    assert np.all(np.abs(drawn - z) <= reach + 1e-9)
+
+
+def test_a_group_dragged_up_to_another_mirror_stays_one_run():
+    model = mirror_model()
+    state = model.state
+    state.image_z = 1000.0
+    for z in (200.0, 250.0, 400.0):
+        model.insert_elements([model.make_mirror(z)])
+    first = [index for index, element in enumerate(state.elements) if element.z == 200.0][0]
+    model.make_assembly(first, first + 1, "periscope")
+    for wanted in (395.0, 360.0, 420.0, 150.0, 460.0, 395.0):
+        here = [n for n, element in enumerate(state.elements) if element.assembly_id][0]
+        model.move_element(here, wanted)
+        members = [n for n, element in enumerate(state.elements) if element.assembly_id]
+        assert members[1] - members[0] == 1
+        assert state.elements[members[0]].locked_to_next
+        assert [e.z for e in state.elements] == sorted(e.z for e in state.elements)
+        project_from_dict(json.loads(json.dumps(project_to_dict(state))))
+
+
+def test_settings_that_are_not_numbers_or_names():
+    assert fold_mirrors.make_mirror(0.0, turn_deg=-1e-20).turn_deg == 0.0
+    assert fold_mirrors.make_mirror(0.0, label=None).label == ""
+    for value in (None, [1.0], "wide"):
+        with pytest.raises(ValueError, match="must be a number"):
+            fold_mirrors.make_mirror(0.0, diameter_mm=value)
+    with pytest.raises(IndexError):
+        fold_mirrors.set_mirror(bench(big_mirror()), -1, turn_deg=0.0)
+
+
+def test_a_user_part_keeps_its_mirror(tmp_path):
+    part = part_from_elements("folded", bench(big_mirror(turn_deg=180.0)).elements)
+    loaded = load_part(save_part(part, tmp_path))
+    assert loaded.elements == part.elements
+    assert json.loads(loaded.file_path.read_text())["format_version"] == 3

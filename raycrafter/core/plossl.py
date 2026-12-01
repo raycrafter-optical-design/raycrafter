@@ -208,6 +208,7 @@ def replace_plossl_pair(state: OpticalState, element_index: int, new_lens: Place
     members = assemblies.assembly_indices(state, element_index)
     if not all(isinstance(state.elements[index], PlacedLens) for index in members):
         raise ValueError(
-            "This pair holds an aperture: delete it, replace the pair, then put it back"
+            "This pair holds an aperture or a fold mirror: delete it, replace the pair, then put "
+            "it back"
         )
     replacement.replace_lenses(state, members[0], members[-1], [left, right])

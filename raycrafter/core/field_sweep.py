@@ -51,7 +51,7 @@ from raycrafter.core.ray_launch import (
     pupil_points,
     trace_rays,
 )
-from raycrafter.core.state import AnyField, BeamField, OpticalState
+from raycrafter.core.state import AnyField, BeamField, OpticalState, PlacedMirror
 
 # The largest angle swept when none is asked for and every field is on the axis (degrees).
 DEFAULT_MAX_ANGLE_DEG = 10.0
@@ -446,7 +446,9 @@ def _trace_to_element(
     state: OpticalState, element_index: int, lights: list[AnyField]
 ) -> tuple[list[PlaneFootprint], list[int]]:
     """Every light's footprint on one element, from a single trace, and the numbers of the
-    lights that could not fill the stop."""
+    lights that could not fill the stop. Not for a fold mirror, whose face is tilted."""
+    if isinstance(state.elements[element_index], PlacedMirror):
+        raise ValueError("A fold mirror cannot be the back aperture")
     optic = build_optic(state)
     # Half the points and their reflections through the centre, so that an even beam's
     # centroid is exactly its centre.

@@ -55,6 +55,8 @@ Tests: unit `test_physics` (ACT508-200-A BFL etc.; must always pass) `test_fast_
 - Optiland keeps a ray it failed to place on an even asphere: every `even_asphere` surface is
   given `c.optic_builder`'s checked geometry (`optiland_fix.md`). A conic without aspheric
   terms stays a standard surface (exact, faster).
+- A fold mirror is a tilted `_MirrorFace` surface in air: `aperture.r_max` may not exist, and
+  a surface's rays are not all near its vertex z. Rays that would meet its back get NaN.
 - Load glasses through `c.optic_builder.glass`, never `Material(name)`: by name alone Optiland
   gives SF5, SF10 and SF11 the wrong data (`optiland_fix.md`).
 - With the scan mirror on, the flds are its scan (every angle x every wavelength, ordered by

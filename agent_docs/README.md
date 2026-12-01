@@ -94,7 +94,7 @@ Assumptions to check:
 
 - Lengths mm; z along the optical axis from the start of the axis; light travels to +z; y up.
 - Angles degrees; vergence dioptres (1/m, + converging); wavelengths nm (OL wants um).
-- Elements (lenses and apertures together, `OS.elements`) numbered from 0 left to right; flds
+- Elements (lenses, apertures and fold mirrors together, `OS.elements`) numbered from 0 left to right; flds
   from 0 in creation order; gaps by the index of the element in front (SP gap:
   `c.gaps.SOURCE_GAP_INDEX`).
 - All editing rules are functions of an OS in a `c.<topic>` module; OM methods are one-line

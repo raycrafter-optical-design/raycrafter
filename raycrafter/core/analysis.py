@@ -36,6 +36,7 @@ from raycrafter.core.beam_profile import (
     ray_weights,
     weighted_mean,
 )
+from raycrafter.core.fold_mirrors import rim_points
 from raycrafter.core.optic_builder import (
     build_optic,
     build_optic_for_beam,
@@ -354,7 +355,7 @@ def _ray_paths(state: OpticalState, optic: Optic, which: slice) -> RayPaths:
     the rays where they were launched, at the start of the axis; row 1 is the first lens
     surface. A ray blocked by a lens rim is drawn up to the plane of that surface's rim,
     where it would hit the lens mount, and no further. One that misses a fold mirror is drawn up
-    to the plane of the mirror's face.
+    to the plane of the mirror's face, but not outside the stretch of path the face takes up.
     """
     # Optiland keeps the per-surface ray positions of the most recent trace on its surfaces.
     z_local = np.array(optic.surfaces.z[:, which], dtype=float)
@@ -369,7 +370,7 @@ def _ray_paths(state: OpticalState, optic: Optic, which: slice) -> RayPaths:
     # beyond the rim (and gives NaN if the sphere does not reach that far). Instead, end it
     # on the plane of the rim: continue its straight line from the previous surface to there.
     mirror_surfaces = {
-        state.surface_range(index)[0]
+        state.surface_range(index)[0]: rim_points(element)[:, 2] - element.z
         for index, element in enumerate(state.elements)
         if isinstance(element, PlacedMirror)
     }
@@ -379,13 +380,21 @@ def _ray_paths(state: OpticalState, optic: Optic, which: slice) -> RayPaths:
             continue
         surface_index = int(blocked_at[0])
         surface = optic.surfaces[surface_index]
-        # Blocked by a rim (not, say, total internal reflection); a mirror's face is flat, so the
-        # ray already ends on it.
-        if surface.aperture is not None and surface_index not in mirror_surfaces:
-            rim_z = float(surface.geometry.cs.z + surface.geometry.sag(0.0, surface.aperture.r_max))
+        if surface.aperture is not None:  # blocked by a rim (not, say, total internal reflection)
             previous = surface_index - 1
-            z_local[surface_index, ray_index] = rim_z
-            distance_z = rim_z - z_local[previous, ray_index]
+            vertex_z = float(surface.geometry.cs.z)
+            if surface_index in mirror_surfaces:
+                # On the face's plane, which far from the axis is far from the mirror: so no
+                # further than the face reaches. NaN if the ray would meet its back.
+                rim = mirror_surfaces[surface_index]
+                face_z = z_local[surface_index, ray_index] - vertex_z
+                end_z = vertex_z + float(
+                    np.clip(face_z if np.isfinite(face_z) else 0.0, rim.min(), rim.max())
+                )
+            else:
+                end_z = vertex_z + float(surface.geometry.sag(0.0, surface.aperture.r_max))
+            z_local[surface_index, ray_index] = end_z
+            distance_z = end_z - z_local[previous, ray_index]
             for position, slope in ((x_local, slope_x), (y_local, slope_y)):
                 position[surface_index, ray_index] = (
                     position[previous, ray_index] + slope[previous, ray_index] * distance_z
