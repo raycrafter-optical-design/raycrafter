@@ -90,6 +90,17 @@ def set_mirror(state: OpticalState, element_index: int, **settings: Any) -> None
     _apply(element, settings)
 
 
+def mirror_settings(mirror: PlacedMirror) -> dict[str, Any]:
+    """The mirror's shape, angles and sizes (not its name) as keyword arguments for
+    ``make_mirror``, e.g. to make another like it."""
+    return {
+        "shape": mirror.shape,
+        "incidence_deg": mirror.incidence_deg,
+        "turn_deg": mirror.turn_deg,
+        **{name: getattr(mirror, name) for name in SIZE_NAMES},
+    }
+
+
 def _apply(mirror: PlacedMirror, settings: dict[str, Any]) -> None:
     """Change the mirror's settings and check them."""
     for name, value in settings.items():

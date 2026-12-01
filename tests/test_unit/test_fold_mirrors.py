@@ -284,3 +284,15 @@ def test_zmx_export_is_refused_for_now(tmp_path):
     with pytest.raises(ValueError, match="fold mirrors"):
         save_zmx(bench(big_mirror()), str(tmp_path / "folded.zmx"))
     assert not (tmp_path / "folded.zmx").exists()
+
+
+def test_mirror_settings_make_another_like_it_without_its_name():
+    original = fold_mirrors.make_mirror(
+        10.0, shape="rectangle", width_mm=20.0, length_mm=40.0, turn_deg=270.0,
+        incidence_deg=30.0, label="M1",
+    )  # fmt: skip
+    settings = fold_mirrors.mirror_settings(original)
+    assert "label" not in settings
+    copy = fold_mirrors.make_mirror(99.0, **settings)
+    assert copy.label == "" and copy.z == 99.0
+    assert fold_mirrors.mirror_settings(copy) == settings

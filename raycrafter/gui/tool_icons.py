@@ -2,8 +2,8 @@
 
 Each tool icon is a fine ink drawing in a round medallion, as in an old instrument maker's
 catalogue, with one colour washed into it so the tools are easy to tell apart at a glance:
-an arrow (Move), a paraxial lens, a biconvex lens, a user part, an iris (aperture), a detector
-chip, parallel rays (fields) and a focus target (Autofocus).
+an arrow (Move), a paraxial lens, a biconvex lens, a user part, an iris (aperture), a fold
+mirror, a detector chip, parallel rays (fields) and a focus target (Autofocus).
 The chosen tool's medallion is filled blue-grey. The context bar's buttons are medallions too:
 the sign of a focal length, show or hide positive and negative lenses, and the focus lock (an
 italic f beside a padlock).
@@ -34,6 +34,7 @@ PARAXIAL_COLOUR = palette.ASSEMBLY  # plum
 LENS_COLOUR = palette.LENS  # slate blue
 USER_PART_COLOUR = palette.SAGITTAL  # orange
 APERTURE_COLOUR = palette.APERTURE_OPEN_HOVER  # grey-brown: apertures are drawn in dark ink
+FOLD_MIRROR_COLOUR = palette.FOLD_MIRROR  # cool steel, as a fold mirror is drawn
 DETECTOR_COLOUR = palette.DETECTOR  # dark teal, as the detector is drawn
 FIELD_COLOUR = palette.CHIEF_RAY  # rose
 AUTOFOCUS_COLOUR = palette.IMAGE  # green, the colour of the image plane
@@ -225,6 +226,26 @@ def aperture_icon() -> QIcon:
             along = outward.x() * side.x() + outward.y() * side.y()
             reach = math.sqrt(along**2 + outer_radius**2 - opening_radius**2) - along
             painter.drawLine(corner, corner + side * reach)
+
+    return _tool_icon(draw)
+
+
+def fold_mirror_icon() -> QIcon:
+    """A flat mirror at 45 degrees, with its back hatched, turning a ray upwards."""
+
+    def draw(painter: QPainter) -> None:
+        painter.setPen(_pen(FOLD_MIRROR_COLOUR, 3.2))
+        _line(painter, (14, 36), (34, 16))
+        # The hatching on the back of the mirror.
+        painter.setPen(_pen(FOLD_MIRROR_COLOUR, 1.1))
+        for step in (-6, 0, 6):
+            _line(painter, (24 + step + 1.5, 26 - step + 1.5), (24 + step + 5, 26 - step + 5))
+        # The ray comes from the left and leaves upwards.
+        painter.setPen(_pen(palette.RAY, 1.9))
+        painter.setBrush(QColor(palette.RAY))
+        _line(painter, (6, 26), (23, 26))
+        _line(painter, (24, 26), (24, 12))
+        painter.drawPolygon(_points((24, 8.5), (21.2, 14.5), (26.8, 14.5)))
 
     return _tool_icon(draw)
 

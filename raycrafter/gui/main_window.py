@@ -571,7 +571,7 @@ class MainWindow(QMainWindow):
         self.request_update()
 
     def delete_element(self, element_index: int) -> None:
-        """Remove one lens."""
+        """Remove one element (a lens, an aperture or a fold mirror)."""
         self.model.delete_element(element_index)
         self.side_view.rebuild_element_graphics()
         self.request_update()
@@ -965,6 +965,7 @@ class MainWindow(QMainWindow):
             fast_trace.stop_values[state.selected_field_index] if fast_trace.stop_values else None
         )
         self.tools.show_selected_aperture(fast_trace.aperture_open_diameters_mm)
+        self.tools.show_selected_mirror()
         self.refresh_bench_viewer()
         self.spot_panel.show_result(fast_trace, field_colours(state))
         self.through_focus_panel.show_result(through_focus)

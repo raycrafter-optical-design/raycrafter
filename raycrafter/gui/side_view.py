@@ -57,12 +57,14 @@ from raycrafter.core.plot_geometry import (
     axis_ranges,
     back_aperture_tag_text,
     lens_label_text,
+    mirror_text,
     ray_polylines,
     source_caption,
 )
 from raycrafter.core.state import AXIS_START_Z, AnyElement, PlacedAperture, PlacedLens, PlacedMirror
 from raycrafter.gui.axis_glyph import AxisGlyph
 from raycrafter.gui.detector_graphics import SideDetector
+from raycrafter.gui.fold_tags import FoldTags
 from raycrafter.gui.gap_dimensions import EDITABLE, FIXED, LOCKED, GapDimensions, GapEditor
 from raycrafter.gui.lens_shapes import (
     ApertureShape,
@@ -70,6 +72,7 @@ from raycrafter.gui.lens_shapes import (
     Placement,
     drawn_half_height_mm,
     ghost_colour,
+    mirror_is_at,
     paraxial_grab_margin_mm,
     shape_for,
 )
@@ -214,6 +217,7 @@ class SideView(pg.PlotWidget):
         self.detector = SideDetector(self)
         self.mirror = MirrorGraphics(self.getPlotItem())
         self.role_markers: RoleMarkers | None = None  # made once the name tag exists
+        self.fold_tags = FoldTags(self)
         self.guide: PlaneGuide | None = None  # likewise
 
         self.image_line = pg.InfiniteLine(
@@ -424,6 +428,7 @@ class SideView(pg.PlotWidget):
         self.update_gap_dimensions()
         if self.role_markers is not None:
             self.role_markers.update()  # placed in screen pixels too
+        self.fold_tags.update()
 
     def why_gap_is_fixed(self, gap: AirGap) -> str | None:
         """Why this gap cannot be typed, in words for the user; None if it can."""
@@ -501,19 +506,27 @@ class SideView(pg.PlotWidget):
         """Index of the (frontmost) element whose outline contains the point, or None.
 
         A paraxial lens or an aperture has no thickness, so it counts as under the pointer a
-        few pixels either side. An aperture is picked in preference to a lens it touches.
+        few pixels either side. A fold mirror does, in a band round its z and near its tilted
+        face (``mirror_is_at``), but not over the rest of the face, so a lens behind it can
+        still be reached. An aperture or mirror is picked in preference to a lens it touches.
         """
-        grab_margin_mm = paraxial_grab_margin_mm(self.getPlotItem())
-        found_index = found_aperture = None
+        plot_item = self.getPlotItem()
+        grab_margin_mm = paraxial_grab_margin_mm(plot_item)
+        mm_per_pixel = tuple(plot_item.vb.viewPixelSize())
+        found_index = found_thin_insert = None
         for index, element in enumerate(self.model.state.elements):
-            margin_mm = grab_margin_mm if element.thickness == 0.0 else 0.0
-            if element.z - margin_mm <= view_point.x() <= element.back_z + margin_mm and abs(
-                view_point.y()
-            ) <= self.drawn_half_height_mm(index):
+            if isinstance(element, PlacedMirror):
+                found = mirror_is_at(element, view_point, mm_per_pixel)
+            else:
+                margin_mm = grab_margin_mm if element.thickness == 0.0 else 0.0
+                found = element.z - margin_mm <= view_point.x() <= element.back_z + margin_mm and (
+                    abs(view_point.y()) <= self.drawn_half_height_mm(index)
+                )
+            if found:
                 found_index = index
-                if isinstance(element, PlacedAperture):
-                    found_aperture = index
-        return found_index if found_aperture is None else found_aperture
+                if isinstance(element, (PlacedAperture, PlacedMirror)):
+                    found_thin_insert = index
+        return found_index if found_thin_insert is None else found_thin_insert
 
     def open_diameter_mm(self, index: int) -> float:
         """The diameter the aperture at ``index`` has while open, from the last trace."""
@@ -524,9 +537,10 @@ class SideView(pg.PlotWidget):
         return drawn_half_height_mm(self.model.state.elements[index], self.open_diameter_mm(index))
 
     def element_colour(self, index: int) -> str:
-        """Blue for a lens (purple in an assembly), grey for an aperture (paler while open);
-        darker when it, or an element joined to it by locked gaps, is under the pointer
-        or highlighted in the bench viewer. Selection is shown by a glow instead."""
+        """Blue for a lens (purple in an assembly, as is a mirror in one), grey for an aperture
+        (paler while open), steel for a fold mirror; darker when it, or an element joined to it
+        by locked gaps, is under the pointer or highlighted in the bench viewer. Selection is
+        shown by a glow instead."""
         element = self.model.state.elements[index]
         # Elements joined by locked gaps move as one, so they are highlighted as one.
         darkened = []
@@ -538,8 +552,8 @@ class SideView(pg.PlotWidget):
         elif isinstance(element, PlacedAperture):
             normal = palette.APERTURE_OPEN if element.is_open else palette.APERTURE
             hover = palette.APERTURE_OPEN_HOVER if element.is_open else palette.APERTURE_HOVER
-        elif isinstance(element, PlacedMirror):
-            normal = hover = palette.MIRROR
+        elif isinstance(element, PlacedMirror) and element.assembly_id is None:
+            normal, hover = palette.FOLD_MIRROR, palette.FOLD_MIRROR_HOVER
         elif element.assembly_id is not None:
             normal, hover = palette.ASSEMBLY, palette.ASSEMBLY_HOVER
         else:
@@ -578,6 +592,7 @@ class SideView(pg.PlotWidget):
         self._place_hover_tag()
         if self.role_markers is not None and self.guide is not None:
             self.role_markers.update()
+            self.fold_tags.update()
             self.guide.update()
 
     def _place_hover_tag(self) -> None:
@@ -619,7 +634,7 @@ class SideView(pg.PlotWidget):
             return
 
         element = self.model.state.elements[self.hovered_index]
-        name = element.name
+        name = mirror_text(element) if isinstance(element, PlacedMirror) else element.name
         if isinstance(element, PlacedLens) and option_key_held():
             # Option (Alt) swaps the part number for the supplier, diameter and focal length.
             focal_length_mm = self.model.lens_focal_length_mm(self.hovered_index)

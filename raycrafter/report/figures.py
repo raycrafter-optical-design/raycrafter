@@ -47,7 +47,6 @@ from raycrafter.core.focus_curves import (
     compute_field_curvature,
     compute_through_focus,
 )
-from raycrafter.core.fold_mirrors import rim_points
 from raycrafter.core.overlays import Annotations, compute_annotations
 from raycrafter.core.plot_geometry import (
     MAPPING_NAMES,
@@ -69,6 +68,8 @@ from raycrafter.core.plot_geometry import (
     largest_magnitude,
     length_line_heights_mm,
     lens_surface_arcs,
+    mirror_outline_mm,
+    mirror_tag_text,
     overlay_plane_labels,
     power_angles_deg,
     power_axis_label,
@@ -221,6 +222,25 @@ def draw_aperture(axes, aperture: PlacedAperture, open_diameter_mm: float) -> No
         )
 
 
+def draw_fold_mirror(axes, mirror: PlacedMirror, y_range: tuple[float, float]) -> None:
+    """A fold mirror: its tilted face at true angle and size, with a tag saying that the path
+    is drawn straight past it (as the window's side view does)."""
+    colour = palette.ASSEMBLY if mirror.assembly_id is not None else palette.FOLD_MIRROR
+    outline_z, outline_y = mirror_outline_mm(mirror)
+    axes.plot(outline_z, outline_y, color=colour, linewidth=2.4, zorder=4, solid_capstyle="butt")
+    axes.text(
+        mirror.z,
+        min(float(outline_y.max()) + 1.0, y_range[1] * 0.95),
+        mirror_tag_text(mirror),
+        color="white",
+        fontsize=9.0,
+        ha="center",
+        va="bottom",
+        zorder=6,
+        bbox={"boxstyle": "round,pad=0.25", "facecolor": colour, "edgecolor": "none"},
+    )
+
+
 def draw_ray_diagram(
     state: OpticalState,
     fast_trace: FastTrace,
@@ -262,8 +282,7 @@ def draw_ray_diagram(
             draw_aperture(axes, lens, fast_trace.aperture_open_diameters_mm[element_index])
             continue
         if isinstance(lens, PlacedMirror):
-            rim = rim_points(lens)
-            axes.plot(rim[:, 2], rim[:, 1], color=palette.MIRROR, linewidth=1.6, zorder=4)
+            draw_fold_mirror(axes, lens, y_range)
             continue
         colour = palette.ASSEMBLY if lens.assembly_id is not None else palette.LENS
         if lens.is_paraxial:

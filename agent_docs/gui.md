@@ -6,7 +6,7 @@ Tests: unit `test_scaled_slider` `test_compile_notice` `test_view_3d` `test_gui_
 `test_recent_files`; all of
 `tests/test_integration/gui/` (fixtures in its `conftest.py`, shared helpers `helpers.py`, one
 file per area: placing, gaps, assemblies, fields, lens_browser, side_view, files, undo,
-report_3d, window, apertures, detector, drop_downs, stop, key_planes, sweeps, focal_rays, named_designs, teaching, lessons, focus_notice, availability). A new GUI test goes in its area's file.
+report_3d, window, apertures, fold_mirrors, detector, drop_downs, stop, key_planes, sweeps, focal_rays, named_designs, teaching, lessons, focus_notice, availability). A new GUI test goes in its area's file.
 
 ## Layout of the window (MW)
 - Left: `ToolPalette` (`g.tool_palette`; `Tool` enum). Top: `ContextBar` (`g.context_bar`;
@@ -30,8 +30,19 @@ report_3d, window, apertures, detector, drop_downs, stop, key_planes, sweeps, fo
   `changed`. HOT. Option (Alt) held over a lens swaps its name tag for the supplier, diameter
   and focal length (`option_key_held`, `plot_geometry.lens_label_text`); `MW.keyPressEvent`
   redraws the tag on Option press and release.
-- `lens_shapes`: shapes of lenses and apertures (`shape_for`), drag handle and the
-  selected element's glow (`ElementGraphics`); `Placement` ghost.
+- `lens_shapes`: shapes of lenses, apertures and fold mirrors (`shape_for`), drag handle and the
+  selected element's glow (`ElementGraphics`); `Placement` ghost. A mirror (#154) is drawn
+  straight: its tilted face at true angle and size, the path carrying on past it. Its drag
+  region and picking are a band round z and the neighbourhood of the drawn face
+  (`MirrorDragRegion`, `mirror_is_at`), not the plot's height, so a lens behind the face can
+  still be grabbed.
+- `mirror_settings`: the context bar's page for a fold mirror (`MirrorSettings`: shape, the
+  sizes of that shape, angle of incidence, direction the light turns, free angle); limits are
+  `c.fold_mirrors`' (never repeat them). Shown for the Mirror tool and for a selected mirror;
+  `ToolActions.on_mirror_changed` applies it (a refusal goes to the status bar), and a run of
+  edits of one box is one undo step. `fold_tags`: `FoldTags`, the "fold, turns up" tag by each
+  mirror saying that the side view is drawn straight; folding it is #156. The element menu has
+  "Name…" for a mirror and leaves out Flip, stop and back aperture, which a mirror refuses.
 - `tag_labels`: the SV's rounded tags: element name tag, and plane captions (source, object,
   image) that stop at the plot edge (`PlaneLabel`).
 - `mirror_graphics`: the scan mirror's cross-section on SV (`MirrorGraphics`; geometry from
@@ -146,6 +157,10 @@ report_3d, window, apertures, detector, drop_downs, stop, key_planes, sweeps, fo
 ## Rules and pitfalls
 - Add tools return to Move after placing (`ToolActions.on_placement_finished`); only the
   paraxial lens tool stays active.
+- A new element kind (checklist step 6 in README): `Tool` + `TOOL_DETAILS` + icon, a context
+  bar page (`ContextBar.page_of_tool`), `shape_for`, `ghost_colour`, `element_colour`,
+  `element_index_at`, the element menu, `BenchViewer`, `axis_ranges`, the report's figure. Grep
+  `isinstance(..., PlacedAperture)` and `PlacedLens` in `g.*`.
 - MW holds no optical state beyond what it draws; all edits go through OM.
 - Measure anything added to the fast path (SV timings). Must stay smooth on Rob's slow Windows PC.
   The SV "draw" time leaves out Qt's painting: time `side_view.grab()` for that.
