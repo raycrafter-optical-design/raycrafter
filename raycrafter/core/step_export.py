@@ -8,7 +8,13 @@ element is a part named by its part number; a cemented or air-spaced lens is a s
 its glass elements.
 
 Coordinates are the bench's, in mm: z along the optical axis, y up in the side view. Each
-lens has its own origin at its front vertex, placed at the lens's z.
+lens has its own origin at its front vertex, placed at the lens's z. With fold mirrors (#155)
+the file is in space, not along the straight path the design is kept as: each lens stands where
+``raycrafter.core.fold_path`` puts its leg of the path, with its axis along the leg. The leg's
+own axes may be left-handed, a reflection, which a placed solid cannot be; a lens is symmetric
+about its axis, so it is placed by the rotation with the same axis. Each fold mirror is a named
+solid plate (``MIRROR_THICKNESS_MM`` thick, behind its face) built where it stands, and the rays
+bend at the mirrors.
 
 On request each field's rays are written too, in the field's colour, one part per field: the
 central ray and rings of rays about it across the beam, traced in 3D. Each ray is a thin
@@ -16,7 +22,7 @@ solid rod (RAY_DIAMETER_MM across), as many viewers do not draw bare lines. A ra
 it is blocked.
 
 Not modelled: edge flats and chamfers, which the catalogue does not give, so the surfaces run
-to the full diameter. Paraxial lenses (no thickness) and apertures are left out, and
+to the full diameter. Paraxial lenses (no thickness), apertures and the detector are left out, and
 ``StepExport.left_out`` says so.
 
 The CAD kernel (OpenCascade) is an optional extra, ``pip install "raycrafter[cad]"``. It is
@@ -33,13 +39,23 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from types import ModuleType
 
+import numpy as np
+
 from raycrafter import palette
+from raycrafter.core import fold_path
 from raycrafter.core.analysis import trace_ray_bundles
 from raycrafter.core.field_colours import field_colours
+from raycrafter.core.fold_mirrors import face_axes
 from raycrafter.core.plot_geometry import field_name
 from raycrafter.core.prescription import glass_elements
-from raycrafter.core.scene import ray_lines
-from raycrafter.core.state import OpticalState, PlacedAperture, PlacedLens
+from raycrafter.core.scene import MIRROR_THICKNESS_MM, ray_lines, rays_in_space
+from raycrafter.core.state import (
+    MirrorShape,
+    OpticalState,
+    PlacedAperture,
+    PlacedLens,
+    PlacedMirror,
+)
 
 STEP_SUFFIXES = (".step", ".stp")
 ASSEMBLY_NAME = "RayCrafter design"
@@ -69,12 +85,15 @@ class StepExport:
         Anything on the bench that is not in the file, one sentence each.
     ray_count : int
         The number of rays in it.
+    mirror_count : int
+        The number of fold mirror plates in it.
     """
 
     file_path: Path
     solid_count: int
     left_out: list[str] = field(default_factory=list)
     ray_count: int = 0
+    mirror_count: int = 0
 
 
 def rays_per_field(ray_rings: int) -> int:
@@ -124,33 +143,84 @@ def export_step(state: OpticalState, file_path: str | Path, ray_rings: int = 0) 
     if not target.suffix:
         target = target.with_suffix(STEP_SUFFIXES[0])
 
+    legs_list = fold_path.legs(state)
+    mirrors_before = 0  # the order of the elements, not their z, says which leg each is on
+    leg_of = {}
+    for element in state.elements:
+        leg_of[id(element)] = mirrors_before
+        mirrors_before += isinstance(element, PlacedMirror)
+
     parts = []
     solid_count = 0
     for name, lens in zip(_unique_names(solid_lenses), solid_lenses):
         solids = _lens_solids(kernel, name, lens)
         colour = palette.LENS if lens.assembly_id is None else palette.ASSEMBLY
-        parts.append(kernel.Part(name, colour, solids, lens.z, opacity=GLASS_OPACITY))
+        origin, rotation = _lens_placement(legs_list, leg_of[id(lens)], lens.z)
+        parts.append(kernel.Part(name, colour, solids, origin, rotation, opacity=GLASS_OPACITY))
         solid_count += len(solids)
+
+    mirrors = [element for element in state.elements if isinstance(element, PlacedMirror)]
+    for name, mirror in zip(_unique_names(mirrors), mirrors):
+        shape = _mirror_plate(kernel, legs_list, leg_of[id(mirror)], mirror)
+        parts.append(kernel.Part(name, palette.MIRROR, [(name, shape)]))
 
     ray_count = 0
     if ray_rings:
-        ray_parts, ray_count = _ray_parts(kernel, state, ray_rings)
+        ray_parts, ray_count = _ray_parts(kernel, state, legs_list, ray_rings)
         parts += ray_parts
 
     try:
         kernel.write_assembly(ASSEMBLY_NAME, parts, target)
     except OSError as error:
         raise StepExportError(f"Could not write {target}: {error}") from error
-    return StepExport(target, solid_count, _left_out(state), ray_count)
+    return StepExport(target, solid_count, _left_out(state), ray_count, len(mirrors))
 
 
-def _ray_parts(kernel: ModuleType, state: OpticalState, ray_rings: int) -> tuple[list, int]:
+def _lens_placement(
+    legs_list: list[fold_path.Leg], leg: int, front_vertex_z: float
+) -> tuple[tuple[float, float, float], np.ndarray]:
+    """Where a lens's front vertex is in space and how its axes are turned there.
+
+    The rotation (determinant +1) has the lens's axis along the leg's. The leg's own axes can
+    be left-handed (after an odd number of mirrors): turning the y axis over then makes the
+    frame a proper rotation, and that changes nothing for a lens, which is symmetric about
+    its axis.
+    """
+    vertex = fold_path.to_space(legs_list, 0.0, 0.0, front_vertex_z, leg=leg)
+    frame = legs_list[leg].frame
+    handedness = np.sign(np.linalg.det(frame))
+    return (float(vertex[0]), float(vertex[1]), float(vertex[2])), frame @ np.diag(
+        [1.0, handedness, 1.0]
+    )
+
+
+def _mirror_plate(
+    kernel: ModuleType, legs_list: list[fold_path.Leg], leg: int, mirror: PlacedMirror
+):
+    """A fold mirror as a solid plate in space, on the leg in front of it (see ``plate``)."""
+    centre = np.array(fold_path.to_space(legs_list, 0.0, 0.0, mirror.z, leg=leg))
+    across, along, back = (legs_list[leg].frame @ face_axes(mirror)).T
+    return kernel.plate(
+        centre,
+        across,
+        along,
+        mirror.half_width_mm,
+        mirror.half_length_mm,
+        mirror.shape == MirrorShape.RECTANGLE,
+        back,
+        MIRROR_THICKNESS_MM,
+    )
+
+
+def _ray_parts(
+    kernel: ModuleType, state: OpticalState, legs_list: list[fold_path.Leg], ray_rings: int
+) -> tuple[list, int]:
     """One part of rods for each field that gets any light through, and how many rays."""
     colours = field_colours(state)
     parts = []
     ray_count = 0
     for index, paths in enumerate(trace_ray_bundles(state, ray_rings)):
-        lines = ray_lines(paths)
+        lines = ray_lines(rays_in_space(state, legs_list, paths))
         if not lines:
             continue
         name = f"{field_name(index)} rays"
@@ -170,15 +240,15 @@ def _load_kernel() -> ModuleType:
         raise StepExportError(f"The CAD library could not be loaded: {error}") from error
 
 
-def _unique_names(lenses: list[PlacedLens]) -> list[str]:
-    """Each lens's name, numbered where the bench has several of the same: "LA1509 (2)"."""
-    totals = Counter(lens.name for lens in lenses)
+def _unique_names(elements: list[PlacedLens] | list[PlacedMirror]) -> list[str]:
+    """Each element's name, numbered where the bench has several of the same: "LA1509 (2)"."""
+    totals = Counter(element.name for element in elements)
     seen: Counter = Counter()
     names = []
-    for lens in lenses:
-        seen[lens.name] += 1
-        number = f" ({seen[lens.name]})" if totals[lens.name] > 1 else ""
-        names.append(lens.name + number)
+    for element in elements:
+        seen[element.name] += 1
+        number = f" ({seen[element.name]})" if totals[element.name] > 1 else ""
+        names.append(element.name + number)
     return names
 
 
