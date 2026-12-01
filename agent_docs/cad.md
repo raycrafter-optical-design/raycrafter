@@ -29,8 +29,9 @@ installed, first import ~10 s, later ~0.4 s). Also in the `dev` extra, so tests 
 - Rays: from `trace_ray_bundles`, cut where blocked (`ray_lines` in `c.scene`), written as
   solid cylinders (`rods`, `RAY_DIAMETER_MM`): online viewers drew nothing for bare STEP lines.
 - No mounts or other mechanics: they are designed downstream, in CAD (see the log).
-- Not exported: paraxial lenses, apertures, detector. Not modelled: flats, chamfers; the
-  clear diameter is used even where the ZMX data gives a larger mechanical one.
+- Not exported: paraxial lenses, apertures (a design's stop too), detector. Not modelled:
+  catalogue flats and chamfers; the clear diameter is used even where the ZMX data gives a larger
+  mechanical one. Faces with their own clear diameters end flat at the wider one (#146).
 - Exported solids are checked in tests by reading the file back (volume, z limits, names).
 
 ## Log

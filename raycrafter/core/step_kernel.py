@@ -102,20 +102,22 @@ def _point(z_mm: float, height_mm: float) -> gp_Pnt:
     return gp_Pnt(0.0, float(height_mm), float(z_mm))
 
 
-def _surface_profile(radius: float, vertex_z: float, semi_aperture: float) -> list:
-    """One surface's profile from the axis to the rim, as (start, middle, end) pieces.
+def _surface_profile(
+    radius: float, vertex_z: float, semi_aperture: float, outer_radius: float
+) -> list:
+    """One face's profile from the axis to the edge, as (start, middle, end) pieces.
 
-    The middle point is None for a straight piece. A surface whose sphere is narrower than
-    the lens (a ball lens, say) ends in a flat ring out to the rim, as in the other views
-    (``surface_sag`` clips the height).
+    The middle point is None for a straight piece. A face with a narrower clear aperture than
+    the glass element, or whose sphere is narrower (a ball lens, say), ends in a flat ring out
+    to the edge, as in the other views (``face_sag``).
     """
     sphere_height = min(semi_aperture, abs(radius))
     heights = np.array([0.0, 0.5 * sphere_height, sphere_height])
     points = [(vertex_z + z, height) for z, height in zip(surface_sag(radius, heights), heights)]
     middle = None if math.isinf(radius) else points[1]
     pieces = [(points[0], middle, points[2])]
-    if sphere_height < semi_aperture:
-        pieces.append((points[2], None, (points[2][0], semi_aperture)))
+    if sphere_height < outer_radius:
+        pieces.append((points[2], None, (points[2][0], outer_radius)))
     return pieces
 
 
@@ -124,7 +126,8 @@ def glass_solid(
     front_z: float,
     back_radius: float,
     back_z: float,
-    semi_aperture: float,
+    front_semi_aperture: float,
+    back_semi_aperture: float,
 ) -> TopoDS_Shape:
     """The solid of one glass element: two spherical (or flat) surfaces and a round edge.
 
@@ -134,18 +137,29 @@ def glass_solid(
         Radii of curvature in mm; ``inf`` for a flat surface.
     front_z, back_z : float
         z of the two surfaces' vertices, in mm.
-    semi_aperture : float
-        Radius of the cylindrical edge, in mm.
+    front_semi_aperture, back_semi_aperture : float
+        Clear radius of each face in mm. The cylindrical edge has the wider one; the narrower
+        face is flat from its own rim out to it.
 
     Raises
     ------
     SolidError
-        If the surfaces cross inside the rim, or the kernel cannot close the solid.
+        If the surfaces cross inside the edge, or the kernel cannot close the solid.
     """
-    front = _surface_profile(front_radius, front_z, semi_aperture)
-    back = _surface_profile(back_radius, back_z, semi_aperture)
+    outer_radius = max(front_semi_aperture, back_semi_aperture)
+    front = _surface_profile(front_radius, front_z, front_semi_aperture, outer_radius)
+    back = _surface_profile(back_radius, back_z, back_semi_aperture, outer_radius)
     front_rim, back_rim = front[-1][2], back[-1][2]
-    if back_rim[0] < front_rim[0] - SAME_POINT_MM:
+    # The thickness changes one way only between the faces' rims, so if the faces cross it is
+    # seen at one of them or at the edge.
+    corners = np.array([front_semi_aperture, back_semi_aperture])
+    thickness = (
+        back_z
+        + surface_sag(back_radius, np.minimum(corners, back_semi_aperture))
+        - front_z
+        - surface_sag(front_radius, np.minimum(corners, front_semi_aperture))
+    )
+    if thickness.min() < -SAME_POINT_MM:
         raise SolidError("its two surfaces cross before the edge of the lens.")
 
     # Once round the profile: out along the front, across the edge, in along the back and

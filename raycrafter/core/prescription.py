@@ -111,6 +111,9 @@ def without_trailing_dummies(lens_surfaces: list[LensSurface]) -> list[LensSurfa
 class GlassElement:
     """One piece of glass of a lens, between two of its surfaces.
 
+    Each face reaches its own clear radius; the element reaches the wider of the two, the
+    narrower face being flat from its own rim out to there.
+
     Attributes
     ----------
     front_radius, back_radius : float
@@ -119,6 +122,8 @@ class GlassElement:
         z of the two surfaces' vertices in mm, from the lens's front vertex.
     material : str
         The glass name.
+    front_semi_aperture_mm, back_semi_aperture_mm : float
+        Half the clear diameter of each face, in mm.
     """
 
     front_radius: float
@@ -126,25 +131,67 @@ class GlassElement:
     back_radius: float
     back_z: float
     material: str
+    front_semi_aperture_mm: float
+    back_semi_aperture_mm: float
+
+    @property
+    def outer_radius_mm(self) -> float:
+        """How far from the axis the element reaches (mm)."""
+        return max(self.front_semi_aperture_mm, self.back_semi_aperture_mm)
+
+    def thickness_at_mm(self, heights: np.ndarray) -> np.ndarray:
+        """The glass thickness along z (mm) at these distances from the axis."""
+        front = face_sag(self.front_radius, heights, self.front_semi_aperture_mm)
+        back = face_sag(self.back_radius, heights, self.back_semi_aperture_mm)
+        return self.back_z + back - (self.front_z + front)
 
 
-def glass_elements(lens_surfaces: list[LensSurface]) -> list[GlassElement]:
+def glass_elements(
+    lens_surfaces: list[LensSurface], lens_semi_aperture_mm: float
+) -> list[GlassElement]:
     """The pieces of glass of a lens, front to back; the air gaps between them are left out.
 
-    The cemented face of a doublet belongs to both of its elements.
+    The cemented face of a doublet belongs to both of its elements. A surface with no clear
+    aperture of its own has the lens's, ``lens_semi_aperture_mm``.
     """
     elements = []
     vertex_z = 0.0
     for front, back in zip(lens_surfaces[:-1], lens_surfaces[1:]):
         back_vertex_z = vertex_z + front.thickness_after
         if front.material_after != "air":
+            front_semi_mm, back_semi_mm = (
+                lens_semi_aperture_mm
+                if surface.semi_aperture_mm is None
+                else surface.semi_aperture_mm
+                for surface in (front, back)
+            )
             elements.append(
                 GlassElement(
-                    front.radius, vertex_z, back.radius, back_vertex_z, front.material_after
+                    front.radius,
+                    vertex_z,
+                    back.radius,
+                    back_vertex_z,
+                    front.material_after,
+                    front_semi_mm,
+                    back_semi_mm,
                 )
             )
         vertex_z = back_vertex_z
     return elements
+
+
+def surfaces_in_air(lens_surfaces: list[LensSurface]) -> list[tuple[int, float]]:
+    """The surfaces with air on both sides, such as the stop inside a complete design: each
+    one's number, and the z of its vertex (mm) from the lens's front vertex."""
+    found = []
+    vertex_z = 0.0
+    material_before = "air"
+    for number, surface in enumerate(lens_surfaces):
+        if material_before == "air" and surface.material_after == "air":
+            found.append((number, vertex_z))
+        material_before = surface.material_after
+        vertex_z += surface.thickness_after
+    return found
 
 
 def surface_sag(radius: float, height: np.ndarray) -> np.ndarray:
@@ -155,6 +202,12 @@ def surface_sag(radius: float, height: np.ndarray) -> np.ndarray:
     if np.isinf(radius):
         return np.zeros_like(height, dtype=float)
     return radius - np.sign(radius) * np.sqrt(np.maximum(radius**2 - height**2, 0.0))
+
+
+def face_sag(radius: float, heights: np.ndarray, semi_aperture_mm: float) -> np.ndarray:
+    """The sag (mm) of a lens face at these distances from the axis: that of its surface out
+    to its own clear radius, and flat beyond it."""
+    return surface_sag(radius, np.minimum(heights, semi_aperture_mm))
 
 
 def flipped_prescription(lens_surfaces: list[LensSurface]) -> list[LensSurface]:

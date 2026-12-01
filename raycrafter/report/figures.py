@@ -67,7 +67,7 @@ from raycrafter.core.plot_geometry import (
     grid_polylines,
     largest_magnitude,
     length_line_heights_mm,
-    lens_surface_arcs,
+    lens_outline,
     overlay_plane_labels,
     power_angles_deg,
     power_axis_label,
@@ -255,7 +255,7 @@ def draw_ray_diagram(
             zorder=2.8,  # under the rays, so that where each starts on a face is seen
         )
 
-    # Lenses: a filled glass body between the first and last surface, every surface outlined.
+    # Lenses: filled glass, with every surface outlined (``plot_geometry.lens_outline``).
     for element_index, lens in enumerate(state.elements):
         if isinstance(lens, PlacedAperture):
             draw_aperture(axes, lens, fast_trace.aperture_open_diameters_mm[element_index])
@@ -264,20 +264,11 @@ def draw_ray_diagram(
         if lens.is_paraxial:
             draw_paraxial_lens(axes, lens)
             continue
-        edge_y, surface_arcs_z = lens_surface_arcs(lens, point_count=80)
-        front_z, back_z = surface_arcs_z[0], surface_arcs_z[-1]
-
-        axes.fill_betweenx(edge_y, front_z, back_z, color=colour, alpha=0.27, linewidth=0, zorder=2)
-        for arc_z in surface_arcs_z:
-            axes.plot(arc_z, edge_y, color=colour, linewidth=1.6, zorder=4)
-        for rim in (0, -1):  # bottom and top rims
-            axes.plot(
-                [front_z[rim], back_z[rim]],
-                [edge_y[rim], edge_y[rim]],
-                color=colour,
-                linewidth=1.6,
-                zorder=4,
-            )
+        shapes = lens_outline(lens, point_count=80)
+        for body_z, body_y in shapes.bodies:
+            axes.fill(body_z, body_y, color=colour, alpha=0.27, linewidth=0, zorder=2)
+        for line_z, line_y in shapes.lines:
+            axes.plot(line_z, line_y, color=colour, linewidth=1.6, zorder=4)
 
     stop = stop_index(state)
     if stop is not None:  # a tag above the aperture stop

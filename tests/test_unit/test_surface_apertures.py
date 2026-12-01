@@ -10,8 +10,14 @@ from raycrafter.core.analysis import trace_fast
 from raycrafter.core.back_aperture import clear_radius_mm
 from raycrafter.core.gaps import closest_sag_difference_mm
 from raycrafter.core.optic_builder import build_optic
-from raycrafter.core.prescription import LensSurface, flipped_prescription, surface_sag
+from raycrafter.core.plot_geometry import lens_outline
+from raycrafter.core.prescription import (
+    LensSurface,
+    flipped_prescription,
+    surface_sag,
+)
 from raycrafter.core.project_file import project_from_dict, project_to_dict
+from raycrafter.core.scene import element_meshes, lens_object
 from raycrafter.core.state import PlacedAperture, PlacedLens, state_from_dict, state_to_dict
 from raycrafter.core.stop import stop_radius_mm
 
@@ -114,3 +120,46 @@ def test_zmx_export_gives_each_surface_its_aperture(model, tmp_path):
     # With other apertures than the catalogue's, it is not taken for the catalogue lens.
     model.load_zmx(str(zmx_path))
     assert model.state.elements[0].part_number == "Imported lens 1"
+
+
+# ----------------------------------------------------------------------------- drawing
+
+
+@pytest.fixture
+def design() -> PlacedLens:
+    """Two flat-faced elements of different sizes with a narrow stop in the air between."""
+    surfaces = [
+        LensSurface(np.inf, 2.0, "N-BK7", semi_aperture_mm=10.0),
+        LensSurface(np.inf, 3.0, "air", semi_aperture_mm=6.0),
+        LensSurface(np.inf, 3.0, "air", semi_aperture_mm=2.0),
+        LensSurface(np.inf, 2.0, "N-BK7", semi_aperture_mm=4.0),
+        LensSurface(np.inf, 0.0, "air", semi_aperture_mm=5.0),
+    ]
+    return PlacedLens("design", surfaces, semi_aperture=10.0, z=100.0)
+
+
+def test_a_catalogue_lens_is_drawn_as_one_body():
+    lens = OpticalModel().state.elements[0]
+    outline = lens_outline(lens)
+    assert len(outline.bodies) == 1
+    assert len(outline.lines) == len(lens.surfaces) + 2  # every surface, top and bottom
+
+
+def test_a_design_is_drawn_element_by_element_with_flat_steps_and_stop_blades(design):
+    outline = lens_outline(design)
+    extents = [
+        (body_z.min(), body_z.max(), np.abs(body_y).max()) for body_z, body_y in outline.bodies
+    ]
+    assert extents == [(100.0, 102.0, 10.0), (108.0, 110.0, 5.0)]  # the air is not filled
+    blades = outline.lines[-2:]
+    assert [list(blade_z) for blade_z, _y in blades] == [[105.0, 105.0]] * 2
+    assert [list(blade_y) for _z, blade_y in blades] == [[2.0, 10.0], [-2.0, -10.0]]
+
+
+def test_the_3d_view_gives_each_element_its_own_size(design):
+    first, second = element_meshes(design)
+    assert np.hypot(*first.vertices[:, :2].T).max() == pytest.approx(10.0)
+    assert np.hypot(*second.vertices[:, :2].T).max() == pytest.approx(5.0)
+    drawn = lens_object(design)
+    assert len(drawn.meshes) == 3  # the two elements and the ring about the stop
+    assert np.hypot(*drawn.meshes[2].vertices[:, :2].T).min() == pytest.approx(2.0)

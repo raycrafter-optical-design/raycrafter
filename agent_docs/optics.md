@@ -9,7 +9,7 @@ Tests: unit `test_physics` (ACT508-200-A BFL etc.; must always pass) `test_fast_
 
 ## Map
 - `c.prescription`: `LensSurface`; surfaces of one catalogue lens; `surface_sag`,
-  `glass_elements` (also used by the 3D scene and STEP export), `flipped_prescription`, `lens_thickness`, `prescription_from_zmx_text`,
+  `glass_elements` (also used by the drawings, the 3D scene and STEP export), `surfaces_in_air`, `flipped_prescription`, `lens_thickness`, `prescription_from_zmx_text`,
   `without_trailing_dummies` (a flat surface in air behind the last glass is no part of a lens;
   also applied on loading, `c.project_file`, #147). No OL objects.
 - `c.optic_builder`: OS -> OL `Optic` (`build_optic`), rebuilt on every update; `glass` (cached,
@@ -49,8 +49,9 @@ Tests: unit `test_physics` (ACT508-200-A BFL etc.; must always pass) `test_fast_
 - A surface may have its own clear aperture (`LensSurface.semi_aperture_mm`, #146; None for
   catalogue singlets and doublets). `PlacedLens.semi_aperture` is then the widest, for lists and
   labels. Where one face is meant, use `PlacedLens.surface_semi_apertures_mm` (stop and back
-  aperture: the front one). Not done yet (#146): nothing sets it from a catalogue, and the side
-  view, report, 3D and STEP still draw every face at the lens's size.
+  aperture: the front one). `glass_elements` gives each element its two face sizes, `face_sag`
+  a face's shape out to the element's edge (drawing: report3d.md). Not done yet (#146):
+  nothing sets it from a catalogue.
 - With the scan mirror on, the flds are its scan (every angle x every wavelength, ordered by
   angle then wavelength) and `launch_beam` takes only a fld's angle and vergence: the rays fill
   the mirror's outline. Edit flds only through `c.fields.set_field_value` and the model's

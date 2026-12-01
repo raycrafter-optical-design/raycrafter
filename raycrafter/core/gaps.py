@@ -21,7 +21,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from raycrafter.core.prescription import surface_sag
+from raycrafter.core.prescription import face_sag
 from raycrafter.core.state import AnyElement, OpticalState, PlacedAperture, PlacedLens
 
 MIN_IMAGE_GAP_MM = 1.0  # the image plane stays at least this far behind the last lens
@@ -220,9 +220,7 @@ def closest_sag_difference_mm(left: AnyElement, right: AnyElement) -> float:
         return 0.0  # two apertures: both flat
     heights = np.linspace(0.0, min(element_radii), SURFACE_SAMPLE_COUNT)
     back_sag, front_sag = (
-        np.zeros_like(heights)
-        if face is None
-        else surface_sag(face[0], np.minimum(heights, face[1]))
+        np.zeros_like(heights) if face is None else face_sag(face[0], heights, face[1])
         for face in (back, front)
     )
     return float((front_sag - back_sag).min())
