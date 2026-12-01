@@ -3,8 +3,8 @@
 ## Scope
 `c.project_file` `c.zmx_import` `c.zmx_export`; the Bench file methods are
 `raycrafter.design_files` (scripting.md); File menu is `g.file_actions`.
-Tests: unit `test_project_file` `test_zmx_import` `test_zmx_export` `test_zemax_values`;
-gui `test_files`.
+Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_export`
+`test_zemax_values`; gui `test_files`.
 
 ## Map
 - `c.project_file`: `.raycrafter` JSON (`raycrafter-project`, `FORMAT_VERSION`);
@@ -12,9 +12,20 @@ gui `test_files`.
   `_design_from_dict`, `DESIGN_KEYS`), `element_to_dict`/`element_from_dict`; old versions
   upgraded step by step (`_upgrade_from_version_N` in `_UPGRADES`); `ProjectFileError`. Holds
   `imported_from` (the embedded ZMX + bench as imported).
-- `c.zmx_import`: `load_zmx` -> `ZmxImport` (OS + notes). Sections: "what Optiland does not
-  read" (OL workaround: SQAP, COMM, non-stop DIAM; see `optiland_fix.md`), lenses, catalogue
-  matching, apertures and rays, fields.
+- `c.zmx_import`: `load_zmx` -> `ZmxImport` (OS + notes). Sections: reading the file, "what
+  Optiland does not read" (OL workaround: SQAP, COMM, non-stop DIAM; see `optiland_fix.md`),
+  lenses, catalogue matching, apertures and rays (`_traced_ray_extent` also finds where the
+  rays meet each fold mirror), fields. OL reads the UNFOLDED text
+  (`_read_optic_of_text`, a temporary file), so `_read_surface_extras` and every surface index
+  are the unfolded text's; messages to the user use the file's numbers (`file_numbers`).
+  `ImportedSource` keeps the original bytes.
+- `c.zmx_folds`: the folds as bench elements: `mirror_faces` (z, face axes), `placed_mirrors`
+  (outline from the file, else round and sized to the file's rays, `radius_on_face`),
+  `in_path_order`.
+- `c.zmx_unfold`: `unfold_zmx_text` -> `UnfoldedZmx` (text, `ZmxFold` list, file surface
+  numbers); `needs_unfolding`; owns `ZmxImportError`. Text in, text out, no OL, no Qt. The
+  conventions (tilt -> incidence and turn, also after a fold; thickness and curvature turned
+  back after an odd number of mirrors) are in its module docstring.
 
 - `c.zmx_import._read_optic` doubles a floating stop's size (OL workaround).
 - `c.zmx_export`: `save_zmx`: the OL system (`c.optic_builder.build_optic_for_beam` /
@@ -33,9 +44,20 @@ gui `test_files`.
   UTF-16 with a byte order mark before writing any other text).
 - New OS field -> save and load it here; bump `FORMAT_VERSION` if old readers would misread;
   old files must still load.
-- ZMX import is lossy and reports every simplification as a note; it refuses mirrors, tilts
-  and surfaces other than spheres, conics and even aspheres without an r^2 term. ZMX files
-  carry no detector or back aperture.
+- ZMX import is lossy and reports every simplification as a note; it refuses tilts,
+  decentres, mirrors that are not simple folds (COORDBRK, flat MIRROR, COORDBRK with equal tilt
+  about x or y only) and surfaces other than spheres, conics and even aspheres without an r^2
+  term. ZMX files carry no detector or back aperture.
+- Zemax's local z points AGAINST the light after an odd number of mirrors, and its tilts are
+  in that frame: the second fold's turn is not the first's. Never "fix" a sign in
+  `c.zmx_unfold` without `test_zmx_unfold`'s check against Optiland's own surface positions
+  (`position_in_gcs`), for both axes, both signs and two folds.
+- A mirror's outline comes from its SQAP, ELAP, CLAP/FLAP, then DIAM (Zemax does not block at
+  DIAM; RaCr's mirror does, and a note says if the file's rays reach past it); with none, it is
+  round and sized to the file's rays. Surface numbers shown to the user are the file's.
+- A fold in front of the first lens moves the source plane to the first mirror (a note says
+  so); a fold in front of the stop is refused. Several configurations (MNUM): the saved one is
+  imported, with a note.
 - Project format 12 and user part format 2 added each surface's conic and coefficients
   (`make_surfaces_spherical` upgrades older ones).
 - After Import ZMX the design counts as saved. "Lock focus" is not stored in files.

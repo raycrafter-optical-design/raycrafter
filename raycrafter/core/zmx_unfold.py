@@ -1,0 +1,777 @@
+"""Unfold the text of a Zemax file with fold mirrors, before Optiland reads it (#152).
+
+Why the text, not the Optiland system. RayCrafter traces a folded design as a straight path
+(``fold_path``): a fold mirror is a tilted flat surface in air, never a reflection. Optiland
+would read a Zemax fold as two coordinate breaks and a reflecting surface, absorbing the breaks
+into its own surface positions. That gives the wrong surface count (so the comments, square
+apertures and semi-diameters read from the text no longer line up with the surfaces), and its
+paraxial and ideal-lens results after a mirror are wrong (see the plan in #60). So this module
+takes the file's text and returns text Optiland can read as a straight system, plus a list of
+the folds it took out, in order. Optiland then never sees a COORDBRK or a MIRROR, and its
+surfaces are the text's surfaces.
+
+A fold is, in the file, a coordinate break, a mirror and a second coordinate break::
+
+    COORDBRK  tilt a about x (PARM 3) or about y (PARM 4), no decentre, thickness 0
+    MIRROR    a flat standard surface with glass MIRROR, thickness 0
+    COORDBRK  the same tilt a, then the thickness to the next surface
+
+Zero-tilt, zero-decentre, zero-thickness breaks between them are dropped (Zemax files made by
+the "element tilt" tool have them). Any other zero-tilt break has its thickness added to the
+surface before it. Anything else with a coordinate break or a mirror is refused with
+``ZmxImportError``, naming the file's surface number.
+
+What the file means (checked against Optiland's own surface positions, which follow Zemax; see
+``tests/test_unit/test_zmx_unfold.py``):
+
+* A break tilts the local axes by turning the local z axis to ``R z`` (``R`` the right-handed
+  rotation by the tilt about the local x or y axis). The mirror's normal is along that axis.
+* A mirror does not turn Zemax's local axes, but the second break (the same tilt again) turns
+  them by twice the tilt in total, and Zemax's local z then points against the light. So after
+  an odd number of mirrors the thicknesses and curvatures in the file are reversed, and the
+  next tilt acts in axes whose z points back. RayCrafter's path axes after a mirror are the
+  mirror images of those in front (``fold_path``): x and y are Zemax's, z points along the
+  light. A tilt vector ``(vx, vy, vz)`` in Zemax's axes is ``(vx, vy, -vz)`` in the path axes
+  after an odd number of mirrors, and ``(vx, vy, vz)`` after an even number.
+* The mirror's normal in the path axes is that vector, sign chosen so that its z is negative:
+  ``n = sin(i) t - cos(i) z`` with ``t = (cos turn, sin turn)``. That gives the angle of
+  incidence ``i`` and the ``turn`` of ``PlacedMirror``. For a tilt of +a about x: after an even
+  number of mirrors ``i = a``, ``turn = 90``; after an odd number, ``turn = 270``. About y:
+  ``turn = 180`` (even) or ``0`` (odd). A negative tilt turns the other way.
+
+After an odd number of mirrors, thickness and curvature are turned back (CURV of standard and
+even-asphere surfaces, thickness of all; the conic constant stays; even-asphere coefficients
+change sign; a paraxial surface's focal length stays as written). A thickness that would put
+the next surface behind this one (positive after an odd number of mirrors, negative after an
+even number) is refused, except exact zero.
+
+The mirror's outline is read from its aperture (``SQAP``, ``ELAP``, ``CLAP``/``FLAP``, ``DIAM``,
+in that order of preference); see ``_outline``. A mirror with nothing usable gets its size from
+the file's own rays in ``zmx_import``.
+
+This module has no Qt code and does not use Optiland.
+"""
+
+from __future__ import annotations
+
+import math
+import re
+from dataclasses import dataclass, field
+
+from raycrafter.core.fold_mirrors import INCIDENCE_RANGE_DEG
+from raycrafter.core.state import MirrorShape
+
+ZERO_TOLERANCE = 1e-9  # tilts, decentres and thicknesses this small count as zero
+ELLIPSE_RATIO_TOLERANCE = 0.01  # an ELAP this close to a ratio of sqrt(2) is our ellipse
+ANGLE_DIGITS = 9  # decimals kept when an angle is worked out from a tilt
+
+_HAS_FOLD_ELEMENT = re.compile(
+    r"^\s*(TYPE\s+COORDBRK|GLAS\s+MIRROR)\b", re.MULTILINE | re.IGNORECASE
+)
+_SURFACE_LINE = re.compile(r"^SURF\s+(\d+)")
+
+
+class ZmxImportError(ValueError):
+    """The file cannot be read, or describes something RayCrafter cannot represent."""
+
+
+@dataclass
+class ZmxFold:
+    """One fold mirror taken out of a file.
+
+    Attributes
+    ----------
+    file_surface_number : int
+        The file's number of the break that starts the fold.
+    mirror_surface_number : int
+        The file's number of the mirror surface.
+    incidence_deg, turn_deg : float
+        As for ``PlacedMirror``, worked out from the tilt and the folds in front of it.
+    shape : MirrorShape or None
+        The outline read from the file, or None if the file gives no usable size; then
+        ``diameter_mm`` etc. are not set and the caller sizes the mirror from the rays.
+    diameter_mm, width_mm, length_mm : float
+        As for ``PlacedMirror`` (only those that go with ``shape`` are set).
+    label : str
+        The mirror's comment, or "".
+    previous_surface : int
+        The unfolded number of the surface the mirror follows (0 is the object).
+    next_surface : int
+        The unfolded number of the surface the mirror precedes.
+    distance_to_next_mm : float
+        How far along the path the mirror is in front of that surface.
+    drawn_only : bool
+        True if the outline is only the file's drawn semi-diameter (``DIAM``), at which Zemax
+        does not block rays; the caller then checks whether the file's rays reach beyond it.
+    notes : list of str
+        What was simplified about this mirror, for the user.
+    """
+
+    file_surface_number: int
+    mirror_surface_number: int
+    incidence_deg: float
+    turn_deg: float
+    shape: MirrorShape | None
+    diameter_mm: float = 25.4
+    width_mm: float = 25.4
+    length_mm: float = 36.0
+    label: str = ""
+    previous_surface: int = 0
+    next_surface: int = 0
+    distance_to_next_mm: float = 0.0
+    drawn_only: bool = False
+    notes: list[str] = field(default_factory=list)
+
+    @property
+    def description(self) -> str:
+        """For messages, e.g. 'The fold mirror at surface 18 ("flip")'."""
+        label = f' ("{self.label}")' if self.label else ""
+        return f"The fold mirror at surface {self.mirror_surface_number}{label}"
+
+
+@dataclass
+class UnfoldedZmx:
+    """A Zemax file's text with the folds taken out.
+
+    Attributes
+    ----------
+    text : str
+        The straight file: no COORDBRK, no MIRROR, surfaces numbered from 0 again.
+    folds : list of ZmxFold
+        The folds, in order along the path.
+    file_surface_numbers : list of int
+        For each surface of ``text`` (by its number there), the surface's number in the file.
+    """
+
+    text: str
+    folds: list[ZmxFold]
+    file_surface_numbers: list[int]
+
+
+def needs_unfolding(text: str) -> bool:
+    """True if the text has a coordinate break or a mirror surface."""
+    return _HAS_FOLD_ELEMENT.search(text) is not None
+
+
+# ------------------------------------------------------------------ reading the blocks
+
+
+@dataclass
+class _Surface:
+    """One surface of the file: its lines (the SURF line first) and its path thickness."""
+
+    number: int  # in the file
+    lines: list[str]
+    thickness_mm: float = 0.0  # along the path (positive = forward); inf for the object
+    thickness_changed: bool = False
+
+    def words(self, key: str) -> list[str] | None:
+        """The words of the first line that starts with ``key``, or None."""
+        for line in self.lines[1:]:
+            words = line.split()
+            if words and words[0] == key:
+                return words
+        return None
+
+    @property
+    def kind(self) -> str:
+        """The surface type, e.g. STANDARD, COORDBRK, EVENASPH (STANDARD if not given)."""
+        words = self.words("TYPE")
+        return words[1].upper() if words and len(words) > 1 else "STANDARD"
+
+    @property
+    def is_mirror(self) -> bool:
+        words = self.words("GLAS")
+        return words is not None and len(words) > 1 and words[1].upper() == "MIRROR"
+
+    @property
+    def glass(self) -> str | None:
+        """The glass after the surface, or None for air."""
+        words = self.words("GLAS")
+        if words is None or len(words) < 2 or words[1].upper() in ("AIR", "MIRROR"):
+            return None
+        return words[1]
+
+    @property
+    def comment(self) -> str:
+        for line in self.lines[1:]:
+            words = line.split()
+            if words and words[0] == "COMM":
+                return line.strip()[len("COMM") :].strip()
+        return ""
+
+    def number_after(self, key: str, position: int = 1, default: float = 0.0) -> float:
+        """A number from the line that starts with ``key`` (``default`` if there is none)."""
+        words = self.words(key)
+        if words is None or len(words) <= position:
+            return default
+        return _number(words[position], f"{key} {words[position]}")
+
+
+def _number(word: str, description: str = "") -> float:
+    """A number from the file; ZmxImportError if it is not one."""
+    try:
+        return float(word)
+    except ValueError:
+        raise ZmxImportError(
+            f"The file has a value that is not a number: {description or word!r}"
+        ) from None
+
+
+def _split_file(text: str) -> tuple[list[str], list[_Surface], list[str]]:
+    """The header lines, the surfaces and the lines after the last surface."""
+    lines = text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+    starts = [index for index, line in enumerate(lines) if _SURFACE_LINE.match(line)]
+    if not starts:
+        raise ZmxImportError("The file has no surfaces.")
+    # The last surface ends where the first line that is not indented begins.
+    end = len(lines)
+    for index in range(starts[-1] + 1, len(lines)):
+        if lines[index].strip() and not lines[index][0].isspace():
+            end = index
+            break
+    ends = starts[1:] + [end]
+    surfaces = []
+    for start, stop in zip(starts, ends):
+        match = _SURFACE_LINE.match(lines[start])
+        assert match is not None
+        surfaces.append(_Surface(int(match.group(1)), lines[start:stop]))
+    return lines[: starts[0]], surfaces, lines[end:]
+
+
+def _file_thickness(surface: _Surface) -> float:
+    """The thickness written in the file (inf for INFINITY)."""
+    words = surface.words("DISZ")
+    if words is None or len(words) < 2:
+        return 0.0
+    if words[1].upper().lstrip("+-").startswith("INF"):
+        return math.inf
+    return _number(words[1], f"DISZ {words[1]}")
+
+
+def _parm(surface: _Surface, index: int) -> float:
+    """A coordinate break's PARM ``index`` (0 if the file does not give it)."""
+    for line in surface.lines[1:]:
+        words = line.split()
+        if len(words) > 2 and words[0] == "PARM" and words[1] == str(index):
+            return _number(words[2], line.strip())
+    return 0.0
+
+
+def _decentre_and_tilt(surface: _Surface) -> tuple[float, float, float, float, float]:
+    """A break's decentre x, y and tilt about x, y, z (degrees), as written."""
+    return tuple(_parm(surface, index) for index in range(1, 6))  # type: ignore[return-value]
+
+
+def _describe_break(surface: _Surface) -> str:
+    """What a coordinate break does, in words, e.g. "tilted 7 degrees about x"."""
+    decentre_x, decentre_y, tilt_x, tilt_y, tilt_z = _decentre_and_tilt(surface)
+    parts = [
+        f"tilted {value:g} degrees about {axis}"
+        for value, axis in ((tilt_x, "x"), (tilt_y, "y"), (tilt_z, "z"))
+        if abs(value) > ZERO_TOLERANCE
+    ]
+    if abs(decentre_x) > ZERO_TOLERANCE or abs(decentre_y) > ZERO_TOLERANCE:
+        parts.append(f"decentred {decentre_x:g}, {decentre_y:g} mm")
+    return " and ".join(parts)
+
+
+def _is_null_break(surface: _Surface) -> bool:
+    """True for a coordinate break that moves and tilts nothing."""
+    return surface.kind == "COORDBRK" and all(
+        abs(value) <= ZERO_TOLERANCE for value in _decentre_and_tilt(surface)
+    )
+
+
+def _has_surface_tilt(surface: _Surface) -> bool:
+    """True if the surface carries its own tilt or decentre (SCBD)."""
+    words = surface.words("SCBD")
+    return words is not None and any(abs(_number(word)) > ZERO_TOLERANCE for word in words[-5:])
+
+
+# ------------------------------------------------------------------------- the unfolding
+
+
+def unfold_zmx_text(text: str) -> UnfoldedZmx:
+    """Take every fold out of a Zemax file's text.
+
+    Parameters
+    ----------
+    text : str
+        The whole file, decoded.
+
+    Returns
+    -------
+    UnfoldedZmx
+        The straight text, the folds and the file's surface numbers.
+
+    Raises
+    ------
+    ZmxImportError
+        For a coordinate break or mirror that is not part of a simple fold (see the module
+        docstring), a stop on a mirror or break, or a thickness that goes backwards.
+    """
+    header, surfaces, tail = _split_file(text)
+    for surface in surfaces:
+        surface.thickness_mm = _file_thickness(surface)
+    unfolder = _Unfolder(surfaces)
+    unfolder.run()
+    return UnfoldedZmx(
+        text="\n".join([*header, *unfolder.output_lines(), *tail]),
+        folds=unfolder.folds,
+        file_surface_numbers=[surface.number for surface in unfolder.kept],
+    )
+
+
+class _Unfolder:
+    """Walks the surfaces once, keeping the real ones and recognising folds."""
+
+    def __init__(self, surfaces: list[_Surface]) -> None:
+        self.surfaces = surfaces
+        self.kept: list[_Surface] = []
+        self.folds: list[ZmxFold] = []
+        self.waiting: list[ZmxFold] = []  # folds with no kept surface after them yet
+        self.mirrors_passed = 0
+
+    # --- the walk
+
+    def run(self) -> None:
+        index = 0
+        last = len(self.surfaces) - 1
+        while index <= last:
+            surface = self.surfaces[index]
+            is_break, is_mirror = surface.kind == "COORDBRK", surface.is_mirror
+            if (is_break or is_mirror) and (index == 0 or index == last):
+                where = "first" if index == 0 else "last"
+                raise ZmxImportError(
+                    f"Surface {surface.number} is the {where} surface of the file and a "
+                    f"{'coordinate break' if is_break else 'mirror'}; RayCrafter needs an "
+                    "object and an image surface."
+                )
+            if is_break and _is_null_break(surface):
+                self._refuse_stop(surface, "a coordinate break")
+                self._add_thickness(surface, self.mirrors_passed)
+                index += 1
+            elif is_break:
+                index = self._fold(index)
+            elif is_mirror:
+                raise ZmxImportError(
+                    f"Surface {surface.number} is a mirror that is not between two coordinate "
+                    "breaks with the same tilt, so it is not a fold RayCrafter can import."
+                )
+            else:
+                self._keep(surface, is_last=index == last)
+                index += 1
+
+    def _keep(self, surface: _Surface, is_last: bool) -> None:
+        """Keep an ordinary surface, turned back if an odd number of mirrors is in front."""
+        if _has_surface_tilt(surface):
+            raise ZmxImportError(
+                f"Surface {surface.number} is tilted or decentred (SCBD); RayCrafter has one "
+                "straight axis."
+            )
+        odd = self.mirrors_passed % 2 == 1
+        if odd:
+            self._turn_back(surface)
+        file_thickness = surface.thickness_mm
+        if not is_last:
+            surface.thickness_mm = self._forward(file_thickness, self.mirrors_passed, surface)
+        surface.thickness_changed = odd and not is_last and file_thickness != 0.0
+        self.kept.append(surface)
+        self.waiting.clear()
+
+    def _forward(self, thickness: float, mirrors_passed: int, surface: _Surface) -> float:
+        """A file thickness as distance along the path, refusing one that goes backwards."""
+        along_path = -thickness if mirrors_passed % 2 == 1 else thickness
+        if along_path < -ZERO_TOLERANCE:
+            if mirrors_passed % 2 == 1:
+                position = (
+                    f"after {mirrors_passed} fold mirror(s), where Zemax counts distance backwards"
+                )
+            else:
+                position = "before any fold mirror, or after an even number of them"
+            raise ZmxImportError(
+                f"Surface {surface.number} has a thickness of {thickness:g} mm {position}: it "
+                "would put the next surface behind it, which RayCrafter cannot represent."
+            )
+        return along_path if abs(along_path) > ZERO_TOLERANCE else 0.0
+
+    def _add_thickness(self, surface: _Surface, mirrors_passed: int) -> None:
+        """Add a dropped surface's thickness to the surface before it (and to waiting folds)."""
+        extra = self._forward(surface.thickness_mm, mirrors_passed, surface)
+        if extra == 0.0:
+            return
+        self.kept[-1].thickness_mm += extra
+        self.kept[-1].thickness_changed = True
+        for fold in self.waiting:
+            fold.distance_to_next_mm += extra
+
+    def _refuse_stop(self, surface: _Surface, what: str) -> None:
+        if surface.words("STOP") is not None:
+            raise ZmxImportError(
+                f"The stop is on {what} (surface {surface.number}); RayCrafter cannot use a "
+                "mirror or a coordinate break as the aperture stop."
+            )
+
+    # --- one fold
+
+    def _fold(self, start: int) -> int:
+        """Read the fold that begins with the break at ``start``; return the index after it."""
+        surfaces = self.surfaces
+        first = surfaces[start]
+        self._refuse_stop(first, "a coordinate break")
+        tilt_x, tilt_y = self._simple_tilt(first)
+        if abs(first.thickness_mm) > ZERO_TOLERANCE:
+            raise ZmxImportError(
+                f"Surface {first.number}, a coordinate break that starts a fold, has a "
+                f"thickness of {first.thickness_mm:g} mm before its mirror; it must be 0."
+            )
+        index = self._skip_null_breaks(
+            start + 1, f"between the break at surface {first.number} and its mirror"
+        )
+        mirror = surfaces[index]
+        if mirror.kind == "COORDBRK":
+            raise ZmxImportError(
+                f"Surface {mirror.number} is a second coordinate break "
+                f"({_describe_break(mirror)}) between the break at surface {first.number} and "
+                "its mirror. RayCrafter can only fold the path (a flat mirror between two "
+                "breaks with the same tilt); a tilt of the mirror itself, as for a scanning "
+                "mirror, is not supported."
+            )
+        if not mirror.is_mirror:
+            raise ZmxImportError(
+                f"Surface {first.number} is a tilted coordinate break, but surface "
+                f"{mirror.number} after it is not a mirror: RayCrafter has one straight axis, "
+                "so tilted surfaces other than fold mirrors are not supported."
+            )
+        self._check_mirror(mirror)
+        glass_before = self.kept[-1].glass
+        if glass_before is not None:
+            raise ZmxImportError(
+                f"The mirror at surface {mirror.number} is inside glass ({glass_before}); "
+                "RayCrafter fold mirrors are in air."
+            )
+        index = self._skip_null_breaks(
+            index + 1, f"between the mirror at surface {mirror.number} and its second break"
+        )
+        second = surfaces[index]
+        self._check_second_break(first, mirror, second, (tilt_x, tilt_y))
+
+        fold = self._make_fold(first, mirror, tilt_x, tilt_y)
+        fold.previous_surface = len(self.kept) - 1
+        fold.next_surface = len(self.kept)
+        self.folds.append(fold)
+        self.waiting.append(fold)
+        self.mirrors_passed += 1
+        # The thickness after the second break is along the path of the mirror's other side.
+        self._add_thickness(second, self.mirrors_passed)
+        return index + 1
+
+    def _skip_null_breaks(self, index: int, where: str) -> int:
+        """The index of the first surface from ``index`` that is not a null break; the null
+        breaks passed must have no thickness (they are dropped)."""
+        while index < len(self.surfaces) - 1 and _is_null_break(self.surfaces[index]):
+            surface = self.surfaces[index]
+            self._refuse_stop(surface, "a coordinate break")
+            if abs(surface.thickness_mm) > ZERO_TOLERANCE:
+                raise ZmxImportError(
+                    f"Surface {surface.number}, a coordinate break {where}, has a thickness of "
+                    f"{surface.thickness_mm:g} mm; inside a fold it must be 0."
+                )
+            index += 1
+        if index >= len(self.surfaces) - 1:
+            raise ZmxImportError(
+                f"The file ends in the middle of a fold (a break at surface "
+                f"{self.surfaces[index - 1].number} is not completed)."
+            )
+        return index
+
+    def _simple_tilt(self, surface: _Surface) -> tuple[float, float]:
+        """The tilts (x, y) of a break that starts a fold; refuse anything but one axis."""
+        decentre_x, decentre_y, tilt_x, tilt_y, tilt_z = _decentre_and_tilt(surface)
+        number = surface.number
+        if abs(decentre_x) > ZERO_TOLERANCE or abs(decentre_y) > ZERO_TOLERANCE:
+            raise ZmxImportError(
+                f"Surface {number} is a coordinate break with a decentre; a fold mirror's "
+                "breaks must only tilt."
+            )
+        if abs(tilt_z) > ZERO_TOLERANCE:
+            raise ZmxImportError(
+                f"Surface {number} is a coordinate break tilted about z ({tilt_z:g} degrees); "
+                "a fold mirror's breaks must tilt about x or about y."
+            )
+        if abs(tilt_x) > ZERO_TOLERANCE and abs(tilt_y) > ZERO_TOLERANCE:
+            raise ZmxImportError(
+                f"Surface {number} is a coordinate break tilted about both x ({tilt_x:g} "
+                f"degrees) and y ({tilt_y:g} degrees); a fold mirror may tilt about one axis only."
+            )
+        return tilt_x, tilt_y
+
+    def _check_mirror(self, mirror: _Surface) -> None:
+        number = mirror.number
+        self._refuse_stop(mirror, "a fold mirror")
+        if mirror.kind != "STANDARD":
+            raise ZmxImportError(
+                f"The mirror at surface {number} is of type {mirror.kind}; RayCrafter fold "
+                "mirrors are flat."
+            )
+        if abs(mirror.number_after("CURV")) > 0.0 or abs(mirror.number_after("CONI")) > 0.0:
+            raise ZmxImportError(
+                f"The mirror at surface {number} is curved (a powered mirror); RayCrafter "
+                "fold mirrors are flat."
+            )
+        if abs(mirror.thickness_mm) > ZERO_TOLERANCE:
+            raise ZmxImportError(
+                f"The mirror at surface {number} has a thickness of {mirror.thickness_mm:g} mm; "
+                "it must be 0."
+            )
+        if _has_surface_tilt(mirror):
+            raise ZmxImportError(
+                f"The mirror at surface {number} is tilted or decentred (SCBD); RayCrafter "
+                "has one straight axis."
+            )
+
+    def _check_second_break(
+        self, first: _Surface, mirror: _Surface, second: _Surface, tilts: tuple[float, float]
+    ) -> None:
+        if second.kind != "COORDBRK":
+            raise ZmxImportError(
+                f"The mirror at surface {mirror.number} is not followed by a coordinate break "
+                f"with the same tilt as the break at surface {first.number} (surface "
+                f"{second.number} is not a coordinate break)."
+            )
+        self._refuse_stop(second, "a coordinate break")
+        if any(abs(value) > ZERO_TOLERANCE for value in _decentre_and_tilt(second)[:2]):
+            raise ZmxImportError(
+                f"Surface {second.number} is a coordinate break with a decentre; a fold "
+                "mirror's breaks must only tilt."
+            )
+        _, _, second_x, second_y, second_z = _decentre_and_tilt(second)
+        if (
+            abs(second_x - tilts[0]) > ZERO_TOLERANCE
+            or abs(second_y - tilts[1]) > ZERO_TOLERANCE
+            or abs(second_z) > ZERO_TOLERANCE
+        ):
+            raise ZmxImportError(
+                f"The breaks round the mirror at surface {mirror.number} are not equal: surface "
+                f"{first.number} tilts ({tilts[0]:g}, {tilts[1]:g}) degrees about (x, y) and "
+                f"surface {second.number} tilts ({second_x:g}, {second_y:g}) degrees about "
+                f"(x, y), so the mirror does not fold the path."
+            )
+
+    def _make_fold(
+        self, first: _Surface, mirror: _Surface, tilt_x: float, tilt_y: float
+    ) -> ZmxFold:
+        incidence, turn = _incidence_and_turn(tilt_x, tilt_y, self.mirrors_passed, first.number)
+        fold = ZmxFold(
+            file_surface_number=first.number,
+            mirror_surface_number=mirror.number,
+            incidence_deg=incidence,
+            turn_deg=turn,
+            shape=None,
+            label=mirror.comment,
+        )
+        _read_outline(fold, mirror, tilts_about_x=abs(tilt_x) > ZERO_TOLERANCE)
+        return fold
+
+    # --- turning surfaces back and writing
+
+    def _turn_back(self, surface: _Surface) -> None:
+        """Reverse the signs of a surface that follows an odd number of mirrors (in place)."""
+        kind = surface.kind
+        if kind not in ("STANDARD", "EVENASPH", "PARAXIAL"):
+            raise ZmxImportError(
+                f"Surface {surface.number} is of type {kind} after a fold mirror, which "
+                "RayCrafter cannot turn back."
+            )
+        lines = surface.lines
+        for position, line in enumerate(lines):
+            words = line.split()
+            if not words:
+                continue
+            if words[0] == "CURV" and kind != "PARAXIAL" and len(words) > 1:
+                lines[position] = _with_negated_word(line, 1)
+            elif kind == "EVENASPH" and words[0] == "PARM" and len(words) > 2:
+                if words[1] in "12345678" and len(words[1]) == 1:
+                    lines[position] = _with_negated_word(line, 2)
+
+    def output_lines(self) -> list[str]:
+        """The kept surfaces' lines, renumbered, with their thickness as the path needs."""
+        lines: list[str] = []
+        for number, surface in enumerate(self.kept):
+            block = list(surface.lines)
+            block[0] = f"SURF {number}"
+            if surface.thickness_changed:
+                block = _with_thickness(block, surface.thickness_mm)
+            lines.extend(block)
+        return lines
+
+
+def _with_negated_word(line: str, word_position: int) -> str:
+    """The line with its ``word_position``-th word (counting from 0) as a negated number."""
+    parts = re.split(r"(\s+)", line)  # words and the white space between them
+    words = [index for index, part in enumerate(parts) if part.strip()]
+    target = words[word_position]
+    value = -_number(parts[target], line.strip())
+    parts[target] = _format_number(value)
+    return "".join(parts)
+
+
+def _format_number(value: float) -> str:
+    """A number as the file writes it: all its digits, and 0 for any zero."""
+    return "0" if value == 0.0 else repr(value)
+
+
+def _with_thickness(block: list[str], thickness_mm: float) -> list[str]:
+    """The block with its DISZ line as ``thickness_mm`` (added after the last line if absent)."""
+    text = "INFINITY" if math.isinf(thickness_mm) else _format_number(thickness_mm)
+    for position, line in enumerate(block):
+        words = line.split()
+        if words and words[0] == "DISZ":
+            indent = line[: len(line) - len(line.lstrip())]
+            block[position] = f"{indent}DISZ {text}"
+            return block
+    block.append(f"  DISZ {text}")
+    return block
+
+
+# --------------------------------------------------------------------------- the geometry
+
+
+def _incidence_and_turn(
+    tilt_x_deg: float, tilt_y_deg: float, mirrors_passed: int, surface_number: int
+) -> tuple[float, float]:
+    """The angle of incidence and turn direction (degrees) of a mirror from the file's tilt.
+
+    See the module docstring for the conventions. ``mirrors_passed`` is how many fold mirrors
+    are in front of this one.
+    """
+    if abs(tilt_x_deg) > ZERO_TOLERANCE:
+        angle = math.radians(tilt_x_deg)
+        axis_in_zemax = (0.0, -math.sin(angle), math.cos(angle))  # R_x(angle) applied to z
+    else:
+        angle = math.radians(tilt_y_deg)
+        axis_in_zemax = (math.sin(angle), 0.0, math.cos(angle))  # R_y(angle) applied to z
+    sign = -1.0 if mirrors_passed % 2 == 1 else 1.0  # Zemax's z points back after a fold
+    normal = [axis_in_zemax[0], axis_in_zemax[1], sign * axis_in_zemax[2]]
+    if normal[2] > 0.0:
+        normal = [-component for component in normal]
+    if abs(normal[2]) <= ZERO_TOLERANCE:
+        raise ZmxImportError(
+            f"The fold at surface {surface_number} is tilted by 90 degrees: the light would "
+            "graze the mirror."
+        )
+    incidence = round(math.degrees(math.acos(-normal[2])), ANGLE_DIGITS)
+    lowest, highest = INCIDENCE_RANGE_DEG
+    if not lowest <= incidence <= highest:
+        raise ZmxImportError(
+            f"The fold at surface {surface_number} has an angle of incidence of {incidence:g} "
+            f"degrees; RayCrafter handles {lowest:g} to {highest:g}."
+        )
+    turn = round(math.degrees(math.atan2(normal[1], normal[0])), ANGLE_DIGITS) % 360.0
+    return incidence, turn
+
+
+# ----------------------------------------------------------------------------- the outline
+
+
+def _read_outline(fold: ZmxFold, mirror: _Surface, tilts_about_x: bool) -> None:
+    """Set the fold's shape and size from the mirror's aperture lines, with notes.
+
+    The preference is SQAP (rectangle), ELAP (ellipse), CLAP or FLAP (round, by the outer
+    radius), then DIAM (round: Zemax draws the surface that big but does not block there).
+    The aperture's x and y are the mirror's own axes: for a tilt about x, x runs across the
+    tilt and y along it; for a tilt about y, the other way round.
+
+    An aperture centred off the axis (OBDC) cannot be reproduced, as the outlines are centred.
+    A rectangle or a circle is made smaller, so that it lies inside the file's aperture and
+    the note says so; an ellipse is refused. An ELAP that is not the ratio of our ellipse
+    (along the tilt / across it = sqrt(2) within 1%) is replaced by the largest of the ellipse
+    of our ratio, a circle and a rectangle that fits inside it (by area), with a note.
+    """
+
+    def across_along(first: float, second: float) -> tuple[float, float]:
+        return (first, second) if tilts_about_x else (second, first)
+
+    obdc = mirror.words("OBDC")
+    offset_x = _number(obdc[1]) if obdc and len(obdc) > 1 else 0.0
+    offset_y = _number(obdc[2]) if obdc and len(obdc) > 2 else 0.0
+    is_off_centre = abs(offset_x) > ZERO_TOLERANCE or abs(offset_y) > ZERO_TOLERANCE
+    offset_across, offset_along = across_along(abs(offset_x), abs(offset_y))
+    name = fold.description
+
+    def off_centre_note(what: str) -> str:
+        return (
+            f"{name} has its aperture centred {offset_x:g}, {offset_y:g} mm off the axis; "
+            f"RayCrafter mirrors are centred, so {what} inside it was used."
+        )
+
+    square = mirror.words("SQAP")
+    ellipse = mirror.words("ELAP")
+    clear = mirror.words("CLAP") or mirror.words("FLAP")
+    semi_diameter = mirror.number_after("DIAM")
+    if square and len(square) > 2:
+        across, along = across_along(_number(square[1]), _number(square[2]))
+        if is_off_centre:
+            across, along = across - offset_across, along - offset_along
+            if across <= 0.0 or along <= 0.0:
+                raise ZmxImportError(
+                    f"{name} has an off-centre rectangular aperture that does not reach the axis."
+                )
+            fold.notes.append(off_centre_note("the largest centred rectangle"))
+        fold.shape = MirrorShape.RECTANGLE
+        fold.width_mm, fold.length_mm = 2.0 * across, 2.0 * along
+    elif ellipse and len(ellipse) > 2:
+        if is_off_centre:
+            raise ZmxImportError(
+                f"{name} has an off-centre elliptical aperture, which RayCrafter cannot reproduce."
+            )
+        across, along = across_along(_number(ellipse[1]), _number(ellipse[2]))
+        _set_elliptical_outline(fold, across, along)
+    elif clear and len(clear) > 2 and _number(clear[2]) > 0.0:
+        radius = _number(clear[2])
+        if is_off_centre:
+            radius -= math.hypot(offset_x, offset_y)
+            if radius <= 0.0:
+                raise ZmxImportError(
+                    f"{name} has an off-centre round aperture that does not reach the axis."
+                )
+            fold.notes.append(off_centre_note("the largest centred circle"))
+        fold.shape, fold.diameter_mm = MirrorShape.ROUND, 2.0 * radius
+    elif semi_diameter > 0.0:
+        fold.shape, fold.diameter_mm = MirrorShape.ROUND, 2.0 * semi_diameter
+        fold.drawn_only = True
+        fold.notes.append(
+            f"{name} has no aperture, only a drawn semi-diameter of {semi_diameter:g} mm. "
+            "Zemax does not block rays there, but RayCrafter's mirror does: it is round, "
+            f"{2.0 * semi_diameter:g} mm across."
+        )
+    # else: no usable size; the caller makes it from the file's rays.
+
+
+def _set_elliptical_outline(fold: ZmxFold, across: float, along: float) -> None:
+    """Our ellipse if the ELAP has its ratio, else the largest of ours that fits inside it."""
+    stretch = math.sqrt(2.0)
+    if across > 0.0 and abs(along / across / stretch - 1.0) <= ELLIPSE_RATIO_TOLERANCE:
+        fold.shape, fold.diameter_mm = MirrorShape.ELLIPSE, 2.0 * across
+        return
+    # Candidates inside an ellipse with semi-axes (across, along), by area; all are centred.
+    ellipse_minor = min(across, along / stretch)  # semi-minor axis of our ellipse
+    candidates = [
+        (math.pi * stretch * ellipse_minor**2, MirrorShape.ELLIPSE, "ellipse"),
+        (math.pi * min(across, along) ** 2, MirrorShape.ROUND, "circle"),
+        (2.0 * across * along, MirrorShape.RECTANGLE, "rectangle"),
+    ]
+    _, shape, word = max(candidates, key=lambda candidate: candidate[0])
+    if shape == MirrorShape.ELLIPSE:
+        fold.diameter_mm = 2.0 * ellipse_minor
+    elif shape == MirrorShape.ROUND:
+        fold.diameter_mm = 2.0 * min(across, along)
+    else:
+        fold.width_mm, fold.length_mm = math.sqrt(2.0) * across, math.sqrt(2.0) * along
+    fold.shape = shape
+    fold.notes.append(
+        f"{fold.description} has an elliptical aperture {2 * across:g} x {2 * along:g} mm "
+        f"(across x along the tilt). RayCrafter has no such outline, so the largest {word} that "
+        "fits inside it was used."
+    )
