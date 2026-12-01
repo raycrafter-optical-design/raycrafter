@@ -24,8 +24,10 @@ import html
 from collections.abc import Callable
 from datetime import datetime
 
+import numpy as np
 from matplotlib.figure import Figure
 
+from raycrafter.core import availability
 from raycrafter.core.analysis import StopSetValues, airy_radius
 from raycrafter.core.back_aperture import back_aperture_index
 from raycrafter.core.beam_crossing import BeamCrossingResult
@@ -345,10 +347,13 @@ def build_report_html(model: OpticalModel) -> str:
         chip_html("RMS radius", rms_radius_text(spot, "µm")),
     ]
     collimation = model.compute_collimation()
-    # A collimated output has no image, so no f-number or Airy radius; from beams it also
-    # makes the system afocal, with no focal length worth quoting.
+    # A collimated output has no image, so no Airy radius. A system that is afocal, or nearly,
+    # has no focal length or f-number worth quoting.
     has_image = not collimation.is_collimated
-    if summary is not None and (has_image or state.has_finite_object):
+    summary, f_number = availability.first_order(state, summary, collimation)
+    if summary is not None and (
+        state.has_finite_object or has_image or np.isfinite(summary.effective_focal_length)
+    ):
         chips += [
             chip_html("EFL", focal_length_text(summary.effective_focal_length)),
             chip_html("BFL", focal_length_text(summary.back_focal_length)),
@@ -358,7 +363,6 @@ def build_report_html(model: OpticalModel) -> str:
     if state.has_finite_object:
         image_x, image_y = fast_trace.chief_ray_image_points[state.selected_field_index]
         chips.append(chip_html("Image height", image_point_text(image_x, image_y)))
-    f_number = model.compute_f_number() if has_image else None
     if f_number is not None:
         chips.append(chip_html("f-number", f_number_text(f_number)))
     if airy is not None and has_image:

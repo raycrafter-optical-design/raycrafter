@@ -13,7 +13,8 @@ from typing import TYPE_CHECKING
 
 from matplotlib.figure import Figure
 
-from raycrafter.core import analysis, focus_curves
+from raycrafter.core import analysis, availability, focus_curves
+from raycrafter.core.collimation import compute_collimation
 from raycrafter.core.distortion import GRID_POINTS, DistortionResult, compute_distortion
 from raycrafter.core.focal_rays import FocalRaysResult, compute_focal_rays
 from raycrafter.core.overlays import Annotations, compute_annotations
@@ -34,17 +35,19 @@ class DesignSummary:
     ----------
     effective_focal_length_mm, back_focal_length_mm : float or None
         Of the whole lens train; the back focal length is measured from the last vertex.
-        Both are infinite for an afocal system, such as a beam expander.
+        Both are infinite for an afocal system, such as a beam expander, or one that is
+        afocal but for a small error in its spacing.
     magnification : float or None
         Paraxial magnification from the object plane to the image plane, for a finite
         object; None for beams (an object at infinity).
     f_number : float or None
         From the part of the beam that gets through every lens, for the selected field;
-        None for a finite object.
+        None for a finite object or an afocal system.
     transmitted_beam_diameter_mm : float or None
-        How much of the selected field's beam gets through every lens.
+        How much of the selected field's beam gets through every lens; None as for the
+        f-number.
     beam_is_clipped : bool or None
-        True if a lens rim cuts the selected field's beam.
+        True if a lens rim cuts the selected field's beam; None as for the f-number.
     image_z_mm : float
         Where the image plane is.
     rms_spot_radius_um : list of float
@@ -92,8 +95,9 @@ class AnalysisMethods:
         """
         state = self._state()
         fast_trace = analysis.trace_fast(state)
-        f_number = analysis.compute_f_number(state)
-        first_order = fast_trace.summary
+        first_order, f_number = availability.first_order(
+            state, fast_trace.summary, compute_collimation(state)
+        )
         airy_radii_mm = [analysis.airy_radius(spot) for spot in fast_trace.spots]
 
         def plain(value) -> float | None:  # NumPy scalars print badly; None stays None

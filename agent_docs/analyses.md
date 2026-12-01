@@ -24,7 +24,8 @@ Tests: unit `test_physics` `test_fast_trace` `test_distortion` `test_field_sweep
 - `c.availability`: the rules for when an analysis means nothing (#114), "" or a one-line
   reason: `focus_reason` (`focusing.real_focus_z`), `through_focus_reason`,
   `field_curvature_reason` (also needs a fld off axis), `psf_reason`;
-  `unavailable_reasons` greys out MW's tabs.
+  `unavailable_reasons` greys out MW's tabs. `first_order`: focal lengths and f-number worth
+  quoting (none if `is_nearly_afocal`), for the summary and the reports (#130).
 - `c.distortion`: `compute_distortion` -> `DistortionResult`: grid distortion, and the curve
   against object height (finite object) or field angle (beams, against f-tan and f-theta, #48);
   traced by RaCr.
@@ -296,3 +297,9 @@ D: keep the shrunk pupil; catch only OL's two untraceable-ray `ValueError`s, by 
 around `FFTMTF`. Both are OL workarounds (`optiland_fix.md`).
 W: unshrunk, the cutoff is the whole pupil's (170 against 66 cycles/mm behind an iris). The
 bare catch could hide RaCr's own errors.
+
+### 261201 Nearly afocal: |EFL| over 10 times the longest lens focal length (#130)
+D: with a beam collimated in and out; then EFL and BFL infinite, no f-number, as if exactly
+afocal, in the summary and reports. Rob agreed.
+W: collimated output alone hid a weak lens's EFL (the report did). A fixed limit (10 m) rejected:
+a 300 + 30 mm telescope 1 mm off has 9 m, and a 20 m lens is no telescope.

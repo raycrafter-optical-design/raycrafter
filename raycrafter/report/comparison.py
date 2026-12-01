@@ -21,7 +21,7 @@ import numpy as np
 from matplotlib.axes import Axes
 from matplotlib.figure import Figure
 
-from raycrafter.core import analysis
+from raycrafter.core import analysis, availability
 from raycrafter.core.collimation import compute_collimation
 from raycrafter.core.plot_geometry import (
     collimation_text,
@@ -112,20 +112,19 @@ def summary_rows(state: OpticalState) -> dict[str, str]:
         return {"Elements": "no lens"}
     fast_trace = analysis.trace_fast(state)
     rows = {"Elements": ", ".join(element.name for element in state.elements)}
-    summary = fast_trace.summary
+    collimation = compute_collimation(state)
+    summary, f_number = availability.first_order(state, fast_trace.summary, collimation)
     if summary is not None:
         rows["EFL"] = focal_length_text(summary.effective_focal_length, 2)
         rows["BFL"] = focal_length_text(summary.back_focal_length, 2)
         if summary.magnification is not None:
             rows["Magnification"] = magnification_text(summary.magnification)
-    f_number = analysis.compute_f_number(state)
     if f_number is not None:
         rows["f-number"] = f_number_text(f_number)
     rows["RMS radius (selected field)"] = rms_radius_text(fast_trace.spot, "µm")
     airy = analysis.airy_radius(fast_trace.spot)
     if airy is not None:
         rows["Airy radius"] = f"{airy * 1000:.2f} µm"
-    collimation = compute_collimation(state)
     if collimation.is_collimated:
         rows["Output"] = collimation_text(collimation)
     return rows

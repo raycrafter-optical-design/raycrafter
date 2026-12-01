@@ -28,7 +28,7 @@ from raycrafter.control.polychromatic_tools import PolychromaticTools
 from raycrafter.control.stop_tools import StopTools, stop_properties
 from raycrafter.control.sweep_tools import SweepTools
 from raycrafter.control.wavefront_tools import WavefrontTools
-from raycrafter.core import analysis, scan_mirror
+from raycrafter.core import analysis, availability, scan_mirror
 from raycrafter.core.examples import EXAMPLES
 from raycrafter.core.gaps import SOURCE_GAP_INDEX
 from raycrafter.core.model import INITIAL_LENS_Z, LENS_GAP_MM, OpticalModel
@@ -366,13 +366,14 @@ class DesignTools(
     def get_summary(self) -> dict:
         """First-order properties and the spot of every field at the current image plane.
 
-        The focal lengths are null for an afocal system, such as a beam expander.
+        The focal lengths and f-number are null for an afocal system, such as a beam expander,
+        or one that is afocal but for a small error in its spacing.
         """
         state = self.model.state
         fast_trace = self.model.trace_fast()
-        f_number = self.model.compute_f_number()
-
-        summary = fast_trace.summary
+        summary, f_number = availability.first_order(
+            state, fast_trace.summary, self.model.compute_collimation()
+        )
         spot_results = []
         for index, spot in enumerate(fast_trace.spots):
             airy = analysis.airy_radius(spot)
