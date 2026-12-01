@@ -49,6 +49,7 @@ from PyQt6.QtWidgets import (
     QListWidget,
     QListWidgetItem,
     QPushButton,
+    QSizePolicy,
     QSpinBox,
     QVBoxLayout,
     QWidget,
@@ -82,7 +83,7 @@ SWATCH_SIZE_PX = 12  # the colour square beside each field in the list
 LIST_WIDTH_PX = 143
 VALUE_BOX_WIDTH_PX = 82
 RAYS_BOX_WIDTH_PX = 70
-LIGHT_BOX_WIDTH_PX = 215
+LIGHT_BOX_WIDTH_PX = 215  # these two are the least: wider if the font needs it
 PROFILE_BOX_WIDTH_PX = 105
 WHEEL_BUTTON_SIZE_PX = 26
 STRIP_BUTTON_SIZE_PX = (18, 15)  # the small square "+" and "-" under the list
@@ -253,6 +254,13 @@ def colour_swatch(colour: str) -> QIcon:
     return QIcon(pixmap)
 
 
+def _keep_wide_enough(box: CurrentFirstComboBox, least_width_px: int) -> None:
+    """Give a drop-down a width that does not stretch, but that its text always fits in:
+    fonts are wider on some systems (Linux)."""
+    box.setMinimumWidth(least_width_px)
+    box.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
+
+
 class FieldEditor(QWidget):
     """The current field's values, the list of fields, and the colour and ray settings.
 
@@ -300,7 +308,7 @@ class FieldEditor(QWidget):
         self.light_kind_box = CurrentFirstComboBox()
         for text, finite_object in LIGHT_KINDS:
             self.light_kind_box.addItem(text, finite_object)
-        self.light_kind_box.setFixedWidth(LIGHT_BOX_WIDTH_PX)
+        _keep_wide_enough(self.light_kind_box, LIGHT_BOX_WIDTH_PX)
         self.light_kind_box.setToolTip(
             "Beams: light from an object at infinity, each field an angle and a width.\n"
             "Object points: a finite object on the source plane, each field a height and an NA."
@@ -314,7 +322,7 @@ class FieldEditor(QWidget):
         self.profile_box = CurrentFirstComboBox()
         for text, profile in PROFILES:
             self.profile_box.addItem(text, profile)
-        self.profile_box.setFixedWidth(PROFILE_BOX_WIDTH_PX)
+        _keep_wide_enough(self.profile_box, PROFILE_BOX_WIDTH_PX)
         self.profile_box.setToolTip(
             "The beam profile. Gaussian: cut off at 2 standard deviations (the beam's width,\n"
             "the stop it fills, or a scan mirror at rest)."
