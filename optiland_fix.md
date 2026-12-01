@@ -102,7 +102,9 @@ entry to "Retired".
   SF11 likewise: evaluation issue 17. We name the catalogue that holds the old glasses' data.
   Glasses Optiland loads from a ZMX file itself are not affected by this workaround; RayCrafter
   takes only their names from such a file.
-- **Upstream status:** not filed yet (searched 2026-12-01); issue and fix drafted for Rob. On
+- **Upstream status:** open, issue
+  [#1261](https://github.com/optiland/optiland/issues/1261), fix in PR
+  [#1262](https://github.com/optiland/optiland/pull/1262) (filed 2026-12-01). On
   `main` the reader raises on a file that names SF5 without giving its index, as Thorlabs'
   do, so the lens catalogue would fail to load: **do not upgrade to a release with that
   fault.**
