@@ -838,10 +838,12 @@ class DesignTools(
         self.model.state.image_z = image_z_mm
         return self.get_design()
 
-    def autofocus(self) -> dict:
+    def autofocus(self, criterion: str = "spot") -> dict:
         """Move the image plane to focus the selected field.
 
-        It goes to the smallest RMS spot where the rays come together. With a collimated
+        Where the rays come together, it goes to the smallest RMS spot (criterion "spot") or
+        the smallest RMS wavefront error ("wavefront"). They differ if there is spherical
+        aberration, where "wavefront" often gives more contrast. With a collimated
         output: beams at one angle put it just behind the last element (and, if every beam is
         collimated along the axis and the source gap unlocked, the source plane on the first
         lens); beams at two or more angles put it at the image of the source plane, where
@@ -850,7 +852,7 @@ class DesignTools(
         """
         if not self.model.state.lenses:
             raise ValueError("There are no lenses to focus")
-        self.model.autofocus()
+        self.model.autofocus(criterion=criterion)
         return self.get_design()
 
     def optimise_gap(

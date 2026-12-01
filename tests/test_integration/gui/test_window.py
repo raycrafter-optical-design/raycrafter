@@ -252,3 +252,28 @@ def test_a_held_paraxial_slider_counts_as_dragging(application, discard_unsaved_
     window.context_bar.focal_length.slider.setSliderDown(False)
     assert not window.is_dragging()
     window.close()
+
+
+def test_the_focus_button_and_lock_focus_go_by_the_chosen_criterion(application):
+    window = MainWindow()
+    window.show()
+    window.model.delete_element(0)
+    window.model.add_lens("LA1509-A")  # spherical aberration: the two criteria differ
+    window.model.state.fields[0].diameter_mm = 12.0
+    window.run_autofocus()
+    spot_z = window.model.state.image_z
+
+    window.tools.palette.focus_criterion_actions["wavefront"].trigger()
+    wavefront_z = window.model.state.image_z
+    assert abs(wavefront_z - spot_z) > 0.01
+    assert window.model.focus_criterion == "wavefront"
+
+    window.lock_focus_button.setChecked(True)
+    window.model.state.image_z += 5.0
+    window.recompute_and_redraw()
+    assert window.model.state.image_z == pytest.approx(wavefront_z, abs=1e-3)
+
+    window.tools.palette.focus_criterion_actions["spot"].trigger()
+    window.recompute_and_redraw()
+    assert window.model.state.image_z == pytest.approx(spot_z, abs=1e-3)
+    window.close()

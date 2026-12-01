@@ -2,12 +2,14 @@
 
 import math
 
+import numpy as np
 import pytest
 
 from raycrafter.api import Bench
 from raycrafter.core import focusing, key_planes
-from raycrafter.core.analysis import trace_fast
+from raycrafter.core.analysis import trace_fast, trace_spot
 from raycrafter.core.overlays import compute_annotations
+from raycrafter.core.wavefront import trace_wavefronts
 
 SCAN_LENS_Z_MM = 100.0
 SCAN_F_MM = 50.0
@@ -225,3 +227,84 @@ def test_an_afocal_system_has_no_focal_points(rounded_telescope):
     state.assembly_names[1] = "Telescope"
     assert key_planes.focal_planes(state, (0, 1)) == []
     assert trace_fast(state).summary.effective_focal_length == math.inf
+
+
+# ------------------------------------------------------------ what best focus means
+
+
+def singlet(angle_deg: float = 0.0) -> Bench:
+    """A plano-convex lens, flat side first: plenty of spherical aberration."""
+    bench = Bench(empty=True)
+    bench.add_lens("LA1509-A", 100.0)
+    bench.flip_lens(0)
+    bench.set_field(0, diameter_mm=10.0, angle_deg=angle_deg)
+    return bench
+
+
+def crossing_z(bench: Bench, diameter_mm: float) -> float:
+    """Where the edge of a beam along the axis crosses it."""
+    bench.set_field(0, diameter_mm=diameter_mm)
+    spot = trace_spot(bench.state())
+    edge = np.argmax(np.hypot(spot.slope_x, spot.slope_y))
+    position = np.array([spot.position_x[edge], spot.position_y[edge]])
+    slope = np.array([spot.slope_x[edge], spot.slope_y[edge]])
+    return bench.image_z_mm - position @ slope / (slope @ slope)
+
+
+def test_with_spherical_aberration_the_wavefront_is_best_midway_to_the_marginal_focus():
+    """The textbook result for primary spherical aberration. The smallest RMS spot is further
+    towards the marginal focus (2/3 of the way with the pupil sampled evenly)."""
+    bench = singlet()
+    bench.set_image_z(250.0)
+    paraxial_z, marginal_z = crossing_z(bench, 0.1), crossing_z(bench, 10.0)
+    aberration_mm = marginal_z - paraxial_z
+    assert aberration_mm < -1.0
+
+    way_to_marginal = {
+        criterion: (bench.autofocus(criterion) - paraxial_z) / aberration_mm
+        for criterion in ("spot", "wavefront")
+    }
+
+    assert way_to_marginal["wavefront"] == pytest.approx(0.5, abs=0.02)
+    assert 0.6 < way_to_marginal["spot"] < 0.8
+
+
+@pytest.mark.parametrize("angle_deg", [0.0, 4.0])
+@pytest.mark.parametrize("profile", ["uniform", "gaussian"])
+def test_no_plane_nearby_has_a_smaller_wavefront_error(angle_deg, profile):
+    bench = singlet(angle_deg)
+    bench.set_beam_profile(profile)
+    bench.set_image_z(230.0)  # far from focus: the answer must not depend on the start
+    best_z = bench.autofocus("wavefront")
+
+    def rms_waves(image_z: float) -> float:
+        bench.set_image_z(image_z)
+        state = bench.state()
+        return trace_wavefronts(state, [state.selected_field], 33)[0].rms_waves
+
+    at_best = rms_waves(best_z)
+    assert at_best < rms_waves(best_z - 0.02)
+    assert at_best < rms_waves(best_z + 0.02)
+    assert bench.autofocus("wavefront") == pytest.approx(best_z, abs=1e-4)
+
+
+def test_an_ideal_lens_focuses_alike_by_either_criterion():
+    bench = Bench(empty=True)
+    bench.add_paraxial_lens(100.0, 100.0, diameter_mm=40.0)
+    assert bench.autofocus("wavefront") == pytest.approx(200.0, abs=1e-3)
+    assert bench.autofocus("spot") == pytest.approx(200.0, abs=1e-3)
+
+
+def test_a_collimated_output_is_treated_alike_by_either_criterion():
+    bench = four_f()
+    bench.optimise_gap(0, "collimate")
+    bench.set_image_z(700.0)
+    assert bench.autofocus("wavefront") == pytest.approx(tube_focal_plane_z(bench), abs=0.01)
+
+
+def test_an_unknown_criterion_is_refused_and_moves_nothing():
+    bench = singlet()
+    before = bench.image_z_mm
+    with pytest.raises(ValueError, match="wavefront"):
+        bench.autofocus("sharpest")
+    assert bench.image_z_mm == before

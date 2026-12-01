@@ -167,6 +167,9 @@ class OpticalModel:
         )  # the start-up bench counts as saved
         self.project_path: Path | None = None  # the project file last saved or opened
         self.parts_folder: Path = user_parts.default_parts_folder()
+        # What the window's Focus button and "Lock focus" go by; a choice of the session's, not
+        # part of the design, so it is neither saved nor undone.
+        self.focus_criterion: str = focusing.FOCUS_ON_SPOT
         self.aim_memory = AimMemory()  # starts each redraw's aiming from the last
         self.history = UndoHistory(self.state)
         # Variants of the design kept with it (see ``named_designs``), and as last saved.
@@ -567,10 +570,10 @@ class OpticalModel:
 
     # ---------------------------------------------------------------- optics
 
-    def autofocus(self, move_source: bool = True) -> float:
+    def autofocus(self, move_source: bool = True, criterion: str | None = None) -> float:
         """Move the image plane to focus, and return its z (``focusing.autofocus``). With
         ``move_source`` False, as for "Lock focus", only the image plane moves
-        (``focusing.focus_z``).
+        (``focusing.focus_z``). ``criterion`` is ``focus_criterion`` if left out.
 
         Raises
         ------
@@ -578,9 +581,10 @@ class OpticalModel:
             If the gap to the image plane is locked, or there is nowhere to focus.
         """
         placement.refuse_if_image_gap_locked(self.state, "focus")
+        criterion = self.focus_criterion if criterion is None else criterion
         if move_source:
-            return focusing.autofocus(self.state)
-        self.state.image_z = focusing.focus_z(self.state)
+            return focusing.autofocus(self.state, criterion)
+        self.state.image_z = focusing.focus_z(self.state, criterion)
         return self.state.image_z
 
     def source_image_z(self) -> float | None:

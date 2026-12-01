@@ -4,7 +4,11 @@ The image plane is moved only to somewhere that means something (#57):
 
 1. **A real focus.** Behind the last element, the selected field's rays come together: where
    their RMS radius is smallest, it is less than FOCUS_SHRINK of what it is as they leave
-   that element. The image plane goes there.
+   that element. The image plane goes there or, with the criterion FOCUS_ON_WAVEFRONT, to
+   where the RMS wavefront error is smallest (``PupilWave.best_focus_offset_mm``). With
+   spherical aberration the two differ: the smallest spot is nearer the marginal focus. They
+   are Zemax's Quick Focus on "Spot Size Radial" (from the centroid) and "Wavefront Error",
+   but for the selected field alone; Zemax averages over every field and wavelength.
 2. **A collimated output** (below 1 mrad RMS, as in ``collimation``) has no focus, and what
    is done depends on how many angles the beams come in at:
 
@@ -36,6 +40,11 @@ from raycrafter.core.collimation import COLLIMATED_DIVERGENCE_URAD, rms_divergen
 from raycrafter.core.focal_rays import best_focus_offset
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.state import BeamField, OpticalState
+from raycrafter.core.wavefront import SWEEP_PUPIL_SAMPLES, trace_wavefronts
+
+FOCUS_ON_SPOT = "spot"  # the smallest RMS spot
+FOCUS_ON_WAVEFRONT = "wavefront"  # the smallest RMS wavefront error
+FOCUS_CRITERIA = (FOCUS_ON_SPOT, FOCUS_ON_WAVEFRONT)
 
 FOCUS_SHRINK = 0.5  # a focus narrows the light to less than this much of what leaves the lenses
 # With a collimated output, a focus further behind the image plane than this is not used.
@@ -44,21 +53,26 @@ SAME_ANGLE_DEG = 1e-6  # beams closer in angle than this come in at one angle
 FURTHEST_IMAGE_MM = 10000.0  # a focus or image further along the axis than this is none
 
 
-def focus_z(state: OpticalState) -> float:
+def focus_z(state: OpticalState, criterion: str = FOCUS_ON_SPOT) -> float:
     """The z (mm) the image plane should go to for the selected field (see the module docstring).
 
-    If no light reaches the image plane, that is where it already is.
+    ``criterion`` (one of FOCUS_CRITERIA) says what is best at a real focus. If no light reaches
+    the image plane, that is where it already is.
 
     Raises
     ------
     ValueError
-        If there is nowhere for it to go, saying why.
+        If there is nowhere for it to go, saying why, or there is no such criterion.
     """
+    if criterion not in FOCUS_CRITERIA:
+        raise ValueError(f"Focus on one of {', '.join(FOCUS_CRITERIA)}, not {criterion!r}")
     spot = analysis.trace_spot(state)
     if not spot.has_light:
         return state.image_z
     best_z = real_focus_z(state, spot)
     if best_z is not None:
+        if criterion == FOCUS_ON_WAVEFRONT:
+            best_z = _wavefront_focus_z(state)
         if not state.last_back_z() < best_z:  # a focus in front of a fold mirror behind the lens
             raise ValueError(
                 "The light comes to a focus in front of a fold mirror, where the image plane "
@@ -78,6 +92,26 @@ def focus_z(state: OpticalState) -> float:
             "lenses, so the image plane was left where it is"
         )
     return image_z
+
+
+def _wavefront_focus_z(state: OpticalState) -> float:
+    """The z (mm) of the selected field's smallest RMS wavefront error.
+
+    Raises
+    ------
+    ValueError
+        If the wavefront cannot be found, or is best at no plane behind the last lens.
+    """
+    (wave,) = trace_wavefronts(state, [state.selected_field], SWEEP_PUPIL_SAMPLES)
+    if wave.unavailable_reason:
+        raise ValueError(f"{wave.unavailable_reason}, so the image plane was left where it is")
+    best_z = state.image_z + wave.best_focus_offset_mm()
+    if not state.last_back_z_ignoring_mirrors() < best_z <= FURTHEST_IMAGE_MM:  # also for NaN
+        raise ValueError(
+            "The wavefront error is smallest at no plane behind the last lens, so the image "
+            "plane was left where it is"
+        )
+    return best_z
 
 
 def has_one_beam_angle(state: OpticalState) -> bool:
@@ -121,8 +155,8 @@ def put_planes_for_collimated_output(state: OpticalState, image_z: float) -> Non
         state.source_z = state.first_lens_z()
 
 
-def autofocus(state: OpticalState) -> float:
-    """Move the image plane to ``focus_z`` and return that z.
+def autofocus(state: OpticalState, criterion: str = FOCUS_ON_SPOT) -> float:
+    """Move the image plane to ``focus_z``, by the same criterion, and return that z.
 
     Where that is just behind the last element, for a collimated output, the source plane goes
     to the first lens too (``source_may_go_to_first_lens``).
@@ -132,7 +166,7 @@ def autofocus(state: OpticalState) -> float:
     ValueError
         As ``focus_z``; nothing is moved then.
     """
-    image_z = focus_z(state)
+    image_z = focus_z(state, criterion)
     if has_one_beam_angle(state) and image_z == behind_last_element_z(state):
         put_planes_for_collimated_output(state, image_z)
     else:

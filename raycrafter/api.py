@@ -744,15 +744,22 @@ class Bench(
         """
         self._call("set_image_z", image_z_mm=float(image_z_mm))
 
-    def autofocus(self) -> float:
+    def autofocus(self, criterion: str = "spot") -> float:
         """Move the image plane to focus the selected field.
 
-        It goes where the rays come together (their smallest RMS spot). A collimated output
+        It goes where the rays come together (see ``criterion``). A collimated output
         has no focus. Then, with beams at one angle, it goes just behind the last element,
         and the source plane to the first lens if its gap is unlocked and every beam is
         collimated along the axis. With beams at two or more angles it goes to the image of
         the source plane, where they cross (in a 4f system, the tube lens's back focal
         plane).
+
+        Parameters
+        ----------
+        criterion : str
+            What is best at a focus: ``"spot"``, the smallest RMS spot, or ``"wavefront"``,
+            the smallest RMS wavefront error. They differ where there is spherical
+            aberration; "wavefront" then often gives more contrast.
 
         Returns
         -------
@@ -762,7 +769,7 @@ class Bench(
         Raises
         ------
         ValueError
-            If the gap to the image plane is locked (see ``lock_gap``), or there is
+            If there is no such criterion, the gap to the image plane is locked (see ``lock_gap``), or there is
             nowhere to focus: the light diverges, or the beams of a collimated output cross
             nowhere behind the lenses. Nothing is moved then.
 
@@ -772,7 +779,7 @@ class Bench(
         >>> round(bench.autofocus())  # near the back focal plane of the ACT508-200-A
         307
         """
-        self._call("autofocus")
+        self._call("autofocus", criterion=criterion)
         return self.image_z_mm
 
     # ------------------------------------------------------------------ report

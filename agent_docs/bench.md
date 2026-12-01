@@ -54,6 +54,9 @@ Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane
   lens where `source_may_go_to_first_lens`. `gap_optimisation.apply_optimisation` does the same
   after collimating the system (#57). Its tests `real_focus_z` and `is_collimated` are also
   those of `c.availability` (analyses.md).
+  Criterion at a real focus: `FOCUS_ON_SPOT` (default) or `FOCUS_ON_WAVEFRONT`
+  (`PupilWave.best_focus_offset_mm`, closed form). `OM.focus_criterion` = the window's choice
+  (Focus button, "Lock focus"); not in OS, not saved. `Bench`/agents pass `criterion`, default spot.
 - `c.focal_links`: planes beside a lens or asm against its focal points (#57): `focal_links`
   (SP, apertures, IP), `gap_notes` (what SV's gap labels add), `planes_matter` (when "close but
   off" is worth saying), `FocusWatch` (a lens change took a plane off), `put_back_on_focus`
@@ -305,3 +308,10 @@ D: a lens with its own stop put on a bench with no stop becomes the stop and the
 (not with the scan mirror on). Added, inserted or swapped in; not on loading a file.
 W: Rob chose this over only tagging it, or nothing: a design's rays should go through its iris
 without being asked. Typed widths and object NA are then unused until filling is unticked.
+
+### 261201 Autofocus may go by the RMS wavefront error
+D: second criterion beside the smallest RMS spot (still the default), of the selected fld only.
+Right-click menu of the Focus button; "Lock focus" follows it. Rob asked for Zemax's most
+plausible alternative.
+W: with spherical aberration the smallest spot is a ring. Zemax's Quick Focus has spot radial, x,
+y, and wavefront; x and y are for astigmatism. Zemax averages all flds and wavelengths; RaCr not.

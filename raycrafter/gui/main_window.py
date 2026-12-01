@@ -711,6 +711,13 @@ class MainWindow(QMainWindow):
             self.statusBar().showMessage(message, STATUS_MESSAGE_MS)
         self.request_update()
 
+    def choose_focus_criterion(self, criterion: str) -> None:
+        """Set what the Focus button and "Lock focus" take as best, and focus by it."""
+        self.model.focus_criterion = criterion
+        if not self.lock_focus_button.isChecked():  # it focuses as it redraws
+            self.run_autofocus()
+        self.request_update()
+
     def open_bench_viewer(self) -> None:
         """Show the bench viewer (made on first use) and bring it to the front."""
         if self.bench_viewer is None:

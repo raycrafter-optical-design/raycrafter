@@ -171,6 +171,25 @@ class PupilWave:
             return float("nan")
         return float(np.sqrt(np.average(self.error_waves**2, weights=self.amplitude**2)))
 
+    def best_focus_offset_mm(self) -> float:
+        """How far behind the image plane (mm) the RMS wavefront error is smallest.
+
+        Moving the plane by t carries P along the axis, which adds t N to the phase of a ray
+        with direction cosine N (a sideways move of P adds only tilt, which is taken away). So
+        with e the error now and f what is left of N without its mean and tilt, the error is
+        e + t f, and its variance is smallest at t = -sum(e f) / sum(f^2), each ray counted by
+        its brightness. This is exact: nothing is traced again. NaN for parallel rays.
+        """
+        if not self.phase_mm.size:
+            return float("nan")
+        cosine_n = np.sqrt(1.0 - self.cosine_l**2 - self.cosine_m**2)
+        defocus = replace(self, phase_mm=cosine_n)._tilt_fit()[1]
+        weight = self.amplitude**2
+        size = np.sum(weight * defocus**2)
+        if not size > 0.0:
+            return float("nan")
+        return float(-np.sum(weight * self._tilt_fit()[1] * defocus) / size)
+
     @property
     def numerical_aperture(self) -> float:
         """Half the widest spread of the rays' direction cosines."""

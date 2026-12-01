@@ -3,7 +3,8 @@
 One tool is active at a time, as in a graphics editor. Move is the default. After placing
 something an add tool goes back to Move, except the paraxial lens tool, which stays active so
 that several can be placed in a row (see ``raycrafter.gui.tool_actions``). Below a separator,
-Autofocus is an action, not a tool: it runs once and leaves the active tool as it was.
+Autofocus is an action, not a tool: it runs once and leaves the active tool as it was. Its
+right-click menu chooses what best focus means.
 
 What each tool does is up to the main window (see ``raycrafter.gui.tool_actions``); this
 module only shows the tools and reports the user's choice.
@@ -15,8 +16,9 @@ from enum import Enum
 
 from PyQt6.QtCore import QSize, Qt, pyqtSignal
 from PyQt6.QtGui import QAction, QActionGroup, QIcon, QKeySequence
-from PyQt6.QtWidgets import QToolBar, QWidget
+from PyQt6.QtWidgets import QMenu, QToolBar, QWidget
 
+from raycrafter.core.focusing import FOCUS_ON_SPOT, FOCUS_ON_WAVEFRONT
 from raycrafter.gui.tool_icons import (
     aperture_icon,
     autofocus_icon,
@@ -59,6 +61,11 @@ TOOL_DETAILS: dict[Tool, tuple] = {
     Tool.ADD_FIELD: (field_icon, "Fields", "Add field", "R"),
 }
 
+FOCUS_CRITERION_NAMES = {
+    FOCUS_ON_SPOT: "Smallest spot (RMS radius)",
+    FOCUS_ON_WAVEFRONT: "Smallest wavefront error (RMS)",
+}
+
 # Where the per-lens actions are, since they are not buttons.
 MOVE_HINT = (
     "\nDrag a lens to move it; drag it past its neighbour to swap them."
@@ -82,10 +89,13 @@ class ToolPalette(QToolBar):
         ``set_tool``.
     autofocus_requested
         The Autofocus button was pressed.
+    focus_criterion_chosen(str)
+        What best focus means was chosen (one of ``focusing.FOCUS_CRITERIA``).
     """
 
     tool_chosen = pyqtSignal(object)
     autofocus_requested = pyqtSignal()
+    focus_criterion_chosen = pyqtSignal(str)
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__("Tools", parent)
@@ -116,9 +126,35 @@ class ToolPalette(QToolBar):
 
         self.addSeparator()
         self.autofocus_action = self._add_button(
-            autofocus_icon(), "Focus", "Autofocus: move the image plane to best focus"
+            autofocus_icon(),
+            "Focus",
+            "Autofocus: move the image plane to best focus.\nRight-click to choose what is best.",
         )
         self.autofocus_action.triggered.connect(self.autofocus_requested.emit)
+        self._add_focus_criteria()
+
+    def _add_focus_criteria(self) -> None:
+        """Give the Focus button its right-click menu of what best focus means."""
+        self.focus_criteria_menu = QMenu(self)
+        group = QActionGroup(self)  # exclusive
+        self.focus_criterion_actions: dict[str, QAction] = {}
+        for criterion, text in FOCUS_CRITERION_NAMES.items():
+            action = QAction(text, group)
+            action.setCheckable(True)
+            action.triggered.connect(
+                lambda _checked=False, criterion=criterion: self.focus_criterion_chosen.emit(
+                    criterion
+                )
+            )
+            self.focus_criteria_menu.addAction(action)
+            self.focus_criterion_actions[criterion] = action
+        self.focus_criterion_actions[FOCUS_ON_SPOT].setChecked(True)
+
+        button = self.widgetForAction(self.autofocus_action)
+        button.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        button.customContextMenuRequested.connect(
+            lambda place: self.focus_criteria_menu.popup(button.mapToGlobal(place))
+        )
 
     def _add_button(self, icon: QIcon, label: str, tooltip: str) -> QAction:
         action = QAction(icon, label, self)
