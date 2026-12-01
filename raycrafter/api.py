@@ -155,8 +155,9 @@ class ElementInfo:
     mount_type : str or None
         ``"Mounted"`` or ``"Unmounted"``; None if unknown, as for most catalogue lenses.
     surface_range : tuple of (int, int) or None
-        Numbers of the element's first and last surface, counted as in the exported ZMX file
-        (the object is surface 0); None for an open aperture, which has none.
+        Numbers of the element's first and last surface, the object being surface 0; None for
+        an open aperture, which has none. An exported ZMX file numbers them one higher if its
+        stop is at the source plane (see ``core.zmx_export``).
     is_stop : bool
         True if the element is the aperture stop (see ``Bench.set_stop``).
     is_back_aperture : bool

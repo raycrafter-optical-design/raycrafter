@@ -1,9 +1,10 @@
 # files: project files and Zemax ZMX import/export
 
 ## Scope
-`c.project_file` `c.zmx_import`; ZMX export is `c.optic_builder.save_zmx` (optics.md); the
-Bench file methods are `raycrafter.design_files` (scripting.md); File menu is `g.file_actions`.
-Tests: unit `test_project_file` `test_zmx_import`; gui `test_files`.
+`c.project_file` `c.zmx_import` `c.zmx_export`; the Bench file methods are
+`raycrafter.design_files` (scripting.md); File menu is `g.file_actions`.
+Tests: unit `test_project_file` `test_zmx_import` `test_zmx_export` `test_zemax_values`;
+gui `test_files`.
 
 ## Map
 - `c.project_file`: `.raycrafter` JSON (`raycrafter-project`, `FORMAT_VERSION`);
@@ -15,7 +16,21 @@ Tests: unit `test_project_file` `test_zmx_import`; gui `test_files`.
   read" (OL workaround: SQAP, COMM, non-stop DIAM; see `optiland_fix.md`), lenses, catalogue
   matching, apertures and rays, fields.
 
+- `c.zmx_import._read_optic` doubles a floating stop's size (OL workaround).
+- `c.zmx_export`: `save_zmx`: the OL system (`c.optic_builder.build_optic_for_beam` /
+  `build_optic_for_object`) written by OL, then its text corrected for Zemax
+  (`fix_semi_diameters`, `set_glass_catalogues` from the vendors' files,
+  `set_paraxial_opd_mode`; see `optiland_fix.md`). With beams that fill no stop and a source
+  plane in front of the first surface, the file's stop is a new surface in air at the source
+  plane (`source_plane_stop_gap_mm`, `put_stop_at_source_plane`).
+- `tests/data/zemax`: files Zemax saved; `test_zemax_values` compares RayCrafter's rays with
+  the numbers in them.
+
 ## Rules and pitfalls
+- Reloading an export in OL or RaCr proves little: reader and writer can share a mistake. Only
+  Zemax says whether a file is right.
+- Exports are UTF-8, which Zemax reads as a single-byte encoding: keep them ASCII (or move to
+  UTF-16 with a byte order mark before writing any other text).
 - New OS field -> save and load it here; bump `FORMAT_VERSION` if old readers would misread;
   old files must still load.
 - ZMX import is lossy and reports every simplification as a note; it refuses aspheres, conics,
@@ -97,3 +112,16 @@ W: one bump per issue (Rob).
 ### 261130 Project format 11: the beam profile (#133)
 D: designs gain a `beam_profile` key; older files open uniform.
 W: one bump per issue (Rob).
+
+### 261201 ZMX export corrects Optiland's text (#9)
+D: `c.zmx_export` edits the file OL writes: fixed `DIAM` + `MEMA` on every surface with an
+aperture, `GCAT` from the vendors' files, `PARM 2 1` on ideal lenses. `CLAP` kept. UTF-8 kept.
+W: Zemax 2024 R1.03 reads OL's bare `DIAM` as automatic. RaCr cannot wait for an OL release.
+Editing text keeps the workaround in one place and leaves `build_optic` (every redraw) alone.
+
+### 261201 Exported stop at the source plane (#106, #9)
+D: beams that fill no stop, source plane in front of the first surface: the file gets a flat
+air surface there with `STOP`, EPD the beam's width there. Later surfaces number one higher
+than in RaCr. Offsets still not written. Rob's choice, after comparing both in Zemax.
+W: Zemax turns tilted beams about its one stop; with it on the first lens the 4f scan system's
+5 deg beam landed 19.6 mm from the axis instead of on it.

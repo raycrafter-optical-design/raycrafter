@@ -1,4 +1,4 @@
-"""Build an Optiland ``Optic`` from the bench state, and export it as a Zemax file.
+"""Build an Optiland ``Optic`` from the bench state.
 
 A fresh Optiland system is built from ``OpticalState`` for every update, rather than
 editing a long-lived one (see agent_docs/optics.md, "Rebuild the OL system on every change"). The
@@ -6,8 +6,8 @@ glasses are the exception: each is loaded once and shared by every system (see `
 
 Most analyses launch each field's rays themselves (``raycrafter.core.ray_launch``), so the
 system they use (``build_optic``) has its object at infinity and Optiland's own fields and
-aperture play no part in them. The MTF and the Zemax export need Optiland's object and
-entrance pupil model instead (``build_optic_for_beam``): there a collimated beam is an
+aperture play no part in them. The MTF and the Zemax export (``zmx_export``) need Optiland's
+object and entrance pupil model instead (``build_optic_for_beam``): there a collimated beam is an
 object at infinity with an entrance pupil diameter equal to the beam diameter, and a
 converging or diverging beam moves the object to a finite (possibly virtual) distance.
 
@@ -25,13 +25,11 @@ import functools
 import warnings
 
 import numpy as np
-from optiland.fileio import save_zemax_file
 from optiland.materials import Material
 from optiland.materials.warnings import OptilandMaterialWarning
 from optiland.optic import Optic
 from optiland.physical_apertures import RadialAperture
 
-from raycrafter.core import ray_launch
 from raycrafter.core.state import (
     AXIS_START_Z,
     BeamField,
@@ -44,6 +42,10 @@ from raycrafter.core.stop import filled_stop
 
 MAX_REMEMBERED_INDICES = 100  # sets of wavelengths a shared glass remembers (see ``glass``)
 CLOSED_INNER_RADIUS_MM = 1.0  # any value above 0 makes a closed aperture block every ray
+# Old Schott glasses for whose names Optiland loads the data of their N- successors, and the
+# Optiland catalogue that holds their own data (see ``_load_glass``).
+OLD_SCHOTT_GLASSES = ("SF5", "SF10", "SF11")
+OLD_SCHOTT_REFERENCE = "SCHOTT-SF"
 AFOCAL_FOCAL_LENGTH_MM = 1e9  # a focal length this long (1000 km) counts as infinite
 
 
@@ -72,7 +74,10 @@ def _load_glass(name: str) -> Material:
         # picks Schott's. The catalogue lenses' glasses are to be checked against Zemax:
         # https://github.com/raycrafter-optical-design/evaluation/issues/4
         warnings.simplefilter("ignore", OptilandMaterialWarning)
-        material = Material(name)
+        # Optiland workaround (0.6.3): by name alone, SF5, SF10 and SF11 get the index of
+        # N-SF5, N-SF10 and N-SF11, which are different glasses (see optiland_fix.md).
+        is_old_glass = name.upper() in OLD_SCHOTT_GLASSES
+        material = Material(name, reference=OLD_SCHOTT_REFERENCE if is_old_glass else None)
     # A glass without absorption data (CaF2, MgF2) makes Optiland print a warning to standard
     # output the first time it is traced, which would corrupt the channel agents talk to
     # RayCrafter on. Optiland has no public way to stop it (see optiland_fix.md).
@@ -321,41 +326,3 @@ def _opening(aperture: PlacedAperture) -> RadialAperture:
         # least CLOSED_INNER_RADIUS_MM as well leaves no ray that qualifies.
         return RadialAperture(r_max=0.0, r_min=CLOSED_INNER_RADIUS_MM)
     return RadialAperture(r_max=aperture.diameter_mm / 2.0)
-
-
-def save_zmx(state: OpticalState, file_path: str) -> None:
-    """Write the system to a Zemax .zmx file.
-
-    Zemax gives every field the same object and entrance pupil, so those come from the
-    selected field. Every field's angle and wavelength is written (each once), with the
-    selected field's wavelength as the primary one. Field offsets are not exported. A finite
-    object is written as one: object distance, object-space NA and object heights (each
-    point's distance from the axis).
-    """
-    selected = state.selected_field
-    if isinstance(selected, ObjectPoint):
-        heights_mm = sorted(
-            {
-                float(np.hypot(point.height_x_mm, point.height_y_mm))
-                for point in state.fields
-                if isinstance(point, ObjectPoint)
-            }
-        )
-        optic = build_optic_for_object(state, selected, field_heights_mm=heights_mm)
-    else:
-        field_angles = sorted(
-            {abs(beam.angle_deg) for beam in state.fields if isinstance(beam, BeamField)}
-        )
-        # Zemax's object and pupil are at the first lens, so describe the beam there.
-        optic = build_optic_for_beam(
-            state, ray_launch.beam_at_first_lens(state, selected), field_angles=field_angles
-        )
-    for wavelength_nm in sorted({beam.wavelength_nm for beam in state.fields}):
-        if wavelength_nm != selected.wavelength_nm:
-            optic.wavelengths.add(wavelength_nm / 1000.0)
-
-    with warnings.catch_warnings():
-        # Glasses missing from Zemax's catalogue are written as model glass; that warning is
-        # expected.
-        warnings.simplefilter("ignore")
-        save_zemax_file(optic, file_path)

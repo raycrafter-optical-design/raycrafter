@@ -63,7 +63,7 @@ class SurfaceLoss:
 
     element_index: int
     lens_name: str
-    surface_number: int  # as in the exported ZMX file
+    surface_number: int  # as in ``OpticalState.surface_range``
     kind: str  # COATED, UNCOATED_SURFACE or CEMENTED
     coating: str  # the lens's coating, as the catalogue names it ("" if unknown)
     reflectance: float  # the share of the light reflected, 0 to 1

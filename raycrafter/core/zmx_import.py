@@ -41,6 +41,7 @@ from pathlib import Path
 
 import numpy as np
 from optiland.fileio import load_zemax_file
+from optiland.optic import Optic
 
 from raycrafter.core.optic_builder import is_diverging
 from raycrafter.core.prescription import (
@@ -113,10 +114,7 @@ def load_zmx(file_path: str, catalog: LensCatalog) -> ZmxImport:
     # on, when it first looks up a glass's refractive index.
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        try:
-            optic = load_zemax_file(file_path)
-        except Exception as error:  # Optiland raises many kinds of error for a bad file
-            raise ZmxImportError(f"Optiland could not read the file: {error}") from error
+        optic = _read_optic(file_path)
 
         surfaces = optic.surfaces.surfaces
         surface_extras = _read_surface_extras(file_path, len(surfaces))
@@ -161,6 +159,30 @@ def load_zmx(file_path: str, catalog: LensCatalog) -> ZmxImport:
         notes=notes,
     )
     return ZmxImport(state, notes)
+
+
+# ----------------------------------------------------------------- reading the file
+
+
+def _read_optic(file_path: str) -> Optic:
+    """The file as an Optiland system, with the size of a floating stop put right.
+
+    Optiland workaround (Optiland 0.6.3): where the system aperture is the stop's size
+    (FLOA), the reader takes the stop's semi-diameter (DIAM) as its diameter, so the stop
+    comes out half as wide. Fixed on Optiland main, not yet released; see optiland_fix.md.
+
+    Raises
+    ------
+    ZmxImportError
+        If Optiland cannot read the file.
+    """
+    try:
+        optic = load_zemax_file(file_path)
+    except Exception as error:  # Optiland raises many kinds of error for a bad file
+        raise ZmxImportError(f"Optiland could not read the file: {error}") from error
+    if optic.aperture is not None and optic.aperture.ap_type == "float_by_stop_size":
+        optic.set_aperture("float_by_stop_size", 2.0 * float(optic.aperture.value))
+    return optic
 
 
 # ------------------------------------------------------- what Optiland does not read

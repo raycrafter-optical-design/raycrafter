@@ -96,6 +96,44 @@ entry to "Retired".
   Check the error messages again at every upgrade.
 
 
+### SF5, SF10 and SF11 load the data of their N- successors
+- **Where:** `raycrafter/core/optic_builder.py`, `_load_glass` (`OLD_SCHOTT_GLASSES`).
+- **Problem (0.6.3):** `Material("SF5")` loads Schott's N-SF5, a different glass; SF10 and
+  SF11 likewise: evaluation issue 17. We name the catalogue that holds the old glasses' data.
+  Glasses Optiland loads from a ZMX file itself are not affected by this workaround; RayCrafter
+  takes only their names from such a file.
+- **Upstream status:** not filed yet (searched 2026-12-01); issue and fix drafted for Rob.
+- **Remove when:** a release loads the right data by name:
+  `test_optiland_still_needs_the_old_glass_workaround` (`tests/test_unit/test_glass_names.py`)
+  then fails.
+
+
+### Zemax reader halves a floating stop
+- **Where:** `raycrafter/core/zmx_import.py`, `_read_optic`.
+- **Problem (0.6.3):** with the aperture set by the stop's size (`FLOA`), the reader takes the
+  stop's `DIAM`, a semi-diameter, as its diameter: evaluation issue 16. The writer has the
+  matching mistake, which `c.zmx_export.fix_semi_diameters` corrects.
+- **Upstream status:** reader and writer are fixed on Optiland `main`, **not yet released**
+  (checked 2026-12-01).
+- **Remove when:** a release contains the fix. Delete the doubling at the same upgrade, or the
+  stop comes out twice as wide (`test_zmx_export.py` then fails).
+
+
+### Zemax writer: semi-diameters, glass catalogues, ideal-lens OPD mode
+- **Where:** `raycrafter/core/zmx_export.py`, which corrects the text `save_zemax_file` wrote.
+- **Problem (0.6.3):** each of these has its own function there.
+  - `fix_semi_diameters`: no `DIAM` for a surface with a physical aperture, and a bare
+    `DIAM <value>` otherwise, which Zemax reads as automatic (evaluation issue 14, confirmed
+    in Zemax). On a stop the fields fill, that value is the diameter, not the radius.
+  - `set_glass_catalogues`: `GCAT` only for glasses made with an explicit reference.
+  - `set_paraxial_opd_mode`: no `PARM 2` on a `PARAXIAL` surface.
+- **Upstream status:** on Optiland `main`, **not yet released** (checked 2026-12-01): the stop's
+  `DIAM` is a radius, and catalogue glasses are named in `GCAT`. The missing `DIAM` flag is
+  unchanged there and not filed (drafted for Rob). `PARM 2`: not filed.
+- **Remove when:** per function, a release writes the same. For the catalogues, check that old
+  names (BK7, SF2) still get theirs.
+
+
 ## Retired
 
 Nothing yet.

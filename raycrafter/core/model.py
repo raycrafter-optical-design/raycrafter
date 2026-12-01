@@ -74,7 +74,6 @@ from raycrafter.core import (
     key_planes,
     moving,
     named_designs,
-    optic_builder,
     overlays,
     placement,
     plossl,
@@ -89,6 +88,7 @@ from raycrafter.core import (
     user_parts,
     vignetting,
     wavefront,
+    zmx_export,
     zmx_import,
 )
 from raycrafter.core.history import UndoHistory, same_design
@@ -900,7 +900,7 @@ class OpticalModel:
         This does not count as saving the design: a ZMX file keeps only the selected field
         and no assemblies or part metadata, so the design would be lost on quitting.
         """
-        optic_builder.save_zmx(self.state, file_path)
+        zmx_export.save_zmx(self.state, file_path)
 
     def save_step(self, file_path: str | Path, ray_rings: int = 0) -> step_export.StepExport:
         """Export the design as a STEP file for CAD (``step_export.export_step``)."""

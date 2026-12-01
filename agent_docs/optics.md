@@ -17,8 +17,8 @@ Tests: unit `test_physics` (ACT508-200-A BFL etc.; must always pass) `test_fast_
   an open one has none; the OL stop is the first lens surface, or the element the flds fill
   (`filled_stop`); `is_afocal` (a focal length of 1000 km or more is
   infinite, #57; use it, not `isfinite`); `build_optic_for_beam` /
-  `build_optic_for_object` (OL's own object + entrance pupil, for MTF and ZMX export);
-  `save_zmx`.
+  `build_optic_for_object` (OL's own object + entrance pupil, for MTF and ZMX export,
+  `c.zmx_export`).
 - `c.ray_launch`: each fld's rays made in numpy (`launch_beam`, `launch_from_point`,
   `pupil_points`), joined and traced in one call (`trace_rays`, via `optic.surfaces.trace`);
   `beam_at_first_lens` carries a beam from SP to the first lens (MTF, ZMX export).
@@ -46,6 +46,8 @@ Tests: unit `test_physics` (ACT508-200-A BFL etc.; must always pass) `test_fast_
   offset or the user's choice. Palette and hue picking: `raycrafter.palette` (gui.md).
 
 ## Rules and pitfalls
+- Load glasses through `c.optic_builder.glass`, never `Material(name)`: by name alone Optiland
+  gives SF5, SF10 and SF11 the wrong data (`optiland_fix.md`).
 - With the scan mirror on, the flds are its scan (every angle x every wavelength, ordered by
   angle then wavelength) and `launch_beam` takes only a fld's angle and vergence: the rays fill
   the mirror's outline. Edit flds only through `c.fields.set_field_value` and the model's
@@ -162,3 +164,8 @@ Strehl, MTF. The 2 SD level may become a setting later.
 W: Rob's choices. Rejected: always Gaussian (camera and telescope light is uniform, Zemax
 comparisons); Gaussian only with the mirror (a laser into a stop would stay uniform).
 N: 261130 stage 2 done: PSF, Strehl, wavefront error and both MTFs use the profile.
+
+### 261201 SF5, SF10, SF11 from Optiland's SCHOTT-SF catalogue
+D: `_load_glass` names that catalogue for these three. Rob agreed.
+W: by name OL 0.6.3 loads the N- glasses (index 2.4e-4 off for SF5 at 1064 nm). With the right
+data SF5 designs match Zemax's rays; SF10 and SF11 are not checked in Zemax.

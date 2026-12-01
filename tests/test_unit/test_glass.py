@@ -214,7 +214,8 @@ def test_tracing_a_glass_without_absorption_data_prints_nothing(capsys):
 
 
 def test_glass_data_borrowed_from_another_glass_is_reported():
-    assert substituted_glass("SF5") == "N-SF5"
+    assert substituted_glass("BK7") == "N-BK7"
+    assert substituted_glass("SF5") is None  # RayCrafter loads its own data
     assert substituted_glass("N-BK7") is None
     assert substituted_glass("CAF2") is None
 

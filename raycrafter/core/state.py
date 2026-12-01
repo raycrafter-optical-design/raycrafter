@@ -544,9 +544,10 @@ class OpticalState:
     def surface_range(self, element_index: int) -> tuple[int, int]:
         """The numbers of the first and last surface of one element.
 
-        Surfaces are numbered as in the optical system and the exported ZMX file: the object
-        is surface 0 and the others follow from 1, left to right. An open aperture has none,
-        so its last number is one less than its first.
+        Surfaces are numbered as in the optical system: the object is surface 0 and the others
+        follow from 1, left to right. An open aperture has none, so its last number is one
+        less than its first. An exported ZMX file numbers them one higher if its stop is at
+        the source plane (see ``zmx_export``).
         """
         first = 1 + sum(lens.surface_count for lens in self.elements[:element_index])
         return first, first + self.elements[element_index].surface_count - 1

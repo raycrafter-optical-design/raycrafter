@@ -81,7 +81,7 @@ errors nearly cancel. Its RMS spot radius is **2.4 µm** on the axis, **38.7 µm
 
 On the axis it is transformed. Spherical aberration is nearly gone, and the spot is now
 smaller than the Airy disk: at its best focus the lens is **diffraction limited** there. The colour focal shift
-is **0.12 mm**, a sixth of the single lens's.
+is **0.11 mm**, less than a sixth of the single lens's.
 
 ![The single lens, then the achromat, on the same scales](step:2,3/focal_rays)
 
@@ -126,7 +126,7 @@ All four lenses, with one scale down each column:
 | on the axis | 0.0 µm | 15.8 µm | 2.4 µm | 5.5 µm |
 | at 5° | 0.0 µm | 46.5 µm | 38.7 µm | 41.8 µm |
 | at 10° | 0.0 µm | 158.3 µm | 157.7 µm | 145.0 µm |
-| Colour focal shift | 0.00 mm | 0.75 mm | 0.12 mm | 0.04 mm |
+| Colour focal shift | 0.00 mm | 0.75 mm | 0.11 mm | 0.04 mm |
 
 The better lenses gain mainly **on the axis and in colour**. At 10° they barely differ. The
 reason is that field curvature and astigmatism dominate there, and for a thin lens with the

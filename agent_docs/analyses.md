@@ -129,7 +129,7 @@ drawn with `plot_geometry.power_curves`.
   wavefront ignore them, #10). Only the `opd` is OL's, corrected for paraxial lenses
   (`c.ideal_lens_path`). Checked against OL on axis, theory, and SMOD4.5 against Zemax.
 - Ask `absorption_range_nm` before a glass's `k`: Optiland has no data for CaF2 and MgF2.
-- Optiland gives SF5 the data of N-SF5 (also SF10, BK7, FD10): results say so in their notes.
+- Optiland gives BK7 the data of N-BK7 (also FD10): results say so in their notes.
 - After the last surface rays are straight lines: move them to another plane with
   position + slope * offset instead of re-tracing (through-focus; autofocus is `c.focusing`, bench.md).
 - A fraction of the light needs equal-area pupil sampling (`c.detector.pupil_points`); the

@@ -31,7 +31,7 @@ Dates: YYMMDD. `(?)` marks a statement not checked against the code.
 | `analyses.md` | `c.analysis` `c.distortion` `c.field_sweep` `c.collimation` `c.focal_rays` `c.overlays` `c.glass_path` `c.transmission` `c.dispersion` `c.vignetting` `c.wavefront` `c.ideal_lens_path` `c.polychromatic` `c.beam_crossing` `c.image_simulation` `c.focus_curves` `c.availability` | spot, through-focus, MTF, ray fan, field curvature, f-number, distortion, footprint, back aperture, RMS against field angle, collimation, rays through focus, teaching overlays, transmission, pulse dispersion, vignetting and relative illumination, wavefront, PSF and Strehl ratio, all wavelengths together (spot, MTF, focus shift), where scanned beams cross, image simulation, which analyses mean anything for a design; adding an analysis |
 | `bench.md` | `c.__init__` `c.state` `c.model` `c.placement` `c.apertures` `c.detector` `c.stop` `c.back_aperture` `c.key_planes` `c.moving` `c.gaps` `c.assemblies` `c.plossl` `c.replacement` `c.gap_optimisation` `c.focusing` `c.focal_links` `c.history` `c.examples` `c.named_designs` | any edit to the bench: place, move, gaps, locks, autofocus, planes on focal points, asm, Plossl, replace, optimise gap, undo |
 | `catalog.md` | `l.*` `c.lens_support` `c.user_parts` `scripts/make_catalogs.py` | lens catalogue, lens selection, user parts |
-| `files.md` | `c.project_file` `c.zmx_import` | `.raycrafter` project files, ZMX import and export |
+| `files.md` | `c.project_file` `c.zmx_import` `c.zmx_export` | `.raycrafter` project files, ZMX import and export |
 | `cad.md` | `c.step_export` `c.step_kernel` | STEP files for CAD tools, the optional CAD library |
 | `gui.md` | `g.*` `raycrafter.palette` `raycrafter.__main__` | anything in the window |
 | `report3d.md` | `r.*` `c.scene` `c.plot_geometry` | HTML report, live report, 3D scene, drawing geometry shared by GUI and report |
@@ -69,7 +69,7 @@ What is left unsupported and matters gets a `known problem` issue (CLAUDE.md).
 3. Project file (files.md): `DESIGN_KEYS`, `_design_to_dict`, `_design_from_dict`; an element
    also `element_to_dict` / `element_from_dict` (shared with `c.user_parts`); bump
    `FORMAT_VERSION` and add `_upgrade_from_version_N` to `_UPGRADES`.
-4. ZMX: `c.optic_builder.save_zmx` and `c.zmx_import.load_zmx`.
+4. ZMX: `c.zmx_export.save_zmx` and `c.zmx_import.load_zmx`.
 5. Optics and analyses: `build_optic`, `launch_rays`, `trace_fast`; time the fast path.
 6. Window (gui.md): `Tool`, `TOOL_DETAILS`, `tool_icons`, `ToolActions.choose_tool`, a
    `ContextBar` page; `SideView.update_view`, `axis_ranges`; `MW.is_dragging`,
