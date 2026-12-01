@@ -102,7 +102,8 @@ report_3d, window, apertures, fold_mirrors, detector, drop_downs, stop, key_plan
   mirror's (`MIRROR_CONTROLS`, `MIRROR_BOXES`), whose room is kept so nothing moves. The beam
   profile's drop-down is beside "Light" (`show_profile`, #133).
 - `lens_browser`: catalogue search tree + filters (`LensFilterControls` live in the context bar:
-  signs, |f|, diameter, vendor, the vendor's coatings). Emits `CatalogEntry` objects. A diameter
+  signs, |f|, diameter, vendor, the vendor's coatings). Emits `CatalogEntry` objects. A complete
+  design's row shows its name (`description`), with the part number under Type. A diameter
   group's rows are built when it is first opened (`_fill_group`; `shown_entries` is the list,
   `_lens_items` only the rows built). Make every group row before any lens row: with thousands of
   rows `setFirstColumnSpanned` costs ~10 ms a call. A slider's free end never limits the other's
