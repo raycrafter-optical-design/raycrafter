@@ -35,6 +35,11 @@ axis. Otherwise the source plane is at the first lens and the beams are centred 
 RayCrafter's own fields are. Either way the gap from the source plane is locked, so moving
 the first lens carries the beams with it.
 
+Stop: where the file's stop is a surface of a lens, that lens is the aperture stop (and the
+surface its own stop, if it is not the front one). The fields fill it only where the file's
+aperture is the stop's size (FLOA); with an entrance pupil diameter the beam is the pupil.
+A stop in air is not made an element.
+
 Clear apertures: Zemax blocks rays only at surfaces with an aperture (CLAP, FLAP, SQAP);
 a semi-diameter (DIAM) only sets the drawn size. RayCrafter blocks rays at every lens rim.
 A lens with no aperture in the file keeps its catalogue or drawn size, which is usually the
@@ -161,6 +166,7 @@ def load_zmx(file_path: str, catalog: LensCatalog) -> ZmxImport:
         surface_z = _surface_z_values(surfaces)
         faces = mirror_faces(folds, surface_z)
 
+        fields_fill_stop = _mark_stop(optic, grouping, notes, file_numbers)
         # The beam is defined at the stop or the first lens; with none, just on axis.
         first_lens_z = grouping.lenses[0].z if grouping.lenses else grouping.image_z
         first_lens_surface = grouping.lens_surface_numbers[0][0] if grouping.lenses else None
@@ -170,6 +176,7 @@ def load_zmx(file_path: str, catalog: LensCatalog) -> ZmxImport:
             first_lens_surface,
             notes,
             file_numbers,
+            fields_fill_stop,
         )
         # Several angles are told apart by colour; with one, the wavelengths are.
         several_angles = len({float(point.y) for point in optic.fields.fields}) > 1
@@ -197,6 +204,7 @@ def load_zmx(file_path: str, catalog: LensCatalog) -> ZmxImport:
         fields=fields,
         source_z=source_z,
         colour_rule=ColourRule.ANGLE if several_angles else ColourRule.WAVELENGTH,
+        fields_fill_stop=fields_fill_stop,
     )
     # The file itself (as it was, folds and all), and the bench as imported, are kept with the
     # design (ImportedSource).
@@ -895,12 +903,45 @@ def _blocks_rays(aperture: ClearAperture, ray_extent: RayExtent, surface_number:
 # --------------------------------------------------------------------------- fields
 
 
+def _mark_stop(optic, grouping: SurfaceGrouping, notes: list[str], file_numbers: list[int]) -> bool:
+    """Make the lens that holds the file's stop the aperture stop; True if the fields fill it.
+
+    The stop is a surface of a lens (a design's own stop, if it is not the lens's front
+    surface). The fields fill it only where the file's aperture is the stop's size (Zemax's
+    "float by stop size"): there the stop sets the beam, as in RayCrafter. With an entrance
+    pupil diameter the stop may be wider than the beam, so it is marked but not filled.
+
+    A stop in air (a scan mirror, a dummy surface) is not marked: RayCrafter has no element
+    to hold it, and a note says so. A stop in front of the first lens is still what the beams
+    are aimed through (see ``_fields_from_optic``).
+    """
+    stop_number = int(optic.surfaces.stop_index)
+    for lens, numbers in zip(grouping.lenses, grouping.lens_surface_numbers):
+        if stop_number not in numbers:
+            continue
+        lens.is_stop = True
+        position = numbers.index(stop_number)
+        if position > 0 and not lens.is_paraxial:
+            # The file's surfaces run front to back; a flipped catalogue lens is stored the other way.
+            stored = len(lens.surfaces) - 1 - position if lens.flipped else position
+            lens.surfaces[stored] = replace(lens.surfaces[stored], is_own_stop=True)
+        return optic.aperture is not None and optic.aperture.ap_type == "float_by_stop_size"
+    first_lens_number = grouping.lens_surface_numbers[0][0] if grouping.lenses else 0
+    if stop_number > first_lens_number:  # in front of the first lens it aims the beams (below)
+        notes.append(
+            f"The stop (surface {file_numbers[stop_number]}) is in air, not on a lens, so no "
+            "element was made the aperture stop."
+        )
+    return False
+
+
 def _fields_from_optic(
     optic,
     first_lens_z: float,
     first_lens_surface: int | None,
     notes: list[str],
     file_numbers: list[int],
+    fields_fill_stop: bool = False,
 ) -> tuple[list[AnyField], float]:
     """RayCrafter fields from the file's aperture, object, stop, field angles and wavelengths.
 
@@ -924,6 +965,8 @@ def _fields_from_optic(
         Notes for the user are appended here.
     file_numbers : list of int
         The file's number of each surface, for what the user is told.
+    fields_fill_stop : bool
+        True if the bench's fields fill the stop, which aims them through it wherever it is.
 
     Returns
     -------
@@ -961,7 +1004,12 @@ def _fields_from_optic(
     if any(float(field_point.x) != 0.0 for field_point in optic.fields.fields):
         notes.append("Field x coordinates were dropped: RayCrafter beams tilt in y only.")
     angles = list(dict.fromkeys(angles))  # each angle once, in the file's order
-    if first_lens_surface is not None and stop_number > first_lens_surface and any(angles):
+    if (
+        first_lens_surface is not None
+        and stop_number > first_lens_surface
+        and any(angles)
+        and not fields_fill_stop
+    ):
         notes.append(
             f"The stop (surface {file_numbers[stop_number]}) is not in front of the first lens, so each "
             "beam was centred on the first lens rather than aimed through the stop."

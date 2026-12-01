@@ -28,6 +28,8 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   back after an odd number of mirrors) are in its module docstring.
 
 - `c.zmx_import._read_optic` doubles a floating stop's size (OL workaround).
+- `c.zmx_import._mark_stop`: a file's stop on a lens surface makes that lens the stop; the flds fill
+  it only with FLOA. A stop in air is only reported (#22).
 - `c.zmx_export`: `save_zmx`: the OL system (`c.optic_builder.build_optic_for_beam` /
   `build_optic_for_object`) written by OL, then its text corrected for Zemax
   (`fix_semi_diameters`, `set_glass_catalogues` from the vendors' files,

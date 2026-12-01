@@ -298,3 +298,42 @@ def test_a_file_whose_image_is_beyond_a_fold_has_the_same_image_distance(tmp_pat
     singlet = loaded.state.elements[0]
     # 30 mm to the fold and 10 mm on to the image, whichever way the file counts.
     assert loaded.state.image_z == pytest.approx(singlet.back_z + 30.0 + 10.0)
+
+
+# The scanner file with its stop moved onto the lens (#106): STOP_SURFACE is 2 (the front) or
+# 3 (the back); a floating stop (FLOA) sets the beam's size, otherwise the entrance pupil does.
+def write_stop_on_lens_zmx(tmp_path, stop_surface: int, floating: bool) -> str:
+    """The scanner file with the stop on a lens surface, floating or with an entrance pupil."""
+    text = SCANNER_ZMX.replace("SURFACES_AFTER_LENS\n", "").replace("IMAGE_NUMBER", "4")
+    text = text.replace("  STOP\n", "")
+    stop_lines = '  STOP\n  DIAM 3 1 0 0 1 ""\n' if floating else "  STOP\n"  # semi-diameter 3 mm
+    text = text.replace(f"SURF {stop_surface}\n", f"SURF {stop_surface}\n{stop_lines}", 1)
+    text = text.replace("ENPD 4\n", "FLOA\n" if floating else "ENPD 4\n")
+    zmx_path = tmp_path / "stop_on_lens.zmx"
+    zmx_path.write_text(text, encoding="utf-8")
+    return str(zmx_path)
+
+
+def test_a_stop_on_the_front_of_a_lens_is_marked_and_not_filled_by_an_entrance_pupil(tmp_path):
+    zmx_path = write_stop_on_lens_zmx(tmp_path, stop_surface=2, floating=False)
+    loaded = load_zmx(zmx_path, OpticalModel().catalog)
+    lens = loaded.state.elements[0]
+    assert lens.is_stop
+    assert not any(surface.is_own_stop for surface in lens.surfaces)  # the front is the default
+    assert not loaded.state.fields_fill_stop  # the beam is the pupil, not the stop
+
+
+def test_a_floating_stop_on_the_back_of_a_lens_is_marked_and_filled(tmp_path):
+    zmx_path = write_stop_on_lens_zmx(tmp_path, stop_surface=3, floating=True)
+    loaded = load_zmx(zmx_path, OpticalModel().catalog)
+    lens = loaded.state.elements[0]
+    assert lens.is_stop
+    assert [surface.is_own_stop for surface in lens.surfaces] == [False, True]
+    assert loaded.state.fields_fill_stop
+    assert not any("stop" in note for note in loaded.notes)  # beams are aimed through it
+
+
+def test_a_stop_in_front_of_the_first_lens_is_not_made_an_element(tmp_path):
+    loaded = load_zmx(write_scanner_zmx(tmp_path), OpticalModel().catalog)
+    assert not any(element.is_stop for element in loaded.state.elements)
+    assert not loaded.state.fields_fill_stop
