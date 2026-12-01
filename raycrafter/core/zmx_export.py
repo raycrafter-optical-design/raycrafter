@@ -17,6 +17,9 @@ fields do not fill a stop, the file gets one more surface: a flat one in air at 
 plane, which carries the stop, with the beam's width there as the entrance pupil diameter.
 It is surface 1, so every later surface has a number one higher than in RayCrafter.
 
+If the output is afocal (``availability.has_afocal_output``), the file ticks Zemax's "Afocal
+Image Space", so that its distortion is measured on the angles of the leaving rays.
+
 Fold mirrors are not in the system Optiland writes (a mirror changes no distance). Their
 folds are put into the corrected text as the last step, by ``zmx_fold_export``: a coordinate
 break, the mirror and a second break for each, with the signs of the surfaces behind an odd
@@ -36,6 +39,7 @@ from optiland.geometries import EvenAsphere
 from optiland.optic import Optic
 
 from raycrafter.core import ray_launch
+from raycrafter.core.availability import has_afocal_output
 from raycrafter.core.optic_builder import (
     build_optic_for_beam,
     build_optic_for_object,
@@ -81,6 +85,8 @@ def save_zmx(state: OpticalState, file_path: str) -> None:
     lines = fix_semi_diameters(lines)
     lines = set_glass_catalogues(lines, glass_catalogues(straight))
     lines = set_paraxial_opd_mode(lines)
+    if has_afocal_output(straight):
+        lines = set_afocal_image_space(lines)
     gap_mm = source_plane_stop_gap_mm(straight)
     if gap_mm is not None:
         beam = straight.selected_field
@@ -285,6 +291,27 @@ def set_paraxial_opd_mode(lines: list[str]) -> list[str]:
             )
             block = [*block[: position + 1], "  PARM 2 1", *block[position + 1 :]]
         corrected += block
+    return corrected
+
+
+def set_afocal_image_space(lines: list[str]) -> list[str]:
+    """Tick Zemax's "Afocal Image Space": the seventh number of ``FTYP`` becomes 1.
+
+    Optiland writes 0. Without it Zemax measures distortion on an image plane that, for an
+    afocal system, is where the scanner is imaged (557 % for the 4f scan example, #124); with
+    it, on the angles of the leaving rays, as RayCrafter does. Found by saving the same file
+    from Zemax with and without the box ticked: the seventh number of ``FTYP`` and a ``HYPR``
+    line changed, and a file with only the first reads as afocal, with only ``HYPR`` as not.
+    """
+    corrected = []
+    for line in lines:
+        words = line.split()
+        if words[:1] == ["FTYP"]:
+            if len(words) < 8:
+                raise ValueError(f"Cannot tick afocal image space: unexpected line {line!r}")
+            words[7] = "1"
+            line = " ".join(words)
+        corrected.append(line)
     return corrected
 
 
