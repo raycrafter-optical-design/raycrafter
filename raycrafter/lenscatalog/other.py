@@ -104,7 +104,7 @@ def entry_from_lens_record(part_number: str, lens_record: dict) -> CatalogEntry:
     """Make a CatalogEntry from one design record.
 
     A design has no product family, so what it is (e.g. "AF Nikkor 80mm f/2.8") takes that
-    place in the lens browser, where the part number alone would say little.
+    place. The lens browser lists it by that name too, as the part number alone says little.
     """
     category = VENDOR_CATEGORY_TO_CATEGORY[lens_record["category"]]
     description = short_description(lens_record["description"])
