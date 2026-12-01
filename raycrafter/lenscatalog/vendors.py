@@ -17,6 +17,18 @@ from raycrafter.lenscatalog.catalog import LensCatalog
 VENDORS = (thorlabs, edmund_optics)  # the order lenses are listed and matched in
 
 
+def vendor_code(vendor_name: str | None) -> str | None:
+    """The short code of a vendor, from its full name, e.g. "TL" for "Thorlabs".
+
+    Returns None for a name that is not a shipped vendor (or for no name), such as a user
+    part's own maker.
+    """
+    for vendor in VENDORS:
+        if vendor.VENDOR_NAME == vendor_name:
+            return vendor.VENDOR_CODE
+    return None
+
+
 @functools.cache
 def load_catalog() -> LensCatalog:
     """Every packaged lens of every vendor, read the first time it is asked for.

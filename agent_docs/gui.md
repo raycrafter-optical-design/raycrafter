@@ -27,7 +27,9 @@ report_3d, window, apertures, detector, drop_downs, stop, key_planes, sweeps, fo
 - `side_view`: SV: draws elements, rays, SP, IP (`update_view`, `fit_to_design`); drags
   (`on_element_dragged`); ghost placement (`start_placement`, `move_ghost`); clicks and hover
   (`on_scene_clicked`, `on_hover`); `is_dragging`. Edits OM directly while dragging, then emits
-  `changed`. HOT.
+  `changed`. HOT. Option (Alt) held over a lens swaps its name tag for the supplier, diameter
+  and focal length (`option_key_held`, `plot_geometry.lens_label_text`); `MW.keyPressEvent`
+  redraws the tag on Option press and release.
 - `lens_shapes`: shapes of lenses and apertures (`shape_for`), drag handle and the
   selected element's glow (`ElementGraphics`); `Placement` ghost.
 - `tag_labels`: the SV's rounded tags: element name tag, and plane captions (source, object,

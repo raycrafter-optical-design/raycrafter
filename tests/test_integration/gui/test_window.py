@@ -2,13 +2,20 @@
 
 import pytest
 from PyQt6.QtCore import QRect, Qt
-from PyQt6.QtGui import QDesktopServices
+from PyQt6.QtGui import QDesktopServices, QKeySequence
 from PyQt6.QtTest import QTest
 
 from raycrafter.gui.about_dialog import DOCS_URL, PROJECT_URL, AboutDialog
 from raycrafter.gui.app import fit_to_screen
 from raycrafter.gui.main_window import MainWindow
 from raycrafter.gui.style import force_light_colour_scheme
+
+
+def test_view_menu_has_shortcuts_for_the_web_report_bench_and_image_simulation(application):
+    window = MainWindow()
+    assert window.web_report_action.shortcut() == QKeySequence("Ctrl+R")
+    assert window.view_bench_action.shortcut() == QKeySequence("Ctrl+B")
+    assert window.image_simulation_action.shortcut() == QKeySequence("Ctrl+I")
 
 
 def test_light_colour_scheme_is_forced(application):
@@ -46,8 +53,8 @@ def test_bench_viewer_lists_highlights_follows_and_deletes(application):
         ("0", "ACT508-200-A"),
         ("1", "LA1509-A"),
     ]
-    assert lens_rows[0].text(3).startswith("Thorlabs, Ø")
-    assert "surfaces 1–3" in lens_rows[0].text(3)
+    assert lens_rows[0].text(3) == "Thorlabs, Ø50.8 mm, f=200 mm"
+    assert lens_rows[1].text(3) == "Thorlabs, Ø25.4 mm, f=99.4 mm"
     assert viewer.field_section.childCount() == 2
     assert viewer.image_row.text(2) == f"{window.model.state.image_z:.1f}"
 

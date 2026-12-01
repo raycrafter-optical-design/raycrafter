@@ -3,7 +3,7 @@
 Scripts and AI agents refer to elements and fields by index (``bench.elements[0]``, ``element_index=0``),
 so the user needs a way to see which number is which. This small, non-modal window lists the
 lenses and apertures (index, name, where they sit on the axis, and details such as a lens's
-vendor and surface numbers), the fields and the image plane, and keeps the positions up to date
+vendor, diameter and focal length), the fields and the image plane, and keeps the positions up to date
 while elements are dragged. Clicking a row highlights that item in the side view. The selected
 element or fields can be deleted from here; nothing else is edited.
 
@@ -29,8 +29,14 @@ from PyQt6.QtWidgets import (
 
 from raycrafter.core.field_colours import field_colours
 from raycrafter.core.model import OpticalModel
-from raycrafter.core.plot_geometry import field_name, field_position_text
-from raycrafter.core.state import ObjectPoint, OpticalState, PlacedAperture, PlacedLens
+from raycrafter.core.plot_geometry import field_name, field_position_text, focal_length_label
+from raycrafter.core.state import (
+    AnyElement,
+    ObjectPoint,
+    OpticalState,
+    PlacedAperture,
+    PlacedLens,
+)
 from raycrafter.gui.field_editor import colour_swatch
 
 COLUMNS = ["Index", "Item", "z (mm)", "Details"]
@@ -39,25 +45,29 @@ ROW_KIND_ROLE = Qt.ItemDataRole.UserRole  # where each row keeps (kind, index)
 WINDOW_SIZE_PX = (720, 360)
 
 
-def part_details(state: OpticalState, element_index: int) -> list[str]:
-    """A lens as a part: vendor and mount (if known), clear aperture and surface numbers; an
-    aperture's opening and surface."""
-    element = state.elements[element_index]
-    first, last = state.surface_range(element_index)
-    surfaces = f"surface {first}" if first == last else f"surfaces {first}–{last}"
+def part_details(element: AnyElement, focal_length_mm: float | None) -> list[str]:
+    """A lens as a part: vendor and mount (if known), clear diameter and focal length; an
+    aperture's opening. ``focal_length_mm`` is None for an aperture."""
     if isinstance(element, PlacedAperture):
         if element.is_open:
             return ["open"]
-        return [f"Ø{element.diameter_mm:g} mm", surfaces]
-    details = [element.vendor, element.mount_type, f"Ø{2.0 * element.semi_aperture:g} mm", surfaces]
+        return [f"Ø{element.diameter_mm:g} mm"]
+    details = [element.vendor, element.mount_type, f"Ø{2.0 * element.semi_aperture:g} mm"]
+    if focal_length_mm is not None:
+        details.append(focal_length_label(focal_length_mm, with_units=True))
     return [detail for detail in details if detail is not None]
 
 
-def element_rows(state: OpticalState) -> list[tuple[str, int, list[str]]]:
-    """One (kind, index, cell texts) per element, for the element section of the list."""
+def element_rows(
+    state: OpticalState, focal_lengths_mm: dict[int, float]
+) -> list[tuple[str, int, list[str]]]:
+    """One (kind, index, cell texts) per element, for the element section of the list.
+
+    ``focal_lengths_mm`` gives each lens's focal length by element index.
+    """
     rows = []
     for index, element in enumerate(state.elements):
-        details = part_details(state, index)
+        details = part_details(element, focal_lengths_mm.get(index))
         if element.is_stop:
             details.append("aperture stop")
         if element.is_back_aperture:
@@ -182,7 +192,14 @@ class BenchViewer(QDialog):
         """
         state = self.model.state
         self.tree.blockSignals(True)  # the selection is restored, not changed by the user
-        elements_changed = self._fill_section(self.element_section, element_rows(state))
+        focal_lengths_mm = {
+            index: self.model.lens_focal_length_mm(index)
+            for index, element in enumerate(state.elements)
+            if isinstance(element, PlacedLens)
+        }
+        elements_changed = self._fill_section(
+            self.element_section, element_rows(state, focal_lengths_mm)
+        )
         fields_changed = self._fill_section(self.field_section, field_rows(state))
         self.image_row.setText(2, f"{state.image_z:.1f}")
         if elements_changed or fields_changed:

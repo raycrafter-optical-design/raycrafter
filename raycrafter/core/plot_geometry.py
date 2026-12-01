@@ -36,6 +36,7 @@ from raycrafter.core.state import (
 from raycrafter.core.stop import filled_stop
 from raycrafter.core.vignetting import VignettingResult
 from raycrafter.core.wavefront import PsfResult
+from raycrafter.lenscatalog.vendors import vendor_code
 
 DEFAULT_AXIS_Z_RANGE = (AXIS_START_Z, 450.0)  # mm of optical axis shown for a design that fits
 DEFAULT_AXIS_Y_RANGE = (-32.0, 32.0)  # mm either side of the axis shown for a design that fits
@@ -158,6 +159,36 @@ def lens_surface_arcs(lens: PlacedLens, point_count: int = 60) -> tuple[np.ndarr
 def back_aperture_tag_text(element: AnyElement) -> str:
     """What the tag over the back aperture says."""
     return "back aperture \u00b7 no size set" if has_no_size(element) else "back aperture"
+
+
+def short_number(value: float) -> str:
+    """A number for a label, to 0.1 and without trailing zeros: "25.5", "200", "-100"."""
+    return f"{round(value, 1):g}"
+
+
+def focal_length_label(focal_length_mm: float, with_units: bool) -> str:
+    """A focal length for a label: "f=200", or "f=200 mm" if ``with_units``; "f=\u221e" for a lens
+    with no power."""
+    if np.isinf(focal_length_mm):
+        return "f=\u221e"
+    units = " mm" if with_units else ""
+    return f"f={short_number(focal_length_mm)}{units}"
+
+
+def lens_label_text(lens: PlacedLens, focal_length_mm: float) -> str:
+    """A lens's label while Option (Alt) is held over it: its supplier, clear diameter and
+    focal length, e.g. "TL, \u00d825.5, f=200" or "EO, \u00d875, f=120".
+
+    The label drops units to stay short. A supplier with no short code is named in full, and
+    a lens with no supplier leaves that part out.
+    """
+    parts = []
+    supplier = vendor_code(lens.vendor) or lens.vendor
+    if supplier:
+        parts.append(supplier)
+    parts.append(f"\u00d8{short_number(2.0 * lens.semi_aperture)}")
+    parts.append(focal_length_label(focal_length_mm, with_units=False))
+    return ", ".join(parts)
 
 
 def aperture_radius_mm(aperture: PlacedAperture, open_diameter_mm: float) -> float:
