@@ -31,7 +31,8 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
 - `c.zmx_export`: `save_zmx`: the OL system (`c.optic_builder.build_optic_for_beam` /
   `build_optic_for_object`) written by OL, then its text corrected for Zemax
   (`fix_semi_diameters`, `set_glass_catalogues` from the vendors' files,
-  `set_paraxial_opd_mode`; see `optiland_fix.md`). With beams that fill no stop and a source
+  `set_paraxial_opd_mode`; see `optiland_fix.md`), then `set_afocal_image_space` if the output is
+  afocal (`c.availability.has_afocal_output`). With beams that fill no stop and a source
   plane in front of the first surface, the file's stop is a new surface in air at the source
   plane (`source_plane_stop_gap_mm`, `put_stop_at_source_plane`). The system written has no
   mirrors (`without_mirrors`); their folds are inserted last (below). Writes to a scratch file
@@ -183,3 +184,12 @@ W: one bump per issue (Rob).
 ### 261201 Project format 13: a lens's own stop (#146)
 D: each saved surface gains `is_own_stop`; older files open with false. User parts: version 3.
 W: bumped again within #146 so that files saved while trying format 12 keep opening.
+
+### 261201 Export ticks Zemax's Afocal Image Space for an afocal output (#124)
+D: `c.zmx_export.set_afocal_image_space` makes the seventh number of `FTYP` 1 when
+`has_afocal_output` (the nearly-afocal test of #130, also behind the distortion of #124). Rob
+agreed. Import ignores the flag.
+W: without it Zemax measures distortion of the 4f scan example on the image plane (557.5 %);
+with it on the leaving angles (-0.2416 %), as RaCr does. Found by saving the system from
+Zemax with and without the box: `FTYP`'s seventh number and `HYPR` changed; a file with only
+the first reads as afocal, one with only `HYPR` does not (Zemax checks, round 04).

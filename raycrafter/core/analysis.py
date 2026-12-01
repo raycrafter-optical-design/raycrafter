@@ -421,7 +421,7 @@ def _aperture_open_diameters(state: OpticalState, optic: Optic) -> dict[int, flo
     return diameters
 
 
-def _system_summary(state: OpticalState, optic: Optic) -> SystemSummary | None:
+def system_summary(state: OpticalState, optic: Optic) -> SystemSummary | None:
     """Effective and back focal length from Optiland's paraxial properties.
 
     Optiland reports the back focal point relative to the image surface, so the back focal
@@ -513,7 +513,7 @@ def trace_fast(
     return FastTrace(
         spots,
         paths,
-        _system_summary(state, optic),
+        system_summary(state, optic),
         state.selected_field_index,
         chief_ray_image_points,
         _aperture_open_diameters(state, optic),
@@ -651,7 +651,7 @@ def compute_f_number(state: OpticalState) -> FNumberResult | None:
         return None
     optic = build_optic(state)
     probe = _probe_transmitted_beam(state, optic)
-    with np.errstate(divide="ignore", invalid="ignore"):  # as in ``_system_summary``
+    with np.errstate(divide="ignore", invalid="ignore"):  # as in ``system_summary``
         effective_focal_length = float(optic.paraxial.f2())
     if is_afocal(effective_focal_length):
         return None  # an afocal system, such as a 4f relay, has no f-number
