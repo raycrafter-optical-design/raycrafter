@@ -20,6 +20,7 @@ has no rays (``SpotResult.has_light`` is False) and the curves are NaN or empty.
 from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
+from typing import NamedTuple
 
 import numpy as np
 from optiland.apodization import GaussianApodization
@@ -36,6 +37,7 @@ from raycrafter.core.beam_profile import (
     ray_weights,
     weighted_mean,
 )
+from raycrafter.core.fold_mirrors import rim_points
 from raycrafter.core.optic_builder import (
     build_optic,
     build_optic_for_beam,
@@ -60,6 +62,7 @@ from raycrafter.core.state import (
     ObjectPoint,
     OpticalState,
     PlacedAperture,
+    PlacedMirror,
 )
 from raycrafter.core.stop import filled_stop
 
@@ -67,6 +70,10 @@ SPOT_RINGS = 6  # hexapolar rings for the spot diagram (127 rays)
 MTF_RAYS = 128
 RAY_FAN_RAYS = 41  # rays across the pupil in each ray fan (odd, so one is the chief ray)
 PUPIL_PROBE_RAYS = 401  # rays across the beam used to find how much of it gets through
+# With a fold mirror, whose outline clips differently in each direction, so many lines through
+# the beam's middle, of so many rays, are used instead.
+MIRROR_PROBE_SPOKES = 36
+MIRROR_PROBE_RAYS = 201
 
 
 # ----------------------------------------------------------------------------- results
@@ -142,7 +149,9 @@ class FNumberResult:
 
     f_number: float  # |effective focal length| / transmitted beam diameter; NaN if no light
     transmitted_beam_diameter: float  # mm of the on-axis beam that gets through every lens
-    beam_is_clipped: bool  # True if a lens rim cuts the beam (transmitted < nominal)
+    # True if a lens rim, aperture or fold mirror cuts the beam; the diameter is then that of the
+    # round beam with the area that gets through
+    beam_is_clipped: bool
 
 
 @dataclass
@@ -352,7 +361,8 @@ def _ray_paths(state: OpticalState, optic: Optic, which: slice) -> RayPaths:
     Row 0 of Optiland's per-surface arrays is the (object) surface at infinity, which leaves
     the rays where they were launched, at the start of the axis; row 1 is the first lens
     surface. A ray blocked by a lens rim is drawn up to the plane of that surface's rim,
-    where it would hit the lens mount, and no further.
+    where it would hit the lens mount, and no further. One that misses a fold mirror is drawn up
+    to the plane of the mirror's face, but not outside the stretch of path the face takes up.
     """
     # Optiland keeps the per-surface ray positions of the most recent trace on its surfaces.
     z_local = np.array(optic.surfaces.z[:, which], dtype=float)
@@ -366,6 +376,11 @@ def _ray_paths(state: OpticalState, optic: Optic, which: slice) -> RayPaths:
     # Optiland stops a blocked ray where it meets the surface's mathematical continuation
     # beyond the rim (and gives NaN if the sphere does not reach that far). Instead, end it
     # on the plane of the rim: continue its straight line from the previous surface to there.
+    mirror_surfaces = {
+        state.surface_range(index)[0]: rim_points(element)[:, 2] - element.z
+        for index, element in enumerate(state.elements)
+        if isinstance(element, PlacedMirror)
+    }
     for ray_index in range(intensity.shape[1]):
         blocked_at = np.flatnonzero(intensity[:, ray_index] <= 0)
         if blocked_at.size == 0:
@@ -373,10 +388,20 @@ def _ray_paths(state: OpticalState, optic: Optic, which: slice) -> RayPaths:
         surface_index = int(blocked_at[0])
         surface = optic.surfaces[surface_index]
         if surface.aperture is not None:  # blocked by a rim (not, say, total internal reflection)
-            rim_z = float(surface.geometry.cs.z + surface.geometry.sag(0.0, surface.aperture.r_max))
             previous = surface_index - 1
-            z_local[surface_index, ray_index] = rim_z
-            distance_z = rim_z - z_local[previous, ray_index]
+            vertex_z = float(surface.geometry.cs.z)
+            if surface_index in mirror_surfaces:
+                # On the face's plane, which far from the axis is far from the mirror: so no
+                # further than the face reaches. NaN if the ray would meet its back.
+                rim = mirror_surfaces[surface_index]
+                face_z = z_local[surface_index, ray_index] - vertex_z
+                end_z = vertex_z + float(
+                    np.clip(face_z if np.isfinite(face_z) else 0.0, rim.min(), rim.max())
+                )
+            else:
+                end_z = vertex_z + float(surface.geometry.sag(0.0, surface.aperture.r_max))
+            z_local[surface_index, ray_index] = end_z
+            distance_z = end_z - z_local[previous, ray_index]
             for position, slope in ((x_local, slope_x), (y_local, slope_y)):
                 position[surface_index, ray_index] = (
                     position[previous, ray_index] + slope[previous, ray_index] * distance_z
@@ -649,39 +674,61 @@ def compute_f_number(state: OpticalState) -> FNumberResult | None:
     if not state.lenses or not isinstance(beam, BeamField):
         return None
     optic = build_optic(state)
-    transmitted_diameter_mm, launched_diameter_mm = _measure_transmitted_diameter(state, optic)
+    probe = _probe_transmitted_beam(state, optic)
     with np.errstate(divide="ignore", invalid="ignore"):  # as in ``_system_summary``
         effective_focal_length = float(optic.paraxial.f2())
     if is_afocal(effective_focal_length):
         return None  # an afocal system, such as a 4f relay, has no f-number
-    if transmitted_diameter_mm > 0.0:
-        f_number = abs(effective_focal_length) / transmitted_diameter_mm
+    if probe.equal_area_diameter_mm > 0.0:
+        f_number = abs(effective_focal_length) / probe.equal_area_diameter_mm
     else:
         f_number = float("nan")
     return FNumberResult(
         f_number=f_number,
-        transmitted_beam_diameter=transmitted_diameter_mm,
-        beam_is_clipped=transmitted_diameter_mm < launched_diameter_mm * (1.0 - 1e-9),
+        transmitted_beam_diameter=probe.equal_area_diameter_mm,
+        beam_is_clipped=probe.is_clipped,
     )
 
 
 def transmitted_beam_diameter(state: OpticalState) -> float:
-    """Diameter (mm) of the part of the selected field's beam that gets through every lens.
+    """Diameter (mm) of the smallest circle about the chief ray that holds the part of the
+    selected field's beam that gets through every lens.
 
     The beam is taken on axis (no angle or offset), so this measures what the lens rims
-    allow, not vignetting. See ``_measure_transmitted_diameter``.
+    allow, not vignetting. For a round clip it is the diameter of what gets through; a fold
+    mirror may clip more along one direction, and then it is the longest extent. See
+    ``_probe_transmitted_beam``.
     """
-    return _measure_transmitted_diameter(state, build_optic(state))[0]
+    return _probe_transmitted_beam(state, build_optic(state)).widest_diameter_mm
 
 
-def _measure_transmitted_diameter(state: OpticalState, optic: Optic) -> tuple[float, float]:
-    """The on-axis beam's diameter (mm) that gets through, and the diameter launched.
+class _BeamProbe(NamedTuple):
+    """What ``_probe_transmitted_beam`` finds, as diameters at the source plane (mm)."""
+
+    widest_diameter_mm: float  # of the smallest circle about the chief ray holding what passes
+    equal_area_diameter_mm: float  # of the circle with the area of what passes
+    launched_diameter_mm: float  # of the beam as launched
+    is_clipped: bool  # whether any of the beam is cut off
+
+
+def _probe_transmitted_beam(state: OpticalState, optic: Optic) -> _BeamProbe:
+    """How much of the on-axis beam gets through (see ``_BeamProbe``).
 
     A dense fan of rays across the selected field's beam, put on axis, is traced, and the
     widest ray that gets through sets the transmitted diameter (0 if none does). Widths are
     measured where the rays cross the source plane, from the middle (chief) ray, so they
     are right whether the beam is launched as described or to fill the stop. Only a beam
     has a diameter.
+
+    Lens rims and apertures are round, so one fan across the beam says it all. A fold
+    mirror's outline is not: it clips differently along and across its tilt, and the light
+    that gets through is not round. Where a mirror cuts some of the beam (found by tracing
+    ``MIRROR_PROBE_SPOKES`` fans through the beam's middle with and without the mirrors), the
+    beam that gets through is described by those fans instead: by its farthest ray
+    (``widest``) and by the circle of equal area, the root mean square of the extents along
+    them (``equal_area``). Both are the same however the mirror turns the light, and a beam
+    clipped in x alone is found to be clipped. Where no mirror cuts any of it, the result is
+    that of the bench without the mirrors.
 
     Raises
     ------
@@ -692,6 +739,16 @@ def _measure_transmitted_diameter(state: OpticalState, optic: Optic) -> tuple[fl
     if not isinstance(beam, BeamField):
         raise TypeError("Only a beam has a transmitted diameter; this field is an object point")
     on_axis_beam = replace(beam, angle_deg=0.0, offset_mm=0.0)
+    if any(isinstance(element, PlacedMirror) for element in state.elements):
+        spokes = _trace_spokes(state, optic, on_axis_beam)
+        bare_state = replace(
+            state, elements=[e for e in state.elements if not isinstance(e, PlacedMirror)]
+        )
+        bare = _trace_spokes(bare_state, build_optic(bare_state), on_axis_beam)
+        if np.any(spokes.getting_through != bare.getting_through):
+            return _probe_of_spokes(spokes)
+        # No mirror cuts any of the light: as on a bench with no mirror.
+
     pupil_x, pupil_y = pupil_points("line_y", PUPIL_PROBE_RAYS)
     rays = launch_rays(state, on_axis_beam, optic, pupil_x, pupil_y)
     # Where each ray crosses the source plane, read before the trace moves the rays on.
@@ -701,7 +758,62 @@ def _measure_transmitted_diameter(state: OpticalState, optic: Optic) -> tuple[fl
     launched = np.asarray(rays.i, dtype=float) > 0  # all, unless some could not be aimed
     getting_through = transmitted(trace_rays(optic, rays))
     nominal = 2.0 * float(half_widths[launched].max(initial=0.0))
-    return 2.0 * float(half_widths[getting_through].max(initial=0.0)), nominal
+    widest = 2.0 * float(half_widths[getting_through].max(initial=0.0))
+    return _BeamProbe(widest, widest, nominal, widest < nominal * (1.0 - 1e-9))
+
+
+class _Spokes(NamedTuple):
+    """The rays of ``_spoke_points`` traced: for each, whether it was launched and gets
+    through, and how far (mm) it crossed the source plane from the chief ray (the first)."""
+
+    launched: np.ndarray
+    getting_through: np.ndarray
+    half_widths: np.ndarray
+
+
+def _trace_spokes(state: OpticalState, optic: Optic, beam: BeamField) -> _Spokes:
+    """Trace ``_spoke_points`` of a beam through the system (see ``_probe_transmitted_beam``)."""
+    pupil_x, pupil_y = _spoke_points()
+    rays = launch_rays(state, beam, optic, pupil_x, pupil_y)
+    # Where each ray crosses the source plane, read before the trace moves the rays on.
+    distance_mm = state.beam_reference_z() - AXIS_START_Z
+    crossing_x = np.asarray(rays.x + distance_mm * rays.L / rays.N, dtype=float)
+    crossing_y = np.asarray(rays.y + distance_mm * rays.M / rays.N, dtype=float)
+    launched = np.asarray(rays.i, dtype=float) > 0
+    getting_through = transmitted(trace_rays(optic, rays))
+    half_widths = np.hypot(crossing_x - crossing_x[0], crossing_y - crossing_y[0])
+    return _Spokes(launched, getting_through, half_widths)
+
+
+def _probe_of_spokes(spokes: _Spokes) -> _BeamProbe:
+    """The transmitted beam from the traced spokes: how far along each of them (both halves
+    of every line) a ray gets through, as the circle holding them all and the circle of equal
+    area (twice the root mean square of those reaches)."""
+    lines = (MIRROR_PROBE_SPOKES, MIRROR_PROBE_RAYS)
+    through_on_line = spokes.getting_through[1:].reshape(lines)
+    reach_on_line = np.where(through_on_line, spokes.half_widths[1:].reshape(lines), 0.0)
+    middle = MIRROR_PROBE_RAYS // 2
+    reach = np.concatenate(
+        [reach_on_line[:, middle + 1 :].max(axis=1), reach_on_line[:, :middle].max(axis=1)]
+    )
+    if not spokes.getting_through[0]:
+        reach = np.zeros_like(reach)
+    nominal = 2.0 * float(spokes.half_widths[spokes.launched].max(initial=0.0))
+    is_clipped = bool(spokes.getting_through[spokes.launched].sum() < spokes.launched.sum())
+    return _BeamProbe(
+        2.0 * float(reach.max()), 2.0 * float(np.sqrt(np.mean(reach**2))), nominal, is_clipped
+    )
+
+
+def _spoke_points() -> tuple[np.ndarray, np.ndarray]:
+    """Pupil places for finding how much of the beam gets through a mirror: the middle first,
+    then ``MIRROR_PROBE_SPOKES`` straight lines of ``MIRROR_PROBE_RAYS`` (an odd number) places
+    each across the pupil through its middle, in directions evenly spread over half a turn."""
+    angle = np.pi * np.arange(MIRROR_PROBE_SPOKES) / MIRROR_PROBE_SPOKES
+    along = np.linspace(-1.0, 1.0, MIRROR_PROBE_RAYS)
+    pupil_x = np.append(0.0, np.outer(np.cos(angle), along).ravel())
+    pupil_y = np.append(0.0, np.outer(np.sin(angle), along).ravel())
+    return pupil_x, pupil_y
 
 
 def stop_clipped_by(state: OpticalState) -> int | None:
@@ -755,6 +867,12 @@ def compute_mtf(state: OpticalState) -> MtfResult:
     that gets through on axis (see "Optiland's FFT MTF" below). An object point's cone is not
     narrowed like this, so where a rim cuts it the cutoff frequency is too high (#142). The
     result is empty if no light gets through, or Optiland cannot trace the rays it needs.
+
+    A fold mirror can clip the beam unevenly. Optiland's pupil is then the smallest circle
+    holding what gets through (``transmitted_beam_diameter``) and the rays the mirror blocks
+    are dark in it, so each curve is that of the true pupil along its own axis (tangential
+    is along y, sagittal along x: they swap if the mirror turns the light the other way). The
+    diffraction-limit curve is still that of the circle, so a narrower axis falls below it.
     """
     no_result = MtfResult(np.empty(0), np.empty(0), np.empty(0), np.empty(0))
     # A stop imaged to infinity (telecentric) makes Optiland's pupil position divide by

@@ -131,7 +131,7 @@ def compute_focal_rays(state: OpticalState, field_index: int | None = None) -> F
     start = min(0.0, *real_foci) - margin
     end = max(0.0, *real_foci) + margin
     extra = 0.5 * (VIEW_WIDENING - 1.0) * (end - start)
-    start = max(start - extra, state.last_back_z() - state.image_z)
+    start = max(start - extra, state.last_back_z_ignoring_mirrors() - state.image_z)
     end += extra
     centre_mm = _chief_height_mm(state, wavelengths, y, through, pupil_x.size)
 
@@ -165,7 +165,7 @@ def real_focus_mm(state: OpticalState, spot: SpotResult) -> float:
     focus = best_focus_offset(
         (spot.position_x, spot.position_y), (spot.slope_x, spot.slope_y), spot.weight
     )
-    behind_lens = state.image_z + focus > state.last_back_z()
+    behind_lens = state.image_z + focus > state.last_back_z_ignoring_mirrors()
     return focus if behind_lens and abs(focus) <= FURTHEST_FOCUS_MM else float("nan")
 
 

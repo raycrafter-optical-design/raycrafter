@@ -1,12 +1,12 @@
 # bench: the bench state and every edit to it
 
 ## Scope
-`c.__init__` (exports OM) `c.state` `c.model` `c.placement` `c.apertures` `c.detector`
+`c.__init__` (exports OM) `c.state` `c.model` `c.placement` `c.apertures` `c.fold_mirrors` `c.detector`
 `c.stop` `c.back_aperture` `c.key_planes` `c.moving` `c.gaps` `c.assemblies` `c.plossl` `c.replacement` `c.gap_optimisation` `c.focusing` `c.focal_links` `c.history` `c.examples`
 `c.named_designs`.
 Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane` `test_assemblies`
 `test_plossl` `test_lens_replacement` `test_gap_optimisation` `test_undo` `test_unsaved_changes`
-`test_apertures` `test_aperture_in_locked_gap` `test_detector` `test_stop` `test_back_aperture`
+`test_apertures` `test_fold_mirrors` `test_aperture_in_locked_gap` `test_detector` `test_stop` `test_back_aperture`
 `test_key_planes` `test_focusing` `test_focal_links` `test_examples`; gui `test_placing` `test_gaps` `test_assemblies` `test_undo`
 `test_apertures` `test_detector`.
 
@@ -23,6 +23,9 @@ Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane
   (`source_plane_problem`, `front_limits`, `keep_source_gap`, `FIRST_ELEMENT_MIN_Z`).
 - `c.apertures`: `make_aperture`, `set_aperture_diameter`, `open_diameter_mm` (drawn size of
   an open one).
+- `c.fold_mirrors`: flat fold mirrors (`PlacedMirror`, #150): `make_mirror`, `set_mirror`,
+  `face_axes`, `rim_points` (outline for drawing). Traced unfolded, as a tilted air surface with
+  the face's outline (`c.optic_builder`); `z` stays distance along the light.
 - `c.detector`: the sensor on the IP (`OS.detector`, one at most): `set_detector`,
   `changed_detector`, `remove_detector`, `place_detector`; equal-area `pupil_points` and
   `contains`. `c.analysis` traces them.
@@ -87,13 +90,18 @@ Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane
   edit that copies an element decides which copy keeps the id: a replacement takes the old
   one's (`c.replacement`), added copies get new ones (`c.plossl`, `UserPart.elements_at`;
   `c.placement` renews any id already taken).
-- `OS.elements` mixes lenses and apertures: index code works on elements; code that needs optics
+- `OS.elements` mixes lenses, apertures and fold mirrors: index code works on elements; code that needs optics
   of a lens uses `OS.lenses` or `isinstance(e, PlacedLens)`.
 - "First lens" and "first element" differ. Source gap, object-point aiming and object distance
   use the first *lens* (`first_lens_z`); OL's z origin uses the first *surface*
   (`first_surface_z`).
 - Every edit that can move the first lens or put something in front of the SP checks
   `placement.source_plane_problem` (on a copy first) and refuses.
+- A fold mirror is a "thin insert" (`c.state.is_thin_insert`) as an aperture is: the rules for
+  placing, locked gaps and deleting test that, not `PlacedAperture`. It is never the stop or the
+  back aperture, and an assembly holding one cannot be flipped. Its face reaches in front of and
+  behind its z; nothing keeps it clear of its neighbours. `OS.last_back_z_ignoring_mirrors` and
+  `first_surface_z_ignoring_mirrors` are what analyses use to see the lenses (analyses.md).
 - The detector is not an element: it lives on the IP, blocks nothing and is not in OL or ZMX.
 - The back aperture is a mark like the stop: replacing the lens passes it on, a Plossl keeps it
   on its first lens, it changes no optics (left out of `modified_since_import`), not in ZMX. It
@@ -282,6 +290,15 @@ written to project or ZMX files; a replacement takes over the old lens's id. Par
 W: an index changes as elements move, also by hand between two calls of a connected script.
 Scripts need to hold a lens only while they run; saving ids needs a new file format. Random,
 not counted: a stale id never matches an element of a later session.
+
+### 261201 Fold mirrors: straight path, traced unfolded (#60, #150)
+D: a flat mirror is an element (`PlacedMirror`) with no thickness along the path, traced as a
+tilted air surface that clips; nothing reflects. z is distance along the light. Round,
+rectangular or elliptical (45 degrees). Never the stop; may go into locked gaps and assemblies,
+as apertures may; an assembly holding one is not flipped. Rob agreed.
+W: OL is wrong or refuses after a mirror (thin lens, paraxial engine: evaluation issues 1, 2, 8),
+and unfolded every length rule and analysis carries over. Cannot do tilted plates, curved or
+scanning mid-path mirrors (#151).
 
 ### 261201 A design brings its own stop, filled (#146)
 D: a lens with its own stop put on a bench with no stop becomes the stop and the fields fill it

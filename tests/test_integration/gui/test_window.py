@@ -179,6 +179,41 @@ def test_an_agent_edits_the_open_window_and_it_redraws(application, tmp_path):
     assert not endpoint_path.exists()
 
 
+def test_an_agent_adds_a_fold_mirror_to_the_open_window_and_it_can_be_undone(application, tmp_path):
+    from raycrafter.control.link import LinkClient
+    from raycrafter.gui.agent_link import AgentLink
+
+    window = MainWindow()
+    window.show()
+    endpoint_path = tmp_path / "agent_link.json"
+    agent_link = AgentLink(window, endpoint_path)
+    agent_link.start()
+    try:
+        client = LinkClient(endpoint_path)
+        design = call_agent_tool_from_another_thread(
+            application, client, "insert_mirror", {"z_mm": 400.0, "turn_deg": 270.0}
+        )
+        assert design["elements"][1]["type"] == "fold_mirror"
+        assert len(window.side_view.element_graphics) == 2  # the picture followed the model
+
+        call_agent_tool_from_another_thread(
+            application, client, "set_mirror", {"element": 1, "incidence_deg": 30.0}
+        )
+        assert window.model.state.elements[1].incidence_deg == 30.0
+        where = call_agent_tool_from_another_thread(
+            application, client, "get_position_in_space", {"z_mm": 400.0}
+        )
+        assert where["leg"] == 1
+
+        window.undo()
+        assert window.model.state.elements[1].incidence_deg == 45.0
+        window.undo()
+        assert len(window.model.state.elements) == 1
+    finally:
+        agent_link.stop()
+        window.close()
+
+
 # The narrowest laptop screens in use are about this wide, e.g. a 13" MacBook set to larger text.
 NARROW_SCREEN_PX = 1150
 

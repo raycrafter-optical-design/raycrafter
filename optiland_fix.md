@@ -139,7 +139,9 @@ entry to "Retired".
 
 ### Zemax writer: semi-diameters, glass catalogues, ideal-lens OPD mode
 - **Tracked in:** [evaluation#18](https://github.com/raycrafter-optical-design/evaluation/issues/18), [evaluation#19](https://github.com/raycrafter-optical-design/evaluation/issues/19).
-- **Where:** `raycrafter/core/zmx_export.py`, which corrects the text `save_zemax_file` wrote.
+- **Where:** `raycrafter/core/zmx_export.py`, which corrects the text `save_zemax_file` wrote;
+  `raycrafter/core/zmx_fold_export.py`, which then inserts the fold mirrors (coordinate breaks
+  and mirror surfaces), as Optiland's writer has no way to write a fold.
 - **Problem (0.6.3):** each of these has its own function there.
   - `fix_semi_diameters`: no `DIAM` for a surface with a physical aperture, and a bare
     `DIAM <value>` otherwise, which Zemax reads as automatic (evaluation issue 14, confirmed

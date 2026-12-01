@@ -34,7 +34,7 @@ from raycrafter.core.glass_path import (
     refractive_index,
     substitution_notes,
 )
-from raycrafter.core.state import OpticalState
+from raycrafter.core.state import OpticalState, PlacedMirror
 from raycrafter.core.transmission import spectrum_wavelengths
 
 SPEED_OF_LIGHT_UM_PER_FS = 0.299792458
@@ -191,6 +191,8 @@ def compute_dispersion(state: OpticalState, field_index: int | None = None) -> D
             f"Paraxial lenses contain no glass, so add nothing: {', '.join(path.paraxial_lenses)}"
         )
     notes += substitution_notes([piece.glass for piece in path.pieces])
+    if any(isinstance(element, PlacedMirror) for element in state.elements):
+        notes.append("Fold mirrors are taken to add no dispersion")
     return DispersionResult(
         path.field_index,
         path.wavelength_nm,

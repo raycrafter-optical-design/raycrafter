@@ -11,7 +11,9 @@ object and entrance pupil model instead (``build_optic_for_beam``): there a coll
 object at infinity with an entrance pupil diameter equal to the beam diameter, and a
 converging or diverging beam moves the object to a finite (possibly virtual) distance.
 
-A set aperture is a flat surface in air; an open one is left out, as it blocks nothing.
+A set aperture is a flat surface in air; an open one is left out, as it blocks nothing. A fold
+mirror is a tilted flat surface in air, which blocks rays outside its outline and reflects none:
+the design is traced unfolded (see ``fold_mirrors``).
 
 Every lens surface is given its clear aperture, so rays that pass outside a lens's rim are
 blocked: Optiland sets their intensity to zero, and the analyses leave them out. Without
@@ -22,23 +24,31 @@ surfaces, giving wrong results or NaN where a sphere does not reach that far (is
 from __future__ import annotations
 
 import functools
+import math
 import warnings
 
 import numpy as np
-from optiland.geometries import EvenAsphere
+from optiland.geometries import EvenAsphere, Plane
 from optiland.materials import Material
 from optiland.materials.warnings import OptilandMaterialWarning
 from optiland.optic import Optic
-from optiland.physical_apertures import RadialAperture
+from optiland.physical_apertures import (
+    BaseAperture,
+    EllipticalAperture,
+    RadialAperture,
+    RectangularAperture,
+)
 
 from raycrafter.core.prescription import LensSurface
 from raycrafter.core.state import (
     AXIS_START_Z,
     BeamField,
+    MirrorShape,
     ObjectPoint,
     OpticalState,
     PlacedAperture,
     PlacedLens,
+    PlacedMirror,
 )
 from raycrafter.core.stop import filled_stop, stop_surface_number
 
@@ -246,7 +256,7 @@ def _add_element_and_image_surfaces(optic: Optic, state: OpticalState) -> None:
     """Add the surfaces of every lens and set aperture, then the image surface.
 
     Elements are chained left to right; a paraxial lens is a single Optiland paraxial
-    surface, and a set aperture a flat surface in air. An open aperture blocks nothing and
+    surface, a set aperture a flat surface in air and a fold mirror a tilted one. An open aperture blocks nothing and
     is left out. The last surface of each element is followed by air up to the next one (or
     the image plane). Each lens surface has its clear aperture (its own, or else the
     lens's), which blocks rays outside the rim. The stop is on the element the fields fill
@@ -286,6 +296,23 @@ def _add_element_and_image_surfaces(optic: Optic, state: OpticalState) -> None:
                 is_stop=is_stop,
                 aperture=_opening(element),
             )
+            surface_index += 1
+            continue
+
+        if isinstance(element, PlacedMirror):
+            optic.surfaces.add(
+                index=surface_index,
+                radius=np.inf,
+                thickness=gap_after,
+                is_stop=is_stop,
+                aperture=_face_outline(element),
+                # Optiland turns a surface about x first and then about z
+                # (``fold_mirrors.face_axes`` is the same).
+                rx=math.radians(element.incidence_deg),
+                rz=math.radians(element.turn_deg - 90.0),
+            )
+            mirror_surface = optic.surfaces.surfaces[surface_index]
+            mirror_surface.geometry = _MirrorFace(mirror_surface.geometry.cs)
             surface_index += 1
             continue
 
@@ -373,6 +400,31 @@ def _check_asphere_intersections(optic: Optic, surface_index: int) -> None:
         max_iter=geometry.max_iter,
         coefficients=geometry.coefficients,
     )
+
+
+class _MirrorFace(Plane):
+    """The plane of a fold mirror's face: a ray that would meet its back does not meet it.
+
+    Traced unfolded, light goes on through the face, so a ray on the wrong side of it (its
+    angle to the normal 90 degrees or more, as with a steep mirror and a wide field) would
+    count as reflected. It gets NaN, as any ray that misses a surface does.
+    """
+
+    def distance(self, rays):
+        """How far each ray travels to the face; NaN if it would meet the back of it."""
+        # In the face's own axes its z is the side the unfolded light goes on to.
+        return np.where(rays.N > 0.0, super().distance(rays), np.nan)
+
+
+def _face_outline(mirror: PlacedMirror) -> BaseAperture:
+    """Optiland's aperture for a fold mirror, in the face's own axes: x across the tilt and y
+    along it."""
+    half_width, half_length = mirror.half_width_mm, mirror.half_length_mm
+    if mirror.shape == MirrorShape.RECTANGLE:
+        return RectangularAperture(-half_width, half_width, -half_length, half_length)
+    if mirror.shape == MirrorShape.ELLIPSE:
+        return EllipticalAperture(a=half_width, b=half_length)
+    return RadialAperture(r_max=half_width)
 
 
 def _opening(aperture: PlacedAperture) -> RadialAperture:

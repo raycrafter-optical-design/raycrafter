@@ -47,6 +47,7 @@ from raycrafter.core.focus_curves import (
     compute_field_curvature,
     compute_through_focus,
 )
+from raycrafter.core.fold_path import ORIENTED_PLOTS, image_orientation_text
 from raycrafter.core.overlays import Annotations, compute_annotations
 from raycrafter.core.plot_geometry import (
     MAPPING_NAMES,
@@ -68,6 +69,8 @@ from raycrafter.core.plot_geometry import (
     largest_magnitude,
     length_line_heights_mm,
     lens_outline,
+    mirror_outline_mm,
+    mirror_tag_text,
     overlay_plane_labels,
     power_angles_deg,
     power_axis_label,
@@ -80,7 +83,7 @@ from raycrafter.core.plot_geometry import (
     spot_view_half_width_um,
     vignetting_curves,
 )
-from raycrafter.core.state import OpticalState, PlacedAperture, PlacedLens
+from raycrafter.core.state import OpticalState, PlacedAperture, PlacedLens, PlacedMirror
 from raycrafter.core.stop import stop_index
 from raycrafter.core.transmission import compute_transmission_spectrum
 from raycrafter.core.vignetting import VignettingResult, compute_vignetting
@@ -220,6 +223,25 @@ def draw_aperture(axes, aperture: PlacedAperture, open_diameter_mm: float) -> No
         )
 
 
+def draw_fold_mirror(axes, mirror: PlacedMirror, y_range: tuple[float, float]) -> None:
+    """A fold mirror: its tilted face at true angle and size, with a tag saying that the path
+    is drawn straight past it (as the window's side view does)."""
+    colour = palette.ASSEMBLY if mirror.assembly_id is not None else palette.FOLD_MIRROR
+    outline_z, outline_y = mirror_outline_mm(mirror)
+    axes.plot(outline_z, outline_y, color=colour, linewidth=2.4, zorder=4, solid_capstyle="butt")
+    axes.text(
+        mirror.z,
+        min(float(outline_y.max()) + 1.0, y_range[1] * 0.95),
+        mirror_tag_text(mirror),
+        color="white",
+        fontsize=9.0,
+        ha="center",
+        va="bottom",
+        zorder=6,
+        bbox={"boxstyle": "round,pad=0.25", "facecolor": colour, "edgecolor": "none"},
+    )
+
+
 def draw_ray_diagram(
     state: OpticalState,
     fast_trace: FastTrace,
@@ -260,6 +282,9 @@ def draw_ray_diagram(
         if isinstance(lens, PlacedAperture):
             draw_aperture(axes, lens, fast_trace.aperture_open_diameters_mm[element_index])
             continue
+        if isinstance(lens, PlacedMirror):
+            draw_fold_mirror(axes, lens, y_range)
+            continue
         colour = palette.ASSEMBLY if lens.assembly_id is not None else palette.LENS
         if lens.is_paraxial:
             draw_paraxial_lens(axes, lens)
@@ -278,6 +303,7 @@ def draw_ray_diagram(
                 aperture_radius_mm(element, fast_trace.aperture_open_diameters_mm[stop])
             )
         else:
+            assert isinstance(element, PlacedLens)  # a mirror is never the stop
             top_mm = element.semi_aperture
         axes.text(
             0.5 * (element.z + element.back_z),
@@ -928,6 +954,20 @@ PLOT_KINDS = (
 
 
 def draw_named_plot(state: OpticalState, kind: str) -> Figure:
+    """Run the analysis behind one of PLOT_KINDS on ``state`` and draw it (see ``_draw_plot``).
+
+    A picture of the image (``fold_path.ORIENTED_PLOTS``) says, in a footnote, if the folds
+    of the design make the real image a mirror image of it.
+    """
+    figure = _draw_plot(state, kind)
+    note = image_orientation_text(state) if kind in ORIENTED_PLOTS else ""
+    if note:
+        figure.text(0.01, 0.003, note, fontsize=7, color=palette.TEXT_MUTED, va="bottom", wrap=True)
+        figure.subplots_adjust(bottom=max(figure.subplotpars.bottom, 0.18))
+    return figure
+
+
+def _draw_plot(state: OpticalState, kind: str) -> Figure:
     """Run the analysis behind one of PLOT_KINDS on ``state`` and draw it.
 
     MTF, ray fan, through-focus and field curvature show the selected field; the ray and

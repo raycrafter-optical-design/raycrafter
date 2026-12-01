@@ -22,7 +22,7 @@ from dataclasses import dataclass
 import numpy as np
 
 from raycrafter.core.prescription import LensSurface, face_sag
-from raycrafter.core.state import AnyElement, OpticalState, PlacedAperture, PlacedLens
+from raycrafter.core.state import AnyElement, OpticalState, PlacedLens, is_thin_insert
 
 MIN_IMAGE_GAP_MM = 1.0  # the image plane stays at least this far behind the last lens
 SURFACE_SAMPLE_COUNT = 200  # heights at which two facing surfaces are compared
@@ -160,9 +160,9 @@ def blocks(state: OpticalState) -> list[list[int]]:
 
 
 def is_held_aperture(state: OpticalState, element_index: int) -> bool:
-    """True for an aperture with a locked gap on both sides, among lenses.
+    """True for an aperture or fold mirror with a locked gap on both sides, among lenses.
 
-    An aperture has no thickness, so unlike a lens it may stand inside a locked gap, which
+    It has no thickness, so unlike a lens it may stand inside a locked gap, which
     it splits into two locked ones (see ``placement``). It can then be dragged on its own, or
     deleted, and the lenses stay as they were. The gap to the image plane
     counts as the gap behind the last element. An aperture in a group of apertures alone,
@@ -171,7 +171,7 @@ def is_held_aperture(state: OpticalState, element_index: int) -> bool:
     _check_element_index(state, element_index)
     elements = state.elements
     element = elements[element_index]
-    if not isinstance(element, PlacedAperture):
+    if not is_thin_insert(element):
         return False
     is_last = element_index == len(elements) - 1
     locked_in_front = element_index > 0 and elements[element_index - 1].locked_to_next

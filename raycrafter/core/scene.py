@@ -7,8 +7,14 @@ nothing but triangle meshes and polylines with a colour, so a viewer only has to
 and knows no optics. It has no Qt code.
 
 Coordinates are the bench's, in mm: z along the optical axis (the way the light goes), y up
-in the side view and x towards the viewer's side of it, a right-handed system. Each viewer
-turns these into its own idea of "up".
+in the side view and x away from its viewer, a right-handed system. Each viewer
+turns these into its own idea of "up". With fold mirrors (#155) the scene is in space, not
+along the straight path the design is kept as: every mesh and line is put where
+``raycrafter.core.fold_path`` says its leg of the path is. An object belongs to a leg by its
+place in the order of the bench's elements (the number of mirrors before it), never by its z;
+the image plane and detector are on the last leg. A ray bends at a point on each mirror's face
+and the axis at each mirror's axis point. A mesh on a left-handed leg has its triangles turned
+round, so that its normals still point outwards.
 
 The data format
 ---------------
@@ -32,21 +38,24 @@ viewer (``raycrafter/report/assets/viewer3d.js``) reads::
         ],
     }
 
-``kind`` is "lens", "aperture", "detector", "rays", "plane" or "axis"; ``opacity`` is that of the meshes (lines are
-drawn solid); a face is three vertex numbers, counted from 0 within its mesh. Change
-SCENE_VERSION if this layout changes in a way an older viewer cannot read.
+``kind`` is "lens", "aperture", "mirror", "detector", "rays", "plane" or "axis"; ``opacity`` is
+that of the meshes (lines are drawn solid); a face is three vertex numbers, counted from 0
+within its mesh. Change SCENE_VERSION if this layout changes in a way an older viewer cannot
+read.
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import numpy as np
 
 from raycrafter import palette
+from raycrafter.core import fold_path
 from raycrafter.core.analysis import RayPaths, trace_fast, trace_ray_bundles
 from raycrafter.core.back_aperture import has_no_size
 from raycrafter.core.field_colours import field_colours
+from raycrafter.core.fold_mirrors import face_axes, rim_points
 from raycrafter.core.plot_geometry import (
     NO_SIZE_PLANE_HALF_HEIGHT_MM,
     aperture_blade_mm,
@@ -67,6 +76,7 @@ from raycrafter.core.state import (
     OpticalState,
     PlacedAperture,
     PlacedLens,
+    PlacedMirror,
 )
 
 SCENE_FORMAT = "raycrafter-scene"
@@ -78,6 +88,7 @@ PLANE = "plane"
 AXIS = "axis"
 APERTURE = "aperture"
 DETECTOR = "detector"
+MIRROR = "mirror"
 
 AROUND_STEPS = 64  # a circle about the axis is drawn as this many straight pieces
 RADIAL_STEPS = 12  # rings of triangles from the middle of a lens surface to its rim
@@ -86,6 +97,8 @@ LENS_OPACITY = 0.18  # surfaces overlap on screen, so a lens looks several times
 PLANE_OPACITY = 0.12
 APERTURE_OPACITY = 0.35
 DETECTOR_OPACITY = 0.5
+MIRROR_OPACITY = 0.6
+MIRROR_THICKNESS_MM = 3.0  # of the plate that stands for a fold mirror, behind its face
 MINIMUM_PLANE_RADIUS_MM = 12.7  # the source and image planes are at least this big
 DECIMALS = 3  # coordinates in the data format are rounded to 1 um
 
@@ -126,7 +139,7 @@ class SceneObject:
     name : str
         E.g. a part number, "Field 0" or "image".
     kind : str
-        LENS, APERTURE, DETECTOR, RAYS, PLANE or AXIS.
+        LENS, APERTURE, MIRROR, DETECTOR, RAYS, PLANE or AXIS.
     colour : str
         Hex colour of its meshes and lines.
     opacity : float
@@ -346,6 +359,84 @@ def aperture_object(aperture: PlacedAperture, open_diameter_mm: float) -> SceneO
     )
 
 
+def mirror_object(mirror: PlacedMirror) -> SceneObject:
+    """A fold mirror: a plate of MIRROR_THICKNESS_MM, its reflecting face towards the light.
+
+    In the path's own coordinates, on the leg in front of the mirror. The face is the outline
+    of ``rim_points``; the plate lies on its far side, the way the light goes on unfolded
+    (the third axis of ``face_axes``), the side away from the incoming and the outgoing light.
+    """
+    front = rim_points(mirror)[:-1]  # the outline, closed: drop the repeated first point
+    back_step = MIRROR_THICKNESS_MM * face_axes(mirror)[:, 2]
+    back = front + back_step
+    count = len(front)
+    centre = np.array([0.0, 0.0, mirror.z])
+    vertices = np.vstack([front, back, centre, centre + back_step])
+    front_middle, back_middle = 2 * count, 2 * count + 1
+    faces = []
+    for index in range(count):
+        following = (index + 1) % count
+        # The outline runs anticlockwise seen from the back, so the back face is a fan in that
+        # order, the front face in the other, and each side two triangles.
+        faces.append([back_middle, count + index, count + following])
+        faces.append([front_middle, following, index])
+        faces.append([index, following, count + following])
+        faces.append([index, count + following, count + index])
+    return SceneObject(
+        name=mirror.name,
+        kind=MIRROR,
+        colour=palette.MIRROR,
+        opacity=MIRROR_OPACITY,
+        meshes=(Mesh(vertices, np.array(faces)),),
+        lines=(np.vstack([front, front[:1]]), np.vstack([back, back[:1]])),
+    )
+
+
+def in_space(item: SceneObject, legs_list: list[fold_path.Leg], leg: int) -> SceneObject:
+    """An object made in path coordinates, put where the given leg of the path is in space.
+
+    A leg whose axes are left-handed (after an odd number of mirrors) turns a mesh inside out;
+    its triangles are turned round to put that right.
+    """
+    if len(legs_list) == 1:
+        return item
+
+    def moved(points: np.ndarray) -> np.ndarray:
+        return np.column_stack(
+            fold_path.to_space(legs_list, points[:, 0], points[:, 1], points[:, 2], leg=leg)
+        )
+
+    mirror_image = np.linalg.det(legs_list[leg].frame) < 0.0
+    meshes = tuple(
+        Mesh(moved(mesh.vertices), mesh.faces[:, ::-1] if mirror_image else mesh.faces)
+        for mesh in item.meshes
+    )
+    return replace(item, meshes=meshes, lines=tuple(moved(line) for line in item.lines))
+
+
+def rays_in_space(state: OpticalState, legs_list: list[fold_path.Leg], paths: RayPaths) -> RayPaths:
+    """A field's rays (``RayPaths``, in path coordinates) as points in space.
+
+    Row 0, the start of the axis, is on the first leg: beams are traced from there, in front of
+    every mirror, whatever ``source_z`` is. Row k is on the leg after the mirrors with a lower
+    surface number. The row of a mirror's
+    own surface is the point on its face, which is on the leg in front of it and the one
+    behind it alike. Which leg a row is on comes from its surface, never from its z: a face
+    point of a tilted mirror, or the start of a ray, may be beyond a neighbouring vertex.
+    """
+    if len(legs_list) == 1:
+        return paths
+    mirror_surfaces = [
+        state.surface_range(index)[0]
+        for index, element in enumerate(state.elements)
+        if isinstance(element, PlacedMirror)
+    ]
+    rows = np.arange(paths.z.shape[0])
+    leg_of_row = np.searchsorted(mirror_surfaces, rows, side="left")
+    X, Y, Z = fold_path.to_space(legs_list, paths.x, paths.y, paths.z, leg=leg_of_row[:, None])
+    return RayPaths(z=Z, y=Y, x=X)
+
+
 def ray_lines(paths: RayPaths) -> tuple[np.ndarray, ...]:
     """Each ray of one field as a polyline, ending where the ray is blocked."""
     lines = []
@@ -397,18 +488,31 @@ def _plane_object(name: str, colour: str, z_mm: float, radius_mm: float) -> Scen
 
 
 def build_scene(state: OpticalState) -> Scene:
-    """Trace the bench and return everything the 3D views draw. The state is not changed."""
+    """Trace the bench and return everything the 3D views draw. The state is not changed.
+
+    With fold mirrors the objects are put where the folded path is in space (see the module
+    docstring); without, the numbers are those of the straight path.
+    """
+    legs_list = fold_path.legs(state)
+    last_leg = len(legs_list) - 1
     lens_radius_mm = max(
         (lens.semi_aperture for lens in state.lenses), default=MINIMUM_PLANE_RADIUS_MM
     )
     plane_radius_mm = max(lens_radius_mm, MINIMUM_PLANE_RADIUS_MM)
     open_diameters_mm = trace_fast(state).aperture_open_diameters_mm
-    objects = [
-        aperture_object(element, open_diameters_mm[index])
-        if isinstance(element, PlacedAperture)
-        else lens_object(element)
-        for index, element in enumerate(state.elements)
-    ]
+    objects = []
+    mirrors_before = 0  # an element is on the leg after the mirrors in front of it in the order
+    for index, element in enumerate(state.elements):
+        if isinstance(element, PlacedMirror):
+            # The face, which both legs of the mirror agree on, is drawn on the leg in front.
+            objects.append(in_space(mirror_object(element), legs_list, mirrors_before))
+            mirrors_before += 1
+            continue
+        if isinstance(element, PlacedAperture):
+            made = aperture_object(element, open_diameters_mm[index])
+        else:
+            made = lens_object(element)
+        objects.append(in_space(made, legs_list, mirrors_before))
 
     colours = field_colours(state)
     image_reach_mm = 0.0  # how far from the axis the rays meet the image plane
@@ -422,25 +526,35 @@ def build_scene(state: OpticalState) -> Scene:
                 name=field_name(field_index),
                 kind=RAYS,
                 colour=colours[field_index],
-                lines=ray_lines(paths),
+                lines=ray_lines(rays_in_space(state, legs_list, paths)),
             )
         )
 
     # A source plane lying on the first lens (the default for beams) would only hide it.
     source_on_first_lens = bool(state.lenses) and state.source_z == state.first_lens_z()
     if state.has_finite_object or not source_on_first_lens:
-        objects.append(
-            _plane_object(source_caption(state), palette.SOURCE, state.source_z, plane_radius_mm)
+        source_leg = sum(mirror.z < state.source_z for mirror in fold_path.mirrors_of(state))
+        source = _plane_object(
+            source_caption(state), palette.SOURCE, state.source_z, plane_radius_mm
         )
+        objects.append(in_space(source, legs_list, source_leg))
     # The image plane widens to hold the rays, unless they spread far beyond the lenses (as
     # from a diverging system), when a huge disc would hide everything else.
     image_radius_mm = max(plane_radius_mm, min(1.1 * image_reach_mm, 3.0 * plane_radius_mm))
-    objects.append(_plane_object("image", palette.IMAGE, state.image_z, image_radius_mm))
+    image = _plane_object("image", palette.IMAGE, state.image_z, image_radius_mm)
+    objects.append(in_space(image, legs_list, last_leg))
     if state.detector is not None:
-        objects.append(detector_object(state.detector, state.image_z))
+        objects.append(
+            in_space(detector_object(state.detector, state.image_z), legs_list, last_leg)
+        )
 
+    # The axis bends at the axis point of each mirror.
     axis_end_z = max(state.image_z, state.last_back_z())
-    axis_line = np.array([[0.0, 0.0, AXIS_START_Z], [0.0, 0.0, axis_end_z]])
+    axis_z = [AXIS_START_Z, *(mirror.z for mirror in fold_path.mirrors_of(state)), axis_end_z]
+    axis_legs = np.minimum(np.arange(len(axis_z)), last_leg)  # a mirror's point is on both legs
+    axis_line = np.column_stack(
+        fold_path.to_space(legs_list, 0.0, 0.0, np.array(axis_z), leg=axis_legs)
+    )
     objects.append(
         SceneObject(name="optical axis", kind=AXIS, colour=palette.AXIS_LINE, lines=(axis_line,))
     )

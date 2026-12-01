@@ -27,7 +27,7 @@ import copy
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
 
-from raycrafter.core.state import AnyElement, OpticalState, PlacedAperture, PlacedLens
+from raycrafter.core.state import AnyElement, OpticalState, PlacedAperture, PlacedLens, PlacedMirror
 
 # Rays are aimed this fraction of the way to the stop's edge, so that the outermost ones, which
 # are solved only to a tolerance (``ray_launch.AIM_TOLERANCE``), never end up outside it,
@@ -94,6 +94,7 @@ def stop_radius_mm(element: AnyElement) -> float:
     if isinstance(element, PlacedAperture):
         assert element.diameter_mm is not None  # a stop aperture is never open
         return 0.5 * element.diameter_mm
+    assert isinstance(element, PlacedLens)  # a mirror is never the stop
     return element.surface_semi_apertures_mm()[stop_surface_number(element)]
 
 
@@ -116,14 +117,16 @@ def set_stop(
     IndexError
         If there is no such element.
     ValueError
-        If the element is an open aperture and no diameter is given for it. Nothing is
-        changed then.
+        If the element is a fold mirror, or an open aperture and no diameter is given for it.
+        Nothing is changed then.
     """
     element = None
     if element_index is not None:
         if not 0 <= element_index < len(state.elements):
             raise IndexError(f"There is no element {element_index}")
         element = state.elements[element_index]
+        if isinstance(element, PlacedMirror):
+            raise ValueError("A fold mirror cannot be the aperture stop")
         if isinstance(element, PlacedAperture) and element.is_open:
             if open_diameter_mm is None:
                 raise ValueError("The stop needs a set diameter: set the aperture's first")
@@ -161,7 +164,7 @@ def with_stop_filled(state: OpticalState) -> OpticalState:
     index = stop_index(stopped)
     if index is None:
         index = next(n for n, element in enumerate(stopped.elements) if element.surface_count)
-        if isinstance(stopped.elements[index], PlacedAperture):  # a set aperture is in front
+        if not isinstance(stopped.elements[index], PlacedLens):  # an aperture or mirror in front
             index = stopped.elements.index(stopped.lenses[0])
         set_stop(stopped, index)
     stopped.fields_fill_stop = True

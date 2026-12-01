@@ -204,8 +204,10 @@ def _add_stop_rays_and_pupils(state: OpticalState, result: Annotations) -> None:
     stop_radius = stop_radius_mm(stop_element)
     stop_z = stop_z_mm(stop_element)
     result.planes.append(OverlayPlane("stop", "stop", stop_z, stop_radius, False, PUPILS))
-    first_z = state.first_surface_z()
-    last_z = state.last_back_z()
+    # Pupils are real or virtual as seen from the first and last lens or aperture: a fold
+    # mirror in front or behind bends nothing and changes none of them.
+    first_z = state.first_surface_z_ignoring_mirrors()
+    last_z = state.last_back_z_ignoring_mirrors()
     for side, label, kind in (
         ("front", "entrance pupil", "entrance_pupil"),
         ("back", "exit pupil", "exit_pupil"),
@@ -296,7 +298,7 @@ def _add_cardinal_points(state: OpticalState, result: Annotations) -> None:
         OverlayLength("ffd", f"FFD {first_z - front['F1']:.1f} mm", front["F1"], first_z),
         OverlayLength("bfl", f"BFL {rear['F2'] - last_z:.1f} mm", last_z, rear["F2"]),
     ]
-    last_element_z = state.last_back_z()
+    last_element_z = state.last_back_z_ignoring_mirrors()  # along the path: a fold adds nothing
     working = state.image_z - last_element_z
     result.lengths.append(
         OverlayLength("working_distance", f"WD {working:.1f} mm", last_element_z, state.image_z)

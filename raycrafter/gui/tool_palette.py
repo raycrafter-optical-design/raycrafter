@@ -23,6 +23,7 @@ from raycrafter.gui.tool_icons import (
     catalogue_lens_icon,
     detector_icon,
     field_icon,
+    fold_mirror_icon,
     move_icon,
     paraxial_lens_icon,
     user_part_icon,
@@ -40,6 +41,7 @@ class Tool(Enum):
     ADD_CATALOGUE_LENS = "add catalogue lens"
     ADD_USER_PART = "add user part"
     ADD_APERTURE = "add aperture"
+    ADD_MIRROR = "add fold mirror"
     ADD_DETECTOR = "add detector"
     ADD_FIELD = "add field"
 
@@ -52,6 +54,7 @@ TOOL_DETAILS: dict[Tool, tuple] = {
     Tool.ADD_CATALOGUE_LENS: (catalogue_lens_icon, "Lens", "Add catalogue lens", "L"),
     Tool.ADD_USER_PART: (user_part_icon, "My parts", "Add user part", "U"),
     Tool.ADD_APERTURE: (aperture_icon, "Aperture", "Add aperture", "A"),
+    Tool.ADD_MIRROR: (fold_mirror_icon, "Mirror", "Add fold mirror", "M"),
     Tool.ADD_DETECTOR: (detector_icon, "Detector", "Add detector to the image plane", "D"),
     Tool.ADD_FIELD: (field_icon, "Fields", "Add field", "R"),
 }

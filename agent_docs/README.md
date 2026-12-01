@@ -29,12 +29,12 @@ Dates: YYMMDD. `(?)` marks a statement not checked against the code.
 |---|---|---|
 | `optics.md` | `c.optic_builder` `c.ray_launch` `c.aiming` `c.scan_mirror` `c.beam_profile` `c.fields` `c.field_colours` `c.prescription` | building the OL system, launching rays, fields, the scan mirror, the beam profile, glass, wavelengths |
 | `analyses.md` | `c.analysis` `c.distortion` `c.field_sweep` `c.collimation` `c.focal_rays` `c.overlays` `c.glass_path` `c.transmission` `c.dispersion` `c.vignetting` `c.wavefront` `c.ideal_lens_path` `c.polychromatic` `c.beam_crossing` `c.image_simulation` `c.focus_curves` `c.availability` | spot, through-focus, MTF, ray fan, field curvature, f-number, distortion, footprint, back aperture, RMS against field angle, collimation, rays through focus, teaching overlays, transmission, pulse dispersion, vignetting and relative illumination, wavefront, PSF and Strehl ratio, all wavelengths together (spot, MTF, focus shift), where scanned beams cross, image simulation, which analyses mean anything for a design; adding an analysis |
-| `bench.md` | `c.__init__` `c.state` `c.model` `c.placement` `c.apertures` `c.detector` `c.stop` `c.back_aperture` `c.key_planes` `c.moving` `c.gaps` `c.assemblies` `c.plossl` `c.replacement` `c.gap_optimisation` `c.focusing` `c.focal_links` `c.history` `c.examples` `c.named_designs` | any edit to the bench: place, move, gaps, locks, autofocus, planes on focal points, asm, Plossl, replace, optimise gap, undo |
+| `bench.md` | `c.__init__` `c.state` `c.model` `c.placement` `c.apertures` `c.fold_mirrors` `c.detector` `c.stop` `c.back_aperture` `c.key_planes` `c.moving` `c.gaps` `c.assemblies` `c.plossl` `c.replacement` `c.gap_optimisation` `c.focusing` `c.focal_links` `c.history` `c.examples` `c.named_designs` | any edit to the bench: place, move, gaps, locks, autofocus, planes on focal points, asm, Plossl, replace, optimise gap, undo |
 | `catalog.md` | `l.*` `c.lens_support` `c.user_parts` `scripts/make_catalogs.py` | lens catalogue, lens selection, user parts |
-| `files.md` | `c.project_file` `c.zmx_import` `c.zmx_export` | `.raycrafter` project files, ZMX import and export |
+| `files.md` | `c.project_file` `c.zmx_import` `c.zmx_unfold` `c.zmx_folds` `c.zmx_export` `c.zmx_fold_export` | `.raycrafter` project files, ZMX import (with fold mirrors unfolded) and export (with them folded) |
 | `cad.md` | `c.step_export` `c.step_kernel` | STEP files for CAD tools, the optional CAD library |
 | `gui.md` | `g.*` `raycrafter.palette` `raycrafter.__main__` | anything in the window |
-| `report3d.md` | `r.*` `c.scene` `c.plot_geometry` | HTML report, live report, 3D scene, drawing geometry shared by GUI and report |
+| `report3d.md` | `r.*` `c.scene` `c.plot_geometry` `c.fold_path` | HTML report, live report, 3D scene, drawing geometry shared by GUI and report |
 | `scripting.md` | `raycrafter.api` `raycrafter.*_methods` `raycrafter.design_files` `raycrafter.__init__` `ct.*` `m.*` | Python `Bench`, MCP tools, agent link to the open window |
 | `lessons.md` | `raycrafter.lessons.*` `scripts/make_lesson_pages.py` | guided lessons: their format, checks, pictures, pages and the player |
 | `dev.md` | `pyproject.toml` CI `tests/` layout, `scripts/` (other) | tooling, tests, CI, releases, OL upgrades, "Test in Zemax" checks |
@@ -94,7 +94,7 @@ Assumptions to check:
 
 - Lengths mm; z along the optical axis from the start of the axis; light travels to +z; y up.
 - Angles degrees; vergence dioptres (1/m, + converging); wavelengths nm (OL wants um).
-- Elements (lenses and apertures together, `OS.elements`) numbered from 0 left to right; flds
+- Elements (lenses, apertures and fold mirrors together, `OS.elements`) numbered from 0 left to right; flds
   from 0 in creation order; gaps by the index of the element in front (SP gap:
   `c.gaps.SOURCE_GAP_INDEX`).
 - All editing rules are functions of an OS in a `c.<topic>` module; OM methods are one-line

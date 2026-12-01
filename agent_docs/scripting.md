@@ -2,10 +2,10 @@
 
 ## Scope
 `raycrafter.api` `raycrafter.analysis_methods` `raycrafter.aperture_methods` `raycrafter.assembly_methods`
-`raycrafter.detector_methods` `raycrafter.sweep_methods` `raycrafter.collimation_methods` `raycrafter.named_design_methods` `raycrafter.stop_methods` `raycrafter.plane_methods` `raycrafter.field_methods` `raycrafter.gap_methods` `raycrafter.glass_methods` `raycrafter.wavefront_methods` `raycrafter.polychromatic_methods` `raycrafter.image_methods`
+`raycrafter.detector_methods` `raycrafter.fold_mirror_methods` `raycrafter.sweep_methods` `raycrafter.collimation_methods` `raycrafter.named_design_methods` `raycrafter.stop_methods` `raycrafter.plane_methods` `raycrafter.field_methods` `raycrafter.gap_methods` `raycrafter.glass_methods` `raycrafter.wavefront_methods` `raycrafter.polychromatic_methods` `raycrafter.image_methods`
 `raycrafter.design_files` `raycrafter.__init__` `ct.*` `m.*`. Window end of the link: `g.agent_link`
 (gui.md).
-Tests: unit `test_api` `test_mcp_tools` `test_mcp_server` `test_agent_link`; gui `test_window`
+Tests: unit `test_api` `test_mcp_tools` `test_mcp_server` `test_agent_link` `test_fold_mirror_api`; gui `test_window`
 (agent edits the open window). `test_api` runs the docstring examples of `Bench`, every `*_methods` mixin,
 `design_files` and `l.selection`.
 
@@ -13,14 +13,18 @@ Tests: unit `test_api` `test_mcp_tools` `test_mcp_server` `test_agent_link`; gui
 - `raycrafter.api`: `Bench` (+ `ElementInfo` `FieldInfo` `DesignSummary`). `Bench()` headless;
   `Bench.connect()` drives the open window. Edits go through `DesignTools`; analyses run locally
   on a copy and return NumPy results (`_call`, `_state`). HOT.
-- `*_methods.py`, `design_files.py`: `Bench` mixins (`analysis_methods`, `aperture_methods`, assemblies/user parts,
+- `*_methods.py`, `design_files.py`: `Bench` mixins (`analysis_methods`, `aperture_methods`, `fold_mirror_methods`, assemblies/user parts,
   flds, gaps/SP, detector, stop, planes, sweeps, files), split out to keep `api.py` under 1000 lines.
 - `raycrafter.__init__`: lazy `Bench` import so `import raycrafter` doesn't load OL/matplotlib.
 - `ct.tools`: `DesignTools`: every agent operation as plain methods on an OM; no MCP library.
   HOT.
 - `ct.detector_tools`: `DesignTools` mixin: get, set and remove the detector.
 - `ct.stop_tools`: `DesignTools` mixin: get and set the aperture stop; make the flds fill it.
-- `ct.mirror_tools`: `DesignTools` mixin: `set_scan_mirror`, `set_beam_profile` (Bench side:
+- `ct.fold_mirror_tools`: `DesignTools` mixin: `add_mirror`, `insert_mirror`, `set_mirror` (fold
+  mirrors, `c.fold_mirrors`), `get_position_in_space` (`c.fold_path`). Bench side:
+  `raycrafter.fold_mirror_methods` (`add_mirror` also takes a `z_mm`, `insert_mirror`,
+  `set_mirror`, `position_in_space`).
+- `ct.mirror_tools`: the scan mirror, not a fold mirror. `DesignTools` mixin: `set_scan_mirror`, `set_beam_profile` (Bench side:
   `field_methods`).
 - `ct.plane_tools`: `DesignTools` mixin: `get_key_planes`, `move_element_to`.
 - `ct.analysis_tools`: `DesignTools` mixin: the curve getters (MTF, ray fan, through-focus,
@@ -65,6 +69,13 @@ needs something on the bench must be set up in them.
   `get_design` gives each element's `id`. -1 still means the source gap in `optimise_gap`.
 - No undo for agents/scripts (Rob's choice). File access unrestricted.
 - Requests that make no sense raise `ValueError` with an explanation.
+- With fold mirrors every z in `get_design` and `ElementInfo` is along the path (the design stays
+  straight); only `get_position_in_space` / `Bench.position_in_space` gives space. A tool that
+  edits settings takes them as explicit keyword parameters, None = leave as it is (not
+  `**kwargs`: docstrings and MCP schemas need the names). The MCP SDK ignores an unknown
+  argument name, so a misspelt one does nothing; `Bench` raises `TypeError`.
+- `ElementInfo` fields only a mirror has (`incidence_deg` ... `label`) are None for other
+  elements; `get_design` gives a mirror's keys by `_element_properties` and a top-level `folded`.
 - Only `m.server` imports the `mcp` library; `ct` works without the extra and never imports `m`.
 - `m.server` must print nothing to stdout (it is the MCP channel).
 

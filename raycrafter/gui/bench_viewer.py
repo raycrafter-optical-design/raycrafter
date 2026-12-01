@@ -29,13 +29,20 @@ from PyQt6.QtWidgets import (
 
 from raycrafter.core.field_colours import field_colours
 from raycrafter.core.model import OpticalModel
-from raycrafter.core.plot_geometry import field_name, field_position_text, focal_length_label
+from raycrafter.core.plot_geometry import (
+    field_name,
+    field_position_text,
+    focal_length_label,
+    mirror_size_text,
+    mirror_turn_text,
+)
 from raycrafter.core.state import (
     AnyElement,
     ObjectPoint,
     OpticalState,
     PlacedAperture,
     PlacedLens,
+    PlacedMirror,
 )
 from raycrafter.gui.field_editor import colour_swatch
 
@@ -47,11 +54,17 @@ WINDOW_SIZE_PX = (720, 360)
 
 def part_details(element: AnyElement, focal_length_mm: float | None) -> list[str]:
     """A lens as a part: vendor and mount (if known), clear diameter and focal length; an
-    aperture's opening. ``focal_length_mm`` is None for an aperture."""
+    aperture's opening; a fold mirror's shape, size and what the unfolded drawing leaves out.
+    ``focal_length_mm`` is None for an aperture or a mirror."""
     if isinstance(element, PlacedAperture):
         if element.is_open:
             return ["open"]
         return [f"Ø{element.diameter_mm:g} mm"]
+    if isinstance(element, PlacedMirror):
+        return [
+            f"{element.shape.value}, {mirror_size_text(element)}",
+            f"{element.incidence_deg:g}\u00b0, turns light {mirror_turn_text(element.turn_deg)}",
+        ]
     details = [element.vendor, element.mount_type, f"Ø{2.0 * element.semi_aperture:g} mm"]
     if focal_length_mm is not None:
         details.append(focal_length_label(focal_length_mm, with_units=True))
@@ -86,7 +99,7 @@ def element_rows(
         position = f"{element.z:.1f}"
         if element.thickness > 0.0:
             position += f" – {element.back_z:.1f}"
-        name = element.name if isinstance(element, PlacedLens) else "Aperture"
+        name = "Aperture" if isinstance(element, PlacedAperture) else element.name
         rows.append((ELEMENT, index, [str(index), name, position, ", ".join(details)]))
     return rows
 

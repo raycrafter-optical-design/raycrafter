@@ -16,10 +16,17 @@ the source plane, so when that is in front of the first surface (a scan mirror, 
 fields do not fill a stop, the file gets one more surface: a flat one in air at the source
 plane, which carries the stop, with the beam's width there as the entrance pupil diameter.
 It is surface 1, so every later surface has a number one higher than in RayCrafter.
+
+Fold mirrors are not in the system Optiland writes (a mirror changes no distance). Their
+folds are put into the corrected text as the last step, by ``zmx_fold_export``: a coordinate
+break, the mirror and a second break for each, with the signs of the surfaces behind an odd
+number of them reversed. A mirror that turns the light in a direction a file cannot hold is
+refused with ``ValueError`` before anything is written, so there is never a partial file.
 """
 
 from __future__ import annotations
 
+import tempfile
 import warnings
 from pathlib import Path
 
@@ -36,6 +43,7 @@ from raycrafter.core.optic_builder import (
 )
 from raycrafter.core.state import BeamField, ObjectPoint, OpticalState, PlacedLens
 from raycrafter.core.stop import filled_stop
+from raycrafter.core.zmx_fold_export import check_foldable, insert_folds, without_mirrors
 from raycrafter.lenscatalog import vendors
 
 DEFAULT_GLASS_CATALOGUE = "SCHOTT"  # named when no lens on the bench says which it needs
@@ -45,6 +53,11 @@ MIN_SOURCE_GAP_MM = 1e-6  # a source plane nearer to the first surface than this
 def save_zmx(state: OpticalState, file_path: str) -> None:
     """Write the system to a Zemax .zmx file (see this module's docstring for what is kept).
 
+    Fold mirrors are left out of the system Optiland writes, and put into its text last
+    (``zmx_fold_export``). A design that cannot be written (a mirror turning the light in a
+    direction other than up, down, towards or away) raises ``ValueError``, and no file is
+    written.
+
     Parameters
     ----------
     state : OpticalState
@@ -52,27 +65,30 @@ def save_zmx(state: OpticalState, file_path: str) -> None:
     file_path : str
         Where to write the file.
     """
-    optic = _optic_for_export(state)
-    with warnings.catch_warnings():
-        # Glasses missing from Zemax's catalogue are written as model glass; that warning is
-        # expected.
-        warnings.simplefilter("ignore")
-        save_zemax_file(optic, file_path)
-
-    path = Path(file_path)
-    lines = path.read_text(encoding="utf-8").split("\n")
+    check_foldable(state)
+    straight = without_mirrors(state)  # a mirror changes no distance; it is added to the text
+    optic = _optic_for_export(straight)
+    with tempfile.TemporaryDirectory() as folder:
+        scratch = Path(folder) / "design.zmx"
+        with warnings.catch_warnings():
+            # Glasses missing from Zemax's catalogue are written as model glass; that warning
+            # is expected.
+            warnings.simplefilter("ignore")
+            save_zemax_file(optic, str(scratch))
+        lines = scratch.read_text(encoding="utf-8").split("\n")
     # First, as it numbers the surfaces as the optic does.
     lines = write_aspheric_coefficients(lines, aspheric_coefficients(optic))
     lines = fix_semi_diameters(lines)
-    lines = set_glass_catalogues(lines, glass_catalogues(state))
+    lines = set_glass_catalogues(lines, glass_catalogues(straight))
     lines = set_paraxial_opd_mode(lines)
-    gap_mm = source_plane_stop_gap_mm(state)
+    gap_mm = source_plane_stop_gap_mm(straight)
     if gap_mm is not None:
-        beam = state.selected_field
+        beam = straight.selected_field
         assert isinstance(beam, BeamField)  # an object point gets no stop there
         distance_mm = object_distance_mm(beam.vergence_dioptres)
         lines = put_stop_at_source_plane(lines, gap_mm, distance_mm)
-    path.write_text("\n".join(lines), encoding="utf-8")
+    lines = insert_folds(lines, state)  # last: it renumbers the surfaces
+    Path(file_path).write_text("\n".join(lines), encoding="utf-8")
 
 
 def _optic_for_export(state: OpticalState) -> Optic:

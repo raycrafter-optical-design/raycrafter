@@ -247,3 +247,54 @@ def test_a_value_that_is_not_a_number_is_an_import_error(tmp_path):
     zmx_path.write_text(text, encoding="utf-8")
     with pytest.raises(ZmxImportError, match="not a number"):
         load_zmx(str(zmx_path), OpticalModel().catalog)
+
+
+FOLD_45_ABOUT_X = [
+    "  TYPE COORDBRK\n  CURV 0.0\n  PARM 1 0\n  PARM 2 0\n  PARM 3 45\n  PARM 4 0\n  PARM 5 0\n  DISZ 0",
+    "  TYPE STANDARD\n  CURV 0.0\n  GLAS MIRROR 0 0 1.5 40 0 0 0 0 0 0\n  DISZ 0\n  SQAP 20 30 0",
+    "  TYPE COORDBRK\n  CURV 0.0\n  PARM 1 0\n  PARM 2 0\n  PARM 3 45\n  PARM 4 0\n  PARM 5 0\n  DISZ -10",
+]
+
+
+def test_comments_and_apertures_after_a_fold_are_read_by_the_files_surface_numbers(tmp_path):
+    """Optiland absorbs the fold's three surfaces; the text read for comments and apertures
+    must have gone through the same unfolding, or its surfaces would not line up (#152)."""
+    zmx_path = write_scanner_zmx(
+        tmp_path,
+        [
+            *FOLD_45_ABOUT_X,
+            # After one mirror the file counts distance backwards.
+            "  COMM baffle\n  TYPE STANDARD\n  CURV 0.0\n  DISZ -10\n  CLAP 0 5 0",
+            "  TYPE STANDARD\n  CURV 0.0\n  DISZ -10\n  GLAS N-BK7 0 0 1.5 40 0 0 0 0 0 0\n"
+            "  SQAP 6 8 0",
+            "  TYPE STANDARD\n  CURV 0.0\n  DISZ -10\n  SQAP 6 8 0",
+        ],
+    )
+    loaded = load_zmx(zmx_path, OpticalModel().catalog)
+    singlet, mirror, cube = loaded.state.elements
+    notes = "\n".join(loaded.notes)
+
+    assert mirror.shape.value == "rectangle" and (mirror.width_mm, mirror.length_mm) == (40, 60)
+    assert cube.semi_aperture == pytest.approx(6.0)
+    assert "12 x 16 mm rectangular aperture" in notes
+    assert 'Surface 7 ("baffle") has a 10 mm round aperture in air' in notes
+    # The fold sits 30 mm behind the lens, and the cube 10 mm further on.
+    assert mirror.z == pytest.approx(singlet.back_z + 30.0)
+    assert cube.z == pytest.approx(mirror.z + 10.0 + 10.0)
+
+
+def test_a_mirror_that_is_not_between_two_breaks_is_refused_with_its_surface_number(tmp_path):
+    zmx_path = write_scanner_zmx(
+        tmp_path,
+        ["  TYPE STANDARD\n  CURV 0.0\n  GLAS MIRROR 0 0 1.5 40 0 0 0 0 0 0\n  DISZ -10"],
+    )
+    with pytest.raises(ZmxImportError, match="Surface 4 is a mirror that is not between"):
+        load_zmx(zmx_path, OpticalModel().catalog)
+
+
+def test_a_file_whose_image_is_beyond_a_fold_has_the_same_image_distance(tmp_path):
+    zmx_path = write_scanner_zmx(tmp_path, FOLD_45_ABOUT_X)
+    loaded = load_zmx(zmx_path, OpticalModel().catalog)
+    singlet = loaded.state.elements[0]
+    # 30 mm to the fold and 10 mm on to the image, whichever way the file counts.
+    assert loaded.state.image_z == pytest.approx(singlet.back_z + 30.0 + 10.0)

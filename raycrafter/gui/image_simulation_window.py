@@ -293,6 +293,8 @@ class ImageSimulationWindow(QDialog):
         """Draw the picture and its image, or say why there is none."""
         self.result = result
         notes = [result.unavailable_reason] if result.unavailable_reason else list(result.notes)
+        if result.image_orientation:
+            notes.append(result.image_orientation)
         self.notes_label.setText("\n".join([*notes, HINT_TEXT]))
         source_title = ""
         if not np.isnan(result.height):

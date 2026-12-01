@@ -1,7 +1,9 @@
-"""How lenses and apertures are drawn on the side view: shape and drag handle.
+"""How lenses, apertures and fold mirrors are drawn on the side view: shape and drag handle.
 
-``LensShape`` draws a lens (a glass body, or for a paraxial lens a line with arrowheads) and
-``ApertureShape`` an aperture (a blade each side of its opening); ``shape_for`` picks one.
+``LensShape`` draws a lens (a glass body, or for a paraxial lens a line with arrowheads),
+``ApertureShape`` an aperture (a blade each side of its opening) and ``MirrorShapeOnPlot`` a
+fold mirror (its tilted face, at true angle and size, the path carrying straight on past it);
+``shape_for`` picks one.
 ``ElementGraphics`` adds the invisible region by which an element on the bench is dragged.
 ``Placement`` holds the dashed "ghost" of elements being placed, before they are on the
 bench. They are kept apart from ``raycrafter.gui.side_view``, which arranges them, to keep
@@ -14,7 +16,8 @@ from dataclasses import dataclass, field
 
 import numpy as np
 import pyqtgraph as pg
-from PyQt6.QtCore import Qt
+from PyQt6.QtCore import QPointF, QRectF, Qt
+from PyQt6.QtGui import QPainterPath, QPainterPathStroker, QTransform
 from PyQt6.QtWidgets import QGraphicsPathItem
 
 from raycrafter import palette
@@ -25,14 +28,17 @@ from raycrafter.core.plot_geometry import (
     aperture_blade_mm,
     aperture_radius_mm,
     lens_outline,
+    mirror_outline_mm,
+    mirror_text,
 )
-from raycrafter.core.state import AnyElement, PlacedAperture, PlacedLens
+from raycrafter.core.state import AnyElement, PlacedAperture, PlacedLens, PlacedMirror
 from raycrafter.gui.style import colour_with_alpha, join_with_gaps
 
 LENS_FILL_ALPHA = 70  # fill opacity (0-255) of a lens on the bench
 GHOST_FILL_ALPHA = 35  # fill opacity of a lens being placed
 PARAXIAL_LINE_WIDTH_PX = 3  # a paraxial lens is drawn as a line this thick
 APERTURE_LINE_WIDTH_PX = 5  # an aperture's blades are drawn this thick
+MIRROR_LINE_WIDTH_PX = 3.5  # the outline of a fold mirror's face
 NO_SIZE_LINE_WIDTH_PX = 2.5  # the dashed plane of a back aperture with no size
 PARAXIAL_ARROW_SIZE_PX = 11  # size of the arrowheads at each end of a paraxial lens
 PARAXIAL_GRAB_HALF_WIDTH_PX = 5  # a paraxial lens can be hovered and dragged this far either side
@@ -183,10 +189,36 @@ class ApertureShape(ElementShape):
         self.outline.setPen(pen)
 
 
+class MirrorShapeOnPlot(ElementShape):
+    """A fold mirror: the outline of its tilted face, as seen from the side.
+
+    The face is drawn at its true angle and size; the light path is drawn straight on past it
+    (the side view is unfolded), which the mirror's tag says (``side_view``).
+    """
+
+    def __init__(self, plot_item: pg.PlotItem) -> None:
+        super().__init__(plot_item)
+        self.outline = pg.PlotCurveItem(connect="finite")
+        self.items = [self.outline]
+        plot_item.addItem(self.outline)
+
+    def draw(self, element: AnyElement, colour: str, dashed: bool = False) -> None:
+        """Draw the outline of the face at its true angle and size."""
+        assert isinstance(element, PlacedMirror)
+        outline_z, outline_y = mirror_outline_mm(element)
+        self.outline.setData(outline_z, outline_y)
+        style = Qt.PenStyle.DotLine if dashed else Qt.PenStyle.SolidLine
+        pen = pg.mkPen(colour, width=MIRROR_LINE_WIDTH_PX, style=style)
+        pen.setCapStyle(Qt.PenCapStyle.FlatCap)
+        self.outline.setPen(pen)
+
+
 def shape_for(plot_item: pg.PlotItem, element: AnyElement) -> ElementShape:
     """A new shape of the right kind for this element, on the plot."""
     if isinstance(element, PlacedAperture):
         return ApertureShape(plot_item)
+    if isinstance(element, PlacedMirror):
+        return MirrorShapeOnPlot(plot_item)
     return LensShape(plot_item, paraxial=element.is_paraxial)
 
 
@@ -198,7 +230,87 @@ def drawn_half_height_mm(
         return NO_SIZE_PLANE_HALF_HEIGHT_MM
     if isinstance(element, PlacedAperture):
         return aperture_blade_mm(aperture_radius_mm(element, open_diameter_mm))[1]
+    if isinstance(element, PlacedMirror):
+        return float(np.abs(mirror_outline_mm(element)[1]).max())
     return element.semi_aperture
+
+
+def distance_to_outline_px(
+    outline_z: np.ndarray,
+    outline_y: np.ndarray,
+    point: QPointF,
+    mm_per_pixel: tuple[float, float],
+) -> float:
+    """How far (screen pixels) a point is from the nearest part of a polyline in the plot.
+
+    ``mm_per_pixel`` is the plot's scale along z and along y.
+    """
+    scale_z, scale_y = mm_per_pixel
+    start = np.column_stack([outline_z[:-1] / scale_z, outline_y[:-1] / scale_y])
+    stride = np.column_stack([np.diff(outline_z) / scale_z, np.diff(outline_y) / scale_y])
+    offset = np.array([point.x() / scale_z, point.y() / scale_y]) - start
+    length_squared = np.maximum(np.sum(stride**2, axis=1), 1e-12)
+    along = np.clip(np.sum(offset * stride, axis=1) / length_squared, 0.0, 1.0)
+    return float(np.min(np.hypot(*(offset - along[:, None] * stride).T)))
+
+
+def mirror_is_at(mirror: PlacedMirror, point: QPointF, mm_per_pixel: tuple[float, float]) -> bool:
+    """True if a point (z, y in mm) is on the band round a fold mirror's z, up to its height, or
+    near its drawn outline. Away from those, a lens behind its tilted face is picked instead."""
+    outline_z, outline_y = mirror_outline_mm(mirror)
+    reach_z = PARAXIAL_GRAB_HALF_WIDTH_PX * mm_per_pixel[0]
+    in_band = abs(point.x() - mirror.z) <= reach_z and abs(point.y()) <= np.abs(outline_y).max()
+    near_outline = (
+        distance_to_outline_px(outline_z, outline_y, point, mm_per_pixel)
+        <= PARAXIAL_GRAB_HALF_WIDTH_PX
+    )
+    return bool(in_band or near_outline)
+
+
+class MirrorDragRegion(pg.LinearRegionItem):
+    """The drag region of a fold mirror: the band round its z, and the neighbourhood of its
+    drawn face, rather than the whole height of the plot.
+
+    Its face reaches well to either side of z, so a band round z alone could not be taken hold
+    of at the ends of the face; and the whole height would take hold of a lens behind it.
+    """
+
+    def __init__(self, **kwargs) -> None:
+        super().__init__(**kwargs)
+        self.grab_path = QPainterPath()
+
+    def set_grab_area(self, mirror: PlacedMirror, mm_per_pixel: tuple[float, float]) -> None:
+        """Take hold of the mirror's band and face (see ``mirror_is_at``)."""
+        outline_z, outline_y = mirror_outline_mm(mirror)
+        reach_z = PARAXIAL_GRAB_HALF_WIDTH_PX * mm_per_pixel[0]
+        # Stroked in z-sized units, in which a pixel is the same either way, then squeezed back.
+        shape_ratio = mm_per_pixel[1] / mm_per_pixel[0]
+        stroker = QPainterPathStroker()
+        stroker.setWidth(2.0 * reach_z)
+        face = QPainterPath(QPointF(outline_z[0], outline_y[0] / shape_ratio))
+        for z, y in zip(outline_z[1:], outline_y[1:]):
+            face.lineTo(QPointF(z, y / shape_ratio))
+        half_height = float(np.abs(outline_y).max())
+        band = QPainterPath()
+        band.addRect(
+            QRectF(
+                mirror.z - reach_z,
+                -half_height / shape_ratio,
+                2 * reach_z,
+                2 * half_height / shape_ratio,
+            )
+        )
+        path = stroker.createStroke(face).united(band)
+        self.prepareGeometryChange()
+        self.grab_path = QTransform.fromScale(1.0, shape_ratio).map(path)
+
+    def shape(self) -> QPainterPath:
+        """Where the pointer takes hold: the band and the face, not the whole region."""
+        return self.grab_path
+
+    def boundingRect(self) -> QRectF:
+        """Round the area to take hold of (Qt looks for items by this before their shape)."""
+        return self.grab_path.boundingRect()
 
 
 class ElementGraphics:
@@ -224,13 +336,17 @@ class ElementGraphics:
         # out solid black, so the hover brush is set explicitly (also transparent; the
         # hovered element itself turns darker instead).
         transparent = pg.mkBrush(0, 0, 0, 0)
-        self.region = pg.LinearRegionItem(values=(0, 1), movable=True, brush=transparent)
+        region_class = (
+            MirrorDragRegion if isinstance(element, PlacedMirror) else pg.LinearRegionItem
+        )
+        self.region = region_class(values=(0, 1), movable=True, brush=transparent)
         self.region.setHoverBrush(transparent)
         for edge_line in self.region.lines:
             edge_line.setPen(pg.mkPen(None))
             edge_line.setMovable(False)
-        if isinstance(element, PlacedAperture):
-            # An aperture against a lens must still be grabbable: its region lies on top.
+        if isinstance(element, (PlacedAperture, PlacedMirror)):
+            # An aperture or mirror against a lens must still be grabbable: its region lies
+            # on top.
             self.region.setZValue(self.region.zValue() + 1)
         plot_item.addItem(self.region)
 
@@ -241,6 +357,9 @@ class ElementGraphics:
         self._draw_glow(colour, selected)
         if element.thickness == 0.0:
             self.grab_margin_mm = paraxial_grab_margin_mm(self.plot_item)
+        if isinstance(self.region, MirrorDragRegion):
+            assert isinstance(element, PlacedMirror)
+            self.region.set_grab_area(element, tuple(self.plot_item.vb.viewPixelSize()))
         self.region.blockSignals(True)
         self.region.setRegion(
             (element.z - self.grab_margin_mm, element.back_z + self.grab_margin_mm)
@@ -279,12 +398,12 @@ def paraxial_grab_margin_mm(plot_item: pg.PlotItem) -> float:
 class Placement:
     """New elements following the pointer, waiting for a click to be put on the bench.
 
-    They are one lens or aperture, or the elements of a user part, which are placed together
+    They are one lens, aperture or fold mirror, or the elements of a user part, which are placed together
     as one assembly.
 
     Attributes
     ----------
-    elements : list of PlacedLens or PlacedAperture
+    elements : list of PlacedLens, PlacedAperture or PlacedMirror
         The new elements (not yet in the model); their z is kept at the ghost's position.
     ghosts : list of ElementShape
         Their dashed outlines on the plot, one per element.
@@ -302,7 +421,10 @@ class Placement:
     @property
     def name(self) -> str:
         """What the name tag shows: the part's name, or the element's."""
-        return self.assembly_name or self.elements[0].name
+        first = self.elements[0]
+        return self.assembly_name or (
+            mirror_text(first) if isinstance(first, PlacedMirror) else first.name
+        )
 
     @property
     def length_mm(self) -> float:
@@ -337,9 +459,12 @@ class Placement:
 
 
 def ghost_colour(placement: Placement) -> str:
-    """Lens blue (or dark, for an aperture) where the new elements fit; red where they do
-    not."""
+    """Lens blue (dark for an aperture, steel for a fold mirror) where the new elements fit;
+    red where they do not."""
     if not placement.fits:
         return palette.GHOST_BLOCKED
-    only_apertures = all(isinstance(element, PlacedAperture) for element in placement.elements)
-    return palette.APERTURE if only_apertures else palette.LENS
+    if all(isinstance(element, PlacedAperture) for element in placement.elements):
+        return palette.APERTURE
+    if all(isinstance(element, PlacedMirror) for element in placement.elements):
+        return palette.FOLD_MIRROR
+    return palette.LENS

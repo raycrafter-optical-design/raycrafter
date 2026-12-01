@@ -6,7 +6,7 @@ a message the agent can act on when a request makes no sense. This module does n
 MCP library or Qt, so the same tools can later be pointed at the model inside a running GUI.
 
 Conventions: element and field indices start at 0 and follow the order along the axis
-(elements: lenses and apertures) or the order in ``get_design`` (fields); distances are in mm,
+(elements: lenses, apertures and fold mirrors) or the order in ``get_design`` (fields); distances are in mm,
 angles in degrees, vergence in dioptres (1/m), wavelengths in nm.
 """
 
@@ -18,6 +18,7 @@ from dataclasses import asdict
 from raycrafter.control.analysis_tools import AnalysisTools, json_number
 from raycrafter.control.collimation_tools import CollimationTools
 from raycrafter.control.detector_tools import DetectorTools, detector_properties
+from raycrafter.control.fold_mirror_tools import FoldMirrorTools
 from raycrafter.control.glass_tools import GlassTools
 from raycrafter.control.image_tools import ImageTools
 from raycrafter.control.mirror_tools import MirrorTools, mirror_properties
@@ -39,6 +40,7 @@ from raycrafter.core.state import (
     ObjectPoint,
     PlacedAperture,
     PlacedLens,
+    PlacedMirror,
     state_to_dict,
 )
 from raycrafter.core.zmx_import import ZmxImportError
@@ -56,6 +58,7 @@ READ_ONLY_TOOL_NAMES = [
     "get_detector",
     "get_stop",
     "get_key_planes",
+    "get_position_in_space",
     "search_lenses",
     "get_lens",
     "get_summary",
@@ -90,6 +93,9 @@ EDITING_TOOL_NAMES = [  # these change the design, so a window must redraw after
     "add_paraxial_lens",
     "add_aperture",
     "set_aperture",
+    "add_mirror",
+    "insert_mirror",
+    "set_mirror",
     "move_element",
     "move_element_to",
     "set_gap",
@@ -142,11 +148,22 @@ LINK_ONLY_TOOL_NAMES = ["get_state", "get_named_design_states"]
 
 
 def _element_properties(element: AnyElement) -> dict:
-    """An element's type ("lens" or "aperture") and the properties of that type."""
+    """An element's type ("lens", "aperture" or "fold_mirror") and the properties of that type."""
     if isinstance(element, PlacedAperture):
         return {
             "type": "aperture",
             "diameter_mm": element.diameter_mm,  # null while open
+        }
+    if isinstance(element, PlacedMirror):
+        return {
+            "type": "fold_mirror",
+            "incidence_deg": element.incidence_deg,
+            "turn_deg": element.turn_deg,
+            "shape": str(element.shape),
+            "diameter_mm": element.diameter_mm,
+            "width_mm": element.width_mm,
+            "length_mm": element.length_mm,
+            "label": element.label,
         }
     return {
         "type": "lens",
@@ -190,6 +207,7 @@ class DesignTools(
     AnalysisTools,
     CollimationTools,
     DetectorTools,
+    FoldMirrorTools,
     MirrorTools,
     GlassTools,
     NamedDesignTools,
@@ -235,7 +253,13 @@ class DesignTools(
 
         ``elements`` lists what is on the bench, left to right: lenses (``type`` "lens") and
         variable apertures (``type`` "aperture"; ``diameter_mm`` is null while it is open
-        and blocks nothing, see ``set_aperture``). Each element's ``gap_after_mm`` is the air
+        and blocks nothing, see ``set_aperture``) and flat fold mirrors (``type``
+        "fold_mirror", with ``incidence_deg``, ``turn_deg``, ``shape``, ``diameter_mm``,
+        ``width_mm``, ``length_mm`` and ``label``; see ``add_mirror``, and ``folded`` below).
+        Every position and gap here (``front_z_mm``, ``back_z_mm``, ``gap_after_mm``,
+        ``image_z_mm``, the source) is a distance along the light path, which the design keeps
+        straight: behind a fold mirror it is not a position in space (see
+        ``get_position_in_space``). Each element's ``gap_after_mm`` is the air
         gap from its back vertex to the next element's front, or to the image plane behind
         the last one; ``gap_after_locked`` says whether that gap is locked (see
         ``lock_gap``). A lens's ``vendor`` and ``mount_type`` are null where unknown.
@@ -244,7 +268,8 @@ class DesignTools(
         numbers them one higher if its stop is at the source plane). ``source`` is the
         source plane, where every field's diameter, offset, angle and vergence are defined
         (see ``set_source_gap``). ``assembly`` is the id of the assembly the element is in
-        (null if none), and ``assembly_name`` its name.
+        (null if none), and ``assembly_name`` its name. ``folded`` is true if there is a fold
+        mirror.
         """
         state = self.model.state
         gaps = self.model.air_gaps()
@@ -278,6 +303,7 @@ class DesignTools(
         source_gap = self.model.source_gap()
         return {
             "elements": elements,
+            "folded": any(isinstance(element, PlacedMirror) for element in state.elements),
             "fields": fields,
             "rays_per_field": state.rays_per_field,
             "colour_rule": str(state.colour_rule),
@@ -512,14 +538,14 @@ class DesignTools(
         """Turn a lens round. No effect on paraxial lenses or lenses in an assembly."""
         element_index = self._element_index(element)
         if not isinstance(self.model.state.elements[element_index], PlacedLens):
-            raise ValueError(f"Element {element_index} is an aperture, which has no sides")
+            raise ValueError(f"Element {element_index} is not a lens, so it has no sides")
         self.model.flip_lens(element_index)
         return self.get_design()
 
     def delete_element(self, element: int | str) -> dict:
-        """Remove a lens or aperture.
+        """Remove a lens, aperture or fold mirror.
 
-        A lens's assembly, if any, is dissolved. Removing an aperture leaves the lenses as
+        A lens's assembly, if any, is dissolved. Removing an aperture or mirror leaves the lenses as
         locked, and as assembled, as they were around it.
         """
         element_index = self._element_index(element)
@@ -934,7 +960,8 @@ class DesignTools(
         """Export the design to a Zemax .zmx file.
 
         This does not save the design (``has_unsaved_changes`` stays true): a ZMX file keeps
-        only the selected field, and no assemblies. Use ``save_project`` to save it.
+        only the selected field, and no assemblies. Use ``save_project`` to save it. A design
+        that the file format cannot hold is refused with the reason.
         """
         try:
             self.model.save_zmx(file_path)
@@ -943,11 +970,14 @@ class DesignTools(
         return {"saved_to": file_path}
 
     def save_step(self, file_path: str, ray_rings: int = 0) -> dict:
-        """Export the lenses, and if asked the rays, to a STEP file for a CAD tool.
+        """Export the lenses, fold mirrors and if asked the rays, to a STEP file for a CAD tool.
 
-        Each glass element is an exact solid, in mm, with z along the optical axis. Returns
-        the file written, the number of solids and what was left out (paraxial lenses,
-        apertures and the detector). Edge flats and chamfers are not modelled. Needs the
+        Each glass element is an exact solid, in mm. With no fold mirrors z is along the
+        optical axis; with them the file is in space, each lens and mirror where the folded
+        path puts it (see ``get_position_in_space``), and each mirror is a thin plate behind
+        its face. Returns the file written, the number of glass solids (``solid_count``), of
+        mirror plates (``mirror_count``) and of rays (``ray_count``), and what was left out
+        (paraxial lenses, apertures and the detector). Edge flats and chamfers are not modelled. Needs the
         optional CAD library, ``pip install "raycrafter[cad]"``. This does not save the
         design.
 
@@ -959,6 +989,7 @@ class DesignTools(
             "saved_to": str(export.file_path),
             "solid_count": export.solid_count,
             "ray_count": export.ray_count,
+            "mirror_count": export.mirror_count,
             "left_out": export.left_out,
         }
 

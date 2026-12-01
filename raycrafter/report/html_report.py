@@ -31,6 +31,7 @@ from raycrafter.core.back_aperture import back_aperture_index
 from raycrafter.core.beam_crossing import BeamCrossingResult
 from raycrafter.core.field_colours import field_colours
 from raycrafter.core.fields import chief_ray_angle_deg
+from raycrafter.core.fold_path import image_orientation_text
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.plot_geometry import (
     back_aperture_text,
@@ -61,6 +62,7 @@ from raycrafter.core.state import (
     AnyElement,
     AnyField,
     ObjectPoint,
+    OpticalState,
     PlacedLens,
     state_from_dict,
 )
@@ -80,6 +82,13 @@ from raycrafter.report.polychromatic_figures import (
 )
 from raycrafter.report.viewer_3d import json_for_script, read_asset
 from raycrafter.report.wavefront_figures import draw_psf, draw_wavefront_vs_field
+
+
+def with_orientation(state: OpticalState, subtitle_html: str) -> str:
+    """A card's subtitle with, after it, the sentence about a mirrored image if the folds of
+    the design make it so (``fold_path.image_orientation_text``)."""
+    note = image_orientation_text(state)
+    return f"{subtitle_html} &middot; {html.escape(note)}" if note else subtitle_html
 
 
 def card_html(
@@ -127,7 +136,7 @@ def wavefront_cards(model: OpticalModel) -> list[str]:
             "psf",
             "Point spread function",
             psf.unavailable_reason,
-            html.escape(psf_text(psf)).replace("   ", " &middot; "),
+            with_orientation(model.state, html.escape(psf_text(psf)).replace("   ", " &middot; ")),
             lambda: figures.figure_to_inline_svg(draw_psf(psf)) + figures.notes_html(psf.notes),
             "span-3",
         ),
@@ -429,7 +438,7 @@ def build_report_html(model: OpticalModel) -> str:
         card_html(
             "spot",
             "Spot diagram",
-            spot_subtitle,
+            with_orientation(state, spot_subtitle),
             figures.figure_to_inline_svg(figures.draw_spot_diagram(state, fast_trace)),
             "span-2",
         ),
@@ -491,7 +500,7 @@ def build_report_html(model: OpticalModel) -> str:
         card_html(
             "footprint",
             "Footprint",
-            " &middot; ".join(footprint_notes),
+            with_orientation(state, " &middot; ".join(footprint_notes)),
             figures.figure_to_inline_svg(figures.draw_footprint(state, footprint)),
             "span-3",
         ),
@@ -544,7 +553,7 @@ def build_report_html(model: OpticalModel) -> str:
             card_html(
                 "back_aperture",
                 "Back aperture",
-                inside,
+                with_orientation(state, inside),
                 figures.figure_to_inline_svg(figures.draw_back_aperture(state, back_aperture)),
                 "span-3",
             ),
@@ -574,9 +583,12 @@ def build_report_html(model: OpticalModel) -> str:
             card_html(
                 "grid_distortion",
                 "Grid distortion",
-                "Where a square grid of beam angles lands"
-                if distortion.is_angle_field
-                else "Where a square grid of object points is imaged",
+                with_orientation(
+                    state,
+                    "Where a square grid of beam angles lands"
+                    if distortion.is_angle_field
+                    else "Where a square grid of object points is imaged",
+                ),
                 figures.figure_to_inline_svg(figures.draw_distortion_grid(distortion)),
                 "span-3",
             ),
@@ -601,7 +613,10 @@ def build_report_html(model: OpticalModel) -> str:
             card_html(
                 "detector",
                 "Detector",
-                f"{html.escape(state.detector.size_text)} &middot; light on it: {shares}",
+                with_orientation(
+                    state,
+                    f"{html.escape(state.detector.size_text)} &middot; light on it: {shares}",
+                ),
                 figures.figure_to_inline_svg(figures.draw_detector(state, detector_light)),
                 "span-3",
             )

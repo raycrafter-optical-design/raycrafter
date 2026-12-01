@@ -12,7 +12,8 @@ and open to take it in, as when it is deleted and placed afresh (``placement``).
 apertures alone likewise goes past lenses, though not into locked gaps, and a lens dragged
 past apertures leaves them where they stand. Dragging a lens of a block moves the whole
 block, the apertures in it too. (An aperture that a locked gap joins to the image plane and
-to nothing in front moves like a lens, taking the image plane with it.)
+to nothing in front moves like a lens, taking the image plane with it.) A fold mirror, which has
+no thickness along the path either, follows the rules for apertures throughout.
 
 Every function works on an ``OpticalState`` and has no Qt code; ``OpticalModel`` offers them
 as methods.
@@ -25,7 +26,7 @@ from dataclasses import replace
 import numpy as np
 
 from raycrafter.core import gaps, placement
-from raycrafter.core.state import AnyElement, OpticalState, PlacedAperture
+from raycrafter.core.state import AnyElement, OpticalState, is_thin_insert
 
 
 def block_centre_z(state: OpticalState, members: list[int]) -> float:
@@ -94,7 +95,7 @@ def move_element(
 def _move_single_aperture(
     state: OpticalState, element_index: int, requested_z: float
 ) -> list[int] | None:
-    """Take one aperture out and put it into the free place nearest ``requested_z``, which
+    """Take one aperture or mirror out and put it into the free place nearest ``requested_z``, which
     may be in a locked gap; only the locks and assembly around it follow."""
     before = list(state.elements)
     aperture = before[element_index]
@@ -175,12 +176,13 @@ def swap_neighbouring_blocks(
 
 
 def _loose_apertures(state: OpticalState) -> list[AnyElement]:
-    """The apertures in blocks without a lens, except a block joined to the image plane."""
+    """The apertures and mirrors in blocks without a lens, except a block joined to the image
+    plane."""
     loose = []
     for members in gaps.blocks(state):
         block = [state.elements[index] for index in members]
         joined_to_image = state.image_gap_locked and members[-1] == len(state.elements) - 1
-        if all(isinstance(element, PlacedAperture) for element in block) and not joined_to_image:
+        if all(is_thin_insert(element) for element in block) and not joined_to_image:
             loose += block
     return loose
 
@@ -188,7 +190,8 @@ def _loose_apertures(state: OpticalState) -> list[AnyElement]:
 def _move_apertures(
     state: OpticalState, members: list[int], shift_wanted: float
 ) -> list[int] | None:
-    """Move a block of loose apertures to the free place nearest where it is wanted."""
+    """Move a block of loose apertures or mirrors to the free place nearest where it is
+    wanted."""
     before = list(state.elements)
     block = [before[index] for index in members]
     rest = replace(state, elements=[element for element in before if not _contains(block, element)])
@@ -205,7 +208,13 @@ def _move_apertures(
     shift = front_z - block[0].z
     for element in block:
         element.z += shift
-    state.elements = _in_axis_order(before, before)
+    # Put back as one run: an element left standing at an end of it must not come between.
+    centre_z = 0.5 * (block[0].z + block[-1].back_z)
+    new_index = sum(
+        (0.5 * (other.z + other.back_z), _index_of(before, other)) < (centre_z, members[0])
+        for other in rest.elements
+    )
+    state.elements = rest.elements[:new_index] + block + rest.elements[new_index:]
     return _new_order(before, state.elements)
 
 

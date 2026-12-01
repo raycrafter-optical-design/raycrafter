@@ -97,6 +97,7 @@ from raycrafter.core.analysis import DetectorLight
 from raycrafter.core.detector import DETECTOR_RAYS, DRAG_DETECTOR_RAYS
 from raycrafter.core.field_colours import field_colours
 from raycrafter.core.fields import chief_ray_angle_deg
+from raycrafter.core.fold_path import image_orientation_text
 from raycrafter.core.gaps import MIN_IMAGE_GAP_MM, SOURCE_GAP_INDEX
 from raycrafter.core.history import IMAGE_Z_TOLERANCE_MM
 from raycrafter.core.model import OpticalModel
@@ -115,6 +116,7 @@ from raycrafter.gui.analysis_panels import (
     ThroughFocusPanel,
     grey_out_tabs,
     make_tabs,
+    note_on_tabs,
 )
 from raycrafter.gui.bench_viewer import BenchViewer
 from raycrafter.gui.context_bar import ContextBar, hide_title_text, put_in_title_bar
@@ -571,7 +573,7 @@ class MainWindow(QMainWindow):
         self.request_update()
 
     def delete_element(self, element_index: int) -> None:
-        """Remove one lens."""
+        """Remove one element (a lens, an aperture or a fold mirror)."""
         self.model.delete_element(element_index)
         self.side_view.rebuild_element_graphics()
         self.request_update()
@@ -965,6 +967,7 @@ class MainWindow(QMainWindow):
             fast_trace.stop_values[state.selected_field_index] if fast_trace.stop_values else None
         )
         self.tools.show_selected_aperture(fast_trace.aperture_open_diameters_mm)
+        self.tools.show_selected_mirror()
         self.refresh_bench_viewer()
         self.spot_panel.show_result(fast_trace, field_colours(state))
         self.through_focus_panel.show_result(through_focus)
@@ -1053,6 +1056,15 @@ class MainWindow(QMainWindow):
             },
         )
         grey_out_tabs(self.field_tabs, {self.field_curvature_panel: reasons["field_curvature"]})
+        # Said on the tabs of the pictures of the image if folds mirror it (hover over a tab).
+        note = image_orientation_text(self.model.state)
+        note_on_tabs(
+            self.spot_tabs,
+            [self.spot_panel, self.detector_panel, self.psf_panel],
+            note,
+        )
+        note_on_tabs(self.mtf_tabs, [self.footprint_panel], note)
+        note_on_tabs(self.field_tabs, [self.distortion_panel, self.back_aperture_panel], note)
 
     def analysis_tab_widgets(self) -> list:
         """The three tab widgets of plots below the side view."""

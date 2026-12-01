@@ -1,10 +1,10 @@
 # files: project files and Zemax ZMX import/export
 
 ## Scope
-`c.project_file` `c.zmx_import` `c.zmx_export`; the Bench file methods are
+`c.project_file` `c.zmx_import` `c.zmx_export` `c.zmx_fold_export`; the Bench file methods are
 `raycrafter.design_files` (scripting.md); File menu is `g.file_actions`.
-Tests: unit `test_project_file` `test_zmx_import` `test_zmx_export` `test_zemax_values`;
-gui `test_files`.
+Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_export`
+`test_zmx_fold_export` `test_zemax_values`; gui `test_files`.
 
 ## Map
 - `c.project_file`: `.raycrafter` JSON (`raycrafter-project`, `FORMAT_VERSION`);
@@ -12,9 +12,20 @@ gui `test_files`.
   `_design_from_dict`, `DESIGN_KEYS`), `element_to_dict`/`element_from_dict`; old versions
   upgraded step by step (`_upgrade_from_version_N` in `_UPGRADES`); `ProjectFileError`. Holds
   `imported_from` (the embedded ZMX + bench as imported).
-- `c.zmx_import`: `load_zmx` -> `ZmxImport` (OS + notes). Sections: "what Optiland does not
-  read" (OL workaround: SQAP, COMM, non-stop DIAM; see `optiland_fix.md`), lenses, catalogue
-  matching, apertures and rays, fields.
+- `c.zmx_import`: `load_zmx` -> `ZmxImport` (OS + notes). Sections: reading the file, "what
+  Optiland does not read" (OL workaround: SQAP, COMM, non-stop DIAM; see `optiland_fix.md`),
+  lenses, catalogue matching, apertures and rays (`_traced_ray_extent` also finds where the
+  rays meet each fold mirror), fields. OL reads the UNFOLDED text
+  (`_read_optic_of_text`, a temporary file), so `_read_surface_extras` and every surface index
+  are the unfolded text's; messages to the user use the file's numbers (`file_numbers`).
+  `ImportedSource` keeps the original bytes.
+- `c.zmx_folds`: the folds as bench elements: `mirror_faces` (z, face axes), `placed_mirrors`
+  (outline from the file, else round and sized to the file's rays, `radius_on_face`),
+  `in_path_order`.
+- `c.zmx_unfold`: `unfold_zmx_text` -> `UnfoldedZmx` (text, `ZmxFold` list, file surface
+  numbers); `needs_unfolding`; owns `ZmxImportError`. Text in, text out, no OL, no Qt. The
+  conventions (tilt -> incidence and turn, also after a fold; thickness and curvature turned
+  back after an odd number of mirrors) are in its module docstring.
 
 - `c.zmx_import._read_optic` doubles a floating stop's size (OL workaround).
 - `c.zmx_export`: `save_zmx`: the OL system (`c.optic_builder.build_optic_for_beam` /
@@ -22,7 +33,18 @@ gui `test_files`.
   (`fix_semi_diameters`, `set_glass_catalogues` from the vendors' files,
   `set_paraxial_opd_mode`; see `optiland_fix.md`). With beams that fill no stop and a source
   plane in front of the first surface, the file's stop is a new surface in air at the source
-  plane (`source_plane_stop_gap_mm`, `put_stop_at_source_plane`).
+  plane (`source_plane_stop_gap_mm`, `put_stop_at_source_plane`). The system written has no
+  mirrors (`without_mirrors`); their folds are inserted last (below). Writes to a scratch file
+  first, so a refusal leaves no file.
+- `c.zmx_fold_export`: `insert_folds` puts each fold mirror (COORDBRK, MIRROR, COORDBRK) into
+  the text from its path z and the path z of the text's surfaces (so it works with and without
+  the stop surface at the source plane; ties in z follow the bench's order). The inverse of
+  `c.zmx_unfold`: signs reversed after an odd number of mirrors, tilt from `turn_deg` for the
+  file's axes there; turn 0/90/180/270 only (`check_foldable`, `ValueError`). A flat dummy
+  surface at the start of the axis goes before a mirror in front of the first surface of an
+  infinite object. Only the SURF lines are renumbered: Optiland's text has no other numbered
+  reference (STOP is inside its block). Zemax's own folds pick the second break's tilt up from
+  the first (a PPAR line, by surface number); we write the same value twice instead.
 - `tests/data/zemax`: files Zemax saved; `test_zemax_values` compares RayCrafter's rays with
   the numbers in them.
 
@@ -33,9 +55,24 @@ gui `test_files`.
   UTF-16 with a byte order mark before writing any other text).
 - New OS field -> save and load it here; bump `FORMAT_VERSION` if old readers would misread;
   old files must still load.
-- ZMX import is lossy and reports every simplification as a note; it refuses mirrors, tilts
-  and surfaces other than spheres, conics and even aspheres without an r^2 term. ZMX files
-  carry no detector or back aperture.
+- Fold export is checked three ways, never against its own reader alone: Optiland's surface
+  positions and real-ray hits in the written file against the straight system's
+  (`test_zmx_fold_export`), the importer's unfolder, and a golden file written before folds
+  existed (`tests/data/zmx_export`, designs with no mirror are byte for byte as then).
+- ZMX import is lossy and reports every simplification as a note; it refuses tilts,
+  decentres, mirrors that are not simple folds (COORDBRK, flat MIRROR, COORDBRK with equal tilt
+  about x or y only) and surfaces other than spheres, conics and even aspheres without an r^2
+  term. ZMX files carry no detector or back aperture.
+- Zemax's local z points AGAINST the light after an odd number of mirrors, and its tilts are
+  in that frame: the second fold's turn is not the first's. Never "fix" a sign in
+  `c.zmx_unfold` without `test_zmx_unfold`'s check against Optiland's own surface positions
+  (`position_in_gcs`), for both axes, both signs and two folds.
+- A mirror's outline comes from its SQAP, ELAP, CLAP/FLAP, then DIAM (Zemax does not block at
+  DIAM, so the mirror is the larger of it and what the file's rays need); with none, it is
+  round and sized to the file's rays. Surface numbers shown to the user are the file's.
+- A fold never moves the source plane: beams are defined at the stop or first lens as ever,
+  and mirrors may stand in front of them (`placement.source_plane_problem`). Several
+  configurations (MNUM): the saved one is imported, with a note.
 - Project format 12 and user part format 2 added each surface's conic and coefficients
   (`add_missing_surface_keys` upgrades older ones).
 - Formats 13 and 14 (user parts 3 and 4) added a surface's own aperture and stop (#146). The log's
