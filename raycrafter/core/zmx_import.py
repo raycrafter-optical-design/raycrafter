@@ -8,10 +8,20 @@ RayCrafter (or a vendor lens from any Zemax file) comes back with its part numbe
 orientation and catalogue data; a lens that is not found keeps its prescription and is
 named "Imported lens N".
 
-Some things a Zemax file can describe have no place in RayCrafter yet. Mirrors, tilts,
-decentres and surfaces other than spheres, conics and even aspheres without an r^2 term make
-the import fail with ``ZmxImportError``. Others are simplified, and each simplification is
-reported in ``ZmxImport.notes`` so the user can be told.
+Fold mirrors: a flat mirror between two coordinate breaks with the same tilt becomes a
+``PlacedMirror`` among the lenses, in path order. ``zmx_unfold`` takes the folds out of the
+file's text first, so Optiland reads a straight system (its surfaces are the text's) and the
+design stays a straight path, as RayCrafter traces it. The mirror's outline comes from its
+aperture in the file (``zmx_unfold``); with none, it is round and just large enough for the
+file's own rays.
+Surface numbers in messages are always the file's, whatever Optiland's are.
+
+Some things a Zemax file can describe have no place in RayCrafter yet. Tilts, decentres,
+mirrors that are not simple folds (see ``zmx_unfold``) and surfaces other than spheres,
+conics and even aspheres without an r^2 term make the import fail with ``ZmxImportError``.
+Others are simplified, and each simplification is reported in ``ZmxImport.notes`` so the user
+can be told, as is a file with several configurations (only one is imported). A plate tilted
+by SCBD in a file with no coordinate break or mirror is still not noticed.
 Because the import is lossy, the file's exact bytes are kept with the design
 (``OpticalState.imported_from``) and saved in its project file, so it can be imported again.
 
@@ -34,8 +44,11 @@ in air are not imported (they could be modelled by ``PlacedAperture``) and are r
 
 from __future__ import annotations
 
+import os
 import re
+import tempfile
 import warnings
+from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
 from functools import lru_cache
 from pathlib import Path
@@ -61,6 +74,19 @@ from raycrafter.core.state import (
     PlacedLens,
     raycrafter_version,
 )
+from raycrafter.core.zmx_folds import (
+    MirrorFace,
+    in_path_order,
+    mirror_faces,
+    placed_mirrors,
+    radius_on_face,
+)
+from raycrafter.core.zmx_unfold import (
+    UnfoldedZmx,
+    ZmxImportError,
+    needs_unfolding,
+    unfold_zmx_text,
+)
 from raycrafter.lenscatalog.catalog import LensCatalog
 
 FIRST_SURFACE_Z = 100.0  # mm; a Zemax file has no axis start, so its surface 1 is put here
@@ -71,10 +97,6 @@ ASPHERE_TOLERANCE = 1e-6  # as above, for conic constants and aspheric coefficie
 THICKNESS_TOLERANCE_MM = 1e-3
 SEMI_APERTURE_TOLERANCE_MM = 0.01
 RAY_CHECK_RINGS = 6  # hexapolar rings per field and wavelength when checking apertures
-
-
-class ZmxImportError(ValueError):
-    """The file cannot be read, or describes something RayCrafter cannot represent."""
 
 
 @dataclass
@@ -96,6 +118,9 @@ class ZmxImport:
 def load_zmx(file_path: str, catalog: LensCatalog) -> ZmxImport:
     """Read a .zmx file and turn it into a bench.
 
+    A file with fold mirrors is unfolded first (``zmx_unfold``): Optiland reads the straight
+    text, and each fold becomes a fold mirror among the lenses.
+
     Parameters
     ----------
     file_path : str
@@ -113,27 +138,45 @@ def load_zmx(file_path: str, catalog: LensCatalog) -> ZmxImport:
     ZmxImportError
         If the file cannot be read or uses surfaces RayCrafter does not support.
     """
+    try:
+        content = Path(file_path).read_bytes()
+    except OSError as error:
+        raise ZmxImportError(f"The file could not be read: {error}") from error
+    text = _decode(content)
+    unfolded = unfold_zmx_text(text) if needs_unfolding(text) else None
+    folds = unfolded.folds if unfolded else []
+    straight_text = unfolded.text if unfolded else text
+
     # Optiland warns about catalogue and glass details that do not matter here, also later
     # on, when it first looks up a glass's refractive index.
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        optic = _read_optic(file_path)
+        optic = _read_optic(file_path) if unfolded is None else _read_optic_of_text(straight_text)
 
         surfaces = optic.surfaces.surfaces
-        surface_extras = _read_surface_extras(file_path, len(surfaces))
-        notes: list[str] = []
-        grouping = _lenses_from_surfaces(surfaces, surface_extras, catalog, notes)
+        file_numbers = _file_surface_numbers(unfolded, len(surfaces))
+        surface_extras = _read_surface_extras(straight_text, len(surfaces))
+        notes: list[str] = _configuration_notes(text)
+        grouping = _lenses_from_surfaces(surfaces, surface_extras, catalog, notes, file_numbers)
+        surface_z = _surface_z_values(surfaces)
+        faces = mirror_faces(folds, surface_z)
 
         # The beam is defined at the stop or the first lens; with none, just on axis.
         first_lens_z = grouping.lenses[0].z if grouping.lenses else grouping.image_z
         first_lens_surface = grouping.lens_surface_numbers[0][0] if grouping.lenses else None
-        fields, source_z = _fields_from_optic(optic, first_lens_z, first_lens_surface, notes)
+        fields, source_z = _fields_from_optic(
+            optic,
+            first_lens_z,
+            first_lens_surface,
+            notes,
+            file_numbers,
+        )
         # Several angles are told apart by colour; with one, the wavelengths are.
         several_angles = len({float(point.y) for point in optic.fields.fields}) > 1
         if not grouping.lenses:
             source_z = AXIS_START_Z
 
-        ray_extent = _traced_ray_extent(optic)
+        ray_extent = _traced_ray_extent(optic, faces)
         _note_lenses_that_block_more_than_zemax(grouping, ray_extent, notes)
         _note_apertures_in_air(grouping.air_apertures, ray_extent, notes)
 
@@ -141,18 +184,22 @@ def load_zmx(file_path: str, catalog: LensCatalog) -> ZmxImport:
             if not lens.is_paraxial and lens.part_number.startswith("Imported"):
                 lens.is_negative = is_diverging(lens)
 
+    reach_mm = None if ray_extent is None else ray_extent.fold_radius_mm
+    mirrors = placed_mirrors(folds, faces, reach_mm, notes)
     state = OpticalState(
-        elements=[*grouping.lenses],
+        elements=in_path_order(
+            grouping.lenses,
+            [numbers[0] for numbers in grouping.lens_surface_numbers],
+            folds,
+            mirrors,
+        ),
         image_z=grouping.image_z,
         fields=fields,
         source_z=source_z,
         colour_rule=ColourRule.ANGLE if several_angles else ColourRule.WAVELENGTH,
     )
-    # The file itself, and the bench as imported, are kept with the design (ImportedSource).
-    try:
-        content = Path(file_path).read_bytes()
-    except OSError as error:
-        raise ZmxImportError(f"The file could not be read: {error}") from error
+    # The file itself (as it was, folds and all), and the bench as imported, are kept with the
+    # design (ImportedSource).
     state.imported_from = ImportedSource.from_bytes(
         file_format="zmx",
         file_name=Path(file_path).name,
@@ -165,6 +212,56 @@ def load_zmx(file_path: str, catalog: LensCatalog) -> ZmxImport:
 
 
 # ----------------------------------------------------------------- reading the file
+
+
+def _decode(content: bytes) -> str:
+    """The file's text. Zemax writes UTF-16 with a byte-order mark; older files and
+    RayCrafter's are UTF-8."""
+    is_utf16 = content[:2] in (b"\xff\xfe", b"\xfe\xff")
+    return content.decode("utf-16" if is_utf16 else "utf-8", errors="replace")
+
+
+def _configuration_notes(text: str) -> list[str]:
+    """A note if the file has several configurations (MNUM): only one is imported."""
+    for line in text.splitlines():
+        words = line.split()
+        if words and words[0] == "MNUM" and len(words) > 1:
+            try:
+                count = int(words[1])
+            except ValueError:
+                return []
+            if count > 1:
+                active = words[2] if len(words) > 2 else "1"
+                return [
+                    f"The file has {count} configurations. Only configuration {active}, "
+                    "the one its surfaces are saved in, was imported."
+                ]
+    return []
+
+
+def _file_surface_numbers(unfolded: UnfoldedZmx | None, surface_count: int) -> list[int]:
+    """The file's number of each surface Optiland read (the same numbers if nothing was
+    taken out)."""
+    if unfolded is None:
+        return list(range(surface_count))
+    if len(unfolded.file_surface_numbers) != surface_count:
+        raise ZmxImportError(
+            "Optiland read a different number of surfaces from the file than expected after "
+            f"unfolding it ({surface_count}, not {len(unfolded.file_surface_numbers)})."
+        )
+    return unfolded.file_surface_numbers
+
+
+def _read_optic_of_text(text: str) -> Optic:
+    """The text as an Optiland system (it can only read a file, so a temporary one is made
+    and always deleted)."""
+    handle, temporary_path = tempfile.mkstemp(suffix=".zmx")
+    try:
+        with os.fdopen(handle, "w", encoding="utf-8") as file:
+            file.write(text)
+        return _read_optic(temporary_path)
+    finally:
+        os.unlink(temporary_path)
 
 
 def _read_optic(file_path: str) -> Optic:
@@ -220,18 +317,13 @@ class SurfaceExtras:
 _SURFACE_START = re.compile(r"^SURF\s+\d+", re.MULTILINE)
 
 
-def _read_surface_extras(file_path: str, surface_count: int) -> list[SurfaceExtras]:
+def _read_surface_extras(text: str, surface_count: int) -> list[SurfaceExtras]:
     """Comment, semi-diameter and square aperture of every surface, from the file text.
 
-    Returns ``surface_count`` empty entries if the text cannot be matched to Optiland's
-    surfaces (a different count), so that the import goes on without these details.
+    ``text`` is what Optiland read: with folds, the unfolded text, so that its surfaces are
+    Optiland's. Returns ``surface_count`` empty entries if the text cannot be matched to
+    Optiland's surfaces (a different count), so that the import goes on without these details.
     """
-    with open(file_path, "rb") as file:
-        raw = file.read()
-    # Zemax writes UTF-16 files with a byte-order mark; older files and RayCrafter's are UTF-8.
-    is_utf16 = raw[:2] in (b"\xff\xfe", b"\xfe\xff")
-    text = raw.decode("utf-16" if is_utf16 else "utf-8", errors="replace")
-
     starts = [match.start() for match in _SURFACE_START.finditer(text)]
     blocks = [text[start:end] for start, end in zip(starts, starts[1:] + [len(text)])]
     if len(blocks) != surface_count:
@@ -287,9 +379,14 @@ class ClearAperture:
 
 @dataclass
 class AirAperture:
-    """An aperture on a surface with air on both sides, which RayCrafter cannot model."""
+    """An aperture on a surface with air on both sides, which RayCrafter cannot model.
+
+    ``surface_number`` is the surface's number in what Optiland read; ``file_number`` is its
+    number in the file, which is what the user is told.
+    """
 
     surface_number: int
+    file_number: int
     comment: str
     aperture: ClearAperture
 
@@ -336,8 +433,12 @@ def _lenses_from_surfaces(
     surface_extras: list[SurfaceExtras],
     catalog: LensCatalog,
     notes: list[str],
+    file_numbers: list[int],
 ) -> SurfaceGrouping:
-    """Group the file's surfaces (object first, image last) into lenses."""
+    """Group the file's surfaces (object first, image last) into lenses.
+
+    ``file_numbers`` gives each surface's number in the file, for what the user is told.
+    """
     grouping = SurfaceGrouping()
     current_surfaces: list[LensSurface] = []  # the lens being collected
     current_numbers: list[int] = []  # its file surface numbers
@@ -347,17 +448,16 @@ def _lenses_from_surfaces(
     unmatched_count = 0
 
     for surface_number, surface in enumerate(surfaces[1:-1], start=1):
-        shape = _surface_shape(surface, surface_number)
+        file_number = file_numbers[surface_number]
+        shape = _surface_shape(surface, file_number)
         thickness = float(surface.thickness)
         extras = surface_extras[surface_number]
         aperture = _clear_aperture(surface, extras)
-        material = _material_name(surface, surface_number)
+        material = _material_name(surface, file_number)
 
         if getattr(surface, "surface_type", "") == "paraxial":
             if current_surfaces:
-                raise ZmxImportError(
-                    f"Surface {surface_number} is a paraxial surface inside glass."
-                )
+                raise ZmxImportError(f"Surface {file_number} is a paraxial surface inside glass.")
             paraxial_lens = _paraxial_lens(surface, z, aperture, [extras], notes)
             grouping.add(paraxial_lens, [surface_number], [aperture])
         elif material != "air":
@@ -391,11 +491,11 @@ def _lenses_from_surfaces(
             # Air on both sides: a dummy surface, a stop or a baffle. Only its thickness and
             # any aperture matter.
             if not shape.is_flat:
-                notes.append(
-                    f"Surface {surface_number} is curved but has air on both sides; ignored."
-                )
+                notes.append(f"Surface {file_number} is curved but has air on both sides; ignored.")
             if aperture is not None:
-                grouping.air_apertures.append(AirAperture(surface_number, extras.comment, aperture))
+                grouping.air_apertures.append(
+                    AirAperture(surface_number, file_number, extras.comment, aperture)
+                )
         z += thickness
 
     if current_surfaces:
@@ -630,30 +730,57 @@ def _same_asphere(one: LensSurface, other: LensSurface) -> bool:
 # ------------------------------------------------------------- apertures and rays
 
 
+def _surface_z_values(surfaces: list) -> list[float]:
+    """The z of every surface's vertex on the bench: surface 1 is at FIRST_SURFACE_Z.
+
+    The object is at ``-inf`` if it is at infinity.
+    """
+    z_values = [FIRST_SURFACE_Z - float(surfaces[0].thickness)]
+    if len(surfaces) > 1:
+        z_values.append(FIRST_SURFACE_Z)
+    for number in range(1, len(surfaces) - 1):
+        z_values.append(z_values[number] + float(surfaces[number].thickness))
+    return z_values
+
+
 @dataclass
 class RayExtent:
     """How far from the axis the file's own rays reach at each surface (mm).
 
     Only rays that arrive at a surface count there; a ray blocked further up is left out.
-    Each array has one entry per surface of the file.
+    Each array has one entry per surface of the file (as Optiland read it).
+
+    ``fold_radius_mm`` has one entry per fold mirror: the largest distance from the face's
+    centre, on the face, of a ray that reaches it.
     """
 
     radius: np.ndarray
     abs_x: np.ndarray
     abs_y: np.ndarray
+    fold_radius_mm: np.ndarray = field(default_factory=lambda: np.zeros(0))
 
 
-def _traced_ray_extent(optic) -> RayExtent | None:
+def _traced_ray_extent(optic, mirror_faces: Sequence[MirrorFace] = ()) -> RayExtent | None:
     """Trace every field and wavelength of the file in Optiland, and record the ray extent.
 
     This is the file's own system, so the rays go where Zemax sends them (except that
-    Optiland does not block rays at rectangular apertures). Returns None if Optiland cannot
-    trace the system, in which case apertures are not checked.
+    Optiland does not block rays at rectangular apertures, or at fold mirrors, which it has
+    not been given). Returns None if Optiland cannot trace the system, in which case apertures
+    are not checked.
+
+    A fold mirror lies between two surfaces of the unfolded system, so where the rays meet its
+    face is worked out from where they meet the surface after it and the direction they leave
+    the one before.
     """
     surface_count = len(optic.surfaces.surfaces)
     extent = RayExtent(*(np.zeros(surface_count) for _ in range(3)))
+    extent.fold_radius_mm = np.zeros(len(mirror_faces))
     max_field = float(optic.fields.max_field) or 1.0  # Optiland's fields are relative to it
     try:
+        vertex_z = [
+            float(np.asarray(surface.geometry.cs.position_in_gcs).ravel()[2])
+            for surface in optic.surfaces.surfaces
+        ]
         for field_point in optic.fields.fields:
             for wavelength in optic.wavelengths.wavelengths:
                 optic.trace(
@@ -663,17 +790,20 @@ def _traced_ray_extent(optic) -> RayExtent | None:
                     RAY_CHECK_RINGS,
                     "hexapolar",
                 )
-                x = np.abs(np.asarray(optic.surfaces.x, dtype=float))
-                y = np.abs(np.asarray(optic.surfaces.y, dtype=float))
+                x = np.asarray(optic.surfaces.x, dtype=float)
+                y = np.asarray(optic.surfaces.y, dtype=float)
                 intensity = np.asarray(optic.surfaces.intensity, dtype=float)
                 # A ray arrives at a surface if it got through the one before.
                 arrived = np.ones_like(intensity, dtype=bool)
                 arrived[1:] = intensity[:-1] > 0
                 extent.radius = np.maximum(
-                    extent.radius, _largest_arriving(np.hypot(x, y), arrived)
+                    extent.radius, _largest_arriving(np.hypot(np.abs(x), np.abs(y)), arrived)
                 )
-                extent.abs_x = np.maximum(extent.abs_x, _largest_arriving(x, arrived))
-                extent.abs_y = np.maximum(extent.abs_y, _largest_arriving(y, arrived))
+                extent.abs_x = np.maximum(extent.abs_x, _largest_arriving(np.abs(x), arrived))
+                extent.abs_y = np.maximum(extent.abs_y, _largest_arriving(np.abs(y), arrived))
+                for number, face in enumerate(mirror_faces):
+                    radius = radius_on_face(optic, face, vertex_z, x, y, arrived)
+                    extent.fold_radius_mm[number] = max(extent.fold_radius_mm[number], radius)
     except Exception:  # Optiland cannot trace every system it can read
         return None
     return extent
@@ -733,7 +863,7 @@ def _note_apertures_in_air(
             effect = "none of the file's rays reach its edge"
         label = f' ("{air_aperture.comment}")' if air_aperture.comment else ""
         notes.append(
-            f"Surface {number}{label} has {aperture.describe()} in air. RayCrafter does not "
+            f"Surface {air_aperture.file_number}{label} has {aperture.describe()} in air. RayCrafter does not "
             f"import that yet, so it was left out; {effect}."
         )
 
@@ -752,7 +882,11 @@ def _blocks_rays(aperture: ClearAperture, ray_extent: RayExtent, surface_number:
 
 
 def _fields_from_optic(
-    optic, first_lens_z: float, first_lens_surface: int | None, notes: list[str]
+    optic,
+    first_lens_z: float,
+    first_lens_surface: int | None,
+    notes: list[str],
+    file_numbers: list[int],
 ) -> tuple[list[AnyField], float]:
     """RayCrafter fields from the file's aperture, object, stop, field angles and wavelengths.
 
@@ -774,6 +908,8 @@ def _fields_from_optic(
         The file surface number of the first lens's front surface (None with no lenses).
     notes : list of str
         Notes for the user are appended here.
+    file_numbers : list of int
+        The file's number of each surface, for what the user is told.
 
     Returns
     -------
@@ -787,7 +923,6 @@ def _fields_from_optic(
     stop_z = FIRST_SURFACE_Z + sum(float(surface.thickness) for surface in surfaces[1:stop_number])
     stop_is_in_front = first_lens_surface is not None and stop_number < first_lens_surface
     source_z = stop_z if stop_is_in_front else first_lens_z
-
     aperture = optic.aperture
     if aperture is not None and aperture.ap_type == "EPD":
         diameter_mm = float(aperture.value)
@@ -814,7 +949,7 @@ def _fields_from_optic(
     angles = list(dict.fromkeys(angles))  # each angle once, in the file's order
     if first_lens_surface is not None and stop_number > first_lens_surface and any(angles):
         notes.append(
-            f"The stop (surface {stop_number}) is not in front of the first lens, so each "
+            f"The stop (surface {file_numbers[stop_number]}) is not in front of the first lens, so each "
             "beam was centred on the first lens rather than aimed through the stop."
         )
 
