@@ -978,8 +978,6 @@ class MainWindow(QMainWindow):
         draw_ms = (time.perf_counter() - start) * 1000
 
         self.status_label.show_trace(self.model, fast_trace, self.is_dragging())
-        if not self.is_dragging():
-            self.focus_notice.refresh(self.status_label.output_is_collimated)
         self.side_view.set_timings(trace_ms, draw_ms)
 
         if self.is_dragging():
@@ -1033,6 +1031,9 @@ class MainWindow(QMainWindow):
         if self.is_dragging():
             return  # they are recomputed when the drag ends
         self.side_view.set_rays_settled(True)
+        if not self.update_timer.isActive():  # else a redraw is due, and this runs again after
+            self.status_label.show_settled(self.model)
+            self.focus_notice.refresh(self.status_label.output_is_collimated)
         self.reports.design_settled()
         if self.image_window is not None:
             self.image_window.design_changed()

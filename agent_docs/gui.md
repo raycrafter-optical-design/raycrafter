@@ -93,7 +93,7 @@ report_3d, window, apertures, fold_mirrors, detector, drop_downs, stop, key_plan
 - `gap_dimensions`: gap labels (with focal point notes, `c.focal_links.gap_notes`) and the
   typed-gap box (`GapEditor`).
 - `focus_notice`: `FocusNotice`, the bar above SV after a lens change moves a plane off a focal
-  point ("Move back", "Dismiss"); refreshed by MW only when nothing is dragged (#57).
+  point ("Move back", "Dismiss"); refreshed by MW on the slow path (#57).
 - `analysis_panels`: one panel class per analysis plot (`SpotPanel` ... `DistortionPanel`, whose
   `settings_changed` asks for a recompute: centroid box, and for beams the f-tan/f-theta box).
 - `field_editor`: "Light" switch, value sliders (`VALUE_CONTROLS`), fld list, colour and ray
@@ -135,10 +135,11 @@ report_3d, window, apertures, fold_mirrors, detector, drop_downs, stop, key_plan
    through-focus plot, teaching overlays if any are on (10-20 ms), readouts. Times shown in
    the SV corner. With the Detector tab showing,
    the same trace carries its rays (`DETECTOR_RAYS`; fewer while dragging).
-3. While `MW.is_dragging()`: no SV refit, no f-number or collimation (last values kept), no
-   focus notice or stop check, no undo record; slow plots faded (`STALE_PLOT_OPACITY`).
-4. Slow path, `MW.update_slow_plots` after `SLOW_PLOT_DELAY_MS` (120) or on release: SV rays
-   antialiased, live report, 3D view, plots that mean nothing greyed out
+3. While `MW.is_dragging()`: no SV refit, no slow-path readouts (last values kept), no
+   stop check, no undo record; slow plots faded (`STALE_PLOT_OPACITY`).
+4. Slow path, `MW.update_slow_plots` after `SLOW_PLOT_DELAY_MS` (120) or on release: f-number and
+   collimation (`StatusReadouts.show_settled`; at once only for a new design), focus notice, SV
+   rays antialiased, live report, 3D view, plots that mean nothing greyed out
    (`MW.update_tab_availability` -> `analysis_panels.grey_out_tabs`, the reason as the tab's
    tooltip; 4-10 ms), and the tab showing in the middle
    (MTF, ray fan, footprint, RMS against field, vignetting), bottom left (focus rays or PSF)
@@ -288,3 +289,10 @@ D: at the next chosen design whose image plane it would not move, unless the but
 between. Rob's choice.
 X: adds to 261130 "Choosing a named design switches Lock focus off if it would move the image".
 W: leaving it off meant turning it on by hand each time; the status message was easy to miss.
+
+### 261201 f-number and collimation on the slow path (#13)
+D: computed once changes settle, with the focus notice, which needs the collimation; before, on
+every change that was no drag. The stop check stays on the fast path.
+W: spin-box auto-repeat paid for them at every tick. Counting auto-repeat as a drag rejected
+(Rob). The stop check names an element, which a change may remove before it is refreshed.
+X: 261124 "Responsiveness first" (f-number computed at once when nothing is dragged).
