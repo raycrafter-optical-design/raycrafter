@@ -47,6 +47,11 @@ VENDOR_CATEGORY_TO_CATEGORY = {
     "Photographic primes": CAMERA_LENSES,
 }
 
+# The file of this macro lens gives a conic constant of 0.9487, with which its spot is 26 um RMS
+# on the axis and worse than with no asphere at every angle. With 1 less, -0.0513, it is 6 um, so
+# the file is taken to hold the patent's number, which is 1 for a sphere, not Zemax's, 0.
+WRONG_CONIC_PARTS = frozenset({"US07777974-2"})
+
 # A design names no coating. It is traced uncoated (with a note), and is not a coated part
 # that could be wrong for a wavelength, so it is listed whatever the beams' wavelengths.
 ANY_WAVELENGTH_NM = (0.0, math.inf)
@@ -74,7 +79,12 @@ FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN 
 
 
 def exclusion_reason(part_number: str, lens_record: dict) -> str | None:
-    """None: every design that can be modelled is offered (see ``vendors``)."""
+    """Why this design is not offered, whatever its shape; None if it may be.
+
+    ``scripts/make_catalogs.py`` asks this before checking that the design can be modelled.
+    """
+    if part_number in WRONG_CONIC_PARTS:
+        return "wrong conic constant in the design file"
     return None
 
 
