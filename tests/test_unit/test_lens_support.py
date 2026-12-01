@@ -33,10 +33,12 @@ def with_line_after_first_surface(zmx_text: str, line: str) -> str:
 @pytest.mark.parametrize(
     "line, feature",
     [
-        ("TYPE EVENASPH", "EVENASPH surface"),
         ("TYPE TOROIDAL", "TOROIDAL surface"),
-        ("CONI -0.6", "conic surface"),
+        ("TYPE EVENASPH\n  PARM 1 0.001", "an aspheric surface with an r^2 term"),
+        ("TYPE EVENASPH\n  PARM 1 0\n  PARM 2 1e-6", None),
+        ("CONI -0.6", None),
         ("GLAS MIRROR 0 0", "mirror"),
+        ("GLAS ___BLANK 1 0 1.517 52", "model glass (an index with no glass name)"),
         ("TYPE STANDARD", None),
         ("CONI 0", None),
     ],
@@ -86,12 +88,12 @@ def test_the_packaged_catalogue_keeps_good_lenses_and_few_source_facts(entry):
         "efl_mm": entry.focal_length,
         "max_clear_diameter_mm": entry.clear_diameter_mm,
     }
-    conic = {**record, "zmx": with_line_after_first_surface(entry.zmx_text, "CONI -1")}
+    toroid = {**record, "zmx": with_line_after_first_surface(entry.zmx_text, "TYPE TOROIDAL")}
     source = {"vendor": "Acme", "built_on": "2026-11-30", "optiland_version": "0.6.3"}
-    full = {"source": {**source, "note": "not wanted"}, "lenses": {PART: record, "X": conic}}
+    full = {"source": {**source, "note": "not wanted"}, "lenses": {PART: record, "X": toroid}}
 
     packaged, left_out = make_packaged_catalog(full, thorlabs)
 
     kept = {**record, "mechanical_diameter_mm": 50.8}
     assert packaged == {"source": {**source, "n_lenses": 1}, "lenses": {PART: kept}}
-    assert left_out == {"conic surface": 1}
+    assert left_out == {"TOROIDAL surface": 1}

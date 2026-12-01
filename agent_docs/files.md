@@ -33,8 +33,11 @@ gui `test_files`.
   UTF-16 with a byte order mark before writing any other text).
 - New OS field -> save and load it here; bump `FORMAT_VERSION` if old readers would misread;
   old files must still load.
-- ZMX import is lossy and reports every simplification as a note; it refuses aspheres, conics,
-  mirrors and tilts. ZMX files carry no detector or back aperture.
+- ZMX import is lossy and reports every simplification as a note; it refuses mirrors, tilts
+  and surfaces other than spheres, conics and even aspheres without an r^2 term. ZMX files
+  carry no detector or back aperture.
+- Project format 12 and user part format 2 added each surface's conic and coefficients
+  (`make_surfaces_spherical` upgrades older ones).
 - After Import ZMX the design counts as saved. "Lock focus" is not stored in files.
 - Known gaps parked as issues (#10, #11, #12, #24; air apertures not imported #22; detector
   not in ZMX #105).

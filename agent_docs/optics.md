@@ -5,10 +5,12 @@
 `c.field_colours` `c.prescription`.
 Tests: unit `test_physics` (ACT508-200-A BFL etc.; must always pass) `test_fast_trace`
 `test_stop` `test_fields` `test_field_colours` `test_finite_object` `test_paraxial_lens`
-`test_prescription` `test_scan_mirror` `test_beam_profile`.
+`test_prescription` `test_aspheres` `test_scan_mirror` `test_beam_profile`.
 
 ## Map
-- `c.prescription`: `LensSurface`; surfaces of one catalogue lens; `surface_sag`,
+- `c.prescription`: `LensSurface` (sphere, conic or even asphere; sag formula in the module
+  docstring), `lens_surface_from_geometry`, `unsupported_asphere_reason`; surfaces of one
+  catalogue lens; `surface_sag`,
   `glass_elements` (also used by the 3D scene and STEP export), `flipped_prescription`, `lens_thickness`, `prescription_from_zmx_text`,
   `without_trailing_dummies` (a flat surface in air behind the last glass is no part of a lens;
   also applied on loading, `c.project_file`, #147). No OL objects.
@@ -46,6 +48,13 @@ Tests: unit `test_physics` (ACT508-200-A BFL etc.; must always pass) `test_fast_
   offset or the user's choice. Palette and hue picking: `raycrafter.palette` (gui.md).
 
 ## Rules and pitfalls
+- A surface is more than its radius: use `surface_sag(surface, h)`, `LensSurface.is_flat`
+  (not `isinf(radius)`: a flat base may carry aspheric terms) and `reach_mm`, and compare
+  shapes with conic and coefficients too. 1/radius is still the vertex curvature, as an h^2
+  term is refused.
+- Optiland keeps a ray it failed to place on an even asphere: every `even_asphere` surface is
+  given `c.optic_builder`'s checked geometry (`optiland_fix.md`). A conic without aspheric
+  terms stays a standard surface (exact, faster).
 - Load glasses through `c.optic_builder.glass`, never `Material(name)`: by name alone Optiland
   gives SF5, SF10 and SF11 the wrong data (`optiland_fix.md`).
 - With the scan mirror on, the flds are its scan (every angle x every wavelength, ordered by

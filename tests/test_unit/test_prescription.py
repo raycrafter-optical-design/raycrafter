@@ -4,6 +4,7 @@ import numpy as np
 import pytest
 
 from raycrafter.core.prescription import (
+    LensSurface,
     flipped_prescription,
     lens_thickness,
     prescription_from_zmx_text,
@@ -64,5 +65,5 @@ def test_a_flat_back_face_of_glass_is_kept():
 def test_sag_of_a_sphere():
     radius, height = 100.0, np.array([0.0, 30.0])
     expected = radius - np.sqrt(radius**2 - height**2)
-    np.testing.assert_allclose(surface_sag(radius, height), expected)
-    np.testing.assert_allclose(surface_sag(np.inf, height), 0.0)
+    np.testing.assert_allclose(surface_sag(LensSurface(radius, 0.0, "air"), height), expected)
+    np.testing.assert_allclose(surface_sag(LensSurface(np.inf, 0.0, "air"), height), 0.0)

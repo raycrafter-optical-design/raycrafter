@@ -35,8 +35,14 @@ gui `test_lens_browser`. A test checks the catalogue is in the wheel (dev.md).
 
 ## Rules and pitfalls
 - `l` must import without Qt or the GUI (`from raycrafter.lenscatalog import thorlabs`).
-- Only lenses `c.lens_support` accepts are shipped: a `LensSurface` would silently drop conics,
-  aspheric terms, toroids. Missing types are all listed in #144. Aspheres: #2.
+- Only lenses `c.lens_support` accepts are shipped: a `LensSurface` holds spheres, conics and
+  even aspheres, and would silently drop a toroid, say. Missing types are all listed in #144.
+- Edmund records left out by name (`exclusion_reason`): inked twins, and the aspheres whose
+  file has a wrong thickness (`WRONG_THICKNESS_PARTS`). The focal length check cannot find a
+  wrong thickness or asphere term: after adding aspheres, trace their on-axis spots.
+- The packaged Thorlabs file (261201) leaves out 1237 fused silica lenses that
+  `scripts/make_catalogs.py` now accepts from the newer full catalogue: only the aspheres were
+  added from it. A plain rebuild adds them.
 - A part number may be used by two vendors: look up with the vendor (`LensCatalog.find`/`get`).
 - A packaged file's `source` block keeps only vendor, date, OL version and count (tested).
 - Edmund: coating values are published limits; sources in the comment above `COATINGS`

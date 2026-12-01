@@ -1,7 +1,7 @@
 """Edmund Optics lenses.
 
-The packaged file ``data/edmund_optics.json.gz`` holds the spherical singlets and achromats
-of Edmund Optics' Zemax catalogue that RayCrafter can model. It is made by
+The packaged file ``data/edmund_optics.json.gz`` holds the spherical singlets, achromats and
+aspheres of Edmund Optics' Zemax catalogue that RayCrafter can model. It is made by
 ``scripts/make_catalogs.py``. This module says which records are offered, and turns them
 into ``CatalogEntry`` objects: it maps Edmund product families onto RayCrafter's categories
 and coating codes onto readable names, ranges and reflectances.
@@ -25,6 +25,7 @@ from raycrafter.lenscatalog.catalog import (
     ACHROMATIC_TRIPLETS,
     ACHROMATS,
     AIR_SPACED_DOUBLETS,
+    ASPHERES,
     COATING_NOT_STATED,
     MATCHED_ACHROMATIC_PAIRS,
     SPHERICAL_LENSES,
@@ -44,6 +45,7 @@ BUILD_INPUT_PATH = "edmund_optics/edmund_optics_zmx.json"  # within the full cat
 VENDOR_CATEGORY_TO_CATEGORY = {
     "Spherical singlets": SPHERICAL_LENSES,
     "Achromats": ACHROMATS,
+    "Aspheres": ASPHERES,
 }
 FAMILY_TO_CATEGORY = {
     "Air-spaced doublets": AIR_SPACED_DOUBLETS,
@@ -53,6 +55,10 @@ FAMILY_TO_CATEGORY = {
 }
 # A stock number ending in this is the same lens with blackened edges: optically identical.
 INKED_SUFFIX = "INK"
+# The fused silica aspheres 33-009 to 33-020. Their files all give a centre thickness of
+# 17 mm, for 15 mm and 25 mm lenses alike, and with it their on-axis spot is 28 to 75 um RMS.
+# It is near the diffraction limit at about 9 to 10 mm, so the thickness is taken to be wrong.
+WRONG_THICKNESS_PARTS = frozenset(f"330{number:02d}" for number in range(9, 21))
 
 V_COAT_HALF_WIDTH_NM = 5.0  # how far from its wavelength a laser-line value is taken to hold
 
@@ -74,8 +80,8 @@ def _around(wavelength_nm: float) -> tuple[float, float]:
 # - a laser V-coat is "below 0.25% at the design wavelength"; seen for 266, 355, 405, 532,
 #   633, 785, 1064 and 1550 nm, and assumed for 980 and 1310 nm;
 # - the near-ultraviolet achromats' UV-VIS coating is specified from 345 nm.
-# No value was found for the 2000 nm, RAR-SW and RAR-LW coatings, so their surfaces are
-# treated as uncoated.
+# No value was found for the 2000 nm, RAR-SW and RAR-LW coatings, nor looked for for the
+# aspheres' UV, VIS and NIR coatings, so their surfaces are treated as uncoated.
 _V_COAT_REFLECTANCE = 0.0025
 _V_COAT_WAVELENGTHS_NM = (266, 355, 405, 532, 633, 785, 980, 1064, 1310, 1550)
 
@@ -108,6 +114,10 @@ COATINGS: dict[str, Coating] = {
     "RAR-SW": ("RAR-SW coating", None, ()),
     "RAR-LW": ("RAR-LW coating", None, ()),
     "2000NM": ("2000 nm coating", None, ()),
+    # Coatings of the aspheres, whose files give no range.
+    "UV": ("UV coating", None, ()),
+    "VIS": ("VIS coating", None, ()),
+    "NIR": ("NIR coating", None, ()),
     **{
         f"{wavelength}NM": (
             f"{wavelength} nm V-coat",
@@ -132,6 +142,8 @@ def exclusion_reason(part_number: str, lens_record: dict) -> str | None:
     """
     if part_number.upper().endswith(INKED_SUFFIX):
         return "inked twin of another part"
+    if part_number in WRONG_THICKNESS_PARTS:
+        return "wrong centre thickness in the lens file"
     if lens_record["category"] not in VENDOR_CATEGORY_TO_CATEGORY:
         return f"category not listed: {lens_record['category']}"
     return None

@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 
 from raycrafter.core import OpticalModel, scene
-from raycrafter.core.prescription import surface_sag
+from raycrafter.core.prescription import LensSurface, surface_sag
 
 
 def objects_of(built: scene.Scene, kind: str) -> list[scene.SceneObject]:
@@ -63,7 +63,7 @@ def test_a_plano_convex_lens_has_the_volume_of_a_cap_on_a_disc():
     """LA1509-A: a spherical cap (R = 51.51 mm) in front of nothing but its centre thickness."""
     lens = OpticalModel().make_lens("LA1509-A", 100.0)
     radius, semi_aperture, thickness = 51.51, lens.semi_aperture, lens.thickness
-    rim_sag = float(surface_sag(radius, np.array(semi_aperture)))
+    rim_sag = float(surface_sag(LensSurface(radius, 0.0, "air"), np.array(semi_aperture)))
     cap = np.pi * rim_sag**2 * (3 * radius - rim_sag) / 3
     # The glass is the cylinder to the flat back face, less what lies in front of the sphere.
     expected = np.pi * semi_aperture**2 * thickness - (np.pi * semi_aperture**2 * rim_sag - cap)

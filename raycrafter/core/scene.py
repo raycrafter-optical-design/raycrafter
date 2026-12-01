@@ -217,8 +217,8 @@ def element_meshes(lens: PlacedLens) -> list[Mesh]:
     surfaces = lens.surfaces_in_use()
     meshes = []
     for element in glass_elements(surfaces):
-        front_z = lens.z + element.front_z + surface_sag(element.front_radius, radii)
-        back_z = lens.z + element.back_z + surface_sag(element.back_radius, radii)
+        front_z = lens.z + element.front_z + surface_sag(element.front, radii)
+        back_z = lens.z + element.back_z + surface_sag(element.back, radii)
         # The three parts are meshed separately, so the rims stay sharp when shaded.
         parts = [
             _revolve(radii, front_z),
@@ -252,7 +252,7 @@ def lens_object(lens: PlacedLens) -> SceneObject:
         rim_zs = []
         vertex_z = lens.z
         for surface in lens.surfaces_in_use():
-            rim_sag = surface_sag(surface.radius, np.array(lens.semi_aperture))
+            rim_sag = surface_sag(surface, np.array(lens.semi_aperture))
             rim_zs.append(vertex_z + float(rim_sag))
             vertex_z += surface.thickness_after
     return SceneObject(

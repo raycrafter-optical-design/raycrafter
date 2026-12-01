@@ -151,7 +151,7 @@ def lens_surface_arcs(lens: PlacedLens, point_count: int = 60) -> tuple[np.ndarr
     surface_arcs_z = []
     vertex_z = lens.z
     for surface in lens.surfaces_in_use():
-        surface_arcs_z.append(vertex_z + surface_sag(surface.radius, edge_y))
+        surface_arcs_z.append(vertex_z + surface_sag(surface, edge_y))
         vertex_z += surface.thickness_after
     return edge_y, surface_arcs_z
 

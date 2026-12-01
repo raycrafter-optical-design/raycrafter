@@ -25,11 +25,13 @@ import functools
 import warnings
 
 import numpy as np
+from optiland.geometries import EvenAsphere
 from optiland.materials import Material
 from optiland.materials.warnings import OptilandMaterialWarning
 from optiland.optic import Optic
 from optiland.physical_apertures import RadialAperture
 
+from raycrafter.core.prescription import LensSurface
 from raycrafter.core.state import (
     AXIS_START_Z,
     BeamField,
@@ -304,8 +306,8 @@ def _add_element_and_image_surfaces(optic: Optic, state: OpticalState) -> None:
         for surface_number, surface in enumerate(surfaces):
             is_last_surface = surface_number == len(surfaces) - 1
             surface_settings: dict[str, object] = dict(
+                **_shape_settings(surface),
                 index=surface_index,
-                radius=surface.radius,
                 thickness=gap_after if is_last_surface else surface.thickness_after,
                 is_stop=is_stop and surface_number == 0,
                 aperture=RadialAperture(r_max=element.semi_aperture),
@@ -314,8 +316,58 @@ def _add_element_and_image_surfaces(optic: Optic, state: OpticalState) -> None:
             if surface.material_after != "air" and not is_last_surface:
                 surface_settings["material"] = glass(surface.material_after)
             optic.surfaces.add(**surface_settings)
+            if surface.aspheric_coefficients:
+                _check_asphere_intersections(optic, surface_index)
             surface_index += 1
     optic.surfaces.add(index=surface_index)
+
+
+def _shape_settings(surface: LensSurface) -> dict[str, object]:
+    """The settings of ``surfaces.add`` that give a lens surface its shape."""
+    settings: dict[str, object] = {"radius": surface.radius}
+    if surface.conic != 0.0:
+        settings["conic"] = surface.conic
+    if surface.aspheric_coefficients:
+        # Optiland finds where a ray meets an even asphere by iteration, which is slower, so
+        # only a surface with aspheric terms is made one. A plain conic is solved exactly.
+        settings["surface_type"] = "even_asphere"
+        settings["coefficients"] = list(surface.aspheric_coefficients)
+    return settings
+
+
+# ------------------------------------------------------------ Optiland's even asphere
+# Workaround for Optiland 0.6.3 (see optiland_fix.md; fixed upstream, not yet released). It
+# finds where a ray meets an even asphere by iteration, and a ray for which that fails keeps
+# the last guess: it is bent at a point off the surface, by up to hundreds of mm, and counts
+# as light that gets through.
+
+
+class _CheckedEvenAsphere(EvenAsphere):
+    """Optiland's even asphere, with a ray it cannot place on the surface counted as missing."""
+
+    def distance(self, rays, aperture=None):
+        """How far each ray travels to the surface; NaN if no meeting point was found."""
+        # A ray far outside the lens can send the iteration to overflow. It is dropped here.
+        with np.errstate(invalid="ignore", over="ignore"):
+            distance = super().distance(rays, aperture=aperture)
+            sag = self.sag(rays.x + distance * rays.L, rays.y + distance * rays.M)
+            off_surface_mm = np.abs(sag - (rays.z + distance * rays.N))
+        # ``tol`` is Optiland's own test (in mm) of whether the iteration has arrived.
+        return np.where(off_surface_mm < self.tol, distance, np.nan)
+
+
+def _check_asphere_intersections(optic: Optic, surface_index: int) -> None:
+    """Give one even-asphere surface of the system the geometry above."""
+    surface = optic.surfaces.surfaces[surface_index]
+    geometry = surface.geometry
+    surface.geometry = _CheckedEvenAsphere(
+        geometry.cs,
+        geometry.radius,
+        geometry.k,
+        tol=geometry.tol,
+        max_iter=geometry.max_iter,
+        coefficients=geometry.coefficients,
+    )
 
 
 def _opening(aperture: PlacedAperture) -> RadialAperture:

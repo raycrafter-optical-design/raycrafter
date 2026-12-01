@@ -1,8 +1,8 @@
 """Whether RayCrafter can model a catalogue lens faithfully.
 
-A ``LensSurface`` holds only a radius, a thickness and a glass. Anything else in a lens file
-(aspheric terms, a conic constant, a toroid, a mirror, ...) would be dropped silently and the
-lens traced with the wrong shape, so ``scripts/make_catalogs.py`` leaves out every lens that
+A ``LensSurface`` holds spheres, conics and even aspheres of revolution. Anything else in a
+lens file (a toroid, a mirror, ...) would be dropped silently and the lens traced with the
+wrong shape, so ``scripts/make_catalogs.py`` leaves out every lens that
 ``unsupported_reason`` rejects. See https://github.com/raycrafter-optical-design/raycrafter/issues/144
 for what is missing as a result.
 
@@ -16,11 +16,17 @@ import re
 import numpy as np
 
 from raycrafter.core.glass_path import refractive_index
-from raycrafter.core.prescription import LensSurface, prescription_from_zmx_text
+from raycrafter.core.prescription import (
+    LensSurface,
+    prescription_from_zmx_text,
+    unsupported_asphere_reason,
+)
 
 # How far the focal length RayCrafter computes may be from the vendor's, as a share of it.
 FOCAL_LENGTH_TOLERANCE = 0.005
-# A clear aperture this much wider than a sphere is taken to be rounding (a ball lens).
+SUPPORTED_SURFACE_TYPES = ("STANDARD", "EVENASPH")
+# A clear aperture this much wider than a surface's sphere (or conic) is taken to be
+# rounding (a ball lens).
 SPHERE_MARGIN = 0.001
 D_LINE_NM = 587.6  # used if a lens file names no wavelength
 
@@ -30,19 +36,30 @@ def unsupported_feature(zmx_text: str) -> str | None:
 
     Example
     -------
-    >>> unsupported_feature("SURF 1\\n  TYPE STANDARD\\n  CONI -1\\n")
-    'conic surface'
+    >>> unsupported_feature("SURF 1\\n  TYPE TOROIDAL\\n")
+    'TOROIDAL surface'
     """
+    surface_type = "STANDARD"
     for line in zmx_text.splitlines():
         words = line.split()
         if not words:
             continue
-        if words[0] == "TYPE" and words[1] != "STANDARD":
-            return f"{words[1]} surface"
-        if words[0] == "CONI" and float(words[1]) != 0.0:
-            return "conic surface"
-        if words[0] == "GLAS" and words[1] == "MIRROR":
+        if words[0] == "SURF":
+            surface_type = "STANDARD"
+        elif words[0] == "TYPE":
+            surface_type = words[1]
+            if surface_type not in SUPPORTED_SURFACE_TYPES:
+                return f"{surface_type} surface"
+        # PARM 1 of an even asphere is its r^2 coefficient; TYPE comes before it.
+        elif words[:2] == ["PARM", "1"] and surface_type == "EVENASPH":
+            reason = unsupported_asphere_reason((float(words[2]),))
+            if reason is not None:
+                return reason
+        elif words[0] == "GLAS" and words[1] == "MIRROR":
             return "mirror"
+        elif words[0] == "GLAS" and words[1] == "___BLANK":
+            # e.g. the moulded layer of a hybrid lens. A LensSurface names its glass.
+            return "model glass (an index with no glass name)"
     return None
 
 
@@ -91,7 +108,7 @@ def unsupported_reason(
     if any(surface.thickness_after < 0 for surface in surfaces[:-1]):
         return "negative thickness"
     narrowest_mm = clear_semi_diameter_mm * (1.0 - SPHERE_MARGIN)
-    if any(abs(surface.radius) < narrowest_mm for surface in surfaces):
+    if any(surface.reach_mm < narrowest_mm for surface in surfaces):
         return "clear aperture wider than a surface's sphere"
 
     computed_mm = _paraxial_focal_length(surfaces, _primary_wavelength_nm(zmx_text))

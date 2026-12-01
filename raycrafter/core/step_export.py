@@ -1,9 +1,11 @@
 """Export a design as a STEP file, for CAD tools (#115, #116).
 
 ``export_step`` writes one STEP assembly holding a solid for each glass element of each lens:
-its two surfaces, exact (not triangles), turned about the optical axis out to the clear
-diameter, and the cylindrical edge between them. A lens of one element is a part named by its
-part number; a cemented or air-spaced lens is a sub-assembly of its glass elements.
+its two surfaces (not triangles) turned about the optical axis out to the clear diameter, and
+the cylindrical edge between them. Spheres and flats are exact; a conic or aspheric surface is
+a smooth curve through points of its profile, within far less than a wavelength. A lens of one
+element is a part named by its part number; a cemented or air-spaced lens is a sub-assembly of
+its glass elements.
 
 Coordinates are the bench's, in mm: z along the optical axis, y up in the side view. Each
 lens has its own origin at its front vertex, placed at the lens's z.
@@ -190,9 +192,9 @@ def _lens_solids(kernel: ModuleType, name: str, lens: PlacedLens) -> list:
             solid_name = f"{name} element {number} ({element.material})"
         try:
             solid = kernel.glass_solid(
-                element.front_radius,
+                element.front,
                 element.front_z,
-                element.back_radius,
+                element.back,
                 element.back_z,
                 lens.semi_aperture,
             )

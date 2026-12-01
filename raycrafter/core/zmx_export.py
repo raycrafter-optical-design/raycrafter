@@ -25,6 +25,7 @@ from pathlib import Path
 
 import numpy as np
 from optiland.fileio import save_zemax_file
+from optiland.geometries import EvenAsphere
 from optiland.optic import Optic
 
 from raycrafter.core import ray_launch
@@ -60,6 +61,8 @@ def save_zmx(state: OpticalState, file_path: str) -> None:
 
     path = Path(file_path)
     lines = path.read_text(encoding="utf-8").split("\n")
+    # First, as it numbers the surfaces as the optic does.
+    lines = write_aspheric_coefficients(lines, aspheric_coefficients(optic))
     lines = fix_semi_diameters(lines)
     lines = set_glass_catalogues(lines, glass_catalogues(state))
     lines = set_paraxial_opd_mode(lines)
@@ -149,6 +152,47 @@ def put_stop_at_source_plane(
     ]
     surfaces = [object_surface, stop_surface, *renumbered]
     return header + [line for surface in surfaces for line in surface]
+
+
+def aspheric_coefficients(optic: Optic) -> dict[int, list[float]]:
+    """The aspheric coefficients of the optic's even aspheres, by surface number."""
+    return {
+        number: [float(value) for value in surface.geometry.coefficients]
+        for number, surface in enumerate(optic.surfaces.surfaces)
+        if isinstance(surface.geometry, EvenAsphere)
+    }
+
+
+def write_aspheric_coefficients(
+    lines: list[str], coefficients_by_surface: dict[int, list[float]]
+) -> list[str]:
+    """Write every aspheric coefficient of each ``EVENASPH`` surface, however small.
+
+    Optiland 0.6.3 leaves out a ``PARM`` of 1e-16 or less, but the coefficients of high
+    powers of h are often smaller than that, and matter: 1e-19 h^16 is 0.2 um at h = 12 mm,
+    and far more on a larger lens. ``PARM n`` is the coefficient of h^(2n); a missing one is
+    zero.
+
+    Parameters
+    ----------
+    lines : list of str
+        The file as written.
+    coefficients_by_surface : dict of int to list of float
+        The coefficients, from h^2 upwards, of each surface that has them.
+    """
+    corrected: list[str] = []
+    # The first block is the file's header, so block n + 1 is surface n.
+    for number, block in enumerate(_surface_blocks(lines), start=-1):
+        if number in coefficients_by_surface:
+            block = [line for line in block if not line.startswith("  PARM ")]
+            position = block.index("  TYPE EVENASPH") + 1
+            block[position:position] = [
+                f"  PARM {term} {value:.16E}"
+                for term, value in enumerate(coefficients_by_surface[number], start=1)
+                if value != 0.0
+            ]
+        corrected += block
+    return corrected
 
 
 def fix_semi_diameters(lines: list[str]) -> list[str]:

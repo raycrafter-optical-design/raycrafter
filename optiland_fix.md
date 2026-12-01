@@ -139,6 +139,47 @@ entry to "Retired".
   names (BK7, SF2) still get theirs.
 
 
+### A ray that cannot be placed on an even asphere counts as transmitted
+- **Where:** `raycrafter/core/optic_builder.py`, section "Optiland's even asphere"
+  (`_CheckedEvenAsphere`), put on every surface with aspheric terms.
+- **Problem (0.6.3):** the Newton-Raphson solve keeps its last guess for a ray that does not
+  converge. The ray refracts there, off the surface by up to hundreds of mm, and keeps its
+  intensity. Seen for tilted rays on Thorlabs aspheres; none for rays parallel to the axis.
+- **Upstream status:** fixed on Optiland `main`, **not yet released** (checked 2026-12-01): PR
+  [#1192](https://github.com/optiland/optiland/pull/1192), which also stops a missed ray
+  holding the others in the loop (here 100 iterations, up to about 50 ms a redraw).
+- **Remove when:** a release contains #1192:
+  `test_optiland_still_needs_the_asphere_intersection_workaround`
+  (`tests/test_unit/test_aspheres.py`) then fails.
+
+
+### Zemax writer leaves out small aspheric coefficients
+- **Where:** `raycrafter/core/zmx_export.py`, `write_aspheric_coefficients`.
+- **Problem (0.6.3):** the writer omits a `PARM` of 1e-16 or less in size. High-order
+  coefficients are often smaller: on Thorlabs AL7560 those left out add 0.3 mm of sag at the
+  rim.
+- **Upstream status:** unchanged on `main` (checked 2026-12-01). Not filed (searched
+  2026-12-01); drafted for Rob.
+- **Remove when:** a release writes every non-zero `PARM`:
+  `test_optiland_still_needs_the_coefficient_workaround` (`tests/test_unit/test_aspheres.py`)
+  then fails.
+
+
+## Waiting for a release
+
+Gaps RayCrafter does not work around, but refuses.
+
+### Paraxial trace ignores an asphere's r^2 term
+- **Where:** `raycrafter/core/prescription.py`, `unsupported_asphere_reason`, which refuses a
+  surface with a non-zero r^2 coefficient (no catalogue lens has one).
+- **Problem (0.6.3):** the paraxial trace uses only the base radius, so focal lengths and
+  principal planes would ignore the term.
+- **Upstream status:** fixed on `main`, **not yet released**: PR
+  [#1131](https://github.com/optiland/optiland/pull/1131).
+- **Allow when:** a release contains #1131. RayCrafter's own uses of 1 / radius as the vertex
+  curvature then need the term too.
+
+
 ## Retired
 
 Nothing yet.

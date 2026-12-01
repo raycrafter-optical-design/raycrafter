@@ -21,12 +21,14 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from raycrafter.core.prescription import surface_sag
+from raycrafter.core.prescription import LensSurface, surface_sag
 from raycrafter.core.state import AnyElement, OpticalState, PlacedAperture, PlacedLens
 
 MIN_IMAGE_GAP_MM = 1.0  # the image plane stays at least this far behind the last lens
 SURFACE_SAMPLE_COUNT = 200  # heights at which two facing surfaces are compared
 SOURCE_GAP_INDEX = -1  # the element_index of the gap from the source plane to the first lens
+# What an aperture or a paraxial lens presents to its neighbours: a plane.
+FLAT_SURFACE = LensSurface(math.inf, 0.0, "air")
 
 
 @dataclass(frozen=True)
@@ -217,17 +219,17 @@ def closest_sag_difference_mm(left: AnyElement, right: AnyElement) -> float:
     if not clear_radii:
         return 0.0  # two apertures: both flat
     heights = np.linspace(0.0, min(clear_radii), SURFACE_SAMPLE_COUNT)
-    back_radius = _facing_radius(left, -1)
-    front_radius = _facing_radius(right, 0)
-    difference = surface_sag(front_radius, heights) - surface_sag(back_radius, heights)
+    back_surface = _facing_surface(left, -1)
+    front_surface = _facing_surface(right, 0)
+    difference = surface_sag(front_surface, heights) - surface_sag(back_surface, heights)
     return float(difference.min())
 
 
-def _facing_radius(element: AnyElement, surface_number: int) -> float:
-    """The radius of an element's front (0) or back (-1) surface; infinite if it is flat."""
+def _facing_surface(element: AnyElement, surface_number: int) -> LensSurface:
+    """An element's front (0) or back (-1) surface."""
     if not isinstance(element, PlacedLens) or element.is_paraxial:
-        return np.inf  # an aperture or a paraxial lens has no surfaces: it is flat
-    return element.surfaces_in_use()[surface_number].radius
+        return FLAT_SURFACE  # an aperture or a paraxial lens has no surfaces: it is flat
+    return element.surfaces_in_use()[surface_number]
 
 
 def minimum_gap_mm(state: OpticalState, element_index: int) -> float:

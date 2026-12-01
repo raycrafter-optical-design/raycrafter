@@ -41,11 +41,11 @@ def edmund():
 
 
 def test_the_package_holds_the_thorlabs_lenses_that_can_be_modelled(lenses):
-    assert len(lenses) == 1409
+    assert len(lenses) == 1546
 
 
 def test_the_package_holds_the_edmund_lenses_offered(edmund):
-    assert len(edmund) == 4958
+    assert len(edmund) == 5142
     assert not any(part.upper().endswith("INK") for part in edmund)
     assert {entry.category for entry in edmund.values()} <= set(CATEGORY_ORDER)
     assert {entry.vendor for entry in edmund.values()} == {"Edmund Optics"}
@@ -55,6 +55,7 @@ def test_the_package_holds_the_edmund_lenses_offered(edmund):
     "record, reason",
     [
         ({"category": "Achromats"}, None),
+        ({"category": "Aspheres"}, None),
         ({"category": "Ball, rod and drum lenses"}, "category not listed"),
         ({"category": "Other"}, "category not listed"),
     ],
@@ -64,6 +65,14 @@ def test_which_edmund_records_are_offered(record, reason):
 
     assert found is None if reason is None else found.startswith(reason)
     assert edmund_optics.exclusion_reason("12345ink", record).startswith("inked")
+
+
+def test_the_edmund_aspheres_with_a_wrong_thickness_are_left_out(edmund):
+    reason = edmund_optics.exclusion_reason("33017", {"category": "Aspheres"})
+
+    assert reason == "wrong centre thickness in the lens file"
+    assert not {"33009", "33020"} & set(edmund)
+    assert {entry.category for entry in edmund.values()} >= {"Aspheres"}
 
 
 def test_every_edmund_coating_has_a_name(edmund):
@@ -97,7 +106,7 @@ def test_no_two_vendors_share_a_part_number_so_far():
 
 @pytest.mark.parametrize("vendor", vendors.VENDORS, ids=lambda vendor: vendor.VENDOR_NAME)
 def test_no_packaged_lens_has_a_shape_the_bench_cannot_hold(vendor):
-    # Aspheres, toroids, conics and mirrors would be traced with the wrong shape (#144).
+    # Toroids, mirrors and the like would be traced with the wrong shape (#144).
     records = read_packaged_catalog(vendor.CATALOG_FILE_NAME)["lenses"]
 
     assert not {part: f for part, r in records.items() if (f := unsupported_feature(r["zmx"]))}
