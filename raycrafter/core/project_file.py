@@ -37,7 +37,11 @@ from raycrafter.core.fields import check_rays_per_field
 from raycrafter.core.named_designs import NamedDesign, add_design
 from raycrafter.core.optic_builder import is_diverging
 from raycrafter.core.placement import source_plane_problem
-from raycrafter.core.prescription import LensSurface
+from raycrafter.core.prescription import (
+    LensSurface,
+    lens_thickness,
+    without_trailing_dummies,
+)
 from raycrafter.core.scan_mirror import check_settings, fields_match_mirror
 from raycrafter.core.state import (
     DEFAULT_RAYS_PER_FIELD,
@@ -825,14 +829,17 @@ def _lens_from_dict(data: dict, where: str) -> PlacedLens:
             raise ProjectFileError(f"{where} is a paraxial lens with zero focal length.")
         lens.paraxial_focal_length_mm = focal_length_mm
     else:
-        surfaces = _list(data["surfaces"], f"{where} surfaces")
-        if len(surfaces) < 2:
-            raise ProjectFileError(f"{where} has {len(surfaces)} surface(s); a lens needs 2.")
-        lens.surfaces = [
+        surfaces = [
             _surface_from_dict(surface, f"{where} surface {number}")
-            for number, surface in enumerate(surfaces)
+            for number, surface in enumerate(_list(data["surfaces"], f"{where} surfaces"))
         ]
         lens.flipped = _boolean(data["flipped"], f"{where} flipped")
+        # Files saved before #147 was fixed may hold a lens with a dummy surface at its back.
+        lens.surfaces = without_trailing_dummies(surfaces)
+        if len(lens.surfaces) < 2:
+            raise ProjectFileError(f"{where} has {len(lens.surfaces)} surface(s); a lens needs 2.")
+        if lens.flipped:  # the dummy's air was in front: keep the glass where it was
+            lens.z += lens_thickness(surfaces) - lens.thickness
     # Not stored, as it follows from the prescription.
     lens.is_negative = is_diverging(lens)
     return lens
