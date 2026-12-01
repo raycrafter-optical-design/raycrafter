@@ -134,22 +134,33 @@ def placed_mirrors(
         except ValueError as error:
             raise ZmxImportError(f"{fold.description}: {error}.") from error
         if fold.drawn_only:
-            fold.notes[-1] += " " + _drawn_size_effect(mirror, reach)
+            fold.notes.append(_enlarge_to_the_rays(mirror, fold, reach))
         notes.extend(fold.notes)
         mirrors.append(mirror)
     return mirrors
 
 
-def _drawn_size_effect(mirror: PlacedMirror, reach_mm: float | None) -> str:
-    """Whether the file's rays reach beyond a mirror that has only its drawn size."""
+def _enlarge_to_the_rays(mirror: PlacedMirror, fold: ZmxFold, reach_mm: float | None) -> str:
+    """Make a mirror that has only a semi-diameter at least as large as the file's rays need.
+
+    Zemax does not block rays at a semi-diameter (it is usually automatic), but RayCrafter's
+    mirror blocks at its outline, so it must not be smaller than the rays. Returns the note.
+    """
+    drawn_mm = mirror.diameter_mm
+    base = (
+        f"{fold.description} has no aperture, only a semi-diameter of {0.5 * drawn_mm:g} mm, "
+        "at which Zemax does not block rays."
+    )
     if reach_mm is None:
-        return "Whether the file's rays reach beyond it was not checked."
-    if reach_mm > 0.5 * mirror.diameter_mm:
+        return f"{base} It is round, {drawn_mm:g} mm across (the file's rays could not be traced)."
+    needed_mm = math.ceil(2.0 * reach_mm * RAY_CLEARANCE * 10.0) / 10.0
+    if needed_mm > drawn_mm:
+        mirror.diameter_mm = needed_mm
         return (
-            f"Some of the file's rays reach {reach_mm:.1f} mm from its centre on the face, so "
-            "RayCrafter blocks rays that Zemax lets through."
+            f"{base} It is round and was enlarged to {needed_mm:g} mm across so that none of "
+            "the file's own rays is blocked."
         )
-    return "None of the file's rays reach its edge."
+    return f"{base} It is round, {drawn_mm:g} mm across, which the file's rays fit in."
 
 
 def _size_from_rays(

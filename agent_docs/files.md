@@ -53,11 +53,11 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   `c.zmx_unfold` without `test_zmx_unfold`'s check against Optiland's own surface positions
   (`position_in_gcs`), for both axes, both signs and two folds.
 - A mirror's outline comes from its SQAP, ELAP, CLAP/FLAP, then DIAM (Zemax does not block at
-  DIAM; RaCr's mirror does, and a note says if the file's rays reach past it); with none, it is
+  DIAM, so the mirror is the larger of it and what the file's rays need); with none, it is
   round and sized to the file's rays. Surface numbers shown to the user are the file's.
-- A fold in front of the first lens moves the source plane to the first mirror (a note says
-  so); a fold in front of the stop is refused. Several configurations (MNUM): the saved one is
-  imported, with a note.
+- A fold never moves the source plane: beams are defined at the stop or first lens as ever,
+  and mirrors may stand in front of them (`placement.source_plane_problem`). Several
+  configurations (MNUM): the saved one is imported, with a note.
 - Project format 12 and user part format 2 added each surface's conic and coefficients
   (`make_surfaces_spherical` upgrades older ones).
 - After Import ZMX the design counts as saved. "Lock focus" is not stored in files.

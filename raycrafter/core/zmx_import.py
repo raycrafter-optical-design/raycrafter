@@ -13,14 +13,15 @@ Fold mirrors: a flat mirror between two coordinate breaks with the same tilt bec
 file's text first, so Optiland reads a straight system (its surfaces are the text's) and the
 design stays a straight path, as RayCrafter traces it. The mirror's outline comes from its
 aperture in the file (``zmx_unfold``); with none, it is round and just large enough for the
-file's own rays. If a mirror stands in front of the first lens, the source plane moves to it.
+file's own rays.
 Surface numbers in messages are always the file's, whatever Optiland's are.
 
 Some things a Zemax file can describe have no place in RayCrafter yet. Tilts, decentres,
 mirrors that are not simple folds (see ``zmx_unfold``) and surfaces other than spheres,
 conics and even aspheres without an r^2 term make the import fail with ``ZmxImportError``.
 Others are simplified, and each simplification is reported in ``ZmxImport.notes`` so the user
-can be told, as is a file with several configurations (only one is imported).
+can be told, as is a file with several configurations (only one is imported). A plate tilted
+by SCBD in a file with no coordinate break or mirror is still not noticed.
 Because the import is lossy, the file's exact bytes are kept with the design
 (``OpticalState.imported_from``) and saved in its project file, so it can be imported again.
 
@@ -169,7 +170,6 @@ def load_zmx(file_path: str, catalog: LensCatalog) -> ZmxImport:
             first_lens_surface,
             notes,
             file_numbers,
-            [face.z for face in faces],
         )
         # Several angles are told apart by colour; with one, the wavelengths are.
         several_angles = len({float(point.y) for point in optic.fields.fields}) > 1
@@ -887,7 +887,6 @@ def _fields_from_optic(
     first_lens_surface: int | None,
     notes: list[str],
     file_numbers: list[int],
-    mirror_zs: list[float],
 ) -> tuple[list[AnyField], float]:
     """RayCrafter fields from the file's aperture, object, stop, field angles and wavelengths.
 
@@ -911,10 +910,6 @@ def _fields_from_optic(
         Notes for the user are appended here.
     file_numbers : list of int
         The file's number of each surface, for what the user is told.
-    mirror_zs : list of float
-        The z (mm) of each fold mirror. Nothing may stand in front of the source plane, so
-        if a mirror is in front of the first lens the source plane moves to the first mirror
-        (the beams are then defined there). A mirror in front of the stop is refused.
 
     Returns
     -------
@@ -928,16 +923,6 @@ def _fields_from_optic(
     stop_z = FIRST_SURFACE_Z + sum(float(surface.thickness) for surface in surfaces[1:stop_number])
     stop_is_in_front = first_lens_surface is not None and stop_number < first_lens_surface
     source_z = stop_z if stop_is_in_front else first_lens_z
-    if mirror_zs and min(mirror_zs) < source_z:
-        if stop_is_in_front:
-            raise ZmxImportError(
-                f"A fold mirror is in front of the stop (surface {file_numbers[stop_number]}); "
-                "RayCrafter defines its beams at the stop, so the stop must be the first thing "
-                "on the path."
-            )
-        source_z = min(mirror_zs)
-        notes.append("The beams are defined at the first fold mirror, in front of the first lens.")
-
     aperture = optic.aperture
     if aperture is not None and aperture.ap_type == "EPD":
         diameter_mm = float(aperture.value)

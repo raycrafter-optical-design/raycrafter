@@ -101,8 +101,9 @@ class ZmxFold:
     distance_to_next_mm : float
         How far along the path the mirror is in front of that surface.
     drawn_only : bool
-        True if the outline is only the file's drawn semi-diameter (``DIAM``), at which Zemax
-        does not block rays; the caller then checks whether the file's rays reach beyond it.
+        True if the outline is only the file's semi-diameter (``DIAM``), at which Zemax does
+        not block rays (it is usually automatic); the caller makes the mirror at least as
+        large as the file's rays need.
     notes : list of str
         What was simplified about this mirror, for the user.
     """
@@ -740,12 +741,7 @@ def _read_outline(fold: ZmxFold, mirror: _Surface, tilts_about_x: bool) -> None:
         fold.shape, fold.diameter_mm = MirrorShape.ROUND, 2.0 * radius
     elif semi_diameter > 0.0:
         fold.shape, fold.diameter_mm = MirrorShape.ROUND, 2.0 * semi_diameter
-        fold.drawn_only = True
-        fold.notes.append(
-            f"{name} has no aperture, only a drawn semi-diameter of {semi_diameter:g} mm. "
-            "Zemax does not block rays there, but RayCrafter's mirror does: it is round, "
-            f"{2.0 * semi_diameter:g} mm across."
-        )
+        fold.drawn_only = True  # the caller adds the note, once it knows what the rays need
     # else: no usable size; the caller makes it from the file's rays.
 
 

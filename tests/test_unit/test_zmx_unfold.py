@@ -385,10 +385,16 @@ def test_the_outline_prefers_the_square_then_the_ellipse_then_the_round_aperture
     assert chosen.shape == MirrorShape.ELLIPSE
 
 
-def test_a_drawn_semi_diameter_alone_gives_a_round_mirror_and_a_note(tmp_path):
-    drawn, notes = outlined(tmp_path, 'DIAM 22.5 0 0 0 1 ""')
-    assert drawn.shape == MirrorShape.ROUND and drawn.diameter_mm == pytest.approx(45.0)
-    assert any("Zemax does not block rays there" in note for note in notes)
+def test_a_semi_diameter_alone_gives_a_round_mirror_at_least_as_big_as_the_rays_need(tmp_path):
+    big, notes = outlined(tmp_path, 'DIAM 22.5 0 0 0 1 ""')
+    assert big.shape == MirrorShape.ROUND and big.diameter_mm == pytest.approx(45.0)
+    assert any("at which Zemax does not block rays" in note and "fit in" in note for note in notes)
+    # The 4 mm beam, on the 45 degree face, needs 5.66 mm: a DIAM of 1 mm is enlarged.
+    small, notes = outlined(tmp_path, 'DIAM 0.5 0 0 0 1 ""')
+    assert small.diameter_mm >= 4.0 * math.sqrt(2.0)
+    assert any(
+        "enlarged" in note and "none of the file's own rays is blocked" in note for note in notes
+    )
 
 
 def test_a_mirror_with_no_size_is_round_and_clears_the_files_rays_with_a_note(tmp_path):
@@ -528,19 +534,6 @@ def test_a_thickness_that_goes_backwards_before_any_fold_is_refused(tmp_path):
     assert "Surface 1 has a thickness of -20 mm" in refusal(tmp_path, zmx_text(blocks))
 
 
-def test_a_mirror_in_front_of_the_stop_is_refused(tmp_path):
-    blocks = [
-        plain("INFINITY"),
-        plain(20),
-        *fold(45.0, 0.0, -50.0),
-        plain(-30, 0.0, "STOP"),
-        plain(-5, -0.015, BK7, "FLAP 0 12.7 0"),
-        plain(-100, 0.015, "FLAP 0 12.7 0"),
-        plain(0),
-    ]
-    assert "in front of the stop (surface 5)" in refusal(tmp_path, zmx_text(blocks))
-
-
 # ------------------------------------------------------------------- other things in a file
 
 
@@ -611,19 +604,117 @@ def test_surfaces_in_notes_and_errors_are_the_files_numbers(tmp_path):
         load(tmp_path, zmx_text(blocks))
 
 
-def test_a_fold_in_front_of_the_first_lens_moves_the_source_plane_to_it(tmp_path):
+def rays_passed_and_launched(state, field_index: int) -> tuple[int, int]:
+    """How many of a field's rays reach the image plane, and how many were launched."""
+    from raycrafter.core.optic_builder import build_optic
+    from raycrafter.core.ray_launch import launch_rays, pupil_points, trace_rays
+
+    optic = build_optic(state)
+    pupil_x, pupil_y = pupil_points("hexapolar", 8)
+    rays = trace_rays(optic, launch_rays(state, state.fields[field_index], optic, pupil_x, pupil_y))
+    return int(np.sum(np.asarray(rays.i) > 0)), len(pupil_x)
+
+
+def two_field_text(blocks: list[str]) -> str:
+    """The file with fields at 0 and 3 degrees."""
+    text = zmx_text(blocks)
+    return (
+        text.replace("FTYP 0 0 3", "FTYP 0 0 2")
+        .replace("YFLN 0 4 8", "YFLN 0 3")
+        .replace("XFLN 0 0 0", "XFLN 0 0")
+    )
+
+
+def lens_blocks(sign: float, stop: bool, gap: float) -> list[str]:
+    """A singlet and the image; ``sign`` is -1 where the file counts backwards."""
+    return [
+        plain(sign * 5, sign * 0.015, BK7, "FLAP 0 12.7 0", *(["STOP"] if stop else [])),
+        plain(sign * gap, sign * -0.015, "FLAP 0 12.7 0"),
+        plain(0),
+    ]
+
+
+def chief_ray_height_at_first_lens_in_raycrafter(state) -> float:
+    """Where the 3 degree beam's chief ray crosses the first lens, in the imported design (mm)."""
+    from raycrafter.core.optic_builder import build_optic
+    from raycrafter.core.ray_launch import launch_rays, trace_rays
+
+    optic = build_optic(state)
+    rays = trace_rays(optic, launch_rays(state, state.fields[1], optic, np.zeros(1), np.zeros(1)))
+    assert rays is not None
+    return float(np.asarray(optic.surfaces.y)[optic.surfaces.stop_index][0])
+
+
+def chief_ray_height_at_first_lens_in_optiland(path: str, lens_surface: int) -> float:
+    """The same for the straight file, from Optiland's own reading and trace of it."""
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        optic = load_zemax_file(path)
+        optic.trace_generic(0.0, 1.0, 0.0, 0.0, 0.55)
+        return float(np.asarray(optic.surfaces.y)[lens_surface][0])
+
+
+@pytest.mark.parametrize("stop_behind_the_mirror", [False, True])
+def test_a_fold_in_front_of_the_first_lens_leaves_the_beams_and_source_plane_alone(
+    tmp_path, stop_behind_the_mirror
+):
+    """The stop is the first lens, or a dummy surface behind the mirror: either way the beams
+    are those of the straight file and the chief ray crosses the stop's centre."""
+    if stop_behind_the_mirror:
+        straight_blocks = [
+            plain("INFINITY"),
+            plain(50),
+            plain(20, 0.0, "STOP"),
+            *lens_blocks(1.0, False, 60),
+        ]
+        folded_blocks = [
+            plain("INFINITY"),
+            plain(20),
+            *fold(45.0, 0.0, -30.0),
+            plain(-20, 0.0, "STOP"),
+            *lens_blocks(-1.0, False, 60),
+        ]
+    else:
+        straight_blocks = [plain("INFINITY"), plain(70), *lens_blocks(1.0, True, 60)]
+        folded_blocks = [
+            plain("INFINITY"),
+            plain(20),
+            *fold(45.0, 0.0, -50.0),
+            *lens_blocks(-1.0, True, 60),
+        ]
+    straight_path = write(tmp_path, two_field_text(straight_blocks), name="straight.zmx")
+    folded_path = write(tmp_path, two_field_text(folded_blocks), name="folded.zmx")
+    straight, folded = load_zmx(straight_path, CATALOG), load_zmx(folded_path, CATALOG)
+
+    mirror_element = only_mirror(folded)
+    assert mirror_element.z == pytest.approx(120.0)
+    assert folded.state.elements[0] is mirror_element  # in front of everything else
+    assert folded.state.source_z == straight.state.source_z
+    assert folded.state.source_z > mirror_element.z
+    assert folded.state.fields == straight.state.fields
+    assert not any("source" in note or "first fold mirror" in note for note in folded.notes)
+
+    # The chief ray crosses the stop's centre; the first lens is 20 mm behind a dummy stop, so
+    # it is there 20 tan(3 degrees) off axis (and 0 when the lens is the stop).
+    lens_surface = 3 if stop_behind_the_mirror else 2
+    expected = chief_ray_height_at_first_lens_in_optiland(straight_path, lens_surface)
+    assert abs(expected) == pytest.approx(
+        20.0 * math.tan(math.radians(3.0)) * stop_behind_the_mirror, rel=1e-3, abs=1e-9
+    )
+    found = chief_ray_height_at_first_lens_in_raycrafter(folded.state)
+    assert found == pytest.approx(expected, abs=1e-6)
+
+
+def test_a_mirror_with_only_a_too_small_semi_diameter_blocks_none_of_the_files_rays(tmp_path):
     blocks = [
         plain("INFINITY"),
         plain(20),
-        *fold(0.0, 45.0, -50.0),
-        plain(-5, -0.015, BK7, "FLAP 0 12.7 0", "STOP"),
-        plain(-100, 0.015, "FLAP 0 12.7 0"),
-        plain(0),
+        *fold(0.0, 45.0, -50.0, 'DIAM 0.5 0 0 0 1 ""'),
+        *lens_blocks(-1.0, True, 60),
     ]
-    loaded = load(tmp_path, zmx_text(blocks))
-    mirror_element, lens = loaded.state.elements
-    assert isinstance(mirror_element, PlacedMirror) and isinstance(lens, PlacedLens)
-    assert mirror_element.z == pytest.approx(120.0)
-    assert loaded.state.source_z == pytest.approx(120.0)
-    assert lens.z == pytest.approx(170.0)
-    assert any("defined at the first fold mirror" in note for note in loaded.notes)
+    loaded = load(tmp_path, two_field_text(blocks))
+    state = loaded.state
+    assert only_mirror(loaded).diameter_mm > 1.0
+    for index in range(len(state.fields)):
+        passed, launched = rays_passed_and_launched(state, index)
+        assert passed == launched > 0
