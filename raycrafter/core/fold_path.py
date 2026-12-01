@@ -79,19 +79,10 @@ def _mirror_normal_in_leg(mirror: PlacedMirror) -> np.ndarray:
 def legs(state: OpticalState) -> list[Leg]:
     """The legs of the folded path, in order. One leg, the identity, with no mirrors.
 
-    Raises
-    ------
-    ValueError
-        If two mirrors are at the same z, or out of order: a leg of zero length has no
-        meaning, so the design is refused.
+    Elements may touch, so two mirrors may be at the same z: the leg between them then has no
+    length, and the order of the elements is the order of the folds.
     """
     mirrors = mirrors_of(state)
-    for earlier, later in zip(mirrors, mirrors[1:], strict=False):
-        if not later.z > earlier.z:
-            raise ValueError(
-                f"Fold mirrors at z={earlier.z:g} mm and z={later.z:g} mm: each mirror must be "
-                "further along the path than the one before it."
-            )
     start_z = -np.inf
     anchor_z = 0.0
     origin = np.zeros(3)

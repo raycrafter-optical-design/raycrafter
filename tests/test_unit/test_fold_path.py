@@ -11,7 +11,7 @@ SQRT_HALF = np.sqrt(0.5)
 
 def make_state(*mirrors: PlacedMirror) -> OpticalState:
     state = OpticalState()
-    state.elements = list(mirrors)  # type: ignore[list-item]
+    state.elements = list(mirrors)
     return state
 
 
@@ -116,8 +116,7 @@ def test_two_folds_out_of_plane() -> None:
 
 
 def test_side_plane_is_about_space_not_turn_deg() -> None:
-    # Turn 0 then turn 90: the second turn is in the leg's own axes, so is out of the plane
-    # at first (light goes along x), and the first fold already leaves the side plane.
+    # A fold towards x leaves the side plane; one down does not.
     assert not fold_path.is_in_side_plane(make_state(PlacedMirror(z=50.0, turn_deg=0.0)))
     assert fold_path.is_in_side_plane(make_state(PlacedMirror(z=50.0, turn_deg=270.0)))
     # Turn 0 twice (opposite turn in space): stays in the x-z plane, not the side plane.
@@ -126,9 +125,10 @@ def test_side_plane_is_about_space_not_turn_deg() -> None:
     )
 
 
-def test_same_z_raises() -> None:
-    with pytest.raises(ValueError, match="further along"):
-        make_legs(PlacedMirror(z=50.0), PlacedMirror(z=50.0))
+def test_two_mirrors_at_the_same_z_fold_twice() -> None:
+    legs = make_legs(PlacedMirror(z=50.0, turn_deg=90.0), PlacedMirror(z=50.0, turn_deg=0.0))
+    # Up, then towards the leg's x, which is still +x: 10 mm later the light is at x = 10.
+    np.testing.assert_allclose(fold_path.to_space(legs, 0.0, 0.0, 60.0), (10, 0, 50), atol=1e-12)
 
 
 def test_leg_limits() -> None:
