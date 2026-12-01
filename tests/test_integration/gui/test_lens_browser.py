@@ -203,7 +203,8 @@ def test_designs_sit_straight_under_their_category(application):
     assert browser.select_part_number("Note60-Fig1")
     row = browser.tree.selectedItems()[0]
     assert row.parent().text(0).startswith(CAMERA_LENSES)
-    assert "nikkor" in row.text(0).lower() and row.text(3) == "Note60-Fig1"
+    assert (row.text(0), row.text(3)) == ("Nikkor 50mm f/1.8S", "SLR lens")
+    assert "Note60-Fig1" in row.toolTip(0)
     assert window.side_view.placement.elements[0].part_number == "Note60-Fig1"
     window.close()
 

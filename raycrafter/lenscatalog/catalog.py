@@ -91,6 +91,8 @@ class CatalogEntry:
         True for a complete design, whose surfaces each have the clear aperture the lens file
         gives them; ``semi_aperture`` is then the widest. False (a singlet or doublet) if
         every surface has the lens's.
+    short_name : str
+        A short name to list the lens by; empty for one known by its part number.
     """
 
     part_number: str
@@ -107,6 +109,12 @@ class CatalogEntry:
     description: str = ""
     mechanical_diameter_mm: float | None = None
     per_surface_apertures: bool = False
+    short_name: str = ""
+
+    @property
+    def list_name(self) -> str:
+        """What the lens is listed as: its short name, or else its part number."""
+        return self.short_name or self.part_number
 
     @property
     def clear_diameter_mm(self) -> float:

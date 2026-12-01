@@ -52,6 +52,13 @@ VENDOR_CATEGORY_TO_CATEGORY = {
 # the file is taken to hold the patent's number, which is 1 for a sphere, not Zemax's, 0.
 WRONG_CONIC_PARTS = frozenset({"US07777974-2"})
 
+# The type a design is listed as where the catalogue names none.
+USUAL_TYPE = {
+    MICROSCOPE_OBJECTIVES: "Microscope objective",
+    EYEPIECES: "Eyepiece",
+    CAMERA_LENSES: "Camera lens",
+}
+
 # A design names no coating. It is traced uncoated (with a note), and is not a coated part
 # that could be wrong for a wavelength, so it is listed whatever the beams' wavelengths.
 ANY_WAVELENGTH_NM = (0.0, math.inf)
@@ -88,39 +95,27 @@ def exclusion_reason(part_number: str, lens_record: dict) -> str | None:
     return None
 
 
-def short_description(description: str) -> str:
-    """The description without its repeats: some say the same thing twice.
-
-    Example
-    -------
-    >>> short_description("AF Nikkor 80mm f/2.8; AF Nikkor 80mm f/2.8")
-    'AF Nikkor 80mm f/2.8'
-    """
-    parts = [part.strip().rstrip(".") for part in description.split(";")]
-    return "; ".join(dict.fromkeys(part for part in parts if part))
-
-
 def entry_from_lens_record(part_number: str, lens_record: dict) -> CatalogEntry:
     """Make a CatalogEntry from one design record.
 
-    A design has no product family, so what it is (e.g. "AF Nikkor 80mm f/2.8") takes that
-    place. The lens browser lists it by that name too, as the part number alone says little.
+    A design is listed by a short name (e.g. "Nikkor 80mm f/2.8"), as its part number says
+    little, and the kind of lens it is (e.g. "SLR lens") takes the place of a product family.
     """
     category = VENDOR_CATEGORY_TO_CATEGORY[lens_record["category"]]
-    description = short_description(lens_record["description"])
     return CatalogEntry(
         part_number=part_number,
         zmx_text=lens_record["zmx"],
         semi_aperture=lens_record["max_clear_diameter_mm"] / 2.0,
         focal_length=lens_record["efl_mm"],
         category=category,
-        family=description or category,
+        family=lens_record["lens_type"] or USUAL_TYPE[category],
         coating=COATING_NOT_STATED,
         vendor=VENDOR_NAME,
         coating_range_nm=ANY_WAVELENGTH_NM,
-        description=description,
+        description=lens_record["description"],
         mechanical_diameter_mm=lens_record["mechanical_diameter_mm"],
         per_surface_apertures=PER_SURFACE_APERTURES,
+        short_name=lens_record["short_name"],
     )
 
 

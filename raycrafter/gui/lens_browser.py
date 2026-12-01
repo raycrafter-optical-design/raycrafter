@@ -679,11 +679,8 @@ class LensBrowser(QWidget):
     @staticmethod
     def _add_lens_item(parent: QTreeWidgetItem, entry: CatalogEntry) -> None:
         """One lens row: part number, focal length, vendor and product family. A complete
-        design is listed by its name instead, with its part number in the last column."""
-        name, kind = entry.part_number, entry.family
-        if entry.per_surface_apertures:
-            name, kind = entry.description or entry.part_number, entry.part_number
-        texts = [name, f"{entry.focal_length:g}", entry.vendor, kind]
+        design has a short name for its part number, which its tooltip gives."""
+        texts = [entry.list_name, f"{entry.focal_length:g}", entry.vendor, entry.family]
         item = QTreeWidgetItem(parent, texts)
         item.setData(LENS_COLUMN, LENS_ROLE, entry)
         item.setTextAlignment(

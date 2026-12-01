@@ -103,7 +103,7 @@ def matches_search(entry: CatalogEntry, search_text: str) -> bool:
     """True if every word of the search is found in the lens (case does not matter).
 
     A word is found anywhere in the part number, or at the start of a word of the vendor's
-    name or description, so that "la" does not find every "plano" lens.
+    name, the short name or the description, so that "la" does not find every "plano" lens.
 
     Example
     -------
@@ -114,7 +114,7 @@ def matches_search(entry: CatalogEntry, search_text: str) -> bool:
     """
     words = search_text.lower().split()
     part_number = entry.part_number.lower()
-    text = f"{entry.vendor} {entry.description}".lower()
+    text = f"{entry.vendor} {entry.short_name} {entry.description}".lower()
     return all(
         word in part_number or re.search(rf"(?<![a-z0-9]){re.escape(word)}", text) for word in words
     )

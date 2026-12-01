@@ -61,6 +61,16 @@ def test_the_package_holds_the_other_designs_that_can_be_modelled():
     assert {entry.vendor for entry in designs.values()} == {"Other"}
 
 
+def test_designs_have_short_names_and_types():
+    designs = other.load_lenses()
+    names = [design.list_name for design in designs.values()]
+    assert len(set(names)) == len(names)
+    assert max(len(name) for name in names) <= 26
+    assert not any(name.startswith(("#", "Note")) for name in names)
+    nikkors = [design for design in designs.values() if "Nikkor" in design.short_name]
+    assert len(nikkors) == 23 and {design.family for design in nikkors} == {"SLR lens"}
+
+
 def test_a_design_with_a_wrong_conic_constant_is_left_out():
     (part_number,) = other.WRONG_CONIC_PARTS
     assert other.exclusion_reason(part_number, {}).startswith("wrong conic")
