@@ -1,8 +1,10 @@
 """GUI tests: the main window: style, Help and About, the bench viewer and the agent link."""
 
+import gc
+
 import pytest
-from PyQt6.QtCore import QRect, Qt
-from PyQt6.QtGui import QDesktopServices, QKeySequence
+from PyQt6.QtCore import QPoint, QRect, Qt
+from PyQt6.QtGui import QContextMenuEvent, QDesktopServices, QKeySequence
 from PyQt6.QtTest import QTest
 
 from raycrafter.gui.about_dialog import DOCS_URL, PROJECT_URL, AboutDialog
@@ -276,4 +278,24 @@ def test_the_focus_button_and_lock_focus_go_by_the_chosen_criterion(application)
     window.tools.palette.focus_criterion_actions["spot"].trigger()
     window.recompute_and_redraw()
     assert window.model.state.image_z == pytest.approx(spot_z, abs=1e-3)
+    window.close()
+
+
+def test_right_clicking_the_focus_button_opens_its_menu(application):
+    window = MainWindow()
+    window.show()
+    application.processEvents()
+    palette = window.tools.palette
+    gc.collect()  # it once cleared what the right-click was connected to, which then crashed
+
+    button = palette.widgetForAction(palette.autofocus_action)
+    place = QPoint(10, 10)
+    reason = QContextMenuEvent.Reason.Mouse
+    event = QContextMenuEvent(reason, place, button.mapToGlobal(place))
+    application.sendEvent(button, event)
+    application.processEvents()
+
+    assert palette.focus_criteria_menu.isVisible()
+    assert len(palette.focus_criteria_menu.actions()) == 2
+    palette.focus_criteria_menu.close()
     window.close()

@@ -14,7 +14,7 @@ from __future__ import annotations
 
 from enum import Enum
 
-from PyQt6.QtCore import QSize, Qt, pyqtSignal
+from PyQt6.QtCore import QPoint, QSize, Qt, pyqtSignal
 from PyQt6.QtGui import QAction, QActionGroup, QIcon, QKeySequence
 from PyQt6.QtWidgets import QMenu, QToolBar, QWidget
 
@@ -152,9 +152,14 @@ class ToolPalette(QToolBar):
 
         button = self.widgetForAction(self.autofocus_action)
         button.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
-        button.customContextMenuRequested.connect(
-            lambda place: self.focus_criteria_menu.popup(button.mapToGlobal(place))
-        )
+        # Not a lambda that holds the button: Python's garbage collector clears that cycle while
+        # Qt still has the connection, and the next right-click crashes.
+        button.customContextMenuRequested.connect(self._show_focus_criteria)
+
+    def _show_focus_criteria(self, place: QPoint) -> None:
+        """Open the Focus button's menu where it was right-clicked (``place`` is in the button)."""
+        button = self.widgetForAction(self.autofocus_action)
+        self.focus_criteria_menu.popup(button.mapToGlobal(place))
 
     def _add_button(self, icon: QIcon, label: str, tooltip: str) -> QAction:
         action = QAction(icon, label, self)
