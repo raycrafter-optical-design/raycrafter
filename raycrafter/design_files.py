@@ -142,6 +142,12 @@ class DesignFileMethods:
         This does not count as saving the design, as a ZMX file keeps only the selected
         field and no assemblies; use ``save_project`` for that.
 
+        Raises
+        ------
+        ValueError
+            If the file cannot be written, or the design cannot be held in a ZMX file (the
+            message says why).
+
         Example
         -------
         >>> Bench().save_zmx("my_design.zmx")  # doctest: +SKIP
@@ -151,10 +157,12 @@ class DesignFileMethods:
         return Path(absolute_path)
 
     def save_step(self, file_path: str | Path, ray_rings: int = 0) -> StepExport:
-        """Export the lenses, and if asked the rays, as a STEP file for CAD tools.
+        """Export the lenses, fold mirrors and if asked the rays, as a STEP file for CAD tools.
 
-        Each glass element becomes an exact solid, in mm, with z along the optical axis;
-        ``.step`` is added to a name with no extension. Edge flats and chamfers are not
+        Each glass element becomes an exact solid, in mm; ``.step`` is added to a name with no
+        extension. With no fold mirrors z is along the optical axis. With them the file is in
+        space: each lens and mirror stands where the folded path puts it (see
+        ``position_in_space``), and each mirror is a thin plate behind its face. Edge flats and chamfers are not
         modelled. Needs the optional CAD library: ``pip install "raycrafter[cad]"``.
 
         With ``ray_rings`` from 1 to 6, each field's rays are added in its colour as thin
@@ -164,9 +172,9 @@ class DesignFileMethods:
         Returns
         -------
         StepExport
-            ``file_path`` (the file written), ``solid_count``, ``ray_count``, and
-            ``left_out``: a sentence for each kind of thing on the bench that the file does
-            not hold.
+            ``file_path`` (the file written), ``solid_count`` (glass solids), ``mirror_count``
+            (mirror plates), ``ray_count``, and ``left_out``: a sentence for each kind of thing on
+            the bench that the file does not hold.
 
         Raises
         ------
@@ -184,6 +192,7 @@ class DesignFileMethods:
             result["solid_count"],
             result["left_out"],
             result["ray_count"],
+            result["mirror_count"],
         )
 
 

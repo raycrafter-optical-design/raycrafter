@@ -28,7 +28,9 @@ SERVER_INSTRUCTIONS = (
     "reaches the image plane. Start with get_design, find lenses with search_lenses, edit "
     "with the lens and field tools, then read the result with get_summary and the other "
     "analyses. Distances are in mm and angles in degrees; element and field indices start at "
-    "0, and an element's id (text) does not change when its index does. "
+    "0, and an element's id (text) does not change when its index does. With fold mirrors "
+    "the design stays straight: z is always the distance along the light, and "
+    "get_position_in_space says where a point is in space. "
     "Every result says in connected_to whether it came from the user's open RayCrafter "
     "window (which shows your changes live) or from a headless design with no window."
 )
