@@ -1,10 +1,10 @@
 """The bench viewer: a list of everything on the bench, numbered as the Python API numbers it.
 
-Scripts and AI agents refer to elements and fields by index (``bench.elements[0]``, ``element_index=0``),
+Scripts and AI agents refer to elements and fields by index (``bench.elements[0]``, ``element=0``),
 so the user needs a way to see which number is which. This small, non-modal window lists the
 lenses and apertures (index, name, where they sit on the axis, and details such as a lens's
-vendor, diameter and focal length), the fields and the image plane, and keeps the positions up to date
-while elements are dragged. Clicking a row highlights that item in the side view. The selected
+vendor, diameter and focal length), the fields and the image plane, and keeps the positions up
+to date while elements are dragged. Clicking a row highlights that item in the side view. The selected
 element or fields can be deleted from here; nothing else is edited.
 
 The window shows the model; it does not change it. Highlighting and deleting are requested
@@ -143,7 +143,7 @@ class BenchViewer(QDialog):
 
         explanation = QLabel(
             "Indices are those used by the Python API and AI agents, "
-            "e.g. bench.elements[0] or element_index=0."
+            "e.g. bench.elements[0] or element=0."
         )
         explanation.setWordWrap(True)
 

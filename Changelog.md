@@ -4,6 +4,18 @@ Each release also has a release message on
 [GitHub](https://github.com/raycrafter-optical-design/raycrafter/releases).
 
 
+## [0.0.7](https://github.com/raycrafter-optical-design/raycrafter/releases/tag/v0.0.7) (2026-12-01)
+
+- Edmund Optics lenses, and a lens browser for several vendors ([#143](https://github.com/raycrafter-optical-design/raycrafter/issues/143)).
+- Aspheric lenses, and Thorlabs' fused silica lenses ([#2](https://github.com/raycrafter-optical-design/raycrafter/issues/2)).
+- A scan mirror overfilled by the laser, and Gaussian beams ([#79](https://github.com/raycrafter-optical-design/raycrafter/issues/79), [#133](https://github.com/raycrafter-optical-design/raycrafter/issues/133)).
+- ZMX export that Zemax reads correctly, with the stop at the source plane ([#9](https://github.com/raycrafter-optical-design/raycrafter/issues/9), [#106](https://github.com/raycrafter-optical-design/raycrafter/issues/106)).
+- Right data for the old glasses SF5, SF10 and SF11, and no dummy surfaces left in lenses ([#9](https://github.com/raycrafter-optical-design/raycrafter/issues/9), [#147](https://github.com/raycrafter-optical-design/raycrafter/issues/147)).
+- Elements have ids. In `Bench` and the agent tools, `element_index` is now `element`, an index or an id; `raycrafter.mcp_server.tools` and `.link` moved to `raycrafter.control` ([#32](https://github.com/raycrafter-optical-design/raycrafter/issues/32), [#33](https://github.com/raycrafter-optical-design/raycrafter/issues/33)).
+- An open back aperture is drawn as a plane; "Move back" makes room for an aperture; Lock focus comes back after a named design ([#138](https://github.com/raycrafter-optical-design/raycrafter/issues/138), [#57](https://github.com/raycrafter-optical-design/raycrafter/issues/57), [#81](https://github.com/raycrafter-optical-design/raycrafter/issues/81)).
+- Known problems: see the [`known problem` label](https://github.com/raycrafter-optical-design/raycrafter/issues?q=is%3Aissue+is%3Aopen+label%3A%22known+problem%22), e.g. [#134](https://github.com/raycrafter-optical-design/raycrafter/issues/134), [#145](https://github.com/raycrafter-optical-design/raycrafter/issues/145), [#160](https://github.com/raycrafter-optical-design/raycrafter/issues/160).
+
+
 ## [0.0.6](https://github.com/raycrafter-optical-design/raycrafter/releases/tag/v0.0.6) (2026-11-30)
 
 - Guided lessons in the web browser, which drive the window; teaching overlays ([#92](https://github.com/raycrafter-optical-design/raycrafter/issues/92), [#93](https://github.com/raycrafter-optical-design/raycrafter/issues/93), [#85](https://github.com/raycrafter-optical-design/raycrafter/issues/85)).

@@ -176,12 +176,13 @@ def compute_beam_crossing(state: OpticalState) -> BeamCrossingResult:
     swung = [swung_to_angle(state, selected, angle) for angle in angles]
     launched, unaimable = launch_fields_reporting(state, swung, optic, pupil_x, pupil_y)
     rays = trace_rays(optic, join_rays(launched))
+    weights = [ray_weights(state, light, pupil_x, pupil_y) for light in swung]
     spots = [
         spot_from_rays(
             rays,
             selected.wavelength_um,
             slice(number * pupil_x.size, (number + 1) * pupil_x.size),
-            brightness=ray_weights(state, swung[number], pupil_x, pupil_y),
+            brightness=weights[number],
         )
         for number in range(angles.size)
     ]
@@ -199,7 +200,11 @@ def compute_beam_crossing(state: OpticalState) -> BeamCrossingResult:
             [_mean(spot.position_y, spot.weight, use) for spot, use in zip(spots, seen)]
         ),
         slope=np.array([_mean(spot.slope_y, spot.weight, use) for spot, use in zip(spots, seen)]),
-        share_through=np.where(seen, [spot.position_y.size / pupil_x.size for spot in spots], 0.0),
+        share_through=np.where(
+            seen,
+            [spot.weight.sum() / launched.sum() for spot, launched in zip(spots, weights)],
+            0.0,
+        ),
         field_angles_deg=tuple(sorted(float(angle) for angle in field_angles)),
         image_z_mm=state.image_z,
         last_lens_z_mm=state.lenses[-1].back_z,
