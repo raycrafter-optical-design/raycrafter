@@ -33,6 +33,7 @@ from PyQt6.QtWidgets import (
 from raycrafter.gui.aperture_slider import ApertureSlider
 from raycrafter.gui.current_first_combo import CurrentFirstComboBox
 from raycrafter.gui.detector_settings import DetectorSettings
+from raycrafter.gui.mirror_settings import MirrorSettings
 from raycrafter.gui.scaled_slider import ScaledSlider
 from raycrafter.gui.style import CONTEXT_BAR_BOX_HEIGHT_PX, MEDALLION_BUTTON_SIZE_PX
 from raycrafter.gui.tool_icons import ITALIC_F, focal_sign_icon, focus_lock_icon
@@ -186,7 +187,9 @@ class ContextBar(QToolBar):
         self.user_part_page = self._build_user_part_page()
         self.aperture_page = self._build_aperture_page()
         self.detector_page = self._build_detector_page()
+        self.mirror_page = self._build_mirror_page()
         self.page_of_tool: dict[Tool, QWidget] = {
+            Tool.ADD_MIRROR: self.mirror_page.parentWidget(),
             Tool.ADD_PARAXIAL_LENS: self.paraxial_page.parentWidget(),
             Tool.ADD_USER_PART: self.user_part_page.parentWidget(),
         }
@@ -319,6 +322,13 @@ class ContextBar(QToolBar):
         layout = self._new_page()
         self.detector_settings = DetectorSettings()
         layout.addWidget(self.detector_settings)
+        return layout
+
+    def _build_mirror_page(self) -> QHBoxLayout:
+        """The selected fold mirror's, or the next one's, settings (see ``MirrorSettings``)."""
+        layout = self._new_page()
+        self.mirror_settings = MirrorSettings()
+        layout.addWidget(self.mirror_settings)
         return layout
 
     def show_detector_page(self) -> None:

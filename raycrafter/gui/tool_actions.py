@@ -12,6 +12,9 @@ Choosing a tool shows its settings in the context bar and starts it:
   pointer; a click places it.
 - Add aperture: the same, for an open aperture. While an aperture is selected with Move, the
   context bar shows its diameter slider.
+- Add fold mirror: the same, for a fold mirror of the shape, size and angles in the context
+  bar. While a mirror is selected with Move, the bar shows its settings. The side view stays
+  straight: the mirror is drawn at its true angle and the path carries on past it.
 - Add detector: the context bar shows the shape and size of the detector to be placed, and
   its ghost follows the pointer; the click puts the image plane there with it, and goes back
   to Move with the detector selected, when the bar shows the same settings and Remove. With
@@ -26,7 +29,7 @@ The lens menu's "Replace with same f…" and "Swap lens…" use the lens browser
 (``start_replacement``): it shows the lenses that could take the place of one on the bench,
 with Replace and Cancel buttons.
 
-After placing a catalogue lens, a user part or an aperture, the tool goes back to Move with
+After placing a catalogue lens, a user part, an aperture or a mirror, the tool goes back to Move with
 what was placed selected: a second ghost appearing beside it looked like a mistake, and two
 of the same are rarely wanted. The paraxial lens tool stays active, a new ghost following
 the pointer, so several can be placed in a row, until Escape, a right click, V or another
@@ -42,14 +45,16 @@ from typing import TYPE_CHECKING
 from raycrafter.core.apertures import DEFAULT_OPEN_DIAMETER_MM
 from raycrafter.core.back_aperture import has_no_size
 from raycrafter.core.detector import changed_detector
+from raycrafter.core.fold_mirrors import mirror_settings
 from raycrafter.core.placement import PARAXIAL_SEMI_APERTURE_MM
-from raycrafter.core.state import AnyElement, Detector, PlacedAperture, PlacedLens
+from raycrafter.core.state import AnyElement, Detector, PlacedAperture, PlacedLens, PlacedMirror
 from raycrafter.gui.tool_palette import Tool
 from raycrafter.lenscatalog.catalog import CatalogEntry
 
 if TYPE_CHECKING:
     from raycrafter.gui.main_window import MainWindow
 
+STATUS_MESSAGE_MS = 5000
 DEFAULT_PARAXIAL_FOCAL_LENGTH_MM = 100.0
 DEFAULT_PARAXIAL_DIAMETER_MM = 2.0 * PARAXIAL_SEMI_APERTURE_MM
 
@@ -79,6 +84,8 @@ class ToolActions:
 
         # The settings of the next detector, when there is none on the bench to start from.
         self.last_detector = Detector()
+        # The shape, size and angles of the next fold mirror (as ``mirror_settings`` gives them).
+        self.next_mirror_settings = mirror_settings(window.model.make_mirror(0.0))
 
         self.bar.set_paraxial_values_mm(*self.next_paraxial_mm)
         self.palette.tool_chosen.connect(self.choose_tool)
@@ -86,6 +93,7 @@ class ToolActions:
         self.bar.paraxial_changed.connect(self.on_paraxial_changed)
         self.bar.user_part_activated.connect(lambda _name: self.start_user_part_placement())
         self.bar.aperture_changed.connect(self.on_aperture_changed)
+        self.bar.mirror_settings.settings_changed.connect(self.on_mirror_changed)
         self.bar.detector_settings.settings_changed.connect(self.on_detector_changed)
         self.bar.detector_settings.remove_requested.connect(window.remove_detector)
         window.side_view.detector_selected.connect(self.on_detector_selected)
@@ -128,6 +136,8 @@ class ToolActions:
             self.start_user_part_placement()
         elif tool == Tool.ADD_APERTURE:
             self.start_aperture_placement()
+        elif tool == Tool.ADD_MIRROR:
+            self.start_mirror_placement()
         elif tool == Tool.ADD_DETECTOR:
             self.start_detector_placement()
         elif tool == Tool.ADD_CATALOGUE_LENS:
@@ -187,8 +197,8 @@ class ToolActions:
         self.window.request_update(undo_merge_key=("paraxial lens", element_index))
 
     def on_element_selected(self, element_index: int | None) -> None:
-        """With Move active, a selected paraxial lens or aperture shows its settings in the
-        context bar."""
+        """With Move active, a selected paraxial lens, aperture or fold mirror shows its settings
+        in the context bar."""
         if self.tool != Tool.MOVE:
             return
         elements = self.window.model.state.elements
@@ -196,6 +206,9 @@ class ToolActions:
         if isinstance(element, PlacedAperture):
             self.bar.show_aperture_page()
             self.show_selected_aperture(self.window.side_view.aperture_open_diameters_mm)
+        elif isinstance(element, PlacedMirror):
+            self.bar.show_page(Tool.ADD_MIRROR)  # the same controls edit the selected mirror
+            self.show_selected_mirror()
         elif isinstance(element, PlacedLens) and element.paraxial_focal_length_mm is not None:
             diameter_mm = 2.0 * element.semi_aperture
             self.bar.set_paraxial_values_mm(element.paraxial_focal_length_mm, diameter_mm)
@@ -247,6 +260,63 @@ class ToolActions:
         self.window.model.set_aperture_diameter(index, diameter_mm)
         # A run of small steps (arrow presses) is one undo step.
         self.window.request_update(undo_merge_key=("aperture", index))
+
+    # ------------------------------------------------------------------ fold mirrors
+
+    def start_mirror_placement(self) -> None:
+        """A ghost of a fold mirror with the context bar's settings follows the pointer."""
+        new_mirror = self.window.model.make_mirror(0.0, **self.next_mirror_settings)
+        self.bar.mirror_settings.show_mirror(new_mirror)
+        self._replace_placement([new_mirror])
+
+    def selected_mirror_index(self) -> int | None:
+        """The index of the selected element if it is a fold mirror, else None."""
+        index = self.window.side_view.selected_index
+        elements = self.window.model.state.elements
+        if index is None or index >= len(elements):
+            return None
+        return index if isinstance(elements[index], PlacedMirror) else None
+
+    def show_selected_mirror(self) -> None:
+        """Bring the context bar up to date with the selected fold mirror, if one is."""
+        index = self.selected_mirror_index()
+        if index is not None:
+            mirror = self.window.model.state.elements[index]
+            assert isinstance(mirror, PlacedMirror)  # as selected_mirror_index found
+            self.bar.mirror_settings.show_mirror(mirror)
+
+    def on_mirror_changed(self, settings: dict) -> None:
+        """The context bar's shape, size or angle: change the mirror being placed, or the
+        selected one. A refused value is explained in the status bar and not applied."""
+        side_view = self.window.side_view
+        model = self.window.model
+        try:
+            if self.tool == Tool.ADD_MIRROR:
+                wanted = {**self.next_mirror_settings, **settings}
+                ghost = side_view.placement
+                new_mirror = model.make_mirror(ghost.elements[0].z if ghost else 0.0, **wanted)
+                self.next_mirror_settings = wanted  # only now it is known to be valid
+                if ghost is not None:
+                    side_view.update_ghost_elements([new_mirror])  # cheap: no new placement
+                return
+            index = self.selected_mirror_index()
+            if index is None:
+                return
+            model.set_mirror(index, **settings)
+        except ValueError as error:
+            self.window.statusBar().showMessage(str(error), STATUS_MESSAGE_MS)
+            self._restore_mirror_settings()
+            return
+        # A run of small steps (arrow presses) in one box is one undo step.
+        self.window.request_update(undo_merge_key=("mirror", index, *settings))
+
+    def _restore_mirror_settings(self) -> None:
+        """Show again what the mirror being placed or selected really has."""
+        if self.tool == Tool.ADD_MIRROR:
+            kept = self.window.model.make_mirror(0.0, **self.next_mirror_settings)
+            self.bar.mirror_settings.show_mirror(kept)
+        else:
+            self.show_selected_mirror()
 
     # ------------------------------------------------------------------ detector
 

@@ -11,7 +11,11 @@ integration `test_report.py`; gui `test_report_3d`.
   `lens_surface_arcs`, `aperture_blade_mm`, `detector_outline`, `footprint_view_half_width_mm`,
   `back_aperture_view_half_width_mm`, `circle_outline`, `collimation_text`, `focal_length_text`, `overlay_plane_labels`, `length_line_heights_mm`,
   `stop_warnings`, `ray_polylines`, readout text
-  such as `f_number_text`). Change a drawing here once.
+  such as `f_number_text`). Change a drawing here once. A fold mirror's drawing: `mirror_outline_mm`
+  (the face seen from the side, true angle and size; `axis_ranges` counts its height and reach),
+  its texts `mirror_text` `mirror_tag_text` `mirror_size_text` `mirror_turn_text`, and
+  `TURN_DIRECTIONS` (0 deg is away from the viewer of the side view, 90 up). The report draws a
+  mirror with `figures.draw_fold_mirror` (same look and the same tag as the window).
 - `c.fold_path`: where a folded (mirror) path is in space: `legs`, `to_space`, `to_path`,
   `directions_to_space`, `is_folded`, `is_in_side_plane`, `image_is_turned_over`,
   `mirror_face_point_z`. Axes after a mirror are its mirror images (left-handed after an odd

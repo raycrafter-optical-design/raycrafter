@@ -18,6 +18,7 @@ from raycrafter.core.distortion import DistortionResult
 from raycrafter.core.field_sweep import BackApertureResult, FootprintResult
 from raycrafter.core.fields import chief_ray_angle_deg, field_height_mm
 from raycrafter.core.focal_rays import WavelengthRays
+from raycrafter.core.fold_mirrors import rim_points
 from raycrafter.core.overlays import Annotations
 from raycrafter.core.polychromatic import FocalShiftResult, PolychromaticSpotResult
 from raycrafter.core.prescription import surface_sag
@@ -29,9 +30,11 @@ from raycrafter.core.state import (
     BeamField,
     Detector,
     DetectorShape,
+    MirrorShape,
     OpticalState,
     PlacedAperture,
     PlacedLens,
+    PlacedMirror,
 )
 from raycrafter.core.stop import filled_stop
 from raycrafter.core.vignetting import VignettingResult
@@ -68,6 +71,7 @@ def axis_ranges(state: OpticalState) -> tuple[tuple[float, float], tuple[float, 
     beyond its image plane (or last lens), which leaves room to drag the image plane
     further. A taller design is shown with some space above and below its tallest lens or
     detector.
+    A fold mirror counts by the height and length of its tilted face as drawn.
     Rays are not considered: they can diverge without limit after the last lens.
 
     Parameters
@@ -80,7 +84,12 @@ def axis_ranges(state: OpticalState) -> tuple[tuple[float, float], tuple[float, 
     z_range, y_range : tuple of (float, float)
         The (min, max) of each axis, in mm.
     """
+    mirror_outlines = [
+        mirror_outline_mm(mirror) for mirror in state.elements if isinstance(mirror, PlacedMirror)
+    ]
     content_end_z = max(state.image_z, state.last_back_z())
+    for outline_z, _outline_y in mirror_outlines:
+        content_end_z = max(content_end_z, float(outline_z.max()))  # its tilted face reaches on
     z_max = DEFAULT_AXIS_Z_RANGE[1]
     if content_end_z > z_max - IMAGE_EDGE_GAP_MM:
         z_max = content_end_z + AXIS_Z_ROOM_FRACTION * (content_end_z - AXIS_START_Z)
@@ -89,6 +98,8 @@ def axis_ranges(state: OpticalState) -> tuple[tuple[float, float], tuple[float, 
     if state.detector is not None:
         tallest_semi_aperture = max(tallest_semi_aperture, state.detector.half_height_mm)
     for _z, outline_y, _faint in scan_mirror_outlines(state):
+        tallest_semi_aperture = max(tallest_semi_aperture, float(np.abs(outline_y).max()))
+    for _outline_z, outline_y in mirror_outlines:
         tallest_semi_aperture = max(tallest_semi_aperture, float(np.abs(outline_y).max()))
     y_half_height = max(
         DEFAULT_AXIS_Y_RANGE[1], tallest_semi_aperture * (1.0 + AXIS_Y_ROOM_FRACTION)
@@ -203,6 +214,59 @@ def aperture_blade_mm(opening_radius_mm: float) -> tuple[float, float]:
     (and mirrored below it): from the edge of the opening outwards."""
     length_mm = max(APERTURE_MIN_BLADE_MM, APERTURE_BLADE_FRACTION * opening_radius_mm)
     return opening_radius_mm, opening_radius_mm + length_mm
+
+
+# Where a fold mirror turns the light, as the side view is seen: the light path's x axis runs
+# away from the viewer (the viewer looks along +x, with z to the right and y up), so 0 degrees
+# is into the screen and 180 degrees out of it. First, the four named directions.
+TURN_DIRECTIONS: tuple[tuple[float, str], ...] = (
+    (90.0, "up"),
+    (270.0, "down"),
+    (0.0, "away from the viewer"),
+    (180.0, "towards the viewer"),
+)
+
+
+def mirror_outline_mm(mirror: PlacedMirror) -> tuple[np.ndarray, np.ndarray]:
+    """The z and y (mm) of a fold mirror's face as the side view draws it, at true size and
+    angle, closed."""
+    rim = rim_points(mirror)
+    return rim[:, 2], rim[:, 1]
+
+
+def mirror_turn_text(turn_deg: float, short: bool = False) -> str:
+    """Which way a fold mirror turns the light, in words: "up", "down", "away from the
+    viewer", "towards the viewer", or for another direction its angle ("30\u00b0", counted from
+    away from the viewer towards up). ``short`` gives "away" and "towards you" for a tag."""
+    for angle_deg, name in TURN_DIRECTIONS:
+        if abs((turn_deg - angle_deg + 180.0) % 360.0 - 180.0) < 1e-9:
+            if short:
+                name = name.replace("away from the viewer", "away").replace(
+                    "towards the viewer", "towards you"
+                )
+            return name
+    return f"{turn_deg % 360.0:g}\u00b0"
+
+
+def mirror_size_text(mirror: PlacedMirror) -> str:
+    """A fold mirror's size: "\u00d825.4 mm", the minor diameter of an ellipse "\u00d825.4 mm minor",
+    or a rectangle's "25.4 x 36 mm" (across the tilt by along it)."""
+    if mirror.shape == MirrorShape.RECTANGLE:
+        return f"{mirror.width_mm:g} x {mirror.length_mm:g} mm"
+    minor = " minor" if mirror.shape == MirrorShape.ELLIPSE else ""
+    return f"\u00d8{mirror.diameter_mm:g} mm{minor}"
+
+
+def mirror_text(mirror: PlacedMirror) -> str:
+    """A fold mirror's name and what the unfolded drawing leaves out, e.g.
+    "Fold mirror: 45\u00b0, turns light up"."""
+    return f"{mirror.name}: {mirror.incidence_deg:g}\u00b0, turns light {mirror_turn_text(mirror.turn_deg)}"
+
+
+def mirror_tag_text(mirror: PlacedMirror) -> str:
+    """The short tag the side view puts by a fold mirror to say that the path is drawn
+    straight past it, e.g. "fold, turns up"."""
+    return f"fold, turns {mirror_turn_text(mirror.turn_deg, short=True)}"
 
 
 def ray_polylines(paths: RayPaths) -> list[tuple[np.ndarray, np.ndarray]]:
