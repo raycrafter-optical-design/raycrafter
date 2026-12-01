@@ -44,11 +44,12 @@ def stop_index(state: OpticalState) -> int | None:
 
 
 def stop_radius_mm(element: AnyElement) -> float:
-    """How far from the axis (mm) light gets through an element that is the stop."""
+    """How far from the axis (mm) light gets through an element that is the stop: for a lens,
+    through its front surface, which is where the stop is."""
     if isinstance(element, PlacedAperture):
         assert element.diameter_mm is not None  # a stop aperture is never open
         return 0.5 * element.diameter_mm
-    return element.semi_aperture
+    return element.surface_semi_apertures_mm()[0]
 
 
 def set_stop(

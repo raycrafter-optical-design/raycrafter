@@ -1,7 +1,8 @@
 """Lens prescriptions: the surfaces of a single catalogue lens.
 
 A prescription is a list of ``LensSurface`` objects, front to back, each holding the radius
-of curvature, the distance to the next surface and the material that fills that gap. This
+of curvature, the distance to the next surface, the material that fills that gap and, if it
+differs from surface to surface, the surface's own clear semi-diameter. This
 module reads prescriptions from Zemax ZMX text (through Optiland), flips them, and computes
 simple geometry such as surface sag and lens thickness. It has no Qt code.
 """
@@ -29,11 +30,15 @@ class LensSurface:
         Distance in mm from this surface's vertex to the next one.
     material_after : str
         Glass name of the material after this surface, or ``"air"``.
+    semi_aperture_mm : float or None
+        Half the clear diameter of this surface, in mm; None (the default, as for catalogue
+        singlets and doublets) if it is that of the whole lens.
     """
 
     radius: float
     thickness_after: float
     material_after: str
+    semi_aperture_mm: float | None = None
 
 
 def prescription_from_zmx_text(zmx_text: str) -> list[LensSurface]:
@@ -156,7 +161,8 @@ def flipped_prescription(lens_surfaces: list[LensSurface]) -> list[LensSurface]:
     """Return the lens turned around: surface order reversed and radii negated.
 
     The glass that followed surface k now precedes it, so each surface takes the thickness
-    and material that used to sit *before* it in the original order.
+    and material that used to sit *before* it in the original order. Its clear aperture
+    stays with it.
     """
     surface_count = len(lens_surfaces)
     flipped = []
@@ -168,7 +174,8 @@ def flipped_prescription(lens_surfaces: list[LensSurface]) -> list[LensSurface]:
             material = lens_surfaces[previous_old_index].material_after
         else:
             thickness, material = 0.0, "air"
-        flipped.append(LensSurface(-lens_surfaces[old_index].radius, thickness, material))
+        old = lens_surfaces[old_index]
+        flipped.append(LensSurface(-old.radius, thickness, material, old.semi_aperture_mm))
     return flipped
 
 

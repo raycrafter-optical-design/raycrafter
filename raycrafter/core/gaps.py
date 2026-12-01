@@ -204,30 +204,43 @@ def closest_sag_difference_mm(left: AnyElement, right: AnyElement) -> float:
 
     The facing surfaces are the back of ``left`` and the front of ``right`` in their current
     orientations. The separation along z at height h is the vertex gap plus
-    ``front_sag(h) - back_sag(h)``; this returns the smallest value of that difference across
-    the smaller clear aperture. It is zero for two convex or flat surfaces (closest at the
-    vertices) and negative if the surfaces approach each other towards the rim.
+    ``front_sag(h) - back_sag(h)``; this returns the smallest value of that difference out to
+    where the narrower of the two glass elements ends. A surface narrower than its glass
+    element is flat beyond its own clear aperture. The result is zero for two convex or flat
+    surfaces (closest at the vertices) and negative if the surfaces approach each other
+    towards the rim.
 
     An aperture is flat. Its mount is taken to be at least as wide as the lens it faces,
     whatever its opening, so it cannot sit inside a concave surface.
     """
-    clear_radii = [
-        element.semi_aperture for element in (left, right) if isinstance(element, PlacedLens)
-    ]
-    if not clear_radii:
+    back = _facing_surface(left, at_back=True)
+    front = _facing_surface(right, at_back=False)
+    element_radii = [face[2] for face in (back, front) if face is not None]
+    if not element_radii:
         return 0.0  # two apertures: both flat
-    heights = np.linspace(0.0, min(clear_radii), SURFACE_SAMPLE_COUNT)
-    back_radius = _facing_radius(left, -1)
-    front_radius = _facing_radius(right, 0)
-    difference = surface_sag(front_radius, heights) - surface_sag(back_radius, heights)
-    return float(difference.min())
+    heights = np.linspace(0.0, min(element_radii), SURFACE_SAMPLE_COUNT)
+    back_sag, front_sag = (
+        np.zeros_like(heights)
+        if face is None
+        else surface_sag(face[0], np.minimum(heights, face[1]))
+        for face in (back, front)
+    )
+    return float((front_sag - back_sag).min())
 
 
-def _facing_radius(element: AnyElement, surface_number: int) -> float:
-    """The radius of an element's front (0) or back (-1) surface; infinite if it is flat."""
-    if not isinstance(element, PlacedLens) or element.is_paraxial:
-        return np.inf  # an aperture or a paraxial lens has no surfaces: it is flat
-    return element.surfaces_in_use()[surface_number].radius
+def _facing_surface(element: AnyElement, at_back: bool) -> tuple[float, float, float] | None:
+    """An element's front or back surface: its radius of curvature, its clear radius and the
+    radius of the glass element it bounds (all mm); None for an aperture, which is flat and
+    has no size of its own here. A paraxial lens is flat."""
+    if not isinstance(element, PlacedLens):
+        return None
+    if element.is_paraxial:
+        return np.inf, element.semi_aperture, element.semi_aperture
+    surface_number, neighbour = (-1, -2) if at_back else (0, 1)
+    radius = element.surfaces_in_use()[surface_number].radius
+    clear_radii = element.surface_semi_apertures_mm()
+    element_radius = max(clear_radii[surface_number], clear_radii[neighbour])
+    return radius, clear_radii[surface_number], element_radius
 
 
 def minimum_gap_mm(state: OpticalState, element_index: int) -> float:

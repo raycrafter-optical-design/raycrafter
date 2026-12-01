@@ -97,3 +97,8 @@ W: one bump per issue (Rob).
 ### 261130 Project format 11: the beam profile (#133)
 D: designs gain a `beam_profile` key; older files open uniform.
 W: one bump per issue (Rob).
+
+### 261201 Project format 12: a clear aperture for each surface (#146)
+D: each saved surface gains `semi_aperture_mm` (null: the lens's); older files open with null.
+User parts become version 2, and version 1 still loads.
+W: one bump per issue (Rob).

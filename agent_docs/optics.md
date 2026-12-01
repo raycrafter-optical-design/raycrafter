@@ -13,7 +13,7 @@ Tests: unit `test_physics` (ACT508-200-A BFL etc.; must always pass) `test_fast_
   `without_trailing_dummies` (a flat surface in air behind the last glass is no part of a lens;
   also applied on loading, `c.project_file`, #147). No OL objects.
 - `c.optic_builder`: OS -> OL `Optic` (`build_optic`), rebuilt on every update; `glass` (cached,
-  shared by every build); clear apertures on every lens surface; a set iris is a flat surface,
+  shared by every build); clear apertures on every lens surface (its own, else the lens's); a set iris is a flat surface,
   an open one has none; the OL stop is the first lens surface, or the element the flds fill
   (`filled_stop`); `is_afocal` (a focal length of 1000 km or more is
   infinite, #57; use it, not `isfinite`); `build_optic_for_beam` /
@@ -46,6 +46,11 @@ Tests: unit `test_physics` (ACT508-200-A BFL etc.; must always pass) `test_fast_
   offset or the user's choice. Palette and hue picking: `raycrafter.palette` (gui.md).
 
 ## Rules and pitfalls
+- A surface may have its own clear aperture (`LensSurface.semi_aperture_mm`, #146; None for
+  catalogue singlets and doublets). `PlacedLens.semi_aperture` is then the widest, for lists and
+  labels. Where one face is meant, use `PlacedLens.surface_semi_apertures_mm` (stop and back
+  aperture: the front one). Not done yet (#146): nothing sets it from a catalogue, and the side
+  view, report, 3D and STEP still draw every face at the lens's size.
 - With the scan mirror on, the flds are its scan (every angle x every wavelength, ordered by
   angle then wavelength) and `launch_beam` takes only a fld's angle and vergence: the rays fill
   the mirror's outline. Edit flds only through `c.fields.set_field_value` and the model's

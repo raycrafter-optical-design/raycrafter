@@ -18,12 +18,17 @@ import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from raycrafter.core.project_file import ProjectFileError, element_from_dict, element_to_dict
+from raycrafter.core.project_file import (
+    ProjectFileError,
+    add_surface_apertures,
+    element_from_dict,
+    element_to_dict,
+)
 from raycrafter.core.state import AnyElement, raycrafter_version
 
 PART_EXTENSION = ".raycrafter-part"
 FORMAT_NAME = "raycrafter-part"
-FORMAT_VERSION = 1
+FORMAT_VERSION = 2  # 2: each surface may have its own clear aperture (#146)
 # The elements are listed under "lenses", the name they had before apertures (#71).
 PART_FILE_KEYS = ["format", "format_version", "written_by", "name", "lenses"]
 
@@ -148,16 +153,19 @@ def load_part(file_path: Path) -> UserPart:
         raise UserPartError(f"{file_path.name} could not be read: {error}") from error
     if not isinstance(data, dict) or data.get("format") != FORMAT_NAME:
         raise UserPartError(f"{file_path.name} is not a RayCrafter user part")
-    if data.get("format_version") != FORMAT_VERSION:
+    version = data.get("format_version")
+    if version not in range(1, FORMAT_VERSION + 1):
         raise UserPartError(
-            f"{file_path.name} has format version {data.get('format_version')!r}; this "
-            f"RayCrafter reads version {FORMAT_VERSION}"
+            f"{file_path.name} has format version {version!r}; this RayCrafter reads "
+            f"versions 1 to {FORMAT_VERSION}"
         )
     if sorted(data) != sorted(PART_FILE_KEYS):
         raise UserPartError(f"{file_path.name} should have exactly the keys {PART_FILE_KEYS}")
     element_list = data["lenses"]
     if not isinstance(data["name"], str) or not isinstance(element_list, list) or not element_list:
         raise UserPartError(f"{file_path.name} needs a name and at least one element")
+    if version == 1:
+        add_surface_apertures(element_list)
     try:
         elements = [
             element_from_dict(element_data, f"element {index}", on_bench=False)

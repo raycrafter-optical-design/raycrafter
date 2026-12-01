@@ -67,7 +67,7 @@ FORMAT_NAME = "raycrafter-project"
 # 5: "lenses" renamed to "elements", which may be apertures (#71). 6: detector (#91).
 # 7: an element may be the stop, and fields_fill_stop (#83). 8: back aperture (#44).
 # 9: named designs (#81). 10: scan mirror (#79). 11: beam profile (#133).
-FORMAT_VERSION = 11
+FORMAT_VERSION = 12
 # Elements that touch may be listed out of order by this much, from rounding.
 Z_ORDER_TOLERANCE_MM = 1e-9
 
@@ -112,7 +112,7 @@ MIRROR_SIZE_KEYS = ["minor_diameter_mm", "thickness_mm", "max_scan_angle_deg"]
 MIRROR_KEYS = ["enabled", *MIRROR_SIZE_KEYS, "angle_count"]
 BENCH_KEYS = ["assembly", "locked_to_next", "is_stop", "is_back_aperture"]
 ASSEMBLY_KEYS = ["id", "name"]
-SURFACE_KEYS = ["radius_mm", "thickness_after_mm", "material_after"]
+SURFACE_KEYS = ["radius_mm", "thickness_after_mm", "material_after", "semi_aperture_mm"]
 # A field's keys depend on its kind: a beam, or a point of a finite object (#29).
 FIELD_KEYS = {
     "beam": [
@@ -312,6 +312,7 @@ def _lens_to_dict(lens: PlacedLens) -> dict:
             "radius_mm": None if math.isinf(surface.radius) else surface.radius,
             "thickness_after_mm": surface.thickness_after,
             "material_after": surface.material_after,
+            "semi_aperture_mm": surface.semi_aperture_mm,
         }
         for surface in lens.surfaces
     ]
@@ -729,6 +730,26 @@ def _upgrade_from_version_10(data: dict) -> dict:
     return data
 
 
+def _upgrade_from_version_11(data: dict) -> dict:
+    """Version 11 gave every surface of a lens the lens's clear aperture."""
+    for design in _designs_in(data):
+        add_surface_apertures(design.get("elements"))
+    return data
+
+
+def add_surface_apertures(elements: object) -> None:
+    """Give each surface of these element dictionaries the ``semi_aperture_mm`` that files
+    from before #146 lack: none of its own. Anything malformed is left for the checks that
+    follow to name."""
+    if not isinstance(elements, list):
+        return
+    for element in elements:
+        if isinstance(element, dict) and isinstance(element.get("surfaces"), list):
+            for surface in element["surfaces"]:
+                if isinstance(surface, dict):
+                    surface.setdefault("semi_aperture_mm", None)
+
+
 # Format version -> function that turns a file of that version into the next version's layout.
 _UPGRADES: dict[int, Callable[[dict], dict]] = {
     1: _upgrade_from_version_1,
@@ -741,6 +762,7 @@ _UPGRADES: dict[int, Callable[[dict], dict]] = {
     8: _upgrade_from_version_8,
     9: _upgrade_from_version_9,
     10: _upgrade_from_version_10,
+    11: _upgrade_from_version_11,
 }
 
 
@@ -850,10 +872,16 @@ def _surface_from_dict(data: object, where: str) -> LensSurface:
         raise ProjectFileError(f"{where} is not a JSON object.")
     _check_keys(data, SURFACE_KEYS, where)
     radius = data["radius_mm"]
+    semi_aperture_mm = data["semi_aperture_mm"]
+    if semi_aperture_mm is not None:
+        semi_aperture_mm = _number(semi_aperture_mm, f"{where} semi_aperture_mm")
+        if semi_aperture_mm <= 0:
+            raise ProjectFileError(f"{where} has a semi-aperture of {semi_aperture_mm} mm.")
     return LensSurface(
         radius=math.inf if radius is None else _number(radius, f"{where} radius_mm"),
         thickness_after=_number(data["thickness_after_mm"], f"{where} thickness_after_mm"),
         material_after=_text(data["material_after"], f"{where} material_after"),
+        semi_aperture_mm=semi_aperture_mm,
     )
 
 
