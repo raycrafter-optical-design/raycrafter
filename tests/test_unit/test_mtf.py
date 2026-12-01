@@ -1,4 +1,4 @@
-"""Tests of ``compute_mtf``'s workarounds for Optiland's FFT MTF."""
+"""Tests of ``compute_mtf``'s workarounds for Optiland's FFT MTF, and where there is no MTF."""
 
 import numpy as np
 import pytest
@@ -7,7 +7,10 @@ from optiland.optic import Optic
 from optiland.physical_apertures import RadialAperture
 
 from raycrafter import Bench
-from raycrafter.core import analysis
+from raycrafter.control.tools import DesignTools
+from raycrafter.core import mtf as mtf_module
+from raycrafter.core.model import OpticalModel
+from raycrafter.report import build_report_html, figures
 
 WAVELENGTH_NM = 587.6
 
@@ -40,7 +43,7 @@ def test_a_clipped_beam_has_the_cutoff_of_the_light_that_gets_through():
     bench.set_field(0, diameter_mm=20.0, wavelength_nm=WAVELENGTH_NM)
     bench.autofocus()
 
-    mtf = analysis.compute_mtf(bench.state())
+    mtf = mtf_module.compute_mtf(bench.state())
 
     # 2 NA / wavelength, with NA = half the 8 mm that gets through over the focal length.
     assert mtf.frequency[-1] == pytest.approx(8.0 / 200.0 / (WAVELENGTH_NM * 1e-6), rel=0.02)
@@ -66,7 +69,7 @@ def test_rays_that_cannot_be_traced_give_an_empty_result(part_number, diameter_m
     bench.add_lens(part_number)
     bench.set_field(0, diameter_mm=diameter_mm, angle_deg=80.0)
 
-    assert not analysis.compute_mtf(bench.state()).frequency.size
+    assert not mtf_module.compute_mtf(bench.state()).frequency.size
 
 
 @pytest.mark.parametrize("function_name", ["FFTMTF", "_optic_for_mtf"])
@@ -74,7 +77,50 @@ def test_other_errors_are_not_hidden(monkeypatch, function_name):
     def fail(*args, **kwargs):
         raise ValueError("something else went wrong")
 
-    monkeypatch.setattr(analysis, function_name, fail)
+    monkeypatch.setattr(mtf_module, function_name, fail)
 
     with pytest.raises(ValueError, match="something else went wrong"):
-        analysis.compute_mtf(Bench().state())
+        mtf_module.compute_mtf(Bench().state())
+
+
+def ideal_lens(focal_length_mm: float, diameter_mm: float, image_distance_mm: float) -> Bench:
+    bench = Bench(empty=True)
+    bench.add_paraxial_lens(focal_length_mm, 100.0)
+    bench.set_field(0, diameter_mm=diameter_mm)
+    bench.set_image_z(100.0 + image_distance_mm)
+    return bench
+
+
+@pytest.mark.parametrize("name", ["4f scan system", "Galilean beam expander"])
+def test_a_collimated_output_has_no_mtf_and_every_front_end_says_why(name):
+    """It was drawn as spikes under a diffraction limit that did not apply (#126)."""
+    model = OpticalModel()
+    model.new_design_from_example(name)
+    reason = "No MTF: the output is collimated"
+
+    result = model.compute_mtf()
+    assert result.unavailable_reason == reason and not result.frequency.size
+    assert model.unavailable_analyses()["mtf"] == reason
+    assert DesignTools(model).get_mtf()["note"] == reason
+    (axes,) = figures.draw_named_plot(model.state, "mtf").axes
+    assert reason in axes.get_title() and not axes.lines
+    assert f'<p class="unavailable">{reason}</p>' in build_report_html(model)
+
+
+def test_a_defocused_image_plane_keeps_its_mtf():
+    mtf = ideal_lens(200.0, 10.0, 300.0).mtf()  # the focus is 100 mm in front
+
+    assert not mtf.unavailable_reason
+    # 2 NA / wavelength, as for the image in focus.
+    wavelength_mm = Bench().state().selected_field.wavelength_nm * 1e-6
+    assert mtf.frequency[-1] == pytest.approx(10.0 / 200.0 / wavelength_mm, rel=0.02)
+    assert mtf.tangential[len(mtf.tangential) // 4] < 0.1
+
+
+def test_a_weak_lens_has_an_mtf_at_its_focus_though_it_diverges_little():
+    bench = ideal_lens(1000.0, 1.0, 1000.0)
+    assert bench.collimation().is_collimated
+
+    mtf = bench.mtf()
+    assert not mtf.unavailable_reason
+    np.testing.assert_allclose(mtf.tangential, mtf.diffraction_limit, atol=0.03)

@@ -454,8 +454,13 @@ def build_report_html(model: OpticalModel) -> str:
             lambda: figures.figure_to_inline_svg(figures.draw_through_focus(through_focus)),
             "span-2",
         ),
-        card_html(
-            "mtf", "MTF", angle_text, figures.figure_to_inline_svg(figures.draw_mtf(mtf)), "span-2"
+        analysis_card_html(
+            "mtf",
+            "MTF",
+            mtf.unavailable_reason,
+            angle_text,
+            lambda: figures.figure_to_inline_svg(figures.draw_mtf(mtf)),
+            "span-2",
         ),
         card_html(
             "ray_fan",

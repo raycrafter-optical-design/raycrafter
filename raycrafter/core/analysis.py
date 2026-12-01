@@ -1,4 +1,4 @@
-"""Optical analyses of the bench: spots, ray fans, MTF, f-number, light at the detector.
+"""Optical analyses of the bench: spots, ray fans, f-number, light at the detector.
 
 Every function takes an ``OpticalState``, builds the Optiland system from it and returns a
 small result dataclass holding plain numpy arrays, so that the GUI and the HTML report can
@@ -6,7 +6,7 @@ draw the results without touching Optiland. Lengths are in mm unless the name sa
 
 The spots and side-view rays are computed for every field (beam). The other analyses, and
 autofocus, use the selected field (``OpticalState.selected_field``). Through-focus and field
-curvature are in ``focus_curves``. Each field's rays are
+curvature are in ``focus_curves``, the MTF in ``mtf``. Each field's rays are
 launched by ``raycrafter.core.ray_launch`` and traced at the field's own wavelength.
 
 Several analyses avoid re-tracing: after the last surface each ray is a straight line in air,
@@ -23,37 +23,28 @@ from dataclasses import dataclass, field, replace
 from typing import NamedTuple
 
 import numpy as np
-from optiland.apodization import GaussianApodization
-from optiland.mtf import FFTMTF
 from optiland.optic import Optic
 from optiland.rays import RealRays
 
 from raycrafter.core import detector, scan_mirror
 from raycrafter.core.apertures import open_diameter_mm
 from raycrafter.core.beam_profile import (
-    GAUSSIAN_EDGE_SD,
-    gaussian_diffraction_limit,
-    is_gaussian,
     ray_weights,
     weighted_mean,
 )
 from raycrafter.core.fold_mirrors import rim_points
 from raycrafter.core.optic_builder import (
     build_optic,
-    build_optic_for_beam,
-    build_optic_for_object,
     is_afocal,
 )
 from raycrafter.core.ray_launch import (
     AimMemory,
-    beam_at_first_lens,
     join_rays,
     launch_fields,
     launch_fields_reporting,
     launch_rays,
     pupil_points,
     trace_rays,
-    unaimable_fields,
 )
 from raycrafter.core.state import (
     AXIS_START_Z,
@@ -67,7 +58,6 @@ from raycrafter.core.state import (
 from raycrafter.core.stop import filled_stop
 
 SPOT_RINGS = 6  # hexapolar rings for the spot diagram (127 rays)
-MTF_RAYS = 128
 RAY_FAN_RAYS = 41  # rays across the pupil in each ray fan (odd, so one is the chief ray)
 PUPIL_PROBE_RAYS = 401  # rays across the beam used to find how much of it gets through
 # With a fold mirror, whose outline clips differently in each direction, so many lines through
@@ -208,20 +198,6 @@ class RayFanResult:
     pupil: np.ndarray  # normalised pupil coordinate, -1 to +1
     tangential_error: np.ndarray  # y offset from the chief ray against pupil y
     sagittal_error: np.ndarray  # x offset from the chief ray against pupil x
-
-
-@dataclass
-class MtfResult:
-    """MTF for the selected field, with the diffraction limit for reference.
-
-    The arrays are empty when the MTF cannot be computed because the beam is blocked
-    (see ``compute_mtf``).
-    """
-
-    frequency: np.ndarray  # cycles/mm
-    tangential: np.ndarray
-    sagittal: np.ndarray
-    diffraction_limit: np.ndarray
 
 
 # ------------------------------------------------------------------------- helpers
@@ -848,113 +824,3 @@ def stop_clipped_by(state: OpticalState) -> int | None:
 def open_aperture_diameter_mm(state: OpticalState, element_index: int) -> float:
     """The diameter (mm) an open aperture is drawn with now, to two decimals."""
     return round(trace_fast(state).aperture_open_diameters_mm[element_index], 2)
-
-
-def compute_mtf(state: OpticalState) -> MtfResult:
-    """Diffraction MTF (FFT method) of the selected field, up to the cutoff frequency.
-
-    Returns tangential and sagittal curves plus the ideal diffraction-limited curve for the
-    same cutoff, so the user can see how far the system is from perfect.
-
-    This uses Optiland's own object and pupil model (``build_optic_for_beam``), which cannot
-    describe a field's offset: the MTF is for the beam centred on the first lens. A source
-    plane in front of the first lens is allowed for by carrying the beam forward to the lens
-    (``ray_launch.beam_at_first_lens``). An object point is described exactly, by its height
-    and object-space NA (``build_optic_for_object``); its chief ray is aimed at the centre of
-    the first lens there too.
-
-    When a lens rim or aperture cuts the beam, the MTF is computed for the part of the beam
-    that gets through on axis (see "Optiland's FFT MTF" below). An object point's cone is not
-    narrowed like this, so where a rim cuts it the cutoff frequency is too high (#142). The
-    result is empty if no light gets through, or Optiland cannot trace the rays it needs.
-
-    A fold mirror can clip the beam unevenly. Optiland's pupil is then the smallest circle
-    holding what gets through (``transmitted_beam_diameter``) and the rays the mirror blocks
-    are dark in it, so each curve is that of the true pupil along its own axis (tangential
-    is along y, sagittal along x: they swap if the mirror turns the light the other way). The
-    diffraction-limit curve is still that of the circle, so a narrower axis falls below it.
-    """
-    no_result = MtfResult(np.empty(0), np.empty(0), np.empty(0), np.empty(0))
-    # A stop imaged to infinity (telecentric) makes Optiland's pupil position divide by
-    # zero; such a result is not finite, and is dropped below.
-    with np.errstate(divide="ignore", invalid="ignore"):
-        optic = _optic_for_mtf(state)
-        if optic is None:
-            return no_result
-        mtf = _fft_mtf(optic)
-    if mtf is None:
-        return no_result
-    cutoff = float(mtf.max_freq)
-    if not (np.isfinite(cutoff) and np.isfinite(np.asarray(mtf.mtf[0], dtype=float)).all()):
-        return no_result
-    frequency = np.asarray(mtf.freq_tang[0], dtype=float)
-    keep = frequency <= cutoff
-
-    # MTF of an aberration-free circular pupil, lit as the beam is.
-    ratio = np.clip(frequency[keep] / cutoff, 0.0, 1.0)
-    if isinstance(optic.apodization, GaussianApodization):
-        pupil_over_edge = 1.0 / (GAUSSIAN_EDGE_SD * optic.apodization.sigma)
-        ideal = gaussian_diffraction_limit(ratio, pupil_over_edge)
-    else:
-        ideal = (2 / np.pi) * (np.arccos(ratio) - ratio * np.sqrt(1 - ratio**2))
-    return MtfResult(
-        frequency=frequency[keep],
-        tangential=np.asarray(mtf.mtf[0][0], dtype=float)[keep],
-        sagittal=np.asarray(mtf.mtf[0][1], dtype=float)[keep],
-        diffraction_limit=ideal,
-    )
-
-
-# --- Optiland's FFT MTF -----------------------------------------------------------------------
-# Two workarounds (see optiland_fix.md). Optiland takes the cutoff frequency from the rays
-# through the edge of the pupil, and if lens rims or apertures block them all it uses them
-# anyway: the cutoff is then that of the whole pupil, not of the light that gets through. So
-# the pupil is first shrunk to that light. And Optiland raises ValueError where rays it needs
-# cannot be traced at all (they miss a surface, say), which for us means there is no MTF.
-# Evaluation issue 12; upstream: https://github.com/optiland/optiland/issues/1258
-
-# The starts of the messages of those errors. Any other ValueError is a real fault.
-UNTRACEABLE_RAY_ERRORS = (
-    "Working F/# could not be calculated due to raytrace errors",
-    "No valid ray samples found for chief-ray wavefront",
-)
-
-
-def _fft_mtf(optic: Optic) -> FFTMTF | None:
-    """Optiland's FFT MTF; None if it cannot trace the rays it needs."""
-    try:
-        return FFTMTF(optic, num_rays=MTF_RAYS)
-    except ValueError as error:
-        if not str(error).startswith(UNTRACEABLE_RAY_ERRORS):
-            raise
-        return None
-
-
-def _optic_for_mtf(state: OpticalState) -> Optic | None:
-    """The system with Optiland's object and pupil set for the selected field's MTF.
-
-    None if no part of the selected beam gets through on axis (see ``compute_mtf``).
-    """
-    stop = filled_stop(state)
-    if stop is not None:
-        optic = build_optic(state)
-        if state.selected_field_index in unaimable_fields(state, optic):
-            state = replace(state, fields_fill_stop=False)  # it is launched as typed
-    light = state.selected_field
-    if isinstance(light, ObjectPoint):
-        return build_optic_for_object(state, light)
-    beam_at_lens = beam_at_first_lens(state, light)
-    # Both diameters are at the source plane; the beam's width scales the same way to the lens.
-    width_scale = beam_at_lens.diameter_mm / light.diameter_mm
-    beam_diameter_mm = min(light.diameter_mm, transmitted_beam_diameter(state)) * width_scale
-    if beam_diameter_mm <= 0.0:
-        return None
-    optic = build_optic_for_beam(state, beam_at_lens, beam_diameter_mm=beam_diameter_mm)
-    if is_gaussian(state):
-        # The beam's edge in radii of Optiland's pupil: 1 unless something cuts the beam
-        # inside it. A filled stop is itself the edge, and Optiland's pupil is its image.
-        edge = 1.0
-        if filled_stop(state) is None:
-            edge = beam_at_lens.diameter_mm / beam_diameter_mm
-        optic.updater.set_apodization(GaussianApodization(sigma=edge / GAUSSIAN_EDGE_SD))
-    return optic

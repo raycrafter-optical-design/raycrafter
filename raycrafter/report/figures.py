@@ -22,7 +22,6 @@ from raycrafter.core import analysis
 from raycrafter.core.analysis import (
     DetectorLight,
     FastTrace,
-    MtfResult,
     RayFanResult,
     airy_radius,
 )
@@ -48,6 +47,7 @@ from raycrafter.core.focus_curves import (
     compute_through_focus,
 )
 from raycrafter.core.fold_path import ORIENTED_PLOTS, image_orientation_text
+from raycrafter.core.mtf import MtfResult, compute_mtf
 from raycrafter.core.overlays import Annotations, compute_annotations
 from raycrafter.core.plot_geometry import (
     MAPPING_NAMES,
@@ -512,6 +512,9 @@ def draw_mtf(mtf: MtfResult) -> Figure:
     figure, axes = new_axes(
         SQUARE_FIGURE_SIZE, SQUARE_MARGINS, "spatial frequency (cycles/mm)", "modulation"
     )
+    if mtf.unavailable_reason:
+        _say_why(axes, mtf.unavailable_reason)
+        return figure
     axes.plot(
         mtf.frequency,
         mtf.diffraction_limit,
@@ -997,7 +1000,7 @@ def _draw_plot(state: OpticalState, kind: str) -> Figure:
     if kind == "through_focus":
         return draw_through_focus(compute_through_focus(state, fast_trace))
     if kind == "mtf":
-        return draw_mtf(analysis.compute_mtf(state))
+        return draw_mtf(compute_mtf(state))
     if kind == "ray_fan":
         return draw_ray_fan(analysis.compute_ray_fan(state))
     if kind == "field_curvature":

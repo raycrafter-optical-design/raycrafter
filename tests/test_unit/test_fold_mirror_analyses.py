@@ -20,6 +20,7 @@ from PIL import Image
 
 from raycrafter.control.tools import READ_ONLY_TOOL_NAMES, DesignTools
 from raycrafter.core import fold_mirrors
+from raycrafter.core import mtf as mtf_module
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.state import BeamField, ObjectPoint, OpticalState
 from raycrafter.report.figures import PLOT_KINDS
@@ -291,7 +292,7 @@ def test_a_slit_that_clips_in_one_direction_only_is_found_to_clip_the_beam(turn_
 def test_a_clipped_beams_mtf_swaps_tangential_and_sagittal_with_the_turn_and_matches_ours():
     """Turning the mirror by 90 degrees swaps the curves; the program's own polychromatic MTF
     (all of the pupil, in the right axes) agrees with Optiland's for the clipped pupil."""
-    from raycrafter.core import analysis, polychromatic
+    from raycrafter.core import polychromatic
 
     curves = {}
     for turn in (0.0, 90.0):
@@ -299,7 +300,7 @@ def test_a_clipped_beams_mtf_swaps_tangential_and_sagittal_with_the_turn_and_mat
             [(50.0, {"shape": "round", "diameter_mm": 14.0, "turn_deg": turn})],
             BeamField(diameter_mm=24.0),
         )
-        optiland = analysis.compute_mtf(state)
+        optiland = mtf_module.compute_mtf(state)
         own = polychromatic.compute_polychromatic_mtf(state)
         for name in ("tangential", "sagittal"):
             frequency = np.array([10.0, 30.0, 50.0])

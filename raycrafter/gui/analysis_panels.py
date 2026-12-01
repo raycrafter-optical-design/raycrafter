@@ -25,7 +25,6 @@ from PyQt6.QtWidgets import (
 from raycrafter import palette
 from raycrafter.core.analysis import (
     FastTrace,
-    MtfResult,
     RayFanResult,
     airy_radius,
 )
@@ -35,6 +34,7 @@ from raycrafter.core.focus_curves import (
     FieldCurvatureResult,
     ThroughFocusResult,
 )
+from raycrafter.core.mtf import MtfResult
 from raycrafter.core.plot_geometry import (
     MAPPING_NAMES,
     distortion_limit_percent,
@@ -257,6 +257,10 @@ class MtfPanel(pg.PlotWidget):
         self.tangential_curve.setData(mtf.frequency, mtf.tangential)
         self.sagittal_curve.setData(mtf.frequency, mtf.sagittal)
         plot = self.getPlotItem()
+        self.setToolTip(mtf.unavailable_reason)
+        if mtf.unavailable_reason:
+            plot.setTitle(mtf.unavailable_reason, size=TITLE_SIZE)
+            return
         if mtf.frequency.size == 0:
             plot.setTitle(f"No MTF: light blocked at {field_position}", size=TITLE_SIZE)
             return

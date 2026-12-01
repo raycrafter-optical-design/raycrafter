@@ -96,6 +96,7 @@ def test_the_rules_the_window_uses_match_the_results():
             "through_focus": bench.through_focus().unavailable_reason,
             "field_curvature": bench.field_curvature().unavailable_reason,
             "psf": bench.psf().unavailable_reason,
+            "mtf": bench.mtf().unavailable_reason,
         }
 
 

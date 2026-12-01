@@ -1,7 +1,7 @@
 # analyses: what is computed from a traced design
 
 ## Scope
-`c.analysis` `c.distortion` `c.field_sweep` `c.collimation` `c.focal_rays` `c.overlays`
+`c.analysis` `c.mtf` `c.distortion` `c.field_sweep` `c.collimation` `c.focal_rays` `c.overlays`
 `c.glass_path` `c.transmission` `c.dispersion` `c.vignetting` `c.wavefront` `c.ideal_lens_path`
 `c.polychromatic` `c.beam_crossing` `c.image_simulation` `c.focus_curves` `c.availability`.
 Tests: unit `test_physics` `test_fast_trace` `test_distortion` `test_field_sweep`
@@ -11,19 +11,20 @@ Tests: unit `test_physics` `test_fast_trace` `test_distortion` `test_field_sweep
 
 ## Map
 - `c.analysis`: result dataclasses (`SpotResult` `RayPaths` `SystemSummary` `FNumberResult`
-  `DetectorLight` `FastTrace` `RayFanResult` `MtfResult`) and
+  `DetectorLight` `FastTrace` `RayFanResult`) and
   functions of an OS: `trace_fast` (fast path: every fld's spot + SV rays
   (`OS.rays_per_field` of them) + summary and open-aperture sizes in one trace; with a ray
   count, each fld's light at the detector too), `compute_detector`,
-  `compute_ray_fan`, `compute_f_number`, `compute_mtf` (OL `FFTMTF`), `rms_through_focus`,
+  `compute_ray_fan`, `compute_f_number`, `rms_through_focus`,
   `airy_radius`, `transmitted`, `stop_clipped_by` (what cuts
   the on-axis light before the stop), `open_aperture_diameter_mm`.
+- `c.mtf`: `compute_mtf` -> `MtfResult` (OL `FFTMTF`); none for a collimated output.
 - `c.focus_curves`: `compute_through_focus` -> `ThroughFocusResult` (window spans the IP and
   the focus), `compute_field_curvature` -> `FieldCurvatureResult`. Empty, with
   `unavailable_reason`, where there is no focus.
 - `c.availability`: the rules for when an analysis means nothing (#114), "" or a one-line
   reason: `focus_reason` (`focusing.real_focus_z`), `through_focus_reason`,
-  `field_curvature_reason` (also needs a fld off axis), `psf_reason`;
+  `field_curvature_reason` (also needs a fld off axis), `psf_reason`, `mtf_reason` (collimated only);
   `unavailable_reasons` greys out MW's tabs. `first_order`: focal lengths and f-number worth
   quoting (none if `is_nearly_afocal`), for the summary and the reports (#130).
 - `c.distortion`: `compute_distortion` -> `DistortionResult`: grid distortion, and the curve
@@ -303,3 +304,9 @@ D: with a beam collimated in and out; then EFL and BFL infinite, no f-number, as
 afocal, in the summary and reports. Rob agreed.
 W: collimated output alone hid a weak lens's EFL (the report did). A fixed limit (10 m) rejected:
 a 300 + 30 mm telescope 1 mm off has 9 m, and a 20 m lens is no telescope.
+
+### 261201 No MTF for a collimated output; moved to `c.mtf` (#126)
+D: none only if collimated with no image on the IP (`wavefront.output_is_collimated`); kept when
+defocused, and for a weak lens at its focus. Rob agreed.
+W: not the nearly-afocal rule (#130): a long-focus lens has an image. `c.availability` imports
+`c.analysis`, so `compute_mtf` could not stay there.

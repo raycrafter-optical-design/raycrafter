@@ -92,7 +92,7 @@ entry to "Retired".
 
 ### FFT MTF with a pupil that is partly blocked or cannot be traced
 - **Tracked in:** [evaluation#15](https://github.com/raycrafter-optical-design/evaluation/issues/15).
-- **Where:** `raycrafter/core/analysis.py`, section "Optiland's FFT MTF" (`_fft_mtf`,
+- **Where:** `raycrafter/core/mtf.py`, section "Optiland's FFT MTF" (`_fft_mtf`,
   `UNTRACEABLE_RAY_ERRORS`, `_optic_for_mtf`).
 - **Problem (0.6.3):** with the rays through the pupil's edge all blocked, `FFTMTF` gives the
   cutoff frequency of the whole pupil, so we shrink the pupil of a beam to what gets through.

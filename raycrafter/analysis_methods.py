@@ -17,6 +17,7 @@ from raycrafter.core import analysis, availability, focus_curves
 from raycrafter.core.collimation import compute_collimation
 from raycrafter.core.distortion import GRID_POINTS, DistortionResult, compute_distortion
 from raycrafter.core.focal_rays import FocalRaysResult, compute_focal_rays
+from raycrafter.core.mtf import MtfResult, compute_mtf
 from raycrafter.core.overlays import Annotations, compute_annotations
 from raycrafter.report import figures
 
@@ -147,11 +148,12 @@ class AnalysisMethods:
         state = self._state(field_index)
         return focus_curves.compute_through_focus(state, analysis.trace_fast(state))
 
-    def mtf(self, field_index: int | None = None) -> analysis.MtfResult:
+    def mtf(self, field_index: int | None = None) -> MtfResult:
         """MTF of one field (default: selected) at the image plane.
 
         ``frequency`` (cycles/mm), ``tangential``, ``sagittal`` and ``diffraction_limit``;
-        the arrays are empty if the beam is blocked.
+        the arrays are empty if the beam is blocked, or if the output is collimated, as
+        ``unavailable_reason`` then says.
 
         Example
         -------
@@ -161,7 +163,7 @@ class AnalysisMethods:
         >>> float(mtf.tangential[0])  # 1 at zero frequency
         1.0
         """
-        return analysis.compute_mtf(self._state(field_index))
+        return compute_mtf(self._state(field_index))
 
     def ray_fan(self, field_index: int | None = None) -> analysis.RayFanResult:
         """Transverse ray aberration of one field (default: selected).

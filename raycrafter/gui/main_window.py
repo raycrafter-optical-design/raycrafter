@@ -1056,6 +1056,7 @@ class MainWindow(QMainWindow):
                 self.psf_panel: reasons["psf"],
             },
         )
+        grey_out_tabs(self.mtf_tabs, {self.mtf_panel: reasons["mtf"]})
         grey_out_tabs(self.field_tabs, {self.field_curvature_panel: reasons["field_curvature"]})
         # Said on the tabs of the pictures of the image if folds mirror it (hover over a tab).
         note = image_orientation_text(self.model.state)

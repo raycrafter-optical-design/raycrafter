@@ -257,6 +257,9 @@ def test_every_analysis_runs_with_filled_fields():
     model.set_finite_object(True)
     model.state.fields.append(ObjectPoint(height_y_mm=1.0))
     assert model.compute_distortion().has_grid
+    # The object is put at the lens's front focal point, so the output is collimated.
+    assert "collimated" in model.compute_mtf().unavailable_reason
+    model.set_source_z(50.0)
     assert model.compute_mtf().tangential.size
 
 

@@ -14,6 +14,7 @@ import pytest
 from raycrafter.api import Bench
 from raycrafter.control.tools import DesignTools
 from raycrafter.core import OpticalModel, analysis, focusing
+from raycrafter.core import mtf as mtf_module
 from raycrafter.core.examples import basic_microscope
 from raycrafter.core.fields import (
     DEFAULT_OBJECT_DISTANCE_MM,
@@ -127,7 +128,7 @@ def test_the_mtf_of_an_object_point_is_that_of_the_same_cone_as_a_beam(height_mm
     numerical_aperture = 0.02
     model.state.fields = [ObjectPoint(height_y_mm=height_mm, numerical_aperture=numerical_aperture)]
     model.autofocus()
-    point_mtf = analysis.compute_mtf(model.state)
+    point_mtf = mtf_module.compute_mtf(model.state)
 
     # The same light described by hand as a beam at the lens: diverging from 400 mm away,
     # as wide as the cone is there, and aimed from the point at the lens centre.
@@ -140,7 +141,7 @@ def test_the_mtf_of_an_object_point_is_that_of_the_same_cone_as_a_beam(height_mm
         )
     ]
     model.set_source_gap(0.0)
-    beam_mtf = analysis.compute_mtf(model.state)
+    beam_mtf = mtf_module.compute_mtf(model.state)
 
     assert point_mtf.frequency.size > 0
     assert point_mtf.frequency == pytest.approx(beam_mtf.frequency, rel=1e-6)

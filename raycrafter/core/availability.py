@@ -112,6 +112,15 @@ def psf_reason(state: OpticalState) -> str:
     return wavefront.psf_unavailable_reason(state)
 
 
+def mtf_reason(state: OpticalState) -> str:
+    """Why there is no MTF: with a collimated output there is no image (#126). An image plane
+    away from a focus is no reason, as a defocused MTF means something; nor is a blocked beam,
+    which the MTF itself reports."""
+    if state.lenses and wavefront.output_is_collimated(state, state.selected_field):
+        return "No MTF: the output is collimated"
+    return ""
+
+
 def unavailable_reasons(state: OpticalState) -> dict[str, str]:
     """For each analysis that is not available for every design, why it is not now ("" if it
     is), by its plot name (see ``report.figures.PLOT_KINDS``). Traces rays: not for the fast
@@ -120,4 +129,5 @@ def unavailable_reasons(state: OpticalState) -> dict[str, str]:
         "through_focus": through_focus_reason(state, analysis.trace_spot(state)),
         "field_curvature": field_curvature_reason(state),
         "psf": psf_reason(state),
+        "mtf": mtf_reason(state),
     }

@@ -74,6 +74,7 @@ from raycrafter.core import (
     gaps,
     key_planes,
     moving,
+    mtf,
     named_designs,
     overlays,
     placement,
@@ -616,9 +617,9 @@ class OpticalModel:
         """Transverse ray aberration (see ``analysis.compute_ray_fan``)."""
         return analysis.compute_ray_fan(self.state)
 
-    def compute_mtf(self) -> analysis.MtfResult:
-        """FFT MTF of the selected field (see ``analysis.compute_mtf``)."""
-        return analysis.compute_mtf(self.state)
+    def compute_mtf(self) -> mtf.MtfResult:
+        """FFT MTF of the selected field (see ``mtf.compute_mtf``)."""
+        return mtf.compute_mtf(self.state)
 
     def compute_field_curvature(self) -> focus_curves.FieldCurvatureResult:
         """Best focus against field angle (see ``focus_curves.compute_field_curvature``)."""

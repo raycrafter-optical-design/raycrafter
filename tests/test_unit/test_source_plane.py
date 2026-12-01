@@ -8,6 +8,7 @@ import pytest
 
 from raycrafter import Bench
 from raycrafter.core import analysis
+from raycrafter.core import mtf as mtf_module
 from raycrafter.core.model import FIRST_ELEMENT_MIN_Z, OpticalModel
 from raycrafter.core.project_file import ProjectFileError, project_from_dict, project_to_dict
 from raycrafter.core.ray_launch import beam_at_first_lens
@@ -127,7 +128,7 @@ def test_the_mtf_allows_for_the_source_gap(bench):
     at_lens = copy.deepcopy(bench.state)
     at_lens.fields[0] = beam_at_first_lens(bench.state, bench.state.selected_field)
     at_lens.source_z = at_lens.elements[0].z
-    from_source, from_lens = analysis.compute_mtf(bench.state), analysis.compute_mtf(at_lens)
+    from_source, from_lens = mtf_module.compute_mtf(bench.state), mtf_module.compute_mtf(at_lens)
     assert from_source.frequency.size > 0
     np.testing.assert_allclose(from_source.frequency, from_lens.frequency)
     np.testing.assert_allclose(from_source.tangential, from_lens.tangential)

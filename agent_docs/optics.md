@@ -76,7 +76,7 @@ Tests: unit `test_physics` (ACT508-200-A BFL etc.; must always pass) `test_fast_
   anything that averages over rays or counts a share of them must weigh them with
   `c.beam_profile.ray_weights` (spots carry `SpotResult.weight`; footprints
   `PlaneFootprint.weight`; `PupilWave.amplitude` is its square root). OL's MTF gets the same
-  profile as an apodisation (`c.analysis._optic_for_mtf`). Never: Airy radius, object
+  profile as an apodisation (`c.mtf._optic_for_mtf`). Never: Airy radius, object
   points, relative illumination, image simulation.
 - A design's flds are all beams or all object points, never mixed. With object points SP is the
   object plane.

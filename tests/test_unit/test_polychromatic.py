@@ -7,8 +7,9 @@ from optiland.materials import Material
 from raycrafter.api import Bench
 from raycrafter.control.tools import DesignTools
 from raycrafter.core import polychromatic
-from raycrafter.core.analysis import compute_mtf, trace_fast
+from raycrafter.core.analysis import trace_fast
 from raycrafter.core.model import OpticalModel
+from raycrafter.core.mtf import compute_mtf
 from raycrafter.core.polychromatic import (
     ONE_WAVELENGTH_NOTE,
     compute_focal_shift,
