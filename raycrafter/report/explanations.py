@@ -295,6 +295,10 @@ EXPLANATIONS = {
             "With beams the grid is one of field angles, equally spaced in x and y, out to the most "
             "oblique beam. The perfect copy then follows the rule <b>f-tan θ</b> (an ideal camera "
             "lens; the report's choice) or <b>f-θ</b> (an ideal scan lens).",
+            "If the light <b>leaves collimated</b> (a relay or beam expander) there is no image to "
+            "measure: the plot then shows the <b>directions</b> the rays leave in, against the "
+            "directions they came in at, scaled by the angular magnification. This is what Zemax "
+            "calls the afocal image space.",
             "Blue corners outside the grey ones is <i>pincushion</i> distortion; inside them is "
             "<i>barrel</i> distortion. Distortion moves image points without blurring them.",
             "The grey grid is scaled by the magnification (or, for beams, the focal length) measured "

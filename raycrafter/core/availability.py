@@ -17,11 +17,13 @@ from __future__ import annotations
 
 from dataclasses import replace
 
+from optiland.optic import Optic
+
 from raycrafter.core import analysis, focusing, wavefront
-from raycrafter.core.collimation import CollimationResult
+from raycrafter.core.collimation import CollimationResult, compute_collimation
 from raycrafter.core.field_sweep import why_no_sweep
 from raycrafter.core.fields import chief_ray_angle_deg, swung_to_angle
-from raycrafter.core.optic_builder import is_afocal
+from raycrafter.core.optic_builder import build_optic, is_afocal
 from raycrafter.core.replacement import focal_length_mm
 from raycrafter.core.state import BeamField, OpticalState
 
@@ -70,6 +72,16 @@ def is_nearly_afocal(
     if longest_mm is None:
         return is_afocal(summary.effective_focal_length)
     return abs(summary.effective_focal_length) > NEARLY_AFOCAL_RATIO * longest_mm
+
+
+def has_afocal_output(state: OpticalState, optic: Optic | None = None) -> bool:
+    """True if the selected field leaves the system as ``is_nearly_afocal`` says: collimated,
+    from a system whose focal length is that of lenses cancelling. Traces the field; not for
+    the fast path. ``optic`` is the system of ``build_optic``, if the caller has it."""
+    summary = analysis.system_summary(state, optic or build_optic(state))
+    if summary is None:
+        return False
+    return is_nearly_afocal(state, summary, compute_collimation(state))
 
 
 def first_order(

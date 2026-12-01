@@ -28,7 +28,8 @@ Tests: unit `test_physics` `test_fast_trace` `test_distortion` `test_field_sweep
   quoting (none if `is_nearly_afocal`), for the summary and the reports (#130).
 - `c.distortion`: `compute_distortion` -> `DistortionResult`: grid distortion, and the curve
   against object height (finite object) or field angle (beams, against f-tan and f-theta, #48);
-  traced by RaCr.
+  traced by RaCr. With an afocal output (`c.availability.has_afocal_output`) the "image" is
+  the slopes (or angles) of the leaving rays and the scale the angular magnification (#124).
 
 - `c.field_sweep`: `compute_footprint` -> `FootprintResult` (every fld's true spot on the IP;
   the selected fld scanned over +/- angle, and its chief ray over a grid of x and y angles (2D
@@ -179,6 +180,13 @@ drawn with `plot_geometry.power_curves`.
 - Distortion is radial and signed. OL's `GridDistortion` takes the unsigned vector difference,
   so differs a little (SMOD4.5 f-tan: 1.751% radial, 1.7337% OL's way, which RaCr's grid matches
   to 4 digits). Beams whose images all coincide (pivot imaged) give a reason, not a number.
+- Distortion of an afocal output is on ray directions, not positions: the image plane of a
+  relay is where the scanner is imaged, so chief rays of all angles land within 0.1 mm of the
+  axis and a position-based number is noise (558 % for the 4f example). Zemax's grid
+  distortion gives that same number in focal image space, and -0.2416 % with "Afocal Image
+  Space" ticked, which RaCr's directions reproduce to 1e-6 % (`test_zemax_values`). The f-theta
+  grid's corner is compared component by component (slope angles, as for beams on an image
+  plane), so it differs from the curve along y by the angle's third-order term.
 - f-number needs an extra trace: never on the fast path during a drag.
 - OL's wavefront quantities (OPD, MTF) are wrong off axis for ideal (paraxial) lenses (upstream
   bug); MTF ignores fld offset (#10); field curvature and MTF ignore a ZMX stop pivot (#24).
@@ -303,3 +311,14 @@ D: with a beam collimated in and out; then EFL and BFL infinite, no f-number, as
 afocal, in the summary and reports. Rob agreed.
 W: collimated output alone hid a weak lens's EFL (the report did). A fixed limit (10 m) rejected:
 a 300 + 30 mm telescope 1 mm off has 9 m, and a 20 m lens is no telescope.
+
+### 261201 Afocal output: distortion measured on the leaving rays (#124)
+D: if `availability.has_afocal_output` (#130's nearly-afocal test), `c.distortion` compares the
+slopes (f-tan) or angles (f-theta) of the rays that leave, scaled by the angular magnification
+measured next to the axis, instead of their positions on the image plane. Titles, axis labels,
+the agent tool (`angular_magnification`, `measured_on_output_angles`) and the explanation say
+so. Rob agreed; the same test will decide the afocal flag of the ZMX export.
+W: Zemax gave 557.5 % for the 4f scan system in focal image space, the same meaningless number,
+and -0.2416 % in afocal image space, which this reproduces. The divergence test of
+`c.collimation` alone was rejected: a narrow beam through a weak lens is collimated too, and
+that lens has a focal length and an image.

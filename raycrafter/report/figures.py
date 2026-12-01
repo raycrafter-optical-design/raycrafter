@@ -616,7 +616,7 @@ def draw_distortion_grid(result: DistortionResult) -> Figure:
 
     The largest distortion is written above the plot, or why there is no grid.
     """
-    figure, axes = new_axes(SQUARE_FIGURE_SIZE, GRID_MARGINS, "image x (mm)", "image y (mm)")
+    figure, axes = new_axes(SQUARE_FIGURE_SIZE, GRID_MARGINS, *result.image_axis_labels)
     axes.set_title(distortion_title(result), fontsize=10, color=palette.TEXT)
     ideal_x, ideal_y = grid_polylines(result.ideal_x, result.ideal_y)
     axes.plot(ideal_x, ideal_y, color=palette.AIRY, linewidth=1, linestyle="--", label="ideal")
