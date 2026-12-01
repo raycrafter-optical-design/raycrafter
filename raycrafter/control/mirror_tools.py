@@ -1,6 +1,6 @@
 """The agent tools for the scan mirror on the source plane and the beam profile.
 
-``DesignTools`` (``raycrafter.mcp_server.tools``) inherits it. It is kept apart from that
+``DesignTools`` (``raycrafter.control.tools``) inherits it. It is kept apart from that
 module to keep it a manageable size.
 """
 

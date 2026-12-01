@@ -5,12 +5,12 @@ import copy
 import pytest
 
 from raycrafter import Bench
+from raycrafter.control.tools import DesignTools
 from raycrafter.core import replacement
 from raycrafter.core.assemblies import PLOSSL_NAME
 from raycrafter.core.model import PLOSSL_GAP_MM, OpticalModel
 from raycrafter.lenscatalog import thorlabs
 from raycrafter.lenscatalog.selection import LensFilter
-from raycrafter.mcp_server.tools import DesignTools
 
 WAVELENGTH_NM = 555.0
 

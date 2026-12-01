@@ -1,6 +1,6 @@
 """The agent tools for the aperture stop.
 
-``DesignTools`` (``raycrafter.mcp_server.tools``) inherits these. They are kept apart from
+``DesignTools`` (``raycrafter.control.tools``) inherits these. They are kept apart from
 that module to keep it a manageable size.
 """
 

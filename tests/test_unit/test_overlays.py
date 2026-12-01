@@ -17,11 +17,11 @@ import numpy as np
 import pytest
 
 from raycrafter import Bench
+from raycrafter.control.tools import DesignTools
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.overlays import compute_annotations
 from raycrafter.core.plot_geometry import overlay_plane_labels
 from raycrafter.core.state import ObjectPoint
-from raycrafter.mcp_server.tools import DesignTools
 from raycrafter.report import build_report_html, figures
 
 LENS_Z_MM = 100.0

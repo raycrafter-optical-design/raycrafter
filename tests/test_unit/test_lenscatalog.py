@@ -14,6 +14,7 @@ from pathlib import Path
 import pytest
 from optiland.fileio import load_zemax_file
 
+from raycrafter.control.tools import DesignTools
 from raycrafter.core import OpticalModel, optic_builder
 from raycrafter.core.lens_support import unsupported_feature
 from raycrafter.lenscatalog import edmund_optics, thorlabs, vendors
@@ -25,7 +26,6 @@ from raycrafter.lenscatalog.catalog import (
     LensCatalog,
     read_packaged_catalog,
 )
-from raycrafter.mcp_server.tools import DesignTools
 
 
 @pytest.fixture(scope="module")

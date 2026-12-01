@@ -46,7 +46,8 @@ raycrafter/
   lenscatalog/   lens catalogues (JSON data plus loaders)
   report/        HTML report (matplotlib figures)
   gui/           PyQt6 + pyqtgraph application
-  mcp_server/    tools for AI agents (MCP), and the link to the open window
+  control/       the operations agents and scripts perform, and the link to the open window
+  mcp_server/    publishes those operations to AI agents over MCP
   api.py         the Python scripting interface, ``Bench`` (with the ``*_methods.py`` mixins)
   palette.py     colours shared by the GUI and the report
 ```

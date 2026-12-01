@@ -104,7 +104,7 @@ report_3d, window, apertures, detector, drop_downs, stop, key_planes, sweeps, fo
   `~/.raycrafter`; GUI tests redirect it in their `conftest.py`). `lens_replacement`: replace actions. `gap_optimiser`: collimate/focus
   dialogs. `report_actions`: live report. `view_3d`: 3D window (draws `c.scene`).
 - `bench_viewer`: read-only list of lenses/flds with API indices.
-- `agent_link`: window end of the agent link (server is `m.link`); runs agent and connected
+- `agent_link`: window end of the agent link (server is `ct.link`); runs agent and connected
   Bench calls on the window's OM, on the Qt thread (scripting.md).
 - Widgets: `range_slider` `scaled_slider` (`ScaledSlider`, `CentredSlider`) `aperture_slider`
   `hue_strip` `axis_glyph` `undo_keys`.

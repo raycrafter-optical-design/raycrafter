@@ -5,6 +5,7 @@ import json
 import pytest
 
 from raycrafter import Bench
+from raycrafter.control.tools import DesignTools
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.named_designs import suggested_name
 from raycrafter.core.project_file import (
@@ -13,7 +14,6 @@ from raycrafter.core.project_file import (
     project_to_dict,
     read_project,
 )
-from raycrafter.mcp_server.tools import DesignTools
 from raycrafter.report import figures
 from raycrafter.report.comparison import (
     COMPARED_PLOTS,

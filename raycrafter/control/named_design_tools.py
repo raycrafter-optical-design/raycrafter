@@ -1,7 +1,7 @@
 """The agent tools for named designs: variants of the design kept with it, to switch between
 and compare (#81).
 
-``DesignTools`` (``raycrafter.mcp_server.tools``) inherits these. They are kept apart from
+``DesignTools`` (``raycrafter.control.tools``) inherits these. They are kept apart from
 that module to keep it a manageable size.
 """
 

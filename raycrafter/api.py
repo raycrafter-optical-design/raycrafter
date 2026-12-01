@@ -13,10 +13,10 @@ There are two kinds of bench:
 - ``Bench.connect()`` drives the RayCrafter window that is open on this computer. Every edit
   happens in the window, which redraws as it would for a drag, so you can watch a script
   work, and the script sees changes made by hand in the window. This uses the same local link
-  as the AI agent server (``raycrafter.mcp_server.link``).
+  as the AI agent server (``raycrafter.control.link``).
 
 Both kinds behave the same. Edits go through the same code as the agent tools
-(``raycrafter.mcp_server.tools.DesignTools``), so the rules are those of the GUI: lenses never
+(``raycrafter.control.tools.DesignTools``), so the rules are those of the GUI: lenses never
 overlap, a dragged lens swaps places with a neighbour it is pushed past the middle of, and so
 on. A request that makes no sense (an unknown part number, an index with no lens) raises
 ``ValueError`` with an explanation. Analyses always run in your process, on a copy of the
@@ -73,6 +73,8 @@ from raycrafter.analysis_methods import AnalysisMethods
 from raycrafter.aperture_methods import ApertureMethods
 from raycrafter.assembly_methods import AssemblyMethods
 from raycrafter.collimation_methods import CollimationMethods
+from raycrafter.control.link import LinkClient, LinkUnavailable
+from raycrafter.control.tools import DesignTools
 from raycrafter.core import gaps
 from raycrafter.core.field_colours import field_colours
 from raycrafter.core.model import OpticalModel
@@ -93,8 +95,6 @@ from raycrafter.image_methods import ImageMethods
 from raycrafter.lenscatalog import vendors
 from raycrafter.lenscatalog.catalog import CatalogEntry, LensCatalog
 from raycrafter.lenscatalog.selection import search_catalog
-from raycrafter.mcp_server.link import LinkClient, LinkUnavailable
-from raycrafter.mcp_server.tools import DesignTools
 from raycrafter.named_design_methods import NamedDesignMethods
 from raycrafter.plane_methods import PlaneMethods
 from raycrafter.polychromatic_methods import PolychromaticMethods

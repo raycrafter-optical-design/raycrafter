@@ -1,6 +1,6 @@
 """The agent tools for key planes (focal points and foci) and putting elements on them.
 
-``DesignTools`` (``raycrafter.mcp_server.tools``) inherits these. They are kept apart from
+``DesignTools`` (``raycrafter.control.tools``) inherits these. They are kept apart from
 that module to keep it a manageable size.
 """
 

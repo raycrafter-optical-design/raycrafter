@@ -5,6 +5,7 @@ import math
 import numpy as np
 import pytest
 
+from raycrafter.control.tools import DesignTools
 from raycrafter.core import OpticalModel
 from raycrafter.core.beam_profile import (
     gaussian_diffraction_limit,
@@ -24,7 +25,6 @@ from raycrafter.core.state import (
     state_to_dict,
 )
 from raycrafter.core.wavefront import PupilWave, pupil_grid
-from raycrafter.mcp_server.tools import DesignTools
 
 LENS_Z = 200.0
 

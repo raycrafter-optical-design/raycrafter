@@ -12,6 +12,7 @@ import numpy as np
 import pytest
 
 from raycrafter.api import Bench
+from raycrafter.control.tools import DesignTools
 from raycrafter.core import OpticalModel, analysis, focusing
 from raycrafter.core.examples import basic_microscope
 from raycrafter.core.fields import (
@@ -38,7 +39,6 @@ from raycrafter.core.state import (
     state_to_dict,
 )
 from raycrafter.core.zmx_export import save_zmx
-from raycrafter.mcp_server.tools import DesignTools
 
 OBJECTIVE_F_MM = 10.0
 TUBE_F_MM = 200.0

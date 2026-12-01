@@ -141,8 +141,8 @@ def call_agent_tool_from_another_thread(application, client, tool_name, argument
 
 
 def test_an_agent_edits_the_open_window_and_it_redraws(application, tmp_path):
+    from raycrafter.control.link import LinkClient
     from raycrafter.gui.agent_link import AgentLink
-    from raycrafter.mcp_server.link import LinkClient
 
     window = MainWindow()
     window.show()

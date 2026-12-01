@@ -4,6 +4,7 @@ import copy
 
 import pytest
 
+from raycrafter.control.tools import DesignTools
 from raycrafter.core import analysis
 from raycrafter.core.gap_optimisation import (
     COLLIMATE,
@@ -13,7 +14,6 @@ from raycrafter.core.gap_optimisation import (
 )
 from raycrafter.core.gaps import SOURCE_GAP_INDEX
 from raycrafter.core.model import OpticalModel
-from raycrafter.mcp_server.tools import DesignTools
 
 
 @pytest.fixture(scope="module")

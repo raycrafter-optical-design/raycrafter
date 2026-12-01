@@ -11,6 +11,7 @@ from matplotlib.figure import Figure
 from optiland.analysis.grid_distortion import GridDistortion
 
 from raycrafter.api import Bench
+from raycrafter.control.tools import DesignTools
 from raycrafter.core import OpticalModel
 from raycrafter.core.distortion import compute_distortion
 from raycrafter.core.examples import basic_microscope
@@ -20,7 +21,6 @@ from raycrafter.core.placement import make_paraxial_lens
 from raycrafter.core.plot_geometry import distortion_title, grid_polylines
 from raycrafter.core.prescription import LensSurface
 from raycrafter.core.state import BeamField, ObjectPoint, OpticalState, PlacedLens
-from raycrafter.mcp_server.tools import DesignTools
 from raycrafter.report import figures
 
 MAGNIFICATION = -20.0  # of the example microscope

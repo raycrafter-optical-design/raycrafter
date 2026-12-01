@@ -26,6 +26,7 @@ PREFIXES = {
     "r": "raycrafter.report",
     "l": "raycrafter.lenscatalog",
     "m": "raycrafter.mcp_server",
+    "ct": "raycrafter.control",
 }
 
 # The docs' other abbreviations (agent_docs/README.md) that are used in code names.

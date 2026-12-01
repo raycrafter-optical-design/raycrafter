@@ -10,11 +10,11 @@ import math
 import pytest
 
 from raycrafter import Bench
+from raycrafter.control.tools import DesignTools
 from raycrafter.core.collimation import compute_collimation
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.plot_geometry import collimation_text
 from raycrafter.core.state import BeamField, ObjectPoint
-from raycrafter.mcp_server.tools import DesignTools
 from raycrafter.report import build_report_html
 
 

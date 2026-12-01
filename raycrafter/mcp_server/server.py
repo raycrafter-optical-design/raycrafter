@@ -2,7 +2,7 @@
 
 Run ``raycrafter-mcp`` (or ``python -m raycrafter.mcp_server.server``) and an MCP client such
 as the Claude desktop app can then start it over stdio and call the tools. If a RayCrafter
-window is open, the tools act on its design (see ``raycrafter.mcp_server.link``); otherwise
+window is open, the tools act on its design (see ``raycrafter.control.link``); otherwise
 they act on the server's own headless ``OpticalModel``. Nothing may be printed to standard
 output, because that is the channel the protocol itself uses.
 """
@@ -17,9 +17,9 @@ from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.server.mcpserver.utilities.types import Image
 
+from raycrafter.control.link import LinkClient, LinkUnavailable
+from raycrafter.control.tools import TOOL_NAMES, DesignTools
 from raycrafter.core.model import OpticalModel
-from raycrafter.mcp_server.link import LinkClient, LinkUnavailable
-from raycrafter.mcp_server.tools import TOOL_NAMES, DesignTools
 from raycrafter.report import image_figures
 
 SERVER_INSTRUCTIONS = (

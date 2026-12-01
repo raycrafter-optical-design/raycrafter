@@ -1,7 +1,7 @@
 """The agent tools for the wavefront: the point spread function's numbers, and the Strehl
 ratio and wavefront error across the field.
 
-``DesignTools`` (``raycrafter.mcp_server.tools``) inherits them. They are kept apart from that
+``DesignTools`` (``raycrafter.control.tools``) inherits them. They are kept apart from that
 module to keep it a manageable size.
 """
 

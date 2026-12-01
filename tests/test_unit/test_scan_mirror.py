@@ -5,6 +5,7 @@ import math
 import numpy as np
 import pytest
 
+from raycrafter.control.tools import DesignTools
 from raycrafter.core import OpticalModel
 from raycrafter.core.analysis import transmitted_beam_diameter
 from raycrafter.core.field_sweep import compute_back_aperture
@@ -15,7 +16,6 @@ from raycrafter.core.ray_launch import pupil_points
 from raycrafter.core.scan_mirror import mirror_rays, scan_angles_deg
 from raycrafter.core.state import BeamField, ScanMirror, state_from_dict, state_to_dict
 from raycrafter.core.vignetting import compute_vignetting
-from raycrafter.mcp_server.tools import DesignTools
 
 LENS_Z = 150.0
 SOURCE_Z = 50.0

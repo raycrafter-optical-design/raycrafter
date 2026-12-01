@@ -64,7 +64,7 @@ Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane
 
 ## Who calls the bench
 - GUI: MW and its helpers call OM directly, then `MW.request_update()`.
-- Scripts and MCP: `raycrafter.api.Bench` -> `m.tools.DesignTools` -> OM. Connected Bench / MCP
+- Scripts and MCP: `raycrafter.api.Bench` -> `ct.tools.DesignTools` -> OM. Connected Bench / MCP
   -> agent link -> the window's OM on the Qt thread. So GUI and scripts share the rules.
 
 ## How to add a bench edit

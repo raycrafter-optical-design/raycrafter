@@ -6,9 +6,9 @@ import numpy as np
 import pytest
 
 from raycrafter import Bench
+from raycrafter.control.tools import EDITING_TOOL_NAMES, DesignTools
 from raycrafter.core.gaps import MIN_IMAGE_GAP_MM, closest_sag_difference_mm, minimum_gap_mm
 from raycrafter.core.model import OpticalModel
-from raycrafter.mcp_server.tools import EDITING_TOOL_NAMES, DesignTools
 
 
 @pytest.fixture

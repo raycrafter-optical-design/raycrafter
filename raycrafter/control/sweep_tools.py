@@ -1,7 +1,7 @@
 """The agent tools for the whole field of view: the footprint on the image plane, and spot
 size against field angle.
 
-``DesignTools`` (``raycrafter.mcp_server.tools``) inherits these. They are kept apart from
+``DesignTools`` (``raycrafter.control.tools``) inherits these. They are kept apart from
 that module to keep it a manageable size.
 """
 

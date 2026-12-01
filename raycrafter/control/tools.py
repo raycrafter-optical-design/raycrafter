@@ -15,6 +15,18 @@ from __future__ import annotations
 import math
 from dataclasses import asdict
 
+from raycrafter.control.analysis_tools import AnalysisTools, json_number
+from raycrafter.control.collimation_tools import CollimationTools
+from raycrafter.control.detector_tools import DetectorTools, detector_properties
+from raycrafter.control.glass_tools import GlassTools
+from raycrafter.control.image_tools import ImageTools
+from raycrafter.control.mirror_tools import MirrorTools, mirror_properties
+from raycrafter.control.named_design_tools import NamedDesignTools
+from raycrafter.control.plane_tools import PlaneTools
+from raycrafter.control.polychromatic_tools import PolychromaticTools
+from raycrafter.control.stop_tools import StopTools, stop_properties
+from raycrafter.control.sweep_tools import SweepTools
+from raycrafter.control.wavefront_tools import WavefrontTools
 from raycrafter.core import analysis, scan_mirror
 from raycrafter.core.examples import EXAMPLES
 from raycrafter.core.gaps import SOURCE_GAP_INDEX
@@ -32,18 +44,6 @@ from raycrafter.core.state import (
 from raycrafter.core.zmx_import import ZmxImportError
 from raycrafter.lenscatalog.catalog import CatalogEntry
 from raycrafter.lenscatalog.selection import search_catalog
-from raycrafter.mcp_server.analysis_tools import AnalysisTools, json_number
-from raycrafter.mcp_server.collimation_tools import CollimationTools
-from raycrafter.mcp_server.detector_tools import DetectorTools, detector_properties
-from raycrafter.mcp_server.glass_tools import GlassTools
-from raycrafter.mcp_server.image_tools import ImageTools
-from raycrafter.mcp_server.mirror_tools import MirrorTools, mirror_properties
-from raycrafter.mcp_server.named_design_tools import NamedDesignTools
-from raycrafter.mcp_server.plane_tools import PlaneTools
-from raycrafter.mcp_server.polychromatic_tools import PolychromaticTools
-from raycrafter.mcp_server.stop_tools import StopTools, stop_properties
-from raycrafter.mcp_server.sweep_tools import SweepTools
-from raycrafter.mcp_server.wavefront_tools import WavefrontTools
 from raycrafter.palette import is_hex_colour
 from raycrafter.report import figures
 

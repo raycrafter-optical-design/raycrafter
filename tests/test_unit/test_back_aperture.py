@@ -12,13 +12,13 @@ import numpy as np
 import pytest
 
 from raycrafter import Bench
+from raycrafter.control.tools import DesignTools
 from raycrafter.core.back_aperture import back_aperture_index
 from raycrafter.core.field_sweep import compute_back_aperture
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.plot_geometry import back_aperture_text
 from raycrafter.core.project_file import load_project, project_to_dict, save_project
 from raycrafter.core.state import BeamField, state_from_dict, state_to_dict
-from raycrafter.mcp_server.tools import DesignTools
 
 BACK_APERTURE_Z_MM = 550.0
 

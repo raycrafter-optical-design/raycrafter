@@ -6,10 +6,10 @@ import math
 import pytest
 
 from raycrafter import Bench
+from raycrafter.control.tools import DesignTools
 from raycrafter.core import user_parts
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.prescription import LensSurface
-from raycrafter.mcp_server.tools import DesignTools
 
 
 @pytest.fixture

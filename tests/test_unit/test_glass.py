@@ -6,6 +6,7 @@ import numpy as np
 import pytest
 
 from raycrafter.api import Bench
+from raycrafter.control.tools import DesignTools
 from raycrafter.core.dispersion import broadened_pulse_fs, group_velocity_dispersion
 from raycrafter.core.glass_path import (
     GlassPiece,
@@ -23,7 +24,6 @@ from raycrafter.core.transmission import (
     compute_transmission,
 )
 from raycrafter.lenscatalog import edmund_optics, thorlabs
-from raycrafter.mcp_server.tools import DesignTools
 from raycrafter.report import build_report_html
 
 
