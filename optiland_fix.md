@@ -102,7 +102,10 @@ entry to "Retired".
   SF11 likewise: evaluation issue 17. We name the catalogue that holds the old glasses' data.
   Glasses Optiland loads from a ZMX file itself are not affected by this workaround; RayCrafter
   takes only their names from such a file.
-- **Upstream status:** not filed yet (searched 2026-12-01); issue and fix drafted for Rob.
+- **Upstream status:** not filed yet (searched 2026-12-01); issue and fix drafted for Rob. On
+  `main` the reader raises on a file that names SF5 without giving its index, as Thorlabs'
+  do, so the lens catalogue would fail to load: **do not upgrade to a release with that
+  fault.**
 - **Remove when:** a release loads the right data by name:
   `test_optiland_still_needs_the_old_glass_workaround` (`tests/test_unit/test_glass_names.py`)
   then fails.
