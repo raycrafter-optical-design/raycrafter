@@ -1,0 +1,432 @@
+"""Write a design's fold mirrors into the text of a Zemax file (#153).
+
+``zmx_export`` builds and writes the system WITHOUT its mirrors (a mirror changes no distance
+along the path, see ``fold_mirrors``) and corrects Optiland's text. This module then puts the
+folds into that text, as the last step, from each mirror's path z and the path z of the text's
+surfaces. It is the inverse of ``zmx_unfold``, whose docstring has the conventions: what the
+file says is what that module reads, and the tests check it against Optiland's own positions.
+
+A fold is written as Zemax writes it::
+
+    COORDBRK  tilt a about x or y (PARM 3 or 4), thickness 0
+    MIRROR    a flat standard surface with glass MIRROR and the mirror's outline, thickness 0
+    COORDBRK  the same tilt a, then the thickness to the next surface
+
+Where a mirror is, from its z:
+
+* Between two surfaces, it splits the thickness of the surface in front of it.
+* Behind the last surface, it splits the distance to the image. In front of a finite object
+  nothing can be written (an object is the first surface of a file): ``ValueError``.
+* In front of the first surface with the object at infinity, Zemax needs a surface before the
+  first break, so a flat dummy surface in air is added at the start of the axis
+  (``AXIS_START_Z``, where RayCrafter's beams start; with an infinite object its place changes
+  no ray, and the start is where a user looks for it) or at the mirror, if that is nearer the
+  object than the start.
+* With a finite object, the mirror splits the object distance.
+
+Elements never overlap, so a mirror is never inside a lens (refused if it were). Mirrors and
+surfaces at one z (a set aperture, another mirror) keep the order of the bench's elements.
+
+After an odd number of mirrors Zemax's z points against the light: every thickness and the
+curvature of standard and even-asphere surfaces are written reversed, the even-asphere
+``PARM 1`` to ``8`` too; the conic constant and a paraxial surface's focal length stay as they
+are. The tilt of a mirror is worked out for the axes the file's surfaces have there.
+
+Nothing else in the text depends on surface numbers (Optiland writes no pickups, no
+numbered operands and no lines after the last surface), except ``STOP``, which is inside its
+surface's block. Only the ``SURF`` lines are renumbered.
+
+Only the directions up, down, towards and away (``turn_deg`` 0, 90, 180 and 270) can be
+written: the break tilts about x or y only. Anything else is refused with ``ValueError`` before
+any file is written (``check_foldable``).
+
+The outline: a rectangle is ``SQAP``, an ellipse ``ELAP`` (its half-widths x and y in the
+mirror's own axes: for a tilt about x, x runs across the tilt and y along it) and a round one
+``CLAP 0 r 0``. ``DIAM`` and ``MEMA`` hold a semi-diameter that covers the face, as
+``zmx_export.fix_semi_diameters`` does for lenses. The label is the comment (``COMM``), in ASCII.
+
+This module has no Qt code and does not use Optiland.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import math
+import unicodedata
+from dataclasses import dataclass
+
+from raycrafter.core.state import (
+    AXIS_START_Z,
+    AnyElement,
+    MirrorShape,
+    OpticalState,
+    PlacedMirror,
+)
+
+DIRECTIONS_DEG = (0.0, 90.0, 180.0, 270.0)  # the turns that can be written
+ANGLE_TOLERANCE_DEG = 1e-9
+Z_TOLERANCE_MM = 1e-9
+MIRROR_GLASS_LINE = "  GLAS MIRROR 0 0 1.5 40 0 0 0 0 0 0"  # as Zemax writes it
+BREAK_COMMENT_LINES = ["  HIDE 0 0 0 0 0 0 0 0 0 0 0 0 0", "  MIRR 2 0"]
+SIGN_FLIPPED_TYPES = ("STANDARD", "EVENASPH", "PARAXIAL")
+
+
+def mirrors_of(state: OpticalState) -> list[PlacedMirror]:
+    """The fold mirrors of the bench, in order along the path."""
+    return [element for element in state.elements if isinstance(element, PlacedMirror)]
+
+
+def without_mirrors(state: OpticalState) -> OpticalState:
+    """The bench with its fold mirrors taken out: the system Optiland writes."""
+    elements: list[AnyElement] = [
+        element for element in state.elements if not isinstance(element, PlacedMirror)
+    ]
+    return dataclasses.replace(state, elements=elements)
+
+
+def check_foldable(state: OpticalState) -> None:
+    """Raise ValueError unless every mirror's direction can be written to a ZMX file."""
+    for number, mirror in enumerate(mirrors_of(state), start=1):
+        direction_deg(mirror, number)
+
+
+def direction_deg(mirror: PlacedMirror, number: int) -> float:
+    """The mirror's turn as one of 0, 90, 180 and 270; ValueError naming the mirror otherwise.
+
+    ``number`` counts the bench's mirrors from 1, for the message.
+    """
+    turn_deg = mirror.turn_deg % 360.0
+    for direction in (*DIRECTIONS_DEG, 360.0):
+        if abs(turn_deg - direction) <= ANGLE_TOLERANCE_DEG:
+            return direction % 360.0
+    label = f' "{mirror.label}"' if mirror.label else ""
+    raise ValueError(
+        f"Fold mirror {number}{label} turns the light {mirror.turn_deg:g} degrees round the "
+        "axis; only up, down, towards and away (a turn of 0, 90, 180 or 270 degrees) can be "
+        "written to a ZMX file."
+    )
+
+
+# ------------------------------------------------------------------------------ the text
+
+
+@dataclass
+class _Surface:
+    """A surface of the file as written (before folds): its lines and where it is."""
+
+    lines: list[str]
+    z_mm: float  # along the path; -inf for an object at infinity
+    thickness_mm: float  # to the next surface along the path; inf for the object at infinity
+    order: float  # the index of the bench element it belongs to, to settle ties in z
+
+    @property
+    def glass_follows(self) -> bool:
+        """True if there is glass behind the surface (a mirror cannot stand there)."""
+        for line in self.lines:
+            words = line.split()
+            if words[:1] == ["GLAS"] and len(words) > 1:
+                return words[1].upper() not in ("AIR", "MIRROR")
+        return False
+
+
+def insert_folds(lines: list[str], state: OpticalState) -> list[str]:
+    """The file's lines with the bench's fold mirrors written into them.
+
+    Parameters
+    ----------
+    lines : list of str
+        The file as ``zmx_export`` has corrected it, written from ``without_mirrors(state)``
+        (with or without the extra stop surface at the source plane).
+    state : OpticalState
+        The whole bench, with its mirrors.
+
+    Returns
+    -------
+    list of str
+        The same lines, if there are no mirrors.
+
+    Raises
+    ------
+    ValueError
+        For a direction that cannot be written, a mirror in front of a finite object or behind
+        the image, in glass, or after a surface of a type that cannot be turned back.
+    """
+    mirrors = [
+        (index, element)
+        for index, element in enumerate(state.elements)
+        if isinstance(element, PlacedMirror)
+    ]
+    if not mirrors:
+        return lines
+    check_foldable(state)
+    blocks = _blocks(lines)
+    header, surface_blocks = blocks[0], blocks[1:]
+    surfaces = _place_surfaces(surface_blocks, state)
+    placements = _assign_gaps(surfaces, mirrors)
+    if any(gap == 0 for gap in placements.values()) and math.isinf(surfaces[0].thickness_mm):
+        surfaces, placements = _with_dummy_surface(surfaces, mirrors)
+
+    mirror_numbers = {index: number for number, (index, _) in enumerate(mirrors, start=1)}
+    written: list[list[str]] = []
+    mirrors_passed = 0
+    for position, surface in enumerate(surfaces):
+        in_gap = [pair for pair in mirrors if placements[pair[0]] == position]
+        block = surface.lines
+        if mirrors_passed % 2 == 1:
+            block = _turned_back(block)
+        if not in_gap:
+            if mirrors_passed % 2 == 1 and surface.thickness_mm != 0.0:
+                block = _with_thickness(block, -surface.thickness_mm)
+            written.append(block)
+            continue
+        if surface.glass_follows:
+            raise ValueError(
+                f"A fold mirror is inside the glass behind surface {position}; mirrors "
+                "stand in air."
+            )
+        before_mm = _distance(in_gap[0][1].z - surface.z_mm, surface, in_gap[0][1])
+        block = _with_thickness(block, _flipped(before_mm, mirrors_passed))
+        written.append(block)
+        for number_in_gap, (index, mirror) in enumerate(in_gap):
+            axis, tilt_deg = _tilt(mirror, mirror_numbers[index], mirrors_passed)
+            if number_in_gap + 1 < len(in_gap):
+                next_z_mm = in_gap[number_in_gap + 1][1].z
+            else:
+                next_z_mm = surface.z_mm + surface.thickness_mm
+            after_mm = _distance(next_z_mm - mirror.z, surface, mirror)
+            mirrors_passed += 1
+            written += [
+                _coordinate_break(axis, tilt_deg, 0.0),
+                _mirror_block(mirror, axis),
+                _coordinate_break(axis, tilt_deg, _flipped(after_mm, mirrors_passed)),
+            ]
+    numbered = [[f"SURF {number}", *block[1:]] for number, block in enumerate(written)]
+    return header + [line for block in numbered for line in block]
+
+
+def _blocks(lines: list[str]) -> list[list[str]]:
+    """The lines split before every ``SURF``: the header first, then one block per surface."""
+    starts = [0] + [number for number, line in enumerate(lines) if line.startswith("SURF ")]
+    ends = starts[1:] + [len(lines)]
+    return [lines[start:end] for start, end in zip(starts, ends)]
+
+
+def _distance(distance_mm: float, surface: _Surface, mirror: PlacedMirror) -> float:
+    """A distance along the path, which a rounding error may have made a little negative."""
+    if distance_mm < -Z_TOLERANCE_MM:
+        raise ValueError(
+            f"The fold mirror at z = {mirror.z:g} mm is behind the surface at "
+            f"z = {surface.z_mm + surface.thickness_mm:g} mm that it should be in front of; "
+            "a ZMX file cannot hold it."
+        )
+    return max(distance_mm, 0.0)
+
+
+def _flipped(distance_mm: float, mirrors_passed: int) -> float:
+    """A distance as the file writes it: reversed after an odd number of mirrors."""
+    value = -distance_mm if mirrors_passed % 2 == 1 else distance_mm
+    return 0.0 if value == 0.0 else value
+
+
+def _thickness_of(block: list[str]) -> float:
+    for line in block:
+        words = line.split()
+        if words[:1] == ["DISZ"] and len(words) > 1:
+            return math.inf if words[1].upper().lstrip("+-").startswith("INF") else float(words[1])
+    return 0.0
+
+
+def _place_surfaces(blocks: list[list[str]], state: OpticalState) -> list[_Surface]:
+    """The file's surfaces with their z along the path and the element each belongs to.
+
+    The object comes first and the image last. In between, an optional surface in front of
+    the first element (the stop at the source plane, or the one Optiland adds for a bench with
+    no surfaces), then each element's surfaces.
+    """
+    plain = without_mirrors(state)
+    owners: list[float] = []
+    for index, element in enumerate(state.elements):
+        if not isinstance(element, PlacedMirror):
+            owners += [float(index)] * element.surface_count
+    middle = len(blocks) - 2
+    leading = middle - len(owners)
+    if leading not in (0, 1):
+        raise ValueError("The file's surfaces do not match the bench's; no fold was written.")
+    first_z_mm = state.source_z if leading and owners else plain.first_surface_z()
+    if leading and not owners:
+        first_z_mm = AXIS_START_Z
+    orders = [-2.0, *([-1.0] * leading), *owners, math.inf]
+    thicknesses = [_thickness_of(block) for block in blocks]
+    z_values = [first_z_mm - thicknesses[0]]  # -inf for an object at infinity
+    z_values.append(first_z_mm)
+    for thickness_mm in thicknesses[1:-1]:
+        z_values.append(z_values[-1] + thickness_mm)
+    return [
+        _Surface(block, z_mm, thickness_mm, order)
+        for block, z_mm, thickness_mm, order in zip(blocks, z_values, thicknesses, orders)
+    ]
+
+
+def _assign_gaps(surfaces: list[_Surface], mirrors: list[tuple[int, PlacedMirror]]) -> dict:
+    """For each mirror (by its element index), the surface it follows.
+
+    It is the last surface in front of the mirror, by z, and by the bench's order at one z.
+    """
+    placements: dict[int, int] = {}
+    for index, mirror in mirrors:
+        following = -1
+        for position, surface in enumerate(surfaces):
+            if abs(surface.z_mm - mirror.z) <= Z_TOLERANCE_MM:
+                in_front = surface.order < index
+            else:
+                in_front = surface.z_mm < mirror.z
+            if in_front:
+                following = position
+        if following < 0:
+            raise ValueError(
+                f"The fold mirror at z = {mirror.z:g} mm is in front of the object, which a "
+                "ZMX file cannot hold: the object is its first surface."
+            )
+        placements[index] = following
+    return placements
+
+
+def _with_dummy_surface(
+    surfaces: list[_Surface], mirrors: list[tuple[int, PlacedMirror]]
+) -> tuple[list[_Surface], dict]:
+    """Add a flat surface in air after an object at infinity, for mirrors in front of the
+    first surface (Zemax needs a surface in front of a coordinate break)."""
+    first = surfaces[1]
+    dummy_z_mm = min([AXIS_START_Z, first.z_mm, *(mirror.z for _, mirror in mirrors)])
+    gap_mm = first.z_mm - dummy_z_mm
+    lines = ["SURF 1", "  TYPE STANDARD", "  CURV 0.0", "  MIRR 2 0", f"  DISZ {_number(gap_mm)}"]
+    dummy = _Surface(lines, dummy_z_mm, gap_mm, -1.5)
+    surfaces = [surfaces[0], dummy, *surfaces[1:]]
+    return surfaces, _assign_gaps(surfaces, mirrors)
+
+
+def _with_thickness(block: list[str], thickness_mm: float) -> list[str]:
+    """The block with its ``DISZ`` as given (added after the last line if it has none)."""
+    text = "INFINITY" if math.isinf(thickness_mm) else _number(thickness_mm)
+    block = list(block)
+    for position, line in enumerate(block):
+        if line.split()[:1] == ["DISZ"]:
+            block[position] = f"  DISZ {text}"
+            return block
+    # Keep a trailing empty line (the end of the file) last.
+    insert_at = len(block) - 1 if block and block[-1] == "" else len(block)
+    block.insert(insert_at, f"  DISZ {text}")
+    return block
+
+
+def _number(value: float) -> str:
+    """A number as the file writes it: all its digits; 0 for any zero."""
+    return "0" if value == 0.0 else repr(float(value))
+
+
+def _turned_back(block: list[str]) -> list[str]:
+    """The surface as the file writes it after an odd number of mirrors: its curvature and
+    even-asphere coefficients (``PARM 1`` to ``8``) reversed. Thickness is done separately."""
+    kind = next(
+        (line.split()[1].upper() for line in block if line.split()[:1] == ["TYPE"]), "STANDARD"
+    )
+    if kind not in SIGN_FLIPPED_TYPES:
+        raise ValueError(
+            f"A surface of type {kind} is behind a fold mirror; a ZMX file of that cannot be "
+            "written."
+        )
+    turned = []
+    for line in block:
+        words = line.split()
+        if words[:1] == ["CURV"] and kind != "PARAXIAL" and len(words) > 1:
+            line = _with_negated_word(line, 1)
+        elif kind == "EVENASPH" and words[:1] == ["PARM"] and len(words) > 2:
+            if words[1] in ("1", "2", "3", "4", "5", "6", "7", "8"):
+                line = _with_negated_word(line, 2)
+        turned.append(line)
+    return turned
+
+
+def _with_negated_word(line: str, word_position: int) -> str:
+    """The line with its word number ``word_position`` (from 0) as a negated number."""
+    words = line.split()
+    value = float(words[word_position])
+    if value != 0.0:
+        words[word_position] = repr(-value)
+    return "  " + " ".join(words)
+
+
+# ----------------------------------------------------------------------------- the fold
+
+
+def _tilt(mirror: PlacedMirror, number: int, mirrors_passed: int) -> tuple[str, float]:
+    """The axis (``x`` or ``y``) and angle (degrees) of the breaks that fold the path at this
+    mirror: the inverse of ``zmx_unfold._incidence_and_turn``.
+
+    The mirror's normal in the path's axes is ``n = sin(i) t - cos(i) z``. The file's axes
+    differ from the path's by the sign of z after an odd number of mirrors, so the tilted z
+    axis ``(0, -sin a, cos a)`` (about x) or ``(sin a, 0, cos a)`` (about y) is
+    ``(n_x, n_y, -n_z)`` there, up to a sign.
+    """
+    turn = direction_deg(mirror, number)
+    incidence = mirror.incidence_deg
+    path_sign = -1.0 if mirrors_passed % 2 == 1 else 1.0  # file z = path z, or minus it
+    if turn in (90.0, 270.0):
+        direction = 1.0 if turn == 90.0 else -1.0  # the sign of n_y
+        return "x", path_sign * direction * incidence
+    direction = 1.0 if turn == 0.0 else -1.0  # the sign of n_x
+    return "y", -path_sign * direction * incidence
+
+
+def _coordinate_break(axis: str, tilt_deg: float, thickness_mm: float) -> list[str]:
+    """The lines of a coordinate break that tilts about x or y, as Zemax writes one."""
+    tilts = {"x": (tilt_deg, 0.0), "y": (0.0, tilt_deg)}[axis]
+    return [
+        "SURF 0",
+        "  TYPE COORDBRK",
+        "  CURV 0.0 0 0.0 0.0 0",
+        *BREAK_COMMENT_LINES,
+        "  PARM 1 0",
+        "  PARM 2 0",
+        f"  PARM 3 {_number(tilts[0])}",
+        f"  PARM 4 {_number(tilts[1])}",
+        "  PARM 5 0",
+        "  PARM 6 0",
+        f"  DISZ {_number(thickness_mm)}",
+        '  DIAM 0 0 0 0 1 ""',
+        '  MEMA 0 0 0 0 1 ""',
+    ]
+
+
+def _mirror_block(mirror: PlacedMirror, axis: str) -> list[str]:
+    """The lines of the mirror surface: flat, glass MIRROR, with its outline and label."""
+    across, along = mirror.half_width_mm, mirror.half_length_mm
+    x_half, y_half = (across, along) if axis == "x" else (along, across)
+    if mirror.shape == MirrorShape.RECTANGLE:
+        outline = f"  SQAP {_number(x_half)} {_number(y_half)} 0"
+        radius = math.hypot(across, along)
+    elif mirror.shape == MirrorShape.ELLIPSE:
+        outline = f"  ELAP {_number(x_half)} {_number(y_half)} 0"
+        radius = max(across, along)
+    else:
+        outline = f"  CLAP 0 {_number(across)} 0"
+        radius = across
+    comment = ascii_comment(mirror.label)
+    return [
+        "SURF 0",
+        *([f"  COMM {comment}"] if comment else []),
+        "  TYPE STANDARD",
+        '  CURV 0.0 0 0 0 0 ""',
+        *BREAK_COMMENT_LINES,
+        "  DISZ 0",
+        MIRROR_GLASS_LINE,
+        f'  DIAM {_number(radius)} 1 0 0 1 ""',
+        f'  MEMA {_number(radius)} 0 0 0 1 ""',
+        outline,
+    ]
+
+
+def ascii_comment(label: str) -> str:
+    """A label as a Zemax comment: ASCII only (accents dropped, others left out), on one line."""
+    plain = unicodedata.normalize("NFKD", label).encode("ascii", "ignore").decode("ascii")
+    return " ".join(plain.split())

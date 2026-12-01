@@ -19,7 +19,6 @@ from raycrafter.core.state import (
     state_from_dict,
     state_to_dict,
 )
-from raycrafter.core.zmx_export import save_zmx
 
 LENS_Z = 100.0
 MIRROR_Z = 200.0
@@ -278,12 +277,6 @@ def test_a_bad_mirror_in_a_project_file_is_refused():
     data["elements"][1]["is_stop"] = True
     with pytest.raises(ProjectFileError, match="fold mirror"):
         project_from_dict(data)
-
-
-def test_zmx_export_is_refused_for_now(tmp_path):
-    with pytest.raises(ValueError, match="fold mirrors"):
-        save_zmx(bench(big_mirror()), str(tmp_path / "folded.zmx"))
-    assert not (tmp_path / "folded.zmx").exists()
 
 
 def test_mirror_settings_make_another_like_it_without_its_name():

@@ -1,10 +1,10 @@
 # files: project files and Zemax ZMX import/export
 
 ## Scope
-`c.project_file` `c.zmx_import` `c.zmx_export`; the Bench file methods are
+`c.project_file` `c.zmx_import` `c.zmx_export` `c.zmx_fold_export`; the Bench file methods are
 `raycrafter.design_files` (scripting.md); File menu is `g.file_actions`.
 Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_export`
-`test_zemax_values`; gui `test_files`.
+`test_zmx_fold_export` `test_zemax_values`; gui `test_files`.
 
 ## Map
 - `c.project_file`: `.raycrafter` JSON (`raycrafter-project`, `FORMAT_VERSION`);
@@ -33,7 +33,18 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   (`fix_semi_diameters`, `set_glass_catalogues` from the vendors' files,
   `set_paraxial_opd_mode`; see `optiland_fix.md`). With beams that fill no stop and a source
   plane in front of the first surface, the file's stop is a new surface in air at the source
-  plane (`source_plane_stop_gap_mm`, `put_stop_at_source_plane`).
+  plane (`source_plane_stop_gap_mm`, `put_stop_at_source_plane`). The system written has no
+  mirrors (`without_mirrors`); their folds are inserted last (below). Writes to a scratch file
+  first, so a refusal leaves no file.
+- `c.zmx_fold_export`: `insert_folds` puts each fold mirror (COORDBRK, MIRROR, COORDBRK) into
+  the text from its path z and the path z of the text's surfaces (so it works with and without
+  the stop surface at the source plane; ties in z follow the bench's order). The inverse of
+  `c.zmx_unfold`: signs reversed after an odd number of mirrors, tilt from `turn_deg` for the
+  file's axes there; turn 0/90/180/270 only (`check_foldable`, `ValueError`). A flat dummy
+  surface at the start of the axis goes before a mirror in front of the first surface of an
+  infinite object. Only the SURF lines are renumbered: Optiland's text has no other numbered
+  reference (STOP is inside its block). Zemax's own folds pick the second break's tilt up from
+  the first (a PPAR line, by surface number); we write the same value twice instead.
 - `tests/data/zemax`: files Zemax saved; `test_zemax_values` compares RayCrafter's rays with
   the numbers in them.
 
@@ -44,6 +55,10 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   UTF-16 with a byte order mark before writing any other text).
 - New OS field -> save and load it here; bump `FORMAT_VERSION` if old readers would misread;
   old files must still load.
+- Fold export is checked three ways, never against its own reader alone: Optiland's surface
+  positions and real-ray hits in the written file against the straight system's
+  (`test_zmx_fold_export`), the importer's unfolder, and a golden file written before folds
+  existed (`tests/data/zmx_export`, designs with no mirror are byte for byte as then).
 - ZMX import is lossy and reports every simplification as a note; it refuses tilts,
   decentres, mirrors that are not simple folds (COORDBRK, flat MIRROR, COORDBRK with equal tilt
   about x or y only) and surfaces other than spheres, conics and even aspheres without an r^2
