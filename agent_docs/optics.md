@@ -28,6 +28,9 @@ Tests: unit `test_physics` (ACT508-200-A BFL etc.; must always pass) `test_fast_
   `launch_fields` is the entry point: when the flds fill the stop it aims them together
   (`_Aim`; `unaimable_fields`). `AimMemory` (OM's `aim_memory`, used by `trace_fast`) starts
   each redraw from the last solution.
+  A chief-ray first guess that a surface blocks (pupil aberration of a wide-angle retrofocus lens)
+  is replaced by a scan for one that reaches the stop (`_Aim._reaching_start`); else the field was
+  "unaimable" and launched as typed, i.e. vignetted.
   `TiltedBeam` is a beam tilted in x too, made by analyses only, never put in OS.
 - `c.aiming`: `aim`, the vectorised Newton/Broyden solver for real ray aiming (no optics).
 - `c.scan_mirror`: the overfilled mirror on SP (#79): `set_scan_mirror` (rules: the scan it

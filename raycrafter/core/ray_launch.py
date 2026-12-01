@@ -56,6 +56,8 @@ from raycrafter.core.stop import STOP_FILL_FRACTION, FilledStop, filled_stop
 # plane, or rays from an object point steeper than this slope (dy/dz; 5 is 79 degrees).
 MAX_AIMED_BEAM_RADIUS_MM = 1000.0
 MAX_AIMED_SLOPE = 5.0
+REACHING_SCAN_SPAN_MM = 200.0  # a beam's offset is searched this far either way ...
+REACHING_SCAN_POINTS = 801  # ... in this many steps, for a start that is not blocked
 BEAM_PROBE_STEP_MM = 1e-3  # finite difference steps of the aiming's two unknowns
 POINT_PROBE_STEP_SLOPE = 1e-5
 AIM_TOLERANCE = 1e-6  # of the stop's radius ...
@@ -443,6 +445,13 @@ class _Aim:
         place on the stop changes with its unknowns about it."""
         fields = np.arange(len(self.lights))
         start = self._first_guess()
+        safe = 0.0 * start
+        blocked = ~np.isfinite(self._positions(start, fields)).all(axis=1)
+        if blocked.any():
+            # Strong pupil aberration (a wide-angle retrofocus lens) can put the first guess
+            # where a surface blocks it, and the search has nothing to start from.
+            start[blocked] = self._reaching_start(np.flatnonzero(blocked), start[blocked])
+            safe = np.where(blocked[:, None], start, safe)
         centre = np.zeros((len(self.lights), 2))
         self.chief_slopes = aiming.jacobians(self._positions, start, fields, self.step)
         self.chiefs, reached, _slopes = aiming.aim(
@@ -452,7 +461,7 @@ class _Aim:
             self.chief_slopes,
             fields,
             self.tolerance_mm,
-            safe=0.0 * start,
+            safe=safe,
         )
         if self.beams:
             self.centres = self.chiefs.copy()
@@ -465,6 +474,20 @@ class _Aim:
         # The most the unknowns must change to cross the whole stop is radius / smallest.
         self.aimable = reached & finite & (smallest * limit > self.stop.radius_mm)
         self.aimable &= smallest > 0.0
+
+    def _reaching_start(self, fields: np.ndarray, guesses: np.ndarray) -> np.ndarray:
+        """For fields whose first guess is blocked, the unknowns (in the field's plane of
+        incidence) that reach the stop and come nearest to its centre; the guess if none do."""
+        span = REACHING_SCAN_SPAN_MM if self.beams else MAX_AIMED_SLOPE
+        scan = np.linspace(-span, span, REACHING_SCAN_POINTS)
+        found = guesses.copy()
+        for row, field in enumerate(fields):
+            probes = np.column_stack([np.zeros_like(scan), scan])
+            positions = self._positions(probes, np.full(scan.size, field))
+            distance = np.hypot(positions[:, 0], positions[:, 1])
+            if np.isfinite(distance).any():
+                found[row] = probes[np.nanargmin(distance)]
+        return found
 
     def launch(self, pupil_x: np.ndarray, pupil_y: np.ndarray) -> list[RealRays]:
         """Each field's rays, crossing the stop at (pupil_x, pupil_y) times its radius."""
