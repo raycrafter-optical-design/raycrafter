@@ -29,7 +29,8 @@ Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane
 - `c.stop`: which element is the aperture stop (`is_stop`, one at most) and whether the flds
   fill it (`OS.fields_fill_stop`): `set_stop`, `set_fields_fill_stop`, `filled_stop`; where in
   the element it is (`stop_surface_number`, `stop_z_mm`, `stop_radius_mm`: a design's own
-  stop, else the front).
+  stop, else the front). A design brings its stop (`take_up_own_stop`, called by
+  `c.placement` and `c.replacement` as lenses go on the bench).
 - `c.back_aperture`: which element the beams are looked at on (`is_back_aperture`, one at most):
   `set_back_aperture`, `back_aperture_index`, `clear_radius_mm`. Analysed by `c.field_sweep`.
 - `c.key_planes`: focal points of each lens or asm (`all_focal_planes`, `lens_unit`), foci of the
@@ -267,3 +268,9 @@ D: dashed line of fixed height tagged "no size set", not a diaphragm following t
 element menu's "Set pupil diameter…" gives it one. Rules and results unchanged. Rob's choice.
 W: a pupil that opens with the beam is confusing. Rejected: requiring a size when marking it (it
 would block light, and a size copied from the beam is arbitrary).
+
+### 261201 A design brings its own stop, filled (#146)
+D: a lens with its own stop put on a bench with no stop becomes the stop and the fields fill it
+(not with the scan mirror on). Added, inserted or swapped in; not on loading a file.
+W: Rob chose this over only tagging it, or nothing: a design's rays should go through its iris
+without being asked. Typed widths and object NA are then unused until filling is unticked.

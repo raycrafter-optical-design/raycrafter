@@ -8,8 +8,8 @@ study or start from, not parts that can be bought, listed for testing under the 
 Each surface has the clear aperture the file gives it, and the lens is listed by the widest.
 Many of these are the size of the real element; others the file worked out from the rays of
 the design's own fields, so wider beams or larger angles are clipped even where the real
-glass may be larger. A stop between or behind the elements blocks light; one in front of the
-first glass is not kept (#146).
+glass may be larger. Every design has its stop, wherever the file puts it; one whose file
+gives only a pupil inside the glass, not a part, is left out (#146).
 
 The designs come from www.lens-designs.com. Unless a file's notes say otherwise, they are
 under the MIT License (see ``LICENCE_NOTICE``); each design's notes stay in its ``zmx`` text.

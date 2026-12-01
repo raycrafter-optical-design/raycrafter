@@ -31,6 +31,7 @@ from dataclasses import fields, replace
 
 from raycrafter.core import assemblies, gaps, optic_builder, placement
 from raycrafter.core.state import BeamField, OpticalState, PlacedLens
+from raycrafter.core.stop import take_up_own_stop
 
 SAME_FOCAL_LENGTH_TOLERANCE = 0.10  # "same f" lists lenses within ±10% of the focal length
 OVERLAP_TOLERANCE_MM = 1e-9  # lenses may touch, allowing for rounding
@@ -230,6 +231,7 @@ def replace_lenses(
         lens.locked_to_next = True
     new_run[-1].locked_to_next = old_run[-1].locked_to_next
     elements[first_index : last_index + 1] = new_run
+    take_up_own_stop(state, new_run)
 
     for element in following:
         element.z += growth_mm

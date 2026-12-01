@@ -1,6 +1,7 @@
 """A clear aperture for each lens surface (issue #146)."""
 
 import json
+import re
 from dataclasses import replace
 
 import numpy as np
@@ -15,13 +16,21 @@ from raycrafter.core.plot_geometry import lens_outline
 from raycrafter.core.prescription import (
     LensSurface,
     flipped_prescription,
+    prescription_from_zmx_text,
     surface_sag,
 )
 from raycrafter.core.project_file import project_from_dict, project_to_dict
 from raycrafter.core.ray_launch import launch_fields
 from raycrafter.core.scene import element_meshes, lens_object
 from raycrafter.core.state import PlacedAperture, PlacedLens, state_from_dict, state_to_dict
-from raycrafter.core.stop import filled_stop, stop_radius_mm, stop_surface_number, stop_z_mm
+from raycrafter.core.stop import (
+    filled_stop,
+    stop_index,
+    stop_radius_mm,
+    stop_surface_number,
+    stop_z_mm,
+)
+from raycrafter.lenscatalog import other
 
 # The lens is ACT508-200-A: three surfaces, 25.4 mm semi-aperture, a 7.5 mm beam radius or more.
 OWN_SEMI_APERTURES_MM = [20.0, None, 3.0]
@@ -176,9 +185,7 @@ DESIGNS_WITH_STOPS = ["Note60-Fig1", "UK565851-1", "Note33-Fig1"]
 def design_model(part_number: str) -> OpticalModel:
     """A bench with one design on it, filling its stop."""
     bench_model = OpticalModel(add_default_lens=False)
-    bench_model.add_lens(part_number)
-    bench_model.set_stop(0)
-    bench_model.set_fields_fill_stop(True)
+    bench_model.add_lens(part_number)  # it brings its stop, which the fields then fill
     return bench_model
 
 
@@ -221,11 +228,17 @@ def test_a_design_s_stop_is_where_its_surface_is():
 
 
 def test_a_stop_a_negative_distance_in_front_of_the_glass_is_not_kept():
-    # The file lists it first, 4 mm behind the first surface: a pupil, not a part.
-    lens = design_model("Imaging_Optics_Figure_7_6").state.elements[0]
-    assert not any(surface.is_own_stop for surface in lens.surfaces)
-    assert lens.surfaces[0].material_after != "air"
-    assert stop_surface_number(lens) == 0
+    # An eyepiece's file with its front stop moved behind the first surface: a pupil, not a
+    # part.
+    zmx_text = other.load_lenses()["UK565851-1"].zmx_text
+    first_surface = zmx_text.index("SURF 1")
+    head, tail = zmx_text[:first_surface], zmx_text[first_surface:]
+    zmx_text = head + re.sub(r"DISZ\s+\S+", "DISZ -4.0", tail, count=1)
+
+    surfaces = prescription_from_zmx_text(zmx_text, surface_apertures=True)
+
+    assert not any(surface.is_own_stop for surface in surfaces)
+    assert surfaces[0].material_after != "air"
 
 
 def test_without_a_filled_stop_the_optic_s_pupil_stays_at_the_front():
@@ -241,3 +254,53 @@ def test_a_version_12_project_loads_with_no_stop_of_a_lens_s_own():
     for surface in data["elements"][0]["surfaces"]:
         del surface["is_own_stop"]
     assert project_from_dict(data) == state
+
+
+# ------------------------------------------------------------- a design brings its stop
+
+
+def test_a_design_put_on_a_bench_with_no_stop_becomes_it_and_is_filled():
+    bench_model = OpticalModel()  # a doublet, not the stop
+    bench_model.add_lens("Note60-Fig1")
+    assert stop_index(bench_model.state) == 1
+    assert bench_model.state.fields_fill_stop
+
+    bench_model.delete_element(1)
+    assert stop_index(bench_model.state) is None
+    assert not bench_model.state.fields_fill_stop
+
+
+def test_a_design_inserted_or_swapped_in_brings_its_stop_too():
+    inserted = OpticalModel(add_default_lens=False)
+    inserted.insert_element(inserted.make_lens("Note60-Fig1", 100.0))
+    assert stop_index(inserted.state) == 0 and inserted.state.fields_fill_stop
+
+    swapped = OpticalModel()
+    swapped.replace_lens(0, swapped.make_lens("Note60-Fig1", 100.0))
+    assert stop_index(swapped.state) == 0 and swapped.state.fields_fill_stop
+
+
+def test_a_design_leaves_a_stop_already_chosen_alone():
+    bench_model = OpticalModel()
+    bench_model.set_stop(0)
+
+    bench_model.add_lens("Note60-Fig1")
+
+    assert stop_index(bench_model.state) == 0
+    assert not bench_model.state.fields_fill_stop
+
+
+def test_a_catalogue_lens_brings_no_stop():
+    bench_model = OpticalModel()
+    bench_model.add_lens("LA1509-A")
+    assert stop_index(bench_model.state) is None
+
+
+def test_with_the_scan_mirror_on_a_design_is_the_stop_but_the_beams_are_not_aimed():
+    bench_model = OpticalModel(add_default_lens=False)
+    bench_model.state.scan_mirror.enabled = True
+
+    bench_model.add_lens("Note60-Fig1")
+
+    assert stop_index(bench_model.state) == 0
+    assert not bench_model.state.fields_fill_stop

@@ -105,7 +105,8 @@ def unsupported_reason(
         Half the clear diameter.
     surface_apertures : bool
         True for a complete design, each of whose surfaces has the semi-diameter the file
-        gives it; they must then also stay clear of one another within those.
+        gives it; they must then also stay clear of one another within those, and the file's
+        stop must be one that can be kept.
     """
     feature = unsupported_feature(zmx_text)
     if feature is not None:
@@ -134,6 +135,9 @@ def unsupported_reason(
 
     if _glass_looked_up_differently(zmx_text):
         return "a glass name means another glass to RayCrafter"
+
+    if surface_apertures and not any(surface.is_own_stop for surface in surfaces):
+        return "no stop that is a part of the lens"
 
     computed_mm = _paraxial_focal_length(surfaces, _primary_wavelength_nm(zmx_text))
     error = abs(computed_mm - focal_length_mm) / abs(focal_length_mm)

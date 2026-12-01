@@ -55,7 +55,7 @@ def test_the_package_holds_the_edmund_lenses_offered(edmund):
 def test_the_package_holds_the_other_designs_that_can_be_modelled():
     designs = other.load_lenses()
 
-    assert len(designs) == 82
+    assert len(designs) == 67
     assert {entry.category for entry in designs.values()} == DESIGN_CATEGORIES
     assert {entry.vendor for entry in designs.values()} == {"Other"}
 

@@ -179,3 +179,12 @@ def test_every_packaged_design_passes_the_check():
             unsupported_reason(design.zmx_text, design.focal_length, design.semi_aperture, True)
             is None
         )
+
+
+def test_a_design_with_no_stop_that_is_a_part_is_not_supported():
+    design = other.load_lenses()["Note60-Fig1"]
+    text = re.sub(r"(?m)^\s*STOP\s*\n", "", design.zmx_text)
+
+    reason = unsupported_reason(text, design.focal_length, design.semi_aperture, True)
+
+    assert reason == "no stop that is a part of the lens"

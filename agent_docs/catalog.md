@@ -52,7 +52,8 @@ gui `test_lens_browser`. A test checks the catalogue is in the wheel (dev.md).
 - `CatalogEntry.per_surface_apertures` (set by the vendor's `PER_SURFACE_APERTURES`; designs
   only): each surface gets the file's `DIAM` (read from its text, as OL keeps only the stop's),
   `semi_aperture` is the widest. The file's STOP is marked and kept wherever it is, except one
-  listed a negative distance in front of the glass (a pupil, not a part: 15 designs).
+  listed a negative distance in front of the glass (a pupil, not a part); designs left with no
+  stop are not offered. On a bench with no stop a design becomes it, filled (bench.md).
   Designs whose surfaces cross within those sizes are left out. Many `DIAM`s are real sizes,
   others only what the design's own fields need (the browser's tooltip says so, #146).
 - Coating variants share prescriptions (hence the heavy compression).
@@ -101,3 +102,9 @@ D: designs take each surface's `DIAM`, including those worked out from the desig
 designs whose surfaces cross or overlap within them are left out (34 -> 82 offered).
 W: Rob agreed. Shrinking diameters would invent sizes; ray-derived ones are as the file draws
 them. A survey: files' own rays reach a median 96% of the fixed ones.
+
+### 261201 Only designs with a real stop (#146)
+D: a design whose file gives only a pupil inside the glass (stop a negative distance in front
+of it) is not offered (82 -> 67; 14 of the 15 are microscope objectives).
+W: Rob chose this over keeping them with a warning: their stop would sit at the front surface.
+X: in 261201 "An aperture for each surface of a design", the number offered.

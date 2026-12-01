@@ -15,12 +15,16 @@ offset and width; an object point keeps its position, and the stop sets its dire
 cone. The chief ray passes through the centre of the stop. With the setting off, or no stop,
 rays are launched as the fields describe them.
 
+A complete design brings its stop with it: put on a bench with no stop, it becomes the stop
+and the fields fill it (``take_up_own_stop``).
+
 It has no Qt code.
 """
 
 from __future__ import annotations
 
 import copy
+from collections.abc import Sequence
 from dataclasses import dataclass, replace
 
 from raycrafter.core.state import AnyElement, OpticalState, PlacedAperture, PlacedLens
@@ -63,6 +67,26 @@ def stop_z_mm(element: AnyElement) -> float:
     return element.z + sum(
         surface.thickness_after for surface in element.surfaces_in_use()[:number]
     )
+
+
+def has_own_stop(element: AnyElement) -> bool:
+    """True for a lens with a stop of its own (a complete design's)."""
+    if not isinstance(element, PlacedLens):
+        return False
+    return any(surface.is_own_stop for surface in element.surfaces)
+
+
+def take_up_own_stop(state: OpticalState, added: Sequence[AnyElement]) -> None:
+    """If the bench has no stop and one of these elements, just put on it, is a lens with a
+    stop of its own, make the first such the stop and have the fields fill it, as in the real
+    lens. The fields are left as typed while the scan mirror is on, which sets the beams.
+    """
+    if stop_index(state) is not None:
+        return
+    design = next((element for element in added if has_own_stop(element)), None)
+    if design is not None:
+        design.is_stop = True
+        state.fields_fill_stop = not state.scan_mirror.enabled
 
 
 def stop_radius_mm(element: AnyElement) -> float:
