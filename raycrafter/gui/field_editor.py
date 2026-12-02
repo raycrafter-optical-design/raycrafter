@@ -203,8 +203,7 @@ MIRROR_CONTROLS = {
         SCAN_ANGLE_RANGE_DEG,
         0.1,
         1,
-        tip="The optical angle: of the outermost beams to the axis, to each side. The mirror "
-        "turns half of this (a galvo's mechanical angle is half the number here).",
+        tip="The mirror turns half of this (a galvo's mechanical angle is half the number here).",
     ),
 }
 # Its other values, with a box only: (attribute, label, what it is).
