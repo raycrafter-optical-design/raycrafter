@@ -33,6 +33,9 @@ integration `test_report.py`; gui `test_report_3d`.
   A mesh on a left-handed leg has its triangle order reversed (outward normals; the viewers
   draw both sides, so it only matters to code reading the normals). A mirror is a plate
   (`mirror_object`, `MIRROR_THICKNESS_MM` behind its face, away from the light), `palette.MIRROR`.
+  The scan mirror is a `MIRROR` plate too (`scan_mirror_objects`, in the poses of
+  `plot_geometry.scan_mirror_poses`: at rest and faint at the ends of the scan, as the side view),
+  in place of the source plane's disc.
   Viewers fit the camera to `Scene.bounds` (app) and the scene's bounding box (report), so the folded design is framed. The data
   format is unchanged (v1): "mirror" is only a new `kind`, which the viewers treat as any other.
 - `r.figures`: matplotlib figures (`draw_*`; `PLOT_KINDS` and `draw_named_plot`, used by

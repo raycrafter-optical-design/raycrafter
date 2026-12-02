@@ -629,15 +629,21 @@ def scan_mirror_text(state: OpticalState) -> str:
 
 def scan_mirror_outlines(state: OpticalState) -> list[tuple[np.ndarray, np.ndarray, bool]]:
     """What the side view draws of the scan mirror: the z and y (mm) of its cross-section at
-    rest, then turned for the two outermost beams, each with whether it is drawn faint.
-    Empty with no mirror."""
+    each of ``scan_mirror_poses``, with whether it is drawn faint."""
+    return [(*side_outline(state, angle), faint) for angle, faint in scan_mirror_poses(state)]
+
+
+def scan_mirror_poses(state: OpticalState) -> list[tuple[float, bool]]:
+    """The positions the scan mirror is drawn in, as the angle (deg) of the beam it then
+    sends out, each with whether it is drawn faint: at rest, then turned for the two outermost
+    beams, faint. Empty with no mirror."""
     if not state.scan_mirror.enabled:
         return []
-    outlines = [(*side_outline(state, 0.0), False)]
+    poses = [(0.0, False)]
     angles = scan_angles_deg(state)
     if angles.size > 1:
-        outlines += [(*side_outline(state, angle), True) for angle in (angles[0], angles[-1])]
-    return outlines
+        poses += [(float(angle), True) for angle in (angles[0], angles[-1])]
+    return poses
 
 
 def field_position_text(light: AnyField) -> str:
