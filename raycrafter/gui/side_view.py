@@ -137,7 +137,6 @@ class SideView(pg.PlotWidget):
     detector_selected = pyqtSignal(bool)  # the detector was selected, or no longer is
     detector_placed = pyqtSignal()  # a click put the detector on the bench
     detector_menu_requested = pyqtSignal(object)  # a right click on it, at a global QPoint
-    image_menu_requested = pyqtSignal(object)  # a right click on the image, likewise
     element_menu_requested = pyqtSignal(int, QPoint)
     gap_menu_requested = pyqtSignal(int, QPoint)
     placement_finished = pyqtSignal(bool)
@@ -978,11 +977,6 @@ class SideView(pg.PlotWidget):
         view_point = self.getPlotItem().vb.mapSceneToView(scene_position)
         if self.detector.is_at(view_point):
             self.detector_menu_requested.emit(global_position)
-            return
-        if self.image_surface.is_at(scene_position) or (
-            self.image_label.sceneBoundingRect().contains(scene_position)
-        ):
-            self.image_menu_requested.emit(global_position)
             return
         element_index = self.element_index_at(view_point)
         if element_index is not None:

@@ -2,7 +2,8 @@
 
 As in a graphics editor, the bar shows the settings of the active tool (``show_page``), e.g.
 the focal length and diameter of the next paraxial lens, or of the selected paraxial lens.
-Whatever the tool, the focus-lock button sits at the far right, after a separator.
+Whatever the tool, the radius of the image surface and the focus-lock button sit at the far
+right, after a separator.
 
 On macOS the bar is drawn in the window's title bar, as Affinity Photo does
 (``put_in_title_bar``); a press on an empty part of it moves the window, as the title bar
@@ -40,6 +41,7 @@ from PyQt6.QtWidgets import (
 from raycrafter.gui.aperture_slider import ApertureSlider
 from raycrafter.gui.current_first_combo import CurrentFirstComboBox
 from raycrafter.gui.detector_settings import DetectorSettings
+from raycrafter.gui.image_surface_view import ImageRadiusControl
 from raycrafter.gui.medium_settings import MediumSettings
 from raycrafter.gui.mirror_settings import MirrorSettings
 from raycrafter.gui.scaled_slider import ScaledSlider
@@ -162,7 +164,7 @@ class CollapsibleWidget(Protocol):
 
 
 class ContextBar(QToolBar):
-    """The tool's settings on the left, the focus-lock button on the right.
+    """The tool's settings on the left; the image radius and focus lock on the right.
 
     Parameters
     ----------
@@ -248,6 +250,9 @@ class ContextBar(QToolBar):
         self.document_title.installEventFilter(self.dragger)  # it is part of the title bar
         self.document_title_action = self.addWidget(self.document_title)
         self.addSeparator()
+
+        self.image_radius = ImageRadiusControl()  # connected by the main window
+        self.addWidget(self.image_radius)
 
         self.lock_focus_button = QToolButton()
         self.lock_focus_button.setObjectName("lockFocusButton")

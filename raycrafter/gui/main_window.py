@@ -132,7 +132,7 @@ from raycrafter.gui.focus_notice import FocusNotice
 from raycrafter.gui.gap_optimiser import GapOptimiser
 from raycrafter.gui.glass_readout import GlassReadout
 from raycrafter.gui.image_simulation_window import ImageSimulationWindow
-from raycrafter.gui.image_surface_view import add_image_surface_actions
+from raycrafter.gui.image_surface_view import set_radius as set_image_radius
 from raycrafter.gui.lens_browser import LensBrowser
 from raycrafter.gui.lens_replacement import LensReplacer
 from raycrafter.gui.lesson_actions import LessonActions
@@ -350,6 +350,9 @@ class MainWindow(QMainWindow):
         self.context_bar.add_before_title(self.design_bar)
         self.context_bar.aperture_drag_finished.connect(self.request_update)
         self.context_bar.paraxial_drag_finished.connect(self.request_update)
+        self.context_bar.image_radius.box.valueChanged.connect(
+            lambda radius_mm: set_image_radius(self, radius_mm)
+        )
         self.addToolBar(Qt.ToolBarArea.TopToolBarArea, self.context_bar)
         self.lock_focus_button = self.context_bar.lock_focus_button  # "Lock focus"
         self.context_bar.add_page(Tool.ADD_CATALOGUE_LENS, self.lens_browser.filter_controls)
@@ -478,7 +481,6 @@ class MainWindow(QMainWindow):
             )
 
         self.side_view.detector_menu_requested.connect(self.show_detector_menu)
-        self.side_view.image_menu_requested.connect(self.show_image_menu)
 
         # Only the visible tab of each group is computed, so switching tab must trigger a redraw.
         self.spot_tabs.currentChanged.connect(lambda _index: self.update_detector_tab())
@@ -549,22 +551,10 @@ class MainWindow(QMainWindow):
         """Pop up the actions for the detector at the pointer."""
         self.build_detector_menu().exec(global_position)
 
-    def show_image_menu(self, global_position: QPoint) -> None:
-        """Pop up the actions for the image surface at the pointer."""
-        self.build_image_menu().exec(global_position)
-
-    def build_image_menu(self) -> QMenu:
-        """The image's context menu."""
-        menu = QMenu(self)
-        add_image_surface_actions(menu, self)
-        return menu
-
     def build_detector_menu(self) -> QMenu:
         """The detector's context menu."""
         menu = QMenu(self)
         menu.addAction("Remove detector\tDel").triggered.connect(self.remove_detector)
-        menu.addSeparator()  # the detector lies on the image, so covers its menu
-        add_image_surface_actions(menu, self)
         return menu
 
     def move_element_to(self, element_index: int, front_z: float) -> None:
@@ -1005,6 +995,7 @@ class MainWindow(QMainWindow):
             self.side_view.fit_to_design()
         self.side_view.set_rays_settled(False)  # until the slow plots are updated
         self.side_view.update_view(fast_trace.paths, fast_trace.aperture_open_diameters_mm)
+        self.context_bar.image_radius.show_radius(state.image_radius_mm)
         self.update_teaching_overlays()  # on every change while shown, so they follow a drag
         self.field_editor.show_stop(
             fast_trace.stop_values[state.selected_field_index] if fast_trace.stop_values else None

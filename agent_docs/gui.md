@@ -22,7 +22,7 @@ report_3d, window, apertures, fold_mirrors, windows_media, detector, drop_downs,
   `ToolActions`, `FileActions`, `GapOptimiser`, `LensReplacer`, `ReportActions`, `AgentLink`.
 
 ## Map (one line each; details in module docstrings)
-- `main_window`: MW; menus (`build_element_menu` `build_gap_menu` `build_detector_menu` `build_image_menu`);
+- `main_window`: MW; menus (`build_element_menu` `build_gap_menu` `build_detector_menu`);
   update path (`recompute_and_redraw` `update_slow_plots`); undo (`record_undo_step`). HOT.
 - `side_view`: SV: draws elements, rays, SP, IP (`update_view`, `fit_to_design`); drags
   (`on_element_dragged`); ghost placement (`start_placement`, `move_ghost`); clicks and hover
@@ -62,9 +62,10 @@ report_3d, window, apertures, fold_mirrors, windows_media, detector, drop_downs,
   image) that stop at the plot edge (`PlaneLabel`).
 - `mirror_graphics`: the scan mirror's cross-section on SV (`MirrorGraphics`; geometry from
   `c.plot_geometry.scan_mirror_outlines`).
-- `image_surface_view`: a curved IMG (#191): `SideImageSurface` (the curve on the SV, hit test;
-  the draggable image line is thin then) and `add_image_surface_actions` (right click on the IMG
-  or the detector: radius dialog, make flat).
+- `image_surface_view`: a curved IMG (#191): `SideImageSurface` (the curve on the SV; the
+  draggable image line is thin then) and `ImageRadiusControl`, the context bar's "Image R" box,
+  shown with every tool (0 = "flat"; `ImageRadiusSpinBox.stepBy` steps the curvature, stopping
+  at flat).
 - `detector_graphics`: the detector on the SV (`SideDetector`: bar, hover, select,
   `start_placement`).
 - `detector_panel`: the Detector tab: light over the active area, fraction per fld.
