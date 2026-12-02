@@ -81,7 +81,7 @@ def test_flipping_an_assembly_twice_restores_it(model):
 
 def test_a_saved_user_part_is_inserted_with_the_same_spacings_and_orientations(model):
     model.make_assembly(0, 1, "pair")
-    model.save_assembly_as_part(0, "My pair")
+    model.save_user_part(0, "My pair")
     saved_gap = widths(model)[0]
     saved_flips = [lens.flipped for lens in model.state.elements[:2]]
 
@@ -100,12 +100,13 @@ def test_a_saved_user_part_is_inserted_with_the_same_spacings_and_orientations(m
 
 def test_user_parts_refuse_duplicate_names_and_skip_bad_files(model):
     model.make_assembly(0, 1)
-    model.save_assembly_as_part(0, "pair")
+    model.save_user_part(0, "pair")
     with pytest.raises(ValueError, match="already"):
-        model.save_assembly_as_part(0, "pair")
-    model.save_assembly_as_part(0, "pair", overwrite=True)
-    with pytest.raises(ValueError, match="Only an assembly"):
-        model.save_assembly_as_part(2, "single")
+        model.save_user_part(0, "pair")
+    model.save_user_part(0, "pair", overwrite=True)
+    model.insert_element(model.make_aperture(200.0, 10.0))
+    with pytest.raises(ValueError, match="Only a lens or an assembly"):
+        model.save_user_part(3, "iris")
 
     (model.parts_folder / f"broken{user_parts.PART_EXTENSION}").write_text("{", encoding="utf-8")
     parts, problems = user_parts.load_parts(model.parts_folder)
@@ -115,7 +116,7 @@ def test_user_parts_refuse_duplicate_names_and_skip_bad_files(model):
 
 def test_renaming_a_user_part_changes_its_name_and_file(model):
     model.make_assembly(0, 1)
-    old_path = model.save_assembly_as_part(0, "pair")
+    old_path = model.save_user_part(0, "pair")
     elements = model.user_part("pair").elements
 
     new_path = model.rename_user_part("pair", "  relay ")
@@ -133,7 +134,7 @@ def test_renaming_a_user_part_changes_its_name_and_file(model):
 def test_renaming_within_the_same_file_name_keeps_the_part(model, new_name):
     """A change of case, or of awkward characters, can leave the file name as it was."""
     model.make_assembly(0, 1)
-    model.save_assembly_as_part(0, "a?b" if new_name != "Pair" else "pair")
+    model.save_user_part(0, "a?b" if new_name != "Pair" else "pair")
     name = model.user_parts()[0].name
 
     model.rename_user_part(name, new_name)
@@ -147,7 +148,7 @@ def test_renaming_within_the_same_file_name_keeps_the_part(model, new_name):
 def test_renaming_a_user_part_never_overwrites_another(model):
     model.make_assembly(0, 1)
     for name in ("first", "x_y"):
-        model.save_assembly_as_part(0, name)
+        model.save_user_part(0, name)
     before = {path.name: path.read_text() for path in model.parts_folder.iterdir()}
 
     for new_name, reason in (("x_y", "already"), ("x/y", "exists"), ("  ", "needs a name")):
@@ -162,7 +163,7 @@ def test_renaming_a_user_part_never_overwrites_another(model):
 def test_deleting_a_user_part_removes_only_its_file(model):
     model.make_assembly(0, 1)
     for name in ("first", "second"):
-        model.save_assembly_as_part(0, name)
+        model.save_user_part(0, name)
 
     model.delete_user_part("first")
 

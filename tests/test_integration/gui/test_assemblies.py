@@ -5,6 +5,7 @@ from PyQt6.QtWidgets import QMessageBox
 from raycrafter.gui.lens_browser import ALL_COATINGS
 from raycrafter.gui.main_window import MainWindow
 from raycrafter.gui.tool_palette import Tool
+from raycrafter.gui.user_part_dialog import UserPartDialog
 
 from .helpers import FakeClick, element_menu_action, scene_point_on_axis
 
@@ -73,8 +74,8 @@ def test_user_parts_are_renamed_and_deleted_from_the_context_bar(
     window.model.parts_folder = tmp_path
     window.model.add_lens("LA1509-A")
     window.model.make_assembly(0, 1)
-    window.model.save_assembly_as_part(0, "first")
-    window.model.save_assembly_as_part(0, "second")
+    window.model.save_user_part(0, "first")
+    window.model.save_user_part(0, "second")
     window.show()
     window.tool_palette.tool_actions[Tool.ADD_USER_PART].trigger()
     bar = window.context_bar
@@ -157,4 +158,23 @@ def test_replacing_one_lens_of_a_plossl_pair_asks_first(application, monkeypatch
     choose_and_replace()
     assert [lens.part_number for lens in window.model.state.elements] == ["AC508-150-A"] * 2
     assert window.model.in_plossl_pair(0)
+    window.close()
+
+
+def test_a_single_lens_is_saved_as_a_user_part_from_its_menu(application, monkeypatch, tmp_path):
+    """Issue #90: the menu asks for the vendor and part number too."""
+    window = MainWindow()  # one ACT508-200-A
+    window.model.parts_folder = tmp_path
+    dialog = UserPartDialog(window, window.model.state.elements[0])
+    assert dialog.answers() == ("ACT508-200-A", "Thorlabs", "ACT508-200-A")
+
+    monkeypatch.setattr(UserPartDialog, "ask", lambda *_args: ("My lens", "Thorlabs", ""))
+    element_menu_action(window, 0, "Save as user part…").trigger()
+    (part,) = window.model.user_parts()
+    assert part.name == "My lens" and len(part.elements) == 1
+
+    window.tool_palette.tool_actions[Tool.ADD_USER_PART].trigger()
+    window.side_view.on_scene_clicked(FakeClick(scene_point_on_axis(window.side_view, 40.0)))
+    assert len(window.model.state.elements) == 2
+    assert all(element.assembly_id is None for element in window.model.state.elements)
     window.close()

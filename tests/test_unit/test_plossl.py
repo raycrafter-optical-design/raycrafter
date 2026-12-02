@@ -181,5 +181,5 @@ def test_a_lens_is_never_dropped_inside_a_pair():
     model.make_plossl(0)
     left, right = model.state.elements
     gap_centre = 0.5 * (left.back_z + right.z)
-    front_z = model.free_front_z(0.1, gap_centre)
+    front_z = model.free_front_z([model.make_paraxial_lens(50.0)], gap_centre)
     assert not left.z < front_z < right.back_z
