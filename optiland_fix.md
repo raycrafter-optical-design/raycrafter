@@ -45,16 +45,6 @@ entry to "Retired".
 - **Remove when:** a release contains #954 and #929/#1017. Check that Optiland's imported
   apertures match `SurfaceExtras` before deleting the parser.
 
-### Zemax reader ignores SCBD
-- **Tracked in:** [evaluation#23](https://github.com/raycrafter-optical-design/evaluation/issues/23).
-- **Where:** `raycrafter/core/zmx_unfold.py`, `refuse_surface_tilts` and `_Unfolder._keep`.
-- **Problem (0.6.3):** a surface tilted or decentred by `SCBD` is loaded straight, without a
-  warning. RayCrafter has one straight axis, so it refuses such a file.
-- **Upstream status:** open, issue [#1253](https://github.com/optiland/optiland/issues/1253).
-- **Remove when:** never as a refusal; once a release reads `SCBD`, the surfaces' tilts could
-  be asked of Optiland instead of the file text.
-
-
 ### Ideal-lens OPD error off axis
 - **Tracked in:** [evaluation#12](https://github.com/raycrafter-optical-design/evaluation/issues/12).
 - **Where:** `raycrafter/core/ideal_lens_path.py` (the whole module), used once, in
@@ -240,6 +230,20 @@ Gaps RayCrafter does not work around, but refuses.
   [#1131](https://github.com/optiland/optiland/pull/1131).
 - **Allow when:** a release contains #1131. RayCrafter's own uses of 1 / radius as the vertex
   curvature then need the term too.
+
+
+### Zemax reader ignores SCBD
+- **Temporary:** remove this patch once the upstream fix is released.
+- **Tracked in:** [evaluation#23](https://github.com/raycrafter-optical-design/evaluation/issues/23).
+- **Where:** `raycrafter/core/zmx_unfold.py`, `refuse_surface_tilts`, called by
+  `zmx_import.load_zmx` for a file that needs no unfolding (RayCrafter#163).
+- **Problem (0.6.3):** a surface tilted or decentred by `SCBD` is loaded straight, without a
+  warning. We find it in the file text and refuse the file.
+- **Upstream status:** open, issue [#1253](https://github.com/optiland/optiland/issues/1253).
+- **Remove when:** a release reads `SCBD`. Delete `refuse_surface_tilts` and its pattern, and
+  check with the tests of #163 in `test_zmx_unfold` that `zmx_import`'s own refusal of tilted
+  surfaces (from Optiland's geometry) then catches such files, tilted and decentred. Folded
+  files keep their check in `zmx_unfold`, which reads the text before Optiland does.
 
 
 ## Retired
