@@ -54,7 +54,8 @@ Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane
 - `c.assemblies`: make/split/flip asm; `flip_lens`.
 - `c.plossl`: `make_plossl` (from one lens), `face_as_plossl`, `replace_plossl_pair`.
 - `c.replacement`: replace a lens/run in place, anchored on rear PP.
-- `c.gap_optimisation`: `optimise_gap` (collimate / focus) on a copy; `apply_optimisation`;
+- `c.gap_optimisation`: `optimise_gap` (collimate / focus) on a copy; a heavily cut beam is
+  measured with a fitted pattern (`c.pupil_fit`, #193); `apply_optimisation`;
   `suggest_flip`. Slow path only.
 - `c.focusing`: where the IP belongs. `focus_z` (the IP only, as "Lock focus" uses): a real
   focus; else for a collimated output `collimated_image_z` (one beam angle: just behind the

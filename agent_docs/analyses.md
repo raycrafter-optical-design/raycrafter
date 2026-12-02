@@ -385,4 +385,5 @@ W: OL adds the air path in a medium (Strehl 0.086 into water). Upstream: evaluat
 D: below 19 of 127 rays through, probe the pupil and fit the pattern to what passes; the spot's
 weights add up to the share of light through. Under 3 rays: no focus and no collimation. Rob agreed.
 W: one ray looked collimated. Rejected: refusing; fixing autofocus alone; more rings everywhere.
-N: costs about 3 ms per cut field on each change (Mac). Gap optimisation does not use it yet.
+N: costs about 3 ms per cut field on each change (Mac). Gap optimisation: #193 (same fit per
+trial gap; gaps compared by share of light, within 10%).
