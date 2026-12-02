@@ -31,6 +31,11 @@ gap in the search is never chosen, so a solution cannot gain by clipping rays. T
 says when the best gap is at one end of the allowed range (there is then probably no true
 solution within it).
 
+Where something cuts the beam down so far that few of the trial rays get through, each trial
+is measured with the rays fitted to that part of the beam, as a spot is (``pupil_fit``, #193),
+and gaps are compared by the share of the light that gets through, to within
+FITTED_LIGHT_TOLERANCE.
+
 The search scans the allowed range coarsely, then refines around the best point, so it does
 not stop in a local minimum. The Optiland system is built once per search; each trial only
 changes the thicknesses the gap sets (see ``_GapTrials``).
@@ -41,6 +46,7 @@ from __future__ import annotations
 import copy
 import math
 from dataclasses import dataclass, replace
+from typing import NamedTuple
 
 import numpy as np
 from optiland.optic import Optic
@@ -54,8 +60,9 @@ from raycrafter.core import (
     optic_builder,
     placement,
 )
-from raycrafter.core.analysis import SPOT_RINGS, transmitted
+from raycrafter.core.analysis import MIN_SPOT_RAYS, SPOT_RINGS, transmitted
 from raycrafter.core.beam_profile import spot_weights, weighted_mean
+from raycrafter.core.pupil_fit import trace_fitted
 from raycrafter.core.ray_launch import launch_rays, pupil_points, trace_rays
 from raycrafter.core.state import AnyElement, OpticalState, PlacedLens
 
@@ -67,6 +74,8 @@ MERIT_UNITS = {COLLIMATE: "µrad", FOCUS: "µm"}  # what each goal's merit is me
 MAX_GAP_MM = 1000.0  # "collimate" looks for gaps up to this long
 COARSE_STEPS = 41  # trial gaps in the first scan across the allowed range
 GAP_TOLERANCE_MM = 1e-3  # the refined gap is found to about this precision
+# The share of light through a heavily cut beam is found by probing, which is only this exact.
+FITTED_LIGHT_TOLERANCE = 0.1
 AT_BOUND_TOLERANCE_MM = 0.01  # a best gap this close to a limit counts as at that limit
 MEASUREMENT_IMAGE_GAP_MM = 10.0  # "collimate" traces to a plane this far behind the lens
 
@@ -321,6 +330,16 @@ def _bench_up_to(state: OpticalState, last_element_index: int) -> OpticalState:
     return shortened
 
 
+class _Trial(NamedTuple):
+    """One trial gap, measured."""
+
+    merit: float  # NaN where there is too little light to measure
+    rays_through: int  # of the pattern over the whole beam
+    # The light through, in rays of that pattern: their number, or where the beam is heavily
+    # cut, the share found by probing, times the rays in the pattern. 0 with a NaN merit.
+    light: float
+
+
 class _GapTrials:
     """Traces the selected field with the gap set to trial values, for one search.
 
@@ -350,8 +369,8 @@ class _GapTrials:
         """How many rays each trial traces."""
         return int(self.pupil_x.size)
 
-    def evaluate(self, gap_mm: float) -> tuple[float, int]:
-        """The merit and the number of rays through, with the gap set to ``gap_mm``."""
+    def evaluate(self, gap_mm: float) -> _Trial:
+        """The merit and the light through, with the gap set to ``gap_mm``."""
         trial = copy.deepcopy(self.state)
         apply_gap(trial, self.element_index, self.goal, gap_mm)
         _set_air_thicknesses(self.optic, trial)
@@ -359,14 +378,20 @@ class _GapTrials:
         # further from (or nearer to) the first surface instead, by ``launch_rays``.
 
         beam = trial.selected_field
-        rays = trace_rays(
-            self.optic, launch_rays(trial, beam, self.optic, self.pupil_x, self.pupil_y)
-        )
+        pupil_x, pupil_y = self.pupil_x, self.pupil_y
+        rays = trace_rays(self.optic, launch_rays(trial, beam, self.optic, pupil_x, pupil_y))
         through = transmitted(rays)
         count = int(through.sum())
-        if count == 0:
-            return math.nan, 0
-        weights = spot_weights(trial, beam, self.pupil_x, self.pupil_y)[through]
+        light = float(count)
+        if count < min(MIN_SPOT_RAYS, self.rays_launched):  # a heavily cut beam
+            fit = trace_fitted(trial, self.optic, beam, pupil_x, pupil_y)
+            if fit is not None and transmitted(fit.rays).sum() > count:
+                rays, pupil_x, pupil_y = fit.rays, fit.pupil_x, fit.pupil_y
+                through = transmitted(rays)
+                light = fit.light_share * self.rays_launched
+        if through.sum() < collimation.MIN_FOCUS_RAYS:  # one ray alone looks perfect
+            return _Trial(math.nan, count, 0.0)
+        weights = spot_weights(trial, beam, pupil_x, pupil_y)[through]
         if self.goal == COLLIMATE:
             # RMS angle to the mean direction, from the direction cosines (the sines of
             # the angles, which are small).
@@ -374,11 +399,19 @@ class _GapTrials:
             direction_y = np.asarray(rays.M, dtype=float)[through]
             spread = (direction_x - weighted_mean(direction_x, weights)) ** 2
             spread += (direction_y - weighted_mean(direction_y, weights)) ** 2
-            return float(np.sqrt(weighted_mean(spread, weights))) * 1e6, count
+            return _Trial(float(np.sqrt(weighted_mean(spread, weights))) * 1e6, count, light)
         x = np.asarray(rays.x, dtype=float)[through]
         y = np.asarray(rays.y, dtype=float)[through]
         spread = (x - weighted_mean(x, weights)) ** 2 + (y - weighted_mean(y, weights)) ** 2
-        return float(np.sqrt(weighted_mean(spread, weights))) * 1e3, count
+        return _Trial(float(np.sqrt(weighted_mean(spread, weights))) * 1e3, count, light)
+
+
+def _least_light_allowed(most_light: float) -> float:
+    """The least light (see ``_Trial``) a gap may let through to be chosen, given the most
+    any gap does: all of it, but for the error of probing where the beam is heavily cut."""
+    if most_light < MIN_SPOT_RAYS:
+        return most_light * (1.0 - FITTED_LIGHT_TOLERANCE)
+    return most_light
 
 
 def _set_air_thicknesses(optic: Optic, state: OpticalState) -> None:
@@ -438,7 +471,7 @@ def optimise_gap(
     gap_before_mm = current_gap_mm(state, element_index)
     shortest_mm, longest_mm = gap_limits_mm(state, element_index, goal)
     trials = _GapTrials(state, element_index, goal, measure_after_element_index)
-    merit_before, through_before = trials.evaluate(gap_before_mm)
+    before = trials.evaluate(gap_before_mm)
 
     # A coarse scan (which includes the current gap) finds the right valley, and the most
     # rays that get through anywhere in the range.
@@ -446,20 +479,23 @@ def optimise_gap(
     if shortest_mm <= gap_before_mm <= longest_mm:
         trial_gaps = np.sort(np.append(trial_gaps, gap_before_mm))
     results = [trials.evaluate(float(gap)) for gap in trial_gaps]
-    counts = np.array([count for _merit, count in results])
-    most_through = int(counts.max())
-    if most_through == 0:
+    most_light = max(trial.light for trial in results)
+    if most_light == 0.0:
+        if any(trial.rays_through for trial in results):
+            raise ValueError("Too little light gets through at any gap in the allowed range")
         raise ValueError("No light gets through at any gap in the allowed range")
+    least_light = _least_light_allowed(most_light)
 
-    # Gaps that lose rays are never chosen: their merit counts as infinite.
-    merits = np.array(
-        [merit if count == most_through else math.inf for merit, count in results], dtype=float
-    )
+    def penalised(trial: _Trial) -> float:
+        """The merit, infinite for a gap that loses light: such a gap is never chosen."""
+        return trial.merit if trial.light >= least_light > 0.0 else math.inf
+
+    merits = np.array([penalised(trial) for trial in results], dtype=float)
     best = int(np.argmin(merits))
+    rays_through_best = results[best].rays_through
 
     def penalised_merit(gap_mm: float) -> float:
-        merit, count = trials.evaluate(gap_mm)
-        return merit if count == most_through else math.inf
+        return penalised(trials.evaluate(gap_mm))
 
     low = float(trial_gaps[max(best - 1, 0)])
     high = float(trial_gaps[min(best + 1, len(trial_gaps) - 1)])
@@ -473,6 +509,7 @@ def optimise_gap(
         )
         if np.isfinite(refined.fun) and refined.fun < best_merit:
             best_gap_mm, best_merit = float(refined.x), float(refined.fun)
+            rays_through_best = trials.evaluate(best_gap_mm).rays_through
 
     at_bound = min(best_gap_mm - shortest_mm, longest_mm - best_gap_mm) < AT_BOUND_TOLERANCE_MM
     result = GapOptimisation(
@@ -481,15 +518,15 @@ def optimise_gap(
         measured_after_element_index=measure_after_element_index,
         gap_before_mm=gap_before_mm,
         gap_after_mm=best_gap_mm,
-        merit_before=merit_before,
+        merit_before=before.merit,
         merit_after=best_merit,
         merit_unit=MERIT_UNITS[goal],
         shortest_gap_mm=shortest_mm,
         longest_gap_mm=longest_mm,
         at_bound=bool(at_bound),
         rays_launched=trials.rays_launched,
-        rays_through_before=through_before,
-        rays_through_after=most_through,
+        rays_through_before=before.rays_through,
+        rays_through_after=rays_through_best,
     )
     if consider_flips:
         result = suggest_flip(state, result)

@@ -80,3 +80,29 @@ def test_through_focus_and_focus_rays_see_the_focus():
 
     assert bench.through_focus().unavailable_reason == ""
     assert bench.focal_shift().unavailable_reason == ""
+
+
+def _relay(aperture_mm: float) -> Bench:
+    """Two ideal 100 mm lenses, 190 mm apart, behind an aperture in a 10 mm beam."""
+    bench = Bench(empty=True)
+    bench.add_paraxial_lens(100.0, 100.0)
+    bench.add_paraxial_lens(100.0, 290.0)
+    bench.set_field(0, diameter_mm=10.0)
+    bench.add_aperture(95.0, diameter_mm=aperture_mm)
+    return bench
+
+
+@pytest.mark.parametrize("aperture_mm", [10.0, 3.0, 1.0, 0.5])
+def test_collimate_finds_the_confocal_gap_of_a_stopped_down_relay(aperture_mm):
+    result = _relay(aperture_mm).optimise_gap(1, "collimate")
+
+    assert result.gap_after_mm == pytest.approx(200.0, abs=0.01)
+
+
+def test_focus_gap_of_a_stopped_down_beam():
+    bench = _stopped_down(1.0)
+    bench.set_image_z(170.0)  # the lens, 50 mm focal length, belongs at 120
+
+    result = bench.optimise_gap(0, "focus")
+
+    assert result.gap_after_mm == pytest.approx(25.0, abs=0.01)  # from the aperture at 95
