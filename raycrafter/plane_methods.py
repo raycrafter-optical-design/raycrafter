@@ -1,4 +1,5 @@
-"""The ``Bench`` methods for key planes (focal points and foci) and putting elements on them.
+"""The ``Bench`` methods for planes: key planes (focal points and foci), putting elements on
+them, and the shape of the image surface.
 
 ``Bench`` (``raycrafter.api``) inherits these, so a script calls them on a bench. They are
 kept apart from ``raycrafter.api`` to keep that file a manageable size.
@@ -67,6 +68,23 @@ class PlaneMethods:
             )
             for plane in self._call("get_key_planes")["planes"]
         ]
+
+    def set_image_radius(self, radius_mm: float | None) -> None:
+        """Curve the image surface to a sphere of this radius (mm), or make it flat (``None``
+        or 0). Positive puts the centre beyond the image, negative towards the lenses.
+
+        Example
+        -------
+        >>> bench = Bench()
+        >>> bench.set_image_radius(-120.0)
+        >>> bench.image_radius_mm
+        -120.0
+        >>> bench.set_image_radius(None)
+        >>> bench.image_radius_mm
+        inf
+        """
+        radius = 0.0 if radius_mm is None or radius_mm == float("inf") else float(radius_mm)
+        self._call("set_image_radius", radius_mm=radius)
 
     def move_element_to(self, element: int | str, front_z_mm: float) -> ElementInfo:
         """Put an element's front exactly at ``front_z_mm`` and return its snapshot.

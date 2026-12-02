@@ -72,6 +72,7 @@ from raycrafter.core import (
     fold_mirrors,
     gap_optimisation,
     gaps,
+    image_surface,
     key_planes,
     media,
     moving,
@@ -377,6 +378,10 @@ class OpticalModel:
     def set_source_z(self, source_z: float) -> None:
         """Move the source plane to ``source_z`` mm (see ``placement.set_source_z``)."""
         placement.set_source_z(self.state, source_z)
+
+    def set_image_radius(self, radius_mm: float | None) -> None:
+        """Curve the image surface, or make it flat (see ``image_surface.set_image_radius``)."""
+        image_surface.set_image_radius(self.state, radius_mm)
 
     def highest_source_z(self) -> float:
         """The largest z the source plane can move to (see ``placement.highest_source_z``)."""

@@ -132,6 +132,7 @@ from raycrafter.gui.focus_notice import FocusNotice
 from raycrafter.gui.gap_optimiser import GapOptimiser
 from raycrafter.gui.glass_readout import GlassReadout
 from raycrafter.gui.image_simulation_window import ImageSimulationWindow
+from raycrafter.gui.image_surface_view import add_image_surface_actions
 from raycrafter.gui.lens_browser import LensBrowser
 from raycrafter.gui.lens_replacement import LensReplacer
 from raycrafter.gui.lesson_actions import LessonActions
@@ -477,6 +478,7 @@ class MainWindow(QMainWindow):
             )
 
         self.side_view.detector_menu_requested.connect(self.show_detector_menu)
+        self.side_view.image_menu_requested.connect(self.show_image_menu)
 
         # Only the visible tab of each group is computed, so switching tab must trigger a redraw.
         self.spot_tabs.currentChanged.connect(lambda _index: self.update_detector_tab())
@@ -547,10 +549,22 @@ class MainWindow(QMainWindow):
         """Pop up the actions for the detector at the pointer."""
         self.build_detector_menu().exec(global_position)
 
+    def show_image_menu(self, global_position: QPoint) -> None:
+        """Pop up the actions for the image surface at the pointer."""
+        self.build_image_menu().exec(global_position)
+
+    def build_image_menu(self) -> QMenu:
+        """The image's context menu."""
+        menu = QMenu(self)
+        add_image_surface_actions(menu, self)
+        return menu
+
     def build_detector_menu(self) -> QMenu:
         """The detector's context menu."""
         menu = QMenu(self)
         menu.addAction("Remove detector\tDel").triggered.connect(self.remove_detector)
+        menu.addSeparator()  # the detector lies on the image, so covers its menu
+        add_image_surface_actions(menu, self)
         return menu
 
     def move_element_to(self, element_index: int, front_z: float) -> None:

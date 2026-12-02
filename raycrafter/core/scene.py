@@ -46,6 +46,7 @@ read.
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, replace
 
 import numpy as np
@@ -56,6 +57,7 @@ from raycrafter.core.analysis import RayPaths, trace_fast, trace_ray_bundles
 from raycrafter.core.back_aperture import has_no_size
 from raycrafter.core.field_colours import field_colours
 from raycrafter.core.fold_mirrors import face_axes, rim_points
+from raycrafter.core.image_surface import image_sag_mm
 from raycrafter.core.plot_geometry import (
     NO_SIZE_PLANE_HALF_HEIGHT_MM,
     aperture_blade_mm,
@@ -175,6 +177,9 @@ class Scene:
 
 
 # ------------------------------------------------------------------------- shapes
+
+
+CAP_STEPS = 12  # rings of the mesh of a curved image
 
 
 def circle(radius_mm: float, z_mm: float) -> np.ndarray:
@@ -506,15 +511,21 @@ def detector_object(detector: Detector, z_mm: float) -> SceneObject:
     )
 
 
-def _plane_object(name: str, colour: str, z_mm: float, radius_mm: float) -> SceneObject:
-    """The source or image plane, as a faint disc with a rim."""
+def _plane_object(
+    name: str, colour: str, z_mm: float, radius_mm: float, curvature_radius_mm: float = math.inf
+) -> SceneObject:
+    """The source or image plane, as a faint disc with a rim; a curved image as the cap of
+    its sphere (``image_surface``), out to ``radius_mm`` or as far as the sphere goes."""
+    radius_mm = min(radius_mm, abs(curvature_radius_mm))
+    radii = np.linspace(0.0, radius_mm, 2 if math.isinf(curvature_radius_mm) else CAP_STEPS)
+    z = z_mm + image_sag_mm(curvature_radius_mm, radii, 0.0 * radii)
     return SceneObject(
         name=name,
         kind=PLANE,
         colour=colour,
         opacity=PLANE_OPACITY,
-        meshes=(disc(radius_mm, z_mm),),
-        lines=(circle(radius_mm, z_mm),),
+        meshes=(_revolve(radii, z),),
+        lines=(circle(radius_mm, float(z[-1])),),
     )
 
 
@@ -577,7 +588,9 @@ def build_scene(state: OpticalState) -> Scene:
     # The image plane widens to hold the rays, unless they spread far beyond the lenses (as
     # from a diverging system), when a huge disc would hide everything else.
     image_radius_mm = max(plane_radius_mm, min(1.1 * image_reach_mm, 3.0 * plane_radius_mm))
-    image = _plane_object("image", palette.IMAGE, state.image_z, image_radius_mm)
+    image = _plane_object(
+        "image", palette.IMAGE, state.image_z, image_radius_mm, state.image_radius_mm
+    )
     objects.append(in_space(image, legs_list, last_leg))
     if state.detector is not None:
         objects.append(
