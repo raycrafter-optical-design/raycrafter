@@ -127,6 +127,18 @@ class AimMemory:
         return solution if same else None
 
 
+def transmitted(rays) -> np.ndarray:
+    """Boolean mask of the traced rays that reach the image plane.
+
+    Optiland marks a ray blocked by an aperture by setting its intensity to zero; it keeps
+    tracing it, and its coordinates may become NaN where it misses a surface. A ray counts
+    as transmitted if its intensity is positive and its position and direction are finite.
+    """
+    coordinates = [np.asarray(getattr(rays, name), dtype=float) for name in "xyLMN"]
+    finite = np.logical_and.reduce([np.isfinite(values) for values in coordinates])
+    return (np.asarray(rays.i, dtype=float) > 0) & finite
+
+
 def pupil_points(distribution: str, ray_count: int) -> tuple[np.ndarray, np.ndarray]:
     """Normalised pupil coordinates (each from -1 to 1) of a pattern of rays across a beam.
 

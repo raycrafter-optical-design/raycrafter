@@ -82,7 +82,7 @@ def test_a_set_aperture_blocks_exactly_the_rays_outside_it(diameter_mm):
     add_iris(bench, 60.0, diameter_mm)
     pupil_x, pupil_y = pupil_points("hexapolar", 6)
     inside = np.hypot(pupil_x, pupil_y) * 5.0 <= diameter_mm / 2.0 + 1e-9
-    assert bench.trace_fast().spot.position_y.size == inside.sum()
+    assert bench.trace_fast().spot.pattern_rays_through == inside.sum()
 
 
 def test_a_set_aperture_behind_a_lens_blocks_by_the_height_there(model):

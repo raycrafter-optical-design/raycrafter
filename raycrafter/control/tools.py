@@ -383,7 +383,7 @@ class DesignTools(
                     "field_index": index,
                     "rms_radius_um": json_number(spot.rms_radius * 1000.0),
                     "airy_radius_um": None if airy is None else json_number(airy * 1000.0),
-                    "rays_transmitted": len(spot.x),
+                    "rays_transmitted": spot.pattern_rays_through,
                     "chief_ray_image_mm": [json_number(image_x), json_number(image_y)],
                 }
             )

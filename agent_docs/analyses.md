@@ -3,8 +3,9 @@
 ## Scope
 `c.analysis` `c.mtf` `c.distortion` `c.field_sweep` `c.collimation` `c.focal_rays` `c.overlays`
 `c.glass_path` `c.transmission` `c.dispersion` `c.vignetting` `c.wavefront` `c.ideal_lens_path`
-`c.polychromatic` `c.beam_crossing` `c.image_simulation` `c.focus_curves` `c.availability`.
-Tests: unit `test_physics` `test_fast_trace` `test_distortion` `test_field_sweep`
+`c.polychromatic` `c.beam_crossing` `c.image_simulation` `c.focus_curves` `c.availability`
+`c.pupil_fit`.
+Tests: unit `test_pupil_fit` `test_physics` `test_fast_trace` `test_distortion` `test_field_sweep`
 `test_back_aperture` `test_collimation` `test_focal_rays` `test_overlays` `test_glass` `test_vignetting` `test_wavefront`
 `test_ideal_lens_path` `test_media_analyses` `test_polychromatic` `test_beam_crossing` `test_image_simulation`
 `test_availability` `test_mtf` `test_fold_mirror_analyses`; gui `test_report_3d` (distortion tab), `test_availability`. A new analysis needs a check against a known value (CLAUDE.md).
@@ -18,6 +19,11 @@ Tests: unit `test_physics` `test_fast_trace` `test_distortion` `test_field_sweep
   `compute_ray_fan`, `compute_f_number`, `rms_through_focus`,
   `airy_radius`, `transmitted`, `stop_clipped_by` (what cuts
   the on-axis light before the stop), `open_aperture_diameter_mm`.
+- `c.pupil_fit`: `trace_fitted` -> `FittedTrace`: a pattern squeezed into the part of the pupil
+  that gets through, found by two probe grids (#129). `analysis.refit_sparse_spots` uses it for
+  spots with fewer than `MIN_SPOT_RAYS` rays through (fast trace, `trace_spot`,
+  `c.polychromatic`, `c.field_sweep`, `c.focal_rays`), and `c.collimation` likewise.
+  `SpotResult.pattern_rays_through` counts the whole-beam pattern: use it to ask what is cut off.
 - `c.mtf`: `compute_mtf` -> `MtfResult` (OL `FFTMTF`); none for a collimated output.
 - `c.focus_curves`: `compute_through_focus` -> `ThroughFocusResult` (window spans the IP and
   the focus), `compute_field_curvature` -> `FieldCurvatureResult`. Empty, with
@@ -374,3 +380,9 @@ W: Daimon's formula has no k; Hale's index has wrong dispersion. 30 cm passes 55
 D: `c.ideal_lens_path` adds n2 W(n1 a/n2, (n1 V - 1/f)/n2) - n1 W(a, V); `mtf_reason` greys
 out OL's MTF while an ideal lens has a medium beside it (#192). Rob agreed.
 W: OL adds the air path in a medium (Strehl 0.086 into water). Upstream: evaluation#51.
+
+### 261202 A heavily cut beam's spot is traced again where its light gets through (#129)
+D: below 19 of 127 rays through, probe the pupil and fit the pattern to what passes; the spot's
+weights add up to the share of light through. Under 3 rays: no focus and no collimation. Rob agreed.
+W: one ray looked collimated. Rejected: refusing; fixing autofocus alone; more rings everywhere.
+N: costs about 3 ms per cut field on each change (Mac). Gap optimisation does not use it yet.

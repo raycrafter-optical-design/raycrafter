@@ -40,6 +40,8 @@ def focus_reason(state: OpticalState, spot: analysis.SpotResult) -> str:
         return "No lens on the bench"
     if not spot.has_light:
         return "No light reaches the image plane"
+    if spot.position_x.size < focusing.MIN_FOCUS_RAYS:
+        return focusing.TOO_LITTLE_LIGHT
     if focusing.real_focus_z(state, spot) is not None:
         return ""
     if focusing.is_collimated(spot):

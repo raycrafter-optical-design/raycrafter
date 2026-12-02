@@ -22,7 +22,13 @@ from dataclasses import asdict, dataclass, replace
 
 import numpy as np
 
-from raycrafter.core.analysis import SPOT_RINGS, SpotResult, spot_from_rays, transmitted
+from raycrafter.core.analysis import (
+    SPOT_RINGS,
+    SpotResult,
+    refit_sparse_spots,
+    spot_from_rays,
+    transmitted,
+)
 from raycrafter.core.beam_profile import spot_weights, weighted_mean
 from raycrafter.core.media import image_index
 from raycrafter.core.optic_builder import build_optic
@@ -111,15 +117,20 @@ def compute_focal_rays(state: OpticalState, field_index: int | None = None) -> F
     y = np.asarray(rays.y, dtype=float)
     slope_y = np.asarray(rays.M, dtype=float) / np.asarray(rays.N, dtype=float)
 
-    foci, depths = [], []
+    spots = []
     for number, wavelength in enumerate(wavelengths):
         first = number * pupil_x.size
         spot_rays = slice(first + FAN_RAYS, first + pupil_x.size)
         weights = spot_weights(state, traced[number], spot_x, spot_y)
         index = image_index(state, wavelength)
-        spot = spot_from_rays(
-            rays, wavelength * 1e-3, spot_rays, brightness=weights, image_index=index
+        spots.append(
+            spot_from_rays(
+                rays, wavelength * 1e-3, spot_rays, brightness=weights, image_index=index
+            )
         )
+
+    foci, depths = [], []
+    for spot in refit_sparse_spots(state, optic, traced, spots):
         focus = real_focus_mm(state, spot)
         if np.isfinite(focus):
             depths.append(spot.depth_of_focus_mm)
