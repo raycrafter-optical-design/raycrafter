@@ -73,6 +73,7 @@ from raycrafter.core import (
     gap_optimisation,
     gaps,
     key_planes,
+    media,
     moving,
     mtf,
     named_designs,
@@ -228,6 +229,10 @@ class OpticalModel:
     ) -> None:
         """Change a window's size, material or coating (``windows.set_window``)."""
         windows.set_window(self.state, element_index, diameter_mm, thickness_mm, material, coating)
+
+    def set_gap_medium(self, gap_index: int, medium: str) -> None:
+        """Fill a gap with a medium, or "air" to empty it (``media.set_gap_medium``)."""
+        media.set_gap_medium(self.state, gap_index, medium)
 
     def add_lens(self, part_number: str, vendor: str | None = None) -> PlacedLens:
         """Place a catalogue lens just after the last one and return it (``placement.append_element``)."""

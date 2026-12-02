@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import math
 
+from raycrafter.core import media
 from raycrafter.core.state import OpticalState, PlacedAperture
 
 OPEN_MARGIN = 1.1  # an open aperture is this much wider than the rays
@@ -65,6 +66,8 @@ def set_aperture_diameter(
         raise ValueError(
             "This aperture is the stop, so it needs a diameter: choose another stop first"
         )
+    if diameter_mm is None and (problem := media.open_aperture_problem(state, element_index)):
+        raise ValueError(f"This aperture cannot be opened. {problem}")
     element.diameter_mm = diameter_mm
 
 

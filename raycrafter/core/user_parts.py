@@ -19,14 +19,15 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from raycrafter.core.project_file import ProjectFileError, element_from_dict, element_to_dict
-from raycrafter.core.project_upgrades import add_missing_surface_keys
+from raycrafter.core.project_upgrades import add_missing_element_keys
 from raycrafter.core.state import AnyElement, new_element_id, raycrafter_version
 
 PART_EXTENSION = ".raycrafter-part"
 FORMAT_NAME = "raycrafter-part"
 # 2: aspheric surfaces (#2); 3, 4: a surface's own clear aperture and stop (#146). 5: fold mirrors (#150).
 # 6: model glasses (#177). 7: windows (#185), model glasses at the e line.
-FORMAT_VERSION = 7
+# 8: the medium behind each element (#186).
+FORMAT_VERSION = 8
 # The elements are listed under "lenses", the name they had before apertures (#71).
 PART_FILE_KEYS = ["format", "format_version", "written_by", "name", "lenses"]
 
@@ -165,7 +166,7 @@ def load_part(file_path: Path) -> UserPart:
     if not isinstance(data["name"], str) or not isinstance(element_list, list) or not element_list:
         raise UserPartError(f"{file_path.name} needs a name and at least one element")
     if version != FORMAT_VERSION:  # an older part lacks keys added since
-        add_missing_surface_keys(element_list)
+        add_missing_element_keys(element_list)
     try:
         elements = [
             element_from_dict(element_data, f"element {index}", on_bench=False)

@@ -11,9 +11,11 @@ object and entrance pupil model instead (``build_optic_for_beam``): there a coll
 object at infinity with an entrance pupil diameter equal to the beam diameter, and a
 converging or diverging beam moves the object to a finite (possibly virtual) distance.
 
-A set aperture is a flat surface in air; an open one is left out, as it blocks nothing. A fold
-mirror is a tilted flat surface in air, which blocks rays outside its outline and reflects none:
-the design is traced unfolded (see ``fold_mirrors``).
+A set aperture is a flat surface; an open one is left out, as it blocks nothing. A fold mirror
+is a tilted flat surface, which blocks rays outside its outline and reflects none: the design is
+traced unfolded (see ``fold_mirrors``). Behind each element is the medium of its gap, air
+unless it is filled (``media``, #186), and the object surface is in the medium of the source
+plane.
 
 Every lens surface is given its clear aperture, so rays that pass outside a lens's rim are
 blocked: Optiland sets their intensity to zero, and the analyses leave them out. Without
@@ -29,7 +31,7 @@ import warnings
 
 import numpy as np
 from optiland.geometries import EvenAsphere, Plane
-from optiland.materials import AbbeMaterial, Material
+from optiland.materials import AbbeMaterial, Material, MaterialFile
 from optiland.materials.base import BaseMaterial
 from optiland.materials.warnings import OptilandMaterialWarning
 from optiland.optic import Optic
@@ -101,7 +103,9 @@ def _load_glass(name: str) -> BaseMaterial:
         # Optiland workaround (0.6.3): by name alone, SF5, SF10 and SF11 get the index of
         # N-SF5, N-SF10 and N-SF11, which are different glasses (see optiland_fix.md).
         is_old_glass = name.upper() in OLD_SCHOTT_GLASSES
-        if source is not None:  # a material RayCrafter names itself, e.g. diamond
+        if source is not None and source.file is not None:  # data RayCrafter ships
+            material = MaterialFile(str(source.file))
+        elif source is not None:  # a material whose data set RayCrafter chooses, e.g. diamond
             material = Material(source.optiland_name, reference=source.reference)
         else:
             material = Material(name, reference=OLD_SCHOTT_REFERENCE if is_old_glass else None)
@@ -174,7 +178,9 @@ def build_optic(state: OpticalState) -> Optic:
     if isinstance(beam, ObjectPoint):
         return build_optic_for_object(state, beam, field_heights_mm=[0.0])
     optic = Optic()
-    optic.surfaces.add(index=0, radius=np.inf, thickness=np.inf)
+    optic.surfaces.add(
+        index=0, radius=np.inf, thickness=np.inf, **_material(state.medium_at_source())
+    )
     _add_element_and_image_surfaces(optic, state)
     optic.set_aperture("EPD", beam.diameter_mm)
     optic.fields.set_type("angle")
@@ -231,7 +237,12 @@ def build_optic_for_beam(
     # first surface, so the object is that much nearer to it.
     lens_offset_mm = state.first_lens_z() - state.first_surface_z() if state.lenses else 0.0
     object_to_surface_mm = object_distance_mm(beam.vergence_dioptres) - lens_offset_mm
-    optic.surfaces.add(index=0, radius=np.inf, thickness=object_to_surface_mm)
+    optic.surfaces.add(
+        index=0,
+        radius=np.inf,
+        thickness=object_to_surface_mm,
+        **_material(state.medium_at_source()),
+    )
     _add_element_and_image_surfaces(optic, state)
     _set_pupil(
         optic, state, "EPD", beam.diameter_mm if beam_diameter_mm is None else beam_diameter_mm
@@ -272,7 +283,9 @@ def build_optic_for_object(
         field_heights_mm = [float(np.hypot(point.height_x_mm, point.height_y_mm))]
     optic = Optic()
     object_distance = max(state.first_surface_z() - state.source_z, 0.0)
-    optic.surfaces.add(index=0, radius=np.inf, thickness=object_distance)
+    optic.surfaces.add(
+        index=0, radius=np.inf, thickness=object_distance, **_material(state.medium_at_source())
+    )
     _add_element_and_image_surfaces(optic, state)
     _set_pupil(optic, state, "objectNA", point.numerical_aperture)
     optic.fields.set_type("object_height")
@@ -312,8 +325,9 @@ def _add_element_and_image_surfaces(optic: Optic, state: OpticalState) -> None:
             radius=np.inf,
             thickness=max(state.image_z - AXIS_START_Z, 0.0),
             is_stop=True,
+            **_material(state.medium_at_source()),
         )
-        optic.surfaces.add(index=2)
+        optic.surfaces.add(index=2, **_material(state.medium_at_source()))
         return
 
     first_lens = next((element for element in surfaced if isinstance(element, PlacedLens)), None)
@@ -327,6 +341,7 @@ def _add_element_and_image_surfaces(optic: Optic, state: OpticalState) -> None:
         next_front_z = state.image_z if is_last_element else surfaced[element_number + 1].z
         gap_after = max(next_front_z - element.back_z, 0.0)
         is_stop = element is stop_element
+        medium = _material(_medium_behind(state, element))
 
         if isinstance(element, PlacedAperture):
             optic.surfaces.add(
@@ -335,6 +350,7 @@ def _add_element_and_image_surfaces(optic: Optic, state: OpticalState) -> None:
                 thickness=gap_after,
                 is_stop=is_stop,
                 aperture=_opening(element),
+                **medium,
             )
             surface_index += 1
             continue
@@ -350,6 +366,7 @@ def _add_element_and_image_surfaces(optic: Optic, state: OpticalState) -> None:
                 # (``fold_mirrors.face_axes`` is the same).
                 rx=math.radians(element.incidence_deg),
                 rz=math.radians(element.turn_deg - 90.0),
+                **medium,
             )
             mirror_surface = optic.surfaces.surfaces[surface_index]
             mirror_surface.geometry = _MirrorFace(mirror_surface.geometry.cs)
@@ -366,6 +383,7 @@ def _add_element_and_image_surfaces(optic: Optic, state: OpticalState) -> None:
                 thickness=gap_after,
                 is_stop=is_stop,
                 aperture=RadialAperture(r_max=element.semi_aperture),
+                **medium,
             )
             surface_index += 1
             continue
@@ -384,14 +402,31 @@ def _add_element_and_image_surfaces(optic: Optic, state: OpticalState) -> None:
                 is_stop=is_stop and surface_number == stop_surface,
                 aperture=RadialAperture(r_max=semi_apertures_mm[surface_number]),
             )
-            # Optiland uses air when no material is given ("material=None" is rejected).
-            if surface.material_after != "air" and not is_last_surface:
-                surface_settings["material"] = glass(surface.material_after)
+            # Behind the last surface is the gap's medium.
+            surface_settings.update(
+                medium if is_last_surface else _material(surface.material_after)
+            )
             optic.surfaces.add(**surface_settings)
             if surface.aspheric_coefficients:
                 _check_asphere_intersections(optic, surface_index)
             surface_index += 1
-    optic.surfaces.add(index=surface_index)
+    # The image is in the gap's medium too: a ray's slope there is its slope in that medium.
+    optic.surfaces.add(index=surface_index, **_material(state.image_medium()))
+
+
+def _material(name: str) -> dict[str, BaseMaterial]:
+    """The setting of ``surfaces.add`` for the material behind a surface. Optiland uses air
+    when none is given, and rejects ``material=None``."""
+    return {} if name == "air" else {"material": glass(name)}
+
+
+def _medium_behind(state: OpticalState, element: PlacedLens | PlacedAperture | PlacedMirror) -> str:
+    """The medium the light goes on in behind an element: its gap's. An element in front of
+    the source plane (an aperture, with beams) only clips the rays, which start at the source
+    plane, so for them it is the medium there."""
+    if element.back_z <= state.source_z:
+        return state.medium_at_source()
+    return element.medium_after
 
 
 def _shape_settings(surface: LensSurface) -> dict[str, object]:

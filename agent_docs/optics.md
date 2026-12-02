@@ -92,6 +92,12 @@ Tests: unit `test_physics` (ACT508-200-A BFL etc.; must always pass) `test_fast_
 - A design's flds are all beams or all object points, never mixed. With object points SP is the
   object plane.
 - Each fld is traced at its own wavelength (nm in RaCr, um to OL).
+- Behind each element is its gap's medium; the object and image surfaces are in the media at
+  SP and IP (`c.optic_builder._medium_behind`). An element in front of SP gets SP's medium
+  (rays start at SP). The image surface must be in the IP medium, or slopes there are in air.
+- An object point's NA is n sin(theta) in the SP medium: `launch_from_point` uses NA/n, as
+  OL's `objectNA` does. OL's ideal lens in a medium focuses at n' f (its f is the power in
+  air), aberration free.
 - A design may carry its own stop (`LensSurface.is_own_stop`, from the file's STOP). A lens that
   is the stop has it there (`c.stop.stop_surface_number`, `stop_z_mm`), else at its front. OL's
   stop is there only while the flds fill it; flds launched as typed keep OL's pupil at the front
@@ -231,3 +237,8 @@ so it is solved for the d-line model with the same e-line numbers. Cauchy entry 
 D: `c.materials.optiland_source` names the data set where OL's pick by name is poor: diamond =
 Peter 1923 formula (V_d 55.3). Water will be Daimon 20 C (#186).
 W: OL's defaults are tables whose dispersion is wrong (diamond V_d 65.6, water 73).
+
+### 261202 NA = n sin(theta) in a medium (#186)
+D: an object point's NA is in the medium at SP; its cone is asin(NA/n); NA >= n refused. Beam
+angles are angles in the medium. Rob's choice.
+W: objective specs quote NA so (a water-dipping objective, NA 1.0); OL's `objectNA` agrees.

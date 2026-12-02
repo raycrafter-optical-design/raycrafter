@@ -28,7 +28,7 @@ from raycrafter.control.polychromatic_tools import PolychromaticTools
 from raycrafter.control.stop_tools import StopTools, stop_properties
 from raycrafter.control.sweep_tools import SweepTools
 from raycrafter.control.wavefront_tools import WavefrontTools
-from raycrafter.core import analysis, availability, scan_mirror
+from raycrafter.core import analysis, availability, media, scan_mirror
 from raycrafter.core.examples import EXAMPLES
 from raycrafter.core.gaps import SOURCE_GAP_INDEX
 from raycrafter.core.model import INITIAL_LENS_Z, LENS_GAP_MM, OpticalModel
@@ -723,8 +723,16 @@ class DesignTools(
                 raise ValueError(f"{name} must be a finite number")
         if diameter_mm is not None and diameter_mm <= 0:
             raise ValueError("diameter_mm must be positive")
-        if numerical_aperture is not None and not 0 < numerical_aperture < 1:
-            raise ValueError("numerical_aperture must be between 0 and 1")
+        if numerical_aperture is not None:
+            # NA = n sin(theta) in the medium the object is in (``media``).
+            state = self.model.state
+            wavelength = light.wavelength_nm if wavelength_nm is None else wavelength_nm
+            index = media.medium_index(state.medium_at_source(), wavelength)
+            if not 0 < numerical_aperture < index:
+                raise ValueError(
+                    f"numerical_aperture must be above 0 and below {index:.4f}, the index of "
+                    "the medium the object is in"
+                )
         if wavelength_nm is not None and wavelength_nm <= 0:
             raise ValueError("wavelength_nm must be positive")
         if colour is not None and colour != WAVELENGTH_COLOUR and not is_hex_colour(colour):
