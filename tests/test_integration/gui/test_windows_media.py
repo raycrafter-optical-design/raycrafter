@@ -130,11 +130,13 @@ def test_a_filled_gap_is_selected_with_move_and_its_medium_changed_in_the_bar(ap
     choice.activated.emit(choice.currentIndex())
     assert window.model.state.elements[0].medium_after == GLYCEROL
 
-    choice.setCurrentIndex(choice.findData("air"))
-    choice.activated.emit(choice.currentIndex())
+    assert choice.findData("air") < 0  # a medium is removed with Delete, not by choosing air
+
+    window.delete_under_pointer()  # nothing under the pointer: the selected gap is emptied
     window.recompute_and_redraw()
     assert window.model.state.elements[0].medium_after == "air"
     assert window.side_view.media.selected_gap is None  # nothing left to select
+    assert window.model.state.elements  # the lens is still there
 
 
 def test_clicking_a_lens_clears_the_selected_gap(application):

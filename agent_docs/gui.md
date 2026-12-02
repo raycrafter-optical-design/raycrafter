@@ -50,7 +50,9 @@ report_3d, window, apertures, fold_mirrors, windows_media, detector, drop_downs,
   the material drop-down with "Custom (n, V)" boxes (index, Abbe number, d or e line) shared
   by windows and media.
 - `medium_settings`: the context bar's page for an immersion medium (`MediumSettings`): the
-  Immersion tool's next medium ("Fill with"), or a selected gap's ("Gap medium").
+  Immersion tool's next medium ("Fill with"), or a selected gap's ("Gap medium"). Air is not
+  offered (`FILLING_MEDIA`): Delete empties a selected gap (`MW.delete_under_pointer` ->
+  `ToolActions.remove_selected_medium`), as other things are removed.
 - `medium_graphics`: `MediumGraphics` (`SV.media`): each filled gap washed in its colour
   (`c.plot_geometry.medium_regions`, behind lenses and rays; ~0.05 ms per update); with the
   Immersion tool the gap under the pointer is outlined and a click emits `gap_clicked`; with
@@ -321,3 +323,9 @@ right-click menu, each with its own icon and corner triangle. Media are drawn as
 their gap, following the lens faces; the Immersion tool stays active; a filled gap can be
 selected with Move and edited in the context bar. Rob asked for the menu and the context bar.
 W: three more buttons would crowd the palette; a medium is set per gap, not placed.
+
+### 261202 A medium is removed with Delete, not by choosing Air (#187)
+D: neither the bar's drop-down nor the gap menu offers Air; select the gap with Move, then
+Delete. Rob's choice.
+W: choosing Air made the medium vanish, and with it the selection: surprising, and unlike
+removing anything else.

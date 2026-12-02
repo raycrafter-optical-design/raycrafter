@@ -522,9 +522,12 @@ class MainWindow(QMainWindow):
         super().keyReleaseEvent(event)
 
     def delete_under_pointer(self) -> None:
-        """Del: remove the detector or the element under the pointer, if either is."""
+        """Del: remove the detector or the element under the pointer, if either is; else
+        empty the selected gap of its medium."""
         if self.side_view.detector.hovered:
             self.remove_detector()
+        elif self.side_view.hovered_index is None and self.side_view.media.selected_gap is not None:
+            self.tools.remove_selected_medium()
         else:
             self.act_on_hovered_element(self.delete_element)
 

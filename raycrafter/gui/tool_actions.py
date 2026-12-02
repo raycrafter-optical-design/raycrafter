@@ -28,8 +28,9 @@ Choosing a tool shows its settings in the context bar and starts it:
   colour of the medium chosen in the context bar, and a click fills it with that medium
   (``raycrafter.gui.medium_graphics``). The tool stays active, so several gaps can be filled
   in a row, until Escape, V or another tool ends it. With Move, a click in a filled gap
-  selects it, and the bar shows and changes its medium; the gap's right-click menu has the
-  media too (``add_medium_menu``).
+  selects it, and the bar shows and changes its medium; Delete empties it
+  (``remove_selected_medium``). The gap's right-click menu has the media too
+  (``add_medium_menu``). Air is offered in neither: a medium is removed as other things are.
 - Add field: the field editor takes the place of the bottom-right plots. The rays of the
   field selected in its list are drawn thick on the bench.
 
@@ -54,10 +55,11 @@ from raycrafter.core.apertures import DEFAULT_OPEN_DIAMETER_MM
 from raycrafter.core.back_aperture import has_no_size
 from raycrafter.core.detector import changed_detector
 from raycrafter.core.fold_mirrors import mirror_settings
-from raycrafter.core.materials import IMMERSION_MEDIA, material_label
+from raycrafter.core.materials import AIR, material_label
 from raycrafter.core.placement import PARAXIAL_SEMI_APERTURE_MM
 from raycrafter.core.state import AnyElement, Detector, PlacedAperture, PlacedLens, PlacedMirror
 from raycrafter.core.windows import is_window
+from raycrafter.gui.medium_settings import FILLING_MEDIA
 from raycrafter.gui.tool_palette import Tool
 from raycrafter.gui.window_settings import window_settings_of
 from raycrafter.lenscatalog.catalog import CatalogEntry
@@ -435,6 +437,12 @@ class ToolActions:
             return
         self.window.request_update()
 
+    def remove_selected_medium(self) -> None:
+        """Delete with a filled gap selected: empty it (back to air)."""
+        gap_index = self.window.side_view.media.selected_gap
+        if gap_index is not None:
+            self.fill_gap(gap_index, AIR)
+
     def on_medium_selected(self, gap_index: int | None) -> None:
         """With Move, a selected filled gap shows its medium in the context bar."""
         if self.tool != Tool.MOVE:
@@ -453,8 +461,9 @@ class ToolActions:
         submenu = menu.addMenu("Medium")
         assert submenu is not None
         current = self.window.model.state.medium_behind(gap_index)
-        offered = [medium.name for medium in IMMERSION_MEDIA]
-        for name in offered + ([] if current in offered else [current]):
+        offered = [medium.name for medium in FILLING_MEDIA]
+        shown = offered + ([] if current in offered or current == AIR else [current])
+        for name in shown:
             action = submenu.addAction(material_label(name))
             action.setCheckable(True)
             action.setChecked(name == current)
