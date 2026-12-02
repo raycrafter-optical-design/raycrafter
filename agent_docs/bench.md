@@ -8,7 +8,7 @@ Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane
 `test_plossl` `test_lens_replacement` `test_gap_optimisation` `test_undo` `test_unsaved_changes`
 `test_apertures` `test_fold_mirrors` `test_windows` `test_aperture_in_locked_gap` `test_detector` `test_stop` `test_back_aperture`
 `test_key_planes` `test_focusing` `test_focal_links` `test_examples`; gui `test_placing` `test_gaps` `test_assemblies` `test_undo`
-`test_apertures` `test_detector`.
+`test_apertures` `test_detector`. Also unit `test_placing_beside_apertures`.
 
 ## Map
 - `c.state`: data only. Elements: `PlacedLens` (prescription, z, flip, size) and
@@ -124,6 +124,9 @@ Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane
   unlocking it. An aperture (no thickness) may, placed or dragged there: it splits the gap into
   two locked ones and joins the asm; nothing else moves. Dragged on, or deleted, it leaves what
   was around it locked and the asm whole (`c.moving`).
+- Several elements may share a z (an aperture touching a lens): z alone gives no order
+  (`placement._insertion_index`). A drag never brings the first element or the image gap
+  inside their limits (`moving._end_limits`).
 - SP never behind the first lens. SP gap locked at 0 mm by default, so SP follows the first lens.
   Edits that can move the first lens go through `c.placement` (e.g. `placement.set_gap`, not
   `gaps.set_gap`). `project_file.save_project` refuses a design that would not load.

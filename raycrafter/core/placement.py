@@ -446,6 +446,31 @@ def free_front_z(
     return min(candidates, key=lambda front_z: abs(front_z - requested_front_z))
 
 
+def _insertion_index(elements: list[AnyElement], new_elements: list[AnyElement]) -> int:
+    """How many elements the new ones, at their own z, go behind.
+
+    Their z alone does not settle it where apertures or mirrors stand exactly at their front,
+    e.g. touching the back of a lens: the new elements go in front of those if they fit there,
+    and otherwise behind as many of them as it takes. If they fit nowhere, the first place is
+    returned, for the caller to say why.
+    """
+    front_z, back_z = new_elements[0].z, new_elements[-1].back_z
+    lone_aperture = len(new_elements) == 1 and is_thin_insert(new_elements[0])
+    first_index = sum(1 for element in elements if element.z < front_z)
+    for index in range(first_index, len(elements) + 1):
+        splits_a_lock = (
+            0 < index < len(elements) and elements[index - 1].locked_to_next and not lone_aperture
+        )
+        overlaps = (index > 0 and front_z < elements[index - 1].back_z - Z_TOLERANCE_MM) or (
+            index < len(elements) and back_z > elements[index].z + Z_TOLERANCE_MM
+        )
+        if not splits_a_lock and not overlaps:
+            return index
+        if index == len(elements) or elements[index].back_z > front_z + Z_TOLERANCE_MM:
+            break
+    return first_index
+
+
 def insert_elements(
     state: OpticalState,
     new_elements: list[AnyElement],
@@ -475,7 +500,7 @@ def insert_elements(
         check_position(element.z)
     elements = state.elements
     lone_aperture = len(new_elements) == 1 and is_thin_insert(new_elements[0])
-    new_index = sum(1 for element in elements if element.z < new_elements[0].z)
+    new_index = _insertion_index(elements, new_elements)
     if new_index == 0 and new_elements[0].z < FIRST_ELEMENT_MIN_Z - Z_TOLERANCE_MM:
         raise ValueError(
             f"Nothing can go closer than {FIRST_ELEMENT_MIN_Z - AXIS_START_Z:g} mm to the start "
