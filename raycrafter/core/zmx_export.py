@@ -20,6 +20,9 @@ It is surface 1, so every later surface has a number one higher than in RayCraft
 If the output is afocal (``availability.has_afocal_output``), the file ticks Zemax's "Afocal
 Image Space", so that its distortion is measured on the angles of the leaving rays.
 
+A Gaussian beam profile is written as Zemax's Gaussian pupil apodization with factor 1
+(``set_gaussian_apodization``), where the file's entrance pupil is the beam's edge.
+
 Fold mirrors are not in the system Optiland writes (a mirror changes no distance). Their
 folds are put into the corrected text as the last step, by ``zmx_fold_export``: a coordinate
 break, the mirror and a second break for each, with the signs of the surfaces behind an odd
@@ -41,6 +44,7 @@ from optiland.optic import Optic
 
 from raycrafter.core import ray_launch
 from raycrafter.core.availability import has_afocal_output
+from raycrafter.core.beam_profile import is_gaussian
 from raycrafter.core.image_surface import (
     image_shape,
 )
@@ -92,6 +96,8 @@ def save_zmx(state: OpticalState, file_path: str) -> None:
     lines = write_image_toroid(lines, image_shape(straight))
     lines = set_glass_catalogues(lines, glass_catalogues(straight))
     lines = set_paraxial_opd_mode(lines)
+    if writes_gaussian_apodization(straight):
+        lines = set_gaussian_apodization(lines)
     if has_afocal_output(straight):
         lines = set_afocal_image_space(lines)
     gap_mm = source_plane_stop_gap_mm(straight)
@@ -328,6 +334,40 @@ def set_paraxial_opd_mode(lines: list[str]) -> list[str]:
             block = [*block[: position + 1], "  PARM 2 1", *block[position + 1 :]]
         corrected += block
     return corrected
+
+
+def writes_gaussian_apodization(state: OpticalState) -> bool:
+    """Whether the file can carry the design's Gaussian profile: it has one, and the edge of
+    the file's entrance pupil is the beam's edge.
+
+    The pupil is the beam's width (a stop at the source plane) or the stop the fields fill, and
+    the profile is cut at the same edge. Under a scan mirror, with no stop filled, the edge is
+    the mirror, which the file does not hold. Object points are uniform, so there is nothing to
+    write.
+    """
+    if not is_gaussian(state):
+        return False
+    return not (state.scan_mirror.enabled and filled_stop(state) is None)
+
+
+def set_gaussian_apodization(lines: list[str]) -> list[str]:
+    """Give the file Zemax's Gaussian pupil apodization with factor 1: ``GFAC 1 1``.
+
+    Zemax's amplitude across the pupil is exp(-G rho^2) (rho the normalised pupil radius), so
+    its intensity is exp(-2 G rho^2); G = 1 is RayCrafter's profile, which is 1/e^2 at the edge.
+    Optiland 0.6.3 writes no apodization, so Zemax would analyse uniform light.
+
+    ``GFAC`` is the factor and then the type (0 none, 1 Gaussian) of the system apodization:
+    Zemax-saved files always carry ``GFAC 0 0``, and a factor and type of 1 read the same in
+    either order. Not yet confirmed in OpticStudio (round_apodization_01).
+    """
+    first_surface = next(number for number, line in enumerate(lines) if line.startswith("SURF "))
+    header = [line for line in lines[:first_surface] if not line.startswith("GFAC ")]
+    # Before the glass catalogues, where Zemax puts it.
+    position = next(
+        (number for number, line in enumerate(header) if line.startswith("GCAT ")), len(header)
+    )
+    return [*header[:position], "GFAC 1 1", *header[position:], *lines[first_surface:]]
 
 
 def set_afocal_image_space(lines: list[str]) -> list[str]:

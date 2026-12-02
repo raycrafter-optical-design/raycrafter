@@ -63,7 +63,9 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
 - `c.zmx_export`: `save_zmx`: the OL system (`c.optic_builder.build_optic_for_beam` /
   `build_optic_for_object`) written by OL, then its text corrected for Zemax
   (`fix_semi_diameters`, `set_glass_catalogues` from the vendors' files,
-  `set_paraxial_opd_mode`; see `optiland_fix.md`), then `set_afocal_image_space` if the output is
+  `set_paraxial_opd_mode`; see `optiland_fix.md`), then `set_gaussian_apodization` (`GFAC 1 1`)
+  where `writes_gaussian_apodization` (Gaussian profile, and the file's pupil is the beam's
+  edge: not under a scan mirror, not object points), then `set_afocal_image_space` if the output is
   afocal (`c.availability.has_afocal_output`). With beams that fill no stop and a source
   plane in front of the first surface, the file's stop is a new surface in air at the source
   plane (`source_plane_stop_gap_mm`, `put_stop_at_source_plane`). The system written has no
@@ -325,3 +327,16 @@ a note (they were silent). Notes on blocking are per surface. Matching complete 
 W: the old size was min(file apertures): it blocked more than Zemax at wider surfaces. Max keeps
 `PlacedLens.semi_aperture` the widest (its documented meaning, used for outlines and the edge).
 Lens-building code moved to `c.zmx_import_lenses` to keep `zmx_import` under 800 lines.
+
+### 261202 Export writes a Gaussian profile as apodization factor 1 (#140)
+D: `c.zmx_export.set_gaussian_apodization` writes `GFAC 1 1` (before `GCAT`) when the profile is
+Gaussian and the file's pupil is the beam's edge: stop at the source plane with EPD = beam width,
+or a filled stop (floating). Not written (left out, with the reason): under a scan mirror with no
+filled stop (the edge is the mirror, which the file lacks). Object points are uniform: nothing
+to write or list. Syntax from no real Gaussian file (none found in 45 Zemax-saved files; their header
+keywords were listed, and none else could be apodization; 31 carry `GFAC 0 0`) but from reading `GFAC` as factor then type, matching
+the manual's system data order (factor, type 1 = Gaussian); 1 1 is order-proof. Not yet
+confirmed in OpticStudio (round_apodization_01).
+W: exp(-2 rho^2) intensity is Zemax's Gaussian with G = 1 (amplitude exp(-G rho^2)); without it
+Zemax analyses uniform light. Optiland has Gaussian apodization for its own rays but its ZMX
+writer emits none and its reader ignores it.
