@@ -10,7 +10,8 @@
 - `raycrafter.lessons.__init__`: how a lesson is written (read it first).
 - `raycrafter.lessons.lesson`: `Step` (build with `Bench`, plots, overlays, `Check`s), `Check`
   (a computed number and its exact text), `Lesson`/`LessonStep`, `available_lessons`,
-  `load_lesson` (`##` headings = steps), `step_design`/`step_designs` (named designs, #81),
+  `load_lesson` (`##` headings = steps), `step_design`/`step_designs` (named designs, #81; each step is built once per run and
+  copied, so the window reuses what the server's thread built, #131),
   `check_lesson`.
 - `raycrafter.lessons.rayman`: RayMan diagrams (#94), `![..](rayman:NAME.json)`: the scene and
   a still picture (.png) of the same name; `diagram_html`, `diagram_problem`. Page script

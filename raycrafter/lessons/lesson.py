@@ -5,8 +5,10 @@ See ``raycrafter.lessons`` for how a lesson is written. It has no Qt code.
 
 from __future__ import annotations
 
+import copy
 import importlib
 import re
+import threading
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from importlib import resources
@@ -173,8 +175,15 @@ def built_bench(step: Step):
     return bench
 
 
+# Each step's design is built once and kept. Building a lesson's designs takes seconds on a slow
+# machine, and the lesson server's thread has already done it for the page by the time the window
+# asks for them (#131). The lock makes whichever thread comes second wait rather than build too.
+_built_designs: dict[Step, OpticalState] = {}
+_building = threading.Lock()
+
+
 def step_design(lesson: Lesson, number: int) -> OpticalState:
-    """The design of step ``number`` (from 1), built afresh.
+    """The design of step ``number`` (from 1): a copy of its own, built only the first time.
 
     Raises
     ------
@@ -183,7 +192,11 @@ def step_design(lesson: Lesson, number: int) -> OpticalState:
     """
     if not 1 <= number <= len(lesson.steps):
         raise IndexError(f"Lesson {lesson.name!r} has no step {number}")
-    return built_bench(lesson.steps[number - 1].step).state()
+    step = lesson.steps[number - 1].step
+    with _building:
+        if step not in _built_designs:
+            _built_designs[step] = built_bench(step).state()
+        return copy.deepcopy(_built_designs[step])
 
 
 def step_designs(lesson: Lesson) -> list[NamedDesign]:

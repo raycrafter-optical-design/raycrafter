@@ -62,7 +62,7 @@ def render_text(
 
 
 def _designs_and_titles(lesson: Lesson) -> tuple[list[OpticalState], list[str]]:
-    """Every step's design, built afresh, and its short name."""
+    """Every step's design and its short name."""
     designs = [step_design(lesson, number) for number in range(1, len(lesson.steps) + 1)]
     titles = [f"{number}. {each.title}" for number, each in enumerate(lesson.steps, start=1)]
     return designs, titles
