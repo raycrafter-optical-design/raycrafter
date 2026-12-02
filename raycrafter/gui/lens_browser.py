@@ -63,7 +63,7 @@ EXPAND_ALL_BELOW = 40  # with fewer lenses shown than this, every group is opene
 # with more, only the categories are, as building so many rows would be slow.
 AUTO_OPEN_AT_MOST = 500
 SLIDER_STEPS = 1000  # resolution of the range sliders
-RANGE_SLIDER_WIDTH_PX = 110
+RANGE_SLIDER_WIDTH_PX = 100  # the filters must fit a narrow window's context bar
 RANGE_SLIDER_HANDLE_PX = 6  # small handles, like the context bar's other sliders
 RANGE_TEXT_WIDTH_PX = 84  # room for "4.0-2500 mm"
 COATING_COMBO_WIDTH_PX = 190  # room for "Suits the beams (555 nm)"

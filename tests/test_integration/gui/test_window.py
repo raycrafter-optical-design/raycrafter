@@ -11,6 +11,7 @@ from raycrafter.gui.about_dialog import DOCS_URL, PROJECT_URL, AboutDialog
 from raycrafter.gui.app import fit_to_screen
 from raycrafter.gui.main_window import MainWindow
 from raycrafter.gui.style import force_light_colour_scheme
+from raycrafter.gui.tool_palette import Tool
 
 
 def test_view_menu_has_shortcuts_for_the_web_report_bench_and_image_simulation(application):
@@ -230,6 +231,47 @@ def test_the_window_can_be_made_narrow_enough_for_a_small_laptop(application):
     # A long warning in the status bar must not widen it.
     window.status_label.setText("a very long warning " * 100)
     assert window.minimumSizeHint().width() <= NARROW_SCREEN_PX
+    window.close()
+
+
+@pytest.mark.parametrize("keep_a_design", [False, True])
+def test_a_narrow_context_bar_keeps_the_tool_settings_and_focus_lock(application, keep_a_design):
+    """Issue #128: nothing the user needs drops into the toolbar's overflow menu."""
+    window = MainWindow()
+    window.show()
+    if keep_a_design:
+        window.model.add_named_design("A design with a fairly long name", "")
+        window.design_bar.refresh()
+    bar = window.context_bar
+    for width in (NARROW_SCREEN_PX, 1300, 1450, NARROW_SCREEN_PX):
+        window.resize(width, 800)
+        for tool, action in window.tool_palette.tool_actions.items():
+            action.trigger()
+            bar.set_document_title("a_rather_long_design_file_name.raycrafter", True)
+            for _ in range(3):
+                application.processEvents()
+            kept = [bar.pages, window.design_bar, bar.lock_focus_button]
+            if bar.document_title_action.isVisible():
+                kept.append(bar.document_title)
+            assert all(widget.isVisible() for widget in kept), (width, tool)
+            assert window.width() == width
+    window.close()
+
+
+def test_the_documents_name_is_shortened_only_while_the_bar_is_short_of_room(application):
+    window = MainWindow()
+    window.show()
+    bar = window.context_bar
+    name = "a_very_long_design_file_name_" * 4 + ".raycrafter"
+    window.resize(NARROW_SCREEN_PX, 800)
+    bar.set_document_title(name, False)
+    window.tool_palette.tool_actions[Tool.ADD_USER_PART].trigger()
+    application.processEvents()
+    assert "\u2026" in bar.document_title.text() and bar.document_title.toolTip() == name
+
+    window.resize(2400, 800)
+    application.processEvents()
+    assert bar.document_title.text() == name and bar.document_title.toolTip() == ""
     window.close()
 
 
