@@ -338,3 +338,26 @@ def test_a_stop_in_front_of_the_first_lens_is_not_made_an_element(tmp_path):
     loaded = load_zmx(write_scanner_zmx(tmp_path), OpticalModel().catalog)
     assert not any(element.is_stop for element in loaded.state.elements)
     assert not loaded.state.fields_fill_stop
+
+
+def test_an_image_inside_glass_gets_a_flat_back_face_at_the_image(tmp_path):
+    # A glass block from behind the lens right up to the image, as for a sample chamber.
+    block = "  TYPE STANDARD\n  CURV 0.0\n  DISZ 12\n  GLAS N-BK7 0 0 1.5 40 0 0 0 0 0 0"
+    zmx_path = write_scanner_zmx(tmp_path, [block])
+    loaded = load_zmx(zmx_path, OpticalModel().catalog)
+    chamber = loaded.state.elements[1]
+    assert [surface.material_after for surface in chamber.surfaces] == ["N-BK7", "air"]
+    assert chamber.surfaces[1].is_flat
+    assert chamber.back_z == pytest.approx(loaded.state.image_z)
+    assert any("image is inside the glass behind surface 4" in note for note in loaded.notes)
+
+    # The rays meet the image where they do in the file's own system.
+    model = OpticalModel()
+    model.state = loaded.state
+    spot = model.trace_fast().spots[0]
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        optic = load_zemax_file(zmx_path)
+    optic.trace_generic(0.0, 0.0, 0.0, 1.0, 0.55)  # the top of the pupil
+    marginal_y = float(np.asarray(optic.surfaces.y)[-1][0])
+    assert np.max(spot.y) == pytest.approx(marginal_y, abs=1e-9)

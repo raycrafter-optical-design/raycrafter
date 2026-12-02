@@ -29,6 +29,8 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
 
 - A model glass (`GLAS ___BLANK`) is read from the file text and named by its numbers
   (optics.md 261202); export writes it back (`write_model_glasses`).
+- Glass up to the image surface: `_lenses_from_surfaces` adds a flat face at the image (gap 0;
+  an edit that moves that lens restores `MIN_IMAGE_GAP_MM`). Image space in a medium: #181.
 - `c.zmx_import._read_optic` doubles a floating stop's size (OL workaround).
 - `c.zmx_import._mark_stop`: a file's stop on a lens surface makes that lens the stop; the flds fill
   it only with FLOA. A stop in air is only reported (#22).
@@ -207,3 +209,10 @@ window, `DesignTools.save_zmx` (`left_out`) and `Bench.save_zmx` (a `UserWarning
 Rob agreed. Stores nothing; the file is unchanged.
 W: cheapest answer to #11 #12 #105 #110 #111 #140 #134: no ZMX place for them, so say so. Storing
 them in `NOTE` lines is a later option (#173) and needs a check in OpticStudio.
+
+### 261202 An image inside glass gets a flat back face at the image (#178)
+D: glass up to the image surface ends in a flat face there, gap 0, with a note. Rob agreed, "for
+now"; a real image-space medium is #181.
+W: ray positions on the image are exactly the file's, and it needs no new state. Autofocus
+refuses while the focus is inside the glass, and so are PSF, Strehl and wavefront unavailable
+then (they need a focus behind the last element).

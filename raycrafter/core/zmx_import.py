@@ -6,7 +6,8 @@ with glass between them, ending at the first surface followed by air. A paraxial
 becomes a paraxial lens. Each glass lens is looked up in the catalogue, so a lens saved by
 RayCrafter (or a vendor lens from any Zemax file) comes back with its part number,
 orientation and catalogue data; a lens that is not found keeps its prescription and is
-named "Imported lens N".
+named "Imported lens N". Glass that runs right up to the image surface (an image inside a
+medium) is given a flat back face at the image plane, as RayCrafter's image is in air.
 
 Fold mirrors: a flat mirror between two coordinate breaks with the same tilt becomes a
 ``PlacedMirror`` among the lenses, in path order. ``zmx_unfold`` takes the folds out of the
@@ -469,6 +470,24 @@ def _lenses_from_surfaces(
     z = FIRST_SURFACE_Z  # the vertex z of the surface being read
     unmatched_count = 0
 
+    def finish_lens() -> None:
+        """Make a lens of the surfaces collected, and start afresh."""
+        nonlocal unmatched_count
+        matched = _match_catalogue(current_surfaces, current_apertures, lens_front_z, catalog)
+        if matched is None:
+            unmatched_count += 1
+            matched = _imported_lens(
+                list(current_surfaces),
+                current_apertures,
+                [surface_extras[number] for number in current_numbers],
+                lens_front_z,
+                unmatched_count,
+                notes,
+            )
+        grouping.add(matched, list(current_numbers), current_apertures)
+        for collected in (current_surfaces, current_numbers, current_apertures):
+            collected.clear()
+
     for surface_number, surface in enumerate(surfaces[1:-1], start=1):
         file_number = file_numbers[surface_number]
         shape = _surface_shape(surface, file_number)
@@ -495,20 +514,7 @@ def _lenses_from_surfaces(
             current_surfaces.append(shape)
             current_numbers.append(surface_number)
             current_apertures.append(aperture)
-            matched = _match_catalogue(current_surfaces, current_apertures, lens_front_z, catalog)
-            if matched is None:
-                unmatched_count += 1
-                lens_extras = [surface_extras[number] for number in current_numbers]
-                matched = _imported_lens(
-                    current_surfaces,
-                    current_apertures,
-                    lens_extras,
-                    lens_front_z,
-                    unmatched_count,
-                    notes,
-                )
-            grouping.add(matched, current_numbers, current_apertures)
-            current_surfaces, current_numbers, current_apertures = [], [], []
+            finish_lens()
         else:
             # Air on both sides: a dummy surface, a stop or a baffle. Only its thickness and
             # any aperture matter.
@@ -520,8 +526,17 @@ def _lenses_from_surfaces(
                 )
         z += thickness
 
-    if current_surfaces:
-        raise ZmxImportError("The last lens has no back surface before the image.")
+    if current_surfaces:  # the image is inside the glass
+        notes.append(
+            f"The image is inside the glass behind surface {file_numbers[current_numbers[-1]]}. "
+            "RayCrafter cannot put the image inside glass yet, so the glass was given a flat "
+            "back face at the image plane: rays meet the image where they do in Zemax. Moving "
+            "the image plane away from the glass puts it in air."
+        )
+        current_surfaces.append(LensSurface(np.inf, 0.0, "air"))
+        current_numbers.append(len(surfaces) - 1)  # that face is at the file's image surface
+        current_apertures.append(None)
+        finish_lens()
     if unmatched_count:
         notes.append(
             f'{unmatched_count} lens(es) are not in the catalogue and were named "Imported lens N".'
