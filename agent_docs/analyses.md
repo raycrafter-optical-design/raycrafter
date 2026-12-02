@@ -359,3 +359,18 @@ D: `c.glass_path` takes the gap's medium on each side of a lens; `c.transmission
 face against a medium as bare glass against it (kind "in a medium"): a coating is for air.
 Rob asked for the interface. The medium's own absorption and dispersion: #188.
 W: the trace already had glass against water; only the transmission path assumed air.
+
+### 261202 An image in a medium: NA n' sin, EFL and f-number from the power (#188)
+D: spot NA = n' sin(theta'), Airy 0.61 lambda/NA, depth n' lambda/NA^2; EFL and f-number
+use 1/power (OL's f2 / n'), so an ideal lens keeps f and f/# in water. Rob agreed.
+W: follows "f is the power in air" (#186); OL's f2 is the image-side focal length n'/power.
+
+### 261202 Water's absorption from Hale and Querry; its index from Daimon (#188)
+D: transmission takes water's k from OL's H2O "Hale" (`m.absorption_source`), its index
+and GDD from Daimon. Rob agreed.
+W: Daimon's formula has no k; Hale's index has wrong dispersion. 30 cm passes 55% at 800 nm.
+
+### 261202 The ideal-lens path correction allows for media; OL's MTF withheld (#188)
+D: `c.ideal_lens_path` adds n2 W(n1 a/n2, (n1 V - 1/f)/n2) - n1 W(a, V); `mtf_reason` greys
+out OL's MTF while an ideal lens has a medium beside it (#192). Rob agreed.
+W: OL adds the air path in a medium (Strehl 0.086 into water). Upstream: evaluation#51.

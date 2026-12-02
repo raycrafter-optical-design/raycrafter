@@ -35,6 +35,10 @@ little or no AI. If something would confuse a careful human reader, it is wrong.
   waiting for, is recorded in `optiland_fix.md` (see Releases for the check at each release).
 - **Rob always files reports upstream** (Optiland or any other project: issues, pull requests
   and comments). Agents search for existing reports and draft the text, but never post it.
+  The draft goes in an issue in the `evaluation` repo labelled `Upstream`, never in a local
+  file: what goes wrong, a minimal verified reproduction, the versions checked, our patch
+  and why, and the proposed upstream text (a new issue, a comment on an existing one, or a
+  PR). Follow the format of the earlier `Upstream` issues there.
 - If we find an issue in Optiland (or other upstreams) that has a fairly easy clear fix, you
   may flag it as such and suggest we file a PR. Do not act on this until a plan is confirmed.
 
