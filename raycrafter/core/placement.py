@@ -16,6 +16,9 @@ At the front of the bench:
 
 ``source_plane_problem`` checks these; every edit that could break them calls it.
 
+Surfaces never overlap: where facing surfaces are concave, elements are placed no closer than
+where they touch towards the rim (``gaps.touching_gap_mm``).
+
 Locked gaps (see ``gaps``):
 
 - A lens, real or paraxial, cannot be put into a locked gap, as that would split it: unlock
@@ -337,7 +340,8 @@ def append_element(state: OpticalState, new_element: AnyElement) -> None:
     """Put an element just to the right of the rightmost one (at INITIAL_LENS_Z on an empty
     bench).
 
-    The element's own z is replaced. The image plane is pushed back if the new element would
+    The element's own z is replaced: it goes LENS_GAP_MM behind the last element, or further
+    if their concave surfaces need it. The image plane is pushed back if the new element would
     otherwise end up beyond it. An aperture put into a locked image gap goes in front of the
     image plane, which stays where it is.
 
@@ -345,22 +349,26 @@ def append_element(state: OpticalState, new_element: AnyElement) -> None:
     ------
     ValueError
         If the new element is a lens and the gap to the image plane is locked, as it would
-        split that gap.
+        split that gap, or an aperture and that gap has no room for it.
     """
     _give_own_ids(state, [new_element])
     elements = state.elements
     splits_image_gap = is_thin_insert(new_element) and bool(elements) and state.image_gap_locked
     if not splits_image_gap:
         refuse_if_image_gap_locked(state, "add an element behind the last one")
+    clearance_mm = gaps.touching_gap_mm(elements[-1], new_element) if elements else 0.0
+    spacing_mm = max(LENS_GAP_MM, clearance_mm)
     if splits_image_gap:
         furthest_z = state.image_z - gaps.MIN_IMAGE_GAP_MM
-        new_element.z = min(elements[-1].back_z + LENS_GAP_MM, furthest_z)
+        new_element.z = min(elements[-1].back_z + spacing_mm, furthest_z)
+        if new_element.z < elements[-1].back_z + clearance_mm - Z_TOLERANCE_MM:
+            raise ValueError("The locked gap to the image plane has no room for it")
         elements.append(new_element)
         _split_locked_gap(state, len(elements) - 1)
         return
     first_lens = isinstance(new_element, PlacedLens) and not state.lenses
     if elements:
-        new_element.z = elements[-1].back_z + LENS_GAP_MM
+        new_element.z = elements[-1].back_z + spacing_mm
     else:
         lowest_z, _highest_z = front_limits(state, 0, lens_offset_mm([new_element]))
         new_element.z = max(INITIAL_LENS_Z, lowest_z)
@@ -377,10 +385,9 @@ def append_element(state: OpticalState, new_element: AnyElement) -> None:
 
 def free_front_z(
     state: OpticalState,
-    thickness_mm: float,
+    new_elements: list[AnyElement],
     requested_front_z: float,
     max_back_z: float = np.inf,
-    first_lens_offset_mm: float | None = 0.0,
     into_locked_gaps: bool = True,
 ) -> float | None:
     """The front z nearest the request at which new elements fit without overlap.
@@ -390,21 +397,19 @@ def free_front_z(
     ``front_limits`` allows. For lenses a locked gap (such as the one inside a Plossl pair)
     is not free, as they would split it; nor is the stretch behind the last element if the
     gap to the image plane is locked. A single aperture may go into either (see the module
-    docstring). New elements may touch their neighbours, as dragged ones may.
+    docstring). New elements may touch their neighbours, as dragged ones may, but surfaces
+    do not overlap (``gaps.touching_gap_mm``).
 
     Parameters
     ----------
     state : OpticalState
         The bench.
-    thickness_mm : float
-        Front-to-back length of what is to be placed (0 for an aperture).
+    new_elements : list of AnyElement
+        What is to be placed: one element, or a run of them (their z are only relative).
     requested_front_z : float
         Where its front is wanted (e.g. under the pointer).
     max_back_z : float
         Its back must not go beyond this z.
-    first_lens_offset_mm : float or None
-        How far behind its front its first lens is (``lens_offset_mm``): 0, the default, for
-        a single lens; None if it has no lens.
     into_locked_gaps : bool
         False to keep even an aperture out of locked gaps (as when one is dragged along
         the bench).
@@ -416,7 +421,9 @@ def free_front_z(
     """
     check_position(requested_front_z)
     elements = state.elements
-    lone_aperture = thickness_mm == 0.0 and first_lens_offset_mm is None
+    thickness_mm = new_elements[-1].back_z - new_elements[0].z
+    first_lens_offset_mm = lens_offset_mm(new_elements)
+    lone_aperture = len(new_elements) == 1 and is_thin_insert(new_elements[0])
     may_split = into_locked_gaps and lone_aperture
     # Occupied stretches of axis: one per element for what may go between locked ones, and
     # otherwise one per block of elements joined by locked gaps.
@@ -437,6 +444,10 @@ def free_front_z(
     candidates = []
     for gap_start, gap_end, gap_index in zip(gap_starts, gap_ends, elements_in_front):
         lowest_z, highest_z = front_limits(state, gap_index, first_lens_offset_mm)
+        if gap_index > 0:
+            gap_start += gaps.touching_gap_mm(elements[gap_index - 1], new_elements[0])
+        if gap_index < len(elements):
+            gap_end -= gaps.touching_gap_mm(new_elements[-1], elements[gap_index])
         earliest_front_z = max(gap_start, lowest_z)
         latest_front_z = min(gap_end - thickness_mm, highest_z)
         if latest_front_z >= earliest_front_z:
@@ -449,26 +460,38 @@ def free_front_z(
 def _insertion_index(elements: list[AnyElement], new_elements: list[AnyElement]) -> int:
     """How many elements the new ones, at their own z, go behind.
 
-    Their z alone does not settle it where apertures or mirrors stand exactly at their front,
-    e.g. touching the back of a lens: the new elements go in front of those if they fit there,
-    and otherwise behind as many of them as it takes. If they fit nowhere, the first place is
-    returned, for the caller to say why.
+    "Fit" means without their surfaces overlapping. Their z alone does not settle it where
+    apertures or mirrors stand exactly at their front, e.g. touching the back of a lens: the
+    new elements go in front of those if they fit there, and otherwise behind as many of them
+    as it takes. If they fit nowhere, the first place is returned, for the caller to say why.
     """
-    front_z, back_z = new_elements[0].z, new_elements[-1].back_z
+    front_z = new_elements[0].z
     lone_aperture = len(new_elements) == 1 and is_thin_insert(new_elements[0])
     first_index = sum(1 for element in elements if element.z < front_z)
     for index in range(first_index, len(elements) + 1):
         splits_a_lock = (
             0 < index < len(elements) and elements[index - 1].locked_to_next and not lone_aperture
         )
-        overlaps = (index > 0 and front_z < elements[index - 1].back_z - Z_TOLERANCE_MM) or (
-            index < len(elements) and back_z > elements[index].z + Z_TOLERANCE_MM
-        )
-        if not splits_a_lock and not overlaps:
+        if not splits_a_lock and not _overlaps_at(elements, new_elements, index):
             return index
         if index == len(elements) or elements[index].back_z > front_z + Z_TOLERANCE_MM:
             break
     return first_index
+
+
+def _overlaps_at(elements: list[AnyElement], new_elements: list[AnyElement], index: int) -> bool:
+    """True if the new elements, at their own z and put behind the first ``index`` elements,
+    would overlap the element in front or behind, at the vertices or towards the rim."""
+    pairs = []
+    if index > 0:
+        pairs.append((elements[index - 1], new_elements[0]))
+    if index < len(elements):
+        pairs.append((new_elements[-1], elements[index]))
+    # Allow for rounding, as an element may be placed exactly touching its neighbours.
+    return any(
+        back.z - front.back_z < gaps.touching_gap_mm(front, back) - Z_TOLERANCE_MM
+        for front, back in pairs
+    )
 
 
 def insert_elements(
@@ -516,13 +539,7 @@ def insert_elements(
             )
     elif new_index > 0 and elements[new_index - 1].locked_to_next and not lone_aperture:
         raise ValueError("That gap is locked: unlock it to put a lens in it")
-    # Allow for rounding, as an element may be placed exactly touching its neighbours.
-    previous_back_z = elements[new_index - 1].back_z if new_index > 0 else -np.inf
-    next_front_z = elements[new_index].z if new_index < len(elements) else np.inf
-    if (
-        new_elements[0].z < previous_back_z - Z_TOLERANCE_MM
-        or new_elements[-1].back_z > next_front_z + Z_TOLERANCE_MM
-    ):
+    if _overlaps_at(elements, new_elements, new_index):
         raise ValueError("The new elements would overlap what is on the bench")
 
     # Check the source plane on a copy of the bench, so a refusal changes nothing.

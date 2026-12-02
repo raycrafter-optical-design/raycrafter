@@ -242,15 +242,12 @@ class OpticalModel:
 
     def free_front_z(
         self,
-        thickness_mm: float,
+        new_elements: list[AnyElement],
         requested_front_z: float,
         max_back_z: float = np.inf,
-        first_lens_offset_mm: float | None = 0.0,
     ) -> float | None:
         """Nearest front z where new elements fit (see ``placement.free_front_z``)."""
-        return placement.free_front_z(
-            self.state, thickness_mm, requested_front_z, max_back_z, first_lens_offset_mm
-        )
+        return placement.free_front_z(self.state, new_elements, requested_front_z, max_back_z)
 
     def insert_element(self, new_element: AnyElement, max_image_z: float = np.inf) -> int:
         """Put one element on the bench at its own z; its index (``placement.insert_elements``)."""
@@ -394,12 +391,6 @@ class OpticalModel:
     def move_element(self, element_index: int, requested_front_z: float) -> list[int] | None:
         """Move an element and its block, as a drag does (see ``moving.move_element``)."""
         return moving.move_element(self.state, element_index, requested_front_z)
-
-    def swap_neighbouring_blocks(
-        self, left_members: list[int], right_members: list[int]
-    ) -> list[int]:
-        """Exchange two adjacent blocks (see ``moving.swap_neighbouring_blocks``)."""
-        return moving.swap_neighbouring_blocks(self.state, left_members, right_members)
 
     # ---------------------------------------------------------------- assemblies
 

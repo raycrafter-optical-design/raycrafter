@@ -212,7 +212,7 @@ def test_with_object_points_nothing_can_stand_in_front_of_the_object_plane():
     bench.set_source_z(24.0)
     with pytest.raises(ValueError, match="object plane"):
         add_iris(bench, 22.0)
-    assert bench.free_front_z(0.0, 0.0, first_lens_offset_mm=None) == pytest.approx(24.0)
+    assert bench.free_front_z([bench.make_aperture(0.0)], 0.0) == pytest.approx(24.0)
     add_iris(bench, 27.0)
     with pytest.raises(ValueError, match="at least"):
         bench.set_source_gap(2.0)  # the iris would end up in front of the object
