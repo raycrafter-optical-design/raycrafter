@@ -3,8 +3,9 @@
 Transmission (``transmission``, #88) and dispersion (``dispersion``, #87) are both worked out
 along the **central ray** of a field: its chief ray, through the middle of the beam (or of the
 aperture stop, while the fields fill it). ``central_ray_path`` traces it once and lists the
-surfaces it meets and the length of its path in every piece of glass. The air between the
-lenses is left out: it neither absorbs nor disperses enough to matter here. Paraxial lenses
+surfaces it meets and the length of its path in every piece of glass. A lens's outer faces
+meet whatever fills the gap beside them: air, or a medium such as water (``media``, #186). The
+air between the lenses is left out: it neither absorbs nor disperses enough to matter here. Paraxial lenses
 are ideal, with no surfaces of glass, so they appear only by name.
 
 The functions at the end answer questions about Optiland's data for a glass.
@@ -35,8 +36,9 @@ class SurfaceCrossing:
     element_index: int
     lens_name: str
     surface_number: int  # as in ``OpticalState.surface_range`` (the object is surface 0)
-    material_before: str  # a glass name, or "air"
+    material_before: str  # a glass name, a medium's, or "air"
     material_after: str
+    is_outer: bool = False  # a lens's first or last face, which meets the gap beside it
 
 
 @dataclass(frozen=True)
@@ -104,17 +106,20 @@ def central_ray_path(state: OpticalState, field_index: int | None = None) -> Cen
     for index, lens in real_lenses:
         first_number = state.surface_range(index)[0]
         surfaces = lens.surfaces_in_use()
-        before = AIR
+        before = state.medium_behind(index - 1)  # what fills the gap in front of the lens
         for position, surface in enumerate(surfaces):
             here = first_number + position
-            if (before, surface.material_after) != (AIR, AIR):
+            is_last = position == len(surfaces) - 1
+            after = lens.medium_after if is_last else surface.material_after
+            if before != after:
+                is_outer = position == 0 or is_last
                 path.surfaces.append(
-                    SurfaceCrossing(index, lens.name, here, before, surface.material_after)
+                    SurfaceCrossing(index, lens.name, here, before, after, is_outer=is_outer)
                 )
-            if surface.material_after != AIR:
+            if not is_last and after != AIR:
                 length_mm = float(np.linalg.norm(points[here + 1] - points[here]))
-                path.pieces.append(GlassPiece(index, lens.name, surface.material_after, length_mm))
-            before = surface.material_after
+                path.pieces.append(GlassPiece(index, lens.name, after, length_mm))
+            before = after
     return path
 
 

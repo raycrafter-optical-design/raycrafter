@@ -345,3 +345,9 @@ N: Optiland's hexapolar RMS counts rays alike, so differs.
 ### 261202 The Airy radius is the uniform-pupil one, and says so (#139)
 D: with Gaussian beams the Airy radius is not recomputed; it is labelled "uniform pupil".
 W: Rob's choice. To be revisited only if differences from Zemax become a problem.
+
+### 261202 A lens face meets the medium beside it, not air (#186)
+D: `c.glass_path` takes the gap's medium on each side of a lens; `c.transmission` counts a
+face against a medium as bare glass against it (kind "in a medium"): a coating is for air.
+Rob asked for the interface. The medium's own absorption and dispersion: #188.
+W: the trace already had glass against water; only the transmission path assumed air.

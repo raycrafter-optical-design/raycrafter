@@ -5,6 +5,7 @@ import pytest
 
 from raycrafter.core import OpticalModel
 from raycrafter.core.gaps import SOURCE_GAP_INDEX
+from raycrafter.core.glass_path import refractive_index
 from raycrafter.core.materials import (
     CARGILLE_FF,
     CARGILLE_LDF,
@@ -24,6 +25,7 @@ from raycrafter.core.project_file import (
 from raycrafter.core.project_upgrades import UPGRADES
 from raycrafter.core.ray_launch import launch_fields, pupil_points
 from raycrafter.core.state import BeamField, ObjectPoint, OpticalState
+from raycrafter.core.transmission import COATED, IMMERSED, compute_transmission
 
 D_LINE_NM, F_LINE_NM, C_LINE_NM = 587.5618, 486.1327, 656.2725
 E_LINE_NM = 546.074
@@ -275,3 +277,26 @@ def test_a_version_17_file_opens_with_air_everywhere():
         del element["medium_after"]
     assert 17 in UPGRADES
     assert media_of(project_from_dict(data)) == ["air"] * 4
+
+
+# --------------------------------------------------------------------------- transmission
+
+
+def test_a_lens_face_in_water_reflects_as_glass_against_water():
+    """The lens meets the water directly, with no air between (Rob, #186)."""
+    model = OpticalModel()  # an ACT508-200-A, coated for 350 to 700 nm
+    model.set_gap_medium(0, WATER)
+    result = compute_transmission(model.state)
+
+    wavelength = np.array([result.wavelength_nm])
+    back_glass = model.state.elements[0].surfaces_in_use()[-2].material_after
+    glass_index = refractive_index(back_glass, wavelength)[0]
+    water_index = index_at(WATER, result.wavelength_nm)
+    expected = ((glass_index - water_index) / (glass_index + water_index)) ** 2
+    front, cemented, back = result.surfaces
+    assert front.kind == COATED  # still in air
+    assert back.kind == IMMERSED
+    assert back.reflectance == pytest.approx(expected)
+    against_air = ((glass_index - 1.0) / (glass_index + 1.0)) ** 2
+    assert back.reflectance < against_air / 4  # 1.1% for N-SF2, against 6% in air
+    assert any("designed for air" in note for note in result.notes)
