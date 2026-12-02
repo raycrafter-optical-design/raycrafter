@@ -437,3 +437,16 @@ def test_a_stop_at_the_image_moves_the_image_behind_it(tmp_path):
     aperture = loaded.state.elements[1]
     assert loaded.state.image_z - aperture.z == pytest.approx(1.0)
     assert any("image plane was moved back 1 mm" in note for note in loaded.notes)
+
+
+def test_surfaces_zemax_is_set_to_ignore_are_left_out(tmp_path):
+    # A thick, strongly curved block behind the lens, both its surfaces ignored: neither they
+    # nor their thicknesses are part of the system.
+    ignored = "  HIDE 0 0 0 0 0 1 0 0 0 0\n  TYPE STANDARD\n  CURV 0.1\n  DISZ 7"
+    zmx_path = write_scanner_zmx(tmp_path, [ignored + "\n  GLAS N-BK7 0 0 1.5 40", ignored])
+    model = OpticalModel()
+    loaded = load_zmx(zmx_path, model.catalog)
+    plain = load_zmx(write_scanner_zmx(tmp_path), model.catalog)
+    assert len(loaded.state.elements) == 1
+    assert loaded.state.image_z == pytest.approx(plain.state.image_z)
+    assert "Left out the surfaces Zemax is set to ignore: 4, 5." in loaded.notes

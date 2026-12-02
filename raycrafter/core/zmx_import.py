@@ -15,6 +15,7 @@ file's text first, so Optiland reads a straight system (its surfaces are the tex
 design stays a straight path, as RayCrafter traces it. The mirror's outline comes from its
 aperture in the file (``zmx_unfold``); with none, it is round and just large enough for the
 file's own rays.
+Surfaces Zemax is set to ignore are left out the same way (``zmx_unfold``).
 Surface numbers in messages are always the file's, whatever Optiland's are.
 
 Some things a Zemax file can describe have no place in RayCrafter yet. Tilts, decentres,
@@ -171,6 +172,8 @@ def load_zmx(file_path: str, catalog: LensCatalog) -> ZmxImport:
         file_numbers = _file_surface_numbers(unfolded, len(surfaces))
         surface_extras = _read_surface_extras(straight_text, len(surfaces))
         notes: list[str] = _configuration_notes(text)
+        if unfolded is not None:
+            notes += _ignored_surface_notes(unfolded.ignored_surface_numbers)
         grouping = _lenses_from_surfaces(surfaces, surface_extras, catalog, notes, file_numbers)
         surface_z = _surface_z_values(surfaces)
         faces = mirror_faces(folds, surface_z)
@@ -259,6 +262,14 @@ def _configuration_notes(text: str) -> list[str]:
                     "the one its surfaces are saved in, was imported."
                 ]
     return []
+
+
+def _ignored_surface_notes(numbers: list[int]) -> list[str]:
+    """A note naming the surfaces left out because Zemax is set to ignore them."""
+    if not numbers:
+        return []
+    listed = ", ".join(str(number) for number in numbers)
+    return [f"Left out the surfaces Zemax is set to ignore: {listed}."]
 
 
 def _file_surface_numbers(unfolded: UnfoldedZmx | None, surface_count: int) -> list[int]:

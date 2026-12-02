@@ -49,6 +49,11 @@ The mirror's outline is read from its aperture (``SQAP``, ``ELAP``, ``CLAP``/``F
 in that order of preference); see ``_outline``. A mirror with nothing usable gets its size from
 the file's own rays in ``zmx_import``.
 
+Ignored surfaces are taken out here too (#182). A surface set to "Ignore This Surface" in
+Zemax is not part of the system, nor is its thickness, but Optiland traces it. The flag is
+the sixth number of the surface's ``HIDE`` line, found from a file whose own semi-diameters
+fit only with the flagged surfaces left out.
+
 This module has no Qt code and does not use Optiland.
 """
 
@@ -68,6 +73,7 @@ ANGLE_DIGITS = 9  # decimals kept when an angle is worked out from a tilt
 _HAS_FOLD_ELEMENT = re.compile(
     r"^\s*(TYPE\s+COORDBRK|GLAS\s+MIRROR)\b", re.MULTILINE | re.IGNORECASE
 )
+_IS_IGNORED = re.compile(r"^\s*HIDE(\s+\S+){5}\s+1\b", re.MULTILINE)
 _SURFACE_LINE = re.compile(r"^SURF\s+(\d+)")
 
 
@@ -137,21 +143,25 @@ class UnfoldedZmx:
     Attributes
     ----------
     text : str
-        The straight file: no COORDBRK, no MIRROR, surfaces numbered from 0 again.
+        The straight file: no COORDBRK, no MIRROR, no ignored surface, surfaces numbered
+        from 0 again.
     folds : list of ZmxFold
         The folds, in order along the path.
     file_surface_numbers : list of int
         For each surface of ``text`` (by its number there), the surface's number in the file.
+    ignored_surface_numbers : list of int
+        The file's numbers of the surfaces left out because Zemax ignores them.
     """
 
     text: str
     folds: list[ZmxFold]
     file_surface_numbers: list[int]
+    ignored_surface_numbers: list[int] = field(default_factory=list)
 
 
 def needs_unfolding(text: str) -> bool:
-    """True if the text has a coordinate break or a mirror surface."""
-    return _HAS_FOLD_ELEMENT.search(text) is not None
+    """True if the text has a coordinate break, a mirror or an ignored surface."""
+    return _HAS_FOLD_ELEMENT.search(text) is not None or _IS_IGNORED.search(text) is not None
 
 
 # ------------------------------------------------------------------ reading the blocks
@@ -179,6 +189,11 @@ class _Surface:
         """The surface type, e.g. STANDARD, COORDBRK, EVENASPH (STANDARD if not given)."""
         words = self.words("TYPE")
         return words[1].upper() if words and len(words) > 1 else "STANDARD"
+
+    @property
+    def is_ignored(self) -> bool:
+        """True if Zemax is set to ignore the surface."""
+        return any(_IS_IGNORED.match(line) for line in self.lines[1:])
 
     @property
     def is_mirror(self) -> bool:
@@ -321,6 +336,7 @@ def unfold_zmx_text(text: str) -> UnfoldedZmx:
         text="\n".join([*header, *unfolder.output_lines(), *tail]),
         folds=unfolder.folds,
         file_surface_numbers=[surface.number for surface in unfolder.kept],
+        ignored_surface_numbers=unfolder.ignored,
     )
 
 
@@ -332,6 +348,7 @@ class _Unfolder:
         self.kept: list[_Surface] = []
         self.folds: list[ZmxFold] = []
         self.waiting: list[ZmxFold] = []  # folds with no kept surface after them yet
+        self.ignored: list[int] = []  # file numbers of the surfaces Zemax ignores
         self.mirrors_passed = 0
 
     # --- the walk
@@ -342,6 +359,11 @@ class _Unfolder:
         while index <= last:
             surface = self.surfaces[index]
             is_break, is_mirror = surface.kind == "COORDBRK", surface.is_mirror
+            if surface.is_ignored and 0 < index < last:
+                self._refuse_stop(surface, "a surface Zemax ignores")
+                self.ignored.append(surface.number)
+                index += 1
+                continue
             if (is_break or is_mirror) and (index == 0 or index == last):
                 where = "first" if index == 0 else "last"
                 raise ZmxImportError(

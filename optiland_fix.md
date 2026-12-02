@@ -164,6 +164,15 @@ entry to "Retired".
 - **Remove when:** a release writes `___BLANK` with the material's own numbers.
 
 
+### Zemax reader traces ignored surfaces
+- **Tracked in:** [evaluation#48](https://github.com/raycrafter-optical-design/evaluation/issues/48).
+- **Where:** `raycrafter/core/zmx_unfold.py`, which drops them from the text (raycrafter#182).
+- **Problem (0.6.3):** a surface Zemax is set to ignore (sixth number of `HIDE`) is traced.
+- **Upstream status:** not tried on `master`. Not filed.
+- **Remove when:** a release leaves such surfaces out; RayCrafter still needs the file's
+  surface numbers then.
+
+
 ### A ray that cannot be placed on an even asphere counts as transmitted
 - **Tracked in:** [evaluation#8](https://github.com/raycrafter-optical-design/evaluation/issues/8).
 - **Where:** `raycrafter/core/optic_builder.py`, section "Optiland's even asphere"
