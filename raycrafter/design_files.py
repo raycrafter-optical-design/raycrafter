@@ -141,8 +141,8 @@ class DesignFileMethods:
     def reimport_original_zmx(self, discard_changes: bool = False) -> list[str]:
         """Rebuild the design from the Zemax file it was imported from, with today's importer.
 
-        This is as if the file had just been imported again with ``load_zmx``: the design has
-        no project file, counts as saved, and its undo history and named designs are gone.
+        Only the bench is replaced: the project file and named designs stay, and undo brings
+        the old bench back.
 
         Returns
         -------
@@ -153,8 +153,7 @@ class DesignFileMethods:
         ------
         ValueError
             If the design was not imported from a Zemax file, the importer now rejects it, or
-            the design has changes (made since the import, or unsaved) and ``discard_changes``
-            is False.
+            the design has been changed since the import and ``discard_changes`` is False.
 
         Example
         -------

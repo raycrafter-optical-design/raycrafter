@@ -107,6 +107,8 @@ def test_file_menu_new_save_open_import_and_export(
     assert window.windowTitle() == "Untitled (imported from design.zmx)[*] - RayCrafter"
     window.files.reimport_zmx()  # nothing was changed: no question
     assert len(answers) == 2
+    window.undo()  # the re-import is an undo step: the edited bench comes back
+    assert window.model.state.image_z == edited_image_z
 
     window.model.state.image_z += 5.0
     window.record_undo_step()

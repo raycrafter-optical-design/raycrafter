@@ -1032,16 +1032,11 @@ class DesignTools(
         """Import the Zemax file this design came from again, with the current importer.
 
         Only a design imported from a .zmx file has its original (see ``imported_from`` in
-        ``get_design``). The design is rebuilt from that file as if it had just been imported:
-        no project file, saved, no undo history, named designs gone. Returns the design and
-        any notes. If the design has been changed since it was imported, or has unsaved
-        changes, this is refused (they would be lost) unless ``discard_changes`` is true.
+        ``get_design``). Only the bench is replaced, by a fresh import of that file: the project
+        file and named designs stay, and undo brings the old bench back. Returns the design and
+        any notes. If the design has been changed since it was imported, this is refused (those
+        changes would be lost) unless ``discard_changes`` is true.
         """
-        if self.model.has_unsaved_changes() and not discard_changes:
-            raise ValueError(
-                "The design has unsaved changes, which re-importing would lose. Call "
-                "save_project first, or pass discard_changes=true to throw them away."
-            )
         try:
             notes = self.model.reimport_original_zmx(discard_changes)
         except ZmxImportError as error:

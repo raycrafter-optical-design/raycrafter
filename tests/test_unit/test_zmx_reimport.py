@@ -41,16 +41,31 @@ def test_reimporting_an_unmodified_design_gives_the_same_bench(imported_model):
     assert imported_model.project_path is None and not imported_model.has_unsaved_changes()
 
 
-def test_reimporting_acts_like_import_zmx(imported_model):
-    imported_model.add_field()
+def test_reimporting_replaces_only_the_bench_and_can_be_undone(imported_model, tmp_path):
     imported_model.add_named_design("kept")
-    imported_model.record_undo_step()
-    assert imported_model.named_designs
+    imported_model.add_lens("AC254-100-A")
+    project_path = tmp_path / "design.raycrafter"
+    imported_model.save_project(project_path)
+    modified = state_to_dict(imported_model.state)
+    assert not imported_model.has_unsaved_changes()
 
     imported_model.reimport_original_zmx(discard_changes=True)
 
-    assert imported_model.named_designs == [] and imported_model.chosen_design is None
-    assert not imported_model.undo()
+    assert imported_model.project_path == project_path
+    assert [design.name for design in imported_model.named_designs] == ["kept"]
+    assert len(imported_model.state.elements) == 2
+    assert imported_model.has_unsaved_changes()
+
+    assert imported_model.undo()
+    assert len(imported_model.state.elements) == 3
+    assert state_to_dict(imported_model.state) == modified
+
+
+def test_a_file_name_with_no_last_component_still_reimports(imported_model):
+    source = imported_model.state.imported_from
+    imported_model.state.imported_from = replace(source, file_name="/")
+    imported_model.reimport_original_zmx()
+    assert imported_model.state.imported_from.file_name == "original.zmx"
 
 
 def test_a_modified_design_is_refused_unless_the_changes_may_be_discarded(imported_model):

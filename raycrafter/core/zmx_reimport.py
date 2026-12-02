@@ -3,7 +3,7 @@
 A design imported from a ZMX file keeps the file's bytes (``OpticalState.imported_from``). The
 importer improves from release to release, so the design can be rebuilt from those bytes.
 This module does that for a state; ``OpticalModel.reimport_original_zmx`` replaces the bench
-with the result, exactly as ``OpticalModel.load_zmx`` does for a file chosen by the user.
+with the result as an undoable edit of the bench (the project file and named designs stay).
 """
 
 from __future__ import annotations
@@ -14,6 +14,8 @@ from pathlib import Path
 from raycrafter.core.state import OpticalState
 from raycrafter.core.zmx_import import ZmxImport, load_zmx
 from raycrafter.lenscatalog.catalog import LensCatalog
+
+FALLBACK_NAME = "original.zmx"  # if the stored file name has no usable last component
 
 
 def why_cannot_reimport(state: OpticalState) -> str | None:
@@ -69,6 +71,6 @@ def reimport_original_zmx(
         )
     with tempfile.TemporaryDirectory(prefix="raycrafter_reimport_") as folder:
         # Only the final name component: the stored name is never trusted as a path.
-        file_path = Path(folder) / Path(state.imported_from.file_name).name
+        file_path = Path(folder) / (Path(state.imported_from.file_name).name or FALLBACK_NAME)
         file_path.write_bytes(state.imported_from.content())
         return load_zmx(str(file_path), catalog)

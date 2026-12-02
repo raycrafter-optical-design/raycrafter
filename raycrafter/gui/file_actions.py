@@ -328,7 +328,7 @@ class FileActions:
     def reimport_zmx(self) -> None:
         """File > Re-import Original ZMX: rebuild the design from the file it was imported from.
 
-        Asks first if that would lose the user's edits (or other unsaved changes).
+        Replaces only the bench (an undo step); asks first if that would lose the user's edits.
         """
         if not self.model.can_reimport_original_zmx():
             return
@@ -344,8 +344,6 @@ class FileActions:
             )
             if answer != QMessageBox.StandardButton.Yes:
                 return
-        elif not self.confirm_discard_changes("re-importing the original ZMX"):
-            return
         try:
             notes = self.model.reimport_original_zmx(discard_changes=True)
         except ZmxImportError as error:
@@ -353,7 +351,10 @@ class FileActions:
                 self.window, "Re-import failed", f"Could not re-import {file_name}:\n{error}"
             )
             return
-        self._show_replaced_design()
+        # Not _show_replaced_design: that treats the result as a fresh, saved design. This is an
+        # edit, so the redraw records it as an undo step (the model already has).
+        self.window.show_new_design()
+        self.update_title()
         if notes:
             QMessageBox.information(
                 self.window,

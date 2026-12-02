@@ -971,27 +971,28 @@ class OpticalModel:
             If the file cannot be read or describes something RayCrafter cannot show. The
             bench is then left as it was.
         """
-        return self._replace_with_import(zmx_import.load_zmx(file_path, self.catalog))
-
-    def can_reimport_original_zmx(self) -> bool:
-        """Whether the design carries the ZMX file it came from (``zmx_reimport``)."""
-        return zmx_reimport.why_cannot_reimport(self.state) is None
-
-    def reimport_original_zmx(self, discard_changes: bool = False) -> list[str]:
-        """Rebuild the bench from its embedded ZMX file, as ``load_zmx`` would.
-
-        Returns the import notes. Details, and the ``ValueError`` cases, are in
-        ``zmx_reimport.reimport_original_zmx``.
-        """
-        imported = zmx_reimport.reimport_original_zmx(self.state, self.catalog, discard_changes)
-        return self._replace_with_import(imported)
-
-    def _replace_with_import(self, imported: zmx_import.ZmxImport) -> list[str]:
-        """Make an imported design the bench: no project file, saved, no undo history."""
+        imported = zmx_import.load_zmx(file_path, self.catalog)
         self.state = imported.state
         self.project_path = None
         self.named_designs = []
         self.chosen_design = None
         self.mark_saved()
         self.clear_undo_history()
+        return imported.notes
+
+    def can_reimport_original_zmx(self) -> bool:
+        """Whether the design carries the ZMX file it came from (``zmx_reimport``)."""
+        return zmx_reimport.why_cannot_reimport(self.state) is None
+
+    def reimport_original_zmx(self, discard_changes: bool = False) -> list[str]:
+        """Replace only the bench with a fresh import of its embedded ZMX file; undoable.
+
+        The project file and the named designs stay, and the design counts as unsaved if it
+        now differs from the saved one. Returns the import notes. Details, and the
+        ``ValueError`` cases, are in ``zmx_reimport.reimport_original_zmx``.
+        """
+        imported = zmx_reimport.reimport_original_zmx(self.state, self.catalog, discard_changes)
+        self.record_undo_step()  # anything not yet a step, so that undo returns to it
+        self.state = imported.state
+        self.record_undo_step()
         return imported.notes
