@@ -95,7 +95,8 @@ def left_out_message(left_out: Sequence[str]) -> str:
         return ""
     listing = "\n".join(f"  - {item}" for item in left_out)
     return (
-        "A ZMX file cannot hold all of this design. Not stored in it:\n"
+        "A ZMX file is for checking the design in Zemax, and cannot hold all of it. "
+        "Not stored in it:\n"
         f"{listing}\n"
-        "Save a RayCrafter project file (.raycrafter) to keep them."
+        "A RayCrafter project file (.raycrafter) keeps all of these."
     )

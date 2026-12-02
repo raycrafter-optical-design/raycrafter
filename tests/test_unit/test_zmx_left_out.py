@@ -62,7 +62,9 @@ def test_the_model_returns_the_list_when_it_saves(tmp_path):
     model.set_detector(shape="round", diameter_mm=8.0)
     left_out = model.save_zmx(str(tmp_path / "design.zmx"))
     assert left_out == ["the detector"]
-    assert "Save a RayCrafter project file" in left_out_message(left_out)
+    assert "A RayCrafter project file (.raycrafter) keeps all of these" in left_out_message(
+        left_out
+    )
 
 
 def test_the_bench_warns_and_the_tool_returns_the_list(tmp_path):
