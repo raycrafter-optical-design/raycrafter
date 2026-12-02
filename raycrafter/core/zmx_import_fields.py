@@ -25,7 +25,6 @@ from dataclasses import dataclass, replace
 import numpy as np
 
 from raycrafter.core.analysis import trace_spot
-from raycrafter.core.gaps import MIN_IMAGE_GAP_MM
 from raycrafter.core.state import AnyField, BeamField, OpticalState, PlacedAperture
 from raycrafter.core.zmx_import_apertures import RayExtent
 from raycrafter.core.zmx_import_surfaces import (
@@ -104,8 +103,11 @@ def stop_in_air(
     if on_a_lens or not grouping.lenses or number <= grouping.lens_surface_numbers[0][0]:
         return None
     file_number = file_numbers[number]
-    own = next((air for air in grouping.air_apertures if air.surface_number == number), None)
-    if own is not None:
+    own = next(
+        (air for air in grouping.air_apertures if air.surface_number == number and air.aperture),
+        None,
+    )
+    if own is not None and own.aperture is not None:
         grouping.air_apertures.remove(own)  # it is imported after all
         diameter_mm = 2.0 * own.aperture.semi_aperture_mm
         source = "the file's aperture there"
@@ -137,8 +139,7 @@ def stop_in_air(
 
 
 def settle_stop_in_air(state: OpticalState, air_stop: AirStop, notes: list[str]) -> None:
-    """Keep the stop's aperture only if it suits the imported beams, make room between it
-    and the image plane, and tell the user.
+    """Keep the stop's aperture only if it suits the imported beams, and tell the user.
 
     With an entrance pupil diameter the beams are centred on the first lens, not aimed
     through a stop behind it, so tilted ones may miss an aperture that in Zemax they would
@@ -157,13 +158,6 @@ def settle_stop_in_air(state: OpticalState, air_stop: AirStop, notes: list[str])
         f"{where} and was imported as an aperture, the stop, {aperture.diameter_mm:g} mm "
         f"across ({air_stop.size_source})."
     )
-    nearest_image_z = aperture.z + MIN_IMAGE_GAP_MM
-    if state.elements[-1] is aperture and state.image_z < nearest_image_z:
-        notes.append(
-            f"The image plane was moved back {nearest_image_z - state.image_z:g} mm, to be "
-            f"{MIN_IMAGE_GAP_MM:g} mm behind that aperture."
-        )
-        state.image_z = nearest_image_z
 
 
 def _blocks_the_fields(state: OpticalState, aperture: PlacedAperture) -> bool:

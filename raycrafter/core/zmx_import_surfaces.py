@@ -58,15 +58,26 @@ class SurfaceExtras:
         Half-widths in x and y of a rectangular aperture (SQAP), which does block rays.
     model_glass : tuple of float or None
         Index, Abbe number and partial dispersion offset of a model glass (``___BLANK``).
+    unsupported_aperture : str
+        What the surface has that RayCrafter cannot import and Optiland does not read, in
+        words ("an obscuration", "an elliptical aperture"); empty if nothing.
     """
 
     comment: str = ""
+    unsupported_aperture: str = ""
     model_glass: tuple[float, float, float] | None = None
     semi_diameter_mm: float | None = None
     square_half_widths_mm: tuple[float, float] | None = None
 
 
 MODEL_GLASS = "___BLANK"  # the name a ZMX file gives a model glass
+# Aperture keywords that Optiland does not read and RayCrafter has no element for.
+UNSUPPORTED_APERTURES = {
+    "OBSC": "a circular obscuration",
+    "SQOB": "a rectangular obscuration",
+    "ELOB": "an elliptical obscuration",
+    "ELAP": "an elliptical aperture",
+}
 
 _SURFACE_START = re.compile(r"^SURF\s+\d+", re.MULTILINE)
 
@@ -92,6 +103,8 @@ def read_surface_extras(text: str, surface_count: int) -> list[SurfaceExtras]:
                 continue
             if words[0] == "COMM":
                 surface.comment = line.strip()[len("COMM") :].strip()
+            if words[0] in UNSUPPORTED_APERTURES and not surface.unsupported_aperture:
+                surface.unsupported_aperture = UNSUPPORTED_APERTURES[words[0]]
             try:
                 if words[0] == "DIAM" and len(words) > 1:
                     surface.semi_diameter_mm = float(words[1])
@@ -120,10 +133,17 @@ class ClearAperture:
         Radius of the round aperture, or of the largest circle inside the rectangle.
     square_half_widths_mm : tuple of float or None
         For a rectangular aperture, its half-widths in x and y.
+    inner_radius_mm : float
+        For an annular aperture (CLAP with a minimum radius), the radius of its blocked
+        centre; 0 for an ordinary one.
+    is_off_centre : bool
+        True if the file centres the aperture off the axis (OBDC).
     """
 
     semi_aperture_mm: float
     square_half_widths_mm: tuple[float, float] | None = None
+    inner_radius_mm: float = 0.0
+    is_off_centre: bool = False
 
     def describe(self) -> str:
         """E.g. "a 38 mm round aperture" or "a 35 x 48 mm rectangular aperture"."""
@@ -135,16 +155,18 @@ class ClearAperture:
 
 @dataclass
 class AirAperture:
-    """An aperture on a surface with air on both sides, which RayCrafter cannot model.
+    """An aperture on a surface with air on both sides, to become an aperture element.
 
     ``surface_number`` is the surface's number in what Optiland read; ``file_number`` is its
-    number in the file, which is what the user is told.
+    number in the file, which is what the user is told. ``aperture`` is None if the surface
+    has only something RayCrafter cannot import (``unsupported``, e.g. an obscuration).
     """
 
     surface_number: int
     file_number: int
     comment: str
-    aperture: ClearAperture
+    aperture: ClearAperture | None
+    unsupported: str = ""
 
 
 @dataclass
@@ -161,7 +183,8 @@ class SurfaceGrouping:
         For each lens, True if the file gives one of its surfaces an aperture. Otherwise
         Zemax blocks no rays at the lens, whatever size it is drawn.
     air_apertures : list of AirAperture
-        Apertures on surfaces in air, which were left out.
+        Apertures on surfaces in air, in the file's order. The stop's is taken out when it
+        is made the stop aperture; ``zmx_import_apertures`` turns the others into elements.
     image_z : float
         z of the image plane.
     """

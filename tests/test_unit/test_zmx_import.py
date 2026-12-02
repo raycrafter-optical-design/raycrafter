@@ -210,7 +210,7 @@ def test_apertures_in_the_file_are_read_reported_or_respected(tmp_path):
         ],
     )
     loaded = load_zmx(zmx_path, OpticalModel().catalog)
-    _singlet, cube, paraxial = loaded.state.elements
+    _singlet, baffle, cube, paraxial = loaded.state.elements
     notes = "\n".join(loaded.notes)
 
     assert cube.semi_aperture == pytest.approx(6.0) and not cube.is_negative
@@ -222,8 +222,10 @@ def test_apertures_in_the_file_are_read_reported_or_respected(tmp_path):
     assert "Paraxial f=+50 mm has no aperture in the file" in notes
     assert "RayCrafter blocks rays outside the size the file draws it (2 mm across)" in notes
 
-    assert 'Surface 4 ("baffle") has a 10 mm round aperture in air' in notes
-    assert "it blocks some of the file's rays" in notes
+    # The baffle is now an aperture of the file's size, which blocks the rays Zemax blocks.
+    assert baffle.diameter_mm == pytest.approx(10.0)
+    assert 'Surface 4 ("baffle") has a 10 mm round aperture in air; it was imported as' in notes
+    assert "it blocks some of the file's rays, as in Zemax" in notes
 
 
 def test_a_surface_of_another_shape_is_refused(mixed_bench, tmp_path):
@@ -272,13 +274,14 @@ def test_comments_and_apertures_after_a_fold_are_read_by_the_files_surface_numbe
         ],
     )
     loaded = load_zmx(zmx_path, OpticalModel().catalog)
-    singlet, mirror, cube = loaded.state.elements
+    singlet, mirror, baffle, cube = loaded.state.elements
     notes = "\n".join(loaded.notes)
 
     assert mirror.shape.value == "rectangle" and (mirror.width_mm, mirror.length_mm) == (40, 60)
     assert cube.semi_aperture == pytest.approx(6.0)
     assert "12 x 16 mm rectangular aperture" in notes
     assert 'Surface 7 ("baffle") has a 10 mm round aperture in air' in notes
+    assert baffle.diameter_mm == pytest.approx(10.0)  # behind the mirror, in front of the cube
     # The fold sits 30 mm behind the lens, and the cube 10 mm further on.
     assert mirror.z == pytest.approx(singlet.back_z + 30.0)
     assert cube.z == pytest.approx(mirror.z + 10.0 + 10.0)

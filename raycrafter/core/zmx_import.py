@@ -31,8 +31,9 @@ Because the import is lossy, the file's exact bytes are kept with the design
 
 Fields and the stop are in ``zmx_import_fields``: the stop is made the aperture stop, and each
 field angle and wavelength a RayCrafter field. Clear apertures, and what the file's rays do at
-them, are in ``zmx_import_apertures``. What the file says about its surfaces beyond what
-Optiland reads is in ``zmx_import_surfaces``.
+them, are in ``zmx_import_apertures``, which also makes an aperture element of each aperture on
+a surface in air (a baffle, a dummy surface) behind the source plane. What the file says about
+its surfaces beyond what Optiland reads is in ``zmx_import_surfaces``.
 """
 
 from __future__ import annotations
@@ -75,7 +76,8 @@ from raycrafter.core.zmx_folds import (
     placed_mirrors,
 )
 from raycrafter.core.zmx_import_apertures import (
-    note_apertures_in_air,
+    apertures_from_air,
+    make_room_for_image,
     note_lenses_that_block_more_than_zemax,
     traced_ray_extent,
 )
@@ -202,7 +204,7 @@ def load_zmx(file_path: str, catalog: LensCatalog) -> ZmxImport:
             source_z = AXIS_START_Z
 
         note_lenses_that_block_more_than_zemax(grouping, ray_extent, notes)
-        note_apertures_in_air(grouping.air_apertures, ray_extent, notes)
+        air_apertures = apertures_from_air(grouping, surface_z, source_z, ray_extent, notes)
 
         for lens in grouping.lenses:
             if not lens.is_paraxial and lens.part_number.startswith("Imported"):
@@ -215,6 +217,9 @@ def load_zmx(file_path: str, catalog: LensCatalog) -> ZmxImport:
     if air_stop is not None:
         elements.append(air_stop.aperture)
         first_surfaces.append(air_stop.surface_number)
+    for aperture, surface_number in air_apertures:
+        elements.append(aperture)
+        first_surfaces.append(surface_number)
     state = OpticalState(
         elements=in_path_order(elements, first_surfaces, folds, mirrors),
         image_z=grouping.image_z,
@@ -227,6 +232,7 @@ def load_zmx(file_path: str, catalog: LensCatalog) -> ZmxImport:
     )
     if air_stop is not None:
         settle_stop_in_air(state, air_stop, notes)
+    make_room_for_image(state, notes)
     # The file itself (as it was, folds and all), and the bench as imported, are kept with the
     # design (ImportedSource).
     state.imported_from = ImportedSource.from_bytes(
@@ -434,9 +440,15 @@ def _lenses_from_surfaces(
             # any aperture matter.
             if not shape.is_flat:
                 notes.append(f"Surface {file_number} is curved but has air on both sides; ignored.")
-            if aperture is not None:
+            if aperture is not None or extras.unsupported_aperture:
                 grouping.air_apertures.append(
-                    AirAperture(surface_number, file_number, extras.comment, aperture)
+                    AirAperture(
+                        surface_number,
+                        file_number,
+                        extras.comment,
+                        aperture,
+                        extras.unsupported_aperture,
+                    )
                 )
         z += thickness
 
@@ -540,7 +552,13 @@ def _clear_aperture(surface, extras: SurfaceExtras) -> ClearAperture | None:
     aperture = surface.aperture
     r_max = getattr(aperture, "r_max", None) if aperture is not None else None
     if r_max is not None:
-        return ClearAperture(float(r_max))
+        return ClearAperture(
+            float(r_max),
+            inner_radius_mm=float(getattr(aperture, "r_min", 0.0) or 0.0),
+            is_off_centre=bool(
+                getattr(aperture, "offset_x", 0.0) or getattr(aperture, "offset_y", 0.0)
+            ),
+        )
     if extras.square_half_widths_mm is not None:
         return ClearAperture(min(extras.square_half_widths_mm), extras.square_half_widths_mm)
     return None

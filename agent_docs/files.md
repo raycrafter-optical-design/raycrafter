@@ -24,7 +24,8 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   `optiland_fix.md`): `SurfaceExtras`, `read_surface_extras`; the shared records `ClearAperture`,
   `AirAperture`, `SurfaceGrouping`; `FIRST_SURFACE_Z`, `surface_z_values`.
 - `c.zmx_import_apertures`: `RayExtent`, `traced_ray_extent` (also finds where the rays meet
-  each fold mirror), the notes on lenses that block more than Zemax and on air apertures.
+  each fold mirror), the notes on lenses that block more than Zemax, `apertures_from_air`
+  (air apertures -> `PlacedAperture`s, or a note why not) and `make_room_for_image`.
 - `c.zmx_import_fields`: stop (`mark_stop`, `stop_in_air`, `settle_stop_in_air`) and fields
   (`fields_from_optic`, field angles).
 - `c.zmx_folds`: the folds as bench elements: `mirror_faces` (z, face axes), `placed_mirrors`
@@ -47,8 +48,14 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
 - `c.zmx_import._read_optic` doubles a floating stop's size (OL workaround).
 - `c.zmx_import_fields.mark_stop`: a file's stop on a lens surface makes that lens the stop; the flds fill
   it only with FLOA. `stop_in_air` / `settle_stop_in_air`: a stop in air behind the first
-  lens becomes a stop aperture (left out if it would block the unaimed flds; the image is kept
-  `MIN_IMAGE_GAP_MM` behind it). Other air apertures are only reported (#22).
+  lens becomes a stop aperture (left out if it would block the unaimed flds). Other round air
+  apertures behind the SP become set apertures, blocking or not (`apertures_from_air`, #22).
+  Left out with a note: at/in front of the SP (incl. a stop in front, which sets the SP),
+  obscurations and elliptical (`SurfaceExtras.unsupported_aperture`), off-centre (OBDC), size 0,
+  two at one z (the wider goes), or not fitting beside a lens (`gaps.touching_gap_mm`, a
+  catalogue lens may be thicker than the file's). SQAP -> inscribed circle, CLAP r_min>0 ->
+  outer circle, both noted. `make_room_for_image` (any last aperture, stop incl.) keeps the
+  image `MIN_IMAGE_GAP_MM` behind it. Rectangular openings stay round (#23).
 - `c.zmx_export`: `save_zmx`: the OL system (`c.optic_builder.build_optic_for_beam` /
   `build_optic_for_object`) written by OL, then its text corrected for Zemax
   (`fix_semi_diameters`, `set_glass_catalogues` from the vendors' files,
@@ -104,7 +111,7 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   #146 entries number them 12 and 13, as on that branch: files from it open too, as every
   upgrade from 11, 12 and 13 adds all the missing keys.
 - After Import ZMX the design counts as saved. "Lock focus" is not stored in files.
-- Known gaps parked as issues (#10, #11, #12, #24; air apertures not imported #22; detector
+- Known gaps parked as issues (#10, #11, #12, #24; detector
   not in ZMX #105).
 
 ## Log
@@ -276,3 +283,10 @@ file extras and shared records (`SurfaceExtras`, `ClearAperture`, `AirAperture`,
 `SurfaceGrouping`, `FIRST_SURFACE_Z`) -> `c.zmx_import_surfaces`, so no new module imports
 `c.zmx_import`. No behaviour change. Rob agreed (plan for #22 #148 #65).
 W: 1314 lines, and #22, #148 and #65 each add to it.
+
+### 261202 Apertures in air are imported as apertures (#22)
+D: every round aperture in air behind the SP (SQAP: the circle inside it; annulus: its outer
+circle) becomes a set aperture, blocking or not. Left out with a note: in front of or at the SP,
+obscurations, elliptical, off-centre, size 0, wider of two at one z, ones that do not fit beside
+a lens. The image is moved behind any last aperture. Rob agreed.
+W: the bench should match the file; leaving them out let through rays Zemax blocks.

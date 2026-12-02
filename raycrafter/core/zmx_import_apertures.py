@@ -6,8 +6,11 @@ RayCrafter blocks rays that Zemax lets through, and the apertures in air that we
 Clear apertures: Zemax blocks rays only at surfaces with an aperture (CLAP, FLAP, SQAP);
 a semi-diameter (DIAM) only sets the drawn size. RayCrafter blocks rays at every lens rim.
 A lens with no aperture in the file keeps its catalogue or drawn size, which is usually the
-real one, and the user is told if that blocks rays Zemax lets through. Apertures on surfaces
-in air, other than the stop's, are not imported and are reported.
+real one, and the user is told if that blocks rays Zemax lets through. An aperture on a
+surface in air (a baffle, a dummy surface) behind the source plane becomes a set aperture of
+the same diameter, whether or not it blocks the file's rays (``apertures_from_air``); the
+stop's is made by ``zmx_import_fields.stop_in_air``. Those it cannot import (in front of the
+source plane, obscurations, off-axis ones, ones that do not fit) are left out and reported.
 """
 
 from __future__ import annotations
@@ -17,6 +20,10 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
+from raycrafter.core import gaps
+from raycrafter.core.gaps import MIN_IMAGE_GAP_MM
+from raycrafter.core.placement import Z_TOLERANCE_MM
+from raycrafter.core.state import OpticalState, PlacedAperture
 from raycrafter.core.zmx_folds import MirrorFace, radius_on_face
 from raycrafter.core.zmx_import_surfaces import AirAperture, ClearAperture, SurfaceGrouping
 
@@ -129,23 +136,131 @@ def note_lenses_that_block_more_than_zemax(
         )
 
 
-def note_apertures_in_air(
-    air_apertures: list[AirAperture], ray_extent: RayExtent | None, notes: list[str]
-) -> None:
-    """Tell the user about each aperture in air that was left out, and whether it matters."""
-    for air_aperture in air_apertures:
-        number, aperture = air_aperture.surface_number, air_aperture.aperture
-        if ray_extent is None:
-            effect = "whether it blocks any of the file's rays was not checked"
-        elif _blocks_rays(aperture, ray_extent, number):
-            effect = "it blocks some of the file's rays, which RayCrafter lets through"
+def apertures_from_air(
+    grouping: SurfaceGrouping,
+    surface_z: list[float],
+    source_z: float,
+    ray_extent: RayExtent | None,
+    notes: list[str],
+) -> list[tuple[PlacedAperture, int]]:
+    """Make an aperture of each aperture the file has on a surface in air, and tell the user.
+
+    The aperture keeps the file's diameter, whether or not it blocks any of the file's rays,
+    so that the bench matches the file. A rectangular one (SQAP) becomes the circle inside it,
+    an annular one its outer circle. Each is returned with its surface's number (in what
+    Optiland read), to be put among the lenses in path order. These are left out, each with
+    a note:
+
+    - one at or in front of the source plane, where RayCrafter's beams start;
+    - one centred off the axis, of no size, or that is only an obscuration or something else
+      RayCrafter cannot import;
+    - one that cannot stand where the file puts it: at the same place as a narrower aperture,
+      or too close to a lens (a catalogue lens may be thicker than the file's, and a concave
+      face needs room, see ``gaps.touching_gap_mm``).
+    """
+    candidates: list[tuple[AirAperture, PlacedAperture]] = []
+    for air in grouping.air_apertures:
+        problem = _why_not_imported(air, surface_z[air.surface_number], source_z)
+        if problem is not None:
+            notes.append(f"{_surface_name(air)} {problem}, so it was left out.")
         else:
-            effect = "none of the file's rays reach its edge"
-        label = f' ("{air_aperture.comment}")' if air_aperture.comment else ""
+            assert air.aperture is not None  # checked by _why_not_imported
+            diameter_mm = 2.0 * air.aperture.semi_aperture_mm
+            candidates.append((air, PlacedAperture(surface_z[air.surface_number], diameter_mm)))
+
+    kept: list[tuple[PlacedAperture, int]] = []
+    for position, (air, aperture) in enumerate(candidates):
+        problem = _why_it_cannot_stand(position, candidates, grouping)
+        if problem is not None:
+            notes.append(f"{_surface_name(air)} {problem}, so it was left out.")
+        else:
+            kept.append((aperture, air.surface_number))
+            notes.append(_imported_note(air, aperture, ray_extent))
+    return kept
+
+
+def _surface_name(air: AirAperture) -> str:
+    """E.g. 'Surface 16 ("baffle")'."""
+    label = f' ("{air.comment}")' if air.comment else ""
+    return f"Surface {air.file_number}{label}"
+
+
+def _why_not_imported(air: AirAperture, z_mm: float, source_z: float) -> str | None:
+    """Why this surface's aperture cannot be imported at all, as 'has ...'; None if it can."""
+    if air.aperture is None:
+        return f"has {air.unsupported} in air, which RayCrafter cannot import"
+    has = f"has {air.aperture.describe()} in air"
+    if air.aperture.is_off_centre:
+        return f"{has}, centred off the axis, which RayCrafter cannot import"
+    if not air.aperture.semi_aperture_mm > 0.0:
+        return f"{has}, which has no size"
+    if z_mm <= source_z + Z_TOLERANCE_MM:
+        return f"{has} at or in front of the source plane, where RayCrafter's beams start"
+    return None
+
+
+def _why_it_cannot_stand(
+    position: int, candidates: list[tuple[AirAperture, PlacedAperture]], grouping: SurfaceGrouping
+) -> str | None:
+    """Why candidate ``position`` cannot stand where the file puts it, as 'has ...'; else None."""
+    air, aperture = candidates[position]
+    assert air.aperture is not None
+    has = f"has {air.aperture.describe()} in air"
+    for other_position, (other_air, other) in enumerate(candidates):
+        if other_position == position or abs(other.z - aperture.z) > Z_TOLERANCE_MM:
+            continue
+        # Two apertures in one place: only the narrower one matters (the earlier, if equal).
+        if (other.diameter_mm, other_position) < (aperture.diameter_mm, position):
+            return f"{has} at the same place as the narrower one on surface {other_air.file_number}"
+    for lens, numbers in zip(grouping.lenses, grouping.lens_surface_numbers):
+        if numbers[-1] < air.surface_number:  # the lens is in front of the aperture
+            room_mm = aperture.z - lens.back_z - gaps.touching_gap_mm(lens, aperture)
+        else:
+            room_mm = lens.z - aperture.z - gaps.touching_gap_mm(aperture, lens)
+        if room_mm < -Z_TOLERANCE_MM:
+            return f"{has} that does not fit beside {lens.part_number}"
+    return None
+
+
+def _imported_note(air: AirAperture, aperture: PlacedAperture, ray_extent: RayExtent | None) -> str:
+    """The note on an aperture that was imported: what it was, what became of it, its effect."""
+    clear = air.aperture
+    assert clear is not None
+    text = f"{_surface_name(air)} has {clear.describe()} in air; it was imported as an aperture "
+    text += f"{aperture.diameter_mm:g} mm across"
+    if clear.square_half_widths_mm is not None:
+        text += " (the circle inside it)"
+    if clear.inner_radius_mm > 0.0:
+        text += f" (its outer circle: the file blocks the middle {2 * clear.inner_radius_mm:g} mm)"
+    if air.unsupported:
+        text += f" (the file also has {air.unsupported} there, which was not imported)"
+    surface = air.surface_number
+    if ray_extent is None:
+        return text + "; whether it blocks any of the file's rays was not checked."
+    circle_blocks = bool(ray_extent.radius[surface] > clear.semi_aperture_mm)
+    if circle_blocks and _blocks_rays(clear, ray_extent, surface):
+        return text + ", and it blocks some of the file's rays, as in Zemax."
+    if circle_blocks:
+        return text + ", and it blocks some of the file's rays that Zemax lets through."
+    return text + ", and none of the file's rays reach its edge."
+
+
+def make_room_for_image(state: OpticalState, notes: list[str]) -> None:
+    """Move the image plane back if the last element is an aperture it is too close to.
+
+    An aperture and the image plane must be at least MIN_IMAGE_GAP_MM apart (``gaps``), while
+    a file may put the image on its last surface. The user is told.
+    """
+    last = state.elements[-1] if state.elements else None
+    if not isinstance(last, PlacedAperture):
+        return
+    nearest_image_z = last.z + MIN_IMAGE_GAP_MM
+    if state.image_z < nearest_image_z:
         notes.append(
-            f"Surface {air_aperture.file_number}{label} has {aperture.describe()} in air. RayCrafter does not "
-            f"import that yet, so it was left out; {effect}."
+            f"The image plane was moved back {nearest_image_z - state.image_z:g} mm, to be "
+            f"{MIN_IMAGE_GAP_MM:g} mm behind the last aperture."
         )
+        state.image_z = nearest_image_z
 
 
 def _blocks_rays(aperture: ClearAperture, ray_extent: RayExtent, surface_number: int) -> bool:
