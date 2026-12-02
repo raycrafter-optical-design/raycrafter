@@ -9,7 +9,8 @@ Each lesson is a folder here holding two files, written to be read and reviewed 
   is written as an image whose address is ``step:N/KIND``, e.g.
   ``![Where the beams land](step:2/image_plane)``; ``step:1,2/KIND`` compares steps on the same
   scales. The kinds are listed in ``raycrafter.lessons.pictures``. Pictures in one
-  paragraph stand side by side.
+  paragraph stand side by side. A diagram on which the student draws rays by hand, in
+  RayMan, is ``![caption](rayman:NAME.json)`` (``raycrafter.lessons.rayman``).
 - ``steps.py``: one ``Step`` for each heading (``raycrafter.lessons.lesson``). A step builds
   its design with the Python API (``Bench``), names the plots and teaching overlays to show,
   and lists ``Check``s: numbers the text quotes, computed from the design, so that a test
