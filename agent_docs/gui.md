@@ -93,7 +93,9 @@ report_3d, window, apertures, fold_mirrors, windows_media, detector, drop_downs,
   would not (`MW.suit_lock_focus_to_chosen_design`). The Compare page is built in a separate
   `ReportProcess` from a thread and served by `r.page_server`; the button stays pressed and
   says Building…/Opening… until the browser shows the page. The context bar's page stack is as
-  wide as its current page (`ContextBar._fit_to_current_page`), leaving room for the bar.
+  wide as its current page (`ContextBar._fit_to_current_page`), leaving room for the bar. In a
+  narrow window the bar gives way in order (`ContextBar.fit_to_width`, #128): the title is
+  elided or hidden, then this bar collapses to one button with a menu (`DesignBar.set_compact`).
 - `teaching_overlays`: `TeachingOverlays` on the SV (View > Teaching overlays; `GROUP_NAMES`);
   `MW.show_teaching_group`, `MW.update_teaching_overlays` (fast path, only while one is on).
 - `lesson_actions`: Help > Optics tutorials (`LessonActions`: server, signals for the page's
@@ -199,7 +201,8 @@ report_3d, window, apertures, fold_mirrors, windows_media, detector, drop_downs,
 - macOS: context bar lives in the title bar (`put_in_title_bar`); light palette forced.
 - Icons are drawn in code; no image files are shipped.
 - The window must fit a small laptop screen (about 1150 px wide, tested): nothing may force it
-  wider. A long label needs `setMinimumWidth(1)`; the bottom tab bars scroll when too narrow.
+  wider, and no context bar page may push the focus lock into the toolbar's overflow (tested;
+  the catalogue filters at 1150 px have only about 10 px to spare). A long label needs `setMinimumWidth(1)`; the bottom tab bars scroll when too narrow.
   `g.app.fit_to_screen` stops it opening larger than the screen.
 
 ## Log
@@ -332,3 +335,8 @@ D: neither the bar's drop-down nor the gap menu offers Air; select the gap with 
 Delete. Rob's choice.
 W: choosing Air made the medium vanish, and with it the selection: surprising, and unlike
 removing anything else.
+
+### 261202 A narrow context bar gives way in a set order (#128)
+D: title elided, then hidden; then the design controls collapse to one button with a menu
+(Update included); catalogue range sliders 10 px shorter. Tool settings and focus lock stay.
+W: Rob chose this over a separate design strip (costs plot height) or an always-compact button.
