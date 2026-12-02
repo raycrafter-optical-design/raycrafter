@@ -5,10 +5,13 @@ import math
 import numpy as np
 import pytest
 
+from raycrafter import Bench
 from raycrafter.core import OpticalModel, analysis
 from raycrafter.core.beam_crossing import compute_beam_crossing
 from raycrafter.core.image_surface import image_sag_mm, set_image_radius
 from raycrafter.core.project_file import load_project, save_project
+from raycrafter.core.scene import build_scene
+from raycrafter.report.figures import draw_ray_diagram
 
 FOCAL_MM = 100.0
 BEAM_MM = 4.0
@@ -127,3 +130,33 @@ def test_zmx_export_and_import_keep_the_radius_also_behind_a_mirror(tmp_path, fo
 
     assert other.state.image_radius_mm == pytest.approx(-80.0)
     assert len(other.state.elements) == len(model.state.elements)
+
+
+def test_scripts_set_and_read_the_radius():
+    bench = Bench()
+    bench.set_image_radius(-120.0)
+    assert bench.image_radius_mm == -120.0
+    assert bench.state().image_radius_mm == -120.0
+    with pytest.raises(ValueError, match="radius"):
+        bench.set_image_radius(0.2)
+    bench.set_image_radius(None)
+    assert math.isinf(bench.image_radius_mm)
+
+
+@pytest.mark.parametrize("radius_mm", [-80.0, math.inf])
+def test_the_drawings_follow_the_surface(radius_mm):
+    model = ideal_lens()
+    model.set_image_radius(radius_mm)
+
+    image = next(each for each in build_scene(model.state).objects if each.name == "image")
+    z = image.meshes[0].vertices[:, 2]
+    axes = draw_ray_diagram(model.state, analysis.trace_fast(model.state)).axes[0]
+
+    if math.isinf(radius_mm):
+        assert np.ptp(z) == 0.0
+    else:
+        assert z.min() < model.state.image_z - 0.5
+        assert any(
+            len(line.get_xdata()) > 2 and np.isclose(max(line.get_xdata()), model.state.image_z)
+            for line in axes.lines
+        )

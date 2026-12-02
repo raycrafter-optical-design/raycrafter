@@ -28,6 +28,7 @@ from raycrafter.core.state import OpticalState
 
 # A smaller radius than this (either sign) is taken to be a mistake.
 SMALLEST_IMAGE_RADIUS_MM = 1.0
+DRAWN_HALF_HEIGHT_MM = 12.5  # a curved image is drawn at least this far from the axis
 
 
 def checked_image_radius(radius_mm: float | None) -> float:
@@ -125,6 +126,13 @@ def on_vertex_plane(
     dy/dz), cross the plane through its vertex."""
     sag = image_sag_mm(state.image_radius_mm, x_mm, y_mm)
     return x_mm - slope_x * sag, y_mm - slope_y * sag
+
+
+def image_half_height_mm(state: OpticalState) -> float:
+    """How far from the axis a curved image is drawn: as far as the widest lens, if the
+    sphere reaches that far."""
+    widest = max((lens.semi_aperture for lens in state.lenses), default=DRAWN_HALF_HEIGHT_MM)
+    return min(max(widest, DRAWN_HALF_HEIGHT_MM), abs(state.image_radius_mm))
 
 
 def image_profile(state: OpticalState, half_height_mm: float, points: int = 81) -> tuple:

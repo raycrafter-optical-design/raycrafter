@@ -536,6 +536,11 @@ class Bench(
         return float(self._state().image_z)
 
     @property
+    def image_radius_mm(self) -> float:
+        """Radius of the image surface (inf: flat). Change it with ``set_image_radius``."""
+        return float(self._state().image_radius_mm)
+
+    @property
     def selected_field_index(self) -> int:
         """The field that autofocus and the single-field analyses use (see ``select_field``)."""
         return self._state().selected_field_index
