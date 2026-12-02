@@ -239,6 +239,8 @@ EXPLANATIONS = {
             "A sloping line means the beam walks across the aperture as it scans, and light is "
             "lost towards the edges of the field. Beams swing about where they cross the source "
             "plane (or about the aperture stop while the fields fill it).",
+            "The scan angle is the <b>optical</b> one, of the beam to the axis. A scan mirror "
+            "turns half of it.",
         ],
     ),
     "pupil_power": (

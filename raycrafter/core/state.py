@@ -615,7 +615,8 @@ class ScanMirror:
     thickness_mm : float
         The mirror turns about an axis half of this behind its face; 0 puts it on the face.
     max_scan_angle_deg : float
-        The scan's beams reach this angle to each side of the axis.
+        The scan's beams reach this angle to each side of the axis: the optical angle, twice
+        the mirror's turn.
     angle_count : int
         How many angles the scan has.
     """

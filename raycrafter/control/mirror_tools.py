@@ -48,7 +48,8 @@ class MirrorTools:
         The mirror is overfilled by the laser, so its outline sets each beam. While it is
         ``enabled`` the fields are its scan: ``angle_count`` angles from
         -``max_scan_angle_deg`` to +``max_scan_angle_deg``, each at every wavelength of the
-        scan. A field's angle is twice the mirror's turn from rest, where it is at 45
+        scan. These are optical angles: a field's angle is twice the mirror's (mechanical)
+        turn from rest, where it is at 45
         degrees to the laser, which arrives from below in the side view. Switching it on
         takes the minor diameter, angles and wavelengths from the fields unless given, and
         replaces them. Meanwhile ``set_field`` cannot set a diameter, angle or offset (a

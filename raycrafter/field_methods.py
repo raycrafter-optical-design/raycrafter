@@ -263,7 +263,8 @@ class FieldMethods:
         thickness_mm : float, optional
             The mirror turns about an axis half of this behind its face (at first 0).
         max_scan_angle_deg : float, optional
-            Angle of the outermost beams to the axis: twice the mirror's turn.
+            Optical angle of the outermost beams to the axis: twice the mirror's turn, so
+            twice a galvo's mechanical angle.
         angle_count : int, optional
             How many angles, evenly spread; an odd number includes 0.
 

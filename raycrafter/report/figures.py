@@ -853,7 +853,9 @@ def draw_vignetting(result: VignettingResult) -> Figure:
 
 def draw_pupil_walk(result: BackApertureResult) -> Figure:
     """Where the beam's centre is on the back aperture (y and x) against scan angle."""
-    figure, axes = new_axes(WIDE_FIGURE_SIZE, WIDE_MARGINS, "scan angle (deg)", "beam centre (mm)")
+    figure, axes = new_axes(
+        WIDE_FIGURE_SIZE, WIDE_MARGINS, "optical scan angle (deg)", "beam centre (mm)"
+    )
     if result.angles_deg.size == 0:
         axes.set_title(result.unavailable_reason, fontsize=10, color=palette.TEXT)
         return figure
@@ -884,7 +886,7 @@ def draw_pupil_power(result: BackApertureResult) -> Figure:
     """The power off the scan mirror and in the back aperture against scan angle."""
     curves = power_curves(result)
     label = power_axis_label(result)
-    figure, axes = new_axes(WIDE_FIGURE_SIZE, WIDE_MARGINS, "scan angle (deg)", label)
+    figure, axes = new_axes(WIDE_FIGURE_SIZE, WIDE_MARGINS, "optical scan angle (deg)", label)
     if not curves:
         axes.set_title(result.unavailable_reason, fontsize=10, color=palette.TEXT)
         return figure

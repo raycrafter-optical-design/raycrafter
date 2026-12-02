@@ -105,7 +105,8 @@ def set_scan_mirror(
     thickness_mm : float, optional
         The mirror turns about an axis half of this behind its face; 0 puts it on the face.
     max_scan_angle_deg : float, optional
-        The beams' angles reach this far to each side of the axis (twice the mirror's turn).
+        The beams' angles reach this far to each side of the axis: the optical angle, twice
+        the mirror's turn.
     angle_count : int, optional
         How many angles, evenly spread; an odd number includes 0. One is the axis alone.
 

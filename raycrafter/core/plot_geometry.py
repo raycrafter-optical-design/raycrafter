@@ -713,7 +713,9 @@ def scan_mirror_text(state: OpticalState) -> str:
     mirror = state.scan_mirror
     count = scan_angles_deg(state).size
     angles = (
-        "1 angle" if count == 1 else f"{count} angles to \u00b1{mirror.max_scan_angle_deg:g} deg"
+        "1 angle"
+        if count == 1
+        else f"{count} angles to \u00b1{mirror.max_scan_angle_deg:g} deg optical"
     )
     return f"{mirror.minor_diameter_mm:g} mm minor axis, {mirror.thickness_mm:g} mm thick; {angles}"
 

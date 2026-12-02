@@ -122,6 +122,8 @@ class ValueControl:
         Decimal places shown and kept.
     exponent : float
         Of the slider's power law: above 1 gives small values more room.
+    tip : str
+        The tooltip of the row, if it needs one.
     """
 
     attribute: str
@@ -131,6 +133,7 @@ class ValueControl:
     step: float
     decimals: int
     exponent: float = 1.0
+    tip: str = ""
 
     def make_slider(self) -> ScaledSlider:
         """A new slider and box for this value."""
@@ -194,7 +197,14 @@ MIRROR_CONTROLS = {
         exponent=2.0,
     ),
     "angle_deg": ValueControl(
-        "max_scan_angle_deg", "Max scan angle (deg)", (0.0, 15.0), SCAN_ANGLE_RANGE_DEG, 0.1, 1
+        "max_scan_angle_deg",
+        "Max optical scan angle (deg)",
+        (0.0, 15.0),
+        SCAN_ANGLE_RANGE_DEG,
+        0.1,
+        1,
+        tip="The optical angle: of the outermost beams to the axis, to each side. The mirror "
+        "turns half of this (a galvo's mechanical angle is half the number here).",
     ),
 }
 # Its other values, with a box only: (attribute, label, what it is).
@@ -365,7 +375,10 @@ class FieldEditor(QWidget):
         )
         slider.drag_finished.connect(self.drag_finished.emit)
         self.mirror_sliders[control.attribute] = slider
-        self.form.addRow(control.label, slider)
+        label = QLabel(control.label)
+        for widget in (label, slider):  # a ScaledSlider passes it to its parts
+            widget.setToolTip(control.tip)
+        self.form.addRow(label, slider)
 
     def _add_mirror_boxes(self, grid: QGridLayout, first_row: int) -> None:
         """The mirror's boxes, in rows of ``grid`` that keep their room while hidden."""
