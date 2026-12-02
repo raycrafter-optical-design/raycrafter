@@ -114,3 +114,9 @@ D: `DesignTools`, its mixins and the link moved out of `m`, which holds only the
 aliases for the old import paths. Rob agreed.
 W: `Bench` and the window use them too. The name "remote" rejected: a headless `Bench` is local.
 X: 261124 "MCP server uses the official `mcp` SDK, in its own package" (where the tools live).
+
+### 261202 Slow agent analyses run in a worker process (#127)
+D: link calls in `BACKGROUND_TOOL_NAMES` run on a copy of the design in a separate process
+(`ct.tool_process`); the status bar says so; given up after 100 s. Rob agreed.
+W: a thread stalled redraws by up to 100 ms, and OL has numba parallel code. Capping sizes alone
+would still freeze slow machines.
