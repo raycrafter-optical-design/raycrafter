@@ -49,6 +49,29 @@ def plain_reference(element: ElementRef) -> ElementRef:
 
 
 @dataclass
+class WindowSpec:
+    """What makes a lens a window: a flat, parallel plate (see ``raycrafter.core.windows``).
+
+    Its diameter is the lens's (``PlacedLens.semi_aperture``) and its surfaces follow from
+    these; the spec is kept so the window can be shown and edited as a window.
+
+    Attributes
+    ----------
+    material : str
+        The glass, as a surface names it (``raycrafter.core.materials``).
+    thickness_mm : float
+        Centre thickness, in mm.
+    coating : str
+        The coating of both faces (a key of ``windows.WINDOW_COATINGS``), or
+        ``windows.UNCOATED``.
+    """
+
+    material: str
+    thickness_mm: float
+    coating: str
+
+
+@dataclass
 class PlacedLens:
     """One lens on the optical axis: its prescription, position, orientation and size.
 
@@ -97,6 +120,11 @@ class PlacedLens:
     element_id : str
         Names this element however it is moved (see ``new_element_id``). Not compared: two
         benches that differ only in ids are the same design.
+    window : WindowSpec or None
+        Set only for a window, a flat plate RayCrafter makes itself (#185).
+    medium_after : str
+        What fills the gap behind this element, up to the next one or the image plane: "air"
+        (the default), or a medium such as water (see ``raycrafter.core.media``, #186).
     """
 
     part_number: str
@@ -113,6 +141,8 @@ class PlacedLens:
     is_stop: bool = False
     is_back_aperture: bool = False
     element_id: str = field(default_factory=new_element_id, compare=False)
+    window: WindowSpec | None = None
+    medium_after: str = "air"
 
     @property
     def is_paraxial(self) -> bool:
@@ -198,6 +228,8 @@ class PlacedAperture:
         As for ``PlacedLens``.
     element_id : str
         As for ``PlacedLens``.
+    medium_after : str
+        As for ``PlacedLens``.
     """
 
     z: float
@@ -207,6 +239,7 @@ class PlacedAperture:
     is_stop: bool = False
     is_back_aperture: bool = False
     element_id: str = field(default_factory=new_element_id, compare=False)
+    medium_after: str = "air"
 
     @property
     def is_open(self) -> bool:
@@ -276,7 +309,7 @@ class PlacedMirror:
         kept, so that changing back restores them.
     label : str
         The user's name for the mirror, or "".
-    assembly_id, locked_to_next, element_id
+    assembly_id, locked_to_next, element_id, medium_after
         As for ``PlacedLens``.
     is_stop, is_back_aperture : bool
         Always False: a mirror takes neither role. Here so that every element has them.
@@ -295,6 +328,7 @@ class PlacedMirror:
     is_stop: bool = False
     is_back_aperture: bool = False
     element_id: str = field(default_factory=new_element_id, compare=False)
+    medium_after: str = "air"
 
     @property
     def name(self) -> str:
@@ -413,7 +447,8 @@ class ObjectPoint(_FieldWavelength):
 
     This is the other kind of field: the point at ``height_x_mm``, ``height_y_mm`` on the
     source plane (``OpticalState.source_z``, which is then the object plane) sends out a cone
-    of rays of half-angle asin(``numerical_aperture``) about its chief ray. The chief ray is
+    of rays of half-angle asin(``numerical_aperture`` / n) about its chief ray, n being the
+    index of the medium the point is in (air: 1; see ``raycrafter.core.media``). The chief ray is
     aimed at the centre of the first lens. A design has either beams or object points, never
     both (``OpticalState.has_finite_object``).
 
@@ -423,7 +458,7 @@ class ObjectPoint(_FieldWavelength):
         Position of the point on the object plane, from the axis (positive y is up in the
         side view; x is out of it).
     numerical_aperture : float
-        Object-space NA, the sine of the cone's half-angle; between 0 and 1.
+        Object-space NA, n times the sine of the cone's half-angle; above 0 and below n.
     wavelength_nm : float
         Wavelength the rays are traced at.
     colour : str or None
@@ -645,6 +680,11 @@ class OpticalState:
         are then beams that do not fill the stop.
     beam_profile : BeamProfile
         Whether the beams are uniform or Gaussian (see ``raycrafter.core.beam_profile``).
+    source_medium : str
+        What fills the gap from the source plane to the first element: "air" (the default) or
+        a medium such as water, in which the fields are then defined (see
+        ``raycrafter.core.media``). Each other gap's is ``medium_after`` of the element in
+        front of it.
     """
 
     elements: list[AnyElement] = field(default_factory=list)
@@ -663,6 +703,7 @@ class OpticalState:
     fields_fill_stop: bool = False
     scan_mirror: ScanMirror = field(default_factory=ScanMirror)
     beam_profile: BeamProfile = BeamProfile.UNIFORM
+    source_medium: str = "air"
 
     @property
     def selected_field(self) -> AnyField:
@@ -678,6 +719,27 @@ class OpticalState:
     def lenses(self) -> list[PlacedLens]:
         """The lenses among the elements, left to right (a new list: do not edit it)."""
         return [element for element in self.elements if isinstance(element, PlacedLens)]
+
+    def medium_behind(self, element_index: int) -> str:
+        """What fills the gap behind an element (``medium_after``); for -1 (the gap from the
+        source plane, ``gaps.SOURCE_GAP_INDEX``) or an empty bench, ``source_medium``."""
+        if element_index < 0 or not self.elements:
+            return self.source_medium
+        return self.elements[element_index].medium_after
+
+    def medium_at_source(self) -> str:
+        """What the source plane is in: the medium of the gap it lies in. With beams an
+        aperture may stand in front of it; the gap behind that aperture is then the one."""
+        in_front = [
+            index
+            for index, element in enumerate(self.elements)
+            if element.back_z <= self.source_z + 1e-9
+        ]
+        return self.medium_behind(in_front[-1] if in_front else -1)
+
+    def image_medium(self) -> str:
+        """What the image plane is in: the medium of the gap behind the last element."""
+        return self.medium_behind(len(self.elements) - 1)
 
     def last_back_z(self) -> float:
         """z of the back of the rightmost element (0 if the bench is empty)."""
@@ -798,7 +860,8 @@ def _element_from_dict(data: dict) -> AnyElement:
     if "diameter_mm" in data:
         return PlacedAperture(**data)
     surfaces = [LensSurface(**surface) for surface in data["surfaces"]]
-    return PlacedLens(**{**data, "surfaces": surfaces})
+    window = None if data.get("window") is None else WindowSpec(**data["window"])
+    return PlacedLens(**{**data, "surfaces": surfaces, "window": window})
 
 
 def state_from_dict(data: dict) -> OpticalState:

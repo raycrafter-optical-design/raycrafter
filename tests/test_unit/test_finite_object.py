@@ -246,7 +246,7 @@ def test_a_version_1_project_loads_with_its_fields_as_beams():
     ("change", "message"),
     [
         (lambda data: data["fields"][0].update(kind="laser"), "kind 'laser'"),
-        (lambda data: data["fields"][0].update(numerical_aperture=1.5), "between 0 and 1"),
+        (lambda data: data["fields"][0].update(numerical_aperture=1.5), "less than the index"),
         (
             lambda data: data["fields"].append(project_to_dict(OpticalModel().state)["fields"][0]),
             "mixes beams and object points",

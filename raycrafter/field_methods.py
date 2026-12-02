@@ -79,7 +79,8 @@ class FieldMethods:
         height_x_mm, height_y_mm : float, optional
             Where an object point is on the source plane.
         numerical_aperture : float, optional
-            An object point's object-space NA; between 0 and 1.
+            An object point's object-space NA, n sin(theta): above 0 and below the index n
+            of the medium the object is in (1 in air).
 
         Returns
         -------

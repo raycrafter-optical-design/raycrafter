@@ -14,7 +14,8 @@ data. Each lens's full prescription is stored, so a later catalogue update canno
 saved design.
 
 ``FORMAT_VERSION`` is raised whenever the file gains data or changes meaning. An older file
-is upgraded one version at a time (``_UPGRADES``) before it is read; a newer one is refused.
+is upgraded one version at a time (``project_upgrades.UPGRADES``) before it is read; a newer
+one is refused.
 """
 
 from __future__ import annotations
@@ -25,16 +26,17 @@ import math
 import os
 import stat
 import tempfile
-from collections.abc import Callable, Sequence
-from dataclasses import asdict, dataclass, field
+from collections.abc import Sequence
+from dataclasses import dataclass, field
 from pathlib import Path
 
-from raycrafter.core import fold_mirrors
+from raycrafter.core import fold_mirrors, media, windows
 from raycrafter.core.apertures import make_aperture
 from raycrafter.core.beam_profile import set_beam_profile
 from raycrafter.core.detector import set_detector
 from raycrafter.core.field_colours import available_rules
 from raycrafter.core.fields import check_rays_per_field
+from raycrafter.core.materials import check_medium
 from raycrafter.core.named_designs import NamedDesign, add_design
 from raycrafter.core.optic_builder import is_diverging
 from raycrafter.core.placement import source_plane_problem
@@ -44,13 +46,12 @@ from raycrafter.core.prescription import (
     unsupported_asphere_reason,
     without_trailing_dummies,
 )
+from raycrafter.core.project_upgrades import UPGRADES
 from raycrafter.core.scan_mirror import check_settings, fields_match_mirror
 from raycrafter.core.state import (
-    DEFAULT_RAYS_PER_FIELD,
     AnyElement,
     AnyField,
     BeamField,
-    BeamProfile,
     ColourRule,
     Detector,
     ImportedSource,
@@ -72,7 +73,9 @@ FORMAT_NAME = "raycrafter-project"
 # 9: named designs (#81). 10: scan mirror (#79). 11: beam profile (#133).
 # 12: aspheric surfaces (#2). 13, 14: a surface's own clear aperture and stop (#146).
 # 15: an element may be a fold mirror (#150). 16: a glass may be a model glass (#177).
-FORMAT_VERSION = 16
+# 17: an element may be a window (#185); a model glass may be given at the e line.
+# 18: a gap may hold a medium: each element's "medium_after" and "source_medium" (#186).
+FORMAT_VERSION = 18
 # Elements that touch may be listed out of order by this much, from rounding.
 Z_ORDER_TOLERANCE_MM = 1e-9
 
@@ -93,6 +96,7 @@ DESIGN_KEYS = [
     "fields_fill_stop",
     "scan_mirror",
     "beam_profile",
+    "source_medium",
 ]
 TOP_LEVEL_KEYS = [
     "format",
@@ -111,6 +115,7 @@ COMMON_LENS_KEYS = ["type", "part", "front_z_mm"]
 GLASS_LENS_KEYS = ["flipped", "surfaces"]
 PARAXIAL_LENS_KEYS = ["focal_length_mm"]
 APERTURE_KEYS = ["type", "front_z_mm", "diameter_mm"]
+WINDOW_KEYS = ["type", "front_z_mm", "diameter_mm", "thickness_mm", "material", "coating"]
 FOLD_MIRROR_KEYS = [
     "type",
     "front_z_mm",
@@ -278,6 +283,7 @@ def _design_to_dict(state: OpticalState) -> dict:
         "fields_fill_stop": state.fields_fill_stop,
         "scan_mirror": {key: getattr(state.scan_mirror, key) for key in MIRROR_KEYS},
         "beam_profile": str(state.beam_profile),
+        "source_medium": state.source_medium,
     }
 
 
@@ -315,8 +321,20 @@ def element_to_dict(element: AnyElement, on_bench: bool = True) -> dict:
             "length_mm": element.length_mm,
             "label": element.label,
         }
+    elif element.window is not None:
+        # A window is made from its spec (``windows``), so its surfaces are not stored.
+        data = {
+            "type": "window",
+            "front_z_mm": element.z,
+            "diameter_mm": 2.0 * element.semi_aperture,
+            "thickness_mm": element.window.thickness_mm,
+            "material": element.window.material,
+            "coating": element.window.coating,
+        }
     else:
         data = _lens_to_dict(element)
+    # What fills the gap behind it; kept in a user part too, for its inner gaps.
+    data["medium_after"] = element.medium_after
     if on_bench:
         data["assembly"] = element.assembly_id
         data["locked_to_next"] = element.locked_to_next
@@ -554,11 +572,21 @@ def _design_from_dict(data: dict, prefix: str) -> OpticalState:
         set_beam_profile(state, profile)
     except ValueError as error:
         raise ProjectFileError(f"{prefix}beam_profile: {error}.") from error
+    state.source_medium = _medium(data["source_medium"], f"{prefix}source_medium")
     _check_stop(state.elements, prefix)
     _check_back_aperture(state.elements, prefix)
     problem = source_plane_problem(state)
     if problem is not None:
         raise ProjectFileError(f"{prefix}source_z_mm is {source_z} mm. {problem}.")
+    for index, element in enumerate(state.elements):
+        if isinstance(element, PlacedAperture) and element.diameter_mm is None:
+            problem = media.open_aperture_problem(state, index)
+            if problem is not None:
+                raise ProjectFileError(f"{prefix}element {index} is an open aperture. {problem}.")
+    try:
+        media.check_numerical_apertures(state)
+    except ValueError as error:
+        raise ProjectFileError(f"{prefix}{error}.") from error
     return state
 
 
@@ -667,189 +695,6 @@ def _check_assemblies(
             )
 
 
-def _designs_in(data: dict) -> list[dict]:
-    """The designs a project holds: its own, the imported bench if there is one, and the
-    named designs.
-
-    For the upgrades, which must change them all. Anything malformed is left out.
-    """
-    designs = [data]
-    source = data.get("imported_from")
-    if isinstance(source, dict) and isinstance(source.get("imported_design"), dict):
-        designs.append(source["imported_design"])
-    named = data.get("named_designs")
-    if isinstance(named, list):
-        designs += [
-            entry["design"]
-            for entry in named
-            if isinstance(entry, dict) and isinstance(entry.get("design"), dict)
-        ]
-    return designs
-
-
-def _upgrade_from_version_1(data: dict) -> dict:
-    """Version 1 had beams only, without a "kind": mark each one as a beam.
-
-    Anything malformed is left as it is, for the checks that follow to name.
-    """
-    for design in _designs_in(data):
-        if isinstance(design.get("fields"), list):
-            for field_data in design["fields"]:
-                if isinstance(field_data, dict):
-                    field_data.setdefault("kind", "beam")
-    return data
-
-
-def _upgrade_from_version_2(data: dict) -> dict:
-    """Version 2 always drew five rays per field."""
-    for design in _designs_in(data):
-        design.setdefault("rays_per_field", DEFAULT_RAYS_PER_FIELD)
-    return data
-
-
-def _upgrade_from_version_3(data: dict) -> dict:
-    """Version 3 drew a field in its own colour if it had one, with no design-wide rule."""
-    for design in _designs_in(data):
-        fields = design.get("fields")
-        has_own_colour = isinstance(fields, list) and any(
-            isinstance(field_data, dict) and field_data.get("colour") is not None
-            for field_data in fields
-        )
-        design.setdefault(
-            "colour_rule", str(ColourRule.CUSTOM if has_own_colour else ColourRule.WAVELENGTH)
-        )
-    return data
-
-
-def _upgrade_from_version_4(data: dict) -> dict:
-    """Version 4 had lenses only, listed as "lenses"."""
-    for design in _designs_in(data):
-        if "lenses" in design:
-            design["elements"] = design.pop("lenses")
-    return data
-
-
-def _upgrade_from_version_5(data: dict) -> dict:
-    """Version 5 had no detector."""
-    for design in _designs_in(data):
-        design.setdefault("detector", None)
-    return data
-
-
-def _upgrade_from_version_6(data: dict) -> dict:
-    """Version 6 had no aperture stop."""
-    for design in _designs_in(data):
-        design.setdefault("fields_fill_stop", False)
-        if isinstance(design.get("elements"), list):
-            for element in design["elements"]:
-                if isinstance(element, dict):
-                    element.setdefault("is_stop", False)
-    return data
-
-
-def _upgrade_from_version_7(data: dict) -> dict:
-    """Version 7 had no back aperture."""
-    for design in _designs_in(data):
-        if isinstance(design.get("elements"), list):
-            for element in design["elements"]:
-                if isinstance(element, dict):
-                    element.setdefault("is_back_aperture", False)
-    return data
-
-
-def _upgrade_from_version_8(data: dict) -> dict:
-    """Version 8 had no named designs."""
-    data.setdefault("named_designs", [])
-    return data
-
-
-def _upgrade_from_version_9(data: dict) -> dict:
-    """Version 9 had no scan mirror."""
-    for design in _designs_in(data):
-        design.setdefault("scan_mirror", asdict(ScanMirror()))
-    return data
-
-
-def _upgrade_from_version_10(data: dict) -> dict:
-    """Version 10 had no beam profile: every beam was uniform."""
-    for design in _designs_in(data):
-        design.setdefault("beam_profile", str(BeamProfile.UNIFORM))
-    return data
-
-
-def _upgrade_from_version_11(data: dict) -> dict:
-    """Version 11 had spherical and flat surfaces only."""
-    return _upgrade_surfaces(data)
-
-
-def _upgrade_from_version_12(data: dict) -> dict:
-    """Version 12 gave every surface of a lens the lens's clear aperture."""
-    return _upgrade_surfaces(data)
-
-
-def _upgrade_from_version_13(data: dict) -> dict:
-    """Version 13 had no stop of a lens's own: a lens that is the stop had it at the front."""
-    return _upgrade_surfaces(data)
-
-
-def _upgrade_from_version_14(data: dict) -> dict:
-    """Version 14 had no fold mirrors, which an older RayCrafter could not read."""
-    return data
-
-
-def _upgrade_from_version_15(data: dict) -> dict:
-    """Version 15 had no model glasses, which an older RayCrafter could not build."""
-    return data
-
-
-def _upgrade_surfaces(data: dict) -> dict:
-    """Add whatever a design's surfaces lack (``add_missing_surface_keys``)."""
-    for design in _designs_in(data):
-        add_missing_surface_keys(design.get("elements"))
-    return data
-
-
-def add_missing_surface_keys(elements: object) -> None:
-    """Give each surface of these element dictionaries what older files may lack: no conic
-    constant or aspheric terms (#2), no clear aperture and no stop of its own (#146). Also
-    used for user parts.
-
-    Every key is added at each step, as development versions of RayCrafter used the numbers
-    12 and 13 for files with either kind. Anything malformed is left for the checks that
-    follow to name.
-    """
-    if not isinstance(elements, list):
-        return
-    for element in elements:
-        if isinstance(element, dict) and isinstance(element.get("surfaces"), list):
-            for surface in element["surfaces"]:
-                if isinstance(surface, dict):
-                    surface.setdefault("conic", 0.0)
-                    surface.setdefault("aspheric_coefficients", [])
-                    surface.setdefault("semi_aperture_mm", None)
-                    surface.setdefault("is_own_stop", False)
-
-
-# Format version -> function that turns a file of that version into the next version's layout.
-_UPGRADES: dict[int, Callable[[dict], dict]] = {
-    1: _upgrade_from_version_1,
-    2: _upgrade_from_version_2,
-    3: _upgrade_from_version_3,
-    4: _upgrade_from_version_4,
-    5: _upgrade_from_version_5,
-    6: _upgrade_from_version_6,
-    7: _upgrade_from_version_7,
-    8: _upgrade_from_version_8,
-    9: _upgrade_from_version_9,
-    10: _upgrade_from_version_10,
-    11: _upgrade_from_version_11,
-    12: _upgrade_from_version_12,
-    13: _upgrade_from_version_13,
-    14: _upgrade_from_version_14,
-    15: _upgrade_from_version_15,
-}
-
-
 def _upgraded(data: dict) -> dict:
     """The file's data in the current version's layout, upgrading it one step at a time."""
     version = data.get("format_version")
@@ -861,7 +706,7 @@ def _upgraded(data: dict) -> dict:
             f"format version {version}). Update RayCrafter to open it."
         )
     while version < FORMAT_VERSION:
-        data = _UPGRADES[version](data)
+        data = UPGRADES[version](data)
         version += 1
         data["format_version"] = version
     return data
@@ -883,18 +728,23 @@ def element_from_dict(data: object, where: str, on_bench: bool = True) -> AnyEle
         "paraxial": COMMON_LENS_KEYS + PARAXIAL_LENS_KEYS,
         "aperture": APERTURE_KEYS,
         "fold_mirror": FOLD_MIRROR_KEYS,
+        "window": WINDOW_KEYS,
     }
     if element_type not in keys_of_type:
         expected = ", ".join(f'"{name}"' for name in keys_of_type)
         raise ProjectFileError(f"{where} has type {element_type!r}; expected one of {expected}.")
-    _check_keys(data, keys_of_type[element_type] + (BENCH_KEYS if on_bench else []), where)
+    expected_keys = keys_of_type[element_type] + ["medium_after"]
+    _check_keys(data, expected_keys + (BENCH_KEYS if on_bench else []), where)
     element: AnyElement
     if element_type == "aperture":
         element = _aperture_from_dict(data, where)
     elif element_type == "fold_mirror":
         element = _fold_mirror_from_dict(data, where)
+    elif element_type == "window":
+        element = _window_from_dict(data, where)
     else:
         element = _lens_from_dict(data, where)
+    element.medium_after = _medium(data["medium_after"], f"{where} medium_after")
     if on_bench:
         assembly = data["assembly"]
         element.assembly_id = None if assembly is None else _integer(assembly, f"{where} assembly")
@@ -909,6 +759,19 @@ def _aperture_from_dict(data: dict, where: str) -> PlacedAperture:
     diameter_mm = None if diameter is None else _number(diameter, f"{where} diameter_mm")
     try:
         return make_aperture(_number(data["front_z_mm"], f"{where} front_z_mm"), diameter_mm)
+    except ValueError as error:
+        raise ProjectFileError(f"{where}: {error}.") from error
+
+
+def _window_from_dict(data: dict, where: str) -> PlacedLens:
+    try:
+        return windows.make_window(
+            diameter_mm=_number(data["diameter_mm"], f"{where} diameter_mm"),
+            thickness_mm=_number(data["thickness_mm"], f"{where} thickness_mm"),
+            material=_text(data["material"], f"{where} material"),
+            coating=_text(data["coating"], f"{where} coating"),
+            z=_number(data["front_z_mm"], f"{where} front_z_mm"),
+        )
     except ValueError as error:
         raise ProjectFileError(f"{where}: {error}.") from error
 
@@ -1026,10 +889,9 @@ def _field_from_dict(data: object, where: str) -> AnyField:
 def _object_point_from_dict(data: dict, where: str) -> ObjectPoint:
     numerical_aperture = _number(data["numerical_aperture"], f"{where} numerical_aperture")
     wavelength_nm = _number(data["wavelength_nm"], f"{where} wavelength_nm")
-    if not 0 < numerical_aperture < 1 or wavelength_nm <= 0:
-        raise ProjectFileError(
-            f"{where} needs a numerical aperture between 0 and 1 and a positive wavelength."
-        )
+    # It must also be less than the index of the medium it is in, checked with the design.
+    if not 0 < numerical_aperture or wavelength_nm <= 0:
+        raise ProjectFileError(f"{where} needs a positive numerical aperture and wavelength.")
     return ObjectPoint(
         height_x_mm=_number(data["height_x_mm"], f"{where} height_x_mm"),
         height_y_mm=_number(data["height_y_mm"], f"{where} height_y_mm"),
@@ -1116,6 +978,16 @@ def _text(value: object, where: str) -> str:
 
 def _optional_text(value: object, where: str) -> str | None:
     return None if value is None else _text(value, where)
+
+
+def _medium(value: object, where: str) -> str:
+    """A medium's name, one RayCrafter offers (``materials.check_medium``)."""
+    name = _text(value, where)
+    try:
+        check_medium(name)
+    except ValueError as error:
+        raise ProjectFileError(f"{where}: {error}.") from error
+    return name
 
 
 def _list(value: object, where: str) -> list:

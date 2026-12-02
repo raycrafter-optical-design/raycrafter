@@ -508,6 +508,8 @@ def insert_elements(
         raise ValueError(problem)
 
     _give_own_ids(state, new_elements)
+    # It fills the gap it lands in on both sides (``media``): its own inner gaps are its own.
+    new_elements[-1].medium_after = state.medium_behind(new_index - 1)
     elements[new_index:new_index] = new_elements
     state.source_z = widened.source_z
     new_indices = list(range(new_index, new_index + len(new_elements)))

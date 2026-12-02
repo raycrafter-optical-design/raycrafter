@@ -30,6 +30,8 @@ import copy
 import functools
 from dataclasses import astuple, fields, replace
 
+import numpy as np
+
 from raycrafter.core import assemblies, gaps, optic_builder, placement
 from raycrafter.core.prescription import LensSurface
 from raycrafter.core.state import BeamField, OpticalState, PlacedLens, new_element_id
@@ -84,7 +86,9 @@ def principal_planes_z(
         return lenses[0].z, lenses[0].z  # a thin lens is its own principal plane
     state = lenses_alone(lenses, wavelength_nm)
     paraxial = optic_builder.build_optic(state).paraxial
-    if optic_builder.is_afocal(float(paraxial.f2())):
+    with np.errstate(divide="ignore"):  # a run with no power (a window) has f = infinity
+        focal_length_mm = float(paraxial.f2())
+    if optic_builder.is_afocal(focal_length_mm):
         return None
     # Optiland gives the front principal plane relative to the first surface, and the rear
     # one relative to the image surface.
@@ -246,10 +250,13 @@ def replace_lenses(
         raise ValueError(f"{name} does not fit here. {problem}")
 
     following = [elements[index] for index in followers]
-    for lens in new_run:
+    for position, lens in enumerate(new_run):
         lens.assembly_id = old_run[0].assembly_id
         lens.locked_to_next = True
+        # Each gap keeps its medium (``media``); a longer run's extra gaps take the last one's.
+        lens.medium_after = old_run[min(position, len(old_run) - 1)].medium_after
     new_run[-1].locked_to_next = old_run[-1].locked_to_next
+    new_run[-1].medium_after = old_run[-1].medium_after
     elements[first_index : last_index + 1] = new_run
     take_up_own_stop(state, new_run)
 

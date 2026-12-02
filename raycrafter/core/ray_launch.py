@@ -49,6 +49,7 @@ from optiland.optic import Optic
 from optiland.rays import RealRays
 
 from raycrafter.core import aiming, scan_mirror
+from raycrafter.core.media import medium_index
 from raycrafter.core.state import AXIS_START_Z, AnyField, BeamField, ObjectPoint, OpticalState
 from raycrafter.core.stop import STOP_FILL_FRACTION, FilledStop, filled_stop
 
@@ -383,9 +384,11 @@ def launch_from_point(
         chief = np.array([0.0, 0.0, 1.0])
     chief_x, chief_y, chief_z = chief / np.linalg.norm(chief)
 
-    # Each ray's direction about the chief ray, as if the chief ray were along the axis.
-    across_x = point.numerical_aperture * pupil_x
-    across_y = point.numerical_aperture * pupil_y
+    # Each ray's direction about the chief ray, as if the chief ray were along the axis. The
+    # NA is n sin(theta) in the medium the point is in (``media``).
+    index = medium_index(state.medium_at_source(), point.wavelength_nm)
+    across_x = point.numerical_aperture / index * pupil_x
+    across_y = point.numerical_aperture / index * pupil_y
     along = np.sqrt(1.0 - across_x**2 - across_y**2)
 
     # Rotate those directions so that the axis turns onto the chief ray. This is Rodrigues'

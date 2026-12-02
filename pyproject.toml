@@ -82,6 +82,8 @@ exclude = ["tests*"]
 "raycrafter.lenscatalog" = ["data/*.json.gz"]
 # The HTML report's style sheet and scripts, and the copy of three.js its 3D view uses.
 "raycrafter.report" = ["assets/*.css", "assets/*.js", "assets/three/*"]
+# Dispersion data of immersion oils that Optiland does not have (#186).
+"raycrafter.core" = ["material_data/*.yml"]
 # The lessons' text (their steps are Python modules) and their RayMan scenes and pictures.
 "raycrafter.lessons" = ["*/lesson.md", "*/*.json", "*/*.png", "assets/*.js", "assets/*.css"]
 

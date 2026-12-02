@@ -34,38 +34,54 @@ from optiland.geometries import EvenAsphere, Plane, StandardGeometry
 MAX_ASPHERIC_COEFFICIENTS = 8
 SAG_SAMPLE_COUNT = 200  # heights at which two faces are compared, to see if they cross
 # A glass with no name, known only by its index and Abbe number (Zemax's "model glass"), is
-# named by those two numbers (``model_glass_name``), so a surface still names its glass.
-_MODEL_GLASS_NAME = re.compile(r"^MODEL nd=([0-9.]+) Vd=([0-9.]+)$")
+# named by those two numbers (``model_glass_name``), so a surface still names its glass. The
+# numbers are those at the d line (587.56 nm), as glass data sheets give them, or at the e line
+# (546.07 nm), as immersion oil data sheets do (#185).
+_MODEL_GLASS_NAME = re.compile(r"^MODEL n([de])=([0-9.]+) V([de])=([0-9.]+)$")
+D_LINE, E_LINE = "d", "e"
 
 
-def model_glass_name(index_d: float, abbe_d: float) -> str:
+def model_glass_name(index: float, abbe: float, line: str = D_LINE) -> str:
     """The material name of a model glass.
 
     Parameters
     ----------
-    index_d : float
-        Refractive index at the d line (587.56 nm), above 1.
-    abbe_d : float
-        Abbe number at the d line, above 0.
+    index : float
+        Refractive index at the line, above 1.
+    abbe : float
+        Abbe number at the line, above 0.
+    line : str
+        ``D_LINE`` (587.56 nm, the default) or ``E_LINE`` (546.07 nm).
 
     Raises
     ------
     ValueError
-        If the numbers describe no glass.
+        If the numbers describe no glass, or the line is neither.
     """
-    if not (math.isfinite(index_d) and math.isfinite(abbe_d) and index_d > 1.0 and abbe_d > 0.0):
+    if line not in (D_LINE, E_LINE):
+        raise ValueError(f"a model glass is given at the d or e line, not {line!r}")
+    if not (math.isfinite(index) and math.isfinite(abbe) and index > 1.0 and abbe > 0.0):
         raise ValueError(
             f"a model glass needs an index above 1 and an Abbe number above 0, "
-            f"not {index_d:g} and {abbe_d:g}"
+            f"not {index:g} and {abbe:g}"
         )
-    index_text, abbe_text = (f"{value:.8f}".rstrip("0").rstrip(".") for value in (index_d, abbe_d))
-    return f"MODEL nd={index_text} Vd={abbe_text}"
+    index_text, abbe_text = (f"{value:.8f}".rstrip("0").rstrip(".") for value in (index, abbe))
+    return f"MODEL n{line}={index_text} V{line}={abbe_text}"
 
 
 def model_glass_numbers(material: str) -> tuple[float, float] | None:
-    """The index and Abbe number in a model glass's name; None for any other material."""
+    """The index and Abbe number in a model glass's name, at its line
+    (``model_glass_line``); None for any other material."""
     match = _MODEL_GLASS_NAME.match(material)
-    return None if match is None else (float(match.group(1)), float(match.group(2)))
+    if match is None or match.group(1) != match.group(3):
+        return None
+    return float(match.group(2)), float(match.group(4))
+
+
+def model_glass_line(material: str) -> str | None:
+    """The line (``D_LINE`` or ``E_LINE``) a model glass's numbers are given at; None for
+    any other material."""
+    return None if model_glass_numbers(material) is None else material[len("MODEL n")]
 
 
 @dataclass

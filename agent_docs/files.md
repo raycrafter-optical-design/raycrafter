@@ -1,7 +1,7 @@
 # files: project files and Zemax ZMX import/export
 
 ## Scope
-`c.project_file` `c.zmx_import` `c.zmx_export` `c.zmx_fold_export`; the Bench file methods are
+`c.project_file` `c.project_upgrades` `c.zmx_import` `c.zmx_export` `c.zmx_fold_export`; the Bench file methods are
 `raycrafter.design_files` (scripting.md); File menu is `g.file_actions`.
 Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_export`
 `test_zmx_fold_export` `test_zemax_values` `test_zmx_left_out`; gui `test_files`.
@@ -10,8 +10,10 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
 - `c.project_file`: `.raycrafter` JSON (`raycrafter-project`, `FORMAT_VERSION`);
   `save_project`/`load_project`, `project_to_dict`/`project_from_dict` (`_design_to_dict`,
   `_design_from_dict`, `DESIGN_KEYS`), `element_to_dict`/`element_from_dict`; old versions
-  upgraded step by step (`_upgrade_from_version_N` in `_UPGRADES`); `ProjectFileError`. Holds
-  `imported_from` (the embedded ZMX + bench as imported).
+  upgraded step by step (`_upgraded`); `ProjectFileError`. Holds `imported_from` (the
+  embedded ZMX + bench as imported).
+- `c.project_upgrades`: one step per old format version (`_upgrade_from_version_N` in
+  `UPGRADES`), on the raw JSON; `add_missing_surface_keys` (also user parts).
 - `c.zmx_import`: `load_zmx` -> `ZmxImport` (OS + notes). Sections: reading the file, "what
   Optiland does not read" (OL workaround: SQAP, COMM, non-stop DIAM; see `optiland_fix.md`),
   lenses, catalogue matching, apertures and rays (`_traced_ray_extent` also finds where the
@@ -236,3 +238,18 @@ W: OL traces them. In one file, leaving them out gives its stored image semi-dia
 tracing them gives twice that. None of the catalogue files sets the flag.
 N: 261202 confirmed in OpticStudio 2024 (24.1.3): its API reports those surfaces ignored, Rob saw
 them greyed out, and RaCr's rays at the stop match to 1.2e-8 mm (evaluation `relay_custom_spha`).
+
+### 261202 Project format 17, user part format 7: windows (#185)
+D: element type "window" holds its spec (diameter, thickness, material, coating), not surfaces;
+rebuilt by `c.windows.make_window`. A model glass may be given at the e line. Old files: no change.
+W: the surfaces follow from the spec; storing both could disagree.
+N: `c.project_file` is now ~1160 lines; the split of the upgrade steps (261201 note) is still due.
+
+### 261202 Upgrade steps split off into `c.project_upgrades`
+D: the format upgrade steps moved out of `c.project_file` (1163 -> 973 lines). Rob asked.
+W: the 261201 note; the steps are self-contained and only grow.
+
+### 261202 Project format 18, user part format 8: media (#186)
+D: every element saves "medium_after" (parts too, for their inner gaps), a design
+"source_medium"; older files get air. An NA is checked against the SP medium after loading.
+W: the medium belongs to the gap, which the element in front holds, as with locks.

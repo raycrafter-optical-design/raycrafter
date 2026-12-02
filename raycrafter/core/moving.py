@@ -170,6 +170,13 @@ def swap_neighbouring_blocks(
     for element in left_block:
         element.z += right_width + gap
 
+    # A gap's medium is kept by the element in front of it (``media``): the gap between the
+    # blocks is now behind the old right one, and the gap behind both behind the old left one.
+    left_block[-1].medium_after, right_block[-1].medium_after = (
+        right_block[-1].medium_after,
+        left_block[-1].medium_after,
+    )
+
     low, high = left_members[0], right_members[-1]
     elements[low : high + 1] = right_block + left_block
     return list(range(low)) + right_members + left_members + list(range(high + 1, len(elements)))

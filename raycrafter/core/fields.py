@@ -12,7 +12,7 @@ from dataclasses import replace
 
 import numpy as np
 
-from raycrafter.core import scan_mirror
+from raycrafter.core import media, scan_mirror
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.state import (
     AXIS_START_Z,
@@ -115,11 +115,21 @@ def set_field_value(state: OpticalState, field_index: int, attribute: str, value
     Raises
     ------
     ValueError
-        If the scan mirror sets that value.
+        If the scan mirror sets that value, or an object point's NA would not be less than
+        the index of the medium it is in (``media.check_numerical_apertures``).
     """
     scan_mirror.check_may_set(state, [attribute])
-    for light in scan_mirror.fields_sharing(state, field_index, attribute):
+    sharing = scan_mirror.fields_sharing(state, field_index, attribute)
+    old_values = [getattr(light, attribute) for light in sharing]
+    for light in sharing:
         setattr(light, attribute, float(value))
+    try:
+        # An NA (or the wavelength the medium's index is taken at) may no longer fit the medium.
+        media.check_numerical_apertures(state)
+    except ValueError:
+        for light, old_value in zip(sharing, old_values, strict=True):
+            setattr(light, attribute, old_value)
+        raise
 
 
 def set_finite_object(state: OpticalState, finite: bool) -> None:
