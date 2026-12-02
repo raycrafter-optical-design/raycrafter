@@ -274,3 +274,9 @@ W: the medium belongs to the gap, which the element in front holds, as with lock
 D: "image_tangential_radius_mm", "image_sagittal_radius_mm" replace "image_radius_mm" (never
 released). `c.zmx_toroid` handles the image's TOROIDAL lines until OL PR 1181 is released.
 W: OL 0.6.3 writes PARM 1 as a curvature and reads the radius from the wrong PARM.
+
+### 261202 Re-import Original ZMX is an undoable edit of the bench (#61)
+D: `c.zmx_reimport` imports the embedded file again; OM replaces only the bench, as an undo
+step. Project file, named designs and undo stay; refused if modified since import unless
+`discard_changes`. Rob's choice.
+W: copying Import ZMX (fresh, saved, no project) silently lost a project's named designs.
