@@ -4,7 +4,7 @@
 `c.project_file` `c.zmx_import` `c.zmx_export` `c.zmx_fold_export`; the Bench file methods are
 `raycrafter.design_files` (scripting.md); File menu is `g.file_actions`.
 Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_export`
-`test_zmx_fold_export` `test_zemax_values`; gui `test_files`.
+`test_zmx_fold_export` `test_zemax_values` `test_zmx_left_out`; gui `test_files`.
 
 ## Map
 - `c.project_file`: `.raycrafter` JSON (`raycrafter-project`, `FORMAT_VERSION`);
@@ -48,6 +48,7 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   infinite object. Only the SURF lines are renumbered: Optiland's text has no other numbered
   reference (STOP is inside its block). Zemax's own folds pick the second break's tilt up from
   the first (a PPAR line, by surface number); we write the same value twice instead.
+- `c.zmx_left_out`: `left_out_of_zmx` (what a design uses that ZMX cannot hold), `left_out_message`.
 - `tests/data/zemax`: files Zemax saved; `test_zemax_values` compares RayCrafter's rays with
   the numbers in them.
 
@@ -195,3 +196,12 @@ W: without it Zemax measures distortion of the 4f scan example on the image plan
 with it on the leaving angles (-0.2416 %), as RaCr does. Found by saving the system from
 Zemax with and without the box: `FTYP`'s seventh number and `HYPR` changed; a file with only
 the first reads as afocal, one with only `HYPR` does not (Zemax checks, round 04).
+
+### 261202 Save ZMX lists what the file leaves out (#173)
+D: `c.zmx_left_out.left_out_of_zmx` lists the parts of a design that a ZMX file cannot hold
+(other fields' widths, vergences, offsets, colours, wavelengths; assemblies; detector; back
+aperture; Gaussian profile; scan mirror; named designs). `OM.save_zmx` returns the list; the
+window, `DesignTools.save_zmx` (`left_out`) and `Bench.save_zmx` (a `UserWarning`) tell the user.
+Rob agreed. Stores nothing; the file is unchanged.
+W: cheapest answer to #11 #12 #105 #110 #111 #140 #134: no ZMX place for them, so say so. Storing
+them in `NOTE` lines is a later option (#173) and needs a check in OpticStudio.

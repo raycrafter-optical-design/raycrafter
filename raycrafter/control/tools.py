@@ -962,15 +962,17 @@ class DesignTools(
     def save_zmx(self, file_path: str) -> dict:
         """Export the design to a Zemax .zmx file.
 
-        This does not save the design (``has_unsaved_changes`` stays true): a ZMX file keeps
-        only the selected field, and no assemblies. Use ``save_project`` to save it. A design
-        that the file format cannot hold is refused with the reason.
+        This does not save the design (``has_unsaved_changes`` stays true). A ZMX file cannot
+        hold all of a design: ``left_out`` lists what this one lacks (other fields' widths,
+        assemblies, the detector, ...), which is lost on loading it again. Tell the user, and
+        use ``save_project`` to keep everything. A design that the file format cannot hold is
+        refused with the reason.
         """
         try:
-            self.model.save_zmx(file_path)
+            left_out = self.model.save_zmx(file_path)
         except OSError as error:
             raise ValueError(f"Could not save {file_path}: {error}") from error
-        return {"saved_to": file_path}
+        return {"saved_to": file_path, "left_out": left_out}
 
     def save_step(self, file_path: str, ray_rings: int = 0) -> dict:
         """Export the lenses, fold mirrors and if asked the rays, to a STEP file for a CAD tool.

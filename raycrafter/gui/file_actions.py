@@ -42,6 +42,7 @@ from raycrafter.core.step_export import (
     step_available,
 )
 from raycrafter.core.zmx_import import ZmxImportError
+from raycrafter.core.zmx_left_out import left_out_message
 from raycrafter.gui import recent_files
 from raycrafter.gui.step_export_dialog import StepExportDialog
 
@@ -339,13 +340,17 @@ class FileActions:
         if not file_path.lower().endswith(".zmx"):
             file_path += ".zmx"
         try:
-            self.model.save_zmx(file_path)
+            left_out = self.model.save_zmx(file_path)
         except Exception as error:  # show any export problem instead of crashing the GUI
             QMessageBox.critical(
                 self.window, "Export failed", f"Could not export {file_path}:\n{error}"
             )
             return False
         self._show_status(f"Exported {file_path}")
+        if left_out:
+            QMessageBox.information(
+                self.window, "Exported with parts left out", left_out_message(left_out)
+            )
         return True
 
     # ------------------------------------------------------------------- CAD files

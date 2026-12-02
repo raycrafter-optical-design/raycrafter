@@ -92,6 +92,7 @@ from raycrafter.core import (
     wavefront,
     zmx_export,
     zmx_import,
+    zmx_left_out,
 )
 from raycrafter.core.history import UndoHistory, same_design
 from raycrafter.core.placement import (  # noqa: F401  (imported from here too)
@@ -917,13 +918,14 @@ class OpticalModel:
         self.mark_saved()
         self.clear_undo_history()
 
-    def save_zmx(self, file_path: str) -> None:
-        """Export the current system to a Zemax .zmx file.
+    def save_zmx(self, file_path: str) -> list[str]:
+        """Export the system to a Zemax .zmx file; return what the file leaves out.
 
-        This does not count as saving the design: a ZMX file keeps only the selected field
-        and no assemblies or part metadata, so the design would be lost on quitting.
+        This does not count as saving the design. The list is ``zmx_left_out.left_out_of_zmx``
+        (empty if the file holds the whole design).
         """
         zmx_export.save_zmx(self.state, file_path)
+        return zmx_left_out.left_out_of_zmx(self.state, self.named_designs)
 
     def save_step(self, file_path: str | Path, ray_rings: int = 0) -> step_export.StepExport:
         """Export the design as a STEP file for CAD (``step_export.export_step``)."""

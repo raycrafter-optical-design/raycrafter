@@ -20,10 +20,12 @@ They are kept apart from ``raycrafter.api`` because they concern files rather th
 
 from __future__ import annotations
 
+import warnings
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 from raycrafter.core.step_export import StepExport
+from raycrafter.core.zmx_left_out import left_out_message
 
 
 class DesignFileMethods:
@@ -139,8 +141,10 @@ class DesignFileMethods:
     def save_zmx(self, file_path: str | Path) -> Path:
         """Export the design as a Zemax .zmx file and return where it went.
 
-        This does not count as saving the design, as a ZMX file keeps only the selected
-        field and no assemblies; use ``save_project`` for that.
+        This does not count as saving the design. A ZMX file cannot hold all of a design
+        (other fields' widths, assemblies, the detector, ...): a ``UserWarning`` lists what
+        this one lacks, which is lost on loading it again. Use ``save_project`` to keep
+        everything.
 
         Raises
         ------
@@ -153,7 +157,9 @@ class DesignFileMethods:
         >>> Bench().save_zmx("my_design.zmx")  # doctest: +SKIP
         """
         absolute_path = _absolute(file_path)
-        self._call("save_zmx", file_path=absolute_path)
+        left_out = self._call("save_zmx", file_path=absolute_path)["left_out"]
+        if left_out:
+            warnings.warn(left_out_message(left_out), UserWarning, stacklevel=2)
         return Path(absolute_path)
 
     def save_step(self, file_path: str | Path, ray_rings: int = 0) -> StepExport:
