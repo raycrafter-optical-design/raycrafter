@@ -23,11 +23,11 @@ Tests: unit `test_physics` (ACT508-200-A BFL etc.; must always pass) `test_fast_
   an open one has none; the OL stop is the first lens surface, or the element the flds fill
   (`filled_stop`); `is_afocal` (a focal length of 1000 km or more is
   infinite, #57; use it, not `isfinite`); `build_optic_for_beam` /
-  `build_optic_for_object` (OL's own object + entrance pupil, for MTF and ZMX export,
+  `build_optic_for_object` (OL's own object + entrance pupil, for ZMX export,
   `c.zmx_export`).
 - `c.ray_launch`: each fld's rays made in numpy (`launch_beam`, `launch_from_point`,
   `pupil_points`), joined and traced in one call (`trace_rays`, via `optic.surfaces.trace`);
-  `beam_at_first_lens` carries a beam from SP to the first lens (MTF, ZMX export).
+  `beam_at_first_lens` carries a beam from SP to the first lens (ZMX export).
   `launch_fields` is the entry point: when the flds fill the stop it aims them together
   (`_Aim`; `unaimable_fields`). `AimMemory` (OM's `aim_memory`, used by `trace_fast`) starts
   each redraw from the last solution.
@@ -81,13 +81,12 @@ Tests: unit `test_physics` (ACT508-200-A BFL etc.; must always pass) `test_fast_
   angle then wavelength) and `launch_beam` takes only a fld's angle and vergence: the rays fill
   the mirror's outline. Edit flds only through `c.fields.set_field_value` and the model's
   add/remove, which keep to this. Ray paths drawn start on the face (`c.analysis`,
-  `_start_on_mirror`). Not applied to aimed flds, `beam_at_first_lens` (MTF, ZMX export) or
+  `_start_on_mirror`). Not applied to aimed flds, `beam_at_first_lens` (ZMX export) or
   image simulation (switched off).
 - The profile moves no ray and is not in the rays' intensity (OL's, which absorption changes):
   anything that averages over rays or counts a share of them must weigh them with
   `c.beam_profile.ray_weights` (spots carry `SpotResult.weight`; footprints
-  `PlaneFootprint.weight`; `PupilWave.amplitude` is its square root). OL's MTF gets the same
-  profile as an apodisation (`c.mtf._optic_for_mtf`). Never: Airy radius, object
+  `PlaneFootprint.weight`; `PupilWave.amplitude` is its square root). The MTF takes it from `PupilWave.amplitude`. Never: Airy radius, object
   points, relative illumination, image simulation.
 - A design's flds are all beams or all object points, never mixed. With object points SP is the
   object plane.
@@ -101,15 +100,15 @@ Tests: unit `test_physics` (ACT508-200-A BFL etc.; must always pass) `test_fast_
 - A design may carry its own stop (`LensSurface.is_own_stop`, from the file's STOP). A lens that
   is the stop has it there (`c.stop.stop_surface_number`, `stop_z_mm`), else at its front. OL's
   stop is there only while the flds fill it; flds launched as typed keep OL's pupil at the front
-  of the first lens, where they are centred (else the MTF would follow another chief ray).
+  of the first lens, where they are centred.
 - Rim rays are aimed inside the stop by `STOP_FILL_FRACTION`; it must stay further inside
   than the coarsest aiming tolerance, or edge rays are blocked.
 - Launch several flds with one `launch_fields` call: aiming them one by one costs a set of
   traces each. Nothing should assume a ray starts where the fld describes it.
 - Blocked rays (outside a lens's clear aperture) get zero intensity; analyses drop them
   (`c.analysis.transmitted`). No light -> say so, never crash or show NaN as a number.
-- OL's object, pupil and field angles are system-wide, so RaCr launches its own rays; only MTF
-  and ZMX export use OL's object model, and so ignore fld offset (#10).
+- OL's object, pupil and field angles are system-wide, so RaCr launches its own rays; only ZMX export
+  uses OL's object model.
 - Every OL bug workaround: one marked place + `optiland_fix.md` entry (dev.md).
 
 ## Log

@@ -530,35 +530,27 @@ def draw_through_focus(result: ThroughFocusResult) -> Figure:
 
 
 def draw_mtf(mtf: MtfResult) -> Figure:
-    """Tangential and sagittal MTF with the diffraction limit."""
+    """Tangential and sagittal MTF with the diffraction limit of the light that gets through:
+    one dashed curve where the two axes agree, else one for each."""
     figure, axes = new_axes(
         SQUARE_FIGURE_SIZE, SQUARE_MARGINS, "spatial frequency (cycles/mm)", "modulation"
     )
     if mtf.unavailable_reason:
         _say_why(axes, mtf.unavailable_reason)
         return figure
-    axes.plot(
-        mtf.frequency,
-        mtf.diffraction_limit,
-        color=palette.AIRY,
-        linewidth=1.3,
-        linestyle="--",
-        label="diffraction limit",
-    )
+    if mtf.limits_agree:
+        limits = [(mtf.limit_tangential, palette.AIRY, "diffraction limit")]
+    else:
+        limits = [
+            (mtf.limit_tangential, palette.TANGENTIAL, "tangential limit"),
+            (mtf.limit_sagittal, palette.SAGITTAL, "sagittal limit"),
+        ]
+    for values, colour, name in limits:
+        axes.plot(mtf.frequency, values, color=colour, linewidth=1.3, linestyle="--", label=name)
     axes.plot(
         mtf.frequency, mtf.tangential, color=palette.TANGENTIAL, linewidth=2, label="tangential"
     )
     axes.plot(mtf.frequency, mtf.sagittal, color=palette.SAGITTAL, linewidth=2, label="sagittal")
-    if mtf.frequency.size == 0:
-        axes.text(
-            0.5,
-            0.5,
-            "No MTF: the beam is blocked at this angle",
-            ha="center",
-            transform=axes.transAxes,
-            color=palette.TEXT,
-        )
-        return figure
     if mtf.frequency[-1] > 0.0:  # 0 for a parallel output beam, which has no cutoff (#57)
         axes.set_xlim(0, mtf.frequency[-1])
     axes.set_ylim(0, 1.02)

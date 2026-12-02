@@ -1,162 +1,173 @@
-"""The diffraction MTF of the selected field at one wavelength, by Optiland's FFT method.
+"""The diffraction MTF of a field, from RayCrafter's own rays (#174).
 
-The MTF of all the wavelengths together is RayCrafter's own (``polychromatic``). This is not in
-``analysis`` because it asks ``availability``, which uses ``analysis``, whether there is an
-image. It has no Qt code.
+The MTF comes from the wavefronts RayCrafter traces itself (``wavefront.trace_wavefronts``),
+so it follows the field's offset, a pivot in front of the first lens, fold mirrors, the scan
+mirror, the beam profile and whatever the lens rims and apertures cut. Each wavelength's
+optical transfer function (OTF) is the autocorrelation of its pupil in the rays' direction
+cosines (l, m): at spatial frequency f the pupil is laid over itself, shifted by
+wavelength x f. The pupil is taken as evenly bright in (l, m), as it is for an aplanatic
+system, except for the beam's own profile. All phases refer to one point of the image plane,
+so OTFs of several wavelengths add as complex numbers, with their lateral colour
+(``polychromatic.compute_polychromatic_mtf``, which shares the code here). The MTF is the
+size of the OTF; the diffraction limit is the same pupil without any phase.
+
+This is not in ``analysis`` because it asks ``availability``, which uses ``analysis``, whether
+there is an image. It has no Qt code.
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field
 
 import numpy as np
-from optiland.apodization import GaussianApodization
-from optiland.mtf import FFTMTF
-from optiland.optic import Optic
+from scipy.interpolate import LinearNDInterpolator
+from scipy.spatial import QhullError
 
-from raycrafter.core import availability
-from raycrafter.core.analysis import transmitted_beam_diameter
-from raycrafter.core.beam_profile import (
-    GAUSSIAN_EDGE_SD,
-    gaussian_diffraction_limit,
-    is_gaussian,
+from raycrafter.core.availability import COLLIMATED_MTF_REASON
+from raycrafter.core.state import OpticalState
+from raycrafter.core.wavefront import (
+    FOCUS_SHRINK,
+    NO_IMAGE_REASON,
+    PupilWave,
+    trace_wavefronts,
 )
-from raycrafter.core.optic_builder import (
-    build_optic,
-    build_optic_for_beam,
-    build_optic_for_object,
-)
-from raycrafter.core.ray_launch import beam_at_first_lens, unaimable_fields
-from raycrafter.core.state import ObjectPoint, OpticalState
-from raycrafter.core.stop import filled_stop
 
-MTF_RAYS = 128
+MTF_PUPIL_SAMPLES = 129  # rays across the pupil
+MTF_FREQUENCIES = 101  # from 0 to the highest cutoff
+# The pupil is resampled this many times more finely than the step between frequencies.
+PUPIL_OVERSAMPLING = 2
+LIMITS_AGREE = 0.005  # the largest difference of two diffraction limits drawn as one
 
 
 @dataclass
 class MtfResult:
-    """MTF for the selected field, with the diffraction limit for reference.
+    """The MTF of one field, with the diffraction limit of the light that gets through.
 
-    The arrays are empty when there is no MTF: the beam is blocked, or (as
-    ``unavailable_reason`` then says) the output is collimated (see ``compute_mtf``).
+    The limits are those of the same pupil with no aberrations, along the tangential (y) and
+    sagittal (x) axes. With no MTF the arrays are empty and ``unavailable_reason`` says why:
+    no light gets through, the output is collimated, the image plane is far from any focus,
+    or the aberrations are too large for a diffraction MTF.
     """
 
-    frequency: np.ndarray  # cycles/mm
-    tangential: np.ndarray
-    sagittal: np.ndarray
-    diffraction_limit: np.ndarray
+    frequency: np.ndarray = field(default_factory=lambda: np.empty(0))  # cycles/mm
+    tangential: np.ndarray = field(default_factory=lambda: np.empty(0))
+    sagittal: np.ndarray = field(default_factory=lambda: np.empty(0))
+    limit_tangential: np.ndarray = field(default_factory=lambda: np.empty(0))
+    limit_sagittal: np.ndarray = field(default_factory=lambda: np.empty(0))
     unavailable_reason: str = ""
+    wavelengths_nm: list[float] = field(default_factory=list)  # those included
+
+    @property
+    def limits_agree(self) -> bool:
+        """True if the two diffraction limits differ by no more than ``LIMITS_AGREE``, so that
+        one curve shows both."""
+        if not self.limit_tangential.size:
+            return True
+        return bool(np.max(np.abs(self.limit_tangential - self.limit_sagittal)) <= LIMITS_AGREE)
 
 
-def compute_mtf(state: OpticalState) -> MtfResult:
-    """Diffraction MTF (FFT method) of the selected field, up to the cutoff frequency.
+def compute_mtf(state: OpticalState, field_index: int | None = None) -> MtfResult:
+    """The MTF of one field (default: selected) at its own wavelength, on the current image
+    plane, up to the cutoff frequency (see the module docstring).
 
-    Returns tangential and sagittal curves plus the ideal diffraction-limited curve for the
-    same cutoff, so the user can see how far the system is from perfect.
-
-    This uses Optiland's own object and pupil model (``build_optic_for_beam``), which cannot
-    describe a field's offset: the MTF is for the beam centred on the first lens. A source
-    plane in front of the first lens is allowed for by carrying the beam forward to the lens
-    (``ray_launch.beam_at_first_lens``). An object point is described exactly, by its height
-    and object-space NA (``build_optic_for_object``); its chief ray is aimed at the centre of
-    the first lens there too.
-
-    When a lens rim or aperture cuts the beam, the MTF is computed for the part of the beam
-    that gets through on axis (see "Optiland's FFT MTF" below). An object point's cone is not
-    narrowed like this, so where a rim cuts it the cutoff frequency is too high (#142). The
-    result is empty if no light gets through, or Optiland cannot trace the rays it needs. With
-    a collimated output there is no image, and it says so (``availability.mtf_reason``).
-
-    A fold mirror can clip the beam unevenly. Optiland's pupil is then the smallest circle
-    holding what gets through (``transmitted_beam_diameter``) and the rays the mirror blocks
-    are dark in it, so each curve is that of the true pupil along its own axis (tangential
-    is along y, sagittal along x: they swap if the mirror turns the light the other way). The
-    diffraction-limit curve is still that of the circle, so a narrower axis falls below it.
+    Raises
+    ------
+    IndexError
+        If there is no such field.
     """
-    no_result = MtfResult(np.empty(0), np.empty(0), np.empty(0), np.empty(0))
-    reason = availability.mtf_reason(state)
-    if reason:
-        return replace(no_result, unavailable_reason=reason)
-    # A stop imaged to infinity (telecentric) makes Optiland's pupil position divide by
-    # zero; such a result is not finite, and is dropped below.
-    with np.errstate(divide="ignore", invalid="ignore"):
-        optic = _optic_for_mtf(state)
-        if optic is None:
-            return no_result
-        mtf = _fft_mtf(optic)
-    if mtf is None:
-        return no_result
-    cutoff = float(mtf.max_freq)
-    if not (np.isfinite(cutoff) and np.isfinite(np.asarray(mtf.mtf[0], dtype=float)).all()):
-        return no_result
-    frequency = np.asarray(mtf.freq_tang[0], dtype=float)
-    keep = frequency <= cutoff
-
-    # MTF of an aberration-free circular pupil, lit as the beam is.
-    ratio = np.clip(frequency[keep] / cutoff, 0.0, 1.0)
-    if isinstance(optic.apodization, GaussianApodization):
-        pupil_over_edge = 1.0 / (GAUSSIAN_EDGE_SD * optic.apodization.sigma)
-        ideal = gaussian_diffraction_limit(ratio, pupil_over_edge)
-    else:
-        ideal = (2 / np.pi) * (np.arccos(ratio) - ratio * np.sqrt(1 - ratio**2))
-    return MtfResult(
-        frequency=frequency[keep],
-        tangential=np.asarray(mtf.mtf[0][0], dtype=float)[keep],
-        sagittal=np.asarray(mtf.mtf[0][1], dtype=float)[keep],
-        diffraction_limit=ideal,
-    )
+    field_index = checked_field(state, field_index)
+    (wave,) = trace_wavefronts(state, [state.fields[field_index]], MTF_PUPIL_SAMPLES)
+    if not wave.unavailable_reason and wave.is_collimated and not wave.has_image:
+        return MtfResult(unavailable_reason=COLLIMATED_MTF_REASON)
+    return mtf_of_waves([wave])
 
 
-# --- Optiland's FFT MTF -----------------------------------------------------------------------
-# Two workarounds (see optiland_fix.md). Optiland takes the cutoff frequency from the rays
-# through the edge of the pupil, and if lens rims or apertures block them all it uses them
-# anyway: the cutoff is then that of the whole pupil, not of the light that gets through. So
-# the pupil is first shrunk to that light. And Optiland raises ValueError where rays it needs
-# cannot be traced at all (they miss a surface, say), which for us means there is no MTF.
-# Evaluation issue 12; upstream: https://github.com/optiland/optiland/issues/1258
+def mtf_of_waves(traced: list[PupilWave]) -> MtfResult:
+    """The MTF of the waves of one field, one for each wavelength, together: the size of the
+    mean of their OTFs. A wave with no light is left out (the result lists those included);
+    with none left the result says why not."""
+    waves = [wave for wave in traced if not wave.unavailable_reason]
+    if not waves:
+        return MtfResult(unavailable_reason=traced[0].unavailable_reason)
+    if not any(wave.focus_ratio < FOCUS_SHRINK for wave in waves):
+        return MtfResult(unavailable_reason=NO_IMAGE_REASON)
+    steep = [f"{wave.wavelength_nm:g} nm" for wave in waves if not wave.is_resolved]
+    if steep:
+        reason = (
+            f"The aberrations at {', '.join(steep)} are too large for a diffraction MTF: "
+            "see the spot diagram"
+        )
+        return MtfResult(unavailable_reason=reason)
 
-# The starts of the messages of those errors. Any other ValueError is a real fault.
-UNTRACEABLE_RAY_ERRORS = (
-    "Working F/# could not be calculated due to raytrace errors",
-    "No valid ray samples found for chief-ray wavefront",
-)
-
-
-def _fft_mtf(optic: Optic) -> FFTMTF | None:
-    """Optiland's FFT MTF; None if it cannot trace the rays it needs."""
+    cutoffs = [
+        np.ptp(cosines) / wave.wavelength_mm
+        for wave in waves
+        for cosines in (wave.cosine_l, wave.cosine_m)
+    ]
+    frequency = np.linspace(0.0, max(cutoffs), MTF_FREQUENCIES)
+    common_point = waves[0].chief_point_mm
     try:
-        return FFTMTF(optic, num_rays=MTF_RAYS)
-    except ValueError as error:
-        if not str(error).startswith(UNTRACEABLE_RAY_ERRORS):
-            raise
-        return None
+        pupils = [_resampled_pupil(wave, common_point, frequency[1]) for wave in waves]
+    except QhullError:  # the light left over fills no area
+        return MtfResult(unavailable_reason="Too little light")
+
+    result = MtfResult(frequency=frequency, wavelengths_nm=[wave.wavelength_nm for wave in waves])
+    # Tangential frequencies shift the pupil along m (the rows), sagittal along l.
+    for name, axis in (("tangential", 0), ("sagittal", 1)):
+        transfer = np.mean([_transfer(pupil, axis) for pupil in pupils], axis=0)
+        limit = np.mean([_transfer(np.abs(pupil), axis) for pupil in pupils], axis=0)
+        setattr(result, name, np.abs(transfer))
+        setattr(result, f"limit_{name}", np.abs(limit))
+    return result
 
 
-def _optic_for_mtf(state: OpticalState) -> Optic | None:
-    """The system with Optiland's object and pupil set for the selected field's MTF.
+def checked_field(state: OpticalState, field_index: int | None) -> int:
+    """The field's number (the selected one for None); IndexError if there is no such field."""
+    if field_index is None:
+        return state.selected_field_index
+    if not 0 <= field_index < len(state.fields):
+        raise IndexError(f"There is no field {field_index}")
+    return field_index
 
-    None if no part of the selected beam gets through on axis (see ``compute_mtf``).
+
+def _resampled_pupil(
+    wave: PupilWave, common_point: tuple[float, float], frequency_step: float
+) -> np.ndarray:
+    """The pupil on an even grid of direction cosines (rows along m, columns along l): a
+    phasor of the wave's amplitude, and of its phase at ``common_point``, inside the pupil,
+    and 0 outside.
+
+    The grid's spacing is wavelength x ``frequency_step`` / PUPIL_OVERSAMPLING, so a shift of
+    PUPIL_OVERSAMPLING samples is one step in frequency at this wavelength.
     """
-    stop = filled_stop(state)
-    if stop is not None:
-        optic = build_optic(state)
-        if state.selected_field_index in unaimable_fields(state, optic):
-            state = replace(state, fields_fill_stop=False)  # it is launched as typed
-    light = state.selected_field
-    if isinstance(light, ObjectPoint):
-        return build_optic_for_object(state, light)
-    beam_at_lens = beam_at_first_lens(state, light)
-    # Both diameters are at the source plane; the beam's width scales the same way to the lens.
-    width_scale = beam_at_lens.diameter_mm / light.diameter_mm
-    beam_diameter_mm = min(light.diameter_mm, transmitted_beam_diameter(state)) * width_scale
-    if beam_diameter_mm <= 0.0:
-        return None
-    optic = build_optic_for_beam(state, beam_at_lens, beam_diameter_mm=beam_diameter_mm)
-    if is_gaussian(state):
-        # The beam's edge in radii of Optiland's pupil: 1 unless something cuts the beam
-        # inside it. A filled stop is itself the edge, and Optiland's pupil is its image.
-        edge = 1.0
-        if filled_stop(state) is None:
-            edge = beam_at_lens.diameter_mm / beam_diameter_mm
-        optic.updater.set_apodization(GaussianApodization(sigma=edge / GAUSSIAN_EDGE_SD))
-    return optic
+    # A plane wave's phase at another point of the image plane differs by (offset) . direction.
+    shift_x = common_point[0] - wave.chief_point_mm[0]
+    shift_y = common_point[1] - wave.chief_point_mm[1]
+    phase_mm = wave.phase_mm + shift_x * wave.cosine_l + shift_y * wave.cosine_m
+    interpolate = LinearNDInterpolator(
+        np.column_stack([wave.cosine_l, wave.cosine_m]),
+        np.column_stack([phase_mm, wave.amplitude]),
+    )
+    spacing = wave.wavelength_mm * frequency_step / PUPIL_OVERSAMPLING
+    along_l, along_m = (
+        np.arange(cosines.min(), cosines.max() + 0.5 * spacing, spacing)
+        for cosines in (wave.cosine_l, wave.cosine_m)
+    )
+    values = interpolate(*np.meshgrid(along_l, along_m))  # NaN outside the rays
+    inside = np.isfinite(values[..., 0])
+    phase, amplitude = np.nan_to_num(values[..., 0]), np.nan_to_num(values[..., 1])
+    phasor = amplitude * np.exp(2j * np.pi * phase / wave.wavelength_mm)
+    return np.where(inside, phasor, 0.0)
+
+
+def _transfer(pupil: np.ndarray, axis: int) -> np.ndarray:
+    """The optical transfer function at each of MTF_FREQUENCIES: the pupil's autocorrelation
+    along one axis, 1 at zero frequency."""
+    along = np.moveaxis(pupil, axis, 0)
+    values = np.zeros(MTF_FREQUENCIES, dtype=complex)
+    for step in range(MTF_FREQUENCIES):
+        shift = step * PUPIL_OVERSAMPLING
+        if shift >= along.shape[0]:
+            break  # shifted clean off itself: this wavelength's cutoff is passed
+        values[step] = np.sum(along[shift:] * np.conj(along[: along.shape[0] - shift]))
+    return values / values[0]

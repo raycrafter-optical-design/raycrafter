@@ -248,7 +248,8 @@ class ThroughFocusPanel(pg.PlotWidget):
 
 
 class MtfPanel(pg.PlotWidget):
-    """Tangential and sagittal MTF, with the diffraction limit."""
+    """Tangential and sagittal MTF, with the diffraction limit of the light that gets through
+    (one dashed curve where the two axes agree, else one for each)."""
 
     def __init__(self) -> None:
         super().__init__()
@@ -261,6 +262,10 @@ class MtfPanel(pg.PlotWidget):
             pen=pg.mkPen(palette.AIRY, width=1.2, style=Qt.PenStyle.DashLine),
             name="diffraction limit",
         )
+        self.sagittal_limit_curve = plot.plot(
+            pen=pg.mkPen(palette.SAGITTAL, width=1.2, style=Qt.PenStyle.DashLine),
+            name="sagittal limit",
+        )
         self.tangential_curve = plot.plot(
             pen=pg.mkPen(palette.TANGENTIAL, width=2), name="tangential"
         )
@@ -272,16 +277,27 @@ class MtfPanel(pg.PlotWidget):
         ``field_position`` says where the field is, e.g. "+2.5 deg" or "y = +0.50 mm" (see
         ``plot_geometry.field_position_text``).
         """
-        self.limit_curve.setData(mtf.frequency, mtf.diffraction_limit)
+        # Where the axes agree, one limit in the neutral colour says it all.
+        agree = mtf.limits_agree
+        limit_colour = palette.AIRY if agree else palette.TANGENTIAL
+        self.limit_curve.setPen(pg.mkPen(limit_colour, width=1.2, style=Qt.PenStyle.DashLine))
+        self.getPlotItem().legend.getLabel(self.limit_curve).setText(
+            "diffraction limit" if agree else "tangential limit"
+        )
+        self.limit_curve.setData(mtf.frequency, mtf.limit_tangential)
+        self.sagittal_limit_curve.setData(
+            np.empty(0) if agree else mtf.frequency, np.empty(0) if agree else mtf.limit_sagittal
+        )
+        legend = self.getPlotItem().legend
+        legend.removeItem(self.sagittal_limit_curve)  # does nothing if it is not there
+        if not agree:
+            legend.addItem(self.sagittal_limit_curve, "sagittal limit")
         self.tangential_curve.setData(mtf.frequency, mtf.tangential)
         self.sagittal_curve.setData(mtf.frequency, mtf.sagittal)
         plot = self.getPlotItem()
         self.setToolTip(mtf.unavailable_reason)
         if mtf.unavailable_reason:
             plot.setTitle(mtf.unavailable_reason, size=TITLE_SIZE)
-            return
-        if mtf.frequency.size == 0:
-            plot.setTitle(f"No MTF: light blocked at {field_position}", size=TITLE_SIZE)
             return
         plot.setTitle(f"MTF at {field_position}", size=TITLE_SIZE)
         plot.setXRange(0, mtf.frequency[-1], padding=0)

@@ -52,13 +52,11 @@ entry to "Retired".
   not change Optiland.
 - **Problem (0.6.3):** the path added at an ideal lens is right only for light from or to the
   on-axis point one focal length away: evaluation issue 3.
-- **Still wrong:** what Optiland computes itself: the MTF (`compute_mtf`, `FFTMTF`) of a design
-  with ideal lenses, off axis or with a finite object away from the focal planes.
 - **In a medium (#188):** Optiland bends rays at an ideal lens with the media's indices, but
   still adds the path for air, f - sqrt(h^2 + f^2), so its wavefront is wrong even on the axis
-  (an ideal f = 100 mm lens focusing into water: MTF 0.002 at half the cutoff, against 0.39).
-  `path_correction` allows for the indices; `availability.mtf_reason` greys out the MTF
-  while an ideal lens has a medium beside it. Tracked in
+  (an ideal f = 100 mm lens focusing into water: MTF 0.002 at half the cutoff, against 0.39 from
+  `FFTMTF`, which RayCrafter no longer uses for the MTF tab).
+  `path_correction` allows for the indices. Tracked in
   [evaluation#51](https://github.com/raycrafter-optical-design/evaluation/issues/51)
   (proposed as a comment on #1248, for Rob to post).
 - **Upstream status:** open, issue
@@ -95,23 +93,6 @@ entry to "Retired".
   `_k_wavelength`, `_formula_wavelength_range` and `_n_formula`.
 - **Upstream status:** not filed yet (searched 2026-11-29); drafted for Rob to file.
 - **Remove when:** a release offers these publicly.
-
-
-### FFT MTF with a pupil that is partly blocked or cannot be traced
-- **Tracked in:** [evaluation#15](https://github.com/raycrafter-optical-design/evaluation/issues/15).
-- **Where:** `raycrafter/core/mtf.py`, section "Optiland's FFT MTF" (`_fft_mtf`,
-  `UNTRACEABLE_RAY_ERRORS`, `_optic_for_mtf`).
-- **Problem (0.6.3):** with the rays through the pupil's edge all blocked, `FFTMTF` gives the
-  cutoff frequency of the whole pupil, so we shrink the pupil of a beam to what gets through.
-  Where rays cannot be traced it raises `ValueError`, which we catch by its message:
-  evaluation issue 12.
-- **Still wrong:** an object point whose cone a lens rim or aperture cuts: its cone is not
-  narrowed, so the cutoff is too high (#142).
-- **Upstream status:** open, issue
-  [#1258](https://github.com/optiland/optiland/issues/1258).
-- **Remove when:** a release takes the cutoff from the light that gets through:
-  `test_optiland_still_needs_the_pupil_shrunk` (`tests/test_unit/test_mtf.py`) then fails.
-  Check the error messages again at every upgrade.
 
 
 ### SF5, SF10 and SF11 load the data of their N- successors
@@ -269,4 +250,13 @@ Gaps RayCrafter does not work around, but refuses.
 
 ## Retired
 
-Nothing yet.
+### FFT MTF with a pupil that is partly blocked or cannot be traced
+- **Retired 2026-12-02**, #174: RayCrafter no longer uses Optiland's `FFTMTF`; not fixed
+  upstream. The MTF tab is computed from RayCrafter's own wavefronts (`core/mtf.py`), which
+  have none of these faults; the shrunk pupil, the caught `ValueError`s (`UNTRACEABLE_RAY_ERRORS`)
+  and `_optic_for_mtf` are deleted. The MTF part of "Ideal-lens OPD error off axis" (the MTF
+  of a design with ideal lenses, in air or beside a medium) went with it.
+- **Tracked in:** [evaluation#15](https://github.com/raycrafter-optical-design/evaluation/issues/15).
+- **Upstream status:** open, issue
+  [#1258](https://github.com/optiland/optiland/issues/1258): `FFTMTF` takes the cutoff of the
+  whole pupil when the rays through its edge are blocked.

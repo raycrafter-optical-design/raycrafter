@@ -8,13 +8,9 @@ enters at each (losses in glass and coatings are not counted).
 - **Spot**: every wavelength's rays on the image plane, about the centroid of them all. The
   combined RMS radius therefore includes lateral colour, the distance between the
   wavelengths' centroids.
-- **MTF**: from RayCrafter's own wavefronts (``wavefront.trace_wavefronts``). Each
-  wavelength's optical transfer function (OTF) is the autocorrelation of its pupil in the
-  rays' direction cosines (l, m): at spatial frequency f the pupil is laid over itself,
-  shifted by wavelength x f. All phases refer to one point of the image plane, so the
-  complex OTFs add with their lateral colour; the polychromatic MTF is the size of their
-  mean. The pupil is taken as evenly bright in (l, m), as it is for an aplanatic system.
-  The diffraction limit is the same pupils without any phase.
+- **MTF**: the method of ``mtf`` (RayCrafter's own wavefronts), for all the wavelengths: the
+  complex OTFs add with their lateral colour, and the polychromatic MTF is the size of their
+  mean. The diffraction limit is the same pupils without any phase.
 - **Focus shift**: each wavelength's best focus (the smallest RMS spot radius of the whole
   beam, as for autofocus) from the image plane, along a curve from the shortest wavelength
   of the design to the longest.
@@ -27,8 +23,6 @@ from __future__ import annotations
 from dataclasses import dataclass, field, replace
 
 import numpy as np
-from scipy.interpolate import LinearNDInterpolator
-from scipy.spatial import QhullError
 
 from raycrafter.core.analysis import (
     SPOT_RINGS,
@@ -48,22 +42,14 @@ from raycrafter.core.image_surface import (
     image_shape,
 )
 from raycrafter.core.media import image_index
+from raycrafter.core.mtf import MTF_PUPIL_SAMPLES, checked_field, mtf_of_waves
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.ray_launch import join_rays, launch_fields, pupil_points, trace_rays
 from raycrafter.core.state import AnyField, OpticalState
-from raycrafter.core.wavefront import (
-    FOCUS_SHRINK,
-    NO_IMAGE_REASON,
-    PupilWave,
-    trace_wavefronts,
-)
+from raycrafter.core.wavefront import trace_wavefronts
 
 FOCAL_SHIFT_POINTS = 21  # wavelengths along the focus shift curve
 MOST_FOCAL_SHIFT_POINTS = 201
-MTF_PUPIL_SAMPLES = 129  # rays across the pupil
-MTF_FREQUENCIES = 101  # from 0 to the highest cutoff
-# The pupil is resampled this many times more finely than the step between frequencies.
-PUPIL_OVERSAMPLING = 2
 ONE_WAVELENGTH_NOTE = (
     "The design has one wavelength only: add a field at another to see the effects of colour"
 )
@@ -144,7 +130,7 @@ def compute_polychromatic_spot(
     IndexError
         If there is no such field.
     """
-    field_index = _checked_field(state, field_index)
+    field_index = checked_field(state, field_index)
     if not state.lenses:
         return PolychromaticSpotResult(field_index, unavailable_reason="No lens on the bench")
 
@@ -215,7 +201,7 @@ def compute_focal_shift(
     ValueError
         If the number of points is out of range.
     """
-    field_index = _checked_field(state, field_index)
+    field_index = checked_field(state, field_index)
     if not 2 <= points <= MOST_FOCAL_SHIFT_POINTS:
         raise ValueError(f"Choose from 2 to {MOST_FOCAL_SHIFT_POINTS} points, not {points}")
     if not state.lenses:
@@ -243,110 +229,36 @@ def compute_polychromatic_mtf(
     state: OpticalState, field_index: int | None = None
 ) -> PolychromaticMtfResult:
     """The MTF of one field (default: selected) for all the design's wavelengths together,
-    on the current image plane (see the module docstring).
+    on the current image plane (see the module docstring; the method is that of ``mtf``).
 
     Raises
     ------
     IndexError
         If there is no such field.
     """
-    field_index = _checked_field(state, field_index)
+    field_index = checked_field(state, field_index)
     wavelengths = _design_wavelengths(state)
     lights = _at_wavelengths(state, field_index, wavelengths)
     traced = trace_wavefronts(state, lights, MTF_PUPIL_SAMPLES)
-    waves = [wave for wave in traced if not wave.unavailable_reason]
-    if not waves:
-        return PolychromaticMtfResult(field_index, unavailable_reason=traced[0].unavailable_reason)
-    if not any(wave.focus_ratio < FOCUS_SHRINK for wave in waves):
-        return PolychromaticMtfResult(field_index, unavailable_reason=NO_IMAGE_REASON)
-    steep = [f"{wave.wavelength_nm:g} nm" for wave in waves if not wave.is_resolved]
-    if steep:
-        reason = (
-            f"The aberrations at {', '.join(steep)} are too large for a diffraction MTF: "
-            "see the spot diagram"
-        )
-        return PolychromaticMtfResult(field_index, unavailable_reason=reason)
-
-    cutoffs = [
-        np.ptp(cosines) / wave.wavelength_mm
-        for wave in waves
-        for cosines in (wave.cosine_l, wave.cosine_m)
-    ]
-    frequency = np.linspace(0.0, max(cutoffs), MTF_FREQUENCIES)
-    common_point = waves[0].chief_point_mm
-    try:
-        pupils = [_resampled_pupil(wave, common_point, frequency[1]) for wave in waves]
-    except QhullError:  # the light left over fills no area
-        return PolychromaticMtfResult(field_index, unavailable_reason="Too little light")
-
+    together = mtf_of_waves(traced)
+    if together.unavailable_reason:
+        return PolychromaticMtfResult(field_index, unavailable_reason=together.unavailable_reason)
     notes = _colour_notes(state, wavelengths)
     notes += [
         f"No light at {wave.wavelength_nm:g} nm: left out"
         for wave in traced
         if wave.unavailable_reason
     ]
-    result = PolychromaticMtfResult(
-        field_index, [wave.wavelength_nm for wave in waves], frequency, notes=notes
+    return PolychromaticMtfResult(
+        field_index,
+        together.wavelengths_nm,
+        together.frequency,
+        together.tangential,
+        together.sagittal,
+        together.limit_tangential,
+        together.limit_sagittal,
+        notes=notes,
     )
-    # Tangential frequencies shift the pupil along m (the rows), sagittal along l.
-    for name, axis in (("tangential", 0), ("sagittal", 1)):
-        transfer = np.mean([_transfer(pupil, axis) for pupil in pupils], axis=0)
-        limit = np.mean([_transfer(np.abs(pupil), axis) for pupil in pupils], axis=0)
-        setattr(result, name, np.abs(transfer))
-        setattr(result, f"limit_{name}", np.abs(limit))
-    return result
-
-
-def _resampled_pupil(
-    wave: PupilWave, common_point: tuple[float, float], frequency_step: float
-) -> np.ndarray:
-    """The pupil on an even grid of direction cosines (rows along m, columns along l): a
-    phasor of the wave's amplitude, and of its phase at ``common_point``, inside the pupil,
-    and 0 outside.
-
-    The grid's spacing is wavelength x ``frequency_step`` / PUPIL_OVERSAMPLING, so a shift of
-    PUPIL_OVERSAMPLING samples is one step in frequency at this wavelength.
-    """
-    # A plane wave's phase at another point of the image plane differs by (offset) . direction.
-    shift_x = common_point[0] - wave.chief_point_mm[0]
-    shift_y = common_point[1] - wave.chief_point_mm[1]
-    phase_mm = wave.phase_mm + shift_x * wave.cosine_l + shift_y * wave.cosine_m
-    interpolate = LinearNDInterpolator(
-        np.column_stack([wave.cosine_l, wave.cosine_m]),
-        np.column_stack([phase_mm, wave.amplitude]),
-    )
-    spacing = wave.wavelength_mm * frequency_step / PUPIL_OVERSAMPLING
-    along_l, along_m = (
-        np.arange(cosines.min(), cosines.max() + 0.5 * spacing, spacing)
-        for cosines in (wave.cosine_l, wave.cosine_m)
-    )
-    values = interpolate(*np.meshgrid(along_l, along_m))  # NaN outside the rays
-    inside = np.isfinite(values[..., 0])
-    phase, amplitude = np.nan_to_num(values[..., 0]), np.nan_to_num(values[..., 1])
-    phasor = amplitude * np.exp(2j * np.pi * phase / wave.wavelength_mm)
-    return np.where(inside, phasor, 0.0)
-
-
-def _transfer(pupil: np.ndarray, axis: int) -> np.ndarray:
-    """The optical transfer function at each of MTF_FREQUENCIES: the pupil's autocorrelation
-    along one axis, 1 at zero frequency."""
-    along = np.moveaxis(pupil, axis, 0)
-    values = np.zeros(MTF_FREQUENCIES, dtype=complex)
-    for step in range(MTF_FREQUENCIES):
-        shift = step * PUPIL_OVERSAMPLING
-        if shift >= along.shape[0]:
-            break  # shifted clean off itself: this wavelength's cutoff is passed
-        values[step] = np.sum(along[shift:] * np.conj(along[: along.shape[0] - shift]))
-    return values / values[0]
-
-
-def _checked_field(state: OpticalState, field_index: int | None) -> int:
-    """The field's number (the selected one for None); IndexError if there is no such field."""
-    if field_index is None:
-        return state.selected_field_index
-    if not 0 <= field_index < len(state.fields):
-        raise IndexError(f"There is no field {field_index}")
-    return field_index
 
 
 def _design_wavelengths(state: OpticalState) -> list[float]:

@@ -150,11 +150,12 @@ class AnalysisMethods:
         return focus_curves.compute_through_focus(state, analysis.trace_fast(state))
 
     def mtf(self, field_index: int | None = None) -> MtfResult:
-        """MTF of one field (default: selected) at the image plane.
+        """MTF of one field (default: selected) at its own wavelength, at the image plane.
 
-        ``frequency`` (cycles/mm), ``tangential``, ``sagittal`` and ``diffraction_limit``;
-        the arrays are empty if the beam is blocked, or if the output is collimated, as
-        ``unavailable_reason`` then says.
+        ``frequency`` (cycles/mm), ``tangential``, ``sagittal``, and the diffraction limits of
+        the light that gets through along each axis, ``limit_tangential`` and
+        ``limit_sagittal``. The arrays are empty if there is no MTF (no light gets through, the
+        output is collimated, ...), as ``unavailable_reason`` then says.
 
         Example
         -------

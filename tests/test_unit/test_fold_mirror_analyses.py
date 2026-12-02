@@ -19,7 +19,7 @@ import pytest
 from PIL import Image
 
 from raycrafter.control.tools import READ_ONLY_TOOL_NAMES, DesignTools
-from raycrafter.core import fold_mirrors
+from raycrafter.core import fold_mirrors, polychromatic
 from raycrafter.core import mtf as mtf_module
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.state import BeamField, ObjectPoint, OpticalState
@@ -289,30 +289,23 @@ def test_a_slit_that_clips_in_one_direction_only_is_found_to_clip_the_beam(turn_
     assert result.transmitted_beam_diameter < 19.0
 
 
-def test_a_clipped_beams_mtf_swaps_tangential_and_sagittal_with_the_turn_and_matches_ours():
-    """Turning the mirror by 90 degrees swaps the curves; the program's own polychromatic MTF
-    (all of the pupil, in the right axes) agrees with Optiland's for the clipped pupil."""
-    from raycrafter.core import polychromatic
-
+def test_a_clipped_beams_mtf_swaps_tangential_and_sagittal_with_the_turn():
+    """Turning the mirror by 90 degrees swaps the curves, and each is that of the pupil that
+    gets through along its axis: the MTF is RayCrafter's own (#174), as the colour MTF is."""
     curves = {}
     for turn in (0.0, 90.0):
         state = beam_bench(
             [(50.0, {"shape": "round", "diameter_mm": 14.0, "turn_deg": turn})],
             BeamField(diameter_mm=24.0),
         )
-        optiland = mtf_module.compute_mtf(state)
+        curves[turn] = mtf_module.compute_mtf(state)
         own = polychromatic.compute_polychromatic_mtf(state)
-        for name in ("tangential", "sagittal"):
-            frequency = np.array([10.0, 30.0, 50.0])
-            np.testing.assert_allclose(
-                np.interp(frequency, optiland.frequency, getattr(optiland, name)),
-                np.interp(frequency, own.frequency, getattr(own, name)),
-                atol=0.015,
-            )
-        curves[turn] = optiland
+        for name in ("tangential", "sagittal", "limit_tangential", "limit_sagittal"):
+            np.testing.assert_allclose(getattr(curves[turn], name), getattr(own, name), atol=1e-9)
     first, second = curves[0.0], curves[90.0]
     np.testing.assert_allclose(first.tangential, second.sagittal, atol=0.01)
     np.testing.assert_allclose(first.sagittal, second.tangential, atol=0.01)
+    np.testing.assert_allclose(first.limit_tangential, second.limit_sagittal, atol=0.01)
     assert not np.allclose(first.tangential, first.sagittal, atol=0.05)  # the pupil is uneven
 
 

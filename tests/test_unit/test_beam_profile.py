@@ -261,10 +261,9 @@ def test_the_wavefront_error_of_a_defocused_gaussian_pupil():
     ("angle_deg", "iris_mm", "mirror"),
     [(0.0, None, False), (1.0, None, False), (0.0, 12.0, False), (0.0, None, True)],
 )
-def test_the_two_mtf_calculations_agree_for_gaussian_light(angle_deg, iris_mm, mirror):
-    # The MTF tab is Optiland's, apodised; the Colour tab's is RayCrafter's own. The iris
-    # cuts the beam inside its edge; the mirror at rest is round, as Optiland takes it. The
-    # profile changes these curves by 0.04 to 0.08, far more than the agreement asked for.
+def test_the_mtf_and_the_colour_mtf_agree_for_gaussian_light(angle_deg, iris_mm, mirror):
+    # Both are RayCrafter's own (#174). The iris cuts the beam inside its edge; the profile
+    # changes these curves by 0.04 to 0.08, far more than the agreement asked for.
     model = OpticalModel()
     model.state.fields[0].diameter_mm = 20.0
     model.state.fields[0].angle_deg = angle_deg
@@ -276,14 +275,12 @@ def test_the_two_mtf_calculations_agree_for_gaussian_light(angle_deg, iris_mm, m
     model.set_beam_profile("gaussian")
     theirs = model.compute_mtf()
     ours = model.compute_polychromatic_mtf()
-    frequency = theirs.frequency[theirs.frequency < 0.8 * theirs.frequency[-1]]
-    for name in ("tangential", "sagittal"):
-        expected = np.interp(frequency, theirs.frequency, getattr(theirs, name))
-        values = np.interp(frequency, ours.frequency, getattr(ours, name))
-        assert values == pytest.approx(expected, abs=0.005)
-    limit = np.interp(frequency, ours.frequency, ours.limit_tangential)
-    expected = np.interp(frequency, theirs.frequency, theirs.diffraction_limit)
-    assert limit == pytest.approx(expected, abs=0.005)
+    for name in ("frequency", "tangential", "sagittal", "limit_tangential", "limit_sagittal"):
+        assert getattr(theirs, name) == pytest.approx(getattr(ours, name), abs=1e-9)
+    # The profile is in the limit: a Gaussian beam's dim rim adds less fine detail, so its
+    # limit is above an evenly lit pupil's.
+    model.set_beam_profile("uniform")
+    assert model.compute_mtf().limit_tangential[30] < theirs.limit_tangential[30] - 0.01
 
 
 def test_a_gaussian_beam_changes_the_psf_and_a_perfect_one_stays_perfect():
