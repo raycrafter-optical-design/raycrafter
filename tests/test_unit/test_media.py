@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 
 from raycrafter.core import OpticalModel
-from raycrafter.core.gaps import SOURCE_GAP_INDEX
+from raycrafter.core.gaps import SOURCE_GAP_INDEX, gap_index_at
 from raycrafter.core.glass_path import refractive_index
 from raycrafter.core.materials import (
     CARGILLE_FF,
@@ -16,6 +16,7 @@ from raycrafter.core.materials import (
 )
 from raycrafter.core.media import medium_index
 from raycrafter.core.optic_builder import build_optic, glass
+from raycrafter.core.plot_geometry import MEDIUM_BEYOND_PLANE_MM, medium_regions
 from raycrafter.core.project_file import (
     load_project,
     project_from_dict,
@@ -300,3 +301,38 @@ def test_a_lens_face_in_water_reflects_as_glass_against_water():
     against_air = ((glass_index - 1.0) / (glass_index + 1.0)) ** 2
     assert back.reflectance < against_air / 4  # 1.1% for N-SF2, against 6% in air
     assert any("designed for air" in note for note in result.notes)
+
+
+# ------------------------------------------------------------------------------- drawing
+
+
+def test_a_point_on_the_axis_is_in_the_gap_between_vertices():
+    state = three_lenses().state  # ideal lenses at 10, 50 and 90 mm
+    assert gap_index_at(state, 5.0) == SOURCE_GAP_INDEX
+    assert gap_index_at(state, 30.0) == 0
+    assert gap_index_at(state, 150.0) == 2
+    assert gap_index_at(OpticalState(), 30.0) is None
+
+
+def test_no_gap_inside_a_lens():
+    model = OpticalModel()  # an ACT508-200-A
+    lens = model.state.elements[0]
+    assert gap_index_at(model.state, (lens.z + lens.back_z) / 2.0) is None
+
+
+def test_a_medium_is_drawn_against_the_curved_face_of_the_lens():
+    model = OpticalModel()
+    model.set_gap_medium(0, WATER)
+    (region,) = medium_regions(model.state)
+    lens = model.state.elements[0]
+    assert region.gap_index == 0 and region.medium == WATER
+    # The back face is convex: the water reaches its vertex on the axis, and further
+    # forward at the rim.
+    front_edge_z = region.z[: len(region.z) // 2]
+    assert front_edge_z.max() == pytest.approx(lens.back_z, abs=0.05)
+    assert front_edge_z.min() < lens.back_z - 0.5  # 0.8 mm of sag at its rim
+    assert region.z.max() == pytest.approx(model.state.image_z + MEDIUM_BEYOND_PLANE_MM)
+
+
+def test_air_is_not_drawn():
+    assert medium_regions(three_lenses().state) == []

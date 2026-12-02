@@ -26,8 +26,8 @@ between two different media cannot be opened (``open_aperture_problem``).
 
 The numerical aperture of an object point is n sin(theta) in the medium it is in, so it must
 be less than that medium's index (``check_numerical_apertures``). Beam angles are angles in
-the medium. An ideal (paraxial) lens's focal length is the distance to its focus in whatever
-medium follows it. It has no Qt code.
+the medium. An ideal (paraxial) lens keeps Optiland's meaning: its focal length is its power
+in air, so in a medium of index n it focuses n f behind it. It has no Qt code.
 """
 
 from __future__ import annotations

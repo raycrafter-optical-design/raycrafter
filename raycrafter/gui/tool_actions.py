@@ -22,6 +22,14 @@ Choosing a tool shows its settings in the context bar and starts it:
 - Add catalogue lens: the lens browser takes the place of the bottom-right plots and its
   filters fill the context bar (``raycrafter.gui.lens_browser``). The lens chosen in it
   follows the pointer; a click places it.
+- Add window (from the Lens button's menu): the same as a mirror, for a window of the
+  diameter, thickness, material and coating in the context bar (``window_settings``).
+- Immersion (from the Lens button's menu): the gap under the pointer is outlined in the
+  colour of the medium chosen in the context bar, and a click fills it with that medium
+  (``raycrafter.gui.medium_graphics``). The tool stays active, so several gaps can be filled
+  in a row, until Escape, V or another tool ends it. With Move, a click in a filled gap
+  selects it, and the bar shows and changes its medium; the gap's right-click menu has the
+  media too (``add_medium_menu``).
 - Add field: the field editor takes the place of the bottom-right plots. The rays of the
   field selected in its list are drawn thick on the bench.
 
@@ -46,12 +54,17 @@ from raycrafter.core.apertures import DEFAULT_OPEN_DIAMETER_MM
 from raycrafter.core.back_aperture import has_no_size
 from raycrafter.core.detector import changed_detector
 from raycrafter.core.fold_mirrors import mirror_settings
+from raycrafter.core.materials import IMMERSION_MEDIA, material_label
 from raycrafter.core.placement import PARAXIAL_SEMI_APERTURE_MM
 from raycrafter.core.state import AnyElement, Detector, PlacedAperture, PlacedLens, PlacedMirror
+from raycrafter.core.windows import is_window
 from raycrafter.gui.tool_palette import Tool
+from raycrafter.gui.window_settings import window_settings_of
 from raycrafter.lenscatalog.catalog import CatalogEntry
 
 if TYPE_CHECKING:
+    from PyQt6.QtWidgets import QMenu
+
     from raycrafter.gui.main_window import MainWindow
 
 STATUS_MESSAGE_MS = 5000
@@ -86,6 +99,8 @@ class ToolActions:
         self.last_detector = Detector()
         # The shape, size and angles of the next fold mirror (as ``mirror_settings`` gives them).
         self.next_mirror_settings = mirror_settings(window.model.make_mirror(0.0))
+        # The diameter, thickness, material and coating of the next window.
+        self.next_window_settings = window_settings_of(window.model.make_window())
 
         self.bar.set_paraxial_values_mm(*self.next_paraxial_mm)
         self.palette.tool_chosen.connect(self.choose_tool)
@@ -97,6 +112,10 @@ class ToolActions:
         self.bar.mirror_settings.settings_changed.connect(self.on_mirror_changed)
         self.bar.detector_settings.settings_changed.connect(self.on_detector_changed)
         self.bar.detector_settings.remove_requested.connect(window.remove_detector)
+        self.bar.window_settings.settings_changed.connect(self.on_window_changed)
+        self.bar.medium_settings.medium_changed.connect(self.on_medium_changed)
+        window.side_view.media.gap_clicked.connect(self.fill_gap)
+        window.side_view.media.medium_selected.connect(self.on_medium_selected)
         window.side_view.detector_selected.connect(self.on_detector_selected)
         window.side_view.detector_placed.connect(self.on_detector_placed)
         window.side_view.placement_finished.connect(self.on_placement_finished)
@@ -120,6 +139,8 @@ class ToolActions:
         self.palette.set_tool(tool)
         side_view.set_selected_element(None)  # selecting is for the Move tool
         side_view.detector.set_selected(False)
+        side_view.media.set_selected_gap(None)
+        side_view.media.stop_picking()
         self.lens_to_replace = self.replace_with = None
         window.lens_browser.end_replacement()  # if one was going on, it is abandoned
         self.bar.show_page(tool)
@@ -139,6 +160,10 @@ class ToolActions:
             self.start_aperture_placement()
         elif tool == Tool.ADD_MIRROR:
             self.start_mirror_placement()
+        elif tool == Tool.ADD_WINDOW:
+            self.start_window_placement()
+        elif tool == Tool.ADD_MEDIUM:
+            self.start_medium_picking()
         elif tool == Tool.ADD_DETECTOR:
             self.start_detector_placement()
         elif tool == Tool.ADD_CATALOGUE_LENS:
@@ -204,12 +229,18 @@ class ToolActions:
             return
         elements = self.window.model.state.elements
         element = None if element_index is None else elements[element_index]
+        if element is not None:
+            self.window.side_view.media.set_selected_gap(None)  # one thing is selected at a time
         if isinstance(element, PlacedAperture):
             self.bar.show_aperture_page()
             self.show_selected_aperture(self.window.side_view.aperture_open_diameters_mm)
         elif isinstance(element, PlacedMirror):
             self.bar.show_page(Tool.ADD_MIRROR)  # the same controls edit the selected mirror
             self.show_selected_mirror()
+        elif is_window(element):
+            assert isinstance(element, PlacedLens)  # as is_window found
+            self.bar.show_page(Tool.ADD_WINDOW)  # the same controls edit the selected window
+            self.bar.window_settings.show_window(element)
         elif isinstance(element, PlacedLens) and element.paraxial_focal_length_mm is not None:
             diameter_mm = 2.0 * element.semi_aperture
             self.bar.set_paraxial_values_mm(element.paraxial_focal_length_mm, diameter_mm)
@@ -318,6 +349,120 @@ class ToolActions:
             self.bar.mirror_settings.show_mirror(kept)
         else:
             self.show_selected_mirror()
+
+    # ------------------------------------------------------------------ windows
+
+    def start_window_placement(self) -> None:
+        """A ghost of a window with the context bar's settings follows the pointer."""
+        new_window = self.window.model.make_window(**self.next_window_settings)
+        self.bar.window_settings.show_window(new_window)
+        self._replace_placement([new_window])
+
+    def selected_window_index(self) -> int | None:
+        """The index of the selected element if it is a window, else None."""
+        index = self.window.side_view.selected_index
+        elements = self.window.model.state.elements
+        if index is None or index >= len(elements):
+            return None
+        return index if is_window(elements[index]) else None
+
+    def on_window_changed(self, settings: dict) -> None:
+        """The context bar's size, material or coating: change the window being placed, or
+        the selected one. A refused value is explained in the status bar and not applied."""
+        side_view = self.window.side_view
+        model = self.window.model
+        index = None
+        try:
+            if self.tool == Tool.ADD_WINDOW:
+                wanted = {**self.next_window_settings, **settings}
+                ghost = side_view.placement
+                new_window = model.make_window(**wanted, z=ghost.elements[0].z if ghost else 0.0)
+                self.next_window_settings = wanted  # only now it is known to be valid
+                if ghost is not None:
+                    side_view.update_ghost_elements([new_window])  # cheap: no new placement
+                return
+            index = self.selected_window_index()
+            if index is None:
+                return
+            window = model.state.elements[index]
+            assert isinstance(window, PlacedLens)  # as selected_window_index found
+            model.set_window(index, **{**window_settings_of(window), **settings})
+        except ValueError as error:
+            self.window.statusBar().showMessage(str(error), STATUS_MESSAGE_MS)
+            self._restore_window_settings(index)
+            return
+        # A run of small steps (arrow presses) in one box is one undo step.
+        self.window.request_update(undo_merge_key=("window", index, *settings))
+
+    def _restore_window_settings(self, index: int | None) -> None:
+        """Show again what the window being placed or selected really has."""
+        model = self.window.model
+        shown = None if index is None else model.state.elements[index]
+        if not isinstance(shown, PlacedLens):
+            shown = model.make_window(**self.next_window_settings)
+        self.bar.window_settings.show_window(shown)
+
+    # ------------------------------------------------------------------ immersion media
+
+    def start_medium_picking(self) -> None:
+        """The gap under the pointer shows the context bar's medium; a click fills it."""
+        medium = self.bar.medium_settings.medium()
+        self.bar.medium_settings.show_medium(medium)
+        self.window.side_view.media.start_picking(medium)
+        self.window.statusBar().showMessage(
+            f"Click a gap to fill it with {material_label(medium).lower()}. Esc ends."
+        )
+
+    def on_medium_changed(self, medium: str) -> None:
+        """The context bar's medium: the one the Immersion tool fills with, or the selected
+        gap's."""
+        if self.tool == Tool.ADD_MEDIUM:
+            self.start_medium_picking()
+            return
+        gap_index = self.window.side_view.media.selected_gap
+        if gap_index is not None:
+            self.fill_gap(gap_index, medium)
+
+    def fill_gap(self, gap_index: int, medium: str | None = None) -> None:
+        """Fill a gap with a medium (default: the context bar's), or say why not."""
+        if medium is None:
+            medium = self.bar.medium_settings.medium()
+        try:
+            self.window.model.set_gap_medium(gap_index, medium)
+        except ValueError as error:
+            self.window.statusBar().showMessage(str(error), STATUS_MESSAGE_MS)
+            self.on_medium_selected(self.window.side_view.media.selected_gap)
+            return
+        self.window.request_update()
+
+    def on_medium_selected(self, gap_index: int | None) -> None:
+        """With Move, a selected filled gap shows its medium in the context bar."""
+        if self.tool != Tool.MOVE:
+            return
+        side_view = self.window.side_view
+        if gap_index is not None:
+            medium = self.window.model.state.medium_behind(gap_index)
+            self.bar.medium_settings.show_medium(medium, for_gap=True)
+            self.bar.show_page(Tool.ADD_MEDIUM)
+        elif side_view.selected_index is None and not side_view.detector.selected:
+            self.bar.show_page(Tool.MOVE)
+
+    def add_medium_menu(self, menu: QMenu, gap_index: int) -> None:
+        """Add a gap's "Medium" submenu to its right-click menu: each medium, the gap's own
+        checked."""
+        submenu = menu.addMenu("Medium")
+        assert submenu is not None
+        current = self.window.model.state.medium_behind(gap_index)
+        offered = [medium.name for medium in IMMERSION_MEDIA]
+        for name in offered + ([] if current in offered else [current]):
+            action = submenu.addAction(material_label(name))
+            action.setCheckable(True)
+            action.setChecked(name == current)
+            action.triggered.connect(
+                lambda _checked=False, name=name: self.fill_gap(gap_index, name)
+            )
+        submenu.addSeparator()
+        submenu.addAction("Other…", lambda: self.choose_tool(Tool.ADD_MEDIUM))
 
     # ------------------------------------------------------------------ detector
 

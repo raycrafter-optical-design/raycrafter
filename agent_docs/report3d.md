@@ -8,7 +8,7 @@ integration `test_report.py`; gui `test_report_3d`.
 
 ## Map
 - `c.plot_geometry`: geometry and label text used by both GUI and report (`axis_ranges`,
-  `lens_outline` -> `LensOutline`, `aperture_blade_mm`, `detector_outline`, `footprint_view_half_width_mm`,
+  `lens_outline` -> `LensOutline`, `medium_regions`/`gap_outline` (media, #187), `aperture_blade_mm`, `detector_outline`, `footprint_view_half_width_mm`,
   `back_aperture_view_half_width_mm`, `circle_outline`, `collimation_text`, `focal_length_text`, `overlay_plane_labels`, `length_line_heights_mm`,
   `stop_warnings`, `ray_polylines`, readout text
   such as `f_number_text`). Change a drawing here once. A fold mirror's drawing: `mirror_outline_mm`

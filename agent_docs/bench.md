@@ -49,7 +49,8 @@ Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane
   apertures).
 - `c.gaps`: `AirGap`, `air_gaps`, `set_gap`, `set_gap_locked`, `block_indices`/`blocks`,
   `is_held_aperture`,
-  `minimum_gap_mm` (uses surface sag), `MIN_IMAGE_GAP_MM`.
+  `minimum_gap_mm` (uses surface sag), `MIN_IMAGE_GAP_MM`, `gap_index_at` (picking a gap at a z),
+  `facing_surface`.
 - `c.assemblies`: make/split/flip asm; `flip_lens`.
 - `c.plossl`: `make_plossl` (from one lens), `face_as_plossl`, `replace_plossl_pair`.
 - `c.replacement`: replace a lens/run in place, anchored on rear PP.

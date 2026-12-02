@@ -25,6 +25,14 @@ from raycrafter.core.field_sweep import BackApertureResult, FootprintResult
 from raycrafter.core.fields import chief_ray_angle_deg, field_height_mm
 from raycrafter.core.focal_rays import WavelengthRays
 from raycrafter.core.fold_mirrors import rim_points
+from raycrafter.core.gaps import SOURCE_GAP_INDEX, facing_surface
+from raycrafter.core.materials import (
+    CARGILLE_FF,
+    CARGILLE_LDF,
+    GLYCEROL,
+    ISO_OIL,
+    WATER,
+)
 from raycrafter.core.overlays import Annotations
 from raycrafter.core.polychromatic import FocalShiftResult, PolychromaticSpotResult
 from raycrafter.core.prescription import (
@@ -245,6 +253,85 @@ def _glass_body(
     for rim in (0, -1):
         lines.append((np.array([front_z[rim], back_z[rim]]), np.full(2, edge_y[rim])))
     return body, lines
+
+
+# A medium in the gap from the source plane, or to the image plane, is drawn this far past
+# the plane (mm): the medium goes on beyond it, where nothing is traced.
+MEDIUM_BEYOND_PLANE_MM = 5.0
+MEDIUM_COLOURS = {
+    WATER: palette.MEDIUM_WATER,
+    ISO_OIL: palette.MEDIUM_OIL,
+    CARGILLE_LDF: palette.MEDIUM_OIL,
+    CARGILLE_FF: palette.MEDIUM_OIL,
+    GLYCEROL: palette.MEDIUM_GLYCEROL,
+}
+
+
+def medium_colour(medium: str) -> str:
+    """The colour a medium is drawn in (a custom one is lavender)."""
+    return MEDIUM_COLOURS.get(medium, palette.MEDIUM_CUSTOM)
+
+
+def gap_outline(
+    state: OpticalState, gap_index: int, point_count: int = 40
+) -> tuple[np.ndarray, np.ndarray]:
+    """The closed (z, y) outline of a gap, as a medium fills it: from the face of the element
+    in front to the face of the element behind, following their curves, as tall as the
+    tallest lens. A gap from the source plane, or to the image plane, reaches a little past
+    the plane (``MEDIUM_BEYOND_PLANE_MM``). There must be elements on the bench."""
+    elements = state.elements
+    half_height_mm = principal_plane_half_height_mm(state)
+    heights = np.linspace(-half_height_mm, half_height_mm, point_count)
+    if gap_index == SOURCE_GAP_INDEX:
+        start_z = min(state.source_z, elements[0].z) - MEDIUM_BEYOND_PLANE_MM
+        front = np.full_like(heights, start_z)
+    else:
+        front = _face_z(elements[gap_index], heights, at_back=True)
+    if gap_index == len(elements) - 1:
+        end_z = max(state.image_z, elements[-1].back_z) + MEDIUM_BEYOND_PLANE_MM
+        back = np.full_like(heights, end_z)
+    else:
+        back = _face_z(elements[gap_index + 1], heights, at_back=False)
+    outline_z = np.concatenate([front, back[::-1], front[:1]])
+    outline_y = np.concatenate([heights, heights[::-1], heights[:1]])
+    return outline_z, outline_y
+
+
+def _face_z(element: AnyElement, heights: np.ndarray, at_back: bool) -> np.ndarray:
+    """z (mm) of an element's back or front face at these heights; flat beyond its rim, and
+    flat for an aperture, a mirror or a paraxial lens."""
+    vertex_z = element.back_z if at_back else element.z
+    face = facing_surface(element, at_back)
+    if face is None:
+        return np.full_like(heights, vertex_z)
+    surface, clear_radius_mm, _element_radius_mm = face
+    return vertex_z + face_sag(surface, np.abs(heights), clear_radius_mm)
+
+
+@dataclass(frozen=True)
+class MediumRegion:
+    """A gap filled with a medium, as drawn: its outline (``gap_outline``) and colour."""
+
+    gap_index: int
+    medium: str
+    colour: str
+    z: np.ndarray
+    y: np.ndarray
+
+
+def medium_regions(state: OpticalState) -> list[MediumRegion]:
+    """Every gap that holds a medium other than air, front to back."""
+    if not state.elements:
+        return []
+    regions = []
+    for gap_index in range(SOURCE_GAP_INDEX, len(state.elements)):
+        medium = state.medium_behind(gap_index)
+        if medium != "air":
+            outline_z, outline_y = gap_outline(state, gap_index)
+            regions.append(
+                MediumRegion(gap_index, medium, medium_colour(medium), outline_z, outline_y)
+            )
+    return regions
 
 
 def back_aperture_tag_text(element: AnyElement) -> str:

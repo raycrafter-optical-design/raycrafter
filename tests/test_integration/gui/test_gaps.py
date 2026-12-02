@@ -115,7 +115,7 @@ def test_a_gap_is_locked_from_its_menu_and_then_refuses_typing(application):
     application.processEvents()
 
     menu = window.build_gap_menu(0)  # the gap to the image plane
-    assert [action.text() for action in menu.actions()] == ["Lock gap"]
+    assert [action.text() for action in menu.actions()] == ["Lock gap", "Medium"]
     menu.actions()[0].trigger()
     application.processEvents()
     assert window.model.air_gaps()[0].locked
@@ -168,8 +168,8 @@ def test_the_source_plane_is_unlocked_from_its_caption_then_dragged_and_typed(ap
 
     menu = window.build_gap_menu(SOURCE_GAP_INDEX)
     texts = [action.text() for action in menu.actions() if not action.isSeparator()]
-    assert texts == ["Unlock gap", "Collimate output…", "Focus on image plane…"]
-    optimise_actions = [action for action in menu.actions()[1:] if not action.isSeparator()]
+    assert texts == ["Unlock gap", "Medium", "Collimate output…", "Focus on image plane…"]
+    optimise_actions = [action for action in menu.actions()[2:] if not action.isSeparator()]
     assert not any(action.isEnabled() for action in optimise_actions)  # locked: unlock first
     menu.actions()[0].trigger()
     application.processEvents()

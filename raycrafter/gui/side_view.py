@@ -5,7 +5,9 @@ Each field's rays are drawn in the field's colour.
 Lenses and the image plane can be dragged along the axis. Hovering a lens darkens it and
 shows its part number; that lens is the target of the right-click menu and the keyboard
 shortcuts (handled by the main window). Clicking a lens selects it (it stays dark), so
-that its settings can be edited in the context bar; clicking empty space clears that.
+that its settings can be edited in the context bar; clicking empty space clears that. A gap
+filled with a medium is washed in its colour, and clicking it selects it
+(``raycrafter.gui.medium_graphics``).
 The view edits the model directly when something is dragged, then emits ``changed`` so the
 main window recomputes and redraws.
 
@@ -76,6 +78,7 @@ from raycrafter.gui.lens_shapes import (
     paraxial_grab_margin_mm,
     shape_for,
 )
+from raycrafter.gui.medium_graphics import MediumGraphics
 from raycrafter.gui.mirror_graphics import MirrorGraphics
 from raycrafter.gui.plane_guide import PlaneGuide
 from raycrafter.gui.ray_curves import style_ray_curves
@@ -216,6 +219,7 @@ class SideView(pg.PlotWidget):
         self.gap_dimensions = GapDimensions(side)
         self.detector = SideDetector(self)
         self.mirror = MirrorGraphics(self.getPlotItem())
+        self.media = MediumGraphics(self)  # immersion media in the gaps
         self.role_markers: RoleMarkers | None = None  # made once the name tag exists
         self.fold_tags = FoldTags(self)
         self.guide: PlaneGuide | None = None  # likewise
@@ -291,6 +295,7 @@ class SideView(pg.PlotWidget):
         self.hovered_index = None
         self.highlighted_element_index = None  # the lens list changed, so the index may be wrong
         self.set_selected_element(None)  # likewise
+        self.media.set_selected_gap(None)  # likewise
 
         side = self.getPlotItem()
         for element in self.model.state.elements:
@@ -337,6 +342,7 @@ class SideView(pg.PlotWidget):
         self.update_source_line()
         self.detector.update()
         self.mirror.update(self.model.state)
+        self.media.update()
 
         self.refresh_element_colours()
         self.update_gap_dimensions()
@@ -749,8 +755,9 @@ class SideView(pg.PlotWidget):
             None if gap is not None or self.detector.hovered else self.element_index_at(view_point)
         )
         self.set_hovered_element(hovered_index)
+        over_medium_gap = gap is None and self.media.on_hover(view_point)  # Immersion tool
 
-        if gap is not None and self.why_gap_is_fixed(gap) is None:
+        if over_medium_gap or (gap is not None and self.why_gap_is_fixed(gap) is None):
             self.viewport().setCursor(Qt.CursorShape.PointingHandCursor)
         elif (
             hovered_index is not None
@@ -862,10 +869,16 @@ class SideView(pg.PlotWidget):
                 QTimer.singleShot(0, lambda: self.open_gap_editor(gap))
                 return
             view_point = self.getPlotItem().vb.mapSceneToView(event.scenePos())
+            if self.media.picking_medium is not None:  # the Immersion tool
+                self.media.fill_at(view_point)
+                return
             on_detector = self.detector.is_at(view_point)
             if not on_detector:
                 self.detector.set_selected(False)
-            self.set_selected_element(None if on_detector else self.element_index_at(view_point))
+            element_index = None if on_detector else self.element_index_at(view_point)
+            self.set_selected_element(element_index)
+            # A click in a filled gap selects its medium; anything else clears that.
+            self.media.select_at(view_point if element_index is None and not on_detector else None)
             if on_detector:
                 self.detector.set_selected(True)
             return
@@ -961,6 +974,10 @@ class SideView(pg.PlotWidget):
         element_index = self.element_index_at(view_point)
         if element_index is not None:
             self.element_menu_requested.emit(element_index, global_position)
+            return
+        gap_index = self.media.gap_at(view_point)  # anywhere in a gap, as on its dimension
+        if gap_index is not None:
+            self.gap_menu_requested.emit(gap_index, global_position)
 
     def on_element_dragged(self, graphics: ElementGraphics) -> None:
         """A lens was dragged: move it and its block, or swap it with a neighbouring block."""
