@@ -1,7 +1,8 @@
 # files: project files and Zemax ZMX import/export
 
 ## Scope
-`c.project_file` `c.project_upgrades` `c.zmx_import` `c.zmx_export` `c.zmx_fold_export`; the Bench file methods are
+`c.project_file` `c.project_upgrades` `c.zmx_import` `c.zmx_export` `c.zmx_fold_export`
+`c.zmx_toroid`; the Bench file methods are
 `raycrafter.design_files` (scripting.md); File menu is `g.file_actions`.
 Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_export`
 `test_zmx_fold_export` `test_zemax_values` `test_zmx_left_out`; gui `test_files`.
@@ -31,6 +32,8 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   conventions (tilt -> incidence and turn, also after a fold; thickness and curvature turned
   back after an odd number of mirrors) are in its module docstring.
 
+- `c.zmx_toroid`: a toroidal IMG in ZMX text, both ways (OL workaround, `optiland_fix.md`):
+  `take_out_image_toroid` before OL reads, `write_image_toroid` over what OL wrote.
 - A model glass (`GLAS ___BLANK`) is read from the file text and named by its numbers
   (optics.md 261202); export writes it back (`write_model_glasses`).
 - Fields given as image heights become angles (`_field_angles_deg`, OL's chief rays).
@@ -88,8 +91,8 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
 - A fold never moves the source plane: beams are defined at the stop or first lens as ever,
   and mirrors may stand in front of them (`placement.source_plane_problem`). Several
   configurations (MNUM): the saved one is imported, with a note.
-- A spherical image surface is imported as `OS.image_radius_mm` (`_image_radius`, #191); an
-  aspheric one, or one inside glass, is made flat with a note.
+- A spherical or toroidal image surface is imported as the two image radii (`_image_shape`,
+  #191); an aspheric or conic one, or one inside glass, is made flat with a note.
 - Project format 12 and user part format 2 added each surface's conic and coefficients
   (`add_missing_surface_keys` upgrades older ones).
 - Formats 13 and 14 (user parts 3 and 4) added a surface's own aperture and stop (#146). The log's
@@ -256,3 +259,8 @@ W: the 261201 note; the steps are self-contained and only grow.
 D: every element saves "medium_after" (parts too, for their inner gaps), a design
 "source_medium"; older files get air. An NA is checked against the SP medium after loading.
 W: the medium belongs to the gap, which the element in front holds, as with locks.
+
+### 261202 Project format 20: two image radii; toroid ZMX written and read by us (#191)
+D: "image_tangential_radius_mm", "image_sagittal_radius_mm" replace "image_radius_mm" (never
+released). `c.zmx_toroid` handles the image's TOROIDAL lines until OL PR 1181 is released.
+W: OL 0.6.3 writes PARM 1 as a curvature and reads the radius from the wrong PARM.

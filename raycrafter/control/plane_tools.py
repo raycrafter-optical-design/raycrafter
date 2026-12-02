@@ -63,15 +63,18 @@ class PlaneTools:
             ],
         }
 
-    def set_image_radius(self, radius_mm: float) -> dict:
-        """Curve the image surface to a sphere of this radius (mm) at the image plane, or
-        make it flat with 0.
+    def set_image_radius(self, radius_mm: float, sagittal_radius_mm: float | None = None) -> dict:
+        """Curve the image surface at the image plane (radii in mm), or make it flat with 0.
 
-        Positive puts the centre of curvature beyond the image (towards +z along the light),
-        negative towards the lenses. Spots, wavefronts and the like are then taken on that
-        surface, and autofocus and the through-focus plot move it with its shape.
+        With ``radius_mm`` alone the surface is a bowl (a sphere). ``sagittal_radius_mm``
+        gives the x-z plane its own radius (0: flat there), and ``radius_mm`` is then the
+        tangential (y-z) one: a toroid, as Zemax's TOROIDAL surface. Positive puts a centre
+        of curvature beyond the image (towards +z along the light), negative towards the
+        lenses. Spots, wavefronts and the like are taken on the surface, and autofocus and
+        the through-focus plot move it with its shape.
         """
-        self.model.set_image_radius(float(radius_mm))
+        sagittal = None if sagittal_radius_mm is None else float(sagittal_radius_mm)
+        self.model.set_image_radius(float(radius_mm), sagittal)
         return self.get_design()
 
     def move_element_to(self, element: int | str, front_z_mm: float) -> dict:

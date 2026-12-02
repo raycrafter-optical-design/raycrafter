@@ -269,7 +269,7 @@ class SideView(pg.PlotWidget):
         """The image line's normal look: dashed green (solid when hovered); thin where the
         image is curved, as the surface is then drawn beside it; solid in the colour of a
         selection while the image is selected."""
-        curved = math.isfinite(self.model.state.image_radius_mm)
+        curved = math.isfinite(self.model.state.image_tangential_radius_mm)
         selected = self.image_surface.selected
         return pg.mkPen(
             palette.ACCENT if selected else palette.IMAGE,
@@ -970,7 +970,7 @@ class SideView(pg.PlotWidget):
         state = self.model.state
         fixed = self.image_line_locked or (bool(state.elements) and state.image_gap_locked)
         fixed = fixed or self.detector.placing  # a click then places, rather than drags
-        curved = math.isfinite(state.image_radius_mm)
+        curved = math.isfinite(state.image_tangential_radius_mm)
         if (fixed, curved) == (self.image_line_fixed, self.image_line_curved):
             return
         self.image_line_curved = curved

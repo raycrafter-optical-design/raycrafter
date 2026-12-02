@@ -210,6 +210,14 @@ def _upgrade_from_version_18(data: dict) -> dict:
     return data
 
 
+def _upgrade_from_version_19(data: dict) -> dict:
+    """Version 19 had one image radius: a sphere."""
+    for design in designs_in(data):
+        radius = design.pop("image_radius_mm")
+        design["image_tangential_radius_mm"] = design["image_sagittal_radius_mm"] = radius
+    return data
+
+
 # Format version -> function that turns a file of that version into the next version's layout.
 UPGRADES: dict[int, Callable[[dict], dict]] = {
     1: _upgrade_from_version_1,
@@ -230,4 +238,5 @@ UPGRADES: dict[int, Callable[[dict], dict]] = {
     16: _upgrade_from_version_16,
     17: _upgrade_from_version_17,
     18: _upgrade_from_version_18,
+    19: _upgrade_from_version_19,
 }

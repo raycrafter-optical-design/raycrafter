@@ -9,7 +9,7 @@ The image plane is moved only to somewhere that means something (#57):
    spherical aberration the two differ: the smallest spot is nearer the marginal focus. They
    are Zemax's Quick Focus on "Spot Size Radial" (from the centroid) and "Wavefront Error",
    but for the selected field alone; Zemax averages over every field and wavelength.
-2. **A collimated output** (below 1 mrad RMS, as in ``collimation``) has no focus, and what
+2. **A collimated output** (below 1 mrad RMS, as in ``collimation``) with no real focus: what
    is done depends on how many angles the beams come in at:
 
    - **One angle** (e.g. a laser beam expander): no plane behind the lenses is special, so
@@ -22,9 +22,11 @@ The image plane is moved only to somewhere that means something (#57):
 3. **Otherwise there is nowhere to put it** and it stays where it is. This is so for light that
    diverges, and for a collimated output whose source plane has no real image.
 
-A collimated output may still have a focus far away (any residual convergence, e.g. from
-aberrations). It counts only within COLLIMATED_REACH_MM of the image plane, which covers a
-narrow beam brought to a focus by a long lens.
+A real focus counts only up to FURTHEST_FOCUS_MM behind the last lens, collimated or not
+(#167): far enough for a narrow beam through the longest catalogue lens (f = 2500 mm). It is
+measured from the lens, not the image plane, so that whether there is a focus does not depend
+on where the image plane happens to be. Rays through focus and the focal shift use the same
+test, so every analysis agrees on whether there is a focus.
 
 "Lock focus" moves only the image plane (``focus_z``), never the source plane.
 
@@ -36,12 +38,12 @@ from __future__ import annotations
 import numpy as np
 
 from raycrafter.core import analysis, gaps
+from raycrafter.core.best_focus import best_offset_on_image
 from raycrafter.core.collimation import (
     COLLIMATED_DIVERGENCE_URAD,
     MIN_FOCUS_RAYS,
     rms_divergence_urad,
 )
-from raycrafter.core.focal_rays import best_offset_on_image
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.state import BeamField, OpticalState
 from raycrafter.core.wavefront import SWEEP_PUPIL_SAMPLES, trace_wavefronts
@@ -51,8 +53,7 @@ FOCUS_ON_WAVEFRONT = "wavefront"  # the smallest RMS wavefront error
 FOCUS_CRITERIA = (FOCUS_ON_SPOT, FOCUS_ON_WAVEFRONT)
 
 FOCUS_SHRINK = 0.5  # a focus narrows the light to less than this much of what leaves the lenses
-# With a collimated output, a focus further behind the image plane than this is not used.
-COLLIMATED_REACH_MM = 600.0
+FURTHEST_FOCUS_MM = 3000.0  # a focus further than this behind the last lens is none
 SAME_ANGLE_DEG = 1e-6  # beams closer in angle than this come in at one angle
 FURTHEST_IMAGE_MM = 10000.0  # a focus or image further along the axis than this is none
 TOO_LITTLE_LIGHT = "Too little light gets through to find a focus"
@@ -213,12 +214,12 @@ def real_focus_z(state: OpticalState, spot: analysis.SpotResult) -> float | None
     module docstring). The spot must have been traced to the current image plane.
 
     The rays are straight lines in air, so where their RMS radius is smallest follows from
-    their positions and slopes (``focal_rays.best_offset_on_image``) with nothing traced again.
+    their positions and slopes (``best_focus.best_offset_on_image``) with nothing traced again.
     """
     if spot.position_x.size < MIN_FOCUS_RAYS:
         return None
     offset_mm = best_offset_on_image(
-        spot.image_radius_mm,
+        spot.image_shape,
         spot.position_x,
         spot.position_y,
         spot.slope_x,
@@ -228,12 +229,11 @@ def real_focus_z(state: OpticalState, spot: analysis.SpotResult) -> float | None
     best_z = state.image_z + offset_mm
     # The light is straight behind the last lens, so a focus there counts, even in front of a fold
     # mirror (``focus_z`` then cannot put the image plane there).
-    if not state.last_back_z_ignoring_mirrors() < best_z <= FURTHEST_IMAGE_MM:  # also False for NaN
-        return None
-    if is_collimated(spot) and best_z > state.image_z + COLLIMATED_REACH_MM:
+    last_lens_z = state.last_back_z_ignoring_mirrors()
+    if not last_lens_z < best_z <= last_lens_z + FURTHEST_FOCUS_MM:  # also False for NaN
         return None
     # The light is straight behind the last lens: a mirror after it does not change the test.
-    offsets = [state.last_back_z_ignoring_mirrors() - state.image_z, best_z - state.image_z]
+    offsets = [last_lens_z - state.image_z, best_z - state.image_z]
     at_lens, at_best = analysis.rms_through_focus(spot, offsets)
     return best_z if at_best < FOCUS_SHRINK * at_lens else None
 

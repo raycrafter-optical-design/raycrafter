@@ -204,6 +204,20 @@ entry to "Retired".
   (`tests/test_unit/test_windows.py`) then fails.
 
 
+### Zemax TOROIDAL radius of rotation read and written wrongly
+- **Temporary:** remove this patch once the upstream fix is released.
+- **Tracked in:** [evaluation#55](https://github.com/raycrafter-optical-design/evaluation/issues/55).
+- **Where:** `raycrafter/core/zmx_toroid.py` (the whole module), used by `zmx_import.load_zmx`
+  and `zmx_export.save_zmx` for a toroidal image surface (RayCrafter#191).
+- **Problem (0.6.3):** the writer puts 1 / radius in `PARM 1`, where Zemax has the radius, and
+  the reader takes the radius from the wrong parameter.
+- **Upstream status:** fixed by PR [#1181](https://github.com/optiland/optiland/pull/1181)
+  (merged 2026-11-20), **not yet released**.
+- **Remove when:** a release contains #1181: `test_optiland_still_needs_the_toroid_workaround`
+  (`tests/test_unit/test_image_surface.py`) then fails. Delete the module, take both radii from
+  Optiland's `ToroidalGeometry`, and check with the toroid tests there.
+
+
 ## Waiting for a release
 
 Gaps RayCrafter does not work around, but refuses.

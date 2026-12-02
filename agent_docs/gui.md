@@ -64,9 +64,9 @@ report_3d, window, apertures, fold_mirrors, windows_media, detector, drop_downs,
   `c.plot_geometry.scan_mirror_outlines`).
 - `image_surface_view`: a curved IMG (#191): `SideImageSurface` (the curve on the SV; the
   draggable image line is thin then; selected with Move by clicking the line, curve or caption)
-  and `ImageRadiusControl`, the context bar's "Image R" box, on the page of a selected image
-  (0 = "flat"; `ImageRadiusSpinBox.stepBy` steps the curvature, stopping
-  at flat).
+  and `ImageRadiusControl`, the context bar page of a selected image: "Tangential R",
+  "Sagittal R" and "Bowl" (keeps them equal; ticked on selection if they are). 0 = "flat";
+  `ImageRadiusSpinBox.stepBy` steps the curvature, stopping at flat.
 - `detector_graphics`: the detector on the SV (`SideDetector`: bar, hover, select,
   `start_placement`).
 - `detector_panel`: the Detector tab: light over the active area, fraction per fld.

@@ -28,7 +28,8 @@ integration `test_tool_process`; gui `test_window` (agent edits the open window)
 - `ct.mirror_tools`: the scan mirror, not a fold mirror. `DesignTools` mixin: `set_scan_mirror`, `set_beam_profile` (Bench side:
   `field_methods`).
 - `ct.plane_tools`: `DesignTools` mixin: `get_key_planes`, `move_element_to`,
-  `set_image_radius` (0 = flat; `get_design` has `image_radius_mm`, null when flat).
+  `set_image_radius` (0 = flat; one radius = bowl, or tangential + sagittal; `get_design` has
+  `image_tangential_radius_mm` / `image_sagittal_radius_mm`, null when flat).
 - `ct.analysis_tools`: `DesignTools` mixin: the curve getters (MTF, ray fan, through-focus,
   field curvature, distortion); `json_number`.
 - `ct.named_design_tools`: `DesignTools` mixin: `list_designs`, `save_design`, `choose_design`,

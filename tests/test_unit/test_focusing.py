@@ -184,6 +184,46 @@ def test_a_narrow_beam_with_a_distant_focus_is_still_focused():
     assert bench.autofocus() == pytest.approx(500.0, abs=0.1)
 
 
+def weak_narrow_lens(image_z_mm: float) -> Bench:
+    """#167: a 1 mm beam through an f = 1000 mm lens at 100 mm, so collimated to 1 mrad."""
+    bench = Bench(empty=True)
+    bench.add_paraxial_lens(1000.0, 100.0)
+    bench.set_field(0, diameter_mm=1.0)
+    bench.set_image_z(image_z_mm)
+    return bench
+
+
+@pytest.mark.parametrize("image_z_mm", [101.0, 600.0, 1050.0])
+def test_every_analysis_finds_the_same_focus_wherever_the_image_plane_is(image_z_mm):
+    # Autofocus and through-focus once allowed a collimated output a focus only within 600 mm
+    # of the image plane, and rays through focus within 2000 mm (#167).
+    bench = weak_narrow_lens(image_z_mm)
+
+    assert bench.through_focus().best_offset == pytest.approx(1100.0 - image_z_mm, abs=0.1)
+    assert bench.focal_shift().shift_mm == pytest.approx(1100.0 - image_z_mm, abs=0.1)
+    (rays,) = bench.rays_through_focus().wavelengths
+    assert rays.best_focus_mm == pytest.approx(1100.0 - image_z_mm, abs=0.1)
+    assert bench.autofocus() == pytest.approx(1100.0, abs=0.1)
+
+
+def test_a_narrow_beam_through_the_longest_catalogue_lens_is_focused():
+    bench = Bench(empty=True)
+    bench.set_field(0, diameter_mm=1.0)
+    bench.add_paraxial_lens(2500.0, 100.0)
+
+    assert bench.autofocus() == pytest.approx(2600.0, abs=0.5)
+
+
+def test_a_focus_further_than_the_limit_behind_the_last_lens_is_none():
+    bench = Bench(empty=True)
+    bench.set_field(0, diameter_mm=1.0)
+    bench.add_paraxial_lens(focusing.FURTHEST_FOCUS_MM + 100.0, 100.0)
+    spot = trace_spot(bench.state())
+
+    assert focusing.real_focus_z(bench.state(), spot) is None
+    assert bench.rays_through_focus().unavailable_reason
+
+
 def test_a_real_4f_system_focuses_near_the_tube_lens_back_focal_plane():
     bench = Bench(empty=True)
     bench.set_field(0, diameter_mm=4.0)  # the output beam is four times as wide

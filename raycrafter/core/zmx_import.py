@@ -70,7 +70,7 @@ from optiland.optic import Optic
 
 from raycrafter.core.analysis import trace_spot
 from raycrafter.core.gaps import MIN_IMAGE_GAP_MM
-from raycrafter.core.image_surface import SMALLEST_IMAGE_RADIUS_MM
+from raycrafter.core.image_surface import FLAT_IMAGE, SMALLEST_IMAGE_RADIUS_MM, ImageShape
 from raycrafter.core.optic_builder import is_diverging
 from raycrafter.core.prescription import (
     LensSurface,
@@ -98,6 +98,7 @@ from raycrafter.core.zmx_folds import (
     placed_mirrors,
     radius_on_face,
 )
+from raycrafter.core.zmx_toroid import ImageToroid, take_out_image_toroid
 from raycrafter.core.zmx_unfold import (
     UnfoldedZmx,
     ZmxImportError,
@@ -167,12 +168,14 @@ def load_zmx(file_path: str, catalog: LensCatalog) -> ZmxImport:
         refuse_surface_tilts(text)
     folds = unfolded.folds if unfolded else []
     straight_text = unfolded.text if unfolded else text
+    straight_text, image_toroid = take_out_image_toroid(straight_text)
 
     # Optiland warns about catalogue and glass details that do not matter here, also later
     # on, when it first looks up a glass's refractive index.
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        optic = _read_optic(file_path) if unfolded is None else _read_optic_of_text(straight_text)
+        as_written = unfolded is None and image_toroid is None
+        optic = _read_optic(file_path) if as_written else _read_optic_of_text(straight_text)
 
         surfaces = optic.surfaces.surfaces
         file_numbers = _file_surface_numbers(unfolded, len(surfaces))
@@ -181,7 +184,7 @@ def load_zmx(file_path: str, catalog: LensCatalog) -> ZmxImport:
         if unfolded is not None:
             notes += _ignored_surface_notes(unfolded.ignored_surface_numbers)
         grouping = _lenses_from_surfaces(surfaces, surface_extras, catalog, notes, file_numbers)
-        image_radius_mm = _image_radius(surfaces[-1], grouping, notes)
+        shape = _image_shape(surfaces[-1], image_toroid, grouping, notes)
         surface_z = _surface_z_values(surfaces)
         faces = mirror_faces(folds, surface_z)
 
@@ -223,7 +226,8 @@ def load_zmx(file_path: str, catalog: LensCatalog) -> ZmxImport:
     state = OpticalState(
         elements=in_path_order(elements, first_surfaces, folds, mirrors),
         image_z=grouping.image_z,
-        image_radius_mm=image_radius_mm,
+        image_tangential_radius_mm=shape.tangential_radius_mm,
+        image_sagittal_radius_mm=shape.sagittal_radius_mm,
         fields=fields,
         source_z=source_z,
         colour_rule=ColourRule.ANGLE if several_angles else ColourRule.WAVELENGTH,
@@ -280,33 +284,44 @@ def _ignored_surface_notes(numbers: list[int]) -> list[str]:
     return [f"Left out the surfaces Zemax is set to ignore: {listed}."]
 
 
-def _image_radius(image_surface, grouping: SurfaceGrouping, notes: list[str]) -> float:
-    """The radius of the file's image surface (``math.inf`` if flat), as RayCrafter keeps it.
+def _image_shape(
+    image_surface, toroid: ImageToroid | None, grouping: SurfaceGrouping, notes: list[str]
+) -> ImageShape:
+    """The shape of the file's image surface, as RayCrafter keeps it.
 
-    A spherical image is imported (#191); unfolding has already turned its sign into the path's
-    where there are fold mirrors. Otherwise a curved image is made flat, with a note.
+    A spherical or toroidal image is imported (#191); unfolding has already turned its signs
+    into the path's where there are fold mirrors. Otherwise a curved image is made flat, with a
+    note. ``toroid`` is what ``zmx_toroid`` took out of a toroidal image; ``image_surface``
+    then has its tangential curve alone.
     """
     geometry = image_surface.geometry
-    radius_mm = float(getattr(geometry, "radius", math.inf))
+    tangential_mm = _flat_as_inf(float(getattr(geometry, "radius", math.inf)))
+    sagittal_mm = tangential_mm if toroid is None else _flat_as_inf(toroid.sagittal_radius_mm)
     conic = float(getattr(geometry, "k", 0.0) or 0.0)
     coefficients = getattr(geometry, "coefficients", None)
     aspheric = coefficients is not None and any(float(value) != 0.0 for value in coefficients)
-    curved = math.isfinite(radius_mm) and radius_mm != 0.0
-    if not curved and not aspheric:
-        return math.inf
+    aspheric = aspheric or (toroid is not None and toroid.has_other_terms)
+    shape = ImageShape(tangential_mm, sagittal_mm)
+    if shape.is_flat and not aspheric:
+        return FLAT_IMAGE
     if aspheric or conic != 0.0:
-        why = "it is not a sphere"
+        why = "it is neither a sphere nor a plain toroid"
     elif grouping.image_in_glass:
         why = "it is inside glass"
-    elif abs(radius_mm) < SMALLEST_IMAGE_RADIUS_MM:
-        why = f"its radius is under {SMALLEST_IMAGE_RADIUS_MM:g} mm"
+    elif min(abs(tangential_mm), abs(sagittal_mm)) < SMALLEST_IMAGE_RADIUS_MM:
+        why = f"a radius of it is under {SMALLEST_IMAGE_RADIUS_MM:g} mm"
     else:
-        return radius_mm
+        return shape
     notes.append(
         f"The file's image surface is curved and was made flat, as {why}. Spots and other "
         "results away from the axis differ from Zemax's."
     )
-    return math.inf
+    return FLAT_IMAGE
+
+
+def _flat_as_inf(radius_mm: float) -> float:
+    """A radius from a file, where 0 and either infinity mean flat."""
+    return math.inf if radius_mm == 0.0 or math.isinf(radius_mm) else radius_mm
 
 
 def _file_surface_numbers(unfolded: UnfoldedZmx | None, surface_count: int) -> list[int]:

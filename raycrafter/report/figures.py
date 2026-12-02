@@ -326,7 +326,7 @@ def draw_ray_diagram(
         )
 
     # Image plane: a green bar with a white-on-green caption over it.
-    if math.isinf(state.image_radius_mm):
+    if math.isinf(state.image_tangential_radius_mm):
         axes.axvline(state.image_z, color=palette.IMAGE, linewidth=3, zorder=5)
     else:  # the surface, and a faint line at its vertex
         axes.axvline(state.image_z, color=palette.IMAGE, linewidth=1, linestyle=":", zorder=5)

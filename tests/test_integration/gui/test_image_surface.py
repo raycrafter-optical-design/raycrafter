@@ -5,7 +5,7 @@ import math
 import pytest
 from PyQt6.QtCore import QPointF
 
-from raycrafter.core.image_surface import image_sag_mm
+from raycrafter.core.image_surface import ImageShape, image_sag_mm
 from raycrafter.gui.main_window import MainWindow
 from raycrafter.gui.tool_palette import Tool
 
@@ -29,7 +29,7 @@ def click(window, application, z_mm: float, height_mm: float = 0.0) -> None:
 
 
 def test_the_radius_box_is_there_only_while_the_image_is_selected(window, application):
-    box = window.context_bar.image_radius.box
+    box = window.context_bar.image_radius.tangential_box
     image_z = window.model.state.image_z
     assert not box.isVisible()
 
@@ -53,7 +53,7 @@ def test_selecting_something_else_deselects_the_image(window, application):
 
     window.tools.select_element(window.model.state.elements[0])
     application.processEvents()
-    assert not image.selected and not window.context_bar.image_radius.box.isVisible()
+    assert not image.selected and not window.context_bar.image_radius.tangential_box.isVisible()
 
     click(window, application, image_z, 5.0)
     assert image.selected and window.side_view.selected_index is None
@@ -64,10 +64,12 @@ def test_a_curved_image_is_selected_on_its_curve_and_stays_selected(window, appl
     window.show_new_design()
     application.processEvents()
     height_mm = 12.0
-    curve_z = window.model.state.image_z + float(image_sag_mm(-60.0, 0.0, height_mm))
+    curve_z = window.model.state.image_z + float(
+        image_sag_mm(ImageShape(-60.0, -60.0), 0.0, height_mm)
+    )
 
     click(window, application, curve_z, height_mm)
-    box = window.context_bar.image_radius.box
+    box = window.context_bar.image_radius.tangential_box
     assert window.side_view.image_surface.selected and box.text() == "-60 mm"
 
     box.stepBy(1)
@@ -83,7 +85,7 @@ def test_a_locked_image_can_still_be_selected(window, application):
 
 
 def test_the_box_curves_the_image_and_the_side_view_draws_it(window):
-    box = window.context_bar.image_radius.box
+    box = window.context_bar.image_radius.tangential_box
     curve = window.side_view.image_surface.curve
 
     box.lineEdit().setText("-90")
@@ -92,7 +94,7 @@ def test_the_box_curves_the_image_and_the_side_view_draws_it(window):
 
     z, _y = curve.getData()
     image_z = window.model.state.image_z
-    assert window.model.state.image_radius_mm == -90.0 and box.text() == "-90 mm"
+    assert window.model.state.image_tangential_radius_mm == -90.0 and box.text() == "-90 mm"
     assert curve.isVisible() and z.max() == pytest.approx(image_z) and z.min() < image_z - 0.5
     assert window.side_view.image_line.pen.width() == 1
 
@@ -100,32 +102,65 @@ def test_the_box_curves_the_image_and_the_side_view_draws_it(window):
     box.interpretText()
     window.recompute_and_redraw()
 
-    assert math.isinf(window.model.state.image_radius_mm)
+    assert math.isinf(window.model.state.image_tangential_radius_mm)
     assert not curve.isVisible()
     assert window.side_view.image_line.pen.width() == 3
 
 
 def test_the_arrows_step_the_curvature_through_flat(window):
-    box = window.context_bar.image_radius.box
+    box = window.context_bar.image_radius.tangential_box
     radii = []
     for steps in (1, 1, -1, -1, -1):
         box.stepBy(steps)
-        radii.append(window.model.state.image_radius_mm)
+        radii.append(window.model.state.image_tangential_radius_mm)
 
     assert radii == pytest.approx([2000.0, 1000.0, 2000.0, math.inf, -2000.0])
     box.setValue(3000.0)
     box.stepBy(-1)  # past flat: it stops there on the way
-    assert math.isinf(window.model.state.image_radius_mm)
+    assert math.isinf(window.model.state.image_tangential_radius_mm)
 
 
 def test_a_radius_set_elsewhere_is_shown_and_a_tiny_one_refused(window):
-    box = window.context_bar.image_radius.box
+    box = window.context_bar.image_radius.tangential_box
     window.model.set_image_radius(-113.236)
     window.recompute_and_redraw()
     assert box.text() == "-113.236 mm"
 
     box.setValue(0.5)
 
-    assert window.model.state.image_radius_mm == -113.236
+    assert window.model.state.image_tangential_radius_mm == -113.236
     assert box.value() == -113.236
     assert "radius" in window.statusBar().currentMessage()
+
+
+def test_bowl_keeps_the_two_radii_equal_until_unticked(window):
+    control = window.context_bar.image_radius
+    state = window.model.state
+    assert control.bowl.isChecked()
+
+    control.sagittal_box.setValue(-90.0)
+    assert state.image_tangential_radius_mm == state.image_sagittal_radius_mm == -90.0
+    assert control.tangential_box.value() == -90.0
+
+    control.bowl.setChecked(False)
+    control.sagittal_box.setValue(-40.0)
+    window.recompute_and_redraw()
+    assert (state.image_tangential_radius_mm, state.image_sagittal_radius_mm) == (-90.0, -40.0)
+    assert not control.bowl.isChecked()
+
+    control.bowl.setChecked(True)  # the sagittal radius takes the tangential one
+    assert state.image_sagittal_radius_mm == -90.0 and control.sagittal_box.value() == -90.0
+
+
+def test_selecting_the_image_ticks_bowl_only_for_equal_radii(window, application):
+    control = window.context_bar.image_radius
+    window.model.set_image_radius(-90.0, 0.0)
+    window.show_new_design()
+    click(window, application, window.model.state.image_z, 0.0)
+    assert not control.bowl.isChecked() and control.sagittal_box.text() == "flat"
+
+    click(window, application, window.model.state.image_z - 40.0, 5.0)
+    window.model.set_image_radius(-90.0)
+    window.show_new_design()
+    click(window, application, window.model.state.image_z, 0.0)
+    assert control.bowl.isChecked()

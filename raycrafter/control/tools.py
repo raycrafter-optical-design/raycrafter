@@ -343,7 +343,10 @@ class DesignTools(
                 "gap_locked": state.source_gap_locked,
             },
             "image_z_mm": json_number(state.image_z),
-            "image_radius_mm": None if math.isinf(state.image_radius_mm) else state.image_radius_mm,
+            **{
+                key: None if math.isinf(getattr(state, key)) else getattr(state, key)
+                for key in ("image_tangential_radius_mm", "image_sagittal_radius_mm")
+            },
             "detector": detector_properties(state.detector),
             "stop": stop_properties(state),
             "scan_mirror": mirror_properties(self.model),

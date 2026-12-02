@@ -379,9 +379,11 @@ class OpticalModel:
         """Move the source plane to ``source_z`` mm (see ``placement.set_source_z``)."""
         placement.set_source_z(self.state, source_z)
 
-    def set_image_radius(self, radius_mm: float | None) -> None:
+    def set_image_radius(
+        self, radius_mm: float | None, sagittal_radius_mm: float | None = None
+    ) -> None:
         """Curve the image surface, or make it flat (see ``image_surface.set_image_radius``)."""
-        image_surface.set_image_radius(self.state, radius_mm)
+        image_surface.set_image_radius(self.state, radius_mm, sagittal_radius_mm)
 
     def highest_source_z(self) -> float:
         """The largest z the source plane can move to (see ``placement.highest_source_z``)."""

@@ -108,9 +108,10 @@ QToolBar#toolPalette QToolButton:hover { background: $panel; }
 QToolBar#toolPalette QToolButton:checked { background: $panel; border-color: $border; }
 /* The context bar is lettered in serif, like the tool labels. */
 QToolBar#contextBar QLabel, QToolBar#contextBar QToolButton, QToolBar#contextBar QPushButton,
-QToolBar#contextBar QComboBox, QToolBar#contextBar QDoubleSpinBox {
+QToolBar#contextBar QComboBox, QToolBar#contextBar QDoubleSpinBox,
+QToolBar#contextBar QCheckBox {
     font-family: "$serif_family"; font-size: 13px; }
-QToolBar#contextBar QLabel { color: $text_secondary; }
+QToolBar#contextBar QLabel, QToolBar#contextBar QCheckBox { color: $text_secondary; }
 QToolBar#contextBar QLabel#italicF { font-family: 'Times New Roman'; font-style: italic;
                                      font-size: 20px; color: $text; }
 QToolBar#contextBar QLabel#diameterSign { font-size: 15px; color: $text; }
