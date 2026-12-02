@@ -24,7 +24,8 @@ gui `test_lens_browser`. A test checks the catalogue is in the wheel (dev.md).
   needs the prescription reader and glass data.
 - `c.user_parts`: asms (may hold apertures; listed under "lenses") saved by the user as JSON
   (`raycrafter-part` v1) in the platform data
-  folder (`default_parts_folder`); save/load; inserted like a catalogue lens.
+  folder (`default_parts_folder`); save/load, `rename_part`, `delete_part`; inserted like a
+  catalogue lens.
 - `scripts/make_catalogs.py`: builds each vendor's packaged file from its full catalogue (JSON),
   keeping what `unsupported_reason` accepts. `--vendor` remakes only the named ones.
 

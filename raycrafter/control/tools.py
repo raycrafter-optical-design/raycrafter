@@ -112,6 +112,8 @@ EDITING_TOOL_NAMES = [  # these change the design, so a window must redraw after
     "flip_assembly",
     "save_user_part",
     "insert_user_part",
+    "rename_user_part",
+    "delete_user_part",
     "set_field",
     "set_finite_object",
     "add_field",
@@ -656,6 +658,24 @@ class DesignTools(
                 for part in self.model.user_parts()
             ]
         }
+
+    def rename_user_part(self, name: str, new_name: str) -> dict:
+        """Rename a user part. Assemblies already on the bench keep the old name.
+
+        The result includes ``file`` (where it is now saved). Refused if the new name is
+        blank or taken.
+        """
+        file_path = self.model.rename_user_part(name, new_name)
+        return {"file": str(file_path), **self.list_user_parts()}
+
+    def delete_user_part(self, name: str) -> dict:
+        """Delete a user part for good: its file is removed and cannot be recovered.
+
+        Designs that already hold its lenses keep them. Only delete a part the user has
+        asked you to.
+        """
+        self.model.delete_user_part(name)
+        return self.list_user_parts()
 
     def insert_user_part(self, name: str, front_z_mm: float) -> dict:
         """Place a user part (as one assembly) with its front as near ``front_z_mm`` as fits.

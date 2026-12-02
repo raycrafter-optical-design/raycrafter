@@ -1,5 +1,7 @@
 """GUI tests: plossl pairs, assemblies and replacing lenses."""
 
+from PyQt6.QtWidgets import QMessageBox
+
 from raycrafter.gui.lens_browser import ALL_COATINGS
 from raycrafter.gui.main_window import MainWindow
 from raycrafter.gui.tool_palette import Tool
@@ -60,6 +62,48 @@ def test_locked_lenses_become_an_assembly_that_flips_saves_and_is_placed_again(
     assert len(window.model.state.elements) == 4
     assert window.model.assembly_name(0) == "Pair" and window.model.assembly_name(1) == "Pair"
     assert len(window.side_view.element_graphics) == 4
+    window.close()
+
+
+def test_user_parts_are_renamed_and_deleted_from_the_context_bar(
+    application, monkeypatch, tmp_path
+):
+    """Issue #62: Rename and Delete beside the part drop-down; Delete asks first."""
+    window = MainWindow()
+    window.model.parts_folder = tmp_path
+    window.model.add_lens("LA1509-A")
+    window.model.make_assembly(0, 1)
+    window.model.save_assembly_as_part(0, "first")
+    window.model.save_assembly_as_part(0, "second")
+    window.show()
+    window.tool_palette.tool_actions[Tool.ADD_USER_PART].trigger()
+    bar = window.context_bar
+    assert bar.chosen_user_part() == "first"
+
+    monkeypatch.setattr(
+        "raycrafter.gui.tool_actions.QInputDialog.getText", lambda *_args, **_kw: ("third", True)
+    )
+    bar.rename_part_button.click()
+    assert bar.chosen_user_part() == "third"
+    assert window.side_view.placement.name == "third"  # the ghost is of the renamed part
+    assert window.tool_palette.current_tool() == Tool.ADD_USER_PART
+
+    answers = [QMessageBox.StandardButton.No, QMessageBox.StandardButton.Yes]
+    monkeypatch.setattr(
+        "raycrafter.gui.tool_actions.QMessageBox.question", lambda *_args: answers.pop(0)
+    )
+    bar.delete_part_button.click()  # answered No
+    assert len(window.model.user_parts()) == 2
+    bar.delete_part_button.click()
+    assert [part.name for part in window.model.user_parts()] == ["second"]
+    assert window.side_view.placement.name == "second"
+
+    answers.append(QMessageBox.StandardButton.Yes)
+    bar.delete_part_button.click()
+    assert window.model.user_parts() == [] and window.side_view.placement is None
+    assert not bar.rename_part_button.isEnabled() and not bar.delete_part_button.isEnabled()
+    assert window.tool_palette.current_tool() == Tool.ADD_USER_PART
+    assert len(window.model.state.elements) == 2
     window.close()
 
 

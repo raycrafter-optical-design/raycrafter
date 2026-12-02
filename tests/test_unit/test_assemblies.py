@@ -113,6 +113,65 @@ def test_user_parts_refuse_duplicate_names_and_skip_bad_files(model):
     assert len(problems) == 1 and "broken" in problems[0]
 
 
+def test_renaming_a_user_part_changes_its_name_and_file(model):
+    model.make_assembly(0, 1)
+    old_path = model.save_assembly_as_part(0, "pair")
+    elements = model.user_part("pair").elements
+
+    new_path = model.rename_user_part("pair", "  relay ")
+
+    assert new_path.name == f"relay{user_parts.PART_EXTENSION}"
+    assert new_path.exists() and not old_path.exists()
+    assert [part.name for part in model.user_parts()] == ["relay"]
+    renamed = model.user_part("relay").elements
+    assert [(lens.part_number, lens.z, lens.flipped) for lens in renamed] == [
+        (lens.part_number, lens.z, lens.flipped) for lens in elements
+    ]
+
+
+@pytest.mark.parametrize("new_name", ["Pair", "a/b", "a_b"])
+def test_renaming_within_the_same_file_name_keeps_the_part(model, new_name):
+    """A change of case, or of awkward characters, can leave the file name as it was."""
+    model.make_assembly(0, 1)
+    model.save_assembly_as_part(0, "a?b" if new_name != "Pair" else "pair")
+    name = model.user_parts()[0].name
+
+    model.rename_user_part(name, new_name)
+
+    assert [part.name for part in model.user_parts()] == [new_name]
+    assert [path.name for path in model.parts_folder.iterdir()] == [
+        user_parts.part_file_path(new_name, model.parts_folder).name
+    ]
+
+
+def test_renaming_a_user_part_never_overwrites_another(model):
+    model.make_assembly(0, 1)
+    for name in ("first", "x_y"):
+        model.save_assembly_as_part(0, name)
+    before = {path.name: path.read_text() for path in model.parts_folder.iterdir()}
+
+    for new_name, reason in (("x_y", "already"), ("x/y", "exists"), ("  ", "needs a name")):
+        with pytest.raises(ValueError, match=reason):
+            model.rename_user_part("first", new_name)
+    with pytest.raises(ValueError, match="no user part"):
+        model.rename_user_part("missing", "second")
+
+    assert {path.name: path.read_text() for path in model.parts_folder.iterdir()} == before
+
+
+def test_deleting_a_user_part_removes_only_its_file(model):
+    model.make_assembly(0, 1)
+    for name in ("first", "second"):
+        model.save_assembly_as_part(0, name)
+
+    model.delete_user_part("first")
+
+    assert [part.name for part in model.user_parts()] == ["second"]
+    assert len(model.state.elements) == 3  # the bench is untouched
+    with pytest.raises(ValueError, match="no user part"):
+        model.delete_user_part("first")
+
+
 def test_a_part_saved_with_a_dummy_surface_still_starts_at_zero(tmp_path):
     """Issue #147: loading removes the dummy, which on a flipped lens is at the front."""
     lens = OpticalModel().state.elements[0]
@@ -158,6 +217,13 @@ def test_scripts_and_agents_make_flip_save_and_insert_assemblies(tmp_path):
     inserted = bench.insert_user_part("flipped pair", front_z_mm=20.0)
     assert [lens.index for lens in inserted] == [0, 1]
     assert inserted[0].assembly_name == "flipped pair"
+
+    assert bench.rename_user_part("flipped pair", "kept").exists()
+    assert bench.user_parts() == ["kept"]
+    bench.delete_user_part("kept")
+    assert bench.user_parts() == []
+    with pytest.raises(ValueError, match="no user part"):
+        bench.delete_user_part("kept")
 
     tools = DesignTools(OpticalModel())
     with pytest.raises(ValueError, match="no assembly"):

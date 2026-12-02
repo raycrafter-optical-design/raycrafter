@@ -23,6 +23,7 @@ from PyQt6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QMainWindow,
+    QPushButton,
     QSizePolicy,
     QStackedWidget,
     QToolBar,
@@ -52,6 +53,7 @@ FOCAL_LENGTH_SLIDER_EXPONENT = 1.5
 DIAMETER_SLIDER_MAXIMUM_MM = 100.0
 DIAMETER_SLIDER_EXPONENT = 1.3
 USER_PART_BOX_WIDTH_PX = 200
+USER_PART_BUTTON_WIDTH_PX = 80
 NO_USER_PARTS = "No user parts saved yet"
 
 # Qt 6.9 added Qt::ExpandedClientAreaHint, which lets the window's content extend under the
@@ -155,6 +157,8 @@ class ContextBar(QToolBar):
         The paraxial focal length or diameter was changed by the user (mm; f may be 0).
     user_part_activated(str)
         A user part was chosen from the drop-down (even the one already shown).
+    user_part_rename_requested, user_part_delete_requested
+        Rename or Delete was pressed, for the part the drop-down shows.
     aperture_changed(object)
         The user set the selected aperture's diameter (mm), or opened it (None).
     aperture_drag_finished
@@ -163,6 +167,8 @@ class ContextBar(QToolBar):
 
     paraxial_changed = pyqtSignal(float, float)
     user_part_activated = pyqtSignal(str)
+    user_part_rename_requested = pyqtSignal()
+    user_part_delete_requested = pyqtSignal()
     aperture_changed = pyqtSignal(object)
     aperture_drag_finished = pyqtSignal()
     paraxial_drag_finished = pyqtSignal()
@@ -294,7 +300,7 @@ class ContextBar(QToolBar):
         self.paraxial_changed.emit(*self.paraxial_values_mm())
 
     def _build_user_part_page(self) -> QHBoxLayout:
-        """A drop-down of the saved user parts (see ``set_user_parts``)."""
+        """A drop-down of the saved user parts (see ``set_user_parts``), Rename and Delete."""
         layout = self._new_page()
         part_label = QLabel("Part")
         layout.addWidget(part_label)
@@ -309,6 +315,21 @@ class ContextBar(QToolBar):
         # The bar's boxes are all one height: a combo box is otherwise taller than a spin box.
         self.user_part_box.setFixedHeight(CONTEXT_BAR_BOX_HEIGHT_PX)
         layout.addWidget(self.user_part_box)
+        self.rename_part_button = QPushButton("Rename…")
+        self.rename_part_button.setToolTip("Give the part shown another name")
+        self.rename_part_button.clicked.connect(
+            lambda _checked: self.user_part_rename_requested.emit()
+        )
+        self.delete_part_button = QPushButton("Delete…")
+        self.delete_part_button.setToolTip(
+            "Delete the saved part shown (lenses already on the bench stay)"
+        )
+        self.delete_part_button.clicked.connect(
+            lambda _checked: self.user_part_delete_requested.emit()
+        )
+        for button in (self.rename_part_button, self.delete_part_button):
+            button.setFixedSize(USER_PART_BUTTON_WIDTH_PX, CONTEXT_BAR_BOX_HEIGHT_PX)
+            layout.addWidget(button)
         return layout
 
     def _build_aperture_page(self) -> QHBoxLayout:
@@ -385,15 +406,21 @@ class ContextBar(QToolBar):
         self.focal_length.set_value(focal_length_mm)
         self.diameter.set_value(diameter_mm)
 
-    def set_user_parts(self, part_labels: list[tuple[str, str]]) -> None:
-        """Fill the user part drop-down with (label, part name) pairs, keeping the choice."""
-        previous_name = self.user_part_box.currentData()
+    def set_user_parts(
+        self, part_labels: list[tuple[str, str]], chosen_name: str | None = None
+    ) -> None:
+        """Fill the user part drop-down with (label, part name) pairs.
+
+        It shows ``chosen_name``, or, without one, keeps the choice it had.
+        """
+        previous_name = chosen_name or self.user_part_box.currentData()
         self.user_part_box.clear()
         for label, name in part_labels:
             self.user_part_box.addItem(label, name)
         if not part_labels:
             self.user_part_box.addItem(NO_USER_PARTS, None)
-        self.user_part_box.setEnabled(bool(part_labels))
+        for widget in (self.user_part_box, self.rename_part_button, self.delete_part_button):
+            widget.setEnabled(bool(part_labels))
         row = self.user_part_box.findData(previous_name)
         self.user_part_box.setCurrentIndex(max(row, 0))
 

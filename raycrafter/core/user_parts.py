@@ -3,7 +3,8 @@
 A user part is a named run of elements (lenses and apertures) with their spacings and orientations, saved from an
 assembly on the bench (``raycrafter.core.assemblies``). Each part is a small JSON file
 (``PART_EXTENSION``) in the user's parts folder (``default_parts_folder``), so it is
-available in every design. Its elements are stored as in a project file
+available in every design, until it is renamed (``rename_part``) or deleted
+(``delete_part``). Its elements are stored as in a project file
 (``raycrafter.core.project_file.element_to_dict``), with the first element's front at
 z = 0. It has no Qt code.
 """
@@ -133,11 +134,16 @@ def save_part(part: UserPart, folder: Path, overwrite: bool = False) -> Path:
         "lenses": [element_to_dict(element, on_bench=False) for element in part.elements],
     }
     folder.mkdir(parents=True, exist_ok=True)
+    _write_part_data(data, file_path)
+    part.file_path = file_path
+    return file_path
+
+
+def _write_part_data(data: dict, file_path: Path) -> None:
+    """Write the contents of a part file."""
     file_path.write_text(
         json.dumps(data, indent=2, ensure_ascii=False, allow_nan=False) + "\n", encoding="utf-8"
     )
-    part.file_path = file_path
-    return file_path
 
 
 def load_part(file_path: Path) -> UserPart:
@@ -195,3 +201,71 @@ def load_parts(folder: Path) -> tuple[list[UserPart], list[str]]:
                 problems.append(str(error))
     parts.sort(key=lambda part: part.name.lower())
     return parts, problems
+
+
+def find_part(name: str, folder: Path) -> UserPart:
+    """The part in ``folder`` with this name.
+
+    Raises
+    ------
+    UserPartError
+        If there is none.
+    """
+    for part in load_parts(folder)[0]:
+        if part.name == name:
+            return part
+    raise UserPartError(f"There is no user part called {name!r}")
+
+
+def _file_of_part(name: str, folder: Path) -> Path:
+    """The file of the part with this name (``find_part``)."""
+    file_path = find_part(name, folder).file_path
+    assert file_path is not None  # it was read from a file
+    return file_path
+
+
+def delete_part(name: str, folder: Path) -> None:
+    """Delete the file of the part with this name; it cannot be recovered.
+
+    Designs that already hold the part's elements keep them.
+
+    Raises
+    ------
+    UserPartError
+        If there is no such part.
+    """
+    _file_of_part(name, folder).unlink()
+
+
+def rename_part(name: str, new_name: str, folder: Path) -> Path:
+    """Give a part another name, and its file the name that goes with it; return the file.
+
+    Only the name stored in the file changes: the rest is kept as it was written, in its
+    format version. Assemblies already on a bench keep the name they were inserted with.
+
+    Raises
+    ------
+    UserPartError
+        If there is no part called ``name``, the new name is blank, or another part (or
+        another file in the folder) already has it.
+    """
+    old_path = _file_of_part(name, folder)
+    new_name = new_name.strip()
+    if not new_name:
+        raise UserPartError("A user part needs a name")
+    if new_name == name:
+        return old_path
+
+    if any(part.name == new_name for part in load_parts(folder)[0]):
+        raise UserPartError(f"There is already a user part called {new_name!r}")
+    new_path = part_file_path(new_name, folder)
+    # Names differing only in awkward characters (or, on macOS and Windows, in case) share a
+    # file name. The part's own file may be taken over; any other file must be left alone.
+    if new_path.exists() and not new_path.samefile(old_path):
+        raise UserPartError(f"The name {new_name!r} needs the file {new_path.name}, which exists")
+
+    data = json.loads(old_path.read_text(encoding="utf-8"))
+    data["name"] = new_name
+    _write_part_data(data, old_path)
+    old_path.replace(new_path)
+    return new_path

@@ -455,17 +455,16 @@ class OpticalModel:
         return user_parts.load_parts(self.parts_folder)[0]
 
     def user_part(self, name: str) -> UserPart:
-        """The user part with this name.
+        """The user part with this name (``user_parts.find_part``)."""
+        return user_parts.find_part(name, self.parts_folder)
 
-        Raises
-        ------
-        ValueError
-            If there is none.
-        """
-        for part in self.user_parts():
-            if part.name == name:
-                return part
-        raise ValueError(f"There is no user part called {name!r}")
+    def rename_user_part(self, name: str, new_name: str) -> Path:
+        """Rename a user part and its file (``user_parts.rename_part``)."""
+        return user_parts.rename_part(name, new_name, self.parts_folder)
+
+    def delete_user_part(self, name: str) -> None:
+        """Delete a user part's file, for good (``user_parts.delete_part``)."""
+        user_parts.delete_part(name, self.parts_folder)
 
     # ---------------------------------------------------------------- fields
 

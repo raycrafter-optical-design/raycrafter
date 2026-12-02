@@ -15,7 +15,7 @@
 
 An assembly is a run of neighbouring lenses that moves and flips as one; the gaps inside it
 are locked. A user part is an assembly saved to the user's parts folder, from which it can
-be inserted into any design, as a catalogue lens can.
+be inserted into any design, as a catalogue lens can, until it is renamed or deleted.
 
 They are kept apart from ``raycrafter.api`` to keep that file a manageable size.
 """
@@ -130,6 +130,31 @@ class AssemblyMethods:
     def user_parts(self) -> list[str]:
         """The names of the user parts that can be inserted, sorted."""
         return [part["name"] for part in self._call("list_user_parts")["user_parts"]]
+
+    def rename_user_part(self, name: str, new_name: str) -> Path:
+        """Rename a user part; return its file.
+
+        Assemblies already on a bench keep the old name.
+
+        Raises
+        ------
+        ValueError
+            If there is no such part, or the new name is blank or taken.
+        """
+        result = self._call("rename_user_part", name=name, new_name=new_name)
+        return Path(result["file"])
+
+    def delete_user_part(self, name: str) -> None:
+        """Delete a user part for good: its file is removed and cannot be recovered.
+
+        Designs that already hold its lenses keep them.
+
+        Raises
+        ------
+        ValueError
+            If there is no such part.
+        """
+        self._call("delete_user_part", name=name)
 
     def insert_user_part(self, name: str, front_z_mm: float) -> list[ElementInfo]:
         """Place a user part, as one assembly, with its front as near ``front_z_mm`` as fits.
