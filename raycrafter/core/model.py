@@ -96,6 +96,7 @@ from raycrafter.core import (
     zmx_export,
     zmx_import,
     zmx_left_out,
+    zmx_reimport,
 )
 from raycrafter.core.history import UndoHistory, same_design
 from raycrafter.core.placement import (  # noqa: F401  (imported from here too)
@@ -977,4 +978,21 @@ class OpticalModel:
         self.chosen_design = None
         self.mark_saved()
         self.clear_undo_history()
+        return imported.notes
+
+    def can_reimport_original_zmx(self) -> bool:
+        """Whether the design carries the ZMX file it came from (``zmx_reimport``)."""
+        return zmx_reimport.why_cannot_reimport(self.state) is None
+
+    def reimport_original_zmx(self, discard_changes: bool = False) -> list[str]:
+        """Replace only the bench with a fresh import of its embedded ZMX file; undoable.
+
+        The project file and the named designs stay, and the design counts as unsaved if it
+        now differs from the saved one. Returns the import notes. Details, and the
+        ``ValueError`` cases, are in ``zmx_reimport.reimport_original_zmx``.
+        """
+        imported = zmx_reimport.reimport_original_zmx(self.state, self.catalog, discard_changes)
+        self.record_undo_step()  # anything not yet a step, so that undo returns to it
+        self.state = imported.state
+        self.record_undo_step()
         return imported.notes

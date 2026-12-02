@@ -3,10 +3,11 @@
 ## Scope
 `c.project_file` `c.project_upgrades` `c.zmx_import` `c.zmx_import_surfaces`
 `c.zmx_import_apertures` `c.zmx_import_fields` `c.zmx_export` `c.zmx_fold_export`
-`c.zmx_toroid`; the Bench file methods are
+`c.zmx_toroid` `c.zmx_reimport`; the Bench file methods are
 `raycrafter.design_files` (scripting.md); File menu is `g.file_actions`.
 Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_export`
-`test_zmx_fold_export` `test_zemax_values` `test_zmx_left_out`; gui `test_files`.
+`test_zmx_fold_export` `test_zemax_values` `test_zmx_left_out` `test_zmx_reimport`
+`test_zmx_import_apertures`; gui `test_files`.
 
 ## Map
 - `c.project_file`: `.raycrafter` JSON (`raycrafter-project`, `FORMAT_VERSION`);
@@ -75,6 +76,16 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   reference (STOP is inside its block). Zemax's own folds pick the second break's tilt up from
   the first (a PPAR line, by surface number); we write the same value twice instead.
 - `c.zmx_left_out`: `left_out_of_zmx` (what a design uses that ZMX cannot hold), `left_out_message`.
+- `c.zmx_reimport`: Re-import Original ZMX (#61): `reimport_original_zmx(state, catalog,
+  discard_changes)` writes `imported_from`'s bytes under their file name (`original.zmx` if it
+  has none) to a temp folder, runs `c.zmx_import.load_zmx`; `ValueError` if not a ZMX import or
+  `modified_since_import` without `discard_changes`. `why_cannot_reimport`.
+  `OM.reimport_original_zmx` replaces ONLY the bench, as an undo step: project file, named
+  designs and `chosen_design` stay, the design is unsaved if it differs from what was saved
+  (unlike `OM.load_zmx`). Front ends: `Bench.reimport_original_zmx`, tool of the same name,
+  File > Re-import Original ZMX (`g.file_actions.reimport_zmx`; asks only if modified; redraws
+  with `show_new_design`, not as a fresh design). Not done: showing what the importer now does
+  differently from `imported_design`.
 - `tests/data/zemax`: files Zemax saved; `test_zemax_values` compares RayCrafter's rays with
   the numbers in them.
 
@@ -290,3 +301,9 @@ circle) becomes a set aperture, blocking or not. Left out with a note: in front 
 obscurations, elliptical, off-centre, size 0, wider of two at one z, ones that do not fit beside
 a lens. The image is moved behind any last aperture. Rob agreed.
 W: the bench should match the file; leaving them out let through rays Zemax blocks.
+
+### 261202 Re-import Original ZMX is an undoable edit of the bench (#61)
+D: `c.zmx_reimport` imports the embedded file again; OM replaces only the bench, as an undo
+step. Project file, named designs and undo stay; refused if modified since import unless
+`discard_changes`. Rob's choice.
+W: copying Import ZMX (fresh, saved, no project) silently lost a project's named designs.
