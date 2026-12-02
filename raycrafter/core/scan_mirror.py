@@ -406,6 +406,32 @@ def side_outline(state: OpticalState, angle_deg: float) -> tuple[np.ndarray, np.
     return state.source_z + corners[:, 2], corners[:, 1]
 
 
+def face_outline(
+    state: OpticalState, angle_deg: float, points: int
+) -> tuple[np.ndarray, np.ndarray]:
+    """The rim of the mirror's elliptical face, turned for a beam at ``angle_deg``.
+
+    Returns
+    -------
+    rim : numpy.ndarray
+        Shape (points, 3): x, y, z (mm, on the bench) round the face, not closed,
+        anticlockwise seen from behind the mirror.
+    back_step : numpy.ndarray
+        Shape (3,): from the face to the back of the mirror.
+    """
+    mirror = state.scan_mirror
+    middle, normal, along = _face(mirror.thickness_mm, math.radians(angle_deg))
+    across = np.cross(along, normal)  # the short axis, along x
+    around = np.linspace(0.0, 2.0 * np.pi, points, endpoint=False)
+    rim = (
+        middle
+        + np.outer(np.cos(around) * face_length_mm(mirror) / 2.0, along)
+        + np.outer(np.sin(around) * mirror.minor_diameter_mm / 2.0, across)
+    )
+    rim[:, 2] += state.source_z
+    return rim, -mirror.thickness_mm * normal
+
+
 def _turn(angle_deg: float, angle_x_deg: float) -> float:
     """The angle (radians) the y-scanning mirror gives a beam: with a tilt to the side as
     well, that which leaves the slope in y right after the second turn."""

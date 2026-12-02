@@ -1,8 +1,8 @@
 """The bench as 3D geometry, shared by the app's 3D view and the HTML report (#52, #51).
 
-``build_scene`` turns an ``OpticalState`` into a list of ``SceneObject``: one for each lens
-and aperture,
-one for each field's rays, the source and image planes, and the optical axis. Each object is
+``build_scene`` turns an ``OpticalState`` into a list of ``SceneObject``: one for each lens,
+aperture and mirror, one for each field's rays, the source plane (or the scan mirror on it),
+the image plane and the optical axis. Each object is
 nothing but triangle meshes and polylines with a colour, so a viewer only has to draw those
 and knows no optics. It has no Qt code.
 
@@ -62,6 +62,7 @@ from raycrafter.core.plot_geometry import (
     aperture_radius_mm,
     detector_outline,
     field_name,
+    scan_mirror_poses,
     source_caption,
 )
 from raycrafter.core.prescription import (
@@ -70,6 +71,7 @@ from raycrafter.core.prescription import (
     surface_sag,
     surfaces_in_air,
 )
+from raycrafter.core.scan_mirror import face_outline
 from raycrafter.core.state import (
     AXIS_START_Z,
     Detector,
@@ -368,9 +370,47 @@ def mirror_object(mirror: PlacedMirror) -> SceneObject:
     """
     front = rim_points(mirror)[:-1]  # the outline, closed: drop the repeated first point
     back_step = MIRROR_THICKNESS_MM * face_axes(mirror)[:, 2]
+    mesh, lines = _plate(front, np.array([0.0, 0.0, mirror.z]), back_step)
+    return SceneObject(
+        name=mirror.name,
+        kind=MIRROR,
+        colour=palette.MIRROR,
+        opacity=MIRROR_OPACITY,
+        meshes=(mesh,),
+        lines=lines,
+    )
+
+
+def scan_mirror_objects(state: OpticalState) -> list[SceneObject]:
+    """The scan mirror, at true size, in the positions the side view draws it in
+    (``plot_geometry.scan_mirror_poses``): at rest, and faint at the ends of the scan."""
+    objects = []
+    for angle_deg, faint in scan_mirror_poses(state):
+        front, back_step = face_outline(state, angle_deg, AROUND_STEPS)
+        mesh, lines = _plate(front, front.mean(axis=0), back_step)
+        objects.append(
+            SceneObject(
+                name=f"scan mirror at {angle_deg:+g} deg" if faint else "scan mirror",
+                kind=MIRROR,
+                colour=palette.MIRROR,
+                opacity=palette.FAINT_MIRROR_ALPHA * MIRROR_OPACITY if faint else MIRROR_OPACITY,
+                meshes=(mesh,),
+                lines=() if faint else lines,  # lines are always drawn solid
+            )
+        )
+    return objects
+
+
+def _plate(
+    front: np.ndarray, centre: np.ndarray, back_step: np.ndarray
+) -> tuple[Mesh, tuple[np.ndarray, np.ndarray]]:
+    """A flat mirror as a solid plate, and the outlines of its two faces.
+
+    ``front`` is the face's outline, not closed, anticlockwise seen from the back; ``centre``
+    a point in the middle of the face; ``back_step`` leads from the face to the back.
+    """
     back = front + back_step
     count = len(front)
-    centre = np.array([0.0, 0.0, mirror.z])
     vertices = np.vstack([front, back, centre, centre + back_step])
     front_middle, back_middle = 2 * count, 2 * count + 1
     faces = []
@@ -382,14 +422,8 @@ def mirror_object(mirror: PlacedMirror) -> SceneObject:
         faces.append([front_middle, following, index])
         faces.append([index, following, count + following])
         faces.append([index, count + following, count + index])
-    return SceneObject(
-        name=mirror.name,
-        kind=MIRROR,
-        colour=palette.MIRROR,
-        opacity=MIRROR_OPACITY,
-        meshes=(Mesh(vertices, np.array(faces)),),
-        lines=(np.vstack([front, front[:1]]), np.vstack([back, back[:1]])),
-    )
+    lines = (np.vstack([front, front[:1]]), np.vstack([back, back[:1]]))
+    return Mesh(vertices, np.array(faces)), lines
 
 
 def in_space(item: SceneObject, legs_list: list[fold_path.Leg], leg: int) -> SceneObject:
@@ -532,8 +566,10 @@ def build_scene(state: OpticalState) -> Scene:
 
     # A source plane lying on the first lens (the default for beams) would only hide it.
     source_on_first_lens = bool(state.lenses) and state.source_z == state.first_lens_z()
-    if state.has_finite_object or not source_on_first_lens:
-        source_leg = sum(mirror.z < state.source_z for mirror in fold_path.mirrors_of(state))
+    source_leg = sum(mirror.z < state.source_z for mirror in fold_path.mirrors_of(state))
+    if state.scan_mirror.enabled:  # it stands where the source plane would be drawn
+        objects += [in_space(each, legs_list, source_leg) for each in scan_mirror_objects(state)]
+    elif state.has_finite_object or not source_on_first_lens:
         source = _plane_object(
             source_caption(state), palette.SOURCE, state.source_z, plane_radius_mm
         )

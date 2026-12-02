@@ -22,6 +22,7 @@ from matplotlib.axes import Axes
 from matplotlib.figure import Figure
 
 from raycrafter.core import analysis, availability
+from raycrafter.core.beam_profile import airy_note
 from raycrafter.core.collimation import compute_collimation
 from raycrafter.core.plot_geometry import (
     collimation_text,
@@ -124,7 +125,8 @@ def summary_rows(state: OpticalState) -> dict[str, str]:
     rows["RMS radius (selected field)"] = rms_radius_text(fast_trace.spot, "µm")
     airy = analysis.airy_radius(fast_trace.spot)
     if airy is not None:
-        rows["Airy radius"] = f"{airy * 1000:.2f} µm"
+        note = airy_note(state)  # in the value, so that compared designs share the row
+        rows["Airy radius"] = f"{airy * 1000:.2f} µm" + (f" ({note})" if note else "")
     if collimation.is_collimated:
         rows["Output"] = collimation_text(collimation)
     return rows

@@ -37,6 +37,7 @@ from raycrafter.core.analysis import (
 )
 from raycrafter.core.back_aperture import back_aperture_index, clear_radius_mm
 from raycrafter.core.beam_profile import (
+    airy_note,
     mirror_power_shares,
     ray_weights,
     share,
@@ -150,6 +151,7 @@ class RmsVsFieldResult:
     airy_radius: np.ndarray
     unaimable_angles_deg: list[float] = field(default_factory=list)  # as in FootprintResult
     unavailable_reason: str = ""
+    airy_note: str = ""  # see ``beam_profile.airy_note``
 
 
 @dataclass
@@ -422,6 +424,7 @@ def compute_rms_vs_field(
         vignetted=np.zeros(shape, dtype=bool),
         airy_radius=np.full(len(wavelengths), np.nan),
         unavailable_reason=reason,
+        airy_note=airy_note(state),
     )
     if reason:
         return result

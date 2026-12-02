@@ -23,7 +23,8 @@ is:
 
 Object points are uniform, and so is light from a scene: relative illumination and image
 simulation. The Airy radius is always that of an evenly lit pupil (a Gaussian one gives a
-slightly wider core with fainter rings).
+slightly wider core with fainter rings); where the beams are Gaussian, what shows it says so
+(``airy_note``, ``airy_name``).
 
 It has no Qt code.
 """
@@ -66,6 +67,17 @@ def set_beam_profile(state: OpticalState, profile: str) -> None:
 def is_gaussian(state: OpticalState) -> bool:
     """Whether the design's light is Gaussian: its profile is, and its fields are beams."""
     return state.beam_profile == BeamProfile.GAUSSIAN and not state.has_finite_object
+
+
+def airy_note(state: OpticalState) -> str:
+    """What must be said of the Airy radius of this design: "uniform pupil" where its beams
+    are Gaussian, as the radius is still that of an evenly lit pupil; otherwise ""."""
+    return "uniform pupil" if is_gaussian(state) else ""
+
+
+def airy_name(note: str) -> str:
+    """ "Airy radius", with an ``airy_note`` after it in brackets."""
+    return f"Airy radius ({note})" if note else "Airy radius"
 
 
 def gaussian_intensity(radius_squared: np.ndarray) -> np.ndarray:

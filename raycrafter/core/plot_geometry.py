@@ -14,7 +14,11 @@ import numpy as np
 from raycrafter import palette
 from raycrafter.core.analysis import FNumberResult, RayPaths, SpotResult, airy_radius
 from raycrafter.core.back_aperture import has_no_size
-from raycrafter.core.beam_profile import GAUSSIAN_EDGE_SD, is_gaussian
+from raycrafter.core.beam_profile import (
+    GAUSSIAN_EDGE_SD,
+    airy_name,
+    is_gaussian,
+)
 from raycrafter.core.collimation import CollimationResult
 from raycrafter.core.distortion import DistortionResult
 from raycrafter.core.field_sweep import BackApertureResult, FootprintResult
@@ -629,15 +633,21 @@ def scan_mirror_text(state: OpticalState) -> str:
 
 def scan_mirror_outlines(state: OpticalState) -> list[tuple[np.ndarray, np.ndarray, bool]]:
     """What the side view draws of the scan mirror: the z and y (mm) of its cross-section at
-    rest, then turned for the two outermost beams, each with whether it is drawn faint.
-    Empty with no mirror."""
+    each of ``scan_mirror_poses``, with whether it is drawn faint."""
+    return [(*side_outline(state, angle), faint) for angle, faint in scan_mirror_poses(state)]
+
+
+def scan_mirror_poses(state: OpticalState) -> list[tuple[float, bool]]:
+    """The positions the scan mirror is drawn in, as the angle (deg) of the beam it then
+    sends out, each with whether it is drawn faint: at rest, then turned for the two outermost
+    beams, faint. Empty with no mirror."""
     if not state.scan_mirror.enabled:
         return []
-    outlines = [(*side_outline(state, 0.0), False)]
+    poses = [(0.0, False)]
     angles = scan_angles_deg(state)
     if angles.size > 1:
-        outlines += [(*side_outline(state, angle), True) for angle in (angles[0], angles[-1])]
-    return outlines
+        poses += [(float(angle), True) for angle in (angles[0], angles[-1])]
+    return poses
 
 
 def field_position_text(light: AnyField) -> str:
@@ -874,7 +884,8 @@ def psf_text(result: PsfResult) -> str:
         return result.unavailable_reason
     return (
         f"Strehl {strehl_text(result.strehl)}   RMS wavefront "
-        f"{result.rms_wavefront_waves:.3f} waves   Airy radius {result.airy_radius_um:.2f} um"
+        f"{result.rms_wavefront_waves:.3f} waves   "
+        f"{airy_name(result.airy_note)} {result.airy_radius_um:.2f} um"
     )
 
 

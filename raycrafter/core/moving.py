@@ -70,6 +70,7 @@ def move_element(
     before = list(state.elements)
     positions = [element.z for element in before]
     source_z, image_z, image_gap_locked = state.source_z, state.image_z, state.image_gap_locked
+    before_ends = (before[0].z, image_z - before[-1].back_z)
     moved = [before[index] for index in members]
     others = [element for element in loose if not _contains(moved, element)]
     state.elements = [element for element in before if not _contains(others, element)]
@@ -80,11 +81,15 @@ def move_element(
     state.image_gap_locked = image_gap_locked
     # The block moved, or one it changed places with, may now cover a standing aperture.
     for block in gaps.blocks(state):
-        _step_clear_of(state, [state.elements[index] for index in block], others)
+        _step_clear_of(state, [state.elements[index] for index in block], others, before_ends)
     state.elements = _in_axis_order(state.elements + others, before)
 
     problem = placement.source_plane_problem(state)
-    if problem is not None or _overlaps(state) or _splits_an_assembly(state):
+    lowest_z, image_gap_mm = _end_limits(before_ends)
+    ends_broken = state.elements[0].z < lowest_z - placement.Z_TOLERANCE_MM or (
+        state.image_z - state.elements[-1].back_z < image_gap_mm - placement.Z_TOLERANCE_MM
+    )
+    if problem is not None or ends_broken or _overlaps(state) or _splits_an_assembly(state):
         for element, z in zip(before, positions):
             element.z = z
         state.elements, state.source_z, state.image_z = before, source_z, image_z
@@ -295,22 +300,49 @@ def _try_swap(state: OpticalState, left_members: list[int], right_members: list[
     return False
 
 
+def _end_limits(before_ends: tuple[float, float]) -> tuple[float, float]:
+    """The lowest z a move may leave the first element at, and the shortest gap it may leave
+    to the image plane (mm), from what they were before it: the usual limits, or what the
+    bench already had if that was less, so that such a bench can still be edited."""
+    first_z, image_gap_mm = before_ends
+    return (
+        min(placement.FIRST_ELEMENT_MIN_Z, first_z),
+        min(gaps.MIN_IMAGE_GAP_MM, image_gap_mm),
+    )
+
+
 def _step_clear_of(
-    state: OpticalState, moved: list[AnyElement], apertures: list[AnyElement]
+    state: OpticalState,
+    moved: list[AnyElement],
+    apertures: list[AnyElement],
+    before_ends: tuple[float, float],
 ) -> None:
     """If a moved block now covers one of the standing apertures, put it beside that aperture.
 
     It goes to the nearer side: the block "hops" over the aperture as it passes its centre.
+    It takes the other side if the nearer one is too close to the start of the axis or to
+    the image plane (``_end_limits``).
     """
+    lowest_z, image_gap_mm = _end_limits(before_ends)
     front_z, back_z = moved[0].z, moved[-1].back_z
     for aperture in sorted(apertures, key=lambda element: element.z):
         if not front_z + placement.Z_TOLERANCE_MM < aperture.z < back_z - placement.Z_TOLERANCE_MM:
             continue
-        behind_it = aperture.z - front_z < back_z - aperture.z
-        shift = aperture.z - (front_z if behind_it else back_z)
+        image_moves = state.image_gap_locked and _contains(moved, state.elements[-1])
+        to_behind, to_front = aperture.z - front_z, aperture.z - back_z  # the two shifts
+        shifts = sorted((to_behind, to_front), key=abs)
+        if abs(to_behind) == abs(to_front):
+            shifts = [to_front, to_behind]
+        allowed = [
+            shift
+            for shift in shifts
+            if front_z + shift >= lowest_z - placement.Z_TOLERANCE_MM
+            and (image_moves or state.image_z - (back_z + shift) >= image_gap_mm)
+        ]
+        shift = (allowed or shifts)[0]
         for element in moved:
             element.z += shift
-        if state.image_gap_locked and _contains(moved, state.elements[-1]):
+        if image_moves:
             state.image_z += shift
         if state.source_gap_locked and state.lenses and _contains(moved, state.lenses[0]):
             state.source_z += shift

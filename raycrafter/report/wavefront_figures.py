@@ -13,7 +13,7 @@ from raycrafter.core.wavefront import (
     PsfResult,
     WavefrontVsFieldResult,
 )
-from raycrafter.report.figures import new_axes, style_axes
+from raycrafter.report.figures import new_axes, note_airy, style_axes
 
 PSF_FIGURE_SIZE = (5.6, 4.2)  # inches
 SWEEP_FIGURE_SIZE = (6.4, 5.0)
@@ -44,6 +44,7 @@ def draw_psf(result: PsfResult, logarithmic: bool = False) -> Figure:
             linestyle="--",
             linewidth=1.0,
         )
+        note_airy(axes, result.airy_note, colour="white")
     bar = figure.colorbar(image, ax=axes, shrink=0.85)
     label = f"log10 of intensity over {PSF_LOG_DECADES:g} decades" if logarithmic else "intensity"
     bar.set_label(label, fontsize=9, color=palette.TEXT)

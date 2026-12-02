@@ -115,7 +115,9 @@ EXPLANATIONS = {
             "A <b>small, round, tight</b> cloud means a sharp focus. Comet or fan shapes point to "
             "off-axis aberrations such as coma.",
             "The <b>dashed grey circle</b> is the Airy disk, the smallest spot even a perfect lens can make "
-            "because of diffraction. If the cloud sits inside it, the system is <i>diffraction limited</i>.",
+            "because of diffraction. If the cloud sits inside it, the system is <i>diffraction limited</i>. "
+            "The disk is that of an evenly lit (uniform) pupil: with a Gaussian beam the real core "
+            "is a little wider, with fainter rings.",
             "Each field (beam) is drawn in its own colour, centred on its own spot. The Airy disk and "
             "the RMS radius quoted are those of the selected field.",
         ],
@@ -142,7 +144,8 @@ EXPLANATIONS = {
             "The <b>green line</b> marks where the image plane is now. The <b>dotted blue line</b> marks "
             "the best focus, the lowest point of the curve. If they differ, moving the image plane to the "
             "dotted line would sharpen the image (the Autofocus button does this).",
-            "The <b>dashed grey line</b> is the Airy radius, the diffraction limit. A curve that dips "
+            "The <b>dashed grey line</b> is the Airy radius of a uniform pupil, the diffraction limit "
+            "(with a Gaussian beam the real core is a little wider). A curve that dips "
             "below it is diffraction limited at its best focus. A narrow dip means a shallow depth of focus.",
             "There is no curve where the light comes to no focus behind the last lens, for "
             "example when it leaves collimated.",

@@ -94,6 +94,7 @@ from PyQt6.QtWidgets import (
 
 from raycrafter import palette
 from raycrafter.core.analysis import DetectorLight
+from raycrafter.core.beam_profile import airy_note
 from raycrafter.core.detector import DETECTOR_RAYS, DRAG_DETECTOR_RAYS
 from raycrafter.core.field_colours import field_colours
 from raycrafter.core.fields import chief_ray_angle_deg
@@ -976,7 +977,7 @@ class MainWindow(QMainWindow):
         self.tools.show_selected_aperture(fast_trace.aperture_open_diameters_mm)
         self.tools.show_selected_mirror()
         self.refresh_bench_viewer()
-        self.spot_panel.show_result(fast_trace, field_colours(state))
+        self.spot_panel.show_result(fast_trace, field_colours(state), airy_note(state))
         self.through_focus_panel.show_result(through_focus)
         if self.spot_tabs.currentWidget() is self.detector_panel:
             self.show_detector_light(fast_trace.detector_light)

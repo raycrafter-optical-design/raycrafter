@@ -54,8 +54,9 @@ class DesignSummary:
     rms_spot_radius_um : list of float
         RMS spot radius at the image plane, one per field.
     airy_radius_um : list of float or None
-        Airy disc radius, one per field; None for a field that is not focused (parallel
-        light reaching the image plane).
+        Airy disc radius, one per field, always that of an evenly lit (uniform) pupil, also
+        with a Gaussian beam; None for a field that is not focused (parallel light reaching
+        the image plane).
     chief_ray_image_mm : list of tuple of float
         Where each field's chief ray meets the image plane, (x, y): the real image height.
         NaN if the chief ray is blocked.

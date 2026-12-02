@@ -163,7 +163,8 @@ class RmsVsFieldPanel(pg.PlotWidget):
         for row, (wavelength, colour) in enumerate(zip(result.wavelengths_nm, colours)):
             name = f"{wavelength:g} nm"
             if np.isfinite(airy_um[row]):
-                name += f" (Airy {airy_um[row]:.2f})"
+                kind = f"{result.airy_note} " if result.airy_note else ""
+                name += f" ({kind}Airy {airy_um[row]:.2f})"
                 plot.addLine(y=airy_um[row], pen=pg.mkPen(colour, style=Qt.PenStyle.DashLine))
             # Paper-coloured inside where some of the light is cut off.
             brushes = [
