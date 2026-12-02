@@ -31,7 +31,7 @@ def test_divergence_is_that_of_the_light_that_gets_through(aperture_mm):
 
     result = _stopped_down(aperture_mm).collimation()
 
-    assert result.divergence_urad == pytest.approx(expected_urad, rel=0.08)
+    assert result.divergence_urad == pytest.approx(expected_urad, rel=0.006)
 
 
 def test_spot_is_sampled_over_the_opening():
@@ -42,7 +42,7 @@ def test_spot_is_sampled_over_the_opening():
 
     assert spot.position_x.size >= analysis.MIN_SPOT_RAYS
     assert spot.pattern_rays_through == 1  # of the pattern over the whole beam
-    assert spot.rms_radius == pytest.approx(0.1 / np.sqrt(2.0), rel=0.08)
+    assert spot.rms_radius == pytest.approx(0.1 / np.sqrt(2.0), rel=0.006)
 
 
 def test_an_uncut_beam_keeps_its_pattern():
@@ -70,7 +70,7 @@ def test_an_opening_off_the_middle_of_the_beam_is_found():
     (spot,) = analysis.trace_fast(bench.state()).spots
 
     assert spot.position_x.size >= analysis.MIN_SPOT_RAYS
-    assert spot.rms_radius == pytest.approx(0.1 / np.sqrt(2.0), rel=0.08)
+    assert spot.rms_radius == pytest.approx(0.1 / np.sqrt(2.0), rel=0.006)
     assert bench.autofocus() == pytest.approx(150.0, abs=0.01)
 
 
@@ -106,3 +106,18 @@ def test_focus_gap_of_a_stopped_down_beam():
     result = bench.optimise_gap(0, "focus")
 
     assert result.gap_after_mm == pytest.approx(25.0, abs=0.01)  # from the aperture at 95
+
+
+@pytest.mark.parametrize(
+    "aperture_mm, offset_mm", [(3.0, 0.0), (1.001, 0.0), (1.0, 3.0), (0.73, 1.234), (0.6, -2.1)]
+)
+def test_the_fitted_pattern_reaches_the_edge_of_the_opening(aperture_mm, offset_mm):
+    bench = _stopped_down(aperture_mm)
+    bench.set_field(0, offset_mm=offset_mm)
+    bench.set_image_z(160.0)  # 10 mm behind the focus: the opening, a fifth of its size
+
+    (spot,) = analysis.trace_fast(bench.state()).spots
+
+    radius = np.hypot(spot.x, spot.y).max()
+    assert radius == pytest.approx(aperture_mm / 10.0, rel=0.006)
+    assert spot.position_x.size == 127  # no ray of the fitted pattern misses the opening

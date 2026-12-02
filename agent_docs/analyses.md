@@ -20,7 +20,8 @@ Tests: unit `test_pupil_fit` `test_physics` `test_fast_trace` `test_distortion` 
   `airy_radius`, `transmitted`, `stop_clipped_by` (what cuts
   the on-axis light before the stop), `open_aperture_diameter_mm`.
 - `c.pupil_fit`: `trace_fitted` -> `FittedTrace`: a pattern squeezed into the part of the pupil
-  that gets through, found by two probe grids (#129). `analysis.refit_sparse_spots` uses it for
+  that gets through, found by two probe grids (#129) and a finer patch at each side of the box,
+  to within about 0.5% of its radius (#197). `analysis.refit_sparse_spots` uses it for
   spots with fewer than `MIN_SPOT_RAYS` rays through (fast trace, `trace_spot`,
   `c.polychromatic`, `c.field_sweep`, `c.focal_rays`), and `c.collimation` likewise.
   `SpotResult.pattern_rays_through` counts the whole-beam pattern: use it to ask what is cut off.

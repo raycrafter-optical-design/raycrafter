@@ -7,7 +7,9 @@ squeezed into that part of the pupil, which is found by probing:
 
 1. a square grid over the whole pupil is traced, and the box about the rays that get through
    is taken, a grid step wider on every side;
-2. a grid over that box is traced, and the box about its rays that get through is the answer.
+2. a grid over that box is traced, and the box about its rays that get through is taken;
+3. beyond each side of that box, where its outermost rays are, a finer patch is traced, which
+   places the side to a few thousandths of the opening's radius (#194).
 
 The pattern is stretched to the ellipse inside that box: exact for a round opening, and close
 for the lens-shaped part that two rims leave of an off-axis beam. An opening too small for the
@@ -29,6 +31,13 @@ from raycrafter.core.ray_launch import launch_rays, trace_rays, transmitted
 from raycrafter.core.state import AnyField, OpticalState
 
 PROBE_RAYS_ACROSS = 41  # each probe grid, along x and along y (odd: one is in the middle)
+# The patch that places one side of the box: rays out from the side (over one grid step), in
+# each of so many rows along it.
+EDGE_STEPS = 20
+EDGE_ROWS = 9
+# The pattern is drawn in by this share of its size, so that the rounding left in the sides does
+# not put rays of its outer ring just outside the opening.
+FIT_MARGIN = 0.002
 
 
 @dataclass
@@ -48,6 +57,7 @@ class _Probe:
     low: np.ndarray  # (x, y)
     high: np.ndarray
     step: np.ndarray  # between the grid's rays, along x and y
+    through: np.ndarray  # (2, n): where in the pupil the rays that got through were
     light: float  # that got through: the rays' weights times the area of pupil each stands for
     launched: float  # the same for every ray of the grid
 
@@ -77,9 +87,10 @@ def trace_fitted(
     )
     if close is None:
         return None
-    centre = (close.low + close.high) / 2.0
-    # An opening hit by one ray only along x or y is narrower than the grid's step there.
-    half_width = np.maximum((close.high - close.low) / 2.0, close.step / 2.0)
+    low, high = _placed_sides(state, optic, light, close)
+    centre = (low + high) / 2.0
+    # An opening hit at one place only along x or y is narrower than the patches' step there.
+    half_width = np.maximum((high - low) / 2.0, close.step / EDGE_STEPS) * (1.0 - FIT_MARGIN)
     pupil_x = centre[0] + half_width[0] * pattern_x
     pupil_y = centre[1] + half_width[1] * pattern_y
     rays = _trace_within_pupil(state, optic, light, pupil_x, pupil_y)
@@ -104,9 +115,41 @@ def _probe(
         low=np.array([grid_x[through].min(), grid_y[through].min()]),
         high=np.array([grid_x[through].max(), grid_y[through].max()]),
         step=step,
+        through=np.array([grid_x[through], grid_y[through]]),
         light=float(weights[through].sum()),
         launched=float(weights.sum()),
     )
+
+
+def _placed_sides(
+    state: OpticalState, optic: Optic, light: AnyField, probe: _Probe
+) -> tuple[np.ndarray, np.ndarray]:
+    """The box about the light through (its low and high corners), each side moved out as far
+    as a patch of finer rays beyond it finds light. The four patches are traced together."""
+    patches = []
+    for axis, sign in ((0, -1.0), (0, 1.0), (1, -1.0), (1, 1.0)):
+        other = 1 - axis
+        side = probe.low[axis] if sign < 0 else probe.high[axis]
+        outermost = probe.through[other][np.abs(probe.through[axis] - side) < probe.step[axis] / 2]
+        rows = np.linspace(
+            outermost.min() - probe.step[other], outermost.max() + probe.step[other], EDGE_ROWS
+        )
+        out = side + sign * probe.step[axis] * np.arange(1, EDGE_STEPS + 1) / EDGE_STEPS
+        patch = np.empty((2, out.size * rows.size))
+        patch[axis], patch[other] = (each.ravel() for each in np.meshgrid(out, rows))
+        patches.append((axis, sign, patch))
+    grid_x, grid_y = np.concatenate([patch for _, _, patch in patches], axis=1)
+    through = transmitted(_trace_within_pupil(state, optic, light, grid_x, grid_y))
+
+    low, high = probe.low.copy(), probe.high.copy()
+    through_by_patch = np.split(through, len(patches))
+    for (axis, sign, patch), found in zip(patches, through_by_patch):
+        if found.any():
+            if sign < 0:
+                low[axis] = patch[axis][found].min()
+            else:
+                high[axis] = patch[axis][found].max()
+    return low, high
 
 
 def _trace_within_pupil(
