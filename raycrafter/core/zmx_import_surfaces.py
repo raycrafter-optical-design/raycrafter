@@ -9,6 +9,7 @@ and where the file's surfaces sit on the bench. ``zmx_import_apertures`` and
 
 from __future__ import annotations
 
+import math
 import re
 from dataclasses import dataclass, field
 
@@ -18,14 +19,24 @@ from raycrafter.core.zmx_unfold import ZmxImportError
 FIRST_SURFACE_Z = 100.0  # mm; a Zemax file has no axis start, so its surface 1 is put here
 
 
+def first_surface_z(surfaces: list) -> float:
+    """The z of surface 1 on the bench: FIRST_SURFACE_Z, or further on if a finite object
+    would otherwise be in front of the start of the axis."""
+    object_distance_mm = float(surfaces[0].thickness)
+    if not math.isfinite(object_distance_mm):
+        return FIRST_SURFACE_Z
+    return max(FIRST_SURFACE_Z, object_distance_mm)
+
+
 def surface_z_values(surfaces: list) -> list[float]:
-    """The z of every surface's vertex on the bench: surface 1 is at FIRST_SURFACE_Z.
+    """The z of every surface's vertex on the bench: surface 1 is at ``first_surface_z``.
 
     The object is at ``-inf`` if it is at infinity.
     """
-    z_values = [FIRST_SURFACE_Z - float(surfaces[0].thickness)]
+    start_z = first_surface_z(surfaces)
+    z_values = [start_z - float(surfaces[0].thickness)]
     if len(surfaces) > 1:
-        z_values.append(FIRST_SURFACE_Z)
+        z_values.append(start_z)
     for number in range(1, len(surfaces) - 1):
         z_values.append(z_values[number] + float(surfaces[number].thickness))
     return z_values

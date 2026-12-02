@@ -143,7 +143,8 @@ def test_the_beams_of_the_exported_scan_relay_are_raycrafters(tmp_path):
             assert float(optic.surfaces.y[-1][0]) == pytest.approx(float(ours_mm), abs=0.01)
 
 
-@pytest.mark.parametrize("vergence_dioptres", [0.0, 2.0, -2.0])
+# A diverging beam is a real object, which loads back as an object point (#65).
+@pytest.mark.parametrize("vergence_dioptres", [0.0, 2.0])
 def test_a_beam_with_its_source_plane_in_front_loads_back(vergence_dioptres, tmp_path):
     model = OpticalModel()
     model.state.source_z = model.state.first_surface_z() - 40.0

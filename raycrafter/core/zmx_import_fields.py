@@ -4,11 +4,13 @@ Fields: Zemax gives all fields one entrance pupil and object, and pairs every fi
 with every wavelength. Fields given as image heights are turned into angles. Each field
 angle becomes a RayCrafter field at the primary wavelength, and each other wavelength an on-
 axis field. When there are several angles, the fields are coloured by angle, as Zemax does.
+A file whose object is at a finite distance has object points instead (``zmx_import_object``).
 When the stop is in air in front of the first lens (a scan mirror, say), the source plane,
 where the beams are defined, is put at the stop: each beam's chief ray passes through its
 centre, so it reaches the first lens off axis. Otherwise the source plane is at the first
 lens and the beams are centred on it, as RayCrafter's own fields are. Either way the gap
-from the source plane is locked, so moving the first lens carries the beams with it.
+from the source plane is locked, so moving the first lens carries the beams with it. The
+beams are collimated, or converge to the file's virtual object (a negative object distance).
 
 Stop: where the file's stop is a surface of a lens, that lens is the aperture stop (and the
 surface its own stop, if it is not the front one). A stop in air behind the front of the
@@ -25,8 +27,13 @@ from dataclasses import dataclass, replace
 import numpy as np
 
 from raycrafter.core.analysis import trace_spot
-from raycrafter.core.state import AnyField, BeamField, OpticalState, PlacedAperture
+from raycrafter.core.state import AnyField, BeamField, ColourRule, OpticalState, PlacedAperture
 from raycrafter.core.zmx_import_apertures import RayExtent
+from raycrafter.core.zmx_import_object import (
+    ImportedFields,
+    has_finite_object,
+    object_points_from_optic,
+)
 from raycrafter.core.zmx_import_surfaces import (
     FIRST_SURFACE_Z,
     SurfaceExtras,
@@ -223,14 +230,16 @@ def fields_from_optic(
     notes: list[str],
     file_numbers: list[int],
     fields_fill_stop: bool = False,
-) -> tuple[list[AnyField], float]:
+    text: str = "",
+) -> ImportedFields:
     """RayCrafter fields from the file's aperture, object, stop, field angles and wavelengths.
 
-    Each beam is described at the source plane (see ``BeamField``), which is put at the stop
+    A finite object gives object points (``object_points_from_optic``). Otherwise each beam
+    is described at the source plane (see ``BeamField``), which is put at the stop
     if the stop is in air in front of the first lens, and otherwise at the first lens:
 
     - the beam's width there is the entrance pupil diameter, and its vergence that of light
-      from the object;
+      from the object (none at infinity, converging to a virtual one);
     - at the stop the chief ray of every beam crosses the axis, so the offset is zero; the
       beam then meets the first lens off axis, as in Zemax.
 
@@ -248,12 +257,18 @@ def fields_from_optic(
         The file's number of each surface, for what the user is told.
     fields_fill_stop : bool
         True if the bench's fields fill the stop, which aims them through it wherever it is.
+    text : str
+        The text of the file that Optiland read (for what a finite object needs of it).
 
     Returns
     -------
-    tuple of (list of BeamField, float)
-        The fields, and the z (mm) of the source plane on the bench.
+    ImportedFields
+        The fields, the z (mm) of the source plane on the bench, and what goes with them.
     """
+    if has_finite_object(optic):
+        return object_points_from_optic(
+            optic, first_lens_surface, notes, file_numbers, fields_fill_stop, text
+        )
     surfaces = optic.surfaces.surfaces
     object_distance_mm = float(surfaces[0].thickness)
     object_z = FIRST_SURFACE_Z - object_distance_mm  # -inf for an object at infinity
@@ -310,4 +325,10 @@ def fields_from_optic(
             "Each field angle was loaded at the primary wavelength, and each other wavelength "
             "as an on-axis field."
         )
-    return fields, source_z
+    # Several angles are told apart by colour; with one, the wavelengths are.
+    several_angles = len({beam.angle_deg for beam in fields if isinstance(beam, BeamField)}) > 1
+    return ImportedFields(
+        fields,
+        source_z,
+        ColourRule.ANGLE if several_angles else ColourRule.WAVELENGTH,
+    )
