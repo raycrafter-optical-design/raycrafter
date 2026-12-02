@@ -26,8 +26,8 @@ entry to "Retired".
 
 ### Zemax reader ignores SQAP, COMM and non-stop DIAM
 - **Tracked in:** [evaluation#11](https://github.com/raycrafter-optical-design/evaluation/issues/11).
-- **Where:** `raycrafter/core/zmx_import.py`, section "what Optiland does not read"
-  (`SurfaceExtras`, `_read_surface_extras`, and their callers).
+- **Where:** `raycrafter/core/zmx_import_surfaces.py`
+  (`SurfaceExtras`, `read_surface_extras`, and their callers).
 - **Problem (0.6.3):** the reader drops rectangular apertures (`SQAP`), surface comments
   (`COMM`, evaluation issue 4), and the semi-diameter (`DIAM`) of every surface except the
   stop. We read them from the file text.

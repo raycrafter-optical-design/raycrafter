@@ -1,7 +1,8 @@
 # files: project files and Zemax ZMX import/export
 
 ## Scope
-`c.project_file` `c.project_upgrades` `c.zmx_import` `c.zmx_export` `c.zmx_fold_export`
+`c.project_file` `c.project_upgrades` `c.zmx_import` `c.zmx_import_surfaces`
+`c.zmx_import_apertures` `c.zmx_import_fields` `c.zmx_export` `c.zmx_fold_export`
 `c.zmx_toroid`; the Bench file methods are
 `raycrafter.design_files` (scripting.md); File menu is `g.file_actions`.
 Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_export`
@@ -15,13 +16,17 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   embedded ZMX + bench as imported).
 - `c.project_upgrades`: one step per old format version (`_upgrade_from_version_N` in
   `UPGRADES`), on the raw JSON; `add_missing_surface_keys` (also user parts).
-- `c.zmx_import`: `load_zmx` -> `ZmxImport` (OS + notes). Sections: reading the file, "what
-  Optiland does not read" (OL workaround: SQAP, COMM, non-stop DIAM; see `optiland_fix.md`),
-  lenses, catalogue matching, apertures and rays (`_traced_ray_extent` also finds where the
-  rays meet each fold mirror), fields. OL reads the UNFOLDED text
-  (`_read_optic_of_text`, a temporary file), so `_read_surface_extras` and every surface index
-  are the unfolded text's; messages to the user use the file's numbers (`file_numbers`).
-  `ImportedSource` keeps the original bytes.
+- `c.zmx_import`: `load_zmx` -> `ZmxImport` (OS + notes). Sections: reading the file, lenses,
+  catalogue matching. OL reads the UNFOLDED text (`_read_optic_of_text`, a temporary file), so
+  `read_surface_extras` and every surface index are the unfolded text's; messages to the user
+  use the file's numbers (`file_numbers`). `ImportedSource` keeps the original bytes.
+- `c.zmx_import_surfaces`: what OL does not read (OL workaround: SQAP, COMM, non-stop DIAM; see
+  `optiland_fix.md`): `SurfaceExtras`, `read_surface_extras`; the shared records `ClearAperture`,
+  `AirAperture`, `SurfaceGrouping`; `FIRST_SURFACE_Z`, `surface_z_values`.
+- `c.zmx_import_apertures`: `RayExtent`, `traced_ray_extent` (also finds where the rays meet
+  each fold mirror), the notes on lenses that block more than Zemax and on air apertures.
+- `c.zmx_import_fields`: stop (`mark_stop`, `stop_in_air`, `settle_stop_in_air`) and fields
+  (`fields_from_optic`, field angles).
 - `c.zmx_folds`: the folds as bench elements: `mirror_faces` (z, face axes), `placed_mirrors`
   (outline from the file, else round and sized to the file's rays, `radius_on_face`),
   `in_path_order`.
@@ -36,12 +41,12 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   `take_out_image_toroid` before OL reads, `write_image_toroid` over what OL wrote.
 - A model glass (`GLAS ___BLANK`) is read from the file text and named by its numbers
   (optics.md 261202); export writes it back (`write_model_glasses`).
-- Fields given as image heights become angles (`_field_angles_deg`, OL's chief rays).
+- Fields given as image heights become angles (`c.zmx_import_fields._field_angles_deg`, OL's chief rays).
 - Glass up to the image surface: `_lenses_from_surfaces` adds a flat face at the image (gap 0;
   an edit that moves that lens restores `MIN_IMAGE_GAP_MM`). Image space in a medium: #181.
 - `c.zmx_import._read_optic` doubles a floating stop's size (OL workaround).
-- `c.zmx_import._mark_stop`: a file's stop on a lens surface makes that lens the stop; the flds fill
-  it only with FLOA. `_stop_in_air` / `_settle_stop_in_air`: a stop in air behind the first
+- `c.zmx_import_fields.mark_stop`: a file's stop on a lens surface makes that lens the stop; the flds fill
+  it only with FLOA. `stop_in_air` / `settle_stop_in_air`: a stop in air behind the first
   lens becomes a stop aperture (left out if it would block the unaimed flds; the image is kept
   `MIN_IMAGE_GAP_MM` behind it). Other air apertures are only reported (#22).
 - `c.zmx_export`: `save_zmx`: the OL system (`c.optic_builder.build_optic_for_beam` /
@@ -264,3 +269,10 @@ W: the medium belongs to the gap, which the element in front holds, as with lock
 D: "image_tangential_radius_mm", "image_sagittal_radius_mm" replace "image_radius_mm" (never
 released). `c.zmx_toroid` handles the image's TOROIDAL lines until OL PR 1181 is released.
 W: OL 0.6.3 writes PARM 1 as a curvature and reads the radius from the wrong PARM.
+
+### 261202 `c.zmx_import` split by section
+D: fields and stop -> `c.zmx_import_fields`, apertures and rays -> `c.zmx_import_apertures`,
+file extras and shared records (`SurfaceExtras`, `ClearAperture`, `AirAperture`,
+`SurfaceGrouping`, `FIRST_SURFACE_Z`) -> `c.zmx_import_surfaces`, so no new module imports
+`c.zmx_import`. No behaviour change. Rob agreed (plan for #22 #148 #65).
+W: 1314 lines, and #22, #148 and #65 each add to it.
