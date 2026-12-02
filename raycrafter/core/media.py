@@ -17,7 +17,7 @@ that a medium belongs to the gap:
   inner gaps);
 - deleting an element keeps the medium of the gap in front of it;
 - swapping two blocks, or turning an assembly round, takes each gap's medium with it
-  (``moving.swap_neighbouring_blocks``, ``assemblies``);
+  (``moving``'s swaps, ``assemblies``);
 - a replaced lens hands on the medium behind it (``replacement``).
 
 A medium changes only at a surface. An open aperture has none, so the gaps either side of it

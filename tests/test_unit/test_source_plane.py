@@ -61,7 +61,7 @@ def test_an_unlocked_source_plane_stays_put_and_stops_the_first_lens(bench):
         bench.set_source_z(70.0)  # behind the first lens
     with pytest.raises(ValueError, match="between"):
         bench.set_source_z(-5.0)  # in front of the start of the axis
-    assert bench.free_front_z(0.0, 30.0) == pytest.approx(60.0)
+    assert bench.free_front_z([bench.make_paraxial_lens(50.0)], 30.0) == pytest.approx(60.0)
 
 
 def test_a_locked_source_gap_follows_whichever_lens_is_first(bench):
@@ -72,7 +72,9 @@ def test_a_locked_source_gap_follows_whichever_lens_is_first(bench):
     new_index = bench.insert_element(bench.make_paraxial_lens(50.0, z=60.0))
     assert new_index == 0 and bench.state.source_z == pytest.approx(30.0)
     # The new lens cannot go so far forward that the source plane leaves the axis.
-    assert bench.free_front_z(0.0, 0.0) == pytest.approx(max(FIRST_ELEMENT_MIN_Z, 30.0))
+    assert bench.free_front_z([bench.make_paraxial_lens(50.0)], 0.0) == pytest.approx(
+        max(FIRST_ELEMENT_MIN_Z, 30.0)
+    )
 
     bench.delete_element(0)
     assert bench.state.source_z == pytest.approx(100.0)  # 30 mm in front of the lens left

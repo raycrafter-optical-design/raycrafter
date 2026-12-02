@@ -32,7 +32,6 @@ from raycrafter.core import analysis, availability, media, scan_mirror
 from raycrafter.core.examples import EXAMPLES
 from raycrafter.core.gaps import SOURCE_GAP_INDEX
 from raycrafter.core.model import INITIAL_LENS_Z, LENS_GAP_MM, OpticalModel
-from raycrafter.core.placement import lens_offset_mm
 from raycrafter.core.project_file import ProjectFileError
 from raycrafter.core.state import (
     AnyElement,
@@ -383,7 +382,7 @@ class DesignTools(
                     "field_index": index,
                     "rms_radius_um": json_number(spot.rms_radius * 1000.0),
                     "airy_radius_um": None if airy is None else json_number(airy * 1000.0),
-                    "rays_transmitted": len(spot.x),
+                    "rays_transmitted": spot.pattern_rays_through,
                     "chief_ray_image_mm": [json_number(image_x), json_number(image_y)],
                 }
             )
@@ -675,9 +674,7 @@ class DesignTools(
         ``new_element_indices``.
         """
         part = self.model.user_part(name)
-        free_z = self.model.free_front_z(
-            part.length_mm, front_z_mm, first_lens_offset_mm=lens_offset_mm(part.elements)
-        )
+        free_z = self.model.free_front_z(part.elements, front_z_mm)
         if free_z is None:
             raise ValueError(f"The user part {name!r} does not fit anywhere on the bench")
         new_indices = self.model.insert_elements(part.elements_at(free_z), assembly_name=part.name)
@@ -1022,9 +1019,7 @@ class DesignTools(
 
     def _place(self, new_element: AnyElement, front_z_mm: float, no_room_message: str) -> dict:
         """Put an element not yet on the bench into the free position nearest ``front_z_mm``."""
-        free_z = self.model.free_front_z(
-            new_element.thickness, front_z_mm, first_lens_offset_mm=lens_offset_mm([new_element])
-        )
+        free_z = self.model.free_front_z([new_element], front_z_mm)
         if free_z is None:
             raise ValueError(f"{no_room_message} on the bench")
         new_element.z = free_z

@@ -22,7 +22,7 @@ def afocal() -> OpticalModel:
 
 def place_iris(model: OpticalModel, requested_z: float) -> int:
     """As the aperture tool does: at the free position nearest the request."""
-    front_z = model.free_front_z(0.0, requested_z, first_lens_offset_mm=None)
+    front_z = model.free_front_z([model.make_aperture(requested_z)], requested_z)
     assert front_z is not None
     return model.insert_element(model.make_aperture(front_z, 3.0))
 
@@ -50,7 +50,7 @@ def test_a_lens_still_cannot_go_into_a_locked_gap(afocal, paraxial):
         if paraxial
         else afocal.make_lens("AC254-050-A", 180.0)
     )
-    front_z = afocal.free_front_z(lens.thickness, 200.0)
+    front_z = afocal.free_front_z([lens], 200.0)
     assert not 100.0 < front_z < 250.0
     with pytest.raises(ValueError, match="locked"):
         afocal.insert_element(lens)
@@ -192,7 +192,7 @@ def test_an_aperture_cannot_go_behind_a_locked_image_plane(afocal):
     afocal.set_gap_locked(1, True)
     with pytest.raises(ValueError, match="in front of it"):
         afocal.insert_element(afocal.make_aperture(450.0))
-    assert afocal.free_front_z(0.0, 450.0, first_lens_offset_mm=None) < 400.0
+    assert afocal.free_front_z([afocal.make_aperture(450.0)], 450.0) < 400.0
 
 
 def test_a_stop_at_the_intermediate_focus_of_a_fixed_relay_can_be_filled(afocal):
