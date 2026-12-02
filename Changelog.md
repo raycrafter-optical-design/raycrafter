@@ -4,6 +4,18 @@ Each release also has a release message on
 [GitHub](https://github.com/raycrafter-optical-design/raycrafter/releases).
 
 
+## [0.0.8](https://github.com/raycrafter-optical-design/raycrafter/releases/tag/v0.0.8) (2026-12-02)
+
+- Fold mirrors, traced unfolded, in the window, scripts, agent tools, 3D, STEP and ZMX ([#150](https://github.com/raycrafter-optical-design/raycrafter/issues/150), [#152](https://github.com/raycrafter-optical-design/raycrafter/issues/152)–[#158](https://github.com/raycrafter-optical-design/raycrafter/issues/158)).
+- Windows, and immersion media in any gap, with the analyses done in the medium ([#185](https://github.com/raycrafter-optical-design/raycrafter/issues/185)–[#188](https://github.com/raycrafter-optical-design/raycrafter/issues/188)).
+- A curved (spherical or toroidal) image surface ([#191](https://github.com/raycrafter-optical-design/raycrafter/issues/191)).
+- The MTF from RayCrafter's own rays: right off axis, with pivots, folds and cut beams ([#174](https://github.com/raycrafter-optical-design/raycrafter/issues/174), [#10](https://github.com/raycrafter-optical-design/raycrafter/issues/10), [#169](https://github.com/raycrafter-optical-design/raycrafter/issues/169), [#142](https://github.com/raycrafter-optical-design/raycrafter/issues/142)).
+- Heavily stopped-down beams: spots, autofocus and gap optimisation trace rays fitted to the light that gets through ([#129](https://github.com/raycrafter-optical-design/raycrafter/issues/129), [#193](https://github.com/raycrafter-optical-design/raycrafter/issues/193)); one test for a real focus in every analysis ([#167](https://github.com/raycrafter-optical-design/raycrafter/issues/167)).
+- ZMX import: apertures in air, a clear aperture for each surface, finite objects, the stop, model glasses, ignored surfaces; Re-import Original ZMX ([#22](https://github.com/raycrafter-optical-design/raycrafter/issues/22), [#148](https://github.com/raycrafter-optical-design/raycrafter/issues/148), [#65](https://github.com/raycrafter-optical-design/raycrafter/issues/65), [#106](https://github.com/raycrafter-optical-design/raycrafter/issues/106), [#177](https://github.com/raycrafter-optical-design/raycrafter/issues/177), [#182](https://github.com/raycrafter-optical-design/raycrafter/issues/182), [#61](https://github.com/raycrafter-optical-design/raycrafter/issues/61)). ZMX export writes a Gaussian beam as apodization and says what it leaves out ([#140](https://github.com/raycrafter-optical-design/raycrafter/issues/140), [#173](https://github.com/raycrafter-optical-design/raycrafter/issues/173)).
+- User parts from any lens, renamed and deleted ([#90](https://github.com/raycrafter-optical-design/raycrafter/issues/90), [#62](https://github.com/raycrafter-optical-design/raycrafter/issues/62)); RayMan drawings in lessons ([#94](https://github.com/raycrafter-optical-design/raycrafter/issues/94)); slow agent calls no longer freeze the window ([#127](https://github.com/raycrafter-optical-design/raycrafter/issues/127)).
+- Known problems: see the [`known problem` label](https://github.com/raycrafter-optical-design/raycrafter/issues?q=is%3Aissue+is%3Aopen+label%3A%22known+problem%22), e.g. [#194](https://github.com/raycrafter-optical-design/raycrafter/issues/194), [#196](https://github.com/raycrafter-optical-design/raycrafter/issues/196), [#198](https://github.com/raycrafter-optical-design/raycrafter/issues/198).
+
+
 ## [0.0.7](https://github.com/raycrafter-optical-design/raycrafter/releases/tag/v0.0.7) (2026-12-01)
 
 - Edmund Optics lenses, and a lens browser for several vendors ([#143](https://github.com/raycrafter-optical-design/raycrafter/issues/143)).
