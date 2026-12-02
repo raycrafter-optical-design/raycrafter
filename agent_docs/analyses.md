@@ -141,7 +141,9 @@ selected fld is swept; the footprint shows every fld too.
 Every ray average or share takes `c.beam_profile.ray_weights`; a hexapolar spot takes
 `spot_weights` (that times `ring_weights`, the area each ray stands for) (optics.md); `c.field_sweep`'s
 back aperture result also carries `mirror_share` (power off the scan mirror against angle),
-drawn with `plot_geometry.power_curves`.
+drawn with `plot_geometry.power_curves`. The Airy radius stays the uniform-pupil one; with
+Gaussian beams everything that shows it says so (`beam_profile.airy_note` / `airy_name`, a
+result's `airy_note`, `figures.note_airy`, `analysis_panels.show_airy_note`).
 
 ## How to add an analysis
 1. Result dataclass + `compute_x(state)` in `c.analysis` (or a new `c.<name>` if large, like
@@ -339,3 +341,7 @@ W: equal weights overcount the rim (defocused RMS 8% too big, best focus of a le
 aberration 0.77, not 2/3, of the way to the marginal focus). Dense even sampling agrees. Rejected:
 equal-area rings (no rim ray, so wrong NA), more rings (slower, error falls as 1/rings).
 N: Optiland's hexapolar RMS counts rays alike, so differs.
+
+### 261202 The Airy radius is the uniform-pupil one, and says so (#139)
+D: with Gaussian beams the Airy radius is not recomputed; it is labelled "uniform pupil".
+W: Rob's choice. To be revisited only if differences from Zemax become a problem.

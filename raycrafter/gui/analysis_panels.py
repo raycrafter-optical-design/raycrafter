@@ -28,6 +28,7 @@ from raycrafter.core.analysis import (
     RayFanResult,
     airy_radius,
 )
+from raycrafter.core.beam_profile import airy_name
 from raycrafter.core.distortion import DistortionResult
 from raycrafter.core.focus_curves import (
     FIELD_CURVATURE_MAX_ANGLE,
@@ -103,6 +104,18 @@ def grey_out_tabs(tab_widget: QTabWidget, reasons: dict[QWidget, str]) -> None:
         tab_widget.currentChanged.emit(front)  # so the newly shown plot is computed
 
 
+def airy_note_item() -> pg.TextItem:
+    """An empty label for the bottom left corner of a face-on plot with an Airy circle."""
+    return pg.TextItem(color=palette.AIRY, anchor=(0, 1))
+
+
+def show_airy_note(item: pg.TextItem, note: str, half_width: float) -> None:
+    """Put what must be said of the Airy circle (``beam_profile.airy_note``; "" for nothing)
+    in the bottom left corner of a plot that reaches ``half_width`` from its centre."""
+    item.setText(f"Airy circle: {note}" if note else "")
+    item.setPos(-half_width, -half_width)
+
+
 class SpotPanel(pg.PlotWidget):
     """Spot diagram of every field, each centred on its own centroid and drawn in the field's
     colour, with the selected field's Airy disk dashed.
@@ -121,9 +134,11 @@ class SpotPanel(pg.PlotWidget):
             pen=pg.mkPen(palette.AIRY, width=1.2, style=Qt.PenStyle.DashLine)
         )
         plot.addItem(self.airy_curve)
+        self.airy_note = airy_note_item()
+        plot.addItem(self.airy_note, ignoreBounds=True)
         self.field_scatters: list[pg.ScatterPlotItem] = []  # one per field
 
-    def show_result(self, fast_trace: FastTrace, colours: list[str]) -> None:
+    def show_result(self, fast_trace: FastTrace, colours: list[str], airy_note: str = "") -> None:
         """Draw every field's spot (micrometres about its centroid), the Airy disk and RMS.
 
         Parameters
@@ -132,6 +147,8 @@ class SpotPanel(pg.PlotWidget):
             The spots, one per field.
         colours : list of str
             Each field's hex colour (``core.field_colours.field_colours``).
+        airy_note : str, optional
+            What to say of the Airy circle (``core.beam_profile.airy_note``).
         """
         self._match_scatter_count(len(fast_trace.spots))
         selected_index = fast_trace.selected_field_index
@@ -153,6 +170,7 @@ class SpotPanel(pg.PlotWidget):
         half_width = spot_view_half_width_um(fast_trace.spots, spot)
         plot = self.getPlotItem()
         plot.setRange(xRange=(-half_width, half_width), yRange=(-half_width, half_width), padding=0)
+        show_airy_note(self.airy_note, airy_note if airy is not None else "", half_width)
 
         # With several fields, the title names the selected one, in its colour.
         if not spot.has_light:
@@ -222,6 +240,7 @@ class ThroughFocusPanel(pg.PlotWidget):
         if result.airy_radius is not None:
             airy_um = result.airy_radius * 1000.0
             self.airy_line.setValue(airy_um)
+            self.airy_line.label.setFormat(airy_name(result.airy_note))
             y_maximum_um = max(curve_maximum_um, min(airy_um, 3.0 * curve_maximum_um))
 
         plot.setXRange(result.offsets[0], result.offsets[-1], padding=0)

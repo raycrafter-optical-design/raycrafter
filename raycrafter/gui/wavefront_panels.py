@@ -116,6 +116,12 @@ class PsfPanel(_SwitchedPanel):
                 circle_y + result.peak_um[1],
                 pen=pg.mkPen(palette.PAPER, style=Qt.PenStyle.DashLine),
             )
+            if result.airy_note:
+                note = pg.TextItem(
+                    f"Airy circle: {result.airy_note}", color=palette.PAPER, anchor=(0, 1)
+                )
+                note.setPos(result.x_um[0], result.y_um[0])
+                plot.addItem(note, ignoreBounds=True)
         plot.setRange(
             xRange=(result.x_um[0], result.x_um[-1]),
             yRange=(result.y_um[0], result.y_um[-1]),

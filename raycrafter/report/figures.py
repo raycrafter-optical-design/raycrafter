@@ -26,6 +26,7 @@ from raycrafter.core.analysis import (
     airy_radius,
 )
 from raycrafter.core.back_aperture import has_no_size
+from raycrafter.core.beam_profile import airy_note
 from raycrafter.core.dispersion import compute_dispersion_spectrum
 from raycrafter.core.distortion import DistortionResult, compute_distortion
 from raycrafter.core.field_colours import field_colours
@@ -420,6 +421,13 @@ def draw_annotations(
         )
 
 
+def note_airy(axes, note: str, what: str = "Airy circle", colour: str = palette.AIRY) -> None:
+    """Say in a plot's bottom left corner what must be said of its Airy circle or line
+    (``beam_profile.airy_note``; nothing for "")."""
+    if note:
+        axes.text(0.02, 0.02, f"{what}: {note}", transform=axes.transAxes, color=colour, fontsize=8)
+
+
 def draw_spot_diagram(state: OpticalState, fast_trace: FastTrace) -> Figure:
     """Every field's spot (micrometres about its centroid), with the selected field's Airy circle."""
     figure, axes = new_axes(SQUARE_FIGURE_SIZE, SQUARE_MARGINS, "x (um)", "y (um)")
@@ -447,6 +455,7 @@ def draw_spot_diagram(state: OpticalState, fast_trace: FastTrace) -> Figure:
             linewidth=1.3,
             linestyle="--",
         )
+        note_airy(axes, airy_note(state))
     half_width = spot_view_half_width_um(fast_trace.spots, fast_trace.spot)
     axes.set_xlim(-half_width, half_width)
     axes.set_ylim(-half_width, half_width)
@@ -501,6 +510,7 @@ def draw_through_focus(result: ThroughFocusResult) -> Figure:
     if result.airy_radius is not None:
         airy_um = result.airy_radius * 1000.0
         axes.axhline(airy_um, color=palette.AIRY, linewidth=1.3, linestyle="--")
+        note_airy(axes, result.airy_note, "Airy radius")
         y_maximum_um = max(curve_maximum_um, min(airy_um, 3.0 * curve_maximum_um))
     axes.set_xlim(result.offsets[0], result.offsets[-1])
     axes.set_ylim(0, y_maximum_um * 1.08)
@@ -751,7 +761,8 @@ def draw_rms_vs_field(result: RmsVsFieldResult) -> Figure:
         style = dict(color=colour, linestyle="none", marker=marker, markersize=4)
         label = f"{wavelength:g} nm"
         if np.isfinite(airy_um[row]):
-            label += f" (Airy {airy_um[row]:.2f} um)"
+            kind = f"{result.airy_note} " if result.airy_note else ""
+            label += f" ({kind}Airy {airy_um[row]:.2f} um)"
             axes.axhline(airy_um[row], color=colour, linewidth=1.1, linestyle="--")
         axes.plot(
             result.angles_deg,

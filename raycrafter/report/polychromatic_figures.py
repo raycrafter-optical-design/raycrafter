@@ -16,7 +16,7 @@ from raycrafter.core.polychromatic import (
     compute_polychromatic_spot,
 )
 from raycrafter.core.state import OpticalState
-from raycrafter.report.figures import new_axes
+from raycrafter.report.figures import new_axes, note_airy
 
 FIGURE_SIZE = (4.4, 4.2)  # inches: three side by side in the report
 MARGINS = dict(left=0.17, right=0.96, top=0.96, bottom=0.13)
@@ -60,6 +60,7 @@ def draw_colour_spot(result: PolychromaticSpotResult) -> Figure:
             linestyle="--",
         )
         reach = max(reach, result.airy_radius_um)
+        note_airy(axes, result.airy_note)
     half_width = 1.25 * reach or 1.0
     axes.set_xlim(-half_width, half_width)
     axes.set_ylim(-half_width, half_width)

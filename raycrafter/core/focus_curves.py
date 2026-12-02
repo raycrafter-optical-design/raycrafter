@@ -19,7 +19,7 @@ import numpy as np
 
 from raycrafter.core import availability, focusing
 from raycrafter.core.analysis import FastTrace, airy_radius, rms_through_focus, transmitted
-from raycrafter.core.beam_profile import ray_weights
+from raycrafter.core.beam_profile import airy_note, ray_weights
 from raycrafter.core.fields import swung_to_angle
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.ray_launch import join_rays, launch_fields, pupil_points, trace_rays
@@ -47,6 +47,7 @@ class ThroughFocusResult:
     best_offset: float  # mm, where the RMS is smallest
     airy_radius: float | None  # mm; None for a parallel beam
     unavailable_reason: str = ""
+    airy_note: str = ""  # see ``beam_profile.airy_note``
 
 
 @dataclass
@@ -97,6 +98,7 @@ def compute_through_focus(state: OpticalState, fast_trace: FastTrace) -> Through
         rms_current=rms_through_focus(spot, offsets),
         best_offset=best_offset,
         airy_radius=airy_radius(spot),
+        airy_note=airy_note(state),
     )
 
 

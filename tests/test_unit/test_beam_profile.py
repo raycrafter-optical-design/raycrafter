@@ -6,7 +6,14 @@ import numpy as np
 import pytest
 
 from raycrafter.control.tools import DesignTools
-from raycrafter.core import OpticalModel
+from raycrafter.core import (
+    OpticalModel,
+    analysis,
+    focus_curves,
+    plot_geometry,
+    polychromatic,
+    wavefront,
+)
 from raycrafter.core.beam_profile import (
     gaussian_diffraction_limit,
     mirror_power_shares,
@@ -14,7 +21,7 @@ from raycrafter.core.beam_profile import (
     ring_weights,
 )
 from raycrafter.core.detector import pupil_points
-from raycrafter.core.field_sweep import compute_back_aperture
+from raycrafter.core.field_sweep import compute_back_aperture, compute_rms_vs_field
 from raycrafter.core.image_simulation import _lighting
 from raycrafter.core.plot_geometry import beam_profile_text, power_curves
 from raycrafter.core.project_file import ProjectFileError, project_from_dict, project_to_dict
@@ -26,6 +33,7 @@ from raycrafter.core.state import (
     state_to_dict,
 )
 from raycrafter.core.wavefront import PupilWave, pupil_grid
+from raycrafter.report import html_report
 
 LENS_Z = 200.0
 
@@ -316,3 +324,23 @@ def test_the_profile_is_saved_and_sent_to_other_processes():
     data["beam_profile"] = "flat"
     with pytest.raises(ProjectFileError, match="beam_profile"):
         project_from_dict(data)
+
+
+@pytest.mark.parametrize("profile, note", [("uniform", ""), ("gaussian", "uniform pupil")])
+def test_with_a_gaussian_beam_the_airy_radius_is_said_to_be_that_of_a_uniform_pupil(profile, note):
+    model = OpticalModel()
+    model.set_beam_profile(profile)
+    state = model.state
+    fast_trace = analysis.trace_fast(state)
+
+    results = [
+        focus_curves.compute_through_focus(state, fast_trace),
+        wavefront.compute_psf(state),
+        compute_rms_vs_field(state),
+        polychromatic.compute_polychromatic_spot(state),
+    ]
+
+    assert [result.airy_note for result in results] == [note] * len(results)
+    name = f"Airy radius ({note})" if note else "Airy radius"
+    assert name in plot_geometry.psf_text(results[1])
+    assert f">{name}<" in html_report.build_report_html(model)  # the report's readout

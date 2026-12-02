@@ -47,7 +47,11 @@ from dataclasses import dataclass, field, replace
 import numpy as np
 
 from raycrafter.core.analysis import transmitted
-from raycrafter.core.beam_profile import ray_weights, share
+from raycrafter.core.beam_profile import (
+    airy_note,
+    ray_weights,
+    share,
+)
 from raycrafter.core.collimation import COLLIMATED_DIVERGENCE_URAD, rms_divergence_urad
 from raycrafter.core.field_sweep import checked_max_angle, why_no_sweep
 from raycrafter.core.fields import swung_to_angle
@@ -273,6 +277,7 @@ class PsfResult:
     strehl: float = float("nan")  # NaN where the aberrations are too large to compute it
     rms_wavefront_waves: float = float("nan")
     airy_radius_um: float = float("nan")
+    airy_note: str = ""  # see ``beam_profile.airy_note``
     peak_um: tuple[float, float] = (float("nan"), float("nan"))
     fraction_through: float = float("nan")  # of the light launched
     notes: list[str] = field(default_factory=list)
@@ -464,6 +469,7 @@ def compute_psf(state: OpticalState) -> PsfResult:
             light.wavelength_nm,
             rms_wavefront_waves=wave.rms_waves,
             airy_radius_um=wave.airy_radius_mm * 1000.0,
+            airy_note=airy_note(state),
             fraction_through=wave.fraction_through,
             unavailable_reason=TOO_ABERRATED_PSF_REASON,
         )
@@ -473,6 +479,7 @@ def compute_psf(state: OpticalState) -> PsfResult:
         light.wavelength_nm,
         rms_wavefront_waves=wave.rms_waves,
         airy_radius_um=wave.airy_radius_mm * 1000.0,
+        airy_note=airy_note(state),
         fraction_through=wave.fraction_through,
     )
     result.strehl, peak_mm = wave.strehl()

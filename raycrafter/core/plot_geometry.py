@@ -14,7 +14,11 @@ import numpy as np
 from raycrafter import palette
 from raycrafter.core.analysis import FNumberResult, RayPaths, SpotResult, airy_radius
 from raycrafter.core.back_aperture import has_no_size
-from raycrafter.core.beam_profile import GAUSSIAN_EDGE_SD, is_gaussian
+from raycrafter.core.beam_profile import (
+    GAUSSIAN_EDGE_SD,
+    airy_name,
+    is_gaussian,
+)
 from raycrafter.core.collimation import CollimationResult
 from raycrafter.core.distortion import DistortionResult
 from raycrafter.core.field_sweep import BackApertureResult, FootprintResult
@@ -880,7 +884,8 @@ def psf_text(result: PsfResult) -> str:
         return result.unavailable_reason
     return (
         f"Strehl {strehl_text(result.strehl)}   RMS wavefront "
-        f"{result.rms_wavefront_waves:.3f} waves   Airy radius {result.airy_radius_um:.2f} um"
+        f"{result.rms_wavefront_waves:.3f} waves   "
+        f"{airy_name(result.airy_note)} {result.airy_radius_um:.2f} um"
     )
 
 

@@ -5,6 +5,7 @@ from __future__ import annotations
 from PyQt6.QtWidgets import QLabel
 
 from raycrafter.core.analysis import FastTrace, airy_radius
+from raycrafter.core.beam_profile import airy_name, airy_note
 from raycrafter.core.collimation import CollimationResult
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.plot_geometry import (
@@ -118,5 +119,5 @@ class StatusReadouts(QLabel):
             readouts.append(self._f_number)
         airy = airy_radius(fast_trace.spot)
         if airy is not None:
-            readouts.append(f"Airy radius={airy * 1000:.1f} um")
+            readouts.append(f"{airy_name(airy_note(state))}={airy * 1000:.1f} um")
         return readouts

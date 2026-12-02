@@ -31,6 +31,7 @@ from raycrafter.core import availability
 from raycrafter.core.analysis import StopSetValues, airy_radius
 from raycrafter.core.back_aperture import back_aperture_index
 from raycrafter.core.beam_crossing import BeamCrossingResult
+from raycrafter.core.beam_profile import airy_name, airy_note
 from raycrafter.core.field_colours import field_colours
 from raycrafter.core.fields import chief_ray_angle_deg
 from raycrafter.core.fold_path import image_orientation_text
@@ -366,7 +367,7 @@ def build_report_html(model: OpticalModel) -> str:
     if f_number is not None:
         chips.append(chip_html("f-number", f_number_text(f_number)))
     if airy is not None and has_image:
-        chips.append(chip_html("Airy radius", f"{airy * 1000:.1f} µm"))
+        chips.append(chip_html(airy_name(airy_note(state)), f"{airy * 1000:.1f} µm"))
     stop = stop_index(state)
     if stop is not None:
         filled = "filled by the fields" if state.fields_fill_stop else "not filled"
