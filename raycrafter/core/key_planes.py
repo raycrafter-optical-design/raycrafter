@@ -26,7 +26,7 @@ import numpy as np
 from raycrafter.core import gaps, moving
 from raycrafter.core.analysis import SPOT_RINGS
 from raycrafter.core.beam_profile import spot_weights, weighted_mean
-from raycrafter.core.focal_rays import best_focus_offset
+from raycrafter.core.best_focus import best_focus_offset
 from raycrafter.core.media import medium_index
 from raycrafter.core.optic_builder import build_optic, is_afocal
 from raycrafter.core.ray_launch import launch_rays, pupil_points, trace_rays

@@ -4,7 +4,7 @@
 `c.analysis` `c.mtf` `c.distortion` `c.field_sweep` `c.collimation` `c.focal_rays` `c.overlays`
 `c.glass_path` `c.transmission` `c.dispersion` `c.vignetting` `c.wavefront` `c.ideal_lens_path`
 `c.polychromatic` `c.beam_crossing` `c.image_simulation` `c.focus_curves` `c.availability`
-`c.pupil_fit`.
+`c.pupil_fit` `c.best_focus`.
 Tests: unit `test_pupil_fit` `test_physics` `test_fast_trace` `test_distortion` `test_field_sweep`
 `test_back_aperture` `test_collimation` `test_focal_rays` `test_overlays` `test_glass` `test_vignetting` `test_wavefront`
 `test_ideal_lens_path` `test_media_analyses` `test_polychromatic` `test_beam_crossing` `test_image_simulation`
@@ -50,8 +50,12 @@ Tests: unit `test_pupil_fit` `test_physics` `test_fast_trace` `test_distortion` 
   divergence after the last lens (as `c.gap_optimisation`'s merit), diffraction angle, output
   and input diameter across the beam, angular magnification; `is_collimated` below 1 mrad (#39).
 - `c.focal_rays`: `compute_focal_rays` -> `FocalRaysResult`: one fld's meridional fan at every
-  wavelength of the design near the IP, as straight lines, with each best focus (`best_focus_offset`,
-  whole beam; also used by `c.focusing`); `focus_groups` = flds alike but for wavelength and colour (#82).
+  wavelength of the design near the IP, as straight lines, with each best focus (`real_focus_mm`
+  = `focusing.real_focus_z`, so it agrees with autofocus, #167); `focus_groups` = flds alike but
+  for wavelength and colour (#82).
+- `c.best_focus`: where straight rays have their smallest RMS, from positions and slopes:
+  `best_focus_offset` (flat), `best_offset_on_image` (curved IP). Used by `c.focusing`,
+  `c.focal_rays`, `c.focus_curves`, `c.key_planes`; its own module so they import no cycle.
 - `c.overlays`: `compute_annotations` -> `Annotations` (teaching overlays, #85): real chief and
   marginal rays (aimed through the stop), stop and paraxial pupils (near-axis rays' axis
   crossings), cardinal points (OL paraxial of the lenses alone) and lengths; groups `RAYS`

@@ -67,7 +67,9 @@ Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane
   last element; else `source_image_z`); else refused. `autofocus` also puts SP on the first
   lens where `source_may_go_to_first_lens`. `gap_optimisation.apply_optimisation` does the same
   after collimating the system (#57). Its tests `real_focus_z` and `is_collimated` are also
-  those of `c.availability` (analyses.md).
+  those of `c.availability` (analyses.md), and `real_focus_z` also of rays through focus and the
+  focal shift. A real focus: behind the last lens, within `FURTHEST_FOCUS_MM` (3000) of it,
+  collimated or not, and narrower than `FOCUS_SHRINK` of the light at the lens (#167).
   Criterion at a real focus: `FOCUS_ON_SPOT` (default) or `FOCUS_ON_WAVEFRONT`
   (`PupilWave.best_focus_offset_mm`, closed form). `OM.focus_criterion` = the window's choice
   (Focus button, "Lock focus"); not in OS, not saved. `Bench`/agents pass `criterion`, default spot.
@@ -371,3 +373,10 @@ D: two radii; equal = a sphere, else a toroid as Zemax's TOROIDAL. "Bowl" (keep 
 the window's editing aid, not saved. Format 20.
 W: a toroid has exact circles in both planes and is what Zemax exchanges; Optiland's biconic is
 a sum of two circles, no sphere when the radii are equal.
+
+### 261202 One test for a real focus, measured from the last lens (#167)
+D: `focusing.real_focus_z` for autofocus, through-focus, rays through focus and focal shift; a
+focus counts up to 3000 mm behind the last lens, collimated or not. Rob chose this.
+W: they disagreed (600 mm for a collimated output vs 2000 mm, NA > 1e-4), both from the IP, so
+autofocus depended on where the IP was. 3000 covers the f = 2500 catalogue lens. Rejected: 2000;
+600 for collimated outputs (a 1 mm beam through f = 1000 mm would have no focus).

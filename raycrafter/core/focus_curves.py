@@ -20,11 +20,9 @@ import numpy as np
 from raycrafter.core import availability, focusing
 from raycrafter.core.analysis import FastTrace, airy_radius, rms_through_focus, transmitted
 from raycrafter.core.beam_profile import airy_note, ray_weights
+from raycrafter.core.best_focus import best_offset_on_image
 from raycrafter.core.fields import swung_to_angle
-from raycrafter.core.focal_rays import best_offset_on_image
-from raycrafter.core.image_surface import (
-    image_shape,
-)
+from raycrafter.core.image_surface import image_shape
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.ray_launch import join_rays, launch_fields, pupil_points, trace_rays
 from raycrafter.core.state import OpticalState
@@ -130,7 +128,7 @@ def compute_field_curvature(state: OpticalState) -> FieldCurvatureResult:
 
     The selected field's beam is swung through the angles. At each angle a fan of rays
     across the beam is traced to the image (a line in y for tangential, in x for sagittal),
-    and its best focus found from the rays (``focal_rays.best_offset_on_image``). Zero means
+    and its best focus found from the rays (``best_focus.best_offset_on_image``). Zero means
     the image surface is in focus there; on a curved image the focus is measured from it.
     This is used instead of Optiland's ``FieldCurvature`` class (see agent_docs/analyses.md).
 
