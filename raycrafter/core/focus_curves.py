@@ -83,8 +83,7 @@ def compute_through_focus(state: OpticalState, fast_trace: FastTrace) -> Through
 
     margin = THROUGH_FOCUS_MAX_MARGIN_MM
     if spot.numerical_aperture > 1e-4:
-        wavelength_mm = spot.wavelength_um * 1e-3
-        margin = THROUGH_FOCUS_DEPTHS * wavelength_mm / spot.numerical_aperture**2
+        margin = THROUGH_FOCUS_DEPTHS * spot.depth_of_focus_mm
     margin = float(np.clip(margin, 0.5, THROUGH_FOCUS_MAX_MARGIN_MM))
 
     behind_last_element = state.last_back_z_ignoring_mirrors() - state.image_z + 0.5

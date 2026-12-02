@@ -45,6 +45,7 @@ from raycrafter.core.beam_profile import (
     weighted_mean,
 )
 from raycrafter.core.fields import chief_ray_angle_deg, source_to_lens_mm, swung_to_angle
+from raycrafter.core.media import image_index
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.ray_launch import (
     TiltedBeam,
@@ -316,7 +317,12 @@ def _trace_spots(
         chief = number * pupil_x.size
         spot_rays = slice(chief + 1, chief + pupil_x.size)
         weights = spot_weights(state, light, spot_x, spot_y)
-        spots.append(spot_from_rays(rays, light.wavelength_um, spot_rays, brightness=weights))
+        index = image_index(state, light.wavelength_nm)
+        spots.append(
+            spot_from_rays(
+                rays, light.wavelength_um, spot_rays, brightness=weights, image_index=index
+            )
+        )
         if getting_through[chief]:
             chief_points[number] = float(rays.x[chief]), float(rays.y[chief])
     return spots, chief_points, unaimable

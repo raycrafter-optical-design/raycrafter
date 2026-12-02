@@ -34,6 +34,7 @@ from raycrafter.core.beam_profile import (
     weighted_mean,
 )
 from raycrafter.core.fold_mirrors import rim_points
+from raycrafter.core.media import image_index
 from raycrafter.core.optic_builder import (
     build_optic,
     is_afocal,
@@ -78,8 +79,9 @@ class SpotResult:
     ``slope_*`` arrays are the rays' absolute transverse positions and slopes (dx/dz, dy/dz)
     at the image plane. With them the rays can be propagated to other planes, which is how
     autofocus and the through-focus plot work without re-tracing. ``numerical_aperture`` is
-    the sine of the half-angle of the converging cone (0 for a parallel beam), and
-    ``wavelength_um`` the wavelength the rays were traced at.
+    n' sin(theta'): the index of the medium the image is in (``image_index``) times the sine
+    of the half-angle of the converging cone (0 for a parallel beam). ``wavelength_um`` is
+    the wavelength the rays were traced at, in vacuum (as everywhere in RayCrafter).
 
     Each ray counts by the light it stands for (``weight``, see ``beam_profile.spot_weights``)
     in the centroid, the RMS radius and the best focus.
@@ -99,6 +101,15 @@ class SpotResult:
     numerical_aperture: float
     wavelength_um: float
     weight: np.ndarray
+    image_index: float = 1.0  # of the medium at the image plane (#188)
+
+    @property
+    def depth_of_focus_mm(self) -> float:
+        """n' lambda / NA^2 (mm): the scale over which the focus blurs; inf for parallel rays."""
+        if self.numerical_aperture <= 0.0:
+            return float("inf")
+        wavelength_mm = self.wavelength_um * 1e-3
+        return self.image_index * wavelength_mm / self.numerical_aperture**2
 
     @property
     def has_light(self) -> bool:
@@ -217,12 +228,18 @@ def transmitted(rays) -> np.ndarray:
 
 
 def spot_from_rays(
-    rays, wavelength_um: float, which: slice = slice(None), *, brightness: np.ndarray
+    rays,
+    wavelength_um: float,
+    which: slice = slice(None),
+    *,
+    brightness: np.ndarray,
+    image_index: float = 1.0,
 ) -> SpotResult:
     """Build a SpotResult from the transmitted Optiland rays traced to the image plane.
 
     ``which`` picks the spot's rays out of a trace that holds others too, and ``brightness``
-    is the weight of each of those (``beam_profile.spot_weights``).
+    is the weight of each of those (``beam_profile.spot_weights``). ``image_index`` is the
+    index of the medium the image is in (``media.image_index``), which the NA includes.
     """
     keep = np.zeros(np.size(rays.x), dtype=bool)
     keep[which] = transmitted(rays)[which]
@@ -240,6 +257,7 @@ def spot_from_rays(
             numerical_aperture=0.0,
             wavelength_um=wavelength_um,
             weight=no_rays,
+            image_index=image_index,
         )
 
     x, y = np.asarray(rays.x, dtype=float)[keep], np.asarray(rays.y, dtype=float)[keep]
@@ -266,9 +284,10 @@ def spot_from_rays(
         position_y=y,
         slope_x=direction_x / direction_z,
         slope_y=direction_y / direction_z,
-        numerical_aperture=float(cone_sine.max()),
+        numerical_aperture=image_index * float(cone_sine.max()),
         wavelength_um=wavelength_um,
         weight=weight,
+        image_index=image_index,
     )
 
 
@@ -312,7 +331,8 @@ def _trace_spot(state: OpticalState, optic: Optic, beam: AnyField) -> SpotResult
     """Trace a hexapolar spot for one field."""
     rays = _trace_field(state, optic, beam, "hexapolar", SPOT_RINGS)
     weights = spot_weights(state, beam, *pupil_points("hexapolar", SPOT_RINGS))
-    return spot_from_rays(rays, beam.wavelength_um, brightness=weights)
+    index = image_index(state, beam.wavelength_nm)
+    return spot_from_rays(rays, beam.wavelength_um, brightness=weights, image_index=index)
 
 
 def _start_on_mirror(
@@ -430,6 +450,10 @@ def system_summary(state: OpticalState, optic: Optic) -> SystemSummary | None:
     at the selected field's wavelength (the primary wavelength of ``build_optic``). For a
     finite object the paraxial magnification is added; ``build_optic`` has put Optiland's
     object at the source plane for it.
+
+    The effective focal length is 1/power, as in air: with the image in a medium of index n'
+    Optiland's ``f2`` is the image-side focal length n'/power, so it is divided by n' (#188).
+    The back focal length is a distance, wherever the focus is.
     """
     if not state.lenses:
         return None
@@ -440,7 +464,9 @@ def system_summary(state: OpticalState, optic: Optic) -> SystemSummary | None:
     # An object on the first lens has no paraxial marginal ray, so no magnification (NaN).
     with np.errstate(divide="ignore", invalid="ignore"):
         back_focal_point_z = state.image_z + float(paraxial.F2())
-        effective_focal_length = float(paraxial.f2())
+        effective_focal_length = float(paraxial.f2()) / image_index(
+            state, state.selected_field.wavelength_nm
+        )
         magnification = float(paraxial.magnification()) if state.has_finite_object else None
     back_focal_length = float(back_focal_point_z - state.lenses[-1].back_z)
     if is_afocal(effective_focal_length):
@@ -502,7 +528,12 @@ def trace_fast(
                 _detector_light(state, rays, getting_through, detector_rays, detector_weights)
             )
         weights = spot_weights(state, beam, spot_x, spot_y)
-        spots.append(spot_from_rays(rays, beam.wavelength_um, spot_rays, brightness=weights))
+        index = image_index(state, beam.wavelength_nm)
+        spots.append(
+            spot_from_rays(
+                rays, beam.wavelength_um, spot_rays, brightness=weights, image_index=index
+            )
+        )
         paths.append(
             _start_on_mirror(state, _ray_paths(state, optic, fan_rays), beam, fan_x, fan_y)
         )
@@ -646,6 +677,9 @@ def compute_f_number(state: OpticalState) -> FNumberResult | None:
     needs an extra trace, so it is not part of ``trace_fast``: the GUI computes it only
     once nothing is being dragged. A finite object has no beam diameter, so it gets None;
     its image-side NA is in the spot (``SpotResult.numerical_aperture``).
+
+    The f-number is the working one, 1 / (2 n' sin theta'): the focal length is 1/power, so
+    with the image in a medium Optiland's image-side ``f2`` is divided by its index (#188).
     """
     beam = state.selected_field
     if not state.lenses or not isinstance(beam, BeamField):
@@ -653,7 +687,7 @@ def compute_f_number(state: OpticalState) -> FNumberResult | None:
     optic = build_optic(state)
     probe = _probe_transmitted_beam(state, optic)
     with np.errstate(divide="ignore", invalid="ignore"):  # as in ``system_summary``
-        effective_focal_length = float(optic.paraxial.f2())
+        effective_focal_length = float(optic.paraxial.f2()) / image_index(state, beam.wavelength_nm)
     if is_afocal(effective_focal_length):
         return None  # an afocal system, such as a 4f relay, has no f-number
     if probe.equal_area_diameter_mm > 0.0:

@@ -155,5 +155,6 @@ commands =
 skip = '.git,*.json,./raycrafter/report/assets/three'
 check-hidden = true
 # Not typos: ACN is a Thorlabs part-number prefix (negative achromats); PARM is a Zemax keyword;
-# "vertexes" is the name of a pyqtgraph argument; nd is a glass's index at the d line.
-ignore-words-list = 'acn,nd,parm,vertexes'
+# "vertexes" is the name of a pyqtgraph argument; nd is a glass's index at the d line; Querry
+# is of Hale and Querry (1973), whose water absorption data RayCrafter uses.
+ignore-words-list = 'acn,nd,parm,querry,vertexes'

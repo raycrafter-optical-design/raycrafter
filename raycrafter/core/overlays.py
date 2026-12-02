@@ -267,7 +267,10 @@ def _axis_crossing_z(line) -> float | None:
 def _add_cardinal_points(state: OpticalState, result: Annotations) -> None:
     """The cardinal points of the lenses taken together, and the lengths between them."""
     lenses = state.lenses
-    alone = lenses_alone(lenses, state.selected_field.wavelength_nm)
+    first_index = next(i for i, element in enumerate(state.elements) if element is lenses[0])
+    alone = lenses_alone(
+        lenses, state.selected_field.wavelength_nm, state.medium_behind(first_index - 1)
+    )
     with np.errstate(divide="ignore", invalid="ignore"):
         paraxial = build_optic(alone).paraxial
         focal_length = float(paraxial.f2())

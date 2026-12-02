@@ -105,6 +105,11 @@ def _transmission_table(result: TransmissionResult) -> str:
             steps.append((number, 1, f"{piece.glass}, {piece.length_mm:.2f} mm", lost))
         rows += [[lens.lens_name, what, loss] for _n, _o, what, loss in sorted(steps)]
         rows.append([lens.lens_name, "whole lens", f"{percent_text(lens.total)} passes"])
+    for medium in result.media:  # the filled gaps (#188)
+        lost = f"{100 * (1 - medium.internal_transmission):.2f}% absorbed"
+        if not medium.has_data:
+            lost = "no absorption data"
+        rows.append([medium.lens_name, f"{medium.length_mm:.2f} mm", lost])
     return _table(["Lens", "Along the light", "Loss"], rows)
 
 
@@ -117,9 +122,10 @@ def _dispersion_table(result: DispersionResult) -> str:
             f"{piece.gvd_fs2_per_mm:.1f}",
             f"{piece.gdd_fs2:.0f}",
         ]
-        for piece in result.pieces
+        for piece in result.pieces + result.media
     ]
-    rows.append(["All lenses", "", "", "", f"{result.gdd_fs2:.0f}"])
+    total_name = "All lenses and media" if result.media else "All lenses"
+    rows.append([total_name, "", "", "", f"{result.gdd_fs2:.0f}"])
     pulses = ", ".join(
         f"{input_fs:g} fs → {result.pulse_duration_fs(input_fs):.0f} fs"
         for input_fs in EXAMPLE_PULSES_FS

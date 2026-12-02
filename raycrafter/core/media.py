@@ -49,6 +49,11 @@ def medium_index(medium: str, wavelength_nm: float) -> float:
     return float(np.ravel(glass(medium).n(wavelength_nm / 1000.0))[0])
 
 
+def image_index(state: OpticalState, wavelength_nm: float) -> float:
+    """The refractive index of the medium the image is in (1 in air), at a wavelength (nm)."""
+    return medium_index(state.image_medium(), wavelength_nm)
+
+
 def _is_open_aperture(state: OpticalState, element_index: int) -> bool:
     element = state.elements[element_index]
     return isinstance(element, PlacedAperture) and element.diameter_mm is None

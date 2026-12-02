@@ -7,10 +7,15 @@ there of the plane wave travelling along the ray,
 
     phase = path at the start + path through the system + (P - Q) . d,
 
-with Q the ray's point on the image plane and d its direction (in air). "Path at the start"
-brings the rays onto one wavefront as they are launched: nothing for an object point, the
-distance along the beam for a collimated beam, and the distance to the common point for a
-converging or diverging one.
+with Q the ray's point on the image plane and d its direction. "Path at the start" brings
+the rays onto one wavefront as they are launched: nothing for an object point, the distance
+along the beam for a collimated beam, and the distance to the common point for a converging
+or diverging one.
+
+Every path is an optical one (#188): a length in a medium of index n counts n times, at the
+start (the medium at the source plane) and behind the last surface (the medium at the
+image). So a wave's direction cosines are kept as optical ones too, n' times the ray's: the
+phase across the image plane then grows as (n' L) x, and the NA is n' sin(theta').
 
 - The **wavefront error** is what is left of the phases after taking away their mean and
   tilt: a tilt only moves the image sideways. Defocus stays, so it is that of the current
@@ -56,6 +61,7 @@ from raycrafter.core.collimation import COLLIMATED_DIVERGENCE_URAD, rms_divergen
 from raycrafter.core.field_sweep import checked_max_angle, why_no_sweep
 from raycrafter.core.fields import swung_to_angle
 from raycrafter.core.ideal_lens_path import path_correction
+from raycrafter.core.media import image_index, medium_index
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.ray_launch import join_rays, launch_fields_reporting, trace_rays
 from raycrafter.core.state import AnyField, BeamField, OpticalState
@@ -112,8 +118,10 @@ class PupilWave:
     chief_point_mm: tuple[float, float] = (float("nan"), float("nan"))  # P: x, y
     # One value for each ray that gets through:
     phase_mm: np.ndarray = field(default_factory=lambda: np.empty(0))  # optical path at P
+    # Optical direction cosines: n' times the ray's, n' being the index at the image.
     cosine_l: np.ndarray = field(default_factory=lambda: np.empty(0))
     cosine_m: np.ndarray = field(default_factory=lambda: np.empty(0))
+    image_index: float = 1.0  # n', of the medium the image is in
     # Its place in the grid across the pupil.
     row: np.ndarray = field(default_factory=lambda: np.empty(0, dtype=int))
     column: np.ndarray = field(default_factory=lambda: np.empty(0, dtype=int))
@@ -153,6 +161,7 @@ class PupilWave:
             phase_mm=self.plane_phase_mm,
             cosine_l=-self.across_mm[:, 0] / PERFECT_LENS_FOCAL_LENGTH_MM,
             cosine_m=-self.across_mm[:, 1] / PERFECT_LENS_FOCAL_LENGTH_MM,
+            image_index=1.0,  # the perfect lens focuses in air
         )
 
     def _tilt_fit(self) -> tuple[np.ndarray, np.ndarray]:
@@ -179,14 +188,15 @@ class PupilWave:
         """How far behind the image plane (mm) the RMS wavefront error is smallest.
 
         Moving the plane by t carries P along the axis, which adds t N to the phase of a ray
-        with direction cosine N (a sideways move of P adds only tilt, which is taken away). So
+        with optical direction cosine N (n' times the ray's); a sideways move of P adds only
+        tilt, which is taken away. So
         with e the error now and f what is left of N without its mean and tilt, the error is
         e + t f, and its variance is smallest at t = -sum(e f) / sum(f^2), each ray counted by
         its brightness. This is exact: nothing is traced again. NaN for parallel rays.
         """
         if not self.phase_mm.size:
             return float("nan")
-        cosine_n = np.sqrt(1.0 - self.cosine_l**2 - self.cosine_m**2)
+        cosine_n = np.sqrt(self.image_index**2 - self.cosine_l**2 - self.cosine_m**2)
         defocus = replace(self, phase_mm=cosine_n)._tilt_fit()[1]
         weight = self.amplitude**2
         size = np.sum(weight * defocus**2)
@@ -196,14 +206,14 @@ class PupilWave:
 
     @property
     def numerical_aperture(self) -> float:
-        """Half the widest spread of the rays' direction cosines."""
+        """Half the widest spread of the optical direction cosines: n' sin(theta')."""
         if not self.phase_mm.size:
             return 0.0
         return 0.5 * float(max(np.ptp(self.cosine_l), np.ptp(self.cosine_m)))
 
     @property
     def airy_radius_mm(self) -> float:
-        """0.61 wavelength / NA; NaN for parallel rays."""
+        """0.61 wavelength (in vacuum) / NA; NaN for parallel rays."""
         na = self.numerical_aperture
         return 0.61 * self.wavelength_mm / na if na > 0.0 else float("nan")
 
@@ -336,9 +346,13 @@ def trace_wavefronts(
     direction = np.column_stack([np.asarray(getattr(rays, name), dtype=float) for name in "LMN"])
     # Optiland's optical path, put right for ideal lenses (WORKAROUND: ideal_lens_path).
     groups = [slice(n * pupil_x.size, (n + 1) * pupil_x.size) for n in range(len(lights))]
-    path = np.asarray(rays.opd, dtype=float) + path_correction(state, optic, groups, arrived)
+    wavelengths_nm = [light.wavelength_nm for light in lights]
+    path = np.asarray(rays.opd, dtype=float) + path_correction(
+        state, optic, groups, arrived, wavelengths_nm
+    )
     # The rays are straight behind the last lens; a fold mirror there bends nothing.
     to_last_mm = state.last_back_z_ignoring_mirrors() - state.image_z
+    source_medium = state.medium_at_source()
 
     for number, light in enumerate(lights):
         wave = waves[number]
@@ -352,16 +366,18 @@ def trace_wavefronts(
             continue
         positions, directions = end[own], direction[own]
         point = positions[0] if arrived[own][0] else positions[1:][through].mean(axis=0)
-        phase = (
-            _path_at_start(light, start[own], heading[own])
-            + path[own]
-            + np.sum((point - positions) * directions, axis=1)
+        # Lengths at the start and behind the last surface are in the media there (#188).
+        index = image_index(state, light.wavelength_nm)
+        at_start = medium_index(source_medium, light.wavelength_nm) * _path_at_start(
+            light, start[own], heading[own]
         )
+        phase = at_start + path[own] + index * np.sum((point - positions) * directions, axis=1)
         reference = phase[0] if arrived[own][0] else phase[1:][through].mean()
         wave.chief_point_mm = (float(point[0]), float(point[1]))
         wave.phase_mm = (phase[1:] - reference)[through]
-        wave.cosine_l = directions[1:, 0][through]
-        wave.cosine_m = directions[1:, 1][through]
+        wave.cosine_l = index * directions[1:, 0][through]
+        wave.cosine_m = index * directions[1:, 1][through]
+        wave.image_index = index
         wave.row, wave.column = row[through], column[through]
         brightness = ray_weights(state, light, pupil_x, pupil_y)[1:]
         wave.amplitude = np.sqrt(brightness[through])
@@ -369,11 +385,7 @@ def trace_wavefronts(
 
         wave.divergence_urad = rms_divergence_urad(directions[1:][through], brightness[through])
         wave.plane_phase_mm, wave.across_mm = _on_plane_across_beam(
-            _path_at_start(light, start[own], heading[own]) + path[own],
-            positions,
-            directions,
-            point,
-            through,
+            at_start + path[own], positions, directions, point, through, index
         )
 
         on_image = positions[1:, :2][through]
@@ -390,18 +402,20 @@ def _on_plane_across_beam(
     directions: np.ndarray,
     point: np.ndarray,
     through: np.ndarray,
+    index: float = 1.0,
 ) -> tuple[np.ndarray, np.ndarray]:
     """The rays that get through, carried to the plane through ``point`` across their mean
     direction: their optical path there (less its mean: only differences matter), and where
     they cross it, (u, v) from ``point`` with u near x and v near y.
 
     ``path_mm``, ``positions`` and ``directions`` are those of every ray where it ends, the
-    chief ray first; ``through`` picks out the grid rays that arrive.
+    chief ray first; ``through`` picks out the grid rays that arrive. ``index`` is that of
+    the medium they are in.
     """
     mean = directions[1:][through].mean(axis=0)
     mean = mean / np.linalg.norm(mean)
     to_plane_mm = (point - positions) @ mean / (directions @ mean)
-    phase = path_mm + to_plane_mm
+    phase = path_mm + index * to_plane_mm
     from_point = positions + to_plane_mm[:, None] * directions - point
     u_axis = np.cross([0.0, 1.0, 0.0], mean)
     u_axis = u_axis / np.linalg.norm(u_axis)

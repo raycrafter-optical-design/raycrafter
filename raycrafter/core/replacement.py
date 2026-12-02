@@ -42,13 +42,20 @@ OVERLAP_TOLERANCE_MM = 1e-9  # lenses may touch, allowing for rounding
 REMEMBERED_FOCAL_LENGTHS = 1000  # of different lenses and wavelengths (``focal_length_mm``)
 
 
-def lenses_alone(lenses: list[PlacedLens], wavelength_nm: float) -> OpticalState:
-    """A bench holding only copies of these lenses, traced at one wavelength."""
+def lenses_alone(
+    lenses: list[PlacedLens], wavelength_nm: float, medium_in_front: str = "air"
+) -> OpticalState:
+    """A bench holding only copies of these lenses, traced at one wavelength.
+
+    Each copy keeps the medium behind it (``medium_after``); ``medium_in_front`` fills the
+    space in front of the first (#188).
+    """
     copies = copy.deepcopy(lenses)
     return OpticalState(
         elements=[*copies],
         fields=[BeamField(wavelength_nm=wavelength_nm)],
         image_z=copies[-1].back_z + 10.0,
+        source_medium=medium_in_front,
     )
 
 

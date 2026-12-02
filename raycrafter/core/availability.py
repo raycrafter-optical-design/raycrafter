@@ -23,9 +23,10 @@ from raycrafter.core import analysis, focusing, wavefront
 from raycrafter.core.collimation import CollimationResult, compute_collimation
 from raycrafter.core.field_sweep import why_no_sweep
 from raycrafter.core.fields import chief_ray_angle_deg, swung_to_angle
+from raycrafter.core.materials import AIR
 from raycrafter.core.optic_builder import build_optic, is_afocal
 from raycrafter.core.replacement import focal_length_mm
-from raycrafter.core.state import BeamField, OpticalState
+from raycrafter.core.state import BeamField, OpticalState, PlacedLens
 
 # With a collimated output, an effective focal length more than this many times the longest of
 # the lenses' own is what is left of their powers cancelling, not a focal length.
@@ -125,12 +126,28 @@ def psf_reason(state: OpticalState) -> str:
 
 
 def mtf_reason(state: OpticalState) -> str:
-    """Why there is no MTF: with a collimated output there is no image (#126). An image plane
-    away from a focus is no reason, as a defocused MTF means something; nor is a blocked beam,
-    which the MTF itself reports."""
+    """Why there is no MTF: with a collimated output there is no image (#126); and Optiland's
+    MTF is wrong for an ideal lens beside a medium (#188, WORKAROUND: see ``optiland_fix.md``,
+    "Ideal-lens OPD error"). An image plane away from a focus is no reason, as a defocused
+    MTF means something; nor is a blocked beam, which the MTF itself reports."""
     if state.lenses and wavefront.output_is_collimated(state, state.selected_field):
         return "No MTF: the output is collimated"
+    if _ideal_lens_beside_a_medium(state):
+        return (
+            "No MTF: Optiland's MTF is wrong for an ideal lens beside water or another medium. "
+            "The PSF and Strehl ratio are right, and the colour MTF is RayCrafter's own"
+        )
     return ""
+
+
+def _ideal_lens_beside_a_medium(state: OpticalState) -> bool:
+    """True if an ideal (paraxial) lens has anything but air on either side of it."""
+    return any(
+        isinstance(element, PlacedLens)
+        and element.is_paraxial
+        and (state.medium_behind(index - 1), state.medium_behind(index)) != (AIR, AIR)
+        for index, element in enumerate(state.elements)
+    )
 
 
 def unavailable_reasons(state: OpticalState) -> dict[str, str]:

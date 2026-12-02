@@ -113,7 +113,9 @@ def test_ideal_lenses_have_a_flat_wavefront_on_and_off_the_axis(name):
 def test_optiland_still_needs_the_workaround(monkeypatch):
     """When this fails, Optiland computes the path rightly: delete ``ideal_lens_path``."""
     monkeypatch.setattr(
-        wavefront, "path_correction", lambda _state, _optic, _groups, arrived: 0.0 * arrived
+        wavefront,
+        "path_correction",
+        lambda _state, _optic, _groups, arrived, _wavelengths=None: 0.0 * arrived,
     )
 
     off_axis = waves_of(collimated(0.0))[1]

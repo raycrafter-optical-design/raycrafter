@@ -27,6 +27,7 @@ from raycrafter.core import gaps, moving
 from raycrafter.core.analysis import SPOT_RINGS
 from raycrafter.core.beam_profile import spot_weights, weighted_mean
 from raycrafter.core.focal_rays import best_focus_offset
+from raycrafter.core.media import medium_index
 from raycrafter.core.optic_builder import build_optic, is_afocal
 from raycrafter.core.ray_launch import launch_rays, pupil_points, trace_rays
 from raycrafter.core.replacement import lenses_alone
@@ -123,11 +124,15 @@ def focal_planes(state: OpticalState, indices: tuple[int, ...]) -> list[KeyPlane
     if not glass:
         return []
     first, last = glass[0], glass[-1]
+    wavelength_nm = state.selected_field.wavelength_nm
+    # The media either side count (#188): a focus in water is n times as far away.
+    in_front = state.medium_behind(indices[0] - 1)
     if len(glass) == 1 and first.paraxial_focal_length_mm is not None:
         focal_length_mm = first.paraxial_focal_length_mm
-        front_z, rear_z = first.z - focal_length_mm, first.z + focal_length_mm
+        front_z = first.z - medium_index(in_front, wavelength_nm) * focal_length_mm
+        rear_z = first.z + medium_index(first.medium_after, wavelength_nm) * focal_length_mm
     else:
-        alone = lenses_alone(glass, state.selected_field.wavelength_um * 1000.0)
+        alone = lenses_alone(glass, wavelength_nm, in_front)
         with np.errstate(divide="ignore", invalid="ignore"):
             paraxial = build_optic(alone).paraxial
             # Optiland gives the front focal point relative to the first surface, and the

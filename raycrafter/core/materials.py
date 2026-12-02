@@ -78,6 +78,12 @@ _OPTILAND_SOURCES = {
     CARGILLE_FF: MaterialSource(file=MATERIAL_DATA_FOLDER / "cargille_type_ff.yml"),
 }
 
+# Materials whose absorption comes from another data set than their index. Daimon's water
+# formula has no absorption; Hale and Querry's tables (1973, 0.2 to 200 um) have it.
+_ABSORPTION_SOURCES = {
+    WATER: MaterialSource("H2O", "Hale"),
+}
+
 # The window materials, in the order offered. The names are those the lens catalogues use.
 WINDOW_MATERIALS = (
     NamedMaterial("N-BK7", "N-BK7"),
@@ -126,6 +132,11 @@ _NAMED_MATERIALS = WINDOW_MATERIALS + IMMERSION_MEDIA
 def optiland_source(name: str) -> MaterialSource | None:
     """The data set to load for a material; None to let Optiland look the name up itself."""
     return _OPTILAND_SOURCES.get(name.upper())
+
+
+def absorption_source(name: str) -> MaterialSource | None:
+    """Where a material's absorption data are, if not with its index; None if they are."""
+    return _ABSORPTION_SOURCES.get(name.upper())
 
 
 def has_own_data_set(name: str) -> bool:

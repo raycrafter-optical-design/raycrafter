@@ -38,6 +38,7 @@ from raycrafter.core.beam_profile import (
 )
 from raycrafter.core.focal_rays import real_focus_mm
 from raycrafter.core.glass_path import formula_range_notes
+from raycrafter.core.media import image_index
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.ray_launch import join_rays, launch_fields, pupil_points, trace_rays
 from raycrafter.core.state import AnyField, OpticalState
@@ -372,6 +373,7 @@ def _trace_spots(
             wavelength * 1e-3,
             slice(n * pupil_x.size, (n + 1) * pupil_x.size),
             brightness=spot_weights(state, lights[n], pupil_x, pupil_y),
+            image_index=image_index(state, wavelength),
         )
         for n, wavelength in enumerate(wavelengths)
     ]

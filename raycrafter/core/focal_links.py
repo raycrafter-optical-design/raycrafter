@@ -374,7 +374,10 @@ def _focal_distances(state: OpticalState, unit: tuple[int, ...]) -> tuple[float,
     lenses = _lenses(state, unit)
     key = (
         state.selected_field.wavelength_nm,
-        tuple((*_lens_key(lens), round(lens.z - lenses[0].z, 9)) for lens in lenses),
+        state.medium_behind(unit[0] - 1),  # the media either side count (#188)
+        tuple(
+            (*_lens_key(lens), lens.medium_after, round(lens.z - lenses[0].z, 9)) for lens in lenses
+        ),
     )
     if key not in _focal_distance_cache:
         distances = [plane.distance_mm for plane in key_planes.focal_planes(state, unit)]

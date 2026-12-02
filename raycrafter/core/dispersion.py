@@ -13,8 +13,10 @@ of its intensity) leaves with
 A glass whose index is known only at measured points, with no formula, has no useful second
 derivative: a design containing one is given no GDD.
 
-Only the glass of the lenses on the bench counts: paraxial lenses contain none, and air,
-coatings, third-order dispersion and the difference in delay across the pupil are left out.
+The glass of the lenses on the bench counts, and a medium filling a gap along the path
+through it (``DispersionResult.media``, #188): water adds about 25 fs^2/mm at 800 nm.
+Paraxial lenses contain no glass, and air, coatings, third-order dispersion and the
+difference in delay across the pupil are left out.
 
 It has no Qt code.
 """
@@ -28,12 +30,14 @@ import numpy as np
 from raycrafter.core.glass_path import (
     AIR,
     CentralRayPath,
+    GlassPiece,
     central_ray_path,
     dispersion_range_nm,
     has_dispersion_formula,
     refractive_index,
     substitution_notes,
 )
+from raycrafter.core.materials import material_label
 from raycrafter.core.state import OpticalState, PlacedMirror
 from raycrafter.core.transmission import spectrum_wavelengths
 
@@ -83,6 +87,7 @@ class DispersionResult:
     pieces: list[GlassDispersion] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
     unavailable_reason: str = ""
+    media: list[GlassDispersion] = field(default_factory=list)  # the filled gaps (#188)
 
     def pulse_duration_fs(self, input_duration_fs: float) -> float:
         """The duration of an unchirped Gaussian pulse after the lenses (see
@@ -140,7 +145,7 @@ def _no_formula_reason(path: CentralRayPath) -> str:
     """Why the glass on a path gives no GDD ("" if it gives one)."""
     without = [
         name
-        for name in dict.fromkeys(piece.glass for piece in path.pieces)
+        for name in dict.fromkeys(piece.glass for piece in path.pieces + path.media)
         if not has_dispersion_formula(name)
     ]
     if not without:
@@ -165,19 +170,9 @@ def compute_dispersion(state: OpticalState, field_index: int | None = None) -> D
         return DispersionResult(
             path.field_index, path.wavelength_nm, float("nan"), unavailable_reason=reason
         )
-    notes = []
-    pieces = []
-    for piece in path.pieces:
-        fitted = dispersion_range_nm(piece.glass)
-        if fitted is not None and not fitted[0] <= path.wavelength_nm <= fitted[1]:
-            notes.append(
-                f"{path.wavelength_nm:g} nm is outside the dispersion formula of {piece.glass} "
-                f"({fitted[0]:.0f} to {fitted[1]:.0f} nm)"
-            )
-        gvd = float(group_velocity_dispersion(piece.glass, path.wavelength_nm)[0])
-        pieces.append(
-            GlassDispersion(piece.element_index, piece.lens_name, piece.glass, piece.length_mm, gvd)
-        )
+    notes: list[str] = []
+    pieces = _glass_dispersions(path.pieces, path.wavelength_nm, notes)
+    media = _glass_dispersions(path.media, path.wavelength_nm, notes)
     lenses = [
         LensDispersion(
             index,
@@ -196,11 +191,31 @@ def compute_dispersion(state: OpticalState, field_index: int | None = None) -> D
     return DispersionResult(
         path.field_index,
         path.wavelength_nm,
-        float(sum(piece.gdd_fs2 for piece in pieces)),
+        float(sum(piece.gdd_fs2 for piece in pieces + media)),
         lenses,
         pieces,
         list(dict.fromkeys(notes)),
+        media=media,
     )
+
+
+def _glass_dispersions(
+    pieces: list[GlassPiece], wavelength_nm: float, notes: list[str]
+) -> list[GlassDispersion]:
+    """The GDD of each piece of glass or medium, noting a wavelength outside its formula."""
+    dispersions = []
+    for piece in pieces:
+        fitted = dispersion_range_nm(piece.glass)
+        if fitted is not None and not fitted[0] <= wavelength_nm <= fitted[1]:
+            notes.append(
+                f"{wavelength_nm:g} nm is outside the dispersion formula of "
+                f"{material_label(piece.glass)} ({fitted[0]:.0f} to {fitted[1]:.0f} nm)"
+            )
+        gvd = float(group_velocity_dispersion(piece.glass, wavelength_nm)[0])
+        dispersions.append(
+            GlassDispersion(piece.element_index, piece.lens_name, piece.glass, piece.length_mm, gvd)
+        )
+    return dispersions
 
 
 def compute_dispersion_spectrum(
@@ -222,6 +237,6 @@ def compute_dispersion_spectrum(
     if reason:
         return DispersionSpectrum(np.empty(0), np.empty(0), reason)
     total = np.zeros_like(wavelengths_nm)
-    for piece in path.pieces:
+    for piece in path.pieces + path.media:
         total += group_velocity_dispersion(piece.glass, wavelengths_nm) * piece.length_mm
     return DispersionSpectrum(wavelengths_nm, total)

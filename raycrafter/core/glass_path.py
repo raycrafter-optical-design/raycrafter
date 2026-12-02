@@ -4,8 +4,10 @@ Transmission (``transmission``, #88) and dispersion (``dispersion``, #87) are bo
 along the **central ray** of a field: its chief ray, through the middle of the beam (or of the
 aperture stop, while the fields fill it). ``central_ray_path`` traces it once and lists the
 surfaces it meets and the length of its path in every piece of glass. A lens's outer faces
-meet whatever fills the gap beside them: air, or a medium such as water (``media``, #186). The
-air between the lenses is left out: it neither absorbs nor disperses enough to matter here. Paraxial lenses
+meet whatever fills the gap beside them: air, or a medium such as water (``media``, #186), and
+the path through each filled gap is listed too (``CentralRayPath.media``, #188), from the
+source plane to the image plane. The air between the lenses is left out: it neither absorbs
+nor disperses enough to matter here. Paraxial lenses
 are ideal, with no surfaces of glass, so they appear only by name.
 
 The functions at the end answer questions about Optiland's data for a glass.
@@ -15,12 +17,16 @@ It has no Qt code.
 
 from __future__ import annotations
 
+import functools
 from dataclasses import dataclass, field
 from pathlib import Path
 
 import numpy as np
+from optiland.materials import Material
+from optiland.materials.base import BaseMaterial
 
-from raycrafter.core.materials import has_own_data_set
+from raycrafter.core.gaps import SOURCE_GAP_INDEX
+from raycrafter.core.materials import absorption_source, has_own_data_set, material_label
 from raycrafter.core.optic_builder import build_optic, glass
 from raycrafter.core.prescription import model_glass_numbers
 from raycrafter.core.ray_launch import launch_fields, trace_rays
@@ -43,7 +49,9 @@ class SurfaceCrossing:
 
 @dataclass(frozen=True)
 class GlassPiece:
-    """One piece of glass the central ray crosses, and how far it goes in it."""
+    """One piece of glass the central ray crosses, and how far it goes in it. For a medium
+    filling a gap, ``element_index`` is the gap's (``SOURCE_GAP_INDEX`` for the gap from the
+    source plane) and ``lens_name`` says which gap it is."""
 
     element_index: int
     lens_name: str
@@ -60,6 +68,7 @@ class CentralRayPath:
     wavelength_nm: float
     surfaces: list[SurfaceCrossing] = field(default_factory=list)
     pieces: list[GlassPiece] = field(default_factory=list)
+    media: list[GlassPiece] = field(default_factory=list)  # the filled gaps, front to back
     paraxial_lenses: list[str] = field(default_factory=list)
     unavailable_reason: str = ""
 
@@ -120,7 +129,42 @@ def central_ray_path(state: OpticalState, field_index: int | None = None) -> Cen
                 length_mm = float(np.linalg.norm(points[here + 1] - points[here]))
                 path.pieces.append(GlassPiece(index, lens.name, after, length_mm))
             before = after
+    path.media = _medium_pieces(state, points)
     return path
+
+
+def _medium_pieces(state: OpticalState, points: np.ndarray) -> list[GlassPiece]:
+    """The central ray's path through each filled gap.
+
+    ``points`` is where it met every surface (the object is surface 0, the image plane the
+    last). The gap from the source plane is measured from where the ray crosses that plane,
+    not from the object surface, which may be far in front of it.
+    """
+    elements = state.elements
+    image_number = len(points) - 1
+    # Optiland's z is RayCrafter's shifted: the image plane is flat at state.image_z.
+    z_shift = state.image_z - points[image_number, 2]
+    pieces = []
+    for gap_index in range(SOURCE_GAP_INDEX, len(elements)):
+        medium = state.medium_behind(gap_index)
+        if medium == AIR:
+            continue
+        if gap_index == SOURCE_GAP_INDEX:
+            start_number, end_number = 0, state.surface_range(0)[0]
+            name = f"{material_label(medium)}, from the source plane"
+        else:
+            start_number = state.surface_range(gap_index)[1]
+            last = gap_index == len(elements) - 1
+            end_number = image_number if last else state.surface_range(gap_index + 1)[0]
+            name = f"{material_label(medium)}, behind {elements[gap_index].name}"
+        start, end = points[start_number], points[end_number]
+        if gap_index == SOURCE_GAP_INDEX and end[2] != start[2]:
+            fraction = (state.source_z - z_shift - start[2]) / (end[2] - start[2])
+            start = start + float(np.clip(fraction, 0.0, 1.0)) * (end - start)
+        length_mm = float(np.linalg.norm(end - start))
+        if length_mm > 0.0:
+            pieces.append(GlassPiece(gap_index, name, medium, length_mm))
+    return pieces
 
 
 # --------------------------------------------------------------------- the glass data
@@ -134,6 +178,16 @@ def refractive_index(material: str, wavelength_nm) -> np.ndarray:
     return np.ravel(np.asarray(glass(material).n(wavelengths_um), dtype=float))
 
 
+@functools.cache
+def absorption_data(material: str) -> BaseMaterial:
+    """Optiland's material holding a glass's or medium's absorption: its own, or the data set
+    ``materials.absorption_source`` names (water's)."""
+    source = absorption_source(material)
+    if source is None:
+        return glass(material)
+    return Material(source.optiland_name, reference=source.reference)
+
+
 def absorption_range_nm(material: str) -> tuple[float, float] | None:
     """The wavelengths (nm) over which Optiland has absorption data for a glass; None if it
     has none.
@@ -144,7 +198,7 @@ def absorption_range_nm(material: str) -> tuple[float, float] | None:
     """
     if model_glass_numbers(material) is not None:
         return None  # two numbers say nothing about absorption
-    data = glass(material)
+    data = absorption_data(material)
     if data._k is None or data._k_wavelength is None:
         return None
     wavelengths_um = np.asarray(data._k_wavelength, dtype=float)

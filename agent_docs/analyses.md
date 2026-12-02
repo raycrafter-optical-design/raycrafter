@@ -6,7 +6,7 @@
 `c.polychromatic` `c.beam_crossing` `c.image_simulation` `c.focus_curves` `c.availability`.
 Tests: unit `test_physics` `test_fast_trace` `test_distortion` `test_field_sweep`
 `test_back_aperture` `test_collimation` `test_focal_rays` `test_overlays` `test_glass` `test_vignetting` `test_wavefront`
-`test_ideal_lens_path` `test_polychromatic` `test_beam_crossing` `test_image_simulation`
+`test_ideal_lens_path` `test_media_analyses` `test_polychromatic` `test_beam_crossing` `test_image_simulation`
 `test_availability` `test_mtf` `test_fold_mirror_analyses`; gui `test_report_3d` (distortion tab), `test_availability`. A new analysis needs a check against a known value (CLAUDE.md).
 
 ## Map
@@ -24,7 +24,7 @@ Tests: unit `test_physics` `test_fast_trace` `test_distortion` `test_field_sweep
   `unavailable_reason`, where there is no focus.
 - `c.availability`: the rules for when an analysis means nothing (#114), "" or a one-line
   reason: `focus_reason` (`focusing.real_focus_z`), `through_focus_reason`,
-  `field_curvature_reason` (also needs a fld off axis), `psf_reason`, `mtf_reason` (collimated only);
+  `field_curvature_reason` (also needs a fld off axis), `psf_reason`, `mtf_reason` (collimated, or an ideal lens beside a medium: OL's MTF is wrong there);
   `unavailable_reasons` greys out MW's tabs. `first_order`: focal lengths and f-number worth
   quoting (none if `is_nearly_afocal`), for the summary and the reports (#130).
 - `c.distortion`: `compute_distortion` -> `DistortionResult`: grid distortion, and the curve
@@ -55,10 +55,13 @@ Tests: unit `test_physics` `test_fast_trace` `test_distortion` `test_field_sweep
   `absorption_range_nm`, `dispersion_range_nm`, `has_dispersion_formula`,
   `formula_range_notes`, `substituted_glass`). Absorption data are used only near their
   range (`transmission.ABSORPTION_MARGIN`); a material with no formula gives no GDD.
+  `CentralRayPath.media`: the path in each filled gap (#188), SP gap from the SP crossing;
+  `absorption_data` (water's k from Hale, `m.absorption_source`).
 - `c.transmission`: `compute_transmission` -> `TransmissionResult` (per surface, per glass, per
   lens, `notes`), `compute_transmission_spectrum` (#88). Coating reflectance:
   `l.catalog.CatalogEntry.coating_reflectance`, looked up by vendor and part number. Plots:
   `r.glass_figures`; report cards: `r.glass_report`; window: `g.glass_readout`, `g.glass_dialog`.
+  Filled gaps: `TransmissionResult.media` (total includes them); `DispersionResult.media` likewise.
 - `c.dispersion`: `compute_dispersion` -> `DispersionResult` (`pulse_duration_fs`),
   `compute_dispersion_spectrum`, `group_velocity_dispersion`, `broadened_pulse_fs` (#87).
 
@@ -71,7 +74,8 @@ Tests: unit `test_physics` `test_fast_trace` `test_distortion` `test_field_sweep
   (`vignetting_curves`, `vignetting_text`, `vignetting_notes`); GUI `g.sweep_panels`.
 
 - `c.wavefront`: `trace_wavefronts` -> `PupilWave`: each ray's phase at the chief ray's point on
-  the IP (start path + OL's `opd` + plane-wave extrapolation); wavefront error (piston and tilt
+  the IP (start path + OL's `opd` + plane-wave extrapolation; start and end paths times the SP and
+  IP media's n, #188; `cosine_l/m` are optical, n' times the ray's); wavefront error (piston and tilt
   removed), PSF (Debye sum, `intensity`), `strehl` (peak search). `compute_psf` -> `PsfResult`
   (#49), `compute_wavefront_vs_field` -> `WavefrontVsFieldResult` (#47). Collimated output:
   `PupilWave.against_plane_wave` (`collimated` in the result; no PSF). Grids: `pupil_grid`,
@@ -84,7 +88,11 @@ Tests: unit `test_physics` `test_fast_trace` `test_distortion` `test_field_sweep
   two lenses or asms how far the planes are from a 4f relay's focal points (`PlaneOffset`).
   Report only (`r.crossing_report`); no panel or script access yet.
 - `c.ideal_lens_path`: WORKAROUND for OL #1248: `path_correction` puts right the traced rays'
-  optical paths at paraxial lenses, used by `trace_wavefronts` only (`optiland_fix.md`).
+  optical paths at paraxial lenses, used by `trace_wavefronts` only (`optiland_fix.md`); with the
+  media's indices either side (#188).
+- Image in a medium (#188): `SpotResult.numerical_aperture` is n' sin(theta') (`image_index`,
+  from `c.media.image_index`), so Airy radius 0.61 lambda / NA; `depth_of_focus_mm` n' lambda /
+  NA^2. EFL (`system_summary`) and f-number use 1/power: OL's `f2` / n'.
 
 - `c.polychromatic`: one fld at every wavelength of the design, equal power each (#89):
   `compute_polychromatic_spot` -> `PolychromaticSpotResult` (rays about their common centroid,

@@ -54,6 +54,11 @@ entry to "Retired".
   on-axis point one focal length away: evaluation issue 3.
 - **Still wrong:** what Optiland computes itself: the MTF (`compute_mtf`, `FFTMTF`) of a design
   with ideal lenses, off axis or with a finite object away from the focal planes.
+- **In a medium (#188):** Optiland bends rays at an ideal lens with the media's indices, but
+  still adds the path for air, f - sqrt(h^2 + f^2), so its wavefront is wrong even on the axis
+  (an ideal f = 100 mm lens focusing into water: MTF 0.002 at half the cutoff, against 0.39).
+  `path_correction` allows for the indices; `availability.mtf_reason` greys out the MTF
+  while an ideal lens has a medium beside it. Note for #1248 drafted for Rob, not posted.
 - **Upstream status:** open, issue
   [#1248](https://github.com/optiland/optiland/issues/1248), taken by the maintainer; our
   proposed fix posted there 2026-11-29.

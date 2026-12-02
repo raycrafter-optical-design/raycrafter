@@ -32,6 +32,7 @@ from raycrafter.core.fields import swung_to_angle
 from raycrafter.core.focal_links import ON_FOCUS_MM, on_focus_tolerance_mm
 from raycrafter.core.focusing import FURTHEST_IMAGE_MM, has_one_beam_angle
 from raycrafter.core.key_planes import KeyPlane, focal_planes, lens_unit
+from raycrafter.core.media import image_index
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.ray_launch import (
     join_rays,
@@ -183,6 +184,7 @@ def compute_beam_crossing(state: OpticalState) -> BeamCrossingResult:
             selected.wavelength_um,
             slice(number * pupil_x.size, (number + 1) * pupil_x.size),
             brightness=weights[number],
+            image_index=image_index(state, selected.wavelength_nm),
         )
         for number in range(angles.size)
     ]
