@@ -98,6 +98,11 @@ raycrafter/
   what does not. They should be re-run every so often: every release eventually, but for now
   every two or three releases. **Rob initiates these runs**; agents prepare the designs and, when
   a release is being prepared, ask whether one is due.
+- **Checks only Rob can run in Zemax.** Whenever an issue needs Rob to check something in Zemax,
+  label it `Test in Zemax` (Rob finds his work by that label) and add it to the tracking issue
+  #176. The issue itself must say plainly what to run: the files and where they are, each step
+  in Zemax, the numbers expected, and what counts as a pass. The files and checklist go in a
+  round folder in `zemax_interop/`, in the format of the earlier rounds.
 
 
 # Workflow
