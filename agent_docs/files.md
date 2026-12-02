@@ -2,12 +2,12 @@
 
 ## Scope
 `c.project_file` `c.project_upgrades` `c.zmx_import` `c.zmx_import_surfaces`
-`c.zmx_import_apertures` `c.zmx_import_fields` `c.zmx_export` `c.zmx_fold_export`
+`c.zmx_import_apertures` `c.zmx_import_lenses` `c.zmx_import_fields` `c.zmx_export` `c.zmx_fold_export`
 `c.zmx_toroid` `c.zmx_reimport`; the Bench file methods are
 `raycrafter.design_files` (scripting.md); File menu is `g.file_actions`.
 Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_export`
 `test_zmx_fold_export` `test_zemax_values` `test_zmx_left_out` `test_zmx_reimport`
-`test_zmx_import_apertures`; gui `test_files`.
+`test_zmx_import_apertures` `test_zmx_import_lens_apertures`; gui `test_files`.
 
 ## Map
 - `c.project_file`: `.raycrafter` JSON (`raycrafter-project`, `FORMAT_VERSION`);
@@ -24,8 +24,11 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
 - `c.zmx_import_surfaces`: what OL does not read (OL workaround: SQAP, COMM, non-stop DIAM; see
   `optiland_fix.md`): `SurfaceExtras`, `read_surface_extras`; the shared records `ClearAperture`,
   `AirAperture`, `SurfaceGrouping`; `FIRST_SURFACE_Z`, `surface_z_values`.
+- `c.zmx_import_lenses`: `imported_lens` (unmatched glass lens: each surface keeps the file's
+  aperture as `semi_aperture_mm`, the lens size is the widest, notes on annular/off-centre/obscured),
+  `paraxial_lens_from_file`, `drawn_semi_aperture`.
 - `c.zmx_import_apertures`: `RayExtent`, `traced_ray_extent` (also finds where the rays meet
-  each fold mirror), the notes on lenses that block more than Zemax, `apertures_from_air`
+  each fold mirror), the notes on surfaces that block more than Zemax (per surface), `apertures_from_air`
   (air apertures -> `PlacedAperture`s, or a note why not) and `make_room_for_image`.
 - `c.zmx_import_fields`: stop (`mark_stop`, `stop_in_air`, `settle_stop_in_air`) and fields
   (`fields_from_optic`, field angles).
@@ -100,6 +103,11 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   positions and real-ray hits in the written file against the straight system's
   (`test_zmx_fold_export`), the importer's unfolder, and a golden file written before folds
   existed (`tests/data/zmx_export`, designs with no mirror are byte for byte as then).
+- Imported lens sizes (unmatched lenses, #148): a surface with a file aperture has it as its
+  own `semi_aperture_mm`, else None; `PlacedLens.semi_aperture` is the widest: max of the file's
+  apertures and the DIAM of surfaces with none (default 12.7 if neither). Never narrower than
+  a surface's own, and a surface with none blocks no more than the old min() rule did. A
+  catalogue lens keeps its catalogue sizes (`_same_apertures` compares per surface).
 - ZMX import is lossy and reports every simplification as a note; it refuses tilts,
   decentres, mirrors that are not simple folds (COORDBRK, flat MIRROR, COORDBRK with equal tilt
   about x or y only) and surfaces other than spheres, conics and even aspheres without an r^2
@@ -307,3 +315,13 @@ D: `c.zmx_reimport` imports the embedded file again; OM replaces only the bench,
 step. Project file, named designs and undo stay; refused if modified since import unless
 `discard_changes`. Rob's choice.
 W: copying Import ZMX (fresh, saved, no project) silently lost a project's named designs.
+
+### 261202 Imported lenses keep each surface's clear aperture (#148)
+D: an unmatched lens: each surface with a file aperture (CLAP/FLAP; SQAP its inscribed circle)
+gets it as `semi_aperture_mm`, others None; lens size = max(file apertures, DIAM of surfaces with
+none), default 12.7. Annular, off-centre and obscured lens surfaces: outer circle / left out, with
+a note (they were silent). Notes on blocking are per surface. Matching complete designs dropped
+(Rob, #173: an export is not meant to come back).
+W: the old size was min(file apertures): it blocked more than Zemax at wider surfaces. Max keeps
+`PlacedLens.semi_aperture` the widest (its documented meaning, used for outlines and the edge).
+Lens-building code moved to `c.zmx_import_lenses` to keep `zmx_import` under 800 lines.

@@ -5,7 +5,7 @@ RayCrafter blocks rays that Zemax lets through, and the apertures in air that we
 
 Clear apertures: Zemax blocks rays only at surfaces with an aperture (CLAP, FLAP, SQAP);
 a semi-diameter (DIAM) only sets the drawn size. RayCrafter blocks rays at every lens rim.
-A lens with no aperture in the file keeps its catalogue or drawn size, which is usually the
+A surface with no aperture in the file keeps its catalogue or drawn size, which is usually the
 real one, and the user is told if that blocks rays Zemax lets through. An aperture on a
 surface in air (a baffle, a dummy surface) behind the source plane becomes a set aperture of
 the same diameter, whether or not it blocks the file's rays (``apertures_from_air``); the
@@ -102,37 +102,56 @@ def _largest_arriving(values: np.ndarray, arrived: np.ndarray) -> np.ndarray:
 
 
 def note_lenses_that_block_more_than_zemax(
-    grouping: SurfaceGrouping, ray_extent: RayExtent | None, notes: list[str]
+    grouping: SurfaceGrouping,
+    ray_extent: RayExtent | None,
+    notes: list[str],
+    file_numbers: list[int],
 ) -> None:
     """Tell the user where RayCrafter blocks rays that Zemax lets through.
 
-    Zemax blocks rays only at surfaces with an aperture; a lens with none in the file is
-    just drawn at its semi-diameter. RayCrafter blocks rays at every lens rim, and keeps the
-    lens's size as it is: its catalogue size, or the size the file draws it. That size is
-    often the real one (e.g. an objective's back aperture), so it is not enlarged to match
-    Zemax; the difference is reported instead.
+    Zemax blocks rays only at surfaces with an aperture; a surface with none is just drawn at
+    its semi-diameter. RayCrafter blocks rays at every surface, at the file's aperture where it
+    has one (so as Zemax does) and elsewhere at the surface's size: its catalogue size or the
+    size the file draws the lens (``zmx_import_lenses``). That size is often the real one
+    (e.g. an objective's back aperture), so it is not enlarged to match Zemax; the difference
+    is reported instead, for the surface where the file's rays reach furthest beyond it.
+    ``file_numbers`` gives each of Optiland's surfaces its number in the file.
     """
-    for lens, numbers, file_has_aperture in zip(
-        grouping.lenses, grouping.lens_surface_numbers, grouping.lens_has_file_aperture
+    for lens, numbers, has_file_aperture in zip(
+        grouping.lenses, grouping.lens_surface_numbers, grouping.lens_surface_has_file_aperture
     ):
-        if file_has_aperture:
-            continue  # Zemax blocks rays at the file's aperture too
+        surface_sizes_mm = lens.surface_semi_apertures_mm()
+        unsized = [
+            position for position, has_one in enumerate(has_file_aperture) if not has_one
+        ]  # the lens's surfaces whose size RayCrafter chose
+        if not unsized:
+            continue  # Zemax blocks rays at the file's apertures too
         if ray_extent is not None:
-            widest_ray_mm = float(max(ray_extent.radius[number] for number in numbers))
-            if widest_ray_mm <= lens.semi_aperture:
+            overshoots_mm = {
+                position: float(ray_extent.radius[numbers[position]]) - surface_sizes_mm[position]
+                for position in unsized
+            }
+            position = max(overshoots_mm, key=lambda number: overshoots_mm[number])
+            if overshoots_mm[position] <= 0.0:
                 continue  # no difference from Zemax
             effect = (
-                f"some of the file's rays reach {widest_ray_mm:.1f} mm from the axis there, "
-                "so RayCrafter blocks rays that Zemax lets through"
+                f"some of the file's rays reach {ray_extent.radius[numbers[position]]:.1f} mm "
+                "from the axis there, so RayCrafter blocks rays that Zemax lets through"
             )
         else:
+            position = unsized[0]
             effect = "this may block rays that Zemax lets through"
         is_catalogue_lens = lens.vendor is not None
         size = "its catalogue size" if is_catalogue_lens else "the size the file draws it"
+        if len(unsized) == len(has_file_aperture):
+            where = f"{lens.part_number} has"
+        else:
+            where = f"Surface {file_numbers[numbers[position]]} of {lens.part_number} has"
+            size = "the lens's size" if not is_catalogue_lens else size
         notes.append(
-            f"{lens.part_number} has no aperture in the file, so Zemax blocks no rays there. "
-            f"RayCrafter blocks rays outside {size} ({2 * lens.semi_aperture:g} mm across); "
-            f"{effect}."
+            f"{where} no aperture in the file, so Zemax blocks no rays there. "
+            f"RayCrafter blocks rays outside {size} ({2 * surface_sizes_mm[position]:g} mm "
+            f"across); {effect}."
         )
 
 

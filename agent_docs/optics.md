@@ -75,8 +75,9 @@ Tests: unit `test_physics` (ACT508-200-A BFL etc.; must always pass) `test_fast_
   catalogue singlets and doublets). `PlacedLens.semi_aperture` is then the widest, for lists and
   labels. Where one face is meant, use `PlacedLens.surface_semi_apertures_mm` (stop and back
   aperture: the front one; a stop: `stop.stop_surface_number`). `glass_elements` gives each element its two face sizes, `face_sag`
-  a face's shape out to the element's edge (drawing: report3d.md). Only designs get it from
-  a catalogue (catalog.md); ZMX import of other files still gives a lens one size.
+  a face's shape out to the element's edge (drawing: report3d.md). Designs get it from
+  a catalogue (catalog.md), and ZMX import of lenses not in the catalogue from the file's
+  apertures (files.md, #148).
 - With the scan mirror on, the flds are its scan (every angle x every wavelength, ordered by
   angle then wavelength) and `launch_beam` takes only a fld's angle and vergence: the rays fill
   the mirror's outline. Edit flds only through `c.fields.set_field_value` and the model's

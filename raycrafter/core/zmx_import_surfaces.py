@@ -179,9 +179,9 @@ class SurfaceGrouping:
         Placed from FIRST_SURFACE_Z onwards.
     lens_surface_numbers : list of list of int
         For each lens, the numbers of the file surfaces it is made of.
-    lens_has_file_aperture : list of bool
-        For each lens, True if the file gives one of its surfaces an aperture. Otherwise
-        Zemax blocks no rays at the lens, whatever size it is drawn.
+    lens_surface_has_file_aperture : list of list of bool
+        For each lens, for each of its surfaces, True if the file gives that surface an
+        aperture. Zemax blocks no rays at a surface without one, whatever size it is drawn.
     air_apertures : list of AirAperture
         Apertures on surfaces in air, in the file's order. The stop's is taken out when it
         is made the stop aperture; ``zmx_import_apertures`` turns the others into elements.
@@ -191,7 +191,7 @@ class SurfaceGrouping:
 
     lenses: list[PlacedLens] = field(default_factory=list)
     lens_surface_numbers: list[list[int]] = field(default_factory=list)
-    lens_has_file_aperture: list[bool] = field(default_factory=list)
+    lens_surface_has_file_aperture: list[list[bool]] = field(default_factory=list)
     air_apertures: list[AirAperture] = field(default_factory=list)
     image_z: float = 0.0
     image_in_glass: bool = False
@@ -205,4 +205,4 @@ class SurfaceGrouping:
         """Append one lens, the file surfaces it came from and their apertures."""
         self.lenses.append(lens)
         self.lens_surface_numbers.append(surface_numbers)
-        self.lens_has_file_aperture.append(any(aperture is not None for aperture in apertures))
+        self.lens_surface_has_file_aperture.append([aperture is not None for aperture in apertures])

@@ -6,7 +6,8 @@ with glass between them, ending at the first surface followed by air. A paraxial
 becomes a paraxial lens. Each glass lens is looked up in the catalogue, so a lens saved by
 RayCrafter (or a vendor lens from any Zemax file) comes back with its part number,
 orientation and catalogue data; a lens that is not found keeps its prescription and is
-named "Imported lens N". Glass that runs right up to the image surface (an image inside a
+named "Imported lens N", with each surface's own clear aperture from the file
+(``zmx_import_lenses``). Glass that runs right up to the image surface (an image inside a
 medium) is given a flat back face at the image plane, as RayCrafter's image is in air.
 
 Fold mirrors: a flat mirror between two coordinate breaks with the same tilt becomes a
@@ -87,6 +88,7 @@ from raycrafter.core.zmx_import_fields import (
     settle_stop_in_air,
     stop_in_air,
 )
+from raycrafter.core.zmx_import_lenses import imported_lens, paraxial_lens_from_file
 from raycrafter.core.zmx_import_surfaces import (
     FIRST_SURFACE_Z,
     AirAperture,
@@ -106,7 +108,6 @@ from raycrafter.core.zmx_unfold import (
 )
 from raycrafter.lenscatalog.catalog import LensCatalog
 
-DEFAULT_SEMI_APERTURE_MM = 12.7  # used for a lens whose file gives no size at all
 RADIUS_TOLERANCE = 1e-6  # relative; radii match the catalogue when this close
 ASPHERE_TOLERANCE = 1e-6  # as above, for conic constants and aspheric coefficients
 THICKNESS_TOLERANCE_MM = 1e-3
@@ -203,7 +204,7 @@ def load_zmx(file_path: str, catalog: LensCatalog) -> ZmxImport:
         if not grouping.lenses:
             source_z = AXIS_START_Z
 
-        note_lenses_that_block_more_than_zemax(grouping, ray_extent, notes)
+        note_lenses_that_block_more_than_zemax(grouping, ray_extent, notes, file_numbers)
         air_apertures = apertures_from_air(grouping, surface_z, source_z, ray_extent, notes)
 
         for lens in grouping.lenses:
@@ -396,10 +397,11 @@ def _lenses_from_surfaces(
         matched = _match_catalogue(current_surfaces, current_apertures, lens_front_z, catalog)
         if matched is None:
             unmatched_count += 1
-            matched = _imported_lens(
+            matched = imported_lens(
                 list(current_surfaces),
                 current_apertures,
                 [surface_extras[number] for number in current_numbers],
+                [file_numbers[number] for number in current_numbers],
                 lens_front_z,
                 unmatched_count,
                 notes,
@@ -419,7 +421,7 @@ def _lenses_from_surfaces(
         if getattr(surface, "surface_type", "") == "paraxial":
             if current_surfaces:
                 raise ZmxImportError(f"Surface {file_number} is a paraxial surface inside glass.")
-            paraxial_lens = _paraxial_lens(surface, z, aperture, [extras], notes)
+            paraxial_lens = paraxial_lens_from_file(surface, z, aperture, [extras], notes)
             grouping.add(paraxial_lens, [surface_number], [aperture])
         elif material != "air":
             if not current_surfaces:
@@ -562,69 +564,6 @@ def _clear_aperture(surface, extras: SurfaceExtras) -> ClearAperture | None:
     if extras.square_half_widths_mm is not None:
         return ClearAperture(min(extras.square_half_widths_mm), extras.square_half_widths_mm)
     return None
-
-
-def _drawn_semi_aperture(extras: list[SurfaceExtras]) -> float:
-    """The largest semi-diameter (DIAM) of a lens's surfaces, or the default if none is given."""
-    semi_diameters = [
-        surface.semi_diameter_mm for surface in extras if surface.semi_diameter_mm is not None
-    ]
-    return max(semi_diameters, default=0.0) or DEFAULT_SEMI_APERTURE_MM
-
-
-def _note_rectangular(
-    lens_name: str, apertures: list[ClearAperture | None], notes: list[str]
-) -> None:
-    """Tell the user when a rectangular aperture was replaced by the circle inside it."""
-    rectangular = [
-        aperture for aperture in apertures if aperture and aperture.square_half_widths_mm
-    ]
-    if rectangular:
-        notes.append(
-            f"{lens_name} has {rectangular[0].describe()}; RayCrafter apertures are round, "
-            f"so the {2 * rectangular[0].semi_aperture_mm:g} mm circle inside it was used."
-        )
-
-
-def _paraxial_lens(
-    surface,
-    z: float,
-    aperture: ClearAperture | None,
-    extras: list[SurfaceExtras],
-    notes: list[str],
-) -> PlacedLens:
-    """A paraxial lens at ``z``, sized by its aperture or else by its drawn semi-diameter."""
-    focal_length_mm = float(surface.interaction_model.f)
-    name = f"Paraxial f={focal_length_mm:+g} mm"
-    _note_rectangular(name, [aperture], notes)
-    return PlacedLens(
-        part_number=name,
-        surfaces=[],
-        semi_aperture=aperture.semi_aperture_mm if aperture else _drawn_semi_aperture(extras),
-        z=z,
-        is_negative=focal_length_mm < 0,
-        paraxial_focal_length_mm=focal_length_mm,
-    )
-
-
-def _imported_lens(
-    surfaces: list[LensSurface],
-    apertures: list[ClearAperture | None],
-    extras: list[SurfaceExtras],
-    front_z: float,
-    lens_number: int,
-    notes: list[str],
-) -> PlacedLens:
-    """A lens that is not in the catalogue, with the file's prescription and aperture."""
-    name = f"Imported lens {lens_number}"
-    known_apertures = [aperture.semi_aperture_mm for aperture in apertures if aperture]
-    _note_rectangular(name, apertures, notes)
-    return PlacedLens(
-        part_number=name,
-        surfaces=surfaces,
-        semi_aperture=min(known_apertures) if known_apertures else _drawn_semi_aperture(extras),
-        z=front_z,
-    )
 
 
 # ------------------------------------------------------------------ catalogue matching
