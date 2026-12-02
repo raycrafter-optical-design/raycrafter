@@ -137,7 +137,9 @@ report_3d, window, apertures, fold_mirrors, windows_media, detector, drop_downs,
   dialogs. `report_actions`: live report. `view_3d`: 3D window (draws `c.scene`).
 - `bench_viewer`: read-only list of lenses/flds with API indices.
 - `agent_link`: window end of the agent link (server is `ct.link`); runs agent and connected
-  Bench calls on the window's OM, on the Qt thread (scripting.md).
+  Bench calls on the window's OM, on the Qt thread, except slow analyses, which go to
+  `ct.tool_process` (scripting.md). `agent_activity`: `AgentActivity`, the moving bar in the
+  status bar while one of those runs.
 - Widgets: `range_slider` `scaled_slider` (`ScaledSlider`, `CentredSlider`) `aperture_slider`
   `hue_strip` `axis_glyph` `undo_keys`.
 - `current_first_combo`: `CurrentFirstComboBox`, a drop-down that opens with the current choice

@@ -162,6 +162,9 @@ QSlider::handle:horizontal { background: $medallion; border: 1px solid $medallio
 QSlider::handle:horizontal:hover { border-color: $accent; }
 QSlider::sub-page:horizontal:disabled { background: $border; }
 QSlider::handle:horizontal:disabled { background: $window; border-color: $border; }
+QProgressBar#agentBusyBar { background: $paper; border: 1px solid $border; border-radius: 4px;
+    max-height: 8px; }
+QProgressBar#agentBusyBar::chunk { background: $accent; border-radius: 3px; width: 20px; }
 """
 
 

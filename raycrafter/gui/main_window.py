@@ -108,6 +108,7 @@ from raycrafter.core.plot_geometry import (
 )
 from raycrafter.core.state import AnyElement, PlacedLens
 from raycrafter.gui.about_dialog import DOCS_URL, AboutDialog
+from raycrafter.gui.agent_activity import AgentActivity
 from raycrafter.gui.analysis_panels import (
     DistortionPanel,
     FieldCurvaturePanel,
@@ -336,6 +337,8 @@ class MainWindow(QMainWindow):
         self.status_label = StatusReadouts()
         self.status_label.setContentsMargins(STATUS_EDGE_GAP_PX, 0, 0, 0)  # clear of the edge
         self.statusBar().addWidget(self.status_label)
+        self.agent_activity = AgentActivity()  # hidden unless an agent's analysis is running
+        self.statusBar().addPermanentWidget(self.agent_activity)
         self.glass_readout = GlassReadout(lambda: self.model)
         self.statusBar().addPermanentWidget(self.glass_readout)
 

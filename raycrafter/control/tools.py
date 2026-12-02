@@ -143,6 +143,32 @@ EDITING_TOOL_NAMES = [  # these change the design, so a window must redraw after
 ]
 TOOL_NAMES = READ_ONLY_TOOL_NAMES + EDITING_TOOL_NAMES
 
+# The analyses that can take seconds, or much longer when asked for many pixels or points. For
+# a call over the link they are run on a copy of the design in a separate process, so that the
+# window does not freeze (see ``raycrafter.control.tool_process``). Each must be read-only and
+# need nothing of the model but its bench and named designs.
+BACKGROUND_TOOL_NAMES = [
+    "get_mtf",
+    "get_ray_fan",
+    "get_through_focus",
+    "get_field_curvature",
+    "get_distortion",
+    "get_focal_rays",
+    "get_teaching_overlays",
+    "get_footprint",
+    "get_rms_vs_field",
+    "get_vignetting",
+    "get_psf",
+    "get_wavefront_vs_field",
+    "get_polychromatic_spot",
+    "get_polychromatic_mtf",
+    "get_focal_shift",
+    "get_image_simulation",
+    "get_back_aperture",
+    "get_plot",
+    "compare_designs",
+]
+
 # Calls the window's link answers that are not offered to agents: the Python API
 # (``raycrafter.api.Bench``) uses them to run analyses on a copy of the window's design.
 LINK_ONLY_TOOL_NAMES = ["get_state", "get_named_design_states"]
