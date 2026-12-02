@@ -18,12 +18,8 @@ import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from raycrafter.core.project_file import (
-    ProjectFileError,
-    add_missing_surface_keys,
-    element_from_dict,
-    element_to_dict,
-)
+from raycrafter.core.project_file import ProjectFileError, element_from_dict, element_to_dict
+from raycrafter.core.project_upgrades import add_missing_surface_keys
 from raycrafter.core.state import AnyElement, new_element_id, raycrafter_version
 
 PART_EXTENSION = ".raycrafter-part"

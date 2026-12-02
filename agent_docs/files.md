@@ -1,7 +1,7 @@
 # files: project files and Zemax ZMX import/export
 
 ## Scope
-`c.project_file` `c.zmx_import` `c.zmx_export` `c.zmx_fold_export`; the Bench file methods are
+`c.project_file` `c.project_upgrades` `c.zmx_import` `c.zmx_export` `c.zmx_fold_export`; the Bench file methods are
 `raycrafter.design_files` (scripting.md); File menu is `g.file_actions`.
 Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_export`
 `test_zmx_fold_export` `test_zemax_values` `test_zmx_left_out`; gui `test_files`.
@@ -10,8 +10,10 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
 - `c.project_file`: `.raycrafter` JSON (`raycrafter-project`, `FORMAT_VERSION`);
   `save_project`/`load_project`, `project_to_dict`/`project_from_dict` (`_design_to_dict`,
   `_design_from_dict`, `DESIGN_KEYS`), `element_to_dict`/`element_from_dict`; old versions
-  upgraded step by step (`_upgrade_from_version_N` in `_UPGRADES`); `ProjectFileError`. Holds
-  `imported_from` (the embedded ZMX + bench as imported).
+  upgraded step by step (`_upgraded`); `ProjectFileError`. Holds `imported_from` (the
+  embedded ZMX + bench as imported).
+- `c.project_upgrades`: one step per old format version (`_upgrade_from_version_N` in
+  `UPGRADES`), on the raw JSON; `add_missing_surface_keys` (also user parts).
 - `c.zmx_import`: `load_zmx` -> `ZmxImport` (OS + notes). Sections: reading the file, "what
   Optiland does not read" (OL workaround: SQAP, COMM, non-stop DIAM; see `optiland_fix.md`),
   lenses, catalogue matching, apertures and rays (`_traced_ray_extent` also finds where the
@@ -242,3 +244,7 @@ D: element type "window" holds its spec (diameter, thickness, material, coating)
 rebuilt by `c.windows.make_window`. A model glass may be given at the e line. Old files: no change.
 W: the surfaces follow from the spec; storing both could disagree.
 N: `c.project_file` is now ~1160 lines; the split of the upgrade steps (261201 note) is still due.
+
+### 261202 Upgrade steps split off into `c.project_upgrades`
+D: the format upgrade steps moved out of `c.project_file` (1163 -> 973 lines). Rob asked.
+W: the 261201 note; the steps are self-contained and only grow.
