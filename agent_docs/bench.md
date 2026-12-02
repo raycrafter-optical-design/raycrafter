@@ -357,3 +357,9 @@ D: neighbours keep `touching_gap_mm`. A bench that already overlaps loads unchan
 edited, but a pair never gets closer. A swap widens the inner gap, moving the pair into the
 free gaps either side if need be; with no room it is not made.
 X: in 261126 "Typed gaps refused, not adjusted", dragging left unchanged.
+
+### 261202 The image surface may be a sphere (#191)
+D: `OS.image_radius_mm`. Moving the image moves the sphere, and results about planes use the
+plane through its vertex.
+W: needed to match Zemax on the TWINKLE lenses; position + slope*shift through focus was 4 %
+off on a steep case, so rays are intersected with the moved sphere.
