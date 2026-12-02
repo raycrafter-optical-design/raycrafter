@@ -42,6 +42,7 @@ from raycrafter.core.step_export import (
     step_available,
 )
 from raycrafter.core.zmx_import import ZmxImportError
+from raycrafter.core.zmx_left_out import left_out_message
 from raycrafter.gui import recent_files
 from raycrafter.gui.step_export_dialog import StepExportDialog
 
@@ -67,6 +68,7 @@ class FileActions:
     def __init__(self, window: MainWindow) -> None:
         self.window = window
         self.save_without_import_action: QAction | None = None  # set by build_menu
+        self.reimport_zmx_action: QAction | None = None  # set by build_menu
         self.recent_menu: QMenu | None = None  # set by build_menu
         self.step_ray_rings = 0  # the last choice of rays for a STEP file
 
@@ -95,6 +97,7 @@ class FileActions:
         )
         file_menu.addSeparator()
         add_action("Import ZMX...", self.import_zmx)
+        self.reimport_zmx_action = add_action("Re-import Original ZMX...", self.reimport_zmx)
         add_action("Export ZMX...", self.export_zmx)
         add_action("Export STEP...", self.export_step)
 
@@ -322,6 +325,44 @@ class FileActions:
             )
         self._show_status(f"Imported {file_path}")
 
+    def reimport_zmx(self) -> None:
+        """File > Re-import Original ZMX: rebuild the design from the file it was imported from.
+
+        Replaces only the bench (an undo step); asks first if that would lose the user's edits.
+        """
+        if not self.model.can_reimport_original_zmx():
+            return
+        if not self.window.lessons.leave_lesson("re-importing the original ZMX"):
+            return
+        file_name = self.model.state.imported_from.file_name
+        if self.model.state.modified_since_import():
+            answer = QMessageBox.question(
+                self.window,
+                "Re-import Original ZMX",
+                f"Your changes to this design since it was imported from {file_name} will be "
+                "lost. Re-import anyway?",
+            )
+            if answer != QMessageBox.StandardButton.Yes:
+                return
+        try:
+            notes = self.model.reimport_original_zmx(discard_changes=True)
+        except ZmxImportError as error:
+            QMessageBox.critical(
+                self.window, "Re-import failed", f"Could not re-import {file_name}:\n{error}"
+            )
+            return
+        # Not _show_replaced_design, which treats the result as a fresh, saved design: this is
+        # an edit of the bench, already recorded by the model as an undo step.
+        self.window.show_new_design()
+        self.update_title()
+        if notes:
+            QMessageBox.information(
+                self.window,
+                "Imported with changes",
+                "\n\n".join(["Some details were simplified:"] + notes),
+            )
+        self._show_status(f"Re-imported {file_name}")
+
     def export_zmx(self) -> bool:
         """File > Export ZMX: write the system as a Zemax file (the design stays unsaved).
 
@@ -339,13 +380,17 @@ class FileActions:
         if not file_path.lower().endswith(".zmx"):
             file_path += ".zmx"
         try:
-            self.model.save_zmx(file_path)
+            left_out = self.model.save_zmx(file_path)
         except Exception as error:  # show any export problem instead of crashing the GUI
             QMessageBox.critical(
                 self.window, "Export failed", f"Could not export {file_path}:\n{error}"
             )
             return False
         self._show_status(f"Exported {file_path}")
+        if left_out:
+            QMessageBox.information(
+                self.window, "Exported with parts left out", left_out_message(left_out)
+            )
         return True
 
     # ------------------------------------------------------------------- CAD files
@@ -425,6 +470,8 @@ class FileActions:
         self.window.context_bar.set_document_title(name, self.model.has_unsaved_changes())
         if self.save_without_import_action is not None:
             self.save_without_import_action.setEnabled(self.model.state.imported_from is not None)
+        if self.reimport_zmx_action is not None:
+            self.reimport_zmx_action.setEnabled(self.model.can_reimport_original_zmx())
 
     def _show_replaced_design(self) -> None:
         self.window.lock_focus_released = False  # that was for the design before

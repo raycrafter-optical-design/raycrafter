@@ -17,11 +17,12 @@ from optiland.fileio import load_zemax_file
 from raycrafter.control.tools import DesignTools
 from raycrafter.core import OpticalModel, optic_builder
 from raycrafter.core.lens_support import unsupported_feature
-from raycrafter.lenscatalog import edmund_optics, thorlabs, vendors
+from raycrafter.lenscatalog import edmund_optics, other, thorlabs, vendors
 from raycrafter.lenscatalog.catalog import (
     ACHROMATS,
     CATEGORY_ORDER,
     COATING_NOT_STATED,
+    DESIGN_CATEGORIES,
     UNCOATED,
     LensCatalog,
     read_packaged_catalog,
@@ -50,6 +51,37 @@ def test_the_package_holds_the_edmund_lenses_offered(edmund):
     assert not any(part.upper().endswith("INK") for part in edmund)
     assert {entry.category for entry in edmund.values()} <= set(CATEGORY_ORDER)
     assert {entry.vendor for entry in edmund.values()} == {"Edmund Optics"}
+
+
+def test_the_package_holds_the_other_designs_that_can_be_modelled():
+    designs = other.load_lenses()
+
+    assert len(designs) == 74
+    assert {entry.category for entry in designs.values()} == DESIGN_CATEGORIES
+    assert {entry.vendor for entry in designs.values()} == {"Other"}
+
+
+def test_designs_have_short_names_and_types():
+    designs = other.load_lenses()
+    names = [design.list_name for design in designs.values()]
+    assert len(set(names)) == len(names)
+    assert max(len(name) for name in names) <= 26
+    assert not any(name.startswith(("#", "Note")) for name in names)
+    nikkors = [design for design in designs.values() if "Nikkor" in design.short_name]
+    assert len(nikkors) == 23 and {design.family for design in nikkors} == {"SLR lens"}
+
+
+def test_a_design_with_a_wrong_conic_constant_is_left_out():
+    (part_number,) = other.WRONG_CONIC_PARTS
+    assert other.exclusion_reason(part_number, {}).startswith("wrong conic")
+    assert part_number not in other.load_lenses()
+
+
+def test_a_design_is_listed_whatever_the_wavelengths_of_the_beams():
+    designs = other.load_lenses().values()
+
+    assert all(entry.coating == COATING_NOT_STATED for entry in designs)
+    assert all(entry.suits_wavelengths([266.0, 1550.0]) for entry in designs)
 
 
 @pytest.mark.parametrize(

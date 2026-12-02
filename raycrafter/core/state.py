@@ -12,6 +12,7 @@ from __future__ import annotations
 import base64
 import copy
 import hashlib
+import math
 import secrets
 from dataclasses import asdict, dataclass, field, replace
 from enum import StrEnum
@@ -48,6 +49,29 @@ def plain_reference(element: ElementRef) -> ElementRef:
 
 
 @dataclass
+class WindowSpec:
+    """What makes a lens a window: a flat, parallel plate (see ``raycrafter.core.windows``).
+
+    Its diameter is the lens's (``PlacedLens.semi_aperture``) and its surfaces follow from
+    these; the spec is kept so the window can be shown and edited as a window.
+
+    Attributes
+    ----------
+    material : str
+        The glass, as a surface names it (``raycrafter.core.materials``).
+    thickness_mm : float
+        Centre thickness, in mm.
+    coating : str
+        The coating of both faces (a key of ``windows.WINDOW_COATINGS``), or
+        ``windows.UNCOATED``.
+    """
+
+    material: str
+    thickness_mm: float
+    coating: str
+
+
+@dataclass
 class PlacedLens:
     """One lens on the optical axis: its prescription, position, orientation and size.
 
@@ -63,7 +87,8 @@ class PlacedLens:
         The prescription in the catalogue orientation (see ``surfaces_in_use`` for the
         current one).
     semi_aperture : float
-        Half the clear diameter, in mm.
+        Half the clear diameter, in mm. Where surfaces have their own
+        (``surface_semi_apertures_mm``), the widest: what the lens is listed and labelled by.
     z : float
         z of the front vertex, in mm.
     flipped : bool
@@ -95,6 +120,11 @@ class PlacedLens:
     element_id : str
         Names this element however it is moved (see ``new_element_id``). Not compared: two
         benches that differ only in ids are the same design.
+    window : WindowSpec or None
+        Set only for a window, a flat plate RayCrafter makes itself (#185).
+    medium_after : str
+        What fills the gap behind this element, up to the next one or the image plane: "air"
+        (the default), or a medium such as water (see ``raycrafter.core.media``, #186).
     """
 
     part_number: str
@@ -111,6 +141,8 @@ class PlacedLens:
     is_stop: bool = False
     is_back_aperture: bool = False
     element_id: str = field(default_factory=new_element_id, compare=False)
+    window: WindowSpec | None = None
+    medium_after: str = "air"
 
     @property
     def is_paraxial(self) -> bool:
@@ -130,6 +162,16 @@ class PlacedLens:
     def surfaces_in_use(self) -> list[LensSurface]:
         """The surfaces in the current orientation."""
         return flipped_prescription(self.surfaces) if self.flipped else self.surfaces
+
+    def surface_semi_apertures_mm(self) -> list[float]:
+        """Half the clear diameter (mm) of each surface, front to back in the current
+        orientation: its own where it has one, else the lens's. One for a paraxial lens."""
+        if self.is_paraxial:
+            return [self.semi_aperture]
+        return [
+            self.semi_aperture if surface.semi_aperture_mm is None else surface.semi_aperture_mm
+            for surface in self.surfaces_in_use()
+        ]
 
     def positive_element_is_first(self) -> bool:
         """True if, in the catalogue orientation, the front glass element is the stronger one.
@@ -186,6 +228,8 @@ class PlacedAperture:
         As for ``PlacedLens``.
     element_id : str
         As for ``PlacedLens``.
+    medium_after : str
+        As for ``PlacedLens``.
     """
 
     z: float
@@ -195,6 +239,7 @@ class PlacedAperture:
     is_stop: bool = False
     is_back_aperture: bool = False
     element_id: str = field(default_factory=new_element_id, compare=False)
+    medium_after: str = "air"
 
     @property
     def is_open(self) -> bool:
@@ -224,8 +269,112 @@ class PlacedAperture:
         return self.z
 
 
+class MirrorShape(StrEnum):
+    """The outline of a fold mirror's face."""
+
+    ROUND = "round"
+    RECTANGLE = "rectangle"
+    ELLIPSE = "ellipse"  # made for 45 degrees: seen along the beam there, it is round
+
+
+@dataclass
+class PlacedMirror:
+    """A flat fold mirror on the light path (#150), perfectly reflecting.
+
+    The design stays a straight path: z is distance along the light, and the mirror has no
+    thickness along it. It is traced unfolded, as a tilted flat surface in air that blocks rays
+    outside its outline; ``fold_path`` says where the folded path is in space.
+
+    Light meets the mirror along +z and is turned towards the transverse direction
+    t = (cos(turn), sin(turn)) in x and y. With angle of incidence i, the mirror's unit normal is
+    sin(i) t - cos(i) z, and unfolded x, y and z after it are the mirror images of the axes in
+    front of it.
+
+    Attributes
+    ----------
+    z : float
+        Where the axis meets the face (mm, along the path).
+    incidence_deg : float
+        Angle between the axis and the face's normal. The path turns by 180 - 2 x this.
+    turn_deg : float
+        The direction the light turns towards, seen in the axes just in front of the mirror:
+        0 is +x, 90 is +y (up in the side view), 180 is -x and 270 is -y.
+    shape : MirrorShape
+        The outline of the face.
+    diameter_mm : float
+        Of a round face; of an elliptical one, the minor diameter, across the tilt. Along the
+        tilt an ellipse is the square root of 2 times as long.
+    width_mm, length_mm : float
+        Of a rectangular face: across the tilt and along it. The sizes of the other shapes are
+        kept, so that changing back restores them.
+    label : str
+        The user's name for the mirror, or "".
+    assembly_id, locked_to_next, element_id, medium_after
+        As for ``PlacedLens``.
+    is_stop, is_back_aperture : bool
+        Always False: a mirror takes neither role. Here so that every element has them.
+    """
+
+    z: float
+    incidence_deg: float = 45.0
+    turn_deg: float = 90.0
+    shape: MirrorShape = MirrorShape.ELLIPSE
+    diameter_mm: float = 25.4
+    width_mm: float = 25.4
+    length_mm: float = 36.0
+    label: str = ""
+    assembly_id: int | None = None
+    locked_to_next: bool = False
+    is_stop: bool = False
+    is_back_aperture: bool = False
+    element_id: str = field(default_factory=new_element_id, compare=False)
+    medium_after: str = "air"
+
+    @property
+    def name(self) -> str:
+        """What the mirror is called on the bench."""
+        return self.label or "Fold mirror"
+
+    @property
+    def surface_count(self) -> int:
+        """How many surfaces it adds to the optical system: one."""
+        return 1
+
+    @property
+    def thickness(self) -> float:
+        """Zero: along the path, only its face counts."""
+        return 0.0
+
+    @property
+    def back_z(self) -> float:
+        """The same as ``z``, as it has no thickness (mm)."""
+        return self.z
+
+    @property
+    def half_width_mm(self) -> float:
+        """Half the face's size across the tilt."""
+        return 0.5 * (self.width_mm if self.shape == MirrorShape.RECTANGLE else self.diameter_mm)
+
+    @property
+    def half_length_mm(self) -> float:
+        """Half the face's size along the tilt."""
+        if self.shape == MirrorShape.RECTANGLE:
+            return 0.5 * self.length_mm
+        stretch = math.sqrt(2.0) if self.shape == MirrorShape.ELLIPSE else 1.0
+        return 0.5 * self.diameter_mm * stretch
+
+
 # Anything that stands on the axis between the source plane and the image plane.
-AnyElement = PlacedLens | PlacedAperture
+AnyElement = PlacedLens | PlacedAperture | PlacedMirror
+
+
+def is_thin_insert(element: AnyElement) -> bool:
+    """True for an element with no thickness that bends no light: an aperture or a fold mirror.
+
+    Unlike a lens it may be put into a locked gap or an assembly, and taken out again, without
+    disturbing what is around it (see ``placement`` and ``moving``).
+    """
+    return isinstance(element, (PlacedAperture, PlacedMirror))
 
 
 class BeamProfile(StrEnum):
@@ -298,7 +447,8 @@ class ObjectPoint(_FieldWavelength):
 
     This is the other kind of field: the point at ``height_x_mm``, ``height_y_mm`` on the
     source plane (``OpticalState.source_z``, which is then the object plane) sends out a cone
-    of rays of half-angle asin(``numerical_aperture``) about its chief ray. The chief ray is
+    of rays of half-angle asin(``numerical_aperture`` / n) about its chief ray, n being the
+    index of the medium the point is in (air: 1; see ``raycrafter.core.media``). The chief ray is
     aimed at the centre of the first lens. A design has either beams or object points, never
     both (``OpticalState.has_finite_object``).
 
@@ -308,7 +458,7 @@ class ObjectPoint(_FieldWavelength):
         Position of the point on the object plane, from the axis (positive y is up in the
         side view; x is out of it).
     numerical_aperture : float
-        Object-space NA, the sine of the cone's half-angle; between 0 and 1.
+        Object-space NA, n times the sine of the cone's half-angle; above 0 and below n.
     wavelength_nm : float
         Wavelength the rays are traced at.
     colour : str or None
@@ -465,7 +615,8 @@ class ScanMirror:
     thickness_mm : float
         The mirror turns about an axis half of this behind its face; 0 puts it on the face.
     max_scan_angle_deg : float
-        The scan's beams reach this angle to each side of the axis.
+        The scan's beams reach this angle to each side of the axis: the optical angle, twice
+        the mirror's turn.
     angle_count : int
         How many angles the scan has.
     """
@@ -483,7 +634,7 @@ class OpticalState:
 
     Attributes
     ----------
-    elements : list of PlacedLens or PlacedAperture
+    elements : list of PlacedLens, PlacedAperture or PlacedMirror
         What is on the bench, ordered left to right along the axis. ``lenses`` gives only
         the lenses.
     next_assembly_id : int
@@ -530,6 +681,11 @@ class OpticalState:
         are then beams that do not fill the stop.
     beam_profile : BeamProfile
         Whether the beams are uniform or Gaussian (see ``raycrafter.core.beam_profile``).
+    source_medium : str
+        What fills the gap from the source plane to the first element: "air" (the default) or
+        a medium such as water, in which the fields are then defined (see
+        ``raycrafter.core.media``). Each other gap's is ``medium_after`` of the element in
+        front of it.
     """
 
     elements: list[AnyElement] = field(default_factory=list)
@@ -538,6 +694,10 @@ class OpticalState:
     fields: list[AnyField] = field(default_factory=lambda: [BeamField()])
     selected_field_index: int = 0
     image_z: float = 310.0
+    # Radii of the image surface at its vertex, in the y-z and x-z planes
+    # (``c.image_surface``); inf is flat.
+    image_tangential_radius_mm: float = math.inf
+    image_sagittal_radius_mm: float = math.inf
     image_gap_locked: bool = False
     source_z: float = AXIS_START_Z
     source_gap_locked: bool = True
@@ -548,6 +708,7 @@ class OpticalState:
     fields_fill_stop: bool = False
     scan_mirror: ScanMirror = field(default_factory=ScanMirror)
     beam_profile: BeamProfile = BeamProfile.UNIFORM
+    source_medium: str = "air"
 
     @property
     def selected_field(self) -> AnyField:
@@ -564,9 +725,49 @@ class OpticalState:
         """The lenses among the elements, left to right (a new list: do not edit it)."""
         return [element for element in self.elements if isinstance(element, PlacedLens)]
 
+    def medium_behind(self, element_index: int) -> str:
+        """What fills the gap behind an element (``medium_after``); for -1 (the gap from the
+        source plane, ``gaps.SOURCE_GAP_INDEX``) or an empty bench, ``source_medium``."""
+        if element_index < 0 or not self.elements:
+            return self.source_medium
+        return self.elements[element_index].medium_after
+
+    def medium_at_source(self) -> str:
+        """What the source plane is in: the medium of the gap it lies in. With beams an
+        aperture may stand in front of it; the gap behind that aperture is then the one."""
+        in_front = [
+            index
+            for index, element in enumerate(self.elements)
+            if element.back_z <= self.source_z + 1e-9
+        ]
+        return self.medium_behind(in_front[-1] if in_front else -1)
+
+    def image_medium(self) -> str:
+        """What the image plane is in: the medium of the gap behind the last element."""
+        return self.medium_behind(len(self.elements) - 1)
+
     def last_back_z(self) -> float:
         """z of the back of the rightmost element (0 if the bench is empty)."""
         return self.elements[-1].back_z if self.elements else AXIS_START_Z
+
+    def last_back_z_ignoring_mirrors(self) -> float:
+        """z of the back of the rightmost element that is not a fold mirror (0 if none).
+
+        A fold mirror bends nothing and the design is traced unfolded, so the light is straight
+        behind the last lens, as seen from there and not from a mirror behind it. The same as
+        ``last_back_z`` on a bench with no mirror.
+        """
+        flat = [element for element in self.elements if not isinstance(element, PlacedMirror)]
+        return flat[-1].back_z if flat else AXIS_START_Z
+
+    def first_surface_z_ignoring_mirrors(self) -> float:
+        """z of the front of the leftmost element with a surface that is not a fold mirror (the
+        start of the axis if none): where the light first meets something that is not a fold.
+        ``first_surface_z`` on a bench with no mirror."""
+        for element in self.elements:
+            if element.surface_count and not isinstance(element, PlacedMirror):
+                return element.z
+        return AXIS_START_Z
 
     def element_index(self, element: ElementRef) -> int:
         """Where an element is in ``elements``, given its index or its id.
@@ -657,19 +858,20 @@ def state_to_dict(state: OpticalState) -> dict:
     return asdict(state)
 
 
+def _element_from_dict(data: dict) -> AnyElement:
+    """One element of ``state_to_dict`` output, whose kind its keys tell."""
+    if "incidence_deg" in data:
+        return PlacedMirror(**{**data, "shape": MirrorShape(data["shape"])})
+    if "diameter_mm" in data:
+        return PlacedAperture(**data)
+    surfaces = [LensSurface(**surface) for surface in data["surfaces"]]
+    window = None if data.get("window") is None else WindowSpec(**data["window"])
+    return PlacedLens(**{**data, "surfaces": surfaces, "window": window})
+
+
 def state_from_dict(data: dict) -> OpticalState:
     """Rebuild an ``OpticalState`` from ``state_to_dict`` output."""
-    elements = [
-        PlacedAperture(**lens_data)
-        if "diameter_mm" in lens_data
-        else PlacedLens(
-            **{
-                **lens_data,
-                "surfaces": [LensSurface(**surface) for surface in lens_data["surfaces"]],
-            }
-        )
-        for lens_data in data["elements"]
-    ]
+    elements = [_element_from_dict(element_data) for element_data in data["elements"]]
     # ``asdict`` does not record a field's class, but only an object point has an NA.
     fields = [
         ObjectPoint(**field_data) if "numerical_aperture" in field_data else BeamField(**field_data)

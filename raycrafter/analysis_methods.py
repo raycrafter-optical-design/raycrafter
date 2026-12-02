@@ -13,9 +13,11 @@ from typing import TYPE_CHECKING
 
 from matplotlib.figure import Figure
 
-from raycrafter.core import analysis, focus_curves
+from raycrafter.core import analysis, availability, focus_curves
+from raycrafter.core.collimation import compute_collimation
 from raycrafter.core.distortion import GRID_POINTS, DistortionResult, compute_distortion
 from raycrafter.core.focal_rays import FocalRaysResult, compute_focal_rays
+from raycrafter.core.mtf import MtfResult, compute_mtf
 from raycrafter.core.overlays import Annotations, compute_annotations
 from raycrafter.report import figures
 
@@ -34,24 +36,27 @@ class DesignSummary:
     ----------
     effective_focal_length_mm, back_focal_length_mm : float or None
         Of the whole lens train; the back focal length is measured from the last vertex.
-        Both are infinite for an afocal system, such as a beam expander.
+        Both are infinite for an afocal system, such as a beam expander, or one that is
+        afocal but for a small error in its spacing.
     magnification : float or None
         Paraxial magnification from the object plane to the image plane, for a finite
         object; None for beams (an object at infinity).
     f_number : float or None
         From the part of the beam that gets through every lens, for the selected field;
-        None for a finite object.
+        None for a finite object or an afocal system.
     transmitted_beam_diameter_mm : float or None
-        How much of the selected field's beam gets through every lens.
+        How much of the selected field's beam gets through every lens; None as for the
+        f-number.
     beam_is_clipped : bool or None
-        True if a lens rim cuts the selected field's beam.
+        True if a lens rim cuts the selected field's beam; None as for the f-number.
     image_z_mm : float
         Where the image plane is.
     rms_spot_radius_um : list of float
         RMS spot radius at the image plane, one per field.
     airy_radius_um : list of float or None
-        Airy disc radius, one per field; None for a field that is not focused (parallel
-        light reaching the image plane).
+        Airy disc radius, one per field, always that of an evenly lit (uniform) pupil, also
+        with a Gaussian beam; None for a field that is not focused (parallel light reaching
+        the image plane).
     chief_ray_image_mm : list of tuple of float
         Where each field's chief ray meets the image plane, (x, y): the real image height.
         NaN if the chief ray is blocked.
@@ -92,8 +97,9 @@ class AnalysisMethods:
         """
         state = self._state()
         fast_trace = analysis.trace_fast(state)
-        f_number = analysis.compute_f_number(state)
-        first_order = fast_trace.summary
+        first_order, f_number = availability.first_order(
+            state, fast_trace.summary, compute_collimation(state)
+        )
         airy_radii_mm = [analysis.airy_radius(spot) for spot in fast_trace.spots]
 
         def plain(value) -> float | None:  # NumPy scalars print badly; None stays None
@@ -143,11 +149,13 @@ class AnalysisMethods:
         state = self._state(field_index)
         return focus_curves.compute_through_focus(state, analysis.trace_fast(state))
 
-    def mtf(self, field_index: int | None = None) -> analysis.MtfResult:
-        """MTF of one field (default: selected) at the image plane.
+    def mtf(self, field_index: int | None = None) -> MtfResult:
+        """MTF of one field (default: selected) at its own wavelength, at the image plane.
 
-        ``frequency`` (cycles/mm), ``tangential``, ``sagittal`` and ``diffraction_limit``;
-        the arrays are empty if the beam is blocked.
+        ``frequency`` (cycles/mm), ``tangential``, ``sagittal``, and the diffraction limits of
+        the light that gets through along each axis, ``limit_tangential`` and
+        ``limit_sagittal``. The arrays are empty if there is no MTF (no light gets through, the
+        output is collimated, ...), as ``unavailable_reason`` then says.
 
         Example
         -------
@@ -157,7 +165,7 @@ class AnalysisMethods:
         >>> float(mtf.tangential[0])  # 1 at zero frequency
         1.0
         """
-        return analysis.compute_mtf(self._state(field_index))
+        return compute_mtf(self._state(field_index))
 
     def ray_fan(self, field_index: int | None = None) -> analysis.RayFanResult:
         """Transverse ray aberration of one field (default: selected).
@@ -189,7 +197,9 @@ class AnalysisMethods:
         A square grid of object points (or, with beams, of field angles), its corners as far
         out as the farthest field, is compared with a scaled copy of itself on the image
         plane (see ``raycrafter.core.distortion``). The result has the ``magnification``
-        (for beams the focal length), the grid (``object_x``, ``image_x``, ``ideal_x`` and
+        (for beams the focal length; with a collimated output the angular magnification, and
+        ``output_angles`` is true because the angles of the leaving rays are compared), the
+        grid (``object_x``, ``image_x``, ``ideal_x`` and
         the same for y), ``grid_distortion_percent``, ``max_distortion_percent``, and the
         curve: ``heights`` with ``height_distortion_percent``, or for beams ``angles_deg``
         with ``f_tan_percent`` and ``f_theta_percent``. With no field off the axis the

@@ -1,4 +1,4 @@
-"""The context menu of an element (a lens or an aperture) on the side view."""
+"""The context menu of an element (a lens, an aperture or a fold mirror) on the side view."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 from PyQt6.QtWidgets import QInputDialog, QMenu
 
 from raycrafter.core.back_aperture import has_no_size
-from raycrafter.core.state import PlacedLens
+from raycrafter.core.state import PlacedLens, PlacedMirror
 from raycrafter.gui.move_to_menu import add_move_to_menu
 
 SUGGESTED_PUPIL_DIAMETER_MM = 10.0  # what "Set pupil diameter…" starts with
@@ -33,6 +33,23 @@ def ask_pupil_diameter(window: MainWindow, element_index: int) -> None:
         window.request_update()
 
 
+def ask_mirror_name(window: MainWindow, element_index: int) -> None:
+    """Ask for a fold mirror's name (blank: the default, "Fold mirror") and set it."""
+    mirror = window.model.state.elements[element_index]
+    assert isinstance(mirror, PlacedMirror)
+    name, accepted = QInputDialog.getText(window, "Name the mirror", "Name:", text=mirror.label)
+    if accepted:
+        window.model.set_mirror(element_index, label=name)
+        window.request_update()
+
+
+def holds_mirror(window: MainWindow, element_index: int) -> bool:
+    """True if the element's assembly has a fold mirror in it."""
+    elements = window.model.state.elements
+    members = window.model.assembly_indices(element_index)
+    return any(isinstance(elements[index], PlacedMirror) for index in members)
+
+
 def build_element_menu(window: MainWindow, element_index: int) -> QMenu:
     """The context menu for one element, whose entries carry out their action on ``window``.
 
@@ -44,11 +61,20 @@ def build_element_menu(window: MainWindow, element_index: int) -> QMenu:
     in_assembly = element.assembly_id is not None
     menu = QMenu(window)
 
-    flip_action = menu.addAction("Flip assembly\tF" if in_assembly else "Flip\tF")
-    flip_action.setEnabled(
-        in_assembly or (isinstance(element, PlacedLens) and not element.is_paraxial)
-    )
-    flip_action.triggered.connect(lambda: window.flip_lens(element_index))
+    if not isinstance(element, PlacedMirror):  # which cannot be turned round
+        flip_action = menu.addAction("Flip assembly\tF" if in_assembly else "Flip\tF")
+        flip_action.setEnabled(
+            in_assembly or (isinstance(element, PlacedLens) and not element.is_paraxial)
+        )
+        flip_action.triggered.connect(lambda: window.flip_lens(element_index))
+        if in_assembly and holds_mirror(window, element_index):
+            flip_action.setEnabled(False)
+            flip_action.setToolTip("An assembly that holds a fold mirror cannot be turned round")
+            menu.setToolTipsVisible(True)
+
+    if isinstance(element, PlacedMirror):
+        name_action = menu.addAction("Name\u2026")
+        name_action.triggered.connect(lambda: ask_mirror_name(window, element_index))
 
     delete_action = menu.addAction("Delete\tDel")
     delete_action.triggered.connect(lambda: window.delete_element(element_index))
@@ -59,19 +85,22 @@ def build_element_menu(window: MainWindow, element_index: int) -> QMenu:
 
     add_move_to_menu(menu, window.model.state, element_index, window.move_element_to)
 
-    menu.addSeparator()
-    stop_action = menu.addAction("Aperture stop")
-    stop_action.setCheckable(True)
-    stop_action.setChecked(element.is_stop)
-    stop_action.triggered.connect(lambda chosen: window.set_stop(element_index if chosen else None))
+    if not isinstance(element, PlacedMirror):  # which is neither the stop nor a back aperture
+        menu.addSeparator()
+        stop_action = menu.addAction("Aperture stop")
+        stop_action.setCheckable(True)
+        stop_action.setChecked(element.is_stop)
+        stop_action.triggered.connect(
+            lambda chosen: window.set_stop(element_index if chosen else None)
+        )
 
-    back_action = menu.addAction("Back aperture")
-    back_action.setCheckable(True)
-    back_action.setChecked(element.is_back_aperture)
-    back_action.setToolTip("See the beams on this element in the Back aperture tab")
-    back_action.triggered.connect(
-        lambda chosen: window.set_back_aperture(element_index if chosen else None)
-    )
+        back_action = menu.addAction("Back aperture")
+        back_action.setCheckable(True)
+        back_action.setChecked(element.is_back_aperture)
+        back_action.setToolTip("See the beams on this element in the Back aperture tab")
+        back_action.triggered.connect(
+            lambda chosen: window.set_back_aperture(element_index if chosen else None)
+        )
 
     if has_no_size(element):
         size_action = menu.addAction("Set pupil diameter…")
@@ -91,8 +120,6 @@ def build_element_menu(window: MainWindow, element_index: int) -> QMenu:
     if in_assembly:
         split_action = menu.addAction("Split assembly")
         split_action.triggered.connect(lambda: window.split_assembly(element_index))
-        save_action = menu.addAction("Save as user part…")
-        save_action.triggered.connect(lambda: window.save_as_user_part(element_index))
     elif isinstance(element, PlacedLens):
         plossl_action = menu.addAction("Make Plossl")
         reason = window.model.reason_no_plossl(element_index)
@@ -101,4 +128,7 @@ def build_element_menu(window: MainWindow, element_index: int) -> QMenu:
             menu.setToolTipsVisible(True)
             plossl_action.setToolTip(reason)
         plossl_action.triggered.connect(lambda: window.make_plossl(element_index))
+    if in_assembly or isinstance(element, PlacedLens):
+        save_action = menu.addAction("Save as user part…")
+        save_action.triggered.connect(lambda: window.save_as_user_part(element_index))
     return menu

@@ -100,3 +100,14 @@ and its ideal objective widened (stated on the page). Rob agreed.
 W: no second copy to drift: its pages showed OL's wavefront wrong off axis after RaCr had
 corrected it, and #1248 was described in both repos. Widening lenses on import stays rejected
 (files.md 261124, #20): the comparison states the one change it needs.
+
+### 261202 Upstream drafts are evaluation issues, not local files
+D: a draft upstream report or comment is an `Upstream` issue in the `evaluation` repo, with
+reproduction, versions, our patch and the proposed text; Rob posts it. Rule in CLAUDE.md.
+W: Rob's choice: the evaluation repo holds the ground truth of our patches; Desktop files
+were lost from the record.
+
+### 261202 Fixed edge cases get a bench compared with Zemax in `evaluation` (#129, #193)
+D: such a fix gets a `designs/from_raycrafter/` bench there; re-run every 2-3 releases for now,
+every release eventually; Rob starts the runs (CLAUDE.md, "Tests"). Rob asked.
+W: public, shows what works, and catches drift; our own tests only compare with ourselves.

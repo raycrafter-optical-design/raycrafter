@@ -2,31 +2,38 @@
 
 ## Scope
 `c.optic_builder` `c.ray_launch` `c.aiming` `c.scan_mirror` `c.beam_profile` `c.fields`
-`c.field_colours` `c.prescription`.
+`c.field_colours` `c.prescription` `c.materials`.
 Tests: unit `test_physics` (ACT508-200-A BFL etc.; must always pass) `test_fast_trace`
 `test_stop` `test_fields` `test_field_colours` `test_finite_object` `test_paraxial_lens`
-`test_prescription` `test_aspheres` `test_scan_mirror` `test_beam_profile`.
+`test_prescription` `test_aspheres` `test_scan_mirror` `test_beam_profile` `test_windows`
+(materials, e-line model glass).
 
 ## Map
 - `c.prescription`: `LensSurface` (sphere, conic or even asphere; sag formula in the module
-  docstring), `lens_surface_from_geometry`, `unsupported_asphere_reason`; surfaces of one
-  catalogue lens; `surface_sag`,
-  `glass_elements` (also used by the 3D scene and STEP export), `flipped_prescription`, `lens_thickness`, `prescription_from_zmx_text`,
-  `without_trailing_dummies` (a flat surface in air behind the last glass is no part of a lens;
-  also applied on loading, `c.project_file`, #147). No OL objects.
+  docstring), model glass names (`model_glass_name`, `model_glass_numbers`), `lens_surface_from_geometry`, `unsupported_asphere_reason`; surfaces of one
+  catalogue lens; `surface_sag`, `face_sag`,
+  `glass_elements` (also used by the drawings, the 3D scene and STEP export), `surfaces_in_air`, `flipped_prescription`, `lens_thickness`, `prescription_from_zmx_text`,
+  `without_trailing_dummies` (a flat surface in air behind the last glass is no part of a lens,
+  unless it has its own clear aperture; also applied on loading, `c.project_file`, #147).
+  No OL objects.
+- `c.materials`: materials offered by name (`WINDOW_MATERIALS`), the OL data set where OL's
+  pick by name is poor (`optiland_source`: diamond = Peter 1923), labels (`material_label`).
 - `c.optic_builder`: OS -> OL `Optic` (`build_optic`), rebuilt on every update; `glass` (cached,
-  shared by every build); clear apertures on every lens surface; a set iris is a flat surface,
+  shared by every build); clear apertures on every lens surface (its own, else the lens's); a set iris is a flat surface,
   an open one has none; the OL stop is the first lens surface, or the element the flds fill
   (`filled_stop`); `is_afocal` (a focal length of 1000 km or more is
   infinite, #57; use it, not `isfinite`); `build_optic_for_beam` /
-  `build_optic_for_object` (OL's own object + entrance pupil, for MTF and ZMX export,
+  `build_optic_for_object` (OL's own object + entrance pupil, for ZMX export,
   `c.zmx_export`).
 - `c.ray_launch`: each fld's rays made in numpy (`launch_beam`, `launch_from_point`,
   `pupil_points`), joined and traced in one call (`trace_rays`, via `optic.surfaces.trace`);
-  `beam_at_first_lens` carries a beam from SP to the first lens (MTF, ZMX export).
+  `beam_at_first_lens` carries a beam from SP to the first lens (ZMX export).
   `launch_fields` is the entry point: when the flds fill the stop it aims them together
   (`_Aim`; `unaimable_fields`). `AimMemory` (OM's `aim_memory`, used by `trace_fast`) starts
   each redraw from the last solution.
+  A chief-ray first guess that a surface blocks (pupil aberration of a wide-angle retrofocus lens)
+  is replaced by a scan for one that reaches the stop (`_Aim._reaching_start`); else the field was
+  "unaimable" and launched as typed, i.e. vignetted.
   `TiltedBeam` is a beam tilted in x too, made by analyses only, never put in OS.
 - `c.aiming`: `aim`, the vectorised Newton/Broyden solver for real ray aiming (no optics).
 - `c.scan_mirror`: the overfilled mirror on SP (#79): `set_scan_mirror` (rules: the scan it
@@ -36,7 +43,8 @@ Tests: unit `test_physics` (ACT508-200-A BFL etc.; must always pass) `test_fast_
   `side_outline`, `laser_coordinates` (where on the laser a ray came from). Geometry in its
   docstring. Setting: `ScanMirror` on `OS.scan_mirror`.
 - `c.beam_profile`: uniform or Gaussian beams (#133; `OS.beam_profile`): `ray_weights` (the
-  brightness of each ray, from its pupil coordinates), `weighted_mean`, `share`,
+  brightness of each ray, from its pupil coordinates), `spot_weights`/`ring_weights` (hexapolar
+  rays: times the area each stands for), `weighted_mean`, `share`,
   `mirror_power_shares`, `set_beam_profile`, `gaussian_diffraction_limit`. Definition in its
   docstring.
 - `c.fields`: the two kinds of fld (`BeamField` = object at infinity, `ObjectPoint` = finite
@@ -55,31 +63,53 @@ Tests: unit `test_physics` (ACT508-200-A BFL etc.; must always pass) `test_fast_
 - Optiland keeps a ray it failed to place on an even asphere: every `even_asphere` surface is
   given `c.optic_builder`'s checked geometry (`optiland_fix.md`). A conic without aspheric
   terms stays a standard surface (exact, faster).
+- A fold mirror is a tilted `_MirrorFace` surface in air: `aperture.r_max` may not exist, and
+  a surface's rays are not all near its vertex z. Rays that would meet its back get NaN.
+- A model glass (index and Abbe number only, at the d or e line: `MODEL nd=.. Vd=..` /
+  `MODEL ne=.. Ve=..`) is a material name; an e-line one is built as the d-line model with
+  the same e-line numbers (OL's `AbbeMaterialE` is wrong, `optiland_fix.md`); `glass` makes OL's
+  `AbbeMaterial` for it, which has none of a `Material`'s data attributes: ask `c.glass_path`.
 - Load glasses through `c.optic_builder.glass`, never `Material(name)`: by name alone Optiland
   gives SF5, SF10 and SF11 the wrong data (`optiland_fix.md`).
+- A surface may have its own clear aperture (`LensSurface.semi_aperture_mm`, #146; None for
+  catalogue singlets and doublets). `PlacedLens.semi_aperture` is then the widest, for lists and
+  labels. Where one face is meant, use `PlacedLens.surface_semi_apertures_mm` (stop and back
+  aperture: the front one; a stop: `stop.stop_surface_number`). `glass_elements` gives each element its two face sizes, `face_sag`
+  a face's shape out to the element's edge (drawing: report3d.md). Designs get it from
+  a catalogue (catalog.md), and ZMX import of lenses not in the catalogue from the file's
+  apertures (files.md, #148).
 - With the scan mirror on, the flds are its scan (every angle x every wavelength, ordered by
   angle then wavelength) and `launch_beam` takes only a fld's angle and vergence: the rays fill
   the mirror's outline. Edit flds only through `c.fields.set_field_value` and the model's
   add/remove, which keep to this. Ray paths drawn start on the face (`c.analysis`,
-  `_start_on_mirror`). Not applied to aimed flds, `beam_at_first_lens` (MTF, ZMX export) or
+  `_start_on_mirror`). Not applied to aimed flds, `beam_at_first_lens` (ZMX export) or
   image simulation (switched off).
 - The profile moves no ray and is not in the rays' intensity (OL's, which absorption changes):
   anything that averages over rays or counts a share of them must weigh them with
   `c.beam_profile.ray_weights` (spots carry `SpotResult.weight`; footprints
-  `PlaneFootprint.weight`; `PupilWave.amplitude` is its square root). OL's MTF gets the same
-  profile as an apodisation (`c.analysis._optic_for_mtf`). Never: Airy radius, object
+  `PlaneFootprint.weight`; `PupilWave.amplitude` is its square root). The MTF takes it from `PupilWave.amplitude`. Never: Airy radius, object
   points, relative illumination, image simulation.
 - A design's flds are all beams or all object points, never mixed. With object points SP is the
   object plane.
 - Each fld is traced at its own wavelength (nm in RaCr, um to OL).
+- Behind each element is its gap's medium; the object and image surfaces are in the media at
+  SP and IP (`c.optic_builder._medium_behind`). An element in front of SP gets SP's medium
+  (rays start at SP). The image surface must be in the IP medium, or slopes there are in air.
+- An object point's NA is n sin(theta) in the SP medium: `launch_from_point` uses NA/n, as
+  OL's `objectNA` does. OL's ideal lens in a medium focuses at n' f (its f is the power in
+  air), aberration free.
+- A design may carry its own stop (`LensSurface.is_own_stop`, from the file's STOP). A lens that
+  is the stop has it there (`c.stop.stop_surface_number`, `stop_z_mm`), else at its front. OL's
+  stop is there only while the flds fill it; flds launched as typed keep OL's pupil at the front
+  of the first lens, where they are centred.
 - Rim rays are aimed inside the stop by `STOP_FILL_FRACTION`; it must stay further inside
   than the coarsest aiming tolerance, or edge rays are blocked.
 - Launch several flds with one `launch_fields` call: aiming them one by one costs a set of
   traces each. Nothing should assume a ray starts where the fld describes it.
 - Blocked rays (outside a lens's clear aperture) get zero intensity; analyses drop them
   (`c.analysis.transmitted`). No light -> say so, never crash or show NaN as a number.
-- OL's object, pupil and field angles are system-wide, so RaCr launches its own rays; only MTF
-  and ZMX export use OL's object model, and so ignore fld offset (#10).
+- OL's object, pupil and field angles are system-wide, so RaCr launches its own rays; only ZMX export
+  uses OL's object model.
 - Every OL bug workaround: one marked place + `optiland_fix.md` entry (dev.md).
 
 ## Log
@@ -190,3 +220,31 @@ D: a ray OL cannot place on an even asphere is dropped (`_CheckedEvenAsphere`); 
 the aspheric coefficients itself. Rob agreed.
 W: OL 0.6.3 counts such a ray as transmitted and omits coefficients of 1e-16 or less. Its limit of
 100 iterations is kept: at 30 about 1% of real hits were lost.
+
+### 261202 A model glass is a material name holding its numbers (#177)
+D: `MODEL nd=... Vd=...`; `glass` builds OL's `AbbeMaterial` (Buchdahl). Zemax's partial
+dispersion offset is not kept (import says so). Project format 16, user part format 6. Rob agreed.
+W: every surface still names its glass, so state, files and drawings need no new field. A
+nearest catalogue glass instead would silently change the optics. Not checked against Zemax.
+
+### 261202 Custom materials: index + Abbe number at the d or e line (#184, #185)
+D: a custom material is a model glass given at the d line (glass data) or the e line (oil data
+sheets): `MODEL ne=... Ve=...`. Treated as non-absorbing. Rob's choice.
+W: oils quote n_e, V_e. OL's `AbbeMaterialE` does not keep V_e (optiland#1087, fixed, unreleased),
+so it is solved for the d-line model with the same e-line numbers. Cauchy entry rejected (rarer).
+
+### 261202 Materials named by RayCrafter take a chosen OL data set (#185)
+D: `c.materials.optiland_source` names the data set where OL's pick by name is poor: diamond =
+Peter 1923 formula (V_d 55.3). Water will be Daimon 20 C (#186).
+W: OL's defaults are tables whose dispersion is wrong (diamond V_d 65.6, water 73).
+
+### 261202 NA = n sin(theta) in a medium (#186)
+D: an object point's NA is in the medium at SP; its cone is asin(NA/n); NA >= n refused. Beam
+angles are angles in the medium. Rob's choice.
+W: objective specs quote NA so (a water-dipping objective, NA 1.0); OL's `objectNA` agrees.
+
+### 261202 An ideal lens in a medium keeps OL's meaning: f is its power in air (#186)
+D: OL's paraxial surface focuses at n' f behind it in a medium, aberration free; kept, no
+workaround. Rob agreed.
+W: matches a real lens's catalogue f. The plan's "f = focal distance" came from a wrong
+measurement (ray slopes read after the image surface, in air).

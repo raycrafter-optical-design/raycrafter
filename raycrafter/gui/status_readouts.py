@@ -5,6 +5,7 @@ from __future__ import annotations
 from PyQt6.QtWidgets import QLabel
 
 from raycrafter.core.analysis import FastTrace, airy_radius
+from raycrafter.core.beam_profile import airy_name, airy_note
 from raycrafter.core.collimation import CollimationResult
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.plot_geometry import (
@@ -29,8 +30,10 @@ class StatusReadouts(QLabel):
     """One line of readouts: the image plane, then those of the image there or, while the
     output is collimated and they mean little, of the output; then any stop warnings.
 
-    Some readouts take extra traces (the f-number, the output, what clips before the stop):
-    during a drag their last values stay on show.
+    Some readouts take extra traces. During a drag their last values stay on show. The
+    f-number and the output also keep them until changes settle (``show_settled``), so that
+    holding a spin box's arrow does not recompute them at each step (#13). What clips before
+    the stop does not: it names an element, which the change may have removed.
     """
 
     def __init__(self) -> None:
@@ -45,6 +48,8 @@ class StatusReadouts(QLabel):
         self._f_number: str | None = None
         self._output: CollimationResult | None = None
         self._stop_clipped_by: int | None = None
+        self._measured = False  # whether the f-number and output have been computed
+        self._fast_trace: FastTrace | None = None  # as last shown
 
     @property
     def output_is_collimated(self) -> bool:
@@ -53,12 +58,34 @@ class StatusReadouts(QLabel):
 
     def show_trace(self, model: OpticalModel, fast_trace: FastTrace, dragging: bool) -> None:
         """Show the readouts of the design as just traced."""
-        state = model.state
         if not dragging:
-            self._output = model.compute_collimation()
+            if not self._measured:  # a new design: there is nothing earlier to keep showing
+                self._measure(model)
             self._stop_clipped_by = model.stop_clipped_by()
         elif not fast_trace.stop_values:
             self._stop_clipped_by = None
+        self._fast_trace = fast_trace
+        self._show(model, fast_trace)
+
+    def show_settled(self, model: OpticalModel) -> None:
+        """Bring the f-number and the output up to date, for the design last shown."""
+        if self._fast_trace is None:
+            return
+        self._measure(model)
+        self._show(model, self._fast_trace)
+
+    def _measure(self, model: OpticalModel) -> None:
+        """Compute the output and, where it has an image to show one for, the f-number."""
+        self._output = model.compute_collimation()
+        self._f_number = None
+        if not self._output.is_collimated:
+            f_number = model.compute_f_number()
+            self._f_number = None if f_number is None else f_number_text(f_number)
+        self._measured = True
+
+    def _show(self, model: OpticalModel, fast_trace: FastTrace) -> None:
+        """Write the line of readouts."""
+        state = model.state
         output = self._output
         collimated = output is not None and output.is_collimated
 
@@ -66,14 +93,12 @@ class StatusReadouts(QLabel):
         if output is not None and output.is_collimated:
             readouts += collimation_status_texts(output)
         else:
-            readouts += self._image_readouts(model, fast_trace, dragging)
+            readouts += self._image_readouts(model, fast_trace)
         readouts += stop_warnings(state, fast_trace.stop_values, self._stop_clipped_by)
         self.setText("   ".join(readouts))
         self.setToolTip(COLLIMATED_TOOLTIP if collimated else "")
 
-    def _image_readouts(
-        self, model: OpticalModel, fast_trace: FastTrace, dragging: bool
-    ) -> list[str]:
+    def _image_readouts(self, model: OpticalModel, fast_trace: FastTrace) -> list[str]:
         """The readouts of the image: RMS spot radius, first-order properties, Airy radius."""
         state = model.state
         readouts = [f"RMS={rms_radius_text(fast_trace.spot)}"]
@@ -90,12 +115,9 @@ class StatusReadouts(QLabel):
             # The real image height: where the selected field's chief ray lands.
             image_x, image_y = fast_trace.chief_ray_image_points[state.selected_field_index]
             readouts.append(image_point_text(image_x, image_y))
-        if not dragging:
-            f_number = model.compute_f_number()
-            self._f_number = None if f_number is None else f_number_text(f_number)
         if self._f_number is not None:
             readouts.append(self._f_number)
         airy = airy_radius(fast_trace.spot)
         if airy is not None:
-            readouts.append(f"Airy radius={airy * 1000:.1f} um")
+            readouts.append(f"{airy_name(airy_note(state))}={airy * 1000:.1f} um")
         return readouts

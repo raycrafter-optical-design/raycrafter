@@ -32,17 +32,24 @@ from raycrafter.core.analysis import (
     SPOT_RINGS,
     SpotResult,
     airy_radius,
+    refit_sparse_spots,
     spot_from_rays,
     transmitted,
 )
 from raycrafter.core.back_aperture import back_aperture_index, clear_radius_mm
 from raycrafter.core.beam_profile import (
+    airy_note,
     mirror_power_shares,
     ray_weights,
     share,
+    spot_weights,
     weighted_mean,
 )
 from raycrafter.core.fields import chief_ray_angle_deg, source_to_lens_mm, swung_to_angle
+from raycrafter.core.image_surface import (
+    image_shape,
+)
+from raycrafter.core.media import image_index
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.ray_launch import (
     TiltedBeam,
@@ -51,7 +58,7 @@ from raycrafter.core.ray_launch import (
     pupil_points,
     trace_rays,
 )
-from raycrafter.core.state import AnyField, BeamField, OpticalState
+from raycrafter.core.state import AnyField, BeamField, OpticalState, PlacedMirror
 
 # The largest angle swept when none is asked for and every field is on the axis (degrees).
 DEFAULT_MAX_ANGLE_DEG = 10.0
@@ -149,6 +156,7 @@ class RmsVsFieldResult:
     airy_radius: np.ndarray
     unaimable_angles_deg: list[float] = field(default_factory=list)  # as in FootprintResult
     unavailable_reason: str = ""
+    airy_note: str = ""  # see ``beam_profile.airy_note``
 
 
 @dataclass
@@ -312,11 +320,21 @@ def _trace_spots(
     for number, light in enumerate(lights):
         chief = number * pupil_x.size
         spot_rays = slice(chief + 1, chief + pupil_x.size)
-        weights = ray_weights(state, light, spot_x, spot_y)
-        spots.append(spot_from_rays(rays, light.wavelength_um, spot_rays, brightness=weights))
+        weights = spot_weights(state, light, spot_x, spot_y)
+        index = image_index(state, light.wavelength_nm)
+        spots.append(
+            spot_from_rays(
+                rays,
+                light.wavelength_um,
+                spot_rays,
+                brightness=weights,
+                image_index=index,
+                image_shape=image_shape(state),
+            )
+        )
         if getting_through[chief]:
             chief_points[number] = float(rays.x[chief]), float(rays.y[chief])
-    return spots, chief_points, unaimable
+    return refit_sparse_spots(state, optic, lights, spots), chief_points, unaimable
 
 
 # ---------------------------------------------------------------------------- analyses
@@ -421,6 +439,7 @@ def compute_rms_vs_field(
         vignetted=np.zeros(shape, dtype=bool),
         airy_radius=np.full(len(wavelengths), np.nan),
         unavailable_reason=reason,
+        airy_note=airy_note(state),
     )
     if reason:
         return result
@@ -433,7 +452,9 @@ def compute_rms_vs_field(
     spots, _chief_points, unaimable = _trace_spots(state, build_optic(state), swept)
     ray_count = pupil_points("hexapolar", SPOT_RINGS)[0].size
     result.rms_radius[:] = np.reshape([spot.rms_radius for spot in spots], shape)
-    result.vignetted[:] = np.reshape([spot.position_x.size < ray_count for spot in spots], shape)
+    result.vignetted[:] = np.reshape(
+        [spot.pattern_rays_through < ray_count for spot in spots], shape
+    )
     for row in range(len(wavelengths)):
         airy = airy_radius(spots[row * angles.size])  # on the axis; None with no light
         if airy is not None:
@@ -446,7 +467,9 @@ def _trace_to_element(
     state: OpticalState, element_index: int, lights: list[AnyField]
 ) -> tuple[list[PlaneFootprint], list[int]]:
     """Every light's footprint on one element, from a single trace, and the numbers of the
-    lights that could not fill the stop."""
+    lights that could not fill the stop. Not for a fold mirror, whose face is tilted."""
+    if isinstance(state.elements[element_index], PlacedMirror):
+        raise ValueError("A fold mirror cannot be the back aperture")
     optic = build_optic(state)
     # Half the points and their reflections through the centre, so that an even beam's
     # centroid is exactly its centre.

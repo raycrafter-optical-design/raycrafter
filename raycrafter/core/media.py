@@ -1,0 +1,138 @@
+"""Immersion media: water, oil or another medium filling a gap instead of air (#186).
+
+Any gap may be filled: between two elements, from the source plane to the first element (an
+object in a medium, as under a dipping objective), and from the last element to the image
+plane (an image in a medium, as in a light-sheet sample chamber). Nothing is traced beyond
+those planes, so a medium that "goes through" one needs nothing more.
+
+Where a medium is kept
+----------------------
+Each gap's medium is ``medium_after`` of the element in front of it, as its lock is; the gap
+from the source plane has ``OpticalState.source_medium``. So the medium of a gap stays with
+the element in front of it as elements move. The edits that change the order keep the rule
+that a medium belongs to the gap:
+
+- an element put into a gap fills it on both sides: it takes the gap's medium behind it
+  (``placement.insert_elements``; a run of elements, such as a user part, keeps its own
+  inner gaps);
+- deleting an element keeps the medium of the gap in front of it;
+- swapping two blocks, or turning an assembly round, takes each gap's medium with it
+  (``moving``'s swaps, ``assemblies``);
+- a replaced lens hands on the medium behind it (``replacement``).
+
+A medium changes only at a surface. An open aperture has none, so the gaps either side of it
+always hold the same medium: filling one fills the other (``set_gap_medium``), and an aperture
+between two different media cannot be opened (``open_aperture_problem``).
+
+The numerical aperture of an object point is n sin(theta) in the medium it is in, so it must
+be less than that medium's index (``check_numerical_apertures``). Beam angles are angles in
+the medium. An ideal (paraxial) lens keeps Optiland's meaning: its focal length is its power
+in air, so in a medium of index n it focuses n f behind it. It has no Qt code.
+"""
+
+from __future__ import annotations
+
+import copy
+
+import numpy as np
+
+from raycrafter.core.gaps import SOURCE_GAP_INDEX
+from raycrafter.core.materials import AIR, check_medium, material_label
+from raycrafter.core.optic_builder import glass
+from raycrafter.core.state import ObjectPoint, OpticalState, PlacedAperture
+
+
+def medium_index(medium: str, wavelength_nm: float) -> float:
+    """The refractive index of a medium at a wavelength (nm); 1 for air."""
+    if medium == AIR:
+        return 1.0
+    return float(np.ravel(glass(medium).n(wavelength_nm / 1000.0))[0])
+
+
+def image_index(state: OpticalState, wavelength_nm: float) -> float:
+    """The refractive index of the medium the image is in (1 in air), at a wavelength (nm)."""
+    return medium_index(state.image_medium(), wavelength_nm)
+
+
+def _is_open_aperture(state: OpticalState, element_index: int) -> bool:
+    element = state.elements[element_index]
+    return isinstance(element, PlacedAperture) and element.diameter_mm is None
+
+
+def joined_gaps(state: OpticalState, gap_index: int) -> list[int]:
+    """The gaps that hold one medium with this one: it, and those beside it across open
+    apertures (``SOURCE_GAP_INDEX`` for the gap from the source plane)."""
+    first = last = gap_index
+    while first >= 0 and _is_open_aperture(state, first):
+        first -= 1
+    while last + 1 < len(state.elements) and _is_open_aperture(state, last + 1):
+        last += 1
+    return list(range(first, last + 1))
+
+
+def set_gap_medium(state: OpticalState, gap_index: int, medium: str) -> None:
+    """Fill a gap with a medium ("air" to empty it), with the gaps joined to it across open
+    apertures (``joined_gaps``).
+
+    Parameters
+    ----------
+    gap_index : int
+        The element in front of the gap, or ``SOURCE_GAP_INDEX`` for the gap from the source
+        plane.
+
+    Raises
+    ------
+    ValueError
+        If there is no such gap, the medium is not offered, or an object point's NA would no
+        longer be less than the index of the medium it is in. Nothing is changed then.
+    """
+    if not SOURCE_GAP_INDEX <= gap_index < len(state.elements):
+        raise ValueError(f"There is no gap {gap_index}")
+    check_medium(medium)
+    trial = copy.copy(state)
+    trial.elements = [copy.copy(element) for element in state.elements]
+    for index in joined_gaps(state, gap_index):
+        _set_medium_behind(trial, index, medium)
+    check_numerical_apertures(trial)
+    for index in joined_gaps(state, gap_index):
+        _set_medium_behind(state, index, medium)
+
+
+def _set_medium_behind(state: OpticalState, gap_index: int, medium: str) -> None:
+    if gap_index == SOURCE_GAP_INDEX:
+        state.source_medium = medium
+    else:
+        state.elements[gap_index].medium_after = medium
+
+
+def open_aperture_problem(state: OpticalState, element_index: int) -> str | None:
+    """Why this aperture cannot be opened, as it holds two media apart; None if it can."""
+    in_front = state.medium_behind(element_index - 1)
+    behind = state.medium_behind(element_index)
+    if in_front == behind:
+        return None
+    return (
+        f"It holds {material_label(in_front)} and {material_label(behind)} apart, and an open "
+        "aperture has no surface: give both gaps the same medium first"
+    )
+
+
+def check_numerical_apertures(state: OpticalState) -> None:
+    """Refuse a design in which an object point's NA is not less than the index of the
+    medium it is in (at the point's wavelength).
+
+    Raises
+    ------
+    ValueError
+        Naming the first such point.
+    """
+    medium = state.medium_at_source()
+    for number, light in enumerate(state.fields):
+        if not isinstance(light, ObjectPoint):
+            continue
+        index = medium_index(medium, light.wavelength_nm)
+        if not light.numerical_aperture < index:
+            raise ValueError(
+                f"Object point {number} has NA {light.numerical_aperture:g}, which must be less "
+                f"than the index of the {material_label(medium).lower()} it is in ({index:.4f})"
+            )

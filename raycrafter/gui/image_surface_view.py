@@ -1,0 +1,280 @@
+"""A curved image surface in the window: its curve on the side view and its radius box.
+
+With the Move tool a click on the image plane selects it, and the context bar then holds the
+boxes for its tangential and sagittal radii, and "Bowl", which keeps the two equal. The side
+view's straight image line stays as the thing that is dragged, at the vertex of the
+surface; for a curved image it is drawn thin and the surface itself solid. It is kept apart
+from ``raycrafter.gui.side_view`` and ``raycrafter.gui.context_bar`` to keep those files a
+manageable size.
+"""
+
+from __future__ import annotations
+
+import math
+from typing import TYPE_CHECKING
+
+import pyqtgraph as pg
+from PyQt6.QtCore import QPointF, Qt, pyqtSignal
+from PyQt6.QtGui import QValidator
+from PyQt6.QtWidgets import (
+    QAbstractSpinBox,
+    QCheckBox,
+    QDoubleSpinBox,
+    QHBoxLayout,
+    QLabel,
+    QWidget,
+)
+
+from raycrafter import palette
+from raycrafter.core.image_surface import (
+    SMALLEST_IMAGE_RADIUS_MM,
+    ImageShape,
+    image_half_height_mm,
+    image_profile,
+    image_sag_mm,
+    image_shape,
+)
+from raycrafter.gui.style import CONTEXT_BAR_BOX_HEIGHT_PX
+
+if TYPE_CHECKING:
+    from raycrafter.gui.main_window import MainWindow
+    from raycrafter.gui.side_view import SideView
+
+GRAB_HALF_WIDTH_PX = 6  # a click this near the image line or its curve is on it
+CURVE_Z_VALUE = 15  # above the rays, below the detector
+CURVE_WIDTH_PX = 3
+STATUS_MESSAGE_MS = 8000
+LARGEST_RADIUS_MM = 1e7  # of the box
+BOX_WIDTH_PX = 106
+# One press of an arrow changes the curvature (1 / radius) by this much, so that the steps
+# are even in the shape of the surface: from flat the radius goes 2000, 1000, 667, 500 mm.
+CURVATURE_STEP_PER_MM = 0.0005
+FLAT_TEXT = "flat"
+RADIUS_TIP = (
+    "Positive: the centre of curvature is beyond the image; negative: towards the lenses. "
+    "The arrows bend the surface a step at a time. Type a radius in mm, or 0 for flat."
+)
+TANGENTIAL_TIP = (
+    "Tangential radius of the image surface: in the y-z plane, which the side view shows. "
+    + RADIUS_TIP
+)
+SAGITTAL_TIP = "Sagittal radius of the image surface: in the x-z plane. " + RADIUS_TIP
+BOWL_TIP = (
+    "Keep the two radii equal, so that the image is a bowl (part of a sphere). Untick to "
+    "set them apart (a toroid, or a cylinder with one flat). Ticking gives the sagittal "
+    "radius the tangential one."
+)
+
+
+class ImageRadiusSpinBox(QDoubleSpinBox):
+    """A radius in mm, with 0 standing for a flat surface and shown as "flat"."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.setDecimals(3)
+        self.setRange(-LARGEST_RADIUS_MM, LARGEST_RADIUS_MM)
+        self.setKeyboardTracking(False)  # a radius being typed is applied once complete
+        self.setAlignment(Qt.AlignmentFlag.AlignRight)  # as the context bar's other boxes
+        self.setFixedSize(BOX_WIDTH_PX, CONTEXT_BAR_BOX_HEIGHT_PX)
+
+    def textFromValue(self, value: float) -> str:
+        """The radius with its unit, or "flat"."""
+        if value == 0.0:
+            return FLAT_TEXT
+        return f"{value:.3f}".rstrip("0").rstrip(".") + " mm"
+
+    @staticmethod
+    def _number_text(text: str) -> str:
+        return text.strip().lower().removesuffix("mm").strip().replace(",", ".")
+
+    def valueFromText(self, text: str) -> float:
+        """The radius typed; 0 for "flat" or nothing."""
+        try:
+            return float(self._number_text(text))
+        except ValueError:
+            return 0.0
+
+    def validate(self, text: str, position: int) -> tuple[QValidator.State, str, int]:
+        """Allow numbers, with or without the unit, and the word "flat"."""
+        number = self._number_text(text)
+        state = QValidator.State.Invalid
+        if number == FLAT_TEXT:
+            state = QValidator.State.Acceptable
+        elif number in ("", "-", "+", ".", "-.") or FLAT_TEXT.startswith(number):
+            state = QValidator.State.Intermediate
+        else:
+            try:
+                if abs(float(number)) <= LARGEST_RADIUS_MM:
+                    state = QValidator.State.Acceptable
+            except ValueError:
+                pass
+        return state, text, position
+
+    def stepBy(self, steps: int) -> None:
+        """Bend the surface ``steps`` steps of curvature, stopping at flat on the way
+        from one side to the other."""
+        self.interpretText()
+        before = 0.0 if self.value() == 0.0 else 1.0 / self.value()
+        after = before + steps * CURVATURE_STEP_PER_MM
+        if abs(after) < 1e-9 or before * after < 0.0:
+            self.setValue(0.0)
+            return
+        limit = 1.0 / SMALLEST_IMAGE_RADIUS_MM
+        self.setValue(1.0 / min(max(after, -limit), limit))
+
+    def stepEnabled(self) -> QAbstractSpinBox.StepEnabledFlag:
+        """Both arrows always work: they bend the surface one way or the other."""
+        flags = QAbstractSpinBox.StepEnabledFlag
+        return flags.StepUpEnabled | flags.StepDownEnabled
+
+
+class ImageRadiusControl(QWidget):
+    """The context bar's boxes for the two radii of the image surface, and "Bowl".
+
+    ``radii_chosen`` gives the tangential and sagittal radius (mm, 0: flat) whenever the user
+    changes the shape.
+    """
+
+    radii_chosen = pyqtSignal(float, float)
+
+    def __init__(self) -> None:
+        super().__init__()
+        layout = QHBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(4)
+        self.tangential_box = self._add_box(layout, "Tangential R", TANGENTIAL_TIP)
+        layout.addSpacing(6)
+        self.sagittal_box = self._add_box(layout, "Sagittal R", SAGITTAL_TIP)
+        layout.addSpacing(6)
+        self.bowl = QCheckBox("Bowl")
+        self.bowl.setToolTip(BOWL_TIP)
+        self.bowl.setChecked(True)
+        layout.addWidget(self.bowl)
+
+        self.tangential_box.valueChanged.connect(lambda _value: self._chosen(self.tangential_box))
+        self.sagittal_box.valueChanged.connect(lambda _value: self._chosen(self.sagittal_box))
+        self.bowl.toggled.connect(self._on_bowl_toggled)
+
+    def _add_box(self, layout: QHBoxLayout, text: str, tip: str) -> ImageRadiusSpinBox:
+        label = QLabel(text)
+        label.setToolTip(tip)
+        layout.addWidget(label)
+        box = ImageRadiusSpinBox()
+        box.setToolTip(tip)
+        layout.addWidget(box)
+        return box
+
+    def _chosen(self, changed: ImageRadiusSpinBox) -> None:
+        """Report the radii after the user changed one box; with "Bowl", both take its value."""
+        if self.bowl.isChecked():
+            for box in (self.tangential_box, self.sagittal_box):
+                _show(box, changed.value())
+        self.radii_chosen.emit(self.tangential_box.value(), self.sagittal_box.value())
+
+    def _on_bowl_toggled(self, checked: bool) -> None:
+        if checked and self.sagittal_box.value() != self.tangential_box.value():
+            self._chosen(self.tangential_box)
+
+    def select(self, shape: ImageShape) -> None:
+        """Show the shape of an image just selected, ticking "Bowl" if its radii are equal."""
+        self._set_bowl(shape.is_spherical)
+        self.show_shape(shape)
+
+    def show_shape(self, shape: ImageShape) -> None:
+        """Show the design's radii without reporting them as a change. Unequal radii untick
+        "Bowl"; equal ones leave it as the user has it."""
+        if not shape.is_spherical:
+            self._set_bowl(False)
+        for box, radius_mm in zip((self.tangential_box, self.sagittal_box), shape):
+            _show(box, 0.0 if math.isinf(radius_mm) else radius_mm)
+
+    def _set_bowl(self, checked: bool) -> None:
+        self.bowl.blockSignals(True)
+        self.bowl.setChecked(checked)
+        self.bowl.blockSignals(False)
+
+
+def _show(box: ImageRadiusSpinBox, value: float) -> None:
+    """Put ``value`` in the box without reporting it, unless the box shows it already."""
+    if round(value, 3) == round(box.value(), 3):
+        return
+    box.blockSignals(True)
+    box.setValue(value)
+    box.blockSignals(False)
+
+
+def set_radius(window: MainWindow, tangential_mm: float, sagittal_mm: float) -> None:
+    """Curve the image to the radii chosen (0: flat), or say why that cannot be."""
+    try:
+        window.model.set_image_radius(tangential_mm, sagittal_mm)
+    except ValueError as error:
+        window.statusBar().showMessage(str(error), STATUS_MESSAGE_MS)
+        window.context_bar.image_radius.show_shape(image_shape(window.model.state))
+        return
+    window.request_update(undo_merge_key="image radius")  # a run of steps undoes at once
+
+
+class SideImageSurface:
+    """The image surface on the side view: the curve of a curved one, and its selection.
+
+    Parameters
+    ----------
+    view : SideView
+        The side view: its model and plot are used, and its ``image_selected`` signal
+        emitted.
+
+    Attributes
+    ----------
+    selected : bool
+        Whether the image plane is selected, which shows its radii in the context bar.
+    """
+
+    def __init__(self, view: SideView) -> None:
+        self.view = view
+        self.selected = False
+        self.curve = pg.PlotCurveItem(pen=self._curve_pen())
+        self.curve.setZValue(CURVE_Z_VALUE)
+        view.getPlotItem().addItem(self.curve, ignoreBounds=True)
+
+    def _curve_pen(self):
+        colour = palette.ACCENT if self.selected else palette.IMAGE
+        return pg.mkPen(colour, width=CURVE_WIDTH_PX, style=Qt.PenStyle.SolidLine)
+
+    def update(self, image_z_mm: float) -> None:
+        """Draw the surface with its vertex at ``image_z_mm``, or nothing for a flat image."""
+        state = self.view.model.state
+        if math.isinf(state.image_tangential_radius_mm):
+            self.curve.setVisible(False)
+            return
+        z, y = image_profile(state, image_half_height_mm(state))
+        self.curve.setData(z + (image_z_mm - state.image_z), y)
+        self.curve.setVisible(True)
+
+    def is_at(self, scene_position: QPointF) -> bool:
+        """True if the pointer is on the image: its caption, its line, or its curve."""
+        if self.view.image_label.sceneBoundingRect().contains(scene_position):
+            return True
+        view_box = self.view.getPlotItem().vb
+        if not view_box.sceneBoundingRect().contains(scene_position):
+            return False
+        state = self.view.model.state
+        height_mm = view_box.mapSceneToView(scene_position).y()
+        surface_z = [state.image_z]
+        curved = math.isfinite(state.image_tangential_radius_mm)
+        if curved and abs(height_mm) <= image_half_height_mm(state):
+            sag_mm = float(image_sag_mm(image_shape(state), 0.0, height_mm))
+            surface_z.append(state.image_z + sag_mm)
+        return any(
+            abs(scene_position.x() - view_box.mapViewToScene(QPointF(z, height_mm)).x())
+            <= GRAB_HALF_WIDTH_PX
+            for z in surface_z
+        )
+
+    def set_selected(self, selected: bool) -> None:
+        """Select the image plane, or deselect it, and emit ``image_selected``."""
+        if selected == self.selected:
+            return
+        self.selected = selected
+        self.curve.setPen(self._curve_pen())
+        self.view.restyle_image_line()
+        self.view.image_selected.emit(selected)

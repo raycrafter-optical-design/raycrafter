@@ -41,6 +41,8 @@ from raycrafter.core.stop import (
     STOP_FILL_FRACTION,
     stop_index,
     stop_radius_mm,
+    stop_surface_number,
+    stop_z_mm,
     with_stop_filled,
 )
 
@@ -144,7 +146,8 @@ def compute_annotations(state: OpticalState) -> Annotations:
     stopped = with_stop_filled(state)
     result.stop_chosen = stop_index(state) is not None
     if not result.stop_chosen:
-        result.notes.append("No stop chosen: the front of the first lens stands in for it")
+        where = "front" if stop_surface_number(state.lenses[0]) == 0 else "own stop"
+        result.notes.append(f"No stop chosen: the {where} of the first lens stands in for it")
     _add_stop_rays_and_pupils(stopped, result)
     _add_cardinal_points(state, result)
     return result
@@ -199,9 +202,12 @@ def _add_stop_rays_and_pupils(state: OpticalState, result: Annotations) -> None:
     assert index is not None  # set by with_stop_filled
     stop_element = state.elements[index]
     stop_radius = stop_radius_mm(stop_element)
-    result.planes.append(OverlayPlane("stop", "stop", stop_element.z, stop_radius, False, PUPILS))
-    first_z = state.first_surface_z()
-    last_z = state.last_back_z()
+    stop_z = stop_z_mm(stop_element)
+    result.planes.append(OverlayPlane("stop", "stop", stop_z, stop_radius, False, PUPILS))
+    # Pupils are real or virtual as seen from the first and last lens or aperture: a fold
+    # mirror in front or behind bends nothing and changes none of them.
+    first_z = state.first_surface_z_ignoring_mirrors()
+    last_z = state.last_back_z_ignoring_mirrors()
     for side, label, kind in (
         ("front", "entrance pupil", "entrance_pupil"),
         ("back", "exit pupil", "exit_pupil"),
@@ -261,7 +267,10 @@ def _axis_crossing_z(line) -> float | None:
 def _add_cardinal_points(state: OpticalState, result: Annotations) -> None:
     """The cardinal points of the lenses taken together, and the lengths between them."""
     lenses = state.lenses
-    alone = lenses_alone(lenses, state.selected_field.wavelength_nm)
+    first_index = next(i for i, element in enumerate(state.elements) if element is lenses[0])
+    alone = lenses_alone(
+        lenses, state.selected_field.wavelength_nm, state.medium_behind(first_index - 1)
+    )
     with np.errstate(divide="ignore", invalid="ignore"):
         paraxial = build_optic(alone).paraxial
         focal_length = float(paraxial.f2())
@@ -292,7 +301,7 @@ def _add_cardinal_points(state: OpticalState, result: Annotations) -> None:
         OverlayLength("ffd", f"FFD {first_z - front['F1']:.1f} mm", front["F1"], first_z),
         OverlayLength("bfl", f"BFL {rear['F2'] - last_z:.1f} mm", last_z, rear["F2"]),
     ]
-    last_element_z = state.last_back_z()
+    last_element_z = state.last_back_z_ignoring_mirrors()  # along the path: a fold adds nothing
     working = state.image_z - last_element_z
     result.lengths.append(
         OverlayLength("working_distance", f"WD {working:.1f} mm", last_element_z, state.image_z)

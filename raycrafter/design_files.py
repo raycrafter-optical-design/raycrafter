@@ -20,10 +20,12 @@ They are kept apart from ``raycrafter.api`` because they concern files rather th
 
 from __future__ import annotations
 
+import warnings
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 from raycrafter.core.step_export import StepExport
+from raycrafter.core.zmx_left_out import left_out_message
 
 
 class DesignFileMethods:
@@ -136,25 +138,61 @@ class DesignFileMethods:
         )
         return result["notes"]
 
+    def reimport_original_zmx(self, discard_changes: bool = False) -> list[str]:
+        """Rebuild the design from the Zemax file it was imported from, with today's importer.
+
+        Only the bench is replaced: the project file and named designs stay, and undo brings
+        the old bench back.
+
+        Returns
+        -------
+        list of str
+            Notes on anything RayCrafter simplified or could not represent.
+
+        Raises
+        ------
+        ValueError
+            If the design was not imported from a Zemax file, the importer now rejects it, or
+            the design has been changed since the import and ``discard_changes`` is False.
+
+        Example
+        -------
+        >>> notes = bench.reimport_original_zmx(discard_changes=True)  # doctest: +SKIP
+        """
+        result = self._call("reimport_original_zmx", discard_changes=discard_changes)
+        return result["notes"]
+
     def save_zmx(self, file_path: str | Path) -> Path:
         """Export the design as a Zemax .zmx file and return where it went.
 
-        This does not count as saving the design, as a ZMX file keeps only the selected
-        field and no assemblies; use ``save_project`` for that.
+        This does not count as saving the design. A ZMX file cannot hold all of a design
+        (other fields' widths, assemblies, the detector, ...): a ``UserWarning`` lists what
+        this one lacks, which is lost on loading it again. Use ``save_project`` to keep
+        everything.
+
+        Raises
+        ------
+        ValueError
+            If the file cannot be written, or the design cannot be held in a ZMX file (the
+            message says why).
 
         Example
         -------
         >>> Bench().save_zmx("my_design.zmx")  # doctest: +SKIP
         """
         absolute_path = _absolute(file_path)
-        self._call("save_zmx", file_path=absolute_path)
+        left_out = self._call("save_zmx", file_path=absolute_path)["left_out"]
+        if left_out:
+            warnings.warn(left_out_message(left_out), UserWarning, stacklevel=2)
         return Path(absolute_path)
 
     def save_step(self, file_path: str | Path, ray_rings: int = 0) -> StepExport:
-        """Export the lenses, and if asked the rays, as a STEP file for CAD tools.
+        """Export the lenses, fold mirrors and if asked the rays, as a STEP file for CAD tools.
 
-        Each glass element becomes an exact solid, in mm, with z along the optical axis;
-        ``.step`` is added to a name with no extension. Edge flats and chamfers are not
+        Each glass element becomes an exact solid, in mm; ``.step`` is added to a name with no
+        extension. With no fold mirrors z is along the optical axis. With them the file is in
+        space: each lens and mirror stands where the folded path puts it (see
+        ``position_in_space``), and each mirror is a thin plate behind its face. Edge flats and chamfers are not
         modelled. Needs the optional CAD library: ``pip install "raycrafter[cad]"``.
 
         With ``ray_rings`` from 1 to 6, each field's rays are added in its colour as thin
@@ -164,9 +202,9 @@ class DesignFileMethods:
         Returns
         -------
         StepExport
-            ``file_path`` (the file written), ``solid_count``, ``ray_count``, and
-            ``left_out``: a sentence for each kind of thing on the bench that the file does
-            not hold.
+            ``file_path`` (the file written), ``solid_count`` (glass solids), ``mirror_count``
+            (mirror plates), ``ray_count``, and ``left_out``: a sentence for each kind of thing on
+            the bench that the file does not hold.
 
         Raises
         ------
@@ -184,6 +222,7 @@ class DesignFileMethods:
             result["solid_count"],
             result["left_out"],
             result["ray_count"],
+            result["mirror_count"],
         )
 
 

@@ -82,8 +82,10 @@ exclude = ["tests*"]
 "raycrafter.lenscatalog" = ["data/*.json.gz"]
 # The HTML report's style sheet and scripts, and the copy of three.js its 3D view uses.
 "raycrafter.report" = ["assets/*.css", "assets/*.js", "assets/three/*"]
-# The lessons' text (their steps are Python modules).
-"raycrafter.lessons" = ["*/lesson.md", "assets/*.js", "assets/*.css"]
+# Dispersion data of immersion oils that Optiland does not have (#186).
+"raycrafter.core" = ["material_data/*.yml"]
+# The lessons' text (their steps are Python modules) and their RayMan scenes and pictures.
+"raycrafter.lessons" = ["*/lesson.md", "*/*.json", "*/*.png", "assets/*.js", "assets/*.css"]
 
 [tool.pytest.ini_options]
 addopts = "--cov=raycrafter"
@@ -153,5 +155,6 @@ commands =
 skip = '.git,*.json,./raycrafter/report/assets/three'
 check-hidden = true
 # Not typos: ACN is a Thorlabs part-number prefix (negative achromats); PARM is a Zemax keyword;
-# "vertexes" is the name of a pyqtgraph argument.
-ignore-words-list = 'acn,parm,vertexes'
+# "vertexes" is the name of a pyqtgraph argument; nd is a glass's index at the d line; Querry
+# is of Hale and Querry (1973), whose water absorption data RayCrafter uses.
+ignore-words-list = 'acn,nd,parm,querry,vertexes'

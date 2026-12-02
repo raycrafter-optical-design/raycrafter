@@ -104,10 +104,10 @@ The objective is now a biconvex lens of 300 mm (LB1917, 2 inches across) and the
 biconvex lens of about 30 mm (LB1757, 1 inch). The gap between them is set so that the red beam
 leaves parallel, and the eye sits at the new exit pupil, **30.2 mm** behind the eyepiece.
 
-On the axis the spot on the retina has an **RMS radius** of **7.5 µm**, larger than the Airy
-disk, and the light leaves the eyepiece with a spread of **444 µrad**. The tilted beam is much
-worse: its spot is **213 µm**, about fifty times the radius of the Airy disk, and its centre
-lands **5.54 mm** out, well beyond the ideal 4.75 mm (**distortion**).
+On the axis the spot on the retina has an **RMS radius** of **6.3 µm**, larger than the Airy
+disk, and the light leaves the eyepiece with a spread of **371 µrad**. The tilted beam is much
+worse: its spot is **197 µm**, about fifty times the radius of the Airy disk, and its centre
+lands **5.55 mm** out, well beyond the ideal 4.75 mm (**distortion**).
 
 ![The spots on the retina: ideal lenses, then single lenses](step:4,5/spots)
 
@@ -123,8 +123,8 @@ The objective is now an achromat of 300 mm (ACT508-300-A) and the eyepiece a **P
 two achromats of 60 mm (AC254-060-A) facing each other, which share the bending between more
 surfaces.
 
-On the axis the spot shrinks to **0.5 µm** and the spread of the light leaving to
-**28 µrad**. The tilted beam's spot is **15 µm**, fourteen times smaller than with single
+On the axis the spot shrinks to **0.4 µm** and the spread of the light leaving to
+**24 µrad**. The tilted beam's spot is **14 µm**, fourteen times smaller than with single
 lenses, and it lands **4.80 mm** out, close to ideal. The telescope now magnifies
 **9.8 times**, and the eye relief is **26.8 mm**.
 
@@ -134,9 +134,9 @@ lenses, and it lands **4.80 mm** out, close to ideal. The telescope now magnifie
 
 | Telescope | Ideal | Single lenses | Achromat and Plössl |
 |---|---|---|---|
-| Spot on the axis (RMS radius) | 0.0 µm | 7.5 µm | 0.5 µm |
-| Spot at 1.6° | 0.0 µm | 213 µm | 15 µm |
-| 1.6° beam lands at | 4.75 mm | 5.54 mm | 4.80 mm |
+| Spot on the axis (RMS radius) | 0.0 µm | 6.3 µm | 0.4 µm |
+| Spot at 1.6° | 0.0 µm | 197 µm | 14 µm |
+| 1.6° beam lands at | 4.75 mm | 5.55 mm | 4.80 mm |
 
 **In RayCrafter**
 

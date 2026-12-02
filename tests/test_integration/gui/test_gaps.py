@@ -115,7 +115,7 @@ def test_a_gap_is_locked_from_its_menu_and_then_refuses_typing(application):
     application.processEvents()
 
     menu = window.build_gap_menu(0)  # the gap to the image plane
-    assert [action.text() for action in menu.actions()] == ["Lock gap"]
+    assert [action.text() for action in menu.actions()] == ["Lock gap", "Medium"]
     menu.actions()[0].trigger()
     application.processEvents()
     assert window.model.air_gaps()[0].locked
@@ -168,8 +168,8 @@ def test_the_source_plane_is_unlocked_from_its_caption_then_dragged_and_typed(ap
 
     menu = window.build_gap_menu(SOURCE_GAP_INDEX)
     texts = [action.text() for action in menu.actions() if not action.isSeparator()]
-    assert texts == ["Unlock gap", "Collimate output…", "Focus on image plane…"]
-    optimise_actions = [action for action in menu.actions()[1:] if not action.isSeparator()]
+    assert texts == ["Unlock gap", "Medium", "Collimate output…", "Focus on image plane…"]
+    optimise_actions = [action for action in menu.actions()[2:] if not action.isSeparator()]
     assert not any(action.isEnabled() for action in optimise_actions)  # locked: unlock first
     menu.actions()[0].trigger()
     application.processEvents()
@@ -284,7 +284,7 @@ def test_the_gap_dialog_suggests_flipping_a_lens(application, monkeypatch):
     window.gap_optimiser.optimise(0, "collimate")
     assert "AC254-050-A turned round does clearly better" in shown[0]
     assert model.state.elements[1].flipped
-    assert model.air_gaps()[0].width_mm == pytest.approx(140.35, abs=0.02)
+    assert model.air_gaps()[0].width_mm == pytest.approx(140.374, abs=0.01)
     assert not model.air_gaps()[0].locked
     window.close()
 

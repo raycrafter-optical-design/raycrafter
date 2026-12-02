@@ -6,7 +6,7 @@ Tests: unit `test_scaled_slider` `test_compile_notice` `test_view_3d` `test_gui_
 `test_recent_files`; all of
 `tests/test_integration/gui/` (fixtures in its `conftest.py`, shared helpers `helpers.py`, one
 file per area: placing, gaps, assemblies, fields, lens_browser, side_view, files, undo,
-report_3d, window, apertures, detector, drop_downs, stop, key_planes, sweeps, focal_rays, named_designs, teaching, lessons, focus_notice, availability). A new GUI test goes in its area's file.
+report_3d, window, apertures, fold_mirrors, windows_media, detector, drop_downs, stop, key_planes, sweeps, focal_rays, named_designs, teaching, lessons, focus_notice, availability, image_surface). A new GUI test goes in its area's file.
 
 ## Layout of the window (MW)
 - Left: `ToolPalette` (`g.tool_palette`; `Tool` enum). Top: `ContextBar` (`g.context_bar`;
@@ -30,12 +30,43 @@ report_3d, window, apertures, detector, drop_downs, stop, key_planes, sweeps, fo
   `changed`. HOT. Option (Alt) held over a lens swaps its name tag for the supplier, diameter
   and focal length (`option_key_held`, `plot_geometry.lens_label_text`); `MW.keyPressEvent`
   redraws the tag on Option press and release.
-- `lens_shapes`: shapes of lenses and apertures (`shape_for`), drag handle and the
-  selected element's glow (`ElementGraphics`); `Placement` ghost.
+- `lens_shapes`: shapes of lenses, apertures and fold mirrors (`shape_for`), drag handle and the
+  selected element's glow (`ElementGraphics`); `Placement` ghost. A mirror (#154) is drawn
+  straight: its tilted face at true angle and size, the path carrying on past it. Its drag
+  region and picking are a band round z and the neighbourhood of the drawn face
+  (`MirrorDragRegion`, `mirror_is_at`), not the plot's height, so a lens behind the face can
+  still be grabbed.
+- `mirror_settings`: the context bar's page for a fold mirror (`MirrorSettings`: shape, the
+  sizes of that shape, angle of incidence, direction the light turns, free angle); limits are
+  `c.fold_mirrors`' (never repeat them). Shown for the Mirror tool and for a selected mirror;
+  `ToolActions.on_mirror_changed` applies it (a refusal goes to the status bar), and a run of
+  edits of one box is one undo step. `fold_tags`: `FoldTags`, the "fold, turns up" tag by each
+  mirror saying that the side view is drawn straight; folding it is #156. The element menu has
+  "Name…" for a mirror and leaves out Flip, stop and back aperture, which a mirror refuses.
+- `window_settings`: the context bar's page for a window (`WindowSettings`: diameter,
+  thickness, material, coating; `window_settings_of`). Shown for the Window tool and for a
+  selected window; `ToolActions.on_window_changed` applies it like a mirror's (refusal to the
+  status bar, the bar then shows the window as it is). `material_choice`: `MaterialChoice`,
+  the material drop-down with "Custom (n, V)" boxes (index, Abbe number, d or e line) shared
+  by windows and media.
+- `medium_settings`: the context bar's page for an immersion medium (`MediumSettings`): the
+  Immersion tool's next medium ("Fill with"), or a selected gap's ("Gap medium"). Air is not
+  offered (`FILLING_MEDIA`): Delete empties a selected gap (`MW.delete_under_pointer` ->
+  `ToolActions.remove_selected_medium`), as other things are removed.
+- `medium_graphics`: `MediumGraphics` (`SV.media`): each filled gap washed in its colour
+  (`c.plot_geometry.medium_regions`, behind lenses and rays; ~0.05 ms per update); with the
+  Immersion tool the gap under the pointer is outlined and a click emits `gap_clicked`; with
+  Move a click in a filled gap selects it (`medium_selected`). Right-clicking a gap anywhere
+  opens the gap menu, which has a "Medium" submenu (`ToolActions.add_medium_menu`).
 - `tag_labels`: the SV's rounded tags: element name tag, and plane captions (source, object,
   image) that stop at the plot edge (`PlaneLabel`).
 - `mirror_graphics`: the scan mirror's cross-section on SV (`MirrorGraphics`; geometry from
   `c.plot_geometry.scan_mirror_outlines`).
+- `image_surface_view`: a curved IMG (#191): `SideImageSurface` (the curve on the SV; the
+  draggable image line is thin then; selected with Move by clicking the line, curve or caption)
+  and `ImageRadiusControl`, the context bar page of a selected image: "Tangential R",
+  "Sagittal R" and "Bowl" (keeps them equal; ticked on selection if they are). 0 = "flat";
+  `ImageRadiusSpinBox.stepBy` steps the curvature, stopping at flat.
 - `detector_graphics`: the detector on the SV (`SideDetector`: bar, hover, select,
   `start_placement`).
 - `detector_panel`: the Detector tab: light over the active area, fraction per fld.
@@ -67,7 +98,9 @@ report_3d, window, apertures, detector, drop_downs, stop, key_planes, sweeps, fo
   would not (`MW.suit_lock_focus_to_chosen_design`). The Compare page is built in a separate
   `ReportProcess` from a thread and served by `r.page_server`; the button stays pressed and
   says Building…/Opening… until the browser shows the page. The context bar's page stack is as
-  wide as its current page (`ContextBar._fit_to_current_page`), leaving room for the bar.
+  wide as its current page (`ContextBar._fit_to_current_page`), leaving room for the bar. In a
+  narrow window the bar gives way in order (`ContextBar.fit_to_width`, #128): the title is
+  elided or hidden, then this bar collapses to one button with a menu (`DesignBar.set_compact`).
 - `teaching_overlays`: `TeachingOverlays` on the SV (View > Teaching overlays; `GROUP_NAMES`);
   `MW.show_teaching_group`, `MW.update_teaching_overlays` (fast path, only while one is on).
 - `lesson_actions`: Help > Optics tutorials (`LessonActions`: server, signals for the page's
@@ -77,12 +110,13 @@ report_3d, window, apertures, detector, drop_downs, stop, key_planes, sweeps, fo
 - `lesson_bar`: `LessonBar` over the SV while a lesson is on. `window_switching`:
   `bring_to_front`, `frontmost_other_program`, `switch_to_program` (macOS and Windows).
 - `element_menu`: the context menu of an element (`build_element_menu`).
+  `user_part_dialog`: `UserPartDialog`, name, vendor and part number of a lens saved on its own.
 - `sweep_panels`: `FootprintPanel`, `RmsVsFieldPanel`, `VignettingPanel`,
   `BackAperturePanel`; each `refresh`es itself from OM.
 - `gap_dimensions`: gap labels (with focal point notes, `c.focal_links.gap_notes`) and the
   typed-gap box (`GapEditor`).
 - `focus_notice`: `FocusNotice`, the bar above SV after a lens change moves a plane off a focal
-  point ("Move back", "Dismiss"); refreshed by MW only when nothing is dragged (#57).
+  point ("Move back", "Dismiss"); refreshed by MW on the slow path (#57).
 - `analysis_panels`: one panel class per analysis plot (`SpotPanel` ... `DistortionPanel`, whose
   `settings_changed` asks for a recompute: centroid box, and for beams the f-tan/f-theta box).
 - `field_editor`: "Light" switch, value sliders (`VALUE_CONTROLS`), fld list, colour and ray
@@ -91,21 +125,28 @@ report_3d, window, apertures, detector, drop_downs, stop, key_planes, sweeps, fo
   mirror's (`MIRROR_CONTROLS`, `MIRROR_BOXES`), whose room is kept so nothing moves. The beam
   profile's drop-down is beside "Light" (`show_profile`, #133).
 - `lens_browser`: catalogue search tree + filters (`LensFilterControls` live in the context bar:
-  signs, |f|, diameter, vendor, the vendor's coatings). Emits `CatalogEntry` objects. A diameter
+  signs, |f|, diameter, vendor, the vendor's coatings). Emits `CatalogEntry` objects. A complete
+  design's row shows its `short_name` and type; its part number is in the tooltip. A diameter
   group's rows are built when it is first opened (`_fill_group`; `shown_entries` is the list,
   `_lens_items` only the rows built). Make every group row before any lens row: with thousands of
   rows `setFirstColumnSpanned` costs ~10 ms a call. A slider's free end never limits the other's
   span (`ChosenRange.chosen_limits_mm`).
-- `tool_palette` (`Tool`, `TOOL_DETAILS`) `tool_actions` (`ToolActions.choose_tool`,
+- `tool_palette` (`Tool`, `TOOL_DETAILS`; the Lens button holds `LENS_FAMILY`: catalogue
+  lens, window, immersion, chosen by its right-click menu, one button shown at a time,
+  shortcuts L W I as `QShortcut`s since a hidden action takes none) `tool_actions` (`ToolActions.choose_tool`,
   `on_element_selected`) `tool_icons` `context_bar` (`ContextBar`): tools, what they do, their
-  icons; settings of a selected paraxial lens or aperture (`aperture_slider`).
-- `file_actions`: File menu, and the example designs submenu that Help shares (`EXAMPLES`). `step_export_dialog`: `StepExportDialog`, which rays a STEP file
+  icons; settings of a selected paraxial lens or aperture (`aperture_slider`). The user part
+  page has Rename and Delete (`ToolActions.rename_chosen_user_part`,
+  `delete_chosen_user_part`).
+- `file_actions`: File menu (Re-import Original ZMX is enabled in `update_title` by `OM.can_reimport_original_zmx`), and the example designs submenu that Help shares (`EXAMPLES`). `step_export_dialog`: `StepExportDialog`, which rays a STEP file
   gets. `recent_files`: the files of File > Open Recent (Qt-free JSON in
   `~/.raycrafter`; GUI tests redirect it in their `conftest.py`). `lens_replacement`: replace actions. `gap_optimiser`: collimate/focus
   dialogs. `report_actions`: live report. `view_3d`: 3D window (draws `c.scene`).
 - `bench_viewer`: read-only list of lenses/flds with API indices.
 - `agent_link`: window end of the agent link (server is `ct.link`); runs agent and connected
-  Bench calls on the window's OM, on the Qt thread (scripting.md).
+  Bench calls on the window's OM, on the Qt thread, except slow analyses, which go to
+  `ct.tool_process` (scripting.md). `agent_activity`: `AgentActivity`, the moving bar in the
+  status bar while one of those runs.
 - Widgets: `range_slider` `scaled_slider` (`ScaledSlider`, `CentredSlider`) `aperture_slider`
   `hue_strip` `axis_glyph` `undo_keys`.
 - `current_first_combo`: `CurrentFirstComboBox`, a drop-down that opens with the current choice
@@ -124,10 +165,11 @@ report_3d, window, apertures, detector, drop_downs, stop, key_planes, sweeps, fo
    through-focus plot, teaching overlays if any are on (10-20 ms), readouts. Times shown in
    the SV corner. With the Detector tab showing,
    the same trace carries its rays (`DETECTOR_RAYS`; fewer while dragging).
-3. While `MW.is_dragging()`: no SV refit, no f-number or collimation (last values kept), no
-   focus notice or stop check, no undo record; slow plots faded (`STALE_PLOT_OPACITY`).
-4. Slow path, `MW.update_slow_plots` after `SLOW_PLOT_DELAY_MS` (120) or on release: SV rays
-   antialiased, live report, 3D view, plots that mean nothing greyed out
+3. While `MW.is_dragging()`: no SV refit, no slow-path readouts (last values kept), no
+   stop check, no undo record; slow plots faded (`STALE_PLOT_OPACITY`).
+4. Slow path, `MW.update_slow_plots` after `SLOW_PLOT_DELAY_MS` (120) or on release: f-number and
+   collimation (`StatusReadouts.show_settled`; at once only for a new design), focus notice, SV
+   rays antialiased, live report, 3D view, plots that mean nothing greyed out
    (`MW.update_tab_availability` -> `analysis_panels.grey_out_tabs`, the reason as the tab's
    tooltip; 4-10 ms), and the tab showing in the middle
    (MTF, ray fan, footprint, RMS against field, vignetting), bottom left (focus rays or PSF)
@@ -145,7 +187,13 @@ report_3d, window, apertures, detector, drop_downs, stop, key_planes, sweeps, fo
 
 ## Rules and pitfalls
 - Add tools return to Move after placing (`ToolActions.on_placement_finished`); only the
-  paraxial lens tool stays active.
+  paraxial lens tool and the Immersion tool stay active.
+- One thing is selected at a time: an element, the detector, the image plane
+  (`SV.image_surface.selected`) or a filled gap (`SV.media.selected_gap`).
+- A new element kind (checklist step 6 in README): `Tool` + `TOOL_DETAILS` + icon, a context
+  bar page (`ContextBar.page_of_tool`), `shape_for`, `ghost_colour`, `element_colour`,
+  `element_index_at`, the element menu, `BenchViewer`, `axis_ranges`, the report's figure. Grep
+  `isinstance(..., PlacedAperture)` and `PlacedLens` in `g.*`.
 - MW holds no optical state beyond what it draws; all edits go through OM.
 - Measure anything added to the fast path (SV timings). Must stay smooth on Rob's slow Windows PC.
   The SV "draw" time leaves out Qt's painting: time `side_view.grab()` for that.
@@ -160,7 +208,8 @@ report_3d, window, apertures, detector, drop_downs, stop, key_planes, sweeps, fo
 - macOS: context bar lives in the title bar (`put_in_title_bar`); light palette forced.
 - Icons are drawn in code; no image files are shipped.
 - The window must fit a small laptop screen (about 1150 px wide, tested): nothing may force it
-  wider. A long label needs `setMinimumWidth(1)`; the bottom tab bars scroll when too narrow.
+  wider, and no context bar page may push the focus lock into the toolbar's overflow (tested;
+  the catalogue filters at 1150 px have only about 10 px to spare). A long label needs `setMinimumWidth(1)`; the bottom tab bars scroll when too narrow.
   `g.app.fit_to_screen` stops it opening larger than the screen.
 
 ## Log
@@ -273,3 +322,33 @@ D: at the next chosen design whose image plane it would not move, unless the but
 between. Rob's choice.
 X: adds to 261130 "Choosing a named design switches Lock focus off if it would move the image".
 W: leaving it off meant turning it on by hand each time; the status message was easy to miss.
+
+### 261201 f-number and collimation on the slow path (#13)
+D: computed once changes settle, with the focus notice, which needs the collimation; before, on
+every change that was no drag. The stop check stays on the fast path.
+W: spin-box auto-repeat paid for them at every tick. Counting auto-repeat as a drag rejected
+(Rob). The stop check names an element, which a change may remove before it is refreshed.
+X: 261124 "Responsiveness first" (f-number computed at once when nothing is dragged).
+
+### 261202 Windows and immersion share the Lens button (#187)
+D: the Lens button holds three tools (catalogue lens, window, immersion), chosen by its
+right-click menu, each with its own icon and corner triangle. Media are drawn as a wash in
+their gap, following the lens faces; the Immersion tool stays active; a filled gap can be
+selected with Move and edited in the context bar. Rob asked for the menu and the context bar.
+W: three more buttons would crowd the palette; a medium is set per gap, not placed.
+
+### 261202 A medium is removed with Delete, not by choosing Air (#187)
+D: neither the bar's drop-down nor the gap menu offers Air; select the gap with Move, then
+Delete. Rob's choice.
+W: choosing Air made the medium vanish, and with it the selection: surprising, and unlike
+removing anything else.
+
+### 261202 A narrow context bar gives way in a set order (#128)
+D: title elided, then hidden; then the design controls collapse to one button with a menu
+(Update included); catalogue range sliders 10 px shorter. Tool settings and focus lock stay.
+W: Rob chose this over a separate design strip (costs plot height) or an always-compact button.
+
+### 261202 The image radius shows only while the image plane is selected (#191)
+D: click the image (line, curve or caption) with Move: the context bar then has "Image R".
+It is no longer beside Lock focus whatever the tool. Rob's choice.
+W: a permanent box was unexpected, and pushed Lock focus into the overflow at 1150 px (#128).

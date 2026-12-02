@@ -19,8 +19,10 @@ import numpy as np
 
 from raycrafter.core import availability, focusing
 from raycrafter.core.analysis import FastTrace, airy_radius, rms_through_focus, transmitted
-from raycrafter.core.beam_profile import ray_weights
+from raycrafter.core.beam_profile import airy_note, ray_weights
+from raycrafter.core.best_focus import best_offset_on_image
 from raycrafter.core.fields import swung_to_angle
+from raycrafter.core.image_surface import image_shape
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.ray_launch import join_rays, launch_fields, pupil_points, trace_rays
 from raycrafter.core.state import OpticalState
@@ -47,6 +49,7 @@ class ThroughFocusResult:
     best_offset: float  # mm, where the RMS is smallest
     airy_radius: float | None  # mm; None for a parallel beam
     unavailable_reason: str = ""
+    airy_note: str = ""  # see ``beam_profile.airy_note``
 
 
 @dataclass
@@ -82,11 +85,10 @@ def compute_through_focus(state: OpticalState, fast_trace: FastTrace) -> Through
 
     margin = THROUGH_FOCUS_MAX_MARGIN_MM
     if spot.numerical_aperture > 1e-4:
-        wavelength_mm = spot.wavelength_um * 1e-3
-        margin = THROUGH_FOCUS_DEPTHS * wavelength_mm / spot.numerical_aperture**2
+        margin = THROUGH_FOCUS_DEPTHS * spot.depth_of_focus_mm
     margin = float(np.clip(margin, 0.5, THROUGH_FOCUS_MAX_MARGIN_MM))
 
-    behind_last_element = state.last_back_z() - state.image_z + 0.5
+    behind_last_element = state.last_back_z_ignoring_mirrors() - state.image_z + 0.5
     low = max(min(0.0, best_offset) - margin, min(behind_last_element, best_offset, 0.0))
     high = max(0.0, best_offset) + margin
     offsets = np.linspace(low, high, THROUGH_FOCUS_POINTS)
@@ -97,32 +99,38 @@ def compute_through_focus(state: OpticalState, fast_trace: FastTrace) -> Through
         rms_current=rms_through_focus(spot, offsets),
         best_offset=best_offset,
         airy_radius=airy_radius(spot),
+        airy_note=airy_note(state),
     )
 
 
-def _best_focus_offset(position: np.ndarray, slope: np.ndarray, weights: np.ndarray) -> float:
-    """Offset along z that minimises the variance of position + slope * offset.
-
-    Setting the derivative of var(position + slope * t) to zero gives the closed form
-    t = -cov(position, slope) / var(slope), each ray counted by its weight. NaN if fewer than
-    three rays are given (too few to define a focus; blocked rays are left out by the caller).
-    """
-    if position.size < 3:
+def _fan_focus_offset(
+    state: OpticalState,
+    x: np.ndarray,
+    y: np.ndarray,
+    slope_x: np.ndarray,
+    slope_y: np.ndarray,
+    weights: np.ndarray,
+    coordinate: str,
+) -> float:
+    """How far to move the image surface for the smallest spread of a fan's rays in
+    ``coordinate`` ("x" or "y"). NaN if fewer than three rays are given (too few to define a
+    focus; blocked rays are left out by the caller), 0 if they are parallel."""
+    if x.size < 3:
         return float("nan")
-    covariance = np.cov(position, slope, bias=True, aweights=weights)
-    if covariance[1, 1] < 1e-18:
+    slope = slope_x if coordinate == "x" else slope_y
+    if np.cov(slope, bias=True, aweights=weights) < 1e-18:
         return 0.0
-    return float(-covariance[0, 1] / covariance[1, 1])
+    return best_offset_on_image(image_shape(state), x, y, slope_x, slope_y, weights, coordinate)
 
 
 def compute_field_curvature(state: OpticalState) -> FieldCurvatureResult:
     """Best-focus shift of the tangential and sagittal fans for field angles 0 to 10 degrees.
 
     The selected field's beam is swung through the angles. At each angle a fan of rays
-    across the beam is traced to the image plane (a line in y for tangential, in x for
-    sagittal), and its best focus found in closed form (see ``_best_focus_offset``). Zero
-    means the image plane is in focus. This is used instead of Optiland's
-    ``FieldCurvature`` class (see agent_docs/analyses.md).
+    across the beam is traced to the image (a line in y for tangential, in x for sagittal),
+    and its best focus found from the rays (``best_focus.best_offset_on_image``). Zero means
+    the image surface is in focus there; on a curved image the focus is measured from it.
+    This is used instead of Optiland's ``FieldCurvature`` class (see agent_docs/analyses.md).
 
     An object point is moved instead, below the axis, so that its chief ray rises through
     the same angles (see ``fields.swung_to_angle``). There is a result only for a design with
@@ -153,13 +161,22 @@ def compute_field_curvature(state: OpticalState) -> FieldCurvatureResult:
     for number in range(angles.size):
         first = number * pupil_x.size
         weights = ray_weights(state, swung_fields[number], pupil_x, pupil_y)
-        for positions, slopes, shifts, start in (
-            (y, slope_y, tangential, first),
-            (x, slope_x, sagittal, first + count),
+        for coordinate, shifts, start in (
+            ("y", tangential, first),
+            ("x", sagittal, first + count),
         ):
             fan = slice(start, start + count)
             keep = through[fan]
-            fan_weights = weights[start - first : start - first + count][keep]
-            shifts.append(_best_focus_offset(positions[fan][keep], slopes[fan][keep], fan_weights))
+            shifts.append(
+                _fan_focus_offset(
+                    state,
+                    x[fan][keep],
+                    y[fan][keep],
+                    slope_x[fan][keep],
+                    slope_y[fan][keep],
+                    weights[start - first : start - first + count][keep],
+                    coordinate,
+                )
+            )
 
     return FieldCurvatureResult(angles, np.array(tangential), np.array(sagittal))

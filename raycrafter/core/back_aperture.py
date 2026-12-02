@@ -12,7 +12,7 @@ It has no Qt code.
 
 from __future__ import annotations
 
-from raycrafter.core.state import AnyElement, OpticalState, PlacedAperture
+from raycrafter.core.state import AnyElement, OpticalState, PlacedAperture, PlacedLens, PlacedMirror
 
 
 def back_aperture_index(state: OpticalState) -> int | None:
@@ -22,10 +22,16 @@ def back_aperture_index(state: OpticalState) -> int | None:
 
 
 def clear_radius_mm(element: AnyElement) -> float | None:
-    """How far from the axis (mm) light gets through the element; None for an open aperture."""
+    """How far from the axis (mm) light gets through the element; None for an open aperture.
+
+    For a lens it is the clear radius of its front surface, where the beams are looked at.
+    A fold mirror is never the back aperture, and has no one radius: None.
+    """
     if isinstance(element, PlacedAperture):
         return None if element.diameter_mm is None else 0.5 * element.diameter_mm
-    return element.semi_aperture
+    if not isinstance(element, PlacedLens):
+        return None
+    return element.surface_semi_apertures_mm()[0]
 
 
 def has_no_size(element: AnyElement) -> bool:
@@ -40,8 +46,12 @@ def set_back_aperture(state: OpticalState, element_index: int | None) -> None:
     ------
     IndexError
         If there is no such element.
+    ValueError
+        If it is a fold mirror.
     """
     if element_index is not None and not 0 <= element_index < len(state.elements):
         raise IndexError(f"There is no element {element_index}")
+    if element_index is not None and isinstance(state.elements[element_index], PlacedMirror):
+        raise ValueError("A fold mirror cannot be the back aperture")
     for index, element in enumerate(state.elements):
         element.is_back_aperture = index == element_index

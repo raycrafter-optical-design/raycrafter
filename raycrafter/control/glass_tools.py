@@ -30,8 +30,9 @@ class GlassTools:
 
         total is 0 to 1 (null if there is none, see note). Each lens's share, each surface's
         reflectance ("coated", "uncoated" or "cemented") and each glass's absorption are
-        listed. notes holds the assumptions: a coated surface is taken to reflect the
-        vendor's published limit for its coating.
+        listed, and each filled gap's absorption under media (water, oil, ...). notes holds
+        the assumptions: a coated surface is taken to reflect the vendor's published limit
+        for its coating.
         """
         result = self.model.compute_transmission()
         return {
@@ -41,6 +42,7 @@ class GlassTools:
             "lenses": [_rounded({**asdict(lens), "total": lens.total}) for lens in result.lenses],
             "surfaces": [_rounded(asdict(surface)) for surface in result.surfaces],
             "glass": [_rounded(asdict(piece)) for piece in result.pieces],
+            "media": [_rounded(asdict(piece)) for piece in result.media],
             "notes": result.notes,
             "note": result.unavailable_reason,
         }
@@ -50,8 +52,8 @@ class GlassTools:
         ray of the selected field at its wavelength.
 
         Each lens's and glass's share are listed. With input_pulse_fs, output_pulse_fs is
-        how long an unchirped Gaussian pulse of that duration (FWHM) is afterwards. Only the
-        lenses on the bench count.
+        how long an unchirped Gaussian pulse of that duration (FWHM) is afterwards. The
+        lenses on the bench count, and any medium filling a gap (media).
         """
         result = self.model.compute_dispersion()
         available = not result.unavailable_reason
@@ -66,6 +68,9 @@ class GlassTools:
             "lenses": [_rounded(asdict(lens)) for lens in result.lenses],
             "glass": [
                 _rounded({**asdict(piece), "gdd_fs2": piece.gdd_fs2}) for piece in result.pieces
+            ],
+            "media": [
+                _rounded({**asdict(piece), "gdd_fs2": piece.gdd_fs2}) for piece in result.media
             ],
             "notes": result.notes,
             "note": result.unavailable_reason,

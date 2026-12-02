@@ -1,20 +1,45 @@
 # report3d: HTML report, live report, 3D scene, shared drawing geometry
 
 ## Scope
-`r.*` (incl. `r/assets/`: three.js 0.160.0), `c.scene`, `c.plot_geometry`. GUI ends:
+`r.*` (incl. `r/assets/`: three.js 0.160.0), `c.scene`, `c.plot_geometry`, `c.fold_path`. GUI ends:
 `g.report_actions`, `g.view_3d` (gui.md).
-Tests: unit `test_scene` `test_plot_geometry` `test_live_report` `test_view_3d`;
+Tests: unit `test_scene` `test_plot_geometry` `test_fold_path` `test_live_report` `test_view_3d`;
 integration `test_report.py`; gui `test_report_3d`.
 
 ## Map
 - `c.plot_geometry`: geometry and label text used by both GUI and report (`axis_ranges`,
-  `lens_surface_arcs`, `aperture_blade_mm`, `detector_outline`, `footprint_view_half_width_mm`,
+  `lens_outline` -> `LensOutline`, `medium_regions`/`gap_outline` (media, #187), `aperture_blade_mm`, `detector_outline`, `footprint_view_half_width_mm`,
   `back_aperture_view_half_width_mm`, `circle_outline`, `collimation_text`, `focal_length_text`, `overlay_plane_labels`, `length_line_heights_mm`,
   `stop_warnings`, `ray_polylines`, readout text
-  such as `f_number_text`). Change a drawing here once.
+  such as `f_number_text`). Change a drawing here once. A fold mirror's drawing: `mirror_outline_mm`
+  (the face seen from the side, true angle and size; `axis_ranges` counts its height and reach),
+  its texts `mirror_text` `mirror_tag_text` `mirror_size_text` `mirror_turn_text`, and
+  `TURN_DIRECTIONS` (0 deg is away from the viewer of the side view, 90 up). The report draws a
+  mirror with `figures.draw_fold_mirror` (same look and the same tag as the window).
+- `c.fold_path`: where a folded (mirror) path is in space: `legs`, `to_space`, `to_path`,
+  `directions_to_space`, `is_folded`, `is_in_side_plane`, `image_is_turned_over`,
+  `mirror_face_point_z`, and the one sentence that says the real image is mirrored,
+  `image_orientation_text` (+ `ORIENTED_PLOTS`; analyses.md "Fold mirrors"). Axes after a mirror
+  are its mirror images (left-handed after an odd number, as Zemax's local axes).
 - `c.scene`: bench -> 3D meshes and polylines (`build_scene`), JSON form `scene_to_dict`
-  (`raycrafter-scene` v1; a `SceneObject` has a kind, e.g. `LENS`, `DETECTOR`). Drawn by
+  (`raycrafter-scene` v1; a `SceneObject` has a kind, e.g. `LENS`, `MIRROR`, `DETECTOR`). Drawn by
   `g.view_3d` (pyqtgraph.opengl; `LINE_WIDTH_PX` per kind) and `r.viewer_3d` (three.js).
+  With mirrors every mesh and line is put in space by `c.fold_path.to_space` (`in_space`,
+  `rays_in_space`); not changed without mirrors. Rules: an element is on the leg given by its
+  place in `elements` (mirrors before it), never by z; the source plane is on the leg after the
+  mirrors with `z < source_z`, image plane and detector on the last leg. A ray's row r is on the
+  leg of the mirror surfaces below r (row = surface number; a mirror's row is its face point,
+  same on both legs); row 0 is the source's leg. The axis bends at each mirror's axis point.
+  A curved image (#191) is a cap of its sphere in 3D and a solid curve with a faint vertex line
+  in the ray diagram (`image_profile`, `image_half_height_mm`); the detector stays flat.
+  A mesh on a left-handed leg has its triangle order reversed (outward normals; the viewers
+  draw both sides, so it only matters to code reading the normals). A mirror is a plate
+  (`mirror_object`, `MIRROR_THICKNESS_MM` behind its face, away from the light), `palette.MIRROR`.
+  The scan mirror is a `MIRROR` plate too (`scan_mirror_objects`, in the poses of
+  `plot_geometry.scan_mirror_poses`: at rest and faint at the ends of the scan, as the side view),
+  in place of the source plane's disc.
+  Viewers fit the camera to `Scene.bounds` (app) and the scene's bounding box (report), so the folded design is framed. The data
+  format is unchanged (v1): "mirror" is only a new `kind`, which the viewers treat as any other.
 - `r.figures`: matplotlib figures (`draw_*`; `PLOT_KINDS` and `draw_named_plot`, used by
   scripts and agents).
 - `r.glass_figures` (`draw_transmission`, `draw_dispersion`), `r.glass_report` (`glass_chips`,
@@ -30,7 +55,7 @@ integration `test_report.py`; gui `test_report_3d`.
 - `r.html_report`: one self-contained page (`build_report_html`, `build_report_from_data` from
   `state_to_dict` data; an analysis that means nothing shows why, `analysis_card_html`). `r.explanations`: `EXPLANATIONS`, the "?" text per plot.
 - `r.live_report` (`LiveReport`: keeps one report current) -> `r.report_process` (builds reports
-  in a separate Python process) and `r.live_server` (serves it on 127.0.0.1; page reloads).
+  in a separate Python process, `raycrafter.worker_process`) and `r.live_server` (serves it on 127.0.0.1; page reloads).
 - `r.comparison`: page of named designs side by side (`build_comparison_html`; rows of plots
   share limits, `share_axis_limits`; plots with nothing drawn are left out; a click enlarges,
   `assets/compare.js`); built in the report worker (`comparison_request`). The lesson pictures
@@ -40,6 +65,9 @@ integration `test_report.py`; gui `test_report_3d`.
 - `r.viewer_3d`: embeds the scene + three.js in the page.
 
 ## Rules and pitfalls
+- A lens with its own surface apertures (#146) is drawn element by element: each face to its
+  own clear radius, flat from there to the element's wider one, and blades about a narrower
+  opening in air (`surfaces_in_air`). Others are one body. Side view, report, 3D and STEP agree.
 - `r` must not import Qt. Report building never runs in the GUI process (it stalls drags).
 - GUI and report must draw the same thing: shared geometry goes in `c.plot_geometry` / `c.scene`.
 - A report must work offline as one file (three.js embedded, ~1.5 MB).
@@ -60,3 +88,9 @@ X: "live page left for later" in 261126 "One 3D scene".
 W: Rob wanted automatic updates that don't slow the GUI. A thread stalled drag redraws to
 ~100 ms. `multiprocessing` reruns the launching script and leaves workers if killed -> plain
 subprocess (~430 MB). Rob agreed.
+
+### 261201 Faces of different sizes: a flat step to the wider one (#146)
+D: each glass element reaches its wider face; the narrower is flat from its rim out to there, in
+side view, report, 3D, STEP and gap clearance. Only lenses with their own surface apertures are
+drawn element by element, with blades about openings in air; others as before.
+W: Rob agreed to the flat step; it keeps catalogue lenses looking as they did.

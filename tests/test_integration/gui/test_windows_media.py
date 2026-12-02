@@ -1,0 +1,171 @@
+"""GUI tests: the Lens button's menu, the Window tool and the Immersion tool (#187)."""
+
+import pytest
+from PyQt6.QtCore import QPointF
+
+from raycrafter.core.materials import GLYCEROL, ISO_OIL, WATER
+from raycrafter.core.windows import is_window
+from raycrafter.gui.main_window import MainWindow
+from raycrafter.gui.material_choice import CUSTOM
+from raycrafter.gui.tool_palette import LENS_FAMILY, Tool
+
+from .helpers import FakeClick
+
+
+def new_window(application) -> MainWindow:
+    window = MainWindow()
+    window.show()
+    application.processEvents()
+    return window
+
+
+def click_at(window: MainWindow, z_mm: float, y_mm: float = 0.0) -> None:
+    side_view = window.side_view
+    point = side_view.getPlotItem().vb.mapViewToScene(QPointF(z_mm, y_mm))
+    side_view.on_scene_clicked(FakeClick(point))
+    window.recompute_and_redraw()
+
+
+def current_page(window: MainWindow):
+    return window.context_bar.pages.currentWidget()
+
+
+# ----------------------------------------------------------------------- the Lens button
+
+
+def test_the_lens_button_shows_the_tool_last_chosen_from_its_menu(application):
+    window = new_window(application)
+    palette = window.tool_palette
+    texts = [action.text() for action in palette.lens_family_menu.actions()]
+    assert texts == [
+        "Add catalogue lens (L)",
+        "Add window (W)",
+        "Immersion medium (I)",
+    ]
+
+    palette.lens_family_menu.actions()[1].trigger()
+    assert window.tools.tool == Tool.ADD_WINDOW
+    shown = [tool for tool in LENS_FAMILY if palette.tool_actions[tool].isVisible()]
+    assert shown == [Tool.ADD_WINDOW]
+
+    window.tools.escape()  # back to Move: the button keeps showing the window
+    assert palette.tool_actions[Tool.ADD_WINDOW].isVisible()
+
+
+# ----------------------------------------------------------------------- windows
+
+
+def test_the_window_tool_places_a_window_and_selects_it(application):
+    window = new_window(application)
+    window.tool_palette.tool_actions[Tool.ADD_WINDOW].trigger()
+    assert current_page(window) is window.context_bar.window_page.parentWidget()
+    window.context_bar.window_settings.thickness_box.setValue(4.0)  # the next window's
+    click_at(window, 200.0)
+
+    placed = window.model.state.elements[1]
+    assert is_window(placed) and placed.window.thickness_mm == 4.0
+    assert window.tools.tool == Tool.MOVE
+    assert window.side_view.selected_index == 1
+    assert current_page(window) is window.context_bar.window_page.parentWidget()
+
+
+def test_the_context_bar_edits_the_selected_window(application):
+    window = new_window(application)
+    window.tool_palette.tool_actions[Tool.ADD_WINDOW].trigger()
+    click_at(window, 200.0)
+    settings = window.context_bar.window_settings
+
+    material_box = settings.material_choice.material_box
+    material_box.setCurrentIndex(material_box.findData("SAPPHIRE"))
+    material_box.activated.emit(material_box.currentIndex())
+    settings.diameter_box.setValue(12.7)
+    assert window.model.state.elements[1].window.material == "SAPPHIRE"
+    assert window.model.state.elements[1].semi_aperture == pytest.approx(6.35)
+
+    material_box.setCurrentIndex(material_box.findData(CUSTOM))
+    material_box.activated.emit(material_box.currentIndex())
+    settings.material_choice.index_box.setValue(1.6)
+    assert window.model.state.elements[1].window.material == "MODEL nd=1.6 Vd=50"
+
+
+def test_a_window_too_thick_for_its_gap_is_refused_and_the_bar_shows_it_as_it_is(application):
+    window = new_window(application)
+    window.tool_palette.tool_actions[Tool.ADD_WINDOW].trigger()
+    click_at(window, 200.0)
+    window.model.set_gap_locked(1, True)  # its back face is held, so it grows forwards
+    thickness_box = window.context_bar.window_settings.thickness_box
+
+    thickness_box.setValue(150.0)  # would run into the lens in front of it
+    assert window.model.state.elements[1].window.thickness_mm == 2.0
+    assert thickness_box.value() == 2.0
+    assert "overlap" in window.statusBar().currentMessage()
+
+
+# ----------------------------------------------------------------------- immersion media
+
+
+def test_the_immersion_tool_fills_each_gap_clicked_and_stays_active(application):
+    window = new_window(application)
+    window.tool_palette.tool_actions[Tool.ADD_MEDIUM].trigger()
+    assert current_page(window) is window.context_bar.medium_page.parentWidget()
+    click_at(window, 250.0)  # behind the lens: the gap to the image plane
+    assert window.model.state.elements[0].medium_after == WATER
+    assert window.tools.tool == Tool.ADD_MEDIUM
+    assert len([wash for wash in window.side_view.media.washes if wash.isVisible()]) == 1
+
+    window.undo()
+    assert window.model.state.elements[0].medium_after == "air"
+
+
+def test_a_filled_gap_is_selected_with_move_and_its_medium_changed_in_the_bar(application):
+    window = new_window(application)
+    window.model.set_gap_medium(0, WATER)
+    window.recompute_and_redraw()
+    click_at(window, 250.0)
+    assert window.side_view.media.selected_gap == 0
+    assert current_page(window) is window.context_bar.medium_page.parentWidget()
+
+    choice = window.context_bar.medium_settings.material_choice.material_box
+    choice.setCurrentIndex(choice.findData(GLYCEROL))
+    choice.activated.emit(choice.currentIndex())
+    assert window.model.state.elements[0].medium_after == GLYCEROL
+
+    assert choice.findData("air") < 0  # a medium is removed with Delete, not by choosing air
+
+    window.delete_under_pointer()  # nothing under the pointer: the selected gap is emptied
+    window.recompute_and_redraw()
+    assert window.model.state.elements[0].medium_after == "air"
+    assert window.side_view.media.selected_gap is None  # nothing left to select
+    assert window.model.state.elements  # the lens is still there
+
+
+def test_clicking_a_lens_clears_the_selected_gap(application):
+    window = new_window(application)
+    window.model.set_gap_medium(0, WATER)
+    window.recompute_and_redraw()
+    click_at(window, 250.0)
+    lens = window.model.state.elements[0]
+    click_at(window, (lens.z + lens.back_z) / 2.0)
+    assert window.side_view.selected_index == 0
+    assert window.side_view.media.selected_gap is None
+
+
+def test_the_gap_menu_offers_the_media(application):
+    window = new_window(application)
+    menu = window.build_gap_menu(0)
+    medium_menu = next(action.menu() for action in menu.actions() if action.text() == "Medium")
+    entry = next(
+        action for action in medium_menu.actions() if action.text().startswith("Immersion oil")
+    )
+    entry.trigger()
+    assert window.model.state.elements[0].medium_after == ISO_OIL
+
+
+def test_nothing_far_beyond_the_image_plane_is_a_gap(application):
+    window = new_window(application)
+    window.model.set_gap_medium(0, WATER)
+    window.recompute_and_redraw()
+    media = window.side_view.media
+    image_z = window.model.state.image_z
+    assert media.gap_at(QPointF(image_z + 1.0, 0.0)) == 0
+    assert media.gap_at(QPointF(image_z + 50.0, 0.0)) is None

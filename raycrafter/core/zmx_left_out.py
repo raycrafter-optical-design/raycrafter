@@ -1,0 +1,107 @@
+"""What a Zemax file cannot hold of a RayCrafter design (#173).
+
+A ``.zmx`` file has one system-wide beam, a list of field angles and wavelengths, and surfaces.
+It has no place for much of what a RayCrafter design holds. ``left_out_of_zmx`` lists, for one
+design, the parts that it uses and that Save ZMX therefore leaves out, so that the user is told
+before they lose it on loading the file again. Nothing is stored here: the list only informs.
+
+It has no Qt code.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+
+from raycrafter.core.beam_profile import is_gaussian
+from raycrafter.core.named_designs import NamedDesign
+from raycrafter.core.state import BeamField, ColourRule, ObjectPoint, OpticalState
+from raycrafter.core.zmx_export import writes_gaussian_apodization
+
+# A difference smaller than this between two fields' widths, vergences or offsets is none.
+_SAME = 1e-9
+
+
+def left_out_of_zmx(state: OpticalState, named_designs: Sequence[NamedDesign] = ()) -> list[str]:
+    """List the parts of the design that a ZMX file does not keep, in words for the user.
+
+    Only what the design really uses is listed: a design that a ZMX file holds completely gives
+    an empty list.
+
+    Parameters
+    ----------
+    state : OpticalState
+        The bench being saved.
+    named_designs : sequence of NamedDesign, optional
+        The other designs kept with the bench (``OpticalModel.named_designs``).
+
+    Returns
+    -------
+    list of str
+        One short phrase for each part left out, e.g. ``"the detector"``.
+    """
+    left_out: list[str] = []
+    left_out += _fields_left_out(state)
+    if state.assembly_names or any(element.assembly_id is not None for element in state.elements):
+        left_out.append("which lenses form an assembly (they come back as separate lenses)")
+    if state.detector is not None:
+        left_out.append("the detector")
+    if any(element.is_back_aperture for element in state.elements):
+        left_out.append("the back aperture mark")
+    if is_gaussian(state) and not writes_gaussian_apodization(state):
+        left_out.append(
+            "the Gaussian beam profile (its edge is the scan mirror, which is not in the file, "
+            "so Zemax analyses the beam as uniform)"
+        )
+    if state.scan_mirror.enabled:
+        left_out.append("the scan mirror")
+    if named_designs:
+        count = len(named_designs)
+        left_out.append(f"the {count} named design{'s' if count != 1 else ''}")
+    return left_out
+
+
+def _fields_left_out(state: OpticalState) -> list[str]:
+    """What of the fields a ZMX file loses: the beam is the selected field's, the rest is a list."""
+    fields = state.fields
+    if len(fields) < 2 and not _uses_custom_colours(state):
+        return []  # one field is held whole, bar its offset
+    left_out: list[str] = []
+    selected = state.selected_field
+    beams = [field for field in fields if isinstance(field, BeamField)]
+    if isinstance(selected, BeamField):
+        if any(abs(beam.diameter_mm - selected.diameter_mm) > _SAME for beam in beams):
+            left_out.append("the widths of the fields other than the selected one")
+        if any(abs(beam.vergence_dioptres - selected.vergence_dioptres) > _SAME for beam in beams):
+            left_out.append("the vergences of the fields other than the selected one")
+    if any(abs(beam.offset_mm) > _SAME for beam in beams):
+        left_out.append("the fields' offsets")
+    if _uses_custom_colours(state):
+        left_out.append("the fields' colours")
+    if len({field.wavelength_nm for field in fields}) > 1:
+        left_out.append(
+            "which wavelength each field has (they come back as the angles at the main "
+            "wavelength, plus an on-axis field for each other wavelength)"
+        )
+    return left_out
+
+
+def _uses_custom_colours(state: OpticalState) -> bool:
+    """True if the user has chosen the fields' own colours and some field has one."""
+    return state.colour_rule == ColourRule.CUSTOM and any(
+        field.colour is not None
+        for field in state.fields
+        if isinstance(field, BeamField | ObjectPoint)
+    )
+
+
+def left_out_message(left_out: Sequence[str]) -> str:
+    """Say in one paragraph what was left out, and how to keep it (empty if nothing was)."""
+    if not left_out:
+        return ""
+    listing = "\n".join(f"  - {item}" for item in left_out)
+    return (
+        "A ZMX file is for checking the design in Zemax, and cannot hold all of it. "
+        "Not stored in it:\n"
+        f"{listing}\n"
+        "A RayCrafter project file (.raycrafter) keeps all of these."
+    )

@@ -2,8 +2,15 @@
 
 import pytest
 
-from raycrafter.lenscatalog import thorlabs
-from raycrafter.lenscatalog.catalog import ACHROMATS, SPHERICAL_LENSES, UNCOATED
+from raycrafter.lenscatalog import other, thorlabs
+from raycrafter.lenscatalog.catalog import (
+    ACHROMATS,
+    CAMERA_LENSES,
+    EYEPIECES,
+    MICROSCOPE_OBJECTIVES,
+    SPHERICAL_LENSES,
+    UNCOATED,
+)
 from raycrafter.lenscatalog.selection import (
     LensFilter,
     available_coatings,
@@ -85,6 +92,15 @@ def test_tree_is_ordered_by_category_diameter_sign_and_focal_length(entries):
         for lenses in by_diameter.values():
             order = [(entry.focal_length < 0, abs(entry.focal_length)) for entry in lenses]
             assert order == sorted(order)
+
+
+def test_designs_are_listed_by_category_alone(entries):
+    tree = group_for_tree([*other.load_lenses().values(), *entries])
+
+    assert list(tree)[-3:] == [MICROSCOPE_OBJECTIVES, EYEPIECES, CAMERA_LENSES]
+    assert list(tree[CAMERA_LENSES]) == [None]  # no diameter groups
+    magnitudes = [abs(entry.focal_length) for entry in tree[CAMERA_LENSES][None]]
+    assert magnitudes == sorted(magnitudes)
 
 
 def test_diameter_labels_show_inches_for_inch_sizes():

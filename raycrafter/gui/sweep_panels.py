@@ -163,7 +163,8 @@ class RmsVsFieldPanel(pg.PlotWidget):
         for row, (wavelength, colour) in enumerate(zip(result.wavelengths_nm, colours)):
             name = f"{wavelength:g} nm"
             if np.isfinite(airy_um[row]):
-                name += f" (Airy {airy_um[row]:.2f})"
+                kind = f"{result.airy_note} " if result.airy_note else ""
+                name += f" ({kind}Airy {airy_um[row]:.2f})"
                 plot.addLine(y=airy_um[row], pen=pg.mkPen(colour, style=Qt.PenStyle.DashLine))
             # Paper-coloured inside where some of the light is cut off.
             brushes = [
@@ -241,11 +242,11 @@ class BackAperturePanel(QWidget):
         super().__init__()
         self.footprint_plot = _plain_plot("x (mm)", "y (mm)")
         self.footprint_plot.getPlotItem().setAspectLocked(True)
-        self.walk_plot = _plain_plot("scan angle (deg)", "beam centre (mm)")
+        self.walk_plot = _plain_plot("optical scan angle (deg)", "beam centre (mm)")
         # At the top middle, clear of a walk curve, which runs through the middle of the plot.
         self.walk_legend = self.walk_plot.getPlotItem().addLegend(colCount=2)
         self.walk_legend.anchor((0.5, 0), (0.5, 0), offset=(0, 2))
-        self.power_plot = _plain_plot("scan angle (deg)", "%")
+        self.power_plot = _plain_plot("optical scan angle (deg)", "%")
         self.power_legend = self.power_plot.getPlotItem().addLegend(colCount=2)
         self.power_legend.anchor((0.5, 1), (0.5, 1), offset=(0, -2))
         self.plots = (self.footprint_plot, self.walk_plot, self.power_plot)

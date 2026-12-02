@@ -1,5 +1,7 @@
 """Tests of the side view's axis ranges (``raycrafter.core.plot_geometry.axis_ranges``)."""
 
+import math
+
 import pytest
 
 from raycrafter.core import OpticalModel
@@ -8,8 +10,13 @@ from raycrafter.core.plot_geometry import (
     DEFAULT_AXIS_Z_RANGE,
     IMAGE_EDGE_GAP_MM,
     axis_ranges,
+    mirror_outline_mm,
+    mirror_size_text,
+    mirror_tag_text,
+    mirror_text,
+    mirror_turn_text,
 )
-from raycrafter.core.state import OpticalState
+from raycrafter.core.state import MirrorShape, OpticalState
 
 
 def test_a_design_that_fits_gets_the_default_ranges():
@@ -33,3 +40,65 @@ def test_a_tall_lens_widens_the_y_range():
     model.state.elements[0].semi_aperture = 50.0
     _z_range, (y_min, y_max) = axis_ranges(model.state)
     assert y_max > 50.0 and y_min == pytest.approx(-y_max)
+
+
+# ---------------------------------------------------------------- fold mirrors (#154)
+
+
+def test_a_tall_or_far_reaching_mirror_widens_the_ranges():
+    model = OpticalModel()
+    model.insert_element(model.make_mirror(200.0, shape="round", diameter_mm=300.0))
+    _z_range, (y_min, y_max) = axis_ranges(model.state)
+    # turned up at 45 degrees, its face is 300 mm along the tilt and so 212 mm high
+    assert y_max > 106.0 and y_min == pytest.approx(-y_max)
+
+    model = OpticalModel()  # a face reaching past the image plane on its far side
+    model.state.image_z = 440.0
+    model.insert_element(model.make_mirror(430.0, shape="round", diameter_mm=100.0))
+    (_z_min, z_max), _y_range = axis_ranges(model.state)
+    assert z_max - IMAGE_EDGE_GAP_MM > 430.0 + 0.5 * 100.0 * math.sin(math.radians(45.0))
+
+
+def test_the_mirror_outline_is_the_face_seen_from_the_side():
+    mirror = OpticalModel().make_mirror(50.0, shape="round", diameter_mm=20.0, turn_deg=90.0)
+    outline_z, outline_y = mirror_outline_mm(mirror)  # edge on: a line at 45 degrees
+    assert outline_y.max() == pytest.approx(10.0 * math.cos(math.radians(45.0)))
+    assert outline_z.max() - 50.0 == pytest.approx(10.0 * math.sin(math.radians(45.0)))
+
+    mirror = OpticalModel().make_mirror(50.0, shape="round", diameter_mm=20.0, turn_deg=0.0)
+    outline_z, outline_y = mirror_outline_mm(mirror)  # facing the viewer: height is the width
+    assert outline_y.max() == pytest.approx(10.0)
+    assert outline_z.max() - outline_z.min() == pytest.approx(20.0 * math.sin(math.radians(45.0)))
+
+
+@pytest.mark.parametrize(
+    ("turn_deg", "long_text", "short_text"),
+    [
+        (90.0, "up", "up"),
+        (270.0, "down", "down"),
+        (0.0, "away from the viewer", "away"),
+        (180.0, "towards the viewer", "towards you"),
+        (-90.0, "down", "down"),
+        (450.0, "up", "up"),
+        (30.0, "30°", "30°"),
+    ],
+)
+def test_turn_directions_are_named_as_the_side_view_is_seen(turn_deg, long_text, short_text):
+    assert mirror_turn_text(turn_deg) == long_text
+    assert mirror_turn_text(turn_deg, short=True) == short_text
+
+
+def test_mirror_texts_say_it_is_drawn_unfolded():
+    mirror = OpticalModel().make_mirror(50.0, turn_deg=0.0, incidence_deg=30.0)
+    assert mirror_text(mirror) == "Fold mirror: 30°, turns light away from the viewer"
+    assert mirror_tag_text(mirror) == "fold, turns away"
+    mirror.label = "M1"
+    assert mirror_text(mirror).startswith("M1: ")
+    sizes = {
+        "round": "Ø25.4 mm",
+        "ellipse": "Ø25.4 mm minor",
+        "rectangle": "25.4 x 36 mm",
+    }
+    for shape, text in sizes.items():
+        mirror.shape = MirrorShape(shape)
+        assert mirror_size_text(mirror) == text

@@ -5,8 +5,10 @@ See ``raycrafter.lessons`` for how a lesson is written. It has no Qt code.
 
 from __future__ import annotations
 
+import copy
 import importlib
 import re
+import threading
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from importlib import resources
@@ -14,6 +16,7 @@ from importlib import resources
 from raycrafter.core.named_designs import NamedDesign
 from raycrafter.core.overlays import GROUPS
 from raycrafter.core.state import OpticalState
+from raycrafter.lessons.rayman import RAYMAN_ADDRESS, diagram_problem
 
 LESSONS_PACKAGE = "raycrafter.lessons"
 UNORDERED = 1000  # a lesson with no "order" in its header comes after those with one
@@ -68,12 +71,16 @@ class Step:
         The teaching overlays to switch on (``raycrafter.core.overlays.GROUPS``).
     checks : tuple of Check
         The numbers its text quotes.
+    diagram : bool
+        Whether the page shows the design's ray diagram under the heading. Not for a step the
+        student is to work out first, such as one drawn by hand in RayMan.
     """
 
     build: Callable
     plots: tuple[str, ...] = ("ray_diagram",)
     overlays: tuple[str, ...] = ()
     checks: tuple[Check, ...] = ()
+    diagram: bool = True
 
 
 @dataclass
@@ -168,8 +175,15 @@ def built_bench(step: Step):
     return bench
 
 
+# Each step's design is built once and kept. Building a lesson's designs takes seconds on a slow
+# machine, and the lesson server's thread has already done it for the page by the time the window
+# asks for them (#131). The lock makes whichever thread comes second wait rather than build too.
+_built_designs: dict[Step, OpticalState] = {}
+_building = threading.Lock()
+
+
 def step_design(lesson: Lesson, number: int) -> OpticalState:
-    """The design of step ``number`` (from 1), built afresh.
+    """The design of step ``number`` (from 1): a copy of its own, built only the first time.
 
     Raises
     ------
@@ -178,7 +192,11 @@ def step_design(lesson: Lesson, number: int) -> OpticalState:
     """
     if not 1 <= number <= len(lesson.steps):
         raise IndexError(f"Lesson {lesson.name!r} has no step {number}")
-    return built_bench(lesson.steps[number - 1].step).state()
+    step = lesson.steps[number - 1].step
+    with _building:
+        if step not in _built_designs:
+            _built_designs[step] = built_bench(step).state()
+        return copy.deepcopy(_built_designs[step])
 
 
 def step_designs(lesson: Lesson) -> list[NamedDesign]:
@@ -193,7 +211,7 @@ def check_lesson(lesson: Lesson) -> list[str]:
     """Everything wrong with a lesson's numbers and pictures; empty if it is sound.
 
     Each step is built, and each of its checks compared with its text. Each picture must
-    name an existing step and plot.
+    name an existing step and plot, and each RayMan diagram files that the lesson holds.
     """
     # here: drawing imports matplotlib, which loading a lesson does not need
     from raycrafter.lessons.pictures import PICTURE_KINDS
@@ -201,6 +219,13 @@ def check_lesson(lesson: Lesson) -> list[str]:
 
     problems = []
     texts = [lesson.introduction] + [each.text for each in lesson.steps]
+    for diagram in re.finditer(r"\((rayman:[^)]*)\)", "\n".join(texts)):
+        found = re.fullmatch(RAYMAN_ADDRESS, diagram.group(1))
+        problem = (
+            diagram_problem(lesson.name, found.group(1)) if found else "it names no .json file"
+        )
+        if problem is not None:
+            problems.append(f"diagram {diagram.group(1)}: {problem}")
     for picture in re.finditer(r"\(step:([^/)]*)/([^)]*)\)", "\n".join(texts)):
         address = picture.group(0)[1:-1]
         found = re.fullmatch(PICTURE_ADDRESS, address)

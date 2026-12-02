@@ -94,18 +94,22 @@ from PyQt6.QtWidgets import (
 
 from raycrafter import palette
 from raycrafter.core.analysis import DetectorLight
+from raycrafter.core.beam_profile import airy_note
 from raycrafter.core.detector import DETECTOR_RAYS, DRAG_DETECTOR_RAYS
 from raycrafter.core.field_colours import field_colours
 from raycrafter.core.fields import chief_ray_angle_deg
+from raycrafter.core.fold_path import image_orientation_text
 from raycrafter.core.gaps import MIN_IMAGE_GAP_MM, SOURCE_GAP_INDEX
 from raycrafter.core.history import IMAGE_Z_TOLERANCE_MM
+from raycrafter.core.image_surface import image_shape
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.plot_geometry import (
     distortion_current_value,
     field_position_text,
 )
-from raycrafter.core.state import AnyElement
+from raycrafter.core.state import AnyElement, PlacedLens
 from raycrafter.gui.about_dialog import DOCS_URL, AboutDialog
+from raycrafter.gui.agent_activity import AgentActivity
 from raycrafter.gui.analysis_panels import (
     DistortionPanel,
     FieldCurvaturePanel,
@@ -115,6 +119,7 @@ from raycrafter.gui.analysis_panels import (
     ThroughFocusPanel,
     grey_out_tabs,
     make_tabs,
+    note_on_tabs,
 )
 from raycrafter.gui.bench_viewer import BenchViewer
 from raycrafter.gui.context_bar import ContextBar, hide_title_text, put_in_title_bar
@@ -128,6 +133,7 @@ from raycrafter.gui.focus_notice import FocusNotice
 from raycrafter.gui.gap_optimiser import GapOptimiser
 from raycrafter.gui.glass_readout import GlassReadout
 from raycrafter.gui.image_simulation_window import ImageSimulationWindow
+from raycrafter.gui.image_surface_view import set_radius as set_image_radius
 from raycrafter.gui.lens_browser import LensBrowser
 from raycrafter.gui.lens_replacement import LensReplacer
 from raycrafter.gui.lesson_actions import LessonActions
@@ -145,6 +151,7 @@ from raycrafter.gui.sweep_panels import (
 from raycrafter.gui.teaching_overlays import GROUP_NAMES
 from raycrafter.gui.tool_actions import ToolActions
 from raycrafter.gui.tool_palette import Tool, ToolPalette
+from raycrafter.gui.user_part_dialog import UserPartDialog
 from raycrafter.gui.wavefront_panels import PsfPanel, WavefrontVsFieldPanel
 
 if TYPE_CHECKING:
@@ -332,6 +339,8 @@ class MainWindow(QMainWindow):
         self.status_label = StatusReadouts()
         self.status_label.setContentsMargins(STATUS_EDGE_GAP_PX, 0, 0, 0)  # clear of the edge
         self.statusBar().addWidget(self.status_label)
+        self.agent_activity = AgentActivity()  # hidden unless an agent's analysis is running
+        self.statusBar().addPermanentWidget(self.agent_activity)
         self.glass_readout = GlassReadout(lambda: self.model)
         self.statusBar().addPermanentWidget(self.glass_readout)
 
@@ -342,6 +351,9 @@ class MainWindow(QMainWindow):
         self.context_bar.add_before_title(self.design_bar)
         self.context_bar.aperture_drag_finished.connect(self.request_update)
         self.context_bar.paraxial_drag_finished.connect(self.request_update)
+        self.context_bar.image_radius.radii_chosen.connect(
+            lambda tangential_mm, sagittal_mm: set_image_radius(self, tangential_mm, sagittal_mm)
+        )
         self.addToolBar(Qt.ToolBarArea.TopToolBarArea, self.context_bar)
         self.lock_focus_button = self.context_bar.lock_focus_button  # "Lock focus"
         self.context_bar.add_page(Tool.ADD_CATALOGUE_LENS, self.lens_browser.filter_controls)
@@ -519,9 +531,12 @@ class MainWindow(QMainWindow):
         super().keyReleaseEvent(event)
 
     def delete_under_pointer(self) -> None:
-        """Del: remove the detector or the element under the pointer, if either is."""
+        """Del: remove the detector or the element under the pointer, if either is; else
+        empty the selected gap of its medium."""
         if self.side_view.detector.hovered:
             self.remove_detector()
+        elif self.side_view.hovered_index is None and self.side_view.media.selected_gap is not None:
+            self.tools.remove_selected_medium()
         else:
             self.act_on_hovered_element(self.delete_element)
 
@@ -571,7 +586,7 @@ class MainWindow(QMainWindow):
         self.request_update()
 
     def delete_element(self, element_index: int) -> None:
-        """Remove one lens."""
+        """Remove one element (a lens, an aperture or a fold mirror)."""
         self.model.delete_element(element_index)
         self.side_view.rebuild_element_graphics()
         self.request_update()
@@ -616,18 +631,28 @@ class MainWindow(QMainWindow):
         self.request_update()
 
     def save_as_user_part(self, element_index: int) -> None:
-        """Ask for a name, then save the lens's assembly as a user part.
+        """Ask for a name, then save the lens, or its assembly, as a user part.
 
-        If a part of that name exists, ask before replacing it.
+        For a lens saved on its own the vendor and part number are asked for too. If a part
+        of that name exists, ask before replacing it.
         """
-        name, accepted = QInputDialog.getText(
-            self,
-            "Save as user part",
-            "Name of the new user part:",
-            text=self.model.assembly_name(element_index) or "",
-        )
+        element = self.model.state.elements[element_index]
+        vendor = part_number = None
+        lone_lens = element if isinstance(element, PlacedLens) else None
+        if lone_lens and lone_lens.assembly_id is None and lone_lens.window is None:
+            answers = UserPartDialog.ask(self, lone_lens)
+            if answers is None:
+                return
+            name, vendor, part_number = answers
+        else:
+            suggested = self.model.assembly_name(element_index) or element.name
+            name, accepted = QInputDialog.getText(
+                self, "Save as user part", "Name of the new user part:", text=suggested
+            )
+            if not accepted:
+                return
         name = name.strip()
-        if not accepted or not name:
+        if not name:
             return
         overwrite = False
         if any(part.name == name for part in self.model.user_parts()):
@@ -640,7 +665,9 @@ class MainWindow(QMainWindow):
                 return
             overwrite = True
         try:
-            file_path = self.model.save_assembly_as_part(element_index, name, overwrite)
+            file_path = self.model.save_user_part(
+                element_index, name, overwrite, vendor, part_number
+            )
         except (OSError, ValueError) as error:
             self.statusBar().showMessage(f"Could not save the part: {error}", STATUS_MESSAGE_MS)
             return
@@ -659,7 +686,8 @@ class MainWindow(QMainWindow):
         self.build_gap_menu(element_index).exec(global_position)
 
     def build_gap_menu(self, element_index: int) -> QMenu:
-        """The context menu for the gap behind one element: Lock or Unlock gap, and optimise it.
+        """The context menu for the gap behind one element: Lock or Unlock gap, its medium, and
+        optimise it.
 
         ``element_index`` is SOURCE_GAP_INDEX for the gap from the source plane to the first lens.
 
@@ -680,6 +708,7 @@ class MainWindow(QMainWindow):
             action = menu.addAction("Lock gap")
             action.setEnabled(not (gap.to_image and self.lock_focus_button.isChecked()))
         action.triggered.connect(lambda: self.set_gap_locked(element_index, not gap.locked))
+        self.tools.add_medium_menu(menu, element_index)
         if not gap.to_image:  # autofocus is what optimises the gap to the image plane
             menu.addSeparator()
             self.gap_optimiser.add_menu_entries(menu, element_index)
@@ -707,6 +736,13 @@ class MainWindow(QMainWindow):
         message = self.gap_optimiser.describe_image_plane(focus_z)
         if message:
             self.statusBar().showMessage(message, STATUS_MESSAGE_MS)
+        self.request_update()
+
+    def choose_focus_criterion(self, criterion: str) -> None:
+        """Set what the Focus button and "Lock focus" take as best, and focus by it."""
+        self.model.focus_criterion = criterion
+        if not self.lock_focus_button.isChecked():  # it focuses as it redraws
+            self.run_autofocus()
         self.request_update()
 
     def open_bench_viewer(self) -> None:
@@ -960,13 +996,15 @@ class MainWindow(QMainWindow):
             self.side_view.fit_to_design()
         self.side_view.set_rays_settled(False)  # until the slow plots are updated
         self.side_view.update_view(fast_trace.paths, fast_trace.aperture_open_diameters_mm)
+        self.context_bar.image_radius.show_shape(image_shape(state))
         self.update_teaching_overlays()  # on every change while shown, so they follow a drag
         self.field_editor.show_stop(
             fast_trace.stop_values[state.selected_field_index] if fast_trace.stop_values else None
         )
         self.tools.show_selected_aperture(fast_trace.aperture_open_diameters_mm)
+        self.tools.show_selected_mirror()
         self.refresh_bench_viewer()
-        self.spot_panel.show_result(fast_trace, field_colours(state))
+        self.spot_panel.show_result(fast_trace, field_colours(state), airy_note(state))
         self.through_focus_panel.show_result(through_focus)
         if self.spot_tabs.currentWidget() is self.detector_panel:
             self.show_detector_light(fast_trace.detector_light)
@@ -975,8 +1013,6 @@ class MainWindow(QMainWindow):
         draw_ms = (time.perf_counter() - start) * 1000
 
         self.status_label.show_trace(self.model, fast_trace, self.is_dragging())
-        if not self.is_dragging():
-            self.focus_notice.refresh(self.status_label.output_is_collimated)
         self.side_view.set_timings(trace_ms, draw_ms)
 
         if self.is_dragging():
@@ -1030,6 +1066,9 @@ class MainWindow(QMainWindow):
         if self.is_dragging():
             return  # they are recomputed when the drag ends
         self.side_view.set_rays_settled(True)
+        if not self.update_timer.isActive():  # else a redraw is due, and this runs again after
+            self.status_label.show_settled(self.model)
+            self.focus_notice.refresh(self.status_label.output_is_collimated)
         self.reports.design_settled()
         if self.image_window is not None:
             self.image_window.design_changed()
@@ -1052,7 +1091,17 @@ class MainWindow(QMainWindow):
                 self.psf_panel: reasons["psf"],
             },
         )
+        grey_out_tabs(self.mtf_tabs, {self.mtf_panel: reasons["mtf"]})
         grey_out_tabs(self.field_tabs, {self.field_curvature_panel: reasons["field_curvature"]})
+        # Said on the tabs of the pictures of the image if folds mirror it (hover over a tab).
+        note = image_orientation_text(self.model.state)
+        note_on_tabs(
+            self.spot_tabs,
+            [self.spot_panel, self.detector_panel, self.psf_panel],
+            note,
+        )
+        note_on_tabs(self.mtf_tabs, [self.footprint_panel], note)
+        note_on_tabs(self.field_tabs, [self.distortion_panel, self.back_aperture_panel], note)
 
     def analysis_tab_widgets(self) -> list:
         """The three tab widgets of plots below the side view."""

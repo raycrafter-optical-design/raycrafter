@@ -216,3 +216,34 @@ def test_lock_focus_stays_off_once_the_user_has_used_the_button(window):
     choose(window, "Focused")
 
     assert not window.lock_focus_button.isChecked()
+
+
+def test_a_collapsed_design_bar_offers_the_designs_and_actions_in_a_menu(window, monkeypatch):
+    """Issue #128: in a narrow window the controls are one button with a menu."""
+    bar = window.design_bar
+    keep(window, monkeypatch, "Straight")
+    window.model.state.fields[0].angle_deg = 2.0
+    settle(window)
+    keep(window, monkeypatch, "R&D")
+    bar.set_compact(True)
+    assert bar.design_box.isHidden() and not bar.compact_button.isHidden()
+    assert bar.compact_button.text().startswith("R&&D")  # shown as "R&D"
+
+    def entries() -> dict:
+        bar.fill_compact_menu()
+        return {action.text(): action for action in bar.compact_menu.actions() if action.text()}
+
+    assert list(entries())[:2] == ["R&&D", "Straight"]  # the current one first
+    assert entries()["R&&D"].isChecked() and not entries()["Update this design"].isEnabled()
+    entries()["Straight"].trigger()
+    assert window.model.current_design() == "Straight"
+    assert bar.compact_button.text().startswith("Straight")
+
+    window.model.state.fields[0].angle_deg = 1.0
+    settle(window)
+    assert "(edited)" in bar.compact_button.text()
+    entries()["Update this design"].trigger()
+    assert not window.model.design_is_edited()
+
+    bar.set_compact(False)
+    assert not bar.design_box.isHidden() and bar.compact_button.isHidden()

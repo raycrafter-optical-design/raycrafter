@@ -25,13 +25,15 @@ import numpy as np
 from scipy.optimize import minimize_scalar
 
 from raycrafter.core.analysis import SPOT_RINGS, SpotResult, spot_from_rays
-from raycrafter.core.beam_profile import ray_weights, weighted_mean
+from raycrafter.core.beam_profile import spot_weights, weighted_mean
 from raycrafter.core.collimation import compute_collimation
 from raycrafter.core.field_sweep import default_max_angle_deg
 from raycrafter.core.fields import swung_to_angle
 from raycrafter.core.focal_links import ON_FOCUS_MM, on_focus_tolerance_mm
 from raycrafter.core.focusing import FURTHEST_IMAGE_MM, has_one_beam_angle
+from raycrafter.core.image_surface import on_vertex_plane
 from raycrafter.core.key_planes import KeyPlane, focal_planes, lens_unit
+from raycrafter.core.media import image_index
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.ray_launch import (
     join_rays,
@@ -40,7 +42,7 @@ from raycrafter.core.ray_launch import (
     trace_rays,
 )
 from raycrafter.core.state import BeamField, OpticalState
-from raycrafter.core.stop import filled_stop
+from raycrafter.core.stop import filled_stop, stop_z_mm
 
 NEAR_AXIS_DEG = 0.1  # a beam this close to the axis shows where the paraxial beams cross
 CURVE_POINTS = 21  # angles from 0 to the largest, for the curves of the beam's movement
@@ -144,6 +146,12 @@ class BeamCrossingResult:
         return self.max_shift_mm(z) > NOTICEABLE_SHIFT * self.beam_diameter_mm(z)
 
 
+def _on_vertex_plane(state: OpticalState, spot: SpotResult) -> SpotResult:
+    """The spot with its rays' positions on the plane through the image's vertex."""
+    x, y = on_vertex_plane(state, spot.position_x, spot.position_y, spot.slope_x, spot.slope_y)
+    return replace(spot, position_x=x, position_y=y)
+
+
 def compute_beam_crossing(state: OpticalState) -> BeamCrossingResult:
     """Where the beams cross behind the lenses (see the module docstring).
 
@@ -176,16 +184,19 @@ def compute_beam_crossing(state: OpticalState) -> BeamCrossingResult:
     swung = [swung_to_angle(state, selected, angle) for angle in angles]
     launched, unaimable = launch_fields_reporting(state, swung, optic, pupil_x, pupil_y)
     rays = trace_rays(optic, join_rays(launched))
-    weights = [ray_weights(state, light, pupil_x, pupil_y) for light in swung]
+    weights = [spot_weights(state, light, pupil_x, pupil_y) for light in swung]
     spots = [
         spot_from_rays(
             rays,
             selected.wavelength_um,
             slice(number * pupil_x.size, (number + 1) * pupil_x.size),
             brightness=weights[number],
+            image_index=image_index(state, selected.wavelength_nm),
         )
         for number in range(angles.size)
     ]
+    # Everything here is about planes: carry the rays back from a curved image.
+    spots = [_on_vertex_plane(state, spot) for spot in spots]
     if not spots[0].has_light or 0 in unaimable:
         return BeamCrossingResult(unavailable_reason="No light gets through on the axis")
     # A beam that cannot fill the stop is launched as typed, so it says nothing here.
@@ -233,7 +244,7 @@ def _relay_focal_points(state: OpticalState) -> tuple[tuple[PlaneOffset, ...], K
     stop = filled_stop(state)
     pivot_name, pivot_z = "Source plane", state.source_z
     if stop is not None:
-        pivot_name, pivot_z = "Aperture stop", state.elements[stop.element_index].z
+        pivot_name, pivot_z = "Aperture stop", stop_z_mm(state.elements[stop.element_index])
     rows = (
         (pivot_name, pivot_z, f"F of {first_front.owner}", first_front),
         (f"F of {second_front.owner}", second_front.z_mm, f"F′ of {first_rear.owner}", first_rear),

@@ -33,6 +33,8 @@ def test_tabs_are_greyed_with_the_reason_and_come_back(application, discard_unsa
         assert not enabled(spot_tabs, panel)
         assert "collimated" in spot_tabs.tabToolTip(spot_tabs.indexOf(panel))
     assert not enabled(field_tabs, window.field_curvature_panel)
+    assert not enabled(window.mtf_tabs, window.mtf_panel)
+    assert window.mtf_tabs.currentWidget() is window.ray_fan_panel
     assert spot_tabs.currentWidget() is window.spot_panel  # the first enabled tab
     window.close()
 

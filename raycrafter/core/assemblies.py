@@ -15,7 +15,7 @@ import copy
 from dataclasses import replace
 
 from raycrafter.core import placement
-from raycrafter.core.state import AnyElement, OpticalState, PlacedLens
+from raycrafter.core.state import AnyElement, OpticalState, PlacedLens, PlacedMirror
 
 PLOSSL_NAME = "Plossl pair"
 
@@ -132,9 +132,12 @@ def flip_assembly(state: OpticalState, element_index: int) -> list[int]:
     ------
     ValueError
         If the assembly holds the first lens and turning it would break the rules for the
-        source plane (``placement.source_plane_problem``). Nothing is changed then.
+        source plane (``placement.source_plane_problem``), or if it holds a fold mirror, as
+        light would then meet the fold from the other side. Nothing is changed then.
     """
     members = assembly_indices(state, element_index)
+    if any(isinstance(state.elements[index], PlacedMirror) for index in members):
+        raise ValueError("A fold mirror, or an assembly that holds one, cannot be turned round")
 
     # Try it on copies first, so that a refusal leaves the bench as it was.
     trial = replace(state, elements=[copy.copy(element) for element in state.elements])
@@ -155,6 +158,9 @@ def _mirror(elements: list[AnyElement], members: list[int]) -> None:
     first, last = members[0], members[-1]
     start_z, end_z = elements[first].z, elements[last].back_z
     gap_after_locked = elements[last].locked_to_next  # the gap behind the whole assembly
+    # Each gap keeps its medium (``media``): the inner gaps' come in the reverse order.
+    inner_media = [elements[index].medium_after for index in members[:-1]][::-1]
+    medium_behind = elements[last].medium_after
 
     # Mirror each element about the middle of the stretch: its back vertex lands where the
     # mirror image of its front vertex was.
@@ -169,6 +175,8 @@ def _mirror(elements: list[AnyElement], members: list[int]) -> None:
     # locked, and the gap behind it is unchanged, so set the flags by position again.
     for index in members:
         elements[index].locked_to_next = index < last or gap_after_locked
+    for index, medium in zip(members, [*inner_media, medium_behind], strict=True):
+        elements[index].medium_after = medium
 
 
 def flip_lens(state: OpticalState, element_index: int) -> None:

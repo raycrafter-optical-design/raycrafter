@@ -10,7 +10,10 @@ from urllib.request import Request, urlopen
 import pytest
 
 from raycrafter.core.model import OpticalModel
+from raycrafter.lessons import lesson as lessons
 from raycrafter.lessons import progress
+from raycrafter.lessons.lesson import load_lesson
+from raycrafter.lessons.pages import lesson_player_html
 from raycrafter.lessons.server import LessonCallbacks, LessonServer
 from raycrafter.lessons.session import LessonSession
 
@@ -30,14 +33,14 @@ def focal_length(model: OpticalModel) -> float:
 
 def test_moving_between_steps_restores_the_intended_design_after_edits():
     model, session = OpticalModel(), LessonSession()
-    session.show_step(model, LESSON, 1)
+    session.show_step(model, LESSON, 2)
     assert focal_length(model) == 50.0 and not model.has_unsaved_changes()
     model.state.elements[0].z += 30.0  # the student moves the lens
+    session.show_step(model, LESSON, 3)
     session.show_step(model, LESSON, 2)
-    session.show_step(model, LESSON, 1)
     assert model.state.elements[0].z == 100.0
-    assert model.current_design() == "Step 1: A 50 mm lens"
-    assert [each.name for each in model.named_designs][1] == "Step 2: A 250 mm lens"
+    assert model.current_design() == "Step 2: A 50 mm lens"
+    assert [each.name for each in model.named_designs][2] == "Step 3: A 250 mm lens"
 
 
 def test_leaving_a_lesson_restores_the_users_design(tmp_path):
@@ -48,7 +51,7 @@ def test_leaving_a_lesson_restores_the_users_design(tmp_path):
     model.project_path = Path(tmp_path / "mine.raycrafter")
     before = (model.state, model.named_designs, model.has_unsaved_changes(), model.history)
 
-    session.show_step(model, LESSON, 2)
+    session.show_step(model, LESSON, 3)
     assert model.project_path is None  # Save cannot write the lesson over the user's file
     model.state.elements[0].z += 10.0
     session.end(model)
@@ -60,16 +63,35 @@ def test_leaving_a_lesson_restores_the_users_design(tmp_path):
     session.end(model)  # nothing happens without a lesson
 
 
+def test_the_window_does_not_build_again_what_the_page_was_drawn_from(monkeypatch):
+    """Building a lesson's designs on the window's thread froze it (#131)."""
+    monkeypatch.setattr(lessons, "_built_designs", {})
+    built = []
+    build = lessons.built_bench
+    monkeypatch.setattr(lessons, "built_bench", lambda step: built.append(step) or build(step))
+    lesson_player_html(load_lesson(LESSON))  # as the server's thread does for the page
+    step_count = len(built)
+    model, session = OpticalModel(), LessonSession()
+
+    session.show_step(model, LESSON, 2)
+    model.state.elements[0].z += 30.0  # the student's edit must not reach what is kept
+    session.end(model)
+    session.show_step(model, LESSON, 2)
+
+    assert step_count == len(load_lesson(LESSON).steps) and len(built) == step_count
+    assert model.state.elements[0].z == 100.0
+
+
 def test_the_session_knows_which_step_is_on_the_bench():
     model, session = OpticalModel(), LessonSession()
-    assert not session.is_showing(model, LESSON, 1)
-    session.show_step(model, LESSON, 1)
-    assert session.is_showing(model, LESSON, 1)
-    assert not session.is_showing(model, LESSON, 2) and not session.is_showing(
+    assert not session.is_showing(model, LESSON, 2)
+    session.show_step(model, LESSON, 2)
+    assert session.is_showing(model, LESSON, 2)
+    assert not session.is_showing(model, LESSON, 3) and not session.is_showing(
         model, "real_lenses", 1
     )
     session.end(model)
-    assert not session.is_showing(model, LESSON, 1)
+    assert not session.is_showing(model, LESSON, 2)
 
 
 def test_a_step_that_does_not_exist_is_refused():
@@ -122,7 +144,7 @@ def test_the_server_plays_a_lesson(server):
     index = urlopen(server.url).read().decode()
     assert f'href="{LESSON}/"' in index
     page = urlopen(server.lesson_url(LESSON)).read().decode()
-    assert 'id="next"' in page and page.count('class="step"') == 3
+    assert 'id="next"' in page and page.count('class="step"') == 4
     assert json.loads(urlopen(server.lesson_url(LESSON) + "progress").read()) == {
         "step": 1,
         "seen": [],

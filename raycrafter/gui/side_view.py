@@ -5,7 +5,9 @@ Each field's rays are drawn in the field's colour.
 Lenses and the image plane can be dragged along the axis. Hovering a lens darkens it and
 shows its part number; that lens is the target of the right-click menu and the keyboard
 shortcuts (handled by the main window). Clicking a lens selects it (it stays dark), so
-that its settings can be edited in the context bar; clicking empty space clears that.
+that its settings can be edited in the context bar; clicking empty space clears that. A gap
+filled with a medium is washed in its colour, and clicking it selects it
+(``raycrafter.gui.medium_graphics``).
 The view edits the model directly when something is dragged, then emits ``changed`` so the
 main window recomputes and redraws.
 
@@ -35,6 +37,8 @@ can be hovered and dragged a few pixels either side of its line.
 
 from __future__ import annotations
 
+import math
+
 import numpy as np
 import pyqtgraph as pg
 from PyQt6.QtCore import QEvent, QPoint, QPointF, Qt, QTimer, pyqtSignal
@@ -49,7 +53,6 @@ from raycrafter.core.field_colours import field_colours
 from raycrafter.core.focal_links import gap_notes
 from raycrafter.core.gaps import MIN_IMAGE_GAP_MM, SOURCE_GAP_INDEX, AirGap
 from raycrafter.core.model import OpticalModel
-from raycrafter.core.placement import lens_offset_mm
 from raycrafter.core.plot_geometry import (
     DEFAULT_AXIS_Y_RANGE,
     DEFAULT_AXIS_Z_RANGE,
@@ -57,22 +60,27 @@ from raycrafter.core.plot_geometry import (
     axis_ranges,
     back_aperture_tag_text,
     lens_label_text,
+    mirror_text,
     ray_polylines,
     source_caption,
 )
-from raycrafter.core.state import AXIS_START_Z, AnyElement, PlacedAperture, PlacedLens
+from raycrafter.core.state import AXIS_START_Z, AnyElement, PlacedAperture, PlacedLens, PlacedMirror
 from raycrafter.gui.axis_glyph import AxisGlyph
 from raycrafter.gui.detector_graphics import SideDetector
+from raycrafter.gui.fold_tags import FoldTags
 from raycrafter.gui.gap_dimensions import EDITABLE, FIXED, LOCKED, GapDimensions, GapEditor
+from raycrafter.gui.image_surface_view import SideImageSurface
 from raycrafter.gui.lens_shapes import (
     ApertureShape,
     ElementGraphics,
     Placement,
     drawn_half_height_mm,
     ghost_colour,
+    mirror_is_at,
     paraxial_grab_margin_mm,
     shape_for,
 )
+from raycrafter.gui.medium_graphics import MediumGraphics
 from raycrafter.gui.mirror_graphics import MirrorGraphics
 from raycrafter.gui.plane_guide import PlaneGuide
 from raycrafter.gui.ray_curves import style_ray_curves
@@ -128,6 +136,7 @@ class SideView(pg.PlotWidget):
     changed = pyqtSignal()
     detector_selected = pyqtSignal(bool)  # the detector was selected, or no longer is
     detector_placed = pyqtSignal()  # a click put the detector on the bench
+    image_selected = pyqtSignal(bool)  # the image plane was selected, or no longer is
     detector_menu_requested = pyqtSignal(object)  # a right click on it, at a global QPoint
     element_menu_requested = pyqtSignal(int, QPoint)
     gap_menu_requested = pyqtSignal(int, QPoint)
@@ -213,9 +222,12 @@ class SideView(pg.PlotWidget):
         self.gap_dimensions = GapDimensions(side)
         self.detector = SideDetector(self)
         self.mirror = MirrorGraphics(self.getPlotItem())
+        self.media = MediumGraphics(self)  # immersion media in the gaps
         self.role_markers: RoleMarkers | None = None  # made once the name tag exists
+        self.fold_tags = FoldTags(self)
         self.guide: PlaneGuide | None = None  # likewise
 
+        self.image_surface = SideImageSurface(self)  # a curved image, and its selection
         self.image_line = pg.InfiniteLine(
             angle=90,
             movable=True,
@@ -223,6 +235,7 @@ class SideView(pg.PlotWidget):
             hoverPen=pg.mkPen(palette.IMAGE, width=3),
         )
         side.addItem(self.image_line)
+        self.image_line_curved = False  # its pen shows whether the image is
 
         # The "image" caption is a separate item at a fixed height, moved with the line.
         # (The line's built-in label re-anchors itself on every move, so the text bounced.)
@@ -252,10 +265,21 @@ class SideView(pg.PlotWidget):
         self.role_markers = RoleMarkers(self)
         self.guide = PlaneGuide(self)
 
-    @staticmethod
-    def _image_line_pen():
-        """The image line's normal look: dashed green (solid when hovered)."""
-        return pg.mkPen(palette.IMAGE, width=3, style=Qt.PenStyle.DashLine)
+    def _image_line_pen(self):
+        """The image line's normal look: dashed green (solid when hovered); thin where the
+        image is curved, as the surface is then drawn beside it; solid in the colour of a
+        selection while the image is selected."""
+        curved = math.isfinite(self.model.state.image_tangential_radius_mm)
+        selected = self.image_surface.selected
+        return pg.mkPen(
+            palette.ACCENT if selected else palette.IMAGE,
+            width=1 if curved else 3,
+            style=Qt.PenStyle.SolidLine if selected else Qt.PenStyle.DashLine,
+        )
+
+    def restyle_image_line(self) -> None:
+        """Redraw the image line after what its look depends on has changed."""
+        self.image_line.setPen(self._image_line_pen())
 
     # ------------------------------------------------------------------ drawing
 
@@ -287,6 +311,7 @@ class SideView(pg.PlotWidget):
         self.hovered_index = None
         self.highlighted_element_index = None  # the lens list changed, so the index may be wrong
         self.set_selected_element(None)  # likewise
+        self.media.set_selected_gap(None)  # likewise
 
         side = self.getPlotItem()
         for element in self.model.state.elements:
@@ -333,6 +358,7 @@ class SideView(pg.PlotWidget):
         self.update_source_line()
         self.detector.update()
         self.mirror.update(self.model.state)
+        self.media.update()
 
         self.refresh_element_colours()
         self.update_gap_dimensions()
@@ -424,6 +450,7 @@ class SideView(pg.PlotWidget):
         self.update_gap_dimensions()
         if self.role_markers is not None:
             self.role_markers.update()  # placed in screen pixels too
+        self.fold_tags.update()
 
     def why_gap_is_fixed(self, gap: AirGap) -> str | None:
         """Why this gap cannot be typed, in words for the user; None if it can."""
@@ -501,19 +528,27 @@ class SideView(pg.PlotWidget):
         """Index of the (frontmost) element whose outline contains the point, or None.
 
         A paraxial lens or an aperture has no thickness, so it counts as under the pointer a
-        few pixels either side. An aperture is picked in preference to a lens it touches.
+        few pixels either side. A fold mirror does, in a band round its z and near its tilted
+        face (``mirror_is_at``), but not over the rest of the face, so a lens behind it can
+        still be reached. An aperture or mirror is picked in preference to a lens it touches.
         """
-        grab_margin_mm = paraxial_grab_margin_mm(self.getPlotItem())
-        found_index = found_aperture = None
+        plot_item = self.getPlotItem()
+        grab_margin_mm = paraxial_grab_margin_mm(plot_item)
+        mm_per_pixel = tuple(plot_item.vb.viewPixelSize())
+        found_index = found_thin_insert = None
         for index, element in enumerate(self.model.state.elements):
-            margin_mm = grab_margin_mm if element.thickness == 0.0 else 0.0
-            if element.z - margin_mm <= view_point.x() <= element.back_z + margin_mm and abs(
-                view_point.y()
-            ) <= self.drawn_half_height_mm(index):
+            if isinstance(element, PlacedMirror):
+                found = mirror_is_at(element, view_point, mm_per_pixel)
+            else:
+                margin_mm = grab_margin_mm if element.thickness == 0.0 else 0.0
+                found = element.z - margin_mm <= view_point.x() <= element.back_z + margin_mm and (
+                    abs(view_point.y()) <= self.drawn_half_height_mm(index)
+                )
+            if found:
                 found_index = index
-                if isinstance(element, PlacedAperture):
-                    found_aperture = index
-        return found_index if found_aperture is None else found_aperture
+                if isinstance(element, (PlacedAperture, PlacedMirror)):
+                    found_thin_insert = index
+        return found_index if found_thin_insert is None else found_thin_insert
 
     def open_diameter_mm(self, index: int) -> float:
         """The diameter the aperture at ``index`` has while open, from the last trace."""
@@ -524,9 +559,10 @@ class SideView(pg.PlotWidget):
         return drawn_half_height_mm(self.model.state.elements[index], self.open_diameter_mm(index))
 
     def element_colour(self, index: int) -> str:
-        """Blue for a lens (purple in an assembly), grey for an aperture (paler while open);
-        darker when it, or an element joined to it by locked gaps, is under the pointer
-        or highlighted in the bench viewer. Selection is shown by a glow instead."""
+        """Blue for a lens (purple in an assembly, as is a mirror in one), grey for an aperture
+        (paler while open), steel for a fold mirror; darker when it, or an element joined to it
+        by locked gaps, is under the pointer or highlighted in the bench viewer. Selection is
+        shown by a glow instead."""
         element = self.model.state.elements[index]
         # Elements joined by locked gaps move as one, so they are highlighted as one.
         darkened = []
@@ -538,6 +574,8 @@ class SideView(pg.PlotWidget):
         elif isinstance(element, PlacedAperture):
             normal = palette.APERTURE_OPEN if element.is_open else palette.APERTURE
             hover = palette.APERTURE_OPEN_HOVER if element.is_open else palette.APERTURE_HOVER
+        elif isinstance(element, PlacedMirror) and element.assembly_id is None:
+            normal, hover = palette.FOLD_MIRROR, palette.FOLD_MIRROR_HOVER
         elif element.assembly_id is not None:
             normal, hover = palette.ASSEMBLY, palette.ASSEMBLY_HOVER
         else:
@@ -576,6 +614,7 @@ class SideView(pg.PlotWidget):
         self._place_hover_tag()
         if self.role_markers is not None and self.guide is not None:
             self.role_markers.update()
+            self.fold_tags.update()
             self.guide.update()
 
     def _place_hover_tag(self) -> None:
@@ -617,7 +656,7 @@ class SideView(pg.PlotWidget):
             return
 
         element = self.model.state.elements[self.hovered_index]
-        name = element.name
+        name = mirror_text(element) if isinstance(element, PlacedMirror) else element.name
         if isinstance(element, PlacedLens) and option_key_held():
             # Option (Alt) swaps the part number for the supplier, diameter and focal length.
             focal_length_mm = self.model.lens_focal_length_mm(self.hovered_index)
@@ -712,6 +751,7 @@ class SideView(pg.PlotWidget):
     def place_image_label(self, *_args) -> None:
         """Move the "image" caption to where the image line is."""
         self.image_label.set_plane_z(self.image_line.value())
+        self.image_surface.update(self.image_line.value())
 
     def on_hover(self, scene_position: QPointF) -> None:
         """Track the lens under the pointer; show a left/right arrow over anything draggable.
@@ -732,8 +772,9 @@ class SideView(pg.PlotWidget):
             None if gap is not None or self.detector.hovered else self.element_index_at(view_point)
         )
         self.set_hovered_element(hovered_index)
+        over_medium_gap = gap is None and self.media.on_hover(view_point)  # Immersion tool
 
-        if gap is not None and self.why_gap_is_fixed(gap) is None:
+        if over_medium_gap or (gap is not None and self.why_gap_is_fixed(gap) is None):
             self.viewport().setCursor(Qt.CursorShape.PointingHandCursor)
         elif (
             hovered_index is not None
@@ -741,6 +782,8 @@ class SideView(pg.PlotWidget):
             or self.is_over_source_line(scene_position)
         ):
             self.viewport().setCursor(Qt.CursorShape.SizeHorCursor)
+        elif gap is None and not self.detector.hovered and self.image_surface.is_at(scene_position):
+            self.viewport().setCursor(Qt.CursorShape.PointingHandCursor)  # a click selects it
         else:
             self.viewport().unsetCursor()
         self.place_name_tag()
@@ -810,10 +853,9 @@ class SideView(pg.PlotWidget):
         assert self.guide is not None  # made with the plot
         requested_front_z = self.guide.snapped(pointer_z - placement.length_mm / 2.0)
         free_front_z = self.model.free_front_z(
-            placement.length_mm,
+            placement.elements,
             requested_front_z,
             max_back_z=self.image_max_z() - MIN_IMAGE_GAP_MM,
-            first_lens_offset_mm=lens_offset_mm(placement.elements),
         )
         placement.fits = free_front_z is not None
         placement.move_to(requested_front_z if free_front_z is None else free_front_z)
@@ -845,12 +887,28 @@ class SideView(pg.PlotWidget):
                 QTimer.singleShot(0, lambda: self.open_gap_editor(gap))
                 return
             view_point = self.getPlotItem().vb.mapSceneToView(event.scenePos())
+            if self.media.picking_medium is not None:  # the Immersion tool
+                self.media.fill_at(view_point)
+                return
             on_detector = self.detector.is_at(view_point)
             if not on_detector:
                 self.detector.set_selected(False)
-            self.set_selected_element(None if on_detector else self.element_index_at(view_point))
+            element_index = None if on_detector else self.element_index_at(view_point)
+            on_image = (
+                not on_detector
+                and element_index is None
+                and self.image_surface.is_at(event.scenePos())
+            )
+            if not on_image:
+                self.image_surface.set_selected(False)
+            self.set_selected_element(element_index)
+            # A click in a filled gap selects its medium; anything else clears that.
+            elsewhere = element_index is None and not on_detector and not on_image
+            self.media.select_at(view_point if elsewhere else None)
             if on_detector:
                 self.detector.set_selected(True)
+            if on_image:
+                self.image_surface.set_selected(True)
             return
         self.move_ghost(placement, event.scenePos())  # the ghost may lag a fast click
         if not (placement.fits and placement.is_visible()):
@@ -912,11 +970,13 @@ class SideView(pg.PlotWidget):
         state = self.model.state
         fixed = self.image_line_locked or (bool(state.elements) and state.image_gap_locked)
         fixed = fixed or self.detector.placing  # a click then places, rather than drags
-        if fixed == self.image_line_fixed:
+        curved = math.isfinite(state.image_tangential_radius_mm)
+        if (fixed, curved) == (self.image_line_fixed, self.image_line_curved):
             return
+        self.image_line_curved = curved
         self.image_line_fixed = fixed
         self.image_line.setMovable(not fixed)
-        self.image_line.setPen(self._image_line_pen())  # clears any hover look
+        self.restyle_image_line()  # clears any hover look
         if fixed:
             self.viewport().unsetCursor()
 
@@ -944,6 +1004,10 @@ class SideView(pg.PlotWidget):
         element_index = self.element_index_at(view_point)
         if element_index is not None:
             self.element_menu_requested.emit(element_index, global_position)
+            return
+        gap_index = self.media.gap_at(view_point)  # anywhere in a gap, as on its dimension
+        if gap_index is not None:
+            self.gap_menu_requested.emit(gap_index, global_position)
 
     def on_element_dragged(self, graphics: ElementGraphics) -> None:
         """A lens was dragged: move it and its block, or swap it with a neighbouring block."""

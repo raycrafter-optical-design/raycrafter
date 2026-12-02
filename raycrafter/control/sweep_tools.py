@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
+from raycrafter.control.analysis_tools import orientation_key
 from raycrafter.core import field_sweep, vignetting
 from raycrafter.core.analysis import SpotResult
 from raycrafter.core.model import OpticalModel
@@ -100,6 +101,7 @@ class SweepTools:
                 )
             ],
             "max_walk_mm": _rounded([result.max_walk_mm])[0],
+            **orientation_key(self.model.state),
             "mirror_power": [
                 {"angle_deg": angle, "fraction_of_laser": share}
                 for angle, share in zip(
@@ -141,6 +143,7 @@ class SweepTools:
             "field_of_view_x_mm": view_x,
             "field_of_view_y_mm": view_y,
             "max_radius_mm": max_radius,
+            **orientation_key(self.model.state),
             "grid": {
                 "angle_deg": _rounded(result.grid_angles_deg, 4),
                 "chief_ray_image_mm": [

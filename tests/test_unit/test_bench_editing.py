@@ -50,17 +50,19 @@ def test_zmx_export_writes_a_file(tmp_path, two_identical_lenses):
 def test_free_front_z_snaps_out_of_an_occupied_stretch(two_identical_lenses):
     model = two_identical_lenses
     first, second = model.state.elements
-    thickness = 5.0
+    new = model.make_lens("LA1050")
+    thickness = new.thickness
 
     # Asking for a spot inside the first lens gives the nearest free spot beside it.
     requested = first.z + 0.4 * first.thickness
-    front_z = model.free_front_z(thickness, requested)
+    front_z = model.free_front_z([new], requested)
     assert front_z + thickness <= first.z + 1e-9 or front_z >= first.back_z - 1e-9
 
     # A free spot is returned unchanged.
-    assert model.free_front_z(thickness, 40.0) == pytest.approx(40.0)
+    assert model.free_front_z([new], 40.0) == pytest.approx(40.0)
     # A lens thicker than every gap (the space after the last lens being capped) fits nowhere.
-    assert model.free_front_z(150.0, 40.0, max_back_z=second.back_z + 1.0) is None
+    long_run = [model.make_paraxial_lens(100.0, 0.0), model.make_paraxial_lens(100.0, 150.0)]
+    assert model.free_front_z(long_run, 40.0, max_back_z=second.back_z + 1.0) is None
 
 
 def test_inserted_lens_goes_into_axis_order(two_identical_lenses):
@@ -68,7 +70,7 @@ def test_inserted_lens_goes_into_axis_order(two_identical_lenses):
     first, second = model.state.elements
     gap_middle = 0.5 * (first.back_z + second.z)
     new_lens = model.make_lens("LA1050")
-    new_lens.z = model.free_front_z(new_lens.thickness, gap_middle - new_lens.thickness / 2)
+    new_lens.z = model.free_front_z([new_lens], gap_middle - new_lens.thickness / 2)
 
     index = model.insert_element(new_lens)
     assert index == 1

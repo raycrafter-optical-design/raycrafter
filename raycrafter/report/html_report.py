@@ -24,13 +24,17 @@ import html
 from collections.abc import Callable
 from datetime import datetime
 
+import numpy as np
 from matplotlib.figure import Figure
 
+from raycrafter.core import availability
 from raycrafter.core.analysis import StopSetValues, airy_radius
 from raycrafter.core.back_aperture import back_aperture_index
 from raycrafter.core.beam_crossing import BeamCrossingResult
+from raycrafter.core.beam_profile import airy_name, airy_note
 from raycrafter.core.field_colours import field_colours
 from raycrafter.core.fields import chief_ray_angle_deg
+from raycrafter.core.fold_path import image_orientation_text
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.plot_geometry import (
     back_aperture_text,
@@ -61,6 +65,7 @@ from raycrafter.core.state import (
     AnyElement,
     AnyField,
     ObjectPoint,
+    OpticalState,
     PlacedLens,
     state_from_dict,
 )
@@ -80,6 +85,13 @@ from raycrafter.report.polychromatic_figures import (
 )
 from raycrafter.report.viewer_3d import json_for_script, read_asset
 from raycrafter.report.wavefront_figures import draw_psf, draw_wavefront_vs_field
+
+
+def with_orientation(state: OpticalState, subtitle_html: str) -> str:
+    """A card's subtitle with, after it, the sentence about a mirrored image if the folds of
+    the design make it so (``fold_path.image_orientation_text``)."""
+    note = image_orientation_text(state)
+    return f"{subtitle_html} &middot; {html.escape(note)}" if note else subtitle_html
 
 
 def card_html(
@@ -127,7 +139,7 @@ def wavefront_cards(model: OpticalModel) -> list[str]:
             "psf",
             "Point spread function",
             psf.unavailable_reason,
-            html.escape(psf_text(psf)).replace("   ", " &middot; "),
+            with_orientation(model.state, html.escape(psf_text(psf)).replace("   ", " &middot; ")),
             lambda: figures.figure_to_inline_svg(draw_psf(psf)) + figures.notes_html(psf.notes),
             "span-3",
         ),
@@ -336,10 +348,13 @@ def build_report_html(model: OpticalModel) -> str:
         chip_html("RMS radius", rms_radius_text(spot, "µm")),
     ]
     collimation = model.compute_collimation()
-    # A collimated output has no image, so no f-number or Airy radius; from beams it also
-    # makes the system afocal, with no focal length worth quoting.
+    # A collimated output has no image, so no Airy radius. A system that is afocal, or nearly,
+    # has no focal length or f-number worth quoting.
     has_image = not collimation.is_collimated
-    if summary is not None and (has_image or state.has_finite_object):
+    summary, f_number = availability.first_order(state, summary, collimation)
+    if summary is not None and (
+        state.has_finite_object or has_image or np.isfinite(summary.effective_focal_length)
+    ):
         chips += [
             chip_html("EFL", focal_length_text(summary.effective_focal_length)),
             chip_html("BFL", focal_length_text(summary.back_focal_length)),
@@ -349,11 +364,10 @@ def build_report_html(model: OpticalModel) -> str:
     if state.has_finite_object:
         image_x, image_y = fast_trace.chief_ray_image_points[state.selected_field_index]
         chips.append(chip_html("Image height", image_point_text(image_x, image_y)))
-    f_number = model.compute_f_number() if has_image else None
     if f_number is not None:
         chips.append(chip_html("f-number", f_number_text(f_number)))
     if airy is not None and has_image:
-        chips.append(chip_html("Airy radius", f"{airy * 1000:.1f} µm"))
+        chips.append(chip_html(airy_name(airy_note(state)), f"{airy * 1000:.1f} µm"))
     stop = stop_index(state)
     if stop is not None:
         filled = "filled by the fields" if state.fields_fill_stop else "not filled"
@@ -429,7 +443,7 @@ def build_report_html(model: OpticalModel) -> str:
         card_html(
             "spot",
             "Spot diagram",
-            spot_subtitle,
+            with_orientation(state, spot_subtitle),
             figures.figure_to_inline_svg(figures.draw_spot_diagram(state, fast_trace)),
             "span-2",
         ),
@@ -441,8 +455,13 @@ def build_report_html(model: OpticalModel) -> str:
             lambda: figures.figure_to_inline_svg(figures.draw_through_focus(through_focus)),
             "span-2",
         ),
-        card_html(
-            "mtf", "MTF", angle_text, figures.figure_to_inline_svg(figures.draw_mtf(mtf)), "span-2"
+        analysis_card_html(
+            "mtf",
+            "MTF",
+            mtf.unavailable_reason,
+            angle_text,
+            lambda: figures.figure_to_inline_svg(figures.draw_mtf(mtf)),
+            "span-2",
         ),
         card_html(
             "ray_fan",
@@ -491,7 +510,7 @@ def build_report_html(model: OpticalModel) -> str:
         card_html(
             "footprint",
             "Footprint",
-            " &middot; ".join(footprint_notes),
+            with_orientation(state, " &middot; ".join(footprint_notes)),
             figures.figure_to_inline_svg(figures.draw_footprint(state, footprint)),
             "span-3",
         ),
@@ -544,7 +563,7 @@ def build_report_html(model: OpticalModel) -> str:
             card_html(
                 "back_aperture",
                 "Back aperture",
-                inside,
+                with_orientation(state, inside),
                 figures.figure_to_inline_svg(figures.draw_back_aperture(state, back_aperture)),
                 "span-3",
             ),
@@ -574,9 +593,12 @@ def build_report_html(model: OpticalModel) -> str:
             card_html(
                 "grid_distortion",
                 "Grid distortion",
-                "Where a square grid of beam angles lands"
-                if distortion.is_angle_field
-                else "Where a square grid of object points is imaged",
+                with_orientation(
+                    state,
+                    "Where a square grid of beam angles lands"
+                    if distortion.is_angle_field
+                    else "Where a square grid of object points is imaged",
+                ),
                 figures.figure_to_inline_svg(figures.draw_distortion_grid(distortion)),
                 "span-3",
             ),
@@ -601,7 +623,10 @@ def build_report_html(model: OpticalModel) -> str:
             card_html(
                 "detector",
                 "Detector",
-                f"{html.escape(state.detector.size_text)} &middot; light on it: {shares}",
+                with_orientation(
+                    state,
+                    f"{html.escape(state.detector.size_text)} &middot; light on it: {shares}",
+                ),
                 figures.figure_to_inline_svg(figures.draw_detector(state, detector_light)),
                 "span-3",
             )

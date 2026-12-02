@@ -1,9 +1,13 @@
-"""User parts: assemblies saved by the user, to be inserted again like a catalogue lens.
+"""User parts: lenses and assemblies saved by the user, to be inserted again like a catalogue
+lens.
 
-A user part is a named run of elements (lenses and apertures) with their spacings and orientations, saved from an
-assembly on the bench (``raycrafter.core.assemblies``). Each part is a small JSON file
+A user part is a single lens, or a named run of elements (lenses and apertures) with their
+spacings and orientations saved from an assembly on the bench (``raycrafter.core.assemblies``);
+``part_from_bench`` makes either. A part of one lens may record the lens's vendor and part
+number, e.g. for one imported from another vendor's ZMX file. Each part is a small JSON file
 (``PART_EXTENSION``) in the user's parts folder (``default_parts_folder``), so it is
-available in every design. Its elements are stored as in a project file
+available in every design, until it is renamed (``rename_part``) or deleted
+(``delete_part``). Its elements are stored as in a project file
 (``raycrafter.core.project_file.element_to_dict``), with the first element's front at
 z = 0. It has no Qt code.
 """
@@ -18,17 +22,24 @@ import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from raycrafter.core.project_file import (
-    ProjectFileError,
-    element_from_dict,
-    element_to_dict,
-    make_surfaces_spherical,
+from raycrafter.core.assemblies import assembly_indices
+from raycrafter.core.project_file import ProjectFileError, element_from_dict, element_to_dict
+from raycrafter.core.project_upgrades import add_missing_element_keys
+from raycrafter.core.state import (
+    AnyElement,
+    OpticalState,
+    PlacedLens,
+    new_element_id,
+    raycrafter_version,
 )
-from raycrafter.core.state import AnyElement, new_element_id, raycrafter_version
+from raycrafter.lenscatalog.catalog import LensCatalog
 
 PART_EXTENSION = ".raycrafter-part"
 FORMAT_NAME = "raycrafter-part"
-FORMAT_VERSION = 2  # 2 added aspheric surfaces; version 1 is still read
+# 2: aspheric surfaces (#2); 3, 4: a surface's own clear aperture and stop (#146). 5: fold mirrors (#150).
+# 6: model glasses (#177). 7: windows (#185), model glasses at the e line.
+# 8: the medium behind each element (#186).
+FORMAT_VERSION = 8
 # The elements are listed under "lenses", the name they had before apertures (#71).
 PART_FILE_KEYS = ["format", "format_version", "written_by", "name", "lenses"]
 
@@ -39,7 +50,7 @@ class UserPartError(ValueError):
 
 @dataclass
 class UserPart:
-    """A saved assembly: its name and its elements.
+    """A saved lens or assembly: its name and its elements.
 
     Attributes
     ----------
@@ -47,7 +58,7 @@ class UserPart:
         What the user called it, e.g. ``"4f relay"``.
     elements : list of AnyElement
         In order along the axis, the first front vertex at z = 0. They are in no assembly
-        and have no locks; inserting the part makes them an assembly.
+        and have no locks; inserting two or more makes them an assembly.
     file_path : Path or None
         The file the part was read from or saved to.
     """
@@ -109,6 +120,66 @@ def part_from_elements(name: str, elements: list[AnyElement]) -> UserPart:
     return UserPart(name=name, elements=copies)
 
 
+def part_from_bench(
+    state: OpticalState,
+    element_index: int,
+    name: str,
+    catalog: LensCatalog,
+    vendor: str | None = None,
+    part_number: str | None = None,
+) -> UserPart:
+    """A part made from the assembly this element is in, or from the lens alone if in none.
+
+    Parameters
+    ----------
+    state : OpticalState
+        The bench; it is not changed.
+    element_index : int
+        A lens, or any element of an assembly.
+    name : str
+        What to call the part.
+    catalog : LensCatalog
+        The lens catalogue, whose numbers may not be given to another lens.
+    vendor : str or None
+        Who makes a lens saved on its own. None keeps what the lens has; "" records none.
+    part_number : str or None
+        The part number of a lens saved on its own. None or "" keeps what the lens has.
+
+    Raises
+    ------
+    UserPartError
+        If the element is neither a lens nor in an assembly, the name is blank, a vendor or
+        part number is given for an assembly or a window, or the new vendor and part number
+        are those of a catalogue lens.
+    """
+    members = assembly_indices(state, element_index)
+    element = state.elements[element_index]
+    in_assembly = element.assembly_id is not None
+    if not in_assembly and not isinstance(element, PlacedLens):
+        raise UserPartError("Only a lens or an assembly can be saved as a user part")
+    part = part_from_elements(name, [state.elements[index] for index in members])
+    if vendor is None and part_number is None:
+        return part
+
+    if in_assembly:
+        raise UserPartError("A vendor and part number can be recorded only for a single lens")
+    lens = part.elements[0]
+    assert isinstance(lens, PlacedLens)
+    if lens.window is not None:  # its file entry holds only what it is made from
+        raise UserPartError("A window has no vendor or part number to record")
+    new_vendor = lens.vendor if vendor is None else vendor.strip() or None
+    new_number = (part_number or "").strip() or lens.part_number
+    changed = (new_vendor, new_number) != (lens.vendor, lens.part_number)
+    # A lens is looked up in the catalogue by these (its coating, focal length and glass
+    # catalogue), so a lens of another make must not borrow a catalogue lens's.
+    if changed and catalog.get(new_number, new_vendor) is not None:
+        raise UserPartError(
+            f"{new_number!r} is the number of a lens in the catalogue: record another one"
+        )
+    lens.vendor, lens.part_number = new_vendor, new_number
+    return part
+
+
 def part_file_path(name: str, folder: Path) -> Path:
     """The file a part of this name is saved in: the name with awkward characters replaced."""
     stem = re.sub(r"[^\w .()+-]", "_", name.strip()).strip(" .") or "part"
@@ -134,11 +205,16 @@ def save_part(part: UserPart, folder: Path, overwrite: bool = False) -> Path:
         "lenses": [element_to_dict(element, on_bench=False) for element in part.elements],
     }
     folder.mkdir(parents=True, exist_ok=True)
+    _write_part_data(data, file_path)
+    part.file_path = file_path
+    return file_path
+
+
+def _write_part_data(data: dict, file_path: Path) -> None:
+    """Write the contents of a part file."""
     file_path.write_text(
         json.dumps(data, indent=2, ensure_ascii=False, allow_nan=False) + "\n", encoding="utf-8"
     )
-    part.file_path = file_path
-    return file_path
 
 
 def load_part(file_path: Path) -> UserPart:
@@ -166,9 +242,8 @@ def load_part(file_path: Path) -> UserPart:
     element_list = data["lenses"]
     if not isinstance(data["name"], str) or not isinstance(element_list, list) or not element_list:
         raise UserPartError(f"{file_path.name} needs a name and at least one element")
-    if version == 1:
-        for element_data in element_list:
-            make_surfaces_spherical(element_data)
+    if version != FORMAT_VERSION:  # an older part lacks keys added since
+        add_missing_element_keys(element_list)
     try:
         elements = [
             element_from_dict(element_data, f"element {index}", on_bench=False)
@@ -197,3 +272,71 @@ def load_parts(folder: Path) -> tuple[list[UserPart], list[str]]:
                 problems.append(str(error))
     parts.sort(key=lambda part: part.name.lower())
     return parts, problems
+
+
+def find_part(name: str, folder: Path) -> UserPart:
+    """The part in ``folder`` with this name.
+
+    Raises
+    ------
+    UserPartError
+        If there is none.
+    """
+    for part in load_parts(folder)[0]:
+        if part.name == name:
+            return part
+    raise UserPartError(f"There is no user part called {name!r}")
+
+
+def _file_of_part(name: str, folder: Path) -> Path:
+    """The file of the part with this name (``find_part``)."""
+    file_path = find_part(name, folder).file_path
+    assert file_path is not None  # it was read from a file
+    return file_path
+
+
+def delete_part(name: str, folder: Path) -> None:
+    """Delete the file of the part with this name; it cannot be recovered.
+
+    Designs that already hold the part's elements keep them.
+
+    Raises
+    ------
+    UserPartError
+        If there is no such part.
+    """
+    _file_of_part(name, folder).unlink()
+
+
+def rename_part(name: str, new_name: str, folder: Path) -> Path:
+    """Give a part another name, and its file the name that goes with it; return the file.
+
+    Only the name stored in the file changes: the rest is kept as it was written, in its
+    format version. Assemblies already on a bench keep the name they were inserted with.
+
+    Raises
+    ------
+    UserPartError
+        If there is no part called ``name``, the new name is blank, or another part (or
+        another file in the folder) already has it.
+    """
+    old_path = _file_of_part(name, folder)
+    new_name = new_name.strip()
+    if not new_name:
+        raise UserPartError("A user part needs a name")
+    if new_name == name:
+        return old_path
+
+    if any(part.name == new_name for part in load_parts(folder)[0]):
+        raise UserPartError(f"There is already a user part called {new_name!r}")
+    new_path = part_file_path(new_name, folder)
+    # Names differing only in awkward characters (or, on macOS and Windows, in case) share a
+    # file name. The part's own file may be taken over; any other file must be left alone.
+    if new_path.exists() and not new_path.samefile(old_path):
+        raise UserPartError(f"The name {new_name!r} needs the file {new_path.name}, which exists")
+
+    data = json.loads(old_path.read_text(encoding="utf-8"))
+    data["name"] = new_name
+    _write_part_data(data, old_path)
+    old_path.replace(new_path)
+    return new_path

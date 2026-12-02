@@ -9,6 +9,11 @@ On macOS the bar is drawn in the window's title bar, as Affinity Photo does
 would. The bar keeps clear of the window buttons (red, yellow, green) at its left end. macOS
 would draw the window title over the bar's controls, so the title is hidden there
 (``hide_title_text``) and the bar shows the document's name itself, left of the focus lock.
+
+A toolbar that is too narrow hides whatever is furthest right, the focus lock first. So the
+bar gives way in a set order instead (``ContextBar.fit_to_width``): the document's name is
+shortened, and left out if there is hardly room for it; then the named designs' controls
+collapse to one button. The tool's settings and the focus lock always stay.
 """
 
 from __future__ import annotations
@@ -16,13 +21,15 @@ from __future__ import annotations
 import ctypes
 import ctypes.util
 import sys
+from typing import Protocol
 
 from PyQt6.QtCore import QEvent, QObject, QSize, Qt, pyqtSignal
-from PyQt6.QtGui import QGuiApplication
+from PyQt6.QtGui import QAction, QGuiApplication, QResizeEvent
 from PyQt6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QMainWindow,
+    QPushButton,
     QSizePolicy,
     QStackedWidget,
     QToolBar,
@@ -33,10 +40,14 @@ from PyQt6.QtWidgets import (
 from raycrafter.gui.aperture_slider import ApertureSlider
 from raycrafter.gui.current_first_combo import CurrentFirstComboBox
 from raycrafter.gui.detector_settings import DetectorSettings
+from raycrafter.gui.image_surface_view import ImageRadiusControl
+from raycrafter.gui.medium_settings import MediumSettings
+from raycrafter.gui.mirror_settings import MirrorSettings
 from raycrafter.gui.scaled_slider import ScaledSlider
 from raycrafter.gui.style import CONTEXT_BAR_BOX_HEIGHT_PX, MEDALLION_BUTTON_SIZE_PX
 from raycrafter.gui.tool_icons import ITALIC_F, focal_sign_icon, focus_lock_icon
 from raycrafter.gui.tool_palette import Tool
+from raycrafter.gui.window_settings import WindowSettings
 
 BAR_HEIGHT_PX = 52
 WINDOW_BUTTONS_WIDTH_PX = 78  # room left at the bar's left end for the macOS window buttons
@@ -49,7 +60,10 @@ FOCAL_LENGTH_SLIDER_EXPONENT = 1.5
 DIAMETER_SLIDER_MAXIMUM_MM = 100.0
 DIAMETER_SLIDER_EXPONENT = 1.3
 USER_PART_BOX_WIDTH_PX = 200
+USER_PART_BUTTON_WIDTH_PX = 80
 NO_USER_PARTS = "No user parts saved yet"
+MIN_TITLE_WIDTH_PX = 90  # a document's name shortened to less than this says nothing
+TITLE_MARGIN_PX = 20  # the title label's padding (see raycrafter.gui.style) and a little spare
 
 # Qt 6.9 added Qt::ExpandedClientAreaHint, which lets the window's content extend under the
 # title bar. PyQt6 has no name for it yet: it reuses the bit of the obsolete
@@ -138,6 +152,16 @@ class TitleBarDragger(QObject):
         return False
 
 
+class CollapsibleWidget(Protocol):
+    """A widget of the bar that can be drawn narrower when the bar is short of room."""
+
+    def width_when(self, compact: bool) -> int:
+        """The width it would take, collapsed or not (px)."""
+
+    def set_compact(self, compact: bool) -> None:
+        """Collapse it, or draw it in full."""
+
+
 class ContextBar(QToolBar):
     """The tool's settings on the left, the focus-lock button on the right.
 
@@ -152,6 +176,8 @@ class ContextBar(QToolBar):
         The paraxial focal length or diameter was changed by the user (mm; f may be 0).
     user_part_activated(str)
         A user part was chosen from the drop-down (even the one already shown).
+    user_part_rename_requested, user_part_delete_requested
+        Rename or Delete was pressed, for the part the drop-down shows.
     aperture_changed(object)
         The user set the selected aperture's diameter (mm), or opened it (None).
     aperture_drag_finished
@@ -160,6 +186,8 @@ class ContextBar(QToolBar):
 
     paraxial_changed = pyqtSignal(float, float)
     user_part_activated = pyqtSignal(str)
+    user_part_rename_requested = pyqtSignal()
+    user_part_delete_requested = pyqtSignal()
     aperture_changed = pyqtSignal(object)
     aperture_drag_finished = pyqtSignal()
     paraxial_drag_finished = pyqtSignal()
@@ -186,7 +214,18 @@ class ContextBar(QToolBar):
         self.user_part_page = self._build_user_part_page()
         self.aperture_page = self._build_aperture_page()
         self.detector_page = self._build_detector_page()
+        self.image_page = self._build_image_page()
+        self.mirror_page = self._build_mirror_page()
+        self.window_page = self._new_page()
+        self.window_settings = WindowSettings()  # a window's, selected or being placed
+        self.window_page.addWidget(self.window_settings)
+        self.medium_page = self._new_page()
+        self.medium_settings = MediumSettings()  # the next medium, or a selected gap's
+        self.medium_page.addWidget(self.medium_settings)
         self.page_of_tool: dict[Tool, QWidget] = {
+            Tool.ADD_MIRROR: self.mirror_page.parentWidget(),
+            Tool.ADD_WINDOW: self.window_page.parentWidget(),
+            Tool.ADD_MEDIUM: self.medium_page.parentWidget(),
             Tool.ADD_PARAXIAL_LENS: self.paraxial_page.parentWidget(),
             Tool.ADD_USER_PART: self.user_part_page.parentWidget(),
         }
@@ -199,7 +238,13 @@ class ContextBar(QToolBar):
         spacer.installEventFilter(self.dragger)
         self.addWidget(spacer)
 
+        self.collapsible: CollapsibleWidget | None = None  # see add_before_title
+        self.collapsible_action: QAction | None = None
+        self.title_separator: QAction | None = None  # between it and the document's name
+        self._fitted: tuple | None = None  # what the bar was last fitted to (fit_to_width)
+
         # The document's name (see set_document_title); on macOS the window title is hidden.
+        self.full_title = ""  # the label may show it shortened (see fit_to_width)
         self.document_title = QLabel()
         self.document_title.setObjectName("documentTitle")
         self.document_title.installEventFilter(self.dragger)  # it is part of the title bar
@@ -281,14 +326,14 @@ class ContextBar(QToolBar):
         self.paraxial_changed.emit(*self.paraxial_values_mm())
 
     def _build_user_part_page(self) -> QHBoxLayout:
-        """A drop-down of the saved user parts (see ``set_user_parts``)."""
+        """A drop-down of the saved user parts (see ``set_user_parts``), Rename and Delete."""
         layout = self._new_page()
         part_label = QLabel("Part")
         layout.addWidget(part_label)
         self.user_part_box = CurrentFirstComboBox()
         self.user_part_box.setFixedWidth(USER_PART_BOX_WIDTH_PX)
         self.user_part_box.setToolTip(
-            'Assemblies saved with "Save as user part" (right-click an assembly)'
+            'Lenses and assemblies saved with "Save as user part" (right-click one)'
         )
         self.user_part_box.activated.connect(
             lambda row: self.user_part_activated.emit(self.user_part_box.itemData(row))
@@ -296,6 +341,21 @@ class ContextBar(QToolBar):
         # The bar's boxes are all one height: a combo box is otherwise taller than a spin box.
         self.user_part_box.setFixedHeight(CONTEXT_BAR_BOX_HEIGHT_PX)
         layout.addWidget(self.user_part_box)
+        self.rename_part_button = QPushButton("Rename…")
+        self.rename_part_button.setToolTip("Give the part shown another name")
+        self.rename_part_button.clicked.connect(
+            lambda _checked: self.user_part_rename_requested.emit()
+        )
+        self.delete_part_button = QPushButton("Delete…")
+        self.delete_part_button.setToolTip(
+            "Delete the saved part shown (lenses already on the bench stay)"
+        )
+        self.delete_part_button.clicked.connect(
+            lambda _checked: self.user_part_delete_requested.emit()
+        )
+        for button in (self.rename_part_button, self.delete_part_button):
+            button.setFixedSize(USER_PART_BUTTON_WIDTH_PX, CONTEXT_BAR_BOX_HEIGHT_PX)
+            layout.addWidget(button)
         return layout
 
     def _build_aperture_page(self) -> QHBoxLayout:
@@ -319,6 +379,28 @@ class ContextBar(QToolBar):
         layout = self._new_page()
         self.detector_settings = DetectorSettings()
         layout.addWidget(self.detector_settings)
+        return layout
+
+    def _build_image_page(self) -> QHBoxLayout:
+        """The radii of the selected image surface (see ``ImageRadiusControl``)."""
+        layout = self._new_page()
+        self.image_radius = ImageRadiusControl()  # connected by the main window
+        layout.addWidget(self.image_radius)
+        return layout
+
+    def show_image_page(self) -> None:
+        """Show the settings of the selected image plane."""
+        self.pages.setCurrentWidget(self.image_page.parentWidget())
+
+    def is_showing_image_page(self) -> bool:
+        """True while the bar holds the image plane's settings."""
+        return self.pages.currentWidget() is self.image_page.parentWidget()
+
+    def _build_mirror_page(self) -> QHBoxLayout:
+        """The selected fold mirror's, or the next one's, settings (see ``MirrorSettings``)."""
+        layout = self._new_page()
+        self.mirror_settings = MirrorSettings()
+        layout.addWidget(self.mirror_settings)
         return layout
 
     def show_detector_page(self) -> None:
@@ -365,15 +447,21 @@ class ContextBar(QToolBar):
         self.focal_length.set_value(focal_length_mm)
         self.diameter.set_value(diameter_mm)
 
-    def set_user_parts(self, part_labels: list[tuple[str, str]]) -> None:
-        """Fill the user part drop-down with (label, part name) pairs, keeping the choice."""
-        previous_name = self.user_part_box.currentData()
+    def set_user_parts(
+        self, part_labels: list[tuple[str, str]], chosen_name: str | None = None
+    ) -> None:
+        """Fill the user part drop-down with (label, part name) pairs.
+
+        It shows ``chosen_name``, or, without one, keeps the choice it had.
+        """
+        previous_name = chosen_name or self.user_part_box.currentData()
         self.user_part_box.clear()
         for label, name in part_labels:
             self.user_part_box.addItem(label, name)
         if not part_labels:
             self.user_part_box.addItem(NO_USER_PARTS, None)
-        self.user_part_box.setEnabled(bool(part_labels))
+        for widget in (self.user_part_box, self.rename_part_button, self.delete_part_button):
+            widget.setEnabled(bool(part_labels))
         row = self.user_part_box.findData(previous_name)
         self.user_part_box.setCurrentIndex(max(row, 0))
 
@@ -382,14 +470,90 @@ class ContextBar(QToolBar):
         return self.user_part_box.currentData()
 
     def add_before_title(self, widget: QWidget) -> None:
-        """Put a widget, e.g. the named designs' bar, just left of the document's name."""
-        self.insertWidget(self.document_title_action, widget)
-        separator = self.insertSeparator(self.document_title_action)
-        assert separator is not None
+        """Put the named designs' bar (a ``CollapsibleWidget``) just left of the document's
+        name."""
+        self.collapsible = widget  # type: ignore[assignment]
+        self.collapsible_action = self.insertWidget(self.document_title_action, widget)
+        self.title_separator = self.insertSeparator(self.document_title_action)
 
     def set_document_title(self, title: str, modified: bool) -> None:
         """Show the document's name, with " (edited)" while it has unsaved changes."""
-        self.document_title.setText(f"{title} (edited)" if modified else title)
+        self.full_title = f"{title} (edited)" if modified else title
+        self.document_title.setText(self.full_title)
+        self.fit_to_width()
+
+    # ------------------------------------------------------------------ fitting
+
+    def resizeEvent(self, event: QResizeEvent) -> None:
+        """Fit the bar's contents to its new width."""
+        self.fit_to_width()
+        super().resizeEvent(event)
+
+    def event(self, event: QEvent) -> bool:
+        """Fit again when a control changes size, e.g. another tool's page is shown."""
+        if event.type() == QEvent.Type.LayoutRequest:
+            self.fit_to_width()
+        return super().event(event)
+
+    def fit_to_width(self) -> None:
+        """Shorten the document's name, then collapse the named designs, so that the tool's
+        settings and the focus lock stay in the bar."""
+        if self.collapsible is None:
+            return
+        rest = self._width_of_the_rest()
+        available = self.width() - rest
+        compact = self.collapsible.width_when(False) > available
+        self.collapsible.set_compact(compact)
+        self._fit_title(available - self.collapsible.width_when(compact))
+
+        # A widget in the overflow menu is hidden, so its change of size goes unnoticed by
+        # the toolbar's layout: tell it, but only on a change, as telling it brings us back.
+        fitted = (self.width(), rest, compact, self.document_title.text())
+        layout = self.layout()
+        if fitted != self._fitted and layout is not None:
+            self._fitted = fitted
+            layout.invalidate()
+
+    def _width_of_the_rest(self) -> int:
+        """The width of everything but the named designs and the document's name (px),
+        including the spacing between all the bar's items."""
+        layout = self.layout()
+        assert layout is not None
+        margins = layout.contentsMargins()
+        total = margins.left() + margins.right()
+        actions = self.actions()
+        total += layout.spacing() * max(len(actions) - 1, 0)
+        for action in actions:
+            if action in (self.collapsible_action, self.document_title_action):
+                continue
+            widget = self.widgetForAction(action)
+            if widget is None or not action.isVisible():
+                continue
+            if widget is self.pages:  # as wide as the page showing
+                widget = self.pages.currentWidget()
+                assert widget is not None
+            widget.ensurePolished()
+            width = max(widget.sizeHint().width(), widget.minimumWidth())
+            total += min(width, widget.maximumWidth())
+        return total
+
+    def _fit_title(self, room_px: int) -> None:
+        """Show the document's name in ``room_px``: shortened in the middle, or not at all."""
+        self.document_title.ensurePolished()
+        metrics = self.document_title.fontMetrics()
+        fits = metrics.horizontalAdvance(self.full_title) + TITLE_MARGIN_PX <= room_px
+        shown = fits or room_px >= MIN_TITLE_WIDTH_PX
+        text = self.full_title
+        if shown and not fits:
+            text = metrics.elidedText(
+                self.full_title, Qt.TextElideMode.ElideMiddle, room_px - TITLE_MARGIN_PX
+            )
+        if self.document_title.text() != text:
+            self.document_title.setText(text)
+        self.document_title.setToolTip("" if fits else self.full_title)
+        for action in (self.title_separator, self.document_title_action):
+            if action is not None and action.isVisible() != shown:
+                action.setVisible(shown)
 
     def _show_lock_state(self, locked: bool) -> None:
         """A closed red padlock while focus is locked, an open grey one otherwise."""

@@ -24,16 +24,19 @@ from dataclasses import dataclass, fields, replace
 import numpy as np
 
 from raycrafter.core import gaps, moving
+from raycrafter.core.analysis import SPOT_RINGS
+from raycrafter.core.beam_profile import spot_weights, weighted_mean
+from raycrafter.core.best_focus import best_focus_offset
+from raycrafter.core.media import medium_index
 from raycrafter.core.optic_builder import build_optic, is_afocal
 from raycrafter.core.ray_launch import launch_rays, pupil_points, trace_rays
 from raycrafter.core.replacement import lenses_alone
-from raycrafter.core.state import AnyElement, OpticalState, PlacedLens
+from raycrafter.core.state import AnyElement, OpticalState, PlacedLens, PlacedMirror
 
 FRONT_FOCAL = "front focal point"
 REAR_FOCAL = "rear focal point"
 FOCUS = "focus"
 
-FOCUS_RINGS = 3  # of the hexapolar pattern whose smallest spot is a focus
 # Rays count as coming to a focus in a space if their spot shrinks to this fraction of its
 # size as they enter it. A nearly collimated beam has a faint minimum that is no focus.
 FOCUS_SHRINK = 0.25
@@ -121,11 +124,15 @@ def focal_planes(state: OpticalState, indices: tuple[int, ...]) -> list[KeyPlane
     if not glass:
         return []
     first, last = glass[0], glass[-1]
+    wavelength_nm = state.selected_field.wavelength_nm
+    # The media either side count (#188): a focus in water is n times as far away.
+    in_front = state.medium_behind(indices[0] - 1)
     if len(glass) == 1 and first.paraxial_focal_length_mm is not None:
         focal_length_mm = first.paraxial_focal_length_mm
-        front_z, rear_z = first.z - focal_length_mm, first.z + focal_length_mm
+        front_z = first.z - medium_index(in_front, wavelength_nm) * focal_length_mm
+        rear_z = first.z + medium_index(first.medium_after, wavelength_nm) * focal_length_mm
     else:
-        alone = lenses_alone(glass, state.selected_field.wavelength_um * 1000.0)
+        alone = lenses_alone(glass, wavelength_nm, in_front)
         with np.errstate(divide="ignore", invalid="ignore"):
             paraxial = build_optic(alone).paraxial
             # Optiland gives the front focal point relative to the first surface, and the
@@ -155,11 +162,17 @@ def all_focal_planes(state: OpticalState) -> list[KeyPlane]:
 
 def foci(state: OpticalState) -> list[KeyPlane]:
     """Where the selected field's rays come to a focus, in each space after an element."""
-    surfaced = [index for index, element in enumerate(state.elements) if element.surface_count]
+    # A fold mirror bends nothing: a focus is found in the whole space after a lens or aperture,
+    # up to the next of them, with any mirrors there looked through.
+    surfaced = [
+        index
+        for index, element in enumerate(state.elements)
+        if element.surface_count and not isinstance(element, PlacedMirror)
+    ]
     if not surfaced:
         return []
     optic = build_optic(state)
-    pupil_x, pupil_y = pupil_points("hexapolar", FOCUS_RINGS)
+    pupil_x, pupil_y = pupil_points("hexapolar", SPOT_RINGS)
     trace_rays(optic, launch_rays(state, state.selected_field, optic, pupil_x, pupil_y))
     records = {
         name: np.asarray(getattr(optic.surfaces, name), dtype=float)
@@ -168,6 +181,7 @@ def foci(state: OpticalState) -> list[KeyPlane]:
     # Optiland's z has its own origin, anchored on the first surface.
     bench_offset = state.first_surface_z() - float(optic.surfaces[1].geometry.cs.z)
     field_number = state.selected_field_index
+    weights = spot_weights(state, state.selected_field, pupil_x, pupil_y)
 
     found = []
     for position, element_index in enumerate(surfaced):
@@ -182,6 +196,7 @@ def foci(state: OpticalState) -> list[KeyPlane]:
             {name: values[last_surface] for name, values in records.items()},
             bench_offset,
             element.back_z,
+            weights,
         )
         if z_mm is not None and element.back_z < z_mm < space_end:
             found.append(KeyPlane(z_mm, FOCUS, (element_index,), f"Field {field_number}"))
@@ -189,10 +204,10 @@ def foci(state: OpticalState) -> list[KeyPlane]:
 
 
 def _smallest_spot_z(
-    rays: dict[str, np.ndarray], bench_offset_mm: float, start_z: float
+    rays: dict[str, np.ndarray], bench_offset_mm: float, start_z: float, weights: np.ndarray
 ) -> float | None:
-    """The z where straight rays, given as they leave a surface, make their smallest spot;
-    None if too few get there or they do not shrink to a focus."""
+    """The z where straight rays, given as they leave a surface, make their smallest spot,
+    each counted by its weight; None if too few get there or they do not shrink to a focus."""
     alive = (rays["intensity"] > 0) & np.isfinite(rays["x"]) & np.isfinite(rays["y"])
     alive &= np.isfinite(rays["N"]) & (rays["N"] != 0)
     if alive.sum() < 3:
@@ -203,20 +218,24 @@ def _smallest_spot_z(
     # Each ray as position = at_zero + slope * z.
     x_at_zero = rays["x"][alive] - slope_x * z
     y_at_zero = rays["y"][alive] - slope_y * z
-    spread = np.var(slope_x) + np.var(slope_y)
-    if spread < 1e-14:
+    weights = weights[alive]
+    if _variance(slope_x, weights) + _variance(slope_y, weights) < 1e-14:
         return None  # parallel rays
-    covariance = (
-        np.cov(x_at_zero, slope_x, bias=True)[0, 1] + np.cov(y_at_zero, slope_y, bias=True)[0, 1]
-    )
-    best_z = float(-covariance / spread)
+    best_z = best_focus_offset((x_at_zero, y_at_zero), (slope_x, slope_y), weights)
 
     def size(at_z: float) -> float:
-        return float(np.var(x_at_zero + slope_x * at_z) + np.var(y_at_zero + slope_y * at_z))
+        return _variance(x_at_zero + slope_x * at_z, weights) + _variance(
+            y_at_zero + slope_y * at_z, weights
+        )
 
     if size(best_z) > FOCUS_SHRINK**2 * size(start_z):
         return None
     return best_z
+
+
+def _variance(values: np.ndarray, weights: np.ndarray) -> float:
+    """The variance of the rays' ``values``, each counted by its weight."""
+    return weighted_mean((values - weighted_mean(values, weights)) ** 2, weights)
 
 
 # ---------------------------------------------------------------------- putting on planes

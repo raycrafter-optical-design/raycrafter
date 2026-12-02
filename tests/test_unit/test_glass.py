@@ -280,8 +280,13 @@ def test_absorption_data_far_from_the_wavelength_are_not_used(material, waveleng
 
 
 def test_a_material_with_no_dispersion_formula_gives_no_gdd():
-    assert np.isnan(group_velocity_dispersion("WATER", 800.0)[0])
+    assert np.isnan(group_velocity_dispersion("H2O", 800.0)[0])  # Optiland's table (Hale)
     assert np.isfinite(group_velocity_dispersion("N-BK7", 800.0)[0])
+
+
+def test_water_has_its_published_group_velocity_dispersion():
+    """RayCrafter's water is Daimon and Masumura's formula (#186): about 25 fs^2/mm at 800 nm."""
+    assert group_velocity_dispersion("WATER", 800.0)[0] == pytest.approx(24.9, abs=0.5)
 
 
 def test_there_is_no_field_minus_one():

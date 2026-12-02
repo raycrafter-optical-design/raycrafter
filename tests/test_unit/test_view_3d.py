@@ -39,3 +39,19 @@ def test_a_fitted_camera_sees_every_corner(view, aspect):
     )
     assert screen.max() <= 1.0
     assert screen.max() > 0.8 / FIT_MARGIN
+
+
+def test_every_kind_of_scene_object_has_a_line_width():
+    from raycrafter.core import scene
+    from raycrafter.gui.view_3d import LINE_WIDTH_PX
+
+    kinds = {
+        scene.LENS,
+        scene.APERTURE,
+        scene.MIRROR,
+        scene.DETECTOR,
+        scene.RAYS,
+        scene.PLANE,
+        scene.AXIS,
+    }
+    assert set(LINE_WIDTH_PX) == kinds

@@ -1,14 +1,14 @@
 # bench: the bench state and every edit to it
 
 ## Scope
-`c.__init__` (exports OM) `c.state` `c.model` `c.placement` `c.apertures` `c.detector`
+`c.__init__` (exports OM) `c.state` `c.model` `c.placement` `c.apertures` `c.fold_mirrors` `c.windows` `c.media` `c.detector` `c.image_surface`
 `c.stop` `c.back_aperture` `c.key_planes` `c.moving` `c.gaps` `c.assemblies` `c.plossl` `c.replacement` `c.gap_optimisation` `c.focusing` `c.focal_links` `c.history` `c.examples`
 `c.named_designs`.
 Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane` `test_assemblies`
 `test_plossl` `test_lens_replacement` `test_gap_optimisation` `test_undo` `test_unsaved_changes`
-`test_apertures` `test_aperture_in_locked_gap` `test_detector` `test_stop` `test_back_aperture`
-`test_key_planes` `test_focusing` `test_focal_links` `test_examples`; gui `test_placing` `test_gaps` `test_assemblies` `test_undo`
-`test_apertures` `test_detector`.
+`test_apertures` `test_fold_mirrors` `test_windows` `test_media` `test_aperture_in_locked_gap` `test_detector` `test_image_surface` `test_stop` `test_back_aperture`
+`test_key_planes` `test_rim_clearance` `test_focusing` `test_focal_links` `test_examples`; gui `test_placing` `test_gaps` `test_assemblies` `test_undo`
+`test_apertures` `test_detector`. Also unit `test_placing_beside_apertures`.
 
 ## Map
 - `c.state`: data only. Elements: `PlacedLens` (prescription, z, flip, size) and
@@ -23,11 +23,29 @@ Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane
   (`source_plane_problem`, `front_limits`, `keep_source_gap`, `FIRST_ELEMENT_MIN_Z`).
 - `c.apertures`: `make_aperture`, `set_aperture_diameter`, `open_diameter_mm` (drawn size of
   an open one).
+- `c.fold_mirrors`: flat fold mirrors (`PlacedMirror`, #150): `make_mirror`, `set_mirror`,
+  `face_axes`, `rim_points` (outline for drawing). Traced unfolded, as a tilted air surface with
+  the face's outline (`c.optic_builder`); `z` stays distance along the light.
+- `c.windows`: flat plates (#185): `make_window`, `set_window` (placed as a replaced lens:
+  locked gaps first, else centred), `WINDOW_COATINGS` (Thorlabs and Edmund tables). A window
+  is a `PlacedLens` with `window` (`WindowSpec`: material, thickness, coating) set.
+- `c.media`: a medium in a gap (#186): `set_gap_medium` (with `joined_gaps` across open
+  apertures), `open_aperture_problem`, `check_numerical_apertures`, `medium_index`. Kept as
+  `medium_after` of the element in front (`OS.source_medium` for the SP gap); the reorder
+  rules are in its docstring and in `c.placement`, `c.moving`, `c.assemblies`, `c.replacement`.
 - `c.detector`: the sensor on the IP (`OS.detector`, one at most): `set_detector`,
   `changed_detector`, `remove_detector`, `place_detector`; equal-area `pupil_points` and
   `contains`. `c.analysis` traces them.
+- `c.image_surface`: the IMG shape (#191): `ImageShape` (`image_shape(state)`) of
+  `OS.image_tangential_radius_mm` (y-z) and `OS.image_sagittal_radius_mm` (x-z), inf = flat,
+  + = centre towards +z; equal = sphere ("bowl"), else a toroid as Zemax TOROIDAL.
+  `set_image_radius` (one radius = bowl), `image_sag_mm`, `on_shifted_image` (moving the IMG
+  moves the surface: use it, not position + slope*t), `on_vertex_plane` (for results about planes).
 - `c.stop`: which element is the aperture stop (`is_stop`, one at most) and whether the flds
-  fill it (`OS.fields_fill_stop`): `set_stop`, `set_fields_fill_stop`, `filled_stop`.
+  fill it (`OS.fields_fill_stop`): `set_stop`, `set_fields_fill_stop`, `filled_stop`; where in
+  the element it is (`stop_surface_number`, `stop_z_mm`, `stop_radius_mm`: a design's own
+  stop, else the front). A design brings its stop (`take_up_own_stop`, called by
+  `c.placement` and `c.replacement` as lenses go on the bench).
 - `c.back_aperture`: which element the beams are looked at on (`is_back_aperture`, one at most):
   `set_back_aperture`, `back_aperture_index`, `clear_radius_mm`. Analysed by `c.field_sweep`.
 - `c.key_planes`: focal points of each lens or asm (`all_focal_planes`, `lens_unit`), foci of the
@@ -36,18 +54,25 @@ Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane
   apertures).
 - `c.gaps`: `AirGap`, `air_gaps`, `set_gap`, `set_gap_locked`, `block_indices`/`blocks`,
   `is_held_aperture`,
-  `minimum_gap_mm` (uses surface sag), `MIN_IMAGE_GAP_MM`.
+  `minimum_gap_mm` / `touching_gap_mm` (use surface sag), `Clearances` (what an edit may leave), `MIN_IMAGE_GAP_MM`, `gap_index_at` (picking a gap at a z),
+  `facing_surface`.
 - `c.assemblies`: make/split/flip asm; `flip_lens`.
 - `c.plossl`: `make_plossl` (from one lens), `face_as_plossl`, `replace_plossl_pair`.
 - `c.replacement`: replace a lens/run in place, anchored on rear PP.
-- `c.gap_optimisation`: `optimise_gap` (collimate / focus) on a copy; `apply_optimisation`;
+- `c.gap_optimisation`: `optimise_gap` (collimate / focus) on a copy; a heavily cut beam is
+  measured with a fitted pattern (`c.pupil_fit`, #193); `apply_optimisation`;
   `suggest_flip`. Slow path only.
 - `c.focusing`: where the IP belongs. `focus_z` (the IP only, as "Lock focus" uses): a real
   focus; else for a collimated output `collimated_image_z` (one beam angle: just behind the
   last element; else `source_image_z`); else refused. `autofocus` also puts SP on the first
   lens where `source_may_go_to_first_lens`. `gap_optimisation.apply_optimisation` does the same
   after collimating the system (#57). Its tests `real_focus_z` and `is_collimated` are also
-  those of `c.availability` (analyses.md).
+  those of `c.availability` (analyses.md), and `real_focus_z` also of rays through focus and the
+  focal shift. A real focus: behind the last lens, within `FURTHEST_FOCUS_MM` (3000) of it,
+  collimated or not, and narrower than `FOCUS_SHRINK` of the light at the lens (#167).
+  Criterion at a real focus: `FOCUS_ON_SPOT` (default) or `FOCUS_ON_WAVEFRONT`
+  (`PupilWave.best_focus_offset_mm`, closed form). `OM.focus_criterion` = the window's choice
+  (Focus button, "Lock focus"); not in OS, not saved. `Bench`/agents pass `criterion`, default spot.
 - `c.focal_links`: planes beside a lens or asm against its focal points (#57): `focal_links`
   (SP, apertures, IP), `gap_notes` (what SV's gap labels add), `planes_matter` (when "close but
   off" is worth saying), `FocusWatch` (a lens change took a plane off), `put_back_on_focus`
@@ -84,13 +109,21 @@ Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane
   edit that copies an element decides which copy keeps the id: a replacement takes the old
   one's (`c.replacement`), added copies get new ones (`c.plossl`, `UserPart.elements_at`;
   `c.placement` renews any id already taken).
-- `OS.elements` mixes lenses and apertures: index code works on elements; code that needs optics
+- A gap's medium travels like its lock: any new edit that reorders, adds or copies elements must
+  keep each gap's `medium_after` (`c.media` docstring). A medium changes only at a surface: an
+  open aperture never separates two media.
+- `OS.elements` mixes lenses, apertures and fold mirrors: index code works on elements; code that needs optics
   of a lens uses `OS.lenses` or `isinstance(e, PlacedLens)`.
 - "First lens" and "first element" differ. Source gap, object-point aiming and object distance
   use the first *lens* (`first_lens_z`); OL's z origin uses the first *surface*
   (`first_surface_z`).
 - Every edit that can move the first lens or put something in front of the SP checks
   `placement.source_plane_problem` (on a copy first) and refuses.
+- A fold mirror is a "thin insert" (`c.state.is_thin_insert`) as an aperture is: the rules for
+  placing, locked gaps and deleting test that, not `PlacedAperture`. It is never the stop or the
+  back aperture, and an assembly holding one cannot be flipped. Its face reaches in front of and
+  behind its z; nothing keeps it clear of its neighbours. `OS.last_back_z_ignoring_mirrors` and
+  `first_surface_z_ignoring_mirrors` are what analyses use to see the lenses (analyses.md).
 - The detector is not an element: it lives on the IP, blocks nothing and is not in OL or ZMX.
 - The back aperture is a mark like the stop: replacing the lens passes it on, a Plossl keeps it
   on its first lens, it changes no optics (left out of `modified_since_import`), not in ZMX. It
@@ -101,12 +134,19 @@ Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane
 - An open aperture has no OL surface (`surface_count` 0), so it cannot change a result.
 - A block of apertures alone is "loose": lenses never swap with or push it (`c.moving`). Only a
   single aperture enters locked gaps; a joined group of them does not.
-- Elements never overlap. A lens block dragged past the centre of a neighbouring block -> swap.
+- Elements never overlap, at the vertices or towards the rim: dragging, placing, appending,
+  inserting and swapping keep `gaps.touching_gap_mm` between neighbours. A pair already closer
+  (imported) may stay so but not get closer (`gaps.Clearances`). Flipping and replacing do not
+  check the rim yet. A lens block dragged past the centre of a neighbouring block -> swap, if
+  the wider gap it may need fits (`moving._try_swap`).
 - Locked gaps join lenses into a block that moves as one; asm inner gaps are always locked.
 - Locked gaps and thickness: a lens, real or paraxial, never goes into a locked gap without
   unlocking it. An aperture (no thickness) may, placed or dragged there: it splits the gap into
   two locked ones and joins the asm; nothing else moves. Dragged on, or deleted, it leaves what
   was around it locked and the asm whole (`c.moving`).
+- Several elements may share a z (an aperture touching a lens): z alone gives no order
+  (`placement._insertion_index`). A drag never brings the first element or the image gap
+  inside their limits (`moving._end_limits`).
 - SP never behind the first lens. SP gap locked at 0 mm by default, so SP follows the first lens.
   Edits that can move the first lens go through `c.placement` (e.g. `placement.set_gap`, not
   `gaps.set_gap`). `project_file.save_project` refuses a design that would not load.
@@ -279,3 +319,64 @@ written to project or ZMX files; a replacement takes over the old lens's id. Par
 W: an index changes as elements move, also by hand between two calls of a connected script.
 Scripts need to hold a lens only while they run; saving ids needs a new file format. Random,
 not counted: a stale id never matches an element of a later session.
+
+### 261201 Fold mirrors: straight path, traced unfolded (#60, #150)
+D: a flat mirror is an element (`PlacedMirror`) with no thickness along the path, traced as a
+tilted air surface that clips; nothing reflects. z is distance along the light. Round,
+rectangular or elliptical (45 degrees). Never the stop; may go into locked gaps and assemblies,
+as apertures may; an assembly holding one is not flipped. Rob agreed.
+W: OL is wrong or refuses after a mirror (thin lens, paraxial engine: evaluation issues 1, 2, 8),
+and unfolded every length rule and analysis carries over. Cannot do tilted plates, curved or
+scanning mid-path mirrors (#151).
+
+### 261201 A design brings its own stop, filled (#146)
+D: a lens with its own stop put on a bench with no stop becomes the stop and the fields fill it
+(not with the scan mirror on). Added, inserted or swapped in; not on loading a file.
+W: Rob chose this over only tagging it, or nothing: a design's rays should go through its iris
+without being asked. Typed widths and object NA are then unused until filling is unticked.
+
+### 261201 Autofocus may go by the RMS wavefront error
+D: second criterion beside the smallest RMS spot (still the default), of the selected fld only.
+Right-click menu of the Focus button; "Lock focus" follows it. Rob asked for Zemax's most
+plausible alternative.
+W: with spherical aberration the smallest spot is a ring. Zemax's Quick Focus has spot radial, x,
+y, and wavefront; x and y are for astigmatism. Zemax averages all flds and wavelengths; RaCr not.
+
+### 261202 A window is a PlacedLens made from a WindowSpec (#185)
+D: flat plate = `PlacedLens` with two flat surfaces and `window` (material, thickness, coating);
+diameter = lens's. Saved as its spec (element type "window"). Edits go through
+`replacement.replace_lens`. Coatings: Thorlabs and Edmund broadband tables. Rob agreed.
+W: every lens rule (move, locks, drawing, trace, transmission, STEP, ZMX) works unchanged; a new
+element kind would touch every one.
+
+### 261202 A medium per gap, kept by the element in front (#186)
+D: each gap's medium = `medium_after` of the element in front (SP gap: `OS.source_medium`), incl.
+the SP and IP gaps; nothing beyond those planes is traced. An element put into a filled gap
+fills both sides; deleting keeps the medium in front. Open apertures never separate media.
+Rob chose a medium per gap over a fluid region with its own ends.
+W: same mechanism as locks; a region with ends needs rules for elements inside it.
+
+### 261202 Drags, placing and swaps keep concave faces clear at the rim (#58)
+D: neighbours keep `touching_gap_mm`. A bench that already overlaps loads unchanged and can be
+edited, but a pair never gets closer. A swap widens the inner gap, moving the pair into the
+free gaps either side if need be; with no room it is not made.
+X: in 261126 "Typed gaps refused, not adjusted", dragging left unchanged.
+
+### 261202 The image surface may be a sphere (#191)
+D: `OS.image_radius_mm`. Moving the image moves the sphere, and results about planes use the
+plane through its vertex.
+W: needed to match Zemax on the TWINKLE lenses; position + slope*shift through focus was 4 %
+off on a steep case, so rays are intersected with the moved sphere.
+
+### 261202 The image has a tangential and a sagittal radius (#191)
+D: two radii; equal = a sphere, else a toroid as Zemax's TOROIDAL. "Bowl" (keep them equal) is
+the window's editing aid, not saved. Format 20.
+W: a toroid has exact circles in both planes and is what Zemax exchanges; Optiland's biconic is
+a sum of two circles, no sphere when the radii are equal.
+
+### 261202 One test for a real focus, measured from the last lens (#167)
+D: `focusing.real_focus_z` for autofocus, through-focus, rays through focus and focal shift; a
+focus counts up to 3000 mm behind the last lens, collimated or not. Rob chose this.
+W: they disagreed (600 mm for a collimated output vs 2000 mm, NA > 1e-4), both from the IP, so
+autofocus depended on where the IP was. 3000 covers the f = 2500 catalogue lens. Rejected: 2000;
+600 for collimated outputs (a 1 mm beam through f = 1000 mm would have no focus).

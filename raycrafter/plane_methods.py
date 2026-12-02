@@ -1,4 +1,5 @@
-"""The ``Bench`` methods for key planes (focal points and foci) and putting elements on them.
+"""The ``Bench`` methods for planes: key planes (focal points and foci), putting elements on
+them, and the shape of the image surface.
 
 ``Bench`` (``raycrafter.api``) inherits these, so a script calls them on a bench. They are
 kept apart from ``raycrafter.api`` to keep that file a manageable size.
@@ -67,6 +68,35 @@ class PlaneMethods:
             )
             for plane in self._call("get_key_planes")["planes"]
         ]
+
+    def set_image_radius(
+        self, radius_mm: float | None, sagittal_radius_mm: float | None = None
+    ) -> None:
+        """Curve the image surface, or make it flat (``None`` or 0).
+
+        With one radius (mm) it is a bowl (a sphere). ``sagittal_radius_mm`` gives the x-z
+        plane its own radius (0: flat there), and ``radius_mm`` is then the tangential (y-z)
+        one: a toroid. Positive puts a centre beyond the image, negative towards the lenses.
+
+        Example
+        -------
+        >>> bench = Bench()
+        >>> bench.set_image_radius(-120.0)
+        >>> bench.image_tangential_radius_mm, bench.image_sagittal_radius_mm
+        (-120.0, -120.0)
+        >>> bench.set_image_radius(-120.0, sagittal_radius_mm=0)
+        >>> bench.image_tangential_radius_mm, bench.image_sagittal_radius_mm
+        (-120.0, inf)
+        >>> bench.set_image_radius(None)
+        >>> bench.image_tangential_radius_mm
+        inf
+        """
+
+        def sent(radius: float | None) -> float:
+            return 0.0 if radius is None or radius == float("inf") else float(radius)
+
+        sagittal = None if sagittal_radius_mm is None else sent(sagittal_radius_mm)
+        self._call("set_image_radius", radius_mm=sent(radius_mm), sagittal_radius_mm=sagittal)
 
     def move_element_to(self, element: int | str, front_z_mm: float) -> ElementInfo:
         """Put an element's front exactly at ``front_z_mm`` and return its snapshot.

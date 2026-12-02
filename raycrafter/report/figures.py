@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import html
 import io
+import math
 import re
 
 import numpy as np
@@ -22,11 +23,11 @@ from raycrafter.core import analysis
 from raycrafter.core.analysis import (
     DetectorLight,
     FastTrace,
-    MtfResult,
     RayFanResult,
     airy_radius,
 )
 from raycrafter.core.back_aperture import has_no_size
+from raycrafter.core.beam_profile import airy_note
 from raycrafter.core.dispersion import compute_dispersion_spectrum
 from raycrafter.core.distortion import DistortionResult, compute_distortion
 from raycrafter.core.field_colours import field_colours
@@ -47,6 +48,9 @@ from raycrafter.core.focus_curves import (
     compute_field_curvature,
     compute_through_focus,
 )
+from raycrafter.core.fold_path import ORIENTED_PLOTS, image_orientation_text
+from raycrafter.core.image_surface import image_half_height_mm, image_profile
+from raycrafter.core.mtf import MtfResult, compute_mtf
 from raycrafter.core.overlays import Annotations, compute_annotations
 from raycrafter.core.plot_geometry import (
     MAPPING_NAMES,
@@ -67,7 +71,10 @@ from raycrafter.core.plot_geometry import (
     grid_polylines,
     largest_magnitude,
     length_line_heights_mm,
-    lens_surface_arcs,
+    lens_outline,
+    medium_regions,
+    mirror_outline_mm,
+    mirror_tag_text,
     overlay_plane_labels,
     power_angles_deg,
     power_axis_label,
@@ -80,7 +87,7 @@ from raycrafter.core.plot_geometry import (
     spot_view_half_width_um,
     vignetting_curves,
 )
-from raycrafter.core.state import OpticalState, PlacedAperture, PlacedLens
+from raycrafter.core.state import OpticalState, PlacedAperture, PlacedLens, PlacedMirror
 from raycrafter.core.stop import stop_index
 from raycrafter.core.transmission import compute_transmission_spectrum
 from raycrafter.core.vignetting import VignettingResult, compute_vignetting
@@ -220,6 +227,25 @@ def draw_aperture(axes, aperture: PlacedAperture, open_diameter_mm: float) -> No
         )
 
 
+def draw_fold_mirror(axes, mirror: PlacedMirror, y_range: tuple[float, float]) -> None:
+    """A fold mirror: its tilted face at true angle and size, with a tag saying that the path
+    is drawn straight past it (as the window's side view does)."""
+    colour = palette.ASSEMBLY if mirror.assembly_id is not None else palette.FOLD_MIRROR
+    outline_z, outline_y = mirror_outline_mm(mirror)
+    axes.plot(outline_z, outline_y, color=colour, linewidth=2.4, zorder=4, solid_capstyle="butt")
+    axes.text(
+        mirror.z,
+        min(float(outline_y.max()) + 1.0, y_range[1] * 0.95),
+        mirror_tag_text(mirror),
+        color="white",
+        fontsize=9.0,
+        ha="center",
+        va="bottom",
+        zorder=6,
+        bbox={"boxstyle": "round,pad=0.25", "facecolor": colour, "edgecolor": "none"},
+    )
+
+
 def draw_ray_diagram(
     state: OpticalState,
     fast_trace: FastTrace,
@@ -255,29 +281,27 @@ def draw_ray_diagram(
             zorder=2.8,  # under the rays, so that where each starts on a face is seen
         )
 
-    # Lenses: a filled glass body between the first and last surface, every surface outlined.
+    for region in medium_regions(state):  # immersion media: a wash behind lenses and rays
+        alpha = palette.MEDIUM_ALPHA / 255
+        axes.fill(region.z, region.y, color=region.colour, alpha=alpha, linewidth=0, zorder=1.5)
+
+    # Lenses: filled glass, with every surface outlined (``plot_geometry.lens_outline``).
     for element_index, lens in enumerate(state.elements):
         if isinstance(lens, PlacedAperture):
             draw_aperture(axes, lens, fast_trace.aperture_open_diameters_mm[element_index])
+            continue
+        if isinstance(lens, PlacedMirror):
+            draw_fold_mirror(axes, lens, y_range)
             continue
         colour = palette.ASSEMBLY if lens.assembly_id is not None else palette.LENS
         if lens.is_paraxial:
             draw_paraxial_lens(axes, lens)
             continue
-        edge_y, surface_arcs_z = lens_surface_arcs(lens, point_count=80)
-        front_z, back_z = surface_arcs_z[0], surface_arcs_z[-1]
-
-        axes.fill_betweenx(edge_y, front_z, back_z, color=colour, alpha=0.27, linewidth=0, zorder=2)
-        for arc_z in surface_arcs_z:
-            axes.plot(arc_z, edge_y, color=colour, linewidth=1.6, zorder=4)
-        for rim in (0, -1):  # bottom and top rims
-            axes.plot(
-                [front_z[rim], back_z[rim]],
-                [edge_y[rim], edge_y[rim]],
-                color=colour,
-                linewidth=1.6,
-                zorder=4,
-            )
+        shapes = lens_outline(lens, point_count=80)
+        for body_z, body_y in shapes.bodies:
+            axes.fill(body_z, body_y, color=colour, alpha=0.27, linewidth=0, zorder=2)
+        for line_z, line_y in shapes.lines:
+            axes.plot(line_z, line_y, color=colour, linewidth=1.6, zorder=4)
 
     stop = stop_index(state)
     if stop is not None:  # a tag above the aperture stop
@@ -287,6 +311,7 @@ def draw_ray_diagram(
                 aperture_radius_mm(element, fast_trace.aperture_open_diameters_mm[stop])
             )
         else:
+            assert isinstance(element, PlacedLens)  # a mirror is never the stop
             top_mm = element.semi_aperture
         axes.text(
             0.5 * (element.z + element.back_z),
@@ -301,7 +326,12 @@ def draw_ray_diagram(
         )
 
     # Image plane: a green bar with a white-on-green caption over it.
-    axes.axvline(state.image_z, color=palette.IMAGE, linewidth=3, zorder=5)
+    if math.isinf(state.image_tangential_radius_mm):
+        axes.axvline(state.image_z, color=palette.IMAGE, linewidth=3, zorder=5)
+    else:  # the surface, and a faint line at its vertex
+        axes.axvline(state.image_z, color=palette.IMAGE, linewidth=1, linestyle=":", zorder=5)
+        z, y = image_profile(state, image_half_height_mm(state))
+        axes.plot(z, y, color=palette.IMAGE, linewidth=3, zorder=5)
     if state.detector is not None:  # a thicker bar as tall as its active area
         half_height = state.detector.half_height_mm
         axes.plot(
@@ -403,6 +433,13 @@ def draw_annotations(
         )
 
 
+def note_airy(axes, note: str, what: str = "Airy circle", colour: str = palette.AIRY) -> None:
+    """Say in a plot's bottom left corner what must be said of its Airy circle or line
+    (``beam_profile.airy_note``; nothing for "")."""
+    if note:
+        axes.text(0.02, 0.02, f"{what}: {note}", transform=axes.transAxes, color=colour, fontsize=8)
+
+
 def draw_spot_diagram(state: OpticalState, fast_trace: FastTrace) -> Figure:
     """Every field's spot (micrometres about its centroid), with the selected field's Airy circle."""
     figure, axes = new_axes(SQUARE_FIGURE_SIZE, SQUARE_MARGINS, "x (um)", "y (um)")
@@ -430,6 +467,7 @@ def draw_spot_diagram(state: OpticalState, fast_trace: FastTrace) -> Figure:
             linewidth=1.3,
             linestyle="--",
         )
+        note_airy(axes, airy_note(state))
     half_width = spot_view_half_width_um(fast_trace.spots, fast_trace.spot)
     axes.set_xlim(-half_width, half_width)
     axes.set_ylim(-half_width, half_width)
@@ -484,6 +522,7 @@ def draw_through_focus(result: ThroughFocusResult) -> Figure:
     if result.airy_radius is not None:
         airy_um = result.airy_radius * 1000.0
         axes.axhline(airy_um, color=palette.AIRY, linewidth=1.3, linestyle="--")
+        note_airy(axes, result.airy_note, "Airy radius")
         y_maximum_um = max(curve_maximum_um, min(airy_um, 3.0 * curve_maximum_um))
     axes.set_xlim(result.offsets[0], result.offsets[-1])
     axes.set_ylim(0, y_maximum_um * 1.08)
@@ -491,32 +530,27 @@ def draw_through_focus(result: ThroughFocusResult) -> Figure:
 
 
 def draw_mtf(mtf: MtfResult) -> Figure:
-    """Tangential and sagittal MTF with the diffraction limit."""
+    """Tangential and sagittal MTF with the diffraction limit of the light that gets through:
+    one dashed curve where the two axes agree, else one for each."""
     figure, axes = new_axes(
         SQUARE_FIGURE_SIZE, SQUARE_MARGINS, "spatial frequency (cycles/mm)", "modulation"
     )
-    axes.plot(
-        mtf.frequency,
-        mtf.diffraction_limit,
-        color=palette.AIRY,
-        linewidth=1.3,
-        linestyle="--",
-        label="diffraction limit",
-    )
+    if mtf.unavailable_reason:
+        _say_why(axes, mtf.unavailable_reason)
+        return figure
+    if mtf.limits_agree:
+        limits = [(mtf.limit_tangential, palette.AIRY, "diffraction limit")]
+    else:
+        limits = [
+            (mtf.limit_tangential, palette.TANGENTIAL, "tangential limit"),
+            (mtf.limit_sagittal, palette.SAGITTAL, "sagittal limit"),
+        ]
+    for values, colour, name in limits:
+        axes.plot(mtf.frequency, values, color=colour, linewidth=1.3, linestyle="--", label=name)
     axes.plot(
         mtf.frequency, mtf.tangential, color=palette.TANGENTIAL, linewidth=2, label="tangential"
     )
     axes.plot(mtf.frequency, mtf.sagittal, color=palette.SAGITTAL, linewidth=2, label="sagittal")
-    if mtf.frequency.size == 0:
-        axes.text(
-            0.5,
-            0.5,
-            "No MTF: the beam is blocked at this angle",
-            ha="center",
-            transform=axes.transAxes,
-            color=palette.TEXT,
-        )
-        return figure
     if mtf.frequency[-1] > 0.0:  # 0 for a parallel output beam, which has no cutoff (#57)
         axes.set_xlim(0, mtf.frequency[-1])
     axes.set_ylim(0, 1.02)
@@ -599,7 +633,7 @@ def draw_distortion_grid(result: DistortionResult) -> Figure:
 
     The largest distortion is written above the plot, or why there is no grid.
     """
-    figure, axes = new_axes(SQUARE_FIGURE_SIZE, GRID_MARGINS, "image x (mm)", "image y (mm)")
+    figure, axes = new_axes(SQUARE_FIGURE_SIZE, GRID_MARGINS, *result.image_axis_labels)
     axes.set_title(distortion_title(result), fontsize=10, color=palette.TEXT)
     ideal_x, ideal_y = grid_polylines(result.ideal_x, result.ideal_y)
     axes.plot(ideal_x, ideal_y, color=palette.AIRY, linewidth=1, linestyle="--", label="ideal")
@@ -731,7 +765,8 @@ def draw_rms_vs_field(result: RmsVsFieldResult) -> Figure:
         style = dict(color=colour, linestyle="none", marker=marker, markersize=4)
         label = f"{wavelength:g} nm"
         if np.isfinite(airy_um[row]):
-            label += f" (Airy {airy_um[row]:.2f} um)"
+            kind = f"{result.airy_note} " if result.airy_note else ""
+            label += f" ({kind}Airy {airy_um[row]:.2f} um)"
             axes.axhline(airy_um[row], color=colour, linewidth=1.1, linestyle="--")
         axes.plot(
             result.angles_deg,
@@ -817,7 +852,9 @@ def draw_vignetting(result: VignettingResult) -> Figure:
 
 def draw_pupil_walk(result: BackApertureResult) -> Figure:
     """Where the beam's centre is on the back aperture (y and x) against scan angle."""
-    figure, axes = new_axes(WIDE_FIGURE_SIZE, WIDE_MARGINS, "scan angle (deg)", "beam centre (mm)")
+    figure, axes = new_axes(
+        WIDE_FIGURE_SIZE, WIDE_MARGINS, "optical scan angle (deg)", "beam centre (mm)"
+    )
     if result.angles_deg.size == 0:
         axes.set_title(result.unavailable_reason, fontsize=10, color=palette.TEXT)
         return figure
@@ -848,7 +885,7 @@ def draw_pupil_power(result: BackApertureResult) -> Figure:
     """The power off the scan mirror and in the back aperture against scan angle."""
     curves = power_curves(result)
     label = power_axis_label(result)
-    figure, axes = new_axes(WIDE_FIGURE_SIZE, WIDE_MARGINS, "scan angle (deg)", label)
+    figure, axes = new_axes(WIDE_FIGURE_SIZE, WIDE_MARGINS, "optical scan angle (deg)", label)
     if not curves:
         axes.set_title(result.unavailable_reason, fontsize=10, color=palette.TEXT)
         return figure
@@ -937,6 +974,20 @@ PLOT_KINDS = (
 
 
 def draw_named_plot(state: OpticalState, kind: str) -> Figure:
+    """Run the analysis behind one of PLOT_KINDS on ``state`` and draw it (see ``_draw_plot``).
+
+    A picture of the image (``fold_path.ORIENTED_PLOTS``) says, in a footnote, if the folds
+    of the design make the real image a mirror image of it.
+    """
+    figure = _draw_plot(state, kind)
+    note = image_orientation_text(state) if kind in ORIENTED_PLOTS else ""
+    if note:
+        figure.text(0.01, 0.003, note, fontsize=7, color=palette.TEXT_MUTED, va="bottom", wrap=True)
+        figure.subplots_adjust(bottom=max(figure.subplotpars.bottom, 0.18))
+    return figure
+
+
+def _draw_plot(state: OpticalState, kind: str) -> Figure:
     """Run the analysis behind one of PLOT_KINDS on ``state`` and draw it.
 
     MTF, ray fan, through-focus and field curvature show the selected field; the ray and
@@ -966,7 +1017,7 @@ def draw_named_plot(state: OpticalState, kind: str) -> Figure:
     if kind == "through_focus":
         return draw_through_focus(compute_through_focus(state, fast_trace))
     if kind == "mtf":
-        return draw_mtf(analysis.compute_mtf(state))
+        return draw_mtf(compute_mtf(state))
     if kind == "ray_fan":
         return draw_ray_fan(analysis.compute_ray_fan(state))
     if kind == "field_curvature":

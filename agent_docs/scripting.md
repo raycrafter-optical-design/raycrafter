@@ -2,27 +2,34 @@
 
 ## Scope
 `raycrafter.api` `raycrafter.analysis_methods` `raycrafter.aperture_methods` `raycrafter.assembly_methods`
-`raycrafter.detector_methods` `raycrafter.sweep_methods` `raycrafter.collimation_methods` `raycrafter.named_design_methods` `raycrafter.stop_methods` `raycrafter.plane_methods` `raycrafter.field_methods` `raycrafter.gap_methods` `raycrafter.glass_methods` `raycrafter.wavefront_methods` `raycrafter.polychromatic_methods` `raycrafter.image_methods`
-`raycrafter.design_files` `raycrafter.__init__` `ct.*` `m.*`. Window end of the link: `g.agent_link`
+`raycrafter.detector_methods` `raycrafter.fold_mirror_methods` `raycrafter.sweep_methods` `raycrafter.collimation_methods` `raycrafter.named_design_methods` `raycrafter.stop_methods` `raycrafter.plane_methods` `raycrafter.field_methods` `raycrafter.gap_methods` `raycrafter.glass_methods` `raycrafter.wavefront_methods` `raycrafter.polychromatic_methods` `raycrafter.image_methods`
+`raycrafter.design_files` `raycrafter.__init__` `raycrafter.worker_process` `ct.*` `m.*`. Window end of the link: `g.agent_link`
 (gui.md).
-Tests: unit `test_api` `test_mcp_tools` `test_mcp_server` `test_agent_link`; gui `test_window`
-(agent edits the open window). `test_api` runs the docstring examples of `Bench`, every `*_methods` mixin,
+Tests: unit `test_api` `test_mcp_tools` `test_mcp_server` `test_agent_link` `test_fold_mirror_api`;
+integration `test_tool_process`; gui `test_window` (agent edits the open window) and
+`test_agent_activity`. `test_api` runs the docstring examples of `Bench`, every `*_methods` mixin,
 `design_files` and `l.selection`.
 
 ## Map
 - `raycrafter.api`: `Bench` (+ `ElementInfo` `FieldInfo` `DesignSummary`). `Bench()` headless;
   `Bench.connect()` drives the open window. Edits go through `DesignTools`; analyses run locally
   on a copy and return NumPy results (`_call`, `_state`). HOT.
-- `*_methods.py`, `design_files.py`: `Bench` mixins (`analysis_methods`, `aperture_methods`, assemblies/user parts,
-  flds, gaps/SP, detector, stop, planes, sweeps, files), split out to keep `api.py` under 1000 lines.
+- `*_methods.py`, `design_files.py`: `Bench` mixins (`analysis_methods`, `aperture_methods`, `fold_mirror_methods`, assemblies/user parts,
+  flds, gaps/SP, detector, stop, planes, sweeps, files incl. `reimport_original_zmx`, tool of the same name), split out to keep `api.py` under 1000 lines.
 - `raycrafter.__init__`: lazy `Bench` import so `import raycrafter` doesn't load OL/matplotlib.
 - `ct.tools`: `DesignTools`: every agent operation as plain methods on an OM; no MCP library.
   HOT.
 - `ct.detector_tools`: `DesignTools` mixin: get, set and remove the detector.
 - `ct.stop_tools`: `DesignTools` mixin: get and set the aperture stop; make the flds fill it.
-- `ct.mirror_tools`: `DesignTools` mixin: `set_scan_mirror`, `set_beam_profile` (Bench side:
+- `ct.fold_mirror_tools`: `DesignTools` mixin: `add_mirror`, `insert_mirror`, `set_mirror` (fold
+  mirrors, `c.fold_mirrors`), `get_position_in_space` (`c.fold_path`). Bench side:
+  `raycrafter.fold_mirror_methods` (`add_mirror` also takes a `z_mm`, `insert_mirror`,
+  `set_mirror`, `position_in_space`).
+- `ct.mirror_tools`: the scan mirror, not a fold mirror. `DesignTools` mixin: `set_scan_mirror`, `set_beam_profile` (Bench side:
   `field_methods`).
-- `ct.plane_tools`: `DesignTools` mixin: `get_key_planes`, `move_element_to`.
+- `ct.plane_tools`: `DesignTools` mixin: `get_key_planes`, `move_element_to`,
+  `set_image_radius` (0 = flat; one radius = bowl, or tangential + sagittal; `get_design` has
+  `image_tangential_radius_mm` / `image_sagittal_radius_mm`, null when flat).
 - `ct.analysis_tools`: `DesignTools` mixin: the curve getters (MTF, ray fan, through-focus,
   field curvature, distortion); `json_number`.
 - `ct.named_design_tools`: `DesignTools` mixin: `list_designs`, `save_design`, `choose_design`,
@@ -40,6 +47,11 @@ Tests: unit `test_api` `test_mcp_tools` `test_mcp_server` `test_agent_link`; gui
 - `ct.sweep_tools`: `DesignTools` mixin: `get_footprint`, `get_rms_vs_field`,
   `get_back_aperture`, `set_back_aperture`.
 - `m.server`: publishes `DesignTools` over MCP (`build_server`, `main` = `raycrafter-mcp`).
+- `ct.tool_process`: `ToolProcess` (+ `design_snapshot`): the analyses in
+  `ct.tools.BACKGROUND_TOOL_NAMES`, called over the link, run on a copy of the window's design in
+  a worker process, so the window does not freeze (#127).
+- `raycrafter.worker_process`: `WorkerProcess`, `run_worker`: a second Python process fed lines
+  of JSON; used by `ct.tool_process` and `r.report_process`.
 - `ct.link`: localhost HTTP link (`LinkServer` in the window, `LinkClient` in MCP/Bench), port and
   token in `~/.raycrafter/agent_link.json` (`RAYCRAFTER_LINK_FILE` overrides; tests point it
   nowhere).
@@ -47,11 +59,14 @@ Tests: unit `test_api` `test_mcp_tools` `test_mcp_server` `test_agent_link`; gui
 ## Call chain
 `Bench` / MCP tool -> `DesignTools` -> (headless: own OM) or (connected: `LinkClient` ->
 `g.agent_link` -> window's `DesignTools` on the Qt thread -> window redraws as for a drag).
+A background tool instead: Qt thread only takes `design_snapshot` -> `ct.tool_process` worker
+(status bar: `g.agent_activity`).
 
 ## How to add an operation
 OM method first (bench.md) -> `DesignTools` method (docstring = what the agent sees) -> add its
 name to `READ_ONLY_TOOL_NAMES` or `EDITING_TOOL_NAMES` in `ct.tools` (editing ones make the
-window redraw; `m.server` publishes `TOOL_NAMES`) -> `Bench` method in `api` or a mixin ->
+window redraw; `m.server` publishes `TOOL_NAMES`); a read-only one that can take long (more than
+about 0.1 s, or growing with a size argument) also to `BACKGROUND_TOOL_NAMES` -> `Bench` method in `api` or a mixin ->
 tests in `test_mcp_tools` and `test_api`. Rules stay in `c`; never re-check them here.
 New element or fld property: also `_element_properties` / `_field_properties` +
 `_FIELD_PROPERTY_NAMES` (`ct.tools`) and `ElementInfo` / `FieldInfo` filled by `_element_info` /
@@ -64,7 +79,17 @@ needs something on the bench must be set up in them.
   returns the snapshot with `Bench.element`. Results report indices (`new_element_index`, ...);
   `get_design` gives each element's `id`. -1 still means the source gap in `optimise_gap`.
 - No undo for agents/scripts (Rob's choice). File access unrestricted.
+- A background tool runs in another process on a copy: it may read only the bench and the named
+  designs (`design_snapshot`), and must change nothing. Editing tools (`optimise_gap`,
+  `autofocus`, `save_step`) still run on the Qt thread.
 - Requests that make no sense raise `ValueError` with an explanation.
+- With fold mirrors every z in `get_design` and `ElementInfo` is along the path (the design stays
+  straight); only `get_position_in_space` / `Bench.position_in_space` gives space. A tool that
+  edits settings takes them as explicit keyword parameters, None = leave as it is (not
+  `**kwargs`: docstrings and MCP schemas need the names). The MCP SDK ignores an unknown
+  argument name, so a misspelt one does nothing; `Bench` raises `TypeError`.
+- `ElementInfo` fields only a mirror has (`incidence_deg` ... `label`) are None for other
+  elements; `get_design` gives a mirror's keys by `_element_properties` and a top-level `folded`.
 - Only `m.server` imports the `mcp` library; `ct` works without the extra and never imports `m`.
 - `m.server` must print nothing to stdout (it is the MCP channel).
 
@@ -90,3 +115,9 @@ D: `DesignTools`, its mixins and the link moved out of `m`, which holds only the
 aliases for the old import paths. Rob agreed.
 W: `Bench` and the window use them too. The name "remote" rejected: a headless `Bench` is local.
 X: 261124 "MCP server uses the official `mcp` SDK, in its own package" (where the tools live).
+
+### 261202 Slow agent analyses run in a worker process (#127)
+D: link calls in `BACKGROUND_TOOL_NAMES` run on a copy of the design in a separate process
+(`ct.tool_process`); the status bar says so; given up after 100 s. Rob agreed.
+W: a thread stalled redraws by up to 100 ms, and OL has numba parallel code. Capping sizes alone
+would still freeze slow machines.

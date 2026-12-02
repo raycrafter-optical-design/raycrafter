@@ -6,14 +6,22 @@ import numpy as np
 import pytest
 
 from raycrafter.control.tools import DesignTools
-from raycrafter.core import OpticalModel
+from raycrafter.core import (
+    OpticalModel,
+    analysis,
+    focus_curves,
+    plot_geometry,
+    polychromatic,
+    wavefront,
+)
 from raycrafter.core.beam_profile import (
     gaussian_diffraction_limit,
     mirror_power_shares,
     ray_weights,
+    ring_weights,
 )
 from raycrafter.core.detector import pupil_points
-from raycrafter.core.field_sweep import compute_back_aperture
+from raycrafter.core.field_sweep import compute_back_aperture, compute_rms_vs_field
 from raycrafter.core.image_simulation import _lighting
 from raycrafter.core.plot_geometry import beam_profile_text, power_curves
 from raycrafter.core.project_file import ProjectFileError, project_from_dict, project_to_dict
@@ -25,6 +33,7 @@ from raycrafter.core.state import (
     state_to_dict,
 )
 from raycrafter.core.wavefront import PupilWave, pupil_grid
+from raycrafter.report import html_report
 
 LENS_Z = 200.0
 
@@ -85,13 +94,12 @@ def test_the_spot_of_a_gaussian_beam_is_its_weighted_rms():
     model = paraxial_model(defocus_mm=10.0)
     spot = model.trace_fast().spot
     radius = np.hypot(spot.position_x, spot.position_y) / 0.5  # over the disc's radius
-    weight = np.exp(-2.0 * radius**2)
+    weight = np.exp(-2.0 * radius**2) * ring_weights(radius.size)
     assert spot.rms_radius == pytest.approx(0.5 * math.sqrt(np.average(radius**2, weights=weight)))
-    # A disc's RMS radius is 0.707 of its radius when even, 0.586 under this Gaussian; the
-    # spot's rings of rays count the rim a little too heavily in both.
+    # A disc's RMS radius is 0.707 of its radius when even, 0.586 under this Gaussian.
     model.set_beam_profile("uniform")
     ratio = spot.rms_radius / model.trace_fast().spot.rms_radius
-    assert ratio == pytest.approx(0.5861 / 0.7071, rel=0.05)
+    assert ratio == pytest.approx(0.5861 / 0.7071, rel=0.005)
 
 
 def test_best_focus_follows_the_light():
@@ -253,10 +261,9 @@ def test_the_wavefront_error_of_a_defocused_gaussian_pupil():
     ("angle_deg", "iris_mm", "mirror"),
     [(0.0, None, False), (1.0, None, False), (0.0, 12.0, False), (0.0, None, True)],
 )
-def test_the_two_mtf_calculations_agree_for_gaussian_light(angle_deg, iris_mm, mirror):
-    # The MTF tab is Optiland's, apodised; the Colour tab's is RayCrafter's own. The iris
-    # cuts the beam inside its edge; the mirror at rest is round, as Optiland takes it. The
-    # profile changes these curves by 0.04 to 0.08, far more than the agreement asked for.
+def test_the_mtf_and_the_colour_mtf_agree_for_gaussian_light(angle_deg, iris_mm, mirror):
+    # Both are RayCrafter's own (#174). The iris cuts the beam inside its edge; the profile
+    # changes these curves by 0.04 to 0.08, far more than the agreement asked for.
     model = OpticalModel()
     model.state.fields[0].diameter_mm = 20.0
     model.state.fields[0].angle_deg = angle_deg
@@ -268,14 +275,12 @@ def test_the_two_mtf_calculations_agree_for_gaussian_light(angle_deg, iris_mm, m
     model.set_beam_profile("gaussian")
     theirs = model.compute_mtf()
     ours = model.compute_polychromatic_mtf()
-    frequency = theirs.frequency[theirs.frequency < 0.8 * theirs.frequency[-1]]
-    for name in ("tangential", "sagittal"):
-        expected = np.interp(frequency, theirs.frequency, getattr(theirs, name))
-        values = np.interp(frequency, ours.frequency, getattr(ours, name))
-        assert values == pytest.approx(expected, abs=0.005)
-    limit = np.interp(frequency, ours.frequency, ours.limit_tangential)
-    expected = np.interp(frequency, theirs.frequency, theirs.diffraction_limit)
-    assert limit == pytest.approx(expected, abs=0.005)
+    for name in ("frequency", "tangential", "sagittal", "limit_tangential", "limit_sagittal"):
+        assert getattr(theirs, name) == pytest.approx(getattr(ours, name), abs=1e-9)
+    # The profile is in the limit: a Gaussian beam's dim rim adds less fine detail, so its
+    # limit is above an evenly lit pupil's.
+    model.set_beam_profile("uniform")
+    assert model.compute_mtf().limit_tangential[30] < theirs.limit_tangential[30] - 0.01
 
 
 def test_a_gaussian_beam_changes_the_psf_and_a_perfect_one_stays_perfect():
@@ -316,3 +321,23 @@ def test_the_profile_is_saved_and_sent_to_other_processes():
     data["beam_profile"] = "flat"
     with pytest.raises(ProjectFileError, match="beam_profile"):
         project_from_dict(data)
+
+
+@pytest.mark.parametrize("profile, note", [("uniform", ""), ("gaussian", "uniform pupil")])
+def test_with_a_gaussian_beam_the_airy_radius_is_said_to_be_that_of_a_uniform_pupil(profile, note):
+    model = OpticalModel()
+    model.set_beam_profile(profile)
+    state = model.state
+    fast_trace = analysis.trace_fast(state)
+
+    results = [
+        focus_curves.compute_through_focus(state, fast_trace),
+        wavefront.compute_psf(state),
+        compute_rms_vs_field(state),
+        polychromatic.compute_polychromatic_spot(state),
+    ]
+
+    assert [result.airy_note for result in results] == [note] * len(results)
+    name = f"Airy radius ({note})" if note else "Airy radius"
+    assert name in plot_geometry.psf_text(results[1])
+    assert f">{name}<" in html_report.build_report_html(model)  # the report's readout

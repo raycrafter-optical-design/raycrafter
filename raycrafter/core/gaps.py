@@ -21,13 +21,14 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from raycrafter.core.prescription import LensSurface, surface_sag
-from raycrafter.core.state import AnyElement, OpticalState, PlacedAperture, PlacedLens
+from raycrafter.core.prescription import LensSurface, face_sag
+from raycrafter.core.state import AnyElement, OpticalState, PlacedLens, is_thin_insert
 
 MIN_IMAGE_GAP_MM = 1.0  # the image plane stays at least this far behind the last lens
 SURFACE_SAMPLE_COUNT = 200  # heights at which two facing surfaces are compared
+GAP_TOLERANCE_MM = 1e-9  # gaps may differ by rounding
 SOURCE_GAP_INDEX = -1  # the element_index of the gap from the source plane to the first lens
-# What an aperture or a paraxial lens presents to its neighbours: a plane.
+# What a paraxial lens presents to its neighbours: a plane.
 FLAT_SURFACE = LensSurface(math.inf, 0.0, "air")
 
 
@@ -108,6 +109,24 @@ def source_gap(state: OpticalState) -> AirGap | None:
     )
 
 
+def gap_index_at(state: OpticalState, z: float) -> int | None:
+    """The gap at a z on the axis (mm): the element in front of it, ``SOURCE_GAP_INDEX`` in
+    front of the first element, the last element beyond it; None inside an element, or with
+    none on the bench. Gaps are taken from vertex to vertex."""
+    elements = state.elements
+    if not elements:
+        return None
+    if z < elements[0].z:
+        return SOURCE_GAP_INDEX
+    for index, element in enumerate(elements):
+        if element.z <= z <= element.back_z:
+            return None
+        next_front_z = elements[index + 1].z if index + 1 < len(elements) else math.inf
+        if element.back_z < z < next_front_z:
+            return index
+    return None
+
+
 def set_source_gap(state: OpticalState, gap_mm: float) -> None:
     """Set the gap from the source plane to the first lens, moving every element and the image.
 
@@ -160,9 +179,9 @@ def blocks(state: OpticalState) -> list[list[int]]:
 
 
 def is_held_aperture(state: OpticalState, element_index: int) -> bool:
-    """True for an aperture with a locked gap on both sides, among lenses.
+    """True for an aperture or fold mirror with a locked gap on both sides, among lenses.
 
-    An aperture has no thickness, so unlike a lens it may stand inside a locked gap, which
+    It has no thickness, so unlike a lens it may stand inside a locked gap, which
     it splits into two locked ones (see ``placement``). It can then be dragged on its own, or
     deleted, and the lenses stay as they were. The gap to the image plane
     counts as the gap behind the last element. An aperture in a group of apertures alone,
@@ -171,7 +190,7 @@ def is_held_aperture(state: OpticalState, element_index: int) -> bool:
     _check_element_index(state, element_index)
     elements = state.elements
     element = elements[element_index]
-    if not isinstance(element, PlacedAperture):
+    if not is_thin_insert(element):
         return False
     is_last = element_index == len(elements) - 1
     locked_in_front = element_index > 0 and elements[element_index - 1].locked_to_next
@@ -206,30 +225,40 @@ def closest_sag_difference_mm(left: AnyElement, right: AnyElement) -> float:
 
     The facing surfaces are the back of ``left`` and the front of ``right`` in their current
     orientations. The separation along z at height h is the vertex gap plus
-    ``front_sag(h) - back_sag(h)``; this returns the smallest value of that difference across
-    the smaller clear aperture. It is zero for two convex or flat surfaces (closest at the
-    vertices) and negative if the surfaces approach each other towards the rim.
+    ``front_sag(h) - back_sag(h)``; this returns the smallest value of that difference out to
+    where the narrower of the two glass elements ends. A surface narrower than its glass
+    element is flat beyond its own clear aperture. The result is zero for two convex or flat
+    surfaces (closest at the vertices) and negative if the surfaces approach each other
+    towards the rim.
 
     An aperture is flat. Its mount is taken to be at least as wide as the lens it faces,
     whatever its opening, so it cannot sit inside a concave surface.
     """
-    clear_radii = [
-        element.semi_aperture for element in (left, right) if isinstance(element, PlacedLens)
-    ]
-    if not clear_radii:
+    back = facing_surface(left, at_back=True)
+    front = facing_surface(right, at_back=False)
+    element_radii = [face[2] for face in (back, front) if face is not None]
+    if not element_radii:
         return 0.0  # two apertures: both flat
-    heights = np.linspace(0.0, min(clear_radii), SURFACE_SAMPLE_COUNT)
-    back_surface = _facing_surface(left, -1)
-    front_surface = _facing_surface(right, 0)
-    difference = surface_sag(front_surface, heights) - surface_sag(back_surface, heights)
-    return float(difference.min())
+    heights = np.linspace(0.0, min(element_radii), SURFACE_SAMPLE_COUNT)
+    back_sag, front_sag = (
+        np.zeros_like(heights) if face is None else face_sag(face[0], heights, face[1])
+        for face in (back, front)
+    )
+    return float((front_sag - back_sag).min())
 
 
-def _facing_surface(element: AnyElement, surface_number: int) -> LensSurface:
-    """An element's front (0) or back (-1) surface."""
-    if not isinstance(element, PlacedLens) or element.is_paraxial:
-        return FLAT_SURFACE  # an aperture or a paraxial lens has no surfaces: it is flat
-    return element.surfaces_in_use()[surface_number]
+def facing_surface(element: AnyElement, at_back: bool) -> tuple[LensSurface, float, float] | None:
+    """An element's front or back surface, its clear radius and the radius of the glass
+    element it bounds (mm); None for an aperture, which is flat and has no size of its own
+    here. A paraxial lens is flat."""
+    if not isinstance(element, PlacedLens):
+        return None
+    if element.is_paraxial:
+        return FLAT_SURFACE, element.semi_aperture, element.semi_aperture
+    surface_number, neighbour = (-1, -2) if at_back else (0, 1)
+    clear_radii = element.surface_semi_apertures_mm()
+    element_radius = max(clear_radii[surface_number], clear_radii[neighbour])
+    return element.surfaces_in_use()[surface_number], clear_radii[surface_number], element_radius
 
 
 def minimum_gap_mm(state: OpticalState, element_index: int) -> float:
@@ -241,8 +270,48 @@ def minimum_gap_mm(state: OpticalState, element_index: int) -> float:
     _check_element_index(state, element_index)
     if element_index == len(state.elements) - 1:
         return MIN_IMAGE_GAP_MM
-    left, right = state.elements[element_index], state.elements[element_index + 1]
-    return max(0.0, -closest_sag_difference_mm(left, right))
+    return touching_gap_mm(state.elements[element_index], state.elements[element_index + 1])
+
+
+def touching_gap_mm(front: AnyElement, back: AnyElement) -> float:
+    """The vertex-to-vertex gap (mm) at which the facing surfaces of two elements, ``front``
+    just before ``back``, touch: 0 unless either surface is concave."""
+    return max(0.0, -closest_sag_difference_mm(front, back))
+
+
+class Clearances:
+    """The shortest gap each pair of neighbouring elements may be left with by an edit.
+
+    It is ``touching_gap_mm``, so that surfaces never come to overlap. A pair that already
+    stood closer than that when this was made (as in an imported design) need only stay no
+    closer than it was, so that such a bench can still be edited.
+
+    Parameters
+    ----------
+    elements : list of AnyElement
+        The elements as they are before the edit.
+    """
+
+    def __init__(self, elements: list[AnyElement]):
+        self._gaps_before = {
+            (front.element_id, back.element_id): back.z - front.back_z
+            for front, back in zip(elements, elements[1:])
+        }
+
+    def gap_mm(self, front: AnyElement, back: AnyElement) -> float:
+        """The shortest gap allowed with ``front`` just before ``back`` (mm)."""
+        needed_mm = touching_gap_mm(front, back)
+        return min(needed_mm, self._gaps_before.get((front.element_id, back.element_id), needed_mm))
+
+    def too_close(self, front: AnyElement, back: AnyElement) -> bool:
+        """True if the gap between two neighbours is now shorter than ``gap_mm``."""
+        gap_mm = back.z - front.back_z
+        had_mm = self._gaps_before.get((front.element_id, back.element_id))
+        # Most pairs have not changed, and then their surfaces need not be compared (this
+        # runs on every step of a drag).
+        if had_mm is not None and gap_mm >= had_mm - GAP_TOLERANCE_MM:
+            return False
+        return gap_mm < self.gap_mm(front, back) - GAP_TOLERANCE_MM
 
 
 def set_gap(state: OpticalState, element_index: int, gap_mm: float) -> None:
@@ -278,7 +347,9 @@ def set_gap(state: OpticalState, element_index: int, gap_mm: float) -> None:
         raise ValueError("A gap must be a finite number of mm")
 
     minimum_mm = minimum_gap_mm(state, element_index)
-    if gap_mm < minimum_mm - 1e-9:  # allow for rounding in a value computed to be the minimum
+    if (
+        gap_mm < minimum_mm - GAP_TOLERANCE_MM
+    ):  # allow for rounding in a value computed to be the minimum
         shown_minimum = math.ceil(minimum_mm * 1000.0) / 1000.0  # rounded up, so it is accepted
         reason = (
             "to keep the image plane behind what is in front of it"

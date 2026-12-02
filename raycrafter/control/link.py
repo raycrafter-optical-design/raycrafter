@@ -43,15 +43,15 @@ def default_endpoint_path() -> Path:
     return Path(override) if override else Path.home() / ".raycrafter" / "agent_link.json"
 
 
-def _encode_result(result: object) -> object:
+def encode_result(result: object) -> object:
     """Make a tool's result JSON-safe: bytes become {"bytes_base64": ...}."""
     if isinstance(result, bytes):
         return {"bytes_base64": base64.b64encode(result).decode("ascii")}
     return result
 
 
-def _decode_result(result: object) -> object:
-    """The reverse of ``_encode_result``."""
+def decode_result(result: object) -> object:
+    """The reverse of ``encode_result``."""
     if isinstance(result, dict) and set(result) == {"bytes_base64"}:
         return base64.b64decode(result["bytes_base64"])
     return result
@@ -122,7 +122,7 @@ class LinkServer:
         try:
             body = json.loads(request.rfile.read(int(request.headers.get("Content-Length", 0))))
             result = self.handler(body["tool"], body.get("arguments", {}))
-            reply = {"ok": True, "result": _encode_result(result)}
+            reply = {"ok": True, "result": encode_result(result)}
         except ValueError as error:  # includes bad JSON; the message is for the agent
             reply = {"ok": False, "error": str(error)}
         except Exception as error:  # a bug: say so, rather than leave the caller waiting
@@ -193,4 +193,4 @@ class LinkClient:
 
         if not reply["ok"]:
             raise ValueError(reply["error"])
-        return _decode_result(reply["result"])
+        return decode_result(reply["result"])

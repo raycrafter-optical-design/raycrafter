@@ -257,7 +257,11 @@ def test_every_analysis_runs_with_filled_fields():
     model.set_finite_object(True)
     model.state.fields.append(ObjectPoint(height_y_mm=1.0))
     assert model.compute_distortion().has_grid
-    assert model.compute_mtf().tangential.size
+    # The object is put at the lens's front focal point, so the output is collimated.
+    assert "collimated" in model.compute_mtf().unavailable_reason
+    # Inside the focal length the image is virtual: no diffraction image on the image plane.
+    model.set_source_z(50.0)
+    assert model.compute_mtf().unavailable_reason.startswith("No diffraction image")
 
 
 def test_gap_optimisation_works_with_filled_fields():
@@ -513,3 +517,15 @@ def test_a_warm_start_does_not_fill_a_stop_that_a_fresh_aiming_refuses():
         warm = model.trace_fast()
         cold = analysis.trace_fast(model.state)
         assert (warm.stop_values[0] is None) == (cold.stop_values[0] is None), z
+
+
+def test_a_field_whose_first_guess_is_blocked_still_fills_the_stop():
+    # Aimed at the middle of the first iris from 60 mm away, a beam offset of 0 at 30 degrees
+    # is blocked by it (as a wide-angle lens's pupil aberration blocks one): the search for
+    # the chief ray must find a start that gets through.
+    model = bench(("iris", 100.0, 6.0), ("AC254-100-A", 110.0), ("iris", 190.0, 6.0))
+    model.state.source_z -= 60.0
+    model.state.fields = [BeamField(angle_deg=30.0)]
+    fill(model, 2)
+    assert unaimable_fields(model.state, build_optic(model.state)) == []
+    assert_fills_the_stop(model)

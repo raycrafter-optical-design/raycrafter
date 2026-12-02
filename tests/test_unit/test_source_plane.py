@@ -8,6 +8,7 @@ import pytest
 
 from raycrafter import Bench
 from raycrafter.core import analysis
+from raycrafter.core import mtf as mtf_module
 from raycrafter.core.model import FIRST_ELEMENT_MIN_Z, OpticalModel
 from raycrafter.core.project_file import ProjectFileError, project_from_dict, project_to_dict
 from raycrafter.core.ray_launch import beam_at_first_lens
@@ -60,7 +61,7 @@ def test_an_unlocked_source_plane_stays_put_and_stops_the_first_lens(bench):
         bench.set_source_z(70.0)  # behind the first lens
     with pytest.raises(ValueError, match="between"):
         bench.set_source_z(-5.0)  # in front of the start of the axis
-    assert bench.free_front_z(0.0, 30.0) == pytest.approx(60.0)
+    assert bench.free_front_z([bench.make_paraxial_lens(50.0)], 30.0) == pytest.approx(60.0)
 
 
 def test_a_locked_source_gap_follows_whichever_lens_is_first(bench):
@@ -71,7 +72,9 @@ def test_a_locked_source_gap_follows_whichever_lens_is_first(bench):
     new_index = bench.insert_element(bench.make_paraxial_lens(50.0, z=60.0))
     assert new_index == 0 and bench.state.source_z == pytest.approx(30.0)
     # The new lens cannot go so far forward that the source plane leaves the axis.
-    assert bench.free_front_z(0.0, 0.0) == pytest.approx(max(FIRST_ELEMENT_MIN_Z, 30.0))
+    assert bench.free_front_z([bench.make_paraxial_lens(50.0)], 0.0) == pytest.approx(
+        max(FIRST_ELEMENT_MIN_Z, 30.0)
+    )
 
     bench.delete_element(0)
     assert bench.state.source_z == pytest.approx(100.0)  # 30 mm in front of the lens left
@@ -124,10 +127,11 @@ def test_the_mtf_allows_for_the_source_gap(bench):
     bench.state.selected_field.vergence_dioptres = -2.0
     bench.set_source_gap_locked(False)
     bench.set_source_gap(50.0)
+    bench.autofocus()  # the image plane was not at a focus for the new gap
     at_lens = copy.deepcopy(bench.state)
     at_lens.fields[0] = beam_at_first_lens(bench.state, bench.state.selected_field)
     at_lens.source_z = at_lens.elements[0].z
-    from_source, from_lens = analysis.compute_mtf(bench.state), analysis.compute_mtf(at_lens)
+    from_source, from_lens = mtf_module.compute_mtf(bench.state), mtf_module.compute_mtf(at_lens)
     assert from_source.frequency.size > 0
     np.testing.assert_allclose(from_source.frequency, from_lens.frequency)
     np.testing.assert_allclose(from_source.tangential, from_lens.tangential)

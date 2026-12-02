@@ -6,7 +6,7 @@ a message the agent can act on when a request makes no sense. This module does n
 MCP library or Qt, so the same tools can later be pointed at the model inside a running GUI.
 
 Conventions: element and field indices start at 0 and follow the order along the axis
-(elements: lenses and apertures) or the order in ``get_design`` (fields); distances are in mm,
+(elements: lenses, apertures and fold mirrors) or the order in ``get_design`` (fields); distances are in mm,
 angles in degrees, vergence in dioptres (1/m), wavelengths in nm.
 """
 
@@ -18,6 +18,7 @@ from dataclasses import asdict
 from raycrafter.control.analysis_tools import AnalysisTools, json_number
 from raycrafter.control.collimation_tools import CollimationTools
 from raycrafter.control.detector_tools import DetectorTools, detector_properties
+from raycrafter.control.fold_mirror_tools import FoldMirrorTools
 from raycrafter.control.glass_tools import GlassTools
 from raycrafter.control.image_tools import ImageTools
 from raycrafter.control.mirror_tools import MirrorTools, mirror_properties
@@ -27,11 +28,10 @@ from raycrafter.control.polychromatic_tools import PolychromaticTools
 from raycrafter.control.stop_tools import StopTools, stop_properties
 from raycrafter.control.sweep_tools import SweepTools
 from raycrafter.control.wavefront_tools import WavefrontTools
-from raycrafter.core import analysis, scan_mirror
+from raycrafter.core import analysis, availability, media, scan_mirror
 from raycrafter.core.examples import EXAMPLES
 from raycrafter.core.gaps import SOURCE_GAP_INDEX
 from raycrafter.core.model import INITIAL_LENS_Z, LENS_GAP_MM, OpticalModel
-from raycrafter.core.placement import lens_offset_mm
 from raycrafter.core.project_file import ProjectFileError
 from raycrafter.core.state import (
     AnyElement,
@@ -39,6 +39,7 @@ from raycrafter.core.state import (
     ObjectPoint,
     PlacedAperture,
     PlacedLens,
+    PlacedMirror,
     state_to_dict,
 )
 from raycrafter.core.zmx_import import ZmxImportError
@@ -56,6 +57,7 @@ READ_ONLY_TOOL_NAMES = [
     "get_detector",
     "get_stop",
     "get_key_planes",
+    "get_position_in_space",
     "search_lenses",
     "get_lens",
     "get_summary",
@@ -90,6 +92,9 @@ EDITING_TOOL_NAMES = [  # these change the design, so a window must redraw after
     "add_paraxial_lens",
     "add_aperture",
     "set_aperture",
+    "add_mirror",
+    "insert_mirror",
+    "set_mirror",
     "move_element",
     "move_element_to",
     "set_gap",
@@ -106,6 +111,8 @@ EDITING_TOOL_NAMES = [  # these change the design, so a window must redraw after
     "flip_assembly",
     "save_user_part",
     "insert_user_part",
+    "rename_user_part",
+    "delete_user_part",
     "set_field",
     "set_finite_object",
     "add_field",
@@ -114,6 +121,7 @@ EDITING_TOOL_NAMES = [  # these change the design, so a window must redraw after
     "set_rays_per_field",
     "set_colour_rule",
     "set_image_z",
+    "set_image_radius",
     "set_detector",
     "remove_detector",
     "set_stop",
@@ -131,10 +139,37 @@ EDITING_TOOL_NAMES = [  # these change the design, so a window must redraw after
     "save_project",
     "load_project",
     "load_zmx",
+    "reimport_original_zmx",
     "save_zmx",
     "save_step",
 ]
 TOOL_NAMES = READ_ONLY_TOOL_NAMES + EDITING_TOOL_NAMES
+
+# The analyses that can take seconds, or much longer when asked for many pixels or points. For
+# a call over the link they are run on a copy of the design in a separate process, so that the
+# window does not freeze (see ``raycrafter.control.tool_process``). Each must be read-only and
+# need nothing of the model but its bench and named designs.
+BACKGROUND_TOOL_NAMES = [
+    "get_mtf",
+    "get_ray_fan",
+    "get_through_focus",
+    "get_field_curvature",
+    "get_distortion",
+    "get_focal_rays",
+    "get_teaching_overlays",
+    "get_footprint",
+    "get_rms_vs_field",
+    "get_vignetting",
+    "get_psf",
+    "get_wavefront_vs_field",
+    "get_polychromatic_spot",
+    "get_polychromatic_mtf",
+    "get_focal_shift",
+    "get_image_simulation",
+    "get_back_aperture",
+    "get_plot",
+    "compare_designs",
+]
 
 # Calls the window's link answers that are not offered to agents: the Python API
 # (``raycrafter.api.Bench``) uses them to run analyses on a copy of the window's design.
@@ -142,11 +177,22 @@ LINK_ONLY_TOOL_NAMES = ["get_state", "get_named_design_states"]
 
 
 def _element_properties(element: AnyElement) -> dict:
-    """An element's type ("lens" or "aperture") and the properties of that type."""
+    """An element's type ("lens", "aperture" or "fold_mirror") and the properties of that type."""
     if isinstance(element, PlacedAperture):
         return {
             "type": "aperture",
             "diameter_mm": element.diameter_mm,  # null while open
+        }
+    if isinstance(element, PlacedMirror):
+        return {
+            "type": "fold_mirror",
+            "incidence_deg": element.incidence_deg,
+            "turn_deg": element.turn_deg,
+            "shape": str(element.shape),
+            "diameter_mm": element.diameter_mm,
+            "width_mm": element.width_mm,
+            "length_mm": element.length_mm,
+            "label": element.label,
         }
     return {
         "type": "lens",
@@ -190,6 +236,7 @@ class DesignTools(
     AnalysisTools,
     CollimationTools,
     DetectorTools,
+    FoldMirrorTools,
     MirrorTools,
     GlassTools,
     NamedDesignTools,
@@ -235,7 +282,13 @@ class DesignTools(
 
         ``elements`` lists what is on the bench, left to right: lenses (``type`` "lens") and
         variable apertures (``type`` "aperture"; ``diameter_mm`` is null while it is open
-        and blocks nothing, see ``set_aperture``). Each element's ``gap_after_mm`` is the air
+        and blocks nothing, see ``set_aperture``) and flat fold mirrors (``type``
+        "fold_mirror", with ``incidence_deg``, ``turn_deg``, ``shape``, ``diameter_mm``,
+        ``width_mm``, ``length_mm`` and ``label``; see ``add_mirror``, and ``folded`` below).
+        Every position and gap here (``front_z_mm``, ``back_z_mm``, ``gap_after_mm``,
+        ``image_z_mm``, the source) is a distance along the light path, which the design keeps
+        straight: behind a fold mirror it is not a position in space (see
+        ``get_position_in_space``). Each element's ``gap_after_mm`` is the air
         gap from its back vertex to the next element's front, or to the image plane behind
         the last one; ``gap_after_locked`` says whether that gap is locked (see
         ``lock_gap``). A lens's ``vendor`` and ``mount_type`` are null where unknown.
@@ -244,7 +297,8 @@ class DesignTools(
         numbers them one higher if its stop is at the source plane). ``source`` is the
         source plane, where every field's diameter, offset, angle and vergence are defined
         (see ``set_source_gap``). ``assembly`` is the id of the assembly the element is in
-        (null if none), and ``assembly_name`` its name.
+        (null if none), and ``assembly_name`` its name. ``folded`` is true if there is a fold
+        mirror.
         """
         state = self.model.state
         gaps = self.model.air_gaps()
@@ -278,6 +332,7 @@ class DesignTools(
         source_gap = self.model.source_gap()
         return {
             "elements": elements,
+            "folded": any(isinstance(element, PlacedMirror) for element in state.elements),
             "fields": fields,
             "rays_per_field": state.rays_per_field,
             "colour_rule": str(state.colour_rule),
@@ -289,6 +344,10 @@ class DesignTools(
                 "gap_locked": state.source_gap_locked,
             },
             "image_z_mm": json_number(state.image_z),
+            **{
+                key: None if math.isinf(getattr(state, key)) else getattr(state, key)
+                for key in ("image_tangential_radius_mm", "image_sagittal_radius_mm")
+            },
             "detector": detector_properties(state.detector),
             "stop": stop_properties(state),
             "scan_mirror": mirror_properties(self.model),
@@ -340,13 +399,14 @@ class DesignTools(
     def get_summary(self) -> dict:
         """First-order properties and the spot of every field at the current image plane.
 
-        The focal lengths are null for an afocal system, such as a beam expander.
+        The focal lengths and f-number are null for an afocal system, such as a beam expander,
+        or one that is afocal but for a small error in its spacing.
         """
         state = self.model.state
         fast_trace = self.model.trace_fast()
-        f_number = self.model.compute_f_number()
-
-        summary = fast_trace.summary
+        summary, f_number = availability.first_order(
+            state, fast_trace.summary, self.model.compute_collimation()
+        )
         spot_results = []
         for index, spot in enumerate(fast_trace.spots):
             airy = analysis.airy_radius(spot)
@@ -356,7 +416,7 @@ class DesignTools(
                     "field_index": index,
                     "rms_radius_um": json_number(spot.rms_radius * 1000.0),
                     "airy_radius_um": None if airy is None else json_number(airy * 1000.0),
-                    "rays_transmitted": len(spot.x),
+                    "rays_transmitted": spot.pattern_rays_through,
                     "chief_ray_image_mm": [json_number(image_x), json_number(image_y)],
                 }
             )
@@ -401,7 +461,9 @@ class DesignTools(
         """Place a catalogue lens just after the last lens (the image plane moves if needed).
 
         ``vendor`` is needed only if two vendors use the part number. The result includes
-        ``new_element_index``.
+        ``new_element_index``. A complete design (vendor "Other") put on a bench with no
+        aperture stop becomes the stop, at its own iris, and the fields are set to fill it
+        (``set_fields_fill_stop`` turns that off).
         """
         entry = self._catalog_entry(part_number, vendor)
         self.model.add_lens(entry.part_number, entry.vendor)
@@ -510,14 +572,14 @@ class DesignTools(
         """Turn a lens round. No effect on paraxial lenses or lenses in an assembly."""
         element_index = self._element_index(element)
         if not isinstance(self.model.state.elements[element_index], PlacedLens):
-            raise ValueError(f"Element {element_index} is an aperture, which has no sides")
+            raise ValueError(f"Element {element_index} is not a lens, so it has no sides")
         self.model.flip_lens(element_index)
         return self.get_design()
 
     def delete_element(self, element: int | str) -> dict:
-        """Remove a lens or aperture.
+        """Remove a lens, aperture or fold mirror.
 
-        A lens's assembly, if any, is dissolved. Removing an aperture leaves the lenses as
+        A lens's assembly, if any, is dissolved. Removing an aperture or mirror leaves the lenses as
         locked, and as assembled, as they were around it.
         """
         element_index = self._element_index(element)
@@ -605,14 +667,25 @@ class DesignTools(
         self.model.flip_assembly(element_index)
         return self.get_design()
 
-    def save_user_part(self, element: int | str, name: str, overwrite: bool = False) -> dict:
-        """Save this lens's assembly as a user part, which can be inserted in any design.
+    def save_user_part(
+        self,
+        element: int | str,
+        name: str,
+        overwrite: bool = False,
+        vendor: str | None = None,
+        part_number: str | None = None,
+    ) -> dict:
+        """Save a lens, or the assembly it is in, as a user part for use in any design.
+
+        A lens in no assembly is saved on its own, including one imported from a ZMX file;
+        ``vendor`` and ``part_number`` may then record who makes it and its number (left out,
+        the lens keeps what it has; the number may not be that of a catalogue lens).
 
         The result includes ``file`` (where it was saved). Refused if a part of that name
         exists, unless ``overwrite`` is true.
         """
         element_index = self._element_index(element)
-        file_path = self.model.save_assembly_as_part(element_index, name, overwrite)
+        file_path = self.model.save_user_part(element_index, name, overwrite, vendor, part_number)
         return {"file": str(file_path), "user_parts": self.list_user_parts()["user_parts"]}
 
     def list_user_parts(self) -> dict:
@@ -628,15 +701,32 @@ class DesignTools(
             ]
         }
 
-    def insert_user_part(self, name: str, front_z_mm: float) -> dict:
-        """Place a user part (as one assembly) with its front as near ``front_z_mm`` as fits.
+    def rename_user_part(self, name: str, new_name: str) -> dict:
+        """Rename a user part. Assemblies already on the bench keep the old name.
 
-        The result includes ``new_element_indices``.
+        The result includes ``file`` (where it is now saved). Refused if the new name is
+        blank or taken.
+        """
+        file_path = self.model.rename_user_part(name, new_name)
+        return {"file": str(file_path), **self.list_user_parts()}
+
+    def delete_user_part(self, name: str) -> dict:
+        """Delete a user part for good: its file is removed and cannot be recovered.
+
+        Designs that already hold its lenses keep them. Only delete a part the user has
+        asked you to.
+        """
+        self.model.delete_user_part(name)
+        return self.list_user_parts()
+
+    def insert_user_part(self, name: str, front_z_mm: float) -> dict:
+        """Place a user part with its front as near ``front_z_mm`` as fits.
+
+        A part of several elements goes in as one assembly. The result includes
+        ``new_element_indices``.
         """
         part = self.model.user_part(name)
-        free_z = self.model.free_front_z(
-            part.length_mm, front_z_mm, first_lens_offset_mm=lens_offset_mm(part.elements)
-        )
+        free_z = self.model.free_front_z(part.elements, front_z_mm)
         if free_z is None:
             raise ValueError(f"The user part {name!r} does not fit anywhere on the bench")
         new_indices = self.model.insert_elements(part.elements_at(free_z), assembly_name=part.name)
@@ -694,8 +784,16 @@ class DesignTools(
                 raise ValueError(f"{name} must be a finite number")
         if diameter_mm is not None and diameter_mm <= 0:
             raise ValueError("diameter_mm must be positive")
-        if numerical_aperture is not None and not 0 < numerical_aperture < 1:
-            raise ValueError("numerical_aperture must be between 0 and 1")
+        if numerical_aperture is not None:
+            # NA = n sin(theta) in the medium the object is in (``media``).
+            state = self.model.state
+            wavelength = light.wavelength_nm if wavelength_nm is None else wavelength_nm
+            index = media.medium_index(state.medium_at_source(), wavelength)
+            if not 0 < numerical_aperture < index:
+                raise ValueError(
+                    f"numerical_aperture must be above 0 and below {index:.4f}, the index of "
+                    "the medium the object is in"
+                )
         if wavelength_nm is not None and wavelength_nm <= 0:
             raise ValueError("wavelength_nm must be positive")
         if colour is not None and colour != WAVELENGTH_COLOUR and not is_hex_colour(colour):
@@ -809,10 +907,12 @@ class DesignTools(
         self.model.state.image_z = image_z_mm
         return self.get_design()
 
-    def autofocus(self) -> dict:
+    def autofocus(self, criterion: str = "spot") -> dict:
         """Move the image plane to focus the selected field.
 
-        It goes to the smallest RMS spot where the rays come together. With a collimated
+        Where the rays come together, it goes to the smallest RMS spot (criterion "spot") or
+        the smallest RMS wavefront error ("wavefront"). They differ if there is spherical
+        aberration, where "wavefront" often gives more contrast. With a collimated
         output: beams at one angle put it just behind the last element (and, if every beam is
         collimated along the axis and the source gap unlocked, the source plane on the first
         lens); beams at two or more angles put it at the image of the source plane, where
@@ -821,7 +921,7 @@ class DesignTools(
         """
         if not self.model.state.lenses:
             raise ValueError("There are no lenses to focus")
-        self.model.autofocus()
+        self.model.autofocus(criterion=criterion)
         return self.get_design()
 
     def optimise_gap(
@@ -928,24 +1028,45 @@ class DesignTools(
             raise ValueError(f"Could not load {file_path}: {error}") from error
         return {**self.get_design(), "notes": notes}
 
+    def reimport_original_zmx(self, discard_changes: bool = False) -> dict:
+        """Import the Zemax file this design came from again, with the current importer.
+
+        Only a design imported from a .zmx file has its original (see ``imported_from`` in
+        ``get_design``). Only the bench is replaced, by a fresh import of that file: the project
+        file and named designs stay, and undo brings the old bench back. Returns the design and
+        any notes. If the design has been changed since it was imported, this is refused (those
+        changes would be lost) unless ``discard_changes`` is true.
+        """
+        try:
+            notes = self.model.reimport_original_zmx(discard_changes)
+        except ZmxImportError as error:
+            raise ValueError(f"Could not re-import the original file: {error}") from error
+        return {**self.get_design(), "notes": notes}
+
     def save_zmx(self, file_path: str) -> dict:
         """Export the design to a Zemax .zmx file.
 
-        This does not save the design (``has_unsaved_changes`` stays true): a ZMX file keeps
-        only the selected field, and no assemblies. Use ``save_project`` to save it.
+        This does not save the design (``has_unsaved_changes`` stays true). A ZMX file cannot
+        hold all of a design: ``left_out`` lists what this one lacks (other fields' widths,
+        assemblies, the detector, ...), which is lost on loading it again. Tell the user, and
+        use ``save_project`` to keep everything. A design that the file format cannot hold is
+        refused with the reason.
         """
         try:
-            self.model.save_zmx(file_path)
+            left_out = self.model.save_zmx(file_path)
         except OSError as error:
             raise ValueError(f"Could not save {file_path}: {error}") from error
-        return {"saved_to": file_path}
+        return {"saved_to": file_path, "left_out": left_out}
 
     def save_step(self, file_path: str, ray_rings: int = 0) -> dict:
-        """Export the lenses, and if asked the rays, to a STEP file for a CAD tool.
+        """Export the lenses, fold mirrors and if asked the rays, to a STEP file for a CAD tool.
 
-        Each glass element is an exact solid, in mm, with z along the optical axis. Returns
-        the file written, the number of solids and what was left out (paraxial lenses,
-        apertures and the detector). Edge flats and chamfers are not modelled. Needs the
+        Each glass element is an exact solid, in mm. With no fold mirrors z is along the
+        optical axis; with them the file is in space, each lens and mirror where the folded
+        path puts it (see ``get_position_in_space``), and each mirror is a thin plate behind
+        its face. Returns the file written, the number of glass solids (``solid_count``), of
+        mirror plates (``mirror_count``) and of rays (``ray_count``), and what was left out
+        (paraxial lenses, apertures and the detector). Edge flats and chamfers are not modelled. Needs the
         optional CAD library, ``pip install "raycrafter[cad]"``. This does not save the
         design.
 
@@ -957,6 +1078,7 @@ class DesignTools(
             "saved_to": str(export.file_path),
             "solid_count": export.solid_count,
             "ray_count": export.ray_count,
+            "mirror_count": export.mirror_count,
             "left_out": export.left_out,
         }
 
@@ -964,9 +1086,7 @@ class DesignTools(
 
     def _place(self, new_element: AnyElement, front_z_mm: float, no_room_message: str) -> dict:
         """Put an element not yet on the bench into the free position nearest ``front_z_mm``."""
-        free_z = self.model.free_front_z(
-            new_element.thickness, front_z_mm, first_lens_offset_mm=lens_offset_mm([new_element])
-        )
+        free_z = self.model.free_front_z([new_element], front_z_mm)
         if free_z is None:
             raise ValueError(f"{no_room_message} on the bench")
         new_element.z = free_z

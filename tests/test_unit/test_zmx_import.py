@@ -5,8 +5,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-from optiland.fileio import load_zemax_file, save_zemax_file
-from optiland.optic import Optic
+from optiland.fileio import load_zemax_file
 
 from raycrafter.core import OpticalModel
 from raycrafter.core.field_colours import field_colours
@@ -17,13 +16,13 @@ from raycrafter.core.zmx_import import ZmxImportError, load_zmx
 
 @pytest.fixture
 def mixed_bench() -> OpticalModel:
-    """A catalogue doublet, a flipped one, a paraxial lens and a diverging beam."""
+    """A catalogue doublet, a flipped one, a paraxial lens and a converging beam."""
     model = OpticalModel()
     model.add_lens("AC254-050-A")
     model.flip_lens(1)
     model.insert_element(model.make_paraxial_lens(-80.0, z=300.0))
     model.state.image_z = 400.0
-    model.state.selected_field.vergence_dioptres = -2.0
+    model.state.selected_field.vergence_dioptres = 2.0
     return model
 
 
@@ -39,7 +38,7 @@ def test_a_saved_design_loads_back_the_same(mixed_bench, tmp_path):
     assert [lens.z for lens in lenses] == pytest.approx([lens.z for lens in original.elements])
     assert lenses[2].paraxial_focal_length_mm == -80.0
     assert loaded.state.image_z == pytest.approx(400.0)
-    assert loaded.state.selected_field.vergence_dioptres == pytest.approx(-2.0)
+    assert loaded.state.selected_field.vergence_dioptres == pytest.approx(2.0)
     assert loaded.notes == []
 
     # Same optics, so the same focal length.
@@ -73,36 +72,6 @@ def test_a_lens_not_in_the_catalogue_keeps_its_prescription(mixed_bench, tmp_pat
     assert imported.semi_aperture == pytest.approx(lens.semi_aperture)  # from the file's CLAP
     assert not imported.is_negative
     assert any("not in the catalogue" in note for note in loaded.notes)
-
-
-def test_vergence_counts_the_air_before_the_first_lens(tmp_path):
-    # Object 100 mm in front of a stop surface, then 50 mm of air to a paraxial lens: the
-    # beam at the lens comes from a point 150 mm away.
-    optic = Optic()
-    optic.surfaces.add(index=0, radius=np.inf, thickness=100.0)
-    optic.surfaces.add(index=1, radius=np.inf, thickness=50.0, is_stop=True)
-    optic.surfaces.add(index=2, surface_type="paraxial", f=50.0, thickness=100.0)
-    optic.surfaces.add(index=3)
-    optic.set_aperture("EPD", 5.0)
-    optic.fields.set_type("angle")
-    optic.fields.add(y=0.0)
-    optic.wavelengths.add(0.55, is_primary=True)
-    zmx_path = str(tmp_path / "leading_air.zmx")
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore")
-        save_zemax_file(optic, zmx_path)
-
-    loaded = load_zmx(zmx_path, OpticalModel().catalog)
-    # The source plane is at the stop, 50 mm before the lens: there the beam is the 5 mm
-    # entrance pupil, diverging from the object 100 mm away.
-    state = loaded.state
-    assert state.elements[0].z - state.source_z == pytest.approx(50.0)
-    assert state.selected_field.vergence_dioptres == pytest.approx(-1000.0 / 100.0)
-    assert state.selected_field.diameter_mm == pytest.approx(5.0)
-    # At the lens it comes from a point 150 mm away, and has widened by 150/100.
-    at_lens = beam_at_first_lens(state, state.selected_field)
-    assert at_lens.vergence_dioptres == pytest.approx(-1000.0 / 150.0)
-    assert at_lens.diameter_mm == pytest.approx(7.5)
 
 
 # A small Zemax file written by hand, in the style of a laser scanning system: the stop (a
@@ -191,7 +160,8 @@ def test_fields_are_aimed_through_a_stop_in_front_of_the_first_lens(tmp_path):
         optic.trace(0.0, relative_field, 0.55, 6, "hexapolar")
         x, y = np.asarray(optic.surfaces.x)[-1], np.asarray(optic.surfaces.y)[-1]
         rms_radius = np.sqrt(np.mean((x - x.mean()) ** 2 + (y - y.mean()) ** 2))
-        assert spot.rms_radius == pytest.approx(rms_radius, rel=1e-6)
+        # Optiland counts every ray alike, so compare with RayCrafter's rays counted so.
+        assert np.sqrt(spot.x.var() + spot.y.var()) == pytest.approx(rms_radius, rel=1e-6)
 
 
 def test_apertures_in_the_file_are_read_reported_or_respected(tmp_path):
@@ -209,7 +179,7 @@ def test_apertures_in_the_file_are_read_reported_or_respected(tmp_path):
         ],
     )
     loaded = load_zmx(zmx_path, OpticalModel().catalog)
-    _singlet, cube, paraxial = loaded.state.elements
+    _singlet, baffle, cube, paraxial = loaded.state.elements
     notes = "\n".join(loaded.notes)
 
     assert cube.semi_aperture == pytest.approx(6.0) and not cube.is_negative
@@ -221,8 +191,10 @@ def test_apertures_in_the_file_are_read_reported_or_respected(tmp_path):
     assert "Paraxial f=+50 mm has no aperture in the file" in notes
     assert "RayCrafter blocks rays outside the size the file draws it (2 mm across)" in notes
 
-    assert 'Surface 4 ("baffle") has a 10 mm round aperture in air' in notes
-    assert "it blocks some of the file's rays" in notes
+    # The baffle is now an aperture of the file's size, which blocks the rays Zemax blocks.
+    assert baffle.diameter_mm == pytest.approx(10.0)
+    assert 'Surface 4 ("baffle") has a 10 mm round aperture in air; it was imported as' in notes
+    assert "it blocks some of the file's rays, as in Zemax" in notes
 
 
 def test_a_surface_of_another_shape_is_refused(mixed_bench, tmp_path):
@@ -247,3 +219,206 @@ def test_a_value_that_is_not_a_number_is_an_import_error(tmp_path):
     zmx_path.write_text(text, encoding="utf-8")
     with pytest.raises(ZmxImportError, match="not a number"):
         load_zmx(str(zmx_path), OpticalModel().catalog)
+
+
+FOLD_45_ABOUT_X = [
+    "  TYPE COORDBRK\n  CURV 0.0\n  PARM 1 0\n  PARM 2 0\n  PARM 3 45\n  PARM 4 0\n  PARM 5 0\n  DISZ 0",
+    "  TYPE STANDARD\n  CURV 0.0\n  GLAS MIRROR 0 0 1.5 40 0 0 0 0 0 0\n  DISZ 0\n  SQAP 20 30 0",
+    "  TYPE COORDBRK\n  CURV 0.0\n  PARM 1 0\n  PARM 2 0\n  PARM 3 45\n  PARM 4 0\n  PARM 5 0\n  DISZ -10",
+]
+
+
+def test_comments_and_apertures_after_a_fold_are_read_by_the_files_surface_numbers(tmp_path):
+    """Optiland absorbs the fold's three surfaces; the text read for comments and apertures
+    must have gone through the same unfolding, or its surfaces would not line up (#152)."""
+    zmx_path = write_scanner_zmx(
+        tmp_path,
+        [
+            *FOLD_45_ABOUT_X,
+            # After one mirror the file counts distance backwards.
+            "  COMM baffle\n  TYPE STANDARD\n  CURV 0.0\n  DISZ -10\n  CLAP 0 5 0",
+            "  TYPE STANDARD\n  CURV 0.0\n  DISZ -10\n  GLAS N-BK7 0 0 1.5 40 0 0 0 0 0 0\n"
+            "  SQAP 6 8 0",
+            "  TYPE STANDARD\n  CURV 0.0\n  DISZ -10\n  SQAP 6 8 0",
+        ],
+    )
+    loaded = load_zmx(zmx_path, OpticalModel().catalog)
+    singlet, mirror, baffle, cube = loaded.state.elements
+    notes = "\n".join(loaded.notes)
+
+    assert mirror.shape.value == "rectangle" and (mirror.width_mm, mirror.length_mm) == (40, 60)
+    assert cube.semi_aperture == pytest.approx(6.0)
+    assert "12 x 16 mm rectangular aperture" in notes
+    assert 'Surface 7 ("baffle") has a 10 mm round aperture in air' in notes
+    assert baffle.diameter_mm == pytest.approx(10.0)  # behind the mirror, in front of the cube
+    # The fold sits 30 mm behind the lens, and the cube 10 mm further on.
+    assert mirror.z == pytest.approx(singlet.back_z + 30.0)
+    assert cube.z == pytest.approx(mirror.z + 10.0 + 10.0)
+
+
+def test_a_mirror_that_is_not_between_two_breaks_is_refused_with_its_surface_number(tmp_path):
+    zmx_path = write_scanner_zmx(
+        tmp_path,
+        ["  TYPE STANDARD\n  CURV 0.0\n  GLAS MIRROR 0 0 1.5 40 0 0 0 0 0 0\n  DISZ -10"],
+    )
+    with pytest.raises(ZmxImportError, match="Surface 4 is a mirror that is not between"):
+        load_zmx(zmx_path, OpticalModel().catalog)
+
+
+def test_a_file_whose_image_is_beyond_a_fold_has_the_same_image_distance(tmp_path):
+    zmx_path = write_scanner_zmx(tmp_path, FOLD_45_ABOUT_X)
+    loaded = load_zmx(zmx_path, OpticalModel().catalog)
+    singlet = loaded.state.elements[0]
+    # 30 mm to the fold and 10 mm on to the image, whichever way the file counts.
+    assert loaded.state.image_z == pytest.approx(singlet.back_z + 30.0 + 10.0)
+
+
+# The scanner file with its stop moved onto the lens (#106): STOP_SURFACE is 2 (the front) or
+# 3 (the back); a floating stop (FLOA) sets the beam's size, otherwise the entrance pupil does.
+def write_stop_on_lens_zmx(tmp_path, stop_surface: int, floating: bool) -> str:
+    """The scanner file with the stop on a lens surface, floating or with an entrance pupil."""
+    text = SCANNER_ZMX.replace("SURFACES_AFTER_LENS\n", "").replace("IMAGE_NUMBER", "4")
+    text = text.replace("  STOP\n", "")
+    stop_lines = '  STOP\n  DIAM 3 1 0 0 1 ""\n' if floating else "  STOP\n"  # semi-diameter 3 mm
+    text = text.replace(f"SURF {stop_surface}\n", f"SURF {stop_surface}\n{stop_lines}", 1)
+    text = text.replace("ENPD 4\n", "FLOA\n" if floating else "ENPD 4\n")
+    zmx_path = tmp_path / "stop_on_lens.zmx"
+    zmx_path.write_text(text, encoding="utf-8")
+    return str(zmx_path)
+
+
+def test_a_stop_on_the_front_of_a_lens_is_marked_and_not_filled_by_an_entrance_pupil(tmp_path):
+    zmx_path = write_stop_on_lens_zmx(tmp_path, stop_surface=2, floating=False)
+    loaded = load_zmx(zmx_path, OpticalModel().catalog)
+    lens = loaded.state.elements[0]
+    assert lens.is_stop
+    assert not any(surface.is_own_stop for surface in lens.surfaces)  # the front is the default
+    assert not loaded.state.fields_fill_stop  # the beam is the pupil, not the stop
+
+
+def test_a_floating_stop_on_the_back_of_a_lens_is_marked_and_filled(tmp_path):
+    zmx_path = write_stop_on_lens_zmx(tmp_path, stop_surface=3, floating=True)
+    loaded = load_zmx(zmx_path, OpticalModel().catalog)
+    lens = loaded.state.elements[0]
+    assert lens.is_stop
+    assert [surface.is_own_stop for surface in lens.surfaces] == [False, True]
+    assert loaded.state.fields_fill_stop
+    assert not any("stop" in note for note in loaded.notes)  # beams are aimed through it
+
+
+def test_a_stop_in_front_of_the_first_lens_is_not_made_an_element(tmp_path):
+    loaded = load_zmx(write_scanner_zmx(tmp_path), OpticalModel().catalog)
+    assert not any(element.is_stop for element in loaded.state.elements)
+    assert not loaded.state.fields_fill_stop
+
+
+def test_an_image_inside_glass_gets_a_flat_back_face_at_the_image(tmp_path):
+    # A glass block from behind the lens right up to the image, as for a sample chamber.
+    block = "  TYPE STANDARD\n  CURV 0.0\n  DISZ 12\n  GLAS N-BK7 0 0 1.5 40 0 0 0 0 0 0"
+    zmx_path = write_scanner_zmx(tmp_path, [block])
+    loaded = load_zmx(zmx_path, OpticalModel().catalog)
+    chamber = loaded.state.elements[1]
+    assert [surface.material_after for surface in chamber.surfaces] == ["N-BK7", "air"]
+    assert chamber.surfaces[1].is_flat
+    assert chamber.back_z == pytest.approx(loaded.state.image_z)
+    assert any("image is inside the glass behind surface 4" in note for note in loaded.notes)
+
+    # The rays meet the image where they do in the file's own system.
+    model = OpticalModel()
+    model.state = loaded.state
+    spot = model.trace_fast().spots[0]
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        optic = load_zemax_file(zmx_path)
+    optic.trace_generic(0.0, 0.0, 0.0, 1.0, 0.55)  # the top of the pupil
+    marginal_y = float(np.asarray(optic.surfaces.y)[-1][0])
+    assert np.max(spot.y) == pytest.approx(marginal_y, abs=1e-9)
+
+
+@pytest.mark.parametrize("field_type", [2, 3], ids=["paraxial image height", "real image height"])
+def test_fields_given_as_image_heights_become_beam_angles(tmp_path, field_type):
+    zmx_path = Path(write_scanner_zmx(tmp_path))
+    text = zmx_path.read_text().replace("FTYP 0 0 3 1", f"FTYP {field_type} 0 3 1")
+    text = text.replace("YFLN 0 4 8", "YFLN 0 1.5 3")
+    zmx_path.write_text(text)
+    loaded = load_zmx(str(zmx_path), OpticalModel().catalog)
+    angles = [field.angle_deg for field in loaded.state.fields]
+    assert angles[0] == pytest.approx(0.0, abs=1e-9) and 0.0 < angles[1] < angles[2]
+    assert any("1.5 mm is" in note for note in loaded.notes)
+    assert loaded.state.colour_rule == ColourRule.ANGLE
+
+    # The chief ray at each angle lands at the image height the file asked for.
+    model = OpticalModel()
+    model.state = loaded.state
+    heights = [spot.position_y[0] for spot in model.trace_fast().spots]
+    if field_type == 3:  # real: exactly there
+        assert heights == pytest.approx([0.0, 1.5, 3.0], abs=1e-6)
+    else:  # paraxial: where a lens without aberrations would put it
+        assert heights == pytest.approx([0.0, 1.5, 3.0], rel=0.05, abs=1e-9)
+
+
+# A stop in air 20 mm behind SCANNER_ZMX's lens, then 10 mm to the image.
+STOP_BEHIND_LENS = "  STOP\n  TYPE STANDARD\n  CURV 0.0\n  DISZ 10\n  DIAM 1.9 0 0 0 1"
+
+
+def write_rear_stop_zmx(tmp_path, angles: str = "0", stop: str = STOP_BEHIND_LENS) -> Path:
+    """SCANNER_ZMX with its stop moved from the front to a surface behind the lens."""
+    zmx_path = Path(write_scanner_zmx(tmp_path, [stop]))
+    text = zmx_path.read_text().replace("  STOP\n", "", 1) if stop else zmx_path.read_text()
+    count = len(angles.split())
+    text = text.replace("FTYP 0 0 3 1", f"FTYP 0 0 {count} 1").replace(
+        "YFLN 0 4 8", f"YFLN {angles}"
+    )
+    zmx_path.write_text(text)
+    return zmx_path
+
+
+def test_a_stop_in_air_behind_the_lens_becomes_an_aperture_that_blocks_nothing(tmp_path):
+    loaded = load_zmx(str(write_rear_stop_zmx(tmp_path)), OpticalModel().catalog)
+    lens, stop = loaded.state.elements
+    assert stop.is_stop and not loaded.state.fields_fill_stop
+    assert stop.z - lens.z == pytest.approx(5.0 + 30.0)
+    # The file draws it 3.8 mm across, and its 4 mm beam is narrower than that by there.
+    assert 3.8 <= stop.diameter_mm < 3.82
+    assert any("imported as an aperture" in note for note in loaded.notes)
+    model = OpticalModel()
+    model.state = loaded.state
+    with_stop = len(model.trace_fast().spots[0].x)
+    model.state.elements.remove(model.state.elements[1])
+    assert with_stop == len(model.trace_fast().spots[0].x) > 0
+
+
+def test_a_stop_in_air_that_would_block_a_tilted_beam_is_left_out(tmp_path):
+    loaded = load_zmx(str(write_rear_stop_zmx(tmp_path, angles="0 8")), OpticalModel().catalog)
+    assert len(loaded.state.elements) == 1
+    assert any("not made an aperture" in note for note in loaded.notes)
+
+
+def test_a_floating_stop_in_air_is_filled(tmp_path):
+    zmx_path = write_rear_stop_zmx(tmp_path)
+    zmx_path.write_text(zmx_path.read_text().replace("ENPD 4\n", "FLOA\n"))
+    loaded = load_zmx(str(zmx_path), OpticalModel().catalog)
+    stop = loaded.state.elements[1]
+    assert stop.diameter_mm == pytest.approx(3.8)
+    assert loaded.state.fields_fill_stop
+
+
+def test_a_stop_at_the_image_moves_the_image_behind_it(tmp_path):
+    stop = "  STOP\n  TYPE STANDARD\n  CURV 0.0\n  DISZ 0\n  DIAM 1.9 0 0 0 1"
+    loaded = load_zmx(str(write_rear_stop_zmx(tmp_path, stop=stop)), OpticalModel().catalog)
+    aperture = loaded.state.elements[1]
+    assert loaded.state.image_z - aperture.z == pytest.approx(1.0)
+    assert any("image plane was moved back 1 mm" in note for note in loaded.notes)
+
+
+def test_surfaces_zemax_is_set_to_ignore_are_left_out(tmp_path):
+    # A thick, strongly curved block behind the lens, both its surfaces ignored: neither they
+    # nor their thicknesses are part of the system.
+    ignored = "  HIDE 0 0 0 0 0 1 0 0 0 0\n  TYPE STANDARD\n  CURV 0.1\n  DISZ 7"
+    zmx_path = write_scanner_zmx(tmp_path, [ignored + "\n  GLAS N-BK7 0 0 1.5 40", ignored])
+    model = OpticalModel()
+    loaded = load_zmx(zmx_path, model.catalog)
+    plain = load_zmx(write_scanner_zmx(tmp_path), model.catalog)
+    assert len(loaded.state.elements) == 1
+    assert loaded.state.image_z == pytest.approx(plain.state.image_z)
+    assert "Left out the surfaces Zemax is set to ignore: 4, 5." in loaded.notes

@@ -70,6 +70,32 @@ def test_a_selected_lens_looks_different_from_a_hovered_one(application):
     window.close()
 
 
+def test_the_f_number_and_output_wait_until_changes_settle(application, monkeypatch):
+    """Holding a spin box's arrow redraws many times; neither is recomputed each time (#13)."""
+    window = MainWindow()
+    window.recompute_and_redraw()
+    window.update_slow_plots()
+    calls = []
+    for name in ("compute_f_number", "compute_collimation"):
+        original = getattr(window.model, name)
+        monkeypatch.setattr(
+            window.model,
+            name,
+            lambda name=name, original=original: calls.append(name) or original(),
+        )
+
+    for diameter_mm in (12.0, 16.0, 20.0):
+        window.model.state.selected_field.diameter_mm = diameter_mm
+        window.recompute_and_redraw()
+    assert calls == []
+    assert "f/20.0" in window.status_label.text()
+
+    window.update_slow_plots()
+    assert sorted(calls) == ["compute_collimation", "compute_f_number"]
+    assert "f/10.0" in window.status_label.text()
+    window.close()
+
+
 def test_drags_defer_the_slow_work_until_release(application):
     """During a drag the f-number keeps its last value and the slower plots fade; on release
     both are recomputed and the plots return to normal."""
@@ -87,9 +113,10 @@ def test_drags_defer_the_slow_work_until_release(application):
     assert fade.isEnabled() and not window.slow_timer.isActive()
 
     window.side_view.on_element_drag_finished()  # mouse released
+    window.update_timer.stop()  # redrawn here instead
     window.recompute_and_redraw()
-    assert "f/10.0" in window.status_label.text()
     window.update_slow_plots()  # what the slow timer runs
+    assert "f/10.0" in window.status_label.text()
     assert not fade.isEnabled()
     window.close()
 

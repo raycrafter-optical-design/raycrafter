@@ -25,9 +25,11 @@ design, and return full-resolution NumPy results.
 Conventions
 -----------
 - Distances are in mm, measured along the optical axis (z) from the start of the axis, where
-  the beams start. Light travels towards larger z.
+  the beams start. Light travels towards larger z. With fold mirrors the design stays a
+  straight line: z is the distance along the light path, behind a mirror too. For where a
+  point is in space, use ``Bench.position_in_space``.
 - Angles are in degrees, vergence in dioptres (1/m, positive converging), wavelengths in nm.
-- Elements (lenses and apertures) are numbered from 0 in order along the axis; fields from
+- Elements (lenses, apertures and fold mirrors) are numbered from 0 in order along the axis; fields from
   0 in the order they were added. An element's index changes if it is moved past a
   neighbour or something is added in front of it, so to hold on to one keep its id
   (``ElementInfo.id``): every method that takes an ``element`` accepts its index or its id.
@@ -88,12 +90,14 @@ from raycrafter.core.state import (
     ObjectPoint,
     OpticalState,
     PlacedAperture,
+    PlacedMirror,
     plain_reference,
     state_from_dict,
 )
 from raycrafter.design_files import DesignFileMethods
 from raycrafter.detector_methods import DetectorMethods
 from raycrafter.field_methods import FieldMethods
+from raycrafter.fold_mirror_methods import FoldMirrorMethods
 from raycrafter.gap_methods import GapMethods
 from raycrafter.glass_methods import GlassMethods
 from raycrafter.image_methods import ImageMethods
@@ -118,8 +122,11 @@ PLOT_KINDS = figures.PLOT_KINDS
 class ElementInfo:
     """A snapshot of one element on the bench, as returned by ``Bench.elements``.
 
-    An element is a lens (``kind`` "lens") or a variable aperture, an iris (``kind``
-    "aperture"). The properties only a lens has are None (or False) for an aperture.
+    An element is a lens (``kind`` "lens"), a variable aperture, an iris (``kind``
+    "aperture") or a flat fold mirror (``kind`` "fold_mirror"). The properties only a lens
+    has are None (or False) for the others, and the mirror's own properties (``incidence_deg``
+    to ``label``) are None for the others. Every z is a distance along the light path, which a
+    fold mirror bends in space but not in the design (see ``Bench.position_in_space``).
 
     Attributes
     ----------
@@ -129,18 +136,20 @@ class ElementInfo:
     id : str
         Names this element wherever it is moved to (see ``Bench.element``).
     kind : str
-        "lens" or "aperture".
+        "lens", "aperture" or "fold_mirror".
     part_number : str or None
         Catalogue part number, e.g. ``"AC254-100-A"``. A paraxial lens is called e.g.
         ``"Paraxial f=+100 mm"``; a lens loaded from a ZMX file that matched no catalogue
-        part is called e.g. ``"Imported lens 1"``. None for an aperture.
+        part is called e.g. ``"Imported lens 1"``. None for an aperture or a mirror.
     front_z_mm, back_z_mm : float
-        z of the front and back vertices (the same for an aperture).
+        z of the front and back vertices (the same for an aperture or a mirror: for a mirror, where
+        the axis meets its face).
     thickness_mm : float
-        Front-to-back vertex thickness (0 for a paraxial lens or an aperture).
+        Front-to-back vertex thickness (0 for a paraxial lens, an aperture or a mirror).
     clear_diameter_mm : float or None
         The diameter that lets light through; rays outside it are blocked. For an aperture
         it is the diameter it is set to (see ``Bench.set_aperture``), None while it is open.
+        None for a mirror: see its own sizes.
     focal_length_mm : float or None
         Effective focal length (negative for a diverging lens), from the catalogue or the
         paraxial lens; None for an imported lens that is not in the catalogue.
@@ -170,6 +179,20 @@ class ElementInfo:
         True if the element is the aperture stop (see ``Bench.set_stop``).
     is_back_aperture : bool
         True if the beams are looked at on this element (see ``set_back_aperture``).
+    incidence_deg : float or None
+        Of a mirror: the angle between the light's direction and the face's normal (the path
+        turns by 180 minus twice this).
+    turn_deg : float or None
+        Of a mirror: the direction the light turns towards, seen along the light in front of
+        the mirror: 0 is +x, 90 is up (+y), 180 is -x, 270 is down.
+    shape : str or None
+        Of a mirror: "round", "ellipse" or "rectangle".
+    diameter_mm, width_mm, length_mm : float or None
+        Of a mirror: the diameter of a round face (of an ellipse, its minor diameter, across
+        the tilt) and the width (across the tilt) and length (along it) of a rectangular one.
+        All three are given whatever the shape; the shape says which counts.
+    label : str or None
+        Of a mirror: the name it was given, "" if none.
     """
 
     index: int
@@ -192,6 +215,13 @@ class ElementInfo:
     surface_range: tuple[int, int] | None
     is_stop: bool
     is_back_aperture: bool
+    incidence_deg: float | None = None
+    turn_deg: float | None = None
+    shape: str | None = None
+    diameter_mm: float | None = None
+    width_mm: float | None = None
+    length_mm: float | None = None
+    label: str | None = None
 
 
 @dataclass(frozen=True)
@@ -256,6 +286,7 @@ class Bench(
     AssemblyMethods,
     CollimationMethods,
     DetectorMethods,
+    FoldMirrorMethods,
     GapMethods,
     GlassMethods,
     FieldMethods,
@@ -277,7 +308,9 @@ class Bench(
     footprints, the back aperture and spot size across the field in ``raycrafter.sweep_methods``; transmission and pulse
     dispersion in ``raycrafter.glass_methods``; the PSF and Strehl ratio in
     ``raycrafter.wavefront_methods``; the analyses at all wavelengths together in
-    ``raycrafter.polychromatic_methods``; image simulation in ``raycrafter.image_methods``.
+    ``raycrafter.polychromatic_methods``; image simulation in ``raycrafter.image_methods``;
+    fold mirrors, and where a point of the folded path is in space, in
+    ``raycrafter.fold_mirror_methods``.
 
     Parameters
     ----------
@@ -371,10 +404,13 @@ class Bench(
         state = self._state()
         kind = "connected to the RayCrafter window" if self.is_connected else "headless"
         lens_count, field_count = len(state.lenses), len(state.fields)
-        aperture_count = len(state.elements) - lens_count
+        aperture_count = sum(isinstance(element, PlacedAperture) for element in state.elements)
+        mirror_count = sum(isinstance(element, PlacedMirror) for element in state.elements)
         apertures = ""
         if aperture_count:
             apertures = f"{aperture_count} aperture{'s' if aperture_count != 1 else ''}, "
+        if mirror_count:
+            apertures += f"{mirror_count} mirror{'s' if mirror_count != 1 else ''}, "
         return (
             f"<Bench ({kind}): {lens_count} lens{'es' if lens_count != 1 else ''}, {apertures}"
             f"{field_count} field{'s' if field_count != 1 else ''}, "
@@ -417,7 +453,8 @@ class Bench(
             Smallest acceptable clear diameter.
         category : str, optional
             One of ``"Spherical lenses"``, ``"Achromats"``, ``"Air-spaced doublets"``,
-            ``"Achromatic triplets"``, ``"Matched achromatic pairs"``, ``"Aspheres"``.
+            ``"Achromatic triplets"``, ``"Matched achromatic pairs"``, ``"Aspheres"``, or for
+            complete designs ``"Microscope objectives"``, ``"Eyepieces"``, ``"Camera lenses"``.
 
         Returns
         -------
@@ -497,6 +534,18 @@ class Bench(
     def image_z_mm(self) -> float:
         """z of the image plane. Change it with ``set_image_z`` or ``autofocus``."""
         return float(self._state().image_z)
+
+    @property
+    def image_tangential_radius_mm(self) -> float:
+        """Radius of the image surface in the y-z plane (inf: flat). Change it with
+        ``set_image_radius``."""
+        return float(self._state().image_tangential_radius_mm)
+
+    @property
+    def image_sagittal_radius_mm(self) -> float:
+        """Radius of the image surface in the x-z plane (inf: flat). Change it with
+        ``set_image_radius``."""
+        return float(self._state().image_sagittal_radius_mm)
 
     @property
     def selected_field_index(self) -> int:
@@ -624,8 +673,8 @@ class Bench(
         return self.element(element)
 
     def delete_element(self, element: int | str) -> None:
-        """Take a lens or aperture off the bench. A lens's assembly, if any, is dissolved;
-        removing an aperture leaves the lenses around it locked and assembled as they were.
+        """Take a lens, aperture or fold mirror off the bench. A lens's assembly, if any, is
+        dissolved; removing an aperture or mirror leaves the lenses around it locked and assembled as they were.
 
         Example
         -------
@@ -707,15 +756,22 @@ class Bench(
         """
         self._call("set_image_z", image_z_mm=float(image_z_mm))
 
-    def autofocus(self) -> float:
+    def autofocus(self, criterion: str = "spot") -> float:
         """Move the image plane to focus the selected field.
 
-        It goes where the rays come together (their smallest RMS spot). A collimated output
+        It goes where the rays come together (see ``criterion``). A collimated output
         has no focus. Then, with beams at one angle, it goes just behind the last element,
         and the source plane to the first lens if its gap is unlocked and every beam is
         collimated along the axis. With beams at two or more angles it goes to the image of
         the source plane, where they cross (in a 4f system, the tube lens's back focal
         plane).
+
+        Parameters
+        ----------
+        criterion : str
+            What is best at a focus: ``"spot"``, the smallest RMS spot, or ``"wavefront"``,
+            the smallest RMS wavefront error. They differ where there is spherical
+            aberration; "wavefront" then often gives more contrast.
 
         Returns
         -------
@@ -725,7 +781,7 @@ class Bench(
         Raises
         ------
         ValueError
-            If the gap to the image plane is locked (see ``lock_gap``), or there is
+            If there is no such criterion, the gap to the image plane is locked (see ``lock_gap``), or there is
             nowhere to focus: the light diverges, or the beams of a collimated output cross
             nowhere behind the lenses. Nothing is moved then.
 
@@ -735,7 +791,7 @@ class Bench(
         >>> round(bench.autofocus())  # near the back focal plane of the ACT508-200-A
         307
         """
-        self._call("autofocus")
+        self._call("autofocus", criterion=criterion)
         return self.image_z_mm
 
     # ------------------------------------------------------------------ report
@@ -824,6 +880,25 @@ class Bench(
                 is_paraxial=False,
                 vendor=None,
                 mount_type=None,
+                **common,
+            )
+        if isinstance(element, PlacedMirror):
+            return ElementInfo(
+                kind="fold_mirror",
+                part_number=None,
+                clear_diameter_mm=None,
+                focal_length_mm=None,
+                flipped=False,
+                is_paraxial=False,
+                vendor=None,
+                mount_type=None,
+                incidence_deg=float(element.incidence_deg),
+                turn_deg=float(element.turn_deg),
+                shape=str(element.shape),
+                diameter_mm=float(element.diameter_mm),
+                width_mm=float(element.width_mm),
+                length_mm=float(element.length_mm),
+                label=element.label,
                 **common,
             )
         if element.is_paraxial:

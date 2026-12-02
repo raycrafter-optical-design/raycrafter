@@ -10,8 +10,9 @@ lateral colour shows as a difference in height.
 
 Each wavelength's **best focus** is where the RMS spot radius of the whole beam is smallest,
 as for autofocus. Off axis it need not be where the drawn fan crosses (e.g. with
-astigmatism). A wavelength has none if its light is blocked, its focus is virtual (in front
-of the back of the last lens) or its output is collimated.
+astigmatism). A wavelength has none where autofocus would find none
+(``focusing.real_focus_z``), e.g. its light is blocked, its focus is virtual or its output is
+collimated.
 
 It has no Qt code.
 """
@@ -22,8 +23,17 @@ from dataclasses import asdict, dataclass, replace
 
 import numpy as np
 
-from raycrafter.core.analysis import SPOT_RINGS, SpotResult, spot_from_rays, transmitted
-from raycrafter.core.beam_profile import ray_weights, weighted_mean
+from raycrafter.core import focusing
+from raycrafter.core.analysis import (
+    SPOT_RINGS,
+    SpotResult,
+    refit_sparse_spots,
+    spot_from_rays,
+    transmitted,
+)
+from raycrafter.core.beam_profile import spot_weights
+from raycrafter.core.image_surface import image_shape, on_vertex_plane
+from raycrafter.core.media import image_index
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.ray_launch import join_rays, launch_fields, pupil_points, trace_rays
 from raycrafter.core.state import AnyField, OpticalState
@@ -35,8 +45,6 @@ LARGEST_MARGIN_MM = 100.0
 # The view is this much longer than the image plane, the foci and that margin need, half the
 # extra at each end, to show how the rays arrive and leave.
 VIEW_WIDENING = 1.5
-FURTHEST_FOCUS_MM = 2000.0  # a focus further than this from the image plane is none
-COLLIMATED_NA = 1e-4  # a cone narrower than this has no focus worth showing
 
 
 @dataclass
@@ -109,16 +117,33 @@ def compute_focal_rays(state: OpticalState, field_index: int | None = None) -> F
     through = transmitted(rays)
     y = np.asarray(rays.y, dtype=float)
     slope_y = np.asarray(rays.M, dtype=float) / np.asarray(rays.N, dtype=float)
+    # The rays are drawn against planes, so from where they cross the image's vertex plane.
+    x = np.asarray(rays.x, dtype=float)
+    slope_x = np.asarray(rays.L, dtype=float) / np.asarray(rays.N, dtype=float)
+    y = on_vertex_plane(state, x, y, slope_x, slope_y)[1]
 
-    foci, depths = [], []
+    spots = []
     for number, wavelength in enumerate(wavelengths):
         first = number * pupil_x.size
         spot_rays = slice(first + FAN_RAYS, first + pupil_x.size)
-        weights = ray_weights(state, traced[number], spot_x, spot_y)
-        spot = spot_from_rays(rays, wavelength * 1e-3, spot_rays, brightness=weights)
+        weights = spot_weights(state, traced[number], spot_x, spot_y)
+        index = image_index(state, wavelength)
+        spots.append(
+            spot_from_rays(
+                rays,
+                wavelength * 1e-3,
+                spot_rays,
+                brightness=weights,
+                image_index=index,
+                image_shape=image_shape(state),
+            )
+        )
+
+    foci, depths = [], []
+    for spot in refit_sparse_spots(state, optic, traced, spots):
         focus = real_focus_mm(state, spot)
         if np.isfinite(focus):
-            depths.append(wavelength * 1e-6 / spot.numerical_aperture**2)
+            depths.append(spot.depth_of_focus_mm)
         foci.append(focus)
 
     if not through.any():
@@ -131,7 +156,7 @@ def compute_focal_rays(state: OpticalState, field_index: int | None = None) -> F
     start = min(0.0, *real_foci) - margin
     end = max(0.0, *real_foci) + margin
     extra = 0.5 * (VIEW_WIDENING - 1.0) * (end - start)
-    start = max(start - extra, state.last_back_z() - state.image_z)
+    start = max(start - extra, state.last_back_z_ignoring_mirrors() - state.image_z)
     end += extra
     centre_mm = _chief_height_mm(state, wavelengths, y, through, pupil_x.size)
 
@@ -158,29 +183,9 @@ def _nothing(field_index: int, reason: str) -> FocalRaysResult:
 
 def real_focus_mm(state: OpticalState, spot: SpotResult) -> float:
     """Where a spot's rays have their best focus, from the image plane (mm, positive beyond
-    it); NaN if there is none to show: too little light, a collimated output, or a focus that
-    is virtual (in front of the back of the last lens) or very far off."""
-    if spot.position_x.size < 3 or not spot.numerical_aperture > COLLIMATED_NA:
-        return float("nan")
-    focus = best_focus_offset(
-        (spot.position_x, spot.position_y), (spot.slope_x, spot.slope_y), spot.weight
-    )
-    behind_lens = state.image_z + focus > state.last_back_z()
-    return focus if behind_lens and abs(focus) <= FURTHEST_FOCUS_MM else float("nan")
-
-
-def best_focus_offset(positions: tuple, slopes: tuple, weights: np.ndarray) -> float:
-    """The offset t along z that minimises the RMS radius of straight rays at
-    position + slope t, from setting its derivative to zero:
-    t = -(cov(x, x') + cov(y, y')) / (var(x') + var(y')), each ray counted by its weight."""
-    covariance = variance = 0.0
-    for position, slope in zip(positions, slopes):
-        from_mean = slope - weighted_mean(slope, weights)
-        covariance += weighted_mean(
-            (position - weighted_mean(position, weights)) * from_mean, weights
-        )
-        variance += weighted_mean(from_mean**2, weights)
-    return float(-covariance / variance) if variance > 0.0 else float("nan")
+    it); NaN if they come to no real focus (``focusing.real_focus_z``, as autofocus uses)."""
+    focus_z = focusing.real_focus_z(state, spot)
+    return float("nan") if focus_z is None else focus_z - state.image_z
 
 
 def _chief_height_mm(

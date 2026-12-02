@@ -5,7 +5,8 @@ order: 4
 ---
 
 A laser-scanning microscope moves a focused spot over a specimen by tilting a laser beam with a
-**scan mirror**. The objective turns the beam's angle into a position: a tilted beam focuses to
+**scan mirror**. (Angles here are of the beam to the axis, the *optical* scan angle: twice the
+angle the mirror turns.) The objective turns the beam's angle into a position: a tilted beam focuses to
 one side. But the beam must also still enter the objective, through the opening at its back, the
 **back aperture**. In this lesson you will:
 

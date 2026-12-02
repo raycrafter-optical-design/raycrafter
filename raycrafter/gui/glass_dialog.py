@@ -92,9 +92,20 @@ class GlassDialog(QDialog):
             )
             for lens in transmission.lenses
         ]
+        # Each filled gap (#188): what its medium absorbs, and the GDD it adds.
+        gdd_by_gap = {medium.element_index: medium.gdd_fs2 for medium in dispersion.media}
+        rows += [
+            (
+                medium.lens_name,
+                percent_text(medium.internal_transmission),
+                f"{gdd_by_gap.get(medium.element_index, 0):,.0f}",
+            )
+            for medium in transmission.media
+        ]
         if rows:
+            total_name = "All lenses and media" if transmission.media else "All lenses"
             rows.append(
-                ("All lenses", percent_text(transmission.total), f"{dispersion.gdd_fs2:,.0f}")
+                (total_name, percent_text(transmission.total), f"{dispersion.gdd_fs2:,.0f}")
             )
         self.table.setRowCount(len(rows))
         for row, values in enumerate(rows):

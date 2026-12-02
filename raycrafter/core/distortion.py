@@ -24,6 +24,15 @@ paraxial focus this is the paraxial value. Elsewhere it is not, and using the pa
 would report a defocused image as distorted all over, even next to the axis.
 
 Where a point's image is can be taken from its chief ray or from the centroid of its spot.
+
+If the **output is afocal** (``availability.is_nearly_afocal``: a beam collimated in and out
+of lenses whose powers cancel), as from a relay or beam expander, there is no image plane
+position to measure: the image plane is wherever the rays cross, and the chief rays of all
+angles cross there. Distortion is then measured on the
+**direction** of the rays leaving the system, as Zemax does with "Afocal Image Space" (agreed
+to 2e-6 % on the 4f scan system, #124). The coordinate of a ray is the slope of its direction
+(``"f-tan"``: L/N, M/N) or its angle in radians (``"f-theta"``), and the scale of the ideal
+grid is the angular magnification, with no unit.
 """
 
 from __future__ import annotations
@@ -34,7 +43,8 @@ import numpy as np
 from optiland.optic import Optic
 
 from raycrafter.core.analysis import SPOT_RINGS, transmitted
-from raycrafter.core.beam_profile import ray_weights
+from raycrafter.core.availability import has_afocal_output
+from raycrafter.core.beam_profile import spot_weights
 from raycrafter.core.fields import chief_ray_angle_deg, field_height_mm, source_to_lens_mm
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.ray_launch import (
@@ -54,6 +64,7 @@ HEIGHT_CURVE_POINTS = 21  # heights or angles of the distortion curve, from the 
 # grows as the square of the height, so there it is about 1e-8 of that at the edge.
 NEAR_AXIS_FRACTION = 1e-4
 SMALLEST_IMAGE_MM = 1e-6  # beams whose images all lie this close together have no scale
+SMALLEST_SLOPE = 1e-9  # the same for the slopes of a collimated output
 
 
 @dataclass
@@ -70,12 +81,14 @@ class DistortionResult:
 
     reference: str  # "chief_ray" or "centroid": how the image points were located
     # Of the ideal grid, measured next to the axis: image over object position; for beams
-    # the focal length (mm).
+    # the focal length (mm), or with a collimated output the angular magnification.
     magnification: float
     # The grid: mm on the object (source) plane; for beams, field angles in degrees.
     object_x: np.ndarray
     object_y: np.ndarray
-    image_x: np.ndarray  # mm on the image plane
+    # mm on the image plane; with a collimated output (``output_angles``) the slope or angle
+    # of the rays leaving the system, by ``mapping``.
+    image_x: np.ndarray
     image_y: np.ndarray
     heights: np.ndarray  # object heights (mm) of the curve, from 0 to the grid's corners
     height_distortion_percent: np.ndarray  # at each of ``heights``
@@ -85,6 +98,17 @@ class DistortionResult:
     angles_deg: np.ndarray = field(default_factory=lambda: np.empty(0))  # of a beam's curve
     f_tan_percent: np.ndarray = field(default_factory=lambda: np.empty(0))
     f_theta_percent: np.ndarray = field(default_factory=lambda: np.empty(0))
+    # True if the output is collimated and the image was measured on the rays' directions.
+    output_angles: bool = False
+
+    @property
+    def image_axis_labels(self) -> tuple[str, str]:
+        """The names (with units) of the x and y axes of the image grid."""
+        if not self.output_angles:
+            return "image x (mm)", "image y (mm)"
+        if self.mapping == "f-theta":
+            return "output angle x (rad)", "output angle y (rad)"
+        return "output slope x (tan θ)", "output slope y (tan θ)"
 
     @property
     def is_angle_field(self) -> bool:
@@ -232,7 +256,11 @@ def compute_distortion(
 def _beam_distortion(
     state: OpticalState, reference: str, grid_points: int, mapping: str
 ) -> DistortionResult:
-    """``compute_distortion`` for beams: the grid and the curves against field angle."""
+    """``compute_distortion`` for beams: the grid and the curves against field angle.
+
+    Where the output is collimated the image is the direction the rays leave in; otherwise it
+    is where they land on the image plane.
+    """
     max_angle_deg = _field_of_view_angle_deg(state)
     # Equal steps of angle in x and y, the corners about as far out as the most oblique beam.
     side = np.linspace(-1.0, 1.0, grid_points) * max_angle_deg / np.sqrt(2.0)
@@ -248,7 +276,12 @@ def _beam_distortion(
     beams: list[AnyField] = [
         TiltedBeam.from_beam(replace(selected, angle_deg=float(y)), x) for x, y in zip(all_x, all_y)
     ]
-    image_x, image_y = _image_points(state, build_optic(state), beams, reference)
+    optic = build_optic(state)
+    output_angles = has_afocal_output(state, optic)
+    if output_angles:
+        image_x, image_y = _averaged(state, optic, beams, reference, _slopes)
+    else:
+        image_x, image_y = _averaged(state, optic, beams, reference, _positions)
     # Measured from where the beam on the axis lands (the curve's first point).
     origin_x, origin_y = image_x[1], image_y[1]
     if not np.isfinite([origin_x, origin_y]).all():
@@ -256,30 +289,43 @@ def _beam_distortion(
     image_x, image_y = image_x - origin_x, image_y - origin_y
     # Where the pivot of the beams is imaged onto the image plane, every angle lands on one
     # point: there is no scale to compare with, only rounding noise.
-    if np.nanmax(np.hypot(image_x, image_y)) < SMALLEST_IMAGE_MM:
+    if np.nanmax(np.hypot(image_x, image_y)) < (
+        SMALLEST_SLOPE if output_angles else SMALLEST_IMAGE_MM
+    ):
         return _no_result(reference, "All angles land on one point: the beams' pivot is imaged")
 
     curve = slice(1, 1 + angles.size)
     grid = slice(curve.stop, None)
-    radius = np.hypot(image_x[curve], image_y[curve])
-    scales, curves = {}, {}
+    scales, curves, coordinates = {}, {}, {}
     for rule in ANGLE_MAPPINGS:
-        scales[rule] = float(image_y[0] / _projected(near_axis_deg, rule))
-        curves[rule] = _distortion_percent(radius, np.abs(scales[rule] * _projected(angles, rule)))
+        # A slope is already the f-tan coordinate; its angle is the f-theta one.
+        rule_x, rule_y = (
+            (np.arctan(image_x), np.arctan(image_y))
+            if output_angles and rule == "f-theta"
+            else (image_x, image_y)
+        )
+        coordinates[rule] = (rule_x, rule_y)
+        scales[rule] = float(rule_y[0] / _projected(near_axis_deg, rule))
+        curves[rule] = _distortion_percent(
+            np.hypot(rule_x[curve], rule_y[curve]),
+            np.abs(scales[rule] * _projected(angles, rule)),
+        )
+    chosen_x, chosen_y = coordinates[mapping]
     empty = np.empty(0)
     return DistortionResult(
         reference=reference,
         magnification=scales[mapping],
         object_x=angle_x,
         object_y=angle_y,
-        image_x=image_x[grid].reshape(angle_x.shape),
-        image_y=image_y[grid].reshape(angle_y.shape),
+        image_x=chosen_x[grid].reshape(angle_x.shape),
+        image_y=chosen_y[grid].reshape(angle_y.shape),
         heights=empty,
         height_distortion_percent=empty,
         mapping=mapping,
         angles_deg=angles,
         f_tan_percent=curves["f-tan"],
         f_theta_percent=curves["f-theta"],
+        output_angles=output_angles,
     )
 
 
@@ -332,14 +378,35 @@ def _no_result(reference: str, reason: str) -> DistortionResult:
     )
 
 
+def _positions(rays) -> tuple[np.ndarray, np.ndarray]:
+    """Where each ray is: x and y (mm)."""
+    return np.asarray(rays.x, dtype=float), np.asarray(rays.y, dtype=float)
+
+
+def _slopes(rays) -> tuple[np.ndarray, np.ndarray]:
+    """Which way each ray is going: its slopes in x and y (L/N and M/N)."""
+    direction_n = np.asarray(rays.N, dtype=float)
+    return np.asarray(rays.L, dtype=float) / direction_n, np.asarray(
+        rays.M, dtype=float
+    ) / direction_n
+
+
 def _image_points(
     state: OpticalState, optic: Optic, lights: list[AnyField], reference: str
 ) -> tuple[np.ndarray, np.ndarray]:
-    """Where each light is imaged: (x, y) in mm, NaN if none of it gets through.
+    """Where each light is imaged: (x, y) in mm, NaN if none of it gets through."""
+    return _averaged(state, optic, lights, reference, _positions)
 
-    Each sends out either its chief ray or a spot's pattern of rays, and its image is the
-    mean position of the light of those that reach the image plane (for one ray, just its
-    position).
+
+def _averaged(
+    state: OpticalState, optic: Optic, lights: list[AnyField], reference: str, quantity
+) -> tuple[np.ndarray, np.ndarray]:
+    """Two numbers for each light, NaN if none of it gets through.
+
+    Each light sends out either its chief ray or a spot's pattern of rays, and the numbers
+    are ``quantity`` (``_positions`` or ``_slopes``, taken after the trace) of the rays that
+    reach the image plane, averaged over the light that gets through (for one ray, just its
+    own).
     """
     if reference == "chief_ray":
         pupil_x, pupil_y = np.zeros(1), np.zeros(1)
@@ -350,17 +417,15 @@ def _image_points(
     # One row for each object point, one column for each of its rays.
     shape = (len(lights), pupil_x.size)
     getting_through = transmitted(rays).reshape(shape)
-    weights = np.array([ray_weights(state, light, pupil_x, pupil_y) for light in lights])
+    weights = np.array([spot_weights(state, light, pupil_x, pupil_y) for light in lights])
     weights = np.where(getting_through, weights, 0.0)
     light_through = weights.sum(axis=1)
-    image = []
-    for positions in (rays.x, rays.y):
-        positions = np.where(
-            getting_through, np.asarray(positions, dtype=float).reshape(shape), 0.0
-        )
+    averages = []
+    for values in quantity(rays):
+        values = np.where(getting_through, values.reshape(shape), 0.0)
         with np.errstate(invalid="ignore"):  # 0 / 0, giving NaN, where no ray gets through
-            image.append((positions * weights).sum(axis=1) / light_through)
-    return image[0], image[1]
+            averages.append((values * weights).sum(axis=1) / light_through)
+    return averages[0], averages[1]
 
 
 def _distortion_percent(image_radius: np.ndarray, ideal_radius: np.ndarray) -> np.ndarray:

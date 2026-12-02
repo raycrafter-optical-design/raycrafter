@@ -5,7 +5,9 @@ Along the central ray of a field (``glass_path``):
 - **Absorption** in each piece of glass: it passes exp(-4 pi k L / wavelength) of the light,
   with k the glass's extinction coefficient and L the length of the path in it. A little
   outside the range of the data (ABSORPTION_MARGIN) k is that at the nearer end; further out
-  there is nothing to go on, and the glass is taken to absorb nothing.
+  there is nothing to go on, and the glass is taken to absorb nothing. A medium filling a
+  gap (#188) absorbs the same way along the path through it (``TransmissionResult.media``);
+  water's k is Hale and Querry's (``materials.absorption_source``).
 - **Reflection** at each surface, taken at normal incidence:
 
   - between two glasses (cemented) and on an uncoated surface, Fresnel's
@@ -14,10 +16,13 @@ Along the central ray of a field (``glass_path``):
     coating's reflectance (``CatalogEntry.coating_reflectance``). This is an assumption: a
     real coating varies with wavelength and angle, and usually reflects less. Outside its
     range, or with no published value or no stated coating, the surface is taken to be
-    uncoated, which a real coating may exceed.
+    uncoated, which a real coating may exceed;
+  - on a lens's outer face against a medium such as water (#186), Fresnel's, with the
+    medium's index: a coating is designed for air, so it is taken to be bare there.
 
 Which coating a lens has comes from the catalogue, by its vendor and part number; a lens
-that is not in it is taken to be uncoated. Paraxial lenses lose nothing. Light reflected more than once
+that is not in it is taken to be uncoated; a window has its own (``windows``). Paraxial
+lenses lose nothing. Light reflected more than once
 (ghosts) is counted as lost. Light blocked by rims and apertures is not a loss counted here.
 
 It has no Qt code.
@@ -33,13 +38,15 @@ from raycrafter.core.glass_path import (
     AIR,
     GlassPiece,
     SurfaceCrossing,
+    absorption_data,
     absorption_range_nm,
     central_ray_path,
     refractive_index,
     substitution_notes,
 )
-from raycrafter.core.optic_builder import glass
-from raycrafter.core.state import OpticalState, PlacedLens
+from raycrafter.core.materials import material_label
+from raycrafter.core.state import OpticalState, PlacedLens, PlacedMirror
+from raycrafter.core.windows import WindowCoating, coating_of
 from raycrafter.lenscatalog import vendors
 from raycrafter.lenscatalog.catalog import (
     COATING_NOT_STATED,
@@ -49,6 +56,7 @@ from raycrafter.lenscatalog.catalog import (
 )
 
 COATED, UNCOATED_SURFACE, CEMENTED = "coated", "uncoated", "cemented"
+IMMERSED = "in a medium"  # a lens's outer face against a medium such as water (#186)
 # The wavelengths (nm) the transmission is drawn over, and their spacing.
 SPECTRUM_RANGE_NM = (350.0, 1700.0)
 SPECTRUM_STEP_NM = 5.0
@@ -64,7 +72,7 @@ class SurfaceLoss:
     element_index: int
     lens_name: str
     surface_number: int  # as in ``OpticalState.surface_range``
-    kind: str  # COATED, UNCOATED_SURFACE or CEMENTED
+    kind: str  # COATED, UNCOATED_SURFACE, CEMENTED or IMMERSED
     coating: str  # the lens's coating, as the catalogue names it ("" if unknown)
     reflectance: float  # the share of the light reflected, 0 to 1
 
@@ -110,6 +118,7 @@ class TransmissionResult:
     lenses: list[LensTransmission] = field(default_factory=list)
     surfaces: list[SurfaceLoss] = field(default_factory=list)
     pieces: list[GlassLoss] = field(default_factory=list)
+    media: list[GlassLoss] = field(default_factory=list)  # the filled gaps (#188)
     notes: list[str] = field(default_factory=list)
     unavailable_reason: str = ""
 
@@ -175,32 +184,8 @@ def compute_transmission(
                 float(reflectance[0]),
             )
         )
-    pieces = []
-    for piece in path.pieces:
-        passed = float(_internal_transmission(piece, wavelength)[0])
-        data_range = absorption_range_nm(piece.glass)
-        if data_range is None:
-            notes.append(f"No absorption data for {piece.glass}: it is taken to absorb nothing")
-        elif not data_range[0] <= path.wavelength_nm <= data_range[1]:
-            used = (
-                "the value at the nearer end is used"
-                if _has_absorption_data(piece.glass, wavelength)[0]
-                else "this is too far out, so it is taken to absorb nothing"
-            )
-            notes.append(
-                f"The absorption data for {piece.glass} cover {data_range[0]:.0f} to "
-                f"{data_range[1]:.0f} nm: {used}"
-            )
-        pieces.append(
-            GlassLoss(
-                piece.element_index,
-                piece.lens_name,
-                piece.glass,
-                piece.length_mm,
-                passed,
-                bool(_has_absorption_data(piece.glass, wavelength)[0]),
-            )
-        )
+    pieces = _glass_losses(path.pieces, wavelength, notes)
+    media = _glass_losses(path.media, wavelength, notes)
 
     lenses = []
     for index in dict.fromkeys(piece.element_index for piece in path.surfaces):
@@ -222,15 +207,60 @@ def compute_transmission(
     if path.paraxial_lenses:
         notes.append(f"Paraxial lenses lose nothing: {', '.join(path.paraxial_lenses)}")
     notes += substitution_notes([piece.glass for piece in path.pieces])
+    if any(isinstance(element, PlacedMirror) for element in state.elements):
+        notes.append("Fold mirrors are taken as perfect: they lose no light")
+    if media:
+        notes.append(
+            "A lens face against a medium reflects as bare glass against it; the medium's "
+            "own absorption counts along the path through it"
+        )
+    total = np.prod([lens.total for lens in lenses]) * np.prod(
+        [medium.internal_transmission for medium in media]
+    )
     return TransmissionResult(
         path.field_index,
         path.wavelength_nm,
-        float(np.prod([lens.total for lens in lenses])),
+        float(total),
         lenses,
         surfaces,
         pieces,
+        media,
         list(dict.fromkeys(notes)),
     )
+
+
+def _glass_losses(
+    pieces: list[GlassPiece], wavelength: np.ndarray, notes: list[str]
+) -> list[GlassLoss]:
+    """What each piece of glass or medium absorbs, noting where its data fall short."""
+    losses = []
+    for piece in pieces:
+        passed = float(_internal_transmission(piece, wavelength)[0])
+        data_range = absorption_range_nm(piece.glass)
+        name = material_label(piece.glass)
+        if data_range is None:
+            notes.append(f"No absorption data for {name}: it is taken to absorb nothing")
+        elif not data_range[0] <= wavelength[0] <= data_range[1]:
+            used = (
+                "the value at the nearer end is used"
+                if _has_absorption_data(piece.glass, wavelength)[0]
+                else "this is too far out, so it is taken to absorb nothing"
+            )
+            notes.append(
+                f"The absorption data for {name} cover {data_range[0]:.0f} to "
+                f"{data_range[1]:.0f} nm: {used}"
+            )
+        losses.append(
+            GlassLoss(
+                piece.element_index,
+                piece.lens_name,
+                piece.glass,
+                piece.length_mm,
+                passed,
+                bool(_has_absorption_data(piece.glass, wavelength)[0]),
+            )
+        )
+    return losses
 
 
 def compute_transmission_spectrum(
@@ -266,7 +296,7 @@ def compute_transmission_spectrum(
         entry = _catalog_entry(state, crossing, catalog)
         surfaces *= 1.0 - _reflection(crossing, entry, wavelengths_nm, [])[2]
     absorbed = np.ones_like(wavelengths_nm)
-    for piece in path.pieces:
+    for piece in path.pieces + path.media:
         absorbed *= _internal_transmission(piece, wavelengths_nm)
     return TransmissionSpectrum(wavelengths_nm, surfaces * absorbed, surfaces, absorbed)
 
@@ -287,16 +317,20 @@ def fresnel_reflectance(index_before: np.ndarray, index_after: np.ndarray) -> np
 
 def _catalog_entry(
     state: OpticalState, crossing: SurfaceCrossing, catalog: LensCatalog
-) -> CatalogEntry | None:
-    """The catalogue entry of the lens a surface belongs to; None if it is not in it."""
+) -> CatalogEntry | WindowCoating | None:
+    """Where the coating of the lens a surface belongs to is described: its catalogue entry,
+    or a window's own coating; None if the lens is not in the catalogue."""
     lens = state.elements[crossing.element_index]
     assert isinstance(lens, PlacedLens)  # apertures have no glass surfaces
+    if lens.window is not None:
+        coating = coating_of(lens.window)
+        return WindowCoating(UNCOATED, UNCOATED, ()) if coating is None else coating
     return catalog.get(crossing.lens_name, lens.vendor)
 
 
 def _reflection(
     crossing: SurfaceCrossing,
-    entry: CatalogEntry | None,
+    entry: CatalogEntry | WindowCoating | None,
     wavelengths_nm: np.ndarray,
     notes: list[str],
 ) -> tuple[str, str, np.ndarray]:
@@ -308,7 +342,15 @@ def _reflection(
     )
     coating = "" if entry is None else entry.coating
     if AIR not in (crossing.material_before, crossing.material_after):
-        return CEMENTED, coating, bare
+        if not crossing.is_outer:
+            return CEMENTED, coating, bare
+        # A face against a medium: a coating is designed for air, so it is taken to be bare.
+        if entry is not None and coating not in (UNCOATED, COATING_NOT_STATED):
+            notes.append(
+                f"{crossing.lens_name}: a face in a medium is taken to be uncoated, as its "
+                f"coating ({coating}) is designed for air"
+            )
+        return IMMERSED, coating, bare
     if entry is None:
         notes.append(
             f"{crossing.lens_name} is not in the catalogue: its surfaces are taken to be uncoated"
@@ -348,6 +390,6 @@ def _internal_transmission(piece: GlassPiece, wavelengths_nm: np.ndarray) -> np.
     known = _has_absorption_data(piece.glass, wavelengths_nm)
     if known.any():
         within = wavelengths_nm[known]
-        k = np.ravel(np.asarray(glass(piece.glass).k(within * 1e-3), dtype=float))
+        k = np.ravel(np.asarray(absorption_data(piece.glass).k(within * 1e-3), dtype=float))
         passed[known] = np.exp(-4.0 * np.pi * k * piece.length_mm / (within * 1e-6))
     return passed

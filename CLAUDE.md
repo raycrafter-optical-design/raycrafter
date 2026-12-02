@@ -35,6 +35,10 @@ little or no AI. If something would confuse a careful human reader, it is wrong.
   waiting for, is recorded in `optiland_fix.md` (see Releases for the check at each release).
 - **Rob always files reports upstream** (Optiland or any other project: issues, pull requests
   and comments). Agents search for existing reports and draft the text, but never post it.
+  The draft goes in an issue in the `evaluation` repo labelled `Upstream`, never in a local
+  file: what goes wrong, a minimal verified reproduction, the versions checked, our patch
+  and why, and the proposed upstream text (a new issue, a comment on an existing one, or a
+  PR). Follow the format of the earlier `Upstream` issues there.
 - If we find an issue in Optiland (or other upstreams) that has a fairly easy clear fix, you
   may flag it as such and suggest we file a PR. Do not act on this until a plan is confirmed.
 
@@ -85,6 +89,20 @@ raycrafter/
 - Every change to the optics must keep the physics checks passing (e.g. the ACT508-200-A back
   focal length). A new analysis needs at least one check against a known value.
 - A bug fix comes with a test that would have caught the bug.
+- **Edge cases are checked against Zemax.** When we fix a problem where RayCrafter went wrong in
+  an edge case (e.g. #129 and #193, a heavily stopped-down beam), we want to know that the
+  solution matches Zemax, and that it has not drifted since. Model the case as a `.raycrafter`
+  bench in the `evaluation` repo (`designs/from_raycrafter/`, beside the other designs compared
+  with Zemax; its README says how to add one), with a comparison that runs the fixed operation
+  again. These are our integration tests against Zemax: public, and clear about what works and
+  what does not. They should be re-run every so often: every release eventually, but for now
+  every two or three releases. **Rob initiates these runs**; agents prepare the designs and, when
+  a release is being prepared, ask whether one is due.
+- **Checks only Rob can run in Zemax.** Whenever an issue needs Rob to check something in Zemax,
+  label it `Test in Zemax` (Rob finds his work by that label) and add it to the tracking issue
+  #176. The issue itself must say plainly what to run: the files and where they are, each step
+  in Zemax, the numbers expected, and what counts as a pass. The files and checklist go in a
+  round folder in `zemax_interop/`, in the format of the earlier rounds.
 
 
 # Workflow
@@ -107,7 +125,11 @@ raycrafter/
   issue is then closed with a comment linking to those known problems. This lets us move
   forward quickly. We will review this choice as the project develops: later we may be
   stricter and keep a feature's issue open until all its ramifications are resolved.
-- Before committing, run `uv run pre-commit run --all-files` and `uv run pytest`.
+- Before committing, run `uv run pre-commit run --all-files`. Then run the tests for the
+  modules you changed (and the topics that use them), not the whole suite. Name in the commit
+  message which tests were run.
+- **Full suite.** `uv run pytest` runs in full before merging `dev` into `main`, and again
+  before a release. A release made straight after that merge does not need a second run.
 - Agents may create or comment on issues, push `dev` and feature branches, and open pull
   requests into `dev`.
 - Small changes on `main` may be committed and pushed without asking. Merging `dev` into

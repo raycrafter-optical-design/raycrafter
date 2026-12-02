@@ -33,6 +33,7 @@ from raycrafter.lenscatalog.catalog import (
 CATALOG_FILE_NAME = "thorlabs.json.gz"
 VENDOR_NAME = "Thorlabs"
 VENDOR_CODE = "TL"  # the short name shown on the bench, e.g. "TL, Ø25.5, f=200"
+PER_SURFACE_APERTURES = False  # singlets and doublets: one clear aperture each
 BUILD_INPUT_PATH = "thorlabs/thorlabs_zmx.json"  # within the folder of full catalogues
 
 # LC4210-AB-Z and LC4232-AB-Z: described as the -AB coated lenses, under numbers of their own

@@ -82,7 +82,7 @@ def test_a_set_aperture_blocks_exactly_the_rays_outside_it(diameter_mm):
     add_iris(bench, 60.0, diameter_mm)
     pupil_x, pupil_y = pupil_points("hexapolar", 6)
     inside = np.hypot(pupil_x, pupil_y) * 5.0 <= diameter_mm / 2.0 + 1e-9
-    assert bench.trace_fast().spot.position_y.size == inside.sum()
+    assert bench.trace_fast().spot.pattern_rays_through == inside.sum()
 
 
 def test_a_set_aperture_behind_a_lens_blocks_by_the_height_there(model):
@@ -104,7 +104,8 @@ def test_a_closed_aperture_blocks_every_ray(model, z):
     add_iris(model, z, 0.0)
     fast = model.trace_fast()
     assert not fast.spot.has_light
-    assert not model.compute_mtf().frequency.size
+    blocked = model.compute_mtf()
+    assert not blocked.frequency.size and blocked.unavailable_reason == "No light gets through"
     assert not np.isfinite(model.compute_f_number().f_number)
 
 
@@ -212,7 +213,7 @@ def test_with_object_points_nothing_can_stand_in_front_of_the_object_plane():
     bench.set_source_z(24.0)
     with pytest.raises(ValueError, match="object plane"):
         add_iris(bench, 22.0)
-    assert bench.free_front_z(0.0, 0.0, first_lens_offset_mm=None) == pytest.approx(24.0)
+    assert bench.free_front_z([bench.make_aperture(0.0)], 0.0) == pytest.approx(24.0)
     add_iris(bench, 27.0)
     with pytest.raises(ValueError, match="at least"):
         bench.set_source_gap(2.0)  # the iris would end up in front of the object
@@ -323,7 +324,7 @@ def test_an_assembly_with_an_aperture_flips_and_is_saved_as_a_part(model, tmp_pa
     assert model.state.source_z == lens.z
 
     model.parts_folder = tmp_path
-    model.save_assembly_as_part(0, "stopped")
+    model.save_user_part(0, "stopped")
     part = model.user_part("stopped")
     assert [type(element) for element in part.elements] == [PlacedAperture, PlacedLens]
     assert part.elements[0].diameter_mm == 8.0
@@ -369,6 +370,11 @@ def test_a_design_with_an_aperture_exports_to_zmx(model, tmp_path, diameter_mm):
     zmx_path = tmp_path / "iris.zmx"
     model.save_zmx(str(zmx_path))
     loaded = load_zmx(str(zmx_path), model.catalog)
-    assert [lens.part_number for lens in loaded.state.elements] == [
+    lenses = [element for element in loaded.state.elements if hasattr(element, "part_number")]
+    assert [lens.part_number for lens in lenses] == [
         "ACT508-200-A", "AC254-100-A",
     ]  # fmt: skip
+    # A set aperture comes back as one (#22); an open one has no surface in the file, and a
+    # closed one has no size, so is left out.
+    imported = [element for element in loaded.state.elements if element not in lenses]
+    assert [aperture.diameter_mm for aperture in imported] == ([8.0] if diameter_mm == 8.0 else [])

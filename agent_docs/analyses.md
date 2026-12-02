@@ -1,33 +1,48 @@
 # analyses: what is computed from a traced design
 
 ## Scope
-`c.analysis` `c.distortion` `c.field_sweep` `c.collimation` `c.focal_rays` `c.overlays`
+`c.analysis` `c.mtf` `c.distortion` `c.field_sweep` `c.collimation` `c.focal_rays` `c.overlays`
 `c.glass_path` `c.transmission` `c.dispersion` `c.vignetting` `c.wavefront` `c.ideal_lens_path`
-`c.polychromatic` `c.beam_crossing` `c.image_simulation` `c.focus_curves` `c.availability`.
-Tests: unit `test_physics` `test_fast_trace` `test_distortion` `test_field_sweep`
+`c.polychromatic` `c.beam_crossing` `c.image_simulation` `c.focus_curves` `c.availability`
+`c.pupil_fit` `c.best_focus`.
+Tests: unit `test_pupil_fit` `test_physics` `test_fast_trace` `test_distortion` `test_field_sweep`
 `test_back_aperture` `test_collimation` `test_focal_rays` `test_overlays` `test_glass` `test_vignetting` `test_wavefront`
-`test_ideal_lens_path` `test_polychromatic` `test_beam_crossing` `test_image_simulation`
-`test_availability` `test_mtf`; gui `test_report_3d` (distortion tab), `test_availability`. A new analysis needs a check against a known value (CLAUDE.md).
+`test_ideal_lens_path` `test_media_analyses` `test_polychromatic` `test_beam_crossing` `test_image_simulation`
+`test_availability` `test_mtf` `test_fold_mirror_analyses`; gui `test_report_3d` (distortion tab), `test_availability`. A new analysis needs a check against a known value (CLAUDE.md).
 
 ## Map
 - `c.analysis`: result dataclasses (`SpotResult` `RayPaths` `SystemSummary` `FNumberResult`
-  `DetectorLight` `FastTrace` `RayFanResult` `MtfResult`) and
+  `DetectorLight` `FastTrace` `RayFanResult`) and
   functions of an OS: `trace_fast` (fast path: every fld's spot + SV rays
   (`OS.rays_per_field` of them) + summary and open-aperture sizes in one trace; with a ray
   count, each fld's light at the detector too), `compute_detector`,
-  `compute_ray_fan`, `compute_f_number`, `compute_mtf` (OL `FFTMTF`), `rms_through_focus`,
+  `compute_ray_fan`, `compute_f_number`, `rms_through_focus`,
   `airy_radius`, `transmitted`, `stop_clipped_by` (what cuts
   the on-axis light before the stop), `open_aperture_diameter_mm`.
+- `c.pupil_fit`: `trace_fitted` -> `FittedTrace`: a pattern squeezed into the part of the pupil
+  that gets through, found by two probe grids (#129) and a finer patch at each side of the box,
+  to within about 0.5% of its radius (#197). `analysis.refit_sparse_spots` uses it for
+  spots with fewer than `MIN_SPOT_RAYS` rays through (fast trace, `trace_spot`,
+  `c.polychromatic`, `c.field_sweep`, `c.focal_rays`), and `c.collimation` likewise.
+  `find_light_box` -> `LightBox` is the probe alone: `c.wavefront` lays its grid over it (#174).
+  `SpotResult.pattern_rays_through` counts the whole-beam pattern: use it to ask what is cut off.
+- `c.mtf`: `compute_mtf(state, field_index)` -> `MtfResult` (#174): RaCr's own wavefronts
+  (`trace_wavefronts`), the autocorrelation of the pupil on direction cosines (`_resampled_pupil`,
+  `_transfer`; `mtf_of_waves` shares them with `c.polychromatic`); `limit_tangential` /
+  `limit_sagittal` are the same pupil with no phase. Empty with an `unavailable_reason` (no light,
+  collimated output, no image, too steep, too little light).
 - `c.focus_curves`: `compute_through_focus` -> `ThroughFocusResult` (window spans the IP and
   the focus), `compute_field_curvature` -> `FieldCurvatureResult`. Empty, with
   `unavailable_reason`, where there is no focus.
 - `c.availability`: the rules for when an analysis means nothing (#114), "" or a one-line
   reason: `focus_reason` (`focusing.real_focus_z`), `through_focus_reason`,
-  `field_curvature_reason` (also needs a fld off axis), `psf_reason`;
-  `unavailable_reasons` greys out MW's tabs.
+  `field_curvature_reason` (also needs a fld off axis), `psf_reason`, `mtf_reason` (collimated output only);
+  `unavailable_reasons` greys out MW's tabs. `first_order`: focal lengths and f-number worth
+  quoting (none if `is_nearly_afocal`), for the summary and the reports (#130).
 - `c.distortion`: `compute_distortion` -> `DistortionResult`: grid distortion, and the curve
   against object height (finite object) or field angle (beams, against f-tan and f-theta, #48);
-  traced by RaCr.
+  traced by RaCr. With an afocal output (`c.availability.has_afocal_output`) the "image" is
+  the slopes (or angles) of the leaving rays and the scale the angular magnification (#124).
 
 - `c.field_sweep`: `compute_footprint` -> `FootprintResult` (every fld's true spot on the IP;
   the selected fld scanned over +/- angle, and its chief ray over a grid of x and y angles (2D
@@ -40,8 +55,12 @@ Tests: unit `test_physics` `test_fast_trace` `test_distortion` `test_field_sweep
   divergence after the last lens (as `c.gap_optimisation`'s merit), diffraction angle, output
   and input diameter across the beam, angular magnification; `is_collimated` below 1 mrad (#39).
 - `c.focal_rays`: `compute_focal_rays` -> `FocalRaysResult`: one fld's meridional fan at every
-  wavelength of the design near the IP, as straight lines, with each best focus (`best_focus_offset`,
-  whole beam; also used by `c.focusing`); `focus_groups` = flds alike but for wavelength and colour (#82).
+  wavelength of the design near the IP, as straight lines, with each best focus (`real_focus_mm`
+  = `focusing.real_focus_z`, so it agrees with autofocus, #167); `focus_groups` = flds alike but
+  for wavelength and colour (#82).
+- `c.best_focus`: where straight rays have their smallest RMS, from positions and slopes:
+  `best_focus_offset` (flat), `best_offset_on_image` (curved IP). Used by `c.focusing`,
+  `c.focal_rays`, `c.focus_curves`, `c.key_planes`; its own module so they import no cycle.
 - `c.overlays`: `compute_annotations` -> `Annotations` (teaching overlays, #85): real chief and
   marginal rays (aimed through the stop), stop and paraxial pupils (near-axis rays' axis
   crossings), cardinal points (OL paraxial of the lenses alone) and lengths; groups `RAYS`
@@ -52,10 +71,13 @@ Tests: unit `test_physics` `test_fast_trace` `test_distortion` `test_field_sweep
   `absorption_range_nm`, `dispersion_range_nm`, `has_dispersion_formula`,
   `formula_range_notes`, `substituted_glass`). Absorption data are used only near their
   range (`transmission.ABSORPTION_MARGIN`); a material with no formula gives no GDD.
+  `CentralRayPath.media`: the path in each filled gap (#188), SP gap from the SP crossing;
+  `absorption_data` (water's k from Hale, `m.absorption_source`).
 - `c.transmission`: `compute_transmission` -> `TransmissionResult` (per surface, per glass, per
   lens, `notes`), `compute_transmission_spectrum` (#88). Coating reflectance:
   `l.catalog.CatalogEntry.coating_reflectance`, looked up by vendor and part number. Plots:
   `r.glass_figures`; report cards: `r.glass_report`; window: `g.glass_readout`, `g.glass_dialog`.
+  Filled gaps: `TransmissionResult.media` (total includes them); `DispersionResult.media` likewise.
 - `c.dispersion`: `compute_dispersion` -> `DispersionResult` (`pulse_duration_fs`),
   `compute_dispersion_spectrum`, `group_velocity_dispersion`, `broadened_pulse_fs` (#87).
 
@@ -68,11 +90,15 @@ Tests: unit `test_physics` `test_fast_trace` `test_distortion` `test_field_sweep
   (`vignetting_curves`, `vignetting_text`, `vignetting_notes`); GUI `g.sweep_panels`.
 
 - `c.wavefront`: `trace_wavefronts` -> `PupilWave`: each ray's phase at the chief ray's point on
-  the IP (start path + OL's `opd` + plane-wave extrapolation); wavefront error (piston and tilt
+  the IP (start path + OL's `opd` + plane-wave extrapolation; start and end paths times the SP and
+  IP media's n, #188; `cosine_l/m` are optical, n' times the ray's); wavefront error (piston and tilt
   removed), PSF (Debye sum, `intensity`), `strehl` (peak search). `compute_psf` -> `PsfResult`
   (#49), `compute_wavefront_vs_field` -> `WavefrontVsFieldResult` (#47). Collimated output:
   `PupilWave.against_plane_wave` (`collimated` in the result; no PSF). Grids: `pupil_grid`,
-  refined to `FINE_PUPIL_SAMPLES` where too steep, and no PSF or Strehl if still too steep. GUI `g.wavefront_panels`; report
+  refined to `FINE_PUPIL_SAMPLES` where too steep, and no PSF or Strehl if still too steep.
+  Where the first grid over the whole pupil has blocked rays (`PupilWave.some_rays_cut`),
+  `c.pupil_fit.find_light_box` finds the light and the same number of rays are laid over its box
+  (`_box_grid`; `fraction_through` from the area they stand for). GUI `g.wavefront_panels`; report
   `r.wavefront_figures`.
 
 - `c.beam_crossing`: `compute_beam_crossing` -> `BeamCrossingResult` (#57): for beams at two or
@@ -81,15 +107,19 @@ Tests: unit `test_physics` `test_fast_trace` `test_distortion` `test_field_sweep
   two lenses or asms how far the planes are from a 4f relay's focal points (`PlaneOffset`).
   Report only (`r.crossing_report`); no panel or script access yet.
 - `c.ideal_lens_path`: WORKAROUND for OL #1248: `path_correction` puts right the traced rays'
-  optical paths at paraxial lenses, used by `trace_wavefronts` only (`optiland_fix.md`).
+  optical paths at paraxial lenses, used by `trace_wavefronts` only (`optiland_fix.md`); with the
+  media's indices either side (#188).
+- Image in a medium (#188): `SpotResult.numerical_aperture` is n' sin(theta') (`image_index`,
+  from `c.media.image_index`), so Airy radius 0.61 lambda / NA; `depth_of_focus_mm` n' lambda /
+  NA^2. EFL (`system_summary`) and f-number use 1/power: OL's `f2` / n'.
 
 - `c.polychromatic`: one fld at every wavelength of the design, equal power each (#89):
   `compute_polychromatic_spot` -> `PolychromaticSpotResult` (rays about their common centroid,
   lateral colour), `compute_focal_shift` -> `FocalShiftResult` (`real_focus_mm` of
   `c.focal_rays` along the wavelengths), `compute_polychromatic_mtf` ->
-  `PolychromaticMtfResult`: each wavelength's OTF is the autocorrelation of its `PupilWave`
-  resampled on direction cosines (`_resampled_pupil`, `_transfer`), phases at one point, so
-  lateral colour counts; agrees with OL's `FFTMTF` to 0.01 for one wavelength. GUI
+  `PolychromaticMtfResult`: `c.mtf.mtf_of_waves` over all wavelengths, phases at one point, so
+  lateral colour counts; with one wavelength it is `compute_mtf` (agrees with OL's `FFTMTF` to
+  0.01 on axis, `test_mtf`). GUI
   `g.polychromatic_panel`; report `r.polychromatic_figures`.
 
 - `c.image_simulation` (#125): a picture as the design images it, geometric, on demand.
@@ -105,15 +135,43 @@ Tests: unit `test_physics` `test_fast_trace` `test_distortion` `test_field_sweep
   orientation; large pictures shrunk). GUI
   `g.image_simulation_window`; plot `r.image_figures`. Not in the report (too slow to keep live).
 
+## Fold mirrors (#157)
+A mirror (`PlacedMirror`) bends nothing and is traced as a tilted flat air surface that only clips,
+so with one that clips nothing every result equals the bench without it
+(`test_fold_mirror_analyses` checks every read-only tool and every plot). Rules:
+- Distances are along the path (z). What the light does behind the last lens is seen from that
+  lens, not from a mirror after it: `OS.last_back_z_ignoring_mirrors` (focus test, PSF
+  `focus_ratio`, through-focus window, focal rays, overlays' working distance and virtual pupils);
+  likewise `OS.first_surface_z_ignoring_mirrors` (overlays, image simulation's pivot). Where the
+  image plane may go still counts the mirror (`OS.last_back_z`, `focusing.behind_last_element_z`):
+  `focusing.focus_z` refuses a focus in front of a mirror.
+- A clip is not rotationally symmetric. `c.image_simulation` (one traced radius, rotated) refuses
+  where a mirror clips any of the light, found with 16 directions round the axis, mirrors in and
+  out (`_mirror_clipping_reason`). The transmitted beam (`analysis._probe_transmitted_beam`: f-number) is found from
+  fans in 36 directions where a mirror clips (the f-number from the circle of the same area); a
+  bench with none keeps the one fan. The MTF has the true pupil, so tangential and sagittal swap
+  with the turn (and a pivot at a mirror, #169, or the scan mirror, #134, count).
+
+- `c.focal_links` looks through mirrors (`_past_mirrors`): a gap label is on the gap in front of
+  the plane. `c.key_planes.foci` skips mirrors.
+- Orientation: with an odd number of mirrors the real image is mirrored; results stay in unfolded
+  axes and say so with `c.fold_path.image_orientation_text` (nothing for an even number): figures
+  (`draw_named_plot` footnote, `ORIENTED_PLOTS`), report subtitles (`with_orientation`),
+  `image_orientation` key of the tools, `ImageSimulationResult.image_orientation`, tab tooltips.
+- Transmission and dispersion notes say mirrors are perfect and add no GDD.
+
 ## Selected fld vs all flds
 Spot, SV and detector: every fld. Through-focus, MTF, ray fan, field curvature, f-number,
 autofocus: the selected fld (`OS.selected_field`). Footprint and RMS against angle: the
 selected fld is swept; the footprint shows every fld too.
 
 ## Beam profile (#133)
-Every ray average or share takes `c.beam_profile.ray_weights` (optics.md); `c.field_sweep`'s
+Every ray average or share takes `c.beam_profile.ray_weights`; a hexapolar spot takes
+`spot_weights` (that times `ring_weights`, the area each ray stands for) (optics.md); `c.field_sweep`'s
 back aperture result also carries `mirror_share` (power off the scan mirror against angle),
-drawn with `plot_geometry.power_curves`.
+drawn with `plot_geometry.power_curves`. The Airy radius stays the uniform-pupil one; with
+Gaussian beams everything that shows it says so (`beam_profile.airy_note` / `airy_name`, a
+result's `airy_note`, `figures.note_airy`, `analysis_panels.show_airy_note`).
 
 ## How to add an analysis
 1. Result dataclass + `compute_x(state)` in `c.analysis` (or a new `c.<name>` if large, like
@@ -125,23 +183,29 @@ drawn with `plot_geometry.power_curves`.
    (report3d.md). `DesignTools`/`Bench` access (scripting.md).
 
 ## Rules and pitfalls
-- `c.wavefront` uses its own rays, so offsets, a filled stop and vignetting count (OL's MTF and
-  wavefront ignore them, #10). Only the `opd` is OL's, corrected for paraxial lenses
+- `c.wavefront` uses its own rays, so offsets, a filled stop and vignetting count (OL's wavefront
+  ignores them, #10). Only the `opd` is OL's, corrected for paraxial lenses
   (`c.ideal_lens_path`). Checked against OL on axis, theory, and SMOD4.5 against Zemax.
+- Sums over a wavefront's rays assume equal area of pupil per ray (PSF, RMS, tilt fit); the box
+  grid keeps that. Each ray's brightness is that of its place in the whole pupil. The chief ray
+  (pupil 0, 0) is always traced as the reference; if it is blocked, the reference is the mean of
+  the rays through (the centre of the light), as before.
 - Ask `absorption_range_nm` before a glass's `k`: Optiland has no data for CaF2 and MgF2.
 - Optiland gives BK7 the data of N-BK7 (also FD10): results say so in their notes.
 - After the last surface rays are straight lines: move them to another plane with
   position + slope * offset instead of re-tracing (through-focus; autofocus is `c.focusing`, bench.md).
-- A fraction of the light needs equal-area pupil sampling (`c.detector.pupil_points`); the
-  hexapolar spot rings overweight the pupil's edge.
+- A fraction of the light needs equal-area pupil sampling (`c.detector.pupil_points`). Hexapolar
+  spot rays must be weighted with `spot_weights`; six rings still resolve a cut beam coarsely
+  (Nikkor 105 mm f/1.8, rim clipped: best focus 0.03 mm and RMS 21% off).
 - The spot diagram centres each fld on its own centroid (`SpotResult.x`/`y`;
   `spot_view_half_width_um`); true positions are `position_x`/`position_y` (the detector plot
   draws true positions).
 - Rays come from `ray_launch.launch_fields`, so they fill the stop when asked to: never assume
   where a ray starts. Launch many flds in one call (field curvature does: one trace). With a
-  filled stop the MTF lets OL set its pupil from the stop (`float_by_stop_size`).
-- `compute_mtf`'s `FFTMTF` must be given a pupil that gets through, or its cutoff is that of
-  the whole pupil; only its untraceable-ray errors are caught (`optiland_fix.md`).
+  filled stop the MTF, like every wavefront, is of the rays as launched.
+- The MTF comes from `trace_wavefronts`, so offsets, pivots before the first lens, mirrors, cut
+  cones (#142) and the beam profile count (#174); it costs about 65 ms on the default bench
+  (OL's `FFTMTF` took 19): slow path only. `compute_mtf` must not use OL's `FFTMTF` again.
 - Use only transmitted rays; no light -> empty/NaN result with `has_light` False, never a crash.
 - Sweeping a fld through angles: `fields.swung_to_angle` (field curvature and `c.field_sweep`),
   so a beam pivots where it crosses SP, or at the filled stop. A design's flds tilt in y only;
@@ -154,9 +218,16 @@ drawn with `plot_geometry.power_curves`.
 - Distortion is radial and signed. OL's `GridDistortion` takes the unsigned vector difference,
   so differs a little (SMOD4.5 f-tan: 1.751% radial, 1.7337% OL's way, which RaCr's grid matches
   to 4 digits). Beams whose images all coincide (pivot imaged) give a reason, not a number.
+- Distortion of an afocal output is on ray directions, not positions: the image plane of a
+  relay is where the scanner is imaged, so chief rays of all angles land within 0.1 mm of the
+  axis and a position-based number is noise (558 % for the 4f example). Zemax's grid
+  distortion gives that same number in focal image space, and -0.2416 % with "Afocal Image
+  Space" ticked, which RaCr's directions reproduce to 1e-6 % (`test_zemax_values`). The f-theta
+  grid's corner is compared component by component (slope angles, as for beams on an image
+  plane), so it differs from the curve along y by the angle's third-order term.
 - f-number needs an extra trace: never on the fast path during a drag.
-- OL's wavefront quantities (OPD, MTF) are wrong off axis for ideal (paraxial) lenses (upstream
-  bug); MTF ignores fld offset (#10); field curvature and MTF ignore a ZMX stop pivot (#24).
+- OL's wavefront quantities (OPD) are wrong off axis for ideal (paraxial) lenses (upstream
+  bug; corrected by `c.ideal_lens_path`); field curvature ignores a ZMX stop pivot (#24).
 
 ## Log
 ### 261123 Modelling choices in the analyses (pilot)
@@ -272,3 +343,75 @@ D: keep the shrunk pupil; catch only OL's two untraceable-ray `ValueError`s, by 
 around `FFTMTF`. Both are OL workarounds (`optiland_fix.md`).
 W: unshrunk, the cutoff is the whole pupil's (170 against 66 cycles/mm behind an iris). The
 bare catch could hide RaCr's own errors.
+
+### 261201 Nearly afocal: |EFL| over 10 times the longest lens focal length (#130)
+D: with a beam collimated in and out; then EFL and BFL infinite, no f-number, as if exactly
+afocal, in the summary and reports. Rob agreed.
+W: collimated output alone hid a weak lens's EFL (the report did). A fixed limit (10 m) rejected:
+a 300 + 30 mm telescope 1 mm off has 9 m, and a 20 m lens is no telescope.
+
+### 261201 Afocal output: distortion measured on the leaving rays (#124)
+D: if `availability.has_afocal_output` (#130's nearly-afocal test), `c.distortion` compares the
+slopes (f-tan) or angles (f-theta) of the rays that leave, scaled by the angular magnification
+measured next to the axis, instead of their positions on the image plane. Titles, axis labels,
+the agent tool (`angular_magnification`, `measured_on_output_angles`) and the explanation say
+so. Rob agreed; the same test will decide the afocal flag of the ZMX export.
+W: Zemax gave 557.5 % for the 4f scan system in focal image space, the same meaningless number,
+and -0.2416 % in afocal image space, which this reproduces. The divergence test of
+`c.collimation` alone was rejected: a narrow beam through a weak lens is collimated too, and
+that lens has a focal length and an image.
+
+### 261201 No MTF for a collimated output; moved to `c.mtf` (#126)
+D: none only if collimated with no image on the IP (`wavefront.output_is_collimated`); kept when
+defocused, and for a weak lens at its focus. Rob agreed.
+W: not the nearly-afocal rule (#130): a long-focus lens has an image. `c.availability` imports
+`c.analysis`, so `compute_mtf` could not stay there.
+
+### 261201 Hexapolar spot rays are weighted by the pupil area they stand for
+D: `ring_weights`: exact averages of 1, r^2, r^4, r^6; all spots, foci, collimation, centroids.
+Rob agreed to the fix. Positions and ray count unchanged.
+W: equal weights overcount the rim (defocused RMS 8% too big, best focus of a lens with spherical
+aberration 0.77, not 2/3, of the way to the marginal focus). Dense even sampling agrees. Rejected:
+equal-area rings (no rim ray, so wrong NA), more rings (slower, error falls as 1/rings).
+N: Optiland's hexapolar RMS counts rays alike, so differs.
+
+### 261202 The Airy radius is the uniform-pupil one, and says so (#139)
+D: with Gaussian beams the Airy radius is not recomputed; it is labelled "uniform pupil".
+W: Rob's choice. To be revisited only if differences from Zemax become a problem.
+
+### 261202 A lens face meets the medium beside it, not air (#186)
+D: `c.glass_path` takes the gap's medium on each side of a lens; `c.transmission` counts a
+face against a medium as bare glass against it (kind "in a medium"): a coating is for air.
+Rob asked for the interface. The medium's own absorption and dispersion: #188.
+W: the trace already had glass against water; only the transmission path assumed air.
+
+### 261202 An image in a medium: NA n' sin, EFL and f-number from the power (#188)
+D: spot NA = n' sin(theta'), Airy 0.61 lambda/NA, depth n' lambda/NA^2; EFL and f-number
+use 1/power (OL's f2 / n'), so an ideal lens keeps f and f/# in water. Rob agreed.
+W: follows "f is the power in air" (#186); OL's f2 is the image-side focal length n'/power.
+
+### 261202 Water's absorption from Hale and Querry; its index from Daimon (#188)
+D: transmission takes water's k from OL's H2O "Hale" (`m.absorption_source`), its index
+and GDD from Daimon. Rob agreed.
+W: Daimon's formula has no k; Hale's index has wrong dispersion. 30 cm passes 55% at 800 nm.
+
+### 261202 The ideal-lens path correction allows for media; OL's MTF withheld (#188)
+D: `c.ideal_lens_path` adds n2 W(n1 a/n2, (n1 V - 1/f)/n2) - n1 W(a, V); `mtf_reason` greys
+out OL's MTF while an ideal lens has a medium beside it (#192). Rob agreed.
+W: OL adds the air path in a medium (Strehl 0.086 into water). Upstream: evaluation#51.
+
+### 261202 A heavily cut beam's spot is traced again where its light gets through (#129)
+D: below 19 of 127 rays through, probe the pupil and fit the pattern to what passes; the spot's
+weights add up to the share of light through. Under 3 rays: no focus and no collimation. Rob agreed.
+W: one ray looked collimated. Rejected: refusing; fixing autofocus alone; more rings everywhere.
+N: costs about 3 ms per cut field on each change (Mac). Gap optimisation: #193 (same fit per
+trial gap; gaps compared by share of light, within 10%).
+
+### 261202 The MTF tab from RayCrafter's own rays (#174)
+D: one wavelength of the colour MTF's method (`c.mtf`); OL's `FFTMTF` and its workarounds retired; per-axis diffraction limits of the pupil that gets through. Rob agreed.
+W: OL's pupil model ignored offsets (#10), pivots in front of the first lens and mirrors (#169, #134) and cut cones (#142); ours agreed with Zemax to 0.003 (#169).
+
+### 261202 Wavefronts sampled over the light that gets through (#174)
+D: where a rim or aperture cuts the pupil, `c.wavefront` probes it (`c.pupil_fit`) and lays its grid over the light that passes. Rob agreed.
+W: a grid over the whole pupil put the edge only to a grid step: cut-cone MTF cutoff 308 against 343 (Zemax 348) cycles/mm; now 346 at NA 0.04 and 0.3 alike.
+N: costs a probe and a second trace only for a cut field (about 20-30 ms); uncut designs are unchanged to 1e-9. Edge placed to about 0.5% of the pupil radius, so cutoffs come out 0.5% low.

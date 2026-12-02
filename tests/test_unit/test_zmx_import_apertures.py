@@ -1,0 +1,223 @@
+"""Tests of how a ZMX file's apertures in air are imported (``zmx_import_apertures``, #22).
+
+The files are SCANNER_ZMX of ``test_zmx_import``: a stop 40 mm in front of a biconvex lens
+(front vertex at z = 140 mm, back vertex at 145 mm), then the blocks given here, then the image.
+Surface 4 is therefore at z = 175 mm.
+"""
+
+import warnings
+from dataclasses import replace
+from pathlib import Path
+
+import numpy as np
+import pytest
+from optiland.fileio import load_zemax_file
+
+from raycrafter.core import OpticalModel
+from raycrafter.core.analysis import trace_spot
+from raycrafter.core.state import PlacedAperture, PlacedLens, state_from_dict, state_to_dict
+from raycrafter.core.zmx_import import load_zmx
+from tests.test_unit.test_zmx_import import write_scanner_zmx
+
+BAFFLE = "  COMM baffle\n  TYPE STANDARD\n  CURV 0.0\n  DISZ 10\n  CLAP 0 {radius} 0"
+DUMMY = "  TYPE STANDARD\n  CURV 0.0\n  DISZ {thickness}"
+
+
+def load(tmp_path, blocks: list[str]):
+    """Import SCANNER_ZMX with these surface blocks behind its lens."""
+    zmx_path = write_scanner_zmx(tmp_path, blocks)
+    return load_zmx(zmx_path, OpticalModel().catalog), zmx_path
+
+
+def apertures_of(loaded) -> list[PlacedAperture]:
+    return [element for element in loaded.state.elements if isinstance(element, PlacedAperture)]
+
+
+def raycrafter_fraction_through(state, field_index: int = 0) -> float:
+    """The share of the beam's rays that reach the image."""
+    open_state = replace(
+        state, elements=[e for e in state.elements if not isinstance(e, PlacedAperture)]
+    )
+    light = state.fields[field_index]
+    return (
+        trace_spot(state, light).pattern_rays_through
+        / trace_spot(open_state, light).pattern_rays_through
+    )
+
+
+def optiland_fraction_through(zmx_path: str) -> float:
+    """The share of the file's on-axis rays that reach the image, traced by Optiland."""
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        optic = load_zemax_file(zmx_path)
+    optic.trace(0.0, 0.0, 0.55, 20, "hexapolar")
+    intensity = np.asarray(optic.surfaces.intensity)[-1]
+    return float((intensity > 0).mean())
+
+
+def test_a_baffle_that_clips_the_beam_becomes_an_aperture_that_clips_it_as_zemax_does(tmp_path):
+    # The 4 mm beam is about 1.6 mm across at the baffle, so a 0.5 mm radius baffle clips it.
+    loaded, zmx_path = load(tmp_path, [BAFFLE.format(radius=0.5)])
+    lens, baffle = loaded.state.elements
+    assert isinstance(lens, PlacedLens) and isinstance(baffle, PlacedAperture)
+    assert baffle.diameter_mm == pytest.approx(1.0)
+    assert baffle.z == pytest.approx(175.0)
+    assert not baffle.is_stop
+    note = next(note for note in loaded.notes if "baffle" in note)
+    assert note == (
+        'Surface 4 ("baffle") has a 1 mm round aperture in air; it was imported as an aperture '
+        "1 mm across, and it blocks some of the file's rays, as in Zemax."
+    )
+
+    # Physics check: the share of rays reaching the image is the one Optiland gets from the
+    # file. Without the aperture RayCrafter would let every ray through.
+    expected = optiland_fraction_through(zmx_path)
+    assert 0.2 < expected < 0.8
+    assert raycrafter_fraction_through(loaded.state) == pytest.approx(expected, abs=0.08)
+
+
+def test_an_aperture_that_blocks_nothing_is_imported_all_the_same(tmp_path):
+    loaded, _ = load(tmp_path, [BAFFLE.format(radius=20)])
+    (baffle,) = apertures_of(loaded)
+    assert baffle.diameter_mm == pytest.approx(40.0)
+    assert (
+        'Surface 4 ("baffle") has a 40 mm round aperture in air; it was imported as an aperture '
+        "40 mm across, and none of the file's rays reach its edge."
+    ) in loaded.notes
+    assert raycrafter_fraction_through(loaded.state) == 1.0
+
+
+def test_a_rectangular_aperture_in_air_becomes_the_circle_inside_it(tmp_path):
+    block = "  COMM slit\n  TYPE STANDARD\n  CURV 0.0\n  DISZ 10\n  SQAP 3 5 0"
+    loaded, _ = load(tmp_path, [block])
+    (slit,) = apertures_of(loaded)
+    assert slit.diameter_mm == pytest.approx(6.0)
+    assert any(
+        'Surface 4 ("slit") has a 6 x 10 mm rectangular aperture in air' in note
+        and "6 mm across (the circle inside it)" in note
+        for note in loaded.notes
+    )
+
+
+def test_an_annular_aperture_becomes_its_outer_circle_with_a_note(tmp_path):
+    block = "  TYPE STANDARD\n  CURV 0.0\n  DISZ 10\n  CLAP 1 4 0"
+    loaded, _ = load(tmp_path, [block])
+    (ring,) = apertures_of(loaded)
+    assert ring.diameter_mm == pytest.approx(8.0)
+    assert any("the file blocks the middle 2 mm" in note for note in loaded.notes)
+
+
+def test_an_obscuration_is_never_made_an_open_aperture(tmp_path):
+    block = "  COMM spider\n  TYPE STANDARD\n  CURV 0.0\n  DISZ 10\n  OBSC 0 1 0"
+    loaded, _ = load(tmp_path, [block])
+    assert apertures_of(loaded) == []
+    assert any(
+        'Surface 4 ("spider") has a circular obscuration in air' in note and "left out" in note
+        for note in loaded.notes
+    )
+
+
+def test_an_aperture_off_the_axis_is_left_out(tmp_path):
+    block = "  TYPE STANDARD\n  CURV 0.0\n  DISZ 10\n  CLAP 0 4 0\n  OBDC 2 0"
+    loaded, _ = load(tmp_path, [block])
+    assert apertures_of(loaded) == []
+    assert any("centred off the axis" in note for note in loaded.notes)
+
+
+def edit_file(zmx_path: str, old: str, new: str) -> None:
+    """Replace text in a ZMX file."""
+    path = Path(zmx_path)
+    assert old in path.read_text()
+    path.write_text(path.read_text().replace(old, new, 1))
+
+
+def test_an_aperture_in_front_of_the_source_plane_is_left_out(tmp_path):
+    # An aperture 10 mm in front of the stop, which is where the source plane goes.
+    zmx_path = write_scanner_zmx(tmp_path)
+    edit_file(
+        zmx_path,
+        "SURF 1\n  COMM scan mirror\n  STOP\n  TYPE STANDARD\n  CURV 0.0\n  DISZ 40\n",
+        "SURF 1\n  COMM early\n  TYPE STANDARD\n  CURV 0.0\n  DISZ 10\n  CLAP 0 3 0\n"
+        "SURF 2\n  COMM scan mirror\n  STOP\n  TYPE STANDARD\n  CURV 0.0\n  DISZ 30\n",
+    )
+    # Renumber the surfaces after the new one (Optiland does not mind, the file's numbers do).
+    text = Path(zmx_path).read_text()
+    for number in range(5, 1, -1):
+        text = text.replace(f"SURF {number}\n  TYPE", f"SURF {number + 1}\n  TYPE")
+    Path(zmx_path).write_text(text)
+    loaded = load_zmx(zmx_path, OpticalModel().catalog)
+    assert apertures_of(loaded) == []
+    assert loaded.state.source_z == pytest.approx(110.0)
+    assert any(
+        'Surface 1 ("early") has a 6 mm round aperture in air at or in front of the source plane'
+        in note
+        for note in loaded.notes
+    )
+
+
+def test_an_aperture_on_the_stop_in_front_of_the_lens_stays_out_as_the_source_plane(tmp_path):
+    zmx_path = write_scanner_zmx(tmp_path)
+    edit_file(zmx_path, "  STOP\n", "  STOP\n  CLAP 0 3 0\n")
+    loaded = load_zmx(zmx_path, OpticalModel().catalog)
+    assert apertures_of(loaded) == []
+    assert any("at or in front of the source plane" in note for note in loaded.notes)
+
+
+def test_a_dummy_surface_with_an_aperture_next_to_the_lens_is_placed_and_round_trips(tmp_path):
+    # No air behind the lens: the aperture is flush with its back vertex (z = 145).
+    lens_back = "  COMM flush\n  TYPE STANDARD\n  CURV 0.0\n  DISZ 20\n  CLAP 0 5 0"
+    zmx_path = write_scanner_zmx(tmp_path, [lens_back])
+    edit_file(zmx_path, "DISZ 30\n  FLAP 0 12.7 0", "DISZ 0\n  FLAP 0 12.7 0")
+    flush = load_zmx(zmx_path, OpticalModel().catalog)
+    lens, aperture = flush.state.elements
+    assert aperture.z == pytest.approx(lens.back_z)
+    again = state_from_dict(state_to_dict(flush.state))
+    assert [type(element) for element in again.elements] == [PlacedLens, PlacedAperture]
+    model = OpticalModel()
+    model.state = flush.state
+    assert model.trace_fast().spots  # traces
+
+
+def test_two_apertures_at_one_place_keep_only_the_narrower(tmp_path):
+    wide = "  COMM wide\n  TYPE STANDARD\n  CURV 0.0\n  DISZ 0\n  CLAP 0 5 0"
+    narrow = "  COMM narrow\n  TYPE STANDARD\n  CURV 0.0\n  DISZ 10\n  CLAP 0 2 0"
+    loaded, _ = load(tmp_path, [wide, narrow])
+    (kept,) = apertures_of(loaded)
+    assert kept.diameter_mm == pytest.approx(4.0)
+    assert any(
+        'Surface 4 ("wide")' in note and "narrower one on surface 5" in note
+        for note in loaded.notes
+    )
+
+
+def test_a_last_aperture_moves_the_image_plane_behind_it(tmp_path):
+    block = "  COMM end baffle\n  TYPE STANDARD\n  CURV 0.0\n  DISZ 0\n  CLAP 0 6 0"
+    loaded, _ = load(tmp_path, [block])
+    (baffle,) = apertures_of(loaded)
+    assert loaded.state.image_z - baffle.z == pytest.approx(1.0)
+    assert "The image plane was moved back 1 mm, to be 1 mm behind the last aperture." in (
+        loaded.notes
+    )
+
+
+def test_apertures_are_put_among_the_lenses_in_the_files_order(tmp_path):
+    glass = (
+        "  TYPE STANDARD\n  CURV 0.02\n  DISZ 4\n  GLAS N-BK7 0 0 1.5 40 0 0 0 0 0 0\n"
+        "  FLAP 0 12.7 0"
+    )
+    back = "  TYPE STANDARD\n  CURV -0.02\n  DISZ 10\n  FLAP 0 12.7 0"
+    loaded, _ = load(tmp_path, [BAFFLE.format(radius=8), glass, back, BAFFLE.format(radius=9)])
+    kinds = [type(element) for element in loaded.state.elements]
+    assert kinds == [PlacedLens, PlacedAperture, PlacedLens, PlacedAperture]
+    z_values = [element.z for element in loaded.state.elements]
+    assert z_values == sorted(z_values)
+
+
+def test_an_aperture_inside_a_concave_back_face_is_left_out(tmp_path):
+    # A meniscus whose back face is concave: its rim stands behind its vertex, so a flat
+    # aperture at the vertex would be inside the glass.
+    zmx_path = write_scanner_zmx(tmp_path, ["  TYPE STANDARD\n  CURV 0.0\n  DISZ 10\n  CLAP 0 9 0"])
+    edit_file(zmx_path, "CURV -0.02\n  DISZ 30", "CURV 0.02\n  DISZ 0")
+    loaded = load_zmx(zmx_path, OpticalModel().catalog)
+    assert apertures_of(loaded) == []
+    assert any("does not fit beside" in note for note in loaded.notes)

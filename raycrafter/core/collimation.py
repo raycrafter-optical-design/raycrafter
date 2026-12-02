@@ -23,9 +23,10 @@ from dataclasses import dataclass, replace
 import numpy as np
 from optiland.optic import Optic
 
-from raycrafter.core.analysis import SPOT_RINGS, transmitted
-from raycrafter.core.beam_profile import ray_weights
+from raycrafter.core.analysis import MIN_SPOT_RAYS, SPOT_RINGS, transmitted
+from raycrafter.core.beam_profile import spot_weights
 from raycrafter.core.optic_builder import build_optic
+from raycrafter.core.pupil_fit import trace_fitted
 from raycrafter.core.ray_launch import (
     join_rays,
     launch_fields,
@@ -35,6 +36,7 @@ from raycrafter.core.ray_launch import (
 from raycrafter.core.state import AXIS_START_Z, AnyField, BeamField, OpticalState
 
 COLLIMATED_DIVERGENCE_URAD = 1000.0  # 1 mrad RMS
+MIN_FOCUS_RAYS = 3  # with fewer through, nothing can be said of collimation or a focus
 TILT_STEP_DEG = 0.01  # the small tilt the angular magnification is measured with
 
 
@@ -89,15 +91,27 @@ def compute_collimation(state: OpticalState) -> CollimationResult:
 
     trace_rays(optic, rays)
     through = transmitted(rays)
+    pupil_x, pupil_y = spot_x, spot_y
+    if through.sum() < MIN_SPOT_RAYS:  # a heavily cut beam (``analysis.refit_sparse_spots``)
+        fit = trace_fitted(state, optic, light, spot_x, spot_y)
+        if fit is not None and transmitted(fit.rays).sum() > through.sum():
+            rays, pupil_x, pupil_y = fit.rays, fit.pupil_x, fit.pupil_y
+            through = transmitted(rays)
     if not through.any():
         return CollimationResult(
             number,
             input_diameter_mm=input_diameter_mm,
             unavailable_reason="No light gets through",
         )
+    if through.sum() < MIN_FOCUS_RAYS:
+        return CollimationResult(
+            number,
+            input_diameter_mm=input_diameter_mm,
+            unavailable_reason="Too little light gets through to measure",
+        )
     direction = _directions(rays)[through]
     divergence_urad = rms_divergence_urad(
-        direction, ray_weights(state, light, spot_x, spot_y)[through]
+        direction, spot_weights(state, light, pupil_x, pupil_y)[through]
     )
 
     # Carry the straight rays back from the image plane to the back of the last lens.

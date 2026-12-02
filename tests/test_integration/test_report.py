@@ -45,11 +45,13 @@ def test_a_marked_back_aperture_adds_its_three_plots(focused_model):
 
 
 def test_report_includes_a_paraxial_lens(focused_model):
-    focused_model.insert_element(focused_model.make_paraxial_lens(-150.0, z=40.0))
+    # f = -500 mm keeps a real focus within focusing.FURTHEST_FOCUS_MM of the last lens (#167);
+    # -150 mm would put it about 4 m away, so autofocus would find none.
+    focused_model.insert_element(focused_model.make_paraxial_lens(-500.0, z=40.0))
     focused_model.autofocus()
     page = build_report_html(focused_model)
     assert page.count("<svg") == 14  # no field curvature: every field is on the axis
-    assert "Paraxial f=-150 mm" in page
+    assert "Paraxial f=-500 mm" in page
 
 
 def test_a_finite_object_report_adds_the_two_distortion_plots():

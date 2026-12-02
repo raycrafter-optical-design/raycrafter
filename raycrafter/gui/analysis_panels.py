@@ -25,16 +25,17 @@ from PyQt6.QtWidgets import (
 from raycrafter import palette
 from raycrafter.core.analysis import (
     FastTrace,
-    MtfResult,
     RayFanResult,
     airy_radius,
 )
+from raycrafter.core.beam_profile import airy_name
 from raycrafter.core.distortion import DistortionResult
 from raycrafter.core.focus_curves import (
     FIELD_CURVATURE_MAX_ANGLE,
     FieldCurvatureResult,
     ThroughFocusResult,
 )
+from raycrafter.core.mtf import MtfResult
 from raycrafter.core.plot_geometry import (
     MAPPING_NAMES,
     distortion_limit_percent,
@@ -72,6 +73,15 @@ def make_tabs(tabs: list[tuple[str, QWidget]]) -> QTabWidget:
     return tab_widget
 
 
+def note_on_tabs(tab_widget: QTabWidget, panels: list[QWidget], note: str) -> None:
+    """Give the tabs of these panels ``note`` as their tooltip, where they are not greyed out
+    (a greyed-out tab keeps its reason); an empty note clears it."""
+    for panel in panels:
+        index = tab_widget.indexOf(panel)
+        if index >= 0 and tab_widget.isTabEnabled(index):
+            tab_widget.setTabToolTip(index, note)
+
+
 def grey_out_tabs(tab_widget: QTabWidget, reasons: dict[QWidget, str]) -> None:
     """Grey out the tabs of these plots that have a reason (shown as the tab's tooltip), and
     enable those with none. If the tab in front is greyed out, the first enabled one comes
@@ -94,6 +104,18 @@ def grey_out_tabs(tab_widget: QTabWidget, reasons: dict[QWidget, str]) -> None:
         tab_widget.currentChanged.emit(front)  # so the newly shown plot is computed
 
 
+def airy_note_item() -> pg.TextItem:
+    """An empty label for the bottom left corner of a face-on plot with an Airy circle."""
+    return pg.TextItem(color=palette.AIRY, anchor=(0, 1))
+
+
+def show_airy_note(item: pg.TextItem, note: str, half_width: float) -> None:
+    """Put what must be said of the Airy circle (``beam_profile.airy_note``; "" for nothing)
+    in the bottom left corner of a plot that reaches ``half_width`` from its centre."""
+    item.setText(f"Airy circle: {note}" if note else "")
+    item.setPos(-half_width, -half_width)
+
+
 class SpotPanel(pg.PlotWidget):
     """Spot diagram of every field, each centred on its own centroid and drawn in the field's
     colour, with the selected field's Airy disk dashed.
@@ -112,9 +134,11 @@ class SpotPanel(pg.PlotWidget):
             pen=pg.mkPen(palette.AIRY, width=1.2, style=Qt.PenStyle.DashLine)
         )
         plot.addItem(self.airy_curve)
+        self.airy_note = airy_note_item()
+        plot.addItem(self.airy_note, ignoreBounds=True)
         self.field_scatters: list[pg.ScatterPlotItem] = []  # one per field
 
-    def show_result(self, fast_trace: FastTrace, colours: list[str]) -> None:
+    def show_result(self, fast_trace: FastTrace, colours: list[str], airy_note: str = "") -> None:
         """Draw every field's spot (micrometres about its centroid), the Airy disk and RMS.
 
         Parameters
@@ -123,6 +147,8 @@ class SpotPanel(pg.PlotWidget):
             The spots, one per field.
         colours : list of str
             Each field's hex colour (``core.field_colours.field_colours``).
+        airy_note : str, optional
+            What to say of the Airy circle (``core.beam_profile.airy_note``).
         """
         self._match_scatter_count(len(fast_trace.spots))
         selected_index = fast_trace.selected_field_index
@@ -144,6 +170,7 @@ class SpotPanel(pg.PlotWidget):
         half_width = spot_view_half_width_um(fast_trace.spots, spot)
         plot = self.getPlotItem()
         plot.setRange(xRange=(-half_width, half_width), yRange=(-half_width, half_width), padding=0)
+        show_airy_note(self.airy_note, airy_note if airy is not None else "", half_width)
 
         # With several fields, the title names the selected one, in its colour.
         if not spot.has_light:
@@ -213,6 +240,7 @@ class ThroughFocusPanel(pg.PlotWidget):
         if result.airy_radius is not None:
             airy_um = result.airy_radius * 1000.0
             self.airy_line.setValue(airy_um)
+            self.airy_line.label.setFormat(airy_name(result.airy_note))
             y_maximum_um = max(curve_maximum_um, min(airy_um, 3.0 * curve_maximum_um))
 
         plot.setXRange(result.offsets[0], result.offsets[-1], padding=0)
@@ -220,7 +248,8 @@ class ThroughFocusPanel(pg.PlotWidget):
 
 
 class MtfPanel(pg.PlotWidget):
-    """Tangential and sagittal MTF, with the diffraction limit."""
+    """Tangential and sagittal MTF, with the diffraction limit of the light that gets through
+    (one dashed curve where the two axes agree, else one for each)."""
 
     def __init__(self) -> None:
         super().__init__()
@@ -233,6 +262,10 @@ class MtfPanel(pg.PlotWidget):
             pen=pg.mkPen(palette.AIRY, width=1.2, style=Qt.PenStyle.DashLine),
             name="diffraction limit",
         )
+        self.sagittal_limit_curve = plot.plot(
+            pen=pg.mkPen(palette.SAGITTAL, width=1.2, style=Qt.PenStyle.DashLine),
+            name="sagittal limit",
+        )
         self.tangential_curve = plot.plot(
             pen=pg.mkPen(palette.TANGENTIAL, width=2), name="tangential"
         )
@@ -244,12 +277,27 @@ class MtfPanel(pg.PlotWidget):
         ``field_position`` says where the field is, e.g. "+2.5 deg" or "y = +0.50 mm" (see
         ``plot_geometry.field_position_text``).
         """
-        self.limit_curve.setData(mtf.frequency, mtf.diffraction_limit)
+        # Where the axes agree, one limit in the neutral colour says it all.
+        agree = mtf.limits_agree
+        limit_colour = palette.AIRY if agree else palette.TANGENTIAL
+        self.limit_curve.setPen(pg.mkPen(limit_colour, width=1.2, style=Qt.PenStyle.DashLine))
+        self.getPlotItem().legend.getLabel(self.limit_curve).setText(
+            "diffraction limit" if agree else "tangential limit"
+        )
+        self.limit_curve.setData(mtf.frequency, mtf.limit_tangential)
+        self.sagittal_limit_curve.setData(
+            np.empty(0) if agree else mtf.frequency, np.empty(0) if agree else mtf.limit_sagittal
+        )
+        legend = self.getPlotItem().legend
+        legend.removeItem(self.sagittal_limit_curve)  # does nothing if it is not there
+        if not agree:
+            legend.addItem(self.sagittal_limit_curve, "sagittal limit")
         self.tangential_curve.setData(mtf.frequency, mtf.tangential)
         self.sagittal_curve.setData(mtf.frequency, mtf.sagittal)
         plot = self.getPlotItem()
-        if mtf.frequency.size == 0:
-            plot.setTitle(f"No MTF: light blocked at {field_position}", size=TITLE_SIZE)
+        self.setToolTip(mtf.unavailable_reason)
+        if mtf.unavailable_reason:
+            plot.setTitle(mtf.unavailable_reason, size=TITLE_SIZE)
             return
         plot.setTitle(f"MTF at {field_position}", size=TITLE_SIZE)
         plot.setXRange(0, mtf.frequency[-1], padding=0)
@@ -480,6 +528,8 @@ class DistortionPanel(QWidget):
 
         grid_plot = self.grid_plot.getPlotItem()
         grid_plot.setTitle(distortion_title(result), size=TITLE_SIZE)
+        grid_plot.setLabel("bottom", result.image_axis_labels[0])
+        grid_plot.setLabel("left", result.image_axis_labels[1])
         half_width = largest_magnitude(ideal_x, ideal_y, image_x, image_y) or 1.0
         half_width *= 1.08
         grid_plot.setRange(

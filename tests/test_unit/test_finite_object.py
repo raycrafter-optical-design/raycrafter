@@ -14,6 +14,7 @@ import pytest
 from raycrafter.api import Bench
 from raycrafter.control.tools import DesignTools
 from raycrafter.core import OpticalModel, analysis, focusing
+from raycrafter.core import mtf as mtf_module
 from raycrafter.core.examples import basic_microscope
 from raycrafter.core.fields import (
     DEFAULT_OBJECT_DISTANCE_MM,
@@ -127,7 +128,7 @@ def test_the_mtf_of_an_object_point_is_that_of_the_same_cone_as_a_beam(height_mm
     numerical_aperture = 0.02
     model.state.fields = [ObjectPoint(height_y_mm=height_mm, numerical_aperture=numerical_aperture)]
     model.autofocus()
-    point_mtf = analysis.compute_mtf(model.state)
+    point_mtf = mtf_module.compute_mtf(model.state)
 
     # The same light described by hand as a beam at the lens: diverging from 400 mm away,
     # as wide as the cone is there, and aimed from the point at the lens centre.
@@ -140,12 +141,14 @@ def test_the_mtf_of_an_object_point_is_that_of_the_same_cone_as_a_beam(height_mm
         )
     ]
     model.set_source_gap(0.0)
-    beam_mtf = analysis.compute_mtf(model.state)
+    beam_mtf = mtf_module.compute_mtf(model.state)
 
     assert point_mtf.frequency.size > 0
-    assert point_mtf.frequency == pytest.approx(beam_mtf.frequency, rel=1e-6)
-    assert point_mtf.tangential == pytest.approx(beam_mtf.tangential, abs=1e-3)
-    assert point_mtf.sagittal == pytest.approx(beam_mtf.sagittal, abs=1e-3)
+    # Both are traced by RayCrafter; the cone's rays are spaced evenly in angle and the beam's
+    # in height, so the two agree to the sampling, not to the digit.
+    assert point_mtf.frequency == pytest.approx(beam_mtf.frequency, rel=1e-3)
+    assert point_mtf.tangential == pytest.approx(beam_mtf.tangential, abs=5e-3)
+    assert point_mtf.sagittal == pytest.approx(beam_mtf.sagittal, abs=5e-3)
 
 
 def test_field_curvature_of_the_paraxial_microscope_is_flat(microscope):
@@ -245,7 +248,7 @@ def test_a_version_1_project_loads_with_its_fields_as_beams():
     ("change", "message"),
     [
         (lambda data: data["fields"][0].update(kind="laser"), "kind 'laser'"),
-        (lambda data: data["fields"][0].update(numerical_aperture=1.5), "between 0 and 1"),
+        (lambda data: data["fields"][0].update(numerical_aperture=1.5), "less than the index"),
         (
             lambda data: data["fields"].append(project_to_dict(OpticalModel().state)["fields"][0]),
             "mixes beams and object points",
@@ -262,12 +265,13 @@ def test_bad_object_points_are_refused(microscope, change, message):
 def test_a_finite_object_is_exported_to_zmx_at_its_distance(microscope, tmp_path):
     zmx_path = tmp_path / "microscope.zmx"
     save_zmx(microscope, str(zmx_path))
-    # The importer describes a finite object as a diverging beam at the first lens.
+    # The importer makes the object points again (see test_zmx_import_object).
     reloaded_model = OpticalModel()
     reloaded_model.load_zmx(str(zmx_path))
     reloaded = reloaded_model.state
+    assert reloaded.has_finite_object
     distance_mm = microscope.elements[0].z - microscope.source_z
-    assert reloaded.fields[0].vergence_dioptres == pytest.approx(-1000.0 / distance_mm)
+    assert reloaded.elements[0].z - reloaded.source_z == pytest.approx(distance_mm)
 
 
 # ------------------------------------------------------------ Python API and agent tools

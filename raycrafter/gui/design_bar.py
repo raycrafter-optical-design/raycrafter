@@ -12,6 +12,9 @@ came from is shown, with " (edited)" once the bench has changed since. Beside it
   page is served from this computer (``raycrafter.report.page_server``), so the window knows
   when the browser has shown it.
 
+When the context bar is short of room it collapses these controls (``DesignBar.set_compact``)
+to one button showing the current design, whose menu holds the designs and every action.
+
 Option (Alt) with the left or right arrow key chooses the previous or next design (the
 shortcuts are made by the main window). Choosing a design while the bench has changes asks
 whether to keep them first. Choosing is an undo step, so discarded changes can still be
@@ -25,7 +28,7 @@ import threading
 import webbrowser
 from typing import TYPE_CHECKING
 
-from PyQt6.QtCore import QTimer, pyqtSignal
+from PyQt6.QtCore import Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import QKeySequence
 from PyQt6.QtWidgets import (
     QDialog,
@@ -54,6 +57,11 @@ COMPARE_TEXT = "Compare"
 SHOW_TIMEOUT_MS = 30000  # give up waiting for the browser to show the comparison after this
 BUILD_FAILED = "error: "  # starts what the building thread sends back when it failed
 DESIGN_BOX_WIDTH_PX = 170
+COMPACT_BUTTON_WIDTH_PX = 140
+COMPACT_BUTTON_PADDING_PX = 16  # inside the pill, either side of its text together
+NOT_KEPT_TEXT = "(not kept)"
+KEEP_FIRST_TEXT = "+ Keep design"
+LAYOUT_SPACING_PX = 4
 # The answers to "keep the bench's changes before choosing another design?"
 UPDATE, KEEP_AS_NEW, DISCARD, CANCEL = "update", "keep as new", "discard", "cancel"
 
@@ -132,10 +140,18 @@ class DesignBar(QWidget):
             COMPARE_TEXT, "Show every design side by side in the web browser", self.compare
         )
         self.compare_button.setCheckable(True)  # held down while the page is on its way
+        self.compact = False  # collapsed to one button (see set_compact)
+        self.compact_button = QToolButton()
+        self.compact_button.setFixedWidth(COMPACT_BUTTON_WIDTH_PX)
+        self.compact_button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        self.compact_menu = QMenu(self.compact_button)
+        self.compact_menu.setToolTipsVisible(True)
+        self.compact_menu.aboutToShow.connect(self.fill_compact_menu)
+        self.compact_button.setMenu(self.compact_menu)
 
         layout = QHBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(4)
+        layout.setSpacing(LAYOUT_SPACING_PX)
         for widget in (
             self.label,
             self.design_box,
@@ -143,6 +159,7 @@ class DesignBar(QWidget):
             self.update_button,
             self.more_button,
             self.compare_button,
+            self.compact_button,
         ):
             layout.addWidget(widget)
         self.comparison_finished.connect(self._on_comparison_finished)
@@ -178,18 +195,115 @@ class DesignBar(QWidget):
                 3,  # ToolTipRole
             )
         if current is None and names:
-            self.design_box.addItem("(not kept)", None)
+            self.design_box.addItem(NOT_KEPT_TEXT, None)
         self.design_box.setCurrentIndex(self.design_box.findData(current))
         self.design_box.blockSignals(False)
 
-        has_designs = bool(names)
-        for widget in (self.design_box, self.update_button, self.more_button, self.compare_button):
-            widget.setVisible(has_designs)
         self.update_button.setEnabled(current is not None and edited)
         self.more_button.setEnabled(current is not None)
+        for action in (self.edit_action, self.remove_action):  # also in the compact menu
+            action.setEnabled(current is not None)
         self.compare_button.setEnabled(not self.comparison_running)
         self.compare_button.setChecked(self.comparison_running)
-        self.add_button.setText("+" if has_designs else "+ Keep design")
+        self.add_button.setText("+" if names else KEEP_FIRST_TEXT)
+        self._show_on_compact_button(current, edited)
+        self._show_widgets()
+
+    # ------------------------------------------------------------------ collapsing
+
+    def set_compact(self, compact: bool) -> None:
+        """Collapse the controls to one button, or show them all.
+
+        With no design kept there is only the button that keeps one, which loses its label.
+        """
+        if compact != self.compact:
+            self.compact = compact
+            self._show_widgets()
+
+    def width_when(self, compact: bool) -> int:
+        """The width the controls would take, collapsed or not (px)."""
+        widgets = self._widgets_when(compact)
+        for widget in widgets:
+            widget.ensurePolished()
+        widths = [
+            max(widget.minimumWidth(), min(widget.sizeHint().width(), widget.maximumWidth()))
+            for widget in widgets
+        ]
+        return sum(widths) + LAYOUT_SPACING_PX * (len(widths) - 1)
+
+    def _widgets_when(self, compact: bool) -> list[QWidget]:
+        """The widgets shown, collapsed or not."""
+        if not self.model.named_designs:
+            return [self.add_button] if compact else [self.label, self.add_button]
+        if compact:
+            return [self.compact_button]
+        return [
+            self.label,
+            self.design_box,
+            self.add_button,
+            self.update_button,
+            self.more_button,
+            self.compare_button,
+        ]
+
+    def _show_widgets(self) -> None:
+        shown = self._widgets_when(self.compact)
+        for widget in (
+            self.label,
+            self.design_box,
+            self.add_button,
+            self.update_button,
+            self.more_button,
+            self.compare_button,
+            self.compact_button,
+        ):
+            widget.setVisible(widget in shown)
+        self.updateGeometry()
+
+    def _show_on_compact_button(self, current: str | None, edited: bool) -> None:
+        """The current design's name on the compact button, or how far a comparison is."""
+        suffix = " (edited)" if current is not None and edited else ""
+        name = current or NOT_KEPT_TEXT
+        if self.comparison_running:
+            name, suffix = self.compare_button.text(), ""
+        suffix += " \u25be"  # the drop-down's arrow
+        self.compact_button.ensurePolished()
+        metrics = self.compact_button.fontMetrics()
+        room = (
+            COMPACT_BUTTON_WIDTH_PX - COMPACT_BUTTON_PADDING_PX - metrics.horizontalAdvance(suffix)
+        )
+        shortened = metrics.elidedText(name, Qt.TextElideMode.ElideMiddle, room)
+        # "&" would otherwise underline the letter after it.
+        self.compact_button.setText((shortened + suffix).replace("&", "&&"))
+        self.compact_button.setToolTip(f"Design: {current or NOT_KEPT_TEXT}{suffix[:-2]}")
+
+    def fill_compact_menu(self) -> None:
+        """Fill the compact button's menu: the designs (the current one first, as in every
+        drop-down), then what can be done with them."""
+        menu = self.compact_menu
+        menu.clear()
+        current = self.model.current_design()
+        for design in sorted(self.model.named_designs, key=lambda each: each.name != current):
+            action = menu.addAction(design.name.replace("&", "&&"))
+            action.setCheckable(True)
+            action.setChecked(design.name == current)
+            action.setToolTip(design.note or design.name)
+            action.triggered.connect(lambda _checked, name=design.name: self._choose_listed(name))
+        menu.addSeparator()
+        menu.addAction("Keep as new design\u2026").triggered.connect(lambda: self.keep_as_new())
+        update = menu.addAction("Update this design")
+        update.setEnabled(self.update_button.isEnabled())
+        update.triggered.connect(self.update_current)
+        menu.addAction(self.edit_action)
+        menu.addAction(self.remove_action)
+        menu.addSeparator()
+        compare = menu.addAction("Compare all in the browser")
+        compare.setEnabled(not self.comparison_running)
+        compare.triggered.connect(self.compare)
+
+    def _choose_listed(self, name: str) -> None:
+        self.choose(name)
+        self.refresh()
 
     # ------------------------------------------------------------------ asking
 

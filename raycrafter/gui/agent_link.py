@@ -7,18 +7,27 @@ plus ``LINK_ONLY_TOOL_NAMES``.
 a background thread. Qt widgets and the model may only be touched from the GUI thread, so each
 call is handed to the GUI thread with a signal; the server thread waits there for the answer.
 After a call that edits the design, the window redraws, so the user watches the agent work.
+
+The GUI thread can do nothing else while it runs a call, so the analyses that can take long
+(``BACKGROUND_TOOL_NAMES``) are not run there. The GUI thread only takes a copy of the design;
+the server thread then waits while a separate process works on the copy
+(``raycrafter.control.tool_process``), and the status bar says so (``g.agent_activity``).
 """
 
 from __future__ import annotations
 
 import threading
+import time
+from collections.abc import Callable
 from pathlib import Path
+from typing import cast
 
 from PyQt6.QtCore import QObject, pyqtSignal
-from PyQt6.QtWidgets import QLabel
 
 from raycrafter.control.link import LinkServer
+from raycrafter.control.tool_process import ToolProcess, design_snapshot
 from raycrafter.control.tools import (
+    BACKGROUND_TOOL_NAMES,
     EDITING_TOOL_NAMES,
     LINK_ONLY_TOOL_NAMES,
     TOOL_NAMES,
@@ -29,15 +38,11 @@ REQUEST_TIMEOUT_S = 100.0  # shorter than the client's wait, so the client gets 
 STATUS_MESSAGE_MS = 3000
 
 
-STATUS_EDGE_GAP_PX = 5  # room between the status text and the window's edge
-
-
 class _Request:
-    """One tool call waiting for the GUI thread."""
+    """One piece of work waiting for the GUI thread."""
 
-    def __init__(self, tool_name: str, arguments: dict) -> None:
-        self.tool_name = tool_name
-        self.arguments = arguments
+    def __init__(self, action: Callable[[], object]) -> None:
+        self.action = action
         self.finished = threading.Event()
         self.abandoned = False  # set if the caller gave up, so the GUI thread skips it
         self.result: object = None
@@ -45,7 +50,8 @@ class _Request:
 
 
 class AgentLink(QObject):
-    """Receives agent tool calls and runs them on the window's model.
+    """Receives agent tool calls and runs them on the window's model, or, for the slow
+    analyses, on a copy of its design in another process.
 
     Parameters
     ----------
@@ -56,32 +62,53 @@ class AgentLink(QObject):
     """
 
     _request_received = pyqtSignal(object)
+    _background_started = pyqtSignal(str)
+    _background_finished = pyqtSignal(str)
 
     def __init__(self, window, endpoint_path: Path | None = None) -> None:
         super().__init__(window)
         self.window = window
         self.tools = DesignTools(window.model)
+        self.tool_process = ToolProcess()  # starts its process when first used
         self.server = LinkServer(self._handle_on_server_thread, endpoint_path)
-        self.status_label = QLabel("AI agent link on")
-        self.status_label.setContentsMargins(0, 0, STATUS_EDGE_GAP_PX, 0)  # clear of the edge
-        # Emitted from a server thread and received here (the GUI thread), so Qt queues it.
+        # Emitted from a server thread and received here (the GUI thread), so Qt queues them.
         self._request_received.connect(self._run_on_gui_thread)
+        self._background_started.connect(self._show_background_started)
+        self._background_finished.connect(self._show_background_finished)
 
     def start(self) -> None:
-        """Start listening and show that the link is on in the status bar."""
+        """Start listening."""
         self.server.start()
-        self.window.statusBar().addPermanentWidget(self.status_label)
 
     def stop(self) -> None:
-        """Stop listening and remove the endpoint file."""
+        """Stop listening, remove the endpoint file and stop any analysis under way."""
         self.server.stop()
-        self.window.statusBar().removeWidget(self.status_label)
+        self.tool_process.close()
+
+    # ------------------------------------------------------------------ on a server thread
 
     def _handle_on_server_thread(self, tool_name: str, arguments: dict) -> object:
-        """Hand a call to the GUI thread and wait for its result (runs on a server thread)."""
+        """Run one call and return its result (runs on a server thread)."""
         if tool_name not in TOOL_NAMES + LINK_ONLY_TOOL_NAMES:
             raise ValueError(f"Unknown tool {tool_name!r}")
-        request = _Request(tool_name, arguments)
+        if tool_name in BACKGROUND_TOOL_NAMES:
+            return self._run_in_background(tool_name, arguments)
+        return self._wait_for_gui_thread(lambda: self._run_on_model(tool_name, arguments))
+
+    def _run_in_background(self, tool_name: str, arguments: dict) -> object:
+        """Run a slow analysis in the worker process, on the design as it is now."""
+        deadline = time.monotonic() + REQUEST_TIMEOUT_S  # for the copy and the analysis
+        design = cast(dict, self._wait_for_gui_thread(lambda: design_snapshot(self.window.model)))
+        self._background_started.emit(tool_name)
+        try:
+            time_left_s = max(deadline - time.monotonic(), 0.0)
+            return self.tool_process.call(tool_name, arguments, design, time_left_s)
+        finally:
+            self._background_finished.emit(tool_name)
+
+    def _wait_for_gui_thread(self, action: Callable[[], object]) -> object:
+        """Hand some work to the GUI thread and wait for its result."""
+        request = _Request(action)
         self._request_received.emit(request)
         if not request.finished.wait(REQUEST_TIMEOUT_S):
             request.abandoned = True
@@ -93,21 +120,35 @@ class AgentLink(QObject):
             raise request.error
         return request.result
 
+    # ------------------------------------------------------------------ on the GUI thread
+
     def _run_on_gui_thread(self, request: _Request) -> None:
-        """Run one tool on the model and, if it edited the design, redraw the window."""
+        """Do one piece of work and hand the result, or the error, back."""
         if request.abandoned:
             return
         try:
-            tool = getattr(self.tools, request.tool_name)
-            request.result = tool(**request.arguments)
-            if request.tool_name in EDITING_TOOL_NAMES:
-                self.window.show_new_design()
-                self.window.files.update_title()  # a save or load changes the title too
-            if request.tool_name in TOOL_NAMES:  # not for a script quietly copying the design
-                self.window.statusBar().showMessage(
-                    f"Agent: {request.tool_name}", STATUS_MESSAGE_MS
-                )
+            request.result = request.action()
         except Exception as error:  # reported to the agent; the window carries on
             request.error = error
         finally:
             request.finished.set()
+
+    def _run_on_model(self, tool_name: str, arguments: dict) -> object:
+        """Run one tool on the window's model and, if it edited the design, redraw."""
+        result = getattr(self.tools, tool_name)(**arguments)
+        if tool_name in EDITING_TOOL_NAMES:
+            self.window.show_new_design()
+            self.window.files.update_title()  # a save or load changes the title too
+        if tool_name in TOOL_NAMES:  # not for a script quietly copying the design
+            self._show_tool_name(tool_name)
+        return result
+
+    def _show_background_started(self, tool_name: str) -> None:
+        self.window.agent_activity.started(tool_name)
+
+    def _show_background_finished(self, tool_name: str) -> None:
+        self.window.agent_activity.finished(tool_name)
+        self._show_tool_name(tool_name)
+
+    def _show_tool_name(self, tool_name: str) -> None:
+        self.window.statusBar().showMessage(f"Agent: {tool_name}", STATUS_MESSAGE_MS)

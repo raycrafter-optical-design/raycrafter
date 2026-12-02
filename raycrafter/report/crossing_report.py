@@ -165,7 +165,7 @@ def _draw_side(axes, result: BeamCrossingResult) -> None:
 
 def _draw_shift(axes, result: BeamCrossingResult) -> None:
     style_axes(axes)
-    axes.set_xlabel("scan angle (deg)")
+    axes.set_xlabel("optical scan angle (deg)")
     axes.set_ylabel("beam centre from on-axis (mm)")
     axes.set_title("Movement of the beam on each plane", fontsize=10, color=palette.TEXT)
     axes.axhline(0.0, color=palette.FAINT, linewidth=1)

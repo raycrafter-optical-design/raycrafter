@@ -6,9 +6,11 @@ from optiland.materials import Material
 
 from raycrafter.api import Bench
 from raycrafter.control.tools import DesignTools
+from raycrafter.core import mtf as mtf_module
 from raycrafter.core import polychromatic
-from raycrafter.core.analysis import compute_mtf, trace_fast
+from raycrafter.core.analysis import trace_fast
 from raycrafter.core.model import OpticalModel
+from raycrafter.core.mtf import compute_mtf
 from raycrafter.core.polychromatic import (
     ONE_WAVELENGTH_NOTE,
     compute_focal_shift,
@@ -109,18 +111,17 @@ def test_a_narrow_beam_has_the_mtf_of_a_perfect_circular_pupil():
 
 
 @pytest.mark.parametrize("angle_deg", [0.0, 2.0])
-def test_with_one_wavelength_it_agrees_with_optilands_mtf(angle_deg):
+def test_with_one_wavelength_it_is_the_mtf_tab(angle_deg):
+    """One method (#174); ``test_mtf`` checks it against Optiland's."""
     bench = colour_bench("AC254-100-A", 10.0, wavelengths=(D_LINE_NM,))
     bench.set_field(0, angle_deg=angle_deg)
     state = bench.state()
 
-    ours, optilands = compute_polychromatic_mtf(state), compute_mtf(state)
+    ours, tab = compute_polychromatic_mtf(state), compute_mtf(state)
 
-    frequency = np.linspace(0.0, 0.8 * ours.frequency[-1], 20)
-    for name in ("tangential", "sagittal"):
-        assert np.interp(frequency, ours.frequency, getattr(ours, name)) == pytest.approx(
-            np.interp(frequency, optilands.frequency, getattr(optilands, name)), abs=0.01
-        )
+    assert tab.frequency.size == mtf_module.MTF_FREQUENCIES
+    for name in ("frequency", "tangential", "sagittal", "limit_tangential", "limit_sagittal"):
+        assert getattr(tab, name) == pytest.approx(getattr(ours, name), abs=1e-12)
 
 
 def test_the_polychromatic_mtf_of_foci_apart_is_below_that_of_its_best_wavelength():
@@ -142,14 +143,14 @@ def test_two_wavelengths_landing_apart_cancel_where_their_fringes_are_out_of_ste
     state = colour_bench("AC254-100-A", 4.0, wavelengths=(D_LINE_NM,)).state()
     (wave,) = polychromatic.trace_wavefronts(state, [state.selected_field], 129)
     apart_mm = 0.02
-    frequency = np.linspace(0.0, 40.0, polychromatic.MTF_FREQUENCIES)
-    here = polychromatic._resampled_pupil(wave, wave.chief_point_mm, frequency[1])
+    frequency = np.linspace(0.0, 40.0, mtf_module.MTF_FREQUENCIES)
+    here = mtf_module._resampled_pupil(wave, wave.chief_point_mm, frequency[1])
     # The same wavefront, but tilted so that its image is apart_mm further along y.
     wave.phase_mm = wave.phase_mm - apart_mm * wave.cosine_m
-    there = polychromatic._resampled_pupil(wave, wave.chief_point_mm, frequency[1])
+    there = mtf_module._resampled_pupil(wave, wave.chief_point_mm, frequency[1])
 
-    one = polychromatic._transfer(here, axis=0)
-    both = 0.5 * (one + polychromatic._transfer(there, axis=0))
+    one = mtf_module._transfer(here, axis=0)
+    both = 0.5 * (one + mtf_module._transfer(there, axis=0))
 
     assert np.abs(both) == pytest.approx(
         np.abs(one) * np.abs(np.cos(np.pi * frequency * apart_mm)), abs=0.005
@@ -177,7 +178,7 @@ def test_what_cannot_be_given_says_why():
 def test_scripts_agents_and_the_report_have_the_colour_analyses():
     bench = colour_bench("AC254-100-A", 4.0)
     assert bench.polychromatic_spot(1).field_index == 1
-    assert bench.polychromatic_mtf().frequency.size == polychromatic.MTF_FREQUENCIES
+    assert bench.polychromatic_mtf().frequency.size == mtf_module.MTF_FREQUENCIES
     assert bench.focal_shift(points=5).wavelengths_nm.size == 6  # the d line added
 
     model = OpticalModel()

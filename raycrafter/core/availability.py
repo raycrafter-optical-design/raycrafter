@@ -15,10 +15,22 @@ It has no Qt code.
 
 from __future__ import annotations
 
+from dataclasses import replace
+
+from optiland.optic import Optic
+
 from raycrafter.core import analysis, focusing, wavefront
+from raycrafter.core.collimation import CollimationResult, compute_collimation
 from raycrafter.core.field_sweep import why_no_sweep
 from raycrafter.core.fields import chief_ray_angle_deg, swung_to_angle
-from raycrafter.core.state import OpticalState
+from raycrafter.core.optic_builder import build_optic, is_afocal
+from raycrafter.core.replacement import focal_length_mm
+from raycrafter.core.state import BeamField, OpticalState
+
+# With a collimated output, an effective focal length more than this many times the longest of
+# the lenses' own is what is left of their powers cancelling, not a focal length.
+NEARLY_AFOCAL_RATIO = 10.0
+COLLIMATED_MTF_REASON = "No MTF: the output is collimated"
 
 
 def focus_reason(state: OpticalState, spot: analysis.SpotResult) -> str:
@@ -28,11 +40,67 @@ def focus_reason(state: OpticalState, spot: analysis.SpotResult) -> str:
         return "No lens on the bench"
     if not spot.has_light:
         return "No light reaches the image plane"
+    if spot.position_x.size < focusing.MIN_FOCUS_RAYS:
+        return focusing.TOO_LITTLE_LIGHT
     if focusing.real_focus_z(state, spot) is not None:
         return ""
     if focusing.is_collimated(spot):
         return "No focus: the output is collimated"
     return "No focus: the light comes to none behind the last element"
+
+
+def is_nearly_afocal(
+    state: OpticalState, summary: analysis.SystemSummary, collimation: CollimationResult
+) -> bool:
+    """True if the system is afocal but for a small error in its spacing, so that its focal
+    lengths and f-number mean nothing (#130).
+
+    That is so if a beam goes in collimated and comes out collimated, and the effective focal
+    length is far longer than the lenses' own. Coming out collimated is not enough: a narrow
+    beam through one weak lens does so too, and that lens has a focal length. No fixed length
+    would do, as a telescope a little out of adjustment and such a lens can have the same one.
+    Lenses with no power (windows) are not counted.
+
+    ``summary`` and ``collimation`` are those of the state. Builds each lens's system: not for
+    the fast path.
+    """
+    light = state.selected_field
+    if not isinstance(light, BeamField) or light.vergence_dioptres != 0.0:
+        return False
+    if not collimation.is_collimated:
+        return False
+    wavelength_nm = light.wavelength_um * 1000.0
+    own_mm = [abs(focal_length_mm(lens, wavelength_nm)) for lens in state.lenses]
+    longest_mm = max((length for length in own_mm if not is_afocal(length)), default=None)
+    if longest_mm is None:
+        return is_afocal(summary.effective_focal_length)
+    return abs(summary.effective_focal_length) > NEARLY_AFOCAL_RATIO * longest_mm
+
+
+def has_afocal_output(state: OpticalState, optic: Optic | None = None) -> bool:
+    """True if the selected field leaves the system as ``is_nearly_afocal`` says: collimated,
+    from a system whose focal length is that of lenses cancelling. Traces the field; not for
+    the fast path. ``optic`` is the system of ``build_optic``, if the caller has it."""
+    summary = analysis.system_summary(state, optic or build_optic(state))
+    if summary is None:
+        return False
+    return is_nearly_afocal(state, summary, compute_collimation(state))
+
+
+def first_order(
+    state: OpticalState,
+    summary: analysis.SystemSummary | None,
+    collimation: CollimationResult,
+) -> tuple[analysis.SystemSummary | None, analysis.FNumberResult | None]:
+    """The first-order properties and f-number worth quoting: those of a nearly afocal system
+    (``is_nearly_afocal``) are given as an exactly afocal one's, infinite and None."""
+    if summary is not None and is_nearly_afocal(state, summary, collimation):
+        infinite = float("inf")
+        return (
+            replace(summary, effective_focal_length=infinite, back_focal_length=infinite),
+            None,
+        )
+    return summary, analysis.compute_f_number(state)
 
 
 def through_focus_reason(state: OpticalState, spot: analysis.SpotResult) -> str:
@@ -59,6 +127,15 @@ def psf_reason(state: OpticalState) -> str:
     return wavefront.psf_unavailable_reason(state)
 
 
+def mtf_reason(state: OpticalState) -> str:
+    """Why there is no MTF: with a collimated output there is no image (#126). A blocked
+    beam, or an image plane far from any focus, is no reason here: the MTF itself reports
+    them."""
+    if state.lenses and wavefront.output_is_collimated(state, state.selected_field):
+        return COLLIMATED_MTF_REASON
+    return ""
+
+
 def unavailable_reasons(state: OpticalState) -> dict[str, str]:
     """For each analysis that is not available for every design, why it is not now ("" if it
     is), by its plot name (see ``report.figures.PLOT_KINDS``). Traces rays: not for the fast
@@ -67,4 +144,5 @@ def unavailable_reasons(state: OpticalState) -> dict[str, str]:
         "through_focus": through_focus_reason(state, analysis.trace_spot(state)),
         "field_curvature": field_curvature_reason(state),
         "psf": psf_reason(state),
+        "mtf": mtf_reason(state),
     }

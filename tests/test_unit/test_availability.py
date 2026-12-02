@@ -96,6 +96,7 @@ def test_the_rules_the_window_uses_match_the_results():
             "through_focus": bench.through_focus().unavailable_reason,
             "field_curvature": bench.field_curvature().unavailable_reason,
             "psf": bench.psf().unavailable_reason,
+            "mtf": bench.mtf().unavailable_reason,
         }
 
 
@@ -115,3 +116,59 @@ def test_agents_plots_and_the_report_give_the_reason():
     page = build_report_html(model)
     assert page.count('<p class="unavailable">No focus: the output is collimated</p>') == 2
     assert page.count('<p class="unavailable">No diffraction image') == 1
+
+
+def telescope(spacing_error_mm: float) -> Bench:
+    """f = 300 and 30 mm: afocal when 330 mm apart."""
+    bench = Bench(empty=True)
+    bench.add_paraxial_lens(300.0, 100.0)
+    bench.add_paraxial_lens(30.0, 430.0 + spacing_error_mm)
+    bench.set_field(0, diameter_mm=10.0)
+    return bench
+
+
+@pytest.mark.parametrize("name", ["4f scan system", "Galilean beam expander"])
+def test_a_nearly_afocal_example_has_no_focal_length_or_f_number(name):
+    """They are 219 m and -126 m long, through rounding and lens data (#130)."""
+    model = OpticalModel()
+    model.new_design_from_example(name)
+
+    summary = DesignTools(model).get_summary()
+    for key in ("effective_focal_length_mm", "back_focal_length_mm", "f_number"):
+        assert summary[key] is None
+    report = build_report_html(model)
+    assert ">EFL<" not in report and ">f-number<" not in report
+
+
+def test_a_telescope_slightly_out_of_adjustment_counts_as_afocal():
+    summary = telescope(1.0).summary()  # f = -9 m
+    assert summary.effective_focal_length_mm == np.inf
+    assert summary.back_focal_length_mm == np.inf
+    assert summary.f_number is None
+
+
+def test_a_telescope_whose_output_is_not_collimated_keeps_its_focal_length():
+    # f = 300 x 30 / (330 - 340) = -900 mm
+    assert telescope(10.0).summary().effective_focal_length_mm == pytest.approx(-900.0)
+
+
+@pytest.mark.parametrize(("focal_length_mm", "diameter_mm"), [(1000.0, 1.0), (20000.0, 5.0)])
+def test_a_weak_lens_keeps_its_focal_length_though_its_output_is_collimated(
+    focal_length_mm, diameter_mm
+):
+    bench = Bench(empty=True)
+    bench.add_paraxial_lens(focal_length_mm, 100.0)
+    bench.set_field(0, diameter_mm=diameter_mm)
+    assert bench.collimation().is_collimated
+
+    summary = bench.summary()
+    assert summary.effective_focal_length_mm == pytest.approx(focal_length_mm)
+    assert summary.f_number == pytest.approx(focal_length_mm / diameter_mm)
+
+
+def test_a_lens_that_collimates_a_diverging_beam_keeps_its_focal_length():
+    bench = Bench(empty=True)
+    bench.add_paraxial_lens(100.0, 100.0)
+    bench.set_field(0, diameter_mm=5.0, vergence_dioptres=-10.0)
+    assert bench.collimation().is_collimated
+    assert bench.summary().effective_focal_length_mm == pytest.approx(100.0)

@@ -9,7 +9,9 @@ from __future__ import annotations
 
 import numpy as np
 
+from raycrafter.core.fold_path import image_orientation_text
 from raycrafter.core.model import OpticalModel
+from raycrafter.core.state import OpticalState
 
 MAX_CURVE_POINTS = 25  # curves sent to the agent are thinned to about this many points
 
@@ -18,6 +20,13 @@ def json_number(value: float, digits: int = 4) -> float | None:
     """A float rounded for sending, with NaN and infinity turned into None (not valid JSON)."""
     value = float(value)
     return round(value, digits) if np.isfinite(value) else None
+
+
+def orientation_key(state: OpticalState) -> dict:
+    """``{"image_orientation": sentence}`` for a result that is a picture of the image, if the
+    folds of the design make the real image a mirror image of it; else nothing."""
+    note = image_orientation_text(state)
+    return {"image_orientation": note} if note else {}
 
 
 def _thinned(values: np.ndarray, indices: np.ndarray, digits: int = 5) -> list[float | None]:
@@ -38,7 +47,7 @@ class AnalysisTools:
     model: OpticalModel
 
     def get_mtf(self) -> dict:
-        """MTF of the selected field against spatial frequency, with the diffraction limit."""
+        """MTF of the selected field against spatial frequency, with the diffraction limits."""
         result = self.model.compute_mtf()
         indices = _thinning_indices(len(result.frequency))
         return {
@@ -46,8 +55,9 @@ class AnalysisTools:
             "frequency_cycles_per_mm": _thinned(result.frequency, indices, 2),
             "tangential": _thinned(result.tangential, indices),
             "sagittal": _thinned(result.sagittal, indices),
-            "diffraction_limit": _thinned(result.diffraction_limit, indices),
-            "note": "Empty lists mean the beam is blocked, so no MTF can be computed.",
+            "limit_tangential": _thinned(result.limit_tangential, indices),
+            "limit_sagittal": _thinned(result.limit_sagittal, indices),
+            "note": result.unavailable_reason,
         }
 
     def get_ray_fan(self) -> dict:
@@ -106,14 +116,22 @@ class AnalysisTools:
         pincushion, negative barrel. Needs a field off the axis; the farthest object point or
         most oblique beam sets the field of view. For beams the curve is given against f-tan
         and f-theta, and mapping ("f-tan" or "f-theta") chooses the rule of the grid behind
-        max_distortion_percent.
+        max_distortion_percent. If the output is collimated (a relay, a beam expander), there
+        is no image to measure: the distortion is that of the angles the rays leave at
+        (measured_on_output_angles is true, and angular_magnification replaces
+        focal_length_mm), as in Zemax's afocal image space.
         """
         result = self.model.compute_distortion(reference, mapping)
         indices = _thinning_indices(len(result.curve_values))
         if result.is_angle_field:
+            # With a collimated output the scale is the angular magnification, with no unit.
+            scale = {"angular_magnification": json_number(result.magnification)}
+            if not result.output_angles:
+                scale = {"focal_length_mm": json_number(result.magnification)}
             curve = {
                 "mapping": result.mapping,
-                "focal_length_mm": json_number(result.magnification),
+                **scale,
+                "measured_on_output_angles": result.output_angles,
                 "field_angle_deg": _thinned(result.angles_deg, indices),
                 "f_tan_percent": _thinned(result.f_tan_percent, indices),
                 "f_theta_percent": _thinned(result.f_theta_percent, indices),
@@ -130,6 +148,7 @@ class AnalysisTools:
             "max_distortion_percent": json_number(result.max_distortion_percent),
             **curve,
             "blocked_grid_points": result.blocked_point_count,
+            **orientation_key(self.model.state),
             "note": result.unavailable_reason or "null means the light of that point was blocked.",
         }
 

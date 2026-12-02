@@ -115,7 +115,9 @@ EXPLANATIONS = {
             "A <b>small, round, tight</b> cloud means a sharp focus. Comet or fan shapes point to "
             "off-axis aberrations such as coma.",
             "The <b>dashed grey circle</b> is the Airy disk, the smallest spot even a perfect lens can make "
-            "because of diffraction. If the cloud sits inside it, the system is <i>diffraction limited</i>.",
+            "because of diffraction. If the cloud sits inside it, the system is <i>diffraction limited</i>. "
+            "The disk is that of an evenly lit (uniform) pupil: with a Gaussian beam the real core "
+            "is a little wider, with fainter rings.",
             "Each field (beam) is drawn in its own colour, centred on its own spot. The Airy disk and "
             "the RMS radius quoted are those of the selected field.",
         ],
@@ -142,7 +144,8 @@ EXPLANATIONS = {
             "The <b>green line</b> marks where the image plane is now. The <b>dotted blue line</b> marks "
             "the best focus, the lowest point of the curve. If they differ, moving the image plane to the "
             "dotted line would sharpen the image (the Autofocus button does this).",
-            "The <b>dashed grey line</b> is the Airy radius, the diffraction limit. A curve that dips "
+            "The <b>dashed grey line</b> is the Airy radius of a uniform pupil, the diffraction limit "
+            "(with a Gaussian beam the real core is a little wider). A curve that dips "
             "below it is diffraction limited at its best focus. A narrow dip means a shallow depth of focus.",
             "There is no curve where the light comes to no focus behind the last lens, for "
             "example when it leaves collimated.",
@@ -154,9 +157,11 @@ EXPLANATIONS = {
             "How much contrast the lens keeps at each level of fine detail. The horizontal axis is spatial "
             "frequency (cycles per millimetre at the image; high numbers are fine detail). The vertical axis "
             "is the contrast that survives, from 1 (perfect) down to 0 (detail is lost).",
-            "The <b>dashed grey curve</b> is the diffraction limit, the best any lens could do for this "
-            "aperture. The closer the blue (tangential) and orange (sagittal) curves lie to it, the better the "
-            "lens. With a <b>Gaussian</b> beam the limit is that of a perfect lens lit the same way: its "
+            "The <b>dashed grey curve</b> is the diffraction limit, the best any lens could do for the light "
+            "that gets through (where the tangential and sagittal limits differ, because something clips the "
+            "beam unevenly, there is one dashed curve for each). The closer the blue (tangential) and orange "
+            "(sagittal) curves lie to it, the better the lens. With a <b>Gaussian</b> beam the limit is that "
+            "of a perfect lens lit the same way: its "
             "dim rim adds less fine detail.",
             "Tangential and sagittal refer to detail oriented across and along the line to the field centre; "
             "when they split apart the image is astigmatic.",
@@ -236,6 +241,8 @@ EXPLANATIONS = {
             "A sloping line means the beam walks across the aperture as it scans, and light is "
             "lost towards the edges of the field. Beams swing about where they cross the source "
             "plane (or about the aperture stop while the fields fill it).",
+            "The scan angle is the <b>optical</b> one, of the beam to the axis. A scan mirror "
+            "turns half of it.",
         ],
     ),
     "pupil_power": (
@@ -295,6 +302,10 @@ EXPLANATIONS = {
             "With beams the grid is one of field angles, equally spaced in x and y, out to the most "
             "oblique beam. The perfect copy then follows the rule <b>f-tan θ</b> (an ideal camera "
             "lens; the report's choice) or <b>f-θ</b> (an ideal scan lens).",
+            "If the light <b>leaves collimated</b> (a relay or beam expander) there is no image to "
+            "measure: the plot then shows the <b>directions</b> the rays leave in, against the "
+            "directions they came in at, scaled by the angular magnification. This is what Zemax "
+            "calls the afocal image space.",
             "Blue corners outside the grey ones is <i>pincushion</i> distortion; inside them is "
             "<i>barrel</i> distortion. Distortion moves image points without blurring them.",
             "The grey grid is scaled by the magnification (or, for beams, the focal length) measured "

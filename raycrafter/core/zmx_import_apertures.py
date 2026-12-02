@@ -1,0 +1,292 @@
+"""What the file's own rays do at its apertures, and what the user is told about them.
+
+Traces every field and wavelength of the file in Optiland (``RayExtent``), and reports where
+RayCrafter blocks rays that Zemax lets through, and the apertures in air that were left out.
+
+Clear apertures: Zemax blocks rays only at surfaces with an aperture (CLAP, FLAP, SQAP);
+a semi-diameter (DIAM) only sets the drawn size. RayCrafter blocks rays at every lens rim.
+A surface with no aperture in the file keeps its catalogue or drawn size, which is usually the
+real one, and the user is told if that blocks rays Zemax lets through. An aperture on a
+surface in air (a baffle, a dummy surface) behind the source plane becomes a set aperture of
+the same diameter, whether or not it blocks the file's rays (``apertures_from_air``); the
+stop's is made by ``zmx_import_fields.stop_in_air``. Those it cannot import (in front of the
+source plane, obscurations, off-axis ones, ones that do not fit) are left out and reported.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from dataclasses import dataclass, field
+
+import numpy as np
+
+from raycrafter.core import gaps
+from raycrafter.core.gaps import MIN_IMAGE_GAP_MM
+from raycrafter.core.placement import Z_TOLERANCE_MM
+from raycrafter.core.state import OpticalState, PlacedAperture
+from raycrafter.core.zmx_folds import MirrorFace, radius_on_face
+from raycrafter.core.zmx_import_surfaces import AirAperture, ClearAperture, SurfaceGrouping
+
+RAY_CHECK_RINGS = 6  # hexapolar rings per field and wavelength when checking apertures
+
+
+@dataclass
+class RayExtent:
+    """How far from the axis the file's own rays reach at each surface (mm).
+
+    Only rays that arrive at a surface count there; a ray blocked further up is left out.
+    Each array has one entry per surface of the file (as Optiland read it).
+
+    ``fold_radius_mm`` has one entry per fold mirror: the largest distance from the face's
+    centre, on the face, of a ray that reaches it.
+    """
+
+    radius: np.ndarray
+    abs_x: np.ndarray
+    abs_y: np.ndarray
+    fold_radius_mm: np.ndarray = field(default_factory=lambda: np.zeros(0))
+
+
+def traced_ray_extent(optic, mirror_faces: Sequence[MirrorFace] = ()) -> RayExtent | None:
+    """Trace every field and wavelength of the file in Optiland, and record the ray extent.
+
+    This is the file's own system, so the rays go where Zemax sends them (except that
+    Optiland does not block rays at rectangular apertures, or at fold mirrors, which it has
+    not been given). Returns None if Optiland cannot trace the system, in which case apertures
+    are not checked.
+
+    A fold mirror lies between two surfaces of the unfolded system, so where the rays meet its
+    face is worked out from where they meet the surface after it and the direction they leave
+    the one before.
+    """
+    surface_count = len(optic.surfaces.surfaces)
+    extent = RayExtent(*(np.zeros(surface_count) for _ in range(3)))
+    extent.fold_radius_mm = np.zeros(len(mirror_faces))
+    max_field = float(optic.fields.max_field) or 1.0  # Optiland's fields are relative to it
+    try:
+        vertex_z = [
+            float(np.asarray(surface.geometry.cs.position_in_gcs).ravel()[2])
+            for surface in optic.surfaces.surfaces
+        ]
+        for field_point in optic.fields.fields:
+            for wavelength in optic.wavelengths.wavelengths:
+                optic.trace(
+                    float(field_point.x) / max_field,
+                    float(field_point.y) / max_field,
+                    float(wavelength.value),
+                    RAY_CHECK_RINGS,
+                    "hexapolar",
+                )
+                x = np.asarray(optic.surfaces.x, dtype=float)
+                y = np.asarray(optic.surfaces.y, dtype=float)
+                intensity = np.asarray(optic.surfaces.intensity, dtype=float)
+                # A ray arrives at a surface if it got through the one before.
+                arrived = np.ones_like(intensity, dtype=bool)
+                arrived[1:] = intensity[:-1] > 0
+                extent.radius = np.maximum(
+                    extent.radius, _largest_arriving(np.hypot(np.abs(x), np.abs(y)), arrived)
+                )
+                extent.abs_x = np.maximum(extent.abs_x, _largest_arriving(np.abs(x), arrived))
+                extent.abs_y = np.maximum(extent.abs_y, _largest_arriving(np.abs(y), arrived))
+                for number, face in enumerate(mirror_faces):
+                    radius = radius_on_face(optic, face, vertex_z, x, y, arrived)
+                    extent.fold_radius_mm[number] = max(extent.fold_radius_mm[number], radius)
+    except Exception:  # Optiland cannot trace every system it can read
+        return None
+    return extent
+
+
+def _largest_arriving(values: np.ndarray, arrived: np.ndarray) -> np.ndarray:
+    """Per surface (row), the largest value among the rays that arrived there."""
+    return np.nanmax(np.where(arrived, values, 0.0), axis=1)
+
+
+def note_lenses_that_block_more_than_zemax(
+    grouping: SurfaceGrouping,
+    ray_extent: RayExtent | None,
+    notes: list[str],
+    file_numbers: list[int],
+) -> None:
+    """Tell the user where RayCrafter blocks rays that Zemax lets through.
+
+    Zemax blocks rays only at surfaces with an aperture; a surface with none is just drawn at
+    its semi-diameter. RayCrafter blocks rays at every surface, at the file's aperture where it
+    has one (so as Zemax does) and elsewhere at the surface's size: its catalogue size or the
+    size the file draws the lens (``zmx_import_lenses``). That size is often the real one
+    (e.g. an objective's back aperture), so it is not enlarged to match Zemax; the difference
+    is reported instead, for the surface where the file's rays reach furthest beyond it.
+    ``file_numbers`` gives each of Optiland's surfaces its number in the file.
+    """
+    for lens, numbers, has_file_aperture in zip(
+        grouping.lenses, grouping.lens_surface_numbers, grouping.lens_surface_has_file_aperture
+    ):
+        surface_sizes_mm = lens.surface_semi_apertures_mm()
+        unsized = [
+            position for position, has_one in enumerate(has_file_aperture) if not has_one
+        ]  # the lens's surfaces whose size RayCrafter chose
+        if not unsized:
+            continue  # Zemax blocks rays at the file's apertures too
+        if ray_extent is not None:
+            overshoots_mm = {
+                position: float(ray_extent.radius[numbers[position]]) - surface_sizes_mm[position]
+                for position in unsized
+            }
+            position = max(overshoots_mm, key=lambda number: overshoots_mm[number])
+            if overshoots_mm[position] <= 0.0:
+                continue  # no difference from Zemax
+            effect = (
+                f"some of the file's rays reach {ray_extent.radius[numbers[position]]:.1f} mm "
+                "from the axis there, so RayCrafter blocks rays that Zemax lets through"
+            )
+        else:
+            position = unsized[0]
+            effect = "this may block rays that Zemax lets through"
+        is_catalogue_lens = lens.vendor is not None
+        size = "its catalogue size" if is_catalogue_lens else "the size the file draws it"
+        if len(unsized) == len(has_file_aperture):
+            where = f"{lens.part_number} has"
+        else:
+            where = f"Surface {file_numbers[numbers[position]]} of {lens.part_number} has"
+            size = "the lens's size" if not is_catalogue_lens else size
+        notes.append(
+            f"{where} no aperture in the file, so Zemax blocks no rays there. "
+            f"RayCrafter blocks rays outside {size} ({2 * surface_sizes_mm[position]:g} mm "
+            f"across); {effect}."
+        )
+
+
+def apertures_from_air(
+    grouping: SurfaceGrouping,
+    surface_z: list[float],
+    source_z: float,
+    ray_extent: RayExtent | None,
+    notes: list[str],
+) -> list[tuple[PlacedAperture, int]]:
+    """Make an aperture of each aperture the file has on a surface in air, and tell the user.
+
+    The aperture keeps the file's diameter, whether or not it blocks any of the file's rays,
+    so that the bench matches the file. A rectangular one (SQAP) becomes the circle inside it,
+    an annular one its outer circle. Each is returned with its surface's number (in what
+    Optiland read), to be put among the lenses in path order. These are left out, each with
+    a note:
+
+    - one at or in front of the source plane, where RayCrafter's beams start;
+    - one centred off the axis, of no size, or that is only an obscuration or something else
+      RayCrafter cannot import;
+    - one that cannot stand where the file puts it: at the same place as a narrower aperture,
+      or too close to a lens (a catalogue lens may be thicker than the file's, and a concave
+      face needs room, see ``gaps.touching_gap_mm``).
+    """
+    candidates: list[tuple[AirAperture, PlacedAperture]] = []
+    for air in grouping.air_apertures:
+        problem = _why_not_imported(air, surface_z[air.surface_number], source_z)
+        if problem is not None:
+            notes.append(f"{_surface_name(air)} {problem}, so it was left out.")
+        else:
+            assert air.aperture is not None  # checked by _why_not_imported
+            diameter_mm = 2.0 * air.aperture.semi_aperture_mm
+            candidates.append((air, PlacedAperture(surface_z[air.surface_number], diameter_mm)))
+
+    kept: list[tuple[PlacedAperture, int]] = []
+    for position, (air, aperture) in enumerate(candidates):
+        problem = _why_it_cannot_stand(position, candidates, grouping)
+        if problem is not None:
+            notes.append(f"{_surface_name(air)} {problem}, so it was left out.")
+        else:
+            kept.append((aperture, air.surface_number))
+            notes.append(_imported_note(air, aperture, ray_extent))
+    return kept
+
+
+def _surface_name(air: AirAperture) -> str:
+    """E.g. 'Surface 16 ("baffle")'."""
+    label = f' ("{air.comment}")' if air.comment else ""
+    return f"Surface {air.file_number}{label}"
+
+
+def _why_not_imported(air: AirAperture, z_mm: float, source_z: float) -> str | None:
+    """Why this surface's aperture cannot be imported at all, as 'has ...'; None if it can."""
+    if air.aperture is None:
+        return f"has {air.unsupported} in air, which RayCrafter cannot import"
+    has = f"has {air.aperture.describe()} in air"
+    if air.aperture.is_off_centre:
+        return f"{has}, centred off the axis, which RayCrafter cannot import"
+    if not air.aperture.semi_aperture_mm > 0.0:
+        return f"{has}, which has no size"
+    if z_mm <= source_z + Z_TOLERANCE_MM:
+        return f"{has} at or in front of the source plane, where RayCrafter's beams start"
+    return None
+
+
+def _why_it_cannot_stand(
+    position: int, candidates: list[tuple[AirAperture, PlacedAperture]], grouping: SurfaceGrouping
+) -> str | None:
+    """Why candidate ``position`` cannot stand where the file puts it, as 'has ...'; else None."""
+    air, aperture = candidates[position]
+    assert air.aperture is not None
+    has = f"has {air.aperture.describe()} in air"
+    for other_position, (other_air, other) in enumerate(candidates):
+        if other_position == position or abs(other.z - aperture.z) > Z_TOLERANCE_MM:
+            continue
+        # Two apertures in one place: only the narrower one matters (the earlier, if equal).
+        if (other.diameter_mm, other_position) < (aperture.diameter_mm, position):
+            return f"{has} at the same place as the narrower one on surface {other_air.file_number}"
+    for lens, numbers in zip(grouping.lenses, grouping.lens_surface_numbers):
+        if numbers[-1] < air.surface_number:  # the lens is in front of the aperture
+            room_mm = aperture.z - lens.back_z - gaps.touching_gap_mm(lens, aperture)
+        else:
+            room_mm = lens.z - aperture.z - gaps.touching_gap_mm(aperture, lens)
+        if room_mm < -Z_TOLERANCE_MM:
+            return f"{has} that does not fit beside {lens.part_number}"
+    return None
+
+
+def _imported_note(air: AirAperture, aperture: PlacedAperture, ray_extent: RayExtent | None) -> str:
+    """The note on an aperture that was imported: what it was, what became of it, its effect."""
+    clear = air.aperture
+    assert clear is not None
+    text = f"{_surface_name(air)} has {clear.describe()} in air; it was imported as an aperture "
+    text += f"{aperture.diameter_mm:g} mm across"
+    if clear.square_half_widths_mm is not None:
+        text += " (the circle inside it)"
+    if clear.inner_radius_mm > 0.0:
+        text += f" (its outer circle: the file blocks the middle {2 * clear.inner_radius_mm:g} mm)"
+    if air.unsupported:
+        text += f" (the file also has {air.unsupported} there, which was not imported)"
+    surface = air.surface_number
+    if ray_extent is None:
+        return text + "; whether it blocks any of the file's rays was not checked."
+    circle_blocks = bool(ray_extent.radius[surface] > clear.semi_aperture_mm)
+    if circle_blocks and _blocks_rays(clear, ray_extent, surface):
+        return text + ", and it blocks some of the file's rays, as in Zemax."
+    if circle_blocks:
+        return text + ", and it blocks some of the file's rays that Zemax lets through."
+    return text + ", and none of the file's rays reach its edge."
+
+
+def make_room_for_image(state: OpticalState, notes: list[str]) -> None:
+    """Move the image plane back if the last element is an aperture it is too close to.
+
+    An aperture and the image plane must be at least MIN_IMAGE_GAP_MM apart (``gaps``), while
+    a file may put the image on its last surface. The user is told.
+    """
+    last = state.elements[-1] if state.elements else None
+    if not isinstance(last, PlacedAperture):
+        return
+    nearest_image_z = last.z + MIN_IMAGE_GAP_MM
+    if state.image_z < nearest_image_z:
+        notes.append(
+            f"The image plane was moved back {nearest_image_z - state.image_z:g} mm, to be "
+            f"{MIN_IMAGE_GAP_MM:g} mm behind the last aperture."
+        )
+        state.image_z = nearest_image_z
+
+
+def _blocks_rays(aperture: ClearAperture, ray_extent: RayExtent, surface_number: int) -> bool:
+    """True if some traced ray reaches the surface outside the aperture."""
+    if aperture.square_half_widths_mm is None:
+        return bool(ray_extent.radius[surface_number] > aperture.semi_aperture_mm)
+    half_x, half_y = aperture.square_half_widths_mm
+    return bool(
+        ray_extent.abs_x[surface_number] > half_x or ray_extent.abs_y[surface_number] > half_y
+    )

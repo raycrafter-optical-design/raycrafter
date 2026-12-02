@@ -3,6 +3,7 @@
 import numpy as np
 import pytest
 
+from raycrafter import Bench
 from raycrafter.core import OpticalModel, analysis, optic_builder
 
 
@@ -53,3 +54,27 @@ def test_a_shared_glass_does_not_remember_every_wavelength_for_ever(focused_mode
     material = optic_builder.build_optic(focused_model.state).surfaces[1].material_post
     # A few more than the limit can be added by one trace before the next emptying.
     assert len(material._n_cache) < optic_builder.MAX_REMEMBERED_INDICES + 10
+
+
+@pytest.mark.parametrize("gap_mm", [None, 1.0])
+def test_a_totally_reflected_ray_is_drawn_to_where_it_is_reflected(gap_mm):
+    """Not on to the rim of that surface, nor to the lens behind (#16)."""
+    bench = Bench(empty=True)
+    bench.add_lens("LA1951-A")
+    bench.flip_lens(0)
+    if gap_mm is not None:
+        bench.add_lens("LA1951-A")
+        bench.set_gap(0, gap_mm)
+    bench.set_field(0, diameter_mm=20.0)
+    state = bench.state()
+    back = state.elements[0]
+
+    paths = analysis.trace_fast(state).paths[0]
+    edge_ray_y, edge_ray_z = paths.y[:, -1], paths.z[:, -1]
+
+    # It meets the curved back at y = 10 mm, inside the 12.7 mm rim, beyond the critical angle.
+    radius_mm = abs(back.surfaces[0].radius)  # its curved side, flipped
+    sag_mm = radius_mm - np.sqrt(radius_mm**2 - 10.0**2)
+    assert edge_ray_y[2] == pytest.approx(10.0)
+    assert edge_ray_z[2] == pytest.approx(back.back_z - sag_mm, abs=1e-3)
+    assert np.isnan(edge_ray_y[3:]).all()

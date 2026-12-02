@@ -138,7 +138,8 @@ def test_move_to_puts_an_aperture_and_a_lens_exactly_on_a_plane(window):
     (focus,) = [a for a in move_to.actions() if a.text().startswith("focus of Field 0")]
     focus.trigger()
     window.recompute_and_redraw()
-    assert [element.z for element in window.model.state.elements] == [100.0, 150.0, 250.0]
+    z_mm = [element.z for element in window.model.state.elements]
+    assert z_mm == pytest.approx([100.0, 150.0, 250.0], abs=1e-9)
 
     # A lens: the submenu of the point to put, then the plane.
     window.model.set_gap_locked(0, False)

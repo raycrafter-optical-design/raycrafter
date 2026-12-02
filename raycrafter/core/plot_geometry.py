@@ -7,20 +7,40 @@ picture.
 
 from __future__ import annotations
 
+from dataclasses import dataclass
+
 import numpy as np
 
 from raycrafter import palette
 from raycrafter.core.analysis import FNumberResult, RayPaths, SpotResult, airy_radius
 from raycrafter.core.back_aperture import has_no_size
-from raycrafter.core.beam_profile import GAUSSIAN_EDGE_SD, is_gaussian
+from raycrafter.core.beam_profile import (
+    GAUSSIAN_EDGE_SD,
+    airy_name,
+    is_gaussian,
+)
 from raycrafter.core.collimation import CollimationResult
 from raycrafter.core.distortion import DistortionResult
 from raycrafter.core.field_sweep import BackApertureResult, FootprintResult
 from raycrafter.core.fields import chief_ray_angle_deg, field_height_mm
 from raycrafter.core.focal_rays import WavelengthRays
+from raycrafter.core.fold_mirrors import rim_points
+from raycrafter.core.gaps import SOURCE_GAP_INDEX, facing_surface
+from raycrafter.core.materials import (
+    CARGILLE_FF,
+    CARGILLE_LDF,
+    GLYCEROL,
+    ISO_OIL,
+    WATER,
+)
 from raycrafter.core.overlays import Annotations
 from raycrafter.core.polychromatic import FocalShiftResult, PolychromaticSpotResult
-from raycrafter.core.prescription import surface_sag
+from raycrafter.core.prescription import (
+    face_sag,
+    glass_elements,
+    surface_sag,
+    surfaces_in_air,
+)
 from raycrafter.core.scan_mirror import scan_angles_deg, side_outline
 from raycrafter.core.state import (
     AXIS_START_Z,
@@ -29,9 +49,11 @@ from raycrafter.core.state import (
     BeamField,
     Detector,
     DetectorShape,
+    MirrorShape,
     OpticalState,
     PlacedAperture,
     PlacedLens,
+    PlacedMirror,
 )
 from raycrafter.core.stop import filled_stop
 from raycrafter.core.vignetting import VignettingResult
@@ -68,6 +90,7 @@ def axis_ranges(state: OpticalState) -> tuple[tuple[float, float], tuple[float, 
     beyond its image plane (or last lens), which leaves room to drag the image plane
     further. A taller design is shown with some space above and below its tallest lens or
     detector.
+    A fold mirror counts by the height and length of its tilted face as drawn.
     Rays are not considered: they can diverge without limit after the last lens.
 
     Parameters
@@ -80,7 +103,12 @@ def axis_ranges(state: OpticalState) -> tuple[tuple[float, float], tuple[float, 
     z_range, y_range : tuple of (float, float)
         The (min, max) of each axis, in mm.
     """
+    mirror_outlines = [
+        mirror_outline_mm(mirror) for mirror in state.elements if isinstance(mirror, PlacedMirror)
+    ]
     content_end_z = max(state.image_z, state.last_back_z())
+    for outline_z, _outline_y in mirror_outlines:
+        content_end_z = max(content_end_z, float(outline_z.max()))  # its tilted face reaches on
     z_max = DEFAULT_AXIS_Z_RANGE[1]
     if content_end_z > z_max - IMAGE_EDGE_GAP_MM:
         z_max = content_end_z + AXIS_Z_ROOM_FRACTION * (content_end_z - AXIS_START_Z)
@@ -89,6 +117,8 @@ def axis_ranges(state: OpticalState) -> tuple[tuple[float, float], tuple[float, 
     if state.detector is not None:
         tallest_semi_aperture = max(tallest_semi_aperture, state.detector.half_height_mm)
     for _z, outline_y, _faint in scan_mirror_outlines(state):
+        tallest_semi_aperture = max(tallest_semi_aperture, float(np.abs(outline_y).max()))
+    for _outline_z, outline_y in mirror_outlines:
         tallest_semi_aperture = max(tallest_semi_aperture, float(np.abs(outline_y).max()))
     y_half_height = max(
         DEFAULT_AXIS_Y_RANGE[1], tallest_semi_aperture * (1.0 + AXIS_Y_ROOM_FRACTION)
@@ -136,24 +166,172 @@ def principal_plane_half_height_mm(state: OpticalState) -> float:
     return max((lens.semi_aperture for lens in state.lenses), default=10.0)
 
 
-def lens_surface_arcs(lens: PlacedLens, point_count: int = 60) -> tuple[np.ndarray, list]:
-    """The curve of every surface of a lens, in its current position and orientation.
+@dataclass(frozen=True)
+class LensOutline:
+    """How a lens with glass in it is drawn in the side view, each part as (z, y) arrays.
 
-    Returns
-    -------
-    edge_y : numpy.ndarray
-        Heights from -semi_aperture to +semi_aperture (mm).
-    surface_arcs_z : list of numpy.ndarray
-        For each surface, front to back, the z of the surface at each height in ``edge_y``.
-        The first and last arcs bound the glass body; the ones between are cemented faces.
+    Attributes
+    ----------
+    bodies : list of (numpy.ndarray, numpy.ndarray)
+        Closed shapes to fill as glass.
+    lines : list of (numpy.ndarray, numpy.ndarray)
+        Lines to draw: the surfaces, the edges, and the blades of any opening in air.
     """
+
+    bodies: list[tuple[np.ndarray, np.ndarray]]
+    lines: list[tuple[np.ndarray, np.ndarray]]
+
+
+def lens_outline(lens: PlacedLens, point_count: int = 60) -> LensOutline:
+    """The shapes that draw a lens, in its current position and orientation.
+
+    A lens whose surfaces all have the lens's clear aperture is one body, from its first
+    surface to its last, with every surface drawn across it. Where surfaces have their own
+    (a complete design, #146), each glass element is a body of its own, its narrower face
+    flat out to the wider one's rim, and a surface in air is drawn as the blades about its
+    opening.
+
+    Parameters
+    ----------
+    lens : PlacedLens
+        A lens with surfaces (not a paraxial one).
+    point_count : int
+        How many points each surface is drawn with.
+    """
+    if all(surface.semi_aperture_mm is None for surface in lens.surfaces):
+        return _single_body_outline(lens, point_count)
+
+    surfaces = lens.surfaces_in_use()
+    bodies, lines = [], []
+    for element in glass_elements(surfaces, lens.semi_aperture):
+        outer_mm = element.outer_radius_mm
+        corners = [element.front_semi_aperture_mm, element.back_semi_aperture_mm]
+        edge_y = np.union1d(
+            np.linspace(-outer_mm, outer_mm, point_count), [*corners, *np.negative(corners)]
+        )
+        front_z = (
+            lens.z
+            + element.front_z
+            + face_sag(element.front, np.abs(edge_y), element.front_semi_aperture_mm)
+        )
+        back_z = front_z + element.thickness_at_mm(np.abs(edge_y))
+        body, body_lines = _glass_body(edge_y, [front_z, back_z])
+        bodies.append(body)
+        lines += body_lines
+
+    semi_apertures_mm = lens.surface_semi_apertures_mm()
+    for number, vertex_z in surfaces_in_air(surfaces):
+        opening_mm = semi_apertures_mm[number]
+        if opening_mm < lens.semi_aperture:
+            rim_sag = float(surface_sag(surfaces[number], np.array(opening_mm)))
+            blade_z = np.full(2, lens.z + vertex_z + rim_sag)
+            for side in (1.0, -1.0):
+                lines.append((blade_z, side * np.array([opening_mm, lens.semi_aperture])))
+    return LensOutline(bodies, lines)
+
+
+def _single_body_outline(lens: PlacedLens, point_count: int) -> LensOutline:
+    """One body from the first surface to the last, all of them as wide as the lens."""
     edge_y = np.linspace(-lens.semi_aperture, lens.semi_aperture, point_count)
     surface_arcs_z = []
     vertex_z = lens.z
     for surface in lens.surfaces_in_use():
         surface_arcs_z.append(vertex_z + surface_sag(surface, edge_y))
         vertex_z += surface.thickness_after
-    return edge_y, surface_arcs_z
+    body, lines = _glass_body(edge_y, surface_arcs_z)
+    return LensOutline([body], lines)
+
+
+def _glass_body(
+    edge_y: np.ndarray, surface_arcs_z: list[np.ndarray]
+) -> tuple[tuple[np.ndarray, np.ndarray], list[tuple[np.ndarray, np.ndarray]]]:
+    """The glass from the first of these surfaces to the last, and its lines: every surface
+    (the ones between are cemented faces) and the bottom and top edges."""
+    front_z, back_z = surface_arcs_z[0], surface_arcs_z[-1]
+    body = (np.concatenate([front_z, back_z[::-1]]), np.concatenate([edge_y, edge_y[::-1]]))
+    lines = [(arc_z, edge_y) for arc_z in surface_arcs_z]
+    for rim in (0, -1):
+        lines.append((np.array([front_z[rim], back_z[rim]]), np.full(2, edge_y[rim])))
+    return body, lines
+
+
+# A medium in the gap from the source plane, or to the image plane, is drawn this far past
+# the plane (mm): the medium goes on beyond it, where nothing is traced.
+MEDIUM_BEYOND_PLANE_MM = 5.0
+MEDIUM_COLOURS = {
+    WATER: palette.MEDIUM_WATER,
+    ISO_OIL: palette.MEDIUM_OIL,
+    CARGILLE_LDF: palette.MEDIUM_OIL,
+    CARGILLE_FF: palette.MEDIUM_OIL,
+    GLYCEROL: palette.MEDIUM_GLYCEROL,
+}
+
+
+def medium_colour(medium: str) -> str:
+    """The colour a medium is drawn in (a custom one is lavender)."""
+    return MEDIUM_COLOURS.get(medium, palette.MEDIUM_CUSTOM)
+
+
+def gap_outline(
+    state: OpticalState, gap_index: int, point_count: int = 40
+) -> tuple[np.ndarray, np.ndarray]:
+    """The closed (z, y) outline of a gap, as a medium fills it: from the face of the element
+    in front to the face of the element behind, following their curves, as tall as the
+    tallest lens. A gap from the source plane, or to the image plane, reaches a little past
+    the plane (``MEDIUM_BEYOND_PLANE_MM``). There must be elements on the bench."""
+    elements = state.elements
+    half_height_mm = principal_plane_half_height_mm(state)
+    heights = np.linspace(-half_height_mm, half_height_mm, point_count)
+    if gap_index == SOURCE_GAP_INDEX:
+        start_z = min(state.source_z, elements[0].z) - MEDIUM_BEYOND_PLANE_MM
+        front = np.full_like(heights, start_z)
+    else:
+        front = _face_z(elements[gap_index], heights, at_back=True)
+    if gap_index == len(elements) - 1:
+        end_z = max(state.image_z, elements[-1].back_z) + MEDIUM_BEYOND_PLANE_MM
+        back = np.full_like(heights, end_z)
+    else:
+        back = _face_z(elements[gap_index + 1], heights, at_back=False)
+    outline_z = np.concatenate([front, back[::-1], front[:1]])
+    outline_y = np.concatenate([heights, heights[::-1], heights[:1]])
+    return outline_z, outline_y
+
+
+def _face_z(element: AnyElement, heights: np.ndarray, at_back: bool) -> np.ndarray:
+    """z (mm) of an element's back or front face at these heights; flat beyond its rim, and
+    flat for an aperture, a mirror or a paraxial lens."""
+    vertex_z = element.back_z if at_back else element.z
+    face = facing_surface(element, at_back)
+    if face is None:
+        return np.full_like(heights, vertex_z)
+    surface, clear_radius_mm, _element_radius_mm = face
+    return vertex_z + face_sag(surface, np.abs(heights), clear_radius_mm)
+
+
+@dataclass(frozen=True)
+class MediumRegion:
+    """A gap filled with a medium, as drawn: its outline (``gap_outline``) and colour."""
+
+    gap_index: int
+    medium: str
+    colour: str
+    z: np.ndarray
+    y: np.ndarray
+
+
+def medium_regions(state: OpticalState) -> list[MediumRegion]:
+    """Every gap that holds a medium other than air, front to back."""
+    if not state.elements:
+        return []
+    regions = []
+    for gap_index in range(SOURCE_GAP_INDEX, len(state.elements)):
+        medium = state.medium_behind(gap_index)
+        if medium != "air":
+            outline_z, outline_y = gap_outline(state, gap_index)
+            regions.append(
+                MediumRegion(gap_index, medium, medium_colour(medium), outline_z, outline_y)
+            )
+    return regions
 
 
 def back_aperture_tag_text(element: AnyElement) -> str:
@@ -203,6 +381,59 @@ def aperture_blade_mm(opening_radius_mm: float) -> tuple[float, float]:
     (and mirrored below it): from the edge of the opening outwards."""
     length_mm = max(APERTURE_MIN_BLADE_MM, APERTURE_BLADE_FRACTION * opening_radius_mm)
     return opening_radius_mm, opening_radius_mm + length_mm
+
+
+# Where a fold mirror turns the light, as the side view is seen: the light path's x axis runs
+# away from the viewer (the viewer looks along +x, with z to the right and y up), so 0 degrees
+# is into the screen and 180 degrees out of it. First, the four named directions.
+TURN_DIRECTIONS: tuple[tuple[float, str], ...] = (
+    (90.0, "up"),
+    (270.0, "down"),
+    (0.0, "away from the viewer"),
+    (180.0, "towards the viewer"),
+)
+
+
+def mirror_outline_mm(mirror: PlacedMirror) -> tuple[np.ndarray, np.ndarray]:
+    """The z and y (mm) of a fold mirror's face as the side view draws it, at true size and
+    angle, closed."""
+    rim = rim_points(mirror)
+    return rim[:, 2], rim[:, 1]
+
+
+def mirror_turn_text(turn_deg: float, short: bool = False) -> str:
+    """Which way a fold mirror turns the light, in words: "up", "down", "away from the
+    viewer", "towards the viewer", or for another direction its angle ("30\u00b0", counted from
+    away from the viewer towards up). ``short`` gives "away" and "towards you" for a tag."""
+    for angle_deg, name in TURN_DIRECTIONS:
+        if abs((turn_deg - angle_deg + 180.0) % 360.0 - 180.0) < 1e-9:
+            if short:
+                name = name.replace("away from the viewer", "away").replace(
+                    "towards the viewer", "towards you"
+                )
+            return name
+    return f"{turn_deg % 360.0:g}\u00b0"
+
+
+def mirror_size_text(mirror: PlacedMirror) -> str:
+    """A fold mirror's size: "\u00d825.4 mm", the minor diameter of an ellipse "\u00d825.4 mm minor",
+    or a rectangle's "25.4 x 36 mm" (across the tilt by along it)."""
+    if mirror.shape == MirrorShape.RECTANGLE:
+        return f"{mirror.width_mm:g} x {mirror.length_mm:g} mm"
+    minor = " minor" if mirror.shape == MirrorShape.ELLIPSE else ""
+    return f"\u00d8{mirror.diameter_mm:g} mm{minor}"
+
+
+def mirror_text(mirror: PlacedMirror) -> str:
+    """A fold mirror's name and what the unfolded drawing leaves out, e.g.
+    "Fold mirror: 45\u00b0, turns light up"."""
+    return f"{mirror.name}: {mirror.incidence_deg:g}\u00b0, turns light {mirror_turn_text(mirror.turn_deg)}"
+
+
+def mirror_tag_text(mirror: PlacedMirror) -> str:
+    """The short tag the side view puts by a fold mirror to say that the path is drawn
+    straight past it, e.g. "fold, turns up"."""
+    return f"fold, turns {mirror_turn_text(mirror.turn_deg, short=True)}"
 
 
 def ray_polylines(paths: RayPaths) -> list[tuple[np.ndarray, np.ndarray]]:
@@ -482,22 +713,30 @@ def scan_mirror_text(state: OpticalState) -> str:
     mirror = state.scan_mirror
     count = scan_angles_deg(state).size
     angles = (
-        "1 angle" if count == 1 else f"{count} angles to \u00b1{mirror.max_scan_angle_deg:g} deg"
+        "1 angle"
+        if count == 1
+        else f"{count} angles to \u00b1{mirror.max_scan_angle_deg:g} deg optical"
     )
     return f"{mirror.minor_diameter_mm:g} mm minor axis, {mirror.thickness_mm:g} mm thick; {angles}"
 
 
 def scan_mirror_outlines(state: OpticalState) -> list[tuple[np.ndarray, np.ndarray, bool]]:
     """What the side view draws of the scan mirror: the z and y (mm) of its cross-section at
-    rest, then turned for the two outermost beams, each with whether it is drawn faint.
-    Empty with no mirror."""
+    each of ``scan_mirror_poses``, with whether it is drawn faint."""
+    return [(*side_outline(state, angle), faint) for angle, faint in scan_mirror_poses(state)]
+
+
+def scan_mirror_poses(state: OpticalState) -> list[tuple[float, bool]]:
+    """The positions the scan mirror is drawn in, as the angle (deg) of the beam it then
+    sends out, each with whether it is drawn faint: at rest, then turned for the two outermost
+    beams, faint. Empty with no mirror."""
     if not state.scan_mirror.enabled:
         return []
-    outlines = [(*side_outline(state, 0.0), False)]
+    poses = [(0.0, False)]
     angles = scan_angles_deg(state)
     if angles.size > 1:
-        outlines += [(*side_outline(state, angle), True) for angle in (angles[0], angles[-1])]
-    return outlines
+        poses += [(float(angle), True) for angle in (angles[0], angles[-1])]
+    return poses
 
 
 def field_position_text(light: AnyField) -> str:
@@ -593,7 +832,8 @@ def distortion_title(result: DistortionResult) -> str:
     # "+ 0.0" turns a rounded -0.000 into 0.000.
     title = f"Max distortion {round(largest, 3) + 0.0:+.3f}%"
     if result.is_angle_field:
-        title += f" ({MAPPING_NAMES[result.mapping]})"
+        measured_on = ", output angles" if result.output_angles else ""
+        title += f" ({MAPPING_NAMES[result.mapping]}{measured_on})"
     if result.blocked_point_count:
         title += " (some points blocked)"
     return title
@@ -733,7 +973,8 @@ def psf_text(result: PsfResult) -> str:
         return result.unavailable_reason
     return (
         f"Strehl {strehl_text(result.strehl)}   RMS wavefront "
-        f"{result.rms_wavefront_waves:.3f} waves   Airy radius {result.airy_radius_um:.2f} um"
+        f"{result.rms_wavefront_waves:.3f} waves   "
+        f"{airy_name(result.airy_note)} {result.airy_radius_um:.2f} um"
     )
 
 

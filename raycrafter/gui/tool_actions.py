@@ -9,9 +9,13 @@ Choosing a tool shows its settings in the context bar and starts it:
   context bar follows the pointer; each click places one. Changing them changes the ghost.
   These values for the next lens are kept apart from those of a selected lens.
 - Add user part: a ghost of the part chosen in the context bar's drop-down follows the
-  pointer; a click places it.
+  pointer; a click places it. Rename and Delete beside the drop-down act on the saved part
+  it shows (``rename_chosen_user_part``, ``delete_chosen_user_part``); Delete asks first.
 - Add aperture: the same, for an open aperture. While an aperture is selected with Move, the
   context bar shows its diameter slider.
+- Add fold mirror: the same, for a fold mirror of the shape, size and angles in the context
+  bar. While a mirror is selected with Move, the bar shows its settings. The side view stays
+  straight: the mirror is drawn at its true angle and the path carries on past it.
 - Add detector: the context bar shows the shape and size of the detector to be placed, and
   its ghost follows the pointer; the click puts the image plane there with it, and goes back
   to Move with the detector selected, when the bar shows the same settings and Remove. With
@@ -19,6 +23,15 @@ Choosing a tool shows its settings in the context bar and starts it:
 - Add catalogue lens: the lens browser takes the place of the bottom-right plots and its
   filters fill the context bar (``raycrafter.gui.lens_browser``). The lens chosen in it
   follows the pointer; a click places it.
+- Add window (from the Lens button's menu): the same as a mirror, for a window of the
+  diameter, thickness, material and coating in the context bar (``window_settings``).
+- Immersion (from the Lens button's menu): the gap under the pointer is outlined in the
+  colour of the medium chosen in the context bar, and a click fills it with that medium
+  (``raycrafter.gui.medium_graphics``). The tool stays active, so several gaps can be filled
+  in a row, until Escape, V or another tool ends it. With Move, a click in a filled gap
+  selects it, and the bar shows and changes its medium; Delete empties it
+  (``remove_selected_medium``). The gap's right-click menu has the media too
+  (``add_medium_menu``). Air is offered in neither: a medium is removed as other things are.
 - Add field: the field editor takes the place of the bottom-right plots. The rays of the
   field selected in its list are drawn thick on the bench.
 
@@ -26,7 +39,7 @@ The lens menu's "Replace with same f…" and "Swap lens…" use the lens browser
 (``start_replacement``): it shows the lenses that could take the place of one on the bench,
 with Replace and Cancel buttons.
 
-After placing a catalogue lens, a user part or an aperture, the tool goes back to Move with
+After placing a catalogue lens, a user part, an aperture or a mirror, the tool goes back to Move with
 what was placed selected: a second ghost appearing beside it looked like a mistake, and two
 of the same are rarely wanted. The paraxial lens tool stays active, a new ghost following
 the pointer, so several can be placed in a row, until Escape, a right click, V or another
@@ -39,17 +52,28 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import TYPE_CHECKING
 
+from PyQt6.QtWidgets import QInputDialog, QMessageBox
+
 from raycrafter.core.apertures import DEFAULT_OPEN_DIAMETER_MM
 from raycrafter.core.back_aperture import has_no_size
 from raycrafter.core.detector import changed_detector
+from raycrafter.core.fold_mirrors import mirror_settings
+from raycrafter.core.image_surface import image_shape
+from raycrafter.core.materials import AIR, material_label
 from raycrafter.core.placement import PARAXIAL_SEMI_APERTURE_MM
-from raycrafter.core.state import AnyElement, Detector, PlacedAperture, PlacedLens
+from raycrafter.core.state import AnyElement, Detector, PlacedAperture, PlacedLens, PlacedMirror
+from raycrafter.core.windows import is_window
+from raycrafter.gui.medium_settings import FILLING_MEDIA
 from raycrafter.gui.tool_palette import Tool
+from raycrafter.gui.window_settings import window_settings_of
 from raycrafter.lenscatalog.catalog import CatalogEntry
 
 if TYPE_CHECKING:
+    from PyQt6.QtWidgets import QMenu
+
     from raycrafter.gui.main_window import MainWindow
 
+STATUS_MESSAGE_MS = 5000
 DEFAULT_PARAXIAL_FOCAL_LENGTH_MM = 100.0
 DEFAULT_PARAXIAL_DIAMETER_MM = 2.0 * PARAXIAL_SEMI_APERTURE_MM
 
@@ -79,16 +103,29 @@ class ToolActions:
 
         # The settings of the next detector, when there is none on the bench to start from.
         self.last_detector = Detector()
+        # The shape, size and angles of the next fold mirror (as ``mirror_settings`` gives them).
+        self.next_mirror_settings = mirror_settings(window.model.make_mirror(0.0))
+        # The diameter, thickness, material and coating of the next window.
+        self.next_window_settings = window_settings_of(window.model.make_window())
 
         self.bar.set_paraxial_values_mm(*self.next_paraxial_mm)
         self.palette.tool_chosen.connect(self.choose_tool)
         self.palette.autofocus_requested.connect(window.run_autofocus)
+        self.palette.focus_criterion_chosen.connect(window.choose_focus_criterion)
         self.bar.paraxial_changed.connect(self.on_paraxial_changed)
         self.bar.user_part_activated.connect(lambda _name: self.start_user_part_placement())
+        self.bar.user_part_rename_requested.connect(self.rename_chosen_user_part)
+        self.bar.user_part_delete_requested.connect(self.delete_chosen_user_part)
         self.bar.aperture_changed.connect(self.on_aperture_changed)
+        self.bar.mirror_settings.settings_changed.connect(self.on_mirror_changed)
         self.bar.detector_settings.settings_changed.connect(self.on_detector_changed)
         self.bar.detector_settings.remove_requested.connect(window.remove_detector)
+        self.bar.window_settings.settings_changed.connect(self.on_window_changed)
+        self.bar.medium_settings.medium_changed.connect(self.on_medium_changed)
+        window.side_view.media.gap_clicked.connect(self.fill_gap)
+        window.side_view.media.medium_selected.connect(self.on_medium_selected)
         window.side_view.detector_selected.connect(self.on_detector_selected)
+        window.side_view.image_selected.connect(self.on_image_selected)
         window.side_view.detector_placed.connect(self.on_detector_placed)
         window.side_view.placement_finished.connect(self.on_placement_finished)
         window.side_view.element_selected.connect(self.on_element_selected)
@@ -111,6 +148,9 @@ class ToolActions:
         self.palette.set_tool(tool)
         side_view.set_selected_element(None)  # selecting is for the Move tool
         side_view.detector.set_selected(False)
+        side_view.image_surface.set_selected(False)
+        side_view.media.set_selected_gap(None)
+        side_view.media.stop_picking()
         self.lens_to_replace = self.replace_with = None
         window.lens_browser.end_replacement()  # if one was going on, it is abandoned
         self.bar.show_page(tool)
@@ -128,6 +168,12 @@ class ToolActions:
             self.start_user_part_placement()
         elif tool == Tool.ADD_APERTURE:
             self.start_aperture_placement()
+        elif tool == Tool.ADD_MIRROR:
+            self.start_mirror_placement()
+        elif tool == Tool.ADD_WINDOW:
+            self.start_window_placement()
+        elif tool == Tool.ADD_MEDIUM:
+            self.start_medium_picking()
         elif tool == Tool.ADD_DETECTOR:
             self.start_detector_placement()
         elif tool == Tool.ADD_CATALOGUE_LENS:
@@ -187,15 +233,25 @@ class ToolActions:
         self.window.request_update(undo_merge_key=("paraxial lens", element_index))
 
     def on_element_selected(self, element_index: int | None) -> None:
-        """With Move active, a selected paraxial lens or aperture shows its settings in the
-        context bar."""
+        """With Move active, a selected paraxial lens, aperture or fold mirror shows its settings
+        in the context bar."""
         if self.tool != Tool.MOVE:
             return
         elements = self.window.model.state.elements
         element = None if element_index is None else elements[element_index]
+        if element is not None:  # one thing is selected at a time
+            self.window.side_view.media.set_selected_gap(None)
+            self.window.side_view.image_surface.set_selected(False)
         if isinstance(element, PlacedAperture):
             self.bar.show_aperture_page()
             self.show_selected_aperture(self.window.side_view.aperture_open_diameters_mm)
+        elif isinstance(element, PlacedMirror):
+            self.bar.show_page(Tool.ADD_MIRROR)  # the same controls edit the selected mirror
+            self.show_selected_mirror()
+        elif is_window(element):
+            assert isinstance(element, PlacedLens)  # as is_window found
+            self.bar.show_page(Tool.ADD_WINDOW)  # the same controls edit the selected window
+            self.bar.window_settings.show_window(element)
         elif isinstance(element, PlacedLens) and element.paraxial_focal_length_mm is not None:
             diameter_mm = 2.0 * element.semi_aperture
             self.bar.set_paraxial_values_mm(element.paraxial_focal_length_mm, diameter_mm)
@@ -248,6 +304,187 @@ class ToolActions:
         # A run of small steps (arrow presses) is one undo step.
         self.window.request_update(undo_merge_key=("aperture", index))
 
+    # ------------------------------------------------------------------ fold mirrors
+
+    def start_mirror_placement(self) -> None:
+        """A ghost of a fold mirror with the context bar's settings follows the pointer."""
+        new_mirror = self.window.model.make_mirror(0.0, **self.next_mirror_settings)
+        self.bar.mirror_settings.show_mirror(new_mirror)
+        self._replace_placement([new_mirror])
+
+    def selected_mirror_index(self) -> int | None:
+        """The index of the selected element if it is a fold mirror, else None."""
+        index = self.window.side_view.selected_index
+        elements = self.window.model.state.elements
+        if index is None or index >= len(elements):
+            return None
+        return index if isinstance(elements[index], PlacedMirror) else None
+
+    def show_selected_mirror(self) -> None:
+        """Bring the context bar up to date with the selected fold mirror, if one is."""
+        index = self.selected_mirror_index()
+        if index is not None:
+            mirror = self.window.model.state.elements[index]
+            assert isinstance(mirror, PlacedMirror)  # as selected_mirror_index found
+            self.bar.mirror_settings.show_mirror(mirror)
+
+    def on_mirror_changed(self, settings: dict) -> None:
+        """The context bar's shape, size or angle: change the mirror being placed, or the
+        selected one. A refused value is explained in the status bar and not applied."""
+        side_view = self.window.side_view
+        model = self.window.model
+        try:
+            if self.tool == Tool.ADD_MIRROR:
+                wanted = {**self.next_mirror_settings, **settings}
+                ghost = side_view.placement
+                new_mirror = model.make_mirror(ghost.elements[0].z if ghost else 0.0, **wanted)
+                self.next_mirror_settings = wanted  # only now it is known to be valid
+                if ghost is not None:
+                    side_view.update_ghost_elements([new_mirror])  # cheap: no new placement
+                return
+            index = self.selected_mirror_index()
+            if index is None:
+                return
+            model.set_mirror(index, **settings)
+        except ValueError as error:
+            self.window.statusBar().showMessage(str(error), STATUS_MESSAGE_MS)
+            self._restore_mirror_settings()
+            return
+        # A run of small steps (arrow presses) in one box is one undo step.
+        self.window.request_update(undo_merge_key=("mirror", index, *settings))
+
+    def _restore_mirror_settings(self) -> None:
+        """Show again what the mirror being placed or selected really has."""
+        if self.tool == Tool.ADD_MIRROR:
+            kept = self.window.model.make_mirror(0.0, **self.next_mirror_settings)
+            self.bar.mirror_settings.show_mirror(kept)
+        else:
+            self.show_selected_mirror()
+
+    # ------------------------------------------------------------------ windows
+
+    def start_window_placement(self) -> None:
+        """A ghost of a window with the context bar's settings follows the pointer."""
+        new_window = self.window.model.make_window(**self.next_window_settings)
+        self.bar.window_settings.show_window(new_window)
+        self._replace_placement([new_window])
+
+    def selected_window_index(self) -> int | None:
+        """The index of the selected element if it is a window, else None."""
+        index = self.window.side_view.selected_index
+        elements = self.window.model.state.elements
+        if index is None or index >= len(elements):
+            return None
+        return index if is_window(elements[index]) else None
+
+    def on_window_changed(self, settings: dict) -> None:
+        """The context bar's size, material or coating: change the window being placed, or
+        the selected one. A refused value is explained in the status bar and not applied."""
+        side_view = self.window.side_view
+        model = self.window.model
+        index = None
+        try:
+            if self.tool == Tool.ADD_WINDOW:
+                wanted = {**self.next_window_settings, **settings}
+                ghost = side_view.placement
+                new_window = model.make_window(**wanted, z=ghost.elements[0].z if ghost else 0.0)
+                self.next_window_settings = wanted  # only now it is known to be valid
+                if ghost is not None:
+                    side_view.update_ghost_elements([new_window])  # cheap: no new placement
+                return
+            index = self.selected_window_index()
+            if index is None:
+                return
+            window = model.state.elements[index]
+            assert isinstance(window, PlacedLens)  # as selected_window_index found
+            model.set_window(index, **{**window_settings_of(window), **settings})
+        except ValueError as error:
+            self.window.statusBar().showMessage(str(error), STATUS_MESSAGE_MS)
+            self._restore_window_settings(index)
+            return
+        # A run of small steps (arrow presses) in one box is one undo step.
+        self.window.request_update(undo_merge_key=("window", index, *settings))
+
+    def _restore_window_settings(self, index: int | None) -> None:
+        """Show again what the window being placed or selected really has."""
+        model = self.window.model
+        shown = None if index is None else model.state.elements[index]
+        if not isinstance(shown, PlacedLens):
+            shown = model.make_window(**self.next_window_settings)
+        self.bar.window_settings.show_window(shown)
+
+    # ------------------------------------------------------------------ immersion media
+
+    def start_medium_picking(self) -> None:
+        """The gap under the pointer shows the context bar's medium; a click fills it."""
+        medium = self.bar.medium_settings.medium()
+        self.bar.medium_settings.show_medium(medium)
+        self.window.side_view.media.start_picking(medium)
+        self.window.statusBar().showMessage(
+            f"Click a gap to fill it with {material_label(medium).lower()}. Esc ends."
+        )
+
+    def on_medium_changed(self, medium: str) -> None:
+        """The context bar's medium: the one the Immersion tool fills with, or the selected
+        gap's."""
+        if self.tool == Tool.ADD_MEDIUM:
+            self.start_medium_picking()
+            return
+        gap_index = self.window.side_view.media.selected_gap
+        if gap_index is not None:
+            self.fill_gap(gap_index, medium)
+
+    def fill_gap(self, gap_index: int, medium: str | None = None) -> None:
+        """Fill a gap with a medium (default: the context bar's), or say why not."""
+        if medium is None:
+            medium = self.bar.medium_settings.medium()
+        try:
+            self.window.model.set_gap_medium(gap_index, medium)
+        except ValueError as error:
+            self.window.statusBar().showMessage(str(error), STATUS_MESSAGE_MS)
+            self.on_medium_selected(self.window.side_view.media.selected_gap)
+            return
+        self.window.request_update()
+
+    def remove_selected_medium(self) -> None:
+        """Delete with a filled gap selected: empty it (back to air)."""
+        gap_index = self.window.side_view.media.selected_gap
+        if gap_index is not None:
+            self.fill_gap(gap_index, AIR)
+
+    def on_medium_selected(self, gap_index: int | None) -> None:
+        """With Move, a selected filled gap shows its medium in the context bar."""
+        if self.tool != Tool.MOVE:
+            return
+        side_view = self.window.side_view
+        if gap_index is not None:
+            side_view.image_surface.set_selected(False)  # one thing is selected at a time
+            medium = self.window.model.state.medium_behind(gap_index)
+            self.bar.medium_settings.show_medium(medium, for_gap=True)
+            self.bar.show_page(Tool.ADD_MEDIUM)
+        elif side_view.selected_index is None and not (
+            side_view.detector.selected or side_view.image_surface.selected
+        ):
+            self.bar.show_page(Tool.MOVE)
+
+    def add_medium_menu(self, menu: QMenu, gap_index: int) -> None:
+        """Add a gap's "Medium" submenu to its right-click menu: each medium, the gap's own
+        checked."""
+        submenu = menu.addMenu("Medium")
+        assert submenu is not None
+        current = self.window.model.state.medium_behind(gap_index)
+        offered = [medium.name for medium in FILLING_MEDIA]
+        shown = offered + ([] if current in offered or current == AIR else [current])
+        for name in shown:
+            action = submenu.addAction(material_label(name))
+            action.setCheckable(True)
+            action.setChecked(name == current)
+            action.triggered.connect(
+                lambda _checked=False, name=name: self.fill_gap(gap_index, name)
+            )
+        submenu.addSeparator()
+        submenu.addAction("Other…", lambda: self.choose_tool(Tool.ADD_MEDIUM))
+
     # ------------------------------------------------------------------ detector
 
     def start_detector_placement(self) -> None:
@@ -269,6 +506,7 @@ class ToolActions:
         if self.tool != Tool.MOVE:
             return
         if selected:
+            self.window.side_view.image_surface.set_selected(False)  # one thing at a time
             self.bar.show_detector_page()
             self.show_detector_settings()
         else:
@@ -296,6 +534,18 @@ class ToolActions:
         # A run of small steps (arrow presses) in one box is one undo step.
         self.window.request_update(undo_merge_key=("detector", *settings))
 
+    # ------------------------------------------------------------------ image surface
+
+    def on_image_selected(self, selected: bool) -> None:
+        """With Move active, a selected image plane shows its radius in the context bar."""
+        if self.tool != Tool.MOVE:
+            return
+        if selected:
+            self.bar.image_radius.select(image_shape(self.window.model.state))
+            self.bar.show_image_page()
+        elif self.bar.is_showing_image_page():  # else another selection has its page up
+            self.bar.show_page(Tool.MOVE)
+
     def user_part_labels(self) -> list[tuple[str, str]]:
         """(label, name) of each saved user part, read afresh from disk for the drop-down."""
         return [
@@ -311,6 +561,52 @@ class ToolActions:
             self._replace_placement(None)
             return
         self._replace_placement(parts[name].elements_at(0.0), name)
+
+    def rename_chosen_user_part(self) -> None:
+        """Ask for a new name for the part shown in the context bar, and rename it."""
+        name = self.bar.chosen_user_part()
+        if name is None:
+            return
+        new_name, accepted = QInputDialog.getText(
+            self.window, "Rename user part", f"New name for {name!r}:", text=name
+        )
+        new_name = new_name.strip()
+        if not accepted or not new_name or new_name == name:
+            return
+        try:
+            self.window.model.rename_user_part(name, new_name)
+        except (OSError, ValueError) as error:
+            self._refresh_user_parts(f"Could not rename the part: {error}")
+            return
+        self._refresh_user_parts(f"Renamed user part {name!r} to {new_name!r}", new_name)
+
+    def delete_chosen_user_part(self) -> None:
+        """Delete the part shown in the context bar, after asking: it cannot be undone."""
+        name = self.bar.chosen_user_part()
+        if name is None:
+            return
+        answer = QMessageBox.question(
+            self.window,
+            "Delete user part?",
+            f"Delete the user part {name!r}? This cannot be undone. Lenses already on the "
+            "bench stay.",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+        try:
+            self.window.model.delete_user_part(name)
+        except (OSError, ValueError) as error:
+            self._refresh_user_parts(f"Could not delete the part: {error}")
+            return
+        self._refresh_user_parts(f"Deleted user part {name!r}")
+
+    def _refresh_user_parts(self, message: str, chosen_name: str | None = None) -> None:
+        """Read the saved parts again, restart the ghost, then show ``message``."""
+        self.bar.set_user_parts(self.user_part_labels(), chosen_name)
+        self.start_user_part_placement()
+        self.window.statusBar().showMessage(message, STATUS_MESSAGE_MS)
 
     def on_catalogue_lens_chosen(self, entry: CatalogEntry | None) -> None:
         """A lens was chosen in the browser: its ghost follows the pointer (None: no ghost)."""

@@ -1,0 +1,193 @@
+"""A ray pattern fitted to the part of the pupil whose light gets through (#129).
+
+A spot's pattern of rays is spread over the whole beam. Where something cuts the beam down to
+a small part of it, only a few of the rays get through, or one: too few to say how wide the
+spot is, and a single ray looks like a collimated beam. The pattern is then traced again,
+squeezed into that part of the pupil, which is found by probing:
+
+1. a square grid over the whole pupil is traced, and the box about the rays that get through
+   is taken, a grid step wider on every side;
+2. a grid over that box is traced, and the box about its rays that get through is taken;
+3. beyond each side of that box, where its outermost rays are, a finer patch is traced, which
+   places the side to a few thousandths of the opening's radius (#194).
+
+The pattern is stretched to the ellipse inside that box: exact for a round opening, and close
+for the lens-shaped part that two rims leave of an off-axis beam. An opening too small for the
+first grid to hit (narrower than 1/20 of the beam) may be missed.
+
+It has no Qt code.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+import numpy as np
+from optiland.optic import Optic
+from optiland.rays import RealRays
+
+from raycrafter.core.beam_profile import ray_weights
+from raycrafter.core.ray_launch import launch_rays, trace_rays, transmitted
+from raycrafter.core.state import AnyField, OpticalState
+
+PROBE_RAYS_ACROSS = 41  # each probe grid, along x and along y (odd: one is in the middle)
+# The patch that places one side of the box: rays out from the side (over one grid step), in
+# each of so many rows along it.
+EDGE_STEPS = 20
+EDGE_ROWS = 9
+# The pattern is drawn in by this share of its size, so that the rounding left in the sides does
+# not put rays of its outer ring just outside the opening.
+FIT_MARGIN = 0.002
+
+
+@dataclass
+class FittedTrace:
+    """A pattern of rays fitted to the light that gets through, and traced."""
+
+    rays: RealRays  # traced to the image plane
+    pupil_x: np.ndarray  # where in the pupil each ray was launched
+    pupil_y: np.ndarray
+    light_share: float  # of the light launched, that which gets through (about)
+
+
+@dataclass
+class _Probe:
+    """The box (in pupil coordinates) about the rays of a grid that get through."""
+
+    low: np.ndarray  # (x, y)
+    high: np.ndarray
+    step: np.ndarray  # between the grid's rays, along x and y
+    through: np.ndarray  # (2, n): where in the pupil the rays that got through were
+    light: float  # that got through: the rays' weights times the area of pupil each stands for
+    launched: float  # the same for every ray of the grid
+
+
+@dataclass
+class LightBox:
+    """The box of the pupil that the light gets through, placed to about 0.5% of its radius."""
+
+    low: np.ndarray  # (x, y) corner, pupil coordinates
+    high: np.ndarray
+    step: np.ndarray  # of the probe grid that found it, along x and y
+    light_share: float  # of the light launched, that which gets through (about)
+
+    @property
+    def centre(self) -> np.ndarray:
+        """The middle of the box (x, y)."""
+        return (self.low + self.high) / 2.0
+
+    @property
+    def half_width(self) -> np.ndarray:
+        """Half the box's size (x, y), drawn in by ``FIT_MARGIN``, so that rays set out to its
+        sides stay inside the opening. An opening hit at one place only along x or y is
+        narrower than the patches' step there: it is given that step."""
+        half = np.maximum((self.high - self.low) / 2.0, self.step / EDGE_STEPS)
+        return half * (1.0 - FIT_MARGIN)
+
+
+def find_light_box(state: OpticalState, optic: Optic, light: AnyField) -> LightBox | None:
+    """Probe the pupil for the box that holds the light that gets through (see the module
+    docstring); None if the probe finds no light."""
+    whole = _probe(state, optic, light, np.array([-1.0, -1.0]), np.array([1.0, 1.0]))
+    if whole is None:
+        return None
+    close = _probe(
+        state,
+        optic,
+        light,
+        np.maximum(whole.low - whole.step, -1.0),
+        np.minimum(whole.high + whole.step, 1.0),
+    )
+    if close is None:
+        return None
+    low, high = _placed_sides(state, optic, light, close)
+    return LightBox(low, high, close.step, close.light / whole.launched)
+
+
+def trace_fitted(
+    state: OpticalState,
+    optic: Optic,
+    light: AnyField,
+    pattern_x: np.ndarray,
+    pattern_y: np.ndarray,
+) -> FittedTrace | None:
+    """Trace a pattern of pupil points (within the unit disc), squeezed into the part of the
+    pupil whose light gets through; None if the probe finds no light.
+
+    A point of the squeezed pattern that falls outside the pupil is not part of the beam, and
+    its ray is given no light.
+    """
+    box = find_light_box(state, optic, light)
+    if box is None:
+        return None
+    pupil_x = box.centre[0] + box.half_width[0] * pattern_x
+    pupil_y = box.centre[1] + box.half_width[1] * pattern_y
+    rays = _trace_within_pupil(state, optic, light, pupil_x, pupil_y)
+    return FittedTrace(rays, pupil_x, pupil_y, box.light_share)
+
+
+def _probe(
+    state: OpticalState, optic: Optic, light: AnyField, low: np.ndarray, high: np.ndarray
+) -> _Probe | None:
+    """Trace a square grid over a box of the pupil; None if no light gets through."""
+    along_x, along_y = (np.linspace(low[axis], high[axis], PROBE_RAYS_ACROSS) for axis in (0, 1))
+    grid_x, grid_y = (each.ravel() for each in np.meshgrid(along_x, along_y))
+    inside = np.hypot(grid_x, grid_y) <= 1.0 + 1e-9
+    grid_x, grid_y = grid_x[inside], grid_y[inside]
+    through = transmitted(_trace_within_pupil(state, optic, light, grid_x, grid_y))
+    if not through.any():
+        return None
+    step = (high - low) / (PROBE_RAYS_ACROSS - 1)
+    cell_area = float(step[0] * step[1])
+    weights = ray_weights(state, light, grid_x, grid_y) * cell_area
+    return _Probe(
+        low=np.array([grid_x[through].min(), grid_y[through].min()]),
+        high=np.array([grid_x[through].max(), grid_y[through].max()]),
+        step=step,
+        through=np.array([grid_x[through], grid_y[through]]),
+        light=float(weights[through].sum()),
+        launched=float(weights.sum()),
+    )
+
+
+def _placed_sides(
+    state: OpticalState, optic: Optic, light: AnyField, probe: _Probe
+) -> tuple[np.ndarray, np.ndarray]:
+    """The box about the light through (its low and high corners), each side moved out as far
+    as a patch of finer rays beyond it finds light. The four patches are traced together."""
+    patches = []
+    for axis, sign in ((0, -1.0), (0, 1.0), (1, -1.0), (1, 1.0)):
+        other = 1 - axis
+        side = probe.low[axis] if sign < 0 else probe.high[axis]
+        outermost = probe.through[other][np.abs(probe.through[axis] - side) < probe.step[axis] / 2]
+        rows = np.linspace(
+            outermost.min() - probe.step[other], outermost.max() + probe.step[other], EDGE_ROWS
+        )
+        out = side + sign * probe.step[axis] * np.arange(1, EDGE_STEPS + 1) / EDGE_STEPS
+        patch = np.empty((2, out.size * rows.size))
+        patch[axis], patch[other] = (each.ravel() for each in np.meshgrid(out, rows))
+        patches.append((axis, sign, patch))
+    grid_x, grid_y = np.concatenate([patch for _, _, patch in patches], axis=1)
+    through = transmitted(_trace_within_pupil(state, optic, light, grid_x, grid_y))
+
+    low, high = probe.low.copy(), probe.high.copy()
+    through_by_patch = np.split(through, len(patches))
+    for (axis, sign, patch), found in zip(patches, through_by_patch):
+        if found.any():
+            if sign < 0:
+                low[axis] = patch[axis][found].min()
+            else:
+                high[axis] = patch[axis][found].max()
+    return low, high
+
+
+def _trace_within_pupil(
+    state: OpticalState, optic: Optic, light: AnyField, pupil_x: np.ndarray, pupil_y: np.ndarray
+) -> RealRays:
+    """Launch and trace one field's rays at the pupil points; those outside the unit disc are
+    launched from its rim and given no light."""
+    radius = np.hypot(pupil_x, pupil_y)
+    inward = 1.0 / np.maximum(radius, 1.0)
+    rays = launch_rays(state, light, optic, pupil_x * inward, pupil_y * inward)
+    rays.i = np.where(radius <= 1.0 + 1e-9, rays.i, 0.0)
+    return trace_rays(optic, rays)

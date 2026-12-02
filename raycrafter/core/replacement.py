@@ -30,22 +30,32 @@ import copy
 import functools
 from dataclasses import astuple, fields, replace
 
+import numpy as np
+
 from raycrafter.core import assemblies, gaps, optic_builder, placement
 from raycrafter.core.prescription import LensSurface
 from raycrafter.core.state import BeamField, OpticalState, PlacedLens, new_element_id
+from raycrafter.core.stop import take_up_own_stop
 
 SAME_FOCAL_LENGTH_TOLERANCE = 0.10  # "same f" lists lenses within ±10% of the focal length
 OVERLAP_TOLERANCE_MM = 1e-9  # lenses may touch, allowing for rounding
 REMEMBERED_FOCAL_LENGTHS = 1000  # of different lenses and wavelengths (``focal_length_mm``)
 
 
-def lenses_alone(lenses: list[PlacedLens], wavelength_nm: float) -> OpticalState:
-    """A bench holding only copies of these lenses, traced at one wavelength."""
+def lenses_alone(
+    lenses: list[PlacedLens], wavelength_nm: float, medium_in_front: str = "air"
+) -> OpticalState:
+    """A bench holding only copies of these lenses, traced at one wavelength.
+
+    Each copy keeps the medium behind it (``medium_after``); ``medium_in_front`` fills the
+    space in front of the first (#188).
+    """
     copies = copy.deepcopy(lenses)
     return OpticalState(
         elements=[*copies],
         fields=[BeamField(wavelength_nm=wavelength_nm)],
         image_z=copies[-1].back_z + 10.0,
+        source_medium=medium_in_front,
     )
 
 
@@ -83,7 +93,9 @@ def principal_planes_z(
         return lenses[0].z, lenses[0].z  # a thin lens is its own principal plane
     state = lenses_alone(lenses, wavelength_nm)
     paraxial = optic_builder.build_optic(state).paraxial
-    if optic_builder.is_afocal(float(paraxial.f2())):
+    with np.errstate(divide="ignore"):  # a run with no power (a window) has f = infinity
+        focal_length_mm = float(paraxial.f2())
+    if optic_builder.is_afocal(focal_length_mm):
         return None
     # Optiland gives the front principal plane relative to the first surface, and the rear
     # one relative to the image surface.
@@ -245,11 +257,15 @@ def replace_lenses(
         raise ValueError(f"{name} does not fit here. {problem}")
 
     following = [elements[index] for index in followers]
-    for lens in new_run:
+    for position, lens in enumerate(new_run):
         lens.assembly_id = old_run[0].assembly_id
         lens.locked_to_next = True
+        # Each gap keeps its medium (``media``); a longer run's extra gaps take the last one's.
+        lens.medium_after = old_run[min(position, len(old_run) - 1)].medium_after
     new_run[-1].locked_to_next = old_run[-1].locked_to_next
+    new_run[-1].medium_after = old_run[-1].medium_after
     elements[first_index : last_index + 1] = new_run
+    take_up_own_stop(state, new_run)
 
     for element in following:
         element.z += growth_mm

@@ -1,36 +1,103 @@
-"""Tests of ``compute_mtf``'s workarounds for Optiland's FFT MTF."""
+"""Tests of the MTF tab, ``compute_mtf``: RayCrafter's own rays (#174), and where there is no MTF."""
+
+import math
 
 import numpy as np
 import pytest
 from optiland.mtf import FFTMTF
-from optiland.optic import Optic
-from optiland.physical_apertures import RadialAperture
 
 from raycrafter import Bench
-from raycrafter.core import analysis
+from raycrafter.control.tools import DesignTools
+from raycrafter.core import mtf as mtf_module
+from raycrafter.core.beam_profile import gaussian_diffraction_limit
+from raycrafter.core.model import OpticalModel
+from raycrafter.core.optic_builder import build_optic_for_beam
+from raycrafter.core.polychromatic import compute_polychromatic_mtf
+from raycrafter.report import build_report_html, figures
 
 WAVELENGTH_NM = 587.6
 
 
-def stopped_down_lens(aperture_radius_mm: float) -> Optic:
-    """A 100 mm singlet with a 10 mm pupil, of which only a central disc gets through."""
-    optic = Optic()
-    optic.surfaces.add(index=0, radius=np.inf, thickness=np.inf)
-    optic.surfaces.add(
-        index=1,
-        radius=102.4,
-        thickness=3.58,
-        material="N-BK7",
-        is_stop=True,
-        aperture=RadialAperture(r_max=aperture_radius_mm),
-    )
-    optic.surfaces.add(index=2, radius=-102.4, thickness=98.806)
-    optic.surfaces.add(index=3)
-    optic.set_aperture("EPD", 10.0)
-    optic.fields.set_type("angle")
-    optic.fields.add(y=0.0)
-    optic.wavelengths.add(WAVELENGTH_NM / 1000.0, is_primary=True)
-    return optic
+def ideal_curve(frequency: np.ndarray, cutoff: float) -> np.ndarray:
+    """The MTF of an aberration-free circular pupil."""
+    ratio = np.clip(frequency / cutoff, 0.0, 1.0)
+    return (2 / np.pi) * (np.arccos(ratio) - ratio * np.sqrt(1 - ratio**2))
+
+
+def at_quarter_cutoff(result: mtf_module.MtfResult, name: str) -> float:
+    """One of the result's curves a quarter of the way to its cutoff."""
+    return float(np.interp(0.25 * result.frequency[-1], result.frequency, getattr(result, name)))
+
+
+def assert_is_the_colour_mtf_of_one_wavelength(bench: Bench) -> mtf_module.MtfResult:
+    """The MTF is non-empty and is that of ``compute_polychromatic_mtf`` (one wavelength)."""
+    state = bench.state()
+    result, colour = mtf_module.compute_mtf(state), compute_polychromatic_mtf(state)
+    assert result.frequency.size and not result.unavailable_reason
+    assert result.frequency == pytest.approx(colour.frequency)
+    for name in ("tangential", "sagittal", "limit_tangential", "limit_sagittal"):
+        assert getattr(result, name) == pytest.approx(getattr(colour, name), abs=1e-9)
+    return result
+
+
+# ------------------------------------------------------------------ against theory
+
+
+@pytest.mark.parametrize("angle_deg", [0.0, 2.0])
+def test_on_axis_it_agrees_with_optilands_fft_mtf(angle_deg):
+    """An independent check: Optiland's own method, called here, where its pupil model is
+    right (a beam centred on the first lens)."""
+    bench = Bench(empty=True)
+    bench.add_lens("AC254-100-A", front_z_mm=100.0)
+    bench.set_field(0, diameter_mm=10.0, angle_deg=angle_deg, wavelength_nm=WAVELENGTH_NM)
+    bench.autofocus()
+    state = bench.state()
+
+    ours = mtf_module.compute_mtf(state)
+    theirs = FFTMTF(build_optic_for_beam(state, state.selected_field), num_rays=128)
+
+    frequency = np.linspace(0.0, 0.8 * ours.frequency[-1], 20)
+    for index, name in enumerate(("tangential", "sagittal")):
+        assert np.interp(frequency, ours.frequency, getattr(ours, name)) == pytest.approx(
+            np.interp(frequency, theirs.freq_tang[0], theirs.mtf[0][index]), abs=0.01
+        )
+
+
+def test_an_aberration_free_lens_has_the_mtf_of_a_circular_pupil():
+    bench = Bench(empty=True)
+    bench.add_paraxial_lens(100.0, front_z_mm=100.0)
+    bench.set_field(0, diameter_mm=10.0, wavelength_nm=WAVELENGTH_NM)
+    bench.set_image_z(200.0)
+
+    result = bench.mtf()
+
+    # The cutoff is 2 NA / wavelength, with NA = half the beam over the focal length.
+    cutoff = 2.0 * math.sin(math.atan(5.0 / 100.0)) / (WAVELENGTH_NM * 1e-6)
+    assert result.frequency[-1] == pytest.approx(cutoff, rel=0.005)
+    expected = ideal_curve(result.frequency, result.frequency[-1])
+    for name in ("tangential", "sagittal", "limit_tangential", "limit_sagittal"):
+        assert getattr(result, name) == pytest.approx(expected, abs=0.005)
+
+
+def test_a_gaussian_beam_has_the_limit_of_a_gaussian_pupil_and_the_wider_beam_is_not_cut():
+    bench = Bench(empty=True)
+    bench.add_paraxial_lens(100.0, front_z_mm=100.0)
+    bench.set_field(0, diameter_mm=10.0, wavelength_nm=WAVELENGTH_NM)
+    bench.set_image_z(200.0)
+    uniform = bench.mtf()
+    model = OpticalModel()
+    model.state = bench.state()
+    model.set_beam_profile("gaussian")
+
+    result = mtf_module.compute_mtf(model.state)
+
+    # The beam's edge is the rim of the pupil, so the pupil is the unit one (see
+    # ``gaussian_diffraction_limit``).
+    expected = gaussian_diffraction_limit(result.frequency / result.frequency[-1], 1.0)
+    assert result.limit_tangential == pytest.approx(expected, abs=0.01)
+    assert result.tangential == pytest.approx(expected, abs=0.01)
+    assert result.frequency[-1] == pytest.approx(uniform.frequency[-1], rel=1e-6)
+    assert not np.allclose(result.limit_tangential, uniform.limit_tangential, atol=0.02)
 
 
 def test_a_clipped_beam_has_the_cutoff_of_the_light_that_gets_through():
@@ -40,41 +107,271 @@ def test_a_clipped_beam_has_the_cutoff_of_the_light_that_gets_through():
     bench.set_field(0, diameter_mm=20.0, wavelength_nm=WAVELENGTH_NM)
     bench.autofocus()
 
-    mtf = analysis.compute_mtf(bench.state())
+    result = mtf_module.compute_mtf(bench.state())
 
-    # 2 NA / wavelength, with NA = half the 8 mm that gets through over the focal length.
-    assert mtf.frequency[-1] == pytest.approx(8.0 / 200.0 / (WAVELENGTH_NM * 1e-6), rel=0.02)
+    # 2 NA / wavelength, with NA the sine of the marginal ray's angle (the 8 mm aperture's edge
+    # is 4 mm from the axis, and the lens's spherical aberration shortens its focus a little):
+    # 68.07 cycles/mm. The wavefront's rays are laid over the light that gets through, so its
+    # edge is found to within about 0.5%, not to a step of the grid over the whole beam (#174;
+    # it was 66.4).
+    assert result.frequency[-1] == pytest.approx(68.07, rel=0.006)
 
 
-def test_optiland_still_needs_the_pupil_shrunk():
-    # Fails once Optiland's cutoff follows the aperture: then review the workaround.
-    open_cutoff = FFTMTF(stopped_down_lens(5.0)).max_freq
-    clipped_cutoff = FFTMTF(stopped_down_lens(2.5)).max_freq
+CUT_CONE_IMAGE_Z_MM = 536.2874251401599
 
-    assert clipped_cutoff == pytest.approx(open_cutoff, rel=1e-6)
+
+def cut_cone(numerical_aperture: float, height_y_mm: float) -> Bench:
+    """The evaluation design ``cut_cone_object_point``: an AC254-100-A doublet 400 mm from the
+    object point, whose rim passes only NA 0.0317 of any cone."""
+    bench = Bench(empty=True)
+    bench.add_lens("AC254-100-A", front_z_mm=400.0)
+    bench.set_finite_object()
+    bench.set_source_z(0.0)
+    bench.set_field(0, height_y_mm=height_y_mm, numerical_aperture=numerical_aperture)
+    bench.set_image_z(CUT_CONE_IMAGE_Z_MM)
+    return bench
+
+
+@pytest.mark.parametrize("height_y_mm", [0.0, 1.0])
+def test_the_cutoff_does_not_depend_on_how_much_of_the_cone_the_rim_discards(height_y_mm):
+    """#174: with the cone at NA 0.3, 145 of 12853 rays got through and the cutoff fell from
+    343 to 309 cycles/mm, because the edge of the light was found only to a step of the grid
+    over the whole cone."""
+    cutoffs = [
+        mtf_module.compute_mtf(cut_cone(numerical_aperture, height_y_mm).state()).frequency[-1]
+        for numerical_aperture in (0.04, 0.3)
+    ]
+
+    assert cutoffs[1] == pytest.approx(cutoffs[0], rel=0.005)
+    # Zemax's FFT MTF of this design (evaluation PR #56): 347.8 on axis, 346.2 at 1 mm.
+    assert cutoffs[0] == pytest.approx(347.0, rel=0.01)
+
+
+def test_a_mirror_that_clips_one_way_swaps_tangential_and_sagittal_with_its_turn():
+    curves = {}
+    for turn_deg in (0.0, 90.0):
+        bench = Bench(empty=True)
+        bench.add_lens("ACT508-200-A", front_z_mm=100.0)
+        bench.add_mirror(z_mm=50.0, shape="round", diameter_mm=14.0, turn_deg=turn_deg)
+        bench.set_field(0, diameter_mm=24.0)
+        bench.set_image_z(307.2)
+        curves[turn_deg] = bench.mtf()
+    first, second = curves[0.0], curves[90.0]
+    np.testing.assert_allclose(first.tangential, second.sagittal, atol=0.01)
+    np.testing.assert_allclose(first.sagittal, second.tangential, atol=0.01)
+    np.testing.assert_allclose(first.limit_tangential, second.limit_sagittal, atol=0.01)
+    assert not np.allclose(first.tangential, first.sagittal, atol=0.05)  # the pupil is uneven
+    # The limits are of the pupil that gets through, so a narrower axis lies below the other.
+    assert not np.allclose(first.limit_tangential, first.limit_sagittal, atol=0.05)
+    assert not first.limits_agree
+
+
+# ------------------------------------------------------------- what the old pupil got wrong
+
+
+def test_a_beams_offset_changes_the_mtf_of_a_lens_with_aberration_but_not_an_ideal_one():
+    """#10: Optiland's pupil was centred on the first lens whatever the offset."""
+    real = Bench(empty=True)
+    real.add_lens("AC254-100-A", front_z_mm=150.0)
+    real.set_field(0, diameter_mm=10.0, wavelength_nm=WAVELENGTH_NM)
+    real.autofocus()
+    centred = real.mtf()
+    real.set_field(0, offset_mm=8.0)
+    offset = real.mtf()
+    assert at_quarter_cutoff(offset, "tangential") < at_quarter_cutoff(centred, "tangential") - 0.1
+
+    ideal = Bench(empty=True)
+    ideal.add_paraxial_lens(100.0, front_z_mm=100.0)
+    ideal.set_field(0, diameter_mm=10.0, wavelength_nm=WAVELENGTH_NM)
+    ideal.set_image_z(200.0)
+    centred = ideal.mtf()
+    ideal.set_field(0, offset_mm=8.0)
+    offset = ideal.mtf()
+    np.testing.assert_allclose(offset.tangential, centred.tangential, atol=0.01)
+    np.testing.assert_allclose(offset.sagittal, centred.sagittal, atol=0.01)
+
+
+@pytest.mark.parametrize(
+    ("numerical_aperture", "cut_by_the_rim"), [(0.1, False), (0.2, True), (0.4, True)]
+)
+def test_the_cutoff_of_an_object_points_cone_is_that_of_the_light_that_gets_through(
+    numerical_aperture, cut_by_the_rim
+):
+    """#142: the script of the issue. The lens is 50.8 mm across, 200 mm from the object, so
+    its rim cuts any cone of more than NA 0.126: Optiland gave 709 and 1419 cycles/mm."""
+    bench = Bench(empty=True)
+    bench.add_paraxial_lens(100.0, front_z_mm=200.0)
+    bench.set_finite_object()
+    bench.set_source_z(0.0)
+    bench.set_field(0, height_y_mm=0.0, numerical_aperture=numerical_aperture)
+    bench.set_image_z(400.0)
+
+    result = bench.mtf()
+
+    wavelength_mm = bench.state().selected_field.wavelength_nm * 1e-6
+    rim_sine = math.sin(math.atan(25.4 / 200.0))
+    sine = rim_sine if cut_by_the_rim else numerical_aperture
+    assert result.frequency[-1] == pytest.approx(2.0 * sine / wavelength_mm, rel=0.02)
+    assert result.frequency[-1] < 460.0
+    assert result.tangential == pytest.approx(result.limit_tangential, abs=0.02)
+
+
+def test_a_beam_pivoting_in_front_of_the_first_lens_has_the_mtf_of_its_own_rays():
+    """#169: the beam pivots 150 mm before the lens, so it crosses the lens off its centre and
+    the rim cuts some of it. The result is the colour MTF's at that one wavelength."""
+    bench = Bench(empty=True)
+    bench.add_lens("AC254-100-A", front_z_mm=150.0)
+    bench.set_field(0, diameter_mm=10.0, angle_deg=6.0)
+    bench.autofocus()
+
+    result = assert_is_the_colour_mtf_of_one_wavelength(bench)
+
+    assert result.tangential[0] == pytest.approx(1.0)
+    assert np.all(result.tangential <= result.limit_tangential + 0.01)
+    assert np.all(result.sagittal <= result.limit_sagittal + 0.01)
+
+
+def test_a_beam_pivoting_at_a_fold_mirror_has_an_mtf():
+    """#169: the moved beam used to miss the mirror, and the result was clipped or empty."""
+    bench = Bench(empty=True)
+    bench.add_lens("AC254-200-A", front_z_mm=150.0)
+    bench.add_mirror(z_mm=60.0, diameter_mm=14.0)
+    bench.set_field(0, diameter_mm=8.0, angle_deg=5.0)
+    bench.autofocus()
+
+    result = assert_is_the_colour_mtf_of_one_wavelength(bench)
+
+    assert np.all(result.tangential <= result.limit_tangential + 0.01)
+
+
+def test_the_scan_mirror_changes_the_mtf_at_each_scan_angle():
+    """#134: with the mirror on, the beam is the laser the mirror sends, not a round beam."""
+
+    def scan_bench(mirror: bool) -> Bench:
+        bench = Bench(empty=True)
+        bench.add_paraxial_lens(100.0, front_z_mm=150.0)
+        bench.lock_source_gap(False)
+        bench.set_source_z(50.0)
+        bench.set_image_z(250.0)
+        bench.set_field(0, diameter_mm=8.0, wavelength_nm=WAVELENGTH_NM)
+        if mirror:
+            bench.set_scan_mirror(
+                True, minor_diameter_mm=8.0, max_scan_angle_deg=10.0, angle_count=3
+            )
+        return bench
+
+    without, scanned = scan_bench(False), scan_bench(True)
+    assert len(scanned.state().fields) == 3
+    scanned.select_field(2)  # the largest angle
+    without.set_field(0, angle_deg=scanned.state().selected_field.angle_deg)
+
+    on = assert_is_the_colour_mtf_of_one_wavelength(scanned)
+    off = without.mtf()
+
+    assert at_quarter_cutoff(on, "tangential") != pytest.approx(
+        at_quarter_cutoff(off, "tangential"), abs=0.02
+    )
+
+
+def test_a_field_can_be_asked_for_by_number():
+    bench = Bench(empty=True)
+    bench.add_lens("AC254-100-A", front_z_mm=100.0)
+    bench.set_field(0, diameter_mm=10.0)
+    bench.add_field(diameter_mm=10.0, angle_deg=3.0)
+    bench.select_field(0)
+    bench.autofocus()
+
+    other = bench.mtf(1)
+
+    assert other.tangential == pytest.approx(compute_polychromatic_mtf(bench.state(), 1).tangential)
+    assert not np.allclose(other.tangential, bench.mtf(0).tangential, atol=0.01)
+    with pytest.raises(ValueError, match="no field 5"):
+        bench.mtf(5)
+    with pytest.raises(IndexError):
+        mtf_module.compute_mtf(bench.state(), 5)
+
+
+# ------------------------------------------------------------------ where there is no MTF
 
 
 @pytest.mark.parametrize(
     ("part_number", "diameter_mm"),
     [
-        ("AC254-100-A", 20.0),  # Optiland cannot get a working f-number
-        ("LC1715", 5.0),  # Optiland gets no rays for the wavefront
+        ("AC254-100-A", 20.0),
+        ("LC1715", 5.0),
     ],
 )
-def test_rays_that_cannot_be_traced_give_an_empty_result(part_number, diameter_mm):
+def test_rays_that_cannot_be_traced_give_an_empty_result_with_a_reason(part_number, diameter_mm):
     bench = Bench(empty=True)
     bench.add_lens(part_number)
     bench.set_field(0, diameter_mm=diameter_mm, angle_deg=80.0)
 
-    assert not analysis.compute_mtf(bench.state()).frequency.size
+    result = mtf_module.compute_mtf(bench.state())
+
+    assert not result.frequency.size and result.unavailable_reason
 
 
-@pytest.mark.parametrize("function_name", ["FFTMTF", "_optic_for_mtf"])
-def test_other_errors_are_not_hidden(monkeypatch, function_name):
-    def fail(*args, **kwargs):
-        raise ValueError("something else went wrong")
+def test_with_no_light_through_it_says_so():
+    bench = Bench(empty=True)
+    bench.add_lens("AC254-100-A", front_z_mm=100.0)
+    bench.add_aperture(60.0, 0.0)
 
-    monkeypatch.setattr(analysis, function_name, fail)
+    result = bench.mtf()
 
-    with pytest.raises(ValueError, match="something else went wrong"):
-        analysis.compute_mtf(Bench().state())
+    assert result.unavailable_reason == "No light gets through"
+    assert not result.frequency.size and not result.limit_tangential.size
+
+
+def ideal_lens(focal_length_mm: float, diameter_mm: float, image_distance_mm: float) -> Bench:
+    bench = Bench(empty=True)
+    bench.add_paraxial_lens(focal_length_mm, 100.0)
+    bench.set_field(0, diameter_mm=diameter_mm)
+    bench.set_image_z(100.0 + image_distance_mm)
+    return bench
+
+
+@pytest.mark.parametrize("name", ["4f scan system", "Galilean beam expander"])
+def test_a_collimated_output_has_no_mtf_and_every_front_end_says_why(name):
+    """It was drawn as spikes under a diffraction limit that did not apply (#126)."""
+    model = OpticalModel()
+    model.new_design_from_example(name)
+    reason = "No MTF: the output is collimated"
+
+    result = model.compute_mtf()
+    assert result.unavailable_reason == reason and not result.frequency.size
+    assert model.unavailable_analyses()["mtf"] == reason
+    assert DesignTools(model).get_mtf()["note"] == reason
+    (axes,) = figures.draw_named_plot(model.state, "mtf").axes
+    assert reason in axes.get_title() and not axes.lines
+    assert f'<p class="unavailable">{reason}</p>' in build_report_html(model)
+
+
+def test_a_defocused_image_plane_keeps_its_mtf_until_it_is_far_from_any_focus():
+    result = ideal_lens(200.0, 10.0, 220.0).mtf()  # the focus is 20 mm in front
+
+    assert not result.unavailable_reason
+    # 2 NA / wavelength, as for the image in focus.
+    wavelength_mm = Bench().state().selected_field.wavelength_nm * 1e-6
+    assert result.frequency[-1] == pytest.approx(10.0 / 200.0 / wavelength_mm, rel=0.02)
+    assert result.tangential[len(result.tangential) // 4] < 0.2
+
+    # With the rays spread over half what they were leaving the lens there is no image: the
+    # MTF used to be given here (Optiland's); like the PSF's, it now says why not.
+    far = ideal_lens(200.0, 10.0, 300.0).mtf()
+    assert far.unavailable_reason.startswith("No diffraction image: the image plane is far")
+    assert not far.frequency.size
+
+
+def test_a_weak_lens_has_an_mtf_at_its_focus_though_it_diverges_little():
+    bench = ideal_lens(1000.0, 1.0, 1000.0)
+    assert bench.collimation().is_collimated
+
+    result = bench.mtf()
+    assert not result.unavailable_reason
+    np.testing.assert_allclose(result.tangential, result.limit_tangential, atol=0.03)
+
+
+def test_the_two_limits_are_drawn_as_one_where_they_agree():
+    round_pupil = ideal_lens(100.0, 10.0, 100.0).mtf()
+    assert round_pupil.limits_agree
+    assert mtf_module.MtfResult().limits_agree  # nothing to draw

@@ -1,4 +1,5 @@
-"""The agent tools for key planes (focal points and foci) and putting elements on them.
+"""The agent tools for planes: key planes (focal points and foci), putting elements on them,
+and the shape of the image surface.
 
 ``DesignTools`` (``raycrafter.control.tools``) inherits these. They are kept apart from
 that module to keep it a manageable size.
@@ -13,7 +14,7 @@ from raycrafter.core.model import OpticalModel
 
 
 class PlaneTools:
-    """Finding key planes and moving elements onto them, for ``DesignTools`` to inherit."""
+    """Key planes, moving elements onto them and the image's shape, for ``DesignTools``."""
 
     model: OpticalModel
 
@@ -61,6 +62,20 @@ class PlaneTools:
                 for index in range(len(state.elements))
             ],
         }
+
+    def set_image_radius(self, radius_mm: float, sagittal_radius_mm: float | None = None) -> dict:
+        """Curve the image surface at the image plane (radii in mm), or make it flat with 0.
+
+        With ``radius_mm`` alone the surface is a bowl (a sphere). ``sagittal_radius_mm``
+        gives the x-z plane its own radius (0: flat there), and ``radius_mm`` is then the
+        tangential (y-z) one: a toroid, as Zemax's TOROIDAL surface. Positive puts a centre
+        of curvature beyond the image (towards +z along the light), negative towards the
+        lenses. Spots, wavefronts and the like are taken on the surface, and autofocus and
+        the through-focus plot move it with its shape.
+        """
+        sagittal = None if sagittal_radius_mm is None else float(sagittal_radius_mm)
+        self.model.set_image_radius(float(radius_mm), sagittal)
+        return self.get_design()
 
     def move_element_to(self, element: int | str, front_z_mm: float) -> dict:
         """Put an element's front vertex exactly at ``front_z_mm``, or refuse.

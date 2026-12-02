@@ -1,14 +1,17 @@
 """GUI tests: the main window: style, Help and About, the bench viewer and the agent link."""
 
+import gc
+
 import pytest
-from PyQt6.QtCore import QRect, Qt
-from PyQt6.QtGui import QDesktopServices, QKeySequence
+from PyQt6.QtCore import QPoint, QRect, Qt
+from PyQt6.QtGui import QContextMenuEvent, QDesktopServices, QKeySequence
 from PyQt6.QtTest import QTest
 
 from raycrafter.gui.about_dialog import DOCS_URL, PROJECT_URL, AboutDialog
 from raycrafter.gui.app import fit_to_screen
 from raycrafter.gui.main_window import MainWindow
 from raycrafter.gui.style import force_light_colour_scheme
+from raycrafter.gui.tool_palette import Tool
 
 
 def test_view_menu_has_shortcuts_for_the_web_report_bench_and_image_simulation(application):
@@ -179,6 +182,41 @@ def test_an_agent_edits_the_open_window_and_it_redraws(application, tmp_path):
     assert not endpoint_path.exists()
 
 
+def test_an_agent_adds_a_fold_mirror_to_the_open_window_and_it_can_be_undone(application, tmp_path):
+    from raycrafter.control.link import LinkClient
+    from raycrafter.gui.agent_link import AgentLink
+
+    window = MainWindow()
+    window.show()
+    endpoint_path = tmp_path / "agent_link.json"
+    agent_link = AgentLink(window, endpoint_path)
+    agent_link.start()
+    try:
+        client = LinkClient(endpoint_path)
+        design = call_agent_tool_from_another_thread(
+            application, client, "insert_mirror", {"z_mm": 400.0, "turn_deg": 270.0}
+        )
+        assert design["elements"][1]["type"] == "fold_mirror"
+        assert len(window.side_view.element_graphics) == 2  # the picture followed the model
+
+        call_agent_tool_from_another_thread(
+            application, client, "set_mirror", {"element": 1, "incidence_deg": 30.0}
+        )
+        assert window.model.state.elements[1].incidence_deg == 30.0
+        where = call_agent_tool_from_another_thread(
+            application, client, "get_position_in_space", {"z_mm": 400.0}
+        )
+        assert where["leg"] == 1
+
+        window.undo()
+        assert window.model.state.elements[1].incidence_deg == 45.0
+        window.undo()
+        assert len(window.model.state.elements) == 1
+    finally:
+        agent_link.stop()
+        window.close()
+
+
 # The narrowest laptop screens in use are about this wide, e.g. a 13" MacBook set to larger text.
 NARROW_SCREEN_PX = 1150
 
@@ -193,6 +231,47 @@ def test_the_window_can_be_made_narrow_enough_for_a_small_laptop(application):
     # A long warning in the status bar must not widen it.
     window.status_label.setText("a very long warning " * 100)
     assert window.minimumSizeHint().width() <= NARROW_SCREEN_PX
+    window.close()
+
+
+@pytest.mark.parametrize("keep_a_design", [False, True])
+def test_a_narrow_context_bar_keeps_the_tool_settings_and_focus_lock(application, keep_a_design):
+    """Issue #128: nothing the user needs drops into the toolbar's overflow menu."""
+    window = MainWindow()
+    window.show()
+    if keep_a_design:
+        window.model.add_named_design("A design with a fairly long name", "")
+        window.design_bar.refresh()
+    bar = window.context_bar
+    for width in (NARROW_SCREEN_PX, 1300, 1450, NARROW_SCREEN_PX):
+        window.resize(width, 800)
+        for tool, action in window.tool_palette.tool_actions.items():
+            action.trigger()
+            bar.set_document_title("a_rather_long_design_file_name.raycrafter", True)
+            for _ in range(3):
+                application.processEvents()
+            kept = [bar.pages, window.design_bar, bar.lock_focus_button]
+            if bar.document_title_action.isVisible():
+                kept.append(bar.document_title)
+            assert all(widget.isVisible() for widget in kept), (width, tool)
+            assert window.width() == width
+    window.close()
+
+
+def test_the_documents_name_is_shortened_only_while_the_bar_is_short_of_room(application):
+    window = MainWindow()
+    window.show()
+    bar = window.context_bar
+    name = "a_very_long_design_file_name_" * 4 + ".raycrafter"
+    window.resize(NARROW_SCREEN_PX, 800)
+    bar.set_document_title(name, False)
+    window.tool_palette.tool_actions[Tool.ADD_USER_PART].trigger()
+    application.processEvents()
+    assert "\u2026" in bar.document_title.text() and bar.document_title.toolTip() == name
+
+    window.resize(2400, 800)
+    application.processEvents()
+    assert bar.document_title.text() == name and bar.document_title.toolTip() == ""
     window.close()
 
 
@@ -216,4 +295,49 @@ def test_a_held_paraxial_slider_counts_as_dragging(application, discard_unsaved_
 
     window.context_bar.focal_length.slider.setSliderDown(False)
     assert not window.is_dragging()
+    window.close()
+
+
+def test_the_focus_button_and_lock_focus_go_by_the_chosen_criterion(application):
+    window = MainWindow()
+    window.show()
+    window.model.delete_element(0)
+    window.model.add_lens("LA1509-A")  # spherical aberration: the two criteria differ
+    window.model.state.fields[0].diameter_mm = 12.0
+    window.run_autofocus()
+    spot_z = window.model.state.image_z
+
+    window.tools.palette.focus_criterion_actions["wavefront"].trigger()
+    wavefront_z = window.model.state.image_z
+    assert abs(wavefront_z - spot_z) > 0.01
+    assert window.model.focus_criterion == "wavefront"
+
+    window.lock_focus_button.setChecked(True)
+    window.model.state.image_z += 5.0
+    window.recompute_and_redraw()
+    assert window.model.state.image_z == pytest.approx(wavefront_z, abs=1e-3)
+
+    window.tools.palette.focus_criterion_actions["spot"].trigger()
+    window.recompute_and_redraw()
+    assert window.model.state.image_z == pytest.approx(spot_z, abs=1e-3)
+    window.close()
+
+
+def test_right_clicking_the_focus_button_opens_its_menu(application):
+    window = MainWindow()
+    window.show()
+    application.processEvents()
+    palette = window.tools.palette
+    gc.collect()  # it once cleared what the right-click was connected to, which then crashed
+
+    button = palette.widgetForAction(palette.autofocus_action)
+    place = QPoint(10, 10)
+    reason = QContextMenuEvent.Reason.Mouse
+    event = QContextMenuEvent(reason, place, button.mapToGlobal(place))
+    application.sendEvent(button, event)
+    application.processEvents()
+
+    assert palette.focus_criteria_menu.isVisible()
+    assert len(palette.focus_criteria_menu.actions()) == 2
+    palette.focus_criteria_menu.close()
     window.close()

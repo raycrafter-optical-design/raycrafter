@@ -1,0 +1,164 @@
+"""A material drop-down for the context bar, with boxes for a custom material (#185, #186).
+
+The drop-down offers a list of named materials (``materials.WINDOW_MATERIALS`` for a window,
+``materials.IMMERSION_MEDIA`` for a gap) and "Custom". A custom material is given by its
+refractive index and Abbe number at the d or e line, typed into the boxes that appear beside
+the drop-down; it becomes a model glass (``prescription.model_glass_name``). Whatever the
+material's data source says the user should know (``materials.material_note``) is its
+tooltip.
+"""
+
+from __future__ import annotations
+
+from PyQt6.QtCore import pyqtSignal
+from PyQt6.QtWidgets import QDoubleSpinBox, QHBoxLayout, QLabel, QWidget
+
+from raycrafter.core.materials import NamedMaterial, material_note
+from raycrafter.core.prescription import (
+    D_LINE,
+    E_LINE,
+    model_glass_line,
+    model_glass_name,
+    model_glass_numbers,
+)
+from raycrafter.gui.current_first_combo import CurrentFirstComboBox
+from raycrafter.gui.style import CONTEXT_BAR_BOX_HEIGHT_PX
+
+CUSTOM = "custom"  # the drop-down's data for "Custom"
+MATERIAL_BOX_WIDTH_PX = 170
+INDEX_BOX_WIDTH_PX = 70
+ABBE_BOX_WIDTH_PX = 58
+LINE_BOX_WIDTH_PX = 74
+INDEX_RANGE = (1.0001, 4.0)  # a model glass needs an index above 1
+ABBE_RANGE = (5.0, 120.0)
+DEFAULT_CUSTOM_INDEX = 1.5
+DEFAULT_CUSTOM_ABBE = 50.0
+LINE_LABELS = {D_LINE: "d line", E_LINE: "e line"}
+
+
+class MaterialChoice(QWidget):
+    """A drop-down of materials, and the index, Abbe number and line of a custom one.
+
+    Parameters
+    ----------
+    materials : tuple of NamedMaterial
+        The materials offered by name, in order.
+    tooltip : str
+        Said of the drop-down, before the chosen material's note.
+
+    Signals
+    -------
+    material_changed(str)
+        The user chose a material, or changed a custom one: its name.
+    """
+
+    material_changed = pyqtSignal(str)
+
+    def __init__(self, materials: tuple[NamedMaterial, ...], tooltip: str) -> None:
+        super().__init__()
+        self.tooltip = tooltip
+        layout = QHBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(6)
+
+        self.material_box = CurrentFirstComboBox()
+        for material in materials:
+            self.material_box.addItem(material.label, material.name)
+        self.material_box.addItem("Custom (n, V)", CUSTOM)
+        self.material_box.setFixedSize(MATERIAL_BOX_WIDTH_PX, CONTEXT_BAR_BOX_HEIGHT_PX)
+        self.material_box.activated.connect(lambda _row: self._chosen())
+        layout.addWidget(self.material_box)
+
+        # The custom material's numbers, shown only while "Custom" is chosen.
+        self.index_label = QLabel("n =")
+        self.index_box = self._number_box(INDEX_RANGE, 4, INDEX_BOX_WIDTH_PX, DEFAULT_CUSTOM_INDEX)
+        self.index_box.setToolTip("Refractive index at the chosen line")
+        self.abbe_label = QLabel("V =")
+        self.abbe_box = self._number_box(ABBE_RANGE, 1, ABBE_BOX_WIDTH_PX, DEFAULT_CUSTOM_ABBE)
+        self.abbe_box.setToolTip(
+            "Abbe number at the chosen line: V_d = (n_d - 1) / (n_F - n_C), "
+            "V_e = (n_e - 1) / (n_F' - n_C'). The dispersion is estimated from it."
+        )
+        self.line_box = CurrentFirstComboBox()
+        for line, text in LINE_LABELS.items():
+            self.line_box.addItem(text, line)
+        self.line_box.setFixedSize(LINE_BOX_WIDTH_PX, CONTEXT_BAR_BOX_HEIGHT_PX)
+        self.line_box.setToolTip(
+            "The line the numbers are given at: d (587.6 nm, helium) as most glass catalogues "
+            "give them, or e (546.1 nm, mercury) as microscope immersion oils are specified"
+        )
+        self.line_box.activated.connect(lambda _row: self._emit_custom())
+        self.custom_widgets = [
+            self.index_label,
+            self.index_box,
+            self.abbe_label,
+            self.abbe_box,
+            self.line_box,
+        ]
+        for widget in self.custom_widgets:
+            layout.addWidget(widget)
+        self._show_custom_boxes(False)
+        self._show_note()
+
+    def _number_box(
+        self, limits: tuple[float, float], decimals: int, width_px: int, value: float
+    ) -> QDoubleSpinBox:
+        box = QDoubleSpinBox()
+        box.setRange(*limits)
+        box.setDecimals(decimals)
+        box.setValue(value)
+        box.setKeyboardTracking(False)  # a number being typed is applied once, when done
+        box.setFixedSize(width_px, CONTEXT_BAR_BOX_HEIGHT_PX)
+        box.valueChanged.connect(lambda _value: self._emit_custom())
+        return box
+
+    def _chosen(self) -> None:
+        """A named material is sent at once; "Custom" sends the numbers in its boxes."""
+        is_custom = self.material_box.currentData() == CUSTOM
+        self._show_custom_boxes(is_custom)
+        self._show_note()
+        if is_custom:
+            self._emit_custom()
+        else:
+            self.material_changed.emit(self.material_box.currentData())
+
+    def _emit_custom(self) -> None:
+        if self.material_box.currentData() == CUSTOM:
+            self.material_changed.emit(self.custom_material())
+
+    def custom_material(self) -> str:
+        """The model glass of the custom boxes' numbers."""
+        return model_glass_name(
+            self.index_box.value(), self.abbe_box.value(), self.line_box.currentData()
+        )
+
+    def material(self) -> str:
+        """The material shown: a name, or the custom model glass."""
+        if self.material_box.currentData() == CUSTOM:
+            return self.custom_material()
+        return self.material_box.currentData()
+
+    def show_material(self, name: str) -> None:
+        """Show a material, without emitting ``material_changed``. A model glass that is not
+        one of the named materials is shown as a custom one."""
+        row = self.material_box.findData(name)
+        numbers = model_glass_numbers(name)
+        if row < 0 and numbers is not None:
+            row = self.material_box.findData(CUSTOM)
+            index, abbe = numbers
+            for box, value in ((self.index_box, index), (self.abbe_box, abbe)):
+                box.blockSignals(True)
+                box.setValue(value)
+                box.blockSignals(False)
+            self.line_box.setCurrentIndex(self.line_box.findData(model_glass_line(name)))
+        self.material_box.setCurrentIndex(max(row, 0))
+        self._show_custom_boxes(self.material_box.currentData() == CUSTOM)
+        self._show_note()
+
+    def _show_custom_boxes(self, shown: bool) -> None:
+        for widget in self.custom_widgets:
+            widget.setVisible(shown)
+
+    def _show_note(self) -> None:
+        note = material_note(self.material())
+        self.material_box.setToolTip(f"{self.tooltip}\n{note}" if note else self.tooltip)

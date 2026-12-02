@@ -16,19 +16,38 @@ the source plane, so when that is in front of the first surface (a scan mirror, 
 fields do not fill a stop, the file gets one more surface: a flat one in air at the source
 plane, which carries the stop, with the beam's width there as the entrance pupil diameter.
 It is surface 1, so every later surface has a number one higher than in RayCrafter.
+
+If the output is afocal (``availability.has_afocal_output``), the file ticks Zemax's "Afocal
+Image Space", so that its distortion is measured on the angles of the leaving rays.
+
+A Gaussian beam profile is written as Zemax's Gaussian pupil apodization with factor 1
+(``set_gaussian_apodization``), where the file's entrance pupil is the beam's edge.
+
+Fold mirrors are not in the system Optiland writes (a mirror changes no distance). Their
+folds are put into the corrected text as the last step, by ``zmx_fold_export``: a coordinate
+break, the mirror and a second break for each, with the signs of the surfaces behind an odd
+number of them reversed. A mirror that turns the light in a direction a file cannot hold is
+refused with ``ValueError`` before anything is written, so there is never a partial file.
 """
 
 from __future__ import annotations
 
+import tempfile
 import warnings
 from pathlib import Path
 
 import numpy as np
 from optiland.fileio import save_zemax_file
 from optiland.geometries import EvenAsphere
+from optiland.materials import AbbeMaterial
 from optiland.optic import Optic
 
 from raycrafter.core import ray_launch
+from raycrafter.core.availability import has_afocal_output
+from raycrafter.core.beam_profile import is_gaussian
+from raycrafter.core.image_surface import (
+    image_shape,
+)
 from raycrafter.core.optic_builder import (
     build_optic_for_beam,
     build_optic_for_object,
@@ -36,6 +55,8 @@ from raycrafter.core.optic_builder import (
 )
 from raycrafter.core.state import BeamField, ObjectPoint, OpticalState, PlacedLens
 from raycrafter.core.stop import filled_stop
+from raycrafter.core.zmx_fold_export import check_foldable, insert_folds, without_mirrors
+from raycrafter.core.zmx_toroid import write_image_toroid
 from raycrafter.lenscatalog import vendors
 
 DEFAULT_GLASS_CATALOGUE = "SCHOTT"  # named when no lens on the bench says which it needs
@@ -45,6 +66,11 @@ MIN_SOURCE_GAP_MM = 1e-6  # a source plane nearer to the first surface than this
 def save_zmx(state: OpticalState, file_path: str) -> None:
     """Write the system to a Zemax .zmx file (see this module's docstring for what is kept).
 
+    Fold mirrors are left out of the system Optiland writes, and put into its text last
+    (``zmx_fold_export``). A design that cannot be written (a mirror turning the light in a
+    direction other than up, down, towards or away) raises ``ValueError``, and no file is
+    written.
+
     Parameters
     ----------
     state : OpticalState
@@ -52,27 +78,36 @@ def save_zmx(state: OpticalState, file_path: str) -> None:
     file_path : str
         Where to write the file.
     """
-    optic = _optic_for_export(state)
-    with warnings.catch_warnings():
-        # Glasses missing from Zemax's catalogue are written as model glass; that warning is
-        # expected.
-        warnings.simplefilter("ignore")
-        save_zemax_file(optic, file_path)
-
-    path = Path(file_path)
-    lines = path.read_text(encoding="utf-8").split("\n")
+    check_foldable(state)
+    straight = without_mirrors(state)  # a mirror changes no distance; it is added to the text
+    optic = _optic_for_export(straight)
+    with tempfile.TemporaryDirectory() as folder:
+        scratch = Path(folder) / "design.zmx"
+        with warnings.catch_warnings():
+            # Glasses missing from Zemax's catalogue are written as model glass; that warning
+            # is expected.
+            warnings.simplefilter("ignore")
+            save_zemax_file(optic, str(scratch))
+        lines = scratch.read_text(encoding="utf-8").split("\n")
     # First, as it numbers the surfaces as the optic does.
     lines = write_aspheric_coefficients(lines, aspheric_coefficients(optic))
+    lines = write_model_glasses(lines, model_glasses(optic))
     lines = fix_semi_diameters(lines)
-    lines = set_glass_catalogues(lines, glass_catalogues(state))
+    lines = write_image_toroid(lines, image_shape(straight))
+    lines = set_glass_catalogues(lines, glass_catalogues(straight))
     lines = set_paraxial_opd_mode(lines)
-    gap_mm = source_plane_stop_gap_mm(state)
+    if writes_gaussian_apodization(straight):
+        lines = set_gaussian_apodization(lines)
+    if has_afocal_output(straight):
+        lines = set_afocal_image_space(lines)
+    gap_mm = source_plane_stop_gap_mm(straight)
     if gap_mm is not None:
-        beam = state.selected_field
+        beam = straight.selected_field
         assert isinstance(beam, BeamField)  # an object point gets no stop there
         distance_mm = object_distance_mm(beam.vergence_dioptres)
         lines = put_stop_at_source_plane(lines, gap_mm, distance_mm)
-    path.write_text("\n".join(lines), encoding="utf-8")
+    lines = insert_folds(lines, state)  # last: it renumbers the surfaces
+    Path(file_path).write_text("\n".join(lines), encoding="utf-8")
 
 
 def _optic_for_export(state: OpticalState) -> Optic:
@@ -195,6 +230,35 @@ def write_aspheric_coefficients(
     return corrected
 
 
+def model_glasses(optic: Optic) -> dict[int, tuple[float, float]]:
+    """The index and Abbe number of the optic's model glasses, by the number of the surface
+    each follows."""
+    return {
+        number: (float(material.index.item()), float(material.abbe.item()))
+        for number, surface in enumerate(optic.surfaces.surfaces)
+        if isinstance(material := surface.material_post, AbbeMaterial)
+    }
+
+
+def write_model_glasses(
+    lines: list[str], glasses_by_surface: dict[int, tuple[float, float]]
+) -> list[str]:
+    """Write each model glass as Zemax writes one: ``GLAS ___BLANK 1 0 nd Vd dPgF ...``.
+
+    Optiland 0.6.3 names it ``MODEL``, and gives the index and Abbe number it computes at
+    the primary wavelength rather than the glass's own. The partial dispersion offset (dPgF)
+    is written as 0: RayCrafter does not keep it.
+    """
+    corrected: list[str] = []
+    for number, block in enumerate(_surface_blocks(lines), start=-1):  # the header is -1
+        if number in glasses_by_surface:
+            index_d, abbe_d = glasses_by_surface[number]
+            line = f"  GLAS ___BLANK 1 0 {index_d!r} {abbe_d!r} 0 0 0 0 0 0"
+            block = [line if old.startswith("  GLAS ") else old for old in block]
+        corrected += block
+    return corrected
+
+
 def fix_semi_diameters(lines: list[str]) -> list[str]:
     """Give every surface with a round aperture a fixed semi-diameter of the same size.
 
@@ -269,6 +333,61 @@ def set_paraxial_opd_mode(lines: list[str]) -> list[str]:
             )
             block = [*block[: position + 1], "  PARM 2 1", *block[position + 1 :]]
         corrected += block
+    return corrected
+
+
+def writes_gaussian_apodization(state: OpticalState) -> bool:
+    """Whether the file can carry the design's Gaussian profile: it has one, and the edge of
+    the file's entrance pupil is the beam's edge.
+
+    The pupil is the beam's width (a stop at the source plane) or the stop the fields fill, and
+    the profile is cut at the same edge. Under a scan mirror, with no stop filled, the edge is
+    the mirror, which the file does not hold. Object points are uniform, so there is nothing to
+    write.
+    """
+    if not is_gaussian(state):
+        return False
+    return not (state.scan_mirror.enabled and filled_stop(state) is None)
+
+
+def set_gaussian_apodization(lines: list[str]) -> list[str]:
+    """Give the file Zemax's Gaussian pupil apodization with factor 1: ``GFAC 1 1``.
+
+    Zemax's amplitude across the pupil is exp(-G rho^2) (rho the normalised pupil radius), so
+    its intensity is exp(-2 G rho^2); G = 1 is RayCrafter's profile, which is 1/e^2 at the edge.
+    Optiland 0.6.3 writes no apodization, so Zemax would analyse uniform light.
+
+    ``GFAC`` is the factor and then the type (0 none, 1 Gaussian) of the system apodization:
+    Zemax-saved files always carry ``GFAC 0 0``, and a factor and type of 1 read the same in
+    either order. Not yet confirmed in OpticStudio (round_apodization_01).
+    """
+    first_surface = next(number for number, line in enumerate(lines) if line.startswith("SURF "))
+    header = [line for line in lines[:first_surface] if not line.startswith("GFAC ")]
+    # Before the glass catalogues, where Zemax puts it.
+    position = next(
+        (number for number, line in enumerate(header) if line.startswith("GCAT ")), len(header)
+    )
+    return [*header[:position], "GFAC 1 1", *header[position:], *lines[first_surface:]]
+
+
+def set_afocal_image_space(lines: list[str]) -> list[str]:
+    """Tick Zemax's "Afocal Image Space": the seventh number of ``FTYP`` becomes 1.
+
+    Optiland writes 0. Without it Zemax measures distortion on an image plane that, for an
+    afocal system, is where the scanner is imaged (557 % for the 4f scan example, #124); with
+    it, on the angles of the leaving rays, as RayCrafter does. Found by saving the same file
+    from Zemax with and without the box ticked: the seventh number of ``FTYP`` and a ``HYPR``
+    line changed, and a file with only the first reads as afocal, with only ``HYPR`` as not.
+    """
+    corrected = []
+    for line in lines:
+        words = line.split()
+        if words[:1] == ["FTYP"]:
+            if len(words) < 8:
+                raise ValueError(f"Cannot tick afocal image space: unexpected line {line!r}")
+            words[7] = "1"
+            line = " ".join(words)
+        corrected.append(line)
     return corrected
 
 

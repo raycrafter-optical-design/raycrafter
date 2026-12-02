@@ -79,7 +79,8 @@ class FieldMethods:
         height_x_mm, height_y_mm : float, optional
             Where an object point is on the source plane.
         numerical_aperture : float, optional
-            An object point's object-space NA; between 0 and 1.
+            An object point's object-space NA, n sin(theta): above 0 and below the index n
+            of the medium the object is in (1 in air).
 
         Returns
         -------
@@ -262,7 +263,8 @@ class FieldMethods:
         thickness_mm : float, optional
             The mirror turns about an axis half of this behind its face (at first 0).
         max_scan_angle_deg : float, optional
-            Angle of the outermost beams to the axis: twice the mirror's turn.
+            Optical angle of the outermost beams to the axis: twice the mirror's turn, so
+            twice a galvo's mechanical angle.
         angle_count : int, optional
             How many angles, evenly spread; an odd number includes 0.
 

@@ -69,10 +69,14 @@ from raycrafter.core import (
     focal_rays,
     focus_curves,
     focusing,
+    fold_mirrors,
     gap_optimisation,
     gaps,
+    image_surface,
     key_planes,
+    media,
     moving,
+    mtf,
     named_designs,
     overlays,
     placement,
@@ -88,8 +92,11 @@ from raycrafter.core import (
     user_parts,
     vignetting,
     wavefront,
+    windows,
     zmx_export,
     zmx_import,
+    zmx_left_out,
+    zmx_reimport,
 )
 from raycrafter.core.history import UndoHistory, same_design
 from raycrafter.core.placement import (  # noqa: F401  (imported from here too)
@@ -106,10 +113,11 @@ from raycrafter.core.state import (
     OpticalState,
     PlacedAperture,
     PlacedLens,
+    PlacedMirror,
 )
 from raycrafter.core.user_parts import UserPart
 from raycrafter.lenscatalog import thorlabs, vendors
-from raycrafter.lenscatalog.catalog import CatalogEntry, LensCatalog
+from raycrafter.lenscatalog.catalog import UNCOATED, CatalogEntry, LensCatalog
 
 DEFAULT_LENS_PART = "ACT508-200-A"  # the lens placed when the model is created
 
@@ -164,6 +172,9 @@ class OpticalModel:
         )  # the start-up bench counts as saved
         self.project_path: Path | None = None  # the project file last saved or opened
         self.parts_folder: Path = user_parts.default_parts_folder()
+        # What the window's Focus button and "Lock focus" go by; a choice of the session's, not
+        # part of the design, so it is neither saved nor undone.
+        self.focus_criterion: str = focusing.FOCUS_ON_SPOT
         self.aim_memory = AimMemory()  # starts each redraw's aiming from the last
         self.history = UndoHistory(self.state)
         # Variants of the design kept with it (see ``named_designs``), and as last saved.
@@ -199,6 +210,32 @@ class OpticalModel:
         """Change a paraxial lens's focal length and diameter (``placement.set_paraxial_lens``)."""
         placement.set_paraxial_lens(self.state, element_index, focal_length_mm, diameter_mm)
 
+    @staticmethod
+    def make_window(
+        diameter_mm: float = windows.DEFAULT_DIAMETER_MM,
+        thickness_mm: float = windows.DEFAULT_THICKNESS_MM,
+        material: str = windows.DEFAULT_MATERIAL,
+        coating: str = UNCOATED,
+        z: float = INITIAL_LENS_Z,
+    ) -> PlacedLens:
+        """A flat glass window at ``z``, not yet on the bench (``windows.make_window``)."""
+        return windows.make_window(diameter_mm, thickness_mm, material, coating, z)
+
+    def set_window(
+        self,
+        element_index: int,
+        diameter_mm: float,
+        thickness_mm: float,
+        material: str,
+        coating: str,
+    ) -> None:
+        """Change a window's size, material or coating (``windows.set_window``)."""
+        windows.set_window(self.state, element_index, diameter_mm, thickness_mm, material, coating)
+
+    def set_gap_medium(self, gap_index: int, medium: str) -> None:
+        """Fill a gap with a medium, or "air" to empty it (``media.set_gap_medium``)."""
+        media.set_gap_medium(self.state, gap_index, medium)
+
     def add_lens(self, part_number: str, vendor: str | None = None) -> PlacedLens:
         """Place a catalogue lens just after the last one and return it (``placement.append_element``)."""
         new_lens = self.make_lens(part_number, vendor=vendor)
@@ -207,15 +244,12 @@ class OpticalModel:
 
     def free_front_z(
         self,
-        thickness_mm: float,
+        new_elements: list[AnyElement],
         requested_front_z: float,
         max_back_z: float = np.inf,
-        first_lens_offset_mm: float | None = 0.0,
     ) -> float | None:
         """Nearest front z where new elements fit (see ``placement.free_front_z``)."""
-        return placement.free_front_z(
-            self.state, thickness_mm, requested_front_z, max_back_z, first_lens_offset_mm
-        )
+        return placement.free_front_z(self.state, new_elements, requested_front_z, max_back_z)
 
     def insert_element(self, new_element: AnyElement, max_image_z: float = np.inf) -> int:
         """Put one element on the bench at its own z; its index (``placement.insert_elements``)."""
@@ -253,6 +287,22 @@ class OpticalModel:
     def set_aperture_diameter(self, element_index: int, diameter_mm: float | None) -> None:
         """Set or open an aperture (see ``apertures.set_aperture_diameter``)."""
         apertures.set_aperture_diameter(self.state, element_index, diameter_mm)
+
+    # ---------------------------------------------------------------- fold mirrors
+
+    def make_mirror(self, z: float, **settings: Any) -> PlacedMirror:
+        """A fold mirror not yet on the bench (see ``fold_mirrors.make_mirror``)."""
+        return fold_mirrors.make_mirror(z, **settings)
+
+    def add_mirror(self, **settings: Any) -> PlacedMirror:
+        """Put a fold mirror just behind the last element (see ``placement.append_element``)."""
+        new_mirror = fold_mirrors.make_mirror(0.0, **settings)
+        placement.append_element(self.state, new_mirror)
+        return new_mirror
+
+    def set_mirror(self, element_index: int, **settings: Any) -> None:
+        """Change a fold mirror's settings (see ``fold_mirrors.set_mirror``)."""
+        fold_mirrors.set_mirror(self.state, element_index, **settings)
 
     # ---------------------------------------------------------------- replacing lenses
 
@@ -330,6 +380,12 @@ class OpticalModel:
         """Move the source plane to ``source_z`` mm (see ``placement.set_source_z``)."""
         placement.set_source_z(self.state, source_z)
 
+    def set_image_radius(
+        self, radius_mm: float | None, sagittal_radius_mm: float | None = None
+    ) -> None:
+        """Curve the image surface, or make it flat (see ``image_surface.set_image_radius``)."""
+        image_surface.set_image_radius(self.state, radius_mm, sagittal_radius_mm)
+
     def highest_source_z(self) -> float:
         """The largest z the source plane can move to (see ``placement.highest_source_z``)."""
         return placement.highest_source_z(self.state)
@@ -343,12 +399,6 @@ class OpticalModel:
     def move_element(self, element_index: int, requested_front_z: float) -> list[int] | None:
         """Move an element and its block, as a drag does (see ``moving.move_element``)."""
         return moving.move_element(self.state, element_index, requested_front_z)
-
-    def swap_neighbouring_blocks(
-        self, left_members: list[int], right_members: list[int]
-    ) -> list[int]:
-        """Exchange two adjacent blocks (see ``moving.swap_neighbouring_blocks``)."""
-        return moving.swap_neighbouring_blocks(self.state, left_members, right_members)
 
     # ---------------------------------------------------------------- assemblies
 
@@ -382,20 +432,18 @@ class OpticalModel:
 
     # ---------------------------------------------------------------- user parts
 
-    def save_assembly_as_part(self, element_index: int, name: str, overwrite: bool = False) -> Path:
-        """Save this lens's assembly as a user part in ``parts_folder``; return the file.
-
-        Raises
-        ------
-        ValueError
-            If the lens is in no assembly, the name is blank, or (unless ``overwrite``)
-            there is already a part of that name.
-        """
-        if self.state.elements[element_index].assembly_id is None:
-            raise ValueError("Only an assembly can be saved as a user part")
-        members = self.assembly_indices(element_index)
-        part = user_parts.part_from_elements(
-            name, [self.state.elements[index] for index in members]
+    def save_user_part(
+        self,
+        element_index: int,
+        name: str,
+        overwrite: bool = False,
+        vendor: str | None = None,
+        part_number: str | None = None,
+    ) -> Path:
+        """Save a lens, or the assembly it is in, in ``parts_folder``
+        (``user_parts.part_from_bench``, ``user_parts.save_part``)."""
+        part = user_parts.part_from_bench(
+            self.state, element_index, name, self.catalog, vendor, part_number
         )
         return user_parts.save_part(part, self.parts_folder, overwrite)
 
@@ -404,17 +452,16 @@ class OpticalModel:
         return user_parts.load_parts(self.parts_folder)[0]
 
     def user_part(self, name: str) -> UserPart:
-        """The user part with this name.
+        """The user part with this name (``user_parts.find_part``)."""
+        return user_parts.find_part(name, self.parts_folder)
 
-        Raises
-        ------
-        ValueError
-            If there is none.
-        """
-        for part in self.user_parts():
-            if part.name == name:
-                return part
-        raise ValueError(f"There is no user part called {name!r}")
+    def rename_user_part(self, name: str, new_name: str) -> Path:
+        """Rename a user part and its file (``user_parts.rename_part``)."""
+        return user_parts.rename_part(name, new_name, self.parts_folder)
+
+    def delete_user_part(self, name: str) -> None:
+        """Delete a user part's file, for good (``user_parts.delete_part``)."""
+        user_parts.delete_part(name, self.parts_folder)
 
     # ---------------------------------------------------------------- fields
 
@@ -548,10 +595,10 @@ class OpticalModel:
 
     # ---------------------------------------------------------------- optics
 
-    def autofocus(self, move_source: bool = True) -> float:
+    def autofocus(self, move_source: bool = True, criterion: str | None = None) -> float:
         """Move the image plane to focus, and return its z (``focusing.autofocus``). With
         ``move_source`` False, as for "Lock focus", only the image plane moves
-        (``focusing.focus_z``).
+        (``focusing.focus_z``). ``criterion`` is ``focus_criterion`` if left out.
 
         Raises
         ------
@@ -559,9 +606,10 @@ class OpticalModel:
             If the gap to the image plane is locked, or there is nowhere to focus.
         """
         placement.refuse_if_image_gap_locked(self.state, "focus")
+        criterion = self.focus_criterion if criterion is None else criterion
         if move_source:
-            return focusing.autofocus(self.state)
-        self.state.image_z = focusing.focus_z(self.state)
+            return focusing.autofocus(self.state, criterion)
+        self.state.image_z = focusing.focus_z(self.state, criterion)
         return self.state.image_z
 
     def source_image_z(self) -> float | None:
@@ -598,9 +646,9 @@ class OpticalModel:
         """Transverse ray aberration (see ``analysis.compute_ray_fan``)."""
         return analysis.compute_ray_fan(self.state)
 
-    def compute_mtf(self) -> analysis.MtfResult:
-        """FFT MTF of the selected field (see ``analysis.compute_mtf``)."""
-        return analysis.compute_mtf(self.state)
+    def compute_mtf(self) -> mtf.MtfResult:
+        """The MTF of the selected field (see ``mtf.compute_mtf``)."""
+        return mtf.compute_mtf(self.state)
 
     def compute_field_curvature(self) -> focus_curves.FieldCurvatureResult:
         """Best focus against field angle (see ``focus_curves.compute_field_curvature``)."""
@@ -894,13 +942,14 @@ class OpticalModel:
         self.mark_saved()
         self.clear_undo_history()
 
-    def save_zmx(self, file_path: str) -> None:
-        """Export the current system to a Zemax .zmx file.
+    def save_zmx(self, file_path: str) -> list[str]:
+        """Export the system to a Zemax .zmx file; return what the file leaves out.
 
-        This does not count as saving the design: a ZMX file keeps only the selected field
-        and no assemblies or part metadata, so the design would be lost on quitting.
+        This does not count as saving the design. The list is ``zmx_left_out.left_out_of_zmx``
+        (empty if the file holds the whole design).
         """
         zmx_export.save_zmx(self.state, file_path)
+        return zmx_left_out.left_out_of_zmx(self.state, self.named_designs)
 
     def save_step(self, file_path: str | Path, ray_rings: int = 0) -> step_export.StepExport:
         """Export the design as a STEP file for CAD (``step_export.export_step``)."""
@@ -929,4 +978,21 @@ class OpticalModel:
         self.chosen_design = None
         self.mark_saved()
         self.clear_undo_history()
+        return imported.notes
+
+    def can_reimport_original_zmx(self) -> bool:
+        """Whether the design carries the ZMX file it came from (``zmx_reimport``)."""
+        return zmx_reimport.why_cannot_reimport(self.state) is None
+
+    def reimport_original_zmx(self, discard_changes: bool = False) -> list[str]:
+        """Replace only the bench with a fresh import of its embedded ZMX file; undoable.
+
+        The project file and the named designs stay, and the design counts as unsaved if it
+        now differs from the saved one. Returns the import notes. Details, and the
+        ``ValueError`` cases, are in ``zmx_reimport.reimport_original_zmx``.
+        """
+        imported = zmx_reimport.reimport_original_zmx(self.state, self.catalog, discard_changes)
+        self.record_undo_step()  # anything not yet a step, so that undo returns to it
+        self.state = imported.state
+        self.record_undo_step()
         return imported.notes

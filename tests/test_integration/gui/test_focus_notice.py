@@ -19,7 +19,9 @@ def relay_window() -> MainWindow:
     state.selected_field.angle_deg = 5.0
     window.show_new_design()
     window.show()
+    window.update_timer.stop()  # redrawn here instead
     window.recompute_and_redraw()
+    window.update_slow_plots()
     return window
 
 
@@ -35,6 +37,7 @@ def replace_scan_lens(window: MainWindow) -> None:
     window.model.replace_lens(0, window.model.make_paraxial_lens(70.0))
     window.side_view.rebuild_element_graphics()
     window.recompute_and_redraw()
+    window.update_slow_plots()
 
 
 def test_the_bar_appears_after_a_lens_change_and_move_back_clears_it(application):
@@ -48,7 +51,9 @@ def test_the_bar_appears_after_a_lens_change_and_move_back_clears_it(application
     assert gap_labels(window)[0] == "75.00 mm  5.0 off F"
 
     window.focus_notice.move_button.click()
+    window.update_timer.stop()
     window.recompute_and_redraw()
+    window.update_slow_plots()
     assert not window.focus_notice.isVisible()
     assert gap_labels(window)[0] == "70.00 mm  = F"
     window.close()
@@ -58,7 +63,9 @@ def test_undo_clears_the_bar(application):
     window = relay_window()
     replace_scan_lens(window)
     window.undo()
+    window.update_timer.stop()
     window.recompute_and_redraw()
+    window.update_slow_plots()
     assert not window.focus_notice.isVisible()
     assert gap_labels(window)[0] == "75.00 mm  = F"
     window.close()

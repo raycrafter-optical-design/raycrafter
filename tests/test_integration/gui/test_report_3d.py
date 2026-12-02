@@ -51,6 +51,29 @@ def test_the_3d_view_follows_the_bench_once_changes_settle(application):
     window.close()
 
 
+def test_the_3d_view_frames_a_folded_design_and_draws_its_mirror(application):
+    """#155: the camera fits the folded design, whose light goes up out of the straight path."""
+    from raycrafter.core import fold_mirrors
+    from raycrafter.core.scene import build_scene
+    from raycrafter.gui.view_3d import View3DWindow, to_view
+
+    window = MainWindow()
+    window.model.state.elements.append(fold_mirrors.make_mirror(300.0))
+    window.model.state.image_z = 400.0
+    scene = build_scene(window.model.state)
+    view = View3DWindow()
+    view.show_scene(scene)
+    assert [item.kind for item in scene.objects].count("mirror") == 1
+    low, high = scene.bounds()
+    assert high[1] > 90.0  # up to the image plane after the fold at 45 degrees, turning +y
+    # The camera looks at the middle of the folded design's bounding box.
+    centre = 0.5 * (to_view(low) + to_view(high))
+    looked_at = view.gl_view.opts["center"]
+    assert [looked_at.x(), looked_at.y(), looked_at.z()] == pytest.approx(centre, abs=1e-3)
+    view.close()
+    window.close()
+
+
 class QuickReport:
     """Stands in for the report process: no second Python is started."""
 

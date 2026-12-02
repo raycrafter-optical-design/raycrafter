@@ -14,12 +14,12 @@ from OCP.STEPControl import STEPControl_Reader
 from OCP.TopAbs import TopAbs_SOLID
 from OCP.TopExp import TopExp_Explorer
 
-from raycrafter.core import step_export, step_kernel
+from raycrafter.core import fold_mirrors, step_export, step_kernel
 from raycrafter.core.analysis import trace_ray_bundles
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.prescription import LensSurface, glass_elements, surface_sag
 from raycrafter.core.scene import ray_lines
-from raycrafter.core.state import PlacedAperture
+from raycrafter.core.state import BeamField, PlacedAperture
 
 
 def surface(radius, **shape):
@@ -103,7 +103,7 @@ def test_a_lens_has_the_volume_and_place_its_prescription_says(
     if flipped:
         empty_model.flip_lens(0)
     lens = empty_model.state.elements[0]
-    elements = glass_elements(lens.surfaces_in_use())
+    elements = glass_elements(lens.surfaces_in_use(), lens.semi_aperture)
 
     export = empty_model.save_step(tmp_path / "lens.step")
 
@@ -185,7 +185,7 @@ def test_exporting_replaces_a_file_and_prints_nothing(tmp_path, capfd):
 def test_a_surface_narrower_than_the_lens_ends_in_a_flat_ring():
     # A hemisphere of radius 5 mm in a 6 mm radius cylinder, flat at the back.
     sphere, flat = surface(5.0), surface(math.inf)
-    solid = step_kernel.glass_solid(sphere, 0.0, flat, 8.0, 6.0)
+    solid = step_kernel.glass_solid(sphere, 0.0, flat, 8.0, 6.0, 6.0)
     behind_the_ring = math.pi * 6.0**2 * (8.0 - 5.0)
     under_the_ring = math.pi * 6.0**2 * 5.0 - 2.0 / 3.0 * math.pi * 5.0**3
     flat_part = behind_the_ring
@@ -200,7 +200,7 @@ def test_an_aspheric_lens_has_the_volume_its_sag_says(empty_model, tmp_path, par
     if flipped:
         empty_model.flip_lens(0)
     lens = empty_model.state.elements[0]
-    (element,) = glass_elements(lens.surfaces_in_use())
+    (element,) = glass_elements(lens.surfaces_in_use(), lens.semi_aperture)
 
     export = empty_model.save_step(tmp_path / "asphere.step")
 
@@ -219,17 +219,29 @@ def test_an_aspheric_lens_has_the_volume_its_sag_says(empty_model, tmp_path, par
 
 @pytest.mark.parametrize("conic", [-2.0, -1.0, 0.8])
 def test_a_conic_surface_makes_a_solid(conic):
-    solid = step_kernel.glass_solid(surface(10.0, conic=conic), 0.0, surface(math.inf), 8.0, 6.0)
+    curved, flat = surface(10.0, conic=conic), surface(math.inf)
+    solid = step_kernel.glass_solid(curved, 0.0, flat, 8.0, 6.0, 6.0)
     heights = np.linspace(0.0, 6.0, 200_001)
     middle = 0.5 * (heights[:-1] + heights[1:])
-    sag = surface_sag(surface(10.0, conic=conic), middle)
+    sag = surface_sag(curved, middle)
     expected = np.sum((8.0 - sag) * math.pi * np.diff(heights**2))
     assert volume_mm3(solid) == pytest.approx(expected, rel=1e-6)
 
 
+def test_a_narrower_face_is_flat_out_to_the_wider_one_s_edge():
+    # Flat front 10 mm in radius; a back face of radius 20 mm that is clear to 6 mm (#146).
+    solid = step_kernel.glass_solid(surface(math.inf), 0.0, surface(-20.0), 4.0, 10.0, 6.0)
+    rim_depth = -sag_mm(-20.0, 6.0)
+    cap = math.pi * rim_depth**2 * (3 * 20.0 - rim_depth) / 3
+    under_sphere = math.pi * 6.0**2 * rim_depth - cap
+    under_ring = math.pi * (10.0**2 - 6.0**2) * rim_depth
+    expected = math.pi * 10.0**2 * 4.0 - under_sphere - under_ring
+    assert volume_mm3(solid) == pytest.approx(expected, rel=1e-7)
+
+
 def test_surfaces_that_cross_before_the_edge_are_refused():
     with pytest.raises(step_kernel.SolidError, match="cross"):
-        step_kernel.glass_solid(surface(20.0), 0.0, surface(-20.0), 1.0, 10.0)
+        step_kernel.glass_solid(surface(20.0), 0.0, surface(-20.0), 1.0, 10.0, 10.0)
 
 
 def test_the_cad_library_is_not_loaded_until_a_file_is_written():
@@ -329,3 +341,202 @@ def test_a_blocked_ray_stops_where_it_is_blocked(empty_model, tmp_path):
 def test_the_number_of_ray_rings_is_limited(tmp_path, rings):
     with pytest.raises(step_export.StepExportError, match="ray rings"):
         OpticalModel().save_step(tmp_path / "design.step", ray_rings=rings)
+
+
+# ------------------------------------------------------------------ fold mirrors (#155)
+# Each solid is read back and compared with numbers worked out here: its volume, which a move
+# must not change, and its bounding box.
+
+LENS_Z = 100.0
+
+
+def solid_boxes(shape):
+    """(volume, lowest corner, highest corner) of each solid of a shape, in the file's mm."""
+    solids = []
+    explorer = TopExp_Explorer(shape, TopAbs_SOLID)
+    while explorer.More():
+        solid = explorer.Current()
+        low, high = bounding_box(solid)
+        solids.append((volume_mm3(solid), low, high))
+        explorer.Next()
+    return solids
+
+
+def mirror_normal(incidence_deg, turn_deg):
+    incidence, turn = math.radians(incidence_deg), math.radians(turn_deg)
+    return np.array(
+        [
+            math.sin(incidence) * math.cos(turn),
+            math.sin(incidence) * math.sin(turn),
+            -math.cos(incidence),
+        ]
+    )
+
+
+def reflect(vector, normal):
+    return vector - 2.0 * np.dot(vector, normal) * normal
+
+
+def light_path(mirrors):
+    """Where the axis goes, worked out by reflecting the leg's axes in each mirror in turn.
+
+    ``mirrors`` are (z, incidence, turn). Returns the legs, each as (axis point at ``anchor``, unit
+    direction, anchor z), and the mirrors' normals in space."""
+    axes = list(np.eye(3))
+    point, anchor = np.zeros(3), 0.0
+    legs, normals = [(point, axes[2], anchor)], []
+    for z, incidence, turn in mirrors:
+        point = point + (z - anchor) * axes[2]
+        normal = sum(c * axis for c, axis in zip(mirror_normal(incidence, turn), axes))
+        normals.append(normal)
+        axes = [reflect(axis, normal) for axis in axes]
+        anchor = z
+        legs.append((point, axes[2], anchor))
+    return legs, normals
+
+
+def lens_boxes(lens, vertex, direction):
+    """The bounding box of a lens whose front vertex is at ``vertex`` and axis along the unit
+    ``direction``: along coordinate k a point at axial distance a and radius r reaches
+    a d_k +- r sqrt(1 - d_k^2). The profile is sampled finely from the lens's own surfaces.
+    Returns (volume, low, high) for each glass element."""
+    radii = np.linspace(0.0, lens.semi_aperture, 4001)
+    reach = np.sqrt(1.0 - direction**2)
+    boxes = []
+    for element in glass_elements(lens.surfaces_in_use(), lens.semi_aperture):
+        axial = [
+            z + np.array([sag_mm(surface.radius, r) for r in radii])
+            for surface, z in ((element.front, element.front_z), (element.back, element.back_z))
+        ]
+        low = [min((a * d - radii * q).min() for a in axial) for d, q in zip(direction, reach)]
+        high = [max((a * d + radii * q).max() for a in axial) for d, q in zip(direction, reach)]
+        boxes.append(
+            (
+                exact_volume_mm3(element, lens.semi_aperture),
+                vertex + np.array(low),
+                vertex + np.array(high),
+            )
+        )
+    return boxes
+
+
+def plate_box(normal, incoming, point, thickness=3.0):
+    """Volume and bounding box of the default mirror's elliptical plate in space.
+
+    ``normal`` is the face's unit normal, ``incoming`` the light's direction towards it and
+    ``point`` the axis point on the face. Across the tilt (perpendicular to both) the face
+    reaches 12.7 mm each side, along it 12.7 sqrt(2) mm; the plate stands back from the face
+    by ``thickness``, away from the light, along -normal."""
+    across = np.cross(normal, incoming)
+    across /= np.linalg.norm(across)
+    along = np.cross(normal, across)
+    half_across, half_along = 12.7, 12.7 * math.sqrt(2.0)
+    spread = np.sqrt((half_across * across) ** 2 + (half_along * along) ** 2)
+    back = -thickness * normal
+    return (
+        math.pi * half_across * half_along * thickness,
+        point - spread + np.minimum(back, 0.0),
+        point + spread + np.maximum(back, 0.0),
+    )
+
+
+def export_and_read(state_model, tmp_path, rings=0):
+    export = state_model.save_step(tmp_path / "folded.step", ray_rings=rings)
+    return export, read_back(export.file_path)
+
+
+def folded_model(mirrors, last_lens_z, rays=False):
+    """Lens A at LENS_Z, the mirrors (z, incidence, turn) behind it, then a LA1509 at
+    ``last_lens_z`` (the origin of the path's distances: along the last leg)."""
+    model = OpticalModel()
+    model.state.elements = [model.make_lens("ACT508-200-A", LENS_Z)]
+    model.state.elements += [
+        fold_mirrors.make_mirror(z, incidence_deg=i, turn_deg=t) for z, i, t in mirrors
+    ]
+    model.state.elements.append(model.make_lens("LA1509-A", last_lens_z))
+    model.state.source_z = LENS_Z
+    model.state.image_z = last_lens_z + 60.0
+    model.state.fields = [BeamField(diameter_mm=8.0)]
+    return model
+
+
+@pytest.mark.parametrize(
+    "mirrors",
+    [
+        [(200.0, 45.0, 0.0)],  # one fold, turning towards +x
+        [(200.0, 45.0, 90.0)],  # towards +y
+        [(200.0, 45.0, 180.0)],
+        [(200.0, 45.0, 270.0)],
+        [(200.0, 45.0, 90.0), (260.0, 45.0, 0.0)],  # two folds: right-handed again
+        [(200.0, 30.0, 45.0)],  # out of plane, at 30 degrees: the light turns by 120 degrees
+        [(190.0, 40.0, 30.0), (250.0, 30.0, 120.0)],  # two folds out of plane
+    ],
+)
+def test_lenses_and_mirror_plates_stand_where_the_fold_puts_them(tmp_path, mirrors):
+    last_lens_z = mirrors[-1][0] + 50.0
+    model = folded_model(mirrors, last_lens_z)
+    export, shape = export_and_read(model, tmp_path)
+
+    legs, normals = light_path(mirrors)
+    lens_a, lens_b = model.state.lenses
+    expected = lens_boxes(lens_a, np.array([0.0, 0.0, LENS_Z]), np.array([0.0, 0.0, 1.0]))
+    last_point, last_direction, anchor = legs[-1]
+    vertex = last_point + (last_lens_z - anchor) * last_direction
+    expected += lens_boxes(lens_b, vertex, last_direction)
+    for number, (z, incidence, turn) in enumerate(mirrors):
+        point, direction, anchor = legs[number]
+        # The mirror's own normal, in space, is that of the leg in front of it.
+        expected.append(plate_box(normals[number], direction, point + (z - anchor) * direction))
+
+    found = solid_boxes(shape)
+    assert export.solid_count == 3 and export.mirror_count == len(mirrors)
+    assert len(found) == len(expected)
+    for volume, low, high in expected:
+        # Each expected solid has exactly one found counterpart, with the same volume and box.
+        matches = [
+            item
+            for item in found
+            if item[0] == pytest.approx(volume, rel=1e-6)
+            and item[1] == pytest.approx(low, abs=2e-3)
+            and item[2] == pytest.approx(high, abs=2e-3)
+        ]
+        assert matches, (volume, low, high, found)
+
+
+def test_two_folds_put_the_last_lens_where_arithmetic_says(tmp_path):
+    """By hand: a 45 degree fold up (+y) at z = 200, one towards +x at 60 mm along y, then a
+    lens 50 mm on: its front vertex is at (50, 60, 200) and its axis along +x."""
+    model = folded_model([(200.0, 45.0, 90.0), (260.0, 45.0, 0.0)], 310.0)
+    _, shape = export_and_read(model, tmp_path)
+    lens_b = model.state.lenses[1]
+    thickness = lens_b.thickness
+    box = [item for item in solid_boxes(shape) if item[1][0] > 40.0]
+    assert len(box) == 1  # the LA1509-A, the only solid out at x > 40 mm
+    _, low, high = box[0]
+    assert low[0] == pytest.approx(50.0, abs=1e-3)  # the convex front vertex
+    assert high[0] == pytest.approx(50.0 + thickness, abs=1e-3)
+    assert (low[1], high[1]) == pytest.approx((60.0 - 12.7, 60.0 + 12.7), abs=1e-3)
+    assert (low[2], high[2]) == pytest.approx((200.0 - 12.7, 200.0 + 12.7), abs=1e-3)
+
+
+def test_mirrors_are_named_plates_and_rays_bend_at_them(tmp_path):
+    mirrors = [(200.0, 45.0, 90.0), (260.0, 45.0, 0.0)]
+    model = folded_model(mirrors, 310.0)
+    model.state.fields = [BeamField(diameter_mm=8.0)]
+    model.state.elements[1].label = "Steering mirror"
+    export, shape = export_and_read(model, tmp_path, rings=1)
+
+    text = export.file_path.read_text()
+    assert "'Steering mirror'" in text and "'Fold mirror'" in text
+    assert export.ray_count == 7 and export.mirror_count == 2
+    # The rays go on past the second mirror: along +x, to the image plane 60 mm on from it,
+    # at x = 60 (the central ray) and past the plates and lenses of the first leg.
+    low, high = bounding_box(shape)
+    assert high[0] >= 60.0 - 1e-6
+    assert high[1] >= 60.0 - 1e-6  # the first fold took them up to y = 60
+    # The scene's polylines, which the rods follow, bend on the faces: a rod goes up the y leg.
+    rods = [item for item in solid_boxes(shape) if item[0] < 1.0]  # thin rods, not glass
+    assert rods
+    assert max(high_corner[1] for _, _, high_corner in rods) == pytest.approx(
+        60.0, abs=1.0
+    )  # beam is narrow

@@ -13,10 +13,13 @@ from raycrafter.core.ray_launch import launch_rays, trace_rays
 from raycrafter.core.zmx_export import (
     glass_catalogues,
     save_zmx,
+    set_afocal_image_space,
     set_glass_catalogues,
     source_plane_stop_gap_mm,
+    writes_gaussian_apodization,
 )
-from raycrafter.core.zmx_import import _read_optic
+from raycrafter.core.zmx_import import _read_optic, load_zmx
+from raycrafter.lenscatalog import vendors
 
 
 def surface_blocks(state, tmp_path) -> list[list[str]]:
@@ -141,7 +144,8 @@ def test_the_beams_of_the_exported_scan_relay_are_raycrafters(tmp_path):
             assert float(optic.surfaces.y[-1][0]) == pytest.approx(float(ours_mm), abs=0.01)
 
 
-@pytest.mark.parametrize("vergence_dioptres", [0.0, 2.0, -2.0])
+# A diverging beam is a real object, which loads back as an object point (#65).
+@pytest.mark.parametrize("vergence_dioptres", [0.0, 2.0])
 def test_a_beam_with_its_source_plane_in_front_loads_back(vergence_dioptres, tmp_path):
     model = OpticalModel()
     model.state.source_z = model.state.first_surface_z() - 40.0
@@ -185,3 +189,135 @@ def test_a_catalogue_line_already_written_is_replaced():
         "SURF 0",
         "  DISZ INFINITY",
     ]
+
+
+# ---------------------------------------------------------------- afocal image space (#124)
+
+
+def field_type_line(state, tmp_path) -> list[str]:
+    """The words of the exported file's ``FTYP`` line."""
+    path = tmp_path / "design.zmx"
+    save_zmx(state, str(path))
+    (line,) = [line for line in path.read_text(encoding="ascii").split("\n") if line[:4] == "FTYP"]
+    return line.split()
+
+
+def test_an_afocal_output_ticks_afocal_image_space(tmp_path):
+    # Zemax saved this system with the box ticked as "FTYP 0 0 3 1 0 0 1 3" (the seventh
+    # number), against "FTYP 0 0 3 1 0 0 0 3" without it; a file with only that changed
+    # read as afocal in Zemax, round 04 of the Zemax checks.
+    assert field_type_line(scan_relay(), tmp_path)[:8] == "FTYP 0 0 3 1 0 0 1".split()
+
+
+@pytest.mark.parametrize("make_example", [basic_microscope, galilean_telescope])
+def test_other_designs_leave_it_unticked(make_example, tmp_path):
+    # A finite object, and a telescope with an eye lens that focuses.
+    assert field_type_line(make_example(), tmp_path)[7] == "0"
+
+
+def test_a_lens_that_focuses_leaves_it_unticked(tmp_path):
+    model = OpticalModel(add_default_lens=False)
+    model.add_lens("AC254-100-A")
+    assert field_type_line(model.state, tmp_path)[7] == "0"
+
+
+def test_only_the_seventh_number_of_the_field_type_line_changes():
+    lines = ["MODE SEQ", "FTYP 0 0 3 1 0 0 0", "XFLN 0 0 0"]
+    assert set_afocal_image_space(lines) == ["MODE SEQ", "FTYP 0 0 3 1 0 0 1", "XFLN 0 0 0"]
+    assert set_afocal_image_space(["FTYP 3 0 2 3 0 0 0 2"])[0] == "FTYP 3 0 2 3 0 0 1 2"
+    with pytest.raises(ValueError, match="afocal"):
+        set_afocal_image_space(["FTYP 0 0"])
+
+
+def test_an_exported_afocal_design_loads_back(tmp_path):
+    path = tmp_path / "design.zmx"
+    save_zmx(scan_relay(), str(path))
+    loaded = load_zmx(str(path), vendors.load_catalog()).state
+    assert [lens.part_number for lens in loaded.lenses] == [
+        "AC254-100-A",
+        "AC254-100-A",
+        "ACT508-250-A",
+    ]
+
+
+# --- Gaussian beam profile as Zemax's pupil apodization (#140) ---
+
+
+def exported_lines(state, tmp_path) -> list[str]:
+    path = tmp_path / "design.zmx"
+    save_zmx(state, str(path))
+    return path.read_text(encoding="ascii").split("\n")
+
+
+def gaussian_bench_with_stop_at_source_plane() -> OpticalModel:
+    model = OpticalModel()
+    model.add_lens("AC254-100-A")
+    model.state.source_z = model.state.first_surface_z() - 40.0
+    model.set_beam_profile("gaussian")
+    return model
+
+
+def gaussian_bench_filling_a_stop() -> OpticalModel:
+    model = OpticalModel()
+    model.add_lens("AC254-100-A")
+    model.add_aperture(diameter_mm=6.0)
+    model.set_stop(len(model.state.elements) - 1)
+    model.set_fields_fill_stop(True)
+    model.set_beam_profile("gaussian")
+    return model
+
+
+def test_a_gaussian_beam_with_no_stop_is_written_as_apodization_over_the_beams_width(tmp_path):
+    model = gaussian_bench_with_stop_at_source_plane()
+    assert source_plane_stop_gap_mm(model.state) is not None
+
+    lines = exported_lines(model.state, tmp_path)
+
+    assert lines.count("GFAC 1 1") == 1
+    # The stop is the new surface at the source plane, and the pupil is the beam's width.
+    assert lines.index("GFAC 1 1") < next(n for n, line in enumerate(lines) if line == "SURF 0")
+    pupil_mm = float(next(line for line in lines if line.startswith("ENPD ")).split()[1])
+    assert pupil_mm == pytest.approx(model.state.selected_field.diameter_mm)
+
+
+def test_a_gaussian_beam_filling_a_stop_is_written_as_apodization(tmp_path):
+    model = gaussian_bench_filling_a_stop()
+    assert source_plane_stop_gap_mm(model.state) is None
+
+    assert exported_lines(model.state, tmp_path).count("GFAC 1 1") == 1
+
+
+def test_apodization_goes_before_the_glass_catalogues(tmp_path):
+    lines = exported_lines(gaussian_bench_filling_a_stop().state, tmp_path)
+
+    gfac = lines.index("GFAC 1 1")
+    assert lines[gfac + 1].startswith("GCAT ")
+
+
+@pytest.mark.parametrize("make_model", [OpticalModel, gaussian_bench_with_stop_at_source_plane])
+def test_uniform_beams_have_no_apodization(make_model, tmp_path):
+    model = make_model()
+    if not model.state.elements:
+        model.add_lens("AC254-100-A")
+    model.set_beam_profile("uniform")
+
+    assert not any(line.startswith("GFAC") for line in exported_lines(model.state, tmp_path))
+
+
+def test_object_points_are_uniform_so_have_no_apodization(tmp_path):
+    state = basic_microscope()
+    model = OpticalModel()
+    model.state = state
+    model.set_beam_profile("gaussian")
+
+    assert not writes_gaussian_apodization(model.state)
+    assert not any(line.startswith("GFAC") for line in exported_lines(model.state, tmp_path))
+
+
+def test_a_gaussian_beam_under_a_scan_mirror_is_not_written(tmp_path):
+    # Its edge is the mirror, which the file does not hold.
+    model = gaussian_bench_with_stop_at_source_plane()
+    model.set_scan_mirror(enabled=True)
+
+    assert not writes_gaussian_apodization(model.state)
+    assert not any(line.startswith("GFAC") for line in exported_lines(model.state, tmp_path))

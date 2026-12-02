@@ -14,7 +14,7 @@ Each entry names its tracking issue in the evaluation repository (label `Upstrea
 says what is patched and why, and what to do upstream. The follow-up checklist is
 [evaluation#25](https://github.com/raycrafter-optical-design/evaluation/issues/25).
 
-Pinned version: **0.6.3** (`pyproject.toml`). Last checked for a newer release: 2026-12-01
+Pinned version: **0.6.3** (`pyproject.toml`). Last checked for a newer release: 2026-12-02
 (0.6.3 is still the latest).
 
 How this file is used: see "Optiland" under Workflow in `CLAUDE.md`. Add an entry when a
@@ -26,8 +26,8 @@ entry to "Retired".
 
 ### Zemax reader ignores SQAP, COMM and non-stop DIAM
 - **Tracked in:** [evaluation#11](https://github.com/raycrafter-optical-design/evaluation/issues/11).
-- **Where:** `raycrafter/core/zmx_import.py`, section "what Optiland does not read"
-  (`SurfaceExtras`, `_read_surface_extras`, and their callers).
+- **Where:** `raycrafter/core/zmx_import_surfaces.py`
+  (`SurfaceExtras`, `read_surface_extras`, and their callers).
 - **Problem (0.6.3):** the reader drops rectangular apertures (`SQAP`), surface comments
   (`COMM`, evaluation issue 4), and the semi-diameter (`DIAM`) of every surface except the
   stop. We read them from the file text.
@@ -52,8 +52,13 @@ entry to "Retired".
   not change Optiland.
 - **Problem (0.6.3):** the path added at an ideal lens is right only for light from or to the
   on-axis point one focal length away: evaluation issue 3.
-- **Still wrong:** what Optiland computes itself: the MTF (`compute_mtf`, `FFTMTF`) of a design
-  with ideal lenses, off axis or with a finite object away from the focal planes.
+- **In a medium (#188):** Optiland bends rays at an ideal lens with the media's indices, but
+  still adds the path for air, f - sqrt(h^2 + f^2), so its wavefront is wrong even on the axis
+  (an ideal f = 100 mm lens focusing into water: MTF 0.002 at half the cutoff, against 0.39 from
+  `FFTMTF`, which RayCrafter no longer uses for the MTF tab).
+  `path_correction` allows for the indices. Tracked in
+  [evaluation#51](https://github.com/raycrafter-optical-design/evaluation/issues/51)
+  (proposed as a comment on #1248, for Rob to post).
 - **Upstream status:** open, issue
   [#1248](https://github.com/optiland/optiland/issues/1248), taken by the maintainer; our
   proposed fix posted there 2026-11-29.
@@ -90,23 +95,6 @@ entry to "Retired".
 - **Remove when:** a release offers these publicly.
 
 
-### FFT MTF with a pupil that is partly blocked or cannot be traced
-- **Tracked in:** [evaluation#15](https://github.com/raycrafter-optical-design/evaluation/issues/15).
-- **Where:** `raycrafter/core/analysis.py`, section "Optiland's FFT MTF" (`_fft_mtf`,
-  `UNTRACEABLE_RAY_ERRORS`, `_optic_for_mtf`).
-- **Problem (0.6.3):** with the rays through the pupil's edge all blocked, `FFTMTF` gives the
-  cutoff frequency of the whole pupil, so we shrink the pupil of a beam to what gets through.
-  Where rays cannot be traced it raises `ValueError`, which we catch by its message:
-  evaluation issue 12.
-- **Still wrong:** an object point whose cone a lens rim or aperture cuts: its cone is not
-  narrowed, so the cutoff is too high (#142).
-- **Upstream status:** open, issue
-  [#1258](https://github.com/optiland/optiland/issues/1258).
-- **Remove when:** a release takes the cutoff from the light that gets through:
-  `test_optiland_still_needs_the_pupil_shrunk` (`tests/test_unit/test_mtf.py`) then fails.
-  Check the error messages again at every upgrade.
-
-
 ### SF5, SF10 and SF11 load the data of their N- successors
 - **Tracked in:** [evaluation#16](https://github.com/raycrafter-optical-design/evaluation/issues/16).
 - **Where:** `raycrafter/core/optic_builder.py`, `_load_glass` (`OLD_SCHOTT_GLASSES`).
@@ -139,18 +127,41 @@ entry to "Retired".
 
 ### Zemax writer: semi-diameters, glass catalogues, ideal-lens OPD mode
 - **Tracked in:** [evaluation#18](https://github.com/raycrafter-optical-design/evaluation/issues/18), [evaluation#19](https://github.com/raycrafter-optical-design/evaluation/issues/19).
-- **Where:** `raycrafter/core/zmx_export.py`, which corrects the text `save_zemax_file` wrote.
+- **Where:** `raycrafter/core/zmx_export.py`, which corrects the text `save_zemax_file` wrote;
+  `raycrafter/core/zmx_fold_export.py`, which then inserts the fold mirrors (coordinate breaks
+  and mirror surfaces), as Optiland's writer has no way to write a fold.
 - **Problem (0.6.3):** each of these has its own function there.
   - `fix_semi_diameters`: no `DIAM` for a surface with a physical aperture, and a bare
     `DIAM <value>` otherwise, which Zemax reads as automatic (evaluation issue 14, confirmed
     in Zemax). On a stop the fields fill, that value is the diameter, not the radius.
   - `set_glass_catalogues`: `GCAT` only for glasses made with an explicit reference.
   - `set_paraxial_opd_mode`: no `PARM 2` on a `PARAXIAL` surface.
+  - `set_gaussian_apodization`: no apodization line (`GFAC`), whatever the optic's
+    `apodization` (#140; the syntax is not yet confirmed in Zemax). Not yet drafted upstream.
 - **Upstream status:** on Optiland `main`, **not yet released** (checked 2026-12-01): the stop's
   `DIAM` is a radius, and catalogue glasses are named in `GCAT`. The missing `DIAM` flag is
   unchanged there and not filed (drafted for Rob). `PARM 2`: not filed.
 - **Remove when:** per function, a release writes the same. For the catalogues, check that old
   names (BK7, SF2) still get theirs.
+
+
+### Zemax writer: model glasses
+- **Tracked in:** [evaluation#47](https://github.com/raycrafter-optical-design/evaluation/issues/47).
+- **Where:** `raycrafter/core/zmx_export.py`, `write_model_glasses`.
+- **Problem (0.6.3):** a glass known only by index and Abbe number is written as `GLAS MODEL`
+  with numbers computed at the primary wavelength; Zemax writes `GLAS ___BLANK` with nd and Vd.
+- **Upstream status:** `MODEL` still on `master` (2dfdd340, 2026-12-01). Not filed.
+- **Remove when:** a release writes `___BLANK` with the material's own numbers.
+
+
+### Zemax reader traces ignored surfaces
+- **Tracked in:** [evaluation#48](https://github.com/raycrafter-optical-design/evaluation/issues/48).
+- **Where:** `raycrafter/core/zmx_unfold.py`, which drops them from the text (raycrafter#182).
+- **Problem (0.6.3):** a surface Zemax is set to ignore (sixth number of `HIDE`, confirmed in
+  OpticStudio) is traced.
+- **Upstream status:** not tried on `master`. Not filed.
+- **Remove when:** a release leaves such surfaces out; RayCrafter still needs the file's
+  surface numbers then.
 
 
 ### A ray that cannot be placed on an even asphere counts as transmitted
@@ -181,6 +192,34 @@ entry to "Retired".
   then fails.
 
 
+### Model glass at the e line loses its Abbe number
+- **Tracked in:** [evaluation#49](https://github.com/raycrafter-optical-design/evaluation/issues/49).
+- **Where:** `raycrafter/core/optic_builder.py`, section "Optiland's model glass at the e line"
+  (`_e_line_as_d_line`), used by `_load_glass` for `MODEL ne=... Ve=...` (#185).
+- **Problem (0.6.3):** `AbbeMaterialE` keeps n_e but not V_e (N-BK7's 63.96 comes out as 40.4).
+  We build the d-line model glass with the same n_e and V_e instead.
+- **Upstream status:** issue [#1087](https://github.com/optiland/optiland/issues/1087), fixed by
+  PR [#1098](https://github.com/optiland/optiland/pull/1098) (merged 2026-11-05), **not yet
+  released**.
+- **Remove when:** a release contains #1098:
+  `test_optiland_still_needs_the_e_line_model_glass_workaround`
+  (`tests/test_unit/test_windows.py`) then fails.
+
+
+### Zemax TOROIDAL radius of rotation read and written wrongly
+- **Temporary:** remove this patch once the upstream fix is released.
+- **Tracked in:** [evaluation#55](https://github.com/raycrafter-optical-design/evaluation/issues/55).
+- **Where:** `raycrafter/core/zmx_toroid.py` (the whole module), used by `zmx_import.load_zmx`
+  and `zmx_export.save_zmx` for a toroidal image surface (RayCrafter#191).
+- **Problem (0.6.3):** the writer puts 1 / radius in `PARM 1`, where Zemax has the radius, and
+  the reader takes the radius from the wrong parameter.
+- **Upstream status:** fixed by PR [#1181](https://github.com/optiland/optiland/pull/1181)
+  (merged 2026-11-20), **not yet released**.
+- **Remove when:** a release contains #1181: `test_optiland_still_needs_the_toroid_workaround`
+  (`tests/test_unit/test_image_surface.py`) then fails. Delete the module, take both radii from
+  Optiland's `ToroidalGeometry`, and check with the toroid tests there.
+
+
 ## Waiting for a release
 
 Gaps RayCrafter does not work around, but refuses.
@@ -197,6 +236,29 @@ Gaps RayCrafter does not work around, but refuses.
   curvature then need the term too.
 
 
+### Zemax reader ignores SCBD
+- **Temporary:** remove this patch once the upstream fix is released.
+- **Tracked in:** [evaluation#23](https://github.com/raycrafter-optical-design/evaluation/issues/23).
+- **Where:** `raycrafter/core/zmx_unfold.py`, `refuse_surface_tilts`, called by
+  `zmx_import.load_zmx` for a file that needs no unfolding (RayCrafter#163).
+- **Problem (0.6.3):** a surface tilted or decentred by `SCBD` is loaded straight, without a
+  warning. We find it in the file text and refuse the file.
+- **Upstream status:** open, issue [#1253](https://github.com/optiland/optiland/issues/1253).
+- **Remove when:** a release reads `SCBD`. Delete `refuse_surface_tilts` and its pattern, and
+  check with the tests of #163 in `test_zmx_unfold` that `zmx_import`'s own refusal of tilted
+  surfaces (from Optiland's geometry) then catches such files, tilted and decentred. Folded
+  files keep their check in `zmx_unfold`, which reads the text before Optiland does.
+
+
 ## Retired
 
-Nothing yet.
+### FFT MTF with a pupil that is partly blocked or cannot be traced
+- **Retired 2026-12-02**, #174: RayCrafter no longer uses Optiland's `FFTMTF`; not fixed
+  upstream. The MTF tab is computed from RayCrafter's own wavefronts (`core/mtf.py`), which
+  have none of these faults; the shrunk pupil, the caught `ValueError`s (`UNTRACEABLE_RAY_ERRORS`)
+  and `_optic_for_mtf` are deleted. The MTF part of "Ideal-lens OPD error off axis" (the MTF
+  of a design with ideal lenses, in air or beside a medium) went with it.
+- **Tracked in:** [evaluation#15](https://github.com/raycrafter-optical-design/evaluation/issues/15).
+- **Upstream status:** open, issue
+  [#1258](https://github.com/optiland/optiland/issues/1258): `FFTMTF` takes the cutoff of the
+  whole pupil when the rays through its edge are blocked.

@@ -2,8 +2,9 @@
 
 Each tool icon is a fine ink drawing in a round medallion, as in an old instrument maker's
 catalogue, with one colour washed into it so the tools are easy to tell apart at a glance:
-an arrow (Move), a paraxial lens, a biconvex lens, a user part, an iris (aperture), a detector
-chip, parallel rays (fields) and a focus target (Autofocus).
+an arrow (Move), a paraxial lens, a biconvex lens, a window (a flat plate), an immersion
+medium (a drop), a user part, an iris (aperture), a fold mirror, a detector chip, parallel
+rays (fields) and a focus target (Autofocus). A corner triangle marks a button with a menu.
 The chosen tool's medallion is filled blue-grey. The context bar's buttons are medallions too:
 the sign of a focal length, show or hide positive and negative lenses, and the focus lock (an
 italic f beside a padlock).
@@ -34,6 +35,7 @@ PARAXIAL_COLOUR = palette.ASSEMBLY  # plum
 LENS_COLOUR = palette.LENS  # slate blue
 USER_PART_COLOUR = palette.SAGITTAL  # orange
 APERTURE_COLOUR = palette.APERTURE_OPEN_HOVER  # grey-brown: apertures are drawn in dark ink
+FOLD_MIRROR_COLOUR = palette.FOLD_MIRROR  # cool steel, as a fold mirror is drawn
 DETECTOR_COLOUR = palette.DETECTOR  # dark teal, as the detector is drawn
 FIELD_COLOUR = palette.CHIEF_RAY  # rose
 AUTOFOCUS_COLOUR = palette.IMAGE  # green, the colour of the image plane
@@ -42,6 +44,9 @@ FOCUS_UNLOCKED_COLOUR = palette.AIRY  # grey
 POSITIVE_LENSES_COLOUR = palette.IMAGE  # green
 NEGATIVE_LENSES_COLOUR = palette.GHOST_BLOCKED  # red
 HIDDEN_LENSES_COLOUR = palette.FAINT  # faded grey: those lenses are hidden
+WINDOW_COLOUR = palette.LENS  # slate blue, as glass is drawn
+IMMERSION_COLOUR = palette.MEDIUM_WATER  # pale blue, as water is drawn
+MENU_MARK_COLOUR = palette.TEXT_MUTED  # dark beige: the options triangle is a hint, not ink
 
 
 def italic_f_font(size_px: int) -> QFont:
@@ -107,6 +112,16 @@ def _tool_icon(draw: Callable[[QPainter], None]) -> QIcon:
     return icon
 
 
+def _draw_menu_mark(painter: QPainter) -> None:
+    """The small triangle in the bottom right corner, as in other software, saying that the
+    button has a menu (right-click). It is well clear of the medallion's ring."""
+    painter.save()
+    painter.setPen(_pen(MENU_MARK_COLOUR, 0.8))
+    painter.setBrush(QColor(MENU_MARK_COLOUR))
+    painter.drawPolygon(_points((46.5, 40), (46.5, 46.5), (40, 46.5)))
+    painter.restore()
+
+
 def _points(*coordinates: tuple[float, float]) -> QPolygonF:
     return QPolygonF([QPointF(x, y) for x, y in coordinates])
 
@@ -164,8 +179,12 @@ def paraxial_lens_icon() -> QIcon:
     return _tool_icon(draw)
 
 
-def catalogue_lens_icon() -> QIcon:
-    """A biconvex lens on its axis, with a second arc to suggest the curve of the glass."""
+def catalogue_lens_icon(with_menu_mark: bool = False) -> QIcon:
+    """A biconvex lens on its axis, with a second arc to suggest the curve of the glass.
+
+    With ``with_menu_mark``, the corner triangle of the Lens button's menu (Lens, Window,
+    Immersion), as all three icons have on that button.
+    """
 
     def draw(painter: QPainter) -> None:
         _optical_axis(painter)
@@ -177,6 +196,49 @@ def catalogue_lens_icon() -> QIcon:
         meridian.moveTo(24, 9)
         meridian.quadTo(31, 24, 24, 39)
         painter.drawPath(meridian)
+        if with_menu_mark:
+            _draw_menu_mark(painter)
+
+    return _tool_icon(draw)
+
+
+def window_icon(with_menu_mark: bool = False) -> QIcon:
+    """A window: a flat glass plate on the axis, seen edge on, with a ray passing through."""
+
+    def draw(painter: QPainter) -> None:
+        _optical_axis(painter)
+        painter.setBrush(_wash(WINDOW_COLOUR))
+        painter.drawRect(QRectF(20, 9, 8, 30))
+        # A ray shifted sideways by the plate: refracted in, parallel out.
+        painter.setPen(_pen(palette.RAY, 1.4))
+        painter.drawPolyline(_points((9, 13), (20, 17), (28, 19.5), (39, 23.5)))
+        if with_menu_mark:
+            _draw_menu_mark(painter)
+
+    return _tool_icon(draw)
+
+
+def immersion_icon(with_menu_mark: bool = False) -> QIcon:
+    """Immersion: a drop of liquid over the optical axis."""
+
+    def draw(painter: QPainter) -> None:
+        _optical_axis(painter)
+        drop = QPainterPath()
+        drop.moveTo(24, 8.5)
+        drop.cubicTo(29, 17, 34, 22, 34, 28)
+        drop.cubicTo(34, 34, 29.5, 38.5, 24, 38.5)
+        drop.cubicTo(18.5, 38.5, 14, 34, 14, 28)
+        drop.cubicTo(14, 22, 19, 17, 24, 8.5)
+        painter.setBrush(_wash(IMMERSION_COLOUR, 170))
+        painter.drawPath(drop)
+        # A highlight, as on a drop of water.
+        painter.setPen(_pen(palette.PAPER, 1.6))
+        highlight = QPainterPath()
+        highlight.moveTo(19, 27)
+        highlight.quadTo(19, 32, 23, 34)
+        painter.drawPath(highlight)
+        if with_menu_mark:
+            _draw_menu_mark(painter)
 
     return _tool_icon(draw)
 
@@ -229,6 +291,26 @@ def aperture_icon() -> QIcon:
     return _tool_icon(draw)
 
 
+def fold_mirror_icon() -> QIcon:
+    """A flat mirror at 45 degrees, with its back hatched, turning a ray upwards."""
+
+    def draw(painter: QPainter) -> None:
+        painter.setPen(_pen(FOLD_MIRROR_COLOUR, 3.2))
+        _line(painter, (14, 36), (34, 16))
+        # The hatching on the back of the mirror.
+        painter.setPen(_pen(FOLD_MIRROR_COLOUR, 1.1))
+        for step in (-6, 0, 6):
+            _line(painter, (24 + step + 1.5, 26 - step + 1.5), (24 + step + 5, 26 - step + 5))
+        # The ray comes from the left and leaves upwards.
+        painter.setPen(_pen(palette.RAY, 1.9))
+        painter.setBrush(QColor(palette.RAY))
+        _line(painter, (6, 26), (23, 26))
+        _line(painter, (24, 26), (24, 12))
+        painter.drawPolygon(_points((24, 8.5), (21.2, 14.5), (26.8, 14.5)))
+
+    return _tool_icon(draw)
+
+
 def detector_icon() -> QIcon:
     """A camera chip: a square sensor with pins above and below it."""
 
@@ -256,8 +338,17 @@ def field_icon() -> QIcon:
     return _tool_icon(draw)
 
 
-def autofocus_icon() -> QIcon:
-    """A focus target: a circle with a dot and four ticks."""
+FOCUS_CRITERION_LETTERS = {"spot": "S", "wavefront": "W"}  # what best focus means, on the icon
+CORNER_MARK_FONT_PX = 12  # the letter's size, in canvas units
+
+
+def autofocus_icon(criterion: str = "spot") -> QIcon:
+    """A focus target: a circle with a dot and four ticks.
+
+    A small letter in the bottom left says what best focus means (S spot, W wavefront), and the
+    small triangle in the bottom right, as in other software, says the button has a menu of
+    options (right-click). Both are in the corners, outside the medallion's circle.
+    """
 
     def draw(painter: QPainter) -> None:
         painter.setBrush(_wash(AUTOFOCUS_COLOUR, 60))
@@ -272,6 +363,18 @@ def autofocus_icon() -> QIcon:
         painter.setPen(Qt.PenStyle.NoPen)
         painter.setBrush(QColor(AUTOFOCUS_COLOUR))
         painter.drawEllipse(QPointF(24, 24), 2.8, 2.8)
+
+        _draw_menu_mark(painter)
+        font = QFont(ITALIC_F_FONT_FAMILY)
+        font.setBold(True)
+        font.setPixelSize(CORNER_MARK_FONT_PX)
+        painter.setFont(font)
+        painter.setPen(_pen(palette.TEXT))
+        painter.drawText(
+            QRectF(0.5, 33.5, 13, 14),
+            Qt.AlignmentFlag.AlignCenter,
+            FOCUS_CRITERION_LETTERS[criterion],
+        )
 
     return _tool_icon(draw)
 

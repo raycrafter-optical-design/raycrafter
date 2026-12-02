@@ -28,6 +28,7 @@ from raycrafter.core.polychromatic import (
     PolychromaticMtfResult,
     PolychromaticSpotResult,
 )
+from raycrafter.gui.analysis_panels import airy_note_item, show_airy_note
 from raycrafter.gui.style import style_plot
 
 # The three views, named as the report's plots (``figures.PLOT_KINDS``), with their buttons.
@@ -117,6 +118,9 @@ class ColourPanel(QWidget):
             reach = max(reach, result.airy_radius_um)
         half_width = 1.25 * reach or 1.0
         plot.setRange(xRange=(-half_width, half_width), yRange=(-half_width, half_width), padding=0)
+        note_item = airy_note_item()
+        plot.addItem(note_item, ignoreBounds=True)
+        show_airy_note(note_item, result.airy_note, half_width)
 
     def show_mtf(self, result: PolychromaticMtfResult) -> None:
         """Draw the polychromatic MTF and its diffraction limit."""

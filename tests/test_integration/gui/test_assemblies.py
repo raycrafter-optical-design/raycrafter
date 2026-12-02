@@ -1,8 +1,11 @@
 """GUI tests: plossl pairs, assemblies and replacing lenses."""
 
+from PyQt6.QtWidgets import QMessageBox
+
 from raycrafter.gui.lens_browser import ALL_COATINGS
 from raycrafter.gui.main_window import MainWindow
 from raycrafter.gui.tool_palette import Tool
+from raycrafter.gui.user_part_dialog import UserPartDialog
 
 from .helpers import FakeClick, element_menu_action, scene_point_on_axis
 
@@ -63,6 +66,48 @@ def test_locked_lenses_become_an_assembly_that_flips_saves_and_is_placed_again(
     window.close()
 
 
+def test_user_parts_are_renamed_and_deleted_from_the_context_bar(
+    application, monkeypatch, tmp_path
+):
+    """Issue #62: Rename and Delete beside the part drop-down; Delete asks first."""
+    window = MainWindow()
+    window.model.parts_folder = tmp_path
+    window.model.add_lens("LA1509-A")
+    window.model.make_assembly(0, 1)
+    window.model.save_user_part(0, "first")
+    window.model.save_user_part(0, "second")
+    window.show()
+    window.tool_palette.tool_actions[Tool.ADD_USER_PART].trigger()
+    bar = window.context_bar
+    assert bar.chosen_user_part() == "first"
+
+    monkeypatch.setattr(
+        "raycrafter.gui.tool_actions.QInputDialog.getText", lambda *_args, **_kw: ("third", True)
+    )
+    bar.rename_part_button.click()
+    assert bar.chosen_user_part() == "third"
+    assert window.side_view.placement.name == "third"  # the ghost is of the renamed part
+    assert window.tool_palette.current_tool() == Tool.ADD_USER_PART
+
+    answers = [QMessageBox.StandardButton.No, QMessageBox.StandardButton.Yes]
+    monkeypatch.setattr(
+        "raycrafter.gui.tool_actions.QMessageBox.question", lambda *_args: answers.pop(0)
+    )
+    bar.delete_part_button.click()  # answered No
+    assert len(window.model.user_parts()) == 2
+    bar.delete_part_button.click()
+    assert [part.name for part in window.model.user_parts()] == ["second"]
+    assert window.side_view.placement.name == "second"
+
+    answers.append(QMessageBox.StandardButton.Yes)
+    bar.delete_part_button.click()
+    assert window.model.user_parts() == [] and window.side_view.placement is None
+    assert not bar.rename_part_button.isEnabled() and not bar.delete_part_button.isEnabled()
+    assert window.tool_palette.current_tool() == Tool.ADD_USER_PART
+    assert len(window.model.state.elements) == 2
+    window.close()
+
+
 def test_replacing_a_lens_from_the_lens_menu(application, monkeypatch):
     """Issue #63: "Replace with same f…" lists suitable lenses and swaps one in place."""
     window = MainWindow()  # one ACT508-200-A, beam at 555 nm
@@ -113,4 +158,23 @@ def test_replacing_one_lens_of_a_plossl_pair_asks_first(application, monkeypatch
     choose_and_replace()
     assert [lens.part_number for lens in window.model.state.elements] == ["AC508-150-A"] * 2
     assert window.model.in_plossl_pair(0)
+    window.close()
+
+
+def test_a_single_lens_is_saved_as_a_user_part_from_its_menu(application, monkeypatch, tmp_path):
+    """Issue #90: the menu asks for the vendor and part number too."""
+    window = MainWindow()  # one ACT508-200-A
+    window.model.parts_folder = tmp_path
+    dialog = UserPartDialog(window, window.model.state.elements[0])
+    assert dialog.answers() == ("ACT508-200-A", "Thorlabs", "ACT508-200-A")
+
+    monkeypatch.setattr(UserPartDialog, "ask", lambda *_args: ("My lens", "Thorlabs", ""))
+    element_menu_action(window, 0, "Save as user part…").trigger()
+    (part,) = window.model.user_parts()
+    assert part.name == "My lens" and len(part.elements) == 1
+
+    window.tool_palette.tool_actions[Tool.ADD_USER_PART].trigger()
+    window.side_view.on_scene_clicked(FakeClick(scene_point_on_axis(window.side_view, 40.0)))
+    assert len(window.model.state.elements) == 2
+    assert all(element.assembly_id is None for element in window.model.state.elements)
     window.close()

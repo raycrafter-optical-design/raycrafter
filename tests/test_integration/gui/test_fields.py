@@ -426,3 +426,13 @@ def test_the_beam_profile_is_chosen_beside_the_light(application):
     window.recompute_and_redraw()
     assert not box.isVisibleTo(editor)  # object points are uniform
     window.close()
+
+
+def test_the_scan_angle_is_said_to_be_the_optical_one(application):
+    """Galvos are specified by their mechanical angle, which is half of it (#172)."""
+    window, editor = editor_of_a_new_window(application)
+    slider = editor.mirror_sliders["max_scan_angle_deg"]
+    label = editor.form.labelForField(slider)
+
+    assert label.text() == "Max optical scan angle (deg)"
+    assert "mirror turns half" in label.toolTip() and slider.box.toolTip() == label.toolTip()

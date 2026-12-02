@@ -19,14 +19,15 @@ from OCP.BRep import BRep_Builder
 from OCP.BRepBuilderAPI import (
     BRepBuilderAPI_MakeEdge,
     BRepBuilderAPI_MakeFace,
+    BRepBuilderAPI_MakePolygon,
     BRepBuilderAPI_MakeWire,
 )
 from OCP.BRepCheck import BRepCheck_Analyzer
-from OCP.BRepPrimAPI import BRepPrimAPI_MakeCylinder, BRepPrimAPI_MakeRevol
+from OCP.BRepPrimAPI import BRepPrimAPI_MakeCylinder, BRepPrimAPI_MakePrism, BRepPrimAPI_MakeRevol
 from OCP.collections import HArray1_gp_Pnt
 from OCP.GC import GC_MakeArcOfCircle
 from OCP.GeomAPI import GeomAPI_Interpolate
-from OCP.gp import gp_Ax1, gp_Ax2, gp_Dir, gp_Pnt, gp_Trsf, gp_Vec
+from OCP.gp import gp_Ax1, gp_Ax2, gp_Dir, gp_Elips, gp_Pnt, gp_Trsf, gp_Vec
 from OCP.IFSelect import IFSelect_RetDone
 from OCP.Message import Message, Message_Gravity
 from OCP.Quantity import Quantity_Color, Quantity_ColorRGBA, Quantity_TOC_sRGB
@@ -39,7 +40,7 @@ from OCP.TopLoc import TopLoc_Location
 from OCP.TopoDS import TopoDS_Compound, TopoDS_Shape
 from OCP.XCAFDoc import XCAFDoc_ColorType, XCAFDoc_DocumentTool
 
-from raycrafter.core.prescription import LensSurface, surface_sag
+from raycrafter.core.prescription import GlassElement, LensSurface, surface_sag
 
 SAME_POINT_MM = 1e-6  # points this close are one point: no edge is made between them
 SHORTEST_ROD_MM = 1e-3  # no rod is made for a shorter stretch of a ray
@@ -53,7 +54,7 @@ class SolidError(ValueError):
 
 @dataclass
 class Part:
-    """One named thing to write: a lens (its glass solids) or a field's rays.
+    """One named thing to write: a lens (its glass solids), a mirror or a field's rays.
 
     Attributes
     ----------
@@ -63,8 +64,12 @@ class Part:
         Hex colour, e.g. ``"#3b7dd8"``.
     shapes : list of (str, TopoDS_Shape)
         Named shapes, relative to the part's origin. More than one makes a sub-assembly.
-    z_mm : float
-        Where the part's origin is on the optical axis.
+    origin_mm : tuple of float
+        Where the part's origin is in space (x, y, z).
+    rotation : numpy.ndarray, optional
+        Shape (3, 3), a proper rotation (determinant +1): the part's own axes, as columns, in
+        space. None for the identity. A reflection is refused by the kernel; a lens, which is
+        symmetric about its axis, is placed by the rotation that has the same axis.
     opacity : float
         How opaque its surfaces are, 0 to 1.
     """
@@ -72,7 +77,8 @@ class Part:
     name: str
     colour: str
     shapes: list[tuple[str, TopoDS_Shape]]
-    z_mm: float = 0.0
+    origin_mm: tuple[float, float, float] = (0.0, 0.0, 0.0)
+    rotation: np.ndarray | None = None
     opacity: float = 1.0
 
 
@@ -101,18 +107,68 @@ def rods(lines: list[np.ndarray], diameter_mm: float) -> TopoDS_Shape:
     return compound
 
 
+def plate(
+    centre: np.ndarray,
+    across: np.ndarray,
+    along: np.ndarray,
+    half_across_mm: float,
+    half_along_mm: float,
+    is_rectangle: bool,
+    back: np.ndarray,
+    thickness_mm: float,
+) -> TopoDS_Shape:
+    """A flat plate (a fold mirror) in space coordinates, as one solid.
+
+    Its face is a rectangle or an ellipse about ``centre``, with the given half sizes along the
+    unit vectors ``across`` and ``along``; the plate stands out from the face by
+    ``thickness_mm`` in the direction of the unit vector ``back`` (perpendicular to both).
+    Built where it stands, not moved: a mirror's axes may be left-handed, which no placement
+    of a solid can have.
+    """
+    origin = gp_Pnt(*(float(value) for value in centre))
+    if is_rectangle:
+        corners = [
+            centre + sign_across * half_across_mm * across + sign_along * half_along_mm * along
+            for sign_across, sign_along in ((-1, -1), (1, -1), (1, 1), (-1, 1))
+        ]
+        if np.dot(np.cross(across, along), back) < 0.0:
+            corners.reverse()  # the face must face the way the plate stands out
+        polygon = BRepBuilderAPI_MakePolygon()
+        for corner in corners:
+            polygon.Add(gp_Pnt(*(float(value) for value in corner)))
+        polygon.Close()
+        wire = polygon.Wire()
+    else:
+        major_first = half_across_mm >= half_along_mm
+        x_direction = across if major_first else along
+        ellipse = gp_Elips(
+            gp_Ax2(
+                origin, gp_Dir(*(float(v) for v in back)), gp_Dir(*(float(v) for v in x_direction))
+            ),
+            max(half_across_mm, half_along_mm),
+            min(half_across_mm, half_along_mm),
+        )
+        wire = BRepBuilderAPI_MakeWire(BRepBuilderAPI_MakeEdge(ellipse).Edge()).Wire()
+    face = BRepBuilderAPI_MakeFace(wire, True).Face()
+    step = gp_Vec(*(float(value) for value in back * thickness_mm))
+    return BRepPrimAPI_MakePrism(face, step).Shape()
+
+
 def _point(z_mm: float, height_mm: float) -> gp_Pnt:
     """A point of the profile, in the y-z plane."""
     return gp_Pnt(0.0, float(height_mm), float(z_mm))
 
 
-def _surface_profile(surface: LensSurface, vertex_z: float, semi_aperture: float) -> list:
-    """One surface's profile from the axis to the rim, as pieces of (z, height) points.
+def _surface_profile(
+    surface: LensSurface, vertex_z: float, semi_aperture: float, outer_radius: float
+) -> list:
+    """One face's profile from the axis to the edge, as pieces of (z, height) points.
 
     A piece of two points is straight and one of three an arc through them (a sphere), both
     exact. A longer one is a conic or asphere, to be made a smooth curve through its points.
-    A surface that ends before the rim (a ball lens, say) ends in a flat ring out to the rim,
-    as in the other views (``surface_sag`` clips the height).
+    A face with a narrower clear aperture than the glass element, or whose surface ends before
+    it (a ball lens, say), ends in a flat ring out to the edge, as in the other views
+    (``face_sag``).
     """
     end_height = min(semi_aperture, surface.reach_mm)
     if surface.is_flat:
@@ -127,8 +183,8 @@ def _surface_profile(surface: LensSurface, vertex_z: float, semi_aperture: float
         for sag, height in zip(surface_sag(surface, heights), heights)
     ]
     pieces = [points]
-    if end_height < semi_aperture:
-        pieces.append([points[-1], (points[-1][0], semi_aperture)])
+    if end_height < outer_radius:
+        pieces.append([points[-1], (points[-1][0], outer_radius)])
     return pieces
 
 
@@ -164,7 +220,8 @@ def glass_solid(
     front_z: float,
     back: LensSurface,
     back_z: float,
-    semi_aperture: float,
+    front_semi_aperture: float,
+    back_semi_aperture: float,
 ) -> TopoDS_Shape:
     """The solid of one glass element: its two surfaces and a round edge.
 
@@ -174,18 +231,23 @@ def glass_solid(
         The two surfaces.
     front_z, back_z : float
         z of the two surfaces' vertices, in mm.
-    semi_aperture : float
-        Radius of the cylindrical edge, in mm.
+    front_semi_aperture, back_semi_aperture : float
+        Clear radius of each face in mm. The cylindrical edge has the wider one; the narrower
+        face is flat from its own rim out to it.
 
     Raises
     ------
     SolidError
-        If the surfaces cross inside the rim, or the kernel cannot close the solid.
+        If the surfaces cross inside the edge, or the kernel cannot close the solid.
     """
-    front_pieces = _surface_profile(front, front_z, semi_aperture)
-    back_pieces = _surface_profile(back, back_z, semi_aperture)
+    outer_radius = max(front_semi_aperture, back_semi_aperture)
+    front_pieces = _surface_profile(front, front_z, front_semi_aperture, outer_radius)
+    back_pieces = _surface_profile(back, back_z, back_semi_aperture, outer_radius)
     front_rim, back_rim = front_pieces[-1][-1], back_pieces[-1][-1]
-    if back_rim[0] < front_rim[0] - SAME_POINT_MM:
+    element = GlassElement(
+        front, front_z, back, back_z, "", front_semi_aperture, back_semi_aperture
+    )
+    if element.thinnest_mm() < -SAME_POINT_MM:
         raise SolidError("its two surfaces cross before the edge of the lens.")
 
     # Once round the profile: out along the front, across the edge, in along the back and
@@ -227,10 +289,17 @@ def _colour(hex_colour: str, opacity: float) -> Quantity_ColorRGBA:
     return Quantity_ColorRGBA(Quantity_Color(red, green, blue, Quantity_TOC_sRGB), opacity)
 
 
-def _translation(z_mm: float) -> TopLoc_Location:
-    move = gp_Trsf()
-    move.SetTranslation(gp_Vec(0.0, 0.0, float(z_mm)))
-    return TopLoc_Location(move)
+def _location(
+    origin_mm: tuple[float, float, float], rotation: np.ndarray | None
+) -> TopLoc_Location:
+    """Where a part's own axes are in space: rotated, then moved to ``origin_mm``."""
+    matrix = np.eye(3) if rotation is None else np.asarray(rotation, dtype=float)
+    place = gp_Trsf()
+    # The kernel takes the three rows of the 3 x 4 matrix; it refuses one that is not a rotation.
+    place.SetValues(
+        *(float(value) for row, shift in zip(matrix, origin_mm) for value in (*row, shift))
+    )
+    return TopLoc_Location(place)
 
 
 def write_assembly(assembly_name: str, parts: list[Part], file_path: Path) -> None:
@@ -270,7 +339,7 @@ def write_assembly(assembly_name: str, parts: list[Part], file_path: Path) -> No
             for name, shape in part.shapes:
                 shape_label = add_shape(name, shape, part)
                 add_component(label, shape_label, name, TopLoc_Location())
-        add_component(assembly, label, part.name, _translation(part.z_mm))
+        add_component(assembly, label, part.name, _location(part.origin_mm, part.rotation))
     shape_tool.UpdateAssemblies()
 
     writer = STEPCAFControl_Writer()
