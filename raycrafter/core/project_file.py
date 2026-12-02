@@ -29,7 +29,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
-from raycrafter.core import fold_mirrors
+from raycrafter.core import fold_mirrors, windows
 from raycrafter.core.apertures import make_aperture
 from raycrafter.core.beam_profile import set_beam_profile
 from raycrafter.core.detector import set_detector
@@ -72,7 +72,8 @@ FORMAT_NAME = "raycrafter-project"
 # 9: named designs (#81). 10: scan mirror (#79). 11: beam profile (#133).
 # 12: aspheric surfaces (#2). 13, 14: a surface's own clear aperture and stop (#146).
 # 15: an element may be a fold mirror (#150). 16: a glass may be a model glass (#177).
-FORMAT_VERSION = 16
+# 17: an element may be a window (#185); a model glass may be given at the e line.
+FORMAT_VERSION = 17
 # Elements that touch may be listed out of order by this much, from rounding.
 Z_ORDER_TOLERANCE_MM = 1e-9
 
@@ -111,6 +112,7 @@ COMMON_LENS_KEYS = ["type", "part", "front_z_mm"]
 GLASS_LENS_KEYS = ["flipped", "surfaces"]
 PARAXIAL_LENS_KEYS = ["focal_length_mm"]
 APERTURE_KEYS = ["type", "front_z_mm", "diameter_mm"]
+WINDOW_KEYS = ["type", "front_z_mm", "diameter_mm", "thickness_mm", "material", "coating"]
 FOLD_MIRROR_KEYS = [
     "type",
     "front_z_mm",
@@ -314,6 +316,16 @@ def element_to_dict(element: AnyElement, on_bench: bool = True) -> dict:
             "width_mm": element.width_mm,
             "length_mm": element.length_mm,
             "label": element.label,
+        }
+    elif element.window is not None:
+        # A window is made from its spec (``windows``), so its surfaces are not stored.
+        data = {
+            "type": "window",
+            "front_z_mm": element.z,
+            "diameter_mm": 2.0 * element.semi_aperture,
+            "thickness_mm": element.window.thickness_mm,
+            "material": element.window.material,
+            "coating": element.window.coating,
         }
     else:
         data = _lens_to_dict(element)
@@ -802,6 +814,12 @@ def _upgrade_from_version_15(data: dict) -> dict:
     return data
 
 
+def _upgrade_from_version_16(data: dict) -> dict:
+    """Version 16 had no windows and no model glasses at the e line, which an older
+    RayCrafter could not read."""
+    return data
+
+
 def _upgrade_surfaces(data: dict) -> dict:
     """Add whatever a design's surfaces lack (``add_missing_surface_keys``)."""
     for design in _designs_in(data):
@@ -847,6 +865,7 @@ _UPGRADES: dict[int, Callable[[dict], dict]] = {
     13: _upgrade_from_version_13,
     14: _upgrade_from_version_14,
     15: _upgrade_from_version_15,
+    16: _upgrade_from_version_16,
 }
 
 
@@ -883,6 +902,7 @@ def element_from_dict(data: object, where: str, on_bench: bool = True) -> AnyEle
         "paraxial": COMMON_LENS_KEYS + PARAXIAL_LENS_KEYS,
         "aperture": APERTURE_KEYS,
         "fold_mirror": FOLD_MIRROR_KEYS,
+        "window": WINDOW_KEYS,
     }
     if element_type not in keys_of_type:
         expected = ", ".join(f'"{name}"' for name in keys_of_type)
@@ -893,6 +913,8 @@ def element_from_dict(data: object, where: str, on_bench: bool = True) -> AnyEle
         element = _aperture_from_dict(data, where)
     elif element_type == "fold_mirror":
         element = _fold_mirror_from_dict(data, where)
+    elif element_type == "window":
+        element = _window_from_dict(data, where)
     else:
         element = _lens_from_dict(data, where)
     if on_bench:
@@ -909,6 +931,19 @@ def _aperture_from_dict(data: dict, where: str) -> PlacedAperture:
     diameter_mm = None if diameter is None else _number(diameter, f"{where} diameter_mm")
     try:
         return make_aperture(_number(data["front_z_mm"], f"{where} front_z_mm"), diameter_mm)
+    except ValueError as error:
+        raise ProjectFileError(f"{where}: {error}.") from error
+
+
+def _window_from_dict(data: dict, where: str) -> PlacedLens:
+    try:
+        return windows.make_window(
+            diameter_mm=_number(data["diameter_mm"], f"{where} diameter_mm"),
+            thickness_mm=_number(data["thickness_mm"], f"{where} thickness_mm"),
+            material=_text(data["material"], f"{where} material"),
+            coating=_text(data["coating"], f"{where} coating"),
+            z=_number(data["front_z_mm"], f"{where} front_z_mm"),
+        )
     except ValueError as error:
         raise ProjectFileError(f"{where}: {error}.") from error
 

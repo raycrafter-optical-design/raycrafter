@@ -2,10 +2,11 @@
 
 ## Scope
 `c.optic_builder` `c.ray_launch` `c.aiming` `c.scan_mirror` `c.beam_profile` `c.fields`
-`c.field_colours` `c.prescription`.
+`c.field_colours` `c.prescription` `c.materials`.
 Tests: unit `test_physics` (ACT508-200-A BFL etc.; must always pass) `test_fast_trace`
 `test_stop` `test_fields` `test_field_colours` `test_finite_object` `test_paraxial_lens`
-`test_prescription` `test_aspheres` `test_scan_mirror` `test_beam_profile`.
+`test_prescription` `test_aspheres` `test_scan_mirror` `test_beam_profile` `test_windows`
+(materials, e-line model glass).
 
 ## Map
 - `c.prescription`: `LensSurface` (sphere, conic or even asphere; sag formula in the module
@@ -15,6 +16,8 @@ Tests: unit `test_physics` (ACT508-200-A BFL etc.; must always pass) `test_fast_
   `without_trailing_dummies` (a flat surface in air behind the last glass is no part of a lens,
   unless it has its own clear aperture; also applied on loading, `c.project_file`, #147).
   No OL objects.
+- `c.materials`: materials offered by name (`WINDOW_MATERIALS`), the OL data set where OL's
+  pick by name is poor (`optiland_source`: diamond = Peter 1923), labels (`material_label`).
 - `c.optic_builder`: OS -> OL `Optic` (`build_optic`), rebuilt on every update; `glass` (cached,
   shared by every build); clear apertures on every lens surface (its own, else the lens's); a set iris is a flat surface,
   an open one has none; the OL stop is the first lens surface, or the element the flds fill
@@ -62,7 +65,9 @@ Tests: unit `test_physics` (ACT508-200-A BFL etc.; must always pass) `test_fast_
   terms stays a standard surface (exact, faster).
 - A fold mirror is a tilted `_MirrorFace` surface in air: `aperture.r_max` may not exist, and
   a surface's rays are not all near its vertex z. Rays that would meet its back get NaN.
-- A model glass (index and Abbe number only) is a material name; `glass` makes OL's
+- A model glass (index and Abbe number only, at the d or e line: `MODEL nd=.. Vd=..` /
+  `MODEL ne=.. Ve=..`) is a material name; an e-line one is built as the d-line model with
+  the same e-line numbers (OL's `AbbeMaterialE` is wrong, `optiland_fix.md`); `glass` makes OL's
   `AbbeMaterial` for it, which has none of a `Material`'s data attributes: ask `c.glass_path`.
 - Load glasses through `c.optic_builder.glass`, never `Material(name)`: by name alone Optiland
   gives SF5, SF10 and SF11 the wrong data (`optiland_fix.md`).
@@ -215,3 +220,14 @@ D: `MODEL nd=... Vd=...`; `glass` builds OL's `AbbeMaterial` (Buchdahl). Zemax's
 dispersion offset is not kept (import says so). Project format 16, user part format 6. Rob agreed.
 W: every surface still names its glass, so state, files and drawings need no new field. A
 nearest catalogue glass instead would silently change the optics. Not checked against Zemax.
+
+### 261202 Custom materials: index + Abbe number at the d or e line (#184, #185)
+D: a custom material is a model glass given at the d line (glass data) or the e line (oil data
+sheets): `MODEL ne=... Ve=...`. Treated as non-absorbing. Rob's choice.
+W: oils quote n_e, V_e. OL's `AbbeMaterialE` does not keep V_e (optiland#1087, fixed, unreleased),
+so it is solved for the d-line model with the same e-line numbers. Cauchy entry rejected (rarer).
+
+### 261202 Materials named by RayCrafter take a chosen OL data set (#185)
+D: `c.materials.optiland_source` names the data set where OL's pick by name is poor: diamond =
+Peter 1923 formula (V_d 55.3). Water will be Daimon 20 C (#186).
+W: OL's defaults are tables whose dispersion is wrong (diamond V_d 65.6, water 73).

@@ -1,0 +1,183 @@
+"""Windows: flat, parallel glass plates of a chosen diameter, thickness, material and coating (#185).
+
+A window is a ``PlacedLens`` whose two surfaces are flat, made here from a ``WindowSpec``
+(kept on the lens, so it can be shown and edited as a window). Everything that works for a
+lens therefore works for a window: moving, gaps and locks, drawing, the trace, transmission
+and the project file.
+
+Its material is one of ``materials.WINDOW_MATERIALS`` or a custom model glass. Its coating is
+none, or one of the anti-reflection coatings Thorlabs and Edmund Optics put on their
+windows, with the reflectance they publish (``WINDOW_COATINGS``, taken from the lens
+catalogues' coating tables).
+
+A window that is edited keeps its place as a replaced lens does (``replacement``): a locked
+gap in front keeps its front face, else a locked gap behind keeps its back face; otherwise,
+as it has no power, it stays centred where it was. An edit that would make it overlap a
+neighbour is refused. It has no Qt code.
+"""
+
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass
+
+from raycrafter.core import replacement
+from raycrafter.core.materials import WINDOW_MATERIALS, material_label
+from raycrafter.core.prescription import LensSurface, model_glass_numbers
+from raycrafter.core.state import OpticalState, PlacedLens, WindowSpec
+from raycrafter.lenscatalog import edmund_optics, thorlabs
+from raycrafter.lenscatalog.catalog import UNCOATED, ReflectanceBands
+
+DEFAULT_DIAMETER_MM = 25.4
+DEFAULT_THICKNESS_MM = 2.0
+DEFAULT_MATERIAL = "N-BK7"
+WINDOW_NAME_PREFIX = "Window"
+
+
+@dataclass(frozen=True)
+class WindowCoating:
+    """An anti-reflection coating a window may have on both faces.
+
+    It answers ``transmission``'s questions as a catalogue entry does: its name
+    (``coating``) and the reflectance of one coated face (``coating_reflectance``).
+
+    Attributes
+    ----------
+    key : str
+        What ``WindowSpec.coating`` holds, e.g. ``"Thorlabs A"``.
+    coating : str
+        What the user is shown, e.g. ``"Thorlabs A: 350-700 nm"``.
+    reflectance_bands : ReflectanceBands
+        The reflectance of one face, band by band (see ``CatalogEntry.reflectance_bands``).
+    """
+
+    key: str
+    coating: str
+    reflectance_bands: ReflectanceBands
+
+    def coating_reflectance(self, wavelength_nm: float) -> float | None:
+        """The reflectance (0 to 1) of one coated face; None outside every band."""
+        for (shortest_nm, longest_nm), reflectance in self.reflectance_bands:
+            if shortest_nm <= wavelength_nm <= longest_nm:
+                return reflectance
+        return None
+
+
+def _vendor_coatings() -> tuple[WindowCoating, ...]:
+    """The broadband coatings Thorlabs and Edmund Optics offer on windows."""
+    thorlabs_coatings = tuple(
+        WindowCoating(
+            f"Thorlabs {code}",
+            f"Thorlabs {thorlabs.coating_name(code)}",
+            thorlabs.COATING_REFLECTANCE[code],
+        )
+        for code in ("A", "AB", "B", "C", "UV")
+    )
+    edmund_coatings = tuple(
+        WindowCoating(
+            f"Edmund {code}",
+            f"Edmund {edmund_optics.COATINGS[code][0]}",
+            edmund_optics.COATINGS[code][2],
+        )
+        for code in ("VIS 0", "VIS-EXT", "VIS-NIR", "NIR I", "NIR II", "UV-AR", "UV-VIS", "SWIR")
+    )
+    return thorlabs_coatings + edmund_coatings
+
+
+WINDOW_COATINGS: dict[str, WindowCoating] = {coating.key: coating for coating in _vendor_coatings()}
+
+
+def coating_of(spec: WindowSpec) -> WindowCoating | None:
+    """A window's coating; None if it is uncoated."""
+    return WINDOW_COATINGS.get(spec.coating)
+
+
+def window_surfaces(spec: WindowSpec) -> list[LensSurface]:
+    """The two flat surfaces of a window, front to back."""
+    return [
+        LensSurface(
+            radius=math.inf, thickness_after=spec.thickness_mm, material_after=spec.material
+        ),
+        LensSurface(radius=math.inf, thickness_after=0.0, material_after="air"),
+    ]
+
+
+def window_name(spec: WindowSpec, diameter_mm: float) -> str:
+    """What a window is called on the bench, e.g. "Window N-BK7 Ø25.4 × 2 mm"."""
+    return (
+        f"{WINDOW_NAME_PREFIX} {material_label(spec.material)} "
+        f"Ø{diameter_mm:g} × {spec.thickness_mm:g} mm"
+    )
+
+
+def check_spec(spec: WindowSpec, diameter_mm: float) -> None:
+    """Refuse a window that cannot be made.
+
+    Raises
+    ------
+    ValueError
+        If a size is not positive, or the material or coating is not one offered.
+    """
+    if not diameter_mm > 0.0:
+        raise ValueError("A window needs a diameter greater than 0 mm")
+    if not spec.thickness_mm > 0.0:
+        raise ValueError("A window needs a thickness greater than 0 mm")
+    offered = {material.name for material in WINDOW_MATERIALS}
+    if spec.material not in offered and model_glass_numbers(spec.material) is None:
+        raise ValueError(f"{spec.material} is not a window material RayCrafter offers")
+    if spec.coating != UNCOATED and spec.coating not in WINDOW_COATINGS:
+        raise ValueError(f"{spec.coating} is not a window coating RayCrafter offers")
+
+
+def make_window(
+    diameter_mm: float = DEFAULT_DIAMETER_MM,
+    thickness_mm: float = DEFAULT_THICKNESS_MM,
+    material: str = DEFAULT_MATERIAL,
+    coating: str = UNCOATED,
+    z: float = 0.0,
+) -> PlacedLens:
+    """A window with its front face at ``z``, not yet on the bench.
+
+    Raises
+    ------
+    ValueError
+        As ``check_spec``.
+    """
+    spec = WindowSpec(material=material, thickness_mm=thickness_mm, coating=coating)
+    check_spec(spec, diameter_mm)
+    return PlacedLens(
+        part_number=window_name(spec, diameter_mm),
+        surfaces=window_surfaces(spec),
+        semi_aperture=diameter_mm / 2.0,
+        z=z,
+        window=spec,
+    )
+
+
+def is_window(element: object) -> bool:
+    """True for a window."""
+    return isinstance(element, PlacedLens) and element.window is not None
+
+
+def set_window(
+    state: OpticalState,
+    element_index: int,
+    diameter_mm: float,
+    thickness_mm: float,
+    material: str,
+    coating: str,
+) -> None:
+    """Give a window on the bench a new size, material or coating, placed as the module
+    docstring says.
+
+    Raises
+    ------
+    ValueError
+        If the element is not a window, the new one cannot be made (``check_spec``) or would
+        overlap a neighbour. Nothing is changed then.
+    """
+    window = state.elements[element_index]
+    if not is_window(window):
+        raise ValueError(f"{window.name} is not a window")
+    new_window = make_window(diameter_mm, thickness_mm, material, coating, window.z)
+    replacement.replace_lens(state, element_index, new_window)

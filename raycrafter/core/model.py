@@ -90,6 +90,7 @@ from raycrafter.core import (
     user_parts,
     vignetting,
     wavefront,
+    windows,
     zmx_export,
     zmx_import,
     zmx_left_out,
@@ -113,7 +114,7 @@ from raycrafter.core.state import (
 )
 from raycrafter.core.user_parts import UserPart
 from raycrafter.lenscatalog import thorlabs, vendors
-from raycrafter.lenscatalog.catalog import CatalogEntry, LensCatalog
+from raycrafter.lenscatalog.catalog import UNCOATED, CatalogEntry, LensCatalog
 
 DEFAULT_LENS_PART = "ACT508-200-A"  # the lens placed when the model is created
 
@@ -205,6 +206,28 @@ class OpticalModel:
     ) -> None:
         """Change a paraxial lens's focal length and diameter (``placement.set_paraxial_lens``)."""
         placement.set_paraxial_lens(self.state, element_index, focal_length_mm, diameter_mm)
+
+    @staticmethod
+    def make_window(
+        diameter_mm: float = windows.DEFAULT_DIAMETER_MM,
+        thickness_mm: float = windows.DEFAULT_THICKNESS_MM,
+        material: str = windows.DEFAULT_MATERIAL,
+        coating: str = UNCOATED,
+        z: float = INITIAL_LENS_Z,
+    ) -> PlacedLens:
+        """A flat glass window at ``z``, not yet on the bench (``windows.make_window``)."""
+        return windows.make_window(diameter_mm, thickness_mm, material, coating, z)
+
+    def set_window(
+        self,
+        element_index: int,
+        diameter_mm: float,
+        thickness_mm: float,
+        material: str,
+        coating: str,
+    ) -> None:
+        """Change a window's size, material or coating (``windows.set_window``)."""
+        windows.set_window(self.state, element_index, diameter_mm, thickness_mm, material, coating)
 
     def add_lens(self, part_number: str, vendor: str | None = None) -> PlacedLens:
         """Place a catalogue lens just after the last one and return it (``placement.append_element``)."""

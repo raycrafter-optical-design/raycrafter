@@ -49,6 +49,29 @@ def plain_reference(element: ElementRef) -> ElementRef:
 
 
 @dataclass
+class WindowSpec:
+    """What makes a lens a window: a flat, parallel plate (see ``raycrafter.core.windows``).
+
+    Its diameter is the lens's (``PlacedLens.semi_aperture``) and its surfaces follow from
+    these; the spec is kept so the window can be shown and edited as a window.
+
+    Attributes
+    ----------
+    material : str
+        The glass, as a surface names it (``raycrafter.core.materials``).
+    thickness_mm : float
+        Centre thickness, in mm.
+    coating : str
+        The coating of both faces (a key of ``windows.WINDOW_COATINGS``), or
+        ``windows.UNCOATED``.
+    """
+
+    material: str
+    thickness_mm: float
+    coating: str
+
+
+@dataclass
 class PlacedLens:
     """One lens on the optical axis: its prescription, position, orientation and size.
 
@@ -97,6 +120,8 @@ class PlacedLens:
     element_id : str
         Names this element however it is moved (see ``new_element_id``). Not compared: two
         benches that differ only in ids are the same design.
+    window : WindowSpec or None
+        Set only for a window, a flat plate RayCrafter makes itself (#185).
     """
 
     part_number: str
@@ -113,6 +138,7 @@ class PlacedLens:
     is_stop: bool = False
     is_back_aperture: bool = False
     element_id: str = field(default_factory=new_element_id, compare=False)
+    window: WindowSpec | None = None
 
     @property
     def is_paraxial(self) -> bool:
@@ -798,7 +824,8 @@ def _element_from_dict(data: dict) -> AnyElement:
     if "diameter_mm" in data:
         return PlacedAperture(**data)
     surfaces = [LensSurface(**surface) for surface in data["surfaces"]]
-    return PlacedLens(**{**data, "surfaces": surfaces})
+    window = None if data.get("window") is None else WindowSpec(**data["window"])
+    return PlacedLens(**{**data, "surfaces": surfaces, "window": window})
 
 
 def state_from_dict(data: dict) -> OpticalState:

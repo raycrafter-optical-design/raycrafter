@@ -236,3 +236,9 @@ W: OL traces them. In one file, leaving them out gives its stored image semi-dia
 tracing them gives twice that. None of the catalogue files sets the flag.
 N: 261202 confirmed in OpticStudio 2024 (24.1.3): its API reports those surfaces ignored, Rob saw
 them greyed out, and RaCr's rays at the stop match to 1.2e-8 mm (evaluation `relay_custom_spha`).
+
+### 261202 Project format 17, user part format 7: windows (#185)
+D: element type "window" holds its spec (diameter, thickness, material, coating), not surfaces;
+rebuilt by `c.windows.make_window`. A model glass may be given at the e line. Old files: no change.
+W: the surfaces follow from the spec; storing both could disagree.
+N: `c.project_file` is now ~1160 lines; the split of the upgrade steps (261201 note) is still due.

@@ -17,7 +17,8 @@ Along the central ray of a field (``glass_path``):
     uncoated, which a real coating may exceed.
 
 Which coating a lens has comes from the catalogue, by its vendor and part number; a lens
-that is not in it is taken to be uncoated. Paraxial lenses lose nothing. Light reflected more than once
+that is not in it is taken to be uncoated; a window has its own (``windows``). Paraxial
+lenses lose nothing. Light reflected more than once
 (ghosts) is counted as lost. Light blocked by rims and apertures is not a loss counted here.
 
 It has no Qt code.
@@ -40,6 +41,7 @@ from raycrafter.core.glass_path import (
 )
 from raycrafter.core.optic_builder import glass
 from raycrafter.core.state import OpticalState, PlacedLens, PlacedMirror
+from raycrafter.core.windows import WindowCoating, coating_of
 from raycrafter.lenscatalog import vendors
 from raycrafter.lenscatalog.catalog import (
     COATING_NOT_STATED,
@@ -289,16 +291,20 @@ def fresnel_reflectance(index_before: np.ndarray, index_after: np.ndarray) -> np
 
 def _catalog_entry(
     state: OpticalState, crossing: SurfaceCrossing, catalog: LensCatalog
-) -> CatalogEntry | None:
-    """The catalogue entry of the lens a surface belongs to; None if it is not in it."""
+) -> CatalogEntry | WindowCoating | None:
+    """Where the coating of the lens a surface belongs to is described: its catalogue entry,
+    or a window's own coating; None if the lens is not in the catalogue."""
     lens = state.elements[crossing.element_index]
     assert isinstance(lens, PlacedLens)  # apertures have no glass surfaces
+    if lens.window is not None:
+        coating = coating_of(lens.window)
+        return WindowCoating(UNCOATED, UNCOATED, ()) if coating is None else coating
     return catalog.get(crossing.lens_name, lens.vendor)
 
 
 def _reflection(
     crossing: SurfaceCrossing,
-    entry: CatalogEntry | None,
+    entry: CatalogEntry | WindowCoating | None,
     wavelengths_nm: np.ndarray,
     notes: list[str],
 ) -> tuple[str, str, np.ndarray]:

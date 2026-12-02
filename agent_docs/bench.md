@@ -1,12 +1,12 @@
 # bench: the bench state and every edit to it
 
 ## Scope
-`c.__init__` (exports OM) `c.state` `c.model` `c.placement` `c.apertures` `c.fold_mirrors` `c.detector`
+`c.__init__` (exports OM) `c.state` `c.model` `c.placement` `c.apertures` `c.fold_mirrors` `c.windows` `c.detector`
 `c.stop` `c.back_aperture` `c.key_planes` `c.moving` `c.gaps` `c.assemblies` `c.plossl` `c.replacement` `c.gap_optimisation` `c.focusing` `c.focal_links` `c.history` `c.examples`
 `c.named_designs`.
 Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane` `test_assemblies`
 `test_plossl` `test_lens_replacement` `test_gap_optimisation` `test_undo` `test_unsaved_changes`
-`test_apertures` `test_fold_mirrors` `test_aperture_in_locked_gap` `test_detector` `test_stop` `test_back_aperture`
+`test_apertures` `test_fold_mirrors` `test_windows` `test_aperture_in_locked_gap` `test_detector` `test_stop` `test_back_aperture`
 `test_key_planes` `test_focusing` `test_focal_links` `test_examples`; gui `test_placing` `test_gaps` `test_assemblies` `test_undo`
 `test_apertures` `test_detector`.
 
@@ -26,6 +26,9 @@ Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane
 - `c.fold_mirrors`: flat fold mirrors (`PlacedMirror`, #150): `make_mirror`, `set_mirror`,
   `face_axes`, `rim_points` (outline for drawing). Traced unfolded, as a tilted air surface with
   the face's outline (`c.optic_builder`); `z` stays distance along the light.
+- `c.windows`: flat plates (#185): `make_window`, `set_window` (placed as a replaced lens:
+  locked gaps first, else centred), `WINDOW_COATINGS` (Thorlabs and Edmund tables). A window
+  is a `PlacedLens` with `window` (`WindowSpec`: material, thickness, coating) set.
 - `c.detector`: the sensor on the IP (`OS.detector`, one at most): `set_detector`,
   `changed_detector`, `remove_detector`, `place_detector`; equal-area `pupil_points` and
   `contains`. `c.analysis` traces them.
@@ -315,3 +318,10 @@ Right-click menu of the Focus button; "Lock focus" follows it. Rob asked for Zem
 plausible alternative.
 W: with spherical aberration the smallest spot is a ring. Zemax's Quick Focus has spot radial, x,
 y, and wavefront; x and y are for astigmatism. Zemax averages all flds and wavelengths; RaCr not.
+
+### 261202 A window is a PlacedLens made from a WindowSpec (#185)
+D: flat plate = `PlacedLens` with two flat surfaces and `window` (material, thickness, coating);
+diameter = lens's. Saved as its spec (element type "window"). Edits go through
+`replacement.replace_lens`. Coatings: Thorlabs and Edmund broadband tables. Rob agreed.
+W: every lens rule (move, locks, drawing, trace, transmission, STEP, ZMX) works unchanged; a new
+element kind would touch every one.
