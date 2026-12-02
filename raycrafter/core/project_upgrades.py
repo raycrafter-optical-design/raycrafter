@@ -203,6 +203,13 @@ def add_missing_element_keys(elements: object) -> None:
                 element.setdefault("medium_after", "air")
 
 
+def _upgrade_from_version_18(data: dict) -> dict:
+    """Version 18 had a flat image."""
+    for design in designs_in(data):
+        design.setdefault("image_radius_mm", None)
+    return data
+
+
 # Format version -> function that turns a file of that version into the next version's layout.
 UPGRADES: dict[int, Callable[[dict], dict]] = {
     1: _upgrade_from_version_1,
@@ -222,4 +229,5 @@ UPGRADES: dict[int, Callable[[dict], dict]] = {
     15: _upgrade_from_version_15,
     16: _upgrade_from_version_16,
     17: _upgrade_from_version_17,
+    18: _upgrade_from_version_18,
 }

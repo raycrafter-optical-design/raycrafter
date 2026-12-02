@@ -327,7 +327,9 @@ def _add_element_and_image_surfaces(optic: Optic, state: OpticalState) -> None:
             is_stop=True,
             **_material(state.medium_at_source()),
         )
-        optic.surfaces.add(index=2, **_material(state.medium_at_source()))
+        optic.surfaces.add(
+            index=2, radius=state.image_radius_mm, **_material(state.medium_at_source())
+        )
         return
 
     first_lens = next((element for element in surfaced if isinstance(element, PlacedLens)), None)
@@ -411,7 +413,9 @@ def _add_element_and_image_surfaces(optic: Optic, state: OpticalState) -> None:
                 _check_asphere_intersections(optic, surface_index)
             surface_index += 1
     # The image is in the gap's medium too: a ray's slope there is its slope in that medium.
-    optic.surfaces.add(index=surface_index, **_material(state.image_medium()))
+    optic.surfaces.add(
+        index=surface_index, radius=state.image_radius_mm, **_material(state.image_medium())
+    )
 
 
 def _material(name: str) -> dict[str, BaseMaterial]:

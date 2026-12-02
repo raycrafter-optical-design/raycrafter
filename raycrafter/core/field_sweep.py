@@ -320,7 +320,12 @@ def _trace_spots(
         index = image_index(state, light.wavelength_nm)
         spots.append(
             spot_from_rays(
-                rays, light.wavelength_um, spot_rays, brightness=weights, image_index=index
+                rays,
+                light.wavelength_um,
+                spot_rays,
+                brightness=weights,
+                image_index=index,
+                image_radius_mm=state.image_radius_mm,
             )
         )
         if getting_through[chief]:

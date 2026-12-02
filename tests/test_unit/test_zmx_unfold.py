@@ -736,17 +736,20 @@ def test_an_scbd_line_that_tilts_nothing_is_no_reason_to_refuse(tmp_path):
     load(tmp_path, zmx_text(blocks))
 
 
-@pytest.mark.parametrize(
-    ("image", "said"),
-    [
-        (plain(0, 1.0 / 113.0), "curved (radius 113 mm)"),
-        (plain(0, -1.0 / 50.0), "curved (radius 50 mm)"),
-        (plain(0), None),
-    ],
-)
-def test_a_curved_image_surface_is_made_flat_with_a_note(tmp_path, image, said):
-    blocks = [plain("INFINITY"), plain(40, 0.0, "STOP"), image]
+@pytest.mark.parametrize("radius_mm", [113.0, -50.0, math.inf])
+def test_the_image_surface_is_imported_with_its_curvature(tmp_path, radius_mm):
+    blocks = [plain("INFINITY"), plain(40, 0.0, "STOP"), plain(0, 1.0 / radius_mm)]
 
-    notes = " ".join(load(tmp_path, zmx_text(blocks)).notes)
+    result = load(tmp_path, zmx_text(blocks))
 
-    assert (said in notes) if said else ("image surface" not in notes)
+    assert result.state.image_radius_mm == pytest.approx(radius_mm)
+    assert not any("image surface" in note for note in result.notes)
+
+
+def test_an_aspheric_image_surface_is_made_flat_with_a_note(tmp_path):
+    blocks = [plain("INFINITY"), plain(40, 0.0, "STOP"), plain(0, 0.01, "CONI -1")]
+
+    result = load(tmp_path, zmx_text(blocks))
+
+    assert math.isinf(result.state.image_radius_mm)
+    assert any("made flat, as it is not a sphere" in note for note in result.notes)
