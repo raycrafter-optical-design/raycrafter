@@ -50,6 +50,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field, replace
 
 import numpy as np
+from optiland.optic import Optic
 
 from raycrafter.core.analysis import transmitted
 from raycrafter.core.beam_profile import (
@@ -63,6 +64,7 @@ from raycrafter.core.fields import swung_to_angle
 from raycrafter.core.ideal_lens_path import path_correction
 from raycrafter.core.media import image_index, medium_index
 from raycrafter.core.optic_builder import build_optic
+from raycrafter.core.pupil_fit import LightBox, find_light_box
 from raycrafter.core.ray_launch import join_rays, launch_fields_reporting, trace_rays
 from raycrafter.core.state import AnyField, BeamField, OpticalState
 
@@ -79,6 +81,7 @@ WAVEFRONT_POINTS = 11  # field angles from 0 to the largest
 FOCUS_SHRINK = 0.5
 # The most the phase may change between neighbouring rays (waves) for their sum to be right.
 LARGEST_PHASE_STEP_WAVES = 0.5
+CANNOT_FILL_STOP = "The field cannot fill the stop"
 NO_IMAGE_REASON = (
     "No diffraction image: the image plane is far from any focus, or the output is collimated"
 )
@@ -128,6 +131,9 @@ class PupilWave:
     # Of its wave: the square root of the ray's brightness (``beam_profile.ray_weights``).
     amplitude: np.ndarray = field(default_factory=lambda: np.empty(0))
     fraction_through: float = 0.0  # of the light launched
+    # True if the standard grid over the whole pupil had rays blocked: the rays are then those
+    # of a grid over the light that gets through (``trace_wavefronts``).
+    some_rays_cut: bool = False
     spot_rms_mm: float = float("nan")  # of the rays on the image plane (geometric)
     focus_ratio: float = float("nan")  # their spread there over that leaving the last element
     divergence_urad: float = float("nan")  # RMS angle of the rays to their mean direction
@@ -327,14 +333,78 @@ def trace_wavefronts(
     state: OpticalState, lights: list[AnyField], samples_across: int
 ) -> list[PupilWave]:
     """The pupil waves of several fields of one kind, traced together (see the module
-    docstring). They need not be fields of the bench."""
+    docstring). They need not be fields of the bench.
+
+    A grid of ``samples_across`` rays across the whole pupil is traced first. Where a field
+    has some of its rays blocked by a rim or an aperture, the part of the pupil whose light
+    gets through is found (``pupil_fit.find_light_box``) and a grid of the same size is laid
+    over that instead: nearly all its rays carry light, and the edge of the light is placed to
+    within a few thousandths of the opening's radius, not to a grid step of the whole pupil.
+    Each ray keeps the brightness of its place in the whole pupil (``beam_profile``). The chief
+    ray (the centre of the whole pupil) is still the reference when it gets through; when it
+    is blocked, the reference is the mean of the rays that do, as before.
+    """
     waves = [PupilWave(light.wavelength_nm) for light in lights]
     if not state.lenses:
         return [replace(wave, unavailable_reason="No lens on the bench") for wave in waves]
+    optic = build_optic(state)
     grid_x, grid_y, row, column = pupil_grid(samples_across)
+    waves = _trace_lights(state, optic, lights, grid_x, grid_y, row, column)
+    for number, (light, wave) in enumerate(zip(lights, waves)):
+        if not wave.some_rays_cut or wave.unavailable_reason == CANNOT_FILL_STOP:
+            continue
+        box = find_light_box(state, optic, light)
+        if box is None:
+            continue
+        fitted_x, fitted_y, fitted_row, fitted_column = _box_grid(box, samples_across)
+        (fitted,) = _trace_lights(
+            state, optic, [light], fitted_x, fitted_y, fitted_row, fitted_column
+        )
+        if fitted.unavailable_reason:
+            continue
+        # The light through, as the area of pupil each ray stands for times its brightness,
+        # over that of the whole unit disc (pi times the mean brightness).
+        cell_area = float(np.prod(2.0 * box.half_width / (samples_across - 1)))
+        whole = np.pi * ray_weights(state, light, grid_x, grid_y).mean()
+        fitted.fraction_through = min(1.0, float(np.sum(fitted.amplitude**2)) * cell_area / whole)
+        fitted.some_rays_cut = True
+        waves[number] = fitted
+    return waves
+
+
+def _box_grid(
+    box: LightBox, samples_across: int
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """A square grid over the box of the pupil that the light gets through, as ``pupil_grid``
+    gives one over the whole pupil: x, y, row and column of the points in the unit disc."""
+    line_x, line_y = (
+        np.linspace(
+            box.centre[axis] - box.half_width[axis],
+            box.centre[axis] + box.half_width[axis],
+            samples_across,
+        )
+        for axis in (0, 1)
+    )
+    column, row = np.meshgrid(np.arange(samples_across), np.arange(samples_across))
+    x, y = line_x[column], line_y[row]
+    inside = x**2 + y**2 <= 1.0 + 1e-12
+    return x[inside], y[inside], row[inside], column[inside]
+
+
+def _trace_lights(
+    state: OpticalState,
+    optic: Optic,
+    lights: list[AnyField],
+    grid_x: np.ndarray,
+    grid_y: np.ndarray,
+    row: np.ndarray,
+    column: np.ndarray,
+) -> list[PupilWave]:
+    """The pupil waves of fields, all traced with the same grid of pupil points (with their
+    place ``row`` and ``column`` in it)."""
+    waves = [PupilWave(light.wavelength_nm) for light in lights]
     # The chief ray (0, 0) goes first, then the grid.
     pupil_x, pupil_y = np.append(0.0, grid_x), np.append(0.0, grid_y)
-    optic = build_optic(state)
     launched, unaimable = launch_fields_reporting(state, lights, optic, pupil_x, pupil_y)
     rays = join_rays(launched)
     # Read before the trace moves the rays on.
@@ -358,8 +428,9 @@ def trace_wavefronts(
         wave = waves[number]
         own = groups[number]
         through = arrived[own][1:]
+        wave.some_rays_cut = not bool(through.all())
         if number in unaimable:
-            wave.unavailable_reason = "The field cannot fill the stop"
+            wave.unavailable_reason = CANNOT_FILL_STOP
             continue
         if through.sum() < 3:
             wave.unavailable_reason = "No light gets through"
@@ -600,15 +671,13 @@ def compute_wavefront_vs_field(
         finer = trace_wavefronts(state, [swept[n] for n in too_steep], FINE_PUPIL_SAMPLES)
         for number, wave in zip(too_steep, finer):
             waves[number] = _against_plane_wave(wave) if collimated else wave
-    ray_count = {n: pupil_grid(n)[0].size for n in (SWEEP_PUPIL_SAMPLES, FINE_PUPIL_SAMPLES)}
     unresolved = False
     for number, wave in enumerate(waves):
         if wave.unavailable_reason:
             continue
         place = np.unravel_index(number, shape)
         result.rms_waves[place] = wave.rms_waves
-        samples = FINE_PUPIL_SAMPLES if number in too_steep else SWEEP_PUPIL_SAMPLES
-        result.vignetted[place] = wave.phase_mm.size < ray_count[samples]
+        result.vignetted[place] = wave.some_rays_cut
         if wave.is_resolved:
             result.strehl[place] = wave.strehl()[0]
         else:

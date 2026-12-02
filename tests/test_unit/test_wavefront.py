@@ -257,3 +257,39 @@ def test_the_agent_tools_and_the_report():
     assert len(sweep["curves"][0]["strehl"]) == 3
     page = build_report_html(OpticalModel())
     assert 'data-key="psf"' in page and 'data-key="wavefront_vs_field"' in page
+
+
+def test_a_design_with_nothing_cut_is_traced_over_the_whole_pupil_as_before():
+    """#174: the grid is laid over the light that gets through only where something is cut;
+    the numbers of the default bench are those it gave before (recorded from the old code)."""
+    state = Bench()._state()
+
+    (wave,) = trace_wavefronts(state, [state.selected_field], 65)
+    result = compute_psf(state)
+    mtf = Bench().mtf()
+
+    assert not wave.some_rays_cut
+    assert wave.phase_mm.size == pupil_grid(65)[0].size
+    assert wave.fraction_through == 1.0
+    assert result.strehl == pytest.approx(0.038891271061344886, abs=1e-9)
+    assert result.rms_wavefront_waves == pytest.approx(0.45376892372326316, abs=1e-9)
+    assert result.intensity.sum() == pytest.approx(40.59891511194614, abs=1e-9)
+    assert mtf.frequency[-1] == pytest.approx(90.12786154223886, abs=1e-9)
+    assert mtf.tangential[30] == pytest.approx(0.04009899623568988, abs=1e-9)
+
+
+def test_a_cut_beam_is_sampled_over_the_light_that_gets_through():
+    """#174: a rim that passes a third of the beam's width leaves a grid of rays nearly all of
+    which get through, brighter rays where the beam is, and the share of the light kept."""
+    bench = Bench(empty=True)
+    bench.add_lens("AC254-200-A", front_z_mm=100.0)
+    bench.add_aperture(60.0, 8.0)
+    bench.set_field(0, diameter_mm=24.0, wavelength_nm=WAVELENGTH_NM)
+    bench.autofocus()
+    state = bench.state()
+
+    (wave,) = trace_wavefronts(state, [state.selected_field], 65)
+
+    assert wave.some_rays_cut
+    assert wave.phase_mm.size > 0.7 * pupil_grid(65)[0].size
+    assert wave.fraction_through == pytest.approx((4.0 / 12.0) ** 2, rel=0.02)

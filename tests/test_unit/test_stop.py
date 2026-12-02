@@ -259,8 +259,9 @@ def test_every_analysis_runs_with_filled_fields():
     assert model.compute_distortion().has_grid
     # The object is put at the lens's front focal point, so the output is collimated.
     assert "collimated" in model.compute_mtf().unavailable_reason
+    # Inside the focal length the image is virtual: no diffraction image on the image plane.
     model.set_source_z(50.0)
-    assert model.compute_mtf().tangential.size
+    assert model.compute_mtf().unavailable_reason.startswith("No diffraction image")
 
 
 def test_gap_optimisation_works_with_filled_fields():

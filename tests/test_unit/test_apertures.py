@@ -104,7 +104,8 @@ def test_a_closed_aperture_blocks_every_ray(model, z):
     add_iris(model, z, 0.0)
     fast = model.trace_fast()
     assert not fast.spot.has_light
-    assert not model.compute_mtf().frequency.size
+    blocked = model.compute_mtf()
+    assert not blocked.frequency.size and blocked.unavailable_reason == "No light gets through"
     assert not np.isfinite(model.compute_f_number().f_number)
 
 
