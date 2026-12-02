@@ -51,8 +51,7 @@ the file's own rays in ``zmx_import``.
 
 Ignored surfaces are taken out here too (#182). A surface set to "Ignore This Surface" in
 Zemax is not part of the system, nor is its thickness, but Optiland traces it. The flag is
-the sixth number of the surface's ``HIDE`` line, found from a file whose own semi-diameters
-fit only with the flagged surfaces left out.
+the sixth number of the surface's ``HIDE`` line (confirmed in OpticStudio 2024).
 
 This module has no Qt code and does not use Optiland.
 """

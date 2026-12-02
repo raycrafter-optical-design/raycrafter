@@ -234,3 +234,5 @@ D: a surface whose sixth `HIDE` number is 1 is dropped with its thickness by `c.
 with a note. Not yet confirmed in OpticStudio.
 W: OL traces them. In one file, leaving them out gives its stored image semi-diameter to 1 nm;
 tracing them gives twice that. None of the catalogue files sets the flag.
+N: 261202 confirmed in OpticStudio 2024 (24.1.3): its API reports those surfaces ignored, Rob saw
+them greyed out, and RaCr's rays at the stop match to 1.2e-8 mm (evaluation `relay_custom_spha`).
