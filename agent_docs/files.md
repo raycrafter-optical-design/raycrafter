@@ -88,6 +88,7 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
 - A fold never moves the source plane: beams are defined at the stop or first lens as ever,
   and mirrors may stand in front of them (`placement.source_plane_problem`). Several
   configurations (MNUM): the saved one is imported, with a note.
+- A curved image surface is imported flat, with a note (`_curved_image_notes`, #171).
 - Project format 12 and user part format 2 added each surface's conic and coefficients
   (`add_missing_surface_keys` upgrades older ones).
 - Formats 13 and 14 (user parts 3 and 4) added a surface's own aperture and stop (#146). The log's

@@ -734,3 +734,19 @@ def test_an_scbd_line_that_tilts_nothing_is_no_reason_to_refuse(tmp_path):
     blocks = [plain("INFINITY"), plain(4, 0.0, "STOP", "SCBD 1 0 0 0 0 0 0 0"), plain(0)]
 
     load(tmp_path, zmx_text(blocks))
+
+
+@pytest.mark.parametrize(
+    ("image", "said"),
+    [
+        (plain(0, 1.0 / 113.0), "curved (radius 113 mm)"),
+        (plain(0, -1.0 / 50.0), "curved (radius 50 mm)"),
+        (plain(0), None),
+    ],
+)
+def test_a_curved_image_surface_is_made_flat_with_a_note(tmp_path, image, said):
+    blocks = [plain("INFINITY"), plain(40, 0.0, "STOP"), image]
+
+    notes = " ".join(load(tmp_path, zmx_text(blocks)).notes)
+
+    assert (said in notes) if said else ("image surface" not in notes)

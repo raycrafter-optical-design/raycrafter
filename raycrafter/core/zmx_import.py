@@ -20,10 +20,12 @@ Surface numbers in messages are always the file's, whatever Optiland's are.
 
 Some things a Zemax file can describe have no place in RayCrafter yet. Tilts, decentres,
 mirrors that are not simple folds (see ``zmx_unfold``) and surfaces other than spheres,
-conics and even aspheres without an r^2 term make the import fail with ``ZmxImportError``.
+conics and even aspheres without an r^2 term make the import fail with ``ZmxImportError``;
+so does a surface tilted or decentred by SCBD, which Optiland does not read.
 Others are simplified, and each simplification is reported in ``ZmxImport.notes`` so the user
-can be told, as is a file with several configurations (only one is imported). A surface tilted or
-decentred by SCBD, which Optiland does not read, makes the import fail too.
+can be told (such as a curved image surface, made flat), as is a file with several
+configurations (only one is imported).
+
 Because the import is lossy, the file's exact bytes are kept with the design
 (``OpticalState.imported_from``) and saved in its project file, so it can be imported again.
 
@@ -178,6 +180,7 @@ def load_zmx(file_path: str, catalog: LensCatalog) -> ZmxImport:
         if unfolded is not None:
             notes += _ignored_surface_notes(unfolded.ignored_surface_numbers)
         grouping = _lenses_from_surfaces(surfaces, surface_extras, catalog, notes, file_numbers)
+        notes += _curved_image_notes(surfaces[-1])
         surface_z = _surface_z_values(surfaces)
         faces = mirror_faces(folds, surface_z)
 
@@ -273,6 +276,24 @@ def _ignored_surface_notes(numbers: list[int]) -> list[str]:
         return []
     listed = ", ".join(str(number) for number in numbers)
     return [f"Left out the surfaces Zemax is set to ignore: {listed}."]
+
+
+def _curved_image_notes(image_surface) -> list[str]:
+    """A note if the file's image surface is curved: RayCrafter's image is a plane (#171)."""
+    geometry = image_surface.geometry
+    radius_mm = float(getattr(geometry, "radius", math.inf))
+    coefficients = getattr(geometry, "coefficients", None)
+    if math.isfinite(radius_mm) and radius_mm != 0.0:
+        # The size only: unfolding fold mirrors may have turned the sign round.
+        shape = f"radius {abs(radius_mm):.6g} mm"
+    elif coefficients is not None and any(float(value) != 0.0 for value in coefficients):
+        shape = "an asphere"
+    else:
+        return []
+    return [
+        f"The file's image surface is curved ({shape}). RayCrafter's image is flat, so spots "
+        "and other results away from the axis differ from Zemax's."
+    ]
 
 
 def _file_surface_numbers(unfolded: UnfoldedZmx | None, surface_count: int) -> list[int]:
