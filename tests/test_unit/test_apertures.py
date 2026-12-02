@@ -82,7 +82,7 @@ def test_a_set_aperture_blocks_exactly_the_rays_outside_it(diameter_mm):
     add_iris(bench, 60.0, diameter_mm)
     pupil_x, pupil_y = pupil_points("hexapolar", 6)
     inside = np.hypot(pupil_x, pupil_y) * 5.0 <= diameter_mm / 2.0 + 1e-9
-    assert bench.trace_fast().spot.position_y.size == inside.sum()
+    assert bench.trace_fast().spot.pattern_rays_through == inside.sum()
 
 
 def test_a_set_aperture_behind_a_lens_blocks_by_the_height_there(model):
@@ -212,7 +212,7 @@ def test_with_object_points_nothing_can_stand_in_front_of_the_object_plane():
     bench.set_source_z(24.0)
     with pytest.raises(ValueError, match="object plane"):
         add_iris(bench, 22.0)
-    assert bench.free_front_z(0.0, 0.0, first_lens_offset_mm=None) == pytest.approx(24.0)
+    assert bench.free_front_z([bench.make_aperture(0.0)], 0.0) == pytest.approx(24.0)
     add_iris(bench, 27.0)
     with pytest.raises(ValueError, match="at least"):
         bench.set_source_gap(2.0)  # the iris would end up in front of the object
@@ -323,7 +323,7 @@ def test_an_assembly_with_an_aperture_flips_and_is_saved_as_a_part(model, tmp_pa
     assert model.state.source_z == lens.z
 
     model.parts_folder = tmp_path
-    model.save_assembly_as_part(0, "stopped")
+    model.save_user_part(0, "stopped")
     part = model.user_part("stopped")
     assert [type(element) for element in part.elements] == [PlacedAperture, PlacedLens]
     assert part.elements[0].diameter_mm == 8.0

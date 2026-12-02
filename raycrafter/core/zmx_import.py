@@ -1150,7 +1150,8 @@ def _blocks_the_fields(state: OpticalState, aperture: PlacedAperture) -> bool:
     """True if fewer rays of some field get through with this aperture than without it."""
     without = replace(state, elements=[each for each in state.elements if each is not aperture])
     return any(
-        len(trace_spot(state, light).x) < len(trace_spot(without, light).x)
+        trace_spot(state, light).pattern_rays_through
+        < trace_spot(without, light).pattern_rays_through
         for light in state.fields
     )
 

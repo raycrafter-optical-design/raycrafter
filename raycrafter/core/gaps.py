@@ -26,6 +26,7 @@ from raycrafter.core.state import AnyElement, OpticalState, PlacedLens, is_thin_
 
 MIN_IMAGE_GAP_MM = 1.0  # the image plane stays at least this far behind the last lens
 SURFACE_SAMPLE_COUNT = 200  # heights at which two facing surfaces are compared
+GAP_TOLERANCE_MM = 1e-9  # gaps may differ by rounding
 SOURCE_GAP_INDEX = -1  # the element_index of the gap from the source plane to the first lens
 # What a paraxial lens presents to its neighbours: a plane.
 FLAT_SURFACE = LensSurface(math.inf, 0.0, "air")
@@ -269,8 +270,48 @@ def minimum_gap_mm(state: OpticalState, element_index: int) -> float:
     _check_element_index(state, element_index)
     if element_index == len(state.elements) - 1:
         return MIN_IMAGE_GAP_MM
-    left, right = state.elements[element_index], state.elements[element_index + 1]
-    return max(0.0, -closest_sag_difference_mm(left, right))
+    return touching_gap_mm(state.elements[element_index], state.elements[element_index + 1])
+
+
+def touching_gap_mm(front: AnyElement, back: AnyElement) -> float:
+    """The vertex-to-vertex gap (mm) at which the facing surfaces of two elements, ``front``
+    just before ``back``, touch: 0 unless either surface is concave."""
+    return max(0.0, -closest_sag_difference_mm(front, back))
+
+
+class Clearances:
+    """The shortest gap each pair of neighbouring elements may be left with by an edit.
+
+    It is ``touching_gap_mm``, so that surfaces never come to overlap. A pair that already
+    stood closer than that when this was made (as in an imported design) need only stay no
+    closer than it was, so that such a bench can still be edited.
+
+    Parameters
+    ----------
+    elements : list of AnyElement
+        The elements as they are before the edit.
+    """
+
+    def __init__(self, elements: list[AnyElement]):
+        self._gaps_before = {
+            (front.element_id, back.element_id): back.z - front.back_z
+            for front, back in zip(elements, elements[1:])
+        }
+
+    def gap_mm(self, front: AnyElement, back: AnyElement) -> float:
+        """The shortest gap allowed with ``front`` just before ``back`` (mm)."""
+        needed_mm = touching_gap_mm(front, back)
+        return min(needed_mm, self._gaps_before.get((front.element_id, back.element_id), needed_mm))
+
+    def too_close(self, front: AnyElement, back: AnyElement) -> bool:
+        """True if the gap between two neighbours is now shorter than ``gap_mm``."""
+        gap_mm = back.z - front.back_z
+        had_mm = self._gaps_before.get((front.element_id, back.element_id))
+        # Most pairs have not changed, and then their surfaces need not be compared (this
+        # runs on every step of a drag).
+        if had_mm is not None and gap_mm >= had_mm - GAP_TOLERANCE_MM:
+            return False
+        return gap_mm < self.gap_mm(front, back) - GAP_TOLERANCE_MM
 
 
 def set_gap(state: OpticalState, element_index: int, gap_mm: float) -> None:
@@ -306,7 +347,9 @@ def set_gap(state: OpticalState, element_index: int, gap_mm: float) -> None:
         raise ValueError("A gap must be a finite number of mm")
 
     minimum_mm = minimum_gap_mm(state, element_index)
-    if gap_mm < minimum_mm - 1e-9:  # allow for rounding in a value computed to be the minimum
+    if (
+        gap_mm < minimum_mm - GAP_TOLERANCE_MM
+    ):  # allow for rounding in a value computed to be the minimum
         shown_minimum = math.ceil(minimum_mm * 1000.0) / 1000.0  # rounded up, so it is accepted
         reason = (
             "to keep the image plane behind what is in front of it"

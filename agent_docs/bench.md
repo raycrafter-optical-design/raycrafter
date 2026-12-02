@@ -7,7 +7,7 @@
 Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane` `test_assemblies`
 `test_plossl` `test_lens_replacement` `test_gap_optimisation` `test_undo` `test_unsaved_changes`
 `test_apertures` `test_fold_mirrors` `test_windows` `test_media` `test_aperture_in_locked_gap` `test_detector` `test_image_surface` `test_stop` `test_back_aperture`
-`test_key_planes` `test_focusing` `test_focal_links` `test_examples`; gui `test_placing` `test_gaps` `test_assemblies` `test_undo`
+`test_key_planes` `test_rim_clearance` `test_focusing` `test_focal_links` `test_examples`; gui `test_placing` `test_gaps` `test_assemblies` `test_undo`
 `test_apertures` `test_detector`. Also unit `test_placing_beside_apertures`.
 
 ## Map
@@ -52,12 +52,13 @@ Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane
   apertures).
 - `c.gaps`: `AirGap`, `air_gaps`, `set_gap`, `set_gap_locked`, `block_indices`/`blocks`,
   `is_held_aperture`,
-  `minimum_gap_mm` (uses surface sag), `MIN_IMAGE_GAP_MM`, `gap_index_at` (picking a gap at a z),
+  `minimum_gap_mm` / `touching_gap_mm` (use surface sag), `Clearances` (what an edit may leave), `MIN_IMAGE_GAP_MM`, `gap_index_at` (picking a gap at a z),
   `facing_surface`.
 - `c.assemblies`: make/split/flip asm; `flip_lens`.
 - `c.plossl`: `make_plossl` (from one lens), `face_as_plossl`, `replace_plossl_pair`.
 - `c.replacement`: replace a lens/run in place, anchored on rear PP.
-- `c.gap_optimisation`: `optimise_gap` (collimate / focus) on a copy; `apply_optimisation`;
+- `c.gap_optimisation`: `optimise_gap` (collimate / focus) on a copy; a heavily cut beam is
+  measured with a fitted pattern (`c.pupil_fit`, #193); `apply_optimisation`;
   `suggest_flip`. Slow path only.
 - `c.focusing`: where the IP belongs. `focus_z` (the IP only, as "Lock focus" uses): a real
   focus; else for a collimated output `collimated_image_z` (one beam angle: just behind the
@@ -129,7 +130,11 @@ Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane
 - An open aperture has no OL surface (`surface_count` 0), so it cannot change a result.
 - A block of apertures alone is "loose": lenses never swap with or push it (`c.moving`). Only a
   single aperture enters locked gaps; a joined group of them does not.
-- Elements never overlap. A lens block dragged past the centre of a neighbouring block -> swap.
+- Elements never overlap, at the vertices or towards the rim: dragging, placing, appending,
+  inserting and swapping keep `gaps.touching_gap_mm` between neighbours. A pair already closer
+  (imported) may stay so but not get closer (`gaps.Clearances`). Flipping and replacing do not
+  check the rim yet. A lens block dragged past the centre of a neighbouring block -> swap, if
+  the wider gap it may need fits (`moving._try_swap`).
 - Locked gaps join lenses into a block that moves as one; asm inner gaps are always locked.
 - Locked gaps and thickness: a lens, real or paraxial, never goes into a locked gap without
   unlocking it. An aperture (no thickness) may, placed or dragged there: it splits the gap into
@@ -346,3 +351,9 @@ the SP and IP gaps; nothing beyond those planes is traced. An element put into a
 fills both sides; deleting keeps the medium in front. Open apertures never separate media.
 Rob chose a medium per gap over a fluid region with its own ends.
 W: same mechanism as locks; a region with ends needs rules for elements inside it.
+
+### 261202 Drags, placing and swaps keep concave faces clear at the rim (#58)
+D: neighbours keep `touching_gap_mm`. A bench that already overlaps loads unchanged and can be
+edited, but a pair never gets closer. A swap widens the inner gap, moving the pair into the
+free gaps either side if need be; with no room it is not made.
+X: in 261126 "Typed gaps refused, not adjusted", dragging left unchanged.

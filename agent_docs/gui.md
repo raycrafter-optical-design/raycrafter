@@ -106,6 +106,7 @@ report_3d, window, apertures, fold_mirrors, windows_media, detector, drop_downs,
 - `lesson_bar`: `LessonBar` over the SV while a lesson is on. `window_switching`:
   `bring_to_front`, `frontmost_other_program`, `switch_to_program` (macOS and Windows).
 - `element_menu`: the context menu of an element (`build_element_menu`).
+  `user_part_dialog`: `UserPartDialog`, name, vendor and part number of a lens saved on its own.
 - `sweep_panels`: `FootprintPanel`, `RmsVsFieldPanel`, `VignettingPanel`,
   `BackAperturePanel`; each `refresh`es itself from OM.
 - `gap_dimensions`: gap labels (with focal point notes, `c.focal_links.gap_notes`) and the
@@ -130,7 +131,9 @@ report_3d, window, apertures, fold_mirrors, windows_media, detector, drop_downs,
   lens, window, immersion, chosen by its right-click menu, one button shown at a time,
   shortcuts L W I as `QShortcut`s since a hidden action takes none) `tool_actions` (`ToolActions.choose_tool`,
   `on_element_selected`) `tool_icons` `context_bar` (`ContextBar`): tools, what they do, their
-  icons; settings of a selected paraxial lens or aperture (`aperture_slider`).
+  icons; settings of a selected paraxial lens or aperture (`aperture_slider`). The user part
+  page has Rename and Delete (`ToolActions.rename_chosen_user_part`,
+  `delete_chosen_user_part`).
 - `file_actions`: File menu, and the example designs submenu that Help shares (`EXAMPLES`). `step_export_dialog`: `StepExportDialog`, which rays a STEP file
   gets. `recent_files`: the files of File > Open Recent (Qt-free JSON in
   `~/.raycrafter`; GUI tests redirect it in their `conftest.py`). `lens_replacement`: replace actions. `gap_optimiser`: collimate/focus

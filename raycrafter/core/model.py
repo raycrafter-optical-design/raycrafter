@@ -243,15 +243,12 @@ class OpticalModel:
 
     def free_front_z(
         self,
-        thickness_mm: float,
+        new_elements: list[AnyElement],
         requested_front_z: float,
         max_back_z: float = np.inf,
-        first_lens_offset_mm: float | None = 0.0,
     ) -> float | None:
         """Nearest front z where new elements fit (see ``placement.free_front_z``)."""
-        return placement.free_front_z(
-            self.state, thickness_mm, requested_front_z, max_back_z, first_lens_offset_mm
-        )
+        return placement.free_front_z(self.state, new_elements, requested_front_z, max_back_z)
 
     def insert_element(self, new_element: AnyElement, max_image_z: float = np.inf) -> int:
         """Put one element on the bench at its own z; its index (``placement.insert_elements``)."""
@@ -400,12 +397,6 @@ class OpticalModel:
         """Move an element and its block, as a drag does (see ``moving.move_element``)."""
         return moving.move_element(self.state, element_index, requested_front_z)
 
-    def swap_neighbouring_blocks(
-        self, left_members: list[int], right_members: list[int]
-    ) -> list[int]:
-        """Exchange two adjacent blocks (see ``moving.swap_neighbouring_blocks``)."""
-        return moving.swap_neighbouring_blocks(self.state, left_members, right_members)
-
     # ---------------------------------------------------------------- assemblies
 
     def assembly_indices(self, element_index: int) -> list[int]:
@@ -438,20 +429,18 @@ class OpticalModel:
 
     # ---------------------------------------------------------------- user parts
 
-    def save_assembly_as_part(self, element_index: int, name: str, overwrite: bool = False) -> Path:
-        """Save this lens's assembly as a user part in ``parts_folder``; return the file.
-
-        Raises
-        ------
-        ValueError
-            If the lens is in no assembly, the name is blank, or (unless ``overwrite``)
-            there is already a part of that name.
-        """
-        if self.state.elements[element_index].assembly_id is None:
-            raise ValueError("Only an assembly can be saved as a user part")
-        members = self.assembly_indices(element_index)
-        part = user_parts.part_from_elements(
-            name, [self.state.elements[index] for index in members]
+    def save_user_part(
+        self,
+        element_index: int,
+        name: str,
+        overwrite: bool = False,
+        vendor: str | None = None,
+        part_number: str | None = None,
+    ) -> Path:
+        """Save a lens, or the assembly it is in, in ``parts_folder``
+        (``user_parts.part_from_bench``, ``user_parts.save_part``)."""
+        part = user_parts.part_from_bench(
+            self.state, element_index, name, self.catalog, vendor, part_number
         )
         return user_parts.save_part(part, self.parts_folder, overwrite)
 
@@ -460,17 +449,16 @@ class OpticalModel:
         return user_parts.load_parts(self.parts_folder)[0]
 
     def user_part(self, name: str) -> UserPart:
-        """The user part with this name.
+        """The user part with this name (``user_parts.find_part``)."""
+        return user_parts.find_part(name, self.parts_folder)
 
-        Raises
-        ------
-        ValueError
-            If there is none.
-        """
-        for part in self.user_parts():
-            if part.name == name:
-                return part
-        raise ValueError(f"There is no user part called {name!r}")
+    def rename_user_part(self, name: str, new_name: str) -> Path:
+        """Rename a user part and its file (``user_parts.rename_part``)."""
+        return user_parts.rename_part(name, new_name, self.parts_folder)
+
+    def delete_user_part(self, name: str) -> None:
+        """Delete a user part's file, for good (``user_parts.delete_part``)."""
+        user_parts.delete_part(name, self.parts_folder)
 
     # ---------------------------------------------------------------- fields
 

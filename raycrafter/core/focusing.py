@@ -36,7 +36,11 @@ from __future__ import annotations
 import numpy as np
 
 from raycrafter.core import analysis, gaps
-from raycrafter.core.collimation import COLLIMATED_DIVERGENCE_URAD, rms_divergence_urad
+from raycrafter.core.collimation import (
+    COLLIMATED_DIVERGENCE_URAD,
+    MIN_FOCUS_RAYS,
+    rms_divergence_urad,
+)
 from raycrafter.core.focal_rays import best_offset_on_image
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.state import BeamField, OpticalState
@@ -51,6 +55,7 @@ FOCUS_SHRINK = 0.5  # a focus narrows the light to less than this much of what l
 COLLIMATED_REACH_MM = 600.0
 SAME_ANGLE_DEG = 1e-6  # beams closer in angle than this come in at one angle
 FURTHEST_IMAGE_MM = 10000.0  # a focus or image further along the axis than this is none
+TOO_LITTLE_LIGHT = "Too little light gets through to find a focus"
 
 
 def focus_z(state: OpticalState, criterion: str = FOCUS_ON_SPOT) -> float:
@@ -69,6 +74,8 @@ def focus_z(state: OpticalState, criterion: str = FOCUS_ON_SPOT) -> float:
     spot = analysis.trace_spot(state)
     if not spot.has_light:
         return state.image_z
+    if spot.position_x.size < MIN_FOCUS_RAYS:
+        raise ValueError(f"{TOO_LITTLE_LIGHT}, so the image plane was left where it is")
     best_z = real_focus_z(state, spot)
     if best_z is not None:
         if criterion == FOCUS_ON_WAVEFRONT:
@@ -208,7 +215,7 @@ def real_focus_z(state: OpticalState, spot: analysis.SpotResult) -> float | None
     The rays are straight lines in air, so where their RMS radius is smallest follows from
     their positions and slopes (``focal_rays.best_offset_on_image``) with nothing traced again.
     """
-    if not spot.has_light:
+    if spot.position_x.size < MIN_FOCUS_RAYS:
         return None
     offset_mm = best_offset_on_image(
         spot.image_radius_mm,
@@ -236,6 +243,9 @@ def is_collimated(spot: analysis.SpotResult) -> bool:
 
     The same measure as ``collimation.compute_collimation`` takes, from rays already traced
     (they are straight behind the last lens), so that "Lock focus" costs no second trace.
+    False with fewer than MIN_FOCUS_RAYS rays, as one ray spreads by no angle at all.
     """
+    if spot.position_x.size < MIN_FOCUS_RAYS:
+        return False
     directions = np.column_stack([spot.slope_x, spot.slope_y, np.ones_like(spot.slope_x)])
     return rms_divergence_urad(directions, spot.weight) < COLLIMATED_DIVERGENCE_URAD

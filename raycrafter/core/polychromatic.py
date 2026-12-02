@@ -30,7 +30,13 @@ import numpy as np
 from scipy.interpolate import LinearNDInterpolator
 from scipy.spatial import QhullError
 
-from raycrafter.core.analysis import SPOT_RINGS, SpotResult, airy_radius, spot_from_rays
+from raycrafter.core.analysis import (
+    SPOT_RINGS,
+    SpotResult,
+    airy_radius,
+    refit_sparse_spots,
+    spot_from_rays,
+)
 from raycrafter.core.beam_profile import (
     airy_note,
     spot_weights,
@@ -367,7 +373,7 @@ def _trace_spots(
     pupil_x, pupil_y = pupil_points("hexapolar", SPOT_RINGS)
     lights = _at_wavelengths(state, field_index, wavelengths)
     rays = trace_rays(optic, join_rays(launch_fields(state, lights, optic, pupil_x, pupil_y)))
-    return [
+    spots = [
         spot_from_rays(
             rays,
             wavelength * 1e-3,
@@ -378,3 +384,4 @@ def _trace_spots(
         )
         for n, wavelength in enumerate(wavelengths)
     ]
+    return refit_sparse_spots(state, optic, lights, spots)

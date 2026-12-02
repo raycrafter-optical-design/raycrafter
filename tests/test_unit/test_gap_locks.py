@@ -62,7 +62,9 @@ def test_a_locked_gap_cannot_be_typed_until_unlocked(three_lenses):
 def test_a_new_lens_cannot_split_a_locked_gap(three_lenses):
     three_lenses.set_gap_locked(0, True)
     # The free stretch nearest 128 mm is now the one between lenses 1 and 2.
-    assert three_lenses.free_front_z(0.0, 128.0) == pytest.approx(150.0)
+    assert three_lenses.free_front_z(
+        [three_lenses.make_paraxial_lens(50.0)], 128.0
+    ) == pytest.approx(150.0)
     with pytest.raises(ValueError, match="locked"):
         three_lenses.insert_element(three_lenses.make_paraxial_lens(50.0, z=128.0))
     assert len(three_lenses.state.elements) == 3
@@ -80,7 +82,10 @@ def test_a_locked_image_gap_moves_the_image_with_the_last_lens(three_lenses):
     with pytest.raises(ValueError, match="image plane is locked"):
         three_lenses.add_lens("AC254-050-A")
     # Nowhere behind the last lens is free for a new one.
-    assert three_lenses.free_front_z(0.0, 320.0) <= three_lenses.state.elements[-1].z
+    assert (
+        three_lenses.free_front_z([three_lenses.make_paraxial_lens(50.0)], 320.0)
+        <= three_lenses.state.elements[-1].z
+    )
 
 
 def test_deleting_a_lens_removes_the_locks_either_side(three_lenses):

@@ -68,7 +68,7 @@ def test_a_place_offered_beside_a_touching_aperture_is_accepted(thick_lens, lock
     state = bench([front, aperture])
     new = placement.make_paraxial_lens(80.0) if paraxial else at(thick_lens, 0.0)
 
-    new.z = placement.free_front_z(state, new.back_z - new.z, front.back_z)
+    new.z = placement.free_front_z(state, [new], front.back_z)
     placement.insert_elements(state, [new])
 
     # A thick lens must go behind the aperture; a paraxial one, with no thickness, may stand

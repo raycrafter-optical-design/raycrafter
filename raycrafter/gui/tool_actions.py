@@ -9,7 +9,8 @@ Choosing a tool shows its settings in the context bar and starts it:
   context bar follows the pointer; each click places one. Changing them changes the ghost.
   These values for the next lens are kept apart from those of a selected lens.
 - Add user part: a ghost of the part chosen in the context bar's drop-down follows the
-  pointer; a click places it.
+  pointer; a click places it. Rename and Delete beside the drop-down act on the saved part
+  it shows (``rename_chosen_user_part``, ``delete_chosen_user_part``); Delete asks first.
 - Add aperture: the same, for an open aperture. While an aperture is selected with Move, the
   context bar shows its diameter slider.
 - Add fold mirror: the same, for a fold mirror of the shape, size and angles in the context
@@ -50,6 +51,8 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from typing import TYPE_CHECKING
+
+from PyQt6.QtWidgets import QInputDialog, QMessageBox
 
 from raycrafter.core.apertures import DEFAULT_OPEN_DIAMETER_MM
 from raycrafter.core.back_aperture import has_no_size
@@ -110,6 +113,8 @@ class ToolActions:
         self.palette.focus_criterion_chosen.connect(window.choose_focus_criterion)
         self.bar.paraxial_changed.connect(self.on_paraxial_changed)
         self.bar.user_part_activated.connect(lambda _name: self.start_user_part_placement())
+        self.bar.user_part_rename_requested.connect(self.rename_chosen_user_part)
+        self.bar.user_part_delete_requested.connect(self.delete_chosen_user_part)
         self.bar.aperture_changed.connect(self.on_aperture_changed)
         self.bar.mirror_settings.settings_changed.connect(self.on_mirror_changed)
         self.bar.detector_settings.settings_changed.connect(self.on_detector_changed)
@@ -536,6 +541,52 @@ class ToolActions:
             self._replace_placement(None)
             return
         self._replace_placement(parts[name].elements_at(0.0), name)
+
+    def rename_chosen_user_part(self) -> None:
+        """Ask for a new name for the part shown in the context bar, and rename it."""
+        name = self.bar.chosen_user_part()
+        if name is None:
+            return
+        new_name, accepted = QInputDialog.getText(
+            self.window, "Rename user part", f"New name for {name!r}:", text=name
+        )
+        new_name = new_name.strip()
+        if not accepted or not new_name or new_name == name:
+            return
+        try:
+            self.window.model.rename_user_part(name, new_name)
+        except (OSError, ValueError) as error:
+            self._refresh_user_parts(f"Could not rename the part: {error}")
+            return
+        self._refresh_user_parts(f"Renamed user part {name!r} to {new_name!r}", new_name)
+
+    def delete_chosen_user_part(self) -> None:
+        """Delete the part shown in the context bar, after asking: it cannot be undone."""
+        name = self.bar.chosen_user_part()
+        if name is None:
+            return
+        answer = QMessageBox.question(
+            self.window,
+            "Delete user part?",
+            f"Delete the user part {name!r}? This cannot be undone. Lenses already on the "
+            "bench stay.",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+        try:
+            self.window.model.delete_user_part(name)
+        except (OSError, ValueError) as error:
+            self._refresh_user_parts(f"Could not delete the part: {error}")
+            return
+        self._refresh_user_parts(f"Deleted user part {name!r}")
+
+    def _refresh_user_parts(self, message: str, chosen_name: str | None = None) -> None:
+        """Read the saved parts again, restart the ghost, then show ``message``."""
+        self.bar.set_user_parts(self.user_part_labels(), chosen_name)
+        self.start_user_part_placement()
+        self.window.statusBar().showMessage(message, STATUS_MESSAGE_MS)
 
     def on_catalogue_lens_chosen(self, entry: CatalogEntry | None) -> None:
         """A lens was chosen in the browser: its ghost follows the pointer (None: no ghost)."""

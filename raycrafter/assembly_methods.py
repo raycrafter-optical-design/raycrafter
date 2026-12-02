@@ -14,8 +14,8 @@
 >>> bench.save_user_part(0, "4f relay")  # doctest: +SKIP
 
 An assembly is a run of neighbouring lenses that moves and flips as one; the gaps inside it
-are locked. A user part is an assembly saved to the user's parts folder, from which it can
-be inserted into any design, as a catalogue lens can.
+are locked. A user part is a lens or an assembly saved to the user's parts folder, from which
+it can be inserted into any design, as a catalogue lens can, until it is renamed or deleted.
 
 They are kept apart from ``raycrafter.api`` to keep that file a manageable size.
 """
@@ -109,21 +109,46 @@ class AssemblyMethods:
         """
         self._call("flip_assembly", element=plain_reference(element))
 
-    def save_user_part(self, element: int | str, name: str, overwrite: bool = False) -> Path:
-        """Save this lens's assembly as a user part called ``name``; return the file.
+    def save_user_part(
+        self,
+        element: int | str,
+        name: str,
+        overwrite: bool = False,
+        vendor: str | None = None,
+        part_number: str | None = None,
+    ) -> Path:
+        """Save a lens, or the assembly it is in, as a user part called ``name``; return the file.
 
         Parts are kept in the user's parts folder (see
         ``raycrafter.core.user_parts.default_parts_folder``) and can be inserted in any
         design with ``insert_user_part``.
 
+        Parameters
+        ----------
+        element : int or str
+            A lens, or any element of an assembly, by index or id.
+        name : str
+            What to call the part.
+        overwrite : bool
+            Replace a part of the same name.
+        vendor, part_number : str, optional
+            Who makes a lens saved on its own, and its number, e.g. for one imported from a
+            ZMX file. Left out, the lens keeps what it has.
+
         Raises
         ------
         ValueError
-            If the lens is in no assembly, or a part of that name exists and ``overwrite``
-            is False.
+            If the element is neither a lens nor in an assembly, a part of that name exists
+            and ``overwrite`` is False, a vendor or part number is given for an assembly or a
+            window, or the new number is that of a catalogue lens.
         """
         result = self._call(
-            "save_user_part", element=plain_reference(element), name=name, overwrite=bool(overwrite)
+            "save_user_part",
+            element=plain_reference(element),
+            name=name,
+            overwrite=bool(overwrite),
+            vendor=vendor,
+            part_number=part_number,
         )
         return Path(result["file"])
 
@@ -131,8 +156,35 @@ class AssemblyMethods:
         """The names of the user parts that can be inserted, sorted."""
         return [part["name"] for part in self._call("list_user_parts")["user_parts"]]
 
+    def rename_user_part(self, name: str, new_name: str) -> Path:
+        """Rename a user part; return its file.
+
+        Assemblies already on a bench keep the old name.
+
+        Raises
+        ------
+        ValueError
+            If there is no such part, or the new name is blank or taken.
+        """
+        result = self._call("rename_user_part", name=name, new_name=new_name)
+        return Path(result["file"])
+
+    def delete_user_part(self, name: str) -> None:
+        """Delete a user part for good: its file is removed and cannot be recovered.
+
+        Designs that already hold its lenses keep them.
+
+        Raises
+        ------
+        ValueError
+            If there is no such part.
+        """
+        self._call("delete_user_part", name=name)
+
     def insert_user_part(self, name: str, front_z_mm: float) -> list[ElementInfo]:
-        """Place a user part, as one assembly, with its front as near ``front_z_mm`` as fits.
+        """Place a user part with its front as near ``front_z_mm`` as fits.
+
+        A part of several elements goes in as one assembly.
 
         Returns
         -------

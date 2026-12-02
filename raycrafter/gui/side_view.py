@@ -53,7 +53,6 @@ from raycrafter.core.field_colours import field_colours
 from raycrafter.core.focal_links import gap_notes
 from raycrafter.core.gaps import MIN_IMAGE_GAP_MM, SOURCE_GAP_INDEX, AirGap
 from raycrafter.core.model import OpticalModel
-from raycrafter.core.placement import lens_offset_mm
 from raycrafter.core.plot_geometry import (
     DEFAULT_AXIS_Y_RANGE,
     DEFAULT_AXIS_Z_RANGE,
@@ -842,10 +841,9 @@ class SideView(pg.PlotWidget):
         assert self.guide is not None  # made with the plot
         requested_front_z = self.guide.snapped(pointer_z - placement.length_mm / 2.0)
         free_front_z = self.model.free_front_z(
-            placement.length_mm,
+            placement.elements,
             requested_front_z,
             max_back_z=self.image_max_z() - MIN_IMAGE_GAP_MM,
-            first_lens_offset_mm=lens_offset_mm(placement.elements),
         )
         placement.fits = free_front_z is not None
         placement.move_to(requested_front_z if free_front_z is None else free_front_z)

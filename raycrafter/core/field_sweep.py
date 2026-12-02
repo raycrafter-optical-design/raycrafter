@@ -32,6 +32,7 @@ from raycrafter.core.analysis import (
     SPOT_RINGS,
     SpotResult,
     airy_radius,
+    refit_sparse_spots,
     spot_from_rays,
     transmitted,
 )
@@ -330,7 +331,7 @@ def _trace_spots(
         )
         if getting_through[chief]:
             chief_points[number] = float(rays.x[chief]), float(rays.y[chief])
-    return spots, chief_points, unaimable
+    return refit_sparse_spots(state, optic, lights, spots), chief_points, unaimable
 
 
 # ---------------------------------------------------------------------------- analyses
@@ -448,7 +449,9 @@ def compute_rms_vs_field(
     spots, _chief_points, unaimable = _trace_spots(state, build_optic(state), swept)
     ray_count = pupil_points("hexapolar", SPOT_RINGS)[0].size
     result.rms_radius[:] = np.reshape([spot.rms_radius for spot in spots], shape)
-    result.vignetted[:] = np.reshape([spot.position_x.size < ray_count for spot in spots], shape)
+    result.vignetted[:] = np.reshape(
+        [spot.pattern_rays_through < ray_count for spot in spots], shape
+    )
     for row in range(len(wavelengths)):
         airy = airy_radius(spots[row * angles.size])  # on the axis; None with no light
         if airy is not None:

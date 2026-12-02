@@ -32,7 +32,6 @@ from raycrafter.core import analysis, availability, media, scan_mirror
 from raycrafter.core.examples import EXAMPLES
 from raycrafter.core.gaps import SOURCE_GAP_INDEX
 from raycrafter.core.model import INITIAL_LENS_Z, LENS_GAP_MM, OpticalModel
-from raycrafter.core.placement import lens_offset_mm
 from raycrafter.core.project_file import ProjectFileError
 from raycrafter.core.state import (
     AnyElement,
@@ -112,6 +111,8 @@ EDITING_TOOL_NAMES = [  # these change the design, so a window must redraw after
     "flip_assembly",
     "save_user_part",
     "insert_user_part",
+    "rename_user_part",
+    "delete_user_part",
     "set_field",
     "set_finite_object",
     "add_field",
@@ -385,7 +386,7 @@ class DesignTools(
                     "field_index": index,
                     "rms_radius_um": json_number(spot.rms_radius * 1000.0),
                     "airy_radius_um": None if airy is None else json_number(airy * 1000.0),
-                    "rays_transmitted": len(spot.x),
+                    "rays_transmitted": spot.pattern_rays_through,
                     "chief_ray_image_mm": [json_number(image_x), json_number(image_y)],
                 }
             )
@@ -636,14 +637,25 @@ class DesignTools(
         self.model.flip_assembly(element_index)
         return self.get_design()
 
-    def save_user_part(self, element: int | str, name: str, overwrite: bool = False) -> dict:
-        """Save this lens's assembly as a user part, which can be inserted in any design.
+    def save_user_part(
+        self,
+        element: int | str,
+        name: str,
+        overwrite: bool = False,
+        vendor: str | None = None,
+        part_number: str | None = None,
+    ) -> dict:
+        """Save a lens, or the assembly it is in, as a user part for use in any design.
+
+        A lens in no assembly is saved on its own, including one imported from a ZMX file;
+        ``vendor`` and ``part_number`` may then record who makes it and its number (left out,
+        the lens keeps what it has; the number may not be that of a catalogue lens).
 
         The result includes ``file`` (where it was saved). Refused if a part of that name
         exists, unless ``overwrite`` is true.
         """
         element_index = self._element_index(element)
-        file_path = self.model.save_assembly_as_part(element_index, name, overwrite)
+        file_path = self.model.save_user_part(element_index, name, overwrite, vendor, part_number)
         return {"file": str(file_path), "user_parts": self.list_user_parts()["user_parts"]}
 
     def list_user_parts(self) -> dict:
@@ -659,15 +671,32 @@ class DesignTools(
             ]
         }
 
-    def insert_user_part(self, name: str, front_z_mm: float) -> dict:
-        """Place a user part (as one assembly) with its front as near ``front_z_mm`` as fits.
+    def rename_user_part(self, name: str, new_name: str) -> dict:
+        """Rename a user part. Assemblies already on the bench keep the old name.
 
-        The result includes ``new_element_indices``.
+        The result includes ``file`` (where it is now saved). Refused if the new name is
+        blank or taken.
+        """
+        file_path = self.model.rename_user_part(name, new_name)
+        return {"file": str(file_path), **self.list_user_parts()}
+
+    def delete_user_part(self, name: str) -> dict:
+        """Delete a user part for good: its file is removed and cannot be recovered.
+
+        Designs that already hold its lenses keep them. Only delete a part the user has
+        asked you to.
+        """
+        self.model.delete_user_part(name)
+        return self.list_user_parts()
+
+    def insert_user_part(self, name: str, front_z_mm: float) -> dict:
+        """Place a user part with its front as near ``front_z_mm`` as fits.
+
+        A part of several elements goes in as one assembly. The result includes
+        ``new_element_indices``.
         """
         part = self.model.user_part(name)
-        free_z = self.model.free_front_z(
-            part.length_mm, front_z_mm, first_lens_offset_mm=lens_offset_mm(part.elements)
-        )
+        free_z = self.model.free_front_z(part.elements, front_z_mm)
         if free_z is None:
             raise ValueError(f"The user part {name!r} does not fit anywhere on the bench")
         new_indices = self.model.insert_elements(part.elements_at(free_z), assembly_name=part.name)
@@ -1012,9 +1041,7 @@ class DesignTools(
 
     def _place(self, new_element: AnyElement, front_z_mm: float, no_room_message: str) -> dict:
         """Put an element not yet on the bench into the free position nearest ``front_z_mm``."""
-        free_z = self.model.free_front_z(
-            new_element.thickness, front_z_mm, first_lens_offset_mm=lens_offset_mm([new_element])
-        )
+        free_z = self.model.free_front_z([new_element], front_z_mm)
         if free_z is None:
             raise ValueError(f"{no_room_message} on the bench")
         new_element.z = free_z

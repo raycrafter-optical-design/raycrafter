@@ -4,7 +4,8 @@
 `l.catalog` `l.vendors` `l.thorlabs` `l.edmund_optics` `l.other` `l.selection` `l/data/`
 (packaged `thorlabs.json.gz`, `edmund_optics.json.gz`, `other.json.gz`),
 `c.lens_support` `c.user_parts`, `scripts/make_catalogs.py`.
-Tests: unit `test_lenscatalog` `test_lens_support` `test_lens_selection` `test_part_metadata`;
+Tests: unit `test_lenscatalog` `test_lens_support` `test_lens_selection` `test_part_metadata`
+`test_user_parts`;
 gui `test_lens_browser`. A test checks the catalogue is in the wheel (dev.md).
 
 ## Map
@@ -22,9 +23,12 @@ gui `test_lens_browser`. A test checks the catalogue is in the wheel (dev.md).
   `search_catalog` (scripts and agents), vendors, coatings, |f| and diameter spans, tree order.
 - `c.lens_support`: `unsupported_reason`: can RaCr model a lens file faithfully? In `c` as it
   needs the prescription reader and glass data.
-- `c.user_parts`: asms (may hold apertures; listed under "lenses") saved by the user as JSON
-  (`raycrafter-part` v1) in the platform data
-  folder (`default_parts_folder`); save/load; inserted like a catalogue lens.
+- `c.user_parts`: single lenses, or asms (may hold apertures; all listed under "lenses"), saved by
+  the user as JSON (`raycrafter-part`) in the platform data folder (`default_parts_folder`);
+  `part_from_bench` (a lens alone may record vendor and part number, never a catalogue lens's:
+  lookups by them would give it that lens's coating and f); save/load, `rename_part`,
+  `delete_part`; inserted like a catalogue lens, two or more elements as an asm. GUI:
+  `g.user_part_dialog`.
 - `scripts/make_catalogs.py`: builds each vendor's packaged file from its full catalogue (JSON),
   keeping what `unsupported_reason` accepts. `--vendor` remakes only the named ones.
 

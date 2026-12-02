@@ -160,3 +160,19 @@ def test_the_drawings_follow_the_surface(radius_mm):
             len(line.get_xdata()) > 2 and np.isclose(max(line.get_xdata()), model.state.image_z)
             for line in axes.lines
         )
+
+
+def test_a_heavily_cut_beam_traced_again_stays_on_the_curved_image():
+    model = OpticalModel()
+    model.state.elements.clear()
+    model.insert_element(model.make_aperture(z=150.0, diameter_mm=0.3))
+    model.insert_element(model.make_paraxial_lens(FOCAL_MM, z=200.0))
+    model.state.source_z = 100.0
+    model.state.image_z = 200.0 + FOCAL_MM
+    model.set_field_value(0, "diameter_mm", BEAM_MM)
+    set_image_radius(model.state, -120.0)
+
+    spot = analysis.trace_spot(model.state)
+
+    assert spot.pattern_rays_through < spot.position_x.size  # it was traced again
+    assert spot.image_radius_mm == -120.0

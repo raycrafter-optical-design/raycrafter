@@ -27,7 +27,7 @@ import numpy as np
 from optiland.optic import Optic
 from optiland.rays import RealRays
 
-from raycrafter.core import detector, scan_mirror
+from raycrafter.core import detector, pupil_fit, scan_mirror
 from raycrafter.core.apertures import open_diameter_mm
 from raycrafter.core.beam_profile import (
     ray_weights,
@@ -49,6 +49,7 @@ from raycrafter.core.ray_launch import (
     launch_rays,
     pupil_points,
     trace_rays,
+    transmitted,
 )
 from raycrafter.core.state import (
     AXIS_START_Z,
@@ -62,6 +63,9 @@ from raycrafter.core.state import (
 from raycrafter.core.stop import filled_stop
 
 SPOT_RINGS = 6  # hexapolar rings for the spot diagram (127 rays)
+# Where something cuts the beam and fewer of a spot's rays than this get through, the pattern is
+# fitted to the part of the pupil that does (see ``refit_sparse_spots``). Two rings' worth.
+MIN_SPOT_RAYS = 19
 RAY_FAN_RAYS = 41  # rays across the pupil in each ray fan (odd, so one is the chief ray)
 PUPIL_PROBE_RAYS = 401  # rays across the beam used to find how much of it gets through
 # With a fold mirror, whose outline clips differently in each direction, so many lines through
@@ -90,6 +94,10 @@ class SpotResult:
 
     Only rays that reach the image plane are included. If none do, the arrays are empty and
     ``rms_radius`` is NaN.
+
+    Where little of the beam gets through, the rays are those of a pattern fitted to that part
+    of it (``refit_sparse_spots``). ``pattern_rays_through`` still counts those of the pattern
+    over the whole beam: use it to ask how much is cut off.
     """
 
     x: np.ndarray
@@ -105,6 +113,7 @@ class SpotResult:
     weight: np.ndarray
     image_index: float = 1.0  # of the medium at the image plane (#188)
     image_radius_mm: float = math.inf  # of the image surface; inf is flat (#191)
+    pattern_rays_through: int = 0  # of the pattern over the whole beam
 
     @property
     def depth_of_focus_mm(self) -> float:
@@ -218,18 +227,6 @@ class RayFanResult:
 # ------------------------------------------------------------------------- helpers
 
 
-def transmitted(rays) -> np.ndarray:
-    """Boolean mask of the traced rays that reach the image plane.
-
-    Optiland marks a ray blocked by an aperture by setting its intensity to zero; it keeps
-    tracing it, and its coordinates may become NaN where it misses a surface. A ray counts
-    as transmitted if its intensity is positive and its position and direction are finite.
-    """
-    coordinates = [np.asarray(getattr(rays, name), dtype=float) for name in "xyLMN"]
-    finite = np.logical_and.reduce([np.isfinite(values) for values in coordinates])
-    return (np.asarray(rays.i, dtype=float) > 0) & finite
-
-
 def spot_from_rays(
     rays,
     wavelength_um: float,
@@ -295,7 +292,43 @@ def spot_from_rays(
         weight=weight,
         image_index=image_index,
         image_radius_mm=image_radius_mm,
+        pattern_rays_through=int(arrived_among_them.sum()),
     )
+
+
+def refit_sparse_spots(
+    state: OpticalState, optic: Optic, lights: list[AnyField], spots: list[SpotResult]
+) -> list[SpotResult]:
+    """The spots, with those of a heavily cut beam traced again where its light gets through.
+
+    ``spots`` are the lights' hexapolar spots (``SPOT_RINGS``). One with fewer than
+    MIN_SPOT_RAYS rays through is replaced by that of the pattern fitted to the part of the
+    pupil that gets through (``pupil_fit``), if that has more rays; a spot with no light that
+    the fit finds none for stays as it is. The new spot's weights add up to the share of the
+    light that gets through, so spots can still be added together.
+
+    This traces again, which overwrites what ``optic`` holds of its last trace.
+    """
+    pattern_x, pattern_y = pupil_points("hexapolar", SPOT_RINGS)
+    refitted = []
+    for light, spot in zip(lights, spots):
+        if spot.pattern_rays_through < min(MIN_SPOT_RAYS, pattern_x.size):
+            fit = pupil_fit.trace_fitted(state, optic, light, pattern_x, pattern_y)
+            if fit is not None:
+                new = spot_from_rays(
+                    fit.rays,
+                    spot.wavelength_um,
+                    brightness=spot_weights(state, light, fit.pupil_x, fit.pupil_y),
+                    image_index=spot.image_index,
+                    image_radius_mm=spot.image_radius_mm,
+                )
+                if new.position_x.size > spot.position_x.size:
+                    whole = spot_weights(state, light, pattern_x, pattern_y).sum()
+                    new.weight = new.weight * (fit.light_share * whole / new.weight.sum())
+                    new.pattern_rays_through = spot.pattern_rays_through
+                    spot = new
+        refitted.append(spot)
+    return refitted
 
 
 def rms_through_focus(spot: SpotResult, offsets) -> np.ndarray:
@@ -346,13 +379,14 @@ def _trace_spot(state: OpticalState, optic: Optic, beam: AnyField) -> SpotResult
     rays = _trace_field(state, optic, beam, "hexapolar", SPOT_RINGS)
     weights = spot_weights(state, beam, *pupil_points("hexapolar", SPOT_RINGS))
     index = image_index(state, beam.wavelength_nm)
-    return spot_from_rays(
+    spot = spot_from_rays(
         rays,
         beam.wavelength_um,
         brightness=weights,
         image_index=index,
         image_radius_mm=state.image_radius_mm,
     )
+    return refit_sparse_spots(state, optic, [beam], [spot])[0]
 
 
 def _start_on_mirror(
@@ -567,13 +601,17 @@ def trace_fast(
             chief_ray_image_points.append((float(rays.x[chief_ray]), float(rays.y[chief_ray])))
         else:
             chief_ray_image_points.append((float("nan"), float("nan")))
+    summary = system_summary(state, optic)
+    open_diameters = _aperture_open_diameters(state, optic)
+    # Last: it traces again, and the paths and diameters above are read from the trace above.
+    spots = refit_sparse_spots(state, optic, state.fields, spots)
     return FastTrace(
         spots,
         paths,
-        system_summary(state, optic),
+        summary,
         state.selected_field_index,
         chief_ray_image_points,
-        _aperture_open_diameters(state, optic),
+        open_diameters,
         detector_light if detector_ray_count else None,
         stop_values,
     )

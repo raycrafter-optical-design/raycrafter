@@ -106,7 +106,7 @@ from raycrafter.core.plot_geometry import (
     distortion_current_value,
     field_position_text,
 )
-from raycrafter.core.state import AnyElement
+from raycrafter.core.state import AnyElement, PlacedLens
 from raycrafter.gui.about_dialog import DOCS_URL, AboutDialog
 from raycrafter.gui.analysis_panels import (
     DistortionPanel,
@@ -149,6 +149,7 @@ from raycrafter.gui.sweep_panels import (
 from raycrafter.gui.teaching_overlays import GROUP_NAMES
 from raycrafter.gui.tool_actions import ToolActions
 from raycrafter.gui.tool_palette import Tool, ToolPalette
+from raycrafter.gui.user_part_dialog import UserPartDialog
 from raycrafter.gui.wavefront_panels import PsfPanel, WavefrontVsFieldPanel
 
 if TYPE_CHECKING:
@@ -636,18 +637,28 @@ class MainWindow(QMainWindow):
         self.request_update()
 
     def save_as_user_part(self, element_index: int) -> None:
-        """Ask for a name, then save the lens's assembly as a user part.
+        """Ask for a name, then save the lens, or its assembly, as a user part.
 
-        If a part of that name exists, ask before replacing it.
+        For a lens saved on its own the vendor and part number are asked for too. If a part
+        of that name exists, ask before replacing it.
         """
-        name, accepted = QInputDialog.getText(
-            self,
-            "Save as user part",
-            "Name of the new user part:",
-            text=self.model.assembly_name(element_index) or "",
-        )
+        element = self.model.state.elements[element_index]
+        vendor = part_number = None
+        lone_lens = element if isinstance(element, PlacedLens) else None
+        if lone_lens and lone_lens.assembly_id is None and lone_lens.window is None:
+            answers = UserPartDialog.ask(self, lone_lens)
+            if answers is None:
+                return
+            name, vendor, part_number = answers
+        else:
+            suggested = self.model.assembly_name(element_index) or element.name
+            name, accepted = QInputDialog.getText(
+                self, "Save as user part", "Name of the new user part:", text=suggested
+            )
+            if not accepted:
+                return
         name = name.strip()
-        if not accepted or not name:
+        if not name:
             return
         overwrite = False
         if any(part.name == name for part in self.model.user_parts()):
@@ -660,7 +671,9 @@ class MainWindow(QMainWindow):
                 return
             overwrite = True
         try:
-            file_path = self.model.save_assembly_as_part(element_index, name, overwrite)
+            file_path = self.model.save_user_part(
+                element_index, name, overwrite, vendor, part_number
+            )
         except (OSError, ValueError) as error:
             self.statusBar().showMessage(f"Could not save the part: {error}", STATUS_MESSAGE_MS)
             return

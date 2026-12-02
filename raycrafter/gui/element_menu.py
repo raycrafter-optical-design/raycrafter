@@ -120,8 +120,6 @@ def build_element_menu(window: MainWindow, element_index: int) -> QMenu:
     if in_assembly:
         split_action = menu.addAction("Split assembly")
         split_action.triggered.connect(lambda: window.split_assembly(element_index))
-        save_action = menu.addAction("Save as user part…")
-        save_action.triggered.connect(lambda: window.save_as_user_part(element_index))
     elif isinstance(element, PlacedLens):
         plossl_action = menu.addAction("Make Plossl")
         reason = window.model.reason_no_plossl(element_index)
@@ -130,4 +128,7 @@ def build_element_menu(window: MainWindow, element_index: int) -> QMenu:
             menu.setToolTipsVisible(True)
             plossl_action.setToolTip(reason)
         plossl_action.triggered.connect(lambda: window.make_plossl(element_index))
+    if in_assembly or isinstance(element, PlacedLens):
+        save_action = menu.addAction("Save as user part…")
+        save_action.triggered.connect(lambda: window.save_as_user_part(element_index))
     return menu
