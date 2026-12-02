@@ -126,13 +126,19 @@ def test_a_real_lens_focusing_into_water_is_as_good_as_in_air():
     mtf = compute_mtf(model.state)
     quarter = mtf.frequency.max() / 4.0
     assert np.interp(quarter, mtf.frequency, mtf.tangential) == pytest.approx(
-        np.interp(quarter, mtf.frequency, mtf.diffraction_limit), abs=0.01
+        np.interp(quarter, mtf.frequency, mtf.limit_tangential), abs=0.01
     )
 
 
-def test_optilands_mtf_is_withheld_for_an_ideal_lens_beside_a_medium():
-    assert mtf_reason(ideal_lens().state) == ""
-    assert "ideal lens beside water" in mtf_reason(ideal_lens(WATER).state)
+def test_an_ideal_lens_beside_a_medium_has_a_diffraction_limited_mtf():
+    """The MTF was withheld here while it came from Optiland, which is wrong beside a medium
+    (#188); RayCrafter's own wavefronts allow for it (#174)."""
+    assert mtf_reason(ideal_lens(WATER).state) == ""
+    model = ideal_lens(WATER)
+    model.autofocus()
+    mtf = compute_mtf(model.state)
+    assert not mtf.unavailable_reason
+    np.testing.assert_allclose(mtf.tangential, mtf.limit_tangential, atol=0.01)
 
 
 # --------------------------------------------------------------------- focal points (#181)

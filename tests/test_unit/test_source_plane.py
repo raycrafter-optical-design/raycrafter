@@ -127,6 +127,7 @@ def test_the_mtf_allows_for_the_source_gap(bench):
     bench.state.selected_field.vergence_dioptres = -2.0
     bench.set_source_gap_locked(False)
     bench.set_source_gap(50.0)
+    bench.autofocus()  # the image plane was not at a focus for the new gap
     at_lens = copy.deepcopy(bench.state)
     at_lens.fields[0] = beam_at_first_lens(bench.state, bench.state.selected_field)
     at_lens.source_z = at_lens.elements[0].z

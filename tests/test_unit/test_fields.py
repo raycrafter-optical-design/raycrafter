@@ -106,7 +106,7 @@ def test_a_diverging_beam_is_imaged_by_the_lens_equation(ideal_lens_bench):
     ideal_lens_bench.state.selected_field.vergence_dioptres = -5.0
     ideal_lens_bench.autofocus()
     assert ideal_lens_bench.state.image_z == pytest.approx(300.0, abs=0.05)
-    assert ideal_lens_bench.compute_mtf().frequency.size > 0  # Optiland's own object model
+    assert ideal_lens_bench.compute_mtf().frequency.size > 0
 
 
 def test_each_field_is_traced_and_reported_separately(ideal_lens_bench):

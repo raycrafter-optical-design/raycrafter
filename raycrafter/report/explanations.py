@@ -157,9 +157,11 @@ EXPLANATIONS = {
             "How much contrast the lens keeps at each level of fine detail. The horizontal axis is spatial "
             "frequency (cycles per millimetre at the image; high numbers are fine detail). The vertical axis "
             "is the contrast that survives, from 1 (perfect) down to 0 (detail is lost).",
-            "The <b>dashed grey curve</b> is the diffraction limit, the best any lens could do for this "
-            "aperture. The closer the blue (tangential) and orange (sagittal) curves lie to it, the better the "
-            "lens. With a <b>Gaussian</b> beam the limit is that of a perfect lens lit the same way: its "
+            "The <b>dashed grey curve</b> is the diffraction limit, the best any lens could do for the light "
+            "that gets through (where the tangential and sagittal limits differ, because something clips the "
+            "beam unevenly, there is one dashed curve for each). The closer the blue (tangential) and orange "
+            "(sagittal) curves lie to it, the better the lens. With a <b>Gaussian</b> beam the limit is that "
+            "of a perfect lens lit the same way: its "
             "dim rim adds less fine detail.",
             "Tangential and sagittal refer to detail oriented across and along the line to the field centre; "
             "when they split apart the image is astigmatic.",

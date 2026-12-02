@@ -47,7 +47,7 @@ class AnalysisTools:
     model: OpticalModel
 
     def get_mtf(self) -> dict:
-        """MTF of the selected field against spatial frequency, with the diffraction limit."""
+        """MTF of the selected field against spatial frequency, with the diffraction limits."""
         result = self.model.compute_mtf()
         indices = _thinning_indices(len(result.frequency))
         return {
@@ -55,9 +55,9 @@ class AnalysisTools:
             "frequency_cycles_per_mm": _thinned(result.frequency, indices, 2),
             "tangential": _thinned(result.tangential, indices),
             "sagittal": _thinned(result.sagittal, indices),
-            "diffraction_limit": _thinned(result.diffraction_limit, indices),
-            "note": result.unavailable_reason
-            or "Empty lists mean the beam is blocked, so no MTF can be computed.",
+            "limit_tangential": _thinned(result.limit_tangential, indices),
+            "limit_sagittal": _thinned(result.limit_sagittal, indices),
+            "note": result.unavailable_reason,
         }
 
     def get_ray_fan(self) -> dict:

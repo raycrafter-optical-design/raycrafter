@@ -644,7 +644,7 @@ class OpticalModel:
         return analysis.compute_ray_fan(self.state)
 
     def compute_mtf(self) -> mtf.MtfResult:
-        """FFT MTF of the selected field (see ``mtf.compute_mtf``)."""
+        """The MTF of the selected field (see ``mtf.compute_mtf``)."""
         return mtf.compute_mtf(self.state)
 
     def compute_field_curvature(self) -> focus_curves.FieldCurvatureResult:

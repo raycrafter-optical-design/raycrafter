@@ -56,7 +56,7 @@ def test_through_focus_minimum_is_at_the_image_plane_after_autofocus(focused_mod
 
 def test_diffraction_limited_mtf_lies_on_the_ideal_curve(focused_model):
     mtf = focused_model.compute_mtf()
-    np.testing.assert_allclose(mtf.tangential, mtf.diffraction_limit, atol=0.05)
+    np.testing.assert_allclose(mtf.tangential, mtf.limit_tangential, atol=0.05)
 
 
 def test_field_curvature_is_zero_on_axis_at_best_focus(focused_model):
@@ -119,7 +119,8 @@ def test_no_light_at_all_is_reported_not_an_error():
     fast_trace = model.trace_fast()
     assert not fast_trace.spot.has_light
     assert np.isnan(model.compute_through_focus(fast_trace).rms_current).all()
-    assert model.compute_mtf().frequency.size == 0
+    no_mtf = model.compute_mtf()
+    assert no_mtf.frequency.size == 0 and no_mtf.unavailable_reason == "No light gets through"
     model.autofocus()
     assert model.state.image_z == image_z  # nothing to focus, so the image plane stays put
 
