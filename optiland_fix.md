@@ -155,6 +155,8 @@ entry to "Retired".
     in Zemax). On a stop the fields fill, that value is the diameter, not the radius.
   - `set_glass_catalogues`: `GCAT` only for glasses made with an explicit reference.
   - `set_paraxial_opd_mode`: no `PARM 2` on a `PARAXIAL` surface.
+  - `set_gaussian_apodization`: no apodization line (`GFAC`), whatever the optic's
+    `apodization` (#140; the syntax is not yet confirmed in Zemax). Not yet drafted upstream.
 - **Upstream status:** on Optiland `main`, **not yet released** (checked 2026-12-01): the stop's
   `DIAM` is a radius, and catalogue glasses are named in `GCAT`. The missing `DIAM` flag is
   unchanged there and not filed (drafted for Rob). `PARM 2`: not filed.

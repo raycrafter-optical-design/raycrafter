@@ -70,7 +70,9 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
 - `c.zmx_export`: `save_zmx`: the OL system (`c.optic_builder.build_optic_for_beam` /
   `build_optic_for_object`) written by OL, then its text corrected for Zemax
   (`fix_semi_diameters`, `set_glass_catalogues` from the vendors' files,
-  `set_paraxial_opd_mode`; see `optiland_fix.md`), then `set_afocal_image_space` if the output is
+  `set_paraxial_opd_mode`; see `optiland_fix.md`), then `set_gaussian_apodization` (`GFAC 1 1`)
+  where `writes_gaussian_apodization` (Gaussian profile, and the file's pupil is the beam's
+  edge: not under a scan mirror, not object points), then `set_afocal_image_space` if the output is
   afocal (`c.availability.has_afocal_output`). With beams that fill no stop and a source
   plane in front of the first surface, the file's stop is a new surface in air at the source
   plane (`source_plane_stop_gap_mm`, `put_stop_at_source_plane`). The system written has no
@@ -341,3 +343,10 @@ elsewhere is noted with the miss in mm; the flds fill the stop only for FLOA); a
 is refused (OL ignores it); a virtual object stays a converging beam.
 W: diverging beams gave the rays but no object heights, magnification or fixed object.
 X: 261124 "Loading ZMX matches lenses against the catalogue" (only its fields part).
+
+### 261202 Export writes a Gaussian profile as apodization factor 1 (#140)
+D: `GFAC 1 1` (before `GCAT`) where the file's pupil is the beam's edge: stop at the SP with EPD =
+beam width, or a filled stop. Under a scan mirror with no filled stop: left out, with the reason.
+Syntax inferred (Zemax files carry `GFAC 0 0`: factor, type), not yet confirmed in OpticStudio
+(zemax_interop `round_apodization_01`).
+W: Zemax's Gaussian amplitude exp(-G rho^2) with G = 1 is RaCr's exp(-2 rho^2) intensity; OL writes none.

@@ -12,8 +12,10 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
+from raycrafter.core.beam_profile import is_gaussian
 from raycrafter.core.named_designs import NamedDesign
-from raycrafter.core.state import BeamField, BeamProfile, ColourRule, ObjectPoint, OpticalState
+from raycrafter.core.state import BeamField, ColourRule, ObjectPoint, OpticalState
+from raycrafter.core.zmx_export import writes_gaussian_apodization
 
 # A difference smaller than this between two fields' widths, vergences or offsets is none.
 _SAME = 1e-9
@@ -45,8 +47,11 @@ def left_out_of_zmx(state: OpticalState, named_designs: Sequence[NamedDesign] = 
         left_out.append("the detector")
     if any(element.is_back_aperture for element in state.elements):
         left_out.append("the back aperture mark")
-    if state.beam_profile != BeamProfile.UNIFORM:
-        left_out.append("the Gaussian beam profile (Zemax analyses the beam as uniform)")
+    if is_gaussian(state) and not writes_gaussian_apodization(state):
+        left_out.append(
+            "the Gaussian beam profile (its edge is the scan mirror, which is not in the file, "
+            "so Zemax analyses the beam as uniform)"
+        )
     if state.scan_mirror.enabled:
         left_out.append("the scan mirror")
     if named_designs:
