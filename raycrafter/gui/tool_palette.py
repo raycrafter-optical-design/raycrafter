@@ -49,7 +49,7 @@ class Tool(Enum):
     ADD_PARAXIAL_LENS = "add paraxial lens"
     ADD_CATALOGUE_LENS = "add catalogue lens"
     ADD_WINDOW = "add window"
-    ADD_MEDIUM = "fill a gap with a medium"
+    ADD_MEDIUM = "immersion medium"
     ADD_USER_PART = "add user part"
     ADD_APERTURE = "add aperture"
     ADD_MIRROR = "add fold mirror"
@@ -72,7 +72,7 @@ TOOL_DETAILS: dict[Tool, tuple] = {
     Tool.ADD_MEDIUM: (
         lambda: immersion_icon(with_menu_mark=True),
         "Immersion",
-        "Fill a gap with water, oil or another medium",
+        "Immersion medium",
         "I",
     ),
     Tool.ADD_USER_PART: (user_part_icon, "My parts", "Add user part", "U"),

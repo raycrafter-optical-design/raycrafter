@@ -40,7 +40,7 @@ def test_the_lens_button_shows_the_tool_last_chosen_from_its_menu(application):
     assert texts == [
         "Add catalogue lens (L)",
         "Add window (W)",
-        "Fill a gap with water, oil or another medium (I)",
+        "Immersion medium (I)",
     ]
 
     palette.lens_family_menu.actions()[1].trigger()
