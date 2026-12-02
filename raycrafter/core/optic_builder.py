@@ -44,6 +44,9 @@ from optiland.physical_apertures import (
 from scipy.optimize import fsolve
 
 from raycrafter.core import materials
+from raycrafter.core.image_surface import (
+    image_shape,
+)
 from raycrafter.core.prescription import E_LINE, LensSurface, model_glass_line, model_glass_numbers
 from raycrafter.core.state import (
     AXIS_START_Z,
@@ -57,6 +60,8 @@ from raycrafter.core.state import (
 )
 from raycrafter.core.stop import filled_stop, stop_surface_number
 
+# How closely a ray is placed on a toroidal image; Optiland's own default is 1e-6 mm.
+TOROID_TOLERANCE_MM = 1e-10
 MAX_REMEMBERED_INDICES = 100  # sets of wavelengths a shared glass remembers (see ``glass``)
 CLOSED_INNER_RADIUS_MM = 1.0  # any value above 0 makes a closed aperture block every ray
 # Old Schott glasses for whose names Optiland loads the data of their N- successors, and the
@@ -327,9 +332,7 @@ def _add_element_and_image_surfaces(optic: Optic, state: OpticalState) -> None:
             is_stop=True,
             **_material(state.medium_at_source()),
         )
-        optic.surfaces.add(
-            index=2, radius=state.image_radius_mm, **_material(state.medium_at_source())
-        )
+        _add_image_surface(optic, state, 2, state.medium_at_source())
         return
 
     first_lens = next((element for element in surfaced if isinstance(element, PlacedLens)), None)
@@ -413,8 +416,23 @@ def _add_element_and_image_surfaces(optic: Optic, state: OpticalState) -> None:
                 _check_asphere_intersections(optic, surface_index)
             surface_index += 1
     # The image is in the gap's medium too: a ray's slope there is its slope in that medium.
+    _add_image_surface(optic, state, surface_index, state.image_medium())
+
+
+def _add_image_surface(optic: Optic, state: OpticalState, index: int, medium: str) -> None:
+    """Add the image surface, in ``medium``: flat or a sphere as a standard surface, and with
+    unequal radii as a toroid (``image_surface``)."""
+    shape = image_shape(state)
+    if shape.is_spherical:
+        optic.surfaces.add(index=index, radius=shape.tangential_radius_mm, **_material(medium))
+        return
     optic.surfaces.add(
-        index=surface_index, radius=state.image_radius_mm, **_material(state.image_medium())
+        index=index,
+        surface_type="toroidal",
+        radius_x=shape.sagittal_radius_mm,  # Optiland's "radius of rotation"
+        radius_y=shape.tangential_radius_mm,
+        tol=TOROID_TOLERANCE_MM,
+        **_material(medium),
     )
 
 

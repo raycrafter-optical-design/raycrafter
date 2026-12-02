@@ -36,9 +36,11 @@ Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane
 - `c.detector`: the sensor on the IP (`OS.detector`, one at most): `set_detector`,
   `changed_detector`, `remove_detector`, `place_detector`; equal-area `pupil_points` and
   `contains`. `c.analysis` traces them.
-- `c.image_surface`: the IMG shape (#191), flat or a sphere (`OS.image_radius_mm`, inf = flat,
-  + = centre towards +z): `set_image_radius`, `image_sag_mm`, `on_shifted_image` (moving the IMG
-  moves the sphere: use it, not position + slope*t), `on_vertex_plane` (for results about planes).
+- `c.image_surface`: the IMG shape (#191): `ImageShape` (`image_shape(state)`) of
+  `OS.image_tangential_radius_mm` (y-z) and `OS.image_sagittal_radius_mm` (x-z), inf = flat,
+  + = centre towards +z; equal = sphere ("bowl"), else a toroid as Zemax TOROIDAL.
+  `set_image_radius` (one radius = bowl), `image_sag_mm`, `on_shifted_image` (moving the IMG
+  moves the surface: use it, not position + slope*t), `on_vertex_plane` (for results about planes).
 - `c.stop`: which element is the aperture stop (`is_stop`, one at most) and whether the flds
   fill it (`OS.fields_fill_stop`): `set_stop`, `set_fields_fill_stop`, `filled_stop`; where in
   the element it is (`stop_surface_number`, `stop_z_mm`, `stop_radius_mm`: a design's own
@@ -363,3 +365,9 @@ D: `OS.image_radius_mm`. Moving the image moves the sphere, and results about pl
 plane through its vertex.
 W: needed to match Zemax on the TWINKLE lenses; position + slope*shift through focus was 4 %
 off on a steep case, so rays are intersected with the moved sphere.
+
+### 261202 The image has a tangential and a sagittal radius (#191)
+D: two radii; equal = a sphere, else a toroid as Zemax's TOROIDAL. "Bowl" (keep them equal) is
+the window's editing aid, not saved. Format 20.
+W: a toroid has exact circles in both planes and is what Zemax exchanges; Optiland's biconic is
+a sum of two circles, no sphere when the radii are equal.

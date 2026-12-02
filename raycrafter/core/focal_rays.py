@@ -31,7 +31,12 @@ from raycrafter.core.analysis import (
     transmitted,
 )
 from raycrafter.core.beam_profile import spot_weights, weighted_mean
-from raycrafter.core.image_surface import on_shifted_image, on_vertex_plane
+from raycrafter.core.image_surface import (
+    ImageShape,
+    image_shape,
+    on_shifted_image,
+    on_vertex_plane,
+)
 from raycrafter.core.media import image_index
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.ray_launch import join_rays, launch_fields, pupil_points, trace_rays
@@ -137,7 +142,7 @@ def compute_focal_rays(state: OpticalState, field_index: int | None = None) -> F
                 spot_rays,
                 brightness=weights,
                 image_index=index,
-                image_radius_mm=state.image_radius_mm,
+                image_shape=image_shape(state),
             )
         )
 
@@ -190,7 +195,7 @@ def real_focus_mm(state: OpticalState, spot: SpotResult) -> float:
     if spot.position_x.size < 3 or not spot.numerical_aperture > COLLIMATED_NA:
         return float("nan")
     focus = best_offset_on_image(
-        spot.image_radius_mm,
+        spot.image_shape,
         spot.position_x,
         spot.position_y,
         spot.slope_x,
@@ -216,7 +221,7 @@ def best_focus_offset(positions: tuple, slopes: tuple, weights: np.ndarray) -> f
 
 
 def best_offset_on_image(
-    radius_mm: float,
+    shape: ImageShape,
     x_mm: np.ndarray,
     y_mm: np.ndarray,
     slope_x: np.ndarray,
@@ -231,8 +236,8 @@ def best_offset_on_image(
     ``best_focus_offset``; for a curved one that is repeated from each new place.
     """
     offset = 0.0
-    for _attempt in range(1 if math.isinf(radius_mm) else CURVED_FOCUS_STEPS):
-        x, y, rate_x, rate_y = on_shifted_image(radius_mm, x_mm, y_mm, slope_x, slope_y, offset)
+    for _attempt in range(1 if shape.is_flat else CURVED_FOCUS_STEPS):
+        x, y, rate_x, rate_y = on_shifted_image(shape, x_mm, y_mm, slope_x, slope_y, offset)
         pairs = {"x": (x, rate_x), "y": (y, rate_y)}
         offset += best_focus_offset(
             tuple(pairs[name][0] for name in coordinates),

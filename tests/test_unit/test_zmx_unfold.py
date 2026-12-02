@@ -491,8 +491,8 @@ def folded_with(
         ),
         (folded_with(second=coordbrk(tilt_x=45.0, disz=50.0)), "thickness of 50 mm after 1 fold"),
         (
-            folded_with(tail=[plain(30, 0.0, kind="TOROIDAL")]),
-            "surface 5 is of type TOROIDAL after a fold",
+            folded_with(tail=[plain(30, 0.0, kind="BICONICX")]),
+            "surface 5 is of type BICONICX after a fold",
         ),
     ],
 )
@@ -742,7 +742,7 @@ def test_the_image_surface_is_imported_with_its_curvature(tmp_path, radius_mm):
 
     result = load(tmp_path, zmx_text(blocks))
 
-    assert result.state.image_radius_mm == pytest.approx(radius_mm)
+    assert result.state.image_tangential_radius_mm == pytest.approx(radius_mm)
     assert not any("image surface" in note for note in result.notes)
 
 
@@ -751,5 +751,5 @@ def test_an_aspheric_image_surface_is_made_flat_with_a_note(tmp_path):
 
     result = load(tmp_path, zmx_text(blocks))
 
-    assert math.isinf(result.state.image_radius_mm)
-    assert any("made flat, as it is not a sphere" in note for note in result.notes)
+    assert math.isinf(result.state.image_tangential_radius_mm)
+    assert any("made flat, as it is neither a sphere" in note for note in result.notes)

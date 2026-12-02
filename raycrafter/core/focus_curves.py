@@ -22,6 +22,9 @@ from raycrafter.core.analysis import FastTrace, airy_radius, rms_through_focus, 
 from raycrafter.core.beam_profile import airy_note, ray_weights
 from raycrafter.core.fields import swung_to_angle
 from raycrafter.core.focal_rays import best_offset_on_image
+from raycrafter.core.image_surface import (
+    image_shape,
+)
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.ray_launch import join_rays, launch_fields, pupil_points, trace_rays
 from raycrafter.core.state import OpticalState
@@ -119,7 +122,7 @@ def _fan_focus_offset(
     slope = slope_x if coordinate == "x" else slope_y
     if np.cov(slope, bias=True, aweights=weights) < 1e-18:
         return 0.0
-    return best_offset_on_image(state.image_radius_mm, x, y, slope_x, slope_y, weights, coordinate)
+    return best_offset_on_image(image_shape(state), x, y, slope_x, slope_y, weights, coordinate)
 
 
 def compute_field_curvature(state: OpticalState) -> FieldCurvatureResult:

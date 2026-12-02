@@ -41,6 +41,9 @@ from optiland.optic import Optic
 
 from raycrafter.core import ray_launch
 from raycrafter.core.availability import has_afocal_output
+from raycrafter.core.image_surface import (
+    image_shape,
+)
 from raycrafter.core.optic_builder import (
     build_optic_for_beam,
     build_optic_for_object,
@@ -49,6 +52,7 @@ from raycrafter.core.optic_builder import (
 from raycrafter.core.state import BeamField, ObjectPoint, OpticalState, PlacedLens
 from raycrafter.core.stop import filled_stop
 from raycrafter.core.zmx_fold_export import check_foldable, insert_folds, without_mirrors
+from raycrafter.core.zmx_toroid import write_image_toroid
 from raycrafter.lenscatalog import vendors
 
 DEFAULT_GLASS_CATALOGUE = "SCHOTT"  # named when no lens on the bench says which it needs
@@ -85,6 +89,7 @@ def save_zmx(state: OpticalState, file_path: str) -> None:
     lines = write_aspheric_coefficients(lines, aspheric_coefficients(optic))
     lines = write_model_glasses(lines, model_glasses(optic))
     lines = fix_semi_diameters(lines)
+    lines = write_image_toroid(lines, image_shape(straight))
     lines = set_glass_catalogues(lines, glass_catalogues(straight))
     lines = set_paraxial_opd_mode(lines)
     if has_afocal_output(straight):

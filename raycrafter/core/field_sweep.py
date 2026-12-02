@@ -46,6 +46,9 @@ from raycrafter.core.beam_profile import (
     weighted_mean,
 )
 from raycrafter.core.fields import chief_ray_angle_deg, source_to_lens_mm, swung_to_angle
+from raycrafter.core.image_surface import (
+    image_shape,
+)
 from raycrafter.core.media import image_index
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.ray_launch import (
@@ -326,7 +329,7 @@ def _trace_spots(
                 spot_rays,
                 brightness=weights,
                 image_index=index,
-                image_radius_mm=state.image_radius_mm,
+                image_shape=image_shape(state),
             )
         )
         if getting_through[chief]:

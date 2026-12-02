@@ -68,7 +68,7 @@ ANGLE_TOLERANCE_DEG = 1e-9
 Z_TOLERANCE_MM = 1e-9
 MIRROR_GLASS_LINE = "  GLAS MIRROR 0 0 1.5 40 0 0 0 0 0 0"  # as Zemax writes it
 BREAK_COMMENT_LINES = ["  HIDE 0 0 0 0 0 0 0 0 0 0 0 0 0", "  MIRR 2 0"]
-SIGN_FLIPPED_TYPES = ("STANDARD", "EVENASPH", "PARAXIAL")
+SIGN_FLIPPED_TYPES = ("STANDARD", "EVENASPH", "PARAXIAL", "TOROIDAL")
 
 
 def mirrors_of(state: OpticalState) -> list[PlacedMirror]:
@@ -340,8 +340,8 @@ def _turned_back(block: list[str]) -> list[str]:
         words = line.split()
         if words[:1] == ["CURV"] and kind != "PARAXIAL" and len(words) > 1:
             line = _with_negated_word(line, 1)
-        elif kind == "EVENASPH" and words[:1] == ["PARM"] and len(words) > 2:
-            if words[1] in ("1", "2", "3", "4", "5", "6", "7", "8"):
+        elif kind in ("EVENASPH", "TOROIDAL") and words[:1] == ["PARM"] and len(words) > 2:
+            if words[1] in ("1", "2", "3", "4", "5", "6", "7", "8", "9"):
                 line = _with_negated_word(line, 2)
         turned.append(line)
     return turned

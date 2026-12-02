@@ -58,6 +58,7 @@ from raycrafter.core.apertures import DEFAULT_OPEN_DIAMETER_MM
 from raycrafter.core.back_aperture import has_no_size
 from raycrafter.core.detector import changed_detector
 from raycrafter.core.fold_mirrors import mirror_settings
+from raycrafter.core.image_surface import image_shape
 from raycrafter.core.materials import AIR, material_label
 from raycrafter.core.placement import PARAXIAL_SEMI_APERTURE_MM
 from raycrafter.core.state import AnyElement, Detector, PlacedAperture, PlacedLens, PlacedMirror
@@ -540,7 +541,7 @@ class ToolActions:
         if self.tool != Tool.MOVE:
             return
         if selected:
-            self.bar.image_radius.show_radius(self.window.model.state.image_radius_mm)
+            self.bar.image_radius.select(image_shape(self.window.model.state))
             self.bar.show_image_page()
         elif self.bar.is_showing_image_page():  # else another selection has its page up
             self.bar.show_page(Tool.MOVE)

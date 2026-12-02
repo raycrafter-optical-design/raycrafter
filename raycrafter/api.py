@@ -536,9 +536,16 @@ class Bench(
         return float(self._state().image_z)
 
     @property
-    def image_radius_mm(self) -> float:
-        """Radius of the image surface (inf: flat). Change it with ``set_image_radius``."""
-        return float(self._state().image_radius_mm)
+    def image_tangential_radius_mm(self) -> float:
+        """Radius of the image surface in the y-z plane (inf: flat). Change it with
+        ``set_image_radius``."""
+        return float(self._state().image_tangential_radius_mm)
+
+    @property
+    def image_sagittal_radius_mm(self) -> float:
+        """Radius of the image surface in the x-z plane (inf: flat). Change it with
+        ``set_image_radius``."""
+        return float(self._state().image_sagittal_radius_mm)
 
     @property
     def selected_field_index(self) -> int:

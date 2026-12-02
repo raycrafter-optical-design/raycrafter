@@ -218,7 +218,7 @@ def real_focus_z(state: OpticalState, spot: analysis.SpotResult) -> float | None
     if spot.position_x.size < MIN_FOCUS_RAYS:
         return None
     offset_mm = best_offset_on_image(
-        spot.image_radius_mm,
+        spot.image_shape,
         spot.position_x,
         spot.position_y,
         spot.slope_x,

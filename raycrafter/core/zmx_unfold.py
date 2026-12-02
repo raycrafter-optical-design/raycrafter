@@ -623,7 +623,7 @@ class _Unfolder:
     def _turn_back(self, surface: _Surface) -> None:
         """Reverse the signs of a surface that follows an odd number of mirrors (in place)."""
         kind = surface.kind
-        if kind not in ("STANDARD", "EVENASPH", "PARAXIAL"):
+        if kind not in ("STANDARD", "EVENASPH", "PARAXIAL", "TOROIDAL"):
             raise ZmxImportError(
                 f"Surface {surface.number} is of type {kind} after a fold mirror, which "
                 "RayCrafter cannot turn back."
@@ -635,8 +635,9 @@ class _Unfolder:
                 continue
             if words[0] == "CURV" and kind != "PARAXIAL" and len(words) > 1:
                 lines[position] = _with_negated_word(line, 1)
-            elif kind == "EVENASPH" and words[0] == "PARM" and len(words) > 2:
-                if words[1] in "12345678" and len(words[1]) == 1:
+            elif kind in ("EVENASPH", "TOROIDAL") and words[0] == "PARM" and len(words) > 2:
+                # A toroid's PARM 1 is its radius of rotation, 2 to 9 its polynomial terms.
+                if words[1] in "123456789" and len(words[1]) == 1:
                     lines[position] = _with_negated_word(line, 2)
 
     def output_lines(self) -> list[str]:

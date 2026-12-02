@@ -101,6 +101,7 @@ from raycrafter.core.fields import chief_ray_angle_deg
 from raycrafter.core.fold_path import image_orientation_text
 from raycrafter.core.gaps import MIN_IMAGE_GAP_MM, SOURCE_GAP_INDEX
 from raycrafter.core.history import IMAGE_Z_TOLERANCE_MM
+from raycrafter.core.image_surface import image_shape
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.plot_geometry import (
     distortion_current_value,
@@ -350,8 +351,8 @@ class MainWindow(QMainWindow):
         self.context_bar.add_before_title(self.design_bar)
         self.context_bar.aperture_drag_finished.connect(self.request_update)
         self.context_bar.paraxial_drag_finished.connect(self.request_update)
-        self.context_bar.image_radius.box.valueChanged.connect(
-            lambda radius_mm: set_image_radius(self, radius_mm)
+        self.context_bar.image_radius.radii_chosen.connect(
+            lambda tangential_mm, sagittal_mm: set_image_radius(self, tangential_mm, sagittal_mm)
         )
         self.addToolBar(Qt.ToolBarArea.TopToolBarArea, self.context_bar)
         self.lock_focus_button = self.context_bar.lock_focus_button  # "Lock focus"
@@ -995,7 +996,7 @@ class MainWindow(QMainWindow):
             self.side_view.fit_to_design()
         self.side_view.set_rays_settled(False)  # until the slow plots are updated
         self.side_view.update_view(fast_trace.paths, fast_trace.aperture_open_diameters_mm)
-        self.context_bar.image_radius.show_radius(state.image_radius_mm)
+        self.context_bar.image_radius.show_shape(image_shape(state))
         self.update_teaching_overlays()  # on every change while shown, so they follow a drag
         self.field_editor.show_stop(
             fast_trace.stop_values[state.selected_field_index] if fast_trace.stop_values else None

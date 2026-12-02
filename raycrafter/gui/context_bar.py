@@ -382,7 +382,7 @@ class ContextBar(QToolBar):
         return layout
 
     def _build_image_page(self) -> QHBoxLayout:
-        """The radius of the selected image surface (see ``ImageRadiusControl``)."""
+        """The radii of the selected image surface (see ``ImageRadiusControl``)."""
         layout = self._new_page()
         self.image_radius = ImageRadiusControl()  # connected by the main window
         layout.addWidget(self.image_radius)

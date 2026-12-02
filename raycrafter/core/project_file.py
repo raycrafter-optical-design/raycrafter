@@ -36,7 +36,7 @@ from raycrafter.core.beam_profile import set_beam_profile
 from raycrafter.core.detector import set_detector
 from raycrafter.core.field_colours import available_rules
 from raycrafter.core.fields import check_rays_per_field
-from raycrafter.core.image_surface import set_image_radius
+from raycrafter.core.image_surface import checked_image_radius
 from raycrafter.core.materials import check_medium
 from raycrafter.core.named_designs import NamedDesign, add_design
 from raycrafter.core.optic_builder import is_diverging
@@ -77,7 +77,8 @@ FORMAT_NAME = "raycrafter-project"
 # 17: an element may be a window (#185); a model glass may be given at the e line.
 # 18: a gap may hold a medium: each element's "medium_after" and "source_medium" (#186).
 # 19: the image surface may be curved: "image_radius_mm", null for flat (#191).
-FORMAT_VERSION = 19
+# 20: it has two radii: "image_tangential_radius_mm" and "image_sagittal_radius_mm" (#191).
+FORMAT_VERSION = 20
 # Elements that touch may be listed out of order by this much, from rounding.
 Z_ORDER_TOLERANCE_MM = 1e-9
 
@@ -89,7 +90,8 @@ DESIGN_KEYS = [
     "fields",
     "selected_field",
     "image_z_mm",
-    "image_radius_mm",
+    "image_tangential_radius_mm",
+    "image_sagittal_radius_mm",
     "image_gap_locked",
     "source_z_mm",
     "source_gap_locked",
@@ -265,6 +267,11 @@ def project_to_dict(state: OpticalState, named_designs: Sequence[NamedDesign] = 
     }
 
 
+def _radius_or_null(radius_mm: float) -> float | None:
+    """An image radius as a file holds it: null for flat."""
+    return None if math.isinf(radius_mm) else radius_mm
+
+
 def _design_to_dict(state: OpticalState) -> dict:
     """The lenses, fields and image plane (everything but the file header and the source)."""
     return {
@@ -277,8 +284,9 @@ def _design_to_dict(state: OpticalState) -> dict:
         "fields": [_field_to_dict(beam) for beam in state.fields],
         "selected_field": state.selected_field_index,
         "image_z_mm": state.image_z,
-        # allow_nan=False makes json refuse inf: a flat image is written as null.
-        "image_radius_mm": (None if math.isinf(state.image_radius_mm) else state.image_radius_mm),
+        # allow_nan=False makes json refuse inf: flat is written as null.
+        "image_tangential_radius_mm": _radius_or_null(state.image_tangential_radius_mm),
+        "image_sagittal_radius_mm": _radius_or_null(state.image_sagittal_radius_mm),
         "image_gap_locked": state.image_gap_locked,
         "source_z_mm": state.source_z,
         "source_gap_locked": state.source_gap_locked,
@@ -569,12 +577,12 @@ def _design_from_dict(data: dict, prefix: str) -> OpticalState:
             f"{prefix}colour_rule is {colour_rule!r}; for these fields it must be one of {allowed}."
         )
     state.colour_rule = ColourRule(colour_rule)
-    radius = data["image_radius_mm"]
-    if radius is not None:
-        try:
-            set_image_radius(state, _number(radius, f"{prefix}image_radius_mm"))
-        except ValueError as error:
-            raise ProjectFileError(f"{prefix}image_radius_mm: {error}.") from error
+    for key in ("image_tangential_radius_mm", "image_sagittal_radius_mm"):
+        if data[key] is not None:
+            try:
+                setattr(state, key, checked_image_radius(_number(data[key], f"{prefix}{key}")))
+            except ValueError as error:
+                raise ProjectFileError(f"{prefix}{key}: {error}.") from error
     state.detector = _detector_from_dict(data["detector"], f"{prefix}detector")
     state.fields_fill_stop = _boolean(data["fields_fill_stop"], f"{prefix}fields_fill_stop")
     _read_scan_mirror(state, data["scan_mirror"], f"{prefix}scan_mirror")

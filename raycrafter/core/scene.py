@@ -46,7 +46,6 @@ read.
 
 from __future__ import annotations
 
-import math
 from dataclasses import dataclass, replace
 
 import numpy as np
@@ -57,7 +56,12 @@ from raycrafter.core.analysis import RayPaths, trace_fast, trace_ray_bundles
 from raycrafter.core.back_aperture import has_no_size
 from raycrafter.core.field_colours import field_colours
 from raycrafter.core.fold_mirrors import face_axes, rim_points
-from raycrafter.core.image_surface import image_sag_mm
+from raycrafter.core.image_surface import (
+    FLAT_IMAGE,
+    ImageShape,
+    image_sag_mm,
+    image_shape,
+)
 from raycrafter.core.plot_geometry import (
     NO_SIZE_PLANE_HALF_HEIGHT_MM,
     aperture_blade_mm,
@@ -512,20 +516,25 @@ def detector_object(detector: Detector, z_mm: float) -> SceneObject:
 
 
 def _plane_object(
-    name: str, colour: str, z_mm: float, radius_mm: float, curvature_radius_mm: float = math.inf
+    name: str, colour: str, z_mm: float, radius_mm: float, shape: ImageShape = FLAT_IMAGE
 ) -> SceneObject:
-    """The source or image plane, as a faint disc with a rim; a curved image as the cap of
-    its sphere (``image_surface``), out to ``radius_mm`` or as far as the sphere goes."""
-    radius_mm = min(radius_mm, abs(curvature_radius_mm))
-    radii = np.linspace(0.0, radius_mm, 2 if math.isinf(curvature_radius_mm) else CAP_STEPS)
-    z = z_mm + image_sag_mm(curvature_radius_mm, radii, 0.0 * radii)
+    """The source or image plane, as a faint disc with a rim; a curved image as its surface
+    (``image_surface``) over that disc, or as far as both its radii go."""
+    # Just short of the smaller radius, so that rounding takes no point off the surface.
+    reach_mm = (1.0 - 1e-9) * min(abs(each) for each in shape)
+    radius_mm = min(radius_mm, reach_mm)
+    radii = np.linspace(0.0, radius_mm, 2 if shape.is_flat else CAP_STEPS)
+    flat = _revolve(radii, np.full(radii.size, z_mm))
+    rim = circle(radius_mm, z_mm)
+    for points in (flat.vertices, rim):  # bent to the surface
+        points[:, 2] += image_sag_mm(shape, points[:, 0], points[:, 1])
     return SceneObject(
         name=name,
         kind=PLANE,
         colour=colour,
         opacity=PLANE_OPACITY,
-        meshes=(_revolve(radii, z),),
-        lines=(circle(radius_mm, float(z[-1])),),
+        meshes=(flat,),
+        lines=(rim,),
     )
 
 
@@ -589,7 +598,7 @@ def build_scene(state: OpticalState) -> Scene:
     # from a diverging system), when a huge disc would hide everything else.
     image_radius_mm = max(plane_radius_mm, min(1.1 * image_reach_mm, 3.0 * plane_radius_mm))
     image = _plane_object(
-        "image", palette.IMAGE, state.image_z, image_radius_mm, state.image_radius_mm
+        "image", palette.IMAGE, state.image_z, image_radius_mm, image_shape(state)
     )
     objects.append(in_space(image, legs_list, last_leg))
     if state.detector is not None:

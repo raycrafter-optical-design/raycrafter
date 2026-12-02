@@ -694,8 +694,10 @@ class OpticalState:
     fields: list[AnyField] = field(default_factory=lambda: [BeamField()])
     selected_field_index: int = 0
     image_z: float = 310.0
-    # Radius of the image surface at its vertex (``c.image_surface``); inf is flat.
-    image_radius_mm: float = math.inf
+    # Radii of the image surface at its vertex, in the y-z and x-z planes
+    # (``c.image_surface``); inf is flat.
+    image_tangential_radius_mm: float = math.inf
+    image_sagittal_radius_mm: float = math.inf
     image_gap_locked: bool = False
     source_z: float = AXIS_START_Z
     source_gap_locked: bool = True
