@@ -89,6 +89,15 @@ raycrafter/
 - Every change to the optics must keep the physics checks passing (e.g. the ACT508-200-A back
   focal length). A new analysis needs at least one check against a known value.
 - A bug fix comes with a test that would have caught the bug.
+- **Edge cases are checked against Zemax.** When we fix a problem where RayCrafter went wrong in
+  an edge case (e.g. #129 and #193, a heavily stopped-down beam), we want to know that the
+  solution matches Zemax, and that it has not drifted since. Model the case as a `.raycrafter`
+  bench in the `evaluation` repo (`designs/from_raycrafter/`, beside the other designs compared
+  with Zemax; its README says how to add one), with a comparison that runs the fixed operation
+  again. These are our integration tests against Zemax: public, and clear about what works and
+  what does not. They should be re-run every so often: every release eventually, but for now
+  every two or three releases. **Rob initiates these runs**; agents prepare the designs and, when
+  a release is being prepared, ask whether one is due.
 
 
 # Workflow
