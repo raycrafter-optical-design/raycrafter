@@ -248,3 +248,8 @@ N: `c.project_file` is now ~1160 lines; the split of the upgrade steps (261201 n
 ### 261202 Upgrade steps split off into `c.project_upgrades`
 D: the format upgrade steps moved out of `c.project_file` (1163 -> 973 lines). Rob asked.
 W: the 261201 note; the steps are self-contained and only grow.
+
+### 261202 Project format 18, user part format 8: media (#186)
+D: every element saves "medium_after" (parts too, for their inner gaps), a design
+"source_medium"; older files get air. An NA is checked against the SP medium after loading.
+W: the medium belongs to the gap, which the element in front holds, as with locks.

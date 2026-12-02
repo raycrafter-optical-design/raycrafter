@@ -1,0 +1,11 @@
+# Cargille immersion oil Type FF, 23 °C: Cargille's Cauchy fit
+#   n = 1.466841 + 4092.393 / W^2 + 4.74057E7 / W^4   (W in nm)
+# from its data sheet (https://www.cargille.com/wp-content/uploads/2018/11/Immersion-Oil-Type-FF.pdf),
+# written here as refractiveindex.info's formula 5 with the wavelength in um. Its range is the
+# F to C lines the sheet lists values for; RayCrafter says when a wavelength is outside it.
+REFERENCES: "Cargille Laboratories, Immersion Oil Type FF data sheet"
+COMMENTS: "23 °C. n_D = 1.4790."
+DATA:
+  - type: formula 5
+    wavelength_range: 0.4861 0.6563
+    coefficients: 1.466841 4.092393E-3 -2 4.74057E-5 -4

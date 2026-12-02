@@ -30,12 +30,13 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from raycrafter.core import fold_mirrors, windows
+from raycrafter.core import fold_mirrors, media, windows
 from raycrafter.core.apertures import make_aperture
 from raycrafter.core.beam_profile import set_beam_profile
 from raycrafter.core.detector import set_detector
 from raycrafter.core.field_colours import available_rules
 from raycrafter.core.fields import check_rays_per_field
+from raycrafter.core.materials import check_medium
 from raycrafter.core.named_designs import NamedDesign, add_design
 from raycrafter.core.optic_builder import is_diverging
 from raycrafter.core.placement import source_plane_problem
@@ -73,7 +74,8 @@ FORMAT_NAME = "raycrafter-project"
 # 12: aspheric surfaces (#2). 13, 14: a surface's own clear aperture and stop (#146).
 # 15: an element may be a fold mirror (#150). 16: a glass may be a model glass (#177).
 # 17: an element may be a window (#185); a model glass may be given at the e line.
-FORMAT_VERSION = 17
+# 18: a gap may hold a medium: each element's "medium_after" and "source_medium" (#186).
+FORMAT_VERSION = 18
 # Elements that touch may be listed out of order by this much, from rounding.
 Z_ORDER_TOLERANCE_MM = 1e-9
 
@@ -94,6 +96,7 @@ DESIGN_KEYS = [
     "fields_fill_stop",
     "scan_mirror",
     "beam_profile",
+    "source_medium",
 ]
 TOP_LEVEL_KEYS = [
     "format",
@@ -280,6 +283,7 @@ def _design_to_dict(state: OpticalState) -> dict:
         "fields_fill_stop": state.fields_fill_stop,
         "scan_mirror": {key: getattr(state.scan_mirror, key) for key in MIRROR_KEYS},
         "beam_profile": str(state.beam_profile),
+        "source_medium": state.source_medium,
     }
 
 
@@ -329,6 +333,8 @@ def element_to_dict(element: AnyElement, on_bench: bool = True) -> dict:
         }
     else:
         data = _lens_to_dict(element)
+    # What fills the gap behind it; kept in a user part too, for its inner gaps.
+    data["medium_after"] = element.medium_after
     if on_bench:
         data["assembly"] = element.assembly_id
         data["locked_to_next"] = element.locked_to_next
@@ -566,11 +572,21 @@ def _design_from_dict(data: dict, prefix: str) -> OpticalState:
         set_beam_profile(state, profile)
     except ValueError as error:
         raise ProjectFileError(f"{prefix}beam_profile: {error}.") from error
+    state.source_medium = _medium(data["source_medium"], f"{prefix}source_medium")
     _check_stop(state.elements, prefix)
     _check_back_aperture(state.elements, prefix)
     problem = source_plane_problem(state)
     if problem is not None:
         raise ProjectFileError(f"{prefix}source_z_mm is {source_z} mm. {problem}.")
+    for index, element in enumerate(state.elements):
+        if isinstance(element, PlacedAperture) and element.diameter_mm is None:
+            problem = media.open_aperture_problem(state, index)
+            if problem is not None:
+                raise ProjectFileError(f"{prefix}element {index} is an open aperture. {problem}.")
+    try:
+        media.check_numerical_apertures(state)
+    except ValueError as error:
+        raise ProjectFileError(f"{prefix}{error}.") from error
     return state
 
 
@@ -717,7 +733,8 @@ def element_from_dict(data: object, where: str, on_bench: bool = True) -> AnyEle
     if element_type not in keys_of_type:
         expected = ", ".join(f'"{name}"' for name in keys_of_type)
         raise ProjectFileError(f"{where} has type {element_type!r}; expected one of {expected}.")
-    _check_keys(data, keys_of_type[element_type] + (BENCH_KEYS if on_bench else []), where)
+    expected_keys = keys_of_type[element_type] + ["medium_after"]
+    _check_keys(data, expected_keys + (BENCH_KEYS if on_bench else []), where)
     element: AnyElement
     if element_type == "aperture":
         element = _aperture_from_dict(data, where)
@@ -727,6 +744,7 @@ def element_from_dict(data: object, where: str, on_bench: bool = True) -> AnyEle
         element = _window_from_dict(data, where)
     else:
         element = _lens_from_dict(data, where)
+    element.medium_after = _medium(data["medium_after"], f"{where} medium_after")
     if on_bench:
         assembly = data["assembly"]
         element.assembly_id = None if assembly is None else _integer(assembly, f"{where} assembly")
@@ -871,10 +889,9 @@ def _field_from_dict(data: object, where: str) -> AnyField:
 def _object_point_from_dict(data: dict, where: str) -> ObjectPoint:
     numerical_aperture = _number(data["numerical_aperture"], f"{where} numerical_aperture")
     wavelength_nm = _number(data["wavelength_nm"], f"{where} wavelength_nm")
-    if not 0 < numerical_aperture < 1 or wavelength_nm <= 0:
-        raise ProjectFileError(
-            f"{where} needs a numerical aperture between 0 and 1 and a positive wavelength."
-        )
+    # It must also be less than the index of the medium it is in, checked with the design.
+    if not 0 < numerical_aperture or wavelength_nm <= 0:
+        raise ProjectFileError(f"{where} needs a positive numerical aperture and wavelength.")
     return ObjectPoint(
         height_x_mm=_number(data["height_x_mm"], f"{where} height_x_mm"),
         height_y_mm=_number(data["height_y_mm"], f"{where} height_y_mm"),
@@ -961,6 +978,16 @@ def _text(value: object, where: str) -> str:
 
 def _optional_text(value: object, where: str) -> str | None:
     return None if value is None else _text(value, where)
+
+
+def _medium(value: object, where: str) -> str:
+    """A medium's name, one RayCrafter offers (``materials.check_medium``)."""
+    name = _text(value, where)
+    try:
+        check_medium(name)
+    except ValueError as error:
+        raise ProjectFileError(f"{where}: {error}.") from error
+    return name
 
 
 def _list(value: object, where: str) -> list:

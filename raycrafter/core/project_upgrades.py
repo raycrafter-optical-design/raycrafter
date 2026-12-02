@@ -156,6 +156,14 @@ def _upgrade_from_version_16(data: dict) -> dict:
     return data
 
 
+def _upgrade_from_version_17(data: dict) -> dict:
+    """Version 17 had air in every gap."""
+    for design in designs_in(data):
+        design.setdefault("source_medium", "air")
+        add_missing_element_keys(design.get("elements"))
+    return data
+
+
 def upgrade_surfaces(data: dict) -> dict:
     """Add whatever a design's surfaces lack (``add_missing_surface_keys``)."""
     for design in designs_in(data):
@@ -184,6 +192,17 @@ def add_missing_surface_keys(elements: object) -> None:
                     surface.setdefault("is_own_stop", False)
 
 
+def add_missing_element_keys(elements: object) -> None:
+    """Give these element dictionaries, and their surfaces, what older files may lack: the
+    surface keys (``add_missing_surface_keys``) and air behind each element (#186). Also used
+    for user parts."""
+    add_missing_surface_keys(elements)
+    if isinstance(elements, list):
+        for element in elements:
+            if isinstance(element, dict):
+                element.setdefault("medium_after", "air")
+
+
 # Format version -> function that turns a file of that version into the next version's layout.
 UPGRADES: dict[int, Callable[[dict], dict]] = {
     1: _upgrade_from_version_1,
@@ -202,4 +221,5 @@ UPGRADES: dict[int, Callable[[dict], dict]] = {
     14: _upgrade_from_version_14,
     15: _upgrade_from_version_15,
     16: _upgrade_from_version_16,
+    17: _upgrade_from_version_17,
 }

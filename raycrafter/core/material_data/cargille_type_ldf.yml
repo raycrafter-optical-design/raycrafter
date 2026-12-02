@@ -1,0 +1,11 @@
+# Cargille immersion oil Type LDF, 23 °C: Cargille's Cauchy fit
+#   n = 1.49749 + 5710.32 / W^2 + 1.24762E8 / W^4   (W in nm)
+# from its data sheet (https://www.cargille.com/wp-content/uploads/2018/11/Immersion-Oil-Type-LDF.pdf),
+# written here as refractiveindex.info's formula 5 with the wavelength in um. Its range is the
+# F to C lines the sheet lists values for; RayCrafter says when a wavelength is outside it.
+REFERENCES: "Cargille Laboratories, Immersion Oil Type LDF data sheet"
+COMMENTS: "23 °C. n_D = 1.5150."
+DATA:
+  - type: formula 5
+    wavelength_range: 0.4861 0.6563
+    coefficients: 1.49749 5.71032E-3 -2 1.24762E-4 -4

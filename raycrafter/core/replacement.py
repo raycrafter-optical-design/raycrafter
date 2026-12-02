@@ -250,10 +250,13 @@ def replace_lenses(
         raise ValueError(f"{name} does not fit here. {problem}")
 
     following = [elements[index] for index in followers]
-    for lens in new_run:
+    for position, lens in enumerate(new_run):
         lens.assembly_id = old_run[0].assembly_id
         lens.locked_to_next = True
+        # Each gap keeps its medium (``media``); a longer run's extra gaps take the last one's.
+        lens.medium_after = old_run[min(position, len(old_run) - 1)].medium_after
     new_run[-1].locked_to_next = old_run[-1].locked_to_next
+    new_run[-1].medium_after = old_run[-1].medium_after
     elements[first_index : last_index + 1] = new_run
     take_up_own_stop(state, new_run)
 

@@ -6,7 +6,12 @@ they are. A few materials have several data sets in that database, and the one O
 by name is not the best: those are given here with the data set to use
 (``optiland_source``). For example Optiland's "diamond" is a table of measurements (Phillip
 and Taft 1964) from which the dispersion comes out wrong (Abbe number 65.6 instead of 55.3),
-so RayCrafter uses Peter's dispersion formula (1923) for it.
+so RayCrafter uses Peter's dispersion formula (1923) for it. Water is Daimon and Masumura's
+formula at 20 °C (Optiland's pick, a table, gives an Abbe number of 73 instead of 55.8).
+Optiland has no index data for immersion oils: Cargille's are shipped as formula files
+(``material_data``), and a generic oil is a model glass with the numbers of ISO 8036.
+
+The media that may fill a gap (#186) are ``IMMERSION_MEDIA``; air is the default.
 
 A custom material, given by its index and Abbe number, is a model glass
 (``prescription.model_glass_name``). It has no Qt code.
@@ -15,18 +20,34 @@ A custom material, given by its index and Abbe number, is a model glass
 from __future__ import annotations
 
 from dataclasses import dataclass
+from pathlib import Path
 
-from raycrafter.core.prescription import model_glass_line, model_glass_numbers
+from raycrafter.core.prescription import (
+    E_LINE,
+    model_glass_line,
+    model_glass_name,
+    model_glass_numbers,
+)
 
+AIR = "air"
 DIAMOND = "DIAMOND"
+WATER = "WATER"
+GLYCEROL = "GLYCEROL"
+CARGILLE_LDF = "CARGILLE-LDF"
+CARGILLE_FF = "CARGILLE-FF"
+# Immersion oil to ISO 8036 (type F): n_e 1.5180 and V_e 44 at 23 °C, the middle of its range.
+ISO_OIL = model_glass_name(1.518, 44.0, E_LINE)
+MATERIAL_DATA_FOLDER = Path(__file__).parent / "material_data"
 
 
 @dataclass(frozen=True)
 class MaterialSource:
-    """Where in Optiland's database a material's data are: its name there and the data set."""
+    """Where a material's data are: a name and data set in Optiland's database, or a file in
+    refractiveindex.info's format that RayCrafter ships."""
 
-    optiland_name: str
-    reference: str
+    optiland_name: str = ""
+    reference: str = ""
+    file: Path | None = None
 
 
 @dataclass(frozen=True)
@@ -51,6 +72,10 @@ class NamedMaterial:
 # Materials whose data are not the set Optiland picks by name.
 _OPTILAND_SOURCES = {
     DIAMOND: MaterialSource("C", "Peter"),  # Peter 1923, a formula fitted from 226 to 760 nm
+    WATER: MaterialSource("H2O", "Daimon-20.0C"),  # a formula fitted from 182 to 1129 nm
+    GLYCEROL: MaterialSource("glycerol", "Gupta"),  # a formula fitted from 400 to 710 nm
+    CARGILLE_LDF: MaterialSource(file=MATERIAL_DATA_FOLDER / "cargille_type_ldf.yml"),
+    CARGILLE_FF: MaterialSource(file=MATERIAL_DATA_FOLDER / "cargille_type_ff.yml"),
 }
 
 # The window materials, in the order offered. The names are those the lens catalogues use.
@@ -73,6 +98,31 @@ WINDOW_MATERIALS = (
 )
 
 
+# The media that may fill a gap, in the order offered. Air first: the default.
+IMMERSION_MEDIA = (
+    NamedMaterial(AIR, "Air"),
+    NamedMaterial(WATER, "Water", "Water at 20 °C (Daimon and Masumura 2007)."),
+    NamedMaterial(
+        ISO_OIL,
+        "Immersion oil (ISO 8036)",
+        "A generic microscope immersion oil: n_e 1.518, V_e 44 at 23 °C (the standard allows "
+        "V_e 39 to 49); its dispersion is estimated from these two numbers.",
+    ),
+    NamedMaterial(
+        CARGILLE_LDF,
+        "Cargille Type LDF oil",
+        "Cargille's formula at 23 °C, fitted from 486 to 656 nm.",
+    ),
+    NamedMaterial(
+        CARGILLE_FF,
+        "Cargille Type FF oil",
+        "Cargille's formula at 23 °C, fitted from 486 to 656 nm.",
+    ),
+    NamedMaterial(GLYCEROL, "Glycerol", "Glycerol (Gupta et al. 2022), fitted from 400 to 710 nm."),
+)
+_NAMED_MATERIALS = WINDOW_MATERIALS + IMMERSION_MEDIA
+
+
 def optiland_source(name: str) -> MaterialSource | None:
     """The data set to load for a material; None to let Optiland look the name up itself."""
     return _OPTILAND_SOURCES.get(name.upper())
@@ -86,7 +136,7 @@ def has_own_data_set(name: str) -> bool:
 
 def material_label(name: str) -> str:
     """What the user is shown for a material: its label, or the numbers of a custom one."""
-    for material in WINDOW_MATERIALS:
+    for material in _NAMED_MATERIALS:
         if material.name == name:
             return material.label
     numbers = model_glass_numbers(name)
@@ -99,7 +149,22 @@ def material_label(name: str) -> str:
 
 def material_note(name: str) -> str:
     """Anything the user should know about a material's data; empty if nothing."""
-    for material in WINDOW_MATERIALS:
+    for material in _NAMED_MATERIALS:
         if material.name == name:
             return material.note
     return ""
+
+
+def check_medium(name: str) -> None:
+    """Refuse a medium that is not offered: one of ``IMMERSION_MEDIA`` or a custom one.
+
+    Raises
+    ------
+    ValueError
+        If the name is neither.
+    """
+    if (
+        name not in {medium.name for medium in IMMERSION_MEDIA}
+        and model_glass_numbers(name) is None
+    ):
+        raise ValueError(f"{name} is not a medium RayCrafter offers")

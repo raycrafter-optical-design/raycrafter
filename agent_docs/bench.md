@@ -1,12 +1,12 @@
 # bench: the bench state and every edit to it
 
 ## Scope
-`c.__init__` (exports OM) `c.state` `c.model` `c.placement` `c.apertures` `c.fold_mirrors` `c.windows` `c.detector`
+`c.__init__` (exports OM) `c.state` `c.model` `c.placement` `c.apertures` `c.fold_mirrors` `c.windows` `c.media` `c.detector`
 `c.stop` `c.back_aperture` `c.key_planes` `c.moving` `c.gaps` `c.assemblies` `c.plossl` `c.replacement` `c.gap_optimisation` `c.focusing` `c.focal_links` `c.history` `c.examples`
 `c.named_designs`.
 Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane` `test_assemblies`
 `test_plossl` `test_lens_replacement` `test_gap_optimisation` `test_undo` `test_unsaved_changes`
-`test_apertures` `test_fold_mirrors` `test_windows` `test_aperture_in_locked_gap` `test_detector` `test_stop` `test_back_aperture`
+`test_apertures` `test_fold_mirrors` `test_windows` `test_media` `test_aperture_in_locked_gap` `test_detector` `test_stop` `test_back_aperture`
 `test_key_planes` `test_focusing` `test_focal_links` `test_examples`; gui `test_placing` `test_gaps` `test_assemblies` `test_undo`
 `test_apertures` `test_detector`. Also unit `test_placing_beside_apertures`.
 
@@ -29,6 +29,10 @@ Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane
 - `c.windows`: flat plates (#185): `make_window`, `set_window` (placed as a replaced lens:
   locked gaps first, else centred), `WINDOW_COATINGS` (Thorlabs and Edmund tables). A window
   is a `PlacedLens` with `window` (`WindowSpec`: material, thickness, coating) set.
+- `c.media`: a medium in a gap (#186): `set_gap_medium` (with `joined_gaps` across open
+  apertures), `open_aperture_problem`, `check_numerical_apertures`, `medium_index`. Kept as
+  `medium_after` of the element in front (`OS.source_medium` for the SP gap); the reorder
+  rules are in its docstring and in `c.placement`, `c.moving`, `c.assemblies`, `c.replacement`.
 - `c.detector`: the sensor on the IP (`OS.detector`, one at most): `set_detector`,
   `changed_detector`, `remove_detector`, `place_detector`; equal-area `pupil_points` and
   `contains`. `c.analysis` traces them.
@@ -96,6 +100,9 @@ Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane
   edit that copies an element decides which copy keeps the id: a replacement takes the old
   one's (`c.replacement`), added copies get new ones (`c.plossl`, `UserPart.elements_at`;
   `c.placement` renews any id already taken).
+- A gap's medium travels like its lock: any new edit that reorders, adds or copies elements must
+  keep each gap's `medium_after` (`c.media` docstring). A medium changes only at a surface: an
+  open aperture never separates two media.
 - `OS.elements` mixes lenses, apertures and fold mirrors: index code works on elements; code that needs optics
   of a lens uses `OS.lenses` or `isinstance(e, PlacedLens)`.
 - "First lens" and "first element" differ. Source gap, object-point aiming and object distance
@@ -328,3 +335,10 @@ diameter = lens's. Saved as its spec (element type "window"). Edits go through
 `replacement.replace_lens`. Coatings: Thorlabs and Edmund broadband tables. Rob agreed.
 W: every lens rule (move, locks, drawing, trace, transmission, STEP, ZMX) works unchanged; a new
 element kind would touch every one.
+
+### 261202 A medium per gap, kept by the element in front (#186)
+D: each gap's medium = `medium_after` of the element in front (SP gap: `OS.source_medium`), incl.
+the SP and IP gaps; nothing beyond those planes is traced. An element put into a filled gap
+fills both sides; deleting keeps the medium in front. Open apertures never separate media.
+Rob chose a medium per gap over a fluid region with its own ends.
+W: same mechanism as locks; a region with ends needs rules for elements inside it.

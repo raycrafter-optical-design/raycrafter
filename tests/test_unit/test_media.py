@@ -1,0 +1,277 @@
+"""Tests of immersion media: water, oils and custom media filling a gap (#186)."""
+
+import numpy as np
+import pytest
+
+from raycrafter.core import OpticalModel
+from raycrafter.core.gaps import SOURCE_GAP_INDEX
+from raycrafter.core.materials import (
+    CARGILLE_FF,
+    CARGILLE_LDF,
+    GLYCEROL,
+    IMMERSION_MEDIA,
+    ISO_OIL,
+    WATER,
+)
+from raycrafter.core.media import medium_index
+from raycrafter.core.optic_builder import build_optic, glass
+from raycrafter.core.project_file import (
+    load_project,
+    project_from_dict,
+    project_to_dict,
+    save_project,
+)
+from raycrafter.core.project_upgrades import UPGRADES
+from raycrafter.core.ray_launch import launch_fields, pupil_points
+from raycrafter.core.state import BeamField, ObjectPoint, OpticalState
+
+D_LINE_NM, F_LINE_NM, C_LINE_NM = 587.5618, 486.1327, 656.2725
+E_LINE_NM = 546.074
+
+
+def index_at(medium: str, wavelength_nm: float) -> float:
+    return medium_index(medium, wavelength_nm)
+
+
+def abbe_d(medium: str) -> float:
+    spread = index_at(medium, F_LINE_NM) - index_at(medium, C_LINE_NM)
+    return (index_at(medium, D_LINE_NM) - 1.0) / spread
+
+
+def lens_then_interface(interface_z: float = 60.0) -> OpticalModel:
+    """A 100 mm ideal lens at z = 10 mm and a wide set aperture at ``interface_z``, which is
+    only a flat surface between the gap in front of it and the gap behind it."""
+    model = OpticalModel()
+    model.state = OpticalState(
+        elements=[
+            model.make_paraxial_lens(100.0, z=10.0),
+            model.make_aperture(interface_z, 40.0),
+        ],
+        fields=[BeamField(diameter_mm=2.0)],
+        image_z=200.0,
+    )
+    return model
+
+
+# ---------------------------------------------------------------------------- media data
+
+
+@pytest.mark.parametrize(
+    ("medium", "index_d", "expected_abbe"),
+    [
+        (WATER, 1.3334, 55.8),  # Daimon and Masumura, 20 °C
+        (GLYCEROL, 1.4713, 64.4),
+        (CARGILLE_LDF, 1.5150, None),
+        (CARGILLE_FF, 1.4790, 57.0),  # Cargille's own data sheet
+    ],
+)
+def test_media_have_their_published_index(medium, index_d, expected_abbe):
+    assert index_at(medium, 589.3) == pytest.approx(index_d, abs=3e-4)
+    if expected_abbe is not None:
+        assert abbe_d(medium) == pytest.approx(expected_abbe, abs=0.3)
+
+
+def test_iso_immersion_oil_has_the_numbers_of_the_standard():
+    assert index_at(ISO_OIL, E_LINE_NM) == pytest.approx(1.518, abs=1e-6)
+    spread = index_at(ISO_OIL, 479.9914) - index_at(ISO_OIL, 643.8469)
+    assert (index_at(ISO_OIL, E_LINE_NM) - 1.0) / spread == pytest.approx(44.0, abs=1e-3)
+
+
+def test_every_medium_loads():
+    for medium in IMMERSION_MEDIA:
+        assert 1.0 <= index_at(medium.name, 555.0) < 1.6
+
+
+def test_cargille_formula_files_ship_with_the_package():
+    for medium in (CARGILLE_LDF, CARGILLE_FF):
+        assert glass(medium)._formula_wavelength_range == (0.4861, 0.6563)
+
+
+# ------------------------------------------------------------------------------- physics
+
+
+def test_an_image_in_water_lies_n_times_further_behind_the_interface():
+    model = lens_then_interface()
+    model.autofocus()
+    assert model.state.image_z == pytest.approx(110.0, abs=0.01)  # in air, f behind the lens
+
+    model.set_gap_medium(1, WATER)
+    model.autofocus()
+    index = index_at(WATER, model.state.selected_field.wavelength_nm)
+    # 50 mm of the 100 mm to the focus are left at the interface; in water they become 50 n.
+    assert model.state.image_z == pytest.approx(60.0 + 50.0 * index, abs=0.01)
+    assert model.state.image_medium() == WATER
+
+
+def test_an_object_in_water_looks_n_times_nearer():
+    """A point 40 mm deep in water, then 70 mm of air to a 50 mm lens: it is imaged as if it
+    were 40/n + 70 mm in front of the lens."""
+    model = OpticalModel()
+    model.state = OpticalState(
+        elements=[model.make_aperture(40.0, 40.0), model.make_paraxial_lens(50.0, z=110.0)],
+        fields=[ObjectPoint(numerical_aperture=0.01)],
+        source_z=0.0,
+        source_gap_locked=False,
+        image_z=300.0,
+    )
+    model.set_gap_medium(SOURCE_GAP_INDEX, WATER)
+    model.autofocus()
+
+    index = index_at(WATER, model.state.selected_field.wavelength_nm)
+    object_distance_mm = 40.0 / index + 70.0
+    image_distance_mm = 1.0 / (1.0 / 50.0 - 1.0 / object_distance_mm)
+    assert model.state.image_z == pytest.approx(110.0 + image_distance_mm, abs=0.05)
+
+
+def test_an_ideal_lens_in_water_focuses_n_times_its_focal_length_behind_it():
+    """Optiland's ideal lens has the power of a lens of focal length f in air (#186)."""
+    model = OpticalModel()
+    model.state = OpticalState(
+        elements=[model.make_paraxial_lens(100.0, z=10.0)],
+        fields=[BeamField(diameter_mm=20.0)],
+        image_z=200.0,
+    )
+    model.set_gap_medium(0, WATER)
+    model.autofocus()
+    index = index_at(WATER, model.state.selected_field.wavelength_nm)
+    assert model.state.image_z == pytest.approx(10.0 + 100.0 * index, abs=0.01)
+    assert model.trace_fast().spot.rms_radius < 1e-6  # and still perfectly
+
+
+def test_object_point_rays_fill_a_cone_of_na_over_n_in_water():
+    model = OpticalModel()
+    model.state = OpticalState(
+        elements=[model.make_paraxial_lens(20.0, z=30.0)],
+        fields=[ObjectPoint(numerical_aperture=1.0)],
+        source_z=0.0,
+        source_gap_locked=False,
+        source_medium=WATER,
+        image_z=200.0,
+    )
+    pupil_x, pupil_y = pupil_points("hexapolar", 6)
+    optic = build_optic(model.state)
+    rays = launch_fields(model.state, model.state.fields, optic, pupil_x, pupil_y)[0]
+    sines = np.hypot(rays.L, rays.M)
+    index = index_at(WATER, model.state.selected_field.wavelength_nm)
+    assert sines.max() == pytest.approx(1.0 / index, rel=1e-3)
+
+
+# ------------------------------------------------------------------------- numerical aperture
+
+
+def test_an_na_above_one_is_allowed_in_water_but_not_above_its_index():
+    model = OpticalModel()
+    model.state = OpticalState(
+        elements=[model.make_paraxial_lens(20.0, z=30.0)],
+        fields=[ObjectPoint(numerical_aperture=0.5)],
+        source_gap_locked=False,
+        image_z=200.0,
+    )
+    model.set_gap_medium(SOURCE_GAP_INDEX, WATER)
+    model.set_field_value(0, "numerical_aperture", 1.2)
+    with pytest.raises(ValueError, match="less than the index"):
+        model.set_field_value(0, "numerical_aperture", 1.4)
+    assert model.state.fields[0].numerical_aperture == 1.2
+    with pytest.raises(ValueError, match="less than the index"):
+        model.set_gap_medium(SOURCE_GAP_INDEX, "air")
+    assert model.state.source_medium == WATER
+
+
+# ------------------------------------------------------------------------------ edit rules
+
+
+def three_lenses() -> OpticalModel:
+    model = OpticalModel()
+    model.state = OpticalState(
+        elements=[model.make_paraxial_lens(100.0, z=z) for z in (10.0, 50.0, 90.0)],
+        image_z=200.0,
+    )
+    return model
+
+
+def media_of(state: OpticalState) -> list[str]:
+    return [state.source_medium] + [element.medium_after for element in state.elements]
+
+
+def test_an_element_put_into_a_filled_gap_fills_it_on_both_sides():
+    model = three_lenses()
+    model.set_gap_medium(0, WATER)
+    model.insert_element(model.make_paraxial_lens(50.0, z=30.0))
+    assert media_of(model.state) == ["air", WATER, WATER, "air", "air"]
+
+
+def test_deleting_an_element_keeps_the_medium_in_front_of_it():
+    model = three_lenses()
+    model.set_gap_medium(0, WATER)
+    model.delete_element(1)
+    assert media_of(model.state) == ["air", WATER, "air"]
+
+
+def test_swapping_blocks_keeps_each_gap_s_medium():
+    model = three_lenses()
+    model.set_gap_medium(0, WATER)
+    model.set_gap_medium(1, ISO_OIL)
+    first, second = model.state.elements[0], model.state.elements[1]
+    model.move_element(0, 75.0)  # dragged past the middle lens: they swap
+    assert model.state.elements[:2] == [second, first]
+    assert media_of(model.state) == ["air", WATER, ISO_OIL, "air"]
+
+
+def test_turning_an_assembly_round_reverses_its_inner_media():
+    model = three_lenses()
+    model.set_gap_locked(0, True)
+    model.set_gap_locked(1, True)
+    model.make_assembly(0, 2)
+    model.set_gap_medium(0, WATER)
+    model.set_gap_medium(2, GLYCEROL)
+    model.flip_assembly(0)
+    assert media_of(model.state) == ["air", "air", WATER, GLYCEROL]
+
+
+def test_replacing_a_lens_keeps_the_medium_behind_it():
+    model = three_lenses()
+    model.set_gap_medium(1, WATER)
+    model.replace_lens(1, model.make_paraxial_lens(80.0))
+    assert media_of(model.state) == ["air", "air", WATER, "air"]
+
+
+def test_an_open_aperture_holds_one_medium_on_both_sides():
+    model = three_lenses()
+    model.insert_element(model.make_aperture(30.0, None))  # open, between lenses 0 and 1
+    model.set_gap_medium(1, WATER)
+    assert media_of(model.state) == ["air", WATER, WATER, "air", "air"]
+
+    model.set_aperture_diameter(1, 10.0)
+    model.set_gap_medium(1, "air")  # now a surface: the gap behind it alone
+    assert media_of(model.state) == ["air", WATER, "air", "air", "air"]
+    with pytest.raises(ValueError, match="cannot be opened"):
+        model.set_aperture_diameter(1, None)
+
+
+def test_unknown_media_are_refused():
+    with pytest.raises(ValueError, match="not a medium"):
+        three_lenses().set_gap_medium(0, "mercury")
+    with pytest.raises(ValueError, match="no gap"):
+        three_lenses().set_gap_medium(3, WATER)
+
+
+# ---------------------------------------------------------------------------------- files
+
+
+def test_media_are_saved_and_opened(tmp_path):
+    model = three_lenses()
+    model.set_gap_medium(SOURCE_GAP_INDEX, CARGILLE_LDF)
+    model.set_gap_medium(2, WATER)
+    path = tmp_path / "immersed.raycrafter"
+    save_project(model.state, path)
+    assert media_of(load_project(path)) == [CARGILLE_LDF, "air", "air", WATER]
+
+
+def test_a_version_17_file_opens_with_air_everywhere():
+    data = project_to_dict(three_lenses().state)
+    data["format_version"] = 17
+    del data["source_medium"]
+    for element in data["elements"]:
+        del element["medium_after"]
+    assert 17 in UPGRADES
+    assert media_of(project_from_dict(data)) == ["air"] * 4
