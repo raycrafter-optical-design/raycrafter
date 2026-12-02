@@ -63,8 +63,9 @@ report_3d, window, apertures, fold_mirrors, windows_media, detector, drop_downs,
 - `mirror_graphics`: the scan mirror's cross-section on SV (`MirrorGraphics`; geometry from
   `c.plot_geometry.scan_mirror_outlines`).
 - `image_surface_view`: a curved IMG (#191): `SideImageSurface` (the curve on the SV; the
-  draggable image line is thin then) and `ImageRadiusControl`, the context bar's "Image R" box,
-  shown with every tool (0 = "flat"; `ImageRadiusSpinBox.stepBy` steps the curvature, stopping
+  draggable image line is thin then; selected with Move by clicking the line, curve or caption)
+  and `ImageRadiusControl`, the context bar's "Image R" box, on the page of a selected image
+  (0 = "flat"; `ImageRadiusSpinBox.stepBy` steps the curvature, stopping
   at flat).
 - `detector_graphics`: the detector on the SV (`SideDetector`: bar, hover, select,
   `start_placement`).
@@ -187,8 +188,8 @@ report_3d, window, apertures, fold_mirrors, windows_media, detector, drop_downs,
 ## Rules and pitfalls
 - Add tools return to Move after placing (`ToolActions.on_placement_finished`); only the
   paraxial lens tool and the Immersion tool stay active.
-- One thing is selected at a time: an element, the detector or a filled gap
-  (`SV.media.selected_gap`).
+- One thing is selected at a time: an element, the detector, the image plane
+  (`SV.image_surface.selected`) or a filled gap (`SV.media.selected_gap`).
 - A new element kind (checklist step 6 in README): `Tool` + `TOOL_DETAILS` + icon, a context
   bar page (`ContextBar.page_of_tool`), `shape_for`, `ghost_colour`, `element_colour`,
   `element_index_at`, the element menu, `BenchViewer`, `axis_ranges`, the report's figure. Grep
@@ -346,3 +347,8 @@ removing anything else.
 D: title elided, then hidden; then the design controls collapse to one button with a menu
 (Update included); catalogue range sliders 10 px shorter. Tool settings and focus lock stay.
 W: Rob chose this over a separate design strip (costs plot height) or an always-compact button.
+
+### 261202 The image radius shows only while the image plane is selected (#191)
+D: click the image (line, curve or caption) with Move: the context bar then has "Image R".
+It is no longer beside Lock focus whatever the tool. Rob's choice.
+W: a permanent box was unexpected, and pushed Lock focus into the overflow at 1150 px (#128).

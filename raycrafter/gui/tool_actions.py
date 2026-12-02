@@ -124,6 +124,7 @@ class ToolActions:
         window.side_view.media.gap_clicked.connect(self.fill_gap)
         window.side_view.media.medium_selected.connect(self.on_medium_selected)
         window.side_view.detector_selected.connect(self.on_detector_selected)
+        window.side_view.image_selected.connect(self.on_image_selected)
         window.side_view.detector_placed.connect(self.on_detector_placed)
         window.side_view.placement_finished.connect(self.on_placement_finished)
         window.side_view.element_selected.connect(self.on_element_selected)
@@ -146,6 +147,7 @@ class ToolActions:
         self.palette.set_tool(tool)
         side_view.set_selected_element(None)  # selecting is for the Move tool
         side_view.detector.set_selected(False)
+        side_view.image_surface.set_selected(False)
         side_view.media.set_selected_gap(None)
         side_view.media.stop_picking()
         self.lens_to_replace = self.replace_with = None
@@ -236,8 +238,9 @@ class ToolActions:
             return
         elements = self.window.model.state.elements
         element = None if element_index is None else elements[element_index]
-        if element is not None:
-            self.window.side_view.media.set_selected_gap(None)  # one thing is selected at a time
+        if element is not None:  # one thing is selected at a time
+            self.window.side_view.media.set_selected_gap(None)
+            self.window.side_view.image_surface.set_selected(False)
         if isinstance(element, PlacedAperture):
             self.bar.show_aperture_page()
             self.show_selected_aperture(self.window.side_view.aperture_open_diameters_mm)
@@ -454,10 +457,13 @@ class ToolActions:
             return
         side_view = self.window.side_view
         if gap_index is not None:
+            side_view.image_surface.set_selected(False)  # one thing is selected at a time
             medium = self.window.model.state.medium_behind(gap_index)
             self.bar.medium_settings.show_medium(medium, for_gap=True)
             self.bar.show_page(Tool.ADD_MEDIUM)
-        elif side_view.selected_index is None and not side_view.detector.selected:
+        elif side_view.selected_index is None and not (
+            side_view.detector.selected or side_view.image_surface.selected
+        ):
             self.bar.show_page(Tool.MOVE)
 
     def add_medium_menu(self, menu: QMenu, gap_index: int) -> None:
@@ -499,6 +505,7 @@ class ToolActions:
         if self.tool != Tool.MOVE:
             return
         if selected:
+            self.window.side_view.image_surface.set_selected(False)  # one thing at a time
             self.bar.show_detector_page()
             self.show_detector_settings()
         else:
@@ -525,6 +532,18 @@ class ToolActions:
         self.show_detector_settings()  # a new shape shows other boxes
         # A run of small steps (arrow presses) in one box is one undo step.
         self.window.request_update(undo_merge_key=("detector", *settings))
+
+    # ------------------------------------------------------------------ image surface
+
+    def on_image_selected(self, selected: bool) -> None:
+        """With Move active, a selected image plane shows its radius in the context bar."""
+        if self.tool != Tool.MOVE:
+            return
+        if selected:
+            self.bar.image_radius.show_radius(self.window.model.state.image_radius_mm)
+            self.bar.show_image_page()
+        elif self.bar.is_showing_image_page():  # else another selection has its page up
+            self.bar.show_page(Tool.MOVE)
 
     def user_part_labels(self) -> list[tuple[str, str]]:
         """(label, name) of each saved user part, read afresh from disk for the drop-down."""

@@ -3,9 +3,13 @@
 import math
 
 import pytest
+from PyQt6.QtCore import QPointF
 
+from raycrafter.core.image_surface import image_sag_mm
 from raycrafter.gui.main_window import MainWindow
 from raycrafter.gui.tool_palette import Tool
+
+from .helpers import FakeClick
 
 
 @pytest.fixture
@@ -17,12 +21,65 @@ def window(application):
     window.close()
 
 
-def test_the_radius_box_is_there_with_every_tool(window, application):
+def click(window, application, z_mm: float, height_mm: float = 0.0) -> None:
+    """A left click on the side view at ``z_mm``, ``height_mm`` off the axis."""
+    point = window.side_view.getPlotItem().vb.mapViewToScene(QPointF(z_mm, height_mm))
+    window.side_view.on_scene_clicked(FakeClick(point))
+    application.processEvents()
+
+
+def test_the_radius_box_is_there_only_while_the_image_is_selected(window, application):
     box = window.context_bar.image_radius.box
-    for tool in (Tool.ADD_PARAXIAL_LENS, Tool.ADD_DETECTOR):
-        window.tool_palette.tool_actions[tool].trigger()
-        application.processEvents()
-        assert box.isVisible() and box.text() == "flat"
+    image_z = window.model.state.image_z
+    assert not box.isVisible()
+
+    click(window, application, image_z, 5.0)
+    assert window.side_view.image_surface.selected
+    assert box.isVisible() and box.text() == "flat"
+
+    click(window, application, image_z - 40.0, 5.0)  # empty axis
+    assert not window.side_view.image_surface.selected and not box.isVisible()
+
+    click(window, application, image_z, 5.0)
+    window.tool_palette.tool_actions[Tool.ADD_PARAXIAL_LENS].trigger()
+    application.processEvents()
+    assert not window.side_view.image_surface.selected and not box.isVisible()
+
+
+def test_selecting_something_else_deselects_the_image(window, application):
+    image = window.side_view.image_surface
+    image_z = window.model.state.image_z
+    click(window, application, image_z, 5.0)
+
+    window.tools.select_element(window.model.state.elements[0])
+    application.processEvents()
+    assert not image.selected and not window.context_bar.image_radius.box.isVisible()
+
+    click(window, application, image_z, 5.0)
+    assert image.selected and window.side_view.selected_index is None
+
+
+def test_a_curved_image_is_selected_on_its_curve_and_stays_selected(window, application):
+    window.model.set_image_radius(-60.0)
+    window.show_new_design()
+    application.processEvents()
+    height_mm = 12.0
+    curve_z = window.model.state.image_z + float(image_sag_mm(-60.0, 0.0, height_mm))
+
+    click(window, application, curve_z, height_mm)
+    box = window.context_bar.image_radius.box
+    assert window.side_view.image_surface.selected and box.text() == "-60 mm"
+
+    box.stepBy(1)
+    window.recompute_and_redraw()
+    assert window.side_view.image_surface.selected and box.isVisible()
+
+
+def test_a_locked_image_can_still_be_selected(window, application):
+    window.lock_focus_button.setChecked(True)
+    application.processEvents()
+    click(window, application, window.model.state.image_z, 5.0)
+    assert window.side_view.image_surface.selected
 
 
 def test_the_box_curves_the_image_and_the_side_view_draws_it(window):

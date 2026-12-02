@@ -2,8 +2,7 @@
 
 As in a graphics editor, the bar shows the settings of the active tool (``show_page``), e.g.
 the focal length and diameter of the next paraxial lens, or of the selected paraxial lens.
-Whatever the tool, the radius of the image surface and the focus-lock button sit at the far
-right, after a separator.
+Whatever the tool, the focus-lock button sits at the far right, after a separator.
 
 On macOS the bar is drawn in the window's title bar, as Affinity Photo does
 (``put_in_title_bar``); a press on an empty part of it moves the window, as the title bar
@@ -164,7 +163,7 @@ class CollapsibleWidget(Protocol):
 
 
 class ContextBar(QToolBar):
-    """The tool's settings on the left; the image radius and focus lock on the right.
+    """The tool's settings on the left, the focus-lock button on the right.
 
     Parameters
     ----------
@@ -215,6 +214,7 @@ class ContextBar(QToolBar):
         self.user_part_page = self._build_user_part_page()
         self.aperture_page = self._build_aperture_page()
         self.detector_page = self._build_detector_page()
+        self.image_page = self._build_image_page()
         self.mirror_page = self._build_mirror_page()
         self.window_page = self._new_page()
         self.window_settings = WindowSettings()  # a window's, selected or being placed
@@ -250,9 +250,6 @@ class ContextBar(QToolBar):
         self.document_title.installEventFilter(self.dragger)  # it is part of the title bar
         self.document_title_action = self.addWidget(self.document_title)
         self.addSeparator()
-
-        self.image_radius = ImageRadiusControl()  # connected by the main window
-        self.addWidget(self.image_radius)
 
         self.lock_focus_button = QToolButton()
         self.lock_focus_button.setObjectName("lockFocusButton")
@@ -383,6 +380,21 @@ class ContextBar(QToolBar):
         self.detector_settings = DetectorSettings()
         layout.addWidget(self.detector_settings)
         return layout
+
+    def _build_image_page(self) -> QHBoxLayout:
+        """The radius of the selected image surface (see ``ImageRadiusControl``)."""
+        layout = self._new_page()
+        self.image_radius = ImageRadiusControl()  # connected by the main window
+        layout.addWidget(self.image_radius)
+        return layout
+
+    def show_image_page(self) -> None:
+        """Show the settings of the selected image plane."""
+        self.pages.setCurrentWidget(self.image_page.parentWidget())
+
+    def is_showing_image_page(self) -> bool:
+        """True while the bar holds the image plane's settings."""
+        return self.pages.currentWidget() is self.image_page.parentWidget()
 
     def _build_mirror_page(self) -> QHBoxLayout:
         """The selected fold mirror's, or the next one's, settings (see ``MirrorSettings``)."""

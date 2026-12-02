@@ -136,6 +136,7 @@ class SideView(pg.PlotWidget):
     changed = pyqtSignal()
     detector_selected = pyqtSignal(bool)  # the detector was selected, or no longer is
     detector_placed = pyqtSignal()  # a click put the detector on the bench
+    image_selected = pyqtSignal(bool)  # the image plane was selected, or no longer is
     detector_menu_requested = pyqtSignal(object)  # a right click on it, at a global QPoint
     element_menu_requested = pyqtSignal(int, QPoint)
     gap_menu_requested = pyqtSignal(int, QPoint)
@@ -226,6 +227,7 @@ class SideView(pg.PlotWidget):
         self.fold_tags = FoldTags(self)
         self.guide: PlaneGuide | None = None  # likewise
 
+        self.image_surface = SideImageSurface(self)  # a curved image, and its selection
         self.image_line = pg.InfiniteLine(
             angle=90,
             movable=True,
@@ -234,7 +236,6 @@ class SideView(pg.PlotWidget):
         )
         side.addItem(self.image_line)
         self.image_line_curved = False  # its pen shows whether the image is
-        self.image_surface = SideImageSurface(self)
 
         # The "image" caption is a separate item at a fixed height, moved with the line.
         # (The line's built-in label re-anchors itself on every move, so the text bounced.)
@@ -266,9 +267,19 @@ class SideView(pg.PlotWidget):
 
     def _image_line_pen(self):
         """The image line's normal look: dashed green (solid when hovered); thin where the
-        image is curved, as the surface is then drawn beside it."""
+        image is curved, as the surface is then drawn beside it; solid in the colour of a
+        selection while the image is selected."""
         curved = math.isfinite(self.model.state.image_radius_mm)
-        return pg.mkPen(palette.IMAGE, width=1 if curved else 3, style=Qt.PenStyle.DashLine)
+        selected = self.image_surface.selected
+        return pg.mkPen(
+            palette.ACCENT if selected else palette.IMAGE,
+            width=1 if curved else 3,
+            style=Qt.PenStyle.SolidLine if selected else Qt.PenStyle.DashLine,
+        )
+
+    def restyle_image_line(self) -> None:
+        """Redraw the image line after what its look depends on has changed."""
+        self.image_line.setPen(self._image_line_pen())
 
     # ------------------------------------------------------------------ drawing
 
@@ -771,6 +782,8 @@ class SideView(pg.PlotWidget):
             or self.is_over_source_line(scene_position)
         ):
             self.viewport().setCursor(Qt.CursorShape.SizeHorCursor)
+        elif gap is None and not self.detector.hovered and self.image_surface.is_at(scene_position):
+            self.viewport().setCursor(Qt.CursorShape.PointingHandCursor)  # a click selects it
         else:
             self.viewport().unsetCursor()
         self.place_name_tag()
@@ -881,11 +894,21 @@ class SideView(pg.PlotWidget):
             if not on_detector:
                 self.detector.set_selected(False)
             element_index = None if on_detector else self.element_index_at(view_point)
+            on_image = (
+                not on_detector
+                and element_index is None
+                and self.image_surface.is_at(event.scenePos())
+            )
+            if not on_image:
+                self.image_surface.set_selected(False)
             self.set_selected_element(element_index)
             # A click in a filled gap selects its medium; anything else clears that.
-            self.media.select_at(view_point if element_index is None and not on_detector else None)
+            elsewhere = element_index is None and not on_detector and not on_image
+            self.media.select_at(view_point if elsewhere else None)
             if on_detector:
                 self.detector.set_selected(True)
+            if on_image:
+                self.image_surface.set_selected(True)
             return
         self.move_ghost(placement, event.scenePos())  # the ghost may lag a fast click
         if not (placement.fits and placement.is_visible()):
@@ -953,7 +976,7 @@ class SideView(pg.PlotWidget):
         self.image_line_curved = curved
         self.image_line_fixed = fixed
         self.image_line.setMovable(not fixed)
-        self.image_line.setPen(self._image_line_pen())  # clears any hover look
+        self.restyle_image_line()  # clears any hover look
         if fixed:
             self.viewport().unsetCursor()
 

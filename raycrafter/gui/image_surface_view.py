@@ -1,7 +1,7 @@
 """A curved image surface in the window: its curve on the side view and its radius box.
 
-The box sits in the context bar whatever the tool, so that the setting can be seen. The
-side view's straight image line stays as the thing that is dragged, at the vertex of the
+With the Move tool a click on the image plane selects it, and the context bar then holds the
+box for its radius. The side view's straight image line stays as the thing that is dragged, at the vertex of the
 surface; for a curved image it is drawn thin and the surface itself solid. It is kept apart
 from ``raycrafter.gui.side_view`` and ``raycrafter.gui.context_bar`` to keep those files a
 manageable size.
@@ -13,7 +13,7 @@ import math
 from typing import TYPE_CHECKING
 
 import pyqtgraph as pg
-from PyQt6.QtCore import Qt
+from PyQt6.QtCore import QPointF, Qt
 from PyQt6.QtGui import QValidator
 from PyQt6.QtWidgets import QAbstractSpinBox, QDoubleSpinBox, QHBoxLayout, QLabel, QWidget
 
@@ -22,6 +22,7 @@ from raycrafter.core.image_surface import (
     SMALLEST_IMAGE_RADIUS_MM,
     image_half_height_mm,
     image_profile,
+    image_sag_mm,
 )
 from raycrafter.gui.style import CONTEXT_BAR_BOX_HEIGHT_PX
 
@@ -29,7 +30,9 @@ if TYPE_CHECKING:
     from raycrafter.gui.main_window import MainWindow
     from raycrafter.gui.side_view import SideView
 
+GRAB_HALF_WIDTH_PX = 6  # a click this near the image line or its curve is on it
 CURVE_Z_VALUE = 15  # above the rays, below the detector
+CURVE_WIDTH_PX = 3
 STATUS_MESSAGE_MS = 8000
 LARGEST_RADIUS_MM = 1e7  # of the box
 BOX_WIDTH_PX = 106
@@ -52,6 +55,7 @@ class ImageRadiusSpinBox(QDoubleSpinBox):
         self.setDecimals(3)
         self.setRange(-LARGEST_RADIUS_MM, LARGEST_RADIUS_MM)
         self.setKeyboardTracking(False)  # a radius being typed is applied once complete
+        self.setAlignment(Qt.AlignmentFlag.AlignRight)  # as the context bar's other boxes
         self.setToolTip(RADIUS_TIP)
         self.setFixedSize(BOX_WIDTH_PX, CONTEXT_BAR_BOX_HEIGHT_PX)
 
@@ -142,14 +146,30 @@ def set_radius(window: MainWindow, radius_mm: float) -> None:
 
 
 class SideImageSurface:
-    """The curve of a curved image surface on the side view."""
+    """The image surface on the side view: the curve of a curved one, and its selection.
+
+    Parameters
+    ----------
+    view : SideView
+        The side view: its model and plot are used, and its ``image_selected`` signal
+        emitted.
+
+    Attributes
+    ----------
+    selected : bool
+        Whether the image plane is selected, which shows its radius in the context bar.
+    """
 
     def __init__(self, view: SideView) -> None:
         self.view = view
-        pen = pg.mkPen(palette.IMAGE, width=3, style=Qt.PenStyle.SolidLine)
-        self.curve = pg.PlotCurveItem(pen=pen)
+        self.selected = False
+        self.curve = pg.PlotCurveItem(pen=self._curve_pen())
         self.curve.setZValue(CURVE_Z_VALUE)
         view.getPlotItem().addItem(self.curve, ignoreBounds=True)
+
+    def _curve_pen(self):
+        colour = palette.ACCENT if self.selected else palette.IMAGE
+        return pg.mkPen(colour, width=CURVE_WIDTH_PX, style=Qt.PenStyle.SolidLine)
 
     def update(self, image_z_mm: float) -> None:
         """Draw the surface with its vertex at ``image_z_mm``, or nothing for a flat image."""
@@ -160,3 +180,31 @@ class SideImageSurface:
         z, y = image_profile(state, image_half_height_mm(state))
         self.curve.setData(z + (image_z_mm - state.image_z), y)
         self.curve.setVisible(True)
+
+    def is_at(self, scene_position: QPointF) -> bool:
+        """True if the pointer is on the image: its caption, its line, or its curve."""
+        if self.view.image_label.sceneBoundingRect().contains(scene_position):
+            return True
+        view_box = self.view.getPlotItem().vb
+        if not view_box.sceneBoundingRect().contains(scene_position):
+            return False
+        state = self.view.model.state
+        height_mm = view_box.mapSceneToView(scene_position).y()
+        surface_z = [state.image_z]
+        if math.isfinite(state.image_radius_mm) and abs(height_mm) <= image_half_height_mm(state):
+            sag_mm = float(image_sag_mm(state.image_radius_mm, 0.0, height_mm))
+            surface_z.append(state.image_z + sag_mm)
+        return any(
+            abs(scene_position.x() - view_box.mapViewToScene(QPointF(z, height_mm)).x())
+            <= GRAB_HALF_WIDTH_PX
+            for z in surface_z
+        )
+
+    def set_selected(self, selected: bool) -> None:
+        """Select the image plane, or deselect it, and emit ``image_selected``."""
+        if selected == self.selected:
+            return
+        self.selected = selected
+        self.curve.setPen(self._curve_pen())
+        self.view.restyle_image_line()
+        self.view.image_selected.emit(selected)
