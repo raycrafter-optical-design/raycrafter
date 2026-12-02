@@ -25,6 +25,7 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   (outline from the file, else round and sized to the file's rays, `radius_on_face`),
   `in_path_order`.
 - `c.zmx_unfold`: also drops surfaces Zemax ignores (the sixth number of a HIDE line, #182).
+  A non-zero SCBD is refused, in straight files by `refuse_surface_tilts` (#163).
   `unfold_zmx_text` -> `UnfoldedZmx` (text, `ZmxFold` list, file surface
   numbers); `needs_unfolding`; owns `ZmxImportError`. Text in, text out, no OL, no Qt. The
   conventions (tilt -> incidence and turn, also after a fold; thickness and curvature turned

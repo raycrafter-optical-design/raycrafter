@@ -718,3 +718,19 @@ def test_a_mirror_with_only_a_too_small_semi_diameter_blocks_none_of_the_files_r
     for index in range(len(state.fields)):
         passed, launched = rays_passed_and_launched(state, index)
         assert passed == launched > 0
+
+
+@pytest.mark.parametrize(
+    "scbd", ["SCBD 1 0 0 0 0 45 0 0", "SCBD 1 0 0 0 -0.37 0 0 0", "SCBD 2 0 0 0 0 0 -45 0"]
+)
+def test_a_surface_tilted_by_scbd_in_a_straight_file_is_refused(tmp_path, scbd):
+    text = zmx_text([plain("INFINITY"), plain(4, 0.0, "STOP"), plain(40, 0.0, scbd), plain(0)])
+    assert not needs_unfolding(text)
+
+    assert re.search("Surface 2 is tilted or decentred \\(SCBD\\)", refusal(tmp_path, text))
+
+
+def test_an_scbd_line_that_tilts_nothing_is_no_reason_to_refuse(tmp_path):
+    blocks = [plain("INFINITY"), plain(4, 0.0, "STOP", "SCBD 1 0 0 0 0 0 0 0"), plain(0)]
+
+    load(tmp_path, zmx_text(blocks))

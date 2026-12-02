@@ -72,6 +72,7 @@ ANGLE_DIGITS = 9  # decimals kept when an angle is worked out from a tilt
 _HAS_FOLD_ELEMENT = re.compile(
     r"^\s*(TYPE\s+COORDBRK|GLAS\s+MIRROR)\b", re.MULTILINE | re.IGNORECASE
 )
+_HAS_SURFACE_TILT_LINE = re.compile(r"^\s*SCBD\b", re.MULTILINE)
 _IS_IGNORED = re.compile(r"^\s*HIDE(\s+\S+){5}\s+1\b", re.MULTILINE)
 _SURFACE_LINE = re.compile(r"^SURF\s+(\d+)")
 
@@ -304,6 +305,30 @@ def _has_surface_tilt(surface: _Surface) -> bool:
     return words is not None and any(abs(_number(word)) > ZERO_TOLERANCE for word in words[-5:])
 
 
+def refuse_surface_tilts(text: str) -> None:
+    """Refuse a file with a surface tilted or decentred by SCBD (#163).
+
+    Optiland does not read SCBD, and would load such a surface straight without saying so.
+    This is for a file that needs no unfolding; ``unfold_zmx_text`` refuses it itself.
+
+    Raises
+    ------
+    ZmxImportError
+        Naming the first such surface.
+    """
+    if _HAS_SURFACE_TILT_LINE.search(text) is None:
+        return
+    for surface in _split_file(text)[1]:
+        if _has_surface_tilt(surface):
+            raise _surface_tilt_error(surface)
+
+
+def _surface_tilt_error(surface: _Surface) -> ZmxImportError:
+    return ZmxImportError(
+        f"Surface {surface.number} is tilted or decentred (SCBD); RayCrafter has one straight axis."
+    )
+
+
 # ------------------------------------------------------------------------- the unfolding
 
 
@@ -388,10 +413,7 @@ class _Unfolder:
     def _keep(self, surface: _Surface, is_last: bool) -> None:
         """Keep an ordinary surface, turned back if an odd number of mirrors is in front."""
         if _has_surface_tilt(surface):
-            raise ZmxImportError(
-                f"Surface {surface.number} is tilted or decentred (SCBD); RayCrafter has one "
-                "straight axis."
-            )
+            raise _surface_tilt_error(surface)
         odd = self.mirrors_passed % 2 == 1
         if odd:
             self._turn_back(surface)

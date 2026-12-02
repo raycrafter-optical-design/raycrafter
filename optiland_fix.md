@@ -45,6 +45,16 @@ entry to "Retired".
 - **Remove when:** a release contains #954 and #929/#1017. Check that Optiland's imported
   apertures match `SurfaceExtras` before deleting the parser.
 
+### Zemax reader ignores SCBD
+- **Tracked in:** [evaluation#23](https://github.com/raycrafter-optical-design/evaluation/issues/23).
+- **Where:** `raycrafter/core/zmx_unfold.py`, `refuse_surface_tilts` and `_Unfolder._keep`.
+- **Problem (0.6.3):** a surface tilted or decentred by `SCBD` is loaded straight, without a
+  warning. RayCrafter has one straight axis, so it refuses such a file.
+- **Upstream status:** open, issue [#1253](https://github.com/optiland/optiland/issues/1253).
+- **Remove when:** never as a refusal; once a release reads `SCBD`, the surfaces' tilts could
+  be asked of Optiland instead of the file text.
+
+
 ### Ideal-lens OPD error off axis
 - **Tracked in:** [evaluation#12](https://github.com/raycrafter-optical-design/evaluation/issues/12).
 - **Where:** `raycrafter/core/ideal_lens_path.py` (the whole module), used once, in

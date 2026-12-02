@@ -22,8 +22,8 @@ Some things a Zemax file can describe have no place in RayCrafter yet. Tilts, de
 mirrors that are not simple folds (see ``zmx_unfold``) and surfaces other than spheres,
 conics and even aspheres without an r^2 term make the import fail with ``ZmxImportError``.
 Others are simplified, and each simplification is reported in ``ZmxImport.notes`` so the user
-can be told, as is a file with several configurations (only one is imported). A plate tilted
-by SCBD in a file with no coordinate break or mirror is still not noticed.
+can be told, as is a file with several configurations (only one is imported). A surface tilted or
+decentred by SCBD, which Optiland does not read, makes the import fail too.
 Because the import is lossy, the file's exact bytes are kept with the design
 (``OpticalState.imported_from``) and saved in its project file, so it can be imported again.
 
@@ -99,6 +99,7 @@ from raycrafter.core.zmx_unfold import (
     UnfoldedZmx,
     ZmxImportError,
     needs_unfolding,
+    refuse_surface_tilts,
     unfold_zmx_text,
 )
 from raycrafter.lenscatalog.catalog import LensCatalog
@@ -159,6 +160,8 @@ def load_zmx(file_path: str, catalog: LensCatalog) -> ZmxImport:
         raise ZmxImportError(f"The file could not be read: {error}") from error
     text = _decode(content)
     unfolded = unfold_zmx_text(text) if needs_unfolding(text) else None
+    if unfolded is None:
+        refuse_surface_tilts(text)
     folds = unfolded.folds if unfolded else []
     straight_text = unfolded.text if unfolded else text
 
