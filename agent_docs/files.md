@@ -1,11 +1,14 @@
 # files: project files and Zemax ZMX import/export
 
 ## Scope
-`c.project_file` `c.project_upgrades` `c.zmx_import` `c.zmx_export` `c.zmx_fold_export`
-`c.zmx_toroid`; the Bench file methods are
+`c.project_file` `c.project_upgrades` `c.zmx_import` `c.zmx_import_surfaces`
+`c.zmx_import_apertures` `c.zmx_import_lenses` `c.zmx_import_fields` `c.zmx_import_object`
+`c.zmx_export` `c.zmx_fold_export`
+`c.zmx_toroid` `c.zmx_reimport`; the Bench file methods are
 `raycrafter.design_files` (scripting.md); File menu is `g.file_actions`.
 Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_export`
-`test_zmx_fold_export` `test_zemax_values` `test_zmx_left_out`; gui `test_files`.
+`test_zmx_fold_export` `test_zemax_values` `test_zmx_left_out` `test_zmx_reimport`
+`test_zmx_import_apertures` `test_zmx_import_lens_apertures` `test_zmx_import_object`; gui `test_files`.
 
 ## Map
 - `c.project_file`: `.raycrafter` JSON (`raycrafter-project`, `FORMAT_VERSION`);
@@ -15,13 +18,27 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   embedded ZMX + bench as imported).
 - `c.project_upgrades`: one step per old format version (`_upgrade_from_version_N` in
   `UPGRADES`), on the raw JSON; `add_missing_surface_keys` (also user parts).
-- `c.zmx_import`: `load_zmx` -> `ZmxImport` (OS + notes). Sections: reading the file, "what
-  Optiland does not read" (OL workaround: SQAP, COMM, non-stop DIAM; see `optiland_fix.md`),
-  lenses, catalogue matching, apertures and rays (`_traced_ray_extent` also finds where the
-  rays meet each fold mirror), fields. OL reads the UNFOLDED text
-  (`_read_optic_of_text`, a temporary file), so `_read_surface_extras` and every surface index
-  are the unfolded text's; messages to the user use the file's numbers (`file_numbers`).
-  `ImportedSource` keeps the original bytes.
+- `c.zmx_import`: `load_zmx` -> `ZmxImport` (OS + notes). Sections: reading the file, lenses,
+  catalogue matching. OL reads the UNFOLDED text (`_read_optic_of_text`, a temporary file), so
+  `read_surface_extras` and every surface index are the unfolded text's; messages to the user
+  use the file's numbers (`file_numbers`). `ImportedSource` keeps the original bytes.
+- `c.zmx_import_surfaces`: what OL does not read (OL workaround: SQAP, COMM, non-stop DIAM; see
+  `optiland_fix.md`): `SurfaceExtras`, `read_surface_extras`; the shared records `ClearAperture`,
+  `AirAperture`, `SurfaceGrouping`; `FIRST_SURFACE_Z`, `first_surface_z` (surface 1's z: further on
+  when a finite object would be in front of the axis start), `surface_z_values`.
+- `c.zmx_import_lenses`: `imported_lens` (unmatched glass lens: each surface keeps the file's
+  aperture as `semi_aperture_mm`, the lens size is the widest, notes on annular/off-centre/obscured),
+  `paraxial_lens_from_file`, `drawn_semi_aperture`.
+- `c.zmx_import_apertures`: `RayExtent`, `traced_ray_extent` (also finds where the rays meet
+  each fold mirror), the notes on surfaces that block more than Zemax (per surface), `apertures_from_air`
+  (air apertures -> `PlacedAperture`s, or a note why not) and `make_room_for_image`.
+- `c.zmx_import_fields`: stop (`mark_stop`, `stop_in_air`, `settle_stop_in_air`) and fields
+  (`fields_from_optic` -> `ImportedFields`, field angles). Beams only: collimated, or converging
+  to a virtual object (negative object distance).
+- `c.zmx_import_object`: a real finite object -> `ObjectPoint`s (`object_points_from_optic`,
+  `has_finite_object`): SP at the object, gap unlocked; heights = where OL's chief ray of each
+  field starts on the object; NA = sin of OL's on-axis marginal ray (air only; a glass on
+  surface 0 is refused, OL ignores it). Notes: chief ray misses the first lens centre.
 - `c.zmx_folds`: the folds as bench elements: `mirror_faces` (z, face axes), `placed_mirrors`
   (outline from the file, else round and sized to the file's rays, `radius_on_face`),
   `in_path_order`.
@@ -36,18 +53,26 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   `take_out_image_toroid` before OL reads, `write_image_toroid` over what OL wrote.
 - A model glass (`GLAS ___BLANK`) is read from the file text and named by its numbers
   (optics.md 261202); export writes it back (`write_model_glasses`).
-- Fields given as image heights become angles (`_field_angles_deg`, OL's chief rays).
+- Fields given as image heights become angles (`c.zmx_import_fields._field_angles_deg`, OL's chief rays).
 - Glass up to the image surface: `_lenses_from_surfaces` adds a flat face at the image (gap 0;
   an edit that moves that lens restores `MIN_IMAGE_GAP_MM`). Image space in a medium: #181.
 - `c.zmx_import._read_optic` doubles a floating stop's size (OL workaround).
-- `c.zmx_import._mark_stop`: a file's stop on a lens surface makes that lens the stop; the flds fill
-  it only with FLOA. `_stop_in_air` / `_settle_stop_in_air`: a stop in air behind the first
-  lens becomes a stop aperture (left out if it would block the unaimed flds; the image is kept
-  `MIN_IMAGE_GAP_MM` behind it). Other air apertures are only reported (#22).
+- `c.zmx_import_fields.mark_stop`: a file's stop on a lens surface makes that lens the stop; the flds fill
+  it only with FLOA. `stop_in_air` / `settle_stop_in_air`: a stop in air behind the first
+  lens becomes a stop aperture (left out if it would block the unaimed flds). Other round air
+  apertures behind the SP become set apertures, blocking or not (`apertures_from_air`, #22).
+  Left out with a note: at/in front of the SP (incl. a stop in front, which sets the SP),
+  obscurations and elliptical (`SurfaceExtras.unsupported_aperture`), off-centre (OBDC), size 0,
+  two at one z (the wider goes), or not fitting beside a lens (`gaps.touching_gap_mm`, a
+  catalogue lens may be thicker than the file's). SQAP -> inscribed circle, CLAP r_min>0 ->
+  outer circle, both noted. `make_room_for_image` (any last aperture, stop incl.) keeps the
+  image `MIN_IMAGE_GAP_MM` behind it. Rectangular openings stay round (#23).
 - `c.zmx_export`: `save_zmx`: the OL system (`c.optic_builder.build_optic_for_beam` /
   `build_optic_for_object`) written by OL, then its text corrected for Zemax
   (`fix_semi_diameters`, `set_glass_catalogues` from the vendors' files,
-  `set_paraxial_opd_mode`; see `optiland_fix.md`), then `set_afocal_image_space` if the output is
+  `set_paraxial_opd_mode`; see `optiland_fix.md`), then `set_gaussian_apodization` (`GFAC 1 1`)
+  where `writes_gaussian_apodization` (Gaussian profile, and the file's pupil is the beam's
+  edge: not under a scan mirror, not object points), then `set_afocal_image_space` if the output is
   afocal (`c.availability.has_afocal_output`). With beams that fill no stop and a source
   plane in front of the first surface, the file's stop is a new surface in air at the source
   plane (`source_plane_stop_gap_mm`, `put_stop_at_source_plane`). The system written has no
@@ -63,6 +88,16 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   reference (STOP is inside its block). Zemax's own folds pick the second break's tilt up from
   the first (a PPAR line, by surface number); we write the same value twice instead.
 - `c.zmx_left_out`: `left_out_of_zmx` (what a design uses that ZMX cannot hold), `left_out_message`.
+- `c.zmx_reimport`: Re-import Original ZMX (#61): `reimport_original_zmx(state, catalog,
+  discard_changes)` writes `imported_from`'s bytes under their file name (`original.zmx` if it
+  has none) to a temp folder, runs `c.zmx_import.load_zmx`; `ValueError` if not a ZMX import or
+  `modified_since_import` without `discard_changes`. `why_cannot_reimport`.
+  `OM.reimport_original_zmx` replaces ONLY the bench, as an undo step: project file, named
+  designs and `chosen_design` stay, the design is unsaved if it differs from what was saved
+  (unlike `OM.load_zmx`). Front ends: `Bench.reimport_original_zmx`, tool of the same name,
+  File > Re-import Original ZMX (`g.file_actions.reimport_zmx`; asks only if modified; redraws
+  with `show_new_design`, not as a fresh design). Not done: showing what the importer now does
+  differently from `imported_design`.
 - `tests/data/zemax`: files Zemax saved; `test_zemax_values` compares RayCrafter's rays with
   the numbers in them.
 
@@ -77,6 +112,11 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   positions and real-ray hits in the written file against the straight system's
   (`test_zmx_fold_export`), the importer's unfolder, and a golden file written before folds
   existed (`tests/data/zmx_export`, designs with no mirror are byte for byte as then).
+- Imported lens sizes (unmatched lenses, #148): a surface with a file aperture has it as its
+  own `semi_aperture_mm`, else None; `PlacedLens.semi_aperture` is the widest: max of the file's
+  apertures and the DIAM of surfaces with none (default 12.7 if neither). Never narrower than
+  a surface's own, and a surface with none blocks no more than the old min() rule did. A
+  catalogue lens keeps its catalogue sizes (`_same_apertures` compares per surface).
 - ZMX import is lossy and reports every simplification as a note; it refuses tilts,
   decentres, mirrors that are not simple folds (COORDBRK, flat MIRROR, COORDBRK with equal tilt
   about x or y only) and surfaces other than spheres, conics and even aspheres without an r^2
@@ -99,7 +139,7 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   #146 entries number them 12 and 13, as on that branch: files from it open too, as every
   upgrade from 11, 12 and 13 adds all the missing keys.
 - After Import ZMX the design counts as saved. "Lock focus" is not stored in files.
-- Known gaps parked as issues (#10, #11, #12, #24; air apertures not imported #22; detector
+- Known gaps parked as issues (#10, #11, #12, #24; detector
   not in ZMX #105).
 
 ## Log
@@ -264,3 +304,49 @@ W: the medium belongs to the gap, which the element in front holds, as with lock
 D: "image_tangential_radius_mm", "image_sagittal_radius_mm" replace "image_radius_mm" (never
 released). `c.zmx_toroid` handles the image's TOROIDAL lines until OL PR 1181 is released.
 W: OL 0.6.3 writes PARM 1 as a curvature and reads the radius from the wrong PARM.
+
+### 261202 `c.zmx_import` split by section
+D: fields and stop -> `c.zmx_import_fields`, apertures and rays -> `c.zmx_import_apertures`,
+file extras and shared records (`SurfaceExtras`, `ClearAperture`, `AirAperture`,
+`SurfaceGrouping`, `FIRST_SURFACE_Z`) -> `c.zmx_import_surfaces`, so no new module imports
+`c.zmx_import`. No behaviour change. Rob agreed (plan for #22 #148 #65).
+W: 1314 lines, and #22, #148 and #65 each add to it.
+
+### 261202 Apertures in air are imported as apertures (#22)
+D: every round aperture in air behind the SP (SQAP: the circle inside it; annulus: its outer
+circle) becomes a set aperture, blocking or not. Left out with a note: in front of or at the SP,
+obscurations, elliptical, off-centre, size 0, wider of two at one z, ones that do not fit beside
+a lens. The image is moved behind any last aperture. Rob agreed.
+W: the bench should match the file; leaving them out let through rays Zemax blocks.
+
+### 261202 Re-import Original ZMX is an undoable edit of the bench (#61)
+D: `c.zmx_reimport` imports the embedded file again; OM replaces only the bench, as an undo
+step. Project file, named designs and undo stay; refused if modified since import unless
+`discard_changes`. Rob's choice.
+W: copying Import ZMX (fresh, saved, no project) silently lost a project's named designs.
+
+### 261202 Imported lenses keep each surface's clear aperture (#148)
+D: an unmatched lens: each surface with a file aperture (CLAP/FLAP; SQAP its inscribed circle)
+gets it as `semi_aperture_mm`, others None; lens size = max(file apertures, DIAM of surfaces with
+none), default 12.7. Annular, off-centre and obscured lens surfaces: outer circle / left out, with
+a note (they were silent). Notes on blocking are per surface. Matching complete designs dropped
+(Rob, #173: an export is not meant to come back).
+W: the old size was min(file apertures): it blocked more than Zemax at wider surfaces. Max keeps
+`PlacedLens.semi_aperture` the widest (its documented meaning, used for outlines and the edge).
+Lens-building code moved to `c.zmx_import_lenses` to keep `zmx_import` under 800 lines.
+
+### 261202 A finite object is imported as object points (#65)
+D: a real finite object (thickness > 0) gives object points: SP at the object, gap unlocked;
+heights from OL's chief ray of each field (any field type), NA from its on-axis marginal ray (any
+aperture type). Simplified, with notes: the chief ray aims at the first lens centre (a stop
+elsewhere is noted with the miss in mm; the flds fill the stop only for FLOA); an object in glass
+is refused (OL ignores it); a virtual object stays a converging beam.
+W: diverging beams gave the rays but no object heights, magnification or fixed object.
+X: 261124 "Loading ZMX matches lenses against the catalogue" (only its fields part).
+
+### 261202 Export writes a Gaussian profile as apodization factor 1 (#140)
+D: `GFAC 1 1` (before `GCAT`) where the file's pupil is the beam's edge: stop at the SP with EPD =
+beam width, or a filled stop. Under a scan mirror with no filled stop: left out, with the reason.
+Syntax inferred (Zemax files carry `GFAC 0 0`: factor, type), not yet confirmed in OpticStudio
+(zemax_interop `round_apodization_01`).
+W: Zemax's Gaussian amplitude exp(-G rho^2) with G = 1 is RaCr's exp(-2 rho^2) intensity; OL writes none.

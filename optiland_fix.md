@@ -26,8 +26,8 @@ entry to "Retired".
 
 ### Zemax reader ignores SQAP, COMM and non-stop DIAM
 - **Tracked in:** [evaluation#11](https://github.com/raycrafter-optical-design/evaluation/issues/11).
-- **Where:** `raycrafter/core/zmx_import.py`, section "what Optiland does not read"
-  (`SurfaceExtras`, `_read_surface_extras`, and their callers).
+- **Where:** `raycrafter/core/zmx_import_surfaces.py`
+  (`SurfaceExtras`, `read_surface_extras`, and their callers).
 - **Problem (0.6.3):** the reader drops rectangular apertures (`SQAP`), surface comments
   (`COMM`, evaluation issue 4), and the semi-diameter (`DIAM`) of every surface except the
   stop. We read them from the file text.
@@ -136,6 +136,8 @@ entry to "Retired".
     in Zemax). On a stop the fields fill, that value is the diameter, not the radius.
   - `set_glass_catalogues`: `GCAT` only for glasses made with an explicit reference.
   - `set_paraxial_opd_mode`: no `PARM 2` on a `PARAXIAL` surface.
+  - `set_gaussian_apodization`: no apodization line (`GFAC`), whatever the optic's
+    `apodization` (#140; the syntax is not yet confirmed in Zemax). Not yet drafted upstream.
 - **Upstream status:** on Optiland `main`, **not yet released** (checked 2026-12-01): the stop's
   `DIAM` is a radius, and catalogue glasses are named in `GCAT`. The missing `DIAM` flag is
   unchanged there and not filed (drafted for Rob). `PARM 2`: not filed.

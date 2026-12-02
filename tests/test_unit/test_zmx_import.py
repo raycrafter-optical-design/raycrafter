@@ -5,8 +5,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-from optiland.fileio import load_zemax_file, save_zemax_file
-from optiland.optic import Optic
+from optiland.fileio import load_zemax_file
 
 from raycrafter.core import OpticalModel
 from raycrafter.core.field_colours import field_colours
@@ -17,13 +16,13 @@ from raycrafter.core.zmx_import import ZmxImportError, load_zmx
 
 @pytest.fixture
 def mixed_bench() -> OpticalModel:
-    """A catalogue doublet, a flipped one, a paraxial lens and a diverging beam."""
+    """A catalogue doublet, a flipped one, a paraxial lens and a converging beam."""
     model = OpticalModel()
     model.add_lens("AC254-050-A")
     model.flip_lens(1)
     model.insert_element(model.make_paraxial_lens(-80.0, z=300.0))
     model.state.image_z = 400.0
-    model.state.selected_field.vergence_dioptres = -2.0
+    model.state.selected_field.vergence_dioptres = 2.0
     return model
 
 
@@ -39,7 +38,7 @@ def test_a_saved_design_loads_back_the_same(mixed_bench, tmp_path):
     assert [lens.z for lens in lenses] == pytest.approx([lens.z for lens in original.elements])
     assert lenses[2].paraxial_focal_length_mm == -80.0
     assert loaded.state.image_z == pytest.approx(400.0)
-    assert loaded.state.selected_field.vergence_dioptres == pytest.approx(-2.0)
+    assert loaded.state.selected_field.vergence_dioptres == pytest.approx(2.0)
     assert loaded.notes == []
 
     # Same optics, so the same focal length.
@@ -73,36 +72,6 @@ def test_a_lens_not_in_the_catalogue_keeps_its_prescription(mixed_bench, tmp_pat
     assert imported.semi_aperture == pytest.approx(lens.semi_aperture)  # from the file's CLAP
     assert not imported.is_negative
     assert any("not in the catalogue" in note for note in loaded.notes)
-
-
-def test_vergence_counts_the_air_before_the_first_lens(tmp_path):
-    # Object 100 mm in front of a stop surface, then 50 mm of air to a paraxial lens: the
-    # beam at the lens comes from a point 150 mm away.
-    optic = Optic()
-    optic.surfaces.add(index=0, radius=np.inf, thickness=100.0)
-    optic.surfaces.add(index=1, radius=np.inf, thickness=50.0, is_stop=True)
-    optic.surfaces.add(index=2, surface_type="paraxial", f=50.0, thickness=100.0)
-    optic.surfaces.add(index=3)
-    optic.set_aperture("EPD", 5.0)
-    optic.fields.set_type("angle")
-    optic.fields.add(y=0.0)
-    optic.wavelengths.add(0.55, is_primary=True)
-    zmx_path = str(tmp_path / "leading_air.zmx")
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore")
-        save_zemax_file(optic, zmx_path)
-
-    loaded = load_zmx(zmx_path, OpticalModel().catalog)
-    # The source plane is at the stop, 50 mm before the lens: there the beam is the 5 mm
-    # entrance pupil, diverging from the object 100 mm away.
-    state = loaded.state
-    assert state.elements[0].z - state.source_z == pytest.approx(50.0)
-    assert state.selected_field.vergence_dioptres == pytest.approx(-1000.0 / 100.0)
-    assert state.selected_field.diameter_mm == pytest.approx(5.0)
-    # At the lens it comes from a point 150 mm away, and has widened by 150/100.
-    at_lens = beam_at_first_lens(state, state.selected_field)
-    assert at_lens.vergence_dioptres == pytest.approx(-1000.0 / 150.0)
-    assert at_lens.diameter_mm == pytest.approx(7.5)
 
 
 # A small Zemax file written by hand, in the style of a laser scanning system: the stop (a
@@ -210,7 +179,7 @@ def test_apertures_in_the_file_are_read_reported_or_respected(tmp_path):
         ],
     )
     loaded = load_zmx(zmx_path, OpticalModel().catalog)
-    _singlet, cube, paraxial = loaded.state.elements
+    _singlet, baffle, cube, paraxial = loaded.state.elements
     notes = "\n".join(loaded.notes)
 
     assert cube.semi_aperture == pytest.approx(6.0) and not cube.is_negative
@@ -222,8 +191,10 @@ def test_apertures_in_the_file_are_read_reported_or_respected(tmp_path):
     assert "Paraxial f=+50 mm has no aperture in the file" in notes
     assert "RayCrafter blocks rays outside the size the file draws it (2 mm across)" in notes
 
-    assert 'Surface 4 ("baffle") has a 10 mm round aperture in air' in notes
-    assert "it blocks some of the file's rays" in notes
+    # The baffle is now an aperture of the file's size, which blocks the rays Zemax blocks.
+    assert baffle.diameter_mm == pytest.approx(10.0)
+    assert 'Surface 4 ("baffle") has a 10 mm round aperture in air; it was imported as' in notes
+    assert "it blocks some of the file's rays, as in Zemax" in notes
 
 
 def test_a_surface_of_another_shape_is_refused(mixed_bench, tmp_path):
@@ -272,13 +243,14 @@ def test_comments_and_apertures_after_a_fold_are_read_by_the_files_surface_numbe
         ],
     )
     loaded = load_zmx(zmx_path, OpticalModel().catalog)
-    singlet, mirror, cube = loaded.state.elements
+    singlet, mirror, baffle, cube = loaded.state.elements
     notes = "\n".join(loaded.notes)
 
     assert mirror.shape.value == "rectangle" and (mirror.width_mm, mirror.length_mm) == (40, 60)
     assert cube.semi_aperture == pytest.approx(6.0)
     assert "12 x 16 mm rectangular aperture" in notes
     assert 'Surface 7 ("baffle") has a 10 mm round aperture in air' in notes
+    assert baffle.diameter_mm == pytest.approx(10.0)  # behind the mirror, in front of the cube
     # The fold sits 30 mm behind the lens, and the cube 10 mm further on.
     assert mirror.z == pytest.approx(singlet.back_z + 30.0)
     assert cube.z == pytest.approx(mirror.z + 10.0 + 10.0)

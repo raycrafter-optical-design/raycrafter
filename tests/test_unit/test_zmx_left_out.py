@@ -3,6 +3,7 @@
 import pytest
 
 from raycrafter.api import Bench
+from raycrafter.core.examples import basic_microscope
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.zmx_left_out import left_out_message, left_out_of_zmx
 
@@ -62,7 +63,9 @@ def test_the_model_returns_the_list_when_it_saves(tmp_path):
     model.set_detector(shape="round", diameter_mm=8.0)
     left_out = model.save_zmx(str(tmp_path / "design.zmx"))
     assert left_out == ["the detector"]
-    assert "Save a RayCrafter project file" in left_out_message(left_out)
+    assert "A RayCrafter project file (.raycrafter) keeps all of these" in left_out_message(
+        left_out
+    )
 
 
 def test_the_bench_warns_and_the_tool_returns_the_list(tmp_path):
@@ -71,3 +74,20 @@ def test_the_bench_warns_and_the_tool_returns_the_list(tmp_path):
     bench.set_detector(shape="round", diameter_mm=8.0)
     with pytest.warns(UserWarning, match="detector"):
         bench.save_zmx(tmp_path / "design.zmx")
+
+
+def test_a_gaussian_profile_is_left_out_only_where_the_file_cannot_hold_it():
+    model = OpticalModel()
+    model.add_lens("AC254-050-A")
+    model.set_beam_profile("gaussian")
+    assert not any("Gaussian" in item for item in left_out_of_zmx(model.state))  # written
+
+    model.set_scan_mirror(enabled=True)  # its edge is then the mirror
+    assert any("Gaussian" in item for item in left_out_of_zmx(model.state))
+
+
+def test_a_gaussian_profile_of_object_points_is_not_left_out():
+    model = OpticalModel()
+    model.state = basic_microscope()
+    model.set_beam_profile("gaussian")
+    assert not any("Gaussian" in item for item in left_out_of_zmx(model.state))

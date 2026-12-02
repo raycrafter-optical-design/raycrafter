@@ -139,6 +139,7 @@ EDITING_TOOL_NAMES = [  # these change the design, so a window must redraw after
     "save_project",
     "load_project",
     "load_zmx",
+    "reimport_original_zmx",
     "save_zmx",
     "save_step",
 ]
@@ -1025,6 +1026,21 @@ class DesignTools(
             notes = self.model.load_zmx(file_path)
         except (ZmxImportError, OSError) as error:
             raise ValueError(f"Could not load {file_path}: {error}") from error
+        return {**self.get_design(), "notes": notes}
+
+    def reimport_original_zmx(self, discard_changes: bool = False) -> dict:
+        """Import the Zemax file this design came from again, with the current importer.
+
+        Only a design imported from a .zmx file has its original (see ``imported_from`` in
+        ``get_design``). Only the bench is replaced, by a fresh import of that file: the project
+        file and named designs stay, and undo brings the old bench back. Returns the design and
+        any notes. If the design has been changed since it was imported, this is refused (those
+        changes would be lost) unless ``discard_changes`` is true.
+        """
+        try:
+            notes = self.model.reimport_original_zmx(discard_changes)
+        except ZmxImportError as error:
+            raise ValueError(f"Could not re-import the original file: {error}") from error
         return {**self.get_design(), "notes": notes}
 
     def save_zmx(self, file_path: str) -> dict:

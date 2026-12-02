@@ -15,7 +15,7 @@ integration `test_tool_process`; gui `test_window` (agent edits the open window)
   `Bench.connect()` drives the open window. Edits go through `DesignTools`; analyses run locally
   on a copy and return NumPy results (`_call`, `_state`). HOT.
 - `*_methods.py`, `design_files.py`: `Bench` mixins (`analysis_methods`, `aperture_methods`, `fold_mirror_methods`, assemblies/user parts,
-  flds, gaps/SP, detector, stop, planes, sweeps, files), split out to keep `api.py` under 1000 lines.
+  flds, gaps/SP, detector, stop, planes, sweeps, files incl. `reimport_original_zmx`, tool of the same name), split out to keep `api.py` under 1000 lines.
 - `raycrafter.__init__`: lazy `Bench` import so `import raycrafter` doesn't load OL/matplotlib.
 - `ct.tools`: `DesignTools`: every agent operation as plain methods on an OM; no MCP library.
   HOT.

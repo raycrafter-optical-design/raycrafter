@@ -370,6 +370,11 @@ def test_a_design_with_an_aperture_exports_to_zmx(model, tmp_path, diameter_mm):
     zmx_path = tmp_path / "iris.zmx"
     model.save_zmx(str(zmx_path))
     loaded = load_zmx(str(zmx_path), model.catalog)
-    assert [lens.part_number for lens in loaded.state.elements] == [
+    lenses = [element for element in loaded.state.elements if hasattr(element, "part_number")]
+    assert [lens.part_number for lens in lenses] == [
         "ACT508-200-A", "AC254-100-A",
     ]  # fmt: skip
+    # A set aperture comes back as one (#22); an open one has no surface in the file, and a
+    # closed one has no size, so is left out.
+    imported = [element for element in loaded.state.elements if element not in lenses]
+    assert [aperture.diameter_mm for aperture in imported] == ([8.0] if diameter_mm == 8.0 else [])

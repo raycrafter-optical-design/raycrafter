@@ -16,7 +16,8 @@ from optiland.fileio import load_zemax_file
 
 from raycrafter.core import OpticalModel, analysis, fold_path
 from raycrafter.core.state import MirrorShape, PlacedLens, PlacedMirror
-from raycrafter.core.zmx_import import FIRST_SURFACE_Z, ZmxImportError, load_zmx
+from raycrafter.core.zmx_import import ZmxImportError, load_zmx
+from raycrafter.core.zmx_import_surfaces import FIRST_SURFACE_Z
 from raycrafter.core.zmx_unfold import needs_unfolding, unfold_zmx_text
 
 HEADER = """VERS 260127 957 1055371 01055371
