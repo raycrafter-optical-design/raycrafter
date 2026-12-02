@@ -165,10 +165,12 @@ def test_a_rayman_diagram_shows_a_still_picture_and_opens_rayman_in_a_frame():
     page = lesson_player_html(load_lesson("camera_lenses"))
     figure = page.split('<figure class="picture stacked rayman"')[1].split("</figure>")[0]
     assert 'src="data:image/png;base64,' in figure and "rayman-open" in figure
+    assert 'data-embed="https://swcmicroscopy.com/RayMan/embed.js"' in figure
     scene = figure.split('<script type="application/json">')[1].split("</script>")[0]
     assert [e["f"] for e in json.loads(scene)["elements"] if e["type"] == "lens"] == [50, 250]
     # The page holds the token that drives RayCrafter: none of RayMan's code runs in it.
-    assert "<script src" not in page and 'frame.referrerPolicy = "no-referrer"' in page
+    assert 'frame.referrerPolicy = "no-referrer"' in page
+    assert '<script src="http' not in page  # only inside the frames the page makes
     assert "figure.dataset.address" not in lesson_page_html(load_lesson("telescopes"))
 
 

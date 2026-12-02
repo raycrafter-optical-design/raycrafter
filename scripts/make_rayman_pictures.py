@@ -16,8 +16,9 @@ import sys
 import tempfile
 from pathlib import Path
 
+from raycrafter.lessons.rayman import RAYMAN_EMBED_URL
+
 LESSONS_FOLDER = Path(__file__).resolve().parents[1] / "raycrafter" / "lessons"
-EMBED_SCRIPT = "https://swcmicroscopy.com/RayMan/embed.js"
 CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
 WIDTH_PX, HEIGHT_PX = 960, 480
 LOAD_BUDGET_MS = 15000  # how long Chrome waits for RayMan to load and draw
@@ -30,7 +31,7 @@ def picture_page(scene: str) -> str:
         '<!doctype html><meta charset="utf-8">'
         "<style>body{margin:0}.rayman{border-radius:0!important}.rm-bar{display:none!important}"
         "</style>"
-        f'<script src="{EMBED_SCRIPT}" defer></script>'
+        f'<script src="{RAYMAN_EMBED_URL}" defer></script>'
         f'<div class="rayman" data-height="{HEIGHT_PX}">'
         f'<script type="application/json">{scene}</script></div>'
     )

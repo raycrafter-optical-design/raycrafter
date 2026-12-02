@@ -42,8 +42,9 @@ Before moving on:
   focus?
 - What does this tell you about the lenses that press photographers carry at sporting events?
 
-RayMan comes from the web, so drawing in it needs a connection to the internet. Your drawing
-is kept only until this page is closed or reloaded. RayCrafter's bench is empty for this step.
+RayMan comes from the web, so drawing in it needs a connection to the internet. When you come
+back to the lesson, your drawing is shown here. It is kept until this page is closed or
+reloaded. RayCrafter's bench is empty for this step.
 
 ## A 50 mm lens
 

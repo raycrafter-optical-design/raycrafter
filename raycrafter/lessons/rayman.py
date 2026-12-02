@@ -6,9 +6,12 @@ scene of the same name (``.png``, made by ``scripts/make_rayman_pictures.py``), 
 in its text with ``![caption](rayman:NAME.json)``.
 
 The page shows the still picture, so the lesson reads without a connection, and a button that
-opens RayMan over the page with the scene on its bench (``assets/rayman.js``). RayMan runs in
-a frame from its own web site, so none of its code runs in the lesson's page, which holds the
-token that drives RayCrafter. The two talk only by the messages RayMan's workbooks use.
+opens RayMan over the page with the scene on its bench (``assets/rayman.js``). Back in the
+lesson, the student's drawing takes the still picture's place, drawn by RayMan's embed script.
+
+Both RayMan and its embed script run in frames of their own, so none of their code runs in the
+lesson's page, which holds the token that drives RayCrafter. The page and RayMan talk only by
+the messages RayMan's workbooks use.
 
 This module has no Qt code.
 """
@@ -23,6 +26,8 @@ from importlib import resources
 # The address of a RayMan diagram in a lesson's text: the scene file in the lesson's folder.
 RAYMAN_ADDRESS = r"rayman:([\w-]+)\.json"
 RAYMAN_URL = "https://swcmicroscopy.com/RayMan/index.html?workbook"
+# RayMan's script that draws a scene, read-only, in a web page.
+RAYMAN_EMBED_URL = "https://swcmicroscopy.com/RayMan/embed.js"
 
 
 def _lesson_file(lesson_name: str, file_name: str):
@@ -50,9 +55,12 @@ def diagram_html(lesson_name: str, scene_name: str, caption: str) -> str:
     # "<" is escaped so that no text in the scene can end the script element early.
     scene = scene.replace("<", "\\u003c")
     return (
-        f'<figure class="picture stacked rayman" data-address="{html.escape(RAYMAN_URL)}">'
+        f'<figure class="picture stacked rayman" data-address="{html.escape(RAYMAN_URL)}"'
+        f' data-embed="{html.escape(RAYMAN_EMBED_URL)}">'
+        '<div class="rayman-view">'
         f'<img src="data:image/png;base64,{picture.decode("ascii")}"'
         f' alt="{html.escape(caption)}">'
+        "</div>"
         f'<script type="application/json">{scene}</script>'
         f"<figcaption>{html.escape(caption)}</figcaption>"
         '<p class="rayman-buttons"><button class="primary rayman-open">'
