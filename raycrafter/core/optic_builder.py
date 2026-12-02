@@ -29,7 +29,8 @@ import warnings
 
 import numpy as np
 from optiland.geometries import EvenAsphere, Plane
-from optiland.materials import Material
+from optiland.materials import AbbeMaterial, Material
+from optiland.materials.base import BaseMaterial
 from optiland.materials.warnings import OptilandMaterialWarning
 from optiland.optic import Optic
 from optiland.physical_apertures import (
@@ -39,7 +40,7 @@ from optiland.physical_apertures import (
     RectangularAperture,
 )
 
-from raycrafter.core.prescription import LensSurface
+from raycrafter.core.prescription import LensSurface, model_glass_numbers
 from raycrafter.core.state import (
     AXIS_START_Z,
     BeamField,
@@ -61,7 +62,7 @@ OLD_SCHOTT_REFERENCE = "SCHOTT-SF"
 AFOCAL_FOCAL_LENGTH_MM = 1e9  # a focal length this long (1000 km) counts as infinite
 
 
-def glass(name: str) -> Material:
+def glass(name: str) -> BaseMaterial:
     """Optiland's material for a glass, loaded the first time it is asked for, then reused.
 
     Given a glass by name, Optiland searches its database and reads a file, which takes about
@@ -79,8 +80,14 @@ def glass(name: str) -> Material:
 
 
 @functools.cache
-def _load_glass(name: str) -> Material:
-    """Look a glass up in Optiland's database (once for each name; see ``glass``)."""
+def _load_glass(name: str) -> BaseMaterial:
+    """Look a glass up in Optiland's database, or make a model glass from the numbers in its
+    name (once for each name; see ``glass``)."""
+    numbers = model_glass_numbers(name)
+    if numbers is not None:
+        # Optiland's Buchdahl model estimates the dispersion from the two numbers. Zemax's
+        # model glass has its own formula and a third number, a partial dispersion offset.
+        return AbbeMaterial(*numbers, model="buchdahl")
     with warnings.catch_warnings():
         # Some glass names (e.g. SF10) are in several of Optiland's catalogues. It warns and
         # picks Schott's. The catalogue lenses' glasses are to be checked against Zemax:

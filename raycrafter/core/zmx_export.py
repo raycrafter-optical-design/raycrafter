@@ -36,6 +36,7 @@ from pathlib import Path
 import numpy as np
 from optiland.fileio import save_zemax_file
 from optiland.geometries import EvenAsphere
+from optiland.materials import AbbeMaterial
 from optiland.optic import Optic
 
 from raycrafter.core import ray_launch
@@ -82,6 +83,7 @@ def save_zmx(state: OpticalState, file_path: str) -> None:
         lines = scratch.read_text(encoding="utf-8").split("\n")
     # First, as it numbers the surfaces as the optic does.
     lines = write_aspheric_coefficients(lines, aspheric_coefficients(optic))
+    lines = write_model_glasses(lines, model_glasses(optic))
     lines = fix_semi_diameters(lines)
     lines = set_glass_catalogues(lines, glass_catalogues(straight))
     lines = set_paraxial_opd_mode(lines)
@@ -213,6 +215,35 @@ def write_aspheric_coefficients(
                 for term, value in enumerate(coefficients_by_surface[number], start=1)
                 if value != 0.0
             ]
+        corrected += block
+    return corrected
+
+
+def model_glasses(optic: Optic) -> dict[int, tuple[float, float]]:
+    """The index and Abbe number of the optic's model glasses, by the number of the surface
+    each follows."""
+    return {
+        number: (float(material.index.item()), float(material.abbe.item()))
+        for number, surface in enumerate(optic.surfaces.surfaces)
+        if isinstance(material := surface.material_post, AbbeMaterial)
+    }
+
+
+def write_model_glasses(
+    lines: list[str], glasses_by_surface: dict[int, tuple[float, float]]
+) -> list[str]:
+    """Write each model glass as Zemax writes one: ``GLAS ___BLANK 1 0 nd Vd dPgF ...``.
+
+    Optiland 0.6.3 names it ``MODEL``, and gives the index and Abbe number it computes at
+    the primary wavelength rather than the glass's own. The partial dispersion offset (dPgF)
+    is written as 0: RayCrafter does not keep it.
+    """
+    corrected: list[str] = []
+    for number, block in enumerate(_surface_blocks(lines), start=-1):  # the header is -1
+        if number in glasses_by_surface:
+            index_d, abbe_d = glasses_by_surface[number]
+            line = f"  GLAS ___BLANK 1 0 {index_d!r} {abbe_d!r} 0 0 0 0 0 0"
+            block = [line if old.startswith("  GLAS ") else old for old in block]
         corrected += block
     return corrected
 

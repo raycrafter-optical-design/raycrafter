@@ -9,7 +9,7 @@ Tests: unit `test_physics` (ACT508-200-A BFL etc.; must always pass) `test_fast_
 
 ## Map
 - `c.prescription`: `LensSurface` (sphere, conic or even asphere; sag formula in the module
-  docstring), `lens_surface_from_geometry`, `unsupported_asphere_reason`; surfaces of one
+  docstring), model glass names (`model_glass_name`, `model_glass_numbers`), `lens_surface_from_geometry`, `unsupported_asphere_reason`; surfaces of one
   catalogue lens; `surface_sag`, `face_sag`,
   `glass_elements` (also used by the drawings, the 3D scene and STEP export), `surfaces_in_air`, `flipped_prescription`, `lens_thickness`, `prescription_from_zmx_text`,
   `without_trailing_dummies` (a flat surface in air behind the last glass is no part of a lens,
@@ -62,6 +62,8 @@ Tests: unit `test_physics` (ACT508-200-A BFL etc.; must always pass) `test_fast_
   terms stays a standard surface (exact, faster).
 - A fold mirror is a tilted `_MirrorFace` surface in air: `aperture.r_max` may not exist, and
   a surface's rays are not all near its vertex z. Rays that would meet its back get NaN.
+- A model glass (index and Abbe number only) is a material name; `glass` makes OL's
+  `AbbeMaterial` for it, which has none of a `Material`'s data attributes: ask `c.glass_path`.
 - Load glasses through `c.optic_builder.glass`, never `Material(name)`: by name alone Optiland
   gives SF5, SF10 and SF11 the wrong data (`optiland_fix.md`).
 - A surface may have its own clear aperture (`LensSurface.semi_aperture_mm`, #146; None for
@@ -207,3 +209,9 @@ D: a ray OL cannot place on an even asphere is dropped (`_CheckedEvenAsphere`); 
 the aspheric coefficients itself. Rob agreed.
 W: OL 0.6.3 counts such a ray as transmitted and omits coefficients of 1e-16 or less. Its limit of
 100 iterations is kept: at 30 about 1% of real hits were lost.
+
+### 261202 A model glass is a material name holding its numbers (#177)
+D: `MODEL nd=... Vd=...`; `glass` builds OL's `AbbeMaterial` (Buchdahl). Zemax's partial
+dispersion offset is not kept (import says so). Project format 16, user part format 6. Rob agreed.
+W: every surface still names its glass, so state, files and drawings need no new field. A
+nearest catalogue glass instead would silently change the optics. Not checked against Zemax.

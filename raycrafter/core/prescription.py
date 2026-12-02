@@ -33,6 +33,39 @@ from optiland.geometries import EvenAsphere, Plane, StandardGeometry
 # Zemax's even asphere, which lens files use, has the terms h^2 to h^16.
 MAX_ASPHERIC_COEFFICIENTS = 8
 SAG_SAMPLE_COUNT = 200  # heights at which two faces are compared, to see if they cross
+# A glass with no name, known only by its index and Abbe number (Zemax's "model glass"), is
+# named by those two numbers (``model_glass_name``), so a surface still names its glass.
+_MODEL_GLASS_NAME = re.compile(r"^MODEL nd=([0-9.]+) Vd=([0-9.]+)$")
+
+
+def model_glass_name(index_d: float, abbe_d: float) -> str:
+    """The material name of a model glass.
+
+    Parameters
+    ----------
+    index_d : float
+        Refractive index at the d line (587.56 nm), above 1.
+    abbe_d : float
+        Abbe number at the d line, above 0.
+
+    Raises
+    ------
+    ValueError
+        If the numbers describe no glass.
+    """
+    if not (math.isfinite(index_d) and math.isfinite(abbe_d) and index_d > 1.0 and abbe_d > 0.0):
+        raise ValueError(
+            f"a model glass needs an index above 1 and an Abbe number above 0, "
+            f"not {index_d:g} and {abbe_d:g}"
+        )
+    index_text, abbe_text = (f"{value:.8f}".rstrip("0").rstrip(".") for value in (index_d, abbe_d))
+    return f"MODEL nd={index_text} Vd={abbe_text}"
+
+
+def model_glass_numbers(material: str) -> tuple[float, float] | None:
+    """The index and Abbe number in a model glass's name; None for any other material."""
+    match = _MODEL_GLASS_NAME.match(material)
+    return None if match is None else (float(match.group(1)), float(match.group(2)))
 
 
 @dataclass

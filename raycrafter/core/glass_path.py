@@ -20,6 +20,7 @@ from pathlib import Path
 import numpy as np
 
 from raycrafter.core.optic_builder import build_optic, glass
+from raycrafter.core.prescription import model_glass_numbers
 from raycrafter.core.ray_launch import launch_fields, trace_rays
 from raycrafter.core.state import OpticalState, PlacedLens
 
@@ -135,6 +136,8 @@ def absorption_range_nm(material: str) -> tuple[float, float] | None:
     coefficient prints a warning to standard output, which agents talk to RayCrafter on
     (see ``optiland_fix.md``).
     """
+    if model_glass_numbers(material) is not None:
+        return None  # two numbers say nothing about absorption
     data = glass(material)
     if data._k is None or data._k_wavelength is None:
         return None
@@ -145,6 +148,8 @@ def absorption_range_nm(material: str) -> tuple[float, float] | None:
 def dispersion_range_nm(material: str) -> tuple[float, float] | None:
     """The wavelengths (nm) a glass's dispersion formula was fitted over; None if its data do
     not say. Optiland offers no public way to ask (see ``optiland_fix.md``)."""
+    if model_glass_numbers(material) is not None:
+        return None
     limits_um = glass(material)._formula_wavelength_range
     if limits_um is None:
         return None
@@ -155,6 +160,8 @@ def has_dispersion_formula(material: str) -> bool:
     """True if a glass's index follows a formula. Without one it is interpolated between
     measured points, which gives no useful second derivative. Optiland offers no public way
     to ask (see ``optiland_fix.md``)."""
+    if model_glass_numbers(material) is not None:
+        return True  # a smooth estimate, said to be one by ``substitution_notes``
     return str(glass(material)._n_formula).startswith("formula")
 
 
@@ -186,15 +193,19 @@ def formula_range_notes(state: OpticalState, wavelengths_nm: list[float]) -> lis
 def substituted_glass(material: str) -> str | None:
     """The other glass whose data Optiland uses for this name (e.g. N-BK7 for "BK7"), or
     None if the data are the glass's own."""
+    if model_glass_numbers(material) is not None:
+        return None
     source = Path(glass(material).filename)
     own_names = {source.stem.lower(), *(part.lower() for part in source.parts)}
     return None if material.lower() in own_names else source.stem
 
 
 def substitution_notes(materials: list[str]) -> list[str]:
-    """A note for each glass whose data are another's."""
-    return [
-        f"{name}: the data of {other} are used"
-        for name in dict.fromkeys(materials)
-        if (other := substituted_glass(name)) is not None
-    ]
+    """A note for each glass whose data are another's, or are only estimated."""
+    notes = []
+    for name in dict.fromkeys(materials):
+        if model_glass_numbers(name) is not None:
+            notes.append(f"{name}: its dispersion is only estimated from these two numbers")
+        elif (other := substituted_glass(name)) is not None:
+            notes.append(f"{name}: the data of {other} are used")
+    return notes

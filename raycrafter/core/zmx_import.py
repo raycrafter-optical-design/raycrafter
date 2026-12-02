@@ -67,6 +67,7 @@ from raycrafter.core.prescription import (
     LensSurface,
     flipped_prescription,
     lens_surface_from_geometry,
+    model_glass_name,
     prescription_from_zmx_text,
 )
 from raycrafter.core.state import (
@@ -295,6 +296,9 @@ def _read_optic(file_path: str) -> Optic:
 
 # ------------------------------------------------------- what Optiland does not read
 #
+# The glass line (GLAS) is read here too: Optiland makes a model glass of any name it does
+# not know, and does not say which glass the file named.
+#
 # Optiland workaround (Optiland 0.6.3): its Zemax reader ignores square apertures (SQAP) and
 # surface comments (COMM), and keeps the semi-diameter (DIAM) only for the stop. RayCrafter
 # needs all three, so they are read from the file text here. Fixed on Optiland main, not yet
@@ -315,12 +319,17 @@ class SurfaceExtras:
         The drawn semi-diameter (DIAM). Zemax does not block rays outside it.
     square_half_widths_mm : tuple of float or None
         Half-widths in x and y of a rectangular aperture (SQAP), which does block rays.
+    model_glass : tuple of float or None
+        Index, Abbe number and partial dispersion offset of a model glass (``___BLANK``).
     """
 
     comment: str = ""
+    model_glass: tuple[float, float, float] | None = None
     semi_diameter_mm: float | None = None
     square_half_widths_mm: tuple[float, float] | None = None
 
+
+MODEL_GLASS = "___BLANK"  # the name a ZMX file gives a model glass
 
 _SURFACE_START = re.compile(r"^SURF\s+\d+", re.MULTILINE)
 
@@ -351,6 +360,11 @@ def _read_surface_extras(text: str, surface_count: int) -> list[SurfaceExtras]:
                     surface.semi_diameter_mm = float(words[1])
                 elif words[0] == "SQAP" and len(words) > 2:
                     surface.square_half_widths_mm = (float(words[1]), float(words[2]))
+                elif words[:2] == ["GLAS", MODEL_GLASS] and len(words) > 5:
+                    # GLAS ___BLANK 1 0 nd Vd dPgF ..., perhaps with decimal commas.
+                    numbers = [float(word.replace(",", ".")) for word in words[4:7]]
+                    partial_offset = numbers[2] if len(numbers) > 2 else 0.0
+                    surface.model_glass = (numbers[0], numbers[1], partial_offset)
             except ValueError as error:
                 raise ZmxImportError(
                     f"The file has a value that is not a number: {line.strip()!r}"
@@ -461,7 +475,7 @@ def _lenses_from_surfaces(
         thickness = float(surface.thickness)
         extras = surface_extras[surface_number]
         aperture = _clear_aperture(surface, extras)
-        material = _material_name(surface, file_number)
+        material = _material_name(surface, extras, file_number, notes)
 
         if getattr(surface, "surface_type", "") == "paraxial":
             if current_surfaces:
@@ -547,21 +561,46 @@ def _surface_shape(surface, surface_number: int) -> LensSurface:
         raise ZmxImportError(f"Surface {surface_number}: {error}.") from error
 
 
-def _material_name(surface, surface_number: int) -> str:
+def _material_name(surface, extras: SurfaceExtras, surface_number: int, notes: list[str]) -> str:
     """The glass after a surface, or "air".
 
-    Air is any material with a refractive index of 1. A glass must have a catalogue name,
-    because the bench refers to glasses by name; a Zemax "model glass" (index and Abbe
-    number only) has none.
+    Air is any material with a refractive index of 1. A glass with a catalogue name keeps
+    it. A model glass (index and Abbe number only) is named by its numbers
+    (``model_glass_name``), and the user is told what that leaves out.
+
+    Raises
+    ------
+    ZmxImportError
+        For a glass with neither: one Optiland does not know by its name, or a model glass
+        whose numbers describe no glass.
     """
     material = surface.material_post
     index = float(np.asarray(material.n(0.555)).ravel()[0])
     if abs(index - 1.0) < 1e-6:
         return "air"
+    if extras.model_glass is not None:
+        index_d, abbe_d, partial_offset = extras.model_glass
+        try:
+            model_name = model_glass_name(index_d, abbe_d)
+        except ValueError as error:
+            raise ZmxImportError(f"The glass after surface {surface_number}: {error}.") from error
+        ignored = (
+            f" Its partial dispersion offset ({partial_offset:g}) is not used."
+            if partial_offset
+            else ""
+        )
+        note = (
+            f"The file has a model glass (index {index_d:g}, Abbe number {abbe_d:g}). Its "
+            f"index at other wavelengths is estimated from those two numbers, and may differ "
+            f"a little from Zemax's.{ignored}"
+        )
+        if note not in notes:
+            notes.append(note)
+        return model_name
     name = getattr(material, "name", None)
     if not isinstance(name, str) or not name:
         raise ZmxImportError(
-            f"The glass after surface {surface_number} has no catalogue name (a model glass?)."
+            f"The glass after surface {surface_number} has no catalogue name (an unknown glass?)."
         )
     return name
 

@@ -155,6 +155,15 @@ entry to "Retired".
   names (BK7, SF2) still get theirs.
 
 
+### Zemax writer: model glasses
+- **Tracked in:** [evaluation#47](https://github.com/raycrafter-optical-design/evaluation/issues/47).
+- **Where:** `raycrafter/core/zmx_export.py`, `write_model_glasses`.
+- **Problem (0.6.3):** a glass known only by index and Abbe number is written as `GLAS MODEL`
+  with numbers computed at the primary wavelength; Zemax writes `GLAS ___BLANK` with nd and Vd.
+- **Upstream status:** `MODEL` still on `master` (2dfdd340, 2026-12-01). Not filed.
+- **Remove when:** a release writes `___BLANK` with the material's own numbers.
+
+
 ### A ray that cannot be placed on an even asphere counts as transmitted
 - **Tracked in:** [evaluation#8](https://github.com/raycrafter-optical-design/evaluation/issues/8).
 - **Where:** `raycrafter/core/optic_builder.py`, section "Optiland's even asphere"

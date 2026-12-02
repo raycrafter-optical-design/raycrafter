@@ -71,8 +71,8 @@ FORMAT_NAME = "raycrafter-project"
 # 7: an element may be the stop, and fields_fill_stop (#83). 8: back aperture (#44).
 # 9: named designs (#81). 10: scan mirror (#79). 11: beam profile (#133).
 # 12: aspheric surfaces (#2). 13, 14: a surface's own clear aperture and stop (#146).
-# 15: an element may be a fold mirror (#150).
-FORMAT_VERSION = 15
+# 15: an element may be a fold mirror (#150). 16: a glass may be a model glass (#177).
+FORMAT_VERSION = 16
 # Elements that touch may be listed out of order by this much, from rounding.
 Z_ORDER_TOLERANCE_MM = 1e-9
 
@@ -797,6 +797,11 @@ def _upgrade_from_version_14(data: dict) -> dict:
     return data
 
 
+def _upgrade_from_version_15(data: dict) -> dict:
+    """Version 15 had no model glasses, which an older RayCrafter could not build."""
+    return data
+
+
 def _upgrade_surfaces(data: dict) -> dict:
     """Add whatever a design's surfaces lack (``add_missing_surface_keys``)."""
     for design in _designs_in(data):
@@ -841,6 +846,7 @@ _UPGRADES: dict[int, Callable[[dict], dict]] = {
     12: _upgrade_from_version_12,
     13: _upgrade_from_version_13,
     14: _upgrade_from_version_14,
+    15: _upgrade_from_version_15,
 }
 
 

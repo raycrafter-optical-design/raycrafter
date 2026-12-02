@@ -27,6 +27,8 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   conventions (tilt -> incidence and turn, also after a fold; thickness and curvature turned
   back after an odd number of mirrors) are in its module docstring.
 
+- A model glass (`GLAS ___BLANK`) is read from the file text and named by its numbers
+  (optics.md 261202); export writes it back (`write_model_glasses`).
 - `c.zmx_import._read_optic` doubles a floating stop's size (OL workaround).
 - `c.zmx_import._mark_stop`: a file's stop on a lens surface makes that lens the stop; the flds fill
   it only with FLOA. A stop in air is only reported (#22).
