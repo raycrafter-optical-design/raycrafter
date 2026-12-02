@@ -7,6 +7,10 @@ Autofocus is an action, not a tool: it runs once and leaves the active tool as i
 right-click menu chooses what best focus means; the icon shows that choice (S or W) and a
 corner triangle marks the menu.
 
+The Lens button holds three tools (``LENS_FAMILY``): a catalogue lens, a window and an
+immersion medium (#187). Its right-click menu chooses which one the button shows and starts
+it; each has its own shortcut (L, W, I) and icon, with the corner triangle of the menu.
+
 What each tool does is up to the main window (see ``raycrafter.gui.tool_actions``); this
 module only shows the tools and reports the user's choice.
 """
@@ -16,7 +20,7 @@ from __future__ import annotations
 from enum import Enum
 
 from PyQt6.QtCore import QPoint, QSize, Qt, pyqtSignal
-from PyQt6.QtGui import QAction, QActionGroup, QIcon, QKeySequence
+from PyQt6.QtGui import QAction, QActionGroup, QIcon, QKeySequence, QShortcut
 from PyQt6.QtWidgets import QMenu, QToolBar, QWidget
 
 from raycrafter.core.focusing import FOCUS_ON_SPOT, FOCUS_ON_WAVEFRONT
@@ -27,9 +31,11 @@ from raycrafter.gui.tool_icons import (
     detector_icon,
     field_icon,
     fold_mirror_icon,
+    immersion_icon,
     move_icon,
     paraxial_lens_icon,
     user_part_icon,
+    window_icon,
 )
 
 PALETTE_WIDTH_PX = 68  # a little wider than the buttons, for room either side
@@ -42,6 +48,8 @@ class Tool(Enum):
     MOVE = "move"
     ADD_PARAXIAL_LENS = "add paraxial lens"
     ADD_CATALOGUE_LENS = "add catalogue lens"
+    ADD_WINDOW = "add window"
+    ADD_MEDIUM = "fill a gap with a medium"
     ADD_USER_PART = "add user part"
     ADD_APERTURE = "add aperture"
     ADD_MIRROR = "add fold mirror"
@@ -54,13 +62,34 @@ class Tool(Enum):
 TOOL_DETAILS: dict[Tool, tuple] = {
     Tool.MOVE: (move_icon, "Move", "Move", "V"),
     Tool.ADD_PARAXIAL_LENS: (paraxial_lens_icon, "Paraxial", "Add paraxial lens", "P"),
-    Tool.ADD_CATALOGUE_LENS: (catalogue_lens_icon, "Lens", "Add catalogue lens", "L"),
+    Tool.ADD_CATALOGUE_LENS: (
+        lambda: catalogue_lens_icon(with_menu_mark=True),
+        "Lens",
+        "Add catalogue lens",
+        "L",
+    ),
+    Tool.ADD_WINDOW: (lambda: window_icon(with_menu_mark=True), "Window", "Add window", "W"),
+    Tool.ADD_MEDIUM: (
+        lambda: immersion_icon(with_menu_mark=True),
+        "Immersion",
+        "Fill a gap with water, oil or another medium",
+        "I",
+    ),
     Tool.ADD_USER_PART: (user_part_icon, "My parts", "Add user part", "U"),
     Tool.ADD_APERTURE: (aperture_icon, "Aperture", "Add aperture", "A"),
     Tool.ADD_MIRROR: (fold_mirror_icon, "Mirror", "Add fold mirror", "M"),
     Tool.ADD_DETECTOR: (detector_icon, "Detector", "Add detector to the image plane", "D"),
     Tool.ADD_FIELD: (field_icon, "Fields", "Add field", "R"),
 }
+
+# The tools that share the Lens button; the button shows one at a time.
+LENS_FAMILY = (Tool.ADD_CATALOGUE_LENS, Tool.ADD_WINDOW, Tool.ADD_MEDIUM)
+LENS_FAMILY_MENU_ICONS = {
+    Tool.ADD_CATALOGUE_LENS: catalogue_lens_icon,
+    Tool.ADD_WINDOW: window_icon,
+    Tool.ADD_MEDIUM: immersion_icon,
+}
+LENS_FAMILY_HINT = "Right-click for a catalogue lens, a window or an immersion medium"
 
 FOCUS_CRITERION_NAMES = {
     FOCUS_ON_SPOT: "Smallest spot (RMS radius)",
@@ -104,16 +133,30 @@ class ToolPalette(QToolBar):
         self.tool_group = QActionGroup(self)  # exclusive: checking one unchecks the others
         self.tool_actions: dict[Tool, QAction] = {}
         for tool, (make_icon, label, name, shortcut) in TOOL_DETAILS.items():
-            action = self._add_button(make_icon(), label, f"{name} ({shortcut})")
+            tooltip = f"{name} ({shortcut})"
+            if tool in LENS_FAMILY:
+                tooltip += f". {LENS_FAMILY_HINT}."
+            action = self._add_button(make_icon(), label, tooltip)
             action.setCheckable(True)
-            action.setShortcut(QKeySequence(shortcut))
             # Shortcuts work wherever the focus is in the window, except in a text box, which
-            # takes the letter keys first.
-            action.setShortcutContext(Qt.ShortcutContext.WindowShortcut)
+            # takes the letter keys first. A hidden button's action takes no shortcut, so the
+            # Lens button's tools have shortcuts of their own.
+            if tool in LENS_FAMILY:
+                QShortcut(
+                    QKeySequence(shortcut),
+                    self,
+                    activated=lambda tool=tool: self.tool_actions[tool].trigger(),
+                    context=Qt.ShortcutContext.WindowShortcut,
+                )
+            else:
+                action.setShortcut(QKeySequence(shortcut))
+                action.setShortcutContext(Qt.ShortcutContext.WindowShortcut)
             action.triggered.connect(lambda _checked=False, tool=tool: self.tool_chosen.emit(tool))
             self.tool_group.addAction(action)
             self.tool_actions[tool] = action
         self.tool_actions[Tool.MOVE].setChecked(True)
+        self._add_lens_family_menu()
+        self.show_in_lens_button(Tool.ADD_CATALOGUE_LENS)
 
         self.addSeparator()
         self.autofocus_action = self._add_button(
@@ -123,6 +166,33 @@ class ToolPalette(QToolBar):
         )
         self.autofocus_action.triggered.connect(self.autofocus_requested.emit)
         self._add_focus_criteria()
+
+    def _add_lens_family_menu(self) -> None:
+        """Give each of the Lens button's tools the right-click menu that chooses among them."""
+        self.lens_family_menu = QMenu(self)
+        for tool in LENS_FAMILY:
+            _make_icon, label, name, shortcut = TOOL_DETAILS[tool]
+            entry = self.lens_family_menu.addAction(
+                LENS_FAMILY_MENU_ICONS[tool](), f"{name} ({shortcut})"
+            )
+            entry.triggered.connect(
+                lambda _checked=False, tool=tool: self.tool_actions[tool].trigger()
+            )
+            button = self.widgetForAction(self.tool_actions[tool])
+            button.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+            # Not a lambda that holds the button (see _add_focus_criteria).
+            button.customContextMenuRequested.connect(self._show_lens_family_menu)
+
+    def _show_lens_family_menu(self, place: QPoint) -> None:
+        """Open the Lens button's menu where it was right-clicked (``place`` is in the button)."""
+        button = self.widgetForAction(self.tool_actions[self.lens_button_tool])
+        self.lens_family_menu.popup(button.mapToGlobal(place))
+
+    def show_in_lens_button(self, tool: Tool) -> None:
+        """Make the Lens button show one of its tools (``LENS_FAMILY``)."""
+        self.lens_button_tool = tool
+        for member in LENS_FAMILY:
+            self.tool_actions[member].setVisible(member == tool)
 
     def _add_focus_criteria(self) -> None:
         """Give the Focus button its right-click menu of what best focus means."""
@@ -171,5 +241,8 @@ class ToolPalette(QToolBar):
         return Tool.MOVE
 
     def set_tool(self, tool: Tool) -> None:
-        """Check a tool's button without emitting ``tool_chosen`` (the caller acts on it)."""
+        """Check a tool's button without emitting ``tool_chosen`` (the caller acts on it). One
+        of the Lens button's tools is shown in that button."""
+        if tool in LENS_FAMILY:
+            self.show_in_lens_button(tool)
         self.tool_actions[tool].setChecked(True)

@@ -108,6 +108,24 @@ def source_gap(state: OpticalState) -> AirGap | None:
     )
 
 
+def gap_index_at(state: OpticalState, z: float) -> int | None:
+    """The gap at a z on the axis (mm): the element in front of it, ``SOURCE_GAP_INDEX`` in
+    front of the first element, the last element beyond it; None inside an element, or with
+    none on the bench. Gaps are taken from vertex to vertex."""
+    elements = state.elements
+    if not elements:
+        return None
+    if z < elements[0].z:
+        return SOURCE_GAP_INDEX
+    for index, element in enumerate(elements):
+        if element.z <= z <= element.back_z:
+            return None
+        next_front_z = elements[index + 1].z if index + 1 < len(elements) else math.inf
+        if element.back_z < z < next_front_z:
+            return index
+    return None
+
+
 def set_source_gap(state: OpticalState, gap_mm: float) -> None:
     """Set the gap from the source plane to the first lens, moving every element and the image.
 
@@ -215,8 +233,8 @@ def closest_sag_difference_mm(left: AnyElement, right: AnyElement) -> float:
     An aperture is flat. Its mount is taken to be at least as wide as the lens it faces,
     whatever its opening, so it cannot sit inside a concave surface.
     """
-    back = _facing_surface(left, at_back=True)
-    front = _facing_surface(right, at_back=False)
+    back = facing_surface(left, at_back=True)
+    front = facing_surface(right, at_back=False)
     element_radii = [face[2] for face in (back, front) if face is not None]
     if not element_radii:
         return 0.0  # two apertures: both flat
@@ -228,7 +246,7 @@ def closest_sag_difference_mm(left: AnyElement, right: AnyElement) -> float:
     return float((front_sag - back_sag).min())
 
 
-def _facing_surface(element: AnyElement, at_back: bool) -> tuple[LensSurface, float, float] | None:
+def facing_surface(element: AnyElement, at_back: bool) -> tuple[LensSurface, float, float] | None:
     """An element's front or back surface, its clear radius and the radius of the glass
     element it bounds (mm); None for an aperture, which is flat and has no size of its own
     here. A paraxial lens is flat."""

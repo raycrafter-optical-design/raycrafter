@@ -6,7 +6,7 @@ Tests: unit `test_scaled_slider` `test_compile_notice` `test_view_3d` `test_gui_
 `test_recent_files`; all of
 `tests/test_integration/gui/` (fixtures in its `conftest.py`, shared helpers `helpers.py`, one
 file per area: placing, gaps, assemblies, fields, lens_browser, side_view, files, undo,
-report_3d, window, apertures, fold_mirrors, detector, drop_downs, stop, key_planes, sweeps, focal_rays, named_designs, teaching, lessons, focus_notice, availability). A new GUI test goes in its area's file.
+report_3d, window, apertures, fold_mirrors, windows_media, detector, drop_downs, stop, key_planes, sweeps, focal_rays, named_designs, teaching, lessons, focus_notice, availability). A new GUI test goes in its area's file.
 
 ## Layout of the window (MW)
 - Left: `ToolPalette` (`g.tool_palette`; `Tool` enum). Top: `ContextBar` (`g.context_bar`;
@@ -43,6 +43,19 @@ report_3d, window, apertures, fold_mirrors, detector, drop_downs, stop, key_plan
   edits of one box is one undo step. `fold_tags`: `FoldTags`, the "fold, turns up" tag by each
   mirror saying that the side view is drawn straight; folding it is #156. The element menu has
   "Name…" for a mirror and leaves out Flip, stop and back aperture, which a mirror refuses.
+- `window_settings`: the context bar's page for a window (`WindowSettings`: diameter,
+  thickness, material, coating; `window_settings_of`). Shown for the Window tool and for a
+  selected window; `ToolActions.on_window_changed` applies it like a mirror's (refusal to the
+  status bar, the bar then shows the window as it is). `material_choice`: `MaterialChoice`,
+  the material drop-down with "Custom (n, V)" boxes (index, Abbe number, d or e line) shared
+  by windows and media.
+- `medium_settings`: the context bar's page for an immersion medium (`MediumSettings`): the
+  Immersion tool's next medium ("Fill with"), or a selected gap's ("Gap medium").
+- `medium_graphics`: `MediumGraphics` (`SV.media`): each filled gap washed in its colour
+  (`c.plot_geometry.medium_regions`, behind lenses and rays; ~0.05 ms per update); with the
+  Immersion tool the gap under the pointer is outlined and a click emits `gap_clicked`; with
+  Move a click in a filled gap selects it (`medium_selected`). Right-clicking a gap anywhere
+  opens the gap menu, which has a "Medium" submenu (`ToolActions.add_medium_menu`).
 - `tag_labels`: the SV's rounded tags: element name tag, and plane captions (source, object,
   image) that stop at the plot edge (`PlaneLabel`).
 - `mirror_graphics`: the scan mirror's cross-section on SV (`MirrorGraphics`; geometry from
@@ -108,7 +121,9 @@ report_3d, window, apertures, fold_mirrors, detector, drop_downs, stop, key_plan
   `_lens_items` only the rows built). Make every group row before any lens row: with thousands of
   rows `setFirstColumnSpanned` costs ~10 ms a call. A slider's free end never limits the other's
   span (`ChosenRange.chosen_limits_mm`).
-- `tool_palette` (`Tool`, `TOOL_DETAILS`) `tool_actions` (`ToolActions.choose_tool`,
+- `tool_palette` (`Tool`, `TOOL_DETAILS`; the Lens button holds `LENS_FAMILY`: catalogue
+  lens, window, immersion, chosen by its right-click menu, one button shown at a time,
+  shortcuts L W I as `QShortcut`s since a hidden action takes none) `tool_actions` (`ToolActions.choose_tool`,
   `on_element_selected`) `tool_icons` `context_bar` (`ContextBar`): tools, what they do, their
   icons; settings of a selected paraxial lens or aperture (`aperture_slider`).
 - `file_actions`: File menu, and the example designs submenu that Help shares (`EXAMPLES`). `step_export_dialog`: `StepExportDialog`, which rays a STEP file
@@ -158,7 +173,9 @@ report_3d, window, apertures, fold_mirrors, detector, drop_downs, stop, key_plan
 
 ## Rules and pitfalls
 - Add tools return to Move after placing (`ToolActions.on_placement_finished`); only the
-  paraxial lens tool stays active.
+  paraxial lens tool and the Immersion tool stay active.
+- One thing is selected at a time: an element, the detector or a filled gap
+  (`SV.media.selected_gap`).
 - A new element kind (checklist step 6 in README): `Tool` + `TOOL_DETAILS` + icon, a context
   bar page (`ContextBar.page_of_tool`), `shape_for`, `ghost_colour`, `element_colour`,
   `element_index_at`, the element menu, `BenchViewer`, `axis_ranges`, the report's figure. Grep
@@ -297,3 +314,10 @@ every change that was no drag. The stop check stays on the fast path.
 W: spin-box auto-repeat paid for them at every tick. Counting auto-repeat as a drag rejected
 (Rob). The stop check names an element, which a change may remove before it is refreshed.
 X: 261124 "Responsiveness first" (f-number computed at once when nothing is dragged).
+
+### 261202 Windows and immersion share the Lens button (#187)
+D: the Lens button holds three tools (catalogue lens, window, immersion), chosen by its
+right-click menu, each with its own icon and corner triangle. Media are drawn as a wash in
+their gap, following the lens faces; the Immersion tool stays active; a filled gap can be
+selected with Move and edited in the context bar. Rob asked for the menu and the context bar.
+W: three more buttons would crowd the palette; a medium is set per gap, not placed.

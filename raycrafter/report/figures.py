@@ -69,6 +69,7 @@ from raycrafter.core.plot_geometry import (
     largest_magnitude,
     length_line_heights_mm,
     lens_outline,
+    medium_regions,
     mirror_outline_mm,
     mirror_tag_text,
     overlay_plane_labels,
@@ -276,6 +277,10 @@ def draw_ray_diagram(
             alpha=alpha,
             zorder=2.8,  # under the rays, so that where each starts on a face is seen
         )
+
+    for region in medium_regions(state):  # immersion media: a wash behind lenses and rays
+        alpha = palette.MEDIUM_ALPHA / 255
+        axes.fill(region.z, region.y, color=region.colour, alpha=alpha, linewidth=0, zorder=1.5)
 
     # Lenses: filled glass, with every surface outlined (``plot_geometry.lens_outline``).
     for element_index, lens in enumerate(state.elements):

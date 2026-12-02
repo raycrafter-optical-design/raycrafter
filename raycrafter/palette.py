@@ -75,6 +75,12 @@ AXIS_LINE = "#b09c7c"  # dashed optical axis in the side view
 SIDE_GRID = "#efe3c8"  # faint square grid behind the side view
 TIMING = "#b3a185"  # trace/draw timing text
 GAP_LINE = "#8f7d65"  # gap dimension lines in the side view
+# Immersion media filling a gap (#186), drawn as a translucent wash (MEDIUM_ALPHA, 0 to 255).
+MEDIUM_WATER = "#45a6c6"  # sky blue, clearly not the slate blue of glass
+MEDIUM_OIL = "#c99a3c"  # amber
+MEDIUM_GLYCEROL = "#8fae7a"  # sage
+MEDIUM_CUSTOM = "#9c84ad"  # lavender: a medium given by its index and Abbe number
+MEDIUM_ALPHA = 60
 GAP_EDITABLE = "#2b4a62"  # label of a gap that can be typed
 GAP_FIXED = "#8f7d65"  # label of a gap that cannot (e.g. while "Lock focus" sets it)
 GAP_LOCKED = "#a8365a"  # label (and its box) of a locked gap

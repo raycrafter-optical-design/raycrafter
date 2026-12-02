@@ -661,7 +661,8 @@ class MainWindow(QMainWindow):
         self.build_gap_menu(element_index).exec(global_position)
 
     def build_gap_menu(self, element_index: int) -> QMenu:
-        """The context menu for the gap behind one element: Lock or Unlock gap, and optimise it.
+        """The context menu for the gap behind one element: Lock or Unlock gap, its medium, and
+        optimise it.
 
         ``element_index`` is SOURCE_GAP_INDEX for the gap from the source plane to the first lens.
 
@@ -682,6 +683,7 @@ class MainWindow(QMainWindow):
             action = menu.addAction("Lock gap")
             action.setEnabled(not (gap.to_image and self.lock_focus_button.isChecked()))
         action.triggered.connect(lambda: self.set_gap_locked(element_index, not gap.locked))
+        self.tools.add_medium_menu(menu, element_index)
         if not gap.to_image:  # autofocus is what optimises the gap to the image plane
             menu.addSeparator()
             self.gap_optimiser.add_menu_entries(menu, element_index)
