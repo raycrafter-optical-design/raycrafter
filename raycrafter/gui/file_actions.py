@@ -351,8 +351,8 @@ class FileActions:
                 self.window, "Re-import failed", f"Could not re-import {file_name}:\n{error}"
             )
             return
-        # Not _show_replaced_design: that treats the result as a fresh, saved design. This is an
-        # edit, so the redraw records it as an undo step (the model already has).
+        # Not _show_replaced_design, which treats the result as a fresh, saved design: this is
+        # an edit of the bench, already recorded by the model as an undo step.
         self.window.show_new_design()
         self.update_title()
         if notes:
