@@ -263,12 +263,13 @@ def test_bad_object_points_are_refused(microscope, change, message):
 def test_a_finite_object_is_exported_to_zmx_at_its_distance(microscope, tmp_path):
     zmx_path = tmp_path / "microscope.zmx"
     save_zmx(microscope, str(zmx_path))
-    # The importer describes a finite object as a diverging beam at the first lens.
+    # The importer makes the object points again (see test_zmx_import_object).
     reloaded_model = OpticalModel()
     reloaded_model.load_zmx(str(zmx_path))
     reloaded = reloaded_model.state
+    assert reloaded.has_finite_object
     distance_mm = microscope.elements[0].z - microscope.source_z
-    assert reloaded.fields[0].vergence_dioptres == pytest.approx(-1000.0 / distance_mm)
+    assert reloaded.elements[0].z - reloaded.source_z == pytest.approx(distance_mm)
 
 
 # ------------------------------------------------------------ Python API and agent tools

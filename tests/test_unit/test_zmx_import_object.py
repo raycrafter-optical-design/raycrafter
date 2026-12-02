@@ -1,0 +1,384 @@
+"""Tests of importing a Zemax file with a finite object as object points (#65).
+
+The physics check is Optiland's own trace of the original file: for each object point,
+RayCrafter's chief ray and marginal ray land where Optiland's do, whatever the file's field
+type and aperture type. The round trip of ``examples.basic_microscope`` checks its heights, NA
+and magnification.
+"""
+
+import warnings
+from pathlib import Path
+
+import numpy as np
+import pytest
+from optiland.fileio import load_zemax_file
+
+from raycrafter.core import OpticalModel
+from raycrafter.core.examples import basic_microscope
+from raycrafter.core.field_colours import field_colours
+from raycrafter.core.optic_builder import build_optic
+from raycrafter.core.ray_launch import launch_rays, pupil_points, trace_rays
+from raycrafter.core.state import ColourRule, ObjectPoint
+from raycrafter.core.zmx_export import save_zmx
+from raycrafter.core.zmx_import import ZmxImportError, load_zmx
+
+OBJECT_DISTANCE_MM = 150.0
+
+# A biconvex N-BK7 singlet imaging an object 150 mm in front of it. The stop is its front
+# surface. APERTURE_LINE, FIELD_TYPE, FIELDS_Y and STOP_OR_NOT are filled in per test.
+SINGLET_ZMX = """VERS 260127 957 1055371 01055371
+MODE SEQ
+UNIT MM X W X CM MR CPMM LU
+APERTURE_LINE
+GCAT SCHOTT
+FTYP FIELD_TYPE 0 FIELD_COUNT 1 0 0 0
+XFLN FIELDS_X
+YFLN FIELDS_Y
+WAVM 1 0.55 1
+PWAV 1
+SURF 0
+  TYPE STANDARD
+  CURV 0.0
+  DISZ OBJECT_DISTANCE
+SURF 1
+  STOP_OR_NOT
+  TYPE STANDARD
+  CURV 0.02
+  DISZ 5
+  GLAS N-BK7 0 0 1.5 40 0 0 0 0 0 0
+  FLAP 0 20 0
+SURF 2
+  TYPE STANDARD
+  CURV -0.02
+  DISZ 100
+  FLAP 0 20 0
+SURF 3
+  TYPE STANDARD
+  CURV 0.0
+  DISZ 0
+"""
+
+
+def write_singlet(
+    tmp_path: Path,
+    aperture_line: str = "OBNA 0.05 0 0",
+    field_type: int = 1,
+    fields_y: str = "0 2 5",
+    object_distance_mm: float = OBJECT_DISTANCE_MM,
+    stop_surface: str = "STOP",
+    fields_x: str | None = None,
+) -> str:
+    """Write SINGLET_ZMX with the aperture, field type and fields given."""
+    count = len(fields_y.split())
+    text = (
+        SINGLET_ZMX.replace("APERTURE_LINE", aperture_line)
+        .replace("FIELD_TYPE", str(field_type))
+        .replace("FIELD_COUNT", str(count))
+        .replace("FIELDS_X", fields_x or " ".join("0" for _ in range(count)))
+        .replace("FIELDS_Y", fields_y)
+        .replace("OBJECT_DISTANCE", repr(object_distance_mm))
+        .replace("  STOP_OR_NOT\n", f"  {stop_surface}\n" if stop_surface else "")
+    )
+    path = tmp_path / "singlet.zmx"
+    path.write_text(text, encoding="utf-8")
+    return str(path)
+
+
+def load_state(zmx_path: str):
+    """The bench imported from a file, with its import notes."""
+    loaded = load_zmx(zmx_path, OpticalModel().catalog)
+    return loaded.state, loaded.notes
+
+
+def optiland_of(zmx_path: str):
+    """Optiland's own reading of the file."""
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        return load_zemax_file(zmx_path)
+
+
+def image_positions(state, field_count: int):
+    """RayCrafter's image position (x, y, mm) of the chief ray and of the top marginal ray
+    (pupil y = 1) of each of the first fields: two lists."""
+    optic = build_optic(state)
+    pupil_x, pupil_y = pupil_points("line_y", 3)  # bottom, chief and top rays
+    chief, marginal = [], []
+    for point in state.fields[:field_count]:
+        rays = trace_rays(optic, launch_rays(state, point, optic, pupil_x, pupil_y))
+        x, y = np.asarray(rays.x), np.asarray(rays.y)
+        chief.append((float(x[1]), float(y[1])))
+        marginal.append((float(x[2]), float(y[2])))
+    return chief, marginal
+
+
+def optiland_image_positions(optic, relative_fields: list[tuple[float, float]]):
+    """Optiland's chief ray and top marginal ray (pupil y = 1) image position, per field."""
+    chief, marginal = [], []
+    for hx, hy in relative_fields:
+        for pupil_y, found in ((0.0, chief), (1.0, marginal)):
+            optic.trace_generic(hx, hy, 0.0, pupil_y, 0.55)
+            found.append(
+                (
+                    float(np.asarray(optic.surfaces.x)[-1][0]),
+                    float(np.asarray(optic.surfaces.y)[-1][0]),
+                )
+            )
+    return chief, marginal
+
+
+# ------------------------------------------------------------------- the round trip
+
+
+def test_the_basic_microscope_comes_back_from_zmx_with_its_heights_na_and_magnification(tmp_path):
+    original = basic_microscope()
+    path = str(tmp_path / "microscope.zmx")
+    save_zmx(original, path)
+
+    state, notes = load_state(path)
+
+    assert notes == []
+    assert state.has_finite_object
+    assert [(point.height_x_mm, point.height_y_mm) for point in state.fields] == [
+        (0.0, 0.0),
+        (0.0, 0.5),
+    ]
+    assert [point.numerical_aperture for point in state.fields] == pytest.approx(
+        [point.numerical_aperture for point in original.fields], abs=1e-6
+    )
+    assert not state.source_gap_locked
+    assert state.source_medium == "air"
+    assert state.colour_rule == ColourRule.ANGLE
+    assert len(set(field_colours(state))) == 2
+    # The object is as far in front of the first lens as it was.
+    assert state.elements[0].z - state.source_z == pytest.approx(
+        original.elements[0].z - original.source_z
+    )
+    for each in (original, state):
+        model = OpticalModel()
+        model.state = each
+        magnification = model.trace_fast().summary.magnification
+        assert magnification == pytest.approx(-20.0)
+    # The image of the off-axis point is where the original's is, relative to the axis.
+    positions = []
+    for each in (original, state):
+        model = OpticalModel()
+        model.state = each
+        positions.append(model.trace_fast().spots[1].position_y[0])
+    assert positions[1] == pytest.approx(positions[0], abs=1e-9)
+
+
+# ------------------------------------------------------------------ against Optiland
+
+
+def check_against_optiland(zmx_path: str):
+    """Import the file and compare each object point's rays with Optiland's trace of it.
+
+    Returns the import's state and notes, and the largest differences found (chief, marginal).
+    """
+    state, notes = load_state(zmx_path)
+    optic = optiland_of(zmx_path)
+    max_field = float(optic.fields.max_field)
+    relative = [(float(f.x) / max_field, float(f.y) / max_field) for f in optic.fields.fields]
+    optiland_chief, optiland_marginal = optiland_image_positions(optic, relative)
+    chief, marginal = image_positions(state, len(relative))
+    primary = state.fields[: len(relative)]
+    assert all(isinstance(point, ObjectPoint) for point in primary)
+    return state, notes, (chief, optiland_chief), (marginal, optiland_marginal)
+
+
+@pytest.mark.parametrize(
+    ("aperture_line", "field_type", "fields_y"),
+    [
+        ("OBNA 0.05 0 0", 1, "0 2 5"),  # object-space NA, object heights
+        ("ENPD 6", 0, "0 1.5 3"),  # entrance pupil diameter, field angles (degrees)
+        ("OBNA 0.08 0 0", 3, "0 1 2"),  # real image heights
+        ("FNUM 6 0 0", 2, "0 1 2"),  # image-space F/#, paraxial image heights
+    ],
+    ids=[
+        "object NA and heights",
+        "EPD and angles",
+        "NA and real image heights",
+        "F/# and paraxial",
+    ],
+)
+def test_each_object_point_is_traced_as_optiland_traces_the_file(
+    tmp_path, aperture_line, field_type, fields_y
+):
+    zmx_path = write_singlet(tmp_path, aperture_line, field_type, fields_y)
+    state, notes, (chief, optiland_chief), (marginal, optiland_marginal) = check_against_optiland(
+        zmx_path
+    )
+
+    assert state.has_finite_object and not state.source_gap_locked
+    assert len(state.fields) == 3
+    assert state.elements[0].z - state.source_z == pytest.approx(OBJECT_DISTANCE_MM)
+    chief_error = np.abs(np.array(chief) - np.array(optiland_chief)).max(axis=1)
+    marginal_error = np.abs(np.array(marginal) - np.array(optiland_marginal)).max(axis=1)
+    # The chief rays and the on-axis marginal ray (which sets the NA) are Optiland's. The
+    # cone of an off-axis point is symmetric about its chief ray in sine, as an object NA is
+    # defined, while Optiland's marginal ray goes through the pupil's edge: they differ by up to
+    # 0.023 mm of 10 mm at the image here.
+    assert chief_error.max() < 1e-6
+    assert marginal_error[0] < 1e-6
+    assert marginal_error.max() < 0.03
+
+
+def test_fields_in_x_and_negative_heights_are_traced_as_optiland_traces_them(tmp_path):
+    zmx_path = write_singlet(tmp_path, fields_y="0 2 -3", fields_x="0 1.5 0")
+    state, _, (chief, optiland_chief), _ = check_against_optiland(zmx_path)
+
+    heights = {(point.height_x_mm, point.height_y_mm) for point in state.fields}
+    assert heights == {(0.0, 0.0), (1.5, 2.0), (0.0, -3.0)}  # in Zemax's directions: x, y up
+    assert np.abs(np.array(chief) - np.array(optiland_chief)).max() < 1e-6
+
+
+def test_the_object_stays_put_when_the_first_lens_moves(tmp_path):
+    model = OpticalModel()
+    model.load_zmx(write_singlet(tmp_path))
+    source_z = model.state.source_z
+    assert not model.state.source_gap_locked
+
+    model.move_element(0, model.state.elements[0].z + 20.0)
+
+    assert model.state.source_z == source_z
+    assert model.state.elements[0].z - source_z == pytest.approx(OBJECT_DISTANCE_MM + 20.0)
+
+
+# An object 100 mm in front of a surface in air that is the stop, then 50 mm to a paraxial lens.
+LEADING_AIR_ZMX = """VERS 260127 957 1055371 01055371
+MODE SEQ
+UNIT MM X W X CM MR CPMM LU
+ENPD 5
+FTYP 0 0 1 1 0 0 0
+XFLN 0
+YFLN 0
+WAVM 1 0.55 1
+PWAV 1
+SURF 0
+  TYPE STANDARD
+  CURV 0.0
+  DISZ 100
+SURF 1
+  STOP
+  TYPE STANDARD
+  CURV 0.0
+  DISZ 50
+SURF 2
+  TYPE PARAXIAL
+  CURV 0.0
+  DISZ 100
+  PARM 1 50
+  PARM 2 1
+SURF 3
+  TYPE STANDARD
+  CURV 0.0
+  DISZ 0
+"""
+
+
+def test_the_object_distance_is_measured_to_the_first_surface_not_the_first_lens(tmp_path):
+    zmx_path = tmp_path / "leading_air.zmx"
+    zmx_path.write_text(LEADING_AIR_ZMX, encoding="utf-8")
+    state, notes = load_state(str(zmx_path))
+
+    # The lens is 150 mm from the object; the stop, which is the entrance pupil, 100 mm.
+    assert state.elements[0].z - state.source_z == pytest.approx(150.0)
+    assert state.fields[0].numerical_aperture == pytest.approx(2.5 / np.hypot(100.0, 2.5))
+    assert not any("chief rays" in note for note in notes)  # on axis: nothing to miss
+
+
+def test_an_object_far_away_is_put_on_the_bench_behind_the_start_of_the_axis(tmp_path):
+    state, _ = load_state(write_singlet(tmp_path, object_distance_mm=400.0))
+
+    assert state.source_z >= 0.0
+    assert state.elements[0].z - state.source_z == pytest.approx(400.0)
+
+
+def test_wavelengths_are_on_axis_points_and_the_heights_tell_the_colours_apart(tmp_path):
+    path = Path(write_singlet(tmp_path))
+    text = path.read_text().replace("FTYP 1 0 3 1", "FTYP 1 0 3 2")  # 3 fields, 2 wavelengths
+    path.write_text(text.replace("WAVM 1 0.55 1", "WAVM 1 0.55 1\nWAVM 2 0.65 1"))
+    state, notes = load_state(str(path))
+
+    assert [point.wavelength_nm for point in state.fields] == [550.0] * 3 + [650.0]
+    assert (state.fields[3].height_x_mm, state.fields[3].height_y_mm) == (0.0, 0.0)
+    assert state.fields[3].numerical_aperture == state.fields[0].numerical_aperture
+    assert state.colour_rule == ColourRule.ANGLE
+    assert any("other wavelength as an on-axis point" in note for note in notes)
+
+
+def test_a_floating_stop_in_air_is_filled_and_the_chief_rays_pass_its_centre(tmp_path):
+    zmx_path = stop_behind_the_lens(tmp_path, aperture_line="FLOA")
+    state, notes, (chief, optiland_chief), (marginal, optiland_marginal) = check_against_optiland(
+        zmx_path
+    )
+
+    assert state.fields_fill_stop
+    assert not any("chief rays" in note for note in notes)
+    # Aimed through the stop's centre, the chief rays are Optiland's. Its rays go through the
+    # paraxial pupil, not the real stop's rim, so the marginal rays differ by the pupil's
+    # aberration: up to 0.9 mm of a 10 mm blur here.
+    assert np.abs(np.array(chief) - np.array(optiland_chief)).max() < 1e-3
+    assert np.abs(np.array(marginal) - np.array(optiland_marginal)).max() < 1.0
+
+
+def test_a_stop_behind_the_lens_that_is_not_filled_is_reported_with_how_far_off_the_chief_ray_is(
+    tmp_path,
+):
+    zmx_path = stop_behind_the_lens(tmp_path, aperture_line="OBNA 0.05 0 0")
+    state, notes, (chief, optiland_chief), _ = check_against_optiland(zmx_path)
+
+    assert not state.fields_fill_stop
+    (note,) = [note for note in notes if "chief rays" in note]
+    assert "centre of the first lens (surface 1)" in note and "up to 0.118 mm" in note
+    assert "stop is elsewhere (surface 3)" in note
+    # The note is right about the cost: the chief rays land at the image a little off Optiland's.
+    off_mm = np.abs(np.array(chief) - np.array(optiland_chief)).max()
+    assert 0.0 < off_mm < 0.05  # 0.023 mm measured, at an image height of 1 mm
+
+
+def stop_behind_the_lens(tmp_path: Path, aperture_line: str) -> str:
+    """The singlet with its stop moved to a 6 mm wide surface in air 5 mm behind it."""
+    path = Path(write_singlet(tmp_path, aperture_line, 1, "0 1 2", stop_surface=""))
+    text = path.read_text().replace("DISZ 100\n  FLAP 0 20 0", "DISZ 5\n  FLAP 0 20 0")
+    text = text.replace(
+        "SURF 3\n  TYPE STANDARD\n  CURV 0.0\n  DISZ 0",
+        "SURF 3\n  STOP\n  TYPE STANDARD\n  CURV 0.0\n  DISZ 80\n  DIAM 6 0 0 0 1\n"
+        "SURF 4\n  TYPE STANDARD\n  CURV 0.0\n  DISZ 0",
+    )
+    path.write_text(text)
+    return str(path)
+
+
+def test_an_object_in_a_glass_is_refused(tmp_path):
+    path = Path(write_singlet(tmp_path))
+    path.write_text(
+        path.read_text().replace("DISZ 150.0\n", "DISZ 150.0\n  GLAS WATER 0 0 1.33 55\n", 1)
+    )
+
+    with pytest.raises(ZmxImportError, match="object is in a glass \\(WATER\\)"):
+        load_state(str(path))
+
+
+def test_a_virtual_object_is_still_a_converging_beam(tmp_path):
+    state, _ = load_state(write_singlet(tmp_path, object_distance_mm=-500.0, fields_y="0 2 5"))
+
+    assert not state.has_finite_object
+    assert state.fields[0].vergence_dioptres == pytest.approx(2.0)
+
+
+def test_a_file_optiland_cannot_trace_gets_an_on_axis_point_and_a_default_na_with_notes(
+    tmp_path, monkeypatch
+):
+    zmx_path = write_singlet(tmp_path)
+
+    def cannot_aim(*arguments, **keywords):
+        raise RuntimeError("cannot aim")
+
+    monkeypatch.setattr("optiland.optic.Optic.trace_generic", cannot_aim)
+    state, notes = load_state(zmx_path)
+
+    assert [(point.height_x_mm, point.height_y_mm) for point in state.fields] == [(0.0, 0.0)]
+    assert state.fields[0].numerical_aperture == 0.1
+    assert any("numerical aperture could not be worked out" in note for note in notes)
+    assert any("could not be traced to the object" in note for note in notes)

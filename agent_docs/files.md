@@ -2,12 +2,12 @@
 
 ## Scope
 `c.project_file` `c.project_upgrades` `c.zmx_import` `c.zmx_import_surfaces`
-`c.zmx_import_apertures` `c.zmx_import_fields` `c.zmx_export` `c.zmx_fold_export`
+`c.zmx_import_apertures` `c.zmx_import_fields` `c.zmx_import_object` `c.zmx_export` `c.zmx_fold_export`
 `c.zmx_toroid` `c.zmx_reimport`; the Bench file methods are
 `raycrafter.design_files` (scripting.md); File menu is `g.file_actions`.
 Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_export`
 `test_zmx_fold_export` `test_zemax_values` `test_zmx_left_out` `test_zmx_reimport`
-`test_zmx_import_apertures`; gui `test_files`.
+`test_zmx_import_apertures` `test_zmx_import_object`; gui `test_files`.
 
 ## Map
 - `c.project_file`: `.raycrafter` JSON (`raycrafter-project`, `FORMAT_VERSION`);
@@ -23,12 +23,18 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   use the file's numbers (`file_numbers`). `ImportedSource` keeps the original bytes.
 - `c.zmx_import_surfaces`: what OL does not read (OL workaround: SQAP, COMM, non-stop DIAM; see
   `optiland_fix.md`): `SurfaceExtras`, `read_surface_extras`; the shared records `ClearAperture`,
-  `AirAperture`, `SurfaceGrouping`; `FIRST_SURFACE_Z`, `surface_z_values`.
+  `AirAperture`, `SurfaceGrouping`; `FIRST_SURFACE_Z`, `first_surface_z` (surface 1's z: further on
+  when a finite object would be in front of the axis start), `surface_z_values`.
 - `c.zmx_import_apertures`: `RayExtent`, `traced_ray_extent` (also finds where the rays meet
   each fold mirror), the notes on lenses that block more than Zemax, `apertures_from_air`
   (air apertures -> `PlacedAperture`s, or a note why not) and `make_room_for_image`.
 - `c.zmx_import_fields`: stop (`mark_stop`, `stop_in_air`, `settle_stop_in_air`) and fields
-  (`fields_from_optic`, field angles).
+  (`fields_from_optic` -> `ImportedFields`, field angles). Beams only: collimated, or converging
+  to a virtual object (negative object distance).
+- `c.zmx_import_object`: a real finite object -> `ObjectPoint`s (`object_points_from_optic`,
+  `has_finite_object`): SP at the object, gap unlocked; heights = where OL's chief ray of each
+  field starts on the object; NA = sin of OL's on-axis marginal ray (air only; a glass on
+  surface 0 is refused, OL ignores it). Notes: chief ray misses the first lens centre.
 - `c.zmx_folds`: the folds as bench elements: `mirror_faces` (z, face axes), `placed_mirrors`
   (outline from the file, else round and sized to the file's rays, `radius_on_face`),
   `in_path_order`.
@@ -307,3 +313,12 @@ D: `c.zmx_reimport` imports the embedded file again; OM replaces only the bench,
 step. Project file, named designs and undo stay; refused if modified since import unless
 `discard_changes`. Rob's choice.
 W: copying Import ZMX (fresh, saved, no project) silently lost a project's named designs.
+
+### 261202 A finite object is imported as object points (#65)
+D: a real finite object (thickness > 0) gives object points: SP at the object, gap unlocked;
+heights from OL's chief ray of each field (any field type), NA from its on-axis marginal ray (any
+aperture type). Simplified, with notes: the chief ray aims at the first lens centre (a stop
+elsewhere is noted with the miss in mm; the flds fill the stop only for FLOA); an object in glass
+is refused (OL ignores it); a virtual object stays a converging beam.
+W: diverging beams gave the rays but no object heights, magnification or fixed object.
+X: 261124 "Loading ZMX matches lenses against the catalogue" (only its fields part).

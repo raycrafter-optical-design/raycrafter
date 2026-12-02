@@ -30,7 +30,8 @@ Because the import is lossy, the file's exact bytes are kept with the design
 (``OpticalState.imported_from``) and saved in its project file, so it can be imported again.
 
 Fields and the stop are in ``zmx_import_fields``: the stop is made the aperture stop, and each
-field angle and wavelength a RayCrafter field. Clear apertures, and what the file's rays do at
+field angle and wavelength a RayCrafter field. A real finite object becomes object points
+(``zmx_import_object``). Clear apertures, and what the file's rays do at
 them, are in ``zmx_import_apertures``, which also makes an aperture element of each aperture on
 a surface in air (a baffle, a dummy surface) behind the source plane. What the file says about
 its surfaces beyond what Optiland reads is in ``zmx_import_surfaces``.
@@ -63,8 +64,6 @@ from raycrafter.core.prescription import (
 from raycrafter.core.state import (
     AXIS_START_Z,
     AnyElement,
-    BeamField,
-    ColourRule,
     ImportedSource,
     OpticalState,
     PlacedLens,
@@ -88,11 +87,11 @@ from raycrafter.core.zmx_import_fields import (
     stop_in_air,
 )
 from raycrafter.core.zmx_import_surfaces import (
-    FIRST_SURFACE_Z,
     AirAperture,
     ClearAperture,
     SurfaceExtras,
     SurfaceGrouping,
+    first_surface_z,
     read_surface_extras,
     surface_z_values,
 )
@@ -190,18 +189,16 @@ def load_zmx(file_path: str, catalog: LensCatalog) -> ZmxImport:
         # The beam is defined at the stop or the first lens; with none, just on axis.
         first_lens_z = grouping.lenses[0].z if grouping.lenses else grouping.image_z
         first_lens_surface = grouping.lens_surface_numbers[0][0] if grouping.lenses else None
-        fields, source_z = fields_from_optic(
+        imported_fields = fields_from_optic(
             optic,
             first_lens_z,
             first_lens_surface,
             notes,
             file_numbers,
             fields_fill_stop,
+            straight_text,
         )
-        # Several angles are told apart by colour; with one, the wavelengths are.
-        several_angles = len({beam.angle_deg for beam in fields if isinstance(beam, BeamField)}) > 1
-        if not grouping.lenses:
-            source_z = AXIS_START_Z
+        source_z = imported_fields.source_z if grouping.lenses else AXIS_START_Z
 
         note_lenses_that_block_more_than_zemax(grouping, ray_extent, notes)
         air_apertures = apertures_from_air(grouping, surface_z, source_z, ray_extent, notes)
@@ -225,9 +222,10 @@ def load_zmx(file_path: str, catalog: LensCatalog) -> ZmxImport:
         image_z=grouping.image_z,
         image_tangential_radius_mm=shape.tangential_radius_mm,
         image_sagittal_radius_mm=shape.sagittal_radius_mm,
-        fields=fields,
+        fields=imported_fields.fields,
         source_z=source_z,
-        colour_rule=ColourRule.ANGLE if several_angles else ColourRule.WAVELENGTH,
+        source_gap_locked=imported_fields.source_gap_locked,
+        colour_rule=imported_fields.colour_rule,
         fields_fill_stop=fields_fill_stop,
     )
     if air_stop is not None:
@@ -387,7 +385,7 @@ def _lenses_from_surfaces(
     current_numbers: list[int] = []  # its file surface numbers
     current_apertures: list[ClearAperture | None] = []  # None where the file gives none
     lens_front_z = 0.0
-    z = FIRST_SURFACE_Z  # the vertex z of the surface being read
+    z = first_surface_z(surfaces)  # the vertex z of the surface being read
     unmatched_count = 0
 
     def finish_lens() -> None:
