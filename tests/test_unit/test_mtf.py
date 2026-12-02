@@ -109,9 +109,42 @@ def test_a_clipped_beam_has_the_cutoff_of_the_light_that_gets_through():
 
     result = mtf_module.compute_mtf(bench.state())
 
-    # 2 NA / wavelength, with NA = half the 8 mm that gets through over the focal length. The
-    # outermost ray that gets through is up to a step of the 129-ray grid inside the edge.
-    assert result.frequency[-1] == pytest.approx(8.0 / 200.0 / (WAVELENGTH_NM * 1e-6), rel=0.04)
+    # 2 NA / wavelength, with NA the sine of the marginal ray's angle (the 8 mm aperture's edge
+    # is 4 mm from the axis, and the lens's spherical aberration shortens its focus a little):
+    # 68.07 cycles/mm. The wavefront's rays are laid over the light that gets through, so its
+    # edge is found to within about 0.5%, not to a step of the grid over the whole beam (#174;
+    # it was 66.4).
+    assert result.frequency[-1] == pytest.approx(68.07, rel=0.006)
+
+
+CUT_CONE_IMAGE_Z_MM = 536.2874251401599
+
+
+def cut_cone(numerical_aperture: float, height_y_mm: float) -> Bench:
+    """The evaluation design ``cut_cone_object_point``: an AC254-100-A doublet 400 mm from the
+    object point, whose rim passes only NA 0.0317 of any cone."""
+    bench = Bench(empty=True)
+    bench.add_lens("AC254-100-A", front_z_mm=400.0)
+    bench.set_finite_object()
+    bench.set_source_z(0.0)
+    bench.set_field(0, height_y_mm=height_y_mm, numerical_aperture=numerical_aperture)
+    bench.set_image_z(CUT_CONE_IMAGE_Z_MM)
+    return bench
+
+
+@pytest.mark.parametrize("height_y_mm", [0.0, 1.0])
+def test_the_cutoff_does_not_depend_on_how_much_of_the_cone_the_rim_discards(height_y_mm):
+    """#174: with the cone at NA 0.3, 145 of 12853 rays got through and the cutoff fell from
+    343 to 309 cycles/mm, because the edge of the light was found only to a step of the grid
+    over the whole cone."""
+    cutoffs = [
+        mtf_module.compute_mtf(cut_cone(numerical_aperture, height_y_mm).state()).frequency[-1]
+        for numerical_aperture in (0.04, 0.3)
+    ]
+
+    assert cutoffs[1] == pytest.approx(cutoffs[0], rel=0.005)
+    # Zemax's FFT MTF of this design (evaluation PR #56): 347.8 on axis, 346.2 at 1 mm.
+    assert cutoffs[0] == pytest.approx(347.0, rel=0.01)
 
 
 def test_a_mirror_that_clips_one_way_swaps_tangential_and_sagittal_with_its_turn():

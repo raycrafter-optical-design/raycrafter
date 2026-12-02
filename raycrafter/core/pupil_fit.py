@@ -62,19 +62,32 @@ class _Probe:
     launched: float  # the same for every ray of the grid
 
 
-def trace_fitted(
-    state: OpticalState,
-    optic: Optic,
-    light: AnyField,
-    pattern_x: np.ndarray,
-    pattern_y: np.ndarray,
-) -> FittedTrace | None:
-    """Trace a pattern of pupil points (within the unit disc), squeezed into the part of the
-    pupil whose light gets through; None if the probe finds no light.
+@dataclass
+class LightBox:
+    """The box of the pupil that the light gets through, placed to about 0.5% of its radius."""
 
-    A point of the squeezed pattern that falls outside the pupil is not part of the beam, and
-    its ray is given no light.
-    """
+    low: np.ndarray  # (x, y) corner, pupil coordinates
+    high: np.ndarray
+    step: np.ndarray  # of the probe grid that found it, along x and y
+    light_share: float  # of the light launched, that which gets through (about)
+
+    @property
+    def centre(self) -> np.ndarray:
+        """The middle of the box (x, y)."""
+        return (self.low + self.high) / 2.0
+
+    @property
+    def half_width(self) -> np.ndarray:
+        """Half the box's size (x, y), drawn in by ``FIT_MARGIN``, so that rays set out to its
+        sides stay inside the opening. An opening hit at one place only along x or y is
+        narrower than the patches' step there: it is given that step."""
+        half = np.maximum((self.high - self.low) / 2.0, self.step / EDGE_STEPS)
+        return half * (1.0 - FIT_MARGIN)
+
+
+def find_light_box(state: OpticalState, optic: Optic, light: AnyField) -> LightBox | None:
+    """Probe the pupil for the box that holds the light that gets through (see the module
+    docstring); None if the probe finds no light."""
     whole = _probe(state, optic, light, np.array([-1.0, -1.0]), np.array([1.0, 1.0]))
     if whole is None:
         return None
@@ -88,13 +101,29 @@ def trace_fitted(
     if close is None:
         return None
     low, high = _placed_sides(state, optic, light, close)
-    centre = (low + high) / 2.0
-    # An opening hit at one place only along x or y is narrower than the patches' step there.
-    half_width = np.maximum((high - low) / 2.0, close.step / EDGE_STEPS) * (1.0 - FIT_MARGIN)
-    pupil_x = centre[0] + half_width[0] * pattern_x
-    pupil_y = centre[1] + half_width[1] * pattern_y
+    return LightBox(low, high, close.step, close.light / whole.launched)
+
+
+def trace_fitted(
+    state: OpticalState,
+    optic: Optic,
+    light: AnyField,
+    pattern_x: np.ndarray,
+    pattern_y: np.ndarray,
+) -> FittedTrace | None:
+    """Trace a pattern of pupil points (within the unit disc), squeezed into the part of the
+    pupil whose light gets through; None if the probe finds no light.
+
+    A point of the squeezed pattern that falls outside the pupil is not part of the beam, and
+    its ray is given no light.
+    """
+    box = find_light_box(state, optic, light)
+    if box is None:
+        return None
+    pupil_x = box.centre[0] + box.half_width[0] * pattern_x
+    pupil_y = box.centre[1] + box.half_width[1] * pattern_y
     rays = _trace_within_pupil(state, optic, light, pupil_x, pupil_y)
-    return FittedTrace(rays, pupil_x, pupil_y, close.light / whole.launched)
+    return FittedTrace(rays, pupil_x, pupil_y, box.light_share)
 
 
 def _probe(

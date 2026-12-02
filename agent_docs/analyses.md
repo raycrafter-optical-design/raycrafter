@@ -24,6 +24,7 @@ Tests: unit `test_pupil_fit` `test_physics` `test_fast_trace` `test_distortion` 
   to within about 0.5% of its radius (#197). `analysis.refit_sparse_spots` uses it for
   spots with fewer than `MIN_SPOT_RAYS` rays through (fast trace, `trace_spot`,
   `c.polychromatic`, `c.field_sweep`, `c.focal_rays`), and `c.collimation` likewise.
+  `find_light_box` -> `LightBox` is the probe alone: `c.wavefront` lays its grid over it (#174).
   `SpotResult.pattern_rays_through` counts the whole-beam pattern: use it to ask what is cut off.
 - `c.mtf`: `compute_mtf(state, field_index)` -> `MtfResult` (#174): RaCr's own wavefronts
   (`trace_wavefronts`), the autocorrelation of the pupil on direction cosines (`_resampled_pupil`,
@@ -94,7 +95,10 @@ Tests: unit `test_pupil_fit` `test_physics` `test_fast_trace` `test_distortion` 
   removed), PSF (Debye sum, `intensity`), `strehl` (peak search). `compute_psf` -> `PsfResult`
   (#49), `compute_wavefront_vs_field` -> `WavefrontVsFieldResult` (#47). Collimated output:
   `PupilWave.against_plane_wave` (`collimated` in the result; no PSF). Grids: `pupil_grid`,
-  refined to `FINE_PUPIL_SAMPLES` where too steep, and no PSF or Strehl if still too steep. GUI `g.wavefront_panels`; report
+  refined to `FINE_PUPIL_SAMPLES` where too steep, and no PSF or Strehl if still too steep.
+  Where the first grid over the whole pupil has blocked rays (`PupilWave.some_rays_cut`),
+  `c.pupil_fit.find_light_box` finds the light and the same number of rays are laid over its box
+  (`_box_grid`; `fraction_through` from the area they stand for). GUI `g.wavefront_panels`; report
   `r.wavefront_figures`.
 
 - `c.beam_crossing`: `compute_beam_crossing` -> `BeamCrossingResult` (#57): for beams at two or
@@ -182,6 +186,10 @@ result's `airy_note`, `figures.note_airy`, `analysis_panels.show_airy_note`).
 - `c.wavefront` uses its own rays, so offsets, a filled stop and vignetting count (OL's wavefront
   ignores them, #10). Only the `opd` is OL's, corrected for paraxial lenses
   (`c.ideal_lens_path`). Checked against OL on axis, theory, and SMOD4.5 against Zemax.
+- Sums over a wavefront's rays assume equal area of pupil per ray (PSF, RMS, tilt fit); the box
+  grid keeps that. Each ray's brightness is that of its place in the whole pupil. The chief ray
+  (pupil 0, 0) is always traced as the reference; if it is blocked, the reference is the mean of
+  the rays through (the centre of the light), as before.
 - Ask `absorption_range_nm` before a glass's `k`: Optiland has no data for CaF2 and MgF2.
 - Optiland gives BK7 the data of N-BK7 (also FD10): results say so in their notes.
 - After the last surface rays are straight lines: move them to another plane with
@@ -402,3 +410,8 @@ trial gap; gaps compared by share of light, within 10%).
 ### 261202 The MTF tab from RayCrafter's own rays (#174)
 D: one wavelength of the colour MTF's method (`c.mtf`); OL's `FFTMTF` and its workarounds retired; per-axis diffraction limits of the pupil that gets through. Rob agreed.
 W: OL's pupil model ignored offsets (#10), pivots in front of the first lens and mirrors (#169, #134) and cut cones (#142); ours agreed with Zemax to 0.003 (#169).
+
+### 261202 Wavefronts sampled over the light that gets through (#174)
+D: where a rim or aperture cuts the pupil, `c.wavefront` probes it (`c.pupil_fit`) and lays its grid over the light that passes. Rob agreed.
+W: a grid over the whole pupil put the edge only to a grid step: cut-cone MTF cutoff 308 against 343 (Zemax 348) cycles/mm; now 346 at NA 0.04 and 0.3 alike.
+N: costs a probe and a second trace only for a cut field (about 20-30 ms); uncut designs are unchanged to 1e-9. Edge placed to about 0.5% of the pupil radius, so cutoffs come out 0.5% low.
