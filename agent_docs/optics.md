@@ -242,3 +242,9 @@ W: OL's defaults are tables whose dispersion is wrong (diamond V_d 65.6, water 7
 D: an object point's NA is in the medium at SP; its cone is asin(NA/n); NA >= n refused. Beam
 angles are angles in the medium. Rob's choice.
 W: objective specs quote NA so (a water-dipping objective, NA 1.0); OL's `objectNA` agrees.
+
+### 261202 An ideal lens in a medium keeps OL's meaning: f is its power in air (#186)
+D: OL's paraxial surface focuses at n' f behind it in a medium, aberration free; kept, no
+workaround. Rob agreed.
+W: matches a real lens's catalogue f. The plan's "f = focal distance" came from a wrong
+measurement (ray slopes read after the image surface, in air).

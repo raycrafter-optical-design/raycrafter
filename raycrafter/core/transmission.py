@@ -14,7 +14,9 @@ Along the central ray of a field (``glass_path``):
     coating's reflectance (``CatalogEntry.coating_reflectance``). This is an assumption: a
     real coating varies with wavelength and angle, and usually reflects less. Outside its
     range, or with no published value or no stated coating, the surface is taken to be
-    uncoated, which a real coating may exceed.
+    uncoated, which a real coating may exceed;
+  - on a lens's outer face against a medium such as water (#186), Fresnel's, with the
+    medium's index: a coating is designed for air, so it is taken to be bare there.
 
 Which coating a lens has comes from the catalogue, by its vendor and part number; a lens
 that is not in it is taken to be uncoated; a window has its own (``windows``). Paraxial
@@ -51,6 +53,7 @@ from raycrafter.lenscatalog.catalog import (
 )
 
 COATED, UNCOATED_SURFACE, CEMENTED = "coated", "uncoated", "cemented"
+IMMERSED = "in a medium"  # a lens's outer face against a medium such as water (#186)
 # The wavelengths (nm) the transmission is drawn over, and their spacing.
 SPECTRUM_RANGE_NM = (350.0, 1700.0)
 SPECTRUM_STEP_NM = 5.0
@@ -66,7 +69,7 @@ class SurfaceLoss:
     element_index: int
     lens_name: str
     surface_number: int  # as in ``OpticalState.surface_range``
-    kind: str  # COATED, UNCOATED_SURFACE or CEMENTED
+    kind: str  # COATED, UNCOATED_SURFACE, CEMENTED or IMMERSED
     coating: str  # the lens's coating, as the catalogue names it ("" if unknown)
     reflectance: float  # the share of the light reflected, 0 to 1
 
@@ -316,7 +319,15 @@ def _reflection(
     )
     coating = "" if entry is None else entry.coating
     if AIR not in (crossing.material_before, crossing.material_after):
-        return CEMENTED, coating, bare
+        if not crossing.is_outer:
+            return CEMENTED, coating, bare
+        # A face against a medium: a coating is designed for air, so it is taken to be bare.
+        if entry is not None and coating not in (UNCOATED, COATING_NOT_STATED):
+            notes.append(
+                f"{crossing.lens_name}: a face in a medium is taken to be uncoated, as its "
+                f"coating ({coating}) is designed for air"
+            )
+        return IMMERSED, coating, bare
     if entry is None:
         notes.append(
             f"{crossing.lens_name} is not in the catalogue: its surfaces are taken to be uncoated"

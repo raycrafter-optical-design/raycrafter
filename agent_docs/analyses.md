@@ -339,3 +339,9 @@ W: equal weights overcount the rim (defocused RMS 8% too big, best focus of a le
 aberration 0.77, not 2/3, of the way to the marginal focus). Dense even sampling agrees. Rejected:
 equal-area rings (no rim ray, so wrong NA), more rings (slower, error falls as 1/rings).
 N: Optiland's hexapolar RMS counts rays alike, so differs.
+
+### 261202 A lens face meets the medium beside it, not air (#186)
+D: `c.glass_path` takes the gap's medium on each side of a lens; `c.transmission` counts a
+face against a medium as bare glass against it (kind "in a medium"): a coating is for air.
+Rob asked for the interface. The medium's own absorption and dispersion: #188.
+W: the trace already had glass against water; only the transmission path assumed air.
