@@ -433,20 +433,18 @@ class OpticalModel:
 
     # ---------------------------------------------------------------- user parts
 
-    def save_assembly_as_part(self, element_index: int, name: str, overwrite: bool = False) -> Path:
-        """Save this lens's assembly as a user part in ``parts_folder``; return the file.
-
-        Raises
-        ------
-        ValueError
-            If the lens is in no assembly, the name is blank, or (unless ``overwrite``)
-            there is already a part of that name.
-        """
-        if self.state.elements[element_index].assembly_id is None:
-            raise ValueError("Only an assembly can be saved as a user part")
-        members = self.assembly_indices(element_index)
-        part = user_parts.part_from_elements(
-            name, [self.state.elements[index] for index in members]
+    def save_user_part(
+        self,
+        element_index: int,
+        name: str,
+        overwrite: bool = False,
+        vendor: str | None = None,
+        part_number: str | None = None,
+    ) -> Path:
+        """Save a lens, or the assembly it is in, in ``parts_folder``
+        (``user_parts.part_from_bench``, ``user_parts.save_part``)."""
+        part = user_parts.part_from_bench(
+            self.state, element_index, name, self.catalog, vendor, part_number
         )
         return user_parts.save_part(part, self.parts_folder, overwrite)
 

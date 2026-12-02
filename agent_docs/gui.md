@@ -103,6 +103,7 @@ report_3d, window, apertures, fold_mirrors, windows_media, detector, drop_downs,
 - `lesson_bar`: `LessonBar` over the SV while a lesson is on. `window_switching`:
   `bring_to_front`, `frontmost_other_program`, `switch_to_program` (macOS and Windows).
 - `element_menu`: the context menu of an element (`build_element_menu`).
+  `user_part_dialog`: `UserPartDialog`, name, vendor and part number of a lens saved on its own.
 - `sweep_panels`: `FootprintPanel`, `RmsVsFieldPanel`, `VignettingPanel`,
   `BackAperturePanel`; each `refresh`es itself from OM.
 - `gap_dimensions`: gap labels (with focal point notes, `c.focal_links.gap_notes`) and the

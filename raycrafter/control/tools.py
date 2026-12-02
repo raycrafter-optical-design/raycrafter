@@ -634,14 +634,25 @@ class DesignTools(
         self.model.flip_assembly(element_index)
         return self.get_design()
 
-    def save_user_part(self, element: int | str, name: str, overwrite: bool = False) -> dict:
-        """Save this lens's assembly as a user part, which can be inserted in any design.
+    def save_user_part(
+        self,
+        element: int | str,
+        name: str,
+        overwrite: bool = False,
+        vendor: str | None = None,
+        part_number: str | None = None,
+    ) -> dict:
+        """Save a lens, or the assembly it is in, as a user part for use in any design.
+
+        A lens in no assembly is saved on its own, including one imported from a ZMX file;
+        ``vendor`` and ``part_number`` may then record who makes it and its number (left out,
+        the lens keeps what it has; the number may not be that of a catalogue lens).
 
         The result includes ``file`` (where it was saved). Refused if a part of that name
         exists, unless ``overwrite`` is true.
         """
         element_index = self._element_index(element)
-        file_path = self.model.save_assembly_as_part(element_index, name, overwrite)
+        file_path = self.model.save_user_part(element_index, name, overwrite, vendor, part_number)
         return {"file": str(file_path), "user_parts": self.list_user_parts()["user_parts"]}
 
     def list_user_parts(self) -> dict:
@@ -658,9 +669,10 @@ class DesignTools(
         }
 
     def insert_user_part(self, name: str, front_z_mm: float) -> dict:
-        """Place a user part (as one assembly) with its front as near ``front_z_mm`` as fits.
+        """Place a user part with its front as near ``front_z_mm`` as fits.
 
-        The result includes ``new_element_indices``.
+        A part of several elements goes in as one assembly. The result includes
+        ``new_element_indices``.
         """
         part = self.model.user_part(name)
         free_z = self.model.free_front_z(

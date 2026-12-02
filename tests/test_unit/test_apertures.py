@@ -323,7 +323,7 @@ def test_an_assembly_with_an_aperture_flips_and_is_saved_as_a_part(model, tmp_pa
     assert model.state.source_z == lens.z
 
     model.parts_folder = tmp_path
-    model.save_assembly_as_part(0, "stopped")
+    model.save_user_part(0, "stopped")
     part = model.user_part("stopped")
     assert [type(element) for element in part.elements] == [PlacedAperture, PlacedLens]
     assert part.elements[0].diameter_mm == 8.0

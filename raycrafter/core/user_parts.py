@@ -1,7 +1,10 @@
-"""User parts: assemblies saved by the user, to be inserted again like a catalogue lens.
+"""User parts: lenses and assemblies saved by the user, to be inserted again like a catalogue
+lens.
 
-A user part is a named run of elements (lenses and apertures) with their spacings and orientations, saved from an
-assembly on the bench (``raycrafter.core.assemblies``). Each part is a small JSON file
+A user part is a single lens, or a named run of elements (lenses and apertures) with their
+spacings and orientations saved from an assembly on the bench (``raycrafter.core.assemblies``);
+``part_from_bench`` makes either. A part of one lens may record the lens's vendor and part
+number, e.g. for one imported from another vendor's ZMX file. Each part is a small JSON file
 (``PART_EXTENSION``) in the user's parts folder (``default_parts_folder``), so it is
 available in every design. Its elements are stored as in a project file
 (``raycrafter.core.project_file.element_to_dict``), with the first element's front at
@@ -18,9 +21,17 @@ import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from raycrafter.core.assemblies import assembly_indices
 from raycrafter.core.project_file import ProjectFileError, element_from_dict, element_to_dict
 from raycrafter.core.project_upgrades import add_missing_element_keys
-from raycrafter.core.state import AnyElement, new_element_id, raycrafter_version
+from raycrafter.core.state import (
+    AnyElement,
+    OpticalState,
+    PlacedLens,
+    new_element_id,
+    raycrafter_version,
+)
+from raycrafter.lenscatalog.catalog import LensCatalog
 
 PART_EXTENSION = ".raycrafter-part"
 FORMAT_NAME = "raycrafter-part"
@@ -38,7 +49,7 @@ class UserPartError(ValueError):
 
 @dataclass
 class UserPart:
-    """A saved assembly: its name and its elements.
+    """A saved lens or assembly: its name and its elements.
 
     Attributes
     ----------
@@ -46,7 +57,7 @@ class UserPart:
         What the user called it, e.g. ``"4f relay"``.
     elements : list of AnyElement
         In order along the axis, the first front vertex at z = 0. They are in no assembly
-        and have no locks; inserting the part makes them an assembly.
+        and have no locks; inserting two or more makes them an assembly.
     file_path : Path or None
         The file the part was read from or saved to.
     """
@@ -106,6 +117,66 @@ def part_from_elements(name: str, elements: list[AnyElement]) -> UserPart:
         element.assembly_id = None
         element.locked_to_next = False
     return UserPart(name=name, elements=copies)
+
+
+def part_from_bench(
+    state: OpticalState,
+    element_index: int,
+    name: str,
+    catalog: LensCatalog,
+    vendor: str | None = None,
+    part_number: str | None = None,
+) -> UserPart:
+    """A part made from the assembly this element is in, or from the lens alone if in none.
+
+    Parameters
+    ----------
+    state : OpticalState
+        The bench; it is not changed.
+    element_index : int
+        A lens, or any element of an assembly.
+    name : str
+        What to call the part.
+    catalog : LensCatalog
+        The lens catalogue, whose numbers may not be given to another lens.
+    vendor : str or None
+        Who makes a lens saved on its own. None keeps what the lens has; "" records none.
+    part_number : str or None
+        The part number of a lens saved on its own. None or "" keeps what the lens has.
+
+    Raises
+    ------
+    UserPartError
+        If the element is neither a lens nor in an assembly, the name is blank, a vendor or
+        part number is given for an assembly or a window, or the new vendor and part number
+        are those of a catalogue lens.
+    """
+    members = assembly_indices(state, element_index)
+    element = state.elements[element_index]
+    in_assembly = element.assembly_id is not None
+    if not in_assembly and not isinstance(element, PlacedLens):
+        raise UserPartError("Only a lens or an assembly can be saved as a user part")
+    part = part_from_elements(name, [state.elements[index] for index in members])
+    if vendor is None and part_number is None:
+        return part
+
+    if in_assembly:
+        raise UserPartError("A vendor and part number can be recorded only for a single lens")
+    lens = part.elements[0]
+    assert isinstance(lens, PlacedLens)
+    if lens.window is not None:  # its file entry holds only what it is made from
+        raise UserPartError("A window has no vendor or part number to record")
+    new_vendor = lens.vendor if vendor is None else vendor.strip() or None
+    new_number = (part_number or "").strip() or lens.part_number
+    changed = (new_vendor, new_number) != (lens.vendor, lens.part_number)
+    # A lens is looked up in the catalogue by these (its coating, focal length and glass
+    # catalogue), so a lens of another make must not borrow a catalogue lens's.
+    if changed and catalog.get(new_number, new_vendor) is not None:
+        raise UserPartError(
+            f"{new_number!r} is the number of a lens in the catalogue: record another one"
+        )
+    lens.vendor, lens.part_number = new_vendor, new_number
+    return part
 
 
 def part_file_path(name: str, folder: Path) -> Path:

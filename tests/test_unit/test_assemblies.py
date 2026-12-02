@@ -81,7 +81,7 @@ def test_flipping_an_assembly_twice_restores_it(model):
 
 def test_a_saved_user_part_is_inserted_with_the_same_spacings_and_orientations(model):
     model.make_assembly(0, 1, "pair")
-    model.save_assembly_as_part(0, "My pair")
+    model.save_user_part(0, "My pair")
     saved_gap = widths(model)[0]
     saved_flips = [lens.flipped for lens in model.state.elements[:2]]
 
@@ -100,12 +100,13 @@ def test_a_saved_user_part_is_inserted_with_the_same_spacings_and_orientations(m
 
 def test_user_parts_refuse_duplicate_names_and_skip_bad_files(model):
     model.make_assembly(0, 1)
-    model.save_assembly_as_part(0, "pair")
+    model.save_user_part(0, "pair")
     with pytest.raises(ValueError, match="already"):
-        model.save_assembly_as_part(0, "pair")
-    model.save_assembly_as_part(0, "pair", overwrite=True)
-    with pytest.raises(ValueError, match="Only an assembly"):
-        model.save_assembly_as_part(2, "single")
+        model.save_user_part(0, "pair")
+    model.save_user_part(0, "pair", overwrite=True)
+    model.insert_element(model.make_aperture(200.0, 10.0))
+    with pytest.raises(ValueError, match="Only a lens or an assembly"):
+        model.save_user_part(3, "iris")
 
     (model.parts_folder / f"broken{user_parts.PART_EXTENSION}").write_text("{", encoding="utf-8")
     parts, problems = user_parts.load_parts(model.parts_folder)

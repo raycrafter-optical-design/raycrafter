@@ -301,7 +301,7 @@ class ContextBar(QToolBar):
         self.user_part_box = CurrentFirstComboBox()
         self.user_part_box.setFixedWidth(USER_PART_BOX_WIDTH_PX)
         self.user_part_box.setToolTip(
-            'Assemblies saved with "Save as user part" (right-click an assembly)'
+            'Lenses and assemblies saved with "Save as user part" (right-click one)'
         )
         self.user_part_box.activated.connect(
             lambda row: self.user_part_activated.emit(self.user_part_box.itemData(row))
