@@ -23,8 +23,8 @@ mirrors that are not simple folds (see ``zmx_unfold``) and surfaces other than s
 conics and even aspheres without an r^2 term make the import fail with ``ZmxImportError``;
 so does a surface tilted or decentred by SCBD, which Optiland does not read.
 Others are simplified, and each simplification is reported in ``ZmxImport.notes`` so the user
-can be told (such as a curved image surface, made flat), as is a file with several
-configurations (only one is imported).
+can be told (such as an aspheric image surface, made flat), as is a file with several
+configurations (only one is imported). A spherical image surface is imported as it is.
 
 Because the import is lossy, the file's exact bytes are kept with the design
 (``OpticalState.imported_from``) and saved in its project file, so it can be imported again.
@@ -70,6 +70,7 @@ from optiland.optic import Optic
 
 from raycrafter.core.analysis import trace_spot
 from raycrafter.core.gaps import MIN_IMAGE_GAP_MM
+from raycrafter.core.image_surface import SMALLEST_IMAGE_RADIUS_MM
 from raycrafter.core.optic_builder import is_diverging
 from raycrafter.core.prescription import (
     LensSurface,
@@ -180,7 +181,7 @@ def load_zmx(file_path: str, catalog: LensCatalog) -> ZmxImport:
         if unfolded is not None:
             notes += _ignored_surface_notes(unfolded.ignored_surface_numbers)
         grouping = _lenses_from_surfaces(surfaces, surface_extras, catalog, notes, file_numbers)
-        notes += _curved_image_notes(surfaces[-1])
+        image_radius_mm = _image_radius(surfaces[-1], grouping, notes)
         surface_z = _surface_z_values(surfaces)
         faces = mirror_faces(folds, surface_z)
 
@@ -222,6 +223,7 @@ def load_zmx(file_path: str, catalog: LensCatalog) -> ZmxImport:
     state = OpticalState(
         elements=in_path_order(elements, first_surfaces, folds, mirrors),
         image_z=grouping.image_z,
+        image_radius_mm=image_radius_mm,
         fields=fields,
         source_z=source_z,
         colour_rule=ColourRule.ANGLE if several_angles else ColourRule.WAVELENGTH,
@@ -278,22 +280,33 @@ def _ignored_surface_notes(numbers: list[int]) -> list[str]:
     return [f"Left out the surfaces Zemax is set to ignore: {listed}."]
 
 
-def _curved_image_notes(image_surface) -> list[str]:
-    """A note if the file's image surface is curved: RayCrafter's image is a plane (#171)."""
+def _image_radius(image_surface, grouping: SurfaceGrouping, notes: list[str]) -> float:
+    """The radius of the file's image surface (``math.inf`` if flat), as RayCrafter keeps it.
+
+    A spherical image is imported (#191); unfolding has already turned its sign into the path's
+    where there are fold mirrors. Otherwise a curved image is made flat, with a note.
+    """
     geometry = image_surface.geometry
     radius_mm = float(getattr(geometry, "radius", math.inf))
+    conic = float(getattr(geometry, "k", 0.0) or 0.0)
     coefficients = getattr(geometry, "coefficients", None)
-    if math.isfinite(radius_mm) and radius_mm != 0.0:
-        # The size only: unfolding fold mirrors may have turned the sign round.
-        shape = f"radius {abs(radius_mm):.6g} mm"
-    elif coefficients is not None and any(float(value) != 0.0 for value in coefficients):
-        shape = "an asphere"
+    aspheric = coefficients is not None and any(float(value) != 0.0 for value in coefficients)
+    curved = math.isfinite(radius_mm) and radius_mm != 0.0
+    if not curved and not aspheric:
+        return math.inf
+    if aspheric or conic != 0.0:
+        why = "it is not a sphere"
+    elif grouping.image_in_glass:
+        why = "it is inside glass"
+    elif abs(radius_mm) < SMALLEST_IMAGE_RADIUS_MM:
+        why = f"its radius is under {SMALLEST_IMAGE_RADIUS_MM:g} mm"
     else:
-        return []
-    return [
-        f"The file's image surface is curved ({shape}). RayCrafter's image is flat, so spots "
-        "and other results away from the axis differ from Zemax's."
-    ]
+        return radius_mm
+    notes.append(
+        f"The file's image surface is curved and was made flat, as {why}. Spots and other "
+        "results away from the axis differ from Zemax's."
+    )
+    return math.inf
 
 
 def _file_surface_numbers(unfolded: UnfoldedZmx | None, surface_count: int) -> list[int]:
@@ -485,6 +498,7 @@ class SurfaceGrouping:
     lens_has_file_aperture: list[bool] = field(default_factory=list)
     air_apertures: list[AirAperture] = field(default_factory=list)
     image_z: float = 0.0
+    image_in_glass: bool = False
 
     def add(
         self,
@@ -574,6 +588,7 @@ def _lenses_from_surfaces(
         z += thickness
 
     if current_surfaces:  # the image is inside the glass
+        grouping.image_in_glass = True
         notes.append(
             f"The image is inside the glass behind surface {file_numbers[current_numbers[-1]]}. "
             "RayCrafter cannot put the image inside glass yet, so the glass was given a flat "

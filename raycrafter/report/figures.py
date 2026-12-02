@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import html
 import io
+import math
 import re
 
 import numpy as np
@@ -48,6 +49,7 @@ from raycrafter.core.focus_curves import (
     compute_through_focus,
 )
 from raycrafter.core.fold_path import ORIENTED_PLOTS, image_orientation_text
+from raycrafter.core.image_surface import image_half_height_mm, image_profile
 from raycrafter.core.mtf import MtfResult, compute_mtf
 from raycrafter.core.overlays import Annotations, compute_annotations
 from raycrafter.core.plot_geometry import (
@@ -324,7 +326,12 @@ def draw_ray_diagram(
         )
 
     # Image plane: a green bar with a white-on-green caption over it.
-    axes.axvline(state.image_z, color=palette.IMAGE, linewidth=3, zorder=5)
+    if math.isinf(state.image_radius_mm):
+        axes.axvline(state.image_z, color=palette.IMAGE, linewidth=3, zorder=5)
+    else:  # the surface, and a faint line at its vertex
+        axes.axvline(state.image_z, color=palette.IMAGE, linewidth=1, linestyle=":", zorder=5)
+        z, y = image_profile(state, image_half_height_mm(state))
+        axes.plot(z, y, color=palette.IMAGE, linewidth=3, zorder=5)
     if state.detector is not None:  # a thicker bar as tall as its active area
         half_height = state.detector.half_height_mm
         axes.plot(

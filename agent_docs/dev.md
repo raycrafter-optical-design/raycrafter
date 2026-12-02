@@ -106,3 +106,8 @@ D: a draft upstream report or comment is an `Upstream` issue in the `evaluation`
 reproduction, versions, our patch and the proposed text; Rob posts it. Rule in CLAUDE.md.
 W: Rob's choice: the evaluation repo holds the ground truth of our patches; Desktop files
 were lost from the record.
+
+### 261202 Fixed edge cases get a bench compared with Zemax in `evaluation` (#129, #193)
+D: such a fix gets a `designs/from_raycrafter/` bench there; re-run every 2-3 releases for now,
+every release eventually; Rob starts the runs (CLAUDE.md, "Tests"). Rob asked.
+W: public, shows what works, and catches drift; our own tests only compare with ourselves.

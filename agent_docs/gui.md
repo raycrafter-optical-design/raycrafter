@@ -6,7 +6,7 @@ Tests: unit `test_scaled_slider` `test_compile_notice` `test_view_3d` `test_gui_
 `test_recent_files`; all of
 `tests/test_integration/gui/` (fixtures in its `conftest.py`, shared helpers `helpers.py`, one
 file per area: placing, gaps, assemblies, fields, lens_browser, side_view, files, undo,
-report_3d, window, apertures, fold_mirrors, windows_media, detector, drop_downs, stop, key_planes, sweeps, focal_rays, named_designs, teaching, lessons, focus_notice, availability). A new GUI test goes in its area's file.
+report_3d, window, apertures, fold_mirrors, windows_media, detector, drop_downs, stop, key_planes, sweeps, focal_rays, named_designs, teaching, lessons, focus_notice, availability, image_surface). A new GUI test goes in its area's file.
 
 ## Layout of the window (MW)
 - Left: `ToolPalette` (`g.tool_palette`; `Tool` enum). Top: `ContextBar` (`g.context_bar`;
@@ -22,7 +22,7 @@ report_3d, window, apertures, fold_mirrors, windows_media, detector, drop_downs,
   `ToolActions`, `FileActions`, `GapOptimiser`, `LensReplacer`, `ReportActions`, `AgentLink`.
 
 ## Map (one line each; details in module docstrings)
-- `main_window`: MW; menus (`build_element_menu` `build_gap_menu` `build_detector_menu`);
+- `main_window`: MW; menus (`build_element_menu` `build_gap_menu` `build_detector_menu` `build_image_menu`);
   update path (`recompute_and_redraw` `update_slow_plots`); undo (`record_undo_step`). HOT.
 - `side_view`: SV: draws elements, rays, SP, IP (`update_view`, `fit_to_design`); drags
   (`on_element_dragged`); ghost placement (`start_placement`, `move_ghost`); clicks and hover
@@ -62,6 +62,9 @@ report_3d, window, apertures, fold_mirrors, windows_media, detector, drop_downs,
   image) that stop at the plot edge (`PlaneLabel`).
 - `mirror_graphics`: the scan mirror's cross-section on SV (`MirrorGraphics`; geometry from
   `c.plot_geometry.scan_mirror_outlines`).
+- `image_surface_view`: a curved IMG (#191): `SideImageSurface` (the curve on the SV, hit test;
+  the draggable image line is thin then) and `add_image_surface_actions` (right click on the IMG
+  or the detector: radius dialog, make flat).
 - `detector_graphics`: the detector on the SV (`SideDetector`: bar, hover, select,
   `start_placement`).
 - `detector_panel`: the Detector tab: light over the active area, fraction per fld.

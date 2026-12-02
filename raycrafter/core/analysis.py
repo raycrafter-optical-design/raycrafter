@@ -19,6 +19,7 @@ has no rays (``SpotResult.has_light`` is False) and the curves are NaN or empty.
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field, replace
 from typing import NamedTuple
 
@@ -34,6 +35,7 @@ from raycrafter.core.beam_profile import (
     weighted_mean,
 )
 from raycrafter.core.fold_mirrors import rim_points
+from raycrafter.core.image_surface import on_shifted_image
 from raycrafter.core.media import image_index
 from raycrafter.core.optic_builder import (
     build_optic,
@@ -110,6 +112,7 @@ class SpotResult:
     wavelength_um: float
     weight: np.ndarray
     image_index: float = 1.0  # of the medium at the image plane (#188)
+    image_radius_mm: float = math.inf  # of the image surface; inf is flat (#191)
     pattern_rays_through: int = 0  # of the pattern over the whole beam
 
     @property
@@ -231,12 +234,14 @@ def spot_from_rays(
     *,
     brightness: np.ndarray,
     image_index: float = 1.0,
+    image_radius_mm: float = math.inf,
 ) -> SpotResult:
     """Build a SpotResult from the transmitted Optiland rays traced to the image plane.
 
     ``which`` picks the spot's rays out of a trace that holds others too, and ``brightness``
     is the weight of each of those (``beam_profile.spot_weights``). ``image_index`` is the
-    index of the medium the image is in (``media.image_index``), which the NA includes.
+    index of the medium the image is in (``media.image_index``), which the NA includes, and
+    ``image_radius_mm`` the radius of the image surface (``image_surface``).
     """
     keep = np.zeros(np.size(rays.x), dtype=bool)
     keep[which] = transmitted(rays)[which]
@@ -255,6 +260,7 @@ def spot_from_rays(
             wavelength_um=wavelength_um,
             weight=no_rays,
             image_index=image_index,
+            image_radius_mm=image_radius_mm,
         )
 
     x, y = np.asarray(rays.x, dtype=float)[keep], np.asarray(rays.y, dtype=float)[keep]
@@ -285,6 +291,7 @@ def spot_from_rays(
         wavelength_um=wavelength_um,
         weight=weight,
         image_index=image_index,
+        image_radius_mm=image_radius_mm,
         pattern_rays_through=int(arrived_among_them.sum()),
     )
 
@@ -313,6 +320,7 @@ def refit_sparse_spots(
                     spot.wavelength_um,
                     brightness=spot_weights(state, light, fit.pupil_x, fit.pupil_y),
                     image_index=spot.image_index,
+                    image_radius_mm=spot.image_radius_mm,
                 )
                 if new.position_x.size > spot.position_x.size:
                     whole = spot_weights(state, light, pattern_x, pattern_y).sum()
@@ -326,15 +334,22 @@ def refit_sparse_spots(
 def rms_through_focus(spot: SpotResult, offsets) -> np.ndarray:
     """RMS spot radius (mm) if the image plane were moved by each of ``offsets`` (mm).
 
-    Each ray is a straight line after the last surface, so its position at a trial plane is
-    position + slope * offset. This is vectorised over offsets (rows) and rays (columns).
+    Each ray is a straight line after the last surface, so where it meets the moved image
+    follows without tracing (``image_surface.on_shifted_image``). This is vectorised over
+    offsets (rows) and rays (columns).
     All NaN if no light reaches the image plane.
     """
     if not spot.has_light:
         return np.full(len(offsets), np.nan)
     offsets = np.asarray(offsets, dtype=float)[:, None]
-    xs = spot.position_x[None, :] + spot.slope_x[None, :] * offsets
-    ys = spot.position_y[None, :] + spot.slope_y[None, :] * offsets
+    xs, ys, _rate_x, _rate_y = on_shifted_image(
+        spot.image_radius_mm,
+        spot.position_x[None, :],
+        spot.position_y[None, :],
+        spot.slope_x[None, :],
+        spot.slope_y[None, :],
+        offsets,
+    )
     share_of_light = spot.weight / spot.weight.sum()
     spread = (xs - (xs @ share_of_light)[:, None]) ** 2
     spread += (ys - (ys @ share_of_light)[:, None]) ** 2
@@ -364,7 +379,13 @@ def _trace_spot(state: OpticalState, optic: Optic, beam: AnyField) -> SpotResult
     rays = _trace_field(state, optic, beam, "hexapolar", SPOT_RINGS)
     weights = spot_weights(state, beam, *pupil_points("hexapolar", SPOT_RINGS))
     index = image_index(state, beam.wavelength_nm)
-    spot = spot_from_rays(rays, beam.wavelength_um, brightness=weights, image_index=index)
+    spot = spot_from_rays(
+        rays,
+        beam.wavelength_um,
+        brightness=weights,
+        image_index=index,
+        image_radius_mm=state.image_radius_mm,
+    )
     return refit_sparse_spots(state, optic, [beam], [spot])[0]
 
 
@@ -564,7 +585,12 @@ def trace_fast(
         index = image_index(state, beam.wavelength_nm)
         spots.append(
             spot_from_rays(
-                rays, beam.wavelength_um, spot_rays, brightness=weights, image_index=index
+                rays,
+                beam.wavelength_um,
+                spot_rays,
+                brightness=weights,
+                image_index=index,
+                image_radius_mm=state.image_radius_mm,
             )
         )
         paths.append(

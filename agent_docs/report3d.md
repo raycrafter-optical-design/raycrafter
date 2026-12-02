@@ -30,6 +30,8 @@ integration `test_report.py`; gui `test_report_3d`.
   mirrors with `z < source_z`, image plane and detector on the last leg. A ray's row r is on the
   leg of the mirror surfaces below r (row = surface number; a mirror's row is its face point,
   same on both legs); row 0 is the source's leg. The axis bends at each mirror's axis point.
+  A curved image (#191) is a cap of its sphere in 3D and a solid curve with a faint vertex line
+  in the ray diagram (`image_profile`, `image_half_height_mm`); the detector stays flat.
   A mesh on a left-handed leg has its triangle order reversed (outward normals; the viewers
   draw both sides, so it only matters to code reading the normals). A mirror is a plate
   (`mirror_object`, `MIRROR_THICKNESS_MM` behind its face, away from the light), `palette.MIRROR`.

@@ -41,7 +41,7 @@ from raycrafter.core.collimation import (
     MIN_FOCUS_RAYS,
     rms_divergence_urad,
 )
-from raycrafter.core.focal_rays import best_focus_offset
+from raycrafter.core.focal_rays import best_offset_on_image
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.state import BeamField, OpticalState
 from raycrafter.core.wavefront import SWEEP_PUPIL_SAMPLES, trace_wavefronts
@@ -213,12 +213,17 @@ def real_focus_z(state: OpticalState, spot: analysis.SpotResult) -> float | None
     module docstring). The spot must have been traced to the current image plane.
 
     The rays are straight lines in air, so where their RMS radius is smallest follows from
-    their positions and slopes (``focal_rays.best_focus_offset``) with nothing traced again.
+    their positions and slopes (``focal_rays.best_offset_on_image``) with nothing traced again.
     """
     if spot.position_x.size < MIN_FOCUS_RAYS:
         return None
-    offset_mm = best_focus_offset(
-        (spot.position_x, spot.position_y), (spot.slope_x, spot.slope_y), spot.weight
+    offset_mm = best_offset_on_image(
+        spot.image_radius_mm,
+        spot.position_x,
+        spot.position_y,
+        spot.slope_x,
+        spot.slope_y,
+        spot.weight,
     )
     best_z = state.image_z + offset_mm
     # The light is straight behind the last lens, so a focus there counts, even in front of a fold

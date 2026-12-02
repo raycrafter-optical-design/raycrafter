@@ -31,6 +31,7 @@ from raycrafter.core.field_sweep import default_max_angle_deg
 from raycrafter.core.fields import swung_to_angle
 from raycrafter.core.focal_links import ON_FOCUS_MM, on_focus_tolerance_mm
 from raycrafter.core.focusing import FURTHEST_IMAGE_MM, has_one_beam_angle
+from raycrafter.core.image_surface import on_vertex_plane
 from raycrafter.core.key_planes import KeyPlane, focal_planes, lens_unit
 from raycrafter.core.media import image_index
 from raycrafter.core.optic_builder import build_optic
@@ -145,6 +146,12 @@ class BeamCrossingResult:
         return self.max_shift_mm(z) > NOTICEABLE_SHIFT * self.beam_diameter_mm(z)
 
 
+def _on_vertex_plane(state: OpticalState, spot: SpotResult) -> SpotResult:
+    """The spot with its rays' positions on the plane through the image's vertex."""
+    x, y = on_vertex_plane(state, spot.position_x, spot.position_y, spot.slope_x, spot.slope_y)
+    return replace(spot, position_x=x, position_y=y)
+
+
 def compute_beam_crossing(state: OpticalState) -> BeamCrossingResult:
     """Where the beams cross behind the lenses (see the module docstring).
 
@@ -188,6 +195,8 @@ def compute_beam_crossing(state: OpticalState) -> BeamCrossingResult:
         )
         for number in range(angles.size)
     ]
+    # Everything here is about planes: carry the rays back from a curved image.
+    spots = [_on_vertex_plane(state, spot) for spot in spots]
     if not spots[0].has_light or 0 in unaimable:
         return BeamCrossingResult(unavailable_reason="No light gets through on the axis")
     # A beam that cannot fill the stop is launched as typed, so it says nothing here.

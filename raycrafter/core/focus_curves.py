@@ -21,6 +21,7 @@ from raycrafter.core import availability, focusing
 from raycrafter.core.analysis import FastTrace, airy_radius, rms_through_focus, transmitted
 from raycrafter.core.beam_profile import airy_note, ray_weights
 from raycrafter.core.fields import swung_to_angle
+from raycrafter.core.focal_rays import best_offset_on_image
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.ray_launch import join_rays, launch_fields, pupil_points, trace_rays
 from raycrafter.core.state import OpticalState
@@ -101,29 +102,34 @@ def compute_through_focus(state: OpticalState, fast_trace: FastTrace) -> Through
     )
 
 
-def _best_focus_offset(position: np.ndarray, slope: np.ndarray, weights: np.ndarray) -> float:
-    """Offset along z that minimises the variance of position + slope * offset.
-
-    Setting the derivative of var(position + slope * t) to zero gives the closed form
-    t = -cov(position, slope) / var(slope), each ray counted by its weight. NaN if fewer than
-    three rays are given (too few to define a focus; blocked rays are left out by the caller).
-    """
-    if position.size < 3:
+def _fan_focus_offset(
+    state: OpticalState,
+    x: np.ndarray,
+    y: np.ndarray,
+    slope_x: np.ndarray,
+    slope_y: np.ndarray,
+    weights: np.ndarray,
+    coordinate: str,
+) -> float:
+    """How far to move the image surface for the smallest spread of a fan's rays in
+    ``coordinate`` ("x" or "y"). NaN if fewer than three rays are given (too few to define a
+    focus; blocked rays are left out by the caller), 0 if they are parallel."""
+    if x.size < 3:
         return float("nan")
-    covariance = np.cov(position, slope, bias=True, aweights=weights)
-    if covariance[1, 1] < 1e-18:
+    slope = slope_x if coordinate == "x" else slope_y
+    if np.cov(slope, bias=True, aweights=weights) < 1e-18:
         return 0.0
-    return float(-covariance[0, 1] / covariance[1, 1])
+    return best_offset_on_image(state.image_radius_mm, x, y, slope_x, slope_y, weights, coordinate)
 
 
 def compute_field_curvature(state: OpticalState) -> FieldCurvatureResult:
     """Best-focus shift of the tangential and sagittal fans for field angles 0 to 10 degrees.
 
     The selected field's beam is swung through the angles. At each angle a fan of rays
-    across the beam is traced to the image plane (a line in y for tangential, in x for
-    sagittal), and its best focus found in closed form (see ``_best_focus_offset``). Zero
-    means the image plane is in focus. This is used instead of Optiland's
-    ``FieldCurvature`` class (see agent_docs/analyses.md).
+    across the beam is traced to the image (a line in y for tangential, in x for sagittal),
+    and its best focus found from the rays (``focal_rays.best_offset_on_image``). Zero means
+    the image surface is in focus there; on a curved image the focus is measured from it.
+    This is used instead of Optiland's ``FieldCurvature`` class (see agent_docs/analyses.md).
 
     An object point is moved instead, below the axis, so that its chief ray rises through
     the same angles (see ``fields.swung_to_angle``). There is a result only for a design with
@@ -154,13 +160,22 @@ def compute_field_curvature(state: OpticalState) -> FieldCurvatureResult:
     for number in range(angles.size):
         first = number * pupil_x.size
         weights = ray_weights(state, swung_fields[number], pupil_x, pupil_y)
-        for positions, slopes, shifts, start in (
-            (y, slope_y, tangential, first),
-            (x, slope_x, sagittal, first + count),
+        for coordinate, shifts, start in (
+            ("y", tangential, first),
+            ("x", sagittal, first + count),
         ):
             fan = slice(start, start + count)
             keep = through[fan]
-            fan_weights = weights[start - first : start - first + count][keep]
-            shifts.append(_best_focus_offset(positions[fan][keep], slopes[fan][keep], fan_weights))
+            shifts.append(
+                _fan_focus_offset(
+                    state,
+                    x[fan][keep],
+                    y[fan][keep],
+                    slope_x[fan][keep],
+                    slope_y[fan][keep],
+                    weights[start - first : start - first + count][keep],
+                    coordinate,
+                )
+            )
 
     return FieldCurvatureResult(angles, np.array(tangential), np.array(sagittal))

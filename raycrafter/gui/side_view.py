@@ -37,6 +37,8 @@ can be hovered and dragged a few pixels either side of its line.
 
 from __future__ import annotations
 
+import math
+
 import numpy as np
 import pyqtgraph as pg
 from PyQt6.QtCore import QEvent, QPoint, QPointF, Qt, QTimer, pyqtSignal
@@ -67,6 +69,7 @@ from raycrafter.gui.axis_glyph import AxisGlyph
 from raycrafter.gui.detector_graphics import SideDetector
 from raycrafter.gui.fold_tags import FoldTags
 from raycrafter.gui.gap_dimensions import EDITABLE, FIXED, LOCKED, GapDimensions, GapEditor
+from raycrafter.gui.image_surface_view import SideImageSurface
 from raycrafter.gui.lens_shapes import (
     ApertureShape,
     ElementGraphics,
@@ -134,6 +137,7 @@ class SideView(pg.PlotWidget):
     detector_selected = pyqtSignal(bool)  # the detector was selected, or no longer is
     detector_placed = pyqtSignal()  # a click put the detector on the bench
     detector_menu_requested = pyqtSignal(object)  # a right click on it, at a global QPoint
+    image_menu_requested = pyqtSignal(object)  # a right click on the image, likewise
     element_menu_requested = pyqtSignal(int, QPoint)
     gap_menu_requested = pyqtSignal(int, QPoint)
     placement_finished = pyqtSignal(bool)
@@ -230,6 +234,8 @@ class SideView(pg.PlotWidget):
             hoverPen=pg.mkPen(palette.IMAGE, width=3),
         )
         side.addItem(self.image_line)
+        self.image_line_curved = False  # its pen shows whether the image is
+        self.image_surface = SideImageSurface(self)
 
         # The "image" caption is a separate item at a fixed height, moved with the line.
         # (The line's built-in label re-anchors itself on every move, so the text bounced.)
@@ -259,10 +265,11 @@ class SideView(pg.PlotWidget):
         self.role_markers = RoleMarkers(self)
         self.guide = PlaneGuide(self)
 
-    @staticmethod
-    def _image_line_pen():
-        """The image line's normal look: dashed green (solid when hovered)."""
-        return pg.mkPen(palette.IMAGE, width=3, style=Qt.PenStyle.DashLine)
+    def _image_line_pen(self):
+        """The image line's normal look: dashed green (solid when hovered); thin where the
+        image is curved, as the surface is then drawn beside it."""
+        curved = math.isfinite(self.model.state.image_radius_mm)
+        return pg.mkPen(palette.IMAGE, width=1 if curved else 3, style=Qt.PenStyle.DashLine)
 
     # ------------------------------------------------------------------ drawing
 
@@ -734,6 +741,7 @@ class SideView(pg.PlotWidget):
     def place_image_label(self, *_args) -> None:
         """Move the "image" caption to where the image line is."""
         self.image_label.set_plane_z(self.image_line.value())
+        self.image_surface.update(self.image_line.value())
 
     def on_hover(self, scene_position: QPointF) -> None:
         """Track the lens under the pointer; show a left/right arrow over anything draggable.
@@ -940,8 +948,10 @@ class SideView(pg.PlotWidget):
         state = self.model.state
         fixed = self.image_line_locked or (bool(state.elements) and state.image_gap_locked)
         fixed = fixed or self.detector.placing  # a click then places, rather than drags
-        if fixed == self.image_line_fixed:
+        curved = math.isfinite(state.image_radius_mm)
+        if (fixed, curved) == (self.image_line_fixed, self.image_line_curved):
             return
+        self.image_line_curved = curved
         self.image_line_fixed = fixed
         self.image_line.setMovable(not fixed)
         self.image_line.setPen(self._image_line_pen())  # clears any hover look
@@ -968,6 +978,11 @@ class SideView(pg.PlotWidget):
         view_point = self.getPlotItem().vb.mapSceneToView(scene_position)
         if self.detector.is_at(view_point):
             self.detector_menu_requested.emit(global_position)
+            return
+        if self.image_surface.is_at(scene_position) or (
+            self.image_label.sceneBoundingRect().contains(scene_position)
+        ):
+            self.image_menu_requested.emit(global_position)
             return
         element_index = self.element_index_at(view_point)
         if element_index is not None:

@@ -380,6 +380,7 @@ def _trace_spots(
             slice(n * pupil_x.size, (n + 1) * pupil_x.size),
             brightness=spot_weights(state, lights[n], pupil_x, pupil_y),
             image_index=image_index(state, wavelength),
+            image_radius_mm=state.image_radius_mm,
         )
         for n, wavelength in enumerate(wavelengths)
     ]
