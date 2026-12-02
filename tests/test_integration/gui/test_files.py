@@ -25,7 +25,8 @@ def test_file_menu_new_save_open_import_and_export(
     file_menu = window.menuBar().actions()[1].menu()
     assert [action.text() for action in file_menu.actions() if action.text()] == [
         "New", "New from Example", "Open...", "Open Recent", "Save", "Save As...",
-        "Save Without Original ZMX...", "Import ZMX...", "Export ZMX...", "Export STEP...",
+        "Save Without Original ZMX...", "Import ZMX...", "Re-import Original ZMX...",
+        "Export ZMX...", "Export STEP...",
     ]  # fmt: skip
     assert not window.model.has_unsaved_changes()  # the start-up bench counts as saved
     assert window.windowTitle() == "Untitled[*] - RayCrafter"
@@ -70,19 +71,45 @@ def test_file_menu_new_save_open_import_and_export(
 
     # Import ZMX brings in the exported system, which has no project file yet.
     save_without_import = window.files.save_without_import_action
-    assert not save_without_import.isEnabled()
+    reimport = window.files.reimport_zmx_action
+    assert not save_without_import.isEnabled() and not reimport.isEnabled()
     monkeypatch.setattr(QFileDialog, "getOpenFileName", lambda *_args: (str(zmx_path), ""))
     window.files.import_zmx()
     assert window.model.project_path is None
     assert window.model.state.imported_from.file_name == "design.zmx"
     assert window.windowTitle() == "Untitled (imported from design.zmx)[*] - RayCrafter"
     assert not window.model.has_unsaved_changes()
-    assert save_without_import.isEnabled()
+    assert save_without_import.isEnabled() and reimport.isEnabled()
 
     # Once the design is edited, the title says so.
     window.model.state.image_z += 5.0
     window.record_undo_step()
     assert window.windowTitle() == "Untitled (imported from design.zmx, modified)[*] - RayCrafter"
+
+    # Re-import Original ZMX asks first, as the edits would be lost; No leaves them.
+    answers = []
+    edited_image_z = window.model.state.image_z
+
+    def answer_with(button):
+        def question(*_args):
+            answers.append(button)
+            return button
+
+        return question
+
+    monkeypatch.setattr(QMessageBox, "question", answer_with(QMessageBox.StandardButton.No))
+    window.files.reimport_zmx()
+    assert len(answers) == 1 and window.model.state.image_z == edited_image_z
+    monkeypatch.setattr(QMessageBox, "question", answer_with(QMessageBox.StandardButton.Yes))
+    window.files.reimport_zmx()
+    assert len(answers) == 2 and window.model.state.image_z == edited_image_z - 5.0
+    assert not window.model.state.modified_since_import() and reimport.isEnabled()
+    assert window.windowTitle() == "Untitled (imported from design.zmx)[*] - RayCrafter"
+    window.files.reimport_zmx()  # nothing was changed: no question
+    assert len(answers) == 2
+
+    window.model.state.image_z += 5.0
+    window.record_undo_step()
 
     # Save Without Original ZMX asks first, then saves a design that is no longer an import.
     monkeypatch.setattr(QMessageBox, "question", lambda *_args: QMessageBox.StandardButton.Save)

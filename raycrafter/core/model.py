@@ -96,6 +96,7 @@ from raycrafter.core import (
     zmx_export,
     zmx_import,
     zmx_left_out,
+    zmx_reimport,
 )
 from raycrafter.core.history import UndoHistory, same_design
 from raycrafter.core.placement import (  # noqa: F401  (imported from here too)
@@ -970,7 +971,23 @@ class OpticalModel:
             If the file cannot be read or describes something RayCrafter cannot show. The
             bench is then left as it was.
         """
-        imported = zmx_import.load_zmx(file_path, self.catalog)
+        return self._replace_with_import(zmx_import.load_zmx(file_path, self.catalog))
+
+    def can_reimport_original_zmx(self) -> bool:
+        """Whether the design carries the ZMX file it came from (``zmx_reimport``)."""
+        return zmx_reimport.why_cannot_reimport(self.state) is None
+
+    def reimport_original_zmx(self, discard_changes: bool = False) -> list[str]:
+        """Rebuild the bench from its embedded ZMX file, as ``load_zmx`` would.
+
+        Returns the import notes. Details, and the ``ValueError`` cases, are in
+        ``zmx_reimport.reimport_original_zmx``.
+        """
+        imported = zmx_reimport.reimport_original_zmx(self.state, self.catalog, discard_changes)
+        return self._replace_with_import(imported)
+
+    def _replace_with_import(self, imported: zmx_import.ZmxImport) -> list[str]:
+        """Make an imported design the bench: no project file, saved, no undo history."""
         self.state = imported.state
         self.project_path = None
         self.named_designs = []

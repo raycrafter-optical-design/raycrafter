@@ -68,6 +68,7 @@ class FileActions:
     def __init__(self, window: MainWindow) -> None:
         self.window = window
         self.save_without_import_action: QAction | None = None  # set by build_menu
+        self.reimport_zmx_action: QAction | None = None  # set by build_menu
         self.recent_menu: QMenu | None = None  # set by build_menu
         self.step_ray_rings = 0  # the last choice of rays for a STEP file
 
@@ -96,6 +97,7 @@ class FileActions:
         )
         file_menu.addSeparator()
         add_action("Import ZMX...", self.import_zmx)
+        self.reimport_zmx_action = add_action("Re-import Original ZMX...", self.reimport_zmx)
         add_action("Export ZMX...", self.export_zmx)
         add_action("Export STEP...", self.export_step)
 
@@ -323,6 +325,43 @@ class FileActions:
             )
         self._show_status(f"Imported {file_path}")
 
+    def reimport_zmx(self) -> None:
+        """File > Re-import Original ZMX: rebuild the design from the file it was imported from.
+
+        Asks first if that would lose the user's edits (or other unsaved changes).
+        """
+        if not self.model.can_reimport_original_zmx():
+            return
+        if not self.window.lessons.leave_lesson("re-importing the original ZMX"):
+            return
+        file_name = self.model.state.imported_from.file_name
+        if self.model.state.modified_since_import():
+            answer = QMessageBox.question(
+                self.window,
+                "Re-import Original ZMX",
+                f"Your changes to this design since it was imported from {file_name} will be "
+                "lost. Re-import anyway?",
+            )
+            if answer != QMessageBox.StandardButton.Yes:
+                return
+        elif not self.confirm_discard_changes("re-importing the original ZMX"):
+            return
+        try:
+            notes = self.model.reimport_original_zmx(discard_changes=True)
+        except ZmxImportError as error:
+            QMessageBox.critical(
+                self.window, "Re-import failed", f"Could not re-import {file_name}:\n{error}"
+            )
+            return
+        self._show_replaced_design()
+        if notes:
+            QMessageBox.information(
+                self.window,
+                "Imported with changes",
+                "\n\n".join(["Some details were simplified:"] + notes),
+            )
+        self._show_status(f"Re-imported {file_name}")
+
     def export_zmx(self) -> bool:
         """File > Export ZMX: write the system as a Zemax file (the design stays unsaved).
 
@@ -430,6 +469,8 @@ class FileActions:
         self.window.context_bar.set_document_title(name, self.model.has_unsaved_changes())
         if self.save_without_import_action is not None:
             self.save_without_import_action.setEnabled(self.model.state.imported_from is not None)
+        if self.reimport_zmx_action is not None:
+            self.reimport_zmx_action.setEnabled(self.model.can_reimport_original_zmx())
 
     def _show_replaced_design(self) -> None:
         self.window.lock_focus_released = False  # that was for the design before

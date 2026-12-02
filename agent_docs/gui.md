@@ -138,7 +138,7 @@ report_3d, window, apertures, fold_mirrors, windows_media, detector, drop_downs,
   icons; settings of a selected paraxial lens or aperture (`aperture_slider`). The user part
   page has Rename and Delete (`ToolActions.rename_chosen_user_part`,
   `delete_chosen_user_part`).
-- `file_actions`: File menu, and the example designs submenu that Help shares (`EXAMPLES`). `step_export_dialog`: `StepExportDialog`, which rays a STEP file
+- `file_actions`: File menu (Re-import Original ZMX is enabled in `update_title` by `OM.can_reimport_original_zmx`), and the example designs submenu that Help shares (`EXAMPLES`). `step_export_dialog`: `StepExportDialog`, which rays a STEP file
   gets. `recent_files`: the files of File > Open Recent (Qt-free JSON in
   `~/.raycrafter`; GUI tests redirect it in their `conftest.py`). `lens_replacement`: replace actions. `gap_optimiser`: collimate/focus
   dialogs. `report_actions`: live report. `view_3d`: 3D window (draws `c.scene`).

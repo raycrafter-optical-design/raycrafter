@@ -187,6 +187,20 @@ def test_an_imported_design_reports_its_source_until_forgotten(tmp_path):
     assert (bench.imported_from, bench.modified_since_import) == (None, None)
 
 
+def test_reimport_original_zmx_rebuilds_the_design_unless_it_was_changed(tmp_path):
+    bench = Bench.from_zmx(Bench().save_zmx(tmp_path / "design.zmx"))
+    assert bench.reimport_original_zmx() == []
+
+    bench.add_field()
+    with pytest.raises(ValueError, match="discard_changes"):
+        bench.reimport_original_zmx()
+    bench.reimport_original_zmx(discard_changes=True)
+    assert len(bench.fields) == 1 and bench.modified_since_import is False
+
+    with pytest.raises(ValueError, match="not imported"):
+        Bench().reimport_original_zmx()
+
+
 def test_unsaved_work_is_kept_unless_discarding_is_asked_for():
     bench = Bench()
     bench.add_lens("AC254-050-A")

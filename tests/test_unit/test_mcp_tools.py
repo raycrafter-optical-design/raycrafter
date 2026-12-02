@@ -119,6 +119,21 @@ def test_destructive_file_tools_protect_unsaved_work(tools, tmp_path):
     assert tools.new_design()["elements"] == []
 
 
+def test_reimport_original_zmx_needs_an_import_and_protects_edits(tools, tmp_path):
+    with pytest.raises(ValueError, match="not imported from a Zemax file"):
+        tools.reimport_original_zmx()
+
+    tools.save_zmx(str(tmp_path / "design.zmx"))
+    tools.load_zmx(str(tmp_path / "design.zmx"), discard_unsaved=True)
+    assert tools.reimport_original_zmx()["has_unsaved_changes"] is False
+
+    tools.add_lens("AC254-050-A")
+    with pytest.raises(ValueError, match="discard_changes"):
+        tools.reimport_original_zmx()
+    result = tools.reimport_original_zmx(discard_changes=True)
+    assert len(result["elements"]) == 1 and result["notes"] == []
+
+
 def test_step_export_says_what_it_wrote_and_leaves_the_design_unsaved(tools, tmp_path):
     tools.add_lens("AC254-050-A")
 

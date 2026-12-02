@@ -138,6 +138,31 @@ class DesignFileMethods:
         )
         return result["notes"]
 
+    def reimport_original_zmx(self, discard_changes: bool = False) -> list[str]:
+        """Rebuild the design from the Zemax file it was imported from, with today's importer.
+
+        This is as if the file had just been imported again with ``load_zmx``: the design has
+        no project file, counts as saved, and its undo history and named designs are gone.
+
+        Returns
+        -------
+        list of str
+            Notes on anything RayCrafter simplified or could not represent.
+
+        Raises
+        ------
+        ValueError
+            If the design was not imported from a Zemax file, the importer now rejects it, or
+            the design has changes (made since the import, or unsaved) and ``discard_changes``
+            is False.
+
+        Example
+        -------
+        >>> notes = bench.reimport_original_zmx(discard_changes=True)  # doctest: +SKIP
+        """
+        result = self._call("reimport_original_zmx", discard_changes=discard_changes)
+        return result["notes"]
+
     def save_zmx(self, file_path: str | Path) -> Path:
         """Export the design as a Zemax .zmx file and return where it went.
 
