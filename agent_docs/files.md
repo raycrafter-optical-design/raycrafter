@@ -29,11 +29,14 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
 
 - A model glass (`GLAS ___BLANK`) is read from the file text and named by its numbers
   (optics.md 261202); export writes it back (`write_model_glasses`).
+- Fields given as image heights become angles (`_field_angles_deg`, OL's chief rays).
 - Glass up to the image surface: `_lenses_from_surfaces` adds a flat face at the image (gap 0;
   an edit that moves that lens restores `MIN_IMAGE_GAP_MM`). Image space in a medium: #181.
 - `c.zmx_import._read_optic` doubles a floating stop's size (OL workaround).
 - `c.zmx_import._mark_stop`: a file's stop on a lens surface makes that lens the stop; the flds fill
-  it only with FLOA. A stop in air is only reported (#22).
+  it only with FLOA. `_stop_in_air` / `_settle_stop_in_air`: a stop in air behind the first
+  lens becomes a stop aperture (left out if it would block the unaimed flds; the image is kept
+  `MIN_IMAGE_GAP_MM` behind it). Other air apertures are only reported (#22).
 - `c.zmx_export`: `save_zmx`: the OL system (`c.optic_builder.build_optic_for_beam` /
   `build_optic_for_object`) written by OL, then its text corrected for Zemax
   (`fix_semi_diameters`, `set_glass_catalogues` from the vendors' files,
@@ -216,3 +219,11 @@ now"; a real image-space medium is #181.
 W: ray positions on the image are exactly the file's, and it needs no new state. Autofocus
 refuses while the focus is inside the glass, and so are PSF, Strehl and wavefront unavailable
 then (they need a focus behind the last element).
+
+### 261202 A stop in air behind the first lens is imported as a stop aperture (#180)
+D: size from a round aperture there, else the floating stop's size (flds fill it), else the
+larger of DIAM and the file's rays, rounded up to 0.01 mm. With an entrance pupil the flds do
+not fill it, and it is left out if it would block any. Image moved back to 1 mm behind. Rob
+agreed.
+W: Zemax blocks nothing at a bare DIAM. Filling it with an entrance pupil would change the
+beams; keeping a stop that clips tilted beams would show vignetting the file has not.

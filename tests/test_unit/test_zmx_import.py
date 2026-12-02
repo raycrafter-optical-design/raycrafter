@@ -361,3 +361,79 @@ def test_an_image_inside_glass_gets_a_flat_back_face_at_the_image(tmp_path):
     optic.trace_generic(0.0, 0.0, 0.0, 1.0, 0.55)  # the top of the pupil
     marginal_y = float(np.asarray(optic.surfaces.y)[-1][0])
     assert np.max(spot.y) == pytest.approx(marginal_y, abs=1e-9)
+
+
+@pytest.mark.parametrize("field_type", [2, 3], ids=["paraxial image height", "real image height"])
+def test_fields_given_as_image_heights_become_beam_angles(tmp_path, field_type):
+    zmx_path = Path(write_scanner_zmx(tmp_path))
+    text = zmx_path.read_text().replace("FTYP 0 0 3 1", f"FTYP {field_type} 0 3 1")
+    text = text.replace("YFLN 0 4 8", "YFLN 0 1.5 3")
+    zmx_path.write_text(text)
+    loaded = load_zmx(str(zmx_path), OpticalModel().catalog)
+    angles = [field.angle_deg for field in loaded.state.fields]
+    assert angles[0] == pytest.approx(0.0, abs=1e-9) and 0.0 < angles[1] < angles[2]
+    assert any("1.5 mm is" in note for note in loaded.notes)
+    assert loaded.state.colour_rule == ColourRule.ANGLE
+
+    # The chief ray at each angle lands at the image height the file asked for.
+    model = OpticalModel()
+    model.state = loaded.state
+    heights = [spot.position_y[0] for spot in model.trace_fast().spots]
+    if field_type == 3:  # real: exactly there
+        assert heights == pytest.approx([0.0, 1.5, 3.0], abs=1e-6)
+    else:  # paraxial: where a lens without aberrations would put it
+        assert heights == pytest.approx([0.0, 1.5, 3.0], rel=0.05, abs=1e-9)
+
+
+# A stop in air 20 mm behind SCANNER_ZMX's lens, then 10 mm to the image.
+STOP_BEHIND_LENS = "  STOP\n  TYPE STANDARD\n  CURV 0.0\n  DISZ 10\n  DIAM 1.9 0 0 0 1"
+
+
+def write_rear_stop_zmx(tmp_path, angles: str = "0", stop: str = STOP_BEHIND_LENS) -> Path:
+    """SCANNER_ZMX with its stop moved from the front to a surface behind the lens."""
+    zmx_path = Path(write_scanner_zmx(tmp_path, [stop]))
+    text = zmx_path.read_text().replace("  STOP\n", "", 1) if stop else zmx_path.read_text()
+    count = len(angles.split())
+    text = text.replace("FTYP 0 0 3 1", f"FTYP 0 0 {count} 1").replace(
+        "YFLN 0 4 8", f"YFLN {angles}"
+    )
+    zmx_path.write_text(text)
+    return zmx_path
+
+
+def test_a_stop_in_air_behind_the_lens_becomes_an_aperture_that_blocks_nothing(tmp_path):
+    loaded = load_zmx(str(write_rear_stop_zmx(tmp_path)), OpticalModel().catalog)
+    lens, stop = loaded.state.elements
+    assert stop.is_stop and not loaded.state.fields_fill_stop
+    assert stop.z - lens.z == pytest.approx(5.0 + 30.0)
+    # The file draws it 3.8 mm across, and its 4 mm beam is narrower than that by there.
+    assert 3.8 <= stop.diameter_mm < 3.82
+    assert any("imported as an aperture" in note for note in loaded.notes)
+    model = OpticalModel()
+    model.state = loaded.state
+    with_stop = len(model.trace_fast().spots[0].x)
+    model.state.elements.remove(model.state.elements[1])
+    assert with_stop == len(model.trace_fast().spots[0].x) > 0
+
+
+def test_a_stop_in_air_that_would_block_a_tilted_beam_is_left_out(tmp_path):
+    loaded = load_zmx(str(write_rear_stop_zmx(tmp_path, angles="0 8")), OpticalModel().catalog)
+    assert len(loaded.state.elements) == 1
+    assert any("not made an aperture" in note for note in loaded.notes)
+
+
+def test_a_floating_stop_in_air_is_filled(tmp_path):
+    zmx_path = write_rear_stop_zmx(tmp_path)
+    zmx_path.write_text(zmx_path.read_text().replace("ENPD 4\n", "FLOA\n"))
+    loaded = load_zmx(str(zmx_path), OpticalModel().catalog)
+    stop = loaded.state.elements[1]
+    assert stop.diameter_mm == pytest.approx(3.8)
+    assert loaded.state.fields_fill_stop
+
+
+def test_a_stop_at_the_image_moves_the_image_behind_it(tmp_path):
+    stop = "  STOP\n  TYPE STANDARD\n  CURV 0.0\n  DISZ 0\n  DIAM 1.9 0 0 0 1"
+    loaded = load_zmx(str(write_rear_stop_zmx(tmp_path, stop=stop)), OpticalModel().catalog)
+    aperture = loaded.state.elements[1]
+    assert loaded.state.image_z - aperture.z == pytest.approx(1.0)
+    assert any("image plane was moved back 1 mm" in note for note in loaded.notes)

@@ -15,7 +15,7 @@ from dataclasses import dataclass
 import numpy as np
 
 from raycrafter.core.fold_mirrors import check_mirror, face_axes
-from raycrafter.core.state import AnyElement, MirrorShape, PlacedLens, PlacedMirror
+from raycrafter.core.state import AnyElement, MirrorShape, PlacedMirror
 from raycrafter.core.zmx_unfold import ZmxFold, ZmxImportError
 
 RAY_CLEARANCE = 1.05  # a mirror sized from the file's rays is this much larger than they reach
@@ -182,18 +182,18 @@ def _size_from_rays(
 
 
 def in_path_order(
-    lenses: Sequence[PlacedLens],
-    lens_first_surfaces: Sequence[int],
+    elements: Sequence[AnyElement],
+    first_surfaces: Sequence[int],
     folds: Sequence[ZmxFold],
     mirrors: Sequence[PlacedMirror],
 ) -> list[AnyElement]:
-    """The lenses and fold mirrors in the order of the path.
+    """The lenses (and any other elements on a surface) and fold mirrors in path order.
 
-    A mirror goes after the surface it follows, and so after every lens that starts there or
+    A mirror goes after the surface it follows, and so after every element that starts there or
     earlier. Mirrors that follow the same surface stay in the file's order.
     """
     keyed: list[tuple[float, AnyElement]] = [
-        (float(first), lens) for lens, first in zip(lenses, lens_first_surfaces)
+        (float(first), element) for element, first in zip(elements, first_surfaces)
     ]
     keyed += [(fold.previous_surface + 0.5, mirror) for fold, mirror in zip(folds, mirrors)]
     return [element for _, element in sorted(keyed, key=lambda pair: pair[0])]  # stable

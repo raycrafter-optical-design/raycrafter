@@ -27,29 +27,31 @@ Because the import is lossy, the file's exact bytes are kept with the design
 (``OpticalState.imported_from``) and saved in its project file, so it can be imported again.
 
 Fields: Zemax gives all fields one entrance pupil and object, and pairs every field angle
-with every wavelength. Each field angle becomes a RayCrafter field at the primary
-wavelength, and each other wavelength an on-axis field. When there are several angles,
-the fields are coloured by angle, as Zemax does. When the stop is in air in front of the
-first lens (a scan mirror, say), the source plane, where the beams are defined, is put at
-the stop: each beam's chief ray passes through its centre, so it reaches the first lens off
-axis. Otherwise the source plane is at the first lens and the beams are centred on it, as
-RayCrafter's own fields are. Either way the gap from the source plane is locked, so moving
-the first lens carries the beams with it.
+with every wavelength. Fields given as image heights are turned into angles. Each field
+angle becomes a RayCrafter field at the primary wavelength, and each other wavelength an on-
+axis field. When there are several angles, the fields are coloured by angle, as Zemax does.
+When the stop is in air in front of the first lens (a scan mirror, say), the source plane,
+where the beams are defined, is put at the stop: each beam's chief ray passes through its
+centre, so it reaches the first lens off axis. Otherwise the source plane is at the first
+lens and the beams are centred on it, as RayCrafter's own fields are. Either way the gap
+from the source plane is locked, so moving the first lens carries the beams with it.
 
 Stop: where the file's stop is a surface of a lens, that lens is the aperture stop (and the
-surface its own stop, if it is not the front one). The fields fill it only where the file's
-aperture is the stop's size (FLOA); with an entrance pupil diameter the beam is the pupil.
-A stop in air is not made an element.
+surface its own stop, if it is not the front one). A stop in air behind the front of the
+first lens becomes an aperture that is the stop (``_stop_in_air``). The fields fill the stop
+only where the file's aperture is the stop's size (FLOA); with an entrance pupil diameter the
+beam is the pupil. A stop in front of the first lens is not made an element.
 
 Clear apertures: Zemax blocks rays only at surfaces with an aperture (CLAP, FLAP, SQAP);
 a semi-diameter (DIAM) only sets the drawn size. RayCrafter blocks rays at every lens rim.
 A lens with no aperture in the file keeps its catalogue or drawn size, which is usually the
 real one, and the user is told if that blocks rays Zemax lets through. Apertures on surfaces
-in air are not imported (they could be modelled by ``PlacedAperture``) and are reported.
+in air, other than the stop's, are not imported and are reported.
 """
 
 from __future__ import annotations
 
+import math
 import os
 import re
 import tempfile
@@ -63,6 +65,8 @@ import numpy as np
 from optiland.fileio import load_zemax_file
 from optiland.optic import Optic
 
+from raycrafter.core.analysis import trace_spot
+from raycrafter.core.gaps import MIN_IMAGE_GAP_MM
 from raycrafter.core.optic_builder import is_diverging
 from raycrafter.core.prescription import (
     LensSurface,
@@ -73,11 +77,13 @@ from raycrafter.core.prescription import (
 )
 from raycrafter.core.state import (
     AXIS_START_Z,
+    AnyElement,
     AnyField,
     BeamField,
     ColourRule,
     ImportedSource,
     OpticalState,
+    PlacedAperture,
     PlacedLens,
     raycrafter_version,
 )
@@ -103,6 +109,7 @@ RADIUS_TOLERANCE = 1e-6  # relative; radii match the catalogue when this close
 ASPHERE_TOLERANCE = 1e-6  # as above, for conic constants and aspheric coefficients
 THICKNESS_TOLERANCE_MM = 1e-3
 SEMI_APERTURE_TOLERANCE_MM = 0.01
+STOP_MARGIN_MM = 1e-4  # a stop sized to the file's rays is at least this much wider than they
 RAY_CHECK_RINGS = 6  # hexapolar rings per field and wavelength when checking apertures
 
 
@@ -168,7 +175,11 @@ def load_zmx(file_path: str, catalog: LensCatalog) -> ZmxImport:
         surface_z = _surface_z_values(surfaces)
         faces = mirror_faces(folds, surface_z)
 
+        ray_extent = _traced_ray_extent(optic, faces)
         fields_fill_stop = _mark_stop(optic, grouping, notes, file_numbers)
+        air_stop = _stop_in_air(optic, grouping, surface_extras, ray_extent, notes, file_numbers)
+        if air_stop is not None:
+            fields_fill_stop = air_stop.fields_fill_it
         # The beam is defined at the stop or the first lens; with none, just on axis.
         first_lens_z = grouping.lenses[0].z if grouping.lenses else grouping.image_z
         first_lens_surface = grouping.lens_surface_numbers[0][0] if grouping.lenses else None
@@ -181,11 +192,10 @@ def load_zmx(file_path: str, catalog: LensCatalog) -> ZmxImport:
             fields_fill_stop,
         )
         # Several angles are told apart by colour; with one, the wavelengths are.
-        several_angles = len({float(point.y) for point in optic.fields.fields}) > 1
+        several_angles = len({beam.angle_deg for beam in fields if isinstance(beam, BeamField)}) > 1
         if not grouping.lenses:
             source_z = AXIS_START_Z
 
-        ray_extent = _traced_ray_extent(optic, faces)
         _note_lenses_that_block_more_than_zemax(grouping, ray_extent, notes)
         _note_apertures_in_air(grouping.air_apertures, ray_extent, notes)
 
@@ -195,19 +205,21 @@ def load_zmx(file_path: str, catalog: LensCatalog) -> ZmxImport:
 
     reach_mm = None if ray_extent is None else ray_extent.fold_radius_mm
     mirrors = placed_mirrors(folds, faces, reach_mm, notes)
+    elements: list[AnyElement] = list(grouping.lenses)
+    first_surfaces = [numbers[0] for numbers in grouping.lens_surface_numbers]
+    if air_stop is not None:
+        elements.append(air_stop.aperture)
+        first_surfaces.append(air_stop.surface_number)
     state = OpticalState(
-        elements=in_path_order(
-            grouping.lenses,
-            [numbers[0] for numbers in grouping.lens_surface_numbers],
-            folds,
-            mirrors,
-        ),
+        elements=in_path_order(elements, first_surfaces, folds, mirrors),
         image_z=grouping.image_z,
         fields=fields,
         source_z=source_z,
         colour_rule=ColourRule.ANGLE if several_angles else ColourRule.WAVELENGTH,
         fields_fill_stop=fields_fill_stop,
     )
+    if air_stop is not None:
+        _settle_stop_in_air(state, air_stop, notes)
     # The file itself (as it was, folds and all), and the bench as imported, are kept with the
     # design (ImportedSource).
     state.imported_from = ImportedSource.from_bytes(
@@ -965,9 +977,7 @@ def _mark_stop(optic, grouping: SurfaceGrouping, notes: list[str], file_numbers:
     "float by stop size"): there the stop sets the beam, as in RayCrafter. With an entrance
     pupil diameter the stop may be wider than the beam, so it is marked but not filled.
 
-    A stop in air (a scan mirror, a dummy surface) is not marked: RayCrafter has no element
-    to hold it, and a note says so. A stop in front of the first lens is still what the beams
-    are aimed through (see ``_fields_from_optic``).
+    A stop in air is not on any lens (see ``_stop_in_air``).
     """
     stop_number = int(optic.surfaces.stop_index)
     for lens, numbers in zip(grouping.lenses, grouping.lens_surface_numbers):
@@ -979,14 +989,166 @@ def _mark_stop(optic, grouping: SurfaceGrouping, notes: list[str], file_numbers:
             # The file's surfaces run front to back; a flipped catalogue lens is stored the other way.
             stored = len(lens.surfaces) - 1 - position if lens.flipped else position
             lens.surfaces[stored] = replace(lens.surfaces[stored], is_own_stop=True)
-        return optic.aperture is not None and optic.aperture.ap_type == "float_by_stop_size"
-    first_lens_number = grouping.lens_surface_numbers[0][0] if grouping.lenses else 0
-    if stop_number > first_lens_number:  # in front of the first lens it aims the beams (below)
+        return _is_floating_stop(optic)
+    return False
+
+
+def _is_floating_stop(optic) -> bool:
+    """True if the file's aperture is the stop's size (Zemax's "float by stop size")."""
+    return optic.aperture is not None and optic.aperture.ap_type == "float_by_stop_size"
+
+
+@dataclass
+class AirStop:
+    """The file's stop on a surface in air, made an aperture.
+
+    ``surface_number`` is its number in what Optiland read, ``file_number`` in the file.
+    """
+
+    aperture: PlacedAperture
+    surface_number: int
+    file_number: int
+    size_source: str  # where the diameter came from, for the user
+    fields_fill_it: bool
+
+
+def _stop_in_air(
+    optic,
+    grouping: SurfaceGrouping,
+    surface_extras: list[SurfaceExtras],
+    ray_extent: RayExtent | None,
+    notes: list[str],
+    file_numbers: list[int],
+) -> AirStop | None:
+    """The file's stop as an aperture, if it is in air behind the front of the first lens.
+
+    In front of the first lens a stop is instead where the source plane goes (see
+    ``_fields_from_optic``). The aperture's diameter is that of a round aperture the file
+    puts there; else, for a floating stop, its size, which the fields then fill; else the
+    drawn semi-diameter (DIAM) or the reach of the file's rays, whichever is larger, rounded
+    up so that nothing is blocked that Zemax lets through. With none of these, no aperture
+    is made and the user is told.
+    """
+    number = int(optic.surfaces.stop_index)
+    on_a_lens = any(number in numbers for numbers in grouping.lens_surface_numbers)
+    if on_a_lens or not grouping.lenses or number <= grouping.lens_surface_numbers[0][0]:
+        return None
+    file_number = file_numbers[number]
+    own = next((air for air in grouping.air_apertures if air.surface_number == number), None)
+    if own is not None:
+        grouping.air_apertures.remove(own)  # it is imported after all
+        diameter_mm = 2.0 * own.aperture.semi_aperture_mm
+        source = "the file's aperture there"
+        if own.aperture.square_half_widths_mm is not None:
+            source = f"the circle inside {own.aperture.describe()}"
+    elif _is_floating_stop(optic):
+        diameter_mm = float(optic.aperture.value)
+        source = "the stop's size in the file"
+    else:
+        radius_mm = surface_extras[number].semi_diameter_mm or 0.0
+        if ray_extent is not None:
+            radius_mm = max(radius_mm, float(ray_extent.radius[number]))
+        diameter_mm = math.ceil((2.0 * radius_mm + STOP_MARGIN_MM) * 100.0) / 100.0
+        source = (
+            "the file sets no aperture there, so this is its semi-diameter, rounded up to "
+            "block none of the file's rays; a wider beam would be clipped here"
+        )
+        if radius_mm <= 0.0:
+            diameter_mm = 0.0
+    if not diameter_mm > 0.0:
         notes.append(
-            f"The stop (surface {file_numbers[stop_number]}) is in air, not on a lens, so no "
+            f"The stop (surface {file_number}) is in air and the file gives it no size, so no "
             "element was made the aperture stop."
         )
-    return False
+        return None
+    z = _surface_z_values(optic.surfaces.surfaces)[number]
+    aperture = PlacedAperture(z=z, diameter_mm=diameter_mm, is_stop=True)
+    return AirStop(aperture, number, file_number, source, _is_floating_stop(optic))
+
+
+def _settle_stop_in_air(state: OpticalState, air_stop: AirStop, notes: list[str]) -> None:
+    """Keep the stop's aperture only if it suits the imported beams, make room between it
+    and the image plane, and tell the user.
+
+    With an entrance pupil diameter the beams are centred on the first lens, not aimed
+    through a stop behind it, so tilted ones may miss an aperture that in Zemax they would
+    pass. It is then left out.
+    """
+    aperture = air_stop.aperture
+    where = f"The stop (surface {air_stop.file_number}) is in air"
+    if not air_stop.fields_fill_it and _blocks_the_fields(state, aperture):
+        state.elements.remove(aperture)
+        notes.append(
+            f"{where}. It was not made an aperture, as it would block rays of these beams, "
+            "which are not aimed through it."
+        )
+        return
+    notes.append(
+        f"{where} and was imported as an aperture, the stop, {aperture.diameter_mm:g} mm "
+        f"across ({air_stop.size_source})."
+    )
+    nearest_image_z = aperture.z + MIN_IMAGE_GAP_MM
+    if state.elements[-1] is aperture and state.image_z < nearest_image_z:
+        notes.append(
+            f"The image plane was moved back {nearest_image_z - state.image_z:g} mm, to be "
+            f"{MIN_IMAGE_GAP_MM:g} mm behind that aperture."
+        )
+        state.image_z = nearest_image_z
+
+
+def _blocks_the_fields(state: OpticalState, aperture: PlacedAperture) -> bool:
+    """True if fewer rays of some field get through with this aperture than without it."""
+    without = replace(state, elements=[each for each in state.elements if each is not aperture])
+    return any(
+        len(trace_spot(state, light).x) < len(trace_spot(without, light).x)
+        for light in state.fields
+    )
+
+
+def _field_angles_deg(optic, notes: list[str]) -> list[float]:
+    """The beam angle (degrees, towards y) of each of the file's fields, in the file's order.
+
+    Fields given as image heights, paraxial or real, are turned into the angle at which
+    Optiland's chief ray for that height leaves the object. Fields given in any other way
+    are replaced by one on axis, and the user is told.
+    """
+    values = [float(field_point.y) for field_point in optic.fields.fields] or [0.0]
+    definition = type(optic.fields.field_definition).__name__
+    if definition == "AngleField":
+        return values
+    if "ImageHeight" in definition:
+        angles = _chief_ray_angles_deg(optic, values)
+        if angles is not None:
+            converted = ", ".join(
+                f"{height:g} mm is {angle:.3f} deg"
+                for height, angle in dict(zip(values, angles)).items()
+                if height != 0.0
+            )
+            if converted:
+                notes.append(
+                    f"The file gives its fields as image heights, which were turned into beam "
+                    f"angles: {converted}."
+                )
+            return angles
+    notes.append("The file's fields are not angles; one on-axis field was used instead.")
+    return [0.0]
+
+
+def _chief_ray_angles_deg(optic, heights_mm: list[float]) -> list[float] | None:
+    """The angle at which the chief ray of each image height (y) leaves the object; None if
+    Optiland cannot work one out."""
+    max_field = float(optic.fields.max_field) or 1.0  # Optiland's fields are relative to it
+    wavelength_um = float(optic.wavelengths.primary_wavelength.value)
+    angles = []
+    try:
+        for height_mm in heights_mm:
+            optic.trace_generic(0.0, height_mm / max_field, 0.0, 0.0, wavelength_um)
+            direction_y = float(np.asarray(optic.surfaces.M)[0][0])  # leaving the object
+            direction_z = float(np.asarray(optic.surfaces.N)[0][0])
+            angles.append(round(float(np.degrees(np.arctan2(direction_y, direction_z))), 9))
+    except Exception:  # Optiland cannot aim every system it can read
+        return None
+    return angles if np.isfinite(angles).all() else None
 
 
 def _fields_from_optic(
@@ -1050,11 +1212,7 @@ def _fields_from_optic(
     else:
         vergence = -1000.0 / object_to_source_mm
 
-    field_type = getattr(optic.fields.field_definition, "name", str(optic.fields.field_definition))
-    angles = [float(field_point.y) for field_point in optic.fields.fields] or [0.0]
-    if "angle" not in field_type.lower():
-        notes.append("The file's fields are not angles; one on-axis field was used instead.")
-        angles = [0.0]
+    angles = _field_angles_deg(optic, notes)
     if any(float(field_point.x) != 0.0 for field_point in optic.fields.fields):
         notes.append("Field x coordinates were dropped: RayCrafter beams tilt in y only.")
     angles = list(dict.fromkeys(angles))  # each angle once, in the file's order
