@@ -6,7 +6,7 @@ waiting for. Optiland lives at <https://github.com/optiland/optiland> (formerly
 
 **One description per problem.** What was found, with its reproduction and evidence, is written
 in the evaluation repository's
-[`optiland_issues_found.md`](https://github.com/raycrafter-optical-design/evaluation/blob/main/optiland_issues_found.md)
+[`upstream/optiland_issues_found.md`](https://github.com/raycrafter-optical-design/evaluation/blob/main/upstream/optiland_issues_found.md)
 ("evaluation issue N" below). This file lists only what RayCrafter's code works around: where,
 and when to remove it.
 
