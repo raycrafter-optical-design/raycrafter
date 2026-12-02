@@ -4,6 +4,7 @@
 as a ray diagram (with the step's teaching overlays) and the pictures the text asks for
 (``![caption](step:N/KIND)``, drawn by ``pictures``). They are drawn from the designs the
 steps build, never from screenshots, so they cannot fall out of date.
+A diagram to draw on by hand in RayMan is ``![caption](rayman:NAME.json)`` (``rayman``).
 ``scripts/make_lesson_pages.py`` writes the pages for the documentation site.
 ``lesson_player_html`` gives the same steps one at a time, with the buttons that drive the
 app. It has no Qt code.
@@ -20,16 +21,24 @@ import markdown
 from raycrafter.core.state import OpticalState
 from raycrafter.lessons.lesson import PICTURE_ADDRESS, Lesson, load_lesson, step_design
 from raycrafter.lessons.pictures import picture_html, step_diagram_html
+from raycrafter.lessons.rayman import RAYMAN_ADDRESS, diagram_html
 from raycrafter.report.viewer_3d import read_asset
 
 PICTURE_PATTERN = re.compile(rf'<img alt="([^"]*)" src="{PICTURE_ADDRESS}"\s*/?>')
+RAYMAN_PATTERN = re.compile(rf'<img alt="([^"]*)" src="{RAYMAN_ADDRESS}"\s*/?>')
 # A paragraph holding pictures and nothing else: they are shown as a row.
 PICTURE_PARAGRAPH = re.compile(r"<p>((?:\s*<img [^>]*>)+\s*)</p>")
 
 
-def render_text(text: str, designs: list[OpticalState], titles: list[str] | None = None) -> str:
+def render_text(
+    text: str,
+    designs: list[OpticalState],
+    titles: list[str] | None = None,
+    lesson_name: str = "",
+) -> str:
     """A lesson's Markdown as HTML, with its step pictures drawn from ``designs`` (one per
-    step, in order); ``titles`` names the steps in comparisons."""
+    step, in order); ``titles`` names the steps in comparisons. RayMan diagrams are read from
+    the folder of the lesson ``lesson_name``."""
     if titles is None:
         titles = [f"Step {number}" for number in range(1, len(designs) + 1)]
     rendered = markdown.markdown(text, extensions=["tables"])
@@ -45,6 +54,10 @@ def render_text(text: str, designs: list[OpticalState], titles: list[str] | None
             caption,
         )
 
+    rendered = RAYMAN_PATTERN.sub(
+        lambda found: diagram_html(lesson_name, found.group(2), html.unescape(found.group(1))),
+        rendered,
+    )
     return PICTURE_PATTERN.sub(picture, rendered)
 
 
@@ -60,13 +73,13 @@ def _step_articles(lesson: Lesson, attributes: str) -> tuple[str, list[str]]:
     designs, titles = _designs_and_titles(lesson)
     introduction = (
         '<article class="introduction">'
-        f"{render_text(lesson.introduction, designs, titles)}</article>"
+        f"{render_text(lesson.introduction, designs, titles, lesson.name)}</article>"
     )
     steps = [
         f"<article {attributes}>"
         f'<h2><span class="step-number">Step {number}.</span> {html.escape(each.title)}</h2>'
-        f"{step_diagram_html(design, each.step.overlays)}"
-        f"{render_text(each.text, designs, titles)}"
+        f"{step_diagram_html(design, each.step.overlays) if each.step.diagram else ''}"
+        f"{render_text(each.text, designs, titles, lesson.name)}"
         "</article>"
         for number, (each, design) in enumerate(zip(lesson.steps, designs), start=1)
     ]
@@ -126,6 +139,8 @@ def lessons_index_html(names: list[str], link_suffix: str = ".html") -> str:
 
 
 def _page(title: str, subtitle: str, body: str) -> str:
+    if 'class="rayman-buttons"' in body:
+        body += f"<script>{_read_asset('rayman.js')}</script>"
     return f"""<!DOCTYPE html>
 <html lang="en">
 <head>

@@ -2,7 +2,7 @@
 
 ## Scope
 `raycrafter.lessons.*` (each lesson a sub-package: `lesson.md` + `steps.py`),
-`scripts/make_lesson_pages.py`. Window end: `g.lesson_actions` `g.lesson_bar`
+`scripts/make_lesson_pages.py` `scripts/make_rayman_pictures.py`. Window end: `g.lesson_actions` `g.lesson_bar`
 `g.window_switching` (gui.md). Tests: unit `test_lessons` (checks every lesson)
 `test_lesson_player`; gui `test_lessons`.
 
@@ -12,6 +12,10 @@
   (a computed number and its exact text), `Lesson`/`LessonStep`, `available_lessons`,
   `load_lesson` (`##` headings = steps), `step_design`/`step_designs` (named designs, #81),
   `check_lesson`.
+- `raycrafter.lessons.rayman`: RayMan diagrams (#94), `![..](rayman:NAME.json)`: the scene and
+  a still picture (.png) of the same name; `diagram_html`, `diagram_problem`. Page script
+  `raycrafter/lessons/assets/rayman.js` opens RayMan over the page (workbook-mode messages), then
+  shows the drawing in place of the still (RayMan's embed script in a sandboxed data-address frame).
 - `raycrafter.lessons.pictures`: `picture_html` (one step or several compared on shared
   scales), `step_diagram_html`, `diagram_ranges`; its own kinds `spots`, `ray_fans` (a grid,
   steps by field angle) and `image_plane`, besides `figures.PLOT_KINDS` (`PICTURE_KINDS`).
@@ -27,8 +31,8 @@
   open/N (load unless already there), show-app/N, end; `LessonCallbacks` to the window.
 - `raycrafter.lessons.progress`: `~/.raycrafter/lessons.json` (`PROGRESS_FILE_VARIABLE`).
 - Player script `raycrafter/lessons/assets/player.js`.
-- The lessons, in their order: `raycrafter.lessons.camera_lenses` (#98, without the RayMan
-  step #94), `raycrafter.lessons.real_lenses` (#99), `raycrafter.lessons.telescopes` (#101),
+- The lessons, in their order: `raycrafter.lessons.camera_lenses` (#98; its first step is drawn in
+  RayMan), `raycrafter.lessons.real_lenses` (#99), `raycrafter.lessons.telescopes` (#101),
   `raycrafter.lessons.scan_relay` (#100), `raycrafter.lessons.microscope` (#102). None uses
   markers (#95), named planes (#96) or rays coloured by position (#97). A Koehler lesson (#103)
   is on the git branch Kohler only (see the log).
@@ -40,13 +44,19 @@
 2. Each number the text quotes gets a `Check`; pictures use `step:N/KIND`. Each step's ray
    diagram is added by the page.
 3. `uv run pytest tests/test_unit/test_lessons.py` builds every step and checks the numbers.
-4. Look at the pages (`scripts/make_lesson_pages.py DOCS_FOLDER`): tests do not see layout.
+4. A RayMan diagram: save the scene from RayMan into the lesson's folder and run
+   `scripts/make_rayman_pictures.py` (Chrome and internet) for its still. A step to be worked
+   out first: `Step(diagram=False, plots=())` with a `build` that leaves the bench empty.
+5. Look at the pages (`scripts/make_lesson_pages.py DOCS_FOLDER`): tests do not see layout.
 
 ## Rules and pitfalls
 - Steps build with the public `Bench` API only, so lessons stay readable without AI.
 - A `Check`'s text must appear verbatim in its step's text; the value is rounded to as many
   decimals as the text shows.
-- Lessons are package data: `pyproject.toml` ships `*/lesson.md`.
+- Lessons are package data: `pyproject.toml` ships `*/lesson.md`, `*/*.json`, `*/*.png`.
+- Never load RayMan's scripts into a lesson page (it holds the token): only in their own frames. A frame filled by srcdoc
+  would not do: it is told the page's address, token and all, as its base address.
+- Inside the iframe, RayMan's keys work only once it has focus.
 - A `Check`'s measure shares its step's bench with the others: leave it as it was found.
 - A step's ray diagram already shows its overlays: do not add the same picture in the text.
 - A footprint on one element (`Bench.back_aperture_footprint`): use `rim_x`/`rim_y` for widths,

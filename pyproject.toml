@@ -84,8 +84,8 @@ exclude = ["tests*"]
 "raycrafter.report" = ["assets/*.css", "assets/*.js", "assets/three/*"]
 # Dispersion data of immersion oils that Optiland does not have (#186).
 "raycrafter.core" = ["material_data/*.yml"]
-# The lessons' text (their steps are Python modules).
-"raycrafter.lessons" = ["*/lesson.md", "assets/*.js", "assets/*.css"]
+# The lessons' text (their steps are Python modules) and their RayMan scenes and pictures.
+"raycrafter.lessons" = ["*/lesson.md", "*/*.json", "*/*.png", "assets/*.js", "assets/*.css"]
 
 [tool.pytest.ini_options]
 addopts = "--cov=raycrafter"

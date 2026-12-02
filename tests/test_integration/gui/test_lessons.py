@@ -21,21 +21,30 @@ def window(application, tmp_path, monkeypatch):
 
 def test_a_step_puts_its_design_plots_and_overlays_on_show(window):
     window.spot_tabs.setCurrentWidget(window.through_focus_panel)
-    window.lessons.step_requested.emit("camera_lenses", 1)
+    window.lessons.step_requested.emit("camera_lenses", 2)
     model = window.model
     assert model.state.elements[0].paraxial_focal_length_mm == 50.0
     assert window.mtf_tabs.currentWidget() is window.footprint_panel
     assert window.spot_tabs.currentWidget() is window.spot_panel
     assert window.side_view.teaching.groups_shown == {RAYS}
-    assert "step 1: A 50 mm lens" in window.statusBar().currentMessage()
+    assert "step 2: A 50 mm lens" in window.statusBar().currentMessage()
     assert not model.has_unsaved_changes()
+
+
+def test_the_hand_drawing_step_leaves_the_bench_empty(window):
+    window.lessons.step_requested.emit("camera_lenses", 1)
+    window.recompute_and_redraw()
+    window.update_slow_plots()
+    assert window.model.state.elements == [] and not window.model.has_unsaved_changes()
+    window.lessons.step_requested.emit("camera_lenses", 2)
+    assert len(window.model.state.elements) == 1
 
 
 def test_ending_the_lesson_puts_everything_back(window):
     model = window.model
     own = model.state
     window.mtf_tabs.setCurrentWidget(window.mtf_panel)
-    window.lessons.step_requested.emit("camera_lenses", 2)
+    window.lessons.step_requested.emit("camera_lenses", 3)
     window.lessons.end_requested.emit()
     assert model.state is own and model.state.elements[0].part_number == "ACT508-200-A"
     assert window.mtf_tabs.currentWidget() is window.mtf_panel
@@ -46,7 +55,7 @@ def test_ending_the_lesson_puts_everything_back(window):
 def test_quitting_during_a_lesson_asks_about_the_users_design(window, discard_unsaved_changes):
     window.model.state.fields[0].angle_deg = 1.0  # the user's own, unsaved change
     window.recompute_and_redraw()
-    window.lessons.step_requested.emit("camera_lenses", 1)
+    window.lessons.step_requested.emit("camera_lenses", 2)
     window.close()
     assert window.model.state.fields[0].angle_deg == 1.0
     assert len(discard_unsaved_changes) == 1  # asked about it, not about the lesson
@@ -66,22 +75,22 @@ def switching(monkeypatch):
 
 
 def test_switching_to_raycrafter_keeps_the_students_edits(window, switching):
-    window.lessons.step_requested.emit("camera_lenses", 1)
+    window.lessons.step_requested.emit("camera_lenses", 2)
     window.model.state.elements[0].z += 5.0
-    window.lessons.switch_requested.emit("camera_lenses", 1)
-    window.lessons.open_requested.emit("camera_lenses", 1)  # the page reloaded
+    window.lessons.switch_requested.emit("camera_lenses", 2)
+    window.lessons.open_requested.emit("camera_lenses", 2)  # the page reloaded
     assert window.model.state.elements[0].z == 105.0 and switching == ["front"]
 
-    window.lessons.step_requested.emit("camera_lenses", 1)  # "Reset step"
+    window.lessons.step_requested.emit("camera_lenses", 2)  # "Reset step"
     assert window.model.state.elements[0].z == 100.0
 
 
 def test_the_lesson_bar_switches_back_to_the_browser(window, switching, monkeypatch):
     window.lessons.open_lessons()
     assert not window.lessons.bar.isVisible()
-    window.lessons.step_requested.emit("camera_lenses", 2)
+    window.lessons.step_requested.emit("camera_lenses", 3)
     assert window.lessons.bar.isVisible()
-    assert "Step 2 of 3: A 250 mm lens" in window.lessons.bar.label.text()
+    assert "Step 3 of 4: A 250 mm lens" in window.lessons.bar.label.text()
     switching.clear()
 
     monkeypatch.setattr(window.lessons.server, "page_is_open", lambda _name: True)
@@ -99,7 +108,7 @@ def test_the_lesson_bar_switches_back_to_the_browser(window, switching, monkeypa
 def test_file_new_during_a_lesson_acts_on_the_users_own_design(window, discard_unsaved_changes):
     window.model.state.fields[0].angle_deg = 1.0  # the user's own, unsaved change
     window.recompute_and_redraw()
-    window.lessons.step_requested.emit("camera_lenses", 1)
+    window.lessons.step_requested.emit("camera_lenses", 2)
 
     window.files.new_design()
 
@@ -109,7 +118,7 @@ def test_file_new_during_a_lesson_acts_on_the_users_own_design(window, discard_u
 
 
 def test_a_saved_copy_of_a_step_is_asked_about_before_leaving_it(window, monkeypatch, tmp_path):
-    window.lessons.step_requested.emit("camera_lenses", 1)
+    window.lessons.step_requested.emit("camera_lenses", 2)
     window.model.save_project(tmp_path / "mine")
     window.model.state.elements[0].z += 5.0
     asked = []
@@ -119,7 +128,7 @@ def test_a_saved_copy_of_a_step_is_asked_about_before_leaving_it(window, monkeyp
         return QMessageBox.StandardButton.Cancel
 
     monkeypatch.setattr(QMessageBox, "question", cancel)
-    window.lessons.step_requested.emit("camera_lenses", 2)
+    window.lessons.step_requested.emit("camera_lenses", 3)
     window.close()
 
     assert len(asked) == 2 and window.isVisible()
@@ -141,18 +150,18 @@ def test_lock_focus_is_off_during_a_lesson_and_back_afterwards(window):
 
 
 def test_switching_after_the_lesson_has_ended_only_raises_the_window(window, switching):
-    window.lessons.step_requested.emit("camera_lenses", 1)
+    window.lessons.step_requested.emit("camera_lenses", 2)
     window.lessons.end_requested.emit()
 
-    window.lessons.switch_requested.emit("camera_lenses", 1)
+    window.lessons.switch_requested.emit("camera_lenses", 2)
 
     assert not window.lessons.session.active and switching == ["front"]
 
 
 def test_switching_back_restores_a_step_the_student_flipped_away_from(window, switching):
-    window.lessons.step_requested.emit("camera_lenses", 1)
+    window.lessons.step_requested.emit("camera_lenses", 2)
     window.design_bar.choose_neighbour(1)
 
-    window.lessons.switch_requested.emit("camera_lenses", 1)
+    window.lessons.switch_requested.emit("camera_lenses", 2)
 
-    assert window.model.current_design().startswith("Step 1")
+    assert window.model.current_design().startswith("Step 2")

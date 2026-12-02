@@ -1,6 +1,7 @@
 """The steps of the lesson on camera lenses and focal length (#98).
 
-Each step is an ideal (paraxial) lens with two 10 mm beams, one along the axis and one at 2
+The first step is drawn by hand in RayMan (``two_lenses.json``), with an empty bench. Each of
+the others is an ideal (paraxial) lens with two 10 mm beams, one along the axis and one at 2
 degrees, and the image plane at the focus. Only the focal length changes.
 """
 
@@ -22,6 +23,10 @@ def camera(bench, focal_length_mm: float) -> None:
     bench.select_field(0)
     bench.autofocus()
     bench.select_field(1)  # the teaching overlay draws the tilted beam's chief ray
+
+
+def by_hand(bench) -> None:
+    """An empty bench: the student draws the rays in RayMan before RayCrafter shows them."""
 
 
 def short_lens(bench) -> None:
@@ -50,6 +55,7 @@ def f_number(bench) -> float:
 
 
 STEPS = [
+    Step(build=by_hand, plots=(), diagram=False),
     Step(
         build=short_lens,
         plots=("footprint", "spot_diagram"),

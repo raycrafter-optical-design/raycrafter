@@ -1,0 +1,371 @@
+{
+ "version": 2,
+ "nextId": 21,
+ "elements": [
+  {
+   "id": "e1",
+   "type": "axis",
+   "y": 0,
+   "label": "f = 50 mm"
+  },
+  {
+   "id": "e2",
+   "type": "axis",
+   "y": -80,
+   "label": "f = 250 mm"
+  },
+  {
+   "id": "e3",
+   "type": "lens",
+   "z": 0,
+   "f": 50,
+   "ap": 30,
+   "label": "L1",
+   "planes": false,
+   "axis": "e1"
+  },
+  {
+   "id": "e4",
+   "type": "beam",
+   "z": -40,
+   "y": 0,
+   "width": 24,
+   "angle": 0,
+   "label": "",
+   "color": "#2e9e3a",
+   "dir": 1,
+   "axis": "e1"
+  },
+  {
+   "id": "e8",
+   "type": "beam",
+   "z": -40,
+   "y": -1.3968,
+   "width": 24,
+   "angle": 2,
+   "label": "",
+   "color": "#d62d20",
+   "dir": 1,
+   "axis": "e1"
+  },
+  {
+   "id": "e12",
+   "type": "lens",
+   "z": 0,
+   "f": 250,
+   "ap": 30,
+   "label": "L2",
+   "planes": false,
+   "axis": "e2"
+  },
+  {
+   "id": "e13",
+   "type": "beam",
+   "z": -40,
+   "y": 0,
+   "width": 24,
+   "angle": 0,
+   "label": "",
+   "color": "#2e9e3a",
+   "dir": 1,
+   "axis": "e2"
+  },
+  {
+   "id": "e17",
+   "type": "beam",
+   "z": -40,
+   "y": -1.3968,
+   "width": 24,
+   "angle": 2,
+   "label": "",
+   "color": "#d62d20",
+   "dir": 1,
+   "axis": "e2"
+  }
+ ],
+ "rays": [
+  {
+   "id": "r14",
+   "start": {
+    "at": {
+     "el": "e13",
+     "pt": "top"
+    }
+   },
+   "nodes": [
+    {
+     "dir": {
+      "kind": "beam",
+      "el": "e13"
+     },
+     "end": {
+      "kind": "next"
+     }
+    }
+   ],
+   "color": null,
+   "helper": false,
+   "axis": "e2"
+  },
+  {
+   "id": "r15",
+   "start": {
+    "at": {
+     "el": "e13",
+     "pt": "mid"
+    }
+   },
+   "nodes": [
+    {
+     "dir": {
+      "kind": "beam",
+      "el": "e13"
+     },
+     "end": {
+      "kind": "next"
+     }
+    }
+   ],
+   "color": null,
+   "helper": false,
+   "axis": "e2"
+  },
+  {
+   "id": "r16",
+   "start": {
+    "at": {
+     "el": "e13",
+     "pt": "bot"
+    }
+   },
+   "nodes": [
+    {
+     "dir": {
+      "kind": "beam",
+      "el": "e13"
+     },
+     "end": {
+      "kind": "next"
+     }
+    }
+   ],
+   "color": null,
+   "helper": false,
+   "axis": "e2"
+  },
+  {
+   "id": "r18",
+   "start": {
+    "at": {
+     "el": "e17",
+     "pt": "top"
+    }
+   },
+   "nodes": [
+    {
+     "dir": {
+      "kind": "beam",
+      "el": "e17"
+     },
+     "end": {
+      "kind": "next"
+     }
+    }
+   ],
+   "color": null,
+   "helper": false,
+   "axis": "e2"
+  },
+  {
+   "id": "r19",
+   "start": {
+    "at": {
+     "el": "e17",
+     "pt": "mid"
+    }
+   },
+   "nodes": [
+    {
+     "dir": {
+      "kind": "beam",
+      "el": "e17"
+     },
+     "end": {
+      "kind": "next"
+     }
+    }
+   ],
+   "color": null,
+   "helper": false,
+   "axis": "e2"
+  },
+  {
+   "id": "r20",
+   "start": {
+    "at": {
+     "el": "e17",
+     "pt": "bot"
+    }
+   },
+   "nodes": [
+    {
+     "dir": {
+      "kind": "beam",
+      "el": "e17"
+     },
+     "end": {
+      "kind": "next"
+     }
+    }
+   ],
+   "color": null,
+   "helper": false,
+   "axis": "e2"
+  },
+  {
+   "id": "r5",
+   "start": {
+    "at": {
+     "el": "e4",
+     "pt": "top"
+    }
+   },
+   "nodes": [
+    {
+     "dir": {
+      "kind": "beam",
+      "el": "e4"
+     },
+     "end": {
+      "kind": "next"
+     }
+    }
+   ],
+   "color": null,
+   "helper": false,
+   "axis": "e1"
+  },
+  {
+   "id": "r6",
+   "start": {
+    "at": {
+     "el": "e4",
+     "pt": "mid"
+    }
+   },
+   "nodes": [
+    {
+     "dir": {
+      "kind": "beam",
+      "el": "e4"
+     },
+     "end": {
+      "kind": "next"
+     }
+    }
+   ],
+   "color": null,
+   "helper": false,
+   "axis": "e1"
+  },
+  {
+   "id": "r7",
+   "start": {
+    "at": {
+     "el": "e4",
+     "pt": "bot"
+    }
+   },
+   "nodes": [
+    {
+     "dir": {
+      "kind": "beam",
+      "el": "e4"
+     },
+     "end": {
+      "kind": "next"
+     }
+    }
+   ],
+   "color": null,
+   "helper": false,
+   "axis": "e1"
+  },
+  {
+   "id": "r9",
+   "start": {
+    "at": {
+     "el": "e8",
+     "pt": "top"
+    }
+   },
+   "nodes": [
+    {
+     "dir": {
+      "kind": "beam",
+      "el": "e8"
+     },
+     "end": {
+      "kind": "next"
+     }
+    }
+   ],
+   "color": null,
+   "helper": false,
+   "axis": "e1"
+  },
+  {
+   "id": "r10",
+   "start": {
+    "at": {
+     "el": "e8",
+     "pt": "mid"
+    }
+   },
+   "nodes": [
+    {
+     "dir": {
+      "kind": "beam",
+      "el": "e8"
+     },
+     "end": {
+      "kind": "next"
+     }
+    }
+   ],
+   "color": null,
+   "helper": false,
+   "axis": "e1"
+  },
+  {
+   "id": "r11",
+   "start": {
+    "at": {
+     "el": "e8",
+     "pt": "bot"
+    }
+   },
+   "nodes": [
+    {
+     "dir": {
+      "kind": "beam",
+      "el": "e8"
+     },
+     "end": {
+      "kind": "next"
+     }
+    }
+   ],
+   "color": null,
+   "helper": false,
+   "axis": "e1"
+  }
+ ],
+ "settings": {
+  "follow": true,
+  "colour": false,
+  "fill": 0,
+  "virtual": false,
+  "rims": false
+ }
+}

@@ -1,5 +1,7 @@
 """Lessons (#93): every lesson loads, its numbers match its designs, and it makes a page."""
 
+import json
+
 import pytest
 
 from raycrafter.core import analysis
@@ -46,10 +48,12 @@ def test_the_lessons_come_in_the_order_they_are_taken():
 def test_the_example_lesson_is_there():
     assert "camera_lenses" in available_lessons()
     lesson = load_lesson("camera_lenses")
-    assert [each.title for each in lesson.steps][:2] == ["A 50 mm lens", "A 250 mm lens"]
+    titles = [each.title for each in lesson.steps]
+    assert titles[:3] == ["Draw it by hand", "A 50 mm lens", "A 250 mm lens"]
     designs = step_designs(lesson)
-    assert designs[1].name == "Step 2: A 250 mm lens"
-    assert designs[1].state.elements[0].paraxial_focal_length_mm == 250.0
+    assert designs[0].state.elements == []  # nothing on the bench to give the answer away
+    assert designs[2].name == "Step 3: A 250 mm lens"
+    assert designs[2].state.elements[0].paraxial_focal_length_mm == 250.0
 
 
 def test_the_real_lenses_lesson_compares_four_lenses():
@@ -96,7 +100,7 @@ def test_a_picture_must_name_a_step_and_a_plot():
 
 def test_pictures_are_drawn_from_the_steps_designs():
     lesson = load_lesson("camera_lenses")
-    html = render_text("Look: ![The image](step:1/footprint)", [step_design(lesson, 1)])
+    html = render_text("Look: ![The image](step:1/footprint)", [step_design(lesson, 2)])
     assert "<svg" in html and "<figcaption>The image</figcaption>" in html
     assert "step:1" not in html
 
@@ -104,7 +108,7 @@ def test_pictures_are_drawn_from_the_steps_designs():
 @pytest.mark.parametrize("kind", ["ray_diagram", "focal_rays", "spots", "ray_fans", "image_plane"])
 def test_steps_can_be_compared_in_one_picture(kind):
     lesson = load_lesson("camera_lenses")
-    designs = [step_design(lesson, number) for number in (1, 2)]
+    designs = [step_design(lesson, number) for number in (2, 3)]
     page = render_text(f"![Both](step:1,2/{kind})", designs, ["Short", "Long"])
     assert page.count("<svg") == (1 if kind in ("spots", "ray_fans") else 2)
     assert "Short" in page and "Long" in page and "<figcaption>Both</figcaption>" in page
@@ -119,7 +123,7 @@ def test_a_lessons_diagram_shows_a_source_plane_far_in_front():
 
 def test_compared_pictures_share_their_scales():
     lesson = load_lesson("camera_lenses")
-    designs = [step_design(lesson, number) for number in (1, 2)]
+    designs = [step_design(lesson, number) for number in (2, 3)]
     figures_drawn = pictures._drawn_alike(designs, "ray_diagram")
     first, second = (figure.axes[0] for figure in figures_drawn)
     assert first.get_xlim() == second.get_xlim() and first.get_ylim() == second.get_ylim()
@@ -132,7 +136,7 @@ def test_an_unknown_picture_is_refused():
 
 
 def test_pictures_in_one_paragraph_stand_side_by_side_and_tables_are_drawn():
-    designs = [step_design(load_lesson("camera_lenses"), 1)]
+    designs = [step_design(load_lesson("camera_lenses"), 2)]
     page = render_text(
         "![a](step:1/image_plane)\n![b](step:1/spots)\n\n| a |\n|---|\n| 1 |", designs
     )
@@ -145,15 +149,38 @@ def test_every_step_of_a_page_has_its_ray_diagram(name):
     page = lesson_player_html(lesson)
     steps = page.split('<article class="step" hidden>')[1:]
     assert len(steps) == len(lesson.steps)
-    assert all('<figure class="picture stacked">' in step for step in steps)
+    for each, step in zip(lesson.steps, steps):
+        assert ('<figure class="picture stacked">' in step) == each.step.diagram
     assert 'id="switch"' in page and "step:" not in page.split("<script>")[0]
 
 
 def test_the_pages():
     page = lesson_page_html(load_lesson("camera_lenses"))
-    assert page.startswith("<!DOCTYPE html>") and "Step 3." in page
+    assert page.startswith("<!DOCTYPE html>") and "Step 4." in page
     assert "<strong>1.746 mm</strong>" in page and "step:" not in page
     assert 'href="camera_lenses.html"' in lessons_index_html(["camera_lenses"])
+
+
+def test_a_rayman_diagram_shows_a_still_picture_and_opens_rayman_in_a_frame():
+    page = lesson_player_html(load_lesson("camera_lenses"))
+    figure = page.split('<figure class="picture stacked rayman"')[1].split("</figure>")[0]
+    assert 'src="data:image/png;base64,' in figure and "rayman-open" in figure
+    assert 'data-embed="https://swcmicroscopy.com/RayMan/embed.js"' in figure
+    scene = figure.split('<script type="application/json">')[1].split("</script>")[0]
+    assert [e["f"] for e in json.loads(scene)["elements"] if e["type"] == "lens"] == [50, 250]
+    # The page holds the token that drives RayCrafter: none of RayMan's code runs in it.
+    assert 'frame.referrerPolicy = "no-referrer"' in page
+    assert '<script src="http' not in page  # only inside the frames the page makes
+    assert "figure.dataset.address" not in lesson_page_html(load_lesson("telescopes"))
+
+
+@pytest.mark.parametrize(
+    "address, problem",
+    [("rayman:missing.json", "no file missing.json"), ("rayman:scene.txt", "no .json file")],
+)
+def test_a_rayman_diagram_must_name_files_of_the_lesson(address, problem):
+    found = check_lesson(flat_lens_lesson(f"![x]({address})", ()))
+    assert len(found) == 1 and problem in found[0]
 
 
 def test_a_lesson_whose_headings_and_steps_differ_is_refused(monkeypatch):
@@ -172,7 +199,7 @@ def test_a_lesson_whose_headings_and_steps_differ_is_refused(monkeypatch):
 
     monkeypatch.setattr(lessons.resources, "files", lambda _package: Folder())
     monkeypatch.setattr(lessons, "available_lessons", lambda: ["camera_lenses"])
-    with pytest.raises(ValueError, match="4 step heading"):
+    with pytest.raises(ValueError, match="5 step heading"):
         load_lesson("camera_lenses")
 
 
