@@ -403,3 +403,9 @@ D: View > Folded side view shows a read-only folded drawing in the SV's place; e
 switch back to the straight view. No dragging, labels or markers on the folded legs. Rob's choice.
 W: #156 as written (editing along each leg) was L in the hot SV for little gain; the 3D view
 already shows the layout. Editing in it can be added later if needed.
+
+### 261203 The iPython prompt runs in its own process (#227)
+D: qtconsole over an ipykernel in a second process, both now core dependencies; rc is a connected
+`Bench` over a private `AgentLink`. Rob agreed.
+W: a kernel inside the window's process would freeze the window during a loop, with no way to
+interrupt it.
