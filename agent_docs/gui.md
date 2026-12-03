@@ -42,8 +42,14 @@ report_3d, window, apertures, fold_mirrors, windows_media, detector, drop_downs,
   `c.fold_mirrors`' (never repeat them). Shown for the Mirror tool and for a selected mirror;
   `ToolActions.on_mirror_changed` applies it (a refusal goes to the status bar), and a run of
   edits of one box is one undo step. `fold_tags`: `FoldTags`, the "fold, turns up" tag by each
-  mirror saying that the side view is drawn straight; folding it is #156. The element menu
+  mirror saying that the side view is drawn straight (View > Folded side view draws it folded). The element menu
   leaves out Flip, stop and back aperture for a mirror, which it refuses.
+- `folded_view`: View > Folded side view (#156). `FoldedViewSwitch` (`MW.folded`) holds the
+  item (enabled only with fold mirrors, unticked when the last goes) and a stack in the SV's
+  place; `FoldedSideView` draws `c.folded_drawing` read-only, equal scales, in the SV's element
+  colours and ray pens; redrawn in `recompute_and_redraw` only while shown (~1 ms), refitted
+  only when nothing is dragged. A fold out of the plane: a note instead. Choosing any tool but
+  Move or Field goes back to the straight view (`ToolActions.choose_tool`).
 - `window_settings`: the context bar's page for a window (`WindowSettings`: diameter,
   thickness, material, coating; `window_settings_of`). Shown for the Window tool and for a
   selected window; `ToolActions.on_window_changed` applies it like a mirror's (refusal to the
@@ -370,3 +376,9 @@ D: number boxes and drop-downs 22 px (was 28), text right-aligned, arrows inside
 a label 3 px from its control, groups 12 px apart; all built with `g.bar_controls`. Serif kept
 for now. Bench viewer: rules, alternate rows, red cross for Delete. Rob's choices.
 W: the bar looked uneven (heights, alignment, labels nearer the wrong box, clipped arrows).
+
+### 261203 Folded side view: to look at only, from the View menu (#156)
+D: View > Folded side view shows a read-only folded drawing in the SV's place; editing tools
+switch back to the straight view. No dragging, labels or markers on the folded legs. Rob's choice.
+W: #156 as written (editing along each leg) was L in the hot SV for little gain; the 3D view
+already shows the layout. Editing in it can be added later if needed.

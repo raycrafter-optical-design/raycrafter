@@ -130,6 +130,7 @@ from raycrafter.gui.field_editor import FieldEditor
 from raycrafter.gui.file_actions import FileActions
 from raycrafter.gui.focal_rays_panel import FocalRaysPanel
 from raycrafter.gui.focus_notice import FocusNotice
+from raycrafter.gui.folded_view import FoldedViewSwitch
 from raycrafter.gui.gap_optimiser import GapOptimiser
 from raycrafter.gui.glass_readout import GlassReadout
 from raycrafter.gui.image_simulation_window import ImageSimulationWindow
@@ -234,6 +235,7 @@ class MainWindow(QMainWindow):
     def _build_widgets(self) -> None:
         """Create the side view, the analysis plots and the control panel, and lay them out."""
         self.side_view = SideView(self.model)
+        self.folded = FoldedViewSwitch(self)  # View > Folded side view, in the side view's place
         self.spot_panel = SpotPanel()
         self.through_focus_panel = ThroughFocusPanel()
         self.focal_rays_panel = FocalRaysPanel()
@@ -327,12 +329,12 @@ class MainWindow(QMainWindow):
         layout = QVBoxLayout(central)
         # Plot widgets report a large preferred height, which skewed the 2:3 split between the
         # side view and the bottom row; ignoring it lets the stretch factors alone decide.
-        for plot_area in (self.side_view, self.spot_tabs, self.mtf_tabs, self.bottom_right):
+        for plot_area in (self.folded.stack, self.spot_tabs, self.mtf_tabs, self.bottom_right):
             plot_area.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Ignored)
         layout.addWidget(self.lessons.bar)  # hidden unless a lesson is being played
         self.focus_notice = FocusNotice(self)  # hidden unless a plane has left a focal point
         layout.addWidget(self.focus_notice)
-        layout.addWidget(self.side_view, stretch=2)
+        layout.addWidget(self.folded.stack, stretch=2)
         layout.addLayout(bottom_row, stretch=3)
         self.setCentralWidget(central)
 
@@ -423,6 +425,7 @@ class MainWindow(QMainWindow):
         view_menu.setToolTipsVisible(True)
         view_menu.addSeparator()
         self.view_3d_action = add_action(view_menu, "Show 3D View", self.show_3d_view)
+        self.folded.add_menu_action(view_menu)
         view_menu.addSeparator()
         teaching_menu = view_menu.addMenu("Teaching overlays")
         teaching_menu.setToolTipsVisible(True)
@@ -1004,6 +1007,7 @@ class MainWindow(QMainWindow):
             self.side_view.fit_to_design()
         self.side_view.set_rays_settled(False)  # until the slow plots are updated
         self.side_view.update_view(fast_trace.paths, fast_trace.aperture_open_diameters_mm)
+        self.folded.update(fast_trace, fit=not self.is_dragging())
         self.context_bar.image_radius.show_shape(image_shape(state))
         self.update_teaching_overlays()  # on every change while shown, so they follow a drag
         self.field_editor.show_stop(

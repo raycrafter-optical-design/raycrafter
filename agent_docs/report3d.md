@@ -1,9 +1,11 @@
 # report3d: HTML report, live report, 3D scene, shared drawing geometry
 
 ## Scope
-`r.*` (incl. `r/assets/`: three.js 0.160.0), `c.scene`, `c.plot_geometry`, `c.fold_path`. GUI ends:
+`r.*` (incl. `r/assets/`: three.js 0.160.0), `c.scene`, `c.plot_geometry`, `c.fold_path`,
+`c.folded_drawing`. GUI ends:
 `g.report_actions`, `g.view_3d` (gui.md).
-Tests: unit `test_scene` `test_plot_geometry` `test_fold_path` `test_live_report` `test_view_3d`;
+Tests: unit `test_scene` `test_plot_geometry` `test_fold_path` `test_folded_drawing` `test_live_report`
+`test_view_3d`;
 integration `test_report.py`; gui `test_report_3d`.
 
 ## Map
@@ -21,6 +23,10 @@ integration `test_report.py`; gui `test_report_3d`.
   `mirror_face_point_z`, and the one sentence that says the real image is mirrored,
   `image_orientation_text` (+ `ORIENTED_PLOTS`; analyses.md "Fold mirrors"). Axes after a mirror
   are its mirror images (left-handed after an odd number, as Zemax's local axes).
+- `c.folded_drawing`: the side view's outlines and rays put on the folded path, in the side
+  view's plane (`folded_drawing` -> `FoldedDrawing`; nothing drawn, `in_side_plane` False, if a
+  fold leaves it). Legs as `c.scene` (it reuses `rays_in_space`), so 2D and 3D agree. Drawn by
+  `g.folded_view`; the report's ray diagram and lesson pictures stay straight.
 - `c.scene`: bench -> 3D meshes and polylines (`build_scene`), JSON form `scene_to_dict`
   (`raycrafter-scene` v1; a `SceneObject` has a kind, e.g. `LENS`, `MIRROR`, `DETECTOR`). Drawn by
   `g.view_3d` (pyqtgraph.opengl; `LINE_WIDTH_PX` per kind) and `r.viewer_3d` (three.js).
