@@ -245,7 +245,7 @@ def plate_problem(
         A note is appended for each plate imported.
     """
     from raycrafter.core.optic_builder import build_optic
-    from raycrafter.core.ray_launch import _local_z, launch_fields, pupil_points, trace_rays
+    from raycrafter.core.ray_launch import launch_fields, local_z, pupil_points, trace_rays
 
     optic = build_optic(state)
     pupil_x, pupil_y = pupil_points("hexapolar", RAY_RINGS)
@@ -254,7 +254,7 @@ def plate_problem(
         state.fields, launch_fields(state, state.fields, optic, pupil_x, pupil_y)
     ):
         trace_rays(optic, rays)
-        local_z_mm = [_local_z(state, optic, z_mm) for z_mm in plate_z_mm]
+        local_z_mm = [local_z(state, optic, z_mm) for z_mm in plate_z_mm]
         bundles.append((light, _directions_before(optic, local_z_mm)))
     for position, (plate, index) in enumerate(zip(plates, plate_indices)):
         worst_waves, worst_angle_deg, worst_incidence_deg = 0.0, 0.0, abs(plate.tilt_deg)

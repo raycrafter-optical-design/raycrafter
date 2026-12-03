@@ -113,5 +113,7 @@ def test_the_excitation_rms_wavefront_matches_zemax_to_a_few_thousandths_of_a_wa
     # patch of the pupil that gets through (143 of 3000 points, on opposite sides), and the
     # beam's sideways (x) tilt, probably the same sign for both angles, is turned into y here
     # (a note of the import). 0.0045 waves is far under
-    # the 0.07 waves of the diffraction limit.
+    # the 0.07 waves of the diffraction limit. Why RayCrafter overshoots at +-6 and +-8 degrees
+    # (0.0057, 0.0114 against Zemax's pair means 0.0040, 0.0080) is unexplained: not the grid
+    # (32 to 256), the beam width (cos widening: +0.0004) nor the focus (no single shift fits).
     assert wave.rms_waves == pytest.approx(zemax_waves, abs=0.0045)

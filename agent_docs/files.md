@@ -3,7 +3,7 @@
 ## Scope
 `c.project_file` `c.project_upgrades` `c.zmx_import` `c.zmx_import_surfaces`
 `c.zmx_import_apertures` `c.zmx_import_lenses` `c.zmx_import_fields` `c.zmx_import_object`
-`c.zmx_media` `c.zmx_galvo` `c.zmx_plate` `c.zmx_export` `c.zmx_fold_export`
+`c.zmx_media` `c.zmx_errors` `c.zmx_fold_outline` `c.zmx_galvo` `c.zmx_plate` `c.zmx_export` `c.zmx_fold_export`
 `c.zmx_toroid` `c.zmx_reimport`; the Bench file methods are
 `raycrafter.design_files` (scripting.md); File menu is `g.file_actions`.
 Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_export`
@@ -54,7 +54,9 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   A non-zero SCBD is refused, in straight files by `refuse_surface_tilts` (#163), except a
   flat plate tilted and tilted back (`zmx_plate`, #206: `UnfoldedZmx.plates`, or returned).
   `unfold_zmx_text` -> `UnfoldedZmx` (text, `ZmxFold` list, file surface
-  numbers); `needs_unfolding`; owns `ZmxImportError`. A stop on a fold mirror is refused unless
+  numbers); `needs_unfolding`; re-exports `ZmxImportError` (defined in `c.zmx_errors` with
+  `number_from_file`); a fold mirror's outline from its aperture lines is `c.zmx_fold_outline.read_outline`
+  (split off to keep `zmx_unfold` under 1000 lines). A stop on a fold mirror is refused unless
   its place moves no ray (`_stop_position_is_free`: ENPD, object at infinity, XFLN/YFLN all 0,
   RAIM word 2 is 0; #205): then the STOP goes to the first surface after the object and the
   fold's `notes` say so. Text in, text out, no OL, no Qt. The

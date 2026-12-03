@@ -513,7 +513,7 @@ def _aperture_open_diameters(state: OpticalState, optic: Optic) -> dict[int, flo
             np.asarray(getattr(optic.surfaces, name)[previous], dtype=float)
             for name in ("x", "y", "z", "L", "M", "N", "intensity")
         )
-        # Optiland's local z of the aperture (see ``ray_launch._local_z``).
+        # Optiland's local z of the aperture (see ``ray_launch.local_z``).
         first_surface_local_z = float(optic.surfaces[1].geometry.cs.z)
         aperture_z = first_surface_local_z + (element.z - state.first_surface_z())
         distance = aperture_z - z
