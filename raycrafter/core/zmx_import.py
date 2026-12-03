@@ -124,6 +124,7 @@ from raycrafter.core.zmx_media import (
     medium_name_in_text,
     window_from_plate,
 )
+from raycrafter.core.zmx_plate import plate_problem
 from raycrafter.core.zmx_toroid import ImageToroid, take_out_image_toroid
 from raycrafter.core.zmx_unfold import (
     UnfoldedZmx,
@@ -185,8 +186,8 @@ def load_zmx(file_path: str, catalog: LensCatalog) -> ZmxImport:
         raise ZmxImportError(f"The file could not be read: {error}") from error
     text = _decode(content)
     unfolded = unfold_zmx_text(text) if needs_unfolding(text) else None
-    if unfolded is None:
-        refuse_surface_tilts(text)
+    # A flat plate tilted by SCBD and back is imported untilted if the light on it is collimated.
+    plates = refuse_surface_tilts(text) if unfolded is None else unfolded.plates
     folds = unfolded.folds if unfolded else []
     straight_text = unfolded.text if unfolded else text
     straight_text, image_toroid = take_out_image_toroid(straight_text)
@@ -282,6 +283,8 @@ def load_zmx(file_path: str, catalog: LensCatalog) -> ZmxImport:
     if air_stop is not None:
         settle_stop_in_air(state, air_stop, notes)
     make_room_for_image(state, notes)
+    if plates:
+        _check_plates(plates, optic, file_numbers, surface_z, state, notes)
     notes += _ray_aiming_notes(text, state.fields_fill_stop)
     # The file itself (as it was, folds and all), and the bench as imported, are kept with the
     # design (ImportedSource).
@@ -317,6 +320,23 @@ def _check_galvo_beam(optic) -> None:
             "diameter. RayCrafter imports a scanning mirror only with one, the width of the "
             "beam it turns."
         )
+
+
+def _check_plates(plates, optic, file_numbers, surface_z, state, notes) -> None:
+    """Refuse the file if a plate it tilts cannot be imported untilted (``zmx_plate``); else
+    add the notes on the plates."""
+    wavelength_um = float(optic.wavelengths.primary_wavelength.value)
+    surfaces = optic.surfaces.surfaces
+    positions = [file_numbers.index(plate.front_number) for plate in plates]
+    indices = [
+        float(np.ravel(surfaces[position].material_post.n(wavelength_um))[0])
+        for position in positions
+    ]
+    problem = plate_problem(
+        state, plates, [surface_z[position] for position in positions], indices, notes
+    )
+    if problem is not None:
+        raise ZmxImportError(problem)
 
 
 def _galvo_source_z(galvo, faces, surface_z, folds) -> float:

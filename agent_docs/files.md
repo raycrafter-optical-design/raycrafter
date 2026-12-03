@@ -3,13 +3,13 @@
 ## Scope
 `c.project_file` `c.project_upgrades` `c.zmx_import` `c.zmx_import_surfaces`
 `c.zmx_import_apertures` `c.zmx_import_lenses` `c.zmx_import_fields` `c.zmx_import_object`
-`c.zmx_media` `c.zmx_galvo` `c.zmx_export` `c.zmx_fold_export`
+`c.zmx_media` `c.zmx_galvo` `c.zmx_plate` `c.zmx_export` `c.zmx_fold_export`
 `c.zmx_toroid` `c.zmx_reimport`; the Bench file methods are
 `raycrafter.design_files` (scripting.md); File menu is `g.file_actions`.
 Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_export`
 `test_zmx_fold_export` `test_zemax_values` `test_zmx_left_out` `test_zmx_reimport`
 `test_zmx_import_apertures` `test_zmx_import_lens_apertures` `test_zmx_import_object`
-`test_zmx_media` `test_zmx_galvo`; gui `test_files`.
+`test_zmx_media` `test_zmx_galvo` `test_zmx_plate`; gui `test_files`.
 
 ## Map
 - `c.project_file`: `.raycrafter` JSON (`raycrafter-project`, `FORMAT_VERSION`);
@@ -51,7 +51,8 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   (outline from the file, else round and sized to the file's rays, `radius_on_face`),
   `in_path_order`.
 - `c.zmx_unfold`: also drops surfaces Zemax ignores (the sixth number of a HIDE line, #182).
-  A non-zero SCBD is refused, in straight files by `refuse_surface_tilts` (#163).
+  A non-zero SCBD is refused, in straight files by `refuse_surface_tilts` (#163), except a
+  flat plate tilted and tilted back (`zmx_plate`, #206: `UnfoldedZmx.plates`, or returned).
   `unfold_zmx_text` -> `UnfoldedZmx` (text, `ZmxFold` list, file surface
   numbers); `needs_unfolding`; owns `ZmxImportError`. A stop on a fold mirror is refused unless
   its place moves no ray (`_stop_position_is_free`: ENPD, object at infinity, XFLN/YFLN all 0,
@@ -62,6 +63,11 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
 
 - `c.zmx_import` notes a file with Zemax ray aiming on (RAIM word 2: 1 paraxial, 2 real;
   not read otherwise; #204 is to map it onto `fields_fill_stop`).
+- `c.zmx_plate` (#206): `read_tilted_plate` (the exact SCBD pattern: front `SCBD 1 0 0 dx dy tx ty tz`
+  tilting about x or y, back `SCBD 2 0 0 0 0 -tx -ty 0`; flat, glass in air), `plate_problem` (run by
+  `zmx_import._check_plates` once the bench exists: traces every field to the plate, the marginal rays'
+  angle to the chief ray gives the astigmatism the tilt would add, `astigmatism_waves`; refuses above
+  `MAX_ASTIGMATISM_WAVES` = 0.01), the notes (`plate_shift_mm`, `shift_left_over_mm`).
 - `c.zmx_galvo` (#168): a scanning mirror (galvo) inside a fold, first in collimated light,
   as fields. `zmx_unfold` finds it (`ZmxGalvo`: an inner break pair round the fold's mirror;
   an untilted pair is recorded but never refused) and keeps the mirror at rest; one galvo
@@ -425,3 +431,13 @@ W: Zemax clips there: in the TWINKLE excitation file 270 of 331 pupil rays are v
 2 mm aperture, and its spot.txt at 0 and +10 degrees (0.0460, 0.1244 um) match RaCr with 2 mm
 beams (0.0459, 0.1222), not 4.39 mm. Its `configurations.csv` RMS columns do NOT clip (they equal
 the RMS of all 331 rays): compare with the per-angle `spot.txt` / `wavefront_map.txt` instead.
+
+### 261203 A tilted flat plate in collimated light is imported untilted (#206)
+D: SCBD front tilt (word 1 = before surface) and back tilt (word 2 = after), flat plate in air, is
+imported untilted, if tracing every field to the plate gives under 0.01 waves of astigmatism for
+the tilt: A = t (n^2-1) sin^2 i / (n^3 cos^3 i') (foci separation, checked to 1% against Optiland),
+RMS = A u^2 / (4 sqrt 6) for marginal rays u from the chief ray, at incidence tilt + chief angle.
+W: excitation dichroic: u = 0.03 degrees, 1e-5 waves. Zemax's decentre (-0.37 = the ray shift 0.365)
+does NOT restore the axis: its axis moves t sin 45 = 0.78 mm, so beams leave 0.78 mm off axis
+(Zemax's chief slope 0.108 at its f = 7.2 objective confirms); noted, not modelled (no effect on
+an ideal objective's spot).

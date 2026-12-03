@@ -79,6 +79,12 @@ from dataclasses import dataclass, field
 
 from raycrafter.core.fold_mirrors import INCIDENCE_RANGE_DEG
 from raycrafter.core.state import MirrorShape
+from raycrafter.core.zmx_plate import (
+    ZmxTiltedPlate,
+    has_tilt,
+    read_tilted_plate,
+    take_off_tilt_lines,
+)
 
 ZERO_TOLERANCE = 1e-9  # tilts, decentres and thicknesses this small count as zero
 ELLIPSE_RATIO_TOLERANCE = 0.01  # an ELAP this close to a ratio of sqrt(2) is our ellipse
@@ -203,6 +209,9 @@ class UnfoldedZmx:
         The file's numbers of the surfaces left out because Zemax ignores them.
     galvo : ZmxGalvo or None
         The scanning mirror, if the file has one.
+    plates : list of ZmxTiltedPlate
+        The flat plates the file tilts by SCBD and back (#206), imported untilted; the caller
+        checks that the light on them is collimated (``zmx_plate``).
     """
 
     text: str
@@ -210,6 +219,7 @@ class UnfoldedZmx:
     file_surface_numbers: list[int]
     ignored_surface_numbers: list[int] = field(default_factory=list)
     galvo: ZmxGalvo | None = None
+    plates: list[ZmxTiltedPlate] = field(default_factory=list)
 
 
 def needs_unfolding(text: str) -> bool:
@@ -386,26 +396,43 @@ def _stop_position_is_free(header: list[str], surfaces: list[_Surface]) -> bool:
 
 def _has_surface_tilt(surface: _Surface) -> bool:
     """True if the surface carries its own tilt or decentre (SCBD)."""
-    words = surface.words("SCBD")
-    return words is not None and any(abs(_number(word)) > ZERO_TOLERANCE for word in words[-5:])
+    return has_tilt(surface)
 
 
-def refuse_surface_tilts(text: str) -> None:
-    """Refuse a file with a surface tilted or decentred by SCBD (#163).
+def refuse_surface_tilts(text: str) -> list[ZmxTiltedPlate]:
+    """Refuse a file with a surface tilted or decentred by SCBD (#163), except a flat plate
+    tilted and tilted back (#206), which is returned.
 
-    Optiland does not read SCBD, and would load such a surface straight without saying so.
-    This is for a file that needs no unfolding; ``unfold_zmx_text`` refuses it itself.
+    Optiland does not read SCBD, and would load such a surface straight without saying so;
+    for a plate that is what is wanted (the plate untilted). This is for a file that needs
+    no unfolding; ``unfold_zmx_text`` refuses it itself.
+
+    Returns
+    -------
+    list of ZmxTiltedPlate
+        The plates found (the caller checks the light on them: ``zmx_plate.plate_problem``).
 
     Raises
     ------
     ZmxImportError
-        Naming the first such surface.
+        Naming the first other surface with a tilt.
     """
     if _HAS_SURFACE_TILT_LINE.search(text) is None:
-        return
-    for surface in _split_file(text)[1]:
-        if _has_surface_tilt(surface):
-            raise _surface_tilt_error(surface)
+        return []
+    surfaces = _split_file(text)[1]
+    for surface in surfaces:
+        surface.thickness_mm = _file_thickness(surface)
+    plates: list[ZmxTiltedPlate] = []
+    index = 0
+    while index < len(surfaces):
+        if _has_surface_tilt(surfaces[index]):
+            plate = read_tilted_plate(surfaces, index, mirrors_passed=0)
+            if plate is None:
+                raise _surface_tilt_error(surfaces[index])
+            plates.append(plate)
+            index += 1  # its back face carries the tilt back, and is a plate's, not another
+        index += 1
+    return plates
 
 
 def _surface_tilt_error(surface: _Surface) -> ZmxImportError:
@@ -447,6 +474,7 @@ def unfold_zmx_text(text: str) -> UnfoldedZmx:
         file_surface_numbers=[surface.number for surface in unfolder.kept],
         ignored_surface_numbers=unfolder.ignored,
         galvo=unfolder.galvo,
+        plates=unfolder.plates,
     )
 
 
@@ -457,6 +485,7 @@ class _Unfolder:
         self.surfaces = surfaces
         self.stop_position_is_free = stop_position_is_free
         self.stop_was_on_a_fold = False
+        self.plates: list[ZmxTiltedPlate] = []
         self.kept: list[_Surface] = []
         self.folds: list[ZmxFold] = []
         self.waiting: list[ZmxFold] = []  # folds with no kept surface after them yet
@@ -496,11 +525,22 @@ class _Unfolder:
                     "breaks with the same tilt, so it is not a fold RayCrafter can import."
                 )
             else:
+                if _has_surface_tilt(surface):
+                    self._take_plate(index)
                 self._keep(surface, is_last=index == last)
                 index += 1
         if self.stop_was_on_a_fold:
             # Optiland needs a stop; as its place changes no ray, it goes where the beam enters.
             self.kept[1].lines.insert(1, "  STOP")
+
+    def _take_plate(self, index: int) -> None:
+        """Accept the SCBD tilt of surface ``index`` as that of a flat plate (``zmx_plate``),
+        removing the tilt lines; else refuse it."""
+        plate = read_tilted_plate(self.surfaces, index, self.mirrors_passed)
+        if plate is None:
+            raise _surface_tilt_error(self.surfaces[index])
+        take_off_tilt_lines(self.surfaces, index)
+        self.plates.append(plate)
 
     def _keep(self, surface: _Surface, is_last: bool) -> None:
         """Keep an ordinary surface, turned back if an odd number of mirrors is in front."""
