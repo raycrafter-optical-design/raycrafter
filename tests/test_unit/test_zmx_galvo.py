@@ -300,3 +300,41 @@ def test_the_twinkle_scan_lens_spot_and_wavefront_match_zemax(scan_lens, tilt_de
     # 64 samples across the pupil under-read the wavefront by up to 2% here (0.4% on axis,
     # where it reads high); at 128 the 8 degree beam is 1% low. The coarse grid is the limit.
     assert wave.rms_waves == pytest.approx(zemax_waves, rel=0.02)
+
+
+# ------------------------------------------------------------- lens rims against the galvo (#214)
+
+
+def galvo_blocks_with_plate(plate_aperture: str) -> list[str]:
+    """``galvo_blocks`` with a 2 mm BK7 plate, 40 mm after the mirror, whose faces have this
+    aperture line ("DIAM 8 ..." only draws them, "CLAP 0 8 0" blocks rays beyond 8 mm)."""
+    blocks = galvo_blocks(0.0, returning=coordbrk(0.0, 0.0, 0.0, PICK_UP_TILT_X))
+    blocks[-2] = coordbrk(tilt_y=45.0, disz=-40.0)  # the second fold's break: 40 mm to the plate
+    return [
+        *blocks[:-1],
+        plain(-2, 0.0, BK7, plate_aperture),
+        plain(-18, 0.0, plate_aperture),
+        blocks[-1],
+    ]
+
+
+def rim_notes(tmp_path, plate_aperture: str) -> list[str]:
+    text = galvo_text(galvo_blocks_with_plate(plate_aperture), configurations(0.0, -8.0, 8.0))
+    return [note for note in load(tmp_path, text).notes if "no aperture in the file" in note]
+
+
+def test_a_lens_rim_that_clips_the_galvos_beams_is_noted_with_their_angles(tmp_path):
+    # The 4 mm beam at rest fits a plate with a drawn semi-diameter of 3 mm; the galvo's beams at
+    # +-8 degrees (11.3 degrees to the axis) reach 40 mm x tan(11.3) = 8 mm from the axis at the
+    # plate, which Zemax does not block (the rim is only drawn).
+    (note,) = rim_notes(tmp_path, 'DIAM 3 0 0 0 1 ""')
+    assert "scanning mirror tilts of -8, 8 degrees" in note
+    assert "RayCrafter blocks rays that Zemax lets through" in note
+
+
+def test_no_rim_note_where_the_file_clips_the_galvos_beams_itself(tmp_path):
+    assert rim_notes(tmp_path, "CLAP 0 3 0") == []  # a clear aperture: Zemax blocks there too
+
+
+def test_no_rim_note_where_the_galvos_beams_fit(tmp_path):
+    assert rim_notes(tmp_path, 'DIAM 12 0 0 0 1 ""') == []

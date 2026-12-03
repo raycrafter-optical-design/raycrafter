@@ -13,6 +13,7 @@ of the 4.39 mm beam, while Zemax's analyses clip the beam at the 2 mm aperture.
 """
 
 import math
+import re
 import warnings
 from pathlib import Path
 
@@ -122,3 +123,31 @@ def test_the_excitation_rms_wavefront_matches_zemax_to_a_few_thousandths_of_a_wa
     # (0.0057, 0.0114 against Zemax's pair means 0.0040, 0.0080) is unexplained: not the grid
     # (32 to 256), the beam width (cos widening: +0.0004) nor the focus (no single shift fits).
     assert wave.rms_waves == pytest.approx(zemax_waves, abs=0.0045)
+
+
+def test_tube_lens_rims_are_noted_for_the_galvo_beams_where_the_file_gives_them_no_aperture(
+    excitation, tmp_path
+):
+    # The file's tube lens (surfaces 23 to 29) has floating apertures (FLAP, 25.4 mm), at which
+    # Zemax vignettes the beams at +-10 degrees as RayCrafter does (its chief ray there has
+    # vignette code 1 in rays_at_image.csv, and 47 of the 61 rays that pass the 2 mm aperture
+    # are cut at surface 23): no note. Without them the rims are only drawn, and the galvo's
+    # beams past 8 degrees reach 30 mm from the axis: the note says at which tilts (#214).
+    text = EXCITATION.read_bytes().decode("utf-16").replace("\r\n", "\n")
+    surfaces = re.split(r"(?=^SURF )", text, flags=re.MULTILINE)
+    tube_lens = {f"SURF {number}\n" for number in range(23, 31)}
+    without_apertures = "".join(
+        re.sub(r"^\s*FLAP .*\n", "", block, flags=re.MULTILINE)
+        if block[: block.find("\n") + 1] in tube_lens
+        else block
+        for block in surfaces
+    )
+    path = tmp_path / "no_rims.zmx"
+    path.write_bytes(without_apertures.encode("utf-16"))
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        loaded = load_zmx(str(path), OpticalModel().catalog)
+    rim_notes = [note for note in loaded.notes if "no aperture in the file" in note]
+    assert len(rim_notes) == 2  # the two doublets of the tube lens
+    assert all("scanning mirror tilts of -10, -9, -8, 8, 9, 10 degrees" in n for n in rim_notes)
+    assert not [note for note in excitation.notes if "no aperture in the file" in note]

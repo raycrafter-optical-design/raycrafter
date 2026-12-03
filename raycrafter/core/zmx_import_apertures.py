@@ -19,10 +19,12 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
 
 import numpy as np
+from optiland.rays import RealRays
 
 from raycrafter.core import gaps
 from raycrafter.core.gaps import MIN_IMAGE_GAP_MM
 from raycrafter.core.placement import Z_TOLERANCE_MM
+from raycrafter.core.ray_launch import pupil_points
 from raycrafter.core.state import AnyField, BeamField, OpticalState, PlacedAperture
 from raycrafter.core.zmx_folds import MirrorFace, radius_on_face
 from raycrafter.core.zmx_import_surfaces import (
@@ -43,13 +45,16 @@ class RayExtent:
     Each array has one entry per surface of the file (as Optiland read it).
 
     ``fold_radius_mm`` has one entry per fold mirror: the largest distance from the face's
-    centre, on the face, of a ray that reaches it.
+    centre, on the face, of a ray that reaches it. ``radius_by_galvo_tilt`` is for a file with a
+    scanning mirror (#214): each tilt of the mirror (degrees) with the radius at every surface
+    of the beam it makes; the arrays above then also hold those beams.
     """
 
     radius: np.ndarray
     abs_x: np.ndarray
     abs_y: np.ndarray
     fold_radius_mm: np.ndarray = field(default_factory=lambda: np.zeros(0))
+    radius_by_galvo_tilt: dict[float, np.ndarray] = field(default_factory=dict)
 
 
 def traced_ray_extent(optic, mirror_faces: Sequence[MirrorFace] = ()) -> RayExtent | None:
@@ -64,15 +69,9 @@ def traced_ray_extent(optic, mirror_faces: Sequence[MirrorFace] = ()) -> RayExte
     face is worked out from where they meet the surface after it and the direction they leave
     the one before.
     """
-    surface_count = len(optic.surfaces.surfaces)
-    extent = RayExtent(*(np.zeros(surface_count) for _ in range(3)))
-    extent.fold_radius_mm = np.zeros(len(mirror_faces))
+    extent = _empty_extent(optic, mirror_faces)
     max_field = float(optic.fields.max_field) or 1.0  # Optiland's fields are relative to it
     try:
-        vertex_z = [
-            float(np.asarray(surface.geometry.cs.position_in_gcs).ravel()[2])
-            for surface in optic.surfaces.surfaces
-        ]
         for field_point in optic.fields.fields:
             for wavelength in optic.wavelengths.wavelengths:
                 optic.trace(
@@ -82,23 +81,166 @@ def traced_ray_extent(optic, mirror_faces: Sequence[MirrorFace] = ()) -> RayExte
                     RAY_CHECK_RINGS,
                     "hexapolar",
                 )
-                x = np.asarray(optic.surfaces.x, dtype=float)
-                y = np.asarray(optic.surfaces.y, dtype=float)
-                intensity = np.asarray(optic.surfaces.intensity, dtype=float)
-                # A ray arrives at a surface if it got through the one before.
-                arrived = np.ones_like(intensity, dtype=bool)
-                arrived[1:] = intensity[:-1] > 0
-                extent.radius = np.maximum(
-                    extent.radius, _largest_arriving(np.hypot(np.abs(x), np.abs(y)), arrived)
-                )
-                extent.abs_x = np.maximum(extent.abs_x, _largest_arriving(np.abs(x), arrived))
-                extent.abs_y = np.maximum(extent.abs_y, _largest_arriving(np.abs(y), arrived))
-                for number, face in enumerate(mirror_faces):
-                    radius = radius_on_face(optic, face, vertex_z, x, y, arrived)
-                    extent.fold_radius_mm[number] = max(extent.fold_radius_mm[number], radius)
+                _record_trace(extent, optic, mirror_faces, first_surface=0)
     except Exception:  # Optiland cannot trace every system it can read
         return None
     return extent
+
+
+def with_galvo_beams(
+    extent: RayExtent | None,
+    optic,
+    mirror_faces: Sequence[MirrorFace],
+    galvo_face: MirrorFace,
+    tilts_deg: Sequence[float],
+    directions: Sequence[np.ndarray],
+    diameter_mm: float,
+    wavelength_um: float,
+) -> RayExtent | None:
+    """The ray extent of the file's own rays (``extent``) widened by those of each beam a
+    scanning mirror (galvo) sends, one for each of its tilts (#214).
+
+    The result also records each tilt's own radii (``RayExtent.radius_by_galvo_tilt``).
+    ``extent`` is returned as it was if it is None (Optiland could not trace the file) or if
+    Optiland cannot trace the beams.
+    """
+    if extent is None:
+        return None
+    beams = _traced_galvo_extents(
+        optic, mirror_faces, galvo_face, directions, diameter_mm, wavelength_um
+    )
+    if beams is None:
+        return extent
+    merged = _merged_extent([extent, *beams])
+    merged.radius_by_galvo_tilt = {
+        float(tilt): beam.radius for tilt, beam in zip(tilts_deg, beams, strict=True)
+    }
+    return merged
+
+
+def _traced_galvo_extents(
+    optic,
+    mirror_faces: Sequence[MirrorFace],
+    galvo_face: MirrorFace,
+    directions: Sequence[np.ndarray],
+    diameter_mm: float,
+    wavelength_um: float,
+) -> list[RayExtent] | None:
+    """The ray extent of each beam a scanning mirror sends, one per direction.
+
+    The file's own fields are the beam at rest, so the beams the galvo turns are not among
+    them. Each beam leaves the middle of the mirror at rest (on the axis, at the mirror's z in
+    the unfolded system) along one of ``directions`` (unit vectors in the unfolded system's
+    axes, see ``zmx_galvo.beam_direction``), ``diameter_mm`` wide across itself, as the fields
+    of ``zmx_galvo.galvo_fields`` are. The rays start there, so the surfaces in front of the
+    mirror (the apertures that were made the beams' width) are skipped, and so is the galvo's own
+    fold (radius 0): the beams start on it. Returns None if Optiland cannot trace the
+    system.
+    """
+    fold = galvo_face.fold
+    pupil_x, pupil_y = pupil_points("hexapolar", RAY_CHECK_RINGS)
+    ones = np.ones(pupil_x.size)
+    extents = []
+    try:
+        mirror_z = _vertex_z(optic)[fold.next_surface] - fold.distance_to_next_mm
+        for direction in directions:
+            direction = np.asarray(direction, dtype=float)
+            across_a, across_b = _perpendicular_axes(direction)
+            offsets = (
+                0.5
+                * diameter_mm
+                * (pupil_x[:, None] * across_a[None, :] + pupil_y[:, None] * across_b[None, :])
+            )
+            rays = RealRays(
+                x=offsets[:, 0],
+                y=offsets[:, 1],
+                z=mirror_z + offsets[:, 2],
+                L=ones * direction[0],
+                M=ones * direction[1],
+                N=ones * direction[2],
+                intensity=ones,
+                wavelength=ones * wavelength_um,
+            )
+            optic.surfaces.trace(rays, skip=fold.next_surface)
+            extent = _empty_extent(optic, mirror_faces)
+            _record_trace(extent, optic, mirror_faces, first_surface=fold.next_surface)
+            extents.append(extent)
+    except Exception:  # Optiland cannot trace every system it can read
+        return None
+    return extents
+
+
+def _merged_extent(extents: Sequence[RayExtent]) -> RayExtent:
+    """The extent of the rays of all of several extents: the largest of each entry."""
+    return RayExtent(
+        radius=np.max([extent.radius for extent in extents], axis=0),
+        abs_x=np.max([extent.abs_x for extent in extents], axis=0),
+        abs_y=np.max([extent.abs_y for extent in extents], axis=0),
+        fold_radius_mm=np.max([extent.fold_radius_mm for extent in extents], axis=0),
+    )
+
+
+def _perpendicular_axes(direction: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Two unit vectors at right angles to each other and to ``direction``; for a beam along
+    z they are x and y."""
+    first = np.cross([0.0, 1.0, 0.0], direction)
+    first /= np.linalg.norm(first)
+    return first, np.cross(direction, first)
+
+
+def _vertex_z(optic) -> list[float]:
+    """Each surface's vertex z in Optiland's global coordinates."""
+    return [
+        float(np.asarray(surface.geometry.cs.position_in_gcs).ravel()[2])
+        for surface in optic.surfaces.surfaces
+    ]
+
+
+def _empty_extent(optic, mirror_faces: Sequence[MirrorFace]) -> RayExtent:
+    """An extent of zeros: one entry per surface of the file, one per fold mirror."""
+    extent = RayExtent(*(np.zeros(len(optic.surfaces.surfaces)) for _ in range(3)))
+    extent.fold_radius_mm = np.zeros(len(mirror_faces))
+    return extent
+
+
+def _record_trace(
+    extent: RayExtent,
+    optic,
+    mirror_faces: Sequence[MirrorFace],
+    first_surface: int,
+) -> None:
+    """Widen ``extent`` by the rays Optiland has just traced, from ``first_surface`` on.
+
+    Surfaces before ``first_surface`` were not traced, and a fold mirror that follows an earlier
+    surface is not in the rays' path: they get no entry.
+    """
+    vertex_z = _vertex_z(optic)
+    x, y, intensity = (
+        _every_surface(getattr(optic.surfaces, name), first_surface)
+        for name in ("x", "y", "intensity")
+    )
+    # A ray arrives at a surface if it got through the one before.
+    arrived = np.ones_like(intensity, dtype=bool)
+    arrived[1:] = intensity[:-1] > 0
+    arrived[:first_surface] = False
+    arrived[first_surface] = True
+    extent.radius = np.maximum(
+        extent.radius, _largest_arriving(np.hypot(np.abs(x), np.abs(y)), arrived)
+    )
+    extent.abs_x = np.maximum(extent.abs_x, _largest_arriving(np.abs(x), arrived))
+    extent.abs_y = np.maximum(extent.abs_y, _largest_arriving(np.abs(y), arrived))
+    for number, face in enumerate(mirror_faces):
+        if face.fold.previous_surface < first_surface:
+            continue
+        radius = radius_on_face(optic, face, vertex_z, x, y, arrived, first_surface)
+        extent.fold_radius_mm[number] = max(extent.fold_radius_mm[number], radius)
+
+
+def _every_surface(recorded, first_surface: int) -> np.ndarray:
+    """Optiland's record of a trace as a row for every surface: it records none for the
+    surfaces it skipped, which get zeros."""
+    recorded = np.asarray(recorded, dtype=float)
+    return np.concatenate([np.zeros((first_surface, recorded.shape[1])), recorded])
 
 
 def _largest_arriving(values: np.ndarray, arrived: np.ndarray) -> np.ndarray:
@@ -139,9 +281,12 @@ def note_lenses_that_block_more_than_zemax(
             position = max(overshoots_mm, key=lambda number: overshoots_mm[number])
             if overshoots_mm[position] <= 0.0:
                 continue  # no difference from Zemax
+            scan = _scanning_mirror_tilts_reaching(
+                ray_extent, numbers[position], surface_sizes_mm[position]
+            )
             effect = (
                 f"some of the file's rays reach {ray_extent.radius[numbers[position]]:.1f} mm "
-                "from the axis there, so RayCrafter blocks rays that Zemax lets through"
+                f"from the axis there{scan}, so RayCrafter blocks rays that Zemax lets through"
             )
         else:
             position = unsized[0]
@@ -158,6 +303,22 @@ def note_lenses_that_block_more_than_zemax(
             f"RayCrafter blocks rays outside {size} ({2 * surface_sizes_mm[position]:g} mm "
             f"across); {effect}."
         )
+
+
+def _scanning_mirror_tilts_reaching(
+    extent: RayExtent, surface: int, semi_aperture_mm: float
+) -> str:
+    """ " (the scanning mirror's beams at -10, 10 degrees)": the tilts of a scanning mirror
+    whose beam reaches beyond ``semi_aperture_mm`` at this surface; "" if none does (or the
+    file has no scanning mirror)."""
+    tilts = sorted(
+        tilt
+        for tilt, radius in extent.radius_by_galvo_tilt.items()
+        if radius[surface] > semi_aperture_mm
+    )
+    if not tilts:
+        return ""
+    return f" (at scanning mirror tilts of {', '.join(f'{tilt:g}' for tilt in tilts)} degrees)"
 
 
 def narrow_beams_to_front_aperture(
