@@ -38,6 +38,13 @@ Tests: unit `test_physics` (ACT508-200-A BFL etc.; must always pass) `test_fast_
   `BeamField.round_across_beam` (#208): `launch_beam` stretches y by 1/cos(angle) (`_y_stretch`;
   vergence works from the stretched height); the only place the geometry lives. No effect while
   the flds fill the stop (`_Aim`) or the scan mirror is on. `TiltedBeam` ignores the x tilt.
+  Pupil coordinates mean the entrance pupil also while the stop is filled (#212): `_pupil_signs`
+  reads from the aiming's Jacobian (stop position per unknown) whether the stop is an inverted
+  image of the entrance pupil, per axis, and `_Aim._targets` then aims at -(px, py) of the stop.
+  Fans, spots by pupil point, wavefront maps and the like then run as in Zemax, whose (px, py)
+  is at the entrance pupil. Assumed for real aiming too (no Zemax run has an inverted stop with
+  RAIM on); a beam's unknowns are its place at SP, an object point's its slopes (entrance pupil
+  assumed in front of the object).
 - `c.aiming`: `aim`, the vectorised Newton/Broyden solver for real ray aiming (no optics).
 - `c.scan_mirror`: the mirror on SP, over- (#79) or underfilled (`ScanMirror.underfilled`, #208): `set_scan_mirror` (rules: the scan it
   takes from the flds and the flds it then makes), what may be edited meanwhile
@@ -284,3 +291,8 @@ traced to the turned face and reflected; rays outside the ellipse are blocked. R
 W: reflection keeps a beam round across itself, so the stage-1 geometry (`round_across_beam`)
 comes out exactly (tested against it) while the clipping and thickness motion need the real
 reflection; the beam's centre is where the face meets the laser's axis.
+
+### 261203 Pupil coordinates stay at the entrance pupil when the stop is inverted (#212)
+D: when the fields fill a stop that is an inverted image of the entrance pupil (a relay before it), (px, py) is aimed at -(px, py) times the stop's radius, so the pupil coordinate keeps its sign at the entrance, as in Zemax. Decided from the aiming's own Jacobian, per axis; no setting.
+W: with (px, py) at the stop, the fan of relay_custom_spha came out reversed (+7.488 mm where Zemax has -7.488 mm). Upright stops are untouched (sign +1).
+X: the issue's "state the fan's convention and keep the sign" was not needed; one convention (entrance pupil) everywhere.
