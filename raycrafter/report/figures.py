@@ -588,7 +588,7 @@ def draw_ray_fan(fan: RayFanResult) -> Figure:
 
 
 def draw_field_curvature(curvature: FieldCurvatureResult, current_angle: float) -> Figure:
-    """Best-focus shift against field angle; a dashed line marks the current beam angle. With
+    """Focus shift against field angle (as Zemax's plot); a dashed line marks the current beam angle. With
     nothing to show, the title says why."""
     figure, axes = new_axes(
         WIDE_FIGURE_SIZE, WIDE_MARGINS, "focus shift from image plane (mm)", "field angle (deg)"
