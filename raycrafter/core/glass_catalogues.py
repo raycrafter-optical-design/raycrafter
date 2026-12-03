@@ -61,6 +61,13 @@ DEFAULT_CATALOGUES = (
     "LIGHTPATH",
     "NSG",
 )
+# Schott's SF5, SF10 and SF11 were loaded under this Optiland reference (before #216), which makes
+# Optiland's ZMX writer put the glass's n_d and V_d on the GLAS line. The exports made then have
+# them, so they are kept: an export that changes needs a new Zemax run. Zemax resolves a
+# catalogue glass by name and ignores them.
+EXPORT_WITH_NUMBERS = {"SF5", "SF10", "SF11"}
+EXPORT_REFERENCE = "SCHOTT-SF"
+
 # Optiland's folders of the glass makers that are catalogues of Zemax's. (Its "misc", "ami",
 # "barberini" and "vitron" folders are not Zemax's MISC and the like, so they are left out.)
 _OPTILAND_FOLDERS = {
@@ -179,7 +186,11 @@ class _CatalogueGlass(Material):
 
     def __init__(self, entry: GlassEntry) -> None:
         self.name = entry.name
-        self.reference = None
+        self.reference = (
+            EXPORT_REFERENCE
+            if entry.catalogue == "SCHOTT" and entry.name.upper() in EXPORT_WITH_NUMBERS
+            else None
+        )
         self.min_wavelength = None
         self.max_wavelength = None
         self._catalog = entry.catalogue.lower()

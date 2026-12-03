@@ -213,3 +213,20 @@ def test_optiland_still_needs_the_glass_lookup_workaround():
         sf3, b270 = Material("SF3"), Material("B270")
     assert index(sf3, 0.5875618) > 2.0  # LASF35's, not SF3's 1.74
     assert abs(index(b270, 0.5876) - index(glass("B270"), 0.5876)) > 5e-5
+
+
+def test_a_catalogue_glass_keeps_the_nd_and_vd_it_was_exported_with(tmp_path):
+    """An export that changes needs a new Zemax run: SF5's GLAS line has had its n_d and V_d
+    since before #216, and N-BK7's has had none."""
+    model = OpticalModel()
+    model.add_lens("AC254-100-A")  # N-BK7 and SF5
+    path = tmp_path / "design.zmx"
+    model.save_zmx(str(path))
+    lines = {
+        words[1]: words
+        for words in (line.split() for line in path.read_text().splitlines())
+        if words[:1] == ["GLAS"]
+    }
+    assert float(lines["SF5"][4]) == pytest.approx(1.6726934618905656)
+    assert float(lines["SF5"][5]) == pytest.approx(32.196378117236392)
+    assert float(lines["N-BK7"][4]) == 0.0
