@@ -628,7 +628,10 @@ def test_a_patent_lens_with_real_ray_aiming_is_traced_as_optiland_aims_the_file(
     # height. Reference: Optiland reading the file itself, with its real ray aiming, on a
     # hexapolar pattern over the inner half of the pupil (the lens rims, which Optiland does
     # not read, block nothing there). Before #204 RayCrafter lost the chief ray of the two
-    # off-axis fields (a beam centred on the first lens misses the stop).
+    # off-axis fields (a beam centred on the first lens misses the stop). The fields are given
+    # as real image heights, and Optiland turns those into angles with its paraxial aiming; the
+    # reference is therefore the file with the fields given as the angles RayCrafter solved
+    # for its own (stop-centred) chief rays, which must land on the file's heights.
     from raycrafter.core.optic_builder import build_optic
     from raycrafter.core.ray_launch import launch_rays, pupil_points, trace_rays, transmitted
 
@@ -636,46 +639,53 @@ def test_a_patent_lens_with_real_ray_aiming_is_traced_as_optiland_aims_the_file(
     # The file's SK55 is Schott's (it lists SCHOTT first), which RayCrafter now uses, but
     # Optiland's reader takes Hikari's Q-SK55S for the name, and the numbers below were measured
     # with that glass. Naming it makes both programs read the same glass.
+    text = original.read_bytes().decode("utf-16").replace("GLAS SK55", "GLAS Q-SK55S")
     path = tmp_path / "patent_lens.zmx"
-    path.write_bytes(
-        original.read_bytes().decode("utf-16").replace("GLAS SK55", "GLAS Q-SK55S").encode("utf-16")
-    )
+    path.write_bytes(text.encode("utf-16"))
     loaded = load_zmx(str(path), OpticalModel().catalog)
     state = loaded.state
     assert state.fields_fill_stop
     assert any("real ray aiming is reproduced" in note for note in loaded.notes)
+    assert any("aimed through the stop" in note for note in loaded.notes)
+
+    # The file's angles, as RayCrafter has them, in place of its image heights.
+    file_heights_mm = [0.0, 15.0, 21.0]  # the file's YFLN, real image heights
+    angles_deg = [field.angle_deg for field in state.fields[:3]]
+    angle_text = text.replace("FTYP 3 0 3 3", "FTYP 0 0 3 3").replace(
+        "YFLN 0 1.5E+1 2.1E+1", f"YFLN 0 {angles_deg[1]!r} {angles_deg[2]!r}"
+    )
+    angle_path = tmp_path / "patent_lens_angles.zmx"
+    angle_path.write_bytes(angle_text.encode("utf-16"))
 
     pupil_x, pupil_y = pupil_points("hexapolar", 6)
     pupil_x, pupil_y = 0.5 * pupil_x, 0.5 * pupil_y
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        optic = load_zemax_file(str(path))
+        optic = load_zemax_file(str(angle_path))
     optic.ray_tracer.set_aiming("robust")
     wavelength_um = float(optic.wavelengths.primary_wavelength.value)
-    # Measured on this file: Optiland's chief ray lands at 0, 14.9807 and 20.9375 mm, and the RMS
-    # radius of the inner-half pupil pattern is 101.378, 112.713 and 150.336 um. (Its paraxial
-    # aiming gives chief rays at 15.0000 and 21.0000 mm and RMS 98.9, 93.0 and 110.6 um.)
-    file_heights_mm = [0.0, 15.0, 21.0]  # the file's YFLN, real image heights
-    expected = [(0.0, 101.378), (14.9807, 112.713), (20.9375, 150.336)]
     ray_count = len(pupil_x)
     ours = build_optic(state)
-    for field, height_mm, (chief_mm, rms_um) in zip(state.fields[:3], file_heights_mm, expected):
+    for number, (field, height_mm) in enumerate(zip(state.fields[:3], file_heights_mm)):
         reference = optic.trace_generic(
             np.zeros(ray_count),
-            np.full(ray_count, height_mm / max(file_heights_mm)),
+            np.full(ray_count, angles_deg[number] / angles_deg[2]),
             pupil_x,
             pupil_y,
             wavelength_um,
         )
         rays = trace_rays(ours, launch_rays(state, field, ours, pupil_x, pupil_y))
         assert transmitted(rays).all()
+        # RayCrafter's chief ray lands on the height the file asked for, as Zemax's does.
+        assert float(np.asarray(rays.y)[0]) == pytest.approx(height_mm, abs=1e-6)
+        assert float(np.asarray(reference.y)[0]) == pytest.approx(height_mm, abs=1e-3)
+        spot_rms_um = []
         for result in (reference, rays):
             y_mm, x_mm = np.asarray(result.y, dtype=float), np.asarray(result.x, dtype=float)
-            assert y_mm[0] == pytest.approx(chief_mm, abs=1e-3)
-            spot_rms_um = 1000.0 * np.sqrt(
-                np.mean((x_mm - x_mm.mean()) ** 2 + (y_mm - y_mm.mean()) ** 2)
+            spot_rms_um.append(
+                1000.0 * np.sqrt(np.mean((x_mm - x_mm.mean()) ** 2 + (y_mm - y_mm.mean()) ** 2))
             )
-            assert spot_rms_um == pytest.approx(rms_um, rel=1e-3)
+        assert spot_rms_um[1] == pytest.approx(spot_rms_um[0], rel=1e-3)
 
 
 def test_a_patent_lens_with_aiming_off_is_launched_at_the_paraxial_pupil_as_optiland_aims_it(
@@ -857,3 +867,34 @@ def test_a_file_with_a_field_of_90_degrees_or_more_is_refused(tmp_path):
     text = zmx_text([plain("INFINITY"), plain(4, 0.02, "STOP", BK7), plain(100, 0.0), plain(0)])
     text = text.replace("YFLN 0 4 8\n", "YFLN 0 4 93\n")
     assert "93 degrees is not possible" in refusal(tmp_path, text)
+
+
+def chief_ray_heights_mm(state) -> list[float]:
+    """Where each field's chief ray (the middle of its pupil) lands on the image plane."""
+    from raycrafter.core.optic_builder import build_optic
+    from raycrafter.core.ray_launch import launch_rays, trace_rays
+
+    optic = build_optic(state)
+    heights = []
+    for field in state.fields:
+        rays = trace_rays(optic, launch_rays(state, field, optic, np.zeros(1), np.zeros(1)))
+        heights.append(float(np.asarray(rays.y)[0]))
+    return heights
+
+
+@pytest.mark.parametrize("raim", ["real", "off"])
+def test_real_image_heights_are_met_by_the_chief_ray_as_the_file_aims_it(tmp_path, raim):
+    # With real aiming the chief ray goes through the stop's centre, not through the paraxial
+    # pupil's, so Optiland's angle for a height (found through the paraxial pupil) puts it
+    # elsewhere: the import solves for the angle again (#204). With aiming off the beams do go
+    # through the paraxial pupil, and Optiland's angle already puts the chief ray on the height.
+    from tests.test_unit.test_zmx_unfold import load
+
+    text = interior_stop_text(raim).replace("FTYP 0 0 3 1", "FTYP 3 0 3 1")
+    text = text.replace("YFLN 0 4 8", "YFLN 0 3 6")
+    loaded = load(tmp_path, text)
+    assert loaded.state.fields_fill_stop == (raim == "real")
+    assert any("1.5 mm" in note or "3 mm is" in note for note in loaded.notes)
+    assert chief_ray_heights_mm(loaded.state) == pytest.approx([0.0, 3.0, 6.0], abs=1e-6)
+    moved = [note for note in loaded.notes if "aimed through the stop" in note]
+    assert bool(moved) == (raim == "real")
