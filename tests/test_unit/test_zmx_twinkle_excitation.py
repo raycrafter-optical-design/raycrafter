@@ -95,8 +95,11 @@ def test_the_excitation_rms_spot_matches_zemax(excitation, tilt_deg):
     # The import's beams are round across themselves (``round_across_beam``, #208). Measured
     # differences are 1.0% at most for galvo tilts up to 8 degrees. At +-10 degrees (14 degrees to
     # the axis) RayCrafter is 4.7% high; it was 1.8% low before the beams were round across
-    # themselves. Unexplained: the beam's sideways (x) tilt, turned into y by the import, is the
-    # likely cause (as for the wavefront below).
+    # themselves. There the beam is heavily vignetted in both: Zemax keeps 147 of the ~620
+    # wavefront samples it keeps at other angles, RayCrafter 36 of 70 spot rays, and Zemax's
+    # spot is one-sided (RMS 0.123 um in x, 0.016 in y). What cuts it is not round, so turning
+    # the beam's sideways tilt into y (as the import does) changes what is cut: at 10 degrees
+    # this compares vignetting, not the beam's width.
     tolerance = 0.05 if abs(tilt_deg) == 10.0 else 0.01
     spot_um = 1000.0 * trace_spot(excitation.state, light).rms_radius
     assert spot_um == pytest.approx(zemax_rms_um, rel=tolerance)
