@@ -81,7 +81,8 @@ Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane
   focal shift. A real focus: behind the last lens, within `FURTHEST_FOCUS_MM` (3000) of it,
   collimated or not, and narrower than `FOCUS_SHRINK` of the light at the lens (#167).
   Criterion at a real focus: `FOCUS_ON_SPOT` (default) or `FOCUS_ON_WAVEFRONT`
-  (`PupilWave.best_focus_offset_mm`, closed form). `OM.focus_criterion` = the window's choice
+  (`PupilWave.best_focus_offset_mm`, closed form for plane waves; repeated from the new plane,
+  at most `WAVEFRONT_FOCUS_STEPS`, because the exit pupil's sphere moves with it, #199). `OM.focus_criterion` = the window's choice
   (Focus button, "Lock focus"); not in OS, not saved. `Bench`/agents pass `criterion`, default spot.
 - `c.focal_links`: planes beside a lens or asm against its focal points (#57): `focal_links`
   (SP, apertures, IP), `gap_notes` (what SV's gap labels add), `planes_matter` (when "close but

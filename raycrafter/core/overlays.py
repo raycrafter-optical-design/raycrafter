@@ -36,7 +36,7 @@ from raycrafter.core.analysis import _ray_paths, transmitted
 from raycrafter.core.optic_builder import build_optic, is_afocal
 from raycrafter.core.ray_launch import join_rays, launch_fields_reporting, trace_rays
 from raycrafter.core.replacement import lenses_alone
-from raycrafter.core.state import AnyField, ObjectPoint, OpticalState
+from raycrafter.core.state import AnyField, BeamField, ObjectPoint, OpticalState
 from raycrafter.core.stop import (
     STOP_FILL_FRACTION,
     stop_index,
@@ -53,6 +53,7 @@ GROUPS = (RAYS, PUPILS, CARDINAL, LENGTHS)
 PARAXIAL_FRACTION = 1e-4
 PARAXIAL_ANGLE_DEG = 1e-3
 LARGEST_PUPIL_DISTANCE_MM = 1e5  # a pupil further than this is at infinity (telecentric)
+MIN_PUPIL_SLOPE = 1e-12  # a chief ray with less sideways slope than this never crosses the axis
 
 
 @dataclass
@@ -151,6 +152,43 @@ def compute_annotations(state: OpticalState) -> Annotations:
     _add_stop_rays_and_pupils(stopped, result)
     _add_cardinal_points(state, result)
     return result
+
+
+def exit_pupil_distance_mm(state: OpticalState) -> float | None:
+    """How far (mm, along the axis) the exit pupil is in front of the image plane, negative if
+    it is behind it (virtual); None if there is none (telecentric, or the rays near the axis
+    are blocked) or there is no lens.
+
+    The chief ray of the selected field put just off the axis, as the field launches it (so
+    through the middle of its beam, or of the stop where the rays are aimed at it), crosses
+    the axis there: it is the pupil of the light as it is traced (Zemax's pupil, for a beam
+    that pivots in front of the first lens). The ray is followed from where it meets the image
+    plane, so nothing depends on how the rays are drawn in front of it
+    (``compute_annotations`` reads two points of the drawn path, and aims at the first lens
+    where no stop is chosen).
+    """
+    if not state.lenses:
+        return None
+    optic = build_optic(state)
+    on_axis = _on_axis(state.selected_field)
+    if isinstance(on_axis, BeamField):  # an offset beam does not cross the axis at the pupil
+        on_axis = replace(on_axis, offset_mm=0.0)
+    light = _slightly_off_axis(on_axis, state)
+    launched, unaimable = launch_fields_reporting(state, [light], optic, np.zeros(1), np.zeros(1))
+    if unaimable:
+        return None
+    rays = trace_rays(optic, join_rays(launched))
+    if not transmitted(rays)[0]:
+        return None
+    position = np.array([float(getattr(rays, name)[0]) for name in "xy"])
+    heading = np.array([float(getattr(rays, name)[0]) for name in "LMN"])
+    axis_across = int(np.argmax(np.abs(heading[:2])))  # the sideways direction it moves most in
+    if abs(heading[axis_across]) < MIN_PUPIL_SLOPE:
+        return None
+    along_ray_mm = position[axis_across] / heading[axis_across]  # from the axis to the image
+    if abs(along_ray_mm) > LARGEST_PUPIL_DISTANCE_MM:
+        return None
+    return float(along_ray_mm * heading[2])
 
 
 def _on_axis(light: AnyField) -> AnyField:

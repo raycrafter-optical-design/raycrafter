@@ -70,7 +70,8 @@ Tests: unit `test_spot_weights` `test_pupil_fit` `test_physics` `test_fast_trace
 - `c.best_focus`: where straight rays have their smallest RMS, from positions and slopes:
   `best_focus_offset` (flat), `best_offset_on_image` (curved IP). Used by `c.focusing`,
   `c.focal_rays`, `c.focus_curves`, `c.key_planes`; its own module so they import no cycle.
-- `c.overlays`: `compute_annotations` -> `Annotations` (teaching overlays, #85): real chief and
+- `c.overlays`: `exit_pupil_distance_mm` (the exit pupil from the chief ray's end point and
+  direction; for `c.wavefront`); `compute_annotations` -> `Annotations` (teaching overlays, #85): real chief and
   marginal rays (aimed through the stop), stop and paraxial pupils (near-axis rays' axis
   crossings), cardinal points (OL paraxial of the lenses alone) and lengths; groups `RAYS`
   `PUPILS` `CARDINAL` `LENGTHS`. Wording in `r.explanations.TEACHING_EXPLANATIONS`.
@@ -98,9 +99,11 @@ Tests: unit `test_spot_weights` `test_pupil_fit` `test_physics` `test_fast_trace
   beams. Plot data: `plot_geometry`
   (`vignetting_curves`, `vignetting_text`, `vignetting_notes`); GUI `g.sweep_panels`.
 
-- `c.wavefront`: `trace_wavefronts` -> `PupilWave`: each ray's phase at the chief ray's point on
-  the IP (start path + OL's `opd` + plane-wave extrapolation; start and end paths times the SP and
-  IP media's n, #188; `cosine_l/m` are optical, n' times the ray's); wavefront error (piston and tilt
+- `c.wavefront`: `trace_wavefronts` -> `PupilWave`: each ray's phase about the exit pupil's
+  reference sphere centred on the chief ray's point on the IP, as Zemax's OPD (start path + OL's
+  `opd` + `_to_reference_sphere_mm`, whose radius is `c.overlays.exit_pupil_distance_mm` over the
+  chief ray's N; infinite = plane-wave extrapolation; start and end paths times the SP and
+  IP media's n, #188; `cosine_l/m` are the rays' own, optical, n' times them); wavefront error (piston and tilt
   removed), PSF (Debye sum, `intensity`), `strehl` (peak search). `compute_psf` -> `PsfResult`
   (#49), `compute_wavefront_vs_field` -> `WavefrontVsFieldResult` (#47). Collimated output:
   `PupilWave.against_plane_wave` (`collimated` in the result; no PSF). Grids: `pupil_grid`,
@@ -196,10 +199,17 @@ result's `airy_note`, `figures.note_airy`, `analysis_panels.show_airy_note`).
 - `c.wavefront` uses its own rays, so offsets, a filled stop and vignetting count (OL's wavefront
   ignores them, #10). Only the `opd` is OL's, corrected for paraxial lenses
   (`c.ideal_lens_path`). Checked against OL on axis, theory, and SMOD4.5 against Zemax.
-- Zemax's "RMS wavefront" is OPD about the exit-pupil reference sphere (finite radius); ours is the
-  plane-wave phase at the chief image point (infinite radius). Same for a focused image with a
-  small spot, up to waves for an aberrated or defocused one (#219; recipe there). Zemax's
-  rays_at_image.csv `opd` is minus the path.
+- Phases are about the exit-pupil reference sphere, as Zemax's OPD (#199; #219 had found it for
+  the RMS wavefront number): per ray 1e-7 waves against Zemax's rays_at_image.csv `opd` (minus
+  the path) on the fold designs, 1e-5 on an object under a coverslip (virtual pupil). The plane-wave
+  phase (infinite radius) is wrong by s^2 / 2 R for a ray s from the chief ray: 0.1 wave and an
+  MTF off by 0.1 for a 50 um spot with R = 39 mm. The pupil is the paraxial one, found from the
+  chief ray as launched (`exit_pupil_distance_mm`; for a beam, with its offset removed). Do not
+  use `compute_annotations`' exit pupil for it: where no stop is chosen that aims the chief ray
+  at the first lens's centre, not along the beam as launched (fold_SMOD45: 0.16 mm against Zemax's
+  76.35, which is the beam's own chief ray; the exported ZMX has its stop at the beam's pivot).
+  The direction cosines stay the rays' own: pairing the sphere phase with the cosines of where each
+  ray meets the sphere made the MTF worse (0.095 against 0.012 at 2 deg, fold_one_up).
 - Sums over a wavefront's rays assume equal area of pupil per ray (PSF, RMS, tilt fit); the box
   grid keeps that. Each ray's brightness is that of its place in the whole pupil. The chief ray
   (pupil 0, 0) is always traced as the reference; if it is blocked, the reference is the mean of
@@ -498,3 +508,21 @@ agree to 1e-15 on every ideal-lens evaluation design. The #217 Fail rows were no
 objects fill the pupil differently (#220), and RMS wavefront uses a different reference (#219).
 N: Strehl ratios move by up to 0.01 (SMOD4.5 10 deg 0.308 Zemax, 0.351 now, 0.361 before); RMS
 wavefront against field by 0.15 waves of 5.6 on the telescopes (still wrong: #219).
+
+### 261203 Phases about the exit pupil's reference sphere, as Zemax's OPD (#199, #219)
+D: `c.wavefront` takes each ray to the sphere centred on the chief ray's image point through the
+exit pupil (radius = pupil distance / N of the chief ray, negative for a virtual pupil), not to
+the plane wave at that point. The PSF, Strehl ratio, RMS wavefront, MTF and the autofocus by
+wavefront all use the one phase. Rob: match Zemax. (Decided here, not in #219 as planned, because
+the MTF of the fold designs at 2 deg, 0.12 off, was this term.)
+W: per ray it reproduces Zemax's OPD to 1e-7 waves (fold_one_up 2 deg), 1.6e-5 (object under a
+coverslip, virtual pupil), 1e-4 (Galilean telescope with an eye, virtual pupil). The old phase
+dropped s^2 / 2 R for a ray s from the chief ray. Fold designs at 2 deg: MTF difference 0.12 ->
+0.012, RMS wavefront through the cut pupil 0.392 -> 0.353 (Zemax's map 0.347). The finite pupil
+only matters where the spot is not tiny against R, so on-axis and fine images are unchanged.
+X: the plane-wave phase at the image point of 261129 for the RMS number only.
+N: Strehl against Zemax's Huygens PSF does not follow: fold_one_up 2 deg 0.096 -> 0.090 (Zemax
+0.077), object under a coverslip 0.959 -> 0.954 (0.961), fold_clipping_mirror 0.190 -> 0.201
+(0.157; #198). Left: fold_SMOD45/`SMOD4.5` (the last element is an ideal lens: per-ray OPD
+differs from Zemax's by 0.019 waves RMS at 10 deg in smooth fourth-order terms) and the
+`asphere_Edmund67248` 1 deg MTF (0.02: unchanged by the sphere or by finer sampling).
