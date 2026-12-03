@@ -408,9 +408,9 @@ def set_gaussian_apodization(lines: list[str], fill_factor: float = 1.0) -> list
     (``beam_profile``), so G = 1 / F^2: 1 where the edge is the 1/e^2 radius.
     Optiland 0.6.3 writes no apodization, so Zemax would analyse uniform light.
 
-    ``GFAC`` is taken to be the factor and then the type (0 none, 1 Gaussian) of the system
-    apodization: Zemax-saved files carry ``GFAC 0 0``. Not yet confirmed in OpticStudio
-    (round_apodization_01, which has a file with a factor other than 1 to settle the order).
+    ``GFAC`` is the factor and then the type (0 none, 1 Gaussian) of the system apodization:
+    OpticStudio reads ``GFAC 0.25 1`` as Gaussian with factor 0.25 (the ``evaluation`` design
+    ``apodization_gaussian_overfilled``).
     """
     factor = 1.0 / fill_factor**2
     first_surface = next(number for number, line in enumerate(lines) if line.startswith("SURF "))

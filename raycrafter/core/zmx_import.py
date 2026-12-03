@@ -45,8 +45,9 @@ surface is imported as it is.
 Because the import is lossy, the file's exact bytes are kept with the design
 (``OpticalState.imported_from``) and saved in its project file, so it can be imported again.
 
-Fields and the stop are in ``zmx_import_fields``: the stop is made the aperture stop, and each
-field angle and wavelength a RayCrafter field. A real finite object becomes object points
+Fields, the stop and the pupil apodization are in ``zmx_import_fields``: the stop is made the
+aperture stop, each field angle and wavelength a RayCrafter field, and a Gaussian apodization
+a Gaussian beam profile. A real finite object becomes object points
 (``zmx_import_object``). Clear apertures, and what the file's rays do at
 them, are in ``zmx_import_apertures``, which also makes an aperture element of each aperture on
 a surface in air (a baffle, a dummy surface) behind the source plane. What the file says about
@@ -100,6 +101,7 @@ from raycrafter.core.zmx_import_apertures import (
     traced_ray_extent,
 )
 from raycrafter.core.zmx_import_fields import (
+    apply_apodization,
     fields_from_optic,
     mark_stop,
     settle_stop_in_air,
@@ -272,6 +274,7 @@ def load_zmx(file_path: str, catalog: LensCatalog) -> ZmxImport:
     )
     if air_stop is not None:
         settle_stop_in_air(state, air_stop, notes)
+    apply_apodization(text, optic, state, notes)
     make_room_for_image(state, notes)
     notes += _ray_aiming_notes(text, state.fields_fill_stop)
     # The file itself (as it was, folds and all), and the bench as imported, are kept with the

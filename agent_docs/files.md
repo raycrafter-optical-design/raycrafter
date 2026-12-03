@@ -38,6 +38,8 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   each fold mirror), the notes on surfaces that block more than Zemax (per surface), `apertures_from_air`
   (air apertures -> `PlacedAperture`s, or a note why not), `apertures_for_media` (a `MediumFace`
   -> an aperture holding the medium) and `make_room_for_image`.
+- `c.zmx_import_fields.apply_apodization`: `GFAC G 1` -> Gaussian beams, fill factor
+  1/sqrt(G); a note where it cannot be held (not Gaussian, object points, edge not the pupil).
 - `c.zmx_import_fields`: stop (`mark_stop`, `stop_in_air`, `settle_stop_in_air`) and fields
   (`fields_from_optic` -> `ImportedFields`, field angles). Beams only: collimated, or converging
   to a virtual object (negative object distance).
@@ -404,3 +406,8 @@ about the axis into y (RaCr beams tilt in y only), with a note. Rob's choice.
 W: exact for round optics after it (TWINKLE scan lens: image radius to 0.14 um of Zemax);
 x+y tilts in OS (#136) rejected for now. Beams are D wide in the SP plane, not across
 themselves: RMS spot 1.8% and wavefront 5% under Zemax at 8 degrees, noted.
+
+### 261203 ZMX import reads Gaussian apodization (#199)
+D: `GFAC G 1` -> Gaussian beams with F = 1/sqrt(G), only where the beams are as wide as an
+EPD or fill the stop; otherwise uniform, with a note. Zemax read `GFAC 0.25 1` as factor 0.25.
+W: dropping it silently was the main MTF difference on SMOD4.5 (0.078 on axis; 0.008 with it).
