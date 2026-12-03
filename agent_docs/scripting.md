@@ -82,7 +82,8 @@ name to `READ_ONLY_TOOL_NAMES` or `EDITING_TOOL_NAMES` in `ct.tools` (editing on
 window redraw; `m.server` publishes `TOOL_NAMES`); a read-only one that can take long (more than
 about 0.1 s, or growing with a size argument) also to `BACKGROUND_TOOL_NAMES` -> `Bench` method in `api` or a mixin ->
 tests in `test_mcp_tools` and `test_api`. Rules stay in `c`; never re-check them here.
-New element or fld property (e.g. `round_across_beam`, #208, a bool: `set_field_value`'s
+New element or fld property (e.g. `angle_x_deg` / `offset_x_mm`, #210, in `set_field`, `FieldInfo`,
+`_field_properties`, `_FIELD_PROPERTY_NAMES`; `round_across_beam`, #208, a bool: `set_field_value`'s
 `FLAG_ATTRIBUTES`; `Bench.set_field` sends it as a bool): also `_element_properties` / `_field_properties` +
 `_FIELD_PROPERTY_NAMES` (`ct.tools`) and `ElementInfo` / `FieldInfo` filled by `_element_info` /
 `_field_info` (`api`). New plot: `PLOT_KINDS` (report3d.md); tests draw every kind, so one that

@@ -1,6 +1,7 @@
 """A beam round across itself (#208): ``BeamField.round_across_beam``, against hand values."""
 
 import math
+from dataclasses import replace
 
 import numpy as np
 import pytest
@@ -14,7 +15,6 @@ from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.project_file import project_from_dict, project_to_dict
 from raycrafter.core.ray_launch import (
     AXIS_START_Z,
-    TiltedBeam,
     beam_at_first_lens,
     launch_beam,
     launch_rays,
@@ -102,9 +102,9 @@ def test_a_converging_round_beam_still_aims_every_ray_at_one_point():
     assert x_there == pytest.approx(0.0, abs=1e-9)
 
 
-def test_a_tilted_beam_copy_keeps_the_setting():
+def test_a_beam_copy_keeps_the_setting():
     beam = BeamField(round_across_beam=True)
-    assert TiltedBeam.from_beam(beam, 1.0).round_across_beam is True
+    assert replace(beam, angle_x_deg=1.0).round_across_beam is True
     assert beam_at_first_lens(OpticalModel().state, beam).round_across_beam is True
 
 

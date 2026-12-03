@@ -173,7 +173,9 @@ def _angular_magnification(state: OpticalState, beam: BeamField, optic: Optic) -
     The beam is traced on the axis and tilted by TILT_STEP_DEG; the ratio is of the slopes
     (tangents) in y of the two chief rays. NaN if either is blocked.
     """
-    tilted: list[AnyField] = [replace(beam, angle_deg=angle) for angle in (0.0, TILT_STEP_DEG)]
+    tilted: list[AnyField] = [
+        replace(beam, angle_deg=angle, angle_x_deg=0.0) for angle in (0.0, TILT_STEP_DEG)
+    ]
     centre = np.zeros(1)
     rays = trace_rays(optic, join_rays(launch_fields(state, tilted, optic, centre, centre)))
     if not transmitted(rays).all():

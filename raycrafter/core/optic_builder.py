@@ -214,6 +214,7 @@ def build_optic_for_beam(
     beam: BeamField,
     field_angles: list[float] | None = None,
     beam_diameter_mm: float | None = None,
+    field_angles_x: list[float] | None = None,
 ) -> Optic:
     """The Optiland system with Optiland's own object, pupil and field set up for one beam.
 
@@ -228,10 +229,14 @@ def build_optic_for_beam(
         Sets the object distance (from the vergence), the entrance pupil diameter and the
         wavelength.
     field_angles : list of float, optional
-        Field angles in degrees. By default there is one field, at the beam's angle.
+        Field angles in y, in degrees. By default there is one field, at the beam's angle to
+        the axis (which for a beam tilted in x too is a turn in y: a bench of round lenses
+        gives the same, turned about the axis).
     beam_diameter_mm : float, optional
         Use this entrance pupil diameter instead of the beam's (the MTF uses the part of the
         beam that gets through; see ``analysis.transmitted_beam_diameter``).
+    field_angles_x : list of float, optional
+        The fields' angles in x, one for each of ``field_angles``; by default all 0.
 
     Returns
     -------
@@ -254,8 +259,10 @@ def build_optic_for_beam(
         optic, state, "EPD", beam.diameter_mm if beam_diameter_mm is None else beam_diameter_mm
     )
     optic.fields.set_type("angle")
-    for angle in field_angles if field_angles is not None else [abs(beam.angle_deg)]:
-        optic.fields.add(y=angle)
+    angles = field_angles if field_angles is not None else [beam.angle_to_axis_deg]
+    angles_x = field_angles_x if field_angles_x is not None else [0.0] * len(angles)
+    for angle, angle_x in zip(angles, angles_x, strict=True):
+        optic.fields.add(x=angle_x, y=angle)
     optic.wavelengths.add(beam.wavelength_um, is_primary=True)
     return optic
 

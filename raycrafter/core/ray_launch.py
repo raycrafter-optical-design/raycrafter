@@ -14,17 +14,18 @@ so the side view can draw it from there. Each ray's height and slope are worked 
 where it crosses the beam's reference plane (the source plane, ``OpticalState.source_z``):
 
 - a ray at pupil point (px, py), normalised to the beam radius r, crosses the reference
-  plane at x = px r, y = offset + py r;
+  plane at x = offset_x + px r, y = offset + py r;
 - its slope is the beam angle plus the vergence: dy/dz = tan(angle) - V py r and
-  dx/dz = -V px r (plus tan(angle_x) for a ``TiltedBeam``), with V in 1/mm. A converging
+  dx/dz = tan(angle_x) - V px r, with V in 1/mm. A converging
   beam (V > 0) thus aims at a point 1000/V mm beyond the reference plane, which is how a
   real point object would light the lens.
 
 An object point (``ObjectPoint``, ``launch_from_point``) is a point on the source plane, and
 its rays start there and run to the entrance pupil, as in Zemax (see ``launch_from_point``).
 
-A beam with ``round_across_beam`` fills diameter in x and diameter / cos(angle) in y there
-(``_y_stretch``): a laser beam is round across itself, and a mirror does not change that.
+A beam with ``round_across_beam`` fills an ellipse there, ``diameter`` wide and ``diameter`` /
+cos(angle to the axis) long along the projection of its tilt (``_section_offsets``): a laser
+beam is round across itself, and a mirror does not change that.
 
 With the scan mirror on (``raycrafter.core.scan_mirror``), a beam's rays instead fill the face
 of the mirror turned for its angle: (px, py) says where on the face a ray leaves it.
@@ -47,7 +48,7 @@ all, e.g. because the source is imaged onto the stop, is launched as described
 
 from __future__ import annotations
 
-from dataclasses import dataclass, fields, replace
+from dataclasses import dataclass, replace
 
 import numpy as np
 from optiland.distribution import create_distribution
@@ -72,40 +73,37 @@ WARM_AIM_TOLERANCE = 1e-5  # ... a little coarser when starting from the last so
 MIN_AIM_TOLERANCE_MM = 1e-7  # ... but no finer than this, e.g. for a closed aperture
 
 
-@dataclass
-class TiltedBeam(BeamField):
-    """A beam tilted in x as well, for a two-dimensional scan or a small turn of a field to the
-    side (``field_sweep``, ``distortion``, ``vignetting``).
-
-    A design's fields tilt in y only: this kind is made by analyses and never put in an
-    ``OpticalState``. Its slope in x is tan(``angle_x_deg``), added as the y angle's is.
-    """
-
-    angle_x_deg: float = 0.0
-
-    @classmethod
-    def from_beam(cls, beam: BeamField, angle_x_deg: float) -> TiltedBeam:
-        """A copy of ``beam`` tilted by ``angle_x_deg`` in x."""
-        properties = {each.name: getattr(beam, each.name) for each in fields(BeamField)}
-        return cls(**properties, angle_x_deg=float(angle_x_deg))
-
-
 def _slope_x(beam: BeamField) -> float:
-    """dx/dz of a beam's central ray: 0 unless it is a ``TiltedBeam``."""
-    if not isinstance(beam, TiltedBeam):
-        return 0.0
+    """dx/dz of a beam's central ray."""
     return float(np.tan(np.radians(beam.angle_x_deg)))
 
 
-def _y_stretch(beam: BeamField) -> float:
-    """How much longer in y than in x the beam is where it crosses the source plane: 1 for a
-    beam round in that plane, 1 / cos(angle) for one round across itself.
+def _slope_y(beam: BeamField) -> float:
+    """dy/dz of a beam's central ray."""
+    return float(np.tan(np.radians(beam.angle_deg)))
 
-    Only the tilt in y is counted: a ``TiltedBeam``'s small turn to the side is not.
+
+def _section_offsets(
+    beam: BeamField, pupil_x: np.ndarray, pupil_y: np.ndarray
+) -> tuple[np.ndarray, np.ndarray]:
+    """Where each ray crosses the source plane, from the beam's centre there (x, y, mm).
+
+    A beam round in the source plane: pupil point times radius. A beam round across itself
+    (``round_across_beam``) cuts the plane in an ellipse, 1 / cos(angle to the axis) longer
+    along the projection of its direction on the plane (a tilt in y alone: along y) and as
+    wide across it as the beam is, so the circle of pupil points is stretched along that
+    direction.
     """
+    radius_mm = beam.diameter_mm / 2.0
+    offset_x, offset_y = pupil_x * radius_mm, pupil_y * radius_mm
     if not beam.round_across_beam:
-        return 1.0
-    return 1.0 / float(np.cos(np.radians(beam.angle_deg)))
+        return offset_x, offset_y
+    slope = float(np.hypot(_slope_x(beam), _slope_y(beam)))
+    if slope == 0.0:
+        return offset_x, offset_y
+    along_x, along_y = _slope_x(beam) / slope, _slope_y(beam) / slope
+    extra = (np.sqrt(1.0 + slope**2) - 1.0) * (along_x * offset_x + along_y * offset_y)
+    return offset_x + extra * along_x, offset_y + extra * along_y
 
 
 @dataclass
@@ -321,28 +319,26 @@ def launch_beam(
     optiland.rays.RealRays
         Rays ready for ``optic.surfaces.trace``.
     """
-    radius_mm = beam.diameter_mm / 2.0
     vergence_per_mm = beam.vergence_dioptres / 1000.0
 
     # Where each ray crosses the reference plane, and its slopes there.
     missed_mirror = None  # rays of an underfilled laser that miss the mirror's face
     if state.scan_mirror.enabled:  # the mirror sets the beam, not its description
-        angle_x_deg = beam.angle_x_deg if isinstance(beam, TiltedBeam) else 0.0
         reflected = scan_mirror.mirror_rays(
-            state, pupil_x, pupil_y, beam.angle_deg, vergence_per_mm, angle_x_deg
+            state, pupil_x, pupil_y, beam.angle_deg, vergence_per_mm, beam.angle_x_deg
         )
         x_at_reference, y_at_reference = reflected.x, reflected.y
         slope_x, slope_y = reflected.slope_x, reflected.slope_y
         missed_mirror = ~reflected.hits_face
     else:
-        # A beam round across itself is 1 / cos(angle) longer in y where it crosses the plane
-        # (a circle at right angles to the beam, cut by the plane). The vergence aims every
+        # A beam round across itself is longer where it crosses the plane (a circle at right
+        # angles to the beam, cut by the plane: ``_section_offsets``). The vergence aims every
         # ray at the same point 1/V beyond the plane, so it works from the ray's height there.
-        radius_y_mm = radius_mm * _y_stretch(beam)
-        x_at_reference = pupil_x * radius_mm
-        y_at_reference = beam.offset_mm + pupil_y * radius_y_mm
-        slope_x = _slope_x(beam) - vergence_per_mm * pupil_x * radius_mm
-        slope_y = np.tan(np.radians(beam.angle_deg)) - vergence_per_mm * pupil_y * radius_y_mm
+        from_centre_x, from_centre_y = _section_offsets(beam, pupil_x, pupil_y)
+        x_at_reference = beam.offset_x_mm + from_centre_x
+        y_at_reference = beam.offset_mm + from_centre_y
+        slope_x = _slope_x(beam) - vergence_per_mm * from_centre_x
+        slope_y = _slope_y(beam) - vergence_per_mm * from_centre_y
 
     wavelengths_um = np.full(pupil_x.size, beam.wavelength_um)
     rays = _rays_through_reference(
@@ -683,7 +679,7 @@ class _Aim:
         """Where the search for each field's chief ray starts."""
         if self.beams:
             beams = [light for light in self.lights if isinstance(light, BeamField)]
-            return np.array([[0.0, beam.offset_mm] for beam in beams])
+            return np.array([[beam.offset_x_mm, beam.offset_mm] for beam in beams])
         points = [light for light in self.lights if isinstance(light, ObjectPoint)]
         distance_mm = self.state.first_lens_z() - self.state.source_z
         if distance_mm <= 0.0:
@@ -714,7 +710,7 @@ class _Aim:
                 wavelength=wavelengths_um,
             )
         beams = [light for light in self.lights if isinstance(light, BeamField)]
-        tangent = np.tan(np.radians([beam.angle_deg for beam in beams]))[rows]
+        tangent = np.array([_slope_y(beam) for beam in beams])[rows]
         vergence_per_mm = np.array([beam.vergence_dioptres / 1000.0 for beam in beams])[rows]
         centres = unknowns if self.centres is None else self.centres[rows]
         tangent_x = np.array([_slope_x(beam) for beam in beams])[rows]
@@ -775,7 +771,8 @@ def beam_at_first_lens(state: OpticalState, beam: BeamField) -> BeamField:
         beam,
         diameter_mm=beam.diameter_mm * abs(width_factor),
         vergence_dioptres=beam.vergence_dioptres / width_factor,
-        offset_mm=beam.offset_mm + distance_mm * float(np.tan(np.radians(beam.angle_deg))),
+        offset_mm=beam.offset_mm + distance_mm * _slope_y(beam),
+        offset_x_mm=beam.offset_x_mm + distance_mm * _slope_x(beam),
     )
 
 

@@ -748,9 +748,13 @@ def scan_mirror_poses(state: OpticalState) -> list[tuple[float, bool]]:
 def field_position_text(light: AnyField) -> str:
     """Where a field is, for plot titles: "+2.5 deg" for a beam, "y = +0.50 mm" for a point.
 
+    A beam that leans in x too gives both angles, e.g. "x = -1.9, y = +8.0 deg".
+
     An object point off the y axis gives both heights, e.g. "x = +0.30, y = -0.20 mm".
     """
     if isinstance(light, BeamField):
+        if light.angle_x_deg != 0.0:
+            return f"x = {light.angle_x_deg:+.1f}, y = {light.angle_deg:+.1f} deg"
         return f"{light.angle_deg:+.1f} deg"
     if light.height_x_mm == 0.0:
         return f"y = {light.height_y_mm:+.2f} mm"

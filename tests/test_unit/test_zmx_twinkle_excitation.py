@@ -45,9 +45,13 @@ ZEMAX_EXCITATION = {
 }
 
 
-def angle_to_axis_deg(tilt_deg: float) -> float:
-    """The beam's angle to the axis for a galvo across a 45 degree fold (as in test_zmx_galvo)."""
-    return math.degrees(math.acos(math.cos(math.radians(tilt_deg)) ** 2))
+def beam_angles_deg(tilt_deg: float) -> tuple[float, float]:
+    """The beam's (y, x) angles for a galvo across a 45 degree fold (as in test_zmx_galvo)."""
+    t = math.radians(tilt_deg)
+    return (
+        math.degrees(math.atan(math.sqrt(2.0) * math.tan(t))),
+        math.degrees(math.atan(-(math.tan(t) ** 2))),
+    )
 
 
 @pytest.fixture(scope="module")
@@ -58,9 +62,11 @@ def excitation():
 
 
 def field_of_tilt(loaded, tilt_deg: float) -> BeamField:
-    angle = math.copysign(angle_to_axis_deg(tilt_deg), tilt_deg)
+    angle_y, angle_x = beam_angles_deg(tilt_deg)
     primary = [light for light in loaded.state.fields if light.wavelength_nm == 920.0]
-    return min(primary, key=lambda beam: abs(beam.angle_deg - angle))
+    return min(
+        primary, key=lambda beam: abs(beam.angle_deg - angle_y) + abs(beam.angle_x_deg - angle_x)
+    )
 
 
 def test_the_excitation_file_imports_with_a_note_for_each_thing_it_changed(excitation):
@@ -79,29 +85,25 @@ def test_the_excitation_spot_lands_where_zemax_puts_the_chief_ray(excitation, ti
     weight = spot.weight / spot.weight.sum()
     centroid_x, centroid_y = np.sum(weight * spot.position_x), np.sum(weight * spot.position_y)
     (zemax_x, zemax_y), _, _ = ZEMAX_EXCITATION[tilt_deg]
-    # The beam is turned into y: its spot is on y at Zemax's distance from the axis, on the same
-    # side (the chief ray, not the centroid, differs from it by coma: well under 1 um here).
-    # The 1.5 um allows Zemax's own 0.8 um at 0 degrees: its beam leaves the plate 0.78 mm off
-    # the axis (the note), so its chief ray crosses the image plane, 7 um behind the focal plane
-    # of the f = 7.2 mm objective, 0.78 / 7.2 x 7 um = 0.8 um from the axis.
-    assert centroid_x == pytest.approx(0.0, abs=1e-9)
-    assert math.copysign(1.0, centroid_y) == math.copysign(1.0, zemax_y) or abs(zemax_y) < 1e-3
-    assert abs(centroid_y) == pytest.approx(math.hypot(zemax_x, zemax_y), abs=1.5e-3)
+    # The beams keep their x direction (#210), so the spot is at Zemax's x and y, not only its
+    # distance from the axis (the chief ray, not the centroid, differs from it by coma: well under
+    # 1 um here). The 1.5 um allows Zemax's own 0.8 um at 0 degrees: its beam leaves the plate
+    # 0.78 mm off the axis (the note), so its chief ray crosses the image plane, 7 um behind the
+    # focal plane of the f = 7.2 mm objective, 0.78 / 7.2 x 7 um = 0.8 um from the axis.
+    assert (centroid_x, centroid_y) == pytest.approx((zemax_x, zemax_y), abs=1.5e-3)
 
 
 @pytest.mark.parametrize("tilt_deg", sorted(ZEMAX_EXCITATION))
 def test_the_excitation_rms_spot_matches_zemax(excitation, tilt_deg):
     light = field_of_tilt(excitation, tilt_deg)
     _, zemax_rms_um, _ = ZEMAX_EXCITATION[tilt_deg]
-    # The import's beams are round across themselves (``round_across_beam``, #208). Measured
-    # differences are 1.0% at most for galvo tilts up to 8 degrees. At +-10 degrees (14 degrees to
-    # the axis) RayCrafter is 4.7% high; it was 1.8% low before the beams were round across
-    # themselves. There the beam is heavily vignetted in both: Zemax keeps 147 of the ~620
-    # wavefront samples it keeps at other angles, RayCrafter 36 of 70 spot rays, and Zemax's
-    # spot is one-sided (RMS 0.123 um in x, 0.016 in y). What cuts it is not round, so turning
-    # the beam's sideways tilt into y (as the import does) changes what is cut: at 10 degrees
-    # this compares vignetting, not the beam's width.
-    tolerance = 0.05 if abs(tilt_deg) == 10.0 else 0.01
+    # The import's beams are round across themselves (``round_across_beam``, #208) and keep their
+    # x direction (#210). Measured differences are 0.9% at most up to 8 degrees. At +-10 degrees
+    # (14 degrees to the axis) RayCrafter is 1.9% low (4.7% high before the beams kept their x
+    # direction). There the beam is heavily vignetted in both: Zemax keeps 147 of the ~620
+    # wavefront samples it keeps at other angles, and its spot is one-sided: what cuts it is
+    # not round, so this compares vignetting, not the beam's width.
+    tolerance = 0.025 if abs(tilt_deg) == 10.0 else 0.012
     spot_um = 1000.0 * trace_spot(excitation.state, light).rms_radius
     assert spot_um == pytest.approx(zemax_rms_um, rel=tolerance)
 
@@ -114,15 +116,11 @@ def test_the_excitation_rms_wavefront_matches_zemax_to_a_few_thousandths_of_a_wa
     _, _, zemax_waves = ZEMAX_EXCITATION[tilt_deg]
     (wave,) = trace_wavefronts(excitation.state, [light], 64)
     # Absolute, as the values are only 0.003 to 0.015 waves. Measured differences are at most
-    # 0.0038 (at -8 degrees). Zemax's is not symmetric in the angle (0.0129 at -10 degrees,
-    # 0.0149 at +10) but RayCrafter's is: at +-10 degrees Zemax's wavefront grid covers only the
-    # patch of the pupil that gets through (143 of 3000 points, on opposite sides), and the
-    # beam's sideways (x) tilt, probably the same sign for both angles, is turned into y here
-    # (a note of the import). 0.0045 waves is far under
-    # the 0.07 waves of the diffraction limit. Why RayCrafter overshoots at +-6 and +-8 degrees
-    # (0.0057, 0.0114 against Zemax's pair means 0.0040, 0.0080) is unexplained: not the grid
-    # (32 to 256), the beam width (cos widening: +0.0004) nor the focus (no single shift fits).
-    assert wave.rms_waves == pytest.approx(zemax_waves, abs=0.0045)
+    # 0.0022 (at -8 degrees; 0.0038 before the beams kept their x direction, #210). Zemax's is
+    # not symmetric in the angle (0.0129 at -10 degrees, 0.0149 at +10) and RayCrafter's is not
+    # either now. Why RayCrafter overshoots at +-6 and +-8 degrees (by 0.0011 to 0.0022) is
+    # unexplained: not the grid (32 to 256), the beam width nor the focus (no single shift fits).
+    assert wave.rms_waves == pytest.approx(zemax_waves, abs=0.0025)
 
 
 def test_tube_lens_rims_are_noted_for_the_galvo_beams_where_the_file_gives_them_no_aperture(

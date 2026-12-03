@@ -430,7 +430,12 @@ def _start_on_mirror(
     start of the axis (``paths`` changed in place and returned)."""
     if state.scan_mirror.enabled and isinstance(light, BeamField):
         face = scan_mirror.mirror_rays(
-            state, pupil_x, pupil_y, light.angle_deg, light.vergence_dioptres / 1000.0
+            state,
+            pupil_x,
+            pupil_y,
+            light.angle_deg,
+            light.vergence_dioptres / 1000.0,
+            light.angle_x_deg,
         )
         paths.x[0], paths.y[0], paths.z[0] = face.face_x, face.face_y, face.face_z
     return paths
@@ -843,7 +848,7 @@ def _probe_transmitted_beam(state: OpticalState, optic: Optic) -> _BeamProbe:
     beam = state.selected_field
     if not isinstance(beam, BeamField):
         raise TypeError("Only a beam has a transmitted diameter; this field is an object point")
-    on_axis_beam = replace(beam, angle_deg=0.0, offset_mm=0.0)
+    on_axis_beam = replace(beam, angle_deg=0.0, angle_x_deg=0.0, offset_mm=0.0, offset_x_mm=0.0)
     if any(isinstance(element, PlacedMirror) for element in state.elements):
         spokes = _trace_spokes(state, optic, on_axis_beam)
         bare_state = replace(
@@ -937,7 +942,7 @@ def stop_clipped_by(state: OpticalState) -> int | None:
     if isinstance(selected, ObjectPoint):
         on_axis = replace(selected, height_x_mm=0.0, height_y_mm=0.0)
     else:
-        on_axis = replace(selected, angle_deg=0.0)
+        on_axis = replace(selected, angle_deg=0.0, angle_x_deg=0.0)
     optic = build_optic(state)
     _trace_field(state, optic, on_axis, "line_y", PUPIL_PROBE_RAYS)
     intensity = np.asarray(optic.surfaces.intensity, dtype=float)  # one row for each surface

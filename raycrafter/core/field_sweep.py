@@ -50,7 +50,6 @@ from raycrafter.core.image_surface import (
 from raycrafter.core.media import image_index
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.ray_launch import (
-    TiltedBeam,
     join_rays,
     launch_fields_reporting,
     trace_rays,
@@ -279,7 +278,7 @@ def _grid_lights(state: OpticalState, light: AnyField, angles_deg: np.ndarray) -
         swung = swung_to_angle(state, light, angle_y)
         for angle_x in angles_deg:
             if isinstance(swung, BeamField):
-                lights.append(TiltedBeam.from_beam(swung, angle_x))
+                lights.append(replace(swung, angle_x_deg=float(angle_x)))
             else:  # an object point moves in x as it does in y
                 height_x_mm = -source_to_lens_mm(state) * float(np.tan(np.radians(angle_x)))
                 lights.append(replace(swung, height_x_mm=height_x_mm))

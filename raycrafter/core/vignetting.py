@@ -43,10 +43,9 @@ from raycrafter.core.analysis import transmitted
 from raycrafter.core.beam_profile import ray_weights
 from raycrafter.core.detector import pupil_points
 from raycrafter.core.field_sweep import checked_max_angle, why_no_sweep
-from raycrafter.core.fields import swung_to_angle
+from raycrafter.core.fields import swung_to_angle, tilted_across
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.ray_launch import (
-    TiltedBeam,
     join_rays,
     launch_fields_reporting,
     trace_rays,
@@ -292,7 +291,7 @@ def _image_area_per_patch(state: OpticalState, optic: Optic, angles_deg: np.ndar
             steps_up.append(up.height_y_mm - down.height_y_mm)
             steps_side.append(across_mm)
         else:  # measured by the slopes (dx/dz, dy/dz) of the beam
-            side = TiltedBeam.from_beam(here, FIELD_STEP_DEG)
+            side = tilted_across(here, FIELD_STEP_DEG)
             slopes = np.tan(np.radians([angle - FIELD_STEP_DEG, angle + FIELD_STEP_DEG]))
             steps_up.append(slopes[1] - slopes[0])
             steps_side.append(np.tan(np.radians(FIELD_STEP_DEG)))

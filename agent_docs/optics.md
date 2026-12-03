@@ -35,10 +35,17 @@ Tests: unit `test_glass_names` (which glass a name means; Zemax's indices), `tes
   A chief-ray first guess that a surface blocks (pupil aberration of a wide-angle retrofocus lens)
   is replaced by a scan for one that reaches the stop (`_Aim._reaching_start`); else the field was
   "unaimable" and launched as typed, i.e. vignetted.
-  `TiltedBeam` is a beam tilted in x too, made by analyses only, never put in OS.
-  `BeamField.round_across_beam` (#208): `launch_beam` stretches y by 1/cos(angle) (`_y_stretch`;
-  vergence works from the stretched height); the only place the geometry lives. No effect while
-  the flds fill the stop (`_Aim`) or the scan mirror is on. `TiltedBeam` ignores the x tilt.
+  `BeamField.angle_x_deg` / `offset_x_mm` (#210): a beam tilted in x too, direction (tan x, tan y, 1)
+  as Zemax's field angles; set by a galvo's ZMX import, the scripting API and analyses (`replace`).
+  `fields.chief_ray_angle_deg` = angle to the axis (`BeamField.angle_to_axis_deg`);
+  `swung_to_angle` swings along the way the beam leans; `tilted_across` steps at right angles.
+  Analyses that use OL's own object/pupil (MTF, wavefront, `build_optic_for_beam`) take the angle
+  to the axis in y: right for round lenses, approximate otherwise.
+  `BeamField.round_across_beam` (#208): `launch_beam` makes the SP section an ellipse stretched by
+  1/cos(angle to the axis) along the tilt's projection (`_section_offsets`; vergence works from
+  the stretched position); the only place the geometry lives. No effect while the flds fill the
+  stop (`_Aim`, which takes the x tilt and `offset_x_mm` into its guess) or the scan mirror is on
+  (`fields_match_mirror` refuses a mirror with x tilts in a file; switching it on makes new beams).
   Pupil coordinates mean the entrance pupil also while the stop is filled (#212): `_pupil_signs`
   reads from the aiming's Jacobian (stop position per unknown) whether the stop is an inverted
   image of the entrance pupil, per axis, and `_Aim._targets` then aims at -(px, py) of the stop.
@@ -85,7 +92,7 @@ Tests: unit `test_glass_names` (which glass a name means; Zemax's indices), `tes
 - A beam angle must be under 90 deg either way (`c.fields.check_field_angle`, #209): launch
   slopes are tan(angle). `set_field_value` and the ZMX import refuse others; the GUI caps 45.
 - A fld's diameter is read in one place, `launch_beam`. Anything that makes beams from a beam
-  (`replace`, `TiltedBeam.from_beam`, `beam_at_first_lens`) keeps `round_across_beam`; on axis
+  (`replace`, `beam_at_first_lens`) keeps `round_across_beam`; on axis
   it changes nothing (`_probe_transmitted_beam`, f-number). `image_simulation._lighting` turns
   it off: a scene fills a round pupil. Gaussian weights use pupil coordinates, so stay round
   across the beam.
@@ -331,3 +338,11 @@ W: Optiland's database matched Zemax to 1e-9 for most glasses, so only B270, K50
 D: `launch_from_point`: pupil point (px, py) is the ray from the object point to (px R, py R) on the first lens's front plane, R = d tan(asin(NA/n)). Before: direction cosines (NA px, NA py) about the chief ray (even in sin(theta), a round cone). NA still means sin(theta) of the on-axis marginal ray (n times it), as in Zemax's Object Space NA. Rob's choice (1) of #220.
 W: Zemax's rays reproduced to 1e-14 mm; ray-by-ray rows of the finite-object designs compared rays that were not the same rays. Weights (#170, `ray_weights`) and spots are in pupil coordinates, so they carry over; nothing in RaCr assumed an even-in-sin cone (checked: `_stop_set_values`, the MTF and wavefront grids, relative illumination fit over the pupil).
 N: the lessons' microscope RMS spot (479 -> 478 um) moved with it. A high-NA object's pupil is no longer filled evenly in sin(theta) (the sine condition); NA is still its marginal ray's n sin(theta). Stop elsewhere: Zemax with aiming off uses the paraxial entrance pupil, which for RaCr's unaimed rays is the first lens's front (the stop is there); with real aiming Zemax aims at the real stop, which is what `_Aim` does when the fields fill the stop (#204).
+
+### 261203 Beams tilt in x too (#210)
+D: `BeamField.angle_x_deg` and `offset_x_mm` (default 0; project file keys, FORMAT_VERSION 24); the
+galvo import keeps each beam's true direction. `TiltedBeam` is gone (`replace(beam, angle_x_deg=)`).
+Slopes are tan(angle) per axis, as Zemax fields. Rob agreed to the `c.state` change (2026-12-03).
+W: the bow of a scan line (x ~ y^2) needs the x component; turning beams into y lost it (up to
+1.9 mm on the TWINKLE scan lens). Analyses keep using the angle to the axis where OL's own pupil
+is used (MTF); the field editor only shows the x values, set them with `Bench.set_field`.

@@ -137,15 +137,25 @@ def _optic_for_export(state: OpticalState) -> Optic:
         )
         optic = build_optic_for_object(state, selected, field_heights_mm=heights_mm)
     else:
-        field_angles = sorted(
-            {abs(beam.angle_deg) for beam in state.fields if isinstance(beam, BeamField)}
+        # Each field's angles in y and x (signs dropped: a bench of round lenses cannot tell).
+        angles = sorted(
+            {
+                (abs(beam.angle_deg), abs(beam.angle_x_deg))
+                for beam in state.fields
+                if isinstance(beam, BeamField)
+            }
         )
         if source_plane_stop_gap_mm(state) is None:
             # Zemax's object and pupil are at the first lens, so describe the beam there.
             beam = ray_launch.beam_at_first_lens(state, selected)
         else:
             beam = selected  # the pupil is the beam as it is at the source plane
-        optic = build_optic_for_beam(state, beam, field_angles=field_angles)
+        optic = build_optic_for_beam(
+            state,
+            beam,
+            field_angles=[angle_y for angle_y, _ in angles],
+            field_angles_x=[angle_x for _, angle_x in angles],
+        )
     for wavelength_nm in sorted({field.wavelength_nm for field in state.fields}):
         if wavelength_nm != selected.wavelength_nm:
             optic.wavelengths.add(wavelength_nm / 1000.0)

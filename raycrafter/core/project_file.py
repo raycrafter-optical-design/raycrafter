@@ -83,7 +83,7 @@ FORMAT_NAME = "raycrafter-project"
 # 23: a beam may be round across itself: "round_across_beam"; the scan mirror may be
 # underfilled: "underfilled" and "laser_diameter_mm" (#208); the fraction of the stop the
 # fields fill: "stop_fill_fraction" (#204).
-FORMAT_VERSION = 23
+FORMAT_VERSION = 24
 # Elements that touch may be listed out of order by this much, from rounding.
 Z_ORDER_TOLERANCE_MM = 1e-9
 
@@ -169,6 +169,8 @@ FIELD_KEYS = {
         "wavelength_nm",
         "colour",
         "round_across_beam",
+        "angle_x_deg",
+        "offset_x_mm",
     ],
     "object_point": [
         "kind",
@@ -422,6 +424,8 @@ def _field_to_dict(light: AnyField) -> dict:
         "wavelength_nm": light.wavelength_nm,
         "colour": light.colour,
         "round_across_beam": light.round_across_beam,
+        "angle_x_deg": light.angle_x_deg,
+        "offset_x_mm": light.offset_x_mm,
     }
 
 
@@ -932,6 +936,8 @@ def _field_from_dict(data: object, where: str) -> AnyField:
         wavelength_nm=wavelength_nm,
         colour=_optional_text(data["colour"], f"{where} colour"),
         round_across_beam=_boolean(data["round_across_beam"], f"{where} round_across_beam"),
+        angle_x_deg=_number(data["angle_x_deg"], f"{where} angle_x_deg"),
+        offset_x_mm=_number(data["offset_x_mm"], f"{where} offset_x_mm"),
     )
 
 

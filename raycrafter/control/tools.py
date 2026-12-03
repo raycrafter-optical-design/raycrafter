@@ -233,8 +233,10 @@ def _field_properties(light: AnyField) -> dict:
         "kind": "beam",
         "diameter_mm": light.diameter_mm,
         "angle_deg": light.angle_deg,
+        "angle_x_deg": light.angle_x_deg,
         "vergence_dioptres": light.vergence_dioptres,
         "offset_mm": light.offset_mm,
+        "offset_x_mm": light.offset_x_mm,
         "wavelength_nm": light.wavelength_nm,
         "round_across_beam": light.round_across_beam,
     }
@@ -245,8 +247,10 @@ _FIELD_PROPERTY_NAMES = {
     "beam": [
         "diameter_mm",
         "angle_deg",
+        "angle_x_deg",
         "vergence_dioptres",
         "offset_mm",
+        "offset_x_mm",
         "wavelength_nm",
         "round_across_beam",
     ],
@@ -789,11 +793,17 @@ class DesignTools(
         height_y_mm: float | None = None,
         numerical_aperture: float | None = None,
         round_across_beam: bool | None = None,
+        angle_x_deg: float | None = None,
+        offset_x_mm: float | None = None,
     ) -> dict:
         """Change any of a field's properties; the ones left out stay as they are.
 
         A beam (kind "beam") has a diameter, angle, vergence and offset, all at the source
-        plane (see ``set_source_gap``), which by default is at the first lens. With
+        plane (see ``set_source_gap``), which by default is at the first lens. ``angle_deg``
+        and ``offset_mm`` are in y (the side view); ``angle_x_deg`` and ``offset_x_mm`` the
+        same out of it (x), as the beams of a tilted galvo from a ZMX file have (0 otherwise).
+        The beam's direction is then (tan(angle_x), tan(angle), 1), as Zemax's field angles
+        are; many analyses use only its angle to the axis. With
         ``round_across_beam`` true, the diameter is across the beam itself (a laser beam kept
         round by a mirror): a tilted beam is then diameter / cos(angle) tall in the source
         plane. False (default): round in the source plane, as Zemax has it. No effect while
@@ -813,6 +823,8 @@ class DesignTools(
             "angle_deg": angle_deg,
             "vergence_dioptres": vergence_dioptres,
             "offset_mm": offset_mm,
+            "angle_x_deg": angle_x_deg,
+            "offset_x_mm": offset_x_mm,
             "wavelength_nm": wavelength_nm,
             "height_x_mm": height_x_mm,
             "height_y_mm": height_y_mm,

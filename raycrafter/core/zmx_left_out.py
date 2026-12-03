@@ -80,7 +80,7 @@ def _fields_left_out(state: OpticalState) -> list[str]:
     if _has_beam_round_across_itself(state):
         left_out.append(
             "that a tilted beam is round across itself (in the file it is round in the source "
-            "plane, so across itself it is narrower by the cosine of its angle in y)"
+            "plane, so across itself it is narrower by the cosine of its angle to the axis)"
         )
     if len(fields) < 2 and not _uses_custom_colours(state):
         return left_out  # one field is held whole, bar its offset and its roundness
@@ -91,7 +91,7 @@ def _fields_left_out(state: OpticalState) -> list[str]:
             left_out.append("the widths of the fields other than the selected one")
         if any(abs(beam.vergence_dioptres - selected.vergence_dioptres) > _SAME for beam in beams):
             left_out.append("the vergences of the fields other than the selected one")
-    if any(abs(beam.offset_mm) > _SAME for beam in beams):
+    if any(abs(beam.offset_mm) > _SAME or abs(beam.offset_x_mm) > _SAME for beam in beams):
         left_out.append("the fields' offsets")
     if _uses_custom_colours(state):
         left_out.append("the fields' colours")
@@ -109,7 +109,7 @@ def _has_beam_round_across_itself(state: OpticalState) -> bool:
     if state.fields_fill_stop or state.scan_mirror.enabled:
         return False
     return any(
-        isinstance(light, BeamField) and light.round_across_beam and light.angle_deg != 0.0
+        isinstance(light, BeamField) and light.round_across_beam and light.angle_to_axis_deg != 0.0
         for light in state.fields
     )
 

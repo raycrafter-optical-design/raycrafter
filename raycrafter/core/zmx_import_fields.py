@@ -350,6 +350,17 @@ def _field_angles_deg(optic, notes: list[str]) -> list[float]:
     return [0.0]
 
 
+def _field_angles_x_deg(optic, count: int, notes: list[str]) -> list[float]:
+    """The beam angle in x (degrees) of each of the file's ``count`` fields: Zemax's field x
+    coordinates if the fields are angles, else 0 (with a note if the file has any)."""
+    values = [float(field_point.x) for field_point in optic.fields.fields]
+    if type(optic.fields.field_definition).__name__ == "AngleField" and len(values) == count:
+        return values
+    if any(values):
+        notes.append("Field x coordinates were dropped: only fields given as angles keep their x.")
+    return [0.0] * count
+
+
 def _chief_ray_angles_deg(optic, heights_mm: list[float]) -> list[float] | None:
     """The angle at which the chief ray of each image height (y) leaves the object; None if
     Optiland cannot work one out."""
@@ -458,32 +469,40 @@ def fields_from_optic(
             check_field_angle(angle_deg)
         except ValueError as problem:
             raise ZmxImportError(f"The file has a field RayCrafter cannot use. {problem}") from None
-    if any(float(field_point.x) != 0.0 for field_point in optic.fields.fields):
-        notes.append("Field x coordinates were dropped: RayCrafter beams tilt in y only.")
-    angles = list(dict.fromkeys(angles))  # each angle once, in the file's order
+    angles_x = _field_angles_x_deg(optic, len(angles), notes)
+    for angle_x_deg in angles_x:
+        try:
+            check_field_angle(angle_x_deg)
+        except ValueError as problem:
+            raise ZmxImportError(f"The file has a field RayCrafter cannot use. {problem}") from None
+    tilts = list(dict.fromkeys(zip(angles, angles_x)))  # each pair once, in the file's order
 
-    def beam(angle_deg: float, wavelength_um: float) -> BeamField:
+    def beam(angle_deg: float, wavelength_um: float, angle_x_deg: float = 0.0) -> BeamField:
+        offset_y = offset_x = 0.0
+        if pupil_z is not None:
+            offset_y = _offset_through_pupil_mm(pupil_z, source_z, angle_deg)
+            offset_x = _offset_through_pupil_mm(pupil_z, source_z, angle_x_deg)
         return BeamField(
             diameter_mm=diameter_mm,
             angle_deg=angle_deg,
+            angle_x_deg=angle_x_deg,
             vergence_dioptres=vergence,
-            offset_mm=0.0
-            if pupil_z is None
-            else _offset_through_pupil_mm(pupil_z, source_z, angle_deg),
+            offset_mm=offset_y,
+            offset_x_mm=offset_x,
             wavelength_nm=round(wavelength_um * 1000.0, 3),
         )
 
     wavelengths_um = [float(wavelength.value) for wavelength in optic.wavelengths.wavelengths]
     primary_um = float(optic.wavelengths.primary_wavelength.value)
-    fields: list[AnyField] = [beam(angle, primary_um) for angle in angles]
+    fields: list[AnyField] = [beam(angle, primary_um, angle_x) for angle, angle_x in tilts]
     fields += [beam(0.0, wavelength) for wavelength in wavelengths_um if wavelength != primary_um]
-    if len(angles) > 1 and len(wavelengths_um) > 1:
+    if len(tilts) > 1 and len(wavelengths_um) > 1:
         notes.append(
             "Each field angle was loaded at the primary wavelength, and each other wavelength "
             "as an on-axis field."
         )
     # Several angles are told apart by colour; with one, the wavelengths are.
-    several_angles = len({beam.angle_deg for beam in fields if isinstance(beam, BeamField)}) > 1
+    several_angles = len(tilts) > 1
     return ImportedFields(
         fields,
         source_z,

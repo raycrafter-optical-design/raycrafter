@@ -438,20 +438,32 @@ class BeamField(_FieldWavelength):
     """One beam of light entering the bench from the left (a "field").
 
     The beam is defined where it crosses the source plane (``OpticalState.source_z``): there
-    it is ``diameter_mm`` wide, its centre is ``offset_mm`` above the axis, and it travels
-    at ``angle_deg`` with ``vergence_dioptres``. By default the source plane is at the first
-    lens's front vertex and moves with it.
+    it is ``diameter_mm`` wide, its centre is ``offset_mm`` above the axis (and ``offset_x_mm``
+    to the side), and it travels at ``angle_deg`` (and ``angle_x_deg``) with
+    ``vergence_dioptres``. By default the source plane is at the first lens's front vertex and
+    moves with it.
 
     Attributes
     ----------
     diameter_mm : float
         Beam diameter at the source plane.
     angle_deg : float
-        Angle of the beam's central ray to the axis, in degrees (positive rises).
+        Angle of the beam's central ray in y, in degrees (positive rises). With ``angle_x_deg``
+        0 this is its angle to the axis. The slopes in y and x are tan(``angle_deg``) and
+        tan(``angle_x_deg``), as Zemax's field angles are, so the direction is
+        (tan(``angle_x_deg``), tan(``angle_deg``), 1) normalised.
+    angle_x_deg : float
+        The same in x, out of the side view (positive goes to +x). A galvo imported from a ZMX
+        file sets it (#210: a tilted mirror's beams leave sideways too, which bows the scan
+        line), or a script (``Bench.set_field``); 0 for any other beam. Analyses that swing or
+        compare angles use the angle to the axis (``angle_to_axis_deg``).
     vergence_dioptres : float
         Dioptres (1/m): positive is converging, negative diverging, zero collimated.
     offset_mm : float
         Height of the beam centre above the axis at the source plane.
+    offset_x_mm : float
+        Its position to the side (x) at the source plane; with ``angle_x_deg``, what a beam
+        that pivots on a mirror off the axis needs.
     wavelength_nm : float
         Wavelength the beam is traced at.
     colour : str or None
@@ -462,8 +474,9 @@ class BeamField(_FieldWavelength):
         narrower across itself in y, as when a round iris at right angles to the axis cuts it
         (and as Zemax treats an ordinary field angle). True: the beam is round across itself,
         as a laser beam stays after a mirror: ``diameter_mm`` is measured at right angles to
-        the beam, so in the source plane the rays fill ``diameter_mm`` in x and
-        ``diameter_mm`` / cos(angle) in y, about the beam's centre (``offset_mm``). It has no
+        the beam, so in the source plane the rays fill an ellipse about the beam's centre,
+        ``diameter_mm`` wide across the tilt's projection on the plane and
+        ``diameter_mm`` / cos(angle to the axis) along it. It has no
         effect while the fields fill the stop (``OpticalState.fields_fill_stop``), or while
         the scan mirror is on: the stop or the mirror then sets the beam.
     """
@@ -475,6 +488,20 @@ class BeamField(_FieldWavelength):
     wavelength_nm: float = DEFAULT_WAVELENGTH_NM
     colour: str | None = None
     round_across_beam: bool = False
+    angle_x_deg: float = 0.0
+    offset_x_mm: float = 0.0
+
+    @property
+    def angle_to_axis_deg(self) -> float:
+        """The angle (0 to 90 degrees) between the central ray and the axis, whichever way it
+        leans: tan of it is the hypotenuse of the slopes in x and y."""
+        return math.degrees(
+            math.atan(
+                math.hypot(
+                    math.tan(math.radians(self.angle_x_deg)), math.tan(math.radians(self.angle_deg))
+                )
+            )
+        )
 
 
 @dataclass

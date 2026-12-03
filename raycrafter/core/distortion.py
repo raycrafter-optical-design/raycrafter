@@ -54,7 +54,6 @@ from raycrafter.core.availability import has_afocal_output
 from raycrafter.core.fields import chief_ray_angle_deg, field_height_mm, source_to_lens_mm
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.ray_launch import (
-    TiltedBeam,
     join_rays,
     launch_fields,
     trace_rays,
@@ -284,7 +283,7 @@ def _beam_distortion(
     selected = state.selected_field
     assert isinstance(selected, BeamField)
     beams: list[AnyField] = [
-        TiltedBeam.from_beam(replace(selected, angle_deg=float(y)), x) for x, y in zip(all_x, all_y)
+        replace(selected, angle_deg=float(y), angle_x_deg=float(x)) for x, y in zip(all_x, all_y)
     ]
     optic = build_optic(state)
     output_angles = has_afocal_output(state, optic)

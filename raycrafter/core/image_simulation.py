@@ -61,12 +61,16 @@ from scipy.ndimage import map_coordinates
 from raycrafter.core.analysis import transmitted
 from raycrafter.core.detector import pupil_points
 from raycrafter.core.field_sweep import default_max_angle_deg, why_no_sweep
-from raycrafter.core.fields import field_height_mm, source_to_lens_mm, swung_to_angle
+from raycrafter.core.fields import (
+    chief_ray_angle_deg,
+    field_height_mm,
+    source_to_lens_mm,
+    swung_to_angle,
+)
 from raycrafter.core.fold_path import image_orientation_text
 from raycrafter.core.glass_path import formula_range_notes
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.ray_launch import (
-    TiltedBeam,
     join_rays,
     launch_fields_reporting,
     trace_rays,
@@ -457,14 +461,20 @@ def _lighting(state: OpticalState) -> tuple[OpticalState, list[str]]:
     centred: AnyField
     source_z = state.source_z
     if isinstance(light, BeamField):
-        if light.offset_mm != 0.0 and not state.fields_fill_stop:
+        if (light.offset_mm or light.offset_x_mm) and not state.fields_fill_stop:
             notes.append("The beam's offset is not used: the picture is imaged with it centred")
         if light.vergence_dioptres != 0.0:
             notes.append("The beam's vergence is not used: a distant scene sends parallel light")
         # A scene's light fills a round pupil at right angles to the axis at every angle, not a
         # laser beam round across itself: ``round_across_beam`` is off.
         centred = replace(
-            light, angle_deg=0.0, offset_mm=0.0, vergence_dioptres=0.0, round_across_beam=False
+            light,
+            angle_deg=0.0,
+            angle_x_deg=0.0,
+            offset_mm=0.0,
+            offset_x_mm=0.0,
+            vergence_dioptres=0.0,
+            round_across_beam=False,
         )
         # Beams swung to the scene's angles pivot on the source plane: put it at the stop, or
         # with none at the first surface that is not a fold (a mirror in front changes nothing).
@@ -561,10 +571,10 @@ def _scene_lights(
         for azimuth in np.linspace(0.0, 2.0 * np.pi, MIRROR_PROBE_AZIMUTHS, endpoint=False):
             turned: AnyField
             if isinstance(swung, BeamField):
-                slope = float(np.tan(np.radians(swung.angle_deg)))
+                slope = float(np.tan(np.radians(chief_ray_angle_deg(state, swung))))
                 tilted_y = float(np.degrees(np.arctan(slope * np.cos(azimuth))))
                 tilted_x = float(np.degrees(np.arctan(slope * np.sin(azimuth))))
-                turned = TiltedBeam.from_beam(replace(swung, angle_deg=tilted_y), tilted_x)
+                turned = replace(swung, angle_deg=tilted_y, angle_x_deg=tilted_x)
             else:
                 height = swung.height_y_mm
                 turned = replace(

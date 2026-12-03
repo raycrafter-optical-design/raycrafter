@@ -32,7 +32,9 @@ The geometry, in the side view (y up, z along the axis; the mirror turns about a
   rays aim at, or come from, a point 1000 / V mm beyond the source plane. The turned mirror
   moves that point as its reflection does.
 
-``TiltedBeam`` fields (analyses only) are tilted in x too: after the mirror, they are turned
+Fields with an ``angle_x_deg`` are tilted in x too (analyses make them; a galvo import's beams
+have it, but its design has no scan mirror on, and a file that has both is refused,
+``fields_match_mirror``): after the mirror, they are turned
 about the vertical line through the axis on the source plane, as by a second mirror there with
 no size or thickness.
 
@@ -101,7 +103,7 @@ def set_scan_mirror(
     beam's width, the largest angle and the number of angles from the beams' angles (3 angles,
     to 5 degrees if every beam is on the axis, if there are not two different ones), and every
     wavelength of the fields. The fields are then replaced by the scan's beams, which take the
-    selected beam's vergence and no offset, "Fields fill the stop" is switched off, and the
+    selected beam's vergence and no offset or tilt in x, "Fields fill the stop" is switched off, and the
     beam profile becomes Gaussian (a laser; it may be set back to uniform). Switching it off
     leaves those beams as ordinary fields, and the profile as it is.
 
@@ -252,6 +254,8 @@ def fields_match_mirror(state: OpticalState) -> bool:
         math.isclose(beam.angle_deg, angles[number // count], abs_tol=1e-6)
         and math.isclose(beam.diameter_mm, scan_beam_diameter_mm(state.scan_mirror))
         and beam.offset_mm == 0.0
+        and beam.angle_x_deg == 0.0
+        and beam.offset_x_mm == 0.0
         and beam.vergence_dioptres == beams[0].vergence_dioptres
         and beam.wavelength_nm == beams[number % count].wavelength_nm
         for number, beam in enumerate(beams)
