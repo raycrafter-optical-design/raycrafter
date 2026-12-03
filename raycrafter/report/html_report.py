@@ -222,9 +222,13 @@ def vergence_words(vergence: float) -> str:
 
 
 def element_html(element: AnyElement) -> str:
-    """The name of a lens or aperture, saying if a lens is flipped and which is the stop."""
+    """The name of a lens or aperture, saying if a lens is flipped and which is the stop.
+
+    A name the user gave is followed by the usual one, e.g. "Scan lens (ACT508-200-A)".
+    """
     flipped = isinstance(element, PlacedLens) and element.flipped
-    notes = " (flipped)" if flipped else ""
+    notes = f" ({element.usual_name})" if element.label else ""
+    notes += " (flipped)" if flipped else ""
     notes += " (stop)" if element.is_stop else ""
     notes += " (back aperture)" if element.is_back_aperture else ""
     return html.escape(element.name) + notes

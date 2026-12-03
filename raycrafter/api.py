@@ -101,6 +101,7 @@ from raycrafter.fold_mirror_methods import FoldMirrorMethods
 from raycrafter.gap_methods import GapMethods
 from raycrafter.glass_methods import GlassMethods
 from raycrafter.image_methods import ImageMethods
+from raycrafter.label_methods import LabelMethods
 from raycrafter.lenscatalog import vendors
 from raycrafter.lenscatalog.catalog import CatalogEntry, LensCatalog
 from raycrafter.lenscatalog.selection import search_catalog
@@ -125,7 +126,7 @@ class ElementInfo:
     An element is a lens (``kind`` "lens"), a variable aperture, an iris (``kind``
     "aperture") or a flat fold mirror (``kind`` "fold_mirror"). The properties only a lens
     has are None (or False) for the others, and the mirror's own properties (``incidence_deg``
-    to ``label``) are None for the others. Every z is a distance along the light path, which a
+    to ``length_mm``) are None for the others. Every z is a distance along the light path, which a
     fold mirror bends in space but not in the design (see ``Bench.position_in_space``).
 
     Attributes
@@ -192,7 +193,8 @@ class ElementInfo:
         the tilt) and the width (across the tilt) and length (along it) of a rectangular one.
         All three are given whatever the shape; the shape says which counts.
     label : str or None
-        Of a mirror: the name it was given, "" if none.
+        The name the user gave the element (#109), "" if none; it is then called by its usual
+        name (a lens's part number). None only for an ``ElementInfo`` made by hand.
     """
 
     index: int
@@ -296,6 +298,7 @@ class Bench(
     WavefrontMethods,
     PolychromaticMethods,
     ImageMethods,
+    LabelMethods,
 ):
     """A lens bench: a row of lenses on an optical axis, beams of light and an image plane.
 
@@ -868,6 +871,7 @@ class Bench(
             surface_range=state.surface_range(index) if element.surface_count else None,
             is_stop=element.is_stop,
             is_back_aperture=element.is_back_aperture,
+            label=element.label,
         )
         if isinstance(element, PlacedAperture):
             diameter_mm = element.diameter_mm
@@ -898,7 +902,6 @@ class Bench(
                 diameter_mm=float(element.diameter_mm),
                 width_mm=float(element.width_mm),
                 length_mm=float(element.length_mm),
-                label=element.label,
                 **common,
             )
         if element.is_paraxial:

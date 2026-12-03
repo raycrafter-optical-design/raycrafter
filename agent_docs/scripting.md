@@ -2,7 +2,7 @@
 
 ## Scope
 `raycrafter.api` `raycrafter.analysis_methods` `raycrafter.aperture_methods` `raycrafter.assembly_methods`
-`raycrafter.detector_methods` `raycrafter.fold_mirror_methods` `raycrafter.sweep_methods` `raycrafter.collimation_methods` `raycrafter.named_design_methods` `raycrafter.stop_methods` `raycrafter.plane_methods` `raycrafter.field_methods` `raycrafter.gap_methods` `raycrafter.glass_methods` `raycrafter.wavefront_methods` `raycrafter.polychromatic_methods` `raycrafter.image_methods`
+`raycrafter.detector_methods` `raycrafter.fold_mirror_methods` `raycrafter.sweep_methods` `raycrafter.collimation_methods` `raycrafter.named_design_methods` `raycrafter.stop_methods` `raycrafter.plane_methods` `raycrafter.field_methods` `raycrafter.gap_methods` `raycrafter.glass_methods` `raycrafter.wavefront_methods` `raycrafter.polychromatic_methods` `raycrafter.image_methods` `raycrafter.label_methods`
 `raycrafter.design_files` `raycrafter.__init__` `raycrafter.worker_process` `ct.*` `m.*`. Window end of the link: `g.agent_link`
 (gui.md).
 Tests: unit `test_api` `test_mcp_tools` `test_mcp_server` `test_agent_link` `test_fold_mirror_api`;
@@ -20,6 +20,8 @@ integration `test_tool_process`; gui `test_window` (agent edits the open window)
 - `ct.tools`: `DesignTools`: every agent operation as plain methods on an OM; no MCP library.
   HOT.
 - `ct.detector_tools`: `DesignTools` mixin: get, set and remove the detector.
+- `ct.label_tools`: `DesignTools` mixin: `set_label`, `rename_assembly` (#109). Bench side:
+  `raycrafter.label_methods`. `get_design` gives every element's `name` and `label`.
 - `ct.stop_tools`: `DesignTools` mixin: get and set the aperture stop; make the flds fill it.
 - `ct.fold_mirror_tools`: `DesignTools` mixin: `add_mirror`, `insert_mirror`, `set_mirror` (fold
   mirrors, `c.fold_mirrors`), `get_position_in_space` (`c.fold_path`). Bench side:
@@ -88,7 +90,7 @@ needs something on the bench must be set up in them.
   edits settings takes them as explicit keyword parameters, None = leave as it is (not
   `**kwargs`: docstrings and MCP schemas need the names). The MCP SDK ignores an unknown
   argument name, so a misspelt one does nothing; `Bench` raises `TypeError`.
-- `ElementInfo` fields only a mirror has (`incidence_deg` ... `label`) are None for other
+- `ElementInfo` fields only a mirror has (`incidence_deg` ... `length_mm`) are None for other
   elements; `get_design` gives a mirror's keys by `_element_properties` and a top-level `folded`.
 - Only `m.server` imports the `mcp` library; `ct` works without the extra and never imports `m`.
 - `m.server` must print nothing to stdout (it is the MCP channel).

@@ -8,6 +8,7 @@ from raycrafter.core import key_planes, project_file, user_parts
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.project_upgrades import UPGRADES
 from raycrafter.core.state import ImportedSource
+from raycrafter.report.html_report import element_html
 
 
 @pytest.fixture
@@ -110,3 +111,9 @@ def test_names_are_not_changes_to_the_optics_of_an_imported_design(model):
     model.set_label(0, "Scan lens")
     model.rename_assembly(0, "Tube lens")
     assert model.state.modified_since_import() is False
+
+
+def test_the_report_gives_a_name_and_then_the_part(model):
+    model.set_label(0, "Scan lens")
+    assert element_html(model.state.elements[0]) == "Scan lens (AC254-050-A)"
+    assert element_html(model.state.elements[1]) == "AC254-100-A"

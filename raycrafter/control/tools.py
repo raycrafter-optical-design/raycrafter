@@ -21,6 +21,7 @@ from raycrafter.control.detector_tools import DetectorTools, detector_properties
 from raycrafter.control.fold_mirror_tools import FoldMirrorTools
 from raycrafter.control.glass_tools import GlassTools
 from raycrafter.control.image_tools import ImageTools
+from raycrafter.control.label_tools import LabelTools
 from raycrafter.control.mirror_tools import MirrorTools, mirror_properties
 from raycrafter.control.named_design_tools import NamedDesignTools
 from raycrafter.control.plane_tools import PlaneTools
@@ -109,6 +110,8 @@ EDITING_TOOL_NAMES = [  # these change the design, so a window must redraw after
     "make_assembly",
     "split_assembly",
     "flip_assembly",
+    "rename_assembly",
+    "set_label",
     "save_user_part",
     "insert_user_part",
     "rename_user_part",
@@ -192,7 +195,6 @@ def _element_properties(element: AnyElement) -> dict:
             "diameter_mm": element.diameter_mm,
             "width_mm": element.width_mm,
             "length_mm": element.length_mm,
-            "label": element.label,
         }
     return {
         "type": "lens",
@@ -242,6 +244,7 @@ class DesignTools(
     NamedDesignTools,
     PlaneTools,
     StopTools,
+    LabelTools,
     SweepTools,
     WavefrontTools,
     PolychromaticTools,
@@ -306,6 +309,8 @@ class DesignTools(
             {
                 "index": index,
                 "id": element.element_id,
+                "name": element.name,
+                "label": element.label,
                 **_element_properties(element),
                 "surface_range": list(state.surface_range(index))
                 if element.surface_count
