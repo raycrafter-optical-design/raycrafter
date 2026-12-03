@@ -10,6 +10,8 @@ from raycrafter.control.tools import DesignTools
 from raycrafter.core import examples
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.overlays import exit_pupil_distance_mm
+from raycrafter.core.placement import make_paraxial_lens
+from raycrafter.core.state import OpticalState
 from raycrafter.core.wavefront import (
     _directions_from_sphere,
     _to_reference_sphere_mm,
@@ -228,14 +230,80 @@ def test_a_weak_lens_leaves_the_defocus_theory_gives_against_a_plane_wave():
     assert sweep.strehl[0, 0] == pytest.approx(marechal, abs=0.001)
 
 
-def test_a_diverging_output_has_neither():
+def test_an_image_plane_far_from_focus_has_the_wavefront_but_no_psf():
+    """#218: Zemax gives a wavefront map wherever the image plane is, a large defocus being a large
+    error. An ideal lens of 100 mm focuses 10 mm of light 150 mm in front of a plane at z = 350:
+    the wave there has the curvature of a sphere about the focus, the reference sphere that of one
+    about the image (radius 250 mm, the lens being the exit pupil). The defocus is a rim of
+    (a^2 / 2) (1 / 100 - 1 / 250) mm, and the RMS that of a r^2 term over the pupil. The PSF is
+    refused, because the grid of rays cannot follow so steep a wavefront, and says so; so is the
+    Strehl ratio."""
+    bench = Bench(empty=True)
+    bench.add_paraxial_lens(100.0, 100.0)
+    bench.set_field(0, diameter_mm=10.0, wavelength_nm=WAVELENGTH_NM)
+    bench.set_image_z(350.0)
+    x, y, _row, _column = pupil_grid(65)
+    rim_waves = (5.0**2 / 2.0) * (1.0 / 100.0 - 1.0 / 250.0) / (WAVELENGTH_NM * 1e-6)
+
+    psf = bench.psf()
+    sweep = bench.wavefront_vs_field(max_angle_deg=1.0, points=2)
+
+    assert psf.unavailable_reason.startswith("No diffraction image: the image plane is far from")
+    assert "RMS wavefront error is given" in psf.unavailable_reason
+    assert psf.rms_wavefront_waves == pytest.approx(rim_waves * np.std(x**2 + y**2), rel=1e-3)
+    assert not sweep.unavailable_reason and not sweep.collimated
+    assert sweep.rms_waves[0, 0] == pytest.approx(psf.rms_wavefront_waves, rel=1e-3)
+    assert np.isnan(sweep.strehl).all()
+    assert any("far from any focus" in note for note in sweep.notes)
+
+
+def test_a_diverging_output_has_a_wavefront_too():
     bench = Bench(empty=True)
     bench.add_paraxial_lens(-100.0, 100.0)
     bench.set_field(0, diameter_mm=10.0)
 
-    assert "far from any focus" in bench.psf().unavailable_reason
+    psf = bench.psf()
     sweep = bench.wavefront_vs_field(max_angle_deg=2.0, points=3)
-    assert "not collimated" in sweep.unavailable_reason and sweep.strehl.size == 0
+
+    assert "far from any focus" in psf.unavailable_reason and psf.rms_wavefront_waves > 1.0
+    assert not sweep.unavailable_reason and sweep.rms_waves.shape == (1, 3)
+    assert np.isfinite(sweep.rms_waves).all()
+
+
+def test_a_ray_that_misses_the_reference_sphere_adds_nothing_to_its_path():
+    """#218: where the exit pupil is nearer the image plane than the light is wide (a relay that
+    images its stop on the image plane: evaluation's ``relay_custom_spha``, pupil 1e-5 mm away,
+    beam 15 mm across), the rays never meet the sphere. Zemax's OPD is then the path to the image
+    plane alone, ray by ray to 0.001 waves, where a plane across each ray added 2 waves at the
+    edge. A ray that meets the sphere still gets the sag, as in ``test_a_ray_beside_the_chief...``."""
+    point = np.array([0.0, 0.0, 0.0])
+    positions = np.array([[0.0, 0.0, 0.0], [0.0, 0.5, 0.0], [0.0, 3.0, 0.0]])
+    # The outer ray leans outwards, so a plane across it would add its distance to the plane.
+    directions = np.array([[0.0, 0.0, 1.0], [0.0, 0.0, 1.0], [0.0, 0.01, 1.0]])
+    directions[2] /= np.linalg.norm(directions[2])
+
+    near = _to_reference_sphere_mm(point, positions, directions, 1.0)
+    tiny = _to_reference_sphere_mm(point, positions, directions, 1e-5)
+
+    assert near[1] == pytest.approx(1.0 - np.sqrt(1.0 - 0.25), abs=1e-12)
+    assert near[2] == 0.0  # 3 mm to the side of a sphere of radius 1 mm
+    assert tiny == pytest.approx([0.0, 0.0, 0.0], abs=1e-12)
+
+
+def test_the_exit_pupil_of_a_beam_aimed_through_a_pivot_is_the_image_of_the_pivot():
+    """#218: a beam with a pivot (Zemax's entrance pupil, as a ZMX import sets it) has its chief
+    ray cross the axis there, so the exit pupil is the image of that point. Found on the
+    ``relay_custom_spha`` of the evaluation, whose stop is on the image plane: with the chief ray
+    taken through the source plane instead the pupil was 93 mm off and the wavefront 18 times
+    Zemax's. An ideal lens of 100 mm at z = 100 and a pivot at z = -100 (200 mm in front of it)
+    images the pivot 200 mm behind it, at z = 300: 80 mm behind a plane at z = 220."""
+    state = OpticalState(elements=[make_paraxial_lens(100.0, 100.0)], image_z=220.0, source_z=0.0)
+    state.fields[0].diameter_mm = 4.0
+    assert exit_pupil_distance_mm(state) is None  # through z = 0, a focal length away: telecentric
+
+    state.fields[0].pivot_z_mm = -100.0
+
+    assert exit_pupil_distance_mm(state) == pytest.approx(-80.0, abs=0.01)
 
 
 def test_no_light_and_no_lens_give_reasons():

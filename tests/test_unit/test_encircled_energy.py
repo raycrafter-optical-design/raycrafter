@@ -32,3 +32,20 @@ def test_the_rays_of_a_perfect_lens_all_land_at_the_centre():
 def test_a_collimated_output_has_none():
     result = compute_encircled_energy(examples.galilean_beam_expander())
     assert result.unavailable_reason
+
+
+def test_an_image_plane_far_from_focus_has_the_geometric_curve_alone():
+    """#218: no PSF where the wavefront is too steep for the rays, but the geometric curve of the
+    rays on the plane (here a disc of 7.5 mm radius, lit evenly) is still given, and says so."""
+    state = perfect_lens()
+    state.image_z = 350.0
+
+    result = compute_encircled_energy(state)
+
+    assert not result.unavailable_reason
+    assert result.diffraction.size == 0
+    assert any("geometric curve alone" in note for note in result.notes)
+    half_radius_um = 0.5 * 7500.0  # an even disc has a quarter of the light within half its radius
+    assert np.interp(half_radius_um, result.radius_um, result.geometric) == pytest.approx(
+        0.25, abs=0.03
+    )

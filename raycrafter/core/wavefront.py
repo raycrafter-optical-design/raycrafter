@@ -33,8 +33,11 @@ phase across the image plane then grows as (n' L) x, and the NA is n' sin(theta'
   wavefront lit the same way, so its peak is the **Strehl ratio**;
   DIFFRACTION_LIMIT_STREHL (0.8) or more counts as diffraction limited.
 
-The PSF needs an image: for a collimated output, or an image plane far from any focus, there
-is none to give.
+The PSF needs an image: for a collimated output there is none to give. An image plane far from
+any focus (#218) still has a wavefront error and RMS, as Zemax gives them (a large defocus is a
+large error): the reference sphere is defined wherever the plane is. The PSF and Strehl ratio are
+given only where the grid of rays can follow the phase (below); a plane far from focus usually
+has a wavefront too steep for that, and says so (``OUT_OF_FOCUS_PSF_REASON``).
 
 A **collimated output** (as in ``collimation``) still has a wavefront error and a Strehl
 ratio (#114): its wavefront is compared with a plane wave travelling along the beam, where it
@@ -96,9 +99,14 @@ NO_IMAGE_REASON = (
 COLLIMATED_PSF_REASON = (
     "No diffraction image: the output is collimated (see the Strehl ratio against field angle)"
 )
-FAR_FROM_FOCUS_PSF_REASON = "No diffraction image: the image plane is far from any focus"
-NO_WAVEFRONT_REASON = (
-    "No diffraction image: the image plane is far from any focus, and the output is not collimated"
+OUT_OF_FOCUS_PSF_REASON = (
+    "No diffraction image: the image plane is far from any focus, so the wavefront changes too "
+    "fast across the pupil for a diffraction calculation. The RMS wavefront error is given; the "
+    "spot diagram is the better guide"
+)
+OUT_OF_FOCUS_NOTE = (
+    "The image plane is far from any focus: the wavefront error includes that large defocus, as "
+    "in Zemax"
 )
 PLANE_WAVE_NOTE = (
     "The output is collimated: the wavefront is compared with a plane wave, and the Strehl "
@@ -562,6 +570,13 @@ def _to_reference_sphere_mm(
     further back than it would a plane across the ray through ``point``, about ``s^2 / 2 R``:
     a tenth of a wave for a 50 um spot with the pupil 40 mm away. The distance to that plane is
     the first term, so an infinite radius gives the plane waves.
+
+    A ray whose line passes further than ``radius_mm`` from ``point`` never meets the sphere,
+    which happens where the exit pupil is nearer the image plane than the light is wide (a pupil
+    on the image plane, as for a relay that images its stop there, or a spot as big as the
+    distance to the pupil). Zemax then adds nothing: the phase is the path to the image plane
+    alone (#218; its OPD is that to 0.001 waves, ray by ray, on both of those designs, and
+    equals this sphere's near crossing to 0.001 waves where the rays do meet it).
     """
     offset = point - positions
     along = np.sum(offset * directions, axis=1)
@@ -571,7 +586,7 @@ def _to_reference_sphere_mm(
     radius = abs(radius_mm)
     inside = sideways_squared < radius**2
     root = np.sqrt(np.where(inside, radius**2 - sideways_squared, 0.0))
-    return along + np.sign(radius_mm) * np.where(inside, radius - root, 0.0)
+    return np.where(inside, along + np.sign(radius_mm) * (radius - root), 0.0)
 
 
 def _directions_from_sphere(
@@ -665,10 +680,11 @@ def psf_unavailable_reason(state: OpticalState) -> str:
 
 
 def no_image_reason(wave: PupilWave) -> str:
-    """Why a pupil wave makes no image ("" if it does)."""
+    """Why a pupil wave has no PSF to try ("" if it has): no light, or a collimated output. A
+    plane far from any focus has one to try, which may be too steep for the rays (#218)."""
     if wave.unavailable_reason or wave.has_image:
         return wave.unavailable_reason
-    return COLLIMATED_PSF_REASON if wave.is_collimated else FAR_FROM_FOCUS_PSF_REASON
+    return COLLIMATED_PSF_REASON if wave.is_collimated else ""
 
 
 def compute_psf(state: OpticalState, pixel_um: float | None = None) -> PsfResult:
@@ -696,7 +712,9 @@ def compute_psf(state: OpticalState, pixel_um: float | None = None) -> PsfResult
             airy_radius_um=wave.airy_radius_mm * 1000.0,
             airy_note=airy_note(state),
             fraction_through=wave.fraction_through,
-            unavailable_reason=TOO_ABERRATED_PSF_REASON,
+            unavailable_reason=(
+                TOO_ABERRATED_PSF_REASON if wave.has_image else OUT_OF_FOCUS_PSF_REASON
+            ),
         )
 
     result = PsfResult(
@@ -790,8 +808,7 @@ def compute_wavefront_vs_field(
     lit = [wave for wave in on_axis if not wave.unavailable_reason]
     has_image = any(wave.has_image for wave in lit)
     collimated = not has_image and any(wave.is_collimated for wave in lit)
-    if not has_image and not collimated:
-        reason = on_axis[0].unavailable_reason or NO_WAVEFRONT_REASON
+    if not lit:
         return replace(
             result,
             angles_deg=np.empty(0),
@@ -799,8 +816,10 @@ def compute_wavefront_vs_field(
             rms_waves=np.empty((0, 0)),
             strehl=np.empty((0, 0)),
             vignetted=np.empty((0, 0), dtype=bool),
-            unavailable_reason=reason,
+            unavailable_reason=on_axis[0].unavailable_reason,
         )
+    if not has_image and not collimated:  # far from focus: the RMS is that of this plane (#218)
+        result.notes.append(OUT_OF_FOCUS_NOTE)
     if collimated:
         waves = [_against_plane_wave(wave) for wave in waves]
         result.collimated = True

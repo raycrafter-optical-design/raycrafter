@@ -41,7 +41,8 @@ Tests: unit `test_glass_names` (which glass a name means; Zemax's indices), `tes
   `_Aim._targets` aims at, so every analysis follows (fans: `RayFanResult.pupil` is then the window).
   `fields.vignetting_at_angle` gives a swung beam the factors interpolated from the design's beams
   (linear in angle^2). `BeamField.pivot_z_mm` (#224): `fields.swung_to_angle` re-aims a pivoted beam
-  through that z; `set_field_value` of an offset clears it. Probes of the system itself put a beam
+  through that z (`fields.pivoted` gives the offset that keeps it, also for the exit pupil probe, #218);
+  `set_field_value` of an offset clears it. Probes of the system itself put a beam
   on the axis with default factors.
   `BeamField.angle_x_deg` / `offset_x_mm` (#210): a beam tilted in x too, direction (tan x, tan y, 1)
   as Zemax's field angles; set by a galvo's ZMX import, the scripting API and analyses (`replace`).
