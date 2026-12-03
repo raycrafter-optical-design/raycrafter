@@ -168,7 +168,8 @@ def field_curvature_reason(state: OpticalState) -> str:
 
 
 def psf_reason(state: OpticalState) -> str:
-    """Why there is no point spread function: it needs an image on the image plane."""
+    """Why there is no point spread function: none for a collimated output. A plane far from
+    any focus is tried, and its result says if the wavefront is too steep (#218)."""
     return wavefront.psf_unavailable_reason(state)
 
 

@@ -50,8 +50,9 @@ EXPLANATIONS = {
             "its brightness, and the perfect system is lit the same way; the dashed circle stays that of "
             "an evenly lit aperture.",
             "Both are for the current image plane: defocus lowers them.",
-            "There is no PSF where there is no image: with the image plane far from any focus, "
-            "or a <b>collimated</b> output.",
+            "There is no PSF for a <b>collimated</b> output, and none where the image plane is "
+            "so far from a focus that the wavefront changes too fast for a diffraction "
+            "calculation; the RMS wavefront error is still given, as in Zemax.",
         ],
     ),
     "wavefront_map": (

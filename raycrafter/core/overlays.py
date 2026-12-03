@@ -33,6 +33,7 @@ from dataclasses import dataclass, field, replace
 import numpy as np
 
 from raycrafter.core.analysis import _ray_paths, transmitted
+from raycrafter.core.fields import pivoted
 from raycrafter.core.optic_builder import build_optic, is_afocal
 from raycrafter.core.ray_launch import join_rays, launch_fields_reporting, trace_rays
 from raycrafter.core.replacement import lenses_alone
@@ -213,7 +214,10 @@ def _slightly_off_axis(light: AnyField, state: OpticalState) -> AnyField:
             height_x_mm=0.0,
             height_y_mm=-distance_mm * float(np.tan(np.radians(PARAXIAL_ANGLE_DEG))),
         )
-    return replace(light, angle_deg=PARAXIAL_ANGLE_DEG, angle_x_deg=0.0)
+    # A beam aimed through a pivot (Zemax's entrance pupil) is given the offset that keeps it
+    # there, as the field sweep gives it (``fields.swung_to_angle``): the exit pupil is the
+    # image of that point.
+    return pivoted(state, replace(light, angle_deg=PARAXIAL_ANGLE_DEG, angle_x_deg=0.0))
 
 
 def _add_stop_rays_and_pupils(state: OpticalState, result: Annotations) -> None:

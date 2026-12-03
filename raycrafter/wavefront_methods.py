@@ -42,7 +42,9 @@ class WavefrontMethods:
         ``x_um``, offsets from where the chief ray lands; 1 is the peak of a perfect
         wavefront), ``strehl``, ``rms_wavefront_waves`` (mean and tilt removed),
         ``airy_radius_um``, ``peak_um``, ``fraction_through`` and ``notes``. With no image
-        to give, ``unavailable_reason`` says why (see ``raycrafter.core.wavefront``).
+        to give, ``unavailable_reason`` says why (see ``raycrafter.core.wavefront``). An image
+        plane far from any focus has its ``rms_wavefront_waves`` (the large defocus included, as
+        in Zemax) but a PSF only where the rays can follow the wavefront (#218).
 
         With ``pixel_um`` the picture is on a grid of that pixel size with the chief ray's
         image in its middle pixel, as Zemax's Huygens PSF is, and ``strehl_on_grid`` is its
@@ -68,7 +70,9 @@ class WavefrontMethods:
         ``wavelengths_nm``, ``strehl`` and ``rms_waves`` (one row per wavelength),
         ``vignetted`` and ``notes``. A Strehl ratio of 0.8 or more is diffraction limited.
         With a collimated output (``collimated`` is True, and nothing to focus) each
-        wavefront is compared with a plane wave.
+        wavefront is compared with a plane wave. On a plane far from any focus the RMS is that
+        of the plane, large defocus included, and the Strehl ratio is NaN where the rays cannot
+        follow the wavefront (``notes`` say so).
 
         Parameters
         ----------

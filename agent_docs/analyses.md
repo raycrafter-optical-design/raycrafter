@@ -114,7 +114,10 @@ choose, as Zemax's plot, else -1 to 1) and
   point on the reference sphere to P, `_directions_from_sphere`, not the ray's own `cosine_l/m`,
   which RMS, tilt and MTF keep, #198), `strehl` (peak search). `compute_psf` -> `PsfResult`
   (#49), `compute_wavefront_vs_field` -> `WavefrontVsFieldResult` (#47). Collimated output:
-  `PupilWave.against_plane_wave` (`collimated` in the result; no PSF). Grids: `pupil_grid`,
+  `PupilWave.against_plane_wave` (`collimated` in the result; no PSF). IP far from any focus and
+  not collimated (#218): the wavefront and RMS are given as Zemax's (defocus included); PSF and
+  Strehl only where `is_resolved`, else `PsfResult.unavailable_reason` = `OUT_OF_FOCUS_PSF_REASON`
+  (with `rms_wavefront_waves` set) and a NaN Strehl in the sweep. Grids: `pupil_grid`,
   refined to `FINE_PUPIL_SAMPLES` where too steep, and no PSF or Strehl if still too steep.
   Where the first grid over the whole pupil has blocked rays (`PupilWave.some_rays_cut`),
   `c.pupil_fit.find_light_box` finds the light and the same number of rays are laid over its box
@@ -242,6 +245,18 @@ result's `airy_note`, `figures.note_airy`, `analysis_panels.show_airy_note`).
   76.35, which is the beam's own chief ray; the exported ZMX has its stop at the beam's pivot).
   The direction cosines stay the rays' own: pairing the sphere phase with the cosines of where each
   ray meets the sphere made the MTF worse (0.095 against 0.012 at 2 deg, fold_one_up).
+- A ray whose line misses the sphere (pupil nearer the IP than the light is wide, e.g. a relay
+  imaging its stop on the IP) gets no sphere term at all, not the plane across it: that is
+  Zemax's OPD to 0.001 waves per ray (relay_custom_spha, twinkle_collection 0-8 deg; rays that
+  meet the sphere get the near crossing, to 0.001 waves as well). With a chief ray blocked
+  (twinkle_collection +-10 deg) the reference is ours (mean of the rays through), not Zemax's.
+- A beam with a pivot (`BeamField.pivot_z_mm`, ZMX import) has its pupil found with the pivot
+  honoured (`fields.pivoted` in `c.overlays._slightly_off_axis`): the chief ray crosses the axis
+  at the pivot, so the exit pupil is the image of it. Without that the pupil of relay_custom_spha
+  was 93 mm off (Zemax: on the IP) and its RMS wavefront 139 waves against 7.6.
+- No refusal of the wavefront for "image plane far from any focus" (#218): the reference sphere
+  is defined wherever the IP is. Refuse the PSF only for a collimated output or a wavefront the
+  rays cannot follow (`PupilWave.is_resolved`), and say which.
 - Sums over a wavefront's rays assume equal area of pupil per ray (PSF, RMS, tilt fit); the box
   grid keeps that. Each ray's brightness is that of its place in the whole pupil. The chief ray
   (pupil 0, 0) is always traced as the reference; if it is blocked, the reference is the mean of
@@ -677,3 +692,20 @@ textbooks use Welford's. Not yet compared with Zemax itself (#232). Rob agreed.
 D: any ideal lens on the bench gives a reason, not coefficients.
 W: OL gives its paraxial surface no third-order terms, so the sums would be silently wrong.
 Adding a perfect lens's thin-lens terms is left to #232. Rob agreed.
+
+### 261203 Wavefront and RMS wherever the image plane is; PSF only where the rays can follow (#218)
+D: `c.wavefront` no longer refuses the wavefront, RMS and sweep for a non-collimated output with the
+image plane far from any focus (`has_image` false): they are Zemax's, defocus included. The PSF and
+Strehl are tried and refused with `OUT_OF_FOCUS_PSF_REASON` (RMS still given) where the 129-ray grid
+cannot follow the phase (`LARGEST_PHASE_STEP_WAVES`). Collimated outputs keep the plane-wave form;
+the MTF's "far from any focus" refusal is unchanged. Rays that miss the reference sphere get no
+sphere term (Zemax's); a beam's pivot is honoured when finding the exit pupil. Decided by the
+/zemax-loop worker on Rob's "compute it as Zemax does"; Rob to confirm.
+W: relay_custom_spha RMS 139 -> 7.642 waves (Zemax 7.613, map; 7.660 its operand), per ray 1e-4
+waves; twinkle_collection per ray 0.0006 to 0.006 waves of 300 to 1160 at 0 to 8 deg, map RMS 0 deg
+310 against 303, 8 deg 760 against 771 (a 65 grid on a step of 1700 waves at the sphere's edge).
+Rejected: raising the collimated limit, or a sphere about the virtual focus (neither is what Zemax
+does, and the 1000 urad rule would still leave an in-between output). A plane across the ray for
+misses (the old fallback) was 9 % off on the relay.
+N: Zemax makes the PSF refusal moot there (no Huygens PSF asked); `compare_raycrafter` still reads
+the PSF's refusal as the wavefront's (evaluation change proposed in #218).

@@ -187,18 +187,25 @@ def swung_to_angle(state: OpticalState, light: AnyField, angle_deg: float) -> An
     return replace(light, height_x_mm=0.0, height_y_mm=height_mm)
 
 
+def pivoted(state: OpticalState, beam: BeamField) -> BeamField:
+    """A beam with the offset that keeps its pivot at its angle (``BeamField.pivot_z_mm``); one
+    with no pivot is returned as it is."""
+    if beam.pivot_z_mm is None:
+        return beam
+    # The beam's centre crosses the axis at the pivot, so at the source plane it is that
+    # far (pivot - source z) back along its slope.
+    reach_mm = beam.pivot_z_mm - state.source_z
+    return replace(
+        beam,
+        offset_mm=round(-reach_mm * float(np.tan(np.radians(beam.angle_deg))), 9) + 0.0,
+        offset_x_mm=round(-reach_mm * float(np.tan(np.radians(beam.angle_x_deg))), 9) + 0.0,
+    )
+
+
 def _pivoted_and_vignetted(state: OpticalState, swung: BeamField, angle_deg: float) -> BeamField:
     """A swung beam with the offset that keeps its pivot (if it has one) and the vignetting
     factors of its angle."""
-    if swung.pivot_z_mm is not None:
-        # The beam's centre crosses the axis at the pivot, so at the source plane it is that
-        # far (pivot - source z) back along its slope.
-        reach_mm = swung.pivot_z_mm - state.source_z
-        swung = replace(
-            swung,
-            offset_mm=round(-reach_mm * float(np.tan(np.radians(swung.angle_deg))), 9) + 0.0,
-            offset_x_mm=round(-reach_mm * float(np.tan(np.radians(swung.angle_x_deg))), 9) + 0.0,
-        )
+    swung = pivoted(state, swung)
     factors = vignetting_at_angle(state, angle_deg)
     if factors != swung.vignetting:
         swung = replace(swung, vignetting=factors)
