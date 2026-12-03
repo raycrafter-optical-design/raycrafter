@@ -25,7 +25,12 @@ from raycrafter.core.gaps import MIN_IMAGE_GAP_MM
 from raycrafter.core.placement import Z_TOLERANCE_MM
 from raycrafter.core.state import OpticalState, PlacedAperture
 from raycrafter.core.zmx_folds import MirrorFace, radius_on_face
-from raycrafter.core.zmx_import_surfaces import AirAperture, ClearAperture, SurfaceGrouping
+from raycrafter.core.zmx_import_surfaces import (
+    AirAperture,
+    ClearAperture,
+    SurfaceGrouping,
+)
+from raycrafter.core.zmx_media import face_semi_diameter_mm, medium_name_in_text
 
 RAY_CHECK_RINGS = 6  # hexapolar rings per field and wavelength when checking apertures
 
@@ -231,14 +236,70 @@ def _why_it_cannot_stand(
         # Two apertures in one place: only the narrower one matters (the earlier, if equal).
         if (other.diameter_mm, other_position) < (aperture.diameter_mm, position):
             return f"{has} at the same place as the narrower one on surface {other_air.file_number}"
+    lens_name = _lens_in_the_way(aperture, air.surface_number, grouping)
+    if lens_name is not None:
+        return f"{has} that does not fit beside {lens_name}"
+    return None
+
+
+def _lens_in_the_way(
+    aperture: PlacedAperture, surface_number: int, grouping: SurfaceGrouping
+) -> str | None:
+    """The name of a lens that the aperture, standing where the file puts it, would overlap
+    (a catalogue lens may be thicker than the file's, and a concave face needs room, see
+    ``gaps.touching_gap_mm``); None if it fits. ``surface_number`` is the aperture's surface."""
     for lens, numbers in zip(grouping.lenses, grouping.lens_surface_numbers):
-        if numbers[-1] < air.surface_number:  # the lens is in front of the aperture
+        if numbers[-1] < surface_number:  # the lens is in front of the aperture
             room_mm = aperture.z - lens.back_z - gaps.touching_gap_mm(lens, aperture)
         else:
             room_mm = lens.z - aperture.z - gaps.touching_gap_mm(aperture, lens)
         if room_mm < -Z_TOLERANCE_MM:
-            return f"{has} that does not fit beside {lens.part_number}"
+            return lens.part_number
     return None
+
+
+def apertures_for_media(
+    grouping: SurfaceGrouping,
+    surface_z: list[float],
+    source_z: float,
+    ray_extent: RayExtent | None,
+    notes: list[str],
+) -> list[tuple[PlacedAperture, int]]:
+    """Make an aperture of each flat surface that has a medium behind it and no lens of its own
+    (``MediumFace``; see ``zmx_media``), and tell the user.
+
+    The aperture holds the medium (``PlacedAperture.medium_after``). Its size is the file's
+    aperture there, or else is chosen so that it blocks none of the file's rays
+    (``zmx_media.face_semi_diameter_mm``): it is only there to stand where the medium begins.
+    Each is returned with its surface's number (in what Optiland read), to be put among the
+    lenses in path order. One is left out, with a note that says the medium behind it is lost,
+    if it is at or in front of the source plane, or does not fit beside a lens.
+    """
+    kept: list[tuple[PlacedAperture, int]] = []
+    for face in grouping.medium_faces:
+        z_mm = surface_z[face.surface_number]
+        reach_mm = None if ray_extent is None else float(ray_extent.radius[face.surface_number])
+        semi_diameter_mm, size_source = face_semi_diameter_mm(face, reach_mm)
+        aperture = PlacedAperture(z_mm, 2.0 * semi_diameter_mm, medium_after=face.medium)
+        name = f"Surface {face.file_number}" + (f' ("{face.comment}")' if face.comment else "")
+        what = f"is a flat face with {medium_name_in_text(face.medium)} behind it"
+        lens_name = _lens_in_the_way(aperture, face.surface_number, grouping)
+        if z_mm <= source_z + Z_TOLERANCE_MM:
+            problem = "is at or in front of the source plane, where RayCrafter's beams start"
+        elif lens_name is not None:
+            problem = f"does not fit beside {lens_name}"
+        else:
+            kept.append((aperture, face.surface_number))
+            notes.append(
+                f"{name} {what} and no lens of its own; it was imported as an aperture "
+                f"{aperture.diameter_mm:g} mm across ({size_source}) that holds the medium."
+            )
+            continue
+        notes.append(
+            f"{name} {what} but {problem}, so it was left out and the medium behind it is lost "
+            "(that gap is air or the medium in front of it)."
+        )
+    return kept
 
 
 def _imported_note(air: AirAperture, aperture: PlacedAperture, ray_extent: RayExtent | None) -> str:

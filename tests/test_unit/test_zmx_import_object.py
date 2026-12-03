@@ -16,7 +16,9 @@ from optiland.fileio import load_zemax_file
 from raycrafter.core import OpticalModel
 from raycrafter.core.examples import basic_microscope
 from raycrafter.core.field_colours import field_colours
+from raycrafter.core.materials import WATER
 from raycrafter.core.optic_builder import build_optic
+from raycrafter.core.prescription import model_glass_name
 from raycrafter.core.ray_launch import launch_rays, pupil_points, trace_rays
 from raycrafter.core.state import ColourRule, ObjectPoint
 from raycrafter.core.zmx_export import save_zmx
@@ -350,14 +352,41 @@ def stop_behind_the_lens(tmp_path: Path, aperture_line: str) -> str:
     return str(path)
 
 
-def test_an_object_in_a_glass_is_refused(tmp_path):
+def object_in_glass(tmp_path: Path, glass_line: str) -> str:
+    """The singlet with its object in the glass given (a GLAS line's text)."""
     path = Path(write_singlet(tmp_path))
     path.write_text(
-        path.read_text().replace("DISZ 150.0\n", "DISZ 150.0\n  GLAS WATER 0 0 1.33 55\n", 1)
+        path.read_text().replace("DISZ 150.0\n", f"DISZ 150.0\n  GLAS {glass_line}\n", 1)
+    )
+    return str(path)
+
+
+def test_an_object_in_a_model_glass_is_in_a_medium_and_its_rays_are_optilands(tmp_path):
+    # The file's OBNA is the NA in the glass, n sin(theta): so is RayCrafter's.
+    zmx_path = object_in_glass(tmp_path, "___BLANK 1 0 1.4 60 0 0 0 0 0 0")
+    state, notes, (chief, optiland_chief), (marginal, optiland_marginal) = check_against_optiland(
+        zmx_path
     )
 
-    with pytest.raises(ZmxImportError, match="object is in a glass \\(WATER\\)"):
-        load_state(str(path))
+    assert state.source_medium == model_glass_name(1.4, 60.0)
+    assert state.fields[0].numerical_aperture == pytest.approx(0.05, rel=1e-6)
+    assert any("the object is in Custom" in note for note in notes)
+    assert np.abs(np.array(chief) - np.array(optiland_chief)).max() < 1e-6
+    # The on-axis marginal ray sets the NA (the off-axis ones differ, see the test above).
+    assert np.abs(np.array(marginal[0]) - np.array(optiland_marginal[0])).max() < 1e-6
+
+
+def test_an_object_in_water_is_in_the_built_in_medium(tmp_path):
+    state, _ = load_state(object_in_glass(tmp_path, "WATER 0 0 1.33 55"))
+
+    assert state.source_medium == WATER
+    # n sin(theta) with RayCrafter's water, whose index is 0.1 % from the one Optiland took.
+    assert state.fields[0].numerical_aperture == pytest.approx(0.05, rel=3e-3)
+
+
+def test_an_object_in_a_catalogue_glass_is_refused(tmp_path):
+    with pytest.raises(ZmxImportError, match="object is in a glass .* cannot hold as a medium"):
+        load_state(object_in_glass(tmp_path, "N-BK7 0 0 1.5 64"))
 
 
 def test_a_virtual_object_is_still_a_converging_beam(tmp_path):

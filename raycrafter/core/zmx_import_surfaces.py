@@ -69,18 +69,25 @@ class SurfaceExtras:
         Half-widths in x and y of a rectangular aperture (SQAP), which does block rays.
     model_glass : tuple of float or None
         Index, Abbe number and partial dispersion offset of a model glass (``___BLANK``).
+    marks_medium : bool
+        True if the comment carries ``zmx_media.MEDIUM_MARKER``: the glass behind the surface is
+        a medium. The marker is taken out of ``comment``.
     unsupported_aperture : str
         What the surface has that RayCrafter cannot import and Optiland does not read, in
         words ("an obscuration", "an elliptical aperture"); empty if nothing.
     """
 
     comment: str = ""
+    marks_medium: bool = False
     unsupported_aperture: str = ""
     model_glass: tuple[float, float, float] | None = None
     semi_diameter_mm: float | None = None
     square_half_widths_mm: tuple[float, float] | None = None
 
 
+# The comment (COMM) of every surface where a medium starts: the glass written after it is a
+# medium, not the glass of a lens. ``zmx_media`` writes it, ``read_surface_extras`` reads it.
+MEDIUM_MARKER = "RayCrafter medium"
 MODEL_GLASS = "___BLANK"  # the name a ZMX file gives a model glass
 # Aperture keywords that Optiland does not read and RayCrafter has no element for.
 UNSUPPORTED_APERTURES = {
@@ -114,6 +121,9 @@ def read_surface_extras(text: str, surface_count: int) -> list[SurfaceExtras]:
                 continue
             if words[0] == "COMM":
                 surface.comment = line.strip()[len("COMM") :].strip()
+                if MEDIUM_MARKER in surface.comment:
+                    surface.marks_medium = True
+                    surface.comment = surface.comment.replace(MEDIUM_MARKER, "").strip(" -;")
             if words[0] in UNSUPPORTED_APERTURES and not surface.unsupported_aperture:
                 surface.unsupported_aperture = UNSUPPORTED_APERTURES[words[0]]
             try:
@@ -181,6 +191,25 @@ class AirAperture:
 
 
 @dataclass
+class MediumFace:
+    """A flat surface with a medium behind it, to become an aperture element that holds it (#189).
+
+    It is the wall of a chamber, or a dummy surface inside a medium: no lens of its own, but
+    where the medium of a gap begins. ``zmx_media`` says when a surface is one. Sizes as for
+    ``AirAperture``; ``aperture`` is the file's aperture on the surface (None if it has none),
+    ``semi_diameter_mm`` its drawn size (DIAM).
+    """
+
+    surface_number: int
+    file_number: int
+    comment: str
+    medium: str
+    aperture: ClearAperture | None = None
+    semi_diameter_mm: float | None = None
+    unsupported: str = ""
+
+
+@dataclass
 class SurfaceGrouping:
     """The file's surfaces turned into lenses, plus what could not be turned into anything.
 
@@ -196,6 +225,9 @@ class SurfaceGrouping:
     air_apertures : list of AirAperture
         Apertures on surfaces in air, in the file's order. The stop's is taken out when it
         is made the stop aperture; ``zmx_import_apertures`` turns the others into elements.
+    medium_faces : list of MediumFace
+        The flat surfaces behind which a medium begins and that no lens holds; they become
+        apertures in the same way (``zmx_import_apertures.apertures_from_air``).
     image_z : float
         z of the image plane.
     """
@@ -204,6 +236,7 @@ class SurfaceGrouping:
     lens_surface_numbers: list[list[int]] = field(default_factory=list)
     lens_surface_has_file_aperture: list[list[bool]] = field(default_factory=list)
     air_apertures: list[AirAperture] = field(default_factory=list)
+    medium_faces: list[MediumFace] = field(default_factory=list)
     image_z: float = 0.0
     image_in_glass: bool = False
 

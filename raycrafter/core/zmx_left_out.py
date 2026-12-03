@@ -16,6 +16,7 @@ from raycrafter.core.beam_profile import is_gaussian
 from raycrafter.core.named_designs import NamedDesign
 from raycrafter.core.state import BeamField, ColourRule, ObjectPoint, OpticalState
 from raycrafter.core.zmx_export import writes_gaussian_apodization
+from raycrafter.core.zmx_media import has_coated_window, uses_named_medium
 
 # A difference smaller than this between two fields' widths, vergences or offsets is none.
 _SAME = 1e-9
@@ -54,6 +55,14 @@ def left_out_of_zmx(state: OpticalState, named_designs: Sequence[NamedDesign] = 
         )
     if state.scan_mirror.enabled:
         left_out.append("the scan mirror")
+    if uses_named_medium(state):
+        left_out.append(
+            "the exact dispersion of a medium or window material that Zemax does not hold under "
+            "RayCrafter's name (it is a model glass: Zemax estimates its index at other "
+            "wavelengths from the index and Abbe number at the d line)"
+        )
+    if has_coated_window(state):
+        left_out.append("the coatings of windows")
     if named_designs:
         count = len(named_designs)
         left_out.append(f"the {count} named design{'s' if count != 1 else ''}")

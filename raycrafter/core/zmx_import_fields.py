@@ -27,6 +27,7 @@ from dataclasses import dataclass, replace
 import numpy as np
 
 from raycrafter.core.analysis import trace_spot
+from raycrafter.core.materials import AIR
 from raycrafter.core.state import AnyField, BeamField, ColourRule, OpticalState, PlacedAperture
 from raycrafter.core.zmx_import_apertures import RayExtent
 from raycrafter.core.zmx_import_object import (
@@ -114,12 +115,16 @@ def stop_in_air(
         (air for air in grouping.air_apertures if air.surface_number == number and air.aperture),
         None,
     )
+    face = next((face for face in grouping.medium_faces if face.surface_number == number), None)
     if own is not None and own.aperture is not None:
         grouping.air_apertures.remove(own)  # it is imported after all
         diameter_mm = 2.0 * own.aperture.semi_aperture_mm
         source = "the file's aperture there"
         if own.aperture.square_half_widths_mm is not None:
             source = f"the circle inside {own.aperture.describe()}"
+    elif face is not None and face.aperture is not None:
+        diameter_mm = 2.0 * face.aperture.semi_aperture_mm
+        source = "the file's aperture there"
     elif _is_floating_stop(optic):
         diameter_mm = float(optic.aperture.value)
         source = "the stop's size in the file"
@@ -140,8 +145,11 @@ def stop_in_air(
             "element was made the aperture stop."
         )
         return None
+    if face is not None:
+        grouping.medium_faces.remove(face)  # the stop is the aperture that holds the medium
     z = surface_z_values(optic.surfaces.surfaces)[number]
-    aperture = PlacedAperture(z=z, diameter_mm=diameter_mm, is_stop=True)
+    medium = AIR if face is None else face.medium
+    aperture = PlacedAperture(z=z, diameter_mm=diameter_mm, is_stop=True, medium_after=medium)
     return AirStop(aperture, number, file_number, source, _is_floating_stop(optic))
 
 
@@ -153,7 +161,8 @@ def settle_stop_in_air(state: OpticalState, air_stop: AirStop, notes: list[str])
     pass. It is then left out.
     """
     aperture = air_stop.aperture
-    where = f"The stop (surface {air_stop.file_number}) is in air"
+    in_what = "air" if aperture.medium_after == AIR else "a medium"
+    where = f"The stop (surface {air_stop.file_number}) is in {in_what}"
     if not air_stop.fields_fill_it and _blocks_the_fields(state, aperture):
         state.elements.remove(aperture)
         notes.append(
@@ -230,7 +239,7 @@ def fields_from_optic(
     notes: list[str],
     file_numbers: list[int],
     fields_fill_stop: bool = False,
-    text: str = "",
+    source_medium: str = AIR,
 ) -> ImportedFields:
     """RayCrafter fields from the file's aperture, object, stop, field angles and wavelengths.
 
@@ -257,8 +266,8 @@ def fields_from_optic(
         The file's number of each surface, for what the user is told.
     fields_fill_stop : bool
         True if the bench's fields fill the stop, which aims them through it wherever it is.
-    text : str
-        The text of the file that Optiland read (for what a finite object needs of it).
+    source_medium : str
+        What a finite object is in (``zmx_import_object``).
 
     Returns
     -------
@@ -267,7 +276,7 @@ def fields_from_optic(
     """
     if has_finite_object(optic):
         return object_points_from_optic(
-            optic, first_lens_surface, notes, file_numbers, fields_fill_stop, text
+            optic, first_lens_surface, notes, file_numbers, fields_fill_stop, source_medium
         )
     surfaces = optic.surfaces.surfaces
     object_distance_mm = float(surfaces[0].thickness)
