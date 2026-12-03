@@ -26,8 +26,9 @@ Tests: unit `test_spot_weights` `test_pupil_fit` `test_physics` `test_fast_trace
 - `c.pupil_fit`: `trace_fitted` -> `FittedTrace`: a pattern squeezed into the part of the pupil
   that gets through, found by two probe grids (#129) and a finer patch at each side of the box,
   to within about 0.5% of its radius (#197). `analysis.refit_sparse_spots` uses it for
-  spots with fewer than `MIN_SPOT_RAYS` drawn rays through (fast trace, `trace_spot`,
-  `c.polychromatic`, `c.field_sweep`, `c.focal_rays`), and `c.collimation` likewise.
+  spots with any drawn ray stopped, `analysis.pattern_is_cut` (#4; fast trace, `trace_spot`,
+  `c.polychromatic`, `c.field_sweep`, `c.focal_rays`), and `c.collimation` likewise. Gap
+  optimisation still fits only below `MIN_SPOT_RAYS` (19) drawn rays.
   `find_light_box` -> `LightBox` is the probe alone: `c.wavefront` lays its grid over it (#174).
   `SpotResult.pattern_rays_through` counts the whole-beam pattern: use it to ask what is cut off.
 - `c.mtf`: `compute_mtf(state, field_index)` -> `MtfResult` (#174): RaCr's own wavefronts
@@ -434,6 +435,23 @@ weights add up to the share of light through. Under 3 rays: no focus and no coll
 W: one ray looked collimated. Rejected: refusing; fixing autofocus alone; more rings everywhere.
 N: costs about 3 ms per cut field on each change (Mac). Gap optimisation: #193 (same fit per
 trial gap; gaps compared by share of light, within 10%).
+
+### 261203 Any cut of the spot pattern fits it to the light, not only a heavy one (#4)
+D: `analysis.pattern_is_cut` / `fit_is_better`: a spot (and the collimation) with any drawn ray
+stopped is traced again, fitted to the light (`c.pupil_fit`), and the fit is used if the opening is
+round (>= 99% of the fitted pattern's drawn rays get through) or if fewer than 19 of 127 drawn rays
+got through (as before). Gap optimisation keeps the 19 (it compares gaps by the share of light, #193).
+Tried and rejected: fitting at every cut: a straight fold-mirror edge on a round beam (87 of 127
+through) is a D, not an ellipse, and the fit left out its corners (RMS spot 7.5% off against 2%
+for the plain pattern; fold_one_up and the other fold designs).
+W: ACN127-020-A under a 20 mm beam passes the central 10.8 mm (37 of 127 drawn rays, 30% of the
+light). Zemax's 8911 rays through reach 0.54 of the pupil's radius (the same edge: it does clip
+at the back surface, as RayCrafter does, and the vignetted share agrees: 29.5% against 29.2 to 30.3%);
+the drawn rings stopped at 0.50 and the Gauss-Legendre rings (r = 0.18, 0.41, 0.62) held only two inside
+the edge, so the RMS spot, the radius of the light and the divergence came out 8% small (evaluation
+clipped_negative_lens). Sampling, not a different clip.
+N: costs the probe traces (about 3 ms, see #129) on every cut field, where it was only on heavy
+cuts. `SpotResult.x.size` is no longer the number of pattern rays through: use `pattern_rays_through`.
 
 ### 261202 The MTF tab from RayCrafter's own rays (#174)
 D: one wavelength of the colour MTF's method (`c.mtf`); OL's `FFTMTF` and its workarounds retired; per-axis diffraction limits of the pupil that gets through. Rob agreed.

@@ -227,7 +227,7 @@ def test_rays_that_cannot_get_through_are_blocked_not_lost():
     model = bench(("lens", 100.0, 100.0, 4.0), ("iris", 150.0, 5.0))
     fill(model, 1)
     spot = model.trace_fast().spot
-    assert 0 < spot.x.size < 127
+    assert 0 < spot.pattern_rays_through < 127
 
 
 def test_a_closed_stop_passes_no_light_and_nothing_fails():
