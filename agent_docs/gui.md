@@ -188,6 +188,7 @@ report_3d, window, apertures, fold_mirrors, windows_media, detector, drop_downs,
    field about 200 ms on the telescope examples.
 
 ## How to add
+- Anything visible: first read `visual_design_templates.md` (Rob's look rules).
 - An analysis plot: panel class in `analysis_panels`; slow path unless the user watches it
   while dragging; compute only the visible tab; fade it during drags (`slow_plot_fades`).
 - A context bar page: `bar_controls` (`page_row`, `group`, `number_box`, `drop_down`); show
