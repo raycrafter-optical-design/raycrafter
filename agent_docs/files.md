@@ -76,7 +76,9 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   `aiming_notes` says what was done. Stop at/in front of the first lens: the file's pupil as is.
   A filled stop whose rim R is wider than the pupil h (on-axis real marginal ray's height) gets
   `stop_fill_fraction` = h/R (`set_fill_fraction_to_the_pupil`, min 0.05, a note); h >= R: 1 and the
-  rim note. Galvo: not filled, silent. Zemax's vignetting factors (VDY, VCX, VCY) are not read.
+  rim note. Galvo: not filled, silent. Zemax's vignetting factors (VDX/VDY/VCX/VCY/VAN) are not
+  read; a non-zero one gets a note (`vignetting_factor_notes`). Export writes `RAIM` (`zmx_export.
+  set_ray_aiming`): `0 2 ...` (real) when `fields_fill_stop`, else `0 0 ...`, so a save reloads alike.
 - `c.zmx_plate` (#206): `read_tilted_plate` (the exact SCBD pattern: front `SCBD 1 0 0 dx dy tx ty tz`
   tilting about x or y, back `SCBD 2 0 0 0 0 -tx -ty 0`; flat, glass in air), `plate_problem` (run by
   `zmx_import._check_plates` once the bench exists: traces every field to the plate, the marginal rays'

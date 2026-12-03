@@ -699,6 +699,17 @@ def test_a_patent_lens_with_aiming_off_is_launched_at_the_paraxial_pupil_as_opti
         assert float(np.asarray(rays.y, dtype=float)[0]) == pytest.approx(chief_mm, abs=1e-3)
 
 
+def test_vignetting_factors_in_the_file_are_noted_as_not_read(tmp_path):
+    from tests.test_unit.test_zmx_unfold import load
+
+    text = interior_stop_text("real")
+    assert not [note for note in load(tmp_path, text).notes if "vignetting" in note]
+    with_factors = text.replace("GCAT SCHOTT\n", "GCAT SCHOTT\nVCYN 0 0.2 0.4 0 0 0 0 0 0 0 0 0\n")
+    (note,) = [note for note in load(tmp_path, with_factors).notes if "vignetting" in note]
+    assert "VCY" in note
+    assert "RayCrafter does not read them" in note
+
+
 def test_a_galvo_file_keeps_its_fields_unfilled_and_says_nothing_about_ray_aiming():
     path = Path(__file__).parent.parent / "data" / "zemax" / "twinkle_scan_lens.zmx"
     loaded = load_zmx(str(path), OpticalModel().catalog)
@@ -771,6 +782,27 @@ def test_apodization_of_a_finite_object_is_left_out_with_a_note(tmp_path):
     assert loaded.state.beam_profile == "uniform"
     (note,) = apodization_notes(loaded.notes)
     assert "object points" in note
+
+
+@pytest.mark.parametrize("fill", [True, False])
+def test_the_ray_aiming_a_design_is_saved_with_is_read_back(tmp_path, fill):
+    model = singlet_bench()
+    model.add_aperture(diameter_mm=6.0)
+    model.set_stop(len(model.state.elements) - 1)
+    model.set_fields_fill_stop(fill)
+    path = tmp_path / "aiming.zmx"
+    model.save_zmx(str(path))
+    lines = path.read_text().split("\n")
+    (raim,) = [line for line in lines if line.startswith("RAIM ")]
+    assert raim == ("RAIM 0 2 1 1 0 1 0 0 0" if fill else "RAIM 0 0 1 1 0 0 0 0 0")
+    assert (
+        lines.index(raim) == next(n for n, text in enumerate(lines) if text.startswith("GCAT ")) + 1
+    )
+    loaded = load_zmx(str(path), model.catalog)
+    assert loaded.state.fields_fill_stop == fill
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        load_zemax_file(str(path))  # Optiland still reads it
 
 
 def test_a_saved_gaussian_design_loads_back_gaussian(tmp_path):

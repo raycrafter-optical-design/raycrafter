@@ -507,6 +507,34 @@ def _offset_through_pupil_mm(pupil_z: float, source_z: float, angle_deg: float) 
     return round(-(pupil_z - source_z) * math.tan(math.radians(angle_deg)), 9) + 0.0
 
 
+def vignetting_factor_notes(text: str) -> list[str]:
+    """A note if any field has Zemax's vignetting factors (VDX, VDY, VCX, VCY, VAN: decentre,
+    compression and tilt of the pupil), which RayCrafter does not read (#204).
+
+    Zemax shrinks and shifts the pupil of those fields by the factors; RayCrafter launches the
+    whole pupil and its lens rims, which the file sized with the factors, clip the beams instead.
+    """
+    names = ("VDXN", "VDYN", "VCXN", "VCYN", "VANN")
+    used: list[str] = []
+    for line in text.splitlines():
+        words = line.split()
+        if words and words[0] in names and words[0] not in used:
+            try:
+                values = [float(word) for word in words[1:]]
+            except ValueError:
+                continue
+            if any(values):
+                used.append(words[0])
+    if not used:
+        return []
+    return [
+        f"The file has vignetting factors ({', '.join(name[:-1] for name in used)}): Zemax shrinks "
+        "those fields' pupils by them. RayCrafter does not read them; its lens rims clip the "
+        "beams instead, so off-axis spots and the fraction of light through may differ from "
+        "Zemax's (#204)."
+    ]
+
+
 def set_fill_fraction_to_the_pupil(optic, state: OpticalState, notes: list[str]) -> None:
     """Where the fields fill a stop whose rim is wider than the file's pupil there, fill only
     the pupil: ``stop_fill_fraction`` = h / R (#204).

@@ -110,6 +110,7 @@ from raycrafter.core.zmx_import_fields import (
     set_fill_fraction_to_the_pupil,
     settle_stop_in_air,
     stop_in_air,
+    vignetting_factor_notes,
 )
 from raycrafter.core.zmx_import_lenses import imported_lens, paraxial_lens_from_file
 from raycrafter.core.zmx_import_object import has_finite_object
@@ -316,6 +317,7 @@ def load_zmx(file_path: str, catalog: LensCatalog) -> ZmxImport:
     make_room_for_image(state, notes)
     if plates:
         _check_plates(plates, optic, file_numbers, surface_z, state, notes)
+    notes += vignetting_factor_notes(text)
     notes += aiming_notes(text, optic, state, galvo=scan is not None, aimed_at_pupil=aim_at_pupil)
     # The file itself (as it was, folds and all), and the bench as imported, are kept with the
     # design (ImportedSource).
