@@ -6,7 +6,7 @@
 `c.named_designs` `c.labels`.
 Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane` `test_assemblies`
 `test_plossl` `test_lens_replacement` `test_gap_optimisation` `test_undo` `test_unsaved_changes`
-`test_apertures` `test_fold_mirrors` `test_windows` `test_media` `test_aperture_in_locked_gap` `test_detector` `test_image_surface` `test_stop` `test_back_aperture`
+`test_apertures` `test_fold_mirrors` `test_windows` `test_media` `test_aperture_in_locked_gap` `test_detector` `test_image_surface` `test_stop` `test_stop_fill_fraction` `test_back_aperture`
 `test_key_planes` `test_rim_clearance` `test_focusing` `test_focal_links` `test_examples` `test_labels`; gui `test_placing` `test_gaps` `test_assemblies` `test_undo`
 `test_apertures` `test_detector`. Also unit `test_placing_beside_apertures`.
 
@@ -45,7 +45,13 @@ Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane
   fill it (`OS.fields_fill_stop`): `set_stop`, `set_fields_fill_stop`, `filled_stop`; where in
   the element it is (`stop_surface_number`, `stop_z_mm`, `stop_radius_mm`: a design's own
   stop, else the front). A design brings its stop (`take_up_own_stop`, called by
-  `c.placement` and `c.replacement` as lenses go on the bench).
+  `c.placement` and `c.replacement` as lenses go on the bench). `OS.stop_fill_fraction` (#204,
+  0.05 to 1, `set_stop_fill_fraction`): the flds' rays fill that part of the stop's radius;
+  `FilledStop.filled_radius_mm` is what `ray_launch._Aim` aims at (and scales its tolerance and
+  warm start by). `with_stop_filled` (overlays, vignetting, image simulation: "the whole stop lit")
+  sets it to 1 in its copy. Uses that follow it by themselves: the rays (width, NA in
+  `StopSetValues`), f-number (the beam through, so ~1/f), Gaussian edge (`ray_weights` use pupil
+  coordinates; `beam_profile_text` says so), 3D/side view/report (they draw the rays).
 - `c.back_aperture`: which element the beams are looked at on (`is_back_aperture`, one at most):
   `set_back_aperture`, `back_aperture_index`, `clear_radius_mm`. Analysed by `c.field_sweep`.
 - `c.key_planes`: focal points of each lens or asm (`all_focal_planes`, `lens_unit`), foci of the
@@ -401,3 +407,10 @@ N: `c.model` is now just over 1000 lines (two wrappers); split it when it next g
 D: `replace_lenses` passes `label` by position, as it does `element_id`; deleting drops it.
 Also covers a window whose spec is changed (it is rebuilt and replaced). Rob's choice.
 W: a name says what the lens does (e.g. "Objective"), which survives a change of part.
+
+### 261203 Fields can fill a fraction of the stop (#204)
+D: `OS.stop_fill_fraction` (default 1, 0.05 to 1): fields filling the stop aim their rim rays at
+that part of its radius. GUI: "Fill ..% of the stop" in the form row shared with the other
+"what sets the beam" boxes, only while the flds fill the stop. ZMX: listed as left out. Rob decided.
+W: Zemax fills only the pupil the file's aperture gives at a lens-face stop. Not written to ZMX:
+an EPD would be paraxial, not the real-ray fraction; Rob can ask for it later.

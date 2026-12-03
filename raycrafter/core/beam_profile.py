@@ -16,7 +16,8 @@ edge is the 1/e^2 radius and lets through 86.5%; above 1 the edge is overfilled,
 across it is more even and more is lost; below 1 it is underfilled. The edge is:
 
 - the beam's own width, about its own centre wherever it is offset;
-- the stop, while the fields fill it;
+- the stop, while the fields fill it (or the part of its radius they fill,
+  ``OpticalState.stop_fill_fraction``);
 - under a scan mirror, the mirror at rest. The laser then stands still in front of the mirror,
   its 1/e^2 radius F times half the minor axis, and a ray is as bright as the part of the laser it was
   reflected from. So as the mirror turns, the power coming off it changes

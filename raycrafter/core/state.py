@@ -720,6 +720,10 @@ class OpticalState:
         True if every field's rays are aimed to fill the aperture stop, rather than being
         launched as the field describes them. Has no effect without a stop (see
         ``raycrafter.core.stop``).
+    stop_fill_fraction : float
+        While the fields fill the stop, their rays fill this fraction (0.05 to 1) of the stop's
+        radius: 1 fills it, less underfills it, as Zemax does with a smaller pupil. Unused
+        otherwise (``raycrafter.core.stop.set_stop_fill_fraction``).
     scan_mirror : ScanMirror
         The scan mirror on the source plane. While it is enabled it makes the fields, which
         are then beams that do not fill the stop.
@@ -754,6 +758,7 @@ class OpticalState:
     colour_rule: ColourRule = ColourRule.WAVELENGTH
     detector: Detector | None = None
     fields_fill_stop: bool = False
+    stop_fill_fraction: float = 1.0
     scan_mirror: ScanMirror = field(default_factory=ScanMirror)
     beam_profile: BeamProfile = BeamProfile.UNIFORM
     gaussian_fill_factor: float = 1.0

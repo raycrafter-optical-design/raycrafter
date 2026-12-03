@@ -64,6 +64,7 @@ from raycrafter.core.state import (
     ScanMirror,
     raycrafter_version,
 )
+from raycrafter.core.stop import check_stop_fill_fraction
 
 FILE_EXTENSION = ".raycrafter"
 FORMAT_NAME = "raycrafter-project"
@@ -80,7 +81,8 @@ FORMAT_NAME = "raycrafter-project"
 # 20: it has two radii: "image_tangential_radius_mm" and "image_sagittal_radius_mm" (#191).
 # 21: every element has a "label", the user's name for it (only fold mirrors had one) (#109).
 # 23: a beam may be round across itself: "round_across_beam"; the scan mirror may be
-# underfilled: "underfilled" and "laser_diameter_mm" (#208).
+# underfilled: "underfilled" and "laser_diameter_mm" (#208); the fraction of the stop the
+# fields fill: "stop_fill_fraction" (#204).
 FORMAT_VERSION = 23
 # Elements that touch may be listed out of order by this much, from rounding.
 Z_ORDER_TOLERANCE_MM = 1e-9
@@ -102,6 +104,7 @@ DESIGN_KEYS = [
     "colour_rule",
     "detector",
     "fields_fill_stop",
+    "stop_fill_fraction",
     "scan_mirror",
     "beam_profile",
     "gaussian_fill_factor",
@@ -303,6 +306,7 @@ def _design_to_dict(state: OpticalState) -> dict:
         "colour_rule": str(state.colour_rule),
         "detector": _detector_to_dict(state.detector),
         "fields_fill_stop": state.fields_fill_stop,
+        "stop_fill_fraction": state.stop_fill_fraction,
         "scan_mirror": {key: getattr(state.scan_mirror, key) for key in MIRROR_KEYS},
         "beam_profile": str(state.beam_profile),
         "gaussian_fill_factor": state.gaussian_fill_factor,
@@ -596,6 +600,12 @@ def _design_from_dict(data: dict, prefix: str) -> OpticalState:
                 raise ProjectFileError(f"{prefix}{key}: {error}.") from error
     state.detector = _detector_from_dict(data["detector"], f"{prefix}detector")
     state.fields_fill_stop = _boolean(data["fields_fill_stop"], f"{prefix}fields_fill_stop")
+    fraction = _number(data["stop_fill_fraction"], f"{prefix}stop_fill_fraction")
+    try:
+        check_stop_fill_fraction(fraction)
+    except ValueError as error:
+        raise ProjectFileError(f"{prefix}stop_fill_fraction: {error}.") from error
+    state.stop_fill_fraction = fraction
     _read_scan_mirror(state, data["scan_mirror"], f"{prefix}scan_mirror")
     profile = _text(data["beam_profile"], f"{prefix}beam_profile")
     try:

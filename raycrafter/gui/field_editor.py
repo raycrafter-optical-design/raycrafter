@@ -23,9 +23,9 @@ makes, and below the box are the number of angles and the mirror's thickness. Th
 these is kept while they are hidden, so that nothing moves.
 
 For a beam, the "Round across the beam" box (``BeamField.round_across_beam``) measures its
-width across the beam itself; it is greyed out while the stop sets the beams, and gives way to the
-scan mirror's "Underfilled" box and laser diameter (``ScanMirror.underfilled``) while there is a
-mirror.
+width across the beam itself. Its row is taken by the scan mirror's "Underfilled" box and laser
+diameter (``ScanMirror.underfilled``) while there is a mirror, and by "Fill ... % of the stop"
+(``OpticalState.stop_fill_fraction``) while the fields fill the stop.
 
 "Colour by" chooses how the whole design is coloured (``raycrafter.core.field_colours``).
 The hue strip and the colour-wheel button give the current field a colour of the user's
@@ -81,7 +81,7 @@ from raycrafter.core.state import (
     ColourRule,
     ObjectPoint,
 )
-from raycrafter.core.stop import stop_index
+from raycrafter.core.stop import STOP_FILL_RANGE, stop_index
 from raycrafter.gui.current_first_combo import CurrentFirstComboBox
 from raycrafter.gui.hue_strip import HueStrip
 from raycrafter.gui.scaled_slider import CentredSlider, ScaledSlider
@@ -383,11 +383,37 @@ class FieldEditor(QWidget):
         self.form.addRow(self.round_box)
         self.underfilled_row = self._build_underfilled_row()
         self.form.addRow(self.underfilled_row)
+        self.fill_fraction_row = self._build_fill_fraction_row()
+        self.form.addRow(self.fill_fraction_row)
 
         column = QVBoxLayout()
         column.addLayout(self.form)
         column.addStretch(1)
         return column
+
+    def _build_fill_fraction_row(self) -> QWidget:
+        """ "Fill [ 100 ] % of the stop", for while the fields fill the stop. It shares its row
+        with the boxes that do nothing then (round across the beam, the mirror's)."""
+        self.fill_fraction_box = QSpinBox()
+        low, high = STOP_FILL_RANGE
+        self.fill_fraction_box.setRange(round(low * 100), round(high * 100))
+        self.fill_fraction_box.setSingleStep(5)
+        self.fill_fraction_box.setSuffix(" %")
+        self.fill_fraction_box.setKeyboardTracking(False)  # wait for the whole number
+        self.fill_fraction_box.setToolTip(
+            "How much of the stop's radius the rays fill: less than 100 % underfills it, as a\n"
+            "smaller pupil does. The beams' widths and NAs shrink with it, and the f-number grows."
+        )
+        leave_undo_keys_to_window(self.fill_fraction_box)
+        self.fill_fraction_box.valueChanged.connect(self.set_stop_fill_fraction)
+        row = QWidget()
+        layout = QHBoxLayout(row)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.addWidget(QLabel("Fill"))
+        layout.addWidget(self.fill_fraction_box)
+        layout.addWidget(QLabel("of the stop"))
+        layout.addStretch(1)
+        return row
 
     def _build_underfilled_row(self) -> QWidget:
         """The scan mirror's "Underfilled" box and the laser's diameter beside it, in the row
@@ -738,23 +764,22 @@ class FieldEditor(QWidget):
 
     def show_round_across_beam(self) -> None:
         """Show the "Round across the beam" box for the selected beam: only beams have it, and
-        not under a scan mirror (which sets the beams); it does nothing while the fields fill
-        the stop."""
+        not under a scan mirror or while the fields fill the stop, which set the beams. While
+        they fill the stop, show the fraction of it they fill instead."""
         state = self.model.state
         light = state.selected_field
-        # The scan mirror's own row takes its place: the mirror sets the beams.
-        shown = isinstance(light, BeamField) and not state.scan_mirror.enabled
+        # Another row takes its place while the mirror or the stop sets the beams.
+        filling = state.fields_fill_stop
+        self.form.setRowVisible(self.fill_fraction_row, filling)
+        self.fill_fraction_box.blockSignals(True)
+        self.fill_fraction_box.setValue(round(state.stop_fill_fraction * 100))
+        self.fill_fraction_box.blockSignals(False)
+        shown = isinstance(light, BeamField) and not state.scan_mirror.enabled and not filling
         self.form.setRowVisible(self.round_box, shown)
         if not isinstance(light, BeamField) or not shown:
             return
-        if state.fields_fill_stop:
-            reason = "The stop sets the beams, so this does nothing"
-        else:
-            reason = ""
-        self.round_box.setEnabled(not reason)
         self.round_box.setToolTip(
-            (reason + ".\n" if reason else "")
-            + "Measure the width across the beam itself, as for a laser beam that a mirror has\n"
+            "Measure the width across the beam itself, as for a laser beam that a mirror has\n"
             "turned: a tilted beam is then wider than this in y at the source plane (width / cos\n"
             "of the angle). Clear it for a beam cut by a round iris at right angles to the axis,\n"
             "which is how Zemax treats a field angle."
@@ -762,6 +787,11 @@ class FieldEditor(QWidget):
         self.round_box.blockSignals(True)
         self.round_box.setChecked(light.round_across_beam)
         self.round_box.blockSignals(False)
+
+    def set_stop_fill_fraction(self, percent: int) -> None:
+        """The "Fill ... % of the stop" box was changed."""
+        self.model.set_stop_fill_fraction(percent / 100.0)
+        self.fields_changed.emit(("stop fill fraction",))
 
     def set_round_across_beam(self, checked: bool) -> None:
         """The "Round across the beam" box was ticked or cleared."""
