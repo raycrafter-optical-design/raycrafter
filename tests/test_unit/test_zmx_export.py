@@ -215,6 +215,15 @@ def test_other_designs_leave_it_unticked(make_example, tmp_path):
     assert field_type_line(make_example(), tmp_path)[7] == "0"
 
 
+def test_an_object_imaged_at_infinity_ticks_it_too(tmp_path):
+    """An objective alone, its object at its focal plane (#166). Whether Zemax then measures
+    distortion against object height as RayCrafter does is not yet checked."""
+    model = OpticalModel(add_default_lens=False)
+    model.state = basic_microscope()
+    model.delete_element(1)  # the tube lens
+    assert field_type_line(model.state, tmp_path)[7] == "1"
+
+
 def test_a_lens_that_focuses_leaves_it_unticked(tmp_path):
     model = OpticalModel(add_default_lens=False)
     model.add_lens("AC254-100-A")

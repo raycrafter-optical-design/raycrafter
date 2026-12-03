@@ -25,14 +25,18 @@ would report a defocused image as distorted all over, even next to the axis.
 
 Where a point's image is can be taken from its chief ray or from the centroid of its spot.
 
-If the **output is afocal** (``availability.is_nearly_afocal``: a beam collimated in and out
-of lenses whose powers cancel), as from a relay or beam expander, there is no image plane
+If the **output is afocal** (``availability.has_afocal_output``), there is no image plane
 position to measure: the image plane is wherever the rays cross, and the chief rays of all
-angles cross there. Distortion is then measured on the
+angles cross there. That is so for a beam collimated in and out of lenses whose powers cancel,
+as from a relay or beam expander, and for a finite object imaged at infinity, as by an
+infinity-corrected objective (#166). Distortion is then measured on the
 **direction** of the rays leaving the system, as Zemax does with "Afocal Image Space" (agreed
 to 2e-6 % on the 4f scan system, #124). The coordinate of a ray is the slope of its direction
 (``"f-tan"``: L/N, M/N) or its angle in radians (``"f-theta"``), and the scale of the ideal
-grid is the angular magnification, with no unit.
+grid is the angular magnification, with no unit. For a finite object the slope is compared
+with the object height, so the ideal is slope = height / f (the tangent rule of an
+undistorted objective) and the scale is that slope per mm of height, 1/f (not yet checked
+against Zemax).
 """
 
 from __future__ import annotations
@@ -80,7 +84,8 @@ class DistortionResult:
 
     reference: str  # "chief_ray" or "centroid": how the image points were located
     # Of the ideal grid, measured next to the axis: image over object position; for beams
-    # the focal length (mm), or with a collimated output the angular magnification.
+    # the focal length (mm), or with a collimated output the angular magnification; for a
+    # finite object with a collimated output, output slope per mm of object height (1/f).
     magnification: float
     # The grid: mm on the object (source) plane; for beams, field angles in degrees.
     object_x: np.ndarray
@@ -233,8 +238,12 @@ def compute_distortion(
     points: list[AnyField] = [
         replace(selected, height_x_mm=float(x), height_y_mm=float(y)) for x, y in zip(all_x, all_y)
     ]
-    image_x, image_y = _image_points(state, build_optic(state), points, reference)
+    optic = build_optic(state)
+    output_angles = has_afocal_output(state, optic)
+    quantity = _slopes if output_angles else _positions
+    image_x, image_y = _averaged(state, optic, points, reference, quantity)
 
+    # Image over object height: mm per mm, or with a collimated output slope per mm.
     magnification = float(image_y[0] / near_axis_mm)
     curve = slice(1, 1 + heights.size)
     grid = slice(curve.stop, None)
@@ -249,6 +258,7 @@ def compute_distortion(
         height_distortion_percent=_distortion_percent(
             np.hypot(image_x[curve], image_y[curve]), np.abs(magnification) * heights
         ),
+        output_angles=output_angles,
     )
 
 
@@ -388,13 +398,6 @@ def _slopes(rays) -> tuple[np.ndarray, np.ndarray]:
     return np.asarray(rays.L, dtype=float) / direction_n, np.asarray(
         rays.M, dtype=float
     ) / direction_n
-
-
-def _image_points(
-    state: OpticalState, optic: Optic, lights: list[AnyField], reference: str
-) -> tuple[np.ndarray, np.ndarray]:
-    """Where each light is imaged: (x, y) in mm, NaN if none of it gets through."""
-    return _averaged(state, optic, lights, reference, _positions)
 
 
 def _averaged(

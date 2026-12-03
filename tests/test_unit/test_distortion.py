@@ -357,3 +357,90 @@ def test_agents_get_the_angular_magnification_of_a_collimated_output():
     focusing = DesignTools(model).get_distortion()
     assert focusing["measured_on_output_angles"] is False
     assert focusing["focal_length_mm"] == 100.0 and "angular_magnification" not in focusing
+
+
+# ------------------------------------------------- a finite object imaged at infinity (#166)
+
+
+def objective_alone(image_z_mm: float = 330.0) -> OpticalState:
+    """The example microscope without its tube lens: the object is at the objective's focal
+    plane (f = 10 mm), so each point leaves as a collimated beam, at slope -height / f."""
+    model = OpticalModel(add_default_lens=False)
+    model.state = basic_microscope()
+    model.delete_element(1)
+    model.state.image_z = image_z_mm
+    return model.state
+
+
+@pytest.mark.parametrize("image_z_mm", [330.0, 430.0])
+def test_an_object_imaged_at_infinity_is_measured_on_the_directions_of_the_rays(image_z_mm):
+    """Before #166 the scale was the image plane's distance over f, -30 or -40."""
+    result = compute_distortion(objective_alone(image_z_mm))
+    assert result.output_angles
+    assert result.magnification == pytest.approx(-0.1, rel=1e-9)  # slope per mm: -1 / f
+    assert np.abs(result.height_distortion_percent).max() < 1e-7
+    assert np.abs(result.grid_distortion_percent).max() < 1e-7
+    assert result.image_y == pytest.approx(-0.1 * result.object_y, abs=1e-12)
+    assert result.image_axis_labels == ("output slope x (tan θ)", "output slope y (tan θ)")
+    assert distortion_title(result).endswith("(output angles)")
+
+
+def test_an_object_imaged_at_a_finite_distance_is_still_measured_on_the_image_plane(microscope):
+    assert not compute_distortion(microscope).output_angles  # the tube lens makes an image
+    state = objective_alone(300.0)
+    state.source_z -= 1.0  # 11 mm from the 10 mm objective: an image 110 mm behind it
+    assert not compute_distortion(state).output_angles
+
+
+def test_a_real_objective_at_infinity_mirrors_the_reversed_lens_with_beams():
+    """Reversibility: a point at height h on the front focal plane leaves at the angle a beam
+    must come in at, into the lens turned round, to focus at h. So if the turned lens has f-tan
+    distortion D for beams, the point's output slope is off by 1 / (1 + D) - 1. Both use a
+    stop 0.5 mm from the lens on the focal plane's far side, which the fields fill."""
+    stop_gap_mm, stop_diameter_mm, height_mm = 0.5, 8.0, 3.0
+
+    reversed_bench = Bench(empty=True)
+    reversed_bench.add_lens("AC254-050-A", front_z_mm=100.0)
+    reversed_bench.flip_lens(0)
+    reversed_bench.add_aperture(front_z_mm=100.0 - stop_gap_mm, diameter_mm=stop_diameter_mm)
+    reversed_bench.set_stop(0)
+    reversed_bench.set_fields_fill_stop(True)
+    reversed_bench.set_field(0, angle_deg=0.0, wavelength_nm=550.0)
+    summary = reversed_bench.summary()
+    focal_length_mm = summary.effective_focal_length_mm
+    back_focal_length_mm = summary.back_focal_length_mm
+    reversed_bench.set_image_z(reversed_bench.elements[-1].back_z_mm + back_focal_length_mm)
+    reversed_bench.set_field(0, angle_deg=float(np.degrees(np.arctan(height_mm / focal_length_mm))))
+    beam_percent = reversed_bench.distortion().f_tan_percent[-1]
+
+    bench = Bench(empty=True)
+    bench.add_lens("AC254-050-A", front_z_mm=100.0)
+    back_z_mm = bench.elements[0].back_z_mm
+    bench.add_aperture(front_z_mm=back_z_mm + stop_gap_mm, diameter_mm=stop_diameter_mm)
+    bench.set_stop(1)
+    bench.set_fields_fill_stop(True)
+    bench.set_finite_object(True)
+    bench.lock_source_gap(False)
+    bench.set_source_gap(back_focal_length_mm)  # the reversed lens's back focal plane
+    bench.set_field(0, height_y_mm=height_mm, numerical_aperture=0.01, wavelength_nm=550.0)
+    bench.set_image_z(back_z_mm + 300.0)
+    result = bench.distortion()
+
+    assert result.output_angles
+    assert result.magnification == pytest.approx(-1.0 / focal_length_mm, rel=1e-9)  # slope: -h / f
+    expected_percent = 100.0 * (1.0 / (1.0 + beam_percent / 100.0) - 1.0)
+    assert abs(beam_percent) > 0.05  # large enough to mean something
+    assert result.height_distortion_percent[-1] == pytest.approx(expected_percent, abs=2e-4)
+
+
+def test_agents_get_the_output_slope_per_mm_of_an_object_imaged_at_infinity(microscope):
+    model = OpticalModel(add_default_lens=False)
+    model.state = objective_alone()
+    result = DesignTools(model).get_distortion()
+    assert result["measured_on_output_angles"] is True
+    assert result["output_slope_per_mm"] == pytest.approx(-0.1)
+    assert "magnification" not in result
+    model.state = microscope
+    imaging = DesignTools(model).get_distortion()
+    assert imaging["measured_on_output_angles"] is False
+    assert imaging["magnification"] == pytest.approx(MAGNIFICATION)

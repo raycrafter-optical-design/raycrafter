@@ -199,8 +199,9 @@ class AnalysisMethods:
         A square grid of object points (or, with beams, of field angles), its corners as far
         out as the farthest field, is compared with a scaled copy of itself on the image
         plane (see ``raycrafter.core.distortion``). The result has the ``magnification``
-        (for beams the focal length; with a collimated output the angular magnification, and
-        ``output_angles`` is true because the angles of the leaving rays are compared), the
+        (for beams the focal length; with a collimated output the angular magnification, or for
+        object points the output slope per mm of height, and ``output_angles`` is true
+        because the angles of the leaving rays are compared), the
         grid (``object_x``, ``image_x``, ``ideal_x`` and
         the same for y), ``grid_distortion_percent``, ``max_distortion_percent``, and the
         curve: ``heights`` with ``height_distortion_percent``, or for beams ``angles_deg``
