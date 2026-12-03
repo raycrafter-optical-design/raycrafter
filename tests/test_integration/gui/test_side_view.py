@@ -283,6 +283,7 @@ def test_plane_labels_stop_at_the_plot_edges(application):
 
 def test_the_object_label_is_readable_with_the_object_plane_at_zero(application):
     window = MainWindow()
+    window.resize(1450, 900)  # wider than the test screen, so that it can be narrowed below
     window.show()
     application.processEvents()
     window.field_editor.light_kind_box.setCurrentIndex(1)  # "Object points"
