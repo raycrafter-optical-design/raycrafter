@@ -9,7 +9,7 @@
 Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_export`
 `test_zmx_fold_export` `test_zemax_values` `test_zmx_left_out` `test_zmx_reimport`
 `test_zmx_import_apertures` `test_zmx_import_lens_apertures` `test_zmx_import_object`
-`test_zmx_media` `test_zmx_galvo` `test_zmx_plate`; gui `test_files`.
+`test_zmx_media` `test_zmx_galvo` `test_zmx_plate` `test_zmx_twinkle_excitation`; gui `test_files`.
 
 ## Map
 - `c.project_file`: `.raycrafter` JSON (`raycrafter-project`, `FORMAT_VERSION`);
@@ -441,3 +441,9 @@ W: excitation dichroic: u = 0.03 degrees, 1e-5 waves. Zemax's decentre (-0.37 = 
 does NOT restore the axis: its axis moves t sin 45 = 0.78 mm, so beams leave 0.78 mm off axis
 (Zemax's chief slope 0.108 at its f = 7.2 objective confirms); noted, not modelled (no effect on
 an ideal objective's spot).
+
+### 261203 The TWINKLE excitation file is tested against Zemax (#175)
+D: `tests/data/zemax/twinkle_excitation.zmx`: chief ray to 1.5 um, RMS spot to 2% + cos(angle)
+(#208 will tighten), RMS wavefront to 0.0045 waves absolute (Zemax's differ by up to 0.0038).
+W: Zemax's wavefront is asymmetric in the angle (0.0129 / 0.0149 at -10 / +10) as its grid covers
+only the part of the pupil that gets through, on opposite sides; the beam's x tilt is lost here.
