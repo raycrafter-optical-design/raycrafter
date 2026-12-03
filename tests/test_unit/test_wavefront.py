@@ -322,16 +322,19 @@ def test_a_ray_beside_the_chief_ray_is_carried_to_the_exit_pupils_sphere():
 
 def test_the_exit_pupil_is_the_same_for_a_beam_on_the_axis_offset_or_at_an_angle():
     """The pupil belongs to the design: where the lens (its front vertex, the stop) is imaged,
-    a little in front of the lens's own back focal distance."""
+    a little in front of the lens's own back focal distance. Also for a beam offset or tilted
+    sideways (x), as a galvo's are (#210): the x offset once left the pupil 4 mm off and the
+    wavefront with it."""
     bench = good_lens()
     to_image_mm = bench.image_z_mm - 100.0
 
+    sideways = {"offset_x_mm": 3.0, "angle_x_deg": 2.0}
     distances = []
-    for settings in ({}, {"offset_mm": 3.0}, {"angle_deg": 2.0}):
+    for settings in ({}, {"offset_mm": 3.0}, {"angle_deg": 2.0}, {"offset_x_mm": 3.0}, sideways):
         bench.set_field(0, **settings)
         distances.append(exit_pupil_distance_mm(bench.state()))
 
-    assert distances == pytest.approx([distances[0]] * 3, abs=0.05)
+    assert distances == pytest.approx([distances[0]] * 5, abs=0.05)
     assert 0.95 * to_image_mm < distances[0] < to_image_mm
 
 
