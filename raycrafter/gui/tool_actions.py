@@ -146,6 +146,9 @@ class ToolActions:
         just_placed = side_view.last_placed_elements
         side_view.last_placed_elements = []
         self.palette.set_tool(tool)
+        if tool not in (Tool.MOVE, Tool.ADD_FIELD):
+            # The folded view is for looking only; these tools work on the straight one (#156).
+            window.folded.show_straight()
         side_view.set_selected_element(None)  # selecting is for the Move tool
         side_view.detector.set_selected(False)
         side_view.image_surface.set_selected(False)
