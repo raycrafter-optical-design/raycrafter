@@ -251,6 +251,18 @@ def _upgrade_from_version_22(data: dict) -> dict:
     return data
 
 
+def _upgrade_from_version_23(data: dict) -> dict:
+    """Version 23 had beams tilted in y only: no x angle or offset (#210)."""
+    for design in designs_in(data):
+        fields = design.get("fields")
+        if isinstance(fields, list):
+            for field_data in fields:
+                if isinstance(field_data, dict) and field_data.get("kind") == "beam":
+                    field_data.setdefault("angle_x_deg", 0.0)
+                    field_data.setdefault("offset_x_mm", 0.0)
+    return data
+
+
 # Format version -> function that turns a file of that version into the next version's layout.
 UPGRADES: dict[int, Callable[[dict], dict]] = {
     1: _upgrade_from_version_1,
@@ -275,4 +287,5 @@ UPGRADES: dict[int, Callable[[dict], dict]] = {
     20: _upgrade_from_version_20,
     21: _upgrade_from_version_21,
     22: _upgrade_from_version_22,
+    23: _upgrade_from_version_23,
 }

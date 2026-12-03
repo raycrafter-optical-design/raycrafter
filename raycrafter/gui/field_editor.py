@@ -381,6 +381,13 @@ class FieldEditor(QWidget):
         self.round_box = QCheckBox("Round across the beam")
         self.round_box.toggled.connect(self.set_round_across_beam)
         self.form.addRow(self.round_box)
+        # Tilt and offset in x, which a ZMX import's galvo beams have: shown, not edited here.
+        self.tilt_x_label = QLabel()
+        self.tilt_x_label.setToolTip(
+            "The beam also leans or sits to the side (x), out of the side view. It comes from an\n"
+            "imported ZMX file (a tilted galvo's beams). Set it from a script: set_field."
+        )
+        self.form.addRow(self.tilt_x_label)
         self.underfilled_row = self._build_underfilled_row()
         self.form.addRow(self.underfilled_row)
         self.fill_fraction_row = self._build_fill_fraction_row()
@@ -744,6 +751,7 @@ class FieldEditor(QWidget):
             offset_slider.set_value(0.0)
             offset_slider.setEnabled(False)
         self.show_round_across_beam()
+        self.show_tilt_in_x()
         for attribute, box in self.mirror_boxes.items():
             box.blockSignals(True)
             box.setValue(getattr(mirror, attribute))
@@ -761,6 +769,18 @@ class FieldEditor(QWidget):
         self.laser_box.blockSignals(False)
         self.add_button.setEnabled(not mirror.enabled)
         self.update_remove_button()
+
+    def show_tilt_in_x(self) -> None:
+        """Say so when the selected beam leans or sits to the side (x); the sliders are for y."""
+        light = self.model.state.selected_field
+        leans = isinstance(light, BeamField) and (
+            light.angle_x_deg != 0.0 or light.offset_x_mm != 0.0
+        )
+        if isinstance(light, BeamField) and leans:
+            self.tilt_x_label.setText(
+                f"Also in x: angle {light.angle_x_deg:+.3f}°, offset {light.offset_x_mm:+.2f} mm"
+            )
+        self.form.setRowVisible(self.tilt_x_label, leans)
 
     def show_round_across_beam(self) -> None:
         """Show the "Round across the beam" box for the selected beam: only beams have it, and

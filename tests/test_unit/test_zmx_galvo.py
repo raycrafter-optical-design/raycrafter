@@ -78,6 +78,16 @@ def angle_to_axis_deg(tilt_deg: float) -> float:
     return math.degrees(math.acos(math.cos(math.radians(tilt_deg)) ** 2))
 
 
+def beam_angles_deg(tilt_deg: float) -> tuple[float, float]:
+    """The (y, x) angles of the beam of a galvo across a 45 degree fold: the issue's direction
+    (-sin^2 t, sqrt(2) sin t cos t, cos^2 t) has slopes -tan^2 t in x and sqrt(2) tan t in y."""
+    t = math.radians(tilt_deg)
+    return (
+        math.degrees(math.atan(math.sqrt(2.0) * math.tan(t))),
+        math.degrees(math.atan(-(math.tan(t) ** 2))),
+    )
+
+
 # ----------------------------------------------------------------------------- the direction
 
 
@@ -105,32 +115,37 @@ def test_a_galvo_file_loads_with_the_mirror_at_rest_and_a_beam_pivoting_on_it(tm
     assert (folded.incidence_deg, folded.turn_deg) == (45.0, 180.0)  # the fold alone
 
     (beam,) = beams(loaded)
-    assert beam.angle_deg == pytest.approx(angle_to_axis_deg(7.0))
-    # The beam's centre crosses the axis at the middle of the mirror, 20 mm on.
+    # The beam keeps its true direction: a tilt in y and one in x (#210).
+    assert (beam.angle_deg, beam.angle_x_deg) == pytest.approx(beam_angles_deg(7.0))
+    assert beam.angle_to_axis_deg == pytest.approx(angle_to_axis_deg(7.0))
+    # The beam's centre crosses the axis at the middle of the mirror, 20 mm on, in x and y.
     source_z = loaded.state.source_z
     assert folded.z - source_z == pytest.approx(20.0)
-    crossing = beam.offset_mm + (folded.z - source_z) * math.tan(math.radians(beam.angle_deg))
-    assert crossing == pytest.approx(0.0, abs=1e-12)
+    distance_mm = folded.z - source_z
+    crossing_y = beam.offset_mm + distance_mm * math.tan(math.radians(beam.angle_deg))
+    crossing_x = beam.offset_x_mm + distance_mm * math.tan(math.radians(beam.angle_x_deg))
+    assert (crossing_x, crossing_y) == pytest.approx((0.0, 0.0), abs=1e-12)
+    assert beam.offset_x_mm != 0.0
     assert not loaded.state.source_gap_locked
-    # Turned about the axis by atan(x / y) = atan(tan(t) / sqrt(2)), from the issue's direction.
-    turn_deg = math.degrees(math.atan(math.tan(math.radians(7.0)) / math.sqrt(2.0)))
-    assert any(f"up to {turn_deg:.2f} degrees" in note for note in loaded.notes)
+    assert not any("turned into y" in note for note in loaded.notes)
     assert any("clips the beams at rest" in note for note in loaded.notes)
 
 
-def test_a_galvo_about_the_folds_own_axis_is_told_that_its_scan_was_turned_into_y(tmp_path):
+def test_a_galvo_about_the_folds_own_axis_scans_in_x_and_is_not_turned_into_y(tmp_path):
     loaded = load(tmp_path, galvo_text(galvo_blocks(5.0, about="y")))
     (beam,) = beams(loaded)
-    assert abs(beam.angle_deg) == pytest.approx(10.0)
-    assert any("scan runs in x" in note and "by 90 degrees" in note for note in loaded.notes)
+    assert beam.angle_deg == pytest.approx(0.0, abs=1e-9)
+    assert abs(beam.angle_x_deg) == pytest.approx(10.0)
+    assert not any("turned into y" in note for note in loaded.notes)
 
 
 def test_every_configured_angle_becomes_a_field_and_the_saved_one_is_selected(tmp_path):
     blocks = galvo_blocks(4.0, returning=coordbrk(-4.0, 0.0, 0.0, PICK_UP_TILT_X))
     text = galvo_text(blocks, configurations(4.0, -4.0, 0.0, 4.0, 8.0))
     loaded = load(tmp_path, text)
-    expected = sorted({math.copysign(angle_to_axis_deg(tilt), tilt) for tilt in (-4, 0, 4, 8)})
-    np.testing.assert_allclose([beam.angle_deg for beam in beams(loaded)], expected)
+    expected = [beam_angles_deg(tilt) for tilt in (-4, 0, 4, 8)]  # from the lowest tilt
+    angles = [(beam.angle_deg, beam.angle_x_deg) for beam in beams(loaded)]
+    np.testing.assert_allclose(angles, expected, atol=1e-8)
     assert loaded.state.selected_field_index == 2  # +4 degrees, configuration 1
     assert loaded.state.colour_rule == ColourRule.ANGLE
     assert any("5 configurations turn the scanning mirror" in note for note in loaded.notes)
@@ -156,7 +171,9 @@ def test_configurations_that_change_more_than_the_galvo_keep_only_the_saved_angl
     rows = configurations(4.0, 8.0) + "THIC 6 1 -60 0 0 0 1 1 1 0 0\n"
     text = galvo_text(blocks, rows)
     loaded = load(tmp_path, text)
-    assert [beam.angle_deg for beam in beams(loaded)] == [pytest.approx(angle_to_axis_deg(4.0))]
+    assert [beam.angle_to_axis_deg for beam in beams(loaded)] == [
+        pytest.approx(angle_to_axis_deg(4.0))
+    ]
     assert any("also change other things" in note for note in loaded.notes)
 
 
@@ -262,8 +279,11 @@ def scan_lens():
 
 
 def field_of_tilt(loaded, tilt_deg: float) -> BeamField:
-    angle = math.copysign(angle_to_axis_deg(tilt_deg), tilt_deg)
-    return min(beams(loaded), key=lambda beam: abs(beam.angle_deg - angle))
+    angle_y, angle_x = beam_angles_deg(tilt_deg)
+    return min(
+        beams(loaded),
+        key=lambda beam: abs(beam.angle_deg - angle_y) + abs(beam.angle_x_deg - angle_x),
+    )
 
 
 def test_the_twinkle_scan_lens_has_a_field_for_each_of_its_17_galvo_angles(scan_lens):
@@ -271,7 +291,7 @@ def test_the_twinkle_scan_lens_has_a_field_for_each_of_its_17_galvo_angles(scan_
     assert all(beam.round_across_beam for beam in beams(scan_lens))  # a mirror keeps it round
     assert not any("narrower across itself" in note for note in scan_lens.notes)
     selected = scan_lens.state.fields[scan_lens.state.selected_field_index]
-    assert selected.angle_deg == pytest.approx(angle_to_axis_deg(7.0))  # configuration 1
+    assert selected.angle_to_axis_deg == pytest.approx(angle_to_axis_deg(7.0))  # configuration 1
 
 
 @pytest.mark.parametrize("tilt_deg", sorted(ZEMAX_SCAN_LENS))
@@ -280,11 +300,10 @@ def test_the_twinkle_scan_lens_spot_lands_where_zemax_puts_the_chief_ray(scan_le
     weight = spot.weight / spot.weight.sum()
     centroid_x, centroid_y = np.sum(weight * spot.position_x), np.sum(weight * spot.position_y)
     zemax_x, zemax_y = ZEMAX_SCAN_LENS[tilt_deg][0]
-    # The beam is turned into y, so its spot is on y at Zemax's distance from the axis, on the
-    # same side. The centroid, not the chief ray: they differ by coma (0.14 um at most here).
-    assert centroid_x == pytest.approx(0.0, abs=1e-9)
-    assert math.copysign(1.0, centroid_y) == math.copysign(1.0, zemax_y) or zemax_y == 0.0
-    assert abs(centroid_y) == pytest.approx(math.hypot(zemax_x, zemax_y), abs=0.5e-3)
+    # The beams keep their x direction, so the scan line has Zemax's bow (#210): x and y, not
+    # only the distance from the axis. The centroid, not the chief ray: they differ by coma
+    # (0.14 um at most here).
+    assert (centroid_x, centroid_y) == pytest.approx((zemax_x, zemax_y), abs=0.5e-3)
 
 
 @pytest.mark.parametrize("tilt_deg", sorted(ZEMAX_SCAN_LENS))

@@ -124,7 +124,10 @@ def field_rows(state: OpticalState) -> list[tuple[str, int, list[str]]]:
         if isinstance(light, ObjectPoint):
             where = f"{field_position_text(light)}, NA {light.numerical_aperture:g}"
         else:
-            where = f"{light.diameter_mm:g} mm wide, {light.angle_deg:g}°"
+            angle = f"{light.angle_deg:g}°"
+            if light.angle_x_deg != 0.0:
+                angle = f"y {angle}, x {light.angle_x_deg:g}°"
+            where = f"{light.diameter_mm:g} mm wide, {angle}"
         details = f"{where}, {light.wavelength_nm:g} nm" + (
             ", selected" if index == state.selected_field_index else ""
         )

@@ -157,7 +157,7 @@ def _on_axis(light: AnyField) -> AnyField:
     """The same field put on the axis."""
     if isinstance(light, ObjectPoint):
         return replace(light, height_x_mm=0.0, height_y_mm=0.0)
-    return replace(light, angle_deg=0.0)
+    return replace(light, angle_deg=0.0, angle_x_deg=0.0)
 
 
 def _slightly_off_axis(light: AnyField, state: OpticalState) -> AnyField:
@@ -169,7 +169,7 @@ def _slightly_off_axis(light: AnyField, state: OpticalState) -> AnyField:
             height_x_mm=0.0,
             height_y_mm=-distance_mm * float(np.tan(np.radians(PARAXIAL_ANGLE_DEG))),
         )
-    return replace(light, angle_deg=PARAXIAL_ANGLE_DEG)
+    return replace(light, angle_deg=PARAXIAL_ANGLE_DEG, angle_x_deg=0.0)
 
 
 def _add_stop_rays_and_pupils(state: OpticalState, result: Annotations) -> None:

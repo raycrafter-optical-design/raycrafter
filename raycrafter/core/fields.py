@@ -95,13 +95,18 @@ def field_height_mm(light: AnyField) -> float:
 def chief_ray_angle_deg(state: OpticalState, light: AnyField) -> float:
     """The angle (degrees) of a field's chief ray to the axis, in front of the first lens.
 
-    For a beam this is its angle. For an object point it is the angle of the line from the
+    For a beam this is its angle: ``angle_deg``, or with a tilt in x too the angle between its
+    direction and the axis (``BeamField.angle_to_axis_deg``), signed by its tilt in y (by its
+    tilt in x if that is 0). For an object point it is the angle of the line from the
     point to the centre of the first lens (its chief ray, see ``ray_launch``). Its size comes
     from the point's distance from the axis, and its sign from the height in y: positive
     (rising) for a point below the axis. It is 0 for a point on the lens's vertex plane.
     """
     if isinstance(light, BeamField):
-        return light.angle_deg
+        if light.angle_x_deg == 0.0:
+            return light.angle_deg
+        sign = -1.0 if (light.angle_deg or light.angle_x_deg) < 0.0 else 1.0
+        return sign * light.angle_to_axis_deg
     distance_mm = source_to_lens_mm(state)
     if distance_mm <= 0.0:
         return 0.0
@@ -115,15 +120,49 @@ def swung_to_angle(state: OpticalState, light: AnyField, angle_deg: float) -> An
 
     A beam is given that angle and keeps its offset, so beams swung through a range of
     angles pivot where they cross the source plane (the place for a scanner), or at the
-    aperture stop while the fields fill it. An object point is moved in y, to -d tan(angle)
-    at a distance d in front of the first lens, so that its chief ray rises at that angle
-    (see ``chief_ray_angle_deg``); with the object on the first lens (d = 0) every angle
-    gives the point on the axis.
+    aperture stop while the fields fill it. A beam that leans in x too is swung along the
+    direction it leans (its tilts in x and y are scaled together; a beam on the axis is swung
+    in y), so ``angle`` is then its angle to the axis. An object point is moved in y, to
+    -d tan(angle) at a distance d in front of the first lens, so that its chief ray rises at
+    that angle (see ``chief_ray_angle_deg``); with the object on the first lens (d = 0) every
+    angle gives the point on the axis.
     """
     if isinstance(light, BeamField):
-        return replace(light, angle_deg=float(angle_deg))
+        if light.angle_x_deg == 0.0:
+            return replace(light, angle_deg=float(angle_deg))
+        slope = float(np.tan(np.radians(angle_deg)))
+        along = np.array(
+            [np.tan(np.radians(light.angle_x_deg)), np.tan(np.radians(light.angle_deg))]
+        )
+        along /= np.hypot(*along)
+        return replace(
+            light,
+            angle_x_deg=float(np.degrees(np.arctan(slope * along[0]))),
+            angle_deg=float(np.degrees(np.arctan(slope * along[1]))),
+        )
     height_mm = -source_to_lens_mm(state) * float(np.tan(np.radians(angle_deg)))
     return replace(light, height_x_mm=0.0, height_y_mm=height_mm)
+
+
+def tilted_across(beam: BeamField, step_deg: float) -> BeamField:
+    """A copy of a beam with a further slope, tan(``step_deg``), at right angles to the way it
+    leans: in x for a beam that leans in y alone (or not at all), as an analysis's "turned to
+    the side"."""
+    slope_x, slope_y = (
+        float(np.tan(np.radians(beam.angle_x_deg))),
+        float(np.tan(np.radians(beam.angle_deg))),
+    )
+    step = float(np.tan(np.radians(step_deg)))
+    lean = float(np.hypot(slope_x, slope_y))
+    if beam.angle_x_deg == 0.0 or lean == 0.0:
+        across_x, across_y = 1.0, 0.0
+    else:
+        across_x, across_y = slope_y / lean, -slope_x / lean
+    return replace(
+        beam,
+        angle_x_deg=float(np.degrees(np.arctan(slope_x + step * across_x))),
+        angle_deg=float(np.degrees(np.arctan(slope_y + step * across_y))),
+    )
 
 
 # Attributes of a field that are on or off, not numbers.
@@ -146,7 +185,7 @@ def set_field_value(
         the medium it is in (``media.check_numerical_apertures``).
     """
     scan_mirror.check_may_set(state, [attribute])
-    if attribute == "angle_deg":
+    if attribute in ("angle_deg", "angle_x_deg"):
         check_field_angle(float(value))
     sharing = scan_mirror.fields_sharing(state, field_index, attribute)
     old_values = [getattr(light, attribute) for light in sharing]
@@ -166,9 +205,10 @@ def set_finite_object(state: OpticalState, finite: bool) -> None:
 
     Each field keeps its wavelength and colour, and its chief ray keeps its angle (see
     ``chief_ray_angle_deg``): a beam at angle a becomes a point at height -d tan(a), d in
-    front of the first lens, with the default NA; a point becomes a beam of the default
-    width. Other properties (a beam's offset and vergence, a point's x height) have no
-    counterpart and are not kept. Nothing changes if the fields are already of the asked kind.
+    front of the first lens (and -d tan of its angle in x, in x), with the default NA; a point
+    becomes a beam of the default width. Other properties (a beam's offset and vergence, a
+    point's x height) have no counterpart and are not kept. Nothing changes if the fields are
+    already of the asked kind.
 
     An object on the first lens would make no image, so when switching to object points with
     the source plane there (the default, a locked gap of 0 mm), the source gap is first
@@ -186,12 +226,16 @@ def set_finite_object(state: OpticalState, finite: bool) -> None:
     distance_mm = source_to_lens_mm(state)
     converted: list[AnyField] = []
     for light in state.fields:
-        angle_deg = chief_ray_angle_deg(state, light)
         if finite:
-            height_mm = -distance_mm * float(np.tan(np.radians(angle_deg)))
+            # A beam tilted in x too becomes a point off the axis in x too.
+            if isinstance(light, BeamField):
+                angle_deg, angle_x_deg = light.angle_deg, light.angle_x_deg
+            else:
+                angle_deg, angle_x_deg = chief_ray_angle_deg(state, light), 0.0
             converted.append(
                 ObjectPoint(
-                    height_y_mm=height_mm,
+                    height_x_mm=-distance_mm * float(np.tan(np.radians(angle_x_deg))) + 0.0,
+                    height_y_mm=-distance_mm * float(np.tan(np.radians(angle_deg))) + 0.0,
                     wavelength_nm=light.wavelength_nm,
                     colour=light.colour,
                 )
@@ -199,7 +243,9 @@ def set_finite_object(state: OpticalState, finite: bool) -> None:
         else:
             converted.append(
                 BeamField(
-                    angle_deg=angle_deg, wavelength_nm=light.wavelength_nm, colour=light.colour
+                    angle_deg=chief_ray_angle_deg(state, light),
+                    wavelength_nm=light.wavelength_nm,
+                    colour=light.colour,
                 )
             )
     state.fields = converted

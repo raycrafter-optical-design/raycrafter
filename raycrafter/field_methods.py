@@ -53,6 +53,8 @@ class FieldMethods:
         height_y_mm: float | None = None,
         numerical_aperture: float | None = None,
         round_across_beam: bool | None = None,
+        angle_x_deg: float | None = None,
+        offset_x_mm: float | None = None,
     ) -> FieldInfo:
         """Change any of a field's properties; those left out stay as they are.
 
@@ -67,17 +69,24 @@ class FieldMethods:
         diameter_mm : float, optional
             Beam diameter at the source plane (see ``source_gap_mm``); must be positive.
         angle_deg : float, optional
-            Angle of the beam to the axis (positive rises).
+            Angle of the beam in y (positive rises); its angle to the axis if ``angle_x_deg`` is 0.
+        angle_x_deg : float, optional
+            Angle of the beam in x, out of the side view (a tilted galvo's beams from a ZMX file
+            have one). The beam's direction is (tan(angle_x_deg), tan(angle_deg), 1), as
+            Zemax's field angles are. Many analyses use only its angle to the axis.
         vergence_dioptres : float, optional
             Positive converging, negative diverging, 0 collimated.
         offset_mm : float, optional
             Height of the beam centre above the axis at the source plane.
+        offset_x_mm : float, optional
+            Its position to the side (x) at the source plane.
         wavelength_nm : float, optional
             Must be positive.
         round_across_beam : bool, optional
             Beam only. True: ``diameter_mm`` is across the beam itself, as for a laser beam
-            that a mirror has turned, so a tilted beam fills ``diameter_mm`` in x and
-            ``diameter_mm`` / cos(angle) in y at the source plane. False (the default): the
+            that a mirror has turned, so a tilted beam fills an ellipse at the source plane,
+            ``diameter_mm`` wide and ``diameter_mm`` / cos(angle to the axis) long along the
+            projection of its tilt. False (the default): the
             beam is round in the source plane, as when a round iris at right angles to the axis
             cuts it, which is what Zemax does. It has no effect while the fields fill the stop
             or the scan mirror is on. A ZMX file cannot hold it (the export says so).
@@ -106,6 +115,8 @@ class FieldMethods:
             "angle_deg": angle_deg,
             "vergence_dioptres": vergence_dioptres,
             "offset_mm": offset_mm,
+            "angle_x_deg": angle_x_deg,
+            "offset_x_mm": offset_x_mm,
             "wavelength_nm": wavelength_nm,
             "height_x_mm": height_x_mm,
             "height_y_mm": height_y_mm,

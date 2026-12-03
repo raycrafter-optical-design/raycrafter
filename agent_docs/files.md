@@ -97,9 +97,10 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   value counts as a change. `read_galvo_scan` takes its angles from the configurations (`PRAM` of its
   break, return break following by `PPAR` x -1 or its own rows; else only the saved angle,
   noted); `beam_direction` (two reflections: rest mirror after turned mirror), `galvo_beams`
-  (signed angle to the axis, turn about the axis), `galvo_fields` (beams offset at SP to
-  pivot on the mirror's centre; SP on the file's surface in front, gap unlocked; saved angle
-  selected; each beam `round_across_beam`, #208). Notes: turn into y, clipping at rest. The
+  (each beam's angle in y and in x, from its true direction, #210), `galvo_fields` (beams with
+  `angle_x_deg`, offset at SP in y and x to pivot on the mirror's centre; SP on the file's surface
+  in front, gap unlocked; saved angle selected; each beam `round_across_beam`, #208). Notes:
+  clipping at rest; MTF-type results approximate if something after the mirror is not round. The
   rim notes (`note_lenses_that_block_more_than_zemax`) and fold sizes also see the galvo's beams
   (`GalvoBeams.directions`, `with_galvo_beams`, #214); a note says at which mirror tilts. FLAP
   counts as a file aperture (Zemax clips at it too), so TWINKLE's tube lens gets no note. `PRAM`/`PPAR` word order inferred
@@ -165,7 +166,8 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   a tilted beam with `round_across_beam` (when it has an effect) is listed (#208).
 - Format 23: a beam's `round_across_beam`, the scan mirror's `underfilled` and
   `laser_diameter_mm` (#208), `stop_fill_fraction` (#204); `_upgrade_from_version_22` sets the
-  defaults. Format 23 is unreleased (v0.0.8 has 20).
+  defaults. Format 24: a beam's `angle_x_deg`, `offset_x_mm` (#210; `_upgrade_from_version_23` sets 0).
+  Formats 23 and 24 are unreleased (v0.0.8 has 20).
 - `c.zmx_reimport`: Re-import Original ZMX (#61): `reimport_original_zmx(state, catalog,
   discard_changes)` writes `imported_from`'s bytes under their file name (`original.zmx` if it
   has none) to a temp folder, runs `c.zmx_import.load_zmx`; `ValueError` if not a ZMX import or
@@ -516,3 +518,11 @@ note: tested).
 ### 261203 Glass names are looked up in the file's GCAT (#213, #216)
 D: import takes a glass by exact name in the catalogues of the file's `GCAT` line (`c.glass_catalogues`); a name none has refuses the import ("Surface N: The glass X is in none of the catalogues searched ..."), as does one the bench would read as another glass (the bench keeps names only). Water/oils stay RayCrafter's own data. Export is unchanged in form, but the glass data (and so the index) of B270, K50 ... changed, see the PR.
 W: the window materials (`zmx_media.WINDOW_GLASS_CATALOGUES`) now list MISC for SILICA/CAF2 because that is where Zemax has them.
+
+### 261203 A galvo's beams keep their x direction (#210)
+D: `galvo_fields` makes `angle_deg` = atan(dy/dz), `angle_x_deg` = atan(dx/dz) and offsets in y and x
+(`BeamField.offset_x_mm`), no longer turning beams into y; the project file holds both keys
+(FORMAT_VERSION 24, upgrade adds 0). `zmx_import_fields` reads angle fields' x (XFLN), `save_zmx`
+writes it (abs of both, as y was). X: 261203 A galvo in collimated light is imported as fields
+(its turn into y; its other decisions stand).
+W: the scan line's bow (x ~ y^2) is in the chief rays' x; Zemax and RaCr then agree on (x, y).

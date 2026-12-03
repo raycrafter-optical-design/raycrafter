@@ -256,13 +256,18 @@ def field_html(
             assert stop_values.offset_mm is not None  # a beam's
             width = f"{stop_values.diameter_mm:.2f} mm wide (set by the stop)"
             offset_mm = round(stop_values.offset_mm, 2) + 0.0  # + 0.0: never "-0"
+        angle = f"{light.angle_deg:+.1f}°"
+        if light.angle_x_deg != 0.0:
+            angle = f"y {angle}, x {light.angle_x_deg:+.1f}°"
         text = (
             f"{field_name(field_index)}: {width} "
-            f"{vergence_words(light.vergence_dioptres)} at {light.angle_deg:+.1f}°, "
+            f"{vergence_words(light.vergence_dioptres)} at {angle}, "
             f"{light.wavelength_nm:g} nm"
         )
         if offset_mm != 0.0:
             text += f", offset {offset_mm:+g} mm"
+        if light.offset_x_mm != 0.0:
+            text += f", offset in x {light.offset_x_mm:+g} mm"
         if light.round_across_beam and stop_values is None:
             text += ", width measured across the beam"
     return f'<span style="color:{colour}">{html.escape(text)}</span>'

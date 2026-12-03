@@ -132,9 +132,8 @@ def ray_weights(
     # An underfilled laser's pupil is its own section, whose edge is the Gaussian's.
     overfilled_mirror = state.scan_mirror.enabled and not state.scan_mirror.underfilled
     if overfilled_mirror and filled_stop(state) is None:
-        angle_x_deg = getattr(light, "angle_x_deg", 0.0)  # of a ``ray_launch.TiltedBeam``
         across, along = scan_mirror.laser_coordinates(
-            state, pupil_x, pupil_y, light.angle_deg, angle_x_deg
+            state, pupil_x, pupil_y, light.angle_deg, light.angle_x_deg
         )
     return gaussian_intensity(across**2 + along**2, state.gaussian_fill_factor)
 

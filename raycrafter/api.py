@@ -268,14 +268,20 @@ class FieldInfo:
     diameter_mm : float or None
         Beam diameter.
     angle_deg : float or None
-        Angle of the beam's central ray to the axis (positive rises).
+        Angle of the beam's central ray in y (positive rises): its angle to the axis unless
+        ``angle_x_deg`` is not 0.
+    angle_x_deg : float or None
+        Its angle in x (out of the side view); 0 except for the beams of a tilted galvo imported
+        from a ZMX file. The direction is (tan(angle_x_deg), tan(angle_deg), 1).
     vergence_dioptres : float or None
         Positive is converging, negative diverging, 0 collimated.
     offset_mm : float or None
         Height of the beam centre above the axis.
+    offset_x_mm : float or None
+        Position of the beam centre to the side (x).
     round_across_beam : bool or None
         A beam: True if its diameter is measured across the beam (a laser beam), so a tilted
-        beam fills ``diameter_mm`` / cos(angle) in y at the source plane; False if it is round
+        beam fills an ellipse ``diameter_mm`` / cos(angle to the axis) long at the source plane; False if it is round
         in the source plane. No effect while the fields fill the stop or the scan mirror is on.
     height_x_mm, height_y_mm : float or None
         Where an object point is on the source plane.
@@ -297,8 +303,10 @@ class FieldInfo:
     kind: str
     diameter_mm: float | None
     angle_deg: float | None
+    angle_x_deg: float | None
     vergence_dioptres: float | None
     offset_mm: float | None
+    offset_x_mm: float | None
     round_across_beam: bool | None
     height_x_mm: float | None
     height_y_mm: float | None
@@ -974,8 +982,10 @@ class Bench(
             kind="beam" if beam is not None else "object_point",
             diameter_mm=plain(beam and beam.diameter_mm),
             angle_deg=plain(beam and beam.angle_deg),
+            angle_x_deg=plain(beam and beam.angle_x_deg),
             vergence_dioptres=plain(beam and beam.vergence_dioptres),
             offset_mm=plain(beam and beam.offset_mm),
+            offset_x_mm=plain(beam and beam.offset_x_mm),
             round_across_beam=None if beam is None else bool(beam.round_across_beam),
             height_x_mm=plain(point and point.height_x_mm),
             height_y_mm=plain(point and point.height_y_mm),

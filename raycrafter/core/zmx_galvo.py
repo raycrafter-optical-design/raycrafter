@@ -18,14 +18,12 @@ along ``M_rest M z``, two reflections: a rotation. For a 45 degree fold turned b
 other axis, that is ``(cos^2 t, sqrt(2) sin t cos t, sin^2 t)`` in the issue's terms: at
 ``acos(cos^2 t)`` to the axis (11.295 degrees at t = 8).
 
-What is approximated. RayCrafter beams tilt in y only. The beam's angle to the axis is kept
-exactly, but its direction is turned about the axis onto y (by up to 5.7 degrees at 8 degrees
-in the TWINKLE scan lens). Where everything after the mirror is rotationally symmetric, as in
-a bench of round lenses, the aberrations are the same, turned about the axis; positions in the
-image (distortion, the bow of the scan line) are not. The user is told by how much. Keeping
-them needs beams tilted in x as well as y, which ``OpticalState`` cannot hold (#210;
-``TiltedBeam`` is for analyses only). The beams' true directions (``GalvoBeams.directions``)
-are used only to check where they go (#214).
+The beam's angles. A ``BeamField`` tilts in y (``angle_deg``) and in x (``angle_x_deg``), as
+Zemax's field angles do: the slopes of the direction ``d`` are tan(angle) = d_y / d_z and
+tan(angle_x) = d_x / d_z. So each beam keeps its true direction (#210), and the scan line its
+bow: the beams leave the tilted mirror a little sideways, which after round lenses puts the
+chief rays on a curve, x roughly proportional to y squared. A beam's centre crosses the axis at
+the mirror, so at the source plane it is offset in x as well as y (``offset_x_mm``).
 
 Configurations. Zemax files hold a galvo's scan as configurations that each set the tilt
 (``PRAM`` rows in the multi-configuration editor). Every angle becomes a field, if the rows set
@@ -47,7 +45,6 @@ from raycrafter.core.zmx_import_object import ImportedFields
 from raycrafter.core.zmx_unfold import ZmxGalvo, ZmxImportError
 
 ANGLE_DIGITS = 9  # decimals kept in a field angle worked out from the galvo's tilt
-TURN_TOLERANCE_DEG = 1e-6  # a turn about the axis smaller than this is not mentioned
 
 # A row of Zemax's multi-configuration editor: operand, first argument, configuration, value...
 _CONFIGURATION_ROW = re.compile(r"^([A-Z][A-Z0-9]{3})\s+(-?\d+)\s+(\d+)\s+(\S+)(.*)$")
@@ -217,42 +214,25 @@ class GalvoBeams:
 
     Attributes
     ----------
-    angles_deg : list of float
-        Each tilt's beam angle to the axis, signed as it rises or falls (``BeamField``), in
-        the order of ``GalvoScan.tilts_deg``.
-    turn_deg : float
-        The most any beam's direction is off the scan's own axis (``across``), about the
-        optical axis.
-    across : str
-        "y" if the scan leaves the mirror mostly in y (path axes), "x" if mostly in x. Beams
-        are put in y either way, so a scan in x is also turned by 90 degrees.
+    angles_deg, angles_x_deg : list of float
+        Each tilt's beam angle in y and in x (``BeamField.angle_deg``, ``angle_x_deg``): the
+        arc tangents of the direction's slopes dy/dz and dx/dz. In the order of
+        ``GalvoScan.tilts_deg``.
     directions : list of numpy.ndarray
         Each tilt's true beam direction (``beam_direction``), for checking where the beams go.
     """
 
     angles_deg: list[float]
-    turn_deg: float
-    across: str
+    angles_x_deg: list[float]
     directions: list[np.ndarray]
 
 
 def galvo_beams(galvo: ZmxGalvo, scan: GalvoScan) -> GalvoBeams:
-    """The beam angle of each tilt: its angle to the axis, signed by the side it leaves to."""
+    """The beam angles of each tilt, in y and in x, from its direction."""
     directions = [beam_direction(galvo, scan.axis, tilt) for tilt in scan.tilts_deg]
-    # The scan's own direction across the axis, from its widest angle: y or x.
-    widest = max(directions, key=lambda direction: math.hypot(direction[0], direction[1]))
-    across_index = 1 if abs(widest[1]) >= abs(widest[0]) else 0
-    angles, turn = [], 0.0
-    for direction in directions:
-        sideways = math.hypot(direction[0], direction[1])
-        sign = 1.0 if direction[across_index] >= 0.0 else -1.0
-        angles.append(round(sign * math.degrees(math.atan2(sideways, direction[2])), ANGLE_DIGITS))
-        if sideways > 0.0:
-            # The angle between the beam's sideways direction and the scan's axis (+ or -).
-            other = direction[1 - across_index]
-            off_axis = math.degrees(math.atan2(abs(other), abs(direction[across_index])))
-            turn = max(turn, off_axis)
-    return GalvoBeams(angles, turn, "y" if across_index == 1 else "x", directions)
+    angles_y = [round(math.degrees(math.atan2(d[1], d[2])), ANGLE_DIGITS) + 0.0 for d in directions]
+    angles_x = [round(math.degrees(math.atan2(d[0], d[2])), ANGLE_DIGITS) + 0.0 for d in directions]
+    return GalvoBeams(angles_y, angles_x, directions)
 
 
 def galvo_fields(
@@ -266,13 +246,13 @@ def galvo_fields(
 ) -> tuple[ImportedFields, int]:
     """The fields of a galvo's scan, in place of the file's single on-axis beam.
 
-    Each angle (once, from the lowest) is a beam at the primary wavelength of the file's own
-    beam, with the file's diameter, centred on the axis at the mirror: at the source plane,
-    ``mirror_z - source_z`` in front, it is offset to meet it there. Other wavelengths stay
-    as the file's other fields (on axis, which is the galvo at rest). The source plane does
-    not keep its gap to the first lens, so moving the lenses does not move the pivot.
-    ``not_symmetric`` names what after the mirror is not round about the axis (e.g. "another
-    fold mirror"), for the note; "" if nothing is.
+    Each tilt (once, from the lowest) is a beam at the primary wavelength of the file's own
+    beam, with the file's diameter, in its true direction (angles in y and x), centred on the
+    axis at the mirror: at the source plane, ``mirror_z - source_z`` in front, it is offset to
+    meet it there. Other wavelengths stay as the file's other fields (on axis, which is the
+    galvo at rest). The source plane does not keep its gap to the first lens, so moving the
+    lenses does not move the pivot. ``not_symmetric`` names what after the mirror is not round
+    about the axis (e.g. "another fold mirror"), for the note; "" if nothing is.
 
     Returns
     -------
@@ -293,54 +273,38 @@ def galvo_fields(
             "scanning mirror only with one field on the axis, the beam it turns."
         )
     distance_mm = mirror_z - source_z
-    angles = sorted(set(beams.angles_deg))
+    # One field for each different beam, from the lowest tilt; ``tilt_index`` maps a tilt to it.
+    tilt_order = sorted(range(len(scan.tilts_deg)), key=lambda index: scan.tilts_deg[index])
+    directions = [(beams.angles_deg[index], beams.angles_x_deg[index]) for index in tilt_order]
+    different = list(dict.fromkeys(directions))
     scan_fields = [
         BeamField(
             diameter_mm=primary.diameter_mm,
-            angle_deg=angle,
+            angle_deg=angle_y,
+            angle_x_deg=angle_x,
             vergence_dioptres=primary.vergence_dioptres,
-            offset_mm=-distance_mm * math.tan(math.radians(angle)),
+            offset_mm=-distance_mm * math.tan(math.radians(angle_y)) + 0.0,
+            offset_x_mm=-distance_mm * math.tan(math.radians(angle_x)) + 0.0,
             wavelength_nm=primary.wavelength_nm,
             # A mirror keeps the laser beam round across itself, whatever its tilt (#208).
             round_across_beam=True,
         )
-        for angle in angles
+        for angle_y, angle_x in different
     ]
     # The saved tilt is that of the active configuration; the nearest, if a file disagrees.
     saved_index = min(
         range(len(scan.tilts_deg)),
         key=lambda index: abs(scan.tilts_deg[index] - scan.saved_tilt_deg),
     )
-    saved_angle = beams.angles_deg[saved_index]
+    saved = (beams.angles_deg[saved_index], beams.angles_x_deg[saved_index])
     others = list(imported.fields[1:])
     notes += scan.notes
-    if beams.across == "x" or beams.turn_deg > TURN_TOLERANCE_DEG:
-        if beams.across == "x":
-            turned = (
-                "the scan runs in x, but RayCrafter beams tilt in y: each beam keeps its angle "
-                "to the axis and was turned into y, by 90 degrees give or take up to "
-                f"{beams.turn_deg:.2f}"
-            )
-        else:
-            turned = (
-                "each beam also leaves a little sideways (in x), up to "
-                f"{beams.turn_deg:.2f} degrees about the axis, as the mirror turns about an axis "
-                "across its tilt; RayCrafter beams tilt in y only, so each keeps its angle to the "
-                "axis but was turned into y"
-            )
-        if not_symmetric:
-            consequence = (
-                f"But {not_symmetric} after the mirror is not round about the axis, so results "
-                "for the turned beams are approximate."
-            )
-        else:
-            consequence = (
-                "With round lenses after the mirror, spots, MTF and wavefronts are the same, "
-                "turned about the axis; image positions (distortion, the bow of the scan line) "
-                "are not."
-            )
+    if not_symmetric:
         notes.append(
-            f"The scanning mirror's beams pivot at the middle of its face; {turned}. {consequence}"
+            f"The scanning mirror's beams keep their true directions (in x as well as y), but "
+            f"{not_symmetric} after the mirror is not round about the axis: the MTF, wavefront "
+            "and Strehl ratio of a beam that leaves sideways are worked out for one of the same "
+            "angle to the axis in y, so they are approximate."
         )
     notes.append(
         "The scanning mirror is drawn and clips the beams at rest, not turned to each angle."
@@ -348,5 +312,5 @@ def galvo_fields(
     fields = scan_fields + others
     return (
         ImportedFields(fields, source_z, ColourRule.ANGLE, source_gap_locked=False),
-        angles.index(saved_angle),
+        different.index(saved),
     )

@@ -348,7 +348,11 @@ def narrow_beams_to_front_aperture(
         bool(beams)
         and len(beams) == len(fields)
         and all(
-            light.angle_deg == 0.0 and light.offset_mm == 0.0 and light.vergence_dioptres == 0.0
+            light.angle_deg == 0.0
+            and light.angle_x_deg == 0.0
+            and light.offset_mm == 0.0
+            and light.offset_x_mm == 0.0
+            and light.vergence_dioptres == 0.0
             for light in beams
         )
     )

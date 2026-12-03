@@ -126,8 +126,13 @@ def has_one_beam_angle(state: OpticalState) -> bool:
     """True if the fields are beams that all come in at the same angle."""
     if state.has_finite_object:
         return False
-    angles = [light.angle_deg for light in state.fields if isinstance(light, BeamField)]
-    return max(angles) - min(angles) <= SAME_ANGLE_DEG
+    beams = [light for light in state.fields if isinstance(light, BeamField)]
+    angles = [light.angle_deg for light in beams]
+    angles_x = [light.angle_x_deg for light in beams]
+    return (
+        max(angles) - min(angles) <= SAME_ANGLE_DEG
+        and max(angles_x) - min(angles_x) <= SAME_ANGLE_DEG
+    )
 
 
 def behind_last_element_z(state: OpticalState) -> float:
@@ -149,7 +154,10 @@ def source_may_go_to_first_lens(state: OpticalState) -> bool:
     if state.source_gap_locked or state.has_finite_object or not state.lenses:
         return False
     return all(
-        light.angle_deg == 0.0 and light.offset_mm == 0.0 and light.vergence_dioptres == 0.0
+        light.angle_to_axis_deg == 0.0
+        and light.offset_mm == 0.0
+        and light.offset_x_mm == 0.0
+        and light.vergence_dioptres == 0.0
         for light in state.fields
         if isinstance(light, BeamField)
     )

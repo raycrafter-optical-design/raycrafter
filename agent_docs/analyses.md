@@ -229,9 +229,9 @@ result's `airy_note`, `figures.note_airy`, `analysis_panels.show_airy_note`).
   (OL's `FFTMTF` took 19): slow path only. `compute_mtf` must not use OL's `FFTMTF` again.
 - Use only transmitted rays; no light -> empty/NaN result with `has_light` False, never a crash.
 - Sweeping a fld through angles: `fields.swung_to_angle` (field curvature and `c.field_sweep`),
-  so a beam pivots where it crosses SP, or at the filled stop. A design's flds tilt in y only;
-  x tilts exist only inside analyses (`ray_launch.TiltedBeam`: footprint, distortion and
-  vignetting grids).
+  so a beam pivots where it crosses SP, or at the filled stop. A fld may tilt in x too
+  (`BeamField.angle_x_deg`, #210; swung along its lean); the footprint, distortion and vignetting
+  grids set the x angle on a copy (`replace`).
 - RMS spot radius is about each spot's own centroid (as the spot diagram). OL's own RMS-against-field
   analysis centres on the primary wavelength's chief ray, so adds coma shift and lateral colour;
   centred that way, SMOD4.5 agreed with OL to 4 digits (not clipped, 12 rings), and the
@@ -284,8 +284,9 @@ W: agrees with the spot diagram and the #99 table. OL's reference (primary wavel
 adds coma shift and lateral colour.
 
 ### 261129 2D scans in the analyses only (#108)
-D: the footprint scans the chief ray over x and y angles with `ray_launch.TiltedBeam`, never stored
-in a design. Fields still tilt in y only; no new field property or file format. Rob's choice.
+D: the footprint scans the chief ray over x and y angles with copies of the selected beam tilted in x (then
+`replace(beam, angle_x_deg=)`), never stored in a design. Rob's choice. (Superseded in part by #210:
+a field may now tilt in x; see optics.md.)
 W: gives the 2D field of view without touching state, files, field editor or ZMX.
 
 ### 261129 Rays through focus are a bottom tab (#82)
