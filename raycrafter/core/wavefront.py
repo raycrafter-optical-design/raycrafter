@@ -132,6 +132,10 @@ class PupilWave:
     # Optical direction cosines: n' times the ray's, n' being the index at the image.
     cosine_l: np.ndarray = field(default_factory=lambda: np.empty(0))
     cosine_m: np.ndarray = field(default_factory=lambda: np.empty(0))
+    # The same for the wavelet from the ray's point on the reference sphere, which sums to the
+    # PSF (``_directions_from_sphere``); if empty, the ray's own are used.
+    wavelet_l: np.ndarray = field(default_factory=lambda: np.empty(0))
+    wavelet_m: np.ndarray = field(default_factory=lambda: np.empty(0))
     image_index: float = 1.0  # n', of the medium the image is in
     # Its place in the grid across the pupil.
     row: np.ndarray = field(default_factory=lambda: np.empty(0, dtype=int))
@@ -175,13 +179,25 @@ class PupilWave:
             phase_mm=self.plane_phase_mm,
             cosine_l=-self.across_mm[:, 0] / PERFECT_LENS_FOCAL_LENGTH_MM,
             cosine_m=-self.across_mm[:, 1] / PERFECT_LENS_FOCAL_LENGTH_MM,
+            wavelet_l=np.empty(0),
+            wavelet_m=np.empty(0),
             image_index=1.0,  # the perfect lens focuses in air
         )
 
-    def _tilt_fit(self) -> tuple[np.ndarray, np.ndarray]:
+    @property
+    def psf_cosines(self) -> tuple[np.ndarray, np.ndarray]:
+        """The direction cosines (L, M) of the waves whose sum is the PSF (#198): those of the
+        wavelets from the reference sphere if there are some, else the rays' own."""
+        if self.wavelet_l.size:
+            return self.wavelet_l, self.wavelet_m
+        return self.cosine_l, self.cosine_m
+
+    def _tilt_fit(self, wavelets: bool = False) -> tuple[np.ndarray, np.ndarray]:
         """The least-squares plane (piston and tilt in L, M) through the phases, each ray
-        counted by its brightness, and what is left."""
-        basis = np.column_stack([np.ones_like(self.cosine_l), self.cosine_l, self.cosine_m])
+        counted by its brightness, and what is left. The tilt is in the rays' cosines, or in
+        the wavelets' (``psf_cosines``) for where the tilt puts the PSF."""
+        cosine_l, cosine_m = self.psf_cosines if wavelets else (self.cosine_l, self.cosine_m)
+        basis = np.column_stack([np.ones_like(cosine_l), cosine_l, cosine_m])
         weighted = basis * self.amplitude[:, None]
         coefficients = np.linalg.lstsq(weighted, self.phase_mm * self.amplitude, rcond=None)[0]
         return coefficients, self.phase_mm - basis @ coefficients
@@ -248,8 +264,9 @@ class PupilWave:
         """The PSF at every pair of offsets from P, shape (y, x): 1 where all the waves add
         in step."""
         wave_number = 2.0 * np.pi / self.wavelength_mm
-        along_x = np.exp(1j * wave_number * np.outer(self.cosine_l, x_mm))  # rays x columns
-        along_y = np.exp(1j * wave_number * np.outer(self.cosine_m, y_mm))  # rays x rows
+        cosine_l, cosine_m = self.psf_cosines
+        along_x = np.exp(1j * wave_number * np.outer(cosine_l, x_mm))  # rays x columns
+        along_y = np.exp(1j * wave_number * np.outer(cosine_m, y_mm))  # rays x rows
         waves = self.amplitude * np.exp(1j * wave_number * self.phase_mm) / self.amplitude.sum()
         amplitude = (along_y * waves[:, None]).T @ along_x
         return np.abs(amplitude) ** 2
@@ -261,7 +278,7 @@ class PupilWave:
         area wide enough to take in the secondary maxima of an aberrated image, then looks
         ever more closely around the brightest place found.
         """
-        coefficients = self._tilt_fit()[0]
+        coefficients = self._tilt_fit(wavelets=True)[0]
         x, y = -float(coefficients[1]), -float(coefficients[2])
         airy_mm = self.airy_radius_mm
         half_width = max(
@@ -299,6 +316,9 @@ class PsfResult:
     y_um: np.ndarray = field(default_factory=lambda: np.empty(0))
     intensity: np.ndarray = field(default_factory=lambda: np.empty((0, 0)))
     strehl: float = float("nan")  # NaN where the aberrations are too large to compute it
+    # The brightest pixel of ``intensity`` when it was asked for on a grid of a given pixel size
+    # (``compute_psf``'s ``pixel_um``), as Zemax's Huygens PSF reads its Strehl ratio; else NaN.
+    strehl_on_grid: float = float("nan")
     rms_wavefront_waves: float = float("nan")
     airy_radius_um: float = float("nan")
     airy_note: str = ""  # see ``beam_profile.airy_note``
@@ -461,8 +481,13 @@ def _trace_lights(
         reference = phase[0] if arrived[own][0] else phase[1:][through].mean()
         wave.chief_point_mm = (float(point[0]), float(point[1]))
         wave.phase_mm = (phase[1:] - reference)[through]
+        wave_directions = _directions_from_sphere(
+            point, positions, directions, pupil_mm / abs(chief_cosine)
+        )
         wave.cosine_l = index * directions[1:, 0][through]
         wave.cosine_m = index * directions[1:, 1][through]
+        wave.wavelet_l = index * wave_directions[1:, 0][through]
+        wave.wavelet_m = index * wave_directions[1:, 1][through]
         wave.image_index = index
         wave.row, wave.column = row[through], column[through]
         brightness = ray_weights(state, light, pupil_x, pupil_y)[1:]
@@ -512,6 +537,32 @@ def _to_reference_sphere_mm(
     inside = sideways_squared < radius**2
     root = np.sqrt(np.where(inside, radius**2 - sideways_squared, 0.0))
     return along + np.sign(radius_mm) * np.where(inside, radius - root, 0.0)
+
+
+def _directions_from_sphere(
+    point: np.ndarray, positions: np.ndarray, directions: np.ndarray, radius_mm: float
+) -> np.ndarray:
+    """The unit vector along which each ray's wavelet travels to ``point`` from where the ray
+    crosses the reference sphere of ``_to_reference_sphere_mm`` (#198).
+
+    The wavelet (Huygens) from a point of the sphere reaches the image around ``point`` as a
+    plane wave along the line from that point to ``point``, whatever the direction the ray has
+    there: the two differ by the ray's transverse aberration over the pupil distance, 1.6 mrad
+    for a 60 um spot at 39 mm, 7 % of the beam's own half angle. The ray's own direction is
+    kept for an infinite radius (a plane), a pupil on the image plane itself (radius 0), and for a
+    ray that misses the sphere.
+    """
+    if not np.isfinite(radius_mm) or radius_mm == 0.0:
+        return directions
+    offset = point - positions
+    along = np.sum(offset * directions, axis=1)
+    sideways_squared = np.sum(offset**2, axis=1) - along**2
+    radius = abs(radius_mm)
+    inside = sideways_squared < radius**2
+    root = np.sqrt(np.where(inside, radius**2 - sideways_squared, 0.0))
+    crossing = positions + (along - np.sign(radius_mm) * root)[:, None] * directions
+    toward = np.sign(radius_mm) * (point - crossing) / radius
+    return np.where(inside[:, None], toward, directions)
 
 
 def _on_plane_across_beam(
@@ -585,8 +636,15 @@ def _no_psf_reason(wave: PupilWave) -> str:
     return COLLIMATED_PSF_REASON if wave.is_collimated else FAR_FROM_FOCUS_PSF_REASON
 
 
-def compute_psf(state: OpticalState) -> PsfResult:
-    """The PSF, Strehl ratio and RMS wavefront error of the selected field."""
+def compute_psf(state: OpticalState, pixel_um: float | None = None) -> PsfResult:
+    """The PSF, Strehl ratio and RMS wavefront error of the selected field.
+
+    With ``pixel_um`` the picture is ``PSF_PIXELS`` pixels square of that size, the middle one
+    where the chief ray lands (Zemax's Huygens PSF grid), and ``strehl_on_grid`` is its brightest
+    pixel. ``strehl`` stays the peak of the PSF itself. A peak narrower than the pixels falls
+    between them: 0.133 against 0.172 on 2 um pixels for the 1 mm field of evaluation's
+    ``cut_cone_object_point`` (#198), where Zemax's Strehl ratio is the larger.
+    """
     number = state.selected_field_index
     light = state.selected_field
     (wave,) = trace_wavefronts(state, [light], PSF_PUPIL_SAMPLES)
@@ -622,8 +680,12 @@ def compute_psf(state: OpticalState) -> PsfResult:
     half_width_mm = min(half_width_mm, _widest_without_aliasing_mm(wave))
     offsets = np.linspace(-half_width_mm, half_width_mm, PSF_PIXELS)
     x_mm, y_mm = peak_mm[0] + offsets, peak_mm[1] + offsets
+    if pixel_um is not None:
+        x_mm = y_mm = (np.arange(PSF_PIXELS) - PSF_PIXELS // 2) * pixel_um * 1e-3
     result.x_um, result.y_um = x_mm * 1000.0, y_mm * 1000.0
     result.intensity = wave.intensity(x_mm, y_mm)
+    if pixel_um is not None:
+        result.strehl_on_grid = float(result.intensity.max())
     return result
 
 
@@ -631,8 +693,7 @@ def _widest_without_aliasing_mm(wave: PupilWave) -> float:
     """How far from the middle (mm) the sum over the rays holds: further out, the phase
     between neighbouring rays changes too fast and the pattern repeats."""
     grid = np.full((2, wave.row.max() + 1, wave.column.max() + 1), np.nan)
-    grid[0, wave.row, wave.column] = wave.cosine_l
-    grid[1, wave.row, wave.column] = wave.cosine_m
+    grid[0, wave.row, wave.column], grid[1, wave.row, wave.column] = wave.psf_cosines
     steps = np.concatenate([np.abs(np.diff(grid, axis=axis)).ravel() for axis in (1, 2)])
     steps = steps[np.isfinite(steps)]
     largest = float(steps.max(initial=0.0))

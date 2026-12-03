@@ -35,7 +35,7 @@ class WavefrontMethods:
 
         def _state(self, field_index: int | None = None) -> OpticalState: ...
 
-    def psf(self, field_index: int | None = None) -> PsfResult:
+    def psf(self, field_index: int | None = None, pixel_um: float | None = None) -> PsfResult:
         """The point spread function of one field (default: selected) on the image plane.
 
         The result has ``intensity`` (a row for each of ``y_um``, a column for each of
@@ -44,12 +44,16 @@ class WavefrontMethods:
         ``airy_radius_um``, ``peak_um``, ``fraction_through`` and ``notes``. With no image
         to give, ``unavailable_reason`` says why (see ``raycrafter.core.wavefront``).
 
+        With ``pixel_um`` the picture is on a grid of that pixel size with the chief ray's
+        image in its middle pixel, as Zemax's Huygens PSF is, and ``strehl_on_grid`` is its
+        brightest pixel (``strehl`` stays the PSF's own peak).
+
         Raises
         ------
         ValueError
             If there is no such field.
         """
-        return compute_psf(self._state(field_index))
+        return compute_psf(self._state(field_index), pixel_um)
 
     def wavefront_vs_field(
         self,
