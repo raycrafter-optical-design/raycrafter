@@ -1,5 +1,6 @@
 """Tests of loading Zemax files back into a bench (``raycrafter.core.zmx_import``)."""
 
+import math
 import warnings
 from pathlib import Path
 
@@ -276,13 +277,16 @@ def test_a_file_whose_image_is_beyond_a_fold_has_the_same_image_distance(tmp_pat
 
 # The scanner file with its stop moved onto the lens (#106): STOP_SURFACE is 2 (the front) or
 # 3 (the back); a floating stop (FLOA) sets the beam's size, otherwise the entrance pupil does.
-def write_stop_on_lens_zmx(tmp_path, stop_surface: int, floating: bool) -> str:
-    """The scanner file with the stop on a lens surface, floating or with an entrance pupil."""
+def write_stop_on_lens_zmx(tmp_path, stop_surface: int, floating: bool, raim: str = "real") -> str:
+    """The scanner file with the stop on a lens surface, floating or with an entrance pupil;
+    ``raim`` is the file's ray aiming ("real", "paraxial", "off", or "" for no RAIM line)."""
     text = SCANNER_ZMX.replace("SURFACES_AFTER_LENS\n", "").replace("IMAGE_NUMBER", "4")
     text = text.replace("  STOP\n", "")
     stop_lines = '  STOP\n  DIAM 3 1 0 0 1 ""\n' if floating else "  STOP\n"  # semi-diameter 3 mm
     text = text.replace(f"SURF {stop_surface}\n", f"SURF {stop_surface}\n{stop_lines}", 1)
     text = text.replace("ENPD 4\n", "FLOA\n" if floating else "ENPD 4\n")
+    if raim:
+        text = text.replace("GCAT SCHOTT\n", f"GCAT SCHOTT\n{RAIM_LINES[raim]}\n")
     zmx_path = tmp_path / "stop_on_lens.zmx"
     zmx_path.write_text(text, encoding="utf-8")
     return str(zmx_path)
@@ -297,14 +301,15 @@ def test_a_stop_on_the_front_of_a_lens_is_marked_and_not_filled_by_an_entrance_p
     assert not loaded.state.fields_fill_stop  # the beam is the pupil, not the stop
 
 
-def test_a_floating_stop_on_the_back_of_a_lens_is_marked_and_filled(tmp_path):
+def test_a_floating_stop_on_the_back_of_a_lens_is_marked_and_filled_by_real_aiming(tmp_path):
     zmx_path = write_stop_on_lens_zmx(tmp_path, stop_surface=3, floating=True)
     loaded = load_zmx(zmx_path, OpticalModel().catalog)
     lens = loaded.state.elements[0]
     assert lens.is_stop
     assert [surface.is_own_stop for surface in lens.surfaces] == [False, True]
     assert loaded.state.fields_fill_stop
-    assert not any("stop" in note for note in loaded.notes)  # beams are aimed through it
+    # Beams are aimed through it: only the note on the aiming mentions the stop.
+    assert not any("stop" in note and "ray aiming" not in note for note in loaded.notes)
 
 
 def test_a_stop_in_front_of_the_first_lens_is_not_made_an_element(tmp_path):
@@ -362,10 +367,15 @@ def test_fields_given_as_image_heights_become_beam_angles(tmp_path, field_type):
 STOP_BEHIND_LENS = "  STOP\n  TYPE STANDARD\n  CURV 0.0\n  DISZ 10\n  DIAM 1.9 0 0 0 1"
 
 
-def write_rear_stop_zmx(tmp_path, angles: str = "0", stop: str = STOP_BEHIND_LENS) -> Path:
-    """SCANNER_ZMX with its stop moved from the front to a surface behind the lens."""
+def write_rear_stop_zmx(
+    tmp_path, angles: str = "0", stop: str = STOP_BEHIND_LENS, raim: str = "real"
+) -> Path:
+    """SCANNER_ZMX with its stop moved from the front to a surface behind the lens, and the
+    file's ray aiming ("real", "paraxial", "off", or "" for no RAIM line)."""
     zmx_path = Path(write_scanner_zmx(tmp_path, [stop]))
     text = zmx_path.read_text().replace("  STOP\n", "", 1) if stop else zmx_path.read_text()
+    if raim:
+        text = text.replace("GCAT SCHOTT\n", f"GCAT SCHOTT\n{RAIM_LINES[raim]}\n")
     count = len(angles.split())
     text = text.replace("FTYP 0 0 3 1", f"FTYP 0 0 {count} 1").replace(
         "YFLN 0 4 8", f"YFLN {angles}"
@@ -481,20 +491,51 @@ def interior_stop_text(raim: str, floating: bool = False) -> str:
 
 
 @pytest.mark.parametrize("floating", [False, True], ids=["pupil diameter", "float by stop"])
-@pytest.mark.parametrize("raim", ["real", "paraxial", "off"])
-def test_an_interior_stop_is_filled_whatever_the_ray_aiming_and_the_note_says_what_was_done(
+def test_an_interior_stop_is_filled_by_real_aiming_and_the_note_says_so(tmp_path, floating):
+    from tests.test_unit.test_zmx_unfold import load
+
+    loaded = load(tmp_path, interior_stop_text("real", floating))
+    assert loaded.state.fields_fill_stop
+    (note,) = [note for note in loaded.notes if "ray aiming" in note]
+    assert "real ray aiming is reproduced" in note and "#204" not in note
+
+
+@pytest.mark.parametrize("floating", [False, True], ids=["pupil diameter", "float by stop"])
+@pytest.mark.parametrize("raim", ["paraxial", "off", None])
+def test_an_interior_stop_with_aiming_off_or_paraxial_is_aimed_at_the_paraxial_pupil(
     tmp_path, raim, floating
 ):
     from tests.test_unit.test_zmx_unfold import load
 
-    loaded = load(tmp_path, interior_stop_text(raim, floating))
-    assert loaded.state.fields_fill_stop
-    (note,) = [note for note in loaded.notes if "ray aiming" in note]
-    if raim == "real":
-        assert "real ray aiming is reproduced" in note and "#204" not in note
-    else:
-        assert "does not have" in note or "RayCrafter does not have" in note
-        assert "#204" in note
+    text = interior_stop_text("real", floating)
+    text = text.replace(RAIM_LINES["real"] + "\n", RAIM_LINES[raim] + "\n" if raim else "")
+    loaded = load(tmp_path, text)
+    state = loaded.state
+    assert not state.fields_fill_stop
+    notes = [note for note in loaded.notes if "ray aiming" in note]
+    assert "paraxial entrance pupil" in notes[0] and "#204" in notes[0]
+    assert ("approximated" in " ".join(loaded.notes)) == (raim == "paraxial")
+    # The beam is the file's pupil (ENPD 4 mm; for a floating stop, Optiland's paraxial pupil).
+    first = state.fields[0]
+    assert first.diameter_mm == pytest.approx(4.0 if not floating else first.diameter_mm)
+    assert not first.round_across_beam
+    # Each beam's centre passes through the paraxial entrance pupil (Optiland's EPL).
+    pupil_z_mm = 100.0 + paraxial_entrance_pupil_distance_mm(text, tmp_path)
+    lens_z_mm = state.elements[0].z
+    for field in state.fields:
+        expected = -(pupil_z_mm - state.source_z) * math.tan(math.radians(field.angle_deg))
+        assert field.offset_mm == pytest.approx(expected, abs=1e-6)
+    assert state.source_z == pytest.approx(lens_z_mm)
+
+
+def paraxial_entrance_pupil_distance_mm(text: str, tmp_path) -> float:
+    """Optiland's entrance pupil location of the file, from its first surface."""
+    from tests.test_unit.test_zmx_unfold import write
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        optic = load_zemax_file(str(write(tmp_path, text, name="pupil_reference.zmx")))
+    return float(np.ravel(optic.paraxial.EPL())[0])
 
 
 def test_a_stop_at_the_front_keeps_the_files_pupil_and_says_aiming_made_no_difference(tmp_path):
@@ -525,7 +566,7 @@ def test_a_stop_rim_that_is_not_the_pupil_zemax_fills_is_noted_with_the_factor(t
         plain(30, 0.0),
         plain(0),
     ]
-    text = zmx_text(blocks)
+    text = zmx_text(blocks).replace("GCAT SCHOTT\n", f"GCAT SCHOTT\n{RAIM_LINES['real']}\n")
     loaded = load(tmp_path, text)
     assert loaded.state.fields_fill_stop
     pupil_mm = marginal_ray_height_at_stop_mm(write(tmp_path, text, name="reference.zmx"))
@@ -581,6 +622,56 @@ def test_a_patent_lens_with_real_ray_aiming_is_traced_as_optiland_aims_the_file(
                 np.mean((x_mm - x_mm.mean()) ** 2 + (y_mm - y_mm.mean()) ** 2)
             )
             assert spot_rms_um == pytest.approx(rms_um, rel=1e-3)
+
+
+def test_a_patent_lens_with_aiming_off_is_launched_at_the_paraxial_pupil_as_optiland_aims_it(
+    tmp_path,
+):
+    # US08964096-2 (UTF-16, as saved): F/1.5, a stop in air, RAIM off, fields 0, 16 and 23 degrees.
+    # Reference: Optiland reading the file itself with its default, paraxial aiming (no rays are
+    # aimed at the stop), on a hexapolar pattern of 8 rings over the whole pupil. RayCrafter's
+    # chief rays must land where Optiland's do. Its spots are not compared: its lens rims, sized
+    # in the file by Zemax's own vignetting factors (VCY, VDY, ...), block rays that Optiland, which
+    # does not read the rims, lets through (RayCrafter passes 1.00, 0.70 and 0.41 of the rays).
+    from raycrafter.core.optic_builder import build_optic
+    from raycrafter.core.ray_launch import launch_rays, pupil_points, trace_rays, transmitted
+
+    path = Path(__file__).parent.parent / "data" / "zemax" / "US08964096-2_patent_lens.zmx"
+    loaded = load_zmx(str(path), OpticalModel().catalog)
+    state = loaded.state
+    assert not state.fields_fill_stop
+    assert any("paraxial entrance pupil" in note for note in loaded.notes)
+    assert len(state.elements) == 6  # the stop in air blocks nothing, so it is not an element
+
+    pupil_x, pupil_y = pupil_points("hexapolar", 8)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        optic = load_zemax_file(str(path))
+    wavelength_um = float(optic.wavelengths.primary_wavelength.value)
+    ray_count = len(pupil_x)
+    # Measured on this file (Optiland, trace_generic): chief ray y, and RMS radius about the
+    # centroid of the whole pupil's spot.
+    expected = [(0.0, 6.00), (14.5329, 6.86), (21.2776, 10.01)]
+    ours = build_optic(state)
+    assert [field.angle_deg for field in state.fields[:3]] == [0.0, 16.0, 23.0]
+    assert state.fields[0].diameter_mm == pytest.approx(34.2380, abs=1e-3)  # Optiland's EPD
+    for field, (chief_mm, rms_um) in zip(state.fields[:3], expected):
+        reference = optic.trace_generic(
+            np.zeros(ray_count),
+            np.full(ray_count, field.angle_deg / 23.0),
+            pupil_x,
+            pupil_y,
+            wavelength_um,
+        )
+        y_mm, x_mm = np.asarray(reference.y, dtype=float), np.asarray(reference.x, dtype=float)
+        assert y_mm[0] == pytest.approx(chief_mm, abs=1e-3)
+        spot_rms_um = 1000.0 * np.sqrt(
+            np.mean((x_mm - x_mm.mean()) ** 2 + (y_mm - y_mm.mean()) ** 2)
+        )
+        assert spot_rms_um == pytest.approx(rms_um, abs=0.01)
+        rays = trace_rays(ours, launch_rays(state, field, ours, pupil_x, pupil_y))
+        assert transmitted(rays)[0]
+        assert float(np.asarray(rays.y, dtype=float)[0]) == pytest.approx(chief_mm, abs=1e-3)
 
 
 def test_a_galvo_file_keeps_its_fields_unfilled_and_says_nothing_about_ray_aiming():

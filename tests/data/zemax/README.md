@@ -33,3 +33,8 @@ the text of Zemax's Grid Distortion for the same system with "Afocal Image Space
 elements, F/2.9, a stop in air, image heights to 21 mm), with Zemax's real ray aiming on. It is
 not a Zemax output: the reference for it is Optiland's own real ray aiming on the file, in
 `test_zmx_import.py` (#204).
+
+`US08964096-2_patent_lens.zmx` is another one from the `lens_vault` (UTF-16, as saved; six elements,
+F/1.5, a stop in air, fields 0, 16 and 23 degrees), with Zemax's ray aiming off and vignetting factors
+(VDY, VCX, VCY). Not a Zemax output: the reference is Optiland's own read of the file, with its
+paraxial aiming (what Zemax does with aiming off), in `test_zmx_import.py` (#204).
