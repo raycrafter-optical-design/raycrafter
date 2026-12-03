@@ -467,3 +467,7 @@ W: Zemax's wavefront is asymmetric in the angle (0.0129 / 0.0149 at -10 / +10) a
 only the part of the pupil that gets through, on opposite sides; the beam's x tilt is lost here.
 N: 261203 with `round_across_beam` (#208) the spot is within 1.0% of Zemax up to 8 degrees, 4.7%
 high at +-10 (was 1.8% low; cause unexplained, x tilt lost?); wavefront unchanged.
+
+### 261203 Imported fields fill an interior stop, whatever the file's ray aiming (#204)
+D: a stop behind the first lens's front face is filled (`fields_fill_stop`); a stop in air with no aperture of its own is made 2h (h: on-axis real marginal ray at the stop). Front stops keep the file's pupil. Notes say where aiming/pupil size are approximated. Rob's choice (merge now, Zemax checks next).
+W: unfilled, beams were centred on the first lens (chief ray lost at the edge in 6 of 9 patent lenses); filled = Optiland real aiming to 0.01% RMS. Zemax checked on axis only (relay_custom_spha, 0.02%); off-axis Zemax checks to follow. A pupil-fraction state field was rejected for now (OpticalState change).
