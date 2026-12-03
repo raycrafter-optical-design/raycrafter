@@ -270,8 +270,8 @@ result's `airy_note`, `figures.note_airy`, `analysis_panels.show_airy_note`).
   cones (#142) and the beam profile count (#174); it costs about 65 ms on the default bench
   (OL's `FFTMTF` took 19): slow path only. `compute_mtf` must not use OL's `FFTMTF` again.
 - Zemax's FFT MTF is not the MTF of the pupil in direction cosines (#199). Fast aspheres
-  (`asphere_ACL2520U`, `asphere_Edmund67248`, `asphere_AL7560`, `asphere_AL2550G`), and
-  `fold_SMOD45` off axis, differ from it by 0.005 to 0.06 although RMS wavefront and Strehl agree.
+  (`asphere_ACL2520U`, asphere_Edmund67248, asphere_AL7560, asphere_AL2550G), and
+  fold_SMOD45 off axis, differ from it by 0.005 to 0.06 although RMS wavefront and Strehl agree.
   Run on RayCrafter's own wavefront, the autocorrelation of the rays on their grid in the
   entrance pupil (257 across, shift in grid steps, frequency scaled by the cosines' extent, so
   linear in the cosines) reproduces Zemax's curve to 0.002 to 0.005 (Edmund 1 deg 0.018 / 0.022
@@ -588,7 +588,7 @@ N: Strehl against Zemax's Huygens PSF does not follow: fold_one_up 2 deg 0.096 -
 0.077), object under a coverslip 0.959 -> 0.954 (0.961), fold_clipping_mirror 0.190 -> 0.201
 (0.157; #198). Left: fold_SMOD45/`SMOD4.5` (the last element is an ideal lens: per-ray OPD
 differs from Zemax's by 0.019 waves RMS at 10 deg in smooth fourth-order terms) and the
-`asphere_Edmund67248` 1 deg MTF (0.02: unchanged by the sphere or by finer sampling).
+asphere_Edmund67248 1 deg MTF (0.02: unchanged by the sphere or by finer sampling).
 
 ### 261203 The exit pupil of a galvo beam (merge of #199 and #210)
 D: `exit_pupil_distance_mm` zeroes `offset_x_mm` as well as `offset_mm` before it launches the
@@ -652,14 +652,14 @@ mirrors and 0.077 through one. Reversed, our Strehl: `fold_clipping_mirror` 2 de
 0.961 (0.962 reversed).
 
 ### 261203 Zemax's FFT MTF against ours on fast aspheres (#199)
-D: no change to `c.mtf`. W: the MTF rows of the aspheres and `fold_SMOD45`'s growth with field
+D: no change to `c.mtf`. W: the MTF rows of the aspheres and fold_SMOD45's growth with field
 angle are Zemax's FFT method (pupil index taken as linear in l, m): reproduced on our own
 wavefronts to 0.002 to 0.005 with no tuning; unchanged by 129 to 513 rays, oversampling 2 or 4,
 the sphere (#219) and #198. The difference tracks how far Zemax's own L, M depart from a plane in
 px, py (`rays_at_image.csv`: 0.012 for ACL2520U 0 deg, 0.024 at 1 deg, 0.011 Edmund 1 deg,
 0.0057 AL2550G; designs under 0.003 differ by under 0.002). X: the index-linear MTF as our method (matches Zemax, loses tilted fields and cut
 pupils); weighting by the pupil's area in (l, m) (nearer the Debye sum, 0.07 worse against Zemax for an ideal lens on
-axis). N: not explained, `fold_SMOD45` 10 deg sagittal: index-linear 0.068 against our 0.097 (the
+axis). N: not explained, fold_SMOD45 10 deg sagittal: index-linear 0.068 against our 0.097 (the
 tangential one is explained, 0.0856 -> 0.0138); the Debye sum disagrees with both there by 0.12 to
 0.16. Proposed in the evaluation: compare with Zemax's Huygens MTF where the nonlinearity is over
 0.005.

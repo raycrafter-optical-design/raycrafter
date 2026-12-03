@@ -115,7 +115,8 @@ def test_agents_plots_and_the_report_give_the_reason():
         assert "collimated" in axes.get_title() and not axes.lines
     page = build_report_html(model)
     assert page.count('<p class="unavailable">No focus: the output is collimated</p>') == 2
-    assert page.count('<p class="unavailable">No diffraction image') == 1
+    # The PSF and the encircled energy (#229) both say why.
+    assert page.count('<p class="unavailable">No diffraction image') == 2
 
 
 def telescope(spacing_error_mm: float) -> Bench:
