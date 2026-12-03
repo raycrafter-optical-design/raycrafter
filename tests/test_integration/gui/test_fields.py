@@ -485,7 +485,7 @@ def test_the_round_across_the_beam_box_sets_the_field_and_is_greyed_out_when_it_
     editor.field_list.setCurrentRow(0)
     assert editor.round_box.isChecked()
 
-    # The stop and the scan mirror set the beams: the box does nothing, and says so.
+    # The stop sets the beams: the box does nothing, and says so; a scan mirror hides it.
     window.model.set_stop(0)
     window.model.set_fields_fill_stop(True)
     editor.refresh()
@@ -493,11 +493,39 @@ def test_the_round_across_the_beam_box_sets_the_field_and_is_greyed_out_when_it_
     window.model.set_fields_fill_stop(False)
     window.model.set_scan_mirror(True)
     editor.refresh()
-    assert not editor.round_box.isEnabled() and "scan mirror" in editor.round_box.toolTip()
+    assert not editor.round_box.isVisibleTo(editor)  # the mirror's own row takes its place
     window.model.set_scan_mirror(False)
 
     # Object points have none.
     window.model.set_finite_object(True)
     editor.refresh()
     assert not editor.round_box.isVisibleTo(editor)
+    window.close()
+
+
+def test_the_underfilled_box_and_laser_diameter_set_the_mirror_and_follow_it(application):
+    window, editor = editor_of_a_new_window(application)
+    shown = lambda widget: widget.isVisibleTo(editor)  # noqa: E731
+    laser_box = editor.laser_box
+    assert not shown(editor.underfilled_box)  # only with a mirror
+
+    editor.mirror_box.setChecked(True)
+    application.processEvents()
+    assert shown(editor.underfilled_box) and shown(laser_box)
+    assert not shown(editor.round_box)
+    assert not editor.underfilled_box.isChecked() and not laser_box.isEnabled()
+
+    editor.underfilled_box.setChecked(True)
+    assert window.model.state.scan_mirror.underfilled
+    assert laser_box.isEnabled()
+    laser_box.setValue(3.0)
+    mirror = window.model.state.scan_mirror
+    assert mirror.laser_diameter_mm == 3.0
+    assert {beam.diameter_mm for beam in window.model.state.fields} == {3.0}
+    assert "laser 3 mm" in build_report_html(window.model)
+
+    window.undo()  # the diameter
+    window.undo()  # the box
+    assert not window.model.state.scan_mirror.underfilled
+    assert not editor.underfilled_box.isChecked() and not laser_box.isEnabled()
     window.close()

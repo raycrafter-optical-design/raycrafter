@@ -52,6 +52,8 @@ class MirrorTools:
         thickness_mm: float | None = None,
         max_scan_angle_deg: float | None = None,
         angle_count: int | None = None,
+        underfilled: bool | None = None,
+        laser_diameter_mm: float | None = None,
     ) -> dict:
         """Put a scan mirror on the source plane, take it away, or change it.
 
@@ -72,6 +74,11 @@ class MirrorTools:
         The mirror turns about an axis half its ``thickness_mm`` behind the face. Switching it
         on makes the beam profile Gaussian (see ``set_beam_profile``). What is left out is
         kept. The MTF and ZMX export ignore the mirror.
+
+        With ``underfilled`` true the laser is narrower than the face: a beam
+        ``laser_diameter_mm`` across, round across itself at every angle (the scan's beams
+        have that diameter). The turned face clips it only where it is too small. The
+        default, false, is the overfilled mirror above.
         """
         self.model.set_scan_mirror(
             enabled,
@@ -79,6 +86,8 @@ class MirrorTools:
             thickness_mm=thickness_mm,
             max_scan_angle_deg=max_scan_angle_deg,
             angle_count=angle_count,
+            underfilled=underfilled,
+            laser_diameter_mm=laser_diameter_mm,
         )
         return self.get_design()
 

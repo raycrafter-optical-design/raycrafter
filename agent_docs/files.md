@@ -125,7 +125,8 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   the first (a PPAR line, by surface number); we write the same value twice instead.
 - `c.zmx_left_out`: `left_out_of_zmx` (what a design uses that ZMX cannot hold), `left_out_message`;
   a tilted beam with `round_across_beam` (when it has an effect) is listed (#208).
-- Format 23: a beam's `round_across_beam` (#208); `_upgrade_from_version_22` sets False.
+- Format 23: a beam's `round_across_beam`, the scan mirror's `underfilled` and
+  `laser_diameter_mm` (#208); `_upgrade_from_version_22` sets the defaults.
 - `c.zmx_reimport`: Re-import Original ZMX (#61): `reimport_original_zmx(state, catalog,
   discard_changes)` writes `imported_from`'s bytes under their file name (`original.zmx` if it
   has none) to a temp folder, runs `c.zmx_import.load_zmx`; `ValueError` if not a ZMX import or

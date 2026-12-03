@@ -133,6 +133,9 @@ report_3d, window, apertures, fold_mirrors, windows_media, detector, drop_downs,
   mirror's (`MIRROR_CONTROLS`, `MIRROR_BOXES`), whose room is kept so nothing moves. The beam
   profile's drop-down is beside "Light" (`show_profile`, #133). "Round across the beam" box
   (`round_box`, `show_round_across_beam`, #208): beams only, greyed out under fill stop or mirror.
+  Scan mirror: "Underfilled" box and laser diameter box (`underfilled_row`, `underfilled_box`,
+  `laser_box`) in the form row that `round_box` has while there is no mirror: the panel has no
+  room (or width) for another row or column.
 - `lens_browser`: catalogue search tree + filters (`LensFilterControls` live in the context bar:
   signs, |f|, diameter, vendor, the vendor's coatings). Emits `CatalogEntry` objects. A complete
   design's row shows its `short_name` and type; its part number is in the tooltip. A diameter

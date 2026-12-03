@@ -266,10 +266,13 @@ class FieldMethods:
         thickness_mm: float | None = None,
         max_scan_angle_deg: float | None = None,
         angle_count: int | None = None,
+        underfilled: bool | None = None,
+        laser_diameter_mm: float | None = None,
     ) -> None:
         """Scan the beams with a mirror on the source plane, or stop doing so.
 
-        The mirror is overfilled by the laser, so its outline sets each beam; switching it on
+        By default the mirror is overfilled by the laser, so its outline sets each beam (see
+        ``underfilled`` for the other case); switching it on
         makes the beam profile Gaussian (see ``set_beam_profile``). While it is on, the
         fields are its scan: ``angle_count`` angles out to ``max_scan_angle_deg`` on each
         side, each at every wavelength. Switching it on takes these and the minor diameter
@@ -291,6 +294,13 @@ class FieldMethods:
             twice a galvo's mechanical angle.
         angle_count : int, optional
             How many angles, evenly spread; an odd number includes 0.
+        underfilled : bool, optional
+            True: the laser is narrower than the face, ``laser_diameter_mm`` across and round
+            across itself at every angle, as a mirror leaves a laser beam; the face clips it
+            only where it is too small, and the beams have the laser's diameter. False (at
+            first): the laser overfills the face, whose outline sets the beams.
+        laser_diameter_mm : float, optional
+            The underfilled laser's diameter (at first 4 mm); unused while overfilled.
 
         Raises
         ------
@@ -312,6 +322,8 @@ class FieldMethods:
             "thickness_mm": thickness_mm,
             "max_scan_angle_deg": max_scan_angle_deg,
             "angle_count": angle_count,
+            "underfilled": None if underfilled is None else bool(underfilled),
+            "laser_diameter_mm": laser_diameter_mm,
         }
         arguments = {name: value for name, value in settings.items() if value is not None}
         self._call("set_scan_mirror", enabled=bool(enabled), **arguments)

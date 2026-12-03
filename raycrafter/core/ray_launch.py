@@ -322,13 +322,15 @@ def launch_beam(
     vergence_per_mm = beam.vergence_dioptres / 1000.0
 
     # Where each ray crosses the reference plane, and its slopes there.
-    if state.scan_mirror.enabled:  # the mirror's outline sets the beam, not its description
+    missed_mirror = None  # rays of an underfilled laser that miss the mirror's face
+    if state.scan_mirror.enabled:  # the mirror sets the beam, not its description
         angle_x_deg = beam.angle_x_deg if isinstance(beam, TiltedBeam) else 0.0
         reflected = scan_mirror.mirror_rays(
             state, pupil_x, pupil_y, beam.angle_deg, vergence_per_mm, angle_x_deg
         )
         x_at_reference, y_at_reference = reflected.x, reflected.y
         slope_x, slope_y = reflected.slope_x, reflected.slope_y
+        missed_mirror = ~reflected.hits_face
     else:
         # A beam round across itself is 1 / cos(angle) longer in y where it crosses the plane
         # (a circle at right angles to the beam, cut by the plane). The vergence aims every
@@ -340,9 +342,12 @@ def launch_beam(
         slope_y = np.tan(np.radians(beam.angle_deg)) - vergence_per_mm * pupil_y * radius_y_mm
 
     wavelengths_um = np.full(pupil_x.size, beam.wavelength_um)
-    return _rays_through_reference(
+    rays = _rays_through_reference(
         state, optic, x_at_reference, y_at_reference, slope_x, slope_y, wavelengths_um
     )
+    if missed_mirror is not None and missed_mirror.any():
+        rays.i = np.where(missed_mirror, 0.0, rays.i)  # blocked, as Optiland marks them
+    return rays
 
 
 def _rays_through_reference(

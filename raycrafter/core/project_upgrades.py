@@ -234,8 +234,14 @@ def _upgrade_from_version_21(data: dict) -> dict:
 
 
 def _upgrade_from_version_22(data: dict) -> dict:
-    """Version 22 had beams round in the source plane only (#208)."""
+    """Version 22 had beams round in the source plane only, and a scan mirror that the laser
+    overfilled (#208)."""
     for design in designs_in(data):
+        mirror = design.get("scan_mirror")
+        if isinstance(mirror, dict):
+            default = ScanMirror()
+            mirror.setdefault("underfilled", default.underfilled)
+            mirror.setdefault("laser_diameter_mm", default.laser_diameter_mm)
         fields = design.get("fields")
         if isinstance(fields, list):
             for field_data in fields:

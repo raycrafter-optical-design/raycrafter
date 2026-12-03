@@ -636,7 +636,7 @@ class Detector:
 
 @dataclass
 class ScanMirror:
-    """The scan mirror on the source plane, overfilled by the laser (see ``scan_mirror``).
+    """The scan mirror on the source plane, over- or underfilled by the laser (see ``scan_mirror``).
 
     While it is enabled the fields are the beams of its scan.
 
@@ -655,6 +655,12 @@ class ScanMirror:
         the mirror's turn.
     angle_count : int
         How many angles the scan has.
+    underfilled : bool
+        False: the laser overfills the face, whose outline sets each beam. True: the laser is
+        narrower than the face (``laser_diameter_mm`` across, round across itself at every
+        angle) and the face clips it only where it is too small.
+    laser_diameter_mm : float
+        The underfilled laser beam's diameter, across the beam. Unused while overfilled.
     """
 
     enabled: bool = False
@@ -662,6 +668,8 @@ class ScanMirror:
     thickness_mm: float = 0.0
     max_scan_angle_deg: float = 5.0
     angle_count: int = 3
+    underfilled: bool = False
+    laser_diameter_mm: float = 4.0
 
 
 @dataclass
