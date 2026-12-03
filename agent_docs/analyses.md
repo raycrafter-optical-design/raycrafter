@@ -219,6 +219,11 @@ result's `airy_note`, `figures.note_airy`, `analysis_panels.show_airy_note`).
 - Rays come from `ray_launch.launch_fields`, so they fill the stop when asked to: never assume
   where a ray starts. Launch many flds in one call (field curvature does: one trace). With a
   filled stop the MTF, like every wavefront, is of the rays as launched.
+- A finite object's rays (`launch_from_point`, #220) are even in height at the entrance pupil,
+  not in sin(theta): (px, py) means a place in the pupil, as in Zemax. So ray weights, spot
+  rings, wavefront grids and fans (all in pupil coordinates) need nothing; never read a ray's
+  direction cosines as if they were NA times (px, py) (image-side NA is measured from rays,
+  `SpotResult.numerical_aperture`).
 - The MTF comes from `trace_wavefronts`, so offsets, pivots before the first lens, mirrors, cut
   cones (#142) and the beam profile count (#174); it costs about 65 ms on the default bench
   (OL's `FFTMTF` took 19): slow path only. `compute_mtf` must not use OL's `FFTMTF` again.

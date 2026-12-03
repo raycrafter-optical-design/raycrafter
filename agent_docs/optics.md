@@ -46,6 +46,16 @@ Tests: unit `test_glass_names` (which glass a name means; Zemax's indices), `tes
   is at the entrance pupil. Assumed for real aiming too (no Zemax run has an inverted stop with
   RAIM on); a beam's unknowns are its place at SP, an object point's its slopes (entrance pupil
   assumed in front of the object).
+  `launch_from_point` (#220) launches a finite object's rays as Zemax with aiming off: pupil point
+  (px, py) is the ray from the object point to (px R, py R) on the plane of the first lens's
+  front vertex, centred on the axis, R = d tan(asin(NA/n)), d the object-to-lens distance. So
+  tan(angle), not sin(angle), is even in px; the on-axis marginal ray still has sin = NA/n; an
+  off-axis point's cone is the pupil disc seen obliquely (not round); chief ray as before.
+  That plane is the entrance pupil whenever the fields are not aimed at a stop (a stop in front
+  of the lens or the lens itself; RaCr's unaimed rays have always been centred on the first lens).
+  When the fields fill a stop (`_Aim`) the ray goes to (px, py) of the stop, i.e. real aiming,
+  and NA is not used, as in Zemax with real aiming. A point on or behind the lens plane (virtual
+  object, d <= 0) keeps the old round cone about its chief ray, even in sin(theta).
 - `c.aiming`: `aim`, the vectorised Newton/Broyden solver for real ray aiming (no optics).
 - `c.scan_mirror`: the mirror on SP, over- (#79) or underfilled (`ScanMirror.underfilled`, #208): `set_scan_mirror` (rules: the scan it
   takes from the flds and the flds it then makes), what may be edited meanwhile
@@ -127,7 +137,8 @@ Tests: unit `test_glass_names` (which glass a name means; Zemax's indices), `tes
   SP and IP (`c.optic_builder._medium_behind`). An element in front of SP gets SP's medium
   (rays start at SP). The image surface must be in the IP medium, or slopes there are in air.
 - An object point's NA is n sin(theta) in the SP medium: `launch_from_point` uses NA/n, as
-  OL's `objectNA` does. OL's ideal lens in a medium focuses at n' f (its f is the power in
+  OL's `objectNA` does. NA means the on-axis marginal ray's sin(theta) (times n), as in Zemax's
+  Object Space NA; the other rays are not even in sin(theta) (#220, see `launch_from_point`). OL's ideal lens in a medium focuses at n' f (its f is the power in
   air), aberration free.
 - A design may carry its own stop (`LensSurface.is_own_stop`, from the file's STOP). A lens that
   is the stop has it there (`c.stop.stop_surface_number`, `stop_z_mm`), else at its front. OL's
@@ -186,7 +197,7 @@ many. 12 lenses x 9 flds: 260 -> 66 ms/frame (M2, offscreen), 17 ms tracing; thr
 ### 261126 A finite object is points on the SP (#29)
 D: flds are all beams (object at infinity) or all `ObjectPoint`s (x, y height, object-space NA)
 on SP (= object plane); no `object_z`. Rays fill a cone of half-angle asin(NA) about a chief ray
-aimed at the first lens centre (stop item later). Switching keeps each chief-ray angle; with SP
+aimed at the first lens centre (stop item later). (The rays' spread changed in #220: below.) Switching keeps each chief-ray angle; with SP
 on the lens, the object goes to its front focal plane. Project format 2.
 W: Rob's choices. SP (#41) already did what `object_z` would; one kind per design, as in Zemax,
 keeps magnification, MTF and ZMX export well defined.
@@ -315,3 +326,8 @@ to 1e-14 (#220).
 ### 261203 Glasses are Zemax's, by exact name (#216, #213)
 D: a glass name means the glass of that exact name in Zemax's catalogues (GCAT order); no nearest-name guess; unknown names refuse the import, naming the glass and surface. Data = Zemax's AGF formula and coefficients (shipped where Optiland lacks or differs). Rob's issue text.
 W: Optiland's database matched Zemax to 1e-9 for most glasses, so only B270, K50, BASF2, LASFN8 were off in the evaluation designs; BK7 old names and SF3 were silently other glasses. Rejected: per-design numbers; shipping every catalogue (versions of a maker's catalogue differ, so only names Optiland lacks, and B270 where Zemax's index is known).
+
+### 261203 A finite object's rays go to the entrance pupil, as Zemax's do (#220)
+D: `launch_from_point`: pupil point (px, py) is the ray from the object point to (px R, py R) on the first lens's front plane, R = d tan(asin(NA/n)). Before: direction cosines (NA px, NA py) about the chief ray (even in sin(theta), a round cone). NA still means sin(theta) of the on-axis marginal ray (n times it), as in Zemax's Object Space NA. Rob's choice (1) of #220.
+W: Zemax's rays reproduced to 1e-14 mm; ray-by-ray rows of the finite-object designs compared rays that were not the same rays. Weights (#170, `ray_weights`) and spots are in pupil coordinates, so they carry over; nothing in RaCr assumed an even-in-sin cone (checked: `_stop_set_values`, the MTF and wavefront grids, relative illumination fit over the pupil).
+N: the lessons' microscope RMS spot (479 -> 478 um) moved with it. A high-NA object's pupil is no longer filled evenly in sin(theta) (the sine condition); NA is still its marginal ray's n sin(theta). Stop elsewhere: Zemax with aiming off uses the paraxial entrance pupil, which for RaCr's unaimed rays is the first lens's front (the stop is there); with real aiming Zemax aims at the real stop, which is what `_Aim` does when the fields fill the stop (#204).

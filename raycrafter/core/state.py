@@ -483,9 +483,11 @@ class ObjectPoint(_FieldWavelength):
 
     This is the other kind of field: the point at ``height_x_mm``, ``height_y_mm`` on the
     source plane (``OpticalState.source_z``, which is then the object plane) sends out a cone
-    of rays of half-angle asin(``numerical_aperture`` / n) about its chief ray, n being the
-    index of the medium the point is in (air: 1; see ``raycrafter.core.media``). The chief ray is
-    aimed at the centre of the first lens. A design has either beams or object points, never
+    of rays whose on-axis marginal ray has half-angle asin(``numerical_aperture`` / n), n being
+    the index of the medium the point is in (air: 1; see ``raycrafter.core.media``). The rays
+    are launched as Zemax does: each goes to a point of the entrance pupil, the plane of the
+    first lens's front, which they fill evenly in height (``ray_launch.launch_from_point``). The
+    chief ray is aimed at the centre of the first lens. A design has either beams or object points, never
     both (``OpticalState.has_finite_object``).
 
     Attributes
@@ -494,7 +496,8 @@ class ObjectPoint(_FieldWavelength):
         Position of the point on the object plane, from the axis (positive y is up in the
         side view; x is out of it).
     numerical_aperture : float
-        Object-space NA, n times the sine of the cone's half-angle; above 0 and below n.
+        Object-space NA, n times the sine of the half-angle of the on-axis cone; above 0 and
+        below n.
     wavelength_nm : float
         Wavelength the rays are traced at.
     colour : str or None

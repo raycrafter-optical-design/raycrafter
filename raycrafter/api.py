@@ -280,7 +280,8 @@ class FieldInfo:
     height_x_mm, height_y_mm : float or None
         Where an object point is on the source plane.
     numerical_aperture : float or None
-        An object point's object-space NA: the sine of the half-angle of its cone of rays.
+        An object point's object-space NA: n times the sine of the half-angle of its cone of rays
+        on axis (its marginal ray's angle; as Zemax's Object Space NA).
     wavelength_nm : float
         The wavelength it is traced at.
     colour : str
