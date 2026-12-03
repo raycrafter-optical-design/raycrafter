@@ -74,7 +74,9 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   blocks nothing then and is not made an element. Paraxial aiming is approximated by the same.
   Finite/virtual object or a fold: still filled, with a note (`ObjectPoint` cannot aim at a pupil).
   `aiming_notes` says what was done. Stop at/in front of the first lens: the file's pupil as is.
-  Galvo: not filled, silent. Zemax's vignetting factors (VDY, VCX, VCY) are not read.
+  A filled stop whose rim R is wider than the pupil h (on-axis real marginal ray's height) gets
+  `stop_fill_fraction` = h/R (`set_fill_fraction_to_the_pupil`, min 0.05, a note); h >= R: 1 and the
+  rim note. Galvo: not filled, silent. Zemax's vignetting factors (VDY, VCX, VCY) are not read.
 - `c.zmx_plate` (#206): `read_tilted_plate` (the exact SCBD pattern: front `SCBD 1 0 0 dx dy tx ty tz`
   tilting about x or y, back `SCBD 2 0 0 0 0 -tx -ty 0`; flat, glass in air), `plate_problem` (run by
   `zmx_import._check_plates` once the bench exists: traces every field to the plate, the marginal rays'
@@ -482,3 +484,4 @@ W: unfilled, beams were centred on the first lens (chief ray lost at the edge in
 D: real aiming (RAIM 2) fills an interior stop, as before. Aiming off, paraxial or absent, with an object at infinity, aims each beam at the centre of the paraxial entrance pupil (diameter from Optiland's paraxial EPD, offset -(z_EP - source_z) tan(angle)), as Zemax does with aiming off, and a stop in air without an aperture of its own is not made an element. Finite objects, virtual objects and folds keep filling (ObjectPoint cannot aim at a pupil). Rob's choice.
 W: the filled stop overstates vignetting where the file does not aim (US08964096-2: chief rays now equal Optiland's aiming-off to 1e-3 mm; its spots differ as RayCrafter's lens rims, sized by Zemax with the file's vignetting factors, block rays Optiland lets through). Paraxial aiming (RAIM 1) is approximated by the same.
 X: 261203 Imported fields fill an interior stop, whatever the file's ray aiming (#204)
+D2: a filled stop wider than the file's pupil gets stop_fill_fraction = h/R (h: on-axis real marginal ray at the stop; R: the stop's radius), so spots match Optiland real aiming.

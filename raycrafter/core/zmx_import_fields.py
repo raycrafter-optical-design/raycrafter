@@ -43,7 +43,13 @@ from raycrafter.core.state import (
     OpticalState,
     PlacedAperture,
 )
-from raycrafter.core.stop import filled_stop, stop_index, stop_radius_mm
+from raycrafter.core.stop import (
+    STOP_FILL_RANGE,
+    filled_stop,
+    set_stop_fill_fraction,
+    stop_index,
+    stop_radius_mm,
+)
 from raycrafter.core.zmx_errors import ZmxImportError
 from raycrafter.core.zmx_import_apertures import RayExtent
 from raycrafter.core.zmx_import_object import (
@@ -59,6 +65,7 @@ from raycrafter.core.zmx_import_surfaces import (
 )
 
 DEFAULT_BEAM_DIAMETER_MM = 10.0  # used when the file's aperture is not an entrance pupil
+FRACTION_TOLERANCE = 1e-3  # a rim this close to the pupil's size is left filled whole
 STOP_MARGIN_MM = 1e-4  # a stop sized to the file's rays is at least this much wider than they
 # Zemax's types of system apodization, the second number of GFAC.
 NO_APODIZATION = 0
@@ -500,6 +507,34 @@ def _offset_through_pupil_mm(pupil_z: float, source_z: float, angle_deg: float) 
     return round(-(pupil_z - source_z) * math.tan(math.radians(angle_deg)), 9) + 0.0
 
 
+def set_fill_fraction_to_the_pupil(optic, state: OpticalState, notes: list[str]) -> None:
+    """Where the fields fill a stop whose rim is wider than the file's pupil there, fill only
+    the pupil: ``stop_fill_fraction`` = h / R (#204).
+
+    h is the on-axis real marginal ray's height at the stop for the file's aperture
+    (``marginal_ray_radius_at_stop_mm``), which is the radius Zemax's real aiming fills; R is
+    the radius of the stop RayCrafter has (a lens face's rim, or an aperture). With h at or
+    above R (a pupil bigger than the rim) the fraction stays 1 and ``aiming_notes`` says the
+    rim is the smaller. A fraction below the least RayCrafter holds is set to that.
+    """
+    index = stop_index(state)
+    pupil_radius_mm = marginal_ray_radius_at_stop_mm(optic)
+    if not state.fields_fill_stop or index is None or pupil_radius_mm is None:
+        return
+    rim_radius_mm = stop_radius_mm(state.elements[index])
+    if not pupil_radius_mm < rim_radius_mm * (1.0 - FRACTION_TOLERANCE):
+        return
+    least, _ = STOP_FILL_RANGE
+    fraction = max(pupil_radius_mm / rim_radius_mm, least)
+    set_stop_fill_fraction(state, fraction)
+    clamped = " (the least it can be; the pupil is smaller)" if fraction == least else ""
+    notes.append(
+        f"The stop's rim ({rim_radius_mm:.4g} mm radius) is wider than the pupil the file's "
+        f"aperture gives there ({pupil_radius_mm:.4g} mm, the marginal ray's height), so the "
+        f"fields fill {fraction:.3f} of the stop{clamped}, as Zemax's aiming fills the pupil (#204)."
+    )
+
+
 def aiming_notes(
     text: str,
     optic,
@@ -577,7 +612,7 @@ def aiming_notes(
     pupil_radius_mm = marginal_ray_radius_at_stop_mm(optic)
     if pupil_radius_mm is not None and index is not None:
         ratio = stop_radius_mm(state.elements[index]) / pupil_radius_mm
-        if abs(ratio - 1.0) > 0.05:
+        if ratio < 0.95:
             notes.append(
                 f"The stop's rim is {ratio:.2f} times the radius of the pupil the file's aperture "
                 f"gives there (the marginal ray's height, {pupil_radius_mm:.4g} mm), so the beams are "

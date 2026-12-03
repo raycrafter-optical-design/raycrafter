@@ -552,12 +552,12 @@ def test_a_stop_at_the_front_keeps_the_files_pupil_and_says_aiming_made_no_diffe
     assert not [note for note in plain_file.notes if "ray aiming" in note]
 
 
-def test_a_stop_rim_that_is_not_the_pupil_zemax_fills_is_noted_with_the_factor(tmp_path):
+def test_a_stop_rim_wider_than_the_pupil_zemax_fills_gets_a_fill_fraction(tmp_path):
     from tests.test_unit.test_zmx_unfold import BK7, load, plain, write, zmx_text
 
     # The stop is the second lens's front, a rim of 4 mm radius (DIAM 4); the file's 4 mm
     # entrance pupil gives the marginal ray there a height of about 1.4 mm (Optiland, tracing
-    # the file), so the rim is about 2.9 times it.
+    # the file), so the fields fill 1.4 / 4 of the stop.
     blocks = [
         plain("INFINITY"),
         plain(4, 0.02, BK7),
@@ -571,9 +571,34 @@ def test_a_stop_rim_that_is_not_the_pupil_zemax_fills_is_noted_with_the_factor(t
     assert loaded.state.fields_fill_stop
     pupil_mm = marginal_ray_height_at_stop_mm(write(tmp_path, text, name="reference.zmx"))
     assert 1.3 < pupil_mm < 1.5
+    assert loaded.state.stop_fill_fraction == pytest.approx(pupil_mm / 4.0)
     (note,) = [note for note in loaded.notes if "stop's rim" in note]
-    assert f"{4.0 / pupil_mm:.2f} times" in note and f"{pupil_mm:.4g} mm" in note
-    assert "overfilled" in note and "#204" in note
+    assert f"{pupil_mm:.4g} mm" in note and "fields fill" in note and "#204" in note
+    # RayCrafter's pupil then is the pupil Optiland's real aiming fills (RMS about the centroid).
+    from raycrafter.core.optic_builder import build_optic
+    from raycrafter.core.ray_launch import launch_rays, pupil_points, trace_rays
+
+    pupil_x, pupil_y = pupil_points("hexapolar", 6)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        reference_optic = load_zemax_file(write(tmp_path, text, name="reference.zmx"))
+    reference_optic.ray_tracer.set_aiming("robust")
+    ours = build_optic(loaded.state)
+    wavelength_um = float(reference_optic.wavelengths.primary_wavelength.value)
+    reference = reference_optic.trace_generic(
+        np.zeros(len(pupil_x)), np.full(len(pupil_x), 1.0), pupil_x, pupil_y, wavelength_um
+    )
+    field = loaded.state.fields[-1]
+    rays = trace_rays(ours, launch_rays(loaded.state, field, ours, pupil_x, pupil_y))
+
+    def spot_rms_mm(result) -> float:
+        x_mm, y_mm = np.asarray(result.x, dtype=float), np.asarray(result.y, dtype=float)
+        return float(np.sqrt(np.mean((x_mm - x_mm.mean()) ** 2 + (y_mm - y_mm.mean()) ** 2)))
+
+    assert float(np.asarray(rays.y, dtype=float)[0]) == pytest.approx(
+        float(np.asarray(reference.y, dtype=float)[0]), abs=1e-3
+    )
+    assert spot_rms_mm(rays) == pytest.approx(spot_rms_mm(reference), rel=1e-3)
 
 
 def test_a_patent_lens_with_real_ray_aiming_is_traced_as_optiland_aims_the_file(tmp_path):

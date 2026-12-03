@@ -107,6 +107,7 @@ from raycrafter.core.zmx_import_fields import (
     fields_from_optic,
     launches_at_paraxial_pupil,
     mark_stop,
+    set_fill_fraction_to_the_pupil,
     settle_stop_in_air,
     stop_in_air,
 )
@@ -309,6 +310,8 @@ def load_zmx(file_path: str, catalog: LensCatalog) -> ZmxImport:
     )
     if air_stop is not None:
         settle_stop_in_air(state, air_stop, notes)
+    if scan is None:
+        set_fill_fraction_to_the_pupil(optic, state, notes)
     apply_apodization(text, optic, state, notes, aim_at_pupil)
     make_room_for_image(state, notes)
     if plates:
