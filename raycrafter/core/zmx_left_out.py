@@ -44,6 +44,10 @@ def left_out_of_zmx(state: OpticalState, named_designs: Sequence[NamedDesign] = 
     left_out += _fields_left_out(state)
     if state.assembly_names or any(element.assembly_id is not None for element in state.elements):
         left_out.append("which lenses form an assembly (they come back as separate lenses)")
+    if state.fields_fill_stop and state.stop_fill_fraction < 1.0:
+        left_out.append(
+            "that the fields fill only part of the stop (the file's pupil is the whole stop)"
+        )
     if state.detector is not None:
         left_out.append("the detector")
     if any(element.is_back_aperture for element in state.elements):

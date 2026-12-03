@@ -139,6 +139,7 @@ EDITING_TOOL_NAMES = [  # these change the design, so a window must redraw after
     "set_stop",
     "set_back_aperture",
     "set_fields_fill_stop",
+    "set_stop_fill_fraction",
     "set_scan_mirror",
     "set_beam_profile",
     "autofocus",

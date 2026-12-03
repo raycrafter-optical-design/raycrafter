@@ -517,6 +517,7 @@ def _with_limiting_aperture_filled(state: OpticalState) -> OpticalState:
             candidate = copy.deepcopy(replace(state, imported_from=None))
             set_stop(candidate, index)
             candidate.fields_fill_stop = True
+            candidate.stop_fill_fraction = 1.0  # a scene fills the whole of it
             candidates.append(candidate)
     return max(candidates, key=_share_through_on_axis)
 
