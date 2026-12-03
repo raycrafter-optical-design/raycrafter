@@ -380,3 +380,8 @@ focus counts up to 3000 mm behind the last lens, collimated or not. Rob chose th
 W: they disagreed (600 mm for a collimated output vs 2000 mm, NA > 1e-4), both from the IP, so
 autofocus depended on where the IP was. 3000 covers the f = 2500 catalogue lens. Rejected: 2000;
 600 for collimated outputs (a 1 mm beam through f = 1000 mm would have no focus).
+
+### 261203 Flips and replacements that overlap at the rim are refused (#194)
+D: refused, not made by opening the gap. An overlap the bench already had may stay but not grow
+(`gaps.new_overlap_mm`). Rob agreed.
+W: as other edits that do not fit. `Clearances` is for moves; these edits change shapes.
