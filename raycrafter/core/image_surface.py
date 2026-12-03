@@ -10,8 +10,9 @@ it: the circle of the tangential radius in the y-z plane, turned about an axis p
 lies the sagittal radius beyond the vertex. With one radius flat that is a cylinder.
 
 The image may also have a round clear opening (``OpticalState.image_semi_aperture_mm``,
-``set_image_semi_aperture``), which the share of light that gets through counts (not the spots,
-which show where every ray lands: ``inside_image_aperture``). The radii and the opening belong to
+``set_image_semi_aperture``), which the share of light that gets through counts and the ray fan
+leaves rays outside of (not the spots, which show where every ray lands:
+``inside_image_aperture``). The radii and the opening belong to
 the image: moving the image, by hand, by autofocus or through focus, moves
 the surface with its shape.
 
@@ -154,9 +155,10 @@ def inside_image_aperture(state: OpticalState, x_mm: np.ndarray, y_mm: np.ndarra
     everywhere when it has none). x and y are measured square to the axis, as the traced
     rays' are.
 
-    The trace itself stops nothing at the image surface: Zemax's own ray data (spots, ray fans,
-    wavefronts) are not cut by an aperture there, but the share of the light that gets through
-    is (``raycrafter.core.vignetting``), and the analyses of it call this.
+    The trace itself stops nothing at the image surface. Zemax's ray fan leaves out the rays
+    that land outside it (``analysis.compute_ray_fan``, #228) and so does the share of the light
+    that gets through (``raycrafter.core.vignetting``); both call this. Its spot operands (RMS
+    against field) are not cut by it, and neither are RayCrafter's spots and wavefronts.
     """
     x, y = np.broadcast_arrays(np.asarray(x_mm, dtype=float), np.asarray(y_mm, dtype=float))
     if state.image_semi_aperture_mm is None:

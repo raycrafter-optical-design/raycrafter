@@ -7,7 +7,7 @@
 `c.pupil_fit` `c.best_focus` `c.spot_pupil`.
 Tests: unit `test_spot_weights` `test_pupil_fit` `test_physics` `test_fast_trace` `test_distortion` `test_field_sweep`
 `test_back_aperture` `test_collimation` `test_focal_rays` `test_overlays` `test_glass` `test_vignetting` `test_wavefront`
-`test_ideal_lens_path` `test_media_analyses` `test_polychromatic` `test_beam_crossing` `test_image_simulation`
+`test_ray_fan_edges` `test_ideal_lens_path` `test_media_analyses` `test_polychromatic` `test_beam_crossing` `test_image_simulation`
 `test_availability` `test_mtf` `test_fold_mirror_analyses` `test_field_curvature`; gui `test_report_3d` (distortion tab), `test_availability`. A new analysis needs a check against a known value (CLAUDE.md).
 
 ## Map
@@ -17,7 +17,7 @@ choose, as Zemax's plot, else -1 to 1) and
   functions of an OS: `trace_fast` (fast path: every fld's spot + SV rays
   (`OS.rays_per_field` of them) + summary and open-aperture sizes in one trace; with a ray
   count, each fld's light at the detector too), `compute_detector`,
-  `compute_ray_fan`, `compute_f_number`, `rms_through_focus`,
+  `compute_ray_fan` (against the chief ray even where an aperture blocks it; rays outside the image's clear opening left out, as in Zemax's fan, #228), `compute_f_number`, `rms_through_focus`,
   `airy_radius`, `transmitted`, `stop_clipped_by` (what cuts
   the on-axis light before the stop), `open_aperture_diameter_mm`.
 - `c.spot_pupil` (#170): a spot's rays, `spot_pupil` -> `SpotPupil`: the drawn hexapolar

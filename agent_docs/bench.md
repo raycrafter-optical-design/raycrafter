@@ -422,8 +422,12 @@ an EPD would be paraxial, not the real-ray fraction; Rob can ask for it later.
 ### 261203 The image surface has a clear opening (#225)
 D: `OS.image_semi_aperture_mm` (round, centred, None = none), in `c.image_surface`; editable (context bar
 "Clear radius" on a selected image, `Bench.set_image_semi_aperture`, MCP tool), saved, written to ZMX as CLAP.
-It is not an Optiland aperture: Zemax's rays at the image (fans, spots, RMS vs field) are not cut by the
-image CLAP, but its surface counts are, so only `c.vignetting`'s share of light applies it. Rob: "do it"
+It is not an Optiland aperture: Zemax's spot operands (RMS vs field) are not cut by the image CLAP, but its
+ray fan and its surface counts are (#228), so `c.vignetting`'s share of light and `compute_ray_fan` apply it. Rob: "do it"
 (2026-12-03), as a design feature for sensors, field stops, pinholes and fibre cores.
 W: twinkle_collection: the clipped trace made fans and RMS spots disagree with Zemax's (14.6 % of fan points
 in one program only at +-10 deg, RMS 5 % low from 5.4 deg); only the share of light matched.
+N: (#228, 261203) the first finding, that fans are not cut by the image CLAP, was confounded: the chief ray was blocked
+and subtracted as NaN, so the clipped fan was empty. With the fan drawn against a blocked chief ray, twinkle_collection's
+fans end where Zemax's do, at the rays landing on the opening's edge (|y| = 2.4997 mm at +-10 deg). The spots: Zemax's
+RMS-vs-field operand ignores the opening (RayCrafter equals it to 1e-8 up to 7.2 deg), so the spot stays uncut.

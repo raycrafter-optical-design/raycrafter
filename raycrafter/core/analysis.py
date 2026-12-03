@@ -34,6 +34,7 @@ from raycrafter.core.image_surface import (
     FLAT_IMAGE,
     ImageShape,
     image_shape,
+    inside_image_aperture,
     on_shifted_image,
 )
 from raycrafter.core.media import image_index
@@ -789,9 +790,17 @@ def compute_ray_fan(state: OpticalState) -> RayFanResult:
 
     Two fans of rays across the beam are traced: one along y (tangential) and one along x
     (sagittal). For each ray the error is its image-plane position minus that of the chief
-    ray, which is the middle ray of the fan. The fans run from -1 to +1 in the normalised
-    pupil coordinate, or over the window the field's vignetting factors choose
-    (``RayFanResult.pupil``).
+    ray, which is the middle ray of the fan, even where an aperture blocks that ray (Zemax
+    takes the chief ray's place the same way: at a field where the axis ray of the pupil is
+    cut, the fan of the rays that get through is still drawn against it, #228). The fans run
+    from -1 to +1 in the normalised pupil coordinate, or over the window the field's
+    vignetting factors choose (``RayFanResult.pupil``).
+
+    A ray that lands outside the image surface's clear opening (``OpticalState.
+    image_semi_aperture_mm``) is left out of the fan, as Zemax's ray fan leaves it out (its
+    tangential fans of twinkle_collection end at the rays landing at the opening's edge, to
+    0.3 um, #228). The spots and the other analyses keep such rays; see
+    ``image_surface.inside_image_aperture``.
     """
     optic = build_optic(state)
     beam = state.selected_field
@@ -801,11 +810,13 @@ def compute_ray_fan(state: OpticalState) -> RayFanResult:
     }
 
     def errors_from_chief_ray(fan, coordinate: str) -> np.ndarray:
-        """Image-plane position minus the chief ray's, NaN for blocked rays."""
-        position = np.where(
-            transmitted(fan), np.asarray(getattr(fan, coordinate), dtype=float), np.nan
-        )
-        return position - position[RAY_FAN_RAYS // 2]
+        """Image-plane position minus the chief ray's, NaN for blocked rays. The chief ray's
+        position counts if it is finite, whether or not it is blocked (an aperture only sets
+        its intensity to zero; a ray that misses a surface has no position)."""
+        all_positions = np.asarray(getattr(fan, coordinate), dtype=float)
+        through = transmitted(fan) & inside_image_aperture(state, fan.x, fan.y)
+        position = np.where(through, all_positions, np.nan)
+        return position - all_positions[RAY_FAN_RAYS // 2]
 
     nominal = np.linspace(-1.0, 1.0, RAY_FAN_RAYS)
     pupil, sagittal_pupil = nominal, nominal

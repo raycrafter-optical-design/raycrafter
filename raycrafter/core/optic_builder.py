@@ -30,7 +30,7 @@ import math
 import warnings
 
 import numpy as np
-from optiland.geometries import EvenAsphere, Plane
+from optiland.geometries import EvenAsphere, Plane, StandardGeometry
 from optiland.materials import AbbeMaterial, Material, MaterialFile
 from optiland.materials.base import BaseMaterial
 from optiland.materials.warnings import OptilandMaterialWarning
@@ -422,6 +422,8 @@ def _add_element_and_image_surfaces(optic: Optic, state: OpticalState) -> None:
             optic.surfaces.add(**surface_settings)
             if surface.aspheric_coefficients:
                 _check_asphere_intersections(optic, surface_index)
+            else:
+                _meet_overlapping_surfaces(optic, surface_index)
             surface_index += 1
     # The image is in the gap's medium too: a ray's slope there is its slope in that medium.
     _add_image_surface(optic, state, surface_index, state.image_medium())
@@ -430,8 +432,8 @@ def _add_element_and_image_surfaces(optic: Optic, state: OpticalState) -> None:
 def _add_image_surface(optic: Optic, state: OpticalState, index: int, medium: str) -> None:
     """Add the image surface, in ``medium``: flat or a sphere as a standard surface, and with
     unequal radii as a toroid (``image_surface``). It has no aperture: the image's clear opening
-    (``OpticalState.image_semi_aperture_mm``) stops no ray in the trace, as in Zemax's ray
-    data; the analyses of the light that gets through apply it
+    (``OpticalState.image_semi_aperture_mm``) stops no ray in the trace, as Zemax's spot
+    operands; the ray fan and the analyses of the light that gets through apply it
     (``image_surface.inside_image_aperture``)."""
     shape = image_shape(state)
     if shape.is_spherical:
@@ -508,6 +510,57 @@ def _check_asphere_intersections(optic: Optic, surface_index: int) -> None:
         max_iter=geometry.max_iter,
         coefficients=geometry.coefficients,
     )
+
+
+# ------------------------------------------------ Optiland's sphere where lens rims overlap
+# Workaround for Optiland 0.6.3 (see optiland_fix.md; evaluation Upstream issue). A ray goes to
+# the nearer root of a sphere or conic only if that root lies ahead of it. Where one lens
+# surface bulges past the vertex plane of the next (rims that touch or overlap: the sag of
+# the first at the rim is more than the gap), the ray leaves the first surface a little beyond
+# the second. The meeting point is then a short way back along the ray, Optiland takes the far
+# side of the sphere instead, and the ray is lost at its aperture. Zemax meets the surface
+# nearest its vertex plane, forward or back, and passes the ray (US08964096-2: 9 of the 331 rays
+# of the 16 degree field, #226).
+
+
+class _ConicNearestVertexPlane(StandardGeometry):
+    """Optiland's sphere or conic, where a ray that started just beyond the surface meets the
+    point on the surface nearest its vertex plane, as in Zemax, not the far side."""
+
+    def distance(self, rays, aperture=None):
+        """How far each ray travels to the surface (negative for a short way back)."""
+        distance = np.asarray(super().distance(rays, aperture=aperture), dtype=float)
+        radius, conic_plus_one = float(self.radius), 1.0 + float(self.k)
+        x, y, z, L, M, N = (np.asarray(getattr(rays, name), dtype=float) for name in "xyzLMN")
+        # The two roots of the ray's meeting with the surface, a t^2 + b t + c = 0 as Optiland
+        # writes it, and where along z each is.
+        quadratic = L * L + M * M + conic_plus_one * N * N
+        linear = 2.0 * (L * x + M * y + N * (conic_plus_one * z - radius))
+        constant = x * x + y * y + z * (conic_plus_one * z - 2.0 * radius)
+        with np.errstate(invalid="ignore", divide="ignore"):
+            root = np.sqrt(linear * linear - 4.0 * quadratic * constant)
+            candidates = [(-linear + sign * root) / (2.0 * quadratic) for sign in (-1.0, 1.0)]
+            height = [z + root_distance * N for root_distance in candidates]
+            # Only the half of the sphere that holds the vertex counts.
+            on_vertex_side = [1.0 - conic_plus_one * h / radius >= 0.0 for h in height]
+            nearer_vertex = [
+                np.where(ok, np.abs(h), np.inf) for ok, h in zip(on_vertex_side, height)
+            ]
+        pick = np.argmin(nearer_vertex, axis=0)
+        nearest = np.where(pick == 0, candidates[0], candidates[1])
+        # Only a short way back is changed: a ray that is on the surface already (a zero
+        # distance, as at cemented surfaces) or has one ahead of it keeps Optiland's answer.
+        roundoff = 4.0 * np.finfo(float).eps * (x * x + y * y + np.abs(z) * (2.0 * abs(radius)))
+        behind = np.isfinite(nearest) & (nearest < 0.0) & (np.abs(constant) > roundoff)
+        return np.where(behind & (nearest < distance), nearest, distance)
+
+
+def _meet_overlapping_surfaces(optic: Optic, surface_index: int) -> None:
+    """Give one sphere or conic surface of the system the geometry above."""
+    surface = optic.surfaces.surfaces[surface_index]
+    geometry = surface.geometry
+    if type(geometry) is StandardGeometry:  # not an even asphere, which has its own solve
+        surface.geometry = _ConicNearestVertexPlane(geometry.cs, geometry.radius, geometry.k)
 
 
 class _MirrorFace(Plane):

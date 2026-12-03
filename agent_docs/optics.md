@@ -6,7 +6,8 @@
 Tests: unit `test_glass_names` (which glass a name means; Zemax's indices), `test_physics` (ACT508-200-A BFL etc.; must always pass) `test_fast_trace`
 `test_stop` `test_fields` `test_field_colours` `test_finite_object` `test_paraxial_lens`
 `test_prescription` `test_aspheres` `test_scan_mirror` `test_beam_profile` `test_windows`
-(materials, e-line model glass) `test_round_across_beam` `test_underfilled_mirror`.
+(materials, e-line model glass) `test_round_across_beam` `test_underfilled_mirror`
+`test_overlapping_surfaces`.
 
 ## Map
 - `c.prescription`: `LensSurface` (sphere, conic or even asphere; sag formula in the module
@@ -107,6 +108,10 @@ Tests: unit `test_glass_names` (which glass a name means; Zemax's indices), `tes
   (not `isinf(radius)`: a flat base may carry aspheric terms) and `reach_mm`, and compare
   shapes with conic and coefficients too. 1/radius is still the vertex curvature, as an h^2
   term is refused.
+- Every sphere or conic lens surface is a `_ConicNearestVertexPlane` (`c.optic_builder`, #226): a ray
+  that left the surface in front of it just beyond it (rims that touch or overlap) meets it a short way
+  back, not on the sphere's far side, as in Zemax; OL's own geometry loses it. Do not replace the
+  geometry of these surfaces again without keeping `distance`.
 - Optiland keeps a ray it failed to place on an even asphere: every `even_asphere` surface is
   given `c.optic_builder`'s checked geometry (`optiland_fix.md`). A conic without aspheric
   terms stays a standard surface (exact, faster).
@@ -363,3 +368,11 @@ angle^2 (linear in the angle: 24 % off; quadratic through the fields: 2 %). Betw
 program differ for another reason (a rim where two surfaces touch, rays Optiland loses; #226).
 N: the image surface's clear opening is not in the trace: Zemax's own rays at the image (fans, spots) are
 not cut by it (twinkle_collection), only the share of the light through is (`vignetting`, analyses.md).
+N: wrong for the ray fan, see bench.md (#228): the fan is cut by it; spots and RMS operands are not.
+
+### 261203 A ray that started just beyond a sphere meets it a short way back (#226)
+D: sphere and conic lens surfaces get `_ConicNearestVertexPlane` (`c.optic_builder`, listed in `optiland_fix.md`): where the root
+nearest the surface's vertex plane lies behind the ray (beyond roundoff) and nearer than OL's pick, take it. Every other ray keeps OL's answer.
+W: US08964096-2 lost 9 of 331 rays at 16 deg where the asphere in front of H-LAFL5 reaches 0.06 mm past its vertex plane at the rim: OL
+rejects a root with t < 0 and takes the far side of the sphere (110 mm away). Zemax meets the point nearest the vertex plane, forward or back.
+Rejected: a tolerance on how far back (an arbitrary number); a patch of OL itself (one place for all workarounds).
