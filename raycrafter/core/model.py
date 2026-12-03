@@ -524,7 +524,7 @@ class OpticalModel:
             raise IndexError(f"There is no field {field_index}")
         self.state.selected_field_index = field_index
 
-    def set_field_value(self, field_index: int, attribute: str, value: float) -> None:
+    def set_field_value(self, field_index: int, attribute: str, value: float | bool) -> None:
         """Set one value of a field (see ``fields.set_field_value``)."""
         fields.set_field_value(self.state, field_index, attribute, value)
 

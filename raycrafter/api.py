@@ -273,6 +273,10 @@ class FieldInfo:
         Positive is converging, negative diverging, 0 collimated.
     offset_mm : float or None
         Height of the beam centre above the axis.
+    round_across_beam : bool or None
+        A beam: True if its diameter is measured across the beam (a laser beam), so a tilted
+        beam fills ``diameter_mm`` / cos(angle) in y at the source plane; False if it is round
+        in the source plane. No effect while the fields fill the stop or the scan mirror is on.
     height_x_mm, height_y_mm : float or None
         Where an object point is on the source plane.
     numerical_aperture : float or None
@@ -294,6 +298,7 @@ class FieldInfo:
     angle_deg: float | None
     vergence_dioptres: float | None
     offset_mm: float | None
+    round_across_beam: bool | None
     height_x_mm: float | None
     height_y_mm: float | None
     numerical_aperture: float | None
@@ -970,6 +975,7 @@ class Bench(
             angle_deg=plain(beam and beam.angle_deg),
             vergence_dioptres=plain(beam and beam.vergence_dioptres),
             offset_mm=plain(beam and beam.offset_mm),
+            round_across_beam=None if beam is None else bool(beam.round_across_beam),
             height_x_mm=plain(point and point.height_x_mm),
             height_y_mm=plain(point and point.height_y_mm),
             numerical_aperture=plain(point and point.numerical_aperture),

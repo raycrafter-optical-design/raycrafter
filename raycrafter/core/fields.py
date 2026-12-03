@@ -106,8 +106,14 @@ def swung_to_angle(state: OpticalState, light: AnyField, angle_deg: float) -> An
     return replace(light, height_x_mm=0.0, height_y_mm=height_mm)
 
 
-def set_field_value(state: OpticalState, field_index: int, attribute: str, value: float) -> None:
-    """Set one value of a field, e.g. its ``angle_deg``.
+# Attributes of a field that are on or off, not numbers.
+FLAG_ATTRIBUTES = ("round_across_beam",)
+
+
+def set_field_value(
+    state: OpticalState, field_index: int, attribute: str, value: float | bool
+) -> None:
+    """Set one value of a field, e.g. its ``angle_deg`` (or ``round_across_beam``, a flag).
 
     Under a scan mirror a wavelength changes at every angle and a vergence in every beam
     (``scan_mirror.fields_sharing``).
@@ -122,7 +128,7 @@ def set_field_value(state: OpticalState, field_index: int, attribute: str, value
     sharing = scan_mirror.fields_sharing(state, field_index, attribute)
     old_values = [getattr(light, attribute) for light in sharing]
     for light in sharing:
-        setattr(light, attribute, float(value))
+        setattr(light, attribute, bool(value) if attribute in FLAG_ATTRIBUTES else float(value))
     try:
         # An NA (or the wavelength the medium's index is taken at) may no longer fit the medium.
         media.check_numerical_apertures(state)

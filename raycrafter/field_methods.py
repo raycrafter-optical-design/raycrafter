@@ -52,11 +52,12 @@ class FieldMethods:
         height_x_mm: float | None = None,
         height_y_mm: float | None = None,
         numerical_aperture: float | None = None,
+        round_across_beam: bool | None = None,
     ) -> FieldInfo:
         """Change any of a field's properties; those left out stay as they are.
 
         Only a field's own kind of property can be set (see ``FieldInfo.kind``): the
-        diameter, angle, vergence and offset of a beam, or the heights and NA of an object
+        diameter, angle, vergence, offset and ``round_across_beam`` of a beam, or the heights and NA of an object
         point. Both have a wavelength and colour.
 
         Parameters
@@ -73,6 +74,13 @@ class FieldMethods:
             Height of the beam centre above the axis at the source plane.
         wavelength_nm : float, optional
             Must be positive.
+        round_across_beam : bool, optional
+            Beam only. True: ``diameter_mm`` is across the beam itself, as for a laser beam
+            that a mirror has turned, so a tilted beam fills ``diameter_mm`` in x and
+            ``diameter_mm`` / cos(angle) in y at the source plane. False (the default): the
+            beam is round in the source plane, as when a round iris at right angles to the axis
+            cuts it, which is what Zemax does. It has no effect while the fields fill the stop
+            or the scan mirror is on. A ZMX file cannot hold it (the export says so).
         colour : str, optional
             A hex colour such as ``"#ff8800"``, or ``"wavelength"`` for the colour of its
             wavelength. Setting one switches ``colour_rule`` to "custom".
@@ -103,9 +111,11 @@ class FieldMethods:
             "height_y_mm": height_y_mm,
             "numerical_aperture": numerical_aperture,
         }
-        arguments: dict[str, float | str] = {
+        arguments: dict[str, float | str | bool] = {
             name: float(value) for name, value in changes.items() if value is not None
         }
+        if round_across_beam is not None:
+            arguments["round_across_beam"] = bool(round_across_beam)
         if colour is not None:
             arguments["colour"] = colour
         self._call("set_field", field_index=int(field_index), **arguments)

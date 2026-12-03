@@ -457,6 +457,15 @@ class BeamField(_FieldWavelength):
     colour : str or None
         The user's own hex colour for the beam, or None for the colour of its wavelength.
         Used only under ``ColourRule.CUSTOM``.
+    round_across_beam : bool
+        False (the default): the beam is round in the source plane, so a tilted beam is cos(angle)
+        narrower across itself in y, as when a round iris at right angles to the axis cuts it
+        (and as Zemax treats an ordinary field angle). True: the beam is round across itself,
+        as a laser beam stays after a mirror: ``diameter_mm`` is measured at right angles to
+        the beam, so in the source plane the rays fill ``diameter_mm`` in x and
+        ``diameter_mm`` / cos(angle) in y, about the beam's centre (``offset_mm``). It has no
+        effect while the fields fill the stop (``OpticalState.fields_fill_stop``), or while
+        the scan mirror is on: the stop or the mirror then sets the beam.
     """
 
     diameter_mm: float = 10.0
@@ -465,6 +474,7 @@ class BeamField(_FieldWavelength):
     offset_mm: float = 0.0
     wavelength_nm: float = DEFAULT_WAVELENGTH_NM
     colour: str | None = None
+    round_across_beam: bool = False
 
 
 @dataclass

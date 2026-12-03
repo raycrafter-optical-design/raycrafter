@@ -22,6 +22,9 @@ axis and the largest scan angle, the offset is greyed out, the list shows the be
 makes, and below the box are the number of angles and the mirror's thickness. The room for
 these is kept while they are hidden, so that nothing moves.
 
+For a beam, the "Round across the beam" box (``BeamField.round_across_beam``) measures its
+width across the beam itself; it is greyed out while the stop or the scan mirror sets the beams.
+
 "Colour by" chooses how the whole design is coloured (``raycrafter.core.field_colours``).
 The hue strip and the colour-wheel button give the current field a colour of the user's
 own, which switches to "My choice".
@@ -70,6 +73,7 @@ from raycrafter.core.state import (
     MAX_RAYS_PER_FIELD,
     MIN_RAYS_PER_FIELD,
     AnyField,
+    BeamField,
     BeamProfile,
     ColourRule,
     ObjectPoint,
@@ -365,6 +369,9 @@ class FieldEditor(QWidget):
             if control.attribute in MIRROR_CONTROLS:
                 self._add_mirror_slider(MIRROR_CONTROLS[control.attribute])
         self.value_boxes = {name: slider.box for name, slider in self.value_sliders.items()}
+        self.round_box = QCheckBox("Round across the beam")
+        self.round_box.toggled.connect(self.set_round_across_beam)
+        self.form.addRow(self.round_box)
 
         column = QVBoxLayout()
         column.addLayout(self.form)
@@ -670,6 +677,7 @@ class FieldEditor(QWidget):
             offset_slider = self.value_sliders["offset_mm"]
             offset_slider.set_value(0.0)
             offset_slider.setEnabled(False)
+        self.show_round_across_beam()
         for attribute, box in self.mirror_boxes.items():
             box.blockSignals(True)
             box.setValue(getattr(mirror, attribute))
@@ -679,6 +687,39 @@ class FieldEditor(QWidget):
             box.setVisible(mirror.enabled)
         self.add_button.setEnabled(not mirror.enabled)
         self.update_remove_button()
+
+    def show_round_across_beam(self) -> None:
+        """Show the "Round across the beam" box for the selected beam: only beams have it, and
+        it does nothing while the fields fill the stop or the scan mirror is on."""
+        state = self.model.state
+        light = state.selected_field
+        self.form.setRowVisible(self.round_box, isinstance(light, BeamField))
+        if not isinstance(light, BeamField):
+            return
+        if state.scan_mirror.enabled:
+            reason = "The scan mirror sets the beams, so this does nothing"
+        elif state.fields_fill_stop:
+            reason = "The stop sets the beams, so this does nothing"
+        else:
+            reason = ""
+        self.round_box.setEnabled(not reason)
+        self.round_box.setToolTip(
+            (reason + ".\n" if reason else "")
+            + "Measure the width across the beam itself, as for a laser beam that a mirror has\n"
+            "turned: a tilted beam is then wider than this in y at the source plane (width / cos\n"
+            "of the angle). Clear it for a beam cut by a round iris at right angles to the axis,\n"
+            "which is how Zemax treats a field angle."
+        )
+        self.round_box.blockSignals(True)
+        self.round_box.setChecked(light.round_across_beam)
+        self.round_box.blockSignals(False)
+
+    def set_round_across_beam(self, checked: bool) -> None:
+        """The "Round across the beam" box was ticked or cleared."""
+        self.model.set_field_value(
+            self.model.state.selected_field_index, "round_across_beam", checked
+        )
+        self.fields_changed.emit(("round across beam",))
 
     def set_mirror_enabled(self, enabled: bool) -> None:
         """The "Scan mirror" box was ticked or cleared."""

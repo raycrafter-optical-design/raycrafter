@@ -131,7 +131,8 @@ report_3d, window, apertures, fold_mirrors, windows_media, detector, drop_downs,
   settings; emits `fields_changed` and `drag_finished`; `is_dragging` (part of
   `MW.is_dragging`). Scan mirror (#79): `show_mirror` swaps the width and angle rows for the
   mirror's (`MIRROR_CONTROLS`, `MIRROR_BOXES`), whose room is kept so nothing moves. The beam
-  profile's drop-down is beside "Light" (`show_profile`, #133).
+  profile's drop-down is beside "Light" (`show_profile`, #133). "Round across the beam" box
+  (`round_box`, `show_round_across_beam`, #208): beams only, greyed out under fill stop or mirror.
 - `lens_browser`: catalogue search tree + filters (`LensFilterControls` live in the context bar:
   signs, |f|, diameter, vendor, the vendor's coatings). Emits `CatalogEntry` objects. A complete
   design's row shows its `short_name` and type; its part number is in the tooltip. A diameter

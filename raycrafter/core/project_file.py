@@ -79,7 +79,8 @@ FORMAT_NAME = "raycrafter-project"
 # 19: the image surface may be curved: "image_radius_mm", null for flat (#191).
 # 20: it has two radii: "image_tangential_radius_mm" and "image_sagittal_radius_mm" (#191).
 # 21: every element has a "label", the user's name for it (only fold mirrors had one) (#109).
-FORMAT_VERSION = 22
+# 23: a beam may be round across itself: "round_across_beam" (#208).
+FORMAT_VERSION = 23
 # Elements that touch may be listed out of order by this much, from rounding.
 Z_ORDER_TOLERANCE_MM = 1e-9
 
@@ -158,6 +159,7 @@ FIELD_KEYS = {
         "offset_mm",
         "wavelength_nm",
         "colour",
+        "round_across_beam",
     ],
     "object_point": [
         "kind",
@@ -409,6 +411,7 @@ def _field_to_dict(light: AnyField) -> dict:
         "offset_mm": light.offset_mm,
         "wavelength_nm": light.wavelength_nm,
         "colour": light.colour,
+        "round_across_beam": light.round_across_beam,
     }
 
 
@@ -909,6 +912,7 @@ def _field_from_dict(data: object, where: str) -> AnyField:
         offset_mm=_number(data["offset_mm"], f"{where} offset_mm"),
         wavelength_nm=wavelength_nm,
         colour=_optional_text(data["colour"], f"{where} colour"),
+        round_across_beam=_boolean(data["round_across_beam"], f"{where} round_across_beam"),
     )
 
 

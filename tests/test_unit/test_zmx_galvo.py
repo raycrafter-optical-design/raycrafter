@@ -268,8 +268,8 @@ def field_of_tilt(loaded, tilt_deg: float) -> BeamField:
 
 def test_the_twinkle_scan_lens_has_a_field_for_each_of_its_17_galvo_angles(scan_lens):
     assert len(beams(scan_lens)) == 17  # 18 configurations; 7 degrees twice
-    narrower = 100.0 * (1.0 - math.cos(math.radians(angle_to_axis_deg(8.0))))
-    assert any(f"(up to {narrower:.1f}% here)" in note for note in scan_lens.notes)
+    assert all(beam.round_across_beam for beam in beams(scan_lens))  # a mirror keeps it round
+    assert not any("narrower across itself" in note for note in scan_lens.notes)
     selected = scan_lens.state.fields[scan_lens.state.selected_field_index]
     assert selected.angle_deg == pytest.approx(angle_to_axis_deg(7.0))  # configuration 1
 
@@ -291,11 +291,12 @@ def test_the_twinkle_scan_lens_spot_lands_where_zemax_puts_the_chief_ray(scan_le
 def test_the_twinkle_scan_lens_spot_and_wavefront_match_zemax(scan_lens, tilt_deg):
     light = field_of_tilt(scan_lens, tilt_deg)
     _, zemax_rms_um, zemax_waves = ZEMAX_SCAN_LENS[tilt_deg]
-    # RayCrafter's beam is its diameter wide in the source plane, so a tilted one is cos(angle)
-    # narrower across itself in y than the mirror's round beam: up to 2% at 8 degrees, where
-    # the spot is 1.8% and the wavefront 5% smaller than Zemax's (the import's note says so).
-    narrower = 1.0 - math.cos(math.radians(light.angle_deg))
+    # The beams are round across themselves (``BeamField.round_across_beam``), as the mirror's
+    # beam is, so the spot is Zemax's to 0.1% (#208). Before, a beam
+    # tilted 8 degrees was 1.8% low in spot and 5% low in wavefront.
     spot_um = 1000.0 * trace_spot(scan_lens.state, light).rms_radius
-    assert spot_um == pytest.approx(zemax_rms_um, rel=0.005 + narrower)
+    assert spot_um == pytest.approx(zemax_rms_um, rel=0.001)
     (wave,) = trace_wavefronts(scan_lens.state, [light], 64)
-    assert wave.rms_waves == pytest.approx(zemax_waves, rel=0.005 + 3.0 * narrower)
+    # 64 samples across the pupil under-read the wavefront by up to 2% here (0.4% on axis,
+    # where it reads high); at 128 the 8 degree beam is 1% low. The coarse grid is the limit.
+    assert wave.rms_waves == pytest.approx(zemax_waves, rel=0.02)

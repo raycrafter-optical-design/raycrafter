@@ -72,9 +72,14 @@ def left_out_of_zmx(state: OpticalState, named_designs: Sequence[NamedDesign] = 
 def _fields_left_out(state: OpticalState) -> list[str]:
     """What of the fields a ZMX file loses: the beam is the selected field's, the rest is a list."""
     fields = state.fields
-    if len(fields) < 2 and not _uses_custom_colours(state):
-        return []  # one field is held whole, bar its offset
     left_out: list[str] = []
+    if _has_beam_round_across_itself(state):
+        left_out.append(
+            "that a tilted beam is round across itself (in the file it is round in the source "
+            "plane, so across itself it is narrower by the cosine of its angle in y)"
+        )
+    if len(fields) < 2 and not _uses_custom_colours(state):
+        return left_out  # one field is held whole, bar its offset and its roundness
     selected = state.selected_field
     beams = [field for field in fields if isinstance(field, BeamField)]
     if isinstance(selected, BeamField):
@@ -92,6 +97,17 @@ def _fields_left_out(state: OpticalState) -> list[str]:
             "wavelength, plus an on-axis field for each other wavelength)"
         )
     return left_out
+
+
+def _has_beam_round_across_itself(state: OpticalState) -> bool:
+    """True if a tilted beam is round across itself and that changes the rays: it does not
+    while the fields fill the stop or the scan mirror is on (``BeamField.round_across_beam``)."""
+    if state.fields_fill_stop or state.scan_mirror.enabled:
+        return False
+    return any(
+        isinstance(light, BeamField) and light.round_across_beam and light.angle_deg != 0.0
+        for light in state.fields
+    )
 
 
 def _uses_custom_colours(state: OpticalState) -> bool:
