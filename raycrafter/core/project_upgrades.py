@@ -233,6 +233,23 @@ def _upgrade_from_version_21(data: dict) -> dict:
     return data
 
 
+def _upgrade_from_version_22(data: dict) -> dict:
+    """Version 22 had beams round in the source plane only, and a scan mirror that the laser
+    overfilled (#208)."""
+    for design in designs_in(data):
+        mirror = design.get("scan_mirror")
+        if isinstance(mirror, dict):
+            default = ScanMirror()
+            mirror.setdefault("underfilled", default.underfilled)
+            mirror.setdefault("laser_diameter_mm", default.laser_diameter_mm)
+        fields = design.get("fields")
+        if isinstance(fields, list):
+            for field_data in fields:
+                if isinstance(field_data, dict) and field_data.get("kind") == "beam":
+                    field_data.setdefault("round_across_beam", False)
+    return data
+
+
 # Format version -> function that turns a file of that version into the next version's layout.
 UPGRADES: dict[int, Callable[[dict], dict]] = {
     1: _upgrade_from_version_1,
@@ -256,4 +273,5 @@ UPGRADES: dict[int, Callable[[dict], dict]] = {
     19: _upgrade_from_version_19,
     20: _upgrade_from_version_20,
     21: _upgrade_from_version_21,
+    22: _upgrade_from_version_22,
 }

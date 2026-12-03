@@ -22,6 +22,11 @@ axis and the largest scan angle, the offset is greyed out, the list shows the be
 makes, and below the box are the number of angles and the mirror's thickness. The room for
 these is kept while they are hidden, so that nothing moves.
 
+For a beam, the "Round across the beam" box (``BeamField.round_across_beam``) measures its
+width across the beam itself; it is greyed out while the stop sets the beams, and gives way to the
+scan mirror's "Underfilled" box and laser diameter (``ScanMirror.underfilled``) while there is a
+mirror.
+
 "Colour by" chooses how the whole design is coloured (``raycrafter.core.field_colours``).
 The hue strip and the colour-wheel button give the current field a colour of the user's
 own, which switches to "My choice".
@@ -62,6 +67,7 @@ from raycrafter.core.model import OpticalModel
 from raycrafter.core.plot_geometry import field_name
 from raycrafter.core.scan_mirror import (
     ANGLE_COUNT_RANGE,
+    LASER_DIAMETER_RANGE_MM,
     MINOR_DIAMETER_RANGE_MM,
     SCAN_ANGLE_RANGE_DEG,
     THICKNESS_RANGE_MM,
@@ -70,6 +76,7 @@ from raycrafter.core.state import (
     MAX_RAYS_PER_FIELD,
     MIN_RAYS_PER_FIELD,
     AnyField,
+    BeamField,
     BeamProfile,
     ColourRule,
     ObjectPoint,
@@ -217,6 +224,12 @@ MIRROR_BOXES = [
         "The mirror turns about an axis half this behind its face (0: on the face)",
     ),
 ]
+LASER_TIP = "The underfilled laser beam's width across itself, in mm (the beams have it)"
+UNDERFILLED_TIP = (
+    "The laser is narrower than the mirror: a round beam of the diameter below at every angle,\n"
+    "cut by the mirror's face only where it is too small. Cleared: the laser overfills the\n"
+    "mirror, whose outline sets each beam."
+)
 
 # The beam profile's drop-down beside it: (text, profile) per item.
 PROFILES = [("Uniform", BeamProfile.UNIFORM), ("Gaussian", BeamProfile.GAUSSIAN)]
@@ -365,11 +378,45 @@ class FieldEditor(QWidget):
             if control.attribute in MIRROR_CONTROLS:
                 self._add_mirror_slider(MIRROR_CONTROLS[control.attribute])
         self.value_boxes = {name: slider.box for name, slider in self.value_sliders.items()}
+        self.round_box = QCheckBox("Round across the beam")
+        self.round_box.toggled.connect(self.set_round_across_beam)
+        self.form.addRow(self.round_box)
+        self.underfilled_row = self._build_underfilled_row()
+        self.form.addRow(self.underfilled_row)
 
         column = QVBoxLayout()
         column.addLayout(self.form)
         column.addStretch(1)
         return column
+
+    def _build_underfilled_row(self) -> QWidget:
+        """The scan mirror's "Underfilled" box and the laser's diameter beside it, in the row
+        that the "Round across the beam" box has while there is no mirror."""
+        self.underfilled_box = QCheckBox("Underfilled")
+        self.underfilled_box.setToolTip(UNDERFILLED_TIP)
+        self.underfilled_box.toggled.connect(
+            lambda checked: self.set_mirror_value("underfilled", checked)
+        )
+        laser_box = QDoubleSpinBox()
+        laser_box.setDecimals(2)
+        laser_box.setRange(*LASER_DIAMETER_RANGE_MM)
+        laser_box.setSingleStep(0.5)
+        laser_box.setPrefix("Laser ")
+        laser_box.setSuffix(" mm")
+        laser_box.setKeyboardTracking(False)  # wait for the whole number
+        laser_box.setToolTip(LASER_TIP)
+        leave_undo_keys_to_window(laser_box)
+        laser_box.valueChanged.connect(
+            lambda value: self.set_mirror_value("laser_diameter_mm", value)
+        )
+        self.laser_box = laser_box
+        row = QWidget()
+        layout = QHBoxLayout(row)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.addWidget(self.underfilled_box)
+        layout.addWidget(laser_box)
+        layout.addStretch(1)
+        return row
 
     def _add_mirror_slider(self, control: ValueControl) -> None:
         """A row for one of the scan mirror's values, shown while it is on."""
@@ -649,8 +696,8 @@ class FieldEditor(QWidget):
         self.mirror_box.setToolTip(
             "A scan mirror turns beams: object points have none"
             if state.has_finite_object
-            else "A mirror on the source plane, overfilled by the laser: its outline sets\n"
-            "each beam of the scan"
+            else "A mirror on the source plane: overfilled by the laser, its outline sets\n"
+            "each beam of the scan (or underfilled: see the box below)"
         )
         self.mirror_box.setEnabled(not state.has_finite_object)
         self.mirror_box.blockSignals(True)
@@ -670,6 +717,7 @@ class FieldEditor(QWidget):
             offset_slider = self.value_sliders["offset_mm"]
             offset_slider.set_value(0.0)
             offset_slider.setEnabled(False)
+        self.show_round_across_beam()
         for attribute, box in self.mirror_boxes.items():
             box.blockSignals(True)
             box.setValue(getattr(mirror, attribute))
@@ -677,8 +725,50 @@ class FieldEditor(QWidget):
         for label, box in self.mirror_box_rows:
             label.setVisible(mirror.enabled)
             box.setVisible(mirror.enabled)
+        self.underfilled_box.blockSignals(True)
+        self.underfilled_box.setChecked(mirror.underfilled)
+        self.underfilled_box.blockSignals(False)
+        self.form.setRowVisible(self.underfilled_row, beams and mirror.enabled)
+        self.laser_box.setEnabled(mirror.underfilled)  # unused while overfilled
+        self.laser_box.blockSignals(True)
+        self.laser_box.setValue(mirror.laser_diameter_mm)
+        self.laser_box.blockSignals(False)
         self.add_button.setEnabled(not mirror.enabled)
         self.update_remove_button()
+
+    def show_round_across_beam(self) -> None:
+        """Show the "Round across the beam" box for the selected beam: only beams have it, and
+        not under a scan mirror (which sets the beams); it does nothing while the fields fill
+        the stop."""
+        state = self.model.state
+        light = state.selected_field
+        # The scan mirror's own row takes its place: the mirror sets the beams.
+        shown = isinstance(light, BeamField) and not state.scan_mirror.enabled
+        self.form.setRowVisible(self.round_box, shown)
+        if not isinstance(light, BeamField) or not shown:
+            return
+        if state.fields_fill_stop:
+            reason = "The stop sets the beams, so this does nothing"
+        else:
+            reason = ""
+        self.round_box.setEnabled(not reason)
+        self.round_box.setToolTip(
+            (reason + ".\n" if reason else "")
+            + "Measure the width across the beam itself, as for a laser beam that a mirror has\n"
+            "turned: a tilted beam is then wider than this in y at the source plane (width / cos\n"
+            "of the angle). Clear it for a beam cut by a round iris at right angles to the axis,\n"
+            "which is how Zemax treats a field angle."
+        )
+        self.round_box.blockSignals(True)
+        self.round_box.setChecked(light.round_across_beam)
+        self.round_box.blockSignals(False)
+
+    def set_round_across_beam(self, checked: bool) -> None:
+        """The "Round across the beam" box was ticked or cleared."""
+        self.model.set_field_value(
+            self.model.state.selected_field_index, "round_across_beam", checked
+        )
+        self.fields_changed.emit(("round across beam",))
 
     def set_mirror_enabled(self, enabled: bool) -> None:
         """The "Scan mirror" box was ticked or cleared."""

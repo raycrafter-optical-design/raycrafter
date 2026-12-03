@@ -79,7 +79,9 @@ FORMAT_NAME = "raycrafter-project"
 # 19: the image surface may be curved: "image_radius_mm", null for flat (#191).
 # 20: it has two radii: "image_tangential_radius_mm" and "image_sagittal_radius_mm" (#191).
 # 21: every element has a "label", the user's name for it (only fold mirrors had one) (#109).
-FORMAT_VERSION = 22
+# 23: a beam may be round across itself: "round_across_beam"; the scan mirror may be
+# underfilled: "underfilled" and "laser_diameter_mm" (#208).
+FORMAT_VERSION = 23
 # Elements that touch may be listed out of order by this much, from rounding.
 Z_ORDER_TOLERANCE_MM = 1e-9
 
@@ -135,8 +137,13 @@ FOLD_MIRROR_KEYS = [
 ]
 DETECTOR_SIZE_KEYS = ["diameter_mm", "width_mm", "height_mm"]
 DETECTOR_KEYS = ["shape", *DETECTOR_SIZE_KEYS]
-MIRROR_SIZE_KEYS = ["minor_diameter_mm", "thickness_mm", "max_scan_angle_deg"]
-MIRROR_KEYS = ["enabled", *MIRROR_SIZE_KEYS, "angle_count"]
+MIRROR_SIZE_KEYS = [
+    "minor_diameter_mm",
+    "thickness_mm",
+    "max_scan_angle_deg",
+    "laser_diameter_mm",
+]
+MIRROR_KEYS = ["enabled", *MIRROR_SIZE_KEYS, "angle_count", "underfilled"]
 BENCH_KEYS = ["assembly", "locked_to_next", "is_stop", "is_back_aperture"]
 ASSEMBLY_KEYS = ["id", "name"]
 SURFACE_KEYS = [
@@ -158,6 +165,7 @@ FIELD_KEYS = {
         "offset_mm",
         "wavelength_nm",
         "colour",
+        "round_across_beam",
     ],
     "object_point": [
         "kind",
@@ -409,6 +417,7 @@ def _field_to_dict(light: AnyField) -> dict:
         "offset_mm": light.offset_mm,
         "wavelength_nm": light.wavelength_nm,
         "colour": light.colour,
+        "round_across_beam": light.round_across_beam,
     }
 
 
@@ -643,7 +652,10 @@ def _read_scan_mirror(state: OpticalState, data: object, where: str) -> None:
     except ValueError as error:
         raise ProjectFileError(f"{where}: {error}.") from error
     enabled = _boolean(data["enabled"], f"{where}: enabled")
-    state.scan_mirror = ScanMirror(enabled=enabled, angle_count=angle_count, **sizes)
+    underfilled = _boolean(data["underfilled"], f"{where}: underfilled")
+    state.scan_mirror = ScanMirror(
+        enabled=enabled, angle_count=angle_count, underfilled=underfilled, **sizes
+    )
     if enabled and (state.fields_fill_stop or not fields_match_mirror(state)):
         raise ProjectFileError(f"{where} is enabled, but the fields are not the beams it makes.")
 
@@ -909,6 +921,7 @@ def _field_from_dict(data: object, where: str) -> AnyField:
         offset_mm=_number(data["offset_mm"], f"{where} offset_mm"),
         wavelength_nm=wavelength_nm,
         colour=_optional_text(data["colour"], f"{where} colour"),
+        round_across_beam=_boolean(data["round_across_beam"], f"{where} round_across_beam"),
     )
 
 

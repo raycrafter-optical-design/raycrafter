@@ -6,7 +6,7 @@
 Tests: unit `test_physics` (ACT508-200-A BFL etc.; must always pass) `test_fast_trace`
 `test_stop` `test_fields` `test_field_colours` `test_finite_object` `test_paraxial_lens`
 `test_prescription` `test_aspheres` `test_scan_mirror` `test_beam_profile` `test_windows`
-(materials, e-line model glass).
+(materials, e-line model glass) `test_round_across_beam` `test_underfilled_mirror`.
 
 ## Map
 - `c.prescription`: `LensSurface` (sphere, conic or even asphere; sag formula in the module
@@ -35,13 +35,20 @@ Tests: unit `test_physics` (ACT508-200-A BFL etc.; must always pass) `test_fast_
   is replaced by a scan for one that reaches the stop (`_Aim._reaching_start`); else the field was
   "unaimable" and launched as typed, i.e. vignetted.
   `TiltedBeam` is a beam tilted in x too, made by analyses only, never put in OS.
+  `BeamField.round_across_beam` (#208): `launch_beam` stretches y by 1/cos(angle) (`_y_stretch`;
+  vergence works from the stretched height); the only place the geometry lives. No effect while
+  the flds fill the stop (`_Aim`) or the scan mirror is on. `TiltedBeam` ignores the x tilt.
 - `c.aiming`: `aim`, the vectorised Newton/Broyden solver for real ray aiming (no optics).
-- `c.scan_mirror`: the overfilled mirror on SP (#79): `set_scan_mirror` (rules: the scan it
+- `c.scan_mirror`: the mirror on SP, over- (#79) or underfilled (`ScanMirror.underfilled`, #208): `set_scan_mirror` (rules: the scan it
   takes from the flds and the flds it then makes), what may be edited meanwhile
   (`check_may_set`, `check_may_add_or_remove`, `fields_sharing`), `fields_match_mirror` (files),
   and the geometry: `mirror_rays` (rays spread over the turned elliptical face),
   `side_outline`, `laser_coordinates` (where on the laser a ray came from). Geometry in its
-  docstring. Setting: `ScanMirror` on `OS.scan_mirror`.
+  docstring. Setting: `ScanMirror` on `OS.scan_mirror`. Underfilled: `_underfilled_rays` traces
+  the laser's section (pupil = laser, `laser_diameter_mm`) to the turned face plane and reflects
+  it; `MirrorRays.hits_face` False (outside the ellipse) -> `launch_beam` sets those rays' `i` to 0.
+  Scan flds then have the laser's diameter (`scan_beam_diameter_mm`) and `round_across_beam`;
+  `ray_weights` uses pupil coordinates (the laser's edge); `mirror_power_shares` counts hits.
 - `c.beam_profile`: uniform or Gaussian beams (#133; `OS.beam_profile`): `ray_weights` (the
   brightness of each ray, from its pupil coordinates; a spot's rays also by their area:
   `c.spot_pupil`, analyses.md), `weighted_mean`, `share`,
@@ -57,6 +64,11 @@ Tests: unit `test_physics` (ACT508-200-A BFL etc.; must always pass) `test_fast_
   offset or the user's choice. Palette and hue picking: `raycrafter.palette` (gui.md).
 
 ## Rules and pitfalls
+- A fld's diameter is read in one place, `launch_beam`. Anything that makes beams from a beam
+  (`replace`, `TiltedBeam.from_beam`, `beam_at_first_lens`) keeps `round_across_beam`; on axis
+  it changes nothing (`_probe_transmitted_beam`, f-number). `image_simulation._lighting` turns
+  it off: a scene fills a round pupil. Gaussian weights use pupil coordinates, so stay round
+  across the beam.
 - A surface is more than its radius: use `surface_sag(surface, h)`, `LensSurface.is_flat`
   (not `isinf(radius)`: a flat base may carry aspheric terms) and `reach_mm`, and compare
   shapes with conic and coefficients too. 1/radius is still the vertex curvature, as an h^2
@@ -257,3 +269,16 @@ exp(-2 r^2 / F^2) in edge radii, one setting for the design. Field editor: "fill
 profile, shown only for Gaussian beams. Rob chose F and its place.
 W: the common way to say an objective's back aperture is overfilled. Rejected: truncation ratio
 (1/F), edge in SDs (the old constant). ZMX: GFAC 1/F^2; field order still to be confirmed.
+
+### 261203 A beam can be round across itself (#208)
+D: `BeamField.round_across_beam` (default False): rays fill D in x and D/cos(angle) in y at SP,
+as a laser beam stays round after a mirror. Off: D in SP, as Zemax does. No effect under fill
+stop or scan mirror. Galvo imports set it. Rob approved; an underfilled scan mirror is stage 2.
+W: TWINKLE galvo beams were 1.8% (spot) and 5% (wavefront) low at 8 deg; now spot = Zemax.
+
+### 261203 An underfilled scan mirror (#208)
+D: `ScanMirror.underfilled` (default off) + `laser_diameter_mm` (4): the laser, a round beam, is
+traced to the turned face and reflected; rays outside the ellipse are blocked. Rob approved.
+W: reflection keeps a beam round across itself, so the stage-1 geometry (`round_across_beam`)
+comes out exactly (tested against it) while the clipping and thickness motion need the real
+reflection; the beam's centre is where the face meets the laser's axis.

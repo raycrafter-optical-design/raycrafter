@@ -263,6 +263,8 @@ def field_html(
         )
         if offset_mm != 0.0:
             text += f", offset {offset_mm:+g} mm"
+        if light.round_across_beam and stop_values is None:
+            text += ", width measured across the beam"
     return f'<span style="color:{colour}">{html.escape(text)}</span>'
 
 

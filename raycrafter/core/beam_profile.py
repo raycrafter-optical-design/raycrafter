@@ -21,7 +21,8 @@ across it is more even and more is lost; below 1 it is underfilled. The edge is:
   its 1/e^2 radius F times half the minor axis, and a ray is as bright as the part of the laser it was
   reflected from. So as the mirror turns, the power coming off it changes
   (``mirror_power_shares``). A converging or diverging laser is taken to be as wide at the
-  mirror as a collimated one.
+  mirror as a collimated one. An underfilled laser (``ScanMirror.underfilled``) is the edge
+  itself: its own diameter, and the mirror only clips it (also ``mirror_power_shares``).
 
 Object points are uniform, and so is light from a scene: relative illumination and image
 simulation. The Airy radius is always that of an evenly lit pupil (a Gaussian one gives a
@@ -127,7 +128,9 @@ def ray_weights(
     if state.beam_profile != BeamProfile.GAUSSIAN or not isinstance(light, BeamField):
         return np.ones(pupil_x.size)
     across, along = pupil_x, pupil_y
-    if state.scan_mirror.enabled and filled_stop(state) is None:
+    # An underfilled laser's pupil is its own section, whose edge is the Gaussian's.
+    overfilled_mirror = state.scan_mirror.enabled and not state.scan_mirror.underfilled
+    if overfilled_mirror and filled_stop(state) is None:
         angle_x_deg = getattr(light, "angle_x_deg", 0.0)  # of a ``ray_launch.TiltedBeam``
         across, along = scan_mirror.laser_coordinates(
             state, pupil_x, pupil_y, light.angle_deg, angle_x_deg
@@ -197,6 +200,8 @@ def mirror_power_shares(state: OpticalState, angles_deg: np.ndarray) -> np.ndarr
     mean_weights = np.repeat(node_weights / 2.0, POWER_SPOKES) / POWER_SPOKES
 
     fill_factor = state.gaussian_fill_factor
+    if state.scan_mirror.underfilled:
+        return _underfilled_power_shares(state, angles_deg, pupil_x, pupil_y, mean_weights)
     # The laser's whole power, its brightness 1 at its centre, in units of half the minor axis
     # (its 1/e^2 radius is ``fill_factor`` of those): the integral of exp(-2 r^2 / F^2).
     whole_power = np.pi * fill_factor**2 / 2.0
@@ -206,4 +211,23 @@ def mirror_power_shares(state: OpticalState, angles_deg: np.ndarray) -> np.ndarr
         mean = np.sum(mean_weights * gaussian_intensity(across**2 + along**2, fill_factor))
         area = np.pi * scan_mirror.outline_width_along(state, angle_deg)  # of the outline
         shares.append(float(mean) * area / whole_power)
+    return np.array(shares)
+
+
+def _underfilled_power_shares(
+    state: OpticalState,
+    angles_deg: np.ndarray,
+    pupil_x: np.ndarray,
+    pupil_y: np.ndarray,
+    mean_weights: np.ndarray,
+) -> np.ndarray:
+    """``mirror_power_shares`` for an underfilled laser: the share of its (edge-cut) Gaussian
+    power that falls on the face, from where its rays meet the turned face."""
+    brightness = gaussian_intensity(pupil_x**2 + pupil_y**2, state.gaussian_fill_factor)
+    shares = []
+    for angle_deg in np.asarray(angles_deg, dtype=float):
+        hits = scan_mirror.mirror_rays(state, pupil_x, pupil_y, angle_deg).hits_face
+        shares.append(
+            float(np.sum(mean_weights * brightness * hits) / np.sum(mean_weights * brightness))
+        )
     return np.array(shares)
