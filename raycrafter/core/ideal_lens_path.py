@@ -16,18 +16,32 @@ phase introduced by the surface"; RayCrafter's ZMX files ask for it). A ray chan
 direction cosines (n L, n M) to (n' L', n' M') at the point (x, y) it crosses the lens, and the
 phase added between two points of the lens is the line integral of that change,
 
-    path(x, y) = integral from the middle to (x, y) of (n' L' - n L) . dr,
+    path(x, y) = integral from the origin to (x, y) of (n' L' - n L) . dr,
 
-along the straight line between them. The rays are those of the field's wave: the slopes they
-arrive with, (s_x, s_y) at (x, y), are fitted by a polynomial in x and y (``POLYNOMIAL_DEGREE``,
-lower for few rays) and evaluated along each line by Gauss-Legendre quadrature, so no ray is
-traced again. A spherical or plane wave (the slopes are linear in x and y) gives the path of a
-perfect image of the point it came from, and an aberrated one the path of the wave the bent rays
-make. On the axis with parallel light it is Optiland's own formula.
+along the straight line between them. The origin is the lens's own axis point (its vertex,
+where a Paraxial surface's phase is zero) where the beam covers it, else the middle of the beam
+(behind a beam expander the beam can be well off the axis; the line from the vertex then runs
+through slopes no ray gives, and its phase is 0.11 waves off Zemax's per-ray OPD of a Galilean
+telescope, against 0.02 from the middle). The rays are those of the field's wave: the slopes
+they arrive with, (s_x, s_y) at (x, y), are fitted by a polynomial in x and y and evaluated
+along each line by Gauss-Legendre quadrature, so no ray is traced again. The polynomial's
+degree is the lowest one that follows the slopes to ``SLOPE_TOLERANCE_MM``, at most
+``POLYNOMIAL_DEGREE``: a telescope's slopes need 4, an aberrated beam into an F/0.6 lens (18
+waves of spherical aberration) 10 to 14. A spherical or plane wave (the slopes are linear in x
+and y) gives the path of a perfect image of the point it came from, and an aberrated one the
+path of the wave the bent rays make. On the axis with parallel light it is Optiland's own
+formula.
 
-Measured against Zemax's OPD of the same rays (mode 1, 2026-12-03) it leaves 0.02 waves RMS
-where the earlier fit of one spherical wave to each field left 0.24-0.27 on a Galilean and a
-Keplerian telescope with an ideal eye (RMS wavefront 5 and 9 waves). See ``agent_docs/analyses.md``.
+Once the arriving light is aberrated the bent rays are not normal to a wavefront: the change in
+direction cosines has a curl, so the phase the lens adds depends on the line it is integrated
+along. Zemax's line is not documented. Measured against its per-ray OPD (mode 1) of the probe
+design ``ideal_lens_behind_aberrated_singlet`` (0, 5 and 10 deg; Zemax's OPD there is 58, 52
+and 42 waves rms): straight lines from the vertex leave 0.0001, 0.03 and 0.24 waves rms,
+straight lines from the chief ray or the beam's middle 0.0001, 0.07 and 0.30, lines along x
+then y, or y then x, 1 to 3 waves, and a line along the pupil's radius (real rays traced along
+it) 0.07 and 0.28; no starting point of straight lines makes it match. That is Zemax's path
+(#233), not the fit of the slopes: degrees 10 and 14 give the same. See
+``agent_docs/analyses.md``.
 
 The correction is worked out from the traced rays, so Optiland itself is not changed. Only
 RayCrafter's wavefront uses it; the MTF, which Optiland computes, is still wrong off axis.
@@ -42,9 +56,12 @@ from optiland.optic import Optic
 
 from raycrafter.core.state import OpticalState, PlacedLens
 
-# The degree of the polynomial fitted to the slopes the rays arrive with (4 follows an aberrated
-# telescope's slopes to 1e-5; the fit is lower where there are too few rays for it).
-POLYNOMIAL_DEGREE = 4
+# The highest degree of the polynomial fitted to the slopes the rays arrive with. The fit is
+# lower where the slopes are followed already, and where there are too few rays for it.
+POLYNOMIAL_DEGREE = 16
+# A fit follows the slopes when (their rms residual) x (the beam's radius) is below this: the
+# phase it leaves wrong is about that long (1e-7 mm is 2e-4 waves at 555 nm).
+SLOPE_TOLERANCE_MM = 1e-7
 RAYS_PER_TERM = 3  # a polynomial is fitted to at least this many rays for each of its terms
 MIN_RAYS = 3  # a group with fewer rays than this is left alone
 # Gauss-Legendre nodes and weights on 0 to 1, for the line integral along each ray's line.
@@ -139,9 +156,14 @@ def _indices(surface, wavelength_nm: float) -> tuple[float, float]:
 
 
 def _terms(u: np.ndarray, v: np.ndarray, degree: int) -> np.ndarray:
-    """The monomials u^i v^j with i + j <= degree, one column each (n x terms)."""
+    """The products T_i(u) T_j(v) of Chebyshev polynomials with i + j <= degree, one column each
+    (n x terms): a basis that stays well conditioned at the high degrees of an aberrated beam
+    (u and v are within -1 to 1)."""
+    in_u = np.polynomial.chebyshev.chebvander(u, degree)
+    in_v = np.polynomial.chebyshev.chebvander(v, degree)
     return np.stack(
-        [u**i * v**j for i in range(degree + 1) for j in range(degree + 1 - i)], axis=-1
+        [in_u[:, i] * in_v[:, j] for i in range(degree + 1) for j in range(degree + 1 - i)],
+        axis=-1,
     )
 
 
@@ -151,6 +173,22 @@ def _degree_for(ray_count: int) -> int:
         if ray_count >= RAYS_PER_TERM * (degree + 1) * (degree + 2) // 2:
             return degree
     return 1
+
+
+def _fit_slopes(
+    u: np.ndarray, v: np.ndarray, slope_x: np.ndarray, slope_y: np.ndarray, radius_mm: float
+) -> tuple[int, np.ndarray, np.ndarray]:
+    """The lowest-degree polynomial in (u, v) that follows the slopes to ``SLOPE_TOLERANCE_MM``
+    (or the highest one the rays fix): its degree and the coefficients for each slope."""
+    highest = _degree_for(u.size)
+    for degree in range(1, highest + 1):
+        terms = _terms(u, v, degree)
+        fit_x, *_ = np.linalg.lstsq(terms, slope_x, rcond=None)
+        fit_y, *_ = np.linalg.lstsq(terms, slope_y, rcond=None)
+        residual = np.sqrt(np.mean((terms @ fit_x - slope_x) ** 2 + (terms @ fit_y - slope_y) ** 2))
+        if residual * radius_mm < SLOPE_TOLERANCE_MM:
+            break
+    return degree, fit_x, fit_y
 
 
 def _path_added(
@@ -163,24 +201,27 @@ def _path_added(
     before: float,
     after: float,
 ) -> np.ndarray:
-    """The path (mm) an ideal lens adds at each (x, y), from the middle of the rays' crossings:
-    the line integral of the module docstring, for rays arriving with these slopes (those
-    ``fitted`` are used to fit the slopes' polynomial)."""
+    """The path (mm) an ideal lens adds at each (x, y), from the origin of the module docstring:
+    the line integral of the change in direction cosines, for rays arriving with these slopes
+    (those ``fitted`` are used to fit the slopes' polynomial)."""
     middle_x, middle_y = float(x[fitted].mean()), float(y[fitted].mean())
-    spread = float(np.sqrt(np.mean((x[fitted] - middle_x) ** 2 + (y[fitted] - middle_y) ** 2)))
-    spread = spread if spread > 0.0 else 1.0
-    degree = _degree_for(int(fitted.sum()))
+    radius = float(np.max(np.hypot(x[fitted] - middle_x, y[fitted] - middle_y)))
+    radius = radius if radius > 0.0 else 1.0
+    # The origin: the lens's axis point if the beam covers it, else the middle of the beam (a
+    # line from the axis point across rays that are not there would be outside the fitted slopes).
+    covers_the_vertex = np.hypot(middle_x, middle_y) <= radius
+    origin_x, origin_y = (0.0, 0.0) if covers_the_vertex else (middle_x, middle_y)
 
-    def terms_at(at_x: np.ndarray, at_y: np.ndarray) -> np.ndarray:
-        return _terms((at_x - middle_x) / spread, (at_y - middle_y) / spread, degree)
+    def terms_at(at_x: np.ndarray, at_y: np.ndarray, degree: int) -> np.ndarray:
+        return _terms((at_x - middle_x) / radius, (at_y - middle_y) / radius, degree)
 
-    fit_x, *_ = np.linalg.lstsq(terms_at(x[fitted], y[fitted]), slope_x[fitted], rcond=None)
-    fit_y, *_ = np.linalg.lstsq(terms_at(x[fitted], y[fitted]), slope_y[fitted], rcond=None)
-    across_x, across_y = x - middle_x, y - middle_y
+    u, v = (x[fitted] - middle_x) / radius, (y[fitted] - middle_y) / radius
+    degree, fit_x, fit_y = _fit_slopes(u, v, slope_x[fitted], slope_y[fitted], radius)
+    across_x, across_y = x - origin_x, y - origin_y
     path = np.zeros(x.size)
     for fraction, weight in zip(_NODES, _WEIGHTS):
-        at_x, at_y = middle_x + fraction * across_x, middle_y + fraction * across_y
-        terms = terms_at(at_x, at_y)
+        at_x, at_y = origin_x + fraction * across_x, origin_y + fraction * across_y
+        terms = terms_at(at_x, at_y, degree)
         arriving_x, arriving_y = terms @ fit_x, terms @ fit_y
         # n' (slope after) = n (slope before) - (x, y) / f; direction cosines are slope / norm.
         leaving_x = (before * arriving_x - at_x / focal_length_mm) / after

@@ -151,8 +151,13 @@ choose, as Zemax's plot, else -1 to 1) and
   Report only (`r.crossing_report`); no panel or script access yet.
 - `c.ideal_lens_path`: WORKAROUND for OL #1248: `path_correction` puts right the traced rays'
   optical paths at paraxial lenses, used by `trace_wavefronts` only (`optiland_fix.md`): the line
-  integral of the change in optical direction cosines across the lens, from a polynomial fit of
-  the arriving slopes (= Zemax's OPD mode 1, #217); with the media's indices either side (#188).
+  integral of the change in optical direction cosines across the lens, along the straight line
+  from the lens's axis point (the beam's middle if the beam does not cover it) to the ray, from
+  a Chebyshev polynomial fit of the arriving slopes whose degree is the lowest that follows them
+  to `SLOPE_TOLERANCE_MM`, at most `POLYNOMIAL_DEGREE` = 16 (= Zemax's OPD mode 1, #217, #233); with
+  the media's indices either side (#188). Other rays traced with a ray change its path only by
+  the fit's tolerance (2e-4 waves). A set of rays on one line (a fan on its own) does not fix a
+  two-dimensional fit: trace it with the full set.
 - Image in a medium (#188): `SpotResult.numerical_aperture` is n' sin(theta') (`image_index`,
   from `c.media.image_index`), so Airy radius 0.61 lambda / NA; `depth_of_focus_mm` n' lambda /
   NA^2. EFL (`system_summary`) and f-number use 1/power: OL's `f2` / n'.
@@ -621,6 +626,36 @@ N: the floor, 0.02 waves rms, is the same on the telescopes (0.022, 0.024) and S
 wavefront against field (0.0107 against 0.01) and SMOD4.5 RMS wavefront against field (-11.5 %) stay Partial/Fail.
 Left: the path Zemax integrates along. Next step if wanted: an OpticStudio run of one ideal lens with an
 aberrated plane wave in (e.g. a singlet with spherical aberration before it) and a sagittal-only fan.
+
+### 261204 Ideal lens behind an aberrated beam: converged fit, origin at the lens axis (#233)
+D: `c.ideal_lens_path`: the slopes' polynomial is Chebyshev, of the lowest degree (<= 16) that follows them to
+1e-7 mm of phase (`_fit_slopes`; was fixed degree 4, which left 0.56 waves of Zemax's 58 on axis); the line
+integral starts at the lens's axis point where the beam covers it, else at the beam's middle (was always the
+middle). Probe `ideal_lens_behind_aberrated_singlet`, per-ray rms difference from Zemax's mode 1 at 0, 5, 10 deg:
+0.556, 0.567, 0.679 -> 0.00007, 0.029, 0.243 waves (tangential fan 0.0001, 0.0003 at 5 and 10 deg; all the rest is
+sagittal, an x^2 y term growing as the field cubed). Evaluation scoreboard (round-2 branch): probe RMS wavefront
+against field and the tangential fan fail -> partial, nothing else changed verdict (fold_SMOD45 per-ray 0.0244 ->
+0.0236 at 10 deg, Keplerian 0.0241 -> 0.0205, Galilean unchanged, SMOD4.5 within 1e-4 waves).
+W: the 0.079 / 0.33 waves that degree 10 left off axis are not the fit (10 and 14 agree to 0.0004). They are the
+path: the change in direction cosines has a curl once the light is aberrated, so the phase the lens adds
+depends on the line it is integrated along. Tried against the probe's Zemax per-ray OPD (all rays, 5 and 10 deg):
+straight lines from the middle 0.079 / 0.330, from the chief ray 0.073 / 0.303, from the vertex 0.029 / 0.242;
+x then y 1.2 / 2.8, y then x 0.57 / 1.4; a line along the pupil radius from the chief ray with real rays traced
+along it (Chebyshev in the line parameter) 0.07 / 0.28; the least-squares potential of the change (no path at all)
+1.5 / 3.5; the ray's own arriving slope held fixed 200 waves; any single starting point of straight lines at best
+0.020 / 0.133 (not a real point of the lens); the pupil radius from a different pupil point 0.020 / 0.136; a dogleg
+vertex -> (0, a y) -> ray at best 0.025 / 0.19 (a = -0.1 to -0.2); the reference sphere: Zemax's exit pupil distance is
+RayCrafter's (30.68549 mm), and its radius would have to be 31.8 / 34.2 mm to cancel the difference at 5 / 10 deg
+(and still leaves 0.025 / 0.20). What is left is an x^2 y term in the pupil (it vanishes on the tangential fan, as it must by symmetry), so
+it is Zemax's path, not documented, and not found.
+W: the vertex as origin only where the beam covers it: for a beam 10 mm off the axis (Galilean telescope after the
+first lens, radius 2.9 mm) a line from the vertex runs through slopes no ray gives, and its per-ray phase is
+0.06 (clamped to the beam's edge) to 0.11 (the vertex itself) waves off Zemax, against 0.023 from the middle.
+N: left: probe 5 and 10 deg still fail (0.029, 0.243; partial is 0.02). Zemax's path needs a Zemax run that records
+the lens plane (ray intercepts and the phase added at the Paraxial surface, not only the OPD at the image).
+X: the degree 4 and middle-of-beam origin of 261203 (#217).
+`degree_check` of evaluation's `opd_probe` sets `POLYNOMIAL_DEGREE` (now the highest degree allowed, no longer
+the degree used).
 
 ### 261203 The PSF sums the sphere's wavelets, not plane waves along the rays (#198)
 D: `PupilWave.intensity` (so the PSF picture and the Strehl peak) takes each ray's direction as
