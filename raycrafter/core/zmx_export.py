@@ -108,6 +108,7 @@ def save_zmx(state: OpticalState, file_path: str) -> None:
     lines = write_image_toroid(lines, image_shape(straight))
     lines = set_glass_catalogues(lines, glass_catalogues(straight))
     lines = set_paraxial_opd_mode(lines)
+    lines = set_ray_aiming(lines, real=straight.fields_fill_stop)
     if writes_gaussian_apodization(straight):
         lines = set_gaussian_apodization(lines, straight.gaussian_fill_factor)
     if has_afocal_output(straight):
@@ -398,6 +399,27 @@ def writes_gaussian_apodization(state: OpticalState) -> bool:
     if not is_gaussian(state):
         return False
     return not (state.scan_mirror.enabled and filled_stop(state) is None)
+
+
+# Zemax's own RAIM lines: word 2 is the aiming (0 off, 2 real); the others are as its files have them.
+RAIM_OFF = "RAIM 0 0 1 1 0 0 0 0 0"
+RAIM_REAL = "RAIM 0 2 1 1 0 1 0 0 0"
+
+
+def set_ray_aiming(lines: list[str], real: bool) -> list[str]:
+    """Write the file's ray aiming: real where the fields fill the stop (that is real aiming,
+    ``OpticalState.fields_fill_stop``), off otherwise (#204).
+
+    The line goes after the glass catalogues (``GCAT``), where Zemax puts it. Importing the
+    file reads it back (``zmx_import_fields.ray_aiming_kind``).
+    """
+    first_surface = next(number for number, line in enumerate(lines) if line.startswith("SURF "))
+    header = [line for line in lines[:first_surface] if not line.startswith("RAIM ")]
+    position = next(
+        (number + 1 for number, line in enumerate(header) if line.startswith("GCAT ")), len(header)
+    )
+    raim = RAIM_REAL if real else RAIM_OFF
+    return [*header[:position], raim, *header[position:], *lines[first_surface:]]
 
 
 def set_gaussian_apodization(lines: list[str], fill_factor: float = 1.0) -> list[str]:

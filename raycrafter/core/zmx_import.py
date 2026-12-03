@@ -105,9 +105,12 @@ from raycrafter.core.zmx_import_fields import (
     aiming_notes,
     apply_apodization,
     fields_from_optic,
+    launches_at_paraxial_pupil,
     mark_stop,
+    set_fill_fraction_to_the_pupil,
     settle_stop_in_air,
     stop_in_air,
+    vignetting_factor_notes,
 )
 from raycrafter.core.zmx_import_lenses import imported_lens, paraxial_lens_from_file
 from raycrafter.core.zmx_import_object import has_finite_object
@@ -221,7 +224,29 @@ def load_zmx(file_path: str, catalog: LensCatalog) -> ZmxImport:
         fields_fill_stop = mark_stop(optic, grouping, notes, file_numbers)
         air_stop = stop_in_air(optic, grouping, surface_extras, ray_extent, notes, file_numbers)
         if air_stop is not None:
-            fields_fill_stop = True  # an interior stop: the fields fill it (#204)
+            fields_fill_stop = True  # an interior stop
+        # Real aiming fills an interior stop. Aiming off or paraxial aims each beam at the centre
+        # of the paraxial entrance pupil instead, as Zemax does (#204). Not with a folded file
+        # (its beams are described after the unfolding) or a galvo.
+        aim_at_pupil = unfolded is None and launches_at_paraxial_pupil(
+            text, optic, fields_fill_stop
+        )
+        if aim_at_pupil:
+            fields_fill_stop = False
+            if (
+                air_stop is not None
+                and not air_stop.from_file_aperture
+                and not air_stop.holds_medium
+            ):
+                # With aiming off Zemax's stop blocks nothing unless the file gives it an
+                # aperture: the beam is the entrance pupil, whatever the stop's rim. A stop of
+                # RayCrafter's making would clip the off-axis beams, which Zemax does not.
+                notes.append(
+                    f"The stop (surface {air_stop.file_number}) is in air, and the file gives it "
+                    "no aperture, so it blocks no light with aiming off; it was not imported as "
+                    "an element."
+                )
+                air_stop = None
         # The beam is defined at the stop or the first lens; with none, just on axis.
         first_lens_z = grouping.lenses[0].z if grouping.lenses else grouping.image_z
         first_lens_surface = grouping.lens_surface_numbers[0][0] if grouping.lenses else None
@@ -233,6 +258,7 @@ def load_zmx(file_path: str, catalog: LensCatalog) -> ZmxImport:
             file_numbers,
             fields_fill_stop,
             source_medium,
+            aim_at_pupil,
         )
         source_z = imported_fields.source_z if grouping.lenses else AXIS_START_Z
         if not fields_fill_stop:
@@ -285,11 +311,14 @@ def load_zmx(file_path: str, catalog: LensCatalog) -> ZmxImport:
     )
     if air_stop is not None:
         settle_stop_in_air(state, air_stop, notes)
-    apply_apodization(text, optic, state, notes)
+    if scan is None:
+        set_fill_fraction_to_the_pupil(optic, state, notes)
+    apply_apodization(text, optic, state, notes, aim_at_pupil)
     make_room_for_image(state, notes)
     if plates:
         _check_plates(plates, optic, file_numbers, surface_z, state, notes)
-    notes += aiming_notes(text, optic, state, galvo=scan is not None)
+    notes += vignetting_factor_notes(text)
+    notes += aiming_notes(text, optic, state, galvo=scan is not None, aimed_at_pupil=aim_at_pupil)
     # The file itself (as it was, folds and all), and the bench as imported, are kept with the
     # design (ImportedSource).
     state.imported_from = ImportedSource.from_bytes(
