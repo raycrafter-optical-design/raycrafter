@@ -296,8 +296,12 @@ def test_the_documents_name_is_shortened_only_while_the_bar_is_short_of_room(app
 
 def test_the_window_opens_no_larger_than_the_screen(application):
     window = MainWindow()
-    fit_to_screen(window, QRect(0, 0, 1280, 700))
+    fit_to_screen(window, QRect(0, 25, 1280, 700))
     assert window.width() == 1280 and window.height() < 700
+    # Inside the screen, with room above for the title bar: at (0, 0) macOS put the title bar
+    # above the screen and Qt warned "outside any known screen".
+    assert window.x() == 0 and window.y() > 25
+    assert window.y() + window.height() <= 25 + 700
 
     window.resize(1200, 600)
     fit_to_screen(window, QRect(0, 0, 3000, 2000))  # a large screen changes nothing

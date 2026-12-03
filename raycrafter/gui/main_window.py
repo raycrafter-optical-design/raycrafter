@@ -74,6 +74,7 @@ from PyQt6.QtGui import (
     QAction,
     QCloseEvent,
     QDesktopServices,
+    QGuiApplication,
     QKeyEvent,
     QKeySequence,
     QShortcut,
@@ -121,6 +122,7 @@ from raycrafter.gui.analysis_panels import (
     make_tabs,
     note_on_tabs,
 )
+from raycrafter.gui.app import fit_to_screen
 from raycrafter.gui.bench_viewer import BenchViewer
 from raycrafter.gui.context_bar import ContextBar, hide_title_text, put_in_title_bar
 from raycrafter.gui.design_bar import DesignBar
@@ -183,6 +185,9 @@ class MainWindow(QMainWindow):
         self.setWindowTitle("RayCrafter")
         put_in_title_bar(self)  # on macOS, the context bar goes in the title bar
         self.resize(1450, 900)
+        # Sized and placed on the screen before the menus are built, which creates the native
+        # window on macOS (see fit_to_screen).
+        fit_to_screen(self, QGuiApplication.primaryScreen().availableGeometry())
         self.setStyleSheet(style_sheet())
         pg.setConfigOptions(background=palette.PAPER, foreground=palette.TEXT, antialias=True)
 
@@ -876,11 +881,16 @@ class MainWindow(QMainWindow):
         AboutDialog(self).exec()
 
     def showEvent(self, event: QShowEvent) -> None:
-        """On the first show, hide macOS's window title, which would cover the context bar."""
+        """On the first show, hide macOS's window title, which would cover the context bar,
+        and lift the window to the top of the screen: ``fit_to_screen`` left room for a title
+        bar, but on macOS the content now fills the title bar's place."""
         super().showEvent(event)
         if not self.title_text_hidden:
             hide_title_text(self)
             self.title_text_hidden = True
+            available = QGuiApplication.primaryScreen().availableGeometry()
+            if self.frameGeometry().top() == self.geometry().top() > available.top():
+                self.move(self.x(), available.top())
 
     def closeEvent(self, event: QCloseEvent) -> None:
         """Closing the window (or Quit) asks first if there are unsaved changes.

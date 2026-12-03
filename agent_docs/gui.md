@@ -228,7 +228,8 @@ report_3d, window, apertures, fold_mirrors, windows_media, detector, drop_downs,
 - The window must fit a small laptop screen (about 1150 px wide, tested): nothing may force it
   wider, and no context bar page may push the focus lock into the toolbar's overflow (tested;
   the catalogue filters at 1150 px have only about 10 px to spare). A long label needs `setMinimumWidth(1)`; the bottom tab bars scroll when too narrow.
-  `g.app.fit_to_screen` stops it opening larger than the screen.
+  `g.app.fit_to_screen` (called in MW's constructor, before the menus create the native
+  window) stops it opening larger than the screen, and places it inside it.
 
 ## Log
 ### 261123 pyqtgraph, not matplotlib, for the GUI (pilot)
