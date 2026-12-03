@@ -546,7 +546,7 @@ def test_with_no_mirror_the_window_has_nothing_of_one(application):
     )
     assert all(isinstance(element, PlacedLens) for element in window.model.state.elements)
     texts = menu_texts(window, 0)
-    assert "Name…" not in texts and "Flip\tF" in texts
+    assert "Flip\tF" in texts  # (every element has "Name…" now, #109)
     assert "Aperture stop" in texts and "Back aperture" in texts
     window.tool_palette.tool_actions[Tool.MOVE].trigger()
     bar = window.context_bar

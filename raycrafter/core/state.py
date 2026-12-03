@@ -157,7 +157,12 @@ class PlacedLens:
     def name(self) -> str:
         """What the lens is called on the bench: the user's name for it, else its part
         number."""
-        return self.label or self.part_number
+        return self.label or self.usual_name
+
+    @property
+    def usual_name(self) -> str:
+        """What the lens is called when the user has not named it: its part number."""
+        return self.part_number
 
     @property
     def surface_count(self) -> int:
@@ -257,9 +262,13 @@ class PlacedAperture:
     @property
     def name(self) -> str:
         """What the aperture is called on the bench: the user's name for it, else
-        "Aperture" with its size."""
-        if self.label:
-            return self.label
+        ``usual_name``."""
+        return self.label or self.usual_name
+
+    @property
+    def usual_name(self) -> str:
+        """What the aperture is called when the user has not named it: "Aperture" and its
+        size."""
         if self.diameter_mm is None:
             return "Aperture (open)"
         return f"Aperture \u00d8{self.diameter_mm:g} mm"
@@ -343,8 +352,14 @@ class PlacedMirror:
 
     @property
     def name(self) -> str:
-        """What the mirror is called on the bench."""
-        return self.label or "Fold mirror"
+        """What the mirror is called on the bench: the user's name for it, else
+        ``usual_name``."""
+        return self.label or self.usual_name
+
+    @property
+    def usual_name(self) -> str:
+        """What the mirror is called when the user has not named it."""
+        return "Fold mirror"
 
     @property
     def surface_count(self) -> int:

@@ -747,6 +747,11 @@ class MainWindow(QMainWindow):
             self.run_autofocus()
         self.request_update()
 
+    def name_element(self, element_index: int, name: str) -> None:
+        """Give an element the user's name (blank: its usual name), as one undo step."""
+        self.model.set_label(element_index, name)
+        self.request_update()
+
     def open_bench_viewer(self) -> None:
         """Show the bench viewer (made on first use) and bring it to the front."""
         if self.bench_viewer is None:
@@ -754,6 +759,7 @@ class MainWindow(QMainWindow):
             self.bench_viewer.highlight_requested.connect(self.side_view.set_highlight)
             self.bench_viewer.delete_element_requested.connect(self.delete_element)
             self.bench_viewer.delete_fields_requested.connect(self.delete_fields)
+            self.bench_viewer.name_requested.connect(self.name_element)
         self.bench_viewer.show()
         self.refresh_bench_viewer()  # once shown: a hidden viewer is not kept up to date
         self.bench_viewer.raise_()

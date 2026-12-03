@@ -657,6 +657,8 @@ class SideView(pg.PlotWidget):
 
         element = self.model.state.elements[self.hovered_index]
         name = mirror_text(element) if isinstance(element, PlacedMirror) else element.name
+        if element.label and not isinstance(element, PlacedMirror):
+            name = f"{element.label} · {element.usual_name}"  # the user's name, then the part
         if isinstance(element, PlacedLens) and option_key_held():
             # Option (Alt) swaps the part number for the supplier, diameter and focal length.
             focal_length_mm = self.model.lens_focal_length_mm(self.hovered_index)

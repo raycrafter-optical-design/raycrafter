@@ -28,7 +28,8 @@ report_3d, window, apertures, fold_mirrors, windows_media, detector, drop_downs,
   (`on_element_dragged`); ghost placement (`start_placement`, `move_ghost`); clicks and hover
   (`on_scene_clicked`, `on_hover`); `is_dragging`. Edits OM directly while dragging, then emits
   `changed`. HOT. Option (Alt) held over a lens swaps its name tag for the supplier, diameter
-  and focal length (`option_key_held`, `plot_geometry.lens_label_text`); `MW.keyPressEvent`
+  and focal length (`option_key_held`, `plot_geometry.lens_label_text`); a named element's tag
+  is "name · usual name" (#109); `MW.keyPressEvent`
   redraws the tag on Option press and release.
 - `lens_shapes`: shapes of lenses, apertures and fold mirrors (`shape_for`), drag handle and the
   selected element's glow (`ElementGraphics`); `Placement` ghost. A mirror (#154) is drawn
@@ -41,8 +42,8 @@ report_3d, window, apertures, fold_mirrors, windows_media, detector, drop_downs,
   `c.fold_mirrors`' (never repeat them). Shown for the Mirror tool and for a selected mirror;
   `ToolActions.on_mirror_changed` applies it (a refusal goes to the status bar), and a run of
   edits of one box is one undo step. `fold_tags`: `FoldTags`, the "fold, turns up" tag by each
-  mirror saying that the side view is drawn straight; folding it is #156. The element menu has
-  "Name…" for a mirror and leaves out Flip, stop and back aperture, which a mirror refuses.
+  mirror saying that the side view is drawn straight; folding it is #156. The element menu
+  leaves out Flip, stop and back aperture for a mirror, which it refuses.
 - `window_settings`: the context bar's page for a window (`WindowSettings`: diameter,
   thickness, material, coating; `window_settings_of`). Shown for the Window tool and for a
   selected window; `ToolActions.on_window_changed` applies it like a mirror's (refusal to the
@@ -109,7 +110,8 @@ report_3d, window, apertures, fold_mirrors, windows_media, detector, drop_downs,
   design go through `FileActions.ready_to_replace`, which ends the lesson first.
 - `lesson_bar`: `LessonBar` over the SV while a lesson is on. `window_switching`:
   `bring_to_front`, `frontmost_other_program`, `switch_to_program` (macOS and Windows).
-- `element_menu`: the context menu of an element (`build_element_menu`).
+- `element_menu`: the context menu of an element (`build_element_menu`): "Name…" for every
+  element (`ask_element_name`, #109), "Name assembly…" in an asm (`ask_assembly_name`).
   `user_part_dialog`: `UserPartDialog`, name, vendor and part number of a lens saved on its own.
 - `sweep_panels`: `FootprintPanel`, `RmsVsFieldPanel`, `VignettingPanel`,
   `BackAperturePanel`; each `refresh`es itself from OM.
@@ -142,7 +144,8 @@ report_3d, window, apertures, fold_mirrors, windows_media, detector, drop_downs,
   gets. `recent_files`: the files of File > Open Recent (Qt-free JSON in
   `~/.raycrafter`; GUI tests redirect it in their `conftest.py`). `lens_replacement`: replace actions. `gap_optimiser`: collimate/focus
   dialogs. `report_actions`: live report. `view_3d`: 3D window (draws `c.scene`).
-- `bench_viewer`: read-only list of lenses/flds with API indices (Index header's tooltip);
+- `bench_viewer`: list of lenses/flds with API indices (Index header's tooltip); an element's
+  name is edited by double-click (`name_requested` -> `MW.name_element`; blank = usual name);
   sections Elements, Fields, Other (the IP; more may join it); `BenchRowDelegate` draws the
   column rules and a heavier rule and gap before each section after the first;
   Delete is a small red cross (`tool_icons.delete_icon`) at the bottom right.
