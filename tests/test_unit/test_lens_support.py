@@ -58,9 +58,9 @@ def test_a_model_glass_is_not_supported():
 
 
 def test_a_glass_name_that_means_another_glass_to_the_bench_is_not_supported(entry):
-    # With Schott's catalogue listed, and a glass line as the designs write it, "F2" is
-    # Schott's; by name alone it is CDGM's (#144).
-    text = re.sub(r"^GCAT .*$", "GCAT SCHOTT", entry.zmx_text, flags=re.MULTILINE)
+    # With CDGM's catalogue listed, and a glass line as the designs write it, "F2" is CDGM's;
+    # by name alone it is Schott's, listed first in Optiland's database (#144).
+    text = re.sub(r"^GCAT .*$", "GCAT CDGM", entry.zmx_text, flags=re.MULTILINE)
     text = re.sub(r"GLAS .*", "GLAS F2 0 0 1.5 40 0 0 0 0 0 0", text, count=1)
 
     reason = unsupported_reason(text, entry.focal_length, entry.semi_aperture)

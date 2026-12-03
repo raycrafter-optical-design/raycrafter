@@ -101,8 +101,9 @@ def _load_glass(name: str) -> BaseMaterial:
         return AbbeMaterial(*numbers, model="buchdahl")
     source = materials.optiland_source(name)
     with warnings.catch_warnings():
-        # Some glass names (e.g. SF10) are in several of Optiland's catalogues. It warns and
-        # picks Schott's. The catalogue lenses' glasses are to be checked against Zemax:
+        # Some glass names (e.g. F2) are in several of Optiland's catalogues, and Optiland
+        # warns. Which one is used is settled by ``_first_listed_match``. The catalogue
+        # lenses' glasses are to be checked against Zemax:
         # https://github.com/raycrafter-optical-design/evaluation/issues/4
         warnings.simplefilter("ignore", OptilandMaterialWarning)
         # Optiland workaround (0.6.3): by name alone, SF5, SF10 and SF11 get the index of
@@ -111,13 +112,54 @@ def _load_glass(name: str) -> BaseMaterial:
         if source is not None and source.file is not None:  # data RayCrafter ships
             material = MaterialFile(str(source.file))
         elif source is not None:  # a material whose data set RayCrafter chooses, e.g. diamond
-            material = Material(source.optiland_name, reference=source.reference)
+            material = _first_listed_match(source.optiland_name, source.reference)
         else:
-            material = Material(name, reference=OLD_SCHOTT_REFERENCE if is_old_glass else None)
+            material = _first_listed_match(name, OLD_SCHOTT_REFERENCE if is_old_glass else None)
     # A glass without absorption data (CaF2, MgF2) makes Optiland print a warning to standard
     # output the first time it is traced, which would corrupt the channel agents talk to
     # RayCrafter on. Optiland has no public way to stop it (see optiland_fix.md).
     material._k_warning_printed = True
+    return material
+
+
+# ------------------------------------------- Optiland's choice among equally good matches
+# Workaround for Optiland 0.6.3 (see optiland_fix.md): ``Material(name)`` scores every entry
+# of its database against the name and takes the best, sorting them with pandas' default sort
+# (``optiland/materials/_material_matching.py``, ``_find_matches``), which is not stable. Where
+# several entries match equally well (F2 is both Schott's and CDGM's, n_d 1.620 and 1.613), which
+# one comes first depends on the machine: this showed up as a test passing on macOS and failing
+# on Linux. RayCrafter takes the first of them in the database's own order, on every machine.
+# Not yet reported upstream; tracked in
+# https://github.com/raycrafter-optical-design/evaluation/issues/60
+
+
+def _first_listed_match(name: str, reference: str | None) -> Material:
+    """Optiland's material for a name (and reference), as ``Material`` finds it, except that
+    among equally good matches the one listed first in its database is taken.
+
+    It is still a ``Material`` that knows its name and catalogue, as Optiland's ZMX writer
+    needs to write the glass by name (a bare ``MaterialFile`` is written as a model glass).
+    """
+    # Optiland's own matching, from its private modules: there is no public way to see the
+    # candidates. ``_find_matches`` loses the database's order, so it is recovered by file.
+    from optiland.materials._material_matching import _find_matches, _row_to_path
+    from optiland.materials.registry import MaterialRegistry
+
+    table = MaterialRegistry.instance()._get_combined_df()
+    matches = _find_matches(table, name, reference, None, None)
+    if matches.empty:
+        return Material(name, reference=reference)  # Optiland raises its own error
+    best = matches[matches["similarity_score"] == matches["similarity_score"].min()]
+    place: dict[str, int] = {}  # where each file is first listed (some are listed twice)
+    for number, filename in enumerate(table["filename"]):
+        place.setdefault(filename, number)
+    first = min(best.to_dict("records"), key=lambda row: place[row["filename"]])
+    # Naming the catalogue leaves Optiland a single candidate, except where one catalogue
+    # holds the name twice; then the chosen file's data are loaded into the material.
+    material = Material(name, reference=reference, catalog=first["catalog_dir"])
+    chosen_file = _row_to_path(first)
+    if material.filename != chosen_file:
+        MaterialFile.__init__(material, chosen_file)
     return material
 
 

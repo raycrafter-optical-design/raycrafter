@@ -70,7 +70,8 @@ Tests: unit `test_physics` (ACT508-200-A BFL etc.; must always pass) `test_fast_
   the same e-line numbers (OL's `AbbeMaterialE` is wrong, `optiland_fix.md`); `glass` makes OL's
   `AbbeMaterial` for it, which has none of a `Material`'s data attributes: ask `c.glass_path`.
 - Load glasses through `c.optic_builder.glass`, never `Material(name)`: by name alone Optiland
-  gives SF5, SF10 and SF11 the wrong data (`optiland_fix.md`).
+  gives SF5, SF10 and SF11 the wrong data, and a name in several catalogues (F2) a glass that
+  depends on the machine; `glass` takes the first listed (`_first_listed_match`, `optiland_fix.md`).
 - A surface may have its own clear aperture (`LensSurface.semi_aperture_mm`, #146; None for
   catalogue singlets and doublets). `PlacedLens.semi_aperture` is then the widest, for lists and
   labels. Where one face is meant, use `PlacedLens.surface_semi_apertures_mm` (stop and back

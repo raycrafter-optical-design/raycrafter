@@ -95,6 +95,17 @@ entry to "Retired".
 - **Remove when:** a release offers these publicly.
 
 
+### A name in several catalogues gets a different glass on different machines
+- **Tracked in:** [evaluation#60](https://github.com/raycrafter-optical-design/evaluation/issues/60).
+- **Where:** `raycrafter/core/optic_builder.py`, `_first_listed_match` (used by `_load_glass`).
+- **Problem (0.6.3):** `Material(name)` sorts its candidates with pandas' default, unstable
+  sort, so where several match equally (F2 is Schott's and CDGM's) the one taken depends on the
+  machine. We take the first listed in Optiland's database, using its private matching code.
+- **Upstream status:** not yet reported (draft in evaluation#60); still unstable on `main`.
+- **Remove when:** a release sorts stably (`kind="stable"` in
+  `optiland/materials/_material_matching.py`); `test_the_order_of_equal_matches_does_not_change_the_glass`
+  (`tests/test_unit/test_glass_names.py`) shows the fault while it lasts.
+
 ### SF5, SF10 and SF11 load the data of their N- successors
 - **Tracked in:** [evaluation#16](https://github.com/raycrafter-optical-design/evaluation/issues/16).
 - **Where:** `raycrafter/core/optic_builder.py`, `_load_glass` (`OLD_SCHOTT_GLASSES`).
