@@ -140,12 +140,6 @@ def absorption_source(name: str) -> MaterialSource | None:
     return _ABSORPTION_SOURCES.get(name.upper())
 
 
-def has_own_data_set(name: str) -> bool:
-    """True for a material whose data set RayCrafter chooses (``optiland_source``), so that
-    the file's name is not the material's."""
-    return optiland_source(name) is not None
-
-
 def material_label(name: str) -> str:
     """What the user is shown for a material: its label, or the numbers of a custom one."""
     for material in _NAMED_MATERIALS:

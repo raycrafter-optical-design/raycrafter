@@ -69,6 +69,9 @@ class SurfaceExtras:
         Half-widths in x and y of a rectangular aperture (SQAP), which does block rays.
     model_glass : tuple of float or None
         Index, Abbe number and partial dispersion offset of a model glass (``___BLANK``).
+    glass_name : str
+        The name of the catalogue glass after the surface, as the file spells it (``GLAS``);
+        empty for air, a mirror and a model glass.
     marks_medium : bool
         True if the comment carries ``zmx_media.MEDIUM_MARKER``: the glass behind the surface is
         a medium. The marker is taken out of ``comment``.
@@ -81,6 +84,7 @@ class SurfaceExtras:
     marks_medium: bool = False
     unsupported_aperture: str = ""
     model_glass: tuple[float, float, float] | None = None
+    glass_name: str = ""
     semi_diameter_mm: float | None = None
     square_half_widths_mm: tuple[float, float] | None = None
 
@@ -89,6 +93,8 @@ class SurfaceExtras:
 # medium, not the glass of a lens. ``zmx_media`` writes it, ``read_surface_extras`` reads it.
 MEDIUM_MARKER = "RayCrafter medium"
 MODEL_GLASS = "___BLANK"  # the name a ZMX file gives a model glass
+# What a GLAS line names that is not a glass of a catalogue.
+NOT_CATALOGUE_GLASS = (MODEL_GLASS, "MODEL", "MIRROR", "-")
 # Aperture keywords that Optiland does not read and RayCrafter has no element for.
 UNSUPPORTED_APERTURES = {
     "OBSC": "a circular obscuration",
@@ -136,6 +142,8 @@ def read_surface_extras(text: str, surface_count: int) -> list[SurfaceExtras]:
                     numbers = [float(word.replace(",", ".")) for word in words[4:7]]
                     partial_offset = numbers[2] if len(numbers) > 2 else 0.0
                     surface.model_glass = (numbers[0], numbers[1], partial_offset)
+                elif words[0] == "GLAS" and len(words) > 1 and words[1] not in NOT_CATALOGUE_GLASS:
+                    surface.glass_name = words[1]
             except ValueError as error:
                 raise ZmxImportError(
                     f"The file has a value that is not a number: {line.strip()!r}"

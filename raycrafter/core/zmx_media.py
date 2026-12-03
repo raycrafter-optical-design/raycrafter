@@ -81,13 +81,15 @@ ZEMAX_WATER_NAMES = ("WATER", "H2O")  # names of water in Zemax's catalogues
 # name, or hold other data (diamond: Peter's formula; Borofloat: not in the vendors' files).
 WINDOW_MATERIALS_AS_MODEL_GLASS = frozenset({DIAMOND, "BOROFLOAT33"})
 
-# The Zemax catalogues that hold each window material, as the vendors' own files for lenses of it
-# name them (GCAT): Thorlabs and Edmund Optics file for N-BK7, fused silica, CaF2, B270 and sapphire.
+# The Zemax catalogues a file must list for each window material: those the vendors' own files for
+# lenses of it name (GCAT: Thorlabs and Edmund Optics, N-BK7, fused silica, CaF2, B270 and
+# sapphire), and the ones that hold the glass in Zemax's catalogue files (``glass_catalogues``:
+# SILICA is in MISC, and importing the file looks the name up only in what it lists, #213).
 WINDOW_GLASS_CATALOGUES = {
     "N-BK7": ("SCHOTT",),
     "B270": ("SCHOTT",),
-    "SILICA": ("SCHOTT", "INFRARED"),
-    "CAF2": ("SCHOTT", "INFRARED"),
+    "SILICA": ("SCHOTT", "MISC", "INFRARED"),
+    "CAF2": ("SCHOTT", "MISC", "INFRARED"),
     "SAPPHIRE": ("SCHOTT", "MISC", "INFRARED"),
 }
 

@@ -69,8 +69,15 @@ import numpy as np
 from optiland.fileio import load_zemax_file
 from optiland.optic import Optic
 
+from raycrafter.core.glass_catalogues import (
+    DEFAULT_CATALOGUES,
+    file_catalogues,
+    find_glass,
+    index_difference,
+    unknown_glass_message,
+)
 from raycrafter.core.image_surface import FLAT_IMAGE, SMALLEST_IMAGE_RADIUS_MM, ImageShape
-from raycrafter.core.materials import AIR
+from raycrafter.core.materials import AIR, WATER, optiland_source
 from raycrafter.core.optic_builder import is_diverging
 from raycrafter.core.prescription import (
     LensSurface,
@@ -127,6 +134,7 @@ from raycrafter.core.zmx_import_surfaces import (
     surface_z_values,
 )
 from raycrafter.core.zmx_media import (
+    ZEMAX_WATER_NAMES,
     is_known_medium,
     medium_for_glass,
     medium_name_in_text,
@@ -216,8 +224,11 @@ def load_zmx(file_path: str, catalog: LensCatalog) -> ZmxImport:
         notes: list[str] = [] if scan is not None else _configuration_notes(text)
         if unfolded is not None:
             notes += _ignored_surface_notes(unfolded.ignored_surface_numbers)
-        grouping = _lenses_from_surfaces(surfaces, surface_extras, catalog, notes, file_numbers)
-        source_medium = _source_medium(optic, surface_extras[0], file_numbers[0], notes)
+        catalogues = file_catalogues(text)
+        grouping = _lenses_from_surfaces(
+            surfaces, surface_extras, catalog, notes, file_numbers, catalogues
+        )
+        source_medium = _source_medium(optic, surface_extras[0], file_numbers[0], notes, catalogues)
         shape = _image_shape(surfaces[-1], image_toroid, grouping, notes)
         surface_z = surface_z_values(surfaces)
         faces = mirror_faces(folds, surface_z)
@@ -541,6 +552,7 @@ def _lenses_from_surfaces(
     catalog: LensCatalog,
     notes: list[str],
     file_numbers: list[int],
+    catalogues: tuple[str, ...] = (),
 ) -> SurfaceGrouping:
     """Group the file's surfaces (object first, image last) into lenses, windows, media faces.
 
@@ -551,6 +563,7 @@ def _lenses_from_surfaces(
     given a flat back face there, as before (#178).
 
     ``file_numbers`` gives each surface's number in the file, for what the user is told.
+    ``catalogues`` are the glass catalogues the file lists, searched for its glasses in order.
     """
     grouping = SurfaceGrouping()
     current_surfaces: list[LensSurface] = []  # the lens being collected
@@ -562,7 +575,7 @@ def _lenses_from_surfaces(
     last_number = len(surfaces) - 2  # the last surface before the image
     glasses = {
         number: _material_name(
-            surfaces[number], surface_extras[number], file_numbers[number], notes
+            surfaces[number], surface_extras[number], file_numbers[number], notes, catalogues
         )
         for number in range(1, last_number + 1)
     }
@@ -683,7 +696,13 @@ def _lenses_from_surfaces(
     return grouping
 
 
-def _source_medium(optic: Optic, extras: SurfaceExtras, file_number: int, notes: list[str]) -> str:
+def _source_medium(
+    optic: Optic,
+    extras: SurfaceExtras,
+    file_number: int,
+    notes: list[str],
+    catalogues: tuple[str, ...] = (),
+) -> str:
     """The medium a finite object is in: the glass of surface 0, if RayCrafter can hold it as one.
 
     An object at infinity is always in air here: its beams are defined by angles in air, which
@@ -704,7 +723,7 @@ def _source_medium(optic: Optic, extras: SurfaceExtras, file_number: int, notes:
                 "the angles of its beams are angles in air."
             )
         return AIR
-    glass = _material_name(object_surface, extras, file_number, [])
+    glass = _material_name(object_surface, extras, file_number, [], catalogues)
     if glass == AIR:
         return AIR
     medium = medium_for_glass(glass)
@@ -786,18 +805,25 @@ def _surface_shape(surface, surface_number: int) -> LensSurface:
         raise ZmxImportError(f"Surface {surface_number}: {error}.") from error
 
 
-def _material_name(surface, extras: SurfaceExtras, surface_number: int, notes: list[str]) -> str:
+def _material_name(
+    surface,
+    extras: SurfaceExtras,
+    surface_number: int,
+    notes: list[str],
+    catalogues: tuple[str, ...] = (),
+) -> str:
     """The glass after a surface, or "air".
 
     Air is any material with a refractive index of 1. A glass with a catalogue name keeps
-    it. A model glass (index and Abbe number only) is named by its numbers
-    (``model_glass_name``), and the user is told what that leaves out.
+    it, if the catalogues the file lists (``catalogues``) have it (``_catalogue_glass_name``). A
+    model glass (index and Abbe number only) is named by its numbers (``model_glass_name``), and
+    the user is told what that leaves out.
 
     Raises
     ------
     ZmxImportError
-        For a glass with neither: one Optiland does not know by its name, or a model glass
-        whose numbers describe no glass.
+        For a glass with neither: one no catalogue has, or a model glass whose numbers
+        describe no glass.
     """
     material = surface.material_post
     index = float(np.asarray(material.n(0.555)).ravel()[0])
@@ -822,12 +848,59 @@ def _material_name(surface, extras: SurfaceExtras, surface_number: int, notes: l
         if note not in notes:
             notes.append(note)
         return model_name
-    name = getattr(material, "name", None)
+    name = extras.glass_name or getattr(material, "name", None)
     if not isinstance(name, str) or not name:
         raise ZmxImportError(
             f"The glass after surface {surface_number} has no catalogue name (an unknown glass?)."
         )
-    return name
+    return _catalogue_glass_name(name, surface_number, catalogues, notes)
+
+
+# Two catalogues' glasses of one name whose indices differ by more than this are not one glass.
+# Makers' versions of one glass (BAF10) differ by about 1e-5; F2 of Schott and CDGM by 7e-3.
+SAME_NAME_SAME_GLASS = 2e-4
+
+
+def _catalogue_glass_name(
+    name: str, surface_number: int, catalogues: tuple[str, ...], notes: list[str]
+) -> str:
+    """The name of a glass the file names, as its catalogue spells it, if RayCrafter has the
+    glass of this exact name in the file's catalogues (``glass_catalogues``).
+
+    The bench keeps only the name, and finds it in ``DEFAULT_CATALOGUES`` order. A glass whose
+    name means another glass there than in the file's order is refused too (#213), and one whose
+    data differ a little (another maker's version of it) is said to (``notes``).
+
+    Raises
+    ------
+    ZmxImportError
+        If no catalogue the file lists has the glass, or the bench would read the name as
+        another glass.
+    """
+    if name.upper() in ZEMAX_WATER_NAMES:
+        return WATER
+    if optiland_source(name) is not None:
+        return name.upper()  # glycerol, oils, ...: data RayCrafter chose, whatever the catalogues
+    searched = catalogues or DEFAULT_CATALOGUES
+    found = find_glass(name, searched)
+    if found is None:
+        raise ZmxImportError(f"Surface {surface_number}: {unknown_glass_message(name, searched)}.")
+    on_bench = find_glass(found.name)
+    difference = 0.0 if on_bench is None else index_difference(found, on_bench)
+    if on_bench is None or difference > SAME_NAME_SAME_GLASS:
+        raise ZmxImportError(
+            f"Surface {surface_number}: the glass {name} of the catalogue {found.catalogue} would "
+            f"be read as the glass of that name in {on_bench.catalogue if on_bench else 'none'}, "
+            "which has other data: a bench keeps only a glass's name, not its catalogue."
+        )
+    if difference > 1e-6:
+        note = (
+            f"The glass {found.name} is {found.catalogue}'s in the file; RayCrafter uses "
+            f"{on_bench.catalogue}'s, whose index differs by up to {difference:.1e}."
+        )
+        if note not in notes:
+            notes.append(note)
+    return found.name
 
 
 def _clear_aperture(surface, extras: SurfaceExtras) -> ClearAperture | None:

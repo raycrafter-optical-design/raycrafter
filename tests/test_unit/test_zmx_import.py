@@ -632,7 +632,14 @@ def test_a_patent_lens_with_real_ray_aiming_is_traced_as_optiland_aims_the_file(
     from raycrafter.core.optic_builder import build_optic
     from raycrafter.core.ray_launch import launch_rays, pupil_points, trace_rays, transmitted
 
-    path = Path(__file__).parent.parent / "data" / "zemax" / "US05917663-2_patent_lens.zmx"
+    original = Path(__file__).parent.parent / "data" / "zemax" / "US05917663-2_patent_lens.zmx"
+    # The file's SK55 is Schott's (it lists SCHOTT first), which RayCrafter now uses, but
+    # Optiland's reader takes Hikari's Q-SK55S for the name, and the numbers below were measured
+    # with that glass. Naming it makes both programs read the same glass.
+    path = tmp_path / "patent_lens.zmx"
+    path.write_bytes(
+        original.read_bytes().decode("utf-16").replace("GLAS SK55", "GLAS Q-SK55S").encode("utf-16")
+    )
     loaded = load_zmx(str(path), OpticalModel().catalog)
     state = loaded.state
     assert state.fields_fill_stop
