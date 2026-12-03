@@ -295,7 +295,8 @@ def test_the_documents_name_is_shortened_only_while_the_bar_is_short_of_room(app
 
 
 def test_the_window_opens_no_larger_than_the_screen(application):
-    window = MainWindow()
+    window = MainWindow()  # already fitted to the test screen, so given a size to fit again
+    window.resize(1450, 900)
     fit_to_screen(window, QRect(0, 25, 1280, 700))
     assert window.width() == 1280 and window.height() < 700
     # Inside the screen, with room above for the title bar: at (0, 0) macOS put the title bar
