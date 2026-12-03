@@ -15,5 +15,10 @@ repo (`designs/from_zemax/paraxial_excitation_chamber`), an ideal lens and a 30 
 glass (n 1.56) up to the image, a light-sheet chamber. The numbers of Zemax's analysis of it
 are in `test_zmx_media.py`.
 
+`twinkle_scan_lens.zmx` is not a RayCrafter export either: the TWINKLE scan lens from the
+`evaluation` repo (`designs/from_zemax/twinkle_scan_lens/just_scanlens.ZMX`), a galvo in
+collimated light on a 45 degree fold, 18 configurations from -8 to 8 degrees. Zemax's numbers
+for it (from that design's `Zemax_reference_output`) are in `test_zmx_galvo.py`.
+
 Not a file: the three afocal grid distortion values in `test_zemax_values.py` were read from
 the text of Zemax's Grid Distortion for the same system with "Afocal Image Space" ticked.

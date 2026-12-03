@@ -32,12 +32,15 @@ Surfaces Zemax is set to ignore are left out the same way (``zmx_unfold``).
 Surface numbers in messages are always the file's, whatever Optiland's are.
 
 Some things a Zemax file can describe have no place in RayCrafter yet. Tilts, decentres,
-mirrors that are not simple folds (see ``zmx_unfold``) and surfaces other than spheres,
-conics and even aspheres without an r^2 term make the import fail with ``ZmxImportError``;
+mirrors that are neither simple folds nor one scanning mirror in collimated light (see
+``zmx_unfold``; the scanning mirror's angles become fields, ``zmx_galvo``), and surfaces other
+than spheres, conics and even aspheres without an r^2 term make the import fail with
+``ZmxImportError``;
 so does a surface tilted or decentred by SCBD, which Optiland does not read.
 Others are simplified, and each simplification is reported in ``ZmxImport.notes`` so the user
 can be told (such as an aspheric image surface, made flat), as is a file with several
-configurations (only one is imported). A spherical image surface is imported as it is.
+configurations (only one is imported, unless they turn a scanning mirror). A spherical image
+surface is imported as it is.
 
 Because the import is lossy, the file's exact bytes are kept with the design
 (``OpticalState.imported_from``) and saved in its project file, so it can be imported again.
@@ -88,6 +91,7 @@ from raycrafter.core.zmx_folds import (
     mirror_faces,
     placed_mirrors,
 )
+from raycrafter.core.zmx_galvo import galvo_beams, galvo_fields, read_galvo_scan
 from raycrafter.core.zmx_import_apertures import (
     apertures_for_media,
     apertures_from_air,
@@ -196,7 +200,10 @@ def load_zmx(file_path: str, catalog: LensCatalog) -> ZmxImport:
         surfaces = optic.surfaces.surfaces
         file_numbers = _file_surface_numbers(unfolded, len(surfaces))
         surface_extras = read_surface_extras(straight_text, len(surfaces))
-        notes: list[str] = _configuration_notes(text)
+        # A galvo's configurations become fields (zmx_galvo), and say so themselves.
+        galvo = unfolded.galvo if unfolded is not None else None
+        scan = read_galvo_scan(text, galvo) if galvo is not None else None
+        notes: list[str] = [] if scan is not None else _configuration_notes(text)
         if unfolded is not None:
             notes += _ignored_surface_notes(unfolded.ignored_surface_numbers)
         grouping = _lenses_from_surfaces(surfaces, surface_extras, catalog, notes, file_numbers)
@@ -223,6 +230,12 @@ def load_zmx(file_path: str, catalog: LensCatalog) -> ZmxImport:
             source_medium,
         )
         source_z = imported_fields.source_z if grouping.lenses else AXIS_START_Z
+        selected_field_index = 0
+        if galvo is not None and scan is not None:
+            imported_fields, selected_field_index = _galvo_fields(
+                galvo, scan, imported_fields, faces, surface_z, folds, image_toroid, notes
+            )
+            source_z = imported_fields.source_z
 
         note_lenses_that_block_more_than_zemax(grouping, ray_extent, notes, file_numbers)
         air_apertures = apertures_from_air(grouping, surface_z, source_z, ray_extent, notes)
@@ -253,6 +266,7 @@ def load_zmx(file_path: str, catalog: LensCatalog) -> ZmxImport:
         source_medium=source_medium,
         colour_rule=imported_fields.colour_rule,
         fields_fill_stop=fields_fill_stop,
+        selected_field_index=selected_field_index,
     )
     if air_stop is not None:
         settle_stop_in_air(state, air_stop, notes)
@@ -278,6 +292,30 @@ def _decode(content: bytes) -> str:
     RayCrafter's are UTF-8."""
     is_utf16 = content[:2] in (b"\xff\xfe", b"\xfe\xff")
     return content.decode("utf-16" if is_utf16 else "utf-8", errors="replace")
+
+
+def _galvo_fields(galvo, scan, imported_fields, faces, surface_z, folds, image_toroid, notes):
+    """The fields of a scanning mirror's angles (``zmx_galvo.galvo_fields``), with the source
+    plane on the file's surface in front of the mirror (the start of the axis if the mirror
+    follows the object), and the index of the field to select."""
+    mirror_z = faces[galvo.fold_index].z
+    previous = folds[galvo.fold_index].previous_surface
+    source_z = surface_z[previous] if previous >= 1 else AXIS_START_Z
+    source_z = min(source_z, mirror_z)
+    not_symmetric = ""
+    if len(folds) > 1:
+        not_symmetric = "another fold mirror"
+    elif image_toroid is not None:
+        not_symmetric = "the toroidal image surface"
+    return galvo_fields(
+        imported_fields,
+        galvo_beams(galvo, scan),
+        scan,
+        mirror_z,
+        source_z,
+        notes,
+        not_symmetric,
+    )
 
 
 def _configuration_notes(text: str) -> list[str]:
