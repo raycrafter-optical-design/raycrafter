@@ -102,3 +102,13 @@ def test_mirror_texts_say_it_is_drawn_unfolded():
     for shape, text in sizes.items():
         mirror.shape = MirrorShape(shape)
         assert mirror_size_text(mirror) == text
+
+
+def test_a_closely_fitted_view_ends_just_beyond_the_image():
+    """With little width (#227), the z axis ends just past the image, however short the design;
+    the heights are as usual."""
+    state = OpticalModel().state
+    (z_min, z_max), y_range = axis_ranges(state, close_z=True)
+    assert z_min == DEFAULT_AXIS_Z_RANGE[0]
+    assert state.image_z + IMAGE_EDGE_GAP_MM < z_max < 1.1 * state.image_z
+    assert y_range == axis_ranges(state)[1]

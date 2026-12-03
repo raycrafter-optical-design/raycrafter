@@ -5,7 +5,7 @@
 Tests: unit `test_scaled_slider` `test_compile_notice` `test_view_3d` `test_gui_conventions`
 `test_recent_files`; all of
 `tests/test_integration/gui/` (fixtures in its `conftest.py`, shared helpers `helpers.py`, one
-file per area: placing, gaps, assemblies, fields, lens_browser, side_view, files, undo,
+file per area: ipython, placing, gaps, assemblies, fields, lens_browser, side_view, files, undo,
 report_3d, window, apertures, fold_mirrors, windows_media, detector, drop_downs, stop, key_planes, sweeps, focal_rays, named_designs, teaching, lessons, focus_notice, availability, image_surface). A new GUI test goes in its area's file.
 
 ## Layout of the window (MW)
@@ -50,6 +50,14 @@ report_3d, window, apertures, fold_mirrors, windows_media, detector, drop_downs,
   colours and ray pens; redrawn in `recompute_and_redraw` only while shown (~1 ms), refitted
   only when nothing is dragged. A fold out of the plane: a note instead. Choosing any tool but
   Move or Field goes back to the straight view (`ToolActions.choose_tool`).
+- `ipython_mode`: View > Show iPython (#227, Ctrl/Cmd+Shift+I). `IPythonMode` (`MW.ipython`)
+  owns the top row (`row`: SV or folded view 65%, prompt 35%), starts the prompt on first use and
+  keeps it, with its own `AgentLink` (private endpoint file, sender "iPython"); `stop` on close.
+  While shown, `SV.set_fit_closely` ends the z axis just past the design
+  (`axis_ranges(close_z=True)`). `ipython_console`: `IPythonConsole`, a qtconsole widget over an
+  ipykernel in a second process, where rc is `Bench.connect(that link)` (`startup_lines`);
+  imported only on first use. Keys typed there are kept from the window's shortcuts; Cmd/Ctrl
+  ones are the window's, except undo/redo.
 - `window_settings`: the context bar's page for a window (`WindowSettings`: diameter,
   thickness, material, coating; `window_settings_of`). Shown for the Window tool and for a
   selected window; `ToolActions.on_window_changed` applies it like a mirror's (refusal to the
@@ -204,6 +212,8 @@ report_3d, window, apertures, fold_mirrors, windows_media, detector, drop_downs,
    field about 200 ms on the telescope examples.
 
 ## How to add
+- A `Bench` call from the iPython prompt arrives through the link like an agent's (scripting.md):
+  it needs a `DesignTools` tool, nothing here.
 - Anything visible: first read `visual_design_templates.md` (Rob's look rules).
 - An analysis plot: panel class in `analysis_panels`; slow path unless the user watches it
   while dragging; compute only the visible tab; fade it during drags (`slow_plot_fades`).
