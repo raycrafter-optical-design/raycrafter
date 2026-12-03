@@ -35,6 +35,7 @@ It has no Qt code.
 from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
+from typing import Any
 
 import numpy as np
 from optiland.optic import Optic
@@ -44,6 +45,7 @@ from raycrafter.core.beam_profile import ray_weights
 from raycrafter.core.detector import pupil_points
 from raycrafter.core.field_sweep import checked_max_angle, why_no_sweep
 from raycrafter.core.fields import swung_to_angle, tilted_across
+from raycrafter.core.image_surface import inside_image_aperture
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.ray_launch import (
     join_rays,
@@ -146,7 +148,7 @@ def _swept(state: OpticalState, angles_deg: np.ndarray) -> list[AnyField]:
     return [swung_to_angle(state, state.selected_field, angle) for angle in angles_deg]
 
 
-def _trace(state: OpticalState, angles_deg: np.ndarray) -> tuple[Optic, object, list[int]]:
+def _trace(state: OpticalState, angles_deg: np.ndarray) -> tuple[Optic, Any, list[int]]:
     """Trace the swung field's rays at every angle together: the system, the rays (angle by
     angle) and the numbers of the angles whose light could not fill the stop."""
     optic = build_optic(state)
@@ -161,7 +163,12 @@ def _find_losses(state: OpticalState, result: VignettingResult) -> None:
     """Fill in the share transmitted at each angle, and who stops the rest."""
     optic, rays, unaimable = _trace(state, result.angles_deg)
     shape = (result.angles_deg.size, VIGNETTING_RAYS)
-    arrived = transmitted(rays).reshape(shape)
+    reached_image = transmitted(rays)
+    # The image surface's own opening stops the light too, as in Zemax (``image_surface``).
+    in_opening = inside_image_aperture(
+        state, np.asarray(rays.x, dtype=float), np.asarray(rays.y, dtype=float)
+    )
+    arrived = (reached_image & in_opening).reshape(shape)
     pupil_x, pupil_y = pupil_points(VIGNETTING_RAYS)
     weights = np.array(
         [ray_weights(state, light, pupil_x, pupil_y) for light in _swept(state, result.angles_deg)]
@@ -193,6 +200,10 @@ def _find_losses(state: OpticalState, result: VignettingResult) -> None:
             if lost.any():
                 add(f"{element.name} (element {element_index})", element_index, lost)
                 remaining &= ~lost
+    cut_by_image = remaining & reached_image.ravel()  # at the image, outside its opening
+    if cut_by_image.any():
+        add("the image surface's aperture", None, cut_by_image)
+        remaining &= ~cut_by_image
     if remaining.any():  # reached the last element, but not the image plane
         add("misses the image plane", None, remaining)
     result.blockers = list(found.values())

@@ -426,33 +426,45 @@ def apertures_from_air(
     return kept
 
 
-def note_image_surface_aperture(
+def image_surface_semi_aperture(
     image: AirAperture | None, ray_extent: RayExtent | None, notes: list[str]
-) -> None:
-    """Tell the user that an aperture on the file's image surface was left out (#225).
+) -> float | None:
+    """The clear semi-aperture (mm) of the file's image surface, for the bench's own
+    (``OpticalState.image_semi_aperture_mm``, #225); None if it has none, or one that cannot
+    be imported. ``image`` is None if the image surface has no aperture.
 
-    RayCrafter has no aperture on the image plane: an aperture element must stand at least
-    ``MIN_IMAGE_GAP_MM`` in front of it (``gaps``), and one put there would move the focus
-    plane. So the file's aperture there is not imported, and rays Zemax stops at it get
-    through. The note says whether any of the file's own rays are outside it. ``image`` is
-    None if the image surface has no aperture.
+    A round aperture centred on the axis is imported, and the user told. Anything else (a
+    rectangle, a ring, one off the axis, an obscuration) is left out with a note that says
+    whether any of the file's own rays are outside it, as for other apertures in air.
     """
     if image is None:
-        return
+        return None
     name = f"{_surface_name(image)}, the image surface,"
-    if image.aperture is None:
-        what = f"has {image.unsupported}"
-    else:
-        what = f"has {image.aperture.describe()}"
-    if image.aperture is not None and image.aperture.inner_radius_mm > 0.0:
-        what += f" (the file blocks the middle {2 * image.aperture.inner_radius_mm:g} mm)"
-    text = f"{name} {what}. RayCrafter has no aperture on the image plane, so it was left out"
-    if ray_extent is None or image.aperture is None:
+    clear = image.aperture
+    if (
+        clear is not None
+        and clear.square_half_widths_mm is None
+        and not clear.is_off_centre
+        and clear.inner_radius_mm == 0.0
+        and clear.semi_aperture_mm > 0.0
+    ):
+        notes.append(
+            f"{name} has {clear.describe()}. It was imported as the image's clear aperture: "
+            "rays that reach the image outside it are stopped."
+        )
+        return clear.semi_aperture_mm
+    what = f"has {image.unsupported}" if clear is None else f"has {clear.describe()}"
+    if clear is not None and clear.inner_radius_mm > 0.0:
+        what += f" (the file blocks the middle {2 * clear.inner_radius_mm:g} mm)"
+    text = (
+        f"{name} {what}. RayCrafter's image surface can have only a round opening centred on "
+        "the axis, so it was left out"
+    )
+    if ray_extent is None or clear is None:
         notes.append(text + "; whether it stops any of the file's rays was not checked.")
-        return
-    if image.aperture.is_off_centre:
+    elif clear.is_off_centre:
         notes.append(text + " (it is centred off the axis); it may stop some of the file's rays.")
-    elif _blocks_rays(image.aperture, ray_extent, image.surface_number):
+    elif _blocks_rays(clear, ray_extent, image.surface_number):
         notes.append(
             text + f": the file's rays reach {ray_extent.radius[image.surface_number]:.1f} mm "
             "from the axis there, so Zemax stops rays that RayCrafter lets through: RayCrafter's "
@@ -460,6 +472,7 @@ def note_image_surface_aperture(
         )
     else:
         notes.append(text + ", but none of the file's rays reach its edge, so it changes nothing.")
+    return None
 
 
 def _surface_name(air: AirAperture) -> str:

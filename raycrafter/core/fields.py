@@ -23,6 +23,7 @@ from raycrafter.core.state import (
     ColourRule,
     ObjectPoint,
     OpticalState,
+    VignettingFactors,
 )
 
 # Where a finite object goes, in front of the first lens, when that lens has no front focal
@@ -115,12 +116,52 @@ def chief_ray_angle_deg(state: OpticalState, light: AnyField) -> float:
     return -angle_deg if light.height_y_mm > 0.0 else angle_deg
 
 
+def vignetting_at_angle(state: OpticalState, angle_deg: float) -> VignettingFactors:
+    """The vignetting factors a beam at this angle (degrees, signed) would have, from the
+    design's own beams (#222).
+
+    As Zemax does for a field it was not given, they are interpolated between the beams'
+    (a beam's angle to the axis, ``BeamField.angle_to_axis_deg``) and held at the first or
+    last beam's beyond them. The interpolation is linear in the square of the angle: that
+    reproduces Zemax's RMS spot against field on US08964096-2 (fields at 0, 16 and 23 degrees)
+    to 0.1 % between 0 and 9 degrees, where linear in the angle is out by 24 % (the evaluation
+    repository's measurement; where the window is wide enough to meet a lens rim the two
+    programs part for other reasons, #226). A negative angle takes those of its mirror image: the same
+    compression and decentre in x, and the decentre in y and the tilt reversed. A design
+    without any gives the default (the whole pupil).
+    """
+    table: dict[float, VignettingFactors] = {}
+    for light in state.fields:
+        if isinstance(light, BeamField):
+            table.setdefault(round(light.angle_to_axis_deg, 9), light.vignetting)
+    if all(factors.is_default for factors in table.values()):
+        return VignettingFactors()
+    angles = np.array(sorted(table))
+    factors = [table[angle] for angle in angles]
+
+    def at(name: str) -> float:
+        values = [getattr(one, name) for one in factors]
+        return float(np.interp(angle_deg**2, angles**2, values))
+
+    mirror = -1.0 if angle_deg < 0.0 else 1.0
+    return VignettingFactors(
+        decenter_x=at("decenter_x"),
+        decenter_y=mirror * at("decenter_y"),
+        compress_x=at("compress_x"),
+        compress_y=at("compress_y"),
+        angle_deg=mirror * at("angle_deg"),
+    )
+
+
 def swung_to_angle(state: OpticalState, light: AnyField, angle_deg: float) -> AnyField:
     """A copy of a field with its chief ray at ``angle_deg`` in front of the first lens.
 
     A beam is given that angle and keeps its offset, so beams swung through a range of
     angles pivot where they cross the source plane (the place for a scanner), or at the
-    aperture stop while the fields fill it. A beam that leans in x too is swung along the
+    aperture stop while the fields fill it; a beam with a pivot (``BeamField.pivot_z_mm``, set
+    by a ZMX import whose beams are aimed through the entrance pupil) pivots there instead (#224).
+    A design's vignetting factors follow the angle (``vignetting_at_angle``, #222). A beam that
+    leans in x too is swung along the
     direction it leans (its tilts in x and y are scaled together; a beam on the axis is swung
     in y), so ``angle`` is then its angle to the axis. An object point is moved in y, to
     -d tan(angle) at a distance d in front of the first lens, so that its chief ray rises at
@@ -129,19 +170,39 @@ def swung_to_angle(state: OpticalState, light: AnyField, angle_deg: float) -> An
     """
     if isinstance(light, BeamField):
         if light.angle_x_deg == 0.0:
-            return replace(light, angle_deg=float(angle_deg))
-        slope = float(np.tan(np.radians(angle_deg)))
-        along = np.array(
-            [np.tan(np.radians(light.angle_x_deg)), np.tan(np.radians(light.angle_deg))]
-        )
-        along /= np.hypot(*along)
-        return replace(
-            light,
-            angle_x_deg=float(np.degrees(np.arctan(slope * along[0]))),
-            angle_deg=float(np.degrees(np.arctan(slope * along[1]))),
-        )
+            swung = replace(light, angle_deg=float(angle_deg))
+        else:
+            slope = float(np.tan(np.radians(angle_deg)))
+            along = np.array(
+                [np.tan(np.radians(light.angle_x_deg)), np.tan(np.radians(light.angle_deg))]
+            )
+            along /= np.hypot(*along)
+            swung = replace(
+                light,
+                angle_x_deg=float(np.degrees(np.arctan(slope * along[0]))),
+                angle_deg=float(np.degrees(np.arctan(slope * along[1]))),
+            )
+        return _pivoted_and_vignetted(state, swung, angle_deg)
     height_mm = -source_to_lens_mm(state) * float(np.tan(np.radians(angle_deg)))
     return replace(light, height_x_mm=0.0, height_y_mm=height_mm)
+
+
+def _pivoted_and_vignetted(state: OpticalState, swung: BeamField, angle_deg: float) -> BeamField:
+    """A swung beam with the offset that keeps its pivot (if it has one) and the vignetting
+    factors of its angle."""
+    if swung.pivot_z_mm is not None:
+        # The beam's centre crosses the axis at the pivot, so at the source plane it is that
+        # far (pivot - source z) back along its slope.
+        reach_mm = swung.pivot_z_mm - state.source_z
+        swung = replace(
+            swung,
+            offset_mm=round(-reach_mm * float(np.tan(np.radians(swung.angle_deg))), 9) + 0.0,
+            offset_x_mm=round(-reach_mm * float(np.tan(np.radians(swung.angle_x_deg))), 9) + 0.0,
+        )
+    factors = vignetting_at_angle(state, angle_deg)
+    if factors != swung.vignetting:
+        swung = replace(swung, vignetting=factors)
+    return swung
 
 
 def tilted_across(beam: BeamField, step_deg: float) -> BeamField:
@@ -167,6 +228,8 @@ def tilted_across(beam: BeamField, step_deg: float) -> BeamField:
 
 # Attributes of a field that are on or off, not numbers.
 FLAG_ATTRIBUTES = ("round_across_beam",)
+# Editing a beam's offset by hand ends its pivot (``BeamField.pivot_z_mm``).
+OFFSET_ATTRIBUTES = ("offset_mm", "offset_x_mm")
 
 
 def set_field_value(
@@ -189,14 +252,19 @@ def set_field_value(
         check_field_angle(float(value))
     sharing = scan_mirror.fields_sharing(state, field_index, attribute)
     old_values = [getattr(light, attribute) for light in sharing]
+    old_pivots = [getattr(light, "pivot_z_mm", None) for light in sharing]
     for light in sharing:
         setattr(light, attribute, bool(value) if attribute in FLAG_ATTRIBUTES else float(value))
+        if attribute in OFFSET_ATTRIBUTES and isinstance(light, BeamField):
+            light.pivot_z_mm = None
     try:
         # An NA (or the wavelength the medium's index is taken at) may no longer fit the medium.
         media.check_numerical_apertures(state)
     except ValueError:
-        for light, old_value in zip(sharing, old_values, strict=True):
+        for light, old_value, old_pivot in zip(sharing, old_values, old_pivots, strict=True):
             setattr(light, attribute, old_value)
+            if isinstance(light, BeamField):
+                light.pivot_z_mm = old_pivot
         raise
 
 

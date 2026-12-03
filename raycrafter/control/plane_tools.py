@@ -77,6 +77,15 @@ class PlaneTools:
         self.model.set_image_radius(float(radius_mm), sagittal)
         return self.get_design()
 
+    def set_image_semi_aperture(self, radius_mm: float) -> dict:
+        """Give the image surface a round clear opening of this radius (mm), centred on the
+        axis, or none with 0. Rays that reach the image outside it are stopped: a sensor's
+        edge, a field stop at the image, a pinhole, a fibre core. It moves with the image
+        (autofocus, through focus) and is written to ZMX as the image surface's CLAP.
+        """
+        self.model.set_image_semi_aperture(float(radius_mm))
+        return self.get_design()
+
     def move_element_to(self, element: int | str, front_z_mm: float) -> dict:
         """Put an element's front vertex exactly at ``front_z_mm``, or refuse.
 

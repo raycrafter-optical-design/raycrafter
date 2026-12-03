@@ -49,7 +49,11 @@ from raycrafter.core.focus_curves import (
     compute_through_focus,
 )
 from raycrafter.core.fold_path import ORIENTED_PLOTS, image_orientation_text
-from raycrafter.core.image_surface import image_half_height_mm, image_profile
+from raycrafter.core.image_surface import (
+    image_aperture_marks,
+    image_half_height_mm,
+    image_profile,
+)
 from raycrafter.core.mtf import MtfResult, compute_mtf
 from raycrafter.core.overlays import Annotations, compute_annotations
 from raycrafter.core.plot_geometry import (
@@ -332,6 +336,8 @@ def draw_ray_diagram(
         axes.axvline(state.image_z, color=palette.IMAGE, linewidth=1, linestyle=":", zorder=5)
         z, y = image_profile(state, image_half_height_mm(state))
         axes.plot(z, y, color=palette.IMAGE, linewidth=3, zorder=5)
+    for bar_z, bar_y in zip(*(array.reshape(-1, 2) for array in image_aperture_marks(state))):
+        axes.plot(bar_z, bar_y, color=palette.IMAGE, linewidth=5, solid_capstyle="butt", zorder=5)
     if state.detector is not None:  # a thicker bar as tall as its active area
         half_height = state.detector.half_height_mm
         axes.plot(
@@ -571,7 +577,7 @@ def draw_ray_fan(fan: RayFanResult) -> Figure:
         label="tangential",
     )
     axes.plot(
-        fan.pupil,
+        fan.pupil if fan.sagittal_pupil is None else fan.sagittal_pupil,
         fan.sagittal_error * 1000.0,
         color=palette.SAGITTAL,
         linewidth=2,

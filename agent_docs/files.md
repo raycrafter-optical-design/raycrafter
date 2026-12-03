@@ -80,8 +80,13 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   `aiming_notes` says what was done. Stop at/in front of the first lens: the file's pupil as is.
   A filled stop whose rim R is wider than the pupil h (on-axis real marginal ray's height) gets
   `stop_fill_fraction` = h/R (`set_fill_fraction_to_the_pupil`, min 0.05, a note); h >= R: 1 and the
-  rim note. Galvo: not filled, silent. Zemax's vignetting factors (VDX/VDY/VCX/VCY/VAN) are not
-  read; a non-zero one gets a note (`vignetting_factor_notes`). Export writes `RAIM` (`zmx_export.
+  rim note. Galvo: not filled, silent. Zemax's vignetting factors (VDXN..VANN per field) are
+  read for beams (`file_vignetting_factors` -> `BeamField.vignetting`, by the file field at each
+  angle pair; wavelength-only fields take the on-axis ones; #222) and noted
+  (`vignetting_factor_notes`: applied, or left out for object points / a galvo's beams); each
+  aimed beam also gets `BeamField.pivot_z_mm` (the paraxial entrance pupil, #224). Export writes
+  them back (`write_vignetting_factors`; unchanged while no beam has any, `exported_tilts`
+  makes the field order) and `RAIM` (`zmx_export.
   set_ray_aiming`): `0 2 ...` (real) when `fields_fill_stop`, else `0 0 ...`, so a save reloads alike.
 - `c.zmx_plate` (#206): `read_tilted_plate` (the exact SCBD pattern: front `SCBD 1 0 0 dx dy tx ty tz`
   tilting about x or y, back `SCBD 2 0 0 0 0 -tx -ty 0`; flat, glass in air), `plate_problem` (run by
@@ -144,8 +149,10 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   obscurations and elliptical (`SurfaceExtras.unsupported_aperture`), off-centre (OBDC), size 0,
   two at one z (the wider goes), or not fitting beside a lens (`gaps.touching_gap_mm`, a
   catalogue lens may be thicker than the file's). SQAP -> inscribed circle, CLAP r_min>0 ->
-  outer circle, both noted. An aperture on the IMG surface is not imported, with a note
-  (`note_image_surface_aperture`, #225). `make_room_for_image` (any last aperture, stop incl.) keeps the
+  outer circle, both noted. An aperture on the IMG surface: a round centred one is
+  `OS.image_semi_aperture_mm` (`image_surface_semi_aperture`, #225; no element, the focus plane
+  stays), any other (SQAP, ring, off centre, obscuration) is left out with a note. Export writes
+  CLAP on the last surface (`write_image_aperture`). `make_room_for_image` (any last aperture, stop incl.) keeps the
   image `MIN_IMAGE_GAP_MM` behind it. Rectangular openings stay round (#23).
 - `c.zmx_export`: `save_zmx`: the OL system (`c.optic_builder.build_optic_for_beam` /
   `build_optic_for_object`) written by OL, then its text corrected for Zemax
@@ -553,3 +560,13 @@ N: the fix needs `OS.image_semi_aperture_mm` (None = none; Optiland clips at an 
 surface: checked, twinkle_collection 10 deg 25 -> 13 rays of 127, as Zemax's 155 of 1261 at -10 deg).
 Touches state, project file (format bump), `optic_builder._add_image_surface`, ZMX both ways, the
 window. Waits for Rob's OK.
+
+### 261203 Vignetting factors, the sweep pivot and an image-surface aperture: project format 25 (#222, #224, #225)
+D: `BeamField.vignetting` (`VignettingFactors`: VDX VDY VCX VCY VAN; px' = VDX + (1-VCX) px, after the
+tilt VAN), `BeamField.pivot_z_mm` and `OS.image_semi_aperture_mm`; one FORMAT_VERSION bump (25, the
+upgrade adds the defaults). ZMX import reads the factors and the image CLAP (replaces the 932b156 note
+for round centred ones), export writes both. Rob approved (2026-12-03); the factors are read only in the
+window ("from the file; RayCrafter otherwise finds the light itself"), the clear radius is editable.
+W: US08964096-2's window (x +-0.6 from VCX alone) is not what its apertures cut, so only the same window
+reproduces Zemax's chief ray, fans and spots (evidence in #222). VAN's direction is a guess (no file uses it).
+N: the image CLAP stops nothing in the trace (see optics.md 261203): Zemax's fans and spots are not cut by it.

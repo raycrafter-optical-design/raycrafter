@@ -313,24 +313,33 @@ def image_aperture_note(loaded) -> str:
     return next(note for note in loaded.notes if "the image surface" in note)
 
 
-def test_an_aperture_on_the_image_surface_that_stops_rays_is_left_out_with_a_note(tmp_path):
-    # The image plane has no aperture of its own (#225): the file's is not imported, and the
-    # note says Zemax stops rays that RayCrafter lets through.
+def test_a_round_aperture_on_the_image_surface_becomes_the_images_clear_aperture(tmp_path):
+    # An aperture on the image surface is the design's own (#225): no element is made, the
+    # focus plane stays where it is, and the note says it was imported.
     loaded = load_with_image_aperture(tmp_path, "CLAP 0 0.3 0")
     assert apertures_of(loaded) == []
+    assert loaded.state.image_semi_aperture_mm == pytest.approx(0.3)
     assert loaded.state.image_z == pytest.approx(175.0)  # the focus plane stays where it is
     note = image_aperture_note(loaded)
     assert note.startswith("Surface 4, the image surface, has a 0.6 mm round aperture.")
-    assert "left out" in note
-    assert "Zemax stops rays that RayCrafter lets through" in note
+    assert "imported as the image's clear aperture" in note
 
 
-def test_an_aperture_on_the_image_surface_that_stops_nothing_says_so(tmp_path):
+def test_a_round_aperture_that_stops_nothing_is_imported_too(tmp_path):
     loaded = load_with_image_aperture(tmp_path, "CLAP 0 20 0")
-    assert apertures_of(loaded) == []
-    assert "none of the file's rays reach its edge, so it changes nothing" in (
-        image_aperture_note(loaded)
-    )
+    assert loaded.state.image_semi_aperture_mm == pytest.approx(20.0)
+
+
+def test_an_aperture_on_the_image_surface_that_cannot_be_imported_is_left_out_with_a_note(tmp_path):
+    # A ring, or an aperture off the axis, is not a round opening about the axis: it is left
+    # out, and the note says whether any of the file's rays are outside it.
+    loaded = load_with_image_aperture(tmp_path, "CLAP 0 0.3 0\n  OBDC 0.1 0")
+    assert loaded.state.image_semi_aperture_mm is None
+    note = image_aperture_note(loaded)
+    assert "can have only a round opening centred on the axis" in note and "left out" in note
+    loaded = load_with_image_aperture(tmp_path, "SQAP 0.3 0.2 0 0")
+    assert loaded.state.image_semi_aperture_mm is None
+    assert "rectangular aperture" in image_aperture_note(loaded)
 
 
 def test_no_note_without_an_aperture_on_the_image_surface(tmp_path):

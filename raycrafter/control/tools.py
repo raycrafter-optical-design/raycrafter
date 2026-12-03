@@ -134,6 +134,7 @@ EDITING_TOOL_NAMES = [  # these change the design, so a window must redraw after
     "set_colour_rule",
     "set_image_z",
     "set_image_radius",
+    "set_image_semi_aperture",
     "set_detector",
     "remove_detector",
     "set_stop",
@@ -229,7 +230,7 @@ def _field_properties(light: AnyField) -> dict:
             "numerical_aperture": light.numerical_aperture,
             "wavelength_nm": light.wavelength_nm,
         }
-    return {
+    properties = {
         "kind": "beam",
         "diameter_mm": light.diameter_mm,
         "angle_deg": light.angle_deg,
@@ -240,6 +241,9 @@ def _field_properties(light: AnyField) -> dict:
         "wavelength_nm": light.wavelength_nm,
         "round_across_beam": light.round_across_beam,
     }
+    if not light.vignetting.is_default:  # Zemax's factors, from a ZMX import: read only
+        properties["vignetting"] = asdict(light.vignetting)
+    return properties
 
 
 # The properties ``set_field`` may change on each kind of field (besides the colour).
@@ -390,6 +394,7 @@ class DesignTools(
                 key: None if math.isinf(getattr(state, key)) else getattr(state, key)
                 for key in ("image_tangential_radius_mm", "image_sagittal_radius_mm")
             },
+            "image_semi_aperture_mm": state.image_semi_aperture_mm,
             "detector": detector_properties(state.detector),
             "stop": stop_properties(state),
             "scan_mirror": mirror_properties(self.model),

@@ -263,6 +263,28 @@ def _upgrade_from_version_23(data: dict) -> dict:
     return data
 
 
+def _upgrade_from_version_24(data: dict) -> dict:
+    """Version 24 had no vignetting factors, pivot or image-surface aperture (#222, #224, #225)."""
+    for design in designs_in(data):
+        design.setdefault("image_semi_aperture_mm", None)
+        fields = design.get("fields")
+        if isinstance(fields, list):
+            for field_data in fields:
+                if isinstance(field_data, dict) and field_data.get("kind") == "beam":
+                    field_data.setdefault(
+                        "vignetting",
+                        {
+                            "decenter_x": 0.0,
+                            "decenter_y": 0.0,
+                            "compress_x": 0.0,
+                            "compress_y": 0.0,
+                            "angle_deg": 0.0,
+                        },
+                    )
+                    field_data.setdefault("pivot_z_mm", None)
+    return data
+
+
 # Format version -> function that turns a file of that version into the next version's layout.
 UPGRADES: dict[int, Callable[[dict], dict]] = {
     1: _upgrade_from_version_1,
@@ -288,4 +310,5 @@ UPGRADES: dict[int, Callable[[dict], dict]] = {
     21: _upgrade_from_version_21,
     22: _upgrade_from_version_22,
     23: _upgrade_from_version_23,
+    24: _upgrade_from_version_24,
 }

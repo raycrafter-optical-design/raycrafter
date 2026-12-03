@@ -433,6 +433,43 @@ class _FieldWavelength:
         return self.wavelength_nm / 1000.0
 
 
+@dataclass(frozen=True)
+class VignettingFactors:
+    """Zemax's vignetting factors of one field: which part of the pupil its rays are taken from.
+
+    Zemax maps the normalised pupil coordinates (px, py) of a field to the entrance pupil as
+    compressed by ``compress_x`` and ``compress_y`` (0: not at all, 0.25: a quarter narrower),
+    rotated by ``angle_deg`` and then moved by ``decenter_x`` and ``decenter_y`` (in pupil
+    radii): px' = ``decenter_x`` + (1 - ``compress_x``) px, py' likewise. The designer of a file
+    sets them to the light that gets through, as a shortcut for tracing it; RayCrafter finds
+    that light itself (``raycrafter.core.pupil_fit``), so it only keeps them for a design
+    that came with them (a ZMX file) and so reproduces the pupil the file's own numbers are
+    for. The default does nothing. See ``ray_launch.vignetted_pupil``.
+
+    Attributes
+    ----------
+    decenter_x, decenter_y : float
+        Zemax's VDX and VDY.
+    compress_x, compress_y : float
+        Zemax's VCX and VCY.
+    angle_deg : float
+        Zemax's VAN (degrees), the tilt of the compression's axes: not checked in Zemax.
+    """
+
+    decenter_x: float = 0.0
+    decenter_y: float = 0.0
+    compress_x: float = 0.0
+    compress_y: float = 0.0
+    angle_deg: float = 0.0
+
+    @property
+    def is_default(self) -> bool:
+        """True if every factor is 0: the whole pupil, as Zemax does without them."""
+        return not any(
+            (self.decenter_x, self.decenter_y, self.compress_x, self.compress_y, self.angle_deg)
+        )
+
+
 @dataclass
 class BeamField(_FieldWavelength):
     """One beam of light entering the bench from the left (a "field").
@@ -479,6 +516,16 @@ class BeamField(_FieldWavelength):
         ``diameter_mm`` / cos(angle to the axis) along it. It has no
         effect while the fields fill the stop (``OpticalState.fields_fill_stop``), or while
         the scan mirror is on: the stop or the mirror then sets the beam.
+    vignetting : VignettingFactors
+        Which part of the pupil the beam's rays fill (#222): Zemax's vignetting factors, kept
+        for a design imported from a ZMX file; the default is the whole pupil. Not editable
+        in the window.
+    pivot_z_mm : float or None
+        Where (z, mm) the beam's central ray crosses the axis, for a beam aimed to pass
+        through a point such as Zemax's entrance pupil (``offset_mm`` is then
+        -(``pivot_z_mm`` - source z) tan(angle)). ``fields.swung_to_angle`` keeps it, so a
+        sweep of angles pivots there (#224). None (the default): the offset is kept as it is.
+        Editing the offset clears it.
     """
 
     diameter_mm: float = 10.0
@@ -490,6 +537,8 @@ class BeamField(_FieldWavelength):
     round_across_beam: bool = False
     angle_x_deg: float = 0.0
     offset_x_mm: float = 0.0
+    vignetting: VignettingFactors = field(default_factory=VignettingFactors)
+    pivot_z_mm: float | None = None
 
     @property
     def angle_to_axis_deg(self) -> float:
@@ -780,6 +829,9 @@ class OpticalState:
     # (``c.image_surface``); inf is flat.
     image_tangential_radius_mm: float = math.inf
     image_sagittal_radius_mm: float = math.inf
+    # Radius of the round, centred clear opening in the image surface (a sensor, a field stop at
+    # the image, a pinhole, a fibre core); rays outside it are stopped. None: none (#225).
+    image_semi_aperture_mm: float | None = None
     image_gap_locked: bool = False
     source_z: float = AXIS_START_Z
     source_gap_locked: bool = True
@@ -961,12 +1013,19 @@ def _element_from_dict(data: dict) -> AnyElement:
     return PlacedLens(**{**data, "surfaces": surfaces, "window": window})
 
 
+def _beam_from_dict(data: dict) -> BeamField:
+    """A ``BeamField`` from ``asdict`` output, whose vignetting factors are a nested dict."""
+    return BeamField(**{**data, "vignetting": VignettingFactors(**data["vignetting"])})
+
+
 def state_from_dict(data: dict) -> OpticalState:
     """Rebuild an ``OpticalState`` from ``state_to_dict`` output."""
     elements = [_element_from_dict(element_data) for element_data in data["elements"]]
     # ``asdict`` does not record a field's class, but only an object point has an NA.
     fields = [
-        ObjectPoint(**field_data) if "numerical_aperture" in field_data else BeamField(**field_data)
+        ObjectPoint(**field_data)
+        if "numerical_aperture" in field_data
+        else _beam_from_dict(field_data)
         for field_data in data["fields"]
     ]
     # JSON turns the assembly ids, which are dictionary keys, into text.

@@ -98,6 +98,32 @@ class PlaneMethods:
         sagittal = None if sagittal_radius_mm is None else sent(sagittal_radius_mm)
         self._call("set_image_radius", radius_mm=sent(radius_mm), sagittal_radius_mm=sagittal)
 
+    def set_image_semi_aperture(self, radius_mm: float | None) -> None:
+        """Give the image surface a round clear opening of this radius (mm), centred on the
+        axis, or take it away (``None`` or 0).
+
+        Rays that reach the image outside it are stopped, as by a sensor's edge, a field stop
+        at the image, a pinhole or a fibre core; every analysis counts them as blocked. It
+        belongs to the image: autofocus and through focus move it too. ZMX export writes it as
+        the image surface's clear aperture.
+
+        Raises
+        ------
+        ValueError
+            If the radius is negative; nothing is changed then.
+
+        Example
+        -------
+        >>> bench = Bench()
+        >>> bench.set_image_semi_aperture(2.5)
+        >>> bench.image_semi_aperture_mm
+        2.5
+        >>> bench.set_image_semi_aperture(None)
+        >>> bench.image_semi_aperture_mm is None
+        True
+        """
+        self._call("set_image_semi_aperture", radius_mm=0.0 if radius_mm is None else radius_mm)
+
     def move_element_to(self, element: int | str, front_z_mm: float) -> ElementInfo:
         """Put an element's front exactly at ``front_z_mm`` and return its snapshot.
 

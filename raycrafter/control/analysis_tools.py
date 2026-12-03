@@ -61,12 +61,19 @@ class AnalysisTools:
         }
 
     def get_ray_fan(self) -> dict:
-        """Transverse ray aberration (um) against pupil position, selected field."""
+        """Transverse ray aberration (um) against pupil position, selected field. The pupil
+        positions are -1 to 1 unless the field has vignetting factors (a ZMX import), which
+        take its rays from a window of the pupil, as Zemax's plot shows."""
         result = self.model.compute_ray_fan()
         indices = _thinning_indices(len(result.pupil))
         return {
             "field_index": self.model.state.selected_field_index,
             "pupil_position": _thinned(result.pupil, indices, 3),
+            "sagittal_pupil_position": _thinned(
+                result.pupil if result.sagittal_pupil is None else result.sagittal_pupil,
+                indices,
+                3,
+            ),
             "tangential_error_um": _thinned(result.tangential_error * 1000.0, indices, 3),
             "sagittal_error_um": _thinned(result.sagittal_error * 1000.0, indices, 3),
             "note": "null means the ray was blocked.",

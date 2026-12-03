@@ -50,6 +50,7 @@ from raycrafter.core.ray_launch import (
     pupil_points,
     trace_rays,
     transmitted,
+    vignetted_pupil,
 )
 from raycrafter.core.spot_pupil import spot_pupil
 from raycrafter.core.state import (
@@ -60,6 +61,7 @@ from raycrafter.core.state import (
     OpticalState,
     PlacedAperture,
     PlacedMirror,
+    VignettingFactors,
 )
 from raycrafter.core.stop import filled_stop
 
@@ -242,9 +244,14 @@ class RayFanResult:
     Blocked rays have NaN errors; all are NaN if the chief ray itself is blocked.
     """
 
-    pupil: np.ndarray  # normalised pupil coordinate, -1 to +1
+    # Where each fan ray is in the entrance pupil, as a fraction of its radius: -1 to +1 unless
+    # the field's vignetting factors take its rays from a window of the pupil, which is then the
+    # fan's range, as in Zemax's plot. ``pupil`` is the tangential (y) fan's, ``sagittal_pupil``
+    # the sagittal (x) fan's.
+    pupil: np.ndarray
     tangential_error: np.ndarray  # y offset from the chief ray against pupil y
     sagittal_error: np.ndarray  # x offset from the chief ray against pupil x
+    sagittal_pupil: np.ndarray | None = None  # None: the same as ``pupil``
 
 
 # ------------------------------------------------------------------------- helpers
@@ -783,7 +790,8 @@ def compute_ray_fan(state: OpticalState) -> RayFanResult:
     Two fans of rays across the beam are traced: one along y (tangential) and one along x
     (sagittal). For each ray the error is its image-plane position minus that of the chief
     ray, which is the middle ray of the fan. The fans run from -1 to +1 in the normalised
-    pupil coordinate.
+    pupil coordinate, or over the window the field's vignetting factors choose
+    (``RayFanResult.pupil``).
     """
     optic = build_optic(state)
     beam = state.selected_field
@@ -799,10 +807,16 @@ def compute_ray_fan(state: OpticalState) -> RayFanResult:
         )
         return position - position[RAY_FAN_RAYS // 2]
 
+    nominal = np.linspace(-1.0, 1.0, RAY_FAN_RAYS)
+    pupil, sagittal_pupil = nominal, nominal
+    if isinstance(beam, BeamField):  # the places in the pupil the vignetting factors take them to
+        pupil = vignetted_pupil(beam, np.zeros_like(nominal), nominal)[1]
+        sagittal_pupil = vignetted_pupil(beam, nominal, np.zeros_like(nominal))[0]
     return RayFanResult(
-        pupil=np.linspace(-1.0, 1.0, RAY_FAN_RAYS),
+        pupil=pupil,
         tangential_error=errors_from_chief_ray(fans["line_y"], "y"),
         sagittal_error=errors_from_chief_ray(fans["line_x"], "x"),
+        sagittal_pupil=sagittal_pupil,
     )
 
 
@@ -886,7 +900,15 @@ def _probe_transmitted_beam(state: OpticalState, optic: Optic) -> _BeamProbe:
     beam = state.selected_field
     if not isinstance(beam, BeamField):
         raise TypeError("Only a beam has a transmitted diameter; this field is an object point")
-    on_axis_beam = replace(beam, angle_deg=0.0, angle_x_deg=0.0, offset_mm=0.0, offset_x_mm=0.0)
+    # The system's own clipping, not a window the file chose: no vignetting factors.
+    on_axis_beam = replace(
+        beam,
+        angle_deg=0.0,
+        angle_x_deg=0.0,
+        offset_mm=0.0,
+        offset_x_mm=0.0,
+        vignetting=VignettingFactors(),
+    )
     if any(isinstance(element, PlacedMirror) for element in state.elements):
         spokes = _trace_spokes(state, optic, on_axis_beam)
         bare_state = replace(
@@ -980,7 +1002,7 @@ def stop_clipped_by(state: OpticalState) -> int | None:
     if isinstance(selected, ObjectPoint):
         on_axis = replace(selected, height_x_mm=0.0, height_y_mm=0.0)
     else:
-        on_axis = replace(selected, angle_deg=0.0, angle_x_deg=0.0)
+        on_axis = replace(selected, angle_deg=0.0, angle_x_deg=0.0, vignetting=VignettingFactors())
     optic = build_optic(state)
     _trace_field(state, optic, on_axis, "line_y", PUPIL_PROBE_RAYS)
     intensity = np.asarray(optic.surfaces.intensity, dtype=float)  # one row for each surface
