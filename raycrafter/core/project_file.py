@@ -32,7 +32,7 @@ from pathlib import Path
 
 from raycrafter.core import fold_mirrors, media, windows
 from raycrafter.core.apertures import make_aperture
-from raycrafter.core.beam_profile import set_beam_profile
+from raycrafter.core.beam_profile import set_beam_profile, set_fill_factor
 from raycrafter.core.detector import set_detector
 from raycrafter.core.field_colours import available_rules
 from raycrafter.core.fields import check_rays_per_field
@@ -79,7 +79,7 @@ FORMAT_NAME = "raycrafter-project"
 # 19: the image surface may be curved: "image_radius_mm", null for flat (#191).
 # 20: it has two radii: "image_tangential_radius_mm" and "image_sagittal_radius_mm" (#191).
 # 21: every element has a "label", the user's name for it (only fold mirrors had one) (#109).
-FORMAT_VERSION = 21
+FORMAT_VERSION = 22
 # Elements that touch may be listed out of order by this much, from rounding.
 Z_ORDER_TOLERANCE_MM = 1e-9
 
@@ -102,6 +102,7 @@ DESIGN_KEYS = [
     "fields_fill_stop",
     "scan_mirror",
     "beam_profile",
+    "gaussian_fill_factor",
     "source_medium",
 ]
 TOP_LEVEL_KEYS = [
@@ -296,6 +297,7 @@ def _design_to_dict(state: OpticalState) -> dict:
         "fields_fill_stop": state.fields_fill_stop,
         "scan_mirror": {key: getattr(state.scan_mirror, key) for key in MIRROR_KEYS},
         "beam_profile": str(state.beam_profile),
+        "gaussian_fill_factor": state.gaussian_fill_factor,
         "source_medium": state.source_medium,
     }
 
@@ -591,6 +593,11 @@ def _design_from_dict(data: dict, prefix: str) -> OpticalState:
         set_beam_profile(state, profile)
     except ValueError as error:
         raise ProjectFileError(f"{prefix}beam_profile: {error}.") from error
+    fill_factor = _number(data["gaussian_fill_factor"], f"{prefix}gaussian_fill_factor")
+    try:
+        set_fill_factor(state, fill_factor)
+    except ValueError as error:
+        raise ProjectFileError(f"{prefix}gaussian_fill_factor: {error}.") from error
     state.source_medium = _medium(data["source_medium"], f"{prefix}source_medium")
     _check_stop(state.elements, prefix)
     _check_back_aperture(state.elements, prefix)

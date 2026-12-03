@@ -707,6 +707,10 @@ class OpticalState:
         are then beams that do not fill the stop.
     beam_profile : BeamProfile
         Whether the beams are uniform or Gaussian (see ``raycrafter.core.beam_profile``).
+    gaussian_fill_factor : float
+        For Gaussian beams, the 1/e^2 diameter of the light over the diameter of the edge that
+        cuts it: 1 (the default) cuts at the 1/e^2 radius, above 1 overfills the edge (see
+        ``raycrafter.core.beam_profile``).
     source_medium : str
         What fills the gap from the source plane to the first element: "air" (the default) or
         a medium such as water, in which the fields are then defined (see
@@ -734,6 +738,7 @@ class OpticalState:
     fields_fill_stop: bool = False
     scan_mirror: ScanMirror = field(default_factory=ScanMirror)
     beam_profile: BeamProfile = BeamProfile.UNIFORM
+    gaussian_fill_factor: float = 1.0
     source_medium: str = "air"
 
     @property
@@ -851,6 +856,10 @@ class OpticalState:
                 detector=None,
                 # The size of a mirror that is switched off changes nothing.
                 scan_mirror=state.scan_mirror if state.scan_mirror.enabled else ScanMirror(),
+                # Nor does the fill factor of beams that are uniform.
+                gaussian_fill_factor=state.gaussian_fill_factor
+                if state.beam_profile == BeamProfile.GAUSSIAN
+                else 1.0,
             )
 
         return optics(self) != optics(self.imported_from.imported_design)

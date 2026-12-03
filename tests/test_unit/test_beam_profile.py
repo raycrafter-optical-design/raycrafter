@@ -188,7 +188,7 @@ def test_the_profile_in_words():
     model = OpticalModel()
     assert beam_profile_text(model.state) == ""
     model.set_beam_profile("gaussian")
-    assert beam_profile_text(model.state) == "Gaussian, the beam's edge at 2 SD"
+    assert beam_profile_text(model.state) == "Gaussian, 1/e² diameter 1 × the beam's width"
 
 
 # ------------------------------------------------------------------------------ diffraction
@@ -341,3 +341,91 @@ def test_with_a_gaussian_beam_the_airy_radius_is_said_to_be_that_of_a_uniform_pu
     name = f"Airy radius ({note})" if note else "Airy radius"
     assert name in plot_geometry.psf_text(results[1])
     assert f">{name}<" in html_report.build_report_html(model)  # the report's readout
+
+
+# ---------------------------------------------------------------------- the fill factor (#141)
+
+
+def inside_filled(radius_over_edge: float, fill_factor: float) -> float:
+    """The share of the light of a beam cut at its edge, whose 1/e^2 radius is ``fill_factor``
+    edge radii, inside a circle: (1 - exp(-2 a^2 / w^2)) over that at the edge."""
+    w_squared = fill_factor**2
+    return (1.0 - math.exp(-2.0 * radius_over_edge**2 / w_squared)) / (
+        1.0 - math.exp(-2.0 / w_squared)
+    )
+
+
+@pytest.mark.parametrize("fill_factor", [0.5, 2.0])
+def test_a_ray_at_the_edge_is_as_bright_as_the_fill_factor_says(fill_factor):
+    model = paraxial_model()
+    model.set_gaussian_fill_factor(fill_factor)
+    x, y = np.array([0.0, 1.0, 0.0]), np.array([0.0, 0.0, fill_factor / 2.0])
+    weights = ray_weights(model.state, model.state.fields[0], x, y)
+    # At the 1/e^2 radius (F edge radii) the brightness would be e^-2; half way, e^-0.5.
+    assert weights == pytest.approx([1.0, math.exp(-2.0 / fill_factor**2), math.exp(-0.5)])
+
+
+@pytest.mark.parametrize("fill_factor", [0.5, 2.0])
+def test_the_light_inside_an_aperture_follows_the_fill_factor(fill_factor):
+    model = paraxial_model()
+    model.set_gaussian_fill_factor(fill_factor)
+    model.insert_element(model.make_aperture(LENS_Z - 20.0, 6.0))
+    model.set_back_aperture(0)
+    result = compute_back_aperture(model.state, max_angle_deg=0.5, points=3)
+    expected = inside_filled(0.6, fill_factor)
+    assert result.field_footprints[0].fraction_inside == pytest.approx(expected, abs=6e-3)
+
+
+@pytest.mark.parametrize("fill_factor", [0.5, 1.0, 2.0])
+def test_a_defocused_spot_has_the_rms_radius_of_its_gaussian_disc(fill_factor):
+    model = paraxial_model(defocus_mm=10.0)  # a disc 1 mm across
+    model.set_gaussian_fill_factor(fill_factor)
+    # The mean of u = r^2 (edge radii) under exp(-a u), a = 2 / F^2, from u = 0 to 1.
+    a = 2.0 / fill_factor**2
+    mean_square = 1.0 / a - math.exp(-a) / (1.0 - math.exp(-a))
+    # The quadrature is exact for polynomials in u; exp(-8 u), at F = 0.5, to about 1e-5.
+    assert model.trace_fast().spot.rms_radius == pytest.approx(
+        0.5 * math.sqrt(mean_square), rel=1e-4
+    )
+
+
+def test_the_power_off_the_mirror_follows_the_fill_factor():
+    model = paraxial_model()
+    model.set_scan_mirror(True)
+    model.set_gaussian_fill_factor(2.0)
+    (rest,) = mirror_power_shares(model.state, np.zeros(1))
+    assert rest == pytest.approx(1.0 - math.exp(-0.5), abs=1e-12)
+    assert beam_profile_text(model.state) == "Gaussian, 1/e² diameter 2 × the mirror at rest"
+
+
+@pytest.mark.parametrize("fill_factor", [0.0, 0.05, 11.0, -1.0])
+def test_a_fill_factor_out_of_range_is_refused(fill_factor):
+    with pytest.raises(ValueError, match="fill factor"):
+        OpticalModel().set_gaussian_fill_factor(fill_factor)
+
+
+def test_the_fill_factor_is_saved_and_old_files_get_1():
+    model = paraxial_model()
+    model.set_gaussian_fill_factor(1.5)
+    assert state_from_dict(state_to_dict(model.state)) == model.state
+    assert project_from_dict(project_to_dict(model.state)).gaussian_fill_factor == 1.5
+    data = project_to_dict(model.state)
+    data["format_version"] = 21
+    del data["gaussian_fill_factor"]
+    assert project_from_dict(data).gaussian_fill_factor == 1.0
+    data = project_to_dict(model.state)
+    data["gaussian_fill_factor"] = 20.0
+    with pytest.raises(ProjectFileError, match="gaussian_fill_factor"):
+        project_from_dict(data)
+
+
+def test_scripts_and_agents_set_the_fill_factor():
+    from raycrafter.api import Bench
+
+    bench = Bench()
+    bench.set_beam_profile("gaussian", fill_factor=1.5)
+    assert (bench.beam_profile, bench.gaussian_fill_factor) == ("gaussian", 1.5)
+    bench.set_beam_profile(fill_factor=2.0)  # the profile stays
+    assert (bench.beam_profile, bench.gaussian_fill_factor) == ("gaussian", 2.0)
+    reply = DesignTools(OpticalModel()).set_beam_profile(fill_factor=0.5)
+    assert (reply["beam_profile"], reply["gaussian_fill_factor"]) == ("uniform", 0.5)

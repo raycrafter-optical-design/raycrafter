@@ -45,8 +45,9 @@ Tests: unit `test_physics` (ACT508-200-A BFL etc.; must always pass) `test_fast_
 - `c.beam_profile`: uniform or Gaussian beams (#133; `OS.beam_profile`): `ray_weights` (the
   brightness of each ray, from its pupil coordinates; a spot's rays also by their area:
   `c.spot_pupil`, analyses.md), `weighted_mean`, `share`,
-  `mirror_power_shares`, `set_beam_profile`, `gaussian_diffraction_limit`. Definition in its
-  docstring.
+  `mirror_power_shares`, `set_beam_profile`, `set_fill_factor` (`OS.gaussian_fill_factor`,
+  #141: 1/e^2 diameter over the edge's; `FILL_FACTOR_RANGE`), `gaussian_diffraction_limit`.
+  Definition in its docstring. ZMX writes it as `GFAC 1/F^2 1` (`zmx_export`).
 - `c.fields`: the two kinds of fld (`BeamField` = object at infinity, `ObjectPoint` = finite
   object on SP); switching a design between them; `field_height_mm`, `chief_ray_angle_deg`, `swung_to_angle`
   (one fld at another angle, for analyses);
@@ -249,3 +250,10 @@ D: OL's paraxial surface focuses at n' f behind it in a medium, aberration free;
 workaround. Rob agreed.
 W: matches a real lens's catalogue f. The plan's "f = focal distance" came from a wrong
 measurement (ray slopes read after the image surface, in air).
+
+### 261203 A Gaussian beam's edge is set by a fill factor (#141)
+D: `OS.gaussian_fill_factor` F = 1/e^2 diameter over the edge's (default 1, 0.1 to 10); brightness
+exp(-2 r^2 / F^2) in edge radii, one setting for the design. Field editor: "fill =" beside the
+profile, shown only for Gaussian beams. Rob chose F and its place.
+W: the common way to say an objective's back aperture is overfilled. Rejected: truncation ratio
+(1/F), edge in SDs (the old constant). ZMX: GFAC 1/F^2; field order still to be confirmed.

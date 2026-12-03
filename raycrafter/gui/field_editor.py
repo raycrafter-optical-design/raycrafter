@@ -56,6 +56,7 @@ from PyQt6.QtWidgets import (
 )
 
 from raycrafter.core.analysis import StopSetValues
+from raycrafter.core.beam_profile import FILL_FACTOR_RANGE, is_gaussian
 from raycrafter.core.field_colours import available_rules, field_colours
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.plot_geometry import field_name
@@ -85,6 +86,7 @@ VALUE_BOX_WIDTH_PX = 82
 RAYS_BOX_WIDTH_PX = 70
 LIGHT_BOX_WIDTH_PX = 215  # these two are the least: wider if the font needs it
 PROFILE_BOX_WIDTH_PX = 105
+FILL_BOX_WIDTH_PX = 74  # holds "10.00×" with its arrows
 WHEEL_BUTTON_SIZE_PX = 26
 STRIP_BUTTON_SIZE_PX = (18, 15)  # the small square "+" and "-" under the list
 
@@ -333,10 +335,11 @@ class FieldEditor(QWidget):
             self.profile_box.addItem(text, profile)
         _keep_wide_enough(self.profile_box, PROFILE_BOX_WIDTH_PX)
         self.profile_box.setToolTip(
-            "The beam profile. Gaussian: cut off at 2 standard deviations (the beam's width,\n"
-            "the stop it fills, or a scan mirror at rest)."
+            "The beam profile. Gaussian: cut off at an edge (the beam's width, the stop it\n"
+            "fills, or a scan mirror at rest), as the fill factor beside it says."
         )
         self.profile_box.currentIndexChanged.connect(self.on_profile_changed)
+        self.fill_group = self._build_fill_group()
         # One row across both columns of the form: beside the long labels of the other rows,
         # the two drop-downs would have no room for their text.
         light_row = QHBoxLayout()
@@ -344,6 +347,8 @@ class FieldEditor(QWidget):
         light_row.addSpacing(10)
         light_row.addWidget(self.light_kind_box)
         light_row.addWidget(self.profile_box)
+        light_row.addSpacing(6)
+        light_row.addWidget(self.fill_group)
         light_row.addStretch(1)
         self.form.addRow(light_row)
         self.value_sliders: dict[str, ScaledSlider] = {}
@@ -378,6 +383,32 @@ class FieldEditor(QWidget):
         for widget in (label, slider):  # a ScaledSlider passes it to its parts
             widget.setToolTip(control.tip)
         self.form.addRow(label, slider)
+
+    def _build_fill_group(self) -> QWidget:
+        """The fill factor of a Gaussian beam, a label and its box, shown and hidden together."""
+        self.fill_box = QDoubleSpinBox()
+        self.fill_box.setDecimals(2)
+        self.fill_box.setRange(*FILL_FACTOR_RANGE)
+        self.fill_box.setSingleStep(0.1)
+        self.fill_box.setSuffix("×")
+        self.fill_box.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        self.fill_box.setKeyboardTracking(False)  # wait for the whole number
+        self.fill_box.setMinimumWidth(FILL_BOX_WIDTH_PX)  # wider if the font needs it
+        self.fill_box.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
+        leave_undo_keys_to_window(self.fill_box)
+        self.fill_box.valueChanged.connect(self.on_fill_factor_changed)
+        group = QWidget()
+        group.setToolTip(
+            "Fill factor: the Gaussian's 1/e² diameter over the edge that cuts it.\n"
+            "1: cut at the 1/e² radius, 86.5% of the light through. Above 1 the edge is\n"
+            "overfilled (the light across it more even, more of it lost); below 1, underfilled."
+        )
+        row = QHBoxLayout(group)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(3)
+        row.addWidget(QLabel("fill ="))
+        row.addWidget(self.fill_box)
+        return group
 
     def _add_mirror_boxes(self, grid: QGridLayout, first_row: int) -> None:
         """The mirror's boxes, in rows of ``grid`` that keep their room while hidden."""
@@ -585,10 +616,20 @@ class FieldEditor(QWidget):
         self.profile_box.setCurrentIndex(self.profile_box.findData(state.beam_profile))
         self.profile_box.blockSignals(False)
         self.profile_box.setVisible(not state.has_finite_object)
+        self.fill_box.blockSignals(True)
+        self.fill_box.setValue(state.gaussian_fill_factor)
+        self.fill_box.blockSignals(False)
+        self.fill_group.setVisible(is_gaussian(state))
 
     def on_profile_changed(self, _index: int) -> None:
         """Another beam profile was chosen."""
         self.model.set_beam_profile(self.profile_box.currentData())
+        self.fill_group.setVisible(is_gaussian(self.model.state))
+        self.fields_changed.emit(None)
+
+    def on_fill_factor_changed(self, value: float) -> None:
+        """Another fill factor was typed or stepped to."""
+        self.model.set_gaussian_fill_factor(value)
         self.fields_changed.emit(None)
 
     # ------------------------------------------------------------------ the scan mirror

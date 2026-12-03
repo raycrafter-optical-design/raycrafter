@@ -388,6 +388,31 @@ def test_the_scan_mirror_turns_the_panel_into_a_scan_and_moves_nothing(applicati
 # ------------------------------------------------------------------ the beam profile (#133)
 
 
+def test_the_fill_factor_shows_with_a_gaussian_beam_and_can_be_undone(application):
+    """#141: how much the Gaussian fills its edge, beside the profile."""
+    window, editor = editor_of_a_new_window(application)
+    assert not editor.fill_group.isVisibleTo(editor)  # uniform light has none
+    editor.profile_box.setCurrentIndex(editor.profile_box.findData(BeamProfile.GAUSSIAN))
+    window.recompute_and_redraw()
+    application.processEvents()
+    assert editor.fill_group.isVisibleTo(editor) and editor.fill_box.value() == 1.0
+    assert editor.fill_box.width() >= editor.fill_box.sizeHint().width()
+    rms_at_1 = window.model.trace_fast().spot.rms_radius
+
+    editor.fill_box.setValue(2.0)
+    window.recompute_and_redraw()
+    assert window.model.state.gaussian_fill_factor == 2.0
+    assert window.model.trace_fast().spot.rms_radius != pytest.approx(rms_at_1, rel=1e-4)
+    assert "1/e² diameter 2 ×" in build_report_html(window.model)
+
+    window.undo()
+    assert editor.fill_box.value() == 1.0 and window.model.state.gaussian_fill_factor == 1.0
+    editor.light_kind_box.setCurrentIndex(1)  # object points are uniform
+    window.recompute_and_redraw()
+    assert not editor.fill_group.isVisibleTo(editor)
+    window.close()
+
+
 def test_the_beam_profile_is_chosen_beside_the_light(application):
     window, editor = editor_of_a_new_window(application)
     box = editor.profile_box

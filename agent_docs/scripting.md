@@ -39,7 +39,7 @@ integration `test_tool_process`; gui `test_window` (agent edits the open window)
   mirrors, `c.fold_mirrors`), `get_position_in_space` (`c.fold_path`). Bench side:
   `raycrafter.fold_mirror_methods` (`add_mirror` also takes a `z_mm`, `insert_mirror`,
   `set_mirror`, `position_in_space`).
-- `ct.mirror_tools`: the scan mirror, not a fold mirror. `DesignTools` mixin: `set_scan_mirror`, `set_beam_profile` (Bench side:
+- `ct.mirror_tools`: the scan mirror, not a fold mirror. `DesignTools` mixin: `set_scan_mirror`, `set_beam_profile` (also its `fill_factor`; Bench side:
   `field_methods`).
 - `ct.plane_tools`: `DesignTools` mixin: `get_key_planes`, `move_element_to`,
   `set_image_radius` (0 = flat; one radius = bowl, or tangential + sagittal; `get_design` has
