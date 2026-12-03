@@ -381,6 +381,7 @@ class DesignTools(
             "stop": stop_properties(state),
             "scan_mirror": mirror_properties(self.model),
             "beam_profile": str(state.beam_profile),
+            "gaussian_fill_factor": state.gaussian_fill_factor,
             "has_unsaved_changes": self.model.has_unsaved_changes(),
             "current_design": self.model.current_design(),
             "project_file": str(self.model.project_path) if self.model.project_path else None,

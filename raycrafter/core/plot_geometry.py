@@ -15,7 +15,6 @@ from raycrafter import palette
 from raycrafter.core.analysis import FNumberResult, RayPaths, SpotResult, airy_radius
 from raycrafter.core.back_aperture import has_no_size
 from raycrafter.core.beam_profile import (
-    GAUSSIAN_EDGE_SD,
     airy_name,
     is_gaussian,
 )
@@ -665,10 +664,10 @@ def beam_profile_text(state: OpticalState) -> str:
     """The beam profile in words, "" for uniform light, which needs no saying."""
     if not is_gaussian(state):
         return ""
-    edge = "the mirror at rest" if state.scan_mirror.enabled else "the beam's edge"
+    edge = "the mirror at rest" if state.scan_mirror.enabled else "the beam's width"
     if filled_stop(state) is not None:
         edge = "the stop"
-    return f"Gaussian, {edge} at {GAUSSIAN_EDGE_SD:g} SD"
+    return f"Gaussian, 1/e² diameter {state.gaussian_fill_factor:g} × {edge}"
 
 
 def back_aperture_view_half_width_mm(result: BackApertureResult) -> float:
@@ -834,6 +833,8 @@ def distortion_title(result: DistortionResult) -> str:
     if result.is_angle_field:
         measured_on = ", output angles" if result.output_angles else ""
         title += f" ({MAPPING_NAMES[result.mapping]}{measured_on})"
+    elif result.output_angles:
+        title += " (output angles)"
     if result.blocked_point_count:
         title += " (some points blocked)"
     return title

@@ -21,18 +21,28 @@ class MirrorTools:
 
         def get_design(self) -> dict: ...
 
-    def set_beam_profile(self, profile: str) -> dict:
-        """Make the beams "uniform" (the default) or "gaussian".
+    def set_beam_profile(
+        self, profile: str | None = None, fill_factor: float | None = None
+    ) -> dict:
+        """Make the beams "uniform" (the default) or "gaussian", and set how much a Gaussian
+        beam fills the edge that cuts it; leave out what is not to change.
 
-        A Gaussian beam is cut off at its 1/e^2 radius, 2 standard deviations of the
-        intensity: the beam's width, the stop while the fields fill it, or a scan mirror at
-        rest. Each ray then counts by its brightness in spot sizes, best focus and the shares
-        of light on the detector, back aperture and through the system, and the MTF, PSF,
-        Strehl ratio and wavefront error take it as the brightness across the pupil. Object
-        points stay uniform, and the Airy radius is that of an evenly lit pupil. Switching a
-        scan mirror on chooses "gaussian".
+        A Gaussian beam is cut off at its edge: the beam's width, the stop while the fields
+        fill it, or a scan mirror at rest. ``fill_factor`` is its 1/e^2 diameter over the
+        edge's diameter, from 0.1 to 10: 1 (the default) cuts it at its 1/e^2 radius, letting
+        86.5% of the light through; above 1 overfills the edge (more even, more lost), below 1
+        underfills it. It has no effect on uniform light.
+
+        Each ray then counts by its brightness in spot sizes, best focus and the shares of
+        light on the detector, back aperture and through the system, and the MTF, PSF, Strehl
+        ratio and wavefront error take it as the brightness across the pupil. Object points
+        stay uniform, and the Airy radius is that of an evenly lit pupil. Switching a scan
+        mirror on chooses "gaussian".
         """
-        self.model.set_beam_profile(profile)
+        if profile is not None:
+            self.model.set_beam_profile(profile)
+        if fill_factor is not None:
+            self.model.set_gaussian_fill_factor(fill_factor)
         return self.get_design()
 
     def set_scan_mirror(

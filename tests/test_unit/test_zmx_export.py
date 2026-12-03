@@ -215,6 +215,15 @@ def test_other_designs_leave_it_unticked(make_example, tmp_path):
     assert field_type_line(make_example(), tmp_path)[7] == "0"
 
 
+def test_an_object_imaged_at_infinity_ticks_it_too(tmp_path):
+    """An objective alone, its object at its focal plane (#166). Whether Zemax then measures
+    distortion against object height as RayCrafter does is not yet checked."""
+    model = OpticalModel(add_default_lens=False)
+    model.state = basic_microscope()
+    model.delete_element(1)  # the tube lens
+    assert field_type_line(model.state, tmp_path)[7] == "1"
+
+
 def test_a_lens_that_focuses_leaves_it_unticked(tmp_path):
     model = OpticalModel(add_default_lens=False)
     model.add_lens("AC254-100-A")
@@ -285,6 +294,14 @@ def test_a_gaussian_beam_filling_a_stop_is_written_as_apodization(tmp_path):
     assert source_plane_stop_gap_mm(model.state) is None
 
     assert exported_lines(model.state, tmp_path).count("GFAC 1 1") == 1
+
+
+def test_the_apodization_factor_is_one_over_the_fill_factor_squared(tmp_path):
+    """Intensity exp(-2 G rho^2) in Zemax, exp(-2 rho^2 / F^2) in RayCrafter (#141)."""
+    model = gaussian_bench_filling_a_stop()
+    model.set_gaussian_fill_factor(2.0)
+
+    assert exported_lines(model.state, tmp_path).count("GFAC 0.25 1") == 1
 
 
 def test_apodization_goes_before_the_glass_catalogues(tmp_path):

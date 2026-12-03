@@ -206,11 +206,21 @@ class FieldMethods:
         """Whether the beams are "uniform" or "gaussian" (see ``set_beam_profile``)."""
         return str(self._state().beam_profile)
 
-    def set_beam_profile(self, profile: str) -> None:
-        """Make the beams "uniform" (the default) or "gaussian".
+    @property
+    def gaussian_fill_factor(self) -> float:
+        """How much a Gaussian beam fills its edge (see ``set_beam_profile``)."""
+        return float(self._state().gaussian_fill_factor)
 
-        A Gaussian beam is cut off at its 1/e^2 radius: the beam's width, the stop while the
-        fields fill it, or a scan mirror at rest. Spot sizes, best focus, the shares of light
+    def set_beam_profile(
+        self, profile: str | None = None, fill_factor: float | None = None
+    ) -> None:
+        """Make the beams "uniform" (the default) or "gaussian", and set how much a Gaussian
+        beam fills the edge that cuts it; leave out what is not to change.
+
+        A Gaussian beam is cut off at its edge: the beam's width, the stop while the fields
+        fill it, or a scan mirror at rest. ``fill_factor`` is its 1/e^2 diameter over the
+        edge's diameter, from 0.1 to 10: 1 (the default) cuts it at the 1/e^2 radius, above 1
+        overfills the edge, below 1 underfills it. Spot sizes, best focus, the shares of light
         and the diffraction results (MTF, PSF, Strehl ratio, wavefront error) then count each
         ray by its brightness. Object points stay uniform, and the Airy radius is that of an
         evenly lit pupil.
@@ -218,7 +228,7 @@ class FieldMethods:
         Raises
         ------
         ValueError
-            If there is no such profile.
+            If there is no such profile, or the fill factor is out of range.
 
         Example
         -------
@@ -228,7 +238,11 @@ class FieldMethods:
         >>> bench.beam_profile, bool(bench.spots()[0].rms_radius < uniform)
         ('gaussian', True)
         """
-        self._call("set_beam_profile", profile=str(profile))
+        self._call(
+            "set_beam_profile",
+            profile=None if profile is None else str(profile),
+            fill_factor=None if fill_factor is None else float(fill_factor),
+        )
 
     @property
     def scan_mirror(self) -> ScanMirror:

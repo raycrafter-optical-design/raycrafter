@@ -43,10 +43,13 @@ Tests: unit `test_spot_weights` `test_pupil_fit` `test_physics` `test_fast_trace
   `field_curvature_reason` (also needs a fld off axis), `psf_reason`, `mtf_reason` (collimated output only);
   `unavailable_reasons` greys out MW's tabs. `first_order`: focal lengths and f-number worth
   quoting (none if `is_nearly_afocal`), for the summary and the reports (#130).
+  `has_afocal_output`: beams by `is_nearly_afocal`, object points by `images_at_infinity`
+  (collimated, image > 10x the longest lens f from the last lens, #166); EFL still quoted.
 - `c.distortion`: `compute_distortion` -> `DistortionResult`: grid distortion, and the curve
   against object height (finite object) or field angle (beams, against f-tan and f-theta, #48);
   traced by RaCr. With an afocal output (`c.availability.has_afocal_output`) the "image" is
-  the slopes (or angles) of the leaving rays and the scale the angular magnification (#124).
+  the slopes (or angles) of the leaving rays and the scale the angular magnification (#124);
+  for a finite object imaged at infinity, slope against object height, scale 1/f (#166).
 
 - `c.field_sweep`: `compute_footprint` -> `FootprintResult` (every fld's true spot on the IP;
   the selected fld scanned over +/- angle, and its chief ray over a grid of x and y angles (2D
@@ -429,3 +432,11 @@ collimation and gap optimisation keep the drawn ones for the rim. Rob chose hexa
 W: area-weighted rings were up to 32% off (AL7560); Gauss within 0.01% of a 30x64 sum on every
 evaluation design; no measurable fast-path cost. Rejected: Gauss rings drawn (no rim ray, uneven).
 X: 261201 Hexapolar spot rays are weighted by the pupil area they stand for
+
+### 261203 A finite object imaged at infinity: distortion on the leaving rays (#166)
+D: an object point's output is afocal (`availability.images_at_infinity`) if collimated and its
+on-axis image is over 10x the longest lens f from the last lens; distortion then compares output
+slopes with object height (scale 1/f); EFL and f-number still quoted; ZMX export ticks Afocal
+Image Space. Rob agreed. Zemax check: #203.
+W: the image plane's distance set the scale (-30 or -40 for one objective). The #124/#130 rule
+keeps one notion of "afocal". Checked by reversibility on AC254-050-A (1e-4 %).

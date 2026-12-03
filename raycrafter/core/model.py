@@ -569,6 +569,10 @@ class OpticalModel:
         """Make the beams uniform or Gaussian (see ``beam_profile.set_beam_profile``)."""
         beam_profile.set_beam_profile(self.state, profile)
 
+    def set_gaussian_fill_factor(self, fill_factor: float) -> None:
+        """Set how much Gaussian beams overfill their edge (see ``beam_profile.set_fill_factor``)."""
+        beam_profile.set_fill_factor(self.state, fill_factor)
+
     def set_scan_mirror(self, enabled: bool | None = None, **settings: Any) -> None:
         """Set the scan mirror on the source plane (see ``scan_mirror.set_scan_mirror``)."""
         scan_mirror.set_scan_mirror(self.state, enabled, **settings)

@@ -20,8 +20,9 @@ It is surface 1, so every later surface has a number one higher than in RayCraft
 If the output is afocal (``availability.has_afocal_output``), the file ticks Zemax's "Afocal
 Image Space", so that its distortion is measured on the angles of the leaving rays.
 
-A Gaussian beam profile is written as Zemax's Gaussian pupil apodization with factor 1
-(``set_gaussian_apodization``), where the file's entrance pupil is the beam's edge.
+A Gaussian beam profile is written as Zemax's Gaussian pupil apodization, with the factor
+that gives its fill factor (``set_gaussian_apodization``), where the file's entrance pupil is
+the beam's edge.
 
 A gap's medium is the glass of the surface in front of it, and is written as a model glass
 (``zmx_media``, which says how a window's material and the image's medium are written too).
@@ -108,7 +109,7 @@ def save_zmx(state: OpticalState, file_path: str) -> None:
     lines = set_glass_catalogues(lines, glass_catalogues(straight))
     lines = set_paraxial_opd_mode(lines)
     if writes_gaussian_apodization(straight):
-        lines = set_gaussian_apodization(lines)
+        lines = set_gaussian_apodization(lines, straight.gaussian_fill_factor)
     if has_afocal_output(straight):
         lines = set_afocal_image_space(lines)
     gap_mm = source_plane_stop_gap_mm(straight)
@@ -399,24 +400,27 @@ def writes_gaussian_apodization(state: OpticalState) -> bool:
     return not (state.scan_mirror.enabled and filled_stop(state) is None)
 
 
-def set_gaussian_apodization(lines: list[str]) -> list[str]:
-    """Give the file Zemax's Gaussian pupil apodization with factor 1: ``GFAC 1 1``.
+def set_gaussian_apodization(lines: list[str], fill_factor: float = 1.0) -> list[str]:
+    """Give the file Zemax's Gaussian pupil apodization: ``GFAC G 1``.
 
     Zemax's amplitude across the pupil is exp(-G rho^2) (rho the normalised pupil radius), so
-    its intensity is exp(-2 G rho^2); G = 1 is RayCrafter's profile, which is 1/e^2 at the edge.
+    its intensity is exp(-2 G rho^2). RayCrafter's is exp(-2 rho^2 / F^2) for a fill factor F
+    (``beam_profile``), so G = 1 / F^2: 1 where the edge is the 1/e^2 radius.
     Optiland 0.6.3 writes no apodization, so Zemax would analyse uniform light.
 
-    ``GFAC`` is the factor and then the type (0 none, 1 Gaussian) of the system apodization:
-    Zemax-saved files always carry ``GFAC 0 0``, and a factor and type of 1 read the same in
-    either order. Not yet confirmed in OpticStudio (round_apodization_01).
+    ``GFAC`` is taken to be the factor and then the type (0 none, 1 Gaussian) of the system
+    apodization: Zemax-saved files carry ``GFAC 0 0``. Not yet confirmed in OpticStudio
+    (round_apodization_01, which has a file with a factor other than 1 to settle the order).
     """
+    factor = 1.0 / fill_factor**2
     first_surface = next(number for number, line in enumerate(lines) if line.startswith("SURF "))
     header = [line for line in lines[:first_surface] if not line.startswith("GFAC ")]
     # Before the glass catalogues, where Zemax puts it.
     position = next(
         (number for number, line in enumerate(header) if line.startswith("GCAT ")), len(header)
     )
-    return [*header[:position], "GFAC 1 1", *header[position:], *lines[first_surface:]]
+    gfac = f"GFAC {factor:.10g} 1"
+    return [*header[:position], gfac, *header[position:], *lines[first_surface:]]
 
 
 def set_afocal_image_space(lines: list[str]) -> list[str]:

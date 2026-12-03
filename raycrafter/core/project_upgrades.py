@@ -226,6 +226,13 @@ def _upgrade_from_version_20(data: dict) -> dict:
     return data
 
 
+def _upgrade_from_version_21(data: dict) -> dict:
+    """Version 21 cut every Gaussian beam at its 1/e^2 radius: a fill factor of 1 (#141)."""
+    for design in designs_in(data):
+        design.setdefault("gaussian_fill_factor", 1.0)
+    return data
+
+
 # Format version -> function that turns a file of that version into the next version's layout.
 UPGRADES: dict[int, Callable[[dict], dict]] = {
     1: _upgrade_from_version_1,
@@ -248,4 +255,5 @@ UPGRADES: dict[int, Callable[[dict], dict]] = {
     18: _upgrade_from_version_18,
     19: _upgrade_from_version_19,
     20: _upgrade_from_version_20,
+    21: _upgrade_from_version_21,
 }

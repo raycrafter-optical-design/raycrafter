@@ -104,8 +104,9 @@ raycrafter/
 - **Checks only Rob can run in Zemax.** Whenever an issue needs Rob to check something in Zemax,
   label it `Test in Zemax` (Rob finds his work by that label) and add it to the tracking issue
   #176. The issue itself must say plainly what to run: the files and where they are, each step
-  in Zemax, the numbers expected, and what counts as a pass. The files and checklist go in a
-  round folder in `zemax_interop/`, in the format of the earlier rounds.
+  in Zemax, the numbers expected, and what counts as a pass. Files to test in Zemax, and their
+  checklist, go in the `evaluation` repo, never in a folder beside this one: the old
+  `zemax_interop/` folder is being retired and agents must not touch it.
 
 
 # Workflow
