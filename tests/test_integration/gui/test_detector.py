@@ -250,3 +250,15 @@ def test_leaving_the_pointer_cancels_nothing_but_hides_the_ghost(window, applica
     window.side_view.eventFilter(window.side_view.viewport(), QEvent(QEvent.Type.Leave))
     assert window.side_view.detector.placing
     assert not window.side_view.detector.ghost.isVisible()
+
+
+def test_the_bar_follows_a_curved_image(window):
+    place_detector(window, 150.0)
+    window.model.set_image_radius(-30.0)
+    window.recompute_and_redraw()
+
+    detector = window.side_view.detector
+    z, y = detector.bar.getData()
+    assert y.max() == pytest.approx(detector.half_height_mm)
+    assert z[-1] < detector.z - 0.1  # the rim lies towards the lenses
+    assert detector.is_at(QPointF(float(z[-1]), float(y[-1])))

@@ -1,4 +1,4 @@
-"""The detector on the side view: a thick bar on the image plane as tall as its active area.
+"""The detector on the side view: a thick bar on the image surface as tall as its active area.
 
 ``SideDetector`` draws the bench's detector and handles it with the mouse: hovering,
 selecting, and placing one, when a see-through ghost follows the pointer. It is kept apart from
@@ -11,11 +11,13 @@ from __future__ import annotations
 import copy
 from typing import TYPE_CHECKING
 
+import numpy as np
 import pyqtgraph as pg
 from PyQt6.QtCore import QPointF, Qt
 
 from raycrafter import palette
 from raycrafter.core.detector import place_detector
+from raycrafter.core.image_surface import image_profile, image_sag_mm, image_shape
 from raycrafter.core.state import Detector
 from raycrafter.gui.style import colour_with_alpha
 
@@ -80,7 +82,7 @@ class SideDetector:
                 self.view.detector_selected.emit(False)
             return
         self.z, self.half_height_mm = state.image_z, state.detector.half_height_mm
-        self.bar.setData([self.z, self.z], [-self.half_height_mm, self.half_height_mm])
+        self.bar.setData(*image_profile(state, self.half_height_mm))
         marked = self.hovered or self.selected  # then darker and wider
         self.bar.setPen(
             self._pen(
@@ -101,9 +103,11 @@ class SideDetector:
         if not self.bar.isVisible():
             return False
         margin_mm = GRAB_HALF_WIDTH_PX * self.plot_item.vb.viewPixelSize()[0]
-        return (
-            abs(view_point.x() - self.z) <= margin_mm and abs(view_point.y()) <= self.half_height_mm
-        )
+        if abs(view_point.y()) > self.half_height_mm:
+            return False
+        shape = image_shape(self.view.model.state)
+        sag_mm = float(image_sag_mm(shape, 0.0, view_point.y()))
+        return bool(abs(view_point.x() - self.z - np.nan_to_num(sag_mm)) <= margin_mm)
 
     # ------------------------------------------------------------ hover and select
 
@@ -182,7 +186,9 @@ class SideDetector:
 
     def _draw_ghost(self) -> None:
         half_height_mm = self.pending.half_height_mm
-        self.ghost.setData([self.ghost_z] * 2, [-half_height_mm, half_height_mm])
+        state = self.view.model.state
+        z, y = image_profile(state, half_height_mm)
+        self.ghost.setData(z + (self.ghost_z - state.image_z), y)
         see_through = colour_with_alpha(palette.DETECTOR, GHOST_ALPHA)
         self.ghost.setPen(self._pen(see_through, BAR_WIDTH_PX))
         self.ghost.show()

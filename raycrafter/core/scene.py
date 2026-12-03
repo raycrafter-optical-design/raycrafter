@@ -81,6 +81,7 @@ from raycrafter.core.scan_mirror import face_outline
 from raycrafter.core.state import (
     AXIS_START_Z,
     Detector,
+    DetectorShape,
     OpticalState,
     PlacedAperture,
     PlacedLens,
@@ -495,24 +496,46 @@ def ray_lines(paths: RayPaths) -> tuple[np.ndarray, ...]:
     return tuple(lines)
 
 
-def detector_object(detector: Detector, z_mm: float) -> SceneObject:
-    """The detector's active area: a flat plate, round or rectangular, in the image plane."""
+def detector_object(detector: Detector, z_mm: float, shape: ImageShape = FLAT_IMAGE) -> SceneObject:
+    """The detector's active area, round or rectangular: a flat plate in the image plane, or
+    bent to a curved image surface (``image_surface``)."""
     outline_x, outline_y = detector_outline(detector, AROUND_STEPS + 1)
-    outline = np.column_stack([outline_x, outline_y, np.full(outline_x.size, z_mm)])
-    # A fan of triangles from the middle to each side of the outline.
-    vertices = np.vstack([[0.0, 0.0, z_mm], outline[:-1]])
-    corner_count = len(outline) - 1
-    faces = np.array(
-        [[0, 1 + (index + 1) % corner_count, 1 + index] for index in range(corner_count)]
-    )
+    corners = np.column_stack([outline_x, outline_y])
+    if not shape.is_flat and detector.shape == DetectorShape.RECTANGLE:
+        corners = _subdivided(corners, AROUND_STEPS // 4)  # so that its sides can bend
+    around = corners[:-1]  # the outline is closed: its last point repeats the first
+    reach_mm = (1.0 - 1e-9) * min(abs(each) for each in shape)  # as far as the surface goes
+    around = around * np.minimum(1.0, reach_mm / np.hypot(*around.T))[:, np.newaxis]
+
+    # Rings from the middle out to the outline: one will do for a flat plate.
+    scales = np.linspace(0.0, 1.0, 2 if shape.is_flat else CAP_STEPS)[1:]
+    across = np.vstack([np.zeros((1, 2)), *(scale * around for scale in scales)])
+    vertices = np.column_stack([across, z_mm + image_sag_mm(shape, *across.T)])
+
+    count = len(around)
+    here = np.arange(count)
+    after = np.roll(here, -1)
+    faces = [np.column_stack([np.zeros(count, dtype=int), 1 + after, 1 + here])]  # the middle
+    for ring in range(len(scales) - 1):
+        inner, outer = 1 + ring * count, 1 + (ring + 1) * count
+        faces.append(np.column_stack([inner + here, inner + after, outer + after]))
+        faces.append(np.column_stack([inner + here, outer + after, outer + here]))
+    outline = vertices[-count:]
     return SceneObject(
         name="detector",
         kind=DETECTOR,
         colour=palette.DETECTOR,
         opacity=DETECTOR_OPACITY,
-        meshes=(Mesh(vertices, faces),),
-        lines=(outline,),
+        meshes=(Mesh(vertices, np.concatenate(faces)),),
+        lines=(np.vstack([outline, outline[:1]]),),
     )
+
+
+def _subdivided(points: np.ndarray, pieces: int) -> np.ndarray:
+    """The polyline through ``points`` (one per row) with each side cut into ``pieces``."""
+    fractions = np.linspace(0.0, 1.0, pieces, endpoint=False)[:, np.newaxis]
+    sides = [start + fractions * (end - start) for start, end in zip(points, points[1:])]
+    return np.vstack([*sides, points[-1:]])
 
 
 def _plane_object(
@@ -603,7 +626,11 @@ def build_scene(state: OpticalState) -> Scene:
     objects.append(in_space(image, legs_list, last_leg))
     if state.detector is not None:
         objects.append(
-            in_space(detector_object(state.detector, state.image_z), legs_list, last_leg)
+            in_space(
+                detector_object(state.detector, state.image_z, image_shape(state)),
+                legs_list,
+                last_leg,
+            )
         )
 
     # The axis bends at the axis point of each mirror.

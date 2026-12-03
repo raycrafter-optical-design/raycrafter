@@ -251,7 +251,10 @@ def image_half_height_mm(state: OpticalState) -> float:
 
 def image_profile(state: OpticalState, half_height_mm: float, points: int = 81) -> tuple:
     """The image surface in the side view (its tangential section), out to ``half_height_mm``
-    (less if the circle ends sooner): its z and y (mm, on the bench path)."""
+    (less if the circle ends sooner): its z and y (mm, on the bench path). A straight line is
+    given by its two ends."""
     reach = min(half_height_mm, abs(state.image_tangential_radius_mm))
+    if math.isinf(state.image_tangential_radius_mm):
+        points = 2
     y = np.linspace(-reach, reach, points)
     return state.image_z + image_sag_mm(image_shape(state), 0.0 * y, y), y

@@ -316,3 +316,30 @@ def test_a_toroid_is_drawn_in_3d_with_both_radii():
     expected = model.state.image_z + image_sag_mm(ImageShape(-80.0, -40.0), x, y)
     assert np.allclose(z, expected)
     assert np.ptp(z) > 0.5
+
+
+@pytest.mark.parametrize("kind", ["round", "rectangle"])
+@pytest.mark.parametrize("radii", [(-60.0, -60.0), (80.0, math.inf), (6.0, 6.0)])
+def test_the_detector_is_drawn_on_the_curved_image(kind, radii):
+    model = ideal_lens()
+    set_image_radius(model.state, *radii)
+    model.set_detector(shape=kind)
+    state = model.state
+    shape = image_shape(state)
+
+    detector = next(each for each in build_scene(state).objects if each.name == "detector")
+    (mesh,), (outline,) = detector.meshes, detector.lines
+    for points in (mesh.vertices, outline):
+        assert np.isfinite(points).all()
+        sag = image_sag_mm(shape, points[:, 0], points[:, 1])
+        assert points[:, 2] == pytest.approx(state.image_z + sag)
+
+    # Every triangle faces the same way, towards the lenses.
+    first, second, third = (mesh.vertices[mesh.faces[:, corner]] for corner in range(3))
+    assert (np.cross(second - first, third - first)[:, 2] <= 1e-12).all()
+
+    # The ray diagram's bar for the detector lies on the surface too.
+    figure = draw_ray_diagram(state, analysis.trace_fast(state))
+    bar = next(line for line in figure.axes[0].lines if line.get_linewidth() == 6)
+    z, y = bar.get_data()
+    assert z == pytest.approx(state.image_z + image_sag_mm(shape, 0.0 * y, y))

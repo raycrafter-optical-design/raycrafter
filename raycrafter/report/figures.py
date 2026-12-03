@@ -335,8 +335,7 @@ def draw_ray_diagram(
     if state.detector is not None:  # a thicker bar as tall as its active area
         half_height = state.detector.half_height_mm
         axes.plot(
-            [state.image_z, state.image_z],
-            [-half_height, half_height],
+            *image_profile(state, half_height),
             color=palette.DETECTOR,
             linewidth=6,
             solid_capstyle="butt",

@@ -67,7 +67,7 @@ report_3d, window, apertures, fold_mirrors, windows_media, detector, drop_downs,
   and `ImageRadiusControl`, the context bar page of a selected image: "Tangential R",
   "Sagittal R" and "Bowl" (keeps them equal; ticked on selection if they are). 0 = "flat";
   `ImageRadiusSpinBox.stepBy` steps the curvature, stopping at flat.
-- `detector_graphics`: the detector on the SV (`SideDetector`: bar, hover, select,
+- `detector_graphics`: the detector on the SV (`SideDetector`: bar on the image surface, hover, select,
   `start_placement`).
 - `detector_panel`: the Detector tab: light over the active area, fraction per fld.
 - `detector_settings`: the context bar's shape, size and Remove for a selected detector.
