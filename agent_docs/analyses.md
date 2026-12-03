@@ -432,3 +432,11 @@ collimation and gap optimisation keep the drawn ones for the rim. Rob chose hexa
 W: area-weighted rings were up to 32% off (AL7560); Gauss within 0.01% of a 30x64 sum on every
 evaluation design; no measurable fast-path cost. Rejected: Gauss rings drawn (no rim ray, uneven).
 X: 261201 Hexapolar spot rays are weighted by the pupil area they stand for
+
+### 261203 A finite object imaged at infinity: distortion on the leaving rays (#166)
+D: an object point's output is afocal (`availability.images_at_infinity`) if collimated and its
+on-axis image is over 10x the longest lens f from the last lens; distortion then compares output
+slopes with object height (scale 1/f); EFL and f-number still quoted; ZMX export ticks Afocal
+Image Space. Rob agreed. Zemax check: #203 (to confirm).
+W: the image plane's distance set the scale (-30 or -40 for one objective). The #124/#130 rule
+keeps one notion of "afocal". Checked by reversibility on AC254-050-A (1e-4 %).
