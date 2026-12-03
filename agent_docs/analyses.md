@@ -554,3 +554,26 @@ chief ray just off the axis. W: the two branches were each green: #199 removed t
 lens's -753 mm (virtual) and put the reference sphere about the wrong point. TWINKLE scan lens RMS wavefront (-8 deg) 0.096
 against Zemax's 0.057 waves, excitation 0.0003 against 0.0045; both are Zemax's again. Test: the pupil is the same
 with the beam offset or tilted sideways (`test_wavefront.py`).
+
+### 261204 Ideal lens at high NA: what is left against Zemax's OPD is not a missing term (#217)
+D: no code change. Per-ray check of `c.ideal_lens_path` against `rays_at_image.csv` `opd` (RayCrafter's
+phase = -Zemax's opd; rays at Zemax's px, py; positions at the image agree to 1e-15, so they are the
+same rays). SMOD4.5 per-ray rms difference (waves): 0 deg 2e-6, 5 deg 6e-4, 6.5 deg 0.0026, 7 deg 0.0038, 10 deg
+0.0195. Tangential fan (px = 0) agrees to 1e-5 at every field; all the difference is sagittal, a smooth
+-K x^2 r^2 quartic in the lens plane (K grows steeply with field), K ~ 7e-9 mm^-3 at 10 deg.
+W: not the reference sphere (R from inf to 12.5 mm, either sign: 0.01947 either way), not the polynomial
+(degree 3 to 6 identical), not the slopes' fit, not the path (straight, x-first, y-first, from vertex or
+beam middle, or along the pupil line with real traced rays: 0.0180-0.0204; the real-ray pupil line is
+mine to 2e-5). Optiland's OPD up to the lens is exactly Hamilton-consistent (gradient = L, M to 1e-12).
+Zemax's own W is not consistent with Zemax's own rays at 10 deg (transverse aberration against
+the gradient of W: slope -0.83 in x, -0.98 in y; ours -0.99, -1.00).
+W: why no path is "right": the bent rays n' tan' = n tan - r/f are not normal to a wavefront once the
+arriving light is aberrated. curl(n'L', n'M') = curl of the change in cosines, 1e-6 per mm rms on SMOD4.5 at 10 deg,
+0.3 waves over the pupil; so the phase added by the lens depends on the path, and Zemax's path (mode 1 "integrates the
+actual phase introduced by the surface for each ray traced") is not one of those tried. Zemax's per-ray
+OPD cannot be a local formula: own-slope integral (each ray's own arriving direction) is 7.5 waves off
+on the Galilean telescope; the integral with a locally linear arriving field is 0.017 off on axis where ours is 2e-6.
+N: the floor, 0.02 waves rms, is the same on the telescopes (0.022, 0.024) and SMOD4.5 at 10 deg. fold_SMOD45 RMS
+wavefront against field (0.0107 against 0.01) and SMOD4.5 RMS wavefront against field (-11.5 %) stay Partial/Fail.
+Left: the path Zemax integrates along. Next step if wanted: an OpticStudio run of one ideal lens with an
+aberrated plane wave in (e.g. a singlet with spherical aberration before it) and a sagittal-only fan.
