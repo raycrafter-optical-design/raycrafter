@@ -50,6 +50,7 @@ Tests: unit `test_spot_weights` `test_pupil_fit` `test_physics` `test_fast_trace
   traced by RaCr. With an afocal output (`c.availability.has_afocal_output`) the "image" is
   the slopes (or angles) of the leaving rays and the scale the angular magnification (#124);
   for a finite object imaged at infinity, slope against object height, scale 1/f (#166).
+  Afocal f-theta is Zemax's tan(leaving angle) / (m * field angle) - 1, not the angle's (#211).
 
 - `c.field_sweep`: `compute_footprint` -> `FootprintResult` (every fld's true spot on the IP;
   the selected fld scanned over +/- angle, and its chief ray over a grid of x and y angles (2D
@@ -233,7 +234,8 @@ result's `airy_note`, `figures.note_airy`, `analysis_panels.show_airy_note`).
   distortion gives that same number in focal image space, and -0.2416 % with "Afocal Image
   Space" ticked, which RaCr's directions reproduce to 1e-6 % (`test_zemax_values`). The f-theta
   grid's corner is compared component by component (slope angles, as for beams on an image
-  plane), so it differs from the curve along y by the angle's third-order term.
+  plane), so it differs from the curve along y by the angle's third-order term. (Superseded:
+  for a collimated output the f-theta grid now holds slopes too, as the curve does, #211.)
 - f-number needs an extra trace: never on the fast path during a drag.
 - OL's wavefront quantities (OPD) are wrong off axis for ideal (paraxial) lenses (upstream
   bug; corrected by `c.ideal_lens_path`); field curvature ignores a ZMX stop pivot (#24).
@@ -440,3 +442,10 @@ slopes with object height (scale 1/f); EFL and f-number still quoted; ZMX export
 Image Space. Rob agreed. Zemax check: #203.
 W: the image plane's distance set the scale (-30 or -40 for one objective). The #124/#130 rule
 keeps one notion of "afocal". Checked by reversibility on AC254-050-A (1e-4 %).
+
+### 261203 Afocal f-theta distortion follows Zemax: tan(leaving angle) against m * angle (#211)
+For a collimated output Zemax's f-theta is tan(theta_out) / (m theta_in) - 1 (its "Real" and
+"Ref. Cosine"); RaCr had theta_out / (m theta_in) - 1, 7.53 % against 4.82 % on
+keplerian_telescope_no_eye. Decided (Rob) to report Zemax's number, with the plot title saying
+"output tan θ vs m·θ" so the meaning stays clear. Focused images are unchanged. The f-theta grid
+for an afocal output now holds slopes, so its axis labels are the f-tan ones.

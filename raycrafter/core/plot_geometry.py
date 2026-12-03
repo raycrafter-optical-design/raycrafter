@@ -838,7 +838,12 @@ def distortion_title(result: DistortionResult) -> str:
     # "+ 0.0" turns a rounded -0.000 into 0.000.
     title = f"Max distortion {round(largest, 3) + 0.0:+.3f}%"
     if result.is_angle_field:
-        measured_on = ", output angles" if result.output_angles else ""
+        measured_on = ""
+        if result.output_angles:
+            # Zemax's rule: the tangent of the leaving angle against m times the field angle.
+            measured_on = (
+                ", output tan θ vs m·θ" if result.mapping == "f-theta" else ", output angles"
+            )
         title += f" ({MAPPING_NAMES[result.mapping]}{measured_on})"
     elif result.output_angles:
         title += " (output angles)"
