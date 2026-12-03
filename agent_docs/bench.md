@@ -27,7 +27,7 @@ Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane
   `face_axes`, `rim_points` (outline for drawing). Traced unfolded, as a tilted air surface with
   the face's outline (`c.optic_builder`); `z` stays distance along the light.
 - `c.windows`: flat plates (#185): `make_window`, `set_window` (placed as a replaced lens:
-  locked gaps first, else centred), `WINDOW_COATINGS` (Thorlabs and Edmund tables). A window
+  locked gaps first, else centred; None keeps a setting), `named_coating`, `WINDOW_COATINGS` (Thorlabs and Edmund tables). A window
   is a `PlacedLens` with `window` (`WindowSpec`: material, thickness, coating) set.
 - `c.media`: a medium in a gap (#186): `set_gap_medium` (with `joined_gaps` across open
   apertures), `open_aperture_problem`, `check_numerical_apertures`, `medium_index`. Kept as

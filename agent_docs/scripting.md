@@ -2,10 +2,10 @@
 
 ## Scope
 `raycrafter.api` `raycrafter.analysis_methods` `raycrafter.aperture_methods` `raycrafter.assembly_methods`
-`raycrafter.detector_methods` `raycrafter.fold_mirror_methods` `raycrafter.sweep_methods` `raycrafter.collimation_methods` `raycrafter.named_design_methods` `raycrafter.stop_methods` `raycrafter.plane_methods` `raycrafter.field_methods` `raycrafter.gap_methods` `raycrafter.glass_methods` `raycrafter.wavefront_methods` `raycrafter.polychromatic_methods` `raycrafter.image_methods` `raycrafter.label_methods`
+`raycrafter.detector_methods` `raycrafter.fold_mirror_methods` `raycrafter.sweep_methods` `raycrafter.collimation_methods` `raycrafter.named_design_methods` `raycrafter.stop_methods` `raycrafter.plane_methods` `raycrafter.field_methods` `raycrafter.gap_methods` `raycrafter.glass_methods` `raycrafter.wavefront_methods` `raycrafter.polychromatic_methods` `raycrafter.image_methods` `raycrafter.label_methods` `raycrafter.window_methods` `raycrafter.medium_methods` `raycrafter.material_info`
 `raycrafter.design_files` `raycrafter.__init__` `raycrafter.worker_process` `ct.*` `m.*`. Window end of the link: `g.agent_link`
 (gui.md).
-Tests: unit `test_api` `test_mcp_tools` `test_mcp_server` `test_agent_link` `test_fold_mirror_api`;
+Tests: unit `test_api` `test_mcp_tools` `test_mcp_server` `test_agent_link` `test_fold_mirror_api` `test_windows_media_api`;
 integration `test_tool_process`; gui `test_window` (agent edits the open window) and
 `test_agent_activity`. `test_api` runs the docstring examples of `Bench`, every `*_methods` mixin,
 `design_files` and `l.selection`.
@@ -22,6 +22,18 @@ integration `test_tool_process`; gui `test_window` (agent edits the open window)
 - `ct.detector_tools`: `DesignTools` mixin: get, set and remove the detector.
 - `ct.label_tools`: `DesignTools` mixin: `set_label`, `rename_assembly` (#109). Bench side:
   `raycrafter.label_methods`. `get_design` gives every element's `name` and `label`.
+- `ct.window_tools`: `DesignTools` mixin: `add_window`, `set_window` (None keeps a setting),
+  `list_window_options` (#189); `window_properties` gives `get_design` each lens's `is_window` /
+  `window`. Bench side: `raycrafter.window_methods` (`ElementInfo.is_window`, `window_material`,
+  `window_coating`; size is `clear_diameter_mm` / `thickness_mm`). A window stays `type` "lens".
+- `ct.medium_tools`: `DesignTools` mixin: `set_gap_medium` (the gap behind an element; behind the
+  last one the image gap), `set_source_medium`, `list_media` (#189). `get_design` gives each
+  element's `medium_after`, `source.medium` and `image_medium` (`medium_properties`). Bench side:
+  `raycrafter.medium_methods` (also `source_medium`, `image_medium`, `medium_label`;
+  `ElementInfo.medium_after`). `raycrafter.material_info`: `MaterialInfo` for the lists.
+  A material or medium is a name, a label, or a custom model glass from `refractive_index` +
+  `abbe_number` (+ `line` d or e): `c.materials.resolve_material` does that, `c.windows.named_coating`
+  the coating; the tools only pass the arguments.
 - `ct.stop_tools`: `DesignTools` mixin: get and set the aperture stop; make the flds fill it.
 - `ct.fold_mirror_tools`: `DesignTools` mixin: `add_mirror`, `insert_mirror`, `set_mirror` (fold
   mirrors, `c.fold_mirrors`), `get_position_in_space` (`c.fold_path`). Bench side:
