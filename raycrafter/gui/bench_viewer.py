@@ -55,10 +55,8 @@ ROW_KIND_ROLE = Qt.ItemDataRole.UserRole  # where each row keeps (kind, index)
 WINDOW_SIZE_PX = (720, 360)
 WINDOW_MARGIN_PX = 6  # round the list, which takes the rest of the window
 DELETE_ICON_PX = 14
-FIELD_SECTION_ROW = 1  # the "Fields" heading's place among the top-level rows
-IMAGE_ROW = 2  # the image plane's, after the two headings
-SECTION_GAP_FRACTION = 1 / 3  # extra room above "Fields", as a share of a row's height
-SECTION_RULE_PX = 2  # the line between the elements and the fields
+SECTION_GAP_FRACTION = 1 / 3  # extra room above a later section, as a share of a row's height
+SECTION_RULE_PX = 2  # the line that closes a section, above the next one's heading
 INDEX_TIP = "The indices the Python API and AI agents use, e.g. bench.elements[0] or element=0"
 
 
@@ -132,15 +130,16 @@ def field_rows(state: OpticalState) -> list[tuple[str, int, list[str]]]:
 class BenchRowDelegate(QStyledItemDelegate):
     """Draws the bench list's rules, which Qt's tree has no setting for.
 
-    A faint line follows each column but the last, on every row except the section headings,
-    and the "Fields" heading has a third of a row more room above it, under a heavier line
-    that closes the elements.
+    The list is in sections ("Elements", "Fields", "Other"), each a top-level row with its
+    rows inside it. A faint line follows each column but the last, on every row except the
+    headings, and each heading after the first has a third of a row more room above it, under
+    a heavier line that closes the section before.
     """
 
     def sizeHint(self, option: QStyleOptionViewItem, index: QModelIndex) -> QSize:
-        """The usual size; the "Fields" heading is taller by ``SECTION_GAP_FRACTION``."""
+        """The usual size; a heading after the first is taller by ``SECTION_GAP_FRACTION``."""
         size = super().sizeHint(option, index)
-        if is_fields_heading(index):
+        if is_later_heading(index):
             size.setHeight(round(size.height() * (1.0 + SECTION_GAP_FRACTION)))
         return size
 
@@ -148,7 +147,7 @@ class BenchRowDelegate(QStyledItemDelegate):
         """The cell as usual (the heading's text at the bottom of its taller row), then its
         rules."""
         rect = option.rect
-        if is_fields_heading(index):
+        if is_later_heading(index):
             option = QStyleOptionViewItem(option)
             extra_px = round(rect.height() * SECTION_GAP_FRACTION / (1.0 + SECTION_GAP_FRACTION))
             option.rect = rect.adjusted(0, extra_px, 0, 0)
@@ -160,7 +159,7 @@ class BenchRowDelegate(QStyledItemDelegate):
             painter.setPen(QPen(QColor(palette.TABLE_RULE), 1))
             right = rect.right() + 0.5
             painter.drawLine(QPointF(right, rect.top()), QPointF(right, rect.bottom() + 1))
-        if is_fields_heading(index):
+        if is_later_heading(index):
             painter.setPen(QPen(QColor(palette.BORDER), SECTION_RULE_PX))
             top = rect.top() + SECTION_RULE_PX / 2
             painter.drawLine(QPointF(rect.left(), top), QPointF(rect.right() + 1, top))
@@ -168,13 +167,13 @@ class BenchRowDelegate(QStyledItemDelegate):
 
 
 def is_heading(index: QModelIndex) -> bool:
-    """True for a cell of a section heading ("Elements" or "Fields")."""
-    return not index.parent().isValid() and index.row() != IMAGE_ROW
+    """True for a cell of a section heading: every top-level row is one."""
+    return not index.parent().isValid()
 
 
-def is_fields_heading(index: QModelIndex) -> bool:
-    """True for a cell of the "Fields" heading."""
-    return not index.parent().isValid() and index.row() == FIELD_SECTION_ROW
+def is_later_heading(index: QModelIndex) -> bool:
+    """True for a cell of a section heading other than the first."""
+    return is_heading(index) and index.row() > 0
 
 
 class BenchViewer(QDialog):
@@ -222,16 +221,20 @@ class BenchViewer(QDialog):
         self.tree.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
         self.element_section = QTreeWidgetItem(["", "Elements"])
         self.field_section = QTreeWidgetItem(["", "Fields"])
+        # Whatever is neither an element nor a field: for now, the image plane.
+        self.other_section = QTreeWidgetItem(["", "Other"])
         self.image_row = QTreeWidgetItem(["", "Image plane"])
         self.image_row.setData(0, ROW_KIND_ROLE, (IMAGE, 0))
-        for section in (self.element_section, self.field_section):
+        self.other_section.addChild(self.image_row)
+        self.sections = [self.element_section, self.field_section, self.other_section]
+        for section in self.sections:
             section.setFlags(Qt.ItemFlag.ItemIsEnabled)  # a heading: not selectable
             font = section.font(1)
             font.setBold(True)
             section.setFont(1, font)
-        self.tree.addTopLevelItems([self.element_section, self.field_section, self.image_row])
-        self.element_section.setExpanded(True)
-        self.field_section.setExpanded(True)
+        self.tree.addTopLevelItems(self.sections)
+        for section in self.sections:
+            section.setExpanded(True)
 
         self.delete_button = QToolButton()
         self.delete_button.setObjectName("deleteButton")

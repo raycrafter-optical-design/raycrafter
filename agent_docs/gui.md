@@ -143,7 +143,8 @@ report_3d, window, apertures, fold_mirrors, windows_media, detector, drop_downs,
   `~/.raycrafter`; GUI tests redirect it in their `conftest.py`). `lens_replacement`: replace actions. `gap_optimiser`: collimate/focus
   dialogs. `report_actions`: live report. `view_3d`: 3D window (draws `c.scene`).
 - `bench_viewer`: read-only list of lenses/flds with API indices (Index header's tooltip);
-  `BenchRowDelegate` draws its column rules and the heavier rule and gap before "Fields";
+  sections Elements, Fields, Other (the IP; more may join it); `BenchRowDelegate` draws the
+  column rules and a heavier rule and gap before each section after the first;
   Delete is a small red cross (`tool_icons.delete_icon`) at the bottom right.
 - `agent_link`: window end of the agent link (server is `ct.link`); runs agent and connected
   Bench calls on the window's OM, on the Qt thread, except slow analyses, which go to
