@@ -71,6 +71,9 @@ table.data td { border-bottom: 1px solid var(--faint); padding: 3px 8px 3px 0; }
 .findings p { margin: 0 0 6px; font-size: 14px; }
 .tables { display: flex; flex-wrap: wrap; gap: 0 32px; align-items: flex-start; }
 .tables table.data { flex: 1 1 360px; width: auto; }
+/* The Seidel coefficients (#229): the surfaces' table takes a row of its own; no number breaks. */
+.tables table.data.full-row { flex-basis: 100%; }
+table.data.numbers td { white-space: nowrap; }
 p.warning { margin: 10px 0 24px; padding: 9px 14px; border-left: 4px solid var(--orange); background: white;
   border-radius: 6px; font-size: 14px; }
 p.warning a { color: var(--accent); }

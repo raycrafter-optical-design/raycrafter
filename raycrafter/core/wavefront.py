@@ -140,6 +140,11 @@ class PupilWave:
     # Its place in the grid across the pupil.
     row: np.ndarray = field(default_factory=lambda: np.empty(0, dtype=int))
     column: np.ndarray = field(default_factory=lambda: np.empty(0, dtype=int))
+    # Its place in the entrance pupil, as a fraction of its radius (x, y).
+    pupil_x: np.ndarray = field(default_factory=lambda: np.empty(0))
+    pupil_y: np.ndarray = field(default_factory=lambda: np.empty(0))
+    # Where it meets the image plane (x, y in mm; n x 2).
+    image_mm: np.ndarray = field(default_factory=lambda: np.empty((0, 2)))
     # Of its wave: the square root of the ray's brightness (``beam_profile.ray_weights``).
     amplitude: np.ndarray = field(default_factory=lambda: np.empty(0))
     fraction_through: float = 0.0  # of the light launched
@@ -201,6 +206,12 @@ class PupilWave:
         weighted = basis * self.amplitude[:, None]
         coefficients = np.linalg.lstsq(weighted, self.phase_mm * self.amplitude, rcond=None)[0]
         return coefficients, self.phase_mm - basis @ coefficients
+
+    def psf_centre_mm(self) -> tuple[float, float]:
+        """Where the tilt of the wavefront puts the image: the centroid of the PSF (offsets
+        from P, mm)."""
+        coefficients = self._tilt_fit(wavelets=True)[0]
+        return -float(coefficients[1]), -float(coefficients[2])
 
     @property
     def error_waves(self) -> np.ndarray:
@@ -278,13 +289,12 @@ class PupilWave:
         area wide enough to take in the secondary maxima of an aberrated image, then looks
         ever more closely around the brightest place found.
         """
-        coefficients = self._tilt_fit(wavelets=True)[0]
-        x, y = -float(coefficients[1]), -float(coefficients[2])
+        x, y = self.psf_centre_mm()
         airy_mm = self.airy_radius_mm
         half_width = max(
             PEAK_SEARCH_AIRY_RADII * airy_mm, PEAK_SEARCH_SPOT_RADII * self.spot_rms_mm
         )
-        half_width = min(half_width, _widest_without_aliasing_mm(self))
+        half_width = min(half_width, widest_without_aliasing_mm(self))
         pixels = PEAK_SEARCH_MOST_PIXELS
         if np.isfinite(half_width / airy_mm):
             wanted = 2 * int(np.ceil(half_width / (PEAK_SEARCH_STEP_AIRY_RADII * airy_mm))) + 1
@@ -401,6 +411,29 @@ def trace_wavefronts(
     return waves
 
 
+def trace_pupil_points(
+    state: OpticalState, lights: list[AnyField], pupil_x: np.ndarray, pupil_y: np.ndarray
+) -> list[PupilWave]:
+    """The pupil waves of fields traced through only the given points of the unit pupil
+    (as ``trace_wavefronts``, but with no grid and no fitting to the light that gets
+    through): for fans of rays across the pupil. Each ray's ``row`` and ``column`` are its
+    number in ``pupil_x``."""
+    waves = [PupilWave(light.wavelength_nm) for light in lights]
+    if not state.lenses:
+        return [replace(wave, unavailable_reason="No lens on the bench") for wave in waves]
+    numbers = np.arange(np.size(pupil_x))
+    return _trace_lights(
+        state,
+        build_optic(state),
+        lights,
+        np.asarray(pupil_x, dtype=float),
+        np.asarray(pupil_y, dtype=float),
+        numbers,
+        numbers,
+        _exit_pupil_to_image_mm(state),
+    )
+
+
 def _box_grid(
     box: LightBox, samples_across: int
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
@@ -490,6 +523,7 @@ def _trace_lights(
         wave.wavelet_m = index * wave_directions[1:, 1][through]
         wave.image_index = index
         wave.row, wave.column = row[through], column[through]
+        wave.pupil_x, wave.pupil_y = grid_x[through], grid_y[through]
         brightness = ray_weights(state, light, pupil_x, pupil_y)[1:]
         wave.amplitude = np.sqrt(brightness[through])
         wave.fraction_through = share(through, brightness)
@@ -502,6 +536,7 @@ def _trace_lights(
         on_image = positions[1:, :2][through]
         slopes = directions[1:, :2][through] / directions[1:, 2:][through]
         at_last = on_image + slopes * to_last_mm
+        wave.image_mm = on_image
         wave.spot_rms_mm = _rms_spread(on_image)
         wave.focus_ratio = wave.spot_rms_mm / max(_rms_spread(at_last), 1e-12)
     return waves
@@ -626,10 +661,10 @@ def output_is_collimated(state: OpticalState, light: AnyField) -> bool:
 def psf_unavailable_reason(state: OpticalState) -> str:
     """Why the selected field has no PSF ("" if it has one)."""
     (wave,) = trace_wavefronts(state, [state.selected_field], PSF_PUPIL_SAMPLES)
-    return _no_psf_reason(wave)
+    return no_image_reason(wave)
 
 
-def _no_psf_reason(wave: PupilWave) -> str:
+def no_image_reason(wave: PupilWave) -> str:
     """Why a pupil wave makes no image ("" if it does)."""
     if wave.unavailable_reason or wave.has_image:
         return wave.unavailable_reason
@@ -648,7 +683,7 @@ def compute_psf(state: OpticalState, pixel_um: float | None = None) -> PsfResult
     number = state.selected_field_index
     light = state.selected_field
     (wave,) = trace_wavefronts(state, [light], PSF_PUPIL_SAMPLES)
-    reason = _no_psf_reason(wave)
+    reason = no_image_reason(wave)
     if reason:
         return PsfResult(number, light.wavelength_nm, unavailable_reason=reason)
     if not wave.is_resolved:
@@ -677,7 +712,7 @@ def compute_psf(state: OpticalState, pixel_um: float | None = None) -> PsfResult
     half_width_mm = max(
         PSF_HALF_WIDTH_AIRY * wave.airy_radius_mm, PSF_SPOT_MARGIN * wave.spot_rms_mm
     )
-    half_width_mm = min(half_width_mm, _widest_without_aliasing_mm(wave))
+    half_width_mm = min(half_width_mm, widest_without_aliasing_mm(wave))
     offsets = np.linspace(-half_width_mm, half_width_mm, PSF_PIXELS)
     x_mm, y_mm = peak_mm[0] + offsets, peak_mm[1] + offsets
     if pixel_um is not None:
@@ -689,7 +724,7 @@ def compute_psf(state: OpticalState, pixel_um: float | None = None) -> PsfResult
     return result
 
 
-def _widest_without_aliasing_mm(wave: PupilWave) -> float:
+def widest_without_aliasing_mm(wave: PupilWave) -> float:
     """How far from the middle (mm) the sum over the rays holds: further out, the phase
     between neighbouring rays changes too fast and the pattern repeats."""
     grid = np.full((2, wave.row.max() + 1, wave.column.max() + 1), np.nan)

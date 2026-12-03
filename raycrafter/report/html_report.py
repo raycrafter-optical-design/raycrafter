@@ -3,10 +3,11 @@
 The report has the ray diagram across the top, a 3D view of the design that can be turned
 round (``raycrafter.report.viewer_3d``), and the analysis plots below them (spot diagram,
 through-focus, MTF, ray fan, field curvature, footprint, RMS spot radius, vignetting and
-Strehl ratio against field angle, the point spread function
-and, with a field off the axis, two of distortion; with real glass, transmission and pulse
-dispersion; with several wavelengths, the spot, MTF and focus shift of them all), with a row
-of summary tiles. Every plot has a "?" button that opens a note explaining how to
+Strehl ratio against field angle, the point spread function, the wavefront map and OPD fan,
+encircled energy, the angle of incidence against image height, the Seidel coefficients
+(``aberration_report``) and, with a field off the axis, two of distortion; with real glass,
+transmission and pulse dispersion; with several wavelengths, the spot, MTF and focus shift of
+them all), with a row of summary tiles. Every plot has a "?" button that opens a note explaining how to
 read it. Plots are inline SVG and the style sheet and scripts (in ``assets``) are copied into
 the page, so the result is a single HTML file that can be shared, and needs no other files or
 internet connection. The app shows it as a page that updates itself (``raycrafter.report.live_report``).
@@ -71,6 +72,7 @@ from raycrafter.core.state import (
 )
 from raycrafter.core.stop import stop_index
 from raycrafter.report import figures, viewer_3d
+from raycrafter.report.aberration_report import seidel_card, wavefront_detail_cards
 from raycrafter.report.crossing_report import crossing_body, top_note_html
 from raycrafter.report.explanations import (
     EXPLANATIONS,
@@ -535,7 +537,9 @@ def build_report_html(model: OpticalModel) -> str:
     ]
 
     cards += wavefront_cards(model)
+    cards += [card_html(**card) for card in wavefront_detail_cards(state)]
     cards += colour_cards(model)
+    cards.append(card_html(**seidel_card(state)))
 
     vignetting = model.compute_vignetting()
     cards.append(

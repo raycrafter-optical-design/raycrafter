@@ -4,11 +4,13 @@
 `c.analysis` `c.mtf` `c.distortion` `c.field_sweep` `c.collimation` `c.focal_rays` `c.overlays`
 `c.glass_path` `c.transmission` `c.dispersion` `c.vignetting` `c.wavefront` `c.ideal_lens_path`
 `c.polychromatic` `c.beam_crossing` `c.image_simulation` `c.focus_curves` `c.availability`
-`c.pupil_fit` `c.best_focus` `c.spot_pupil`.
+`c.pupil_fit` `c.best_focus` `c.spot_pupil` `c.seidel` `c.wavefront_map` `c.encircled_energy`
+`c.telecentricity`.
 Tests: unit `test_spot_weights` `test_pupil_fit` `test_physics` `test_fast_trace` `test_distortion` `test_field_sweep`
 `test_back_aperture` `test_collimation` `test_focal_rays` `test_overlays` `test_glass` `test_vignetting` `test_wavefront`
 `test_ideal_lens_path` `test_media_analyses` `test_polychromatic` `test_beam_crossing` `test_image_simulation`
-`test_availability` `test_mtf` `test_fold_mirror_analyses` `test_field_curvature`; gui `test_report_3d` (distortion tab), `test_availability`. A new analysis needs a check against a known value (CLAUDE.md).
+`test_availability` `test_mtf` `test_fold_mirror_analyses` `test_field_curvature` `test_seidel`
+`test_wavefront_map` `test_encircled_energy` `test_telecentricity`; gui `test_report_3d` (distortion tab), `test_availability`. A new analysis needs a check against a known value (CLAUDE.md).
 
 ## Map
 - `c.analysis`: result dataclasses (`SpotResult` `RayPaths` `SystemSummary` `FNumberResult`
@@ -116,9 +118,32 @@ choose, as Zemax's plot, else -1 to 1) and
   refined to `FINE_PUPIL_SAMPLES` where too steep, and no PSF or Strehl if still too steep.
   Where the first grid over the whole pupil has blocked rays (`PupilWave.some_rays_cut`),
   `c.pupil_fit.find_light_box` finds the light and the same number of rays are laid over its box
-  (`_box_grid`; `fraction_through` from the area they stand for). GUI `g.wavefront_panels`; report
-  `r.wavefront_figures`.
+  (`_box_grid`; `fraction_through` from the area they stand for). `PupilWave` also keeps each
+  ray's `pupil_x/y` and `image_mm`; `trace_pupil_points` traces chosen pupil points (fans);
+  `no_image_reason`, `widest_without_aliasing_mm`, `psf_centre_mm` are shared with
+  `c.encircled_energy`. GUI `g.wavefront_panels`; report `r.wavefront_figures`.
 
+- Report only for now (#229, Rob's choice), no panel, no OM wrapper (`r.aberration_report`
+  calls them on the OS; `PLOT_KINDS` gives them to scripts and agents):
+  - `c.seidel`: `compute_seidel` -> `SeidelResult` (per lens surface S1-S5, CL, CT in mm,
+    Welford/Zemax signs; `sums`, `wavefront_coefficients_waves` W040 = S1/8 ...). From OL's
+    `optic.aberrations.third_order()` on `build_optic_for_beam` or `build_optic_for_object` with the largest
+    fld as full field and every fld wavelength added; OL's sums are minus Welford's, so turned
+    round (`test_seidel`: S4 = H^2 c dn/(n n'), CL = h^2 phi/V, W040 = -rim OPD at paraxial
+    focus). Stop: filled stop else first lens front (beam offsets, pivots ignored). Refused:
+    any ideal lens (OL gives it no terms), afocal output. Rows: lens surfaces only (mirrors and
+    apertures add nothing, so fold-mirror invariance holds).
+  - `c.wavefront_map`: `compute_wavefront_map` (selected fld, 65-grid of `trace_wavefronts`,
+    OPD from the chief ray, nothing removed, as Zemax; P-V, RMS, RMS without tilt) and
+    `compute_opd_fan` (each fld wavelength, 101-ray y and x fans via
+    `wavefront.trace_pupil_points`). Collimated output: against a plane wave.
+  - `c.encircled_energy`: `compute_encircled_energy`: diffraction (PSF on a square grid,
+    ring-averaged, integrated 2 pi r I dr, over the whole PSF by Parseval, `_whole_psf`),
+    geometric (same rays' landing points, `PupilWave.image_mm`), perfect lens 1 - J0^2 - J1^2.
+    Within 0.006 of the perfect lens: the grid's stepped rim adds light to the rings.
+  - `c.telecentricity`: `compute_incident_angles` -> `IncidentAngleResult`: selected fld swung
+    0 to max (`swung_to_angle`), chief and pupil y = +-1 rays, angle to the image surface's
+    normal in the meridional plane, against chief ray image height.
 - `c.beam_crossing`: `compute_beam_crossing` -> `BeamCrossingResult` (#57): for beams at two or
   more angles leaving collimated, the selected fld swung from 0, each beam centre as a line behind
   the lenses: crossing z against angle, movement on any plane, plane of least movement, and for
@@ -638,3 +663,7 @@ axis). N: not explained, `fold_SMOD45` 10 deg sagittal: index-linear 0.068 again
 tangential one is explained, 0.0856 -> 0.0138); the Debye sum disagrees with both there by 0.12 to
 0.16. Proposed in the evaluation: compare with Zemax's Huygens MTF where the nonlinearity is over
 0.005.
+
+### 261203 Seidel, wavefront map and OPD fan, encircled energy, incident angle: report only (#229)
+D: four Zemax analyses we lacked go into the web report and `PLOT_KINDS` only; no window tab yet.
+W: Rob's choice; where they go in the window waits on the layout question (#230).

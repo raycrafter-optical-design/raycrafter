@@ -1,0 +1,197 @@
+"""The Seidel (third-order) aberration coefficients of the design, surface by surface (#229).
+
+The five Seidel sums say how much of each third-order (primary) aberration the design has, and
+the share of each surface says where it comes from, which is why they are taught: a design is
+improved by changing the surfaces that contribute most. As in Zemax's "Seidel Coefficients" and
+"Seidel Diagram", each surface has
+
+- S1 spherical aberration, S2 coma, S3 astigmatism, S4 Petzval field curvature, S5 distortion
+  (Welford's sums, in mm), and
+- CL axial (longitudinal) colour and CT lateral (transverse) colour, between the shortest and
+  longest wavelengths of the design's fields (both 0 with only one wavelength).
+
+The wavefront aberration coefficients follow from the sums: W040 = S1 / 8 (spherical),
+W131 = S2 / 2 (coma), W222 = S3 / 2 (astigmatism), W220 = (S3 + S4) / 4 (field curvature,
+sagittal) and W311 = S5 / 2 (distortion); they are given in waves of the selected field. A
+positive S1 is the undercorrected spherical aberration of a simple positive lens.
+
+They come from Optiland's paraxial marginal and chief rays (``optiland.aberrations``), in the
+Optiland system set up with its own object, pupil and field (``optic_builder.build_optic_for_beam``
+or ``build_optic_for_object``): the selected field's beam diameter or NA (or whatever fills a
+filled stop), with the largest field of the design as the full field. Its stop is a filled stop,
+else the front of the first lens: a beam's offset, a pivot in front of the first lens, vignetting
+factors and fold mirrors' clipping play no part. Those change only coma, astigmatism, distortion
+and lateral colour (they move the chief ray), not spherical aberration, Petzval curvature or
+axial colour.
+
+Optiland's ideal (paraxial) lens is not given Seidel terms of its own, so a design with one is
+refused. A collimated output (an afocal design) has no image to measure the transverse terms in,
+so it is refused too.
+
+It has no Qt code.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+import numpy as np
+
+from raycrafter.core.availability import has_afocal_output
+from raycrafter.core.field_sweep import default_max_angle_deg, why_no_sweep
+from raycrafter.core.fields import field_height_mm, source_to_lens_mm
+from raycrafter.core.optic_builder import build_optic_for_beam, build_optic_for_object
+from raycrafter.core.state import (
+    BeamField,
+    ObjectPoint,
+    OpticalState,
+    PlacedAperture,
+    PlacedLens,
+    PlacedMirror,
+)
+
+# The names of the seven terms, in the order of ``SeidelResult.terms``.
+TERM_NAMES = ("S1", "S2", "S3", "S4", "S5", "CL", "CT")
+TERM_TITLES = {
+    "S1": "spherical",
+    "S2": "coma",
+    "S3": "astigmatism",
+    "S4": "field curvature",
+    "S5": "distortion",
+    "CL": "axial colour",
+    "CT": "lateral colour",
+}
+IDEAL_LENS_REASON = "Seidel coefficients need real surfaces: this design has an ideal lens"
+AFOCAL_REASON = "Seidel coefficients need an image: this design's output is collimated"
+NO_LENS_REASON = "No lens on the bench"
+
+
+@dataclass
+class SeidelResult:
+    """The Seidel coefficients of each surface of the design (mm), and their sums."""
+
+    wavelength_nm: float  # the selected field's: the paraxial rays' wavelength
+    # The two wavelengths the colour terms are between (equal with only one wavelength).
+    colour_wavelengths_nm: tuple[float, float] = (float("nan"), float("nan"))
+    full_field: str = ""  # what the chief ray's field is, in words (e.g. "5 deg")
+    surface_labels: list[str] = field(default_factory=list)  # e.g. "L1 front"
+    # One row per surface, one column per term (``TERM_NAMES``).
+    terms: np.ndarray = field(default_factory=lambda: np.empty((0, len(TERM_NAMES))))
+    unavailable_reason: str = ""
+
+    @property
+    def sums(self) -> np.ndarray:
+        """The seven terms summed over all the surfaces."""
+        return self.terms.sum(axis=0)
+
+    @property
+    def wavefront_coefficients_waves(self) -> dict[str, float]:
+        """The wavefront aberration coefficients (waves at ``wavelength_nm``) of the sums."""
+        s1, s2, s3, s4, s5 = self.sums[:5] / (self.wavelength_nm * 1e-6)
+        return {
+            "W040": s1 / 8.0,
+            "W131": s2 / 2.0,
+            "W222": s3 / 2.0,
+            "W220": (s3 + s4) / 4.0,
+            "W311": s5 / 2.0,
+        }
+
+
+def compute_seidel(state: OpticalState) -> SeidelResult:
+    """The Seidel coefficients of every surface for the selected field's pupil and wavelength
+    and the design's largest field (see the module docstring).
+
+    The rows are the lens surfaces, from left to right. The flat air surfaces of set apertures
+    and fold mirrors contribute nothing and are left out, so a mirror that clips nothing
+    changes nothing here, as everywhere (agent_docs/analyses.md, "Fold mirrors").
+    """
+    selected = state.selected_field
+    result = SeidelResult(wavelength_nm=selected.wavelength_nm)
+    reason = _unavailable_reason(state)
+    if reason:
+        result.unavailable_reason = reason
+        return result
+
+    optic, result.full_field = _paraxial_system(state)
+    wavelengths_nm = sorted({light.wavelength_nm for light in state.fields})
+    result.colour_wavelengths_nm = (wavelengths_nm[0], wavelengths_nm[-1])
+    for wavelength_nm in wavelengths_nm:
+        if wavelength_nm != selected.wavelength_nm:
+            optic.wavelengths.add(wavelength_nm * 1e-3)
+
+    # Optiland's transverse terms T give its sums as -2 n' u' T (its ``_sum_seidels``), and
+    # the colour ones as -n' u' T, with n' u' the marginal ray's optical slope at the image.
+    # Those sums are minus Welford's (and Zemax's): for a positive singlet they give S4 =
+    # -H^2 phi / n and CL = -h^2 phi / V, where Welford's are positive (``test_seidel``). So
+    # the signs are turned round here: S = 2 n' u' T and C = n' u' T.
+    aberrations = optic.aberrations
+    (tsc, _sc, cc, _tcc, tac, _ac, tpc, _pc, dc, tachc, _lchc, tchc, _sums) = (
+        aberrations.third_order()
+    )
+    _heights, slopes = optic.paraxial.marginal_ray()
+    image_index = float(np.abs(np.asarray(optic.surfaces.n(optic.primary_wavelength))[-1]))
+    optical_slope = image_index * float(np.asarray(slopes).ravel()[-1])
+    columns = [
+        2.0 * optical_slope * np.asarray(values, dtype=float).ravel()
+        for values in (tsc, cc, tac, tpc, dc)
+    ] + [optical_slope * np.asarray(values, dtype=float).ravel() for values in (tachc, tchc)]
+    terms = np.column_stack(columns)
+    labels = surface_labels(state)
+    if len(labels) != len(terms):  # a surface we did not expect: keep every row, unnamed
+        labels = [f"surface {number + 1}" for number in range(len(terms))]
+    on_lens = [label is not None for label in labels]
+    result.terms = terms[on_lens]
+    result.surface_labels = [label for label in labels if label is not None]
+    return result
+
+
+def _unavailable_reason(state: OpticalState) -> str:
+    """Why the design has no Seidel coefficients ("" if it has)."""
+    if not state.lenses:
+        return NO_LENS_REASON
+    if any(lens.is_paraxial for lens in state.lenses):
+        return IDEAL_LENS_REASON
+    if has_afocal_output(state):
+        return AFOCAL_REASON
+    return why_no_sweep(state)
+
+
+def _paraxial_system(state: OpticalState):
+    """The Optiland system with its own pupil and the design's largest field, and that field
+    in words."""
+    selected = state.selected_field
+    largest_deg = default_max_angle_deg(state)
+    if isinstance(selected, BeamField):
+        return build_optic_for_beam(state, selected, field_angles=[largest_deg]), (
+            f"{largest_deg:g} deg"
+        )
+    assert isinstance(selected, ObjectPoint)
+    heights_mm = [field_height_mm(light) for light in state.fields]
+    largest_mm = max(heights_mm)
+    if largest_mm == 0.0:  # every point on the axis: the default angle, as the sweeps
+        largest_mm = source_to_lens_mm(state) * float(np.tan(np.radians(largest_deg)))
+    optic = build_optic_for_object(state, selected, field_heights_mm=[largest_mm])
+    return optic, f"{largest_mm:.3g} mm object height"
+
+
+def surface_labels(state: OpticalState) -> list[str | None]:
+    """A label for each surface of the Optiland system between the object and the image, as
+    ``optic_builder`` adds them: the lens's name and which surface it is, or None for the flat
+    air surface of a set aperture or fold mirror."""
+    labels: list[str | None] = []
+    for element in state.elements:
+        if not element.surface_count:
+            continue  # an open aperture: left out of the system
+        if isinstance(element, (PlacedAperture, PlacedMirror)):
+            labels.append(None)
+            continue
+        if element.is_paraxial:
+            labels.append(element.name)
+            continue
+        assert isinstance(element, PlacedLens)
+        count = len(element.surfaces_in_use())
+        if count == 2:
+            labels += [f"{element.name} front", f"{element.name} back"]
+        else:
+            labels += [f"{element.name} s{number + 1}" for number in range(count)]
+    return labels

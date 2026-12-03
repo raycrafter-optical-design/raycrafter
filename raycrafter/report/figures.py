@@ -979,7 +979,16 @@ PLOT_KINDS = (
     "teaching",
     "transmission",
     "dispersion",
+    "wavefront_map",
+    "opd_fan",
+    "encircled_energy",
+    "incident_angles",
+    "seidel",
 )
+
+
+# The plots of ``aberration_figures`` (#229).
+ABERRATION_PLOTS = ("wavefront_map", "opd_fan", "encircled_energy", "incident_angles", "seidel")
 
 
 def draw_named_plot(state: OpticalState, kind: str) -> Figure:
@@ -1067,6 +1076,10 @@ def _draw_plot(state: OpticalState, kind: str) -> Figure:
                 compute_transmission_spectrum(state), wavelength_nm
             )
         return glass_figures.draw_dispersion(compute_dispersion_spectrum(state), wavelength_nm)
+    if kind in ABERRATION_PLOTS:
+        from raycrafter.report import aberration_figures  # here: it imports this module
+
+        return aberration_figures.draw_aberration_plot(state, kind)
     if kind == "back_aperture":
         return draw_back_aperture(state, compute_back_aperture(state))
     if kind == "pupil_walk":

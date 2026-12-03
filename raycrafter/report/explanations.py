@@ -54,6 +54,80 @@ EXPLANATIONS = {
             "or a <b>collimated</b> output.",
         ],
     ),
+    "wavefront_map": (
+        "Wavefront map",
+        [
+            "How far each part of the wavefront arriving at the image lags behind or runs ahead "
+            "of a perfect spherical wave converging on the point where the chief ray lands: the "
+            "<b>optical path difference</b> (OPD), in waves, across the pupil. White is no "
+            "error; red and blue are errors of opposite sign.",
+            "Nothing is taken away, as in Zemax: a <b>bowl</b> means the image plane is out of "
+            "focus, a <b>tilt</b> that the image is not centred on the chief ray, a "
+            "<b>saddle</b> astigmatism and a lopsided pattern coma. P-V is the largest "
+            "difference, RMS the typical one; the RMS without tilt is the one the Strehl ratio "
+            "depends on.",
+            "A <b>collimated</b> output is compared with a flat wave.",
+        ],
+    ),
+    "opd_fan": (
+        "OPD fan",
+        [
+            "The wavefront error (as in the wavefront map) along two lines across the pupil: "
+            "<b>tangential</b>, in the plane of the field angle, and <b>sagittal</b>, across "
+            "it, at every wavelength of the design.",
+            "A curve that rises as the square of the pupil coordinate is defocus; as its fourth "
+            "power, spherical aberration. Curves for different wavelengths that part are "
+            "chromatic aberration. Under about a quarter of a wave everywhere is diffraction "
+            "limited (Rayleigh).",
+            "It is the wavefront version of the ray fan: the ray fan's error is the slope of "
+            "this curve.",
+        ],
+    ),
+    "encircled_energy": (
+        "Encircled energy",
+        [
+            "The share of the light of one point that falls within a circle of each radius, "
+            "centred on its image: what a <b>pinhole</b>, a <b>fibre core</b> or a "
+            "<b>detector pixel</b> of that size would collect.",
+            "<b>Diffraction</b> comes from the PSF, <b>geometric</b> from where the rays land "
+            "(close to it once the spot is several Airy radii across), and the <b>diffraction "
+            "limit</b> is a perfect lens of the same aperture. The dotted line is the Airy "
+            "radius, within which a perfect lens puts 84 % of the light.",
+            "Specifications often quote the radius holding 80 %: the subtitle gives it.",
+        ],
+    ),
+    "incident_angles": (
+        "Angle of incidence against image height",
+        [
+            "The angle at which light meets the image, for the chief ray (the centre of the "
+            "beam) and the rays at the top and bottom of the pupil, as the field is swung "
+            "from the axis to its largest angle. It is measured from the normal of the image "
+            "surface; positive means heading away from the axis.",
+            "If the chief ray meets the image square on (0) at every height, the design is "
+            "<b>telecentric</b> in image space: the image does not grow or shift as it goes "
+            "out of focus, and every point sends light at the same angles, which matters to "
+            "sensors whose pixels accept light only from near the normal. Put the stop (or the "
+            "beams' pivot) at the front focal point of the lenses after it to get there.",
+        ],
+    ),
+    "seidel": (
+        "Seidel coefficients",
+        [
+            "The five <b>third-order</b> (primary) aberrations, S1 spherical, S2 coma, S3 "
+            "astigmatism, S4 field curvature (Petzval) and S5 distortion, and the two "
+            "<b>chromatic</b> ones, axial (CL) and lateral (CT) colour, worked out from two "
+            "paraxial rays: one from the edge of the pupil and one from the edge of the field. "
+            "Each surface's bar is its share; the sums at the right are the design's.",
+            "This is how a design is understood and improved: a large bar of one sign on one "
+            "surface, cancelled by others of the opposite sign, shows where the aberration comes "
+            "from and what corrects it. Bending a lens changes S1 and S2, not S4; moving the stop "
+            "changes S2, S3 and S5, not S1.",
+            "They are approximations, good for small apertures and fields; the traced plots "
+            "show the real aberrations. The wavefront coefficients in waves follow: W040 = S1 / "
+            "8 is the spherical aberration at the rim of the pupil. Ideal lenses have no "
+            "surfaces to give them, so a design with one gets none.",
+        ],
+    ),
     "wavefront_vs_field": (
         "Strehl ratio and wavefront error against field angle",
         [

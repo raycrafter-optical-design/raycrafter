@@ -1,0 +1,303 @@
+"""The plots of the aberrations in depth (#229): the wavefront map and OPD fan, the encircled
+energy, the angle of incidence on the image against image height, and the Seidel diagram.
+
+For now they are in the report only, not in the window.
+"""
+
+from __future__ import annotations
+
+import numpy as np
+from matplotlib.figure import Figure
+from matplotlib.patches import Circle
+
+from raycrafter import palette
+from raycrafter.core.encircled_energy import EncircledEnergyResult, compute_encircled_energy
+from raycrafter.core.seidel import TERM_NAMES, TERM_TITLES, SeidelResult, compute_seidel
+from raycrafter.core.state import OpticalState
+from raycrafter.core.telecentricity import IncidentAngleResult, compute_incident_angles
+from raycrafter.core.wavefront_map import (
+    OpdFanResult,
+    WavefrontMapResult,
+    compute_opd_fan,
+    compute_wavefront_map,
+)
+from raycrafter.report.figures import (
+    LEGEND_ABOVE_MARGINS,
+    WIDE_FIGURE_SIZE,
+    new_axes,
+    note_airy,
+    style_axes,
+)
+
+MAP_FIGURE_SIZE = (5.6, 4.2)  # inches, as the PSF's
+FAN_FIGURE_SIZE = (6.6, 3.9)
+SEIDEL_FIGURE_SIZE = (13.4, 4.0)  # the full width of the page
+# One colour for each Seidel term, in the order of ``seidel.TERM_NAMES``.
+SEIDEL_COLOURS = (
+    palette.TANGENTIAL,
+    palette.SAGITTAL,
+    palette.STOP,
+    palette.DETECTOR,
+    palette.SOURCE,
+    palette.CHIEF_RAY,
+    palette.CARDINAL,
+)
+
+
+def draw_aberration_plot(state: OpticalState, kind: str) -> Figure:
+    """Run the analysis behind one of ``figures.ABERRATION_PLOTS`` on ``state`` and draw it."""
+    if kind == "wavefront_map":
+        return draw_wavefront_map(compute_wavefront_map(state))
+    if kind == "opd_fan":
+        return draw_opd_fan(compute_opd_fan(state))
+    if kind == "encircled_energy":
+        return draw_encircled_energy(compute_encircled_energy(state))
+    if kind == "incident_angles":
+        return draw_incident_angles(compute_incident_angles(state))
+    if kind == "seidel":
+        return draw_seidel(compute_seidel(state))
+    raise ValueError(f"Not a plot of the aberrations: {kind!r}")
+
+
+def _say_why(axes, reason: str) -> None:
+    """Say in an empty plot's title why it is empty."""
+    axes.set_title(reason, fontsize=8.5, color=palette.TEXT, wrap=True)
+
+
+def draw_wavefront_map(result: WavefrontMapResult) -> Figure:
+    """The optical path difference across the pupil, face-on, with the pupil's rim."""
+    figure, axes = new_axes(
+        MAP_FIGURE_SIZE,
+        dict(left=0.15, right=0.93, top=0.96, bottom=0.13),
+        "pupil x",
+        "pupil y",
+    )
+    if result.unavailable_reason:
+        _say_why(axes, result.unavailable_reason)
+        return figure
+    axes.grid(False)
+    # Blue below the chief ray's path, red above, white at it.
+    largest = float(np.nanmax(np.abs(result.opd_waves))) or 1e-3
+    step_x = result.pupil_x[1] - result.pupil_x[0] if result.pupil_x.size > 1 else 0.01
+    step_y = result.pupil_y[1] - result.pupil_y[0] if result.pupil_y.size > 1 else 0.01
+    extent = (
+        result.pupil_x[0] - step_x / 2,
+        result.pupil_x[-1] + step_x / 2,
+        result.pupil_y[0] - step_y / 2,
+        result.pupil_y[-1] + step_y / 2,
+    )
+    image = axes.imshow(
+        np.ma.masked_invalid(result.opd_waves),
+        origin="lower",
+        extent=extent,
+        cmap="RdBu_r",
+        vmin=-largest,
+        vmax=largest,
+        aspect="equal",
+        interpolation="nearest",
+    )
+    # The rays on the rim would poke out of it as half pixels: show the disc only.
+    rim = Circle(
+        (0.0, 0.0),
+        1.0,
+        transform=axes.transData,
+        facecolor="none",
+        edgecolor=palette.FAINT,
+        linewidth=1.0,
+    )
+    axes.add_patch(rim)
+    image.set_clip_path(rim)
+    axes.set_xlim(-1.05, 1.05)
+    axes.set_ylim(-1.05, 1.05)
+    bar = figure.colorbar(image, ax=axes, shrink=0.85)
+    bar.set_label("OPD (waves)", fontsize=9, color=palette.TEXT)
+    bar.ax.tick_params(labelsize=8, colors=palette.TEXT)
+    return figure
+
+
+def draw_opd_fan(result: OpdFanResult) -> Figure:
+    """The optical path difference along y (tangential, left) and x (sagittal, right) of the
+    pupil, a curve for each wavelength."""
+    figure = Figure(figsize=FAN_FIGURE_SIZE)
+    tangential_axes, sagittal_axes = figure.subplots(1, 2, sharey=True)
+    figure.subplots_adjust(left=0.11, right=0.98, top=0.84, bottom=0.16, wspace=0.08)
+    for axes, label in ((tangential_axes, "pupil y"), (sagittal_axes, "pupil x")):
+        style_axes(axes)
+        axes.set_xlabel(label)
+        axes.axhline(0, color=palette.FAINT, linewidth=1)
+        axes.set_xlim(-1.02, 1.02)
+    tangential_axes.set_ylabel("OPD (waves)")
+    tangential_axes.set_title("tangential", fontsize=9, color=palette.TEXT_MUTED)
+    sagittal_axes.set_title("sagittal", fontsize=9, color=palette.TEXT_MUTED)
+    if result.unavailable_reason:
+        _say_why(tangential_axes, result.unavailable_reason)
+        return figure
+
+    colours = palette.curve_colours(result.wavelengths_nm)
+    for row, (wavelength, colour) in enumerate(zip(result.wavelengths_nm, colours)):
+        for axes, values in (
+            (tangential_axes, result.tangential_waves[row]),
+            (sagittal_axes, result.sagittal_waves[row]),
+        ):
+            axes.plot(result.pupil, values, color=colour, linewidth=1.8, label=f"{wavelength:g} nm")
+    every = np.concatenate([result.tangential_waves.ravel(), result.sagittal_waves.ravel()])
+    every = every[np.isfinite(every)]
+    largest = float(np.abs(every).max(initial=0.0))
+    limit = 1.15 * largest if largest > 0.0 else 0.1
+    tangential_axes.set_ylim(-limit, limit)
+    figure.legend(
+        *tangential_axes.get_legend_handles_labels(),
+        loc="upper center",
+        ncols=min(len(result.wavelengths_nm), 5),
+        frameon=False,
+        fontsize=8.5,
+        labelcolor=palette.TEXT,
+    )
+    return figure
+
+
+def draw_encircled_energy(result: EncircledEnergyResult) -> Figure:
+    """The share of the light within a radius of the image's centre: from diffraction, from
+    the rays alone, and for a perfect lens; the Airy radius dotted."""
+    figure, axes = new_axes(
+        WIDE_FIGURE_SIZE, LEGEND_ABOVE_MARGINS, "radius (um)", "share of the light"
+    )
+    if result.unavailable_reason:
+        _say_why(axes, result.unavailable_reason)
+        return figure
+    radius = result.radius_um
+    if result.diffraction.size:
+        axes.plot(
+            radius, result.diffraction, color=palette.TANGENTIAL, linewidth=2.0, label="diffraction"
+        )
+    axes.plot(
+        radius,
+        result.geometric,
+        color=palette.SAGITTAL,
+        linewidth=1.6,
+        linestyle="--",
+        label="geometric (rays)",
+    )
+    axes.plot(
+        radius,
+        result.limit,
+        color=palette.AIRY,
+        linewidth=1.2,
+        linestyle="-.",
+        label="diffraction limit",
+    )
+    if np.isfinite(result.airy_radius_um) and result.airy_radius_um <= radius[-1]:
+        axes.axvline(result.airy_radius_um, color=palette.AIRY, linestyle=":", linewidth=1.0)
+    axes.set_xlim(0.0, _encircled_energy_view_um(result))
+    axes.set_ylim(0.0, 1.02)
+    axes.legend(
+        loc="lower center",
+        bbox_to_anchor=(0.5, 1.0),
+        ncols=3,
+        frameon=False,
+        fontsize=8.5,
+        labelcolor=palette.TEXT,
+    )
+    note_airy(axes, result.airy_note, what="diffraction limit")
+    return figure
+
+
+def _encircled_energy_view_um(result: EncircledEnergyResult) -> float:
+    """How far along the radius (um) to show. The curves are worked out further out than is
+    worth looking at (for the share of the whole), so the plot stops once they have nearly all
+    risen: at least 4 Airy radii, and past where the rays reach 99 % and the main curve 90 %."""
+    curve = "diffraction" if result.diffraction.size else "geometric"
+    candidates = [
+        4.0 * result.airy_radius_um,
+        1.2 * result.radius_for_share_um(0.99, "geometric"),
+        1.5 * result.radius_for_share_um(0.9, curve),
+    ]
+    reached = [value for value in candidates if np.isfinite(value)]  # NaN: never got there
+    furthest = float(result.radius_um[-1])
+    return min(furthest, max(reached)) if reached else furthest
+
+
+def draw_incident_angles(result: IncidentAngleResult) -> Figure:
+    """The angles at which the chief and marginal rays meet the image, against image height."""
+    figure, axes = new_axes(
+        WIDE_FIGURE_SIZE, LEGEND_ABOVE_MARGINS, "image height (mm)", "angle of incidence (deg)"
+    )
+    if result.unavailable_reason:
+        _say_why(axes, result.unavailable_reason)
+        return figure
+    axes.axhline(0, color=palette.FAINT, linewidth=1)
+    styles = (
+        ("chief ray", palette.CHIEF_RAY, "-", 2.0),
+        ("upper marginal ray", palette.MARGINAL_RAY, "--", 1.4),
+        ("lower marginal ray", palette.MARGINAL_RAY, ":", 1.4),
+    )
+    height = result.image_height_mm
+    for values, (label, colour, line, width) in zip(result.angles_deg, styles):
+        axes.plot(
+            height,
+            values,
+            color=colour,
+            linestyle=line,
+            linewidth=width,
+            label=label,
+            marker="o",
+            markersize=2.5,
+        )
+    finite = np.isfinite(height)
+    if finite.any() and np.nanmax(height) > 0.0:
+        axes.set_xlim(0.0, 1.02 * float(np.nanmax(height)))
+    axes.legend(
+        loc="lower center",
+        bbox_to_anchor=(0.5, 1.0),
+        ncols=3,
+        frameon=False,
+        fontsize=8.5,
+        labelcolor=palette.TEXT,
+    )
+    return figure
+
+
+def draw_seidel(result: SeidelResult) -> Figure:
+    """Each surface's Seidel coefficients as a group of bars, and their sums at the right."""
+    figure, axes = new_axes(
+        SEIDEL_FIGURE_SIZE,
+        dict(left=0.06, right=0.99, top=0.86, bottom=0.2),
+        "",
+        "coefficient (mm)",
+    )
+    if result.unavailable_reason:
+        _say_why(axes, result.unavailable_reason)
+        return figure
+    labels = [*result.surface_labels, "Sum"]
+    rows = np.vstack([result.terms, result.sums])
+    width = 0.8 / len(TERM_NAMES)
+    places = np.arange(len(labels), dtype=float)
+    places[-1] += 0.5  # a gap before the sums
+    for column, (name, colour) in enumerate(zip(TERM_NAMES, SEIDEL_COLOURS)):
+        offset = (column - (len(TERM_NAMES) - 1) / 2) * width
+        axes.bar(
+            places + offset,
+            rows[:, column],
+            width=width,
+            color=colour,
+            label=f"{name} {TERM_TITLES[name]}",
+        )
+    axes.axhline(0, color=palette.AIRY, linewidth=0.8)
+    axes.axvline(places[-1] - 0.75, color=palette.FAINT, linewidth=1.0)
+    axes.set_xticks(places)
+    axes.set_xticklabels(
+        labels,
+        rotation=30 if len(labels) > 8 else 0,
+        ha="right" if len(labels) > 8 else "center",
+        fontsize=8.5,
+    )
+    axes.grid(axis="x", visible=False)
+    axes.legend(
+        loc="lower center",
+        bbox_to_anchor=(0.5, 1.0),
+        ncols=len(TERM_NAMES),
+        frameon=False,
+        fontsize=8.5,
+        labelcolor=palette.TEXT,
+    )
+    return figure

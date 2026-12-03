@@ -1,0 +1,149 @@
+"""The wavefront across the pupil, as a map and as fans (#229): Zemax's "Wavefront Map" and
+"Optical Path" (OPD fan).
+
+Both show the optical path difference (OPD) of each ray from the chief ray, in waves, on the
+reference sphere centred where the chief ray meets the image plane (``wavefront``, which traces
+the rays and describes the reference sphere). As in Zemax neither tilt nor defocus is taken
+away, so the map is that of the current image plane: a tilt shows the image is not centred on
+the chief ray, and a bowl that it is out of focus. Where the chief ray is blocked, the paths
+are measured from the mean of the rays that get through. A collimated output is compared with
+a plane wave across the beam (``PupilWave.against_plane_wave``), as for its Strehl ratio.
+
+- ``compute_wavefront_map``: the selected field, a square grid of rays over the pupil.
+- ``compute_opd_fan``: the selected field at every wavelength of the design's fields, a fan of
+  rays along y (tangential) and one along x (sagittal) through the centre of the pupil.
+
+Pupil coordinates are fractions of the entrance pupil's radius, after a beam's vignetting
+factors (as the ray fan's, ``analysis.RayFanResult``).
+
+It has no Qt code.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field, replace
+
+import numpy as np
+
+from raycrafter.core.state import OpticalState
+from raycrafter.core.wavefront import (
+    PSF_PUPIL_SAMPLES,
+    PupilWave,
+    trace_pupil_points,
+    trace_wavefronts,
+)
+
+FAN_RAYS = 101  # along each fan, odd so that the middle one is the chief ray
+MAP_PIXELS = PSF_PUPIL_SAMPLES  # rays across the pupil for the map
+
+
+@dataclass
+class WavefrontMapResult:
+    """The selected field's optical path difference across the pupil (waves)."""
+
+    field_index: int
+    wavelength_nm: float
+    # The grid: pupil x of each column, pupil y of each row, and the OPD (NaN where no light).
+    pupil_x: np.ndarray = field(default_factory=lambda: np.empty(0))
+    pupil_y: np.ndarray = field(default_factory=lambda: np.empty(0))
+    opd_waves: np.ndarray = field(default_factory=lambda: np.empty((0, 0)))
+    peak_to_valley_waves: float = float("nan")
+    rms_waves: float = float("nan")  # about the mean, each ray counted by its brightness
+    # With piston and tilt taken away, as the Strehl ratio's (``PupilWave.rms_waves``).
+    rms_without_tilt_waves: float = float("nan")
+    collimated: bool = False  # compared with a plane wave
+    unavailable_reason: str = ""
+
+
+@dataclass
+class OpdFanResult:
+    """The selected field's optical path difference along two lines across the pupil, at every
+    wavelength of the design (waves of each wavelength)."""
+
+    field_index: int
+    wavelengths_nm: list[float] = field(default_factory=list)
+    pupil: np.ndarray = field(default_factory=lambda: np.empty(0))  # -1 to 1 along each fan
+    # One row per wavelength, NaN where a ray is blocked.
+    tangential_waves: np.ndarray = field(default_factory=lambda: np.empty((0, 0)))
+    sagittal_waves: np.ndarray = field(default_factory=lambda: np.empty((0, 0)))
+    collimated: bool = False
+    unavailable_reason: str = ""
+
+
+def compute_wavefront_map(state: OpticalState) -> WavefrontMapResult:
+    """The optical path difference of the selected field over a grid across its pupil."""
+    light = state.selected_field
+    result = WavefrontMapResult(state.selected_field_index, light.wavelength_nm)
+    (wave,) = trace_wavefronts(state, [light], MAP_PIXELS)
+    wave, result.collimated, reason = _referenced(wave)
+    if reason:
+        result.unavailable_reason = reason
+        return result
+
+    opd_waves = wave.phase_mm / wave.wavelength_mm
+    # The grid's columns and rows are evenly spaced in pupil x and y (``wavefront.pupil_grid``,
+    # or a grid over the part of the pupil that gets light), so their places follow from the
+    # rays' own.
+    result.pupil_x = _grid_line(wave.column, wave.pupil_x)
+    result.pupil_y = _grid_line(wave.row, wave.pupil_y)
+    result.opd_waves = np.full((result.pupil_y.size, result.pupil_x.size), np.nan)
+    result.opd_waves[wave.row, wave.column] = opd_waves
+
+    weights = wave.amplitude**2
+    mean = np.average(opd_waves, weights=weights)
+    result.peak_to_valley_waves = float(np.ptp(opd_waves))
+    result.rms_waves = float(np.sqrt(np.average((opd_waves - mean) ** 2, weights=weights)))
+    result.rms_without_tilt_waves = wave.rms_waves
+    return result
+
+
+def compute_opd_fan(state: OpticalState) -> OpdFanResult:
+    """The optical path difference of the selected field along y and along x through the
+    centre of the pupil, at each wavelength of the design's fields."""
+    selected = state.selected_field
+    wavelengths = sorted({light.wavelength_nm for light in state.fields})
+    result = OpdFanResult(state.selected_field_index, wavelengths)
+    result.pupil = np.linspace(-1.0, 1.0, FAN_RAYS)
+    zeros = np.zeros(FAN_RAYS)
+    # One trace: every wavelength, the y fan then the x fan.
+    lights = [replace(selected, wavelength_nm=wavelength) for wavelength in wavelengths]
+    pupil_x = np.concatenate([zeros, result.pupil])
+    pupil_y = np.concatenate([result.pupil, zeros])
+    waves = trace_pupil_points(state, lights, pupil_x, pupil_y)
+
+    shape = (len(wavelengths), FAN_RAYS)
+    result.tangential_waves = np.full(shape, np.nan)
+    result.sagittal_waves = np.full(shape, np.nan)
+    reasons = []
+    for row, wave in enumerate(waves):
+        wave, result.collimated, reason = _referenced(wave)
+        if reason:
+            reasons.append(reason)
+            continue
+        opd_waves = wave.phase_mm / wave.wavelength_mm
+        along_y = wave.row < FAN_RAYS
+        result.tangential_waves[row, wave.row[along_y]] = opd_waves[along_y]
+        result.sagittal_waves[row, wave.row[~along_y] - FAN_RAYS] = opd_waves[~along_y]
+    if len(reasons) == len(waves):
+        result.unavailable_reason = reasons[0]
+    return result
+
+
+def _referenced(wave: PupilWave) -> tuple[PupilWave, bool, str]:
+    """The wave measured as the plots show it: against a plane wave if the output is
+    collimated. Also whether it is, and why there is nothing to show ("" if there is)."""
+    if wave.unavailable_reason:
+        return wave, False, wave.unavailable_reason
+    if wave.is_collimated and not wave.has_image:
+        return wave.against_plane_wave(), True, ""
+    return wave, False, ""
+
+
+def _grid_line(index: np.ndarray, coordinate: np.ndarray) -> np.ndarray:
+    """The coordinate of every place 0 ... max(index) along a grid line, from those of the
+    rays at some of them (they are evenly spaced)."""
+    count = int(index.max()) + 1
+    if np.ptp(index) == 0:  # one column of rays: nothing to say how far apart they are
+        return np.full(count, float(coordinate[0]))
+    step, start = np.polyfit(index, coordinate, 1)
+    return start + step * np.arange(count)
