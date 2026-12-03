@@ -16,7 +16,11 @@ from raycrafter.core.stop import stop_index
 
 def stop_properties(state: OpticalState) -> dict:
     """Which element is the stop (null if none) and whether the fields fill it."""
-    return {"element_index": stop_index(state), "fields_fill_stop": state.fields_fill_stop}
+    return {
+        "element_index": stop_index(state),
+        "fields_fill_stop": state.fields_fill_stop,
+        "stop_fill_fraction": state.stop_fill_fraction,
+    }
 
 
 class StopTools:
@@ -74,4 +78,16 @@ class StopTools:
         through the centre of the stop. A stop must have been chosen (``set_stop``).
         """
         self.model.set_fields_fill_stop(bool(fill))
+        return self.get_design()
+
+    def set_stop_fill_fraction(self, fraction: float) -> dict:
+        """Make the fields' rays fill this fraction of the stop's radius (0.05 to 1; 1 is all).
+
+        It takes effect while the fields fill the stop (``set_fields_fill_stop``): a beam's
+        diameter at the source plane, or an object point's cone, is then that fraction of
+        what filling the stop gives, and the f-number grows as 1 / fraction (it follows the
+        beam that gets through). Zemax's pupil for an imported file may be smaller than the stop
+        it is aimed at: this matches it.
+        """
+        self.model.set_stop_fill_fraction(float(fraction))
         return self.get_design()

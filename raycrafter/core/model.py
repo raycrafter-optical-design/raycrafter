@@ -581,6 +581,10 @@ class OpticalModel:
         """Aim the fields at the stop, or not (see ``stop.set_fields_fill_stop``)."""
         stop.set_fields_fill_stop(self.state, fill)
 
+    def set_stop_fill_fraction(self, fraction: float) -> None:
+        """Fill this fraction of the stop (see ``stop.set_stop_fill_fraction``)."""
+        stop.set_stop_fill_fraction(self.state, fraction)
+
     # ---------------------------------------------------------------- detector
 
     def set_detector(

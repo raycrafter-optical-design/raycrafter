@@ -33,7 +33,8 @@ of the mirror turned for its angle: (px, py) says where on the face a ray leaves
 that use Optiland's own object and pupil there.
 
 When the fields fill the aperture stop (``raycrafter.core.stop``), a ray's pupil point says
-instead where it crosses the stop: (px, py) times the stop's radius. The ray that does so is
+instead where it crosses the stop: (px, py) times the stop's radius, times
+``OpticalState.stop_fill_fraction``. The ray that does so is
 found by real ray aiming (``raycrafter.core.aiming``). A beam keeps its angle and vergence:
 the chief ray, aimed through the centre of the stop, gives its offset, and the vergence is
 about that ray. An object point keeps its position: its rays' directions are found. Rays
@@ -471,7 +472,7 @@ class _Aim:
         self.beams = not isinstance(lights[0], ObjectPoint)
         self.wavelengths_um = np.array([light.wavelength_um for light in lights])
         self.step = BEAM_PROBE_STEP_MM if self.beams else POINT_PROBE_STEP_SLOPE
-        self.tolerance_mm = max(AIM_TOLERANCE * stop.radius_mm, MIN_AIM_TOLERANCE_MM)
+        self.tolerance_mm = max(AIM_TOLERANCE * stop.filled_radius_mm, MIN_AIM_TOLERANCE_MM)
         # Until a beam's centre is known, its vergence has nothing to act about, so every
         # probe is a chief ray (``centres`` is None).
         self.centres: np.ndarray | None = None
@@ -549,7 +550,9 @@ class _Aim:
     def launch_again(self, last: _Solution) -> list[RealRays] | None:
         """As ``launch``, starting from an earlier solution for the same pupil points; None
         if that start loses rays that were aimed then, so that all must be solved afresh."""
-        self.tolerance_mm = max(WARM_AIM_TOLERANCE * self.stop.radius_mm, MIN_AIM_TOLERANCE_MM)
+        self.tolerance_mm = max(
+            WARM_AIM_TOLERANCE * self.stop.filled_radius_mm, MIN_AIM_TOLERANCE_MM
+        )
         field_count = len(self.lights)
         fields = np.arange(field_count)
         rows = np.repeat(fields, last.pupil_x.size)
@@ -585,7 +588,7 @@ class _Aim:
             )
             self.centres = self.chiefs.copy()
             # Each ray where it was about its chief ray, scaled with the stop.
-            scale = self.stop.radius_mm / last.radius_mm if last.radius_mm > 0.0 else 1.0
+            scale = self.stop.filled_radius_mm / last.radius_mm if last.radius_mm > 0.0 else 1.0
             chiefs = self.chiefs[rows]
             unknowns, on_target, slopes = aiming.aim(
                 self._positions,
@@ -612,14 +615,14 @@ class _Aim:
 
     def _targets(self, pupil_x: np.ndarray, pupil_y: np.ndarray, field_count: int) -> np.ndarray:
         """Where the rays of ``field_count`` fields are to cross the stop (rays x 2, mm)."""
-        radius_mm = STOP_FILL_FRACTION * self.stop.radius_mm
+        radius_mm = STOP_FILL_FRACTION * self.stop.filled_radius_mm
         return radius_mm * np.tile(np.column_stack([pupil_x, pupil_y]), (field_count, 1))
 
     def _remember(self, pupil_x, pupil_y, unknowns, slopes, on_target) -> None:
         self.solution = _Solution(
             pupil_x=pupil_x.copy(),
             pupil_y=pupil_y.copy(),
-            radius_mm=self.stop.radius_mm,
+            radius_mm=self.stop.filled_radius_mm,  # what the unknowns scale with
             chiefs=self.chiefs,
             chief_slopes=self.chief_slopes,
             unknowns=unknowns,

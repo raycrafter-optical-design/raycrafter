@@ -10,10 +10,10 @@ one aperture, one lens or nothing (the default): ``is_stop`` on the element.
   it; otherwise at its front surface.
 
 With ``OpticalState.fields_fill_stop`` on, every field is launched so that its rays fill the
-stop (``ray_launch`` aims them): a beam keeps its angle and vergence, and the stop sets its
-offset and width; an object point keeps its position, and the stop sets its direction and
-cone. The chief ray passes through the centre of the stop. With the setting off, or no stop,
-rays are launched as the fields describe them.
+stop, or ``stop_fill_fraction`` of its radius (``ray_launch`` aims them): a beam keeps its
+angle and vergence, and the stop sets its offset and width; an object point keeps its
+position, and the stop sets its direction and cone. The chief ray passes through the centre
+of the stop. With the setting off, or no stop, rays are launched as the fields describe them.
 
 A complete design brings its stop with it: put on a bench with no stop, it becomes the stop
 and the fields fill it (``take_up_own_stop``).
@@ -33,6 +33,8 @@ from raycrafter.core.state import AnyElement, OpticalState, PlacedAperture, Plac
 # are solved only to a tolerance (``ray_launch.AIM_TOLERANCE``), never end up outside it,
 # where they would be blocked. It must be nearer the edge than 1 by more than any tolerance.
 STOP_FILL_FRACTION = 1.0 - 2e-5
+# The user's fraction of the stop's radius that the fields fill (``OpticalState.stop_fill_fraction``).
+STOP_FILL_RANGE = (0.05, 1.0)
 
 
 @dataclass(frozen=True)
@@ -42,6 +44,12 @@ class FilledStop:
     element_index: int
     surface_index: int  # of its surface in the optical system (the object is 0)
     radius_mm: float
+    fill_fraction: float = 1.0  # of that radius, which the fields' rays fill
+
+    @property
+    def filled_radius_mm(self) -> float:
+        """The radius (mm) the outermost rays are meant to reach at the stop."""
+        return self.fill_fraction * self.radius_mm
 
 
 def stop_index(state: OpticalState) -> int | None:
@@ -152,6 +160,33 @@ def set_fields_fill_stop(state: OpticalState, fill: bool) -> None:
     state.fields_fill_stop = bool(fill)
 
 
+def check_stop_fill_fraction(fraction: float) -> None:
+    """ValueError, in words for the user, unless ``fraction`` is from 0.05 to 1."""
+    low, high = STOP_FILL_RANGE
+    if not low <= fraction <= high:
+        raise ValueError(
+            f"The fraction of the stop that the fields fill must be from {low:g} to {high:g}, "
+            f"not {fraction!r}"
+        )
+
+
+def set_stop_fill_fraction(state: OpticalState, fraction: float) -> None:
+    """Make the fields' rays fill this fraction (0.05 to 1) of the stop's radius.
+
+    It takes effect while the fields fill the stop (``fields_fill_stop``); 1 fills it all.
+    The rays' pupil is then ``fraction`` times the stop's, so a beam's width at the source
+    plane, an object point's NA and a Gaussian beam's edge (``beam_profile``) are that much
+    smaller; the f-number follows the beam that gets through, so it grows as 1 / fraction.
+
+    Raises
+    ------
+    ValueError
+        If ``fraction`` is out of range. Nothing is changed then.
+    """
+    check_stop_fill_fraction(fraction)
+    state.stop_fill_fraction = float(fraction)
+
+
 def with_stop_filled(state: OpticalState) -> OpticalState:
     """A copy of the bench whose fields fill the stop: the one chosen, else the first lens
     (at its own stop, or its front), which stands in with none chosen. The bench must have a
@@ -168,6 +203,7 @@ def with_stop_filled(state: OpticalState) -> OpticalState:
             index = stopped.elements.index(stopped.lenses[0])
         set_stop(stopped, index)
     stopped.fields_fill_stop = True
+    stopped.stop_fill_fraction = 1.0  # the whole of it lit, whatever the fields describe
     return stopped
 
 
@@ -180,4 +216,5 @@ def filled_stop(state: OpticalState) -> FilledStop | None:
         element_index=index,
         surface_index=state.surface_range(index)[0] + stop_surface_number(state.elements[index]),
         radius_mm=stop_radius_mm(state.elements[index]),
+        fill_fraction=state.stop_fill_fraction,
     )

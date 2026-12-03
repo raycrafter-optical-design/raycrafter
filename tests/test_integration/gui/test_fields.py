@@ -485,11 +485,12 @@ def test_the_round_across_the_beam_box_sets_the_field_and_is_greyed_out_when_it_
     editor.field_list.setCurrentRow(0)
     assert editor.round_box.isChecked()
 
-    # The stop sets the beams: the box does nothing, and says so; a scan mirror hides it.
+    # The stop and a scan mirror set the beams: each hides the box, for a row of its own.
     window.model.set_stop(0)
     window.model.set_fields_fill_stop(True)
     editor.refresh()
-    assert not editor.round_box.isEnabled() and "stop" in editor.round_box.toolTip()
+    assert not editor.round_box.isVisibleTo(editor)  # the fill fraction takes its row
+    assert editor.fill_fraction_row.isVisibleTo(editor)
     window.model.set_fields_fill_stop(False)
     window.model.set_scan_mirror(True)
     editor.refresh()
@@ -528,4 +529,27 @@ def test_the_underfilled_box_and_laser_diameter_set_the_mirror_and_follow_it(app
     window.undo()  # the box
     assert not window.model.state.scan_mirror.underfilled
     assert not editor.underfilled_box.isChecked() and not laser_box.isEnabled()
+    window.close()
+
+
+def test_the_fill_fraction_box_shows_while_the_fields_fill_the_stop(application):
+    window, editor = editor_of_a_new_window(application)
+    shown = lambda widget: widget.isVisibleTo(editor)  # noqa: E731
+    assert not shown(editor.fill_fraction_row)
+
+    window.model.set_stop(0)
+    editor.fill_stop_box.setChecked(True)  # as the user does
+    application.processEvents()
+    assert shown(editor.fill_fraction_row) and not shown(editor.round_box)
+    assert editor.fill_fraction_box.value() == 100
+
+    editor.fill_fraction_box.setValue(40)
+    assert window.model.state.stop_fill_fraction == pytest.approx(0.4)
+    window.undo()
+    assert window.model.state.stop_fill_fraction == 1.0
+    assert editor.fill_fraction_box.value() == 100
+
+    editor.fill_stop_box.setChecked(False)
+    application.processEvents()
+    assert not shown(editor.fill_fraction_row) and shown(editor.round_box)
     window.close()

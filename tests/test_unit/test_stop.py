@@ -463,7 +463,11 @@ def test_a_script_chooses_the_stop_and_reads_what_filling_it_sets():
 def test_agent_tools_report_the_stop_and_what_is_wrong():
     model = bench(("lens", 100.0, 100.0, 4.0), ("iris", 150.0, 5.0))
     tools = DesignTools(model)
-    assert tools.get_design()["stop"] == {"element_index": None, "fields_fill_stop": False}
+    assert tools.get_design()["stop"] == {
+        "element_index": None,
+        "fields_fill_stop": False,
+        "stop_fill_fraction": 1.0,
+    }
     tools.set_stop(1)
     design = tools.set_fields_fill_stop(True)
     assert design["elements"][1]["is_stop"]

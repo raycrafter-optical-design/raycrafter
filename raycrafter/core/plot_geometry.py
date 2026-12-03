@@ -668,7 +668,8 @@ def beam_profile_text(state: OpticalState) -> str:
     if state.scan_mirror.enabled:
         edge = "the laser's width" if state.scan_mirror.underfilled else "the mirror at rest"
     if filled_stop(state) is not None:
-        edge = "the stop"
+        fraction = state.stop_fill_fraction
+        edge = "the stop" if fraction == 1.0 else f"{fraction:.0%} of the stop's radius"
     return f"Gaussian, 1/e² diameter {state.gaussian_fill_factor:g} × {edge}"
 
 
