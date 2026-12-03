@@ -10,7 +10,7 @@ Tests: unit `test_spot_weights` `test_pupil_fit` `test_physics` `test_fast_trace
 `test_back_aperture` `test_collimation` `test_focal_rays` `test_overlays` `test_glass` `test_vignetting` `test_wavefront`
 `test_ray_fan_edges` `test_ideal_lens_path` `test_media_analyses` `test_polychromatic` `test_beam_crossing` `test_image_simulation`
 `test_availability` `test_mtf` `test_fold_mirror_analyses` `test_field_curvature` `test_seidel`
-`test_wavefront_map` `test_encircled_energy` `test_telecentricity`; gui `test_report_3d` (distortion tab), `test_availability`. A new analysis needs a check against a known value (CLAUDE.md).
+`test_wavefront_map` `test_encircled_energy` `test_telecentricity` `test_psf_cut_beam`; gui `test_report_3d` (distortion tab), `test_availability`. A new analysis needs a check against a known value (CLAUDE.md).
 
 ## Map
 - `c.analysis`: result dataclasses (`SpotResult` `RayPaths` `SystemSummary` `FNumberResult`
@@ -700,6 +700,33 @@ grid with the sign reversed, and not otherwise; where it is negative (`fold_peri
 mirrors and 0.077 through one. Reversed, our Strehl: `fold_clipping_mirror` 2 deg 0.157 (Zemax
 0.157); as we sum it 0.2383 (was 0.2012); `fold_one_up` 0.0903 (0.0898); coverslip 0.954 against
 0.961 (0.962 reversed).
+
+### 261203 A cut beam's Strehl: 0.238 is the Huygens sum; Zemax's map and FFT PSF (0.209, 0.211) are not (#198)
+D: no change to the PSF. `fold_clipping_mirror` 2 deg (a mirror 40 mm before the second lens
+cuts the pupil to 47.5 %, as Zemax's rays: 13274 of 27937) was 0.201 with the rays' own directions
+and is 0.238 with the sphere's wavelets; Zemax's Wavefront Map gives 0.2095 by direct pupil
+integration (peak of the padded FFT of its map, 1387 pixels; 0.2057 from its 13274 rays' OPD), its
+FFT PSF 0.211, its Huygens PSF 0.157 (sphere sign, #84). `test_psf_cut_beam.py`.
+W: (1) against Zemax's Huygens grid of this very field, with its sphere sign: own directions 0.180
+and a grid 0.077 away, wavelets 0.158 and 0.0055 (`fold_one_up`: 0.0341 -> 0.0033). (2) The exact sum
+of spherical wavelets (1/r, true distances) over the same sphere points gives 0.2383 as the
+plane-wave sum does. (3) Moving the sphere's centre by 0.02 to 0.1 mm leaves the wavelet sum at
+0.2383 and swings the own-direction sum over 0.169 to 0.272 (0.2384 once the centre is the PSF's
+peak): the rays' own directions depend on an arbitrary point, the wavelets do not. (4) Zemax's own
+rays and OPD (`rays_at_image.csv`; its OPD is minus our phase to 5e-8 waves at equal px, py)
+through the same sum: 0.233; linear in px, py 0.206 (what its map and FFT PSF assume: the pupil
+index linear in the direction cosines; the plane-fit residual of its L, M is 0.0093 here, #86,
+#199). (5) Not the cause: 32 to 256 rays across (0.2368 to 0.2383), a Jacobian weight (the area of
+sphere each ray stands for: +0.003 to +0.007, away from Zemax), the sphere's centre.
+N: the sum still depends on the sphere's radius for a cut beam (R = 39 mm 0.238, 60 0.220, 100
+0.207, infinite 0.190; `fold_one_up` 0.090, 0.096, 0.097, 0.096): the geometric wave on a sphere is
+sharp-edged only where the cut is at the pupil, and this cut is at the mirror, 280 mm from the
+stop, so neither the Debye sum nor Zemax's FFT has the true edge (Fresnel width of order 0.4 mm
+of a 1.9 mm pupil). Strehl 0.21 to 0.24 is what the geometric models give; Zemax's Huygens with
+the right sign is expected near ours, not near its map. A test that needs Zemax: `fold_periscope`
+with a clipping mirror (two mirrors, so its Huygens sphere has the right sign). The L, M of Zemax's
+rays at this field are minus ours at the same X, Y (one mirror): it takes the pupil to be behind
+the image (+39 mm).
 
 ### 261203 Zemax's FFT MTF against ours on fast aspheres (#199)
 D: no change to `c.mtf`. W: the MTF rows of the aspheres and fold_SMOD45's growth with field
