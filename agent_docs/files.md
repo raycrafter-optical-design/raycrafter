@@ -61,7 +61,9 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   (optics.md 261202); export writes it back (`write_model_glasses`).
 - Fields given as image heights become angles (`c.zmx_import_fields._field_angles_deg`, OL's chief rays).
 - Media (#189, #181): in `_lenses_from_surfaces` a glass `zmx_media.medium_for_glass` accepts (model
-  glass, water) is a medium where something follows it that is not air-then-lens-back: behind a
+  glass, water) is a medium (`_medium_if_one`: the surface's COMM carries `MEDIUM_MARKER`, or no
+  marker and it is water / a built-in's numbers followed by glass / runs to the image; any other
+  model glass followed by glass is a lens layer; behind a paraxial surface and surface 0 always): behind a
   lens's or window's back surface -> its `medium_after`; after a flat surface with no lens -> a
   `MediumFace` -> an aperture holding it; an object's -> `source_medium`. So an image in a model
   glass from a flat face or after a lens is an image in a medium (`focusing.real_focus_z` works).
@@ -70,7 +72,9 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   `MIN_IMAGE_GAP_MM`), with a note. A flat plate of a window material (equal round apertures)
   is a window (`zmx_media.window_from_plate`).
 - Export of media: each gap's medium is the glass of the surface in front of it, written as
-  `___BLANK` (n_d, V_d); the image surface's glass line is taken out (`take_out_image_glass`); a
+  `___BLANK` (n_d, V_d), and that surface gets the comment `MEDIUM_MARKER` (`zmx_export.mark_media`,
+  surfaces from `zmx_media.medium_surface_numbers`; an existing COMM keeps its text, marker
+  appended; `SurfaceExtras.marks_medium` reads it back); the image surface's glass line is taken out (`take_out_image_glass`); a
   mirror in a medium is refused (`zmx_fold_export.check_foldable`); `left_out_of_zmx` says the
   dispersion is estimated and that window coatings are not kept.
 - `c.zmx_import._read_optic` doubles a floating stop's size (OL workaround).
@@ -367,3 +371,12 @@ beam width, or a filled stop. Under a scan mirror with no filled stop: left out,
 Syntax inferred (Zemax files carry `GFAC 0 0`: factor, type), not yet confirmed in OpticStudio
 (zemax_interop `round_apodization_01`).
 W: Zemax's Gaussian amplitude exp(-G rho^2) with G = 1 is RaCr's exp(-2 rho^2) intensity; OL writes none.
+
+### 261203 ZMX media and windows (#189, #181)
+D: a model glass or water in a gap is a medium: `medium_after` of the lens or window in front, an aperture at a flat wall with no lens, `source_medium` for the object. Export writes media as `___BLANK` (n_d, V_d), and marks each surface where a medium starts with the comment "RayCrafter medium". Import: marker -> medium; no marker -> water, a built-in's numbers, glass up to the image; any other model glass followed by glass stays a lens layer. The image-surface glass line is dropped. A flat plate of a window material is a window.
+W: replaces the #178 flat back face where a medium can hold the glass, so autofocus, PSF, Strehl, wavefront and MTF work on the chamber (Zemax: wavefront 0.1462 against ours 0.1461). A model glass followed by glass is a medium or a cemented layer and the file alone cannot say which; our own files say so, Zemax's are read by the safe rule. Catalogue glass cannot be a medium and keeps the flat face. Rob's choice (marker plus safe rule).
+
+### 261203 An object in a glass is imported (#189)
+D: a finite object in a model glass or water is an object point in that source medium; NA = n sin(theta) of the marginal ray.
+W: Optiland traces the glass on surface 0 (checked in #189), so the old refusal was unnecessary.
+X: 261202 A finite object is imported as object points (its refusal of an object in glass).

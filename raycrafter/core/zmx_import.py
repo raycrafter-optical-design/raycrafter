@@ -10,14 +10,17 @@ named "Imported lens N", with each surface's own clear aperture from the file
 (``zmx_import_lenses``). A flat plate of a window material becomes a window.
 
 Media (#189, #181): a glass that fills a gap and that RayCrafter can hold as a medium (a model
-glass, or water: ``zmx_media``) is not a lens. Behind the back surface of a lens or window it is
-that element's ``medium_after``; after a flat surface that no lens owns (a chamber's wall) it is
-held by an aperture there, sized to the file's aperture or to pass the file's rays; the glass of
-a finite object's surface 0 is the source medium. So an image inside a model glass, from a flat
-face or after a lens, is an image in a medium, and the analyses that need a focus behind the
-last element work. Glass that cannot be a medium (a catalogue glass such as N-BK7) and runs right
-up to the image surface is still given a flat back face at the image plane, as RayCrafter's
-image is in air (#178), with a note; elsewhere it is part of a lens, as before.
+glass, or water: ``zmx_media``) is not a lens, if the surface in front of it says so: our own
+export marks it with a comment (``zmx_media.MEDIUM_MARKER``); without one, only Zemax's water, a
+built-in medium's numbers, glass that runs to the image, and an object's glass count
+(``_medium_if_one``), so a cemented stack of model glasses stays one lens. Behind the back surface
+of a lens or window it is that element's ``medium_after``; after a flat surface that no lens owns
+(a chamber's wall) it is held by an aperture there, sized to the file's aperture or to pass the
+file's rays; the glass of a finite object's surface 0 is the source medium. So an image inside a
+model glass, from a flat face or after a lens, is an image in a medium, and the analyses that need
+a focus behind the last element work. Glass that cannot be a medium (a catalogue glass such as
+N-BK7) and runs right up to the image surface is still given a flat back face at the image plane,
+as RayCrafter's image is in air (#178), with a note; elsewhere it is part of a lens, as before.
 
 Fold mirrors: a flat mirror between two coordinate breaks with the same tilt becomes a
 ``PlacedMirror`` among the lenses, in path order. ``zmx_unfold`` takes the folds out of the
@@ -63,7 +66,7 @@ from optiland.fileio import load_zemax_file
 from optiland.optic import Optic
 
 from raycrafter.core.image_surface import FLAT_IMAGE, SMALLEST_IMAGE_RADIUS_MM, ImageShape
-from raycrafter.core.materials import AIR, material_label
+from raycrafter.core.materials import AIR
 from raycrafter.core.optic_builder import is_diverging
 from raycrafter.core.prescription import (
     LensSurface,
@@ -111,7 +114,9 @@ from raycrafter.core.zmx_import_surfaces import (
     surface_z_values,
 )
 from raycrafter.core.zmx_media import (
+    is_known_medium,
     medium_for_glass,
+    medium_name_in_text,
     window_from_plate,
 )
 from raycrafter.core.zmx_toroid import ImageToroid, take_out_image_toroid
@@ -454,7 +459,7 @@ def _lenses_from_surfaces(
         aperture = _clear_aperture(surface, extras)
         material = glasses[surface_number]
         medium = _medium_if_one(
-            material, glasses.get(surface_number + 1), surface_number == last_number
+            material, glasses.get(surface_number + 1), surface_number == last_number, extras
         )
 
         if getattr(surface, "surface_type", "") == "paraxial":
@@ -572,21 +577,31 @@ def _source_medium(optic: Optic, extras: SurfaceExtras, file_number: int, notes:
     return medium
 
 
-def _medium_if_one(material: str, glass_after_next: str | None, is_last: bool) -> str | None:
+def _medium_if_one(
+    material: str, glass_after_next: str | None, is_last: bool, extras: SurfaceExtras
+) -> str | None:
     """The medium a glass is, if it fills a gap here; None if it is glass (a lens, as before).
 
     ``material`` is the glass after a surface, ``glass_after_next`` that after the next surface
-    (None if the next is the image). The glass is a medium if RayCrafter can hold it as one
-    (``medium_for_glass``) and it is not the glass of a lens in air: something else follows
-    it, either the image or glass again. Where air follows the surface behind it (a lens's
-    back surface), the glass is the lens's own.
+    (None if the next is the image), ``extras`` what the file says of the surface. The glass
+    is a medium if RayCrafter can hold it as one (``medium_for_glass``) and:
+
+    - the surface carries the marker ``zmx_export`` writes where a medium starts
+      (``SurfaceExtras.marks_medium``); or
+    - with no marker, it runs up to the image (a model glass block, as in a light-sheet
+      chamber), or it is water or has the numbers of a built-in medium (``is_known_medium``)
+      and glass follows it (where air follows, it is a lens in air).
+
+    Any other model glass followed by glass may be a layer of a cemented lens, and stays glass.
     """
     if material == AIR:
         return None
     medium = medium_for_glass(material)
     if medium is None:
         return None
-    if is_last or glass_after_next != AIR:
+    if extras.marks_medium or is_last:
+        return medium
+    if glass_after_next != AIR and is_known_medium(material):
         return medium
     return None
 
@@ -595,7 +610,7 @@ def _note_medium(notes: list[str], file_number: int, medium: str) -> None:
     """Tell the user a glass of the file was imported as the medium of a gap."""
     where = "the object is in" if file_number == 0 else f"the glass after surface {file_number} is"
     notes.append(
-        f"In the file {where} {material_label(medium).lower()}, which RayCrafter holds as the "
+        f"In the file {where} {medium_name_in_text(medium)}, which RayCrafter holds as the "
         "medium of that gap, not as glass."
     )
 

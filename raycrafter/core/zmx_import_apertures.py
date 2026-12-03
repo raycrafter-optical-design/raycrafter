@@ -22,7 +22,6 @@ import numpy as np
 
 from raycrafter.core import gaps
 from raycrafter.core.gaps import MIN_IMAGE_GAP_MM
-from raycrafter.core.materials import material_label
 from raycrafter.core.placement import Z_TOLERANCE_MM
 from raycrafter.core.state import OpticalState, PlacedAperture
 from raycrafter.core.zmx_folds import MirrorFace, radius_on_face
@@ -31,7 +30,7 @@ from raycrafter.core.zmx_import_surfaces import (
     ClearAperture,
     SurfaceGrouping,
 )
-from raycrafter.core.zmx_media import face_semi_diameter_mm
+from raycrafter.core.zmx_media import face_semi_diameter_mm, medium_name_in_text
 
 RAY_CHECK_RINGS = 6  # hexapolar rings per field and wavelength when checking apertures
 
@@ -283,7 +282,7 @@ def apertures_for_media(
         semi_diameter_mm, size_source = face_semi_diameter_mm(face, reach_mm)
         aperture = PlacedAperture(z_mm, 2.0 * semi_diameter_mm, medium_after=face.medium)
         name = f"Surface {face.file_number}" + (f' ("{face.comment}")' if face.comment else "")
-        what = f"is a flat face with {material_label(face.medium).lower()} behind it"
+        what = f"is a flat face with {medium_name_in_text(face.medium)} behind it"
         lens_name = _lens_in_the_way(aperture, face.surface_number, grouping)
         if z_mm <= source_z + Z_TOLERANCE_MM:
             problem = "is at or in front of the source plane, where RayCrafter's beams start"

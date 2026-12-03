@@ -69,18 +69,25 @@ class SurfaceExtras:
         Half-widths in x and y of a rectangular aperture (SQAP), which does block rays.
     model_glass : tuple of float or None
         Index, Abbe number and partial dispersion offset of a model glass (``___BLANK``).
+    marks_medium : bool
+        True if the comment carries ``zmx_media.MEDIUM_MARKER``: the glass behind the surface is
+        a medium. The marker is taken out of ``comment``.
     unsupported_aperture : str
         What the surface has that RayCrafter cannot import and Optiland does not read, in
         words ("an obscuration", "an elliptical aperture"); empty if nothing.
     """
 
     comment: str = ""
+    marks_medium: bool = False
     unsupported_aperture: str = ""
     model_glass: tuple[float, float, float] | None = None
     semi_diameter_mm: float | None = None
     square_half_widths_mm: tuple[float, float] | None = None
 
 
+# The comment (COMM) of every surface where a medium starts: the glass written after it is a
+# medium, not the glass of a lens. ``zmx_media`` writes it, ``read_surface_extras`` reads it.
+MEDIUM_MARKER = "RayCrafter medium"
 MODEL_GLASS = "___BLANK"  # the name a ZMX file gives a model glass
 # Aperture keywords that Optiland does not read and RayCrafter has no element for.
 UNSUPPORTED_APERTURES = {
@@ -114,6 +121,9 @@ def read_surface_extras(text: str, surface_count: int) -> list[SurfaceExtras]:
                 continue
             if words[0] == "COMM":
                 surface.comment = line.strip()[len("COMM") :].strip()
+                if MEDIUM_MARKER in surface.comment:
+                    surface.marks_medium = True
+                    surface.comment = surface.comment.replace(MEDIUM_MARKER, "").strip(" -;")
             if words[0] in UNSUPPORTED_APERTURES and not surface.unsupported_aperture:
                 surface.unsupported_aperture = UNSUPPORTED_APERTURES[words[0]]
             try:

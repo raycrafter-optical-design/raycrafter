@@ -178,6 +178,7 @@ def test_rays_through_a_water_gap_agree_with_optilands_trace_of_the_file(tmp_pat
     # Optiland reads "WATER" as its own water, so compare with RayCrafter's with a model glass
     # (both use Optiland's model-glass formula there).
     back = LENS_BACK_AIR.replace("DISZ 20\n", "DISZ 20\n  GLAS ___BLANK 1 0 1.4 60 0 0 0 0 0 0\n")
+    back = "  COMM RayCrafter medium\n" + back  # a model glass is a medium where the file says so
     path = write_zmx(tmp_path, LENS_FRONT, back, WINDOW_FRONT, WINDOW_BACK)
     state = load(path).state
     model = OpticalModel()
@@ -494,3 +495,166 @@ def test_an_object_in_a_catalogue_glass_is_refused(tmp_path):
 
     with pytest.raises(ZmxImportError, match="cannot hold as a medium"):
         load(str(path))
+
+
+def test_a_diamond_window_and_a_custom_medium_come_back_by_name(tmp_path):
+    """Diamond is written as a model glass; it must come back as diamond, not a custom glass."""
+    model = OpticalModel(add_default_lens=False)
+    model.insert_element(model.make_lens("AC254-100-A", 20.0))
+    model.insert_element(make_window(25.4, 3.0, "DIAMOND", UNCOATED, z=50.0))
+    model.set_gap_medium(1, "MODEL nd=1.45 Vd=60")
+    model.state.image_z = 150.0
+    path = tmp_path / "diamond.zmx"
+    save_zmx(model.state, str(path))
+    loaded = load_zmx(str(path), model.catalog)
+    _, window = loaded.state.elements
+    assert window.window is not None and window.window.material == "DIAMOND"
+    assert window.medium_after == "MODEL nd=1.45 Vd=60"
+    assert any("Custom (nd 1.45, Vd 60)" in note for note in loaded.notes)
+
+
+# ------------------------------------------------- medium or layer of a lens: the marker (#189)
+
+CUSTOM = model_glass_name(1.45, 60.0)
+FLAT_MODEL_FRONT = (
+    "  STOP\n  TYPE STANDARD\n  CURV 0.0\n  DISZ 4\n  GLAS ___BLANK 1 0 1.7 30 0 0 0 0 0 0\n"
+)
+
+
+def comment_lines(path: str) -> list[str]:
+    return [line for line in Path(path).read_text().splitlines() if line.startswith("  COMM ")]
+
+
+def two_lenses_with(medium: str) -> OpticalState:
+    """Two catalogue lenses with ``medium`` between them."""
+    model = OpticalModel(add_default_lens=False)
+    model.insert_element(model.make_lens("AC254-100-A", 20.0))
+    model.insert_element(model.make_lens("AC254-100-A", 150.0))
+    model.set_gap_medium(0, medium)
+    model.state.image_z = 300.0
+    return model.state
+
+
+def test_the_surface_where_a_medium_starts_carries_the_marker(tmp_path):
+    state = two_lenses_with(CUSTOM)
+    path = str(tmp_path / "marked.zmx")
+    save_zmx(state, path)
+
+    # One marker, on the back surface of the first lens (surface 3 of its doublet).
+    lines = Path(path).read_text().splitlines()
+    marked = [n for n, line in enumerate(lines) if line == "  COMM RayCrafter medium"]
+    assert len(marked) == 1
+    assert lines[marked[0] - 1] == "SURF 3"
+    assert load(path).state.elements[0].medium_after == CUSTOM
+
+
+def test_a_marker_is_appended_to_a_comment_that_is_there():
+    from raycrafter.core.zmx_export import mark_media
+    from raycrafter.core.zmx_import_surfaces import read_surface_extras
+
+    lines = ["VERS 1", "SURF 0", "  TYPE STANDARD", "SURF 1", "  COMM baffle", "  TYPE STANDARD"]
+    marked = mark_media(lines, [0, 1])
+    extras = read_surface_extras("\n".join(marked), 2)
+
+    assert [e.marks_medium for e in extras] == [True, True]
+    assert extras[1].comment == "baffle"  # the marker is not part of what the user sees
+
+
+def test_a_diamond_window_in_a_custom_medium_and_the_rest_come_back_exactly(tmp_path):
+    model = OpticalModel(add_default_lens=False)
+    model.insert_element(model.make_lens("AC254-100-A", 20.0))
+    model.insert_element(make_window(25.4, 3.0, "DIAMOND", UNCOATED, z=50.0))
+    model.set_gap_medium(1, CUSTOM)
+    model.state.image_z = 150.0
+    path = str(tmp_path / "round.zmx")
+    save_zmx(model.state, path)
+
+    lens, window = load(path).state.elements
+    assert lens.part_number == "AC254-100-A" and lens.medium_after == "air"
+    assert window.window is not None and window.window.material == "DIAMOND"
+    assert window.window.thickness_mm == 3.0
+    assert window.medium_after == CUSTOM
+
+
+def test_a_custom_medium_between_two_lenses_comes_back_without_a_window_or_aperture(tmp_path):
+    path = str(tmp_path / "round.zmx")
+    save_zmx(two_lenses_with(CUSTOM), path)
+
+    first, second = load(path).state.elements
+    assert (first.part_number, second.part_number) == ("AC254-100-A", "AC254-100-A")
+    assert first.medium_after == CUSTOM and second.medium_after == "air"
+
+
+def test_a_custom_medium_image_gap_and_object_come_back_exactly(tmp_path):
+    model = OpticalModel()
+    set_gap_medium(model.state, len(model.state.elements) - 1, CUSTOM)
+    path = str(tmp_path / "image.zmx")
+    save_zmx(model.state, path)
+    assert load(path).state.image_medium() == CUSTOM
+
+    microscope = basic_microscope()
+    set_gap_medium(microscope, SOURCE_GAP_INDEX, CUSTOM)
+    path = str(tmp_path / "object.zmx")
+    save_zmx(microscope, path)
+    assert load(path).state.source_medium == CUSTOM
+    assert "  COMM RayCrafter medium" in comment_lines(path)
+
+
+def test_a_cemented_triplet_of_model_glasses_with_no_marker_is_one_lens(tmp_path):
+    def surface(curvature: float, thickness: float, glass: str) -> str:
+        return f"  TYPE STANDARD\n  CURV {curvature}\n  DISZ {thickness}\n{glass}"
+
+    names = [
+        f"  GLAS ___BLANK 1 0 {n} {v} 0 0 0 0 0 0\n" for n, v in ((1.5, 60), (1.7, 30), (1.6, 40))
+    ]
+    loaded = load(
+        write_zmx(
+            tmp_path,
+            "  STOP\n" + surface(0.03, 4, names[0]),
+            surface(-0.02, 2, names[1]),
+            surface(0.01, 3, names[2]),
+            surface(-0.03, 30, ""),
+        )
+    )
+
+    (lens,) = loaded.state.elements
+    assert len(lens.surfaces) == 4 and lens.medium_after == "air"
+    assert not any("medium" in note.lower() for note in loaded.notes)
+
+
+def test_a_flat_fronted_model_glass_doublet_followed_by_air_is_one_lens(tmp_path):
+    second = "  TYPE STANDARD\n  CURV -0.02\n  DISZ 3\n  GLAS ___BLANK 1 0 1.5 60 0 0 0 0 0 0\n"
+    back = "  TYPE STANDARD\n  CURV 0.0\n  DISZ 40\n"
+    loaded = load(write_zmx(tmp_path, FLAT_MODEL_FRONT, second, back))
+
+    (lens,) = loaded.state.elements
+    assert not isinstance(lens, PlacedAperture) and len(lens.surfaces) == 3
+    assert loaded.state.image_medium() == "air"
+
+
+def test_water_between_lenses_with_no_marker_is_still_a_medium(tmp_path):
+    # LENS_BACK_WATER: the file says only "WATER", as Zemax's own files do.
+    loaded = load(write_zmx(tmp_path, LENS_FRONT, LENS_BACK_WATER, WINDOW_FRONT, WINDOW_BACK))
+    assert loaded.state.elements[0].medium_after == WATER
+
+
+def test_the_chamber_with_no_marker_still_has_its_image_in_a_medium():
+    state = load(str(CHAMBER_FILE)).state
+    assert state.image_medium() == CHAMBER_GLASS
+
+
+def test_beams_in_a_medium_keep_it_on_the_stop_surface_at_the_source_plane(tmp_path):
+    # With the stop moved to a new surface at the source plane, the gap behind it is still in
+    # the source medium, which the file names as the glass of that surface (not of air).
+    model = OpticalModel()
+    lens = model.make_paraxial_lens(100.0, z=40.0)
+    state = OpticalState(
+        elements=[lens], fields=[BeamField(diameter_mm=4.0)], image_z=300.0, source_z=10.0
+    )
+    set_gap_medium(state, SOURCE_GAP_INDEX, WATER)
+    path = tmp_path / "beam.zmx"
+    save_zmx(state, str(path))
+    lines = path.read_text().splitlines()
+    stop_block = lines[lines.index("SURF 1") : lines.index("SURF 2")]
+
+    assert any(line.startswith("  GLAS ___BLANK") for line in stop_block)

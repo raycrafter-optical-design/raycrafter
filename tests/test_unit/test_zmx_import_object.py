@@ -370,7 +370,7 @@ def test_an_object_in_a_model_glass_is_in_a_medium_and_its_rays_are_optilands(tm
 
     assert state.source_medium == model_glass_name(1.4, 60.0)
     assert state.fields[0].numerical_aperture == pytest.approx(0.05, rel=1e-6)
-    assert any("the object is in custom" in note for note in notes)
+    assert any("the object is in Custom" in note for note in notes)
     assert np.abs(np.array(chief) - np.array(optiland_chief)).max() < 1e-6
     # The on-axis marginal ray sets the NA (the off-axis ones differ, see the test above).
     assert np.abs(np.array(marginal[0]) - np.array(optiland_marginal[0])).max() < 1e-6
