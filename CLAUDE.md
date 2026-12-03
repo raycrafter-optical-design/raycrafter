@@ -98,11 +98,12 @@ raycrafter/
   what does not. They should be re-run every so often: every release eventually, but for now
   every two or three releases. **Rob initiates these runs**; agents prepare the designs and, when
   a release is being prepared, ask whether one is due.
-- **Checks only Rob can run in Zemax.** Whenever an issue needs Rob to check something in Zemax,
-  label it `Test in Zemax` (Rob finds his work by that label) and add it to the tracking issue
-  #176. The issue itself must say plainly what to run: the files and where they are, each step
-  in Zemax, the numbers expected, and what counts as a pass. The files and checklist go in a
-  round folder in `zemax_interop/`, in the format of the earlier rounds.
+- **Checks that need Zemax.** The `evaluation` repo is the ground truth for them: each check is a
+  design there (`designs/from_raycrafter/`) that Zemax is run on by script
+  (`make_zemax_reference.py`; its `RUN_ZEMAX.md` says how). Nothing is read, set or saved by hand
+  in OpticStudio: if a check needs a step the script lacks, add it to the script. Rob runs it:
+  label the issue `Test in Zemax` (Rob finds his work by that label), add it to the tracking issue
+  #176, and say in the issue which designs to run, the numbers expected and what counts as a pass.
 
 
 # Workflow
