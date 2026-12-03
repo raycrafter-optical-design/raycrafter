@@ -93,7 +93,8 @@ class AnalysisTools:
         }
 
     def get_field_curvature(self) -> dict:
-        """Best-focus shift (mm, from the image plane) of both fans against field angle.
+        """Tangential and sagittal focus (mm along z from the image plane) against field angle,
+        as Zemax defines them: of rays very close to the chief ray, not of a whole fan.
 
         It needs a field off the axis and light that comes to a focus; otherwise the lists are
         empty and note says why.
@@ -105,7 +106,7 @@ class AnalysisTools:
             "tangential_shift_mm": _thinned(result.tangential_shift, indices, 3),
             "sagittal_shift_mm": _thinned(result.sagittal_shift, indices, 3),
             "note": result.unavailable_reason
-            or "null means too few rays got through to find a focus.",
+            or "null means the chief ray is blocked at that angle.",
         }
 
     def get_distortion(self, reference: str = "chief_ray", mapping: str = "f-tan") -> dict:

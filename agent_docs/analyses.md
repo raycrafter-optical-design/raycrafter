@@ -8,7 +8,7 @@
 Tests: unit `test_spot_weights` `test_pupil_fit` `test_physics` `test_fast_trace` `test_distortion` `test_field_sweep`
 `test_back_aperture` `test_collimation` `test_focal_rays` `test_overlays` `test_glass` `test_vignetting` `test_wavefront`
 `test_ideal_lens_path` `test_media_analyses` `test_polychromatic` `test_beam_crossing` `test_image_simulation`
-`test_availability` `test_mtf` `test_fold_mirror_analyses`; gui `test_report_3d` (distortion tab), `test_availability`. A new analysis needs a check against a known value (CLAUDE.md).
+`test_availability` `test_mtf` `test_fold_mirror_analyses` `test_field_curvature`; gui `test_report_3d` (distortion tab), `test_availability`. A new analysis needs a check against a known value (CLAUDE.md).
 
 ## Map
 - `c.analysis`: result dataclasses (`SpotResult` `RayPaths` `SystemSummary` `FNumberResult`
@@ -36,8 +36,9 @@ Tests: unit `test_spot_weights` `test_pupil_fit` `test_physics` `test_fast_trace
   `limit_sagittal` are the same pupil with no phase. Empty with an `unavailable_reason` (no light,
   collimated output, no image, too steep, too little light).
 - `c.focus_curves`: `compute_through_focus` -> `ThroughFocusResult` (window spans the IP and
-  the focus), `compute_field_curvature` -> `FieldCurvatureResult`. Empty, with
-  `unavailable_reason`, where there is no focus.
+  the focus), `compute_field_curvature` -> `FieldCurvatureResult` (Zemax's definition, #215: the
+  focus of four rays 0.001 of the beam radius beside each swung chief ray, Coddington, not a
+  fan's best focus; see the log). Empty, with `unavailable_reason`, where there is no focus.
 - `c.availability`: the rules for when an analysis means nothing (#114), "" or a one-line
   reason: `focus_reason` (`focusing.real_focus_z`), `through_focus_reason`,
   `field_curvature_reason` (also needs a fld off axis), `psf_reason`, `mtf_reason` (collimated output only);
@@ -236,6 +237,12 @@ result's `airy_note`, `figures.note_airy`, `analysis_panels.show_airy_note`).
   grid's corner is compared component by component (slope angles, as for beams on an image
   plane), so it differs from the curve along y by the angle's third-order term. (Superseded:
   for a collimated output the f-theta grid now holds slopes too, as the curve does, #211.)
+- Field curvature is Zemax's, not a fan's best focus (#215): rays 1e-3 of the beam radius either
+  side of the chief ray (y: tangential, x: sagittal); focus = where each pair crosses, along z from
+  where the chief ray meets the IP. Blocked rays near the chief ray still count (Zemax's do not see
+  apertures); a blocked chief ray gives NaN. An image in a medium: the shift is in air as Zemax
+  quotes it (rays refracted out at the IP first: about 1/n of the distance in the medium). A fold mirror changes nothing (the path is straight
+  here); Zemax's sign after an odd number of mirrors is turned by the evaluation repo.
 - f-number needs an extra trace: never on the fast path during a drag.
 - OL's wavefront quantities (OPD) are wrong off axis for ideal (paraxial) lenses (upstream
   bug; corrected by `c.ideal_lens_path`); field curvature ignores a ZMX stop pivot (#24).
@@ -243,7 +250,7 @@ result's `airy_note`, `figures.note_airy`, `analysis_panels.show_airy_note`).
 ## Log
 ### 261123 Modelling choices in the analyses (pilot)
 D: through-focus and autofocus propagate traced image-plane rays in straight lines (no re-trace).
-Field curvature = least-squares focus of ray fans, not OL's `FieldCurvature`. Beam vergence =
+Field curvature = least-squares focus of ray fans, not OL's `FieldCurvature` (superseded 261203). Beam vergence =
 object at -1000/V mm. Airy radius uses NA from the traced rays.
 W: each fast (<1 ms vectorised) and right for any vergence or tilt.
 N: the vergence rule was superseded by 261124 "rays launched by RaCr" (optics.md).
@@ -449,3 +456,15 @@ For a collimated output Zemax's f-theta is tan(theta_out) / (m theta_in) - 1 (it
 keplerian_telescope_no_eye. Decided (Rob) to report Zemax's number, with the plot title saying
 "output tan θ vs m·θ" so the meaning stays clear. Focused images are unchanged. The f-theta grid
 for an afocal output now holds slopes, so its axis labels are the f-tan ones.
+
+### 261203 Field curvature is Zemax's: rays beside the chief ray (#215)
+D: `compute_field_curvature` gives the tangential and sagittal focus of rays 1e-3 of the beam
+radius either side of the chief ray (Coddington), along z from the chief ray's point on the IP;
+blocked rays beside the chief ray still count, a blocked chief ray gives NaN. Rob decided on
+Zemax's definition.
+W: the best focus of a whole fan mixed in spherical aberration and coma (4-9 mm off Zemax on the
+flipped aspheres and the biconvex singlet; 1.5-2.5 mm on the fold designs, where the cause was the
+same, not the folds). Now within 0.005 mm of Zemax's plot.
+X: 261123 Modelling choices in the analyses (pilot), its field curvature line
+N: image in glass or water: shift in air, ~1/n of that in the medium (Zemax: -0.08434 mm on
+paraxial_excitation_chamber, ours 0.1316/1.56). The real_lenses lesson's field curvature numbers changed (tangential 2.37 -> 1.81 mm at 10 deg).

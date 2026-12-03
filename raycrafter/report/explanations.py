@@ -183,9 +183,10 @@ EXPLANATIONS = {
     "field": (
         "Field curvature",
         [
-            "Where the best focus lies for beams arriving at different angles. The vertical axis is the beam "
-            "angle from the axis; the horizontal axis is how far the best focus is from the current image plane "
-            "(zero is on the green line, negative is in front of it).",
+            "Where the focus lies for beams arriving at different angles, as Zemax's field curvature plot gives "
+            "it: that of rays very close to the chief ray, not the best focus of the whole beam. The vertical "
+            "axis is the beam angle from the axis; the horizontal axis is how far the focus is from the current "
+            "image plane (zero is on the green line, negative is in front of it).",
             "A flat detector can only be at one distance, so the further these curves bend away from the "
             "green line, the more out of focus the edges of the field are when the centre is sharp.",
             "Blue (tangential) and orange (sagittal) separating from each other is astigmatism. The dashed "

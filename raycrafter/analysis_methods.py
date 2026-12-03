@@ -178,10 +178,11 @@ class AnalysisMethods:
         return analysis.compute_ray_fan(self._state(field_index))
 
     def field_curvature(self, field_index: int | None = None) -> focus_curves.FieldCurvatureResult:
-        """Best focus of tangential and sagittal fans as one field's beam is swung to 10 deg.
+        """Tangential and sagittal focus as one field's beam is swung to 10 deg, as Zemax's plot.
 
-        ``angles`` (degrees), ``tangential_shift`` and ``sagittal_shift`` (mm from the image
-        plane, positive behind it; NaN where too few rays get through). It needs a field off
+        Found from rays very close to the chief ray (Coddington). ``angles`` (degrees),
+        ``tangential_shift`` and ``sagittal_shift`` (mm along z from the image surface, positive
+        behind it; NaN where the chief ray is blocked). It needs a field off
         the axis and light that comes to a focus; otherwise the arrays are empty and
         ``unavailable_reason`` says why.
         """
