@@ -64,6 +64,8 @@ Tests: unit `test_physics` (ACT508-200-A BFL etc.; must always pass) `test_fast_
   offset or the user's choice. Palette and hue picking: `raycrafter.palette` (gui.md).
 
 ## Rules and pitfalls
+- A beam angle must be under 90 deg either way (`c.fields.check_field_angle`, #209): launch
+  slopes are tan(angle). `set_field_value` and the ZMX import refuse others; the GUI caps 45.
 - A fld's diameter is read in one place, `launch_beam`. Anything that makes beams from a beam
   (`replace`, `TiltedBeam.from_beam`, `beam_at_first_lens`) keeps `round_across_beam`; on axis
   it changes nothing (`_probe_transmitted_beam`, f-number). `image_simulation._lighting` turns

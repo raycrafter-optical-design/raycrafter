@@ -32,6 +32,7 @@ from dataclasses import dataclass, replace
 import numpy as np
 
 from raycrafter.core.beam_profile import FILL_FACTOR_RANGE, set_beam_profile, set_fill_factor
+from raycrafter.core.fields import check_field_angle
 from raycrafter.core.materials import AIR
 from raycrafter.core.state import (
     AnyField,
@@ -42,6 +43,7 @@ from raycrafter.core.state import (
     PlacedAperture,
 )
 from raycrafter.core.stop import filled_stop, stop_index, stop_radius_mm
+from raycrafter.core.zmx_errors import ZmxImportError
 from raycrafter.core.zmx_import_apertures import RayExtent
 from raycrafter.core.zmx_import_object import (
     ImportedFields,
@@ -392,6 +394,11 @@ def fields_from_optic(
         vergence = -1000.0 / object_to_source_mm
 
     angles = _field_angles_deg(optic, notes)
+    for angle_deg in angles:
+        try:
+            check_field_angle(angle_deg)
+        except ValueError as problem:
+            raise ZmxImportError(f"The file has a field RayCrafter cannot use. {problem}") from None
     if any(float(field_point.x) != 0.0 for field_point in optic.fields.fields):
         notes.append("Field x coordinates were dropped: RayCrafter beams tilt in y only.")
     angles = list(dict.fromkeys(angles))  # each angle once, in the file's order

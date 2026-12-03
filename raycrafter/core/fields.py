@@ -29,6 +29,26 @@ from raycrafter.core.state import (
 # point to put it at (a diverging lens, or a flat plate).
 DEFAULT_OBJECT_DISTANCE_MM = 50.0
 
+# A beam's tilt must be less than this either way (#209). Beams are launched with a slope
+# tan(angle), which beyond 90 degrees wraps round to a beam going forward at angle - 180.
+MAX_FIELD_ANGLE_DEG = 90.0
+
+
+def check_field_angle(angle_deg: float) -> None:
+    """Refuse a beam angle (degrees) of 90 or more either way: such a beam would travel away
+    from the optics, which RayCrafter cannot launch (#209).
+
+    Raises
+    ------
+    ValueError
+        If ``abs(angle_deg)`` is not less than ``MAX_FIELD_ANGLE_DEG``, or is not a number.
+    """
+    if not abs(angle_deg) < MAX_FIELD_ANGLE_DEG:
+        raise ValueError(
+            f"A beam angle of {angle_deg:g} degrees is not possible: a beam must be tilted "
+            f"less than {MAX_FIELD_ANGLE_DEG:g} degrees from the axis."
+        )
+
 
 def check_rays_per_field(ray_count: int) -> None:
     """Raise ValueError unless this is an allowed number of drawn rays per field.
@@ -121,10 +141,13 @@ def set_field_value(
     Raises
     ------
     ValueError
-        If the scan mirror sets that value, or an object point's NA would not be less than
-        the index of the medium it is in (``media.check_numerical_apertures``).
+        If the scan mirror sets that value, a beam angle is 90 degrees or more
+        (``check_field_angle``), or an object point's NA would not be less than the index of
+        the medium it is in (``media.check_numerical_apertures``).
     """
     scan_mirror.check_may_set(state, [attribute])
+    if attribute == "angle_deg":
+        check_field_angle(float(value))
     sharing = scan_mirror.fields_sharing(state, field_index, attribute)
     old_values = [getattr(light, attribute) for light in sharing]
     for light in sharing:

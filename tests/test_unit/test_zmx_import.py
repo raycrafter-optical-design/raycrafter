@@ -671,3 +671,12 @@ def test_a_saved_gaussian_design_loads_back_gaussian(tmp_path):
 
     assert loaded.state.beam_profile == "gaussian"
     assert loaded.state.gaussian_fill_factor == pytest.approx(2.0)
+
+
+def test_a_file_with_a_field_of_90_degrees_or_more_is_refused(tmp_path):
+    # A fisheye's 93 degree field would be launched forward at -87 degrees (#209).
+    from tests.test_unit.test_zmx_unfold import BK7, plain, refusal, zmx_text
+
+    text = zmx_text([plain("INFINITY"), plain(4, 0.02, "STOP", BK7), plain(100, 0.0), plain(0)])
+    text = text.replace("YFLN 0 4 8\n", "YFLN 0 4 93\n")
+    assert "93 degrees is not possible" in refusal(tmp_path, text)
