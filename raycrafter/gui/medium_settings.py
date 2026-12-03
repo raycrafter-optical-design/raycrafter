@@ -10,9 +10,10 @@ choosing Air made the selected medium vanish with no way back from the drop-down
 from __future__ import annotations
 
 from PyQt6.QtCore import pyqtSignal
-from PyQt6.QtWidgets import QHBoxLayout, QLabel, QWidget
+from PyQt6.QtWidgets import QLabel, QWidget
 
 from raycrafter.core.materials import AIR, IMMERSION_MEDIA, WATER
+from raycrafter.gui.bar_controls import group, page_row
 from raycrafter.gui.material_choice import MaterialChoice
 
 DEFAULT_MEDIUM = WATER  # what the Immersion tool fills with until another is chosen
@@ -32,18 +33,15 @@ class MediumSettings(QWidget):
 
     def __init__(self) -> None:
         super().__init__()
-        layout = QHBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(6)
+        layout = page_row(self)
         self.label = QLabel("Medium")
-        layout.addWidget(self.label)
         self.material_choice = MaterialChoice(
             FILLING_MEDIA,
             "What fills the gap: water, an immersion oil, glycerol or a custom medium. "
             "To empty a gap, select it and press Delete.",
         )
         self.material_choice.material_changed.connect(self.medium_changed.emit)
-        layout.addWidget(self.material_choice)
+        layout.addWidget(group(self.label, self.material_choice))
         self.show_medium(DEFAULT_MEDIUM)
 
     def medium(self) -> str:

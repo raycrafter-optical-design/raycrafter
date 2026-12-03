@@ -13,9 +13,8 @@ from PyQt6.QtWidgets import QDoubleSpinBox, QHBoxLayout, QLabel, QWidget
 from raycrafter.core.materials import WINDOW_MATERIALS
 from raycrafter.core.state import PlacedLens
 from raycrafter.core.windows import WINDOW_COATINGS
-from raycrafter.gui.current_first_combo import CurrentFirstComboBox
+from raycrafter.gui.bar_controls import drop_down, group, number_box, page_row
 from raycrafter.gui.material_choice import MaterialChoice
-from raycrafter.gui.style import CONTEXT_BAR_BOX_HEIGHT_PX
 from raycrafter.lenscatalog.catalog import UNCOATED
 
 SIZE_BOX_WIDTH_PX = 82
@@ -39,9 +38,7 @@ class WindowSettings(QWidget):
 
     def __init__(self) -> None:
         super().__init__()
-        layout = QHBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(6)
+        layout = page_row(self)
         layout.addWidget(QLabel("Window"))
 
         self.diameter_box = self._size_box("diameter_mm", DIAMETER_RANGE_MM, layout, "⌀ =")
@@ -55,11 +52,10 @@ class WindowSettings(QWidget):
         )
         layout.addWidget(self.material_choice)
 
-        self.coating_box = CurrentFirstComboBox()
+        self.coating_box = drop_down(COATING_BOX_WIDTH_PX)
         self.coating_box.addItem("Uncoated", UNCOATED)
         for coating in WINDOW_COATINGS.values():
             self.coating_box.addItem(coating.coating, coating.key)
-        self.coating_box.setFixedSize(COATING_BOX_WIDTH_PX, CONTEXT_BAR_BOX_HEIGHT_PX)
         self.coating_box.setToolTip(
             "The anti-reflection coating on both faces: the broadband coatings Thorlabs and "
             "Edmund Optics put on their windows, with the reflectance they publish"
@@ -73,15 +69,9 @@ class WindowSettings(QWidget):
         self, key: str, limits: tuple[float, float], layout: QHBoxLayout, label: str
     ) -> QDoubleSpinBox:
         """A box in mm for the setting ``key``, with its label before it."""
-        box = QDoubleSpinBox()
-        box.setRange(*limits)
-        box.setDecimals(2)
-        box.setSuffix(" mm")
-        box.setKeyboardTracking(False)  # a number being typed is applied once, when done
-        box.setFixedSize(SIZE_BOX_WIDTH_PX, CONTEXT_BAR_BOX_HEIGHT_PX)
+        box = number_box(SIZE_BOX_WIDTH_PX, limits, 2, " mm")
         box.valueChanged.connect(lambda value, key=key: self.settings_changed.emit({key: value}))
-        layout.addWidget(QLabel(label))
-        layout.addWidget(box)
+        layout.addWidget(group(label, box))
         return box
 
     def show_window(self, window: PlacedLens) -> None:

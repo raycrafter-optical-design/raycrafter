@@ -3,18 +3,11 @@
 from __future__ import annotations
 
 from PyQt6.QtCore import pyqtSignal
-from PyQt6.QtWidgets import (
-    QDoubleSpinBox,
-    QHBoxLayout,
-    QLabel,
-    QPushButton,
-    QWidget,
-)
+from PyQt6.QtWidgets import QDoubleSpinBox, QPushButton, QWidget
 
 from raycrafter.core.detector import MAX_DETECTOR_SIZE_MM
 from raycrafter.core.state import Detector, DetectorShape
-from raycrafter.gui.current_first_combo import CurrentFirstComboBox
-from raycrafter.gui.style import CONTEXT_BAR_BOX_HEIGHT_PX
+from raycrafter.gui.bar_controls import drop_down, group, number_box, page_row
 
 SMALLEST_SIZE_MM = 0.01  # the smallest size the boxes take
 SHAPE_BOX_WIDTH_PX = 110
@@ -38,23 +31,19 @@ class DetectorSettings(QWidget):
 
     def __init__(self) -> None:
         super().__init__()
-        layout = QHBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(6)
-        layout.addWidget(QLabel("Detector"))
+        layout = page_row(self)
 
-        self.shape_box = CurrentFirstComboBox()
+        self.shape_box = drop_down(SHAPE_BOX_WIDTH_PX)
         for shape, label in SHAPE_LABELS.items():
             self.shape_box.addItem(label, shape)
-        self.shape_box.setFixedSize(SHAPE_BOX_WIDTH_PX, CONTEXT_BAR_BOX_HEIGHT_PX)
         self.shape_box.activated.connect(
             lambda row: self.settings_changed.emit({"shape": self.shape_box.itemData(row)})
         )
-        layout.addWidget(self.shape_box)
+        layout.addWidget(group("Detector", self.shape_box))
 
-        # Per size: its label and box, and the shape that has it.
+        # Per size: its label and box in a group, and the shape that has it.
         self.size_boxes: dict[str, QDoubleSpinBox] = {}
-        self.size_widgets: list[tuple[QWidget, DetectorShape]] = []
+        self.size_groups: list[tuple[QWidget, DetectorShape]] = []
         for key, text, shape, tooltip in (
             ("diameter_mm", "\u2300 =", DetectorShape.ROUND, "Diameter of the active area"),
             ("width_mm", "x =", DetectorShape.RECTANGLE, "Width of the active area, along x"),
@@ -65,21 +54,15 @@ class DetectorSettings(QWidget):
                 "Height of the active area, along y: what the side view shows",
             ),
         ):
-            label = QLabel(text)
-            box = QDoubleSpinBox()
-            box.setRange(SMALLEST_SIZE_MM, MAX_DETECTOR_SIZE_MM)
-            box.setDecimals(2)
-            box.setSuffix(" mm")
-            box.setKeyboardTracking(False)  # a number being typed is applied once, when done
-            box.setFixedSize(SIZE_BOX_WIDTH_PX, CONTEXT_BAR_BOX_HEIGHT_PX)
+            box = number_box(SIZE_BOX_WIDTH_PX, (SMALLEST_SIZE_MM, MAX_DETECTOR_SIZE_MM), 2, " mm")
             box.setToolTip(tooltip)
             box.valueChanged.connect(
                 lambda value, key=key: self.settings_changed.emit({key: value})
             )
-            layout.addWidget(label)
-            layout.addWidget(box)
+            size_group = group(text, box)
+            layout.addWidget(size_group)
             self.size_boxes[key] = box
-            self.size_widgets += [(label, shape), (box, shape)]
+            self.size_groups.append((size_group, shape))
 
         self.remove_button = QPushButton("Remove")
         self.remove_button.setToolTip("Take the detector off the image plane")
@@ -98,5 +81,5 @@ class DetectorSettings(QWidget):
                 box.blockSignals(True)
                 box.setValue(getattr(detector, key))
                 box.blockSignals(False)
-        for widget, shape in self.size_widgets:
-            widget.setVisible(shape == detector.shape)
+        for size_group, shape in self.size_groups:
+            size_group.setVisible(shape == detector.shape)

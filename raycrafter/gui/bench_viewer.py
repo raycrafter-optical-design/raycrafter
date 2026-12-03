@@ -13,20 +13,22 @@ with signals, which the main window carries out.
 
 from __future__ import annotations
 
-from PyQt6.QtCore import Qt, pyqtSignal
-from PyQt6.QtGui import QKeyEvent
+from PyQt6.QtCore import QModelIndex, QPointF, QSize, Qt, pyqtSignal
+from PyQt6.QtGui import QColor, QKeyEvent, QPainter, QPen
 from PyQt6.QtWidgets import (
     QAbstractItemView,
     QDialog,
     QHBoxLayout,
-    QLabel,
-    QPushButton,
+    QStyledItemDelegate,
+    QStyleOptionViewItem,
+    QToolButton,
     QTreeWidget,
     QTreeWidgetItem,
     QVBoxLayout,
     QWidget,
 )
 
+from raycrafter import palette
 from raycrafter.core.field_colours import field_colours
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.plot_geometry import (
@@ -45,11 +47,19 @@ from raycrafter.core.state import (
     PlacedMirror,
 )
 from raycrafter.gui.field_editor import colour_swatch
+from raycrafter.gui.tool_icons import delete_icon
 
 COLUMNS = ["Index", "Item", "z (mm)", "Details"]
 ELEMENT, FIELD, IMAGE = "element", "field", "image"  # the kinds of row
 ROW_KIND_ROLE = Qt.ItemDataRole.UserRole  # where each row keeps (kind, index)
 WINDOW_SIZE_PX = (720, 360)
+WINDOW_MARGIN_PX = 6  # round the list, which takes the rest of the window
+DELETE_ICON_PX = 14
+FIELD_SECTION_ROW = 1  # the "Fields" heading's place among the top-level rows
+IMAGE_ROW = 2  # the image plane's, after the two headings
+SECTION_GAP_FRACTION = 1 / 3  # extra room above "Fields", as a share of a row's height
+SECTION_RULE_PX = 2  # the line between the elements and the fields
+INDEX_TIP = "The indices the Python API and AI agents use, e.g. bench.elements[0] or element=0"
 
 
 def part_details(element: AnyElement, focal_length_mm: float | None) -> list[str]:
@@ -119,6 +129,54 @@ def field_rows(state: OpticalState) -> list[tuple[str, int, list[str]]]:
     return rows
 
 
+class BenchRowDelegate(QStyledItemDelegate):
+    """Draws the bench list's rules, which Qt's tree has no setting for.
+
+    A faint line follows each column but the last, on every row except the section headings,
+    and the "Fields" heading has a third of a row more room above it, under a heavier line
+    that closes the elements.
+    """
+
+    def sizeHint(self, option: QStyleOptionViewItem, index: QModelIndex) -> QSize:
+        """The usual size; the "Fields" heading is taller by ``SECTION_GAP_FRACTION``."""
+        size = super().sizeHint(option, index)
+        if is_fields_heading(index):
+            size.setHeight(round(size.height() * (1.0 + SECTION_GAP_FRACTION)))
+        return size
+
+    def paint(self, painter: QPainter, option: QStyleOptionViewItem, index: QModelIndex) -> None:
+        """The cell as usual (the heading's text at the bottom of its taller row), then its
+        rules."""
+        rect = option.rect
+        if is_fields_heading(index):
+            option = QStyleOptionViewItem(option)
+            extra_px = round(rect.height() * SECTION_GAP_FRACTION / (1.0 + SECTION_GAP_FRACTION))
+            option.rect = rect.adjusted(0, extra_px, 0, 0)
+        super().paint(painter, option, index)
+
+        painter.save()
+        last_column = index.column() == index.model().columnCount() - 1
+        if not is_heading(index) and not last_column:
+            painter.setPen(QPen(QColor(palette.TABLE_RULE), 1))
+            right = rect.right() + 0.5
+            painter.drawLine(QPointF(right, rect.top()), QPointF(right, rect.bottom() + 1))
+        if is_fields_heading(index):
+            painter.setPen(QPen(QColor(palette.BORDER), SECTION_RULE_PX))
+            top = rect.top() + SECTION_RULE_PX / 2
+            painter.drawLine(QPointF(rect.left(), top), QPointF(rect.right() + 1, top))
+        painter.restore()
+
+
+def is_heading(index: QModelIndex) -> bool:
+    """True for a cell of a section heading ("Elements" or "Fields")."""
+    return not index.parent().isValid() and index.row() != IMAGE_ROW
+
+
+def is_fields_heading(index: QModelIndex) -> bool:
+    """True for a cell of the "Fields" heading."""
+    return not index.parent().isValid() and index.row() == FIELD_SECTION_ROW
+
+
 class BenchViewer(QDialog):
     """A read-only list of the elements, fields and image plane, with their API indices.
 
@@ -154,15 +212,13 @@ class BenchViewer(QDialog):
         self.setModal(False)
         self.resize(*WINDOW_SIZE_PX)
 
-        explanation = QLabel(
-            "Indices are those used by the Python API and AI agents, "
-            "e.g. bench.elements[0] or element=0."
-        )
-        explanation.setWordWrap(True)
-
         self.tree = QTreeWidget()
+        self.tree.setObjectName("benchTree")  # its row colours are in raycrafter.gui.style
         self.tree.setHeaderLabels(COLUMNS)
+        self.tree.headerItem().setToolTip(0, INDEX_TIP)
         self.tree.setRootIsDecorated(False)
+        self.tree.setAlternatingRowColors(True)
+        self.tree.setItemDelegate(BenchRowDelegate(self.tree))
         self.tree.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
         self.element_section = QTreeWidgetItem(["", "Elements"])
         self.field_section = QTreeWidgetItem(["", "Fields"])
@@ -177,15 +233,20 @@ class BenchViewer(QDialog):
         self.element_section.setExpanded(True)
         self.field_section.setExpanded(True)
 
-        self.delete_button = QPushButton("Delete")
+        self.delete_button = QToolButton()
+        self.delete_button.setObjectName("deleteButton")
+        self.delete_button.setIcon(delete_icon(DELETE_ICON_PX))
+        self.delete_button.setIconSize(QSize(DELETE_ICON_PX, DELETE_ICON_PX))
+        self.delete_button.setAutoRaise(True)
         self.delete_button.setToolTip("Delete the selected element or fields (Del)")
         buttons = QHBoxLayout()
         buttons.addStretch(1)
         buttons.addWidget(self.delete_button)
 
         layout = QVBoxLayout(self)
-        layout.addWidget(explanation)
-        layout.addWidget(self.tree)
+        layout.setContentsMargins(*[WINDOW_MARGIN_PX] * 4)
+        layout.setSpacing(2)
+        layout.addWidget(self.tree, stretch=1)
         layout.addLayout(buttons)
 
         self.tree.itemSelectionChanged.connect(self.on_selection_changed)

@@ -44,6 +44,7 @@ from PyQt6.QtWidgets import (
 )
 
 from raycrafter.core.named_designs import MAX_NAME_LENGTH, suggested_name
+from raycrafter.gui.bar_controls import BOX_HEIGHT_PX, RIGHT_ALIGNED
 from raycrafter.gui.current_first_combo import CurrentFirstComboBox
 from raycrafter.report.comparison import ComparedDesign, comparison_request
 from raycrafter.report.page_server import PageServer
@@ -108,7 +109,8 @@ class DesignBar(QWidget):
         self.design_box.setSizeAdjustPolicy(
             CurrentFirstComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon
         )
-        self.design_box.setFixedWidth(DESIGN_BOX_WIDTH_PX)
+        self.design_box.setFixedSize(DESIGN_BOX_WIDTH_PX, BOX_HEIGHT_PX)
+        self.design_box.set_text_alignment(RIGHT_ALIGNED)  # as the bar's other drop-downs
         keys = QKeySequence("Alt+Left, Alt+Right").toString(QKeySequence.SequenceFormat.NativeText)
         self.design_box.setToolTip(
             f"Choose a design kept with this project ({keys} steps through them)"

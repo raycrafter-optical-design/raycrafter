@@ -44,6 +44,7 @@ FOCUS_UNLOCKED_COLOUR = palette.AIRY  # grey
 POSITIVE_LENSES_COLOUR = palette.IMAGE  # green
 NEGATIVE_LENSES_COLOUR = palette.GHOST_BLOCKED  # red
 HIDDEN_LENSES_COLOUR = palette.FAINT  # faded grey: those lenses are hidden
+DELETE_COLOUR = palette.GHOST_BLOCKED  # red: a cross that deletes
 WINDOW_COLOUR = palette.LENS  # slate blue, as glass is drawn
 IMMERSION_COLOUR = palette.MEDIUM_WATER  # pale blue, as water is drawn
 MENU_MARK_COLOUR = palette.TEXT_MUTED  # dark beige: the options triangle is a hint, not ink
@@ -437,4 +438,28 @@ def lens_sign_icon(positive: bool) -> QIcon:
     hidden = _medallion_pixmap(sign(HIDDEN_LENSES_COLOUR), fill=palette.WINDOW, ring=palette.BORDER)
     icon.addPixmap(shown, QIcon.Mode.Normal, QIcon.State.Off)
     icon.addPixmap(hidden, QIcon.Mode.Normal, QIcon.State.On)
+    return icon
+
+
+def delete_icon(size_px: int = 16) -> QIcon:
+    """A small red cross, for a button that deletes what is selected (grey while disabled).
+
+    Plain, not on a medallion: it sits in a corner of a list, as the list's own control.
+    """
+    icon = QIcon()
+    for mode, colour in (
+        (QIcon.Mode.Normal, DELETE_COLOUR),
+        (QIcon.Mode.Disabled, palette.TEXT_DISABLED),
+    ):
+        pixmap = QPixmap(size_px * MEDALLION_OVERSAMPLING, size_px * MEDALLION_OVERSAMPLING)
+        pixmap.setDevicePixelRatio(MEDALLION_OVERSAMPLING)
+        pixmap.fill(Qt.GlobalColor.transparent)
+        painter = QPainter(pixmap)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setPen(_pen(colour, 0.14 * size_px))
+        inset = 0.25 * size_px
+        _line(painter, (inset, inset), (size_px - inset, size_px - inset))
+        _line(painter, (inset, size_px - inset), (size_px - inset, inset))
+        painter.end()
+        icon.addPixmap(pixmap, mode)
     return icon

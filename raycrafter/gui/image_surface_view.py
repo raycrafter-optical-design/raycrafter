@@ -34,7 +34,7 @@ from raycrafter.core.image_surface import (
     image_sag_mm,
     image_shape,
 )
-from raycrafter.gui.style import CONTEXT_BAR_BOX_HEIGHT_PX
+from raycrafter.gui.bar_controls import group, number_box, page_row
 
 if TYPE_CHECKING:
     from raycrafter.gui.main_window import MainWindow
@@ -71,11 +71,7 @@ class ImageRadiusSpinBox(QDoubleSpinBox):
 
     def __init__(self) -> None:
         super().__init__()
-        self.setDecimals(3)
-        self.setRange(-LARGEST_RADIUS_MM, LARGEST_RADIUS_MM)
-        self.setKeyboardTracking(False)  # a radius being typed is applied once complete
-        self.setAlignment(Qt.AlignmentFlag.AlignRight)  # as the context bar's other boxes
-        self.setFixedSize(BOX_WIDTH_PX, CONTEXT_BAR_BOX_HEIGHT_PX)
+        number_box(BOX_WIDTH_PX, (-LARGEST_RADIUS_MM, LARGEST_RADIUS_MM), 3, box=self)
 
     def textFromValue(self, value: float) -> str:
         """The radius with its unit, or "flat"."""
@@ -139,13 +135,9 @@ class ImageRadiusControl(QWidget):
 
     def __init__(self) -> None:
         super().__init__()
-        layout = QHBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(4)
+        layout = page_row(self)
         self.tangential_box = self._add_box(layout, "Tangential R", TANGENTIAL_TIP)
-        layout.addSpacing(6)
         self.sagittal_box = self._add_box(layout, "Sagittal R", SAGITTAL_TIP)
-        layout.addSpacing(6)
         self.bowl = QCheckBox("Bowl")
         self.bowl.setToolTip(BOWL_TIP)
         self.bowl.setChecked(True)
@@ -158,10 +150,9 @@ class ImageRadiusControl(QWidget):
     def _add_box(self, layout: QHBoxLayout, text: str, tip: str) -> ImageRadiusSpinBox:
         label = QLabel(text)
         label.setToolTip(tip)
-        layout.addWidget(label)
         box = ImageRadiusSpinBox()
         box.setToolTip(tip)
-        layout.addWidget(box)
+        layout.addWidget(group(label, box))
         return box
 
     def _chosen(self, changed: ImageRadiusSpinBox) -> None:

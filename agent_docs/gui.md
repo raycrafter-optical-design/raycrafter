@@ -142,11 +142,16 @@ report_3d, window, apertures, fold_mirrors, windows_media, detector, drop_downs,
   gets. `recent_files`: the files of File > Open Recent (Qt-free JSON in
   `~/.raycrafter`; GUI tests redirect it in their `conftest.py`). `lens_replacement`: replace actions. `gap_optimiser`: collimate/focus
   dialogs. `report_actions`: live report. `view_3d`: 3D window (draws `c.scene`).
-- `bench_viewer`: read-only list of lenses/flds with API indices.
+- `bench_viewer`: read-only list of lenses/flds with API indices (Index header's tooltip);
+  `BenchRowDelegate` draws its column rules and the heavier rule and gap before "Fields";
+  Delete is a small red cross (`tool_icons.delete_icon`) at the bottom right.
 - `agent_link`: window end of the agent link (server is `ct.link`); runs agent and connected
   Bench calls on the window's OM, on the Qt thread, except slow analyses, which go to
   `ct.tool_process` (scripting.md). `agent_activity`: `AgentActivity`, the moving bar in the
   status bar while one of those runs.
+- `bar_controls`: the context bar's building blocks: `number_box`, `drop_down` (both
+  `BOX_HEIGHT_PX`, text right-aligned), `group` (a label `LABEL_GAP_PX` from its controls),
+  `page_row` (groups `GROUP_GAP_PX` apart). Every page is built from them (tested).
 - Widgets: `range_slider` `scaled_slider` (`ScaledSlider`, `CentredSlider`) `aperture_slider`
   `hue_strip` `axis_glyph` `undo_keys`.
 - `current_first_combo`: `CurrentFirstComboBox`, a drop-down that opens with the current choice
@@ -181,6 +186,8 @@ report_3d, window, apertures, fold_mirrors, windows_media, detector, drop_downs,
 ## How to add
 - An analysis plot: panel class in `analysis_panels`; slow path unless the user watches it
   while dragging; compute only the visible tab; fade it during drags (`slow_plot_fades`).
+- A context bar page: `bar_controls` (`page_row`, `group`, `number_box`, `drop_down`); show
+  or hide whole groups. Pills and the style's colours come from the style sheet.
 - A bench action: OM method first (bench.md), then a menu entry (`MW.build_element_menu` /
   `build_gap_menu`) or a tool (`Tool` + `ToolActions` + icon + context-bar page). Show a refused
   edit's `ValueError` in the status bar for `STATUS_MESSAGE_MS`.
@@ -352,3 +359,9 @@ W: Rob chose this over a separate design strip (costs plot height) or an always-
 D: click the image (line, curve or caption) with Move: the context bar then has "Image R".
 It is no longer beside Lock focus whatever the tool. Rob's choice.
 W: a permanent box was unexpected, and pushed Lock focus into the overflow at 1150 px (#128).
+
+### 261203 One look for the context bar's controls (visual_design notes)
+D: number boxes and drop-downs 22 px (was 28), text right-aligned, arrows inside the border;
+a label 3 px from its control, groups 12 px apart; all built with `g.bar_controls`. Serif kept
+for now. Bench viewer: rules, alternate rows, red cross for Delete. Rob's choices.
+W: the bar looked uneven (heights, alignment, labels nearer the wrong box, clipped arrows).

@@ -7,13 +7,12 @@ the mirror turns the light. The limits are those of ``raycrafter.core.fold_mirro
 from __future__ import annotations
 
 from PyQt6.QtCore import pyqtSignal
-from PyQt6.QtWidgets import QDoubleSpinBox, QHBoxLayout, QLabel, QWidget
+from PyQt6.QtWidgets import QDoubleSpinBox, QLabel, QWidget
 
 from raycrafter.core.fold_mirrors import INCIDENCE_RANGE_DEG, SIZE_RANGE_MM
 from raycrafter.core.plot_geometry import TURN_DIRECTIONS, mirror_turn_text
 from raycrafter.core.state import MirrorShape, PlacedMirror
-from raycrafter.gui.current_first_combo import CurrentFirstComboBox
-from raycrafter.gui.style import CONTEXT_BAR_BOX_HEIGHT_PX
+from raycrafter.gui.bar_controls import drop_down, group, number_box, page_row
 
 SHAPE_BOX_WIDTH_PX = 130
 SIZE_BOX_WIDTH_PX = 68
@@ -63,82 +62,62 @@ class MirrorSettings(QWidget):
 
     def __init__(self) -> None:
         super().__init__()
-        layout = QHBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(6)
-        layout.addWidget(QLabel("Mirror"))
+        layout = page_row(self)
 
-        self.shape_box = CurrentFirstComboBox()
+        self.shape_box = drop_down(SHAPE_BOX_WIDTH_PX)
         for shape, text in SHAPE_LABELS.items():
             self.shape_box.addItem(text, shape)
-        self.shape_box.setFixedSize(SHAPE_BOX_WIDTH_PX, CONTEXT_BAR_BOX_HEIGHT_PX)
         self.shape_box.setToolTip("The outline of the mirror's face")
         self.shape_box.activated.connect(
             lambda row: self.settings_changed.emit({"shape": self.shape_box.itemData(row)})
         )
-        layout.addWidget(self.shape_box)
+        layout.addWidget(group("Mirror", self.shape_box))
 
-        # Per size: its label and box; the labels change with the shape (see show_mirror).
+        # Per size: its label and box, in a group; the labels change with the shape (see
+        # show_mirror), and a group is hidden while the shape has no such size.
         self.size_boxes: dict[str, QDoubleSpinBox] = {}
         self.size_labels: dict[str, QLabel] = {}
+        self.size_groups: dict[str, QWidget] = {}
         for key, _per_shape in SIZE_CONTROLS:
             self.size_labels[key] = QLabel()
-            self.size_boxes[key] = self._spin_box(
-                key, SIZE_RANGE_MM, " mm", SIZE_BOX_WIDTH_PX, layout, self.size_labels[key]
-            )
+            self.size_boxes[key] = self._spin_box(key, SIZE_RANGE_MM, " mm", SIZE_BOX_WIDTH_PX)
+            self.size_groups[key] = group(self.size_labels[key], self.size_boxes[key])
+            layout.addWidget(self.size_groups[key])
 
         self.incidence_box = self._spin_box(
-            "incidence_deg", INCIDENCE_RANGE_DEG, "°", ANGLE_BOX_WIDTH_PX, layout,
-            QLabel("angle ="),
-        )  # fmt: skip
+            "incidence_deg", INCIDENCE_RANGE_DEG, "°", ANGLE_BOX_WIDTH_PX
+        )
         self.incidence_box.setToolTip(
             "Angle of incidence: between the light's direction and the mirror's normal. "
             "The light path turns by 180° minus twice this."
         )
+        layout.addWidget(group("angle =", self.incidence_box))
 
-        layout.addWidget(QLabel("turns"))
-        self.direction_box = CurrentFirstComboBox()
+        self.direction_box = drop_down(DIRECTION_BOX_WIDTH_PX)
         for angle_deg, _name in TURN_DIRECTIONS:
             text = mirror_turn_text(angle_deg, short=True).capitalize()
             self.direction_box.addItem(text, angle_deg)
         self.direction_box.addItem("Other angle", OTHER_DIRECTION)
-        self.direction_box.setFixedSize(DIRECTION_BOX_WIDTH_PX, CONTEXT_BAR_BOX_HEIGHT_PX)
         self.direction_box.setToolTip(
             "Which way the light turns, as the side view is seen: up or down the screen, away "
             "from the viewer or towards the viewer. The drawing stays straight."
         )
         self.direction_box.activated.connect(self._direction_chosen)
-        layout.addWidget(self.direction_box)
 
-        self.direction_angle_box = self._spin_box(
-            "turn_deg", (0.0, 359.9), "°", ANGLE_BOX_WIDTH_PX, layout
-        )
+        self.direction_angle_box = self._spin_box("turn_deg", (0.0, 359.9), "°", ANGLE_BOX_WIDTH_PX)
         self.direction_angle_box.setWrapping(True)
         self.direction_angle_box.setToolTip(
             "The direction as an angle: 0° is away from the viewer, 90° up, "
             "180° towards the viewer and 270° down"
         )
+        layout.addWidget(group("turns", self.direction_box, self.direction_angle_box))
 
     def _spin_box(
-        self,
-        key: str,
-        limits: tuple[float, float],
-        suffix: str,
-        width_px: int,
-        layout: QHBoxLayout,
-        label: QLabel | None = None,
+        self, key: str, limits: tuple[float, float], suffix: str, width_px: int
     ) -> QDoubleSpinBox:
-        """A box for the setting ``key``, with its label before it, added to the layout."""
-        box = QDoubleSpinBox()
-        box.setRange(*limits)
-        box.setDecimals(1)
-        box.setSuffix(suffix)
-        box.setKeyboardTracking(False)  # a number being typed is applied once, when done
-        box.setFixedSize(width_px, CONTEXT_BAR_BOX_HEIGHT_PX)
+        """A box for the setting ``key``, which reports its changes."""
+        box = number_box(width_px, limits, 1, suffix)
         box.valueChanged.connect(lambda value, key=key: self.settings_changed.emit({key: value}))
-        if label is not None:
-            layout.addWidget(label)
-        layout.addWidget(box)
         return box
 
     def _direction_chosen(self, row: int) -> None:
@@ -154,8 +133,7 @@ class MirrorSettings(QWidget):
         self.shape_box.setCurrentIndex(self.shape_box.findData(mirror.shape))
         for key, per_shape in SIZE_CONTROLS:
             shown = mirror.shape in per_shape
-            self.size_labels[key].setVisible(shown)
-            self.size_boxes[key].setVisible(shown)
+            self.size_groups[key].setVisible(shown)
             if shown:
                 text, tooltip = per_shape[mirror.shape]
                 self.size_labels[key].setText(text)

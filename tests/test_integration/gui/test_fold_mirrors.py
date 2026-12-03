@@ -131,7 +131,7 @@ def test_every_setting_is_edited_through_the_widgets(application):
 
     # The boxes shown are those of the shape.
     shown = lambda: [  # noqa: E731
-        key for key, box in settings.size_boxes.items() if not box.isHidden()
+        key for key, size_group in settings.size_groups.items() if not size_group.isHidden()
     ]
     assert shown() == ["diameter_mm"]
     assert settings.size_labels["diameter_mm"].text().startswith("minor")

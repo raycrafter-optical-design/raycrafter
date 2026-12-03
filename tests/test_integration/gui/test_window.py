@@ -6,9 +6,12 @@ import pytest
 from PyQt6.QtCore import QPoint, QRect, Qt
 from PyQt6.QtGui import QContextMenuEvent, QDesktopServices, QKeySequence
 from PyQt6.QtTest import QTest
+from PyQt6.QtWidgets import QAbstractSpinBox
 
 from raycrafter.gui.about_dialog import DOCS_URL, PROJECT_URL, AboutDialog
 from raycrafter.gui.app import fit_to_screen
+from raycrafter.gui.bar_controls import BOX_HEIGHT_PX, RIGHT_ALIGNED
+from raycrafter.gui.current_first_combo import CurrentFirstComboBox
 from raycrafter.gui.main_window import MainWindow
 from raycrafter.gui.style import force_light_colour_scheme
 from raycrafter.gui.tool_palette import Tool
@@ -97,6 +100,19 @@ def test_bench_viewer_lists_highlights_follows_and_deletes(application):
     viewer.close()
     assert window.side_view.highlighted_element_index is None
     window.close()
+
+
+def test_the_context_bar_boxes_are_one_slim_height_with_their_text_on_the_right(application):
+    """Every number box and drop-down on every page of the context bar, as Rob chose."""
+    window = MainWindow()
+    bar = window.context_bar
+    boxes = bar.findChildren(QAbstractSpinBox) + bar.findChildren(CurrentFirstComboBox)
+    assert len(boxes) > 20  # all the pages, shown or not
+    for box in boxes:
+        name = f"{type(box).__name__} {box.toolTip()[:40]!r}"
+        assert box.height() == BOX_HEIGHT_PX, name
+        alignment = box.alignment() if isinstance(box, QAbstractSpinBox) else box.text_alignment
+        assert alignment == RIGHT_ALIGNED, name
 
 
 def test_help_menu_opens_the_documentation(application, monkeypatch):
