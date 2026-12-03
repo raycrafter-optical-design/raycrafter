@@ -9,7 +9,7 @@ import pytest
 
 from raycrafter.api import Bench
 from raycrafter.core import wavefront
-from raycrafter.core.ideal_lens_path import _degree_for, _path_added
+from raycrafter.core.ideal_lens_path import POLYNOMIAL_DEGREE, _degree_for, _path_added
 from raycrafter.core.wavefront import trace_wavefronts
 
 
@@ -152,9 +152,37 @@ def test_a_spherical_wave_gets_the_path_of_a_perfect_image(before, after):
     assert np.ptp(total) < 1e-9
 
 
+def strongly_aberrated(at_x, at_y):
+    """Slopes of a beam with spherical aberration up to the sixth power of the radius and a
+    tilt, as an F/0.6 lens behind a singlet receives it (more than a degree-4 polynomial holds)."""
+    radius_squared = (at_x**2 + at_y**2) / 12.0**2
+    spread = 1.0 + 0.5 * radius_squared + 0.4 * radius_squared**2 + 0.3 * radius_squared**3
+    return 0.1 + at_x / 35.0 * spread, -0.03 + at_y / 35.0 * spread
+
+
+def bent_change(focal_length, at_x, at_y, arriving):
+    """The change in direction cosines at (at_x, at_y) for light arriving as ``arriving`` gives."""
+    slope_x, slope_y = arriving(at_x, at_y)
+    leaving_x, leaving_y = slope_x - at_x / focal_length, slope_y - at_y / focal_length
+    norm_in = np.sqrt(1 + slope_x**2 + slope_y**2)
+    norm_out = np.sqrt(1 + leaving_x**2 + leaving_y**2)
+    return leaving_x / norm_out - slope_x / norm_in, leaving_y / norm_out - slope_y / norm_in
+
+
+def integral_from_the_vertex(focal_length, x, y, arriving):
+    """The line integral of the change from the lens's axis point to each (x, y), by a fine sum."""
+    steps = 4001
+    total = np.zeros(x.size)
+    for fraction in (np.arange(steps) + 0.5) / steps:
+        change_x, change_y = bent_change(focal_length, fraction * x, fraction * y, arriving)
+        total += (change_x * x + change_y * y) / steps
+    return total
+
+
 def test_an_aberrated_wave_gets_the_integral_of_the_change_in_direction_cosines():
     """With slopes that have a cubic (spherical aberration) term the path is still the line
-    integral of the bent rays' direction cosines, here worked out with a fine sum."""
+    integral of the bent rays' direction cosines from the lens's axis point, here worked out
+    with a fine sum."""
     focal_length = 40.0
     x, y = lens_points()
 
@@ -162,26 +190,69 @@ def test_an_aberrated_wave_gets_the_integral_of_the_change_in_direction_cosines(
         cubic = 2e-5 * (at_x**2 + at_y**2)
         return 0.05 + 0.002 * at_x + cubic * at_x, -0.02 + 0.002 * at_y + cubic * at_y
 
-    def change(at_x, at_y):
-        slope_x, slope_y = arriving(at_x, at_y)
-        leaving_x, leaving_y = slope_x - at_x / focal_length, slope_y - at_y / focal_length
-        norm_in = np.sqrt(1 + slope_x**2 + slope_y**2)
-        norm_out = np.sqrt(1 + leaving_x**2 + leaving_y**2)
-        return leaving_x / norm_out - slope_x / norm_in, leaving_y / norm_out - slope_y / norm_in
-
     slope_x, slope_y = arriving(x, y)
-    middle_x, middle_y = x.mean(), y.mean()
-    steps = 4001
-    total = np.zeros(x.size)
-    for fraction in (np.arange(steps) + 0.5) / steps:
-        change_x, change_y = change(
-            middle_x + fraction * (x - middle_x), middle_y + fraction * (y - middle_y)
-        )
-        total += (change_x * (x - middle_x) + change_y * (y - middle_y)) / steps
+    total = integral_from_the_vertex(focal_length, x, y, arriving)
 
     added = _path_added(x, y, slope_x, slope_y, np.ones(x.size, bool), focal_length, 1.0, 1.0)
 
     assert added == pytest.approx(total, abs=1e-7)
+
+
+def test_a_strongly_aberrated_wave_is_followed_to_a_fraction_of_a_wave():
+    """Slopes of high order (an F/0.6 lens behind a singlet: 18 waves of spherical aberration)
+    need a polynomial of degree 10 or so: the old fixed degree 4 left 0.5 waves in 58 (#233)."""
+    focal_length = 12.5
+    line = np.linspace(-11.0, 11.0, 45)
+    grid_x, grid_y = np.meshgrid(line, line + 1.0)
+    inside = grid_x**2 + (grid_y - 1.0) ** 2 <= 11.0**2
+    x, y = grid_x[inside], grid_y[inside]
+    slope_x, slope_y = strongly_aberrated(x, y)
+    total = integral_from_the_vertex(focal_length, x, y, strongly_aberrated)
+
+    added = _path_added(x, y, slope_x, slope_y, np.ones(x.size, bool), focal_length, 1.0, 1.0)
+
+    # 1e-4 mm is 0.2 waves at 555 nm; the path added is some 1.5 mm.
+    assert np.sqrt(np.mean((added - total) ** 2)) < 2e-5
+    assert np.ptp(total) > 0.5
+
+
+def test_the_path_of_a_ray_does_not_depend_on_the_other_rays_traced_with_it():
+    """The same rays with and without half of the others: the same path (the old fit to every
+    ray's slopes moved it, #233)."""
+    focal_length = 12.5
+    line = np.linspace(-11.0, 11.0, 45)
+    grid_x, grid_y = np.meshgrid(line, line + 1.0)
+    inside = grid_x**2 + (grid_y - 1.0) ** 2 <= 11.0**2
+    x, y = grid_x[inside], grid_y[inside]
+    slope_x, slope_y = strongly_aberrated(x, y)
+    everything = np.ones(x.size, bool)
+    every_other = np.arange(x.size) % 2 == 0
+
+    with_all = _path_added(x, y, slope_x, slope_y, everything, focal_length, 1.0, 1.0)
+    with_half = _path_added(x, y, slope_x, slope_y, every_other, focal_length, 1.0, 1.0)
+
+    assert with_half == pytest.approx(with_all, abs=2e-5)
+
+
+def test_a_beam_far_from_the_axis_is_integrated_from_its_own_middle():
+    """Where the beam does not reach the lens's axis point the integral starts at the beam's
+    middle, not out in the polynomial's unfitted space: a spherical wave still makes a perfect
+    image."""
+    focal_length, distance, before, after = 100.0, 150.0, 1.0, 1.0
+    line = np.linspace(-5.0, 5.0, 15)
+    x, y = np.meshgrid(line + 40.0, line - 30.0)
+    x, y = x.ravel(), y.ravel()
+    slope_x, slope_y = (x + 10.0) / distance, (y - 5.0) / distance
+    along = (before / distance - 1.0 / focal_length) / after
+    image_distance = -1.0 / along
+    image_x = -before * -10.0 / distance / after * image_distance
+    image_y = -before * 5.0 / distance / after * image_distance
+
+    added = _path_added(x, y, slope_x, slope_y, np.ones(x.size, bool), focal_length, before, after)
+
+    path_in = before * np.sqrt((x + 10.0) ** 2 + (y - 5.0) ** 2 + distance**2)
+    path_out = after * np.sqrt((image_x - x) ** 2 + (image_y - y) ** 2 + image_distance**2)
+    assert np.ptp(path_in + added + path_out) < 1e-9
 
 
 def test_a_plane_wave_along_the_axis_gets_optilands_path():
@@ -191,13 +262,12 @@ def test_a_plane_wave_along_the_axis_gets_optilands_path():
 
     added = _path_added(x, y, zero, zero, np.ones(x.size, bool), focal_length, 1.0, 1.0)
 
-    optiland = focal_length - np.sqrt(x**2 + y**2 + focal_length**2)
-    centre = focal_length - np.sqrt(x.mean() ** 2 + y.mean() ** 2 + focal_length**2)
-    assert added == pytest.approx(optiland - centre, abs=1e-9)
+    # The integral starts at the lens's axis point, where Optiland's path is zero.
+    assert added == pytest.approx(focal_length - np.sqrt(x**2 + y**2 + focal_length**2), abs=1e-9)
 
 
 def test_the_polynomial_is_lower_where_there_are_few_rays():
-    assert _degree_for(1000) == 4
+    assert _degree_for(1000) == POLYNOMIAL_DEGREE
     assert _degree_for(20) == 2
     assert _degree_for(10) == 1
     assert _degree_for(3) == 1
