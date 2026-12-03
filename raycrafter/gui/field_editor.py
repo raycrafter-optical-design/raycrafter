@@ -97,6 +97,12 @@ FILL_BOX_WIDTH_PX = 74  # holds "10.00×" with its arrows
 WHEEL_BUTTON_SIZE_PX = 26
 STRIP_BUTTON_SIZE_PX = (18, 15)  # the small square "+" and "-" under the list
 
+VIGNETTING_TIP = (
+    "Zemax's vignetting factors for this beam, from the imported ZMX file: VDX and VDY move\n"
+    "the window of the pupil its rays are taken from, VCX and VCY narrow it, VAN turns it.\n"
+    "RayCrafter otherwise finds the light that gets through itself, so they only matter where\n"
+    "the file's window is narrower than the apertures. They are not edited here."
+)
 # Square-cornered buttons, joined to the list like the add/remove strip under a macOS list.
 STRIP_BUTTON_STYLE = """
 QPushButton {
@@ -388,6 +394,11 @@ class FieldEditor(QWidget):
             "imported ZMX file (a tilted galvo's beams). Set it from a script: set_field."
         )
         self.form.addRow(self.tilt_x_label)
+        # Zemax's vignetting factors, which a ZMX import's beams may have: shown, not edited.
+        self.vignetting_label = QLabel()
+        self.vignetting_label.setWordWrap(True)
+        self.vignetting_label.setToolTip(VIGNETTING_TIP)
+        self.form.addRow(self.vignetting_label)
         self.underfilled_row = self._build_underfilled_row()
         self.form.addRow(self.underfilled_row)
         self.fill_fraction_row = self._build_fill_fraction_row()
@@ -752,6 +763,7 @@ class FieldEditor(QWidget):
             offset_slider.setEnabled(False)
         self.show_round_across_beam()
         self.show_tilt_in_x()
+        self.show_vignetting()
         for attribute, box in self.mirror_boxes.items():
             box.blockSignals(True)
             box.setValue(getattr(mirror, attribute))
@@ -781,6 +793,20 @@ class FieldEditor(QWidget):
                 f"Also in x: angle {light.angle_x_deg:+.3f}°, offset {light.offset_x_mm:+.2f} mm"
             )
         self.form.setRowVisible(self.tilt_x_label, leans)
+
+    def show_vignetting(self) -> None:
+        """Show the selected beam's vignetting factors, if it has any: read only (#222)."""
+        light = self.model.state.selected_field
+        factors = light.vignetting if isinstance(light, BeamField) else None
+        shown = factors is not None and not factors.is_default
+        if factors is not None and shown:
+            self.vignetting_label.setText(
+                "Vignetting factors (from the file): "
+                f"VDX {factors.decenter_x:+.4g}, VDY {factors.decenter_y:+.4g}, "
+                f"VCX {factors.compress_x:.4g}, VCY {factors.compress_y:.4g}, "
+                f"VAN {factors.angle_deg:.4g}°"
+            )
+        self.form.setRowVisible(self.vignetting_label, shown)
 
     def show_round_across_beam(self) -> None:
         """Show the "Round across the beam" box for the selected beam: only beams have it, and

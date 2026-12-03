@@ -35,6 +35,13 @@ Tests: unit `test_glass_names` (which glass a name means; Zemax's indices), `tes
   A chief-ray first guess that a surface blocks (pupil aberration of a wide-angle retrofocus lens)
   is replaced by a scan for one that reaches the stop (`_Aim._reaching_start`); else the field was
   "unaimable" and launched as typed, i.e. vignetted.
+  `BeamField.vignetting` (#222, Zemax's VDX VDY VCX VCY VAN): `vignetted_pupil` maps a beam's pupil
+  points to the window (compress, turn by VAN, shift), the first thing `launch_beam` does and what
+  `_Aim._targets` aims at, so every analysis follows (fans: `RayFanResult.pupil` is then the window).
+  `fields.vignetting_at_angle` gives a swung beam the factors interpolated from the design's beams
+  (linear in angle^2). `BeamField.pivot_z_mm` (#224): `fields.swung_to_angle` re-aims a pivoted beam
+  through that z; `set_field_value` of an offset clears it. Probes of the system itself put a beam
+  on the axis with default factors.
   `BeamField.angle_x_deg` / `offset_x_mm` (#210): a beam tilted in x too, direction (tan x, tan y, 1)
   as Zemax's field angles; set by a galvo's ZMX import, the scripting API and analyses (`replace`).
   `fields.chief_ray_angle_deg` = angle to the axis (`BeamField.angle_to_axis_deg`);
@@ -346,3 +353,13 @@ Slopes are tan(angle) per axis, as Zemax fields. Rob agreed to the `c.state` cha
 W: the bow of a scan line (x ~ y^2) needs the x component; turning beams into y lost it (up to
 1.9 mm on the TWINKLE scan lens). Analyses keep using the angle to the axis where OL's own pupil
 is used (MTF); the field editor only shows the x values, set them with `Bench.set_field`.
+
+### 261203 Beams carry Zemax's vignetting factors; sweeps pivot and interpolate (#222, #224)
+D: factors per beam (state, read-only in the window), applied by `vignetted_pupil` in the launch and the
+aiming; a sweep interpolates them linearly in the square of the angle and swings a pivoted beam about its
+pivot. Rob approved (2026-12-03).
+W: US08964096-2 (fields 0, 16, 23 deg): RMS spot against field matches Zemax to 0.1 % from 0 to 9 deg with
+angle^2 (linear in the angle: 24 % off; quadratic through the fields: 2 %). Between 11 and 19 deg the
+program differ for another reason (a rim where two surfaces touch, rays Optiland loses; #226).
+N: the image surface's clear opening is not in the trace: Zemax's own rays at the image (fans, spots) are
+not cut by it (twinkle_collection), only the share of the light through is (`vignetting`, analyses.md).

@@ -19,7 +19,7 @@ It has no Qt code.
 
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass, replace
+from dataclasses import dataclass, replace
 
 import numpy as np
 
@@ -72,11 +72,11 @@ class FocalRaysResult:
 def focus_groups(state: OpticalState) -> list[tuple[int, ...]]:
     """The fields' numbers, grouped so that fields differing only in wavelength or colour are
     together, in the order the groups first appear."""
-    groups: dict[tuple, list[int]] = {}
+    groups: dict[str, list[int]] = {}
     for index, light in enumerate(state.fields):
-        shape = asdict(light)
-        del shape["wavelength_nm"], shape["colour"]
-        groups.setdefault(tuple(shape.items()), []).append(index)
+        # A beam's vignetting factors are a record of their own, so the shape is compared by repr.
+        shape = repr(replace(light, wavelength_nm=0.0, colour=None))
+        groups.setdefault(shape, []).append(index)
     return [tuple(group) for group in groups.values()]
 
 

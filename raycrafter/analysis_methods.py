@@ -172,8 +172,9 @@ class AnalysisMethods:
     def ray_fan(self, field_index: int | None = None) -> analysis.RayFanResult:
         """Transverse ray aberration of one field (default: selected).
 
-        ``pupil`` (-1 to 1), ``tangential_error`` and ``sagittal_error`` (mm from the chief
-        ray; NaN where a ray is blocked).
+        ``pupil`` (-1 to 1; the window of the pupil the field's vignetting factors choose, if
+        it has them), ``sagittal_pupil`` likewise for the sagittal fan, ``tangential_error``
+        and ``sagittal_error`` (mm from the chief ray; NaN where a ray is blocked).
         """
         return analysis.compute_ray_fan(self._state(field_index))
 

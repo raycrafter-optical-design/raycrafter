@@ -36,7 +36,13 @@ from raycrafter.core.analysis import _ray_paths, transmitted
 from raycrafter.core.optic_builder import build_optic, is_afocal
 from raycrafter.core.ray_launch import join_rays, launch_fields_reporting, trace_rays
 from raycrafter.core.replacement import lenses_alone
-from raycrafter.core.state import AnyField, BeamField, ObjectPoint, OpticalState
+from raycrafter.core.state import (
+    AnyField,
+    BeamField,
+    ObjectPoint,
+    OpticalState,
+    VignettingFactors,
+)
 from raycrafter.core.stop import (
     STOP_FILL_FRACTION,
     stop_index,
@@ -195,7 +201,7 @@ def _on_axis(light: AnyField) -> AnyField:
     """The same field put on the axis."""
     if isinstance(light, ObjectPoint):
         return replace(light, height_x_mm=0.0, height_y_mm=0.0)
-    return replace(light, angle_deg=0.0, angle_x_deg=0.0)
+    return replace(light, angle_deg=0.0, angle_x_deg=0.0, vignetting=VignettingFactors())
 
 
 def _slightly_off_axis(light: AnyField, state: OpticalState) -> AnyField:

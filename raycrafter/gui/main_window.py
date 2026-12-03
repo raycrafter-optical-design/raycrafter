@@ -136,6 +136,7 @@ from raycrafter.gui.folded_view import FoldedViewSwitch
 from raycrafter.gui.gap_optimiser import GapOptimiser
 from raycrafter.gui.glass_readout import GlassReadout
 from raycrafter.gui.image_simulation_window import ImageSimulationWindow
+from raycrafter.gui.image_surface_view import set_aperture as set_image_aperture
 from raycrafter.gui.image_surface_view import set_radius as set_image_radius
 from raycrafter.gui.lens_browser import LensBrowser
 from raycrafter.gui.lens_replacement import LensReplacer
@@ -360,6 +361,9 @@ class MainWindow(QMainWindow):
         self.context_bar.paraxial_drag_finished.connect(self.request_update)
         self.context_bar.image_radius.radii_chosen.connect(
             lambda tangential_mm, sagittal_mm: set_image_radius(self, tangential_mm, sagittal_mm)
+        )
+        self.context_bar.image_radius.aperture_chosen.connect(
+            lambda semi_aperture_mm: set_image_aperture(self, semi_aperture_mm)
         )
         self.addToolBar(Qt.ToolBarArea.TopToolBarArea, self.context_bar)
         self.lock_focus_button = self.context_bar.lock_focus_button  # "Lock focus"
@@ -1019,6 +1023,7 @@ class MainWindow(QMainWindow):
         self.side_view.update_view(fast_trace.paths, fast_trace.aperture_open_diameters_mm)
         self.folded.update(fast_trace, fit=not self.is_dragging())
         self.context_bar.image_radius.show_shape(image_shape(state))
+        self.context_bar.image_radius.show_aperture(state.image_semi_aperture_mm)
         self.update_teaching_overlays()  # on every change while shown, so they follow a drag
         self.field_editor.show_stop(
             fast_trace.stop_values[state.selected_field_index] if fast_trace.stop_values else None

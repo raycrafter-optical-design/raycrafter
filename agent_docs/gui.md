@@ -73,7 +73,10 @@ report_3d, window, apertures, fold_mirrors, windows_media, detector, drop_downs,
   draggable image line is thin then; selected with Move by clicking the line, curve or caption)
   and `ImageRadiusControl`, the context bar page of a selected image: "Tangential R",
   "Sagittal R" and "Bowl" (keeps them equal; ticked on selection if they are). 0 = "flat";
-  `ImageRadiusSpinBox.stepBy` steps the curvature, stopping at flat.
+  `ImageRadiusSpinBox.stepBy` steps the curvature, stopping at flat. Also "Clear radius"
+  (`ImageApertureSpinBox`, 0 = "none"; `set_aperture`, #225) and the bars at its edge on the SV
+  (`SideImageSurface.opening`). The field editor shows a beam's vignetting factors read only
+  (`FieldEditor.show_vignetting`, #222).
 - `detector_graphics`: the detector on the SV (`SideDetector`: bar on the image surface, hover, select,
   `start_placement`).
 - `detector_panel`: the Detector tab: light over the active area, fraction per fld.

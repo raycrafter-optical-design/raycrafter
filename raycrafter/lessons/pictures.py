@@ -355,7 +355,12 @@ def _ray_fan_panel(
     axes.axhline(0, color=palette.FAINT, linewidth=1)
     axes.plot(fan.pupil, tangential_um, color=palette.TANGENTIAL, linewidth=1.8, label="y")
     axes.plot(
-        fan.pupil, sagittal_um, color=palette.SAGITTAL, linewidth=1.8, linestyle="--", label="x"
+        fan.pupil if fan.sagittal_pupil is None else fan.sagittal_pupil,
+        sagittal_um,
+        color=palette.SAGITTAL,
+        linewidth=1.8,
+        linestyle="--",
+        label="x",
     )
     axes.set_xlim(-1.02, 1.02)
     axes.set_xlabel("place in the beam", fontsize=9.5, color=palette.TEXT)

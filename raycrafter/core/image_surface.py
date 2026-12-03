@@ -9,7 +9,10 @@ Equal radii make a sphere. Unequal radii make a toroid as Zemax's ``TOROIDAL`` s
 it: the circle of the tangential radius in the y-z plane, turned about an axis parallel to y that
 lies the sagittal radius beyond the vertex. With one radius flat that is a cylinder.
 
-The radii belong to the image: moving the image, by hand, by autofocus or through focus, moves
+The image may also have a round clear opening (``OpticalState.image_semi_aperture_mm``,
+``set_image_semi_aperture``), which the share of light that gets through counts (not the spots,
+which show where every ray lands: ``inside_image_aperture``). The radii and the opening belong to
+the image: moving the image, by hand, by autofocus or through focus, moves
 the surface with its shape.
 
 What this means for results:
@@ -36,6 +39,8 @@ from raycrafter.core.state import OpticalState
 
 # A smaller radius than this (either sign) is taken to be a mistake.
 SMALLEST_IMAGE_RADIUS_MM = 1.0
+OPENING_BAR_FRACTION = 0.4  # the bars that mark an opening in the image: this much of its radius
+OPENING_BAR_MIN_MM = 1.0  # ... but at least this long
 DRAWN_HALF_HEIGHT_MM = 12.5  # a curved image is drawn at least this far from the axis
 TOROID_STEPS = 12  # of Newton's method in ``on_shifted_image``; it needs about four
 ON_SURFACE_MM = 1e-9  # how close to a toroid that must bring a ray
@@ -110,6 +115,54 @@ def set_image_radius(
     )
     state.image_tangential_radius_mm = tangential
     state.image_sagittal_radius_mm = sagittal
+
+
+def checked_image_semi_aperture(radius_mm: float | None) -> float | None:
+    """The semi-aperture as it is kept: a positive radius (mm), or ``None`` for none.
+
+    Raises
+    ------
+    ValueError
+        If it is not a number, or is negative or infinite. ``None`` and 0 mean no aperture.
+    """
+    if radius_mm is None or radius_mm == 0.0:
+        return None
+    if math.isnan(radius_mm) or math.isinf(radius_mm) or radius_mm < 0.0:
+        raise ValueError(
+            f"The image semi-aperture must be a positive radius in mm, or 0 for none, "
+            f"not {radius_mm!r}"
+        )
+    return float(radius_mm)
+
+
+def set_image_semi_aperture(state: OpticalState, radius_mm: float | None) -> None:
+    """Give the image surface a round clear opening of this radius (mm), centred on the axis,
+    or take it away (``None`` or 0): a sensor's edge, a field stop at the image, a pinhole or a
+    fibre core (#225). Rays that reach the surface outside it count as lost in the share of
+    the light that gets through (``inside_image_aperture``).
+
+    Raises
+    ------
+    ValueError
+        If the radius is negative or not a number; nothing is changed then.
+    """
+    state.image_semi_aperture_mm = checked_image_semi_aperture(radius_mm)
+
+
+def inside_image_aperture(state: OpticalState, x_mm: np.ndarray, y_mm: np.ndarray) -> np.ndarray:
+    """Which rays that meet the image surface at (x, y) are inside its clear opening (True
+    everywhere when it has none). x and y are measured square to the axis, as the traced
+    rays' are.
+
+    The trace itself stops nothing at the image surface: Zemax's own ray data (spots, ray fans,
+    wavefronts) are not cut by an aperture there, but the share of the light that gets through
+    is (``raycrafter.core.vignetting``), and the analyses of it call this.
+    """
+    x, y = np.broadcast_arrays(np.asarray(x_mm, dtype=float), np.asarray(y_mm, dtype=float))
+    if state.image_semi_aperture_mm is None:
+        return np.ones(x.shape, dtype=bool)
+    with np.errstate(invalid="ignore"):
+        return np.hypot(x, y) <= state.image_semi_aperture_mm
 
 
 def _circle_sag(radius_mm: float, squared_height: np.ndarray) -> np.ndarray:
@@ -240,6 +293,23 @@ def on_vertex_plane(
     dy/dz), cross the plane through its vertex."""
     sag = image_sag_mm(image_shape(state), x_mm, y_mm)
     return x_mm - slope_x * sag, y_mm - slope_y * sag
+
+
+def image_aperture_marks(state: OpticalState) -> tuple[np.ndarray, np.ndarray]:
+    """Where to draw the image's clear opening in the side view: z and y (mm) of four points,
+    for two short bars (as ``connect="pairs"`` joins them) standing on the image surface at
+    the opening's edge, above and below the axis, and reaching outwards from it. Empty for an
+    image with no opening.
+    """
+    radius_mm = state.image_semi_aperture_mm
+    if radius_mm is None:
+        return np.empty(0), np.empty(0)
+    edge_y = np.array([radius_mm, -radius_mm])
+    bar_mm = max(OPENING_BAR_FRACTION * radius_mm, OPENING_BAR_MIN_MM)
+    edge_z = state.image_z + image_sag_mm(image_shape(state), np.zeros(2), edge_y)
+    z = np.repeat(edge_z, 2)
+    y = np.array([radius_mm, radius_mm + bar_mm, -radius_mm, -radius_mm - bar_mm])
+    return z, y
 
 
 def image_half_height_mm(state: OpticalState) -> float:

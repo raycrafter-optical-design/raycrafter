@@ -82,6 +82,7 @@ from raycrafter.core.state import (
     OpticalState,
     PlacedMirror,
     ScanMirror,
+    VignettingFactors,
 )
 from raycrafter.core.stop import set_stop, stop_index, with_stop_filled
 from raycrafter.core.vignetting import light_from_scene
@@ -475,6 +476,7 @@ def _lighting(state: OpticalState) -> tuple[OpticalState, list[str]]:
             offset_x_mm=0.0,
             vergence_dioptres=0.0,
             round_across_beam=False,
+            vignetting=VignettingFactors(),
         )
         # Beams swung to the scene's angles pivot on the source plane: put it at the stop, or
         # with none at the first surface that is not a fold (a mirror in front changes nothing).

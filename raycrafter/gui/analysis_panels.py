@@ -325,7 +325,11 @@ class RayFanPanel(pg.PlotWidget):
         """Draw the ray fan (micrometres) of the field at ``field_position`` (as for the MTF)."""
         # Blocked rays are NaN; connect="finite" leaves gaps there instead of failing.
         self.tangential_curve.setData(fan.pupil, fan.tangential_error * 1000.0, connect="finite")
-        self.sagittal_curve.setData(fan.pupil, fan.sagittal_error * 1000.0, connect="finite")
+        self.sagittal_curve.setData(
+            fan.pupil if fan.sagittal_pupil is None else fan.sagittal_pupil,
+            fan.sagittal_error * 1000.0,
+            connect="finite",
+        )
         plot = self.getPlotItem()
         plot.setTitle(f"Ray fan at {field_position}", size=TITLE_SIZE)
 

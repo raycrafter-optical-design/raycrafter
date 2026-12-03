@@ -46,6 +46,7 @@ from raycrafter.core.state import (
     ColourRule,
     OpticalState,
     PlacedAperture,
+    VignettingFactors,
 )
 from raycrafter.core.stop import (
     STOP_FILL_RANGE,
@@ -396,6 +397,7 @@ def fields_from_optic(
     fields_fill_stop: bool = False,
     source_medium: str = AIR,
     aim_at_pupil: bool = False,
+    vignetting: list[VignettingFactors] | None = None,
 ) -> ImportedFields:
     """RayCrafter fields from the file's aperture, object, stop, field angles and wavelengths.
 
@@ -429,6 +431,12 @@ def fields_from_optic(
         centre of the paraxial entrance pupil, so ``offset_mm`` is
         ``-(z_pupil - source_z) tan(angle)``. The beams are not narrower than the file's
         pupil and are round in the source plane (as the pupil is, at right angles to the axis).
+        Each beam then also has its ``pivot_z_mm`` there (#224).
+    vignetting : list of VignettingFactors, optional
+        The file's vignetting factors (``file_vignetting_factors``), one for each of its fields,
+        in its order. Each beam gets those of the file's field at its angles (the wavelengths
+        on axis, those of the first field on axis), as Zemax's fields do (#222). Left out when
+        there are not as many as fields.
 
     Returns
     -------
@@ -485,6 +493,10 @@ def fields_from_optic(
         except ValueError as problem:
             raise ZmxImportError(f"The file has a field RayCrafter cannot use. {problem}") from None
     tilts = list(dict.fromkeys(zip(angles, angles_x)))  # each pair once, in the file's order
+    factors_of_tilt: dict[tuple[float, float], VignettingFactors] = {}
+    if vignetting is not None and len(vignetting) == len(angles):
+        for tilt, factors in zip(zip(angles, angles_x), vignetting):
+            factors_of_tilt.setdefault(tilt, factors)
 
     def beam(angle_deg: float, wavelength_um: float, angle_x_deg: float = 0.0) -> BeamField:
         offset_y = offset_x = 0.0
@@ -499,6 +511,8 @@ def fields_from_optic(
             offset_mm=offset_y,
             offset_x_mm=offset_x,
             wavelength_nm=round(wavelength_um * 1000.0, 3),
+            vignetting=factors_of_tilt.get((angle_deg, angle_x_deg), VignettingFactors()),
+            pivot_z_mm=None if pupil_z is None else pupil_z,
         )
 
     wavelengths_um = [float(wavelength.value) for wavelength in optic.wavelengths.wavelengths]
@@ -617,32 +631,73 @@ def _offset_through_pupil_mm(pupil_z: float, source_z: float, angle_deg: float) 
     return round(-(pupil_z - source_z) * math.tan(math.radians(angle_deg)), 9) + 0.0
 
 
-def vignetting_factor_notes(text: str) -> list[str]:
-    """A note if any field has Zemax's vignetting factors (VDX, VDY, VCX, VCY, VAN: decentre,
-    compression and tilt of the pupil), which RayCrafter does not read (#204).
+VIGNETTING_LINE_NAMES = ("VDXN", "VDYN", "VCXN", "VCYN", "VANN")
 
-    Zemax shrinks and shifts the pupil of those fields by the factors; RayCrafter launches the
-    whole pupil and its lens rims, which the file sized with the factors, clip the beams instead.
-    """
-    names = ("VDXN", "VDYN", "VCXN", "VCYN", "VANN")
-    used: list[str] = []
+
+def file_vignetting_factors(text: str, field_count: int) -> list[VignettingFactors]:
+    """The vignetting factors of the file's fields (VDXN, VDYN, VCXN, VCYN, VANN lines), one
+    ``VignettingFactors`` for each of ``field_count`` fields in the file's order; empty if
+    the file gives none that are not 0 (#222)."""
+    columns: dict[str, list[float]] = {}
     for line in text.splitlines():
         words = line.split()
-        if words and words[0] in names and words[0] not in used:
+        if words and words[0] in VIGNETTING_LINE_NAMES and words[0] not in columns:
             try:
                 values = [float(word) for word in words[1:]]
             except ValueError:
                 continue
-            if any(values):
-                used.append(words[0])
-    if not used:
+            columns[words[0]] = (values + [0.0] * field_count)[:field_count]
+    if not any(any(values) for values in columns.values()):
         return []
+    zeros = [0.0] * field_count
+
+    def column(name: str) -> list[float]:
+        return columns.get(name, zeros)
+
     return [
-        f"The file has vignetting factors ({', '.join(name[:-1] for name in used)}): Zemax shrinks "
-        "those fields' pupils by them. RayCrafter does not read them; its lens rims clip the "
-        "beams instead, so off-axis spots and the fraction of light through may differ from "
-        "Zemax's (#204)."
+        VignettingFactors(
+            decenter_x=dx, decenter_y=dy, compress_x=cx, compress_y=cy, angle_deg=angle
+        )
+        for dx, dy, cx, cy, angle in zip(
+            column("VDXN"), column("VDYN"), column("VCXN"), column("VCYN"), column("VANN")
+        )
     ]
+
+
+def vignetting_factor_notes(text: str, state: OpticalState, field_count: int) -> list[str]:
+    """What the user is told of Zemax's vignetting factors in the file (VDX, VDY, VCX, VCY,
+    VAN: decentre, compression and tilt of each field's pupil window), if it has any (#222).
+
+    Beams carry them (``BeamField.vignetting``) and the launch applies them, so the file's
+    pupil windows are reproduced. A design they could not be given to (a finite object, a
+    galvo's beams) is told they were left out.
+    """
+    if not file_vignetting_factors(text, field_count):
+        return []
+    applied = [
+        light.vignetting
+        for light in state.fields
+        if isinstance(light, BeamField) and not light.vignetting.is_default
+    ]
+    if not applied:
+        return [
+            "The file has vignetting factors (VDX, VDY, VCX, VCY, VAN): Zemax takes each field's "
+            "rays from a window of its pupil. RayCrafter does not read them for this design; its "
+            "lens rims clip the beams instead, so off-axis spots and the fraction of light "
+            "through may differ from Zemax's (#204)."
+        ]
+    note = (
+        "The file has vignetting factors (VDX, VDY, VCX, VCY, VAN): each beam's rays are taken "
+        "from the same window of the pupil as Zemax takes, and sweeps over the field angle "
+        "interpolate them. RayCrafter otherwise finds the light itself, so they only matter "
+        "where the file's window is narrower than its apertures."
+    )
+    if any(factors.angle_deg for factors in applied):
+        note += (
+            " The direction of the tilt VAN was not checked against Zemax, which has no file "
+            "that uses it here."
+        )
+    return [note]
 
 
 def set_fill_fraction_to_the_pupil(optic, state: OpticalState, notes: list[str]) -> None:

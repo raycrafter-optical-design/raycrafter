@@ -23,6 +23,10 @@ where it crosses the beam's reference plane (the source plane, ``OpticalState.so
 An object point (``ObjectPoint``, ``launch_from_point``) is a point on the source plane, and
 its rays start there and run to the entrance pupil, as in Zemax (see ``launch_from_point``).
 
+A beam's vignetting factors (``BeamField.vignetting``, Zemax's VDX VDY VCX VCY VAN) change which
+part of the pupil its pupil points mean: ``vignetted_pupil``. It is applied before anything
+else, here and in the aiming at a stop.
+
 A beam with ``round_across_beam`` fills an ellipse there, ``diameter`` wide and ``diameter`` /
 cos(angle to the axis) long along the projection of its tilt (``_section_offsets``): a laser
 beam is round across itself, and a mirror does not change that.
@@ -48,6 +52,7 @@ all, e.g. because the source is imaged onto the stop, is launched as described
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, replace
 
 import numpy as np
@@ -81,6 +86,29 @@ def _slope_x(beam: BeamField) -> float:
 def _slope_y(beam: BeamField) -> float:
     """dy/dz of a beam's central ray."""
     return float(np.tan(np.radians(beam.angle_deg)))
+
+
+def vignetted_pupil(
+    beam: BeamField, pupil_x: np.ndarray, pupil_y: np.ndarray
+) -> tuple[np.ndarray, np.ndarray]:
+    """The pupil points a beam's rays really go to, once its vignetting factors are applied.
+
+    Zemax's vignetting factors (``VignettingFactors``) take the rays of a field from a window of
+    the pupil instead of all of it: compressed about the pupil's centre by (1 - VCX, 1 - VCY),
+    turned by VAN, then shifted by (VDX, VDY), in pupil radii. Without factors the points are
+    returned as they are. The launch (``launch_beam``) and the aiming at a stop
+    (``_Aim._targets``) both use it, so every analysis does.
+    """
+    factors = beam.vignetting
+    if factors.is_default:
+        return pupil_x, pupil_y
+    compressed_x = (1.0 - factors.compress_x) * pupil_x
+    compressed_y = (1.0 - factors.compress_y) * pupil_y
+    angle = math.radians(factors.angle_deg)
+    cosine, sine = math.cos(angle), math.sin(angle)
+    turned_x = cosine * compressed_x - sine * compressed_y
+    turned_y = sine * compressed_x + cosine * compressed_y
+    return factors.decenter_x + turned_x, factors.decenter_y + turned_y
 
 
 def _section_offsets(
@@ -320,6 +348,7 @@ def launch_beam(
         Rays ready for ``optic.surfaces.trace``.
     """
     vergence_per_mm = beam.vergence_dioptres / 1000.0
+    pupil_x, pupil_y = vignetted_pupil(beam, pupil_x, pupil_y)
 
     # Where each ray crosses the reference plane, and its slopes there.
     missed_mirror = None  # rays of an underfilled laser that miss the mirror's face
@@ -546,7 +575,7 @@ class _Aim:
         self.find_chiefs()
         aimed = np.flatnonzero(self.aimable)
         rows = np.repeat(aimed, pupil_x.size)
-        targets = self._targets(pupil_x, pupil_y, aimed.size, self.slopes[aimed])
+        targets = self._targets(pupil_x, pupil_y, aimed, self.slopes[aimed])
 
         chiefs, slopes = self.chiefs[rows], self.slopes[rows]
         unknowns, on_target = chiefs, np.empty(0, dtype=bool)
@@ -569,7 +598,7 @@ class _Aim:
         field_count = len(self.lights)
         fields = np.arange(field_count)
         rows = np.repeat(fields, last.pupil_x.size)
-        targets = self._targets(last.pupil_x, last.pupil_y, field_count, last.chief_slopes)
+        targets = self._targets(last.pupil_x, last.pupil_y, fields, last.chief_slopes)
 
         # A beam with vergence needs its new chief ray before the others can be placed about
         # it. Otherwise chief rays and the rest are solved together, which saves traces.
@@ -627,16 +656,27 @@ class _Aim:
         return self._launched(last.pupil_x, last.pupil_y, fields, rows, unknowns, on_target)
 
     def _targets(
-        self, pupil_x: np.ndarray, pupil_y: np.ndarray, field_count: int, slopes: np.ndarray
+        self, pupil_x: np.ndarray, pupil_y: np.ndarray, fields: np.ndarray, slopes: np.ndarray
     ) -> np.ndarray:
-        """Where the rays of ``field_count`` fields are to cross the stop (rays x 2, mm).
+        """Where the rays of the fields numbered ``fields`` are to cross the stop (rays x 2, mm):
+        each field's, one after another.
 
+        A beam's vignetting factors choose its window of the pupil (``vignetted_pupil``).
         ``slopes`` is how a ray's place on the stop changes with its unknowns, for some rays or
         fields (n x 2 x 2); it says whether the stop is inverted (``_pupil_signs``).
         """
         radius_mm = STOP_FILL_FRACTION * self.stop.filled_radius_mm
-        signed = np.column_stack([pupil_x, pupil_y]) * _pupil_signs(slopes)
-        return radius_mm * np.tile(signed, (field_count, 1))
+        signs = _pupil_signs(slopes)
+        targets = []
+        for number in fields:
+            light = self.lights[number]
+            window_x, window_y = (
+                vignetted_pupil(light, pupil_x, pupil_y)
+                if isinstance(light, BeamField)
+                else (pupil_x, pupil_y)
+            )
+            targets.append(np.column_stack([window_x, window_y]) * signs)
+        return radius_mm * np.concatenate(targets) if targets else np.empty((0, 2))
 
     def _remember(self, pupil_x, pupil_y, unknowns, slopes, on_target) -> None:
         self.solution = _Solution(

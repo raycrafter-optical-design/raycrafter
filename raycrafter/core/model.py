@@ -388,6 +388,11 @@ class OpticalModel:
         """Curve the image surface, or make it flat (see ``image_surface.set_image_radius``)."""
         image_surface.set_image_radius(self.state, radius_mm, sagittal_radius_mm)
 
+    def set_image_semi_aperture(self, radius_mm: float | None) -> None:
+        """Give the image surface a round clear opening, or none (see
+        ``image_surface.set_image_semi_aperture``)."""
+        image_surface.set_image_semi_aperture(self.state, radius_mm)
+
     def highest_source_z(self) -> float:
         """The largest z the source plane can move to (see ``placement.highest_source_z``)."""
         return placement.highest_source_z(self.state)

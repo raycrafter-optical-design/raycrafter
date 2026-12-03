@@ -591,6 +591,12 @@ class Bench(
         return float(self._state().image_sagittal_radius_mm)
 
     @property
+    def image_semi_aperture_mm(self) -> float | None:
+        """Radius of the round clear opening in the image surface (None: none). Change it with
+        ``set_image_semi_aperture``."""
+        return self._state().image_semi_aperture_mm
+
+    @property
     def selected_field_index(self) -> int:
         """The field that autofocus and the single-field analyses use (see ``select_field``)."""
         return self._state().selected_field_index

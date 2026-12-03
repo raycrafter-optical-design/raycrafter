@@ -164,3 +164,31 @@ def test_selecting_the_image_ticks_bowl_only_for_equal_radii(window, application
     window.show_new_design()
     click(window, application, window.model.state.image_z, 0.0)
     assert control.bowl.isChecked()
+
+
+# ------------------------------------------------------------------ the image's clear radius (#225)
+
+
+def test_the_clear_radius_box_sets_the_opening_and_the_side_view_draws_its_bars(window):
+    control = window.context_bar.image_radius
+    opening = window.side_view.image_surface.opening
+    assert control.aperture_box.text() == "none" and not opening.isVisible()
+
+    control.aperture_box.lineEdit().setText("2.5")
+    control.aperture_box.interpretText()
+    window.recompute_and_redraw()
+
+    assert window.model.state.image_semi_aperture_mm == 2.5
+    z, y = opening.getData()
+    assert opening.isVisible() and z.max() == pytest.approx(window.model.state.image_z)
+    assert y.max() > 2.5 and y.min() < -2.5
+
+    control.aperture_box.setValue(0.0)
+    window.recompute_and_redraw()
+    assert window.model.state.image_semi_aperture_mm is None and not opening.isVisible()
+
+
+def test_a_clear_radius_set_elsewhere_is_shown_in_the_box(window):
+    window.model.set_image_semi_aperture(4.0)
+    window.recompute_and_redraw()
+    assert window.context_bar.image_radius.aperture_box.value() == 4.0
