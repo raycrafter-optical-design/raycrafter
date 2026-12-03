@@ -279,6 +279,24 @@ def touching_gap_mm(front: AnyElement, back: AnyElement) -> float:
     return max(0.0, -closest_sag_difference_mm(front, back))
 
 
+def new_overlap_mm(
+    front: AnyElement, back: AnyElement, front_before: AnyElement, back_before: AnyElement
+) -> float:
+    """How much further (mm) two facing surfaces would need to be moved apart after an edit
+    that changes their shapes, such as turning a lens round or replacing it; 0 if it fits.
+
+    ``front_before`` and ``back_before`` are the pair that stood there before the edit. If
+    their surfaces already overlapped (as in an imported design), the new pair may overlap
+    by as much. (``Clearances`` is for edits that only move elements.)
+    """
+    overlap_mm = touching_gap_mm(front, back) - (back.z - front.back_z)
+    overlap_before_mm = touching_gap_mm(front_before, back_before) - (
+        back_before.z - front_before.back_z
+    )
+    excess_mm = overlap_mm - max(0.0, overlap_before_mm)
+    return excess_mm if excess_mm > GAP_TOLERANCE_MM else 0.0
+
+
 class Clearances:
     """The shortest gap each pair of neighbouring elements may be left with by an edit.
 

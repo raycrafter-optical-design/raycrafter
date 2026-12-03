@@ -160,3 +160,46 @@ def test_scripts_cannot_move_a_lens_into_a_concave_neighbour():
     bench.move_element(1, 0.0)
 
     assert_no_overlap(bench.state())
+
+
+def test_flipping_a_lens_into_a_neighbour_is_refused():
+    model = OpticalModel(add_default_lens=False)
+    model.add_lens(CONCAVE)
+    model.add_lens(CONCAVE)
+    first, second = model.state.elements
+    model.flip_lens(1)  # the concave faces now point outwards, so the two may touch
+    second.z = first.back_z
+    for index in (0, 1):
+        with pytest.raises(ValueError, match="overlap"):
+            model.flip_lens(index)
+    assert second.z == first.back_z
+    assert_no_overlap(model.state)
+
+
+def test_flipping_an_assembly_into_a_neighbour_is_refused():
+    model = OpticalModel(add_default_lens=False)
+    model.add_lens(CONCAVE)  # as catalogued, the concave face is in front
+    model.add_lens(CONCAVE)
+    model.add_lens(CONVEX)
+    first, second, third = model.state.elements
+    second.z = first.back_z + 20.0
+    third.z = second.back_z  # touching the flat back of the pair
+    model.state.image_z = 600.0
+    model.make_assembly(0, 1)
+    before = [(element.z, element.flipped) for element in model.state.elements]
+    with pytest.raises(ValueError, match="overlap"):
+        model.flip_assembly(0)
+    assert [(element.z, element.flipped) for element in model.state.elements] == before
+
+
+def test_replacing_with_a_concave_lens_that_would_overlap_is_refused(facing_concaves):
+    model = facing_concaves
+    first = model.state.elements[0]
+    model.delete_element(1)
+    model.add_lens(CONVEX)
+    convex = model.state.elements[1]
+    convex.z = first.back_z + 0.5  # clear of a convex face, inside a concave one
+    new = model.make_lens(CONCAVE)
+    with pytest.raises(ValueError, match="overlap"):
+        model.replace_lens(1, new)
+    assert model.state.elements[1].part_number == CONVEX

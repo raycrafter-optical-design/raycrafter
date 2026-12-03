@@ -593,14 +593,16 @@ class MainWindow(QMainWindow):
 
     def flip_lens(self, element_index: int) -> None:
         """Turn one lens around; an element in an assembly turns the whole assembly round."""
-        if self.model.state.elements[element_index].assembly_id is None:
-            self.model.flip_lens(element_index)  # does nothing to an aperture
-        else:
-            try:
+        in_assembly = self.model.state.elements[element_index].assembly_id is not None
+        try:
+            if in_assembly:
                 self.model.flip_assembly(element_index)
-            except ValueError as error:
-                self.statusBar().showMessage(str(error), STATUS_MESSAGE_MS)
-                return
+            else:
+                self.model.flip_lens(element_index)  # does nothing to an aperture
+        except ValueError as error:  # it would overlap a neighbour, for example
+            self.statusBar().showMessage(str(error), STATUS_MESSAGE_MS)
+            return
+        if in_assembly:
             self.side_view.rebuild_element_graphics()  # the elements inside it changed order
         self.request_update()
 

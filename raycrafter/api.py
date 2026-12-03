@@ -662,7 +662,7 @@ class Bench(
         """Turn a lens round and return its snapshot.
 
         Paraxial lenses (the same both ways) and lenses in an assembly are left as they are
-        (see ``flip_assembly``).
+        (see ``flip_assembly``). Raises ValueError if the turned lens would overlap a neighbour.
 
         Example
         -------

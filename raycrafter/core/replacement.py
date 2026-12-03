@@ -34,7 +34,13 @@ import numpy as np
 
 from raycrafter.core import assemblies, gaps, optic_builder, placement
 from raycrafter.core.prescription import LensSurface
-from raycrafter.core.state import BeamField, OpticalState, PlacedLens, new_element_id
+from raycrafter.core.state import (
+    AnyElement,
+    BeamField,
+    OpticalState,
+    PlacedLens,
+    new_element_id,
+)
 from raycrafter.core.stop import take_up_own_stop
 
 SAME_FOCAL_LENGTH_TOLERANCE = 0.10  # "same f" lists lenses within ±10% of the focal length
@@ -249,6 +255,15 @@ def replace_lenses(
     if not end_is_last and end_back_z > elements[end_index + 1].z + OVERLAP_TOLERANCE_MM:
         raise ValueError(f"{name} does not fit here: it would overlap the lens behind")
 
+    # Towards the rim too: the new faces may be concave where the old ones were not (#194).
+    changed = _changed_pairs(elements, first_index, last_index, end_index, new_run, growth_mm)
+    for front_index, front, back in changed:
+        if gaps.new_overlap_mm(front, back, *elements[front_index : front_index + 2]):
+            side = "in front" if front_index < first_index else "behind"
+            raise ValueError(
+                f"{name} does not fit here: its surface would overlap the element {side}"
+            )
+
     # The source plane is checked on a copy of the new run of elements, before any change.
     widened = replace(state, elements=elements[:first_index] + new_run + elements[last_index + 1 :])
     placement.keep_source_gap(widened, placement.source_gap_mm(state))
@@ -275,3 +290,32 @@ def replace_lenses(
         # The image plane stays put unless the last lens would now reach it.
         state.image_z = max(state.image_z, elements[-1].back_z + gaps.MIN_IMAGE_GAP_MM)
     state.source_z = widened.source_z
+
+
+def _changed_pairs(
+    elements: list[AnyElement],
+    first_index: int,
+    last_index: int,
+    end_index: int,
+    new_run: list[PlacedLens],
+    growth_mm: float,
+) -> list[tuple[int, AnyElement, AnyElement]]:
+    """The pairs of neighbours a replacement changes, as ``replace_lenses`` would leave them.
+
+    ``new_run`` is already in place along the axis; it replaces elements ``first_index`` to
+    ``last_index``. Those behind it up to ``end_index`` are locked to it and move by
+    ``growth_mm``. Each entry is the index (before the edit) of the old pair's front element,
+    then the new pair.
+    """
+    pairs: list[tuple[int, AnyElement, AnyElement]] = []
+    if first_index > 0:
+        pairs.append((first_index - 1, elements[first_index - 1], new_run[0]))
+    behind: list[AnyElement] = [new_run[-1]]
+    for element in elements[last_index + 1 : end_index + 1]:
+        moved = copy.copy(element)
+        moved.z += growth_mm
+        behind.append(moved)
+    behind += elements[end_index + 1 : end_index + 2]  # the one that stays, if any
+    for step, (front, back) in enumerate(zip(behind, behind[1:])):
+        pairs.append((last_index + step, front, back))
+    return pairs

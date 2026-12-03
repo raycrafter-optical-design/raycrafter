@@ -12,9 +12,10 @@ single lens (``flip_lens``) is here too. It has no Qt code.
 from __future__ import annotations
 
 import copy
+import math
 from dataclasses import replace
 
-from raycrafter.core import placement
+from raycrafter.core import gaps, placement
 from raycrafter.core.state import AnyElement, OpticalState, PlacedLens, PlacedMirror
 
 PLOSSL_NAME = "Plossl pair"
@@ -132,8 +133,9 @@ def flip_assembly(state: OpticalState, element_index: int) -> list[int]:
     ------
     ValueError
         If the assembly holds the first lens and turning it would break the rules for the
-        source plane (``placement.source_plane_problem``), or if it holds a fold mirror, as
-        light would then meet the fold from the other side. Nothing is changed then.
+        source plane (``placement.source_plane_problem``), if its turned ends would overlap
+        a neighbour, or if it holds a fold mirror, as light would then meet the fold from the
+        other side. Nothing is changed then.
     """
     members = assembly_indices(state, element_index)
     if any(isinstance(state.elements[index], PlacedMirror) for index in members):
@@ -144,6 +146,7 @@ def flip_assembly(state: OpticalState, element_index: int) -> list[int]:
     _mirror(trial.elements, members)
     placement.keep_source_gap(trial, placement.source_gap_mm(state))
     problem = placement.source_plane_problem(trial)
+    problem = problem or overlap_when_turned(state, members)
     if problem is not None:
         raise ValueError(f"The assembly cannot be turned round here. {problem}")
 
@@ -184,10 +187,44 @@ def flip_lens(state: OpticalState, element_index: int) -> None:
 
     Lenses in an assembly cannot be flipped on their own (see ``flip_assembly``). A
     paraxial lens and an aperture are the same both ways round. None of those changes.
+
+    Raises
+    ------
+    ValueError
+        If the turned lens would overlap a neighbour. Nothing is changed then.
     """
     element = state.elements[element_index]
     if isinstance(element, PlacedLens) and element.assembly_id is None and not element.is_paraxial:
+        problem = overlap_when_turned(state, [element_index])
+        if problem is not None:
+            raise ValueError(f"The lens cannot be turned round here. {problem}")
         element.flipped = not element.flipped
+
+
+def overlap_when_turned(
+    state: OpticalState, members: list[int], gap_to_be_set: int | None = None
+) -> str | None:
+    """Why the run ``members`` cannot be turned round without overlapping a neighbour; None
+    if it can. The bench is not changed.
+
+    Only the gaps either side of the run can be affected. ``gap_to_be_set`` names a gap (by
+    the index of the element in front) that the caller is about to set, so is not checked.
+    """
+    turned = [copy.copy(element) for element in state.elements]
+    _mirror(turned, members)
+    for front_index in (members[0] - 1, members[-1]):
+        if front_index == gap_to_be_set or not 0 <= front_index < len(turned) - 1:
+            continue
+        excess_mm = gaps.new_overlap_mm(
+            *turned[front_index : front_index + 2], *state.elements[front_index : front_index + 2]
+        )
+        if excess_mm:
+            shown_mm = math.ceil(excess_mm * 10.0) / 10.0  # rounded up, so it is enough
+            return (
+                f"It would overlap its neighbour: it needs {shown_mm:g} mm more room. "
+                "Move the neighbour away first"
+            )
+    return None
 
 
 # ---------------------------------------------------------------------- Plossl pairs

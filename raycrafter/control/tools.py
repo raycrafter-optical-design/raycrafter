@@ -569,7 +569,10 @@ class DesignTools(
         return self.get_design()
 
     def flip_lens(self, element: int | str) -> dict:
-        """Turn a lens round. No effect on paraxial lenses or lenses in an assembly."""
+        """Turn a lens round. No effect on paraxial lenses or lenses in an assembly.
+
+        Refused if the turned lens would overlap a neighbour.
+        """
         element_index = self._element_index(element)
         if not isinstance(self.model.state.elements[element_index], PlacedLens):
             raise ValueError(f"Element {element_index} is not a lens, so it has no sides")

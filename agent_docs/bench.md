@@ -136,8 +136,8 @@ Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane
   single aperture enters locked gaps; a joined group of them does not.
 - Elements never overlap, at the vertices or towards the rim: dragging, placing, appending,
   inserting and swapping keep `gaps.touching_gap_mm` between neighbours. A pair already closer
-  (imported) may stay so but not get closer (`gaps.Clearances`). Flipping and replacing do not
-  check the rim yet. A lens block dragged past the centre of a neighbouring block -> swap, if
+  (imported) may stay so but not get closer (`gaps.Clearances`). Flipping (`assemblies.overlap_when_turned`)
+  and replacing change shapes, so they are refused by `gaps.new_overlap_mm` instead. A lens block dragged past the centre of a neighbouring block -> swap, if
   the wider gap it may need fits (`moving._try_swap`).
 - Locked gaps join lenses into a block that moves as one; asm inner gaps are always locked.
 - Locked gaps and thickness: a lens, real or paraxial, never goes into a locked gap without

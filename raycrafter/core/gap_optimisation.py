@@ -251,13 +251,22 @@ def apply_optimisation(
     Raises
     ------
     ValueError
-        If ``flip`` is True but the result suggests no flip.
+        If ``flip`` is True but the result suggests no flip, or the turned lens would now
+        overlap its other neighbour.
     """
     gap_mm = result.gap_after_mm
     if flip:
         if result.flip_element_index is None or result.flipped_gap_mm is None:
             raise ValueError("Flipping a lens would not do clearly better here")
-        assemblies.flip_lens(state, result.flip_element_index)
+        # Not ``assemblies.flip_lens``: the turned lens need only fit the gap set below.
+        problem = assemblies.overlap_when_turned(
+            state, [result.flip_element_index], gap_to_be_set=result.element_index
+        )
+        if problem is not None:
+            raise ValueError(f"The lens cannot be turned round here. {problem}")
+        turned = state.elements[result.flip_element_index]
+        assert isinstance(turned, PlacedLens)  # only lenses are flippable
+        turned.flipped = not turned.flipped
         gap_mm = result.flipped_gap_mm
     apply_gap(state, result.element_index, result.goal, gap_mm)
     if lock:
@@ -569,6 +578,8 @@ def suggest_flip(state: OpticalState, result: GapOptimisation) -> GapOptimisatio
     best: GapOptimisation | None = None
     best_index = None
     for index in flippable_neighbours(state, result.element_index):
+        if assemblies.overlap_when_turned(state, [index], gap_to_be_set=result.element_index):
+            continue  # it would overlap its other neighbour
         flipped = copy.deepcopy(replace(state, imported_from=None))
         turned = flipped.elements[index]
         assert isinstance(turned, PlacedLens)  # only lenses are flippable
