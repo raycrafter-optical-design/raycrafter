@@ -50,8 +50,10 @@ entry to "Retired".
 - **Where:** `raycrafter/core/ideal_lens_path.py` (the whole module), used once, in
   `core/wavefront.py`, `trace_wavefronts`. It corrects the traced rays' optical paths; it does
   not change Optiland.
-- **Problem (0.6.3):** the path added at an ideal lens is right only for light from or to the
-  on-axis point one focal length away: evaluation issue 3.
+- **Problem (0.6.3):** the path added at an ideal lens is right only for the light from or to the
+  on-axis point one focal length away: evaluation issue 3. RayCrafter adds the path that follows
+  from the bending (the line integral of the change in direction cosines; Zemax's OPD mode 1,
+  matched to 0.02 waves on its per-ray OPD, #217) in place of Optiland's.
 - **In a medium (#188):** Optiland bends rays at an ideal lens with the media's indices, but
   still adds the path for air, f - sqrt(h^2 + f^2), so its wavefront is wrong even on the axis
   (an ideal f = 100 mm lens focusing into water: MTF 0.002 at half the cutoff, against 0.39 from

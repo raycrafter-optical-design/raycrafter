@@ -116,8 +116,9 @@ Tests: unit `test_spot_weights` `test_pupil_fit` `test_physics` `test_fast_trace
   two lenses or asms how far the planes are from a 4f relay's focal points (`PlaneOffset`).
   Report only (`r.crossing_report`); no panel or script access yet.
 - `c.ideal_lens_path`: WORKAROUND for OL #1248: `path_correction` puts right the traced rays'
-  optical paths at paraxial lenses, used by `trace_wavefronts` only (`optiland_fix.md`); with the
-  media's indices either side (#188).
+  optical paths at paraxial lenses, used by `trace_wavefronts` only (`optiland_fix.md`): the line
+  integral of the change in optical direction cosines across the lens, from a polynomial fit of
+  the arriving slopes (= Zemax's OPD mode 1, #217); with the media's indices either side (#188).
 - Image in a medium (#188): `SpotResult.numerical_aperture` is n' sin(theta') (`image_index`,
   from `c.media.image_index`), so Airy radius 0.61 lambda / NA; `depth_of_focus_mm` n' lambda /
   NA^2. EFL (`system_summary`) and f-number use 1/power: OL's `f2` / n'.
@@ -195,6 +196,10 @@ result's `airy_note`, `figures.note_airy`, `analysis_panels.show_airy_note`).
 - `c.wavefront` uses its own rays, so offsets, a filled stop and vignetting count (OL's wavefront
   ignores them, #10). Only the `opd` is OL's, corrected for paraxial lenses
   (`c.ideal_lens_path`). Checked against OL on axis, theory, and SMOD4.5 against Zemax.
+- Zemax's "RMS wavefront" is OPD about the exit-pupil reference sphere (finite radius); ours is the
+  plane-wave phase at the chief image point (infinite radius). Same for a focused image with a
+  small spot, up to waves for an aberrated or defocused one (#219; recipe there). Zemax's
+  rays_at_image.csv `opd` is minus the path.
 - Sums over a wavefront's rays assume equal area of pupil per ray (PSF, RMS, tilt fit); the box
   grid keeps that. Each ray's brightness is that of its place in the whole pupil. The chief ray
   (pupil 0, 0) is always traced as the reference; if it is blocked, the reference is the mean of
@@ -468,3 +473,22 @@ same, not the folds). Now within 0.005 mm of Zemax's plot.
 X: 261123 Modelling choices in the analyses (pilot), its field curvature line
 N: image in glass or water: shift in air, ~1/n of that in the medium (Zemax: -0.08434 mm on
 paraxial_excitation_chamber, ours 0.1316/1.56). The real_lenses lesson's field curvature numbers changed (tangential 2.37 -> 1.81 mm at 10 deg).
+
+### 261203 Ideal-lens path: the integral of the bent rays, not one fitted sphere (#217)
+D: `c.ideal_lens_path` adds, at each paraxial lens, the line integral from the middle of the
+rays' crossings of (n' L' - n L) . dr (L the direction cosines before and after, from n' tan' = n
+tan - r/f), the arriving slopes a degree-4 polynomial fitted per fld (lower for few rays), 16-node
+Gauss-Legendre along each line. Replaces W(a, V - 1/f) - W(a, V) of 261129 (a spherical wave fitted
+to each fld); same for any stigmatic light, tested. No extra rays. Rob: match Zemax if not costly.
+W: measured on Zemax's per-ray OPD (`PARM 2 1` is OPD mode 1, which "integrates the actual phase"),
+rays at Zemax's pupil points, exit-pupil sphere as #219: rms difference 0.02 waves on a Galilean and
+a Keplerian telescope with an ideal eye (RMS wavefront 5 and 9 waves) against 0.24-0.27 for the
+fitted sphere, and 0.002-0.02 against 0.015-0.035 on SMOD4.5 at 6.5 and 10 deg. Tried and
+rejected: integrating with each ray's own slope held fixed along the line (7 waves off), the sphere
+of a parabasal ray (mode 0, 0.2-0.4 off). The path of the line (pupil line of true rays,
+straight line in the lens plane) makes no difference.
+W: Zemax's ray bending is Optiland's, n' tan' = n tan - r/f, in air and in media; leaving slopes
+agree to 1e-15 on every ideal-lens evaluation design. The #217 Fail rows were not the lens: finite
+objects fill the pupil differently (#220), and RMS wavefront uses a different reference (#219).
+N: Strehl ratios move by up to 0.01 (SMOD4.5 10 deg 0.308 Zemax, 0.351 now, 0.361 before); RMS
+wavefront against field by 0.15 waves of 5.6 on the telescopes (still wrong: #219).

@@ -296,3 +296,10 @@ reflection; the beam's centre is where the face meets the laser's axis.
 D: when the fields fill a stop that is an inverted image of the entrance pupil (a relay before it), (px, py) is aimed at -(px, py) times the stop's radius, so the pupil coordinate keeps its sign at the entrance, as in Zemax. Decided from the aiming's own Jacobian, per axis; no setting.
 W: with (px, py) at the stop, the fan of relay_custom_spha came out reversed (+7.488 mm where Zemax has -7.488 mm). Upright stops are untouched (sign +1).
 X: the issue's "state the fan's convention and keep the sign" was not needed; one convention (entrance pupil) everywhere.
+
+### 261203 What Zemax's Paraxial surface does, measured (#217)
+N: ray bending is n' tan(theta') = n tan(theta) - y / f (f in air), as OL's; RaCr matches it
+to 1e-15 in air and (#186) in media. `PARM 2` is the OPD mode (1 is in Rob's own files and in our
+export): see `c.ideal_lens_path` in analyses.md for the path. A finite object's rays are not
+RaCr's: Zemax aims (px, py) at (px R, py R) on the entrance pupil plane, R = d tan(asin NA),
+to 1e-14 (#220).
