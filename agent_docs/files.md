@@ -36,7 +36,9 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   `face_semi_diameter_mm`, `window_from_plate`. Its docstring says what a medium becomes.
 - `c.zmx_import_apertures`: `RayExtent`, `traced_ray_extent` (also finds where the rays meet
   each fold mirror), the notes on surfaces that block more than Zemax (per surface), `apertures_from_air`
-  (air apertures -> `PlacedAperture`s, or a note why not), `apertures_for_media` (a `MediumFace`
+  (air apertures -> `PlacedAperture`s, or a note why not), `narrow_beams_to_front_aperture`
+  (#207: a round centred aperture at/in front of the SP, narrower than collimated on-axis
+  beams, sets their width), `apertures_for_media` (a `MediumFace`
   -> an aperture holding the medium) and `make_room_for_image`.
 - `c.zmx_import_fields`: stop (`mark_stop`, `stop_in_air`, `settle_stop_in_air`) and fields
   (`fields_from_optic` -> `ImportedFields`, field angles). Beams only: collimated, or converging
@@ -51,7 +53,10 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
 - `c.zmx_unfold`: also drops surfaces Zemax ignores (the sixth number of a HIDE line, #182).
   A non-zero SCBD is refused, in straight files by `refuse_surface_tilts` (#163).
   `unfold_zmx_text` -> `UnfoldedZmx` (text, `ZmxFold` list, file surface
-  numbers); `needs_unfolding`; owns `ZmxImportError`. Text in, text out, no OL, no Qt. The
+  numbers); `needs_unfolding`; owns `ZmxImportError`. A stop on a fold mirror is refused unless
+  its place moves no ray (`_stop_position_is_free`: ENPD, object at infinity, XFLN/YFLN all 0,
+  RAIM word 2 is 0; #205): then the STOP goes to the first surface after the object and the
+  fold's `notes` say so. Text in, text out, no OL, no Qt. The
   conventions (tilt -> incidence and turn, also after a fold; thickness and curvature turned
   back after an odd number of mirrors) are in its module docstring.
 
@@ -97,7 +102,9 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   it only with FLOA. `stop_in_air` / `settle_stop_in_air`: a stop in air behind the first
   lens becomes a stop aperture (left out if it would block the unaimed flds). Other round air
   apertures behind the SP become set apertures, blocking or not (`apertures_from_air`, #22).
-  Left out with a note: at/in front of the SP (incl. a stop in front, which sets the SP),
+  At/in front of the SP such an aperture narrower than the beams narrows them when every
+  fld is a collimated on-axis beam (`narrow_beams_to_front_aperture`, run before `galvo_fields`).
+  Left out with a note: at/in front of the SP otherwise (incl. a stop in front, which sets the SP),
   obscurations and elliptical (`SurfaceExtras.unsupported_aperture`), off-centre (OBDC), size 0,
   two at one z (the wider goes), or not fitting beside a lens (`gaps.touching_gap_mm`, a
   catalogue lens may be thicker than the file's). SQAP -> inscribed circle, CLAP r_min>0 ->
@@ -404,3 +411,17 @@ about the axis into y (RaCr beams tilt in y only), with a note. Rob's choice.
 W: exact for round optics after it (TWINKLE scan lens: image radius to 0.14 um of Zemax);
 x+y tilts in OS (#136) rejected for now. Beams are D wide in the SP plane, not across
 themselves: RMS spot 1.8% and wavefront 5% under Zemax at 8 degrees, noted.
+
+### 261203 A stop on a fold mirror is moved where it moves no ray (#205)
+D: with ENPD, object at infinity, all fields on axis and ray aiming off, a STOP on a fold mirror
+(or the galvo's) is accepted: it moves to the first surface after the object, with a note.
+Anything else is refused as before.
+W: the beam is then a cylinder about the axis wherever the stop is; Optiland needs some stop.
+
+### 261203 A narrow aperture in front of collimated on-axis beams sets their width (#207)
+D: a round centred aperture at/in front of the SP narrower than the beams makes the beams that
+wide (with a note), only if every fld is collimated and on axis (a galvo's incoming beam is).
+W: Zemax clips there: in the TWINKLE excitation file 270 of 331 pupil rays are vignetted at the
+2 mm aperture, and its spot.txt at 0 and +10 degrees (0.0460, 0.1244 um) match RaCr with 2 mm
+beams (0.0459, 0.1222), not 4.39 mm. Its `configurations.csv` RMS columns do NOT clip (they equal
+the RMS of all 331 rays): compare with the per-angle `spot.txt` / `wavefront_map.txt` instead.

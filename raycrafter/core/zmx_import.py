@@ -96,6 +96,7 @@ from raycrafter.core.zmx_import_apertures import (
     apertures_for_media,
     apertures_from_air,
     make_room_for_image,
+    narrow_beams_to_front_aperture,
     note_lenses_that_block_more_than_zemax,
     traced_ray_extent,
 )
@@ -230,6 +231,14 @@ def load_zmx(file_path: str, catalog: LensCatalog) -> ZmxImport:
             source_medium,
         )
         source_z = imported_fields.source_z if grouping.lenses else AXIS_START_Z
+        if not fields_fill_stop:
+            # A scanning mirror's beam meets the mirror where the source plane will be.
+            narrowing_z = source_z
+            if galvo is not None:
+                narrowing_z = _galvo_source_z(galvo, faces, surface_z, folds)
+            imported_fields.fields = narrow_beams_to_front_aperture(
+                grouping, surface_z, narrowing_z, imported_fields.fields, notes
+            )
         selected_field_index = 0
         if galvo is not None and scan is not None:
             _check_galvo_beam(optic)
@@ -310,14 +319,20 @@ def _check_galvo_beam(optic) -> None:
         )
 
 
+def _galvo_source_z(galvo, faces, surface_z, folds) -> float:
+    """z (mm) of the galvo's source plane: the file's surface in front of the mirror (the start
+    of the axis if the mirror follows the object), and not behind the mirror."""
+    previous = folds[galvo.fold_index].previous_surface
+    source_z = surface_z[previous] if previous >= 1 else AXIS_START_Z
+    return min(source_z, faces[galvo.fold_index].z)
+
+
 def _galvo_fields(galvo, scan, imported_fields, faces, surface_z, folds, image_toroid, notes):
     """The fields of a scanning mirror's angles (``zmx_galvo.galvo_fields``), with the source
     plane on the file's surface in front of the mirror (the start of the axis if the mirror
     follows the object), and the index of the field to select."""
     mirror_z = faces[galvo.fold_index].z
-    previous = folds[galvo.fold_index].previous_surface
-    source_z = surface_z[previous] if previous >= 1 else AXIS_START_Z
-    source_z = min(source_z, mirror_z)
+    source_z = _galvo_source_z(galvo, faces, surface_z, folds)
     not_symmetric = ""
     if len(folds) > 1:
         not_symmetric = "the outline of another fold mirror"

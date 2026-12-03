@@ -352,6 +352,38 @@ def _is_null_break(surface: _Surface) -> bool:
     )
 
 
+def _header_numbers(header: list[str], key: str) -> list[list[float]]:
+    """The numbers after ``key`` on each header line that starts with it."""
+    rows = []
+    for line in header:
+        words = line.split()
+        if words and words[0] == key:
+            rows.append([_number(word, line.strip()) for word in words[1:]])
+    return rows
+
+
+def _stop_position_is_free(header: list[str], surfaces: list[_Surface]) -> bool:
+    """True if the place of the aperture stop changes no ray, so a stop on a fold mirror can
+    be left out (#205).
+
+    That holds when the aperture is an entrance pupil diameter (``ENPD``), the object is at
+    infinity, every field is on axis and ray aiming is off: the beam entering is then a
+    cylinder of the given diameter about the axis, wherever the stop is. The ``RAIM`` line's
+    second number is 0 for ray aiming off (as in ``zmx_import._ray_aiming_notes``).
+    """
+    has_entrance_pupil = any(line.split()[:1] == ["ENPD"] for line in header)
+    aiming_is_off = all(len(row) > 1 and row[1] == 0 for row in _header_numbers(header, "RAIM"))
+    field_values = [
+        value for key in ("XFLN", "YFLN") for row in _header_numbers(header, key) for value in row
+    ]
+    return (
+        has_entrance_pupil
+        and aiming_is_off
+        and all(value == 0.0 for value in field_values)
+        and math.isinf(surfaces[0].thickness_mm)
+    )
+
+
 def _has_surface_tilt(surface: _Surface) -> bool:
     """True if the surface carries its own tilt or decentre (SCBD)."""
     words = surface.words("SCBD")
@@ -407,7 +439,7 @@ def unfold_zmx_text(text: str) -> UnfoldedZmx:
     header, surfaces, tail = _split_file(text)
     for surface in surfaces:
         surface.thickness_mm = _file_thickness(surface)
-    unfolder = _Unfolder(surfaces)
+    unfolder = _Unfolder(surfaces, stop_position_is_free=_stop_position_is_free(header, surfaces))
     unfolder.run()
     return UnfoldedZmx(
         text="\n".join([*header, *unfolder.output_lines(), *tail]),
@@ -421,8 +453,10 @@ def unfold_zmx_text(text: str) -> UnfoldedZmx:
 class _Unfolder:
     """Walks the surfaces once, keeping the real ones and recognising folds."""
 
-    def __init__(self, surfaces: list[_Surface]) -> None:
+    def __init__(self, surfaces: list[_Surface], stop_position_is_free: bool = False) -> None:
         self.surfaces = surfaces
+        self.stop_position_is_free = stop_position_is_free
+        self.stop_was_on_a_fold = False
         self.kept: list[_Surface] = []
         self.folds: list[ZmxFold] = []
         self.waiting: list[ZmxFold] = []  # folds with no kept surface after them yet
@@ -464,6 +498,9 @@ class _Unfolder:
             else:
                 self._keep(surface, is_last=index == last)
                 index += 1
+        if self.stop_was_on_a_fold:
+            # Optiland needs a stop; as its place changes no ray, it goes where the beam enters.
+            self.kept[1].lines.insert(1, "  STOP")
 
     def _keep(self, surface: _Surface, is_last: bool) -> None:
         """Keep an ordinary surface, turned back if an odd number of mirrors is in front."""
@@ -545,6 +582,8 @@ class _Unfolder:
                 "so tilted surfaces other than fold mirrors are not supported."
             )
         self._check_mirror(mirror)
+        stop_was_here = mirror.words("STOP") is not None
+        self.stop_was_on_a_fold = self.stop_was_on_a_fold or stop_was_here
         glass_before = self.kept[-1].glass
         if glass_before is not None:
             raise ZmxImportError(
@@ -565,6 +604,13 @@ class _Unfolder:
             self.galvo = _galvo(resting_galvo, surfaces[start + 3], tilt_x, tilt_y, len(self.folds))
 
         fold = self._make_fold(first, mirror, tilt_x, tilt_y)
+        if stop_was_here:
+            fold.notes.append(
+                f"The file's stop is on this fold mirror (surface {mirror.number}). Its beam is "
+                "set by an entrance pupil diameter, with every field on axis at infinity and "
+                "ray aiming off, so the stop's place changes no ray; the stop is now on the first "
+                "surface after the object."
+            )
         fold.previous_surface = len(self.kept) - 1
         fold.next_surface = len(self.kept)
         self.folds.append(fold)
@@ -686,7 +732,8 @@ class _Unfolder:
 
     def _check_mirror(self, mirror: _Surface) -> None:
         number = mirror.number
-        self._refuse_stop(mirror, "a fold mirror")
+        if not self.stop_position_is_free:
+            self._refuse_stop(mirror, "a fold mirror")
         if mirror.kind != "STANDARD":
             raise ZmxImportError(
                 f"The mirror at surface {number} is of type {mirror.kind}; RayCrafter fold "
