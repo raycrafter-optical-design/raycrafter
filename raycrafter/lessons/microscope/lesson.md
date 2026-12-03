@@ -89,7 +89,7 @@ point on the axis: the object distance makes the light as nearly parallel as it 
 infinity space, and the camera
 is at the focus behind the tube lens.
 
-The spots grow enormously, to RMS radii of **455 µm**, **479 µm** and **554 µm** from the middle
+The spots grow enormously, to RMS radii of **455 µm**, **478 µm** and **554 µm** from the middle
 of the field outwards, against an Airy disk of **10.7 µm**. This microscope resolves nothing
 finer than about a tenth of a millimetre. The cause is **spherical aberration**: an NA of 0.2 is
 a very wide cone for one piece of glass.
@@ -110,7 +110,7 @@ whole field, contains many lenses.
 | Spot RMS radius | on the axis | 0.5 mm | 1 mm |
 |---|---|---|---|
 | Ideal lenses | 0 µm | 0 µm | 0 µm |
-| Single lenses | 455 µm | 479 µm | 554 µm |
+| Single lenses | 455 µm | 478 µm | 554 µm |
 | Achromats | 91 µm | 99 µm | 138 µm |
 
 **In RayCrafter**

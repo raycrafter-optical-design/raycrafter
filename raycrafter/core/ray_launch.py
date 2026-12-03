@@ -21,7 +21,7 @@ where it crosses the beam's reference plane (the source plane, ``OpticalState.so
   real point object would light the lens.
 
 An object point (``ObjectPoint``, ``launch_from_point``) is a point on the source plane, and
-its rays start there, in a cone about the chief ray (see ``launch_from_point``).
+its rays start there and run to the entrance pupil, as in Zemax (see ``launch_from_point``).
 
 A beam with ``round_across_beam`` fills diameter in x and diameter / cos(angle) in y there
 (``_y_stretch``): a laser beam is round across itself, and a mirror does not change that.
@@ -393,11 +393,19 @@ def launch_from_point(
 ) -> RealRays:
     """Optiland rays for one object point, starting at the point on the source plane.
 
-    The chief ray (pupil point 0, 0) is aimed at the centre of the first lens's front vertex
-    (straight along the axis if the point is on the lens's vertex plane). The other rays fill
-    a cone of half-angle asin(NA) about it: a ray at normalised pupil point (px, py) has
-    direction cosines (NA px, NA py) relative to the chief ray. This samples the cone evenly in
-    the sine of the angle, as an object-space NA is defined (the sine condition).
+    The rays are launched as Zemax launches them with ray aiming off: the entrance pupil is
+    the plane of the first lens's front vertex, and the ray at normalised pupil point (px, py)
+    runs from the object point to (px R, py R) on that plane, centred on the axis, with
+    R = d tan(asin(NA / n)), d the distance from the object plane to the pupil plane and NA / n
+    the sine of the half-angle of the cone on axis. The pupil is filled evenly in height, so the
+    on-axis marginal ray has sine of its angle NA / n (as an object-space NA is defined) but
+    tan(angle), not sin(angle), is even in px. The chief ray (0, 0) goes to the pupil's centre
+    (straight along the axis if the point is on the pupil plane or behind it). An off-axis
+    point sees the pupil disc obliquely, so its cone is not round.
+
+    A point on or behind the pupil plane (a virtual object) has no pupil plane to launch to,
+    and is given a circular cone about its chief ray, even in the sine of the angle:
+    direction cosines (NA / n px, NA / n py) about the chief ray.
 
     Parameters
     ----------
@@ -415,28 +423,20 @@ def launch_from_point(
     optiland.rays.RealRays
         Rays ready for ``optic.surfaces.trace``.
     """
-    # The chief ray's direction, (chief_x, chief_y, chief_z), a unit vector.
     distance_to_lens_mm = state.first_lens_z() - state.source_z
-    chief = np.array([-point.height_x_mm, -point.height_y_mm, distance_to_lens_mm])
-    if distance_to_lens_mm <= 0.0:
-        chief = np.array([0.0, 0.0, 1.0])
-    chief_x, chief_y, chief_z = chief / np.linalg.norm(chief)
-
-    # Each ray's direction about the chief ray, as if the chief ray were along the axis. The
-    # NA is n sin(theta) in the medium the point is in (``media``).
+    # The NA is n sin(theta) in the medium the point is in (``media``).
     index = medium_index(state.medium_at_source(), point.wavelength_nm)
-    across_x = point.numerical_aperture / index * pupil_x
-    across_y = point.numerical_aperture / index * pupil_y
-    along = np.sqrt(1.0 - across_x**2 - across_y**2)
-
-    # Rotate those directions so that the axis turns onto the chief ray. This is Rodrigues'
-    # rotation about the axis z x chief, written out for the vector (across_x, across_y,
-    # along); it needs chief_z > 0, which holds for any point in front of the lens.
-    sideways = chief_x * across_x + chief_y * across_y
-    rodrigues_factor = 1.0 / (1.0 + chief_z)
-    direction_x = across_x + chief_x * along - chief_x * sideways * rodrigues_factor
-    direction_y = across_y + chief_y * along - chief_y * sideways * rodrigues_factor
-    direction_z = along - sideways - (chief_x**2 + chief_y**2) * along * rodrigues_factor
+    sine = point.numerical_aperture / index
+    if distance_to_lens_mm > 0.0:
+        # Zemax's pupil: from the point to (px R, py R) on the entrance pupil plane.
+        pupil_radius_mm = distance_to_lens_mm * sine / np.sqrt(1.0 - sine**2)
+        slope_x = (pupil_x * pupil_radius_mm - point.height_x_mm) / distance_to_lens_mm
+        slope_y = (pupil_y * pupil_radius_mm - point.height_y_mm) / distance_to_lens_mm
+        length = np.sqrt(slope_x**2 + slope_y**2 + 1.0)
+        direction_x, direction_y, direction_z = slope_x / length, slope_y / length, 1.0 / length
+    else:
+        direction_x, direction_y = sine * pupil_x, sine * pupil_y
+        direction_z = np.sqrt(1.0 - direction_x**2 - direction_y**2)
 
     ray_count = pupil_x.size
     return RealRays(

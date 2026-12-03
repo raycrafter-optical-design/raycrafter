@@ -216,13 +216,11 @@ def test_each_object_point_is_traced_as_optiland_traces_the_file(
     assert state.elements[0].z - state.source_z == pytest.approx(OBJECT_DISTANCE_MM)
     chief_error = np.abs(np.array(chief) - np.array(optiland_chief)).max(axis=1)
     marginal_error = np.abs(np.array(marginal) - np.array(optiland_marginal)).max(axis=1)
-    # The chief rays and the on-axis marginal ray (which sets the NA) are Optiland's. The
-    # cone of an off-axis point is symmetric about its chief ray in sine, as an object NA is
-    # defined, while Optiland's marginal ray goes through the pupil's edge: they differ by up to
-    # 0.023 mm of 10 mm at the image here.
+    # The chief rays and the on-axis marginal ray (which sets the NA) are Optiland's, and so is
+    # the marginal ray of an off-axis point: both go to the edge of the entrance pupil (#220;
+    # a round cone about the chief ray differed by up to 0.023 mm of 10 mm at the image).
     assert chief_error.max() < 1e-6
-    assert marginal_error[0] < 1e-6
-    assert marginal_error.max() < 0.03
+    assert marginal_error.max() < 1e-6
 
 
 def test_fields_in_x_and_negative_heights_are_traced_as_optiland_traces_them(tmp_path):
