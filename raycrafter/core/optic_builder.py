@@ -43,7 +43,7 @@ from optiland.physical_apertures import (
 )
 from scipy.optimize import fsolve
 
-from raycrafter.core import materials
+from raycrafter.core import glass_catalogues, materials
 from raycrafter.core.image_surface import (
     image_shape,
 )
@@ -64,10 +64,6 @@ from raycrafter.core.stop import filled_stop, stop_surface_number
 TOROID_TOLERANCE_MM = 1e-10
 MAX_REMEMBERED_INDICES = 100  # sets of wavelengths a shared glass remembers (see ``glass``)
 CLOSED_INNER_RADIUS_MM = 1.0  # any value above 0 makes a closed aperture block every ray
-# Old Schott glasses for whose names Optiland loads the data of their N- successors, and the
-# Optiland catalogue that holds their own data (see ``_load_glass``).
-OLD_SCHOTT_GLASSES = ("SF5", "SF10", "SF11")
-OLD_SCHOTT_REFERENCE = "SCHOTT-SF"
 AFOCAL_FOCAL_LENGTH_MM = 1e9  # a focal length this long (1000 km) counts as infinite
 
 
@@ -90,76 +86,39 @@ def glass(name: str) -> BaseMaterial:
 
 @functools.cache
 def _load_glass(name: str) -> BaseMaterial:
-    """Look a glass up in Optiland's database, or make a model glass from the numbers in its
-    name (once for each name; see ``glass``)."""
+    """Look a glass up in the glass catalogues (``glass_catalogues``), or make a model glass
+    from the numbers in its name (once for each name; see ``glass``).
+
+    Raises
+    ------
+    ValueError
+        If no catalogue has a glass of this exact name: another glass is not put in its place.
+    """
     numbers = model_glass_numbers(name)
     if numbers is not None:
-        # Optiland's Buchdahl model estimates the dispersion from the two numbers. Zemax's
-        # model glass has its own formula and a third number, a partial dispersion offset.
+        # Optiland's Buchdahl model estimates the dispersion from the two numbers. Zemax's model
+        # glass has its own formula and a third number, a partial dispersion offset.
         if model_glass_line(name) == E_LINE:
             numbers = _e_line_as_d_line(*numbers)
         return AbbeMaterial(*numbers, model="buchdahl")
     source = materials.optiland_source(name)
     with warnings.catch_warnings():
-        # Some glass names (e.g. F2) are in several of Optiland's catalogues, and Optiland
-        # warns. Which one is used is settled by ``_first_listed_match``. The catalogue
-        # lenses' glasses are to be checked against Zemax:
-        # https://github.com/raycrafter-optical-design/evaluation/issues/4
+        # Optiland warns where a name has several matches. A material of ``materials`` is
+        # named by a data set that has a single one.
         warnings.simplefilter("ignore", OptilandMaterialWarning)
-        # Optiland workaround (0.6.3): by name alone, SF5, SF10 and SF11 get the index of
-        # N-SF5, N-SF10 and N-SF11, which are different glasses (see optiland_fix.md).
-        is_old_glass = name.upper() in OLD_SCHOTT_GLASSES
         if source is not None and source.file is not None:  # data RayCrafter ships
             material = MaterialFile(str(source.file))
         elif source is not None:  # a material whose data set RayCrafter chooses, e.g. diamond
-            material = _first_listed_match(source.optiland_name, source.reference)
+            material = Material(source.optiland_name, reference=source.reference)
         else:
-            material = _first_listed_match(name, OLD_SCHOTT_REFERENCE if is_old_glass else None)
+            entry = glass_catalogues.find_glass(name)
+            if entry is None:
+                raise ValueError(glass_catalogues.unknown_glass_message(name))
+            material = glass_catalogues.material_of(entry)
     # A glass without absorption data (CaF2, MgF2) makes Optiland print a warning to standard
     # output the first time it is traced, which would corrupt the channel agents talk to
     # RayCrafter on. Optiland has no public way to stop it (see optiland_fix.md).
     material._k_warning_printed = True
-    return material
-
-
-# ------------------------------------------- Optiland's choice among equally good matches
-# Workaround for Optiland 0.6.3 (see optiland_fix.md): ``Material(name)`` scores every entry
-# of its database against the name and takes the best, sorting them with pandas' default sort
-# (``optiland/materials/_material_matching.py``, ``_find_matches``), which is not stable. Where
-# several entries match equally well (F2 is both Schott's and CDGM's, n_d 1.620 and 1.613), which
-# one comes first depends on the machine: this showed up as a test passing on macOS and failing
-# on Linux. RayCrafter takes the first of them in the database's own order, on every machine.
-# Not yet reported upstream; tracked in
-# https://github.com/raycrafter-optical-design/evaluation/issues/60
-
-
-def _first_listed_match(name: str, reference: str | None) -> Material:
-    """Optiland's material for a name (and reference), as ``Material`` finds it, except that
-    among equally good matches the one listed first in its database is taken.
-
-    It is still a ``Material`` that knows its name and catalogue, as Optiland's ZMX writer
-    needs to write the glass by name (a bare ``MaterialFile`` is written as a model glass).
-    """
-    # Optiland's own matching, from its private modules: there is no public way to see the
-    # candidates. ``_find_matches`` loses the database's order, so it is recovered by file.
-    from optiland.materials._material_matching import _find_matches, _row_to_path
-    from optiland.materials.registry import MaterialRegistry
-
-    table = MaterialRegistry.instance()._get_combined_df()
-    matches = _find_matches(table, name, reference, None, None)
-    if matches.empty:
-        return Material(name, reference=reference)  # Optiland raises its own error
-    best = matches[matches["similarity_score"] == matches["similarity_score"].min()]
-    place: dict[str, int] = {}  # where each file is first listed (some are listed twice)
-    for number, filename in enumerate(table["filename"]):
-        place.setdefault(filename, number)
-    first = min(best.to_dict("records"), key=lambda row: place[row["filename"]])
-    # Naming the catalogue leaves Optiland a single candidate, except where one catalogue
-    # holds the name twice; then the chosen file's data are loaded into the material.
-    material = Material(name, reference=reference, catalog=first["catalog_dir"])
-    chosen_file = _row_to_path(first)
-    if material.filename != chosen_file:
-        MaterialFile.__init__(material, chosen_file)
     return material
 
 

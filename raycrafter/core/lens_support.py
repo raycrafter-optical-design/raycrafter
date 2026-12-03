@@ -182,7 +182,8 @@ def _surfaces_cross(surfaces: list[LensSurface], semi_apertures_mm: list[float])
 
 
 def _glass_looked_up_differently(zmx_text: str) -> bool:
-    """True if looking a glass up by name alone gives another glass than the lens file means.
+    """True if looking a glass up by name alone gives another glass than the lens file means,
+    or none (``glass_catalogues``).
 
     Several makers use some names (``F2``). Optiland's ZMX reader chooses by the file's list
     of glass catalogues, but the bench keeps only the name.
@@ -200,7 +201,10 @@ def _glass_looked_up_differently(zmx_text: str) -> bool:
             continue
         for wavelength_nm in VISIBLE_LINES_NM:
             meant = np.ravel(surface.material_post.n(wavelength_nm * 1e-3))[0]
-            found = refractive_index(name, wavelength_nm)[0]
+            try:
+                found = refractive_index(name, wavelength_nm)[0]
+            except ValueError:  # RayCrafter has no glass of this name
+                return True
             if abs(float(meant) - float(found)) > INDEX_TOLERANCE:
                 return True
     return False

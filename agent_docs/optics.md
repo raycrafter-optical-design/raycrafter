@@ -2,8 +2,8 @@
 
 ## Scope
 `c.optic_builder` `c.ray_launch` `c.aiming` `c.scan_mirror` `c.beam_profile` `c.fields`
-`c.field_colours` `c.prescription` `c.materials`.
-Tests: unit `test_physics` (ACT508-200-A BFL etc.; must always pass) `test_fast_trace`
+`c.field_colours` `c.prescription` `c.materials` `c.glass_catalogues`.
+Tests: unit `test_glass_names` (which glass a name means; Zemax's indices), `test_physics` (ACT508-200-A BFL etc.; must always pass) `test_fast_trace`
 `test_stop` `test_fields` `test_field_colours` `test_finite_object` `test_paraxial_lens`
 `test_prescription` `test_aspheres` `test_scan_mirror` `test_beam_profile` `test_windows`
 (materials, e-line model glass) `test_round_across_beam` `test_underfilled_mirror`.
@@ -16,6 +16,7 @@ Tests: unit `test_physics` (ACT508-200-A BFL etc.; must always pass) `test_fast_
   `without_trailing_dummies` (a flat surface in air behind the last glass is no part of a lens,
   unless it has its own clear aperture; also applied on loading, `c.project_file`, #147).
   No OL objects.
+- `c.glass_catalogues`: `find_glass`, `file_catalogues`, `material_of`, `unknown_glass_message`; no Qt.
 - `c.materials`: materials offered by name (`WINDOW_MATERIALS`), the OL data set where OL's
   pick by name is poor (`optiland_source`: diamond = Peter 1923), labels (`material_label`), `named_material` and `resolve_material` (name, label or custom index + Abbe number, for scripts and agents).
 - `c.optic_builder`: OS -> OL `Optic` (`build_optic`), rebuilt on every update; `glass` (cached,
@@ -91,9 +92,16 @@ Tests: unit `test_physics` (ACT508-200-A BFL etc.; must always pass) `test_fast_
   `MODEL ne=.. Ve=..`) is a material name; an e-line one is built as the d-line model with
   the same e-line numbers (OL's `AbbeMaterialE` is wrong, `optiland_fix.md`); `glass` makes OL's
   `AbbeMaterial` for it, which has none of a `Material`'s data attributes: ask `c.glass_path`.
-- Load glasses through `c.optic_builder.glass`, never `Material(name)`: by name alone Optiland
-  gives SF5, SF10 and SF11 the wrong data, and a name in several catalogues (F2) a glass that
-  depends on the machine; `glass` takes the first listed (`_first_listed_match`, `optiland_fix.md`).
+- Load glasses through `c.optic_builder.glass`, never `Material(name)`: Optiland takes the
+  nearest name when there is no exact one (SF3 -> LASF35) and gives some glasses other data than
+  Zemax (B270 by 8e-5). `c.glass_catalogues` does what Zemax does: exact name (any case), searched
+  in the catalogues of the file's `GCAT` line, else `DEFAULT_CATALOGUES` (the bench keeps only
+  names); a name no catalogue has raises ValueError, never another glass (#213). Data: Optiland's
+  database where equal to Zemax's, else RayCrafter's copy of Zemax's AGF entry
+  (`material_data/zemax_glass/<CATALOGUE>.json`, made by `scripts/make_zemax_glass_data.py`: only
+  glasses Optiland lacks, plus `--override` ones whose Zemax index is known; add a catalogue
+  by running the script on its AGF). `zmx_import` refuses a file whose glass would mean another
+  glass on the bench (F2 of CDGM first) and notes a few-1e-5 maker difference.
 - A surface may have its own clear aperture (`LensSurface.semi_aperture_mm`, #146; None for
   catalogue singlets and doublets). `PlacedLens.semi_aperture` is then the widest, for lists and
   labels. Where one face is meant, use `PlacedLens.surface_semi_apertures_mm` (stop and back
@@ -303,3 +311,7 @@ to 1e-15 in air and (#186) in media. `PARM 2` is the OPD mode (1 is in Rob's own
 export): see `c.ideal_lens_path` in analyses.md for the path. A finite object's rays are not
 RaCr's: Zemax aims (px, py) at (px R, py R) on the entrance pupil plane, R = d tan(asin NA),
 to 1e-14 (#220).
+
+### 261203 Glasses are Zemax's, by exact name (#216, #213)
+D: a glass name means the glass of that exact name in Zemax's catalogues (GCAT order); no nearest-name guess; unknown names refuse the import, naming the glass and surface. Data = Zemax's AGF formula and coefficients (shipped where Optiland lacks or differs). Rob's issue text.
+W: Optiland's database matched Zemax to 1e-9 for most glasses, so only B270, K50, BASF2, LASFN8 were off in the evaluation designs; BK7 old names and SF3 were silently other glasses. Rejected: per-design numbers; shipping every catalogue (versions of a maker's catalogue differ, so only names Optiland lacks, and B270 where Zemax's index is known).

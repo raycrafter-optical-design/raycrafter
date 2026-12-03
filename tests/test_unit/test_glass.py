@@ -13,7 +13,6 @@ from raycrafter.core.glass_path import (
     absorption_range_nm,
     central_ray_path,
     refractive_index,
-    substituted_glass,
 )
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.transmission import (
@@ -36,7 +35,7 @@ def bench_with(part_number: str, wavelength_nm: float = 587.6) -> Bench:
 
 @pytest.mark.parametrize(
     "glass_name, gvd_fs2_per_mm",
-    [("N-BK7", 44.7), ("fused_silica", 36.2), ("N-SF11", 187.5)],
+    [("N-BK7", 44.7), ("SILICA", 36.2), ("N-SF11", 187.5)],
 )
 def test_the_group_velocity_dispersion_at_800_nm(glass_name, gvd_fs2_per_mm):
     assert group_velocity_dispersion(glass_name, 800.0)[0] == pytest.approx(
@@ -215,13 +214,6 @@ def test_tracing_a_glass_without_absorption_data_prints_nothing(capsys):
     assert capsys.readouterr().out == ""
 
 
-def test_glass_data_borrowed_from_another_glass_is_reported():
-    assert substituted_glass("BK7") == "N-BK7"
-    assert substituted_glass("SF5") is None  # RayCrafter loads its own data
-    assert substituted_glass("N-BK7") is None
-    assert substituted_glass("CAF2") is None
-
-
 def test_paraxial_lenses_lose_and_disperse_nothing():
     bench = Bench(empty=True)
     bench.add_paraxial_lens(100.0)
@@ -280,7 +272,7 @@ def test_absorption_data_far_from_the_wavelength_are_not_used(material, waveleng
 
 
 def test_a_material_with_no_dispersion_formula_gives_no_gdd():
-    assert np.isnan(group_velocity_dispersion("H2O", 800.0)[0])  # Optiland's table (Hale)
+    assert np.isnan(group_velocity_dispersion("BOROFLOAT33", 800.0)[0])  # a table of measurements
     assert np.isfinite(group_velocity_dispersion("N-BK7", 800.0)[0])
 
 

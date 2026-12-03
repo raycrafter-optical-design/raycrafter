@@ -190,7 +190,9 @@ def test_bench_rebuilds_each_kind_of_lens_like_optiland_imports_it(vendor):
         model.state.selected_field.wavelength_nm = design_wavelength_um * 1000.0
         rebuilt_efl = float(optic_builder.build_optic(model.state).paraxial.f2())
 
-        assert rebuilt_efl == pytest.approx(float(imported.paraxial.f2()), rel=1e-4), part_number
+        # Not to 1e-4: RayCrafter's glass data are Zemax's (B270's, 8e-5 away from the table
+        # Optiland's reader loads, moves the EFL by 1e-4; Edmund's IG6 by 2e-4).
+        assert rebuilt_efl == pytest.approx(float(imported.paraxial.f2()), rel=5e-4), part_number
         assert rebuilt_efl == pytest.approx(lenses[part_number].focal_length, rel=5e-3), part_number
 
 

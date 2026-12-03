@@ -19,14 +19,13 @@ from __future__ import annotations
 
 import functools
 from dataclasses import dataclass, field
-from pathlib import Path
 
 import numpy as np
 from optiland.materials import Material
 from optiland.materials.base import BaseMaterial
 
 from raycrafter.core.gaps import SOURCE_GAP_INDEX
-from raycrafter.core.materials import absorption_source, has_own_data_set, material_label
+from raycrafter.core.materials import absorption_source, material_label
 from raycrafter.core.optic_builder import build_optic, glass
 from raycrafter.core.prescription import model_glass_numbers
 from raycrafter.core.ray_launch import launch_fields, trace_rays
@@ -250,22 +249,11 @@ def formula_range_notes(state: OpticalState, wavelengths_nm: list[float]) -> lis
     return notes
 
 
-def substituted_glass(material: str) -> str | None:
-    """The other glass whose data Optiland uses for this name (e.g. N-BK7 for "BK7"), or
-    None if the data are the glass's own."""
-    if model_glass_numbers(material) is not None or has_own_data_set(material):
-        return None
-    source = Path(glass(material).filename)
-    own_names = {source.stem.lower(), *(part.lower() for part in source.parts)}
-    return None if material.lower() in own_names else source.stem
-
-
 def substitution_notes(materials: list[str]) -> list[str]:
-    """A note for each glass whose data are another's, or are only estimated."""
-    notes = []
-    for name in dict.fromkeys(materials):
-        if model_glass_numbers(name) is not None:
-            notes.append(f"{name}: its dispersion is only estimated from these two numbers")
-        elif (other := substituted_glass(name)) is not None:
-            notes.append(f"{name}: the data of {other} are used")
-    return notes
+    """A note for each glass whose dispersion is only estimated (a model glass: every other
+    glass is a catalogue's own, ``glass_catalogues``)."""
+    return [
+        f"{name}: its dispersion is only estimated from these two numbers"
+        for name in dict.fromkeys(materials)
+        if model_glass_numbers(name) is not None
+    ]

@@ -56,7 +56,8 @@ gui `test_lens_browser`. A test checks the catalogue is in the wheel (dev.md).
   Glass choices are to be checked in Zemax (evaluation#4). #145: Thorlabs apertures are the
   full diameter, Edmund's the clear one.
 - The bench keeps only glass names, so a lens whose file means another glass by a name
-  (Schott `F2`) is left out (`unsupported_reason`).
+  (Schott `F2`) is left out (`unsupported_reason`); a name no catalogue has is refused (#213,
+  `c.glass_catalogues`).
 - Design categories have no diameter level in the tree (`group_for_tree` keys them None).
   Coating "Not stated" with an unlimited range, so "Suits the beams" lists them.
 - `CatalogEntry.per_surface_apertures` (set by the vendor's `PER_SURFACE_APERTURES`; designs

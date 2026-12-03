@@ -510,3 +510,7 @@ surface 23), RayCrafter blocks as well (about 36 of 70 spot rays pass), and Zema
 reports the vignetted chief ray's position where RayCrafter has no chief ray. So the "no chief ray
 at +-10" row is not a rim difference; the check is general (a file without the FLAP gets the
 note: tested).
+
+### 261203 Glass names are looked up in the file's GCAT (#213, #216)
+D: import takes a glass by exact name in the catalogues of the file's `GCAT` line (`c.glass_catalogues`); a name none has refuses the import ("Surface N: The glass X is in none of the catalogues searched ..."), as does one the bench would read as another glass (the bench keeps names only). Water/oils stay RayCrafter's own data. Export is unchanged in form, but the glass data (and so the index) of B270, K50 ... changed, see the PR.
+W: the window materials (`zmx_media.WINDOW_GLASS_CATALOGUES`) now list MISC for SILICA/CAF2 because that is where Zemax has them.

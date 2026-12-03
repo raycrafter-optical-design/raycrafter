@@ -588,7 +588,7 @@ def test_surfaces_in_notes_and_errors_are_the_files_numbers(tmp_path):
         model_glass,
         plain(0),
     ]
-    with pytest.raises(ZmxImportError, match="glass after surface 5 has no catalogue name"):
+    with pytest.raises(ZmxImportError, match="Surface 5: .*MYGLASS.*no data for it"):
         load(tmp_path, zmx_text(blocks))
 
 

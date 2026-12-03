@@ -68,9 +68,31 @@ entry to "Retired".
   (`tests/test_unit/test_ideal_lens_path.py`) then fails.
 
 
+### A glass name is taken for the nearest name, and some glasses differ from Zemax's
+- **Tracked in:** [raycrafter#213](https://github.com/raycrafter-optical-design/raycrafter/issues/213)
+  and [#216](https://github.com/raycrafter-optical-design/raycrafter/issues/216).
+- **Where:** `raycrafter/core/glass_catalogues.py` (resolver and `_CatalogueGlass`),
+  `raycrafter/core/material_data/zemax_glass/*.json` (made by `scripts/make_zemax_glass_data.py`),
+  `optic_builder._load_glass`.
+- **Problem (0.6.3):** `Material(name)` takes the nearest name when there is no exact one (SF3
+  became LASF35, n_d 2.02 for 1.74; BK7 became N-BK7; K50 something else), and its database lacks
+  many old Schott, Sumita and Hoya names. Its B270 is a table of eight indices to four digits,
+  8e-5 from Zemax's formula. Optiland's own ZMX reader has the same nearest-name fault for
+  files naming such glasses.
+- **Workaround:** glasses are found by exact name in the catalogues a file lists (`GCAT`), as
+  Zemax does, and refused when no catalogue has the name. Data are Optiland's database where its
+  entry equals Zemax's (to 1e-9, checked), else Zemax's AGF coefficients shipped by RayCrafter
+  (AGF formulas 1 and 2 as refractiveindex.info formulas 3 and 2). The material is a `Material`
+  subclass built without Optiland's search, so the ZMX writer still names the glass.
+- **Upstream status:** not reported (draft for Rob in the handoff of #216).
+- **Remove when:** a release uses exact names and a refusal, and has Zemax's data;
+  `test_optiland_still_needs_the_glass_lookup_workaround` then fails.
+
+
 ### Looking a glass up by name is slow
 - **Tracked in:** [evaluation#13](https://github.com/raycrafter-optical-design/evaluation/issues/13).
-- **Where:** `raycrafter/core/optic_builder.py`, `glass` (and `_load_glass`).
+- **Where:** `raycrafter/core/optic_builder.py`, `glass` (and `_load_glass`); the material is
+  made by `glass_catalogues`, which does no search.
 - **Problem (0.6.3):** `Material(name)` searches the glass database and reads the glass's YAML
   file every time, about 4 ms for each glass surface. We load each glass once and pass the
   object to `surfaces.add`. A shared material's index cache then grows with every new set of
@@ -99,18 +121,20 @@ entry to "Retired".
 
 ### A name in several catalogues gets a different glass on different machines
 - **Tracked in:** [evaluation#60](https://github.com/raycrafter-optical-design/evaluation/issues/60).
-- **Where:** `raycrafter/core/optic_builder.py`, `_first_listed_match` (used by `_load_glass`).
+- **Where:** `raycrafter/core/glass_catalogues.py` (`find_glass`, `_CatalogueGlass`), used by
+  `optic_builder._load_glass`. Since #216 RayCrafter no longer calls Optiland's search at all, so
+  the unstable sort is not reached; the entry stays for the upstream report.
 - **Problem (0.6.3):** `Material(name)` sorts its candidates with pandas' default, unstable
   sort, so where several match equally (F2 is Schott's and CDGM's) the one taken depends on the
-  machine. We take the first listed in Optiland's database, using its private matching code.
+  machine. We take the first catalogue (Zemax's `GCAT` order) that has the exact name.
 - **Upstream status:** not yet reported (draft in evaluation#60); still unstable on `main`.
 - **Remove when:** a release sorts stably (`kind="stable"` in
-  `optiland/materials/_material_matching.py`); `test_the_order_of_equal_matches_does_not_change_the_glass`
-  (`tests/test_unit/test_glass_names.py`) shows the fault while it lasts.
+  `optiland/materials/_material_matching.py`) and the workaround below is gone too.
 
 ### SF5, SF10 and SF11 load the data of their N- successors
 - **Tracked in:** [evaluation#16](https://github.com/raycrafter-optical-design/evaluation/issues/16).
-- **Where:** `raycrafter/core/optic_builder.py`, `_load_glass` (`OLD_SCHOTT_GLASSES`).
+- **Where:** `raycrafter/core/glass_catalogues.py` (exact names, Schott's old glasses shipped
+  in `material_data/zemax_glass/SCHOTT.json`), see "A glass name is taken for the nearest name".
 - **Problem (0.6.3):** `Material("SF5")` loads Schott's N-SF5, a different glass; SF10 and
   SF11 likewise: evaluation issue 17. We name the catalogue that holds the old glasses' data.
   Glasses Optiland loads from a ZMX file itself are not affected by this workaround; RayCrafter
@@ -122,7 +146,7 @@ entry to "Retired".
   do, so the lens catalogue would fail to load: **do not upgrade to a release with that
   fault.**
 - **Remove when:** a release loads the right data by name:
-  `test_optiland_still_needs_the_old_glass_workaround` (`tests/test_unit/test_glass_names.py`)
+  `test_optiland_still_needs_the_glass_lookup_workaround` (`tests/test_unit/test_glass_names.py`)
   then fails.
 
 

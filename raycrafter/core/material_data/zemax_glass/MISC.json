@@ -1,0 +1,204 @@
+{
+ "catalogue": "MISC",
+ "source": "",
+ "glasses": {
+  "ACRYLIC": {
+   "REFERENCES": "Zemax MISC.AGF ()",
+   "COMMENTS": "ACRYLIC: nd 1.491668, Vd 55.310192",
+   "DATA": [
+    {
+     "type": "formula 3",
+     "wavelength_range": "0.365 1.014",
+     "coefficients": "2.16330492 0.0136580764 2.0 0.0256700975 -2.0 -0.00280976174 -4.0 0.0002842279 -6.0 -9.02124935e-06 -8.0"
+    }
+   ]
+  },
+  "BASF55": {
+   "REFERENCES": "Zemax MISC.AGF ()",
+   "COMMENTS": "BASF55: nd 1.69981, Vd 34.680447",
+   "DATA": [
+    {
+     "type": "formula 3",
+     "wavelength_range": "0.365 1.06",
+     "coefficients": "2.8080853 -0.013076515 2.0 0.024961324 -2.0 0.0019412734 -4.0 -0.00015776742 -6.0 1.4562956e-05 -8.0"
+    }
+   ]
+  },
+  "CAF2": {
+   "REFERENCES": "Zemax MISC.AGF ()",
+   "COMMENTS": "CAF2: nd 1.433849, Vd 94.995854",
+   "DATA": [
+    {
+     "type": "formula 2",
+     "wavelength_range": "0.23 9.7",
+     "coefficients": "0.0 0.5675888 0.00252643 0.4710914 0.010078333 3.8484723 1200.556"
+    }
+   ]
+  },
+  "CDS": {
+   "REFERENCES": "Zemax MISC.AGF ()",
+   "COMMENTS": "CDS: nd 1.0, Vd 0.0",
+   "DATA": [
+    {
+     "type": "formula 2",
+     "wavelength_range": "0.51 1.4",
+     "coefficients": "0.0 3.9658282 0.0558036869 0.18113874 0.233146066 0.0 0.0"
+    }
+   ]
+  },
+  "COC": {
+   "REFERENCES": "Zemax MISC.AGF ()",
+   "COMMENTS": "COC: nd 1.533732, Vd 56.227932",
+   "DATA": [
+    {
+     "type": "formula 3",
+     "wavelength_range": "0.334 2.325",
+     "coefficients": "2.28448546 0.0102952211 2.0 0.0373493703 -2.0 -0.00928409653 -4.0 0.00173289808 -6.0 -0.000115203047 -8.0"
+    }
+   ]
+  },
+  "F_SILICA": {
+   "REFERENCES": "Zemax MISC.AGF ()",
+   "COMMENTS": "F_SILICA: nd 1.458464, Vd 67.821433",
+   "DATA": [
+    {
+     "type": "formula 2",
+     "wavelength_range": "0.21 3.71",
+     "coefficients": "0.0 0.6961663 0.004679148 0.4079426 0.013512063 0.8974794 97.9340025"
+    }
+   ]
+  },
+  "KDP": {
+   "REFERENCES": "Zemax MISC.AGF ()",
+   "COMMENTS": "KDP: nd 1.509182, Vd 56.224997",
+   "DATA": [
+    {
+     "type": "formula 2",
+     "wavelength_range": "0.4 1.06",
+     "coefficients": "0.0 1.256618 0.0084478168 33.89909 1113.904 0.0 0.0"
+    }
+   ]
+  },
+  "LAF3": {
+   "REFERENCES": "Zemax MISC.AGF ()",
+   "COMMENTS": "LAF3: nd 1.604046, Vd 80.83154",
+   "DATA": [
+    {
+     "type": "formula 2",
+     "wavelength_range": "0.35 0.7",
+     "coefficients": "0.0 1.5376 0.00776161 0.0 0.0 0.0 0.0"
+    }
+   ]
+  },
+  "PMMA": {
+   "REFERENCES": "Zemax MISC.AGF ()",
+   "COMMENTS": "PMMA: nd 1.491756, Vd 57.440791",
+   "DATA": [
+    {
+     "type": "formula 3",
+     "wavelength_range": "0.365 1.06",
+     "coefficients": "2.1864582 -0.00024475348 2.0 0.014155787 -2.0 -0.00044329781 -4.0 7.7664259e-05 -6.0 -2.9936382e-06 -8.0"
+    }
+   ]
+  },
+  "POLYCARB": {
+   "REFERENCES": "Zemax MISC.AGF ()",
+   "COMMENTS": "POLYCARB: nd 1.58547, Vd 29.909185",
+   "DATA": [
+    {
+     "type": "formula 3",
+     "wavelength_range": "0.365 1.014",
+     "coefficients": "2.42838566 -3.86116645e-05 2.0 0.0287574474 -2.0 -0.000197897366 -4.0 0.000148358968 -6.0 1.38651935e-06 -8.0"
+    }
+   ]
+  },
+  "POLYSTYR": {
+   "REFERENCES": "Zemax MISC.AGF ()",
+   "COMMENTS": "POLYSTYR: nd 1.590481, Vd 30.866877",
+   "DATA": [
+    {
+     "type": "formula 3",
+     "wavelength_range": "0.365 1.014",
+     "coefficients": "2.44598368 2.21428933e-05 2.0 0.0272988569 -2.0 0.000301210852 -4.0 8.88934888e-05 -6.0 -1.75707929e-06 -8.0"
+    }
+   ]
+  },
+  "QUARTZ": {
+   "REFERENCES": "Zemax MISC.AGF ()",
+   "COMMENTS": "QUARTZ: nd 1.544296, Vd 70.132045",
+   "DATA": [
+    {
+     "type": "formula 3",
+     "wavelength_range": "0.18 0.71",
+     "coefficients": "2.35676495 -0.0113996924 2.0 0.0108741656 -2.0 3.32066914e-05 -4.0 1.08609346e-05 -6.0 -3.10123984e-07 -8.0"
+    }
+   ]
+  },
+  "SAN": {
+   "REFERENCES": "Zemax MISC.AGF ()",
+   "COMMENTS": "SAN: nd 1.56744, Vd 34.812344",
+   "DATA": [
+    {
+     "type": "formula 3",
+     "wavelength_range": "0.365 1.014",
+     "coefficients": "2.38687023 -0.00123063994 2.0 0.0229467817 -2.0 0.000369810122 -4.0 2.67577106e-05 -6.0 2.84806182e-06 -8.0"
+    }
+   ]
+  },
+  "SEAWATER": {
+   "REFERENCES": "Zemax MISC.AGF ()",
+   "COMMENTS": "SEAWATER: nd 1.339529, Vd 57.917652",
+   "DATA": [
+    {
+     "type": "formula 3",
+     "wavelength_range": "0.334 2.325",
+     "coefficients": "1.78736713 -0.0165099148 2.0 0.00147685351 -2.0 0.00140145252 -4.0 -0.000162869896 -6.0 8.41096684e-06 -8.0"
+    }
+   ]
+  },
+  "SILICA": {
+   "REFERENCES": "Zemax MISC.AGF ()",
+   "COMMENTS": "SILICA: nd 1.458464, Vd 67.821443",
+   "DATA": [
+    {
+     "type": "formula 2",
+     "wavelength_range": "0.21 3.71",
+     "coefficients": "0.0 0.6961663 0.004679148 0.4079426 0.01351206 0.8974794 97.934"
+    }
+   ]
+  },
+  "TEO2": {
+   "REFERENCES": "Zemax MISC.AGF ()",
+   "COMMENTS": "TEO2: nd 2.274935, Vd 16.22277",
+   "DATA": [
+    {
+     "type": "formula 2",
+     "wavelength_range": "0.4 1.0",
+     "coefficients": "0.0 2.584 0.01800964 1.157 0.06959044 0.0 0.0"
+    }
+   ]
+  },
+  "VACUUM": {
+   "REFERENCES": "Zemax MISC.AGF ()",
+   "COMMENTS": "VACUUM: nd 0.999728, Vd 89.195538",
+   "DATA": [
+    {
+     "type": "formula 2",
+     "wavelength_range": "0.334 2.325",
+     "coefficients": "0.0 -9.983407e-05 -0.00531510156 -0.0031144725 0.0103934642 0.00267863389 0.0107652513"
+    }
+   ]
+  },
+  "WATER": {
+   "REFERENCES": "Zemax MISC.AGF ()",
+   "COMMENTS": "WATER: nd 1.333044, Vd 55.794322",
+   "DATA": [
+    {
+     "type": "formula 3",
+     "wavelength_range": "0.4 0.7",
+     "coefficients": "1.75972105 -0.0112081602 2.0 0.00793533773 -2.0 -0.000413306965 -4.0 8.05068807e-05 -6.0 -4.54289876e-06 -8.0"
+    }
+   ]
+  }
+ }
+}
