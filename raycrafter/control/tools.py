@@ -22,6 +22,7 @@ from raycrafter.control.fold_mirror_tools import FoldMirrorTools
 from raycrafter.control.glass_tools import GlassTools
 from raycrafter.control.image_tools import ImageTools
 from raycrafter.control.label_tools import LabelTools
+from raycrafter.control.medium_tools import MediumTools, medium_properties
 from raycrafter.control.mirror_tools import MirrorTools, mirror_properties
 from raycrafter.control.named_design_tools import NamedDesignTools
 from raycrafter.control.plane_tools import PlaneTools
@@ -29,6 +30,7 @@ from raycrafter.control.polychromatic_tools import PolychromaticTools
 from raycrafter.control.stop_tools import StopTools, stop_properties
 from raycrafter.control.sweep_tools import SweepTools
 from raycrafter.control.wavefront_tools import WavefrontTools
+from raycrafter.control.window_tools import WindowTools, window_properties
 from raycrafter.core import analysis, availability, media, scan_mirror
 from raycrafter.core.examples import EXAMPLES
 from raycrafter.core.gaps import SOURCE_GAP_INDEX
@@ -43,6 +45,7 @@ from raycrafter.core.state import (
     PlacedMirror,
     state_to_dict,
 )
+from raycrafter.core.windows import is_window
 from raycrafter.core.zmx_import import ZmxImportError
 from raycrafter.lenscatalog.catalog import CatalogEntry
 from raycrafter.lenscatalog.selection import search_catalog
@@ -59,6 +62,8 @@ READ_ONLY_TOOL_NAMES = [
     "get_stop",
     "get_key_planes",
     "get_position_in_space",
+    "list_media",
+    "list_window_options",
     "search_lenses",
     "get_lens",
     "get_summary",
@@ -91,6 +96,8 @@ EDITING_TOOL_NAMES = [  # these change the design, so a window must redraw after
     "add_lens",
     "insert_lens",
     "add_paraxial_lens",
+    "add_window",
+    "set_window",
     "add_aperture",
     "set_aperture",
     "add_mirror",
@@ -100,7 +107,9 @@ EDITING_TOOL_NAMES = [  # these change the design, so a window must redraw after
     "move_element_to",
     "set_gap",
     "lock_gap",
+    "set_gap_medium",
     "set_source_gap",
+    "set_source_medium",
     "lock_source_gap",
     "set_source_z",
     "flip_lens",
@@ -204,6 +213,8 @@ def _element_properties(element: AnyElement) -> dict:
         "semi_aperture_mm": json_number(element.semi_aperture),
         "flipped": element.flipped,
         "paraxial_focal_length_mm": element.paraxial_focal_length_mm,
+        "is_window": is_window(element),
+        "window": window_properties(element),
     }
 
 
@@ -245,8 +256,10 @@ class DesignTools(
     PlaneTools,
     StopTools,
     LabelTools,
+    MediumTools,
     SweepTools,
     WavefrontTools,
+    WindowTools,
     PolychromaticTools,
     ImageTools,
 ):
@@ -302,6 +315,14 @@ class DesignTools(
         (see ``set_source_gap``). ``assembly`` is the id of the assembly the element is in
         (null if none), and ``assembly_name`` its name. ``folded`` is true if there is a fold
         mirror.
+
+        A glass window (``add_window``) is a lens (``type`` "lens") with ``is_window`` true and
+        its ``window`` spec (``diameter_mm``, ``thickness_mm``, ``material``,
+        ``material_label``, ``coating``); ``window`` is null for any other element. Each
+        element's ``medium_after`` is what fills the gap behind it (``name`` and ``label``,
+        "air" unless ``set_gap_medium`` filled it), so behind the last element it is the
+        medium the image is in, also given as ``image_medium``; ``source.medium`` fills the gap
+        from the source plane (``set_source_medium``).
         """
         state = self.model.state
         gaps = self.model.air_gaps()
@@ -319,6 +340,7 @@ class DesignTools(
                 "is_back_aperture": element.is_back_aperture,
                 "front_z_mm": json_number(element.z),
                 "back_z_mm": json_number(element.back_z),
+                "medium_after": medium_properties(element.medium_after),
                 "gap_after_mm": json_number(gaps[index].width_mm),
                 "gap_after_locked": gaps[index].locked,
                 "assembly": element.assembly_id,
@@ -347,7 +369,9 @@ class DesignTools(
                 if source_gap is None
                 else json_number(source_gap.width_mm),
                 "gap_locked": state.source_gap_locked,
+                "medium": medium_properties(state.source_medium),
             },
+            "image_medium": medium_properties(state.image_medium()),
             "image_z_mm": json_number(state.image_z),
             **{
                 key: None if math.isinf(getattr(state, key)) else getattr(state, key)

@@ -23,6 +23,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from raycrafter.core.prescription import (
+    D_LINE,
     E_LINE,
     model_glass_line,
     model_glass_name,
@@ -164,6 +165,60 @@ def material_note(name: str) -> str:
         if material.name == name:
             return material.note
     return ""
+
+
+def named_material(text: str) -> str:
+    """The name of the material or medium that ``text`` means: its name or its label, in any
+    case ("water", "Water" and "WATER" are all WATER). Other text is returned as it is, for
+    the checks (``check_medium``, ``windows.check_spec``) to refuse or accept."""
+    wanted = text.strip().casefold()
+    for material in _NAMED_MATERIALS:
+        if wanted in (material.name.casefold(), material.label.casefold()):
+            return material.name
+    return text
+
+
+def resolve_material(
+    name: str | None,
+    refractive_index: float | None = None,
+    abbe_number: float | None = None,
+    line: str | None = None,
+) -> str | None:
+    """The material a script or agent asked for: a named one, or a custom one given by its
+    index and Abbe number (a model glass, see ``prescription.model_glass_name``).
+
+    Parameters
+    ----------
+    name : str or None
+        A material offered by name (``named_material`` accepts its label too); None if the
+        numbers give a custom one, or to leave the material as it is.
+    refractive_index, abbe_number : float or None
+        A custom material's index and Abbe number at ``line``; both or neither.
+    line : str or None
+        ``"d"`` (the default) or ``"e"``: where the two numbers are given. Only with them.
+
+    Returns
+    -------
+    str or None
+        The material's name; None only if nothing was asked for.
+
+    Raises
+    ------
+    ValueError
+        If a name and numbers are both given, only one number is, ``line`` has no numbers
+        to go with, or the numbers describe no glass.
+    """
+    if refractive_index is None and abbe_number is None:
+        if line is not None:
+            raise ValueError("The line (d or e) goes with a refractive index and an Abbe number")
+        return None if name is None else named_material(name)
+    if name is not None:
+        raise ValueError(
+            "Give a material by name, or by refractive index and Abbe number, not both"
+        )
+    if refractive_index is None or abbe_number is None:
+        raise ValueError("A custom material needs both a refractive index and an Abbe number")
+    return model_glass_name(refractive_index, abbe_number, D_LINE if line is None else line)
 
 
 def check_medium(name: str) -> None:

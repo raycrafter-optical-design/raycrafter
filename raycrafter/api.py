@@ -2,7 +2,8 @@
 
 A ``Bench`` can do everything the GUI (except undo) and the AI agent tools can: search the lens
 catalogue, place, move, flip and delete lenses, set and lock the gaps between them, group
-lenses into assemblies (such as Plossl pairs) and save them as user parts, edit the fields
+lenses into assemblies (such as Plossl pairs) and save them as user parts, add glass windows and
+fill gaps with immersion media (water, oil, custom), edit the fields
 (beams), move the image plane, autofocus, run the analyses, draw the plots, write the HTML
 report, save and open project files, and import and export Zemax .zmx files. It does not
 import Qt.
@@ -83,6 +84,7 @@ from raycrafter.control.link import LinkClient, LinkUnavailable
 from raycrafter.control.tools import DesignTools
 from raycrafter.core import gaps
 from raycrafter.core.field_colours import field_colours
+from raycrafter.core.materials import material_label
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.state import (
     BeamField,
@@ -105,6 +107,7 @@ from raycrafter.label_methods import LabelMethods
 from raycrafter.lenscatalog import vendors
 from raycrafter.lenscatalog.catalog import CatalogEntry, LensCatalog
 from raycrafter.lenscatalog.selection import search_catalog
+from raycrafter.medium_methods import MediumMethods
 from raycrafter.named_design_methods import NamedDesignMethods
 from raycrafter.plane_methods import PlaneMethods
 from raycrafter.polychromatic_methods import PolychromaticMethods
@@ -112,6 +115,7 @@ from raycrafter.report import build_report_html, figures
 from raycrafter.stop_methods import StopMethods
 from raycrafter.sweep_methods import SweepMethods
 from raycrafter.wavefront_methods import WavefrontMethods
+from raycrafter.window_methods import WindowMethods
 
 PLOT_KINDS = figures.PLOT_KINDS
 
@@ -195,6 +199,20 @@ class ElementInfo:
     label : str or None
         The name the user gave the element (#109), "" if none; it is then called by its usual
         name (a lens's part number). None only for an ``ElementInfo`` made by hand.
+    is_window : bool
+        True for a flat glass window (#185), which is a lens (``kind`` "lens") with two flat
+        faces: its size is ``clear_diameter_mm`` and ``thickness_mm`` (see
+        ``Bench.add_window``).
+    window_material : str or None
+        Of a window: its material, as ``Bench.window_materials`` names it (a custom glass has
+        a name such as ``"MODEL nd=1.45 Vd=60"``).
+    window_coating : str or None
+        Of a window: the coating on both faces, "Uncoated" if none.
+    medium_after : str
+        What fills the gap behind the element (#186): "air", or a medium's name (see
+        ``Bench.available_media``). Behind the last element it is what the image is in.
+    medium_after_label : str
+        That medium as a person reads it, e.g. "Water".
     """
 
     index: int
@@ -224,6 +242,11 @@ class ElementInfo:
     width_mm: float | None = None
     length_mm: float | None = None
     label: str | None = None
+    is_window: bool = False
+    window_material: str | None = None
+    window_coating: str | None = None
+    medium_after: str = "air"
+    medium_after_label: str = "Air"
 
 
 @dataclass(frozen=True)
@@ -299,6 +322,8 @@ class Bench(
     PolychromaticMethods,
     ImageMethods,
     LabelMethods,
+    WindowMethods,
+    MediumMethods,
 ):
     """A lens bench: a row of lenses on an optical axis, beams of light and an image plane.
 
@@ -313,7 +338,8 @@ class Bench(
     ``raycrafter.wavefront_methods``; the analyses at all wavelengths together in
     ``raycrafter.polychromatic_methods``; image simulation in ``raycrafter.image_methods``;
     fold mirrors, and where a point of the folded path is in space, in
-    ``raycrafter.fold_mirror_methods``.
+    ``raycrafter.fold_mirror_methods``; glass windows in ``raycrafter.window_methods``;
+    immersion media in the gaps in ``raycrafter.medium_methods``.
 
     Parameters
     ----------
@@ -872,6 +898,8 @@ class Bench(
             is_stop=element.is_stop,
             is_back_aperture=element.is_back_aperture,
             label=element.label,
+            medium_after=element.medium_after,
+            medium_after_label=material_label(element.medium_after),
         )
         if isinstance(element, PlacedAperture):
             diameter_mm = element.diameter_mm
@@ -919,6 +947,9 @@ class Bench(
             is_paraxial=element.is_paraxial,
             vendor=element.vendor,
             mount_type=element.mount_type,
+            is_window=element.window is not None,
+            window_material=None if element.window is None else element.window.material,
+            window_coating=None if element.window is None else element.window.coating,
             **common,
         )
 

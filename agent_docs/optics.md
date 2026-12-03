@@ -17,7 +17,7 @@ Tests: unit `test_physics` (ACT508-200-A BFL etc.; must always pass) `test_fast_
   unless it has its own clear aperture; also applied on loading, `c.project_file`, #147).
   No OL objects.
 - `c.materials`: materials offered by name (`WINDOW_MATERIALS`), the OL data set where OL's
-  pick by name is poor (`optiland_source`: diamond = Peter 1923), labels (`material_label`).
+  pick by name is poor (`optiland_source`: diamond = Peter 1923), labels (`material_label`), `named_material` and `resolve_material` (name, label or custom index + Abbe number, for scripts and agents).
 - `c.optic_builder`: OS -> OL `Optic` (`build_optic`), rebuilt on every update; `glass` (cached,
   shared by every build); clear apertures on every lens surface (its own, else the lens's); a set iris is a flat surface,
   an open one has none; the OL stop is the first lens surface, or the element the flds fill

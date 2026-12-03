@@ -225,12 +225,13 @@ class OpticalModel:
     def set_window(
         self,
         element_index: int,
-        diameter_mm: float,
-        thickness_mm: float,
-        material: str,
-        coating: str,
+        diameter_mm: float | None = None,
+        thickness_mm: float | None = None,
+        material: str | None = None,
+        coating: str | None = None,
     ) -> None:
-        """Change a window's size, material or coating (``windows.set_window``)."""
+        """Change a window's size, material or coating; None keeps a setting
+        (``windows.set_window``)."""
         windows.set_window(self.state, element_index, diameter_mm, thickness_mm, material, coating)
 
     def set_gap_medium(self, gap_index: int, medium: str) -> None:

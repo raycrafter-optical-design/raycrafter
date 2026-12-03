@@ -27,7 +27,7 @@ Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane
   `face_axes`, `rim_points` (outline for drawing). Traced unfolded, as a tilted air surface with
   the face's outline (`c.optic_builder`); `z` stays distance along the light.
 - `c.windows`: flat plates (#185): `make_window`, `set_window` (placed as a replaced lens:
-  locked gaps first, else centred), `WINDOW_COATINGS` (Thorlabs and Edmund tables). A window
+  locked gaps first, else centred; None keeps a setting), `named_coating`, `WINDOW_COATINGS` (Thorlabs and Edmund tables). A window
   is a `PlacedLens` with `window` (`WindowSpec`: material, thickness, coating) set.
 - `c.media`: a medium in a gap (#186): `set_gap_medium` (with `joined_gaps` across open
   apertures), `open_aperture_problem`, `check_numerical_apertures`, `medium_index`. Kept as
@@ -52,7 +52,8 @@ Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane
   selected fld (`foci`); `anchors`, `targets`, `snap`, `move_to` (exact, or refused).
 - `c.labels`: the user's names (#109): `set_label` (every element has `label`; `name` is the
   label, else the part number or usual name). `assemblies.rename_assembly` names an asm. Names
-  change no optics (`OS.modified_since_import` ignores them); saved in project files and parts.
+  change no optics (`OS.modified_since_import` ignores them); saved in project files and parts. A name
+  passes to the lens that replaces it (`c.replacement.replace_lenses`); deleting drops it.
 - `c.moving`: `move_element` (drag an element with its block; swap neighbouring blocks; loose
   apertures).
 - `c.gaps`: `AirGap`, `air_gaps`, `set_gap`, `set_gap_locked`, `block_indices`/`blocks`,
@@ -395,3 +396,8 @@ focal points, snaps, tags, report and agents show it. Asm renamed with `rename_a
 written to ZMX (Zemax is surface-based). Fields not named yet. Rob's choices.
 W: one property used everywhere, rather than a separate display name to wire into each label.
 N: `c.model` is now just over 1000 lines (two wrappers); split it when it next grows.
+
+### 261203 A replaced lens keeps the user's name (#109, #189)
+D: `replace_lenses` passes `label` by position, as it does `element_id`; deleting drops it.
+Also covers a window whose spec is changed (it is rebuilt and replaced). Rob's choice.
+W: a name says what the lens does (e.g. "Objective"), which survives a change of part.
