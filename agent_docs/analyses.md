@@ -667,3 +667,13 @@ tangential one is explained, 0.0856 -> 0.0138); the Debye sum disagrees with bot
 ### 261203 Seidel, wavefront map and OPD fan, encircled energy, incident angle: report only (#229)
 D: four Zemax analyses we lacked go into the web report and `PLOT_KINDS` only; no window tab yet.
 W: Rob's choice; where they go in the window waits on the layout question (#230).
+
+### 261203 Seidel signs: Optiland's turned round to Welford's (#229)
+D: `c.seidel` gives minus OL's `third_order()` sums, so S1 > 0 for a simple positive lens.
+W: OL's sums are minus Welford's (S4 = -H^2 phi/n, CL = -h^2 phi/V on LA1509-A); Zemax and the
+textbooks use Welford's. Not yet compared with Zemax itself (#232). Rob agreed.
+
+### 261203 Seidel refused for designs with an ideal lens (#229, #232)
+D: any ideal lens on the bench gives a reason, not coefficients.
+W: OL gives its paraxial surface no third-order terms, so the sums would be silently wrong.
+Adding a perfect lens's thin-lens terms is left to #232. Rob agreed.
