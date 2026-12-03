@@ -22,7 +22,10 @@ What is approximated. RayCrafter beams tilt in y only. The beam's angle to the a
 exactly, but its direction is turned about the axis onto y (by up to 5.7 degrees at 8 degrees
 in the TWINKLE scan lens). Where everything after the mirror is rotationally symmetric, as in
 a bench of round lenses, the aberrations are the same, turned about the axis; positions in the
-image (distortion, the bow of the scan line) are not. The user is told by how much.
+image (distortion, the bow of the scan line) are not. The user is told by how much. Keeping
+them needs beams tilted in x as well as y, which ``OpticalState`` cannot hold (#210;
+``TiltedBeam`` is for analyses only). The beams' true directions (``GalvoBeams.directions``)
+are used only to check where they go (#214).
 
 Configurations. Zemax files hold a galvo's scan as configurations that each set the tilt
 (``PRAM`` rows in the multi-configuration editor). Every angle becomes a field, if the rows set
@@ -223,11 +226,14 @@ class GalvoBeams:
     across : str
         "y" if the scan leaves the mirror mostly in y (path axes), "x" if mostly in x. Beams
         are put in y either way, so a scan in x is also turned by 90 degrees.
+    directions : list of numpy.ndarray
+        Each tilt's true beam direction (``beam_direction``), for checking where the beams go.
     """
 
     angles_deg: list[float]
     turn_deg: float
     across: str
+    directions: list[np.ndarray]
 
 
 def galvo_beams(galvo: ZmxGalvo, scan: GalvoScan) -> GalvoBeams:
@@ -246,7 +252,7 @@ def galvo_beams(galvo: ZmxGalvo, scan: GalvoScan) -> GalvoBeams:
             other = direction[1 - across_index]
             off_axis = math.degrees(math.atan2(abs(other), abs(direction[across_index])))
             turn = max(turn, off_axis)
-    return GalvoBeams(angles, turn, "y" if across_index == 1 else "x")
+    return GalvoBeams(angles, turn, "y" if across_index == 1 else "x", directions)
 
 
 def galvo_fields(

@@ -62,6 +62,7 @@ def radius_on_face(
     x: np.ndarray,
     y: np.ndarray,
     arrived: np.ndarray,
+    recorded_from: int = 0,
 ) -> float:
     """The largest distance from the face's centre of a traced ray that reaches the face (mm).
 
@@ -79,11 +80,19 @@ def radius_on_face(
         The rays' x and y at every surface (surfaces by rays), as Optiland gives them.
     arrived : numpy.ndarray
         True where a ray arrives at a surface (it got through the one before).
+    recorded_from : int
+        The first surface Optiland recorded (its trace skipped the ones before): the rows of
+        ``optic.surfaces`` start there, while ``x``, ``y`` and ``arrived`` have a row for every
+        surface.
     """
     fold = face.fold
     after, before = fold.next_surface, fold.previous_surface
-    cosines = [np.asarray(getattr(optic.surfaces, name), dtype=float)[before] for name in "LMN"]
-    ray_z = np.asarray(optic.surfaces.z, dtype=float)[after]
+
+    def recorded(name: str, surface: int) -> np.ndarray:
+        return np.asarray(getattr(optic.surfaces, name), dtype=float)[surface - recorded_from]
+
+    cosines = [recorded(name, before) for name in "LMN"]
+    ray_z = recorded("z", after)
     depth = ray_z - (vertex_z[after] - fold.distance_to_next_mm)  # from the plane to the ray
     x_plane = x[after] - cosines[0] / cosines[2] * depth
     y_plane = y[after] - cosines[1] / cosines[2] * depth

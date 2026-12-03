@@ -82,6 +82,7 @@ from raycrafter.core.prescription import (
 from raycrafter.core.state import (
     AXIS_START_Z,
     AnyElement,
+    BeamField,
     ImportedSource,
     OpticalState,
     PlacedLens,
@@ -100,6 +101,7 @@ from raycrafter.core.zmx_import_apertures import (
     narrow_beams_to_front_aperture,
     note_lenses_that_block_more_than_zemax,
     traced_ray_extent,
+    with_galvo_beams,
 )
 from raycrafter.core.zmx_import_fields import (
     aiming_notes,
@@ -272,10 +274,24 @@ def load_zmx(file_path: str, catalog: LensCatalog) -> ZmxImport:
         selected_field_index = 0
         if galvo is not None and scan is not None:
             _check_galvo_beam(optic)
+            beams = galvo_beams(galvo, scan)
             imported_fields, selected_field_index = _galvo_fields(
-                galvo, scan, imported_fields, faces, surface_z, folds, image_toroid, notes
+                galvo, scan, beams, imported_fields, faces, surface_z, folds, image_toroid, notes
             )
             source_z = imported_fields.source_z
+            # The file's own rays are the beam at rest: the galvo's beams are traced too (#214).
+            primary = imported_fields.fields[0]
+            assert isinstance(primary, BeamField)  # a galvo's fields are beams
+            ray_extent = with_galvo_beams(
+                ray_extent,
+                optic,
+                faces,
+                faces[galvo.fold_index],
+                scan.tilts_deg,
+                beams.directions,
+                primary.diameter_mm,
+                primary.wavelength_um,
+            )
             fields_fill_stop = False  # the beams pivot on the mirror, not aimed through a stop
 
         note_lenses_that_block_more_than_zemax(grouping, ray_extent, notes, file_numbers)
@@ -380,7 +396,9 @@ def _galvo_source_z(galvo, faces, surface_z, folds) -> float:
     return min(source_z, faces[galvo.fold_index].z)
 
 
-def _galvo_fields(galvo, scan, imported_fields, faces, surface_z, folds, image_toroid, notes):
+def _galvo_fields(
+    galvo, scan, beams, imported_fields, faces, surface_z, folds, image_toroid, notes
+):
     """The fields of a scanning mirror's angles (``zmx_galvo.galvo_fields``), with the source
     plane on the file's surface in front of the mirror (the start of the axis if the mirror
     follows the object), and the index of the field to select."""
@@ -393,7 +411,7 @@ def _galvo_fields(galvo, scan, imported_fields, faces, surface_z, folds, image_t
         not_symmetric = "the toroidal image surface"
     return galvo_fields(
         imported_fields,
-        galvo_beams(galvo, scan),
+        beams,
         scan,
         mirror_z,
         source_z,

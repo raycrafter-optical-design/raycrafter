@@ -35,7 +35,8 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   `uses_named_medium` / `has_coated_window` (for `left_out_of_zmx`); reading: `medium_for_glass`,
   `face_semi_diameter_mm`, `window_from_plate`. Its docstring says what a medium becomes.
 - `c.zmx_import_apertures`: `RayExtent`, `traced_ray_extent` (also finds where the rays meet
-  each fold mirror), the notes on surfaces that block more than Zemax (per surface), `apertures_from_air`
+  each fold mirror), `with_galvo_beams` (#214: the galvo's beams traced from the mirror at rest,
+  in their true directions, and merged in; `RayExtent.radius_by_galvo_tilt`), the notes on surfaces that block more than Zemax (per surface), `apertures_from_air`
   (air apertures -> `PlacedAperture`s, or a note why not), `narrow_beams_to_front_aperture`
   (#207: a round centred aperture at/in front of the SP, narrower than collimated on-axis
   beams, sets their width), `apertures_for_media` (a `MediumFace`
@@ -96,7 +97,10 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   noted); `beam_direction` (two reflections: rest mirror after turned mirror), `galvo_beams`
   (signed angle to the axis, turn about the axis), `galvo_fields` (beams offset at SP to
   pivot on the mirror's centre; SP on the file's surface in front, gap unlocked; saved angle
-  selected; each beam `round_across_beam`, #208). Notes: turn into y, clipping at rest. `PRAM`/`PPAR` word order inferred
+  selected; each beam `round_across_beam`, #208). Notes: turn into y, clipping at rest. The
+  rim notes (`note_lenses_that_block_more_than_zemax`) and fold sizes also see the galvo's beams
+  (`GalvoBeams.directions`, `with_galvo_beams`, #214); a note says at which mirror tilts. FLAP
+  counts as a file aperture (Zemax clips at it too), so TWINKLE's tube lens gets no note. `PRAM`/`PPAR` word order inferred
   (TWINKLE files have surface = parameter = 3), so both numbers must match.
 - `c.zmx_toroid`: a toroidal IMG in ZMX text, both ways (OL workaround, `optiland_fix.md`):
   `take_out_image_toroid` before OL reads, `write_image_toroid` over what OL wrote.
@@ -492,3 +496,17 @@ D2: a filled stop wider than the file's pupil gets stop_fill_fraction = h/R (h: 
 ### 261203 A file with only ignored surfaces is aimed at the pupil like any unfolded file (#212)
 D: `load_zmx` aims at the paraxial entrance pupil (aiming off or paraxial, object at infinity) when the unfolding found no fold mirror and no galvo, i.e. also for a file whose only edit is leaving out ignored surfaces (and untilting plates). Before, any unfolding made the import fill the stop.
 W: relay_custom_spha (RAIM 0, four ignored surfaces) was filled at its air stop; its fan then differed from Zemax's by 1.8 um from the filled stop's pupil mapping (the relay's spherical aberration), not 1e-8 mm as with the Zemax's uniform entrance pupil. Now exact (0.0 mm with no stop element and the image where Zemax has it).
+
+### 261203 The lens-rim note looks at the galvo's beams too (#214)
+D: after a galvo's angles became fields, `with_galvo_beams` traces each beam from the middle of
+the mirror at rest, along its true direction (x and y components), through the file's Optiland
+system (surfaces in front of the mirror skipped; `RayExtent` merged), so the rim note for surfaces
+with no aperture in the file names the mirror tilts that reach beyond the rim. Nothing else changes
+(imports of every test and evaluation file are identical).
+W: #214 said that Zemax lets the TWINKLE excitation beam at +-10 degrees through the tube lens. It
+does not: the tube lens has `FLAP 0 25.4` on every face, Zemax vignettes there (its chief ray has
+`vignetteCode` 1 in `rays_at_image.csv`; 47 of the 61 rays that pass the 2 mm aperture are cut at
+surface 23), RayCrafter blocks as well (about 36 of 70 spot rays pass), and Zemax only still
+reports the vignetted chief ray's position where RayCrafter has no chief ray. So the "no chief ray
+at +-10" row is not a rim difference; the check is general (a file without the FLAP gets the
+note: tested).
