@@ -116,6 +116,7 @@ from raycrafter.core.zmx_import_fields import (
     fields_from_optic,
     launches_at_paraxial_pupil,
     mark_stop,
+    refine_image_height_angles,
     set_fill_fraction_to_the_pupil,
     settle_stop_in_air,
     stop_in_air,
@@ -341,6 +342,8 @@ def load_zmx(file_path: str, catalog: LensCatalog) -> ZmxImport:
     if scan is None:
         set_fill_fraction_to_the_pupil(optic, state, notes)
     apply_apodization(text, optic, state, notes, aim_at_pupil)
+    if scan is None:
+        refine_image_height_angles(optic, state, notes)
     make_room_for_image(state, notes)
     if plates:
         _check_plates(plates, optic, file_numbers, surface_z, state, notes)

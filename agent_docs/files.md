@@ -109,7 +109,11 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   `take_out_image_toroid` before OL reads, `write_image_toroid` over what OL wrote.
 - A model glass (`GLAS ___BLANK`) is read from the file text and named by its numbers
   (optics.md 261202); export writes it back (`write_model_glasses`).
-- Fields given as image heights become angles (`c.zmx_import_fields._field_angles_deg`, OL's chief rays).
+- Fields given as image heights become angles (`c.zmx_import_fields._field_angles_deg`, OL's chief rays,
+  which go through the paraxial pupil's centre). Real image heights with the fields filling a stop (real
+  aiming): `refine_image_height_angles` solves each angle again (secant, RayCrafter's own chief ray, through
+  the stop's centre) until it lands on the height, as Zemax's does (#204); a note gives the new angles. Aiming
+  off/paraxial: OL's angle already does, left alone.
 - Media (#189, #181): in `_lenses_from_surfaces` a glass `zmx_media.medium_for_glass` accepts (model
   glass, water) is a medium (`_medium_if_one`: the surface's COMM carries `MEDIUM_MARKER`, or no
   marker and it is water / a built-in's numbers followed by glass / runs to the image; any other
@@ -526,3 +530,14 @@ D: `galvo_fields` makes `angle_deg` = atan(dy/dz), `angle_x_deg` = atan(dx/dz) a
 writes it (abs of both, as y was). X: 261203 A galvo in collimated light is imported as fields
 (its turn into y; its other decisions stand).
 W: the scan line's bow (x ~ y^2) is in the chief rays' x; Zemax and RaCr then agree on (x, y).
+
+### 261203 Image-height fields meet their heights through a filled stop (#204)
+D: for fields given as real image heights where the fields fill the stop, the import solves each beam
+angle again with RayCrafter's own chief ray (through the stop's centre) so it lands on the file's height.
+Optiland's angle used its chief ray through the paraxial pupil's centre. US005899585 (Zemax run): chief ray
+5.9 um off at 21.6 mm and its angle 0.008 deg off; now under 0.001 um (every ray of the grid within 0.04 um of
+Zemax's at all three fields). Aiming off/paraxial: unchanged (same ray as Optiland's).
+W: it is the file's definition (Zemax solves the height with its own aiming); a per-design offset would
+not do. Found on the way, not done: US08964096-2's other differences are Zemax's vignetting factors (VDY,
+VCX, VCY), see the issue #204 comment; sweeps (`fields.swung_to_angle`) keep a beam's offset, so with
+aiming off they pivot at the source plane, not the paraxial pupil.

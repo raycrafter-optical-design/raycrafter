@@ -1,7 +1,9 @@
 """The bench's fields and stop, from the file's aperture, object, stop, fields and wavelengths.
 
 Fields: Zemax gives all fields one entrance pupil and object, and pairs every field angle
-with every wavelength. Fields given as image heights are turned into angles. Each field
+with every wavelength. Fields given as image heights are turned into angles (Optiland's chief
+ray, then, where the fields fill a stop, solved again through the stop's centre:
+``refine_image_height_angles``). Each field
 angle becomes a RayCrafter field at the primary wavelength, and each other wavelength an on-
 axis field. When there are several angles, the fields are coloured by angle, as Zemax does.
 A file whose object is at a finite distance has object points instead (``zmx_import_object``).
@@ -35,6 +37,8 @@ import numpy as np
 from raycrafter.core.beam_profile import FILL_FACTOR_RANGE, set_beam_profile, set_fill_factor
 from raycrafter.core.fields import check_field_angle
 from raycrafter.core.materials import AIR
+from raycrafter.core.optic_builder import build_optic
+from raycrafter.core.ray_launch import launch_rays, trace_rays, transmitted
 from raycrafter.core.state import (
     AnyField,
     BeamField,
@@ -66,6 +70,11 @@ from raycrafter.core.zmx_import_surfaces import (
 
 DEFAULT_BEAM_DIAMETER_MM = 10.0  # used when the file's aperture is not an entrance pupil
 FRACTION_TOLERANCE = 1e-3  # a rim this close to the pupil's size is left filled whole
+# Solving a field angle for an image height (``refine_image_height_angles``)
+ANGLE_PROBE_DEG = 0.01  # the second point of the secant solve
+ANGLE_SOLVE_ITERATIONS = 12
+ANGLE_SOLVE_TOLERANCE_MM = 1e-7  # of the chief ray's height at the image
+REPORTED_ANGLE_CHANGE_DEG = 1e-4  # a smaller change is not worth a note
 STOP_MARGIN_MM = 1e-4  # a stop sized to the file's rays is at least this much wider than they
 # Zemax's types of system apodization, the second number of GFAC.
 NO_APODIZATION = 0
@@ -508,6 +517,88 @@ def fields_from_optic(
         source_z,
         ColourRule.ANGLE if several_angles else ColourRule.WAVELENGTH,
     )
+
+
+def refine_image_height_angles(optic, state: OpticalState, notes: list[str]) -> None:
+    """Put the chief rays of fields given as real image heights on those heights (#204).
+
+    ``_field_angles_deg`` takes Optiland's chief ray for each height, which goes through the
+    centre of the paraxial entrance pupil. Where the fields fill a stop (real aiming) the chief
+    ray goes through the stop's centre instead, which with a wide pupil aberration is a
+    different ray: US005899585's field of 21.6 mm landed 5.9 um high, its angle 0.008 deg from
+    Zemax's. Each angle is moved, by a secant solve on RayCrafter's own chief ray, until that
+    ray lands on the file's height. Fields not given as real image heights, and beams that are
+    not aimed through a stop (they go through the paraxial pupil's centre, as Optiland's do),
+    are left as they are.
+    """
+    if not state.fields_fill_stop:
+        return
+    if type(optic.fields.field_definition).__name__ != "RealImageHeightField":
+        return
+    heights_mm = [float(field_point.y) for field_point in optic.fields.fields] or [0.0]
+    old_angles = _chief_ray_angles_deg(optic, heights_mm)
+    if old_angles is None:
+        return
+    new_optic = build_optic(state)
+    moved = []
+    for height_mm, old_angle in dict(zip(heights_mm, old_angles)).items():
+        if height_mm == 0.0:
+            continue
+        new_angle = _angle_of_chief_ray_height(state, new_optic, old_angle, height_mm)
+        if new_angle is None:
+            continue
+        for light in _beams_at_angle(state, old_angle):
+            light.angle_deg = new_angle
+        if abs(new_angle - old_angle) > REPORTED_ANGLE_CHANGE_DEG:
+            moved.append(f"{height_mm:g} mm is {new_angle:.4f} deg (Optiland: {old_angle:.4f})")
+    if moved:
+        notes.append(
+            "The chief rays of the fields given as image heights were aimed through the stop, as "
+            "the file's real ray aiming does, so their angles differ from those above: "
+            + ", ".join(moved)
+            + "."
+        )
+
+
+def _beams_at_angle(state: OpticalState, angle_deg: float) -> list[BeamField]:
+    """The bench's beams at this angle (to a billionth of a degree)."""
+    return [
+        light
+        for light in state.fields
+        if isinstance(light, BeamField) and math.isclose(light.angle_deg, angle_deg, abs_tol=1e-9)
+    ]
+
+
+def _angle_of_chief_ray_height(
+    state: OpticalState, optic, start_angle_deg: float, height_mm: float
+) -> float | None:
+    """The beam angle (degrees) whose chief ray, aimed as the bench aims it, lands at
+    ``height_mm`` on the image plane; None if it is blocked or the solve does not converge."""
+    beams = _beams_at_angle(state, start_angle_deg)
+    if not beams:
+        return None
+
+    def image_height(angle_deg: float) -> float:
+        beam = replace(beams[0], angle_deg=angle_deg)
+        rays = launch_rays(state, beam, optic, np.zeros(1), np.zeros(1))
+        rays = trace_rays(optic, rays)
+        return float(rays.y[0]) if transmitted(rays)[0] else float("nan")
+
+    previous = start_angle_deg
+    previous_height = image_height(previous)
+    current = start_angle_deg + ANGLE_PROBE_DEG
+    for _ in range(ANGLE_SOLVE_ITERATIONS):
+        if not np.isfinite(previous_height):
+            return None
+        if abs(previous_height - height_mm) < ANGLE_SOLVE_TOLERANCE_MM:
+            return round(float(previous), 9)
+        current_height = image_height(current)
+        if not np.isfinite(current_height) or current_height == previous_height:
+            return None
+        slope = (current_height - previous_height) / (current - previous)
+        previous, previous_height = current, current_height
+        current = current - (current_height - height_mm) / slope
+    return None
 
 
 def _paraxial_entrance_pupil_diameter_mm(optic) -> float:
