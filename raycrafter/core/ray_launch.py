@@ -365,7 +365,7 @@ def _rays_through_reference(
     distance_back_mm = state.beam_reference_z() - AXIS_START_Z
     start_x = x_at_reference - slope_x * distance_back_mm
     start_y = y_at_reference - slope_y * distance_back_mm
-    start_z = np.full(x_at_reference.shape, _local_z(state, optic, AXIS_START_Z))
+    start_z = np.full(x_at_reference.shape, local_z(state, optic, AXIS_START_Z))
 
     # Direction cosines: the slope vector (dx/dz, dy/dz, 1), normalised.
     length = np.sqrt(slope_x**2 + slope_y**2 + 1.0)
@@ -439,7 +439,7 @@ def launch_from_point(
     return RealRays(
         x=np.full(ray_count, point.height_x_mm),
         y=np.full(ray_count, point.height_y_mm),
-        z=np.full(ray_count, _local_z(state, optic, state.source_z)),
+        z=np.full(ray_count, local_z(state, optic, state.source_z)),
         L=direction_x,
         M=direction_y,
         N=direction_z,
@@ -679,7 +679,7 @@ class _Aim:
             return RealRays(
                 x=heights[:, 0],
                 y=heights[:, 1],
-                z=np.full(rows.size, _local_z(self.state, self.optic, self.state.source_z)),
+                z=np.full(rows.size, local_z(self.state, self.optic, self.state.source_z)),
                 L=unknowns[:, 0] / length,
                 M=unknowns[:, 1] / length,
                 N=1.0 / length,
@@ -712,7 +712,7 @@ class _Aim:
         return np.column_stack([np.asarray(rays.x, dtype=float), np.asarray(rays.y, dtype=float)])
 
 
-def _local_z(state: OpticalState, optic: Optic, bench_z: float) -> float:
+def local_z(state: OpticalState, optic: Optic, bench_z: float) -> float:
     """Optiland's local z of a plane at ``bench_z`` on the bench.
 
     Optiland's z has its own origin, anchored on its first surface, which is at

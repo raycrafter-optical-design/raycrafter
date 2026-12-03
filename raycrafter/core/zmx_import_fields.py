@@ -17,6 +17,9 @@ surface its own stop, if it is not the front one). A stop in air behind the fron
 first lens becomes an aperture that is the stop (``stop_in_air``). The fields fill the stop
 only where the file's aperture is the stop's size (FLOA); with an entrance pupil diameter the
 beam is the pupil. A stop in front of the first lens is not made an element.
+
+Apodization: Zemax's Gaussian pupil apodization makes the beams Gaussian, where the edge of
+their profile is the file's pupil (``apply_apodization``). Optiland does not read it.
 """
 
 from __future__ import annotations
@@ -27,8 +30,17 @@ from dataclasses import dataclass, replace
 import numpy as np
 
 from raycrafter.core.analysis import trace_spot
+from raycrafter.core.beam_profile import FILL_FACTOR_RANGE, set_beam_profile, set_fill_factor
 from raycrafter.core.materials import AIR
-from raycrafter.core.state import AnyField, BeamField, ColourRule, OpticalState, PlacedAperture
+from raycrafter.core.state import (
+    AnyField,
+    BeamField,
+    BeamProfile,
+    ColourRule,
+    OpticalState,
+    PlacedAperture,
+)
+from raycrafter.core.stop import filled_stop
 from raycrafter.core.zmx_import_apertures import RayExtent
 from raycrafter.core.zmx_import_object import (
     ImportedFields,
@@ -44,6 +56,9 @@ from raycrafter.core.zmx_import_surfaces import (
 
 DEFAULT_BEAM_DIAMETER_MM = 10.0  # used when the file's aperture is not an entrance pupil
 STOP_MARGIN_MM = 1e-4  # a stop sized to the file's rays is at least this much wider than they
+# Zemax's types of system apodization, the second number of GFAC.
+NO_APODIZATION = 0
+GAUSSIAN_APODIZATION = 1
 
 
 def mark_stop(optic, grouping: SurfaceGrouping, notes: list[str], file_numbers: list[int]) -> bool:
@@ -183,6 +198,70 @@ def _blocks_the_fields(state: OpticalState, aperture: PlacedAperture) -> bool:
         trace_spot(state, light).pattern_rays_through
         < trace_spot(without, light).pattern_rays_through
         for light in state.fields
+    )
+
+
+def apply_apodization(text: str, optic, state: OpticalState, notes: list[str]) -> None:
+    """Make the beams Gaussian if the file has Zemax's Gaussian pupil apodization.
+
+    The line is ``GFAC G type``. Zemax's amplitude across the pupil is exp(-G rho^2), so a fill
+    factor F = 1 / sqrt(G) gives the same light (``beam_profile``). RayCrafter cuts its profile
+    at the beam's own width, or at the stop the fields fill, so it is the file's only where that
+    edge is the file's pupil: the beams are as wide as an entrance pupil diameter, or fill the
+    stop. What cannot be represented leaves the beams uniform, with a note.
+
+    Parameters
+    ----------
+    text : str
+        The file's text.
+    optic : optiland.optic.Optic
+        The file as Optiland reads it.
+    state : OpticalState
+        The imported bench, with its stop settled; its beam profile is set.
+    notes : list of str
+        Added to: what the user is told.
+    """
+    words = next((line.split() for line in text.splitlines() if line.startswith("GFAC ")), None)
+    if words is None:
+        return
+    try:
+        factor, kind = float(words[1]), int(words[2])
+    except (IndexError, ValueError):
+        notes.append(
+            "The file's pupil apodization (GFAC) could not be read; the beams are uniform."
+        )
+        return
+    if kind == NO_APODIZATION or (kind == GAUSSIAN_APODIZATION and factor == 0.0):
+        return
+
+    low, high = FILL_FACTOR_RANGE
+    fill_factor = 1.0 / math.sqrt(factor) if factor > 0.0 else math.nan
+    pupil_is_diameter = optic.aperture is not None and optic.aperture.ap_type == "EPD"
+    if kind != GAUSSIAN_APODIZATION:
+        why = "it is not Gaussian, and RayCrafter's light is uniform or Gaussian"
+    elif not low <= fill_factor <= high:
+        why = (
+            f"its Gaussian factor ({factor:g}) is outside what RayCrafter holds "
+            f"({1.0 / high**2:g} to {1.0 / low**2:g})"
+        )
+    elif state.has_finite_object:
+        why = "RayCrafter's object points are uniform"
+    elif filled_stop(state) is None and not pupil_is_diameter:
+        why = (
+            "the imported beams neither have the width of the file's entrance pupil nor fill "
+            "its stop, so their edge is not the pupil's"
+        )
+    else:
+        set_beam_profile(state, BeamProfile.GAUSSIAN)
+        set_fill_factor(state, fill_factor)
+        notes.append(
+            f"The file has Gaussian pupil apodization (factor {factor:g}): the beams are "
+            f"Gaussian, with a fill factor of {fill_factor:.4g}."
+        )
+        return
+    notes.append(
+        f"The file's pupil apodization was left out, as {why}. The beams are uniform, so "
+        "results differ from Zemax's."
     )
 
 

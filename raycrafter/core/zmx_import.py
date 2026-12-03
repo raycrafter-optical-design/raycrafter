@@ -45,8 +45,9 @@ surface is imported as it is.
 Because the import is lossy, the file's exact bytes are kept with the design
 (``OpticalState.imported_from``) and saved in its project file, so it can be imported again.
 
-Fields and the stop are in ``zmx_import_fields``: the stop is made the aperture stop, and each
-field angle and wavelength a RayCrafter field. A real finite object becomes object points
+Fields, the stop and the pupil apodization are in ``zmx_import_fields``: the stop is made the
+aperture stop, each field angle and wavelength a RayCrafter field, and a Gaussian apodization
+a Gaussian beam profile. A real finite object becomes object points
 (``zmx_import_object``). Clear apertures, and what the file's rays do at
 them, are in ``zmx_import_apertures``, which also makes an aperture element of each aperture on
 a surface in air (a baffle, a dummy surface) behind the source plane. What the file says about
@@ -96,10 +97,12 @@ from raycrafter.core.zmx_import_apertures import (
     apertures_for_media,
     apertures_from_air,
     make_room_for_image,
+    narrow_beams_to_front_aperture,
     note_lenses_that_block_more_than_zemax,
     traced_ray_extent,
 )
 from raycrafter.core.zmx_import_fields import (
+    apply_apodization,
     fields_from_optic,
     mark_stop,
     settle_stop_in_air,
@@ -123,6 +126,7 @@ from raycrafter.core.zmx_media import (
     medium_name_in_text,
     window_from_plate,
 )
+from raycrafter.core.zmx_plate import plate_problem
 from raycrafter.core.zmx_toroid import ImageToroid, take_out_image_toroid
 from raycrafter.core.zmx_unfold import (
     UnfoldedZmx,
@@ -184,8 +188,8 @@ def load_zmx(file_path: str, catalog: LensCatalog) -> ZmxImport:
         raise ZmxImportError(f"The file could not be read: {error}") from error
     text = _decode(content)
     unfolded = unfold_zmx_text(text) if needs_unfolding(text) else None
-    if unfolded is None:
-        refuse_surface_tilts(text)
+    # A flat plate tilted by SCBD and back is imported untilted if the light on it is collimated.
+    plates = refuse_surface_tilts(text) if unfolded is None else unfolded.plates
     folds = unfolded.folds if unfolded else []
     straight_text = unfolded.text if unfolded else text
     straight_text, image_toroid = take_out_image_toroid(straight_text)
@@ -230,6 +234,14 @@ def load_zmx(file_path: str, catalog: LensCatalog) -> ZmxImport:
             source_medium,
         )
         source_z = imported_fields.source_z if grouping.lenses else AXIS_START_Z
+        if not fields_fill_stop:
+            # A scanning mirror's beam meets the mirror where the source plane will be.
+            narrowing_z = source_z
+            if galvo is not None:
+                narrowing_z = _galvo_source_z(galvo, faces, surface_z, folds)
+            imported_fields.fields = narrow_beams_to_front_aperture(
+                grouping, surface_z, narrowing_z, imported_fields.fields, notes
+            )
         selected_field_index = 0
         if galvo is not None and scan is not None:
             _check_galvo_beam(optic)
@@ -272,7 +284,10 @@ def load_zmx(file_path: str, catalog: LensCatalog) -> ZmxImport:
     )
     if air_stop is not None:
         settle_stop_in_air(state, air_stop, notes)
+    apply_apodization(text, optic, state, notes)
     make_room_for_image(state, notes)
+    if plates:
+        _check_plates(plates, optic, file_numbers, surface_z, state, notes)
     notes += _ray_aiming_notes(text, state.fields_fill_stop)
     # The file itself (as it was, folds and all), and the bench as imported, are kept with the
     # design (ImportedSource).
@@ -310,14 +325,37 @@ def _check_galvo_beam(optic) -> None:
         )
 
 
+def _check_plates(plates, optic, file_numbers, surface_z, state, notes) -> None:
+    """Refuse the file if a plate it tilts cannot be imported untilted (``zmx_plate``); else
+    add the notes on the plates."""
+    wavelength_um = float(optic.wavelengths.primary_wavelength.value)
+    surfaces = optic.surfaces.surfaces
+    positions = [file_numbers.index(plate.front_number) for plate in plates]
+    indices = [
+        float(np.ravel(surfaces[position].material_post.n(wavelength_um))[0])
+        for position in positions
+    ]
+    problem = plate_problem(
+        state, plates, [surface_z[position] for position in positions], indices, notes
+    )
+    if problem is not None:
+        raise ZmxImportError(problem)
+
+
+def _galvo_source_z(galvo, faces, surface_z, folds) -> float:
+    """z (mm) of the galvo's source plane: the file's surface in front of the mirror (the start
+    of the axis if the mirror follows the object), and not behind the mirror."""
+    previous = folds[galvo.fold_index].previous_surface
+    source_z = surface_z[previous] if previous >= 1 else AXIS_START_Z
+    return min(source_z, faces[galvo.fold_index].z)
+
+
 def _galvo_fields(galvo, scan, imported_fields, faces, surface_z, folds, image_toroid, notes):
     """The fields of a scanning mirror's angles (``zmx_galvo.galvo_fields``), with the source
     plane on the file's surface in front of the mirror (the start of the axis if the mirror
     follows the object), and the index of the field to select."""
     mirror_z = faces[galvo.fold_index].z
-    previous = folds[galvo.fold_index].previous_surface
-    source_z = surface_z[previous] if previous >= 1 else AXIS_START_Z
-    source_z = min(source_z, mirror_z)
+    source_z = _galvo_source_z(galvo, faces, surface_z, folds)
     not_symmetric = ""
     if len(folds) > 1:
         not_symmetric = "the outline of another fold mirror"
