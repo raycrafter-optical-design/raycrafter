@@ -299,3 +299,40 @@ def test_an_aperture_in_front_of_tilted_beams_does_not_narrow_them(tmp_path):
     )
     assert {light.diameter_mm for light in loaded.state.fields} == {4.0}
     assert any('Surface 1 ("early")' in note and "left out" in note for note in loaded.notes)
+
+
+def load_with_image_aperture(tmp_path, aperture_line: str):
+    """Import SCANNER_ZMX with this line (e.g. 'CLAP 0 0.3 0') added to its image surface."""
+    zmx_path = Path(write_scanner_zmx(tmp_path))
+    text = zmx_path.read_text(encoding="utf-8").rstrip("\n")
+    zmx_path.write_text(f"{text}\n  {aperture_line}\n", encoding="utf-8")
+    return load_zmx(str(zmx_path), OpticalModel().catalog)
+
+
+def image_aperture_note(loaded) -> str:
+    return next(note for note in loaded.notes if "the image surface" in note)
+
+
+def test_an_aperture_on_the_image_surface_that_stops_rays_is_left_out_with_a_note(tmp_path):
+    # The image plane has no aperture of its own (#225): the file's is not imported, and the
+    # note says Zemax stops rays that RayCrafter lets through.
+    loaded = load_with_image_aperture(tmp_path, "CLAP 0 0.3 0")
+    assert apertures_of(loaded) == []
+    assert loaded.state.image_z == pytest.approx(175.0)  # the focus plane stays where it is
+    note = image_aperture_note(loaded)
+    assert note.startswith("Surface 4, the image surface, has a 0.6 mm round aperture.")
+    assert "left out" in note
+    assert "Zemax stops rays that RayCrafter lets through" in note
+
+
+def test_an_aperture_on_the_image_surface_that_stops_nothing_says_so(tmp_path):
+    loaded = load_with_image_aperture(tmp_path, "CLAP 0 20 0")
+    assert apertures_of(loaded) == []
+    assert "none of the file's rays reach its edge, so it changes nothing" in (
+        image_aperture_note(loaded)
+    )
+
+
+def test_no_note_without_an_aperture_on_the_image_surface(tmp_path):
+    loaded, _ = load(tmp_path, [])
+    assert not any("the image surface" in note for note in loaded.notes)
