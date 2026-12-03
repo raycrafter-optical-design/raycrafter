@@ -84,6 +84,15 @@ def test_a_window_is_made_to_order_and_changed_in_part(bench):
     assert changed.window_coating == "Thorlabs A"
 
 
+def test_a_changed_window_keeps_its_name_and_the_medium_behind_it(bench):
+    index = bench.add_window(thickness_mm=3.0).index
+    bench.set_label(index, "chamber wall")
+    bench.set_gap_medium(index, "water")
+    changed = bench.set_window(index, thickness_mm=5.0)
+    assert changed.label == "chamber wall"
+    assert changed.medium_after == "WATER"
+
+
 def test_a_custom_window_material_is_given_by_index_and_abbe_number(bench):
     window = bench.add_window(refractive_index=1.45, abbe_number=60.0)
     assert window.window_material == "MODEL nd=1.45 Vd=60"
