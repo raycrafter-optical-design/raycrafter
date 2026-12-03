@@ -317,15 +317,17 @@ def test_a_collimated_output_is_measured_on_the_directions_of_the_rays():
     assert distortion_title(result).endswith("(f-tan θ, output angles)")
 
 
-def test_the_f_theta_rule_for_a_collimated_output_compares_angles():
+def test_the_f_theta_rule_for_a_collimated_output_is_zemaxs_tan_of_the_leaving_angle():
+    """Zemax: tan(leaving angle) / (m angle) - 1, not the angle itself (#211)."""
     result = compute_distortion(beam_reducer(), mapping="f-theta")
-    assert result.image_axis_labels[0] == "output angle x (rad)"
+    assert result.image_axis_labels[0] == "output slope x (tan θ)"
     angles = np.radians(result.angles_deg[1:])
-    expected = 100.0 * (np.arctan(2.0 * np.tan(angles)) / (2.0 * angles) - 1.0)
+    expected = 100.0 * (np.tan(angles) / angles - 1.0)  # the slope is -2 tan, m = -2
     assert result.f_theta_percent[1:] == pytest.approx(expected, abs=1e-5)
     assert result.image_y[-1, -1] == pytest.approx(
-        -np.arctan(2.0 * np.tan(np.radians(result.object_y[-1, -1])))
+        -2.0 * np.tan(np.radians(result.object_y[-1, -1]))
     )
+    assert distortion_title(result).endswith("(f-θ, output tan θ vs m·θ)")
 
 
 @pytest.mark.parametrize("reference", ["chief_ray", "centroid"])

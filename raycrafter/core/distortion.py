@@ -32,8 +32,11 @@ as from a relay or beam expander, and for a finite object imaged at infinity, as
 infinity-corrected objective (#166). Distortion is then measured on the
 **direction** of the rays leaving the system, as Zemax does with "Afocal Image Space" (agreed
 to 2e-6 % on the 4f scan system, #124). The coordinate of a ray is the slope of its direction
-(``"f-tan"``: L/N, M/N) or its angle in radians (``"f-theta"``), and the scale of the ideal
-grid is the angular magnification, with no unit. For a finite object the slope is compared
+(L/N, M/N, the tangent of the leaving angle) for both rules, and the scale of the ideal
+grid is the angular magnification, with no unit. ``"f-theta"`` compares that slope with
+m times the field angle in radians, which is what Zemax does (tan(leaving angle) /
+(m angle) - 1, #211); it is not the leaving angle itself, so it differs from the angle-based
+f-theta by the tangent's third-order term. For a finite object the slope is compared
 with the object height, so the ideal is slope = height / f (the tangent rule of an
 undistorted objective) and the scale is that slope per mm of height, 1/f (not yet checked
 against Zemax).
@@ -110,8 +113,6 @@ class DistortionResult:
         """The names (with units) of the x and y axes of the image grid."""
         if not self.output_angles:
             return "image x (mm)", "image y (mm)"
-        if self.mapping == "f-theta":
-            return "output angle x (rad)", "output angle y (rad)"
         return "output slope x (tan θ)", "output slope y (tan θ)"
 
     @property
@@ -307,12 +308,9 @@ def _beam_distortion(
     grid = slice(curve.stop, None)
     scales, curves, coordinates = {}, {}, {}
     for rule in ANGLE_MAPPINGS:
-        # A slope is already the f-tan coordinate; its angle is the f-theta one.
-        rule_x, rule_y = (
-            (np.arctan(image_x), np.arctan(image_y))
-            if output_angles and rule == "f-theta"
-            else (image_x, image_y)
-        )
+        # For a collimated output the coordinate is the slope (tan of the leaving angle) for
+        # both rules, as Zemax's "Real Cosine"; f-theta then compares it with m * angle (#211).
+        rule_x, rule_y = image_x, image_y
         coordinates[rule] = (rule_x, rule_y)
         scales[rule] = float(rule_y[0] / _projected(near_axis_deg, rule))
         curves[rule] = _distortion_percent(
