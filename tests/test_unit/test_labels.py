@@ -31,6 +31,15 @@ def test_a_label_replaces_the_usual_name_and_a_blank_one_restores_it(model):
     assert lens.name == "AC254-050-A"
 
 
+def test_a_replaced_lens_keeps_its_name_and_a_deleted_one_takes_it_away(model):
+    model.set_label(0, "Scan lens")
+    model.replace_lens(0, model.make_lens("AC254-075-A", 0.0))
+    assert model.state.elements[0].part_number == "AC254-075-A"
+    assert model.state.elements[0].name == "Scan lens"
+    model.delete_element(0)
+    assert all(element.label != "Scan lens" for element in model.state.elements)
+
+
 def test_an_aperture_and_a_mirror_take_labels_too(model):
     aperture = model.add_aperture(5.0)
     mirror = model.add_mirror()

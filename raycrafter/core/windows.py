@@ -199,5 +199,4 @@ def set_window(
         window.window.coating if coating is None else coating,
         window.z,
     )
-    new_window.label = window.label  # a new spec, not a new part: the user's name stays (#109)
     replacement.replace_lens(state, element_index, new_window)

@@ -220,6 +220,9 @@ def replace_lenses(
         lens.element_id = (
             old_run[position].element_id if position < len(old_run) else new_element_id()
         )
+        # The user's name for a lens stays when it is replaced (Rob, 261203); a lens with no
+        # counterpart in the old run starts unnamed.
+        lens.label = old_run[position].label if position < len(old_run) else ""
         lens.is_stop = was_stop and position == 0
         lens.is_back_aperture = was_back_aperture and position == 0
     new_length = new_run[-1].back_z - new_run[0].z
