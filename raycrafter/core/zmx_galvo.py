@@ -122,7 +122,12 @@ def read_galvo_scan(text: str, galvo: ZmxGalvo) -> GalvoScan | None:
 
 def _configuration_rows(text: str) -> tuple[int, list[tuple[str, int, int, float, int]]]:
     """The number of configurations (MNUM) and the editor's rows, each as (operand, first
-    argument, configuration, value, fifth word as a number or -1)."""
+    argument, configuration, value, fifth word as a number or -1).
+
+    The rows are the lines after MNUM, up to the first that is not one. A row whose value is
+    not a number (a glass name, say) is kept with the value NaN, so that it still counts as
+    something the configurations change.
+    """
     count = 1
     rows = []
     in_editor = False
@@ -137,13 +142,15 @@ def _configuration_rows(text: str) -> tuple[int, list[tuple[str, int, int, float
                 return 1, []
             in_editor = True
             continue
-        match = _CONFIGURATION_ROW.match(line.strip()) if in_editor else None
-        if match is None:
+        if not in_editor:
             continue
+        match = _CONFIGURATION_ROW.match(line.strip())
+        if match is None:
+            break  # the end of the editor's rows
         try:
             value = float(match.group(4))
         except ValueError:
-            continue
+            value = math.nan
         extra = match.group(5).split()
         fifth = int(extra[1]) if len(extra) > 1 and extra[1].lstrip("-").isdigit() else -1
         rows.append((match.group(1), int(match.group(2)), int(match.group(3)), value, fifth))
@@ -152,7 +159,9 @@ def _configuration_rows(text: str) -> tuple[int, list[tuple[str, int, int, float
 
 def _sets(row: tuple, surface_number: int) -> bool:
     """True if a row sets a tilt (PARM 3 or 4) of this surface."""
-    return row[0] == "PRAM" and row[1] == surface_number and row[4] in (3, 4)
+    return (
+        row[0] == "PRAM" and row[1] == surface_number and row[4] in (3, 4) and math.isfinite(row[3])
+    )
 
 
 def _parameter(axis: str) -> int:
@@ -209,9 +218,11 @@ class GalvoBeams:
         Each tilt's beam angle to the axis, signed as it rises or falls (``BeamField``), in
         the order of ``GalvoScan.tilts_deg``.
     turn_deg : float
-        The most any beam's direction was turned about the axis to lie in y.
+        The most any beam's direction is off the scan's own axis (``across``), about the
+        optical axis.
     across : str
-        "y" if the scan leaves the mirror mostly in y (path axes), "x" if mostly in x.
+        "y" if the scan leaves the mirror mostly in y (path axes), "x" if mostly in x. Beams
+        are put in y either way, so a scan in x is also turned by 90 degrees.
     """
 
     angles_deg: list[float]
@@ -231,9 +242,10 @@ def galvo_beams(galvo: ZmxGalvo, scan: GalvoScan) -> GalvoBeams:
         sign = 1.0 if direction[across_index] >= 0.0 else -1.0
         angles.append(round(sign * math.degrees(math.atan2(sideways, direction[2])), ANGLE_DIGITS))
         if sideways > 0.0:
-            # The angle between the beam's sideways direction and the y axis (+ or -).
-            off_y = math.degrees(math.atan2(abs(direction[0]), abs(direction[1])))
-            turn = max(turn, off_y)
+            # The angle between the beam's sideways direction and the scan's axis (+ or -).
+            other = direction[1 - across_index]
+            off_axis = math.degrees(math.atan2(abs(other), abs(direction[across_index])))
+            turn = max(turn, off_axis)
     return GalvoBeams(angles, turn, "y" if across_index == 1 else "x")
 
 
@@ -294,9 +306,13 @@ def galvo_fields(
     saved_angle = beams.angles_deg[saved_index]
     others = list(imported.fields[1:])
     notes += scan.notes
-    if beams.turn_deg > TURN_TOLERANCE_DEG:
+    if beams.across == "x" or beams.turn_deg > TURN_TOLERANCE_DEG:
         if beams.across == "x":
-            turned = "the scan runs in x, but RayCrafter beams tilt in y: it was turned 90 degrees"
+            turned = (
+                "the scan runs in x, but RayCrafter beams tilt in y: each beam keeps its angle "
+                "to the axis and was turned into y, by 90 degrees give or take up to "
+                f"{beams.turn_deg:.2f}"
+            )
         else:
             turned = (
                 "each beam also leaves a little sideways (in x), up to "

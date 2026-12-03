@@ -232,10 +232,12 @@ def load_zmx(file_path: str, catalog: LensCatalog) -> ZmxImport:
         source_z = imported_fields.source_z if grouping.lenses else AXIS_START_Z
         selected_field_index = 0
         if galvo is not None and scan is not None:
+            _check_galvo_beam(optic)
             imported_fields, selected_field_index = _galvo_fields(
                 galvo, scan, imported_fields, faces, surface_z, folds, image_toroid, notes
             )
             source_z = imported_fields.source_z
+            fields_fill_stop = False  # the beams pivot on the mirror, not aimed through a stop
 
         note_lenses_that_block_more_than_zemax(grouping, ray_extent, notes, file_numbers)
         air_apertures = apertures_from_air(grouping, surface_z, source_z, ray_extent, notes)
@@ -294,6 +296,19 @@ def _decode(content: bytes) -> str:
     return content.decode("utf-16" if is_utf16 else "utf-8", errors="replace")
 
 
+def _check_galvo_beam(optic) -> None:
+    """Refuse a scanning mirror whose beam is not set by an entrance pupil diameter: with any
+    other aperture (e.g. "float by stop size") the beam would be aimed through the stop rather
+    than pivot on the mirror, and its width would not be the file's."""
+    aperture = optic.aperture
+    if aperture is None or aperture.ap_type != "EPD":
+        raise ZmxImportError(
+            "The file has a scanning mirror, but its beam is not given by an entrance pupil "
+            "diameter. RayCrafter imports a scanning mirror only with one, the width of the "
+            "beam it turns."
+        )
+
+
 def _galvo_fields(galvo, scan, imported_fields, faces, surface_z, folds, image_toroid, notes):
     """The fields of a scanning mirror's angles (``zmx_galvo.galvo_fields``), with the source
     plane on the file's surface in front of the mirror (the start of the axis if the mirror
@@ -304,7 +319,7 @@ def _galvo_fields(galvo, scan, imported_fields, faces, surface_z, folds, image_t
     source_z = min(source_z, mirror_z)
     not_symmetric = ""
     if len(folds) > 1:
-        not_symmetric = "another fold mirror"
+        not_symmetric = "the outline of another fold mirror"
     elif image_toroid is not None:
         not_symmetric = "the toroidal image surface"
     return galvo_fields(

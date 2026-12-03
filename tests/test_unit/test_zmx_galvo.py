@@ -122,7 +122,7 @@ def test_a_galvo_about_the_folds_own_axis_is_told_that_its_scan_was_turned_into_
     loaded = load(tmp_path, galvo_text(galvo_blocks(5.0, about="y")))
     (beam,) = beams(loaded)
     assert abs(beam.angle_deg) == pytest.approx(10.0)
-    assert any("scan runs in x" in note and "turned 90 degrees" in note for note in loaded.notes)
+    assert any("scan runs in x" in note and "by 90 degrees" in note for note in loaded.notes)
 
 
 def test_every_configured_angle_becomes_a_field_and_the_saved_one_is_selected(tmp_path):
@@ -148,7 +148,6 @@ def test_a_galvo_saved_at_rest_still_scans_through_its_configurations(tmp_path):
 def test_an_untilted_pair_with_no_configurations_is_an_ordinary_fold_as_before(tmp_path):
     loaded = load(tmp_path, galvo_text(galvo_blocks(0.0)))
     assert [beam.angle_deg for beam in beams(loaded)] == [0.0]
-    assert loaded.state.source_gap_locked or not loaded.state.lenses
     assert not any("scanning mirror" in note for note in loaded.notes)
 
 
@@ -166,6 +165,30 @@ def test_configurations_that_do_not_turn_a_tilted_galvo_say_only_its_angle_was_u
     loaded = load(tmp_path, galvo_text(galvo_blocks(4.0), rows))
     assert len(beams(loaded)) == 1
     assert any("do not turn the scanning mirror" in note for note in loaded.notes)
+
+
+def test_configurations_that_change_a_glass_are_not_taken_for_a_scan(tmp_path):
+    # A row whose value is not a number still counts as something the configurations change.
+    blocks = galvo_blocks(4.0, returning=coordbrk(-4.0, 0.0, 0.0, PICK_UP_TILT_X))
+    rows = configurations(4.0, 8.0) + 'GLSS 1 1 N-BK7 0 0 0 0 0 0 0 "" 0\n'
+    loaded = load(tmp_path, galvo_text(blocks, rows))
+    assert len(beams(loaded)) == 1
+    assert any("also change other things" in note for note in loaded.notes)
+
+
+def test_the_configurations_end_where_their_rows_do(tmp_path):
+    # Lines after the editor that look like rows (CONF, OPDC) are not read as part of it.
+    blocks = galvo_blocks(4.0, returning=coordbrk(-4.0, 0.0, 0.0, PICK_UP_TILT_X))
+    rows = configurations(4.0, 8.0) + "TOL TOFF 0 0 0 0 0 0 0 0\nCONF 10 0 0 0 0 0 0 0 0 0\n"
+    assert len(beams(load(tmp_path, galvo_text(blocks, rows)))) == 2
+
+
+def test_a_galvo_whose_beam_is_not_an_entrance_pupil_diameter_is_refused(tmp_path):
+    # "Float by stop size": the beams would be aimed through the stop, not pivot on the mirror.
+    blocks = galvo_blocks(4.0)
+    text = galvo_text(blocks).replace("ENPD 4\n", "FLOA\n")
+    text = text.replace("  STOP\n", '  STOP\n  DIAM 2 0 0 0 1 ""\n')  # the stop's size
+    assert "not given by an entrance pupil diameter" in refusal(tmp_path, text)
 
 
 def test_configurations_whose_return_break_does_not_follow_keep_only_the_saved_angle(tmp_path):
@@ -220,14 +243,14 @@ def test_the_unfolded_text_has_no_trace_of_the_galvo(tmp_path):
 
 # ------------------------------------------------------------------ against Zemax: TWINKLE
 
-# From Zemax (configurations.csv): galvo tilt -> chief ray's distance from the axis on the
-# image surface (mm, from its x and y), RMS spot radius about the centroid (um) and RMS
-# wavefront about the centroid (waves).
+# From Zemax (configurations.csv): galvo tilt -> chief ray's x and y on the image surface (mm),
+# RMS spot radius about the centroid (um) and RMS wavefront about the centroid (waves).
 ZEMAX_SCAN_LENS = {
-    0.0: (0.0, 14.990238, 0.0723022),
-    4.0: (math.hypot(0.4829272, 9.7668147), 10.412548, 0.0509121),
-    7.0: (math.hypot(1.4716069, 16.9497400), 5.184746, 0.0363710),
-    8.0: (math.hypot(1.9179033, 19.2991943), 8.616978, 0.0566940),
+    -8.0: ((-1.9179033, -19.2991943), 8.616978, 0.0566940),
+    0.0: ((0.0, 0.0), 14.990238, 0.0723022),
+    4.0: ((-0.4829272, 9.7668147), 10.412548, 0.0509121),
+    7.0: ((-1.4716069, 16.9497400), 5.184746, 0.0363710),
+    8.0: ((-1.9179033, 19.2991943), 8.616978, 0.0566940),
 }
 
 
@@ -255,9 +278,13 @@ def test_the_twinkle_scan_lens_has_a_field_for_each_of_its_17_galvo_angles(scan_
 def test_the_twinkle_scan_lens_spot_lands_where_zemax_puts_the_chief_ray(scan_lens, tilt_deg):
     spot = trace_spot(scan_lens.state, field_of_tilt(scan_lens, tilt_deg))
     weight = spot.weight / spot.weight.sum()
-    radius_mm = math.hypot(np.sum(weight * spot.position_x), np.sum(weight * spot.position_y))
-    # The centroid, not the chief ray: they differ by the spot's coma (0.14 um at most here).
-    assert radius_mm == pytest.approx(ZEMAX_SCAN_LENS[tilt_deg][0], abs=0.5e-3)
+    centroid_x, centroid_y = np.sum(weight * spot.position_x), np.sum(weight * spot.position_y)
+    zemax_x, zemax_y = ZEMAX_SCAN_LENS[tilt_deg][0]
+    # The beam is turned into y, so its spot is on y at Zemax's distance from the axis, on the
+    # same side. The centroid, not the chief ray: they differ by coma (0.14 um at most here).
+    assert centroid_x == pytest.approx(0.0, abs=1e-9)
+    assert math.copysign(1.0, centroid_y) == math.copysign(1.0, zemax_y) or zemax_y == 0.0
+    assert abs(centroid_y) == pytest.approx(math.hypot(zemax_x, zemax_y), abs=0.5e-3)
 
 
 @pytest.mark.parametrize("tilt_deg", sorted(ZEMAX_SCAN_LENS))

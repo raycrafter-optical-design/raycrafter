@@ -58,8 +58,10 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
 - `c.zmx_galvo` (#168): a scanning mirror (galvo) inside a fold, first in collimated light,
   as fields. `zmx_unfold` finds it (`ZmxGalvo`: an inner break pair round the fold's mirror;
   an untilted pair is recorded but never refused) and keeps the mirror at rest; one galvo
-  only, first mirror, object at infinity, nothing in front, one on-axis field, else
-  `ZmxImportError`. `read_galvo_scan` takes its angles from the configurations (`PRAM` of its
+  only, first mirror, object at infinity, nothing in front, one on-axis field, an entrance
+  pupil diameter (FLOA would aim the beams through the stop), else `ZmxImportError`; stop
+  filling is off. Configuration rows end at the first line that is not one; a non-numeric
+  value counts as a change. `read_galvo_scan` takes its angles from the configurations (`PRAM` of its
   break, return break following by `PPAR` x -1 or its own rows; else only the saved angle,
   noted); `beam_direction` (two reflections: rest mirror after turned mirror), `galvo_beams`
   (signed angle to the axis, turn about the axis), `galvo_fields` (beams offset at SP to
