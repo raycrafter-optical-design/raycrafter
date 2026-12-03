@@ -194,13 +194,14 @@ def add_missing_surface_keys(elements: object) -> None:
 
 def add_missing_element_keys(elements: object) -> None:
     """Give these element dictionaries, and their surfaces, what older files may lack: the
-    surface keys (``add_missing_surface_keys``) and air behind each element (#186). Also used
-    for user parts."""
+    surface keys (``add_missing_surface_keys``), air behind each element (#186) and no name
+    of the user's (#109). Also used for user parts."""
     add_missing_surface_keys(elements)
     if isinstance(elements, list):
         for element in elements:
             if isinstance(element, dict):
                 element.setdefault("medium_after", "air")
+                element.setdefault("label", "")
 
 
 def _upgrade_from_version_18(data: dict) -> dict:
@@ -215,6 +216,13 @@ def _upgrade_from_version_19(data: dict) -> dict:
     for design in designs_in(data):
         radius = design.pop("image_radius_mm")
         design["image_tangential_radius_mm"] = design["image_sagittal_radius_mm"] = radius
+    return data
+
+
+def _upgrade_from_version_20(data: dict) -> dict:
+    """Version 20 named only fold mirrors (#109)."""
+    for design in designs_in(data):
+        add_missing_element_keys(design.get("elements"))
     return data
 
 
@@ -239,4 +247,5 @@ UPGRADES: dict[int, Callable[[dict], dict]] = {
     17: _upgrade_from_version_17,
     18: _upgrade_from_version_18,
     19: _upgrade_from_version_19,
+    20: _upgrade_from_version_20,
 }

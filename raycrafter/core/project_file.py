@@ -78,7 +78,8 @@ FORMAT_NAME = "raycrafter-project"
 # 18: a gap may hold a medium: each element's "medium_after" and "source_medium" (#186).
 # 19: the image surface may be curved: "image_radius_mm", null for flat (#191).
 # 20: it has two radii: "image_tangential_radius_mm" and "image_sagittal_radius_mm" (#191).
-FORMAT_VERSION = 20
+# 21: every element has a "label", the user's name for it (only fold mirrors had one) (#109).
+FORMAT_VERSION = 21
 # Elements that touch may be listed out of order by this much, from rounding.
 Z_ORDER_TOLERANCE_MM = 1e-9
 
@@ -130,7 +131,6 @@ FOLD_MIRROR_KEYS = [
     "diameter_mm",
     "width_mm",
     "length_mm",
-    "label",
 ]
 DETECTOR_SIZE_KEYS = ["diameter_mm", "width_mm", "height_mm"]
 DETECTOR_KEYS = ["shape", *DETECTOR_SIZE_KEYS]
@@ -332,7 +332,6 @@ def element_to_dict(element: AnyElement, on_bench: bool = True) -> dict:
             "diameter_mm": element.diameter_mm,
             "width_mm": element.width_mm,
             "length_mm": element.length_mm,
-            "label": element.label,
         }
     elif element.window is not None:
         # A window is made from its spec (``windows``), so its surfaces are not stored.
@@ -348,6 +347,7 @@ def element_to_dict(element: AnyElement, on_bench: bool = True) -> dict:
         data = _lens_to_dict(element)
     # What fills the gap behind it; kept in a user part too, for its inner gaps.
     data["medium_after"] = element.medium_after
+    data["label"] = element.label  # the user's name for it, kept in a user part too
     if on_bench:
         data["assembly"] = element.assembly_id
         data["locked_to_next"] = element.locked_to_next
@@ -752,7 +752,7 @@ def element_from_dict(data: object, where: str, on_bench: bool = True) -> AnyEle
     if element_type not in keys_of_type:
         expected = ", ".join(f'"{name}"' for name in keys_of_type)
         raise ProjectFileError(f"{where} has type {element_type!r}; expected one of {expected}.")
-    expected_keys = keys_of_type[element_type] + ["medium_after"]
+    expected_keys = keys_of_type[element_type] + ["medium_after", "label"]
     _check_keys(data, expected_keys + (BENCH_KEYS if on_bench else []), where)
     element: AnyElement
     if element_type == "aperture":
@@ -764,6 +764,7 @@ def element_from_dict(data: object, where: str, on_bench: bool = True) -> AnyEle
     else:
         element = _lens_from_dict(data, where)
     element.medium_after = _medium(data["medium_after"], f"{where} medium_after")
+    element.label = _text(data["label"], f"{where} label").strip()
     if on_bench:
         assembly = data["assembly"]
         element.assembly_id = None if assembly is None else _integer(assembly, f"{where} assembly")
@@ -804,7 +805,6 @@ def _fold_mirror_from_dict(data: dict, where: str) -> PlacedMirror:
         return fold_mirrors.make_mirror(
             _number(data["front_z_mm"], f"{where} front_z_mm"),
             shape=_text(data["shape"], f"{where} shape"),
-            label=_text(data["label"], f"{where} label"),
             **numbers,
         )
     except ValueError as error:

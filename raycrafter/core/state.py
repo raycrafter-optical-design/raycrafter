@@ -125,6 +125,9 @@ class PlacedLens:
     medium_after : str
         What fills the gap behind this element, up to the next one or the image plane: "air"
         (the default), or a medium such as water (see ``raycrafter.core.media``, #186).
+    label : str
+        The user's name for the lens, e.g. "Scan lens", or "" (#109). Shown in place of the
+        part number (``name``); changes no optics.
     """
 
     part_number: str
@@ -143,6 +146,7 @@ class PlacedLens:
     element_id: str = field(default_factory=new_element_id, compare=False)
     window: WindowSpec | None = None
     medium_after: str = "air"
+    label: str = ""
 
     @property
     def is_paraxial(self) -> bool:
@@ -151,8 +155,9 @@ class PlacedLens:
 
     @property
     def name(self) -> str:
-        """What the lens is called on the bench: its part number."""
-        return self.part_number
+        """What the lens is called on the bench: the user's name for it, else its part
+        number."""
+        return self.label or self.part_number
 
     @property
     def surface_count(self) -> int:
@@ -230,6 +235,8 @@ class PlacedAperture:
         As for ``PlacedLens``.
     medium_after : str
         As for ``PlacedLens``.
+    label : str
+        As for ``PlacedLens``, e.g. "Field iris".
     """
 
     z: float
@@ -240,6 +247,7 @@ class PlacedAperture:
     is_back_aperture: bool = False
     element_id: str = field(default_factory=new_element_id, compare=False)
     medium_after: str = "air"
+    label: str = ""
 
     @property
     def is_open(self) -> bool:
@@ -248,7 +256,10 @@ class PlacedAperture:
 
     @property
     def name(self) -> str:
-        """What the aperture is called on the bench, with its size."""
+        """What the aperture is called on the bench: the user's name for it, else
+        "Aperture" with its size."""
+        if self.label:
+            return self.label
         if self.diameter_mm is None:
             return "Aperture (open)"
         return f"Aperture \u00d8{self.diameter_mm:g} mm"
@@ -308,7 +319,7 @@ class PlacedMirror:
         Of a rectangular face: across the tilt and along it. The sizes of the other shapes are
         kept, so that changing back restores them.
     label : str
-        The user's name for the mirror, or "".
+        As for ``PlacedLens``: the user's name for the mirror, or "".
     assembly_id, locked_to_next, element_id, medium_after
         As for ``PlacedLens``.
     is_stop, is_back_aperture : bool
@@ -805,8 +816,9 @@ class OpticalState:
     def modified_since_import(self) -> bool | None:
         """True if the bench differs from the one imported; None if it was not imported.
 
-        Which field is selected, how many rays are drawn, the detector and which element is
-        the back aperture do not count, as none of them changes the optics.
+        Which field is selected, how many rays are drawn, the detector, which element is
+        the back aperture and the names of elements and assemblies do not count, as none of
+        them changes the optics.
         """
         if self.imported_from is None:
             return None
@@ -814,7 +826,10 @@ class OpticalState:
         def optics(state: OpticalState) -> OpticalState:
             return replace(
                 state,
-                elements=[replace(element, is_back_aperture=False) for element in state.elements],
+                elements=[
+                    replace(element, is_back_aperture=False, label="") for element in state.elements
+                ],
+                assembly_names={},
                 imported_from=None,
                 selected_field_index=0,
                 rays_per_field=DEFAULT_RAYS_PER_FIELD,

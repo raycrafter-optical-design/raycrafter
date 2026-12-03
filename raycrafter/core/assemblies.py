@@ -83,7 +83,7 @@ def make_assembly(
 
     assembly_id = state.next_assembly_id
     state.next_assembly_id += 1
-    state.assembly_names[assembly_id] = name if name else f"Assembly {assembly_id}"
+    state.assembly_names[assembly_id] = name if name else default_assembly_name(assembly_id)
     for index in range(first_index, last_index + 1):
         lenses[index].assembly_id = assembly_id
         lenses[index].locked_to_next = index < last_index
@@ -112,6 +112,26 @@ def split_assembly(state: OpticalState, element_index: int, unlock: bool = True)
         if unlock and index < members[-1]:
             state.elements[index].locked_to_next = False
     del state.assembly_names[assembly_id]
+
+
+def rename_assembly(state: OpticalState, element_index: int, name: str) -> None:
+    """Rename this element's assembly, e.g. "Scan lens" (#109); blank gives it its usual
+    name, "Assembly N". Spaces at either end are dropped.
+
+    Raises
+    ------
+    ValueError
+        If the element is in no assembly.
+    """
+    assembly_id = state.elements[element_index].assembly_id
+    if assembly_id is None:
+        raise ValueError(f"Element {element_index} is in no assembly")
+    state.assembly_names[assembly_id] = name.strip() or default_assembly_name(assembly_id)
+
+
+def default_assembly_name(assembly_id: int) -> str:
+    """What an assembly is called until the user names it."""
+    return f"Assembly {assembly_id}"
 
 
 def flip_assembly(state: OpticalState, element_index: int) -> list[int]:

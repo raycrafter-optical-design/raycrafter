@@ -3,11 +3,11 @@
 ## Scope
 `c.__init__` (exports OM) `c.state` `c.model` `c.placement` `c.apertures` `c.fold_mirrors` `c.windows` `c.media` `c.detector` `c.image_surface`
 `c.stop` `c.back_aperture` `c.key_planes` `c.moving` `c.gaps` `c.assemblies` `c.plossl` `c.replacement` `c.gap_optimisation` `c.focusing` `c.focal_links` `c.history` `c.examples`
-`c.named_designs`.
+`c.named_designs` `c.labels`.
 Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane` `test_assemblies`
 `test_plossl` `test_lens_replacement` `test_gap_optimisation` `test_undo` `test_unsaved_changes`
 `test_apertures` `test_fold_mirrors` `test_windows` `test_media` `test_aperture_in_locked_gap` `test_detector` `test_image_surface` `test_stop` `test_back_aperture`
-`test_key_planes` `test_rim_clearance` `test_focusing` `test_focal_links` `test_examples`; gui `test_placing` `test_gaps` `test_assemblies` `test_undo`
+`test_key_planes` `test_rim_clearance` `test_focusing` `test_focal_links` `test_examples` `test_labels`; gui `test_placing` `test_gaps` `test_assemblies` `test_undo`
 `test_apertures` `test_detector`. Also unit `test_placing_beside_apertures`.
 
 ## Map
@@ -50,6 +50,9 @@ Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane
   `set_back_aperture`, `back_aperture_index`, `clear_radius_mm`. Analysed by `c.field_sweep`.
 - `c.key_planes`: focal points of each lens or asm (`all_focal_planes`, `lens_unit`), foci of the
   selected fld (`foci`); `anchors`, `targets`, `snap`, `move_to` (exact, or refused).
+- `c.labels`: the user's names (#109): `set_label` (every element has `label`; `name` is the
+  label, else the part number or usual name). `assemblies.rename_assembly` names an asm. Names
+  change no optics (`OS.modified_since_import` ignores them); saved in project files and parts.
 - `c.moving`: `move_element` (drag an element with its block; swap neighbouring blocks; loose
   apertures).
 - `c.gaps`: `AirGap`, `air_gaps`, `set_gap`, `set_gap_locked`, `block_indices`/`blocks`,
@@ -385,3 +388,10 @@ autofocus depended on where the IP was. 3000 covers the f = 2500 catalogue lens.
 D: refused, not made by opening the gap. An overlap the bench already had may stay but not grow
 (`gaps.new_overlap_mm`). Rob agreed.
 W: as other edits that do not fit. `Clearances` is for moves; these edits change shapes.
+
+### 261203 Every element can be named; `name` is the name (#109)
+D: `label` on lenses and apertures as on mirrors; `name` returns it, else the usual name, so
+focal points, snaps, tags, report and agents show it. Asm renamed with `rename_assembly`. Not
+written to ZMX (Zemax is surface-based). Fields not named yet. Rob's choices.
+W: one property used everywhere, rather than a separate display name to wire into each label.
+N: `c.model` is now just over 1000 lines (two wrappers); split it when it next grows.

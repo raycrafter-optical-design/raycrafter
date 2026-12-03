@@ -38,8 +38,8 @@ PART_EXTENSION = ".raycrafter-part"
 FORMAT_NAME = "raycrafter-part"
 # 2: aspheric surfaces (#2); 3, 4: a surface's own clear aperture and stop (#146). 5: fold mirrors (#150).
 # 6: model glasses (#177). 7: windows (#185), model glasses at the e line.
-# 8: the medium behind each element (#186).
-FORMAT_VERSION = 8
+# 8: the medium behind each element (#186). 9: every element's label, the user's name (#109).
+FORMAT_VERSION = 9
 # The elements are listed under "lenses", the name they had before apertures (#71).
 PART_FILE_KEYS = ["format", "format_version", "written_by", "name", "lenses"]
 

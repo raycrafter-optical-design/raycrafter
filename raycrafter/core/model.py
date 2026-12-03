@@ -74,6 +74,7 @@ from raycrafter.core import (
     gaps,
     image_surface,
     key_planes,
+    labels,
     media,
     moving,
     mtf,
@@ -413,6 +414,14 @@ class OpticalModel:
     def make_assembly(self, first_index: int, last_index: int, name: str | None = None) -> int:
         """Group a run of neighbouring lenses into an assembly (see ``assemblies``)."""
         return assemblies.make_assembly(self.state, first_index, last_index, name)
+
+    def rename_assembly(self, element_index: int, name: str) -> None:
+        """Rename this element's assembly (see ``assemblies.rename_assembly``)."""
+        assemblies.rename_assembly(self.state, element_index, name)
+
+    def set_label(self, element_index: int, label: str) -> None:
+        """Give an element the user's name, blank for its usual one (``labels.set_label``)."""
+        labels.set_label(self.state, element_index, label)
 
     def split_assembly(self, element_index: int) -> None:
         """Dissolve this lens's assembly and unlock the gaps inside it."""
