@@ -105,7 +105,9 @@ Tests: unit `test_spot_weights` `test_pupil_fit` `test_physics` `test_fast_trace
   `opd` + `_to_reference_sphere_mm`, whose radius is `c.overlays.exit_pupil_distance_mm` over the
   chief ray's N; infinite = plane-wave extrapolation; start and end paths times the SP and
   IP media's n, #188; `cosine_l/m` are the rays' own, optical, n' times them); wavefront error (piston and tilt
-  removed), PSF (Debye sum, `intensity`), `strehl` (peak search). `compute_psf` -> `PsfResult`
+  removed), PSF (Debye sum, `intensity`, over the waves `psf_cosines`: each ray's wavelet from its
+  point on the reference sphere to P, `_directions_from_sphere`, not the ray's own `cosine_l/m`,
+  which RMS, tilt and MTF keep, #198), `strehl` (peak search). `compute_psf` -> `PsfResult`
   (#49), `compute_wavefront_vs_field` -> `WavefrontVsFieldResult` (#47). Collimated output:
   `PupilWave.against_plane_wave` (`collimated` in the result; no PSF). Grids: `pupil_grid`,
   refined to `FINE_PUPIL_SAMPLES` where too steep, and no PSF or Strehl if still too steep.
@@ -577,3 +579,32 @@ N: the floor, 0.02 waves rms, is the same on the telescopes (0.022, 0.024) and S
 wavefront against field (0.0107 against 0.01) and SMOD4.5 RMS wavefront against field (-11.5 %) stay Partial/Fail.
 Left: the path Zemax integrates along. Next step if wanted: an OpticStudio run of one ideal lens with an
 aberrated plane wave in (e.g. a singlet with spherical aberration before it) and a sagittal-only fan.
+
+### 261203 The PSF sums the sphere's wavelets, not plane waves along the rays (#198)
+D: `PupilWave.intensity` (so the PSF picture and the Strehl peak) takes each ray's direction as
+that of the line from its point on the exit pupil's reference sphere to P (`wavelet_l/m`,
+`psf_cosines`): the Huygens integral of the phases on that sphere. `cosine_l/m` (the ray's own)
+stay for the RMS wavefront's tilt, the MTF, NA and best focus. `compute_psf(state, pixel_um)` /
+`Bench.psf(pixel_um=)`: the picture on a grid of that pixel with P in the middle one, and
+`strehl_on_grid` its largest pixel, which is how Zemax's Huygens PSF reads its Strehl ratio.
+Rob: match Zemax, physically right.
+W: Zemax's Huygens PSF of `fold_periscope` and `fold_out_of_plane` (2 deg, an even number of
+mirrors) agrees with it to 0.003 over its 128 x 128 grid, against 0.040 with the rays' own
+directions (the image was 8 um too near the axis). The two differ by the ray's transverse
+aberration over the pupil distance, so only where the spot is large against it (60 um at 39 mm
+here); every other design's PSF agrees to 0.005 either way. The phase at P is that on the sphere
+either way. The tilt behind the RMS stays in the rays' cosines: Zemax takes it out in pupil
+coordinates, which the rays' cosines match better than the sphere's would (0.353 / 0.209 against
+0.343 / 0.198, for Zemax's map 0.347 / 0.207).
+N: what #198 found in Zemax, none of it copied. (1) Its Strehl is the largest pixel of its PSF
+grid: `cut_cone_object_point` 1 mm, our PSF equals Zemax's pixel for pixel (0.1334 on the chief
+ray's pixel, 0.133 in Zemax), but its peak, 0.172, falls 0.9 um between 2 um pixels. (2) Its
+Huygens PSF sums over the reference sphere of the opposite sign (its Wavefront Map and OPD are
+right) whenever its reported exit pupil position is positive: `fold_one_up`, `fold_one_away`,
+`fold_clipping_mirror` (one mirror: +39 mm, though the pupil is real) and
+`immersion_object_under_coverslip` (+1.4 mm, virtual) agree with us to 0.002 to 0.006 over the
+grid with the sign reversed, and not otherwise; where it is negative (`fold_periscope`,
+`fold_out_of_plane`, -39 mm) to 0.003 as it is. So the same optics give Strehl 0.089 through two
+mirrors and 0.077 through one. Reversed, our Strehl: `fold_clipping_mirror` 2 deg 0.157 (Zemax
+0.157); as we sum it 0.2383 (was 0.2012); `fold_one_up` 0.0903 (0.0898); coverslip 0.954 against
+0.961 (0.962 reversed).

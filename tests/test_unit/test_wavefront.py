@@ -11,6 +11,7 @@ from raycrafter.core import examples
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.overlays import exit_pupil_distance_mm
 from raycrafter.core.wavefront import (
+    _directions_from_sphere,
     _to_reference_sphere_mm,
     compute_psf,
     pupil_grid,
@@ -267,7 +268,8 @@ def test_a_design_with_nothing_cut_is_traced_over_the_whole_pupil_as_before():
     """#174: the grid is laid over the light that gets through only where something is cut;
     the numbers of the default bench are those it gave before (recorded from the old code; the
     Strehl ratio and RMS wavefront moved at #199, when the phase became that about the exit
-    pupil's sphere, as Zemax gives it)."""
+    pupil's sphere, as Zemax gives it; the sum of the PSF picture at #198, when its waves took the
+    directions of the sphere's wavelets: this bench is strongly aberrated)."""
     state = Bench()._state()
 
     (wave,) = trace_wavefronts(state, [state.selected_field], 65)
@@ -279,7 +281,7 @@ def test_a_design_with_nothing_cut_is_traced_over_the_whole_pupil_as_before():
     assert wave.fraction_through == 1.0
     assert result.strehl == pytest.approx(0.04105169155896712, abs=1e-9)
     assert result.rms_wavefront_waves == pytest.approx(0.44752599836970114, abs=1e-9)
-    assert result.intensity.sum() == pytest.approx(40.607784859017094, abs=1e-9)
+    assert result.intensity.sum() == pytest.approx(41.72463344537726, abs=1e-9)
     assert mtf.frequency[-1] == pytest.approx(90.12786154223886, abs=1e-9)
     assert mtf.tangential[30] == pytest.approx(0.03930996135815978, abs=1e-9)
 
@@ -376,3 +378,80 @@ def test_a_fold_relay_at_two_degrees_has_the_wavefront_and_mtf_zemax_gives():
         assert np.interp(frequency, mtf.frequency, mtf.sagittal) == pytest.approx(
             sagittal, abs=0.012
         )
+
+
+def test_the_wavelets_of_the_psf_go_from_the_spheres_points_to_the_chief_rays_image():
+    """#198: each ray's wavelet reaches the image from where it meets the reference sphere, along
+    the line to the chief ray's image, not along the ray's own direction (they differ by the
+    ray's transverse aberration over the pupil distance); a plane, or a miss, keeps the ray's."""
+    point = np.array([0.0, 0.0, 0.0])
+    radius = 40.0
+    # A ray 0.05 mm to the side of the image that runs along z, beside one that is aimed at it.
+    aimed = np.array([0.0, 0.0, 1.0])
+    positions = np.array([[0.0, 0.05, 0.0], [0.0, 0.05, 0.0], [0.0, 0.05, 0.0]])
+    directions = np.array([aimed, [0.0, -0.001, 1.0], [0.0, 0.0, 1.0]])
+    directions[1] /= np.linalg.norm(directions[1])
+
+    real = _directions_from_sphere(point, positions, directions, radius)
+    virtual = _directions_from_sphere(point, positions, directions, -radius)
+    plane = _directions_from_sphere(point, positions, directions, float("inf"))
+
+    assert plane == pytest.approx(directions)
+    assert np.linalg.norm(real, axis=1) == pytest.approx(1.0)
+    # The rays 0 and 2 run alike and cross the sphere at the same place, so they share a wavelet;
+    # the one that leans towards the axis crosses it a little nearer in.
+    assert real[0] == pytest.approx(real[2])
+    sphere_point = np.array([0.0, 0.05, -np.sqrt(radius**2 - 0.05**2)])
+    assert real[0] == pytest.approx(-sphere_point / radius)
+    assert real[0][1] < 0.0 < real[0][2]  # towards the axis: not along the ray
+    assert real[1][1] != pytest.approx(real[0][1], abs=1e-6)
+    # For a virtual pupil the sphere is met beyond the image, and the wave is still going forward.
+    assert virtual[0] == pytest.approx(real[0] * np.array([1.0, -1.0, 1.0]))
+    far = _directions_from_sphere(point, positions, directions, 0.01)  # the sphere is missed
+    assert far == pytest.approx(directions)
+    assert _directions_from_sphere(point, positions, directions, -0.0) == pytest.approx(directions)
+
+
+def test_the_psf_of_a_fold_relay_at_two_degrees_is_zemaxs_huygens_psf():
+    """#198: Zemax's Huygens PSF of the 2 degree field of evaluation's ``fold_periscope`` and
+    ``fold_out_of_plane`` (an even number of mirrors: after one mirror its pupil sphere has the
+    wrong sign, so ``fold_one_up`` is not a fair test), 4 um apart along the line through its
+    peak, 32 to 88 um from the chief ray's image. Strehl 0.0887 on its grid. The image of the
+    sum over the rays' own directions peaked 8 um too near the axis and 0.025 lower there."""
+    bench = folded_relay(2.0)
+    state = bench.state()
+    (wave,) = trace_wavefronts(state, [state.selected_field], 65)
+    zemax = np.array(
+        [0.016, 0.027, 0.045, 0.065, 0.081, 0.088, 0.086, 0.083, 0.085, 0.089, 0.085, 0.070,
+         0.049, 0.032, 0.025]
+    )  # fmt: skip
+
+    ours = wave.intensity(np.array([0.0]), np.arange(8, 23) * 4e-3)[:, 0]
+
+    assert ours == pytest.approx(zemax, abs=0.005)
+    assert bench.psf().strehl == pytest.approx(0.0887, abs=0.004)
+    assert bench.psf().peak_um[1] == pytest.approx(68.0, abs=4.0)
+
+
+def test_a_psf_on_a_grid_reads_its_strehl_ratio_from_the_pixels_as_zemaxs_huygens_psf_does():
+    """#198: the 1 mm field of evaluation's ``cut_cone_object_point``. Its PSF peak, 0.172, lies
+    0.9 um from the chief ray's image; Zemax's Huygens PSF on 2 um pixels centred on that image
+    reads 0.133 as its Strehl ratio (and has our pixel values: 0.133, 0.114 next to it). On finer
+    pixels the largest one is the peak."""
+    bench = Bench(empty=True)
+    bench.add_lens("AC254-100-A", 400.0)
+    bench.set_finite_object()
+    bench.set_source_z(0.0)
+    bench.set_field(0, height_y_mm=1.0, numerical_aperture=0.04, wavelength_nm=555.0)
+    bench.set_image_z(536.2874251401599)
+
+    coarse = bench.psf(pixel_um=2.0)
+    fine = bench.psf(pixel_um=0.1)
+
+    assert bench.psf().strehl_on_grid != bench.psf().strehl_on_grid  # NaN: no grid asked for
+    assert coarse.strehl == pytest.approx(0.172, abs=0.002)
+    assert coarse.strehl_on_grid == pytest.approx(0.133, abs=0.002)
+    assert coarse.intensity.shape == (128, 128)
+    assert coarse.intensity[64, 64] == pytest.approx(0.1334, abs=0.002)  # at the chief ray
+    assert coarse.intensity[65, 64] == pytest.approx(0.114, abs=0.003)  # 2 um further along y
+    assert fine.strehl_on_grid == pytest.approx(coarse.strehl, abs=0.002)
