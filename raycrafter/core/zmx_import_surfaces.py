@@ -181,6 +181,25 @@ class AirAperture:
 
 
 @dataclass
+class MediumFace:
+    """A flat surface with a medium behind it, to become an aperture element that holds it (#189).
+
+    It is the wall of a chamber, or a dummy surface inside a medium: no lens of its own, but
+    where the medium of a gap begins. ``zmx_media`` says when a surface is one. Sizes as for
+    ``AirAperture``; ``aperture`` is the file's aperture on the surface (None if it has none),
+    ``semi_diameter_mm`` its drawn size (DIAM).
+    """
+
+    surface_number: int
+    file_number: int
+    comment: str
+    medium: str
+    aperture: ClearAperture | None = None
+    semi_diameter_mm: float | None = None
+    unsupported: str = ""
+
+
+@dataclass
 class SurfaceGrouping:
     """The file's surfaces turned into lenses, plus what could not be turned into anything.
 
@@ -196,6 +215,9 @@ class SurfaceGrouping:
     air_apertures : list of AirAperture
         Apertures on surfaces in air, in the file's order. The stop's is taken out when it
         is made the stop aperture; ``zmx_import_apertures`` turns the others into elements.
+    medium_faces : list of MediumFace
+        The flat surfaces behind which a medium begins and that no lens holds; they become
+        apertures in the same way (``zmx_import_apertures.apertures_from_air``).
     image_z : float
         z of the image plane.
     """
@@ -204,6 +226,7 @@ class SurfaceGrouping:
     lens_surface_numbers: list[list[int]] = field(default_factory=list)
     lens_surface_has_file_aperture: list[list[bool]] = field(default_factory=list)
     air_apertures: list[AirAperture] = field(default_factory=list)
+    medium_faces: list[MediumFace] = field(default_factory=list)
     image_z: float = 0.0
     image_in_glass: bool = False
 

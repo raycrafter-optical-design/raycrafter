@@ -23,6 +23,9 @@ Image Space", so that its distortion is measured on the angles of the leaving ra
 A Gaussian beam profile is written as Zemax's Gaussian pupil apodization with factor 1
 (``set_gaussian_apodization``), where the file's entrance pupil is the beam's edge.
 
+A gap's medium is the glass of the surface in front of it, and is written as a model glass
+(``zmx_media``, which says how a window's material and the image's medium are written too).
+
 Fold mirrors are not in the system Optiland writes (a mirror changes no distance). Their
 folds are put into the corrected text as the last step, by ``zmx_fold_export``: a coordinate
 break, the mirror and a second break for each, with the signs of the surfaces behind an odd
@@ -56,6 +59,7 @@ from raycrafter.core.optic_builder import (
 from raycrafter.core.state import BeamField, ObjectPoint, OpticalState, PlacedLens
 from raycrafter.core.stop import filled_stop
 from raycrafter.core.zmx_fold_export import check_foldable, insert_folds, without_mirrors
+from raycrafter.core.zmx_media import named_model_glasses, window_catalogues
 from raycrafter.core.zmx_toroid import write_image_toroid
 from raycrafter.lenscatalog import vendors
 
@@ -91,7 +95,8 @@ def save_zmx(state: OpticalState, file_path: str) -> None:
         lines = scratch.read_text(encoding="utf-8").split("\n")
     # First, as it numbers the surfaces as the optic does.
     lines = write_aspheric_coefficients(lines, aspheric_coefficients(optic))
-    lines = write_model_glasses(lines, model_glasses(optic))
+    lines = write_model_glasses(lines, {**model_glasses(optic), **named_model_glasses(optic)})
+    lines = take_out_image_glass(lines)
     lines = fix_semi_diameters(lines)
     lines = write_image_toroid(lines, image_shape(straight))
     lines = set_glass_catalogues(lines, glass_catalogues(straight))
@@ -259,6 +264,18 @@ def write_model_glasses(
     return corrected
 
 
+def take_out_image_glass(lines: list[str]) -> list[str]:
+    """Remove the glass line of the image surface.
+
+    Optiland gives the image surface the medium the image is in, which it needs to trace the
+    system. Zemax ignores a glass on the image surface: the medium the image is in is the glass
+    of the surface in front of it. Left in, the line would only mislead.
+    """
+    blocks = _surface_blocks(lines)
+    blocks[-1] = [line for line in blocks[-1] if not line.startswith("  GLAS ")]
+    return [line for block in blocks for line in block]
+
+
 def fix_semi_diameters(lines: list[str]) -> list[str]:
     """Give every surface with a round aperture a fixed semi-diameter of the same size.
 
@@ -288,10 +305,11 @@ def fix_semi_diameters(lines: list[str]) -> list[str]:
 
 
 def glass_catalogues(state: OpticalState) -> list[str]:
-    """The Zemax glass catalogues the bench's lenses need, each once, in bench order.
+    """The Zemax glass catalogues the bench's lenses and windows need, each once, in bench order.
 
-    They are those named (``GCAT``) in the vendors' own files for the lenses. A bench with
-    no catalogue lens gets ``DEFAULT_GLASS_CATALOGUE``.
+    They are those named (``GCAT``) in the vendors' own files for the lenses, and those that
+    hold a window's material (``zmx_media.window_catalogues``). A bench with neither gets
+    ``DEFAULT_GLASS_CATALOGUE``.
     """
     catalog = vendors.load_catalog()
     names: list[str] = []
@@ -304,6 +322,7 @@ def glass_catalogues(state: OpticalState) -> list[str]:
         for line in entry.zmx_text.splitlines():
             if line.startswith("GCAT "):
                 names += line.split()[1:]
+    names += window_catalogues(state)
     return list(dict.fromkeys(names)) or [DEFAULT_GLASS_CATALOGUE]
 
 

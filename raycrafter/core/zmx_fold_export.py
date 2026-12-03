@@ -55,6 +55,7 @@ import math
 import unicodedata
 from dataclasses import dataclass
 
+from raycrafter.core.materials import AIR, material_label
 from raycrafter.core.state import (
     AXIS_START_Z,
     AnyElement,
@@ -85,9 +86,21 @@ def without_mirrors(state: OpticalState) -> OpticalState:
 
 
 def check_foldable(state: OpticalState) -> None:
-    """Raise ValueError unless every mirror's direction can be written to a ZMX file."""
-    for number, mirror in enumerate(mirrors_of(state), start=1):
-        direction_deg(mirror, number)
+    """Raise ValueError unless every mirror's direction can be written to a ZMX file, and none
+    stands in a medium (the mirror's gap in front of it and behind it must be air)."""
+    number = 0
+    for index, element in enumerate(state.elements):
+        if not isinstance(element, PlacedMirror):
+            continue
+        number += 1
+        direction_deg(element, number)
+        for medium in (state.medium_behind(index - 1), element.medium_after):
+            if medium != AIR:
+                label = f' "{element.label}"' if element.label else ""
+                raise ValueError(
+                    f"Fold mirror {number}{label} stands in {material_label(medium).lower()}. "
+                    "A ZMX file of a mirror in a medium cannot be written yet: put it in air."
+                )
 
 
 def direction_deg(mirror: PlacedMirror, number: int) -> float:

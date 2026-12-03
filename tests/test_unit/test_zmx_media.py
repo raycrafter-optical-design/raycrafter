@@ -1,0 +1,496 @@
+"""Media and windows in Zemax files, both ways (#189, #181).
+
+The physics checks: the image of the excitation-chamber file (a model glass from a flat face
+to the image) is where Zemax puts it, and a hand calculation of the paraxial image distance
+inside the glass agrees; the analyses that need a focus behind the last element then work, and
+agree with the numbers in Zemax's own analysis of that file.
+"""
+
+import warnings
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+from raycrafter.core import OpticalModel, focusing, mtf
+from raycrafter.core.examples import basic_microscope
+from raycrafter.core.gaps import SOURCE_GAP_INDEX
+from raycrafter.core.materials import (
+    CARGILLE_FF,
+    CARGILLE_LDF,
+    DIAMOND,
+    GLYCEROL,
+    ISO_OIL,
+    WATER,
+)
+from raycrafter.core.media import medium_index, set_gap_medium
+from raycrafter.core.prescription import model_glass_name
+from raycrafter.core.state import BeamField, OpticalState, PlacedAperture, PlacedMirror
+from raycrafter.core.windows import make_window
+from raycrafter.core.zmx_export import save_zmx
+from raycrafter.core.zmx_import import ZmxImportError, load_zmx
+from raycrafter.core.zmx_import_surfaces import MediumFace
+from raycrafter.core.zmx_left_out import left_out_of_zmx
+from raycrafter.core.zmx_media import (
+    d_line_numbers,
+    face_semi_diameter_mm,
+    medium_for_glass,
+)
+from raycrafter.lenscatalog.catalog import UNCOATED
+
+CHAMBER_FILE = Path(__file__).parent.parent / "data" / "zemax" / "excitation_chamber.zmx"
+CHAMBER_GLASS = model_glass_name(1.56, 64.167336)  # the block's model glass (dPgF left out)
+
+HEADER = """VERS 260127 957 1055371 01055371
+MODE SEQ
+UNIT MM X W X CM MR CPMM LU
+ENPD 4
+GCAT SCHOTT
+FTYP 0 0 1 1 0 0 0
+XFLN 0
+YFLN 0
+WAVM 1 0.55 1
+PWAV 1
+SURF 0
+  TYPE STANDARD
+  CURV 0.0
+  DISZ INFINITY
+"""
+IMAGE = "  TYPE STANDARD\n  CURV 0.0\n  DISZ 0\n"
+LENS_FRONT = "  STOP\n  TYPE STANDARD\n  CURV 0.02\n  DISZ 5\n  GLAS N-BK7 0 0 1.5 64 0 0 0 0 0 0\n  FLAP 0 12.7 0\n"
+LENS_BACK_AIR = "  TYPE STANDARD\n  CURV -0.02\n  DISZ 20\n  FLAP 0 12.7 0\n"
+LENS_BACK_WATER = LENS_BACK_AIR.replace("DISZ 20\n", "DISZ 20\n  GLAS WATER 0 0 1.33 55\n")
+WINDOW_FRONT = "  TYPE STANDARD\n  CURV 0.0\n  DISZ 3\n  GLAS SILICA 0 0 1.46 67\n  FLAP 0 12.7 0\n"
+WINDOW_BACK = "  TYPE STANDARD\n  CURV 0.0\n  DISZ 40\n  FLAP 0 12.7 0\n"
+MODEL_BLOCK_FRONT = (
+    "  STOP\n  TYPE STANDARD\n  CURV 0.0\n  DISZ 30\n  GLAS ___BLANK 1 0 1.56 64.17 0 0 0 0 0 0\n"
+)
+
+
+def write_zmx(tmp_path: Path, *surfaces: str) -> str:
+    """A file of the surfaces given (the text after each "SURF n"), numbered from 1, then the
+    image."""
+    blocks = [*surfaces, IMAGE]
+    text = HEADER + "".join(f"SURF {number}\n{block}" for number, block in enumerate(blocks, 1))
+    path = tmp_path / "media.zmx"
+    path.write_text(text, encoding="utf-8")
+    return str(path)
+
+
+def load(path: str):
+    return load_zmx(path, OpticalModel().catalog)
+
+
+# ----------------------------------------------------------- the excitation chamber (#181)
+
+
+@pytest.fixture(scope="module")
+def chamber():
+    """The model with the evaluation's light-sheet chamber file imported."""
+    model = OpticalModel()
+    loaded = load_zmx(str(CHAMBER_FILE), model.catalog)
+    model.state = loaded.state
+    return model, loaded
+
+
+def test_the_chambers_block_is_a_medium_held_by_an_aperture_at_its_wall(chamber):
+    model, loaded = chamber
+    state = model.state
+    lens, wall = state.elements
+    assert wall.diameter_mm == pytest.approx(60.0)  # the file's own aperture (FLAP 30)
+    assert wall.z - lens.z == pytest.approx(30.85390356155)
+    assert wall.medium_after == CHAMBER_GLASS == state.image_medium()
+    assert state.image_z - wall.z == pytest.approx(30.0)
+    assert lens.medium_after == "air" and state.source_medium == "air"
+    assert not any("flat back face" in note for note in loaded.notes)
+    assert any("Surface 3 is a flat face with" in note for note in loaded.notes)
+
+
+def test_the_focus_in_the_block_is_found_so_the_analyses_that_need_one_work(chamber):
+    model, _ = chamber
+    state = model.state
+    spot = model.trace_fast().spots[0]
+    # Zemax's best focus is on the file's image plane, to 0.00002 mm.
+    assert focusing.real_focus_z(state, spot) == pytest.approx(state.image_z, abs=2e-3)
+    assert model.autofocus() == pytest.approx(state.image_z, abs=2e-3)
+    for index in range(len(state.fields)):
+        assert mtf.compute_mtf(state, index).unavailable_reason == ""
+        assert model.compute_polychromatic_mtf(index).unavailable_reason == ""
+        state.selected_field_index = index
+        assert model.compute_psf().unavailable_reason == ""
+    state.selected_field_index = 0
+    assert model.compute_wavefront_vs_field().unavailable_reason == ""
+
+
+def test_the_chambers_numbers_agree_with_zemaxs_own_analysis(chamber):
+    """Zemax (OpticStudio 2024, 2026-12-02, evaluation ``paraxial_excitation_chamber``): RMS
+    wavefront 0.1462 waves (wavefront map), Huygens PSF Strehl 0.448 and FFT MTF 0.3837 at
+    100 and 0.14575 at 150 cycles/mm, on the file's image plane (not at the best focus).
+    The small differences come from the model glass: Zemax's dispersion formula differs from
+    RayCrafter's estimate."""
+    model, _ = chamber
+    model.state.selected_field_index = 0
+    psf = model.compute_psf()
+    assert psf.rms_wavefront_waves == pytest.approx(0.1462, abs=0.001)
+    assert psf.strehl == pytest.approx(0.448, abs=0.01)
+    result = mtf.compute_mtf(model.state, 0)
+    for frequency, zemax in ((50, 0.7310), (100, 0.3837), (150, 0.14575), (200, 0.0645)):
+        assert np.interp(frequency, result.frequency, result.tangential) == pytest.approx(
+            zemax, abs=0.005
+        )
+
+
+def test_the_paraxial_image_inside_the_block_is_where_the_hand_calculation_puts_it():
+    # An ideal lens focuses a narrow beam f = 50 mm behind it in air. The block's face is 30.854
+    # mm behind the lens, so the rest of that distance, 19.146 mm, is n times longer inside.
+    model = OpticalModel()
+    state = load(str(CHAMBER_FILE)).state
+    lens, wall = state.elements
+    beam = state.fields[0]
+    state.fields = [BeamField(diameter_mm=0.1, wavelength_nm=beam.wavelength_nm)]
+    model.state = state
+    n = medium_index(wall.medium_after, beam.wavelength_nm)
+    expected_z = wall.z + n * (lens.z + 50.0 - wall.z)
+
+    spot = model.trace_fast().spots[0]
+    assert focusing.real_focus_z(state, spot) == pytest.approx(expected_z, abs=0.005)
+
+
+# ---------------------------------------------------------- media between elements and windows
+
+
+def test_a_glass_behind_a_lens_that_is_water_becomes_the_lens_medium_and_a_window_follows(tmp_path):
+    loaded = load(write_zmx(tmp_path, LENS_FRONT, LENS_BACK_WATER, WINDOW_FRONT, WINDOW_BACK))
+    lens, window = loaded.state.elements
+
+    assert lens.medium_after == WATER and window.medium_after == "air"
+    assert [surface.material_after for surface in lens.surfaces] == ["N-BK7", "air"]
+    assert window.window is not None
+    assert (window.window.material, window.window.thickness_mm) == ("SILICA", 3.0)
+    assert window.window.coating == UNCOATED
+    assert window.semi_aperture == pytest.approx(12.7)
+    assert window.z - lens.back_z == pytest.approx(20.0)  # the water gap is the file's
+    assert loaded.state.image_medium() == "air"
+    assert any("the glass after surface 2 is water" in note for note in loaded.notes)
+
+
+def test_rays_through_a_water_gap_agree_with_optilands_trace_of_the_file(tmp_path):
+    # Optiland reads "WATER" as its own water, so compare with RayCrafter's with a model glass
+    # (both use Optiland's model-glass formula there).
+    back = LENS_BACK_AIR.replace("DISZ 20\n", "DISZ 20\n  GLAS ___BLANK 1 0 1.4 60 0 0 0 0 0 0\n")
+    path = write_zmx(tmp_path, LENS_FRONT, back, WINDOW_FRONT, WINDOW_BACK)
+    state = load(path).state
+    model = OpticalModel()
+    model.state = state
+    assert state.elements[0].medium_after == model_glass_name(1.4, 60.0)
+
+    from optiland.fileio import load_zemax_file
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        optic = load_zemax_file(path)
+    optic.trace_generic(0.0, 0.0, 0.0, 1.0, 0.55)  # the top of the pupil
+    expected_mm = float(np.asarray(optic.surfaces.y)[-1][0])
+    # The imported window is silica, from the catalogue: its index is Optiland's, as the file's.
+    assert np.max(model.trace_fast().spots[0].y) == pytest.approx(expected_mm, abs=1e-9)
+
+
+def test_a_wall_into_a_medium_before_a_window_is_an_aperture_that_holds_it(tmp_path):
+    wall = "  TYPE STANDARD\n  CURV 0.0\n  DISZ 10\n  GLAS WATER 0 0 1.33 55\n  DIAM 15 1 0 0 1\n"
+    loaded = load(write_zmx(tmp_path, LENS_FRONT, LENS_BACK_AIR, wall, WINDOW_FRONT, WINDOW_BACK))
+    lens, aperture, window = loaded.state.elements
+
+    assert isinstance(aperture, PlacedAperture) and aperture.medium_after == WATER
+    assert aperture.z - lens.back_z == pytest.approx(20.0)
+    assert window.z - aperture.z == pytest.approx(10.0)
+    # The file sets no aperture there: the drawn semi-diameter (15 mm, rounded up) is the size,
+    # as the rays (6 mm) are narrower.
+    assert aperture.diameter_mm == pytest.approx(30.02)
+    assert loaded.state.medium_behind(1) == WATER and loaded.state.medium_behind(0) == "air"
+
+
+def test_the_stop_on_a_wall_is_the_aperture_that_holds_the_medium(tmp_path):
+    wall = (
+        "  STOP\n  TYPE STANDARD\n  CURV 0.0\n  DISZ 10\n  GLAS WATER 0 0 1.33 55\n  CLAP 0 5 0\n"
+    )
+    lens_front = LENS_FRONT.replace("  STOP\n", "")
+    loaded = load(write_zmx(tmp_path, lens_front, LENS_BACK_AIR, wall, WINDOW_FRONT, WINDOW_BACK))
+    apertures = [e for e in loaded.state.elements if isinstance(e, PlacedAperture)]
+
+    assert len(apertures) == 1  # one aperture, not a stop and a wall
+    assert apertures[0].is_stop and apertures[0].medium_after == WATER
+    assert apertures[0].diameter_mm == pytest.approx(10.0)
+
+
+def test_a_wall_in_front_of_the_source_plane_is_left_out_and_the_user_is_told(tmp_path):
+    wall = "  TYPE STANDARD\n  CURV 0.0\n  DISZ 5\n  GLAS WATER 0 0 1.33 55\n"
+    loaded = load(write_zmx(tmp_path, wall, LENS_FRONT, LENS_BACK_AIR))
+
+    assert len(loaded.state.elements) == 1
+    assert any(
+        "Surface 1 is a flat face with water behind it but is at or in front of the source plane"
+        in note
+        for note in loaded.notes
+    )
+
+
+def test_a_model_glass_with_a_curved_front_up_to_the_image_keeps_the_flat_back_face(tmp_path):
+    # A medium would have to start at a flat face or after a lens: this is a lens that runs to
+    # the image, as before (#178).
+    front = MODEL_BLOCK_FRONT.replace("CURV 0.0", "CURV 0.02")
+    loaded = load(write_zmx(tmp_path, front))
+    (block,) = loaded.state.elements
+
+    assert block.back_z == pytest.approx(loaded.state.image_z)
+    assert block.surfaces[1].is_flat and loaded.state.image_medium() == "air"
+    assert any("image is inside the glass behind surface 1" in note for note in loaded.notes)
+
+
+def test_a_catalogue_glass_block_up_to_the_image_keeps_the_flat_back_face(tmp_path):
+    block = MODEL_BLOCK_FRONT.replace("___BLANK 1 0 1.56 64.17", "N-BK7 0 0 1.5 64")
+    loaded = load(write_zmx(tmp_path, block))
+
+    assert loaded.state.image_medium() == "air"
+    assert loaded.state.elements[0].surfaces[1].is_flat
+    assert any("model glass that starts at a flat surface" in note for note in loaded.notes)
+
+
+# ------------------------------------------------------------------------------ plates
+
+
+def test_a_flat_plate_of_a_window_material_is_a_window(tmp_path):
+    plate = "  STOP\n  TYPE STANDARD\n  CURV 0.0\n  DISZ 3\n  GLAS N-BK7 0 0 1.5 64 0 0 0 0 0 0\n  FLAP 0 10 0\n"
+    back = "  TYPE STANDARD\n  CURV 0.0\n  DISZ 50\n  FLAP 0 10 0\n"
+    loaded = load(write_zmx(tmp_path, plate, back))
+    (window,) = loaded.state.elements
+
+    assert window.window is not None and window.window.material == "N-BK7"
+    assert window.semi_aperture == pytest.approx(10.0)
+    assert not any("Imported lens" in note for note in loaded.notes)
+
+
+def test_a_plate_whose_faces_have_different_apertures_stays_an_imported_lens(tmp_path):
+    plate = "  STOP\n  TYPE STANDARD\n  CURV 0.0\n  DISZ 3\n  GLAS N-BK7 0 0 1.5 64 0 0 0 0 0 0\n  FLAP 0 10 0\n"
+    back = "  TYPE STANDARD\n  CURV 0.0\n  DISZ 50\n  FLAP 0 8 0\n"
+    loaded = load(write_zmx(tmp_path, plate, back))
+    (lens,) = loaded.state.elements
+
+    assert lens.window is None and lens.part_number == "Imported lens 1"
+
+
+# --------------------------------------------------------------------- what is a medium
+
+
+def test_which_glasses_are_media():
+    assert medium_for_glass("air") == "air"
+    assert medium_for_glass("WATER") == medium_for_glass("water") == WATER
+    assert medium_for_glass("N-BK7") is None
+    custom = model_glass_name(1.45, 50.0)
+    assert medium_for_glass(custom) == custom
+
+
+@pytest.mark.parametrize("medium", [WATER, GLYCEROL, CARGILLE_LDF, CARGILLE_FF])
+def test_a_model_glass_with_a_built_in_media_numbers_is_that_medium(medium):
+    index, abbe = d_line_numbers(medium)
+    assert medium_for_glass(model_glass_name(index, abbe)) == medium
+
+
+def test_a_medium_face_is_as_wide_as_its_aperture_or_else_the_rays_need():
+    face = MediumFace(3, 3, "", WATER, semi_diameter_mm=15.0)
+    assert face_semi_diameter_mm(MediumFace(3, 3, "", WATER), None)[0] == 12.7
+    assert face_semi_diameter_mm(face, None)[0] == 15.01  # rounded up
+    assert face_semi_diameter_mm(face, 20.001)[0] == 20.01  # up, so that no ray is blocked
+    # ``ClearAperture`` radius, when the file has one
+    from raycrafter.core.zmx_import_surfaces import ClearAperture
+
+    sized = MediumFace(3, 3, "", WATER, aperture=ClearAperture(7.5), semi_diameter_mm=15.0)
+    assert face_semi_diameter_mm(sized, 20.0)[0] == 7.5
+
+
+# --------------------------------------------------------------------------------- export
+
+
+def written_lines(state: OpticalState, tmp_path: Path) -> list[str]:
+    path = tmp_path / "out.zmx"
+    save_zmx(state, str(path))
+    return path.read_text(encoding="utf-8").splitlines()
+
+
+def glass_lines(lines: list[str]) -> list[list[str]]:
+    return [line.split() for line in lines if line.startswith("  GLAS ")]
+
+
+def bench_with_media(medium: str, window_material: str = "N-BK7") -> OpticalState:
+    """An ideal lens, then a window, with ``medium`` behind both."""
+    model = OpticalModel()
+    lens = model.make_paraxial_lens(100.0, z=10.0)
+    window = make_window(25.4, 2.0, window_material, z=60.0)
+    lens.medium_after = window.medium_after = medium
+    return OpticalState(
+        elements=[lens, window],
+        fields=[BeamField(diameter_mm=4.0)],
+        image_z=200.0,
+    )
+
+
+@pytest.mark.parametrize("medium", [WATER, GLYCEROL, CARGILLE_LDF, CARGILLE_FF])
+def test_each_medium_is_written_as_a_model_glass_with_its_numbers(medium, tmp_path):
+    glass = glass_lines(written_lines(bench_with_media(medium), tmp_path))
+
+    n_d, abbe_d = d_line_numbers(medium)
+    # The ideal lens's and the window's back: each gap's medium.
+    media = [words for words in glass if words[1] == "___BLANK"]
+    assert len(media) == 2
+    for words in media:
+        assert float(words[4]) == pytest.approx(n_d, abs=1e-12)
+        assert float(words[5]) == pytest.approx(abbe_d, abs=1e-12)
+    assert ["N-BK7"] == [words[1] for words in glass if words[1] != "___BLANK"]
+
+
+def test_water_has_the_published_numbers_in_the_file(tmp_path):
+    glass = glass_lines(written_lines(bench_with_media(WATER), tmp_path))
+    assert float(glass[0][4]) == pytest.approx(1.3334, abs=3e-4)  # Daimon and Masumura, n_d
+    assert float(glass[0][5]) == pytest.approx(55.8, abs=0.3)  # the Abbe number V_d
+
+
+def test_a_custom_medium_keeps_its_own_numbers(tmp_path):
+    custom = model_glass_name(1.45, 50.0)
+    glass = glass_lines(written_lines(bench_with_media(custom), tmp_path))
+    words = next(words for words in glass if words[1] == "___BLANK")
+    assert (float(words[4]), float(words[5])) == pytest.approx((1.45, 50.0))
+
+
+def test_the_image_surface_has_no_glass_line(tmp_path):
+    lines = written_lines(bench_with_media(WATER), tmp_path)
+    last_block = lines[max(n for n, line in enumerate(lines) if line.startswith("SURF ")) :]
+    assert not any(line.startswith("  GLAS ") for line in last_block)
+
+
+def test_an_object_in_a_medium_is_the_glass_of_surface_zero(tmp_path):
+    state = basic_microscope()
+    set_gap_medium(state, SOURCE_GAP_INDEX, WATER)
+    lines = written_lines(state, tmp_path)
+    object_block = lines[lines.index("SURF 0") : lines.index("SURF 1")]
+    assert any(line.startswith("  GLAS ___BLANK") for line in object_block)
+
+
+@pytest.mark.parametrize(
+    ("material", "model_glass"),
+    [("N-BK7", False), ("SILICA", False), ("CAF2", False), (DIAMOND, True), ("BOROFLOAT33", True)],
+)
+def test_a_window_material_is_named_where_the_vendors_files_name_it_else_a_model_glass(
+    material, model_glass, tmp_path
+):
+    state = bench_with_media("air", material)
+    lines = written_lines(state, tmp_path)
+    window_glass = glass_lines(lines)[0]
+
+    assert (window_glass[1] == "___BLANK") == model_glass
+    if not model_glass:
+        assert window_glass[1] == material
+        catalogues = next(line for line in lines if line.startswith("GCAT ")).split()[1:]
+        assert "SCHOTT" in catalogues
+        if material in ("SILICA", "CAF2"):
+            assert "INFRARED" in catalogues
+
+
+def test_a_fold_mirror_in_a_medium_is_refused_before_anything_is_written(tmp_path):
+    model = OpticalModel()
+    lens = model.make_paraxial_lens(100.0, z=10.0)
+    mirror = PlacedMirror(z=60.0)
+    mirror.medium_after = WATER
+    state = OpticalState(
+        elements=[lens, mirror], fields=[BeamField(diameter_mm=4.0)], image_z=200.0
+    )
+    path = tmp_path / "mirror.zmx"
+
+    with pytest.raises(ValueError, match="stands in water"):
+        save_zmx(state, str(path))
+    assert not path.exists()
+
+
+def test_the_file_says_what_it_does_not_keep_of_media_and_windows(tmp_path):
+    plain = left_out_of_zmx(bench_with_media("air"))
+    assert plain == []
+
+    left_out = left_out_of_zmx(bench_with_media(WATER))
+    assert any("exact dispersion" in item for item in left_out)
+
+    state = bench_with_media("air")
+    state.elements[1] = make_window(25.4, 2.0, "N-BK7", "Thorlabs A", z=60.0)
+    assert left_out_of_zmx(state) == ["the coatings of windows"]
+
+
+# --------------------------------------------------------------------- the round trip
+
+
+@pytest.mark.parametrize("medium", [WATER, GLYCEROL, CARGILLE_LDF, CARGILLE_FF])
+def test_media_and_a_window_survive_save_and_load(medium, tmp_path):
+    original = bench_with_media(medium, "SILICA")
+    path = tmp_path / "round.zmx"
+    save_zmx(original, str(path))
+
+    state = load(str(path)).state
+    lens, window = state.elements
+
+    assert lens.medium_after == window.medium_after == medium == state.image_medium()
+    assert window.window is not None and window.window.material == "SILICA"
+    assert window.window.thickness_mm == 2.0 and window.semi_aperture == pytest.approx(12.7)
+    assert window.z - lens.z == pytest.approx(50.0)
+
+
+def test_a_custom_medium_and_an_oil_survive_save_and_load_with_the_same_index(tmp_path):
+    for medium in (model_glass_name(1.45, 50.0), ISO_OIL):
+        path = tmp_path / "round.zmx"
+        save_zmx(bench_with_media(medium), str(path))
+
+        loaded_medium = load(str(path)).state.elements[0].medium_after
+
+        for wavelength_nm in (480.0, 546.0, 644.0):
+            assert medium_index(loaded_medium, wavelength_nm) == pytest.approx(
+                medium_index(medium, wavelength_nm), abs=2e-5
+            )
+
+
+def test_an_image_in_a_medium_after_a_lens_is_a_medium_again_and_focuses_where_it_did(tmp_path):
+    # An ideal lens focusing into glycerol: the image is where the bench had it.
+    model = OpticalModel()
+    lens = model.make_paraxial_lens(100.0, z=10.0)
+    lens.medium_after = GLYCEROL
+    original = OpticalState(elements=[lens], fields=[BeamField(diameter_mm=6.0)], image_z=300.0)
+    model.state = original
+    focus_z = model.autofocus()
+    path = tmp_path / "round.zmx"
+    save_zmx(model.state, str(path))
+
+    reloaded = OpticalModel()
+    reloaded.state = load(str(path)).state
+
+    assert reloaded.state.image_medium() == GLYCEROL
+    # (an imported file puts its first surface at z = 100 mm, so compare the distances)
+    reloaded_lens = reloaded.state.elements[0]
+    assert reloaded.autofocus() - reloaded_lens.z == pytest.approx(focus_z - lens.z, abs=1e-3)
+
+
+def test_a_microscope_in_water_keeps_its_object_medium_and_na(tmp_path):
+    original = basic_microscope()
+    set_gap_medium(original, SOURCE_GAP_INDEX, WATER)
+    path = tmp_path / "microscope.zmx"
+    save_zmx(original, str(path))
+
+    state = load(str(path)).state
+
+    assert state.source_medium == WATER
+    assert state.fields[0].numerical_aperture == pytest.approx(
+        original.fields[0].numerical_aperture, rel=1e-4
+    )
+
+
+def test_an_object_in_a_catalogue_glass_is_refused(tmp_path):
+    path = tmp_path / "glass_object.zmx"
+    save_zmx(basic_microscope(), str(path))
+    text = path.read_text().replace("SURF 0\n", "SURF 0\n  GLAS N-BK7 0 0 0 0 0 0 0 0 0 0\n", 1)
+    path.write_text(text)
+
+    with pytest.raises(ZmxImportError, match="cannot hold as a medium"):
+        load(str(path))

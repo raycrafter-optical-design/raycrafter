@@ -3,12 +3,13 @@
 ## Scope
 `c.project_file` `c.project_upgrades` `c.zmx_import` `c.zmx_import_surfaces`
 `c.zmx_import_apertures` `c.zmx_import_lenses` `c.zmx_import_fields` `c.zmx_import_object`
-`c.zmx_export` `c.zmx_fold_export`
+`c.zmx_media` `c.zmx_export` `c.zmx_fold_export`
 `c.zmx_toroid` `c.zmx_reimport`; the Bench file methods are
 `raycrafter.design_files` (scripting.md); File menu is `g.file_actions`.
 Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_export`
 `test_zmx_fold_export` `test_zemax_values` `test_zmx_left_out` `test_zmx_reimport`
-`test_zmx_import_apertures` `test_zmx_import_lens_apertures` `test_zmx_import_object`; gui `test_files`.
+`test_zmx_import_apertures` `test_zmx_import_lens_apertures` `test_zmx_import_object`
+`test_zmx_media`; gui `test_files`.
 
 ## Map
 - `c.project_file`: `.raycrafter` JSON (`raycrafter-project`, `FORMAT_VERSION`);
@@ -23,15 +24,20 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   `read_surface_extras` and every surface index are the unfolded text's; messages to the user
   use the file's numbers (`file_numbers`). `ImportedSource` keeps the original bytes.
 - `c.zmx_import_surfaces`: what OL does not read (OL workaround: SQAP, COMM, non-stop DIAM; see
-  `optiland_fix.md`): `SurfaceExtras`, `read_surface_extras`; the shared records `ClearAperture`,
+  `optiland_fix.md`): `SurfaceExtras`, `read_surface_extras`; the shared records `ClearAperture`, `MediumFace`,
   `AirAperture`, `SurfaceGrouping`; `FIRST_SURFACE_Z`, `first_surface_z` (surface 1's z: further on
   when a finite object would be in front of the axis start), `surface_z_values`.
 - `c.zmx_import_lenses`: `imported_lens` (unmatched glass lens: each surface keeps the file's
   aperture as `semi_aperture_mm`, the lens size is the widest, notes on annular/off-centre/obscured),
   `paraxial_lens_from_file`, `drawn_semi_aperture`.
+- `c.zmx_media`: media and windows in ZMX both ways (#189): `named_model_glasses` (media of our own
+  data and DIAMOND, BOROFLOAT33 written as `___BLANK` from their d-line n and V), `window_catalogues`,
+  `uses_named_medium` / `has_coated_window` (for `left_out_of_zmx`); reading: `medium_for_glass`,
+  `face_semi_diameter_mm`, `window_from_plate`. Its docstring says what a medium becomes.
 - `c.zmx_import_apertures`: `RayExtent`, `traced_ray_extent` (also finds where the rays meet
   each fold mirror), the notes on surfaces that block more than Zemax (per surface), `apertures_from_air`
-  (air apertures -> `PlacedAperture`s, or a note why not) and `make_room_for_image`.
+  (air apertures -> `PlacedAperture`s, or a note why not), `apertures_for_media` (a `MediumFace`
+  -> an aperture holding the medium) and `make_room_for_image`.
 - `c.zmx_import_fields`: stop (`mark_stop`, `stop_in_air`, `settle_stop_in_air`) and fields
   (`fields_from_optic` -> `ImportedFields`, field angles). Beams only: collimated, or converging
   to a virtual object (negative object distance).
@@ -54,8 +60,19 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
 - A model glass (`GLAS ___BLANK`) is read from the file text and named by its numbers
   (optics.md 261202); export writes it back (`write_model_glasses`).
 - Fields given as image heights become angles (`c.zmx_import_fields._field_angles_deg`, OL's chief rays).
-- Glass up to the image surface: `_lenses_from_surfaces` adds a flat face at the image (gap 0;
-  an edit that moves that lens restores `MIN_IMAGE_GAP_MM`). Image space in a medium: #181.
+- Media (#189, #181): in `_lenses_from_surfaces` a glass `zmx_media.medium_for_glass` accepts (model
+  glass, water) is a medium where something follows it that is not air-then-lens-back: behind a
+  lens's or window's back surface -> its `medium_after`; after a flat surface with no lens -> a
+  `MediumFace` -> an aperture holding it; an object's -> `source_medium`. So an image in a model
+  glass from a flat face or after a lens is an image in a medium (`focusing.real_focus_z` works).
+  Glass that cannot be a medium up to the image (catalogue glass, or a curved front) still gets
+  a flat face at the image (#178; gap 0, an edit that moves that lens restores
+  `MIN_IMAGE_GAP_MM`), with a note. A flat plate of a window material (equal round apertures)
+  is a window (`zmx_media.window_from_plate`).
+- Export of media: each gap's medium is the glass of the surface in front of it, written as
+  `___BLANK` (n_d, V_d); the image surface's glass line is taken out (`take_out_image_glass`); a
+  mirror in a medium is refused (`zmx_fold_export.check_foldable`); `left_out_of_zmx` says the
+  dispersion is estimated and that window coatings are not kept.
 - `c.zmx_import._read_optic` doubles a floating stop's size (OL workaround).
 - `c.zmx_import_fields.mark_stop`: a file's stop on a lens surface makes that lens the stop; the flds fill
   it only with FLOA. `stop_in_air` / `settle_stop_in_air`: a stop in air behind the first

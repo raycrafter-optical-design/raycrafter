@@ -93,19 +93,25 @@ def imported_lens(
         replace(surface, semi_aperture_mm=size_mm)
         for surface, size_mm in zip(surfaces, own_sizes_mm)
     ]
-    # The widest of the file's apertures and of the drawn sizes of the surfaces with none.
+    return PlacedLens(
+        part_number=name,
+        surfaces=surfaces_with_own_size,
+        semi_aperture=lens_semi_aperture(apertures, extras),
+        z=front_z,
+    )
+
+
+def lens_semi_aperture(apertures: list[ClearAperture | None], extras: list[SurfaceExtras]) -> float:
+    """The size of a lens (mm, semi-diameter): the widest of the file's apertures and of the
+    drawn sizes of the surfaces with none (``DEFAULT_SEMI_APERTURE_MM`` if the file gives no size)."""
+    own_sizes_mm = [aperture.semi_aperture_mm if aperture else None for aperture in apertures]
     drawn_mm = [
         surface.semi_diameter_mm
         for surface, size_mm in zip(extras, own_sizes_mm)
         if size_mm is None and surface.semi_diameter_mm
     ]
     sizes_mm = [size_mm for size_mm in own_sizes_mm if size_mm is not None] + drawn_mm
-    return PlacedLens(
-        part_number=name,
-        surfaces=surfaces_with_own_size,
-        semi_aperture=max(sizes_mm, default=DEFAULT_SEMI_APERTURE_MM),
-        z=front_z,
-    )
+    return max(sizes_mm, default=DEFAULT_SEMI_APERTURE_MM)
 
 
 def _note_what_is_not_imported(

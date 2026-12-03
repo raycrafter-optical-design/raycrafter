@@ -10,5 +10,10 @@ last `DIAM`) is the largest ray height it calculated there.
 | `keplerian_telescope.zmx` | the "Keplerian telescope" example (BK7, SF2, an ideal eye) |
 | `scan_relay.zmx` | the "4f scan system" example, the stop at the scanner |
 
+`excitation_chamber.zmx` is not a RayCrafter export: it is a Zemax file from the `evaluation`
+repo (`designs/from_zemax/paraxial_excitation_chamber`), an ideal lens and a 30 mm block of model
+glass (n 1.56) up to the image, a light-sheet chamber. The numbers of Zemax's analysis of it
+are in `test_zmx_media.py`.
+
 Not a file: the three afocal grid distortion values in `test_zemax_values.py` were read from
 the text of Zemax's Grid Distortion for the same system with "Afocal Image Space" ticked.

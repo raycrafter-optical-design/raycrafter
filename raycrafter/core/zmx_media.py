@@ -1,0 +1,265 @@
+"""Media and windows in Zemax files (#189, #181).
+
+Zemax holds the medium of a gap as the glass of the surface in front of it: the glass of
+surface 0 is the medium the object is in, and a lens's back surface names what follows it.
+RayCrafter keeps the medium of each gap with the element in front of it (``media``).
+
+Writing (``zmx_export``)
+------------------------
+Optiland writes a surface's glass by name, which Zemax can only read where it has the glass
+itself. Each medium Zemax may not have under that name, and every material of RayCrafter's own
+data, is therefore written as a model glass, ``GLAS ___BLANK 1 0 nd Vd 0 ...``, from its index
+and Abbe number at the d line (``named_model_glasses``). Zemax then finds its index at other
+wavelengths from those two numbers, which is a little different from RayCrafter's own data: the
+file says so (``zmx_left_out``). A custom medium is already a model glass. A window is two flat
+surfaces like any lens; its material is one the vendors' Zemax files name too (the catalogues
+that hold it are listed in ``window_catalogues``), or a model glass. The glass written on the
+image surface (the medium the image is in) is taken out: Zemax ignores it, and the medium
+is that of the surface before.
+
+Reading (``zmx_import``)
+------------------------
+A glass in a gap becomes a medium (``medium_for_glass``) if it is one RayCrafter can hold: a
+model glass, which becomes the built-in medium it was written from where its numbers are those
+of one, or Zemax's water. Another glass (a catalogue glass such as N-BK7) cannot be a medium;
+it stays glass, as before. Where a medium begins is decided in ``zmx_import``'s loop over the
+surfaces, which says what each case becomes; in short:
+
+- behind a lens's back surface (or a window's) it is that element's ``medium_after``;
+- after a flat surface with air or another medium in front and no lens of its own (a chamber's
+  wall, a dummy surface in the fluid) it needs an element to hold ``medium_after``: an
+  aperture at that plane (``MediumFace``). An open aperture has no surface (``media``), but a
+  set one is a flat surface, so the aperture is given the file's own size there, or else the
+  larger of the drawn semi-diameter and where the file's rays reach (``face_semi_diameter_mm``);
+- the object's glass is the source medium of an object point (``object_medium``);
+- a flat plate of a window material, with nothing else in it, becomes a window.
+
+It has no Qt code.
+"""
+
+from __future__ import annotations
+
+import functools
+import math
+
+from optiland.optic import Optic
+
+from raycrafter.core.materials import (
+    AIR,
+    DIAMOND,
+    IMMERSION_MEDIA,
+    WINDOW_MATERIALS,
+)
+from raycrafter.core.media import medium_index
+from raycrafter.core.optic_builder import glass
+from raycrafter.core.prescription import LensSurface, model_glass_numbers
+from raycrafter.core.state import OpticalState, PlacedLens
+from raycrafter.core.windows import make_window
+from raycrafter.core.zmx_import_lenses import DEFAULT_SEMI_APERTURE_MM, lens_semi_aperture
+from raycrafter.core.zmx_import_surfaces import ClearAperture, MediumFace, SurfaceExtras
+from raycrafter.lenscatalog.catalog import UNCOATED
+
+D_LINE_NM, F_LINE_NM, C_LINE_NM = 587.5618, 486.1327, 656.2725
+SAME_NUMBER_TOLERANCE = 1e-6  # a model glass this close to a built-in medium's n_d is it
+SAME_ABBE_TOLERANCE = 1e-4
+FACE_SIZE_MARGIN_MM = 1e-4  # a medium face sized to the file's rays is this much wider than them
+ZEMAX_WATER_NAMES = ("WATER", "H2O")  # names of water in Zemax's catalogues
+
+# Window materials written as a model glass: Zemax's catalogues do not hold them under RayCrafter's
+# name, or hold other data (diamond: Peter's formula; Borofloat: not in the vendors' files).
+WINDOW_MATERIALS_AS_MODEL_GLASS = frozenset({DIAMOND, "BOROFLOAT33"})
+
+# The Zemax catalogues that hold each window material, as the vendors' own files for lenses of it
+# name them (GCAT): Thorlabs and Edmund Optics file for N-BK7, fused silica, CaF2, B270 and sapphire.
+WINDOW_GLASS_CATALOGUES = {
+    "N-BK7": ("SCHOTT",),
+    "B270": ("SCHOTT",),
+    "SILICA": ("SCHOTT", "INFRARED"),
+    "CAF2": ("SCHOTT", "INFRARED"),
+    "SAPPHIRE": ("SCHOTT", "MISC", "INFRARED"),
+}
+
+
+# ------------------------------------------------------------------------------ writing
+
+
+def _named_media() -> list[str]:
+    """The media RayCrafter has its own data for (not model glasses, which carry their numbers)."""
+    return [
+        medium.name
+        for medium in IMMERSION_MEDIA
+        if medium.name != AIR and model_glass_numbers(medium.name) is None
+    ]
+
+
+def d_line_numbers(medium: str) -> tuple[float, float]:
+    """The index at the d line and the Abbe number (n_d - 1) / (n_F - n_C) of a material.
+
+    Parameters
+    ----------
+    medium : str
+        A material name RayCrafter loads (``optic_builder.glass``).
+    """
+    index_d = medium_index(medium, D_LINE_NM)
+    spread = medium_index(medium, F_LINE_NM) - medium_index(medium, C_LINE_NM)
+    return index_d, (index_d - 1.0) / spread
+
+
+def named_model_glasses(optic: Optic) -> dict[int, tuple[float, float]]:
+    """The index and Abbe number at the d line of each surface's glass that is written as a model
+    glass although it is not one in Optiland: the media of RayCrafter's own data and the window
+    materials of ``WINDOW_MATERIALS_AS_MODEL_GLASS``. By the number of the surface it follows.
+
+    ``optic_builder.glass`` gives every system the same material object for a name, so a surface
+    is matched to its name by identity.
+    """
+    names = [*_named_media(), *WINDOW_MATERIALS_AS_MODEL_GLASS]
+    by_identity = {id(glass(name)): name for name in names}
+    found: dict[int, tuple[float, float]] = {}
+    for number, surface in enumerate(optic.surfaces.surfaces):
+        name = by_identity.get(id(surface.material_post))
+        if name is not None:
+            found[number] = d_line_numbers(name)
+    return found
+
+
+def window_catalogues(state: OpticalState) -> list[str]:
+    """The Zemax glass catalogues the bench's windows need, each once, in bench order."""
+    names: list[str] = []
+    for element in state.elements:
+        if isinstance(element, PlacedLens) and element.window is not None:
+            names += WINDOW_GLASS_CATALOGUES.get(element.window.material, ())
+    return list(dict.fromkeys(names))
+
+
+def uses_named_medium(state: OpticalState) -> bool:
+    """True if a gap holds a medium of RayCrafter's own data, or a window is made of a material
+    that is written as a model glass: Zemax's dispersion for it is estimated from two numbers."""
+    named = {*_named_media(), *WINDOW_MATERIALS_AS_MODEL_GLASS}
+    in_gaps = {state.source_medium, *(element.medium_after for element in state.elements)}
+    in_windows = {
+        element.window.material
+        for element in state.elements
+        if isinstance(element, PlacedLens) and element.window is not None
+    }
+    return bool(named & (in_gaps | in_windows))
+
+
+def has_coated_window(state: OpticalState) -> bool:
+    """True if some window has a coating, which a ZMX file cannot hold."""
+    return any(
+        isinstance(element, PlacedLens)
+        and element.window is not None
+        and element.window.coating != UNCOATED
+        for element in state.elements
+    )
+
+
+# ------------------------------------------------------------------------------ reading
+
+
+@functools.cache
+def _built_in_numbers() -> dict[str, tuple[float, float]]:
+    """(n_d, V_d) of each built-in medium, as written to a file."""
+    return {name: d_line_numbers(name) for name in _named_media()}
+
+
+def medium_for_glass(glass_name: str) -> str | None:
+    """The medium RayCrafter holds for the glass a file has in a gap; None if it cannot be one.
+
+    Parameters
+    ----------
+    glass_name : str
+        What ``zmx_import._material_name`` gives: "air", a model glass's name
+        (``prescription.model_glass_name``) or a catalogue glass's name.
+
+    Returns
+    -------
+    str or None
+        "air"; the built-in medium whose numbers a model glass has (so that what
+        ``zmx_export`` writes comes back as it was) or else the model glass itself; water for
+        Zemax's own; None for a catalogue glass, which RayCrafter keeps as glass.
+    """
+    if glass_name == AIR:
+        return AIR
+    if glass_name.upper() in ZEMAX_WATER_NAMES:
+        return "WATER"
+    numbers = model_glass_numbers(glass_name)
+    if numbers is None:
+        return None
+    index, abbe = numbers
+    for name, (known_index, known_abbe) in _built_in_numbers().items():
+        if (
+            abs(index - known_index) < SAME_NUMBER_TOLERANCE
+            and abs(abbe - known_abbe) < SAME_ABBE_TOLERANCE
+        ):
+            return name
+    return glass_name
+
+
+def face_semi_diameter_mm(face: MediumFace, ray_reach_mm: float | None) -> tuple[float, str]:
+    """How wide the aperture that holds a medium face is (semi-diameter, mm), and where that
+    comes from, in words.
+
+    The file's own aperture where it has one; otherwise the larger of the surface's drawn
+    semi-diameter and the farthest the file's rays reach there (``ray_reach_mm``, None if they
+    could not be traced), rounded up so that no ray is blocked that Zemax lets through; with
+    neither, ``DEFAULT_SEMI_APERTURE_MM``. The medium must not be lost, so a face always has a size.
+    """
+    if face.aperture is not None:
+        return face.aperture.semi_aperture_mm, "the file's aperture there"
+    sizes_mm = [size for size in (face.semi_diameter_mm, ray_reach_mm) if size]
+    if not sizes_mm:
+        return DEFAULT_SEMI_APERTURE_MM, "a default size, as the file gives none"
+    semi_diameter_mm = math.ceil((max(sizes_mm) + FACE_SIZE_MARGIN_MM) * 100.0) / 100.0
+    return semi_diameter_mm, (
+        "the file sets no aperture there, so this is its semi-diameter or the reach of the "
+        "file's rays, whichever is larger, rounded up so that no ray is blocked"
+    )
+
+
+def window_from_plate(
+    surfaces: list[LensSurface],
+    apertures: list[ClearAperture | None],
+    extras: list[SurfaceExtras],
+    front_z: float,
+) -> PlacedLens | None:
+    """A window, if the surfaces are just a flat plate of a window material; else None.
+
+    It must have two flat faces, a thickness, a glass that is one of
+    ``materials.WINDOW_MATERIALS`` or a model glass, and nothing the window would lose: each
+    face's aperture, if the file gives one, must be round, centred, and the same as the other's
+    (a window has one diameter), and the faces must carry nothing RayCrafter cannot import.
+    The window is as wide as an imported lens of those surfaces would be (``lens_semi_aperture``).
+    """
+    if len(surfaces) != 2 or not all(surface.is_flat for surface in surfaces):
+        return None
+    front = surfaces[0]
+    material = _window_material(front.material_after)
+    if material is None or not front.thickness_after > 0.0:
+        return None
+    given = [aperture for aperture in apertures if aperture is not None]
+    if any(
+        aperture.square_half_widths_mm is not None
+        or aperture.inner_radius_mm > 0.0
+        or aperture.is_off_centre
+        for aperture in given
+    ):
+        return None
+    if any(surface.unsupported_aperture for surface in extras):
+        return None
+    if given and max(a.semi_aperture_mm for a in given) - min(a.semi_aperture_mm for a in given) > (
+        0.01
+    ):
+        return None
+    semi_aperture_mm = lens_semi_aperture(apertures, extras)
+    return make_window(2.0 * semi_aperture_mm, front.thickness_after, material, z=front_z)
+
+
+def _window_material(glass_name: str) -> str | None:
+    """The name a window of this glass has (as ``materials.WINDOW_MATERIALS`` spells it, or a
+    model glass's own); None if it is not a window material."""
+    for material in WINDOW_MATERIALS:
+        if material.name.upper() == glass_name.upper():
+            return material.name
+    return glass_name if model_glass_numbers(glass_name) is not None else None

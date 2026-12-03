@@ -7,8 +7,17 @@ becomes a paraxial lens. Each glass lens is looked up in the catalogue, so a len
 RayCrafter (or a vendor lens from any Zemax file) comes back with its part number,
 orientation and catalogue data; a lens that is not found keeps its prescription and is
 named "Imported lens N", with each surface's own clear aperture from the file
-(``zmx_import_lenses``). Glass that runs right up to the image surface (an image inside a
-medium) is given a flat back face at the image plane, as RayCrafter's image is in air.
+(``zmx_import_lenses``). A flat plate of a window material becomes a window.
+
+Media (#189, #181): a glass that fills a gap and that RayCrafter can hold as a medium (a model
+glass, or water: ``zmx_media``) is not a lens. Behind the back surface of a lens or window it is
+that element's ``medium_after``; after a flat surface that no lens owns (a chamber's wall) it is
+held by an aperture there, sized to the file's aperture or to pass the file's rays; the glass of
+a finite object's surface 0 is the source medium. So an image inside a model glass, from a flat
+face or after a lens, is an image in a medium, and the analyses that need a focus behind the
+last element work. Glass that cannot be a medium (a catalogue glass such as N-BK7) and runs right
+up to the image surface is still given a flat back face at the image plane, as RayCrafter's
+image is in air (#178), with a note; elsewhere it is part of a lens, as before.
 
 Fold mirrors: a flat mirror between two coordinate breaks with the same tilt becomes a
 ``PlacedMirror`` among the lenses, in path order. ``zmx_unfold`` takes the folds out of the
@@ -54,6 +63,7 @@ from optiland.fileio import load_zemax_file
 from optiland.optic import Optic
 
 from raycrafter.core.image_surface import FLAT_IMAGE, SMALLEST_IMAGE_RADIUS_MM, ImageShape
+from raycrafter.core.materials import AIR, material_label
 from raycrafter.core.optic_builder import is_diverging
 from raycrafter.core.prescription import (
     LensSurface,
@@ -76,6 +86,7 @@ from raycrafter.core.zmx_folds import (
     placed_mirrors,
 )
 from raycrafter.core.zmx_import_apertures import (
+    apertures_for_media,
     apertures_from_air,
     make_room_for_image,
     note_lenses_that_block_more_than_zemax,
@@ -88,14 +99,20 @@ from raycrafter.core.zmx_import_fields import (
     stop_in_air,
 )
 from raycrafter.core.zmx_import_lenses import imported_lens, paraxial_lens_from_file
+from raycrafter.core.zmx_import_object import has_finite_object
 from raycrafter.core.zmx_import_surfaces import (
     AirAperture,
     ClearAperture,
+    MediumFace,
     SurfaceExtras,
     SurfaceGrouping,
     first_surface_z,
     read_surface_extras,
     surface_z_values,
+)
+from raycrafter.core.zmx_media import (
+    medium_for_glass,
+    window_from_plate,
 )
 from raycrafter.core.zmx_toroid import ImageToroid, take_out_image_toroid
 from raycrafter.core.zmx_unfold import (
@@ -178,6 +195,7 @@ def load_zmx(file_path: str, catalog: LensCatalog) -> ZmxImport:
         if unfolded is not None:
             notes += _ignored_surface_notes(unfolded.ignored_surface_numbers)
         grouping = _lenses_from_surfaces(surfaces, surface_extras, catalog, notes, file_numbers)
+        source_medium = _source_medium(optic, surface_extras[0], file_numbers[0], notes)
         shape = _image_shape(surfaces[-1], image_toroid, grouping, notes)
         surface_z = surface_z_values(surfaces)
         faces = mirror_faces(folds, surface_z)
@@ -197,12 +215,13 @@ def load_zmx(file_path: str, catalog: LensCatalog) -> ZmxImport:
             notes,
             file_numbers,
             fields_fill_stop,
-            straight_text,
+            source_medium,
         )
         source_z = imported_fields.source_z if grouping.lenses else AXIS_START_Z
 
         note_lenses_that_block_more_than_zemax(grouping, ray_extent, notes, file_numbers)
         air_apertures = apertures_from_air(grouping, surface_z, source_z, ray_extent, notes)
+        air_apertures += apertures_for_media(grouping, surface_z, source_z, ray_extent, notes)
 
         for lens in grouping.lenses:
             if not lens.is_paraxial and lens.part_number.startswith("Imported"):
@@ -226,6 +245,7 @@ def load_zmx(file_path: str, catalog: LensCatalog) -> ZmxImport:
         fields=imported_fields.fields,
         source_z=source_z,
         source_gap_locked=imported_fields.source_gap_locked,
+        source_medium=source_medium,
         colour_rule=imported_fields.colour_rule,
         fields_fill_stop=fields_fill_stop,
     )
@@ -377,7 +397,13 @@ def _lenses_from_surfaces(
     notes: list[str],
     file_numbers: list[int],
 ) -> SurfaceGrouping:
-    """Group the file's surfaces (object first, image last) into lenses.
+    """Group the file's surfaces (object first, image last) into lenses, windows, media faces.
+
+    A run of glass between air and air is a lens. A glass that RayCrafter can hold as a medium
+    (``zmx_media.medium_for_glass``) is one instead where it fills a gap (see ``_is_medium``):
+    behind the back surface of the lens in front of it (``finish_lens``), or after a flat
+    surface with no lens of its own (a ``MediumFace``). Any other glass up to the image is
+    given a flat back face there, as before (#178).
 
     ``file_numbers`` gives each surface's number in the file, for what the user is told.
     """
@@ -388,22 +414,34 @@ def _lenses_from_surfaces(
     lens_front_z = 0.0
     z = first_surface_z(surfaces)  # the vertex z of the surface being read
     unmatched_count = 0
+    last_number = len(surfaces) - 2  # the last surface before the image
+    glasses = {
+        number: _material_name(
+            surfaces[number], surface_extras[number], file_numbers[number], notes
+        )
+        for number in range(1, last_number + 1)
+    }
 
-    def finish_lens() -> None:
-        """Make a lens of the surfaces collected, and start afresh."""
+    def finish_lens(medium_after: str = AIR) -> None:
+        """Make a lens of the surfaces collected (with ``medium_after`` behind it), and start
+        afresh."""
         nonlocal unmatched_count
         matched = _match_catalogue(current_surfaces, current_apertures, lens_front_z, catalog)
+        extras = [surface_extras[number] for number in current_numbers]
+        if matched is None:
+            matched = window_from_plate(current_surfaces, current_apertures, extras, lens_front_z)
         if matched is None:
             unmatched_count += 1
             matched = imported_lens(
                 list(current_surfaces),
                 current_apertures,
-                [surface_extras[number] for number in current_numbers],
+                extras,
                 [file_numbers[number] for number in current_numbers],
                 lens_front_z,
                 unmatched_count,
                 notes,
             )
+        matched.medium_after = medium_after
         grouping.add(matched, list(current_numbers), current_apertures)
         for collected in (current_surfaces, current_numbers, current_apertures):
             collected.clear()
@@ -414,14 +452,41 @@ def _lenses_from_surfaces(
         thickness = float(surface.thickness)
         extras = surface_extras[surface_number]
         aperture = _clear_aperture(surface, extras)
-        material = _material_name(surface, extras, file_number, notes)
+        material = glasses[surface_number]
+        medium = _medium_if_one(
+            material, glasses.get(surface_number + 1), surface_number == last_number
+        )
 
         if getattr(surface, "surface_type", "") == "paraxial":
             if current_surfaces:
                 raise ZmxImportError(f"Surface {file_number} is a paraxial surface inside glass.")
             paraxial_lens = paraxial_lens_from_file(surface, z, aperture, [extras], notes)
+            behind = medium_for_glass(material)
+            if behind is not None and behind != AIR:
+                paraxial_lens.medium_after = behind
+                _note_medium(notes, file_number, behind)
             grouping.add(paraxial_lens, [surface_number], [aperture])
-        elif material != "air":
+        elif medium is not None and current_surfaces:
+            # The glass behind the back surface of the lens being collected is a medium.
+            current_surfaces.append(shape)
+            current_numbers.append(surface_number)
+            current_apertures.append(aperture)
+            finish_lens(medium)
+            _note_medium(notes, file_number, medium)
+        elif medium is not None and shape.is_flat:
+            # A flat surface from air (or a medium) into a medium, with no lens of its own.
+            grouping.medium_faces.append(
+                MediumFace(
+                    surface_number,
+                    file_number,
+                    extras.comment,
+                    medium,
+                    aperture,
+                    extras.semi_diameter_mm,
+                    extras.unsupported_aperture,
+                )
+            )
+        elif material != AIR:
             if not current_surfaces:
                 lens_front_z = z
             current_surfaces.append(
@@ -452,13 +517,14 @@ def _lenses_from_surfaces(
                 )
         z += thickness
 
-    if current_surfaces:  # the image is inside the glass
+    if current_surfaces:  # the image is inside glass that cannot be a medium here
         grouping.image_in_glass = True
         notes.append(
             f"The image is inside the glass behind surface {file_numbers[current_numbers[-1]]}. "
-            "RayCrafter cannot put the image inside glass yet, so the glass was given a flat "
-            "back face at the image plane: rays meet the image where they do in Zemax. Moving "
-            "the image plane away from the glass puts it in air."
+            "RayCrafter can hold that as a medium only where the glass is a model glass that "
+            "starts at a flat surface or follows a lens; this is not, so the glass was given a "
+            "flat back face at the image plane: rays meet the image where they do in Zemax. "
+            "Moving the image plane away from the glass puts it in air."
         )
         current_surfaces.append(LensSurface(np.inf, 0.0, "air"))
         current_numbers.append(len(surfaces) - 1)  # that face is at the file's image surface
@@ -470,6 +536,68 @@ def _lenses_from_surfaces(
         )
     grouping.image_z = z
     return grouping
+
+
+def _source_medium(optic: Optic, extras: SurfaceExtras, file_number: int, notes: list[str]) -> str:
+    """The medium a finite object is in: the glass of surface 0, if RayCrafter can hold it as one.
+
+    An object at infinity is always in air here: its beams are defined by angles in air, which
+    a glass on surface 0 would change in a way not checked against Zemax (the file's glass is
+    left out, with a note).
+
+    Raises
+    ------
+    ZmxImportError
+        If a finite object is in a glass that cannot be a medium (a catalogue glass).
+    """
+    object_surface = optic.surfaces.surfaces[0]
+    if not has_finite_object(optic):
+        index = float(np.asarray(object_surface.material_post.n(0.555)).ravel()[0])
+        if abs(index - 1.0) > 1e-6:
+            notes.append(
+                "The object (surface 0) is in a glass at infinity. RayCrafter put it in air: "
+                "the angles of its beams are angles in air."
+            )
+        return AIR
+    glass = _material_name(object_surface, extras, file_number, [])
+    if glass == AIR:
+        return AIR
+    medium = medium_for_glass(glass)
+    if medium is None:
+        raise ZmxImportError(
+            f"The object is in a glass ({glass}) that RayCrafter cannot hold as a medium (only "
+            "a model glass, or water, can fill a gap)."
+        )
+    _note_medium(notes, file_number, medium)
+    return medium
+
+
+def _medium_if_one(material: str, glass_after_next: str | None, is_last: bool) -> str | None:
+    """The medium a glass is, if it fills a gap here; None if it is glass (a lens, as before).
+
+    ``material`` is the glass after a surface, ``glass_after_next`` that after the next surface
+    (None if the next is the image). The glass is a medium if RayCrafter can hold it as one
+    (``medium_for_glass``) and it is not the glass of a lens in air: something else follows
+    it, either the image or glass again. Where air follows the surface behind it (a lens's
+    back surface), the glass is the lens's own.
+    """
+    if material == AIR:
+        return None
+    medium = medium_for_glass(material)
+    if medium is None:
+        return None
+    if is_last or glass_after_next != AIR:
+        return medium
+    return None
+
+
+def _note_medium(notes: list[str], file_number: int, medium: str) -> None:
+    """Tell the user a glass of the file was imported as the medium of a gap."""
+    where = "the object is in" if file_number == 0 else f"the glass after surface {file_number} is"
+    notes.append(
+        f"In the file {where} {material_label(medium).lower()}, which RayCrafter holds as the "
+        "medium of that gap, not as glass."
+    )
 
 
 def _surface_shape(surface, surface_number: int) -> LensSurface:
