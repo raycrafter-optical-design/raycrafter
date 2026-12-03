@@ -20,9 +20,9 @@ aperture type, so that Zemax's meanings of them are not rewritten here:
 - Each point is at the primary wavelength, and each other wavelength is an on-axis point.
 
 RayCrafter aims an object point's chief ray at the centre of the first lens, or through the
-stop where the fields fill it (``OpticalState.fields_fill_stop``, set where the file's aperture
-is the stop's size). Otherwise, with the file's stop elsewhere than on the front of the first
-lens, the chief ray misses the stop's centre, as Zemax's does not; the importer measures by
+stop where the fields fill it (``OpticalState.fields_fill_stop``, set for every stop behind the
+front of the first lens, #204). With the stop in front of the first lens (or not made an
+element), the chief ray misses the stop's centre, as Zemax's does not; the importer measures by
 how much and says so.
 """
 
@@ -114,7 +114,7 @@ def object_points_from_optic(
             f"The chief rays of an object point are aimed at the centre of the first lens (surface "
             f"{file_numbers[first_lens_surface]}), but in the file they cross it up to "
             f"{misses_mm:.3g} mm from the centre, as the stop is elsewhere (surface "
-            f"{file_numbers[int(optic.surfaces.stop_index)]}) and the aperture is not its size."
+            f"{file_numbers[int(optic.surfaces.stop_index)]}), in front of it."
         )
 
     def point(height_x_mm: float, height_y_mm: float, wavelength_um: float) -> ObjectPoint:

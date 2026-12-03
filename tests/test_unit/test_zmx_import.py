@@ -8,6 +8,7 @@ import pytest
 from optiland.fileio import load_zemax_file
 
 from raycrafter.core import OpticalModel
+from raycrafter.core.examples import basic_microscope
 from raycrafter.core.field_colours import field_colours
 from raycrafter.core.ray_launch import beam_at_first_lens
 from raycrafter.core.state import ColourRule
@@ -587,3 +588,86 @@ def test_a_galvo_file_keeps_its_fields_unfilled_and_says_nothing_about_ray_aimin
     loaded = load_zmx(str(path), OpticalModel().catalog)
     assert not loaded.state.fields_fill_stop
     assert not [note for note in loaded.notes if "ray aiming" in note]
+
+
+# --- Zemax's pupil apodization (#199) ---
+
+
+def saved_with_apodization(model: OpticalModel, gfac: str | None, tmp_path) -> str:
+    """The design saved as a ZMX file whose GFAC line is ``gfac`` (None: no such line)."""
+    path = tmp_path / "apodized.zmx"
+    model.set_beam_profile("uniform")
+    model.save_zmx(str(path))
+    lines = [line for line in path.read_text().split("\n") if not line.startswith("GFAC ")]
+    if gfac is not None:
+        first_surface = next(n for n, line in enumerate(lines) if line.startswith("SURF "))
+        lines.insert(first_surface, f"GFAC {gfac}")
+    path.write_text("\n".join(lines))
+    return str(path)
+
+
+def singlet_bench() -> OpticalModel:
+    model = OpticalModel()
+    model.add_lens("AC254-100-A")
+    return model
+
+
+def apodization_notes(notes: list[str]) -> list[str]:
+    return [note for note in notes if "apodization" in note]
+
+
+@pytest.mark.parametrize("gfac, fill_factor", [("1 1", 1.0), ("0.25 1", 2.0), ("4 1", 0.5)])
+def test_gaussian_apodization_makes_the_beams_gaussian(gfac, fill_factor, tmp_path):
+    model = singlet_bench()
+    loaded = load_zmx(saved_with_apodization(model, gfac, tmp_path), model.catalog)
+
+    assert loaded.state.beam_profile == "gaussian"
+    assert loaded.state.gaussian_fill_factor == pytest.approx(fill_factor)
+    assert len(apodization_notes(loaded.notes)) == 1
+
+
+@pytest.mark.parametrize("gfac", [None, "0 0", "1 0", "0 1"])
+def test_a_file_without_apodization_has_uniform_beams_and_no_note(gfac, tmp_path):
+    model = singlet_bench()
+    loaded = load_zmx(saved_with_apodization(model, gfac, tmp_path), model.catalog)
+
+    assert loaded.state.beam_profile == "uniform"
+    assert apodization_notes(loaded.notes) == []
+
+
+@pytest.mark.parametrize(
+    "gfac, why", [("1 2", "not Gaussian"), ("400 1", "outside"), ("-1 1", "outside")]
+)
+def test_apodization_that_cannot_be_held_is_left_out_with_a_note(gfac, why, tmp_path):
+    model = singlet_bench()
+    loaded = load_zmx(saved_with_apodization(model, gfac, tmp_path), model.catalog)
+
+    assert loaded.state.beam_profile == "uniform"
+    (note,) = apodization_notes(loaded.notes)
+    assert why in note
+
+
+def test_apodization_of_a_finite_object_is_left_out_with_a_note(tmp_path):
+    model = OpticalModel()
+    model.state = basic_microscope()
+    loaded = load_zmx(saved_with_apodization(model, "1 1", tmp_path), model.catalog)
+
+    assert loaded.state.beam_profile == "uniform"
+    (note,) = apodization_notes(loaded.notes)
+    assert "object points" in note
+
+
+def test_a_saved_gaussian_design_loads_back_gaussian(tmp_path):
+    model = singlet_bench()
+    model.add_aperture(diameter_mm=6.0)
+    model.set_stop(len(model.state.elements) - 1)
+    model.set_fields_fill_stop(True)
+    model.set_beam_profile("gaussian")
+    model.set_gaussian_fill_factor(2.0)
+    path = str(tmp_path / "gaussian.zmx")
+    model.save_zmx(path)
+
+    loaded = load_zmx(path, model.catalog)
+
+    assert loaded.state.beam_profile == "gaussian"
+    assert loaded.state.gaussian_fill_factor == pytest.approx(2.0)

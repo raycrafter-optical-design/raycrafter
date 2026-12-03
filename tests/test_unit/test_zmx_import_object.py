@@ -342,6 +342,35 @@ def test_a_stop_behind_the_lens_is_filled_with_an_object_na_too_and_the_chief_ra
     assert np.abs(np.array(marginal) - np.array(optiland_marginal)).max() < 0.05
 
 
+def test_a_stop_in_front_of_the_first_lens_is_not_filled_and_the_chief_ray_miss_is_reported(
+    tmp_path,
+):
+    # The one case the importer still measures (it was also the case for a stop behind the lens
+    # before #204): the stop 50 mm in front of the lens, so Zemax's chief rays cross the lens off
+    # its centre, where RayCrafter aims them.
+    path = Path(write_singlet(tmp_path, "OBNA 0.05 0 0", stop_surface=""))
+    text = path.read_text().replace(
+        "DISZ 150.0\nSURF 1\n",
+        "DISZ 100.0\nSURF 1\n  STOP\n"
+        "  TYPE STANDARD\n  CURV 0.0\n  DIAM 4 0 0 0 1\n  DISZ 50\nSURF 2\n",
+        1,
+    )
+    text = text.replace(
+        "SURF 2\n  TYPE STANDARD\n  CURV -0.02", "SURF 3\n  TYPE STANDARD\n  CURV -0.02"
+    )
+    text = text.replace(
+        "SURF 3\n  TYPE STANDARD\n  CURV 0.0\n  DISZ 0",
+        "SURF 4\n  TYPE STANDARD\n  CURV 0.0\n  DISZ 0",
+    )
+    path.write_text(text)
+    state, notes = load_state(str(path))
+
+    assert not state.fields_fill_stop
+    (note,) = [note for note in notes if "chief rays" in note]
+    assert "centre of the first lens (surface 2)" in note and "up to 2.5 mm" in note
+    assert "stop is elsewhere (surface 1)" in note and "in front of it" in note
+
+
 def stop_behind_the_lens(tmp_path: Path, aperture_line: str) -> str:
     """The singlet with its stop moved to a 6 mm wide surface in air 5 mm behind it."""
     path = Path(write_singlet(tmp_path, aperture_line, 1, "0 1 2", stop_surface=""))

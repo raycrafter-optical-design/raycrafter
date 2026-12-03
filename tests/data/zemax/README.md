@@ -20,6 +20,12 @@ are in `test_zmx_media.py`.
 collimated light on a 45 degree fold, 18 configurations from -8 to 8 degrees. Zemax's numbers
 for it (from that design's `Zemax_reference_output`) are in `test_zmx_galvo.py`.
 
+`twinkle_excitation.zmx` is the TWINKLE excitation path from the `evaluation` repo
+(`designs/from_zemax/twinkle_excitation/excitation_twinkle.ZMX`, UTF-16): a 2 mm aperture, a galvo
+(22 configurations, -10 to 10 degrees), a stop on a fold, a dichroic tilted by SCBD and an ideal
+objective. Zemax's numbers for it (that design's `Zemax_reference_output/as_authored`) are in
+`test_zmx_twinkle_excitation.py`.
+
 Not a file: the three afocal grid distortion values in `test_zemax_values.py` were read from
 the text of Zemax's Grid Distortion for the same system with "Afocal Image Space" ticked.
 

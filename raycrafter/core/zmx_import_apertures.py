@@ -16,14 +16,14 @@ source plane, obscurations, off-axis ones, ones that do not fit) are left out an
 from __future__ import annotations
 
 from collections.abc import Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 import numpy as np
 
 from raycrafter.core import gaps
 from raycrafter.core.gaps import MIN_IMAGE_GAP_MM
 from raycrafter.core.placement import Z_TOLERANCE_MM
-from raycrafter.core.state import OpticalState, PlacedAperture
+from raycrafter.core.state import AnyField, BeamField, OpticalState, PlacedAperture
 from raycrafter.core.zmx_folds import MirrorFace, radius_on_face
 from raycrafter.core.zmx_import_surfaces import (
     AirAperture,
@@ -158,6 +158,64 @@ def note_lenses_that_block_more_than_zemax(
             f"RayCrafter blocks rays outside {size} ({2 * surface_sizes_mm[position]:g} mm "
             f"across); {effect}."
         )
+
+
+def narrow_beams_to_front_aperture(
+    grouping: SurfaceGrouping,
+    surface_z: list[float],
+    source_z: float,
+    fields: list[AnyField],
+    notes: list[str],
+) -> list[AnyField]:
+    """Make the beams as narrow as a round aperture in front of the source plane, if that is
+    all it does (#207); return the fields, narrowed or not.
+
+    Where the light there is collimated and on the axis (every field a ``BeamField`` on the
+    axis with no vergence), an aperture centred on the axis at or in front of the source
+    plane clips each beam to a cylinder of its diameter, wherever it stands: the beams that
+    reach the source plane are that narrow. That aperture then stops being left out and is
+    reported as the beams' width. A square or annular one, an off-centre one, an obscuration,
+    or any other light (tilted or converging fields, a finite object) is not handled here and
+    gets the note of ``apertures_from_air``. The narrowest candidate wins.
+
+    The beam an entrance pupil diameter describes is clipped in Zemax to the pupil radius
+    that aperture allows (checked in the TWINKLE excitation file: rays beyond a normalised
+    pupil radius of 2 / 4.39 are vignetted at the aperture).
+    """
+    beams = [light for light in fields if isinstance(light, BeamField)]
+    collimated_on_axis = (
+        bool(beams)
+        and len(beams) == len(fields)
+        and all(
+            light.angle_deg == 0.0 and light.offset_mm == 0.0 and light.vergence_dioptres == 0.0
+            for light in beams
+        )
+    )
+    if not collimated_on_axis:
+        return fields
+    beam_diameter_mm = max(light.diameter_mm for light in beams)
+    candidates: list[tuple[AirAperture, ClearAperture]] = [
+        (air, air.aperture)
+        for air in grouping.air_apertures
+        if air.aperture is not None
+        and not air.unsupported
+        and air.aperture.square_half_widths_mm is None
+        and air.aperture.inner_radius_mm == 0.0
+        and not air.aperture.is_off_centre
+        and 0.0 < 2.0 * air.aperture.semi_aperture_mm < beam_diameter_mm
+        and surface_z[air.surface_number] <= source_z + Z_TOLERANCE_MM
+    ]
+    if not candidates:
+        return fields
+    narrowest, clear = min(candidates, key=lambda pair: pair[1].semi_aperture_mm)
+    grouping.air_apertures.remove(narrowest)
+    diameter_mm = 2.0 * clear.semi_aperture_mm
+    notes.append(
+        f"{_surface_name(narrowest)} has {clear.describe()} in air at or in front of the source "
+        f"plane, narrower than the {beam_diameter_mm:g} mm beam. It clips the beam as it enters, "
+        f"so the beams were made {diameter_mm:g} mm wide, as in Zemax."
+    )
+    return [replace(light, diameter_mm=min(light.diameter_mm, diameter_mm)) for light in beams]
 
 
 def apertures_from_air(

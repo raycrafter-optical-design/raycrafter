@@ -79,9 +79,16 @@ from dataclasses import dataclass, field
 
 from raycrafter.core.fold_mirrors import INCIDENCE_RANGE_DEG
 from raycrafter.core.state import MirrorShape
+from raycrafter.core.zmx_errors import ZmxImportError, number_from_file
+from raycrafter.core.zmx_fold_outline import read_outline
+from raycrafter.core.zmx_plate import (
+    ZmxTiltedPlate,
+    has_tilt,
+    read_tilted_plate,
+    take_off_tilt_lines,
+)
 
 ZERO_TOLERANCE = 1e-9  # tilts, decentres and thicknesses this small count as zero
-ELLIPSE_RATIO_TOLERANCE = 0.01  # an ELAP this close to a ratio of sqrt(2) is our ellipse
 ANGLE_DIGITS = 9  # decimals kept when an angle is worked out from a tilt
 
 _HAS_FOLD_ELEMENT = re.compile(
@@ -90,10 +97,6 @@ _HAS_FOLD_ELEMENT = re.compile(
 _HAS_SURFACE_TILT_LINE = re.compile(r"^\s*SCBD\b", re.MULTILINE)
 _IS_IGNORED = re.compile(r"^\s*HIDE(\s+\S+){5}\s+1\b", re.MULTILINE)
 _SURFACE_LINE = re.compile(r"^SURF\s+(\d+)")
-
-
-class ZmxImportError(ValueError):
-    """The file cannot be read, or describes something RayCrafter cannot represent."""
 
 
 @dataclass
@@ -203,6 +206,9 @@ class UnfoldedZmx:
         The file's numbers of the surfaces left out because Zemax ignores them.
     galvo : ZmxGalvo or None
         The scanning mirror, if the file has one.
+    plates : list of ZmxTiltedPlate
+        The flat plates the file tilts by SCBD and back (#206), imported untilted; the caller
+        checks that the light on them is collimated (``zmx_plate``).
     """
 
     text: str
@@ -210,6 +216,7 @@ class UnfoldedZmx:
     file_surface_numbers: list[int]
     ignored_surface_numbers: list[int] = field(default_factory=list)
     galvo: ZmxGalvo | None = None
+    plates: list[ZmxTiltedPlate] = field(default_factory=list)
 
 
 def needs_unfolding(text: str) -> bool:
@@ -277,14 +284,7 @@ class _Surface:
         return _number(words[position], f"{key} {words[position]}")
 
 
-def _number(word: str, description: str = "") -> float:
-    """A number from the file; ZmxImportError if it is not one."""
-    try:
-        return float(word)
-    except ValueError:
-        raise ZmxImportError(
-            f"The file has a value that is not a number: {description or word!r}"
-        ) from None
+_number = number_from_file
 
 
 def _split_file(text: str) -> tuple[list[str], list[_Surface], list[str]]:
@@ -352,28 +352,77 @@ def _is_null_break(surface: _Surface) -> bool:
     )
 
 
+def _header_numbers(header: list[str], key: str) -> list[list[float]]:
+    """The numbers after ``key`` on each header line that starts with it."""
+    rows = []
+    for line in header:
+        words = line.split()
+        if words and words[0] == key:
+            rows.append([_number(word, line.strip()) for word in words[1:]])
+    return rows
+
+
+def _stop_position_is_free(header: list[str], surfaces: list[_Surface]) -> bool:
+    """True if the place of the aperture stop changes no ray, so a stop on a fold mirror can
+    be left out (#205).
+
+    That holds when the aperture is an entrance pupil diameter (``ENPD``), the object is at
+    infinity, every field is on axis and ray aiming is off: the beam entering is then a
+    cylinder of the given diameter about the axis, wherever the stop is. The ``RAIM`` line's
+    second number is 0 for ray aiming off (as in ``zmx_import._ray_aiming_notes``).
+    """
+    has_entrance_pupil = any(line.split()[:1] == ["ENPD"] for line in header)
+    aiming_is_off = all(len(row) > 1 and row[1] == 0 for row in _header_numbers(header, "RAIM"))
+    field_values = [
+        value for key in ("XFLN", "YFLN") for row in _header_numbers(header, key) for value in row
+    ]
+    return (
+        has_entrance_pupil
+        and aiming_is_off
+        and all(value == 0.0 for value in field_values)
+        and math.isinf(surfaces[0].thickness_mm)
+    )
+
+
 def _has_surface_tilt(surface: _Surface) -> bool:
     """True if the surface carries its own tilt or decentre (SCBD)."""
-    words = surface.words("SCBD")
-    return words is not None and any(abs(_number(word)) > ZERO_TOLERANCE for word in words[-5:])
+    return has_tilt(surface)
 
 
-def refuse_surface_tilts(text: str) -> None:
-    """Refuse a file with a surface tilted or decentred by SCBD (#163).
+def refuse_surface_tilts(text: str) -> list[ZmxTiltedPlate]:
+    """Refuse a file with a surface tilted or decentred by SCBD (#163), except a flat plate
+    tilted and tilted back (#206), which is returned.
 
-    Optiland does not read SCBD, and would load such a surface straight without saying so.
-    This is for a file that needs no unfolding; ``unfold_zmx_text`` refuses it itself.
+    Optiland does not read SCBD, and would load such a surface straight without saying so;
+    for a plate that is what is wanted (the plate untilted). This is for a file that needs
+    no unfolding; ``unfold_zmx_text`` refuses it itself.
+
+    Returns
+    -------
+    list of ZmxTiltedPlate
+        The plates found (the caller checks the light on them: ``zmx_plate.plate_problem``).
 
     Raises
     ------
     ZmxImportError
-        Naming the first such surface.
+        Naming the first other surface with a tilt.
     """
     if _HAS_SURFACE_TILT_LINE.search(text) is None:
-        return
-    for surface in _split_file(text)[1]:
-        if _has_surface_tilt(surface):
-            raise _surface_tilt_error(surface)
+        return []
+    surfaces = _split_file(text)[1]
+    for surface in surfaces:
+        surface.thickness_mm = _file_thickness(surface)
+    plates: list[ZmxTiltedPlate] = []
+    index = 0
+    while index < len(surfaces):
+        if _has_surface_tilt(surfaces[index]):
+            plate = read_tilted_plate(surfaces, index, mirrors_passed=0)
+            if plate is None:
+                raise _surface_tilt_error(surfaces[index])
+            plates.append(plate)
+            index += 1  # its back face carries the tilt back, and is a plate's, not another
+        index += 1
+    return plates
 
 
 def _surface_tilt_error(surface: _Surface) -> ZmxImportError:
@@ -407,7 +456,7 @@ def unfold_zmx_text(text: str) -> UnfoldedZmx:
     header, surfaces, tail = _split_file(text)
     for surface in surfaces:
         surface.thickness_mm = _file_thickness(surface)
-    unfolder = _Unfolder(surfaces)
+    unfolder = _Unfolder(surfaces, stop_position_is_free=_stop_position_is_free(header, surfaces))
     unfolder.run()
     return UnfoldedZmx(
         text="\n".join([*header, *unfolder.output_lines(), *tail]),
@@ -415,14 +464,18 @@ def unfold_zmx_text(text: str) -> UnfoldedZmx:
         file_surface_numbers=[surface.number for surface in unfolder.kept],
         ignored_surface_numbers=unfolder.ignored,
         galvo=unfolder.galvo,
+        plates=unfolder.plates,
     )
 
 
 class _Unfolder:
     """Walks the surfaces once, keeping the real ones and recognising folds."""
 
-    def __init__(self, surfaces: list[_Surface]) -> None:
+    def __init__(self, surfaces: list[_Surface], stop_position_is_free: bool = False) -> None:
         self.surfaces = surfaces
+        self.stop_position_is_free = stop_position_is_free
+        self.stop_was_on_a_fold = False
+        self.plates: list[ZmxTiltedPlate] = []
         self.kept: list[_Surface] = []
         self.folds: list[ZmxFold] = []
         self.waiting: list[ZmxFold] = []  # folds with no kept surface after them yet
@@ -462,8 +515,22 @@ class _Unfolder:
                     "breaks with the same tilt, so it is not a fold RayCrafter can import."
                 )
             else:
+                if _has_surface_tilt(surface):
+                    self._take_plate(index)
                 self._keep(surface, is_last=index == last)
                 index += 1
+        if self.stop_was_on_a_fold:
+            # Optiland needs a stop; as its place changes no ray, it goes where the beam enters.
+            self.kept[1].lines.insert(1, "  STOP")
+
+    def _take_plate(self, index: int) -> None:
+        """Accept the SCBD tilt of surface ``index`` as that of a flat plate (``zmx_plate``),
+        removing the tilt lines; else refuse it."""
+        plate = read_tilted_plate(self.surfaces, index, self.mirrors_passed)
+        if plate is None:
+            raise _surface_tilt_error(self.surfaces[index])
+        take_off_tilt_lines(self.surfaces, index)
+        self.plates.append(plate)
 
     def _keep(self, surface: _Surface, is_last: bool) -> None:
         """Keep an ordinary surface, turned back if an odd number of mirrors is in front."""
@@ -545,6 +612,8 @@ class _Unfolder:
                 "so tilted surfaces other than fold mirrors are not supported."
             )
         self._check_mirror(mirror)
+        stop_was_here = mirror.words("STOP") is not None
+        self.stop_was_on_a_fold = self.stop_was_on_a_fold or stop_was_here
         glass_before = self.kept[-1].glass
         if glass_before is not None:
             raise ZmxImportError(
@@ -565,6 +634,13 @@ class _Unfolder:
             self.galvo = _galvo(resting_galvo, surfaces[start + 3], tilt_x, tilt_y, len(self.folds))
 
         fold = self._make_fold(first, mirror, tilt_x, tilt_y)
+        if stop_was_here:
+            fold.notes.append(
+                f"The file's stop is on this fold mirror (surface {mirror.number}). Its beam is "
+                "set by an entrance pupil diameter, with every field on axis at infinity and "
+                "ray aiming off, so the stop's place changes no ray; the stop is now on the first "
+                "surface after the object."
+            )
         fold.previous_surface = len(self.kept) - 1
         fold.next_surface = len(self.kept)
         self.folds.append(fold)
@@ -686,7 +762,8 @@ class _Unfolder:
 
     def _check_mirror(self, mirror: _Surface) -> None:
         number = mirror.number
-        self._refuse_stop(mirror, "a fold mirror")
+        if not self.stop_position_is_free:
+            self._refuse_stop(mirror, "a fold mirror")
         if mirror.kind != "STANDARD":
             raise ZmxImportError(
                 f"The mirror at surface {number} is of type {mirror.kind}; RayCrafter fold "
@@ -748,7 +825,7 @@ class _Unfolder:
             shape=None,
             label=mirror.comment,
         )
-        _read_outline(fold, mirror, tilts_about_x=abs(tilt_x) > ZERO_TOLERANCE)
+        read_outline(fold, mirror, tilts_about_x=abs(tilt_x) > ZERO_TOLERANCE)
         return fold
 
     # --- turning surfaces back and writing
@@ -906,103 +983,3 @@ def _incidence_and_turn(
         )
     turn = round(math.degrees(math.atan2(normal[1], normal[0])), ANGLE_DIGITS) % 360.0
     return incidence, turn
-
-
-# ----------------------------------------------------------------------------- the outline
-
-
-def _read_outline(fold: ZmxFold, mirror: _Surface, tilts_about_x: bool) -> None:
-    """Set the fold's shape and size from the mirror's aperture lines, with notes.
-
-    The preference is SQAP (rectangle), ELAP (ellipse), CLAP or FLAP (round, by the outer
-    radius), then DIAM (round: Zemax draws the surface that big but does not block there).
-    The aperture's x and y are the mirror's own axes: for a tilt about x, x runs across the
-    tilt and y along it; for a tilt about y, the other way round.
-
-    An aperture centred off the axis (OBDC) cannot be reproduced, as the outlines are centred.
-    A rectangle or a circle is made smaller, so that it lies inside the file's aperture and
-    the note says so; an ellipse is refused. An ELAP that is not the ratio of our ellipse
-    (along the tilt / across it = sqrt(2) within 1%) is replaced by the largest of the ellipse
-    of our ratio, a circle and a rectangle that fits inside it (by area), with a note.
-    """
-
-    def across_along(first: float, second: float) -> tuple[float, float]:
-        return (first, second) if tilts_about_x else (second, first)
-
-    obdc = mirror.words("OBDC")
-    offset_x = _number(obdc[1]) if obdc and len(obdc) > 1 else 0.0
-    offset_y = _number(obdc[2]) if obdc and len(obdc) > 2 else 0.0
-    is_off_centre = abs(offset_x) > ZERO_TOLERANCE or abs(offset_y) > ZERO_TOLERANCE
-    offset_across, offset_along = across_along(abs(offset_x), abs(offset_y))
-    name = fold.description
-
-    def off_centre_note(what: str) -> str:
-        return (
-            f"{name} has its aperture centred {offset_x:g}, {offset_y:g} mm off the axis; "
-            f"RayCrafter mirrors are centred, so {what} inside it was used."
-        )
-
-    square = mirror.words("SQAP")
-    ellipse = mirror.words("ELAP")
-    clear = mirror.words("CLAP") or mirror.words("FLAP")
-    semi_diameter = mirror.number_after("DIAM")
-    if square and len(square) > 2:
-        across, along = across_along(_number(square[1]), _number(square[2]))
-        if is_off_centre:
-            across, along = across - offset_across, along - offset_along
-            if across <= 0.0 or along <= 0.0:
-                raise ZmxImportError(
-                    f"{name} has an off-centre rectangular aperture that does not reach the axis."
-                )
-            fold.notes.append(off_centre_note("the largest centred rectangle"))
-        fold.shape = MirrorShape.RECTANGLE
-        fold.width_mm, fold.length_mm = 2.0 * across, 2.0 * along
-    elif ellipse and len(ellipse) > 2:
-        if is_off_centre:
-            raise ZmxImportError(
-                f"{name} has an off-centre elliptical aperture, which RayCrafter cannot reproduce."
-            )
-        across, along = across_along(_number(ellipse[1]), _number(ellipse[2]))
-        _set_elliptical_outline(fold, across, along)
-    elif clear and len(clear) > 2 and _number(clear[2]) > 0.0:
-        radius = _number(clear[2])
-        if is_off_centre:
-            radius -= math.hypot(offset_x, offset_y)
-            if radius <= 0.0:
-                raise ZmxImportError(
-                    f"{name} has an off-centre round aperture that does not reach the axis."
-                )
-            fold.notes.append(off_centre_note("the largest centred circle"))
-        fold.shape, fold.diameter_mm = MirrorShape.ROUND, 2.0 * radius
-    elif semi_diameter > 0.0:
-        fold.shape, fold.diameter_mm = MirrorShape.ROUND, 2.0 * semi_diameter
-        fold.drawn_only = True  # the caller adds the note, once it knows what the rays need
-    # else: no usable size; the caller makes it from the file's rays.
-
-
-def _set_elliptical_outline(fold: ZmxFold, across: float, along: float) -> None:
-    """Our ellipse if the ELAP has its ratio, else the largest of ours that fits inside it."""
-    stretch = math.sqrt(2.0)
-    if across > 0.0 and abs(along / across / stretch - 1.0) <= ELLIPSE_RATIO_TOLERANCE:
-        fold.shape, fold.diameter_mm = MirrorShape.ELLIPSE, 2.0 * across
-        return
-    # Candidates inside an ellipse with semi-axes (across, along), by area; all are centred.
-    ellipse_minor = min(across, along / stretch)  # semi-minor axis of our ellipse
-    candidates = [
-        (math.pi * stretch * ellipse_minor**2, MirrorShape.ELLIPSE, "ellipse"),
-        (math.pi * min(across, along) ** 2, MirrorShape.ROUND, "circle"),
-        (2.0 * across * along, MirrorShape.RECTANGLE, "rectangle"),
-    ]
-    _, shape, word = max(candidates, key=lambda candidate: candidate[0])
-    if shape == MirrorShape.ELLIPSE:
-        fold.diameter_mm = 2.0 * ellipse_minor
-    elif shape == MirrorShape.ROUND:
-        fold.diameter_mm = 2.0 * min(across, along)
-    else:
-        fold.width_mm, fold.length_mm = math.sqrt(2.0) * across, math.sqrt(2.0) * along
-    fold.shape = shape
-    fold.notes.append(
-        f"{fold.description} has an elliptical aperture {2 * across:g} x {2 * along:g} mm "
-        f"(across x along the tilt). RayCrafter has no such outline, so the largest {word} that "
-        "fits inside it was used."
-    )
