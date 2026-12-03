@@ -386,6 +386,7 @@ beam width, or a filled stop. Under a scan mirror with no filled stop: left out,
 Syntax inferred (Zemax files carry `GFAC 0 0`: factor, type), not yet confirmed in OpticStudio
 (zemax_interop `round_apodization_01`).
 W: Zemax's Gaussian amplitude exp(-G rho^2) with G = 1 is RaCr's exp(-2 rho^2) intensity; OL writes none.
+N: 261203 the Zemax check is now `evaluation`'s `apodization_*` designs.
 
 ### 261203 ZMX media and windows (#189, #181)
 D: a model glass or water in a gap is a medium: `medium_after` of the lens or window in front, an aperture at a flat wall with no lens, `source_medium` for the object. Export writes media as `___BLANK` (n_d, V_d), and marks each surface where a medium starts with the comment "RayCrafter medium". Import: marker -> medium; no marker -> water, a built-in's numbers, glass up to the image; any other model glass followed by glass stays a lens layer. The image-surface glass line is dropped. A flat plate of a window material is a window.
