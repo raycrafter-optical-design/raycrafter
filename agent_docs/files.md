@@ -144,7 +144,8 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   obscurations and elliptical (`SurfaceExtras.unsupported_aperture`), off-centre (OBDC), size 0,
   two at one z (the wider goes), or not fitting beside a lens (`gaps.touching_gap_mm`, a
   catalogue lens may be thicker than the file's). SQAP -> inscribed circle, CLAP r_min>0 ->
-  outer circle, both noted. `make_room_for_image` (any last aperture, stop incl.) keeps the
+  outer circle, both noted. An aperture on the IMG surface is not imported, with a note
+  (`note_image_surface_aperture`, #225). `make_room_for_image` (any last aperture, stop incl.) keeps the
   image `MIN_IMAGE_GAP_MM` behind it. Rectangular openings stay round (#23).
 - `c.zmx_export`: `save_zmx`: the OL system (`c.optic_builder.build_optic_for_beam` /
   `build_optic_for_object`) written by OL, then its text corrected for Zemax
@@ -541,3 +542,14 @@ W: it is the file's definition (Zemax solves the height with its own aiming); a 
 not do. Found on the way, not done: US08964096-2's other differences are Zemax's vignetting factors (VDY,
 VCX, VCY), see the issue #204 comment; sweeps (`fields.swung_to_angle`) keep a beam's offset, so with
 aiming off they pivot at the source plane, not the paraxial pupil.
+
+### 261203 An aperture on the image surface is left out, with a note (#225)
+D: `zmx_import_apertures.note_image_surface_aperture` says so, and whether any of the file's own rays
+(`RayExtent` at the image surface) lie outside it. Not imported as an element: it must stand
+`MIN_IMAGE_GAP_MM` before the image, and an element at the image with the image moved back (as
+`make_room_for_image` does for a last aperture) moves the focus plane. Only twinkle_collection has one
+(`CLAP 0 2.5`, surface 17; it blocks rays beyond 2.5 mm, the file's reach 2.9 mm).
+N: the fix needs `OS.image_semi_aperture_mm` (None = none; Optiland clips at an aperture on its image
+surface: checked, twinkle_collection 10 deg 25 -> 13 rays of 127, as Zemax's 155 of 1261 at -10 deg).
+Touches state, project file (format bump), `optic_builder._add_image_surface`, ZMX both ways, the
+window. Waits for Rob's OK.

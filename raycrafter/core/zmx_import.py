@@ -106,6 +106,7 @@ from raycrafter.core.zmx_import_apertures import (
     apertures_from_air,
     make_room_for_image,
     narrow_beams_to_front_aperture,
+    note_image_surface_aperture,
     note_lenses_that_block_more_than_zemax,
     traced_ray_extent,
     with_galvo_beams,
@@ -307,6 +308,9 @@ def load_zmx(file_path: str, catalog: LensCatalog) -> ZmxImport:
             fields_fill_stop = False  # the beams pivot on the mirror, not aimed through a stop
 
         note_lenses_that_block_more_than_zemax(grouping, ray_extent, notes, file_numbers)
+        note_image_surface_aperture(
+            _image_surface_aperture(surfaces, surface_extras, file_numbers), ray_extent, notes
+        )
         air_apertures = apertures_from_air(grouping, surface_z, source_z, ray_extent, notes)
         air_apertures += apertures_for_media(grouping, surface_z, source_z, ray_extent, notes)
 
@@ -904,6 +908,20 @@ def _catalogue_glass_name(
         if note not in notes:
             notes.append(note)
     return found.name
+
+
+def _image_surface_aperture(
+    surfaces: list, surface_extras: list[SurfaceExtras], file_numbers: list[int]
+) -> AirAperture | None:
+    """The aperture the file gives its image surface (the last), or None if it has none."""
+    number = len(surfaces) - 1
+    extras = surface_extras[number]
+    aperture = _clear_aperture(surfaces[number], extras)
+    if aperture is None and not extras.unsupported_aperture:
+        return None
+    return AirAperture(
+        number, file_numbers[number], extras.comment, aperture, extras.unsupported_aperture
+    )
 
 
 def _clear_aperture(surface, extras: SurfaceExtras) -> ClearAperture | None:

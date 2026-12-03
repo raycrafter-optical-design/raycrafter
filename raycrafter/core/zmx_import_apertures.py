@@ -426,6 +426,42 @@ def apertures_from_air(
     return kept
 
 
+def note_image_surface_aperture(
+    image: AirAperture | None, ray_extent: RayExtent | None, notes: list[str]
+) -> None:
+    """Tell the user that an aperture on the file's image surface was left out (#225).
+
+    RayCrafter has no aperture on the image plane: an aperture element must stand at least
+    ``MIN_IMAGE_GAP_MM`` in front of it (``gaps``), and one put there would move the focus
+    plane. So the file's aperture there is not imported, and rays Zemax stops at it get
+    through. The note says whether any of the file's own rays are outside it. ``image`` is
+    None if the image surface has no aperture.
+    """
+    if image is None:
+        return
+    name = f"{_surface_name(image)}, the image surface,"
+    if image.aperture is None:
+        what = f"has {image.unsupported}"
+    else:
+        what = f"has {image.aperture.describe()}"
+    if image.aperture is not None and image.aperture.inner_radius_mm > 0.0:
+        what += f" (the file blocks the middle {2 * image.aperture.inner_radius_mm:g} mm)"
+    text = f"{name} {what}. RayCrafter has no aperture on the image plane, so it was left out"
+    if ray_extent is None or image.aperture is None:
+        notes.append(text + "; whether it stops any of the file's rays was not checked.")
+        return
+    if image.aperture.is_off_centre:
+        notes.append(text + " (it is centred off the axis); it may stop some of the file's rays.")
+    elif _blocks_rays(image.aperture, ray_extent, image.surface_number):
+        notes.append(
+            text + f": the file's rays reach {ray_extent.radius[image.surface_number]:.1f} mm "
+            "from the axis there, so Zemax stops rays that RayCrafter lets through: RayCrafter's "
+            "share of the light through and its spots include them."
+        )
+    else:
+        notes.append(text + ", but none of the file's rays reach its edge, so it changes nothing.")
+
+
 def _surface_name(air: AirAperture) -> str:
     """E.g. 'Surface 16 ("baffle")'."""
     label = f' ("{air.comment}")' if air.comment else ""
