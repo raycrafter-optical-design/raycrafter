@@ -36,6 +36,8 @@ What each tool does is in ``raycrafter.gui.tool_actions``.
   imported.
 - View > Web report opens the report in the web browser, where it stays up to date
   (``raycrafter.gui.report_actions``). View > View bench lists the lenses and fields.
+- View > Show iPython puts an iPython prompt beside the side view, in which ``rc`` is this
+  window's bench (``raycrafter.gui.ipython_mode``).
 - View > Show 3D View opens a window showing the bench in 3D (``raycrafter.gui.view_3d``),
   brought up to date with the slower plots, once nothing is being dragged.
 - The Edit menu has Undo and Redo. One action (a whole drag, a typed value) is one step; New,
@@ -137,6 +139,7 @@ from raycrafter.gui.gap_optimiser import GapOptimiser
 from raycrafter.gui.glass_readout import GlassReadout
 from raycrafter.gui.image_simulation_window import ImageSimulationWindow
 from raycrafter.gui.image_surface_view import set_radius as set_image_radius
+from raycrafter.gui.ipython_mode import IPythonMode
 from raycrafter.gui.lens_browser import LensBrowser
 from raycrafter.gui.lens_replacement import LensReplacer
 from raycrafter.gui.lesson_actions import LessonActions
@@ -241,6 +244,7 @@ class MainWindow(QMainWindow):
         """Create the side view, the analysis plots and the control panel, and lay them out."""
         self.side_view = SideView(self.model)
         self.folded = FoldedViewSwitch(self)  # View > Folded side view, in the side view's place
+        self.ipython = IPythonMode(self, self.folded.stack)  # View > Show iPython, beside it
         self.spot_panel = SpotPanel()
         self.through_focus_panel = ThroughFocusPanel()
         self.focal_rays_panel = FocalRaysPanel()
@@ -334,12 +338,18 @@ class MainWindow(QMainWindow):
         layout = QVBoxLayout(central)
         # Plot widgets report a large preferred height, which skewed the 2:3 split between the
         # side view and the bottom row; ignoring it lets the stretch factors alone decide.
-        for plot_area in (self.folded.stack, self.spot_tabs, self.mtf_tabs, self.bottom_right):
+        for plot_area in (
+            self.folded.stack,
+            self.ipython.row,
+            self.spot_tabs,
+            self.mtf_tabs,
+            self.bottom_right,
+        ):
             plot_area.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Ignored)
         layout.addWidget(self.lessons.bar)  # hidden unless a lesson is being played
         self.focus_notice = FocusNotice(self)  # hidden unless a plane has left a focal point
         layout.addWidget(self.focus_notice)
-        layout.addWidget(self.folded.stack, stretch=2)
+        layout.addWidget(self.ipython.row, stretch=2)
         layout.addLayout(bottom_row, stretch=3)
         self.setCentralWidget(central)
 
@@ -430,6 +440,7 @@ class MainWindow(QMainWindow):
         view_menu.setToolTipsVisible(True)
         view_menu.addSeparator()
         self.view_3d_action = add_action(view_menu, "Show 3D View", self.show_3d_view)
+        self.ipython.add_menu_action(view_menu)
         self.folded.add_menu_action(view_menu)
         view_menu.addSeparator()
         teaching_menu = view_menu.addMenu("Teaching overlays")
@@ -906,6 +917,7 @@ class MainWindow(QMainWindow):
                 self.image_window.stop()
             self.design_bar.stop()
             self.lessons.stop()
+            self.ipython.stop()
             event.accept()
         else:
             event.ignore()

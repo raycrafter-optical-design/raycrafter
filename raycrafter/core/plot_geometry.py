@@ -63,6 +63,7 @@ DEFAULT_AXIS_Z_RANGE = (AXIS_START_Z, 450.0)  # mm of optical axis shown for a d
 DEFAULT_AXIS_Y_RANGE = (-32.0, 32.0)  # mm either side of the axis shown for a design that fits
 IMAGE_EDGE_GAP_MM = 5.0  # the image plane is kept at least this far inside the right edge
 AXIS_Z_ROOM_FRACTION = 0.1  # a design too long for the default is shown with 10% spare axis
+CLOSE_Z_ROOM_FRACTION = 0.05  # spare axis of a closely fitted view: room for the image caption
 AXIS_Y_ROOM_FRACTION = 0.15  # space above the tallest lens, as a fraction of its semi-aperture
 APERTURE_MIN_BLADE_MM = 5.0  # an aperture's blades are drawn at least this long
 APERTURE_BLADE_FRACTION = 0.25  # ... or this fraction of the opening's radius
@@ -81,7 +82,9 @@ MAX_DETECTOR_VIEW_FACTOR = 3.0  # but no further than this many detector sizes
 NO_SIZE_PLANE_HALF_HEIGHT_MM = 15.0
 
 
-def axis_ranges(state: OpticalState) -> tuple[tuple[float, float], tuple[float, float]]:
+def axis_ranges(
+    state: OpticalState, close_z: bool = False
+) -> tuple[tuple[float, float], tuple[float, float]]:
     """The z and y ranges (mm) of the side view that show the whole design.
 
     A design that fits in the default ranges (0-450 mm of axis, +/-32 mm) is shown in
@@ -96,6 +99,9 @@ def axis_ranges(state: OpticalState) -> tuple[tuple[float, float], tuple[float, 
     ----------
     state : OpticalState
         The bench to fit.
+    close_z : bool
+        End the z axis just beyond the image plane (or whatever reaches furthest), however
+        short the design, for a side view that has little width.
 
     Returns
     -------
@@ -109,7 +115,10 @@ def axis_ranges(state: OpticalState) -> tuple[tuple[float, float], tuple[float, 
     for outline_z, _outline_y in mirror_outlines:
         content_end_z = max(content_end_z, float(outline_z.max()))  # its tilted face reaches on
     z_max = DEFAULT_AXIS_Z_RANGE[1]
-    if content_end_z > z_max - IMAGE_EDGE_GAP_MM:
+    if close_z:
+        room_mm = CLOSE_Z_ROOM_FRACTION * (content_end_z - AXIS_START_Z)
+        z_max = content_end_z + max(room_mm, 2.0 * IMAGE_EDGE_GAP_MM)
+    elif content_end_z > z_max - IMAGE_EDGE_GAP_MM:
         z_max = content_end_z + AXIS_Z_ROOM_FRACTION * (content_end_z - AXIS_START_Z)
 
     tallest_semi_aperture = max((lens.semi_aperture for lens in state.lenses), default=0.0)

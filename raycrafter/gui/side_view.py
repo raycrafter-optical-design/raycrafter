@@ -175,6 +175,7 @@ class SideView(pg.PlotWidget):
         # The (min, max) of each axis, in mm; changed only by fit_to_design.
         self.z_range: tuple[float, float] = DEFAULT_AXIS_Z_RANGE
         self.y_range: tuple[float, float] = DEFAULT_AXIS_Y_RANGE
+        self.fit_closely = False  # see set_fit_closely
 
         # No axis titles: the small glyph in the corner (AxisGlyph) shows which way z and y
         # run, and every length on the bench is in mm. The titles took a lot of room.
@@ -288,7 +289,7 @@ class SideView(pg.PlotWidget):
 
         Nothing is redrawn if the ranges are unchanged, which is the usual case.
         """
-        z_range, y_range = axis_ranges(self.model.state)
+        z_range, y_range = axis_ranges(self.model.state, close_z=self.fit_closely)
         if (z_range, y_range) == (self.z_range, self.y_range):
             return
         self.z_range, self.y_range = z_range, y_range
@@ -297,6 +298,11 @@ class SideView(pg.PlotWidget):
         side.setYRange(*y_range, padding=0)
         self.update_grid()
         self.timings.place()
+
+    def set_fit_closely(self, closely: bool) -> None:
+        """End the z axis just beyond the design (while the view is narrow), or as usual."""
+        self.fit_closely = closely
+        self.fit_to_design()
 
     def image_max_z(self) -> float:
         """The furthest z (mm) the image plane can be dragged to: just inside the right edge."""

@@ -59,15 +59,18 @@ class AgentLink(QObject):
         The window whose design the agent controls.
     endpoint_path : Path, optional
         Where to write the endpoint file; the usual place if omitted.
+    sender : str
+        Who is calling, as the status bar names it.
     """
 
     _request_received = pyqtSignal(object)
     _background_started = pyqtSignal(str)
     _background_finished = pyqtSignal(str)
 
-    def __init__(self, window, endpoint_path: Path | None = None) -> None:
+    def __init__(self, window, endpoint_path: Path | None = None, sender: str = "Agent") -> None:
         super().__init__(window)
         self.window = window
+        self.sender_name = sender
         self.tools = DesignTools(window.model)
         self.tool_process = ToolProcess()  # starts its process when first used
         self.server = LinkServer(self._handle_on_server_thread, endpoint_path)
@@ -151,4 +154,4 @@ class AgentLink(QObject):
         self._show_tool_name(tool_name)
 
     def _show_tool_name(self, tool_name: str) -> None:
-        self.window.statusBar().showMessage(f"Agent: {tool_name}", STATUS_MESSAGE_MS)
+        self.window.statusBar().showMessage(f"{self.sender_name}: {tool_name}", STATUS_MESSAGE_MS)
