@@ -833,6 +833,8 @@ def distortion_title(result: DistortionResult) -> str:
     if result.is_angle_field:
         measured_on = ", output angles" if result.output_angles else ""
         title += f" ({MAPPING_NAMES[result.mapping]}{measured_on})"
+    elif result.output_angles:
+        title += " (output angles)"
     if result.blocked_point_count:
         title += " (some points blocked)"
     return title

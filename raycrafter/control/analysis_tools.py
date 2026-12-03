@@ -119,7 +119,10 @@ class AnalysisTools:
         max_distortion_percent. If the output is collimated (a relay, a beam expander), there
         is no image to measure: the distortion is that of the angles the rays leave at
         (measured_on_output_angles is true, and angular_magnification replaces
-        focal_length_mm), as in Zemax's afocal image space.
+        focal_length_mm), as in Zemax's afocal image space. The same holds for a finite object
+        imaged at infinity (an infinity-corrected objective): the slopes of the leaving chief
+        rays are compared with the object heights, and output_slope_per_mm (1/f) replaces
+        magnification.
         """
         result = self.model.compute_distortion(reference, mapping)
         indices = _thinning_indices(len(result.curve_values))
@@ -137,8 +140,13 @@ class AnalysisTools:
                 "f_theta_percent": _thinned(result.f_theta_percent, indices),
             }
         else:
+            # With a collimated output the scale is the output slope per mm of object height.
+            scale = {"output_slope_per_mm": json_number(result.magnification)}
+            if not result.output_angles:
+                scale = {"magnification": json_number(result.magnification)}
             curve = {
-                "magnification": json_number(result.magnification),
+                **scale,
+                "measured_on_output_angles": result.output_angles,
                 "object_height_mm": _thinned(result.heights, indices),
                 "distortion_percent": _thinned(result.height_distortion_percent, indices),
             }

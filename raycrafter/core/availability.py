@@ -15,17 +15,19 @@ It has no Qt code.
 
 from __future__ import annotations
 
+import math
 from dataclasses import replace
 
 from optiland.optic import Optic
 
 from raycrafter.core import analysis, focusing, wavefront
+from raycrafter.core.best_focus import best_focus_offset
 from raycrafter.core.collimation import CollimationResult, compute_collimation
 from raycrafter.core.field_sweep import why_no_sweep
 from raycrafter.core.fields import chief_ray_angle_deg, swung_to_angle
 from raycrafter.core.optic_builder import build_optic, is_afocal
 from raycrafter.core.replacement import focal_length_mm
-from raycrafter.core.state import BeamField, OpticalState
+from raycrafter.core.state import BeamField, ObjectPoint, OpticalState
 
 # With a collimated output, an effective focal length more than this many times the longest of
 # the lenses' own is what is left of their powers cancelling, not a focal length.
@@ -78,13 +80,56 @@ def is_nearly_afocal(
 
 
 def has_afocal_output(state: OpticalState, optic: Optic | None = None) -> bool:
-    """True if the selected field leaves the system as ``is_nearly_afocal`` says: collimated,
-    from a system whose focal length is that of lenses cancelling. Traces the field; not for
-    the fast path. ``optic`` is the system of ``build_optic``, if the caller has it."""
+    """True if the selected field's light leaves the system with no image at a finite distance,
+    so that distortion is measured on the directions it leaves in (as Zemax's "Afocal Image
+    Space"). Traces the field; not for the fast path. ``optic`` is the system of
+    ``build_optic``, if the caller has it.
+
+    A beam must leave as ``is_nearly_afocal`` says: collimated, from a system whose focal
+    length is that of lenses cancelling. An object point (a finite object) must leave as
+    ``images_at_infinity`` says: from the front focal plane, as under an infinity-corrected
+    objective (#166). That system has a focal length, which the summary still gives.
+    """
+    if isinstance(state.selected_field, ObjectPoint):
+        return images_at_infinity(state)
     summary = analysis.system_summary(state, optic or build_optic(state))
     if summary is None:
         return False
     return is_nearly_afocal(state, summary, compute_collimation(state))
+
+
+def images_at_infinity(state: OpticalState) -> bool:
+    """True if the selected object point's light leaves collimated and the object is imaged at
+    (or close to) infinity (#166).
+
+    Coming out collimated is not enough, as for beams (``is_nearly_afocal``): a narrow cone
+    through a weak lens does so too, and has an image. So the image of the point on the axis
+    must also lie further from the last lens than ``NEARLY_AFOCAL_RATIO`` times the longest of
+    the lenses' own focal lengths (in front of it or behind). It is found from the leaving
+    rays as where their RMS spread is smallest (``best_focus.best_focus_offset``). Lenses with
+    no power (windows) are not counted.
+    """
+    light = state.selected_field
+    if not isinstance(light, ObjectPoint) or not state.lenses:
+        return False
+    if not compute_collimation(state).is_collimated:
+        return False
+    on_axis = replace(light, height_x_mm=0.0, height_y_mm=0.0)
+    spot = analysis.trace_spot(state, on_axis)
+    if spot.measuring_ray_count < focusing.MIN_FOCUS_RAYS:
+        return False
+    offset_mm = best_focus_offset(
+        (spot.position_x, spot.position_y), (spot.slope_x, spot.slope_y), spot.weight
+    )
+    if not math.isfinite(offset_mm):
+        return True  # exactly parallel rays: the image is at infinity
+    image_distance_mm = abs(state.image_z + offset_mm - state.lenses[-1].back_z)
+    wavelength_nm = light.wavelength_um * 1000.0
+    own_mm = [abs(focal_length_mm(lens, wavelength_nm)) for lens in state.lenses]
+    longest_mm = max((length for length in own_mm if not is_afocal(length)), default=None)
+    if longest_mm is None:
+        return True  # only windows: nothing images the point
+    return image_distance_mm > NEARLY_AFOCAL_RATIO * longest_mm
 
 
 def first_order(
