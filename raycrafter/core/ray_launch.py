@@ -34,7 +34,9 @@ that use Optiland's own object and pupil there.
 
 When the fields fill the aperture stop (``raycrafter.core.stop``), a ray's pupil point says
 instead where it crosses the stop: (px, py) times the stop's radius, times
-``OpticalState.stop_fill_fraction``. The ray that does so is
+``OpticalState.stop_fill_fraction``; turned round (-px, -py) where the stop is an inverted
+image of the entrance pupil, so that a pupil point stays at the entrance, as in Zemax
+(``_pupil_signs``). The ray that does so is
 found by real ray aiming (``raycrafter.core.aiming``). A beam keeps its angle and vergence:
 the chief ray, aimed through the centre of the stop, gives its offset, and the vergence is
 about that ray. An object point keeps its position: its rays' directions are found. Rays
@@ -449,6 +451,21 @@ def launch_from_point(
     )
 
 
+def _pupil_signs(slopes: np.ndarray) -> np.ndarray:
+    """(+1, +1), or -1 in x and/or y where the stop is an inverted image of the entrance pupil.
+
+    A pupil point means a place in the entrance pupil, as in Zemax, where its sign is
+    kept whatever the system does after. The stop is the entrance pupil's image, upright or
+    inverted (a relay before the stop turns it round). An inverted stop's (px, py) is then
+    at (-px, -py) of the stop. Whether it is inverted is read from how a ray's place on the
+    stop follows the ray's unknowns (``_Aim``): they are where the ray is at the source plane,
+    or its slopes there, which carry the entrance pupil's sign. ``slopes`` holds
+    the matrices (n x 2 x 2) of some rays or fields; the sign of the sum of each diagonal says.
+    """
+    diagonal = np.nansum(np.diagonal(slopes, axis1=-2, axis2=-1), axis=0)
+    return np.where(diagonal < 0.0, -1.0, 1.0)
+
+
 class _Aim:
     """The aiming of some fields, of one kind, at the stop.
 
@@ -533,7 +550,7 @@ class _Aim:
         self.find_chiefs()
         aimed = np.flatnonzero(self.aimable)
         rows = np.repeat(aimed, pupil_x.size)
-        targets = self._targets(pupil_x, pupil_y, aimed.size)
+        targets = self._targets(pupil_x, pupil_y, aimed.size, self.slopes[aimed])
 
         chiefs, slopes = self.chiefs[rows], self.slopes[rows]
         unknowns, on_target = chiefs, np.empty(0, dtype=bool)
@@ -556,7 +573,7 @@ class _Aim:
         field_count = len(self.lights)
         fields = np.arange(field_count)
         rows = np.repeat(fields, last.pupil_x.size)
-        targets = self._targets(last.pupil_x, last.pupil_y, field_count)
+        targets = self._targets(last.pupil_x, last.pupil_y, field_count, last.chief_slopes)
 
         # A beam with vergence needs its new chief ray before the others can be placed about
         # it. Otherwise chief rays and the rest are solved together, which saves traces.
@@ -613,10 +630,17 @@ class _Aim:
         self._remember(last.pupil_x, last.pupil_y, unknowns, slopes, on_target)
         return self._launched(last.pupil_x, last.pupil_y, fields, rows, unknowns, on_target)
 
-    def _targets(self, pupil_x: np.ndarray, pupil_y: np.ndarray, field_count: int) -> np.ndarray:
-        """Where the rays of ``field_count`` fields are to cross the stop (rays x 2, mm)."""
+    def _targets(
+        self, pupil_x: np.ndarray, pupil_y: np.ndarray, field_count: int, slopes: np.ndarray
+    ) -> np.ndarray:
+        """Where the rays of ``field_count`` fields are to cross the stop (rays x 2, mm).
+
+        ``slopes`` is how a ray's place on the stop changes with its unknowns, for some rays or
+        fields (n x 2 x 2); it says whether the stop is inverted (``_pupil_signs``).
+        """
         radius_mm = STOP_FILL_FRACTION * self.stop.filled_radius_mm
-        return radius_mm * np.tile(np.column_stack([pupil_x, pupil_y]), (field_count, 1))
+        signed = np.column_stack([pupil_x, pupil_y]) * _pupil_signs(slopes)
+        return radius_mm * np.tile(signed, (field_count, 1))
 
     def _remember(self, pupil_x, pupil_y, unknowns, slopes, on_target) -> None:
         self.solution = _Solution(

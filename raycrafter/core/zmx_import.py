@@ -228,9 +228,9 @@ def load_zmx(file_path: str, catalog: LensCatalog) -> ZmxImport:
         # Real aiming fills an interior stop. Aiming off or paraxial aims each beam at the centre
         # of the paraxial entrance pupil instead, as Zemax does (#204). Not with a folded file
         # (its beams are described after the unfolding) or a galvo.
-        aim_at_pupil = unfolded is None and launches_at_paraxial_pupil(
-            text, optic, fields_fill_stop
-        )
+        aim_at_pupil = (
+            unfolded is None or (not unfolded.folds and unfolded.galvo is None)
+        ) and launches_at_paraxial_pupil(text, optic, fields_fill_stop)
         if aim_at_pupil:
             fields_fill_stop = False
             if (

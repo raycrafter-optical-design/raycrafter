@@ -528,6 +528,28 @@ def test_an_interior_stop_with_aiming_off_or_paraxial_is_aimed_at_the_paraxial_p
     assert state.source_z == pytest.approx(lens_z_mm)
 
 
+def test_a_file_whose_only_edit_is_an_ignored_surface_is_still_aimed_at_the_pupil(tmp_path):
+    # #212: relay_custom_spha has aiming off and four surfaces Zemax ignores; they used to make
+    # the import fill the stop, as for a folded file, so that the stop's pupil mapping (not the
+    # entrance pupil's) set the rays.
+    from tests.test_unit.test_zmx_unfold import BK7, load, plain, zmx_text
+
+    ignored = plain(0, 0.0, "HIDE 0 0 0 0 0 1 0 0 0 0")
+    blocks = [
+        plain("INFINITY"),
+        ignored,
+        plain(4, 0.02, BK7),
+        plain(20, -0.01),
+        plain(30, 0.0, "STOP", 'DIAM 3 1 0 0 1 ""'),
+        plain(0),
+    ]
+    text = zmx_text(blocks).replace("GCAT SCHOTT\n", f"GCAT SCHOTT\n{RAIM_LINES['off']}\n")
+    loaded = load(tmp_path, text)
+    assert any("Left out the surfaces Zemax is set to ignore" in note for note in loaded.notes)
+    assert not loaded.state.fields_fill_stop
+    assert any("paraxial entrance pupil" in note for note in loaded.notes)
+
+
 def paraxial_entrance_pupil_distance_mm(text: str, tmp_path) -> float:
     """Optiland's entrance pupil location of the file, from its first surface."""
     from tests.test_unit.test_zmx_unfold import write

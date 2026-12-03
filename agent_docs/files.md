@@ -68,7 +68,8 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
 - RAIM (word 2: 0 off, 1 paraxial, 2 real; `ray_aiming_kind`) decides an interior stop (behind the
   front surface of the first lens): real -> filled (`fields_fill_stop`), as Optiland real aiming
   (#204, <0.01%). Off, paraxial or no RAIM line, object at infinity, not folded
-  (`launches_at_paraxial_pupil`): not filled; each beam is the file's paraxial entrance pupil
+  (`launches_at_paraxial_pupil`; a file with only ignored surfaces, no fold or galvo, counts as
+  not folded, #212): not filled; each beam is the file's paraxial entrance pupil
   (`optic.paraxial.EPD()`, also for F/#, NA and FLOA) and `offset_mm` = -(z_EP - source_z) tan(angle),
   z_EP = surface 1's z + `EPL`; round in the source plane. A stop in air the file gives no aperture
   blocks nothing then and is not made an element. Paraxial aiming is approximated by the same.
@@ -487,3 +488,7 @@ D: real aiming (RAIM 2) fills an interior stop, as before. Aiming off, paraxial 
 W: the filled stop overstates vignetting where the file does not aim (US08964096-2: chief rays now equal Optiland's aiming-off to 1e-3 mm; its spots differ as RayCrafter's lens rims, sized by Zemax with the file's vignetting factors, block rays Optiland lets through). Paraxial aiming (RAIM 1) is approximated by the same.
 X: 261203 Imported fields fill an interior stop, whatever the file's ray aiming (#204)
 D2: a filled stop wider than the file's pupil gets stop_fill_fraction = h/R (h: on-axis real marginal ray at the stop; R: the stop's radius), so spots match Optiland real aiming.
+
+### 261203 A file with only ignored surfaces is aimed at the pupil like any unfolded file (#212)
+D: `load_zmx` aims at the paraxial entrance pupil (aiming off or paraxial, object at infinity) when the unfolding found no fold mirror and no galvo, i.e. also for a file whose only edit is leaving out ignored surfaces (and untilting plates). Before, any unfolding made the import fill the stop.
+W: relay_custom_spha (RAIM 0, four ignored surfaces) was filled at its air stop; its fan then differed from Zemax's by 1.8 um from the filled stop's pupil mapping (the relay's spherical aberration), not 1e-8 mm as with the Zemax's uniform entrance pupil. Now exact (0.0 mm with no stop element and the image where Zemax has it).
