@@ -217,6 +217,24 @@ entry to "Retired".
   (`tests/test_unit/test_aspheres.py`) then fails.
 
 
+### A ray that starts just beyond a sphere meets its far side (lens rims that overlap)
+- **Tracked in:** [evaluation#87](https://github.com/raycrafter-optical-design/evaluation/issues/87)
+  (raycrafter#226).
+- **Where:** `raycrafter/core/optic_builder.py`, section "Optiland's sphere where lens rims
+  overlap" (`_ConicNearestVertexPlane`, put on every sphere or conic lens surface by
+  `_meet_overlapping_surfaces`).
+- **Problem (0.6.3):** where a lens surface reaches past the vertex plane of the next one (rims
+  that touch or overlap), a ray leaves it a little beyond the next surface. `StandardGeometry`
+  accepts only a root ahead of the ray, so it takes the far side of the sphere and the ray is
+  lost at the aperture; Zemax meets the point nearest the vertex plane, a short way back, and
+  passes it (US08964096-2, 9 of 331 rays of the 16 degree field).
+- **Upstream status:** not filed (draft in evaluation#87 for Rob). The code is the same on
+  `master` (checked 2026-12-03).
+- **Remove when:** a release takes the backward root there:
+  `test_optiland_still_needs_the_overlapping_rims_workaround`
+  (`tests/test_unit/test_overlapping_surfaces.py`) then fails.
+
+
 ### Zemax writer leaves out small aspheric coefficients
 - **Tracked in:** [evaluation#9](https://github.com/raycrafter-optical-design/evaluation/issues/9).
 - **Where:** `raycrafter/core/zmx_export.py`, `write_aspheric_coefficients`.
