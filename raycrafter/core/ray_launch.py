@@ -23,6 +23,9 @@ where it crosses the beam's reference plane (the source plane, ``OpticalState.so
 An object point (``ObjectPoint``, ``launch_from_point``) is a point on the source plane, and
 its rays start there, in a cone about the chief ray (see ``launch_from_point``).
 
+A beam with ``round_across_beam`` fills diameter in x and diameter / cos(angle) in y there
+(``_y_stretch``): a laser beam is round across itself, and a mirror does not change that.
+
 With the scan mirror on (``raycrafter.core.scan_mirror``), a beam's rays instead fill the face
 of the mirror turned for its angle: (px, py) says where on the face a ray leaves it.
 
@@ -89,6 +92,17 @@ def _slope_x(beam: BeamField) -> float:
     if not isinstance(beam, TiltedBeam):
         return 0.0
     return float(np.tan(np.radians(beam.angle_x_deg)))
+
+
+def _y_stretch(beam: BeamField) -> float:
+    """How much longer in y than in x the beam is where it crosses the source plane: 1 for a
+    beam round in that plane, 1 / cos(angle) for one round across itself.
+
+    Only the tilt in y is counted: a ``TiltedBeam``'s small turn to the side is not.
+    """
+    if not beam.round_across_beam:
+        return 1.0
+    return 1.0 / float(np.cos(np.radians(beam.angle_deg)))
 
 
 @dataclass
@@ -308,23 +322,32 @@ def launch_beam(
     vergence_per_mm = beam.vergence_dioptres / 1000.0
 
     # Where each ray crosses the reference plane, and its slopes there.
-    if state.scan_mirror.enabled:  # the mirror's outline sets the beam, not its description
+    missed_mirror = None  # rays of an underfilled laser that miss the mirror's face
+    if state.scan_mirror.enabled:  # the mirror sets the beam, not its description
         angle_x_deg = beam.angle_x_deg if isinstance(beam, TiltedBeam) else 0.0
         reflected = scan_mirror.mirror_rays(
             state, pupil_x, pupil_y, beam.angle_deg, vergence_per_mm, angle_x_deg
         )
         x_at_reference, y_at_reference = reflected.x, reflected.y
         slope_x, slope_y = reflected.slope_x, reflected.slope_y
+        missed_mirror = ~reflected.hits_face
     else:
+        # A beam round across itself is 1 / cos(angle) longer in y where it crosses the plane
+        # (a circle at right angles to the beam, cut by the plane). The vergence aims every
+        # ray at the same point 1/V beyond the plane, so it works from the ray's height there.
+        radius_y_mm = radius_mm * _y_stretch(beam)
         x_at_reference = pupil_x * radius_mm
-        y_at_reference = beam.offset_mm + pupil_y * radius_mm
+        y_at_reference = beam.offset_mm + pupil_y * radius_y_mm
         slope_x = _slope_x(beam) - vergence_per_mm * pupil_x * radius_mm
-        slope_y = np.tan(np.radians(beam.angle_deg)) - vergence_per_mm * pupil_y * radius_mm
+        slope_y = np.tan(np.radians(beam.angle_deg)) - vergence_per_mm * pupil_y * radius_y_mm
 
     wavelengths_um = np.full(pupil_x.size, beam.wavelength_um)
-    return _rays_through_reference(
+    rays = _rays_through_reference(
         state, optic, x_at_reference, y_at_reference, slope_x, slope_y, wavelengths_um
     )
+    if missed_mirror is not None and missed_mirror.any():
+        rays.i = np.where(missed_mirror, 0.0, rays.i)  # blocked, as Optiland marks them
+    return rays
 
 
 def _rays_through_reference(

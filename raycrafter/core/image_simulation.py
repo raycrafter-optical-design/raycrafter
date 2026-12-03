@@ -461,7 +461,11 @@ def _lighting(state: OpticalState) -> tuple[OpticalState, list[str]]:
             notes.append("The beam's offset is not used: the picture is imaged with it centred")
         if light.vergence_dioptres != 0.0:
             notes.append("The beam's vergence is not used: a distant scene sends parallel light")
-        centred = replace(light, angle_deg=0.0, offset_mm=0.0, vergence_dioptres=0.0)
+        # A scene's light fills a round pupil at right angles to the axis at every angle, not a
+        # laser beam round across itself: ``round_across_beam`` is off.
+        centred = replace(
+            light, angle_deg=0.0, offset_mm=0.0, vergence_dioptres=0.0, round_across_beam=False
+        )
         # Beams swung to the scene's angles pivot on the source plane: put it at the stop, or
         # with none at the first surface that is not a fold (a mirror in front changes nothing).
         stop = stop_index(state)

@@ -295,6 +295,8 @@ def galvo_fields(
             vergence_dioptres=primary.vergence_dioptres,
             offset_mm=-distance_mm * math.tan(math.radians(angle)),
             wavelength_nm=primary.wavelength_nm,
+            # A mirror keeps the laser beam round across itself, whatever its tilt (#208).
+            round_across_beam=True,
         )
         for angle in angles
     ]
@@ -333,17 +335,6 @@ def galvo_fields(
             )
         notes.append(
             f"The scanning mirror's beams pivot at the middle of its face; {turned}. {consequence}"
-        )
-    widest_deg = max(abs(angle) for angle in angles)
-    if widest_deg > 0.0:
-        # Rays fill the beam's diameter in the source plane (``ray_launch.launch_beam``), so a
-        # tilted beam is narrower across itself in y; the mirror's real beam stays round.
-        narrower_percent = 100.0 * (1.0 - math.cos(math.radians(widest_deg)))
-        notes.append(
-            f"Each beam is {primary.diameter_mm:g} mm wide in the source plane, so a tilted one "
-            f"is a little narrower across itself in y than the mirror's round beam (up to "
-            f"{narrower_percent:.1f}% here): its spot and wavefront error come out slightly "
-            "smaller."
         )
     notes.append(
         "The scanning mirror is drawn and clips the beams at rest, not turned to each angle."

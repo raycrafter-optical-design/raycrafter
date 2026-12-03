@@ -83,7 +83,7 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   noted); `beam_direction` (two reflections: rest mirror after turned mirror), `galvo_beams`
   (signed angle to the axis, turn about the axis), `galvo_fields` (beams offset at SP to
   pivot on the mirror's centre; SP on the file's surface in front, gap unlocked; saved angle
-  selected). Notes: turn into y, clipping at rest. `PRAM`/`PPAR` word order inferred
+  selected; each beam `round_across_beam`, #208). Notes: turn into y, clipping at rest. `PRAM`/`PPAR` word order inferred
   (TWINKLE files have surface = parameter = 3), so both numbers must match.
 - `c.zmx_toroid`: a toroidal IMG in ZMX text, both ways (OL workaround, `optiland_fix.md`):
   `take_out_image_toroid` before OL reads, `write_image_toroid` over what OL wrote.
@@ -140,7 +140,10 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   infinite object. Only the SURF lines are renumbered: Optiland's text has no other numbered
   reference (STOP is inside its block). Zemax's own folds pick the second break's tilt up from
   the first (a PPAR line, by surface number); we write the same value twice instead.
-- `c.zmx_left_out`: `left_out_of_zmx` (what a design uses that ZMX cannot hold), `left_out_message`.
+- `c.zmx_left_out`: `left_out_of_zmx` (what a design uses that ZMX cannot hold), `left_out_message`;
+  a tilted beam with `round_across_beam` (when it has an effect) is listed (#208).
+- Format 23: a beam's `round_across_beam`, the scan mirror's `underfilled` and
+  `laser_diameter_mm` (#208); `_upgrade_from_version_22` sets the defaults.
 - `c.zmx_reimport`: Re-import Original ZMX (#61): `reimport_original_zmx(state, catalog,
   discard_changes)` writes `imported_from`'s bytes under their file name (`original.zmx` if it
   has none) to a temp folder, runs `c.zmx_import.load_zmx`; `ValueError` if not a ZMX import or
@@ -419,8 +422,9 @@ D: one scanning mirror, first in the path, from a Zemax file: mirror kept at res
 configured angle a beam pivoting on its centre, direction from the exact reflection, turned
 about the axis into y (RaCr beams tilt in y only), with a note. Rob's choice.
 W: exact for round optics after it (TWINKLE scan lens: image radius to 0.14 um of Zemax);
-x+y tilts in OS (#136) rejected for now. Beams are D wide in the SP plane, not across
+x+y tilts in OS (#136) rejected for now. Beams were D wide in the SP plane, not across
 themselves: RMS spot 1.8% and wavefront 5% under Zemax at 8 degrees, noted.
+N: 261203 fixed by `round_across_beam` (#208): spot matches Zemax, the note is gone.
 
 ### 261203 ZMX import reads Gaussian apodization (#199)
 D: `GFAC G 1` -> Gaussian beams with F = 1/sqrt(G), only where the beams are as wide as an
@@ -456,3 +460,5 @@ D: `tests/data/zemax/twinkle_excitation.zmx`: chief ray to 1.5 um, RMS spot to 2
 (#208 will tighten), RMS wavefront to 0.0045 waves absolute (Zemax's differ by up to 0.0038).
 W: Zemax's wavefront is asymmetric in the angle (0.0129 / 0.0149 at -10 / +10) as its grid covers
 only the part of the pupil that gets through, on opposite sides; the beam's x tilt is lost here.
+N: 261203 with `round_across_beam` (#208) the spot is within 1.0% of Zemax up to 8 degrees, 4.7%
+high at +-10 (was 1.8% low; cause unexplained, x tilt lost?); wavefront unchanged.

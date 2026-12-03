@@ -664,7 +664,9 @@ def beam_profile_text(state: OpticalState) -> str:
     """The beam profile in words, "" for uniform light, which needs no saying."""
     if not is_gaussian(state):
         return ""
-    edge = "the mirror at rest" if state.scan_mirror.enabled else "the beam's width"
+    edge = "the beam's width"
+    if state.scan_mirror.enabled:
+        edge = "the laser's width" if state.scan_mirror.underfilled else "the mirror at rest"
     if filled_stop(state) is not None:
         edge = "the stop"
     return f"Gaussian, 1/e² diameter {state.gaussian_fill_factor:g} × {edge}"
@@ -716,7 +718,11 @@ def scan_mirror_text(state: OpticalState) -> str:
         if count == 1
         else f"{count} angles to \u00b1{mirror.max_scan_angle_deg:g} deg optical"
     )
-    return f"{mirror.minor_diameter_mm:g} mm minor axis, {mirror.thickness_mm:g} mm thick; {angles}"
+    laser = f", laser {mirror.laser_diameter_mm:g} mm" if mirror.underfilled else ""
+    return (
+        f"{mirror.minor_diameter_mm:g} mm minor axis, {mirror.thickness_mm:g} mm thick{laser}; "
+        f"{angles}"
+    )
 
 
 def scan_mirror_outlines(state: OpticalState) -> list[tuple[np.ndarray, np.ndarray, bool]]:

@@ -235,12 +235,20 @@ def _field_properties(light: AnyField) -> dict:
         "vergence_dioptres": light.vergence_dioptres,
         "offset_mm": light.offset_mm,
         "wavelength_nm": light.wavelength_nm,
+        "round_across_beam": light.round_across_beam,
     }
 
 
 # The properties ``set_field`` may change on each kind of field (besides the colour).
 _FIELD_PROPERTY_NAMES = {
-    "beam": ["diameter_mm", "angle_deg", "vergence_dioptres", "offset_mm", "wavelength_nm"],
+    "beam": [
+        "diameter_mm",
+        "angle_deg",
+        "vergence_dioptres",
+        "offset_mm",
+        "wavelength_nm",
+        "round_across_beam",
+    ],
     "object_point": ["height_x_mm", "height_y_mm", "numerical_aperture", "wavelength_nm"],
 }
 
@@ -779,12 +787,18 @@ class DesignTools(
         height_x_mm: float | None = None,
         height_y_mm: float | None = None,
         numerical_aperture: float | None = None,
+        round_across_beam: bool | None = None,
     ) -> dict:
         """Change any of a field's properties; the ones left out stay as they are.
 
         A beam (kind "beam") has a diameter, angle, vergence and offset, all at the source
-        plane (see ``set_source_gap``), which by default is at the first lens. An object
-        point (kind "object_point", see ``set_finite_object``) has heights on the source
+        plane (see ``set_source_gap``), which by default is at the first lens. With
+        ``round_across_beam`` true, the diameter is across the beam itself (a laser beam kept
+        round by a mirror): a tilted beam is then diameter / cos(angle) tall in the source
+        plane. False (default): round in the source plane, as Zemax has it. No effect while
+        the fields fill the stop or the scan mirror is on.
+
+        An object point (kind "object_point", see ``set_finite_object``) has heights on the source
         plane and an object-space numerical aperture. Only a field's own kind of property
         can be set. Both have a wavelength and colour.
 
@@ -802,6 +816,7 @@ class DesignTools(
             "height_x_mm": height_x_mm,
             "height_y_mm": height_y_mm,
             "numerical_aperture": numerical_aperture,
+            "round_across_beam": None if round_across_beam is None else bool(round_across_beam),
         }
         light = self.model.state.fields[field_index]
         kind = _field_properties(light)["kind"]

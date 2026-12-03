@@ -1,10 +1,19 @@
-"""A scan mirror at the source plane, overfilled by the laser (#79).
+"""A scan mirror at the source plane, overfilled or underfilled by the laser (#79, #208).
 
 While it is on (``ScanMirror.enabled``) the fields describe a scan: beams at
 ``angle_count`` angles from -``max_scan_angle_deg`` to +``max_scan_angle_deg``, each at every
-wavelength of the scan. The laser overfills the mirror a little, so the outline of the mirror
-sets each beam: its rays fill the face as it is seen at that angle. How bright each is comes
-from the beam profile (``raycrafter.core.beam_profile``).
+wavelength of the scan. By default the laser overfills the mirror a little, so the outline of
+the mirror sets each beam: its rays fill the face as it is seen at that angle. How bright each
+is comes from the beam profile (``raycrafter.core.beam_profile``).
+
+With ``ScanMirror.underfilled`` the laser is narrower than the face instead: a round beam
+``laser_diameter_mm`` across. Its rays are traced to the turned face, reflected there, and
+blocked if they miss the face's ellipse. A reflection keeps a beam round across itself (the
+geometry of ``BeamField.round_across_beam``, here exact), so each scan beam is that diameter
+across itself at every angle; its centre leaves from where the turned mirror meets the laser's
+axis, which moves along the face with thickness. The face clips it only where the laser is wider
+than the face seen at that angle. Its Gaussian edge is the laser's own, and the scan fields'
+diameter is the laser's.
 
 The geometry, in the side view (y up, z along the axis; the mirror turns about a line along x):
 
@@ -51,6 +60,7 @@ MINOR_DIAMETER_RANGE_MM = (0.1, 200.0)
 THICKNESS_RANGE_MM = (0.0, 50.0)
 SCAN_ANGLE_RANGE_DEG = (0.0, 45.0)
 ANGLE_COUNT_RANGE = (1, 31)
+LASER_DIAMETER_RANGE_MM = (0.1, 200.0)
 # The scan a design with all its beams on the axis starts with.
 DEFAULT_SCAN_ANGLE_DEG = 5.0
 DEFAULT_ANGLE_COUNT = 3
@@ -69,6 +79,7 @@ class MirrorRays:
     face_x: np.ndarray  # where each ray leaves the face
     face_y: np.ndarray
     face_z: np.ndarray  # along the axis of the bench
+    hits_face: np.ndarray  # False for a ray of an underfilled laser that misses the face
 
 
 # ------------------------------------------------------------------------------- settings
@@ -81,6 +92,8 @@ def set_scan_mirror(
     thickness_mm: float | None = None,
     max_scan_angle_deg: float | None = None,
     angle_count: int | None = None,
+    underfilled: bool | None = None,
+    laser_diameter_mm: float | None = None,
 ) -> None:
     """Switch the scan mirror on the source plane on or off, or change it.
 
@@ -109,6 +122,12 @@ def set_scan_mirror(
         the mirror's turn.
     angle_count : int, optional
         How many angles, evenly spread; an odd number includes 0. One is the axis alone.
+    underfilled : bool, optional
+        True: the laser is narrower than the face, ``laser_diameter_mm`` across and round
+        across itself at every angle (see the module docstring); the beams' diameter is then
+        the laser's. False: the laser overfills the face, whose outline sets the beams.
+    laser_diameter_mm : float, optional
+        The underfilled laser's diameter; unused while overfilled.
 
     Raises
     ------
@@ -134,11 +153,14 @@ def set_scan_mirror(
         "thickness_mm": thickness_mm,
         "max_scan_angle_deg": max_scan_angle_deg,
         "angle_count": angle_count,
+        "laser_diameter_mm": laser_diameter_mm,
     }
     changes: dict = {name: value for name, value in given.items() if value is not None}
     check_settings(**changes)
     if angle_count is not None:
         changes["angle_count"] = int(angle_count)  # a script may give 3.0
+    if underfilled is not None:
+        changes["underfilled"] = bool(underfilled)
     # The wavelengths are read from the fields before the scan changes shape.
     if switching_on:
         wavelengths = list(dict.fromkeys(light.wavelength_nm for light in state.fields))
@@ -160,6 +182,7 @@ def check_settings(
     thickness_mm: float | None = None,
     max_scan_angle_deg: float | None = None,
     angle_count: int | None = None,
+    laser_diameter_mm: float | None = None,
 ) -> None:
     """ValueError, in words for the user, if a setting that is given is out of range."""
     for value, (low, high), name, unit in (
@@ -167,6 +190,7 @@ def check_settings(
         (thickness_mm, THICKNESS_RANGE_MM, "thickness", " mm"),
         (max_scan_angle_deg, SCAN_ANGLE_RANGE_DEG, "largest scan angle", " degrees"),
         (angle_count, ANGLE_COUNT_RANGE, "number of angles", ""),
+        (laser_diameter_mm, LASER_DIAMETER_RANGE_MM, "laser diameter", " mm"),
     ):
         if value is not None and not low <= value <= high:
             raise ValueError(
@@ -226,12 +250,18 @@ def fields_match_mirror(state: OpticalState) -> bool:
     count = _wavelength_count(state)
     return all(
         math.isclose(beam.angle_deg, angles[number // count], abs_tol=1e-6)
-        and math.isclose(beam.diameter_mm, state.scan_mirror.minor_diameter_mm)
+        and math.isclose(beam.diameter_mm, scan_beam_diameter_mm(state.scan_mirror))
         and beam.offset_mm == 0.0
         and beam.vergence_dioptres == beams[0].vergence_dioptres
         and beam.wavelength_nm == beams[number % count].wavelength_nm
         for number, beam in enumerate(beams)
     )
+
+
+def scan_beam_diameter_mm(mirror: ScanMirror) -> float:
+    """The diameter the scan gives its beams: the laser's if underfilled, else the face's minor
+    axis."""
+    return mirror.laser_diameter_mm if mirror.underfilled else mirror.minor_diameter_mm
 
 
 def _wavelength_count(state: OpticalState) -> int:
@@ -269,7 +299,8 @@ def _make_scan_fields(state: OpticalState, wavelengths: list[float]) -> None:
         colours = [by_wavelength.get(wavelength) for wavelength in wavelengths] * angles.size
     state.fields = [
         BeamField(
-            diameter_mm=state.scan_mirror.minor_diameter_mm,
+            diameter_mm=scan_beam_diameter_mm(state.scan_mirror),
+            round_across_beam=state.scan_mirror.underfilled,  # a laser beam stays round
             angle_deg=float(angle),
             vergence_dioptres=selected.vergence_dioptres,
             wavelength_nm=wavelength,
@@ -301,8 +332,10 @@ def mirror_rays(
     state : OpticalState
         The bench; it gives the mirror and the position of the source plane.
     pupil_x, pupil_y : numpy.ndarray
-        Where each ray leaves the face, from -1 to +1 across its short and long axes
-        (positive y towards the top of the side view).
+        Overfilled: where each ray leaves the face, from -1 to +1 across its short and long
+        axes (positive y towards the top of the side view). Underfilled: where each ray is in
+        the laser beam, from -1 to +1 across its diameter (the laser travels in +y, so its
+        section is in x and z).
     angle_deg : float
         The angle of the beam to the axis in the side view: twice the mirror's turn.
     vergence_per_mm : float, optional
@@ -316,23 +349,15 @@ def mirror_rays(
     turn = _turn(angle_deg, angle_x_deg)  # the mirror's own part
     # Points are (x, y, z), z measured from the source plane.
     middle, normal, along = _face(mirror.thickness_mm, turn)
-    across = np.array([1.0, 0.0, 0.0])
-    points = (
-        middle
-        + np.outer(pupil_x * mirror.minor_diameter_mm / 2.0, across)
-        + np.outer(pupil_y * face_length_mm(mirror) / 2.0, along)
-    )
-    if vergence_per_mm == 0.0:
-        directions = np.tile([0.0, math.sin(turn), math.cos(turn)], (pupil_x.size, 1))
+    hits_face = np.ones(pupil_x.size, dtype=bool)
+    if mirror.underfilled:
+        points, directions, hits_face = _underfilled_rays(
+            mirror, pupil_x, pupil_y, turn, vergence_per_mm
+        )
     else:
-        # The point the beam aims at when reflected at rest; back through that mirror to the
-        # laser's side, and out again off the turned one.
-        rest_middle, rest_normal, _along = _face(mirror.thickness_mm, 0.0)
-        at_rest = np.array([0.0, 0.0, 1.0 / vergence_per_mm])
-        of_the_laser = _reflected_point(at_rest, rest_middle, rest_normal)
-        aim = _reflected_point(of_the_laser, middle, normal)
-        directions = (aim - points) * math.copysign(1.0, vergence_per_mm)
-        directions /= np.linalg.norm(directions, axis=1, keepdims=True)
+        points, directions = _overfilled_rays(
+            mirror, pupil_x, pupil_y, turn, vergence_per_mm, (middle, normal, along)
+        )
 
     if side:
         about_y = np.array(
@@ -355,7 +380,79 @@ def mirror_rays(
         face_x=points[:, 0],
         face_y=points[:, 1],
         face_z=state.source_z + points[:, 2],
+        hits_face=hits_face,
     )
+
+
+def _overfilled_rays(
+    mirror: ScanMirror,
+    pupil_x: np.ndarray,
+    pupil_y: np.ndarray,
+    turn: float,
+    vergence_per_mm: float,
+    face: tuple[np.ndarray, np.ndarray, np.ndarray],
+) -> tuple[np.ndarray, np.ndarray]:
+    """Where the rays leave the face and their directions, when the face sets the beam: the
+    points fill the ellipse and the rays leave it parallel, or aimed as the vergence says."""
+    middle, normal, along = face
+    across = np.array([1.0, 0.0, 0.0])
+    points = (
+        middle
+        + np.outer(pupil_x * mirror.minor_diameter_mm / 2.0, across)
+        + np.outer(pupil_y * face_length_mm(mirror) / 2.0, along)
+    )
+    if vergence_per_mm == 0.0:
+        directions = np.tile([0.0, math.sin(turn), math.cos(turn)], (pupil_x.size, 1))
+    else:
+        # The point the beam aims at when reflected at rest; back through that mirror to the
+        # laser's side, and out again off the turned one.
+        rest_middle, rest_normal, _along = _face(mirror.thickness_mm, 0.0)
+        at_rest = np.array([0.0, 0.0, 1.0 / vergence_per_mm])
+        of_the_laser = _reflected_point(at_rest, rest_middle, rest_normal)
+        aim = _reflected_point(of_the_laser, middle, normal)
+        directions = (aim - points) * math.copysign(1.0, vergence_per_mm)
+        directions /= np.linalg.norm(directions, axis=1, keepdims=True)
+    return points, directions
+
+
+def _underfilled_rays(
+    mirror: ScanMirror,
+    pupil_x: np.ndarray,
+    pupil_y: np.ndarray,
+    turn: float,
+    vergence_per_mm: float,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Where the rays of a laser narrower than the face leave it, their directions, and
+    whether each meets the face's ellipse (one that misses is blocked).
+
+    The laser, travelling in +y, is ``laser_diameter_mm`` across where it crosses the plane
+    through the face's middle at rest (y = 0). A ray is traced from there to the plane of the
+    face turned by ``turn`` and reflected in it. A converging or diverging laser is taken as
+    for the overfilled mirror: its rays aim at, or come from, the point that a mirror at rest
+    would send to 1 / V beyond the source plane.
+    """
+    middle, normal, along = _face(mirror.thickness_mm, turn)
+    radius_mm = mirror.laser_diameter_mm / 2.0
+    starts = np.column_stack([pupil_x * radius_mm, np.zeros(pupil_x.size), pupil_y * radius_mm])
+    if vergence_per_mm == 0.0:
+        laser_directions = np.tile([0.0, 1.0, 0.0], (pupil_x.size, 1))
+    else:
+        rest_middle, rest_normal, _along = _face(mirror.thickness_mm, 0.0)
+        at_rest = np.array([0.0, 0.0, 1.0 / vergence_per_mm])
+        of_the_laser = _reflected_point(at_rest, rest_middle, rest_normal)
+        laser_directions = (of_the_laser - starts) * math.copysign(1.0, vergence_per_mm)
+        laser_directions /= np.linalg.norm(laser_directions, axis=1, keepdims=True)
+    # Where each ray meets the face's plane: start + t direction, with (point - middle) . normal = 0.
+    distance = ((middle - starts) @ normal) / (laser_directions @ normal)
+    points = starts + distance[:, None] * laser_directions
+    directions = laser_directions - 2.0 * np.outer(laser_directions @ normal, normal)
+    # Inside the ellipse: along the tilt over half the face's length, across over half the minor.
+    along_mm = (points - middle) @ along
+    across_mm = points[:, 0] - middle[0]
+    inside = (2.0 * along_mm / face_length_mm(mirror)) ** 2 + (
+        2.0 * across_mm / mirror.minor_diameter_mm
+    ) ** 2 <= 1.0
+    return points, directions, inside
 
 
 def laser_coordinates(
