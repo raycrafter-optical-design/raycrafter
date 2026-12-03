@@ -38,7 +38,7 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   each fold mirror), the notes on surfaces that block more than Zemax (per surface), `apertures_from_air`
   (air apertures -> `PlacedAperture`s, or a note why not), `apertures_for_media` (a `MediumFace`
   -> an aperture holding the medium) and `make_room_for_image`.
-- `c.zmx_import_fields`: stop (`mark_stop`, `stop_in_air`, `settle_stop_in_air`) and fields
+- `c.zmx_import_fields`: stop (`mark_stop`, `stop_in_air`, `settle_stop_in_air`, `aiming_notes`) and fields
   (`fields_from_optic` -> `ImportedFields`, field angles). Beams only: collimated, or converging
   to a virtual object (negative object distance).
 - `c.zmx_import_object`: a real finite object -> `ObjectPoint`s (`object_points_from_optic`,
@@ -55,8 +55,11 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   conventions (tilt -> incidence and turn, also after a fold; thickness and curvature turned
   back after an odd number of mirrors) are in its module docstring.
 
-- `c.zmx_import` notes a file with Zemax ray aiming on (RAIM word 2: 1 paraxial, 2 real;
-  not read otherwise; #204 is to map it onto `fields_fill_stop`).
+- RAIM (word 2: 0 off, 1 paraxial, 2 real) is not read: every interior stop (behind the front
+  surface of the first lens) is filled, as real aiming (#204; Optiland real aiming matches to
+  <0.01%); `zmx_import_fields.aiming_notes` says what was done (paraxial/off approximated;
+  stop rim vs the file's pupil, `marginal_ray_radius_at_stop_mm`). Stop at/in front of the
+  first lens: not filled, the file's pupil as is. Galvo: not filled, silent.
 - `c.zmx_galvo` (#168): a scanning mirror (galvo) inside a fold, first in collimated light,
   as fields. `zmx_unfold` finds it (`ZmxGalvo`: an inner break pair round the fold's mirror;
   an untilted pair is recorded but never refused) and keeps the mirror at rest; one galvo
@@ -94,8 +97,10 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   dispersion is estimated and that window coatings are not kept.
 - `c.zmx_import._read_optic` doubles a floating stop's size (OL workaround).
 - `c.zmx_import_fields.mark_stop`: a file's stop on a lens surface makes that lens the stop; the flds fill
-  it only with FLOA. `stop_in_air` / `settle_stop_in_air`: a stop in air behind the first
-  lens becomes a stop aperture (left out if it would block the unaimed flds). Other round air
+  it unless it is the first lens's front. `stop_in_air` / `settle_stop_in_air`: a stop in air
+  behind the first lens becomes a stop aperture the flds fill, sized (when the file gives none and
+  the aperture is not FLOA) twice the on-axis marginal ray's height there, as real aiming
+  fills (`marginal_ray_radius_at_stop_mm`), not its drawn DIAM. Other round air
   apertures behind the SP become set apertures, blocking or not (`apertures_from_air`, #22).
   Left out with a note: at/in front of the SP (incl. a stop in front, which sets the SP),
   obscurations and elliptical (`SurfaceExtras.unsupported_aperture`), off-centre (OBDC), size 0,

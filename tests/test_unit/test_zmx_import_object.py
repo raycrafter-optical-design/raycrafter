@@ -324,19 +324,22 @@ def test_a_floating_stop_in_air_is_filled_and_the_chief_rays_pass_its_centre(tmp
     assert np.abs(np.array(marginal) - np.array(optiland_marginal)).max() < 1.0
 
 
-def test_a_stop_behind_the_lens_that_is_not_filled_is_reported_with_how_far_off_the_chief_ray_is(
+def test_a_stop_behind_the_lens_is_filled_with_an_object_na_too_and_the_chief_rays_pass_its_centre(
     tmp_path,
 ):
+    # Until #204 only a floating stop was filled; an object NA left the chief rays aimed at the
+    # first lens's centre, up to 0.118 mm off the stop's, so the chief rays landed 0.023 mm off
+    # Optiland's. An interior stop is now always filled: they are Optiland's to 3.4e-7 mm.
     zmx_path = stop_behind_the_lens(tmp_path, aperture_line="OBNA 0.05 0 0")
-    state, notes, (chief, optiland_chief), _ = check_against_optiland(zmx_path)
+    state, notes, (chief, optiland_chief), (marginal, optiland_marginal) = check_against_optiland(
+        zmx_path
+    )
 
-    assert not state.fields_fill_stop
-    (note,) = [note for note in notes if "chief rays" in note]
-    assert "centre of the first lens (surface 1)" in note and "up to 0.118 mm" in note
-    assert "stop is elsewhere (surface 3)" in note
-    # The note is right about the cost: the chief rays land at the image a little off Optiland's.
-    off_mm = np.abs(np.array(chief) - np.array(optiland_chief)).max()
-    assert 0.0 < off_mm < 0.05  # 0.023 mm measured, at an image height of 1 mm
+    assert state.fields_fill_stop
+    assert not any("chief rays" in note for note in notes)
+    assert np.abs(np.array(chief) - np.array(optiland_chief)).max() < 1e-5  # 3.4e-7 measured
+    # Optiland's rays go through the paraxial pupil, ours fill the real stop: 0.018 mm apart.
+    assert np.abs(np.array(marginal) - np.array(optiland_marginal)).max() < 0.05
 
 
 def stop_behind_the_lens(tmp_path: Path, aperture_line: str) -> str:

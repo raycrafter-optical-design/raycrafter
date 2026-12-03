@@ -22,3 +22,8 @@ for it (from that design's `Zemax_reference_output`) are in `test_zmx_galvo.py`.
 
 Not a file: the three afocal grid distortion values in `test_zemax_values.py` were read from
 the text of Zemax's Grid Distortion for the same system with "Afocal Image Space" ticked.
+
+`US05917663-2_patent_lens.zmx` is a patent lens from the `lens_vault` (UTF-16, as saved; nine
+elements, F/2.9, a stop in air, image heights to 21 mm), with Zemax's real ray aiming on. It is
+not a Zemax output: the reference for it is Optiland's own real ray aiming on the file, in
+`test_zmx_import.py` (#204).

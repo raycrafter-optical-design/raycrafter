@@ -100,6 +100,7 @@ from raycrafter.core.zmx_import_apertures import (
     traced_ray_extent,
 )
 from raycrafter.core.zmx_import_fields import (
+    aiming_notes,
     fields_from_optic,
     mark_stop,
     settle_stop_in_air,
@@ -216,7 +217,7 @@ def load_zmx(file_path: str, catalog: LensCatalog) -> ZmxImport:
         fields_fill_stop = mark_stop(optic, grouping, notes, file_numbers)
         air_stop = stop_in_air(optic, grouping, surface_extras, ray_extent, notes, file_numbers)
         if air_stop is not None:
-            fields_fill_stop = air_stop.fields_fill_it
+            fields_fill_stop = True  # an interior stop: the fields fill it (#204)
         # The beam is defined at the stop or the first lens; with none, just on axis.
         first_lens_z = grouping.lenses[0].z if grouping.lenses else grouping.image_z
         first_lens_surface = grouping.lens_surface_numbers[0][0] if grouping.lenses else None
@@ -273,7 +274,7 @@ def load_zmx(file_path: str, catalog: LensCatalog) -> ZmxImport:
     if air_stop is not None:
         settle_stop_in_air(state, air_stop, notes)
     make_room_for_image(state, notes)
-    notes += _ray_aiming_notes(text, state.fields_fill_stop)
+    notes += aiming_notes(text, optic, state, galvo=scan is not None)
     # The file itself (as it was, folds and all), and the bench as imported, are kept with the
     # design (ImportedSource).
     state.imported_from = ImportedSource.from_bytes(
@@ -332,32 +333,6 @@ def _galvo_fields(galvo, scan, imported_fields, faces, surface_z, folds, image_t
         notes,
         not_symmetric,
     )
-
-
-def _ray_aiming_notes(text: str, fields_fill_stop: bool) -> list[str]:
-    """A note if the file has Zemax's ray aiming on, which RayCrafter does not read (#204).
-
-    The second word of the RAIM line is 0 (off), 1 (paraxial) or 2 (real), as inferred from
-    many files; RayCrafter's nearest equivalent is ``OpticalState.fields_fill_stop``.
-    """
-    words = next((line.split() for line in text.splitlines() if line.startswith("RAIM ")), [])
-    kind = {"1": "paraxial", "2": "real"}.get(words[2] if len(words) > 2 else "")
-    if kind is None:
-        return []
-    if fields_fill_stop:
-        what_raycrafter_does = (
-            "RayCrafter instead launches each field to fill the stop, which should be close; "
-            "this is not yet checked against Zemax"
-        )
-    else:
-        what_raycrafter_does = (
-            "RayCrafter's beams start as the file's fields describe them, not aimed at the "
-            "stop, so off-axis results may differ from Zemax's"
-        )
-    return [
-        f"The file has Zemax's ray aiming on ({kind}), a setting RayCrafter does not read. "
-        f"{what_raycrafter_does} (#204)."
-    ]
 
 
 def _configuration_notes(text: str) -> list[str]:
