@@ -55,6 +55,8 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   conventions (tilt -> incidence and turn, also after a fold; thickness and curvature turned
   back after an odd number of mirrors) are in its module docstring.
 
+- `c.zmx_import` notes a file with Zemax ray aiming on (RAIM word 2: 1 paraxial, 2 real;
+  not read otherwise; #204 is to map it onto `fields_fill_stop`).
 - `c.zmx_galvo` (#168): a scanning mirror (galvo) inside a fold, first in collimated light,
   as fields. `zmx_unfold` finds it (`ZmxGalvo`: an inner break pair round the fold's mirror;
   an untilted pair is recorded but never refused) and keeps the mirror at rest; one galvo
