@@ -284,3 +284,10 @@ traced to the turned face and reflected; rays outside the ellipse are blocked. R
 W: reflection keeps a beam round across itself, so the stage-1 geometry (`round_across_beam`)
 comes out exactly (tested against it) while the clipping and thickness motion need the real
 reflection; the beam's centre is where the face meets the laser's axis.
+
+### 261203 What Zemax's Paraxial surface does, measured (#217)
+N: ray bending is n' tan(theta') = n tan(theta) - y / f (f in air), as OL's; RaCr matches it
+to 1e-15 in air and (#186) in media. `PARM 2` is the OPD mode (1 is in Rob's own files and in our
+export): see `c.ideal_lens_path` in analyses.md for the path. A finite object's rays are not
+RaCr's: Zemax aims (px, py) at (px R, py R) on the entrance pupil plane, R = d tan(asin NA),
+to 1e-14 (#220).
