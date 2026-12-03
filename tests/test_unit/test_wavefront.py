@@ -9,7 +9,9 @@ from raycrafter.api import Bench
 from raycrafter.control.tools import DesignTools
 from raycrafter.core import examples
 from raycrafter.core.model import OpticalModel
+from raycrafter.core.overlays import exit_pupil_distance_mm
 from raycrafter.core.wavefront import (
+    _to_reference_sphere_mm,
     compute_psf,
     pupil_grid,
     trace_wavefronts,
@@ -60,7 +62,9 @@ def test_defocus_adds_the_wavefront_error_theory_gives():
     expected = shift_mm * numerical_aperture**2 / (4.0 * np.sqrt(3.0)) / (WAVELENGTH_NM * 1e-6)
     added = np.sqrt(defocused.rms_waves**2 - focused.rms_waves**2)
 
-    assert added == pytest.approx(expected, rel=0.01)
+    # The defocused phase is about the exit pupil's sphere, as Zemax measures it (#199), not the
+    # plane waves the textbook defocus assumes: a ray 20 um off the chief ray adds s^2 / 2 R.
+    assert added == pytest.approx(expected, rel=0.03)
 
 
 def test_a_small_error_follows_the_marechal_relation():
@@ -261,7 +265,9 @@ def test_the_agent_tools_and_the_report():
 
 def test_a_design_with_nothing_cut_is_traced_over_the_whole_pupil_as_before():
     """#174: the grid is laid over the light that gets through only where something is cut;
-    the numbers of the default bench are those it gave before (recorded from the old code)."""
+    the numbers of the default bench are those it gave before (recorded from the old code; the
+    Strehl ratio and RMS wavefront moved at #199, when the phase became that about the exit
+    pupil's sphere, as Zemax gives it)."""
     state = Bench()._state()
 
     (wave,) = trace_wavefronts(state, [state.selected_field], 65)
@@ -271,11 +277,11 @@ def test_a_design_with_nothing_cut_is_traced_over_the_whole_pupil_as_before():
     assert not wave.some_rays_cut
     assert wave.phase_mm.size == pupil_grid(65)[0].size
     assert wave.fraction_through == 1.0
-    assert result.strehl == pytest.approx(0.038891271061344886, abs=1e-9)
-    assert result.rms_wavefront_waves == pytest.approx(0.45376892372326316, abs=1e-9)
-    assert result.intensity.sum() == pytest.approx(40.59891511194614, abs=1e-9)
+    assert result.strehl == pytest.approx(0.04105169155896712, abs=1e-9)
+    assert result.rms_wavefront_waves == pytest.approx(0.44752599836970114, abs=1e-9)
+    assert result.intensity.sum() == pytest.approx(40.607784859017094, abs=1e-9)
     assert mtf.frequency[-1] == pytest.approx(90.12786154223886, abs=1e-9)
-    assert mtf.tangential[30] == pytest.approx(0.04009899623568988, abs=1e-9)
+    assert mtf.tangential[30] == pytest.approx(0.03930996135815978, abs=1e-9)
 
 
 def test_a_cut_beam_is_sampled_over_the_light_that_gets_through():
@@ -293,3 +299,77 @@ def test_a_cut_beam_is_sampled_over_the_light_that_gets_through():
     assert wave.some_rays_cut
     assert wave.phase_mm.size > 0.7 * pupil_grid(65)[0].size
     assert wave.fraction_through == pytest.approx((4.0 / 12.0) ** 2, rel=0.02)
+
+
+def test_a_ray_beside_the_chief_ray_is_carried_to_the_exit_pupils_sphere():
+    """#199: its length from the image plane to a sphere of radius R about the chief ray's image
+    is longer than to a plane across it by R - sqrt(R^2 - s^2), s the ray's distance from the
+    chief ray's image: shorter for a virtual pupil, and the plane for an infinite radius."""
+    point = np.array([0.0, 0.0, 0.0])
+    positions = np.array([[0.0, 0.0, 0.0], [0.0, 0.05, 0.0], [0.03, 0.0, 0.0]])
+    directions = np.array([[0.0, 0.0, 1.0]] * 3)  # all along the axis, so s is x and y
+
+    plane = _to_reference_sphere_mm(point, positions, directions, float("inf"))
+    real = _to_reference_sphere_mm(point, positions, directions, 40.0)
+    virtual = _to_reference_sphere_mm(point, positions, directions, -40.0)
+
+    assert plane == pytest.approx(0.0)
+    expected = np.array([0.0, 40.0 - np.sqrt(40.0**2 - 0.05**2), 40.0 - np.sqrt(40.0**2 - 0.03**2)])
+    assert real == pytest.approx(expected, abs=1e-12)
+    assert virtual == pytest.approx(-expected, abs=1e-12)
+    assert real[1] == pytest.approx(0.05**2 / 80.0, rel=1e-3)
+
+
+def test_the_exit_pupil_is_the_same_for_a_beam_on_the_axis_offset_or_at_an_angle():
+    """The pupil belongs to the design: where the lens (its front vertex, the stop) is imaged,
+    a little in front of the lens's own back focal distance."""
+    bench = good_lens()
+    to_image_mm = bench.image_z_mm - 100.0
+
+    distances = []
+    for settings in ({}, {"offset_mm": 3.0}, {"angle_deg": 2.0}):
+        bench.set_field(0, **settings)
+        distances.append(exit_pupil_distance_mm(bench.state()))
+
+    assert distances == pytest.approx([distances[0]] * 3, abs=0.05)
+    assert 0.95 * to_image_mm < distances[0] < to_image_mm
+
+
+def folded_relay(angle_deg: float) -> Bench:
+    """Two AC254-100-A with a rectangular fold mirror between them (evaluation's
+    ``fold_one_up``), a 4 mm beam at 555 nm at ``angle_deg``, focused for the axis."""
+    bench = Bench(empty=True)
+    bench.add_lens("AC254-100-A", 100.0)
+    bench.add_mirror(
+        z_mm=260.0, incidence_deg=45.0, turn_deg=90.0, shape="rectangle",
+        diameter_mm=25.4, width_mm=25.0, length_mm=40.0,
+    )  # fmt: skip
+    bench.add_lens("AC254-100-A", 420.0)
+    bench.set_field(0, diameter_mm=4.0, wavelength_nm=555.0, angle_deg=angle_deg)
+    bench.set_image_z(608.4080477468585)
+    return bench
+
+
+def test_a_fold_relay_at_two_degrees_has_the_wavefront_and_mtf_zemax_gives():
+    """#199: the 2 degree field of evaluation's ``fold_one_up`` (a lens rim cuts the pupil, the
+    spot is 50 um across): Zemax's RMS wavefront from its Wavefront Map is 0.347 waves, its FFT
+    MTF 0.0835 / 0.0390 / 0.0145 tangentially and 0.352 / 0.052 / 0.026 sagittally at 10, 20 and
+    40 cycles/mm. With plane waves at the image point (no exit pupil sphere) RayCrafter gave 0.392
+    and the tangential MTF differed by 0.12."""
+    bench = folded_relay(2.0)
+
+    mtf = bench.mtf()
+    rms_waves = bench.psf().rms_wavefront_waves
+
+    assert rms_waves == pytest.approx(0.347, abs=0.01)
+    for frequency, tangential, sagittal in (
+        (10, 0.0835, 0.352),
+        (20, 0.0390, 0.0523),
+        (40, 0.0145, 0.0261),
+    ):
+        assert np.interp(frequency, mtf.frequency, mtf.tangential) == pytest.approx(
+            tangential, abs=0.004
+        )
+        assert np.interp(frequency, mtf.frequency, mtf.sagittal) == pytest.approx(
+            sagittal, abs=0.012
+        )

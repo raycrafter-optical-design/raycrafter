@@ -2,12 +2,19 @@
 
 All come from RayCrafter's own rays (``ray_launch``), so a beam's offset, a filled stop and
 vignetting are honoured. A grid of rays across the pupil is traced, and for each ray the
-optical path is carried to one point P, where the chief ray meets the image plane: the phase
-there of the plane wave travelling along the ray,
+optical path is carried to the reference sphere of the exit pupil, as Zemax does (#199, #219):
+a sphere centred on P, where the chief ray meets the image plane, through the exit pupil's
+point on the chief ray. Its radius R is the distance from the exit pupil to the image plane
+over the chief ray's direction cosine along the axis (``overlays.exit_pupil_distance_mm``;
+infinite if the pupil is at infinity, and then the sphere is a plane across the ray). So
 
-    phase = path at the start + path through the system + (P - Q) . d,
+    phase = path at the start + path through the system + (distance from Q to the sphere),
 
-with Q the ray's point on the image plane and d its direction. "Path at the start" brings
+with Q the ray's point on the image plane. For R infinite that distance is (P - Q) . d, with d
+the ray's direction, the phase of the plane wave along the ray at P. A ray s to the side of P
+adds about s^2 / 2 R to it: a tenth of a wave for a 50 um spot with the pupil 40 mm away, and
+the MTF of a field with such a spot differs by 0.1 without it (fold designs at 2 degrees).
+Per ray, this is Zemax's OPD to 1e-7 waves. "Path at the start" brings
 the rays onto one wavefront as they are launched: nothing for an object point, the distance
 along the beam for a collimated beam, and the distance to the common point for a converging
 or diverging one.
@@ -64,6 +71,7 @@ from raycrafter.core.fields import swung_to_angle
 from raycrafter.core.ideal_lens_path import path_correction
 from raycrafter.core.media import image_index, medium_index
 from raycrafter.core.optic_builder import build_optic
+from raycrafter.core.overlays import exit_pupil_distance_mm
 from raycrafter.core.pupil_fit import LightBox, find_light_box
 from raycrafter.core.ray_launch import join_rays, launch_fields_reporting, trace_rays
 from raycrafter.core.state import AnyField, BeamField, OpticalState
@@ -349,7 +357,8 @@ def trace_wavefronts(
         return [replace(wave, unavailable_reason="No lens on the bench") for wave in waves]
     optic = build_optic(state)
     grid_x, grid_y, row, column = pupil_grid(samples_across)
-    waves = _trace_lights(state, optic, lights, grid_x, grid_y, row, column)
+    pupil_mm = _exit_pupil_to_image_mm(state)
+    waves = _trace_lights(state, optic, lights, grid_x, grid_y, row, column, pupil_mm)
     for number, (light, wave) in enumerate(zip(lights, waves)):
         if not wave.some_rays_cut or wave.unavailable_reason == CANNOT_FILL_STOP:
             continue
@@ -358,7 +367,7 @@ def trace_wavefronts(
             continue
         fitted_x, fitted_y, fitted_row, fitted_column = _box_grid(box, samples_across)
         (fitted,) = _trace_lights(
-            state, optic, [light], fitted_x, fitted_y, fitted_row, fitted_column
+            state, optic, [light], fitted_x, fitted_y, fitted_row, fitted_column, pupil_mm
         )
         if fitted.unavailable_reason:
             continue
@@ -399,9 +408,11 @@ def _trace_lights(
     grid_y: np.ndarray,
     row: np.ndarray,
     column: np.ndarray,
+    pupil_mm: float = float("inf"),
 ) -> list[PupilWave]:
     """The pupil waves of fields, all traced with the same grid of pupil points (with their
-    place ``row`` and ``column`` in it)."""
+    place ``row`` and ``column`` in it). ``pupil_mm`` is the distance from the exit pupil to
+    the image plane (``_exit_pupil_to_image_mm``)."""
     waves = [PupilWave(light.wavelength_nm) for light in lights]
     # The chief ray (0, 0) goes first, then the grid.
     pupil_x, pupil_y = np.append(0.0, grid_x), np.append(0.0, grid_y)
@@ -442,7 +453,11 @@ def _trace_lights(
         at_start = medium_index(source_medium, light.wavelength_nm) * _path_at_start(
             light, start[own], heading[own]
         )
-        phase = at_start + path[own] + index * np.sum((point - positions) * directions, axis=1)
+        chief_cosine = directions[0, 2] if arrived[own][0] else directions[1:, 2][through].mean()
+        to_sphere_mm = _to_reference_sphere_mm(
+            point, positions, directions, pupil_mm / abs(chief_cosine)
+        )
+        phase = at_start + path[own] + index * to_sphere_mm
         reference = phase[0] if arrived[own][0] else phase[1:][through].mean()
         wave.chief_point_mm = (float(point[0]), float(point[1]))
         wave.phase_mm = (phase[1:] - reference)[through]
@@ -465,6 +480,38 @@ def _trace_lights(
         wave.spot_rms_mm = _rms_spread(on_image)
         wave.focus_ratio = wave.spot_rms_mm / max(_rms_spread(at_last), 1e-12)
     return waves
+
+
+def _exit_pupil_to_image_mm(state: OpticalState) -> float:
+    """The distance (mm, along the axis) from the exit pupil to the image plane: positive where
+    the pupil is in front of it (real), negative where it is behind (virtual), infinite if
+    there is none (telecentric) or it cannot be found."""
+    distance = exit_pupil_distance_mm(state)
+    return float("inf") if distance is None else distance
+
+
+def _to_reference_sphere_mm(
+    point: np.ndarray, positions: np.ndarray, directions: np.ndarray, radius_mm: float
+) -> np.ndarray:
+    """How far (mm) each ray goes from where it meets the image plane to the reference sphere
+    of the exit pupil, so that its phase is the optical path difference Zemax gives (#199).
+
+    The sphere is centred on ``point``, the chief ray's image, and has ``radius_mm``: negative
+    for a virtual exit pupil, behind the image (the sphere is then crossed after the plane). A
+    ray ``s`` to the side of ``point`` meets a real pupil's sphere ``R - sqrt(R^2 - s^2)``
+    further back than it would a plane across the ray through ``point``, about ``s^2 / 2 R``:
+    a tenth of a wave for a 50 um spot with the pupil 40 mm away. The distance to that plane is
+    the first term, so an infinite radius gives the plane waves.
+    """
+    offset = point - positions
+    along = np.sum(offset * directions, axis=1)
+    if not np.isfinite(radius_mm):
+        return along
+    sideways_squared = np.sum(offset**2, axis=1) - along**2
+    radius = abs(radius_mm)
+    inside = sideways_squared < radius**2
+    root = np.sqrt(np.where(inside, radius**2 - sideways_squared, 0.0))
+    return along + np.sign(radius_mm) * np.where(inside, radius - root, 0.0)
 
 
 def _on_plane_across_beam(

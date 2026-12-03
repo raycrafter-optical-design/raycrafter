@@ -35,6 +35,8 @@ It has no Qt code.
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 import numpy as np
 
 from raycrafter.core import analysis, gaps
@@ -55,6 +57,8 @@ FOCUS_CRITERIA = (FOCUS_ON_SPOT, FOCUS_ON_WAVEFRONT)
 FOCUS_SHRINK = 0.5  # a focus narrows the light to less than this much of what leaves the lenses
 FURTHEST_FOCUS_MM = 3000.0  # a focus further than this behind the last lens is none
 SAME_ANGLE_DEG = 1e-6  # beams closer in angle than this come in at one angle
+WAVEFRONT_FOCUS_STEPS = 6  # most steps of the search for the smallest RMS wavefront error
+WAVEFRONT_FOCUS_TOLERANCE_MM = 1e-5  # it stops when a step is shorter than this
 FURTHEST_IMAGE_MM = 10000.0  # a focus or image further along the axis than this is none
 TOO_LITTLE_LIGHT = "Too little light gets through to find a focus"
 
@@ -110,10 +114,21 @@ def _wavefront_focus_z(state: OpticalState) -> float:
     ValueError
         If the wavefront cannot be found, or is best at no plane behind the last lens.
     """
-    (wave,) = trace_wavefronts(state, [state.selected_field], SWEEP_PUPIL_SAMPLES)
-    if wave.unavailable_reason:
-        raise ValueError(f"{wave.unavailable_reason}, so the image plane was left where it is")
-    best_z = state.image_z + wave.best_focus_offset_mm()
+    best_z = state.image_z
+    for _step in range(WAVEFRONT_FOCUS_STEPS):
+        (wave,) = trace_wavefronts(
+            replace(state, image_z=best_z), [state.selected_field], SWEEP_PUPIL_SAMPLES
+        )
+        if wave.unavailable_reason:
+            raise ValueError(f"{wave.unavailable_reason}, so the image plane was left where it is")
+        offset_mm = wave.best_focus_offset_mm()
+        best_z += offset_mm
+        # The offset is exact for plane waves; with the exit pupil's sphere (c.wavefront) the
+        # sphere moves with the plane, so the step is repeated from the new plane.
+        if not state.last_back_z_ignoring_mirrors() < best_z <= FURTHEST_IMAGE_MM:  # or NaN
+            break
+        if abs(offset_mm) < WAVEFRONT_FOCUS_TOLERANCE_MM:
+            break
     if not state.last_back_z_ignoring_mirrors() < best_z <= FURTHEST_IMAGE_MM:  # also for NaN
         raise ValueError(
             "The wavefront error is smallest at no plane behind the last lens, so the image "
