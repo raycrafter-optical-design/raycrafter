@@ -374,25 +374,58 @@ def write_rear_stop_zmx(tmp_path, angles: str = "0", stop: str = STOP_BEHIND_LEN
     return zmx_path
 
 
-def test_a_stop_in_air_behind_the_lens_becomes_an_aperture_that_blocks_nothing(tmp_path):
-    loaded = load_zmx(str(write_rear_stop_zmx(tmp_path)), OpticalModel().catalog)
+def test_a_stop_in_air_behind_the_lens_becomes_the_aperture_the_fields_fill(tmp_path):
+    zmx_path = write_rear_stop_zmx(tmp_path)
+    loaded = load_zmx(str(zmx_path), OpticalModel().catalog)
     lens, stop = loaded.state.elements
-    assert stop.is_stop and not loaded.state.fields_fill_stop
+    assert stop.is_stop and loaded.state.fields_fill_stop
     assert stop.z - lens.z == pytest.approx(5.0 + 30.0)
-    # The file draws it 3.8 mm across, and its 4 mm beam is narrower than that by there.
-    assert 3.8 <= stop.diameter_mm < 3.82
+    # The file draws it 3.8 mm across (DIAM 1.9), but the pupil there, for its ENPD 4, is twice
+    # the height of the on-axis marginal ray (Optiland, tracing the file): that is its size.
+    pupil_mm = 2.0 * marginal_ray_height_at_stop_mm(zmx_path)
+    assert pupil_mm < 3.8
+    assert stop.diameter_mm == pytest.approx(pupil_mm)
     assert any("imported as an aperture" in note for note in loaded.notes)
+    # The on-axis beam fills it: nothing is blocked.
     model = OpticalModel()
     model.state = loaded.state
-    with_stop = len(model.trace_fast().spots[0].x)
-    model.state.elements.remove(model.state.elements[1])
-    assert with_stop == len(model.trace_fast().spots[0].x) > 0
+    assert transmitted_share(model.state, model.state.fields[0]) == 1.0
 
 
-def test_a_stop_in_air_that_would_block_a_tilted_beam_is_left_out(tmp_path):
-    loaded = load_zmx(str(write_rear_stop_zmx(tmp_path, angles="0 8")), OpticalModel().catalog)
-    assert len(loaded.state.elements) == 1
-    assert any("not made an aperture" in note for note in loaded.notes)
+def marginal_ray_height_at_stop_mm(zmx_path) -> float:
+    """Optiland's own trace of the file: the on-axis marginal ray's height at the stop."""
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        optic = load_zemax_file(str(zmx_path))
+    optic.trace_generic(0.0, 0.0, 0.0, 1.0, float(optic.wavelengths.primary_wavelength.value))
+    return abs(float(np.asarray(optic.surfaces.y)[int(optic.surfaces.stop_index)][0]))
+
+
+def transmitted_share(state, field) -> float:
+    """The share of a 217-ray hexapolar pattern of the field that reaches the image."""
+    from raycrafter.core.optic_builder import build_optic
+    from raycrafter.core.ray_launch import (
+        launch_rays,
+        pupil_points,
+        trace_rays,
+        transmitted,
+    )
+
+    pupil_x, pupil_y = pupil_points("hexapolar", 8)
+    optic = build_optic(state)
+    rays = trace_rays(optic, launch_rays(state, field, optic, pupil_x, pupil_y))
+    return float(transmitted(rays).mean())
+
+
+def test_a_stop_in_air_behind_the_lens_is_kept_for_a_tilted_beam_which_is_aimed_through_it(
+    tmp_path,
+):
+    # Formerly the stop was left out, as the tilted beam (2 degrees), centred on the lens, missed
+    # it. The fields now fill it: the chief ray goes through its centre, and the beam passes.
+    loaded = load_zmx(str(write_rear_stop_zmx(tmp_path, angles="0 2")), OpticalModel().catalog)
+    assert len(loaded.state.elements) == 2 and loaded.state.fields_fill_stop
+    assert not any("not made an aperture" in note for note in loaded.notes)
+    assert transmitted_share(loaded.state, loaded.state.fields[1]) == 1.0
 
 
 def test_a_floating_stop_in_air_is_filled(tmp_path):
@@ -425,37 +458,136 @@ def test_surfaces_zemax_is_set_to_ignore_are_left_out(tmp_path):
     assert "Left out the surfaces Zemax is set to ignore: 4, 5." in loaded.notes
 
 
-@pytest.mark.parametrize(
-    ("raim", "expected"),
-    [
-        ("RAIM 0 2 1 1 0 1 0 0 0", "ray aiming on (real)"),
-        ("RAIM 1.0E-8 1 1 1 0 0", "ray aiming on (paraxial)"),
-        ("RAIM 0 0 1 1 0 0 0 0 0 1", None),
-    ],
-    ids=["real", "paraxial", "off"],
-)
+RAIM_LINES = {
+    "real": "RAIM 0 2 1 1 0 1 0 0 0",
+    "paraxial": "RAIM 1.0E-8 1 1 1 0 0",
+    "off": "RAIM 0 0 1 1 0 0 0 0 0 1",
+}
+
+
+def interior_stop_text(raim: str, floating: bool = False) -> str:
+    """A BK7 singlet and a 6 mm wide stop in air behind it, with the file's RAIM line."""
+    from tests.test_unit.test_zmx_unfold import BK7, plain, zmx_text
+
+    blocks = [
+        plain("INFINITY"),
+        plain(4, 0.02, BK7),
+        plain(20, -0.01),
+        plain(30, 0.0, "STOP", 'DIAM 3 1 0 0 1 ""'),
+        plain(0),
+    ]
+    text = zmx_text(blocks).replace("GCAT SCHOTT\n", f"GCAT SCHOTT\n{RAIM_LINES[raim]}\n")
+    return text.replace("ENPD 4\n", "FLOA\n") if floating else text
+
+
 @pytest.mark.parametrize("floating", [False, True], ids=["pupil diameter", "float by stop"])
-def test_a_file_that_aims_its_rays_is_noted_as_raycrafter_does_not_read_it(
-    tmp_path, raim, expected, floating
+@pytest.mark.parametrize("raim", ["real", "paraxial", "off"])
+def test_an_interior_stop_is_filled_whatever_the_ray_aiming_and_the_note_says_what_was_done(
+    tmp_path, raim, floating
 ):
+    from tests.test_unit.test_zmx_unfold import load
+
+    loaded = load(tmp_path, interior_stop_text(raim, floating))
+    assert loaded.state.fields_fill_stop
+    (note,) = [note for note in loaded.notes if "ray aiming" in note]
+    if raim == "real":
+        assert "real ray aiming is reproduced" in note and "#204" not in note
+    else:
+        assert "does not have" in note or "RayCrafter does not have" in note
+        assert "#204" in note
+
+
+def test_a_stop_at_the_front_keeps_the_files_pupil_and_says_aiming_made_no_difference(tmp_path):
     from tests.test_unit.test_zmx_unfold import BK7, load, plain, zmx_text
 
     stop = plain(4, 0.02, "STOP", 'DIAM 3 1 0 0 1 ""', BK7)
     text = zmx_text([plain("INFINITY"), stop, plain(100, 0.0), plain(0)])
-    text = text.replace("GCAT SCHOTT\n", f"GCAT SCHOTT\n{raim}\n")
-    if floating:  # only then do the imported fields fill the stop
-        text = text.replace("ENPD 4\n", "FLOA\n")
+    loaded = load(tmp_path, text.replace("GCAT SCHOTT\n", f"GCAT SCHOTT\n{RAIM_LINES['real']}\n"))
+    assert not loaded.state.fields_fill_stop
+    assert loaded.state.fields[0].diameter_mm == 4.0  # the file's ENPD
+    (note,) = [note for note in loaded.notes if "ray aiming" in note]
+    assert "makes no difference" in note and "#204" not in note
+    plain_file = load(tmp_path, text)  # no RAIM line: nothing said
+    assert not [note for note in plain_file.notes if "ray aiming" in note]
+
+
+def test_a_stop_rim_that_is_not_the_pupil_zemax_fills_is_noted_with_the_factor(tmp_path):
+    from tests.test_unit.test_zmx_unfold import BK7, load, plain, write, zmx_text
+
+    # The stop is the second lens's front, a rim of 4 mm radius (DIAM 4); the file's 4 mm
+    # entrance pupil gives the marginal ray there a height of about 1.4 mm (Optiland, tracing
+    # the file), so the rim is about 2.9 times it.
+    blocks = [
+        plain("INFINITY"),
+        plain(4, 0.02, BK7),
+        plain(20, -0.01),
+        plain(4, 0.0, "STOP", 'DIAM 4 1 0 0 1 ""', BK7),
+        plain(30, 0.0),
+        plain(0),
+    ]
+    text = zmx_text(blocks)
     loaded = load(tmp_path, text)
-    notes = [note for note in loaded.notes if "ray aiming" in note]
-    if expected is None:
-        assert notes == []
-        return
-    (note,) = notes
-    assert expected in note and "#204" in note
-    # What RayCrafter does instead depends on whether its fields fill the stop.
-    assert loaded.state.fields_fill_stop == floating
-    assert ("fill the stop" in note) == loaded.state.fields_fill_stop
-    assert ("not aimed at the stop" in note) != loaded.state.fields_fill_stop
+    assert loaded.state.fields_fill_stop
+    pupil_mm = marginal_ray_height_at_stop_mm(write(tmp_path, text, name="reference.zmx"))
+    assert 1.3 < pupil_mm < 1.5
+    (note,) = [note for note in loaded.notes if "stop's rim" in note]
+    assert f"{4.0 / pupil_mm:.2f} times" in note and f"{pupil_mm:.4g} mm" in note
+    assert "overfilled" in note and "#204" in note
+
+
+def test_a_patent_lens_with_real_ray_aiming_is_traced_as_optiland_aims_the_file(tmp_path):
+    # US05917663-2 (UTF-16, as saved): F/2.9, stop in air, RAIM real, fields to 21 mm image
+    # height. Reference: Optiland reading the file itself, with its real ray aiming, on a
+    # hexapolar pattern over the inner half of the pupil (the lens rims, which Optiland does
+    # not read, block nothing there). Before #204 RayCrafter lost the chief ray of the two
+    # off-axis fields (a beam centred on the first lens misses the stop).
+    from raycrafter.core.optic_builder import build_optic
+    from raycrafter.core.ray_launch import launch_rays, pupil_points, trace_rays, transmitted
+
+    path = Path(__file__).parent.parent / "data" / "zemax" / "US05917663-2_patent_lens.zmx"
+    loaded = load_zmx(str(path), OpticalModel().catalog)
+    state = loaded.state
+    assert state.fields_fill_stop
+    assert any("real ray aiming is reproduced" in note for note in loaded.notes)
+
+    pupil_x, pupil_y = pupil_points("hexapolar", 6)
+    pupil_x, pupil_y = 0.5 * pupil_x, 0.5 * pupil_y
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        optic = load_zemax_file(str(path))
+    optic.ray_tracer.set_aiming("robust")
+    wavelength_um = float(optic.wavelengths.primary_wavelength.value)
+    # Measured on this file: Optiland's chief ray lands at 0, 14.9807 and 20.9375 mm, and the RMS
+    # radius of the inner-half pupil pattern is 101.378, 112.713 and 150.336 um. (Its paraxial
+    # aiming gives chief rays at 15.0000 and 21.0000 mm and RMS 98.9, 93.0 and 110.6 um.)
+    file_heights_mm = [0.0, 15.0, 21.0]  # the file's YFLN, real image heights
+    expected = [(0.0, 101.378), (14.9807, 112.713), (20.9375, 150.336)]
+    ray_count = len(pupil_x)
+    ours = build_optic(state)
+    for field, height_mm, (chief_mm, rms_um) in zip(state.fields[:3], file_heights_mm, expected):
+        reference = optic.trace_generic(
+            np.zeros(ray_count),
+            np.full(ray_count, height_mm / max(file_heights_mm)),
+            pupil_x,
+            pupil_y,
+            wavelength_um,
+        )
+        rays = trace_rays(ours, launch_rays(state, field, ours, pupil_x, pupil_y))
+        assert transmitted(rays).all()
+        for result in (reference, rays):
+            y_mm, x_mm = np.asarray(result.y, dtype=float), np.asarray(result.x, dtype=float)
+            assert y_mm[0] == pytest.approx(chief_mm, abs=1e-3)
+            spot_rms_um = 1000.0 * np.sqrt(
+                np.mean((x_mm - x_mm.mean()) ** 2 + (y_mm - y_mm.mean()) ** 2)
+            )
+            assert spot_rms_um == pytest.approx(rms_um, rel=1e-3)
+
+
+def test_a_galvo_file_keeps_its_fields_unfilled_and_says_nothing_about_ray_aiming():
+    path = Path(__file__).parent.parent / "data" / "zemax" / "twinkle_scan_lens.zmx"
+    loaded = load_zmx(str(path), OpticalModel().catalog)
+    assert not loaded.state.fields_fill_stop
+    assert not [note for note in loaded.notes if "ray aiming" in note]
 
 
 # --- Zemax's pupil apodization (#199) ---

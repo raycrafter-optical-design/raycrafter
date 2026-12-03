@@ -324,19 +324,51 @@ def test_a_floating_stop_in_air_is_filled_and_the_chief_rays_pass_its_centre(tmp
     assert np.abs(np.array(marginal) - np.array(optiland_marginal)).max() < 1.0
 
 
-def test_a_stop_behind_the_lens_that_is_not_filled_is_reported_with_how_far_off_the_chief_ray_is(
+def test_a_stop_behind_the_lens_is_filled_with_an_object_na_too_and_the_chief_rays_pass_its_centre(
     tmp_path,
 ):
+    # Until #204 only a floating stop was filled; an object NA left the chief rays aimed at the
+    # first lens's centre, up to 0.118 mm off the stop's, so the chief rays landed 0.023 mm off
+    # Optiland's. An interior stop is now always filled: they are Optiland's to 3.4e-7 mm.
     zmx_path = stop_behind_the_lens(tmp_path, aperture_line="OBNA 0.05 0 0")
-    state, notes, (chief, optiland_chief), _ = check_against_optiland(zmx_path)
+    state, notes, (chief, optiland_chief), (marginal, optiland_marginal) = check_against_optiland(
+        zmx_path
+    )
+
+    assert state.fields_fill_stop
+    assert not any("chief rays" in note for note in notes)
+    assert np.abs(np.array(chief) - np.array(optiland_chief)).max() < 1e-5  # 3.4e-7 measured
+    # Optiland's rays go through the paraxial pupil, ours fill the real stop: 0.018 mm apart.
+    assert np.abs(np.array(marginal) - np.array(optiland_marginal)).max() < 0.05
+
+
+def test_a_stop_in_front_of_the_first_lens_is_not_filled_and_the_chief_ray_miss_is_reported(
+    tmp_path,
+):
+    # The one case the importer still measures (it was also the case for a stop behind the lens
+    # before #204): the stop 50 mm in front of the lens, so Zemax's chief rays cross the lens off
+    # its centre, where RayCrafter aims them.
+    path = Path(write_singlet(tmp_path, "OBNA 0.05 0 0", stop_surface=""))
+    text = path.read_text().replace(
+        "DISZ 150.0\nSURF 1\n",
+        "DISZ 100.0\nSURF 1\n  STOP\n"
+        "  TYPE STANDARD\n  CURV 0.0\n  DIAM 4 0 0 0 1\n  DISZ 50\nSURF 2\n",
+        1,
+    )
+    text = text.replace(
+        "SURF 2\n  TYPE STANDARD\n  CURV -0.02", "SURF 3\n  TYPE STANDARD\n  CURV -0.02"
+    )
+    text = text.replace(
+        "SURF 3\n  TYPE STANDARD\n  CURV 0.0\n  DISZ 0",
+        "SURF 4\n  TYPE STANDARD\n  CURV 0.0\n  DISZ 0",
+    )
+    path.write_text(text)
+    state, notes = load_state(str(path))
 
     assert not state.fields_fill_stop
     (note,) = [note for note in notes if "chief rays" in note]
-    assert "centre of the first lens (surface 1)" in note and "up to 0.118 mm" in note
-    assert "stop is elsewhere (surface 3)" in note
-    # The note is right about the cost: the chief rays land at the image a little off Optiland's.
-    off_mm = np.abs(np.array(chief) - np.array(optiland_chief)).max()
-    assert 0.0 < off_mm < 0.05  # 0.023 mm measured, at an image height of 1 mm
+    assert "centre of the first lens (surface 2)" in note and "up to 2.5 mm" in note
+    assert "stop is elsewhere (surface 1)" in note and "in front of it" in note
 
 
 def stop_behind_the_lens(tmp_path: Path, aperture_line: str) -> str:

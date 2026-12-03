@@ -42,7 +42,7 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   -> an aperture holding the medium) and `make_room_for_image`.
 - `c.zmx_import_fields.apply_apodization`: `GFAC G 1` -> Gaussian beams, fill factor
   1/sqrt(G); a note where it cannot be held (not Gaussian, object points, edge not the pupil).
-- `c.zmx_import_fields`: stop (`mark_stop`, `stop_in_air`, `settle_stop_in_air`) and fields
+- `c.zmx_import_fields`: stop (`mark_stop`, `stop_in_air`, `settle_stop_in_air`, `aiming_notes`) and fields
   (`fields_from_optic` -> `ImportedFields`, field angles). Beams only: collimated, or converging
   to a virtual object (negative object distance).
 - `c.zmx_import_object`: a real finite object -> `ObjectPoint`s (`object_points_from_optic`,
@@ -65,8 +65,11 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   conventions (tilt -> incidence and turn, also after a fold; thickness and curvature turned
   back after an odd number of mirrors) are in its module docstring.
 
-- `c.zmx_import` notes a file with Zemax ray aiming on (RAIM word 2: 1 paraxial, 2 real;
-  not read otherwise; #204 is to map it onto `fields_fill_stop`).
+- RAIM (word 2: 0 off, 1 paraxial, 2 real) is not read: every interior stop (behind the front
+  surface of the first lens) is filled, as real aiming (#204; Optiland real aiming matches to
+  <0.01%); `zmx_import_fields.aiming_notes` says what was done (paraxial/off approximated;
+  stop rim vs the file's pupil, `marginal_ray_radius_at_stop_mm`). Stop at/in front of the
+  first lens: not filled, the file's pupil as is. Galvo: not filled, silent.
 - `c.zmx_plate` (#206): `read_tilted_plate` (the exact SCBD pattern: front `SCBD 1 0 0 dx dy tx ty tz`
   tilting about x or y, back `SCBD 2 0 0 0 0 -tx -ty 0`; flat, glass in air), `plate_problem` (run by
   `zmx_import._check_plates` once the bench exists: traces every field to the plate, the marginal rays'
@@ -109,8 +112,10 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   dispersion is estimated and that window coatings are not kept.
 - `c.zmx_import._read_optic` doubles a floating stop's size (OL workaround).
 - `c.zmx_import_fields.mark_stop`: a file's stop on a lens surface makes that lens the stop; the flds fill
-  it only with FLOA. `stop_in_air` / `settle_stop_in_air`: a stop in air behind the first
-  lens becomes a stop aperture (left out if it would block the unaimed flds). Other round air
+  it unless it is the first lens's front. `stop_in_air` / `settle_stop_in_air`: a stop in air
+  behind the first lens becomes a stop aperture the flds fill, sized (when the file gives none and
+  the aperture is not FLOA) twice the on-axis marginal ray's height there, as real aiming
+  fills (`marginal_ray_radius_at_stop_mm`), not its drawn DIAM. Other round air
   apertures behind the SP become set apertures, blocking or not (`apertures_from_air`, #22).
   At/in front of the SP such an aperture narrower than the beams narrows them when every
   fld is a collimated on-axis beam (`narrow_beams_to_front_aperture`, run before `galvo_fields`).
@@ -462,3 +467,7 @@ W: Zemax's wavefront is asymmetric in the angle (0.0129 / 0.0149 at -10 / +10) a
 only the part of the pupil that gets through, on opposite sides; the beam's x tilt is lost here.
 N: 261203 with `round_across_beam` (#208) the spot is within 1.0% of Zemax up to 8 degrees, 4.7%
 high at +-10 (was 1.8% low; cause unexplained, x tilt lost?); wavefront unchanged.
+
+### 261203 Imported fields fill an interior stop, whatever the file's ray aiming (#204)
+D: a stop behind the first lens's front face is filled (`fields_fill_stop`); a stop in air with no aperture of its own is made 2h (h: on-axis real marginal ray at the stop). Front stops keep the file's pupil. Notes say where aiming/pupil size are approximated. Rob's choice (merge now, Zemax checks next).
+W: unfilled, beams were centred on the first lens (chief ray lost at the edge in 6 of 9 patent lenses); filled = Optiland real aiming to 0.01% RMS. Zemax checked on axis only (relay_custom_spha, 0.02%); off-axis Zemax checks to follow. A pupil-fraction state field was rejected for now (OpticalState change).
