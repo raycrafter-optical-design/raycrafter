@@ -63,10 +63,14 @@ from raycrafter.core.state import (
 )
 from raycrafter.core.stop import filled_stop
 
-# Where something cuts the beam and fewer of a spot's drawn rays than this get through, the
-# pattern is fitted to the part of the pupil that does (see ``refit_sparse_spots``). Two rings'
-# worth.
+# Where something cuts the beam so heavily that fewer of a spot's drawn rays than this get
+# through, a gap optimisation (``gap_optimisation``) counts the light by the fitted pattern
+# (``pupil_fit``). Two rings' worth. A spot, and the collimation, fit their pattern to the light
+# at any cut that leaves a round opening (``pattern_is_cut``, ``fit_is_better``).
 MIN_SPOT_RAYS = 19
+# Of the drawn rays of a pattern fitted to a cut beam, the share that must get through for the
+# fit to be of a round opening (``fit_is_better``).
+FIT_FILLS_OPENING = 0.99
 RAY_FAN_RAYS = 41  # rays across the pupil in each ray fan (odd, so one is the chief ray)
 PUPIL_PROBE_RAYS = 401  # rays across the beam used to find how much of it gets through
 # With a fold mirror, whose outline clips differently in each direction, so many lines through
@@ -324,15 +328,49 @@ def spot_from_rays(
     )
 
 
+def pattern_is_cut(drawn_rays_through: int) -> bool:
+    """Whether something stops some of a spot pattern's drawn rays, so that its rays may no
+    longer sample the light that gets through well (#4).
+
+    The numbers of a spot are averages over rays spread evenly over the pupil. A round cut in
+    the pupil leaves the rim of the light between two rings of the pattern, and the rings that
+    the cut passes whole make those averages too small or too big: a negative lens that clips
+    the back of a wide beam (37 of 127 drawn rays through) gave an RMS spot 8% too small and a
+    radius 8% too small, as the outermost ring through was at 0.50 of the pupil's radius and
+    the edge at 0.54. The pattern is then fitted to the light (``pupil_fit``), if that helps:
+    see ``fit_is_better``.
+    """
+    return drawn_rays_through < int(spot_pupil().drawn.sum())
+
+
+def fit_is_better(drawn_rays_through: int, fitted_drawn_rays_through: int) -> bool:
+    """Whether the pattern fitted to the light (``pupil_fit``) should replace the pattern
+    over the whole beam, of which ``drawn_rays_through`` drawn rays get through, given that
+    ``fitted_drawn_rays_through`` of the fitted pattern's do.
+
+    The fit is an ellipse in the box about the light: exact for a round opening, which every
+    drawn ray of it then gets through. Where the light is not an ellipse (a fold mirror's
+    straight edge on a round beam: 75 to 86% of the fitted rays get through) the fit leaves
+    out the corners of the light and is worse than the plain pattern, as long as the plain one
+    still has MIN_SPOT_RAYS drawn rays through. Below that the fit is used if it has more.
+    """
+    drawn = int(spot_pupil().drawn.sum())
+    if fitted_drawn_rays_through <= drawn_rays_through:
+        return False
+    if drawn_rays_through < min(MIN_SPOT_RAYS, drawn):
+        return True
+    return fitted_drawn_rays_through >= FIT_FILLS_OPENING * drawn
+
+
 def refit_sparse_spots(
     state: OpticalState, optic: Optic, lights: list[AnyField], spots: list[SpotResult]
 ) -> list[SpotResult]:
-    """The spots, with those of a heavily cut beam traced again where its light gets through.
+    """The spots, with those of a cut beam traced again where its light gets through.
 
-    ``spots`` are the lights' spots (``spot_pupil``). One with fewer than MIN_SPOT_RAYS drawn
-    rays through is replaced by that of the pattern fitted to the part of the
-    pupil that gets through (``pupil_fit``), if that has more rays; a spot with no light that
-    the fit finds none for stays as it is. The new spot's weights add up to the share of the
+    ``spots`` are the lights' spots (``spot_pupil``). One with any of its drawn rays stopped
+    (``pattern_is_cut``) is replaced by that of the pattern fitted to the part of the
+    pupil that gets through (``pupil_fit``), where that is better (``fit_is_better``); a spot
+    with no light that the fit finds none for stays as it is. The new spot's weights add up to the share of the
     light that gets through, so spots can still be added together.
 
     This traces again, which overwrites what ``optic`` holds of its last trace.
@@ -340,7 +378,7 @@ def refit_sparse_spots(
     pattern = spot_pupil()
     refitted = []
     for light, spot in zip(lights, spots):
-        if spot.pattern_rays_through < min(MIN_SPOT_RAYS, int(pattern.drawn.sum())):
+        if pattern_is_cut(spot.pattern_rays_through):
             fit = pupil_fit.trace_fitted(state, optic, light, pattern.x, pattern.y)
             if fit is not None:
                 new = spot_from_rays(
@@ -351,7 +389,7 @@ def refit_sparse_spots(
                     image_index=spot.image_index,
                     image_shape=spot.image_shape,
                 )
-                if new.x.size > spot.x.size:
+                if fit_is_better(spot.pattern_rays_through, new.x.size):
                     whole = pattern.weights(state, light).sum()
                     new.weight = new.weight * (fit.light_share * whole / new.weight.sum())
                     new.pattern_rays_through = spot.pattern_rays_through

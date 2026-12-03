@@ -23,7 +23,7 @@ from dataclasses import dataclass, replace
 import numpy as np
 from optiland.optic import Optic
 
-from raycrafter.core.analysis import MIN_SPOT_RAYS, transmitted
+from raycrafter.core.analysis import fit_is_better, pattern_is_cut, transmitted
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.pupil_fit import trace_fitted
 from raycrafter.core.ray_launch import (
@@ -94,9 +94,10 @@ def compute_collimation(state: OpticalState) -> CollimationResult:
     through = transmitted(rays)
     pupil_x, pupil_y = spot_x, spot_y
     drawn = pattern.drawn
-    if through[drawn].sum() < MIN_SPOT_RAYS:  # a heavily cut beam (``refit_sparse_spots``)
+    if pattern_is_cut(int(through[drawn].sum())):  # a cut beam (``refit_sparse_spots``)
         fit = trace_fitted(state, optic, light, spot_x, spot_y)
-        if fit is not None and transmitted(fit.rays)[drawn].sum() > through[drawn].sum():
+        fitted_through = int(transmitted(fit.rays)[drawn].sum()) if fit is not None else 0
+        if fit is not None and fit_is_better(int(through[drawn].sum()), fitted_through):
             rays, pupil_x, pupil_y = fit.rays, fit.pupil_x, fit.pupil_y
             through = transmitted(rays)
     if not through.any():
