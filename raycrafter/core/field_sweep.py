@@ -29,7 +29,6 @@ from optiland.optic import Optic
 
 from raycrafter.core import detector
 from raycrafter.core.analysis import (
-    SPOT_RINGS,
     SpotResult,
     airy_radius,
     refit_sparse_spots,
@@ -42,7 +41,6 @@ from raycrafter.core.beam_profile import (
     mirror_power_shares,
     ray_weights,
     share,
-    spot_weights,
     weighted_mean,
 )
 from raycrafter.core.fields import chief_ray_angle_deg, source_to_lens_mm, swung_to_angle
@@ -55,9 +53,9 @@ from raycrafter.core.ray_launch import (
     TiltedBeam,
     join_rays,
     launch_fields_reporting,
-    pupil_points,
     trace_rays,
 )
+from raycrafter.core.spot_pupil import spot_pupil
 from raycrafter.core.state import AnyField, BeamField, OpticalState, PlacedMirror
 
 # The largest angle swept when none is asked for and every field is on the axis (degrees).
@@ -309,7 +307,8 @@ def _trace_spots(
     Returns the spots, the chief rays' (x, y) at the image plane (NaN where blocked), and
     the numbers of the lights that could not fill the stop.
     """
-    spot_x, spot_y = pupil_points("hexapolar", SPOT_RINGS)
+    pattern = spot_pupil()
+    spot_x, spot_y = pattern.x, pattern.y
     # The chief ray (pupil point 0, 0) goes first, then the spot's rays.
     pupil_x, pupil_y = np.append(0.0, spot_x), np.append(0.0, spot_y)
     launched, unaimable = launch_fields_reporting(state, lights, optic, pupil_x, pupil_y)
@@ -320,14 +319,14 @@ def _trace_spots(
     for number, light in enumerate(lights):
         chief = number * pupil_x.size
         spot_rays = slice(chief + 1, chief + pupil_x.size)
-        weights = spot_weights(state, light, spot_x, spot_y)
         index = image_index(state, light.wavelength_nm)
         spots.append(
             spot_from_rays(
                 rays,
                 light.wavelength_um,
                 spot_rays,
-                brightness=weights,
+                weights=pattern.weights(state, light),
+                drawn=pattern.drawn,
                 image_index=index,
                 image_shape=image_shape(state),
             )
@@ -450,7 +449,7 @@ def compute_rms_vs_field(
         for angle in angles
     ]
     spots, _chief_points, unaimable = _trace_spots(state, build_optic(state), swept)
-    ray_count = pupil_points("hexapolar", SPOT_RINGS)[0].size
+    ray_count = int(spot_pupil().drawn.sum())
     result.rms_radius[:] = np.reshape([spot.rms_radius for spot in spots], shape)
     result.vignetted[:] = np.reshape(
         [spot.pattern_rays_through < ray_count for spot in spots], shape

@@ -95,8 +95,8 @@ class FootprintPanel(pg.PlotWidget):
             grid = result.grid_chief_ray_points
             grid_x, grid_y = grid_polylines(grid[..., 0], grid[..., 1])
             plot.plot(grid_x, grid_y, pen=pg.mkPen(palette.FAINT), connect="finite")
-            scan_x = np.concatenate([spot.position_x for spot in result.scan_spots])
-            scan_y = np.concatenate([spot.position_y for spot in result.scan_spots])
+            scan_x = np.concatenate([spot.drawn_position_x for spot in result.scan_spots])
+            scan_y = np.concatenate([spot.drawn_position_y for spot in result.scan_spots])
             plot.addItem(
                 pg.ScatterPlotItem(x=scan_x, y=scan_y, size=2, pen=None, brush=palette.AIRY)
             )
@@ -113,7 +113,7 @@ class FootprintPanel(pg.PlotWidget):
         for spot, point, colour in zip(result.field_spots, result.field_chief_ray_points, colours):
             plot.addItem(
                 pg.ScatterPlotItem(
-                    x=spot.position_x, y=spot.position_y, size=4, pen=None, brush=colour
+                    x=spot.drawn_position_x, y=spot.drawn_position_y, size=4, pen=None, brush=colour
                 )
             )
             if np.isfinite(point).all():

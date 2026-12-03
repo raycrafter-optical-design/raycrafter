@@ -121,8 +121,10 @@ class AnalysisMethods:
     def spots(self) -> list[analysis.SpotResult]:
         """The spot diagram of every field at the image plane, one ``SpotResult`` each.
 
-        Positions are in mm: ``x`` and ``y`` relative to the spot's centroid, ``position_x``
-        and ``position_y`` absolute. ``rms_radius`` is in mm. Blocked rays are left out.
+        Positions are in mm: ``x`` and ``y`` (the rays drawn) relative to the spot's centroid,
+        ``position_x`` and ``position_y`` absolute, of all the rays, the drawn ones marked by
+        ``drawn``; the others give ``rms_radius`` (mm) and the centroid. Blocked rays are left
+        out.
 
         Example
         -------

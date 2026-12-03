@@ -23,16 +23,15 @@ from dataclasses import dataclass, replace
 import numpy as np
 from optiland.optic import Optic
 
-from raycrafter.core.analysis import MIN_SPOT_RAYS, SPOT_RINGS, transmitted
-from raycrafter.core.beam_profile import spot_weights
+from raycrafter.core.analysis import MIN_SPOT_RAYS, transmitted
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.pupil_fit import trace_fitted
 from raycrafter.core.ray_launch import (
     join_rays,
     launch_fields,
-    pupil_points,
     trace_rays,
 )
+from raycrafter.core.spot_pupil import spot_pupil
 from raycrafter.core.state import AXIS_START_Z, AnyField, BeamField, OpticalState
 
 COLLIMATED_DIVERGENCE_URAD = 1000.0  # 1 mrad RMS
@@ -67,15 +66,17 @@ class CollimationResult:
 def compute_collimation(state: OpticalState) -> CollimationResult:
     """Trace the selected field and measure the light leaving the system.
 
-    The spot diagram's pattern of rays is traced; those that get through give the
-    divergence and diameter. Elements behind the last lens (apertures) only cut rays off.
+    A spot's rays are traced (``spot_pupil``); of those that get through, the measuring ones
+    give the divergence, and all of them (the drawn ones reach the rim) the diameter.
+    Elements behind the last lens (apertures) only cut rays off.
     """
     number = state.selected_field_index
     if not state.lenses:
         return CollimationResult(number, unavailable_reason="No lens on the bench")
     light = state.selected_field
     optic = build_optic(state)
-    spot_x, spot_y = pupil_points("hexapolar", SPOT_RINGS)
+    pattern = spot_pupil()  # the drawn rays reach the rim, for the diameters
+    spot_x, spot_y = pattern.x, pattern.y
     (rays,) = launch_fields(state, [light], optic, spot_x, spot_y)
 
     input_diameter_mm = float("nan")
@@ -92,9 +93,10 @@ def compute_collimation(state: OpticalState) -> CollimationResult:
     trace_rays(optic, rays)
     through = transmitted(rays)
     pupil_x, pupil_y = spot_x, spot_y
-    if through.sum() < MIN_SPOT_RAYS:  # a heavily cut beam (``analysis.refit_sparse_spots``)
+    drawn = pattern.drawn
+    if through[drawn].sum() < MIN_SPOT_RAYS:  # a heavily cut beam (``refit_sparse_spots``)
         fit = trace_fitted(state, optic, light, spot_x, spot_y)
-        if fit is not None and transmitted(fit.rays).sum() > through.sum():
+        if fit is not None and transmitted(fit.rays)[drawn].sum() > through[drawn].sum():
             rays, pupil_x, pupil_y = fit.rays, fit.pupil_x, fit.pupil_y
             through = transmitted(rays)
     if not through.any():
@@ -103,16 +105,15 @@ def compute_collimation(state: OpticalState) -> CollimationResult:
             input_diameter_mm=input_diameter_mm,
             unavailable_reason="No light gets through",
         )
-    if through.sum() < MIN_FOCUS_RAYS:
+    weights = pattern.weights(state, light, pupil_x, pupil_y)[through]
+    if np.count_nonzero(weights) < MIN_FOCUS_RAYS:
         return CollimationResult(
             number,
             input_diameter_mm=input_diameter_mm,
             unavailable_reason="Too little light gets through to measure",
         )
     direction = _directions(rays)[through]
-    divergence_urad = rms_divergence_urad(
-        direction, spot_weights(state, light, pupil_x, pupil_y)[through]
-    )
+    divergence_urad = rms_divergence_urad(direction, weights)
 
     # Carry the straight rays back from the image plane to the back of the last lens.
     back_mm = state.lenses[-1].back_z - state.image_z

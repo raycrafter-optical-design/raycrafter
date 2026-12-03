@@ -225,7 +225,10 @@ def point_source_bench(catalog, lenses) -> OpticalModel:
 def test_a_point_source_is_put_at_the_focus_of_the_first_lens(catalog):
     """Collimating after the first lens sets the source gap to its focal length, whatever the
     lenses behind do; collimating the system's output gives another gap."""
-    model = point_source_bench(catalog, [(100.0, 100.0), (50.0, 250.0)])
+    # 250 mm apart, the pair sends out a point source's light parallel when it is 200 mm in
+    # front: by paraxial ray transfer, u' = u (1 - d / 50 - s (3 / 100 - d / 5000)), 0 there.
+    # (150 mm apart, the output angle would be -2 u wherever the source is: no best gap.)
+    model = point_source_bench(catalog, [(100.0, 300.0), (50.0, 550.0)])
     after_first = model.optimise_gap(SOURCE_GAP_INDEX, COLLIMATE, measure_after_element_index=0)
     assert after_first.gap_after_mm == pytest.approx(100.0, abs=1e-3)
     assert after_first.merit_after == pytest.approx(0.0, abs=0.01)
@@ -233,7 +236,7 @@ def test_a_point_source_is_put_at_the_focus_of_the_first_lens(catalog):
 
     system = model.optimise_gap(SOURCE_GAP_INDEX, COLLIMATE)
     assert system.measured_after_element_index == 1
-    assert abs(system.gap_after_mm - 100.0) > 1.0
+    assert system.gap_after_mm == pytest.approx(200.0, abs=1e-3)
 
 
 def test_collimating_after_an_element_ignores_the_lenses_behind_it(catalog):

@@ -24,8 +24,8 @@ from dataclasses import dataclass, field, replace
 import numpy as np
 from scipy.optimize import minimize_scalar
 
-from raycrafter.core.analysis import SPOT_RINGS, SpotResult, spot_from_rays
-from raycrafter.core.beam_profile import spot_weights, weighted_mean
+from raycrafter.core.analysis import SpotResult, spot_from_rays
+from raycrafter.core.beam_profile import weighted_mean
 from raycrafter.core.collimation import compute_collimation
 from raycrafter.core.field_sweep import default_max_angle_deg
 from raycrafter.core.fields import swung_to_angle
@@ -38,9 +38,9 @@ from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.ray_launch import (
     join_rays,
     launch_fields_reporting,
-    pupil_points,
     trace_rays,
 )
+from raycrafter.core.spot_pupil import quadrature_pupil
 from raycrafter.core.state import BeamField, OpticalState
 from raycrafter.core.stop import filled_stop, stop_z_mm
 
@@ -180,17 +180,19 @@ def compute_beam_crossing(state: OpticalState) -> BeamCrossingResult:
 
     # One trace of every angle; the first (0 degrees) is what the others are measured from.
     optic = build_optic(state)
-    pupil_x, pupil_y = pupil_points("hexapolar", SPOT_RINGS)
+    pattern = quadrature_pupil()  # nothing here is drawn
+    pupil_x, pupil_y = pattern.x, pattern.y
     swung = [swung_to_angle(state, selected, angle) for angle in angles]
     launched, unaimable = launch_fields_reporting(state, swung, optic, pupil_x, pupil_y)
     rays = trace_rays(optic, join_rays(launched))
-    weights = [spot_weights(state, light, pupil_x, pupil_y) for light in swung]
+    weights = [pattern.weights(state, light) for light in swung]
     spots = [
         spot_from_rays(
             rays,
             selected.wavelength_um,
             slice(number * pupil_x.size, (number + 1) * pupil_x.size),
-            brightness=weights[number],
+            weights=weights[number],
+            drawn=pattern.drawn,
             image_index=image_index(state, selected.wavelength_nm),
         )
         for number in range(angles.size)

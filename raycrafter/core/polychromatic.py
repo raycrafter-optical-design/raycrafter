@@ -25,7 +25,6 @@ from dataclasses import dataclass, field, replace
 import numpy as np
 
 from raycrafter.core.analysis import (
-    SPOT_RINGS,
     SpotResult,
     airy_radius,
     refit_sparse_spots,
@@ -33,7 +32,6 @@ from raycrafter.core.analysis import (
 )
 from raycrafter.core.beam_profile import (
     airy_note,
-    spot_weights,
     weighted_mean,
 )
 from raycrafter.core.focal_rays import real_focus_mm
@@ -44,7 +42,8 @@ from raycrafter.core.image_surface import (
 from raycrafter.core.media import image_index
 from raycrafter.core.mtf import MTF_PUPIL_SAMPLES, checked_field, mtf_of_waves
 from raycrafter.core.optic_builder import build_optic
-from raycrafter.core.ray_launch import join_rays, launch_fields, pupil_points, trace_rays
+from raycrafter.core.ray_launch import join_rays, launch_fields, trace_rays
+from raycrafter.core.spot_pupil import spot_pupil
 from raycrafter.core.state import AnyField, OpticalState
 from raycrafter.core.wavefront import trace_wavefronts
 
@@ -285,7 +284,8 @@ def _trace_spots(
 ) -> list[SpotResult]:
     """The field's spot on the image plane at each wavelength, from one trace."""
     optic = build_optic(state)
-    pupil_x, pupil_y = pupil_points("hexapolar", SPOT_RINGS)
+    pattern = spot_pupil()
+    pupil_x, pupil_y = pattern.x, pattern.y
     lights = _at_wavelengths(state, field_index, wavelengths)
     rays = trace_rays(optic, join_rays(launch_fields(state, lights, optic, pupil_x, pupil_y)))
     spots = [
@@ -293,7 +293,8 @@ def _trace_spots(
             rays,
             wavelength * 1e-3,
             slice(n * pupil_x.size, (n + 1) * pupil_x.size),
-            brightness=spot_weights(state, lights[n], pupil_x, pupil_y),
+            weights=pattern.weights(state, lights[n]),
+            drawn=pattern.drawn,
             image_index=image_index(state, wavelength),
             image_shape=image_shape(state),
         )

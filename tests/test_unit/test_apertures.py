@@ -93,7 +93,7 @@ def test_a_set_aperture_behind_a_lens_blocks_by_the_height_there(model):
     widest_radius = open_diameter / 2.0 / 1.1
     model.set_aperture_diameter(index, 2.0 * widest_radius * 0.55)
     pupil_x, pupil_y = pupil_points("hexapolar", 6)
-    getting_through = model.trace_fast().spot.position_y.size
+    getting_through = model.trace_fast().spot.x.size
     # The rings of the pattern at up to half the beam's radius get through; the rest do not.
     assert getting_through == (np.hypot(pupil_x, pupil_y) <= 0.5 + 1e-9).sum()
 

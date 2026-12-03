@@ -42,18 +42,17 @@ from dataclasses import dataclass, field, replace
 import numpy as np
 from optiland.optic import Optic
 
-from raycrafter.core.analysis import SPOT_RINGS, transmitted
+from raycrafter.core.analysis import transmitted
 from raycrafter.core.availability import has_afocal_output
-from raycrafter.core.beam_profile import spot_weights
 from raycrafter.core.fields import chief_ray_angle_deg, field_height_mm, source_to_lens_mm
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.ray_launch import (
     TiltedBeam,
     join_rays,
     launch_fields,
-    pupil_points,
     trace_rays,
 )
+from raycrafter.core.spot_pupil import quadrature_pupil
 from raycrafter.core.state import AnyField, BeamField, ObjectPoint, OpticalState
 
 DISTORTION_REFERENCES = ("chief_ray", "centroid")  # how an image point is located
@@ -411,13 +410,19 @@ def _averaged(
     if reference == "chief_ray":
         pupil_x, pupil_y = np.zeros(1), np.zeros(1)
     else:
-        pupil_x, pupil_y = pupil_points("hexapolar", SPOT_RINGS)
+        pattern = quadrature_pupil()
+        pupil_x, pupil_y = pattern.x, pattern.y
     rays = trace_rays(optic, join_rays(launch_fields(state, lights, optic, pupil_x, pupil_y)))
 
     # One row for each object point, one column for each of its rays.
     shape = (len(lights), pupil_x.size)
     getting_through = transmitted(rays).reshape(shape)
-    weights = np.array([spot_weights(state, light, pupil_x, pupil_y) for light in lights])
+    weights = np.array(
+        [
+            np.ones(1) if reference == "chief_ray" else pattern.weights(state, light)
+            for light in lights
+        ]
+    )
     weights = np.where(getting_through, weights, 0.0)
     light_through = weights.sum(axis=1)
     averages = []

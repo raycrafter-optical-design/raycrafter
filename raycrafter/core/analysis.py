@@ -28,11 +28,7 @@ from optiland.rays import RealRays
 
 from raycrafter.core import detector, pupil_fit, scan_mirror
 from raycrafter.core.apertures import open_diameter_mm
-from raycrafter.core.beam_profile import (
-    ray_weights,
-    spot_weights,
-    weighted_mean,
-)
+from raycrafter.core.beam_profile import ray_weights, weighted_mean
 from raycrafter.core.fold_mirrors import rim_points
 from raycrafter.core.image_surface import (
     FLAT_IMAGE,
@@ -55,6 +51,7 @@ from raycrafter.core.ray_launch import (
     trace_rays,
     transmitted,
 )
+from raycrafter.core.spot_pupil import spot_pupil
 from raycrafter.core.state import (
     AXIS_START_Z,
     AnyField,
@@ -66,9 +63,9 @@ from raycrafter.core.state import (
 )
 from raycrafter.core.stop import filled_stop
 
-SPOT_RINGS = 6  # hexapolar rings for the spot diagram (127 rays)
-# Where something cuts the beam and fewer of a spot's rays than this get through, the pattern is
-# fitted to the part of the pupil that does (see ``refit_sparse_spots``). Two rings' worth.
+# Where something cuts the beam and fewer of a spot's drawn rays than this get through, the
+# pattern is fitted to the part of the pupil that does (see ``refit_sparse_spots``). Two rings'
+# worth.
 MIN_SPOT_RAYS = 19
 RAY_FAN_RAYS = 41  # rays across the pupil in each ray fan (odd, so one is the chief ray)
 PUPIL_PROBE_RAYS = 401  # rays across the beam used to find how much of it gets through
@@ -85,23 +82,25 @@ MIRROR_PROBE_RAYS = 201
 class SpotResult:
     """Spot diagram data at the image plane.
 
-    ``x`` and ``y`` are relative to the spot centroid, for plotting. The ``position_*`` and
-    ``slope_*`` arrays are the rays' absolute transverse positions and slopes (dx/dz, dy/dz)
-    at the image plane. With them the rays can be propagated to other planes, which is how
+    A spot has two sets of rays (``spot_pupil``): those drawn, and those its numbers come
+    from. ``x`` and ``y`` are the drawn rays only, relative to the spot centroid, for plotting.
+    The ``position_*`` and ``slope_*`` arrays are those of all the rays, ``drawn`` marking the
+    drawn ones: their absolute transverse positions and slopes (dx/dz, dy/dz) at the image
+    plane. With them the rays can be propagated to other planes, which is how
     autofocus and the through-focus plot work without re-tracing. ``numerical_aperture`` is
     n' sin(theta'): the index of the medium the image is in (``image_index``) times the sine
     of the half-angle of the converging cone (0 for a parallel beam). ``wavelength_um`` is
     the wavelength the rays were traced at, in vacuum (as everywhere in RayCrafter).
 
-    Each ray counts by the light it stands for (``weight``, see ``beam_profile.spot_weights``)
-    in the centroid, the RMS radius and the best focus.
+    Each ray counts by the light it stands for (``weight``, see ``SpotPupil.weights``) in the
+    centroid, the RMS radius and the best focus; a drawn ray counts for nothing.
 
     Only rays that reach the image plane are included. If none do, the arrays are empty and
     ``rms_radius`` is NaN.
 
     Where little of the beam gets through, the rays are those of a pattern fitted to that part
     of it (``refit_sparse_spots``). ``pattern_rays_through`` still counts those of the pattern
-    over the whole beam: use it to ask how much is cut off.
+    over the whole beam: its drawn rays that get through. Use it to ask how much is cut off.
     """
 
     x: np.ndarray
@@ -115,9 +114,10 @@ class SpotResult:
     numerical_aperture: float
     wavelength_um: float
     weight: np.ndarray
+    drawn: np.ndarray  # of bool, one per ray: True for those of the spot diagram
     image_index: float = 1.0  # of the medium at the image plane (#188)
     image_shape: ImageShape = FLAT_IMAGE  # of the image surface (#191)
-    pattern_rays_through: int = 0  # of the pattern over the whole beam
+    pattern_rays_through: int = 0  # drawn rays of the pattern over the whole beam
 
     @property
     def depth_of_focus_mm(self) -> float:
@@ -131,6 +131,21 @@ class SpotResult:
     def has_light(self) -> bool:
         """True if at least one ray reaches the image plane."""
         return self.position_x.size > 0
+
+    @property
+    def drawn_position_x(self) -> np.ndarray:
+        """The absolute x (mm) of the drawn rays on the image plane."""
+        return self.position_x[self.drawn]
+
+    @property
+    def drawn_position_y(self) -> np.ndarray:
+        """The absolute y (mm) of the drawn rays on the image plane."""
+        return self.position_y[self.drawn]
+
+    @property
+    def measuring_ray_count(self) -> int:
+        """The number of rays that count in the centroid, RMS radius and focus (not drawn)."""
+        return int(np.count_nonzero(self.weight))
 
 
 @dataclass
@@ -236,14 +251,16 @@ def spot_from_rays(
     wavelength_um: float,
     which: slice = slice(None),
     *,
-    brightness: np.ndarray,
+    weights: np.ndarray,
+    drawn: np.ndarray,
     image_index: float = 1.0,
     image_shape: ImageShape = FLAT_IMAGE,
 ) -> SpotResult:
     """Build a SpotResult from the transmitted Optiland rays traced to the image plane.
 
-    ``which`` picks the spot's rays out of a trace that holds others too, and ``brightness``
-    is the weight of each of those (``beam_profile.spot_weights``). ``image_index`` is the
+    ``which`` picks the spot's rays out of a trace that holds others too, ``weights`` is the
+    light each of those stands for (``SpotPupil.weights``) and ``drawn`` marks those of the
+    spot diagram (``SpotPupil.drawn``). ``image_index`` is the
     index of the medium the image is in (``media.image_index``), which the NA includes, and
     ``image_shape`` the shape of the image surface (``image_surface``).
     """
@@ -263,6 +280,7 @@ def spot_from_rays(
             numerical_aperture=0.0,
             wavelength_um=wavelength_um,
             weight=no_rays,
+            drawn=np.empty(0, dtype=bool),
             image_index=image_index,
             image_shape=image_shape,
         )
@@ -273,7 +291,12 @@ def spot_from_rays(
     direction_z = np.asarray(rays.N, dtype=float)[keep]
 
     arrived_among_them = keep[which]
-    weight = np.asarray(brightness, dtype=float)[arrived_among_them]
+    weight = np.asarray(weights, dtype=float)[arrived_among_them]
+    is_drawn = np.asarray(drawn, dtype=bool)[arrived_among_them]
+    if not weight.any():
+        # Only drawn rays get through (a sliver of the beam between the quadrature's rings):
+        # count those alike rather than have no spot.
+        weight = is_drawn.astype(float)
     centroid_x, centroid_y = weighted_mean(x, weight), weighted_mean(y, weight)
     squared = (x - centroid_x) ** 2 + (y - centroid_y) ** 2
     rms_radius = float(np.sqrt(weighted_mean(squared, weight)))
@@ -283,8 +306,8 @@ def spot_from_rays(
     cone_sine = np.hypot(direction_x - direction_x.mean(), direction_y - direction_y.mean())
 
     return SpotResult(
-        x=x - centroid_x,
-        y=y - centroid_y,
+        x=x[is_drawn] - centroid_x,
+        y=y[is_drawn] - centroid_y,
         rms_radius=rms_radius,
         centroid_y=float(centroid_y),
         position_x=x,
@@ -294,9 +317,10 @@ def spot_from_rays(
         numerical_aperture=image_index * float(cone_sine.max()),
         wavelength_um=wavelength_um,
         weight=weight,
+        drawn=is_drawn,
         image_index=image_index,
         image_shape=image_shape,
-        pattern_rays_through=int(arrived_among_them.sum()),
+        pattern_rays_through=int(is_drawn.sum()),
     )
 
 
@@ -305,29 +329,30 @@ def refit_sparse_spots(
 ) -> list[SpotResult]:
     """The spots, with those of a heavily cut beam traced again where its light gets through.
 
-    ``spots`` are the lights' hexapolar spots (``SPOT_RINGS``). One with fewer than
-    MIN_SPOT_RAYS rays through is replaced by that of the pattern fitted to the part of the
+    ``spots`` are the lights' spots (``spot_pupil``). One with fewer than MIN_SPOT_RAYS drawn
+    rays through is replaced by that of the pattern fitted to the part of the
     pupil that gets through (``pupil_fit``), if that has more rays; a spot with no light that
     the fit finds none for stays as it is. The new spot's weights add up to the share of the
     light that gets through, so spots can still be added together.
 
     This traces again, which overwrites what ``optic`` holds of its last trace.
     """
-    pattern_x, pattern_y = pupil_points("hexapolar", SPOT_RINGS)
+    pattern = spot_pupil()
     refitted = []
     for light, spot in zip(lights, spots):
-        if spot.pattern_rays_through < min(MIN_SPOT_RAYS, pattern_x.size):
-            fit = pupil_fit.trace_fitted(state, optic, light, pattern_x, pattern_y)
+        if spot.pattern_rays_through < min(MIN_SPOT_RAYS, int(pattern.drawn.sum())):
+            fit = pupil_fit.trace_fitted(state, optic, light, pattern.x, pattern.y)
             if fit is not None:
                 new = spot_from_rays(
                     fit.rays,
                     spot.wavelength_um,
-                    brightness=spot_weights(state, light, fit.pupil_x, fit.pupil_y),
+                    weights=pattern.weights(state, light, fit.pupil_x, fit.pupil_y),
+                    drawn=pattern.drawn,
                     image_index=spot.image_index,
                     image_shape=spot.image_shape,
                 )
-                if new.position_x.size > spot.position_x.size:
-                    whole = spot_weights(state, light, pattern_x, pattern_y).sum()
+                if new.x.size > spot.x.size:
+                    whole = pattern.weights(state, light).sum()
                     new.weight = new.weight * (fit.light_share * whole / new.weight.sum())
                     new.pattern_rays_through = spot.pattern_rays_through
                     spot = new
@@ -379,14 +404,15 @@ def _trace_field(
 
 
 def _trace_spot(state: OpticalState, optic: Optic, beam: AnyField) -> SpotResult:
-    """Trace a hexapolar spot for one field."""
-    rays = _trace_field(state, optic, beam, "hexapolar", SPOT_RINGS)
-    weights = spot_weights(state, beam, *pupil_points("hexapolar", SPOT_RINGS))
+    """Trace the spot of one field (``spot_pupil``)."""
+    pattern = spot_pupil()
+    rays = trace_rays(optic, launch_rays(state, beam, optic, pattern.x, pattern.y))
     index = image_index(state, beam.wavelength_nm)
     spot = spot_from_rays(
         rays,
         beam.wavelength_um,
-        brightness=weights,
+        weights=pattern.weights(state, beam),
+        drawn=pattern.drawn,
         image_index=index,
         image_shape=image_shape(state),
     )
@@ -544,7 +570,7 @@ def trace_fast(
 ) -> FastTrace:
     """Trace what the GUI redraws on every change: one system build and one trace.
 
-    Each field gets a hexapolar spot and a fan of ``state.rays_per_field`` rays for the
+    Each field gets a spot (``spot_pupil``) and a fan of ``state.rays_per_field`` rays for the
     side view. All of them are traced together (see ``ray_launch.join_rays``), then shared out again by field.
 
     With ``detector_ray_count`` above 0 and a detector on the image plane, each field also
@@ -553,7 +579,8 @@ def trace_fast(
     ``memory`` speeds up aiming the fields at the stop (see ``ray_launch.AimMemory``).
     """
     optic = build_optic(state)
-    spot_x, spot_y = pupil_points("hexapolar", SPOT_RINGS)
+    pattern = spot_pupil()
+    spot_x, spot_y = pattern.x, pattern.y
     fan_x, fan_y = pupil_points("line_y", state.rays_per_field)
     if state.detector is None:
         detector_ray_count = 0
@@ -585,14 +612,14 @@ def trace_fast(
             detector_light.append(
                 _detector_light(state, rays, getting_through, detector_rays, detector_weights)
             )
-        weights = spot_weights(state, beam, spot_x, spot_y)
         index = image_index(state, beam.wavelength_nm)
         spots.append(
             spot_from_rays(
                 rays,
                 beam.wavelength_um,
                 spot_rays,
-                brightness=weights,
+                weights=pattern.weights(state, beam),
+                drawn=pattern.drawn,
                 image_index=index,
                 image_shape=image_shape(state),
             )

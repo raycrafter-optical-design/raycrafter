@@ -703,7 +703,9 @@ def draw_footprint(state: OpticalState, result: FootprintResult) -> Figure:
         grid = result.grid_chief_ray_points
         axes.plot(*grid_polylines(grid[..., 0], grid[..., 1]), color=palette.FAINT, linewidth=0.8)
         for spot in result.scan_spots:
-            axes.scatter(spot.position_x, spot.position_y, s=2, color=palette.AIRY, linewidths=0)
+            axes.scatter(
+                spot.drawn_position_x, spot.drawn_position_y, s=2, color=palette.AIRY, linewidths=0
+            )
         chief_x, chief_y = result.scan_chief_ray_points.T
         axes.plot(chief_x, chief_y, color=palette.AIRY, linewidth=1, marker="o", markersize=2.5)
         for end in (0, -1):  # label the two ends of the scan with their angles
@@ -725,7 +727,9 @@ def draw_footprint(state: OpticalState, result: FootprintResult) -> Figure:
     for index in drawing_order + [selected_index]:
         spot = result.field_spots[index]
         colour = colours[index]
-        axes.scatter(spot.position_x, spot.position_y, s=5, color=colour, linewidths=0, zorder=3)
+        axes.scatter(
+            spot.drawn_position_x, spot.drawn_position_y, s=5, color=colour, linewidths=0, zorder=3
+        )
         axes.plot(
             *result.field_chief_ray_points[index],
             color=colour,

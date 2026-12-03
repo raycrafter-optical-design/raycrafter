@@ -89,7 +89,7 @@ point on the axis: the object distance makes the light as nearly parallel as it 
 infinity space, and the camera
 is at the focus behind the tube lens.
 
-The spots grow enormously, to RMS radii of **464 µm**, **488 µm** and **564 µm** from the middle
+The spots grow enormously, to RMS radii of **455 µm**, **479 µm** and **554 µm** from the middle
 of the field outwards, against an Airy disk of **10.7 µm**. This microscope resolves nothing
 finer than about a tenth of a millimetre. The cause is **spherical aberration**: an NA of 0.2 is
 a very wide cone for one piece of glass.
@@ -100,7 +100,7 @@ a very wide cone for one piece of glass.
 
 Two achromats take their place: AC254-030-A as the objective and AC254-200-A as the tube lens.
 
-The spots are **91 µm**, **98 µm** and **137 µm**: five times better, and still about ten times
+The spots are **91 µm**, **99 µm** and **138 µm**: five times better, and still about ten times
 the diffraction limit. A doublet is designed for a beam of modest width, and this one is far wider.
 That is why a microscope objective, which must be diffraction limited at a large NA over its
 whole field, contains many lenses.
@@ -110,8 +110,8 @@ whole field, contains many lenses.
 | Spot RMS radius | on the axis | 0.5 mm | 1 mm |
 |---|---|---|---|
 | Ideal lenses | 0 µm | 0 µm | 0 µm |
-| Single lenses | 464 µm | 488 µm | 564 µm |
-| Achromats | 91 µm | 98 µm | 137 µm |
+| Single lenses | 455 µm | 479 µm | 554 µm |
+| Achromats | 91 µm | 99 µm | 138 µm |
 
 **In RayCrafter**
 

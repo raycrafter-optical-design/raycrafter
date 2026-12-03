@@ -75,7 +75,7 @@ def focus_z(state: OpticalState, criterion: str = FOCUS_ON_SPOT) -> float:
     spot = analysis.trace_spot(state)
     if not spot.has_light:
         return state.image_z
-    if spot.position_x.size < MIN_FOCUS_RAYS:
+    if spot.measuring_ray_count < MIN_FOCUS_RAYS:
         raise ValueError(f"{TOO_LITTLE_LIGHT}, so the image plane was left where it is")
     best_z = real_focus_z(state, spot)
     if best_z is not None:
@@ -216,7 +216,7 @@ def real_focus_z(state: OpticalState, spot: analysis.SpotResult) -> float | None
     The rays are straight lines in air, so where their RMS radius is smallest follows from
     their positions and slopes (``best_focus.best_offset_on_image``) with nothing traced again.
     """
-    if spot.position_x.size < MIN_FOCUS_RAYS:
+    if spot.measuring_ray_count < MIN_FOCUS_RAYS:
         return None
     offset_mm = best_offset_on_image(
         spot.image_shape,
@@ -245,7 +245,7 @@ def is_collimated(spot: analysis.SpotResult) -> bool:
     (they are straight behind the last lens), so that "Lock focus" costs no second trace.
     False with fewer than MIN_FOCUS_RAYS rays, as one ray spreads by no angle at all.
     """
-    if spot.position_x.size < MIN_FOCUS_RAYS:
+    if spot.measuring_ray_count < MIN_FOCUS_RAYS:
         return False
     directions = np.column_stack([spot.slope_x, spot.slope_y, np.ones_like(spot.slope_x)])
     return rms_divergence_urad(directions, spot.weight) < COLLIMATED_DIVERGENCE_URAD

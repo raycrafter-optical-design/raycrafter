@@ -32,7 +32,7 @@ does not matter.
 
 The ideal lens is now a single piece of glass, Thorlabs LB1471, curved the same on both
 sides. The spots are no longer points. Their **RMS radius** is **13.2 µm** on the axis,
-**41.9 µm** at 5° and **145.6 µm** at 10°.
+**41.8 µm** at 5° and **145.6 µm** at 10°.
 
 ![The biconvex lens's spots. All three panels have one scale](step:2/spots)
 
@@ -74,7 +74,7 @@ ray and the other only **123 µm**, so the spot is drawn out to one side like a 
 ## An achromat
 
 The lens is now AC254-050-A, two glasses cemented together and chosen so that their colour
-errors nearly cancel. Its RMS spot radius is **2.0 µm** on the axis, **35.9 µm** at 5° and
+errors nearly cancel. Its RMS spot radius is **2.1 µm** on the axis, **35.9 µm** at 5° and
 **146.4 µm** at 10°.
 
 ![The achromat's spots](step:3/spots)
@@ -123,8 +123,8 @@ All four lenses, with one scale down each column:
 
 | RMS spot radius | Ideal | Biconvex | Achromat | Plössl |
 |---|---|---|---|---|
-| on the axis | 0.0 µm | 13.2 µm | 2.0 µm | 4.6 µm |
-| at 5° | 0.0 µm | 41.9 µm | 35.9 µm | 37.8 µm |
+| on the axis | 0.0 µm | 13.2 µm | 2.1 µm | 4.6 µm |
+| at 5° | 0.0 µm | 41.8 µm | 35.9 µm | 37.8 µm |
 | at 10° | 0.0 µm | 145.6 µm | 146.4 µm | 133.4 µm |
 | Colour focal shift | 0.00 mm | 0.75 mm | 0.12 mm | 0.04 mm |
 

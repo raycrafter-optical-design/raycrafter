@@ -24,13 +24,13 @@ from dataclasses import dataclass, fields, replace
 import numpy as np
 
 from raycrafter.core import gaps, moving
-from raycrafter.core.analysis import SPOT_RINGS
-from raycrafter.core.beam_profile import spot_weights, weighted_mean
+from raycrafter.core.beam_profile import weighted_mean
 from raycrafter.core.best_focus import best_focus_offset
 from raycrafter.core.media import medium_index
 from raycrafter.core.optic_builder import build_optic, is_afocal
-from raycrafter.core.ray_launch import launch_rays, pupil_points, trace_rays
+from raycrafter.core.ray_launch import launch_rays, trace_rays
 from raycrafter.core.replacement import lenses_alone
+from raycrafter.core.spot_pupil import quadrature_pupil
 from raycrafter.core.state import AnyElement, OpticalState, PlacedLens, PlacedMirror
 
 FRONT_FOCAL = "front focal point"
@@ -172,7 +172,8 @@ def foci(state: OpticalState) -> list[KeyPlane]:
     if not surfaced:
         return []
     optic = build_optic(state)
-    pupil_x, pupil_y = pupil_points("hexapolar", SPOT_RINGS)
+    pattern = quadrature_pupil()
+    pupil_x, pupil_y = pattern.x, pattern.y
     trace_rays(optic, launch_rays(state, state.selected_field, optic, pupil_x, pupil_y))
     records = {
         name: np.asarray(getattr(optic.surfaces, name), dtype=float)
@@ -181,7 +182,7 @@ def foci(state: OpticalState) -> list[KeyPlane]:
     # Optiland's z has its own origin, anchored on the first surface.
     bench_offset = state.first_surface_z() - float(optic.surfaces[1].geometry.cs.z)
     field_number = state.selected_field_index
-    weights = spot_weights(state, state.selected_field, pupil_x, pupil_y)
+    weights = pattern.weights(state, state.selected_field)
 
     found = []
     for position, element_index in enumerate(surfaced):

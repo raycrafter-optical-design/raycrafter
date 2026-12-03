@@ -40,7 +40,7 @@ def test_spot_is_sampled_over_the_opening():
 
     (spot,) = analysis.trace_fast(bench.state()).spots
 
-    assert spot.position_x.size >= analysis.MIN_SPOT_RAYS
+    assert spot.x.size >= analysis.MIN_SPOT_RAYS
     assert spot.pattern_rays_through == 1  # of the pattern over the whole beam
     assert spot.rms_radius == pytest.approx(0.1 / np.sqrt(2.0), rel=0.006)
 
@@ -50,7 +50,7 @@ def test_an_uncut_beam_keeps_its_pattern():
 
     (spot,) = analysis.trace_fast(bench.state()).spots
 
-    assert spot.position_x.size == spot.pattern_rays_through == 127
+    assert spot.x.size == spot.pattern_rays_through == 127
 
 
 def test_a_blocked_beam_stays_dark():
@@ -69,7 +69,7 @@ def test_an_opening_off_the_middle_of_the_beam_is_found():
 
     (spot,) = analysis.trace_fast(bench.state()).spots
 
-    assert spot.position_x.size >= analysis.MIN_SPOT_RAYS
+    assert spot.x.size >= analysis.MIN_SPOT_RAYS
     assert spot.rms_radius == pytest.approx(0.1 / np.sqrt(2.0), rel=0.006)
     assert bench.autofocus() == pytest.approx(150.0, abs=0.01)
 
@@ -120,4 +120,4 @@ def test_the_fitted_pattern_reaches_the_edge_of_the_opening(aperture_mm, offset_
 
     radius = np.hypot(spot.x, spot.y).max()
     assert radius == pytest.approx(aperture_mm / 10.0, rel=0.006)
-    assert spot.position_x.size == 127  # no ray of the fitted pattern misses the opening
+    assert spot.x.size == 127  # no ray of the fitted pattern misses the opening

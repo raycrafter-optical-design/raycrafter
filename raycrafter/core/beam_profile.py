@@ -31,8 +31,6 @@ It has no Qt code.
 
 from __future__ import annotations
 
-from functools import lru_cache
-
 import numpy as np
 from scipy.special import erf
 
@@ -44,7 +42,6 @@ GAUSSIAN_EDGE_SD = 2.0
 # Points of the integral over the mirror's outline: rings of equal area, and places round each.
 POWER_RINGS = 16
 POWER_SPOKES = 48
-EXACT_POWER = 3  # ``ring_weights`` averages r^(2 k) exactly for k up to this
 LIMIT_NODES = 64  # of the integral of the Gaussian diffraction limit
 
 
@@ -116,60 +113,6 @@ def ray_weights(
             state, pupil_x, pupil_y, light.angle_deg, angle_x_deg
         )
     return gaussian_intensity(across**2 + along**2)
-
-
-@lru_cache(maxsize=16)
-def ring_weights(ray_count: int) -> np.ndarray:
-    """The relative area of the pupil each ray of a hexapolar pattern stands for.
-
-    The pattern is a central ray, then n rings at radii 1/n to 1, the i-th of 6 i rays. The
-    rays are spread evenly, but those on the rim have area on one side of them only. Counting
-    all alike made defocused spots 8% too wide, and put the best focus of a lens with
-    spherical aberration 0.77 of the way to its marginal focus, not 2/3.
-
-    The weights are the nearest to those areas (each ring that of the pupil nearest to it)
-    that give the averages over the pupil of 1, r^2, r^4 and r^6 exactly, and so the RMS spot
-    of any mix of defocus and primary spherical aberration. With fewer than four rings, where
-    those weights would not all be positive, fewer powers are exact.
-
-    Where something cuts the beam, the rays along the cut are still counted in full.
-
-    Raises
-    ------
-    ValueError
-        If no hexapolar pattern has this many rays.
-    """
-    rings = round((-3.0 + np.sqrt(12.0 * ray_count - 3.0)) / 6.0) if ray_count > 0 else -1
-    if rings < 0 or 1 + 3 * rings * (rings + 1) != ray_count:
-        raise ValueError(f"No hexapolar pattern has {ray_count} rays")
-    rays_in_ring = np.array([1, *(6 * np.arange(1, rings + 1))])
-    if rings == 0:
-        return _read_only(np.ones(1))
-    of_ring = np.ones(rings + 1)
-    of_ring[[0, -1]] = 0.5
-    area = of_ring * rays_in_ring / np.sum(of_ring * rays_in_ring)
-
-    # The smallest change, relative to the areas, that makes the averages exact: the average
-    # of r^(2 k) over the unit disc is 1 / (k + 1).
-    powers = np.arange(min(EXACT_POWER, rings - 1) + 1)
-    values = (np.arange(rings + 1) / rings) ** (2 * powers[:, None])
-    missing = 1.0 / (powers + 1.0) - values @ area
-    area += area * (values.T @ np.linalg.solve((values * area) @ values.T, missing))
-    return _read_only(np.repeat(area / rays_in_ring * ray_count, rays_in_ring))
-
-
-def _read_only(values: np.ndarray) -> np.ndarray:
-    """The array, marked so that a shared (cached) one cannot be changed."""
-    values.flags.writeable = False
-    return values
-
-
-def spot_weights(
-    state: OpticalState, light: AnyField, pupil_x: np.ndarray, pupil_y: np.ndarray
-) -> np.ndarray:
-    """The light each ray of a hexapolar spot stands for: its brightness (``ray_weights``)
-    times the area of the pupil it stands for (``ring_weights``)."""
-    return ray_weights(state, light, pupil_x, pupil_y) * ring_weights(np.size(pupil_x))
 
 
 def weighted_mean(values: np.ndarray, weights: np.ndarray) -> float:

@@ -179,7 +179,7 @@ STEPS = [
         build=singlet,
         plots=("spot_diagram", "ray_fan", "field_curvature"),
         checks=(
-            *spot_checks("13.2 µm", "41.9 µm", "145.6 µm"),
+            *spot_checks("13.2 µm", "41.8 µm", "145.6 µm"),
             Check(spherical_um, "27 µm"),
             Check(colour_shift_mm, "0.75 mm"),
             Check(rms_um(ON_AXIS_BLUE), "40.1 µm"),
@@ -193,7 +193,7 @@ STEPS = [
         build=achromat,
         plots=("focal_rays", "ray_fan", "field_curvature"),
         checks=(
-            *spot_checks("2.0 µm", "35.9 µm", "146.4 µm"),
+            *spot_checks("2.1 µm", "35.9 µm", "146.4 µm"),
             Check(colour_shift_mm, "0.12 mm"),
             *off_axis_checks("2.52 mm", "1.17 mm", "49.7 µm"),
             Check(edge_ray_um(-1), "272 µm"),

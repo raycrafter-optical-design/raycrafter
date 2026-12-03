@@ -4,8 +4,8 @@
 `c.analysis` `c.mtf` `c.distortion` `c.field_sweep` `c.collimation` `c.focal_rays` `c.overlays`
 `c.glass_path` `c.transmission` `c.dispersion` `c.vignetting` `c.wavefront` `c.ideal_lens_path`
 `c.polychromatic` `c.beam_crossing` `c.image_simulation` `c.focus_curves` `c.availability`
-`c.pupil_fit` `c.best_focus`.
-Tests: unit `test_pupil_fit` `test_physics` `test_fast_trace` `test_distortion` `test_field_sweep`
+`c.pupil_fit` `c.best_focus` `c.spot_pupil`.
+Tests: unit `test_spot_weights` `test_pupil_fit` `test_physics` `test_fast_trace` `test_distortion` `test_field_sweep`
 `test_back_aperture` `test_collimation` `test_focal_rays` `test_overlays` `test_glass` `test_vignetting` `test_wavefront`
 `test_ideal_lens_path` `test_media_analyses` `test_polychromatic` `test_beam_crossing` `test_image_simulation`
 `test_availability` `test_mtf` `test_fold_mirror_analyses`; gui `test_report_3d` (distortion tab), `test_availability`. A new analysis needs a check against a known value (CLAUDE.md).
@@ -19,10 +19,14 @@ Tests: unit `test_pupil_fit` `test_physics` `test_fast_trace` `test_distortion` 
   `compute_ray_fan`, `compute_f_number`, `rms_through_focus`,
   `airy_radius`, `transmitted`, `stop_clipped_by` (what cuts
   the on-axis light before the stop), `open_aperture_diameter_mm`.
+- `c.spot_pupil` (#170): a spot's rays, `spot_pupil` -> `SpotPupil`: the drawn hexapolar
+  ones (`SPOT_RINGS`, 127, area 0) then Gauss-Legendre rings in r^2 (`quadrature_pupil`, 126),
+  which alone give centroid, RMS and focus; `SpotPupil.weights` = brightness x area.
+  `SpotResult.x`/`y` are the drawn rays; `position_*`, `slope_*`, `weight` all, `drawn` marks.
 - `c.pupil_fit`: `trace_fitted` -> `FittedTrace`: a pattern squeezed into the part of the pupil
   that gets through, found by two probe grids (#129) and a finer patch at each side of the box,
   to within about 0.5% of its radius (#197). `analysis.refit_sparse_spots` uses it for
-  spots with fewer than `MIN_SPOT_RAYS` rays through (fast trace, `trace_spot`,
+  spots with fewer than `MIN_SPOT_RAYS` drawn rays through (fast trace, `trace_spot`,
   `c.polychromatic`, `c.field_sweep`, `c.focal_rays`), and `c.collimation` likewise.
   `find_light_box` -> `LightBox` is the probe alone: `c.wavefront` lays its grid over it (#174).
   `SpotResult.pattern_rays_through` counts the whole-beam pattern: use it to ask what is cut off.
@@ -166,8 +170,8 @@ autofocus: the selected fld (`OS.selected_field`). Footprint and RMS against ang
 selected fld is swept; the footprint shows every fld too.
 
 ## Beam profile (#133)
-Every ray average or share takes `c.beam_profile.ray_weights`; a hexapolar spot takes
-`spot_weights` (that times `ring_weights`, the area each ray stands for) (optics.md); `c.field_sweep`'s
+Every ray average or share takes `c.beam_profile.ray_weights`; a spot's rays take
+`SpotPupil.weights` (that times the area each ray stands for, `c.spot_pupil`); `c.field_sweep`'s
 back aperture result also carries `mirror_share` (power off the scan mirror against angle),
 drawn with `plot_geometry.power_curves`. The Airy radius stays the uniform-pupil one; with
 Gaussian beams everything that shows it says so (`beam_profile.airy_note` / `airy_name`, a
@@ -194,9 +198,11 @@ result's `airy_note`, `figures.note_airy`, `analysis_panels.show_airy_note`).
 - Optiland gives BK7 the data of N-BK7 (also FD10): results say so in their notes.
 - After the last surface rays are straight lines: move them to another plane with
   position + slope * offset instead of re-tracing (through-focus; autofocus is `c.focusing`, bench.md).
-- A fraction of the light needs equal-area pupil sampling (`c.detector.pupil_points`). Hexapolar
-  spot rays must be weighted with `spot_weights`; six rings still resolve a cut beam coarsely
-  (Nikkor 105 mm f/1.8, rim clipped: best focus 0.03 mm and RMS 21% off).
+- A fraction of the light needs equal-area pupil sampling (`c.detector.pupil_points`). A
+  spot's numbers come from its quadrature rays only (`SpotPupil.weights`; drawn rays weigh 0);
+  draw `SpotResult.x`/`y` or `drawn_position_x`/`_y`, never all of `position_*`. Extents (beam
+  diameter, view ranges, NA) use all rays: only the drawn rim ray reaches r = 1. Six rings
+  still resolve a cut beam coarsely (either pattern, up to ~30% on a cut cone).
 - The spot diagram centres each fld on its own centroid (`SpotResult.x`/`y`;
   `spot_view_half_width_um`); true positions are `position_x`/`position_y` (the detector plot
   draws true positions).
@@ -415,3 +421,11 @@ W: OL's pupil model ignored offsets (#10), pivots in front of the first lens and
 D: where a rim or aperture cuts the pupil, `c.wavefront` probes it (`c.pupil_fit`) and lays its grid over the light that passes. Rob agreed.
 W: a grid over the whole pupil put the edge only to a grid step: cut-cone MTF cutoff 308 against 343 (Zemax 348) cycles/mm; now 346 at NA 0.04 and 0.3 alike.
 N: costs a probe and a second trace only for a cut field (about 20-30 ms); uncut designs are unchanged to 1e-9. Edge placed to about 0.5% of the pupil radius, so cutoffs come out 0.5% low.
+
+### 261203 A spot's numbers come from Gauss-Legendre rings; hexapolar rays only drawn (#170)
+D: `c.spot_pupil`: spots trace hexapolar rays (drawn, weight 0) plus 6 Gauss rings in r^2 of
+6i rays (the numbers). Non-drawing measures (foci, distortion, crossings) trace the rings alone;
+collimation and gap optimisation keep the drawn ones for the rim. Rob chose hexapolar drawing.
+W: area-weighted rings were up to 32% off (AL7560); Gauss within 0.01% of a 30x64 sum on every
+evaluation design; no measurable fast-path cost. Rejected: Gauss rings drawn (no rim ray, uneven).
+X: 261201 Hexapolar spot rays are weighted by the pupil area they stand for
