@@ -135,6 +135,9 @@ raycrafter/
   requests into `dev`.
 - Small changes on `main` may be committed and pushed without asking. Merging `dev` into
   `main`, tagging and releasing need explicit approval from Rob.
+- Exception: a `/zemax-loop` session (the skill in `2026_RayCrafter/.claude/skills/zemax-loop/`)
+  has Rob's standing approval to merge feature branches into `dev`. It still never merges `dev`
+  into `main`, tags or releases.
 - Stop and ask at natural check-points rather than finishing large pieces of work in one go.
 - Expect that people may have changed files you recently worked on or are working on now.
   Re-read a file before modifying it; otherwise you risk reverting a human developer's saved
