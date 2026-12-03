@@ -135,3 +135,10 @@ D: link calls in `BACKGROUND_TOOL_NAMES` run on a copy of the design in a separa
 (`ct.tool_process`); the status bar says so; given up after 100 s. Rob agreed.
 W: a thread stalled redraws by up to 100 ms, and OL has numba parallel code. Capping sizes alone
 would still freeze slow machines.
+
+### 261203 Windows and media for scripts and agents (#189)
+D: a window stays type "lens" with `is_window` and its window spec; a gap's medium is
+`medium_after` of the element in front (the image gap: the last element's), set by
+`set_gap_medium` / `set_source_medium`. A material or medium is a name, a label or a custom
+index + Abbe number (`c.materials.resolve_material`). Rob agreed.
+W: existing tools and `ElementInfo` users keep working; one way to name a gap, as for `set_gap`.
