@@ -32,12 +32,15 @@ Surfaces Zemax is set to ignore are left out the same way (``zmx_unfold``).
 Surface numbers in messages are always the file's, whatever Optiland's are.
 
 Some things a Zemax file can describe have no place in RayCrafter yet. Tilts, decentres,
-mirrors that are not simple folds (see ``zmx_unfold``) and surfaces other than spheres,
-conics and even aspheres without an r^2 term make the import fail with ``ZmxImportError``;
+mirrors that are neither simple folds nor one scanning mirror in collimated light (see
+``zmx_unfold``; the scanning mirror's angles become fields, ``zmx_galvo``), and surfaces other
+than spheres, conics and even aspheres without an r^2 term make the import fail with
+``ZmxImportError``;
 so does a surface tilted or decentred by SCBD, which Optiland does not read.
 Others are simplified, and each simplification is reported in ``ZmxImport.notes`` so the user
 can be told (such as an aspheric image surface, made flat), as is a file with several
-configurations (only one is imported). A spherical image surface is imported as it is.
+configurations (only one is imported, unless they turn a scanning mirror). A spherical image
+surface is imported as it is.
 
 Because the import is lossy, the file's exact bytes are kept with the design
 (``OpticalState.imported_from``) and saved in its project file, so it can be imported again.
@@ -88,6 +91,7 @@ from raycrafter.core.zmx_folds import (
     mirror_faces,
     placed_mirrors,
 )
+from raycrafter.core.zmx_galvo import galvo_beams, galvo_fields, read_galvo_scan
 from raycrafter.core.zmx_import_apertures import (
     apertures_for_media,
     apertures_from_air,
@@ -196,7 +200,10 @@ def load_zmx(file_path: str, catalog: LensCatalog) -> ZmxImport:
         surfaces = optic.surfaces.surfaces
         file_numbers = _file_surface_numbers(unfolded, len(surfaces))
         surface_extras = read_surface_extras(straight_text, len(surfaces))
-        notes: list[str] = _configuration_notes(text)
+        # A galvo's configurations become fields (zmx_galvo), and say so themselves.
+        galvo = unfolded.galvo if unfolded is not None else None
+        scan = read_galvo_scan(text, galvo) if galvo is not None else None
+        notes: list[str] = [] if scan is not None else _configuration_notes(text)
         if unfolded is not None:
             notes += _ignored_surface_notes(unfolded.ignored_surface_numbers)
         grouping = _lenses_from_surfaces(surfaces, surface_extras, catalog, notes, file_numbers)
@@ -223,6 +230,14 @@ def load_zmx(file_path: str, catalog: LensCatalog) -> ZmxImport:
             source_medium,
         )
         source_z = imported_fields.source_z if grouping.lenses else AXIS_START_Z
+        selected_field_index = 0
+        if galvo is not None and scan is not None:
+            _check_galvo_beam(optic)
+            imported_fields, selected_field_index = _galvo_fields(
+                galvo, scan, imported_fields, faces, surface_z, folds, image_toroid, notes
+            )
+            source_z = imported_fields.source_z
+            fields_fill_stop = False  # the beams pivot on the mirror, not aimed through a stop
 
         note_lenses_that_block_more_than_zemax(grouping, ray_extent, notes, file_numbers)
         air_apertures = apertures_from_air(grouping, surface_z, source_z, ray_extent, notes)
@@ -253,10 +268,12 @@ def load_zmx(file_path: str, catalog: LensCatalog) -> ZmxImport:
         source_medium=source_medium,
         colour_rule=imported_fields.colour_rule,
         fields_fill_stop=fields_fill_stop,
+        selected_field_index=selected_field_index,
     )
     if air_stop is not None:
         settle_stop_in_air(state, air_stop, notes)
     make_room_for_image(state, notes)
+    notes += _ray_aiming_notes(text, state.fields_fill_stop)
     # The file itself (as it was, folds and all), and the bench as imported, are kept with the
     # design (ImportedSource).
     state.imported_from = ImportedSource.from_bytes(
@@ -278,6 +295,69 @@ def _decode(content: bytes) -> str:
     RayCrafter's are UTF-8."""
     is_utf16 = content[:2] in (b"\xff\xfe", b"\xfe\xff")
     return content.decode("utf-16" if is_utf16 else "utf-8", errors="replace")
+
+
+def _check_galvo_beam(optic) -> None:
+    """Refuse a scanning mirror whose beam is not set by an entrance pupil diameter: with any
+    other aperture (e.g. "float by stop size") the beam would be aimed through the stop rather
+    than pivot on the mirror, and its width would not be the file's."""
+    aperture = optic.aperture
+    if aperture is None or aperture.ap_type != "EPD":
+        raise ZmxImportError(
+            "The file has a scanning mirror, but its beam is not given by an entrance pupil "
+            "diameter. RayCrafter imports a scanning mirror only with one, the width of the "
+            "beam it turns."
+        )
+
+
+def _galvo_fields(galvo, scan, imported_fields, faces, surface_z, folds, image_toroid, notes):
+    """The fields of a scanning mirror's angles (``zmx_galvo.galvo_fields``), with the source
+    plane on the file's surface in front of the mirror (the start of the axis if the mirror
+    follows the object), and the index of the field to select."""
+    mirror_z = faces[galvo.fold_index].z
+    previous = folds[galvo.fold_index].previous_surface
+    source_z = surface_z[previous] if previous >= 1 else AXIS_START_Z
+    source_z = min(source_z, mirror_z)
+    not_symmetric = ""
+    if len(folds) > 1:
+        not_symmetric = "the outline of another fold mirror"
+    elif image_toroid is not None:
+        not_symmetric = "the toroidal image surface"
+    return galvo_fields(
+        imported_fields,
+        galvo_beams(galvo, scan),
+        scan,
+        mirror_z,
+        source_z,
+        notes,
+        not_symmetric,
+    )
+
+
+def _ray_aiming_notes(text: str, fields_fill_stop: bool) -> list[str]:
+    """A note if the file has Zemax's ray aiming on, which RayCrafter does not read (#204).
+
+    The second word of the RAIM line is 0 (off), 1 (paraxial) or 2 (real), as inferred from
+    many files; RayCrafter's nearest equivalent is ``OpticalState.fields_fill_stop``.
+    """
+    words = next((line.split() for line in text.splitlines() if line.startswith("RAIM ")), [])
+    kind = {"1": "paraxial", "2": "real"}.get(words[2] if len(words) > 2 else "")
+    if kind is None:
+        return []
+    if fields_fill_stop:
+        what_raycrafter_does = (
+            "RayCrafter instead launches each field to fill the stop, which should be close; "
+            "this is not yet checked against Zemax"
+        )
+    else:
+        what_raycrafter_does = (
+            "RayCrafter's beams start as the file's fields describe them, not aimed at the "
+            "stop, so off-axis results may differ from Zemax's"
+        )
+    return [
+        f"The file has Zemax's ray aiming on ({kind}), a setting RayCrafter does not read. "
+        f"{what_raycrafter_does} (#204)."
+    ]
 
 
 def _configuration_notes(text: str) -> list[str]:

@@ -21,6 +21,21 @@ the "element tilt" tool have them). Any other zero-tilt break has its thickness 
 surface before it. Anything else with a coordinate break or a mirror is refused with
 ``ZmxImportError``, naming the file's surface number.
 
+A scanning mirror (galvo) in collimated light is a fold whose mirror is tilted again by a second
+pair of breaks inside it (#168)::
+
+    COORDBRK  the fold's tilt
+    COORDBRK  the galvo's tilt t, about x or y, thickness 0
+    MIRROR
+    COORDBRK  -t about the same axis (Zemax's "element tilt" return), thickness 0
+    COORDBRK  the fold's tilt again
+
+The mirror is kept at rest (the fold alone) and the galvo is recorded (``ZmxGalvo``); its
+angles become fields (``zmx_galvo``). Only one galvo is accepted, as the first thing the light
+meets from an object at infinity; anything else with a tilted mirror is still refused. A pair
+of untilted breaks in that place (a galvo saved at 0 degrees) is recorded too, without being
+required: the file's configurations say whether it turns (``zmx_galvo``).
+
 What the file means (checked against Optiland's own surface positions, which follow Zemax; see
 ``tests/test_unit/test_zmx_unfold.py``):
 
@@ -137,6 +152,41 @@ class ZmxFold:
 
 
 @dataclass
+class ZmxGalvo:
+    """A scanning mirror (galvo) found inside a fold: the tilt of its mirror (#168).
+
+    Attributes
+    ----------
+    break_surface_number : int
+        The file's number of the break that tilts the mirror (the one a multi-configuration
+        file varies).
+    return_surface_number : int
+        The file's number of the break after the mirror that undoes the tilt.
+    axis : str
+        "x" or "y": the axis of that break's tilt (Zemax's PARM 3 or 4); "" for a pair of
+        untilted breaks, whose axis only the file's configurations can give.
+    tilt_deg : float
+        Its tilt as saved in the file (the active configuration).
+    return_picks_up : tuple of int
+        The PARM numbers (3, 4) that the return break picks up from the galvo's break times -1
+        (Zemax's "element tilt" return), so they follow it in every configuration.
+    fold_tilt_x_deg, fold_tilt_y_deg : float
+        The tilt of the fold's own breaks, round which the galvo turns the mirror.
+    fold_index : int
+        Which fold (in ``UnfoldedZmx.folds``) holds the galvo.
+    """
+
+    break_surface_number: int
+    return_surface_number: int
+    axis: str
+    tilt_deg: float
+    fold_tilt_x_deg: float
+    fold_tilt_y_deg: float
+    fold_index: int
+    return_picks_up: tuple[int, ...] = ()
+
+
+@dataclass
 class UnfoldedZmx:
     """A Zemax file's text with the folds taken out.
 
@@ -151,12 +201,15 @@ class UnfoldedZmx:
         For each surface of ``text`` (by its number there), the surface's number in the file.
     ignored_surface_numbers : list of int
         The file's numbers of the surfaces left out because Zemax ignores them.
+    galvo : ZmxGalvo or None
+        The scanning mirror, if the file has one.
     """
 
     text: str
     folds: list[ZmxFold]
     file_surface_numbers: list[int]
     ignored_surface_numbers: list[int] = field(default_factory=list)
+    galvo: ZmxGalvo | None = None
 
 
 def needs_unfolding(text: str) -> bool:
@@ -361,6 +414,7 @@ def unfold_zmx_text(text: str) -> UnfoldedZmx:
         folds=unfolder.folds,
         file_surface_numbers=[surface.number for surface in unfolder.kept],
         ignored_surface_numbers=unfolder.ignored,
+        galvo=unfolder.galvo,
     )
 
 
@@ -374,6 +428,7 @@ class _Unfolder:
         self.waiting: list[ZmxFold] = []  # folds with no kept surface after them yet
         self.ignored: list[int] = []  # file numbers of the surfaces Zemax ignores
         self.mirrors_passed = 0
+        self.galvo: ZmxGalvo | None = None
 
     # --- the walk
 
@@ -473,15 +528,16 @@ class _Unfolder:
         index = self._skip_null_breaks(
             start + 1, f"between the break at surface {first.number} and its mirror"
         )
+        resting_galvo = self._resting_galvo_break(start)
         mirror = surfaces[index]
+        galvo_break = None
         if mirror.kind == "COORDBRK":
-            raise ZmxImportError(
-                f"Surface {mirror.number} is a second coordinate break "
-                f"({_describe_break(mirror)}) between the break at surface {first.number} and "
-                "its mirror. RayCrafter can only fold the path (a flat mirror between two "
-                "breaks with the same tilt); a tilt of the mirror itself, as for a scanning "
-                "mirror, is not supported."
+            galvo_break = mirror
+            self._check_galvo_allowed(first, galvo_break)
+            index = self._skip_null_breaks(
+                index + 1, f"between the break at surface {galvo_break.number} and its mirror"
             )
+            mirror = surfaces[index]
         if not mirror.is_mirror:
             raise ZmxImportError(
                 f"Surface {first.number} is a tilted coordinate break, but surface "
@@ -498,8 +554,15 @@ class _Unfolder:
         index = self._skip_null_breaks(
             index + 1, f"between the mirror at surface {mirror.number} and its second break"
         )
+        returning = surfaces[index]
+        if galvo_break is not None:
+            index = self._galvo_return(galvo_break, mirror, index)
         second = surfaces[index]
         self._check_second_break(first, mirror, second, (tilt_x, tilt_y))
+        if galvo_break is not None:
+            self.galvo = _galvo(galvo_break, returning, tilt_x, tilt_y, len(self.folds))
+        elif resting_galvo is not None:
+            self.galvo = _galvo(resting_galvo, surfaces[start + 3], tilt_x, tilt_y, len(self.folds))
 
         fold = self._make_fold(first, mirror, tilt_x, tilt_y)
         fold.previous_surface = len(self.kept) - 1
@@ -510,6 +573,76 @@ class _Unfolder:
         # The thickness after the second break is along the path of the mirror's other side.
         self._add_thickness(second, self.mirrors_passed)
         return index + 1
+
+    def _galvo_position_problem(self) -> str | None:
+        """Why a galvo cannot be where the walk is now, or None if it can: only one, the first
+        mirror the light meets, from an object at infinity, with nothing in front of it."""
+        if self.galvo is not None:
+            return (
+                "if it is the only one; the file has another at surface "
+                f"{self.galvo.break_surface_number}."
+            )
+        if self.mirrors_passed > 0:
+            return "if it is the first mirror the light meets."
+        if not math.isinf(self.surfaces[0].thickness_mm):
+            return (
+                "in collimated light, from an object at infinity; this file's object is at a "
+                "finite distance."
+            )
+        for surface in self.kept[1:]:
+            curved = abs(surface.number_after("CURV")) > 0.0
+            if surface.glass is not None or curved or surface.kind != "STANDARD":
+                return f"if nothing is in front of it; surface {surface.number} is."
+        return None
+
+    def _resting_galvo_break(self, start: int) -> _Surface | None:
+        """The first of a pair of untilted breaks round the fold's mirror (Zemax's "element
+        tilt" at 0 degrees: a galvo saved at rest), if a galvo could be there; else None.
+        Nothing is refused here: such a pair is usually dropped as any untilted break is."""
+        surfaces = self.surfaces
+        if start + 4 >= len(surfaces) or self._galvo_position_problem() is not None:
+            return None
+        inner, mirror, returning = surfaces[start + 1 : start + 4]
+        pair = all(
+            surface.kind == "COORDBRK" and _is_null_break(surface) for surface in (inner, returning)
+        )
+        return inner if pair and mirror.is_mirror else None
+
+    def _check_galvo_allowed(self, first: _Surface, galvo_break: _Surface) -> None:
+        """Refuse a tilted mirror that is not a single galvo, first in collimated light."""
+        refused = (
+            f"Surface {galvo_break.number} is a second coordinate break "
+            f"({_describe_break(galvo_break)}) between the break at surface {first.number} and "
+            "its mirror: a scanning mirror (galvo). RayCrafter imports one only "
+        )
+        problem = self._galvo_position_problem()
+        if problem is not None:
+            raise ZmxImportError(refused + problem)
+        self._refuse_stop(galvo_break, "a coordinate break")
+        decentre_x, decentre_y, tilt_x, tilt_y, tilt_z = _decentre_and_tilt(galvo_break)
+        one_axis = (abs(tilt_x) > ZERO_TOLERANCE) != (abs(tilt_y) > ZERO_TOLERANCE)
+        moved = max(abs(decentre_x), abs(decentre_y), abs(tilt_z)) > ZERO_TOLERANCE
+        if not one_axis or moved or abs(galvo_break.thickness_mm) > ZERO_TOLERANCE:
+            raise ZmxImportError(
+                refused + "if its break tilts about x or about y alone, with no decentre and no "
+                "thickness."
+            )
+
+    def _galvo_return(self, galvo_break: _Surface, mirror: _Surface, index: int) -> int:
+        """Check the break after a galvo's mirror that undoes its tilt; return the index of the
+        fold's second break after it."""
+        returning = self.surfaces[index]
+        _, _, tilt_x, tilt_y, _ = _decentre_and_tilt(galvo_break)
+        if returning.kind != "COORDBRK" or not _undoes_tilt(returning, tilt_x, tilt_y):
+            raise ZmxImportError(
+                f"The scanning mirror at surface {mirror.number} is not followed by a "
+                f"coordinate break that undoes the tilt of surface {galvo_break.number} "
+                f"(surface {returning.number} is not one)."
+            )
+        self._refuse_stop(returning, "a coordinate break")
+        return self._skip_null_breaks(
+            index + 1, f"between the break at surface {returning.number} and the fold's second"
+        )
 
     def _skip_null_breaks(self, index: int, where: str) -> int:
         """The index of the first surface from ``index`` that is not a null break; the null
@@ -650,6 +783,64 @@ class _Unfolder:
                 block = _with_thickness(block, surface.thickness_mm)
             lines.extend(block)
         return lines
+
+
+def _undoes_tilt(surface: _Surface, tilt_x: float, tilt_y: float) -> bool:
+    """True if a break tilts by exactly minus these tilts, with no decentre or thickness. A tilt
+    about one axis alone is undone whatever the order flag (PARM 6) says."""
+    decentre_x, decentre_y, back_x, back_y, back_z = _decentre_and_tilt(surface)
+    leftovers = (decentre_x, decentre_y, back_x + tilt_x, back_y + tilt_y, back_z)
+    return max(abs(value) for value in leftovers) <= ZERO_TOLERANCE and (
+        abs(surface.thickness_mm) <= ZERO_TOLERANCE
+    )
+
+
+def _galvo(
+    galvo_break: _Surface,
+    returning: _Surface,
+    fold_tilt_x: float,
+    fold_tilt_y: float,
+    fold_index: int,
+) -> ZmxGalvo:
+    """The galvo recorded from the break that tilts its mirror and the one that undoes it."""
+    _, _, tilt_x, tilt_y, _ = _decentre_and_tilt(galvo_break)
+    if abs(tilt_x) > ZERO_TOLERANCE:
+        axis, tilt = "x", tilt_x
+    elif abs(tilt_y) > ZERO_TOLERANCE:
+        axis, tilt = "y", tilt_y
+    else:
+        axis, tilt = "", 0.0
+    return ZmxGalvo(
+        break_surface_number=galvo_break.number,
+        return_surface_number=returning.number,
+        axis=axis,
+        tilt_deg=tilt,
+        fold_tilt_x_deg=fold_tilt_x,
+        fold_tilt_y_deg=fold_tilt_y,
+        fold_index=fold_index,
+        return_picks_up=_negated_pickups(returning, galvo_break.number),
+    )
+
+
+def _negated_pickups(returning: _Surface, from_surface: int) -> tuple[int, ...]:
+    """The tilt parameters (PARM 3, 4) that a break picks up from ``from_surface`` times -1.
+
+    Read from ``PPAR <parm> <from surface> <scale> <offset> ...``. That order is inferred: in
+    the TWINKLE files Zemax made, the parameter and the surface are both 3, so a pickup is
+    accepted only where both numbers match what is expected.
+    """
+    picked = []
+    for line in returning.lines[1:]:
+        words = line.split()
+        if len(words) < 5 or words[0] != "PPAR" or words[1] not in ("3", "4"):
+            continue
+        try:
+            source, scale, offset = int(words[2]), float(words[3]), float(words[4])
+        except ValueError:
+            continue
+        if source == from_surface and scale == -1.0 and offset == 0.0:
+            picked.append(int(words[1]))
+    return tuple(picked)
 
 
 def _with_negated_word(line: str, word_position: int) -> str:

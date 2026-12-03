@@ -3,13 +3,13 @@
 ## Scope
 `c.project_file` `c.project_upgrades` `c.zmx_import` `c.zmx_import_surfaces`
 `c.zmx_import_apertures` `c.zmx_import_lenses` `c.zmx_import_fields` `c.zmx_import_object`
-`c.zmx_media` `c.zmx_export` `c.zmx_fold_export`
+`c.zmx_media` `c.zmx_galvo` `c.zmx_export` `c.zmx_fold_export`
 `c.zmx_toroid` `c.zmx_reimport`; the Bench file methods are
 `raycrafter.design_files` (scripting.md); File menu is `g.file_actions`.
 Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_export`
 `test_zmx_fold_export` `test_zemax_values` `test_zmx_left_out` `test_zmx_reimport`
 `test_zmx_import_apertures` `test_zmx_import_lens_apertures` `test_zmx_import_object`
-`test_zmx_media`; gui `test_files`.
+`test_zmx_media` `test_zmx_galvo`; gui `test_files`.
 
 ## Map
 - `c.project_file`: `.raycrafter` JSON (`raycrafter-project`, `FORMAT_VERSION`);
@@ -55,6 +55,21 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   conventions (tilt -> incidence and turn, also after a fold; thickness and curvature turned
   back after an odd number of mirrors) are in its module docstring.
 
+- `c.zmx_import` notes a file with Zemax ray aiming on (RAIM word 2: 1 paraxial, 2 real;
+  not read otherwise; #204 is to map it onto `fields_fill_stop`).
+- `c.zmx_galvo` (#168): a scanning mirror (galvo) inside a fold, first in collimated light,
+  as fields. `zmx_unfold` finds it (`ZmxGalvo`: an inner break pair round the fold's mirror;
+  an untilted pair is recorded but never refused) and keeps the mirror at rest; one galvo
+  only, first mirror, object at infinity, nothing in front, one on-axis field, an entrance
+  pupil diameter (FLOA would aim the beams through the stop), else `ZmxImportError`; stop
+  filling is off. Configuration rows end at the first line that is not one; a non-numeric
+  value counts as a change. `read_galvo_scan` takes its angles from the configurations (`PRAM` of its
+  break, return break following by `PPAR` x -1 or its own rows; else only the saved angle,
+  noted); `beam_direction` (two reflections: rest mirror after turned mirror), `galvo_beams`
+  (signed angle to the axis, turn about the axis), `galvo_fields` (beams offset at SP to
+  pivot on the mirror's centre; SP on the file's surface in front, gap unlocked; saved angle
+  selected). Notes: turn into y, clipping at rest. `PRAM`/`PPAR` word order inferred
+  (TWINKLE files have surface = parameter = 3), so both numbers must match.
 - `c.zmx_toroid`: a toroidal IMG in ZMX text, both ways (OL workaround, `optiland_fix.md`):
   `take_out_image_toroid` before OL reads, `write_image_toroid` over what OL wrote.
 - A model glass (`GLAS ___BLANK`) is read from the file text and named by its numbers
@@ -380,3 +395,11 @@ W: replaces the #178 flat back face where a medium can hold the glass, so autofo
 D: a finite object in a model glass or water is an object point in that source medium; NA = n sin(theta) of the marginal ray.
 W: Optiland traces the glass on surface 0 (checked in #189), so the old refusal was unnecessary.
 X: 261202 A finite object is imported as object points (its refusal of an object in glass).
+
+### 261203 A galvo in collimated light is imported as fields (#168)
+D: one scanning mirror, first in the path, from a Zemax file: mirror kept at rest, each
+configured angle a beam pivoting on its centre, direction from the exact reflection, turned
+about the axis into y (RaCr beams tilt in y only), with a note. Rob's choice.
+W: exact for round optics after it (TWINKLE scan lens: image radius to 0.14 um of Zemax);
+x+y tilts in OS (#136) rejected for now. Beams are D wide in the SP plane, not across
+themselves: RMS spot 1.8% and wavefront 5% under Zemax at 8 degrees, noted.

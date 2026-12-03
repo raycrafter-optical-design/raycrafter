@@ -422,3 +422,36 @@ def test_surfaces_zemax_is_set_to_ignore_are_left_out(tmp_path):
     assert len(loaded.state.elements) == 1
     assert loaded.state.image_z == pytest.approx(plain.state.image_z)
     assert "Left out the surfaces Zemax is set to ignore: 4, 5." in loaded.notes
+
+
+@pytest.mark.parametrize(
+    ("raim", "expected"),
+    [
+        ("RAIM 0 2 1 1 0 1 0 0 0", "ray aiming on (real)"),
+        ("RAIM 1.0E-8 1 1 1 0 0", "ray aiming on (paraxial)"),
+        ("RAIM 0 0 1 1 0 0 0 0 0 1", None),
+    ],
+    ids=["real", "paraxial", "off"],
+)
+@pytest.mark.parametrize("floating", [False, True], ids=["pupil diameter", "float by stop"])
+def test_a_file_that_aims_its_rays_is_noted_as_raycrafter_does_not_read_it(
+    tmp_path, raim, expected, floating
+):
+    from tests.test_unit.test_zmx_unfold import BK7, load, plain, zmx_text
+
+    stop = plain(4, 0.02, "STOP", 'DIAM 3 1 0 0 1 ""', BK7)
+    text = zmx_text([plain("INFINITY"), stop, plain(100, 0.0), plain(0)])
+    text = text.replace("GCAT SCHOTT\n", f"GCAT SCHOTT\n{raim}\n")
+    if floating:  # only then do the imported fields fill the stop
+        text = text.replace("ENPD 4\n", "FLOA\n")
+    loaded = load(tmp_path, text)
+    notes = [note for note in loaded.notes if "ray aiming" in note]
+    if expected is None:
+        assert notes == []
+        return
+    (note,) = notes
+    assert expected in note and "#204" in note
+    # What RayCrafter does instead depends on whether its fields fill the stop.
+    assert loaded.state.fields_fill_stop == floating
+    assert ("fill the stop" in note) == loaded.state.fields_fill_stop
+    assert ("not aimed at the stop" in note) != loaded.state.fields_fill_stop

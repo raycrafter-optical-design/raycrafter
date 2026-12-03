@@ -476,7 +476,10 @@ def folded_with(
         (folded_with(mirror_block=mirror("SCBD 1 0 0 0 0 5 0 0")), "surface 3.*SCBD"),
         (folded_with(mirror_block=mirror("STOP")), "stop is on a fold mirror \\(surface 3\\)"),
         (folded_with(mirror_block=plain(0)), "surface 2 is a tilted coordinate break.*surface 3"),
-        (folded_with(between=[coordbrk(tilt_y=7.0)]), "surface 3.*second coordinate break"),
+        (  # a galvo (#168, test_zmx_galvo) whose mirror's tilt is not undone after it
+            folded_with(between=[coordbrk(tilt_y=7.0)]),
+            "scanning mirror at surface 4 is not followed by a coordinate break that undoes",
+        ),
         (folded_with(between=[coordbrk(disz=1.0)]), "surface 3.*thickness of 1 mm"),
         (folded_with(after_mirror=[coordbrk(disz=1.0)]), "surface 4.*thickness of 1 mm"),
         (folded_with(tail=[plain(5, 0.0, "SCBD 1 0 0 0 -0.37 45 0 0")]), "surface 5.*SCBD"),
@@ -501,23 +504,6 @@ def test_a_break_or_mirror_that_is_not_a_simple_fold_is_refused_naming_the_surfa
     tmp_path, text, reason
 ):
     assert re.search(reason, refusal(tmp_path, text), re.IGNORECASE), refusal(tmp_path, text)
-
-
-def test_a_scanning_mirror_between_the_breaks_is_refused_like_the_twinkle_files(tmp_path):
-    # Break (y 45), "element tilt" (x 7), mirror, its return (x -7), break (y 45).
-    blocks = [
-        plain("INFINITY"),
-        plain(20, 0.0, "STOP"),
-        coordbrk(tilt_y=45.0),
-        coordbrk(tilt_x=7.0),
-        mirror(),
-        coordbrk(tilt_x=-7.0),
-        coordbrk(tilt_y=45.0, disz=-60.0),
-        plain(0),
-    ]
-    message = refusal(tmp_path, zmx_text(blocks))
-    assert message.startswith("Surface 3 is a second coordinate break")
-    assert "surface 2" in message
 
 
 def test_a_mirror_in_glass_is_refused(tmp_path):
