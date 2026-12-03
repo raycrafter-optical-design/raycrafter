@@ -429,7 +429,10 @@ def _add_element_and_image_surfaces(optic: Optic, state: OpticalState) -> None:
 
 def _add_image_surface(optic: Optic, state: OpticalState, index: int, medium: str) -> None:
     """Add the image surface, in ``medium``: flat or a sphere as a standard surface, and with
-    unequal radii as a toroid (``image_surface``)."""
+    unequal radii as a toroid (``image_surface``). It has no aperture: the image's clear opening
+    (``OpticalState.image_semi_aperture_mm``) stops no ray in the trace, as in Zemax's ray
+    data; the analyses of the light that gets through apply it
+    (``image_surface.inside_image_aperture``)."""
     shape = image_shape(state)
     if shape.is_spherical:
         optic.surfaces.add(index=index, radius=shape.tangential_radius_mm, **_material(medium))

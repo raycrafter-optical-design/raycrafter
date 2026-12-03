@@ -36,7 +36,7 @@ from raycrafter.core.beam_profile import set_beam_profile, set_fill_factor
 from raycrafter.core.detector import set_detector
 from raycrafter.core.field_colours import available_rules
 from raycrafter.core.fields import check_rays_per_field
-from raycrafter.core.image_surface import checked_image_radius
+from raycrafter.core.image_surface import checked_image_radius, checked_image_semi_aperture
 from raycrafter.core.materials import check_medium
 from raycrafter.core.named_designs import NamedDesign, add_design
 from raycrafter.core.optic_builder import is_diverging
@@ -62,6 +62,7 @@ from raycrafter.core.state import (
     PlacedLens,
     PlacedMirror,
     ScanMirror,
+    VignettingFactors,
     raycrafter_version,
 )
 from raycrafter.core.stop import check_stop_fill_fraction
@@ -83,7 +84,10 @@ FORMAT_NAME = "raycrafter-project"
 # 23: a beam may be round across itself: "round_across_beam"; the scan mirror may be
 # underfilled: "underfilled" and "laser_diameter_mm" (#208); the fraction of the stop the
 # fields fill: "stop_fill_fraction" (#204).
-FORMAT_VERSION = 24
+# 24: a beam may tilt in x: "angle_x_deg", "offset_x_mm" (#210). 25: a beam has Zemax's
+# "vignetting" factors and a "pivot_z_mm" (#222, #224); the image surface has a clear
+# aperture: "image_semi_aperture_mm", null for none (#225).
+FORMAT_VERSION = 25
 # Elements that touch may be listed out of order by this much, from rounding.
 Z_ORDER_TOLERANCE_MM = 1e-9
 
@@ -97,6 +101,7 @@ DESIGN_KEYS = [
     "image_z_mm",
     "image_tangential_radius_mm",
     "image_sagittal_radius_mm",
+    "image_semi_aperture_mm",
     "image_gap_locked",
     "source_z_mm",
     "source_gap_locked",
@@ -171,6 +176,8 @@ FIELD_KEYS = {
         "round_across_beam",
         "angle_x_deg",
         "offset_x_mm",
+        "vignetting",
+        "pivot_z_mm",
     ],
     "object_point": [
         "kind",
@@ -181,6 +188,7 @@ FIELD_KEYS = {
         "colour",
     ],
 }
+VIGNETTING_KEYS = ["decenter_x", "decenter_y", "compress_x", "compress_y", "angle_deg"]
 SOURCE_KEYS = [
     "format",
     "file_name",
@@ -301,6 +309,7 @@ def _design_to_dict(state: OpticalState) -> dict:
         # allow_nan=False makes json refuse inf: flat is written as null.
         "image_tangential_radius_mm": _radius_or_null(state.image_tangential_radius_mm),
         "image_sagittal_radius_mm": _radius_or_null(state.image_sagittal_radius_mm),
+        "image_semi_aperture_mm": state.image_semi_aperture_mm,
         "image_gap_locked": state.image_gap_locked,
         "source_z_mm": state.source_z,
         "source_gap_locked": state.source_gap_locked,
@@ -426,6 +435,8 @@ def _field_to_dict(light: AnyField) -> dict:
         "round_across_beam": light.round_across_beam,
         "angle_x_deg": light.angle_x_deg,
         "offset_x_mm": light.offset_x_mm,
+        "vignetting": {key: getattr(light.vignetting, key) for key in VIGNETTING_KEYS},
+        "pivot_z_mm": light.pivot_z_mm,
     }
 
 
@@ -602,6 +613,13 @@ def _design_from_dict(data: dict, prefix: str) -> OpticalState:
                 setattr(state, key, checked_image_radius(_number(data[key], f"{prefix}{key}")))
             except ValueError as error:
                 raise ProjectFileError(f"{prefix}{key}: {error}.") from error
+    if data["image_semi_aperture_mm"] is not None:
+        try:
+            state.image_semi_aperture_mm = checked_image_semi_aperture(
+                _number(data["image_semi_aperture_mm"], f"{prefix}image_semi_aperture_mm")
+            )
+        except ValueError as error:
+            raise ProjectFileError(f"{prefix}image_semi_aperture_mm: {error}.") from error
     state.detector = _detector_from_dict(data["detector"], f"{prefix}detector")
     state.fields_fill_stop = _boolean(data["fields_fill_stop"], f"{prefix}fields_fill_stop")
     fraction = _number(data["stop_fill_fraction"], f"{prefix}stop_fill_fraction")
@@ -938,6 +956,21 @@ def _field_from_dict(data: object, where: str) -> AnyField:
         round_across_beam=_boolean(data["round_across_beam"], f"{where} round_across_beam"),
         angle_x_deg=_number(data["angle_x_deg"], f"{where} angle_x_deg"),
         offset_x_mm=_number(data["offset_x_mm"], f"{where} offset_x_mm"),
+        vignetting=_vignetting_from_dict(data["vignetting"], f"{where} vignetting"),
+        pivot_z_mm=(
+            None
+            if data["pivot_z_mm"] is None
+            else _number(data["pivot_z_mm"], f"{where} pivot_z_mm")
+        ),
+    )
+
+
+def _vignetting_from_dict(data: object, where: str) -> VignettingFactors:
+    if not isinstance(data, dict):
+        raise ProjectFileError(f"{where} is not a JSON object.")
+    _check_keys(data, VIGNETTING_KEYS, where)
+    return VignettingFactors(
+        **{key: _number(data[key], f"{where} {key}") for key in VIGNETTING_KEYS}
     )
 
 

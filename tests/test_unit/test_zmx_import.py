@@ -2,6 +2,7 @@
 
 import math
 import warnings
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
@@ -12,7 +13,7 @@ from raycrafter.core import OpticalModel
 from raycrafter.core.examples import basic_microscope
 from raycrafter.core.field_colours import field_colours
 from raycrafter.core.ray_launch import beam_at_first_lens
-from raycrafter.core.state import ColourRule
+from raycrafter.core.state import ColourRule, VignettingFactors
 from raycrafter.core.zmx_import import ZmxImportError, load_zmx
 
 
@@ -733,12 +734,24 @@ def test_a_patent_lens_with_aiming_off_is_launched_at_the_paraxial_pupil_as_opti
             np.mean((x_mm - x_mm.mean()) ** 2 + (y_mm - y_mm.mean()) ** 2)
         )
         assert spot_rms_um == pytest.approx(rms_um, abs=0.01)
-        rays = trace_rays(ours, launch_rays(state, field, ours, pupil_x, pupil_y))
+        # The file's vignetting factors (#222) move the pupil's centre, so Optiland's centred
+        # chief ray is the one of the beam without them.
+        centred = replace(field, vignetting=VignettingFactors())
+        rays = trace_rays(ours, launch_rays(state, centred, ours, pupil_x, pupil_y))
         assert transmitted(rays)[0]
         assert float(np.asarray(rays.y, dtype=float)[0]) == pytest.approx(chief_mm, abs=1e-3)
+    # The file's factors (VDYN, VCXN, VCYN of its three fields) are the beams' own (#222), and
+    # each beam pivots about the paraxial entrance pupil (#224).
+    assert state.fields[0].vignetting.is_default
+    assert state.fields[1].vignetting == VignettingFactors(
+        decenter_y=-0.136107092675, compress_x=0.25, compress_y=0.21198389616
+    )
+    assert state.fields[2].vignetting.compress_x == pytest.approx(0.4)
+    assert len({light.pivot_z_mm for light in state.fields[:3]}) == 1
+    assert state.fields[0].pivot_z_mm == pytest.approx(129.591, abs=1e-3)
 
 
-def test_vignetting_factors_in_the_file_are_noted_as_not_read(tmp_path):
+def test_vignetting_factors_in_the_file_are_applied_and_noted(tmp_path):
     from tests.test_unit.test_zmx_unfold import load
 
     text = interior_stop_text("real")
@@ -746,7 +759,7 @@ def test_vignetting_factors_in_the_file_are_noted_as_not_read(tmp_path):
     with_factors = text.replace("GCAT SCHOTT\n", "GCAT SCHOTT\nVCYN 0 0.2 0.4 0 0 0 0 0 0 0 0 0\n")
     (note,) = [note for note in load(tmp_path, with_factors).notes if "vignetting" in note]
     assert "VCY" in note
-    assert "RayCrafter does not read them" in note
+    assert "same window of the pupil as Zemax takes" in note
 
 
 def test_a_galvo_file_keeps_its_fields_unfilled_and_says_nothing_about_ray_aiming():

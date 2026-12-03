@@ -545,6 +545,7 @@ class ToolActions:
             return
         if selected:
             self.bar.image_radius.select(image_shape(self.window.model.state))
+            self.bar.image_radius.show_aperture(self.window.model.state.image_semi_aperture_mm)
             self.bar.show_image_page()
         elif self.bar.is_showing_image_page():  # else another selection has its page up
             self.bar.show_page(Tool.MOVE)

@@ -104,9 +104,9 @@ from raycrafter.core.zmx_galvo import galvo_beams, galvo_fields, read_galvo_scan
 from raycrafter.core.zmx_import_apertures import (
     apertures_for_media,
     apertures_from_air,
+    image_surface_semi_aperture,
     make_room_for_image,
     narrow_beams_to_front_aperture,
-    note_image_surface_aperture,
     note_lenses_that_block_more_than_zemax,
     traced_ray_extent,
     with_galvo_beams,
@@ -115,6 +115,7 @@ from raycrafter.core.zmx_import_fields import (
     aiming_notes,
     apply_apodization,
     fields_from_optic,
+    file_vignetting_factors,
     launches_at_paraxial_pupil,
     mark_stop,
     refine_image_height_angles,
@@ -274,6 +275,7 @@ def load_zmx(file_path: str, catalog: LensCatalog) -> ZmxImport:
             fields_fill_stop,
             source_medium,
             aim_at_pupil,
+            file_vignetting_factors(text, len(optic.fields.fields)),
         )
         source_z = imported_fields.source_z if grouping.lenses else AXIS_START_Z
         if not fields_fill_stop:
@@ -308,7 +310,7 @@ def load_zmx(file_path: str, catalog: LensCatalog) -> ZmxImport:
             fields_fill_stop = False  # the beams pivot on the mirror, not aimed through a stop
 
         note_lenses_that_block_more_than_zemax(grouping, ray_extent, notes, file_numbers)
-        note_image_surface_aperture(
+        image_semi_aperture_mm = image_surface_semi_aperture(
             _image_surface_aperture(surfaces, surface_extras, file_numbers), ray_extent, notes
         )
         air_apertures = apertures_from_air(grouping, surface_z, source_z, ray_extent, notes)
@@ -333,6 +335,7 @@ def load_zmx(file_path: str, catalog: LensCatalog) -> ZmxImport:
         image_z=grouping.image_z,
         image_tangential_radius_mm=shape.tangential_radius_mm,
         image_sagittal_radius_mm=shape.sagittal_radius_mm,
+        image_semi_aperture_mm=image_semi_aperture_mm,
         fields=imported_fields.fields,
         source_z=source_z,
         source_gap_locked=imported_fields.source_gap_locked,
@@ -351,7 +354,7 @@ def load_zmx(file_path: str, catalog: LensCatalog) -> ZmxImport:
     make_room_for_image(state, notes)
     if plates:
         _check_plates(plates, optic, file_numbers, surface_z, state, notes)
-    notes += vignetting_factor_notes(text)
+    notes += vignetting_factor_notes(text, state, len(optic.fields.fields))
     notes += aiming_notes(text, optic, state, galvo=scan is not None, aimed_at_pupil=aim_at_pupil)
     # The file itself (as it was, folds and all), and the bench as imported, are kept with the
     # design (ImportedSource).

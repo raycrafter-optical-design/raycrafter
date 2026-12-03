@@ -41,6 +41,9 @@ Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane
   + = centre towards +z; equal = sphere ("bowl"), else a toroid as Zemax TOROIDAL.
   `set_image_radius` (one radius = bowl), `image_sag_mm`, `on_shifted_image` (moving the IMG
   moves the surface: use it, not position + slope*t), `on_vertex_plane` (for results about planes).
+  `OS.image_semi_aperture_mm` (#225; None = none): a round centred opening, `set_image_semi_aperture`
+  (0 or None removes it), `inside_image_aperture` (what the share of light uses; the trace does not),
+  `image_aperture_marks` (the bars the side view and report draw). It moves with the image.
 - `c.stop`: which element is the aperture stop (`is_stop`, one at most) and whether the flds
   fill it (`OS.fields_fill_stop`): `set_stop`, `set_fields_fill_stop`, `filled_stop`; where in
   the element it is (`stop_surface_number`, `stop_z_mm`, `stop_radius_mm`: a design's own
@@ -415,3 +418,12 @@ that part of its radius. GUI: "Fill ..% of the stop" in the form row shared with
 "what sets the beam" boxes, only while the flds fill the stop. ZMX: listed as left out. Rob decided.
 W: Zemax fills only the pupil the file's aperture gives at a lens-face stop. Not written to ZMX:
 an EPD would be paraxial, not the real-ray fraction; Rob can ask for it later.
+
+### 261203 The image surface has a clear opening (#225)
+D: `OS.image_semi_aperture_mm` (round, centred, None = none), in `c.image_surface`; editable (context bar
+"Clear radius" on a selected image, `Bench.set_image_semi_aperture`, MCP tool), saved, written to ZMX as CLAP.
+It is not an Optiland aperture: Zemax's rays at the image (fans, spots, RMS vs field) are not cut by the
+image CLAP, but its surface counts are, so only `c.vignetting`'s share of light applies it. Rob: "do it"
+(2026-12-03), as a design feature for sensors, field stops, pinholes and fibre cores.
+W: twinkle_collection: the clipped trace made fans and RMS spots disagree with Zemax's (14.6 % of fan points
+in one program only at +-10 deg, RMS 5 % low from 5.4 deg); only the share of light matched.

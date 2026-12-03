@@ -104,11 +104,13 @@ def save_zmx(state: OpticalState, file_path: str) -> None:
     lines = write_model_glasses(lines, {**model_glasses(optic), **named_model_glasses(optic)})
     lines = take_out_image_glass(lines)
     lines = mark_media(lines, medium_surface_numbers(straight))
+    lines = write_image_aperture(lines, straight.image_semi_aperture_mm)
     lines = fix_semi_diameters(lines)
     lines = write_image_toroid(lines, image_shape(straight))
     lines = set_glass_catalogues(lines, glass_catalogues(straight))
     lines = set_paraxial_opd_mode(lines)
     lines = set_ray_aiming(lines, real=straight.fields_fill_stop)
+    lines = write_vignetting_factors(lines, straight)
     if writes_gaussian_apodization(straight):
         lines = set_gaussian_apodization(lines, straight.gaussian_fill_factor)
     if has_afocal_output(straight):
@@ -121,6 +123,48 @@ def save_zmx(state: OpticalState, file_path: str) -> None:
         lines = put_stop_at_source_plane(lines, gap_mm, distance_mm)
     lines = insert_folds(lines, state)  # last: it renumbers the surfaces
     Path(file_path).write_text("\n".join(lines), encoding="utf-8")
+
+
+def exported_tilts(state: OpticalState) -> list[tuple[float, float]]:
+    """The beam angles (y, x) of the exported fields, in their order: each pair of absolute
+    values once, sorted (a bench of round lenses cannot tell the signs)."""
+    return sorted(
+        {
+            (abs(beam.angle_deg), abs(beam.angle_x_deg))
+            for beam in state.fields
+            if isinstance(beam, BeamField)
+        }
+    )
+
+
+def write_vignetting_factors(lines: list[str], state: OpticalState) -> list[str]:
+    """Write the beams' vignetting factors (VDXN, VDYN, VCXN, VCYN, VANN) for each exported
+    field, as those of the first beam with its angles (#222). Nothing changes while no beam
+    has any, so the files of other designs stay as they are."""
+    beams = [light for light in state.fields if isinstance(light, BeamField)]
+    if all(beam.vignetting.is_default for beam in beams):
+        return lines
+    first_with_tilt: dict[tuple[float, float], BeamField] = {}
+    for beam in beams:
+        first_with_tilt.setdefault((abs(beam.angle_deg), abs(beam.angle_x_deg)), beam)
+    columns = {
+        "VDXN": "decenter_x",
+        "VDYN": "decenter_y",
+        "VCXN": "compress_x",
+        "VCYN": "compress_y",
+        "VANN": "angle_deg",
+    }
+    written = []
+    for line in lines:
+        name = line.split(" ", 1)[0]
+        if name in columns:
+            values = [
+                getattr(first_with_tilt[tilt].vignetting, columns[name])
+                for tilt in exported_tilts(state)
+            ]
+            line = f"{name} " + " ".join(f"{value:.16E}" for value in values)
+        written.append(line)
+    return written
 
 
 def _optic_for_export(state: OpticalState) -> Optic:
@@ -138,13 +182,7 @@ def _optic_for_export(state: OpticalState) -> Optic:
         optic = build_optic_for_object(state, selected, field_heights_mm=heights_mm)
     else:
         # Each field's angles in y and x (signs dropped: a bench of round lenses cannot tell).
-        angles = sorted(
-            {
-                (abs(beam.angle_deg), abs(beam.angle_x_deg))
-                for beam in state.fields
-                if isinstance(beam, BeamField)
-            }
-        )
+        angles = exported_tilts(state)
         if source_plane_stop_gap_mm(state) is None:
             # Zemax's object and pupil are at the first lens, so describe the beam there.
             beam = ray_launch.beam_at_first_lens(state, selected)
@@ -316,6 +354,16 @@ def mark_media(lines: list[str], surface_numbers: list[int]) -> list[str]:
                 block[position] = f"{block[position]} - {MEDIUM_MARKER}"
         marked += block
     return marked
+
+
+def write_image_aperture(lines: list[str], semi_aperture_mm: float | None) -> list[str]:
+    """Give the image surface (the last) the clear aperture ``CLAP 0 <radius>`` (#225); nothing
+    changes where the design has none."""
+    if semi_aperture_mm is None:
+        return lines
+    blocks = _surface_blocks(lines)
+    blocks[-1] = [*blocks[-1], f"  CLAP 0.0000000000000000E+00 {semi_aperture_mm:.16E}"]
+    return [line for block in blocks for line in block]
 
 
 def fix_semi_diameters(lines: list[str]) -> list[str]:

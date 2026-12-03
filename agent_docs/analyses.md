@@ -12,7 +12,8 @@ Tests: unit `test_spot_weights` `test_pupil_fit` `test_physics` `test_fast_trace
 
 ## Map
 - `c.analysis`: result dataclasses (`SpotResult` `RayPaths` `SystemSummary` `FNumberResult`
-  `DetectorLight` `FastTrace` `RayFanResult`) and
+  `DetectorLight` `FastTrace` `RayFanResult`; its `pupil` / `sagittal_pupil` are the window of the pupil a beam's vignetting factors
+choose, as Zemax's plot, else -1 to 1) and
   functions of an OS: `trace_fast` (fast path: every fld's spot + SV rays
   (`OS.rays_per_field` of them) + summary and open-aperture sizes in one trace; with a ray
   count, each fld's light at the detector too), `compute_detector`,
@@ -93,7 +94,9 @@ Tests: unit `test_spot_weights` `test_pupil_fit` `test_physics` `test_fast_trace
   `compute_dispersion_spectrum`, `group_velocity_dispersion`, `broadened_pulse_fs` (#87).
 
 - `c.vignetting`: `compute_vignetting` -> `VignettingResult` (#50): the selected fld swept from 0;
-  share transmitted and `Blocker`s (the element that stops each lost ray), and relative
+  share transmitted (also cut by the image surface's clear opening, `image_surface.
+  inside_image_aperture`, named "the image surface's aperture"; #225) and `Blocker`s (the element
+  that stops each lost ray), and relative
   illumination with the aperture filled (`stop.with_stop_filled`): light through per patch of
   scene over the image area the chief ray maps it to (`covered_area`: polynomial fit over the
   pupil). NaN for a collimated output with no image (`wavefront.output_is_collimated`) and diverging

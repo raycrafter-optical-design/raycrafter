@@ -6,7 +6,7 @@ from PyQt6.QtCore import QPointF, Qt
 from PyQt6.QtTest import QTest
 
 from raycrafter.core.field_colours import field_colours
-from raycrafter.core.state import BeamProfile, ColourRule
+from raycrafter.core.state import BeamField, BeamProfile, ColourRule, VignettingFactors
 from raycrafter.gui.main_window import MainWindow
 from raycrafter.gui.tool_palette import Tool
 from raycrafter.report import build_report_html
@@ -553,3 +553,24 @@ def test_the_fill_fraction_box_shows_while_the_fields_fill_the_stop(application)
     application.processEvents()
     assert not shown(editor.fill_fraction_row) and shown(editor.round_box)
     window.close()
+
+
+def test_the_field_editor_shows_a_beams_vignetting_factors_read_only(application):
+    """#222: a beam imported with Zemax's vignetting factors says so; one without shows nothing."""
+    window = MainWindow()
+    window.show()
+    window.tool_palette.tool_actions[Tool.ADD_FIELD].trigger()
+    editor = window.field_editor
+    window.model.state.fields = [
+        BeamField(),
+        BeamField(angle_deg=4.0, vignetting=VignettingFactors(decenter_y=-0.136, compress_x=0.25)),
+    ]
+    window.recompute_and_redraw()
+    editor.field_list.setCurrentRow(0)
+    application.processEvents()
+    assert not editor.vignetting_label.isVisibleTo(editor)
+    editor.field_list.setCurrentRow(1)
+    application.processEvents()
+    assert editor.vignetting_label.isVisibleTo(editor)
+    text = editor.vignetting_label.text()
+    assert "VDY -0.136" in text and "VCX 0.25" in text and "from the file" in text
