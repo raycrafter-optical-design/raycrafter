@@ -172,7 +172,7 @@ def exit_pupil_distance_mm(state: OpticalState) -> float | None:
     optic = build_optic(state)
     on_axis = _on_axis(state.selected_field)
     if isinstance(on_axis, BeamField):  # an offset beam does not cross the axis at the pupil
-        on_axis = replace(on_axis, offset_mm=0.0)
+        on_axis = replace(on_axis, offset_mm=0.0, offset_x_mm=0.0)
     light = _slightly_off_axis(on_axis, state)
     launched, unaimable = launch_fields_reporting(state, [light], optic, np.zeros(1), np.zeros(1))
     if unaimable:

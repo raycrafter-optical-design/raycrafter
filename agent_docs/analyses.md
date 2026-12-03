@@ -205,7 +205,8 @@ result's `airy_note`, `figures.note_airy`, `analysis_panels.show_airy_note`).
   the path) on the fold designs, 1e-5 on an object under a coverslip (virtual pupil). The plane-wave
   phase (infinite radius) is wrong by s^2 / 2 R for a ray s from the chief ray: 0.1 wave and an
   MTF off by 0.1 for a 50 um spot with R = 39 mm. The pupil is the paraxial one, found from the
-  chief ray as launched (`exit_pupil_distance_mm`; for a beam, with its offset removed). Do not
+  chief ray as launched (`exit_pupil_distance_mm`; for a beam, with its offset removed in y and x:
+  a galvo's `offset_x_mm` once gave 0.9 mm for the scan lens's -753 mm, #210). Do not
   use `compute_annotations`' exit pupil for it: where no stop is chosen that aims the chief ray
   at the first lens's centre, not along the beam as launched (fold_SMOD45: 0.16 mm against Zemax's
   76.35, which is the beam's own chief ray; the exported ZMX has its stop at the beam's pivot).
@@ -544,3 +545,12 @@ N: Strehl against Zemax's Huygens PSF does not follow: fold_one_up 2 deg 0.096 -
 (0.157; #198). Left: fold_SMOD45/`SMOD4.5` (the last element is an ideal lens: per-ray OPD
 differs from Zemax's by 0.019 waves RMS at 10 deg in smooth fourth-order terms) and the
 `asphere_Edmund67248` 1 deg MTF (0.02: unchanged by the sphere or by finer sampling).
+
+### 261203 The exit pupil of a galvo beam (merge of #199 and #210)
+D: `exit_pupil_distance_mm` zeroes `offset_x_mm` as well as `offset_mm` before it launches the
+chief ray just off the axis. W: the two branches were each green: #199 removed the beam's offset
+(y only) and #210 then gave galvo beams an x offset (the mirror's pivot is off the axis), so the
+"on-axis" chief ray still started off the axis, found a pupil at +0.9 mm instead of the scan
+lens's -753 mm (virtual) and put the reference sphere about the wrong point. TWINKLE scan lens RMS wavefront (-8 deg) 0.096
+against Zemax's 0.057 waves, excitation 0.0003 against 0.0045; both are Zemax's again. Test: the pupil is the same
+with the beam offset or tilted sideways (`test_wavefront.py`).
