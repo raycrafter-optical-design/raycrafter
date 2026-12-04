@@ -271,3 +271,85 @@ def test_the_polynomial_is_lower_where_there_are_few_rays():
     assert _degree_for(20) == 2
     assert _degree_for(10) == 1
     assert _degree_for(3) == 1
+
+
+# Numbers from Zemax (OpticStudio 24.1.3, evaluation repo, designs/from_raycrafter/
+# ideal_lens_behind_aberrated_singlet, Zemax_reference_output/as_exported/
+# rays_at_paraxial_surface_3.csv, #233): a 10 mm F/0.52 beam behind a N-BK7 singlet into a
+# Paraxial surface of f = 12.5 mm (OPD mode 1), which the singlet's spherical aberration makes
+# strongly aberrated. The rows are the on-axis ray fan along +x (px = 0 to 1 in steps of 1/40):
+# where each ray crosses the lens, the slope (L / N) it arrives with, and the path Zemax's
+# Paraxial surface adds to it, OPTH after - OPTH before - the distance travelled (air, index 1).
+ZEMAX_FAN_X_MM = np.array(
+    [0, 0.210305425, 0.420589689, 0.630831551, 0.841009603, 1.05110218, 1.2610873, 1.47094254,
+     1.68064495, 1.890171, 2.09949644, 2.30859619, 2.51744427, 2.72601365, 2.93427615,
+     3.14220227, 3.3497611, 3.55692014, 3.76364511, 3.96989983, 4.17564596, 4.38084283,
+     4.58544719, 4.78941295, 4.99269091, 5.19522843, 5.39696909, 5.59785231, 5.79781289,
+     5.99678058, 6.19467951, 6.39142758, 6.58693578, 6.78110743, 6.97383732, 7.16501065,
+     7.35450196, 7.54217377, 7.72787513, 7.91143981, 8.09268434]
+)  # fmt: skip
+ZEMAX_FAN_SLOPE = np.array(
+    [0, -0.00718704513, -0.0143772413, -0.0215737477, -0.0287797396, -0.0359984169,
+     -0.0432330123, -0.0504867999, -0.0577631042, -0.0650653093, -0.0723968685, -0.0797613141,
+     -0.0871622685, -0.0946034549, -0.10208871, -0.109621995, -0.117207411, -0.124849216,
+     -0.132551833, -0.140319875, -0.148158163, -0.156071741, -0.164065903, -0.172146218,
+     -0.180318555, -0.188589113, -0.196964458, -0.205451554, -0.214057809, -0.22279112,
+     -0.231659926, -0.240673264, -0.249840837, -0.259173088, -0.268681286, -0.278377624,
+     -0.288275328, -0.298388787, -0.308733705, -0.319327265, -0.330188338]
+)  # fmt: skip
+ZEMAX_FAN_ADDED_MM = np.array(
+    [0, -0.00176878081, -0.00707016786, -0.0158893307, -0.0282016699, -0.0439729919,
+     -0.0631597481, -0.085709335, -0.111560448, -0.140643482, -0.172880975, -0.208188081,
+     -0.246473067, -0.28763783, -0.331578416, -0.378185544, -0.427345122, -0.478938744,
+     -0.532844178, -0.588935816, -0.647085106, -0.707160943, -0.769030026, -0.832557177,
+     -0.897605613, -0.964037185, -1.03171257, -1.10049141, -1.17023242, -1.24079344,
+     -1.31203146, -1.38380258, -1.45596191, -1.52836351, -1.60086013, -1.67330306,
+     -1.74554184, -1.81742392, -1.88879432, -1.95949514, -2.02936509]
+)  # fmt: skip
+
+
+def test_the_path_added_matches_zemax_for_an_aberrated_beam_on_the_axis():
+    """The on-axis rows of Zemax's own numbers, turned about the axis into a two-dimensional
+    beam: the path added to each ray is Zemax's to 0.001 waves (555 nm), of a path that
+    reaches 2 mm (3600 waves)."""
+    angles = np.linspace(0.0, 2.0 * np.pi, 12, endpoint=False)
+    x = np.outer(np.cos(angles), ZEMAX_FAN_X_MM).ravel()
+    y = np.outer(np.sin(angles), ZEMAX_FAN_X_MM).ravel()
+    slope_x = np.outer(np.cos(angles), ZEMAX_FAN_SLOPE).ravel()
+    slope_y = np.outer(np.sin(angles), ZEMAX_FAN_SLOPE).ravel()
+
+    added = _path_added(x, y, slope_x, slope_y, np.ones(x.size, bool), 12.5, 1.0, 1.0)
+
+    expected = np.tile(ZEMAX_FAN_ADDED_MM, angles.size)
+    assert np.max(np.abs(added - expected)) < 0.001 * 0.555e-3
+
+
+# Five rays of the 10 degree field, from the same file: where they cross the lens, and their
+# direction cosines before and after it.
+ZEMAX_OFF_AXIS_RAYS = np.array(
+    [  # x, y, L before, M before, N before, L after, M after, N after
+        [2.56537459e-17, 1.7273027, -8.86822591e-19, 0.147527425, 0.989057965,
+         -2.94875566e-18, 0.0109746569, 0.999939777],
+        [-2.17072938, 2.95157813, 0.0757786669, 0.104805384, 0.991601445,
+         0.240688374, -0.125535429, 0.962449979],
+        [2.82082199, -2.22255863, -0.101307462, 0.289115647, 0.951918558,
+         -0.28665254, 0.415639878, 0.863176583],
+        [4.79420438, 5.88668234, -0.177521634, -0.00648636098, 0.984095522,
+         -0.453536132, -0.384048276, 0.804246168],
+        [1.16464136, 9.26863094, -0.044729458, -0.142063729, 0.988846385,
+         -0.103085122, -0.659270153, 0.744806232],
+    ]
+)  # fmt: skip
+
+
+def test_zemax_bends_rays_by_the_slope_rule_off_axis_too():
+    """Zemax's Paraxial surface (f = 12.5 mm) bends an aberrated, 10 degree beam by
+    n' (slope after) = n (slope before) - (x, y) / f, to rounding (the rule the path added
+    is the integral of, and the one Optiland uses)."""
+    x, y, before_l, before_m, before_n, after_l, after_m, after_n = ZEMAX_OFF_AXIS_RAYS.T
+
+    slope_x = before_l / before_n - x / 12.5
+    slope_y = before_m / before_n - y / 12.5
+
+    assert after_l / after_n == pytest.approx(slope_x, abs=1e-8)
+    assert after_m / after_n == pytest.approx(slope_y, abs=1e-8)

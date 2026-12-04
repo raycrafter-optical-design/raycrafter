@@ -53,7 +53,7 @@ entry to "Retired".
 - **Problem (0.6.3):** the path added at an ideal lens is right only for the light from or to the
   on-axis point one focal length away: evaluation issue 3. RayCrafter adds the path that follows
   from the bending (the line integral of the change in direction cosines; Zemax's OPD mode 1,
-  matched to 0.02 waves on its per-ray OPD of telescopes, #217; with a polynomial of converged degree, #233: on an F/0.6 lens behind an aberrated singlet 0.0001 waves on axis, 0.03 and 0.24 at 5 and 10 deg, where the line it integrates along matters) in place of Optiland's.
+  matched to 0.02 waves on its per-ray OPD of telescopes, #217; with a polynomial of converged degree, #233: on an F/0.6 lens behind an aberrated singlet 0.0001 waves on axis, 0.03 and 0.24 at 5 and 10 deg, where the line it integrates along matters; Zemax's own lens-plane numbers (run 5) confirm the bending and the gradient but not its path, #233) in place of Optiland's.
 - **In a medium (#188):** Optiland bends rays at an ideal lens with the media's indices, but
   still adds the path for air, f - sqrt(h^2 + f^2), so its wavefront is wrong even on the axis
   (an ideal f = 100 mm lens focusing into water: MTF 0.002 at half the cutoff, against 0.39 from
