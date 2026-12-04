@@ -98,7 +98,9 @@ td.must { color: #c92a2a; font-weight: 600; } td.care { color: #e8590c; font-wei
 .method ul { margin: 0 0 8px; padding-left: 20px; font-size: 13.5px; }
 /* The top of the tolerance report (#252, r.tolerance_summary): the finding, the verdict in three
    tiers, the key numbers beside the yield curve, and the banner of a report still filling in. */
-header h1.finding { margin: 6px 0 22px; font-size: clamp(22px, 2.6vw, 30px); line-height: 1.15;
+header p.finding-context { margin: 0 0 22px; font-size: 15px; color: var(--muted);
+  max-width: 95ch; }
+header h1.finding { margin: 6px 0 8px; font-size: clamp(22px, 2.6vw, 30px); line-height: 1.15;
   max-width: 60ch; text-wrap: balance; }
 .verdict-box { border-left: 6px solid var(--text); }
 .verdict-box p.plain { margin: 0; font-size: 15.5px; max-width: 95ch; }

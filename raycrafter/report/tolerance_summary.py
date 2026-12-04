@@ -50,32 +50,47 @@ LIVE_START = "<!--live-->"
 LIVE_END = "<!--/live-->"
 
 
-def headline(result: ToleranceResult, advice: ToleranceAdvice) -> str:
-    """The finding in one sentence, e.g. "With ±50 µm holders and the gap A → B shimmed,
-    9 builds in 10 keep a worst Strehl ratio of at least 0.93 over ±11°"."""
-    decentre = result.tolerance_set.get("decentre_mm")
-    holders = f"±{decentre * 1000:.0f} µm holders" if decentre else "the holders assumed"
+def headline(result: ToleranceResult, advice: ToleranceAdvice) -> tuple[str, str]:
+    """The finding in one sentence, and what to read it against, in plain text.
+
+    The finding comes first, e.g. "9 in 10 real builds will have a Strehl ratio of at least
+    0.86 everywhere in the ±5° field". The second part gives the perfect design's ratio and
+    the diffraction limit, then the assumptions: e.g. "The perfect design: 0.95;
+    diffraction-limited: 0.8. Assumes lenses held to ±50 µm and the detector refocused after
+    assembly." (Rob chose this wording: the result first, the conditions after.)
+    """
+    field = (
+        f"everywhere in the ±{result.grid.max_angle_deg:.3g}° field"
+        if result.grid.max_angle_deg
+        else "on the axis"
+    )
+    strehl = f"{advice.nine_in_ten_strehl:.2f}"
+    if not advice.from_monte_carlo:
+        finding = (
+            f"A real build should have a Strehl ratio of about {strehl} {field} (an estimate: "
+            "no builds were simulated)"
+        )
+    else:
+        finding = f"9 in 10 real builds will have a Strehl ratio of at least {strehl} {field}"
+        monte_carlo = result.monte_carlo
+        if monte_carlo is not None and not monte_carlo.is_complete:
+            finding += f" (so far: {monte_carlo.builds} of {monte_carlo.planned_builds} builds)"
+
+    settings = result.tolerance_set
+    assumed = []
+    if settings.get("decentre_mm") and "decentre_mm" in settings["included_tolerances"]:
+        assumed.append(f"lenses held to ±{settings['decentre_mm'] * 1000:.0f} µm")
+    assumed.append("the detector refocused after assembly")
     if result.compensator_gaps:
         gaps = " and ".join(result.gap_name(index) for index in result.compensator_gaps)
-        how = f"With {holders} and the gap {gaps} shimmed"
-    else:
-        how = f"With {holders} and refocusing alone"
-    field = (
-        f" over ±{result.grid.max_angle_deg:.3g}°" if result.grid.max_angle_deg else " on the axis"
+        assumed.append(f"the gap {gaps} shimmed")
+    listed = assumed[0] if len(assumed) == 1 else ", ".join(assumed[:-1]) + " and " + assumed[-1]
+    # Three figures, so that a design at 0.997 does not read as a perfect 1.00.
+    context = (
+        f"The perfect design: {advice.design_strehl:.3g}; diffraction-limited: "
+        f"{DIFFRACTION_LIMITED_STREHL:g}. Assumes {listed}."
     )
-    if not advice.from_monte_carlo:
-        return (
-            f"{how}, a build should keep a worst Strehl ratio of about "
-            f"{advice.nine_in_ten_strehl:.2f}{field} (an estimate)"
-        )
-    so_far = ""
-    monte_carlo = result.monte_carlo
-    if monte_carlo is not None and not monte_carlo.is_complete:
-        so_far = f" (so far: {monte_carlo.builds} of {monte_carlo.planned_builds} builds)"
-    return (
-        f"{how}, 9 builds in 10 keep a worst Strehl ratio of at least "
-        f"{advice.nine_in_ten_strehl:.2f}{field}{so_far}"
-    )
+    return finding, context
 
 
 def live_banner_html(result: ToleranceResult) -> str:

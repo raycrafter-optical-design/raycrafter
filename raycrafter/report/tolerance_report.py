@@ -86,6 +86,7 @@ def build_tolerance_report(
         The design, drawn at the top of the report; left out if not given.
     """
     advice = advise(result)
+    finding, finding_context = headline(result, advice)
     design_name = title or ", ".join(result.element_names)
     cards = top_cards(result, advice, state)
     cards.append(
@@ -174,7 +175,8 @@ def build_tolerance_report(
   <header>
     <p class="when">Tolerance report &middot; {html.escape(design_name)} &middot; generated
       {generated} by RayCrafter in {result.seconds:.0f} s</p>
-    <h1 class="finding">{html.escape(headline(result, advice))}</h1>
+    <h1 class="finding">{html.escape(finding)}</h1>
+    <p class="finding-context">{html.escape(finding_context)}</p>
   </header>
   {live_banner_html(result)}
   <div class="grid">{"".join(cards)}</div>
