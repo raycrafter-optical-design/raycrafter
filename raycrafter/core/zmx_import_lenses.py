@@ -1,7 +1,8 @@
 """The lenses of a Zemax import that are not in the catalogue: paraxial ones and glass ones.
 
-Sizes. Zemax blocks rays only at a surface with an aperture in the file (CLAP, FLAP, SQAP);
-a semi-diameter (DIAM) only sets the drawn size. RayCrafter blocks rays at every surface.
+Sizes. Zemax blocks rays only at a surface with an aperture in the file (CLAP, FLAP, SQAP, or
+the floating aperture of a fixed DIAM on a lens face, ``zmx_import.floating_aperture``, #223);
+a semi-diameter (DIAM) alone only sets the drawn size. RayCrafter blocks rays at every surface.
 
 - A glass lens keeps the file's aperture on each surface that has one as that surface's own
   ``LensSurface.semi_aperture_mm``. A surface with none gets None: the lens's size.

@@ -3,8 +3,9 @@
 Traces every field and wavelength of the file in Optiland (``RayExtent``), and reports where
 RayCrafter blocks rays that Zemax lets through, and the apertures in air that were left out.
 
-Clear apertures: Zemax blocks rays only at surfaces with an aperture (CLAP, FLAP, SQAP);
-a semi-diameter (DIAM) only sets the drawn size. RayCrafter blocks rays at every lens rim.
+Clear apertures: Zemax blocks rays only at surfaces with an aperture (CLAP, FLAP, SQAP, or a
+lens face's floating aperture from a fixed DIAM, #223); a semi-diameter (DIAM) alone only sets
+the drawn size. RayCrafter blocks rays at every lens rim.
 A surface with no aperture in the file keeps its catalogue or drawn size, which is usually the
 real one, and the user is told if that blocks rays Zemax lets through. An aperture on a
 surface in air (a baffle, a dummy surface) behind the source plane becomes a set aperture of

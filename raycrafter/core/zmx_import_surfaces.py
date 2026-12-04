@@ -64,7 +64,11 @@ class SurfaceExtras:
     comment : str
         The surface's comment (COMM), e.g. "fold mirror".
     semi_diameter_mm : float or None
-        The drawn semi-diameter (DIAM). Zemax does not block rays outside it.
+        The semi-diameter (DIAM). On its own Zemax does not block rays outside it.
+    fixed_semi_diameter : bool
+        True if the DIAM line's second word is 1 (the semi-diameter is fixed, not automatic).
+        On a lens face with no aperture line, Zemax then holds a floating aperture of that
+        radius, which blocks rays (``zmx_import.lens_face_aperture``, #223).
     square_half_widths_mm : tuple of float or None
         Half-widths in x and y of a rectangular aperture (SQAP), which does block rays.
     model_glass : tuple of float or None
@@ -86,6 +90,7 @@ class SurfaceExtras:
     model_glass: tuple[float, float, float] | None = None
     glass_name: str = ""
     semi_diameter_mm: float | None = None
+    fixed_semi_diameter: bool = False
     square_half_widths_mm: tuple[float, float] | None = None
 
 
@@ -135,6 +140,7 @@ def read_surface_extras(text: str, surface_count: int) -> list[SurfaceExtras]:
             try:
                 if words[0] == "DIAM" and len(words) > 1:
                     surface.semi_diameter_mm = float(words[1])
+                    surface.fixed_semi_diameter = len(words) > 2 and float(words[2]) == 1.0
                 elif words[0] == "SQAP" and len(words) > 2:
                     surface.square_half_widths_mm = (float(words[1]), float(words[2]))
                 elif words[:2] == ["GLAS", MODEL_GLASS] and len(words) > 5:
@@ -229,7 +235,8 @@ class SurfaceGrouping:
         For each lens, the numbers of the file surfaces it is made of.
     lens_surface_has_file_aperture : list of list of bool
         For each lens, for each of its surfaces, True if the file gives that surface an
-        aperture. Zemax blocks no rays at a surface without one, whatever size it is drawn.
+        aperture (a floating one from a fixed DIAM included, #223). Zemax blocks no rays at a
+        surface without one, whatever size it is drawn.
     air_apertures : list of AirAperture
         Apertures on surfaces in air, in the file's order. The stop's is taken out when it
         is made the stop aperture; ``zmx_import_apertures`` turns the others into elements.

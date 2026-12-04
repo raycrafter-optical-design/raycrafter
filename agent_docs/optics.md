@@ -35,7 +35,8 @@ Tests: unit `test_glass_names` (which glass a name means; Zemax's indices), `tes
   each redraw from the last solution.
   A chief-ray first guess that a surface blocks (pupil aberration of a wide-angle retrofocus lens)
   is replaced by a scan for one that reaches the stop (`_Aim._reaching_start`); else the field was
-  "unaimable" and launched as typed, i.e. vignetted.
+  "unaimable" and launched as typed, i.e. vignetted. A search that ends short of the stop's centre
+  is run again from that scan's start (`_Aim._aim_chiefs_again`, 261204).
   `BeamField.vignetting` (#222, Zemax's VDX VDY VCX VCY VAN): `vignetted_pupil` maps a beam's pupil
   points to the window (compress, turn by VAN, shift), the first thing `launch_beam` does and what
   `_Aim._targets` aims at, so every analysis follows (fans: `RayFanResult.pupil` is then the window).
@@ -377,3 +378,10 @@ nearest the surface's vertex plane lies behind the ray (beyond roundoff) and nea
 W: US08964096-2 lost 9 of 331 rays at 16 deg where the asphere in front of H-LAFL5 reaches 0.06 mm past its vertex plane at the rim: OL
 rejects a root with t < 0 and takes the far side of the sphere (110 mm away). Zemax meets the point nearest the vertex plane, forward or back.
 Rejected: a tolerance on how far back (an arbitrary number); a patch of OL itself (one place for all workarounds).
+
+### 261204 A chief-ray search that ends short is restarted from a ray that reaches the stop (#223 worker)
+D: `_Aim.find_chiefs` runs the chief rays that the first search did not reach again from `_reaching_start`
+(`_aim_chiefs_again`), not only those whose first guess was blocked. Fields the stop cannot be filled for stay unaimable.
+W: US005899585 gave "The field cannot fill the stop" (NaN spot and wavefront) at 21.0 to 21.45 deg of a sweep: the offset 0 got
+through, but a lens rim makes the stop position fall 27 mm per mm of offset there (the true slope is +2), so Newton walked
+into the blocked side and stopped at 0.1 mm; the chief ray is at -10.0 mm. Scan start found it first time.

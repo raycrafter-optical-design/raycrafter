@@ -620,6 +620,7 @@ def _lenses_from_surfaces(
         thickness = float(surface.thickness)
         extras = surface_extras[surface_number]
         aperture = _clear_aperture(surface, extras)
+        face_aperture = aperture or floating_aperture(surface, extras)
         material = glasses[surface_number]
         medium = _medium_if_one(
             material, glasses.get(surface_number + 1), surface_number == last_number, extras
@@ -638,7 +639,7 @@ def _lenses_from_surfaces(
             # The glass behind the back surface of the lens being collected is a medium.
             current_surfaces.append(shape)
             current_numbers.append(surface_number)
-            current_apertures.append(aperture)
+            current_apertures.append(face_aperture)
             finish_lens(medium)
             _note_medium(notes, file_number, medium)
         elif medium is not None and shape.is_flat:
@@ -661,12 +662,12 @@ def _lenses_from_surfaces(
                 replace(shape, thickness_after=thickness, material_after=material)
             )
             current_numbers.append(surface_number)
-            current_apertures.append(aperture)
+            current_apertures.append(face_aperture)
         elif current_surfaces:
             # Air after glass: this surface is the back of the lens being collected.
             current_surfaces.append(shape)
             current_numbers.append(surface_number)
-            current_apertures.append(aperture)
+            current_apertures.append(face_aperture)
             finish_lens()
         else:
             # Air on both sides: a dummy surface, a stop or a baffle. Only its thickness and
@@ -942,6 +943,24 @@ def _clear_aperture(surface, extras: SurfaceExtras) -> ClearAperture | None:
     if extras.square_half_widths_mm is not None:
         return ClearAperture(min(extras.square_half_widths_mm), extras.square_half_widths_mm)
     return None
+
+
+def floating_aperture(surface, extras: SurfaceExtras) -> ClearAperture | None:
+    """The floating aperture Zemax holds on a lens face, or None (#223).
+
+    A surface with a fixed semi-diameter (a ``DIAM`` line whose second word is 1) and no
+    aperture line of its own has, in Zemax, a floating aperture whose maximum radius is that
+    semi-diameter: its prescription says so, and it blocks rays beyond it. This was seen on
+    every glass face of a patent lens file (US005899585) that has no ``FLAP`` lines, and on no
+    face of the Zemax-saved files, which write ``FLAP``. It is not seen on a stop, a mirror, a
+    paraxial surface or a surface in air with air on both sides, so only the faces of lenses
+    are given one (the caller's choice), and not the stop (whose size is the system's aperture).
+    """
+    if not extras.fixed_semi_diameter or not extras.semi_diameter_mm:
+        return None
+    if getattr(surface, "is_stop", False):
+        return None
+    return ClearAperture(float(extras.semi_diameter_mm))
 
 
 # ------------------------------------------------------------------ catalogue matching
