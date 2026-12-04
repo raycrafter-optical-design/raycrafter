@@ -15,6 +15,7 @@ from raycrafter.core.field_colours import field_colours
 from raycrafter.core.footprint_diagram import (
     FootprintDiagramResult,
     legend_label,
+    rays_drawn,
     summary_lines,
     view_half_width_mm,
 )
@@ -28,8 +29,11 @@ FIELD_MARKERS = ("o", "s", "^", "D", "v", "P", "X")
 RAY_MARKER_SIZE = 7  # points squared
 
 
-def draw_footprint_diagram(state: OpticalState, result: FootprintDiagramResult) -> Figure:
-    """The surface face-on: its clear aperture (a circle), each field's rays in its colour and
+def draw_footprint_diagram(
+    state: OpticalState, result: FootprintDiagramResult, fill_beams: bool = False
+) -> Figure:
+    """The surface face-on: its clear aperture (a circle), each field's rim rays (an outline of
+    its beam, as Zemax's; with ``fill_beams`` the rays over its area too) in its colour and
     marker (hollow where the surface cuts them off), a cross at each chief ray, and to the
     right the legend and the summary Zemax prints."""
     figure, axes = new_axes(WIDE_FIGURE_SIZE, DIAGRAM_MARGINS, "x (mm)", "y (mm)")
@@ -48,9 +52,10 @@ def draw_footprint_diagram(state: OpticalState, result: FootprintDiagramResult) 
     for position, footprint in enumerate(result.footprints):
         colour = colours[footprint.field_index]
         marker = FIELD_MARKERS[footprint.field_index % len(FIELD_MARKERS)]
+        x, y, inside = rays_drawn(footprint, fill_beams)
         axes.scatter(
-            footprint.x[footprint.inside],
-            footprint.y[footprint.inside],
+            x[inside],
+            y[inside],
             s=RAY_MARKER_SIZE,
             marker=marker,
             color=colour,
@@ -59,8 +64,8 @@ def draw_footprint_diagram(state: OpticalState, result: FootprintDiagramResult) 
             zorder=3,
         )
         axes.scatter(
-            footprint.x[~footprint.inside],
-            footprint.y[~footprint.inside],
+            x[~inside],
+            y[~inside],
             s=RAY_MARKER_SIZE,
             marker=marker,
             facecolors="none",

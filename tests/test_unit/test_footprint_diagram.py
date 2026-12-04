@@ -16,12 +16,14 @@ import pytest
 
 from raycrafter import Bench
 from raycrafter.control.tools import DesignTools
+from raycrafter.core.examples import EXAMPLES
 from raycrafter.core.field_sweep import compute_back_aperture
 from raycrafter.core.footprint_diagram import (
     IMAGE_PLANE,
     compute_footprint_diagram,
     default_surface,
     footprint_surfaces,
+    rays_drawn,
     summary_lines,
 )
 from raycrafter.core.model import OpticalModel
@@ -245,3 +247,55 @@ def test_the_plot_and_the_report_include_it():
     assert "Max Radius" in texts and "Aperture Diameter = 10.0000 mm" in texts
     assert "footprint_diagram" in figures.PLOT_KINDS
     assert 'data-key="footprint_diagram"' in build_report_html(model_of(bench))
+
+
+# ------------------------------------------------------------------ rim only, as Zemax's
+
+
+def test_the_default_draws_each_fields_rim_only_and_fill_beams_adds_the_area():
+    result = lens_bench().footprint_diagram(0)
+    for footprint in result.footprints:
+        x, y, inside = rays_drawn(footprint)
+        assert 0 < x.size < footprint.ray_count  # the area's rays are traced, not drawn
+        assert inside.size == x.size
+        centre = footprint.chief_ray_point
+        radii = np.hypot(x - centre[0], y - centre[1])
+        assert radii == pytest.approx(BEAM_MM / 2.0, abs=1e-6)  # a ring: all on the edge
+        assert rays_drawn(footprint, fill_beams=True)[0].size == footprint.ray_count
+
+
+def test_leaving_the_area_undrawn_does_not_change_the_numbers():
+    result = lens_bench().footprint_diagram(0)
+    rim_x = np.concatenate([rays_drawn(each)[0] for each in result.footprints])
+    rim_y = np.concatenate([rays_drawn(each)[1] for each in result.footprints])
+    assert (rim_x.min(), rim_x.max()) == pytest.approx(result.ray_x_range_mm, abs=1e-9)
+    assert (rim_y.min(), rim_y.max()) == pytest.approx(result.ray_y_range_mm, abs=1e-9)
+    assert float(np.hypot(rim_x, rim_y).max()) == pytest.approx(result.max_radius_mm, abs=1e-9)
+    assert result.fraction_inside == pytest.approx(1.0)
+
+
+def test_the_plot_draws_the_rim_by_default_and_every_ray_when_asked():
+    bench = lens_bench()
+
+    def drawn_points(figure) -> int:
+        return sum(len(each.get_offsets()) for each in figure.axes[0].collections)
+
+    rim = drawn_points(bench.plot("footprint_diagram"))
+    filled = drawn_points(bench.plot("footprint_diagram", fill_beams=True))
+    assert 0 < rim < filled
+    footprints = bench.footprint_diagram(0).footprints
+    assert filled == sum(each.ray_count for each in footprints)
+    assert rim == sum(rays_drawn(each)[0].size for each in footprints)
+
+
+def test_the_4f_scan_system_draws_a_ring_for_each_field():
+    state = EXAMPLES["4f scan system"]()
+    result = compute_footprint_diagram(state)
+    assert result.footprints
+    for footprint in result.footprints:
+        x, y, _inside = rays_drawn(footprint)
+        assert 0 < x.size < footprint.ray_count
+        # A ring: the rim rays are all about as far from the beam's centre as its edge.
+        centre = (x.mean(), y.mean())
+        radii = np.hypot(x - centre[0], y - centre[1])
+        assert radii.max() - radii.min() < 0.2 * radii.max()

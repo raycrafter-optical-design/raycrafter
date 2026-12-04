@@ -993,13 +993,14 @@ PLOT_KINDS = (
 ABERRATION_PLOTS = ("wavefront_map", "opd_fan", "encircled_energy", "incident_angles", "seidel")
 
 
-def draw_named_plot(state: OpticalState, kind: str) -> Figure:
+def draw_named_plot(state: OpticalState, kind: str, fill_beams: bool = False) -> Figure:
     """Run the analysis behind one of PLOT_KINDS on ``state`` and draw it (see ``_draw_plot``).
+    ``fill_beams`` is for "footprint_diagram" only (see there).
 
     A picture of the image (``fold_path.ORIENTED_PLOTS``) says, in a footnote, if the folds
     of the design make the real image a mirror image of it.
     """
-    figure = _draw_plot(state, kind)
+    figure = _draw_plot(state, kind, fill_beams)
     note = image_orientation_text(state) if kind in ORIENTED_PLOTS else ""
     if note:
         figure.text(0.01, 0.003, note, fontsize=7, color=palette.TEXT_MUTED, va="bottom", wrap=True)
@@ -1007,7 +1008,7 @@ def draw_named_plot(state: OpticalState, kind: str) -> Figure:
     return figure
 
 
-def _draw_plot(state: OpticalState, kind: str) -> Figure:
+def _draw_plot(state: OpticalState, kind: str, fill_beams: bool = False) -> Figure:
     """Run the analysis behind one of PLOT_KINDS on ``state`` and draw it.
 
     MTF, ray fan, through-focus and field curvature show the selected field; the ray and
@@ -1015,8 +1016,8 @@ def _draw_plot(state: OpticalState, kind: str) -> Figure:
     at the selected field's wavelength. The detector plot shows every field. The footprint
     shows every field and a scan of the selected one, and RMS against field angle sweeps the
     selected one; both go to the largest angle of the design's fields (see ``field_sweep``).
-    The footprint diagram shows every field's rays on the default surface of
-    ``footprint_diagram.default_surface``.
+    The footprint diagram shows the rim of every field's beam (as Zemax's; ``fill_beams`` adds
+    the rays over its area) on the default surface of ``footprint_diagram.default_surface``.
     The back aperture plots show every field on the marked element, and the beam centre as
     the selected field is scanned; with no element marked they only say so.
 
@@ -1087,7 +1088,9 @@ def _draw_plot(state: OpticalState, kind: str) -> Figure:
     if kind == "footprint_diagram":
         from raycrafter.report import footprint_figures  # here: it imports this module
 
-        return footprint_figures.draw_footprint_diagram(state, compute_footprint_diagram(state))
+        return footprint_figures.draw_footprint_diagram(
+            state, compute_footprint_diagram(state), fill_beams
+        )
     if kind == "back_aperture":
         return draw_back_aperture(state, compute_back_aperture(state))
     if kind == "pupil_walk":

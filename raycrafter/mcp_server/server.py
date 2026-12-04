@@ -86,7 +86,7 @@ def _plot_tool(get_plot_png: Callable[[str], bytes]) -> Callable:
 
         kind is one of: ray_diagram, spot_diagram, detector, through_focus, mtf, ray_fan,
         field_curvature, grid_distortion, distortion, footprint (the field of view on the image
-        plane), footprint_diagram (every field's rays on the marked back aperture, else the stop,
+        plane), footprint_diagram (the rim of every field's beam on the marked back aperture, else the stop,
         else the first lens; get_footprint_diagram takes any surface), rms_vs_field, back_aperture,
         pupil_walk, pupil_power, vignetting (against field angle), psf, wavefront_vs_field (Strehl and
         wavefront error), colour_spot, colour_mtf and focal_shift (all the design's wavelengths

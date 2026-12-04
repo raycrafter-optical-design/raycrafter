@@ -280,7 +280,7 @@ class AnalysisMethods:
         """
         return compute_annotations(self._state(field_index))
 
-    def plot(self, kind: str, field_index: int | None = None) -> Figure:
+    def plot(self, kind: str, field_index: int | None = None, fill_beams: bool = False) -> Figure:
         """Draw one analysis as a matplotlib ``Figure``, as the GUI and the report show it.
 
         Parameters
@@ -289,17 +289,21 @@ class AnalysisMethods:
             One of ``"ray_diagram"``, ``"spot_diagram"``, ``"detector"``, ``"through_focus"``,
             ``"mtf"``, ``"ray_fan"``, ``"field_curvature"``, ``"grid_distortion"``,
             ``"distortion"``, ``"footprint"`` (the field of view on the image plane),
-            ``"footprint_diagram"`` (every field's rays on one surface), ``"rms_vs_field"``, ``"vignetting"``,
+            ``"footprint_diagram"`` (the rim of every field's beam on one surface),
+            ``"rms_vs_field"``, ``"vignetting"``,
             ``"psf"``, ``"wavefront_vs_field"``, ``"back_aperture"``,
             ``"pupil_walk"``, ``"pupil_power"``, ``"focal_rays"``, ``"teaching"``, ``"transmission"``,
             ``"dispersion"``, ``"colour_spot"``, ``"colour_mtf"``, ``"focal_shift"``,
             ``"image_simulation"`` (``PLOT_KINDS``).
         field_index : int, optional
             The field for the single-field plots; the selected one if left out.
+        fill_beams : bool
+            For ``"footprint_diagram"``: also draw the rays over each beam's area. By default
+            only the rays round the edge of each beam are drawn, as Zemax does.
 
         Example
         -------
         >>> figure = Bench().plot("mtf")
         >>> figure.savefig("mtf.png", dpi=150)  # doctest: +SKIP
         """
-        return figures.draw_named_plot(self._state(field_index), kind)
+        return figures.draw_named_plot(self._state(field_index), kind, fill_beams)

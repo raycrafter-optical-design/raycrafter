@@ -139,3 +139,20 @@ def test_the_diagram_copes_with_an_empty_bench(window):
     window.mtf_tabs.setCurrentWidget(window.footprint_diagram_panel)
     settle(window)
     assert window.footprint_diagram_panel.surface_box.count() == 1
+
+
+def drawn_ray_count(panel) -> int:
+    items = panel.plot_widget.getPlotItem().items
+    return sum(len(item.data) for item in items if isinstance(item, pg.ScatterPlotItem))
+
+
+def test_fill_beams_is_off_by_default_and_adds_the_area_rays_when_ticked(window):
+    panel = window.footprint_diagram_panel
+    window.mtf_tabs.setCurrentWidget(panel)
+    settle(window)
+    assert not panel.fill_beams_box.isChecked()
+    assert panel.fill_beams_box.text() == "Fill beams"
+    rim_only = drawn_ray_count(panel)
+    panel.fill_beams_box.setChecked(True)  # recomputes as a surface choice does
+    settle(window)
+    assert drawn_ray_count(panel) > rim_only

@@ -1,8 +1,9 @@
 """The "Footprint diagram" tab (#238): every field's rays on one surface, as Zemax's.
 
 A drop-down above the plot lists every element, each surface of a lens and the image plane;
-the plot shows the rays of every field in its colour and marker (hollow where the surface cuts
-them off), the surface's clear aperture as a circle and a legend, and two lines of text give
+the plot shows the rim rays of every field (an outline of its beam, as Zemax's) in its colour
+and marker (hollow where the surface cuts them off; "Fill beams" adds the rays over each beam's
+area), the surface's clear aperture as a circle and a legend, and two lines of text give
 Zemax's numbers. ``FootprintDiagramPanel.refresh`` computes ``raycrafter.core.footprint_diagram``
 on the model and draws it, as the report does (``raycrafter.report.footprint_figures``); the
 main window calls it only while the tab shows, once changes have settled.
@@ -13,7 +14,7 @@ from __future__ import annotations
 import numpy as np
 import pyqtgraph as pg
 from PyQt6.QtCore import Qt, pyqtSignal
-from PyQt6.QtWidgets import QHBoxLayout, QLabel, QVBoxLayout, QWidget
+from PyQt6.QtWidgets import QCheckBox, QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
 from raycrafter import palette
 from raycrafter.core.field_colours import field_colours
@@ -26,6 +27,7 @@ from raycrafter.core.footprint_diagram import (
     footprint_surfaces,
     headline_text,
     legend_label,
+    rays_drawn,
     view_half_width_mm,
 )
 from raycrafter.core.model import OpticalModel
@@ -66,6 +68,12 @@ class FootprintDiagramPanel(QWidget):
             "The surface to look at: any element, each surface of a lens, or the image plane"
         )
         self.surface_box.activated.connect(self._on_surface_chosen)
+        self.fill_beams_box = QCheckBox("Fill beams")
+        self.fill_beams_box.setToolTip(
+            "Off: only the rays round the edge of each beam, an outline per field, as Zemax's "
+            "Footprint Diagram. On: also the rays over the beam's area"
+        )
+        self.fill_beams_box.toggled.connect(lambda _checked: self.choice_changed.emit())
         self.chosen_key: str | None = None  # None until the user picks one
 
         self.plot_widget = pg.PlotWidget()
@@ -93,6 +101,7 @@ class FootprintDiagramPanel(QWidget):
         controls = QHBoxLayout()
         controls.addWidget(QLabel("Surface"))
         controls.addWidget(self.surface_box, stretch=1)
+        controls.addWidget(self.fill_beams_box)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(2)
@@ -138,10 +147,11 @@ class FootprintDiagramPanel(QWidget):
         for footprint in result.footprints:
             colour = colours[footprint.field_index]
             symbol = FIELD_SYMBOLS[footprint.field_index % len(FIELD_SYMBOLS)]
+            x, y, inside = rays_drawn(footprint, self.fill_beams_box.isChecked())
             plot.addItem(
                 pg.ScatterPlotItem(
-                    x=footprint.x[footprint.inside],
-                    y=footprint.y[footprint.inside],
+                    x=x[inside],
+                    y=y[inside],
                     symbol=symbol,
                     size=RAY_SIZE_PX,
                     pen=None,
@@ -149,12 +159,12 @@ class FootprintDiagramPanel(QWidget):
                     name=legend_label(state, footprint, several_wavelengths),
                 )
             )
-            cut_off = ~footprint.inside
+            cut_off = ~inside
             if cut_off.any():  # hollow: the surface stops these
                 plot.addItem(
                     pg.ScatterPlotItem(
-                        x=footprint.x[cut_off],
-                        y=footprint.y[cut_off],
+                        x=x[cut_off],
+                        y=y[cut_off],
                         symbol=symbol,
                         size=RAY_SIZE_PX,
                         pen=pg.mkPen(colour),

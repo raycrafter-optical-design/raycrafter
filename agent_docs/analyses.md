@@ -72,7 +72,9 @@ choose, as Zemax's plot, else -1 to 1) and
   extents to 4 decimals); `default_max_angle_deg`. GUI: `g.sweep_panels`.
 - `c.footprint_diagram` (#238, Zemax's Footprint Diagram): `compute_footprint_diagram(state,
   element, surface, fields, wavelengths_nm)` -> `FootprintDiagramResult`: every field's rays
-  (`FieldFootprint`: area rays then the rim ring, `inside` the clear aperture) on any surface,
+  (`FieldFootprint`: area rays then the rim ring, `inside` the clear aperture, `on_rim`) on any surface;
+  plots draw the rim ring only, as Zemax (`rays_drawn(fp, fill_beams)`; GUI "Fill beams" box,
+  `Bench.plot(..., fill_beams=True)`), the numbers use every ray,
   with Zemax's numbers (`ray_x_range_mm` `ray_y_range_mm` `max_radius_mm`
   `aperture_diameter_mm`, `fraction_inside`). `footprint_surfaces` lists the choices (each element,
   each surface of a lens, the image plane; no fold mirror), `resolve_surface` takes an index, id,
@@ -869,3 +871,7 @@ W: Rob: footprint plots must be obvious, not found by right-click, as the SMOD a
 Default surface: back aperture, else stop, else the first lens (the implicit stop), else the image.
 N: Fields are traced at their own wavelengths; `wavelengths_nm` (API and tool only) traces each at
 the ones given. The window has no wavelength choice yet.
+
+### 261204 Footprint diagram draws each field's rim only, as Zemax (#238)
+D: Zemax's Footprint Diagram traces rays round the pupil's perimeter only (FootprintDiagram2.png: a ring per field), so the plot, window and report draw the rim rays by default; "Fill beams" (off by default; `fill_beams=True` in `Bench.plot`/`draw_named_plot`) adds the area rays. The area rays are still traced: extremes, max radius and the share inside are unchanged.
+W: Rob: on the 4f scan system the points covered the whole area, unlike Zemax's circle at the back aperture.

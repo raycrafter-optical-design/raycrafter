@@ -12,6 +12,11 @@ over each beam's area, and a ring round its rim, so that the extremes are the be
 back aperture is this diagram on one surface, plus a scan of the selected field; the diagram
 is for any surface, but has no scan.
 
+As Zemax does, the plot draws only the rim rays of each field (its "Ray Density" rays round the
+pupil's perimeter), so each field is an outline of its beam on the surface; ``rays_drawn`` with
+``fill_beams=True`` adds the rays over the area. The numbers (extremes, largest radius, the
+share inside) use every ray traced, drawn or not.
+
 By default each field is traced at its own wavelength. ``wavelengths_nm`` traces every chosen
 field at each wavelength given instead.
 
@@ -58,8 +63,10 @@ class FieldFootprint:
     field_index: int
     wavelength_nm: float
     x: np.ndarray  # every ray that reaches the surface: those over the pupil's area, then its rim
+    # (``on_rim`` says which; the plot draws only the rim unless asked to fill the beams)
     y: np.ndarray
     inside: np.ndarray  # True for each ray within the clear aperture (all, if it has none)
+    on_rim: np.ndarray  # True for each ray round the pupil's rim (False: over its area)
     chief_ray_point: tuple[float, float]  # NaN if the chief ray is lost earlier
     fraction_inside: float  # of the light launched (brightness-weighted, as the back aperture)
     plane: PlaneFootprint = field(repr=False)  # the back aperture's own record of these rays
@@ -133,6 +140,15 @@ class FootprintDiagramResult:
         if not self.footprints:
             return float("nan")
         return float(np.mean([each.fraction_inside for each in self.footprints]))
+
+
+def rays_drawn(
+    footprint: FieldFootprint, fill_beams: bool = False
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """The x, y and ``inside`` of the rays a plot draws for one field: those round the rim of
+    its beam (Zemax's footprint), or with ``fill_beams`` every ray, over the area too."""
+    shown = np.ones(footprint.x.size, dtype=bool) if fill_beams else footprint.on_rim
+    return footprint.x[shown], footprint.y[shown], footprint.inside[shown]
 
 
 def _range(values: np.ndarray) -> tuple[float, float]:
@@ -373,6 +389,9 @@ def _field_footprint(
         x=x,
         y=y,
         inside=inside,
+        on_rim=np.concatenate(
+            [np.zeros(plane.x.size, dtype=bool), np.ones(rim_arrived.sum(), dtype=bool)]
+        ),
         chief_ray_point=plane.chief_ray_point,
         fraction_inside=plane.fraction_inside,
         plane=plane,

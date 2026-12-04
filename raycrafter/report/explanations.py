@@ -287,17 +287,19 @@ EXPLANATIONS = {
     "footprint_diagram": (
         "Footprint diagram",
         [
-            "Where the rays of <b>every field</b> cross one surface of the design, seen face-on, as "
+            "Where the beam of <b>every field</b> crosses one surface of the design, seen face-on, as "
             "Zemax's Footprint Diagram: the surface is the marked back aperture, else the stop, "
             "else the front of the first lens (the window lets you choose any element, any surface "
             "of a lens, or the image plane). Each field has its own colour and marker; the legend "
-            "gives its angle and wavelength. A cross marks each chief ray.",
+            "gives its angle and wavelength. A cross marks each chief ray. Only the rays round the "
+            "edge of each beam are drawn, so each field is an outline (a ring) of its beam, as in "
+            'Zemax; the window\'s "Fill beams" box adds the rays over the area.',
             "The <b>dark circle</b> is the surface's clear aperture. Rays outside it are drawn "
             "hollow: they are cut off there. The numbers beside the plot are those Zemax prints: "
             "the least and greatest x and y of any ray, the largest radius, the aperture "
             "diameter, and the share of the light inside it.",
             "Use it to see whether the beams fit the hardware, and how far each field walks across "
-            "a lens. The rays of the rim of each beam are included, so the extremes are its edge.",
+            "a lens. The extremes are the beam's edge.",
         ],
     ),
     "rms_vs_field": (

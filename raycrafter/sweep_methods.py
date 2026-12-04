@@ -268,7 +268,9 @@ class SweepMethods:
 
         The result has ``footprints``, one per field (and wavelength): ``x`` and ``y`` of every
         ray that reaches the surface (mm from the axis; those cut off by the surface's clear
-        aperture too, with ``inside`` saying which are within it), ``chief_ray_point`` and
+        aperture too, with ``inside`` saying which are within it; ``on_rim`` marks those round the
+        edge of the beam, the ones Zemax and ``bench.plot("footprint_diagram")`` draw, and
+        ``rays_drawn(footprint, fill_beams=True)`` gives every one), ``chief_ray_point`` and
         ``fraction_inside``. The surface's clear radius is ``radius_mm`` (``None`` if it has
         none, as an open aperture and an image plane with no opening), and, as Zemax
         prints them, ``ray_x_range_mm`` and ``ray_y_range_mm`` (least and greatest), ``max_radius_mm``
