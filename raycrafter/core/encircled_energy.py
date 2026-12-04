@@ -8,8 +8,9 @@ Three curves, for the selected field at its wavelength:
   about where the tilt of the wavefront puts the image (its centroid, near enough). The share
   is the PSF summed within the circle over the PSF summed over the whole plane. The whole is not
   summed (the picture would have to reach to infinity): by Parseval's theorem it is
-  lambda^2 sum(a^2) / (dS sum(a)^2), with a each ray's amplitude and dS the area of direction
-  cosine space each ray stands for, so a curve still below 1 at its end means light outside it.
+  lambda^2 sum(w^2 / dS) / sum(w)^2 (``PupilWave.psf_total_over_peak_mm2``), with w each ray's
+  weight in the PSF sum and dS the area of direction cosine space it stands for, so a curve
+  still below 1 at its end means light outside it.
 - **Geometric**: from where the same rays land, each counted by its brightness, about their
   centroid. Close to the diffraction curve once the spot is several Airy radii across.
 - **Diffraction limit**: a perfect lens of the same NA with a uniform pupil,
@@ -151,27 +152,4 @@ def _from_psf(wave: PupilWave, radius_mm: np.ndarray) -> np.ndarray:
     integrand = 2.0 * np.pi * fine_mm * profile
     steps = 0.5 * (integrand[1:] + integrand[:-1]) * np.diff(fine_mm)
     within = np.concatenate([[0.0], np.cumsum(steps)])
-    return np.interp(radius_mm, fine_mm, within) / _whole_psf(wave)
-
-
-def _whole_psf(wave: PupilWave) -> float:
-    """The PSF summed over the whole image plane (mm^2), by Parseval's theorem."""
-    amplitude = wave.amplitude
-    return (
-        wave.wavelength_mm**2
-        * float(np.sum(amplitude**2))
-        / (_cosine_area_per_ray(wave) * float(np.sum(amplitude)) ** 2)
-    )
-
-
-def _cosine_area_per_ray(wave: PupilWave) -> float:
-    """The mean area of direction cosine space (L, M) between neighbouring rays of the grid."""
-    cosine_l, cosine_m = wave.psf_cosines
-    shape = (wave.row.max() + 1, wave.column.max() + 1)
-    grid_l, grid_m = np.full(shape, np.nan), np.full(shape, np.nan)
-    grid_l[wave.row, wave.column], grid_m[wave.row, wave.column] = cosine_l, cosine_m
-    # The cell between four rays: the cross product of its two sides.
-    along_l, along_m = np.diff(grid_l, axis=1)[:-1], np.diff(grid_m, axis=1)[:-1]
-    down_l, down_m = np.diff(grid_l, axis=0)[:, :-1], np.diff(grid_m, axis=0)[:, :-1]
-    areas = np.abs(along_l * down_m - along_m * down_l)
-    return float(np.nanmean(areas))
+    return np.interp(radius_mm, fine_mm, within) / wave.psf_total_over_peak_mm2
