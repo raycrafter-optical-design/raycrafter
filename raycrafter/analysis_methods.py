@@ -90,6 +90,8 @@ class AnalysisMethods:
 
         def _state(self, field_index: int | None = None) -> OpticalState: ...
 
+        def _evaluated(self, field_index: int | None = None) -> OpticalState: ...
+
     def summary(self) -> DesignSummary:
         """First-order properties (focal lengths, f-number) and every field's spot size.
 
@@ -143,7 +145,7 @@ class AnalysisMethods:
         True
         """
         return analysis.trace_fast(
-            self._state(), spot_rings=SPOT_RINGS if rings is None else rings
+            self._evaluated(), spot_rings=SPOT_RINGS if rings is None else rings
         ).spots
 
     def through_focus(self, field_index: int | None = None) -> focus_curves.ThroughFocusResult:
@@ -160,7 +162,7 @@ class AnalysisMethods:
         >>> result.offsets.shape == result.rms_current.shape
         True
         """
-        state = self._state(field_index)
+        state = self._evaluated(field_index)
         return focus_curves.compute_through_focus(state, analysis.trace_fast(state))
 
     def mtf(self, field_index: int | None = None) -> MtfResult:
@@ -179,7 +181,7 @@ class AnalysisMethods:
         >>> float(mtf.tangential[0])  # 1 at zero frequency
         1.0
         """
-        return compute_mtf(self._state(field_index))
+        return compute_mtf(self._evaluated(field_index))
 
     def ray_fan(self, field_index: int | None = None) -> analysis.RayFanResult:
         """Transverse ray aberration of one field (default: selected).
@@ -188,7 +190,7 @@ class AnalysisMethods:
         it has them), ``sagittal_pupil`` likewise for the sagittal fan, ``tangential_error``
         and ``sagittal_error`` (mm from the chief ray; NaN where a ray is blocked).
         """
-        return analysis.compute_ray_fan(self._state(field_index))
+        return analysis.compute_ray_fan(self._evaluated(field_index))
 
     def field_curvature(self, field_index: int | None = None) -> focus_curves.FieldCurvatureResult:
         """Tangential and sagittal focus as one field's beam is swung to 10 deg, as Zemax's plot.
@@ -199,7 +201,7 @@ class AnalysisMethods:
         the axis and light that comes to a focus; otherwise the arrays are empty and
         ``unavailable_reason`` says why.
         """
-        return focus_curves.compute_field_curvature(self._state(field_index))
+        return focus_curves.compute_field_curvature(self._evaluated(field_index))
 
     def distortion(
         self,
@@ -244,7 +246,7 @@ class AnalysisMethods:
         >>> bench.distortion().unavailable_reason  # the one beam is on the axis
         'Tilt a beam off the axis'
         """
-        return compute_distortion(self._state(field_index), reference, grid_points, mapping)
+        return compute_distortion(self._evaluated(field_index), reference, grid_points, mapping)
 
     def rays_through_focus(self, field_index: int | None = None) -> FocalRaysResult:
         """The rays near the image plane for one field (default: selected), at every
@@ -267,7 +269,7 @@ class AnalysisMethods:
         >>> abs(round(bench.rays_through_focus().wavelengths[0].best_focus_mm, 1))
         0.0
         """
-        return compute_focal_rays(self._state(field_index))
+        return compute_focal_rays(self._evaluated(field_index))
 
     def teaching_overlays(self, field_index: int | None = None) -> Annotations:
         """The teaching overlays of one field (default: selected): chief and marginal rays,

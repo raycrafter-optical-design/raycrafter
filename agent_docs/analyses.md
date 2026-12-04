@@ -261,6 +261,14 @@ result's `airy_note`, `figures.note_airy`, `analysis_panels.show_airy_note`).
    `r.html_report`, `ct.sweep_tools.get_footprint_diagram`, `Bench.footprint_diagram`.
 
 ## Rules and pitfalls
+- **The evaluation plane** (#245, bench.md `c.evaluation_plane`): spot, through-focus, focus rays,
+  PSF, MTF, ray fan, field of view, RMS/field, field curvature, distortion, Strehl/field, colour,
+  vignetting, availability, and the report's wavefront map, OPD fan, encircled energy and angle of
+  incidence are given `evaluated_state(state)` (the design cut off at the EP, whose `image_z` is
+  the EP) by the front end; they need no code of their own for it. Detector, footprint diagram,
+  back aperture, f-number, summary, collimation readout, Seidel and image simulation stay on the
+  whole design. An analysis must not read the IP of a design except through its `image_z` (a
+  new one: check it on `cut_off`), nor re-derive the stop except via `c.stop.aimed_stop`.
 - `c.wavefront` uses its own rays, so offsets, a filled stop and vignetting count (OL's wavefront
   ignores them, #10). Only the `opd` is OL's, corrected for paraxial lenses
   (`c.ideal_lens_path`). Checked against OL on axis, theory, and SMOD4.5 against Zemax.

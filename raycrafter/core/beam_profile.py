@@ -40,7 +40,7 @@ from scipy.special import erf
 
 from raycrafter.core import scan_mirror
 from raycrafter.core.state import AnyField, BeamField, BeamProfile, OpticalState
-from raycrafter.core.stop import filled_stop
+from raycrafter.core.stop import aimed_stop
 
 DEFAULT_FILL_FACTOR = 1.0  # the 1/e^2 diameter is the edge's
 # The fill factors allowed: from an edge at 10 times the 1/e^2 radius (all the light, sharply
@@ -131,7 +131,7 @@ def ray_weights(
     across, along = pupil_x, pupil_y
     # An underfilled laser's pupil is its own section, whose edge is the Gaussian's.
     overfilled_mirror = state.scan_mirror.enabled and not state.scan_mirror.underfilled
-    if overfilled_mirror and filled_stop(state) is None:
+    if overfilled_mirror and aimed_stop(state) is None:
         across, along = scan_mirror.laser_coordinates(
             state, pupil_x, pupil_y, light.angle_deg, light.angle_x_deg
         )
@@ -189,7 +189,7 @@ def mirror_power_shares(state: OpticalState, angles_deg: np.ndarray) -> np.ndarr
     Empty where there is no answer: without a mirror, for uniform light (whose laser has no
     known width), or while the fields fill the stop.
     """
-    if not (state.scan_mirror.enabled and is_gaussian(state)) or filled_stop(state) is not None:
+    if not (state.scan_mirror.enabled and is_gaussian(state)) or aimed_stop(state) is not None:
         return np.empty(0)
     # Points over the unit pupil, with the weights of their mean: Gauss-Legendre in the
     # square of the radius (equal areas), even steps round.

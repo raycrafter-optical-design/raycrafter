@@ -35,6 +35,8 @@ class WavefrontMethods:
 
         def _state(self, field_index: int | None = None) -> OpticalState: ...
 
+        def _evaluated(self, field_index: int | None = None) -> OpticalState: ...
+
     def psf(self, field_index: int | None = None, pixel_um: float | None = None) -> PsfResult:
         """The point spread function of one field (default: selected) on the image plane.
 
@@ -55,7 +57,7 @@ class WavefrontMethods:
         ValueError
             If there is no such field.
         """
-        return compute_psf(self._state(field_index), pixel_um)
+        return compute_psf(self._evaluated(field_index), pixel_um)
 
     def wavefront_vs_field(
         self,
@@ -96,4 +98,4 @@ class WavefrontMethods:
         >>> [bool(value > 0.8) for value in result.strehl[0]]
         [True, False, False]
         """
-        return compute_wavefront_vs_field(self._state(field_index), max_angle_deg, points)
+        return compute_wavefront_vs_field(self._evaluated(field_index), max_angle_deg, points)

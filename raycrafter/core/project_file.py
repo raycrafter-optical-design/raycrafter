@@ -87,7 +87,9 @@ FORMAT_NAME = "raycrafter-project"
 # 24: a beam may tilt in x: "angle_x_deg", "offset_x_mm" (#210). 25: a beam has Zemax's
 # "vignetting" factors and a "pivot_z_mm" (#222, #224); the image surface has a clear
 # aperture: "image_semi_aperture_mm", null for none (#225).
-FORMAT_VERSION = 25
+# 26: the evaluation plane: "evaluation_plane_separate" and "evaluation_z_mm", null if never
+# placed (#245).
+FORMAT_VERSION = 26
 # Elements that touch may be listed out of order by this much, from rounding.
 Z_ORDER_TOLERANCE_MM = 1e-9
 
@@ -114,6 +116,8 @@ DESIGN_KEYS = [
     "beam_profile",
     "gaussian_fill_factor",
     "source_medium",
+    "evaluation_plane_separate",
+    "evaluation_z_mm",
 ]
 TOP_LEVEL_KEYS = [
     "format",
@@ -322,6 +326,8 @@ def _design_to_dict(state: OpticalState) -> dict:
         "beam_profile": str(state.beam_profile),
         "gaussian_fill_factor": state.gaussian_fill_factor,
         "source_medium": state.source_medium,
+        "evaluation_plane_separate": state.evaluation_plane_separate,
+        "evaluation_z_mm": state.evaluation_z,
     }
 
 
@@ -640,6 +646,7 @@ def _design_from_dict(data: dict, prefix: str) -> OpticalState:
     except ValueError as error:
         raise ProjectFileError(f"{prefix}gaussian_fill_factor: {error}.") from error
     state.source_medium = _medium(data["source_medium"], f"{prefix}source_medium")
+    _read_evaluation_plane(state, data, prefix)
     _check_stop(state.elements, prefix)
     _check_back_aperture(state.elements, prefix)
     problem = source_plane_problem(state)
@@ -655,6 +662,20 @@ def _design_from_dict(data: dict, prefix: str) -> OpticalState:
     except ValueError as error:
         raise ProjectFileError(f"{prefix}{error}.") from error
     return state
+
+
+def _read_evaluation_plane(state: OpticalState, data: dict, prefix: str) -> None:
+    """The evaluation plane (#245): whether it is separate, and the z the user gave it (any
+    number: edits since may have moved it out of the way, ``evaluation_plane.evaluation_z``)."""
+    separate = _boolean(data["evaluation_plane_separate"], f"{prefix}evaluation_plane_separate")
+    z_mm = data["evaluation_z_mm"]
+    if z_mm is not None:
+        state.evaluation_z = _number(z_mm, f"{prefix}evaluation_z_mm")
+    if separate and z_mm is None:
+        raise ProjectFileError(
+            f"{prefix}evaluation_plane_separate is true, but evaluation_z_mm is null."
+        )
+    state.evaluation_plane_separate = separate
 
 
 def _detector_from_dict(data: object, where: str) -> Detector | None:

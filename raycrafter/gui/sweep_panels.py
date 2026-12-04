@@ -81,9 +81,9 @@ class FootprintPanel(pg.PlotWidget):
 
     def refresh(self, model: OpticalModel) -> None:
         """Compute the footprint of the model's design and draw it."""
-        self.show_result(
-            model.compute_footprint(), field_colours(model.state), model.state.detector
-        )
+        # The detector is on the image plane: not drawn at a separate evaluation plane (#245).
+        detector = model.state.detector if model.evaluation_z() is None else None
+        self.show_result(model.compute_footprint(), field_colours(model.state), detector)
 
     def show_result(
         self, result: FootprintResult, colours: list[str], detector: Detector | None

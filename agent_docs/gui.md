@@ -77,6 +77,13 @@ report_3d, window, apertures, fold_mirrors, windows_media, detector, drop_downs,
   image) that stop at the plot edge (`PlaneLabel`).
 - `mirror_graphics`: the scan mirror's cross-section on SV (`MirrorGraphics`; geometry from
   `c.plot_geometry.scan_mirror_outlines`).
+- `evaluation_plane_view`: the EP (#245; rules in `c.evaluation_plane`, bench.md):
+  `SideEvaluationPlane` (`SV.evaluation_plane`: dashed `palette.EVALUATION_PLANE` line + "evaluation"
+  caption, shown only while separate; dragged like the IP, snapping through `PlaneGuide`
+  `start_plane_drag("evaluation")`; part of `SV.is_dragging`), `EvaluationPlaneBar` (`MW.evaluation_bar`,
+  the row above the bottom tabs: "Evaluation plane" box, z box, "Nearest focus"; refusals to the status
+  bar), `EvaluationCaptions` (`MW.evaluation_captions`: "at the evaluation plane, z = .." bottom left of
+  every follow plot; none on detector, footprint diagram, back aperture).
 - `image_surface_view`: a curved IMG (#191): `SideImageSurface` (the curve on the SV; the
   draggable image line is thin then; selected with Move by clicking the line, curve or caption)
   and `ImageRadiusControl`, the context bar page of a selected image: "Tangential R",
@@ -201,7 +208,11 @@ report_3d, window, apertures, fold_mirrors, windows_media, detector, drop_downs,
 2. Fast path, `MW.recompute_and_redraw`: IP lock, refocus if "Lock focus", record undo (only if
    not dragging), `OM.trace_fast` (all flds in one trace), through-focus, SV redraw, spot,
    through-focus plot, teaching overlays if any are on (10-20 ms), readouts. Times shown in
-   the SV corner. With the Detector tab showing,
+   the SV corner. With a separate EP (#245) the spot and through-focus come from a second trace,
+   `OM.trace_at_evaluation_plane` (the SV keeps the whole design's), and while the EP itself is
+   dragged the plots in view are recomputed too (`MW.update_shown_plots`, not faded), if
+   they took no more than `LIVE_PLOTS_BUDGET_MS` last time (`MW.shown_plots_ms`); slower ones fade as
+   in other drags. With the Detector tab showing,
    the same trace carries its rays (`DETECTOR_RAYS`; fewer while dragging).
 3. While `MW.is_dragging()`: no SV refit, no slow-path readouts (last values kept), no
    stop check, no undo record; slow plots faded (`STALE_PLOT_OPACITY`).
@@ -437,3 +448,17 @@ an off-axis fld was impossible). N: opening a project file still takes the file'
 D: `plot_geometry.F_NUMBER_HELP` (status bar tooltip, report chip hover) is one line pointing to the docs; the
 full explanation (Zemax comparison, clipped beams) is the `SystemSummary.f_number` docstring and a warning box
 in the user docs. W: Rob: a four-line tooltip is not appropriate. X: the long text of #5 (261204).
+
+### 261204 The evaluation plane's controls sit in a row above the plots (#245)
+D: "Evaluation plane" box, z box and "Nearest focus" in a slim row above the bottom tabs; the EP a dashed
+indigo line on the SV, draggable, snapping to focal points and foci; every follow plot captioned. While the EP
+is dragged the plots in view (focus tab, middle tab, bottom right) follow live; other drags keep the fast-path rules.
+W: the IP's context-bar page shows only while the IP is selected, too hidden for the switch (#245 asked for
+"somewhere obvious"). Timing, scan relay (M-series Mac): fast path 5.2 ms coupled, 8.2 ms separate, 16.9 ms
+while dragging the EP with MTF and field curvature live.
+
+### 261204 Live plots during an EP drag only within a time budget (#245, review)
+D: while the EP is dragged, the plots in view follow it live only if `update_shown_plots` took <=
+`LIVE_PLOTS_BUDGET_MS` (40) the last time; else they fade and wait for the release.
+W: Strehl against field takes 90-840 ms (scan relay, AC254 objective): recomputed on every drag event it
+made the drag stutter. A budget adapts to slow machines; a fixed list of "slow" plots would not.

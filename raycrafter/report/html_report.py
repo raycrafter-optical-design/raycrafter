@@ -21,8 +21,11 @@ Example
 
 from __future__ import annotations
 
+import copy
+import functools
 import html
 from collections.abc import Callable
+from dataclasses import replace
 from datetime import datetime
 
 import numpy as np
@@ -33,6 +36,7 @@ from raycrafter.core.analysis import StopSetValues, airy_radius
 from raycrafter.core.back_aperture import back_aperture_index
 from raycrafter.core.beam_crossing import BeamCrossingResult
 from raycrafter.core.beam_profile import airy_name, airy_note
+from raycrafter.core.evaluation_plane import evaluated_state, evaluation_plane_text, evaluation_z
 from raycrafter.core.field_colours import field_colours
 from raycrafter.core.fields import chief_ray_angle_deg
 from raycrafter.core.fold_path import image_orientation_text
@@ -317,6 +321,63 @@ def message_html(message: str) -> str:
 """
 
 
+# The plots of the section "At the evaluation plane" (#245): key, title, width.
+EVALUATION_PLANE_CARDS = (
+    ("spot_diagram", "Spot diagram", "span-2"),
+    ("psf", "PSF", "span-2"),
+    ("mtf", "MTF", "span-2"),
+    ("ray_fan", "Ray fan", "span-3"),
+    ("field_curvature", "Field curvature", "span-3"),
+)
+# The explanation each of those cards opens, where its key is not the plot's.
+EVALUATION_CARD_KEYS = {"spot_diagram": "spot", "field_curvature": "field"}
+
+
+def at_image_plane(model: OpticalModel) -> OpticalModel:
+    """The model with its evaluation plane at the image plane, for the report's main part: a
+    shallow copy with a copy of its state while the plane is separate, else the model itself."""
+    if evaluation_z(model.state) is None:
+        return model
+    at_image = copy.copy(model)
+    at_image.state = replace(model.state, evaluation_plane_separate=False)
+    return at_image
+
+
+def evaluation_plane_section(state: OpticalState) -> str:
+    """The section "At the evaluation plane" (#245): spot, PSF, MTF, ray fan and field
+    curvature there, each saying so; "" while the evaluation plane is the image plane."""
+    z_mm = evaluation_z(state)
+    if z_mm is None:
+        return ""
+    reasons = availability.unavailable_reasons(evaluated_state(state))
+    cards = [
+        card_html(
+            "evaluation_plane",
+            f"At the evaluation plane, z = {z_mm:.1f} mm",
+            "The plots below are of the design cut off at this plane, not of the image plane",
+            "",
+            "span-6",
+        )
+    ]
+    for kind, title, width in EVALUATION_PLANE_CARDS:
+        cards.append(
+            analysis_card_html(
+                EVALUATION_CARD_KEYS.get(kind, kind),
+                title,
+                reasons.get(kind, ""),
+                html.escape(evaluation_plane_text(state)),
+                functools.partial(_evaluation_plane_svg, state, kind),
+                width,
+            )
+        )
+    return f'<div class="grid evaluation-plane">{"".join(cards)}</div>'
+
+
+def _evaluation_plane_svg(state: OpticalState, kind: str) -> str:
+    """Draw one plot of the evaluation-plane section as inline SVG."""
+    return figures.figure_to_inline_svg(figures.draw_named_plot(state, kind))
+
+
 def build_report_from_data(state_data: dict) -> str:
     """The report of a design given as ``state_to_dict`` data, e.g. sent from another process.
 
@@ -341,9 +402,13 @@ def build_report_html(model: OpticalModel) -> str:
     str
         A complete, self-contained HTML document. With no lens on the bench it only says so.
     """
-    state = model.state
-    if not state.lenses:
+    if not model.state.lenses:
         return message_html("There is no lens on the bench: add one to see its report.")
+    # The report is of the image plane; a separate evaluation plane gets its own section (#245).
+    evaluation_plane_z = evaluation_z(model.state)
+    evaluation_section = evaluation_plane_section(model.state)
+    model = at_image_plane(model)
+    state = model.state
     fast_trace = model.trace_fast()
     through_focus = model.compute_through_focus(fast_trace)
     mtf = model.compute_mtf()
@@ -363,6 +428,8 @@ def build_report_html(model: OpticalModel) -> str:
         chip_html("Image plane", f"z = {state.image_z:.1f} mm"),
         chip_html("RMS radius", rms_radius_text(spot, "µm")),
     ]
+    if evaluation_plane_z is not None:
+        chips.insert(2, chip_html("Evaluation plane", f"z = {evaluation_plane_z:.1f} mm"))
     collimation = model.compute_collimation()
     # A collimated output has no image, so no Airy radius. A system that is afocal, or nearly,
     # has no focal length or f-number worth quoting.
@@ -701,6 +768,7 @@ def build_report_html(model: OpticalModel) -> str:
   {collimated_note}
   {crossing_note}
   <div class="grid">{"".join(cards)}</div>
+  {evaluation_section}
   <footer>Click the ? beside any plot to see what it shows. Esc closes the note.</footer>
 </main>
 

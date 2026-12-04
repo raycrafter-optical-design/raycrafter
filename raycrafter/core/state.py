@@ -817,6 +817,15 @@ class OpticalState:
         a medium such as water, in which the fields are then defined (see
         ``raycrafter.core.media``). Each other gap's is ``medium_after`` of the element in
         front of it.
+    evaluation_plane_separate : bool
+        True if the image-plane analyses are worked out at the evaluation plane
+        (``evaluation_z``) instead of the image plane (#245, ``raycrafter.core.evaluation_plane``).
+        False (the default): the evaluation plane is the image plane.
+    evaluation_z : float or None
+        z of the evaluation plane chosen by the user, in mm; None if one was never chosen. It
+        is kept while the plane is not separate, so that separating it again puts it back.
+        Where it is in use is ``evaluation_plane.evaluation_z``, which moves it out of the way
+        of the lenses.
     """
 
     elements: list[AnyElement] = field(default_factory=list)
@@ -845,6 +854,8 @@ class OpticalState:
     beam_profile: BeamProfile = BeamProfile.UNIFORM
     gaussian_fill_factor: float = 1.0
     source_medium: str = "air"
+    evaluation_plane_separate: bool = False
+    evaluation_z: float | None = None
 
     @property
     def selected_field(self) -> AnyField:
@@ -942,8 +953,8 @@ class OpticalState:
         """True if the bench differs from the one imported; None if it was not imported.
 
         Which field is selected, how many rays are drawn, the detector, which element is
-        the back aperture and the names of elements and assemblies do not count, as none of
-        them changes the optics.
+        the back aperture, the evaluation plane and the names of elements and assemblies do not
+        count, as none of them changes the optics.
         """
         if self.imported_from is None:
             return None
@@ -959,6 +970,8 @@ class OpticalState:
                 selected_field_index=0,
                 rays_per_field=DEFAULT_RAYS_PER_FIELD,
                 detector=None,
+                evaluation_plane_separate=False,
+                evaluation_z=None,
                 # The size of a mirror that is switched off changes nothing.
                 scan_mirror=state.scan_mirror if state.scan_mirror.enabled else ScanMirror(),
                 # Nor does the fill factor of beams that are uniform.
@@ -991,6 +1004,28 @@ class OpticalState:
             if element.surface_count:
                 return element.z
         return AXIS_START_Z
+
+
+@dataclass
+class EvaluatedState(OpticalState):
+    """A design cut off at its evaluation plane: what the image-plane analyses are given while
+    the evaluation plane is separate (``raycrafter.core.evaluation_plane.evaluated_state``).
+
+    Its image plane is the evaluation plane, and it holds only the elements in front of it.
+
+    Attributes
+    ----------
+    whole_design : OpticalState or None
+        The design it was cut from. Its stop, which may lie behind the plane, still sets the
+        pupil: while the fields fill a stop that is not in the cut-off design, they are aimed
+        by the whole design (``raycrafter.core.stop.aiming_design``). Not compared.
+    whole_optic : object or None
+        The Optiland system of ``whole_design`` once built for aiming (``ray_launch``), kept so
+        that it is built once. Not compared.
+    """
+
+    whole_design: OpticalState | None = field(default=None, compare=False, repr=False)
+    whole_optic: object | None = field(default=None, compare=False, repr=False)
 
 
 def state_to_dict(state: OpticalState) -> dict:

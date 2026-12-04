@@ -99,6 +99,7 @@ from raycrafter import palette
 from raycrafter.core.analysis import DetectorLight
 from raycrafter.core.beam_profile import airy_note
 from raycrafter.core.detector import DETECTOR_RAYS, DRAG_DETECTOR_RAYS
+from raycrafter.core.evaluation_plane import evaluation_plane_text
 from raycrafter.core.field_colours import field_colours
 from raycrafter.core.fields import chief_ray_angle_deg
 from raycrafter.core.fold_path import image_orientation_text
@@ -130,6 +131,13 @@ from raycrafter.gui.context_bar import ContextBar, hide_title_text, put_in_title
 from raycrafter.gui.design_bar import DesignBar
 from raycrafter.gui.detector_panel import DetectorPanel
 from raycrafter.gui.element_menu import build_element_menu
+from raycrafter.gui.evaluation_plane_view import (
+    EvaluationCaptions,
+    EvaluationPlaneBar,
+    move_to_nearest_focus,
+    set_separate,
+    set_z,
+)
 from raycrafter.gui.field_editor import FieldEditor
 from raycrafter.gui.file_actions import FileActions
 from raycrafter.gui.focal_rays_panel import FocalRaysPanel
@@ -171,6 +179,10 @@ if TYPE_CHECKING:
 EDIT_MENU_TITLE = "Edit\u200b" if sys.platform == "darwin" else "Edit"
 SLOW_PLOT_DELAY_MS = 120  # the slower plots wait this long after the last change
 STALE_PLOT_OPACITY = 0.4  # the slower plots are this faded while a drag makes them out of date
+# While the evaluation plane is dragged, the plots in view follow it live only if they took no
+# longer than this the last time (#245): the Strehl ratio against field takes 0.1 to 1 s, which
+# would make the drag stutter. Slower ones are faded and wait for the release, as in other drags.
+LIVE_PLOTS_BUDGET_MS = 40.0
 STATUS_MESSAGE_MS = 5000
 PREVIOUS_DESIGN_KEY, NEXT_DESIGN_KEY = "Alt+Left", "Alt+Right"  # Option on a Mac
 STATUS_EDGE_GAP_PX = 5  # room between the status text and the window's edge
@@ -226,6 +238,7 @@ class MainWindow(QMainWindow):
         self.slow_timer = QTimer(self)
         self.slow_timer.setSingleShot(True)
         self.slow_timer.timeout.connect(self.update_slow_plots)
+        self.shown_plots_ms = 0.0  # how long ``update_shown_plots`` took the last time
 
         with contextlib.suppress(ValueError):  # nowhere to focus: leave the image plane
             self.model.autofocus(move_source=False)
@@ -356,6 +369,29 @@ class MainWindow(QMainWindow):
         self.focus_notice = FocusNotice(self)  # hidden unless a plane has left a focal point
         layout.addWidget(self.focus_notice)
         layout.addWidget(self.ipython.row, stretch=2)
+        # The evaluation plane (#245): above the plots it moves, which then say so.
+        self.evaluation_bar = EvaluationPlaneBar()
+        self.evaluation_bar.separate_toggled.connect(lambda on: set_separate(self, on))
+        self.evaluation_bar.z_chosen.connect(lambda z_mm: set_z(self, z_mm))
+        self.evaluation_bar.nearest_focus_requested.connect(lambda: move_to_nearest_focus(self))
+        layout.addWidget(self.evaluation_bar)
+        self.evaluation_captions = EvaluationCaptions(
+            [
+                self.spot_panel,
+                self.through_focus_panel,
+                self.focal_rays_panel,
+                self.psf_panel,
+                self.mtf_panel,
+                self.ray_fan_panel,
+                self.footprint_panel,
+                self.rms_vs_field_panel,
+                self.vignetting_panel,
+                self.field_curvature_panel,
+                self.distortion_panel,
+                self.wavefront_panel,
+                self.colour_panel,
+            ]
+        )
         layout.addLayout(bottom_row, stretch=3)
         self.setCentralWidget(central)
 
@@ -1028,7 +1064,14 @@ class MainWindow(QMainWindow):
         if not self.is_dragging():
             self.record_undo_step()  # after any refocus, which is part of the same step
         fast_trace = self.model.trace_fast(self.detector_ray_count())
-        through_focus = self.model.compute_through_focus(fast_trace)
+        # The spot and through-focus are those of the evaluation plane (#245), the side view's
+        # rays the whole design's: the same trace while the plane is the image plane.
+        evaluated_trace = (
+            fast_trace
+            if self.model.evaluation_z() is None
+            else self.model.trace_at_evaluation_plane()
+        )
+        through_focus = self.model.compute_through_focus(evaluated_trace)
         trace_ms = (time.perf_counter() - start) * 1000
 
         start = time.perf_counter()
@@ -1048,8 +1091,18 @@ class MainWindow(QMainWindow):
         self.tools.show_selected_aperture(fast_trace.aperture_open_diameters_mm)
         self.tools.show_selected_mirror()
         self.refresh_bench_viewer()
-        self.spot_panel.show_result(fast_trace, field_colours(state), airy_note(state))
+        self.spot_panel.show_result(evaluated_trace, field_colours(state), airy_note(state))
         self.through_focus_panel.show_result(through_focus)
+        self.evaluation_bar.show_model(self.model)
+        self.evaluation_captions.show_text(evaluation_plane_text(state))
+        # The plots in view follow the evaluation plane live while it is dragged, if they are
+        # quick enough (#245).
+        live_plots = (
+            self.side_view.evaluation_plane.is_dragging()
+            and self.shown_plots_ms <= LIVE_PLOTS_BUDGET_MS
+        )
+        if live_plots:
+            self.update_shown_plots()
         if self.spot_tabs.currentWidget() is self.detector_panel:
             self.show_detector_light(fast_trace.detector_light)
         if self.side_view.detector.selected:
@@ -1059,7 +1112,9 @@ class MainWindow(QMainWindow):
         self.status_label.show_trace(self.model, fast_trace, self.is_dragging())
         self.side_view.set_timings(trace_ms, draw_ms)
 
-        if self.is_dragging():
+        if live_plots:
+            self.slow_timer.stop()  # the plots in view are already live
+        elif self.is_dragging():
             # The slower plots wait for the mouse to be released; faded, they read as stale.
             self.slow_timer.stop()
             self.set_slow_plots_faded(True)
@@ -1120,10 +1175,17 @@ class MainWindow(QMainWindow):
         self.design_bar.refresh()  # whether the bench is now an edited design
         self.glass_readout.refresh()
         self.update_tab_availability()  # before the tabs: it may change which is in front
+        self.update_shown_plots()
+
+    def update_shown_plots(self) -> None:
+        """Recompute the slower plots in view (the others wait until selected) and un-fade
+        them. How long they took is kept in ``shown_plots_ms``."""
+        start = time.perf_counter()
         self.update_focus_tab()
         self.update_mtf_tab()
         self.update_field_tab()
         self.set_slow_plots_faded(False)
+        self.shown_plots_ms = (time.perf_counter() - start) * 1000
 
     def update_tab_availability(self) -> None:
         """Grey out the plots that mean nothing for this design (``core.availability``)."""

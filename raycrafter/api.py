@@ -83,6 +83,7 @@ from raycrafter.collimation_methods import CollimationMethods
 from raycrafter.control.link import LinkClient, LinkUnavailable
 from raycrafter.control.tools import DesignTools
 from raycrafter.core import gaps
+from raycrafter.core.evaluation_plane import evaluated_state
 from raycrafter.core.field_colours import field_colours
 from raycrafter.core.materials import material_label
 from raycrafter.core.model import OpticalModel
@@ -353,7 +354,9 @@ class Bench(
     ``raycrafter.polychromatic_methods``; image simulation in ``raycrafter.image_methods``;
     fold mirrors, and where a point of the folded path is in space, in
     ``raycrafter.fold_mirror_methods``; glass windows in ``raycrafter.window_methods``;
-    immersion media in the gaps in ``raycrafter.medium_methods``.
+    immersion media in the gaps in ``raycrafter.medium_methods``; the evaluation plane, where
+    the spot, MTF, PSF and the other image-plane analyses are worked out when it is not the
+    image plane, in ``raycrafter.plane_methods``.
 
     Parameters
     ----------
@@ -897,6 +900,11 @@ class Bench(
                 f"There is no field {field_index}; there are {len(state.fields)} field(s)"
             )
         return replace(state, selected_field_index=int(field_index))
+
+    def _evaluated(self, field_index: int | None = None) -> OpticalState:
+        """``_state``, cut off at the evaluation plane while it is separate: what the analyses
+        that follow it are given (``raycrafter.core.evaluation_plane.evaluated_state``)."""
+        return evaluated_state(self._state(field_index))
 
     def _element_info(self, state: OpticalState, index: int) -> ElementInfo:
         """The snapshot of element ``index`` in ``state``."""
