@@ -38,6 +38,7 @@ from raycrafter.core.fields import chief_ray_angle_deg
 from raycrafter.core.fold_path import image_orientation_text
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.plot_geometry import (
+    F_NUMBER_HELP,
     back_aperture_text,
     beam_profile_text,
     collimation_text,
@@ -208,10 +209,11 @@ def crossing_card(result: BeamCrossingResult) -> str:
     return card.replace("<section ", '<section id="beam-crossing" ', 1)
 
 
-def chip_html(label: str, value: str) -> str:
-    """One small summary tile at the top of the page."""
+def chip_html(label: str, value: str, help_text: str = "") -> str:
+    """One small summary tile at the top of the page, with help as hover text if given."""
+    title = f' title="{html.escape(help_text)}"' if help_text else ""
     return (
-        f'<div class="chip"><span class="label">{html.escape(label)}</span>'
+        f'<div class="chip"{title}><span class="label">{html.escape(label)}</span>'
         f'<span class="value">{value}</span></div>'
     )
 
@@ -378,7 +380,7 @@ def build_report_html(model: OpticalModel) -> str:
         image_x, image_y = fast_trace.chief_ray_image_points[state.selected_field_index]
         chips.append(chip_html("Image height", image_point_text(image_x, image_y)))
     if f_number is not None:
-        chips.append(chip_html("f-number", f_number_text(f_number)))
+        chips.append(chip_html("f-number", f_number_text(f_number), F_NUMBER_HELP))
     if airy is not None and has_image:
         chips.append(chip_html(airy_name(airy_note(state)), f"{airy * 1000:.1f} µm"))
     stop = stop_index(state)

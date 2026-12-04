@@ -804,6 +804,17 @@ def focal_length_text(focal_length_mm: float, decimals: int = 1) -> str:
     return f"{focal_length_mm:.{decimals}f} mm"
 
 
+F_NUMBER_HELP = (
+    "f-number: the focal length divided by the width of the beam that gets through every "
+    "lens.\nIt follows the light that gets through, so it grows when a lens rim, aperture or "
+    "fold mirror clips the beam\n(a clipped beam counts as the round beam of the same area).\n"
+    "Where nothing clips the beam it is the same as Zemax's image-space and working F/#. "
+    "Where a rim clips it,\nit differs: Zemax takes the whole beam and ignores apertures, "
+    "unless Float By Stop Size is on,\nwhen it sizes the beam by the stop, which need not be "
+    "what gets through."
+)
+
+
 def f_number_text(result: FNumberResult) -> str:
     """The f-number for display, e.g. "f/4.0", noting when a lens rim cuts the beam.
 
