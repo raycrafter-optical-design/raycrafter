@@ -26,6 +26,10 @@ for it (from that design's `Zemax_reference_output`) are in `test_zmx_galvo.py`.
 objective. Zemax's numbers for it (that design's `Zemax_reference_output/as_authored`) are in
 `test_zmx_twinkle_excitation.py`.
 
+`US005899585_Example01P.zmx` is the Canon EF28-80 mm zoom from the `evaluation` repo
+(`designs/from_zemax/US005899585_Example01P`), as authored (model glasses, a stop in air, fields as
+image heights). Zemax's numbers for it are in `test_wavefront_tilt.py`.
+
 Not a file: the three afocal grid distortion values in `test_zemax_values.py` were read from
 the text of Zemax's Grid Distortion for the same system with "Afocal Image Space" ticked.
 

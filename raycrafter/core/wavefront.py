@@ -25,8 +25,11 @@ image). So a wave's direction cosines are kept as optical ones too, n' times the
 phase across the image plane then grows as (n' L) x, and the NA is n' sin(theta').
 
 - The **wavefront error** is what is left of the phases after taking away their mean and
-  tilt: a tilt only moves the image sideways. Defocus stays, so it is that of the current
-  image plane. Its RMS is given in waves, each ray counted by its brightness.
+  tilt: a tilt only moves the image sideways. The tilt is a plane fitted in the normalised
+  pupil coordinates (px, py) of the rays, as Zemax does (#243), not in the rays' direction
+  cosines, which carry the wavefront's own slope: on a clipped, aberrated pupil the two planes
+  differ, and so does the RMS (6 % at 21.6 mm on US005899585). Defocus stays, so it is that of
+  the current image plane. Its RMS is given in waves, each ray counted by its brightness.
 - The **PSF** is the intensity of the sum of those plane waves around P (the Debye integral
   over the pupil), each with the amplitude of the square root of its ray's brightness
   (``beam_profile``; all alike for uniform light) times sqrt(J / N), so that the sum conserves
@@ -43,12 +46,14 @@ given only where the grid of rays can follow the phase (below); a plane far from
 has a wavefront too steep for that, and says so (``OUT_OF_FOCUS_PSF_REASON``).
 
 A **collimated output** (as in ``collimation``) still has a wavefront error and a Strehl
-ratio (#114): its wavefront is compared with a plane wave travelling along the beam, where it
-crosses the image plane, with tilt taken away. Each ray's phase is its path to a plane across
-the beam's mean direction. The Strehl ratio is the one that a perfect lens placed there would
-give, so it is computed as for an image, with that lens's direction cosines -u / f and -v / f
-for the ray at (u, v) on the plane (see ``PupilWave.against_plane_wave``). Its focal length
-cancels out of both numbers.
+ratio (#114): its wavefront is compared with a plane wave travelling along the chief ray (as
+Zemax's reference at an exit pupil at infinity: not along the beam's mean direction, which
+differs from it by the field's own aberration, #219), where it crosses the image plane, with
+tilt taken away in pupil coordinates as above. Each ray's phase is its path to a plane across
+the chief ray (the mean of the rays when the chief ray is blocked). The Strehl ratio is the
+one that a perfect lens placed there would give, so it is computed as for an image, with that
+lens's direction cosines -u / f and -v / f for the ray at (u, v) on the plane (see
+``PupilWave.against_plane_wave``). Its focal length cancels out of both numbers.
 
 With aberrations too large for the grid to follow, the rays are traced more finely, and if
 that is still not enough no PSF or Strehl ratio is given (it is far below the limit).
@@ -173,8 +178,8 @@ class PupilWave:
     spot_rms_mm: float = float("nan")  # of the rays on the image plane (geometric)
     focus_ratio: float = float("nan")  # their spread there over that leaving the last element
     divergence_urad: float = float("nan")  # RMS angle of the rays to their mean direction
-    # The same rays on a plane through P across their mean direction: the optical path to it,
-    # and where each crosses it, (u, v) from P (n x 2).
+    # The same rays on a plane through P across the chief ray: the optical path to it, and where
+    # each crosses it, (u, v) from P (n x 2).
     plane_phase_mm: np.ndarray = field(default_factory=lambda: np.empty(0))
     across_mm: np.ndarray = field(default_factory=lambda: np.empty((0, 2)))
     unavailable_reason: str = ""
@@ -256,28 +261,25 @@ class PupilWave:
             / (cell * np.sum(self.psf_ray_weights) ** 2)
         )
 
-    def _tilt_fit(self, wavelets: bool = False) -> tuple[np.ndarray, np.ndarray]:
-        """The least-squares plane (piston and tilt in L, M) through the phases, each ray
-        counted by its brightness, and what is left. The tilt is in the rays' cosines, or in
-        the wavelets' (``psf_cosines``), each counted by its weight in the PSF sum
-        (``psf_ray_weights``), for where the tilt puts the PSF."""
-        cosine_l, cosine_m = self.psf_cosines if wavelets else (self.cosine_l, self.cosine_m)
-        weights = self.psf_ray_weights if wavelets else self.amplitude
-        basis = np.column_stack([np.ones_like(cosine_l), cosine_l, cosine_m])
-        weighted = basis * weights[:, None]
-        coefficients = np.linalg.lstsq(weighted, self.phase_mm * weights, rcond=None)[0]
-        return coefficients, self.phase_mm - basis @ coefficients
+    def without_tilt(self, values: np.ndarray) -> np.ndarray:
+        """``values`` (one for each ray) less their least-squares plane in the rays' normalised
+        pupil coordinates (piston and tilt), each ray counted by its brightness: how Zemax
+        takes tilt out of the wavefront (#243)."""
+        return _fit_plane(values, self.pupil_x, self.pupil_y, self.amplitude)[1]
 
     def psf_centre_mm(self) -> tuple[float, float]:
         """Where the tilt of the wavefront puts the image: the centroid of the PSF (offsets
-        from P, mm)."""
-        coefficients = self._tilt_fit(wavelets=True)[0]
+        from P, mm). The plane is fitted in the wavelets' direction cosines (``psf_cosines``),
+        each counted by its weight in the PSF sum (``psf_ray_weights``): it is where the light
+        goes, not a convention for the error."""
+        cosine_l, cosine_m = self.psf_cosines
+        coefficients = _fit_plane(self.phase_mm, cosine_l, cosine_m, self.psf_ray_weights)[0]
         return -float(coefficients[1]), -float(coefficients[2])
 
     @property
     def error_waves(self) -> np.ndarray:
         """Each ray's wavefront error in waves, with the mean and tilt taken away."""
-        return self._tilt_fit()[1] / self.wavelength_mm
+        return self.without_tilt(self.phase_mm) / self.wavelength_mm
 
     @property
     def rms_waves(self) -> float:
@@ -299,12 +301,12 @@ class PupilWave:
         if not self.phase_mm.size:
             return float("nan")
         cosine_n = np.sqrt(self.image_index**2 - self.cosine_l**2 - self.cosine_m**2)
-        defocus = replace(self, phase_mm=cosine_n)._tilt_fit()[1]
+        defocus = self.without_tilt(cosine_n)
         weight = self.amplitude**2
         size = np.sum(weight * defocus**2)
         if not size > 0.0:
             return float("nan")
-        return float(-np.sum(weight * self._tilt_fit()[1] * defocus) / size)
+        return float(-np.sum(weight * self.without_tilt(self.phase_mm) * defocus) / size)
 
     @property
     def numerical_aperture(self) -> float:
@@ -371,6 +373,17 @@ class PupilWave:
             half_width = offsets[1] - offsets[0]  # the next look: one step either side
             pixels = 11
         return best, (float(x), float(y))
+
+
+def _fit_plane(
+    values: np.ndarray, first: np.ndarray, second: np.ndarray, weights: np.ndarray
+) -> tuple[np.ndarray, np.ndarray]:
+    """The least-squares plane a + b first + c second through ``values`` (each point counted
+    by ``weights``): its coefficients (a, b, c) and what is left of the values."""
+    basis = np.column_stack([np.ones_like(first), first, second])
+    weighted = basis * weights[:, None]
+    coefficients = np.linalg.lstsq(weighted, values * weights, rcond=None)[0]
+    return coefficients, values - basis @ coefficients
 
 
 @dataclass
@@ -591,8 +604,9 @@ def _trace_lights(
         wave.fraction_through = share(through, brightness)
 
         wave.divergence_urad = rms_divergence_urad(directions[1:][through], brightness[through])
-        wave.plane_phase_mm, wave.across_mm = _on_plane_across_beam(
-            at_start + path[own], positions, directions, point, through, index
+        chief_direction = directions[0] if arrived[own][0] else directions[1:][through].mean(axis=0)
+        wave.plane_phase_mm, wave.across_mm = _on_plane_across_chief_ray(
+            at_start + path[own], positions, directions, point, chief_direction, through, index
         )
 
         on_image = positions[1:, :2][through]
@@ -669,30 +683,35 @@ def _directions_from_sphere(
     return np.where(inside[:, None], toward, directions)
 
 
-def _on_plane_across_beam(
+def _on_plane_across_chief_ray(
     path_mm: np.ndarray,
     positions: np.ndarray,
     directions: np.ndarray,
     point: np.ndarray,
+    chief_direction: np.ndarray,
     through: np.ndarray,
     index: float = 1.0,
 ) -> tuple[np.ndarray, np.ndarray]:
-    """The rays that get through, carried to the plane through ``point`` across their mean
-    direction: their optical path there (less its mean: only differences matter), and where
-    they cross it, (u, v) from ``point`` with u near x and v near y.
+    """The rays that get through, carried to the plane through ``point`` across the chief ray:
+    their optical path there (less its mean: only differences matter), and where they cross it,
+    (u, v) from ``point`` with u near x and v near y.
+
+    The plane is across the chief ray and not the rays' mean direction, as Zemax's reference
+    for a collimated output (#219): the two differ by the field's own aberration, which
+    changed the RMS wavefront by up to 1 % on the Keplerian telescope.
 
     ``path_mm``, ``positions`` and ``directions`` are those of every ray where it ends, the
-    chief ray first; ``through`` picks out the grid rays that arrive. ``index`` is that of
-    the medium they are in.
+    chief ray first; ``through`` picks out the grid rays that arrive. ``chief_direction`` is
+    that of the chief ray (the mean direction of the rays if it is blocked). ``index`` is that
+    of the medium they are in.
     """
-    mean = directions[1:][through].mean(axis=0)
-    mean = mean / np.linalg.norm(mean)
-    to_plane_mm = (point - positions) @ mean / (directions @ mean)
+    normal = chief_direction / np.linalg.norm(chief_direction)
+    to_plane_mm = (point - positions) @ normal / (directions @ normal)
     phase = path_mm + index * to_plane_mm
     from_point = positions + to_plane_mm[:, None] * directions - point
-    u_axis = np.cross([0.0, 1.0, 0.0], mean)
+    u_axis = np.cross([0.0, 1.0, 0.0], normal)
     u_axis = u_axis / np.linalg.norm(u_axis)
-    axes = np.column_stack([u_axis, np.cross(mean, u_axis)])
+    axes = np.column_stack([u_axis, np.cross(normal, u_axis)])
     phase = phase[1:][through]
     return phase - phase.mean(), from_point[1:][through] @ axes
 

@@ -7,7 +7,7 @@ the rays and describes the reference sphere). As in Zemax neither tilt nor defoc
 away, so the map is that of the current image plane: a tilt shows the image is not centred on
 the chief ray, and a bowl that it is out of focus. Where the chief ray is blocked, the paths
 are measured from the mean of the rays that get through. A collimated output is compared with
-a plane wave across the beam (``PupilWave.against_plane_wave``), as for its Strehl ratio.
+a plane wave across the chief ray (``PupilWave.against_plane_wave``), as for its Strehl ratio.
 
 - ``compute_wavefront_map``: the selected field, a square grid of rays over the pupil.
 - ``compute_opd_fan``: the selected field at every wavelength of the design's fields, a fan of
