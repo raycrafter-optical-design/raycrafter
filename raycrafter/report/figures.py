@@ -30,6 +30,7 @@ from raycrafter.core.back_aperture import has_no_size
 from raycrafter.core.beam_profile import airy_note
 from raycrafter.core.dispersion import compute_dispersion_spectrum
 from raycrafter.core.distortion import DistortionResult, compute_distortion
+from raycrafter.core.evaluation_plane import evaluated_state, evaluation_plane_text
 from raycrafter.core.field_colours import field_colours
 from raycrafter.core.field_sweep import (
     BackApertureResult,
@@ -991,6 +992,31 @@ PLOT_KINDS = (
 
 # The plots of ``aberration_figures`` (#229).
 ABERRATION_PLOTS = ("wavefront_map", "opd_fan", "encircled_energy", "incident_angles", "seidel")
+# The plots worked out at the evaluation plane while it is separate (#245); the others are of
+# the whole design and its image plane.
+EVALUATION_PLANE_PLOTS = (
+    "spot_diagram",
+    "through_focus",
+    "mtf",
+    "ray_fan",
+    "field_curvature",
+    "grid_distortion",
+    "distortion",
+    "footprint",
+    "rms_vs_field",
+    "vignetting",
+    "psf",
+    "wavefront_vs_field",
+    "colour_spot",
+    "colour_mtf",
+    "focal_shift",
+    "focal_rays",
+    "wavefront_map",
+    "opd_fan",
+    "encircled_energy",
+    "incident_angles",
+)
+EVALUATION_CAPTION_TOP = 0.9  # of the figure's height: room left above the plot for the caption
 
 
 def draw_named_plot(state: OpticalState, kind: str, fill_beams: bool = False) -> Figure:
@@ -998,9 +1024,17 @@ def draw_named_plot(state: OpticalState, kind: str, fill_beams: bool = False) ->
     ``fill_beams`` is for "footprint_diagram" only (see there).
 
     A picture of the image (``fold_path.ORIENTED_PLOTS``) says, in a footnote, if the folds
-    of the design make the real image a mirror image of it.
+    of the design make the real image a mirror image of it. The plots of
+    ``EVALUATION_PLANE_PLOTS`` are worked out at the evaluation plane while it is separate, and
+    say so at the top (#245).
     """
-    figure = _draw_plot(state, kind, fill_beams)
+    caption = evaluation_plane_text(state) if kind in EVALUATION_PLANE_PLOTS else ""
+    figure = _draw_plot(evaluated_state(state) if caption else state, kind, fill_beams)
+    if caption:  # so that no one takes it for the image plane
+        figure.text(
+            0.5, 0.995, caption, ha="center", va="top", fontsize=8, color=palette.EVALUATION_PLANE
+        )
+        figure.subplots_adjust(top=min(figure.subplotpars.top, EVALUATION_CAPTION_TOP))
     note = image_orientation_text(state) if kind in ORIENTED_PLOTS else ""
     if note:
         figure.text(0.01, 0.003, note, fontsize=7, color=palette.TEXT_MUTED, va="bottom", wrap=True)

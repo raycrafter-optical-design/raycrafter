@@ -47,6 +47,10 @@ integration `test_report.py`; gui `test_report_3d`.
   in place of the source plane's disc.
   Viewers fit the camera to `Scene.bounds` (app) and the scene's bounding box (report), so the folded design is framed. The data
   format is unchanged (v1): "mirror" is only a new `kind`, which the viewers treat as any other.
+- EP (#245): `r.figures.EVALUATION_PLANE_PLOTS` are drawn by `draw_named_plot` on `evaluated_state`, captioned at
+  the top. `r.html_report`: the main part runs on `at_image_plane(model)` (coupled copy); a separate EP adds
+  `evaluation_plane_section` (spot, PSF, MTF, ray fan, field curvature; `EXPLANATIONS["evaluation_plane"]`)
+  and an "Evaluation plane" chip.
 - `r.figures`: matplotlib figures (`draw_*`; `PLOT_KINDS` and `draw_named_plot`, used by
   scripts and agents).
 - `r.glass_figures` (`draw_transmission`, `draw_dispersion`), `r.glass_report` (`glass_chips`,
@@ -109,3 +113,9 @@ D: each glass element reaches its wider face; the narrower is flat from its rim 
 side view, report, 3D, STEP and gap clearance. Only lenses with their own surface apertures are
 drawn element by element, with blades about openings in air; others as before.
 W: Rob agreed to the flat step; it keeps catalogue lenses looking as they did.
+
+### 261204 The report keeps the image plane; the evaluation plane gets a section (#245)
+D: while the EP is separate the report's main part is of the IP (a coupled copy of the model), followed by
+"At the evaluation plane, z = .. mm": spot, PSF, MTF, ray fan, field curvature, each captioned. Rob's
+decision 3.
+W: a reader of the report expects the image plane; the section shows what the user was looking at.

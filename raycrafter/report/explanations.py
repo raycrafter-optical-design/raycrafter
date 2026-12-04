@@ -6,6 +6,20 @@ and so the GUI can reuse it later.
 """
 
 EXPLANATIONS = {
+    "evaluation_plane": (
+        "At the evaluation plane",
+        [
+            "The plots of this section are worked out at the <b>evaluation plane</b>, a plane "
+            "chosen along the axis, instead of at the image plane: what the light is doing there, "
+            "such as at the intermediate image of a relay or 1f behind a scan lens.",
+            "The design is cut off at the plane. The elements behind it are left out, as the "
+            "light has not reached them yet, but a stop behind it still sets which light is "
+            "traced (the rays are aimed through it). The plane is flat, in the medium of the gap "
+            "it is in; the curved image surface and the detector stay with the image plane.",
+            "Where the light is collimated at the plane, the plots say so, as for a collimated "
+            "output. The rest of this report is of the image plane.",
+        ],
+    ),
     "colour_spot": (
         "Spot at all wavelengths",
         [
