@@ -21,10 +21,13 @@ from __future__ import annotations
 import copy
 from dataclasses import dataclass, replace
 
+import numpy as np
+
 from raycrafter.core.history import same_design
-from raycrafter.core.state import OpticalState
+from raycrafter.core.state import AnyField, BeamField, OpticalState
 
 MAX_NAME_LENGTH = 60
+POSITION_TOLERANCE = 1e-6  # degrees or mm: fields this close are at the same place
 
 
 @dataclass
@@ -155,7 +158,43 @@ def design_for_bench(designs: list[NamedDesign], name: str, bench: OpticalState)
     """
     chosen = copy.deepcopy(find(designs, name).state)
     chosen.imported_from = bench.imported_from
+    chosen.selected_field_index = equivalent_field_index(bench, chosen)
     return chosen
+
+
+def _field_position(light: AnyField) -> tuple[float, ...]:
+    """Where a field is: a beam's angles, or an object point's heights."""
+    if isinstance(light, BeamField):
+        return (light.angle_deg, light.angle_x_deg)
+    return (light.height_y_mm, light.height_x_mm)
+
+
+def equivalent_field_index(old: OpticalState, new: OpticalState) -> int:
+    """The number of the field of ``new`` that stands for ``old``'s selected one (#247).
+
+    Switching designs keeps the user's chosen field, so that designs compare at the same field:
+    the field of the same kind at the same angle (beams) or height (object points), at the
+    nearest wavelength. With no such field, the field of the same number if both designs have
+    as many fields, else 0.
+    """
+    count = len(new.fields)
+    if not 0 <= old.selected_field_index < len(old.fields):
+        return 0
+    wanted = old.fields[old.selected_field_index]
+    same_place = [
+        number
+        for number, light in enumerate(new.fields)
+        if type(light) is type(wanted)
+        and np.allclose(_field_position(light), _field_position(wanted), atol=POSITION_TOLERANCE)
+    ]
+    if same_place:
+        return min(
+            same_place,
+            key=lambda number: abs(new.fields[number].wavelength_nm - wanted.wavelength_nm),
+        )
+    if len(old.fields) == count and old.selected_field_index < count:
+        return old.selected_field_index
+    return 0
 
 
 def matching_design(

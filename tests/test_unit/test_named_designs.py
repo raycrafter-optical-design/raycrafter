@@ -214,3 +214,20 @@ def test_bench_and_agent_tools(tmp_path):
     readouts = tools.compare_designs()["designs"][0]["readouts"]
     assert readouts["Elements"] == "ACT508-200-A" and "EFL" in readouts
     json.dumps(tools.list_designs(), allow_nan=False)
+
+
+def test_a_switch_keeps_the_field_at_the_same_angle_else_the_same_number_else_the_first():
+    from raycrafter.core.named_designs import equivalent_field_index
+    from raycrafter.core.state import BeamField, OpticalState
+
+    def beams(*angles: float, wavelength_nm: float = 555.0) -> OpticalState:
+        return OpticalState(
+            fields=[BeamField(angle_deg=a, wavelength_nm=wavelength_nm) for a in angles]
+        )
+
+    old = beams(0.0, 2.0, 5.0)
+    old.selected_field_index = 1
+    assert equivalent_field_index(old, beams(5.0, 0.0, 2.0)) == 2
+    assert equivalent_field_index(old, beams(1.0, 3.0, 6.0)) == 1  # counts match
+    assert equivalent_field_index(old, beams(1.0, 3.0)) == 0
+    assert equivalent_field_index(old, beams(2.0, 2.0, wavelength_nm=600.0)) == 0
