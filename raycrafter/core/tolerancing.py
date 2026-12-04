@@ -395,9 +395,8 @@ def _focus_parabola(wave: PupilWave) -> tuple[float, float, float]:
     a + 2 b t + c t^2 (see the module docstring and ``PupilWave.best_focus_offset_mm``)."""
     weight = wave.amplitude**2
     weight = weight / weight.sum()
-    cosine_n = np.sqrt(wave.image_index**2 - wave.cosine_l**2 - wave.cosine_m**2)
     error = wave.without_tilt(wave.phase_mm) / wave.wavelength_mm
-    defocus = wave.without_tilt(cosine_n) / wave.wavelength_mm
+    defocus = wave.without_tilt(wave.defocus_term()) / wave.wavelength_mm
     return (
         float(np.sum(weight * error**2)),
         float(np.sum(weight * error * defocus)),

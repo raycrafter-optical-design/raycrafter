@@ -233,6 +233,8 @@ def defocused_wave(waves: float, gaussian: bool) -> PupilWave:
         cosine_m=0.05 * y,
         row=row,
         column=column,
+        pupil_x=x,
+        pupil_y=y,
         amplitude=amplitude,
     )
 

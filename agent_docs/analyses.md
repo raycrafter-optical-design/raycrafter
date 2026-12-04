@@ -344,7 +344,8 @@ result's `airy_note`, `figures.note_airy`, `analysis_panels.show_airy_note`).
 - Tilt is removed from phases in pupil coordinates (`PupilWave.without_tilt`), never in the rays'
   cosines (they carry the wavefront's own slope: 6 % of RMS on a clipped aberrated pupil, #243). The
   one fit in cosines is `psf_centre_mm` (where the light goes, the wavelets' cosines). Any new
-  tilt-free quantity (RMS, best focus, a focus parabola) calls `without_tilt`; do not refit.
+  tilt-free quantity (RMS, best focus, a focus parabola) calls `without_tilt`; do not refit. Moving the
+  IP moves P along the chief ray, a sideways part that is no longer tilt: `PupilWave.defocus_term`.
 - Collimated output: phases are on a plane across the chief ray (the mean direction of the rays
   if it is blocked), not across their mean direction: Zemax's reference, and the mean direction
   moves with the field's own aberration (keplerian_telescope_no_eye RMS 1 % high, #219).

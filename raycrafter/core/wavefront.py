@@ -161,6 +161,9 @@ class PupilWave:
     wavelet_l: np.ndarray = field(default_factory=lambda: np.empty(0))
     wavelet_m: np.ndarray = field(default_factory=lambda: np.empty(0))
     image_index: float = 1.0  # n', of the medium the image is in
+    # The chief ray's slopes dx/dz, dy/dz at the image (the mean ray's if it is blocked): how P
+    # moves when the image plane does.
+    chief_slope: tuple[float, float] = (0.0, 0.0)
     # Its place in the grid across the pupil.
     row: np.ndarray = field(default_factory=lambda: np.empty(0, dtype=int))
     column: np.ndarray = field(default_factory=lambda: np.empty(0, dtype=int))
@@ -288,20 +291,27 @@ class PupilWave:
             return float("nan")
         return float(np.sqrt(np.average(self.error_waves**2, weights=self.amplitude**2)))
 
+    def defocus_term(self) -> np.ndarray:
+        """What moving the image plane by t (mm) adds to each ray's phase, divided by t: P, where
+        the chief ray meets the plane, moves by t (slope_x, slope_y, 1) along that ray, which adds
+        t (N + slope_x L + slope_y M) to the phase of a ray with optical direction cosines
+        (L, M, N). (Where the tilt was taken out in the cosines, the sideways part was tilt too;
+        taken out in pupil coordinates it is not.)"""
+        cosine_n = np.sqrt(self.image_index**2 - self.cosine_l**2 - self.cosine_m**2)
+        slope_x, slope_y = self.chief_slope
+        return cosine_n + slope_x * self.cosine_l + slope_y * self.cosine_m
+
     def best_focus_offset_mm(self) -> float:
         """How far behind the image plane (mm) the RMS wavefront error is smallest.
 
-        Moving the plane by t carries P along the axis, which adds t N to the phase of a ray
-        with optical direction cosine N (n' times the ray's); a sideways move of P adds only
-        tilt, which is taken away. So
-        with e the error now and f what is left of N without its mean and tilt, the error is
+        Moving the plane by t adds t f to the phase of each ray (``defocus_term``). So with e
+        the error now and f what is left of it without its mean and tilt, the error is
         e + t f, and its variance is smallest at t = -sum(e f) / sum(f^2), each ray counted by
         its brightness. This is exact: nothing is traced again. NaN for parallel rays.
         """
         if not self.phase_mm.size:
             return float("nan")
-        cosine_n = np.sqrt(self.image_index**2 - self.cosine_l**2 - self.cosine_m**2)
-        defocus = self.without_tilt(cosine_n)
+        defocus = self.without_tilt(self.defocus_term())
         weight = self.amplitude**2
         size = np.sum(weight * defocus**2)
         if not size > 0.0:
@@ -597,6 +607,12 @@ def _trace_lights(
         wave.wavelet_l = index * wave_directions[1:, 0][through]
         wave.wavelet_m = index * wave_directions[1:, 1][through]
         wave.image_index = index
+        chief_slope = (
+            directions[0, :2] / directions[0, 2]
+            if arrived[own][0]
+            else (directions[1:, :2][through] / directions[1:, 2:][through]).mean(axis=0)
+        )
+        wave.chief_slope = (float(chief_slope[0]), float(chief_slope[1]))
         wave.row, wave.column = row[through], column[through]
         wave.pupil_x, wave.pupil_y = grid_x[through], grid_y[through]
         brightness = ray_weights(state, light, pupil_x, pupil_y)[1:]
