@@ -17,6 +17,9 @@ traced unfolded (see ``fold_mirrors``). Behind each element is the medium of its
 unless it is filled (``media``, #186), and the object surface is in the medium of the source
 plane.
 
+A design with build errors (``perturbation.PerturbedState``, for tolerancing) has its misaligned
+lenses moved and turned once every surface is added (``perturbation.misalign``).
+
 Every lens surface is given its clear aperture, so rays that pass outside a lens's rim are
 blocked: Optiland sets their intensity to zero, and the analyses leave them out. Without
 this, a beam wider than a lens was traced through the (non-existent) continuation of its
@@ -47,6 +50,7 @@ from raycrafter.core.image_surface import (
     image_shape,
 )
 from raycrafter.core.model_glass import ZemaxModelGlass, d_line_numbers_of_e_line_glass
+from raycrafter.core.perturbation import misalign
 from raycrafter.core.prescription import (
     E_LINE,
     LensSurface,
@@ -408,6 +412,8 @@ def _add_element_and_image_surfaces(optic: Optic, state: OpticalState) -> None:
             surface_index += 1
     # The image is in the gap's medium too: a ray's slope there is its slope in that medium.
     _add_image_surface(optic, state, surface_index, state.image_medium())
+    # A build with misaligned lenses (a tolerance analysis, ``perturbation``) has them moved.
+    misalign(optic, state)
 
 
 def _add_image_surface(optic: Optic, state: OpticalState, index: int, medium: str) -> None:

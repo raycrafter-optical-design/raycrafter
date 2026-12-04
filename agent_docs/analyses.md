@@ -95,8 +95,8 @@ choose, as Zemax's plot, else -1 to 1) and
 - `c.best_focus`: where straight rays have their smallest RMS, from positions and slopes:
   `best_focus_offset` (flat), `best_offset_on_image` (curved IP). Used by `c.focusing`,
   `c.focal_rays`, `c.focus_curves`, `c.key_planes`; its own module so they import no cycle.
-- `c.overlays`: `exit_pupil_distance_mm` (the exit pupil from the chief ray's end point and
-  direction; for `c.wavefront`); `compute_annotations` -> `Annotations` (teaching overlays, #85): real chief and
+- `c.overlays`: `exit_pupil_distance_mm` (the exit pupil from where a near-axis chief ray and the
+  axis ray separate, so a misaligned build (#252) keeps it; for `c.wavefront`); `compute_annotations` -> `Annotations` (teaching overlays, #85): real chief and
   marginal rays (aimed through the stop), stop and paraxial pupils (near-axis rays' axis
   crossings), cardinal points (OL paraxial of the lenses alone) and lengths; groups `RAYS`
   `PUPILS` `CARDINAL` `LENGTHS`. Wording in `r.explanations.TEACHING_EXPLANATIONS`.

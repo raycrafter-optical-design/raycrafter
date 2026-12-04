@@ -2,12 +2,13 @@
 
 ## Scope
 `c.optic_builder` `c.ray_launch` `c.aiming` `c.scan_mirror` `c.beam_profile` `c.fields`
-`c.field_colours` `c.prescription` `c.materials` `c.glass_catalogues` `c.model_glass`.
+`c.field_colours` `c.prescription` `c.materials` `c.glass_catalogues` `c.model_glass`
+`c.perturbation`.
 Tests: unit `test_glass_names` (which glass a name means; Zemax's indices), `test_model_glass` (Zemax's model glass formula against its indices), `test_physics` (ACT508-200-A BFL etc.; must always pass) `test_fast_trace`
 `test_stop` `test_rim_inset` `test_fields` `test_field_colours` `test_finite_object` `test_paraxial_lens`
 `test_prescription` `test_aspheres` `test_scan_mirror` `test_beam_profile` `test_windows`
 (materials, e-line model glass) `test_round_across_beam` `test_underfilled_mirror`
-`test_overlapping_surfaces`.
+`test_overlapping_surfaces` `test_perturbation` (each build error against an exact result).
 
 ## Map
 - `c.prescription`: `LensSurface` (sphere, conic or even asphere; sag formula in the module
@@ -23,6 +24,14 @@ Tests: unit `test_glass_names` (which glass a name means; Zemax's indices), `tes
   module docstring has the formula and where it came from. Do not use OL's `AbbeMaterial`.
 - `c.materials`: materials offered by name (`WINDOW_MATERIALS`), the OL data set where OL's
   pick by name is poor (`optiland_source`: diamond = Peter 1923), labels (`material_label`), `named_material` and `resolve_material` (name, label or custom index + Abbe number, for scripts and agents).
+- `c.perturbation` (#252): build errors for tolerancing, never bench state. `ElementErrors` (per
+  element: decentre, tilt, wedge in x/y, focal length %, centre thickness, gap; `ERROR_KINDS`);
+  `perturbed(OS, errors by element index)` -> a copy: radii scaled by (1 + %), first glass
+  thickened, elements behind and IP (and EP z) moved by thickness + gap changes; misaligned
+  lenses -> `PerturbedState` (an OS subclass) with `misalignments` by element id, applied by
+  `misalign` when `c.optic_builder` builds the `Optic` (each surface's OL `cs` x, y, z, rx, ry,
+  rz). Tilt about mid-thickness on the axis; wedge = back surface turned about its vertex.
+  Zero errors -> a plain equal OS. Used by the tolerance analysis.
 - `c.optic_builder`: OS -> OL `Optic` (`build_optic`), rebuilt on every update; `glass` (cached,
   shared by every build); clear apertures on every lens surface (its own, else the lens's); a set iris is a flat surface,
   an open one has none; the OL stop is the first lens surface, or the element the flds fill

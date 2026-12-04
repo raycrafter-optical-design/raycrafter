@@ -1,0 +1,161 @@
+"""Build errors applied to a design for tolerancing (#252, ``raycrafter.core.perturbation``).
+
+Each kind of error is checked against an exact result: a decentred ideal lens moves its image
+by the decentre, a tilted plate shifts a beam sideways by Snell's law, a wedged plate turns it
+by the prism's deviation, and a scaled singlet has its focal length scaled.
+"""
+
+import math
+
+import numpy as np
+import pytest
+
+from raycrafter import Bench
+from raycrafter.core.optic_builder import build_optic
+from raycrafter.core.overlays import exit_pupil_distance_mm
+from raycrafter.core.perturbation import ElementErrors, PerturbedState, perturbed
+from raycrafter.core.state import PlacedLens
+from raycrafter.core.wavefront import trace_wavefronts
+
+PLATE_INDEX = 1.5  # a model glass, so the index is known
+PLATE_THICKNESS_MM = 10.0
+
+
+def chief_point_mm(state) -> np.ndarray:
+    """Where the selected field's chief ray meets the image plane."""
+    (wave,) = trace_wavefronts(state, [state.selected_field], 33)
+    return np.array(wave.chief_point_mm)
+
+
+def plate_bench() -> Bench:
+    """A flat plate of index 1.5 in a collimated beam, the image plane 100 mm behind it."""
+    bench = Bench(empty=True)
+    bench.add_window(
+        front_z_mm=100.0,
+        thickness_mm=PLATE_THICKNESS_MM,
+        refractive_index=PLATE_INDEX,
+        abbe_number=60.0,
+    )
+    bench.set_field(
+        0, diameter_mm=2.0, wavelength_nm=587.5618
+    )  # the d line, where the index is 1.5
+    bench.set_image_z(210.0)
+    return bench
+
+
+def test_no_errors_give_the_design_itself():
+    state = Bench().state()
+    for errors in ({}, {0: ElementErrors()}):
+        copy = perturbed(state, errors)
+        assert not isinstance(copy, PerturbedState) and copy == state
+    (design,) = trace_wavefronts(state, [state.selected_field], 33)
+    (build,) = trace_wavefronts(perturbed(state, {}), [state.selected_field], 33)
+    np.testing.assert_array_equal(design.phase_mm, build.phase_mm)
+
+
+def test_a_decentred_ideal_lens_moves_the_image_by_the_decentre():
+    bench = Bench(empty=True)
+    bench.add_paraxial_lens(100.0)
+    bench.set_field(0, diameter_mm=4.0, wavelength_nm=633.0)
+    bench.autofocus()
+    state = bench.state()
+    for decentre_x_mm, decentre_y_mm in ((0.1, 0.0), (0.0, -0.25), (0.03, 0.04)):
+        build = perturbed(state, {0: ElementErrors(decentre_x_mm, decentre_y_mm)})
+        np.testing.assert_allclose(chief_point_mm(build), [decentre_x_mm, decentre_y_mm], atol=1e-9)
+        (wave,) = trace_wavefronts(build, [state.selected_field], 33)
+        assert wave.rms_waves < 1e-6  # still a perfect image (ideal-lens path, off its axis)
+
+
+def test_a_decentred_singlet_moves_the_image_by_the_decentre():
+    bench = Bench(empty=True)
+    bench.add_lens("LA1509-A")  # f = 100 mm
+    bench.set_field(0, diameter_mm=2.0, wavelength_nm=633.0)
+    bench.autofocus()
+    state = bench.state()
+    build = perturbed(state, {0: ElementErrors(decentre_y_mm=0.1)})
+    (wave,) = trace_wavefronts(build, [state.selected_field], 33)
+    centre_mm = np.array(wave.chief_point_mm) + np.array(wave.psf_centre_mm())
+    # The image of an infinite object is on the lens's axis, wherever the lens is.
+    np.testing.assert_allclose(centre_mm, [0.0, 0.1], atol=0.5e-3)
+
+
+def test_a_tilted_plate_shifts_the_beam_as_snells_law_says():
+    state = plate_bench().state()
+    tilt_deg = 2.0
+    for errors, axis in (
+        (ElementErrors(tilt_x_deg=tilt_deg), 1),
+        (ElementErrors(tilt_y_deg=tilt_deg), 0),
+    ):
+        shift_mm = chief_point_mm(perturbed(state, {0: errors}))
+        angle = math.radians(tilt_deg)
+        expected_mm = (
+            PLATE_THICKNESS_MM
+            * math.sin(angle)
+            * (1.0 - math.cos(angle) / math.sqrt(PLATE_INDEX**2 - math.sin(angle) ** 2))
+        )
+        # The model glass's index at the d line is 1.5 to a few parts in 10^6.
+        assert abs(shift_mm[axis]) == pytest.approx(expected_mm, rel=1e-5)
+        assert shift_mm[1 - axis] == pytest.approx(0.0, abs=1e-12)
+
+
+def test_a_wedged_plate_turns_the_beam_by_the_prism_deviation():
+    state = plate_bench().state()
+    wedge_deg = 0.5
+    shift_mm = chief_point_mm(perturbed(state, {0: ElementErrors(wedge_x_deg=wedge_deg)}))
+    wedge = math.radians(wedge_deg)
+    deviation = math.asin(PLATE_INDEX * math.sin(wedge)) - wedge
+    # The ray leaves the back of the plate (z = 110 mm, on the axis) and goes 100 mm on.
+    assert abs(shift_mm[1]) == pytest.approx(100.0 * math.tan(deviation), rel=1e-4)
+
+
+def test_a_rigid_tilt_turns_the_lens_about_its_centre():
+    """A plate turned about its own centre leaves a ray through that centre where it was."""
+    state = plate_bench().state()
+    build = perturbed(state, {0: ElementErrors(tilt_x_deg=1.0)})
+    optic = build_optic(build)
+    front, back = optic.surfaces.surfaces[1].geometry.cs, optic.surfaces.surfaces[2].geometry.cs
+    # The two vertices move opposite ways across the axis, by half the thickness times sin.
+    half_mm = 0.5 * PLATE_THICKNESS_MM * math.sin(math.radians(1.0))
+    assert float(front.y) == pytest.approx(half_mm) and float(back.y) == pytest.approx(-half_mm)
+
+
+def test_a_focal_length_error_scales_the_focal_length():
+    bench = Bench(empty=True)
+    bench.add_lens("LA1509-A")
+    bench.flip_lens(0)
+    state = bench.state()
+    design_mm = float(build_optic(state).paraxial.f2())
+    build = perturbed(state, {0: ElementErrors(focal_length_percent=1.0)})
+    assert float(build_optic(build).paraxial.f2()) == pytest.approx(1.01 * design_mm, rel=2e-4)
+    # The flipped lens comes back unflipped, in the order the light meets its surfaces.
+    lens = build.elements[0]
+    assert isinstance(lens, PlacedLens) and not lens.flipped
+
+
+def test_thickness_and_gap_errors_move_what_is_behind():
+    bench = Bench(empty=True)
+    bench.add_lens("AC254-100-A")
+    bench.add_lens("AC254-050-A", front_z_mm=150.0)
+    state = bench.state()
+    build = perturbed(
+        state, {0: ElementErrors(centre_thickness_mm=0.2, gap_mm=0.05), 1: ElementErrors(gap_mm=1)}
+    )
+    assert build.elements[0].z == state.elements[0].z
+    assert build.elements[0].thickness == pytest.approx(state.elements[0].thickness + 0.2)
+    assert build.elements[1].z == pytest.approx(state.elements[1].z + 0.25)
+    assert build.image_z == pytest.approx(state.image_z + 1.25)
+    with pytest.raises(ValueError, match="no glass"):
+        perturbed(state, {0: ElementErrors(centre_thickness_mm=-100.0)})
+
+
+def test_the_exit_pupil_of_a_misaligned_build_is_the_designs():
+    """The pupil is found from the difference of two rays, so a decentre that bends the axis
+    does not move it (a single near-axis ray put it 1 mm from the image)."""
+    bench = Bench(empty=True)
+    bench.add_lens("AC254-100-A")
+    bench.add_lens("AC254-050-A", front_z_mm=150.0)
+    bench.autofocus()
+    state = bench.state()
+    design_mm = exit_pupil_distance_mm(state)
+    build = perturbed(state, {0: ElementErrors(decentre_x_mm=0.05, tilt_y_deg=0.05)})
+    assert exit_pupil_distance_mm(build) == pytest.approx(design_mm, rel=1e-3)

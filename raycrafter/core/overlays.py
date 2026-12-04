@@ -181,21 +181,28 @@ def exit_pupil_distance_mm(state: OpticalState) -> float | None:
     if isinstance(on_axis, BeamField):  # an offset beam does not cross the axis at the pupil
         on_axis = replace(on_axis, offset_mm=0.0, offset_x_mm=0.0)
     light = _slightly_off_axis(on_axis, state)
-    launched, unaimable = launch_fields_reporting(state, [light], optic, np.zeros(1), np.zeros(1))
+    # The ray on the axis is traced too, and the pupil found from the difference of the two:
+    # in a centred design it stays on the axis, so this changes nothing, but in a build with a
+    # lens decentred or tilted (``perturbation``, tolerancing) the axis is bent too.
+    launched, unaimable = launch_fields_reporting(
+        state, [on_axis, light], optic, np.zeros(1), np.zeros(1)
+    )
     if unaimable:
         return None
     rays = trace_rays(optic, join_rays(launched))
-    if not transmitted(rays)[0]:
+    if not transmitted(rays).all():
         return None
-    position = np.array([float(getattr(rays, name)[0]) for name in "xy"])
-    heading = np.array([float(getattr(rays, name)[0]) for name in "LMN"])
-    axis_across = int(np.argmax(np.abs(heading[:2])))  # the sideways direction it moves most in
-    if abs(heading[axis_across]) < MIN_PUPIL_SLOPE:
+    position = np.array([[float(getattr(rays, name)[n]) for name in "xy"] for n in (0, 1)])
+    heading = np.array([[float(getattr(rays, name)[n]) for name in "LMN"] for n in (0, 1)])
+    turned = heading[1, :2] - heading[0, :2]
+    axis_across = int(np.argmax(np.abs(turned)))  # the sideways direction it moves most in
+    if abs(turned[axis_across]) < MIN_PUPIL_SLOPE:
         return None
-    along_ray_mm = position[axis_across] / heading[axis_across]  # from the axis to the image
+    # From where the two rays cross to the image.
+    along_ray_mm = (position[1, axis_across] - position[0, axis_across]) / turned[axis_across]
     if abs(along_ray_mm) > LARGEST_PUPIL_DISTANCE_MM:
         return None
-    return float(along_ray_mm * heading[2])
+    return float(along_ray_mm * heading[1, 2])
 
 
 def _on_axis(light: AnyField) -> AnyField:
