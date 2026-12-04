@@ -52,6 +52,9 @@ integration `test_report.py`; gui `test_report_3d`.
 - `r.glass_figures` (`draw_transmission`, `draw_dispersion`), `r.glass_report` (`glass_chips`,
   `glass_cards`: the tiles and the two cards with their tables, only with real glass).
 - `r.wavefront_figures`: `draw_psf`, `draw_wavefront_vs_field`.
+- `r.footprint_figures`: `draw_footprint_diagram` (#238; `PLOT_KINDS` `footprint_diagram`, a
+  card in `r.html_report`: legend, aperture circle and Zemax's numbers beside the plot). The
+  "footprint" card is titled "Field of view".
 - `r.aberration_figures` (`draw_wavefront_map`, `draw_opd_fan`, `draw_encircled_energy`,
   `draw_incident_angles`, `draw_seidel`) and `r.aberration_report` (`wavefront_detail_cards`:
   two rows of two after the PSF cards; `seidel_card`: full width with tables, after the colour

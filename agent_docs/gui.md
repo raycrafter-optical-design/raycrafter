@@ -6,13 +6,13 @@ Tests: unit `test_scaled_slider` `test_compile_notice` `test_view_3d` `test_gui_
 `test_recent_files`; all of
 `tests/test_integration/gui/` (fixtures in its `conftest.py`, shared helpers `helpers.py`, one
 file per area: ipython, placing, gaps, assemblies, fields, lens_browser, side_view, files, undo,
-report_3d, window, apertures, fold_mirrors, windows_media, detector, drop_downs, stop, key_planes, sweeps, focal_rays, named_designs, teaching, lessons, focus_notice, availability, image_surface). A new GUI test goes in its area's file.
+report_3d, window, apertures, fold_mirrors, windows_media, detector, drop_downs, stop, key_planes, sweeps, footprint_diagram, focal_rays, named_designs, teaching, lessons, focus_notice, availability, image_surface). A new GUI test goes in its area's file.
 
 ## Layout of the window (MW)
 - Left: `ToolPalette` (`g.tool_palette`; `Tool` enum). Top: `ContextBar` (`g.context_bar`;
   per-tool pages + "Lock focus"; on macOS drawn in the title bar).
 - Top 2/5: SV. Bottom 3/5: three tab widgets: spot/through-focus/focus rays/detector/PSF,
-  MTF/ray fan/footprint/RMS against field/vignetting, and `MW.bottom_right` (a stack: field
+  MTF/ray fan/footprint diagram/field of view/RMS against field/vignetting, and `MW.bottom_right` (a stack: field
   curvature/distortion/back aperture/Strehl against field/colour tabs, or the active tool's
   panel:
   `LensBrowser` or `FieldEditor`; switched by `MW.show_in_bottom_right`).
@@ -130,8 +130,13 @@ report_3d, window, apertures, fold_mirrors, windows_media, detector, drop_downs,
 - `element_menu`: the context menu of an element (`build_element_menu`): "Name…" for every
   element (`ask_element_name`, #109), "Name assembly…" in an asm (`ask_assembly_name`).
   `user_part_dialog`: `UserPartDialog`, name, vendor and part number of a lens saved on its own.
-- `sweep_panels`: `FootprintPanel`, `RmsVsFieldPanel`, `VignettingPanel`,
-  `BackAperturePanel`; each `refresh`es itself from OM.
+- `sweep_panels`: `FootprintPanel` (the "Field of view" tab: image plane, field scan),
+  `RmsVsFieldPanel`, `VignettingPanel`, `BackAperturePanel`; each `refresh`es itself from OM.
+- `footprint_diagram_panel`: `FootprintDiagramPanel`, the "Footprint diagram" tab (#238): a
+  `CurrentFirstComboBox` of every surface (`c.footprint_diagram.footprint_surfaces`), the rays of
+  every fld, aperture circle, legend, two lines of Zemax's numbers. The user's choice is kept by
+  element id (`surface_key`) until the element goes; before that it follows `default_surface`.
+  `choice_changed` makes MW recompute.
 - `gap_dimensions`: gap labels (with focal point notes, `c.focal_links.gap_notes`) and the
   typed-gap box (`GapEditor`).
 - `focus_notice`: `FocusNotice`, the bar above SV after a lens change moves a plane off a focal
@@ -205,7 +210,7 @@ report_3d, window, apertures, fold_mirrors, windows_media, detector, drop_downs,
    rays antialiased, live report, 3D view, plots that mean nothing greyed out
    (`MW.update_tab_availability` -> `analysis_panels.grey_out_tabs`, the reason as the tab's
    tooltip; 4-10 ms), and the tab showing in the middle
-   (MTF, ray fan, footprint, RMS against field, vignetting), bottom left (focus rays or PSF)
+   (MTF, ray fan, footprint diagram, field of view, RMS against field, vignetting), bottom left (focus rays or PSF)
    and bottom right (field curvature, distortion, back aperture, Strehl against field, colour);
    the design bar, glass readout and the image window's "stale" mark. Footprint, RMS against
    field and back aperture take ~7-9 ms each on a small design (M-series Mac); Strehl against
@@ -409,3 +414,9 @@ D: qtconsole over an ipykernel in a second process, both now core dependencies; 
 `Bench` over a private `AgentLink`. Rob agreed.
 W: a kernel inside the window's process would freeze the window during a loop, with no way to
 interrupt it.
+
+### 261204 "Footprint diagram" tab beside the other plots; "Footprint" renamed "Field of view" (#238)
+D: the diagram is the third tab of `MW.mtf_tabs` (after MTF and ray fan, so `setCurrentIndex(1)` is
+still the ray fan); the old image-plane "Footprint" tab is "Field of view". The tab bar now scrolls
+at narrow widths (6 tabs). Right-click "Back aperture" and its tab are unchanged.
+W: Rob: footprint plots "not hidden via right click". Where plots belong is still open (#230).

@@ -21,17 +21,18 @@ def back_aperture_index(state: OpticalState) -> int | None:
     return next(marked, None)
 
 
-def clear_radius_mm(element: AnyElement) -> float | None:
+def clear_radius_mm(element: AnyElement, surface_number: int = 0) -> float | None:
     """How far from the axis (mm) light gets through the element; None for an open aperture.
 
-    For a lens it is the clear radius of its front surface, where the beams are looked at.
-    A fold mirror is never the back aperture, and has no one radius: None.
+    For a lens it is the clear radius of one surface, counted from its front (the front one by
+    default, where the beams are looked at as the back aperture). A fold mirror is never the
+    back aperture, and has no one radius: None.
     """
     if isinstance(element, PlacedAperture):
         return None if element.diameter_mm is None else 0.5 * element.diameter_mm
     if not isinstance(element, PlacedLens):
         return None
-    return element.surface_semi_apertures_mm()[0]
+    return element.surface_semi_apertures_mm()[surface_number]
 
 
 def has_no_size(element: AnyElement) -> bool:

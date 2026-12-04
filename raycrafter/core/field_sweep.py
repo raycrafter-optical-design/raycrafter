@@ -461,12 +461,20 @@ def compute_rms_vs_field(
     return result
 
 
-def _trace_to_element(
-    state: OpticalState, element_index: int, lights: list[AnyField]
+def trace_to_surface(
+    state: OpticalState,
+    element_index: int | None,
+    lights: list[AnyField],
+    surface_number: int = 0,
 ) -> tuple[list[PlaneFootprint], list[int]]:
-    """Every light's footprint on one element, from a single trace, and the numbers of the
-    lights that could not fill the stop. Not for a fold mirror, whose face is tilted."""
-    if isinstance(state.elements[element_index], PlacedMirror):
+    """Every light's footprint on one surface, from a single trace, and the numbers of the
+    lights that could not fill the stop.
+
+    The surface is number ``surface_number`` of the element (counted from its front, 0 the
+    front), or the image surface if ``element_index`` is None, whose clear opening is the
+    image's (none if unset). Not for a fold mirror, whose face is tilted.
+    """
+    if element_index is not None and isinstance(state.elements[element_index], PlacedMirror):
         raise ValueError("A fold mirror cannot be the back aperture")
     optic = build_optic(state)
     # Half the points and their reflections through the centre, so that an even beam's
@@ -480,15 +488,21 @@ def _trace_to_element(
     launched, unaimable = launch_fields_reporting(state, lights, optic, pupil_x, pupil_y)
     trace_rays(optic, join_rays(launched))
 
-    element = state.elements[element_index]
-    surface = state.surface_range(element_index)[0]
-    previous = surface - 1  # 0: the object surface, where the rays start
     records = {
         name: np.asarray(getattr(optic.surfaces, name), dtype=float)
         for name in ("x", "y", "z", "L", "M", "N", "intensity")
     }
+    if element_index is None:
+        element = None
+        surface = records["x"].shape[0] - 1  # the image surface is the last
+        radius_mm = state.image_semi_aperture_mm
+    else:
+        element = state.elements[element_index]
+        surface = state.surface_range(element_index)[0] + surface_number
+        radius_mm = clear_radius_mm(element, surface_number)
+    previous = surface - 1  # 0: the object surface, where the rays start
     arrives = records["intensity"][previous] > 0
-    if element.surface_count:  # where the rays meet its front surface
+    if element is None or element.surface_count:  # where the rays meet the surface
         x, y = records["x"][surface], records["y"][surface]
     else:  # an open aperture has no surface: carry the rays straight on to it
         first_surface_local_z = float(optic.surfaces[1].geometry.cs.z)
@@ -500,7 +514,6 @@ def _trace_to_element(
             for name, direction in (("x", "L"), ("y", "M"))
         )
     arrives = arrives & np.isfinite(x) & np.isfinite(y)
-    radius_mm = clear_radius_mm(element)
     inside = arrives if radius_mm is None else arrives & (np.hypot(x, y) <= radius_mm)
 
     footprints = []
@@ -585,7 +598,7 @@ def compute_back_aperture(
     element = state.elements[element_index]
     scanned = [swung_to_angle(state, state.selected_field, angle) for angle in angles]
     field_count = len(state.fields)
-    footprints, unaimable = _trace_to_element(state, element_index, [*state.fields, *scanned])
+    footprints, unaimable = trace_to_surface(state, element_index, [*state.fields, *scanned])
     return BackApertureResult(
         mirror_angles_deg=mirror_angles,
         mirror_share=mirror_share,

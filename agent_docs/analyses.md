@@ -5,12 +5,12 @@
 `c.glass_path` `c.transmission` `c.dispersion` `c.vignetting` `c.wavefront` `c.ideal_lens_path`
 `c.polychromatic` `c.beam_crossing` `c.image_simulation` `c.focus_curves` `c.availability`
 `c.pupil_fit` `c.best_focus` `c.spot_pupil` `c.seidel` `c.wavefront_map` `c.encircled_energy`
-`c.telecentricity`.
+`c.telecentricity` `c.footprint_diagram`.
 Tests: unit `test_spot_weights` `test_pupil_fit` `test_physics` `test_fast_trace` `test_distortion` `test_field_sweep`
 `test_back_aperture` `test_collimation` `test_focal_rays` `test_overlays` `test_glass` `test_vignetting` `test_wavefront`
 `test_ray_fan_edges` `test_ideal_lens_path` `test_media_analyses` `test_polychromatic` `test_beam_crossing` `test_image_simulation`
 `test_availability` `test_mtf` `test_fold_mirror_analyses` `test_field_curvature` `test_seidel`
-`test_wavefront_map` `test_encircled_energy` `test_telecentricity` `test_psf_cut_beam`; gui `test_report_3d` (distortion tab), `test_availability`. A new analysis needs a check against a known value (CLAUDE.md).
+`test_wavefront_map` `test_encircled_energy` `test_telecentricity` `test_psf_cut_beam` `test_footprint_diagram`; gui `test_report_3d` (distortion tab), `test_availability`. A new analysis needs a check against a known value (CLAUDE.md).
 
 ## Map
 - `c.analysis`: result dataclasses (`SpotResult` `RayPaths` `SystemSummary` `FNumberResult`
@@ -64,6 +64,18 @@ choose, as Zemax's plot, else -1 to 1) and
   Airy radius, #46); `compute_back_aperture` -> `BackApertureResult` (`PlaneFootprint` of every
   fld and of a scan on the marked element; `walk_mm`, #44; on SMOD4.5 matches Zemax's footprint
   extents to 4 decimals); `default_max_angle_deg`. GUI: `g.sweep_panels`.
+- `c.footprint_diagram` (#238, Zemax's Footprint Diagram): `compute_footprint_diagram(state,
+  element, surface, fields, wavelengths_nm)` -> `FootprintDiagramResult`: every field's rays
+  (`FieldFootprint`: area rays then the rim ring, `inside` the clear aperture) on any surface,
+  with Zemax's numbers (`ray_x_range_mm` `ray_y_range_mm` `max_radius_mm`
+  `aperture_diameter_mm`, `fraction_inside`). `footprint_surfaces` lists the choices (each element,
+  each surface of a lens, the image plane; no fold mirror), `resolve_surface` takes an index, id,
+  name or `IMAGE_PLANE`, `default_surface` is the back aperture, else the stop, else the first
+  lens, else the image. The trace is `c.field_sweep.trace_to_surface` (shared with the back
+  aperture); texts and view size for window and report: `summary_lines`, `compact_summary_lines`,
+  `headline_text`, `legend_label`, `view_half_width_mm`. On SMOD4.5 the back aperture's ray Y
+  min -11.5586 and the image's max radius 0.4736 are Zemax's. GUI `g.footprint_diagram_panel`;
+  report `r.footprint_figures`.
 - `c.collimation`: `compute_collimation` -> `CollimationResult` for the selected fld: RMS
   divergence after the last lens (as `c.gap_optimisation`'s merit), diffraction angle, output
   and input diameter across the beam, angular magnification; `is_collimated` below 1 mrad (#39).
@@ -214,8 +226,9 @@ so with one that clips nothing every result equals the bench without it
 
 ## Selected fld vs all flds
 Spot, SV and detector: every fld. Through-focus, MTF, ray fan, field curvature, f-number,
-autofocus: the selected fld (`OS.selected_field`). Footprint and RMS against angle: the
-selected fld is swept; the footprint shows every fld too.
+autofocus: the selected fld (`OS.selected_field`). Footprint (the "Field of view" tab) and RMS
+against angle: the selected fld is swept; the footprint shows every fld too. The footprint
+diagram: every fld, no sweep.
 
 ## Beam profile (#133)
 Every ray average or share takes `c.beam_profile.ray_weights`; a spot's rays take
@@ -232,7 +245,11 @@ result's `airy_note`, `figures.note_airy`, `analysis_panels.show_airy_note`).
 3. If it means nothing for some designs: a rule in `c.availability`, an `unavailable_reason`
    in the result, and its tab in `MW.update_tab_availability`.
 4. OM wrapper (bench.md). GUI panel on the slow path (gui.md). Report figure + explanation
-   (report3d.md). `DesignTools`/`Bench` access (scripting.md).
+   (report3d.md). `DesignTools`/`Bench` access (scripting.md). The footprint diagram (#238) is
+   the worked example: `c.footprint_diagram`, `OM.compute_footprint_diagram`,
+   `g.footprint_diagram_panel` (tab in `MW.mtf_tabs`, drawn from `MW.update_mtf_tab`),
+   `figures.PLOT_KINDS` + `r.footprint_figures` + a card and an `EXPLANATIONS` entry in
+   `r.html_report`, `ct.sweep_tools.get_footprint_diagram`, `Bench.footprint_diagram`.
 
 ## Rules and pitfalls
 - `c.wavefront` uses its own rays, so offsets, a filled stop and vignetting count (OL's wavefront
@@ -805,3 +822,13 @@ N: the rule is therefore a path integral close to straight lines from the vertex
 above; Zemax's source is closed. Left for Rob: ask Zemax (or find the documentation of the Paraxial
 surface's OPD mode 1) how it integrates; or accept 0.03 / 0.24 waves as a tolerance reason in
 evaluation (Zemax path, 52 and 42 waves of OPD). The all-rays and sagittal rows cannot reach 0.005.
+
+### 261204 Footprint diagram: a standard analysis on any surface (#238)
+D: `c.footprint_diagram` is Zemax's Footprint Diagram, for any surface chosen from a list, with a
+tab of its own (drop-down, legend, clear aperture, Zemax's numbers); the old "Footprint" tab is the
+"Field of view" tab (plot kind `footprint` keeps its name). The back aperture's trace
+(`trace_to_surface`) is reused, so both agree; the back aperture tab and right-click stay.
+W: Rob: footprint plots must be obvious, not found by right-click, as the SMOD author used them.
+Default surface: back aperture, else stop, else the first lens (the implicit stop), else the image.
+N: Fields are traced at their own wavelengths; `wavelengths_nm` (API and tool only) traces each at
+the ones given. The window has no wavelength choice yet.

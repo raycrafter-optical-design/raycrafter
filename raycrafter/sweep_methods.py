@@ -22,10 +22,17 @@ image plane at the objective's focal plane:
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from typing import TYPE_CHECKING
 
 from raycrafter.core import field_sweep
-from raycrafter.core.state import plain_reference
+from raycrafter.core.footprint_diagram import (
+    FootprintDiagramResult,
+    FootprintSurface,
+    compute_footprint_diagram,
+    footprint_surfaces,
+)
+from raycrafter.core.state import ElementRef, plain_reference
 from raycrafter.core.vignetting import (
     VIGNETTING_POINTS,
     VignettingResult,
@@ -55,7 +62,9 @@ class SweepMethods:
         max_angle_deg: float | None = None,
         points: int = field_sweep.FOOTPRINT_POINTS,
     ) -> field_sweep.FootprintResult:
-        """Where the light lands on the image plane, and the field of view there.
+        """Where the light lands on the image plane, and the field of view there (the window's
+        "Field of view" tab; for the rays of each field on any surface, see
+        ``footprint_diagram``).
 
         One field (default: selected) is swung up and down from -``max_angle_deg`` to
         +``max_angle_deg``: a beam about the point where it crosses the source plane (put the
@@ -247,3 +256,65 @@ class SweepMethods:
         state = self._state(field_index)
         element_index = None if element is None else state.element_index(element)
         return field_sweep.compute_back_aperture(state, element_index, max_angle_deg, points)
+
+    def footprint_diagram(
+        self,
+        element: ElementRef | None = None,
+        surface: int | None = None,
+        fields: Sequence[int] | None = None,
+        wavelengths_nm: Sequence[float] | None = None,
+    ) -> FootprintDiagramResult:
+        """Where every field's rays cross one surface: Zemax's Footprint Diagram.
+
+        The result has ``footprints``, one per field (and wavelength): ``x`` and ``y`` of every
+        ray that reaches the surface (mm from the axis; those cut off by the surface's clear
+        aperture too, with ``inside`` saying which are within it), ``chief_ray_point`` and
+        ``fraction_inside``. The surface's clear radius is ``radius_mm`` (``None`` if it has
+        none, as an open aperture and an image plane with no opening), and, as Zemax
+        prints them, ``ray_x_range_mm`` and ``ray_y_range_mm`` (least and greatest), ``max_radius_mm``
+        and ``aperture_diameter_mm``. ``wavelengths_nm`` lists those traced. If no light
+        reaches the surface ``unavailable_reason`` says so.
+
+        Parameters
+        ----------
+        element : int or str, optional
+            The element to look at, by index, id or name; ``"image"`` for the image plane. If
+            left out: the one marked as the back aperture, else the stop, else the front of
+            the first lens, else the image plane. ``footprint_surfaces`` lists every choice.
+        surface : int, optional
+            Which surface of a lens, counted from 0 at its front: the front if left out (the
+            stop's own surface for the stop).
+        fields : sequence of int, optional
+            The fields to show, by index; all by default.
+        wavelengths_nm : sequence of float, optional
+            Trace every field at each of these, instead of at its own wavelength.
+
+        Raises
+        ------
+        ValueError
+            If there is no such element, surface or field, the name fits more than one
+            element, or the element is a fold mirror (its face is tilted).
+
+        Example
+        -------
+        A 6 mm beam on a lens of 10 mm clear diameter:
+
+        >>> bench = Bench(empty=True)
+        >>> _ = bench.add_paraxial_lens(50, 100, diameter_mm=10)
+        >>> bench.set_image_z(150)
+        >>> _ = bench.set_field(0, diameter_mm=6)
+        >>> result = bench.footprint_diagram(0)
+        >>> result.aperture_diameter_mm, round(result.max_radius_mm, 3)
+        (10.0, 3.0)
+        >>> result.fraction_inside
+        1.0
+        """
+        return compute_footprint_diagram(
+            self._state(None), element, surface, fields, wavelengths_nm
+        )
+
+    def footprint_surfaces(self) -> list[FootprintSurface]:
+        """Every surface ``footprint_diagram`` can look at, in order, with the label the
+        window's drop-down gives it: each element (each surface of a lens) and the image
+        plane. Fold mirrors are left out."""
+        return footprint_surfaces(self._state(None))

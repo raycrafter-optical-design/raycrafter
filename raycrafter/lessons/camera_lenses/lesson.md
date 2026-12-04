@@ -67,7 +67,7 @@ of light coming to the focus. Here it is **3.4 µm**.
 
 **In RayCrafter**
 
-- The **Footprint** tab shows the image plane face-on, and where each beam lands on it.
+- The **Field of view** tab shows the image plane face-on, and where each beam lands on it.
 - Open the **Spot** tab to see the dashed Airy circle.
 - Click the lens, change its focal length in the bar at the top, then press the
   **Autofocus** button on the left. Watch where the tilted beam lands.

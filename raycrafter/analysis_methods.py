@@ -288,7 +288,8 @@ class AnalysisMethods:
         kind : str
             One of ``"ray_diagram"``, ``"spot_diagram"``, ``"detector"``, ``"through_focus"``,
             ``"mtf"``, ``"ray_fan"``, ``"field_curvature"``, ``"grid_distortion"``,
-            ``"distortion"``, ``"footprint"``, ``"rms_vs_field"``, ``"vignetting"``,
+            ``"distortion"``, ``"footprint"`` (the field of view on the image plane),
+            ``"footprint_diagram"`` (every field's rays on one surface), ``"rms_vs_field"``, ``"vignetting"``,
             ``"psf"``, ``"wavefront_vs_field"``, ``"back_aperture"``,
             ``"pupil_walk"``, ``"pupil_power"``, ``"focal_rays"``, ``"teaching"``, ``"transmission"``,
             ``"dispersion"``, ``"colour_spot"``, ``"colour_mtf"``, ``"focal_shift"``,

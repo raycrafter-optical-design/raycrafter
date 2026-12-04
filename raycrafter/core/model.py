@@ -42,7 +42,7 @@ Example
 from __future__ import annotations
 
 import copy
-from collections.abc import Hashable, Mapping
+from collections.abc import Hashable, Mapping, Sequence
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -70,6 +70,7 @@ from raycrafter.core import (
     focus_curves,
     focusing,
     fold_mirrors,
+    footprint_diagram,
     gap_optimisation,
     gaps,
     image_surface,
@@ -111,6 +112,7 @@ from raycrafter.core.state import (
     AnyElement,
     AnyField,
     Detector,
+    ElementRef,
     OpticalState,
     PlacedAperture,
     PlacedLens,
@@ -767,6 +769,18 @@ class OpticalModel:
     ) -> field_sweep.BackApertureResult:
         """The beams on the back aperture (see ``field_sweep.compute_back_aperture``)."""
         return field_sweep.compute_back_aperture(self.state, element_index, max_angle_deg, points)
+
+    def compute_footprint_diagram(
+        self,
+        element: ElementRef | None = None,
+        surface: int | None = None,
+        fields: Sequence[int] | None = None,
+        wavelengths_nm: Sequence[float] | None = None,
+    ) -> footprint_diagram.FootprintDiagramResult:
+        """Every field's rays on one surface (see ``footprint_diagram``)."""
+        return footprint_diagram.compute_footprint_diagram(
+            self.state, element, surface, fields, wavelengths_nm
+        )
 
     def compute_footprint(
         self, max_angle_deg: float | None = None, points: int = field_sweep.FOOTPRINT_POINTS

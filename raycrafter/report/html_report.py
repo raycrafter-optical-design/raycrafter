@@ -36,6 +36,7 @@ from raycrafter.core.beam_profile import airy_name, airy_note
 from raycrafter.core.field_colours import field_colours
 from raycrafter.core.fields import chief_ray_angle_deg
 from raycrafter.core.fold_path import image_orientation_text
+from raycrafter.core.footprint_diagram import headline_text
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.plot_geometry import (
     F_NUMBER_HELP,
@@ -72,7 +73,7 @@ from raycrafter.core.state import (
     state_from_dict,
 )
 from raycrafter.core.stop import stop_index
-from raycrafter.report import figures, viewer_3d
+from raycrafter.report import figures, footprint_figures, viewer_3d
 from raycrafter.report.aberration_report import seidel_card, wavefront_detail_cards
 from raycrafter.report.crossing_report import crossing_body, top_note_html
 from raycrafter.report.explanations import (
@@ -524,7 +525,7 @@ def build_report_html(model: OpticalModel) -> str:
     cards += [
         card_html(
             "footprint",
-            "Footprint",
+            "Field of view",
             with_orientation(state, " &middot; ".join(footprint_notes)),
             figures.figure_to_inline_svg(figures.draw_footprint(state, footprint)),
             "span-3",
@@ -561,6 +562,17 @@ def build_report_html(model: OpticalModel) -> str:
             "Rays at focus",
             "The selected field near the image plane, at every wavelength of the design",
             figures.figure_to_inline_svg(figures.draw_selected_focal_rays(state)),
+            "span-6",
+        )
+    )
+
+    diagram = model.compute_footprint_diagram()
+    cards.append(
+        card_html(
+            "footprint_diagram",
+            "Footprint diagram",
+            with_orientation(state, html.escape(headline_text(diagram))),
+            figures.figure_to_inline_svg(footprint_figures.draw_footprint_diagram(state, diagram)),
             "span-6",
         )
     )

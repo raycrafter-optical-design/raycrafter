@@ -60,8 +60,9 @@ integration `test_tool_process`; gui `test_window` (agent edits the open window)
   `get_polychromatic_mtf`, `get_focal_shift`. Bench side: `raycrafter.polychromatic_methods`.
 - `ct.wavefront_tools`: `DesignTools` mixin: `get_psf`, `get_wavefront_vs_field`. Bench side:
   `raycrafter.wavefront_methods`.
-- `ct.sweep_tools`: `DesignTools` mixin: `get_footprint`, `get_rms_vs_field`,
-  `get_back_aperture`, `set_back_aperture`.
+- `ct.sweep_tools`: `DesignTools` mixin: `get_footprint` (the field of view), `get_rms_vs_field`,
+  `get_back_aperture`, `set_back_aperture`, `get_footprint_diagram` (any surface, #238). Bench:
+  `footprint_diagram`, `footprint_surfaces`.
 - `m.server`: publishes `DesignTools` over MCP (`build_server`, `main` = `raycrafter-mcp`).
 - `ct.tool_process`: `ToolProcess` (+ `design_snapshot`): the analyses in
   `ct.tools.BACKGROUND_TOOL_NAMES`, called over the link, run on a copy of the window's design in
