@@ -75,10 +75,11 @@ class SpotPupil:
         return ray_weights(state, light, x, y) * self.area
 
 
-@lru_cache(maxsize=1)
-def spot_pupil() -> SpotPupil:
-    """The rays of a spot: the drawn hexapolar ones first, then the quadrature ones."""
-    drawn_x, drawn_y = pupil_points("hexapolar", SPOT_RINGS)
+@lru_cache(maxsize=4)
+def spot_pupil(rings: int = SPOT_RINGS) -> SpotPupil:
+    """The rays of a spot: the drawn hexapolar ones (``rings`` of them) first, then the
+    quadrature ones, which do not depend on ``rings``."""
+    drawn_x, drawn_y = pupil_points("hexapolar", rings)
     quadrature = quadrature_pupil()
     return SpotPupil(
         x=_read_only(np.concatenate([drawn_x, quadrature.x])),

@@ -166,3 +166,31 @@ def test_the_smallest_rms_spot_is_that_of_a_dense_even_sampling():
     rms = np.sqrt(x.var() + y.var())
 
     assert trace_spot(state).rms_radius == pytest.approx(rms, rel=1e-3)
+
+
+def test_the_drawn_rings_are_a_parameter_laid_out_as_zemax_hexapolar_grid():
+    # Zemax's grid (and the evaluation repo's ``hexapolar_index``): the centre, then ring r
+    # of 6 r points at r / rings of the radius, the first at angle 0, going round.
+    rings = 10
+    expected = [(0.0, 0.0)]
+    for ring in range(1, rings + 1):
+        for step in range(6 * ring):
+            angle = 2.0 * np.pi * step / (6 * ring)
+            expected.append((ring / rings * np.cos(angle), ring / rings * np.sin(angle)))
+    pattern = spot_pupil(rings)
+    drawn = int(pattern.drawn.sum())
+    assert drawn == 331
+    assert np.allclose(np.column_stack([pattern.x, pattern.y])[:drawn], expected, atol=1e-12)
+    assert pattern.size == 331 + quadrature_pupil().size
+    assert spot_pupil().drawn.sum() == 127  # the default is unchanged
+
+
+def test_bench_spots_draw_the_rings_asked_for_and_measure_the_same():
+    bench = Bench()
+    _ = bench.autofocus()
+    default = bench.spots()[0]
+    more = bench.spots(rings=10)[0]
+    assert default.x.size == 127
+    assert more.x.size == 331
+    assert more.rms_radius == pytest.approx(default.rms_radius, rel=1e-12)
+    assert more.centroid_y == pytest.approx(default.centroid_y, abs=1e-12)

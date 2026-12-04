@@ -23,7 +23,8 @@ choose, as Zemax's plot, else -1 to 1) and
   `airy_radius`, `transmitted`, `stop_clipped_by` (what cuts
   the on-axis light before the stop), `open_aperture_diameter_mm`.
 - `c.spot_pupil` (#170): a spot's rays, `spot_pupil` -> `SpotPupil`: the drawn hexapolar
-  ones (`SPOT_RINGS`, 127, area 0) then Gauss-Legendre rings in r^2 (`quadrature_pupil`, 126),
+  ones (`SPOT_RINGS` = 6 by default, 127; `spot_pupil(rings)` for another count, e.g. 10 = 331 as Zemax;
+  `Bench.spots(rings=)`, `trace_fast(spot_rings=)`; ring r has 6r points from angle 0, area 0) then Gauss-Legendre rings in r^2 (`quadrature_pupil`, 126),
   which alone give centroid, RMS and focus; `SpotPupil.weights` = brightness x area.
   `SpotResult.x`/`y` are the drawn rays; `position_*`, `slope_*`, `weight` all, `drawn` marks.
 - `c.pupil_fit`: `trace_fitted` -> `FittedTrace`: a pattern squeezed into the part of the pupil
@@ -875,3 +876,8 @@ the ones given. The window has no wavelength choice yet.
 ### 261204 Footprint diagram draws each field's rim only, as Zemax (#238)
 D: Zemax's Footprint Diagram traces rays round the pupil's perimeter only (FootprintDiagram2.png: a ring per field), so the plot, window and report draw the rim rays by default; "Fill beams" (off by default; `fill_beams=True` in `Bench.plot`/`draw_named_plot`) adds the area rays. The area rays are still traced: extremes, max radius and the share inside are unchanged.
 W: Rob: on the 4f scan system the points covered the whole area, unlike Zemax's circle at the back aperture.
+
+### 261204 The drawn ring count of a spot is a parameter (#246)
+D: `spot_pupil(rings=SPOT_RINGS)`, `trace_fast(spot_rings=)`, `refit_sparse_spots(rings=)`, `Bench.spots(rings=None)`; the GUI default stays 6 (127 rays).
+W: Zemax's spot plots use 10 rings (331 rays) so dots did not line up and only rings 3 and 6 paired with Zemax's 5 and 10. Drawn rays have area 0, so RMS and centroid are unchanged by `rings` (tested).
+N: only `Bench.spots` exposes it; other analyses keep 6. Ring r has 6r points from angle 0, as Zemax's and evaluation's `hexapolar_index` (checked against a Zemax rays_at_image.csv).

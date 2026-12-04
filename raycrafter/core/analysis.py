@@ -53,7 +53,7 @@ from raycrafter.core.ray_launch import (
     transmitted,
     vignetted_pupil,
 )
-from raycrafter.core.spot_pupil import spot_pupil
+from raycrafter.core.spot_pupil import SPOT_RINGS, spot_pupil
 from raycrafter.core.state import (
     AXIS_START_Z,
     AnyField,
@@ -336,7 +336,7 @@ def spot_from_rays(
     )
 
 
-def pattern_is_cut(drawn_rays_through: int) -> bool:
+def pattern_is_cut(drawn_rays_through: int, rings: int = SPOT_RINGS) -> bool:
     """Whether something stops some of a spot pattern's drawn rays, so that its rays may no
     longer sample the light that gets through well (#4).
 
@@ -348,10 +348,12 @@ def pattern_is_cut(drawn_rays_through: int) -> bool:
     the edge at 0.54. The pattern is then fitted to the light (``pupil_fit``), if that helps:
     see ``fit_is_better``.
     """
-    return drawn_rays_through < int(spot_pupil().drawn.sum())
+    return drawn_rays_through < int(spot_pupil(rings).drawn.sum())
 
 
-def fit_is_better(drawn_rays_through: int, fitted_drawn_rays_through: int) -> bool:
+def fit_is_better(
+    drawn_rays_through: int, fitted_drawn_rays_through: int, rings: int = SPOT_RINGS
+) -> bool:
     """Whether the pattern fitted to the light (``pupil_fit``) should replace the pattern
     over the whole beam, of which ``drawn_rays_through`` drawn rays get through, given that
     ``fitted_drawn_rays_through`` of the fitted pattern's do.
@@ -362,7 +364,7 @@ def fit_is_better(drawn_rays_through: int, fitted_drawn_rays_through: int) -> bo
     out the corners of the light and is worse than the plain pattern, as long as the plain one
     still has MIN_SPOT_RAYS drawn rays through. Below that the fit is used if it has more.
     """
-    drawn = int(spot_pupil().drawn.sum())
+    drawn = int(spot_pupil(rings).drawn.sum())
     if fitted_drawn_rays_through <= drawn_rays_through:
         return False
     if drawn_rays_through < min(MIN_SPOT_RAYS, drawn):
@@ -371,7 +373,11 @@ def fit_is_better(drawn_rays_through: int, fitted_drawn_rays_through: int) -> bo
 
 
 def refit_sparse_spots(
-    state: OpticalState, optic: Optic, lights: list[AnyField], spots: list[SpotResult]
+    state: OpticalState,
+    optic: Optic,
+    lights: list[AnyField],
+    spots: list[SpotResult],
+    rings: int = SPOT_RINGS,
 ) -> list[SpotResult]:
     """The spots, with those of a cut beam traced again where its light gets through.
 
@@ -381,12 +387,14 @@ def refit_sparse_spots(
     with no light that the fit finds none for stays as it is. The new spot's weights add up to the share of the
     light that gets through, so spots can still be added together.
 
+    ``rings`` are the hexapolar rings the spots were drawn with (``spot_pupil``).
+
     This traces again, which overwrites what ``optic`` holds of its last trace.
     """
-    pattern = spot_pupil()
+    pattern = spot_pupil(rings)
     refitted = []
     for light, spot in zip(lights, spots):
-        if pattern_is_cut(spot.pattern_rays_through):
+        if pattern_is_cut(spot.pattern_rays_through, rings):
             fit = pupil_fit.trace_fitted(state, optic, light, pattern.x, pattern.y)
             if fit is not None:
                 new = spot_from_rays(
@@ -397,7 +405,7 @@ def refit_sparse_spots(
                     image_index=spot.image_index,
                     image_shape=spot.image_shape,
                 )
-                if fit_is_better(spot.pattern_rays_through, new.x.size):
+                if fit_is_better(spot.pattern_rays_through, new.x.size, rings):
                     whole = pattern.weights(state, light).sum()
                     new.weight = new.weight * (fit.light_share * whole / new.weight.sum())
                     new.pattern_rays_through = spot.pattern_rays_through
@@ -617,7 +625,10 @@ def system_summary(state: OpticalState, optic: Optic) -> SystemSummary | None:
 
 
 def trace_fast(
-    state: OpticalState, detector_ray_count: int = 0, memory: AimMemory | None = None
+    state: OpticalState,
+    detector_ray_count: int = 0,
+    memory: AimMemory | None = None,
+    spot_rings: int = SPOT_RINGS,
 ) -> FastTrace:
     """Trace what the GUI redraws on every change: one system build and one trace.
 
@@ -628,9 +639,11 @@ def trace_fast(
     gets that many rays to count the light on it (``FastTrace.detector_light``).
 
     ``memory`` speeds up aiming the fields at the stop (see ``ray_launch.AimMemory``).
+    ``spot_rings`` is the number of hexapolar rings of the drawn spot; the spot's numbers
+    (RMS, centroid) come from other rays and do not depend on it.
     """
     optic = build_optic(state)
-    pattern = spot_pupil()
+    pattern = spot_pupil(spot_rings)
     spot_x, spot_y = pattern.x, pattern.y
     fan_x, fan_y = pupil_points("line_y", state.rays_per_field)
     if state.detector is None:
@@ -686,7 +699,7 @@ def trace_fast(
     summary = system_summary(state, optic)
     open_diameters = _aperture_open_diameters(state, optic)
     # Last: it traces again, and the paths and diameters above are read from the trace above.
-    spots = refit_sparse_spots(state, optic, state.fields, spots)
+    spots = refit_sparse_spots(state, optic, state.fields, spots, spot_rings)
     return FastTrace(
         spots,
         paths,

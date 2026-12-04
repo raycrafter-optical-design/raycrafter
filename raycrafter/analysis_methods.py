@@ -19,6 +19,7 @@ from raycrafter.core.distortion import GRID_POINTS, DistortionResult, compute_di
 from raycrafter.core.focal_rays import FocalRaysResult, compute_focal_rays
 from raycrafter.core.mtf import MtfResult, compute_mtf
 from raycrafter.core.overlays import Annotations, compute_annotations
+from raycrafter.core.spot_pupil import SPOT_RINGS
 from raycrafter.report import figures
 
 if TYPE_CHECKING:
@@ -123,8 +124,12 @@ class AnalysisMethods:
             chief_ray_image_mm=[(float(x), float(y)) for x, y in fast_trace.chief_ray_image_points],
         )
 
-    def spots(self) -> list[analysis.SpotResult]:
+    def spots(self, rings: int | None = None) -> list[analysis.SpotResult]:
         """The spot diagram of every field at the image plane, one ``SpotResult`` each.
+
+        ``rings`` is the number of hexapolar rings drawn (default ``SPOT_RINGS``, 6: 127 rays;
+        Zemax's usual 10 gives 331). It changes only the rays drawn (``x``, ``y``), not the
+        RMS radius or the centroid.
 
         Positions are in mm: ``x`` and ``y`` (the rays drawn) relative to the spot's centroid,
         ``position_x`` and ``position_y`` absolute, of all the rays, the drawn ones marked by
@@ -137,7 +142,9 @@ class AnalysisMethods:
         >>> spot.x.shape == spot.y.shape
         True
         """
-        return analysis.trace_fast(self._state()).spots
+        return analysis.trace_fast(
+            self._state(), spot_rings=SPOT_RINGS if rings is None else rings
+        ).spots
 
     def through_focus(self, field_index: int | None = None) -> focus_curves.ThroughFocusResult:
         """RMS spot radius against image plane position for one field (default: selected).
