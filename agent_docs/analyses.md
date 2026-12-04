@@ -4,14 +4,14 @@
 `c.analysis` `c.mtf` `c.distortion` `c.field_sweep` `c.collimation` `c.focal_rays` `c.overlays`
 `c.glass_path` `c.transmission` `c.dispersion` `c.vignetting` `c.wavefront` `c.ideal_lens_path`
 `c.polychromatic` `c.beam_crossing` `c.image_simulation` `c.focus_curves` `c.availability`
-`c.pupil_fit` `c.best_focus` `c.spot_pupil` `c.seidel` `c.wavefront_map` `c.encircled_energy`
-`c.telecentricity` `c.pupil_density` `c.footprint_diagram` `c.tolerancing` `c.tolerance_analyses`
+`c.pupil_fit` `c.rim_quadrature` `c.best_focus` `c.spot_pupil` `c.seidel` `c.wavefront_map`
+`c.encircled_energy` `c.telecentricity` `c.pupil_density` `c.footprint_diagram` `c.tolerancing` `c.tolerance_analyses`
 `c.tolerance_advice`.
 Tests: unit `test_spot_weights` `test_pupil_fit` `test_physics` `test_fast_trace` `test_distortion` `test_field_sweep`
 `test_back_aperture` `test_collimation` `test_focal_rays` `test_overlays` `test_glass` `test_vignetting` `test_wavefront`
 `test_ray_fan_edges` `test_ray_fan_zemax_window` `test_ideal_lens_path` `test_media_analyses` `test_polychromatic` `test_beam_crossing` `test_image_simulation`
 `test_availability` `test_mtf` `test_fold_mirror_analyses` `test_field_curvature` `test_seidel`
-`test_wavefront_map` `test_encircled_energy` `test_telecentricity` `test_psf_cut_beam` `test_pupil_density` `test_footprint_diagram` `test_tolerancing` (+ `tests/scan_lenses.py`, #252's scan lenses D and original) `test_tolerance_analyses`, integration `test_tolerance_run` (Monte Carlo, report); gui `test_report_3d` (distortion tab), `test_availability`. A new analysis needs a check against a known value (CLAUDE.md).
+`test_wavefront_map` `test_wavefront_edge_rays` `test_rim_quadrature` `test_encircled_energy` `test_telecentricity` `test_psf_cut_beam` `test_pupil_density` `test_footprint_diagram` `test_tolerancing` (+ `tests/scan_lenses.py`, #252's scan lenses D and original) `test_tolerance_analyses`, integration `test_tolerance_run` (Monte Carlo, report); gui `test_report_3d` (distortion tab), `test_availability`. A new analysis needs a check against a known value (CLAUDE.md).
 
 ## Map
 - `c.analysis`: result dataclasses (`SpotResult` `RayPaths` `SystemSummary` `FNumberResult`
@@ -28,6 +28,8 @@ choose, as Zemax's plot, else -1 to 1) and
   `Bench.spots(rings=)`, `trace_fast(spot_rings=)`; ring r has 6r points from angle 0, area 0) then Gauss-Legendre rings in r^2 (`quadrature_pupil`, 126),
   which alone give centroid, RMS and focus; `SpotPupil.weights` = brightness x area.
   `SpotResult.x`/`y` are the drawn rays; `position_*`, `slope_*`, `weight` all, `drawn` marks.
+- `c.rim_quadrature`: `lit_triangles` -> `LitTriangles`: the lit part of a lattice cut by a rim as
+  triangles with the crossings found on the lattice sides (#261; no ray tracing in it: `locate` is given).
 - `c.pupil_fit`: `trace_fitted` -> `FittedTrace`: a pattern squeezed into the part of the pupil
   that gets through, found by two probe grids (#129) and a finer patch at each side of the box,
   to within about 0.5% of its radius (#197). `analysis.refit_sparse_spots` uses it for
@@ -147,6 +149,11 @@ choose, as Zemax's plot, else -1 to 1) and
   `c.pupil_fit.find_light_box` finds the light and the same number of rays are laid over its box
   (`_box_grid`; `fraction_through` from the area they stand for). `PupilWave` also keeps each
   ray's `pupil_x/y` and `image_mm`; `trace_pupil_points` traces chosen pupil points (fans);
+  `trace_wavefronts(edge_rays=True)` / `with_edge_rays` (#261): for a cut field whose wavefront is
+  `is_smooth_between_rays`, rays on the edge of the light (`PupilWave.rim`, found by `c.pupil_fit.edge_locator`)
+  and the triangles of the lit part (`c.rim_quadrature`) so that `PupilWave.nodes`, which `rms_waves`
+  and the map's RMS and P-V integrate over, has the edge in its place; off by default, on for
+  `compute_psf` and `compute_wavefront_map`; PSF, MTF and every other consumer use the grid;
   `no_image_reason`, `widest_without_aliasing_mm`, `psf_centre_mm` are shared with
   `c.encircled_energy`. GUI `g.wavefront_panels`; report `r.wavefront_figures`.
 
@@ -314,6 +321,13 @@ result's `airy_note`, `figures.note_airy`, `analysis_panels.show_airy_note`).
   back aperture, f-number, summary, collimation readout, Seidel and image simulation stay on the
   whole design. An analysis must not read the IP of a design except through its `image_z` (a
   new one: check it on `cut_off`), nor re-derive the stop except via `c.stop.aimed_stop`.
+- RMS wavefront and map statistics over a cut pupil are integrated with the edge of the light in its
+  place (#261): never sum a cut field's rays as equal cells (a grid cell the rim cuts counts whole or
+  not at all, and where the wavefront is steepest that moved the RMS 0.6 to 1.6 % at 65 rays across,
+  unsteadily with the grid; refining 65 -> 1025 needed 16x the rays). A new consumer of `rms_waves` or
+  the map gets it through `PupilWave.nodes`; it is traced only on request (`edge_rays`), 0.15 to 0.2 s a
+  cut field, so not in sweeps or Monte Carlo. Not applied where the wavefront jumps from ray to ray
+  (`is_smooth_between_rays`: twinkle_collection), where a linear wavefront between rays is wrong.
 - `c.wavefront` uses its own rays, so offsets, a filled stop and vignetting count (OL's wavefront
   ignores them, #10). Only the `opd` is OL's, corrected for paraxial lenses
   (`c.ideal_lens_path`). Checked against OL on axis, theory, and SMOD4.5 against Zemax.
@@ -992,3 +1006,19 @@ The US005899585 21.6 mm "Zemax 2.323" is the evaluation's own pupil plane fitted
 2.290), not the operand; RayCrafter keeps 2.457 there (cosines). Rob to confirm the split.
 X: 261204 RMS wavefront: tilt removed in the rays' cosines (the "no change" entry above, #243 as filed said switch all);
 the plane across the beam of 261130 (collimated Strehl).
+
+### 261204 RMS wavefront over a cut pupil: edge rays and the exact integral of a linear wavefront (#261)
+D: where a rim cuts the pupil, `trace_wavefronts(edge_rays=True)` (used by `compute_psf` and `compute_wavefront_map`
+only) traces rays on the edge of the light and integrates the wavefront as piecewise linear over the lit triangles
+(`c.rim_quadrature`, `PupilWave.nodes`); the PSF, MTF and sweeps keep the grid. Worker's choice, Rob to confirm.
+W: the grid's staircase put the rim to a cell: 15.12 mm 0.9959 (65) vs 1.0124 converged, -1.6 %, and the sign and size
+depend on where the grid falls (phase average over shifts = converged; the box-anchored phase is the minimum), so
+more rays only converged slowly. Now 65: 1.0146 map (+0.2 %), 1.0131 reported at 129 (+0.07 %); 21.6 mm 2.4586 / 2.4567
+(converged 2.4561). Cost 0.2 s a cut field (bisection: 6 launches), so it is not in sweeps.
+N: rejected: cell-centred or shifted grids (the same noise), row or column trapezoids with exact ends (tips where the
+rim runs along the rows), lumped weights alone (overestimate a steep rim by +1 % at 65), centroid rule alone
+(interpolation error of a balanced aberration: cut_cone -1.5 % at 33). Only the lumped plus centroid blend that is exact for
+linear wavefronts stays (error at 65 under 0.3 % on every cut field of the evaluation but twinkle_collection, whose
+wavefront jumps by thousands of waves from ray to ray at any grid and is left as it was).
+N: `c.wavefront` is now about 1160 lines (941 before): `PupilWave` (with `nodes`, `ChiefRay`) and the edge-ray code belong together and
+share `_trace_lights`; splitting `PupilWave` out of it is a separate refactor.

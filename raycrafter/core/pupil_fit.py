@@ -20,6 +20,7 @@ It has no Qt code.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 
 import numpy as np
@@ -38,6 +39,10 @@ EDGE_ROWS = 9
 # The pattern is drawn in by this share of its size, so that the rounding left in the sides does
 # not put rays of its outer ring just outside the opening.
 FIT_MARGIN = 0.002
+# ``edge_locator`` bisects this many times: the edge of the light to 1/64 of a grid step, which
+# it places in the middle of what is left (the error is then of either sign, not always inwards).
+LOCATE_STEPS = 6
+LOCATE_HALF_STEP = 0.5 / 2**LOCATE_STEPS
 
 
 @dataclass
@@ -124,6 +129,45 @@ def trace_fitted(
     pupil_y = box.centre[1] + box.half_width[1] * pattern_y
     rays = _trace_within_pupil(state, optic, light, pupil_x, pupil_y)
     return FittedTrace(rays, pupil_x, pupil_y, box.light_share)
+
+
+def get_through(
+    state: OpticalState, optic: Optic, light: AnyField, pupil_x: np.ndarray, pupil_y: np.ndarray
+) -> np.ndarray:
+    """Whether a ray launched at each pupil point reaches the image plane with light and an
+    optical path (``wavefront`` keeps only those); points outside the unit disc get none."""
+    rays = _trace_within_pupil(state, optic, light, pupil_x, pupil_y)
+    return transmitted(rays) & np.isfinite(np.asarray(rays.opd, dtype=float))
+
+
+def edge_locator(
+    state: OpticalState,
+    optic: Optic,
+    light: AnyField,
+    line_x: np.ndarray,
+    line_y: np.ndarray,
+) -> Callable[[np.ndarray, np.ndarray], np.ndarray]:
+    """The ``rim_quadrature.Locate`` of a lattice whose columns are at pupil x ``line_x`` and
+    rows at pupil y ``line_y``: it bisects (``LOCATE_STEPS`` rays each, all sides together)
+    between a lit point and an unlit one. Returned is the middle of the interval left, and the
+    last lit point found is ``LOCATE_HALF_STEP`` of the side before it."""
+
+    def locate(lit_point: np.ndarray, unlit_point: np.ndarray) -> np.ndarray:
+        def pupil_points(lattice_point: np.ndarray) -> np.ndarray:
+            return np.column_stack(
+                [line_x[lattice_point[:, 1].astype(int)], line_y[lattice_point[:, 0].astype(int)]]
+            )
+
+        start, end = pupil_points(lit_point), pupil_points(unlit_point)
+        low, high = np.zeros(len(start)), np.ones(len(start))
+        for _ in range(LOCATE_STEPS):
+            middle = 0.5 * (low + high)
+            at = start + middle[:, None] * (end - start)
+            through = get_through(state, optic, light, at[:, 0], at[:, 1])
+            low, high = np.where(through, middle, low), np.where(through, high, middle)
+        return low + LOCATE_HALF_STEP
+
+    return locate
 
 
 def _probe(

@@ -74,7 +74,7 @@ def compute_wavefront_map(state: OpticalState) -> WavefrontMapResult:
     """The optical path difference of the selected field over a grid across its pupil."""
     light = state.selected_field
     result = WavefrontMapResult(state.selected_field_index, light.wavelength_nm)
-    (wave,) = trace_wavefronts(state, [light], MAP_PIXELS)
+    (wave,) = trace_wavefronts(state, [light], MAP_PIXELS, edge_rays=True)
     wave, result.collimated, reason = _referenced(wave)
     if reason:
         result.unavailable_reason = reason
