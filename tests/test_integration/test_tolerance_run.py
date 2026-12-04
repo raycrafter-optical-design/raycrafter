@@ -5,6 +5,7 @@ builds.
 """
 
 import json
+import re
 
 import numpy as np
 import pytest
@@ -15,6 +16,7 @@ from raycrafter.core.tolerance_analyses import run_tolerance_analysis
 from raycrafter.core.tolerances import set_element_tolerances, set_tolerances
 from raycrafter.report.tolerance_process import ToleranceProcess
 from raycrafter.report.tolerance_report import build_tolerance_report
+from raycrafter.report.tolerance_summary import LIVE_START, stopped_page
 from tests.test_unit.test_tolerance_analyses import doublet_pair_state
 
 BUILDS = 30
@@ -73,10 +75,11 @@ def test_the_advice_says_what_must_be_held_tighter(shimmed_run):
 
 
 def test_the_report_says_what_to_do(shimmed_run):
-    _state, result = shimmed_run
-    page = build_tolerance_report(result, "Doublet pair")
+    state, result = shimmed_run
+    page = build_tolerance_report(result, "Doublet pair", state)
     assert page.startswith("<!DOCTYPE html>") and "Doublet pair" in page
     for key in (
+        "tol_design",
         "tol_verdict",
         "tol_yield",
         "tol_ranked",
@@ -87,8 +90,37 @@ def test_the_report_says_what_to_do(shimmed_run):
         "tol_method",
     ):
         assert f'data-key="{key}"' in page
-    assert 'class="status must"' in page and "Make the gap" in page
-    assert page.count("<svg") >= 4
+    # The finding first, then the verdict in three tiers.
+    assert '<h1 class="finding">' in page and "9 builds in 10 keep" in page
+    assert 'class="tier must"' in page and "Shim the gap" in page
+    assert page.count("<svg") >= 5  # the design drawn too
+    # A finished report does not reload itself.
+    assert LIVE_START not in page and "location.reload" not in page
+    # Each tolerance is marked with its source, written once below the table.
+    assert '<ul class="footnotes">' in page and "<sup>*</sup>" in page
+    # One lens's own tolerances are for the AI assistant (#255).
+    assert 'class="ask-ai"' in page
+
+
+def test_the_monte_carlo_hands_out_its_results_as_it_goes():
+    state = doublet_pair_state()
+    set_tolerances(state, included_tolerances=["decentre_mm"], monte_carlo_builds=5)
+    partial = []
+    result = run_tolerance_analysis(state, on_partial=partial.append, partial_every=2)
+    assert [each.monte_carlo.builds for each in partial] == [2, 4]
+    assert all(each.monte_carlo.planned_builds == 5 for each in partial)
+    assert not partial[0].monte_carlo.is_complete and result.monte_carlo.is_complete
+    # The same builds as at the end, so far.
+    np.testing.assert_allclose(
+        partial[1].monte_carlo.worst_strehl, result.monte_carlo.worst_strehl[:4]
+    )
+    # A page of a run still going says how far it has got, and reloads itself.
+    page = build_tolerance_report(partial[0])
+    assert "<b>2 of 5</b> builds so far" in page and "location.reload" in page
+    assert "so far: 2 of 5 builds" in page
+    # Once the run is stopped, it no longer reloads, and says it was stopped.
+    stopped = stopped_page(page, 2)
+    assert "location.reload" not in stopped and "stopped after <b>2</b>" in stopped
 
 
 def test_without_a_monte_carlo_the_report_estimates_the_build():
@@ -98,24 +130,35 @@ def test_without_a_monte_carlo_the_report_estimates_the_build():
     advice = advise(result)
     assert not advice.from_monte_carlo and advice.median_strehl <= advice.design_strehl
     page = build_tolerance_report(result)
-    assert "(estimated)" in page and 'data-key="tol_yield"' not in page
+    assert "(estimated)" in page and "no builds were simulated" in page
+    assert "location.reload" not in page
 
 
-def test_the_worker_runs_an_analysis_and_reports_progress():
+def test_the_worker_writes_the_report_as_it_goes(tmp_path):
     state = doublet_pair_state()
-    set_tolerances(state, included_tolerances=["decentre_mm"], monte_carlo_builds=4)
+    set_tolerances(state, included_tolerances=["decentre_mm"], monte_carlo_builds=5)
     process = ToleranceProcess()
-    seen = []
+    seen, pages = [], []
+    path = tmp_path / "pair_tolerance_261204_1200.html"
     try:
-        page, numbers = process.run(
-            state_to_dict(state), "Pair", lambda fraction, text: seen.append((fraction, text))
+        numbers = process.run(
+            state_to_dict(state),
+            "Pair",
+            path,
+            lambda fraction, text: seen.append((fraction, text)),
+            pages.append,
+            partial_every=2,  # so that a short run writes pages before the end
         )
-        assert page.startswith("<!DOCTYPE html>")
-        assert numbers["monte_carlo"]["builds"] == 4 and "advice" in numbers
+        assert numbers["monte_carlo"]["builds"] == 5 and "advice" in numbers
         assert seen and seen[-1][1] == "Done"
+        assert pages == [2, 4, 5]  # two pages part-way, then the finished report
+        page = path.read_text(encoding="utf-8")
+        assert page.startswith("<!DOCTYPE html>") and "location.reload" not in page
+        assert re.search(r"5 simulated builds", page)
+        assert not path.with_name(path.name + ".part").exists()
         empty = state_to_dict(doublet_pair_state())
         empty["elements"] = []
         with pytest.raises(ValueError, match="no lens"):
-            process.run(empty, "Nothing", lambda fraction, text: None)
+            process.run(empty, "Nothing", path, lambda fraction, text: None, pages.append)
     finally:
         process.close()

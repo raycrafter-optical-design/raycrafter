@@ -4,9 +4,15 @@ A small dialog shows the design's tolerance set (the mounting tolerances, which 
 how many builds to simulate) and runs the analysis. The analysis takes minutes, so it runs in
 a worker process (``raycrafter.report.tolerance_process``) on a copy of the design, driven
 from a Python thread that only waits for it; its progress comes back to the window through a
-Qt signal, to a progress dialog that can cancel it. The finished report is written to a file
-and opened in the web browser. The tolerance set is part of the design, so changes made in
-the dialog are saved with it and can be undone.
+Qt signal, to a progress dialog that can cancel it. The tolerance set is part of the design,
+so changes made in the dialog are saved with it and can be undone.
+
+**The report.** It is saved beside the design file as ``<design>_tolerance_YYMMDD_HHMM.html``
+(the time the run started; ``report_path``), or in a temporary folder for a design never
+saved. It opens in the web browser as soon as its first page is written, after the quick
+analyses and the first builds of the Monte Carlo, and reloads itself as the worker rewrites it
+(``tolerance_process``). A run that is cancelled leaves the page it had got to, marked as
+stopped. View > Open saved tolerance report opens an earlier one (``open_saved_report``).
 """
 
 from __future__ import annotations
@@ -14,6 +20,7 @@ from __future__ import annotations
 import tempfile
 import threading
 import webbrowser
+from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -21,6 +28,7 @@ from PyQt6.QtCore import QObject, Qt, pyqtSignal
 from PyQt6.QtWidgets import (
     QDialog,
     QDialogButtonBox,
+    QFileDialog,
     QFormLayout,
     QLabel,
     QMessageBox,
@@ -33,7 +41,8 @@ from raycrafter.core.tolerance_set import MAX_MONTE_CARLO_BUILDS
 from raycrafter.core.tolerances import compensator_gap_indices
 from raycrafter.core.tolerancing import tolerancing_unavailable_reason
 from raycrafter.gui.bar_controls import drop_down, number_box
-from raycrafter.report.tolerance_process import ToleranceProcess
+from raycrafter.report.tolerance_process import ToleranceProcess, write_page
+from raycrafter.report.tolerance_summary import stopped_page
 
 if TYPE_CHECKING:
     from raycrafter.core.model import OpticalModel
@@ -46,6 +55,17 @@ AUTO_PICK = "auto"
 REFOCUS_ONLY = "refocus"
 PROGRESS_STEPS = 1000
 STATUS_MESSAGE_MS = 8000
+REPORT_SUFFIX = "_tolerance_"  # in a report's file name, between the design's and the time
+REPORT_TIME_FORMAT = "%y%m%d_%H%M"
+
+
+def report_path(project_path: Path | None, folder_for_unsaved: Path, when: datetime) -> Path:
+    """Where a tolerance report is saved: beside the design file, named after it and the time
+    the run started (e.g. ``scan_lens_tolerance_261204_1530.html``); for a design never saved,
+    in ``folder_for_unsaved`` as ``design_tolerance_...``."""
+    stem = project_path.stem if project_path is not None else "design"
+    folder = project_path.parent if project_path is not None else folder_for_unsaved
+    return folder / f"{stem}{REPORT_SUFFIX}{when.strftime(REPORT_TIME_FORMAT)}.html"
 
 
 class ToleranceDialog(QDialog):
@@ -65,13 +85,22 @@ class ToleranceDialog(QDialog):
         tolerances = model.state.tolerances
         self.decentre = number_box(BOX_WIDTH_PX, (0.0, 5000.0), 0, " µm")
         self.decentre.setValue(tolerances.decentre_mm * 1000.0)
-        self.decentre.setToolTip("How far each lens may sit off the axis in its holder (±)")
+        self.decentre.setToolTip(
+            "The most each lens may sit off the axis in its holder, either way. 50 µm: a "
+            "Thorlabs lens (diameter +0/−0.10 mm) in a bore of its nominal size"
+        )
         self.tilt = number_box(BOX_WIDTH_PX, (0.0, 600.0), 1, " ′")
         self.tilt.setValue(tolerances.tilt_deg * 60.0)
-        self.tilt.setToolTip("How far each lens may be tilted in its holder, in arcminutes (±)")
+        self.tilt.setToolTip(
+            "The most each lens may be tipped in its holder, either way, in arcminutes (1′ = "
+            "1/60 of a degree)"
+        )
         self.gap = number_box(BOX_WIDTH_PX, (0.0, 10.0), 3, " mm")
         self.gap.setValue(tolerances.gap_mm)
-        self.gap.setToolTip("How far each air gap may be from its design length (±)")
+        self.gap.setToolTip(
+            "The most each spacing between lenses may differ from the design, either way "
+            "(spacer tubes, retaining rings)"
+        )
         self.shim = drop_down(SHIM_WIDTH_PX)
         self.shim.addItem("Pick the best gap", AUTO_PICK)
         self.shim.addItem("Refocus only", REFOCUS_ONLY)
@@ -85,20 +114,31 @@ class ToleranceDialog(QDialog):
         elif not tolerances.auto_pick_gap:
             self.shim.setCurrentIndex(self.shim.findData(REFOCUS_ONLY))
         self.shim.setToolTip(
-            "A gap adjusted at assembly for the best image, besides refocusing the image plane"
+            "What you will adjust after assembly. The image plane (detector or sample) is always "
+            'refocused; a gap may also be made adjustable and set for the best image. "Pick the '
+            'best gap" tries each and suggests one if it helps'
         )
         self.builds = number_box(BOX_WIDTH_PX, (0, MAX_MONTE_CARLO_BUILDS), 0)
         self.builds.setValue(tolerances.monte_carlo_builds)
         self.builds.setToolTip(
-            "How many builds the Monte Carlo simulates, every error drawn at random: about "
-            "0.1 to 0.4 s each. 0 leaves it out, and the build is estimated."
+            "How many imperfect copies of the design to simulate, every error drawn at random: "
+            "about 0.1 to 0.4 s each. The report opens after the first 100 and fills in as more "
+            "come. 0 leaves them out, and the build is only estimated."
         )
         self.seed = number_box(BOX_WIDTH_PX, (0, 2**31 - 1), 0)
         self.seed.setValue(tolerances.seed)
-        self.seed.setToolTip("The same seed simulates the same builds")
+        self.seed.setToolTip(
+            "Leave it: the same seed simulates the same builds, so a run can be repeated exactly"
+        )
+        intro = QLabel(
+            "How precisely the build will be made. The defaults suit Thorlabs lenses in standard "
+            "lens tubes and mounts: you can just press Run."
+        )
+        intro.setWordWrap(True)
         note = QLabel(
             "Each lens also has its vendor's manufacturing tolerances (focal length, centre "
-            "thickness, wedge). Set any per lens from a script or an AI agent."
+            "thickness, wedge). Set any per lens from a script or an AI agent. The report is "
+            "saved beside the design file."
         )
         note.setWordWrap(True)
         note.setObjectName("hint")
@@ -110,12 +150,13 @@ class ToleranceDialog(QDialog):
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
         layout = QFormLayout(self)
-        layout.addRow("Decentre", self.decentre)
-        layout.addRow("Tilt", self.tilt)
-        layout.addRow("Gap", self.gap)
-        layout.addRow("Compensator", self.shim)
-        layout.addRow("Monte Carlo builds", self.builds)
-        layout.addRow("Seed", self.seed)
+        layout.addRow(intro)
+        layout.addRow("Max decentre", self.decentre)
+        layout.addRow("Max tilt", self.tilt)
+        layout.addRow("Max gap error", self.gap)
+        layout.addRow("Adjust after assembly", self.shim)
+        layout.addRow("Simulated builds", self.builds)
+        layout.addRow("Random seed", self.seed)
         layout.addRow(note)
         layout.addRow(buttons)
 
@@ -142,11 +183,13 @@ class _Signals(QObject):
     """Carries the analysis thread's news to the window's thread."""
 
     progress = pyqtSignal(float, str)
-    finished = pyqtSignal(object, object)  # (report page, numbers) or (None, error message)
+    page_written = pyqtSignal(int)  # the report has been (re)written, with this many builds
+    finished = pyqtSignal(bool, str)  # whether it ran to the end, and what went wrong if not
 
 
 class ToleranceActions:
-    """Runs the tolerance analysis of the window's design and opens its report.
+    """Runs the tolerance analysis of the window's design and opens its report (see the module
+    docstring).
 
     Parameters
     ----------
@@ -159,10 +202,13 @@ class ToleranceActions:
         self.process: ToleranceProcess | None = None  # made by the first run
         self.progress: QProgressDialog | None = None
         self.cancelled = False
+        self.report: Path | None = None  # the report of the run under way, or the last run
+        self.report_builds: int | None = None  # how many builds its page holds; None: none yet
         self.signals = _Signals()
         self.signals.progress.connect(self._show_progress)
+        self.signals.page_written.connect(self._page_written)
         self.signals.finished.connect(self._finished)
-        self.report_folder = Path(tempfile.mkdtemp(prefix="raycrafter_tolerance_"))
+        self.folder_for_unsaved = Path(tempfile.mkdtemp(prefix="raycrafter_tolerance_"))
 
     @property
     def is_running(self) -> bool:
@@ -188,6 +234,19 @@ class ToleranceActions:
             self.window.request_update()  # recorded as an undo step, and marks it unsaved
         self.start(dialog.with_monte_carlo)
 
+    def open_saved_report(self) -> None:
+        """Choose a saved tolerance report, beside the design file, and open it."""
+        project_path = self.window.model.project_path
+        folder = project_path.parent if project_path is not None else self.folder_for_unsaved
+        name, _filter = QFileDialog.getOpenFileName(
+            self.window,
+            "Open saved tolerance report",
+            str(folder),
+            f"Tolerance reports (*{REPORT_SUFFIX}*.html);;Web pages (*.html)",
+        )
+        if name:
+            webbrowser.open(Path(name).as_uri())
+
     def start(self, with_monte_carlo: bool = True) -> None:
         """Run the analysis of the design as it is now, with a progress dialog."""
         model = self.window.model
@@ -196,26 +255,30 @@ class ToleranceActions:
         if self.process is None:
             self.process = ToleranceProcess()
         self.cancelled = False
+        self.report = report_path(model.project_path, self.folder_for_unsaved, datetime.now())
+        self.report_builds = None
         self.progress = QProgressDialog("Starting", "Cancel", 0, PROGRESS_STEPS, self.window)
         self.progress.setWindowTitle("Tolerance analysis")
         self.progress.setWindowModality(Qt.WindowModality.NonModal)
         self.progress.setMinimumDuration(0)
         self.progress.canceled.connect(self.cancel)
         self.progress.show()
-        process, signals = self.process, self.signals
+        process, signals, path = self.process, self.signals, self.report
 
         def run() -> None:
             try:
-                page, numbers = process.run(
+                process.run(
                     state_data,
                     title,
+                    path,
                     lambda fraction, text: signals.progress.emit(fraction, text),
+                    signals.page_written.emit,
                     with_monte_carlo,
                 )
-            except (ValueError, RuntimeError) as error:
-                signals.finished.emit(None, str(error))
+            except (ValueError, RuntimeError, OSError) as error:
+                signals.finished.emit(False, str(error))
             else:
-                signals.finished.emit(page, numbers)
+                signals.finished.emit(True, "")
 
         threading.Thread(target=run, name="tolerance analysis", daemon=True).start()
 
@@ -227,7 +290,9 @@ class ToleranceActions:
 
     def stop(self) -> None:
         """Stop any analysis, when the window closes."""
-        self.cancel()
+        if self.is_running:
+            self.cancel()
+            self._mark_stopped()
 
     def _differs(self, settings: dict) -> bool:
         """True if the dialog's settings change the design's tolerance set."""
@@ -250,19 +315,38 @@ class ToleranceActions:
             self.progress.setLabelText(text)
             self.progress.setValue(round(fraction * PROGRESS_STEPS))
 
-    def _finished(self, page: str | None, outcome: object) -> None:
-        """Open the report, or say what went wrong (on the window's thread)."""
+    def _page_written(self, builds: int) -> None:
+        """The report has been written: open it the first time (it reloads itself after)."""
+        first = self.report_builds is None
+        self.report_builds = builds
+        if first and self.report is not None and not self.cancelled:
+            webbrowser.open(self.report.as_uri())
+
+    def _finished(self, ran_to_end: bool, problem: str) -> None:
+        """Say how the run ended (on the window's thread)."""
         if self.progress is not None:
             self.progress.canceled.disconnect(self.cancel)
             self.progress.close()
             self.progress = None
+        status = self.window.statusBar()
         if self.cancelled:
-            self.window.statusBar().showMessage("Tolerance analysis cancelled", STATUS_MESSAGE_MS)
+            self._mark_stopped()
+            status.showMessage("Tolerance analysis cancelled", STATUS_MESSAGE_MS)
             return
-        if page is None:
-            QMessageBox.warning(self.window, "Tolerance analysis", str(outcome))
+        if not ran_to_end:
+            QMessageBox.warning(self.window, "Tolerance analysis", problem)
             return
-        path = self.report_folder / "tolerance_report.html"
-        path.write_text(page, encoding="utf-8")
-        webbrowser.open(path.as_uri())
-        self.window.statusBar().showMessage(f"Tolerance report opened: {path}", STATUS_MESSAGE_MS)
+        message = f"Tolerance report saved: {self.report}"
+        if self.window.model.project_path is None:
+            message += " (save the design to keep its reports beside it)"
+        status.showMessage(message, STATUS_MESSAGE_MS)
+
+    def _mark_stopped(self) -> None:
+        """A report left part-way by a cancelled run: stop it reloading, and say so."""
+        if self.report is None or self.report_builds is None or not self.report.exists():
+            return
+        page = self.report.read_text(encoding="utf-8")
+        try:
+            write_page(self.report, stopped_page(page, self.report_builds))
+        except OSError:  # it stays as it was: the reader can still see what it holds
+            pass

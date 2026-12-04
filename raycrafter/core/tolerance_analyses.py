@@ -56,6 +56,9 @@ MOST_LIMIT_FACTOR = 16.0
 LIMIT_PRECISION = 1.03  # it stops once the limit is known to within 3 %
 MOST_LIMIT_STEPS = 8
 PERCENTILES = (10, 50, 90)
+# While the Monte Carlo runs, the result so far is handed out every this many builds (a report
+# that fills in as it goes, #252).
+PARTIAL_EVERY_BUILDS = 100
 # The x error whose limit a y error shares on a round design.
 TWIN_OF = {
     "decentre_y_mm": "decentre_x_mm",
@@ -176,11 +179,19 @@ class MonteCarloResult:
     image_shift_um: np.ndarray
     gap_changes_mm: np.ndarray  # builds x compensator gaps
     vignetted: np.ndarray
+    # How many builds the run asked for: more than ``builds`` in the results handed out while
+    # it is still going (``run_tolerance_analysis``'s ``on_partial``).
+    planned_builds: int = 0
 
     @property
     def builds(self) -> int:
         """How many builds were simulated."""
         return int(self.worst_strehl.size)
+
+    @property
+    def is_complete(self) -> bool:
+        """True once every build the run asked for has been simulated."""
+        return self.builds >= self.planned_builds
 
     def percentiles(self, values: np.ndarray) -> list[float]:
         """The 10th, 50th and 90th percentiles of a quantity (NaN where there is none)."""
@@ -213,6 +224,7 @@ class MonteCarloResult:
             quantities[f"gap_change_mm_{number}"] = self.gap_changes_mm[:, number]
         return {
             "builds": self.builds,
+            "planned_builds": self.planned_builds,
             "seed": self.seed,
             "percentiles": list(PERCENTILES),
             "summary": {
@@ -368,7 +380,11 @@ def evaluate_errors(
 
 
 def run_tolerance_analysis(
-    state: OpticalState, progress: Progress | None = None, monte_carlo: bool = True
+    state: OpticalState,
+    progress: Progress | None = None,
+    monte_carlo: bool = True,
+    on_partial: Callable[[ToleranceResult], None] | None = None,
+    partial_every: int = PARTIAL_EVERY_BUILDS,
 ) -> ToleranceResult:
     """The whole tolerance analysis of a design, as its tolerance set asks (module docstring).
 
@@ -380,6 +396,12 @@ def run_tolerance_analysis(
         Called now and then with the fraction done (0 to 1) and what is being done.
     monte_carlo : bool
         False to leave the Monte Carlo out (``ToleranceResult.monte_carlo`` is then None).
+    on_partial : callable, optional
+        While the Monte Carlo runs, called every ``partial_every`` builds with the result so
+        far (its ``monte_carlo.is_complete`` False), so that a report can be shown and
+        updated before the end. Not called with the final result, which is returned.
+    partial_every : int
+        How many builds between the results handed to ``on_partial``.
 
     Raises
     ------
@@ -430,31 +452,41 @@ def run_tolerance_analysis(
         for term, pair, pair_ro in zip(terms, compensated, refocus_only, strict=True)
     ]
     limits = _holder_spec(state, grid, terms, sensitivity, gaps, nominal_compensated, work)
-    mc = (
-        _monte_carlo(state, grid, terms, gaps, nominal_compensated, builds, work)
-        if builds
-        else None
-    )
     notes = []
     if not is_round(state, grid):
         notes.append("The design is not round, so errors in x and y were searched separately")
-    work.say("Done")
-    return ToleranceResult(
-        element_names=[element.name for element in state.elements],
-        grid=grid,
-        tolerance_set=tolerance_set_summary(state),
-        compensator_gaps=gaps,
-        gap_lengths_mm=[air_gaps(state)[index].width_mm for index in gaps],
-        gap_was_picked=picked,
-        gap_pick_scores=scores,
-        nominal=nominal,
-        nominal_compensated=nominal_compensated,
-        sensitivity=sensitivity,
-        holder_limits=limits,
-        monte_carlo=mc,
-        seconds=time.monotonic() - started,
-        notes=notes,
+
+    def result_with(mc: MonteCarloResult | None) -> ToleranceResult:
+        return ToleranceResult(
+            element_names=[element.name for element in state.elements],
+            grid=grid,
+            tolerance_set=tolerance_set_summary(state),
+            compensator_gaps=gaps,
+            gap_lengths_mm=[air_gaps(state)[index].width_mm for index in gaps],
+            gap_was_picked=picked,
+            gap_pick_scores=scores,
+            nominal=nominal,
+            nominal_compensated=nominal_compensated,
+            sensitivity=sensitivity,
+            holder_limits=limits,
+            monte_carlo=mc,
+            seconds=time.monotonic() - started,
+            notes=notes,
+        )
+
+    def on_batch(so_far: MonteCarloResult) -> None:
+        if on_partial is not None:
+            on_partial(result_with(so_far))
+
+    mc = (
+        _monte_carlo(
+            state, grid, terms, gaps, nominal_compensated, builds, work, on_batch, partial_every
+        )
+        if builds
+        else None
     )
+    work.say("Done")
+    return result_with(mc)
 
 
 class _Work:
@@ -643,12 +675,16 @@ def _between(low: float, low_loss: float, high: float, high_loss: float, drop: f
     return min(max(size, low * (high / low) ** 0.1), low * (high / low) ** 0.9)
 
 
-def _monte_carlo(state, grid, terms, gaps, nominal, builds, work) -> MonteCarloResult:
-    """The simulated builds (module docstring)."""
-    work.say(f"Monte Carlo: {builds} builds")
+def _monte_carlo(
+    state, grid, terms, gaps, nominal, builds, work, on_batch=None, every=PARTIAL_EVERY_BUILDS
+) -> MonteCarloResult:
+    """The simulated builds (module docstring); ``on_batch`` is given those so far every
+    ``every`` builds, before the last."""
     generator = np.random.default_rng(state.tolerances.seed)
-    results, refocus_only = [], []
-    for _build in range(builds):
+    results: list[BuildResult | None] = []
+    refocus_only: list[BuildResult | None] = []
+    for number in range(builds):
+        work.say(f"Monte Carlo: build {number + 1} of {builds}")
         draws = generator.uniform(-1.0, 1.0, len(terms))
         errors: dict[int, dict[str, float]] = {}
         for term, draw in zip(terms, draws, strict=True):
@@ -658,6 +694,15 @@ def _monte_carlo(state, grid, terms, gaps, nominal, builds, work) -> MonteCarloR
         if gaps:
             refocus_only.append(_evaluate(state, grid, build_errors, []))
         work.count(2)
+        done = number + 1
+        if on_batch is not None and done < builds and done % every == 0:
+            on_batch(_monte_carlo_result(state, gaps, nominal, results, refocus_only, builds))
+    return _monte_carlo_result(state, gaps, nominal, results, refocus_only, builds)
+
+
+def _monte_carlo_result(state, gaps, nominal, results, refocus_only, planned) -> MonteCarloResult:
+    """The Monte Carlo's numbers from the builds simulated so far."""
+    builds = len(results)
 
     def each(read) -> np.ndarray:
         return np.array([float("nan") if r is None else read(r) for r in results])
@@ -679,6 +724,7 @@ def _monte_carlo(state, grid, terms, gaps, nominal, builds, work) -> MonteCarloR
         image_shift_um=each(lambda r: (r.image_z_mm - nominal.image_z_mm) * 1e3),
         gap_changes_mm=gap_changes,
         vignetted=np.array([True if r is None else r.vignetted for r in results]),
+        planned_builds=planned,
     )
 
 

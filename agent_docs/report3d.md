@@ -74,11 +74,18 @@ integration `test_report.py` `test_tolerance_run.py` (tolerance report, worker, 
 - `r.html_report`: one self-contained page (`build_report_html`, `build_report_from_data` from
   `state_to_dict` data; an analysis that means nothing shows why, `analysis_card_html`). `r.explanations`: `EXPLANATIONS`, the "?" text per plot.
 - `r.tolerance_report` (#252): the tolerance report, a page of its own (`build_tolerance_report`
-  from a `ToleranceResult`): chips, verdict ("what to do", from `c.tolerance_advice`), yield
-  curve, ranked errors, holder spec table, focal plane, shim, other effects, assumptions and
-  method. Written for the builder: every card has a "?" (`r.tolerance_explanations`,
-  `TOLERANCE_EXPLANATIONS`). Plots: `r.tolerance_figures`. Built in its own worker with progress,
-  `r.tolerance_process` (`ToleranceProcess.run`), as it takes minutes.
+  from a `ToleranceResult`, and the state for the drawing): ranked errors, holder spec table
+  (with the note sending one-lens tolerances to the AI assistant, #255), focal plane, shim,
+  other effects, assumptions and method (tolerances with footnote marks for their sources).
+  Its top is `r.tolerance_summary`: the finding as h1 (`headline`), the design drawn with marks
+  (`r.tolerance_figures.draw_design`), "In plain terms" in three tiers (must do / take care /
+  relaxed, from `c.tolerance_advice`), KPIs with the 9-in-10 Strehl as hero beside the yield
+  curve. A partial result (Monte Carlo under way, `MonteCarloResult.is_complete` False) gets a
+  live banner and reloads itself (`live_banner_html`); `stopped_page` freezes one when a run
+  is cancelled. Written for the builder: every card has a "?" (`r.tolerance_explanations`,
+  `TOLERANCE_EXPLANATIONS`). Plots: `r.tolerance_figures`. Built in its own worker,
+  `r.tolerance_process` (`ToleranceProcess.run`), which writes the page to a path as it goes
+  (every `PARTIAL_EVERY_BUILDS` builds, then finished; `write_page` replaces it whole).
 - `r.live_report` (`LiveReport`: keeps one report current) -> `r.report_process` (builds reports
   in a separate Python process, `raycrafter.worker_process`) and `r.live_server` (serves it on 127.0.0.1; page reloads).
 - `r.comparison`: page of named designs side by side (`build_comparison_html`; rows of plots
@@ -125,3 +132,9 @@ D: while the EP is separate the report's main part is of the IP (a coupled copy 
 "At the evaluation plane, z = .. mm": spot, PSF, MTF, ray fan, field curvature, each captioned. Rob's
 decision 3.
 W: a reader of the report expects the image plane; the section shows what the user was looking at.
+
+### 261204 The tolerance report fills in while the Monte Carlo runs (#252)
+D: the worker writes the report after the first 100 builds and every 100 after, then finished; a
+partial page shows N of M builds and reloads itself every 15 s (scroll kept); cancel freezes it.
+W: Rob asked for it: runs take minutes and a page after 100 builds already shows the picture. A file
+that reloads keeps the report one saved page; a served page (as the live report) would vanish with it.

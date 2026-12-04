@@ -112,8 +112,11 @@ report_3d, window, apertures, fold_mirrors, windows_media, detector, drop_downs,
 - `tolerance_actions` (#252): View > Tolerance analysis: `ToleranceDialog` (mounting tolerances,
   compensator, Monte Carlo builds and seed; written to `OS.tolerances` via OM, so saved and
   undoable), then `ToleranceActions.start`: `r.tolerance_process` on a thread that only waits,
-  progress by Qt signal to a cancellable `QProgressDialog`, report written to a temp file and
-  opened in the browser.
+  progress by Qt signal to a cancellable `QProgressDialog`. The report is saved beside the
+  design file as `<stem>_tolerance_YYMMDD_HHMM.html` (`report_path`; a temp folder if never
+  saved), written by the worker as the Monte Carlo goes and opened in the browser at its first
+  page; cancel leaves it marked stopped. View > Open saved tolerance report
+  (`open_saved_report`).
 - `image_simulation_window`: `ImageSimulationWindow` (View > Image simulation, #125): traces
   on Render, then renders in a `QThread` (numpy only) with a progress bar (the one button reads
   Stop meanwhile); marked
@@ -467,3 +470,9 @@ D: while the EP is dragged, the plots in view follow it live only if `update_sho
 `LIVE_PLOTS_BUDGET_MS` (40) the last time; else they fade and wait for the release.
 W: Strehl against field takes 90-840 ms (scan relay, AC254 objective): recomputed on every drag event it
 made the drag stutter. A budget adapts to slow machines; a fixed list of "slow" plots would not.
+
+### 261204 Tolerance reports saved beside the design, named with the time (#252)
+D: `<design>_tolerance_YYMMDD_HHMM.html` beside the `.raycrafter` file (start of the run); a design
+never saved writes to a temp folder and the status bar says to save it. View > Open saved tolerance
+report opens one. Dialog labels say "Max decentre", "Max tilt", "Max gap error".
+W: Rob asked for it: reports take minutes, so they are kept and found again by name and date.

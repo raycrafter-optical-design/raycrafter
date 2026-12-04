@@ -130,10 +130,11 @@ class WorkerProcess:
         return self._process
 
 
-def progress_line(fraction: float, text: str) -> str:
+def progress_line(fraction: float, text: str, **extra: object) -> str:
     """A line a worker sends before its reply to say how far it has got (0 to 1, and what it
-    is doing); ``WorkerProcess.exchange`` tells it from the reply by its start."""
-    return json.dumps({"progress": fraction, "text": text}) + "\n"
+    is doing), with any ``extra`` news (JSON-friendly); ``WorkerProcess.exchange`` tells it
+    from the reply by its start."""
+    return json.dumps({"progress": fraction, "text": text, **extra}) + "\n"
 
 
 def answer_requests(requests: TextIO, replies: TextIO, answer: Callable[[dict], dict]) -> None:

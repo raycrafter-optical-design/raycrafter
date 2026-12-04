@@ -19,10 +19,10 @@ import html
 import math
 from datetime import datetime
 
+from raycrafter.core.state import OpticalState
 from raycrafter.core.tolerance_advice import (
     CARE,
     CARE_FACTOR,
-    DIFFRACTION_LIMITED_STREHL,
     MUST,
     RELAXED,
     HolderAdvice,
@@ -30,26 +30,26 @@ from raycrafter.core.tolerance_advice import (
     advise,
 )
 from raycrafter.core.tolerance_analyses import (
-    ERROR_WORDS,
     MOST_LIMIT_FACTOR,
-    TWIN_OF,
     ToleranceResult,
 )
 from raycrafter.core.tolerance_set import TOLERANCE_NAMES
 from raycrafter.report import tolerance_figures
 from raycrafter.report.figures import figure_to_inline_svg
-from raycrafter.report.html_report import card_html, chip_html
+from raycrafter.report.html_report import card_html
 from raycrafter.report.tolerance_explanations import TOLERANCE_EXPLANATIONS
 from raycrafter.report.tolerance_figures import tolerance_text
+from raycrafter.report.tolerance_summary import (
+    headline,
+    keep_place_script,
+    limit_text,
+    live_banner_html,
+    share_text,
+    top_cards,
+)
 from raycrafter.report.viewer_3d import json_for_script, read_asset
 
 STATUS_WORDS = {MUST: "must", CARE: "take care", RELAXED: "relaxed"}
-# The words of an error that stands for x and y alike on a round design.
-BOTH_AXES_WORDS = {
-    "decentre_x_mm": "decentre",
-    "tilt_x_deg": "tilt",
-    "wedge_x_deg": "wedge",
-}
 TOLERANCE_WORDS = {
     "decentre_mm": "Decentre",
     "tilt_deg": "Tilt",
@@ -69,33 +69,25 @@ ERROR_OF_COLUMN = {
 }
 
 
-def build_tolerance_report(result: ToleranceResult, title: str = "") -> str:
+def build_tolerance_report(
+    result: ToleranceResult, title: str = "", state: OpticalState | None = None
+) -> str:
     """The whole report of a tolerance analysis as one HTML document.
 
     Parameters
     ----------
     result : ToleranceResult
-        What ``tolerance_analyses.run_tolerance_analysis`` found.
+        What ``tolerance_analyses.run_tolerance_analysis`` found. While its Monte Carlo is
+        still running (``monte_carlo.is_complete`` False) the page says how far it has got and
+        reloads itself (``tolerance_summary.live_banner_html``).
     title : str
         The design's name, for the heading; by default its elements are listed.
+    state : OpticalState, optional
+        The design, drawn at the top of the report; left out if not given.
     """
     advice = advise(result)
     design_name = title or ", ".join(result.element_names)
-    cards = [_verdict_card(result, advice)]
-    if result.monte_carlo is not None:
-        cards.append(
-            card_html(
-                "tol_yield",
-                "Share of builds against image quality",
-                html.escape(
-                    f"{result.monte_carlo.builds} simulated builds; "
-                    f"{_share(advice.diffraction_limited_share)} are diffraction-limited "
-                    f"(worst Strehl ratio at least {DIFFRACTION_LIMITED_STREHL:g})"
-                ),
-                figure_to_inline_svg(tolerance_figures.draw_yield(result)),
-                "span-3",
-            )
-        )
+    cards = top_cards(result, advice, state)
     cards.append(
         card_html(
             "tol_ranked",
@@ -103,7 +95,7 @@ def build_tolerance_report(result: ToleranceResult, title: str = "") -> str:
             "Each error alone at its tolerance; the costliest first"
             + (", with or without the shim" if result.compensator_gaps else ""),
             figure_to_inline_svg(tolerance_figures.draw_ranked(result)),
-            "span-3" if result.monte_carlo is not None else "span-6",
+            "span-6",
         )
     )
     cards.append(
@@ -175,15 +167,16 @@ def build_tolerance_report(result: ToleranceResult, title: str = "") -> str:
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Tolerance report</title>
 <style>{read_asset("report.css")}</style>
+<script>{keep_place_script()}</script>
 </head>
 <body>
 <main>
   <header>
-    <h1>Tolerance report</h1>
-    <p class="when">{html.escape(design_name)} &middot; generated {generated} by RayCrafter
-      in {result.seconds:.0f} s</p>
+    <p class="when">Tolerance report &middot; {html.escape(design_name)} &middot; generated
+      {generated} by RayCrafter in {result.seconds:.0f} s</p>
+    <h1 class="finding">{html.escape(headline(result, advice))}</h1>
   </header>
-  <div class="chips">{"".join(_chips(result, advice))}</div>
+  {live_banner_html(result)}
   <div class="grid">{"".join(cards)}</div>
   <footer>Click the ? beside any card to see what it shows. Esc closes the note.</footer>
 </main>
@@ -195,146 +188,6 @@ def build_tolerance_report(result: ToleranceResult, title: str = "") -> str:
 </body>
 </html>
 """
-
-
-def _chips(result: ToleranceResult, advice: ToleranceAdvice) -> list[str]:
-    estimated = "" if advice.from_monte_carlo else " (estimated)"
-    chips = [
-        chip_html(
-            "As designed",
-            f"{advice.design_strehl:.3f}",
-            "The worst Strehl ratio over the field of the design itself, refocused "
-            "(and shimmed, where a gap is)",
-        ),
-        chip_html(
-            "Typical build" + estimated,
-            f"{advice.median_strehl:.3f}",
-            "The worst Strehl ratio of the median build",
-        ),
-        chip_html(
-            "9 builds in 10 at least" + estimated,
-            f"{advice.nine_in_ten_strehl:.3f}",
-            "The worst Strehl ratio that 90 % of builds reach or beat",
-        ),
-    ]
-    if advice.diffraction_limited_share is not None:
-        chips.append(
-            chip_html(
-                "Diffraction-limited",
-                _share(advice.diffraction_limited_share),
-                f"The share of builds whose worst Strehl ratio is at least "
-                f"{DIFFRACTION_LIMITED_STREHL:g}",
-            )
-        )
-    compensators = "Refocus"
-    if result.compensator_gaps:
-        compensators += " + shim " + ", ".join(
-            result.gap_name(index) for index in result.compensator_gaps
-        )
-    chips.append(chip_html("Compensators", html.escape(compensators)))
-    chips.append(
-        chip_html(
-            "Field",
-            f"±{result.grid.max_angle_deg:.3g}°"
-            if result.grid.max_angle_deg
-            else "on the axis only",
-        )
-    )
-    return chips
-
-
-def _verdict_card(result: ToleranceResult, advice: ToleranceAdvice) -> str:
-    """The verdict: one sentence on the quality of a build, then what to do."""
-    if advice.from_monte_carlo:
-        quality = (
-            f"A real build will be <b>{advice.quality}</b>: 9 builds in 10 have a worst Strehl "
-            f"ratio of at least {advice.nine_in_ten_strehl:.2f} (the design itself: "
-            f"{advice.design_strehl:.3f}), and {_share(advice.diffraction_limited_share)} are "
-            f"diffraction-limited over the whole field."
-        )
-    else:
-        quality = (
-            f"A real build will be about <b>{advice.quality}</b>. This is an estimate, without "
-            f"simulated builds: the design's worst Strehl ratio ({advice.design_strehl:.3f}) "
-            f"less the root-sum-square of each error's loss at its tolerance gives "
-            f"{advice.median_strehl:.2f}. Run the Monte Carlo for the spread over real builds."
-        )
-    drivers = ", ".join(_drivers(result))
-    parts = [f'<p class="headline">{quality}</p>']
-    if drivers:
-        parts.append(f"<p>The losses come mostly from {html.escape(drivers)}.</p>")
-    parts.append("<h3>What to do</h3><ul>")
-    for item in _actions(result, advice):
-        parts.append(f"<li>{item}</li>")
-    parts.append("</ul>")
-    body = f'<div class="verdict">{"".join(parts)}</div>'
-    return card_html("tol_verdict", "Verdict", "For whoever builds it", body, "span-6")
-
-
-def _actions(result: ToleranceResult, advice: ToleranceAdvice) -> list[str]:
-    """The verdict's list of things to do, most important first (HTML)."""
-    actions = []
-    for holder in advice.of_status(MUST):
-        actions.append(
-            f'<span class="status must">must</span> {html.escape(_holder_words(holder))}: hold it '
-            f"to ±{html.escape(_limit_text(holder))} or better (±"
-            f"{html.escape(tolerance_text(holder.tolerance, holder.error))} assumed costs "
-            f"{-holder.strehl_change:.3f} of Strehl ratio alone). Use a better holder, or make "
-            f"it adjustable and align it."
-        )
-    for shim in advice.shims:
-        gain = ""
-        if shim.yield_gain > 0.005:
-            gain = (
-                f" It lifts the share of diffraction-limited builds by "
-                f"{shim.yield_gain * 100:.0f} points."
-            )
-        actions.append(
-            f'<span class="status care">shim</span> Make the gap {html.escape(shim.name)} '
-            f"({shim.nominal_mm:.2f} mm as designed) adjustable by ±{shim.largest_95_mm:.2f} mm "
-            f"(that covers 95 % of builds; ±{shim.largest_90_mm:.2f} mm covers 90 %) and set it "
-            f"for the best image after assembly.{gain}"
-        )
-    if not result.compensator_gaps and result.gap_pick_scores:
-        actions.append(
-            '<span class="status relaxed">no shim</span> No gap is worth shimming: refocusing '
-            "the image plane takes up the focal-length errors as well as any gap would."
-        )
-    care = advice.of_status(CARE)
-    if care:
-        names = "; ".join(
-            f"{_holder_words(holder)} (limit ±{_limit_text(holder)}, "
-            f"±{tolerance_text(holder.tolerance, holder.error)} assumed)"
-            for holder in care
-        )
-        actions.append(
-            f'<span class="status care">take care</span> These need a holder at least as good '
-            f"as assumed: {html.escape(names)}."
-        )
-    relaxed = advice.of_status(RELAXED)
-    if relaxed:
-        actions.append(
-            f'<span class="status relaxed">relaxed</span> {len(relaxed)} other errors stay '
-            f"within the allowed loss at {CARE_FACTOR:g} times their tolerance or more: standard "
-            "holders and catalogue parts will do (see the holder spec)."
-        )
-    if math.isfinite(advice.edge_defocus_90_um) and advice.edge_defocus_90_um > 0.0:
-        actions.append(
-            f"The focal plane of 9 builds in 10 is tilted by up to {advice.focal_tilt_90_mrad:.1f} "
-            f"mrad, which puts the edge of the field {advice.edge_defocus_90_um:.0f} µm out of "
-            f"focus; compare it with the design's own {advice.focal_flatness_design_um:.0f} µm of "
-            "field curvature and your depth of focus. Tilting the detector or sample can take "
-            "it out."
-        )
-    if math.isfinite(advice.axis_shift_90_um) and advice.axis_shift_90_um >= 1.0:
-        actions.append(
-            f"Expect the image of the axis to land up to {advice.axis_shift_90_um:.0f} µm from "
-            f"where the design puts it (9 builds in 10), and allow "
-            f"{_travel_text(advice.refocus_range_90_um[0])} to "
-            f"{_travel_text(advice.refocus_range_90_um[1])} of focus travel from the design's "
-            "distance behind the last lens (90 % of builds)."
-        )
-    return actions
 
 
 def _holder_table(result: ToleranceResult, advice: ToleranceAdvice) -> str:
@@ -358,13 +211,13 @@ def _holder_table(result: ToleranceResult, advice: ToleranceAdvice) -> str:
                 cells.append(f"<td>{'shimmed' if shimmed else 'n/a'}</td>")
                 continue
             holder = found
-            limit_text = "–" if holder.limit is None else _limit_text(holder)
+            limit_words = "–" if holder.limit is None else limit_text(holder)
             row = rows_by_error.get((index, holder.error))
             drop = "" if row is None else f"<br>drop {-row.strehl_change:.3f}"
             cells.append(
                 f'<td class="{holder.status}" title="{html.escape(lens["basis"][name])}">'
                 f"±{tolerance_text(holder.tolerance, holder.error)} → "
-                f"{html.escape(limit_text)}{drop}</td>"
+                f"{html.escape(limit_words)}{drop}</td>"
             )
         body.append(f"<tr><td>{html.escape(lens['name'])}</td>{''.join(cells)}</tr>")
     note = (
@@ -375,7 +228,28 @@ def _holder_table(result: ToleranceResult, advice: ToleranceAdvice) -> str:
         "from.</li><li>Decentre, tilt and wedge are each for x and y alike on a round design."
         "</li></ul>"
     )
-    return f'<table class="data numbers"><tr><th>Lens</th>{head}</tr>{"".join(body)}</table>{note}'
+    return (
+        f'<table class="data numbers"><tr><th>Lens</th>{head}</tr>{"".join(body)}</table>'
+        f"{note}{_one_lens_note(result)}"
+    )
+
+
+def _one_lens_note(result: ToleranceResult) -> str:
+    """Under the holder spec: the window's dialog sets the tolerances of every lens at once;
+    one lens's own are set through an AI assistant or a script (#255). The example names the
+    lens whose error costs most."""
+    ranked = result.ranked()
+    index = ranked[0].term.element_index if ranked else 0
+    lens = html.escape(result.element_names[index]) if result.element_names else "the first lens"
+    return (
+        '<div class="ask-ai"><b>Want to try a better holder for one lens, or a different spec '
+        "for one part?</b> Ask the AI assistant connected to RayCrafter, e.g. "
+        f"<i>“Re-run the tolerance analysis with the {lens} held to ±20 µm”</i> or "
+        f"<i>“What if the {lens} is decentred 80 µm?”</i>. It can set any lens's own "
+        "tolerances, try what-if builds and explain this report. The Tolerance analysis dialog "
+        "sets every lens at once. From a script: <code>bench.set_element_tolerances(...)</code>."
+        "</div>"
+    )
 
 
 def _other_effects_table(result: ToleranceResult) -> str:
@@ -403,7 +277,7 @@ def _other_effects_table(result: ToleranceResult) -> str:
     note = ""
     if vignetted > 0.0:
         note = (
-            f"<ul class='notes'><li>{_share(vignetted)} of builds lose some light at a rim or "
+            f"<ul class='notes'><li>{share_text(vignetted)} of builds lose some light at a rim or "
             "aperture in some field.</li></ul>"
         )
     return (
@@ -424,17 +298,7 @@ def _method_html(result: ToleranceResult) -> str:
     elif settings["auto_pick_gap"]:
         compensators += "; no gap was worth shimming (each was tried)"
     errors = ", ".join(TOLERANCE_WORDS[name].lower() for name in settings["included_tolerances"])
-    lens_rows = "".join(
-        f"<tr><td>{html.escape(lens['name'])}</td>"
-        + "".join(
-            f'<td title="{html.escape(lens["basis"][name])}">'
-            + (f"±{tolerance_text(lens[name], ERROR_OF_COLUMN[name])}" if lens[name] else "n/a")
-            + "</td>"
-            for name in TOLERANCE_NAMES
-        )
-        + f"<td>{html.escape(_bases(lens))}</td></tr>"
-        for lens in settings["lenses"]
-    )
+    lens_rows, footnotes = _tolerance_rows(settings["lenses"])
     head = "".join(f"<th>{TOLERANCE_WORDS[name]}</th>" for name in TOLERANCE_NAMES)
     monte_carlo = (
         f"{result.monte_carlo.builds} builds, every error drawn at once, independently and "
@@ -475,19 +339,44 @@ def _method_html(result: ToleranceResult) -> str:
         '<div class="method"><ul>'
         + "".join(f"<li>{item}</li>" for item in items)
         + "</ul></div>"
-        + f'<table class="data numbers"><tr><th>Lens</th>{head}<th>Basis</th></tr>{lens_rows}'
-        "</table>"
+        + f'<table class="data numbers"><tr><th>Lens</th>{head}</tr>{lens_rows}</table>'
+        + footnotes
     )
 
 
-def _bases(lens: dict) -> str:
-    """The distinct sources of one lens's tolerances, in one line."""
-    seen: list[str] = []
-    for name in TOLERANCE_NAMES:
-        basis = lens["basis"][name]
-        if basis not in seen:
-            seen.append(basis)
-    return "; ".join(seen)
+# The marks that tie each tolerance to where it comes from, in the order they are first needed;
+# numbers once these run out.
+FOOTNOTE_MARKS = ("*", "†", "‡", "§", "¶", "‖")
+
+
+def _tolerance_rows(lenses: list[dict]) -> tuple[str, str]:
+    """The rows of the table of tolerances, each value marked with where it comes from, and
+    the list of those sources below the table. The same source (e.g. "Thorlabs spec") has the
+    same mark everywhere, so a long text is written once, not on every row."""
+    marks: dict[str, str] = {}
+
+    def mark(basis: str) -> str:
+        if basis not in marks:
+            count = len(marks)
+            marks[basis] = FOOTNOTE_MARKS[count] if count < len(FOOTNOTE_MARKS) else str(count + 1)
+        return marks[basis]
+
+    rows = []
+    for lens in lenses:
+        cells = []
+        for name in TOLERANCE_NAMES:
+            value = f"±{tolerance_text(lens[name], ERROR_OF_COLUMN[name])}" if lens[name] else "n/a"
+            basis = lens["basis"][name]
+            cells.append(
+                f'<td title="{html.escape(basis)}">{value}'
+                f"<sup>{html.escape(mark(basis))}</sup></td>"
+            )
+        rows.append(f"<tr><td>{html.escape(lens['name'])}</td>{''.join(cells)}</tr>")
+    notes = "".join(
+        f"<li><sup>{html.escape(symbol)}</sup> {html.escape(basis)}</li>"
+        for basis, symbol in marks.items()
+    )
+    return "".join(rows), f'<ul class="footnotes">{notes}</ul>'
 
 
 def _focal_subtitle(advice: ToleranceAdvice) -> str:
@@ -497,52 +386,3 @@ def _focal_subtitle(advice: ToleranceAdvice) -> str:
         f"flat to {advice.focal_flatness_90_um:.0f} µm (the design: "
         f"{advice.focal_flatness_design_um:.0f} µm)"
     )
-
-
-def _holder_words(holder: HolderAdvice) -> str:
-    """e.g. "AC300-100-B decentre" (x and y) or "AC300-100-B decentre x"."""
-    if holder.both_axes:
-        return f"{holder.lens} {BOTH_AXES_WORDS[holder.error]}"
-    return f"{holder.lens} {ERROR_WORDS[holder.error]}"
-
-
-def _limit_text(holder: HolderAdvice) -> str:
-    if holder.limit is None:
-        return f"no limit within {MOST_LIMIT_FACTOR:g}×"
-    return tolerance_text(holder.limit, holder.error)
-
-
-def _drivers(result: ToleranceResult, count: int = 3) -> list[str]:
-    """The costliest errors in words, an x and y pair named once (e.g. "AC300-100-B:
-    decentre (−0.013 each)")."""
-    words: list[str] = []
-    seen: set[tuple[int, str]] = set()
-    for row in result.ranked():
-        if row.strehl_change >= 0.0 or len(words) == count:
-            break
-        error = TWIN_OF.get(row.term.error, row.term.error)
-        if (row.term.element_index, error) in seen:
-            continue
-        seen.add((row.term.element_index, error))
-        paired = error in BOTH_AXES_WORDS and any(
-            other.term.element_index == row.term.element_index
-            and TWIN_OF.get(other.term.error) == error
-            for other in result.sensitivity
-        )
-        if paired:
-            lens = result.element_names[row.term.element_index]
-            words.append(
-                f"{lens}: {BOTH_AXES_WORDS[error]} (−{-row.strehl_change:.3f} each in x and y)"
-            )
-        else:
-            words.append(f"{row.term.name} (−{-row.strehl_change:.3f})")
-    return words
-
-
-def _travel_text(value_um: float) -> str:
-    """A focus travel in µm, or in mm from 1 mm."""
-    return f"{value_um / 1000:+.2f} mm" if abs(value_um) >= 1000.0 else f"{value_um:+.0f} µm"
-
-
-def _share(fraction: float | None) -> str:
-    return "–" if fraction is None else f"{fraction * 100:.0f}%"

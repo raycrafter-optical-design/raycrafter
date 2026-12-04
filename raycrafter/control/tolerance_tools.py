@@ -237,7 +237,7 @@ class ToleranceTools:
         )
         result = run_tolerance_analysis(state, monte_carlo=monte_carlo)
         try:
-            target.write_text(build_tolerance_report(result, title), encoding="utf-8")
+            target.write_text(build_tolerance_report(result, title, state), encoding="utf-8")
         except OSError as error:
             raise ValueError(f"Could not write {target}: {error}") from error
         return {"path": str(target), "advice": advise(result).to_dict()}

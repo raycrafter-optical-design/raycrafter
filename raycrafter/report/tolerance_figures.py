@@ -1,7 +1,8 @@
-"""The plots of the tolerance report (#252): yield curve, ranked errors, focal plane and shim.
+"""The plots of the tolerance report (#252): the design, yield curve, ranked errors, focal plane
+and shim.
 
-Each takes a ``tolerance_analyses.ToleranceResult`` and returns a matplotlib figure in the
-report's style (``figures.style_axes``).
+Each takes a ``tolerance_analyses.ToleranceResult`` (the design drawing, the design itself)
+and returns a matplotlib figure in the report's style (``figures.style_axes``).
 """
 
 from __future__ import annotations
@@ -10,11 +11,14 @@ import numpy as np
 from matplotlib.figure import Figure
 
 from raycrafter import palette
+from raycrafter.core.analysis import trace_fast
+from raycrafter.core.state import OpticalState, PlacedLens
 from raycrafter.core.tolerance_analyses import ToleranceResult
-from raycrafter.report.figures import new_axes, style_axes
+from raycrafter.report.figures import draw_ray_diagram, new_axes, style_axes
 
 HALF_WIDTH_SIZE = (6.6, 3.9)  # inches: a plot across half the page
 HALF_WIDTH_MARGINS = dict(left=0.12, right=0.97, top=0.95, bottom=0.16)
+FULL_WIDTH_IN = 13.0  # a plot across the page
 RANKED_ROWS = 12  # errors drawn in the ranked plot (the table has them all)
 DIFFRACTION_LIMITED_STREHL = 0.8
 COMPENSATED = palette.TANGENTIAL
@@ -50,7 +54,7 @@ def draw_yield(result: ToleranceResult) -> Figure:
     return figure
 
 
-def draw_ranked(result: ToleranceResult) -> Figure:
+def draw_ranked(result: ToleranceResult, width_in: float = FULL_WIDTH_IN) -> Figure:
     """The costliest errors, each alone at its tolerance: the drop of the worst Strehl ratio
     with compensators and with refocus alone. With a shimmed gap an error counts by the larger
     of the two, so that those the shim takes out are shown too."""
@@ -60,9 +64,12 @@ def draw_ranked(result: ToleranceResult) -> Figure:
         )[:RANKED_ROWS]
     else:
         rows = result.ranked()[:RANKED_ROWS]
-    figure = Figure(figsize=(HALF_WIDTH_SIZE[0], 1.0 + 0.27 * max(len(rows), 3)))
+    figure = Figure(figsize=(width_in, 1.0 + 0.27 * max(len(rows), 3)))
     axes = figure.add_subplot(111)
-    figure.subplots_adjust(left=0.42, right=0.97, top=0.97, bottom=0.6 / figure.get_figheight())
+    # Room for the names of the errors (about 2.8 inches), whatever the width.
+    figure.subplots_adjust(
+        left=2.8 / width_in, right=0.98, top=0.97, bottom=0.6 / figure.get_figheight()
+    )
     style_axes(axes)
     places = np.arange(len(rows))
     height = 0.38
@@ -158,3 +165,94 @@ def tolerance_text(value: float, error: str) -> str:
     if error == "focal_length_percent":
         return f"{value:.2g}%"
     return f"{value:.3g} mm"
+
+
+# The colours of a lens's worst holder status on the design drawing, as the report's table.
+STATUS_COLOURS = {"must": "#c92a2a", "care": "#e8590c"}
+
+
+def draw_design(
+    state: OpticalState,
+    lens_status: dict[int, str],
+    shims: list[tuple[int, float]],
+) -> Figure:
+    """The design as the main report's ray diagram draws it, marked for the tolerance report:
+    each lens named under it (red where a holder must be better than assumed, orange where it
+    needs care) and each shimmed gap bracketed with how far it must be adjustable.
+
+    Parameters
+    ----------
+    state : OpticalState
+        The design.
+    lens_status : dict
+        By element index, the worst holder status of a lens: "must" or "care" (others are
+        left out).
+    shims : list of (int, float)
+        Each shimmed gap's element index (the gap behind it) and the adjustment (± mm) that
+        covers 95 % of builds (NaN if not known).
+    """
+    # Close in on the design, from the source plane to the image, with room below the lenses
+    # for their names (two rows, so that neighbours do not run into one another).
+    start, end = state.source_z, state.image_z
+    margin = 0.04 * (end - start)
+    tallest = max((element.semi_aperture for element in state.lenses), default=10.0)
+    low, high = -1.75 * tallest, 1.3 * tallest
+    figure = draw_ray_diagram(
+        state, trace_fast(state), ranges=((start - margin, end + margin), (low, high))
+    )
+    axes = figure.axes[0]
+    lenses = [
+        (index, element)
+        for index, element in enumerate(state.elements)
+        if isinstance(element, PlacedLens)
+    ]
+    for row, (index, element) in enumerate(lenses):
+        colour = STATUS_COLOURS.get(lens_status.get(index, ""), palette.TEXT)
+        weight = "bold" if index in lens_status else "normal"
+        label_y = -tallest - (0.08 + 0.13 * (row % 2)) * (high - low)
+        middle = 0.5 * (element.z + element.back_z)
+        axes.plot(
+            [middle, middle],
+            [-element.semi_aperture, label_y],
+            color=colour,
+            linewidth=0.7,
+            alpha=0.6,
+            zorder=6,
+        )
+        axes.text(
+            middle,
+            label_y,
+            element.name,
+            color=colour,
+            fontsize=9,
+            fontweight=weight,
+            ha="center",
+            va="top",
+            zorder=7,
+            bbox={"boxstyle": "round,pad=0.15", "facecolor": "white", "edgecolor": "none"},
+        )
+    for gap_index, adjustment_mm in shims:
+        front, behind = state.elements[gap_index], state.elements[gap_index + 1]
+        top = max(
+            getattr(front, "semi_aperture", 0.0), getattr(behind, "semi_aperture", 0.0)
+        ) + 0.05 * (high - low)
+        axes.annotate(
+            "",
+            xy=(front.back_z, top),
+            xytext=(behind.z, top),
+            arrowprops=dict(arrowstyle="<->", color=STATUS_COLOURS["care"], lw=1.6),
+            zorder=7,
+        )
+        label = "shim" if not np.isfinite(adjustment_mm) else f"shim ±{adjustment_mm:.2f} mm"
+        axes.text(
+            0.5 * (front.back_z + behind.z),
+            top + 0.02 * (high - low),
+            label,
+            color=STATUS_COLOURS["care"],
+            fontsize=9,
+            fontweight="bold",
+            ha="center",
+            va="bottom",
+            zorder=7,
+        )
+    return figure

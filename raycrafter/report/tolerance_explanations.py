@@ -6,24 +6,40 @@ someone building the design, so every number on it is explained here in plain te
 """
 
 TOLERANCE_EXPLANATIONS = {
+    "tol_design": (
+        "The design",
+        [
+            "The design as drawn, with its rays, so that the names in the rest of the report "
+            "can be found on it. Lenses named in <b>red</b> need a better holder than assumed; "
+            "in <b>orange</b>, a holder at least as good as assumed (see <i>In plain terms</i>).",
+            "An orange arrow over a gap marks the gap to make adjustable (a shim, spacer or "
+            "threaded tube), with how far 95 % of builds need it moved.",
+        ],
+    ),
     "tol_verdict": (
-        "What to do",
+        "In plain terms",
         [
             "The verdict sums up the analysis for whoever builds the design: how good a real "
             "build will be, and what to do so that it is.",
-            "<b>Must</b>: an error that, at the tolerance assumed, costs more than the design "
-            "can afford. The part needs a better holder, an adjustment, or a tighter spec than "
-            "the one assumed. <b>Take care</b>: an error whose limit is within twice its "
-            "tolerance, so a holder a little worse than assumed would be felt. "
+            "<b>Must do</b>: an error that, at the tolerance assumed, costs more than the design "
+            "can afford, so the part needs a better holder, an adjustment, or a tighter spec; "
+            "and any gap worth shimming. <b>Take care</b>: an error whose limit is within twice "
+            "its tolerance, so a holder a little worse than assumed would be felt. "
             "<b>Relaxed</b>: errors so harmless that an ordinary holder will do.",
+            "While the simulated builds are still running, the numbers are those of the builds "
+            "so far; the page reloads itself as more come in.",
             "The quality of a build is its <b>worst Strehl ratio</b> over the field: 1 is a "
             "perfect image, 0.8 is the usual mark of a <i>diffraction-limited</i> one (Marechal's "
             "criterion: an RMS wavefront error of about 1/14 of a wave).",
         ],
     ),
     "tol_yield": (
-        "Share of builds against image quality",
+        "How good real builds are",
         [
+            "The large yellow number is the one to quote: the worst Strehl ratio over the field "
+            "that 9 builds in 10 reach or beat. Beside it: the design itself, the typical "
+            "(median) build, the share of builds diffraction-limited everywhere, and how far "
+            "any shimmed gap has to move.",
             "Many builds are simulated, each with every error drawn at random within its "
             "tolerance (the Monte Carlo). The curve gives, for each Strehl ratio along the "
             "bottom, the share of builds whose <b>worst field</b> is at least that good.",

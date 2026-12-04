@@ -1,0 +1,378 @@
+"""The top of the tolerance report (#252): the finding in one sentence, the design drawn and
+marked, the verdict in plain terms with what to do (must do, take care, relaxed), and the key
+numbers beside the yield curve.
+
+It also words the verdict's pieces that the rest of the report uses (``holder_words``,
+``limit_text``, ``share_text``, ``travel_text``), and the banner of a report that is still
+filling in (``live_banner_html``), whose page reloads itself until the analysis ends.
+"""
+
+from __future__ import annotations
+
+import html
+import math
+
+import numpy as np
+
+from raycrafter.core.state import OpticalState
+from raycrafter.core.tolerance_advice import (
+    CARE,
+    CARE_FACTOR,
+    DIFFRACTION_LIMITED_STREHL,
+    MUST,
+    RELAXED,
+    HolderAdvice,
+    ToleranceAdvice,
+)
+from raycrafter.core.tolerance_analyses import (
+    ERROR_WORDS,
+    MOST_LIMIT_FACTOR,
+    TWIN_OF,
+    ToleranceResult,
+)
+from raycrafter.report import tolerance_figures
+from raycrafter.report.figures import figure_to_inline_svg
+from raycrafter.report.html_report import card_html
+from raycrafter.report.tolerance_figures import tolerance_text
+
+# The words of an error that stands for x and y alike on a round design.
+BOTH_AXES_WORDS = {
+    "decentre_x_mm": "decentre",
+    "tilt_x_deg": "tilt",
+    "wedge_x_deg": "wedge",
+}
+# How often a report that is still filling in reloads itself (ms). The script keeps the
+# reader's place on the page across reloads; the finished report has no such script.
+RELOAD_MS = 15000
+LIVE_START = "<!--live-->"
+LIVE_END = "<!--/live-->"
+
+
+def headline(result: ToleranceResult, advice: ToleranceAdvice) -> str:
+    """The finding in one sentence, e.g. "With ±50 µm holders and the gap A → B shimmed,
+    9 builds in 10 keep a worst Strehl ratio of at least 0.93 over ±11°"."""
+    decentre = result.tolerance_set.get("decentre_mm")
+    holders = f"±{decentre * 1000:.0f} µm holders" if decentre else "the holders assumed"
+    if result.compensator_gaps:
+        gaps = " and ".join(result.gap_name(index) for index in result.compensator_gaps)
+        how = f"With {holders} and the gap {gaps} shimmed"
+    else:
+        how = f"With {holders} and refocusing alone"
+    field = (
+        f" over ±{result.grid.max_angle_deg:.3g}°" if result.grid.max_angle_deg else " on the axis"
+    )
+    if not advice.from_monte_carlo:
+        return (
+            f"{how}, a build should keep a worst Strehl ratio of about "
+            f"{advice.nine_in_ten_strehl:.2f}{field} (an estimate)"
+        )
+    so_far = ""
+    monte_carlo = result.monte_carlo
+    if monte_carlo is not None and not monte_carlo.is_complete:
+        so_far = f" (so far: {monte_carlo.builds} of {monte_carlo.planned_builds} builds)"
+    return (
+        f"{how}, 9 builds in 10 keep a worst Strehl ratio of at least "
+        f"{advice.nine_in_ten_strehl:.2f}{field}{so_far}"
+    )
+
+
+def live_banner_html(result: ToleranceResult) -> str:
+    """For a report still filling in: a banner saying how far the Monte Carlo has got, and the
+    script that reloads the page (between ``LIVE_START`` and ``LIVE_END``, so that
+    ``stopped_page`` can take it out). Empty for a finished report."""
+    monte_carlo = result.monte_carlo
+    if monte_carlo is None or monte_carlo.is_complete:
+        return ""
+    return (
+        f"{LIVE_START}"
+        f'<div class="live-banner">Monte Carlo under way: <b>{monte_carlo.builds} of '
+        f"{monte_carlo.planned_builds}</b> builds so far. This page updates itself as more "
+        "come in; the numbers firm up as it goes.</div>"
+        f"<script>{_reload_script()}</script>"
+        f"{LIVE_END}"
+    )
+
+
+def stopped_page(page: str, builds: int) -> str:
+    """A report that was filling in, once its analysis was stopped: no longer reloading, and
+    saying so. ``builds`` is how many builds it holds."""
+    start, end = page.find(LIVE_START), page.find(LIVE_END)
+    if start < 0 or end < 0:
+        return page
+    note = (
+        f'<div class="live-banner stopped">The analysis was stopped after <b>{builds}</b> '
+        "builds: the numbers below are from those alone.</div>"
+    )
+    return page[:start] + note + page[end + len(LIVE_END) :]
+
+
+def keep_place_script() -> str:
+    """Put the reader back where they were after a reload (the reloading script saves it)."""
+    return (
+        "(function(){try{var y=sessionStorage.getItem('rcTolScroll');"
+        "if(y!==null){sessionStorage.removeItem('rcTolScroll');"
+        "window.addEventListener('load',function(){window.scrollTo(0,+y);});}}catch(e){}})();"
+    )
+
+
+def _reload_script() -> str:
+    return (
+        "setTimeout(function(){try{sessionStorage.setItem('rcTolScroll',String(window.scrollY));}"
+        f"catch(e){{}}location.reload();}},{RELOAD_MS});"
+    )
+
+
+def top_cards(
+    result: ToleranceResult, advice: ToleranceAdvice, state: OpticalState | None
+) -> list[str]:
+    """The cards at the top of the report: the design (if ``state`` is given), the verdict,
+    and the key numbers beside the yield curve."""
+    cards = []
+    if state is not None:
+        cards.append(_design_card(result, advice, state))
+    cards.append(_verdict_html(result, advice))
+    cards.append(_numbers_card(result, advice))
+    return cards
+
+
+def _design_card(result: ToleranceResult, advice: ToleranceAdvice, state: OpticalState) -> str:
+    rank = {MUST: 2, CARE: 1}
+    lens_status: dict[int, str] = {}
+    for holder in advice.holders:
+        if holder.status in rank and rank[holder.status] > rank.get(
+            lens_status.get(holder.element_index, ""), 0
+        ):
+            lens_status[holder.element_index] = holder.status
+    shims = [(shim.gap_index, shim.largest_95_mm) for shim in advice.shims]
+    shims += [
+        (index, float("nan"))
+        for index in result.compensator_gaps
+        if index not in {shim.gap_index for shim in advice.shims}
+    ]
+    marks = []
+    if any(status == MUST for status in lens_status.values()):
+        marks.append("red: a holder must be better than assumed")
+    if any(status == CARE for status in lens_status.values()):
+        marks.append("orange: a holder needs care")
+    if shims:
+        marks.append("the arrow: the gap to make adjustable")
+    subtitle = "The lenses and rays" + (
+        f" &middot; {html.escape('; '.join(marks))}" if marks else ""
+    )
+    figure = tolerance_figures.draw_design(state, lens_status, shims)
+    return card_html("tol_design", "The design", subtitle, figure_to_inline_svg(figure), "span-6")
+
+
+def _verdict_html(result: ToleranceResult, advice: ToleranceAdvice) -> str:
+    """The verdict: the build's quality in plain terms, then three columns of what to do."""
+    if advice.from_monte_carlo:
+        quality = (
+            f"A real build will be <b>{advice.quality}</b>: 9 builds in 10 have a worst Strehl "
+            f"ratio of at least {advice.nine_in_ten_strehl:.2f} (the design itself: "
+            f"{advice.design_strehl:.3f}), and {share_text(advice.diffraction_limited_share)} "
+            f"are diffraction-limited (at least {DIFFRACTION_LIMITED_STREHL:g}) over the whole "
+            "field."
+        )
+    else:
+        quality = (
+            f"A real build will be about <b>{advice.quality}</b>. This is an estimate, without "
+            f"simulated builds: the design's worst Strehl ratio ({advice.design_strehl:.3f}) "
+            f"less the root-sum-square of each error's loss at its tolerance gives "
+            f"{advice.median_strehl:.2f}. Run the Monte Carlo for the spread over real builds."
+        )
+    drivers = ", ".join(_drivers(result))
+    if drivers:
+        quality += f" The losses come mostly from {html.escape(drivers)}."
+    must, care, relaxed, also = _tiers(result, advice)
+    columns = "".join(
+        f'<div class="tier {kind}"><div class="th">{heading}</div>'
+        + "".join(f"<p>{item}</p>" for item in items)
+        + "</div>"
+        for kind, heading, items in (
+            ("must", "Must do", must),
+            ("care", "Take care", care),
+            ("relaxed", "Relaxed", relaxed),
+        )
+    )
+    extra = "".join(f"<p>{item}</p>" for item in also)
+    help_button = (
+        '<button class="help" data-key="tol_verdict" '
+        'aria-label="What does the verdict show?">?</button>'
+    )
+    return (
+        '<section class="card span-6 verdict-box">'
+        f'<div class="card-head"><p class="plain"><b>In plain terms:</b> {quality}</p>'
+        f"{help_button}</div>"
+        f'<div class="tiers">{columns}</div>'
+        f'<div class="also">{extra}</div></section>'
+    )
+
+
+def _tiers(
+    result: ToleranceResult, advice: ToleranceAdvice
+) -> tuple[list[str], list[str], list[str], list[str]]:
+    """What to do, as HTML items in three tiers (must do, take care, relaxed), and what else
+    to expect."""
+    must: list[str] = []
+    for holder in advice.of_status(MUST):
+        must.append(
+            f"Hold the {html.escape(holder_words(holder))} to ±{html.escape(limit_text(holder))} "
+            f"or better: the ±{html.escape(tolerance_text(holder.tolerance, holder.error))} "
+            f"assumed costs {-holder.strehl_change:.3f} of Strehl ratio alone. Use a better "
+            "holder, or make it adjustable and align it."
+        )
+    for shim in advice.shims:
+        gain = ""
+        if shim.yield_gain > 0.005:
+            gain = (
+                f" It lifts the share of diffraction-limited builds by "
+                f"{shim.yield_gain * 100:.0f} points."
+            )
+        must.append(
+            f"Shim the gap {html.escape(shim.name)} ({shim.nominal_mm:.2f} mm as designed) at "
+            f"assembly: set it for the best image, as you would refocus. 95 % of builds need "
+            f"less than ±{shim.largest_95_mm:.2f} mm (90 %: ±{shim.largest_90_mm:.2f} mm).{gain}"
+        )
+    if not must:
+        must.append("Nothing: every error is within what its holder or vendor allows.")
+
+    care_items = [
+        f"{html.escape(holder_words(holder))}: it can take ±{html.escape(limit_text(holder))}, "
+        f"close to the ±{html.escape(tolerance_text(holder.tolerance, holder.error))} assumed. "
+        "Use a holder at least that good."
+        for holder in advice.of_status(CARE)
+    ]
+    if not care_items:
+        care_items.append("Nothing close to its limit.")
+
+    relaxed_items = []
+    relaxed = advice.of_status(RELAXED)
+    if relaxed:
+        relaxed_items.append(
+            f"{len(relaxed)} other errors take at least {CARE_FACTOR:g} times their tolerance "
+            "before the image suffers: standard holders and catalogue parts will do (see the "
+            "holder spec)."
+        )
+    if not result.compensator_gaps and result.gap_pick_scores:
+        relaxed_items.append(
+            "No gap is worth shimming: refocusing takes up the focal-length errors as well as "
+            "any gap would."
+        )
+
+    also = []
+    if math.isfinite(advice.edge_defocus_90_um) and advice.edge_defocus_90_um > 0.0:
+        also.append(
+            f"The focal plane of 9 builds in 10 is tilted by up to {advice.focal_tilt_90_mrad:.1f} "
+            f"mrad, which puts the edge of the field {advice.edge_defocus_90_um:.0f} µm out of "
+            f"focus; compare it with the design's own {advice.focal_flatness_design_um:.0f} µm of "
+            "field curvature and your depth of focus. Tilting the detector or sample can take "
+            "it out."
+        )
+    if math.isfinite(advice.axis_shift_90_um) and advice.axis_shift_90_um >= 1.0:
+        also.append(
+            f"Expect the image of the axis to land up to {advice.axis_shift_90_um:.0f} µm from "
+            f"where the design puts it (9 builds in 10), and allow "
+            f"{travel_text(advice.refocus_range_90_um[0])} to "
+            f"{travel_text(advice.refocus_range_90_um[1])} of focus travel from the design's "
+            "distance behind the last lens (90 % of builds)."
+        )
+    return must, care_items, relaxed_items, also
+
+
+def _numbers_card(result: ToleranceResult, advice: ToleranceAdvice) -> str:
+    """The key numbers, the 9-in-10 build first and largest, beside the yield curve."""
+    estimated = "" if advice.from_monte_carlo else " (estimated)"
+    kpis = [
+        _kpi(
+            f"{advice.nine_in_ten_strehl:.2f}",
+            f"Worst Strehl ratio that 9 builds in 10 reach{estimated}",
+            hero=True,
+        ),
+        _kpi(f"{advice.design_strehl:.3f}", "As designed (no errors)"),
+        _kpi(f"{advice.median_strehl:.2f}", f"Typical (median) build{estimated}"),
+    ]
+    if advice.diffraction_limited_share is not None:
+        kpis.append(
+            _kpi(
+                share_text(advice.diffraction_limited_share),
+                f"Builds diffraction-limited (Strehl ≥ {DIFFRACTION_LIMITED_STREHL:g}) everywhere",
+            )
+        )
+    for shim in advice.shims:
+        kpis.append(_kpi(f"±{shim.largest_95_mm:.2f} mm", f"Shim {shim.name}, for 95 % of builds"))
+    if not advice.shims:
+        kpis.append(_kpi("Refocus", "The only adjustment after assembly"))
+    monte_carlo = result.monte_carlo
+    if monte_carlo is not None:
+        subtitle = html.escape(
+            f"{monte_carlo.builds} simulated builds"
+            + ("" if monte_carlo.is_complete else f" of {monte_carlo.planned_builds}, so far")
+            + "; each draws every error at random within its tolerance"
+        )
+        plot = figure_to_inline_svg(tolerance_figures.draw_yield(result))
+        body = (
+            f'<div class="top-band"><div class="kpis">{"".join(kpis)}</div><div>{plot}</div></div>'
+        )
+    else:
+        subtitle = "Estimated from each error alone: no builds were simulated"
+        body = f'<div class="kpis wide">{"".join(kpis)}</div>'
+    return card_html("tol_yield", "How good real builds are", subtitle, body, "span-6")
+
+
+def _kpi(value: str, label: str, hero: bool = False) -> str:
+    kind = "kpi hero" if hero else "kpi"
+    return (
+        f'<div class="{kind}"><div class="v">{html.escape(value)}</div>'
+        f'<div class="l">{html.escape(label)}</div></div>'
+    )
+
+
+def _drivers(result: ToleranceResult, count: int = 3) -> list[str]:
+    """The costliest errors in words, an x and y pair named once (e.g. "AC300-100-B:
+    decentre (−0.013 each)")."""
+    words: list[str] = []
+    seen: set[tuple[int, str]] = set()
+    for row in result.ranked():
+        if row.strehl_change >= 0.0 or len(words) == count:
+            break
+        error = TWIN_OF.get(row.term.error, row.term.error)
+        if (row.term.element_index, error) in seen:
+            continue
+        seen.add((row.term.element_index, error))
+        paired = error in BOTH_AXES_WORDS and any(
+            other.term.element_index == row.term.element_index
+            and TWIN_OF.get(other.term.error) == error
+            for other in result.sensitivity
+        )
+        if paired:
+            lens = result.element_names[row.term.element_index]
+            words.append(
+                f"{lens}: {BOTH_AXES_WORDS[error]} (−{-row.strehl_change:.3f} each in x and y)"
+            )
+        else:
+            words.append(f"{row.term.name} (−{-row.strehl_change:.3f})")
+    return words
+
+
+def holder_words(holder: HolderAdvice) -> str:
+    """e.g. "AC300-100-B decentre" (x and y) or "AC300-100-B decentre x"."""
+    if holder.both_axes:
+        return f"{holder.lens} {BOTH_AXES_WORDS[holder.error]}"
+    return f"{holder.lens} {ERROR_WORDS[holder.error]}"
+
+
+def limit_text(holder: HolderAdvice) -> str:
+    """A holder's limit in words, or that none was found within the search."""
+    if holder.limit is None:
+        return f"no limit within {MOST_LIMIT_FACTOR:g}×"
+    return tolerance_text(holder.limit, holder.error)
+
+
+def share_text(fraction: float | None) -> str:
+    """A share as a percentage; a dash for none."""
+    return "–" if fraction is None or not np.isfinite(fraction) else f"{fraction * 100:.0f}%"
+
+
+def travel_text(value_um: float) -> str:
+    """A focus travel in µm, or in mm from 1 mm."""
+    return f"{value_um / 1000:+.2f} mm" if abs(value_um) >= 1000.0 else f"{value_um:+.0f} µm"

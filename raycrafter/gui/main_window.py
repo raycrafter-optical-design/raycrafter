@@ -36,7 +36,8 @@ What each tool does is in ``raycrafter.gui.tool_actions``.
   imported.
 - View > Web report opens the report in the web browser, where it stays up to date
   (``raycrafter.gui.report_actions``). View > View bench lists the lenses and fields. View >
-  Tolerance analysis runs one and opens its report (``raycrafter.gui.tolerance_actions``).
+  Tolerance analysis runs one and opens its report, saved beside the design file; Open saved
+  tolerance report opens an earlier one (``raycrafter.gui.tolerance_actions``).
 - View > Show iPython puts an iPython prompt beside the side view, in which ``rc`` is this
   window's bench (``raycrafter.gui.ipython_mode``).
 - View > Show 3D View opens a window showing the bench in 3D (``raycrafter.gui.view_3d``),
@@ -490,6 +491,12 @@ class MainWindow(QMainWindow):
         )
         self.tolerance_action.setToolTip(
             "How good a real build will be, with every lens a little off: opens a report"
+        )
+        self.saved_tolerance_action = add_action(
+            view_menu, "Open saved tolerance report...", self.tolerancing.open_saved_report
+        )
+        self.saved_tolerance_action.setToolTip(
+            "Open a tolerance report saved beside the design file"
         )
         view_menu.setToolTipsVisible(True)
         view_menu.addSeparator()

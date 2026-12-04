@@ -128,5 +128,5 @@ class ToleranceMethods:
         target = Path(path).expanduser()
         if result is None:
             result = self.tolerance_analysis()
-        target.write_text(build_tolerance_report(result, title), encoding="utf-8")
+        target.write_text(build_tolerance_report(result, title, self._state()), encoding="utf-8")
         return target
