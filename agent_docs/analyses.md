@@ -383,8 +383,7 @@ D: f/# = |EFL| / diameter of the on-axis beam that gets through every lens, show
 W: an overfilled lens's rim sets the cone. Probably differs from Zemax paraxial F/# (system
 aperture, #5); matching Zemax not the aim. No field stops yet. Cost: see gui.md "Responsiveness
 first" (computed only when not dragging).
-N: 261204 (#5) Rob kept it. Users are told in `plot_geometry.F_NUMBER_HELP` (status bar tooltip, report
-chip hover), the `SystemSummary.f_number` docstring (links evaluation's clipped_negative_lens). Equals
+N: 261204 (#5) Rob kept it. Users are told in the `SystemSummary.f_number` docstring (links evaluation's clipped_negative_lens). Equals
 Zemax image-space F/# when unclipped; where clipped Zemax ignores apertures (Float By Stop Size: stop).
 
 ### 261126 Distortion measured against the near-axis magnification (#30)
