@@ -12,7 +12,8 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
 `test_zmx_media` `test_zmx_galvo` `test_zmx_plate` `test_zmx_twinkle_excitation`; gui `test_files`.
 
 ## Map
-- `c.project_file`: `.raycrafter` JSON (`raycrafter-project`, `FORMAT_VERSION`);
+- `c.project_file`: `.raycrafter` JSON (`raycrafter-project`, `FORMAT_VERSION`; 26 adds the EP:
+  `evaluation_plane_separate`, `evaluation_z_mm`, `_read_evaluation_plane`, #245);
   `save_project`/`load_project`, `project_to_dict`/`project_from_dict` (`_design_to_dict`,
   `_design_from_dict`, `DESIGN_KEYS`), `element_to_dict`/`element_from_dict`; old versions
   upgraded step by step (`_upgraded`); `ProjectFileError`. Holds `imported_from` (the
@@ -587,3 +588,11 @@ not mirrors, paraxial or air-only surfaces) with no CLAP/FLAP/SQAP an aperture o
 W: US005899585 has no FLAP line and 20 faces with DIAM x 1 0 0 1; Zemax's prescription lists "Floating Aperture, Maximum Radius = DIAM" on exactly those.
 Not a rule for every DIAM x 1: SMOD4.5's surfaces 1 (stop), 2 (mirror), 20 (air) and 21 (paraxial) have it and Zemax lists none. Why Zemax adds one here
 (the file's `FLOA` header, an old writer) is not known; a lens face outside this evidence is a guess. Masks at Zemax's rays at 15.12 and 21.6 mm are the same as before.
+
+### 261204 The evaluation plane is saved, not exported to ZMX (#245)
+D: FORMAT_VERSION 26: `evaluation_plane_separate` + `evaluation_z_mm` (null if never placed; any number, as
+edits may have moved the plane out of the way since); older files upgrade to coupled. ZMX export leaves it
+out and says so (`c.zmx_left_out`); import never sets it.
+W: Rob's decision 2 (part of the design). A ZMX file has one image surface; the natural later home would be a
+dummy surface at the EP whose analyses Zemax runs with a "Surface" setting (the evaluation repo's
+`make_zemax_reference.py` must gain that step for stage 5), not part of the exported design.

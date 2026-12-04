@@ -25,7 +25,7 @@ from raycrafter.control.label_tools import LabelTools
 from raycrafter.control.medium_tools import MediumTools, medium_properties
 from raycrafter.control.mirror_tools import MirrorTools, mirror_properties
 from raycrafter.control.named_design_tools import NamedDesignTools
-from raycrafter.control.plane_tools import PlaneTools
+from raycrafter.control.plane_tools import PlaneTools, evaluation_plane_properties
 from raycrafter.control.polychromatic_tools import PolychromaticTools
 from raycrafter.control.stop_tools import StopTools, stop_properties
 from raycrafter.control.sweep_tools import SweepTools
@@ -136,6 +136,9 @@ EDITING_TOOL_NAMES = [  # these change the design, so a window must redraw after
     "set_image_z",
     "set_image_radius",
     "set_image_semi_aperture",
+    "set_evaluation_plane",
+    "couple_evaluation_plane",
+    "move_evaluation_plane_to_nearest_focus",
     "set_detector",
     "remove_detector",
     "set_stop",
@@ -342,6 +345,12 @@ class DesignTools(
         "air" unless ``set_gap_medium`` filled it), so behind the last element it is the
         medium the image is in, also given as ``image_medium``; ``source.medium`` fills the gap
         from the source plane (``set_source_medium``).
+
+        ``evaluation_plane`` is where the image-plane analyses are worked out (see
+        ``set_evaluation_plane``): ``separate`` (false: at the image plane), ``z_mm`` (where it
+        is in use; null while not separate) and ``chosen_z_mm`` (the z it was given, kept while
+        not separate; it differs from ``z_mm`` only while an edit leaves it inside a lens,
+        in front of the first lens's back or behind the image plane).
         """
         state = self.model.state
         gaps = self.model.air_gaps()
@@ -397,6 +406,7 @@ class DesignTools(
                 for key in ("image_tangential_radius_mm", "image_sagittal_radius_mm")
             },
             "image_semi_aperture_mm": state.image_semi_aperture_mm,
+            "evaluation_plane": evaluation_plane_properties(self.model),
             "detector": detector_properties(state.detector),
             "stop": stop_properties(state),
             "scan_mirror": mirror_properties(self.model),

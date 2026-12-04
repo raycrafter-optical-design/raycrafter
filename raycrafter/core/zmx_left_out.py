@@ -52,6 +52,8 @@ def left_out_of_zmx(state: OpticalState, named_designs: Sequence[NamedDesign] = 
         left_out.append("the detector")
     if any(element.is_back_aperture for element in state.elements):
         left_out.append("the back aperture mark")
+    if state.evaluation_plane_separate:
+        left_out.append("the evaluation plane (the file's analyses are at its image plane)")
     if is_gaussian(state) and not writes_gaussian_apodization(state):
         left_out.append(
             "the Gaussian beam profile (its edge is the scan mirror, which is not in the file, "

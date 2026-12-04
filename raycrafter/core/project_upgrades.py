@@ -285,6 +285,14 @@ def _upgrade_from_version_24(data: dict) -> dict:
     return data
 
 
+def _upgrade_from_version_25(data: dict) -> dict:
+    """Version 25 had no evaluation plane: older files evaluate at the image plane (#245)."""
+    for design in designs_in(data):
+        design.setdefault("evaluation_plane_separate", False)
+        design.setdefault("evaluation_z_mm", None)
+    return data
+
+
 # Format version -> function that turns a file of that version into the next version's layout.
 UPGRADES: dict[int, Callable[[dict], dict]] = {
     1: _upgrade_from_version_1,
@@ -311,4 +319,5 @@ UPGRADES: dict[int, Callable[[dict], dict]] = {
     22: _upgrade_from_version_22,
     23: _upgrade_from_version_23,
     24: _upgrade_from_version_24,
+    25: _upgrade_from_version_25,
 }

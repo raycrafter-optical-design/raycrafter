@@ -54,6 +54,8 @@ class SweepMethods:
 
         def _state(self, field_index: int | None = None) -> OpticalState: ...
 
+        def _evaluated(self, field_index: int | None = None) -> OpticalState: ...
+
         def _call(self, tool_name: str, **arguments) -> dict: ...
 
     def footprint(
@@ -103,7 +105,7 @@ class SweepMethods:
         >>> round(float(result.scan_chief_ray_points[-1, 1]), 3)  # f tan(2 degrees), mm
         1.746
         """
-        return field_sweep.compute_footprint(self._state(field_index), max_angle_deg, points)
+        return field_sweep.compute_footprint(self._evaluated(field_index), max_angle_deg, points)
 
     def rms_vs_field(
         self,
@@ -142,7 +144,7 @@ class SweepMethods:
         >>> bench.rms_vs_field(max_angle_deg=5, points=3).angles_deg.tolist()
         [0.0, 2.5, 5.0]
         """
-        return field_sweep.compute_rms_vs_field(self._state(field_index), max_angle_deg, points)
+        return field_sweep.compute_rms_vs_field(self._evaluated(field_index), max_angle_deg, points)
 
     def vignetting(
         self,
@@ -186,7 +188,7 @@ class SweepMethods:
         >>> [round(float(value), 2) for value in result.relative_illumination]
         [1.0, 0.94, 0.78]
         """
-        return compute_vignetting(self._state(field_index), max_angle_deg, points)
+        return compute_vignetting(self._evaluated(field_index), max_angle_deg, points)
 
     def set_back_aperture(self, element: int | str | None) -> None:
         """Mark the lens or aperture the beams are looked at on, or none (None).

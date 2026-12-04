@@ -41,6 +41,13 @@ integration `test_tool_process`; gui `test_window` (agent edits the open window)
   `set_mirror`, `position_in_space`).
 - `ct.mirror_tools`: the scan mirror, not a fold mirror. `DesignTools` mixin: `set_scan_mirror`, `set_beam_profile` (also its `fill_factor`; Bench side:
   `field_methods`).
+- EP (#245): `ct.plane_tools` `set_evaluation_plane` (z, or none: where it last was),
+  `couple_evaluation_plane`, `move_evaluation_plane_to_nearest_focus`; `get_design`'s
+  `evaluation_plane` (`separate`, `z_mm` in use, `chosen_z_mm`; `evaluation_plane_properties`). Bench:
+  `raycrafter.plane_methods` `evaluation_plane` (property: z or None; set None to couple),
+  `separate_evaluation_plane`, `move_evaluation_plane_to_nearest_focus`. Bench's follow analyses take
+  `Bench._evaluated` (= `evaluated_state(_state)`); `summary`, teaching overlays, collimation, glass,
+  back aperture and footprint diagram stay on `_state`. `plot` follows through `draw_named_plot`.
 - `ct.plane_tools`: `DesignTools` mixin: `get_key_planes`, `move_element_to`,
   `set_image_radius` (0 = flat; one radius = bowl, or tangential + sagittal; `get_design` has
   `image_tangential_radius_mm` / `image_sagittal_radius_mm`, null when flat), `set_image_semi_aperture`
@@ -147,3 +154,9 @@ D: a window stays type "lens" with `is_window` and its window spec; a gap's medi
 `set_gap_medium` / `set_source_medium`. A material or medium is a name, a label or a custom
 index + Abbe number (`c.materials.resolve_material`). Rob agreed.
 W: existing tools and `ElementInfo` users keep working; one way to name a gap, as for `set_gap`.
+
+### 261204 Scripts and agents see the evaluation plane through the state (#245)
+D: `Bench.evaluation_plane` (z or None) and three tools; analyses follow it in one place per front end
+(OM wrappers for `ct`/MCP and the window, `Bench._evaluated`, `draw_named_plot`). The agent link and the
+worker processes need nothing: `state_to_dict` carries the two OS fields.
+W: Rob's decision 2; a property reads as in the issue (`Bench.evaluation_plane`, get / set / couple).
