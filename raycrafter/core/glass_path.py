@@ -253,7 +253,7 @@ def substitution_notes(materials: list[str]) -> list[str]:
     """A note for each glass whose dispersion is only estimated (a model glass: every other
     glass is a catalogue's own, ``glass_catalogues``)."""
     return [
-        f"{name}: its dispersion is only estimated from these two numbers"
+        f"{name}: its dispersion is only estimated from its index and Abbe number"
         for name in dict.fromkeys(materials)
         if model_glass_numbers(name) is not None
     ]

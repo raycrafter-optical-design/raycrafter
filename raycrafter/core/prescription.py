@@ -36,12 +36,15 @@ SAG_SAMPLE_COUNT = 200  # heights at which two faces are compared, to see if the
 # A glass with no name, known only by its index and Abbe number (Zemax's "model glass"), is
 # named by those two numbers (``model_glass_name``), so a surface still names its glass. The
 # numbers are those at the d line (587.56 nm), as glass data sheets give them, or at the e line
-# (546.07 nm), as immersion oil data sheets do (#185).
-_MODEL_GLASS_NAME = re.compile(r"^MODEL n([de])=([0-9.]+) V([de])=([0-9.]+)$")
+# (546.07 nm), as immersion oil data sheets do (#185). Zemax's third number, the partial
+# dispersion offset dPgF, follows when it is not 0 (``model_glass`` gives the dispersion).
+_MODEL_GLASS_NAME = re.compile(r"^MODEL n([de])=([0-9.]+) V([de])=([0-9.]+)(?: dPgF=(-?[0-9.]+))?$")
 D_LINE, E_LINE = "d", "e"
 
 
-def model_glass_name(index: float, abbe: float, line: str = D_LINE) -> str:
+def model_glass_name(
+    index: float, abbe: float, line: str = D_LINE, partial_offset: float = 0.0
+) -> str:
     """The material name of a model glass.
 
     Parameters
@@ -52,6 +55,8 @@ def model_glass_name(index: float, abbe: float, line: str = D_LINE) -> str:
         Abbe number at the line, above 0.
     line : str
         ``D_LINE`` (587.56 nm, the default) or ``E_LINE`` (546.07 nm).
+    partial_offset : float
+        Zemax's dPgF, left out of the name when 0.
 
     Raises
     ------
@@ -60,13 +65,20 @@ def model_glass_name(index: float, abbe: float, line: str = D_LINE) -> str:
     """
     if line not in (D_LINE, E_LINE):
         raise ValueError(f"a model glass is given at the d or e line, not {line!r}")
+    if not math.isfinite(partial_offset):
+        raise ValueError(
+            f"a model glass needs a finite partial dispersion offset, not {partial_offset}"
+        )
     if not (math.isfinite(index) and math.isfinite(abbe) and index > 1.0 and abbe > 0.0):
         raise ValueError(
             f"a model glass needs an index above 1 and an Abbe number above 0, "
             f"not {index:g} and {abbe:g}"
         )
-    index_text, abbe_text = (f"{value:.8f}".rstrip("0").rstrip(".") for value in (index, abbe))
-    return f"MODEL n{line}={index_text} V{line}={abbe_text}"
+    index_text, abbe_text, offset_text = (
+        f"{value:.8f}".rstrip("0").rstrip(".") for value in (index, abbe, partial_offset)
+    )
+    offset = f" dPgF={offset_text}" if float(offset_text) != 0.0 else ""
+    return f"MODEL n{line}={index_text} V{line}={abbe_text}{offset}"
 
 
 def model_glass_numbers(material: str) -> tuple[float, float] | None:
@@ -76,6 +88,13 @@ def model_glass_numbers(material: str) -> tuple[float, float] | None:
     if match is None or match.group(1) != match.group(3):
         return None
     return float(match.group(2)), float(match.group(4))
+
+
+def model_glass_offset(material: str) -> float:
+    """The partial dispersion offset dPgF in a model glass's name (0 if it has none, or for any
+    other material)."""
+    match = _MODEL_GLASS_NAME.match(material)
+    return 0.0 if match is None or match.group(5) is None else float(match.group(5))
 
 
 def model_glass_line(material: str) -> str | None:

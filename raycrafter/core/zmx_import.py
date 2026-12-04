@@ -826,8 +826,8 @@ def _material_name(
 
     Air is any material with a refractive index of 1. A glass with a catalogue name keeps
     it, if the catalogues the file lists (``catalogues``) have it (``_catalogue_glass_name``). A
-    model glass (index and Abbe number only) is named by its numbers (``model_glass_name``), and
-    the user is told what that leaves out.
+    model glass (index, Abbe number and partial dispersion offset) is named by its numbers
+    (``model_glass_name``), and the user is told so.
 
     Raises
     ------
@@ -842,18 +842,13 @@ def _material_name(
     if extras.model_glass is not None:
         index_d, abbe_d, partial_offset = extras.model_glass
         try:
-            model_name = model_glass_name(index_d, abbe_d)
+            model_name = model_glass_name(index_d, abbe_d, partial_offset=partial_offset)
         except ValueError as error:
             raise ZmxImportError(f"The glass after surface {surface_number}: {error}.") from error
-        ignored = (
-            f" Its partial dispersion offset ({partial_offset:g}) is not used."
-            if partial_offset
-            else ""
-        )
         note = (
-            f"The file has a model glass (index {index_d:g}, Abbe number {abbe_d:g}). Its "
-            f"index at other wavelengths is estimated from those two numbers, and may differ "
-            f"a little from Zemax's.{ignored}"
+            f"The file has a model glass (index {index_d:g}, Abbe number {abbe_d:g}"
+            + (f", partial dispersion offset {partial_offset:g}" if partial_offset else "")
+            + "). Its index at other wavelengths follows Zemax's model glass formula."
         )
         if note not in notes:
             notes.append(note)

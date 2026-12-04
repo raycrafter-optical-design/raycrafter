@@ -5,7 +5,6 @@ import warnings
 
 import numpy as np
 import pytest
-from optiland.materials import AbbeMaterialE
 
 from raycrafter.core import OpticalModel
 from raycrafter.core.glass_path import refractive_index, substitution_notes
@@ -100,13 +99,6 @@ def test_e_line_model_glass_of_n_bk7_has_the_index_of_n_bk7():
     name = model_glass_name(1.51872, 63.96, E_LINE)  # N-BK7's numbers at the e line
     assert index_at(glass(name), D_LINE_UM) == pytest.approx(1.5168, abs=2e-4)
     assert index_at(glass(name), 1.064) == pytest.approx(index_at(glass("N-BK7"), 1.064), abs=2e-3)
-
-
-def test_optiland_still_needs_the_e_line_model_glass_workaround():
-    """Fails once Optiland's e-line model keeps its Abbe number (optiland#1087): then remove
-    ``optic_builder._e_line_as_d_line`` and use ``AbbeMaterialE``."""
-    abbe_e = e_line_numbers(AbbeMaterialE(1.51872, 63.96))[1]
-    assert abs(abbe_e - 63.96) > 5.0
 
 
 # --------------------------------------------------------------------------- windows

@@ -10,8 +10,9 @@ Optiland writes a surface's glass by name, which Zemax can only read where it ha
 itself. Each medium Zemax may not have under that name, and every material of RayCrafter's own
 data, is therefore written as a model glass, ``GLAS ___BLANK 1 0 nd Vd 0 ...``, from its index
 and Abbe number at the d line (``named_model_glasses``). Zemax then finds its index at other
-wavelengths from those two numbers, which is a little different from RayCrafter's own data: the
-file says so (``zmx_left_out``). A custom medium is already a model glass. A window is two flat
+wavelengths from those two numbers (``model_glass``), which is a little different from
+RayCrafter's own data (water by 4e-6 at 550 nm, diamond by 6e-6, more away from the visible):
+the file says so (``zmx_left_out``). A custom medium is already a model glass. A window is two flat
 surfaces like any lens; its material is one the vendors' Zemax files name too (the catalogues
 that hold it are listed in ``window_catalogues``), or a model glass. The glass written on the
 image surface (the medium the image is in) is taken out: Zemax ignores it, and the medium
@@ -138,8 +139,8 @@ def medium_surface_numbers(state: OpticalState) -> list[int]:
     return numbers
 
 
-def named_model_glasses(optic: Optic) -> dict[int, tuple[float, float]]:
-    """The index and Abbe number at the d line of each surface's glass that is written as a model
+def named_model_glasses(optic: Optic) -> dict[int, tuple[float, float, float]]:
+    """The index, Abbe number (at the d line) and dPgF (0) of each surface's glass that is written as a model
     glass although it is not one in Optiland: the media of RayCrafter's own data and the window
     materials of ``WINDOW_MATERIALS_AS_MODEL_GLASS``. By the number of the surface it follows.
 
@@ -148,11 +149,11 @@ def named_model_glasses(optic: Optic) -> dict[int, tuple[float, float]]:
     """
     names = [*_named_media(), *WINDOW_MATERIALS_AS_MODEL_GLASS]
     by_identity = {id(glass(name)): name for name in names}
-    found: dict[int, tuple[float, float]] = {}
+    found: dict[int, tuple[float, float, float]] = {}
     for number, surface in enumerate(optic.surfaces.surfaces):
         name = by_identity.get(id(surface.material_post))
         if name is not None:
-            found[number] = d_line_numbers(name)
+            found[number] = (*d_line_numbers(name), 0.0)
     return found
 
 

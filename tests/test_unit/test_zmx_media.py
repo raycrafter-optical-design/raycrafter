@@ -11,6 +11,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from optiland.materials import AbbeMaterial
 
 from raycrafter.core import OpticalModel, focusing, mtf
 from raycrafter.core.examples import basic_microscope
@@ -24,6 +25,7 @@ from raycrafter.core.materials import (
     WATER,
 )
 from raycrafter.core.media import medium_index, set_gap_medium
+from raycrafter.core.optic_builder import glass
 from raycrafter.core.prescription import model_glass_name
 from raycrafter.core.state import BeamField, OpticalState, PlacedAperture, PlacedMirror
 from raycrafter.core.windows import make_window
@@ -39,7 +41,7 @@ from raycrafter.core.zmx_media import (
 from raycrafter.lenscatalog.catalog import UNCOATED
 
 CHAMBER_FILE = Path(__file__).parent.parent / "data" / "zemax" / "excitation_chamber.zmx"
-CHAMBER_GLASS = model_glass_name(1.56, 64.167336)  # the block's model glass (dPgF left out)
+CHAMBER_GLASS = model_glass_name(1.56, 64.167336, partial_offset=-9e-4)  # the block's model glass
 
 HEADER = """VERS 260127 957 1055371 01055371
 MODE SEQ
@@ -175,8 +177,9 @@ def test_a_glass_behind_a_lens_that_is_water_becomes_the_lens_medium_and_a_windo
 
 
 def test_rays_through_a_water_gap_agree_with_optilands_trace_of_the_file(tmp_path):
-    # Optiland reads "WATER" as its own water, so compare with RayCrafter's with a model glass
-    # (both use Optiland's model-glass formula there).
+    # Optiland reads "WATER" as its own water, so compare with RayCrafter's with a model glass.
+    # Optiland's model glass formula is not Zemax's, which RayCrafter uses: the file's trace
+    # is made with RayCrafter's glass in place of Optiland's.
     back = LENS_BACK_AIR.replace("DISZ 20\n", "DISZ 20\n  GLAS ___BLANK 1 0 1.4 60 0 0 0 0 0 0\n")
     back = "  COMM RayCrafter medium\n" + back  # a model glass is a medium where the file says so
     path = write_zmx(tmp_path, LENS_FRONT, back, WINDOW_FRONT, WINDOW_BACK)
@@ -190,6 +193,9 @@ def test_rays_through_a_water_gap_agree_with_optilands_trace_of_the_file(tmp_pat
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         optic = load_zemax_file(path)
+    for surface in optic.surfaces.surfaces:
+        if isinstance(surface.material_post, AbbeMaterial):
+            surface.material_post = glass(model_glass_name(1.4, 60.0))
     optic.trace_generic(0.0, 0.0, 0.0, 1.0, 0.55)  # the top of the pupil
     expected_mm = float(np.asarray(optic.surfaces.y)[-1][0])
     # The imported window is silica, from the catalogue: its index is Optiland's, as the file's.
