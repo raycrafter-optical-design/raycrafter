@@ -114,6 +114,7 @@ FINE_PUPIL_SAMPLES = 129  # ... or this many where the wavefront is too steep fo
 # The share of a lit triangle's area counted at its corners, the rest at its centre: the exact
 # integral of the product of two linear functions (``PupilWave.nodes``).
 CORNER_SHARE = 0.25
+# ``PupilWave.is_smooth_between_rays``: the largest step between neighbouring rays, in RMSs.
 EDGE_RAYS_LARGEST_STEP_RMS = 2.0
 PSF_PIXELS = 128  # along each side of the PSF picture
 PSF_HALF_WIDTH_AIRY = 5.0  # the picture reaches at least this many Airy radii from its centre
@@ -164,7 +165,7 @@ PERFECT_LENS_FOCAL_LENGTH_MM = 1000.0
 @dataclass
 class ChiefRay:
     """What a wave's phases are measured from, kept so that more rays can be traced to the
-    same reference (``_with_rim``)."""
+    same reference (``with_edge_rays``)."""
 
     point: np.ndarray  # P (x, y, z): the reference sphere's centre
     direction: np.ndarray  # of the chief ray (the mean of the rays where it is blocked)
@@ -663,8 +664,8 @@ def _add_rim(
     samples_across: int,
     pupil_mm: float,
 ) -> None:
-    """Give a wave traced on a grid over the light (``_box_grid``) the weights that put the edge
-    of the light where it is, and the rays traced on that edge (``rim_quadrature``)."""
+    """Give a wave traced on a grid over the light (``_box_grid``) the rays on the edge of the
+    light and the triangles of the lit part (``rim_quadrature``)."""
     # The lattice is the grid with one ring of points added round it: the box is drawn in a
     # little from the light, whose edge may lie just beyond the grid's outer rays.
     line_x, line_y = (
