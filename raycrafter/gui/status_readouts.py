@@ -9,6 +9,7 @@ from raycrafter.core.beam_profile import airy_name, airy_note
 from raycrafter.core.collimation import CollimationResult
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.plot_geometry import (
+    F_NUMBER_HELP,
     collimation_status_texts,
     f_number_text,
     focal_length_text,
@@ -96,7 +97,10 @@ class StatusReadouts(QLabel):
             readouts += self._image_readouts(model, fast_trace)
         readouts += stop_warnings(state, fast_trace.stop_values, self._stop_clipped_by)
         self.setText("   ".join(readouts))
-        self.setToolTip(COLLIMATED_TOOLTIP if collimated else "")
+        if collimated:
+            self.setToolTip(COLLIMATED_TOOLTIP)
+        else:
+            self.setToolTip(F_NUMBER_HELP if self._f_number is not None else "")
 
     def _image_readouts(self, model: OpticalModel, fast_trace: FastTrace) -> list[str]:
         """The readouts of the image: RMS spot radius, first-order properties, Airy radius."""

@@ -42,8 +42,13 @@ class DesignSummary:
         Paraxial magnification from the object plane to the image plane, for a finite
         object; None for beams (an object at infinity).
     f_number : float or None
-        From the part of the beam that gets through every lens, for the selected field;
-        None for a finite object or an afocal system.
+        Focal length over the width of the beam that gets through every lens, for the
+        selected field; None for a finite object or an afocal system. Where nothing clips
+        the beam, it is Zemax's image-space (and working) F/#. A lens rim, aperture or fold
+        mirror that clips the beam makes it larger (the clipped beam counts as the round beam
+        of the same area), whereas Zemax takes the whole beam and ignores apertures unless
+        Float By Stop Size is on. See the `clipped_negative_lens` page of the evaluation:
+        https://raycrafter-optical-design.github.io/evaluation/designs/from_raycrafter/clipped_negative_lens/HTML_summary/index.html
     transmitted_beam_diameter_mm : float or None
         How much of the selected field's beam gets through every lens; None as for the
         f-number.
