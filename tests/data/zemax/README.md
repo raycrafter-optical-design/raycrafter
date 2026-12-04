@@ -38,3 +38,9 @@ not a Zemax output: the reference for it is Optiland's own real ray aiming on th
 F/1.5, a stop in air, fields 0, 16 and 23 degrees), with Zemax's ray aiming off and vignetting factors
 (VDY, VCX, VCY). Not a Zemax output: the reference is Optiland's own read of the file, with its
 paraxial aiming (what Zemax does with aiming off), in `test_zmx_import.py` (#204).
+
+`twinkle_collection.zmx` is the TWINKLE collection optics from the `evaluation` repo
+(`designs/from_zemax/twinkle_collection/collection_optics.ZMX`, UTF-16, as saved): a fold mirror,
+two achromats, a dichroic, an 11 mm filter, an aspheric condenser and a 2.5 mm detector, fields to
+12 degrees. Which rays Zemax stops and where its ray fans end (that design's
+`Zemax_reference_output/own_fields`) are in `test_ray_fan_zemax_window.py` (#258).

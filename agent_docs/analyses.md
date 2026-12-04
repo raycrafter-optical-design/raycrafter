@@ -9,7 +9,7 @@
 `c.tolerance_advice`.
 Tests: unit `test_spot_weights` `test_pupil_fit` `test_physics` `test_fast_trace` `test_distortion` `test_field_sweep`
 `test_back_aperture` `test_collimation` `test_focal_rays` `test_overlays` `test_glass` `test_vignetting` `test_wavefront`
-`test_ray_fan_edges` `test_ideal_lens_path` `test_media_analyses` `test_polychromatic` `test_beam_crossing` `test_image_simulation`
+`test_ray_fan_edges` `test_ray_fan_zemax_window` `test_ideal_lens_path` `test_media_analyses` `test_polychromatic` `test_beam_crossing` `test_image_simulation`
 `test_availability` `test_mtf` `test_fold_mirror_analyses` `test_field_curvature` `test_seidel`
 `test_wavefront_map` `test_encircled_energy` `test_telecentricity` `test_psf_cut_beam` `test_pupil_density` `test_footprint_diagram` `test_tolerancing` (+ `tests/scan_lenses.py`, #252's scan lenses D and original) `test_tolerance_analyses`, integration `test_tolerance_run` (Monte Carlo, report); gui `test_report_3d` (distortion tab), `test_availability`. A new analysis needs a check against a known value (CLAUDE.md).
 
@@ -288,6 +288,11 @@ result's `airy_note`, `figures.note_airy`, `analysis_panels.show_airy_note`).
    `r.html_report`, `ct.sweep_tools.get_footprint_diagram`, `Bench.footprint_diagram`.
 
 ## Rules and pitfalls
+- **A vignetted ray fan is not compared with Zemax's at its low end (#258).** Zemax draws a fan
+  point only if its ray and the one before it (0.02 lower in the pupil) both get through, so its
+  window loses its first open point; RayCrafter's `compute_ray_fan` window is the true one.
+  Never move a rim or the aiming to close that gap: the same rays are stopped as in Zemax and the
+  fan errors agree (`test_ray_fan_zemax_window`).
 - **Tolerancing (#252)** takes minutes: never on the fast or slow path, only on request, in a
   worker (`r.tolerance_process`) or a background tool. It is of the whole design at the IP (the
   EP is ignored). A new kind of build error goes in `c.perturbation.ERROR_KINDS` (applied in
@@ -942,3 +947,7 @@ D: 500 builds, seed 1, Strehl drop 0.02, decentre 50 um, tilt 3', gap 50 um; hol
 the tolerance; verdict excellent / good / fair at p10 >= 0.9 / 0.8 / 0.6, "take care" below 2x;
 non-Thorlabs lenses get the same figures marked "assumed"; Strehl at 33 pupil samples, 129 if steep.
 W: Rob delegated the choice (261204). Typical catalogue and holder figures; 0.8 = Marechal.
+
+### 261204 A Zemax ray fan loses the first open point after a stopped ray: no RayCrafter change (#258)
+D: nothing changed in the fan. twinkle_collection at +-8, +-10 deg and US005899585 at 21.6 mm end 0.01 to 0.03 of the pupil from Zemax's at the low end only (and the +-8 windows are not mirror images in Zemax) because Zemax draws fan point k only if rays k and k-1 are both unvignetted. This reproduces all 11 fans of both designs, every blank and every drawn point.
+W: not the aiming (RayCrafter's and Zemax's fan errors at the same py agree to 0.2 nm, 3e-7 um at +-10 deg) and not a rim (all 5044 hexapolar rays at +-8 and +-10 deg have the same stopped status as Zemax's `vignetteCode`; `vignetteCode` is only 0 or 1, not the surface, so Zemax's own stopping surface cannot be named). RayCrafter's ends are the filter's rim (surfaces 12 and 13) at one end and the 2.5 mm image opening at the other. The comparison must allow for the dropped point (evaluation side).
