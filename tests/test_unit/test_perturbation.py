@@ -2,7 +2,9 @@
 
 Each kind of error is checked against an exact result: a decentred ideal lens moves its image
 by the decentre, a tilted plate shifts a beam sideways by Snell's law, a wedged plate turns it
-by the prism's deviation, and a scaled singlet has its focal length scaled.
+by the prism's deviation, and a scaled singlet has its focal length scaled. The source's
+placing (#254): a tilted beam is imaged f tan(tilt) off, a decentred object point by the
+magnification, and a scanner off the axis moves every ray across.
 """
 
 import math
@@ -13,8 +15,16 @@ import pytest
 from raycrafter import Bench
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.overlays import exit_pupil_distance_mm
-from raycrafter.core.perturbation import ElementErrors, PerturbedState, perturbed
-from raycrafter.core.state import PlacedLens
+from raycrafter.core.perturbation import (
+    SOURCE_INDEX,
+    ElementErrors,
+    PerturbedState,
+    errors_from_plain,
+    moved_light,
+    perturbed,
+)
+from raycrafter.core.ray_launch import launch_rays
+from raycrafter.core.state import ObjectPoint, PlacedLens
 from raycrafter.core.wavefront import trace_wavefronts
 
 PLATE_INDEX = 1.5  # a model glass, so the index is known
@@ -159,3 +169,69 @@ def test_the_exit_pupil_of_a_misaligned_build_is_the_designs():
     design_mm = exit_pupil_distance_mm(state)
     build = perturbed(state, {0: ElementErrors(decentre_x_mm=0.05, tilt_y_deg=0.05)})
     assert exit_pupil_distance_mm(build) == pytest.approx(design_mm, rel=1e-3)
+
+
+# ------------------------------------------------------------- the source's placing (#254)
+
+
+def ideal_lens_bench(focal_length_mm: float = 100.0) -> Bench:
+    """An ideal lens with a collimated beam, the image plane at its focus."""
+    bench = Bench(empty=True)
+    bench.add_paraxial_lens(focal_length_mm, front_z_mm=100.0)
+    bench.set_field(0, diameter_mm=4.0, wavelength_nm=587.5618)
+    bench.set_image_z(100.0 + focal_length_mm)
+    return bench
+
+
+def test_a_tilted_source_moves_the_image_by_f_tan_tilt():
+    state = ideal_lens_bench(100.0).state()
+    turned = moved_light(state.fields[0], ElementErrors(tilt_x_deg=0.5, tilt_y_deg=-0.25))
+    (wave,) = trace_wavefronts(state, [turned], 33)
+    # A positive tilt about x sends the beam down (the right-hand rule), about y to +x.
+    expected = 100.0 * np.tan(np.radians([-0.25, -0.5]))
+    np.testing.assert_allclose(wave.chief_point_mm, expected, atol=1e-6)
+
+
+def test_a_decentred_object_moves_its_image_by_the_magnification():
+    bench = Bench(empty=True)
+    bench.add_paraxial_lens(50.0, front_z_mm=200.0)
+    state = bench.state()
+    state.source_gap_locked = False
+    state.source_z = 100.0  # 2f in front: imaged at 1:1, inverted, 2f behind
+    state.fields = [ObjectPoint(numerical_aperture=0.02, wavelength_nm=587.5618)]
+    state.image_z = 300.0
+    moved = moved_light(state.fields[0], ElementErrors(decentre_x_mm=0.2, decentre_y_mm=0.1))
+    (wave,) = trace_wavefronts(state, [moved], 33)
+    np.testing.assert_allclose(wave.chief_point_mm, [-0.2, -0.1], atol=1e-6)
+
+
+def test_the_source_gap_moves_the_source_plane_only():
+    state = ideal_lens_bench().state()
+    build = perturbed(state, {SOURCE_INDEX: ElementErrors(gap_mm=2.0)})
+    assert build.source_z == state.source_z - 2.0
+    assert build.elements[0].z == state.elements[0].z and build.image_z == state.image_z
+    assert errors_from_plain({"source": {"gap_mm": 2.0}}) == {
+        SOURCE_INDEX: ElementErrors(gap_mm=2.0)
+    }
+
+
+def test_a_scanner_off_the_axis_moves_every_ray_across():
+    bench = ideal_lens_bench()
+    bench.lock_source_gap(False)
+    bench.set_source_gap(30.0)
+    bench.set_scan_mirror(True)
+    state = bench.state()
+    optic = build_optic(state)
+    pupil_x, pupil_y = np.array([0.0, 0.5, -0.3]), np.array([0.0, 0.2, 0.6])
+    beam = state.fields[0]
+    centred = launch_rays(state, beam, optic, pupil_x, pupil_y)
+    off = launch_rays(
+        state,
+        moved_light(beam, ElementErrors(decentre_x_mm=0.1, decentre_y_mm=0.3)),
+        optic,
+        pupil_x,
+        pupil_y,
+    )
+    np.testing.assert_allclose(np.asarray(off.x) - np.asarray(centred.x), 0.1, atol=1e-12)
+    np.testing.assert_allclose(np.asarray(off.y) - np.asarray(centred.y), 0.3, atol=1e-12)
+    np.testing.assert_allclose(np.asarray(off.M), np.asarray(centred.M), atol=1e-15)

@@ -13,7 +13,8 @@ they cross the source plane, the filled stop or their pivot, with the vignetting
 their angle); a point off the y axis is a beam leaning in its direction, swung to its whole
 angle, so a pivot and the vignetting apply in x as in y. Object points are moved across the
 object plane (a diagonal point's components each the full angle over sqrt(2)). The grid is traced at each criterion
-wavelength (by default, that of the largest field).
+wavelength (by default, that of the largest field). A build whose source is off (#254) has the
+grid's light moved and turned with it (``perturbation.moved_light``).
 
 **Criterion.** Each field's Strehl ratio comes from RayCrafter's own wavefront
 (``wavefront.trace_wavefronts``, the peak of the PSF, ``PupilWave.strehl``), as the window's
@@ -56,7 +57,7 @@ import numpy as np
 from raycrafter.core import gaps
 from raycrafter.core.field_sweep import why_no_sweep
 from raycrafter.core.fields import chief_ray_angle_deg, source_to_lens_mm, swung_to_angle
-from raycrafter.core.perturbation import ElementErrors, perturbed
+from raycrafter.core.perturbation import SOURCE_INDEX, ElementErrors, moved_light, perturbed
 from raycrafter.core.state import AnyField, BeamField, ObjectPoint, OpticalState
 from raycrafter.core.wavefront import (
     FINE_PUPIL_SAMPLES,
@@ -304,11 +305,15 @@ def evaluate_build(
     grid : FieldGrid
         Its fields (``field_grid``).
     errors : mapping of int to ElementErrors
-        The build's errors, by element index.
+        The build's errors, by element index, and the source's under
+        ``perturbation.SOURCE_INDEX`` (its decentre and tilt move the grid's light).
     compensator_gaps : list of int
         Element indices of the gaps to shim; empty to refocus only.
     """
     errors = dict(errors)
+    source_errors = errors.get(SOURCE_INDEX)
+    if source_errors is not None and not source_errors.is_zero:
+        grid = replace(grid, lights=[moved_light(light, source_errors) for light in grid.lights])
     gap_changes = [0.0] * len(compensator_gaps)
     if compensator_gaps:
         for _round in range(2 if len(compensator_gaps) > 1 else 1):

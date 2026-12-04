@@ -11,12 +11,24 @@ from raycrafter.core.project_file import (
     project_to_dict,
     save_project,
 )
-from raycrafter.core.state import state_from_dict, state_to_dict
-from raycrafter.core.tolerance_set import DEFAULT_DECENTRE_MM, DEFAULT_TILT_DEG, ToleranceSet
+from raycrafter.core.state import ObjectPoint, state_from_dict, state_to_dict
+from raycrafter.core.tolerance_set import (
+    DEFAULT_DECENTRE_MM,
+    DEFAULT_SOURCE_DECENTRE_MM,
+    DEFAULT_TILT_DEG,
+    SOURCE_KIND,
+    TOLERANCE_NAMES,
+    ToleranceSet,
+)
 from raycrafter.core.tolerances import (
+    OBJECT_TILT_BASIS,
+    SOURCE_ON_LENS_BASIS,
+    STOP_FILLED_BASIS,
     lens_tolerances,
     set_element_tolerances,
     set_tolerances,
+    source_name,
+    source_tolerances,
     tolerance_set_summary,
 )
 
@@ -133,3 +145,39 @@ def test_tolerances_change_no_optics_of_an_imported_design(tmp_path):
     imported = Bench.from_zmx(path).state()
     set_tolerances(imported, decentre_mm=0.5)
     assert imported.modified_since_import() is False
+
+
+def test_the_source_tolerances_say_which_mean_nothing_for_the_design():
+    state = two_lens_state()
+    assert source_name(state) == "Input beam"
+    on_lens = source_tolerances(state)  # the source plane is on the first lens
+    assert on_lens.decentre_mm == DEFAULT_SOURCE_DECENTRE_MM and on_lens.tilt_deg > 0.0
+    assert on_lens.gap_mm == 0.0 and on_lens.basis["gap_mm"] == SOURCE_ON_LENS_BASIS
+    state.source_gap_locked = False
+    state.source_z -= 40.0
+    assert source_tolerances(state).gap_mm == 0.5
+    state.fields = [ObjectPoint(numerical_aperture=0.05)]
+    assert source_name(state) == "Object"
+    object_point = source_tolerances(state)
+    assert object_point.tilt_deg == 0.0 and object_point.basis["tilt_deg"] == OBJECT_TILT_BASIS
+    two = two_lens_state()
+    two.fields_fill_stop = True  # a scene at infinity, aimed through the stop
+    filled = source_tolerances(two)
+    assert filled.decentre_mm == filled.tilt_deg == 0.0
+    assert filled.basis["decentre_mm"] == STOP_FILLED_BASIS
+
+
+def test_a_file_keeps_the_source_tolerances_and_an_older_one_takes_them_up(tmp_path):
+    state = two_lens_state()
+    set_tolerances(state, source_decentre_mm=0.3, source_tilt_deg=0.0)
+    path = tmp_path / "source.raycrafter"
+    save_project(state, path)
+    assert load_project(path).tolerances == state.tolerances
+    data = project_to_dict(state)
+    for key in ("source_decentre_mm", "source_tilt_deg", "source_gap_mm"):
+        del data["tolerances"][key]
+    data["tolerances"]["included"] = list(TOLERANCE_NAMES)
+    path.write_text(json.dumps(data))
+    loaded = load_project(path).tolerances
+    assert loaded.source_decentre_mm == DEFAULT_SOURCE_DECENTRE_MM
+    assert SOURCE_KIND in loaded.included_tolerances

@@ -3,7 +3,8 @@
 The tolerance set itself (``tolerance_set.ToleranceSet``, ``OpticalState.tolerances``) holds
 only what the user has chosen. ``lens_tolerances`` fills in the rest: the mounting defaults of
 the set, and the manufacturing tolerances of the lens's vendor (``vendor_tolerances``). Each
-value comes with its basis, which the report quotes.
+value comes with its basis, which the report quotes. ``source_tolerances`` does the same for
+the placing of the source (#254), and says which of its tolerances mean nothing for the design.
 
 The editing rules (``set_tolerances``, ``set_element_tolerances``) check every value and raise
 ``ValueError`` with a reason; ``OpticalModel`` wraps them. It has no Qt code.
@@ -16,9 +17,15 @@ import math
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
 
-from raycrafter.core.state import OpticalState, PlacedLens
+from raycrafter.core.perturbation import SOURCE_INDEX
+from raycrafter.core.state import BeamField, OpticalState, PlacedLens
 from raycrafter.core.tolerance_set import (
+    DEFAULT_SOURCE_DECENTRE_MM,
+    DEFAULT_SOURCE_GAP_MM,
+    DEFAULT_SOURCE_TILT_DEG,
+    INCLUDED_NAMES,
     MAX_MONTE_CARLO_BUILDS,
+    SOURCE_TOLERANCE_OF,
     TOLERANCE_NAMES,
     ElementTolerances,
 )
@@ -71,6 +78,24 @@ IDEAL_BASIS = "an ideal lens has no glass"
 FLAT_BASIS = "a flat element has no power"
 MOUNTING_BASIS = "the design's mounting tolerance"
 OWN_BASIS = "set for this lens"
+# The source's (#254): its defaults' assumptions, as ``tolerance_set`` explains them.
+SOURCE_BASIS = {
+    "decentre_mm": "assumed: the source placed across the axis to 0.1 mm (on a post or in a cage)",
+    "tilt_deg": "assumed: the source aligned to 1.5 mrad (5′), as through two irises 200 mm apart",
+    "gap_mm": "assumed: the source's distance to the first lens measured to 0.5 mm",
+}
+SOURCE_DEFAULTS = {
+    "decentre_mm": DEFAULT_SOURCE_DECENTRE_MM,
+    "tilt_deg": DEFAULT_SOURCE_TILT_DEG,
+    "gap_mm": DEFAULT_SOURCE_GAP_MM,
+}
+SOURCE_OWN_BASIS = "set for the design's source"
+STOP_FILLED_BASIS = "the fields fill the stop: the light is a scene, not a placed source"
+OBJECT_TILT_BASIS = "an object point fills the pupil whatever its tilt"
+SOURCE_ON_LENS_BASIS = "the source plane is on the first lens"
+NOT_A_LENS_BASIS = ""  # the source has no focal length, thickness or wedge: no footnote
+# The bases of a source tolerance that means nothing for the design.
+NOT_APPLICABLE_BASES = (STOP_FILLED_BASIS, OBJECT_TILT_BASIS, SOURCE_ON_LENS_BASIS)
 
 
 @dataclass(frozen=True)
@@ -145,6 +170,39 @@ def lens_tolerances(state: OpticalState, element_index: int) -> LensTolerances:
     return LensTolerances(**values, basis=basis)
 
 
+def source_name(state: OpticalState) -> str:
+    """What the source of the design's light is called in a tolerance analysis: "Scanner"
+    with the scan mirror on, "Object" for object points, else "Input beam"."""
+    if state.scan_mirror.enabled:
+        return "Scanner"
+    return "Object" if state.has_finite_object else "Input beam"
+
+
+def source_tolerances(state: OpticalState) -> LensTolerances:
+    """The tolerances of the placing of the source (#254), with the basis of each: decentre,
+    tilt and its distance to the first lens (as ``gap_mm``, the gap behind it). One that means
+    nothing for the design is 0, with the reason as its basis: all of them while beams fill the
+    stop (a scene at infinity, aimed through the stop: it has no place to be off), the tilt of
+    an object point (its rays fill the pupil whatever way it faces), and the distance while the
+    source plane is on the first lens. Focal length, thickness and wedge are always 0."""
+    tolerances = state.tolerances
+    values = {name: 0.0 for name in TOLERANCE_NAMES}
+    basis = {name: NOT_A_LENS_BASIS for name in TOLERANCE_NAMES}
+    for name, setting in SOURCE_TOLERANCE_OF.items():
+        value = getattr(tolerances, setting)
+        values[name] = value
+        basis[name] = SOURCE_BASIS[name] if value == SOURCE_DEFAULTS[name] else SOURCE_OWN_BASIS
+    is_beam = isinstance(state.fields[0], BeamField) if state.fields else True
+    if is_beam and state.fields_fill_stop and not state.scan_mirror.enabled:
+        for name in SOURCE_TOLERANCE_OF:
+            values[name], basis[name] = 0.0, STOP_FILLED_BASIS
+    if not is_beam:
+        values["tilt_deg"], basis["tilt_deg"] = 0.0, OBJECT_TILT_BASIS
+    if state.lenses and state.first_lens_z() - state.source_z <= 0.0:
+        values["gap_mm"], basis["gap_mm"] = 0.0, SOURCE_ON_LENS_BASIS
+    return LensTolerances(**values, basis=basis)
+
+
 def set_tolerances(
     state: OpticalState,
     decentre_mm: float | None = None,
@@ -157,6 +215,9 @@ def set_tolerances(
     seed: int | None = None,
     wavelengths_nm: list[float] | None = None,
     strehl_drop: float | None = None,
+    source_decentre_mm: float | None = None,
+    source_tilt_deg: float | None = None,
+    source_gap_mm: float | None = None,
 ) -> None:
     """Change the design's tolerance set; each value left as None stays as it is.
 
@@ -171,7 +232,8 @@ def set_tolerances(
     auto_pick_gap : bool, optional
         Pick the gap that best takes up focal-length errors when none is chosen.
     included_tolerances : list of str, optional
-        Which kinds of tolerance to draw errors from (``TOLERANCE_NAMES``).
+        Which kinds of tolerance to draw errors from (``INCLUDED_NAMES``: those of
+        ``TOLERANCE_NAMES`` and "source", for its placing).
     monte_carlo_builds : int, optional
         How many builds to simulate (1 to MAX_MONTE_CARLO_BUILDS).
     seed : int, optional
@@ -180,6 +242,9 @@ def set_tolerances(
         The criterion's wavelengths; [] for that of the field the field grid is made from.
     strehl_drop : float, optional
         The loss of Strehl ratio each error may cause in the holder spec (0 to 1).
+    source_decentre_mm, source_tilt_deg, source_gap_mm : float, optional
+        The placing of the source (± each, >= 0): across the axis, turned, and its distance to
+        the first lens (``source_tolerances``).
 
     Raises
     ------
@@ -187,7 +252,14 @@ def set_tolerances(
         For a value out of range; nothing is changed then.
     """
     tolerances = replace(state.tolerances)
-    for name, value in (("decentre_mm", decentre_mm), ("tilt_deg", tilt_deg), ("gap_mm", gap_mm)):
+    for name, value in (
+        ("decentre_mm", decentre_mm),
+        ("tilt_deg", tilt_deg),
+        ("gap_mm", gap_mm),
+        ("source_decentre_mm", source_decentre_mm),
+        ("source_tilt_deg", source_tilt_deg),
+        ("source_gap_mm", source_gap_mm),
+    ):
         if value is not None:
             setattr(tolerances, name, _checked_tolerance(name, value))
     if compensator_gaps is not None:
@@ -197,12 +269,12 @@ def set_tolerances(
     if auto_pick_gap is not None:
         tolerances.auto_pick_gap = bool(auto_pick_gap)
     if included_tolerances is not None:
-        unknown = [name for name in included_tolerances if name not in TOLERANCE_NAMES]
+        unknown = [name for name in included_tolerances if name not in INCLUDED_NAMES]
         if unknown:
             raise ValueError(
-                f"Unknown kinds of tolerance {unknown}: choose from {', '.join(TOLERANCE_NAMES)}"
+                f"Unknown kinds of tolerance {unknown}: choose from {', '.join(INCLUDED_NAMES)}"
             )
-        tolerances.included_tolerances = [n for n in TOLERANCE_NAMES if n in included_tolerances]
+        tolerances.included_tolerances = [n for n in INCLUDED_NAMES if n in included_tolerances]
     if monte_carlo_builds is not None:
         if not 1 <= int(monte_carlo_builds) <= MAX_MONTE_CARLO_BUILDS:
             raise ValueError(f"The number of builds must be from 1 to {MAX_MONTE_CARLO_BUILDS}")
@@ -310,6 +382,11 @@ def tolerance_set_summary(state: OpticalState) -> dict:
         "seed": tolerances.seed,
         "wavelengths_nm": list(tolerances.wavelengths_nm),
         "strehl_drop": tolerances.strehl_drop,
+        "source": {
+            "element": SOURCE_INDEX,
+            "name": source_name(state),
+            **source_tolerances(state).to_dict(),
+        },
         "lenses": [
             {"element": index, "name": element.name, **lens_tolerances(state, index).to_dict()}
             for index, element in enumerate(state.elements)

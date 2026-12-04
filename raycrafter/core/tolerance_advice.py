@@ -156,7 +156,7 @@ def _holders(result: ToleranceResult) -> list[HolderAdvice]:
         advice.append(
             HolderAdvice(
                 element_index=limit.term.element_index,
-                lens=result.element_names[limit.term.element_index],
+                lens=result.name_of(limit.term.element_index),
                 error=limit.term.error,
                 both_axes=key in twins_found,
                 tolerance=limit.term.tolerance,

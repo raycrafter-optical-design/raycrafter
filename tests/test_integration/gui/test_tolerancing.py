@@ -5,6 +5,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 
+import pytest
 from PyQt6.QtWidgets import QApplication, QDialog, QMessageBox
 
 from raycrafter.gui import tolerance_actions
@@ -38,6 +39,10 @@ def test_the_dialog_shows_and_sets_the_designs_tolerance_set(application):
     assert settings["auto_pick_gap"] is False
     dialog.shim.setCurrentIndex(dialog.shim.findData(AUTO_PICK))
     assert dialog.settings()["auto_pick_gap"] is True
+    # The source's placing (#254): its distance means nothing with the source on the lens.
+    dialog.source_tilt.setValue(10.0)
+    assert dialog.settings()["source_tilt_deg"] == pytest.approx(10.0 / 60.0)
+    assert dialog.source_decentre.isEnabled() and not dialog.source_gap.isEnabled()
 
 
 def test_a_run_changes_the_set_and_opens_the_report(application, monkeypatch):

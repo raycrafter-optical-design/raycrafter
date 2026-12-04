@@ -14,6 +14,7 @@ import math
 
 import numpy as np
 
+from raycrafter.core.perturbation import SOURCE_INDEX
 from raycrafter.core.state import OpticalState
 from raycrafter.core.tolerance_advice import (
     CARE,
@@ -27,6 +28,7 @@ from raycrafter.core.tolerance_advice import (
 from raycrafter.core.tolerance_analyses import (
     ERROR_WORDS,
     MOST_LIMIT_FACTOR,
+    SOURCE_ERROR_WORDS,
     TWIN_OF,
     ToleranceResult,
 )
@@ -218,8 +220,12 @@ def _tiers(
         must.append(
             f"Hold the {html.escape(holder_words(holder))} to ±{html.escape(limit_text(holder))} "
             f"or better: the ±{html.escape(tolerance_text(holder.tolerance, holder.error))} "
-            f"assumed costs {-holder.strehl_change:.3f} of Strehl ratio alone. Use a better "
-            "holder, or make it adjustable and align it."
+            f"assumed costs {-holder.strehl_change:.3f} of Strehl ratio alone. "
+            + (
+                "Place and align the source more carefully, or make its mount adjustable."
+                if holder.element_index == SOURCE_INDEX
+                else "Use a better holder, or make it adjustable and align it."
+            )
         )
     for shim in advice.shims:
         gain = ""
@@ -239,7 +245,11 @@ def _tiers(
     care_items = [
         f"{html.escape(holder_words(holder))}: it can take ±{html.escape(limit_text(holder))}, "
         f"close to the ±{html.escape(tolerance_text(holder.tolerance, holder.error))} assumed. "
-        "Use a holder at least that good."
+        + (
+            "Place the source at least that well."
+            if holder.element_index == SOURCE_INDEX
+            else "Use a holder at least that good."
+        )
         for holder in advice.of_status(CARE)
     ]
     if not care_items:
@@ -345,7 +355,7 @@ def _drivers(result: ToleranceResult, count: int = 3) -> list[str]:
             for other in result.sensitivity
         )
         if paired:
-            lens = result.element_names[row.term.element_index]
+            lens = result.name_of(row.term.element_index)
             words.append(
                 f"{lens}: {BOTH_AXES_WORDS[error]} (−{-row.strehl_change:.3f} each in x and y)"
             )
@@ -358,7 +368,8 @@ def holder_words(holder: HolderAdvice) -> str:
     """e.g. "AC300-100-B decentre" (x and y) or "AC300-100-B decentre x"."""
     if holder.both_axes:
         return f"{holder.lens} {BOTH_AXES_WORDS[holder.error]}"
-    return f"{holder.lens} {ERROR_WORDS[holder.error]}"
+    words = SOURCE_ERROR_WORDS if holder.element_index == SOURCE_INDEX else ERROR_WORDS
+    return f"{holder.lens} {words[holder.error]}"
 
 
 def limit_text(holder: HolderAdvice) -> str:

@@ -38,7 +38,12 @@ from PyQt6.QtWidgets import (
 
 from raycrafter.core.state import state_to_dict
 from raycrafter.core.tolerance_set import MAX_MONTE_CARLO_BUILDS
-from raycrafter.core.tolerances import compensator_gap_indices
+from raycrafter.core.tolerances import (
+    NOT_APPLICABLE_BASES,
+    compensator_gap_indices,
+    source_name,
+    source_tolerances,
+)
 from raycrafter.core.tolerancing import tolerancing_unavailable_reason
 from raycrafter.gui.bar_controls import drop_down, number_box
 from raycrafter.report.tolerance_process import ToleranceProcess, write_page
@@ -101,6 +106,28 @@ class ToleranceDialog(QDialog):
             "The most each spacing between lenses may differ from the design, either way "
             "(spacer tubes, retaining rings)"
         )
+        # The source's placing (#254); a box whose tolerance means nothing here is disabled,
+        # with the reason as its tooltip (``tolerances.source_tolerances``).
+        source = source_name(model.state)
+        meaning = source_tolerances(model.state)
+        self.source_decentre = number_box(BOX_WIDTH_PX, (0.0, 5000.0), 0, " µm")
+        self.source_decentre.setValue(tolerances.source_decentre_mm * 1000.0)
+        self.source_tilt = number_box(BOX_WIDTH_PX, (0.0, 600.0), 1, " ′")
+        self.source_tilt.setValue(tolerances.source_tilt_deg * 60.0)
+        self.source_gap = number_box(BOX_WIDTH_PX, (0.0, 50.0), 2, " mm")
+        self.source_gap.setValue(tolerances.source_gap_mm)
+        for box, name, tip in (
+            (self.source_decentre, "decentre_mm", "How far it may be off the axis, either way"),
+            (self.source_tilt, "tilt_deg", "How far it may be turned, either way, in arcminutes"),
+            (
+                self.source_gap,
+                "gap_mm",
+                "How far its distance to the first lens may be off, either way",
+            ),
+        ):
+            explained = meaning.basis[name]
+            box.setEnabled(explained not in NOT_APPLICABLE_BASES)
+            box.setToolTip(f"{tip} ({explained})")
         self.shim = drop_down(SHIM_WIDTH_PX)
         self.shim.addItem("Pick the best gap", AUTO_PICK)
         self.shim.addItem("Refocus only", REFOCUS_ONLY)
@@ -132,7 +159,8 @@ class ToleranceDialog(QDialog):
         )
         intro = QLabel(
             "How precisely the build will be made. The defaults suit Thorlabs lenses in standard "
-            "lens tubes and mounts: you can just press Run."
+            "lens tubes and mounts, and a source (scanner, beam or object) placed by hand on a "
+            "post or in a cage: you can just press Run."
         )
         intro.setWordWrap(True)
         note = QLabel(
@@ -154,6 +182,9 @@ class ToleranceDialog(QDialog):
         layout.addRow("Max decentre", self.decentre)
         layout.addRow("Max tilt", self.tilt)
         layout.addRow("Max gap error", self.gap)
+        layout.addRow(f"{source}: max decentre", self.source_decentre)
+        layout.addRow(f"{source}: max tilt", self.source_tilt)
+        layout.addRow(f"{source}: max distance error", self.source_gap)
         layout.addRow("Adjust after assembly", self.shim)
         layout.addRow("Simulated builds", self.builds)
         layout.addRow("Random seed", self.seed)
@@ -167,6 +198,9 @@ class ToleranceDialog(QDialog):
             decentre_mm=self.decentre.value() / 1000.0,
             tilt_deg=self.tilt.value() / 60.0,
             gap_mm=self.gap.value(),
+            source_decentre_mm=self.source_decentre.value() / 1000.0,
+            source_tilt_deg=self.source_tilt.value() / 60.0,
+            source_gap_mm=self.source_gap.value(),
             compensator_gaps=[] if shim in (AUTO_PICK, REFOCUS_ONLY) else [int(shim)],
             auto_pick_gap=shim == AUTO_PICK,
             monte_carlo_builds=max(int(self.builds.value()), 1),  # 0 is "no Monte Carlo"
@@ -303,6 +337,9 @@ class ToleranceActions:
                 settings["decentre_mm"] != tolerances.decentre_mm,
                 settings["tilt_deg"] != tolerances.tilt_deg,
                 settings["gap_mm"] != tolerances.gap_mm,
+                settings["source_decentre_mm"] != tolerances.source_decentre_mm,
+                settings["source_tilt_deg"] != tolerances.source_tilt_deg,
+                settings["source_gap_mm"] != tolerances.source_gap_mm,
                 settings["compensator_gaps"] != compensator_gap_indices(state),
                 settings["auto_pick_gap"] != tolerances.auto_pick_gap,
                 settings["monte_carlo_builds"] != tolerances.monte_carlo_builds,

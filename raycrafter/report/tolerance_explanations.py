@@ -79,6 +79,9 @@ TOLERANCE_EXPLANATIONS = {
             "found within 16 times the tolerance: that error hardly matters.",
             "The limits are for each error on its own. Several errors at once add up (their "
             "losses add, roughly), which is why the Monte Carlo matters for the build as a whole.",
+            "The first row, where shown, is the <b>source</b>: the scanner, the input beam or "
+            "the object, placed by hand. Off the axis, turned, or nearer or further from the "
+            "first lens (its gap behind) than designed.",
         ],
     ),
     "tol_focal": (

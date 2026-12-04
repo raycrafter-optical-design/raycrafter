@@ -25,10 +25,20 @@ Directions: x and y are as on the bench (y up). "Tilt x" turns the lens about th
 "tilt y" about the y axis, both by the right-hand rule (Optiland's ``rx`` and ``ry``); the
 sign matters only to tell two errors apart, as tolerances are symmetric.
 
-The beams are not moved: they are defined at the source plane, which belongs to the bench (a
-scanner, say), not to a lens. A decentred first lens therefore meets a beam off its centre.
+**The source** (#254) takes errors too, under the key ``SOURCE_INDEX`` (-1, as
+``gaps.SOURCE_GAP_INDEX`` names the gap in front of the first lens): where the light comes
+from, the scanner, the input beam or the object, placed by hand. Its decentre moves the light
+across the axis, its tilt turns it, and its ``gap_mm`` moves the source plane away from the
+first lens (``perturbed``), so these are errors of the source against the lenses and the image
+plane, which stay where they are. The decentre and tilt change the light itself, not the
+design, so they are applied to the fields traced (``moved_light``): a beam's offset and angle,
+or an object point's position (its tilt changes nothing: its rays fill the pupil whatever way
+it faces). With the scan mirror on, a beam's offset moves the mirror across
+(``ray_launch.launch_rays``) and its angle turns the scan: a scanner placed off the axis, or
+turned in its mount. A tilt turns the light about where it crosses the source plane.
 
-Only lenses take errors; apertures and fold mirrors are left as they are. It has no Qt code.
+Only lenses and the source take errors; apertures and fold mirrors are left as they are. It
+has no Qt code.
 """
 
 from __future__ import annotations
@@ -42,7 +52,11 @@ import numpy as np
 from optiland.optic import Optic
 
 from raycrafter.core.prescription import LensSurface
-from raycrafter.core.state import OpticalState, PlacedLens
+from raycrafter.core.state import AnyField, BeamField, OpticalState, PlacedLens
+
+# The key of the source's errors in a build's errors (see the module docstring): not an element.
+SOURCE_INDEX = -1
+SOURCE_KEY = "source"  # its key in errors given in plain numbers (``errors_from_plain``)
 
 # The errors of ``ElementErrors``, by name; each is a number that is 0 for a perfect build.
 ERROR_KINDS = (
@@ -108,7 +122,7 @@ class ElementErrors:
 def errors_from_plain(data: Mapping[Any, Mapping[str, float]]) -> dict[int, ElementErrors]:
     """Build errors given in plain numbers, e.g. ``{2: {"decentre_y_mm": 0.08}}``, as
     ``perturbed`` takes them (for scripts and agents). The keys are element indices, as
-    numbers or as text (from JSON).
+    numbers or as text (from JSON), or ``SOURCE_KEY`` ("source") for the source's errors.
 
     Raises
     ------
@@ -116,7 +130,8 @@ def errors_from_plain(data: Mapping[Any, Mapping[str, float]]) -> dict[int, Elem
         For a name that is not one of ``ERROR_KINDS``, or a value that is not a number.
     """
     errors = {}
-    for index, values in data.items():
+    for key, values in data.items():
+        index = SOURCE_INDEX if key == SOURCE_KEY else key
         unknown = [name for name in values if name not in ERROR_KINDS]
         if unknown:
             raise ValueError(
@@ -166,7 +181,10 @@ def perturbed(state: OpticalState, errors: Mapping[int, ElementErrors]) -> Optic
         The design; it is not changed.
     errors : mapping of int to ElementErrors
         By element index, the errors of that element. An element left out is perfect. Errors
-        given for an element that is not a lens are ignored, but for ``gap_mm``.
+        given for an element that is not a lens are ignored, but for ``gap_mm``. Under
+        ``SOURCE_INDEX``, the source's: only its ``gap_mm`` changes the design (the source plane
+        moved that much further from the first lens); its decentre and tilt are applied to the
+        light (``moved_light``).
 
     Returns
     -------
@@ -193,11 +211,35 @@ def perturbed(state: OpticalState, errors: Mapping[int, ElementErrors]) -> Optic
     # element to it is kept; a refocus (``tolerancing``) then sets it.
     values = {each.name: getattr(state, each.name) for each in fields(OpticalState) if each.init}
     values.update(elements=elements, image_z=state.image_z + shift_mm)
+    source_errors = errors.get(SOURCE_INDEX)
+    if source_errors is not None and source_errors.gap_mm != 0.0:
+        values.update(source_z=state.source_z - source_errors.gap_mm)
     if state.evaluation_z is not None:
         values.update(evaluation_z=state.evaluation_z + shift_mm)
     if not misalignments:
         return OpticalState(**values)
     return PerturbedState(**values, misalignments=misalignments)
+
+
+def moved_light(light: AnyField, errors: ElementErrors) -> AnyField:
+    """A field as a source with ``errors`` sends it (see the module docstring): moved across
+    the axis by the decentre, and (a beam) turned by the tilt about where it crosses the source
+    plane. Tilt x turns about the x axis by the right-hand rule, so a positive one sends a beam
+    down (-y); tilt y sends it to +x, as for a lens (``misalign``)."""
+    if isinstance(light, BeamField):
+        return replace(
+            light,
+            offset_x_mm=light.offset_x_mm + errors.decentre_x_mm,
+            offset_mm=light.offset_mm + errors.decentre_y_mm,
+            angle_deg=light.angle_deg - errors.tilt_x_deg,
+            angle_x_deg=light.angle_x_deg + errors.tilt_y_deg,
+            pivot_z_mm=None,  # its offset is now set, not worked out from a pivot
+        )
+    return replace(
+        light,
+        height_x_mm=light.height_x_mm + errors.decentre_x_mm,
+        height_y_mm=light.height_y_mm + errors.decentre_y_mm,
+    )
 
 
 def _changed_lens(lens: PlacedLens, errors: ElementErrors) -> PlacedLens:

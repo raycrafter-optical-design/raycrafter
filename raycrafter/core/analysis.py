@@ -491,7 +491,9 @@ def _start_on_mirror(
             light.vergence_dioptres / 1000.0,
             light.angle_x_deg,
         )
-        paths.x[0], paths.y[0], paths.z[0] = face.face_x, face.face_y, face.face_z
+        paths.x[0] = face.face_x + light.offset_x_mm  # a scanner moved across (#254)
+        paths.y[0] = face.face_y + light.offset_mm
+        paths.z[0] = face.face_z
     return paths
 
 

@@ -4,7 +4,10 @@ Each build is evaluated by ``tolerancing.evaluate_build`` (its criterion: the wo
 ratio over a grid of fields, with the image plane refocused and any chosen gaps shimmed). The
 errors come from the design's tolerance set (``tolerances.lens_tolerances``), one ``ErrorTerm``
 for each error a lens can have: decentre and tilt in x and in y, the gap behind it, focal
-length, centre thickness and wedge in x and in y.
+length, centre thickness and wedge in x and in y. The source (the scanner, input beam or
+object, #254) has its own: decentre and tilt in x and y and its distance to the first lens
+(``tolerances.source_tolerances``), under ``perturbation.SOURCE_INDEX``; name a term's
+element with ``ToleranceResult.name_of``, which knows it.
 
 - **Sensitivity**: each error alone at + and - its tolerance; the worse of the two, as a
   change of the worst Strehl ratio from the design's, with the compensators and with refocus
@@ -38,12 +41,19 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from raycrafter.core.gaps import air_gaps
-from raycrafter.core.perturbation import ElementErrors
+from raycrafter.core.perturbation import SOURCE_INDEX, ElementErrors
 from raycrafter.core.state import BeamField, OpticalState, PlacedLens, PlacedMirror
-from raycrafter.core.tolerance_set import ERRORS_OF_TOLERANCE, TOLERANCE_NAMES
+from raycrafter.core.tolerance_set import (
+    ERRORS_OF_TOLERANCE,
+    SOURCE_KIND,
+    SOURCE_TOLERANCE_OF,
+    TOLERANCE_NAMES,
+)
 from raycrafter.core.tolerances import (
     compensator_gap_indices,
     lens_tolerances,
+    source_name,
+    source_tolerances,
     tolerance_set_summary,
 )
 from raycrafter.core.tolerancing import BuildResult, FieldGrid, evaluate_build, field_grid
@@ -77,13 +87,17 @@ ERROR_WORDS = {
     "centre_thickness_mm": "centre thickness",
     "gap_mm": "gap behind",
 }
+# The source's (#254), where they differ: its gap behind is its distance to the first lens.
+SOURCE_ERROR_WORDS = {**ERROR_WORDS, "gap_mm": "distance to the first lens"}
 
 Progress = Callable[[float, str], None]
 
 
 @dataclass(frozen=True)
 class ErrorTerm:
-    """One error of one lens, and its tolerance (± ``tolerance``, in the error's unit)."""
+    """One error of one lens, or of the source (``element_index`` is then
+    ``perturbation.SOURCE_INDEX``, -1), and its tolerance (± ``tolerance``, in the error's
+    unit)."""
 
     element_index: int
     error: str  # a name of ``perturbation.ERROR_KINDS``
@@ -262,6 +276,14 @@ class ToleranceResult:
     monte_carlo: MonteCarloResult | None
     seconds: float = 0.0
     notes: list[str] = field(default_factory=list)
+    source_name: str = "Input beam"  # ``tolerances.source_name``
+
+    def name_of(self, element_index: int) -> str:
+        """The name of a lens, or of the source for ``perturbation.SOURCE_INDEX`` (never look
+        the index up in ``element_names`` directly: -1 would give the last element's)."""
+        if element_index == SOURCE_INDEX:
+            return self.source_name
+        return self.element_names[element_index]
 
     def ranked(self) -> list[SensitivityRow]:
         """The sensitivity rows, the costliest error (with the compensators) first."""
@@ -275,6 +297,7 @@ class ToleranceResult:
         """Every result in plain numbers (JSON-ready), for scripts and agents."""
         return {
             "elements": list(self.element_names),
+            "source": self.source_name,
             "field_grid": {
                 "points": [list(point) for point in self.grid.points],
                 "max_angle_deg": self.grid.max_angle_deg,
@@ -300,9 +323,22 @@ class ToleranceResult:
 
 def error_terms(state: OpticalState, compensator_gaps: list[int]) -> list[ErrorTerm]:
     """Every error of every lens with a tolerance above 0 among the included kinds. The gaps
-    that are shimmed (``compensator_gaps``) and the gap to the image plane have no error."""
+    that are shimmed (``compensator_gaps``) and the gap to the image plane have no error. The
+    source's errors come first, if its kind is included (``tolerances.source_tolerances``)."""
     included = state.tolerances.included_tolerances
     terms = []
+    if SOURCE_KIND in included:
+        source = source_name(state)
+        tolerances = source_tolerances(state)
+        for name in SOURCE_TOLERANCE_OF:
+            tolerance = getattr(tolerances, name)
+            if tolerance > 0.0:
+                terms += [
+                    ErrorTerm(
+                        SOURCE_INDEX, error, tolerance, f"{source}: {SOURCE_ERROR_WORDS[error]}"
+                    )
+                    for error in ERRORS_OF_TOLERANCE[name]
+                ]
     for index, element in enumerate(state.elements):
         if not isinstance(element, PlacedLens):
             continue
@@ -472,6 +508,7 @@ def run_tolerance_analysis(
             monte_carlo=mc,
             seconds=time.monotonic() - started,
             notes=notes,
+            source_name=source_name(state),
         )
 
     def on_batch(so_far: MonteCarloResult) -> None:

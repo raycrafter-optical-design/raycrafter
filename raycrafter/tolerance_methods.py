@@ -57,8 +57,9 @@ class ToleranceMethods:
     def set_tolerances(self, **settings) -> dict:
         """Change the design's saved tolerance set: ``decentre_mm``, ``tilt_deg``, ``gap_mm``
         (the mounting tolerances), ``compensator_gaps`` (element indices), ``auto_pick_gap``,
-        ``included_tolerances``, ``monte_carlo_builds``, ``seed``, ``wavelengths_nm`` and
-        ``strehl_drop`` (see ``raycrafter.core.tolerances.set_tolerances``). Returns
+        ``included_tolerances``, ``monte_carlo_builds``, ``seed``, ``wavelengths_nm``,
+        ``strehl_drop`` and the source's placing, ``source_decentre_mm``, ``source_tilt_deg``
+        and ``source_gap_mm`` (see ``raycrafter.core.tolerances.set_tolerances``). Returns
         ``tolerances()``.
 
         Raises

@@ -100,6 +100,18 @@ def test_the_report_says_what_to_do(shimmed_run):
     assert '<ul class="footnotes">' in page and "<sup>*</sup>" in page
     # One lens's own tolerances are for the AI assistant (#255).
     assert 'class="ask-ai"' in page
+    # The source's placing is not in this run's included kinds, so it has no row.
+    assert "Input beam" not in page
+
+
+def test_the_source_has_a_row_of_its_own_in_the_report():
+    state = doublet_pair_state()
+    set_tolerances(state, included_tolerances=["decentre_mm", "source"])
+    result = run_tolerance_analysis(state, monte_carlo=False)
+    page = build_tolerance_report(result, "Pair", state)
+    assert "<td>Input beam</td>" in page  # in the holder spec and in the method's table
+    assert page.count("<td>Input beam</td>") == 2
+    assert "placed across the axis to 0.1 mm" in page  # its basis, as a footnote
 
 
 def test_the_monte_carlo_hands_out_its_results_as_it_goes():

@@ -32,7 +32,9 @@ cos(angle to the axis) long along the projection of its tilt (``_section_offsets
 beam is round across itself, and a mirror does not change that.
 
 With the scan mirror on (``raycrafter.core.scan_mirror``), a beam's rays instead fill the face
-of the mirror turned for its angle: (px, py) says where on the face a ray leaves it.
+of the mirror turned for its angle: (px, py) says where on the face a ray leaves it. The
+beam's offset, always 0 for the mirror's own beams, moves the mirror across the axis (a
+tolerance analysis's scanner placed off it, #254).
 
 ``beam_at_first_lens`` gives a beam described at the first lens instead, for the analyses
 that use Optiland's own object and pupil there.
@@ -396,7 +398,10 @@ def launch_beam(
         reflected = scan_mirror.mirror_rays(
             state, pupil_x, pupil_y, beam.angle_deg, vergence_per_mm, beam.angle_x_deg
         )
-        x_at_reference, y_at_reference = reflected.x, reflected.y
+        # The mirror's own beams have no offset; a tolerance analysis gives one to move the
+        # scanner across the axis (``perturbation.moved_light``, #254).
+        x_at_reference = reflected.x + beam.offset_x_mm
+        y_at_reference = reflected.y + beam.offset_mm
         slope_x, slope_y = reflected.slope_x, reflected.slope_y
         missed_mirror = ~reflected.hits_face
     else:

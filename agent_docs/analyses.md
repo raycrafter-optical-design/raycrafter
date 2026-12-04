@@ -186,14 +186,17 @@ choose, as Zemax's plot, else -1 to 1) and
   (tilt, P-V, flatness), axis image shift and angle, field scale, and `refocus_mm` (focus
   travel: from where `perturbed` put the IP, which gap/thickness errors and the shim move with the
   rear). Grid points off the y axis are beams leaning their way, swung by `swung_to_angle` to the
-  whole angle (pivot and vignetting as in y).
+  whole angle (pivot and vignetting as in y). Source errors move the grid's light per build
+  (`moved_light`).
 - `c.tolerance_analyses` (#252): `run_tolerance_analysis(OS, progress, monte_carlo)` ->
   `ToleranceResult` (`to_dict` for Bench/MCP): sensitivity refocus-only and compensated
   (`SensitivityRow`, x/y twins of a round design computed once, `is_round`), auto-pick of a
   gap to shim (`AUTO_PICK_GAIN`), holder spec / inverse sensitivity (`HolderLimit`: the size
   at which the worst Strehl drops by `strehl_drop`, log-log bracket search to
   `MOST_LIMIT_FACTOR` x tolerance), seeded Monte Carlo (`MonteCarloResult`, uniform in each
-  +-tolerance, with a refocus-only twin when gaps are shimmed). `error_terms`;
+  +-tolerance, with a refocus-only twin when gaps are shimmed). `error_terms` (the source's
+  first, element index `SOURCE_INDEX` = -1: name it with `ToleranceResult.name_of`, never
+  `element_names[i]`);
   `evaluate_errors` = what-if of one set of errors against the design.
 - `c.tolerance_advice` (#252): `advise(ToleranceResult)` -> `ToleranceAdvice`, the verdict:
   quality of a build (Monte Carlo p10/p50, else estimated from the sensitivities), each
@@ -299,6 +302,8 @@ result's `airy_note`, `figures.note_airy`, `analysis_panels.show_airy_note`).
   `perturbed` or `misalign`), a tolerance for it in `c.tolerance_set.TOLERANCE_NAMES` and
   `ERRORS_OF_TOLERANCE`, its default in `c.tolerances.lens_tolerances`, its words in
   `c.tolerance_analyses.ERROR_WORDS` and the report's `TOLERANCE_WORDS` / `ERROR_OF_COLUMN`.
+  The source (#254) is "element -1" in terms and errors: never index a list with a term's
+  `element_index` (-1 is the last element); `ToleranceResult.name_of`.
 - **The evaluation plane** (#245, bench.md `c.evaluation_plane`): spot, through-focus, focus rays,
   PSF, MTF, ray fan, field of view, RMS/field, field curvature, distortion, Strehl/field, colour,
   vignetting, availability, and the report's wavefront map, OPD fan, encircled energy and angle of
@@ -951,3 +956,10 @@ W: Rob delegated the choice (261204). Typical catalogue and holder figures; 0.8 
 ### 261204 A Zemax ray fan loses the first open point after a stopped ray: no RayCrafter change (#258)
 D: nothing changed in the fan. twinkle_collection at +-8, +-10 deg and US005899585 at 21.6 mm end 0.01 to 0.03 of the pupil from Zemax's at the low end only (and the +-8 windows are not mirror images in Zemax) because Zemax draws fan point k only if rays k and k-1 are both unvignetted. This reproduces all 11 fans of both designs, every blank and every drawn point.
 W: not the aiming (RayCrafter's and Zemax's fan errors at the same py agree to 0.2 nm, 3e-7 um at +-10 deg) and not a rim (all 5044 hexapolar rays at +-8 and +-10 deg have the same stopped status as Zemax's `vignetteCode`; `vignetteCode` is only 0 or 1, not the surface, so Zemax's own stopping surface cannot be named). RayCrafter's ends are the filter's rim (surfaces 12 and 13) at one end and the 2.5 mm image opening at the other. The comparison must allow for the dropped point (evaluation side).
+
+### 261204 The source's placing is toleranced, as "element -1" (#254)
+D: the scanner / input beam / object gets decentre, tilt (about where its light crosses the source
+plane) and distance to the first lens: defaults 0.1 mm, 5' (1.5 mrad, two irises 200 mm apart),
+0.5 mm; one included kind "source"; n/a for stop-filled beams, an object's tilt, a source on the lens.
+W: Rob asked for it (#254); the other left-out errors were dropped. Moving the light, not the lenses
+and IP, keeps every effect measured against the detector. Defaults chosen by me (delegated).

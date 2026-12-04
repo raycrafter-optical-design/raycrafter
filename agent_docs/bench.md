@@ -75,7 +75,9 @@ Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane
 - `c.tolerance_set` (#252): the design's tolerance set, pure data (`OS.tolerances`, a
   `ToleranceSet`): mounting tolerances (decentre, tilt, gap), per-lens `ElementTolerances` by
   element id (None = default), compensator gaps, `auto_pick_gap`, `included_tolerances`
-  (`TOLERANCE_NAMES`), Monte Carlo count and seed, criterion wavelengths, `strehl_drop`.
+  (`INCLUDED_NAMES`: `TOLERANCE_NAMES` and `SOURCE_KIND`), Monte Carlo count and seed,
+  criterion wavelengths, `strehl_drop`; the source's placing (`source_decentre_mm`,
+  `source_tilt_deg`, `source_gap_mm`, #254; optional in the file, older files gain the kind).
   File form by element index: `tolerances_to_file`, `tolerances_from_file` (null = defaults).
   Changes no optics (`OS.modified_since_import` ignores it).
 - `c.tolerances` (#252): the rules. `lens_tolerances` -> `LensTolerances` (value + basis of
@@ -83,6 +85,8 @@ Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane
   (one basis text per figure, so a singlet's names no doublet)
   by catalogue vendor, else `TYPICAL_TOLERANCES` marked "assumed"; an ideal lens has no
   thickness or wedge, a flat element no focal length, the last element no gap);
+  `source_name` ("Scanner" / "Object" / "Input beam") and `source_tolerances` (a
+  `LensTolerances`; 0 with the reason as basis where meaningless, `NOT_APPLICABLE_BASES`);
   `set_tolerances`, `set_element_tolerances` (validated, all or nothing),
   `compensator_gap_indices`, `tolerance_set_summary` (for Bench/MCP).
 - `c.labels`: the user's names (#109): `set_label` (every element has `label`; `name` is the

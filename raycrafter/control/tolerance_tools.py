@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from raycrafter.core.model import OpticalModel
-from raycrafter.core.perturbation import ERROR_KINDS, errors_from_plain
+from raycrafter.core.perturbation import ERROR_KINDS, SOURCE_KEY, errors_from_plain
 from raycrafter.core.state import OpticalState
 from raycrafter.core.tolerance_advice import advise, result_and_advice
 from raycrafter.core.tolerance_analyses import evaluate_errors, run_tolerance_analysis
@@ -81,14 +81,20 @@ class ToleranceTools:
         seed: int | None = None,
         wavelengths_nm: list[float] | None = None,
         strehl_drop: float | None = None,
+        source_decentre_mm: float | None = None,
+        source_tilt_deg: float | None = None,
+        source_gap_mm: float | None = None,
     ) -> dict:
         """Change the design's saved tolerance set; what is left out stays as it is.
 
         decentre_mm, tilt_deg (degrees: 3 arcminutes is 0.05) and gap_mm are the mounting
         tolerances of every lens without its own. compensator_gaps: element indices whose
         gap behind is shimmed at assembly ([] for none: the image plane alone is refocused,
-        unless auto_pick_gap). included_tolerances: any of decentre_mm, tilt_deg, gap_mm,
-        focal_length_percent, centre_thickness_mm, wedge_deg. monte_carlo_builds 1 to 20000.
+        unless auto_pick_gap). source_decentre_mm, source_tilt_deg and source_gap_mm: the
+        placing of the source (scanner, input beam or object): across the axis, turned, and
+        its distance to the first lens. included_tolerances: any of decentre_mm, tilt_deg,
+        gap_mm, focal_length_percent, centre_thickness_mm, wedge_deg, and source (its
+        placing). monte_carlo_builds 1 to 20000.
         Returns get_tolerances.
         """
         self.model.set_tolerances(
@@ -102,6 +108,9 @@ class ToleranceTools:
             seed=seed,
             wavelengths_nm=wavelengths_nm,
             strehl_drop=strehl_drop,
+            source_decentre_mm=source_decentre_mm,
+            source_tilt_deg=source_tilt_deg,
+            source_gap_mm=source_gap_mm,
         )
         return self.get_tolerances()
 
@@ -148,6 +157,9 @@ class ToleranceTools:
         strehl_drop: float | None = None,
         element_tolerances: dict[str, dict] | None = None,
         include_builds: bool = False,
+        source_decentre_mm: float | None = None,
+        source_tilt_deg: float | None = None,
+        source_gap_mm: float | None = None,
     ) -> dict:
         """The tolerance analysis of the design: how good a real build is, what drives the
         losses and what to do about it. Slow: about a second per error for the sensitivity
@@ -181,6 +193,9 @@ class ToleranceTools:
                 tilt_deg=tilt_deg,
                 gap_mm=gap_mm,
                 strehl_drop=strehl_drop,
+                source_decentre_mm=source_decentre_mm,
+                source_tilt_deg=source_tilt_deg,
+                source_gap_mm=source_gap_mm,
             ),
             element_tolerances,
         )
@@ -198,7 +213,9 @@ class ToleranceTools:
 
         errors maps an element index to its errors (error_kinds of get_tolerances), e.g. lens
         2 decentred 80 um in y and tilted 5 arcminutes about x:
-        {"2": {"decentre_y_mm": 0.08, "tilt_x_deg": 0.0833}}. The result has design and build
+        {"2": {"decentre_y_mm": 0.08, "tilt_x_deg": 0.0833}}. The key "source" is the source
+        (scanner, input beam or object): its decentre_x/y_mm, tilt_x/y_deg, and gap_mm (its
+        distance to the first lens, longer by). The result has design and build
         (worst_strehl and each of the 13 fields' Strehl ratio and RMS wavefront error, the
         focal plane's tilt and P-V, where the axis is imaged, gap_changes_mm),
         worst_strehl_change, refocus_um (focus travel: the image plane moved from where the
@@ -207,7 +224,10 @@ class ToleranceTools:
         field_scale_change_percent.
         """
         state = self.model.state
-        indexed = {self._element_index(_reference(key)): values for key, values in errors.items()}
+        indexed = {
+            key if key == SOURCE_KEY else self._element_index(_reference(key)): values
+            for key, values in errors.items()
+        }
         return evaluate_errors(state, errors_from_plain(indexed), compensator_gaps)
 
     def write_tolerance_report(

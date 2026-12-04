@@ -8,6 +8,7 @@ import math
 import pytest
 
 from raycrafter import Bench
+from raycrafter.core.perturbation import SOURCE_INDEX
 from raycrafter.core.tolerance_analyses import (
     error_terms,
     is_round,
@@ -43,11 +44,30 @@ def test_each_lens_has_a_term_for_each_included_error():
     state = doublet_pair_state()
     names = [term.name for term in error_terms(state, [])]
     # Six kinds of tolerance give nine errors (x and y); the last lens has no gap behind it.
-    assert len(names) == 9 + 8
+    # The source comes first: decentre and tilt in x and y, but no distance, as the source
+    # plane is on the first lens.
+    assert names[:4] == [
+        "Input beam: decentre x",
+        "Input beam: decentre y",
+        "Input beam: tilt x",
+        "Input beam: tilt y",
+    ]
+    assert len(names) == 4 + 9 + 8
     assert "AC254-100-A: gap behind" in names
-    assert len(error_terms(state, [0])) == 8 + 8  # a shimmed gap has no error of its own
+    assert len(error_terms(state, [0])) == 4 + 8 + 8  # a shimmed gap has no error of its own
     set_tolerances(state, included_tolerances=["focal_length_percent"])
     assert len(error_terms(state, [])) == 2
+
+
+def test_the_source_is_named_not_looked_up_as_an_element():
+    state = doublet_pair_state()
+    set_tolerances(state, included_tolerances=["source"], source_tilt_deg=0.2)
+    result = run_tolerance_analysis(state, monte_carlo=False)
+    assert {row.term.element_index for row in result.sensitivity} == {SOURCE_INDEX}
+    assert result.name_of(SOURCE_INDEX) == "Input beam"
+    # A tilted beam is a field off the grid's: it costs image quality at the edge.
+    tilt = next(row for row in result.sensitivity if row.term.error == "tilt_x_deg")
+    assert tilt.strehl_change < 0.0 and tilt.axis_image_um > 100.0
 
 
 def test_the_sensitivity_ranks_the_costliest_first(mounting_result):

@@ -33,7 +33,7 @@ from raycrafter.core.tolerance_analyses import (
     MOST_LIMIT_FACTOR,
     ToleranceResult,
 )
-from raycrafter.core.tolerance_set import TOLERANCE_NAMES
+from raycrafter.core.tolerance_set import SOURCE_KIND, SOURCE_TOLERANCE_OF, TOLERANCE_NAMES
 from raycrafter.report import tolerance_figures
 from raycrafter.report.figures import figure_to_inline_svg
 from raycrafter.report.html_report import card_html
@@ -190,15 +190,31 @@ def build_tolerance_report(
 """
 
 
+def _placed_parts(settings: dict) -> list[dict]:
+    """The rows of the tables of tolerances: the source first (#254), if its placing is
+    included and any of its tolerances means something for the design, then each lens."""
+    source = settings.get("source")
+    has_source = (
+        source is not None
+        and SOURCE_KIND in settings["included_tolerances"]
+        and any(source[name] for name in TOLERANCE_NAMES)
+    )
+    return ([source] if has_source else []) + list(settings["lenses"])
+
+
 def _holder_table(result: ToleranceResult, advice: ToleranceAdvice) -> str:
-    """The holder spec: a row for each lens, a column for each kind of tolerance."""
+    """The holder spec: a row for the source and for each lens, a column for each kind of
+    tolerance."""
     by_lens: dict[int, dict[str, HolderAdvice]] = {}
     for holder in advice.holders:
         by_lens.setdefault(holder.element_index, {})[holder.error] = holder
     rows_by_error = {(row.term.element_index, row.term.error): row for row in result.sensitivity}
-    lenses = {lens["element"]: lens for lens in result.tolerance_set["lenses"]}
+    lenses = {lens["element"]: lens for lens in _placed_parts(result.tolerance_set)}
+    included = result.tolerance_set["included_tolerances"]
     columns = [
-        name for name in TOLERANCE_NAMES if name in result.tolerance_set["included_tolerances"]
+        name
+        for name in TOLERANCE_NAMES
+        if name in included or (SOURCE_KIND in included and name in SOURCE_TOLERANCE_OF)
     ]
     head = "".join(f"<th>{TOLERANCE_WORDS[name]}</th>" for name in columns)
     body = []
@@ -226,7 +242,7 @@ def _holder_table(result: ToleranceResult, advice: ToleranceAdvice) -> str:
         f"tolerance; amber: within {CARE_FACTOR:g} times it; a dash: no limit within "
         f"{MOST_LIMIT_FACTOR:g} times it. Hover over a cell for where its tolerance comes "
         "from.</li><li>Decentre, tilt and wedge are each for x and y alike on a round design."
-        "</li></ul>"
+        "</li><li>The source's gap behind is its distance to the first lens.</li></ul>"
     )
     return (
         f'<table class="data numbers"><tr><th>Lens</th>{head}</tr>{"".join(body)}</table>'
@@ -240,7 +256,7 @@ def _one_lens_note(result: ToleranceResult) -> str:
     lens whose error costs most."""
     ranked = result.ranked()
     index = ranked[0].term.element_index if ranked else 0
-    lens = html.escape(result.element_names[index]) if result.element_names else "the first lens"
+    lens = html.escape(result.name_of(index)) if result.element_names else "the first lens"
     return (
         '<div class="ask-ai"><b>Want to try a better holder for one lens, or a different spec '
         "for one part?</b> Ask the AI assistant connected to RayCrafter, e.g. "
@@ -297,8 +313,11 @@ def _method_html(result: ToleranceResult) -> str:
         compensators += f"; the gap {gaps} ({how}), shimmed for each build"
     elif settings["auto_pick_gap"]:
         compensators += "; no gap was worth shimming (each was tried)"
-    errors = ", ".join(TOLERANCE_WORDS[name].lower() for name in settings["included_tolerances"])
-    lens_rows, footnotes = _tolerance_rows(settings["lenses"])
+    errors = ", ".join(
+        "the source's placing" if name == SOURCE_KIND else TOLERANCE_WORDS[name].lower()
+        for name in settings["included_tolerances"]
+    )
+    lens_rows, footnotes = _tolerance_rows(_placed_parts(settings))
     head = "".join(f"<th>{TOLERANCE_WORDS[name]}</th>" for name in TOLERANCE_NAMES)
     monte_carlo = (
         f"{result.monte_carlo.builds} builds, every error drawn at once, independently and "
@@ -325,14 +344,17 @@ def _method_html(result: ToleranceResult) -> str:
         f"<b>Errors included</b>: {html.escape(errors)}. Decentre moves a whole lens across the "
         "axis; tilt turns it about the middle of its thickness; wedge turns its back surface "
         "(a centring error of the glass); a focal-length error scales every radius; a "
-        "centre-thickness or gap error moves everything behind along the axis.",
+        "centre-thickness or gap error moves everything behind along the axis. The source "
+        "(the scanner, input beam or object) may be off the axis, turned about where its light "
+        "crosses the source plane, or nearer or further from the first lens; the lenses and "
+        "the image plane stay put.",
         f"<b>Monte Carlo</b>: {monte_carlo}",
         f"<b>Holder spec</b>: each error alone, searched up to {MOST_LIMIT_FACTOR:g} times its "
         f"tolerance for where the worst Strehl ratio has dropped by {settings['strehl_drop']:g}. "
         "On a round design a y error costs what the same x error does, so only x is searched.",
         "<b>Left out</b>: surface form (irregularity, λ/4 for Thorlabs), glass index and its "
-        "homogeneity, decentre between the two halves of a cemented doublet, coatings, mount "
-        "stress, and the placing of the source or scanner. Allow some margin for them.",
+        "homogeneity, decentre between the two halves of a cemented doublet, coatings and mount "
+        "stress. Allow some margin for them.",
     ]
     items += [f"<b>Note</b>: {html.escape(note)}." for note in result.notes]
     return (
@@ -367,6 +389,9 @@ def _tolerance_rows(lenses: list[dict]) -> tuple[str, str]:
         for name in TOLERANCE_NAMES:
             value = f"±{tolerance_text(lens[name], ERROR_OF_COLUMN[name])}" if lens[name] else "n/a"
             basis = lens["basis"][name]
+            if not basis:  # nothing to say: the source has no focal length, say
+                cells.append(f"<td>{value}</td>")
+                continue
             cells.append(
                 f'<td title="{html.escape(basis)}">{value}'
                 f"<sup>{html.escape(mark(basis))}</sup></td>"

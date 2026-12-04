@@ -31,7 +31,12 @@ Tests: unit `test_glass_names` (which glass a name means; Zemax's indices), `tes
   lenses -> `PerturbedState` (an OS subclass) with `misalignments` by element id, applied by
   `misalign` when `c.optic_builder` builds the `Optic` (each surface's OL `cs` x, y, z, rx, ry,
   rz). Tilt about mid-thickness on the axis; wedge = back surface turned about its vertex.
-  Zero errors -> a plain equal OS. Used by the tolerance analysis.
+  Zero errors -> a plain equal OS. Used by the tolerance analysis. The source's errors (#254)
+  go under `SOURCE_INDEX` (-1; "source" in plain errors, `errors_from_plain`): its `gap_mm`
+  moves `OS.source_z` away from the first lens in `perturbed`; decentre and tilt change the
+  fields traced (`moved_light`: a beam's offset/angle, an object point's position). With the
+  scan mirror on, `c.ray_launch` adds a beam's offset (0 for the mirror's own) to the mirror's
+  rays, so it moves the scanner across.
 - `c.optic_builder`: OS -> OL `Optic` (`build_optic`), rebuilt on every update; `glass` (cached,
   shared by every build); clear apertures on every lens surface (its own, else the lens's); a set iris is a flat surface,
   an open one has none; the OL stop is the first lens surface, or the element the flds fill
