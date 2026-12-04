@@ -577,5 +577,5 @@ N: the image CLAP stops nothing in the trace (see optics.md 261203): Zemax's fan
 N: with `c.model_glass` RayCrafter's model glass is Zemax's (optics.md 261204), but water (Daimon)
 and diamond (Peter) are real data written as `___BLANK nd Vd 0`: Zemax's model of them differs at 550 nm by
 3.5e-6 (water) and 5.8e-6 (diamond), and by 1e-3 at 920 nm. A fit of (nd, Vd, dPgF) over F to C leaves
-6e-6 (water) and 2e-5 (diamond); exact at up to 3 wavelengths. Not done: needs the import to know a
+6e-6 (water) and 2e-5 (diamond); exact at up to 3 wavelengths. Not done (#241): needs the import to know a
 fitted glass is water (marker with the medium's name) and a new Zemax run of the immersion designs.
