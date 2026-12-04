@@ -47,9 +47,9 @@ def test_a_project_keeps_the_plane_separate_and_its_z(tmp_path):
 
 def test_an_older_file_evaluates_at_the_image_plane(tmp_path):
     data = project_to_dict(focused_model().state)
-    assert data["format_version"] == FORMAT_VERSION == 26
+    assert data["format_version"] == FORMAT_VERSION >= 26
     data["format_version"] = 25
-    del data["evaluation_plane_separate"], data["evaluation_z_mm"]
+    del data["evaluation_plane_separate"], data["evaluation_z_mm"], data["tolerances"]
     path = tmp_path / "old.raycrafter"
     path.write_text(json.dumps(data))
     loaded = load_project(path)

@@ -3,13 +3,13 @@
 ## Scope
 `c.__init__` (exports OM) `c.state` `c.model` `c.placement` `c.apertures` `c.fold_mirrors` `c.windows` `c.media` `c.detector` `c.image_surface`
 `c.stop` `c.back_aperture` `c.key_planes` `c.evaluation_plane` `c.moving` `c.gaps` `c.assemblies` `c.plossl` `c.replacement` `c.gap_optimisation` `c.focusing` `c.focal_links` `c.history` `c.examples`
-`c.named_designs` `c.labels`.
+`c.named_designs` `c.labels` `c.tolerance_set` `c.tolerances`.
 Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane` `test_assemblies`
 `test_plossl` `test_lens_replacement` `test_gap_optimisation` `test_undo` `test_unsaved_changes`
 `test_apertures` `test_fold_mirrors` `test_windows` `test_media` `test_aperture_in_locked_gap` `test_detector` `test_image_surface` `test_stop` `test_stop_fill_fraction` `test_back_aperture`
 `test_key_planes` `test_rim_clearance` `test_focusing` `test_focal_links` `test_examples` `test_labels`
 `test_evaluation_plane` `test_evaluation_plane_coupled` (+ `coupled_baseline`, data `tests/data/evaluation_plane_coupled.npz`); gui `test_placing` `test_gaps` `test_assemblies` `test_undo`
-`test_apertures` `test_detector`. Also unit `test_placing_beside_apertures`.
+`test_apertures` `test_detector`. Also unit `test_placing_beside_apertures` `test_tolerance_set`.
 
 ## Map
 - `c.state`: data only. Elements: `PlacedLens` (prescription, z, flip, size) and
@@ -72,6 +72,18 @@ Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane
   focus": `c.key_planes.evaluation_plane_targets` (snapped to by `g.plane_guide`), `nearest_focus_z`.
   OM: follow-analysis wrappers take `OM.evaluated_state()`; `OM.trace_at_evaluation_plane`;
   `trace_fast` stays the whole design (SV). Follow / stay lists: the module docstring and #245.
+- `c.tolerance_set` (#252): the design's tolerance set, pure data (`OS.tolerances`, a
+  `ToleranceSet`): mounting tolerances (decentre, tilt, gap), per-lens `ElementTolerances` by
+  element id (None = default), compensator gaps, `auto_pick_gap`, `included_tolerances`
+  (`TOLERANCE_NAMES`), Monte Carlo count and seed, criterion wavelengths, `strehl_drop`.
+  File form by element index: `tolerances_to_file`, `tolerances_from_file` (null = defaults).
+  Changes no optics (`OS.modified_since_import` ignores it).
+- `c.tolerances` (#252): the rules. `lens_tolerances` -> `LensTolerances` (value + basis of
+  each: set for this lens, the mounting default, or the vendor's figure from `VENDOR_TOLERANCES`
+  by catalogue vendor, else `TYPICAL_TOLERANCES` marked "assumed"; an ideal lens has no
+  thickness or wedge, a flat element no focal length, the last element no gap);
+  `set_tolerances`, `set_element_tolerances` (validated, all or nothing),
+  `compensator_gap_indices`, `tolerance_set_summary` (for Bench/MCP).
 - `c.labels`: the user's names (#109): `set_label` (every element has `label`; `name` is the
   label, else the part number or usual name). `assemblies.rename_assembly` names an asm. Names
   change no optics (`OS.modified_since_import` ignores them); saved in project files and parts. A name

@@ -17,7 +17,8 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   `save_project`/`load_project`, `project_to_dict`/`project_from_dict` (`_design_to_dict`,
   `_design_from_dict`, `DESIGN_KEYS`), `element_to_dict`/`element_from_dict`; old versions
   upgraded step by step (`_upgraded`); `ProjectFileError`. Holds `imported_from` (the
-  embedded ZMX + bench as imported).
+  embedded ZMX + bench as imported). Format 27 (#252) adds `tolerances` (`c.tolerance_set`; by element
+  index, as ids are not saved; null in files upgraded from 26 = the defaults).
 - `c.project_upgrades`: one step per old format version (`_upgrade_from_version_N` in
   `UPGRADES`), on the raw JSON; `add_missing_surface_keys` (also user parts).
 - `c.zmx_import`: `load_zmx` -> `ZmxImport` (OS + notes). Sections: reading the file, lenses,
