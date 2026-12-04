@@ -31,8 +31,11 @@ from raycrafter.core.state import AnyElement, OpticalState, PlacedAperture, Plac
 
 # Rays are aimed this fraction of the way to the stop's edge, so that the outermost ones, which
 # are solved only to a tolerance (``ray_launch.AIM_TOLERANCE``), never end up outside it,
-# where they would be blocked. It must be nearer the edge than 1 by more than any tolerance.
-STOP_FILL_FRACTION = 1.0 - 2e-5
+# where they would be blocked. It must be nearer the edge than 1 by more than any aiming
+# tolerance (``test_stop_fill_fraction`` checks), and as near as that allows: Zemax's outermost
+# rays are at exactly the edge, and a ray pairs with Zemax's only as well as it is aimed there
+# (an inset of 2e-5 showed as a 1e-6 error in slope and 2e-3 % in F/#, #239).
+STOP_FILL_FRACTION = 1.0 - 1e-7
 # The user's fraction of the stop's radius that the fields fill (``OpticalState.stop_fill_fraction``).
 STOP_FILL_RANGE = (0.05, 1.0)
 

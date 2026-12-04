@@ -4,7 +4,7 @@
 `c.optic_builder` `c.ray_launch` `c.aiming` `c.scan_mirror` `c.beam_profile` `c.fields`
 `c.field_colours` `c.prescription` `c.materials` `c.glass_catalogues`.
 Tests: unit `test_glass_names` (which glass a name means; Zemax's indices), `test_physics` (ACT508-200-A BFL etc.; must always pass) `test_fast_trace`
-`test_stop` `test_fields` `test_field_colours` `test_finite_object` `test_paraxial_lens`
+`test_stop` `test_rim_inset` `test_fields` `test_field_colours` `test_finite_object` `test_paraxial_lens`
 `test_prescription` `test_aspheres` `test_scan_mirror` `test_beam_profile` `test_windows`
 (materials, e-line model glass) `test_round_across_beam` `test_underfilled_mirror`
 `test_overlapping_surfaces`.
@@ -164,8 +164,10 @@ Tests: unit `test_glass_names` (which glass a name means; Zemax's indices), `tes
   is the stop has it there (`c.stop.stop_surface_number`, `stop_z_mm`), else at its front. OL's
   stop is there only while the flds fill it; flds launched as typed keep OL's pupil at the front
   of the first lens, where they are centred.
-- Rim rays are aimed inside the stop by `STOP_FILL_FRACTION`; it must stay further inside
-  than the coarsest aiming tolerance, or edge rays are blocked.
+- Rim rays are aimed inside the stop by `STOP_FILL_FRACTION` (1e-7 of its radius); it must stay
+  further inside than the coarsest aiming tolerance (`c.ray_launch.AIM_TOLERANCE`,
+  `WARM_AIM_TOLERANCE`: 1e-8, 3e-8), or edge rays are blocked. Zemax's rim rays are at exactly 1,
+  so the inset is the error of a ray-by-ray comparison with Zemax: keep it small (#239).
 - Launch several flds with one `launch_fields` call: aiming them one by one costs a set of
   traces each. Nothing should assume a ray starts where the fld describes it.
 - Blocked rays (outside a lens's clear aperture) get zero intensity; analyses drop them
@@ -377,3 +379,8 @@ nearest the surface's vertex plane lies behind the ray (beyond roundoff) and nea
 W: US08964096-2 lost 9 of 331 rays at 16 deg where the asphere in front of H-LAFL5 reaches 0.06 mm past its vertex plane at the rim: OL
 rejects a root with t < 0 and takes the far side of the sphere (110 mm away). Zemax meets the point nearest the vertex plane, forward or back.
 Rejected: a tolerance on how far back (an arbitrary number); a patch of OL itself (one place for all workarounds).
+
+### 261204 Rim inset 2e-5 -> 1e-7, aiming tolerance 1e-6 -> 1e-8 (#239)
+D: `STOP_FILL_FRACTION` 1 - 1e-7 (was 1 - 2e-5); `AIM_TOLERANCE` 1e-8, `WARM_AIM_TOLERANCE` 3e-8, `MIN_AIM_TOLERANCE_MM` 1e-8 mm (were 1e-6, 1e-5, 1e-7). Rays stay moved, not clip-tested.
+W: the inset showed as 4 Partial rows against Zemax (AC254 position/slope, apodization_filled_stop slope and F/#: 1.1e-6 slope, 2e-5 F/#). The solver's actual error is ~1e-9 (Broyden is superlinear), far below its tolerance, so the tolerance can be tightened at no measurable cost (same solver trace counts on AC254 and apodization_filled_stop).
+Rejected: clipping with a tolerance (a custom Optiland aperture on every surface, and rays outside the stop would pass); aiming at exactly 1.0 (with the old 1e-6 tolerance some rim rays land outside by ~1e-9 and are blocked: 14 of 127 rays on AC254 at 3 deg). `test_rim_inset` checks inset > 2 x tolerance.
