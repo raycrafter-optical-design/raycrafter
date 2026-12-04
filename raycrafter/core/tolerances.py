@@ -11,7 +11,9 @@ The editing rules (``set_tolerances``, ``set_element_tolerances``) check every v
 
 from __future__ import annotations
 
+import copy
 import math
+from collections.abc import Mapping
 from dataclasses import dataclass, replace
 
 from raycrafter.core.state import OpticalState, PlacedLens
@@ -232,6 +234,38 @@ def set_element_tolerances(
     else:
         own[lens.element_id] = updated
     state.tolerances = replace(state.tolerances, element_tolerances=own)
+
+
+def with_tolerances(
+    state: OpticalState,
+    settings: Mapping[str, object] | None = None,
+    element_settings: Mapping[int, Mapping[str, float | None]] | None = None,
+) -> OpticalState:
+    """A copy of the design with its tolerance set changed, for a run with other inputs; the
+    design itself (and its saved set) is not changed.
+
+    Parameters
+    ----------
+    state : OpticalState
+        The design.
+    settings : mapping, optional
+        Keyword arguments of ``set_tolerances``.
+    element_settings : mapping of int to mapping, optional
+        By element index, keyword arguments of ``set_element_tolerances`` (``reset`` too).
+
+    Raises
+    ------
+    ValueError
+        As ``set_tolerances`` and ``set_element_tolerances`` do.
+    """
+    changed = copy.copy(state)  # the set is replaced, never changed in place, so this will do
+    if settings:
+        set_tolerances(changed, **settings)  # type: ignore[arg-type]
+    for index, values in (element_settings or {}).items():
+        values = dict(values)
+        reset = bool(values.pop("reset", False))
+        set_element_tolerances(changed, int(index), reset, **values)
+    return changed
 
 
 def compensator_gap_indices(state: OpticalState) -> list[int]:

@@ -24,7 +24,7 @@ from typing import cast
 
 from PyQt6.QtCore import QObject, pyqtSignal
 
-from raycrafter.control.link import LinkServer
+from raycrafter.control.link import EXTRA_TIMEOUTS_S, LinkServer
 from raycrafter.control.tool_process import ToolProcess, design_snapshot
 from raycrafter.control.tools import (
     BACKGROUND_TOOL_NAMES,
@@ -100,7 +100,8 @@ class AgentLink(QObject):
 
     def _run_in_background(self, tool_name: str, arguments: dict) -> object:
         """Run a slow analysis in the worker process, on the design as it is now."""
-        deadline = time.monotonic() + REQUEST_TIMEOUT_S  # for the copy and the analysis
+        # For the copy and the analysis; a tolerance analysis may take much longer.
+        deadline = time.monotonic() + REQUEST_TIMEOUT_S + EXTRA_TIMEOUTS_S.get(tool_name, 0.0)
         design = cast(dict, self._wait_for_gui_thread(lambda: design_snapshot(self.window.model)))
         self._background_started.emit(tool_name)
         try:

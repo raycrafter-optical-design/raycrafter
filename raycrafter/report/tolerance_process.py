@@ -37,7 +37,11 @@ class ToleranceProcess(WorkerProcess):
         super().__init__(WORKER_COMMAND, "The tolerance analysis stopped")
 
     def run(
-        self, state_data: dict, title: str, on_progress: Callable[[float, str], None]
+        self,
+        state_data: dict,
+        title: str,
+        on_progress: Callable[[float, str], None],
+        monte_carlo: bool = True,
     ) -> tuple[str, dict]:
         """The report page and the numbers of a design's tolerance analysis.
 
@@ -49,6 +53,8 @@ class ToleranceProcess(WorkerProcess):
             The design's name, for the report's heading.
         on_progress : callable
             Called with the fraction done (0 to 1) and what is being done.
+        monte_carlo : bool
+            False to leave out the Monte Carlo.
 
         Raises
         ------
@@ -58,7 +64,7 @@ class ToleranceProcess(WorkerProcess):
             If the worker stopped (e.g. ``close`` was called).
         """
         reply = self.exchange(
-            {"state": state_data, "title": title},
+            {"state": state_data, "title": title, "monte_carlo": monte_carlo},
             on_progress=lambda line: on_progress(line["progress"], line["text"]),
         )
         if "refused" in reply:
@@ -76,7 +82,9 @@ def _answer(request: dict, replies: TextIO) -> dict:
         replies.flush()
 
     try:
-        result = run_tolerance_analysis(state_from_dict(request["state"]), progress)
+        result = run_tolerance_analysis(
+            state_from_dict(request["state"]), progress, request["monte_carlo"]
+        )
     except ValueError as error:  # the design cannot be toleranced; the message says why
         return {"refused": str(error)}
     return {

@@ -29,6 +29,7 @@ from raycrafter.control.plane_tools import PlaneTools, evaluation_plane_properti
 from raycrafter.control.polychromatic_tools import PolychromaticTools
 from raycrafter.control.stop_tools import StopTools, stop_properties
 from raycrafter.control.sweep_tools import SweepTools
+from raycrafter.control.tolerance_tools import ToleranceTools
 from raycrafter.control.wavefront_tools import WavefrontTools
 from raycrafter.control.window_tools import WindowTools, window_properties
 from raycrafter.core import analysis, availability, media, scan_mirror
@@ -92,6 +93,10 @@ READ_ONLY_TOOL_NAMES = [
     "list_user_parts",
     "list_designs",
     "compare_designs",
+    "get_tolerances",
+    "run_tolerance_analysis",
+    "evaluate_errors",
+    "write_tolerance_report",
 ]
 EDITING_TOOL_NAMES = [  # these change the design, so a window must redraw after them
     "add_lens",
@@ -149,6 +154,8 @@ EDITING_TOOL_NAMES = [  # these change the design, so a window must redraw after
     "set_beam_profile",
     "autofocus",
     "optimise_gap",
+    "set_tolerances",
+    "set_element_tolerances",
     "save_design",
     "choose_design",
     "edit_design",
@@ -188,6 +195,9 @@ BACKGROUND_TOOL_NAMES = [
     "get_footprint_diagram",
     "get_plot",
     "compare_designs",
+    "run_tolerance_analysis",
+    "evaluate_errors",
+    "write_tolerance_report",
 ]
 
 # Calls the window's link answers that are not offered to agents: the Python API
@@ -284,6 +294,7 @@ class DesignTools(
     WindowTools,
     PolychromaticTools,
     ImageTools,
+    ToleranceTools,
 ):
     """What an agent can ask of one ``OpticalModel``.
 

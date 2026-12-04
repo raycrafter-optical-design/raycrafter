@@ -93,6 +93,7 @@ from raycrafter.core import (
     scene,
     step_export,
     stop,
+    tolerances,
     transmission,
     user_parts,
     vignetting,
@@ -433,6 +434,14 @@ class OpticalModel:
     def set_label(self, element_index: int, label: str) -> None:
         """Give an element the user's name, blank for its usual one (``labels.set_label``)."""
         labels.set_label(self.state, element_index, label)
+
+    def set_tolerances(self, **settings) -> None:
+        """Change the design's tolerance set (``tolerances.set_tolerances``)."""
+        tolerances.set_tolerances(self.state, **settings)
+
+    def set_element_tolerances(self, element_index: int, reset: bool = False, **values) -> None:
+        """Give one lens its own tolerances (``tolerances.set_element_tolerances``)."""
+        tolerances.set_element_tolerances(self.state, element_index, reset, **values)
 
     def split_assembly(self, element_index: int) -> None:
         """Dissolve this lens's assembly and unlock the gaps inside it."""

@@ -36,6 +36,7 @@ from __future__ import annotations
 import math
 from collections.abc import Mapping
 from dataclasses import dataclass, field, fields, replace
+from typing import Any
 
 import numpy as np
 from optiland.optic import Optic
@@ -102,6 +103,30 @@ class ElementErrors:
     def to_dict(self) -> dict[str, float]:
         """The errors that are not 0, by name (``ERROR_KINDS``)."""
         return {name: getattr(self, name) for name in ERROR_KINDS if getattr(self, name) != 0.0}
+
+
+def errors_from_plain(data: Mapping[Any, Mapping[str, float]]) -> dict[int, ElementErrors]:
+    """Build errors given in plain numbers, e.g. ``{2: {"decentre_y_mm": 0.08}}``, as
+    ``perturbed`` takes them (for scripts and agents). The keys are element indices, as
+    numbers or as text (from JSON).
+
+    Raises
+    ------
+    ValueError
+        For a name that is not one of ``ERROR_KINDS``, or a value that is not a number.
+    """
+    errors = {}
+    for index, values in data.items():
+        unknown = [name for name in values if name not in ERROR_KINDS]
+        if unknown:
+            raise ValueError(
+                f"Unknown build errors {unknown}: choose from {', '.join(ERROR_KINDS)}"
+            )
+        try:
+            errors[int(index)] = ElementErrors(**{name: float(v) for name, v in values.items()})
+        except (TypeError, ValueError) as error:
+            raise ValueError(f"The errors of element {index} must be numbers") from error
+    return errors
 
 
 @dataclass(frozen=True)
