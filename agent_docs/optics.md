@@ -38,7 +38,8 @@ Tests: unit `test_glass_names` (which glass a name means; Zemax's indices), `tes
   each redraw from the last solution.
   A chief-ray first guess that a surface blocks (pupil aberration of a wide-angle retrofocus lens)
   is replaced by a scan for one that reaches the stop (`_Aim._reaching_start`); else the field was
-  "unaimable" and launched as typed, i.e. vignetted.
+  "unaimable" and launched as typed, i.e. vignetted. A search that ends short of the stop's centre
+  is run again from that scan's start (`_Aim._aim_chiefs_again`, 261204).
   `BeamField.vignetting` (#222, Zemax's VDX VDY VCX VCY VAN): `vignetted_pupil` maps a beam's pupil
   points to the window (compress, turn by VAN, shift), the first thing `launch_beam` does and what
   `_Aim._targets` aims at, so every analysis follows (fans: `RayFanResult.pupil` is then the window).
@@ -400,3 +401,10 @@ Rejected: a tolerance on how far back (an arbitrary number); a patch of OL itsel
 D: `STOP_FILL_FRACTION` 1 - 1e-7 (was 1 - 2e-5); `AIM_TOLERANCE` 1e-8, `WARM_AIM_TOLERANCE` 3e-8, `MIN_AIM_TOLERANCE_MM` 1e-8 mm (were 1e-6, 1e-5, 1e-7). Rays stay moved, not clip-tested.
 W: the inset showed as 4 Partial rows against Zemax (AC254 position/slope, apodization_filled_stop slope and F/#: 1.1e-6 slope, 2e-5 F/#). The solver's actual error is ~1e-9 (Broyden is superlinear), far below its tolerance, so the tolerance can be tightened at no measurable cost (same solver trace counts on AC254 and apodization_filled_stop).
 Rejected: clipping with a tolerance (a custom Optiland aperture on every surface, and rays outside the stop would pass); aiming at exactly 1.0 (with the old 1e-6 tolerance some rim rays land outside by ~1e-9 and are blocked: 14 of 127 rays on AC254 at 3 deg). `test_rim_inset` checks inset > 2 x tolerance.
+
+### 261204 A chief-ray search that ends short is restarted from a ray that reaches the stop (#223 worker)
+D: `_Aim.find_chiefs` runs the chief rays that the first search did not reach again from `_reaching_start`
+(`_aim_chiefs_again`), not only those whose first guess was blocked. Fields the stop cannot be filled for stay unaimable.
+W: US005899585 gave "The field cannot fill the stop" (NaN spot and wavefront) at 21.0 to 21.45 deg of a sweep: the offset 0 got
+through, but a lens rim makes the stop position fall 27 mm per mm of offset there (the true slope is +2), so Newton walked
+into the blocked side and stopped at 0.1 mm; the chief ray is at -10.0 mm. Scan start found it first time.

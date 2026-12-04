@@ -131,11 +131,18 @@ def test_tube_lens_rims_are_noted_for_the_galvo_beams_where_the_file_gives_them_
     # vignette code 1 in rays_at_image.csv, and 47 of the 61 rays that pass the 2 mm aperture
     # are cut at surface 23): no note. Without them the rims are only drawn, and the galvo's
     # beams past 8 degrees reach 30 mm from the axis: the note says at which tilts (#214).
+    # The faces' DIAM lines also say "fixed" (second word 1), which on a face with no FLAP is a
+    # floating aperture too (#223), so that word is set to 0 (automatic) as well.
     text = EXCITATION.read_bytes().decode("utf-16").replace("\r\n", "\n")
     surfaces = re.split(r"(?=^SURF )", text, flags=re.MULTILINE)
     tube_lens = {f"SURF {number}\n" for number in range(23, 31)}
     without_apertures = "".join(
-        re.sub(r"^\s*FLAP .*\n", "", block, flags=re.MULTILINE)
+        re.sub(
+            r"^(\s*DIAM \S+) 1 ",
+            r"\1 0 ",
+            re.sub(r"^\s*FLAP .*\n", "", block, flags=re.M),
+            flags=re.M,
+        )
         if block[: block.find("\n") + 1] in tube_lens
         else block
         for block in surfaces

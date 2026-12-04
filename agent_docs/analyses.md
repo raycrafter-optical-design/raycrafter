@@ -836,3 +836,9 @@ the wavelets' cosines was tried for the PSF and rejected: clipped fold relay Str
 Zemax's 0.157 (own cosines: 0.157), the wavelets' J carries the transverse aberration twice.
 N: the evaluation's rule against Zemax's MTFs must change with this (see #236): no Zemax MTF is a
 reference for an ideal lens at high NA.
+
+### 261204 RMS wavefront: tilt removed in the rays' cosines, Zemax's in pupil coordinates (#223 worker finding; no change)
+N: US005899585 at 21.6 mm (47 % of the pupil stopped): RayCrafter 2.457 waves, Zemax's wavefront map 2.323, the same plane in RayCrafter's own OPD 2.328.
+Per-ray OPD is not the cause (RMS to chief 3.031 against Zemax's 3.029; the through-ray masks at Zemax's 331 pupil points are identical). `PupilWave._tilt_fit` fits the
+plane in the rays' image-space cosines (wavelets' cosines: 2.392), which carry the wavefront's own slope; Zemax fits it in normalised pupil coordinates.
+At 15.12 mm the two differ by 0.3 %, so only a clipped, aberrated pupil shows it. Not changed: it would move every RMS wavefront number; Rob to decide (#219?).

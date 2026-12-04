@@ -206,8 +206,9 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   positions and real-ray hits in the written file against the straight system's
   (`test_zmx_fold_export`), the importer's unfolder, and a golden file written before folds
   existed (`tests/data/zmx_export`, designs with no mirror are byte for byte as then).
-- Imported lens sizes (unmatched lenses, #148): a surface with a file aperture has it as its
-  own `semi_aperture_mm`, else None; `PlacedLens.semi_aperture` is the widest: max of the file's
+- Imported lens sizes (unmatched lenses, #148): a surface with a file aperture (or a floating one,
+  `zmx_import.floating_aperture`, #223: a lens face whose DIAM has 1 as its second word and no
+  CLAP/FLAP/SQAP) has it as its own `semi_aperture_mm`, else None; `PlacedLens.semi_aperture` is the widest: max of the file's
   apertures and the DIAM of surfaces with none (default 12.7 if neither). Never narrower than
   a surface's own, and a surface with none blocks no more than the old min() rule did. A
   catalogue lens keeps its catalogue sizes (`_same_apertures` compares per surface).
@@ -579,3 +580,10 @@ and diamond (Peter) are real data written as `___BLANK nd Vd 0`: Zemax's model o
 3.5e-6 (water) and 5.8e-6 (diamond), and by 1e-3 at 920 nm. A fit of (nd, Vd, dPgF) over F to C leaves
 6e-6 (water) and 2e-5 (diamond); exact at up to 3 wavelengths. Not done (#241): needs the import to know a
 fitted glass is water (marker with the medium's name) and a new Zemax run of the immersion designs.
+
+### 261204 A fixed DIAM on a lens face is a floating aperture (#223)
+D: `SurfaceExtras.fixed_semi_diameter` (DIAM's second word is 1); `zmx_import.floating_aperture` gives a lens face (not the stop,
+not mirrors, paraxial or air-only surfaces) with no CLAP/FLAP/SQAP an aperture of radius DIAM. So no "no aperture, Zemax blocks no rays" note there.
+W: US005899585 has no FLAP line and 20 faces with DIAM x 1 0 0 1; Zemax's prescription lists "Floating Aperture, Maximum Radius = DIAM" on exactly those.
+Not a rule for every DIAM x 1: SMOD4.5's surfaces 1 (stop), 2 (mirror), 20 (air) and 21 (paraxial) have it and Zemax lists none. Why Zemax adds one here
+(the file's `FLOA` header, an old writer) is not known; a lens face outside this evidence is a guess. Masks at Zemax's rays at 15.12 and 21.6 mm are the same as before.

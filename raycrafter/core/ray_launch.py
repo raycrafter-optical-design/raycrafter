@@ -546,6 +546,9 @@ class _Aim:
             self.tolerance_mm,
             safe=safe,
         )
+        missed = np.flatnonzero(~reached)
+        if missed.size:
+            self._aim_chiefs_again(missed, reached)
         if self.beams:
             self.centres = self.chiefs.copy()
 
@@ -557,6 +560,33 @@ class _Aim:
         # The most the unknowns must change to cross the whole stop is radius / smallest.
         self.aimable = reached & finite & (smallest * limit > self.stop.radius_mm)
         self.aimable &= smallest > 0.0
+
+    def _aim_chiefs_again(self, missed: np.ndarray, reached: np.ndarray) -> None:
+        """Solve the chief rays of the ``missed`` fields again, from the reaching ray nearest
+        to the centre of the stop, and put the result in ``chiefs``, ``chief_slopes`` and
+        ``reached``.
+
+        The first search starts at the field's own offset, and where the surfaces bend rays
+        steeply there (a ray that grazes a lens's rim, in a wide-angle lens), the slopes
+        measured at the start can have the wrong sign or size. The search then walks off the
+        way that is blocked and stops short, though a chief ray exists (US005899585 at 21 deg).
+        """
+        fields = np.arange(len(self.lights))[missed]
+        start = self._reaching_start(fields, self.chiefs[missed])
+        chief_slopes = aiming.jacobians(self._positions, start, fields, self.step)
+        chiefs, found, chief_slopes = aiming.aim(
+            self._positions,
+            start,
+            np.zeros((missed.size, 2)),
+            chief_slopes,
+            fields,
+            self.tolerance_mm,
+            safe=start,
+        )
+        solved = missed[found]  # one that is not found keeps its first result
+        self.chiefs[solved] = chiefs[found]
+        self.chief_slopes[solved] = chief_slopes[found]
+        reached[solved] = True
 
     def _reaching_start(self, fields: np.ndarray, guesses: np.ndarray) -> np.ndarray:
         """For fields whose first guess is blocked, the unknowns (in the field's plane of
