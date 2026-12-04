@@ -23,7 +23,7 @@ from dataclasses import dataclass, fields, replace
 
 import numpy as np
 
-from raycrafter.core import gaps, moving
+from raycrafter.core import evaluation_plane, gaps, moving
 from raycrafter.core.beam_profile import weighted_mean
 from raycrafter.core.best_focus import best_focus_offset
 from raycrafter.core.media import medium_index
@@ -237,6 +237,44 @@ def _smallest_spot_z(
 def _variance(values: np.ndarray, weights: np.ndarray) -> float:
     """The variance of the rays' ``values``, each counted by its weight."""
     return weighted_mean((values - weighted_mean(values, weights)) ** 2, weights)
+
+
+# ---------------------------------------------------------------------- the evaluation plane
+
+
+def evaluation_plane_targets(state: OpticalState) -> list[KeyPlane]:
+    """The planes the evaluation plane (#245) snaps to as it is dragged: the focal points of
+    every lens and assembly (in a 4f system, 1f behind the scan lens) and the selected field's
+    foci, where the plane may go (``evaluation_plane.check_evaluation_z``)."""
+    if not state.lenses:
+        return []
+    return [
+        plane
+        for plane in all_focal_planes(state) + foci(state)
+        if abs(evaluation_plane.allowed_evaluation_z(state, plane.z_mm) - plane.z_mm)
+        <= MOVE_TOLERANCE_MM
+    ]
+
+
+def nearest_focus_z(state: OpticalState) -> float:
+    """z (mm) of the real focus of the selected field nearest the evaluation plane (or the image
+    plane, while that is the evaluation plane), where the evaluation plane may go. The image
+    plane is not moved: this is where to put the evaluation plane.
+
+    Raises
+    ------
+    ValueError
+        If the selected field comes to no focus where the evaluation plane may go.
+    """
+    current_z = evaluation_plane.evaluation_z(state)
+    if current_z is None:
+        current_z = state.image_z
+    planes = [plane for plane in evaluation_plane_targets(state) if plane.kind == FOCUS]
+    if not planes:
+        raise ValueError(
+            "The selected field comes to no focus between the first lens and the image plane"
+        )
+    return min(planes, key=lambda plane: abs(plane.z_mm - current_z)).z_mm
 
 
 # ---------------------------------------------------------------------- putting on planes

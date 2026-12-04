@@ -27,7 +27,15 @@ import copy
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
 
-from raycrafter.core.state import AnyElement, OpticalState, PlacedAperture, PlacedLens, PlacedMirror
+from raycrafter.core.evaluation_plane import cut_off
+from raycrafter.core.state import (
+    AnyElement,
+    EvaluatedState,
+    OpticalState,
+    PlacedAperture,
+    PlacedLens,
+    PlacedMirror,
+)
 
 # Rays are aimed this fraction of the way to the stop's edge, so that the outermost ones, which
 # are solved only to a tolerance (``ray_launch.AIM_TOLERANCE``), never end up outside it,
@@ -198,6 +206,9 @@ def with_stop_filled(state: OpticalState) -> OpticalState:
     For the analyses that need the whole of the aperture lit, whatever the fields describe
     (the teaching overlays, relative illumination).
     """
+    if isinstance(state, EvaluatedState) and state.whole_design is not None:
+        # The stop may be behind the evaluation plane: fill it in the whole design, then cut.
+        return cut_off(with_stop_filled(state.whole_design), state.image_z)
     stopped = copy.deepcopy(replace(state, imported_from=None))
     index = stop_index(stopped)
     if index is None:
@@ -208,6 +219,30 @@ def with_stop_filled(state: OpticalState) -> OpticalState:
     stopped.fields_fill_stop = True
     stopped.stop_fill_fraction = 1.0  # the whole of it lit, whatever the fields describe
     return stopped
+
+
+def aiming_design(state: OpticalState) -> OpticalState:
+    """The design whose stop the fields fill: the whole design for one cut off at its evaluation
+    plane (``EvaluatedState``) whose filled stop lies behind the plane, else ``state`` itself.
+
+    The rays are then aimed by the whole design and traced through the cut-off one
+    (``ray_launch.launch_fields``), so a stop behind the plane still sets the pupil (#245).
+    """
+    if (
+        isinstance(state, EvaluatedState)
+        and state.whole_design is not None
+        and state.fields_fill_stop
+        and filled_stop(state) is None
+        and filled_stop(state.whole_design) is not None
+    ):
+        return state.whole_design
+    return state
+
+
+def aimed_stop(state: OpticalState) -> FilledStop | None:
+    """The stop the fields are aimed at, counted in ``aiming_design(state)``; None if they are
+    launched as described."""
+    return filled_stop(aiming_design(state))
 
 
 def filled_stop(state: OpticalState) -> FilledStop | None:

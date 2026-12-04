@@ -54,6 +54,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, replace
+from typing import cast
 
 import numpy as np
 from optiland.distribution import create_distribution
@@ -62,8 +63,16 @@ from optiland.rays import RealRays
 
 from raycrafter.core import aiming, scan_mirror
 from raycrafter.core.media import medium_index
-from raycrafter.core.state import AXIS_START_Z, AnyField, BeamField, ObjectPoint, OpticalState
-from raycrafter.core.stop import STOP_FILL_FRACTION, FilledStop, filled_stop
+from raycrafter.core.optic_builder import build_optic
+from raycrafter.core.state import (
+    AXIS_START_Z,
+    AnyField,
+    BeamField,
+    EvaluatedState,
+    ObjectPoint,
+    OpticalState,
+)
+from raycrafter.core.stop import STOP_FILL_FRACTION, FilledStop, aiming_design, filled_stop
 
 # A field is not aimed if filling the stop would need a beam wider than this at the source
 # plane, or rays from an object point steeper than this slope (dy/dz; 5 is 79 degrees).
@@ -275,37 +284,66 @@ def launch_fields_reporting(
         The positions in ``lights`` of fields that were to fill the stop but cannot, and are
         launched as described.
     """
-    stop = filled_stop(state)
+    aimed_by, aim_optic = _aiming(state, optic)
+    stop = filled_stop(aimed_by)
     if stop is None:
         as_described = [
             _launch_as_described(state, light, optic, pupil_x, pupil_y) for light in lights
         ]
         return as_described, []
-    aim = _Aim(state, lights, optic, stop)
+    aim = _Aim(aimed_by, lights, aim_optic, stop)
 
     def unaimable() -> list[int]:
         return [number for number, aimable in enumerate(aim.aimable) if not aimable]
 
     if memory is None:
-        afresh = aim.launch(pupil_x, pupil_y)
-        return afresh, unaimable()
-    key = (stop.element_index, aim.beams, len(lights), pupil_x.size)
-    last = memory.recall(key, pupil_x, pupil_y)
-    from_last = None if last is None else aim.launch_again(last)
-    # With nothing to start from, or a start that led nowhere, aim afresh.
-    launched = aim.launch(pupil_x, pupil_y) if from_last is None else from_last
-    if aim.solution is not None:
-        memory.solutions[key] = aim.solution
+        launched = aim.launch(pupil_x, pupil_y)
+    else:
+        key = (stop.element_index, aim.beams, len(lights), pupil_x.size)
+        last = memory.recall(key, pupil_x, pupil_y)
+        from_last = None if last is None else aim.launch_again(last)
+        # With nothing to start from, or a start that led nowhere, aim afresh.
+        launched = aim.launch(pupil_x, pupil_y) if from_last is None else from_last
+        if aim.solution is not None:
+            memory.solutions[key] = aim.solution
+    if aim_optic is not optic:
+        _move_to_optic(launched, local_z(state, optic, 0.0) - local_z(aimed_by, aim_optic, 0.0))
     return launched, unaimable()
+
+
+def _aiming(state: OpticalState, optic: Optic) -> tuple[OpticalState, Optic]:
+    """The design that aims the fields (``stop.aiming_design``) and its Optiland system:
+    ``state`` and ``optic`` themselves, unless ``state`` is cut off at its evaluation plane in
+    front of the stop the fields fill (#245). The whole design's system is then built once and
+    kept on the cut-off state."""
+    aimed_by = aiming_design(state)
+    if aimed_by is state:
+        return state, optic
+    assert isinstance(state, EvaluatedState)  # only a cut-off design is aimed by another
+    if state.whole_optic is None:
+        state.whole_optic = build_optic(aimed_by)
+    return aimed_by, cast(Optic, state.whole_optic)
+
+
+def _move_to_optic(bundles: list[RealRays], shift_mm: float) -> None:
+    """Move launched rays along z by ``shift_mm``: from the local z of the system that aimed
+    them to that of the system that traces them (the same plane of the bench). Nothing moves
+    while both start at the same surface, as they do when the evaluation plane is behind the
+    first lens."""
+    if shift_mm == 0.0:
+        return
+    for rays in bundles:
+        rays.z = rays.z + shift_mm
 
 
 def unaimable_fields(state: OpticalState, optic: Optic) -> list[int]:
     """The numbers of the bench's fields that cannot fill the stop, and so are launched as
     described. Empty if the fields are not asked to fill it."""
-    stop = filled_stop(state)
+    aimed_by, aim_optic = _aiming(state, optic)
+    stop = filled_stop(aimed_by)
     if stop is None:
         return []
-    aim = _Aim(state, state.fields, optic, stop)
+    aim = _Aim(aimed_by, state.fields, aim_optic, stop)
     aim.find_chiefs()
     return [number for number, aimable in enumerate(aim.aimable) if not aimable]
 

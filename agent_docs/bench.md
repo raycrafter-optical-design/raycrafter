@@ -2,12 +2,13 @@
 
 ## Scope
 `c.__init__` (exports OM) `c.state` `c.model` `c.placement` `c.apertures` `c.fold_mirrors` `c.windows` `c.media` `c.detector` `c.image_surface`
-`c.stop` `c.back_aperture` `c.key_planes` `c.moving` `c.gaps` `c.assemblies` `c.plossl` `c.replacement` `c.gap_optimisation` `c.focusing` `c.focal_links` `c.history` `c.examples`
+`c.stop` `c.back_aperture` `c.key_planes` `c.evaluation_plane` `c.moving` `c.gaps` `c.assemblies` `c.plossl` `c.replacement` `c.gap_optimisation` `c.focusing` `c.focal_links` `c.history` `c.examples`
 `c.named_designs` `c.labels`.
 Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane` `test_assemblies`
 `test_plossl` `test_lens_replacement` `test_gap_optimisation` `test_undo` `test_unsaved_changes`
 `test_apertures` `test_fold_mirrors` `test_windows` `test_media` `test_aperture_in_locked_gap` `test_detector` `test_image_surface` `test_stop` `test_stop_fill_fraction` `test_back_aperture`
-`test_key_planes` `test_rim_clearance` `test_focusing` `test_focal_links` `test_examples` `test_labels`; gui `test_placing` `test_gaps` `test_assemblies` `test_undo`
+`test_key_planes` `test_rim_clearance` `test_focusing` `test_focal_links` `test_examples` `test_labels`
+`test_evaluation_plane` `test_evaluation_plane_coupled` (+ `coupled_baseline`, data `tests/data/evaluation_plane_coupled.npz`); gui `test_placing` `test_gaps` `test_assemblies` `test_undo`
 `test_apertures` `test_detector`. Also unit `test_placing_beside_apertures`.
 
 ## Map
@@ -59,6 +60,18 @@ Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane
   `set_back_aperture`, `back_aperture_index`, `clear_radius_mm`. Analysed by `c.field_sweep`.
 - `c.key_planes`: focal points of each lens or asm (`all_focal_planes`, `lens_unit`), foci of the
   selected fld (`foci`); `anchors`, `targets`, `snap`, `move_to` (exact, or refused).
+- `c.evaluation_plane`: the evaluation plane (EP, #245): where the image-plane analyses are worked
+  out. `OS.evaluation_plane_separate` + `OS.evaluation_z` (the user's z, kept while coupled);
+  `evaluation_z` (in use: `allowed_evaluation_z` moves it out of a lens, to the first lens's back or
+  the IP while an edit leaves it there), `set_evaluation_plane` (refusals: `check_evaluation_z`),
+  `separate_evaluation_plane`, `couple_evaluation_plane`; `evaluated_state` (the state itself while
+  coupled) = `cut_off`: an `EvaluatedState` (`c.state`) with the elements in front, a flat IP at the
+  EP, no detector, and `whole_design`, whose stop still aims the rays when it is behind the EP
+  (`c.stop.aiming_design`, `aimed_stop`; `ray_launch` builds the whole optic once, `whole_optic`).
+  `evaluation_plane_text` = the plots' "at the evaluation plane, z = ..". Snapping and "Nearest
+  focus": `c.key_planes.evaluation_plane_targets` (snapped to by `g.plane_guide`), `nearest_focus_z`.
+  OM: follow-analysis wrappers take `OM.evaluated_state()`; `OM.trace_at_evaluation_plane`;
+  `trace_fast` stays the whole design (SV). Follow / stay lists: the module docstring and #245.
 - `c.labels`: the user's names (#109): `set_label` (every element has `label`; `name` is the
   label, else the part number or usual name). `assemblies.rename_assembly` names an asm. Names
   change no optics (`OS.modified_since_import` ignores them); saved in project files and parts. A name
@@ -431,3 +444,25 @@ N: (#228, 261203) the first finding, that fans are not cut by the image CLAP, wa
 and subtracted as NaN, so the clipped fan was empty. With the fan drawn against a blocked chief ray, twinkle_collection's
 fans end where Zemax's do, at the rays landing on the opening's edge (|y| = 2.4997 mm at +-10 deg). The spots: Zemax's
 RMS-vs-field operand ignores the opening (RayCrafter equals it to 1e-8 up to 7.2 deg), so the spot stays uncut.
+
+### 261204 The evaluation plane: one global plane, part of the design (#245)
+D: `OS.evaluation_plane_separate` + `OS.evaluation_z` (saved, undone; not "modified since import");
+the follow analyses get the design cut off at the EP (`evaluated_state`), in one place per front end
+(OM wrappers, `Bench`, `draw_named_plot`). Coupled = the state itself (bit-for-bit, tested against
+dev 0190880). Rob's decisions 1-4 in #245.
+W: one thing to drag and watch; cutting the design keeps every analysis unaware of the plane.
+
+### 261204 A stop behind the evaluation plane still sets the pupil (#245)
+D: the cut-off design keeps its whole design; when the fields fill a stop not in the cut, rays are
+aimed by the whole design and traced through the cut (`stop.aiming_design`). A stop in front: the
+cut aims itself (same rays). Elements behind the EP, apertures too, clip nothing.
+W: of the two options in #245 this needs no new pupil model; a naive cut launches the fields as
+typed (tested to differ). Rejected: giving the cut a copy of the stop (wrong surface numbers).
+
+### 261204 Evaluation plane editing rules (#245)
+D: in a gap only (inside a lens refused), from the first lens's back to the IP. It keeps its z when
+elements or the IP move; while an edit leaves it inside a lens (-> nearer face), in front of the
+first lens's back or behind the IP, it is used there and returns to its z once free. Re-coupling
+keeps the z; the first separation puts it half-way from the first lens's back to the IP.
+W: as the SP keeps its z; nothing to refuse after other edits, so no edit learns about the EP.
+Rejected: refusing edits that cross it (#245: "let the EP move out of the way").

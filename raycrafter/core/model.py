@@ -17,6 +17,8 @@ named in each docstring, as functions of an ``OpticalState``:
 - ``replacement``: replacing a lens in place.
 - ``gap_optimisation``: setting a gap to collimate the output or focus.
 - ``focusing``: autofocus, and the image of the source plane.
+- ``evaluation_plane``: the plane the image-plane analyses are worked out at; the analyses
+  that follow it are given ``evaluated_state`` (the design cut off there).
 - ``analysis``: spots, MTF, ray fans and the other analyses.
 - ``focus_curves``: through-focus and field curvature.
 - ``availability``: which analyses mean something for a design.
@@ -61,6 +63,7 @@ from raycrafter.core import (
     detector,
     dispersion,
     distortion,
+    evaluation_plane,
     examples,
     field_colours,
     field_sweep,
@@ -645,6 +648,45 @@ class OpticalModel:
         """Every field's spot and rays, and the first-order summary (``analysis.trace_fast``)."""
         return analysis.trace_fast(self.state, detector_ray_count, self.aim_memory)
 
+    def trace_at_evaluation_plane(
+        self, spot_rings: int = analysis.SPOT_RINGS
+    ) -> analysis.FastTrace:
+        """Every field's spot at the evaluation plane (``analysis.trace_fast`` of
+        ``evaluated_state``); the same as ``trace_fast`` while it is the image plane."""
+        return analysis.trace_fast(self.evaluated_state(), 0, self.aim_memory, spot_rings)
+
+    def evaluated_state(self) -> OpticalState:
+        """The design the analyses that follow the evaluation plane are given
+        (``evaluation_plane.evaluated_state``)."""
+        return evaluation_plane.evaluated_state(self.state)
+
+    def evaluation_z(self) -> float | None:
+        """z (mm) of the evaluation plane in use; None while it is the image plane
+        (``evaluation_plane.evaluation_z``)."""
+        return evaluation_plane.evaluation_z(self.state)
+
+    def set_evaluation_plane(self, z_mm: float) -> None:
+        """Put the evaluation plane at z and make it separate
+        (``evaluation_plane.set_evaluation_plane``)."""
+        evaluation_plane.set_evaluation_plane(self.state, z_mm)
+
+    def separate_evaluation_plane(self) -> float:
+        """Make the evaluation plane separate, where it last was
+        (``evaluation_plane.separate_evaluation_plane``)."""
+        return evaluation_plane.separate_evaluation_plane(self.state)
+
+    def move_evaluation_plane_to_nearest_focus(self) -> float:
+        """Put the evaluation plane on the real focus nearest it (``key_planes.nearest_focus_z``);
+        the image plane stays where it is. Returns its z (mm)."""
+        z_mm = key_planes.nearest_focus_z(self.state)
+        evaluation_plane.set_evaluation_plane(self.state, z_mm)
+        return z_mm
+
+    def couple_evaluation_plane(self) -> None:
+        """Make the evaluation plane the image plane again
+        (``evaluation_plane.couple_evaluation_plane``)."""
+        evaluation_plane.couple_evaluation_plane(self.state)
+
     def compute_detector(self) -> list[analysis.DetectorLight]:
         """Each field's light at the detector (see ``analysis.compute_detector``)."""
         return analysis.compute_detector(self.state)
@@ -659,35 +701,35 @@ class OpticalModel:
 
     def unavailable_analyses(self) -> dict[str, str]:
         """Why analyses mean nothing for this design (``availability.unavailable_reasons``)."""
-        return availability.unavailable_reasons(self.state)
+        return availability.unavailable_reasons(self.evaluated_state())
 
     def compute_through_focus(
         self, fast_trace: analysis.FastTrace
     ) -> focus_curves.ThroughFocusResult:
         """RMS radius against image plane position (``focus_curves.compute_through_focus``)."""
-        return focus_curves.compute_through_focus(self.state, fast_trace)
+        return focus_curves.compute_through_focus(self.evaluated_state(), fast_trace)
 
     def compute_ray_fan(self) -> analysis.RayFanResult:
         """Transverse ray aberration (see ``analysis.compute_ray_fan``)."""
-        return analysis.compute_ray_fan(self.state)
+        return analysis.compute_ray_fan(self.evaluated_state())
 
     def compute_mtf(self) -> mtf.MtfResult:
         """The MTF of the selected field (see ``mtf.compute_mtf``)."""
-        return mtf.compute_mtf(self.state)
+        return mtf.compute_mtf(self.evaluated_state())
 
     def compute_field_curvature(self) -> focus_curves.FieldCurvatureResult:
         """Best focus against field angle (see ``focus_curves.compute_field_curvature``)."""
-        return focus_curves.compute_field_curvature(self.state)
+        return focus_curves.compute_field_curvature(self.evaluated_state())
 
     def compute_distortion(
         self, reference: str = "chief_ray", mapping: str = "f-tan"
     ) -> distortion.DistortionResult:
         """Grid distortion of points or beam angles (``distortion.compute_distortion``)."""
-        return distortion.compute_distortion(self.state, reference, mapping=mapping)
+        return distortion.compute_distortion(self.evaluated_state(), reference, mapping=mapping)
 
     def compute_focal_rays(self, field_index: int | None = None) -> focal_rays.FocalRaysResult:
         """The rays near the image plane by wavelength (``focal_rays.compute_focal_rays``)."""
-        return focal_rays.compute_focal_rays(self.state, field_index)
+        return focal_rays.compute_focal_rays(self.evaluated_state(), field_index)
 
     def compute_annotations(self) -> overlays.Annotations:
         """The teaching overlays (see ``overlays.compute_annotations``)."""
@@ -717,36 +759,36 @@ class OpticalModel:
         self, max_angle_deg: float | None = None, points: int = vignetting.VIGNETTING_POINTS
     ) -> vignetting.VignettingResult:
         """Light lost against field angle (see ``vignetting.compute_vignetting``)."""
-        return vignetting.compute_vignetting(self.state, max_angle_deg, points)
+        return vignetting.compute_vignetting(self.evaluated_state(), max_angle_deg, points)
 
     def compute_psf(self) -> wavefront.PsfResult:
         """The selected field's PSF (see ``wavefront.compute_psf``)."""
-        return wavefront.compute_psf(self.state)
+        return wavefront.compute_psf(self.evaluated_state())
 
     def compute_wavefront_vs_field(
         self, max_angle_deg: float | None = None, points: int = wavefront.WAVEFRONT_POINTS
     ) -> wavefront.WavefrontVsFieldResult:
         """Strehl and wavefront error across the field
         (``wavefront.compute_wavefront_vs_field``)."""
-        return wavefront.compute_wavefront_vs_field(self.state, max_angle_deg, points)
+        return wavefront.compute_wavefront_vs_field(self.evaluated_state(), max_angle_deg, points)
 
     def compute_polychromatic_spot(
         self, field_index: int | None = None
     ) -> polychromatic.PolychromaticSpotResult:
         """The spot at all wavelengths (``polychromatic.compute_polychromatic_spot``)."""
-        return polychromatic.compute_polychromatic_spot(self.state, field_index)
+        return polychromatic.compute_polychromatic_spot(self.evaluated_state(), field_index)
 
     def compute_polychromatic_mtf(
         self, field_index: int | None = None
     ) -> polychromatic.PolychromaticMtfResult:
         """The MTF for all wavelengths (``polychromatic.compute_polychromatic_mtf``)."""
-        return polychromatic.compute_polychromatic_mtf(self.state, field_index)
+        return polychromatic.compute_polychromatic_mtf(self.evaluated_state(), field_index)
 
     def compute_focal_shift(
         self, field_index: int | None = None, points: int = polychromatic.FOCAL_SHIFT_POINTS
     ) -> polychromatic.FocalShiftResult:
         """Best focus against wavelength (``polychromatic.compute_focal_shift``)."""
-        return polychromatic.compute_focal_shift(self.state, field_index, points)
+        return polychromatic.compute_focal_shift(self.evaluated_state(), field_index, points)
 
     def compute_beam_crossing(self) -> beam_crossing.BeamCrossingResult:
         """Where scanned beams cross behind the lenses
@@ -786,13 +828,13 @@ class OpticalModel:
         self, max_angle_deg: float | None = None, points: int = field_sweep.FOOTPRINT_POINTS
     ) -> field_sweep.FootprintResult:
         """Where the light lands, and the field of view (``field_sweep.compute_footprint``)."""
-        return field_sweep.compute_footprint(self.state, max_angle_deg, points)
+        return field_sweep.compute_footprint(self.evaluated_state(), max_angle_deg, points)
 
     def compute_rms_vs_field(
         self, max_angle_deg: float | None = None, points: int = field_sweep.RMS_VS_FIELD_POINTS
     ) -> field_sweep.RmsVsFieldResult:
         """RMS spot radius against angle (see ``field_sweep.compute_rms_vs_field``)."""
-        return field_sweep.compute_rms_vs_field(self.state, max_angle_deg, points)
+        return field_sweep.compute_rms_vs_field(self.evaluated_state(), max_angle_deg, points)
 
     # ---------------------------------------------------------------- named designs
 

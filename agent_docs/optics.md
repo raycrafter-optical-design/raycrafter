@@ -34,7 +34,9 @@ Tests: unit `test_glass_names` (which glass a name means; Zemax's indices), `tes
   `pupil_points`), joined and traced in one call (`trace_rays`, via `optic.surfaces.trace`);
   `beam_at_first_lens` carries a beam from SP to the first lens (ZMX export).
   `launch_fields` is the entry point: when the flds fill the stop it aims them together
-  (`_Aim`; `unaimable_fields`). `AimMemory` (OM's `aim_memory`, used by `trace_fast`) starts
+  (`_Aim`; `unaimable_fields`). A design cut off at the EP (`c.state.EvaluatedState`, bench.md)
+  is aimed by its whole design when the stop is behind the EP (`_aiming`, `c.stop.aiming_design`),
+  the rays then traced through the cut one. `AimMemory` (OM's `aim_memory`, used by `trace_fast`) starts
   each redraw from the last solution.
   A chief-ray first guess that a surface blocks (pupil aberration of a wide-angle retrofocus lens)
   is replaced by a scan for one that reaches the stop (`_Aim._reaching_start`); else the field was
@@ -408,3 +410,6 @@ D: `_Aim.find_chiefs` runs the chief rays that the first search did not reach ag
 W: US005899585 gave "The field cannot fill the stop" (NaN spot and wavefront) at 21.0 to 21.45 deg of a sweep: the offset 0 got
 through, but a lens rim makes the stop position fall 27 mm per mm of offset there (the true slope is +2), so Newton walked
 into the blocked side and stopped at 0.1 mm; the chief ray is at -10.0 mm. Scan start found it first time.
+
+### 261204 A stop behind the evaluation plane aims the rays (#245)
+N: logged in bench.md ("A stop behind the evaluation plane still sets the pupil").
