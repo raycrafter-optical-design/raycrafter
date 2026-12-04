@@ -264,6 +264,11 @@ report_3d, window, apertures, fold_mirrors, windows_media, detector, drop_downs,
   the catalogue filters at 1150 px have only about 10 px to spare). A long label needs `setMinimumWidth(1)`; the bottom tab bars scroll when too narrow.
   `g.app.fit_to_screen` (called in MW's constructor, before the menus create the native
   window) stops it opening larger than the screen, and places it inside it.
+- Switching named designs keeps what the user is comparing with (#247): `design_for_bench` sets the new bench's
+  selected fld to the equivalent of the old one (`equivalent_field_index`: same kind and angle/height, nearest
+  wavelength; else same number if the fld counts match; else 0). Panel state lives in the widgets, which a switch
+  does not rebuild (tabs, footprint surface by key, options, zoom): do not reset it in `show_new_design`. Reset only
+  what belongs to the old design (side-view element selection, last placement, status text).
 
 ## Log
 ### 261123 pyqtgraph, not matplotlib, for the GUI (pilot)
@@ -429,6 +434,18 @@ D: the diagram is the third tab of `MW.mtf_tabs` (after MTF and ray fan, so `set
 still the ray fan); the old image-plane "Footprint" tab is "Field of view". The tab bar now scrolls
 at narrow widths (6 tabs). Right-click "Back aperture" and its tab are unchanged.
 W: Rob: footprint plots "not hidden via right click". Where plots belong is still open (#230).
+
+### 261204 A design switch keeps the selected fld and the panels' choices (#247)
+D: choosing a named design carries the selected fld over by angle/height (then number, then 0), in
+`named_designs.design_for_bench`. Tabs, footprint surface (by key, default if absent), plot options kept.
+Reset: element selection and placement (design-specific), focus-rays zoom (reset on every redraw anyway).
+W: the selection lives in `OpticalState`, so each design brought its own, usually 0 (comparing designs at
+an off-axis fld was impossible). N: opening a project file still takes the file's saved selection.
+
+### 261204 The f-number tooltip is one short line (#248)
+D: `plot_geometry.F_NUMBER_HELP` (status bar tooltip, report chip hover) is one line pointing to the docs; the
+full explanation (Zemax comparison, clipped beams) is the `SystemSummary.f_number` docstring and a warning box
+in the user docs. W: Rob: a four-line tooltip is not appropriate. X: the long text of #5 (261204).
 
 ### 261204 The evaluation plane's controls sit in a row above the plots (#245)
 D: "Evaluation plane" box, z box and "Nearest focus" in a slim row above the bottom tabs; the EP a dashed

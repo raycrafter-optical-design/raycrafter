@@ -7,6 +7,7 @@ import pytest
 from PyQt6.QtCore import Qt
 from PyQt6.QtTest import QTest
 
+from raycrafter.core.state import BeamField
 from raycrafter.gui import design_bar
 from raycrafter.gui.main_window import MainWindow
 
@@ -247,3 +248,72 @@ def test_a_collapsed_design_bar_offers_the_designs_and_actions_in_a_menu(window,
 
     bar.set_compact(False)
     assert not bar.design_box.isHidden() and bar.compact_button.isHidden()
+
+
+# ---------------------------------------------------------------- what survives a switch (#247)
+
+
+def two_designs_with_fields(window, second_angles: list[float]) -> None:
+    """ "First" has beams at 0, 2 and 5 degrees; "Second" is the same with these angles."""
+    model = window.model
+    model.state.fields = [BeamField(angle_deg=angle) for angle in (0.0, 2.0, 5.0)]
+    model.state.selected_field_index = 0
+    model.add_named_design("First")
+    model.state.fields = [BeamField(angle_deg=angle) for angle in second_angles]
+    model.state.selected_field_index = 0
+    model.add_named_design("Second")
+    window.design_bar.choose("First")
+    window.recompute_and_redraw()
+
+
+def test_the_focus_rays_field_stays_at_its_angle_across_a_switch(window):
+    two_designs_with_fields(window, [5.0, 0.0, 2.0])  # the same angles in another order
+    panel = window.focal_rays_panel
+    window.spot_tabs.setCurrentWidget(panel)
+    window.select_field(1)  # +2 degrees
+    settle(window)
+    assert panel.entry_box.currentText() == "+2.0 deg"
+
+    choose(window, "Second")
+    settle(window)
+
+    assert window.model.state.selected_field_index == 2
+    assert panel.entry_box.currentText() == "+2.0 deg"
+    assert window.spot_tabs.currentWidget() is panel  # the chosen tab stays
+
+
+def test_the_field_is_kept_by_number_when_no_angle_matches_and_the_counts_do(window):
+    two_designs_with_fields(window, [1.0, 3.0, 6.0])
+    window.select_field(2)
+
+    choose(window, "Second")
+
+    assert window.model.state.selected_field_index == 2
+
+
+def test_the_field_falls_back_to_the_first_when_nothing_is_equivalent(window):
+    two_designs_with_fields(window, [1.0, 3.0])
+    window.select_field(2)
+
+    choose(window, "Second")
+
+    assert window.model.state.selected_field_index == 0
+
+
+def test_the_footprint_surface_and_tab_stay_across_a_switch(window):
+    two_designs_with_fields(window, [0.0, 2.0, 5.0])
+    panel = window.footprint_diagram_panel
+    window.mtf_tabs.setCurrentWidget(panel)
+    settle(window)
+    image_plane = panel.surface_box.findText("Image plane")
+    assert image_plane >= 0
+    panel.surface_box.activated.emit(image_plane)
+    settle(window)
+    chosen = panel.chosen_key
+
+    choose(window, "Second")
+    settle(window)
+
+    assert panel.chosen_key == chosen
+    assert window.mtf_tabs.currentWidget() is panel
+    assert panel.surface_box.currentText() == "Image plane"

@@ -142,7 +142,6 @@ def test_f_number_of_an_unclipped_beam_is_unchanged(focused_model):
     assert f_number_text(result) == "f/20.0"
 
 
-def test_f_number_help_says_what_it_follows_and_how_it_differs_from_zemax():
-    assert "gets through every lens" in F_NUMBER_HELP
-    assert "grows when" in F_NUMBER_HELP and "clips the beam" in F_NUMBER_HELP
-    assert "image-space" in F_NUMBER_HELP and "Float By Stop Size" in F_NUMBER_HELP
+def test_f_number_help_is_one_short_line_that_points_to_the_docs():
+    assert "\n" not in F_NUMBER_HELP and len(F_NUMBER_HELP) < 120
+    assert "gets through every lens" in F_NUMBER_HELP and "docs" in F_NUMBER_HELP
