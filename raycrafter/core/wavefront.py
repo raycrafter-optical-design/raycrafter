@@ -111,6 +111,10 @@ DIFFRACTION_LIMIT_STREHL = 0.8
 PSF_PUPIL_SAMPLES = 65  # rays across the pupil for the PSF
 SWEEP_PUPIL_SAMPLES = 33  # ... and for the sweep over field angle ...
 FINE_PUPIL_SAMPLES = 129  # ... or this many where the wavefront is too steep for those
+# The share of a lit triangle's area counted at its corners, the rest at its centre: the exact
+# integral of the product of two linear functions (``PupilWave.nodes``).
+CORNER_SHARE = 0.25
+EDGE_RAYS_LARGEST_STEP_RMS = 2.0
 PSF_PIXELS = 128  # along each side of the PSF picture
 PSF_HALF_WIDTH_AIRY = 5.0  # the picture reaches at least this many Airy radii from its centre
 PSF_SPOT_MARGIN = 2.5  # ... and this many RMS radii of the geometric spot
@@ -334,21 +338,22 @@ class PupilWave:
         """Each ray's wavefront error in waves, with the mean and tilt taken away."""
         return self.without_tilt(self.phase_mm) / self.wavelength_mm
 
-    @cached_property
+    @property
     def nodes(self) -> Nodes:
-        """The samples the wavefront is integrated over (RMS, map). Each ray stands for a cell of
-        the grid; where a rim cuts the light (``triangles``) each triangle of the lit part
-        stands for its area, with the mean of its corners' values."""
+        """The samples the wavefront is integrated over (RMS, map): the rays, each standing for a
+        cell of the grid. Where a rim cuts the light (``triangles``) the wavefront is taken as
+        piecewise linear over the triangles of the lit part, and integrated exactly: a triangle's
+        area counts ``CORNER_SHARE`` (a quarter) at its corners, a third each, and the rest at
+        its centre, at the mean of its corners' values. That is exact for the product of two
+        linear functions, so for the RMS and the plane fitted out of it."""
         weight = self.amplitude**2
         if self.rim is None or not self.triangles.size:
             return Nodes(
                 self.phase_mm, self.cosine_l, self.cosine_m, self.pupil_x, self.pupil_y, weight
             )
         edge = self.rim
-        # Each triangle's mean of its corners' values (the corners number this wave's rays, then
-        # the rim's).
-        phase, cosine_l, cosine_m, pupil_x, pupil_y, brightness = (
-            np.concatenate([own, extra])[self.triangles].mean(axis=1)
+        values = [
+            np.concatenate([own, extra])
             for own, extra in (
                 (self.phase_mm, edge.phase_mm),
                 (self.cosine_l, edge.cosine_l),
@@ -357,8 +362,18 @@ class PupilWave:
                 (self.pupil_y, edge.pupil_y),
                 (weight, edge.amplitude**2),
             )
+        ]
+        *quantities, brightness = values
+        light = self.triangle_areas * brightness[self.triangles].mean(axis=1)
+        at_corners = np.bincount(
+            self.triangles.ravel(), weights=np.repeat(light / 3.0, 3), minlength=brightness.size
         )
-        return Nodes(phase, cosine_l, cosine_m, pupil_x, pupil_y, brightness * self.triangle_areas)
+        at_centres = [quantity[self.triangles].mean(axis=1) for quantity in quantities]
+        weights = np.concatenate([CORNER_SHARE * at_corners, (1.0 - CORNER_SHARE) * light])
+        phase, cosine_l, cosine_m, pupil_x, pupil_y = (
+            np.concatenate([each, centre]) for each, centre in zip(quantities, at_centres)
+        )
+        return Nodes(phase, cosine_l, cosine_m, pupil_x, pupil_y, weights)
 
     @property
     def rms_waves(self) -> float:
@@ -415,6 +430,14 @@ class PupilWave:
         steps = np.concatenate([np.abs(np.diff(grid, axis=axis)).ravel() for axis in (0, 1)])
         steps = steps[np.isfinite(steps)]
         return float(steps.max(initial=0.0))
+
+    @property
+    def is_smooth_between_rays(self) -> bool:
+        """True if the wavefront can be taken as linear between neighbouring rays, for integrating
+        it over a cut pupil (``nodes``): no step from one ray to the next of the grid is larger than
+        ``EDGE_RAYS_LARGEST_STEP_RMS`` times the RMS. A wavefront that jumps from ray to ray
+        (twinkle_collection, thousands of waves, however fine the grid) fails this."""
+        return self.largest_phase_step_waves() <= EDGE_RAYS_LARGEST_STEP_RMS * self.rms_waves
 
     @property
     def is_resolved(self) -> bool:
@@ -546,9 +569,10 @@ def trace_wavefronts(
 
     With ``edge_rays`` a field so cut also has its RMS and map statistics integrated with the
     edge of the light in its place (``rim_quadrature``, ``PupilWave.nodes``): a few more
-    traces, about 0.15 s a field, for an RMS within 0.1 % at 65 rays across (0.6 to 1.6 % off
-    without, #261). Leave it off where only the grid is used or fields are many (sweeps,
-    tolerancing).
+    traces, about 0.15 s a field, for an RMS within 0.3 % at 65 rays across (up to 1.6 % off
+    without, #261). Only where the wavefront can be taken as linear between rays
+    (``is_smooth_between_rays``).
+    Leave it off where only the grid is used or fields are many (sweeps, tolerancing).
     """
     waves = [PupilWave(light.wavelength_nm) for light in lights]
     if not state.lenses:
@@ -569,7 +593,7 @@ def trace_wavefronts(
         )
         if fitted.unavailable_reason:
             continue
-        if edge_rays:
+        if edge_rays and fitted.is_smooth_between_rays:
             _add_rim(state, optic, light, fitted, box, samples_across, pupil_mm)
         # The light through, as the area of pupil each ray stands for times its brightness,
         # over that of the whole unit disc (pi times the mean brightness).
