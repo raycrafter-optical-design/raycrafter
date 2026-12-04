@@ -75,7 +75,8 @@ integration `test_tool_process`; gui `test_window` (agent edits the open window)
   `ct.tools.BACKGROUND_TOOL_NAMES`, called over the link, run on a copy of the window's design in
   a worker process, so the window does not freeze (#127).
 - `raycrafter.worker_process`: `WorkerProcess`, `run_worker`: a second Python process fed lines
-  of JSON; used by `ct.tool_process` and `r.report_process`.
+  of JSON; used by `ct.tool_process`, `r.report_process` and `r.tolerance_process`. A long job may
+  send `progress_line`s before its reply (`exchange(on_progress=...)`, #252).
 - `ct.link`: localhost HTTP link (`LinkServer` in the window, `LinkClient` in MCP/Bench), port and
   token in `~/.raycrafter/agent_link.json` (`RAYCRAFTER_LINK_FILE` overrides; tests point it
   nowhere).

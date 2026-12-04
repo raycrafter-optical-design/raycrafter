@@ -37,6 +37,7 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
+from raycrafter.core.gaps import air_gaps
 from raycrafter.core.perturbation import ElementErrors
 from raycrafter.core.state import BeamField, OpticalState, PlacedLens, PlacedMirror
 from raycrafter.core.tolerance_set import ERRORS_OF_TOLERANCE, TOLERANCE_NAMES
@@ -235,6 +236,7 @@ class ToleranceResult:
     grid: FieldGrid
     tolerance_set: dict  # ``tolerances.tolerance_set_summary``, as used
     compensator_gaps: list[int]
+    gap_lengths_mm: list[float]  # the design length of each compensator gap
     gap_was_picked: bool
     gap_pick_scores: dict[int, float]
     nominal: BuildResult  # refocus alone
@@ -265,7 +267,8 @@ class ToleranceResult:
             },
             "tolerance_set": self.tolerance_set,
             "compensator_gaps": [
-                {"element": index, "name": self.gap_name(index)} for index in self.compensator_gaps
+                {"element": index, "name": self.gap_name(index), "design_length_mm": length_mm}
+                for index, length_mm in zip(self.compensator_gaps, self.gap_lengths_mm, strict=True)
             ],
             "gap_was_picked": self.gap_was_picked,
             "gap_pick_scores": {str(index): score for index, score in self.gap_pick_scores.items()},
@@ -436,6 +439,7 @@ def run_tolerance_analysis(
         grid=grid,
         tolerance_set=tolerance_set_summary(state),
         compensator_gaps=gaps,
+        gap_lengths_mm=[air_gaps(state)[index].width_mm for index in gaps],
         gap_was_picked=picked,
         gap_pick_scores=scores,
         nominal=nominal,

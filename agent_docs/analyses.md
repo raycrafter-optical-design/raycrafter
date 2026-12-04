@@ -5,12 +5,13 @@
 `c.glass_path` `c.transmission` `c.dispersion` `c.vignetting` `c.wavefront` `c.ideal_lens_path`
 `c.polychromatic` `c.beam_crossing` `c.image_simulation` `c.focus_curves` `c.availability`
 `c.pupil_fit` `c.best_focus` `c.spot_pupil` `c.seidel` `c.wavefront_map` `c.encircled_energy`
-`c.telecentricity` `c.pupil_density` `c.footprint_diagram` `c.tolerancing` `c.tolerance_analyses`.
+`c.telecentricity` `c.pupil_density` `c.footprint_diagram` `c.tolerancing` `c.tolerance_analyses`
+`c.tolerance_advice`.
 Tests: unit `test_spot_weights` `test_pupil_fit` `test_physics` `test_fast_trace` `test_distortion` `test_field_sweep`
 `test_back_aperture` `test_collimation` `test_focal_rays` `test_overlays` `test_glass` `test_vignetting` `test_wavefront`
 `test_ray_fan_edges` `test_ideal_lens_path` `test_media_analyses` `test_polychromatic` `test_beam_crossing` `test_image_simulation`
 `test_availability` `test_mtf` `test_fold_mirror_analyses` `test_field_curvature` `test_seidel`
-`test_wavefront_map` `test_encircled_energy` `test_telecentricity` `test_psf_cut_beam` `test_pupil_density` `test_footprint_diagram` `test_tolerancing` (+ `tests/scan_lenses.py`, #252's scan lenses D and original) `test_tolerance_analyses`; gui `test_report_3d` (distortion tab), `test_availability`. A new analysis needs a check against a known value (CLAUDE.md).
+`test_wavefront_map` `test_encircled_energy` `test_telecentricity` `test_psf_cut_beam` `test_pupil_density` `test_footprint_diagram` `test_tolerancing` (+ `tests/scan_lenses.py`, #252's scan lenses D and original) `test_tolerance_analyses`, integration `test_tolerance_run` (Monte Carlo, report); gui `test_report_3d` (distortion tab), `test_availability`. A new analysis needs a check against a known value (CLAUDE.md).
 
 ## Map
 - `c.analysis`: result dataclasses (`SpotResult` `RayPaths` `SystemSummary` `FNumberResult`
@@ -191,6 +192,11 @@ choose, as Zemax's plot, else -1 to 1) and
   `MOST_LIMIT_FACTOR` x tolerance), seeded Monte Carlo (`MonteCarloResult`, uniform in each
   +-tolerance, with a refocus-only twin when gaps are shimmed). `error_terms`;
   `evaluate_errors` = what-if of one set of errors against the design.
+- `c.tolerance_advice` (#252): `advise(ToleranceResult)` -> `ToleranceAdvice`, the verdict:
+  quality of a build (Monte Carlo p10/p50, else estimated from the sensitivities), each
+  error's `HolderAdvice` status (`MUST` limit < tolerance, `CARE` within `CARE_FACTOR`,
+  `RELAXED`), `ShimAdvice` (gap change covering 90/95 % of builds), focal tilt and edge
+  defocus, image shift, refocus travel. `result_and_advice` = every number for Bench/MCP.
 - `c.ideal_lens_path`: WORKAROUND for OL #1248: `path_correction` puts right the traced rays'
   optical paths at paraxial lenses, used by `trace_wavefronts` only (`optiland_fix.md`): the line
   integral of the change in optical direction cosines across the lens, along the straight line
