@@ -8,6 +8,10 @@ it (dev at 0190880):
     PYTHONPATH=<a copy of that code> python tests/test_unit/coupled_baseline.py <npz file>
 
 Only ``OpticalModel`` methods that existed then are used here.
+
+One array was written again afterwards: ``scan_relay.wavefront_vs_field.rms_waves`` (collimated
+output) moved by up to 0.08 % when the wavefront's plane was put across the chief ray and its tilt
+taken out in pupil coordinates (#219, #243).
 """
 
 from __future__ import annotations

@@ -25,11 +25,12 @@ image). So a wave's direction cosines are kept as optical ones too, n' times the
 phase across the image plane then grows as (n' L) x, and the NA is n' sin(theta').
 
 - The **wavefront error** is what is left of the phases after taking away their mean and
-  tilt: a tilt only moves the image sideways. The tilt is a plane fitted in the normalised
-  pupil coordinates (px, py) of the rays, as Zemax does (#243), not in the rays' direction
-  cosines, which carry the wavefront's own slope: on a clipped, aberrated pupil the two planes
-  differ, and so does the RMS (6 % at 21.6 mm on US005899585). Defocus stays, so it is that of
-  the current image plane. Its RMS is given in waves, each ray counted by its brightness.
+  tilt: a tilt only moves the image sideways. Where there is an image the tilt is a plane
+  fitted in the rays' direction cosines, which is the same as moving the centre of the reference
+  sphere: Zemax's RMS wavefront (centroid) operand agrees with it to 0.15 % on every focused
+  design of the evaluation, where a plane in pupil coordinates is 1.5 to 8 % off (#243).
+  Defocus stays, so it is that of the current image plane. Its RMS is given in waves, each ray
+  counted by its brightness.
 - The **PSF** is the intensity of the sum of those plane waves around P (the Debye integral
   over the pupil), each with the amplitude of the square root of its ray's brightness
   (``beam_profile``; all alike for uniform light) times sqrt(J / N), so that the sum conserves
@@ -49,10 +50,13 @@ A **collimated output** (as in ``collimation``) still has a wavefront error and 
 ratio (#114): its wavefront is compared with a plane wave travelling along the chief ray (as
 Zemax's reference at an exit pupil at infinity: not along the beam's mean direction, which
 differs from it by the field's own aberration, #219), where it crosses the image plane, with
-tilt taken away in pupil coordinates as above. Each ray's phase is its path to a plane across
-the chief ray (the mean of the rays when the chief ray is blocked). The Strehl ratio is the
-one that a perfect lens placed there would give, so it is computed as for an image, with that
-lens's direction cosines -u / f and -v / f for the ray at (u, v) on the plane (see
+tilt taken away. Each ray's phase is its path to a plane across the chief ray (the mean of the
+rays when the chief ray is blocked). With no image there is no reference sphere to move, and
+Zemax takes the tilt out as a plane in the normalised pupil coordinates (px, py) of the rays,
+not in positions on the plane: this reproduces its RMS wavefront on the Keplerian telescope to
+0.2 %, where the positions were 1.1 % high (#219). The Strehl ratio is the one that a perfect
+lens placed there would give, so it is computed as for an image, with that lens's direction
+cosines -u / f and -v / f for the ray at (u, v) on the plane (see
 ``PupilWave.against_plane_wave``). Its focal length cancels out of both numbers.
 
 With aberrations too large for the grid to follow, the rays are traced more finely, and if
@@ -161,9 +165,9 @@ class PupilWave:
     wavelet_l: np.ndarray = field(default_factory=lambda: np.empty(0))
     wavelet_m: np.ndarray = field(default_factory=lambda: np.empty(0))
     image_index: float = 1.0  # n', of the medium the image is in
-    # The chief ray's slopes dx/dz, dy/dz at the image (the mean ray's if it is blocked): how P
-    # moves when the image plane does.
-    chief_slope: tuple[float, float] = (0.0, 0.0)
+    # True if the tilt is taken out as a plane in the pupil coordinates, not in the cosines: for a
+    # collimated output (``against_plane_wave``), which has no image.
+    tilt_in_pupil: bool = False
     # Its place in the grid across the pupil.
     row: np.ndarray = field(default_factory=lambda: np.empty(0, dtype=int))
     column: np.ndarray = field(default_factory=lambda: np.empty(0, dtype=int))
@@ -214,6 +218,7 @@ class PupilWave:
             wavelet_l=np.empty(0),
             wavelet_m=np.empty(0),
             image_index=1.0,  # the perfect lens focuses in air
+            tilt_in_pupil=True,
         )
 
     @property
@@ -265,10 +270,13 @@ class PupilWave:
         )
 
     def without_tilt(self, values: np.ndarray) -> np.ndarray:
-        """``values`` (one for each ray) less their least-squares plane in the rays' normalised
-        pupil coordinates (piston and tilt), each ray counted by its brightness: how Zemax
-        takes tilt out of the wavefront (#243)."""
-        return _fit_plane(values, self.pupil_x, self.pupil_y, self.amplitude)[1]
+        """``values`` (one for each ray) less their least-squares plane (piston and tilt), each
+        ray counted by its brightness. The plane is in the rays' direction cosines where there is
+        an image, and in their normalised pupil coordinates for a collimated output
+        (``tilt_in_pupil``): as Zemax's RMS wavefront (centroid) does, see the module docstring."""
+        if self.tilt_in_pupil:
+            return _fit_plane(values, self.pupil_x, self.pupil_y, self.amplitude)[1]
+        return _fit_plane(values, self.cosine_l, self.cosine_m, self.amplitude)[1]
 
     def psf_centre_mm(self) -> tuple[float, float]:
         """Where the tilt of the wavefront puts the image: the centroid of the PSF (offsets
@@ -291,27 +299,20 @@ class PupilWave:
             return float("nan")
         return float(np.sqrt(np.average(self.error_waves**2, weights=self.amplitude**2)))
 
-    def defocus_term(self) -> np.ndarray:
-        """What moving the image plane by t (mm) adds to each ray's phase, divided by t: P, where
-        the chief ray meets the plane, moves by t (slope_x, slope_y, 1) along that ray, which adds
-        t (N + slope_x L + slope_y M) to the phase of a ray with optical direction cosines
-        (L, M, N). (Where the tilt was taken out in the cosines, the sideways part was tilt too;
-        taken out in pupil coordinates it is not.)"""
-        cosine_n = np.sqrt(self.image_index**2 - self.cosine_l**2 - self.cosine_m**2)
-        slope_x, slope_y = self.chief_slope
-        return cosine_n + slope_x * self.cosine_l + slope_y * self.cosine_m
-
     def best_focus_offset_mm(self) -> float:
         """How far behind the image plane (mm) the RMS wavefront error is smallest.
 
-        Moving the plane by t adds t f to the phase of each ray (``defocus_term``). So with e
-        the error now and f what is left of it without its mean and tilt, the error is
+        Moving the plane by t carries P along the axis, which adds t N to the phase of a ray
+        with optical direction cosine N (n' times the ray's); a sideways move of P adds only
+        tilt, which is taken away. So
+        with e the error now and f what is left of N without its mean and tilt, the error is
         e + t f, and its variance is smallest at t = -sum(e f) / sum(f^2), each ray counted by
         its brightness. This is exact: nothing is traced again. NaN for parallel rays.
         """
         if not self.phase_mm.size:
             return float("nan")
-        defocus = self.without_tilt(self.defocus_term())
+        cosine_n = np.sqrt(self.image_index**2 - self.cosine_l**2 - self.cosine_m**2)
+        defocus = self.without_tilt(cosine_n)
         weight = self.amplitude**2
         size = np.sum(weight * defocus**2)
         if not size > 0.0:
@@ -607,12 +608,6 @@ def _trace_lights(
         wave.wavelet_l = index * wave_directions[1:, 0][through]
         wave.wavelet_m = index * wave_directions[1:, 1][through]
         wave.image_index = index
-        chief_slope = (
-            directions[0, :2] / directions[0, 2]
-            if arrived[own][0]
-            else (directions[1:, :2][through] / directions[1:, 2:][through]).mean(axis=0)
-        )
-        wave.chief_slope = (float(chief_slope[0]), float(chief_slope[1]))
         wave.row, wave.column = row[through], column[through]
         wave.pupil_x, wave.pupil_y = grid_x[through], grid_y[through]
         brightness = ray_weights(state, light, pupil_x, pupil_y)[1:]

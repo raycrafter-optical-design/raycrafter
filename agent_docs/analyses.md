@@ -132,8 +132,8 @@ choose, as Zemax's plot, else -1 to 1) and
   `opd` + `_to_reference_sphere_mm`, whose radius is `c.overlays.exit_pupil_distance_mm` over the
   chief ray's N; infinite = plane-wave extrapolation; start and end paths times the SP and
   IP media's n, #188; `cosine_l/m` are the rays' own, optical, n' times them); wavefront error (piston and tilt
-  removed, tilt as a plane in the rays' normalised pupil coordinates `pupil_x/y`: `PupilWave.without_tilt`,
-  as Zemax, #243; `c.tolerancing` shares it), PSF (Debye sum, `intensity`, over the waves `psf_cosines`: each ray's wavelet from its
+  removed by `PupilWave.without_tilt`: a plane in the rays' cosines `cosine_l/m` where there is an image, in the
+  normalised pupil coordinates `pupil_x/y` for a collimated output (`tilt_in_pupil`), #243 #219), PSF (Debye sum, `intensity`, over the waves `psf_cosines`: each ray's wavelet from its
   point on the reference sphere to P, `_directions_from_sphere`, not the ray's own `cosine_l/m`,
   which RMS, tilt and MTF keep, #198), `strehl` (peak search). `compute_psf` -> `PsfResult`
   (#49), `compute_wavefront_vs_field` -> `WavefrontVsFieldResult` (#47). Collimated output:
@@ -341,11 +341,16 @@ result's `airy_note`, `figures.note_airy`, `analysis_panels.show_airy_note`).
 - No refusal of the wavefront for "image plane far from any focus" (#218): the reference sphere
   is defined wherever the IP is. Refuse the PSF only for a collimated output or a wavefront the
   rays cannot follow (`PupilWave.is_resolved`), and say which.
-- Tilt is removed from phases in pupil coordinates (`PupilWave.without_tilt`), never in the rays'
-  cosines (they carry the wavefront's own slope: 6 % of RMS on a clipped aberrated pupil, #243). The
-  one fit in cosines is `psf_centre_mm` (where the light goes, the wavelets' cosines). Any new
-  tilt-free quantity (RMS, best focus, a focus parabola) calls `without_tilt`; do not refit. Moving the
-  IP moves P along the chief ray, a sideways part that is no longer tilt: `PupilWave.defocus_term`.
+- Two tilt conventions, both Zemax's RMS wavefront (centroid) operand (field scan, Detailed Fields):
+  with an image the plane is fitted in the rays' cosines (reference sphere re-centred); a collimated
+  output (`against_plane_wave`, `tilt_in_pupil`) has no image and Zemax's tilt is a plane in the
+  normalised pupil coordinates. Measured on the evaluation (#243): cosines match the operand to 0.15 %
+  on AL7560, ACL2520U, Edmund67248, Galilean and Keplerian telescopes with eye, ideal_lens_behind_aberrated_singlet,
+  pupil coordinates are 1.5 to 8 % off there; the collimated Keplerian is the reverse (positions on the plane
+  +1.1 %, pupil -0.17 %). Pupil coordinates everywhere was built and rejected: five scoreboard rows went
+  from partial to fail. The evaluation's "Zemax Wavefront Map RMS" fits a pupil plane to Zemax's map
+  itself (the evaluation's own code), as Zemax's Zernike listing does: not the operand.
+  Do not fit tilt anywhere else; call `without_tilt` (`psf_centre_mm` alone fits the wavelets' cosines).
 - Collimated output: phases are on a plane across the chief ray (the mean direction of the rays
   if it is blocked), not across their mean direction: Zemax's reference, and the mean direction
   moves with the field's own aberration (keplerian_telescope_no_eye RMS 1 % high, #219).
@@ -922,7 +927,7 @@ N: US005899585 at 21.6 mm (47 % of the pupil stopped): RayCrafter 2.457 waves, Z
 Per-ray OPD is not the cause (RMS to chief 3.031 against Zemax's 3.029; the through-ray masks at Zemax's 331 pupil points are identical). `PupilWave._tilt_fit` fits the
 plane in the rays' image-space cosines (wavelets' cosines: 2.392), which carry the wavefront's own slope; Zemax fits it in normalised pupil coordinates.
 At 15.12 mm the two differ by 0.3 %, so only a clipped, aberrated pupil shows it. Not changed: it would move every RMS wavefront number; Rob to decide (#219?).
-N: Rob decided the same day: switch (see the entry below, "Tilt removed in pupil coordinates").
+N: Rob decided the same day to switch; measured on the evaluation, only the collimated case follows (see "Tilt: pupil coordinates for a collimated output only").
 
 ### 261204 Footprint diagram: a standard analysis on any surface (#238)
 D: `c.footprint_diagram` is Zemax's Footprint Diagram, for any surface chosen from a list, with a
@@ -975,12 +980,15 @@ plane) and distance to the first lens: defaults 0.1 mm, 5' (1.5 mrad, two irises
 W: Rob asked for it (#254); the other left-out errors were dropped. Moving the light, not the lenses
 and IP, keeps every effect measured against the detector. Defaults chosen by me (delegated).
 
-### 261204 Tilt removed in pupil coordinates; collimated plane across the chief ray (#243, #219)
-D: Rob: "Yes. switch to Zemax." `PupilWave.without_tilt` fits piston and tilt in the rays' normalised
-pupil coordinates (RMS wavefront, best focus, tolerancing's focus parabola; `psf_centre_mm` keeps the
-wavelets' cosines). A collimated output's phases are on a plane across the chief ray
-(`_on_plane_across_chief_ray`), not the rays' mean direction. Wavefront map and Strehl follow.
-W: Zemax's convention; US005899585 at 21.6 mm RMS 2.457 -> 2.331 (Zemax's map 2.323), keplerian_telescope_no_eye
-0.75 / 1.2 / 1.5 deg 2.344 / 5.749 / 8.349 -> 2.315 / 5.693 / 8.316 (Zemax 2.3187 / 5.7018 / 8.3290; the rest is the
-129 grid, 2.3164 at 257). Same-focus case (an image) needed only the pupil-coordinate fit.
-X: 261204 RMS wavefront: tilt removed in the rays' cosines (the "no change" entry above); the plane across the beam of 261130.
+### 261204 Tilt: pupil coordinates for a collimated output only; plane across the chief ray (#243, #219)
+D: Rob: "Yes. switch to Zemax." (#243, #219). A collimated output's phases are on a plane across the chief ray
+(`_on_plane_across_chief_ray`) and its tilt is a plane in pupil coordinates (`PupilWave.tilt_in_pupil`, set by
+`against_plane_wave`). Where there is an image the tilt stays a plane in the rays' cosines.
+W: Zemax's own RMS operand: focused designs match the cosine plane to 0.15 % (AL7560 1 deg 6.5595 against 6.5700;
+pupil plane 6.8737), so switching them too (the first build) made five scoreboard rows worse (partial to fail: Galilean
+and Keplerian with eye, three aspheres, ideal_lens_behind_aberrated_singlet). Collimated Keplerian, 0.75 / 1.2 / 1.5 deg:
+2.344 / 5.749 / 8.349 -> 2.3147 / 5.693 / 8.316 (Zemax 2.3187 / 5.7018 / 8.3290; 129 grid, 2.3164 at 257).
+The US005899585 21.6 mm "Zemax 2.323" is the evaluation's own pupil plane fitted to Zemax's map (Zernike listing
+2.290), not the operand; RayCrafter keeps 2.457 there (cosines). Rob to confirm the split.
+X: 261204 RMS wavefront: tilt removed in the rays' cosines (the "no change" entry above, #243 as filed said switch all);
+the plane across the beam of 261130 (collimated Strehl).
