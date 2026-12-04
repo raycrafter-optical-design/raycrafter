@@ -28,10 +28,13 @@ phase across the image plane then grows as (n' L) x, and the NA is n' sin(theta'
   tilt: a tilt only moves the image sideways. Defocus stays, so it is that of the current
   image plane. Its RMS is given in waves, each ray counted by its brightness.
 - The **PSF** is the intensity of the sum of those plane waves around P (the Debye integral
-  over the pupil), each with an amplitude of the square root of its ray's brightness
-  (``beam_profile``; all alike for uniform light). It is 1 at the centre for a perfect
+  over the pupil), each with the amplitude of the square root of its ray's brightness
+  (``beam_profile``; all alike for uniform light) times sqrt(J / N), so that the sum conserves
+  energy where the rays spread unevenly over direction cosine (``pupil_density``, #236; at high
+  NA an ideal lens does, 2.7 times at NA 0.64). It is 1 at the centre for a perfect
   wavefront lit the same way, so its peak is the **Strehl ratio**;
-  DIFFRACTION_LIMIT_STREHL (0.8) or more counts as diffraction limited.
+  DIFFRACTION_LIMIT_STREHL (0.8) or more counts as diffraction limited. The MTF takes the same
+  pupil (``mtf``).
 
 The PSF needs an image: for a collimated output there is none to give. An image plane far from
 any focus (#218) still has a wavefront error and RMS, as Zemax gives them (a large defocus is a
@@ -58,6 +61,7 @@ It has no Qt code.
 from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
+from functools import cached_property
 
 import numpy as np
 from optiland.optic import Optic
@@ -75,6 +79,13 @@ from raycrafter.core.ideal_lens_path import path_correction
 from raycrafter.core.media import image_index, medium_index
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.overlays import exit_pupil_distance_mm
+from raycrafter.core.pupil_density import (
+    cosine_along_axis,
+    cosine_amplitude_factor,
+    cosine_jacobian,
+    psf_weight_factor,
+    pupil_cell_area,
+)
 from raycrafter.core.pupil_fit import LightBox, find_light_box
 from raycrafter.core.ray_launch import join_rays, launch_fields_reporting, trace_rays
 from raycrafter.core.state import AnyField, BeamField, OpticalState
@@ -205,14 +216,56 @@ class PupilWave:
             return self.wavelet_l, self.wavelet_m
         return self.cosine_l, self.cosine_m
 
+    def _cosine_jacobian(self, wavelets: bool) -> np.ndarray:
+        """J = |d(L, M) / d(px, py)| at each ray (``pupil_density``), of the rays' own cosines
+        or of the wavelets' (``psf_cosines``)."""
+        cosine_l, cosine_m = self.psf_cosines if wavelets else (self.cosine_l, self.cosine_m)
+        return cosine_jacobian(
+            self.row, self.column, self.pupil_x, self.pupil_y, cosine_l, cosine_m
+        )
+
+    @cached_property
+    def psf_ray_weights(self) -> np.ndarray:
+        """The factor on each ray's wave in the PSF sum: its amplitude (sqrt of its brightness)
+        times sqrt(J / N), which makes the sum conserve energy where the rays spread unevenly
+        over direction cosine (``pupil_density``, #236). J and N are those of the ray itself:
+        its tube of light. (The wavelets' cosines differ by the transverse aberration over the
+        pupil distance, which is already in the phases: their J gave a Strehl ratio 0.006 below
+        Zemax's for the clipped fold relay, whose rays' J is even to 2 %.)"""
+        cosine_n = cosine_along_axis(self.image_index, self.cosine_l, self.cosine_m)
+        return self.amplitude * psf_weight_factor(self._cosine_jacobian(False), cosine_n)
+
+    @cached_property
+    def cosine_amplitude(self) -> np.ndarray:
+        """The amplitude of the pupil per unit area of the rays' own (L, M): the ray's
+        amplitude times (J N)^-1/2 (``pupil_density``, #236), for the MTF."""
+        cosine_n = cosine_along_axis(self.image_index, self.cosine_l, self.cosine_m)
+        return self.amplitude * cosine_amplitude_factor(self._cosine_jacobian(False), cosine_n)
+
+    @cached_property
+    def psf_total_over_peak_mm2(self) -> float:
+        """The PSF summed over the whole image plane, in mm^2 (1 at the peak of a perfect
+        wavefront), by Parseval: each ray's plane wave stands for the area of (L, M) its cell
+        covers, J times the cell's own area (J of the wavelets' cosines, which are what the PSF
+        sums), and the squares of its weight over that area add: lambda^2 sum(w^2 / (J cell))
+        over the square of the sum of the weights."""
+        cell = pupil_cell_area(self.row, self.column, self.pupil_x, self.pupil_y)
+        return float(
+            self.wavelength_mm**2
+            * np.sum(self.psf_ray_weights**2 / self._cosine_jacobian(True))
+            / (cell * np.sum(self.psf_ray_weights) ** 2)
+        )
+
     def _tilt_fit(self, wavelets: bool = False) -> tuple[np.ndarray, np.ndarray]:
         """The least-squares plane (piston and tilt in L, M) through the phases, each ray
         counted by its brightness, and what is left. The tilt is in the rays' cosines, or in
-        the wavelets' (``psf_cosines``) for where the tilt puts the PSF."""
+        the wavelets' (``psf_cosines``), each counted by its weight in the PSF sum
+        (``psf_ray_weights``), for where the tilt puts the PSF."""
         cosine_l, cosine_m = self.psf_cosines if wavelets else (self.cosine_l, self.cosine_m)
+        weights = self.psf_ray_weights if wavelets else self.amplitude
         basis = np.column_stack([np.ones_like(cosine_l), cosine_l, cosine_m])
-        weighted = basis * self.amplitude[:, None]
-        coefficients = np.linalg.lstsq(weighted, self.phase_mm * self.amplitude, rcond=None)[0]
+        weighted = basis * weights[:, None]
+        coefficients = np.linalg.lstsq(weighted, self.phase_mm * weights, rcond=None)[0]
         return coefficients, self.phase_mm - basis @ coefficients
 
     def psf_centre_mm(self) -> tuple[float, float]:
@@ -286,7 +339,8 @@ class PupilWave:
         cosine_l, cosine_m = self.psf_cosines
         along_x = np.exp(1j * wave_number * np.outer(cosine_l, x_mm))  # rays x columns
         along_y = np.exp(1j * wave_number * np.outer(cosine_m, y_mm))  # rays x rows
-        waves = self.amplitude * np.exp(1j * wave_number * self.phase_mm) / self.amplitude.sum()
+        weights = self.psf_ray_weights
+        waves = weights * np.exp(1j * wave_number * self.phase_mm) / weights.sum()
         amplitude = (along_y * waves[:, None]).T @ along_x
         return np.abs(amplitude) ** 2
 

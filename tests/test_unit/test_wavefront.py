@@ -337,7 +337,8 @@ def test_a_design_with_nothing_cut_is_traced_over_the_whole_pupil_as_before():
     the numbers of the default bench are those it gave before (recorded from the old code; the
     Strehl ratio and RMS wavefront moved at #199, when the phase became that about the exit
     pupil's sphere, as Zemax gives it; the sum of the PSF picture at #198, when its waves took the
-    directions of the sphere's wavelets: this bench is strongly aberrated)."""
+    directions of the sphere's wavelets: this bench is strongly aberrated; by 1e-5 at #236, when
+    the waves took the weights that conserve energy)."""
     state = Bench()._state()
 
     (wave,) = trace_wavefronts(state, [state.selected_field], 65)
@@ -347,11 +348,11 @@ def test_a_design_with_nothing_cut_is_traced_over_the_whole_pupil_as_before():
     assert not wave.some_rays_cut
     assert wave.phase_mm.size == pupil_grid(65)[0].size
     assert wave.fraction_through == 1.0
-    assert result.strehl == pytest.approx(0.04105169155896712, abs=1e-9)
+    assert result.strehl == pytest.approx(0.041051576781654886, abs=1e-9)
     assert result.rms_wavefront_waves == pytest.approx(0.44752599836970114, abs=1e-9)
-    assert result.intensity.sum() == pytest.approx(41.72463344537726, abs=1e-9)
+    assert result.intensity.sum() == pytest.approx(41.72428913470729, abs=1e-9)
     assert mtf.frequency[-1] == pytest.approx(90.12786154223886, abs=1e-9)
-    assert mtf.tangential[30] == pytest.approx(0.03930996135815978, abs=1e-9)
+    assert mtf.tangential[30] == pytest.approx(0.03930611262225981, abs=1e-9)
 
 
 def test_a_cut_beam_is_sampled_over_the_light_that_gets_through():

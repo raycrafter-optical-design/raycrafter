@@ -5,12 +5,12 @@
 `c.glass_path` `c.transmission` `c.dispersion` `c.vignetting` `c.wavefront` `c.ideal_lens_path`
 `c.polychromatic` `c.beam_crossing` `c.image_simulation` `c.focus_curves` `c.availability`
 `c.pupil_fit` `c.best_focus` `c.spot_pupil` `c.seidel` `c.wavefront_map` `c.encircled_energy`
-`c.telecentricity`.
+`c.telecentricity` `c.pupil_density`.
 Tests: unit `test_spot_weights` `test_pupil_fit` `test_physics` `test_fast_trace` `test_distortion` `test_field_sweep`
 `test_back_aperture` `test_collimation` `test_focal_rays` `test_overlays` `test_glass` `test_vignetting` `test_wavefront`
 `test_ray_fan_edges` `test_ideal_lens_path` `test_media_analyses` `test_polychromatic` `test_beam_crossing` `test_image_simulation`
 `test_availability` `test_mtf` `test_fold_mirror_analyses` `test_field_curvature` `test_seidel`
-`test_wavefront_map` `test_encircled_energy` `test_telecentricity` `test_psf_cut_beam`; gui `test_report_3d` (distortion tab), `test_availability`. A new analysis needs a check against a known value (CLAUDE.md).
+`test_wavefront_map` `test_encircled_energy` `test_telecentricity` `test_psf_cut_beam` `test_pupil_density`; gui `test_report_3d` (distortion tab), `test_availability`. A new analysis needs a check against a known value (CLAUDE.md).
 
 ## Map
 - `c.analysis`: result dataclasses (`SpotResult` `RayPaths` `SystemSummary` `FNumberResult`
@@ -36,9 +36,15 @@ choose, as Zemax's plot, else -1 to 1) and
   `SpotResult.pattern_rays_through` counts the whole-beam pattern: use it to ask what is cut off.
 - `c.mtf`: `compute_mtf(state, field_index)` -> `MtfResult` (#174): RaCr's own wavefronts
   (`trace_wavefronts`), the autocorrelation of the pupil on direction cosines (`_resampled_pupil`,
-  `_transfer`; `mtf_of_waves` shares them with `c.polychromatic`); `limit_tangential` /
+  `_transfer`; `mtf_of_waves` shares them with `c.polychromatic`); the pupil's amplitude is
+  `PupilWave.cosine_amplitude` (energy conserving, #236); `limit_tangential` /
   `limit_sagittal` are the same pupil with no phase. Empty with an `unavailable_reason` (no light,
   collimated output, no image, too steep, too little light).
+- `c.pupil_density` (#236): `cosine_jacobian` J = |d(l, m) / d(px, py)| of a wave's rays by
+  finite differences on their grid (holes allowed); `psf_weight_factor` sqrt(J / N^e) (the factor on
+  each ray in `PupilWave.intensity`, via `PupilWave.psf_ray_weights`), `cosine_amplitude_factor`
+  (J N^e)^-1/2 (the MTF's pupil, `PupilWave.cosine_amplitude`); `OBLIQUITY_EXPONENT` is e (0).
+  `PupilWave.psf_total_over_peak_mm2` is the Parseval integral `c.encircled_energy` divides by.
 - `c.focus_curves`: `compute_through_focus` -> `ThroughFocusResult` (window spans the IP and
   the focus), `compute_field_curvature` -> `FieldCurvatureResult` (Zemax's definition, #215: the
   focus of four rays 0.001 of the beam radius beside each swung chief ray, Coddington, not a
@@ -141,7 +147,7 @@ choose, as Zemax's plot, else -1 to 1) and
     `compute_opd_fan` (each fld wavelength, 101-ray y and x fans via
     `wavefront.trace_pupil_points`). Collimated output: against a plane wave.
   - `c.encircled_energy`: `compute_encircled_energy`: diffraction (PSF on a square grid,
-    ring-averaged, integrated 2 pi r I dr, over the whole PSF by Parseval, `_whole_psf`),
+    ring-averaged, integrated 2 pi r I dr, over the whole PSF by Parseval, `PupilWave.psf_total_over_peak_mm2`),
     geometric (same rays' landing points, `PupilWave.image_mm`), perfect lens 1 - J0^2 - J1^2.
     Within 0.006 of the perfect lens: the grid's stepped rim adds light to the rings.
   - `c.telecentricity`: `compute_incident_angles` -> `IncidentAngleResult`: selected fld swung
@@ -300,9 +306,19 @@ result's `airy_note`, `figures.note_airy`, `analysis_panels.show_airy_note`).
   the PSF direction. Neither is exact: a direct sum of the rays' plane waves, PSF then FFT (the
   Debye sum, 51k rays), is nearer RayCrafter's than Zemax's on ACL2520U 1 deg and about as far from
   both on SMOD 10 deg. Do not adopt the index-linear form (it loses the direction cosines that make
-  tilted fields, mirrors and cut pupils right), and do not weight the resampled pupil by its
-  area in (l, m) (nearer the Debye sum, but 0.0019 -> 0.070 against Zemax for an ideal lens at
-  f/0.6 on axis, where Zemax's pupil is even in index).
+  tilted fields, mirrors and cut pupils right). The resampled pupil IS weighted by the area
+  each ray covers in (l, m) since #236 (it conserves energy; against Zemax's FFT MTF an ideal
+  lens at f/0.6 on axis then differs by 0.09, because Zemax's pupil is even in index: see the
+  rule below and the log).
+- The pupil's amplitude conserves energy (#236): the rays of the grid carry equal light, so
+  per unit (l, m) the amplitude is J^-1/2 (J = |d(l, m) / d(px, py)|), and the PSF sums the
+  rays with sqrt(J) while the MTF lays the pupil J^-1/2 on an even (l, m) grid: the same pupil,
+  so MTF = |FT(PSF)| (`test_pupil_density`). It matters only where J varies: an ideal (tangent
+  law) lens at NA 0.64 (J over 2.8x), not a sine-condition lens or low NA. Do not give the rays
+  equal amplitude again (that is 1 / J in (l, m), Zemax's Huygens) nor the pupil an even
+  brightness (Zemax's FFT MTF): neither conserves energy. Neither Zemax MTF is then a reference
+  for such a lens. `OBLIQUITY_EXPONENT` (0) is the open choice between that and the scalar Debye
+  integral's extra N^-1/2 (see the log).
 - Use only transmitted rays; no light -> empty/NaN result with `has_light` False, never a crash.
 - Sweeping a fld through angles: `fields.swung_to_angle` (field curvature and `c.field_sweep`),
   so a beam pivots where it crosses SP, or at the filled stop. A fld may tilt in x too
@@ -805,3 +821,18 @@ N: the rule is therefore a path integral close to straight lines from the vertex
 above; Zemax's source is closed. Left for Rob: ask Zemax (or find the documentation of the Paraxial
 surface's OPD mode 1) how it integrates; or accept 0.03 / 0.24 waves as a tolerance reason in
 evaluation (Zemax path, 52 and 42 waves of OPD). The all-rays and sagittal rows cannot reach 0.005.
+
+### 261204 Energy-conserving pupil amplitude in the PSF, Strehl and MTF (#236)
+D: `PupilWave.psf_ray_weights` = amplitude x sqrt(J / N^e) in the PSF sum and
+`PupilWave.cosine_amplitude` = amplitude x (J N^e)^-1/2 for the MTF's pupil (`c.pupil_density`),
+J from the rays' own cosines on their grid. e = `OBLIQUITY_EXPONENT` = 0 (thin screen); the scalar
+Debye integral is e = 1. Strehl search centres and the encircled energy's Parseval integral
+follow the new weights. RMS wavefront, tilt and best focus keep the brightness only.
+W: the PSF summed equal-amplitude rays (1 / J in (l, m)) and the MTF an even pupil (J^0); at NA 0.64
+an ideal lens has J over 2.8x. Axis of fold_SMOD45 at 100 cycles/mm: 0.914 -> 0.871 (e = 0), 0.859
+(e = 1); Zemax FFT 0.914, Huygens 0.828. e = 1 moves the fast aspheres on axis 0.01 from both
+Zemax MTFs (Edmund67248 0.001 -> 0.011), which leave N out, so e = 0 until Rob chooses. J from
+the wavelets' cosines was tried for the PSF and rejected: clipped fold relay Strehl 0.1506 against
+Zemax's 0.157 (own cosines: 0.157), the wavelets' J carries the transverse aberration twice.
+N: the evaluation's rule against Zemax's MTFs must change with this (see #236): no Zemax MTF is a
+reference for an ideal lens at high NA.

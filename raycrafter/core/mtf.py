@@ -5,11 +5,13 @@ so it follows the field's offset, a pivot in front of the first lens, fold mirro
 mirror, the beam profile and whatever the lens rims and apertures cut. Each wavelength's
 optical transfer function (OTF) is the autocorrelation of its pupil in the rays' direction
 cosines (l, m): at spatial frequency f the pupil is laid over itself, shifted by
-wavelength x f. The pupil is taken as evenly bright in (l, m), as it is for an aplanatic
-system, except for the beam's own profile. All phases refer to one point of the image plane,
-so OTFs of several wavelengths add as complex numbers, with their lateral colour
-(``polychromatic.compute_polychromatic_mtf``, which shares the code here). The MTF is the
-size of the OTF; the diffraction limit is the same pupil without any phase.
+wavelength x f. The pupil's amplitude conserves energy (``pupil_density``, #236): the beam's
+own profile over sqrt(J), J being how far the rays of its even grid spread in (l, m). It is
+even in (l, m) for a system with constant J, and it is not for an ideal lens at high NA. All
+phases refer to one point of the image plane, so OTFs of several wavelengths add as complex
+numbers, with their lateral colour (``polychromatic.compute_polychromatic_mtf``, which shares
+the code here). The MTF is the size of the OTF; the diffraction limit is the same pupil
+without any phase.
 
 This is not in ``analysis`` because it asks ``availability``, which uses ``analysis``, whether
 there is an image. It has no Qt code.
@@ -146,7 +148,7 @@ def _resampled_pupil(
     phase_mm = wave.phase_mm + shift_x * wave.cosine_l + shift_y * wave.cosine_m
     interpolate = LinearNDInterpolator(
         np.column_stack([wave.cosine_l, wave.cosine_m]),
-        np.column_stack([phase_mm, wave.amplitude]),
+        np.column_stack([phase_mm, wave.cosine_amplitude]),
     )
     spacing = wave.wavelength_mm * frequency_step / PUPIL_OVERSAMPLING
     along_l, along_m = (
