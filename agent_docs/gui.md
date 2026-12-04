@@ -432,3 +432,8 @@ D: choosing a named design carries the selected fld over by angle/height (then n
 Reset: element selection and placement (design-specific), focus-rays zoom (reset on every redraw anyway).
 W: the selection lives in `OpticalState`, so each design brought its own, usually 0 (comparing designs at
 an off-axis fld was impossible). N: opening a project file still takes the file's saved selection.
+
+### 261204 The f-number tooltip is one short line (#248)
+D: `plot_geometry.F_NUMBER_HELP` (status bar tooltip, report chip hover) is one line pointing to the docs; the
+full explanation (Zemax comparison, clipped beams) is the `SystemSummary.f_number` docstring and a warning box
+in the user docs. W: Rob: a four-line tooltip is not appropriate. X: the long text of #5 (261204).

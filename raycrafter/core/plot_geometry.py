@@ -804,14 +804,11 @@ def focal_length_text(focal_length_mm: float, decimals: int = 1) -> str:
     return f"{focal_length_mm:.{decimals}f} mm"
 
 
+# One short line: the full explanation (how it compares with Zemax) is in the user docs and in
+# the `SystemSummary.f_number` docstring in `raycrafter/analysis_methods.py`.
 F_NUMBER_HELP = (
-    "f-number: the focal length divided by the width of the beam that gets through every "
-    "lens.\nIt follows the light that gets through, so it grows when a lens rim, aperture or "
-    "fold mirror clips the beam\n(a clipped beam counts as the round beam of the same area).\n"
-    "Where nothing clips the beam it is the same as Zemax's image-space and working F/#. "
-    "Where a rim clips it,\nit differs: Zemax takes the whole beam and ignores apertures, "
-    "unless Float By Stop Size is on,\nwhen it sizes the beam by the stop, which need not be "
-    "what gets through."
+    "f-number of the light that gets through every lens; see the docs for how it compares "
+    "with Zemax"
 )
 
 
