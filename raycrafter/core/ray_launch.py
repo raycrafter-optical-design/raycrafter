@@ -73,9 +73,11 @@ REACHING_SCAN_SPAN_MM = 200.0  # a beam's offset is searched this far either way
 REACHING_SCAN_POINTS = 801  # ... in this many steps, for a start that is not blocked
 BEAM_PROBE_STEP_MM = 1e-3  # finite difference steps of the aiming's two unknowns
 POINT_PROBE_STEP_SLOPE = 1e-5
-AIM_TOLERANCE = 1e-6  # of the stop's radius ...
-WARM_AIM_TOLERANCE = 1e-5  # ... a little coarser when starting from the last solution ...
-MIN_AIM_TOLERANCE_MM = 1e-7  # ... but no finer than this, e.g. for a closed aperture
+# How near its target a ray is aimed, as a fraction of the stop's radius. Each must stay well
+# inside the rim inset ``stop.STOP_FILL_FRACTION``, or rim rays are blocked.
+AIM_TOLERANCE = 1e-8
+WARM_AIM_TOLERANCE = 3e-8  # a little coarser when starting from the last solution ...
+MIN_AIM_TOLERANCE_MM = 1e-8  # ... but no finer than this, e.g. for a closed aperture
 
 
 def _slope_x(beam: BeamField) -> float:
