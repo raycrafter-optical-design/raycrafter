@@ -35,7 +35,8 @@ What each tool does is in ``raycrafter.gui.tool_actions``.
   and Export STEP. New, Open, Import and Quit ask first if the design has changed since it was last saved, opened or
   imported.
 - View > Web report opens the report in the web browser, where it stays up to date
-  (``raycrafter.gui.report_actions``). View > View bench lists the lenses and fields.
+  (``raycrafter.gui.report_actions``). View > View bench lists the lenses and fields. View >
+  Tolerance analysis runs one and opens its report (``raycrafter.gui.tolerance_actions``).
 - View > Show iPython puts an iPython prompt beside the side view, in which ``rc`` is this
   window's bench (``raycrafter.gui.ipython_mode``).
 - View > Show 3D View opens a window showing the bench in 3D (``raycrafter.gui.view_3d``),
@@ -165,6 +166,7 @@ from raycrafter.gui.sweep_panels import (
     VignettingPanel,
 )
 from raycrafter.gui.teaching_overlays import GROUP_NAMES
+from raycrafter.gui.tolerance_actions import ToleranceActions
 from raycrafter.gui.tool_actions import ToolActions
 from raycrafter.gui.tool_palette import Tool, ToolPalette
 from raycrafter.gui.user_part_dialog import UserPartDialog
@@ -223,6 +225,7 @@ class MainWindow(QMainWindow):
         self.gap_optimiser = GapOptimiser(self)  # the gap menu's optimise actions
         self.lessons = LessonActions(self)  # Help > Optics tutorials
         self.reports = ReportActions(self)  # "Generate report", kept up to date
+        self.tolerancing = ToleranceActions(self)  # View > Tolerance analysis
         self.image_window: ImageSimulationWindow | None = None  # made when first asked for
         self._build_widgets()
         self.tools = ToolActions(self)  # what the palette's tools do
@@ -481,6 +484,12 @@ class MainWindow(QMainWindow):
         )
         self.image_simulation_action.setToolTip(
             "Show a chessboard, or any picture, as the design images it"
+        )
+        self.tolerance_action = add_action(
+            view_menu, "Tolerance analysis...", self.tolerancing.open_dialog
+        )
+        self.tolerance_action.setToolTip(
+            "How good a real build will be, with every lens a little off: opens a report"
         )
         view_menu.setToolTipsVisible(True)
         view_menu.addSeparator()
@@ -958,6 +967,7 @@ class MainWindow(QMainWindow):
             return
         if self.files.confirm_discard_changes("quitting"):
             self.reports.stop()
+            self.tolerancing.stop()
             if self.image_window is not None:
                 self.image_window.stop()
             self.design_bar.stop()

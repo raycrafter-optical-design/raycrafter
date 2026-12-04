@@ -115,6 +115,7 @@ from raycrafter.polychromatic_methods import PolychromaticMethods
 from raycrafter.report import build_report_html, figures
 from raycrafter.stop_methods import StopMethods
 from raycrafter.sweep_methods import SweepMethods
+from raycrafter.tolerance_methods import ToleranceMethods
 from raycrafter.wavefront_methods import WavefrontMethods
 from raycrafter.window_methods import WindowMethods
 
@@ -339,6 +340,7 @@ class Bench(
     LabelMethods,
     WindowMethods,
     MediumMethods,
+    ToleranceMethods,
 ):
     """A lens bench: a row of lenses on an optical axis, beams of light and an image plane.
 

@@ -31,6 +31,9 @@ TOKEN_HEADER = "X-RayCrafter-Token"
 LOCAL_ADDRESS = "127.0.0.1"
 CONNECT_TIMEOUT_S = 2.0  # a window that is running answers a connection at once
 CALL_TIMEOUT_S = 120.0  # a slow analysis (e.g. MTF on a slow machine) may take a while
+# Tools that may run for many minutes (a tolerance analysis's Monte Carlo, #252) are allowed
+# this much longer, by the window and by its callers alike.
+EXTRA_TIMEOUTS_S = {"run_tolerance_analysis": 3600.0, "write_tolerance_report": 3600.0}
 
 
 class LinkUnavailable(Exception):
@@ -169,7 +172,8 @@ class LinkClient:
             raise LinkUnavailable(str(error)) from error
 
         try:
-            connection.sock.settimeout(CALL_TIMEOUT_S)  # connected; now allow for a slow answer
+            # Connected: now allow for a slow answer.
+            connection.sock.settimeout(CALL_TIMEOUT_S + EXTRA_TIMEOUTS_S.get(tool_name, 0.0))
             body = json.dumps({"tool": tool_name, "arguments": arguments})
             connection.request("POST", "/call", body, {TOKEN_HEADER: endpoint["token"]})
             response = connection.getresponse()

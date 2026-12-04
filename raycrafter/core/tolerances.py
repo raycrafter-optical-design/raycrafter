@@ -1,0 +1,352 @@
+"""Reading and editing a design's tolerance set (#252): each lens's tolerances and their basis.
+
+The tolerance set itself (``tolerance_set.ToleranceSet``, ``OpticalState.tolerances``) holds
+only what the user has chosen. ``lens_tolerances`` fills in the rest: the mounting defaults of
+the set, and the manufacturing tolerances of the lens's vendor (``vendor_tolerances``). Each
+value comes with its basis, which the report quotes.
+
+The editing rules (``set_tolerances``, ``set_element_tolerances``) check every value and raise
+``ValueError`` with a reason; ``OpticalModel`` wraps them. It has no Qt code.
+"""
+
+from __future__ import annotations
+
+import copy
+import math
+from collections.abc import Mapping
+from dataclasses import dataclass, replace
+
+from raycrafter.core.state import OpticalState, PlacedLens
+from raycrafter.core.tolerance_set import (
+    MAX_MONTE_CARLO_BUILDS,
+    TOLERANCE_NAMES,
+    ElementTolerances,
+)
+
+THORLABS = "Thorlabs"
+ARCMIN_DEG = 1.0 / 60.0
+
+
+@dataclass(frozen=True)
+class VendorTolerances:
+    """A vendor's manufacturing tolerances for a family of lenses, and where each comes from
+    (the ``*_basis`` text, quoted by the report beside the value)."""
+
+    focal_length_percent: float
+    singlet_centre_thickness_mm: float
+    doublet_centre_thickness_mm: float
+    wedge_deg: float
+    focal_length_basis: str
+    singlet_thickness_basis: str
+    doublet_thickness_basis: str
+    wedge_basis: str
+
+
+# The issue's table (#252): Thorlabs gives +-1 % on focal length, +-0.1 mm on the centre
+# thickness of its CaF2 singlets and < 3' of centration; +-0.2 mm for a doublet is assumed.
+VENDOR_TOLERANCES = {
+    THORLABS: VendorTolerances(
+        focal_length_percent=1.0,
+        singlet_centre_thickness_mm=0.1,
+        doublet_centre_thickness_mm=0.2,
+        wedge_deg=3.0 * ARCMIN_DEG,
+        focal_length_basis="Thorlabs spec: focal length ±1%",
+        singlet_thickness_basis="Thorlabs spec: singlet centre thickness ±0.1 mm",
+        doublet_thickness_basis="assumed for a Thorlabs doublet: centre thickness ±0.2 mm",
+        wedge_basis="Thorlabs spec: centration < 3′",
+    ),
+}
+# Every other lens: the same typical catalogue figures, but assumed. Check the vendor's own.
+TYPICAL_TOLERANCES = VendorTolerances(
+    focal_length_percent=1.0,
+    singlet_centre_thickness_mm=0.1,
+    doublet_centre_thickness_mm=0.2,
+    wedge_deg=3.0 * ARCMIN_DEG,
+    focal_length_basis="assumed: a typical catalogue focal length ±1% (check the vendor's spec)",
+    singlet_thickness_basis="assumed: a typical singlet's ±0.1 mm (check the vendor's spec)",
+    doublet_thickness_basis="assumed: a typical doublet's ±0.2 mm (check the vendor's spec)",
+    wedge_basis="assumed: a typical centration < 3′ (check the vendor's spec)",
+)
+IDEAL_BASIS = "an ideal lens has no glass"
+FLAT_BASIS = "a flat element has no power"
+MOUNTING_BASIS = "the design's mounting tolerance"
+OWN_BASIS = "set for this lens"
+
+
+@dataclass(frozen=True)
+class LensTolerances:
+    """Every tolerance of one lens (± each), with the basis of each (``TOLERANCE_NAMES``).
+
+    A tolerance that means nothing for the lens is 0: an ideal (paraxial) lens has no thickness
+    or wedge, a flat window no focal length, and the last element no gap behind it (the gap to
+    the image plane is refocused).
+    """
+
+    decentre_mm: float
+    tilt_deg: float
+    gap_mm: float
+    focal_length_percent: float
+    centre_thickness_mm: float
+    wedge_deg: float
+    basis: dict[str, str]
+
+    def to_dict(self) -> dict:
+        """The tolerances and their bases, for scripts and agents."""
+        return {name: getattr(self, name) for name in TOLERANCE_NAMES} | {"basis": dict(self.basis)}
+
+
+def vendor_tolerances(lens: PlacedLens) -> VendorTolerances:
+    """The manufacturing tolerances of a lens's vendor (``TYPICAL_TOLERANCES`` if unknown)."""
+    return VENDOR_TOLERANCES.get(lens.vendor or "", TYPICAL_TOLERANCES)
+
+
+def glass_count(lens: PlacedLens) -> int:
+    """How many glasses a lens is made of: 1 for a singlet, 2 for a doublet; 0 if ideal."""
+    return sum(surface.material_after != "air" for surface in lens.surfaces[:-1])
+
+
+def lens_tolerances(state: OpticalState, element_index: int) -> LensTolerances:
+    """The tolerances of one lens: its own where set, else the defaults (module docstring).
+
+    Raises
+    ------
+    ValueError
+        If the element is not a lens.
+    """
+    lens = _lens(state, element_index)
+    tolerances = state.tolerances
+    own = tolerances.element_tolerances.get(lens.element_id, ElementTolerances())
+    vendor = vendor_tolerances(lens)
+    has_power = lens.is_paraxial or any(math.isfinite(s.radius) for s in lens.surfaces)
+    if glass_count(lens) > 1:
+        thickness = (vendor.doublet_centre_thickness_mm, vendor.doublet_thickness_basis)
+    else:
+        thickness = (vendor.singlet_centre_thickness_mm, vendor.singlet_thickness_basis)
+    defaults = {
+        "decentre_mm": (tolerances.decentre_mm, MOUNTING_BASIS),
+        "tilt_deg": (tolerances.tilt_deg, MOUNTING_BASIS),
+        "gap_mm": (tolerances.gap_mm, MOUNTING_BASIS),
+        "focal_length_percent": (
+            (vendor.focal_length_percent, vendor.focal_length_basis)
+            if has_power
+            else (0.0, FLAT_BASIS)
+        ),
+        "centre_thickness_mm": (0.0, IDEAL_BASIS) if lens.is_paraxial else thickness,
+        "wedge_deg": (0.0, IDEAL_BASIS)
+        if lens.is_paraxial
+        else (vendor.wedge_deg, vendor.wedge_basis),
+    }
+    values, basis = {}, {}
+    for name in TOLERANCE_NAMES:
+        own_value = getattr(own, name)
+        values[name], basis[name] = defaults[name] if own_value is None else (own_value, OWN_BASIS)
+    if element_index == len(state.elements) - 1:
+        values["gap_mm"], basis["gap_mm"] = 0.0, "the gap to the image plane is refocused"
+    return LensTolerances(**values, basis=basis)
+
+
+def set_tolerances(
+    state: OpticalState,
+    decentre_mm: float | None = None,
+    tilt_deg: float | None = None,
+    gap_mm: float | None = None,
+    compensator_gaps: list[int] | None = None,
+    auto_pick_gap: bool | None = None,
+    included_tolerances: list[str] | None = None,
+    monte_carlo_builds: int | None = None,
+    seed: int | None = None,
+    wavelengths_nm: list[float] | None = None,
+    strehl_drop: float | None = None,
+) -> None:
+    """Change the design's tolerance set; each value left as None stays as it is.
+
+    Parameters
+    ----------
+    decentre_mm, tilt_deg, gap_mm : float, optional
+        The mounting tolerances of every lens without its own (± each, >= 0).
+    compensator_gaps : list of int, optional
+        Element indices: the gap behind each is shimmed at assembly. [] for none (then the
+        image plane alone is refocused, unless ``auto_pick_gap``). A gap behind the last
+        element is the image plane's, always refocused, so it cannot be one.
+    auto_pick_gap : bool, optional
+        Pick the gap that best takes up focal-length errors when none is chosen.
+    included_tolerances : list of str, optional
+        Which kinds of tolerance to draw errors from (``TOLERANCE_NAMES``).
+    monte_carlo_builds : int, optional
+        How many builds to simulate (1 to MAX_MONTE_CARLO_BUILDS).
+    seed : int, optional
+        Of the random numbers.
+    wavelengths_nm : list of float, optional
+        The criterion's wavelengths; [] for that of the field the field grid is made from.
+    strehl_drop : float, optional
+        The loss of Strehl ratio each error may cause in the holder spec (0 to 1).
+
+    Raises
+    ------
+    ValueError
+        For a value out of range; nothing is changed then.
+    """
+    tolerances = replace(state.tolerances)
+    for name, value in (("decentre_mm", decentre_mm), ("tilt_deg", tilt_deg), ("gap_mm", gap_mm)):
+        if value is not None:
+            setattr(tolerances, name, _checked_tolerance(name, value))
+    if compensator_gaps is not None:
+        tolerances.compensator_gaps = [
+            state.elements[index].element_id for index in _checked_gaps(state, compensator_gaps)
+        ]
+    if auto_pick_gap is not None:
+        tolerances.auto_pick_gap = bool(auto_pick_gap)
+    if included_tolerances is not None:
+        unknown = [name for name in included_tolerances if name not in TOLERANCE_NAMES]
+        if unknown:
+            raise ValueError(
+                f"Unknown kinds of tolerance {unknown}: choose from {', '.join(TOLERANCE_NAMES)}"
+            )
+        tolerances.included_tolerances = [n for n in TOLERANCE_NAMES if n in included_tolerances]
+    if monte_carlo_builds is not None:
+        if not 1 <= int(monte_carlo_builds) <= MAX_MONTE_CARLO_BUILDS:
+            raise ValueError(f"The number of builds must be from 1 to {MAX_MONTE_CARLO_BUILDS}")
+        tolerances.monte_carlo_builds = int(monte_carlo_builds)
+    if seed is not None:
+        tolerances.seed = int(seed)
+    if wavelengths_nm is not None:
+        if any(not value > 0.0 for value in wavelengths_nm):
+            raise ValueError("Every wavelength must be above 0 nm")
+        tolerances.wavelengths_nm = [float(value) for value in wavelengths_nm]
+    if strehl_drop is not None:
+        if not 0.0 < strehl_drop < 1.0:
+            raise ValueError("The loss of Strehl ratio must be above 0 and below 1")
+        tolerances.strehl_drop = float(strehl_drop)
+    state.tolerances = tolerances
+
+
+def set_element_tolerances(
+    state: OpticalState, element_index: int, reset: bool = False, **values: float | None
+) -> None:
+    """Give one lens its own tolerances (± each, ``TOLERANCE_NAMES`` as keywords); a value left
+    out or None stays as it is. With ``reset`` its own values are cleared first, so it takes the
+    defaults again for every one not given.
+
+    Raises
+    ------
+    ValueError
+        If the element is not a lens, a name is unknown or a value is negative.
+    """
+    lens = _lens(state, element_index)
+    unknown = [name for name in values if name not in TOLERANCE_NAMES]
+    if unknown:
+        raise ValueError(
+            f"Unknown kinds of tolerance {unknown}: choose from {', '.join(TOLERANCE_NAMES)}"
+        )
+    own = dict(state.tolerances.element_tolerances)
+    if reset:
+        own.pop(lens.element_id, None)
+    current = own.get(lens.element_id, ElementTolerances())
+    changes = {
+        name: _checked_tolerance(name, value) for name, value in values.items() if value is not None
+    }
+    updated = replace(current, **changes)
+    if updated.is_empty:
+        own.pop(lens.element_id, None)
+    else:
+        own[lens.element_id] = updated
+    state.tolerances = replace(state.tolerances, element_tolerances=own)
+
+
+def with_tolerances(
+    state: OpticalState,
+    settings: Mapping[str, object] | None = None,
+    element_settings: Mapping[int, Mapping[str, float | None]] | None = None,
+) -> OpticalState:
+    """A copy of the design with its tolerance set changed, for a run with other inputs; the
+    design itself (and its saved set) is not changed.
+
+    Parameters
+    ----------
+    state : OpticalState
+        The design.
+    settings : mapping, optional
+        Keyword arguments of ``set_tolerances``.
+    element_settings : mapping of int to mapping, optional
+        By element index, keyword arguments of ``set_element_tolerances`` (``reset`` too).
+
+    Raises
+    ------
+    ValueError
+        As ``set_tolerances`` and ``set_element_tolerances`` do.
+    """
+    changed = copy.copy(state)  # the set is replaced, never changed in place, so this will do
+    if settings:
+        set_tolerances(changed, **settings)  # type: ignore[arg-type]
+    for index, values in (element_settings or {}).items():
+        values = dict(values)
+        reset = bool(values.pop("reset", False))
+        set_element_tolerances(changed, int(index), reset, **values)
+    return changed
+
+
+def compensator_gap_indices(state: OpticalState) -> list[int]:
+    """The element indices of the gaps chosen as compensators that are still on the bench, and
+    not the last (whose gap, to the image plane, is always refocused)."""
+    return [
+        index
+        for index, element in enumerate(state.elements[:-1])
+        if element.element_id in state.tolerances.compensator_gaps
+    ]
+
+
+def tolerance_set_summary(state: OpticalState) -> dict:
+    """The whole tolerance set in plain numbers, every lens's tolerances resolved, for scripts
+    and agents (and the report's assumptions)."""
+    tolerances = state.tolerances
+    return {
+        "decentre_mm": tolerances.decentre_mm,
+        "tilt_deg": tolerances.tilt_deg,
+        "gap_mm": tolerances.gap_mm,
+        "compensator_gaps": compensator_gap_indices(state),
+        "auto_pick_gap": tolerances.auto_pick_gap,
+        "included_tolerances": list(tolerances.included_tolerances),
+        "monte_carlo_builds": tolerances.monte_carlo_builds,
+        "seed": tolerances.seed,
+        "wavelengths_nm": list(tolerances.wavelengths_nm),
+        "strehl_drop": tolerances.strehl_drop,
+        "lenses": [
+            {"element": index, "name": element.name, **lens_tolerances(state, index).to_dict()}
+            for index, element in enumerate(state.elements)
+            if isinstance(element, PlacedLens)
+        ],
+    }
+
+
+def _lens(state: OpticalState, element_index: int) -> PlacedLens:
+    """The lens at an index; ValueError for no element or one that is not a lens."""
+    if not 0 <= element_index < len(state.elements):
+        raise ValueError(f"There is no element {element_index}")
+    element = state.elements[element_index]
+    if not isinstance(element, PlacedLens):
+        raise ValueError(
+            f"Element {element_index} ({element.name}) is not a lens: it has no tolerances"
+        )
+    return element
+
+
+def _checked_tolerance(name: str, value: float) -> float:
+    """A tolerance as a float; ValueError if it is negative or not a number."""
+    number = float(value)
+    if not math.isfinite(number) or number < 0.0:
+        raise ValueError(f"The tolerance {name} must be a number of at least 0, not {value!r}")
+    return number
+
+
+def _checked_gaps(state: OpticalState, indices: list[int]) -> list[int]:
+    """The element indices of compensator gaps; ValueError for one that is not a gap."""
+    checked = []
+    for index in indices:
+        if not 0 <= index < len(state.elements):
+            raise ValueError(f"There is no element {index}")
+        if index == len(state.elements) - 1:
+            raise ValueError(
+                "The gap behind the last element is the image plane's, which is always refocused"
+            )
+        checked.append(int(index))
+    return sorted(set(checked))

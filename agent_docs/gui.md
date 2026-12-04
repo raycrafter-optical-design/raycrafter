@@ -6,7 +6,7 @@ Tests: unit `test_scaled_slider` `test_compile_notice` `test_view_3d` `test_gui_
 `test_recent_files`; all of
 `tests/test_integration/gui/` (fixtures in its `conftest.py`, shared helpers `helpers.py`, one
 file per area: ipython, placing, gaps, assemblies, fields, lens_browser, side_view, files, undo,
-report_3d, window, apertures, fold_mirrors, windows_media, detector, drop_downs, stop, key_planes, sweeps, footprint_diagram, focal_rays, named_designs, teaching, lessons, focus_notice, availability, image_surface). A new GUI test goes in its area's file.
+report_3d, window, apertures, fold_mirrors, windows_media, detector, drop_downs, stop, key_planes, sweeps, footprint_diagram, focal_rays, named_designs, teaching, lessons, focus_notice, availability, image_surface, tolerancing). A new GUI test goes in its area's file.
 
 ## Layout of the window (MW)
 - Left: `ToolPalette` (`g.tool_palette`; `Tool` enum). Top: `ContextBar` (`g.context_bar`;
@@ -19,7 +19,7 @@ report_3d, window, apertures, fold_mirrors, windows_media, detector, drop_downs,
 - Status bar: `StatusReadouts` (`g.status_readouts`): image plane, then the image's or, while
   the output is collimated, the output's (`collimation_status_texts`), with a tooltip. SV bottom-right: trace and draw times in ms.
 - MW delegates menus and tools to helper objects that "carry out X on the window's model":
-  `ToolActions`, `FileActions`, `GapOptimiser`, `LensReplacer`, `ReportActions`, `AgentLink`.
+  `ToolActions`, `FileActions`, `GapOptimiser`, `LensReplacer`, `ReportActions`, `ToleranceActions`, `AgentLink`.
 
 ## Map (one line each; details in module docstrings)
 - `main_window`: MW; menus (`build_element_menu` `build_gap_menu` `build_detector_menu`);
@@ -109,6 +109,11 @@ report_3d, window, apertures, fold_mirrors, windows_media, detector, drop_downs,
 - `glass_readout`: `GlassReadout`, the button at the right of the status bar (transmission and
   GDD of the selected fld; slow path only; hidden with no real glass). `glass_dialog`:
   `GlassDialog`, per lens, with the input pulse duration (#87, #88).
+- `tolerance_actions` (#252): View > Tolerance analysis: `ToleranceDialog` (mounting tolerances,
+  compensator, Monte Carlo builds and seed; written to `OS.tolerances` via OM, so saved and
+  undoable), then `ToleranceActions.start`: `r.tolerance_process` on a thread that only waits,
+  progress by Qt signal to a cancellable `QProgressDialog`, report written to a temp file and
+  opened in the browser.
 - `image_simulation_window`: `ImageSimulationWindow` (View > Image simulation, #125): traces
   on Render, then renders in a `QThread` (numpy only) with a progress bar (the one button reads
   Stop meanwhile); marked

@@ -2,10 +2,10 @@
 
 ## Scope
 `raycrafter.api` `raycrafter.analysis_methods` `raycrafter.aperture_methods` `raycrafter.assembly_methods`
-`raycrafter.detector_methods` `raycrafter.fold_mirror_methods` `raycrafter.sweep_methods` `raycrafter.collimation_methods` `raycrafter.named_design_methods` `raycrafter.stop_methods` `raycrafter.plane_methods` `raycrafter.field_methods` `raycrafter.gap_methods` `raycrafter.glass_methods` `raycrafter.wavefront_methods` `raycrafter.polychromatic_methods` `raycrafter.image_methods` `raycrafter.label_methods` `raycrafter.window_methods` `raycrafter.medium_methods` `raycrafter.material_info`
+`raycrafter.detector_methods` `raycrafter.fold_mirror_methods` `raycrafter.sweep_methods` `raycrafter.collimation_methods` `raycrafter.named_design_methods` `raycrafter.stop_methods` `raycrafter.plane_methods` `raycrafter.field_methods` `raycrafter.gap_methods` `raycrafter.glass_methods` `raycrafter.wavefront_methods` `raycrafter.polychromatic_methods` `raycrafter.image_methods` `raycrafter.label_methods` `raycrafter.window_methods` `raycrafter.medium_methods` `raycrafter.tolerance_methods` `raycrafter.material_info`
 `raycrafter.design_files` `raycrafter.__init__` `raycrafter.worker_process` `ct.*` `m.*`. Window end of the link: `g.agent_link`
 (gui.md).
-Tests: unit `test_api` `test_mcp_tools` `test_mcp_server` `test_agent_link` `test_fold_mirror_api` `test_windows_media_api`;
+Tests: unit `test_api` `test_mcp_tools` `test_mcp_server` `test_agent_link` `test_fold_mirror_api` `test_windows_media_api` `test_tolerance_tools`;
 integration `test_tool_process`; gui `test_window` (agent edits the open window) and
 `test_agent_activity`. `test_api` runs the docstring examples of `Bench`, every `*_methods` mixin,
 `design_files` and `l.selection`.
@@ -65,6 +65,17 @@ integration `test_tool_process`; gui `test_window` (agent edits the open window)
   wraps it as an image). Bench side: `raycrafter.image_methods`.
 - `ct.polychromatic_tools`: `DesignTools` mixin: `get_polychromatic_spot`,
   `get_polychromatic_mtf`, `get_focal_shift`. Bench side: `raycrafter.polychromatic_methods`.
+- `ct.tolerance_tools` (#252): `DesignTools` mixin: `get_tolerances`, `set_tolerances` and
+  `set_element_tolerances` (editing: the saved set), `run_tolerance_analysis` (any input changed
+  for one run, `c.tolerances.with_tolerances`; `c.tolerance_advice.result_and_advice`, every
+  build's values only with `include_builds`), `evaluate_errors` (what-if, element keys as text,
+  `c.perturbation.errors_from_plain`), `write_tolerance_report`. The last three are background
+  tools, with `ct.link.EXTRA_TIMEOUTS_S` for the long ones; `OWN_WORKER_TOOL_NAMES` (the
+  analysis, the report) run in a worker of their own (`g.agent_link.AgentLink.process_for`), so
+  other background tools are not kept waiting. Bench side:
+  `raycrafter.tolerance_methods` (`tolerances`, `set_tolerances`, `set_element_tolerances`,
+  `tolerance_analysis` -> `ToleranceResult`, `tolerance_advice`, `what_if`,
+  `write_tolerance_report`; analyses run locally on `_state()`).
 - `ct.wavefront_tools`: `DesignTools` mixin: `get_psf`, `get_wavefront_vs_field`. Bench side:
   `raycrafter.wavefront_methods`.
 - `ct.sweep_tools`: `DesignTools` mixin: `get_footprint` (the field of view), `get_rms_vs_field`,
@@ -75,7 +86,8 @@ integration `test_tool_process`; gui `test_window` (agent edits the open window)
   `ct.tools.BACKGROUND_TOOL_NAMES`, called over the link, run on a copy of the window's design in
   a worker process, so the window does not freeze (#127).
 - `raycrafter.worker_process`: `WorkerProcess`, `run_worker`: a second Python process fed lines
-  of JSON; used by `ct.tool_process` and `r.report_process`.
+  of JSON; used by `ct.tool_process`, `r.report_process` and `r.tolerance_process`. A long job may
+  send `progress_line`s before its reply (`exchange(on_progress=...)`, #252).
 - `ct.link`: localhost HTTP link (`LinkServer` in the window, `LinkClient` in MCP/Bench), port and
   token in `~/.raycrafter/agent_link.json` (`RAYCRAFTER_LINK_FILE` overrides; tests point it
   nowhere).

@@ -35,6 +35,10 @@ NOT_COMPARED = {
     "compare_designs",
     "get_plot",
     "get_image_simulation",  # compared as a plot
+    "get_tolerances",  # lists lenses by element index, which a mirror shifts
+    "run_tolerance_analysis",  # minutes long; it runs on c.wavefront, compared here
+    "evaluate_errors",  # needs errors to evaluate
+    "write_tolerance_report",  # needs a path
 }
 # Plots that draw the mirror itself.
 DRAWS_THE_MIRRORS = {"ray_diagram", "teaching"}

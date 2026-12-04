@@ -5,12 +5,13 @@
 `c.glass_path` `c.transmission` `c.dispersion` `c.vignetting` `c.wavefront` `c.ideal_lens_path`
 `c.polychromatic` `c.beam_crossing` `c.image_simulation` `c.focus_curves` `c.availability`
 `c.pupil_fit` `c.best_focus` `c.spot_pupil` `c.seidel` `c.wavefront_map` `c.encircled_energy`
-`c.telecentricity` `c.pupil_density` `c.footprint_diagram`.
+`c.telecentricity` `c.pupil_density` `c.footprint_diagram` `c.tolerancing` `c.tolerance_analyses`
+`c.tolerance_advice`.
 Tests: unit `test_spot_weights` `test_pupil_fit` `test_physics` `test_fast_trace` `test_distortion` `test_field_sweep`
 `test_back_aperture` `test_collimation` `test_focal_rays` `test_overlays` `test_glass` `test_vignetting` `test_wavefront`
 `test_ray_fan_edges` `test_ideal_lens_path` `test_media_analyses` `test_polychromatic` `test_beam_crossing` `test_image_simulation`
 `test_availability` `test_mtf` `test_fold_mirror_analyses` `test_field_curvature` `test_seidel`
-`test_wavefront_map` `test_encircled_energy` `test_telecentricity` `test_psf_cut_beam` `test_pupil_density` `test_footprint_diagram`; gui `test_report_3d` (distortion tab), `test_availability`. A new analysis needs a check against a known value (CLAUDE.md).
+`test_wavefront_map` `test_encircled_energy` `test_telecentricity` `test_psf_cut_beam` `test_pupil_density` `test_footprint_diagram` `test_tolerancing` (+ `tests/scan_lenses.py`, #252's scan lenses D and original) `test_tolerance_analyses`, integration `test_tolerance_run` (Monte Carlo, report); gui `test_report_3d` (distortion tab), `test_availability`. A new analysis needs a check against a known value (CLAUDE.md).
 
 ## Map
 - `c.analysis`: result dataclasses (`SpotResult` `RayPaths` `SystemSummary` `FNumberResult`
@@ -95,8 +96,8 @@ choose, as Zemax's plot, else -1 to 1) and
 - `c.best_focus`: where straight rays have their smallest RMS, from positions and slopes:
   `best_focus_offset` (flat), `best_offset_on_image` (curved IP). Used by `c.focusing`,
   `c.focal_rays`, `c.focus_curves`, `c.key_planes`; its own module so they import no cycle.
-- `c.overlays`: `exit_pupil_distance_mm` (the exit pupil from the chief ray's end point and
-  direction; for `c.wavefront`); `compute_annotations` -> `Annotations` (teaching overlays, #85): real chief and
+- `c.overlays`: `exit_pupil_distance_mm` (the exit pupil from where a near-axis chief ray and the
+  axis ray separate, so a misaligned build (#252) keeps it; for `c.wavefront`); `compute_annotations` -> `Annotations` (teaching overlays, #85): real chief and
   marginal rays (aimed through the stop), stop and paraxial pupils (near-axis rays' axis
   crossings), cardinal points (OL paraxial of the lenses alone) and lengths; groups `RAYS`
   `PUPILS` `CARDINAL` `LENGTHS`. Wording in `r.explanations.TEACHING_EXPLANATIONS`.
@@ -173,6 +174,32 @@ choose, as Zemax's plot, else -1 to 1) and
   the lenses: crossing z against angle, movement on any plane, plane of least movement, and for
   two lenses or asms how far the planes are from a 4f relay's focal points (`PlaneOffset`).
   Report only (`r.crossing_report`); no panel or script access yet.
+- `c.tolerancing` (#252): one build and its criterion. `field_grid` -> `FieldGrid` (13 points:
+  axis, +-x/+-y at half and full field, 4 diagonals at full, from the largest fld; criterion
+  wavelengths); `tolerancing_unavailable_reason`; `evaluate_build(OS, grid, errors, gaps)` ->
+  `BuildResult`: the shimmed gaps set first (`_set_gap`: parabolic search of the fields' mean
+  wavefront variance at their common focus, within +-`GAP_SEARCH_SPAN_MM` and
+  `MIN_COMPENSATOR_GAP_MM` above touching), then the IP refocused on the build's own focus
+  (`_best_common_focus`: minimax of the Marechal estimate over the fields, from each wave's
+  exact variance parabola in defocus), then the PSF-peak Strehl ratio of each field
+  (`STREHL_PUPIL_SAMPLES`, refined at `FINE_PUPIL_SAMPLES` where steep) and the focal surface
+  (tilt, P-V, flatness), axis image shift and angle, field scale, and `refocus_mm` (focus
+  travel: from where `perturbed` put the IP, which gap/thickness errors and the shim move with the
+  rear). Grid points off the y axis are beams leaning their way, swung by `swung_to_angle` to the
+  whole angle (pivot and vignetting as in y).
+- `c.tolerance_analyses` (#252): `run_tolerance_analysis(OS, progress, monte_carlo)` ->
+  `ToleranceResult` (`to_dict` for Bench/MCP): sensitivity refocus-only and compensated
+  (`SensitivityRow`, x/y twins of a round design computed once, `is_round`), auto-pick of a
+  gap to shim (`AUTO_PICK_GAIN`), holder spec / inverse sensitivity (`HolderLimit`: the size
+  at which the worst Strehl drops by `strehl_drop`, log-log bracket search to
+  `MOST_LIMIT_FACTOR` x tolerance), seeded Monte Carlo (`MonteCarloResult`, uniform in each
+  +-tolerance, with a refocus-only twin when gaps are shimmed). `error_terms`;
+  `evaluate_errors` = what-if of one set of errors against the design.
+- `c.tolerance_advice` (#252): `advise(ToleranceResult)` -> `ToleranceAdvice`, the verdict:
+  quality of a build (Monte Carlo p10/p50, else estimated from the sensitivities), each
+  error's `HolderAdvice` status (`MUST` limit < tolerance, `CARE` within `CARE_FACTOR`,
+  `RELAXED`), `ShimAdvice` (gap change covering 90/95 % of builds), focal tilt and edge
+  defocus, image shift, refocus travel. `result_and_advice` = every number for Bench/MCP.
 - `c.ideal_lens_path`: WORKAROUND for OL #1248: `path_correction` puts right the traced rays'
   optical paths at paraxial lenses, used by `trace_wavefronts` only (`optiland_fix.md`): the line
   integral of the change in optical direction cosines across the lens, along the straight line
@@ -261,6 +288,12 @@ result's `airy_note`, `figures.note_airy`, `analysis_panels.show_airy_note`).
    `r.html_report`, `ct.sweep_tools.get_footprint_diagram`, `Bench.footprint_diagram`.
 
 ## Rules and pitfalls
+- **Tolerancing (#252)** takes minutes: never on the fast or slow path, only on request, in a
+  worker (`r.tolerance_process`) or a background tool. It is of the whole design at the IP (the
+  EP is ignored). A new kind of build error goes in `c.perturbation.ERROR_KINDS` (applied in
+  `perturbed` or `misalign`), a tolerance for it in `c.tolerance_set.TOLERANCE_NAMES` and
+  `ERRORS_OF_TOLERANCE`, its default in `c.tolerances.lens_tolerances`, its words in
+  `c.tolerance_analyses.ERROR_WORDS` and the report's `TOLERANCE_WORDS` / `ERROR_OF_COLUMN`.
 - **The evaluation plane** (#245, bench.md `c.evaluation_plane`): spot, through-focus, focus rays,
   PSF, MTF, ray fan, field of view, RMS/field, field curvature, distortion, Strehl/field, colour,
   vignetting, availability, and the report's wavefront map, OPD fan, encircled energy and angle of
@@ -888,3 +921,24 @@ W: Rob: on the 4f scan system the points covered the whole area, unlike Zemax's 
 D: `spot_pupil(rings=SPOT_RINGS)`, `trace_fast(spot_rings=)`, `refit_sparse_spots(rings=)`, `Bench.spots(rings=None)`; the GUI default stays 6 (127 rays).
 W: Zemax's spot plots use 10 rings (331 rays) so dots did not line up and only rings 3 and 6 paired with Zemax's 5 and 10. Drawn rays have area 0, so RMS and centroid are unchanged by `rings` (tested).
 N: only `Bench.spots` exposes it; other analyses keep 6. Ring r has 6r points from angle 0, as Zemax's and evaluation's `hexapolar_index` (checked against a Zemax rays_at_image.csv).
+
+### 261204 Tolerancing scores builds with RaCr's own wavefront (#252)
+D: the criterion is the worst Strehl ratio over 13 field points (+-x, +-y, diagonals, from the
+largest field) from `c.wavefront` (equal-area pupil grid); the IP is refocused around each build's
+own focus; a shimmed gap stays above a physical minimum; the x/y twins of the holder spec are
+computed once.
+W: the issue (and its prototype's pitfalls): the report must agree with the window; a fixed
+refocus window and rim-heavy hexapolar sampling gave wrong yields; inverse sensitivity is slow.
+
+### 261204 Compensators, draws and the verdict of tolerancing (#252)
+D: the IP is put at the minimax of the Marechal estimate over the fields; a shimmed gap minimises
+the mean wavefront variance (+-2 mm, >= 0.1 mm from touching; auto-pick needs a gain of 0.01).
+Focus travel is measured from where the build puts the IP. Monte Carlo errors are uniform within
++-tolerance. Without a Monte Carlo, build = design - RSS of the losses at tolerance (x, y each).
+W: Rob delegated the choice (261204). Minimax protects the worst field; a mean is smooth to search.
+
+### 261204 Tolerancing defaults and thresholds (#252)
+D: 500 builds, seed 1, Strehl drop 0.02, decentre 50 um, tilt 3', gap 50 um; holder search to 16x
+the tolerance; verdict excellent / good / fair at p10 >= 0.9 / 0.8 / 0.6, "take care" below 2x;
+non-Thorlabs lenses get the same figures marked "assumed"; Strehl at 33 pupil samples, 129 if steep.
+W: Rob delegated the choice (261204). Typical catalogue and holder figures; 0.8 = Marechal.

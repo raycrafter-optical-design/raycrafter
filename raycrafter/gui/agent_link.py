@@ -12,6 +12,8 @@ The GUI thread can do nothing else while it runs a call, so the analyses that ca
 (``BACKGROUND_TOOL_NAMES``) are not run there. The GUI thread only takes a copy of the design;
 the server thread then waits while a separate process works on the copy
 (``raycrafter.control.tool_process``), and the status bar says so (``g.agent_activity``).
+That process runs one call at a time, so the tools that take minutes (``OWN_WORKER_TOOL_NAMES``,
+a tolerance analysis) have a second one, and the other analyses are not kept waiting.
 """
 
 from __future__ import annotations
@@ -24,12 +26,13 @@ from typing import cast
 
 from PyQt6.QtCore import QObject, pyqtSignal
 
-from raycrafter.control.link import LinkServer
+from raycrafter.control.link import EXTRA_TIMEOUTS_S, LinkServer
 from raycrafter.control.tool_process import ToolProcess, design_snapshot
 from raycrafter.control.tools import (
     BACKGROUND_TOOL_NAMES,
     EDITING_TOOL_NAMES,
     LINK_ONLY_TOOL_NAMES,
+    OWN_WORKER_TOOL_NAMES,
     TOOL_NAMES,
     DesignTools,
 )
@@ -73,6 +76,7 @@ class AgentLink(QObject):
         self.sender_name = sender
         self.tools = DesignTools(window.model)
         self.tool_process = ToolProcess()  # starts its process when first used
+        self.long_tool_process = ToolProcess()  # for OWN_WORKER_TOOL_NAMES alone
         self.server = LinkServer(self._handle_on_server_thread, endpoint_path)
         # Emitted from a server thread and received here (the GUI thread), so Qt queues them.
         self._request_received.connect(self._run_on_gui_thread)
@@ -87,6 +91,7 @@ class AgentLink(QObject):
         """Stop listening, remove the endpoint file and stop any analysis under way."""
         self.server.stop()
         self.tool_process.close()
+        self.long_tool_process.close()
 
     # ------------------------------------------------------------------ on a server thread
 
@@ -100,14 +105,21 @@ class AgentLink(QObject):
 
     def _run_in_background(self, tool_name: str, arguments: dict) -> object:
         """Run a slow analysis in the worker process, on the design as it is now."""
-        deadline = time.monotonic() + REQUEST_TIMEOUT_S  # for the copy and the analysis
+        # For the copy and the analysis; a tolerance analysis may take much longer.
+        deadline = time.monotonic() + REQUEST_TIMEOUT_S + EXTRA_TIMEOUTS_S.get(tool_name, 0.0)
         design = cast(dict, self._wait_for_gui_thread(lambda: design_snapshot(self.window.model)))
         self._background_started.emit(tool_name)
         try:
             time_left_s = max(deadline - time.monotonic(), 0.0)
-            return self.tool_process.call(tool_name, arguments, design, time_left_s)
+            return self.process_for(tool_name).call(tool_name, arguments, design, time_left_s)
         finally:
             self._background_finished.emit(tool_name)
+
+    def process_for(self, tool_name: str) -> ToolProcess:
+        """The worker process a background tool runs in (see the module docstring)."""
+        if tool_name in OWN_WORKER_TOOL_NAMES:
+            return self.long_tool_process
+        return self.tool_process
 
     def _wait_for_gui_thread(self, action: Callable[[], object]) -> object:
         """Hand some work to the GUI thread and wait for its result."""

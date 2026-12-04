@@ -6,7 +6,7 @@
 `g.report_actions`, `g.view_3d` (gui.md).
 Tests: unit `test_scene` `test_plot_geometry` `test_fold_path` `test_folded_drawing` `test_live_report`
 `test_view_3d`;
-integration `test_report.py`; gui `test_report_3d`.
+integration `test_report.py` `test_tolerance_run.py` (tolerance report, worker, Monte Carlo); gui `test_report_3d`.
 
 ## Map
 - `c.plot_geometry`: geometry and label text used by both GUI and report (`axis_ranges`,
@@ -73,6 +73,12 @@ integration `test_report.py`; gui `test_report_3d`.
   (`colour_cards`).
 - `r.html_report`: one self-contained page (`build_report_html`, `build_report_from_data` from
   `state_to_dict` data; an analysis that means nothing shows why, `analysis_card_html`). `r.explanations`: `EXPLANATIONS`, the "?" text per plot.
+- `r.tolerance_report` (#252): the tolerance report, a page of its own (`build_tolerance_report`
+  from a `ToleranceResult`): chips, verdict ("what to do", from `c.tolerance_advice`), yield
+  curve, ranked errors, holder spec table, focal plane, shim, other effects, assumptions and
+  method. Written for the builder: every card has a "?" (`r.tolerance_explanations`,
+  `TOLERANCE_EXPLANATIONS`). Plots: `r.tolerance_figures`. Built in its own worker with progress,
+  `r.tolerance_process` (`ToleranceProcess.run`), as it takes minutes.
 - `r.live_report` (`LiveReport`: keeps one report current) -> `r.report_process` (builds reports
   in a separate Python process, `raycrafter.worker_process`) and `r.live_server` (serves it on 127.0.0.1; page reloads).
 - `r.comparison`: page of named designs side by side (`build_comparison_html`; rows of plots

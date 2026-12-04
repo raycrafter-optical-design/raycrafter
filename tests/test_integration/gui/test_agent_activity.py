@@ -89,3 +89,32 @@ def test_an_analysis_of_the_open_window_comes_back_from_the_other_process(
     run_events_until(application, lambda: not call.is_alive())
     assert outcome["result"].startswith(b"\x89PNG")
     assert agent_link.tool_process._worker._process is not None
+
+
+def test_a_tolerance_analysis_keeps_no_other_analysis_waiting(
+    application, window_and_link, monkeypatch
+):
+    """A tolerance analysis takes minutes, so it has a worker process of its own (#252)."""
+    _window, agent_link, client = window_and_link
+    release = threading.Event()
+
+    def slow_call(tool_name, arguments, design, timeout_s):
+        release.wait(WAIT_S)
+        return {"done": tool_name}
+
+    monkeypatch.setattr(agent_link.long_tool_process, "call", slow_call)
+    monkeypatch.setattr(
+        agent_link.tool_process, "call", lambda tool_name, *rest: {"done": tool_name}
+    )
+    assert agent_link.process_for("run_tolerance_analysis") is agent_link.long_tool_process
+    assert agent_link.process_for("evaluate_errors") is agent_link.tool_process
+    tolerancing, outcome = start_call(client, "run_tolerance_analysis", {"monte_carlo": False})
+    try:
+        plot, plot_outcome = start_call(client, "get_mtf", {})
+        run_events_until(application, lambda: not plot.is_alive())
+        assert plot_outcome["result"] == {"done": "get_mtf"}
+        assert tolerancing.is_alive()
+    finally:
+        release.set()
+    run_events_until(application, lambda: not tolerancing.is_alive())
+    assert outcome["result"] == {"done": "run_tolerance_analysis"}

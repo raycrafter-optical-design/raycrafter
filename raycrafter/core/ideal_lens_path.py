@@ -120,8 +120,10 @@ def path_correction(
         wavelengths_nm = [float("nan")] * len(groups)
     for surface, focal_length_mm in ideal_lens_surfaces(state):
         lens_surface = optic.surfaces.surfaces[surface]
-        x = np.asarray(optic.surfaces.x[surface], dtype=float)
-        y = np.asarray(optic.surfaces.y[surface], dtype=float)
+        # Across the lens's own axis: a lens decentred for tolerancing (``perturbation``) has
+        # its vertex off the bench's. (Its tilt, minutes of arc, is not taken out.)
+        x = np.asarray(optic.surfaces.x[surface], dtype=float) - float(lens_surface.geometry.cs.x)
+        y = np.asarray(optic.surfaces.y[surface], dtype=float) - float(lens_surface.geometry.cs.y)
         # The direction after the surface in front is the direction the ray arrives with.
         direction_z = np.asarray(optic.surfaces.N[surface - 1], dtype=float)
         slope_x = np.asarray(optic.surfaces.L[surface - 1], dtype=float) / direction_z

@@ -1,0 +1,262 @@
+"""The agent tools for tolerancing (#252): the design's tolerance set, the tolerance analysis,
+"what if" builds, and the report.
+
+``DesignTools`` (``raycrafter.control.tools``) inherits them. The analysis and the report run
+on a copy of the design in the background (``BACKGROUND_TOOL_NAMES``), so a run may change its
+inputs (tolerances, errors included, compensators, wavelengths, Monte Carlo builds and seed)
+without changing the design's saved set; ``set_tolerances`` and ``set_element_tolerances``
+change the saved set. Every number comes from the core functions the report and ``Bench`` use
+(``tolerance_analyses``, ``tolerance_advice``).
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import TYPE_CHECKING
+
+from raycrafter.core.model import OpticalModel
+from raycrafter.core.perturbation import ERROR_KINDS, errors_from_plain
+from raycrafter.core.state import OpticalState
+from raycrafter.core.tolerance_advice import advise, result_and_advice
+from raycrafter.core.tolerance_analyses import evaluate_errors, run_tolerance_analysis
+from raycrafter.core.tolerances import (
+    VENDOR_TOLERANCES,
+    tolerance_set_summary,
+    with_tolerances,
+)
+from raycrafter.report.tolerance_report import build_tolerance_report
+
+
+class ToleranceTools:
+    """The tolerance set, analysis and report, for ``DesignTools`` to inherit."""
+
+    model: OpticalModel
+
+    if TYPE_CHECKING:  # provided by DesignTools
+
+        def _element_index(self, element: int | str) -> int: ...
+
+    def get_tolerances(self) -> dict:
+        """The design's tolerance set, saved with it, every lens's tolerances resolved.
+
+        decentre_mm, tilt_deg and gap_mm are the mounting tolerances (± each) of every lens
+        without its own. lenses lists each lens's tolerances (decentre_mm, tilt_deg, gap_mm
+        behind it, focal_length_percent, centre_thickness_mm, wedge_deg) with the basis of
+        each: set for the lens, the mounting default, or its vendor's spec (``vendors``;
+        others are "assumed"). compensator_gaps are element indices whose gap behind is
+        shimmed; with none and auto_pick_gap the analysis picks one. included_tolerances
+        are the kinds of error drawn; wavelengths_nm the criterion's ([] = the largest
+        field's); strehl_drop the loss the holder spec allows. error_kinds names the build
+        errors evaluate_errors takes.
+        """
+        return {
+            **tolerance_set_summary(self.model.state),
+            "vendors": {
+                vendor: {
+                    "focal_length_percent": spec.focal_length_percent,
+                    "singlet_centre_thickness_mm": spec.singlet_centre_thickness_mm,
+                    "doublet_centre_thickness_mm": spec.doublet_centre_thickness_mm,
+                    "wedge_deg": spec.wedge_deg,
+                    "basis": {
+                        "focal_length_percent": spec.focal_length_basis,
+                        "singlet_centre_thickness_mm": spec.singlet_thickness_basis,
+                        "doublet_centre_thickness_mm": spec.doublet_thickness_basis,
+                        "wedge_deg": spec.wedge_basis,
+                    },
+                }
+                for vendor, spec in VENDOR_TOLERANCES.items()
+            },
+            "error_kinds": list(ERROR_KINDS),
+        }
+
+    def set_tolerances(
+        self,
+        decentre_mm: float | None = None,
+        tilt_deg: float | None = None,
+        gap_mm: float | None = None,
+        compensator_gaps: list[int] | None = None,
+        auto_pick_gap: bool | None = None,
+        included_tolerances: list[str] | None = None,
+        monte_carlo_builds: int | None = None,
+        seed: int | None = None,
+        wavelengths_nm: list[float] | None = None,
+        strehl_drop: float | None = None,
+    ) -> dict:
+        """Change the design's saved tolerance set; what is left out stays as it is.
+
+        decentre_mm, tilt_deg (degrees: 3 arcminutes is 0.05) and gap_mm are the mounting
+        tolerances of every lens without its own. compensator_gaps: element indices whose
+        gap behind is shimmed at assembly ([] for none: the image plane alone is refocused,
+        unless auto_pick_gap). included_tolerances: any of decentre_mm, tilt_deg, gap_mm,
+        focal_length_percent, centre_thickness_mm, wedge_deg. monte_carlo_builds 1 to 20000.
+        Returns get_tolerances.
+        """
+        self.model.set_tolerances(
+            decentre_mm=decentre_mm,
+            tilt_deg=tilt_deg,
+            gap_mm=gap_mm,
+            compensator_gaps=compensator_gaps,
+            auto_pick_gap=auto_pick_gap,
+            included_tolerances=included_tolerances,
+            monte_carlo_builds=monte_carlo_builds,
+            seed=seed,
+            wavelengths_nm=wavelengths_nm,
+            strehl_drop=strehl_drop,
+        )
+        return self.get_tolerances()
+
+    def set_element_tolerances(
+        self,
+        element: int | str,
+        reset: bool = False,
+        decentre_mm: float | None = None,
+        tilt_deg: float | None = None,
+        gap_mm: float | None = None,
+        focal_length_percent: float | None = None,
+        centre_thickness_mm: float | None = None,
+        wedge_deg: float | None = None,
+    ) -> dict:
+        """Give one lens (index or id) its own tolerances, saved with the design; a value
+        left out keeps what it has. reset first clears its own values, so it takes the
+        defaults (mounting and vendor) for every one not given. 0 means that error is left
+        out for this lens. Returns get_tolerances.
+        """
+        self.model.set_element_tolerances(
+            self._element_index(element),
+            reset,
+            decentre_mm=decentre_mm,
+            tilt_deg=tilt_deg,
+            gap_mm=gap_mm,
+            focal_length_percent=focal_length_percent,
+            centre_thickness_mm=centre_thickness_mm,
+            wedge_deg=wedge_deg,
+        )
+        return self.get_tolerances()
+
+    def run_tolerance_analysis(
+        self,
+        monte_carlo: bool = True,
+        monte_carlo_builds: int | None = None,
+        seed: int | None = None,
+        compensator_gaps: list[int] | None = None,
+        auto_pick_gap: bool | None = None,
+        included_tolerances: list[str] | None = None,
+        wavelengths_nm: list[float] | None = None,
+        decentre_mm: float | None = None,
+        tilt_deg: float | None = None,
+        gap_mm: float | None = None,
+        strehl_drop: float | None = None,
+        element_tolerances: dict[str, dict] | None = None,
+        include_builds: bool = False,
+    ) -> dict:
+        """The tolerance analysis of the design: how good a real build is, what drives the
+        losses and what to do about it. Slow: about a second per error for the sensitivity
+        and holder spec, and 0.1 to 0.4 s per Monte Carlo build (minutes for the default 500;
+        use fewer builds, or monte_carlo=false, for a quick look).
+
+        Runs with the design's saved tolerance set (get_tolerances), changed for this run
+        only by any argument given (as set_tolerances; element_tolerances maps an element
+        index to set_element_tolerances' values, e.g. {"2": {"decentre_mm": 0.02}}).
+
+        The result: advice (the verdict: quality, nine_in_ten_strehl, holders with status
+        must / care / relaxed, shims with the gap change covering 90 and 95 % of builds,
+        focal-plane tilt and edge defocus, image shift, refocus_range_90_um: the focus travel
+        from where the build puts the image plane), sensitivity (each
+        error alone at ± its tolerance, costliest first: strehl_change with the compensators
+        and refocus_only_strehl_change, focal_tilt_mrad, axis_image_shift_um, ...),
+        holder_spec (each error's limit for a drop of strehl_drop; null = none within 16x),
+        monte_carlo (percentiles, yield, min, max of each quantity; every build's values
+        with include_builds), nominal (the design, per field), compensator_gaps, field_grid,
+        tolerance_set (as used). Strehl ratios are the worst over 13 field points.
+        """
+        state = self._changed_design(
+            dict(
+                monte_carlo_builds=monte_carlo_builds,
+                seed=seed,
+                compensator_gaps=compensator_gaps,
+                auto_pick_gap=auto_pick_gap,
+                included_tolerances=included_tolerances,
+                wavelengths_nm=wavelengths_nm,
+                decentre_mm=decentre_mm,
+                tilt_deg=tilt_deg,
+                gap_mm=gap_mm,
+                strehl_drop=strehl_drop,
+            ),
+            element_tolerances,
+        )
+        data = result_and_advice(run_tolerance_analysis(state, monte_carlo=monte_carlo))
+        if not include_builds and data["monte_carlo"] is not None:
+            del data["monte_carlo"]["per_build"]
+        return data
+
+    def evaluate_errors(
+        self, errors: dict[str, dict[str, float]], compensator_gaps: list[int] | None = None
+    ) -> dict:
+        """What if: one build with the given errors, against the design, both with the same
+        compensators (the image plane refocused, and compensator_gaps shimmed: by default the
+        saved set's; [] for refocus alone).
+
+        errors maps an element index to its errors (error_kinds of get_tolerances), e.g. lens
+        2 decentred 80 um in y and tilted 5 arcminutes about x:
+        {"2": {"decentre_y_mm": 0.08, "tilt_x_deg": 0.0833}}. The result has design and build
+        (worst_strehl and each of the 13 fields' Strehl ratio and RMS wavefront error, the
+        focal plane's tilt and P-V, where the axis is imaged, gap_changes_mm),
+        worst_strehl_change, refocus_um (focus travel: the image plane moved from where the
+        build puts it, i.e. the change of its distance behind the last element),
+        image_plane_shift_um (where it ends up, from the design's), axis_image_shift_um and
+        field_scale_change_percent.
+        """
+        state = self.model.state
+        indexed = {self._element_index(_reference(key)): values for key, values in errors.items()}
+        return evaluate_errors(state, errors_from_plain(indexed), compensator_gaps)
+
+    def write_tolerance_report(
+        self,
+        path: str,
+        title: str = "",
+        monte_carlo: bool = True,
+        monte_carlo_builds: int | None = None,
+        seed: int | None = None,
+        compensator_gaps: list[int] | None = None,
+        auto_pick_gap: bool | None = None,
+    ) -> dict:
+        """Run the tolerance analysis (as run_tolerance_analysis, with the saved set changed
+        by any argument given) and write its report, a self-contained HTML page for whoever
+        builds the design, to path (.html). Returns the path and the advice."""
+        target = Path(path).expanduser()
+        if target.suffix.lower() not in (".html", ".htm"):
+            raise ValueError("The report is an HTML page: give a path ending in .html")
+        state = self._changed_design(
+            dict(
+                monte_carlo_builds=monte_carlo_builds,
+                seed=seed,
+                compensator_gaps=compensator_gaps,
+                auto_pick_gap=auto_pick_gap,
+            ),
+            None,
+        )
+        result = run_tolerance_analysis(state, monte_carlo=monte_carlo)
+        try:
+            target.write_text(build_tolerance_report(result, title), encoding="utf-8")
+        except OSError as error:
+            raise ValueError(f"Could not write {target}: {error}") from error
+        return {"path": str(target), "advice": advise(result).to_dict()}
+
+    def _changed_design(
+        self, settings: dict, element_tolerances: dict[str, dict] | None
+    ) -> OpticalState:
+        """The design with its tolerance set changed for one run (``with_tolerances``)."""
+        given = {name: value for name, value in settings.items() if value is not None}
+        elements = {
+            self._element_index(_reference(key)): values
+            for key, values in (element_tolerances or {}).items()
+        }
+        return with_tolerances(self.model.state, given, elements)
+
+
+def _reference(key: int | str) -> int | str:
+    """An element given as a key of JSON (always text): an index if it is a number, else an
+    id."""
+    if isinstance(key, str) and key.strip().lstrip("-").isdigit():
+        return int(key)
+    return key

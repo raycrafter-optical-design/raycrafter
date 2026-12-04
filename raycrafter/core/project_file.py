@@ -66,6 +66,7 @@ from raycrafter.core.state import (
     raycrafter_version,
 )
 from raycrafter.core.stop import check_stop_fill_fraction
+from raycrafter.core.tolerance_set import tolerances_from_file, tolerances_to_file
 
 FILE_EXTENSION = ".raycrafter"
 FORMAT_NAME = "raycrafter-project"
@@ -88,8 +89,8 @@ FORMAT_NAME = "raycrafter-project"
 # "vignetting" factors and a "pivot_z_mm" (#222, #224); the image surface has a clear
 # aperture: "image_semi_aperture_mm", null for none (#225).
 # 26: the evaluation plane: "evaluation_plane_separate" and "evaluation_z_mm", null if never
-# placed (#245).
-FORMAT_VERSION = 26
+# placed (#245). 27: the tolerance set, "tolerances", null for the defaults (#252).
+FORMAT_VERSION = 27
 # Elements that touch may be listed out of order by this much, from rounding.
 Z_ORDER_TOLERANCE_MM = 1e-9
 
@@ -118,6 +119,7 @@ DESIGN_KEYS = [
     "source_medium",
     "evaluation_plane_separate",
     "evaluation_z_mm",
+    "tolerances",
 ]
 TOP_LEVEL_KEYS = [
     "format",
@@ -328,6 +330,9 @@ def _design_to_dict(state: OpticalState) -> dict:
         "source_medium": state.source_medium,
         "evaluation_plane_separate": state.evaluation_plane_separate,
         "evaluation_z_mm": state.evaluation_z,
+        "tolerances": tolerances_to_file(
+            state.tolerances, [element.element_id for element in state.elements]
+        ),
     }
 
 
@@ -647,6 +652,12 @@ def _design_from_dict(data: dict, prefix: str) -> OpticalState:
         raise ProjectFileError(f"{prefix}gaussian_fill_factor: {error}.") from error
     state.source_medium = _medium(data["source_medium"], f"{prefix}source_medium")
     _read_evaluation_plane(state, data, prefix)
+    try:
+        state.tolerances = tolerances_from_file(
+            data["tolerances"], [element.element_id for element in elements], f"{prefix}tolerances"
+        )
+    except ValueError as error:
+        raise ProjectFileError(f"{error}.") from error
     _check_stop(state.elements, prefix)
     _check_back_aperture(state.elements, prefix)
     problem = source_plane_problem(state)
