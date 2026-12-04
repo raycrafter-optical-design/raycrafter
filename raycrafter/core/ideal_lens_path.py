@@ -40,8 +40,13 @@ and 42 waves rms): straight lines from the vertex leave 0.0001, 0.03 and 0.24 wa
 straight lines from the chief ray or the beam's middle 0.0001, 0.07 and 0.30, lines along x
 then y, or y then x, 1 to 3 waves, and a line along the pupil's radius (real rays traced along
 it) 0.07 and 0.28; no starting point of straight lines makes it match. That is Zemax's path
-(#233), not the fit of the slopes: degrees 10 and 14 give the same. See
-``agent_docs/analyses.md``.
+(#233), not the fit of the slopes: degrees 10 and 14 give the same. Zemax's own numbers at the
+lens (its ``rays_at_paraxial_surface_3.csv``, the intercepts, the directions and the paths
+before and after it of every ray) confirm the bending rule above exactly and show that the
+phase it adds has a gradient equal to the change in direction cosines (to 1e-7 on the axis, 2e-4
+to 7e-4 off it), is zero at the chief ray, and is no local formula of a ray's intercept and
+direction; but it is none of the path integrals tried, nor the least-squares potential, to better
+than 0.03 and 0.24 waves. See ``agent_docs/analyses.md``.
 
 The correction is worked out from the traced rays, so Optiland itself is not changed. Only
 RayCrafter's wavefront uses it; the MTF, which Optiland computes, is still wrong off axis.

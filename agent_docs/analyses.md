@@ -774,3 +774,34 @@ does, and the 1000 urad rule would still leave an in-between output). A plane ac
 misses (the old fallback) was 9 % off on the relay.
 N: Zemax makes the PSF refusal moot there (no Huygens PSF asked); `compare_raycrafter` still reads
 the PSF's refusal as the wavefront's (evaluation change proposed in #218).
+
+### 261204 What Zemax's Paraxial surface adds, from its own lens-plane numbers (#233)
+D: no code change to `c.ideal_lens_path`: the 0.03 / 0.24 waves (5 / 10 deg) stay. Zemax run 5
+(`rays_at_paraxial_surface_3.csv`: 4921 rays a field, intercepts, directions and OPTH before and after
+the lens; mode 0 too) was analysed; test with a fan of its numbers added (`test_ideal_lens_path`).
+W: verified exactly: the bending is n' (slope after) = n (slope before) - (x, y) / f (3e-16); the added phase
+is OPTH after - OPTH before - the distance travelled (air 1.0), and with it Zemax's image OPD is rebuilt from
+its path at the lens (plus straight propagation to the image and the exit-pupil sphere about the chief
+ray's image point, radius sqrt(exit pupil distance^2 + chief height^2)) to 4e-12, 5e-7, 3e-5 waves at 0,
+5, 10 deg, so this is the phase that enters the OPD. Found: it is exactly 0 at the chief ray of every
+field (not at the lens vertex); its gradient equals (L' - L, M' - M) (the change in direction cosines)
+to 1e-7 mm per mm on axis and 1.7e-4 / 2.9e-4 (5 deg), 4.0e-4 / 6.8e-4 (10 deg) off it, all of it
+perpendicular to the line from the vertex but for a x^2 y term; on the tangential fan it is exact. Zemax's
+path_before + gap is the arriving wave's OPL W with grad W = (L, M) to 1e-7, so phase + W is a
+potential of the leaving direction cosines. It is not a local function of a ray's intercept and
+direction: own arriving slope held fixed (the ideal-lens formula with the ray's own direction) is 0.1 mm
+(200 waves) off on axis; slopes growing linearly from the axis 0.013 mm; the plane-wave potential
+D0 - D - L.r likewise; mode 0 is not Optiland's formula nor any of these either (it differs from
+mode 1 by 0.04 mm at the edge on axis). On axis it is the radial integral of the change to 1e-7.
+Off axis it equals the straight-line integral from the vertex (less its value at the chief ray) to
+0.029 / 0.243 waves, and none of the following does better: lines from one point (best 0.020 / 0.133,
+the point not on the lens), lines radial in the pupil or in the coordinates of the surface before, in the
+directions before or after (from the chief ray, or from a best origin: residual in the gradient
+along the line 2e-4 to 5e-4 against 4e-7 on axis), x then y, y then x, tangential axis then an arc
+about the vertex or chief (5 to 13 waves), the mean over 120 starting points (0.45 / 1.2), a
+discrete chord sum along the hexapolar spokes (2.7e-4 mm on axis), least squares in lens or pupil
+coordinates (1.5 / 3.5), the derivative in px or py alone (1.4e-3 against a phase slope of 1.8).
+N: the rule is therefore a path integral close to straight lines from the vertex but not any family
+above; Zemax's source is closed. Left for Rob: ask Zemax (or find the documentation of the Paraxial
+surface's OPD mode 1) how it integrates; or accept 0.03 / 0.24 waves as a tolerance reason in
+evaluation (Zemax path, 52 and 42 waves of OPD). The all-rays and sagittal rows cannot reach 0.005.
