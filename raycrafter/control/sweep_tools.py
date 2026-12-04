@@ -14,6 +14,7 @@ import numpy as np
 from raycrafter.control.analysis_tools import orientation_key
 from raycrafter.core import field_sweep, vignetting
 from raycrafter.core.analysis import SpotResult
+from raycrafter.core.footprint_diagram import footprint_surfaces
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.plot_geometry import unaimable_sweep_text, vignetting_notes
 
@@ -113,12 +114,84 @@ class SweepTools:
             or "null means no light got there.",
         }
 
+    def get_footprint_diagram(
+        self,
+        element: int | str | None = None,
+        surface: int | None = None,
+        fields: list[int] | None = None,
+        wavelengths_nm: list[float] | None = None,
+    ) -> dict:
+        """Where every field's rays cross one surface, as Zemax's Footprint Diagram (mm).
+
+        element is the one to look at, by index, id or name, or "image" for the image plane
+        (default: the one marked with set_back_aperture, else the stop, else the front of the
+        first lens). For a lens, surface counts from 0 at its front. ``surfaces`` lists every
+        choice, with the label the window's drop-down gives it. ``summary`` is what Zemax
+        prints: the least and greatest x and y of any ray, the largest radius, the clear
+        aperture's diameter (null if it has none) and the share of the light inside it. ``fields``
+        has, for each field (and wavelength), the ray extent, beam centre
+        (the chief ray) and the share of its light inside the clear aperture. Rays the surface
+        cuts off count in the extent. fields and wavelengths_nm choose which fields to show
+        and trace every one at each wavelength (default: each at its own).
+        """
+        result = self.model.compute_footprint_diagram(element, surface, fields, wavelengths_nm)
+
+        return {
+            "surface": result.label,
+            "z_mm": _rounded([result.z_mm])[0],
+            "clear_radius_mm": None
+            if result.radius_mm is None
+            else _rounded([result.radius_mm])[0],
+            "summary": {
+                "ray_x_range_mm": _rounded(result.ray_x_range_mm),
+                "ray_y_range_mm": _rounded(result.ray_y_range_mm),
+                "max_radius_mm": _rounded([result.max_radius_mm])[0],
+                "aperture_diameter_mm": None
+                if result.radius_mm is None
+                else _rounded([result.aperture_diameter_mm])[0],
+                "fraction_inside": None
+                if not result.footprints
+                else round(result.fraction_inside, 4),
+                "wavelengths_nm": result.wavelengths_nm,
+            },
+            "fields": [
+                {
+                    "field_index": each.field_index,
+                    "wavelength_nm": each.wavelength_nm,
+                    "ray_x_range_mm": _rounded(each.x_range_mm),
+                    "ray_y_range_mm": _rounded(each.y_range_mm),
+                    "centre_mm": _rounded(each.plane.centre),
+                    "chief_ray_mm": _rounded(each.chief_ray_point),
+                    "fraction_inside": round(each.fraction_inside, 4),
+                }
+                for each in result.footprints
+            ],
+            "surfaces": [
+                {
+                    "label": each.label,
+                    "element_index": each.element_index,
+                    "surface": each.surface_number,
+                }
+                for each in footprint_surfaces(self.model.state)
+            ],
+            **orientation_key(self.model.state),
+            "note": result.unavailable_reason
+            or (
+                "These fields could not fill the stop: launched as typed"
+                if result.unaimable_fields
+                else "Every ray that reaches the surface is in the extent, those it cuts off too."
+            ),
+        }
+
     def get_footprint(
         self,
         max_angle_deg: float | None = None,
         points: int = field_sweep.FOOTPRINT_POINTS,
     ) -> dict:
         """Where the light lands on the image plane, and the field of view there (mm).
+
+        This is the window's "Field of view" tab; get_footprint_diagram gives every field's
+        rays on any one surface.
 
         The selected field is swung up and down from -max_angle_deg to +max_angle_deg
         (default: the largest angle of the design's fields, or 10 degrees if all are on the

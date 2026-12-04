@@ -135,6 +135,7 @@ from raycrafter.gui.file_actions import FileActions
 from raycrafter.gui.focal_rays_panel import FocalRaysPanel
 from raycrafter.gui.focus_notice import FocusNotice
 from raycrafter.gui.folded_view import FoldedViewSwitch
+from raycrafter.gui.footprint_diagram_panel import FootprintDiagramPanel
 from raycrafter.gui.gap_optimiser import GapOptimiser
 from raycrafter.gui.glass_readout import GlassReadout
 from raycrafter.gui.image_simulation_window import ImageSimulationWindow
@@ -256,6 +257,8 @@ class MainWindow(QMainWindow):
         self.field_curvature_panel = FieldCurvaturePanel()
         self.distortion_panel = DistortionPanel()
         self.footprint_panel = FootprintPanel()
+        self.footprint_diagram_panel = FootprintDiagramPanel()
+        self.footprint_diagram_panel.choice_changed.connect(self.update_mtf_tab)
         self.rms_vs_field_panel = RmsVsFieldPanel()
         self.vignetting_panel = VignettingPanel()
         self.psf_panel = PsfPanel()
@@ -270,6 +273,7 @@ class MainWindow(QMainWindow):
             self.mtf_panel,
             self.ray_fan_panel,
             self.footprint_panel,
+            self.footprint_diagram_panel.plot_widget,
             self.rms_vs_field_panel,
             self.vignetting_panel,
             self.psf_panel.plot_widget,
@@ -301,7 +305,8 @@ class MainWindow(QMainWindow):
             [
                 ("MTF", self.mtf_panel),
                 ("Ray fan", self.ray_fan_panel),
-                ("Footprint", self.footprint_panel),
+                ("Footprint diagram", self.footprint_diagram_panel),
+                ("Field of view", self.footprint_panel),
                 ("RMS/field", self.rms_vs_field_panel),
                 ("Vignetting", self.vignetting_panel),
             ]
@@ -1139,7 +1144,7 @@ class MainWindow(QMainWindow):
             [self.spot_panel, self.detector_panel, self.psf_panel],
             note,
         )
-        note_on_tabs(self.mtf_tabs, [self.footprint_panel], note)
+        note_on_tabs(self.mtf_tabs, [self.footprint_panel, self.footprint_diagram_panel], note)
         note_on_tabs(self.field_tabs, [self.distortion_panel, self.back_aperture_panel], note)
 
     def analysis_tab_widgets(self) -> list:
@@ -1182,8 +1187,9 @@ class MainWindow(QMainWindow):
         self.request_update()
 
     def update_mtf_tab(self) -> None:
-        """Compute whichever of the bottom-middle plots is showing (MTF, ray fan, footprint,
-        RMS against field or vignetting); the others wait until selected."""
+        """Compute whichever of the bottom-middle plots is showing (MTF, ray fan, footprint
+        diagram, field of view, RMS against field or vignetting); the others wait until
+        selected."""
         field_position = field_position_text(self.model.state.selected_field)
         shown = self.mtf_tabs.currentWidget()
         if shown is self.mtf_panel:
@@ -1192,6 +1198,8 @@ class MainWindow(QMainWindow):
             self.ray_fan_panel.show_result(self.model.compute_ray_fan(), field_position)
         elif shown is self.footprint_panel:
             self.footprint_panel.refresh(self.model)
+        elif shown is self.footprint_diagram_panel:
+            self.footprint_diagram_panel.refresh(self.model)
         elif shown is self.vignetting_panel:
             self.vignetting_panel.refresh(self.model)
         else:

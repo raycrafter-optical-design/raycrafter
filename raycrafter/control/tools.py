@@ -87,6 +87,7 @@ READ_ONLY_TOOL_NAMES = [
     "get_focal_shift",
     "get_image_simulation",
     "get_back_aperture",
+    "get_footprint_diagram",
     "get_plot",
     "list_user_parts",
     "list_designs",
@@ -181,6 +182,7 @@ BACKGROUND_TOOL_NAMES = [
     "get_focal_shift",
     "get_image_simulation",
     "get_back_aperture",
+    "get_footprint_diagram",
     "get_plot",
     "compare_designs",
 ]

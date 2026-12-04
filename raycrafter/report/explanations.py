@@ -270,7 +270,7 @@ EXPLANATIONS = {
         ],
     ),
     "footprint": (
-        "Footprint on the image plane",
+        "Field of view on the image plane",
         [
             "The image plane seen face-on, with everything drawn <b>where it really lands</b> (the "
             "spot diagram instead centres each field on itself). The design's fields are in their "
@@ -282,6 +282,22 @@ EXPLANATIONS = {
             "distortion. A teal outline is the detector.",
             "Beams swing about the point where they cross the source plane, so put the source plane "
             "at a scanner; while the fields fill the aperture stop they swing about the stop.",
+        ],
+    ),
+    "footprint_diagram": (
+        "Footprint diagram",
+        [
+            "Where the rays of <b>every field</b> cross one surface of the design, seen face-on, as "
+            "Zemax's Footprint Diagram: the surface is the marked back aperture, else the stop, "
+            "else the front of the first lens (the window lets you choose any element, any surface "
+            "of a lens, or the image plane). Each field has its own colour and marker; the legend "
+            "gives its angle and wavelength. A cross marks each chief ray.",
+            "The <b>dark circle</b> is the surface's clear aperture. Rays outside it are drawn "
+            "hollow: they are cut off there. The numbers beside the plot are those Zemax prints: "
+            "the least and greatest x and y of any ray, the largest radius, the aperture "
+            "diameter, and the share of the light inside it.",
+            "Use it to see whether the beams fit the hardware, and how far each field walks across "
+            "a lens. The rays of the rim of each beam are included, so the extremes are its edge.",
         ],
     ),
     "rms_vs_field": (

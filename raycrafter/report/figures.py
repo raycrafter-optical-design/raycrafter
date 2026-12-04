@@ -49,6 +49,7 @@ from raycrafter.core.focus_curves import (
     compute_through_focus,
 )
 from raycrafter.core.fold_path import ORIENTED_PLOTS, image_orientation_text
+from raycrafter.core.footprint_diagram import compute_footprint_diagram
 from raycrafter.core.image_surface import (
     image_aperture_marks,
     image_half_height_mm,
@@ -973,6 +974,7 @@ PLOT_KINDS = (
     "focal_shift",
     "image_simulation",
     "back_aperture",
+    "footprint_diagram",
     "pupil_walk",
     "pupil_power",
     "focal_rays",
@@ -1013,6 +1015,8 @@ def _draw_plot(state: OpticalState, kind: str) -> Figure:
     at the selected field's wavelength. The detector plot shows every field. The footprint
     shows every field and a scan of the selected one, and RMS against field angle sweeps the
     selected one; both go to the largest angle of the design's fields (see ``field_sweep``).
+    The footprint diagram shows every field's rays on the default surface of
+    ``footprint_diagram.default_surface``.
     The back aperture plots show every field on the marked element, and the beam centre as
     the selected field is scanned; with no element marked they only say so.
 
@@ -1080,6 +1084,10 @@ def _draw_plot(state: OpticalState, kind: str) -> Figure:
         from raycrafter.report import aberration_figures  # here: it imports this module
 
         return aberration_figures.draw_aberration_plot(state, kind)
+    if kind == "footprint_diagram":
+        from raycrafter.report import footprint_figures  # here: it imports this module
+
+        return footprint_figures.draw_footprint_diagram(state, compute_footprint_diagram(state))
     if kind == "back_aperture":
         return draw_back_aperture(state, compute_back_aperture(state))
     if kind == "pupil_walk":
