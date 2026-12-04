@@ -7,10 +7,10 @@ do to the focal plane and to where the image is. The report words it; scripts an
 the same numbers from ``ToleranceAdvice.to_dict``.
 
 **Quality.** With a Monte Carlo, from its builds: the median build and the build that 9 in 10
-are at least as good as (the 10th percentile). Without one, it is estimated from the
-sensitivities: an error drawn uniformly within +-T has a mean square of T^2 / 3, and the loss
-of a small error grows as its square, so each error costs on average a third of its loss at
-the tolerance; the losses add (they are, nearly, added wavefront variances).
+are at least as good as (the 10th percentile). Without one, it is only estimated, from the
+sensitivities: the design's worst Strehl ratio less the root-sum-square of each error's loss
+at its tolerance (x and y errors each counted), a cautious figure for a build near the worst
+of the usual ones. Both percentiles are given that one value.
 
 **Holders.** Each error's limit (the size at which the worst Strehl ratio has dropped by the
 allowed loss) against its tolerance: **must** if the limit is below the tolerance, **care**
@@ -86,6 +86,7 @@ class ToleranceAdvice:
     axis_shift_90_um: float = float("nan")
     axis_angle_90_deg: float = float("nan")
     scale_change_90_percent: float = float("nan")
+    # The focus travel (the image plane moved from where the build puts it) that 90 % need.
     refocus_range_90_um: tuple[float, float] = (float("nan"), float("nan"))
     half_field_mm: float = float("nan")
 
@@ -107,8 +108,8 @@ def advise(result: ToleranceResult) -> ToleranceAdvice:
         p10, p50, _p90 = monte_carlo.percentiles(monte_carlo.worst_strehl)
         share: float | None = monte_carlo.share_at_least(DIFFRACTION_LIMITED_STREHL)
     else:
-        mean_loss = sum(-min(row.strehl_change, 0.0) for row in result.sensitivity) / 3.0
-        p50 = p10 = max(design.worst_strehl - mean_loss, 0.0)
+        losses = [min(row.strehl_change, 0.0) for row in result.sensitivity]
+        p50 = p10 = max(design.worst_strehl - math.sqrt(sum(loss**2 for loss in losses)), 0.0)
         share = None
     advice = ToleranceAdvice(
         design_strehl=design.worst_strehl,

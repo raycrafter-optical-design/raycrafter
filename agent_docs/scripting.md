@@ -70,7 +70,9 @@ integration `test_tool_process`; gui `test_window` (agent edits the open window)
   for one run, `c.tolerances.with_tolerances`; `c.tolerance_advice.result_and_advice`, every
   build's values only with `include_builds`), `evaluate_errors` (what-if, element keys as text,
   `c.perturbation.errors_from_plain`), `write_tolerance_report`. The last three are background
-  tools, with `ct.link.EXTRA_TIMEOUTS_S` for the long ones. Bench side:
+  tools, with `ct.link.EXTRA_TIMEOUTS_S` for the long ones; `OWN_WORKER_TOOL_NAMES` (the
+  analysis, the report) run in a worker of their own (`g.agent_link.AgentLink.process_for`), so
+  other background tools are not kept waiting. Bench side:
   `raycrafter.tolerance_methods` (`tolerances`, `set_tolerances`, `set_element_tolerances`,
   `tolerance_analysis` -> `ToleranceResult`, `tolerance_advice`, `what_if`,
   `write_tolerance_report`; analyses run locally on `_state()`).

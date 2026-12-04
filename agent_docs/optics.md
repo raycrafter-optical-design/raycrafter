@@ -427,3 +427,11 @@ N: logged in bench.md ("A stop behind the evaluation plane still sets the pupil"
 D: decentre, tilt and wedge of a lens are applied when the OL system is built (`c.optic_builder` ->
 `c.perturbation.misalign`), from a copy of the design made by `perturbed`; not shown in the GUI.
 W: the issue: needed only for tolerancing; RaCr builds only centred surfaces, OL supports moved ones.
+
+### 261204 How build errors move a lens (#252)
+D: misalignments travel with a copy of the design (`PerturbedState`, an OS subclass), not a context
+or a `build_optic` argument. Tilt turns the lens about mid-thickness on the axis; wedge turns the
+back surface about its vertex. A focal-length error scales every radius (conics, aspheres kept).
+Gap and centre-thickness errors move every element behind, and the IP, before refocus.
+W: Rob delegated the choice (261204). A copy keeps the bench free of build errors and caches
+correct; mid-thickness is how a lens rocks in its seat; wedge = the vendor's centration figure.

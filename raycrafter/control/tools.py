@@ -200,6 +200,10 @@ BACKGROUND_TOOL_NAMES = [
     "write_tolerance_report",
 ]
 
+# Background tools that take minutes: they get a worker process of their own (as does the
+# window's menu action, ``r.tolerance_process``), so that the others keep working meanwhile.
+OWN_WORKER_TOOL_NAMES = ["run_tolerance_analysis", "write_tolerance_report"]
+
 # Calls the window's link answers that are not offered to agents: the Python API
 # (``raycrafter.api.Bench``) uses them to run analyses on a copy of the window's design.
 LINK_ONLY_TOOL_NAMES = ["get_state", "get_named_design_states"]

@@ -57,7 +57,12 @@ class ToleranceTools:
                     "singlet_centre_thickness_mm": spec.singlet_centre_thickness_mm,
                     "doublet_centre_thickness_mm": spec.doublet_centre_thickness_mm,
                     "wedge_deg": spec.wedge_deg,
-                    "basis": spec.basis,
+                    "basis": {
+                        "focal_length_percent": spec.focal_length_basis,
+                        "singlet_centre_thickness_mm": spec.singlet_thickness_basis,
+                        "doublet_centre_thickness_mm": spec.doublet_thickness_basis,
+                        "wedge_deg": spec.wedge_basis,
+                    },
                 }
                 for vendor, spec in VENDOR_TOLERANCES.items()
             },
@@ -155,7 +160,8 @@ class ToleranceTools:
 
         The result: advice (the verdict: quality, nine_in_ten_strehl, holders with status
         must / care / relaxed, shims with the gap change covering 90 and 95 % of builds,
-        focal-plane tilt and edge defocus, image shift, refocus range), sensitivity (each
+        focal-plane tilt and edge defocus, image shift, refocus_range_90_um: the focus travel
+        from where the build puts the image plane), sensitivity (each
         error alone at ± its tolerance, costliest first: strehl_change with the compensators
         and refocus_only_strehl_change, focal_tilt_mrad, axis_image_shift_um, ...),
         holder_spec (each error's limit for a drop of strehl_drop; null = none within 16x),
@@ -195,7 +201,10 @@ class ToleranceTools:
         {"2": {"decentre_y_mm": 0.08, "tilt_x_deg": 0.0833}}. The result has design and build
         (worst_strehl and each of the 13 fields' Strehl ratio and RMS wavefront error, the
         focal plane's tilt and P-V, where the axis is imaged, gap_changes_mm),
-        worst_strehl_change, refocus_um, axis_image_shift_um and field_scale_change_percent.
+        worst_strehl_change, refocus_um (focus travel: the image plane moved from where the
+        build puts it, i.e. the change of its distance behind the last element),
+        image_plane_shift_um (where it ends up, from the design's), axis_image_shift_um and
+        field_scale_change_percent.
         """
         state = self.model.state
         indexed = {self._element_index(_reference(key)): values for key, values in errors.items()}

@@ -113,7 +113,8 @@ class SensitivityRow:
     axis_image_um: float  # how far the image of the axis moves
     axis_angle_deg: float
     scale_change_percent: float
-    refocus_um: float  # how far the image plane moves
+    refocus_um: float  # focus travel: the image plane moved from where the build put it
+    image_shift_um: float  # where the image plane ends up, from the design's
     gap_changes_mm: list[float] = field(default_factory=list)
 
     def to_dict(self) -> dict:
@@ -128,6 +129,7 @@ class SensitivityRow:
             "axis_chief_ray_angle_deg": self.axis_angle_deg,
             "field_scale_change_percent": self.scale_change_percent,
             "refocus_um": self.refocus_um,
+            "image_plane_shift_um": self.image_shift_um,
             "gap_changes_mm": list(self.gap_changes_mm),
         }
 
@@ -171,6 +173,7 @@ class MonteCarloResult:
     axis_angle_deg: np.ndarray
     scale_change_percent: np.ndarray
     refocus_um: np.ndarray
+    image_shift_um: np.ndarray
     gap_changes_mm: np.ndarray  # builds x compensator gaps
     vignetted: np.ndarray
 
@@ -202,6 +205,7 @@ class MonteCarloResult:
             "axis_chief_ray_angle_deg": self.axis_angle_deg,
             "field_scale_change_percent": self.scale_change_percent,
             "refocus_um": self.refocus_um,
+            "image_plane_shift_um": self.image_shift_um,
         }
         if self.refocus_only_worst_strehl is not None:
             quantities["refocus_only_worst_strehl"] = self.refocus_only_worst_strehl
@@ -356,7 +360,8 @@ def evaluate_errors(
         "design": design.to_dict(grid),
         "build": build.to_dict(grid),
         "worst_strehl_change": build.worst_strehl - design.worst_strehl,
-        "refocus_um": (build.image_z_mm - design.image_z_mm) * 1e3,
+        "refocus_um": _travel_um(build, design),
+        "image_plane_shift_um": (build.image_z_mm - design.image_z_mm) * 1e3,
         "axis_image_shift_um": _distance_um(build, design),
         "field_scale_change_percent": _scale_change_percent(build, design),
     }
@@ -508,9 +513,16 @@ def _sensitivity_row(term, pair, pair_refocus_only, nominal, nominal_compensated
         axis_image_um=largest(_distance_um(r, nominal_compensated) for r in lit),
         axis_angle_deg=largest(r.axis_angle_deg for r in lit),
         scale_change_percent=largest(_scale_change_percent(r, nominal_compensated) for r in lit),
-        refocus_um=largest((r.image_z_mm - nominal_compensated.image_z_mm) * 1e3 for r in lit),
+        refocus_um=largest(_travel_um(r, nominal_compensated) for r in lit),
+        image_shift_um=largest((r.image_z_mm - nominal_compensated.image_z_mm) * 1e3 for r in lit),
         gap_changes_mm=[largest(changes) for changes in zip(*(r.gap_changes_mm for r in lit))],
     )
+
+
+def _travel_um(build: BuildResult, design: BuildResult) -> float:
+    """The focus travel of a build (um): how far its image plane was refocused from where the
+    build put it, less the design's own refocus (``BuildResult.refocus_mm``)."""
+    return (build.refocus_mm - design.refocus_mm) * 1e3
 
 
 def _distance_um(build: BuildResult, design: BuildResult) -> float:
@@ -663,7 +675,8 @@ def _monte_carlo(state, grid, terms, gaps, nominal, builds, work) -> MonteCarloR
         axis_image_um=each(lambda r: _distance_um(r, nominal)),
         axis_angle_deg=each(lambda r: r.axis_angle_deg),
         scale_change_percent=each(lambda r: _scale_change_percent(r, nominal)),
-        refocus_um=each(lambda r: (r.image_z_mm - nominal.image_z_mm) * 1e3),
+        refocus_um=each(lambda r: _travel_um(r, nominal)),
+        image_shift_um=each(lambda r: (r.image_z_mm - nominal.image_z_mm) * 1e3),
         gap_changes_mm=gap_changes,
         vignetted=np.array([True if r is None else r.vignetted for r in results]),
     )

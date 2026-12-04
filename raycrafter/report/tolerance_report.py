@@ -254,10 +254,10 @@ def _verdict_card(result: ToleranceResult, advice: ToleranceAdvice) -> str:
         )
     else:
         quality = (
-            f"A real build will be about <b>{advice.quality}</b>: with every error at random "
-            f"within its tolerance, the worst Strehl ratio is estimated at "
-            f"{advice.median_strehl:.2f} (the design itself: {advice.design_strehl:.3f}). Run "
-            f"the Monte Carlo for the spread over builds."
+            f"A real build will be about <b>{advice.quality}</b>. This is an estimate, without "
+            f"simulated builds: the design's worst Strehl ratio ({advice.design_strehl:.3f}) "
+            f"less the root-sum-square of each error's loss at its tolerance gives "
+            f"{advice.median_strehl:.2f}. Run the Monte Carlo for the spread over real builds."
         )
     drivers = ", ".join(_drivers(result))
     parts = [f'<p class="headline">{quality}</p>']
@@ -331,7 +331,8 @@ def _actions(result: ToleranceResult, advice: ToleranceAdvice) -> list[str]:
             f"Expect the image of the axis to land up to {advice.axis_shift_90_um:.0f} µm from "
             f"where the design puts it (9 builds in 10), and allow "
             f"{_travel_text(advice.refocus_range_90_um[0])} to "
-            f"{_travel_text(advice.refocus_range_90_um[1])} of focus travel (90 % of builds)."
+            f"{_travel_text(advice.refocus_range_90_um[1])} of focus travel from the design's "
+            "distance behind the last lens (90 % of builds)."
         )
     return actions
 
@@ -384,7 +385,8 @@ def _other_effects_table(result: ToleranceResult) -> str:
         ("Image of the axis moved (µm)", monte_carlo.axis_image_um, "{:.1f}"),
         ("Chief ray angle on the axis (°)", monte_carlo.axis_angle_deg, "{:.3f}"),
         ("Field scale change (%)", monte_carlo.scale_change_percent, "{:+.3f}"),
-        ("Refocus of the image plane (µm)", monte_carlo.refocus_um, "{:+.0f}"),
+        ("Focus travel from the last lens (µm)", monte_carlo.refocus_um, "{:+.0f}"),
+        ("Image plane position on the bench (µm)", monte_carlo.image_shift_um, "{:+.0f}"),
         ("Focal plane tilt (mrad)", monte_carlo.focal_tilt_mrad, "{:.2f}"),
         ("Focal surface P-V, tilt included (µm)", monte_carlo.focal_pv_um, "{:.0f}"),
     ]
@@ -439,8 +441,9 @@ def _method_html(result: ToleranceResult) -> str:
         f"uniformly within ± its tolerance (seed {result.monte_carlo.seed}: the same seed gives "
         "the same builds)."
         if result.monte_carlo is not None
-        else "not run; the build quality is estimated from the sensitivities (an error drawn "
-        "uniformly costs on average a third of its loss at the tolerance, and losses add)."
+        else "not run; the build quality is only an estimate from the sensitivities: the "
+        "design's worst Strehl ratio less the root-sum-square of each error's loss at its "
+        "tolerance (x and y errors each counted)."
     )
     items = [
         f"<b>Fields</b>: 13 points from the largest field (±{grid.max_angle_deg:.3g}°): the "

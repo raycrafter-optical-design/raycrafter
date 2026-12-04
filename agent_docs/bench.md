@@ -80,6 +80,7 @@ Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane
   Changes no optics (`OS.modified_since_import` ignores it).
 - `c.tolerances` (#252): the rules. `lens_tolerances` -> `LensTolerances` (value + basis of
   each: set for this lens, the mounting default, or the vendor's figure from `VENDOR_TOLERANCES`
+  (one basis text per figure, so a singlet's names no doublet)
   by catalogue vendor, else `TYPICAL_TOLERANCES` marked "assumed"; an ideal lens has no
   thickness or wedge, a flat element no focal length, the last element no gap);
   `set_tolerances`, `set_element_tolerances` (validated, all or nothing),

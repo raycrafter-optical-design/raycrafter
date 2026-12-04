@@ -183,7 +183,10 @@ choose, as Zemax's plot, else -1 to 1) and
   (`_best_common_focus`: minimax of the Marechal estimate over the fields, from each wave's
   exact variance parabola in defocus), then the PSF-peak Strehl ratio of each field
   (`STREHL_PUPIL_SAMPLES`, refined at `FINE_PUPIL_SAMPLES` where steep) and the focal surface
-  (tilt, P-V, flatness), axis image shift and angle, field scale.
+  (tilt, P-V, flatness), axis image shift and angle, field scale, and `refocus_mm` (focus
+  travel: from where `perturbed` put the IP, which gap/thickness errors and the shim move with the
+  rear). Grid points off the y axis are beams leaning their way, swung by `swung_to_angle` to the
+  whole angle (pivot and vignetting as in y).
 - `c.tolerance_analyses` (#252): `run_tolerance_analysis(OS, progress, monte_carlo)` ->
   `ToleranceResult` (`to_dict` for Bench/MCP): sensitivity refocus-only and compensated
   (`SensitivityRow`, x/y twins of a round design computed once, `is_round`), auto-pick of a
@@ -926,3 +929,16 @@ own focus; a shimmed gap stays above a physical minimum; the x/y twins of the ho
 computed once.
 W: the issue (and its prototype's pitfalls): the report must agree with the window; a fixed
 refocus window and rim-heavy hexapolar sampling gave wrong yields; inverse sensitivity is slow.
+
+### 261204 Compensators, draws and the verdict of tolerancing (#252)
+D: the IP is put at the minimax of the Marechal estimate over the fields; a shimmed gap minimises
+the mean wavefront variance (+-2 mm, >= 0.1 mm from touching; auto-pick needs a gain of 0.01).
+Focus travel is measured from where the build puts the IP. Monte Carlo errors are uniform within
++-tolerance. Without a Monte Carlo, build = design - RSS of the losses at tolerance (x, y each).
+W: Rob delegated the choice (261204). Minimax protects the worst field; a mean is smooth to search.
+
+### 261204 Tolerancing defaults and thresholds (#252)
+D: 500 builds, seed 1, Strehl drop 0.02, decentre 50 um, tilt 3', gap 50 um; holder search to 16x
+the tolerance; verdict excellent / good / fair at p10 >= 0.9 / 0.8 / 0.6, "take care" below 2x;
+non-Thorlabs lenses get the same figures marked "assumed"; Strehl at 33 pupil samples, 129 if steep.
+W: Rob delegated the choice (261204). Typical catalogue and holder figures; 0.8 = Marechal.

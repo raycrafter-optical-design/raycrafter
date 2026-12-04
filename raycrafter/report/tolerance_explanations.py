@@ -100,8 +100,12 @@ TOLERANCE_EXPLANATIONS = {
             "light at the centre of the field arrives tipped by this much (it matters for "
             "telecentric designs and for detectors that accept a narrow cone). <b>Field "
             "scale</b>: how much bigger or smaller the image is (a change of magnification or "
-            "focal length). <b>Refocus</b>: how far the image plane moves to its best place; "
-            "the focus travel needed.",
+            "focal length). <b>Focus travel</b>: how far the detector (or the image plane) must "
+            "be moved from where the build puts it, its distance behind the last lens as "
+            "designed, to the best focus. <b>Image plane position</b>: where that best focus "
+            "ends up along the bench, from the design's; it also counts the gap and thickness "
+            "errors (and the shim) that carry the rear of the build, so it matters for a "
+            "detector fixed to the bench, not to the last lens.",
         ],
     ),
     "tol_method": (

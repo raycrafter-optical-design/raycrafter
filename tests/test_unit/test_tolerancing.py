@@ -6,10 +6,14 @@ estimate, so agreement is to about 0.01 (the issue: within 0.0003 for D and 0.01
 original).
 """
 
+import copy
+from dataclasses import replace
+
 import numpy as np
 import pytest
 
 from raycrafter import Bench
+from raycrafter.core.fields import pivoted
 from raycrafter.core.perturbation import ElementErrors
 from raycrafter.core.tolerance_analyses import evaluate_errors
 from raycrafter.core.tolerancing import evaluate_build, field_grid
@@ -35,7 +39,12 @@ def test_the_field_grid_reaches_the_largest_field_in_x_y_and_the_diagonals(desig
     assert len(grid.lights) == 13 and grid.max_angle_deg == 11.0
     assert grid.wavelengths_nm == [920.0]
     angles = {(round(light.angle_x_deg, 3), round(light.angle_deg, 3)) for light in grid.lights}
-    assert {(0.0, 11.0), (-11.0, 0.0), (0.0, -5.5), (7.778, -7.778)} <= angles
+    assert {(0.0, 11.0), (-11.0, 0.0), (0.0, -5.5)} <= angles
+    # A diagonal point leans at 45 deg, 11 deg from the axis in all.
+    diagonal = grid.lights[11]
+    slopes = np.tan(np.radians([diagonal.angle_x_deg, diagonal.angle_deg]))
+    assert slopes[0] == pytest.approx(-slopes[1]) and slopes[0] > 0.0
+    assert np.hypot(*slopes) == pytest.approx(np.tan(np.radians(11.0)))
 
 
 def test_a_design_with_no_image_is_refused():
@@ -112,3 +121,44 @@ def test_what_if_gives_a_build_against_the_design(design_d):
     assert len(answer["build"]["fields"]) == 13
     with pytest.raises(ValueError, match="no element 9"):
         evaluate_errors(state, {9: ElementErrors(decentre_y_mm=0.08)})
+
+
+def test_a_pivoted_beam_is_swung_alike_in_x_and_y(design_d):
+    """A beam aimed through a pivot keeps it in x as in y, so on a round design the x and y
+    points of the grid image alike (they did not when x was set by its angle alone)."""
+    state, grid = design_d
+    pivoting = copy.copy(state)
+    pivoting.fields = [
+        pivoted(state, replace(light, pivot_z_mm=state.source_z + 5.0)) for light in state.fields
+    ]
+    grid = field_grid(pivoting)
+    plus_y, minus_y, plus_x, minus_x = (grid.lights[n] for n in (5, 6, 7, 8))
+    assert plus_y.offset_mm != 0.0
+    assert plus_x.offset_x_mm == pytest.approx(plus_y.offset_mm, abs=1e-9)
+    assert minus_x.offset_x_mm == pytest.approx(minus_y.offset_mm, abs=1e-9)
+    assert plus_x.offset_mm == 0.0 and plus_y.offset_x_mm == 0.0
+    strehl = evaluate_build(pivoting, grid, {}).strehl
+    assert strehl[7] == pytest.approx(strehl[5], abs=1e-4)
+    assert strehl[8] == pytest.approx(strehl[6], abs=1e-4)
+
+
+def test_focus_travel_is_the_optical_change_not_the_gap():
+    """Two ideal f = 100 mm lenses 50 mm apart focus 33.33 mm behind the second. A gap 0.1 mm
+    longer carries the image plane with it, but the focus is then 33.289 mm behind it: the
+    travel is the change of that distance, -0.0443 mm, and the plane ends up 0.0557 mm on."""
+    bench = Bench(empty=True)
+    bench.add_paraxial_lens(100.0, front_z_mm=100.0)
+    bench.add_paraxial_lens(100.0, front_z_mm=150.0)
+    bench.set_field(0, diameter_mm=2.0, wavelength_nm=633.0)
+    bench.autofocus()
+    state = bench.state()
+    grid = field_grid(state)
+    design = evaluate_build(state, grid, {})
+    build = evaluate_build(state, grid, {0: ElementErrors(gap_mm=0.1)})
+    distance_mm = 1.0 / (1.0 / 100.0 + 1.0 / 49.9)
+    travel_mm = distance_mm - 100.0 / 3.0
+    assert build.refocus_mm - design.refocus_mm == pytest.approx(travel_mm, abs=2e-4)
+    assert build.image_z_mm - design.image_z_mm == pytest.approx(0.1 + travel_mm, abs=2e-4)
+    answer = evaluate_errors(state, {0: ElementErrors(gap_mm=0.1)}, [])
+    assert answer["refocus_um"] == pytest.approx(travel_mm * 1e3, abs=0.2)
+    assert answer["image_plane_shift_um"] == pytest.approx((0.1 + travel_mm) * 1e3, abs=0.2)

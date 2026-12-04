@@ -6,11 +6,13 @@ measures it. The analyses that run many builds (sensitivity, holder spec, Monte 
 ``tolerance_analyses``.
 
 **Fields.** The design's largest field is swung to a grid of 13 points (``field_grid``): the
-axis, half and full field in +x, -x, +y and -y, and the four diagonals at full field (each
-component the full angle over sqrt(2)). A build's decentres and tilts break the design's
-symmetry, so +y alone would not do. Beams are swung in angle as the sweeps of the window swing
-them (``fields.swung_to_angle``: about where they cross the source plane, or the filled stop);
-object points are moved across the object plane. The grid is traced at each criterion
+axis, half and full field in +x, -x, +y and -y, and the four diagonals at full field. A
+build's decentres and tilts break the design's symmetry, so +y alone would not do. Beams are
+swung in angle as the sweeps of the window swing them (``fields.swung_to_angle``: about where
+they cross the source plane, the filled stop or their pivot, with the vignetting factors of
+their angle); a point off the y axis is a beam leaning in its direction, swung to its whole
+angle, so a pivot and the vignetting apply in x as in y. Object points are moved across the
+object plane (a diagonal point's components each the full angle over sqrt(2)). The grid is traced at each criterion
 wavelength (by default, that of the largest field).
 
 **Criterion.** Each field's Strehl ratio comes from RayCrafter's own wavefront
@@ -55,7 +57,7 @@ from raycrafter.core import gaps
 from raycrafter.core.field_sweep import why_no_sweep
 from raycrafter.core.fields import chief_ray_angle_deg, source_to_lens_mm, swung_to_angle
 from raycrafter.core.perturbation import ElementErrors, perturbed
-from raycrafter.core.state import AnyField, BeamField, OpticalState
+from raycrafter.core.state import AnyField, BeamField, ObjectPoint, OpticalState
 from raycrafter.core.wavefront import (
     FINE_PUPIL_SAMPLES,
     SWEEP_PUPIL_SAMPLES,
@@ -145,6 +147,10 @@ class BuildResult:
         True if some field loses light to a rim or aperture.
     image_z_mm : float
         Where the image plane was put (z, mm).
+    refocus_mm : float
+        How far it was moved to get there, from where the build put it: a gap or thickness
+        error, and a shimmed gap, move the image plane with the elements behind (``perturbed``),
+        so this is the change of its distance from the last element: the focus travel.
     gap_changes_mm : list of float
         How much each compensator gap was changed by (mm), in the order given.
     focal_tilt_mrad : float
@@ -165,6 +171,7 @@ class BuildResult:
     vignetted: bool
     image_z_mm: float
     gap_changes_mm: list[float] = field(default_factory=list)
+    refocus_mm: float = 0.0
     focal_tilt_mrad: float = float("nan")
     focal_pv_um: float = float("nan")
     focal_flatness_um: float = float("nan")
@@ -193,6 +200,7 @@ class BuildResult:
             ],
             "vignetted": self.vignetted,
             "image_z_mm": self.image_z_mm,
+            "refocus_mm": self.refocus_mm,
             "gap_changes_mm": list(self.gap_changes_mm),
             "focal_tilt_mrad": self.focal_tilt_mrad,
             "focal_pv_um": self.focal_pv_um,
@@ -260,9 +268,15 @@ def _grid_light(
     """The field swung to one point of the grid (see the module docstring)."""
     angle_x_deg, angle_y_deg = point[0] * max_angle_deg, point[1] * max_angle_deg
     on_axis = swung_to_angle(state, _straight(light), 0.0)
+    if isinstance(on_axis, BeamField):
+        if point[0] == 0.0:  # along y: swung as the window's sweeps swing it
+            return swung_to_angle(state, on_axis, angle_y_deg)
+        # Leaning along the point's direction, then swung to its whole angle, so that a pivot
+        # and the vignetting factors apply in x as they do in y.
+        leaning = replace(on_axis, angle_x_deg=float(point[0]), angle_deg=float(point[1]))
+        return swung_to_angle(state, leaning, float(np.hypot(*point)) * max_angle_deg)
     swung = swung_to_angle(state, on_axis, angle_y_deg)
-    if isinstance(swung, BeamField):
-        return replace(swung, angle_x_deg=float(angle_x_deg))
+    assert isinstance(swung, ObjectPoint)  # what is not a beam
     height_x_mm = -source_to_lens_mm(state) * float(np.tan(np.radians(angle_x_deg)))
     return replace(swung, height_x_mm=height_x_mm)
 
@@ -305,6 +319,7 @@ def evaluate_build(
                 )
                 gap_changes[number] += change
     build = perturbed(state, errors)
+    unfocused_z_mm = build.image_z  # where the build's image plane is before it is refocused
     waves = trace_wavefronts(build, grid.lights, STREHL_PUPIL_SAMPLES)
     for _step in range(3):
         shift_mm = _best_common_focus(waves)
@@ -312,7 +327,9 @@ def evaluate_build(
             break
         build = replace(build, image_z=build.image_z + shift_mm)
         waves = trace_wavefronts(build, grid.lights, STREHL_PUPIL_SAMPLES)
-    return _measured(build, grid, waves, gap_changes)
+    result = _measured(build, grid, waves, gap_changes)
+    result.refocus_mm = build.image_z - unfocused_z_mm
+    return result
 
 
 def _set_gap(

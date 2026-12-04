@@ -29,13 +29,17 @@ ARCMIN_DEG = 1.0 / 60.0
 
 @dataclass(frozen=True)
 class VendorTolerances:
-    """A vendor's manufacturing tolerances for a family of lenses, and where they come from."""
+    """A vendor's manufacturing tolerances for a family of lenses, and where each comes from
+    (the ``*_basis`` text, quoted by the report beside the value)."""
 
     focal_length_percent: float
     singlet_centre_thickness_mm: float
     doublet_centre_thickness_mm: float
     wedge_deg: float
-    basis: str
+    focal_length_basis: str
+    singlet_thickness_basis: str
+    doublet_thickness_basis: str
+    wedge_basis: str
 
 
 # The issue's table (#252): Thorlabs gives +-1 % on focal length, +-0.1 mm on the centre
@@ -46,7 +50,10 @@ VENDOR_TOLERANCES = {
         singlet_centre_thickness_mm=0.1,
         doublet_centre_thickness_mm=0.2,
         wedge_deg=3.0 * ARCMIN_DEG,
-        basis="Thorlabs spec (focal length ±1%, centration < 3′); a doublet's ±0.2 mm assumed",
+        focal_length_basis="Thorlabs spec: focal length ±1%",
+        singlet_thickness_basis="Thorlabs spec: singlet centre thickness ±0.1 mm",
+        doublet_thickness_basis="assumed for a Thorlabs doublet: centre thickness ±0.2 mm",
+        wedge_basis="Thorlabs spec: centration < 3′",
     ),
 }
 # Every other lens: the same typical catalogue figures, but assumed. Check the vendor's own.
@@ -55,8 +62,13 @@ TYPICAL_TOLERANCES = VendorTolerances(
     singlet_centre_thickness_mm=0.1,
     doublet_centre_thickness_mm=0.2,
     wedge_deg=3.0 * ARCMIN_DEG,
-    basis="assumed: typical catalogue figures (check the vendor's spec)",
+    focal_length_basis="assumed: a typical catalogue focal length ±1% (check the vendor's spec)",
+    singlet_thickness_basis="assumed: a typical singlet's ±0.1 mm (check the vendor's spec)",
+    doublet_thickness_basis="assumed: a typical doublet's ±0.2 mm (check the vendor's spec)",
+    wedge_basis="assumed: a typical centration < 3′ (check the vendor's spec)",
 )
+IDEAL_BASIS = "an ideal lens has no glass"
+FLAT_BASIS = "a flat element has no power"
 MOUNTING_BASIS = "the design's mounting tolerance"
 OWN_BASIS = "set for this lens"
 
@@ -106,18 +118,23 @@ def lens_tolerances(state: OpticalState, element_index: int) -> LensTolerances:
     own = tolerances.element_tolerances.get(lens.element_id, ElementTolerances())
     vendor = vendor_tolerances(lens)
     has_power = lens.is_paraxial or any(math.isfinite(s.radius) for s in lens.surfaces)
-    thickness_mm = (
-        vendor.doublet_centre_thickness_mm
-        if glass_count(lens) > 1
-        else vendor.singlet_centre_thickness_mm
-    )
+    if glass_count(lens) > 1:
+        thickness = (vendor.doublet_centre_thickness_mm, vendor.doublet_thickness_basis)
+    else:
+        thickness = (vendor.singlet_centre_thickness_mm, vendor.singlet_thickness_basis)
     defaults = {
         "decentre_mm": (tolerances.decentre_mm, MOUNTING_BASIS),
         "tilt_deg": (tolerances.tilt_deg, MOUNTING_BASIS),
         "gap_mm": (tolerances.gap_mm, MOUNTING_BASIS),
-        "focal_length_percent": (vendor.focal_length_percent if has_power else 0.0, vendor.basis),
-        "centre_thickness_mm": (0.0 if lens.is_paraxial else thickness_mm, vendor.basis),
-        "wedge_deg": (0.0 if lens.is_paraxial else vendor.wedge_deg, vendor.basis),
+        "focal_length_percent": (
+            (vendor.focal_length_percent, vendor.focal_length_basis)
+            if has_power
+            else (0.0, FLAT_BASIS)
+        ),
+        "centre_thickness_mm": (0.0, IDEAL_BASIS) if lens.is_paraxial else thickness,
+        "wedge_deg": (0.0, IDEAL_BASIS)
+        if lens.is_paraxial
+        else (vendor.wedge_deg, vendor.wedge_basis),
     }
     values, basis = {}, {}
     for name in TOLERANCE_NAMES:

@@ -37,11 +37,21 @@ def test_each_lens_takes_the_mounting_defaults_and_its_vendors_spec():
     assert doublet.focal_length_percent == 1.0 and doublet.centre_thickness_mm == 0.2
     assert doublet.wedge_deg == pytest.approx(3.0 / 60.0)
     assert "Thorlabs" in doublet.basis["focal_length_percent"]
+    assert "doublet" in doublet.basis["centre_thickness_mm"]
     ideal = lens_tolerances(state, 1)
     assert ideal.centre_thickness_mm == 0.0 and ideal.wedge_deg == 0.0
     assert "assumed" in ideal.basis["focal_length_percent"]
     with pytest.raises(ValueError, match="not a lens"):
         lens_tolerances(state, 2)
+
+
+def test_a_singlets_basis_says_nothing_of_doublets():
+    bench = Bench(empty=True)
+    bench.add_lens("LA1509-A")
+    singlet = lens_tolerances(bench.state(), 0)
+    assert singlet.centre_thickness_mm == 0.1
+    assert all("doublet" not in text for text in singlet.basis.values())
+    assert singlet.basis["centre_thickness_mm"] == "Thorlabs spec: singlet centre thickness ±0.1 mm"
 
 
 def test_a_lens_may_have_its_own_tolerances_and_lose_them_again():
