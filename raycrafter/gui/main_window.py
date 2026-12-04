@@ -179,6 +179,10 @@ if TYPE_CHECKING:
 EDIT_MENU_TITLE = "Edit\u200b" if sys.platform == "darwin" else "Edit"
 SLOW_PLOT_DELAY_MS = 120  # the slower plots wait this long after the last change
 STALE_PLOT_OPACITY = 0.4  # the slower plots are this faded while a drag makes them out of date
+# While the evaluation plane is dragged, the plots in view follow it live only if they took no
+# longer than this the last time (#245): the Strehl ratio against field takes 0.1 to 1 s, which
+# would make the drag stutter. Slower ones are faded and wait for the release, as in other drags.
+LIVE_PLOTS_BUDGET_MS = 40.0
 STATUS_MESSAGE_MS = 5000
 PREVIOUS_DESIGN_KEY, NEXT_DESIGN_KEY = "Alt+Left", "Alt+Right"  # Option on a Mac
 STATUS_EDGE_GAP_PX = 5  # room between the status text and the window's edge
@@ -234,6 +238,7 @@ class MainWindow(QMainWindow):
         self.slow_timer = QTimer(self)
         self.slow_timer.setSingleShot(True)
         self.slow_timer.timeout.connect(self.update_slow_plots)
+        self.shown_plots_ms = 0.0  # how long ``update_shown_plots`` took the last time
 
         with contextlib.suppress(ValueError):  # nowhere to focus: leave the image plane
             self.model.autofocus(move_source=False)
@@ -1090,8 +1095,13 @@ class MainWindow(QMainWindow):
         self.through_focus_panel.show_result(through_focus)
         self.evaluation_bar.show_model(self.model)
         self.evaluation_captions.show_text(evaluation_plane_text(state))
-        if self.side_view.evaluation_plane.is_dragging():
-            # The plots in view follow the evaluation plane live while it is dragged (#245).
+        # The plots in view follow the evaluation plane live while it is dragged, if they are
+        # quick enough (#245).
+        live_plots = (
+            self.side_view.evaluation_plane.is_dragging()
+            and self.shown_plots_ms <= LIVE_PLOTS_BUDGET_MS
+        )
+        if live_plots:
             self.update_shown_plots()
         if self.spot_tabs.currentWidget() is self.detector_panel:
             self.show_detector_light(fast_trace.detector_light)
@@ -1102,7 +1112,7 @@ class MainWindow(QMainWindow):
         self.status_label.show_trace(self.model, fast_trace, self.is_dragging())
         self.side_view.set_timings(trace_ms, draw_ms)
 
-        if self.side_view.evaluation_plane.is_dragging():
+        if live_plots:
             self.slow_timer.stop()  # the plots in view are already live
         elif self.is_dragging():
             # The slower plots wait for the mouse to be released; faded, they read as stale.
@@ -1169,11 +1179,13 @@ class MainWindow(QMainWindow):
 
     def update_shown_plots(self) -> None:
         """Recompute the slower plots in view (the others wait until selected) and un-fade
-        them."""
+        them. How long they took is kept in ``shown_plots_ms``."""
+        start = time.perf_counter()
         self.update_focus_tab()
         self.update_mtf_tab()
         self.update_field_tab()
         self.set_slow_plots_faded(False)
+        self.shown_plots_ms = (time.perf_counter() - start) * 1000
 
     def update_tab_availability(self) -> None:
         """Grey out the plots that mean nothing for this design (``core.availability``)."""

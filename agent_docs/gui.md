@@ -210,7 +210,9 @@ report_3d, window, apertures, fold_mirrors, windows_media, detector, drop_downs,
    through-focus plot, teaching overlays if any are on (10-20 ms), readouts. Times shown in
    the SV corner. With a separate EP (#245) the spot and through-focus come from a second trace,
    `OM.trace_at_evaluation_plane` (the SV keeps the whole design's), and while the EP itself is
-   dragged the plots in view are recomputed too (`MW.update_shown_plots`, not faded). With the Detector tab showing,
+   dragged the plots in view are recomputed too (`MW.update_shown_plots`, not faded), if
+   they took no more than `LIVE_PLOTS_BUDGET_MS` last time (`MW.shown_plots_ms`); slower ones fade as
+   in other drags. With the Detector tab showing,
    the same trace carries its rays (`DETECTOR_RAYS`; fewer while dragging).
 3. While `MW.is_dragging()`: no SV refit, no slow-path readouts (last values kept), no
    stop check, no undo record; slow plots faded (`STALE_PLOT_OPACITY`).
@@ -454,3 +456,9 @@ is dragged the plots in view (focus tab, middle tab, bottom right) follow live; 
 W: the IP's context-bar page shows only while the IP is selected, too hidden for the switch (#245 asked for
 "somewhere obvious"). Timing, scan relay (M-series Mac): fast path 5.2 ms coupled, 8.2 ms separate, 16.9 ms
 while dragging the EP with MTF and field curvature live.
+
+### 261204 Live plots during an EP drag only within a time budget (#245, review)
+D: while the EP is dragged, the plots in view follow it live only if `update_shown_plots` took <=
+`LIVE_PLOTS_BUDGET_MS` (40) the last time; else they fade and wait for the release.
+W: Strehl against field takes 90-840 ms (scan relay, AC254 objective): recomputed on every drag event it
+made the drag stutter. A budget adapts to slow machines; a fixed list of "slow" plots would not.

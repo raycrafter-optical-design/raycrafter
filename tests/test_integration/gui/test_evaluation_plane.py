@@ -5,6 +5,7 @@ import time
 import pytest
 
 from raycrafter.core import examples, key_planes
+from raycrafter.gui import main_window
 from raycrafter.gui.main_window import MainWindow
 
 
@@ -163,3 +164,34 @@ def test_drag_timings(window, application, capsys):
             f"separate while the plane is dragged (MTF, focus tab, field curvature live) "
             f"{dragged:.1f} ms"
         )
+
+
+def test_slow_plots_wait_for_the_release_of_a_dragged_plane(window, application, monkeypatch):
+    """A plot in view that is slow to compute (the Strehl ratio against field takes up to a
+    second) is faded while the plane is dragged and redrawn on release, so the drag does not
+    stutter; quick ones stay live (the test above)."""
+    scan_relay(window, application)
+    window.show_in_bottom_right(window.field_tabs)
+    window.field_tabs.setCurrentWidget(window.wavefront_panel)
+    refreshes = []
+
+    def slow_refresh(model):
+        refreshes.append(model.evaluation_z())
+        time.sleep(1.5 * main_window.LIVE_PLOTS_BUDGET_MS / 1000.0)
+
+    monkeypatch.setattr(window.wavefront_panel, "refresh", slow_refresh)
+    window.evaluation_bar.separate_box.setChecked(True)
+    redraw(window, application)
+    assert window.shown_plots_ms > main_window.LIVE_PLOTS_BUDGET_MS
+    settled = len(refreshes)
+    plane = window.side_view.evaluation_plane
+    plane.line.moving = True
+    plane.line.setValue(window.model.evaluation_z() + 7.0)
+    window.recompute_and_redraw()
+    assert len(refreshes) == settled  # not recomputed during the drag
+    assert window.slow_plot_fades[0].isEnabled()  # faded: out of date
+    plane.line.moving = False
+    plane.on_released()
+    redraw(window, application)
+    assert refreshes[-1] == pytest.approx(window.model.evaluation_z())
+    assert not window.slow_plot_fades[0].isEnabled()
