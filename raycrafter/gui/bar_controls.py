@@ -21,6 +21,9 @@ from raycrafter.gui.current_first_combo import CurrentFirstComboBox
 from raycrafter.gui.style import CONTEXT_BAR_BOX_HEIGHT_PX
 
 BOX_HEIGHT_PX = CONTEXT_BAR_BOX_HEIGHT_PX  # every number box, drop-down and word button
+# Marks the boxes made here, so that the style sheet gives them the slim padding their height
+# needs wherever they are (in a dialog too, where the general padding would clip a "g" or "µ").
+SLIM_PROPERTY = "slim"
 LABEL_GAP_PX = 3  # from a label to the control it names
 CONTROL_GAP_PX = 6  # between the controls of one group
 GROUP_GAP_PX = 12  # between groups
@@ -56,6 +59,7 @@ def number_box(
     box.setAlignment(RIGHT_ALIGNED)
     box.setKeyboardTracking(False)  # a number being typed is applied once, when done
     box.setFixedSize(width_px, BOX_HEIGHT_PX)
+    box.setProperty(SLIM_PROPERTY, True)
     return box
 
 
@@ -64,6 +68,7 @@ def drop_down(width_px: int) -> CurrentFirstComboBox:
     box = CurrentFirstComboBox()
     box.set_text_alignment(RIGHT_ALIGNED)
     box.setFixedSize(width_px, BOX_HEIGHT_PX)
+    box.setProperty(SLIM_PROPERTY, True)
     return box
 
 

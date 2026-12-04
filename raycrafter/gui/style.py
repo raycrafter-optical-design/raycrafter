@@ -141,12 +141,13 @@ QToolBar#contextBar QToolButton#signButton:hover,
 QToolBar#contextBar QToolButton#lensSignButton:hover,
 QToolBar#contextBar QToolButton#lockFocusButton:hover { background: $paper; }
 /* Their height is set in code (gui.bar_controls.BOX_HEIGHT_PX): slim, as Rob asked. */
-QToolBar QDoubleSpinBox, QToolBar QComboBox { padding: 0px 6px; border-radius: 6px; }
+QToolBar QDoubleSpinBox, QToolBar QComboBox, QDoubleSpinBox[slim="true"],
+QComboBox[slim="true"] { padding: 0px 6px; border-radius: 6px; }
 /* combobox-popup: 0 drops an ordinary list below the box, tall enough for every item: the
    macOS style otherwise lays the popup over the box and showed only one row. */
 QToolBar QComboBox { combobox-popup: 0; }
-QToolBar QComboBox::drop-down { width: 16px; border: none; }
-QToolBar QComboBox::down-arrow { width: 9px; height: 9px; }
+QToolBar QComboBox::drop-down, QComboBox[slim="true"]::drop-down { width: 16px; border: none; }
+QToolBar QComboBox::down-arrow, QComboBox[slim="true"]::down-arrow { width: 9px; height: 9px; }
 QToolBar QComboBox QAbstractItemView { font-family: "$serif_family"; font-size: 13px; }
 QToolBar QComboBox QAbstractItemView::item { padding: 0px 8px; height: 24px; }
 /* Spin box arrows drawn in the right-hand padding, so the text field keeps its width: Qt's

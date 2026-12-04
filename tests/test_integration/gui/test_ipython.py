@@ -1,4 +1,4 @@
-"""View > Show iPython: the layout, the keys, and a script driving the window from the prompt."""
+"""Analyse > iPython console: the layout, the keys, and a script driving the window from the prompt."""
 
 import time
 

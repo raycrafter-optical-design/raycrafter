@@ -34,11 +34,11 @@ What each tool does is in ``raycrafter.gui.tool_actions``.
   New, Open, Open Recent, Save, Save As, Save Without Original ZMX, Import ZMX, Export ZMX
   and Export STEP. New, Open, Import and Quit ask first if the design has changed since it was last saved, opened or
   imported.
-- View > Web report opens the report in the web browser, where it stays up to date
-  (``raycrafter.gui.report_actions``). View > View bench lists the lenses and fields. View >
-  Tolerance analysis runs one and opens its report, saved beside the design file; Open saved
-  tolerance report opens an earlier one (``raycrafter.gui.tolerance_actions``).
-- View > Show iPython puts an iPython prompt beside the side view, in which ``rc`` is this
+- Analyse > Web report opens the report in the web browser, where it stays up to date
+  (``raycrafter.gui.report_actions``). Analyse > Tolerance analysis runs one and opens its
+  report, saved beside the design file; Saved tolerance reports lists the design's earlier ones
+  (``raycrafter.gui.tolerance_actions``). View > View bench lists the lenses and fields.
+- Analyse > iPython console puts an iPython prompt beside the side view, in which ``rc`` is this
   window's bench (``raycrafter.gui.ipython_mode``).
 - View > Show 3D View opens a window showing the bench in 3D (``raycrafter.gui.view_3d``),
   brought up to date with the slower plots, once nothing is being dragged.
@@ -226,7 +226,7 @@ class MainWindow(QMainWindow):
         self.gap_optimiser = GapOptimiser(self)  # the gap menu's optimise actions
         self.lessons = LessonActions(self)  # Help > Optics tutorials
         self.reports = ReportActions(self)  # "Generate report", kept up to date
-        self.tolerancing = ToleranceActions(self)  # View > Tolerance analysis
+        self.tolerancing = ToleranceActions(self)  # Analyse > Tolerance analysis
         self.image_window: ImageSimulationWindow | None = None  # made when first asked for
         self._build_widgets()
         self.tools = ToolActions(self)  # what the palette's tools do
@@ -263,7 +263,7 @@ class MainWindow(QMainWindow):
         """Create the side view, the analysis plots and the control panel, and lay them out."""
         self.side_view = SideView(self.model)
         self.folded = FoldedViewSwitch(self)  # View > Folded side view, in the side view's place
-        self.ipython = IPythonMode(self, self.folded.stack)  # View > Show iPython, beside it
+        self.ipython = IPythonMode(self, self.folded.stack)  # Analyse > iPython console, beside it
         self.spot_panel = SpotPanel()
         self.through_focus_panel = ThroughFocusPanel()
         self.focal_rays_panel = FocalRaysPanel()
@@ -425,7 +425,8 @@ class MainWindow(QMainWindow):
         self.context_bar.add_page(Tool.ADD_CATALOGUE_LENS, self.lens_browser.filter_controls)
 
     def _build_menus(self) -> None:
-        """The RayCrafter menu (About, Quit), File (see ``file_actions``), Edit, View and Help.
+        """The RayCrafter menu (About, Quit), File (see ``file_actions``), Edit, View, Analyse
+        and Help.
 
         On macOS, Qt moves About and Quit into the application menu, which is named after
         the app, so they appear where Mac users expect them; the menu roles tell it which.
@@ -468,12 +469,6 @@ class MainWindow(QMainWindow):
         self.redo_action.setShortcuts([shift_redo, *other_redo_keys])
 
         view_menu = menu_bar.addMenu("View")
-        self.web_report_action = add_action(
-            view_menu, "Web report", self.generate_report, shortcut="Ctrl+R"
-        )
-        self.web_report_action.setToolTip(
-            "Open a report in your web browser; the page updates as the design changes"
-        )
         self.view_bench_action = add_action(
             view_menu, "View bench", self.open_bench_viewer, shortcut="Ctrl+B"
         )
@@ -486,22 +481,9 @@ class MainWindow(QMainWindow):
         self.image_simulation_action.setToolTip(
             "Show a chessboard, or any picture, as the design images it"
         )
-        self.tolerance_action = add_action(
-            view_menu, "Tolerance analysis...", self.tolerancing.open_dialog
-        )
-        self.tolerance_action.setToolTip(
-            "How good a real build will be, with every lens a little off: opens a report"
-        )
-        self.saved_tolerance_action = add_action(
-            view_menu, "Open saved tolerance report...", self.tolerancing.open_saved_report
-        )
-        self.saved_tolerance_action.setToolTip(
-            "Open a tolerance report saved beside the design file"
-        )
         view_menu.setToolTipsVisible(True)
         view_menu.addSeparator()
         self.view_3d_action = add_action(view_menu, "Show 3D View", self.show_3d_view)
-        self.ipython.add_menu_action(view_menu)
         self.folded.add_menu_action(view_menu)
         view_menu.addSeparator()
         teaching_menu = view_menu.addMenu("Teaching overlays")
@@ -515,6 +497,8 @@ class MainWindow(QMainWindow):
             )
             self.teaching_actions[group] = action
 
+        self._build_analyse_menu(menu_bar.addMenu("Analyse"))
+
         help_menu = menu_bar.addMenu("Help")
         add_action(
             help_menu,
@@ -526,6 +510,31 @@ class MainWindow(QMainWindow):
         tutorials = add_action(help_menu, "Optics tutorials", self.lessons.open_lessons)
         tutorials.setToolTip("Lessons in your web browser that build designs step by step here")
         self.files.add_examples_menu(help_menu, "Examples")
+
+    def _build_analyse_menu(self, menu: QMenu) -> None:
+        """Analyse: the web report, the tolerance analysis and its saved reports (a submenu,
+        filled each time the menu opens, greyed out while the design has none), and the
+        iPython console."""
+        menu.setToolTipsVisible(True)
+        self.web_report_action = menu.addAction("Web report")
+        self.web_report_action.triggered.connect(self.generate_report)
+        self.web_report_action.setToolTip(
+            "Open a report in your web browser; the page updates as the design changes"
+        )
+        self.tolerance_action = menu.addAction("Tolerance analysis...")
+        self.tolerance_action.triggered.connect(self.tolerancing.open_dialog)
+        self.tolerance_action.setToolTip(
+            "How good a real build will be, with every lens a little off: opens a report"
+        )
+        self.saved_tolerance_menu = menu.addMenu("Saved tolerance reports")
+        self.saved_tolerance_menu.menuAction().setToolTip(
+            "The design's tolerance reports, saved beside its file, newest first"
+        )
+        menu.aboutToShow.connect(
+            lambda: self.tolerancing.fill_saved_reports_menu(self.saved_tolerance_menu)
+        )
+        menu.addSeparator()
+        self.ipython.add_menu_action(menu)
 
     def _connect_signals(self) -> None:
         """Wire the side view, the focus lock and keyboard shortcuts to their handlers."""

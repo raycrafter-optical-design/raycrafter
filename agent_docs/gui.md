@@ -50,7 +50,7 @@ report_3d, window, apertures, fold_mirrors, windows_media, detector, drop_downs,
   colours and ray pens; redrawn in `recompute_and_redraw` only while shown (~1 ms), refitted
   only when nothing is dragged. A fold out of the plane: a note instead. Choosing any tool but
   Move or Field goes back to the straight view (`ToolActions.choose_tool`).
-- `ipython_mode`: View > Show iPython (#227, Ctrl/Cmd+Shift+I). `IPythonMode` (`MW.ipython`)
+- `ipython_mode`: Analyse > iPython console (#227, Ctrl/Cmd+Shift+I). `IPythonMode` (`MW.ipython`)
   owns the top row (`row`: SV or folded view 65%, prompt 35%), starts the prompt on first use and
   keeps it, with its own `AgentLink` (private endpoint file, sender "iPython"); `stop` on close.
   While shown, `SV.set_fit_closely` ends the z axis just past the design
@@ -109,14 +109,15 @@ report_3d, window, apertures, fold_mirrors, windows_media, detector, drop_downs,
 - `glass_readout`: `GlassReadout`, the button at the right of the status bar (transmission and
   GDD of the selected fld; slow path only; hidden with no real glass). `glass_dialog`:
   `GlassDialog`, per lens, with the input pulse duration (#87, #88).
-- `tolerance_actions` (#252): View > Tolerance analysis: `ToleranceDialog` (mounting tolerances,
+- `tolerance_actions` (#252): Analyse > Tolerance analysis: `ToleranceDialog` (mounting tolerances,
   compensator, Monte Carlo builds and seed; written to `OS.tolerances` via OM, so saved and
   undoable), then `ToleranceActions.start`: `r.tolerance_process` on a thread that only waits,
   progress by Qt signal to a cancellable `QProgressDialog`. The report is saved beside the
   design file as `<stem>_tolerance_YYMMDD_HHMM.html` (`report_path`; a temp folder if never
   saved), written by the worker as the Monte Carlo goes and opened in the browser at its first
-  page; cancel leaves it marked stopped. View > Open saved tolerance report
-  (`open_saved_report`).
+  page; cancel leaves it marked stopped. Analyse > Saved tolerance reports: a submenu of the
+  design's reports, newest first (`saved_reports`, `fill_saved_reports_menu` on the menu's
+  `aboutToShow`), greyed out while there are none.
 - `image_simulation_window`: `ImageSimulationWindow` (View > Image simulation, #125): traces
   on Render, then renders in a `QThread` (numpy only) with a progress bar (the one button reads
   Stop meanwhile); marked
@@ -476,3 +477,9 @@ D: `<design>_tolerance_YYMMDD_HHMM.html` beside the `.raycrafter` file (start of
 never saved writes to a temp folder and the status bar says to save it. View > Open saved tolerance
 report opens one. Dialog labels say "Max decentre", "Max tilt", "Max gap error".
 W: Rob asked for it: reports take minutes, so they are kept and found again by name and date.
+
+### 261204 An Analyse menu; slim boxes slim in dialogs too
+D: Analyse (after View): Web report (no shortcut), Tolerance analysis, Saved tolerance reports (a
+submenu of this design's, greyed out with none), iPython console. `drop_down` / `number_box` set the
+`slim` property; the style sheet gives it the toolbar's 0 px vertical padding anywhere.
+W: Rob asked for both. In a dialog the general 4 px padding of a 22 px box clipped descenders (g, µ).

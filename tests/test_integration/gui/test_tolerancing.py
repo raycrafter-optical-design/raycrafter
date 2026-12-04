@@ -1,4 +1,4 @@
-"""GUI tests: View > Tolerance analysis (#252)."""
+"""GUI tests: Analyse > Tolerance analysis and its saved reports (#252)."""
 
 import re
 import time
@@ -19,14 +19,19 @@ from raycrafter.gui.tolerance_actions import (
 
 
 def view_menu_texts(window: MainWindow) -> list[str]:
-    view_menu = window.menuBar().actions()[3].menu()
-    return [action.text() for action in view_menu.actions()]
+    (analyse,) = [a.menu() for a in window.menuBar().actions() if a.text() == "Analyse"]
+    return [action.text() for action in analyse.actions()]
 
 
 def test_the_dialog_shows_and_sets_the_designs_tolerance_set(application):
     window = MainWindow()
-    assert "Tolerance analysis..." in view_menu_texts(window)
-    assert "Open saved tolerance report..." in view_menu_texts(window)
+    assert view_menu_texts(window) == [
+        "Web report",
+        "Tolerance analysis...",
+        "Saved tolerance reports",
+        "",  # a separator
+        "iPython console",
+    ]
     window.model.add_lens("AC254-050-A")
     window.model.set_tolerances(tilt_deg=0.1, compensator_gaps=[0])
     dialog = ToleranceDialog(window, window.model)
@@ -70,6 +75,25 @@ def test_a_run_changes_the_set_and_opens_the_report(application, monkeypatch):
     assert len(opened) == 1
     assert re.search(r"/design_tolerance_\d{6}_\d{4}\.html$", opened[0])
     assert window.tolerancing.report is not None and window.tolerancing.report.exists()
+
+
+def test_the_saved_reports_menu_lists_only_this_designs_newest_first(application, tmp_path):
+    window = MainWindow()
+    window.model.project_path = tmp_path / "scan_lens.raycrafter"
+    window.tolerancing.fill_saved_reports_menu(window.saved_tolerance_menu)
+    assert not window.saved_tolerance_menu.menuAction().isEnabled()  # none made yet
+    for name in (
+        "scan_lens_tolerance_261203_0910.html",
+        "scan_lens_tolerance_261204_1530.html",
+        "other_design_tolerance_261204_1600.html",  # another design's
+        "scan_lens_tolerance_261204_1530.html.part",  # being written
+        "scan_lens_notes.html",
+    ):
+        (tmp_path / name).write_text("<html></html>")
+    window.tolerancing.fill_saved_reports_menu(window.saved_tolerance_menu)
+    assert window.saved_tolerance_menu.menuAction().isEnabled()
+    texts = [action.text() for action in window.saved_tolerance_menu.actions()]
+    assert texts == ["4 Dec 2026, 15:30", "3 Dec 2026, 09:10"]
 
 
 def test_a_report_is_saved_beside_the_design_with_the_time_in_its_name(tmp_path):

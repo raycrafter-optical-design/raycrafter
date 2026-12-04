@@ -1,4 +1,4 @@
-"""The window's side of View > Tolerance analysis (#252).
+"""The window's side of Analyse > Tolerance analysis (#252).
 
 A small dialog shows the design's tolerance set (the mounting tolerances, which gap to shim,
 how many builds to simulate) and runs the analysis. The analysis takes minutes, so it runs in
@@ -12,7 +12,8 @@ so changes made in the dialog are saved with it and can be undone.
 saved. It opens in the web browser as soon as its first page is written, after the quick
 analyses and the first builds of the Monte Carlo, and reloads itself as the worker rewrites it
 (``tolerance_process``). A run that is cancelled leaves the page it had got to, marked as
-stopped. View > Open saved tolerance report opens an earlier one (``open_saved_report``).
+stopped. Analyse > Saved tolerance reports lists the design's earlier ones, newest first
+(``saved_reports``, ``fill_saved_reports_menu``); it is greyed out while there are none.
 """
 
 from __future__ import annotations
@@ -28,9 +29,9 @@ from PyQt6.QtCore import QObject, Qt, pyqtSignal
 from PyQt6.QtWidgets import (
     QDialog,
     QDialogButtonBox,
-    QFileDialog,
     QFormLayout,
     QLabel,
+    QMenu,
     QMessageBox,
     QProgressDialog,
     QWidget,
@@ -62,13 +63,24 @@ PROGRESS_STEPS = 1000
 STATUS_MESSAGE_MS = 8000
 REPORT_SUFFIX = "_tolerance_"  # in a report's file name, between the design's and the time
 REPORT_TIME_FORMAT = "%y%m%d_%H%M"
+UNSAVED_STEM = "design"  # a report's name begins with this for a design never saved
+
+
+def report_time(path: Path) -> datetime | None:
+    """When the run of a report saved by ``report_path`` started, from its name; None for a
+    file not named so."""
+    _design, _suffix, stamp = path.stem.rpartition(REPORT_SUFFIX)
+    try:
+        return datetime.strptime(stamp, REPORT_TIME_FORMAT) if _suffix else None
+    except ValueError:
+        return None
 
 
 def report_path(project_path: Path | None, folder_for_unsaved: Path, when: datetime) -> Path:
     """Where a tolerance report is saved: beside the design file, named after it and the time
     the run started (e.g. ``scan_lens_tolerance_261204_1530.html``); for a design never saved,
     in ``folder_for_unsaved`` as ``design_tolerance_...``."""
-    stem = project_path.stem if project_path is not None else "design"
+    stem = project_path.stem if project_path is not None else UNSAVED_STEM
     folder = project_path.parent if project_path is not None else folder_for_unsaved
     return folder / f"{stem}{REPORT_SUFFIX}{when.strftime(REPORT_TIME_FORMAT)}.html"
 
@@ -268,18 +280,35 @@ class ToleranceActions:
             self.window.request_update()  # recorded as an undo step, and marks it unsaved
         self.start(dialog.with_monte_carlo)
 
-    def open_saved_report(self) -> None:
-        """Choose a saved tolerance report, beside the design file, and open it."""
+    def saved_reports(self) -> list[Path]:
+        """The design's saved tolerance reports, newest first: those beside the design file
+        named after it, or, for a design never saved, those of this session."""
         project_path = self.window.model.project_path
         folder = project_path.parent if project_path is not None else self.folder_for_unsaved
-        name, _filter = QFileDialog.getOpenFileName(
-            self.window,
-            "Open saved tolerance report",
-            str(folder),
-            f"Tolerance reports (*{REPORT_SUFFIX}*.html);;Web pages (*.html)",
-        )
-        if name:
-            webbrowser.open(Path(name).as_uri())
+        stem = project_path.stem if project_path is not None else UNSAVED_STEM
+        dated = [
+            (when, path)
+            for path in folder.glob(f"{stem}{REPORT_SUFFIX}*.html")
+            if (when := report_time(path)) is not None
+        ]
+        return [path for _when, path in sorted(dated, reverse=True)]
+
+    def fill_saved_reports_menu(self, menu: QMenu) -> None:
+        """Fill the submenu with the design's saved reports, each opening in the web
+        browser; grey it out if there are none."""
+        menu.clear()
+        reports = self.saved_reports()
+        for path in reports:
+            when = report_time(path)
+            assert when is not None  # only reports with a time are listed
+            action = menu.addAction(f"{when.day} {when:%b %Y, %H:%M}")
+            assert action is not None
+            action.setToolTip(str(path))
+            action.triggered.connect(
+                lambda _checked=False, path=path: webbrowser.open(path.as_uri())
+            )
+        menu.setToolTipsVisible(True)
+        menu.menuAction().setEnabled(bool(reports))
 
     def start(self, with_monte_carlo: bool = True) -> None:
         """Run the analysis of the design as it is now, with a progress dialog."""

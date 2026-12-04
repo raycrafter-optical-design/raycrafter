@@ -20,9 +20,9 @@ from raycrafter.gui.tool_palette import Tool
 from .helpers import element_menu_action
 
 
-def test_view_menu_has_shortcuts_for_the_web_report_bench_and_image_simulation(application):
+def test_view_menu_has_shortcuts_for_the_bench_and_image_simulation(application):
     window = MainWindow()
-    assert window.web_report_action.shortcut() == QKeySequence("Ctrl+R")
+    assert window.web_report_action.shortcut().isEmpty()  # Rob: the web report needs none
     assert window.view_bench_action.shortcut() == QKeySequence("Ctrl+B")
     assert window.image_simulation_action.shortcut() == QKeySequence("Ctrl+I")
 

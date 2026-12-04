@@ -1,4 +1,4 @@
-"""View > Show iPython (#227): an iPython prompt to the right of the side view.
+"""Analyse > iPython console (#227): an iPython prompt to the right of the side view.
 
 ``IPythonMode`` holds the menu item and the top row of the window, which is the side view
 alone, or the side view and the prompt. While the prompt is shown the side view fits its z axis
@@ -55,8 +55,8 @@ class IPythonMode:
         self.action: QAction | None = None
 
     def add_menu_action(self, menu: QMenu) -> QAction:
-        """Add the checkable item to a menu (View) and return it."""
-        self.action = menu.addAction("Show iPython")
+        """Add the checkable item to a menu (Analyse) and return it."""
+        self.action = menu.addAction("iPython console")
         self.action.setCheckable(True)
         self.action.setShortcut(QKeySequence(IPYTHON_KEY))
         self.action.setToolTip(
