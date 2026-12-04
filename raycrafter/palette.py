@@ -64,6 +64,7 @@ FOLD_MIRROR = "#4d6670"  # cool steel: a fold mirror on the bench
 FOLD_MIRROR_HOVER = "#27363d"
 FAINT_MIRROR_ALPHA = 0.45  # of the mirror turned for the outermost beams
 SOURCE = "#a2611a"  # brown-orange: the source plane, where the beams are defined
+EVALUATION_PLANE = "#3c3f9a"  # indigo: the evaluation plane and the plots worked out there (#245)
 TANGENTIAL = "#3f6f96"  # also the through-focus curve
 SAGITTAL = "#c4611f"
 AIRY = "#8f7d65"  # Airy disk, Airy radius and diffraction limit

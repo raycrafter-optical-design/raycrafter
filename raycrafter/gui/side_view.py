@@ -67,6 +67,7 @@ from raycrafter.core.plot_geometry import (
 from raycrafter.core.state import AXIS_START_Z, AnyElement, PlacedAperture, PlacedLens, PlacedMirror
 from raycrafter.gui.axis_glyph import AxisGlyph
 from raycrafter.gui.detector_graphics import SideDetector
+from raycrafter.gui.evaluation_plane_view import SideEvaluationPlane
 from raycrafter.gui.fold_tags import FoldTags
 from raycrafter.gui.gap_dimensions import EDITABLE, FIXED, LOCKED, GapDimensions, GapEditor
 from raycrafter.gui.image_surface_view import SideImageSurface
@@ -252,6 +253,7 @@ class SideView(pg.PlotWidget):
         )
         side.addItem(self.source_line)
         self.source_label = PlaneLabel(side, "source", palette.SOURCE)
+        self.evaluation_plane = SideEvaluationPlane(self)  # drawn while separate (#245)
 
         self.timings = TimingReadout(side)  # its font is set in showEvent
 
@@ -362,6 +364,7 @@ class SideView(pg.PlotWidget):
         self.place_image_label()
         self.update_image_line_movable()
         self.update_source_line()
+        self.evaluation_plane.update()
         self.detector.update()
         self.mirror.update(self.model.state)
         self.media.update()
@@ -1052,8 +1055,13 @@ class SideView(pg.PlotWidget):
         self.drag_finished.emit()
 
     def is_dragging(self) -> bool:
-        """True while the mouse is holding a lens or the image plane."""
-        return self.element_drag_active or self.image_line.moving or self.source_line.moving
+        """True while the mouse is holding a lens or the source, image or evaluation plane."""
+        return (
+            self.element_drag_active
+            or self.image_line.moving
+            or self.source_line.moving
+            or self.evaluation_plane.is_dragging()
+        )
 
     def stop_guide(self) -> None:
         """A dragged plane was released: no more snapping."""

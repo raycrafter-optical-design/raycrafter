@@ -28,7 +28,7 @@ if TYPE_CHECKING:
 SNAP_DISTANCE_PX = 8
 MARK_HEIGHT_FRACTION = 0.3  # of the y range above the axis: how far a mark reaches up and down
 MARK_Z_VALUE = 25  # above the rays, below the captions
-PLANE_ANCHOR = [Anchor(0.0, "it")]  # of the source or image plane
+PLANE_ANCHOR = [Anchor(0.0, "it")]  # of the source, image or evaluation plane
 
 
 @dataclass
@@ -92,10 +92,14 @@ class PlaneGuide:
         self.update()  # show the targets before the pointer reaches the plot
 
     def start_plane_drag(self, key: str) -> None:
-        """The source or image plane is being dragged."""
+        """The source, image or evaluation plane is being dragged."""
         if self.moving is not None and self.moving.key == key:
             return
         state = self.view.model.state
+        if key == "evaluation":  # only where the evaluation plane may go (#245)
+            planes = key_planes.evaluation_plane_targets(state)
+            self.moving = _Moving(key, PLANE_ANCHOR, planes, changes_foci=False)
+            return
         # The source plane moves the foci; the image plane changes nothing.
         planes = key_planes.targets(state)
         if key == "source":
