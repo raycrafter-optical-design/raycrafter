@@ -112,8 +112,10 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   (TWINKLE files have surface = parameter = 3), so both numbers must match.
 - `c.zmx_toroid`: a toroidal IMG in ZMX text, both ways (OL workaround, `optiland_fix.md`):
   `take_out_image_toroid` before OL reads, `write_image_toroid` over what OL wrote.
-- A model glass (`GLAS ___BLANK`) is read from the file text and named by its numbers
-  (optics.md 261202); export writes it back (`write_model_glasses`).
+- A model glass (`GLAS ___BLANK`) is read from the file text and named by its numbers, dPgF
+  included (optics.md 261202, 261204); export writes it back (`write_model_glasses`). Built-in
+  media and window materials (water, diamond) are written as a model glass of their nd and Vd
+  (dPgF 0): Zemax's index for them is its formula's, not RayCrafter's data (4e-6 at 550 nm).
 - Fields given as image heights become angles (`c.zmx_import_fields._field_angles_deg`, OL's chief rays,
   which go through the paraxial pupil's centre). Real image heights with the fields filling a stop (real
   aiming): `refine_image_height_angles` solves each angle again (secant, RayCrafter's own chief ray, through
@@ -570,3 +572,10 @@ window ("from the file; RayCrafter otherwise finds the light itself"), the clear
 W: US08964096-2's window (x +-0.6 from VCX alone) is not what its apertures cut, so only the same window
 reproduces Zemax's chief ray, fans and spots (evidence in #222). VAN's direction is a guess (no file uses it).
 N: the image CLAP stops nothing in the trace (see optics.md 261203): Zemax's fans and spots are not cut by it.
+
+### 261204 Built-in media are written as a model glass of nd and Vd: Zemax's index differs by 4e-6 (#240)
+N: with `c.model_glass` RayCrafter's model glass is Zemax's (optics.md 261204), but water (Daimon)
+and diamond (Peter) are real data written as `___BLANK nd Vd 0`: Zemax's model of them differs at 550 nm by
+3.5e-6 (water) and 5.8e-6 (diamond), and by 1e-3 at 920 nm. A fit of (nd, Vd, dPgF) over F to C leaves
+6e-6 (water) and 2e-5 (diamond); exact at up to 3 wavelengths. Not done (#241): needs the import to know a
+fitted glass is water (marker with the medium's name) and a new Zemax run of the immersion designs.

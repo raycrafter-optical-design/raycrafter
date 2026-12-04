@@ -28,6 +28,7 @@ from raycrafter.core.prescription import (
     model_glass_line,
     model_glass_name,
     model_glass_numbers,
+    model_glass_offset,
 )
 
 AIR = "air"
@@ -149,7 +150,9 @@ def material_label(name: str) -> str:
     if numbers is not None:
         line = model_glass_line(name)
         index, abbe = numbers
-        return f"Custom (n{line} {index:g}, V{line} {abbe:g})"
+        offset = model_glass_offset(name)
+        offset_text = f", dPgF {offset:g}" if offset else ""
+        return f"Custom (n{line} {index:g}, V{line} {abbe:g}{offset_text})"
     return name
 
 

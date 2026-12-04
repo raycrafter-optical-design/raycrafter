@@ -2,8 +2,8 @@
 
 ## Scope
 `c.optic_builder` `c.ray_launch` `c.aiming` `c.scan_mirror` `c.beam_profile` `c.fields`
-`c.field_colours` `c.prescription` `c.materials` `c.glass_catalogues`.
-Tests: unit `test_glass_names` (which glass a name means; Zemax's indices), `test_physics` (ACT508-200-A BFL etc.; must always pass) `test_fast_trace`
+`c.field_colours` `c.prescription` `c.materials` `c.glass_catalogues` `c.model_glass`.
+Tests: unit `test_glass_names` (which glass a name means; Zemax's indices), `test_model_glass` (Zemax's model glass formula against its indices), `test_physics` (ACT508-200-A BFL etc.; must always pass) `test_fast_trace`
 `test_stop` `test_rim_inset` `test_fields` `test_field_colours` `test_finite_object` `test_paraxial_lens`
 `test_prescription` `test_aspheres` `test_scan_mirror` `test_beam_profile` `test_windows`
 (materials, e-line model glass) `test_round_across_beam` `test_underfilled_mirror`
@@ -11,13 +11,16 @@ Tests: unit `test_glass_names` (which glass a name means; Zemax's indices), `tes
 
 ## Map
 - `c.prescription`: `LensSurface` (sphere, conic or even asphere; sag formula in the module
-  docstring), model glass names (`model_glass_name`, `model_glass_numbers`), `lens_surface_from_geometry`, `unsupported_asphere_reason`; surfaces of one
+  docstring), model glass names (`model_glass_name`, `model_glass_numbers`, `model_glass_offset`), `lens_surface_from_geometry`, `unsupported_asphere_reason`; surfaces of one
   catalogue lens; `surface_sag`, `face_sag`,
   `glass_elements` (also used by the drawings, the 3D scene and STEP export), `surfaces_in_air`, `flipped_prescription`, `lens_thickness`, `prescription_from_zmx_text`,
   `without_trailing_dummies` (a flat surface in air behind the last glass is no part of a lens,
   unless it has its own clear aperture; also applied on loading, `c.project_file`, #147).
   No OL objects.
 - `c.glass_catalogues`: `find_glass`, `file_catalogues`, `material_of`, `unknown_glass_message`; no Qt.
+- `c.model_glass`: Zemax's model glass (nd, Vd, dPgF -> index at any wavelength:
+  `model_glass_index`, the OL material `ZemaxModelGlass`; `d_line_numbers_of_e_line_glass`). The
+  module docstring has the formula and where it came from. Do not use OL's `AbbeMaterial`.
 - `c.materials`: materials offered by name (`WINDOW_MATERIALS`), the OL data set where OL's
   pick by name is poor (`optiland_source`: diamond = Peter 1923), labels (`material_label`), `named_material` and `resolve_material` (name, label or custom index + Abbe number, for scripts and agents).
 - `c.optic_builder`: OS -> OL `Optic` (`build_optic`), rebuilt on every update; `glass` (cached,
@@ -118,10 +121,12 @@ Tests: unit `test_glass_names` (which glass a name means; Zemax's indices), `tes
   terms stays a standard surface (exact, faster).
 - A fold mirror is a tilted `_MirrorFace` surface in air: `aperture.r_max` may not exist, and
   a surface's rays are not all near its vertex z. Rays that would meet its back get NaN.
-- A model glass (index and Abbe number only, at the d or e line: `MODEL nd=.. Vd=..` /
-  `MODEL ne=.. Ve=..`) is a material name; an e-line one is built as the d-line model with
-  the same e-line numbers (OL's `AbbeMaterialE` is wrong, `optiland_fix.md`); `glass` makes OL's
-  `AbbeMaterial` for it, which has none of a `Material`'s data attributes: ask `c.glass_path`.
+- A model glass (index and Abbe number, at the d or e line, and perhaps Zemax's dPgF: `MODEL nd=.. Vd=..`
+  `[dPgF=..]` / `MODEL ne=.. Ve=..`) is a material name; `glass` makes a `c.model_glass.ZemaxModelGlass`
+  for it (Zemax's formula, 1e-9 of Zemax's index; an e-line one is first turned into the d-line
+  numbers that give the same n_e and V_e). It has none of a `Material`'s data attributes: ask
+  `c.glass_path`. Zemax's water and diamond are model glasses, RayCrafter's are real data: they differ
+  by 4e-6 at 550 nm (see 261204 below).
 - Load glasses through `c.optic_builder.glass`, never `Material(name)`: Optiland takes the
   nearest name when there is no exact one (SF3 -> LASF35) and gives some glasses other data than
   Zemax (B270 by 8e-5). `c.glass_catalogues` does what Zemax does: exact name (any case), searched
@@ -291,11 +296,22 @@ dispersion offset is not kept (import says so). Project format 16, user part for
 W: every surface still names its glass, so state, files and drawings need no new field. A
 nearest catalogue glass instead would silently change the optics. Not checked against Zemax.
 
+### 261204 A model glass follows Zemax's formula, with dPgF (#240)
+D: `c.model_glass`: n = A + B/lambda + C/lambda^3.5 (um), with A - 1, B, C linear in (nd - 1),
+(nd - 1)/Vd and dPgF (nd - 1)/Vd; Zemax's constants found from its index tables. Name gets
+` dPgF=..` when not 0. OL's `AbbeMaterial` (Buchdahl) is no longer used; its e-line workaround is gone.
+W: the form fits Zemax's indices to 1e-15 at 4 to 7 wavelengths for 4 glasses (and the d line of 8
+more); the dPgF constants come from one glass. Zemax's n at d is not nd (by 3.5e-6 (nd - 1)).
+N: the immersion Partials were not this: RayCrafter's water and diamond are real data, Zemax
+gets nd and Vd of them as a model glass. See `files.md` 261204.
+X: 261202 A model glass is a material name holding its numbers (Buchdahl, no dPgF).
+
 ### 261202 Custom materials: index + Abbe number at the d or e line (#184, #185)
 D: a custom material is a model glass given at the d line (glass data) or the e line (oil data
 sheets): `MODEL ne=... Ve=...`. Treated as non-absorbing. Rob's choice.
 W: oils quote n_e, V_e. OL's `AbbeMaterialE` does not keep V_e (optiland#1087, fixed, unreleased),
-so it is solved for the d-line model with the same e-line numbers. Cauchy entry rejected (rarer).
+so it is solved for the d-line model with the same e-line numbers (now with Zemax's formula, 261204).
+Cauchy entry rejected (rarer).
 
 ### 261202 Materials named by RayCrafter take a chosen OL data set (#185)
 D: `c.materials.optiland_source` names the data set where OL's pick by name is poor: diamond =

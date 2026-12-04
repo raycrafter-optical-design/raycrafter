@@ -43,7 +43,6 @@ from pathlib import Path
 import numpy as np
 from optiland.fileio import save_zemax_file
 from optiland.geometries import EvenAsphere
-from optiland.materials import AbbeMaterial
 from optiland.optic import Optic
 
 from raycrafter.core import ray_launch
@@ -52,6 +51,7 @@ from raycrafter.core.beam_profile import is_gaussian
 from raycrafter.core.image_surface import (
     image_shape,
 )
+from raycrafter.core.model_glass import ZemaxModelGlass
 from raycrafter.core.optic_builder import (
     build_optic_for_beam,
     build_optic_for_object,
@@ -295,30 +295,29 @@ def write_aspheric_coefficients(
     return corrected
 
 
-def model_glasses(optic: Optic) -> dict[int, tuple[float, float]]:
-    """The index and Abbe number of the optic's model glasses, by the number of the surface
-    each follows."""
+def model_glasses(optic: Optic) -> dict[int, tuple[float, float, float]]:
+    """The index, Abbe number and partial dispersion offset of the optic's model glasses, by
+    the number of the surface each follows."""
     return {
-        number: (float(material.index.item()), float(material.abbe.item()))
+        number: (material.index_d, material.abbe_d, material.partial_offset)
         for number, surface in enumerate(optic.surfaces.surfaces)
-        if isinstance(material := surface.material_post, AbbeMaterial)
+        if isinstance(material := surface.material_post, ZemaxModelGlass)
     }
 
 
 def write_model_glasses(
-    lines: list[str], glasses_by_surface: dict[int, tuple[float, float]]
+    lines: list[str], glasses_by_surface: dict[int, tuple[float, float, float]]
 ) -> list[str]:
     """Write each model glass as Zemax writes one: ``GLAS ___BLANK 1 0 nd Vd dPgF ...``.
 
     Optiland 0.6.3 names it ``MODEL``, and gives the index and Abbe number it computes at
-    the primary wavelength rather than the glass's own. The partial dispersion offset (dPgF)
-    is written as 0: RayCrafter does not keep it.
+    the primary wavelength rather than the glass's own.
     """
     corrected: list[str] = []
     for number, block in enumerate(_surface_blocks(lines), start=-1):  # the header is -1
         if number in glasses_by_surface:
-            index_d, abbe_d = glasses_by_surface[number]
-            line = f"  GLAS ___BLANK 1 0 {index_d!r} {abbe_d!r} 0 0 0 0 0 0"
+            index_d, abbe_d, partial_offset = glasses_by_surface[number]
+            line = f"  GLAS ___BLANK 1 0 {index_d!r} {abbe_d!r} {partial_offset!r} 0 0 0 0 0"
             block = [line if old.startswith("  GLAS ") else old for old in block]
         corrected += block
     return corrected

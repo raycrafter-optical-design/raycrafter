@@ -248,20 +248,6 @@ entry to "Retired".
   then fails.
 
 
-### Model glass at the e line loses its Abbe number
-- **Tracked in:** [evaluation#49](https://github.com/raycrafter-optical-design/evaluation/issues/49).
-- **Where:** `raycrafter/core/optic_builder.py`, section "Optiland's model glass at the e line"
-  (`_e_line_as_d_line`), used by `_load_glass` for `MODEL ne=... Ve=...` (#185).
-- **Problem (0.6.3):** `AbbeMaterialE` keeps n_e but not V_e (N-BK7's 63.96 comes out as 40.4).
-  We build the d-line model glass with the same n_e and V_e instead.
-- **Upstream status:** issue [#1087](https://github.com/optiland/optiland/issues/1087), fixed by
-  PR [#1098](https://github.com/optiland/optiland/pull/1098) (merged 2026-11-05), **not yet
-  released**.
-- **Remove when:** a release contains #1098:
-  `test_optiland_still_needs_the_e_line_model_glass_workaround`
-  (`tests/test_unit/test_windows.py`) then fails.
-
-
 ### Zemax TOROIDAL radius of rotation read and written wrongly
 - **Temporary:** remove this patch once the upstream fix is released.
 - **Tracked in:** [evaluation#55](https://github.com/raycrafter-optical-design/evaluation/issues/55).

@@ -31,7 +31,7 @@ import warnings
 
 import numpy as np
 from optiland.geometries import EvenAsphere, Plane, StandardGeometry
-from optiland.materials import AbbeMaterial, Material, MaterialFile
+from optiland.materials import Material, MaterialFile
 from optiland.materials.base import BaseMaterial
 from optiland.materials.warnings import OptilandMaterialWarning
 from optiland.optic import Optic
@@ -41,13 +41,19 @@ from optiland.physical_apertures import (
     RadialAperture,
     RectangularAperture,
 )
-from scipy.optimize import fsolve
 
 from raycrafter.core import glass_catalogues, materials
 from raycrafter.core.image_surface import (
     image_shape,
 )
-from raycrafter.core.prescription import E_LINE, LensSurface, model_glass_line, model_glass_numbers
+from raycrafter.core.model_glass import ZemaxModelGlass, d_line_numbers_of_e_line_glass
+from raycrafter.core.prescription import (
+    E_LINE,
+    LensSurface,
+    model_glass_line,
+    model_glass_numbers,
+    model_glass_offset,
+)
 from raycrafter.core.state import (
     AXIS_START_Z,
     BeamField,
@@ -96,11 +102,11 @@ def _load_glass(name: str) -> BaseMaterial:
     """
     numbers = model_glass_numbers(name)
     if numbers is not None:
-        # Optiland's Buchdahl model estimates the dispersion from the two numbers. Zemax's model
-        # glass has its own formula and a third number, a partial dispersion offset.
+        # Zemax's model glass formula (``model_glass``); Optiland's own, from two numbers, is not it.
+        offset = model_glass_offset(name)
         if model_glass_line(name) == E_LINE:
-            numbers = _e_line_as_d_line(*numbers)
-        return AbbeMaterial(*numbers, model="buchdahl")
+            numbers = d_line_numbers_of_e_line_glass(*numbers, offset)
+        return ZemaxModelGlass(*numbers, offset)
     source = materials.optiland_source(name)
     with warnings.catch_warnings():
         # Optiland warns where a name has several matches. A material of ``materials`` is
@@ -120,31 +126,6 @@ def _load_glass(name: str) -> BaseMaterial:
     # RayCrafter on. Optiland has no public way to stop it (see optiland_fix.md).
     material._k_warning_printed = True
     return material
-
-
-# ------------------------------------------------- Optiland's model glass at the e line
-# Workaround for Optiland 0.6.3 (see optiland_fix.md): its model glass given at the e line,
-# ``AbbeMaterialE``, keeps the index but not the Abbe number (N-BK7's 63.96 comes out as 40.4).
-# Fixed upstream (https://github.com/optiland/optiland/issues/1087, PR #1098), not yet
-# released. Until then such a glass is the d-line model glass with the same index and Abbe
-# number at the e line, which Optiland's d-line model gives to within about 0.3.
-E_LINE_UM, F_PRIME_LINE_UM, C_PRIME_LINE_UM = 0.546074, 0.4799914, 0.6438469
-
-
-def _e_line_as_d_line(index_e: float, abbe_e: float) -> tuple[float, float]:
-    """The index and Abbe number at the d line of the d-line model glass that has these at
-    the e line (abbe_e = (n_e - 1) / (n_F' - n_C'))."""
-
-    def e_line_numbers(d_line_numbers: np.ndarray) -> np.ndarray:
-        material = AbbeMaterial(*d_line_numbers, model="buchdahl")
-        n_e, n_f, n_c = (
-            float(np.ravel(material.n(wavelength_um))[0])
-            for wavelength_um in (E_LINE_UM, F_PRIME_LINE_UM, C_PRIME_LINE_UM)
-        )
-        return np.array([n_e - index_e, (n_e - 1.0) / (n_f - n_c) - abbe_e])
-
-    index_d, abbe_d = fsolve(e_line_numbers, [index_e, abbe_e], xtol=1e-12)
-    return float(index_d), float(abbe_d)
 
 
 def object_distance_mm(beam_vergence: float) -> float:
