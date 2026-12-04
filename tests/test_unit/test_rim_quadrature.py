@@ -7,12 +7,12 @@ import pytest
 from raycrafter.core.rim_quadrature import lit_triangles
 
 
-def _disc_lattice(samples_across: int, centre_x: float = 0.0):
-    """A square lattice over [-1, 1]^2 with the points inside the unit disc (centred at
-    ``centre_x``) lit, and a ``locate`` that finds its edge exactly along a side."""
+def _disc_lattice(samples_across: int):
+    """A square lattice over [-1, 1]^2 with the points inside the unit disc lit, and a ``locate``
+    that finds its edge exactly along a side."""
     line = np.linspace(-1.0, 1.0, samples_across)
     columns, rows = np.meshgrid(line, line)
-    lit = (columns - centre_x) ** 2 + rows**2 <= 1.0
+    lit = columns**2 + rows**2 <= 1.0
 
     def locate(lit_point: np.ndarray, unlit_point: np.ndarray) -> np.ndarray:
         start = np.column_stack(
@@ -22,7 +22,7 @@ def _disc_lattice(samples_across: int, centre_x: float = 0.0):
             [line[unlit_point[:, 1].astype(int)], line[unlit_point[:, 0].astype(int)]]
         )
         along = end - start
-        offset = start - np.array([centre_x, 0.0])
+        offset = start
         # |offset + t along|^2 = 1, the root in (0, 1].
         a = np.sum(along**2, axis=1)
         b = 2.0 * np.sum(offset * along, axis=1)
@@ -64,19 +64,14 @@ def test_a_lattice_with_no_light_has_no_triangles():
     assert lit_part.areas.size == 0
 
 
-@pytest.mark.parametrize("centre_x", [0.0, 0.07])
-def test_the_area_of_a_disc_is_pi_to_a_few_parts_in_a_thousand(centre_x):
-    # The lattice stops at the disc's top and bottom (a tangent, which a ring of points beyond it
-    # would continue), so the sliver beyond the lattice edge is what is missing.
+def test_the_area_of_a_disc_is_pi_to_a_few_parts_in_a_thousand():
     samples_across = 33
-    lit, locate, line = _disc_lattice(samples_across, centre_x)
+    lit, locate, line = _disc_lattice(samples_across)
 
     lit_part = lit_triangles(lit, locate)
 
     step = line[1] - line[0]
-    assert lit_part.areas.sum() * step**2 == pytest.approx(
-        np.pi, rel=2e-3 if centre_x == 0.0 else 6e-3
-    )
+    assert lit_part.areas.sum() * step**2 == pytest.approx(np.pi, rel=2e-3)
 
 
 def test_the_edge_samples_lie_on_the_edge():

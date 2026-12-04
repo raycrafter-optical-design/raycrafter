@@ -221,6 +221,10 @@ class PupilWave:
     # the wavefront (``nodes``: RMS, map); the PSF and MTF use the grid alone. Empty / None:
     # every ray stands for one cell.
     rim: PupilWave | None = None
+    # The box of the pupil the grid was laid over and the rays across it, where it was
+    # (``with_edge_rays`` needs them).
+    light_box: LightBox | None = None
+    samples_across: int = 0
     triangles: np.ndarray = field(default_factory=lambda: np.empty((0, 3), dtype=int))
     triangle_areas: np.ndarray = field(default_factory=lambda: np.empty(0))
     chief: ChiefRay | None = None
@@ -593,15 +597,16 @@ def trace_wavefronts(
         )
         if fitted.unavailable_reason:
             continue
-        if edge_rays and fitted.is_smooth_between_rays:
-            _add_rim(state, optic, light, fitted, box, samples_across, pupil_mm)
+        fitted.light_box, fitted.samples_across = box, samples_across
         # The light through, as the area of pupil each ray stands for times its brightness,
         # over that of the whole unit disc (pi times the mean brightness).
         cell_area = float(np.prod(2.0 * box.half_width / (samples_across - 1)))
         whole = np.pi * ray_weights(state, light, grid_x, grid_y).mean()
-        fitted.fraction_through = min(1.0, float(np.sum(fitted.nodes.weight)) * cell_area / whole)
+        fitted.fraction_through = min(1.0, float(np.sum(fitted.amplitude**2)) * cell_area / whole)
         fitted.some_rays_cut = True
         waves[number] = fitted
+    if edge_rays:
+        waves = [with_edge_rays(state, light, wave) for light, wave in zip(lights, waves)]
     return waves
 
 
@@ -626,6 +631,27 @@ def trace_pupil_points(
         numbers,
         _exit_pupil_to_image_mm(state),
     )
+
+
+def with_edge_rays(state: OpticalState, light: AnyField, wave: PupilWave) -> PupilWave:
+    """``wave``, if its field is cut by a rim and its wavefront can be taken as linear between
+    neighbouring rays (``is_smooth_between_rays``), with rays on the edge of the light and
+    the triangles of the lit part (``rim_quadrature``): its RMS wavefront and map statistics
+    (``PupilWave.nodes``) then integrate over the light with its edge in its place, within
+    0.3 % at 65 rays across where the grid's staircase gave up to 1.6 % off (#261). About
+    0.15 s a field. The wave is changed and returned; one with nothing cut is left alone."""
+    if wave.light_box is None or wave.rim is not None or not wave.is_smooth_between_rays:
+        return wave
+    _add_rim(
+        state,
+        build_optic(state),
+        light,
+        wave,
+        wave.light_box,
+        wave.samples_across,
+        _exit_pupil_to_image_mm(state),
+    )
+    return wave
 
 
 def _add_rim(
@@ -974,12 +1000,13 @@ def compute_psf(state: OpticalState, pixel_um: float | None = None) -> PsfResult
     """
     number = state.selected_field_index
     light = state.selected_field
-    (wave,) = trace_wavefronts(state, [light], PSF_PUPIL_SAMPLES, edge_rays=True)
+    (wave,) = trace_wavefronts(state, [light], PSF_PUPIL_SAMPLES)
     reason = no_image_reason(wave)
     if reason:
         return PsfResult(number, light.wavelength_nm, unavailable_reason=reason)
     if not wave.is_resolved:
-        (wave,) = trace_wavefronts(state, [light], FINE_PUPIL_SAMPLES, edge_rays=True)
+        (wave,) = trace_wavefronts(state, [light], FINE_PUPIL_SAMPLES)
+    wave = with_edge_rays(state, light, wave)  # for the RMS only; the PSF is of the grid
     if not wave.is_resolved:  # the sum over so few rays would be noise, not a picture
         return PsfResult(
             number,
