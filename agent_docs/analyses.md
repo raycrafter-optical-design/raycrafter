@@ -5,12 +5,12 @@
 `c.glass_path` `c.transmission` `c.dispersion` `c.vignetting` `c.wavefront` `c.ideal_lens_path`
 `c.polychromatic` `c.beam_crossing` `c.image_simulation` `c.focus_curves` `c.availability`
 `c.pupil_fit` `c.best_focus` `c.spot_pupil` `c.seidel` `c.wavefront_map` `c.encircled_energy`
-`c.telecentricity` `c.pupil_density` `c.footprint_diagram`.
+`c.telecentricity` `c.pupil_density` `c.footprint_diagram` `c.tolerancing` `c.tolerance_analyses`.
 Tests: unit `test_spot_weights` `test_pupil_fit` `test_physics` `test_fast_trace` `test_distortion` `test_field_sweep`
 `test_back_aperture` `test_collimation` `test_focal_rays` `test_overlays` `test_glass` `test_vignetting` `test_wavefront`
 `test_ray_fan_edges` `test_ideal_lens_path` `test_media_analyses` `test_polychromatic` `test_beam_crossing` `test_image_simulation`
 `test_availability` `test_mtf` `test_fold_mirror_analyses` `test_field_curvature` `test_seidel`
-`test_wavefront_map` `test_encircled_energy` `test_telecentricity` `test_psf_cut_beam` `test_pupil_density` `test_footprint_diagram`; gui `test_report_3d` (distortion tab), `test_availability`. A new analysis needs a check against a known value (CLAUDE.md).
+`test_wavefront_map` `test_encircled_energy` `test_telecentricity` `test_psf_cut_beam` `test_pupil_density` `test_footprint_diagram` `test_tolerancing` (+ `tests/scan_lenses.py`, #252's scan lenses D and original) `test_tolerance_analyses`; gui `test_report_3d` (distortion tab), `test_availability`. A new analysis needs a check against a known value (CLAUDE.md).
 
 ## Map
 - `c.analysis`: result dataclasses (`SpotResult` `RayPaths` `SystemSummary` `FNumberResult`
@@ -173,6 +173,24 @@ choose, as Zemax's plot, else -1 to 1) and
   the lenses: crossing z against angle, movement on any plane, plane of least movement, and for
   two lenses or asms how far the planes are from a 4f relay's focal points (`PlaneOffset`).
   Report only (`r.crossing_report`); no panel or script access yet.
+- `c.tolerancing` (#252): one build and its criterion. `field_grid` -> `FieldGrid` (13 points:
+  axis, +-x/+-y at half and full field, 4 diagonals at full, from the largest fld; criterion
+  wavelengths); `tolerancing_unavailable_reason`; `evaluate_build(OS, grid, errors, gaps)` ->
+  `BuildResult`: the shimmed gaps set first (`_set_gap`: parabolic search of the fields' mean
+  wavefront variance at their common focus, within +-`GAP_SEARCH_SPAN_MM` and
+  `MIN_COMPENSATOR_GAP_MM` above touching), then the IP refocused on the build's own focus
+  (`_best_common_focus`: minimax of the Marechal estimate over the fields, from each wave's
+  exact variance parabola in defocus), then the PSF-peak Strehl ratio of each field
+  (`STREHL_PUPIL_SAMPLES`, refined at `FINE_PUPIL_SAMPLES` where steep) and the focal surface
+  (tilt, P-V, flatness), axis image shift and angle, field scale.
+- `c.tolerance_analyses` (#252): `run_tolerance_analysis(OS, progress, monte_carlo)` ->
+  `ToleranceResult` (`to_dict` for Bench/MCP): sensitivity refocus-only and compensated
+  (`SensitivityRow`, x/y twins of a round design computed once, `is_round`), auto-pick of a
+  gap to shim (`AUTO_PICK_GAIN`), holder spec / inverse sensitivity (`HolderLimit`: the size
+  at which the worst Strehl drops by `strehl_drop`, log-log bracket search to
+  `MOST_LIMIT_FACTOR` x tolerance), seeded Monte Carlo (`MonteCarloResult`, uniform in each
+  +-tolerance, with a refocus-only twin when gaps are shimmed). `error_terms`;
+  `evaluate_errors` = what-if of one set of errors against the design.
 - `c.ideal_lens_path`: WORKAROUND for OL #1248: `path_correction` puts right the traced rays'
   optical paths at paraxial lenses, used by `trace_wavefronts` only (`optiland_fix.md`): the line
   integral of the change in optical direction cosines across the lens, along the straight line

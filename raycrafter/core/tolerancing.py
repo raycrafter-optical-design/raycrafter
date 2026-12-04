@@ -1,0 +1,493 @@
+"""How well one build of a design performs: the criterion of the tolerance analysis (#252).
+
+A *build* is the design with given errors (``perturbation``), then set up as it would be on
+the bench: its compensators adjusted for the best image. ``evaluate_build`` does that and
+measures it. The analyses that run many builds (sensitivity, holder spec, Monte Carlo) are in
+``tolerance_analyses``.
+
+**Fields.** The design's largest field is swung to a grid of 13 points (``field_grid``): the
+axis, half and full field in +x, -x, +y and -y, and the four diagonals at full field (each
+component the full angle over sqrt(2)). A build's decentres and tilts break the design's
+symmetry, so +y alone would not do. Beams are swung in angle as the sweeps of the window swing
+them (``fields.swung_to_angle``: about where they cross the source plane, or the filled stop);
+object points are moved across the object plane. The grid is traced at each criterion
+wavelength (by default, that of the largest field).
+
+**Criterion.** Each field's Strehl ratio comes from RayCrafter's own wavefront
+(``wavefront.trace_wavefronts``, the peak of the PSF, ``PupilWave.strehl``), as the window's
+"Strehl ratio against field angle" gives it, so the numbers agree. Its rays are a square grid
+over the pupil, so each stands for the same area (an equal-weight ring pattern over-weights the
+rim). The build's score is the worst Strehl ratio over the fields and wavelengths.
+
+**Compensators.** The image plane is always refocused, to one plane for every field and
+wavelength: the one that maximises the worst Strehl ratio. It is found from each field's
+wavefront error as a function of the plane's position, which is exact for a plane moved along
+the axis (``PupilWave.best_focus_offset_mm``): an error e and the defocus term f give
+var(t) = var(e + t f), a parabola for each field. So the search is centred on each build's
+own focus, however far a focal-length error has moved it. The plane is then traced again where
+it was put, and once more if that moved it by more than ``REFOCUS_TOLERANCE_MM``.
+
+Gaps chosen as compensators (shimmed at assembly) are set before that, each to the length that
+makes the mean wavefront variance over the fields smallest, with the image plane at the best
+common focus for that mean. The mean is a smooth function of the gap, nearly a parabola, so a
+few parabolic steps find it (``_set_gap``). A gap is kept at least ``MIN_COMPENSATOR_GAP_MM``
+wider than where its facing surfaces would touch, and within ``GAP_SEARCH_SPAN_MM`` of its
+nominal length.
+
+**Other effects** measured on each build, at the first criterion wavelength: the focal
+surface (each field's best focus, at where its chief ray lands; its tilt as a plane fitted to
+them, and its peak-to-valley with and without that tilt), where the axis is imaged, the chief
+ray's angle there (telecentricity), the image's half height at the full field in y (its
+scale), and how far the compensators moved.
+
+It has no Qt code.
+"""
+
+from __future__ import annotations
+
+import math
+from collections.abc import Mapping
+from dataclasses import dataclass, field, replace
+
+import numpy as np
+
+from raycrafter.core import gaps
+from raycrafter.core.field_sweep import why_no_sweep
+from raycrafter.core.fields import chief_ray_angle_deg, source_to_lens_mm, swung_to_angle
+from raycrafter.core.perturbation import ElementErrors, perturbed
+from raycrafter.core.state import AnyField, BeamField, OpticalState
+from raycrafter.core.wavefront import (
+    FINE_PUPIL_SAMPLES,
+    SWEEP_PUPIL_SAMPLES,
+    PupilWave,
+    trace_wavefronts,
+)
+
+# The grid of fields, as (x, y) fractions of the largest field angle (``field_grid``).
+_DIAGONAL = 1.0 / math.sqrt(2.0)
+GRID_POINTS = (
+    (0.0, 0.0),
+    (0.0, 0.5),
+    (0.0, -0.5),
+    (0.5, 0.0),
+    (-0.5, 0.0),
+    (0.0, 1.0),
+    (0.0, -1.0),
+    (1.0, 0.0),
+    (-1.0, 0.0),
+    (_DIAGONAL, _DIAGONAL),
+    (-_DIAGONAL, _DIAGONAL),
+    (_DIAGONAL, -_DIAGONAL),
+    (-_DIAGONAL, -_DIAGONAL),
+)
+AXIS_POINT, PLUS_Y_POINT, MINUS_Y_POINT = 0, 5, 6
+STREHL_PUPIL_SAMPLES = SWEEP_PUPIL_SAMPLES  # rays across the pupil, as the window's sweep
+SEARCH_PUPIL_SAMPLES = 25  # fewer while a gap is searched for: 1 to 2 % on the RMS
+REFOCUS_POINTS = 2001  # planes tried between the fields' own best foci
+REFOCUS_TOLERANCE_MM = 0.001
+GAP_SEARCH_SPAN_MM = 2.0  # a shimmed gap is set within this of its nominal length
+GAP_SEARCH_STEP_MM = 0.2  # the first steps either side of the gap's present length
+GAP_SEARCH_TOLERANCE_MM = 0.001
+GAP_SEARCH_MOST_STEPS = 6
+MIN_COMPENSATOR_GAP_MM = 0.1  # a shimmed gap stays this much wider than touching
+# A field with no light, or a wavefront too steep even for the fine grid, scores this.
+NO_STREHL = 0.0
+
+
+@dataclass(frozen=True)
+class FieldGrid:
+    """The fields a tolerance analysis traces (see the module docstring).
+
+    Attributes
+    ----------
+    lights : list
+        One field for each point of ``points`` at each of ``wavelengths_nm``: all the points
+        at the first wavelength, then all at the next.
+    points : list of (float, float)
+        Each point's x and y field, as fractions of ``max_angle_deg``.
+    wavelengths_nm : list of float
+        The criterion's wavelengths; the first is the one the other effects are measured at.
+    max_angle_deg : float
+        The largest field's angle to the axis in front of the first lens.
+    field_index : int
+        The design field the grid is made from.
+    """
+
+    lights: list[AnyField]
+    points: list[tuple[float, float]]
+    wavelengths_nm: list[float]
+    max_angle_deg: float
+    field_index: int
+
+    def light_number(self, point: int, wavelength: int = 0) -> int:
+        """The place in ``lights`` of a point at a wavelength (by their numbers)."""
+        return wavelength * len(self.points) + point
+
+    @property
+    def is_symmetric(self) -> bool:
+        """True if the grid's x and y points match one another (it has a field off the axis,
+        so x and y errors are told apart by the fields they spoil)."""
+        return len(self.points) == len(GRID_POINTS)
+
+
+@dataclass
+class BuildResult:
+    """How one build performs once its compensators are set (see the module docstring).
+
+    Attributes
+    ----------
+    strehl : numpy.ndarray
+        The Strehl ratio of each field of the grid (``FieldGrid.lights``); NO_STREHL where no
+        light gets through or the wavefront is too steep to compute one.
+    rms_waves : numpy.ndarray
+        The RMS wavefront error of each, in waves.
+    vignetted : bool
+        True if some field loses light to a rim or aperture.
+    image_z_mm : float
+        Where the image plane was put (z, mm).
+    gap_changes_mm : list of float
+        How much each compensator gap was changed by (mm), in the order given.
+    focal_tilt_mrad : float
+        The tilt of the plane fitted to the fields' best foci.
+    focal_pv_um, focal_flatness_um : float
+        The peak-to-valley of those foci, and of what is left of them once the tilt is taken
+        away.
+    axis_image_um : (float, float)
+        Where the chief ray on the axis lands (x, y), from the axis.
+    axis_angle_deg : float
+        The angle of that chief ray to the axis.
+    half_field_mm : float
+        Half the distance between the images of the full field in +y and -y.
+    """
+
+    strehl: np.ndarray
+    rms_waves: np.ndarray
+    vignetted: bool
+    image_z_mm: float
+    gap_changes_mm: list[float] = field(default_factory=list)
+    focal_tilt_mrad: float = float("nan")
+    focal_pv_um: float = float("nan")
+    focal_flatness_um: float = float("nan")
+    axis_image_um: tuple[float, float] = (float("nan"), float("nan"))
+    axis_angle_deg: float = float("nan")
+    half_field_mm: float = float("nan")
+
+    @property
+    def worst_strehl(self) -> float:
+        """The lowest Strehl ratio over the fields and wavelengths."""
+        return float(np.min(self.strehl))
+
+    def to_dict(self, grid: FieldGrid) -> dict:
+        """The result in plain numbers, for scripts and agents."""
+        return {
+            "worst_strehl": self.worst_strehl,
+            "fields": [
+                {
+                    "x_field": grid.points[number % len(grid.points)][0],
+                    "y_field": grid.points[number % len(grid.points)][1],
+                    "wavelength_nm": grid.wavelengths_nm[number // len(grid.points)],
+                    "strehl": float(self.strehl[number]),
+                    "rms_wavefront_waves": float(self.rms_waves[number]),
+                }
+                for number in range(len(grid.lights))
+            ],
+            "vignetted": self.vignetted,
+            "image_z_mm": self.image_z_mm,
+            "gap_changes_mm": list(self.gap_changes_mm),
+            "focal_tilt_mrad": self.focal_tilt_mrad,
+            "focal_pv_um": self.focal_pv_um,
+            "focal_flatness_um": self.focal_flatness_um,
+            "axis_image_um": list(self.axis_image_um),
+            "axis_angle_deg": self.axis_angle_deg,
+            "half_field_mm": self.half_field_mm,
+        }
+
+
+def field_grid(state: OpticalState, wavelengths_nm: list[float] | None = None) -> FieldGrid:
+    """The fields of a tolerance analysis (see the module docstring).
+
+    Parameters
+    ----------
+    state : OpticalState
+        The design.
+    wavelengths_nm : list of float, optional
+        The criterion's wavelengths; by default the largest field's own.
+
+    Raises
+    ------
+    ValueError
+        With the reason, if the design cannot be toleranced: no lens, an object on the first
+        lens, or an output with no image (collimated).
+    """
+    reason = tolerancing_unavailable_reason(state)
+    if reason:
+        raise ValueError(reason)
+    angles = [abs(chief_ray_angle_deg(state, light)) for light in state.fields]
+    field_index = int(np.argmax(angles))
+    largest = state.fields[field_index]
+    max_angle_deg = angles[field_index]
+    points = list(GRID_POINTS) if max_angle_deg > 0.0 else [GRID_POINTS[AXIS_POINT]]
+    wavelengths = list(wavelengths_nm or [largest.wavelength_nm])
+    lights = [
+        _grid_light(state, replace(largest, wavelength_nm=wavelength), point, max_angle_deg)
+        for wavelength in wavelengths
+        for point in points
+    ]
+    grid = FieldGrid(lights, points, wavelengths, max_angle_deg, field_index)
+    (axis_wave,) = trace_wavefronts(state, [lights[0]], SEARCH_PUPIL_SAMPLES)
+    if axis_wave.unavailable_reason:
+        raise ValueError(f"No tolerance analysis: on the axis, {axis_wave.unavailable_reason}")
+    if axis_wave.is_collimated and not axis_wave.has_image:
+        raise ValueError(
+            "No tolerance analysis: the output is collimated, so there is no image to keep sharp"
+        )
+    return grid
+
+
+def tolerancing_unavailable_reason(state: OpticalState) -> str:
+    """Why a design cannot be toleranced, from the design alone ("" if it may be)."""
+    if not state.lenses:
+        return "No tolerance analysis: there is no lens on the bench"
+    reason = why_no_sweep(state)
+    if reason:
+        return f"No tolerance analysis: {reason.lower()}, so it cannot be swung to the field grid"
+    return ""
+
+
+def _grid_light(
+    state: OpticalState, light: AnyField, point: tuple[float, float], max_angle_deg: float
+) -> AnyField:
+    """The field swung to one point of the grid (see the module docstring)."""
+    angle_x_deg, angle_y_deg = point[0] * max_angle_deg, point[1] * max_angle_deg
+    on_axis = swung_to_angle(state, _straight(light), 0.0)
+    swung = swung_to_angle(state, on_axis, angle_y_deg)
+    if isinstance(swung, BeamField):
+        return replace(swung, angle_x_deg=float(angle_x_deg))
+    height_x_mm = -source_to_lens_mm(state) * float(np.tan(np.radians(angle_x_deg)))
+    return replace(swung, height_x_mm=height_x_mm)
+
+
+def _straight(light: AnyField) -> AnyField:
+    """A field that leans in y only, as ``swung_to_angle`` swings it along y."""
+    if isinstance(light, BeamField):
+        return replace(light, angle_x_deg=0.0, offset_x_mm=0.0)
+    return replace(light, height_x_mm=0.0)
+
+
+def evaluate_build(
+    state: OpticalState,
+    grid: FieldGrid,
+    errors: Mapping[int, ElementErrors],
+    compensator_gaps: list[int] = (),  # type: ignore[assignment]
+) -> BuildResult:
+    """One build: the design with ``errors`` (by element index), its compensator gaps
+    shimmed and its image plane refocused, then measured (see the module docstring).
+
+    Parameters
+    ----------
+    state : OpticalState
+        The design.
+    grid : FieldGrid
+        Its fields (``field_grid``).
+    errors : mapping of int to ElementErrors
+        The build's errors, by element index.
+    compensator_gaps : list of int
+        Element indices of the gaps to shim; empty to refocus only.
+    """
+    errors = dict(errors)
+    gap_changes = [0.0] * len(compensator_gaps)
+    if compensator_gaps:
+        for _round in range(2 if len(compensator_gaps) > 1 else 1):
+            for number, gap_index in enumerate(compensator_gaps):
+                change = _set_gap(state, grid, errors, gap_index)
+                errors[gap_index] = errors.get(gap_index, ElementErrors()).plus(
+                    ElementErrors(gap_mm=change)
+                )
+                gap_changes[number] += change
+    build = perturbed(state, errors)
+    waves = trace_wavefronts(build, grid.lights, STREHL_PUPIL_SAMPLES)
+    for _step in range(3):
+        shift_mm = _best_common_focus(waves)
+        if not math.isfinite(shift_mm) or abs(shift_mm) < REFOCUS_TOLERANCE_MM:
+            break
+        build = replace(build, image_z=build.image_z + shift_mm)
+        waves = trace_wavefronts(build, grid.lights, STREHL_PUPIL_SAMPLES)
+    return _measured(build, grid, waves, gap_changes)
+
+
+def _set_gap(
+    state: OpticalState, grid: FieldGrid, errors: dict[int, ElementErrors], gap_index: int
+) -> float:
+    """The change of one gap (mm) that makes the mean wavefront variance over the fields
+    smallest, the image plane at its best for each (see the module docstring)."""
+    present = perturbed(state, errors)
+    gap_mm = present.elements[gap_index + 1].z - present.elements[gap_index].back_z
+    touching_mm = gaps.touching_gap_mm(present.elements[gap_index], present.elements[gap_index + 1])
+    nominal_mm = state.elements[gap_index + 1].z - state.elements[gap_index].back_z
+    lowest = max(touching_mm + MIN_COMPENSATOR_GAP_MM, nominal_mm - GAP_SEARCH_SPAN_MM) - gap_mm
+    highest = nominal_mm + GAP_SEARCH_SPAN_MM - gap_mm
+    lowest = min(lowest, 0.0)  # a build already closer than allowed is left as it is
+    tried: dict[float, float] = {}
+
+    def merit(change_mm: float) -> float:
+        change_mm = float(np.clip(change_mm, lowest, highest))
+        if change_mm not in tried:
+            shimmed = dict(errors)
+            shimmed[gap_index] = shimmed.get(gap_index, ElementErrors()).plus(
+                ElementErrors(gap_mm=change_mm)
+            )
+            waves = trace_wavefronts(perturbed(state, shimmed), grid.lights, SEARCH_PUPIL_SAMPLES)
+            tried[change_mm] = _mean_variance_at_best_focus(waves)
+        return tried[change_mm]
+
+    for change in (0.0, -GAP_SEARCH_STEP_MM, GAP_SEARCH_STEP_MM):
+        merit(change)
+    best = min(tried, key=lambda change: tried[change])
+    for _step in range(GAP_SEARCH_MOST_STEPS):
+        nearest = sorted(sorted(tried, key=lambda change: abs(change - best))[:3])
+        vertex = _parabola_vertex(nearest, [tried[change] for change in nearest])
+        if vertex is None:  # the lowest is at an end of the three: step on beyond it
+            spacing = 2.0 * (nearest[-1] - nearest[0])
+            vertex = best - spacing if best == nearest[0] else best + spacing
+        vertex = float(np.clip(vertex, lowest, highest))
+        if abs(vertex - best) < GAP_SEARCH_TOLERANCE_MM or vertex in tried:
+            break
+        merit(vertex)
+        best = min(tried, key=lambda change: tried[change])
+    return best
+
+
+def _parabola_vertex(xs: list[float], ys: list[float]) -> float | None:
+    """Where the parabola through three points is lowest; None if it opens downwards or the
+    points are fewer or in line."""
+    if len(xs) < 3:
+        return None
+    a, b, _c = np.polyfit(xs, ys, 2)
+    if not a > 0.0:
+        return None
+    return float(-b / (2.0 * a))
+
+
+def _focus_parabola(wave: PupilWave) -> tuple[float, float, float]:
+    """The wavefront variance (waves^2) of a field with the image plane moved by t (mm):
+    a + 2 b t + c t^2 (see the module docstring and ``PupilWave.best_focus_offset_mm``)."""
+    weight = wave.amplitude**2
+    weight = weight / weight.sum()
+    cosine_n = np.sqrt(wave.image_index**2 - wave.cosine_l**2 - wave.cosine_m**2)
+    basis = np.column_stack([np.ones_like(wave.cosine_l), wave.cosine_l, wave.cosine_m])
+    weighted = basis * wave.amplitude[:, None]
+
+    def without_tilt(values: np.ndarray) -> np.ndarray:
+        fit = np.linalg.lstsq(weighted, values * wave.amplitude, rcond=None)[0]
+        return values - basis @ fit
+
+    error = without_tilt(wave.phase_mm) / wave.wavelength_mm
+    defocus = without_tilt(cosine_n) / wave.wavelength_mm
+    return (
+        float(np.sum(weight * error**2)),
+        float(np.sum(weight * error * defocus)),
+        float(np.sum(weight * defocus**2)),
+    )
+
+
+def _lit(waves: list[PupilWave]) -> list[PupilWave]:
+    """The waves with light (and enough rays for a fit)."""
+    return [wave for wave in waves if not wave.unavailable_reason and wave.phase_mm.size > 3]
+
+
+def _mean_variance_at_best_focus(waves: list[PupilWave]) -> float:
+    """The mean wavefront variance over the fields with the image plane where that mean is
+    smallest; infinite if a field has no light."""
+    if len(_lit(waves)) < len(waves):
+        return float("inf")
+    a, b, c = np.sum([_focus_parabola(wave) for wave in waves], axis=0)
+    return float((a - b * b / c) / len(waves)) if c > 0.0 else float(a / len(waves))
+
+
+def _best_common_focus(waves: list[PupilWave]) -> float:
+    """How far to move the image plane (mm) for the best worst Strehl ratio of the fields,
+    estimated from their wavefront errors as ``exp(-(2 pi rms)^2)`` (Marechal): the plane
+    with the smallest largest variance. NaN if no field has light."""
+    parabolas = np.array([_focus_parabola(wave) for wave in _lit(waves)])
+    if not parabolas.size:
+        return float("nan")
+    a, b, c = parabolas.T
+    own_best = np.where(c > 0.0, -b / np.where(c > 0.0, c, 1.0), 0.0)
+    # The worst field's variance is lowest between the fields' own best foci.
+    low, high = float(own_best.min()), float(own_best.max())
+    if high - low < REFOCUS_TOLERANCE_MM:
+        return float(own_best.mean())
+    shifts = np.linspace(low, high, REFOCUS_POINTS)
+    variance = a[:, None] + 2.0 * b[:, None] * shifts + c[:, None] * shifts**2
+    return float(shifts[np.argmin(variance.max(axis=0))])
+
+
+def _measured(
+    build: OpticalState, grid: FieldGrid, waves: list[PupilWave], gap_changes: list[float]
+) -> BuildResult:
+    """The result of a build whose image plane is set, from its waves there."""
+    strehl = np.full(len(waves), NO_STREHL)
+    rms = np.full(len(waves), np.nan)
+    too_steep = [
+        number
+        for number, wave in enumerate(waves)
+        if not wave.unavailable_reason and not wave.is_resolved
+    ]
+    if too_steep:
+        finer = trace_wavefronts(build, [grid.lights[n] for n in too_steep], FINE_PUPIL_SAMPLES)
+        for number, wave in zip(too_steep, finer, strict=True):
+            waves[number] = wave
+    for number, wave in enumerate(waves):
+        if wave.unavailable_reason:
+            continue
+        rms[number] = wave.rms_waves
+        if wave.is_resolved:
+            strehl[number] = wave.strehl()[0]
+    result = BuildResult(
+        strehl=strehl,
+        rms_waves=rms,
+        vignetted=any(wave.some_rays_cut or wave.unavailable_reason for wave in waves),
+        image_z_mm=build.image_z,
+        gap_changes_mm=list(gap_changes),
+    )
+    first = waves[: len(grid.points)]  # at the first wavelength
+    _measure_focal_surface(result, build, first)
+    axis = first[AXIS_POINT]
+    if not axis.unavailable_reason:
+        result.axis_image_um = (axis.chief_point_mm[0] * 1e3, axis.chief_point_mm[1] * 1e3)
+        result.axis_angle_deg = _chief_angle_deg(axis)
+    if len(first) > MINUS_Y_POINT:
+        plus, minus = first[PLUS_Y_POINT], first[MINUS_Y_POINT]
+        result.half_field_mm = 0.5 * (plus.chief_point_mm[1] - minus.chief_point_mm[1])
+    return result
+
+
+def _measure_focal_surface(
+    result: BuildResult, build: OpticalState, waves: list[PupilWave]
+) -> None:
+    """The tilt and peak-to-valley of the fields' best foci (see the module docstring)."""
+    points = []
+    for wave in _lit(waves):
+        a, b, c = _focus_parabola(wave)
+        if c > 0.0:
+            x_mm, y_mm = wave.chief_point_mm
+            points.append((x_mm, y_mm, build.image_z - b / c))
+    if len(points) < 3:
+        return
+    foci = np.array(points)
+    basis = np.column_stack([np.ones(len(foci)), foci[:, 0], foci[:, 1]])
+    plane = np.linalg.lstsq(basis, foci[:, 2], rcond=None)[0]
+    left = foci[:, 2] - basis @ plane
+    result.focal_tilt_mrad = float(np.hypot(plane[1], plane[2]) * 1e3)
+    result.focal_pv_um = float(np.ptp(foci[:, 2]) * 1e3)
+    result.focal_flatness_um = float(np.ptp(left) * 1e3)
+
+
+def _chief_angle_deg(wave: PupilWave) -> float:
+    """The angle to the axis (degrees) of the ray through the middle of the pupil; NaN if it
+    is blocked or not on the grid."""
+    middle = (wave.pupil_x == 0.0) & (wave.pupil_y == 0.0)
+    if not middle.any():
+        return float("nan")
+    sine = math.hypot(float(wave.cosine_l[middle][0]), float(wave.cosine_m[middle][0]))
+    return math.degrees(math.asin(min(1.0, sine / wave.image_index)))

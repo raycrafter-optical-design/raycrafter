@@ -1,0 +1,121 @@
+"""The tolerance analysis: sensitivity, holder spec and gap auto-pick (#252).
+
+The Monte Carlo is slow and is checked in ``tests/test_integration/test_tolerance_run.py``.
+"""
+
+import math
+
+import pytest
+
+from raycrafter import Bench
+from raycrafter.core.tolerance_analyses import (
+    error_terms,
+    is_round,
+    run_tolerance_analysis,
+)
+from raycrafter.core.tolerances import set_tolerances
+from raycrafter.core.tolerancing import evaluate_build, field_grid
+
+
+def doublet_pair_state():
+    """Two AC254-100-A doublets back to back (a 1:1 relay focused at infinity), beams at 0
+    and 2 deg, 633 nm."""
+    bench = Bench(empty=True)
+    bench.add_lens("AC254-100-A")
+    bench.add_lens("AC254-100-A", front_z_mm=140.0)
+    bench.flip_lens(1)
+    bench.set_field(0, diameter_mm=8.0, wavelength_nm=633.0)
+    bench.add_field(angle_deg=2.0)
+    bench.select_field(0)
+    bench.autofocus()
+    return bench.state()
+
+
+@pytest.fixture(scope="module")
+def mounting_result():
+    """The analysis of the pair, with its mounting tolerances only and no Monte Carlo."""
+    state = doublet_pair_state()
+    set_tolerances(state, included_tolerances=["decentre_mm", "tilt_deg"], decentre_mm=0.1)
+    return state, run_tolerance_analysis(state, monte_carlo=False)
+
+
+def test_each_lens_has_a_term_for_each_included_error():
+    state = doublet_pair_state()
+    names = [term.name for term in error_terms(state, [])]
+    # Six kinds of tolerance give nine errors (x and y); the last lens has no gap behind it.
+    assert len(names) == 9 + 8
+    assert "AC254-100-A: gap behind" in names
+    assert len(error_terms(state, [0])) == 8 + 8  # a shimmed gap has no error of its own
+    set_tolerances(state, included_tolerances=["focal_length_percent"])
+    assert len(error_terms(state, [])) == 2
+
+
+def test_the_sensitivity_ranks_the_costliest_first(mounting_result):
+    _state, result = mounting_result
+    changes = [row.strehl_change for row in result.ranked()]
+    assert changes == sorted(changes) and changes[0] < 0.0
+    assert len(result.sensitivity) == 8  # 2 lenses x decentre and tilt in x and y
+    # Without a shimmed gap, compensated is refocus alone.
+    assert all(row.strehl_change == row.refocus_only_change for row in result.sensitivity)
+    assert result.compensator_gaps == [] and result.monte_carlo is None
+
+
+def test_a_holder_limit_is_where_the_strehl_ratio_has_dropped_by_the_allowed_loss(
+    mounting_result,
+):
+    state, result = mounting_result
+    grid = field_grid(state)
+    nominal = result.nominal_compensated.worst_strehl
+    searched = [limit for limit in result.holder_limits if not limit.from_twin and limit.limit]
+    assert searched
+    for limit in searched[:2]:
+        worst = min(
+            evaluate_build(state, grid, limit.term.errors(sign * limit.limit)).worst_strehl
+            for sign in (1, -1)
+        )
+        assert nominal - worst == pytest.approx(0.02, abs=0.002)
+
+
+def test_a_round_design_searches_y_errors_once_as_x(mounting_result):
+    state, result = mounting_result
+    assert is_round(state, field_grid(state))
+    twins = [limit for limit in result.holder_limits if limit.from_twin]
+    assert len(twins) == 4 and all(
+        limit.term.error.endswith(("_y_mm", "_y_deg")) for limit in twins
+    )
+    by_name = {(lim.term.element_index, lim.term.error): lim.limit for lim in result.holder_limits}
+    assert by_name[(0, "decentre_y_mm")] == by_name[(0, "decentre_x_mm")]
+
+
+def test_a_gap_that_takes_up_focal_length_errors_is_picked():
+    """In the original scan lens a 1 % focal-length error costs about 0.1 of Strehl that a
+    shim takes back (``test_tolerancing``); here the pair's own spacing does the same."""
+    state = doublet_pair_state()
+    set_tolerances(state, included_tolerances=["focal_length_percent"])
+    result = run_tolerance_analysis(state, monte_carlo=False)
+    # The pair focused at infinity is barely changed by a 1 % focal length: refocus is enough.
+    assert result.compensator_gaps == [] and set(result.gap_pick_scores) == {0}
+    set_tolerances(state, compensator_gaps=[0], auto_pick_gap=False)
+    chosen = run_tolerance_analysis(state, monte_carlo=False)
+    assert chosen.compensator_gaps == [0] and not chosen.gap_was_picked
+    assert all(len(row.gap_changes_mm) == 1 for row in chosen.sensitivity)
+
+
+def test_the_result_is_plain_numbers(mounting_result):
+    _state, result = mounting_result
+    data = result.to_dict()
+    assert data["field_grid"]["max_angle_deg"] == 2.0 and len(data["field_grid"]["points"]) == 13
+    assert data["tolerance_set"]["decentre_mm"] == 0.1
+    assert {"strehl_change", "refocus_only_strehl_change", "focal_tilt_mrad"} <= set(
+        data["sensitivity"][0]
+    )
+    assert all(row["limit"] is None or math.isfinite(row["limit"]) for row in data["holder_spec"])
+
+
+def test_progress_is_reported_from_start_to_end():
+    state = doublet_pair_state()
+    set_tolerances(state, included_tolerances=["decentre_mm"])
+    seen = []
+    run_tolerance_analysis(state, lambda fraction, text: seen.append((fraction, text)), False)
+    fractions = [fraction for fraction, _text in seen]
+    assert fractions[0] == 0.0 and fractions == sorted(fractions) and seen[-1][1] == "Done"
