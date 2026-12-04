@@ -478,3 +478,9 @@ first lens's back or behind the IP, it is used there and returns to its z once f
 keeps the z; the first separation puts it half-way from the first lens's back to the IP.
 W: as the SP keeps its z; nothing to refuse after other edits, so no edit learns about the EP.
 Rejected: refusing edits that cross it (#245: "let the EP move out of the way").
+
+### 261204 The tolerance set is part of the design (#252)
+D: `OS.tolerances`: mounting tolerances set by the user with per-lens overrides; manufacturing
+tolerances default from the vendor's spec for the catalogue family and are editable per lens;
+saved in project files (format 27).
+W: the issue (proposal item 2).

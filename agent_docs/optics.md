@@ -422,3 +422,8 @@ into the blocked side and stopped at 0.1 mm; the chief ray is at -10.0 mm. Scan 
 
 ### 261204 A stop behind the evaluation plane aims the rays (#245)
 N: logged in bench.md ("A stop behind the evaluation plane still sets the pupil").
+
+### 261204 Build errors are applied in core, never held by the bench (#252)
+D: decentre, tilt and wedge of a lens are applied when the OL system is built (`c.optic_builder` ->
+`c.perturbation.misalign`), from a copy of the design made by `perturbed`; not shown in the GUI.
+W: the issue: needed only for tolerancing; RaCr builds only centred surfaces, OL supports moved ones.

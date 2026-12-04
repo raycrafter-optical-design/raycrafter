@@ -181,19 +181,26 @@ def exit_pupil_distance_mm(state: OpticalState) -> float | None:
     if isinstance(on_axis, BeamField):  # an offset beam does not cross the axis at the pupil
         on_axis = replace(on_axis, offset_mm=0.0, offset_x_mm=0.0)
     light = _slightly_off_axis(on_axis, state)
-    # The ray on the axis is traced too, and the pupil found from the difference of the two:
-    # in a centred design it stays on the axis, so this changes nothing, but in a build with a
-    # lens decentred or tilted (``perturbation``, tolerancing) the axis is bent too.
-    launched, unaimable = launch_fields_reporting(
-        state, [on_axis, light], optic, np.zeros(1), np.zeros(1)
-    )
+    # In a build with a lens decentred or tilted (``perturbation``, tolerancing) the ray on the
+    # axis is bent too, so the pupil is found from where the two rays separate; a centred
+    # design keeps its axis ray on the axis and is traced with the one ray, as it always was.
+    misaligned = bool(getattr(state, "misalignments", None))
+    lights = [on_axis, light] if misaligned else [light]
+    launched, unaimable = launch_fields_reporting(state, lights, optic, np.zeros(1), np.zeros(1))
     if unaimable:
         return None
     rays = trace_rays(optic, join_rays(launched))
     if not transmitted(rays).all():
         return None
-    position = np.array([[float(getattr(rays, name)[n]) for name in "xy"] for n in (0, 1)])
-    heading = np.array([[float(getattr(rays, name)[n]) for name in "LMN"] for n in (0, 1)])
+    position = np.array(
+        [[float(getattr(rays, name)[n]) for name in "xy"] for n in range(len(lights))]
+    )
+    heading = np.array(
+        [[float(getattr(rays, name)[n]) for name in "LMN"] for n in range(len(lights))]
+    )
+    if not misaligned:  # the axis ray: on the axis, along it
+        position = np.vstack([np.zeros(2), position])
+        heading = np.vstack([[0.0, 0.0, 1.0], heading])
     turned = heading[1, :2] - heading[0, :2]
     axis_across = int(np.argmax(np.abs(turned)))  # the sideways direction it moves most in
     if abs(turned[axis_across]) < MIN_PUPIL_SLOPE:

@@ -61,6 +61,9 @@ entry to "Retired".
   `path_correction` allows for the indices. Tracked in
   [evaluation#51](https://github.com/raycrafter-optical-design/evaluation/issues/51)
   (proposed as a comment on #1248, for Rob to post).
+- **Decentred (#252):** a tolerancing build may move an ideal lens across the axis (its
+  surface's `cs.x`, `cs.y`); `path_correction` measures the ray from the lens's own centre. No
+  new Optiland problem: it is the same workaround, kept right for a moved lens.
 - **Upstream status:** open, issue
   [#1248](https://github.com/optiland/optiland/issues/1248), taken by the maintainer; our
   proposed fix posted there 2026-11-29.

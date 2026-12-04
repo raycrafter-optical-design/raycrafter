@@ -463,8 +463,9 @@ def _method_html(result: ToleranceResult) -> str:
         f"<b>Holder spec</b>: each error alone, searched up to {MOST_LIMIT_FACTOR:g} times its "
         f"tolerance for where the worst Strehl ratio has dropped by {settings['strehl_drop']:g}. "
         "On a round design a y error costs what the same x error does, so only x is searched.",
-        "<b>Left out</b>: surface form (irregularity), glass index and homogeneity, mount "
-        "stress, coatings, and the placing of the source or scanner. Allow some margin for them.",
+        "<b>Left out</b>: surface form (irregularity, λ/4 for Thorlabs), glass index and its "
+        "homogeneity, decentre between the two halves of a cemented doublet, coatings, mount "
+        "stress, and the placing of the source or scanner. Allow some margin for them.",
     ]
     items += [f"<b>Note</b>: {html.escape(note)}." for note in result.notes]
     return (

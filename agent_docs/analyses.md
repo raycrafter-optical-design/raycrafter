@@ -285,6 +285,12 @@ result's `airy_note`, `figures.note_airy`, `analysis_panels.show_airy_note`).
    `r.html_report`, `ct.sweep_tools.get_footprint_diagram`, `Bench.footprint_diagram`.
 
 ## Rules and pitfalls
+- **Tolerancing (#252)** takes minutes: never on the fast or slow path, only on request, in a
+  worker (`r.tolerance_process`) or a background tool. It is of the whole design at the IP (the
+  EP is ignored). A new kind of build error goes in `c.perturbation.ERROR_KINDS` (applied in
+  `perturbed` or `misalign`), a tolerance for it in `c.tolerance_set.TOLERANCE_NAMES` and
+  `ERRORS_OF_TOLERANCE`, its default in `c.tolerances.lens_tolerances`, its words in
+  `c.tolerance_analyses.ERROR_WORDS` and the report's `TOLERANCE_WORDS` / `ERROR_OF_COLUMN`.
 - **The evaluation plane** (#245, bench.md `c.evaluation_plane`): spot, through-focus, focus rays,
   PSF, MTF, ray fan, field of view, RMS/field, field curvature, distortion, Strehl/field, colour,
   vignetting, availability, and the report's wavefront map, OPD fan, encircled energy and angle of
@@ -912,3 +918,11 @@ W: Rob: on the 4f scan system the points covered the whole area, unlike Zemax's 
 D: `spot_pupil(rings=SPOT_RINGS)`, `trace_fast(spot_rings=)`, `refit_sparse_spots(rings=)`, `Bench.spots(rings=None)`; the GUI default stays 6 (127 rays).
 W: Zemax's spot plots use 10 rings (331 rays) so dots did not line up and only rings 3 and 6 paired with Zemax's 5 and 10. Drawn rays have area 0, so RMS and centroid are unchanged by `rings` (tested).
 N: only `Bench.spots` exposes it; other analyses keep 6. Ring r has 6r points from angle 0, as Zemax's and evaluation's `hexapolar_index` (checked against a Zemax rays_at_image.csv).
+
+### 261204 Tolerancing scores builds with RaCr's own wavefront (#252)
+D: the criterion is the worst Strehl ratio over 13 field points (+-x, +-y, diagonals, from the
+largest field) from `c.wavefront` (equal-area pupil grid); the IP is refocused around each build's
+own focus; a shimmed gap stays above a physical minimum; the x/y twins of the holder spec are
+computed once.
+W: the issue (and its prototype's pitfalls): the report must agree with the window; a fixed
+refocus window and rim-heavy hexapolar sampling gave wrong yields; inverse sensitivity is slow.
