@@ -9,7 +9,10 @@ the other field sweeps), and at each angle two things are found:
   cannot reach a stop the fields are to fill.
 - **The relative illumination**: how bright the image of an evenly bright scene is there,
   compared with on the axis. The aperture is taken to be filled (the stop if one is chosen,
-  else the front of the first lens), whatever the field's own width. It follows from the
+  else the front of the first lens), whatever the field's own width. With the scan mirror on,
+  the mirror sets the beams, so its face as it is seen at each angle is the aperture (an
+  underfilled laser: the laser, cut by the face), and the light gathered falls with the face's
+  foreshortening too (#134). It follows from the
   conservation of energy: the light a small patch of the scene sends through the system,
   divided by the area of the image plane that patch covers.
 
@@ -63,6 +66,8 @@ FIELD_STEP_DEG = 0.05  # the small turn of a field that measures the area its im
 # fewest rays it is fitted to.
 FIT_ORDER = 6
 FEWEST_RAYS_TO_FIT = 60
+SCAN_MIRROR_STOP_NAME = "scan mirror"  # what the relative illumination calls its aperture
+SCAN_MIRROR_STOP_NAME = "scan mirror"
 
 
 @dataclass
@@ -210,12 +215,20 @@ def _find_losses(state: OpticalState, result: VignettingResult) -> None:
 
 
 def _find_illumination(state: OpticalState, result: VignettingResult) -> None:
-    """Fill in the relative illumination, from a copy of the bench with its aperture filled."""
-    filled = with_stop_filled(state)
-    index = stop_index(filled)
-    assert index is not None  # set by with_stop_filled
-    result.stop_name = filled.elements[index].name
-    result.stop_chosen = stop_index(state) is not None
+    """Fill in the relative illumination, from a copy of the bench with its aperture filled (with
+    the scan mirror on, the bench itself: the mirror's face is the aperture)."""
+    if state.scan_mirror.enabled:
+        # The mirror sets the beams (the fields cannot be aimed at a stop while it is on), so
+        # its face as it is seen at each angle is the aperture that is filled (#134).
+        filled = state
+        result.stop_name = SCAN_MIRROR_STOP_NAME
+        result.stop_chosen = True
+    else:
+        filled = with_stop_filled(state)
+        index = stop_index(filled)
+        assert index is not None  # set by with_stop_filled
+        result.stop_name = filled.elements[index].name
+        result.stop_chosen = stop_index(state) is not None
     light = filled.selected_field
     if isinstance(light, BeamField) and light.vergence_dioptres != 0.0:
         result.illumination_note = (

@@ -102,7 +102,10 @@ choose, as Zemax's plot, else -1 to 1) and
   axis ray separate, so a misaligned build (#252) keeps it; for `c.wavefront`); `compute_annotations` -> `Annotations` (teaching overlays, #85): real chief and
   marginal rays (aimed through the stop), stop and paraxial pupils (near-axis rays' axis
   crossings), cardinal points (OL paraxial of the lenses alone) and lengths; groups `RAYS`
-  `PUPILS` `CARDINAL` `LENGTHS`. Wording in `r.explanations.TEACHING_EXPLANATIONS`.
+  `PUPILS` `CARDINAL` `LENGTHS`. Scan mirror on (#134): the rays are the mirror's beams, not aimed
+  at the stop (`_rays_from_scan_mirror`: chief = the selected beam's middle, marginal = the top and
+  bottom of the beam at rest), drawn from the face, with a note and no dashed carry to the pupils;
+  the pupils and cardinal points stay the lenses' own. Wording in `r.explanations.TEACHING_EXPLANATIONS`.
 
 - `c.glass_path`: `central_ray_path` -> `CentralRayPath`: the surfaces one fld's chief ray
   crosses and its path in each glass (one trace); glass data questions (`refractive_index`,
@@ -123,7 +126,8 @@ choose, as Zemax's plot, else -1 to 1) and
   share transmitted (also cut by the image surface's clear opening, `image_surface.
   inside_image_aperture`, named "the image surface's aperture"; #225) and `Blocker`s (the element
   that stops each lost ray), and relative
-  illumination with the aperture filled (`stop.with_stop_filled`): light through per patch of
+  illumination with the aperture filled (`stop.with_stop_filled`; with the scan mirror on, the
+  mirror's face as seen at each angle is the aperture, `stop_name` "scan mirror", #134): light through per patch of
   scene over the image area the chief ray maps it to (`covered_area`: polynomial fit over the
   pupil). NaN for a collimated output with no image (`wavefront.output_is_collimated`) and diverging
   beams. Plot data: `plot_geometry`
@@ -1068,3 +1072,7 @@ X: 261203 "Wavefront and RMS wherever the image plane is": with a chief ray bloc
 N: the evaluation's "RMS wavefront against Zemax's Wavefront Map" on twinkle_collection cannot pass a 1 % rule at 64 x 64
 whatever RayCrafter does (not implemented here; evaluation side: not comparable, or compare the maps node by node).
 Other designs: only twinkle_collection and twinkle_excitation (1e-6 of RMS) change.
+
+### 261205 The scan mirror in relative illumination and the teaching overlays (#134)
+D: with the scan mirror on, the relative illumination launches the beams as the mirror sets them (its face as seen at each angle is the aperture, an underfilled laser the laser cut by the face) instead of aiming a copy at a stop, and the overlays' chief and marginal rays are the mirror's beams drawn from the face. Rob decided to fix both (2026-12-05).
+W: the fields cannot fill the stop while the mirror is on, so the aimed copy ignored it. RI of a thin lens is now (cos(a/2) - sin(a/2)) cos^3(a) for an overfilled 45 degree mirror (`test_scan_mirror`); the sweep covers positive angles only, so the wider beam at negative angles is not shown. Share transmitted, MTF, PSF and the rest already launched as described. Image simulation images a scene, so it takes the mirror off on purpose; Seidel's stop stays the filled stop or the first lens (no pivot, as before).

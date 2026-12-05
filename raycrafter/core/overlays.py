@@ -28,11 +28,13 @@ It has no Qt code.
 
 from __future__ import annotations
 
+import copy
 from dataclasses import dataclass, field, replace
 
 import numpy as np
+from optiland.optic import Optic
 
-from raycrafter.core.analysis import _ray_paths, transmitted
+from raycrafter.core.analysis import RayPaths, _ray_paths, _start_on_mirror, transmitted
 from raycrafter.core.fields import pivoted
 from raycrafter.core.optic_builder import build_optic, is_afocal
 from raycrafter.core.ray_launch import join_rays, launch_fields_reporting, trace_rays
@@ -59,6 +61,10 @@ GROUPS = (RAYS, PUPILS, CARDINAL, LENGTHS)
 # this small fraction of the real ones, so that they behave paraxially.
 PARAXIAL_FRACTION = 1e-4
 PARAXIAL_ANGLE_DEG = 1e-3
+SCAN_MIRROR_NOTE = (
+    "Scan mirror on: the chief ray is the middle of the beam it sends and the marginal rays "
+    "the top and bottom of the beam at rest, drawn from the mirror, not aimed through the stop"
+)
 LARGEST_PUPIL_DISTANCE_MM = 1e5  # a pupil further than this is at infinity (telecentric)
 MIN_PUPIL_SLOPE = 1e-12  # a chief ray with less sideways slope than this never crosses the axis
 
@@ -255,9 +261,14 @@ def _add_stop_rays_and_pupils(state: OpticalState, result: Annotations) -> None:
 
     chief, marginal_low, marginal_high = 0, 5, 6  # light 0's first ray; light 1's 2nd, 3rd
     paraxial_marginal, paraxial_chief = 7, 8  # light 1's 4th ray; light 2's first
+    drawn, drawn_through = paths, through  # the real rays: these, or the scan mirror's (#134)
+    if state.scan_mirror.enabled:
+        drawn, drawn_through = _rays_from_scan_mirror(state, optic, selected)
+        chief, marginal_low, marginal_high = 0, 4, 5
+        result.notes.append(SCAN_MIRROR_NOTE)
     for kind, number in (("chief", chief), ("marginal", marginal_low), ("marginal", marginal_high)):
-        result.rays.append(OverlayRay(kind, paths.z[:, number], paths.y[:, number]))
-    if not through[chief]:
+        result.rays.append(OverlayRay(kind, drawn.z[:, number], drawn.y[:, number]))
+    if not drawn_through[chief]:
         result.notes.append("The chief ray is blocked")
 
     index = stop_index(state)
@@ -290,7 +301,9 @@ def _add_stop_rays_and_pupils(state: OpticalState, result: Annotations) -> None:
         radius = abs(_height_at(marginal_line, pupil_z)) / scale
         virtual = pupil_z > first_z if side == "front" else pupil_z < last_z
         result.planes.append(OverlayPlane(kind, label, pupil_z, radius, virtual, PUPILS))
-        if virtual:  # carry the real rays on to it, dashed
+        # Carry the real rays on to it, dashed; not those of the scan mirror, which are not aimed
+        # at the stop and so do not meet the pupil's centre and edges.
+        if virtual and not state.scan_mirror.enabled:
             for ray, number in zip(result.rays, (chief, marginal_low, marginal_high)):
                 line = _line(paths, number, rows)
                 if line is None:
@@ -299,6 +312,35 @@ def _add_stop_rays_and_pupils(state: OpticalState, result: Annotations) -> None:
                 z = np.array([edge_z, pupil_z])
                 ray.virtual_z.append(z)
                 ray.virtual_y.append(np.array([_height_at(line, each) for each in z]))
+
+
+def _rays_from_scan_mirror(
+    state: OpticalState, optic: Optic, selected: AnyField
+) -> tuple[RayPaths, np.ndarray]:
+    """The chief and marginal rays as the scan mirror sends them (#134): the chief ray is the
+    middle of the selected beam and the marginal rays the top and bottom of the beam at rest,
+    launched as the beams are described (the mirror sets them, so they are not aimed through
+    the stop) and drawn from where they leave the face.
+
+    Returns the paths of six rays (the selected beam's three, then the on-axis beam's) and which
+    of them get through; the chief ray is 0, the marginal rays 4 and 5.
+    """
+    unaimed = copy.copy(state)
+    unaimed.fields_fill_stop = False
+    lights = [selected, _on_axis(selected)]
+    pupil_x = np.zeros(3)
+    pupil_y = np.array([0.0, -1.0, 1.0])
+    launched, _ = launch_fields_reporting(unaimed, lights, optic, pupil_x, pupil_y)
+    rays = trace_rays(optic, join_rays(launched))
+    both = []
+    for number, light in enumerate(lights):
+        first = number * pupil_x.size
+        traced = _ray_paths(unaimed, optic, slice(first, first + pupil_x.size))
+        both.append(_start_on_mirror(unaimed, traced, light, pupil_x, pupil_y))
+    paths = RayPaths(
+        *(np.hstack([getattr(each, name) for each in both]) for name in ("z", "y", "x"))
+    )
+    return paths, transmitted(rays)
 
 
 def _line(paths, number: int, rows: tuple[int, int]):

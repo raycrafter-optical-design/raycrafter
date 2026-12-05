@@ -10,6 +10,7 @@ from raycrafter.core import OpticalModel
 from raycrafter.core.analysis import transmitted_beam_diameter
 from raycrafter.core.field_sweep import compute_back_aperture
 from raycrafter.core.image_simulation import _lighting
+from raycrafter.core.overlays import compute_annotations
 from raycrafter.core.plot_geometry import axis_ranges, scan_mirror_outlines
 from raycrafter.core.project_file import ProjectFileError, project_from_dict, project_to_dict
 from raycrafter.core.ray_launch import pupil_points
@@ -198,6 +199,73 @@ def test_a_picture_is_imaged_without_the_mirror():
     model = model_with_mirror()
     lit, _notes = _lighting(model.state)
     assert not lit.scan_mirror.enabled and model.state.scan_mirror.enabled
+
+
+# ------------------------------------------------- analyses that aim at a stop (#134)
+
+
+def test_relative_illumination_falls_with_the_mirrors_foreshortening():
+    """An ideal lens with the image at its focus: the image of a patch of scene covers
+    1/cos^3 as much area (the cos^4 law without the lens's own foreshortening). A mirror at
+    45 degrees at rest sends a beam whose width along the scan is the face's length times
+    cos(45 + angle/2): the light gathered falls as cos(angle/2) - sin(angle/2) as well."""
+    model = model_with_mirror(minor_diameter_mm=6.0, max_scan_angle_deg=10.0)
+    scanned = compute_vignetting(model.state, 10.0, 5)
+    angles = np.radians(scanned.angles_deg)
+    foreshortening = np.cos(angles / 2.0) - np.sin(angles / 2.0)
+    assert scanned.relative_illumination == pytest.approx(
+        foreshortening * np.cos(angles) ** 3, rel=2e-3
+    )
+    assert scanned.stop_name == "scan mirror" and scanned.stop_chosen
+    model.set_scan_mirror(False)
+    bare = compute_vignetting(model.state, 10.0, 5)
+    assert bare.relative_illumination == pytest.approx(np.cos(angles) ** 4, rel=2e-3)
+    assert scanned.relative_illumination[-1] < 0.93 * bare.relative_illumination[-1]
+
+
+def test_an_underfilled_laser_keeps_its_width_so_only_the_image_area_counts():
+    """A laser narrower than the face at every angle sends the same beam whatever the angle,
+    so its relative illumination is the image area's cos^3 alone."""
+    model = model_with_mirror(minor_diameter_mm=6.0, max_scan_angle_deg=10.0)
+    model.set_scan_mirror(underfilled=True, laser_diameter_mm=3.0)
+    result = compute_vignetting(model.state, 10.0, 5)
+    assert result.relative_illumination == pytest.approx(
+        np.cos(np.radians(result.angles_deg)) ** 3, rel=2e-3
+    )
+    assert result.transmitted == pytest.approx(1.0)
+
+
+def test_the_teaching_rays_leave_the_mirror_as_the_beams_do():
+    model = model_with_mirror(minor_diameter_mm=6.0, max_scan_angle_deg=10.0)
+    model.state.selected_field_index = 2  # 10 degrees
+    annotations = compute_annotations(model.state)
+    chief, low, high = annotations.rays
+    # From the middle of the face at the source plane, not from the start of the axis.
+    assert chief.z[0] == pytest.approx(SOURCE_Z) and chief.y[0] == pytest.approx(0.0, abs=1e-9)
+    # The marginal rays leave the top and bottom of the face at rest (3 mm = half the minor
+    # axis, in y at 45 degrees: 3 mm along the face, so 3 mm either side in y and z).
+    assert sorted([low.y[0], high.y[0]]) == pytest.approx([-3.0, 3.0])
+    assert {round(low.z[0], 6), round(high.z[0], 6)} == {SOURCE_Z - 3.0, SOURCE_Z + 3.0}
+    # The chief ray leaves at the beam's angle, so it is not aimed through the stop's centre.
+    lens_row = 1
+    assert chief.y[lens_row] == pytest.approx(
+        (LENS_Z - SOURCE_Z) * math.tan(math.radians(10.0)), rel=1e-6
+    )
+    assert any("Scan mirror on" in note for note in annotations.notes)
+    model.set_scan_mirror(False)
+    bare = compute_annotations(model.state)
+    assert not any("Scan mirror on" in note for note in bare.notes)
+    assert bare.rays[0].z[0] != pytest.approx(SOURCE_Z)  # drawn from the start of the axis
+
+
+def test_the_pupils_and_cardinal_points_are_those_of_the_lenses():
+    model = model_with_mirror()
+    scanned = compute_annotations(model.state)
+    model.set_scan_mirror(False)
+    bare = compute_annotations(model.state)
+    for kind in ("stop", "entrance_pupil", "exit_pupil"):
+        assert scanned.plane(kind).z_mm == pytest.approx(bare.plane(kind).z_mm, abs=1e-6)
+    assert scanned.length("efl").label == bare.length("efl").label
 
 
 # ------------------------------------------------------------------------------ the scan

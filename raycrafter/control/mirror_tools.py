@@ -73,7 +73,7 @@ class MirrorTools:
         length times the cosine of 45 + angle / 2 degrees wide: narrower at positive angles.
         The mirror turns about an axis half its ``thickness_mm`` behind the face. Switching it
         on makes the beam profile Gaussian (see ``set_beam_profile``). What is left out is
-        kept. The MTF and ZMX export ignore the mirror.
+        kept. The ZMX export leaves the mirror out (and says so).
 
         With ``underfilled`` true the laser is narrower than the face: a beam
         ``laser_diameter_mm`` across, round across itself at every angle (the scan's beams
