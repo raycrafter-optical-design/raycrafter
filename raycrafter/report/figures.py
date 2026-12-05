@@ -1030,6 +1030,7 @@ EVALUATION_PLANE_PLOTS = (
     "opd_fan",
     "encircled_energy",
     "incident_angles",
+    "seidel",  # the sums of the surfaces in front of the plane (#249)
 )
 EVALUATION_CAPTION_TOP = 0.9  # of the figure's height: room left above the plot for the caption
 

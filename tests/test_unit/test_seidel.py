@@ -76,3 +76,82 @@ def test_rows_are_the_lens_surfaces_named():
     result = compute_seidel(OpticalModel().state)  # one ACT508-200-A doublet
     assert result.surface_labels == ["ACT508-200-A s1", "ACT508-200-A s2", "ACT508-200-A s3"]
     assert result.terms.shape == (3, 7)
+
+
+# ------------------------------------------------------- the evaluation plane (#249)
+
+
+def two_singlets() -> OpticalModel:
+    """An LA1509-A, then a second one 60 mm behind it, with a beam at 0 and 4 degrees."""
+    model = OpticalModel(add_default_lens=False)
+    model.add_lens("LA1509-A")
+    model.state.selected_field.diameter_mm = 8.0
+    model.add_field().angle_deg = 4.0
+    model.select_field(0)
+    model.insert_element(model.make_lens("LA1509-A", model.state.lenses[0].back_z + 60.0))
+    model.autofocus()
+    return model
+
+
+def first_singlet_alone() -> OpticalModel:
+    alone = OpticalModel(add_default_lens=False)
+    alone.add_lens("LA1509-A")
+    alone.state.selected_field.diameter_mm = 8.0
+    alone.add_field().angle_deg = 4.0
+    alone.select_field(0)
+    return alone
+
+
+def test_the_seidel_sums_at_a_plane_are_those_of_the_surfaces_in_front_of_it():
+    model = two_singlets()
+    whole = compute_seidel(model.state)
+    first_lens_only = compute_seidel(first_singlet_alone().state)  # its own optic
+
+    model.set_evaluation_plane(model.state.lenses[0].back_z + 30.0)  # in the gap
+    at_plane = compute_seidel(model.evaluated_state())
+
+    assert len(at_plane.surface_labels) == 2 and len(whole.surface_labels) == 4
+    assert at_plane.terms == pytest.approx(whole.terms[:2], rel=1e-9, abs=1e-12)
+    assert at_plane.terms == pytest.approx(first_lens_only.terms, rel=1e-6, abs=1e-12)
+    assert at_plane.evaluation_plane.startswith("at the evaluation plane")
+    assert whole.evaluation_plane == ""
+    # Moving the plane along the gap changes nothing: the sums say nothing of where it is.
+    model.set_evaluation_plane(model.state.lenses[0].back_z + 10.0)
+    assert compute_seidel(model.evaluated_state()).terms == pytest.approx(at_plane.terms)
+
+
+def test_a_plane_behind_the_last_lens_gives_the_whole_designs_sums():
+    model = two_singlets()
+    model.set_evaluation_plane(model.state.lenses[1].back_z + 20.0)
+    at_plane = compute_seidel(model.evaluated_state())
+    assert at_plane.terms == pytest.approx(compute_seidel(model.state).terms)
+    assert at_plane.evaluation_plane
+
+
+def test_the_stop_behind_the_plane_still_sets_the_pupil():
+    model = two_singlets()
+    plain = compute_seidel(model.state)  # the first lens's front is the stop
+    gap_middle = model.state.lenses[0].back_z + 40.0
+    model.insert_element(model.make_aperture(gap_middle, 6.0))
+    stop = next(n for n, e in enumerate(model.state.elements) if e.z == gap_middle)
+    model.set_stop(stop)
+    model.set_fields_fill_stop(True)
+    stopped = compute_seidel(model.state)
+    model.set_evaluation_plane(model.state.lenses[0].back_z + 20.0)  # in front of the stop
+    at_plane = compute_seidel(model.evaluated_state())
+    assert len(at_plane.surface_labels) == 2
+    assert at_plane.terms == pytest.approx(stopped.terms[:2], rel=1e-9, abs=1e-12)
+    assert not np.allclose(stopped.terms[:2], plain.terms[:2])  # the stop matters to coma
+
+
+def test_an_ideal_lens_behind_the_plane_does_not_matter_to_the_rows_in_front():
+    model = two_singlets()
+    first_back = model.state.lenses[0].back_z
+    model.insert_element(model.make_paraxial_lens(80.0, model.state.lenses[1].back_z + 30.0, 25.4))
+    assert compute_seidel(model.state).unavailable_reason == IDEAL_LENS_REASON
+    model.set_evaluation_plane(first_back + 20.0)
+    at_plane = compute_seidel(model.evaluated_state())
+    assert at_plane.unavailable_reason == ""
+    assert at_plane.terms == pytest.approx(
+        compute_seidel(first_singlet_alone().state).terms, rel=1e-6, abs=1e-12
+    )

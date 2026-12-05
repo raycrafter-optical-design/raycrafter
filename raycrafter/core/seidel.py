@@ -24,6 +24,14 @@ factors and fold mirrors' clipping play no part. Those change only coma, astigma
 and lateral colour (they move the chief ray), not spherical aberration, Petzval curvature or
 axial colour.
 
+At the evaluation plane (#249), given the design cut off there (``evaluation_plane.evaluated_state``),
+the rows are the surfaces in front of the plane and the sums are over those only: the third-order
+aberration the light has picked up on the way to the plane (a surface's coefficient does not
+depend on the surfaces behind it). The paraxial rays, stop (also a filled stop behind the plane),
+pupil and full field are those of the whole design, so with the plane behind the last lens they
+are the design's own sums. They say nothing about where the plane is: the sums do not change as
+it moves along a gap. The colour terms are between the same wavelengths.
+
 Optiland's ideal (paraxial) lens is not given Seidel terms of its own, so a design with one is
 refused. A collimated output (an afocal design) has no image to measure the transverse terms in,
 so it is refused too.
@@ -38,11 +46,13 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from raycrafter.core.availability import has_afocal_output
+from raycrafter.core.evaluation_plane import evaluation_plane_text
 from raycrafter.core.field_sweep import default_max_angle_deg, why_no_sweep
 from raycrafter.core.fields import field_height_mm, source_to_lens_mm
 from raycrafter.core.optic_builder import build_optic_for_beam, build_optic_for_object
 from raycrafter.core.state import (
     BeamField,
+    EvaluatedState,
     ObjectPoint,
     OpticalState,
     PlacedAperture,
@@ -78,6 +88,8 @@ class SeidelResult:
     # One row per surface, one column per term (``TERM_NAMES``).
     terms: np.ndarray = field(default_factory=lambda: np.empty((0, len(TERM_NAMES))))
     unavailable_reason: str = ""
+    # "at the evaluation plane, z = .. mm" while the rows stop there, else "".
+    evaluation_plane: str = ""
 
     @property
     def sums(self) -> np.ndarray:
@@ -105,9 +117,15 @@ def compute_seidel(state: OpticalState) -> SeidelResult:
     and fold mirrors contribute nothing and are left out, so a mirror that clips nothing
     changes nothing here, as everywhere (agent_docs/analyses.md, "Fold mirrors").
     """
+    cut = state if isinstance(state, EvaluatedState) else None
+    if cut is not None and cut.whole_design is not None:
+        state = cut.whole_design  # the paraxial rays, stop and pupil are the whole design's
     selected = state.selected_field
-    result = SeidelResult(wavelength_nm=selected.wavelength_nm)
-    reason = _unavailable_reason(state)
+    result = SeidelResult(
+        wavelength_nm=selected.wavelength_nm,
+        evaluation_plane=evaluation_plane_text(cut) if cut is not None else "",
+    )
+    reason = _unavailable_reason(state, cut)
     if reason:
         result.unavailable_reason = reason
         return result
@@ -139,17 +157,36 @@ def compute_seidel(state: OpticalState) -> SeidelResult:
     labels = surface_labels(state)
     if len(labels) != len(terms):  # a surface we did not expect: keep every row, unnamed
         labels = [f"surface {number + 1}" for number in range(len(terms))]
-    on_lens = [label is not None for label in labels]
+    in_front = surfaces_in_front(state, cut)
+    on_lens = [label is not None and in_front[number] for number, label in enumerate(labels)]
     result.terms = terms[on_lens]
-    result.surface_labels = [label for label in labels if label is not None]
+    result.surface_labels = [
+        label for label, keep in zip(labels, on_lens) if keep and label is not None
+    ]
     return result
 
 
-def _unavailable_reason(state: OpticalState) -> str:
-    """Why the design has no Seidel coefficients ("" if it has)."""
+def surfaces_in_front(state: OpticalState, cut: OpticalState | None) -> list[bool]:
+    """For each surface ``surface_labels`` gives, whether it is in the design ``cut`` (the one
+    cut off at the evaluation plane from ``state``); all True with no ``cut``."""
+    kept = set() if cut is None else {id(element) for element in cut.elements}
+    flags: list[bool] = []
+    for element in state.elements:
+        if element.surface_count:
+            count = len(_element_labels(element))
+            flags += [cut is None or id(element) in kept] * count
+    return flags
+
+
+def _unavailable_reason(state: OpticalState, cut: OpticalState | None = None) -> str:
+    """Why the design has no Seidel coefficients ("" if it has). Only the lenses in front of
+    the evaluation plane (in ``cut``) must be real: an ideal lens behind it does not matter to
+    the rows kept."""
     if not state.lenses:
         return NO_LENS_REASON
-    if any(lens.is_paraxial for lens in state.lenses):
+    kept = None if cut is None else {id(element) for element in cut.elements}
+    in_front = [lens for lens in state.lenses if kept is None or id(lens) in kept]
+    if any(lens.is_paraxial for lens in in_front):
         return IDEAL_LENS_REASON
     if has_afocal_output(state):
         return AFOCAL_REASON
@@ -180,18 +217,19 @@ def surface_labels(state: OpticalState) -> list[str | None]:
     air surface of a set aperture or fold mirror."""
     labels: list[str | None] = []
     for element in state.elements:
-        if not element.surface_count:
-            continue  # an open aperture: left out of the system
-        if isinstance(element, (PlacedAperture, PlacedMirror)):
-            labels.append(None)
-            continue
-        if element.is_paraxial:
-            labels.append(element.name)
-            continue
-        assert isinstance(element, PlacedLens)
-        count = len(element.surfaces_in_use())
-        if count == 2:
-            labels += [f"{element.name} front", f"{element.name} back"]
-        else:
-            labels += [f"{element.name} s{number + 1}" for number in range(count)]
+        if element.surface_count:  # an open aperture is left out of the system
+            labels += _element_labels(element)
     return labels
+
+
+def _element_labels(element) -> list[str | None]:
+    """The labels of one element's surfaces (see ``surface_labels``)."""
+    if isinstance(element, (PlacedAperture, PlacedMirror)):
+        return [None]
+    if element.is_paraxial:
+        return [element.name]
+    assert isinstance(element, PlacedLens)
+    count = len(element.surfaces_in_use())
+    if count == 2:
+        return [f"{element.name} front", f"{element.name} back"]
+    return [f"{element.name} s{number + 1}" for number in range(count)]
