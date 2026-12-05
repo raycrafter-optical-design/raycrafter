@@ -4,9 +4,11 @@ One column per design, one row per readout or plot, so the same plot of every de
 one row. Each row's plots share their axis limits, so a sharper spot looks smaller. A plot
 with nothing to show (e.g. distortion with every field on the axis) is left out, and so is a
 row with none. A click on a plot shows it large; the arrow keys then step through the
-designs (``assets/compare.js``). Like the report, the page is one self-contained HTML file,
-and it is built in the report's worker process (``raycrafter.report.report_process``), never
-in the window's.
+designs (``assets/compare.js``). A click on a row's title folds the row away, and again to open
+it. The rays at focus are those of each design's largest field angle, the worst case, so they
+are not the selected field's as in the window. Like the report, the page is one self-contained
+HTML file, and it is built in the report's worker process (``raycrafter.report.report_process``),
+never in the window's.
 
 It has no Qt code.
 """
@@ -24,12 +26,11 @@ from matplotlib.figure import Figure
 from raycrafter.core import analysis, availability
 from raycrafter.core.beam_profile import airy_note
 from raycrafter.core.collimation import compute_collimation
+from raycrafter.core.fields import largest_angle_field_index
 from raycrafter.core.plot_geometry import (
     collimation_text,
     f_number_text,
-    focal_length_text,
     magnification_text,
-    rms_radius_text,
 )
 from raycrafter.core.state import OpticalState, state_from_dict, state_to_dict
 from raycrafter.report import figures
@@ -64,6 +65,11 @@ PAGE_STYLE = """
 .compare td.number { font-size: 15px; font-variant-numeric: tabular-nums; }
 .compare tbody tr { height: 1px; }
 .compare td.plot { cursor: zoom-in; }
+.compare .row-toggle { font: inherit; color: inherit; background: none; border: 0; padding: 0;
+  cursor: pointer; text-align: left; }
+.compare .row-toggle::before { content: "▾ "; }
+.compare tr.folded .row-toggle::before { content: "▸ "; }
+.compare tr.folded td { display: none; }
 .compare td.missing { color: var(--muted); font-size: 13px; background: none; border-style: dashed; }
 #enlarged { position: fixed; inset: 0; background: rgba(33, 37, 41, 0.55); display: flex;
   align-items: center; justify-content: center; z-index: 10; }
@@ -108,7 +114,11 @@ def build_comparison_from_data(data: dict) -> str:
 
 
 def summary_rows(state: OpticalState) -> dict[str, str]:
-    """The readouts compared, by row title, as text for one design."""
+    """The readouts compared, by row title, as text for one design.
+
+    The two focal lengths share a row, as do the RMS and Airy radii of the selected field's
+    spot, so that each number says what it is (e.g. "BFL = 12.00, EFL = 50.00 mm").
+    """
     if not state.lenses:
         return {"Elements": "no lens"}
     fast_trace = analysis.trace_fast(state)
@@ -116,20 +126,39 @@ def summary_rows(state: OpticalState) -> dict[str, str]:
     collimation = compute_collimation(state)
     summary, f_number = availability.first_order(state, fast_trace.summary, collimation)
     if summary is not None:
-        rows["EFL"] = focal_length_text(summary.effective_focal_length, 2)
-        rows["BFL"] = focal_length_text(summary.back_focal_length, 2)
+        rows["Focal lengths"] = (
+            f"BFL = {_focal_length_number(summary.back_focal_length)}, "
+            f"EFL = {_focal_length_number(summary.effective_focal_length)} mm"
+        )
         if summary.magnification is not None:
             rows["Magnification"] = magnification_text(summary.magnification)
     if f_number is not None:
         rows["f-number"] = f_number_text(f_number)
-    rows["RMS radius (selected field)"] = rms_radius_text(fast_trace.spot, "µm")
-    airy = analysis.airy_radius(fast_trace.spot)
-    if airy is not None:
-        note = airy_note(state)  # in the value, so that compared designs share the row
-        rows["Airy radius"] = f"{airy * 1000:.2f} µm" + (f" ({note})" if note else "")
+    rows["Spot radius (selected field)"] = _spot_radius_text(state, fast_trace.spot)
     if collimation.is_collimated:
         rows["Output"] = collimation_text(collimation)
     return rows
+
+
+def _focal_length_number(focal_length_mm: float) -> str:
+    """A focal length to two decimals, without its unit; "∞" for an afocal system."""
+    return "∞" if np.isinf(focal_length_mm) else f"{focal_length_mm:.2f}"
+
+
+def _spot_radius_text(state: OpticalState, spot: analysis.SpotResult) -> str:
+    """The RMS radius and, where there is one, the Airy radius, in µm, e.g.
+    "RMS = 1.23, Airy = 2.34 µm (uniform pupil)"."""
+    if not spot.has_light:
+        return "no light"
+    text = f"RMS = {spot.rms_radius * 1000:.2f}"
+    airy = analysis.airy_radius(spot)
+    if airy is not None:
+        text += f", Airy = {airy * 1000:.2f}"
+    text += " µm"
+    note = airy_note(state)  # in the text, so that compared designs share the row
+    if airy is not None and note:
+        text += f" ({note})"
+    return text
 
 
 def share_axis_limits(row: list[Figure]) -> None:
@@ -152,6 +181,22 @@ def _plot_cell(figure: Figure, title: str, design_name: str) -> str:
         f'<td class="plot" data-plot="{html.escape(title)}" '
         f'data-design="{html.escape(design_name)}">{figures.figure_to_inline_svg(figure)}</td>'
     )
+
+
+def _row_title(title: str) -> str:
+    """A row's title, a button: a click folds the row away (``assets/compare.js``)."""
+    return (
+        '<th class="row"><button type="button" class="row-toggle" aria-expanded="true">'
+        f"{html.escape(title)}</button></th>"
+    )
+
+
+def _plot_figure(state: OpticalState, kind: str) -> Figure:
+    """One design's figure for a row. The rays at focus are those of its largest field angle,
+    the worst case, so that the rows show the same thing for every design."""
+    if kind == "focal_rays":
+        return figures.draw_focal_rays_of_field(state, largest_angle_field_index(state))
+    return figures.draw_named_plot(state, kind)
 
 
 def _missing_cell(figure: Figure) -> str:
@@ -188,7 +233,7 @@ def build_comparison_html(designs: list[ComparedDesign]) -> str:
     summaries = [summary_rows(each.state) for each in designs]
     titles = list(dict.fromkeys(title for summary in summaries for title in summary))
     rows = [
-        f'<tr><th class="row">{html.escape(title)}</th>'
+        f"<tr>{_row_title(title)}"
         + "".join(
             f'<td class="number">{html.escape(summary.get(title, "–"))}</td>'
             for summary in summaries
@@ -197,7 +242,7 @@ def build_comparison_html(designs: list[ComparedDesign]) -> str:
         for title in titles
     ]
     for kind, title in COMPARED_PLOTS:
-        row = [figures.draw_named_plot(each.state, kind) for each in designs]
+        row = [_plot_figure(each.state, kind) for each in designs]
         if kind == "focal_rays":
             for figure in row:
                 width, height = figure.get_size_inches()
@@ -210,7 +255,7 @@ def build_comparison_html(designs: list[ComparedDesign]) -> str:
             _plot_cell(figure, title, each.name) if has_plot else _missing_cell(figure)
             for figure, has_plot, each in zip(row, drawn, designs)
         )
-        rows.append(f'<tr><th class="row">{html.escape(title)}</th>{cells}</tr>')
+        rows.append(f"<tr>{_row_title(title)}{cells}</tr>")
 
     generated = datetime.now().strftime("%d %B %Y, %H:%M")
     return f"""<!DOCTYPE html>
@@ -225,8 +270,9 @@ def build_comparison_html(designs: list[ComparedDesign]) -> str:
 <main style="max-width:none">
   <header>
     <h1>Design comparison</h1>
-    <p class="when">Generated {generated} by RayCrafter. Plots in a row share their scales;
-    single-field plots show each design's selected field.</p>
+    <p class="when">Generated {generated} by RayCrafter. Plots in a row share their scales.
+    Rays at focus show each design's largest field angle; the other single-field plots show
+    its selected field. Click a row's title to fold the row away.</p>
   </header>
   <div class="compare"><table>
     <thead><tr><th></th>{heads}</tr></thead>

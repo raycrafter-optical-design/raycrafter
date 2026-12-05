@@ -116,6 +116,19 @@ def chief_ray_angle_deg(state: OpticalState, light: AnyField) -> float:
     return -angle_deg if light.height_y_mm > 0.0 else angle_deg
 
 
+def largest_angle_field_index(state: OpticalState) -> int:
+    """The number of the field whose chief ray is furthest from the axis (the first if two tie).
+
+    This is the worst case that a comparison of designs shows. If every field is on the axis,
+    it is the selected field. The bench must have a field.
+    """
+    angles = [abs(chief_ray_angle_deg(state, light)) for light in state.fields]
+    largest = max(angles)
+    if largest <= 0.0:
+        return state.selected_field_index
+    return angles.index(largest)
+
+
 def vignetting_at_angle(state: OpticalState, angle_deg: float) -> VignettingFactors:
     """The vignetting factors a beam at this angle (degrees, signed) would have, from the
     design's own beams (#222).

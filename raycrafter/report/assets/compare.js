@@ -1,6 +1,6 @@
-// The comparison page's enlarged view (see raycrafter/report/comparison.py): a click on a
-// plot shows it large; the left and right arrow keys step to the same plot of the other
-// designs; Escape, or a click outside the plot, closes it.
+// The comparison page (see raycrafter/report/comparison.py). A click on a plot shows it large;
+// the left and right arrow keys step to the same plot of the other designs; Escape, or a click
+// outside the plot, closes it. A click on a row's title folds the row away, and again opens it.
 (function () {
   const overlay = document.getElementById("enlarged");
   const title = overlay.querySelector(".enlarged-title");
@@ -28,6 +28,12 @@
 
   document.querySelectorAll("td.plot").forEach(function (cell) {
     cell.addEventListener("click", function () { show(cell); });
+  });
+  document.querySelectorAll(".row-toggle").forEach(function (button) {
+    button.addEventListener("click", function () {
+      const folded = button.closest("tr").classList.toggle("folded");
+      button.setAttribute("aria-expanded", String(!folded));
+    });
   });
   overlay.addEventListener("click", function (event) {
     if (!holder.contains(event.target)) overlay.hidden = true;

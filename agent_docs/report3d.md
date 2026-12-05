@@ -90,7 +90,8 @@ integration `test_report.py` `test_tolerance_run.py` (tolerance report, worker, 
   in a separate Python process, `raycrafter.worker_process`) and `r.live_server` (serves it on 127.0.0.1; page reloads).
 - `r.comparison`: page of named designs side by side (`build_comparison_html`; rows of plots
   share limits, `share_axis_limits`; plots with nothing drawn are left out; a click enlarges,
-  `assets/compare.js`); built in the report worker (`comparison_request`). The lesson pictures
+  `assets/compare.js`; a click on a row title folds the row); rays at focus at each design's
+  `fields.largest_angle_field_index`; built in the report worker (`comparison_request`). The lesson pictures
   (lessons.md) reuse `share_axis_limits`, `figures` and `live_server.closed_by_browser`.
 - `r.page_server`: `PageServer`, one page on 127.0.0.1 with a token; reports when the browser
   fetches and shows it (the comparison's progress in `g.design_bar`).
@@ -138,3 +139,9 @@ D: the worker writes the report after the first 100 builds and every 100 after, 
 partial page shows N of M builds and reloads itself every 15 s (scroll kept); cancel freezes it.
 W: Rob asked for it: runs take minutes and a page after 100 builds already shows the picture. A file
 that reloads keeps the report one saved page; a served page (as the live report) would vanish with it.
+
+### 261204 Comparison: rays at focus at the largest field angle; readouts on shared rows
+D: the comparison's rays at focus show each design's largest-angle field, not its selected one; the
+focal lengths (BFL, EFL) and the spot radii (RMS, Airy) each share a row, labelled, with units.
+W: Rob asked for it: the worst case, and the same field for every design. The other single-field
+plots (MTF, ray fan, through-focus) still show the selected field.

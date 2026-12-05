@@ -779,6 +779,16 @@ def draw_rms_vs_field(result: RmsVsFieldResult) -> Figure:
             kind = f"{result.airy_note} " if result.airy_note else ""
             label += f" ({kind}Airy {airy_um[row]:.2f} um)"
             axes.axhline(airy_um[row], color=colour, linewidth=1.1, linestyle="--")
+            # Named on the plot, above its dashed line, as well as in the legend.
+            axes.text(
+                result.angles_deg[-1] * 1.02,
+                airy_um[row],
+                "Airy radius",
+                color=colour,
+                fontsize=8,
+                ha="right",
+                va="bottom",
+            )
         axes.plot(
             result.angles_deg,
             rms_um[row],
@@ -948,10 +958,15 @@ def _focus_label(state: OpticalState, result: FocalRaysResult) -> str:
     return next(label for group, label in zip(groups, labels) if result.field_index in group)
 
 
+def draw_focal_rays_of_field(state: OpticalState, field_index: int) -> Figure:
+    """Compute and draw the rays through focus of one field (``compute_focal_rays``)."""
+    result = compute_focal_rays(state, field_index)
+    return draw_focal_rays(result, _focus_label(state, result))
+
+
 def draw_selected_focal_rays(state: OpticalState) -> Figure:
     """Compute and draw the rays through focus of the selected field."""
-    result = compute_focal_rays(state)
-    return draw_focal_rays(result, _focus_label(state, result))
+    return draw_focal_rays_of_field(state, state.selected_field_index)
 
 
 # The plots that can be asked for by name (by scripts and AI agents), as in the GUI's panels.
