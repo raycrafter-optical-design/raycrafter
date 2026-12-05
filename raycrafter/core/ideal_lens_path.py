@@ -86,7 +86,7 @@ MIN_RAYS = 3  # a field with fewer rays than this at the lens is left alone
 # The rays the slopes are fitted to: ``SAMPLING_RINGS`` hexapolar rings across each field's whole
 # pupil (469 rays, enough for degree 16), whichever rays the caller traces.
 SAMPLING_RINGS = 12
-REMEMBERED_FITS = 16  # (design, field) pairs whose fits are kept
+REMEMBERED_FITS = 64  # (design, field) pairs whose fits are kept (a field sweep has 33)
 # Gauss-Legendre nodes and weights on 0 to 1, for the line integral along each ray's line.
 QUADRATURE_NODES = 16
 _NODES_ON_MINUS_ONE_TO_ONE, _WEIGHTS_ON_MINUS_ONE_TO_ONE = np.polynomial.legendre.leggauss(
@@ -220,11 +220,12 @@ def slope_fits(
         fitted = _fit_fields(state, optic, [lights[number] for number in missing])
         for number, fit in zip(missing, fitted):
             _fits[keys[number]] = fit
+    found = [_fits[key] for key in keys]  # before any is forgotten
     for key in keys:
         _fits.move_to_end(key)
     while len(_fits) > REMEMBERED_FITS:
         _fits.popitem(last=False)
-    return [_fits[key] for key in keys]
+    return found
 
 
 def _design_key(state: OpticalState) -> str:

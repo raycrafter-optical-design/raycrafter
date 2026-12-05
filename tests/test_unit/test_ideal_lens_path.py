@@ -15,6 +15,7 @@ from raycrafter.core.ideal_lens_path import (
     _path_added,
     fit_slopes,
 )
+from raycrafter.core.state import BeamField
 from raycrafter.core.wavefront import trace_pupil_points, trace_wavefronts
 
 
@@ -586,3 +587,19 @@ def test_the_fit_is_made_once_for_a_design_and_field_and_remembered():
         for key, fits in remembered.items()
         for surface, fit in fits.items()
     )
+
+
+def test_more_fields_than_are_remembered_are_all_fitted(monkeypatch):
+    """A sweep over many fields (more than the cache keeps) still gets a fit for every field."""
+    from raycrafter.core import ideal_lens_path
+
+    monkeypatch.setattr(ideal_lens_path, "REMEMBERED_FITS", 2)
+    ideal_lens_path._fits.clear()
+    state = collimated(0.0).state()
+    state.fields = [BeamField(diameter_mm=10.0, angle_deg=angle) for angle in (0, 1, 2, 3, 4)]
+
+    waves = trace_wavefronts(state, list(state.fields), 17)
+
+    assert len(waves) == 5
+    assert all(wave.rms_waves < 1e-3 for wave in waves)
+    assert len(ideal_lens_path._fits) == 2
