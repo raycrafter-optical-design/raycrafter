@@ -37,11 +37,12 @@ def test_the_same_results_as_before(now, before):
             # few bits, which the traces amplify to about 1e-11 of a quantity's size, and which
             # leave the zeros (a peak at the centre, a centroid on the axis) at rounding noise
             # of 1e-16 or more. A real change in a result is many orders of magnitude larger,
-            # so the tolerance is 1e-9 of the quantity's size plus 1e-12 (mm or um, far below
-            # anything the designs resolve).
+            # so the tolerance is 1e-9 of the quantity's size plus 1e-9 (mm or um, far below
+            # anything the designs resolve). The floor matters for quantities that are rounding
+            # noise throughout (a flat field's curvature shift: Linux CI gave 7e-11 vs -3e-12).
             scale = float(np.nanmax(np.abs(value))) if np.isfinite(value).any() else 0.0
             np.testing.assert_allclose(
-                now[name], value, rtol=1e-9, atol=1e-9 * scale + 1e-12, err_msg=name
+                now[name], value, rtol=1e-9, atol=1e-9 * scale + 1e-9, err_msg=name
             )
 
 
