@@ -294,6 +294,20 @@ def test_an_unlocked_plossl_pair_is_refused(model):
         project_from_dict(edited_project(model, unlock_pair))
 
 
+def test_a_black_box_with_no_data_for_a_beam_is_refused():
+    """#268: the bench opened, then every trace raised and the window showed nothing."""
+    box_model = OpticalModel()
+    box_model.set_field_value(0, "wavelength_nm", 850.0)
+    box_model.insert_elements([box_model.make_lens("Thorlabs LSM54-850", front_z=30.0)])
+    assert project_from_dict(project_to_dict(box_model.state)).lenses[0].is_black_box
+
+    def beam_at_555_nm(data):
+        data["fields"][0]["wavelength_nm"] = 555.0
+
+    with pytest.raises(ProjectFileError, match="a beam is at 555 nm"):
+        project_from_dict(edited_project(box_model, beam_at_555_nm))
+
+
 def test_a_damaged_imported_file_is_refused(imported_model):
     def damage(data):
         data["imported_from"]["content_base64"] = "AAAA" + data["imported_from"]["content_base64"]

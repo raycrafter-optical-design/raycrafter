@@ -503,4 +503,5 @@ D: `MainWindow.start_element_placement` refuses a black box (Whitebox part) with
 `insert_elements` raises `ValueError` emits `message_requested` and keeps the ghost.
 W: the default beam is 555 nm and boxes cover 750-1070 nm (hidden by "Suits the beams", but shown
 under "All coatings"). The ghost came up red (`fits` False: its key-plane build raised) and the click
-did nothing; the error was lost. Test: `test_placing.py::test_a_whitebox_part_...`.
+did nothing; the error was lost. Test: `test_placing.py::test_a_whitebox_part_...`. A project file
+with such a box and beam is refused on loading (`ProjectFileError`), as it would stop every trace.
