@@ -44,7 +44,8 @@ class ImageMethods:
         pixels: int = DEFAULT_PIXELS,
         field_index: int | None = None,
     ) -> ImageSimulationResult:
-        """A picture as the design images it, on the current image plane. It takes a few
+        """A picture as the design images it, on the current image plane (the evaluation
+        plane while it is separate, ``evaluation_plane``). It takes a few
         seconds, and is geometric (no diffraction); see ``raycrafter.core.image_simulation``.
 
         The result has ``image`` (rows x columns x 3, the light on the image plane, 1 for a

@@ -102,7 +102,10 @@ choose, as Zemax's plot, else -1 to 1) and
   axis ray separate, so a misaligned build (#252) keeps it; for `c.wavefront`); `compute_annotations` -> `Annotations` (teaching overlays, #85): real chief and
   marginal rays (aimed through the stop), stop and paraxial pupils (near-axis rays' axis
   crossings), cardinal points (OL paraxial of the lenses alone) and lengths; groups `RAYS`
-  `PUPILS` `CARDINAL` `LENGTHS`. Wording in `r.explanations.TEACHING_EXPLANATIONS`.
+  `PUPILS` `CARDINAL` `LENGTHS`. Scan mirror on (#134): the rays are the mirror's beams, not aimed
+  at the stop (`_rays_from_scan_mirror`: chief = the selected beam's middle, marginal = the top and
+  bottom of the beam at rest), drawn from the face, with a note and no dashed carry to the pupils;
+  the pupils and cardinal points stay the lenses' own. Wording in `r.explanations.TEACHING_EXPLANATIONS`.
 
 - `c.glass_path`: `central_ray_path` -> `CentralRayPath`: the surfaces one fld's chief ray
   crosses and its path in each glass (one trace); glass data questions (`refractive_index`,
@@ -123,7 +126,8 @@ choose, as Zemax's plot, else -1 to 1) and
   share transmitted (also cut by the image surface's clear opening, `image_surface.
   inside_image_aperture`, named "the image surface's aperture"; #225) and `Blocker`s (the element
   that stops each lost ray), and relative
-  illumination with the aperture filled (`stop.with_stop_filled`): light through per patch of
+  illumination with the aperture filled (`stop.with_stop_filled`; with the scan mirror on, the
+  mirror's face as seen at each angle is the aperture, `stop_name` "scan mirror", #134): light through per patch of
   scene over the image area the chief ray maps it to (`covered_area`: polynomial fit over the
   pupil). NaN for a collimated output with no image (`wavefront.output_is_collimated`) and diverging
   beams. Plot data: `plot_geometry`
@@ -164,7 +168,9 @@ choose, as Zemax's plot, else -1 to 1) and
     `optic.aberrations.third_order()` on `build_optic_for_beam` or `build_optic_for_object` with the largest
     fld as full field and every fld wavelength added; OL's sums are minus Welford's, so turned
     round (`test_seidel`: S4 = H^2 c dn/(n n'), CL = h^2 phi/V, W040 = -rim OPD at paraxial
-    focus). Stop: filled stop else first lens front (beam offsets, pivots ignored). Refused:
+    focus). Stop: filled stop else first lens front (beam offsets, pivots ignored). Given a design
+    cut at the EP (#249) the rows and sums are those of the surfaces in front of it, the rays, stop
+    and pupil the whole design's (`SeidelResult.evaluation_plane`, `surfaces_in_front`). Refused:
     any ideal lens (OL gives it no terms), afocal output. Rows: lens surfaces only (mirrors and
     apertures add nothing, so fold-mirror invariance holds).
   - `c.wavefront_map`: `compute_wavefront_map` (selected fld, 65-grid of `trace_wavefronts`,
@@ -247,6 +253,9 @@ choose, as Zemax's plot, else -1 to 1) and
   `c.vignetting.light_from_scene` for a filled aperture. `chessboard`, `load_picture` (EXIF
   orientation; large pictures shrunk). GUI
   `g.image_simulation_window`; plot `r.image_figures`. Not in the report (too slow to keep live).
+  Follows the EP (#249): `prepare_image_simulation` cuts the design (`evaluated_state`); a copy of a
+  cut design must be made with `_replaced` (changes `whole_design` too, which aims the light);
+  `ImageSimulationResult.evaluation_plane` is the caption.
 
 ## Fold mirrors (#157)
 A mirror (`PlacedMirror`) bends nothing and is traced as a tilted flat air surface that only clips,
@@ -319,8 +328,10 @@ result's `airy_note`, `figures.note_airy`, `analysis_panels.show_airy_note`).
   vignetting, availability, and the report's wavefront map, OPD fan, encircled energy and angle of
   incidence are given `evaluated_state(state)` (the design cut off at the EP, whose `image_z` is
   the EP) by the front end; they need no code of their own for it. Detector, footprint diagram,
-  back aperture, f-number, summary, collimation readout, Seidel and image simulation stay on the
-  whole design. An analysis must not read the IP of a design except through its `image_z` (a
+  back aperture, f-number, summary and collimation readout stay on the whole design. Image
+  simulation takes `evaluated_state` itself (`prepare_image_simulation`; every front end follows,
+  #249), and Seidel is given it by `draw_named_plot` ("seidel" is in `EVALUATION_PLANE_PLOTS`; the
+  report's own card stays at the IP): see the log 261205. An analysis must not read the IP of a design except through its `image_z` (a
   new one: check it on `cut_off`), nor re-derive the stop except via `c.stop.aimed_stop`.
 - RMS wavefront and map statistics over a cut pupil are integrated with the edge of the light in its
   place (#261): never sum a cut field's rays as equal cells (a grid cell the rim cuts counts whole or
@@ -1081,3 +1092,12 @@ W: Zemax's RMS wavefront (centroid) from its own rays: Gaussian no_stop 0.1042 (
 (0.1381, 0.1419, 0.1340), SMOD4.5 0.85 um 10 deg 0.1637 (0.1631, 0.1525, 0.1671). The issue's first proposal (unweighted) does not match.
 X: 261204 "Energy-conserving pupil amplitude" (RMS wavefront, tilt and best focus keep the brightness only): they now keep the amplitude.
 N: RayCrafter, SMOD4.5 0.85 um, 0 / 5 / 10 deg: 0.0094 / 0.0349 / 0.1451 -> 0.0089 / 0.0384 / 0.1538 (Zemax 0.0090 / 0.0391 / 0.1637).
+
+### 261205 The scan mirror in relative illumination and the teaching overlays (#134)
+D: with the scan mirror on, the relative illumination launches the beams as the mirror sets them (its face as seen at each angle is the aperture, an underfilled laser the laser cut by the face) instead of aiming a copy at a stop, and the overlays' chief and marginal rays are the mirror's beams drawn from the face. Rob decided to fix both (2026-12-05).
+W: the fields cannot fill the stop while the mirror is on, so the aimed copy ignored it. RI of a thin lens is now (cos(a/2) - sin(a/2)) cos^3(a) for an overfilled 45 degree mirror (`test_scan_mirror`); the sweep covers positive angles only, so the wider beam at negative angles is not shown. Share transmitted, MTF, PSF and the rest already launched as described. Image simulation images a scene, so it takes the mirror off on purpose; Seidel's stop stays the filled stop or the first lens (no pivot, as before).
+
+### 261205 Image simulation and Seidel follow the evaluation plane (#249)
+D: image simulation is imaged at the EP (inside `prepare_image_simulation`, so the window, tools, `Bench` and plots all follow); Seidel sums at the EP are over the surfaces in front of it, the pupil, stop and full field those of the whole design, so with the plane behind the last lens they are the design's own and they do not change as it moves along a gap. Rob decided to fix both (2026-12-05). The detector and footprint diagram stay at the image plane.
+W: a surface's Seidel coefficient depends only on the surfaces before it; the cut-off optic would have lost a stop behind the plane, so the whole design is built and its rows kept. A stop behind the plane aims the image simulation's light too, so its copies carry the change to `whole_design` (`_replaced`: before, `replace` left the aimed copy with the original fields and source plane). The Seidel plot says "Sum to the plane".
+N: an ideal lens behind the plane no longer refuses Seidel (only those in front do).

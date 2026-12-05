@@ -288,7 +288,7 @@ class FieldMethods:
         fields are its scan: ``angle_count`` angles out to ``max_scan_angle_deg`` on each
         side, each at every wavelength. Switching it on takes these and the minor diameter
         from the fields unless they are given, and replaces the fields; switching it off
-        leaves them as ordinary beams. The MTF and ZMX export ignore the mirror.
+        leaves them as ordinary beams. The ZMX export leaves the mirror out (and says so).
 
         Parameters
         ----------

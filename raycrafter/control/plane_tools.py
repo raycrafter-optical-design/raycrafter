@@ -101,9 +101,10 @@ class PlaneTools:
         and Strehl against field, field curvature, distortion, colour and vignetting at a plane
         z_mm along the axis instead of at the image plane: the design is cut off there (the
         elements behind it are left out, but a stop behind it still sets the pupil). The image
-        plane, detector, footprint diagram, back aperture, f-number, summary and Seidel stay as
-        they are. Without z_mm it goes back where it last was. It must be in a gap behind the
-        first lens; behind the image plane the light is taken to go on as if nothing were there.
+        plane, detector, footprint diagram, back aperture, f-number and summary stay as
+        they are. The image simulation follows it, and so does the Seidel plot, whose sums are then those
+        of the surfaces in front of the plane. Without z_mm it goes back where it last was. It must be
+        in a gap behind the first lens; behind the image plane the light is taken to go on as if nothing were there.
         ``couple_evaluation_plane`` undoes it; see ``evaluation_plane`` in ``get_design``.
         """
         if z_mm is None:

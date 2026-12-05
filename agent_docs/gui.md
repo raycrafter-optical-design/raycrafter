@@ -124,7 +124,8 @@ report_3d, window, apertures, fold_mirrors, windows_media, detector, drop_downs,
 - `image_simulation_window`: `ImageSimulationWindow` (View > Image simulation, #125): traces
   on Render, then renders in a `QThread` (numpy only) with a progress bar (the one button reads
   Stop meanwhile); marked
-  stale when the design changes (`MW.update_slow_plots`), stopped when MW closes.
+  stale when the design changes (`MW.update_slow_plots`), stopped when MW closes. Imaged at the EP
+  while it is separate; the notes under the picture say so (#249).
 - `polychromatic_panel`: `ColourPanel`, the bottom-right "Colour" tab: radio buttons for
   `COLOUR_VIEWS` (spot, MTF, focus shift at all wavelengths); computes only the chosen one (#89).
 - `wavefront_panels`: `PsfPanel` (bottom-left "PSF" tab, linear/log) and

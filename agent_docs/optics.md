@@ -107,6 +107,8 @@ box on the bench: build, wavelength checks, warnings, refusals, project file), `
   it; `MirrorRays.hits_face` False (outside the ellipse) -> `launch_beam` sets those rays' `i` to 0.
   Scan flds then have the laser's diameter (`scan_beam_diameter_mm`) and `round_across_beam`;
   `ray_weights` uses pupil coordinates (the laser's edge); `mirror_power_shares` counts hits.
+  Analyses that aim a copy of a field at a stop would ignore the mirror: relative illumination and
+  the overlays' rays launch as described instead (analyses.md, 261205 log, #134).
 - `c.beam_profile`: uniform or Gaussian beams (#133; `OS.beam_profile`): `ray_weights` (the
   brightness of each ray, from its pupil coordinates; a spot's rays also by their area:
   `c.spot_pupil`, analyses.md), `weighted_mean`, `share`,

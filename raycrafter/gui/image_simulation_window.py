@@ -295,6 +295,8 @@ class ImageSimulationWindow(QDialog):
         notes = [result.unavailable_reason] if result.unavailable_reason else list(result.notes)
         if result.image_orientation:
             notes.append(result.image_orientation)
+        if result.evaluation_plane:
+            notes.append(f"Imaged {result.evaluation_plane}")
         self.notes_label.setText("\n".join([*notes, HINT_TEXT]))
         source_title = ""
         if not np.isnan(result.height):

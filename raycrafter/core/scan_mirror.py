@@ -40,8 +40,10 @@ no size or thickness.
 
 Nothing keeps the mirror clear of the first lens: the side view draws it at its true size, so
 that a collision is seen. The mirror acts only on beams launched as they are described (the
-fields cannot fill the stop while it is on, though analyses may aim copies of them). The MTF
-and the ZMX export, which use Optiland's own pupil, ignore it.
+fields cannot fill the stop while it is on). Analyses that aim a copy of the field at a stop
+follow it instead: the relative illumination takes the mirror's face as its aperture, and the
+teaching overlays' chief and marginal rays are the mirror's beams (#134). The ZMX export, which
+uses Optiland's own pupil, leaves the mirror out (#173).
 
 It has no Qt code.
 """

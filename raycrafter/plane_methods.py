@@ -153,8 +153,9 @@ class PlaneMethods:
 
         Set it to a z to cut the design off there (the elements behind are left out; a stop
         behind it still sets the pupil), or to None to go back to the image plane. The image
-        plane, detector, footprint diagram, back aperture, ``summary`` and Seidel stay as they
-        are. ``plot`` follows it too, and says so in the plot's title.
+        plane, detector, footprint diagram, back aperture and ``summary`` stay as they are.
+        ``plot`` follows it too, and says so in the plot's title (the Seidel plot then shows the
+        surfaces in front of the plane); so does ``image_simulation``.
 
         Raises
         ------

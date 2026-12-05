@@ -268,7 +268,8 @@ def draw_seidel(result: SeidelResult) -> Figure:
     if result.unavailable_reason:
         _say_why(axes, result.unavailable_reason)
         return figure
-    labels = [*result.surface_labels, "Sum"]
+    # At the evaluation plane the sums are over the surfaces in front of it only (#249).
+    labels = [*result.surface_labels, "Sum to the plane" if result.evaluation_plane else "Sum"]
     rows = np.vstack([result.terms, result.sums])
     width = 0.8 / len(TERM_NAMES)
     places = np.arange(len(labels), dtype=float)

@@ -19,9 +19,11 @@ def test_plots_that_follow_the_plane_say_so_and_the_others_do_not():
     rays = figures.draw_named_plot(state, "ray_diagram")
     assert caption not in [text.get_text() for text in rays.texts]
     assert "spot_diagram" in figures.EVALUATION_PLANE_PLOTS
-    assert not {"detector", "footprint_diagram", "back_aperture", "seidel"} & set(
+    assert not {"detector", "footprint_diagram", "back_aperture"} & set(
         figures.EVALUATION_PLANE_PLOTS
     )
+    # Seidel follows it (#249): the surfaces in front of the plane, said so.
+    assert "seidel" in figures.EVALUATION_PLANE_PLOTS
 
 
 def test_the_report_adds_a_section_at_the_plane_and_keeps_the_image_plane():
@@ -39,3 +41,21 @@ def test_the_report_adds_a_section_at_the_plane_and_keeps_the_image_plane():
     subtitle = coupled[coupled.index(start) :].split("</p>")[0]
     assert report.index(subtitle) < report.index('class="grid evaluation-plane"')
     assert model.evaluation_z() == 250.0  # the report changed nothing
+
+
+def test_the_seidel_plot_says_it_is_of_the_surfaces_in_front_of_the_plane():
+    """The default doublet has three surfaces, all in front of a plane behind it; a plane
+    inside nothing can cut it, so the sums are the whole design's: the bar says "to the plane"."""
+    state = separated_model(250.0).state
+    figure = figures.draw_named_plot(state, "seidel")
+    assert "at the evaluation plane, z = 250.0 mm" in [text.get_text() for text in figure.texts]
+    labels = [label.get_text() for label in figure.axes[0].get_xticklabels()]
+    assert labels[-1] == "Sum to the plane"
+    whole = figures.draw_named_plot(OpticalModel().state, "seidel")
+    assert [label.get_text() for label in whole.axes[0].get_xticklabels()][-1] == "Sum"
+
+
+def test_the_image_simulation_figure_says_where_the_image_is():
+    state = separated_model(250.0).state
+    figure = figures.draw_named_plot(state, "image_simulation")
+    assert "at the evaluation plane, z = 250.0 mm" in [text.get_text() for text in figure.texts]

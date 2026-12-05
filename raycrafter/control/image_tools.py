@@ -28,7 +28,8 @@ class ImageTools:
         picture_path is an image file on this computer (a chessboard if left out). width is
         the picture's width, in degrees for beams or mm on a finite object (by default its
         corners reach the farthest field). pixels is the image's width; more takes longer.
-        Focus first (autofocus). A collimated output has no image.
+        Focus first (autofocus). A collimated output has no image. While an evaluation plane is
+        set the picture is imaged there, and the figure says so.
         """
         picture = None
         if picture_path is not None:
