@@ -724,13 +724,19 @@ class MainWindow(QMainWindow):
     def save_as_user_part(self, element_index: int) -> None:
         """Ask for a name, then save the lens, or its assembly, as a user part.
 
-        For a lens saved on its own the vendor and part number are asked for too. If a part
-        of that name exists, ask before replacing it.
+        For a lens saved on its own the vendor and part number are asked for too (not for a
+        window or a black box, which keep theirs). If a part of that name exists, ask before
+        replacing it.
         """
         element = self.model.state.elements[element_index]
         vendor = part_number = None
         lone_lens = element if isinstance(element, PlacedLens) else None
-        if lone_lens and lone_lens.assembly_id is None and lone_lens.window is None:
+        if (
+            lone_lens
+            and lone_lens.assembly_id is None
+            and lone_lens.window is None
+            and not lone_lens.is_black_box
+        ):
             answers = UserPartDialog.ask(self, lone_lens)
             if answers is None:
                 return

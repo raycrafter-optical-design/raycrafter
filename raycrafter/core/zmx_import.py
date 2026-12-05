@@ -980,6 +980,8 @@ def _match_catalogue(
     curvature_key = _curvature_key([surface.radius for surface in surfaces])
     known_apertures = [aperture.semi_aperture_mm for aperture in apertures if aperture]
     for part_number, entry in catalog.items():
+        if not entry.zmx_text:
+            continue  # a black box (``lenscatalog.whitebox``) has no prescription to match
         if _catalogue_curvature_key(entry.zmx_text) != curvature_key:
             continue
         widest_mm = entry.semi_aperture + SEMI_APERTURE_TOLERANCE_MM

@@ -210,6 +210,10 @@ def lens_outline(lens: PlacedLens, point_count: int = 60) -> LensOutline:
     point_count : int
         How many points each surface is drawn with.
     """
+    if lens.is_black_box:
+        # What is inside is not known: the body is drawn as a box, from its front to its
+        # output plane, as wide as the beam it was fitted to gets
+        return _single_body_outline(lens, 2)
     if all(surface.semi_aperture_mm is None for surface in lens.surfaces):
         return _single_body_outline(lens, point_count)
 

@@ -40,7 +40,7 @@ from raycrafter.core.image_surface import checked_image_radius, checked_image_se
 from raycrafter.core.materials import check_medium
 from raycrafter.core.named_designs import NamedDesign, add_design
 from raycrafter.core.optic_builder import is_diverging
-from raycrafter.core.placement import source_plane_problem
+from raycrafter.core.placement import make_lens, source_plane_problem
 from raycrafter.core.prescription import (
     LensSurface,
     lens_thickness,
@@ -67,6 +67,7 @@ from raycrafter.core.state import (
 )
 from raycrafter.core.stop import check_stop_fill_fraction
 from raycrafter.core.tolerance_set import tolerances_from_file, tolerances_to_file
+from raycrafter.lenscatalog import whitebox
 
 FILE_EXTENSION = ".raycrafter"
 FORMAT_NAME = "raycrafter-project"
@@ -90,7 +91,8 @@ FORMAT_NAME = "raycrafter-project"
 # aperture: "image_semi_aperture_mm", null for none (#225).
 # 26: the evaluation plane: "evaluation_plane_separate" and "evaluation_z_mm", null if never
 # placed (#245). 27: the tolerance set, "tolerances", null for the defaults (#252).
-FORMAT_VERSION = 27
+# 28: an element may be a black box, by the part number of a packaged surrogate (#266).
+FORMAT_VERSION = 28
 # Elements that touch may be listed out of order by this much, from rounding.
 Z_ORDER_TOLERANCE_MM = 1e-9
 
@@ -139,6 +141,7 @@ GLASS_LENS_KEYS = ["flipped", "surfaces"]
 PARAXIAL_LENS_KEYS = ["focal_length_mm"]
 APERTURE_KEYS = ["type", "front_z_mm", "diameter_mm"]
 WINDOW_KEYS = ["type", "front_z_mm", "diameter_mm", "thickness_mm", "material", "coating"]
+BLACK_BOX_KEYS = ["type", "front_z_mm", "part_number"]
 FOLD_MIRROR_KEYS = [
     "type",
     "front_z_mm",
@@ -369,6 +372,9 @@ def element_to_dict(element: AnyElement, on_bench: bool = True) -> dict:
             "width_mm": element.width_mm,
             "length_mm": element.length_mm,
         }
+    elif element.black_box is not None:
+        # A black box is the packaged surrogate of that part number (``lenscatalog.whitebox``)
+        data = {"type": "black_box", "front_z_mm": element.z, "part_number": element.black_box}
     elif element.window is not None:
         # A window is made from its spec (``windows``), so its surfaces are not stored.
         data = {
@@ -831,6 +837,7 @@ def element_from_dict(data: object, where: str, on_bench: bool = True) -> AnyEle
         "aperture": APERTURE_KEYS,
         "fold_mirror": FOLD_MIRROR_KEYS,
         "window": WINDOW_KEYS,
+        "black_box": BLACK_BOX_KEYS,
     }
     if element_type not in keys_of_type:
         expected = ", ".join(f'"{name}"' for name in keys_of_type)
@@ -844,6 +851,8 @@ def element_from_dict(data: object, where: str, on_bench: bool = True) -> AnyEle
         element = _fold_mirror_from_dict(data, where)
     elif element_type == "window":
         element = _window_from_dict(data, where)
+    elif element_type == "black_box":
+        element = _black_box_from_dict(data, where)
     else:
         element = _lens_from_dict(data, where)
     element.medium_after = _medium(data["medium_after"], f"{where} medium_after")
@@ -877,6 +886,18 @@ def _window_from_dict(data: dict, where: str) -> PlacedLens:
         )
     except ValueError as error:
         raise ProjectFileError(f"{where}: {error}.") from error
+
+
+def _black_box_from_dict(data: dict, where: str) -> PlacedLens:
+    part_number = _text(data["part_number"], f"{where} part_number")
+    entry = whitebox.load_lenses().get(part_number)
+    if entry is None:
+        known = ", ".join(sorted(whitebox.load_lenses()))
+        raise ProjectFileError(
+            f"{where} is the black box {part_number!r}, which this RayCrafter does not have "
+            f"(it has {known})."
+        )
+    return make_lens(entry, _number(data["front_z_mm"], f"{where} front_z_mm"))
 
 
 def _fold_mirror_from_dict(data: dict, where: str) -> PlacedMirror:

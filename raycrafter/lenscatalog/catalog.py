@@ -29,6 +29,7 @@ ASPHERES = "Aspheres"
 MICROSCOPE_OBJECTIVES = "Microscope objectives"
 EYEPIECES = "Eyepieces"
 CAMERA_LENSES = "Camera lenses"
+SCAN_LENSES = "Scan lenses"
 CATEGORY_ORDER = [
     SPHERICAL_LENSES,
     ACHROMATS,
@@ -39,10 +40,11 @@ CATEGORY_ORDER = [
     MICROSCOPE_OBJECTIVES,
     EYEPIECES,
     CAMERA_LENSES,
+    SCAN_LENSES,
 ]
 # Complete designs rather than single parts. Hardly any two share a diameter, so the lens
 # picker lists them without diameter groups.
-DESIGN_CATEGORIES = {MICROSCOPE_OBJECTIVES, EYEPIECES, CAMERA_LENSES}
+DESIGN_CATEGORIES = {MICROSCOPE_OBJECTIVES, EYEPIECES, CAMERA_LENSES, SCAN_LENSES}
 
 UNCOATED = "Uncoated"  # the coating name of a lens with no anti-reflection coating
 COATING_NOT_STATED = "Not stated"  # the vendor's file does not say what coating, if any

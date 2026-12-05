@@ -8,7 +8,8 @@ meet whatever fills the gap beside them: air, or a medium such as water (``media
 the path through each filled gap is listed too (``CentralRayPath.media``, #188), from the
 source plane to the image plane. The air between the lenses is left out: it neither absorbs
 nor disperses enough to matter here. Paraxial lenses
-are ideal, with no surfaces of glass, so they appear only by name.
+are ideal, with no surfaces of glass, so they appear only by name. A black box's glass is not
+known, so with one on the bench there is no path (``BLACK_BOX_REASON``).
 
 The functions at the end answer questions about Optiland's data for a glass.
 
@@ -58,6 +59,13 @@ class GlassPiece:
     length_mm: float
 
 
+# A black box is two flat surfaces in air (``placement.black_box_surfaces``): its glass is
+# not known, so the path, the dispersion and the transmission would leave it out (#266).
+BLACK_BOX_REASON = (
+    "Needs the glass of every lens: this design has a black box, whose glass is unknown"
+)
+
+
 @dataclass
 class CentralRayPath:
     """The central ray of one field through the lenses. With nothing to give, the lists are
@@ -93,6 +101,9 @@ def central_ray_path(state: OpticalState, field_index: int | None = None) -> Cen
     ]
     if not state.lenses:
         path.unavailable_reason = "No lens on the bench"
+        return path
+    if any(lens.is_black_box for lens in state.lenses):
+        path.unavailable_reason = BLACK_BOX_REASON
         return path
 
     optic = build_optic(state)

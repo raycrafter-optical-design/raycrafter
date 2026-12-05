@@ -78,6 +78,9 @@ IDEAL_BASIS = "an ideal lens has no glass"
 FLAT_BASIS = "a flat element has no power"
 MOUNTING_BASIS = "the design's mounting tolerance"
 OWN_BASIS = "set for this lens"
+BLACK_BOX_BASIS = "a black box is known only as fitted"
+# What a black box's own errors would change, which its surrogate cannot: always 0
+BLACK_BOX_FIXED = ("focal_length_percent", "centre_thickness_mm", "wedge_deg")
 # The source's (#254): its defaults' assumptions, as ``tolerance_set`` explains them.
 SOURCE_BASIS = {
     "decentre_mm": "assumed: the source placed across the axis to 0.1 mm (on a post or in a cage)",
@@ -142,6 +145,9 @@ def lens_tolerances(state: OpticalState, element_index: int) -> LensTolerances:
     tolerances = state.tolerances
     own = tolerances.element_tolerances.get(lens.element_id, ElementTolerances())
     vendor = vendor_tolerances(lens)
+    # A black box's own errors are not known: only how it is mounted is toleranced
+    fixed = (0.0, BLACK_BOX_BASIS) if lens.is_black_box else (0.0, IDEAL_BASIS)
+    ideal = lens.is_paraxial or lens.is_black_box
     has_power = lens.is_paraxial or any(math.isfinite(s.radius) for s in lens.surfaces)
     if glass_count(lens) > 1:
         thickness = (vendor.doublet_centre_thickness_mm, vendor.doublet_thickness_basis)
@@ -152,18 +158,20 @@ def lens_tolerances(state: OpticalState, element_index: int) -> LensTolerances:
         "tilt_deg": (tolerances.tilt_deg, MOUNTING_BASIS),
         "gap_mm": (tolerances.gap_mm, MOUNTING_BASIS),
         "focal_length_percent": (
-            (vendor.focal_length_percent, vendor.focal_length_basis)
+            fixed
+            if lens.is_black_box
+            else (vendor.focal_length_percent, vendor.focal_length_basis)
             if has_power
             else (0.0, FLAT_BASIS)
         ),
-        "centre_thickness_mm": (0.0, IDEAL_BASIS) if lens.is_paraxial else thickness,
-        "wedge_deg": (0.0, IDEAL_BASIS)
-        if lens.is_paraxial
-        else (vendor.wedge_deg, vendor.wedge_basis),
+        "centre_thickness_mm": fixed if ideal else thickness,
+        "wedge_deg": fixed if ideal else (vendor.wedge_deg, vendor.wedge_basis),
     }
     values, basis = {}, {}
     for name in TOLERANCE_NAMES:
         own_value = getattr(own, name)
+        if lens.is_black_box and name in BLACK_BOX_FIXED:
+            own_value = None  # not applied (``perturbation._changed_lens``), so not shown
         values[name], basis[name] = defaults[name] if own_value is None else (own_value, OWN_BASIS)
     if element_index == len(state.elements) - 1:
         values["gap_mm"], basis["gap_mm"] = 0.0, "the gap to the image plane is refocused"
@@ -302,7 +310,8 @@ def set_element_tolerances(
     Raises
     ------
     ValueError
-        If the element is not a lens, a name is unknown or a value is negative.
+        If the element is not a lens, a name is unknown or a value is negative, or a black box
+        is given its own non-zero ``BLACK_BOX_FIXED`` tolerance.
     """
     lens = _lens(state, element_index)
     unknown = [name for name in values if name not in TOLERANCE_NAMES]
@@ -310,6 +319,13 @@ def set_element_tolerances(
         raise ValueError(
             f"Unknown kinds of tolerance {unknown}: choose from {', '.join(TOLERANCE_NAMES)}"
         )
+    if lens.is_black_box:
+        fixed = [name for name in BLACK_BOX_FIXED if values.get(name)]
+        if fixed:
+            raise ValueError(
+                f"{lens.name} is a black box, known only as fitted: its {', '.join(fixed)} "
+                "cannot be toleranced, only how it is mounted"
+            )
     own = dict(state.tolerances.element_tolerances)
     if reset:
         own.pop(lens.element_id, None)

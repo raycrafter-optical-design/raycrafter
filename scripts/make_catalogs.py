@@ -12,6 +12,8 @@ catalogue changes, or RayCrafter learns to model more kinds of lens:
 
 Add ``--vendor NAME`` (more than once if need be) to remake only those vendors' files.
 Where each vendor's file is within that folder is set by ``BUILD_INPUT_PATH`` in its module.
+A vendor module with a ``package`` function (black boxes: ``whitebox``) is given that path,
+a folder of its own files, instead.
 The script prints how many lenses it left out, and why.
 """
 
@@ -80,20 +82,27 @@ def main() -> None:
         if arguments.vendor and vendor.VENDOR_NAME not in arguments.vendor:
             continue
         input_path = arguments.full_catalogs / vendor.BUILD_INPUT_PATH
+        if hasattr(vendor, "package"):  # its input is not a full catalogue (black boxes)
+            _write(vendor, vendor.package(input_path), Counter())
+            continue
         full_catalog = json.loads(input_path.read_text(encoding="utf-8"))
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")  # Optiland warns about glass details
             packaged, left_out = make_packaged_catalog(full_catalog, vendor)
+        _write(vendor, packaged, left_out)
 
-        # mtime=0 keeps the gzip header free of a time stamp, so re-running the script on the
-        # same input gives an identical file (and no spurious git change).
-        text = json.dumps(packaged, ensure_ascii=False)
-        output_path = OUTPUT_FOLDER / vendor.CATALOG_FILE_NAME
-        output_path.write_bytes(gzip.compress(text.encode("utf-8"), mtime=0))
 
-        print(f"{vendor.VENDOR_NAME}: wrote {len(packaged['lenses'])} lenses to {output_path}")
-        for reason, count in left_out.most_common():
-            print(f"  left out {count:5d}: {reason}")
+def _write(vendor: ModuleType, packaged: dict, left_out: Counter) -> None:
+    """Write one vendor's packaged file, and say what it holds and what was left out."""
+    # mtime=0 keeps the gzip header free of a time stamp, so re-running the script on the
+    # same input gives an identical file (and no spurious git change).
+    text = json.dumps(packaged, ensure_ascii=False)
+    output_path = OUTPUT_FOLDER / vendor.CATALOG_FILE_NAME
+    output_path.write_bytes(gzip.compress(text.encode("utf-8"), mtime=0))
+
+    print(f"{vendor.VENDOR_NAME}: wrote {len(packaged['lenses'])} lenses to {output_path}")
+    for reason, count in left_out.most_common():
+        print(f"  left out {count:5d}: {reason}")
 
 
 if __name__ == "__main__":

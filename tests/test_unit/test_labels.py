@@ -102,7 +102,7 @@ def test_a_user_part_keeps_its_labels(model):
     model.save_user_part(0, "Labelled singlet")
     (part,) = model.user_parts()
     assert part.elements[0].label == "Scan lens"
-    assert user_parts.FORMAT_VERSION == 9
+    assert user_parts.FORMAT_VERSION >= 9  # labels came in version 9
 
 
 def test_names_are_not_changes_to_the_optics_of_an_imported_design(model):

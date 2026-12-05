@@ -134,7 +134,8 @@ def export_step(state: OpticalState, file_path: str | Path, ray_rings: int = 0) 
     if not 0 <= ray_rings <= MAX_RAY_RINGS:
         raise StepExportError(f"The number of ray rings must be from 0 to {MAX_RAY_RINGS}.")
     lenses = [element for element in state.elements if isinstance(element, PlacedLens)]
-    solid_lenses = [lens for lens in lenses if not lens.is_paraxial]
+    # A black box has no known glass to draw
+    solid_lenses = [lens for lens in lenses if not (lens.is_paraxial or lens.is_black_box)]
     if not solid_lenses:
         raise StepExportError("There is no lens with glass in it to export.")
     kernel = _load_kernel()

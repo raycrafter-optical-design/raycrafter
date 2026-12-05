@@ -75,8 +75,10 @@ def build_element_menu(window: MainWindow, element_index: int) -> QMenu:
 
     if not isinstance(element, PlacedMirror):  # which cannot be turned round
         flip_action = menu.addAction("Flip assembly\tF" if in_assembly else "Flip\tF")
+        is_box = isinstance(element, PlacedLens) and element.is_black_box
         flip_action.setEnabled(
-            in_assembly or (isinstance(element, PlacedLens) and not element.is_paraxial)
+            not is_box
+            and (in_assembly or (isinstance(element, PlacedLens) and not element.is_paraxial))
         )
         flip_action.triggered.connect(lambda: window.flip_lens(element_index))
         if in_assembly and holds_mirror(window, element_index):

@@ -1,0 +1,139 @@
+"""A packaged black box as a part on the bench (#266): catalogue, build, checks and file."""
+
+from __future__ import annotations
+
+import numpy as np
+import pytest
+
+from raycrafter.core import project_file, zmx_export
+from raycrafter.core.assemblies import flip_lens
+from raycrafter.core.black_box_notes import black_box_warnings
+from raycrafter.core.model import OpticalModel
+from raycrafter.core.optic_builder import build_optic
+from raycrafter.core.placement import make_lens
+from raycrafter.core.plot_geometry import lens_outline
+from raycrafter.core.project_file import ProjectFileError
+from raycrafter.core.ray_launch import launch_rays, trace_rays
+from raycrafter.core.seidel import BLACK_BOX_REASON, compute_seidel
+from raycrafter.core.state import BeamField, OpticalState, state_from_dict, state_to_dict
+from raycrafter.core.tolerances import BLACK_BOX_BASIS, lens_tolerances
+from raycrafter.lenscatalog import vendors, whitebox
+from raycrafter.lenscatalog.catalog import SCAN_LENSES
+
+PART = "Thorlabs LSM54-850"
+INPUT_PLANE_Z_MM = 0.0  # where the bench puts the box's input plane (the scan mirror)
+
+
+def bench(*angles_deg: float, wavelength_nm: float = 850.0) -> OpticalState:
+    """The LSM54-850 with its input plane at z = 0, an 8 mm beam at each angle, and the image
+    where the vendor's file has it."""
+    surrogate = whitebox.surrogate(PART)
+    box = make_lens(vendors.load_catalog()[PART], INPUT_PLANE_Z_MM + surrogate.lens_front_z_mm)
+    beams = [
+        BeamField(diameter_mm=8.0, angle_deg=angle, wavelength_nm=wavelength_nm)
+        for angle in angles_deg
+    ]
+    return OpticalState(
+        elements=[box], image_z=INPUT_PLANE_Z_MM + surrogate.image_z_mm, fields=beams
+    )
+
+
+def test_the_packaged_boxes_are_listed_under_whitebox_by_maker_and_part():
+    entries = whitebox.load_lenses()
+    assert set(entries) == {"Thorlabs LSM04-BB", "Thorlabs LSM54-850", "Thorlabs SL50-2P2"}
+    entry = vendors.load_catalog()[PART]
+    assert entry.vendor == "Whitebox"
+    assert entry.category == SCAN_LENSES
+    assert entry.coating_range_nm == pytest.approx((750.0, 1070.0))
+    assert entry.focal_length == pytest.approx(
+        whitebox.surrogate(PART).paraxial(0.85)["effective_focal_length_mm"], rel=1e-3
+    )
+
+
+def test_a_box_is_as_long_as_its_body():
+    surrogate = whitebox.surrogate(PART)
+    box = bench(0.0).elements[0]
+    assert box.is_black_box
+    assert box.thickness == pytest.approx(surrogate.body_length_mm)
+    assert [surface.radius for surface in box.surfaces] == [np.inf, np.inf]
+
+
+def test_the_bench_gives_the_surrogates_focal_length_and_rays():
+    surrogate = whitebox.surrogate(PART)
+    state = bench(0.0, 10.0)
+    optic = build_optic(state)
+    assert float(optic.paraxial.f2()) == pytest.approx(
+        surrogate.paraxial(0.85)["effective_focal_length_mm"], rel=1e-9
+    )
+
+    # The chief ray at 10 degrees, through the surrogate by hand, to the image
+    rays = trace_rays(optic, launch_rays(state, state.fields[1], optic, np.zeros(1), np.zeros(1)))
+    sine = np.sin(np.radians(10.0))
+    out, _ = surrogate.at(0.85).transfer(np.array([[0.0, 0.0, 0.0, sine]]))
+    cos_z = np.sqrt(1.0 - out[0, 3] ** 2)
+    expected_y = (
+        out[0, 1] + (surrogate.image_z_mm - surrogate.output_plane_z_mm) * out[0, 3] / cos_z
+    )
+    assert float(np.asarray(rays.y)[0]) == pytest.approx(expected_y, abs=1e-9)
+
+
+def test_a_box_and_a_beam_it_has_no_data_for_are_never_together():
+    model = OpticalModel()
+    model.state.fields[0].wavelength_nm = 555.0
+    with pytest.raises(ValueError, match="known only from 750 to 1070 nm"):
+        model.add_lens(PART)
+
+    model.set_field_value(0, "wavelength_nm", 850.0)
+    model.add_lens(PART)
+    with pytest.raises(ValueError, match="a beam is at 600 nm"):
+        model.set_field_value(0, "wavelength_nm", 600.0)
+    assert model.state.fields[0].wavelength_nm == 850.0  # put back
+
+
+def test_rays_outside_the_fit_are_said_to_be_lost():
+    assert black_box_warnings(bench(0.0, 10.0)) == []
+    warnings = black_box_warnings(bench(0.0, 25.0))  # sin 25 deg is beyond the fit's 0.30
+    assert warnings == [
+        f"Field 1: 100 % of its rays fall outside the beam {PART} was fitted to, "
+        "and are not traced on"
+    ]
+
+
+def test_a_box_cannot_be_turned_round_exported_or_given_seidel_sums():
+    state = bench(0.0)
+    with pytest.raises(ValueError, match="black box"):
+        flip_lens(state, 0)
+    with pytest.raises(ValueError, match="cannot be written to a ZMX file"):
+        zmx_export.save_zmx(state, "never_written.zmx")
+    assert compute_seidel(state).unavailable_reason == BLACK_BOX_REASON
+
+
+def test_only_how_a_box_is_mounted_is_toleranced():
+    tolerances = lens_tolerances(bench(0.0), 0)
+    for name in ("focal_length_percent", "centre_thickness_mm", "wedge_deg"):
+        assert getattr(tolerances, name) == 0.0
+        assert tolerances.basis[name] == BLACK_BOX_BASIS
+
+
+def test_a_box_is_saved_by_its_part_number_and_read_back(tmp_path):
+    state = bench(0.0)
+    path = tmp_path / "box.raycrafter"
+    project_file.save_project(state, path)
+    loaded = project_file.load_project(path)
+    assert loaded.elements[0] == state.elements[0]
+    assert state_from_dict(state_to_dict(state)).elements[0] == state.elements[0]
+
+
+def test_a_file_with_a_box_this_raycrafter_lacks_is_refused(tmp_path):
+    path = tmp_path / "box.raycrafter"
+    project_file.save_project(bench(0.0), path)
+    path.write_text(path.read_text().replace(PART, "Acme XYZ-1"))
+    with pytest.raises(ProjectFileError, match="'Acme XYZ-1', which this RayCrafter does not have"):
+        project_file.load_project(path)
+
+
+def test_a_box_is_drawn_as_a_box():
+    box = bench(0.0).elements[0]
+    ((body_z, body_y),) = lens_outline(box).bodies
+    assert set(np.round(body_z, 9)) == {round(box.z, 9), round(box.back_z, 9)}
+    assert set(np.round(np.abs(body_y), 9)) == {round(box.semi_aperture, 9)}

@@ -29,7 +29,7 @@ def test_lens_browser_filters_and_selects(application):
     assert controls.coating_combo.currentData() == SUITS_BEAMS  # the default
     assert not browser.tree.isColumnHidden(VENDOR_COLUMN)
     offered = [controls.vendor_combo.itemText(row) for row in range(controls.vendor_combo.count())]
-    assert offered == ["All vendors", "Thorlabs", "Edmund Optics", "Other"]
+    assert offered == ["All vendors", "Thorlabs", "Edmund Optics", "Other", "Whitebox"]
 
     controls.coating_combo.setCurrentIndex(controls.coating_combo.findText(ALL_COATINGS))
     all_coatings_count = len(browser.shown_entries)
