@@ -212,15 +212,16 @@ choose, as Zemax's plot, else -1 to 1) and
   error's `HolderAdvice` status (`MUST` limit < tolerance, `CARE` within `CARE_FACTOR`,
   `RELAXED`), `ShimAdvice` (gap change covering 90/95 % of builds), focal tilt and edge
   defocus, image shift, refocus travel. `result_and_advice` = every number for Bench/MCP.
-- `c.ideal_lens_path`: WORKAROUND for OL #1248: `path_correction` puts right the traced rays'
-  optical paths at paraxial lenses, used by `trace_wavefronts` only (`optiland_fix.md`): the line
-  integral of the change in optical direction cosines across the lens, along the straight line
-  from the lens's axis point (the beam's middle if the beam does not cover it) to the ray, from
-  a Chebyshev polynomial fit of the arriving slopes whose degree is the lowest that follows them
-  to `SLOPE_TOLERANCE_MM`, at most `POLYNOMIAL_DEGREE` = 16 (= Zemax's OPD mode 1, #217, #233); with
-  the media's indices either side (#188). Other rays traced with a ray change its path only by
-  the fit's tolerance (2e-4 waves). A set of rays on one line (a fan on its own) does not fix a
-  two-dimensional fit: trace it with the full set.
+- `c.ideal_lens_path`: WORKAROUND for OL #1248: `path_correction(state, optic, lights, groups)` puts right
+  the traced rays' optical paths at paraxial lenses, used by `trace_wavefronts` only (`optiland_fix.md`):
+  the line integral of the change in optical direction cosines across the lens, along the straight line
+  from the lens's axis point (the beam's middle if the beam does not cover it) to the ray, from a
+  Chebyshev polynomial fit (`SlopeFit`) of the slopes the rays arrive with whose degree is the lowest that
+  follows them to `SLOPE_TOLERANCE_MM`, at most `POLYNOMIAL_DEGREE` = 16 (= Zemax's OPD mode 1, #217, #233);
+  with the media's indices either side (#188). The fit is to RaCr's own rays (`SAMPLING_RINGS` = 12 hexapolar
+  rings across each field's whole pupil, traced by `slope_fits`, which leaves `optic.surfaces` holding
+  those rays), kept per design and field (`REMEMBERED_FITS`, key = repr of the state): a ray's phase does
+  not depend on the other rays traced with it, so a fan alone gives the phase it has in the full set (#233).
 - Image in a medium (#188): `SpotResult.numerical_aperture` is n' sin(theta') (`image_index`,
   from `c.media.image_index`), so Airy radius 0.61 lambda / NA; `depth_of_focus_mm` n' lambda /
   NA^2. EFL (`system_summary`) and f-number use 1/power: OL's `f2` / n'.
@@ -759,6 +760,26 @@ N: the floor, 0.02 waves rms, is the same on the telescopes (0.022, 0.024) and S
 wavefront against field (0.0107 against 0.01) and SMOD4.5 RMS wavefront against field (-11.5 %) stay Partial/Fail.
 Left: the path Zemax integrates along. Next step if wanted: an OpticStudio run of one ideal lens with an
 aberrated plane wave in (e.g. a singlet with spherical aberration before it) and a sagittal-only fan.
+
+### 261205 Ideal lens: the slopes are fitted to RaCr's own sampling, not the caller's rays (#233)
+D: `c.ideal_lens_path.path_correction` no longer fits the slopes of the rays of the trace it corrects. `slope_fits`
+traces `SAMPLING_RINGS` = 12 hexapolar rings (469 rays) of each field's whole pupil to the end of the system,
+fits every ideal lens's arriving slopes with `fit_slopes` (rays stopped in front of the lens left out; those
+the lens or later surfaces block kept, so the caller's rays lie inside the fit), and keeps the result per
+(repr of the state + the whole design of an `EvaluatedState`, repr of the field), 16 entries. The caller's rays
+only evaluate the polynomial (`SlopeFit.slopes`, tensor form, faster than building every term). `path_correction`
+takes `lights`, not `arrived` and `wavelengths_nm`.
+W: the phase of a ray moved with the other rays traced with it (by the fit's tolerance, 2e-4 waves, and by far more
+for a fan alone: a line of rays does not fix a 2-D fit), so the evaluation had to trace fans together with the
+full set. Rob: unbiased, low-noise comparison of designs; no per-caller dependence.
+Numbers: probe `ideal_lens_behind_aberrated_singlet` per-ray rms difference from Zemax mode 1 at 0, 5, 10 deg:
+unchanged, 0.00007, 0.029, 0.243 waves (tangential fan 0.0001, 0.0003 at 5, 10 deg; a sagittal fan traced alone now equals
+its value in the full set to 1e-9 mm). Cold `trace_wavefronts` time (65 rays across, fit not remembered): fold_SMOD45
+(5 fields) 40 -> 38 ms, Galilean 30 -> 20, Keplerian 43 -> 25, the probe 288 -> 113 ms (it needs degree 14).
+N: the off-axis difference (0.029 / 0.243 waves, an x^2 and x^2 y term in lens coordinates about the chief ray,
+cubic in the field, zero on the tangential fan) is Zemax's integration path through a non-conservative field, not a
+RaCr error: nothing in 261204's list reproduces it, and RaCr's straight line from the lens's axis point is as
+defensible a choice. The probe's all-rays and sagittal rows stay partial/fail on the evaluation side.
 
 ### 261204 Ideal lens behind an aberrated beam: converged fit, origin at the lens axis (#233)
 D: `c.ideal_lens_path`: the slopes' polynomial is Chebyshev, of the lowest degree (<= 16) that follows them to
