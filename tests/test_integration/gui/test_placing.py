@@ -1,9 +1,12 @@
 """GUI tests: placing, dragging and deleting lenses with the tools."""
 
+import numpy as np
 import pytest
 from PyQt6.QtCore import QPointF, Qt
 from PyQt6.QtTest import QTest
 
+from raycrafter.core.optic_builder import build_optic
+from raycrafter.core.ray_launch import launch_rays, trace_rays
 from raycrafter.gui.main_window import MainWindow
 from raycrafter.gui.tool_palette import Tool
 
@@ -215,4 +218,50 @@ def test_a_drag_event_for_a_deleted_lens_is_ignored(application):
     window.delete_element(1)  # rebuilds the graphics, so `dragged` is no longer shown
     window.side_view.on_element_dragged(dragged)
     assert len(window.model.state.elements) == 1
+    window.close()
+
+
+def test_a_whitebox_part_chosen_in_the_browser_is_placed_by_a_click(application):
+    """#268: a Whitebox (black box) part showed its ghost but a click placed nothing.
+
+    The part is known only from 750 to 1070 nm and the default beam is 555 nm: the refusal
+    is shown, not lost; with a beam it covers the part is placed, and traces.
+    """
+    window = MainWindow()
+    window.show()
+    application.processEvents()
+    side_view, browser = window.side_view, window.lens_browser
+    part_number = "Thorlabs LSM54-850"
+    window.tool_palette.tool_actions[Tool.ADD_CATALOGUE_LENS].trigger()
+    controls = browser.filter_controls  # "Suits the beams" would hide the part at 555 nm
+    controls.coating_combo.setCurrentIndex(controls.coating_combo.findText("All coatings"))
+    browser.search_box.setText(part_number)
+
+    assert browser.select_part_number(part_number)  # beam at 555 nm: no data
+    assert side_view.placement is None
+    assert "a beam is at 555 nm" in window.statusBar().currentMessage()
+
+    window.model.set_field_value(0, "wavelength_nm", 850.0)
+    browser.tree.setCurrentItem(None)  # choose the part afresh
+    assert browser.select_part_number(part_number)
+    assert side_view.placement.elements[0].is_black_box
+
+    # The beam changes while the ghost follows the pointer: the click says why it fails.
+    window.model.state.fields[0].wavelength_nm = 555.0
+    side_view.on_scene_clicked(FakeClick(scene_point_on_axis(side_view, 30.0)))
+    assert side_view.placement is not None  # still being placed
+    assert "a beam is at 555 nm" in window.statusBar().currentMessage()
+    assert window.model.state.elements[0].part_number != part_number
+
+    window.model.state.fields[0].wavelength_nm = 850.0
+    side_view.on_scene_clicked(FakeClick(scene_point_on_axis(side_view, 30.0)))
+    assert side_view.placement is None
+    assert [lens.part_number for lens in window.model.state.elements].count(part_number) == 1
+    box = next(lens for lens in window.model.state.elements if lens.is_black_box)
+    assert box.black_box == part_number
+    application.processEvents()  # the update runs the trace on the bench with the box
+    optic = build_optic(window.model.state)
+    state = window.model.state
+    rays = trace_rays(optic, launch_rays(state, state.fields[0], optic, np.zeros(1), np.zeros(1)))
+    assert np.all(np.isfinite(np.asarray(rays.x)))
     window.close()
