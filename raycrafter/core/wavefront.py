@@ -51,7 +51,7 @@ ratio (#114): its wavefront is compared with a plane wave travelling along the c
 Zemax's reference at an exit pupil at infinity: not along the beam's mean direction, which
 differs from it by the field's own aberration, #219), where it crosses the image plane, with
 tilt taken away. Each ray's phase is its path to a plane across the chief ray (the mean of the
-rays when the chief ray is blocked). With no image there is no reference sphere to move, and
+rays when the chief ray cannot be traced). With no image there is no reference sphere to move, and
 Zemax takes the tilt out as a plane in the normalised pupil coordinates (px, py) of the rays,
 not in positions on the plane: this reproduces its RMS wavefront on the Keplerian telescope to
 0.2 %, where the positions were 1.1 % high (#219). The Strehl ratio is the one that a perfect
@@ -168,9 +168,9 @@ class ChiefRay:
     same reference (``with_edge_rays``)."""
 
     point: np.ndarray  # P (x, y, z): the reference sphere's centre
-    direction: np.ndarray  # of the chief ray (the mean of the rays where it is blocked)
+    direction: np.ndarray  # of the chief ray (the mean of the rays if it cannot be traced)
     cosine: float  # along the axis
-    phase_mm: float  # of the chief ray (the mean where it is blocked): zero of ``phase_mm``
+    phase_mm: float  # of the chief ray (the mean if it cannot be traced): zero of ``phase_mm``
     plane_phase_mm: float  # the same for the phases on the plane across it
 
 
@@ -569,8 +569,10 @@ def trace_wavefronts(
     over that instead: nearly all its rays carry light, and the edge of the light is placed to
     within a few thousandths of the opening's radius, not to a grid step of the whole pupil.
     Each ray keeps the brightness of its place in the whole pupil (``beam_profile``). The chief
-    ray (the centre of the whole pupil) is still the reference when it gets through; when it
-    is blocked, the reference is the mean of the rays that do, as before.
+    ray (the centre of the whole pupil) is the reference even where a rim or an aperture
+    blocks it, as in Zemax (#235: it traces the chief ray whatever stops it); only a chief ray
+    that cannot be traced (it misses a surface) is replaced by the mean of the rays that get
+    through.
 
     With ``edge_rays`` a field so cut also has its RMS and map statistics integrated with the
     edge of the light in its place (``rim_quadrature``, ``PupilWave.nodes``): a few more
@@ -776,11 +778,19 @@ def _trace_lights(
             wave.unavailable_reason = "No light gets through"
             continue
         positions, directions = end[own], direction[own]
-        chief_chosen = arrived[own][0]
+        # The chief ray is the reference even where an aperture blocks it: Optiland keeps tracing a
+        # blocked ray, and Zemax takes its reference from the chief ray whatever stops it (#235:
+        # twinkle_collection at +-10 deg, per-ray OPD 1400 waves off with the mean of the rays
+        # that get through, 0.003 with the chief ray). Only a ray that misses a surface is lost.
+        chief_traced = bool(
+            np.isfinite(end[own][0]).all()
+            and np.isfinite(direction[own][0]).all()
+            and np.isfinite(path[own][0])
+        )
         point = (
             chief.point
             if chief
-            else (positions[0] if chief_chosen else positions[1:][through].mean(axis=0))
+            else (positions[0] if chief_traced else positions[1:][through].mean(axis=0))
         )
         # Lengths at the start and behind the last surface are in the media there (#188).
         index = image_index(state, light.wavelength_nm)
@@ -790,14 +800,14 @@ def _trace_lights(
         chief_cosine = (
             chief.cosine
             if chief
-            else (directions[0, 2] if chief_chosen else directions[1:, 2][through].mean())
+            else (directions[0, 2] if chief_traced else directions[1:, 2][through].mean())
         )
         to_sphere_mm = _to_reference_sphere_mm(
             point, positions, directions, pupil_mm / abs(chief_cosine)
         )
         phase = at_start + path[own] + index * to_sphere_mm
         reference = (
-            chief.phase_mm if chief else (phase[0] if chief_chosen else phase[1:][through].mean())
+            chief.phase_mm if chief else (phase[0] if chief_traced else phase[1:][through].mean())
         )
         wave.chief_point_mm = (float(point[0]), float(point[1]))
         wave.phase_mm = (phase[1:] - reference)[through]
@@ -819,7 +829,7 @@ def _trace_lights(
         chief_direction = (
             chief.direction
             if chief
-            else (directions[0] if chief_chosen else directions[1:][through].mean(axis=0))
+            else (directions[0] if chief_traced else directions[1:][through].mean(axis=0))
         )
         wave.plane_phase_mm, wave.across_mm, plane_zero_mm = _on_plane_across_chief_ray(
             at_start + path[own],

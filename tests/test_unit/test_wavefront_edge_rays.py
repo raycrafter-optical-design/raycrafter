@@ -47,7 +47,7 @@ def test_a_coarse_grid_with_edge_rays_gives_the_converged_rms_of_a_cut_pupil():
 
 def test_edge_rays_give_the_same_rms_with_the_chief_ray_blocked():
     # The opening off the beam's middle bows the same way, but the phases are then measured from
-    # the mean of the rays that get through (``trace_wavefronts``): the edge rays share it.
+    # the blocked chief ray (``trace_wavefronts``, #235): the edge rays share it.
     centred = _rms(*_defocused_through_an_opening(0.0), COARSE_RAYS_ACROSS, edge_rays=True)
     off_centre = _rms(*_defocused_through_an_opening(2.5), COARSE_RAYS_ACROSS, edge_rays=True)
 
