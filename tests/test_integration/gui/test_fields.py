@@ -312,13 +312,32 @@ def test_the_field_window_switches_the_design_to_object_points(application):
     assert window.side_view.source_label.toPlainText() == "source"
 
 
+def shows_its_longest_text(box) -> bool:
+    """Whether a drop-down or spin box is wide enough for its longest text.
+
+    Compared with the font's own measure of the text, not with ``sizeHint()``: the offscreen
+    platform (Linux CI) computes size hints differently from a real window system.
+    """
+    metrics = box.fontMetrics()
+    if hasattr(box, "count"):
+        texts = [box.itemText(index) for index in range(box.count())]
+    else:
+        texts = [box.text()]
+    return box.width() >= max(metrics.horizontalAdvance(text) for text in texts)
+
+
+def shows_a_line_of_text(widget) -> bool:
+    """Whether a widget is tall enough for one line of its font (it is not squeezed)."""
+    return widget.height() >= widget.fontMetrics().height()
+
+
 def test_the_light_drop_downs_fit_their_text_in_a_wider_font(application):
     _window, editor = editor_of_a_new_window(application)
     for box in (editor.light_kind_box, editor.profile_box):
         box.setStyleSheet("font-size: 15px")  # wider than Linux's, with room to spare
     application.processEvents()
     for box in (editor.light_kind_box, editor.profile_box):
-        assert box.width() >= box.sizeHint().width()
+        assert shows_its_longest_text(box)
 
 
 # ------------------------------------------------------------------ the scan mirror (#79)
@@ -346,9 +365,9 @@ def test_the_scan_mirror_turns_the_panel_into_a_scan_and_moves_nothing(applicati
     application.processEvents()
     assert places(editor) == before
     for widget in (editor.colour_rule_box, editor.rays_box, count_box):  # none is squeezed
-        assert widget.height() >= widget.sizeHint().height()
+        assert shows_a_line_of_text(widget)
     for box in (editor.light_kind_box, editor.profile_box):  # nor is a drop-down's text cut
-        assert box.width() >= box.sizeHint().width()
+        assert shows_its_longest_text(box)
     assert shown(editor.mirror_sliders["minor_diameter_mm"]) and shown(count_box)
     assert shown(editor.mirror_sliders["max_scan_angle_deg"])
     assert not shown(editor.value_sliders["diameter_mm"])
@@ -396,7 +415,7 @@ def test_the_fill_factor_shows_with_a_gaussian_beam_and_can_be_undone(applicatio
     window.recompute_and_redraw()
     application.processEvents()
     assert editor.fill_group.isVisibleTo(editor) and editor.fill_box.value() == 1.0
-    assert editor.fill_box.width() >= editor.fill_box.sizeHint().width()
+    assert shows_its_longest_text(editor.fill_box)
     rms_at_1 = window.model.trace_fast().spot.rms_radius
 
     editor.fill_box.setValue(2.0)
