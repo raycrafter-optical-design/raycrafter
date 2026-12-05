@@ -44,9 +44,14 @@ from optiland.physical_apertures import (
     RadialAperture,
     RectangularAperture,
 )
+from optiland.surfaces import Surface
 
 from raycrafter.core import glass_catalogues, materials
-from raycrafter.core.black_box import BlackBoxInteraction, check_black_box_wavelengths
+from raycrafter.core.black_box import (
+    BlackBoxInteraction,
+    BlackBoxSurface,
+    check_black_box_wavelengths,
+)
 from raycrafter.core.black_box_paraxial import use_black_box_paraxial
 from raycrafter.core.image_surface import (
     image_shape,
@@ -461,6 +466,9 @@ def _add_black_box(
         **_material(materials.AIR),
     )
     box_surface = optic.surfaces.surfaces[surface_index]
+    # A plain Optiland surface that records where rays arrive, not where they leave from
+    assert type(box_surface) is Surface
+    box_surface.__class__ = BlackBoxSurface
     box_surface.interaction_model = BlackBoxInteraction(
         box_surface, surrogate, surrogate.lens_front_z_mm
     )

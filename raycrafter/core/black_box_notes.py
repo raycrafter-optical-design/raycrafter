@@ -43,7 +43,9 @@ def black_box_warnings(state: OpticalState) -> list[str]:
         for box, index in zip(boxes, box_surfaces, strict=True):
             arriving = np.isfinite(np.asarray(optic.surfaces.y[index - 1], dtype=float))
             arriving &= np.asarray(optic.surfaces.intensity[index - 1], dtype=float) > 0
-            lost = arriving & ~np.isfinite(np.asarray(optic.surfaces.y[index], dtype=float))
+            # The box records where rays arrive (``BlackBoxSurface``); one outside its fit
+            # leaves it as NaN, so its direction there is NaN.
+            lost = arriving & ~np.isfinite(np.asarray(optic.surfaces.L[index], dtype=float))
             if lost.any():
                 share = 100.0 * lost.sum() / arriving.sum()
                 warnings.append(

@@ -79,6 +79,8 @@ FLAT_BASIS = "a flat element has no power"
 MOUNTING_BASIS = "the design's mounting tolerance"
 OWN_BASIS = "set for this lens"
 BLACK_BOX_BASIS = "a black box is known only as fitted"
+# What a black box's own errors would change, which its surrogate cannot: always 0
+BLACK_BOX_FIXED = ("focal_length_percent", "centre_thickness_mm", "wedge_deg")
 # The source's (#254): its defaults' assumptions, as ``tolerance_set`` explains them.
 SOURCE_BASIS = {
     "decentre_mm": "assumed: the source placed across the axis to 0.1 mm (on a post or in a cage)",
@@ -168,6 +170,8 @@ def lens_tolerances(state: OpticalState, element_index: int) -> LensTolerances:
     values, basis = {}, {}
     for name in TOLERANCE_NAMES:
         own_value = getattr(own, name)
+        if lens.is_black_box and name in BLACK_BOX_FIXED:
+            own_value = None  # not applied (``perturbation._changed_lens``), so not shown
         values[name], basis[name] = defaults[name] if own_value is None else (own_value, OWN_BASIS)
     if element_index == len(state.elements) - 1:
         values["gap_mm"], basis["gap_mm"] = 0.0, "the gap to the image plane is refocused"
@@ -306,7 +310,8 @@ def set_element_tolerances(
     Raises
     ------
     ValueError
-        If the element is not a lens, a name is unknown or a value is negative.
+        If the element is not a lens, a name is unknown or a value is negative, or a black box
+        is given its own non-zero ``BLACK_BOX_FIXED`` tolerance.
     """
     lens = _lens(state, element_index)
     unknown = [name for name in values if name not in TOLERANCE_NAMES]
@@ -314,6 +319,13 @@ def set_element_tolerances(
         raise ValueError(
             f"Unknown kinds of tolerance {unknown}: choose from {', '.join(TOLERANCE_NAMES)}"
         )
+    if lens.is_black_box:
+        fixed = [name for name in BLACK_BOX_FIXED if values.get(name)]
+        if fixed:
+            raise ValueError(
+                f"{lens.name} is a black box, known only as fitted: its {', '.join(fixed)} "
+                "cannot be toleranced, only how it is mounted"
+            )
     own = dict(state.tolerances.element_tolerances)
     if reset:
         own.pop(lens.element_id, None)

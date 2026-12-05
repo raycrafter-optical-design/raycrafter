@@ -38,6 +38,8 @@ from typing import Any
 import numpy as np
 from numpy.polynomial import legendre
 from optiland.interactions.base import BaseInteractionModel
+from optiland.rays import RealRays
+from optiland.surfaces import Surface
 
 FORMAT_NAME = "blackbox-ray-transfer"
 FORMAT_VERSION = 1
@@ -264,13 +266,24 @@ def check_black_box_wavelengths(elements: Iterable[Any], wavelengths_nm: Iterabl
         part_number = getattr(element, "black_box", None)  # apertures and mirrors have none
         if part_number is None:
             continue
-        low_um, high_um = whitebox.surrogate(part_number).wavelength_range_um
+        surrogate = whitebox.surrogate(part_number)
+        low_um, high_um = surrogate.wavelength_range_um
+        held_um = [entry.um for entry in surrogate.wavelengths]
         for nm in wanted_nm:
             slack_um = WAVELENGTH_TOLERANCE_UM
             if not low_um - slack_um <= nm / 1000.0 <= high_um + slack_um:
                 raise ValueError(
                     f"The black box {element.name} is known only from {low_um * 1000:g} to "
                     f"{high_um * 1000:g} nm, and a beam is at {nm:g} nm"
+                )
+            # With too few wavelengths to interpolate between (``Surrogate.at``), only the
+            # file's own will do: refused here, not in the middle of a trace.
+            held_exactly = any(abs(um - nm / 1000.0) <= slack_um for um in held_um)
+            if len(held_um) < INTERPOLATION_FEWEST and not held_exactly:
+                known = ", ".join(f"{um * 1000:g}" for um in held_um)
+                raise ValueError(
+                    f"The black box {element.name} is known only at {known} nm, and a beam is "
+                    f"at {nm:g} nm"
                 )
 
 
@@ -365,6 +378,9 @@ class BlackBoxInteraction(BaseInteractionModel):
         super().__init__(parent_surface=parent_surface, is_reflective=False)
         self.surrogate = surrogate
         self.input_offset_mm = float(input_offset_mm)
+        # Where the rays of the latest trace met this surface, in its own coordinates (x, y, z,
+        # mm), before they were replaced by the emerging ones (``BlackBoxSurface``).
+        self.arrival_local: tuple[np.ndarray, np.ndarray, np.ndarray] | None = None
 
     def to_dict(self) -> dict[str, Any]:
         """Optiland asks every interaction model for one (to copy a system); the surrogate is
@@ -385,6 +401,7 @@ class BlackBoxInteraction(BaseInteractionModel):
             If a ray travels backwards: the surrogate was fitted in one direction only.
         """
         offset, length = self.input_offset_mm, self.referred_length_mm
+        self.arrival_local = tuple(np.array(getattr(rays, name), dtype=float) for name in "xyz")
         direction_z = np.asarray(rays.N, dtype=float)
         if np.any(direction_z[np.isfinite(direction_z)] <= 0):
             raise ValueError(
@@ -432,3 +449,29 @@ class BlackBoxInteraction(BaseInteractionModel):
     def flip(self) -> None:
         """Not available: the surrogate is fitted in one direction only."""
         raise NotImplementedError("a black box can only be traced from front to back")
+
+
+class BlackBoxSurface(Surface):
+    """The front of a black box's body in Optiland: a flat surface that records, as the place
+    each ray met it, where it arrived rather than the referred-back point it leaves from.
+
+    ``BlackBoxInteraction`` hands the emerging ray on from a point on this surface's plane
+    chosen so that a straight line reaches the output plane right. That point can be far from
+    where the incoming ray met the plane (millimetres, for a scan lens at a wide field). What
+    reads the trace (the layout's ray paths, the footprint diagram) takes a surface's recorded
+    points as where rays met it, so they are the arrivals. The recorded directions are those
+    leaving, as on any other surface. ``optic_builder`` makes the box's front one of these.
+    """
+
+    def _record_real(self, rays: RealRays) -> None:
+        """Record as Optiland does, then put the arrivals in place of the positions."""
+        super()._record_real(rays)
+        arrival = getattr(self.interaction_model, "arrival_local", None)
+        if arrival is None:
+            return
+        x, y, z = arrival
+        count = np.size(x)
+        # A probe in this surface's coordinates, taken to global ones as the rays were.
+        probe = RealRays(x, y, z, np.zeros(count), np.zeros(count), np.ones(count), 1.0, 1.0)
+        self.geometry.globalize(probe)
+        self.x, self.y, self.z = (np.array(getattr(probe, name), dtype=float) for name in "xyz")

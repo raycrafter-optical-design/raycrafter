@@ -123,20 +123,28 @@ box on the bench: build, wavelength checks, warnings, refusals, project file), `
   `BlackBoxInteraction`, the OL interaction model on a flat surface `input_offset_mm` behind
   the input plane, handing on rays referred back to its plane for the plain output-plane
   surface behind; outside the fitted domain -> NaN, blocked -> `i` 0; forwards only.
+  `BlackBoxSurface`: the box front records where rays *arrive* (not the referred-back point),
+  so ray paths and footprints are right; its recorded directions are those leaving.
+  `check_black_box_wavelengths`: in range, and one of the file's own if it has too few to
+  interpolate (`INTERPOLATION_FEWEST`).
 - A black box on the bench (#266): a `PlacedLens` with `black_box` = the part number
   (`is_black_box`), two flat air surfaces (body front, output plane: `c.placement.
   black_box_surfaces`). `c.optic_builder._add_black_box` puts `BlackBoxInteraction` on the
-  first (input offset = the surrogate's `lens_front_z_mm`), no rims (the surrogate clips), air
+  first (input offset = the surrogate's `lens_front_z_mm`; made a `BlackBoxSurface`), no rims (the surrogate clips), air
   both sides or `ValueError`; every build ends with `use_black_box_paraxial`. A beam the box has
-  no data for is refused where boxes are placed (`c.placement`), fields edited (`c.fields`,
-  rolled back) and built: `c.black_box.check_black_box_wavelengths`. Refused: turning round
-  (`c.assemblies`), Plossl, Seidel (`BLACK_BOX_REASON`), ZMX export, STEP solids; tolerances
-  only mounting (`BLACK_BOX_BASIS`), `c.perturbation` leaves it as fitted. Project file v28:
-  `{"type": "black_box", "front_z_mm", "part_number"}`.
+  no data for is refused where boxes are placed (`c.placement`) or replace a lens
+  (`c.replacement`), fields edited (`c.fields`, rolled back) and built:
+  `c.black_box.check_black_box_wavelengths`. Its focal length (`c.replacement.focal_length_mm`)
+  is the surrogate's. Refused: turning round (`c.assemblies`; a replaced flipped lens's flip is
+  dropped), Plossl, Seidel (`BLACK_BOX_REASON`), glass path, dispersion and transmission
+  (`c.glass_path.BLACK_BOX_REASON`: its glass is unknown), ZMX export, STEP solids, a new
+  vendor or part number as a user part (part file v10); tolerances only mounting
+  (`BLACK_BOX_BASIS`; own values of `BLACK_BOX_FIXED` refused and ignored), `c.perturbation`
+  leaves it as fitted. Project file v28: `{"type": "black_box", "front_z_mm", "part_number"}`.
 - `c.black_box_notes`: `black_box_warnings(state)`: per field, the share of rays outside the
   fitted beam (NaN, so not `transmitted`), lest the loss pass for vignetting. Shown in the
-  status line, HTML report and MCP `get_summary["warnings"]`. One trace per field, only with
-  a box.
+  status line (worked out at each change, kept through drags), HTML report and MCP
+  `get_summary["warnings"]`. One trace per field, only with a box.
 - `c.black_box_paraxial`: OL workaround (`optiland_fix.md`): OL's paraxial trace ignores
   interaction models (evaluation#119). `use_black_box_paraxial(optic)` gives a system holding
   a box `BlackBoxParaxial` (box's 2x2 matrix; reversed `[[d, b], [c, a]]`); others keep OL's.
