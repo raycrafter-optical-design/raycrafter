@@ -5,8 +5,8 @@ Both show the optical path difference (OPD) of each ray from the chief ray, in w
 reference sphere centred where the chief ray meets the image plane (``wavefront``, which traces
 the rays and describes the reference sphere). As in Zemax neither tilt nor defocus is taken
 away, so the map is that of the current image plane: a tilt shows the image is not centred on
-the chief ray, and a bowl that it is out of focus. Where the chief ray is blocked, the paths
-are measured from the mean of the rays that get through. A collimated output is compared with
+the chief ray, and a bowl that it is out of focus. A chief ray blocked by an aperture is still
+the reference, as in Zemax (#235). A collimated output is compared with
 a plane wave across the chief ray (``PupilWave.against_plane_wave``), as for its Strehl ratio.
 
 - ``compute_wavefront_map``: the selected field, a square grid of rays over the pupil.

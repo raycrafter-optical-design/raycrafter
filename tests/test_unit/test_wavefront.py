@@ -17,6 +17,7 @@ from raycrafter.core.wavefront import (
     _to_reference_sphere_mm,
     compute_psf,
     pupil_grid,
+    trace_pupil_points,
     trace_wavefronts,
 )
 from raycrafter.report import build_report_html
@@ -288,6 +289,57 @@ def test_a_ray_that_misses_the_reference_sphere_adds_nothing_to_its_path():
     assert near[1] == pytest.approx(1.0 - np.sqrt(1.0 - 0.25), abs=1e-12)
     assert near[2] == 0.0  # 3 mm to the side of a sphere of radius 1 mm
     assert tiny == pytest.approx([0.0, 0.0, 0.0], abs=1e-12)
+
+
+def test_the_wavefront_steps_by_the_spheres_radius_where_rays_leave_the_sphere():
+    """#235: with the exit pupil 1 mm from the image plane and a 10 mm beam, rays far enough
+    from the chief ray's image never meet the reference sphere and get no sphere term (Zemax's
+    wavefront map has the same step: twinkle_collection, about 1000 to 1700 waves). The phase
+    along a fan drops by almost the radius where the rays stop meeting the sphere, against a
+    smooth change of a thousandth of that between neighbouring rays. This is Zemax's wavefront,
+    not an error: the RMS over such a pupil depends on where the step falls, so it is stable only
+    on a fine grid."""
+    bench = Bench(empty=True)
+    bench.add_paraxial_lens(50.0, 100.0)
+    bench.set_field(0, diameter_mm=10.0)
+    bench.set_image_z(101.0)
+    state = bench.state()
+    radius_mm = exit_pupil_distance_mm(state)
+    assert radius_mm == pytest.approx(1.0, abs=1e-6)
+    fan = np.linspace(0.0, 1.0, 201)
+
+    (wave,) = trace_pupil_points(state, [state.selected_field], fan, 0.0 * fan)
+
+    steps = np.diff(wave.phase_mm)
+    biggest = np.argmax(np.abs(steps))
+    assert -radius_mm < steps[biggest] < -0.75 * radius_mm
+    assert np.median(np.abs(steps)) < 0.005 * radius_mm
+    assert np.sum(np.abs(steps) > 0.1 * radius_mm) == 1  # one step, not a noisy edge
+
+
+def test_a_blocked_chief_ray_is_still_the_reference_of_the_wavefront():
+    """#235: Zemax traces the chief ray whatever blocks it, and measures the phases from it and
+    puts the reference sphere's centre at its image. RayCrafter took the mean of the rays that
+    get through instead (twinkle_collection at +-10 deg: per-ray OPD 1400 waves off Zemax's, the
+    map's RMS 583 against 528 waves, 510 once the reference is Zemax's). An opening that does not
+    reach the beam's middle blocks the chief ray: the rays that pass have the phases they have
+    with the opening taken away."""
+
+    def state_with(opening: bool):
+        bench = Bench(empty=True)
+        bench.add_paraxial_lens(50.0, 100.0)
+        bench.set_field(0, diameter_mm=10.0, offset_mm=2.5)
+        if opening:
+            bench.add_aperture(95.0, diameter_mm=3.0)
+        bench.set_image_z(152.0)
+        return bench.state()
+
+    blocked, open_ = state_with(True), state_with(False)
+    (wave,) = trace_wavefronts(blocked, [blocked.selected_field], 17)
+    (without,) = trace_pupil_points(open_, [open_.selected_field], wave.pupil_x, wave.pupil_y)
+
+    assert wave.some_rays_cut and wave.phase_mm.size > 50
+    assert wave.phase_mm == pytest.approx(without.phase_mm, abs=1e-9)
 
 
 def test_the_exit_pupil_of_a_beam_aimed_through_a_pivot_is_the_image_of_the_pivot():

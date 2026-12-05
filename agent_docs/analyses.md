@@ -347,8 +347,11 @@ result's `airy_note`, `figures.note_airy`, `analysis_panels.show_airy_note`).
 - A ray whose line misses the sphere (pupil nearer the IP than the light is wide, e.g. a relay
   imaging its stop on the IP) gets no sphere term at all, not the plane across it: that is
   Zemax's OPD to 0.001 waves per ray (relay_custom_spha, twinkle_collection 0-8 deg; rays that
-  meet the sphere get the near crossing, to 0.001 waves as well). With a chief ray blocked
-  (twinkle_collection +-10 deg) the reference is ours (mean of the rays through), not Zemax's.
+  meet the sphere get the near crossing, to 0.001 waves as well). That leaves a step of about R in
+  the wavefront (twinkle_collection: up to 1700 waves, Zemax's map has it too): Zemax's definition,
+  kept. Its RMS then depends on the sampling, see the 261205 log entry (#235). A chief ray blocked
+  by an aperture is still the reference, as Zemax's (per ray 0.003 waves at twinkle_collection
+  +-10 deg); the mean of the rays through is used only if the chief ray misses a surface.
 - A beam with a pivot (`BeamField.pivot_z_mm`, ZMX import) has its pupil found with the pivot
   honoured (`fields.pivoted` in `c.overlays._slightly_off_axis`): the chief ray crosses the axis
   at the pivot, so the exit pupil is the image of it. Without that the pupil of relay_custom_spha
@@ -1046,3 +1049,22 @@ linear wavefronts stays (error at 65 under 0.3 % on every cut field of the evalu
 wavefront jumps by thousands of waves from ray to ray at any grid and is left as it was).
 N: `c.wavefront` is now about 1160 lines (941 before): `PupilWave` (with `nodes`, `ChiefRay`) and the edge-ray code belong together and
 share `_trace_lights`; splitting `PupilWave` out of it is a separate refactor.
+
+### 261205 A blocked chief ray is still the wavefront's reference; the step far from focus is Zemax's (#235)
+D: `c.wavefront._trace_lights` takes the reference (sphere centre, zero of the phase, direction) from the chief ray
+even where an aperture blocks it (Optiland keeps tracing a blocked ray); the mean of the rays through only if the
+chief ray misses a surface (non-finite). The step where rays leave the exit-pupil sphere (#218) is kept: no change,
+no continuity fix. Rob: match Zemax; unbiased, low-noise comparison, not exact agreement.
+W: twinkle_collection +-10 deg (chief ray blocked in both): per-ray phase against Zemax's `opd` 1412 waves rms off
+with the mean of the rays, 0.0026 with the chief ray; fitted map RMS (513 grid) 582.5 -> 510.1. At 0, 4, 6, 8 deg RayCrafter
+traced at Zemax's own 64 x 64 map nodes (entrance pupil px = (column - 32) s, py = (row - 32) / 31, s = 1/31 at 0 deg and
+2.9/31 at 10 deg: the map is drawn over the exit pupil's footprint) gives the node values to 0.001 waves (0.025 at worst) and
+the fitted RMS to 1e-5 of Zemax's: 302.60, 409.38, 568.89, 771.16, 527.85 (10 deg) against Zemax's 302.60, 409.38, 568.89,
+771.17, 527.85. So the physics is Zemax's and what separates the evaluation's numbers is the sampling of a step of R = 0.93 mm
+(1700 waves): converged RMS (513 to 2049 across) 308.0, 401.1, 576.3, 771.7, 510.1 at 0, 4, 6, 8, 10 deg, Zemax's grids
+-1.8, +2.1, -1.3, -0.1, +3.5 %; shifting a 64-grid by up to half a cell moves the RMS by sigma 0.9, 1.2, 0.9, 0.6, 1.9 % (0 to
+8 deg 65 across: -0.7, -0.6, -1.1, -0.4 % from converged, our own noise). Zemax's numbers there are the noisy ones.
+X: 261203 "Wavefront and RMS wherever the image plane is": with a chief ray blocked the reference was ours, not Zemax's.
+N: the evaluation's "RMS wavefront against Zemax's Wavefront Map" on twinkle_collection cannot pass a 1 % rule at 64 x 64
+whatever RayCrafter does (not implemented here; evaluation side: not comparable, or compare the maps node by node).
+Other designs: only twinkle_collection and twinkle_excitation (1e-6 of RMS) change.
