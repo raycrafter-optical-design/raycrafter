@@ -8,11 +8,15 @@ Writing (``zmx_export``)
 ------------------------
 Optiland writes a surface's glass by name, which Zemax can only read where it has the glass
 itself. Each medium Zemax may not have under that name, and every material of RayCrafter's own
-data, is therefore written as a model glass, ``GLAS ___BLANK 1 0 nd Vd 0 ...``, from its index
-and Abbe number at the d line (``named_model_glasses``). Zemax then finds its index at other
-wavelengths from those two numbers (``model_glass``), which is a little different from
-RayCrafter's own data (water by 4e-6 at 550 nm, diamond by 6e-6, more away from the visible):
-the file says so (``zmx_left_out``). A custom medium is already a model glass. A window is two flat
+data, is therefore written as a model glass, ``GLAS ___BLANK 1 0 nd Vd dPgF ...``
+(``named_model_glasses``). Zemax finds its index at any wavelength from those three numbers
+(``model_glass``), which is not RayCrafter's own data. The three numbers are fitted
+(``model_glass_for``, #241) so that Zemax's index is RayCrafter's at the design's wavelengths
+(to 1e-6 for up to three, 1e-4 for more); the index elsewhere (F to C, and between the
+wavelengths) is within a few 1e-5 to 1e-4. The file says so (``zmx_left_out``), and the
+surface's comment names the material (``MATERIAL_MARKER``) so that the import reads it back as
+water, not as a model glass that looks like it. A custom medium is already a model glass. A
+window is two flat
 surfaces like any lens; its material is one the vendors' Zemax files name too (the catalogues
 that hold it are listed in ``window_catalogues``), or a model glass. The glass written on the
 image surface (the medium the image is in) is taken out: Zemax ignores it, and the medium
@@ -64,6 +68,7 @@ from raycrafter.core.materials import (
     material_label,
 )
 from raycrafter.core.media import medium_index
+from raycrafter.core.model_glass import fit_model_glass
 from raycrafter.core.optic_builder import _medium_behind, glass
 from raycrafter.core.prescription import LensSurface, model_glass_numbers
 from raycrafter.core.state import OpticalState, PlacedLens
@@ -74,7 +79,10 @@ from raycrafter.lenscatalog.catalog import UNCOATED
 
 D_LINE_NM, F_LINE_NM, C_LINE_NM = 587.5618, 486.1327, 656.2725
 SAME_NUMBER_TOLERANCE = 1e-6  # a model glass this close to a built-in medium's n_d is it
-SAME_ABBE_TOLERANCE = 1e-4
+SAME_ABBE_TOLERANCE = 1e-4  # (files of before #241, which carry no material marker)
+FIT_WEIGHT = (
+    100.0  # how much more the design's wavelengths count in a model glass fit than the F to C grid
+)
 FACE_SIZE_MARGIN_MM = 1e-4  # a medium face sized to the file's rays is this much wider than them
 ZEMAX_WATER_NAMES = ("WATER", "H2O")  # names of water in Zemax's catalogues
 
@@ -140,21 +148,55 @@ def medium_surface_numbers(state: OpticalState) -> list[int]:
 
 
 def named_model_glasses(optic: Optic) -> dict[int, tuple[float, float, float]]:
-    """The index, Abbe number (at the d line) and dPgF (0) of each surface's glass that is written as a model
-    glass although it is not one in Optiland: the media of RayCrafter's own data and the window
-    materials of ``WINDOW_MATERIALS_AS_MODEL_GLASS``. By the number of the surface it follows.
+    """The index, Abbe number (at the d line) and dPgF of each surface's glass that is written as
+    a model glass although it is not one in Optiland: the media of RayCrafter's own data and the
+    window materials of ``WINDOW_MATERIALS_AS_MODEL_GLASS``. By the number of the surface it follows.
+
+    The three numbers are the model glass nearest the material's own index over the design's
+    wavelengths (``model_glass_for``), so that Zemax's index is RayCrafter's there (#241).
 
     ``optic_builder.glass`` gives every system the same material object for a name, so a surface
     is matched to its name by identity.
     """
     names = [*_named_media(), *WINDOW_MATERIALS_AS_MODEL_GLASS]
     by_identity = {id(glass(name)): name for name in names}
+    wavelengths_um = [float(wavelength) for wavelength in optic.wavelengths.get_wavelengths()]
     found: dict[int, tuple[float, float, float]] = {}
     for number, surface in enumerate(optic.surfaces.surfaces):
         name = by_identity.get(id(surface.material_post))
         if name is not None:
-            found[number] = (*d_line_numbers(name), 0.0)
+            found[number] = model_glass_for(name, wavelengths_um)
     return found
+
+
+def named_materials(optic: Optic) -> dict[int, str]:
+    """The name of each surface's material that ``named_model_glasses`` writes as a model glass,
+    by the number of the surface it follows."""
+    names = [*_named_media(), *WINDOW_MATERIALS_AS_MODEL_GLASS]
+    by_identity = {id(glass(name)): name for name in names}
+    return {
+        number: name
+        for number, surface in enumerate(optic.surfaces.surfaces)
+        if (name := by_identity.get(id(surface.material_post))) is not None
+    }
+
+
+def model_glass_for(material: str, wavelengths_um: list[float]) -> tuple[float, float, float]:
+    """The (nd, Vd, dPgF) of the model glass whose index is nearest ``material``'s (a name
+    ``optic_builder.glass`` loads) at the wavelengths (um): exact at up to three, and across
+    F to C (``fit_model_glass``). Where the fit is no glass (a negative Vd, from a design only in
+    the far infrared), the d-line numbers with no dPgF.
+    """
+    numbers = fit_model_glass(
+        lambda wavelength: glass(material).n(wavelength),
+        wavelengths_um,
+        (F_LINE_NM / 1000.0, C_LINE_NM / 1000.0),
+        FIT_WEIGHT,
+    )
+    index_d, abbe_d, _ = numbers
+    if not (index_d > 1.0 and abbe_d > 0.0):
+        return (*d_line_numbers(material), 0.0)
+    return float(index_d), float(abbe_d), float(numbers[2])
 
 
 def window_catalogues(state: OpticalState) -> list[str]:
@@ -194,8 +236,15 @@ def has_coated_window(state: OpticalState) -> bool:
 
 @functools.cache
 def _built_in_numbers() -> dict[str, tuple[float, float]]:
-    """(n_d, V_d) of each built-in medium, as written to a file."""
+    """(n_d, V_d) of each built-in medium, as ``zmx_export`` wrote them before #241."""
     return {name: d_line_numbers(name) for name in _named_media()}
+
+
+def named_material(name: str) -> str | None:
+    """``name`` if it is a material ``named_model_glasses`` writes as a model glass (the media of
+    RayCrafter's own data and ``WINDOW_MATERIALS_AS_MODEL_GLASS``), else None. What the marker
+    ``zmx_import_surfaces.MATERIAL_MARKER`` may name."""
+    return name if name in (*_named_media(), *WINDOW_MATERIALS_AS_MODEL_GLASS) else None
 
 
 def medium_for_glass(glass_name: str) -> str | None:
@@ -218,6 +267,8 @@ def medium_for_glass(glass_name: str) -> str | None:
         return AIR
     if glass_name.upper() in ZEMAX_WATER_NAMES:
         return WATER
+    if glass_name in _named_media():  # a fitted model glass of the file's material marker
+        return glass_name
     numbers = model_glass_numbers(glass_name)
     if numbers is None:
         return None
@@ -315,7 +366,7 @@ def _window_material(glass_name: str) -> str | None:
     if numbers is None:
         return None
     # A material that ``zmx_export`` wrote as a model glass (diamond) comes back by name.
-    for name in WINDOW_MATERIALS_AS_MODEL_GLASS:
+    for name in sorted(WINDOW_MATERIALS_AS_MODEL_GLASS):
         known_index, known_abbe = d_line_numbers(name)
         if (
             abs(numbers[0] - known_index) < SAME_NUMBER_TOLERANCE

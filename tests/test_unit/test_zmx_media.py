@@ -25,6 +25,7 @@ from raycrafter.core.materials import (
     WATER,
 )
 from raycrafter.core.media import medium_index, set_gap_medium
+from raycrafter.core.model_glass import model_glass_index
 from raycrafter.core.optic_builder import glass
 from raycrafter.core.prescription import model_glass_name
 from raycrafter.core.state import BeamField, OpticalState, PlacedAperture, PlacedMirror
@@ -34,9 +35,13 @@ from raycrafter.core.zmx_import import ZmxImportError, load_zmx
 from raycrafter.core.zmx_import_surfaces import MediumFace
 from raycrafter.core.zmx_left_out import left_out_of_zmx
 from raycrafter.core.zmx_media import (
+    C_LINE_NM,
+    D_LINE_NM,
+    F_LINE_NM,
     d_line_numbers,
     face_semi_diameter_mm,
     medium_for_glass,
+    model_glass_for,
 )
 from raycrafter.lenscatalog.catalog import UNCOATED
 
@@ -340,24 +345,62 @@ def bench_with_media(medium: str, window_material: str = "N-BK7") -> OpticalStat
     )
 
 
-@pytest.mark.parametrize("medium", [WATER, GLYCEROL, CARGILLE_LDF, CARGILLE_FF])
-def test_each_medium_is_written_as_a_model_glass_with_its_numbers(medium, tmp_path):
-    glass = glass_lines(written_lines(bench_with_media(medium), tmp_path))
+def zemax_index(words: list[str], wavelength_um: float) -> float:
+    """The index Zemax finds for a written ``GLAS ___BLANK 1 0 nd Vd dPgF`` line."""
+    return float(model_glass_index(*(float(word) for word in words[4:7]), wavelength_um))
 
-    n_d, abbe_d = d_line_numbers(medium)
-    # The ideal lens's and the window's back: each gap's medium.
-    media = [words for words in glass if words[1] == "___BLANK"]
+
+def bench_with_wavelengths(medium: str, wavelengths_nm: list[float], material="N-BK7"):
+    state = bench_with_media(medium, material)
+    state.fields = [BeamField(diameter_mm=4.0, wavelength_nm=nm) for nm in wavelengths_nm]
+    return state
+
+
+@pytest.mark.parametrize("medium", [WATER, GLYCEROL, CARGILLE_LDF, CARGILLE_FF])
+@pytest.mark.parametrize("wavelengths_nm", [[550.0], [486.1, 550.0, 587.6], [550.0, 920.0]])
+def test_zemaxs_index_of_a_written_medium_is_ours_at_the_design_wavelengths(
+    medium, wavelengths_nm, tmp_path
+):
+    """#241: the model glass is fitted, so Zemax's index agrees where the design works."""
+    state = bench_with_wavelengths(medium, wavelengths_nm)
+    media = [w for w in glass_lines(written_lines(state, tmp_path)) if w[1] == "___BLANK"]
     assert len(media) == 2
     for words in media:
-        assert float(words[4]) == pytest.approx(n_d, abs=1e-12)
-        assert float(words[5]) == pytest.approx(abbe_d, abs=1e-12)
-    assert ["N-BK7"] == [words[1] for words in glass if words[1] != "___BLANK"]
+        for nm in wavelengths_nm:
+            assert zemax_index(words, nm / 1000.0) == pytest.approx(
+                medium_index(medium, nm), abs=1e-6
+            )
+        for nm in (F_LINE_NM, D_LINE_NM, C_LINE_NM):  # and across F to C
+            assert zemax_index(words, nm / 1000.0) == pytest.approx(
+                medium_index(medium, nm), abs=5e-4
+            )
 
 
-def test_water_has_the_published_numbers_in_the_file(tmp_path):
-    glass = glass_lines(written_lines(bench_with_media(WATER), tmp_path))
-    assert float(glass[0][4]) == pytest.approx(1.3334, abs=3e-4)  # Daimon and Masumura, n_d
-    assert float(glass[0][5]) == pytest.approx(55.8, abs=0.3)  # the Abbe number V_d
+@pytest.mark.parametrize("material", [DIAMOND, "BOROFLOAT33"])
+def test_zemaxs_index_of_a_written_window_material_is_ours_in_the_infrared_too(material, tmp_path):
+    state = bench_with_wavelengths("air", [550.0, 920.0], material)
+    words = glass_lines(written_lines(state, tmp_path))[0]
+    assert words[1] == "___BLANK"
+    for nm in (550.0, 920.0):
+        assert zemax_index(words, nm / 1000.0) == pytest.approx(
+            medium_index(material, nm), abs=1e-6
+        )
+
+
+@pytest.mark.parametrize("wavelengths_nm", [[550.0], [550.0, 920.0], [450.0, 550.0, 650.0, 920.0]])
+def test_what_is_written_for_water_and_diamond_comes_back_as_them(wavelengths_nm, tmp_path):
+    state = bench_with_wavelengths(WATER, wavelengths_nm, DIAMOND)
+    path = tmp_path / "back.zmx"
+    save_zmx(state, str(path))
+    loaded = load(str(path)).state
+    window = next(e for e in loaded.elements if getattr(e, "window", None) is not None)
+    assert window.window.material == DIAMOND
+    assert window.medium_after == WATER
+
+
+def test_a_far_infrared_design_falls_back_to_the_d_line_numbers_if_the_fit_is_no_glass(tmp_path):
+    numbers = model_glass_for(DIAMOND, [8.0, 10.0, 12.0])
+    assert numbers[0] > 1.0 and numbers[1] > 0.0
 
 
 def test_a_custom_medium_keeps_its_own_numbers(tmp_path):

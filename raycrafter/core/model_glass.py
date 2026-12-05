@@ -69,6 +69,45 @@ def model_glass_index(
     return 1.0 + constant + reciprocal / wavelength_um + third / wavelength_um**_POWER_OF_THIRD_TERM
 
 
+def fit_model_glass(
+    index_at, wavelengths_um, grid_um: tuple[float, float], weight: float = 1e4
+) -> tuple[float, float, float]:
+    """The (nd, Vd, dPgF) whose model glass index is nearest a material's, weighted to the
+    wavelengths that matter (#241).
+
+    A model glass has three numbers and so three degrees of freedom in its index
+    (``A + B / lambda + C / lambda^3.5``): the index is fitted by least squares over a grid
+    across ``grid_um``, the ``wavelengths_um`` weighted ``weight`` times, so that it is exact at
+    up to three of them and close between.
+
+    Parameters
+    ----------
+    index_at : callable
+        ``index_at(wavelength_um)`` is the material's index (an array in, an array out).
+    wavelengths_um : sequence of float
+        The wavelengths the material is used at.
+    grid_um : tuple of float
+        The range (um) that is also fitted, at ``weight`` 1; wider if the wavelengths lie outside.
+    weight : float
+        How much more the ``wavelengths_um`` count than a point of the grid.
+    """
+    used = np.asarray(sorted(set(wavelengths_um)), dtype=float)
+    low, high = min(grid_um[0], used.min()), max(grid_um[1], used.max())
+    grid = np.linspace(low, high, 61)
+    points = np.concatenate([grid, used])
+    weights = np.concatenate([np.ones_like(grid), np.full_like(used, weight)])
+    basis = np.stack([np.ones_like(points), 1.0 / points, points**-_POWER_OF_THIRD_TERM], axis=1)
+    target = np.asarray(index_at(points), dtype=float).ravel()
+    (constant, reciprocal, third), *_ = np.linalg.lstsq(
+        basis * weights[:, None], target * weights, rcond=None
+    )
+    # (A - 1, B, C) = _COEFFICIENTS @ (nd - 1, (nd - 1) / Vd, dPgF (nd - 1) / Vd)
+    excess, per_abbe, offset_per_abbe = np.linalg.solve(
+        np.array(_COEFFICIENTS), np.array([constant - 1.0, reciprocal, third])
+    )
+    return 1.0 + excess, excess / per_abbe, offset_per_abbe / per_abbe
+
+
 class ZemaxModelGlass(BaseMaterial):
     """A glass that has Zemax's model glass dispersion (``model_glass_index``).
 

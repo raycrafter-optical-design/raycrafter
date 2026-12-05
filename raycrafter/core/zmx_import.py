@@ -141,6 +141,7 @@ from raycrafter.core.zmx_media import (
     is_known_medium,
     medium_for_glass,
     medium_name_in_text,
+    named_material,
     window_from_plate,
 )
 from raycrafter.core.zmx_plate import plate_problem
@@ -841,6 +842,9 @@ def _material_name(
     if abs(index - 1.0) < 1e-6:
         return "air"
     if extras.model_glass is not None:
+        material_name = named_material(extras.named_material)
+        if material_name is not None:  # zmx_export's fit of one of our own materials (#241)
+            return material_name
         index_d, abbe_d, partial_offset = extras.model_glass
         try:
             model_name = model_glass_name(index_d, abbe_d, partial_offset=partial_offset)

@@ -116,8 +116,10 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
   `take_out_image_toroid` before OL reads, `write_image_toroid` over what OL wrote.
 - A model glass (`GLAS ___BLANK`) is read from the file text and named by its numbers, dPgF
   included (optics.md 261202, 261204); export writes it back (`write_model_glasses`). Built-in
-  media and window materials (water, diamond) are written as a model glass of their nd and Vd
-  (dPgF 0): Zemax's index for them is its formula's, not RayCrafter's data (4e-6 at 550 nm).
+  media and window materials (water, diamond, oils, Borofloat) are written as a model glass
+  fitted to their index at the design's wavelengths (`zmx_media.model_glass_for`, #241), and the
+  surface's COMM names the material (`MATERIAL_MARKER`) so import reads it back by name
+  (`SurfaceExtras.named_material`); files with no marker match nd and Vd as before.
 - Fields given as image heights become angles (`c.zmx_import_fields._field_angles_deg`, OL's chief rays,
   which go through the paraxial pupil's centre). Real image heights with the fields filling a stop (real
   aiming): `refine_image_height_angles` solves each angle again (secant, RayCrafter's own chief ray, through
@@ -580,8 +582,23 @@ N: the image CLAP stops nothing in the trace (see optics.md 261203): Zemax's fan
 N: with `c.model_glass` RayCrafter's model glass is Zemax's (optics.md 261204), but water (Daimon)
 and diamond (Peter) are real data written as `___BLANK nd Vd 0`: Zemax's model of them differs at 550 nm by
 3.5e-6 (water) and 5.8e-6 (diamond), and by 1e-3 at 920 nm. A fit of (nd, Vd, dPgF) over F to C leaves
-6e-6 (water) and 2e-5 (diamond); exact at up to 3 wavelengths. Not done (#241): needs the import to know a
-fitted glass is water (marker with the medium's name) and a new Zemax run of the immersion designs.
+6e-6 (water) and 2e-5 (diamond); exact at up to 3 wavelengths. Done in 261205 (#241).
+
+### 261205 Built-in media and window materials are written as a model glass fitted to their index (#241)
+D: `zmx_media.model_glass_for` -> `model_glass.fit_model_glass`: least squares of A + B/lambda + C/lambda^3.5
+over a 61-point F to C grid (more if the design's wavelengths lie outside), the design's wavelengths weighted 100;
+the three numbers (nd, Vd, dPgF) follow by inverting the model's 3x3 constants. Falls back to d-line nd, Vd, 0
+if the fit is no glass (Vd <= 0). Applies to every `_named_media()` material and DIAMOND, BOROFLOAT33. The glass
+surface's COMM gets `RayCrafter material NAME` (`zmx_import_surfaces.MATERIAL_MARKER`); import returns that
+name for a model glass carrying it. Old files (no marker) still match by nd, Vd as before.
+W: Zemax has no catalogue entry equal to RayCrafter's data (MISC WATER is a different formula, nd 1.333044,
+0.4 to 0.7 um only; no diamond). No Zemax file can hold a formula inline, so the model glass is the only
+self-contained form. Zemax minus RayCrafter for the immersion designs (550 nm only): 4e-9 (water) and 1e-8
+(diamond) at 550 nm; F, d, C within 7e-6 (water), 2e-5 (diamond); at 0.92 um 6e-4 and 1e-3 (it is not a design
+wavelength; before: 1e-3, 2e-3). Several wavelengths: exact at up to 3, 1e-4 at four across 450 to 920.
+A marker, not matching numbers: ISO_OIL is within 1e-4 of Cargille LDF, so a fit cannot be told by numbers.
+N: changes the .zmx of the evaluation's immersion_achromat_into_water, immersion_diamond_window,
+immersion_ideal_lens_into_water, immersion_object_under_coverslip: they need a new Zemax run.
 
 ### 261204 A fixed DIAM on a lens face is a floating aperture (#223)
 D: `SurfaceExtras.fixed_semi_diameter` (DIAM's second word is 1); `zmx_import.floating_aperture` gives a lens face (not the stop,

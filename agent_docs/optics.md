@@ -20,7 +20,8 @@ Tests: unit `test_glass_names` (which glass a name means; Zemax's indices), `tes
   No OL objects.
 - `c.glass_catalogues`: `find_glass`, `file_catalogues`, `material_of`, `unknown_glass_message`; no Qt.
 - `c.model_glass`: Zemax's model glass (nd, Vd, dPgF -> index at any wavelength:
-  `model_glass_index`, the OL material `ZemaxModelGlass`; `d_line_numbers_of_e_line_glass`). The
+  `model_glass_index`, the OL material `ZemaxModelGlass`; `d_line_numbers_of_e_line_glass`; the
+  other way, `fit_model_glass`: the three numbers nearest a material's index, #241). The
   module docstring has the formula and where it came from. Do not use OL's `AbbeMaterial`.
 - `c.materials`: materials offered by name (`WINDOW_MATERIALS`), the OL data set where OL's
   pick by name is poor (`optiland_source`: diamond = Peter 1923), labels (`material_label`), `named_material` and `resolve_material` (name, label or custom index + Abbe number, for scripts and agents).
@@ -142,8 +143,8 @@ Tests: unit `test_glass_names` (which glass a name means; Zemax's indices), `tes
   `[dPgF=..]` / `MODEL ne=.. Ve=..`) is a material name; `glass` makes a `c.model_glass.ZemaxModelGlass`
   for it (Zemax's formula, 1e-9 of Zemax's index; an e-line one is first turned into the d-line
   numbers that give the same n_e and V_e). It has none of a `Material`'s data attributes: ask
-  `c.glass_path`. Zemax's water and diamond are model glasses, RayCrafter's are real data: they differ
-  by 4e-6 at 550 nm (see 261204 below).
+  `c.glass_path`. Zemax has no water or diamond of RayCrafter's data: export writes a model glass fitted to
+  them (`c.zmx_media.model_glass_for`, #241, `files.md` 261205).
 - Load glasses through `c.optic_builder.glass`, never `Material(name)`: Optiland takes the
   nearest name when there is no exact one (SF3 -> LASF35) and gives some glasses other data than
   Zemax (B270 by 8e-5). `c.glass_catalogues` does what Zemax does: exact name (any case), searched

@@ -60,9 +60,10 @@ from raycrafter.core.optic_builder import (
 from raycrafter.core.state import BeamField, ObjectPoint, OpticalState, PlacedLens
 from raycrafter.core.stop import filled_stop
 from raycrafter.core.zmx_fold_export import check_foldable, insert_folds, without_mirrors
-from raycrafter.core.zmx_import_surfaces import MEDIUM_MARKER
+from raycrafter.core.zmx_import_surfaces import MATERIAL_MARKER, MEDIUM_MARKER
 from raycrafter.core.zmx_media import (
     medium_surface_numbers,
+    named_materials,
     named_model_glasses,
     window_catalogues,
 )
@@ -101,7 +102,9 @@ def save_zmx(state: OpticalState, file_path: str) -> None:
         lines = scratch.read_text(encoding="utf-8").split("\n")
     # First, as it numbers the surfaces as the optic does.
     lines = write_aspheric_coefficients(lines, aspheric_coefficients(optic))
-    lines = write_model_glasses(lines, {**model_glasses(optic), **named_model_glasses(optic)})
+    named_glasses = named_model_glasses(optic)
+    lines = write_model_glasses(lines, {**model_glasses(optic), **named_glasses})
+    lines = mark_materials(lines, named_materials(optic))
     lines = take_out_image_glass(lines)
     lines = mark_media(lines, medium_surface_numbers(straight))
     lines = write_image_aperture(lines, straight.image_semi_aperture_mm)
@@ -321,6 +324,24 @@ def write_model_glasses(
             block = [line if old.startswith("  GLAS ") else old for old in block]
         corrected += block
     return corrected
+
+
+def mark_materials(lines: list[str], names_by_surface: dict[int, str]) -> list[str]:
+    """Name the material of each surface whose glass is a fit of one of RayCrafter's own
+    (``MATERIAL_MARKER``, #241), in its comment, so that the importer reads it back as that
+    material: the fitted numbers depend on the design's wavelengths, and two materials can be
+    closer than a fit is to its own."""
+    marked: list[str] = []
+    for number, block in enumerate(_surface_blocks(lines), start=-1):
+        if number in names_by_surface:
+            marker = f"{MATERIAL_MARKER}{names_by_surface[number]}"
+            position = next((n for n, line in enumerate(block) if line.startswith("  COMM ")), None)
+            if position is None:
+                block = [block[0], f"  COMM {marker}", *block[1:]]
+            else:
+                block[position] = f"{block[position]} - {marker}"
+        marked += block
+    return marked
 
 
 def take_out_image_glass(lines: list[str]) -> list[str]:

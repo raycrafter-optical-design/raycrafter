@@ -247,3 +247,15 @@ def test_a_model_glass_with_no_index_is_refused(tmp_path):
     text = SINGLET_ZMX.replace("1 0 1.56 6.4167336E+1", "1 0 0 0")
     with pytest.raises(ZmxImportError, match="after surface 1"):
         load_zmx(write_singlet(tmp_path, text), OpticalModel().catalog)
+
+
+def test_fitting_a_model_glass_to_a_model_glass_gives_its_numbers_back():
+    from raycrafter.core.model_glass import fit_model_glass, model_glass_index
+
+    numbers = (1.52, 44.0, -0.01)
+    found = fit_model_glass(
+        lambda wavelength: model_glass_index(*numbers, wavelength),
+        [0.5, 0.6, 0.9],
+        (0.4861327, 0.6562725),
+    )
+    assert found == pytest.approx(numbers, abs=1e-6)
