@@ -6,6 +6,9 @@ import pytest
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
+from PyQt6.QtCore import Qt  # noqa: E402
+from PyQt6.QtGui import QGuiApplication, QWindow  # noqa: E402
+from PyQt6.QtTest import QTest  # noqa: E402
 from PyQt6.QtWidgets import QApplication, QMessageBox  # noqa: E402
 
 from raycrafter.gui import recent_files  # noqa: E402
@@ -16,6 +19,21 @@ from raycrafter.gui.main_window import MainWindow  # noqa: E402
 def application():
     """One QApplication for all GUI tests (Qt allows only one per process)."""
     return QApplication.instance() or QApplication([])
+
+
+@pytest.fixture(autouse=True)
+def release_held_modifiers():
+    """Let no test leave Shift, Ctrl or Alt held for the next one (#251).
+
+    ``QTest.keyClick(widget, key, modifiers)`` leaves the modifiers in the application's
+    keyboard state, which a widget-level release does not clear. A later test then sees them:
+    ``QTreeWidget.setCurrentItem`` extends the selection when Shift is held, so the bench
+    viewer test found two rows selected and its Delete did nothing, but only in a run where
+    a test using Shift (the redo keys) came before it. A release sent to a window clears them.
+    """
+    yield
+    if QGuiApplication.keyboardModifiers() != Qt.KeyboardModifier.NoModifier:
+        QTest.keyRelease(QWindow(), Qt.Key.Key_Shift)
 
 
 @pytest.fixture(autouse=True)

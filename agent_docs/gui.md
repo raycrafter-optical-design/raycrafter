@@ -483,3 +483,11 @@ D: Analyse (after View): Web report (no shortcut), Tolerance analysis, Saved tol
 submenu of this design's, greyed out with none), iPython console. `drop_down` / `number_box` set the
 `slim` property; the style sheet gives it the toolbar's 0 px vertical padding anywhere.
 W: Rob asked for both. In a dialog the general 4 px padding of a 22 px box clipped descenders (g, µ).
+
+### 261205 GUI tests: no modifier key left held between tests (#251)
+D: `tests/test_integration/gui/conftest.py::release_held_modifiers` (autouse) releases Shift/Ctrl/Alt
+after each test; `test_isolation.py` runs the bad order. Also fixed two stale tests (f-number
+tooltip in test_sweeps, Analyse menu in test_files).
+W: `QTest.keyClick(widget, key, modifiers)` leaves the modifiers in `QGuiApplication` state; the
+bench-viewer test's `setCurrentItem` then extended the selection (Shift, ExtendedSelection), two
+rows selected, Del did nothing. Only after test_undo's Ctrl+Shift+Z. Test-only; no app leak.
