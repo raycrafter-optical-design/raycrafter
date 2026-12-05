@@ -134,7 +134,7 @@ choose, as Zemax's plot, else -1 to 1) and
   `opd` + `_to_reference_sphere_mm`, whose radius is `c.overlays.exit_pupil_distance_mm` over the
   chief ray's N; infinite = plane-wave extrapolation; start and end paths times the SP and
   IP media's n, #188; `cosine_l/m` are the rays' own, optical, n' times them); wavefront error (piston and tilt
-  removed by `PupilWave.without_tilt`: a plane in the rays' cosines `cosine_l/m` where there is an image, in the
+  removed by `PupilWave.without_tilt`, every ray counted by its amplitude, #244: a plane in the rays' cosines `cosine_l/m` where there is an image, in the
   normalised pupil coordinates `pupil_x/y` for a collimated output (`tilt_in_pupil`), #243 #219), PSF (Debye sum, `intensity`, over the waves `psf_cosines`: each ray's wavelet from its
   point on the reference sphere to P, `_directions_from_sphere`, not the ray's own `cosine_l/m`,
   which RMS, tilt and MTF keep, #198), `strehl` (peak search). `compute_psf` -> `PsfResult`
@@ -369,6 +369,11 @@ result's `airy_note`, `figures.note_airy`, `analysis_panels.show_airy_note`).
   from partial to fail. The evaluation's "Zemax Wavefront Map RMS" fits a pupil plane to Zemax's map
   itself (the evaluation's own code), as Zemax's Zernike listing does: not the operand.
   Do not fit tilt anywhere else; call `without_tilt` (`psf_centre_mm` alone fits the wavelets' cosines).
+- Weights: the RMS wavefront (mean, tilt fit, spread: `without_tilt`, `rms_waves`, `nodes`, the map's statistics, and
+  `best_focus_offset_mm`, which minimises that RMS) counts each ray by its AMPLITUDE (`PupilWave.amplitude`, sqrt of
+  brightness), as Zemax's RMS wavefront does (#244). The PSF, Strehl, MTF, encircled energy, the RMS spot and the
+  tolerancing's variance (a Strehl proxy, `c.tolerancing._focus_parabola`) count the light itself (brightness or
+  `psf_ray_weights`). A uniform beam has amplitude 1: every weighting is the same, bit for bit.
 - Collimated output: phases are on a plane across the chief ray (the mean direction of the rays
   if it is blocked), not across their mean direction: Zemax's reference, and the mean direction
   moves with the field's own aberration (keplerian_telescope_no_eye RMS 1 % high, #219).
@@ -1068,3 +1073,11 @@ X: 261203 "Wavefront and RMS wherever the image plane is": with a chief ray bloc
 N: the evaluation's "RMS wavefront against Zemax's Wavefront Map" on twinkle_collection cannot pass a 1 % rule at 64 x 64
 whatever RayCrafter does (not implemented here; evaluation side: not comparable, or compare the maps node by node).
 Other designs: only twinkle_collection and twinkle_excitation (1e-6 of RMS) change.
+
+### 261205 RMS wavefront of an apodised beam is weighted by amplitude, as Zemax's (#244)
+D: `PupilWave.without_tilt`, `nodes` (so `rms_waves` and the map's RMS), `best_focus_offset_mm` and `compute_wavefront_map`
+count each ray by its amplitude (sqrt of brightness), not its brightness. Strehl, PSF, MTF and the RMS spot keep the light. Rob chose Zemax's convention.
+W: Zemax's RMS wavefront (centroid) from its own rays: Gaussian no_stop 0.1042 (amplitude 0.1050, intensity 0.1108, unweighted 0.0980), overfilled 0.1378
+(0.1381, 0.1419, 0.1340), SMOD4.5 0.85 um 10 deg 0.1637 (0.1631, 0.1525, 0.1671). The issue's first proposal (unweighted) does not match.
+X: 261204 "Energy-conserving pupil amplitude" (RMS wavefront, tilt and best focus keep the brightness only): they now keep the amplitude.
+N: RayCrafter, SMOD4.5 0.85 um, 0 / 5 / 10 deg: 0.0094 / 0.0349 / 0.1451 -> 0.0089 / 0.0384 / 0.1538 (Zemax 0.0090 / 0.0391 / 0.1637).

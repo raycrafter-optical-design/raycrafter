@@ -86,7 +86,7 @@ def test_edge_rays_are_not_traced_unless_asked_for_nor_where_nothing_is_cut():
     assert not not_cut.some_rays_cut
     assert not_cut.rim is None
     weights = not_cut.nodes.weight
-    np.testing.assert_array_equal(weights, not_cut.amplitude**2)  # the rays alone, as before
+    np.testing.assert_array_equal(weights, not_cut.amplitude)  # the rays alone, as before
 
 
 def test_a_collimated_comparison_follows_the_edge_rays():
