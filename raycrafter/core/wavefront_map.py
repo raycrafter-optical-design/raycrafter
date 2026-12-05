@@ -48,7 +48,7 @@ class WavefrontMapResult:
     pupil_y: np.ndarray = field(default_factory=lambda: np.empty(0))
     opd_waves: np.ndarray = field(default_factory=lambda: np.empty((0, 0)))
     peak_to_valley_waves: float = float("nan")
-    rms_waves: float = float("nan")  # about the mean, each ray counted by its brightness
+    rms_waves: float = float("nan")  # about the mean, each ray counted by its amplitude (#244)
     # With piston and tilt taken away, as the Strehl ratio's (``PupilWave.rms_waves``).
     rms_without_tilt_waves: float = float("nan")
     collimated: bool = False  # compared with a plane wave
@@ -89,7 +89,7 @@ def compute_wavefront_map(state: OpticalState) -> WavefrontMapResult:
     result.opd_waves = np.full((result.pupil_y.size, result.pupil_x.size), np.nan)
     result.opd_waves[wave.row, wave.column] = opd_waves
 
-    weights = wave.amplitude**2
+    weights = wave.amplitude  # Zemax's RMS wavefront counts the amplitude (#244)
     mean = np.average(opd_waves, weights=weights)
     result.peak_to_valley_waves = float(np.ptp(opd_waves))
     result.rms_waves = float(np.sqrt(np.average((opd_waves - mean) ** 2, weights=weights)))

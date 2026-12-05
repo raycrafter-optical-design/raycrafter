@@ -1,6 +1,7 @@
 """The beam profile (#133), against integrals of a Gaussian worked out by hand."""
 
 import math
+from dataclasses import replace
 
 import numpy as np
 import pytest
@@ -251,10 +252,88 @@ def test_the_strehl_ratio_of_a_defocused_gaussian_pupil(waves):
 
 
 def test_the_wavefront_error_of_a_defocused_gaussian_pupil():
-    # The spread of u = radius^2 is 1 / sqrt(12) of an even pupil's rim value, and 0.26265
-    # under the intensity exp(-2 u).
+    # The spread of u = radius^2 is 1 / sqrt(12) of an even pupil's rim value. Counted by the
+    # amplitude exp(-u) as Zemax does (#244), over [0, 1] it is the spread of u under that weight:
+    # the moments of u exp(-u) are 1 - 2/e (first) and 2 - 5/e (second), over 1 - 1/e.
     assert defocused_wave(0.2, False).rms_waves == pytest.approx(0.2 / math.sqrt(12), rel=2e-3)
-    assert defocused_wave(0.2, True).rms_waves == pytest.approx(0.2 * 0.26265, rel=2e-3)
+    total = 1.0 - math.exp(-1.0)
+    mean = (1.0 - 2.0 * math.exp(-1.0)) / total
+    spread = math.sqrt((2.0 - 5.0 * math.exp(-1.0)) / total - mean**2)
+    assert defocused_wave(0.2, True).rms_waves == pytest.approx(0.2 * spread, rel=2e-3)
+
+
+# Zemax's OPD (waves) on the axis of the evaluation's apodization_gaussian_no_stop (G = 1) and
+# apodization_gaussian_overfilled (G = 0.25), as the even polynomial c2 r^2 + c4 r^4 + c6 r^6 +
+# c8 r^8 in the pupil radius r that fits its hexapolar rays to 1e-8 waves, with its RMS
+# wavefront (centroid) operand: 0.1042 and 0.1378 waves. Weighted by the amplitude exp(-G r^2) the
+# 20-ring hexapolar sum gives 0.1050 and 0.1381, by intensity 0.1108 and 0.1419, unweighted
+# 0.0980 and 0.1340 (#244).
+ZEMAX_GAUSSIAN_AXIS = [
+    (1.0, (-1.32262654, 1.19776436, 1.67755756e-2, 2.64667049e-4), 0.1042),
+    (0.25, (-1.55069624, 1.19642077, 1.67597452e-2, 2.64443731e-4), 0.1378),
+]
+
+
+def zemax_gaussian_axis_wave(decay: float, coefficients: tuple, apodised: bool = True) -> PupilWave:
+    """A pupil lit by exp(-``decay`` r^2) in amplitude, with the OPD of ``coefficients`` waves."""
+    x, y, row, column = pupil_grid(257)
+    radius_squared = x**2 + y**2
+    waves = sum(c * radius_squared ** (n + 1) for n, c in enumerate(coefficients))
+    amplitude = np.exp(-decay * radius_squared) if apodised else np.ones_like(x)
+    return PupilWave(
+        500.0,
+        phase_mm=waves * 500e-6,
+        cosine_l=0.05 * x,
+        cosine_m=0.05 * y,
+        row=row,
+        column=column,
+        pupil_x=x,
+        pupil_y=y,
+        amplitude=amplitude,
+    )
+
+
+@pytest.mark.parametrize(("decay", "coefficients", "zemax_rms"), ZEMAX_GAUSSIAN_AXIS)
+def test_the_rms_wavefront_of_a_gaussian_beam_is_weighted_by_amplitude_as_zemaxs_is(
+    decay, coefficients, zemax_rms
+):
+    """#244: Zemax's RMS wavefront counts each ray by its amplitude (the square root of the
+    intensity), in the mean, the tilt fit and the spread: within 1 % of its operand, where
+    counting by intensity is 3 to 6 % high and not weighting 3 to 6 % low."""
+    wave = zemax_gaussian_axis_wave(decay, coefficients)
+    assert wave.rms_waves == pytest.approx(zemax_rms, rel=0.01)
+
+    even = zemax_gaussian_axis_wave(decay, coefficients, apodised=False)
+    by_intensity = replace(even, amplitude=wave.amplitude**2).rms_waves
+    # Counting each ray by its intensity: the weight is the amplitude squared.
+    assert by_intensity > zemax_rms * 1.025
+    assert even.rms_waves < zemax_rms * 0.975
+
+
+def test_the_wavefront_map_and_best_focus_count_the_amplitude_like_the_rms():
+    wave = zemax_gaussian_axis_wave(1.0, ZEMAX_GAUSSIAN_AXIS[0][1])
+    # No tilt on the axis: the RMS about the mean is the map's, and the same by hand.
+    waves = wave.phase_mm / wave.wavelength_mm
+    mean = np.average(waves, weights=wave.amplitude)
+    by_hand = math.sqrt(np.average((waves - mean) ** 2, weights=wave.amplitude))
+    assert wave.rms_waves == pytest.approx(by_hand, rel=1e-9)
+
+    # The defocus that makes the weighted variance smallest is where its derivative is zero.
+    offset_mm = wave.best_focus_offset_mm()
+    cosine_n = np.sqrt(1.0 - wave.cosine_l**2 - wave.cosine_m**2)
+
+    def variance(shift_mm: float) -> float:
+        moved = replace(wave, phase_mm=wave.phase_mm + shift_mm * cosine_n)
+        return moved.rms_waves**2
+
+    assert variance(offset_mm) <= variance(offset_mm - 1e-4)
+    assert variance(offset_mm) <= variance(offset_mm + 1e-4)
+
+
+def test_an_evenly_lit_pupil_has_the_same_rms_wavefront_by_any_weighting():
+    wave = zemax_gaussian_axis_wave(1.0, ZEMAX_GAUSSIAN_AXIS[0][1], apodised=False)
+    waves = wave.phase_mm / wave.wavelength_mm
+    assert wave.rms_waves == pytest.approx(float(np.std(waves)), rel=1e-12)
 
 
 @pytest.mark.parametrize(

@@ -85,7 +85,7 @@ def test_the_rms_wavefront_on_axis_does_not_depend_on_where_the_tilt_is_fitted()
     (wave,) = trace_wavefronts(state, [state.selected_field], 129)
     wave = wave.against_plane_wave()
 
-    weights = wave.amplitude**2
+    weights = wave.amplitude
     about_mean = wave.phase_mm - np.average(wave.phase_mm, weights=weights)
     piston_only = math.sqrt(np.average(about_mean**2, weights=weights)) / wave.wavelength_mm
 

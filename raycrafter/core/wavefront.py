@@ -30,7 +30,10 @@ phase across the image plane then grows as (n' L) x, and the NA is n' sin(theta'
   sphere: Zemax's RMS wavefront (centroid) operand agrees with it to 0.15 % on every focused
   design of the evaluation, where a plane in pupil coordinates is 1.5 to 8 % off (#243).
   Defocus stays, so it is that of the current image plane. Its RMS is given in waves, each ray
-  counted by its brightness.
+  counted by its amplitude (the square root of its brightness) in the mean, the tilt fit and the
+  spread, as Zemax's RMS wavefront is (#244): 0.1050 for a Gaussian beam that Zemax gives 0.1042,
+  where counting by brightness gave 0.1108 and not weighting 0.0980. The PSF and Strehl ratio
+  count the light itself.
 - The **PSF** is the intensity of the sum of those plane waves around P (the Debye integral
   over the pupil), each with the amplitude of the square root of its ray's brightness
   (``beam_profile``; all alike for uniform light) times sqrt(J / N), so that the sum conserves
@@ -183,7 +186,7 @@ class Nodes(NamedTuple):
     cosine_m: np.ndarray
     pupil_x: np.ndarray
     pupil_y: np.ndarray
-    weight: np.ndarray  # the light each stands for: brightness times area
+    weight: np.ndarray  # what each counts for in the RMS: amplitude times area
 
 
 @dataclass
@@ -322,12 +325,13 @@ class PupilWave:
 
     def without_tilt(self, values: np.ndarray) -> np.ndarray:
         """``values`` (one for each ray) less their least-squares plane (piston and tilt), each
-        ray counted by its brightness. The plane is in the rays' direction cosines where there is
-        an image, and in their normalised pupil coordinates for a collimated output
-        (``tilt_in_pupil``): as Zemax's RMS wavefront (centroid) does, see the module docstring."""
+        ray counted by its amplitude, as Zemax's RMS wavefront does (#244). The plane is in the
+        rays' direction cosines where there is an image, and in their normalised pupil
+        coordinates for a collimated output (``tilt_in_pupil``): as Zemax's RMS wavefront
+        (centroid) does, see the module docstring."""
         if self.tilt_in_pupil:
-            return _fit_plane(values, self.pupil_x, self.pupil_y, self.amplitude)[1]
-        return _fit_plane(values, self.cosine_l, self.cosine_m, self.amplitude)[1]
+            return _fit_plane(values, self.pupil_x, self.pupil_y, np.sqrt(self.amplitude))[1]
+        return _fit_plane(values, self.cosine_l, self.cosine_m, np.sqrt(self.amplitude))[1]
 
     def psf_centre_mm(self) -> tuple[float, float]:
         """Where the tilt of the wavefront puts the image: the centroid of the PSF (offsets
@@ -351,7 +355,7 @@ class PupilWave:
         area counts ``CORNER_SHARE`` (a quarter) at its corners, a third each, and the rest at
         its centre, at the mean of its corners' values. That is exact for the product of two
         linear functions, so for the RMS and the plane fitted out of it."""
-        weight = self.amplitude**2
+        weight = self.amplitude
         if self.rim is None or not self.triangles.size:
             return Nodes(
                 self.phase_mm, self.cosine_l, self.cosine_m, self.pupil_x, self.pupil_y, weight
@@ -365,13 +369,13 @@ class PupilWave:
                 (self.cosine_m, edge.cosine_m),
                 (self.pupil_x, edge.pupil_x),
                 (self.pupil_y, edge.pupil_y),
-                (weight, edge.amplitude**2),
+                (weight, edge.amplitude),
             )
         ]
-        *quantities, brightness = values
-        light = self.triangle_areas * brightness[self.triangles].mean(axis=1)
+        *quantities, amplitude = values
+        light = self.triangle_areas * amplitude[self.triangles].mean(axis=1)
         at_corners = np.bincount(
-            self.triangles.ravel(), weights=np.repeat(light / 3.0, 3), minlength=brightness.size
+            self.triangles.ravel(), weights=np.repeat(light / 3.0, 3), minlength=amplitude.size
         )
         at_centres = [quantity[self.triangles].mean(axis=1) for quantity in quantities]
         weights = np.concatenate([CORNER_SHARE * at_corners, (1.0 - CORNER_SHARE) * light])
@@ -403,13 +407,14 @@ class PupilWave:
         tilt, which is taken away. So
         with e the error now and f what is left of N without its mean and tilt, the error is
         e + t f, and its variance is smallest at t = -sum(e f) / sum(f^2), each ray counted by
-        its brightness. This is exact: nothing is traced again. NaN for parallel rays.
+        its amplitude (as the RMS counts it). This is exact: nothing is traced again. NaN for
+        parallel rays.
         """
         if not self.phase_mm.size:
             return float("nan")
         cosine_n = np.sqrt(self.image_index**2 - self.cosine_l**2 - self.cosine_m**2)
         defocus = self.without_tilt(cosine_n)
-        weight = self.amplitude**2
+        weight = self.amplitude
         size = np.sum(weight * defocus**2)
         if not size > 0.0:
             return float("nan")
