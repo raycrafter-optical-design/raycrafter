@@ -138,8 +138,8 @@ OUT_OF_FOCUS_PSF_REASON = (
     "spot diagram is the better guide"
 )
 OUT_OF_FOCUS_NOTE = (
-    "The image plane is far from any focus: the wavefront error is that of the defocus, and "
-    "where rays miss the reference sphere it follows Zemax's definition of the step (#235)"
+    "The image plane is far from any focus: the wavefront error is mostly defocus. Where "
+    "rays miss the reference sphere, it jumps as Zemax's does"
 )
 PLANE_WAVE_NOTE = (
     "The output is collimated: the wavefront is compared with a plane wave, and the Strehl "
