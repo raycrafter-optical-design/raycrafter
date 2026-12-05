@@ -3,8 +3,9 @@
 ## Scope
 `c.optic_builder` `c.ray_launch` `c.aiming` `c.scan_mirror` `c.beam_profile` `c.fields`
 `c.field_colours` `c.prescription` `c.materials` `c.glass_catalogues` `c.model_glass`
-`c.perturbation`.
-Tests: unit `test_glass_names` (which glass a name means; Zemax's indices), `test_model_glass` (Zemax's model glass formula against its indices), `test_physics` (ACT508-200-A BFL etc.; must always pass) `test_fast_trace`
+`c.perturbation` `c.black_box` `c.black_box_paraxial`.
+Tests: unit `test_black_box` (a surrogate in OL against the lens it was fitted to; the paraxial
+workaround against an ideal lens, forwards and backwards), `test_glass_names` (which glass a name means; Zemax's indices), `test_model_glass` (Zemax's model glass formula against its indices), `test_physics` (ACT508-200-A BFL etc.; must always pass) `test_fast_trace`
 `test_stop` `test_rim_inset` `test_fields` `test_field_colours` `test_finite_object` `test_paraxial_lens`
 `test_prescription` `test_aspheres` `test_scan_mirror` `test_beam_profile` `test_windows`
 (materials, e-line model glass) `test_round_across_beam` `test_underfilled_mirror`
@@ -115,6 +116,16 @@ Tests: unit `test_glass_names` (which glass a name means; Zemax's indices), `tes
   object on SP); switching a design between them; `field_height_mm`, `chief_ray_angle_deg`, `swung_to_angle`
   (one fld at another angle, for analyses);
   `set_rays_per_field` (rays drawn per fld, `OS.rays_per_field`; limits in `c.state`).
+- `c.black_box`: a vendor's black-box lens as a surrogate fitted to rays Zemax traced through
+  it (#266; format and fits: evaluation repo, its #26-#34): `read_surrogate` / `Surrogate`
+  (`at(um)`: own wavelength or interpolated inside the range, else `ValueError`; `paraxial`);
+  `BlackBoxInteraction`, the OL interaction model on a flat surface `input_offset_mm` behind
+  the input plane, handing on rays referred back to its plane for the plain output-plane
+  surface behind; outside the fitted domain -> NaN, blocked -> `i` 0; forwards only.
+- `c.black_box_paraxial`: OL workaround (`optiland_fix.md`): OL's paraxial trace ignores
+  interaction models (evaluation#119). `use_black_box_paraxial(optic)` gives a system holding
+  a box `BlackBoxParaxial` (box's 2x2 matrix; reversed `[[d, b], [c, a]]`); others keep OL's.
+  `trace_generic` is a copy of OL 0.6.3's plus one branch.
 - `c.field_colours`: the colour each fld is drawn in (`field_colours(state)`; never read
   `field.colour` to draw): `OS.colour_rule` (`ColourRule` in `c.state`) by wavelength, angle,
   offset or the user's choice. Palette and hue picking: `raycrafter.palette` (gui.md).

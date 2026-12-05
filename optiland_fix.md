@@ -24,6 +24,22 @@ entry to "Retired".
 
 ## Active workarounds
 
+### The paraxial trace ignores a surface's interaction model (black boxes)
+- **Tracked in:** [evaluation#119](https://github.com/raycrafter-optical-design/evaluation/issues/119);
+  RayCrafter [#266](https://github.com/raycrafter-optical-design/raycrafter/issues/266).
+- **Where:** `raycrafter/core/black_box_paraxial.py` (the whole module), installed on a system
+  only if it holds a black box (`use_black_box_paraxial`).
+- **Problem (0.6.3):** `ParaxialRayTracer.trace_generic` and `Paraxial._interaction_matrix`
+  use radius and indices (or an Optiland "paraxial" surface's f), never the surface's
+  interaction model, so a black box has no power in focal lengths, focal points, pupils,
+  f-number, Seidel sums or the wavefront's reference sphere (the evaluation's
+  LSM54-850-in-system: OPD off by up to 1.25 waves).
+- **Workaround:** a `Paraxial` subclass whose tracer (a copy of 0.6.3's `trace_generic` with one
+  branch) and matrices use the box's own 2x2 matrix; reversed traces its inverse.
+- **Upstream status:** not filed yet (drafted for Rob in evaluation#119); same on `main` 2dfdd34.
+- **Remove when:** a release uses interaction models in the paraxial trace:
+  `test_optiland_still_needs_the_workaround` (`test_black_box.py`) then fails.
+
 ### Zemax reader ignores SQAP, COMM and non-stop DIAM
 - **Tracked in:** [evaluation#11](https://github.com/raycrafter-optical-design/evaluation/issues/11).
 - **Where:** `raycrafter/core/zmx_import_surfaces.py`
