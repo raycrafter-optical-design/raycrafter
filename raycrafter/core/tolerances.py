@@ -78,6 +78,7 @@ IDEAL_BASIS = "an ideal lens has no glass"
 FLAT_BASIS = "a flat element has no power"
 MOUNTING_BASIS = "the design's mounting tolerance"
 OWN_BASIS = "set for this lens"
+BLACK_BOX_BASIS = "a black box is known only as fitted"
 # The source's (#254): its defaults' assumptions, as ``tolerance_set`` explains them.
 SOURCE_BASIS = {
     "decentre_mm": "assumed: the source placed across the axis to 0.1 mm (on a post or in a cage)",
@@ -142,6 +143,9 @@ def lens_tolerances(state: OpticalState, element_index: int) -> LensTolerances:
     tolerances = state.tolerances
     own = tolerances.element_tolerances.get(lens.element_id, ElementTolerances())
     vendor = vendor_tolerances(lens)
+    # A black box's own errors are not known: only how it is mounted is toleranced
+    fixed = (0.0, BLACK_BOX_BASIS) if lens.is_black_box else (0.0, IDEAL_BASIS)
+    ideal = lens.is_paraxial or lens.is_black_box
     has_power = lens.is_paraxial or any(math.isfinite(s.radius) for s in lens.surfaces)
     if glass_count(lens) > 1:
         thickness = (vendor.doublet_centre_thickness_mm, vendor.doublet_thickness_basis)
@@ -152,14 +156,14 @@ def lens_tolerances(state: OpticalState, element_index: int) -> LensTolerances:
         "tilt_deg": (tolerances.tilt_deg, MOUNTING_BASIS),
         "gap_mm": (tolerances.gap_mm, MOUNTING_BASIS),
         "focal_length_percent": (
-            (vendor.focal_length_percent, vendor.focal_length_basis)
+            fixed
+            if lens.is_black_box
+            else (vendor.focal_length_percent, vendor.focal_length_basis)
             if has_power
             else (0.0, FLAT_BASIS)
         ),
-        "centre_thickness_mm": (0.0, IDEAL_BASIS) if lens.is_paraxial else thickness,
-        "wedge_deg": (0.0, IDEAL_BASIS)
-        if lens.is_paraxial
-        else (vendor.wedge_deg, vendor.wedge_basis),
+        "centre_thickness_mm": fixed if ideal else thickness,
+        "wedge_deg": fixed if ideal else (vendor.wedge_deg, vendor.wedge_basis),
     }
     values, basis = {}, {}
     for name in TOLERANCE_NAMES:

@@ -300,6 +300,11 @@ def _upgrade_from_version_26(data: dict) -> dict:
     return data
 
 
+def _upgrade_from_version_27(data: dict) -> dict:
+    """Version 28 added an element type, "black_box" (#266): older files have none."""
+    return data
+
+
 # Format version -> function that turns a file of that version into the next version's layout.
 UPGRADES: dict[int, Callable[[dict], dict]] = {
     1: _upgrade_from_version_1,
@@ -328,4 +333,5 @@ UPGRADES: dict[int, Callable[[dict], dict]] = {
     24: _upgrade_from_version_24,
     25: _upgrade_from_version_25,
     26: _upgrade_from_version_26,
+    27: _upgrade_from_version_27,
 }

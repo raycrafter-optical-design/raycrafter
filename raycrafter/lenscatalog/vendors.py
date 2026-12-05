@@ -4,7 +4,8 @@ Each vendor has a module in this package with ``VENDOR_NAME``, ``CATALOG_FILE_NA
 packaged data), ``BUILD_INPUT_PATH`` (where ``scripts/make_catalogs.py`` finds its full
 catalogue), ``PER_SURFACE_APERTURES`` (as ``CatalogEntry.per_surface_apertures``),
 ``exclusion_reason(part_number, lens_record)`` (records the build leaves out whatever their
-shape) and ``load_lenses()``. To add a vendor, write its module and add it
+shape) and ``load_lenses()``; and optionally ``package(folder)``, if its input is not a full
+catalogue. To add a vendor, write its module and add it
 to ``VENDORS``.
 """
 
@@ -12,10 +13,10 @@ from __future__ import annotations
 
 import functools
 
-from raycrafter.lenscatalog import edmund_optics, other, thorlabs
+from raycrafter.lenscatalog import edmund_optics, other, thorlabs, whitebox
 from raycrafter.lenscatalog.catalog import LensCatalog
 
-VENDORS = (thorlabs, edmund_optics, other)  # the order lenses are listed and matched in
+VENDORS = (thorlabs, edmund_optics, other, whitebox)  # the order lenses are listed and matched in
 
 
 def vendor_code(vendor_name: str | None) -> str | None:

@@ -42,16 +42,19 @@ from dataclasses import replace
 import numpy as np
 
 from raycrafter.core import assemblies, gaps
+from raycrafter.core.black_box import check_black_box_wavelengths
 from raycrafter.core.prescription import prescription_from_zmx_text
 from raycrafter.core.state import (
     AXIS_START_Z,
     AnyElement,
+    LensSurface,
     OpticalState,
     PlacedLens,
     is_thin_insert,
     new_element_id,
 )
 from raycrafter.core.stop import take_up_own_stop
+from raycrafter.lenscatalog import whitebox
 from raycrafter.lenscatalog.catalog import CatalogEntry
 
 INITIAL_LENS_Z = 100.0  # mm, front vertex of the first lens
@@ -69,15 +72,34 @@ Z_TOLERANCE_MM = 1e-9  # positions may differ by rounding
 
 def make_lens(entry: CatalogEntry, front_z: float = INITIAL_LENS_Z) -> PlacedLens:
     """A catalogue lens at the given front-vertex z, not yet on the bench."""
+    is_black_box = entry.vendor == whitebox.VENDOR_NAME
     return PlacedLens(
         part_number=entry.part_number,
-        surfaces=prescription_from_zmx_text(entry.zmx_text, entry.per_surface_apertures),
+        surfaces=(
+            black_box_surfaces(entry.part_number)
+            if is_black_box
+            else prescription_from_zmx_text(entry.zmx_text, entry.per_surface_apertures)
+        ),
         semi_aperture=entry.semi_aperture,
         z=front_z,
         is_negative=entry.is_negative,
         vendor=entry.vendor,
         mount_type=entry.mount_type,
+        black_box=entry.part_number if is_black_box else None,
     )
+
+
+def black_box_surfaces(part_number: str) -> list[LensSurface]:
+    """A black box's two flat surfaces in air: the front of its body and its output plane.
+
+    The part is as long as the body, so it is spaced and drawn as such; the rays are bent by
+    the box (``black_box.BlackBoxInteraction``, put on the first in ``optic_builder``).
+    """
+    length_mm, semi_aperture_mm = whitebox.body(part_number)
+    return [
+        LensSurface(math.inf, length_mm, "air", semi_aperture_mm=semi_aperture_mm),
+        LensSurface(math.inf, 0.0, "air", semi_aperture_mm=semi_aperture_mm),
+    ]
 
 
 def make_paraxial_lens(
@@ -362,6 +384,7 @@ def append_element(state: OpticalState, new_element: AnyElement) -> None:
         If the new element is a lens and the gap to the image plane is locked, as it would
         split that gap, or an aperture and that gap has no room for it.
     """
+    check_black_box_wavelengths([new_element], [light.wavelength_nm for light in state.fields])
     _give_own_ids(state, [new_element])
     elements = state.elements
     splits_image_gap = is_thin_insert(new_element) and bool(elements) and state.image_gap_locked
@@ -532,6 +555,7 @@ def insert_elements(
     """
     for element in new_elements:
         check_position(element.z)
+    check_black_box_wavelengths(new_elements, [light.wavelength_nm for light in state.fields])
     elements = state.elements
     lone_aperture = len(new_elements) == 1 and is_thin_insert(new_elements[0])
     new_index = _insertion_index(elements, new_elements)

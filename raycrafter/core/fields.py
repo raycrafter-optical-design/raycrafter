@@ -13,6 +13,7 @@ from dataclasses import replace
 import numpy as np
 
 from raycrafter.core import media, scan_mirror
+from raycrafter.core.black_box import check_black_box_wavelengths
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.state import (
     AXIS_START_Z,
@@ -280,6 +281,8 @@ def set_field_value(
     try:
         # An NA (or the wavelength the medium's index is taken at) may no longer fit the medium.
         media.check_numerical_apertures(state)
+        # A black box may have no data at a new wavelength.
+        check_black_box_wavelengths(state.lenses, [light.wavelength_nm for light in state.fields])
     except ValueError:
         for light, old_value, old_pivot in zip(sharing, old_values, old_pivots, strict=True):
             setattr(light, attribute, old_value)

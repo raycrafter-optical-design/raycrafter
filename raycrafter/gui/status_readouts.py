@@ -6,6 +6,7 @@ from PyQt6.QtWidgets import QLabel
 
 from raycrafter.core.analysis import FastTrace, airy_radius
 from raycrafter.core.beam_profile import airy_name, airy_note
+from raycrafter.core.black_box_notes import black_box_warnings
 from raycrafter.core.collimation import CollimationResult
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.plot_geometry import (
@@ -96,6 +97,7 @@ class StatusReadouts(QLabel):
         else:
             readouts += self._image_readouts(model, fast_trace)
         readouts += stop_warnings(state, fast_trace.stop_values, self._stop_clipped_by)
+        readouts += black_box_warnings(state)
         self.setText("   ".join(readouts))
         if collimated:
             self.setToolTip(COLLIMATED_TOOLTIP)

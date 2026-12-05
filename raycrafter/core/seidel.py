@@ -62,6 +62,7 @@ TERM_TITLES = {
     "CT": "lateral colour",
 }
 IDEAL_LENS_REASON = "Seidel coefficients need real surfaces: this design has an ideal lens"
+BLACK_BOX_REASON = "Seidel coefficients need real surfaces: this design has a black box"
 AFOCAL_REASON = "Seidel coefficients need an image: this design's output is collimated"
 NO_LENS_REASON = "No lens on the bench"
 
@@ -151,6 +152,8 @@ def _unavailable_reason(state: OpticalState) -> str:
         return NO_LENS_REASON
     if any(lens.is_paraxial for lens in state.lenses):
         return IDEAL_LENS_REASON
+    if any(lens.is_black_box for lens in state.lenses):
+        return BLACK_BOX_REASON
     if has_afocal_output(state):
         return AFOCAL_REASON
     return why_no_sweep(state)

@@ -123,6 +123,10 @@ class PlacedLens:
         benches that differ only in ids are the same design.
     window : WindowSpec or None
         Set only for a window, a flat plate RayCrafter makes itself (#185).
+    black_box : str or None
+        Set only for a black-box lens (#266): the part number of its packaged surrogate
+        (``raycrafter.lenscatalog.whitebox``). Its two surfaces are flat and in air, the front
+        of its body and its output plane; the box itself bends the rays (``core.black_box``).
     medium_after : str
         What fills the gap behind this element, up to the next one or the image plane: "air"
         (the default), or a medium such as water (see ``raycrafter.core.media``, #186).
@@ -146,6 +150,7 @@ class PlacedLens:
     is_back_aperture: bool = False
     element_id: str = field(default_factory=new_element_id, compare=False)
     window: WindowSpec | None = None
+    black_box: str | None = None
     medium_after: str = "air"
     label: str = ""
 
@@ -153,6 +158,11 @@ class PlacedLens:
     def is_paraxial(self) -> bool:
         """True for an ideal thin (paraxial) lens rather than a catalogue lens."""
         return self.paraxial_focal_length_mm is not None
+
+    @property
+    def is_black_box(self) -> bool:
+        """True for a vendor's black-box lens, traced by a fitted surrogate (#266)."""
+        return self.black_box is not None
 
     @property
     def name(self) -> str:

@@ -33,6 +33,7 @@ from raycrafter.control.tolerance_tools import ToleranceTools
 from raycrafter.control.wavefront_tools import WavefrontTools
 from raycrafter.control.window_tools import WindowTools, window_properties
 from raycrafter.core import analysis, availability, media, scan_mirror
+from raycrafter.core.black_box_notes import black_box_warnings
 from raycrafter.core.examples import EXAMPLES
 from raycrafter.core.gaps import SOURCE_GAP_INDEX
 from raycrafter.core.model import INITIAL_LENS_Z, LENS_GAP_MM, OpticalModel
@@ -474,6 +475,10 @@ class DesignTools(
     def get_summary(self) -> dict:
         """First-order properties and the spot of every field at the current image plane.
 
+        ``warnings`` says which fields have rays outside the beam a black box was fitted to:
+        those are not traced on, so they are missing from the spots, though the lens itself
+        may pass them.
+
         The focal lengths and f-number are null for an afocal system, such as a beam expander,
         or one that is afocal but for a small error in its spacing.
         """
@@ -512,6 +517,7 @@ class DesignTools(
             "beam_is_clipped": None if f_number is None else f_number.beam_is_clipped,
             "image_z_mm": json_number(state.image_z),
             "spots": spot_results,
+            "warnings": black_box_warnings(state),
         }
 
     def get_plot(self, kind: str) -> bytes:

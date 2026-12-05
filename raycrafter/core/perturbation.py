@@ -247,6 +247,8 @@ def _changed_lens(lens: PlacedLens, errors: ElementErrors) -> PlacedLens:
     unflipped with its surfaces in the order the light meets them, so that "first glass" means
     the first the light meets."""
     scale = 1.0 + errors.focal_length_percent / 100.0
+    if lens.is_black_box:
+        return lens  # its surrogate is as fitted: its power and length cannot be changed
     if lens.is_paraxial:
         assert lens.paraxial_focal_length_mm is not None  # a paraxial lens has one
         return replace(lens, paraxial_focal_length_mm=lens.paraxial_focal_length_mm * scale)

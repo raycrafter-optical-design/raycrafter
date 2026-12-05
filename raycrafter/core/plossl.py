@@ -43,6 +43,8 @@ def reason_not_possible(state: OpticalState, element_index: int) -> str | None:
         return "Only a lens can be made into a Plossl pair"
     if lens.is_paraxial:
         return "A paraxial lens cannot be made into a Plossl pair"
+    if lens.is_black_box:
+        return "A black box cannot be made into a Plossl pair"
     if lens.is_negative:
         return "A Plossl pair needs a positive lens"
     if lens.assembly_id is not None:
@@ -198,7 +200,7 @@ def replace_plossl_pair(state: OpticalState, element_index: int, new_lens: Place
     """
     if not assemblies.in_plossl_pair(state, element_index):
         raise ValueError("This lens is not one of a Plossl pair")
-    if new_lens.is_negative or new_lens.is_paraxial:
+    if new_lens.is_negative or new_lens.is_paraxial or new_lens.is_black_box:
         raise ValueError(
             f"A Plossl pair needs a positive catalogue lens, and {new_lens.part_number} is not"
         )

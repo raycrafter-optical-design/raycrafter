@@ -29,6 +29,7 @@ from __future__ import annotations
 
 import json
 import math
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from itertools import product
 from pathlib import Path
@@ -221,6 +222,16 @@ class Surrogate:
         self._interpolated[wavelength_um] = entry
         return entry
 
+    def drawn_semi_aperture_mm(self, wavelength_um: float) -> float:
+        """How wide (half, mm) to draw the box: the widest the fitted beam is, on the input
+        plane or where its edge rays leave the output plane (the box blocks none of them)."""
+        radius, sine = self.domain.radius_mm, self.domain.sine
+        edges = np.array(
+            [[0.0, y, 0.0, m] for y in (-radius, 0.0, radius) for m in (-sine, 0.0, sine)]
+        )
+        out, _ = self.at(wavelength_um).transfer(edges)
+        return float(max(radius, np.nanmax(np.abs(out[:, 1]))))
+
     def paraxial(self, wavelength_um: float) -> dict[str, float]:
         """First-order numbers at ``wavelength_um`` (z from the input plane, mm), from the fit's
         own on-axis matrix."""
@@ -235,6 +246,32 @@ class Surrogate:
             "rear_principal_plane_z_mm": float(back_focus_z - focal_length),
             "front_principal_plane_z_mm": float(front_focus_z + focal_length),
         }
+
+
+def check_black_box_wavelengths(elements: Iterable[Any], wavelengths_nm: Iterable[float]) -> None:
+    """Refuse beams of a wavelength a black box among ``elements`` has no data for.
+
+    Raises
+    ------
+    ValueError
+        Naming the box, the wavelengths it covers and the beam's.
+    """
+    # Imported here: the catalogue is imported by ``raycrafter.core`` as that loads
+    from raycrafter.lenscatalog import whitebox
+
+    wanted_nm = list(wavelengths_nm)
+    for element in elements:
+        part_number = getattr(element, "black_box", None)  # apertures and mirrors have none
+        if part_number is None:
+            continue
+        low_um, high_um = whitebox.surrogate(part_number).wavelength_range_um
+        for nm in wanted_nm:
+            slack_um = WAVELENGTH_TOLERANCE_UM
+            if not low_um - slack_um <= nm / 1000.0 <= high_um + slack_um:
+                raise ValueError(
+                    f"The black box {element.name} is known only from {low_um * 1000:g} to "
+                    f"{high_um * 1000:g} nm, and a beam is at {nm:g} nm"
+                )
 
 
 def interpolate(

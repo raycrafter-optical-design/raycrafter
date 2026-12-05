@@ -46,6 +46,8 @@ from optiland.physical_apertures import (
 )
 
 from raycrafter.core import glass_catalogues, materials
+from raycrafter.core.black_box import BlackBoxInteraction, check_black_box_wavelengths
+from raycrafter.core.black_box_paraxial import use_black_box_paraxial
 from raycrafter.core.image_surface import (
     image_shape,
 )
@@ -69,6 +71,7 @@ from raycrafter.core.state import (
     PlacedMirror,
 )
 from raycrafter.core.stop import filled_stop, stop_surface_number
+from raycrafter.lenscatalog import whitebox
 
 # How closely a ray is placed on a toroidal image; Optiland's own default is 1e-6 mm.
 TOROID_TOLERANCE_MM = 1e-10
@@ -386,6 +389,11 @@ def _add_element_and_image_surfaces(optic: Optic, state: OpticalState) -> None:
             surface_index += 1
             continue
 
+        if element.is_black_box:
+            _add_black_box(optic, state, element, surface_index, gap_after, is_stop)
+            surface_index += element.surface_count
+            continue
+
         surfaces = element.surfaces_in_use()
         semi_apertures_mm = element.surface_semi_apertures_mm()
         # Fields launched as typed are centred on the first lens's front, where Optiland's
@@ -414,6 +422,51 @@ def _add_element_and_image_surfaces(optic: Optic, state: OpticalState) -> None:
     _add_image_surface(optic, state, surface_index, state.image_medium())
     # A build with misaligned lenses (a tolerance analysis, ``perturbation``) has them moved.
     misalign(optic, state)
+    # Optiland's paraxial calculations do not see a black box (``black_box_paraxial``).
+    use_black_box_paraxial(optic)
+
+
+def _add_black_box(
+    optic: Optic,
+    state: OpticalState,
+    box: PlacedLens,
+    surface_index: int,
+    gap_after: float,
+    is_stop: bool,
+) -> None:
+    """Add a black box (#266): the front of its body, where the surrogate bends the rays
+    (``black_box.BlackBoxInteraction``), and its output plane, from which they go on.
+
+    Neither surface has a rim: what the lens blocks, the surrogate blocks. A surrogate was
+    fitted in air, at its own wavelengths, so a box with another medium either side, or a
+    beam of a wavelength it has no data for, is refused with ``ValueError``.
+
+    Raises
+    ------
+    ValueError
+        For a box in a medium other than air, or a field the box has no data for.
+    """
+    assert box.black_box is not None  # only boxes come here
+    surrogate = whitebox.surrogate(box.black_box)
+    index = state.elements.index(box)
+    in_front = state.medium_at_source() if index == 0 else state.elements[index - 1].medium_after
+    if in_front != materials.AIR or box.medium_after != materials.AIR:
+        raise ValueError(f"The black box {box.name} must have air on both sides.")
+    check_black_box_wavelengths([box], [light.wavelength_nm for light in state.fields])
+    optic.surfaces.add(
+        index=surface_index,
+        radius=np.inf,
+        thickness=surrogate.body_length_mm,
+        is_stop=is_stop,
+        **_material(materials.AIR),
+    )
+    box_surface = optic.surfaces.surfaces[surface_index]
+    box_surface.interaction_model = BlackBoxInteraction(
+        box_surface, surrogate, surrogate.lens_front_z_mm
+    )
+    optic.surfaces.add(
+        index=surface_index + 1, radius=np.inf, thickness=gap_after, **_material(materials.AIR)
+    )
 
 
 def _add_image_surface(optic: Optic, state: OpticalState, index: int, medium: str) -> None:
