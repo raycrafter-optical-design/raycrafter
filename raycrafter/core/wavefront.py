@@ -776,7 +776,11 @@ def _trace_lights(
             wave.unavailable_reason = "No light gets through"
             continue
         positions, directions = end[own], direction[own]
-        chief_chosen = arrived[own][0]
+        chief_chosen = bool(
+            np.isfinite(end[own][0]).all()
+            and np.isfinite(direction[own][0]).all()
+            and np.isfinite(path[own][0])
+        )
         point = (
             chief.point
             if chief
