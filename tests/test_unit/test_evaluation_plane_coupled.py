@@ -33,7 +33,16 @@ def test_the_same_results_as_before(now, before):
         if value.dtype.kind in "US":
             assert str(now[name]) == str(value), name
         else:
-            np.testing.assert_allclose(now[name], value, rtol=1e-12, atol=1e-15, err_msg=name)
+            # The baseline was saved on macOS. Linux's maths library and BLAS differ in the last
+            # few bits, which the traces amplify to about 1e-11 of a quantity's size, and which
+            # leave the zeros (a peak at the centre, a centroid on the axis) at rounding noise
+            # of 1e-16 or more. A real change in a result is many orders of magnitude larger,
+            # so the tolerance is 1e-9 of the quantity's size plus 1e-12 (mm or um, far below
+            # anything the designs resolve).
+            scale = float(np.nanmax(np.abs(value))) if np.isfinite(value).any() else 0.0
+            np.testing.assert_allclose(
+                now[name], value, rtol=1e-9, atol=1e-9 * scale + 1e-12, err_msg=name
+            )
 
 
 def test_a_plane_coupled_again_gives_the_same_results(now):
