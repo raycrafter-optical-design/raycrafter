@@ -312,18 +312,17 @@ def test_the_field_window_switches_the_design_to_object_points(application):
     assert window.side_view.source_label.toPlainText() == "source"
 
 
-def shows_its_longest_text(box) -> bool:
-    """Whether a drop-down or spin box is wide enough for its longest text.
+def holds_its_longest_value(spin_box) -> bool:
+    """Whether a spin box's text field (its line edit, where the text is drawn) is wide
+    enough for the widest value of its range.
 
-    Compared with the font's own measure of the text, not with ``sizeHint()``: the offscreen
-    platform (Linux CI) computes size hints differently from a real window system.
+    Measured on the line edit, not with ``sizeHint()``: Linux CI lays the box out at its
+    least width, 2 px short of its size hint (#262).
     """
-    metrics = box.fontMetrics()
-    if hasattr(box, "count"):
-        texts = [box.itemText(index) for index in range(box.count())]
-    else:
-        texts = [box.text()]
-    return box.width() >= max(metrics.horizontalAdvance(text) for text in texts)
+    ends = (spin_box.minimum(), spin_box.maximum())
+    texts = [spin_box.prefix() + spin_box.textFromValue(end) + spin_box.suffix() for end in ends]
+    widest_px = max(spin_box.fontMetrics().horizontalAdvance(text) for text in texts)
+    return spin_box.lineEdit().contentsRect().width() >= widest_px
 
 
 def shows_a_line_of_text(widget) -> bool:
@@ -336,8 +335,8 @@ def test_the_light_drop_downs_fit_their_text_in_a_wider_font(application):
     for box in (editor.light_kind_box, editor.profile_box):
         box.setStyleSheet("font-size: 15px")  # wider than Linux's, with room to spare
     application.processEvents()
-    for box in (editor.light_kind_box, editor.profile_box):
-        assert shows_its_longest_text(box)
+    for box in (editor.light_kind_box, editor.profile_box):  # #133: they grow with the font
+        assert box.width() >= box.sizeHint().width()
 
 
 # ------------------------------------------------------------------ the scan mirror (#79)
@@ -359,6 +358,8 @@ def test_the_scan_mirror_turns_the_panel_into_a_scan_and_moves_nothing(applicati
     count_box = editor.mirror_boxes["angle_count"]
     assert shown(editor.value_sliders["diameter_mm"]) and not shown(count_box)
     before = places(editor)
+    drop_downs = (editor.light_kind_box, editor.profile_box)
+    widths_before = [box.width() for box in drop_downs]
 
     editor.mirror_box.setChecked(True)
     window.recompute_and_redraw()
@@ -366,8 +367,10 @@ def test_the_scan_mirror_turns_the_panel_into_a_scan_and_moves_nothing(applicati
     assert places(editor) == before
     for widget in (editor.colour_rule_box, editor.rays_box, count_box):  # none is squeezed
         assert shows_a_line_of_text(widget)
-    for box in (editor.light_kind_box, editor.profile_box):  # nor is a drop-down's text cut
-        assert shows_its_longest_text(box)
+    # Nor is a drop-down narrowed by the mirror's rows (that they fit their text is the test
+    # above). Not their size hints: Linux CI lays them out at their least width, a few px
+    # short of those (#262).
+    assert all(box.width() >= width for box, width in zip(drop_downs, widths_before, strict=True))
     assert shown(editor.mirror_sliders["minor_diameter_mm"]) and shown(count_box)
     assert shown(editor.mirror_sliders["max_scan_angle_deg"])
     assert not shown(editor.value_sliders["diameter_mm"])
@@ -415,7 +418,7 @@ def test_the_fill_factor_shows_with_a_gaussian_beam_and_can_be_undone(applicatio
     window.recompute_and_redraw()
     application.processEvents()
     assert editor.fill_group.isVisibleTo(editor) and editor.fill_box.value() == 1.0
-    assert shows_its_longest_text(editor.fill_box)
+    assert holds_its_longest_value(editor.fill_box)
     rms_at_1 = window.model.trace_fast().spot.rms_radius
 
     editor.fill_box.setValue(2.0)
