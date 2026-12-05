@@ -759,10 +759,7 @@ def _trace_lights(
     direction = np.column_stack([np.asarray(getattr(rays, name), dtype=float) for name in "LMN"])
     # Optiland's optical path, put right for ideal lenses (WORKAROUND: ideal_lens_path).
     groups = [slice(n * pupil_x.size, (n + 1) * pupil_x.size) for n in range(len(lights))]
-    wavelengths_nm = [light.wavelength_nm for light in lights]
-    path = np.asarray(rays.opd, dtype=float) + path_correction(
-        state, optic, groups, arrived, wavelengths_nm
-    )
+    path = np.asarray(rays.opd, dtype=float) + path_correction(state, optic, lights, groups)
     # The rays are straight behind the last lens; a fold mirror there bends nothing.
     to_last_mm = state.last_back_z_ignoring_mirrors() - state.image_z
     source_medium = state.medium_at_source()

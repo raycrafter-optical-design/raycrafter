@@ -9,8 +9,14 @@ import pytest
 
 from raycrafter.api import Bench
 from raycrafter.core import wavefront
-from raycrafter.core.ideal_lens_path import POLYNOMIAL_DEGREE, _degree_for, _path_added
-from raycrafter.core.wavefront import trace_wavefronts
+from raycrafter.core.ideal_lens_path import (
+    POLYNOMIAL_DEGREE,
+    _degree_for,
+    _path_added,
+    fit_slopes,
+)
+from raycrafter.core.state import BeamField
+from raycrafter.core.wavefront import trace_pupil_points, trace_wavefronts
 
 
 def collimated(pivot_in_front_mm: float) -> Bench:
@@ -98,6 +104,11 @@ DESIGNS = {
 }
 
 
+def path_added(x, y, slope_x, slope_y, focal_length, before, after):
+    """What ``_path_added`` gives for rays arriving at (x, y) with these slopes, fitted to them."""
+    return _path_added(x, y, fit_slopes(x, y, slope_x, slope_y), focal_length, before, after)
+
+
 def waves_of(bench: Bench):
     state = bench.state()
     return trace_wavefronts(state, list(state.fields), 33)
@@ -115,7 +126,7 @@ def test_optiland_still_needs_the_workaround(monkeypatch):
     monkeypatch.setattr(
         wavefront,
         "path_correction",
-        lambda _state, _optic, _groups, arrived, _wavelengths=None: 0.0 * arrived,
+        lambda _state, _optic, _lights, groups: np.zeros(groups[-1].stop),
     )
 
     off_axis = waves_of(collimated(0.0))[1]
@@ -144,7 +155,7 @@ def test_a_spherical_wave_gets_the_path_of_a_perfect_image(before, after):
     image_x = -before * source_x / distance / after * image_distance
     image_y = -before * source_y / distance / after * image_distance
 
-    added = _path_added(x, y, slope_x, slope_y, np.ones(x.size, bool), focal_length, before, after)
+    added = path_added(x, y, slope_x, slope_y, focal_length, before, after)
 
     path_in = before * np.sqrt((x - source_x) ** 2 + (y - source_y) ** 2 + distance**2)
     path_out = after * np.sqrt((image_x - x) ** 2 + (image_y - y) ** 2 + image_distance**2)
@@ -193,7 +204,7 @@ def test_an_aberrated_wave_gets_the_integral_of_the_change_in_direction_cosines(
     slope_x, slope_y = arriving(x, y)
     total = integral_from_the_vertex(focal_length, x, y, arriving)
 
-    added = _path_added(x, y, slope_x, slope_y, np.ones(x.size, bool), focal_length, 1.0, 1.0)
+    added = path_added(x, y, slope_x, slope_y, focal_length, 1.0, 1.0)
 
     assert added == pytest.approx(total, abs=1e-7)
 
@@ -209,29 +220,11 @@ def test_a_strongly_aberrated_wave_is_followed_to_a_fraction_of_a_wave():
     slope_x, slope_y = strongly_aberrated(x, y)
     total = integral_from_the_vertex(focal_length, x, y, strongly_aberrated)
 
-    added = _path_added(x, y, slope_x, slope_y, np.ones(x.size, bool), focal_length, 1.0, 1.0)
+    added = path_added(x, y, slope_x, slope_y, focal_length, 1.0, 1.0)
 
     # 1e-4 mm is 0.2 waves at 555 nm; the path added is some 1.5 mm.
     assert np.sqrt(np.mean((added - total) ** 2)) < 2e-5
     assert np.ptp(total) > 0.5
-
-
-def test_the_path_of_a_ray_does_not_depend_on_the_other_rays_traced_with_it():
-    """The same rays with and without half of the others: the same path (the old fit to every
-    ray's slopes moved it, #233)."""
-    focal_length = 12.5
-    line = np.linspace(-11.0, 11.0, 45)
-    grid_x, grid_y = np.meshgrid(line, line + 1.0)
-    inside = grid_x**2 + (grid_y - 1.0) ** 2 <= 11.0**2
-    x, y = grid_x[inside], grid_y[inside]
-    slope_x, slope_y = strongly_aberrated(x, y)
-    everything = np.ones(x.size, bool)
-    every_other = np.arange(x.size) % 2 == 0
-
-    with_all = _path_added(x, y, slope_x, slope_y, everything, focal_length, 1.0, 1.0)
-    with_half = _path_added(x, y, slope_x, slope_y, every_other, focal_length, 1.0, 1.0)
-
-    assert with_half == pytest.approx(with_all, abs=2e-5)
 
 
 def test_a_beam_far_from_the_axis_is_integrated_from_its_own_middle():
@@ -248,7 +241,7 @@ def test_a_beam_far_from_the_axis_is_integrated_from_its_own_middle():
     image_x = -before * -10.0 / distance / after * image_distance
     image_y = -before * 5.0 / distance / after * image_distance
 
-    added = _path_added(x, y, slope_x, slope_y, np.ones(x.size, bool), focal_length, before, after)
+    added = path_added(x, y, slope_x, slope_y, focal_length, before, after)
 
     path_in = before * np.sqrt((x + 10.0) ** 2 + (y - 5.0) ** 2 + distance**2)
     path_out = after * np.sqrt((image_x - x) ** 2 + (image_y - y) ** 2 + image_distance**2)
@@ -260,7 +253,7 @@ def test_a_plane_wave_along_the_axis_gets_optilands_path():
     zero = np.zeros(x.size)
     focal_length = 50.0
 
-    added = _path_added(x, y, zero, zero, np.ones(x.size, bool), focal_length, 1.0, 1.0)
+    added = path_added(x, y, zero, zero, focal_length, 1.0, 1.0)
 
     # The integral starts at the lens's axis point, where Optiland's path is zero.
     assert added == pytest.approx(focal_length - np.sqrt(x**2 + y**2 + focal_length**2), abs=1e-9)
@@ -318,7 +311,7 @@ def test_the_path_added_matches_zemax_for_an_aberrated_beam_on_the_axis():
     slope_x = np.outer(np.cos(angles), ZEMAX_FAN_SLOPE).ravel()
     slope_y = np.outer(np.sin(angles), ZEMAX_FAN_SLOPE).ravel()
 
-    added = _path_added(x, y, slope_x, slope_y, np.ones(x.size, bool), 12.5, 1.0, 1.0)
+    added = path_added(x, y, slope_x, slope_y, 12.5, 1.0, 1.0)
 
     expected = np.tile(ZEMAX_FAN_ADDED_MM, angles.size)
     assert np.max(np.abs(added - expected)) < 0.001 * 0.555e-3
@@ -353,3 +346,275 @@ def test_zemax_bends_rays_by_the_slope_rule_off_axis_too():
 
     assert after_l / after_n == pytest.approx(slope_x, abs=1e-8)
     assert after_m / after_n == pytest.approx(slope_y, abs=1e-8)
+
+
+def aberrated_singlet_bench() -> Bench:
+    """The evaluation repo's probe design (``ideal_lens_behind_aberrated_singlet``): a 20 mm
+    collimated beam at 555 nm, fields 0, 5 and 10 degrees, into a Thorlabs LB1811-B singlet and
+    3.2 mm behind it an ideal f = 12.5 mm lens, 25 mm wide. The light reaches the ideal lens
+    with 18 waves rms of spherical aberration."""
+    bench = Bench(empty=True)
+    bench.add_lens("LB1811-B", 100.0)
+    bench.add_paraxial_lens(12.5, 110.0, diameter_mm=25.0)
+    bench.lock_source_gap(False)
+    bench.set_source_z(100.0)
+    bench.set_field(0, diameter_mm=20.0, wavelength_nm=555.0)
+    bench.add_field(angle_deg=5.0, diameter_mm=20.0, wavelength_nm=555.0)
+    bench.add_field(angle_deg=10.0, diameter_mm=20.0, wavelength_nm=555.0)
+    bench.set_image_z(118.45775635549037)
+    return bench
+
+
+# Zemax's per-ray OPD at the image (OpticStudio 24.1.3, the same design, Paraxial OPD mode 1,
+# ``Zemax_reference_output/as_exported/rays_at_image.csv`` and
+# ``rays_at_image_sagittal_fan.csv``, #233): on each field the tangential fan (px = 0, py from
+# -1 to 1) and the sagittal fan (py = 0, px from -1 to 1) in steps of 0.1 of the pupil.
+ZEMAX_OPD_ROWS = np.array(
+    [  # field, px, py, Zemax's opd (waves)
+        [1, 0.00, -1.00, -60.4662547],
+        [1, 0.00, -0.90, -68.1542622],
+        [1, 0.00, -0.80, -69.5645359],
+        [1, 0.00, -0.70, -65.5524473],
+        [1, 0.00, -0.60, -57.1835607],
+        [1, 0.00, -0.50, -45.7717698],
+        [1, 0.00, -0.40, -32.8767153],
+        [1, 0.00, -0.30, -20.2327345],
+        [1, 0.00, -0.20, -9.59225956],
+        [1, 0.00, -0.10, -2.49339481],
+        [1, 0.00, 0.00, 0],
+        [1, 0.00, 0.10, -2.49339481],
+        [1, 0.00, 0.20, -9.59225956],
+        [1, 0.00, 0.30, -20.2327345],
+        [1, 0.00, 0.40, -32.8767153],
+        [1, 0.00, 0.50, -45.7717698],
+        [1, 0.00, 0.60, -57.1835607],
+        [1, 0.00, 0.70, -65.5524473],
+        [1, 0.00, 0.80, -69.5645359],
+        [1, 0.00, 0.90, -68.1542622],
+        [1, 0.00, 1.00, -60.4662547],
+        [1, -1.00, 0.00, -60.4662547],
+        [1, -0.90, 0.00, -68.1542622],
+        [1, -0.80, 0.00, -69.5645359],
+        [1, -0.70, 0.00, -65.5524473],
+        [1, -0.60, 0.00, -57.1835607],
+        [1, -0.50, 0.00, -45.7717698],
+        [1, -0.40, 0.00, -32.8767153],
+        [1, -0.30, 0.00, -20.2327345],
+        [1, -0.20, 0.00, -9.59225956],
+        [1, -0.10, 0.00, -2.49339481],
+        [1, 0.00, 0.00, 0],
+        [1, 0.00, 0.00, 0],
+        [1, 0.10, 0.00, -2.49339481],
+        [1, 0.20, 0.00, -9.59225956],
+        [1, 0.30, 0.00, -20.2327345],
+        [1, 0.40, 0.00, -32.8767153],
+        [1, 0.50, 0.00, -45.7717698],
+        [1, 0.60, 0.00, -57.1835607],
+        [1, 0.70, 0.00, -65.5524473],
+        [1, 0.80, 0.00, -69.5645359],
+        [1, 0.90, 0.00, -68.1542622],
+        [1, 1.00, 0.00, -60.4662547],
+        [2, 0.00, -1.00, -2.90439013],
+        [2, 0.00, -0.90, -21.4894725],
+        [2, 0.00, -0.80, -32.8698666],
+        [2, 0.00, -0.70, -37.823357],
+        [2, 0.00, -0.60, -37.3090669],
+        [2, 0.00, -0.50, -32.5185866],
+        [2, 0.00, -0.40, -24.9001658],
+        [2, 0.00, -0.30, -16.1260502],
+        [2, 0.00, -0.20, -7.97880375],
+        [2, 0.00, -0.10, -2.15248297],
+        [2, 0.00, 0.00, 0],
+        [2, 0.00, 0.10, -2.2951035],
+        [2, 0.00, 0.20, -9.09070008],
+        [2, 0.00, 0.30, -19.7269436],
+        [2, 0.00, 0.40, -32.9832403],
+        [2, 0.00, 0.50, -47.313609],
+        [2, 0.00, 0.60, -61.0858531],
+        [2, 0.00, 0.70, -72.7643308],
+        [2, 0.00, 0.80, -81.0126141],
+        [2, 0.00, 0.90, -84.7232818],
+        [2, 0.00, 1.00, -82.99786],
+        [2, -1.00, 0.00, -52.1130029],
+        [2, -0.90, 0.00, -60.8605263],
+        [2, -0.80, 0.00, -63.3735315],
+        [2, -0.70, 0.00, -60.4800165],
+        [2, -0.60, 0.00, -53.2143326],
+        [2, -0.50, 0.00, -42.8533344],
+        [2, -0.40, 0.00, -30.9136304],
+        [2, -0.30, 0.00, -19.0824455],
+        [2, -0.20, 0.00, -9.06519693],
+        [2, -0.10, 0.00, -2.35912158],
+        [2, 0.00, 0.00, 0],
+        [2, 0.00, 0.00, 0],
+        [2, 0.10, 0.00, -2.35912158],
+        [2, 0.20, 0.00, -9.06519693],
+        [2, 0.30, 0.00, -19.0824455],
+        [2, 0.40, 0.00, -30.9136304],
+        [2, 0.50, 0.00, -42.8533344],
+        [2, 0.60, 0.00, -53.2143326],
+        [2, 0.70, 0.00, -60.4800165],
+        [2, 0.80, 0.00, -63.3735315],
+        [2, 0.90, 0.00, -60.8605263],
+        [2, 1.00, 0.00, -52.1130029],
+        [3, 0.00, -1.00, 90.2774449],
+        [3, 0.00, -0.90, 55.608974],
+        [3, 0.00, -0.80, 29.2560062],
+        [3, 0.00, -0.70, 10.5271309],
+        [3, 0.00, -0.60, -1.39011775],
+        [3, 0.00, -0.50, -7.4878247],
+        [3, 0.00, -0.40, -8.98702817],
+        [3, 0.00, -0.30, -7.34761775],
+        [3, 0.00, -0.20, -4.21089046],
+        [3, 0.00, -0.10, -1.25859984],
+        [3, 0.00, 0.00, 0],
+        [3, 0.00, 0.10, -1.53567275],
+        [3, 0.00, 0.20, -6.37292383],
+        [3, 0.00, 0.30, -14.3593158],
+        [3, 0.00, 0.40, -24.7557828],
+        [3, 0.00, 0.50, -36.4145101],
+        [3, 0.00, 0.60, -47.9934769],
+        [3, 0.00, 0.70, -58.1433703],
+        [3, 0.00, 0.80, -65.6310486],
+        [3, 0.00, 0.90, -69.3948096],
+        [3, 0.00, 1.00, -68.5465198],
+        [3, -1.00, 0.00, -26.8323166],
+        [3, -0.90, 0.00, -38.775369],
+        [3, -0.80, 0.00, -44.6202735],
+        [3, -0.70, 0.00, -45.1104086],
+        [3, -0.60, 0.00, -41.1845005],
+        [3, -0.50, 0.00, -34.0064233],
+        [3, -0.40, 0.00, -24.9617716],
+        [3, -0.30, 0.00, -15.5944389],
+        [3, -0.20, 0.00, -7.46683944],
+        [3, -0.10, 0.00, -1.9519041],
+        [3, 0.00, 0.00, 0],
+        [3, 0.00, 0.00, 0],
+        [3, 0.10, 0.00, -1.9519041],
+        [3, 0.20, 0.00, -7.46683944],
+        [3, 0.30, 0.00, -15.5944389],
+        [3, 0.40, 0.00, -24.9617716],
+        [3, 0.50, 0.00, -34.0064233],
+        [3, 0.60, 0.00, -41.1845005],
+        [3, 0.70, 0.00, -45.1104086],
+        [3, 0.80, 0.00, -44.6202735],
+        [3, 0.90, 0.00, -38.775369],
+        [3, 1.00, 0.00, -26.8323166],
+    ]
+)  # fmt: skip
+
+
+def zemax_rows(field: int, fan: str) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """The pupil points and Zemax's OPD of the tangential ("tangential") or sagittal fan of a
+    field (1, 2 or 3)."""
+    rows = ZEMAX_OPD_ROWS[ZEMAX_OPD_ROWS[:, 0] == field]
+    rows = rows[rows[:, 1] == 0.0] if fan == "tangential" else rows[rows[:, 2] == 0.0]
+    return rows[:, 1], rows[:, 2], rows[:, 3]
+
+
+def rms_difference_waves(bench: Bench, field: int, fan: str) -> float:
+    """RayCrafter's per-ray phase (waves, about the chief ray) of a fan against minus Zemax's OPD,
+    traced as a fan on its own (no other rays), as RMS over the rays that get through."""
+    state = bench.state()
+    px, py, opd = zemax_rows(field, fan)
+    wave = trace_pupil_points(state, [state.fields[field - 1]], px, py)[0]
+    ours = wave.phase_mm / (wave.wavelength_nm * 1e-6)
+    zemax_opd = opd[wave.row]
+    return float(np.sqrt(np.mean((ours + zemax_opd) ** 2)))
+
+
+def test_a_fan_alone_is_as_accurate_as_the_full_set_against_zemax_on_axis_and_tangentially():
+    """Zemax's mode 1 OPD of an 18 wave aberrated beam, per ray, along a fan traced on its own:
+    on the axis and along the tangential fan of every field RayCrafter is within 0.002 waves
+    (the old degree 4 polynomial of the traced rays was 0.5 waves off, #233)."""
+    bench = aberrated_singlet_bench()
+
+    for field in (1, 2, 3):
+        assert rms_difference_waves(bench, field, "tangential") < 0.002
+    assert rms_difference_waves(bench, 1, "sagittal") < 0.002
+
+
+@pytest.mark.parametrize("field, limit", [(2, 0.03), (3, 0.25)])
+def test_the_sagittal_fan_off_axis_stays_within_the_known_difference_from_zemax(field, limit):
+    """Zemax's path across the lens (undocumented) is not RayCrafter's straight line from the
+    lens's axis point once the light is aberrated and oblique: the sagittal fan of the 5 and 10
+    degree fields differs by up to 0.02 and 0.17 waves rms (of 52 and 42, #233). A bound, to
+    notice a change, not a target."""
+    assert rms_difference_waves(aberrated_singlet_bench(), field, "sagittal") < limit
+
+
+def test_the_phase_of_a_ray_does_not_depend_on_the_other_rays_traced_with_it():
+    """A fan on its own, the same fan among a full grid, and a different grid give the same
+    phase for the same ray (the slopes are fitted to RayCrafter's own rays, not the caller's,
+    #233): to 1e-9 mm (2e-6 waves)."""
+    bench = aberrated_singlet_bench()
+    state = bench.state()
+    light = state.fields[2]  # 10 degrees: the beam is oblique and strongly aberrated
+    px, py, _ = zemax_rows(3, "sagittal")
+    line = np.linspace(-1.0, 1.0, 21)
+    grid_x, grid_y = np.meshgrid(line, line)
+    inside = grid_x**2 + grid_y**2 <= 1.0
+    others = (grid_x[inside], grid_y[inside])
+
+    def phase(points_x, points_y):
+        wave = trace_pupil_points(state, [light], points_x, points_y)[0]
+        return dict(zip(zip(wave.pupil_x.round(9), wave.pupil_y.round(9)), wave.phase_mm))
+
+    alone = phase(px, py)
+    among_others = phase(np.concatenate([px, others[0]]), np.concatenate([py, others[1]]))
+    half_of_them = phase(np.concatenate([px, others[0][::2]]), np.concatenate([py, others[1][::2]]))
+
+    for key, value in alone.items():
+        assert among_others[key] == pytest.approx(value, abs=1e-9)
+        assert half_of_them[key] == pytest.approx(value, abs=1e-9)
+
+
+def test_the_fit_is_made_once_for_a_design_and_field_and_remembered():
+    """The slopes' fit is cached: a second wave of the same design and field traces no more
+    sampling rays."""
+    from raycrafter.core import ideal_lens_path
+
+    state = collimated(0.0).state()
+    ideal_lens_path._fits.clear()
+
+    trace_wavefronts(state, list(state.fields), 17)
+    remembered = {key: dict(value) for key, value in ideal_lens_path._fits.items()}
+    trace_wavefronts(state, list(state.fields), 33)
+
+    assert len(remembered) == len(state.fields)
+    assert all(
+        ideal_lens_path._fits[key][surface] is fit
+        for key, fits in remembered.items()
+        for surface, fit in fits.items()
+    )
+
+
+def test_more_fields_than_are_remembered_are_all_fitted(monkeypatch):
+    """A sweep over many fields (more than the cache keeps) still gets a fit for every field."""
+    from raycrafter.core import ideal_lens_path
+
+    monkeypatch.setattr(ideal_lens_path, "REMEMBERED_FITS", 2)
+    ideal_lens_path._fits.clear()
+    state = collimated(0.0).state()
+    state.fields = [BeamField(diameter_mm=10.0, angle_deg=angle) for angle in (0, 1, 2, 3, 4)]
+
+    waves = trace_wavefronts(state, list(state.fields), 17)
+
+    assert len(waves) == 5
+    assert all(wave.rms_waves < 1e-3 for wave in waves)
+    assert len(ideal_lens_path._fits) == 2
+
+
+def test_a_lower_highest_degree_is_not_served_from_the_fits_of_a_higher_one(monkeypatch):
+    """The cache is keyed by the fit's settings too: the evaluation's degree check lowers
+    ``POLYNOMIAL_DEGREE`` and must get fits of that degree."""
+    from raycrafter.core import ideal_lens_path
+
+    bench = aberrated_singlet_bench()
+    full = rms_difference_waves(bench, 1, "tangential")
+    monkeypatch.setattr(ideal_lens_path, "POLYNOMIAL_DEGREE", 4)
+
+    capped = rms_difference_waves(bench, 1, "tangential")
+
+    assert full < 0.002
+    assert capped > 0.1

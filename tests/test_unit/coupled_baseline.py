@@ -11,7 +11,9 @@ Only ``OpticalModel`` methods that existed then are used here.
 
 One array was written again afterwards: ``scan_relay.wavefront_vs_field.rms_waves`` (collimated
 output) moved by up to 0.08 % when the wavefront's plane was put across the chief ray and its tilt
-taken out in pupil coordinates (#219, #243).
+taken out in pupil coordinates (#219, #243). The ``keplerian`` ones (the wavefront's MTF, PSF and
+RMS against field angle: its lenses are ideal) were written again for #233: the ideal lens's slopes
+are fitted to RayCrafter's own rays, which moved them by up to 2.5e-8.
 """
 
 from __future__ import annotations
