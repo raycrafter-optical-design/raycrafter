@@ -14,7 +14,13 @@ from raycrafter.core.plot_geometry import axis_ranges, scan_mirror_outlines
 from raycrafter.core.project_file import ProjectFileError, project_from_dict, project_to_dict
 from raycrafter.core.ray_launch import pupil_points
 from raycrafter.core.scan_mirror import mirror_rays, scan_angles_deg
-from raycrafter.core.state import BeamField, ScanMirror, state_from_dict, state_to_dict
+from raycrafter.core.state import (
+    AXIS_START_Z,
+    BeamField,
+    ScanMirror,
+    state_from_dict,
+    state_to_dict,
+)
 from raycrafter.core.vignetting import compute_vignetting
 
 LENS_Z = 150.0
@@ -361,3 +367,53 @@ def test_a_project_with_a_bad_mirror_is_refused(where, key, value):
     target[key] = value
     with pytest.raises(ProjectFileError, match="scan_mirror"):
         project_from_dict(data)
+
+
+@pytest.mark.parametrize("lens_first", [False, True])
+def test_a_lens_and_the_scanner_do_not_stick_together(lens_first):
+    """#265: the locked source gap of an empty bench put the scanner on the first lens."""
+    model = OpticalModel(add_default_lens=False)
+    if not lens_first:
+        model.set_scan_mirror(enabled=True)
+    lens = model.make_paraxial_lens(100.0, 200.0)
+    lens.z = model.free_front_z([lens], 200.0)
+    model.insert_element(lens)
+    if lens_first:
+        model.set_scan_mirror(enabled=True)
+
+    assert model.state.source_z == AXIS_START_Z
+    assert not model.state.source_gap_locked
+    assert model.state.elements[0].z == 200.0
+    model.move_element(0, 300.0)
+    assert (model.state.source_z, model.state.elements[0].z) == (AXIS_START_Z, 300.0)
+
+
+def test_a_scanner_switched_on_in_front_of_a_lens_keeps_its_place_and_lock():
+    model = OpticalModel(add_default_lens=False)
+    model.insert_element(model.make_paraxial_lens(100.0, 200.0))
+    model.set_source_gap_locked(False)
+    model.set_source_gap(120.0)
+    model.set_source_gap_locked(True)
+    source_z = model.state.source_z
+
+    model.set_scan_mirror(enabled=True)
+
+    assert model.state.source_z == source_z
+    assert model.state.source_gap_locked
+
+
+def test_a_lens_added_after_the_only_one_was_deleted_leaves_the_scanner_where_it_is():
+    model = OpticalModel(add_default_lens=False)
+    model.insert_element(model.make_paraxial_lens(100.0, 200.0))
+    model.set_source_gap_locked(False)
+    model.set_source_gap(120.0)
+    model.set_source_gap_locked(True)
+    model.set_scan_mirror(enabled=True)
+    source_z = model.state.source_z
+    model.delete_element(0)
+
+    model.insert_element(model.make_paraxial_lens(100.0, 300.0))
+
+    assert model.state.source_z == source_z
+    assert model.state.elements[0].z == 300.0
+    assert not model.state.source_gap_locked

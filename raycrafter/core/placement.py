@@ -11,6 +11,9 @@ At the front of the bench:
 - The source plane, where the fields are defined (``OpticalState.source_z``), is never
   behind the first *lens*. While the gap from the source plane is locked, the source plane
   keeps its distance in front of whichever lens is first (``keep_source_gap``).
+- A scan mirror stands on the source plane, so with one on an empty bench there is no gap to
+  keep (``source_gap_holds``): the first lens leaves the scanner where it is, and the gap is
+  then unlocked.
 - With beams, apertures may stand in front of the source plane. With object points the
   source plane is the object plane, and nothing may stand in front of it.
 
@@ -151,6 +154,14 @@ def keep_source_gap(state: OpticalState, gap_mm: float) -> None:
         state.source_z = lenses[0].z - gap_mm
 
 
+def source_gap_holds(state: OpticalState) -> bool:
+    """True if the source gap's lock ties the source plane to the first lens, also to one
+    yet to be placed: not on a bench with a scan mirror and no lens, whose scanner stays
+    where it is (#265)."""
+    lone_scanner = state.scan_mirror.enabled and not state.lenses
+    return state.source_gap_locked and not lone_scanner
+
+
 def source_plane_problem(state: OpticalState) -> str | None:
     """Why the source plane cannot be where it is, in words for the user; None if it can."""
     if state.source_z < AXIS_START_Z - Z_TOLERANCE_MM:
@@ -204,7 +215,7 @@ def front_limits(
     lens_in_front = any(isinstance(element, PlacedLens) for element in state.elements[:gap_index])
     source_moves = False
     if first_lens_offset_mm is not None and not lens_in_front:  # it becomes the first lens
-        source_moves = state.source_gap_locked
+        source_moves = source_gap_holds(state)
         if source_moves:
             # The source plane goes its gap in front of this lens, and not past the axis start.
             gap_mm = source_gap_mm(state)
@@ -544,6 +555,8 @@ def insert_elements(
 
     # Check the source plane on a copy of the bench, so a refusal changes nothing.
     widened = replace(state, elements=elements[:new_index] + new_elements + elements[new_index:])
+    if lens_offset_mm(new_elements) is not None:  # a lone scanner is not tied to its first lens
+        widened.source_gap_locked = source_gap_holds(state)
     keep_source_gap(widened, source_gap_mm(state))
     problem = source_plane_problem(widened)
     if problem is not None:
@@ -554,6 +567,7 @@ def insert_elements(
     new_elements[-1].medium_after = state.medium_behind(new_index - 1)
     elements[new_index:new_index] = new_elements
     state.source_z = widened.source_z
+    state.source_gap_locked = widened.source_gap_locked
     new_indices = list(range(new_index, new_index + len(new_elements)))
     if len(new_elements) > 1:
         assemblies.make_assembly(state, new_indices[0], new_indices[-1], assembly_name)

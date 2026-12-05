@@ -95,7 +95,8 @@ Tests: unit `test_glass_names` (which glass a name means; Zemax's indices), `tes
   object, d <= 0) keeps the old round cone about its chief ray, even in sin(theta).
 - `c.aiming`: `aim`, the vectorised Newton/Broyden solver for real ray aiming (no optics).
 - `c.scan_mirror`: the mirror on SP, over- (#79) or underfilled (`ScanMirror.underfilled`, #208): `set_scan_mirror` (rules: the scan it
-  takes from the flds and the flds it then makes), what may be edited meanwhile
+  takes from the flds and the flds it then makes; an SP on the first lens goes to the axis start,
+  unlocked, #265), what may be edited meanwhile
   (`check_may_set`, `check_may_add_or_remove`, `fields_sharing`), `fields_match_mirror` (files),
   and the geometry: `mirror_rays` (rays spread over the turned elliptical face),
   `side_outline`, `laser_coordinates` (where on the laser a ray came from). Geometry in its

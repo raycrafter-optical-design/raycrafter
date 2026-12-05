@@ -1,10 +1,12 @@
 """Key planes on the bench, and putting an element exactly on one.
 
-Two kinds of plane are found:
+Three kinds of plane are found:
 
 - The **focal points** of every lens, and of every assembly taken as one optic (a Plossl
   pair has one pair of focal points, not two): F in front and F′ behind, paraxial, at the
   selected field's wavelength, with their distance from the outermost glass.
+- The **source plane**, where it is a thing to build on: the scan mirror or the object plane
+  (#260). Only a lens's focal points go on it, and only while it stays where it is.
 - The **foci** of the selected field: in each air space after a lens or aperture, where its
   traced rays come to their smallest spot, if they do come to one there.
 
@@ -23,7 +25,7 @@ from dataclasses import dataclass, fields, replace
 
 import numpy as np
 
-from raycrafter.core import evaluation_plane, gaps, moving
+from raycrafter.core import evaluation_plane, gaps, moving, placement
 from raycrafter.core.beam_profile import weighted_mean
 from raycrafter.core.best_focus import best_focus_offset
 from raycrafter.core.media import medium_index
@@ -36,6 +38,8 @@ from raycrafter.core.state import AnyElement, OpticalState, PlacedLens, PlacedMi
 FRONT_FOCAL = "front focal point"
 REAR_FOCAL = "rear focal point"
 FOCUS = "focus"
+SOURCE = "source plane"
+ITSELF = "itself"  # the anchor that is an element's own plane
 
 # Rays count as coming to a focus in a space if their spot shrinks to this fraction of its
 # size as they enter it. A nearly collimated beam has a faint minimum that is no focus.
@@ -53,11 +57,13 @@ class KeyPlane:
     z_mm : float
         Where it is.
     kind : str
-        FRONT_FOCAL, REAR_FOCAL or FOCUS.
+        FRONT_FOCAL, REAR_FOCAL, FOCUS or SOURCE.
     element_indices : tuple of int
-        The lenses whose focal point it is; for a focus, the element the rays last left.
+        The lenses whose focal point it is; for a focus, the element the rays last left; for
+        the source plane, the first lens if its lock ties the plane to it, else none.
     owner : str
-        The lens's or assembly's name; for a focus, the field's.
+        The lens's or assembly's name; for a focus, the field's; for the source plane,
+        "scanner" or "object plane".
     distance_mm : float or None
         Of a focal point: from the outermost glass vertex on that side, counted away from
         the glass (negative for a focal point inside or beyond it, as a diverging lens's).
@@ -71,12 +77,16 @@ class KeyPlane:
 
     @property
     def symbol(self) -> str:
-        """ "F", "F′" or "focus"."""
+        """ "F", "F′", "focus", "scanner" or "object plane"."""
+        if self.kind == SOURCE:
+            return self.owner
         return {FRONT_FOCAL: "F", REAR_FOCAL: "F′", FOCUS: "focus"}[self.kind]
 
     @property
     def label(self) -> str:
-        """What it is, e.g. "F′ of AC254-100-A" or "focus of Field 0"."""
+        """What it is, e.g. "F′ of AC254-100-A", "focus of Field 0" or "the scanner"."""
+        if self.kind == SOURCE:
+            return f"the {self.owner}"
         return f"{self.symbol} of {self.owner}"
 
 
@@ -299,7 +309,7 @@ def anchors(state: OpticalState, element_index: int) -> list[Anchor]:
 def new_element_anchors(state: OpticalState, new_element: AnyElement) -> list[Anchor]:
     """The anchors of an element not yet on the bench."""
     if not isinstance(new_element, PlacedLens):
-        return [Anchor(0.0, "itself")]
+        return [Anchor(0.0, ITSELF)]
     trial = replace(state, elements=[copy.copy(new_element)], assembly_names={})
     trial.elements[0].assembly_id = None
     return _anchors_of(trial.elements[0], focal_planes(trial, (0,)))
@@ -309,7 +319,7 @@ def _anchors_of(element: AnyElement, own_planes: list[KeyPlane]) -> list[Anchor]
     """Itself, for an aperture or a thin lens, then a lens's (or its assembly's) F and F′."""
     found = []
     if element.thickness == 0.0:
-        found.append(Anchor(0.0, "itself"))
+        found.append(Anchor(0.0, ITSELF))
     if isinstance(element, PlacedLens):
         found += [Anchor(plane.z_mm - element.z, f"its {plane.symbol}") for plane in own_planes]
     return found
@@ -319,7 +329,8 @@ def targets(state: OpticalState, moving_indices: tuple[int, ...] = ()) -> list[K
     """The planes something can be put on while the elements ``moving_indices`` move.
 
     Left out are the planes that would move with them: the focal points of a lens or assembly
-    among them, and the foci behind the first lens among them.
+    among them, the foci behind the first lens among them, and a source plane locked to one
+    of them.
     """
     moving_lenses = [
         index for index in moving_indices if isinstance(state.elements[index], PlacedLens)
@@ -330,7 +341,34 @@ def targets(state: OpticalState, moving_indices: tuple[int, ...] = ()) -> list[K
         for plane in all_focal_planes(state)
         if not set(plane.element_indices) & set(moving_indices)
     ]
-    return steady + [plane for plane in foci(state) if plane.element_indices[0] < first_moving]
+    behind = [plane for plane in foci(state) if plane.element_indices[0] < first_moving]
+    return steady + behind + source_planes(state, moving_indices)
+
+
+def source_planes(state: OpticalState, moving_indices: tuple[int, ...] = ()) -> list[KeyPlane]:
+    """The source plane, as a plane to put a lens on: in a list of one if it is the scan
+    mirror or the object plane and stays put while ``moving_indices`` move, else empty."""
+    if state.scan_mirror.enabled:
+        owner = "scanner"
+    elif state.has_finite_object:
+        owner = "object plane"
+    else:
+        return []
+    tied_to: tuple[int, ...] = ()
+    if placement.source_gap_holds(state):
+        if not state.lenses:  # it will go wherever the first lens is put
+            return []
+        first_lens = state.elements.index(state.lenses[0])
+        if first_lens in moving_indices:
+            return []
+        tied_to = (first_lens,)
+    return [KeyPlane(state.source_z, SOURCE, tied_to, owner)]
+
+
+def takes(plane: KeyPlane, anchor: Anchor) -> bool:
+    """Whether this anchor can be put on this plane: on the source plane only a focal point,
+    as an element itself would stand in the scanner or the object."""
+    return plane.kind != SOURCE or anchor.name != ITSELF
 
 
 def snap(
@@ -347,6 +385,7 @@ def snap(
         (abs(plane.z_mm - anchor.offset_mm - front_z), plane.z_mm - anchor.offset_mm, anchor, plane)
         for anchor in own_anchors
         for plane in planes
+        if takes(plane, anchor)
     ]
     close = [candidate for candidate in candidates if candidate[0] <= tolerance_mm]
     if not close:

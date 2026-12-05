@@ -18,7 +18,7 @@ from PyQt6.QtWidgets import QApplication
 
 from raycrafter import palette
 from raycrafter.core import key_planes
-from raycrafter.core.key_planes import FOCUS, Anchor, KeyPlane
+from raycrafter.core.key_planes import FOCUS, SOURCE, Anchor, KeyPlane
 from raycrafter.core.state import AnyElement, PlacedLens
 from raycrafter.gui.tag_labels import TagLabel
 
@@ -100,8 +100,9 @@ class PlaneGuide:
             planes = key_planes.evaluation_plane_targets(state)
             self.moving = _Moving(key, PLANE_ANCHOR, planes, changes_foci=False)
             return
-        # The source plane moves the foci; the image plane changes nothing.
-        planes = key_planes.targets(state)
+        # The source plane moves the foci; the image plane changes nothing. Neither of the two
+        # is put on the source plane itself.
+        planes = [plane for plane in key_planes.targets(state) if plane.kind != SOURCE]
         if key == "source":
             planes = [plane for plane in planes if plane.kind != FOCUS]
         self.moving = _Moving(key, PLANE_ANCHOR, planes, changes_foci=False)
@@ -117,12 +118,13 @@ class PlaneGuide:
             return front_z
         planes = moving.planes
         if moving.changes_foci:
-            # Only a focus made in front of where the lens would go stays put.
+            # Only a focus made in front of where the lens would go stays put, and a source
+            # plane locked to a lens in front of there.
             elements = self.view.model.state.elements
             planes = [
                 plane
                 for plane in planes
-                if plane.kind != FOCUS
+                if not (plane.kind == FOCUS or (plane.kind == SOURCE and plane.element_indices))
                 or (
                     plane.element_indices[0] < len(elements)
                     and elements[plane.element_indices[0]].back_z <= front_z

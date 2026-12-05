@@ -1,4 +1,5 @@
-"""The element menu's "Move to": putting an element exactly on a focal point or focus."""
+"""The element menu's "Move to": putting an element exactly on a focal point, focus, scan
+mirror or object plane."""
 
 from __future__ import annotations
 
@@ -37,15 +38,21 @@ def add_move_to_menu(
         key_planes.targets(state, key_planes.moving_with(state, element_index)),
         key=lambda plane: plane.z_mm,
     )
-    if not planes:
+    # Only the anchors that some plane takes, each with those planes.
+    choices = [
+        (anchor, [plane for plane in planes if key_planes.takes(plane, anchor)])
+        for anchor in own_anchors
+    ]
+    choices = [(anchor, taken) for anchor, taken in choices if taken]
+    if not choices:
         move_menu.setEnabled(False)
         return
-    for anchor in own_anchors:
+    for anchor, taken in choices:
         entries = move_menu
         if len(own_anchors) > 1:
             entries = move_menu.addMenu(f"Put {anchor.name} on")
             assert entries is not None
-        for plane in planes:
+        for plane in taken:
             action = entries.addAction(plane_entry(plane))
             assert action is not None
             action.triggered.connect(

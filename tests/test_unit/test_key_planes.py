@@ -209,3 +209,41 @@ def test_scripts_and_agents_find_the_planes_and_move_onto_them():
     json.dumps(result, allow_nan=False)
     assert [each["name"] for each in result["anchors"][0]] == ["itself", "its F", "its F′"]
     assert tools.move_element_to(0, 80.0)["moved_element_index"] == 0
+
+
+@pytest.mark.parametrize("kind", ["scanner", "object plane"])
+def test_a_lens_is_put_with_its_front_focal_point_on_the_scanner_or_object(kind):
+    """#260: the scanner was no plane to snap to."""
+    model = relay()
+    if kind == "scanner":
+        model.set_scan_mirror(enabled=True)
+    else:
+        model.set_finite_object(True)
+    model.set_source_gap_locked(False)
+    model.set_source_z(20.0)
+    state = model.state
+
+    (source,) = [p for p in key_planes.targets(state, (0,)) if p.kind == key_planes.SOURCE]
+    assert (source.z_mm, source.label) == (20.0, f"the {kind}")
+    found = key_planes.snap(69.5, key_planes.anchors(state, 0), [source], 1.0)
+    assert found is not None
+    assert (found[0], found[1].name) == (pytest.approx(70.0), "its F")  # 20 + f of 50
+    # The thin lens itself is not put into the scanner or the object.
+    assert key_planes.snap(20.5, key_planes.anchors(state, 0), [source], 1.0) is None
+
+
+def test_the_source_plane_is_a_target_only_where_it_stays_put():
+    model = relay()
+    assert key_planes.source_planes(model.state) == []  # a plain beam: nothing to build on
+    model.set_scan_mirror(enabled=True)
+    model.set_source_gap_locked(False)
+    model.set_source_gap(40.0)
+    model.set_source_gap_locked(True)
+    assert key_planes.source_planes(model.state, (0,)) == []  # it moves with the first lens
+    (tied,) = key_planes.source_planes(model.state, (1,))
+    assert tied.element_indices == (0,)
+
+    model.delete_element(1)
+    model.delete_element(0)
+    (free,) = key_planes.source_planes(model.state)  # a lone scanner stays put
+    assert free.element_indices == ()

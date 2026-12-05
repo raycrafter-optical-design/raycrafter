@@ -174,3 +174,28 @@ def test_tags_of_planes_that_coincide_are_stacked_not_hidden(window):
     for number, box in enumerate(boxes):
         for other in boxes[number + 1 :]:
             assert not box.adjusted(1, 3, -1, -3).intersects(other.adjusted(1, 3, -1, -3))
+
+
+def test_a_new_lens_snaps_its_front_focal_point_to_the_scanner(application):
+    """#260, #265: on a clean bench with a scan mirror."""
+    window = MainWindow()
+    window.show()
+    window.delete_element(0)
+    window.model.set_scan_mirror(enabled=True)
+    window.side_view.rebuild_element_graphics()
+    window.recompute_and_redraw()
+    application.processEvents()
+    side_view = window.side_view
+    lens = window.model.make_paraxial_lens(100.0, 100.0, 20.0)
+    side_view.start_placement([lens])
+    scanner_z = window.model.state.source_z
+
+    near = scene_point_on_axis(side_view, scanner_z + 100.0 + pixels_mm(window, 3))
+    side_view.move_ghost(side_view.placement, near)
+
+    assert lens.z == pytest.approx(scanner_z + 100.0)
+    assert side_view.guide.moving.snapped == "its F on the scanner"
+    side_view.on_scene_clicked(FakeClick(near))
+    assert window.model.state.source_z == scanner_z
+    assert window.model.state.elements[0].z == pytest.approx(scanner_z + 100.0)
+    window.close()

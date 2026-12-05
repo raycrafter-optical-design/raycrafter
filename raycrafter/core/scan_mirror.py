@@ -53,10 +53,17 @@ from dataclasses import dataclass, replace
 
 import numpy as np
 
-from raycrafter.core.state import BeamField, BeamProfile, OpticalState, ScanMirror
+from raycrafter.core.state import (
+    AXIS_START_Z,
+    BeamField,
+    BeamProfile,
+    OpticalState,
+    ScanMirror,
+)
 
 REST_INCIDENCE_DEG = 45.0
 LENGTH_PER_MINOR = math.sqrt(2.0)  # of the face: round at rest, seen along the beam
+ON_LENS_TOLERANCE_MM = 1e-6  # a source gap this small is none
 # Limits of the settings: (lowest, highest).
 MINOR_DIAMETER_RANGE_MM = (0.1, 200.0)
 THICKNESS_RANGE_MM = (0.0, 50.0)
@@ -104,7 +111,9 @@ def set_scan_mirror(
     to 5 degrees if every beam is on the axis, if there are not two different ones), and every
     wavelength of the fields. The fields are then replaced by the scan's beams, which take the
     selected beam's vergence and no offset or tilt in x, "Fields fill the stop" is switched off, and the
-    beam profile becomes Gaussian (a laser; it may be set back to uniform). Switching it off
+    beam profile becomes Gaussian (a laser; it may be set back to uniform). A source plane on
+    the first lens moves to the start of the axis, unlocked, as the mirror cannot stand in the
+    lens (#265). Switching it off
     leaves those beams as ordinary fields, and the profile as it is.
 
     What is not given is kept.
@@ -174,9 +183,19 @@ def set_scan_mirror(
     state.scan_mirror = updated
     if switching_on:
         state.beam_profile = BeamProfile.GAUSSIAN
+        _move_off_first_lens(state)
     if updated.enabled:
         state.fields_fill_stop = False
         _make_scan_fields(state, wavelengths)
+
+
+def _move_off_first_lens(state: OpticalState) -> None:
+    """With the source plane on the first lens (no source gap, as when the lens carried it
+    there), move it to the start of the axis and unlock the gap: the mirror needs room."""
+    lenses = state.lenses
+    if lenses and lenses[0].z - state.source_z <= ON_LENS_TOLERANCE_MM:
+        state.source_z = AXIS_START_Z
+        state.source_gap_locked = False
 
 
 def check_settings(

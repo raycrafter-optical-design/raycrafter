@@ -59,7 +59,9 @@ Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane
 - `c.back_aperture`: which element the beams are looked at on (`is_back_aperture`, one at most):
   `set_back_aperture`, `back_aperture_index`, `clear_radius_mm`. Analysed by `c.field_sweep`.
 - `c.key_planes`: focal points of each lens or asm (`all_focal_planes`, `lens_unit`), foci of the
-  selected fld (`foci`); `anchors`, `targets`, `snap`, `move_to` (exact, or refused).
+  selected fld (`foci`); `anchors`, `targets`, `snap`, `move_to` (exact, or refused). `source_planes`:
+  SP as a target when it is the scan mirror or object plane and stays put (#260); `takes`: only a
+  lens's focal points go on it. `placement.source_gap_holds`: no lock for a lone scanner (#265).
 - `c.evaluation_plane`: the evaluation plane (EP, #245): where the image-plane analyses are worked
   out. `OS.evaluation_plane_separate` + `OS.evaluation_z` (the user's z, kept while coupled);
   `evaluation_z` (in use: `allowed_evaluation_z` moves it out of a lens, to the first lens's back or
@@ -489,3 +491,9 @@ D: `OS.tolerances`: mounting tolerances set by the user with per-lens overrides;
 tolerances default from the vendor's spec for the catalogue family and are editable per lens;
 saved in project files (format 27).
 W: the issue (proposal item 2).
+
+### 261205 A scanner is not tied to a lens it never had a gap to (#265, #260)
+D: with a scan mirror and no lens, the source gap's lock does not hold: the first lens leaves the
+scanner where it is and unlocks the gap. Switching the mirror on with the SP on the first lens
+moves the SP to the axis start, unlocked. Lenses snap and "Move to" by F/F′ onto scanner or object.
+W: the default lock put a 0 mm gap under a physical mirror. A lock with a non-zero gap is kept.
