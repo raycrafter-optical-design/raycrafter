@@ -603,3 +603,18 @@ def test_more_fields_than_are_remembered_are_all_fitted(monkeypatch):
     assert len(waves) == 5
     assert all(wave.rms_waves < 1e-3 for wave in waves)
     assert len(ideal_lens_path._fits) == 2
+
+
+def test_a_lower_highest_degree_is_not_served_from_the_fits_of_a_higher_one(monkeypatch):
+    """The cache is keyed by the fit's settings too: the evaluation's degree check lowers
+    ``POLYNOMIAL_DEGREE`` and must get fits of that degree."""
+    from raycrafter.core import ideal_lens_path
+
+    bench = aberrated_singlet_bench()
+    full = rms_difference_waves(bench, 1, "tangential")
+    monkeypatch.setattr(ideal_lens_path, "POLYNOMIAL_DEGREE", 4)
+
+    capped = rms_difference_waves(bench, 1, "tangential")
+
+    assert full < 0.002
+    assert capped > 0.1

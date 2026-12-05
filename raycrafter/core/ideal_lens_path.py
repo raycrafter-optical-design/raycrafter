@@ -230,9 +230,11 @@ def slope_fits(
 
 def _design_key(state: OpticalState) -> str:
     """What the traced rays depend on, as text: the design, and for a design cut off at its
-    evaluation plane the whole design that aims its fields (not in the cut-off one's repr)."""
+    evaluation plane the whole design that aims its fields (not in the cut-off one's repr), and
+    the settings of the fit."""
     whole = state.whole_design if isinstance(state, EvaluatedState) else None
-    return repr(state) + repr(whole)
+    # The settings of the fit are part of it (a diagnostic may lower the highest degree).
+    return repr(state) + repr(whole) + repr((POLYNOMIAL_DEGREE, SLOPE_TOLERANCE_MM, SAMPLING_RINGS))
 
 
 def _fit_fields(

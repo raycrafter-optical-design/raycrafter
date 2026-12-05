@@ -766,7 +766,7 @@ D: `c.ideal_lens_path.path_correction` no longer fits the slopes of the rays of 
 traces `SAMPLING_RINGS` = 12 hexapolar rings (469 rays) of each field's whole pupil to the end of the system,
 fits every ideal lens's arriving slopes with `fit_slopes` (rays stopped in front of the lens left out; those
 the lens or later surfaces block kept, so the caller's rays lie inside the fit), and keeps the result per
-(repr of the state + the whole design of an `EvaluatedState`, repr of the field), 16 entries. The caller's rays
+(repr of the state + the whole design of an `EvaluatedState`, repr of the field), 64 entries (a field sweep has 33; a call keeps the fits it needs even when it has more than that). The caller's rays
 only evaluate the polynomial (`SlopeFit.slopes`, tensor form, faster than building every term). `path_correction`
 takes `lights`, not `arrived` and `wavelengths_nm`.
 W: the phase of a ray moved with the other rays traced with it (by the fit's tolerance, 2e-4 waves, and by far more
