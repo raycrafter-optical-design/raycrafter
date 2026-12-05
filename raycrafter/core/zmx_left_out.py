@@ -64,8 +64,8 @@ def left_out_of_zmx(state: OpticalState, named_designs: Sequence[NamedDesign] = 
     if uses_named_medium(state):
         left_out.append(
             "the exact dispersion of a medium or window material that Zemax does not hold under "
-            "RayCrafter's name (it is a model glass: Zemax estimates its index at other "
-            "wavelengths from the index and Abbe number at the d line)"
+            "RayCrafter's name (it is a model glass fitted to RayCrafter's index at the design's "
+            "wavelengths: Zemax's index agrees there, and is within about 1e-4 between them)"
         )
     if has_coated_window(state):
         left_out.append("the coatings of windows")
