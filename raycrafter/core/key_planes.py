@@ -308,11 +308,17 @@ def anchors(state: OpticalState, element_index: int) -> list[Anchor]:
 
 def new_element_anchors(state: OpticalState, new_element: AnyElement) -> list[Anchor]:
     """The anchors of an element not yet on the bench."""
+    return _anchors_of(new_element, new_element_focal_planes(state, new_element))
+
+
+def new_element_focal_planes(state: OpticalState, new_element: AnyElement) -> list[KeyPlane]:
+    """The focal points of an element not yet on the bench, taken by itself, where it is now;
+    empty for anything but a lens."""
     if not isinstance(new_element, PlacedLens):
-        return [Anchor(0.0, ITSELF)]
+        return []
     trial = replace(state, elements=[copy.copy(new_element)], assembly_names={})
     trial.elements[0].assembly_id = None
-    return _anchors_of(trial.elements[0], focal_planes(trial, (0,)))
+    return focal_planes(trial, (0,))
 
 
 def _anchors_of(element: AnyElement, own_planes: list[KeyPlane]) -> list[Anchor]:

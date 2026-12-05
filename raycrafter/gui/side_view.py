@@ -808,6 +808,8 @@ class SideView(pg.PlotWidget):
                 self.detector.ghost.hide()
             elif self.placement is not None:
                 self.placement.set_visible(False)
+                assert self.guide is not None  # made with the plot
+                self.guide.hide_own_planes()
                 self.place_name_tag()
             else:
                 self.viewport().unsetCursor()
@@ -857,6 +859,8 @@ class SideView(pg.PlotWidget):
         view_box = self.getPlotItem().vb
         if not view_box.sceneBoundingRect().contains(scene_position):
             placement.set_visible(False)
+            assert self.guide is not None  # made with the plot
+            self.guide.hide_own_planes()
             self.place_name_tag()
             return
 

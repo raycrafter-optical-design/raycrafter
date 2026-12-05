@@ -97,7 +97,8 @@ report_3d, window, apertures, fold_mirrors, windows_media, detector, drop_downs,
 - `detector_panel`: the Detector tab: light over the active area, fraction per fld.
 - `detector_settings`: the context bar's shape, size and Remove for a selected detector.
 - `plane_guide`: the SV's focal point marks and the snapping during drags and placing
-  (`PlaneGuide`; Alt drags freely). `move_to_menu`: the element menu's "Move to".
+  (`PlaneGuide`; Alt drags freely; the moving lens's own F/F′ are marked too, redrawn by
+  `PlaneGuide.arrived`). `move_to_menu`: the element menu's "Move to".
 - `side_readouts`: the SV's square grid and trace/draw timings.
 - `ray_curves`: width, colour and antialiasing of the SV's rays.
 - `role_markers`: the SV's "stop" and "back aperture" tags (`RoleMarkers`). Both roles are
