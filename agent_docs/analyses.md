@@ -774,8 +774,11 @@ for a fan alone: a line of rays does not fix a 2-D fit), so the evaluation had t
 full set. Rob: unbiased, low-noise comparison of designs; no per-caller dependence.
 Numbers: probe `ideal_lens_behind_aberrated_singlet` per-ray rms difference from Zemax mode 1 at 0, 5, 10 deg:
 unchanged, 0.00007, 0.029, 0.243 waves (tangential fan 0.0001, 0.0003 at 5, 10 deg; a sagittal fan traced alone now equals
-its value in the full set to 1e-9 mm). Cold `trace_wavefronts` time (65 rays across, fit not remembered): fold_SMOD45
-(5 fields) 40 -> 38 ms, Galilean 30 -> 20, Keplerian 43 -> 25, the probe 288 -> 113 ms (it needs degree 14).
+its value in the full set to 1e-9 mm). Cold `trace_wavefronts` time (fit not remembered), 65 / 33 rays across:
+fold_SMOD45 (5 fields) 40 / 18 -> 39 / 21 ms, Galilean 30 / 12 -> 20 / 12, Keplerian 43 / 16 -> 25 / 16, the probe
+288 / 112 -> 114 / 85 ms (it needs degree 14); remembered, a repeat is faster still. Evaluation (compare on every
+ideal-lens design, analyze + compare SMOD4.5, scan_and_tube_lens, scoreboard): every number moved by 5e-6 or less,
+scoreboard unchanged; the probe's compare takes 17 s, was 108 s.
 N: the off-axis difference (0.029 / 0.243 waves, an x^2 and x^2 y term in lens coordinates about the chief ray,
 cubic in the field, zero on the tangential fan) is Zemax's integration path through a non-conservative field, not a
 RaCr error: nothing in 261204's list reproduces it, and RaCr's straight line from the lens's axis point is as
