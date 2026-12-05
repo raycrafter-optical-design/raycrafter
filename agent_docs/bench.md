@@ -64,8 +64,8 @@ Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane
   lens's focal points go on it. `placement.source_gap_holds`: no lock for a lone scanner (#265).
 - `c.evaluation_plane`: the evaluation plane (EP, #245): where the image-plane analyses are worked
   out. `OS.evaluation_plane_separate` + `OS.evaluation_z` (the user's z, kept while coupled);
-  `evaluation_z` (in use: `allowed_evaluation_z` moves it out of a lens, to the first lens's back or
-  the IP while an edit leaves it there), `set_evaluation_plane` (refusals: `check_evaluation_z`),
+  `evaluation_z` (in use: `allowed_evaluation_z` moves it out of a lens or to the first lens's back
+  while an edit leaves it there; behind the IP is allowed), `set_evaluation_plane` (refusals: `check_evaluation_z`),
   `separate_evaluation_plane`, `couple_evaluation_plane`; `evaluated_state` (the state itself while
   coupled) = `cut_off`: an `EvaluatedState` (`c.state`) with the elements in front, a flat IP at the
   EP, no detector, and `whole_design`, whose stop still aims the rays when it is behind the EP
@@ -497,3 +497,9 @@ D: with a scan mirror and no lens, the source gap's lock does not hold: the firs
 scanner where it is and unlocks the gap. Switching the mirror on with the SP on the first lens
 moves the SP to the axis start, unlocked. Lenses snap and "Move to" by F/F′ onto scanner or object.
 W: the default lock put a 0 mm gap under a physical mirror. A lock with a non-zero gap is kept.
+
+### 261205 The evaluation plane may go behind the image plane (#245)
+D: no upper limit on the EP; the analyses cut the design there as if nothing were at the IP. The SV
+draws faint ghost rays from the IP to it, and dragging it at the right edge grows the axis.
+W: Rob: stopping at the IP is unexpected for a user. Growth by timer, not per mouse move, so a
+resting pointer grows it steadily. X: the upper limit in "261204 Evaluation plane editing rules".

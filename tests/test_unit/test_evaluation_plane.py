@@ -19,6 +19,7 @@ from raycrafter.core.evaluation_plane import (
 from raycrafter.core.materials import WATER
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.optic_builder import build_optic
+from raycrafter.core.plot_geometry import ray_extensions
 from raycrafter.core.ray_launch import (
     join_rays,
     launch_fields,
@@ -236,12 +237,10 @@ def test_a_plane_inside_a_lens_is_refused():
     assert not model.state.evaluation_plane_separate
 
 
-def test_planes_in_front_of_the_first_lens_or_behind_the_image_are_refused():
+def test_a_plane_in_front_of_the_first_lens_is_refused():
     model = singlet()
     with pytest.raises(ValueError, match="behind the first lens"):
         model.set_evaluation_plane(model.state.lenses[0].z - 1.0)
-    with pytest.raises(ValueError, match="behind the image plane"):
-        model.set_evaluation_plane(model.state.image_z + 1.0)
     with pytest.raises(ValueError, match="needs a z"):
         model.set_evaluation_plane(math.nan)
     empty = OpticalState(elements=[])
@@ -261,12 +260,28 @@ def test_the_plane_keeps_its_z_and_moves_out_of_the_way_only_while_it_must():
     assert model.evaluation_z() in (second.z, second.back_z)
     model.delete_element(1)
     assert model.evaluation_z() == plane_z
-    # The image plane brought in front of it: the plane is at the image plane.
+    # The image plane brought in front of it: the plane stays, now behind the image.
     model.state.image_z = plane_z - 10.0
-    assert model.evaluation_z() == model.state.image_z
-    model.state.image_z = plane_z + 100.0
     assert model.evaluation_z() == plane_z
     assert allowed_evaluation_z(model.state, -100.0) == lens.back_z
+
+
+def test_behind_the_image_plane_the_light_goes_on_as_with_the_image_there():
+    model = singlet()
+    focus_z = model.state.image_z
+    at_focus = rms_um(model.state)
+    model.state.image_z = focus_z - 30.0
+    model.set_evaluation_plane(focus_z)
+    assert model.evaluation_z() == focus_z
+    np.testing.assert_allclose(rms_um(model.evaluated_state()), at_focus, rtol=1e-9)
+    # The ghost rays of the side view reach where those of the cut design do.
+    paths = analysis.trace_fast(model.state).paths
+    cut_paths = analysis.trace_fast(model.evaluated_state()).paths
+    for field_paths, field_cut in zip(paths, cut_paths):
+        segments = ray_extensions(field_paths, focus_z)
+        assert len(segments) == field_paths.z.shape[1]
+        np.testing.assert_allclose([y[-1] for _z, y in segments], field_cut.y[-1], atol=1e-6)
+    assert ray_extensions(paths[0], model.state.image_z) == []  # nothing in front of them
 
 
 def test_coupling_keeps_the_z_for_next_time():
@@ -301,8 +316,8 @@ def test_the_plane_snaps_to_focal_points_and_foci():
     planes = key_planes.evaluation_plane_targets(state)
     assert any(plane.kind == key_planes.REAR_FOCAL for plane in planes)
     assert any(plane.kind == key_planes.FOCUS for plane in planes)
-    # Only where the plane may go: none behind the image plane or inside a lens.
-    assert all(state.lenses[0].back_z <= plane.z_mm <= state.image_z for plane in planes)
+    # Only where the plane may go: none in front of the first lens.
+    assert all(state.lenses[0].back_z <= plane.z_mm for plane in planes)
 
 
 def test_the_cut_design_is_left_as_it_is_and_never_cut_twice():

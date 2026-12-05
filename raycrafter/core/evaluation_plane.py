@@ -2,8 +2,9 @@
 
 By default it is the image plane and nothing changes. Once it is made separate
 (``OpticalState.evaluation_plane_separate``) it can sit anywhere along the axis behind the first
-lens, up to the image plane, and the analyses that follow it (spot, through-focus, PSF, MTF, ray
-fan, field curvature and the rest; agent_docs/bench.md) show what the light is doing there.
+lens, also behind the image plane, and the analyses that follow it (spot, through-focus, PSF,
+MTF, ray fan, field curvature and the rest; agent_docs/bench.md) show what the light is doing
+there. Behind the image plane the light is shown as it would go on with nothing there.
 
 Those analyses are given the design cut off at the plane (``evaluated_state``), an
 ``EvaluatedState``:
@@ -26,11 +27,10 @@ output, as they would at the image plane.
 Editing rules (``set_evaluation_plane`` refuses with a ``ValueError``; nothing else does):
 
 - the plane must be in a gap, not inside a lens (between its surfaces);
-- it must be behind the first lens (in front of it there is nothing to evaluate), and not
-  behind the image plane;
+- it must be behind the first lens (in front of it there is nothing to evaluate);
 - it keeps its z when anything else moves, as the source plane does. Where an edit leaves it
-  inside a lens, in front of the first lens's back or behind the image plane, it is used (and
-  drawn) at the nearest place that is allowed (``allowed_evaluation_z``), and goes back to its
+  inside a lens or in front of the first lens's back, it is used (and drawn) at the nearest
+  place that is allowed (``allowed_evaluation_z``), and goes back to its
   own z once that is free again.
 
 It has no Qt code.
@@ -59,9 +59,9 @@ def evaluation_z(state: OpticalState) -> float | None:
 
 def allowed_evaluation_z(state: OpticalState, z_mm: float) -> float:
     """The nearest z (mm) to ``z_mm`` where the evaluation plane may be: not in front of the
-    back of the first lens, not behind the image plane, and not inside a lens (it goes to the
-    nearer face). The bench must have a lens."""
-    z_mm = min(max(z_mm, state.lenses[0].back_z), state.image_z)
+    back of the first lens and not inside a lens (it goes to the nearer face). The bench must
+    have a lens."""
+    z_mm = max(z_mm, state.lenses[0].back_z)
     lens = lens_around(state, z_mm)
     if lens is not None:
         z_mm = lens.z if z_mm - lens.z <= lens.back_z - z_mm else lens.back_z
@@ -83,7 +83,7 @@ def check_evaluation_z(state: OpticalState, z_mm: float) -> None:
     ------
     ValueError
         With the reason: no lens on the bench, z not a number, in front of the back of the first
-        lens, behind the image plane or inside a lens.
+        lens or inside a lens.
     """
     if not state.lenses:
         raise ValueError("Put a lens on the bench first: the evaluation plane goes behind one")
@@ -100,10 +100,6 @@ def check_evaluation_z(state: OpticalState, z_mm: float) -> None:
         raise ValueError(
             f"The evaluation plane must be behind the first lens (z at least {first_back_z:.2f} "
             "mm): in front of it the light is as the fields describe it"
-        )
-    if z_mm > state.image_z + ON_PLANE_TOLERANCE_MM:
-        raise ValueError(
-            f"The evaluation plane cannot be behind the image plane (z = {state.image_z:.2f} mm)"
         )
 
 

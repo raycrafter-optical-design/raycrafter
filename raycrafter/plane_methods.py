@@ -159,8 +159,9 @@ class PlaneMethods:
         Raises
         ------
         ValueError
-            On setting a z inside a lens, in front of the back of the first lens or behind the
-            image plane; nothing is changed then.
+            On setting a z inside a lens or in front of the back of the first lens; nothing is
+            changed then. Behind the image plane is allowed: the light goes on as if nothing
+            were there.
 
         Example
         -------

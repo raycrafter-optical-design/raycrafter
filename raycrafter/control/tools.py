@@ -364,8 +364,8 @@ class DesignTools(
         ``evaluation_plane`` is where the image-plane analyses are worked out (see
         ``set_evaluation_plane``): ``separate`` (false: at the image plane), ``z_mm`` (where it
         is in use; null while not separate) and ``chosen_z_mm`` (the z it was given, kept while
-        not separate; it differs from ``z_mm`` only while an edit leaves it inside a lens,
-        in front of the first lens's back or behind the image plane).
+        not separate; it differs from ``z_mm`` only while an edit leaves it inside a lens
+        or in front of the first lens's back).
         """
         state = self.model.state
         gaps = self.model.air_gaps()

@@ -5,7 +5,9 @@ the plots, and the caption on every plot worked out there.
   "evaluation", drawn only while the plane is separate. It is dragged like the image plane, and
   snaps to the focal points of each lens or assembly and to the selected field's foci
   (``key_planes.evaluation_plane_targets``, through the side view's ``PlaneGuide``; Alt drags
-  freely). A drag is part of ``MainWindow.is_dragging``.
+  freely). A drag is part of ``MainWindow.is_dragging``. Behind the image plane, faint ghost
+  rays run on from the image plane to it. Held at or beyond the right-hand edge of the view, it
+  carries the edge along, faster the further out the pointer is.
 - ``EvaluationPlaneBar``: the row above the plots: "Evaluation plane" (ticked: separate from the
   image plane), its z, and "Nearest focus" (puts it on the real focus nearest it; the image plane
   stays).
@@ -22,12 +24,16 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 import pyqtgraph as pg
-from PyQt6.QtCore import QEvent, QObject, Qt, pyqtSignal
+from PyQt6.QtCore import QEvent, QObject, QPointF, Qt, QTimer, pyqtSignal
+from PyQt6.QtGui import QCursor
 from PyQt6.QtWidgets import QCheckBox, QLabel, QPushButton, QWidget
 
 from raycrafter import palette
+from raycrafter.core.analysis import RayPaths
 from raycrafter.core.evaluation_plane import allowed_evaluation_z
+from raycrafter.core.plot_geometry import ray_extensions
 from raycrafter.gui.bar_controls import BOX_HEIGHT_PX, group, number_box, page_row
+from raycrafter.gui.style import join_with_gaps
 from raycrafter.gui.tag_labels import PlaneLabel
 
 if TYPE_CHECKING:
@@ -39,6 +45,15 @@ Z_BOX_WIDTH_PX = 96  # holds "1234.5 mm"
 Z_LIMITS_MM = (-1e5, 1e5)  # the box's own; the model says where the plane may go
 CAPTION_MARGIN_PX = 4
 STATUS_MESSAGE_MS = 5000  # a refusal stays in the status bar this long, as the window's
+GHOST_RAY_WIDTH_PX = 1.0  # thin, solid and not antialiased: redrawn on every drag event
+# Dragging the plane off the right-hand edge: within EDGE_FRACTION of the view's width of the
+# edge, or beyond it, the axis grows every GROWTH_INTERVAL_MS by GROWTH_PER_STEP of its length
+# at the zone's far side (the edge itself), in proportion to how far into or beyond it the
+# pointer is, up to MAX_GROWTH_SPEED times that.
+EDGE_FRACTION = 0.06
+GROWTH_INTERVAL_MS = 30
+GROWTH_PER_STEP = 0.01
+MAX_GROWTH_SPEED = 4.0
 SEPARATE_TIP = (
     "Work out the spot, PSF, MTF, ray fan and the other image-plane plots at a plane of your "
     "choice instead of the image plane (the detector, footprint diagram and back aperture stay "
@@ -72,6 +87,12 @@ class SideEvaluationPlane:
         self.line.setZValue(30)
         plot.addItem(self.line)
         self.label = PlaneLabel(plot, "evaluation", palette.EVALUATION_PLANE)
+        self.ghost_curves: list[pg.PlotCurveItem] = []  # one per field
+        self.field_paths: list[RayPaths] = []  # of the last trace, for the ghost rays
+        self.field_colours: list[str] = []
+        self.growth_timer = QTimer(view)
+        self.growth_timer.setInterval(GROWTH_INTERVAL_MS)
+        self.growth_timer.timeout.connect(self.on_growth_timer)
         self.line.sigPositionChanged.connect(self.on_dragged)
         self.line.sigPositionChangeFinished.connect(lambda _line: self.on_released())
         self.update()
@@ -90,6 +111,52 @@ class SideEvaluationPlane:
         self.line.blockSignals(False)
         self.label.set_plane_z(z_mm)
 
+    def draw_ghost_rays(self, field_paths: list[RayPaths], colours: list[str]) -> None:
+        """Run the rays of the last trace on, faint, from the image plane to the evaluation
+        plane, while that is behind it."""
+        self.field_paths, self.field_colours = field_paths, colours
+        plot = self.view.getPlotItem()
+        while len(self.ghost_curves) < len(field_paths):
+            curve = pg.PlotCurveItem(connect="finite", antialias=False)
+            curve.setZValue(-1)  # under the rays
+            plot.addItem(curve, ignoreBounds=True)
+            self.ghost_curves.append(curve)
+        while len(self.ghost_curves) > len(field_paths):
+            plot.removeItem(self.ghost_curves.pop())
+        z_mm = self.view.model.evaluation_z()
+        if z_mm is not None and z_mm <= self.view.model.state.image_z:
+            z_mm = None  # not behind the image plane: nothing to run on
+        for paths, colour, curve in zip(field_paths, colours, self.ghost_curves):
+            segments = [] if z_mm is None else ray_extensions(paths, z_mm)
+            if not segments:
+                curve.setData([], [])
+                continue
+            faint = pg.mkColor(colour)
+            faint.setAlphaF(palette.GHOST_RAY_ALPHA)
+            curve.setPen(pg.mkPen(faint, width=GHOST_RAY_WIDTH_PX))
+            curve.setData(*join_with_gaps([z for z, _ in segments], [y for _, y in segments]))
+
+    def grow_towards(self, scene_position: QPointF) -> None:
+        """One step of carrying the right-hand edge along with the plane, if the pointer (in
+        the side view's scene) is at or beyond it."""
+        view_box = self.view.getPlotItem().vb
+        rectangle = view_box.sceneBoundingRect()
+        fraction = (scene_position.x() - rectangle.left()) / rectangle.width()
+        speed = min((fraction - (1.0 - EDGE_FRACTION)) / EDGE_FRACTION, MAX_GROWTH_SPEED)
+        if speed <= 0.0:
+            return
+        z_min, z_max = self.view.z_range
+        self.view.extend_z_range(z_max + (z_max - z_min) * GROWTH_PER_STEP * speed)
+        self.line.setValue(view_box.mapSceneToView(scene_position).x())  # reports a drag
+
+    def on_growth_timer(self) -> None:
+        """While the plane is held, the edge follows even a pointer that rests."""
+        if not self.line.moving:
+            self.growth_timer.stop()
+            return
+        view = self.view
+        self.grow_towards(view.mapToScene(view.viewport().mapFromGlobal(QCursor.pos())))
+
     def is_dragging(self) -> bool:
         """True while the mouse holds the plane."""
         return bool(self.line.moving)
@@ -103,7 +170,10 @@ class SideEvaluationPlane:
         guide = self.view.guide
         assert guide is not None  # made with the plot
         guide.start_plane_drag("evaluation")
-        wanted_z = guide.snapped(float(self.line.value()))
+        if self.line.moving and not self.growth_timer.isActive():
+            self.growth_timer.start()
+        # Never out of sight: a pointer beyond the edge brings the edge to it (grow_towards).
+        wanted_z = guide.snapped(min(float(self.line.value()), self.view.image_max_z()))
         z_mm = allowed_evaluation_z(model.state, wanted_z)
         guide.arrived(wanted_z, z_mm)
         model.set_evaluation_plane(z_mm)
@@ -112,6 +182,7 @@ class SideEvaluationPlane:
 
     def on_released(self) -> None:
         """The drag is over: no more snapping; the slow plots catch up."""
+        self.growth_timer.stop()
         self.view.stop_guide()
         self.update()  # onto the z in use, if the pointer went beyond where it may go
         self.view.drag_finished.emit()

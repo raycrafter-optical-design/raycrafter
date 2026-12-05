@@ -291,13 +291,23 @@ class SideView(pg.PlotWidget):
 
         Nothing is redrawn if the ranges are unchanged, which is the usual case.
         """
-        z_range, y_range = axis_ranges(self.model.state, close_z=self.fit_closely)
+        z_range, y_range = axis_ranges(
+            self.model.state, close_z=self.fit_closely, reach_z=self.model.evaluation_z()
+        )
         if (z_range, y_range) == (self.z_range, self.y_range):
             return
         self.z_range, self.y_range = z_range, y_range
         side = self.getPlotItem()
         side.setXRange(*z_range, padding=0)
         side.setYRange(*y_range, padding=0)
+        self.update_grid()
+        self.timings.place()
+
+    def extend_z_range(self, z_max: float) -> None:
+        """Show the axis on to ``z_max`` (mm), while something is dragged off the right-hand
+        edge; ``fit_to_design`` settles the range once it is released."""
+        self.z_range = (self.z_range[0], z_max)
+        self.getPlotItem().setXRange(*self.z_range, padding=0)
         self.update_grid()
         self.timings.place()
 
@@ -365,6 +375,7 @@ class SideView(pg.PlotWidget):
         self.update_image_line_movable()
         self.update_source_line()
         self.evaluation_plane.update()
+        self.evaluation_plane.draw_ghost_rays(field_paths, field_colours(self.model.state))
         self.detector.update()
         self.mirror.update(self.model.state)
         self.media.update()

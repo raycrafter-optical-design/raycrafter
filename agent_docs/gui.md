@@ -79,7 +79,9 @@ report_3d, window, apertures, fold_mirrors, windows_media, detector, drop_downs,
   `c.plot_geometry.scan_mirror_outlines`).
 - `evaluation_plane_view`: the EP (#245; rules in `c.evaluation_plane`, bench.md):
   `SideEvaluationPlane` (`SV.evaluation_plane`: dashed `palette.EVALUATION_PLANE` line + "evaluation"
-  caption, shown only while separate; dragged like the IP, snapping through `PlaneGuide`
+  caption, shown only while separate; dragged like the IP, snapping through `PlaneGuide`; ghost rays
+  on from the IP to an EP behind it (`c.plot_geometry.ray_extensions`); held at the right edge it
+  grows the axis (`grow_towards`, `SideView.extend_z_range`: the one axis change during a drag);
   `start_plane_drag("evaluation")`; part of `SV.is_dragging`), `EvaluationPlaneBar` (`MW.evaluation_bar`,
   the row above the bottom tabs: "Evaluation plane" box, z box, "Nearest focus"; refusals to the status
   bar), `EvaluationCaptions` (`MW.evaluation_captions`: "at the evaluation plane, z = .." bottom left of

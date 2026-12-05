@@ -83,7 +83,7 @@ NO_SIZE_PLANE_HALF_HEIGHT_MM = 15.0
 
 
 def axis_ranges(
-    state: OpticalState, close_z: bool = False
+    state: OpticalState, close_z: bool = False, reach_z: float | None = None
 ) -> tuple[tuple[float, float], tuple[float, float]]:
     """The z and y ranges (mm) of the side view that show the whole design.
 
@@ -102,6 +102,8 @@ def axis_ranges(
     close_z : bool
         End the z axis just beyond the image plane (or whatever reaches furthest), however
         short the design, for a side view that has little width.
+    reach_z : float, optional
+        A z (mm) to be shown too, e.g. an evaluation plane behind the image plane.
 
     Returns
     -------
@@ -112,6 +114,8 @@ def axis_ranges(
         mirror_outline_mm(mirror) for mirror in state.elements if isinstance(mirror, PlacedMirror)
     ]
     content_end_z = max(state.image_z, state.last_back_z())
+    if reach_z is not None:
+        content_end_z = max(content_end_z, reach_z)
     for outline_z, _outline_y in mirror_outlines:
         content_end_z = max(content_end_z, float(outline_z.max()))  # its tilted face reaches on
     z_max = DEFAULT_AXIS_Z_RANGE[1]
@@ -450,6 +454,27 @@ def ray_polylines(paths: RayPaths) -> list[tuple[np.ndarray, np.ndarray]]:
     Points after a ray is blocked are NaN; drawing code should leave gaps there.
     """
     return [(paths.z[:, ray_index], paths.y[:, ray_index]) for ray_index in range(paths.z.shape[1])]
+
+
+def ray_extensions(paths: RayPaths, end_z: float) -> list[tuple[np.ndarray, np.ndarray]]:
+    """Where side-view rays would go beyond their last point (on the image plane) with nothing
+    there: a straight (z, y) segment per ray, on to ``end_z`` (mm).
+
+    A ray blocked on the way, or already as far as ``end_z``, has none.
+    """
+    if paths.z.shape[0] < 2:
+        return []
+    last_z, last_y = paths.z[-1], paths.y[-1]
+    run_z = last_z - paths.z[-2]
+    reaching = np.isfinite(last_z) & np.isfinite(last_y) & np.isfinite(run_z) & (run_z > 0)
+    segments = []
+    for ray_index in np.flatnonzero(reaching & (last_z < end_z)):
+        slope = (last_y[ray_index] - paths.y[-2, ray_index]) / run_z[ray_index]
+        end_y = last_y[ray_index] + slope * (end_z - last_z[ray_index])
+        segments.append(
+            (np.array([last_z[ray_index], end_z]), np.array([last_y[ray_index], end_y]))
+        )
+    return segments
 
 
 def spot_view_half_width_um(spots: list[SpotResult], selected_spot: SpotResult) -> float:

@@ -103,8 +103,8 @@ class PlaneTools:
         elements behind it are left out, but a stop behind it still sets the pupil). The image
         plane, detector, footprint diagram, back aperture, f-number, summary and Seidel stay as
         they are. Without z_mm it goes back where it last was. It must be in a gap behind the
-        first lens and not behind the image plane. ``couple_evaluation_plane`` undoes it; see
-        ``evaluation_plane`` in ``get_design``.
+        first lens; behind the image plane the light is taken to go on as if nothing were there.
+        ``couple_evaluation_plane`` undoes it; see ``evaluation_plane`` in ``get_design``.
         """
         if z_mm is None:
             self.model.separate_evaluation_plane()
