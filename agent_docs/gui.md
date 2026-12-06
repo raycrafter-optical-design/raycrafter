@@ -165,8 +165,9 @@ report_3d, window, apertures, fold_mirrors, windows_media, detector, drop_downs,
 - `analysis_panels`: one panel class per analysis plot (`SpotPanel` ... `DistortionPanel`, whose
   `settings_changed` asks for a recompute: centroid box, and for beams the f-tan/f-theta box).
 - `field_editor`: "Light" switch, value sliders (`VALUE_CONTROLS`), fld list, colour and ray
-  settings; emits `fields_changed` and `drag_finished`; `is_dragging` (part of
-  `MW.is_dragging`). Scan mirror (#79): `show_mirror` swaps the width and angle rows for the
+  settings; emits `fields_changed` and `drag_finished`, and `refused` (to the status bar) for an
+  edit the model refuses, e.g. a wavelength a black box has no data for (the form then shows the
+  field again); `is_dragging` (part of `MW.is_dragging`). Scan mirror (#79): `show_mirror` swaps the width and angle rows for the
   mirror's (`MIRROR_CONTROLS`, `MIRROR_BOXES`), whose room is kept so nothing moves. The beam
   profile's drop-down is beside "Light" (`show_profile`, #133). "Round across the beam" box
   (`round_box`, `show_round_across_beam`, #208): beams only, greyed out under fill stop or mirror.

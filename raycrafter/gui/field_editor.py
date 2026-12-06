@@ -927,8 +927,14 @@ class FieldEditor(QWidget):
         self.fields_changed.emit(None)
 
     def on_light_kind_changed(self, _index: int) -> None:
-        """The "Light" switch changed: make every field a beam or an object point."""
-        self.model.set_finite_object(bool(self.light_kind_box.currentData()))
+        """The "Light" switch changed: make every field a beam or an object point, or say why
+        not."""
+        try:
+            self.model.set_finite_object(bool(self.light_kind_box.currentData()))
+        except ValueError as error:
+            self.refresh()  # the switch shows the fields' kind again
+            self.refused.emit(str(error))
+            return
         self.refresh()
         self.fields_changed.emit(None)
 
@@ -952,8 +958,15 @@ class FieldEditor(QWidget):
         self.fields_changed.emit(None)
 
     def set_field_value(self, attribute: str, value: float) -> None:
-        """A slider or box changed: apply the value to the selected field straight away."""
-        self.model.set_field_value(self.model.state.selected_field_index, attribute, value)
+        """A slider or box changed: apply the value to the selected field straight away, or
+        say why not (e.g. a black box has no data at that wavelength) and show the field's
+        value again."""
+        try:
+            self.model.set_field_value(self.model.state.selected_field_index, attribute, value)
+        except ValueError as error:
+            self.fill_form(self.model.state.selected_field)
+            self.refused.emit(str(error))
+            return
         self.show_colours()  # a colour rule may follow this value
         self.fields_changed.emit(("field", self.model.state.selected_field_index, attribute))
 
