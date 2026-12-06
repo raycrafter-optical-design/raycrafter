@@ -179,6 +179,10 @@ class Surrogate:
         it on, and the image of the vendor's file it was sampled from.
     wavelengths : tuple of SurrogateWavelength
         The wavelengths it was fitted at, in increasing order.
+    input_stop_radius_mm : float or None
+        The vendor file's own stop on the input plane (mm), if it has one: a ray farther from
+        the axis than this is stopped. The fit was made with that stop widened, so the file
+        does not hold it; ``lenscatalog.whitebox`` supplies it for the packaged boxes (#294).
     """
 
     name: str
@@ -189,6 +193,7 @@ class Surrogate:
     output_plane_z_mm: float
     image_z_mm: float
     wavelengths: tuple[SurrogateWavelength, ...]
+    input_stop_radius_mm: float | None = None
     _interpolated: dict[float, SurrogateWavelength] = field(
         default_factory=dict, compare=False, repr=False
     )
@@ -449,8 +454,10 @@ class BlackBoxInteraction(BaseInteractionModel):
     right point with the right path.
 
     A ray the lens blocks keeps its numbers with its intensity set to zero, as at an Optiland
-    aperture. A ray outside the sampled domain, about which the surrogate says nothing, becomes
-    NaN: it is not traced, and is not counted as blocked by the lens.
+    aperture. So does a ray beyond the box's input stop (``Surrogate.input_stop_radius_mm``,
+    #294), on the input plane: it goes straight on, if the surrogate has no numbers for it.
+    A ray outside the sampled domain that the stop does not stop, about which the surrogate
+    says nothing, becomes NaN: it is not traced, and is not counted as blocked by the lens.
     """
 
     def __init__(self, parent_surface: Any, surrogate: Surrogate, input_offset_mm: float) -> None:
@@ -505,6 +512,11 @@ class BlackBoxInteraction(BaseInteractionModel):
             entry = self.surrogate.at(float(um))
             out[chosen], path[chosen] = entry.transfer(incoming[chosen])
             blocked[chosen] = entry.clipping.blocked(incoming[chosen])
+        stop = self.surrogate.input_stop_radius_mm
+        if stop is not None:
+            stopped = np.hypot(incoming[:, 0], incoming[:, 1]) > stop
+            blocked |= stopped
+            self._carry_straight_on(stopped & ~inside, incoming, out, path)
         cos_z = np.sqrt(1.0 - (out[:, 2:] ** 2).sum(1))
         rays.x = out[:, 0] - length * out[:, 2] / cos_z
         rays.y = out[:, 1] - length * out[:, 3] / cos_z
@@ -512,6 +524,20 @@ class BlackBoxInteraction(BaseInteractionModel):
         rays.opd = rays.opd + path - length / cos_z
         rays.i = np.where(blocked, 0.0, rays.i)
         return rays
+
+    def _carry_straight_on(
+        self, which: np.ndarray, incoming: np.ndarray, out: np.ndarray, path: np.ndarray
+    ) -> None:
+        """Give the ``which`` rays, stopped on the input plane, a straight line to the output
+        plane (in ``out`` and ``path``). The fit has no numbers for them (they are outside its
+        domain), but they are stopped, not lost, so they must not be NaN."""
+        slopes = incoming[which, 2:]
+        cos_z = np.sqrt(1.0 - (slopes**2).sum(1))
+        length_mm = self.surrogate.output_plane_z_mm
+        out[which] = np.column_stack(
+            [incoming[which, 0:2] + length_mm * slopes / cos_z[:, None], slopes]
+        )
+        path[which] = length_mm / cos_z
 
     def paraxial_matrix(self, wavelength_um: float) -> np.ndarray:
         """The 2x2 matrix ``(y, u)`` -> ``(y, u)`` of the box on this surface's plane: back to

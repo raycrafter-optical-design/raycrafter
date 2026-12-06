@@ -6,7 +6,7 @@
 `c.perturbation` `c.black_box` `c.black_box_paraxial` `c.black_box_notes`.
 Tests: unit `test_black_box` (a surrogate in OL against the lens it was fitted to; the paraxial
 workaround against an ideal lens, forwards and backwards), `test_black_box_part` (a packaged
-box on the bench: build, wavelength checks, warnings, refusals, project file), `test_glass_names` (which glass a name means; Zemax's indices), `test_model_glass` (Zemax's model glass formula against its indices), `test_physics` (ACT508-200-A BFL etc.; must always pass) `test_fast_trace`
+box on the bench: build, wavelength checks, warnings, refusals, project file), `test_black_box_stop` (the Cousa's 10 mm input stop, #294), `test_glass_names` (which glass a name means; Zemax's indices), `test_model_glass` (Zemax's model glass formula against its indices), `test_physics` (ACT508-200-A BFL etc.; must always pass) `test_fast_trace`
 `test_stop` `test_rim_inset` `test_fields` `test_vignetting_factors` `test_field_colours` `test_finite_object` `test_paraxial_lens`
 `test_prescription` `test_aspheres` `test_scan_mirror` `test_beam_profile` `test_windows`
 (materials, e-line model glass) `test_round_across_beam` `test_underfilled_mirror`
@@ -137,7 +137,11 @@ box on the bench: build, wavelength checks, warnings, refusals, project file), `
   `BlackBoxSurface`: the box front records where rays *arrive* (not the referred-back point),
   so ray paths and footprints are right; its recorded directions are those leaving.
   `check_black_box_wavelengths`: in range, and one of the file's own if it has too few to
-  interpolate (`INTERPOLATION_FEWEST`).
+  interpolate (`INTERPOLATION_FEWEST`). `Surrogate.input_stop_radius_mm` (#294; `l.whitebox.
+  BOX_INPUT_STOP_MM`, not in the fitted files): the vendor file's stop on the input plane, which the
+  fit was made without; `BlackBoxInteraction` sets `i` 0 for a ray beyond it on that plane (a
+  ray outside the fitted domain too: carried straight on, `_carry_straight_on`, not NaN, so not
+  a 'lost' ray of `c.black_box_notes`). One `hypot` per trace, nothing without a stop.
 - A black box on the bench (#266): a `PlacedLens` with `black_box` = the part number
   (`is_black_box`), two flat air surfaces (body front, output plane: `c.placement.
   black_box_surfaces`). `c.optic_builder._add_black_box` puts `BlackBoxInteraction` on the
@@ -512,6 +516,11 @@ back surface about its vertex. A focal-length error scales every radius (conics,
 Gap and centre-thickness errors move every element behind, and the IP, before refocus.
 W: Rob delegated the choice (261204). A copy keeps the bench free of build errors and caches
 correct; mid-thickness is how a lens rocks in its seat; wedge = the vendor's centration figure.
+
+### 261206 A black box clips at its vendor file's stop (#294)
+D: a packaged box carries its vendor file's stop radius on its input plane in committed code, `l.whitebox.BOX_INPUT_STOP_MM` (Cousa 10 mm; LSM04-BB, LSM54-850 and SL50-2P2 have none: their stop is the entrance pupil of an EPD of 4, 6 and 4 mm, no clear aperture), put on `Surrogate.input_stop_radius_mm` by `whitebox.surrogate`; `BlackBoxInteraction` stops rays beyond it on the input plane (`i` = 0, as an aperture), so they count in vignetting, footprint, spot, wavefront and the box's transmission share. Drawn as two blades on the input plane (`plot_geometry.lens_outline`; the plane is 1 mm behind the Cousa's front), and in the part's details ("input stop Ø20 mm"), `ElementInfo.input_stop_diameter_mm` and `get_design`. No file format change (derived from the part number); the surrogates are not regenerated.
+W: Rob (2026-12-06, #294 option 1): "We must clip, yes." The Cousa's stop is also its pupil (Float By Stop Size); its surrogate was fitted with the stop widened to 13 mm, so only the box's own clipping from r about 10.4 mm was there, and Zemax stopped 19 of 331 rays (5.74 %) of the 7.5 deg beam of `cousa_with_achromat_scan_engine` that RayCrafter passed. Now 19 of 331, farthest ray 10.109 mm, as Zemax.
+N: the radius is 9.99999999996 mm in the file, held as 10. A ray between the stop and the box's own limit has no definition in a fit made without the stop: with the stop it is stopped either way. The evaluation's Cousa-alone design (beam 19.99999999993 mm, the stop's own diameter) loses nothing in its Zemax-run fields (0 stopped); only its own-field sweep stops the rim from 1.5 deg (a swung beam is not centred on the stop), and its rows stay Match. Held as 10, not 9.99999999996: the beam's edge rays sit 4e-11 mm inside the stop, so the exact value would put them on a knife edge.
 
 ### 261206 Vignetting factors in a sweep: a design's own beams at either sign get their own (#234)
 D: `vignetting_at_angle` builds its table per side of the axis (`_factors_by_angle`): beams on the query's side as they are, beams on the other side mirrored (`_mirrored`: the decentre along the axis the beam leans in most, and VAN, reversed), a side's own beam winning at the same angle; on-axis beams count for both.

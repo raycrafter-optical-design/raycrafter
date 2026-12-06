@@ -99,6 +99,44 @@ BOX_TRANSMISSION = {
 }
 
 
+# The stop (semi-diameter, mm) a vendor's black-box file has on the box's input plane, by part
+# number. A surrogate was fitted with it widened to the beam sampled (the stop's own radius plus
+# a margin), so it holds the box's own clipping only; RayCrafter stops rays beyond this radius
+# on the input plane as an aperture does (``BlackBoxInteraction``). Committed here, not in the
+# packaged surrogates, which are rebuilt from files that are not committed. Rob, 2026-12-06:
+# "We must clip" (#294).
+# - Cousa: the vendor file's surface 1 ("Back Aperture plane", the stop, Float By Stop Size)
+#   has a 10 mm semi-diameter circular clear aperture (9.99999999996 mm in the file).
+# - LSM04-BB, LSM54-850, SL50-2P2: none. Their stop is the entrance pupil set by an Entrance
+#   Pupil Diameter (4, 6 and 4 mm, so the stop is 2, 3 and 2 mm in semi-diameter) with no
+#   clear aperture on it, and the fit was made at a wider pupil.
+BOX_INPUT_STOP_MM = {"Pacific Optica Cousa": 10.0}
+
+
+@dataclass(frozen=True)
+class InputStop:
+    """A black box's stop on its input plane: its semi-diameter (mm) and how far the plane is
+    behind the front of the box's body (mm, negative if in front of it)."""
+
+    radius_mm: float
+    behind_front_mm: float
+
+
+def input_stop(part_number: str) -> InputStop | None:
+    """The stop on a packaged black box's input plane; None if its vendor file has none."""
+    radius_mm = BOX_INPUT_STOP_MM.get(part_number)
+    if radius_mm is None:
+        return None
+    return InputStop(radius_mm, -_record(part_number)["lens_front_z_mm"])
+
+
+def input_stop_diameter_mm(part_number: str) -> float | None:
+    """The diameter (mm) of the stop on a packaged black box's input plane; None if it has none
+    (or is not a black box)."""
+    stop = input_stop(part_number)
+    return None if stop is None else 2.0 * stop.radius_mm
+
+
 def transmission(part_number: str) -> BoxTransmission | None:
     """The measured transmission of a packaged black box; None if it has none (or is not one)."""
     return BOX_TRANSMISSION.get(part_number)
@@ -181,7 +219,9 @@ def surrogate(part_number: str) -> Surrogate:
     from raycrafter.core.black_box import surrogate_from_dict
 
     fitted = surrogate_from_dict(_record(part_number)["surrogate"])
-    return dataclasses.replace(fitted, name=part_number)
+    return dataclasses.replace(
+        fitted, name=part_number, input_stop_radius_mm=BOX_INPUT_STOP_MM.get(part_number)
+    )
 
 
 def package(input_folder: Path) -> dict:
