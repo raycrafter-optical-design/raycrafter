@@ -63,7 +63,9 @@ box on the bench: build, wavelength checks, warnings, refusals, project file), `
   points to the window (compress, turn by VAN, shift), the first thing `launch_beam` does and what
   `_Aim._targets` aims at, so every analysis follows (fans: `RayFanResult.pupil` is then the window).
   `fields.vignetting_at_angle` gives a swung beam the factors interpolated from the design's beams
-  (linear in angle^2). `BeamField.pivot_z_mm` (#224): `fields.swung_to_angle` re-aims a pivoted beam
+  (linear in angle^2): the beams on the query's side of the axis as they are (a beam gets its own at its
+  own angle, of either sign, #234), the others mirrored (decentre along its lean, tilt) where the side
+  has none at that angle. `BeamField.pivot_z_mm` (#224): `fields.swung_to_angle` re-aims a pivoted beam
   through that z (`fields.pivoted` gives the offset that keeps it, also for the exit pupil probe, #218);
   `set_field_value` of an offset clears it. Probes of the system itself put a beam
   on the axis with default factors.
@@ -478,3 +480,8 @@ back surface about its vertex. A focal-length error scales every radius (conics,
 Gap and centre-thickness errors move every element behind, and the IP, before refocus.
 W: Rob delegated the choice (261204). A copy keeps the bench free of build errors and caches
 correct; mid-thickness is how a lens rocks in its seat; wedge = the vendor's centration figure.
+
+### 261206 Vignetting factors in a sweep: a design's own beams at either sign get their own (#234)
+D: `vignetting_at_angle` builds its table per side of the axis (`_factors_by_angle`): beams on the query's side as they are, beams on the other side mirrored (`_mirrored`: the decentre along the axis the beam leans in most, and VAN, reversed), a side's own beam winning at the same angle; on-axis beams count for both.
+W: the table was keyed by the unsigned angle and held the factors as they are, but the query mirrored for a negative angle, so a design whose beams are at negative angles got VDY and VAN reversed at its own angles (and the first of two mirrored beams won). Now `vignetting_at_angle(state, chief_ray_angle_deg(state, f)) == f.vignetting` for every beam.
+N: US08964096-2 (beams at +16 and +23 deg) is unchanged. No Zemax run: a design with beams at negative y would show it (none in the evaluation yet). A beam leaning obliquely is mirrored along its larger axis only (approximation).

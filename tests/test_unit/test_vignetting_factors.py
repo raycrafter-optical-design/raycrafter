@@ -9,7 +9,12 @@ import pytest
 
 from raycrafter.core import OpticalModel
 from raycrafter.core.analysis import compute_ray_fan
-from raycrafter.core.fields import set_field_value, swung_to_angle, vignetting_at_angle
+from raycrafter.core.fields import (
+    chief_ray_angle_deg,
+    set_field_value,
+    swung_to_angle,
+    vignetting_at_angle,
+)
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.project_file import project_from_dict, project_to_dict
 from raycrafter.core.ray_launch import launch_rays, trace_rays, transmitted, vignetted_pupil
@@ -117,6 +122,66 @@ def test_a_swung_beam_at_a_negative_angle_has_the_mirror_image_window():
     plus, minus = vignetting_at_angle(state, 20.0), vignetting_at_angle(state, -20.0)
     assert minus.decenter_y == -plus.decenter_y and minus.decenter_x == plus.decenter_x
     assert minus.compress_y == plus.compress_y
+
+
+def window(shift_y: float, tilt_deg: float = 0.0, shift_x: float = 0.0) -> VignettingFactors:
+    return VignettingFactors(
+        decenter_x=shift_x, decenter_y=shift_y, compress_y=0.2, angle_deg=tilt_deg
+    )
+
+
+def test_a_designs_own_fields_get_their_own_factors_at_their_own_angles_of_either_sign():
+    """#234: the sweep's factors at a field's own angle are the field's, whichever way it leans."""
+    state = lens_bench().state
+    state.fields = [
+        BeamField(diameter_mm=10.0, angle_deg=0.0),
+        BeamField(diameter_mm=10.0, angle_deg=-10.0, vignetting=window(0.3, 5.0)),
+        BeamField(diameter_mm=10.0, angle_deg=-20.0, vignetting=window(0.5, 8.0)),
+    ]
+    for light in state.fields:
+        got = vignetting_at_angle(state, chief_ray_angle_deg(state, light))
+        for name in ("decenter_x", "decenter_y", "compress_x", "compress_y", "angle_deg"):
+            assert getattr(got, name) == pytest.approx(getattr(light.vignetting, name)), name
+        swung = swung_to_angle(state, state.fields[1], chief_ray_angle_deg(state, light))
+        assert swung.vignetting.decenter_y == pytest.approx(light.vignetting.decenter_y)
+
+
+def test_fields_on_both_sides_that_are_not_mirror_images_each_keep_their_own():
+    state = lens_bench().state
+    state.fields = [
+        BeamField(diameter_mm=10.0, angle_deg=0.0),
+        BeamField(diameter_mm=10.0, angle_deg=10.0, vignetting=window(0.1, 2.0)),
+        BeamField(diameter_mm=10.0, angle_deg=-10.0, vignetting=window(0.4, 7.0)),
+    ]
+    assert vignetting_at_angle(state, 10.0) == state.fields[1].vignetting
+    assert vignetting_at_angle(state, -10.0) == state.fields[2].vignetting
+    # Between the axis and a field, each side follows its own field.
+    assert vignetting_at_angle(state, 5.0).decenter_y == pytest.approx(0.1 * 0.25)
+    assert vignetting_at_angle(state, -5.0).decenter_y == pytest.approx(0.4 * 0.25)
+
+
+def test_a_negative_angle_beyond_fields_that_are_positive_is_their_mirror_image():
+    state = lens_bench().state
+    state.fields = [
+        BeamField(diameter_mm=10.0, angle_deg=10.0, vignetting=window(0.3, 5.0)),
+        BeamField(diameter_mm=10.0, angle_deg=20.0, vignetting=window(0.5, 8.0)),
+    ]
+    assert vignetting_at_angle(state, -20.0) == window(-0.5, -8.0)
+
+
+def test_a_beam_that_leans_in_x_is_mirrored_in_x_not_y():
+    """#234: a beam leaning along x, at the far side, has its x decentre and tilt reversed."""
+    state = lens_bench().state
+    state.fields = [
+        BeamField(
+            diameter_mm=10.0, angle_deg=0.0, angle_x_deg=10.0, vignetting=window(0.1, 4.0, 0.3)
+        )
+    ]
+    mirrored = vignetting_at_angle(state, -10.0)
+    assert mirrored.decenter_x == pytest.approx(-0.3)
+    assert mirrored.decenter_y == pytest.approx(0.1)
+    assert mirrored.angle_deg == pytest.approx(-4.0)
+    assert vignetting_at_angle(state, 10.0) == state.fields[0].vignetting
 
 
 def test_a_design_without_factors_swings_as_before():
