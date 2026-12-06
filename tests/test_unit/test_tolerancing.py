@@ -16,7 +16,7 @@ from raycrafter import Bench
 from raycrafter.core.fields import pivoted
 from raycrafter.core.perturbation import ElementErrors
 from raycrafter.core.tolerance_analyses import evaluate_errors
-from raycrafter.core.tolerancing import _focus_parabola, evaluate_build, field_grid
+from raycrafter.core.tolerancing import evaluate_build, field_grid
 from raycrafter.core.wavefront import SWEEP_PUPIL_SAMPLES, trace_wavefronts
 from tests.scan_lenses import DESIGN_D, ORIGINAL, scan_lens_bench
 
@@ -177,6 +177,19 @@ def test_refocus_weights_a_gaussian_beam_as_the_rms_wavefront_does():
     state = bench.state()
     (wave,) = trace_wavefronts(state, [state.fields[0]], SWEEP_PUPIL_SAMPLES)
     assert np.ptp(wave.amplitude) > 0.5  # strongly apodised, so the weighting matters
-    variance, cross, curvature = _focus_parabola(wave)
+    variance, cross, curvature = wave.focus_parabola()
     assert variance == pytest.approx(wave.rms_waves**2, rel=1e-9)
     assert -cross / curvature == pytest.approx(wave.best_focus_offset_mm(), rel=1e-9)
+
+
+def test_a_builds_rms_and_refocus_use_the_quadrature_as_the_window_does(design_d):
+    """The refocus parabola and the RMS of a build are integrated over the quadrature points of
+    an uncut pupil (``PupilWave.nodes``, #271, #275), as the window's RMS wavefront and autofocus
+    are: the RMS reported is that of a trace of the chief field at the plane the build ended at."""
+    state, grid = design_d
+    build = evaluate_build(state, grid, {})
+    refocused = replace(state, image_z=build.image_z_mm)
+    (wave,) = trace_wavefronts(refocused, [grid.lights[0]], SWEEP_PUPIL_SAMPLES, quadrature=True)
+
+    assert wave.quadrature is not None
+    assert build.rms_waves[0] == pytest.approx(wave.rms_waves, rel=1e-9)

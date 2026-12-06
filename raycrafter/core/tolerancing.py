@@ -20,12 +20,14 @@ grid's light moved and turned with it (``perturbation.moved_light``).
 (``wavefront.trace_wavefronts``, the peak of the PSF, ``PupilWave.strehl``), as the window's
 "Strehl ratio against field angle" gives it, so the numbers agree. Its rays are a square grid
 over the pupil, so each stands for the same area (an equal-weight ring pattern over-weights the
-rim). The build's score is the worst Strehl ratio over the fields and wavelengths.
+rim; the RMS and the refocus are integrated over quadrature points instead, #275). The build's
+score is the worst Strehl ratio over the fields and wavelengths.
 
 **Compensators.** The image plane is always refocused, to one plane for every field and
 wavelength: the one that maximises the worst Strehl ratio. It is found from each field's
 wavefront error as a function of the plane's position, which is exact for a plane moved along
-the axis (``PupilWave.best_focus_offset_mm``): an error e and the defocus term f give
+the axis (``PupilWave.focus_parabola``, over the same pupil points as the RMS wavefront, which
+for an uncut pupil are the quadrature's, #275): an error e and the defocus term f give
 var(t) = var(e + t f), a parabola for each field. So the search is centred on each build's
 own focus, however far a focal-length error has moved it. The plane is then traced again where
 it was put, and once more if that moved it by more than ``REFOCUS_TOLERANCE_MM``.
@@ -325,13 +327,13 @@ def evaluate_build(
                 gap_changes[number] += change
     build = perturbed(state, errors)
     unfocused_z_mm = build.image_z  # where the build's image plane is before it is refocused
-    waves = trace_wavefronts(build, grid.lights, STREHL_PUPIL_SAMPLES)
+    waves = trace_wavefronts(build, grid.lights, STREHL_PUPIL_SAMPLES, quadrature=True)
     for _step in range(3):
         shift_mm = _best_common_focus(waves)
         if not math.isfinite(shift_mm) or abs(shift_mm) < REFOCUS_TOLERANCE_MM:
             break
         build = replace(build, image_z=build.image_z + shift_mm)
-        waves = trace_wavefronts(build, grid.lights, STREHL_PUPIL_SAMPLES)
+        waves = trace_wavefronts(build, grid.lights, STREHL_PUPIL_SAMPLES, quadrature=True)
     result = _measured(build, grid, waves, gap_changes)
     result.refocus_mm = build.image_z - unfocused_z_mm
     return result
@@ -390,25 +392,6 @@ def _parabola_vertex(xs: list[float], ys: list[float]) -> float | None:
     return float(-b / (2.0 * a))
 
 
-def _focus_parabola(wave: PupilWave) -> tuple[float, float, float]:
-    """The wavefront variance (waves^2) of a field with the image plane moved by t (mm):
-    a + 2 b t + c t^2 (see the module docstring and ``PupilWave.best_focus_offset_mm``).
-
-    Each ray counts by its amplitude, as in ``PupilWave.rms_waves`` and ``without_tilt``
-    (#244), so a is the RMS on the grid squared and the lowest point is the wave's own best
-    focus. That is also the variance in Marechal's estimate of the Strehl ratio of an
-    apodised pupil, whose PSF sums the amplitudes."""
-    weight = wave.amplitude / wave.amplitude.sum()
-    cosine_n = np.sqrt(wave.image_index**2 - wave.cosine_l**2 - wave.cosine_m**2)
-    error = wave.error_waves
-    defocus = wave.without_tilt(cosine_n) / wave.wavelength_mm
-    return (
-        float(np.sum(weight * error**2)),
-        float(np.sum(weight * error * defocus)),
-        float(np.sum(weight * defocus**2)),
-    )
-
-
 def _lit(waves: list[PupilWave]) -> list[PupilWave]:
     """The waves with light (and enough rays for a fit)."""
     return [wave for wave in waves if not wave.unavailable_reason and wave.phase_mm.size > 3]
@@ -419,7 +402,7 @@ def _mean_variance_at_best_focus(waves: list[PupilWave]) -> float:
     smallest; infinite if a field has no light."""
     if len(_lit(waves)) < len(waves):
         return float("inf")
-    a, b, c = np.sum([_focus_parabola(wave) for wave in waves], axis=0)
+    a, b, c = np.sum([wave.focus_parabola() for wave in waves], axis=0)
     return float((a - b * b / c) / len(waves)) if c > 0.0 else float(a / len(waves))
 
 
@@ -427,7 +410,7 @@ def _best_common_focus(waves: list[PupilWave]) -> float:
     """How far to move the image plane (mm) for the best worst Strehl ratio of the fields,
     estimated from their wavefront errors as ``exp(-(2 pi rms)^2)`` (Marechal): the plane
     with the smallest largest variance. NaN if no field has light."""
-    parabolas = np.array([_focus_parabola(wave) for wave in _lit(waves)])
+    parabolas = np.array([wave.focus_parabola() for wave in _lit(waves)])
     if not parabolas.size:
         return float("nan")
     a, b, c = parabolas.T
@@ -453,7 +436,9 @@ def _measured(
         if not wave.unavailable_reason and not wave.is_resolved
     ]
     if too_steep:
-        finer = trace_wavefronts(build, [grid.lights[n] for n in too_steep], FINE_PUPIL_SAMPLES)
+        finer = trace_wavefronts(
+            build, [grid.lights[n] for n in too_steep], FINE_PUPIL_SAMPLES, quadrature=True
+        )
         for number, wave in zip(too_steep, finer, strict=True):
             waves[number] = wave
     for number, wave in enumerate(waves):
@@ -487,7 +472,7 @@ def _measure_focal_surface(
     """The tilt and peak-to-valley of the fields' best foci (see the module docstring)."""
     points = []
     for wave in _lit(waves):
-        a, b, c = _focus_parabola(wave)
+        a, b, c = wave.focus_parabola()
         if c > 0.0:
             x_mm, y_mm = wave.chief_point_mm
             points.append((x_mm, y_mm, build.image_z - b / c))

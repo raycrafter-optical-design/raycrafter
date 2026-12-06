@@ -356,9 +356,8 @@ result's `airy_note`, `figures.note_airy`, `analysis_panels.show_airy_note`).
   grid (#271): the grid's RMS was 1.0 to 1.5 % short at 33 across, 0.15 % at 129, 0.02 % at 513 (the rim's staircase and
   trapezoid error, 1/N^2), where 12 x 36 points agree with 48 x 160 to 1e-5 (1e-8 on the default bench) and with Zemax's operand. A new consumer of the
   RMS gets it through `PupilWave.nodes` / `rms_waves` after `with_quadrature` (on a collimated output, after
-  `against_plane_wave`, which carries the quadrature along). It adds 1 to 10 % to the sweep (100mm_TL_asphere, 11 angles: 0.744 -> 0.751 s; `test_the_gui_path_stays_within_its_time_budget` asserts the one extra trace of 432 rays and prints the times); not wired in tolerancing
-  (`c.tolerancing` reports the grid's `rms_waves`, 1 % short at 33 across: a Monte Carlo has many traces) nor in
-  wavefront autofocus (`best_focus_offset_mm` is on the grid; its error is second order).
+  `against_plane_wave`, which carries the quadrature along). It adds 1 to 10 % to the sweep (100mm_TL_asphere, 11 angles: 0.744 -> 0.751 s; `test_the_gui_path_stays_within_its_time_budget` asserts the one extra trace of 432 rays and prints the times). Every wavefront best focus uses the same nodes (#275): `PupilWave.focus_parabola` (variance against the plane's shift, from `nodes`) is the one place; `best_focus_offset_mm`
+  (wavefront autofocus, `c.focusing`, traces with `quadrature=True`) and `c.tolerancing`'s refocus, `rms_waves` and focal surface all call it, so a cut or jumpy pupil keeps the grid there too. Not in the tolerancing's gap search (`SEARCH_PUPIL_SAMPLES`, 1 to 2 % is enough to find a minimum) and the Strehl ratio stays on the grid. Cost: wavefront autofocus 5 to 23 ms -> 8 to 35 ms; a tolerancing build 10 to 15 % more (see the log).
 - `c.wavefront` uses its own rays, so offsets, a filled stop and vignetting count (OL's wavefront
   ignores them, #10). Only the `opd` is OL's, corrected for paraxial lenses
   (`c.ideal_lens_path`). Checked against OL on axis, theory, and SMOD4.5 against Zemax.
@@ -400,8 +399,8 @@ result's `airy_note`, `figures.note_airy`, `analysis_panels.show_airy_note`).
   itself (the evaluation's own code), as Zemax's Zernike listing does: not the operand.
   Do not fit tilt anywhere else; call `without_tilt` (`psf_centre_mm` alone fits the wavelets' cosines).
 - Weights: the RMS wavefront (mean, tilt fit, spread: `without_tilt`, `rms_waves`, `nodes`, the map's statistics, and
-  `best_focus_offset_mm`, which minimises that RMS, and the tolerancing's refocus parabola
-  `c.tolerancing._focus_parabola`) counts each ray by its AMPLITUDE (`PupilWave.amplitude`, sqrt of
+  `best_focus_offset_mm`, which minimises that RMS, and the tolerancing's refocus parabola:
+  both are `PupilWave.focus_parabola`) counts each ray by its AMPLITUDE (`PupilWave.amplitude`, sqrt of
   brightness), as Zemax's RMS wavefront does (#244). The amplitude-weighted variance is also Marechal's for a PSF that
   sums amplitudes: by brightness, the refocus of an underfilled Gaussian beam on LA1050-A missed the Strehl peak by 55 um
   (0.821 against 0.862). The PSF, Strehl, MTF, encircled energy and the RMS spot count the light itself (brightness or
@@ -1136,3 +1135,8 @@ N: no Zemax number: the fix only names the stop and lets the relative illuminati
 D: `with_quadrature` traces an uncut, smooth field a second time at `c.pupil_quadrature.polar_nodes` (12 rings Gauss-Legendre in r^2, 36 spokes) and `PupilWave.nodes` integrates the RMS over them, in `compute_psf`, `compute_wavefront_vs_field` and the map's RMS without tilt. The grid stays for PSF, Strehl, MTF and cut or non-smooth pupils. Amplitude weighting (#244) unchanged. Chosen by the worker; Rob has not been asked.
 W: the grid RMS was 1.0 to 1.5 % short at 33 across (15 rows partial, evaluation #141 B). 48 x 160 points agree with 12 x 36 to 1e-8 on the default bench, to 1e-5 on aspheres up to 72 waves and US designs; 6 x 16 would do, 12 x 36 is the margin and adds 1 to 10 % to the sweep. Rejected: raising the grid (129 across costs 13 s in the sweep and is still 0.15 % short), edge rays on every field (only fix the rim).
 N: `wavefront.py` is about 1270 lines (soft limit ~1000; 1173 before this); the quadrature itself is a separate module. Not split before v0.0.10: when it next grows, move `compute_psf` and `compute_wavefront_vs_field` (the results, not the trace) to their own module.
+
+### 261206 Wavefront autofocus and the tolerancing refocus use the RMS's quadrature (#275)
+D: `PupilWave.focus_parabola` (variance a + 2 b t + c t^2 for a plane moved t along the axis, over `nodes`, amplitude-weighted) replaces the tolerancing's own `_focus_parabola` and the ray sum in `best_focus_offset_mm`. `focusing._wavefront_focus_z` traces with `quadrature=True`; `tolerancing.evaluate_build` does too for the refocus, the RMS and the focal surface. Spot-based focus (`FOCUS_ON_SPOT`, the default, through-focus, focal rays, key planes) is unchanged. Rob approved (#275) and confirmed 90daea8 (the tolerancing's refocus counts each ray by its amplitude; this replaces the old rule that the tolerancing and the autofocus stayed on the grid).
+W: the autofocus and the RMS the window shows then count the same points: on LB1630-A with a 40 mm beam at 2 degrees the plane moves by 30 um (230.877 -> 230.847), and the grid's offset at the new plane is 28 um where the quadrature's is under 0.1 um. Over the evaluation's RayCrafter designs the move is under 3 um on 30 of 38, 5 to 11 um on three, and 36 to 67 um on the flipped aspheres (AL7560 67 um).
+N: the offset is exact for a plane wave; the exit pupil's reference sphere moves with the plane, so a RMS re-traced at nearby planes has its lowest point 33 um further on that lens (RMS 0.07 % lower, of 9.8 waves). That was true on the grid too and is not changed here.
