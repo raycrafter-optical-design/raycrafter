@@ -15,7 +15,7 @@ TUBE_REAR_F_Z = FIRST_LENS_Z + SCAN_F_MM + 2 * TUBE_F_MM  # F' of the tube lens
 def paraxial_relay(source_z: float = FIRST_LENS_Z - SCAN_F_MM, angles=(0.0, 4.0, 8.0)):
     """A 4f relay of ideal lenses, with beams at ``angles`` and the source plane at
     ``source_z`` (by default at the scan lens's front focal point)."""
-    model = OpticalModel(add_default_lens=False)
+    model = OpticalModel(empty=True)
     model.insert_element(model.make_paraxial_lens(SCAN_F_MM, z=FIRST_LENS_Z))
     model.insert_element(
         model.make_paraxial_lens(TUBE_F_MM, z=FIRST_LENS_Z + SCAN_F_MM + TUBE_F_MM)
@@ -64,7 +64,7 @@ def test_the_sweep_covers_the_fields_angles_and_the_near_axis_one():
 
 
 def test_real_lenses_cross_wide_beams_short_of_the_near_axis_ones():
-    model = OpticalModel(add_default_lens=False)
+    model = OpticalModel(empty=True)
     model.insert_element(model.make_lens("AC508-075-A", front_z=88.39))
     model.insert_element(model.make_lens("AC508-300-AB", front_z=461.97))
     model.flip_lens(1)

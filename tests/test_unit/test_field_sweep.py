@@ -10,7 +10,6 @@ import math
 import numpy as np
 import pytest
 
-from raycrafter import Bench
 from raycrafter.control.tools import DesignTools
 from raycrafter.core import analysis
 from raycrafter.core.examples import basic_microscope
@@ -22,6 +21,7 @@ from raycrafter.core.field_sweep import (
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.plot_geometry import field_of_view_text, footprint_view_half_width_mm
 from raycrafter.core.state import BeamField, ObjectPoint, state_to_dict
+from tests.act508 import act508_bench, act508_model
 
 LENS_Z_MM = 300.0
 
@@ -32,7 +32,7 @@ def tan_deg(angle_deg: float) -> float:
 
 def paraxial_camera(focal_length_mm: float, beam_diameter_mm: float = 10.0) -> OpticalModel:
     """A paraxial lens with the image plane at its focus, and beams at 0 and 2 degrees."""
-    model = OpticalModel(add_default_lens=False)
+    model = OpticalModel(empty=True)
     model.insert_element(model.make_paraxial_lens(focal_length_mm, LENS_Z_MM, 25.4))
     model.state.fields = [
         BeamField(diameter_mm=beam_diameter_mm),
@@ -62,7 +62,7 @@ def test_beams_land_at_f_tan_angle_and_the_field_of_view_follows(focal_length_mm
 def test_a_4f_scan_relay_gives_the_objectives_field_of_view(angle_deg):
     # Issue #78: scanner, 50 mm and 200 mm relay lenses, a 16 mm objective at the pupil.
     scan_mm, tube_mm, objective_mm = 50.0, 200.0, 16.0
-    model = OpticalModel(add_default_lens=False)
+    model = OpticalModel(empty=True)
     for focal_length_mm, z in ((scan_mm, 100.0), (tube_mm, 350.0), (objective_mm, 550.0)):
         model.insert_element(model.make_paraxial_lens(focal_length_mm, z, 25.4))
     model.state.source_gap_locked = False
@@ -96,7 +96,7 @@ def test_beams_swing_about_the_stop_while_they_fill_it():
 
 
 def test_the_designs_fields_are_where_the_spot_diagram_has_them():
-    model = OpticalModel()
+    model = act508_model()
     model.state.fields.append(BeamField(angle_deg=3.0, wavelength_nm=486.0))
     result = compute_footprint(model.state)
     spots = model.trace_fast().spots
@@ -128,7 +128,7 @@ def test_a_blocked_chief_ray_leaves_no_field_of_view():
 
 
 def test_with_every_field_on_the_axis_the_scan_has_a_default_range():
-    result = compute_footprint(OpticalModel().state)
+    result = compute_footprint(act508_model().state)
     assert result.max_angle_deg == DEFAULT_MAX_ANGLE_DEG
     assert result.angles_deg[result.angles_deg.size // 2] == 0.0
 
@@ -156,7 +156,7 @@ def test_the_grid_of_a_paraxial_lens_is_f_times_the_slopes():
 
 @pytest.mark.parametrize("fill_stop", [False, True])
 def test_a_round_lens_treats_every_direction_alike(fill_stop):
-    model = OpticalModel()
+    model = act508_model()
     if fill_stop:
         model.insert_element(model.make_aperture(60.0, 8.0))
         model.set_stop(0)
@@ -183,7 +183,7 @@ def test_a_finite_objects_grid_is_the_object_grid_magnified():
 
 
 def test_the_scan_leaves_the_designs_fields_tilted_in_y_only():
-    model = OpticalModel()
+    model = act508_model()
     compute_footprint(model.state, 5.0)
     assert type(model.state.fields[0]) is BeamField
 
@@ -206,7 +206,7 @@ def test_paraxial_spots_are_points_and_only_the_airy_radius_differs(focal_length
 )
 def test_real_lenses_give_the_lessons_spot_sizes(part_number, rms_um):
     """The values are those of a dense, even sampling of the beam (10 000 rays)."""
-    model = OpticalModel(add_default_lens=False)
+    model = OpticalModel(empty=True)
     model.add_lens(part_number)
     model.state.fields = [BeamField(diameter_mm=10.0, wavelength_nm=588.0)]
     model.autofocus()
@@ -215,7 +215,7 @@ def test_real_lenses_give_the_lessons_spot_sizes(part_number, rms_um):
 
 
 def test_there_is_a_curve_for_each_wavelength_of_the_design():
-    model = OpticalModel()
+    model = act508_model()
     model.state.fields = [
         BeamField(wavelength_nm=656.0),
         BeamField(wavelength_nm=486.0),
@@ -230,7 +230,7 @@ def test_there_is_a_curve_for_each_wavelength_of_the_design():
 
 
 def test_the_sweep_agrees_with_the_spot_diagram_at_a_fields_angle():
-    model = OpticalModel()
+    model = act508_model()
     model.state.fields[0].angle_deg = 4.0
     result = compute_rms_vs_field(model.state, 4.0, 3)
     assert result.rms_radius[0, -1] == pytest.approx(analysis.trace_spot(model.state).rms_radius)
@@ -271,11 +271,11 @@ def test_an_object_on_the_first_lens_cannot_be_swept():
 @pytest.mark.parametrize("arguments", [(0.0, 5), (-3.0, 5), (90.0, 5), (5.0, 1), (5.0, 1000)])
 def test_a_range_that_makes_no_sense_is_refused(compute, arguments):
     with pytest.raises(ValueError):
-        compute(OpticalModel().state, *arguments)
+        compute(act508_model().state, *arguments)
 
 
 def test_neither_changes_the_design():
-    model = OpticalModel()
+    model = act508_model()
     before = state_to_dict(model.state)
     compute_footprint(model.state)
     compute_rms_vs_field(model.state)
@@ -286,7 +286,7 @@ def test_neither_changes_the_design():
 
 
 def test_bench_sweeps_the_field_asked_for():
-    bench = Bench()
+    bench = act508_bench()
     bench.add_field()
     bench.set_field(1, wavelength_nm=850.0, diameter_mm=4.0)
     assert bench.footprint(field_index=1).field_index == 1

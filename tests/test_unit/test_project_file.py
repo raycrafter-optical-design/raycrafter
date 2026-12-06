@@ -20,6 +20,7 @@ from raycrafter.core.project_file import (
 )
 from raycrafter.core.state import BeamField, state_from_dict, state_to_dict
 from raycrafter.core.zmx_import import load_zmx
+from tests.act508 import act508_model
 
 
 @pytest.fixture
@@ -30,7 +31,7 @@ def model() -> OpticalModel:
     a paraxial lens and two fields, the second selected and given its own colour. The gap
     behind the first lens, and the gap to the image plane, are locked.
     """
-    bench_model = OpticalModel()
+    bench_model = act508_model()
     bench_model.add_lens("LA1509-A")
     bench_model.flip_lens(1)
     for _ in range(2):
@@ -71,7 +72,7 @@ def test_a_saved_project_loads_back_identical(model, tmp_path):
 
 
 def test_act508_back_focal_length_survives_a_save_and_load(tmp_path):
-    loaded = saved_and_loaded(OpticalModel().state, tmp_path)
+    loaded = saved_and_loaded(act508_model().state, tmp_path)
     assert trace_fast(loaded).summary.back_focal_length == pytest.approx(190.6, abs=0.1)
 
 
@@ -296,7 +297,7 @@ def test_an_unlocked_plossl_pair_is_refused(model):
 
 def test_a_black_box_with_no_data_for_a_beam_is_refused():
     """#268: the bench opened, then every trace raised and the window showed nothing."""
-    box_model = OpticalModel()
+    box_model = act508_model()
     box_model.set_field_value(0, "wavelength_nm", 850.0)
     box_model.insert_elements([box_model.make_lens("Thorlabs LSM54-850", front_z=30.0)])
     assert project_from_dict(project_to_dict(box_model.state)).lenses[0].is_black_box
@@ -344,7 +345,7 @@ def test_a_failed_save_leaves_the_earlier_file_intact(model, tmp_path):
 @pytest.mark.parametrize("flipped", [False, True])
 def test_a_lens_saved_with_a_trailing_dummy_loses_it_and_keeps_its_glass_in_place(flipped):
     """Issue #147: older files hold AC127-025-AB with 21.6 mm of air and a flat dummy behind."""
-    bench_model = OpticalModel()
+    bench_model = act508_model()
     bench_model.add_lens("AC127-025-AB")
     index = len(bench_model.state.elements) - 1
     if flipped:

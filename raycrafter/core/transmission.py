@@ -22,7 +22,10 @@ Along the central ray of a field (``glass_path``):
 
 Which coating a lens has comes from the catalogue, by its vendor and part number; a lens
 that is not in it is taken to be uncoated; a window has its own (``windows``). Paraxial
-lenses lose nothing. Light reflected more than once
+lenses lose nothing. A black box's surrogate has no loss data: a box with a measured value
+for the whole of it (``whitebox.BOX_TRANSMISSION``, with its source) passes that, and counts as
+a row of its own (``TransmissionResult.black_boxes``); a design with a box without one has no
+transmission (#289). Light reflected more than once
 (ghosts) is counted as lost. Light blocked by rims and apertures is not a loss counted here.
 
 It has no Qt code.
@@ -36,6 +39,7 @@ import numpy as np
 
 from raycrafter.core.glass_path import (
     AIR,
+    BlackBoxCrossing,
     GlassPiece,
     SurfaceCrossing,
     absorption_data,
@@ -47,7 +51,7 @@ from raycrafter.core.glass_path import (
 from raycrafter.core.materials import material_label
 from raycrafter.core.state import OpticalState, PlacedLens, PlacedMirror
 from raycrafter.core.windows import WindowCoating, coating_of
-from raycrafter.lenscatalog import vendors
+from raycrafter.lenscatalog import vendors, whitebox
 from raycrafter.lenscatalog.catalog import (
     COATING_NOT_STATED,
     UNCOATED,
@@ -63,6 +67,66 @@ SPECTRUM_STEP_NM = 5.0
 # How far beyond its absorption data, as a share of the end wavelength, a glass's value at
 # that end still stands.
 ABSORPTION_MARGIN = 0.1
+
+
+def black_box_reason(names: list[str]) -> str:
+    """Why a design with black boxes has no transmission: their surrogates carry no loss data
+    (#289), and some have no measured value either (``whitebox.BOX_TRANSMISSION``). The
+    lenses' own would give a total that leaves the boxes out."""
+    listed = ", ".join(dict.fromkeys(names))
+    return (
+        f"Transmission not available for black box {listed}: its surrogate carries no "
+        "transmission data"
+    )
+
+
+def _box_transmission(box: BlackBoxCrossing) -> whitebox.BoxTransmission:
+    """The measured transmission of a black box on the path (checked to have one first, by
+    ``_black_box_problem``)."""
+    spec = whitebox.transmission(box.surrogate.name)
+    assert spec is not None, f"{box.lens_name} has no measured transmission"
+    return spec
+
+
+def _black_box_problem(boxes: list[BlackBoxCrossing], wavelength_nm: float) -> str:
+    """Why the boxes on a path give no transmission at the field's wavelength ("" if they do)."""
+    without = [box.lens_name for box in boxes if whitebox.transmission(box.surrogate.name) is None]
+    if without:
+        return black_box_reason(without)
+    for box in boxes:
+        low, high = _box_transmission(box).range_nm
+        if not low <= wavelength_nm <= high:
+            return (
+                f"Transmission not available for black box {box.lens_name}: {wavelength_nm:g} nm "
+                f"is outside its range ({low:.0f} to {high:.0f} nm)"
+            )
+    return ""
+
+
+def _black_box_range_nm(boxes: list[BlackBoxCrossing]) -> tuple[float, float]:
+    """The wavelengths (nm) every black box on a path has a transmission for."""
+    ranges = [_box_transmission(box).range_nm for box in boxes]
+    return max(low for low, _high in ranges), min(high for _low, high in ranges)
+
+
+def _black_box_note(box: BlackBoxCrossing, wavelength_nm: float) -> str:
+    """One line saying what a box passes and where that comes from."""
+    spec = _box_transmission(box)
+    value = float(spec.at(wavelength_nm)[0])
+    flat = ""
+    if spec.is_flat:
+        flat = f", flat over {spec.range_nm[0]:.0f}-{spec.range_nm[1]:.0f} nm assumed"
+    return f"{whitebox.short_name(box.lens_name)}: {100 * value:.0f} % ({spec.source}{flat})"
+
+
+@dataclass(frozen=True)
+class BlackBoxLoss:
+    """What a black box passes: its measured value, with where it comes from (#289)."""
+
+    element_index: int
+    lens_name: str
+    transmission: float  # the share that gets through, 0 to 1
+    source: str
 
 
 @dataclass(frozen=True)
@@ -121,13 +185,15 @@ class TransmissionResult:
     media: list[GlassLoss] = field(default_factory=list)  # the filled gaps (#188)
     notes: list[str] = field(default_factory=list)
     unavailable_reason: str = ""
+    black_boxes: list[BlackBoxLoss] = field(default_factory=list)  # measured, whole box (#289)
 
 
 @dataclass
 class TransmissionSpectrum:
     """The transmission against wavelength, along the path of the field's own wavelength.
 
-    ``total`` is ``surfaces`` times ``glass``, each from 0 to 1. Empty with nothing to give.
+    ``total`` is ``surfaces`` times ``glass`` times ``black_box``, each from 0 to 1. Empty with
+    nothing to give.
     """
 
     wavelengths_nm: np.ndarray
@@ -135,6 +201,14 @@ class TransmissionSpectrum:
     surfaces: np.ndarray
     glass: np.ndarray
     unavailable_reason: str = ""
+    # What the black boxes pass alone (#289): NaN outside their range, 1 with none
+    black_box: np.ndarray = field(default_factory=lambda: np.empty(0))
+    notes: list[str] = field(default_factory=list)
+
+    @property
+    def has_black_box(self) -> bool:
+        """True if a black box is on the path (``black_box`` is then drawn)."""
+        return bool(np.any(self.black_box != 1.0))
 
 
 def compute_transmission(
@@ -166,6 +240,11 @@ def compute_transmission(
             path.wavelength_nm,
             float("nan"),
             unavailable_reason=path.unavailable_reason,
+        )
+    box_reason = _black_box_problem(path.black_boxes, path.wavelength_nm)
+    if box_reason:
+        return TransmissionResult(
+            path.field_index, path.wavelength_nm, float("nan"), unavailable_reason=box_reason
         )
     catalog = vendors.load_catalog() if catalog is None else catalog
     wavelength = np.array([path.wavelength_nm])
@@ -214,8 +293,20 @@ def compute_transmission(
             "A lens face against a medium reflects as bare glass against it; the medium's "
             "own absorption counts along the path through it"
         )
-    total = np.prod([lens.total for lens in lenses]) * np.prod(
-        [medium.internal_transmission for medium in media]
+    boxes = [
+        BlackBoxLoss(
+            box.element_index,
+            box.lens_name,
+            float(_box_transmission(box).at(path.wavelength_nm)[0]),
+            _box_transmission(box).source,
+        )
+        for box in path.black_boxes
+    ]
+    notes += [_black_box_note(box, path.wavelength_nm) for box in path.black_boxes]
+    total = (
+        np.prod([lens.total for lens in lenses])
+        * np.prod([medium.internal_transmission for medium in media])
+        * np.prod([box.transmission for box in boxes])
     )
     return TransmissionResult(
         path.field_index,
@@ -226,6 +317,7 @@ def compute_transmission(
         pieces,
         media,
         list(dict.fromkeys(notes)),
+        black_boxes=boxes,
     )
 
 
@@ -271,7 +363,9 @@ def compute_transmission_spectrum(
 ) -> TransmissionSpectrum:
     """The transmission against wavelength for one field's path through the glass.
 
-    The path lengths are those of the field's own wavelength; they hardly change with it.
+    The path lengths are those of the field's own wavelength; they hardly change with it. With a
+    black box on the path, by default only over the wavelengths its measured value covers (NaN
+    outside them, in a spectrum asked for over wavelengths of one's own), as for the GDD (#289).
 
     Parameters
     ----------
@@ -286,10 +380,14 @@ def compute_transmission_spectrum(
         wavelengths_nm = spectrum_wavelengths(
             SPECTRUM_RANGE_NM, SPECTRUM_STEP_NM, path.wavelength_nm
         )
+        if path.black_boxes and not _black_box_problem(path.black_boxes, path.wavelength_nm):
+            low, high = _black_box_range_nm(path.black_boxes)
+            wavelengths_nm = wavelengths_nm[(wavelengths_nm >= low) & (wavelengths_nm <= high)]
     wavelengths_nm = np.asarray(wavelengths_nm, dtype=float)
-    if path.unavailable_reason:
+    reason = path.unavailable_reason or _black_box_problem(path.black_boxes, path.wavelength_nm)
+    if reason:
         empty = np.empty(0)
-        return TransmissionSpectrum(empty, empty, empty, empty, path.unavailable_reason)
+        return TransmissionSpectrum(empty, empty, empty, empty, reason)
     catalog = vendors.load_catalog() if catalog is None else catalog
     surfaces = np.ones_like(wavelengths_nm)
     for crossing in path.surfaces:
@@ -298,7 +396,13 @@ def compute_transmission_spectrum(
     absorbed = np.ones_like(wavelengths_nm)
     for piece in path.pieces + path.media:
         absorbed *= _internal_transmission(piece, wavelengths_nm)
-    return TransmissionSpectrum(wavelengths_nm, surfaces * absorbed, surfaces, absorbed)
+    boxes = np.ones_like(wavelengths_nm)
+    for box in path.black_boxes:
+        boxes *= _box_transmission(box).at(wavelengths_nm)
+    notes = [_black_box_note(box, path.wavelength_nm) for box in path.black_boxes]
+    return TransmissionSpectrum(
+        wavelengths_nm, surfaces * absorbed * boxes, surfaces, absorbed, "", boxes, notes
+    )
 
 
 def spectrum_wavelengths(

@@ -402,7 +402,7 @@ def build_report_from_data(state_data: dict) -> str:
     state_data = dict(state_data)
     title = state_data.pop(REPORT_TITLE_KEY, "")
     # The catalogue tells the transmission which coating each lens has.
-    model = OpticalModel(add_default_lens=False)
+    model = OpticalModel(empty=True)
     model.state = state_from_dict(state_data)
     return build_report_html(model, title)
 

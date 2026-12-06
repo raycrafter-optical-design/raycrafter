@@ -11,12 +11,13 @@ from raycrafter.core.state import BeamField, BeamProfile, ColourRule, Vignetting
 from raycrafter.gui.main_window import MainWindow
 from raycrafter.gui.tool_palette import Tool
 from raycrafter.report import build_report_html
+from tests.act508 import act508_model
 
 
 def test_add_field_tool_shows_the_field_editor_and_light_switch(application):
     """#70, #86: the field editor takes the bottom-right corner, with the Light switch at its
     top; the switch's list always opens with the current choice at the top."""
-    window = MainWindow()
+    window = MainWindow(act508_model())
     window.show()
     application.processEvents()
     window.tool_palette.tool_actions[Tool.ADD_FIELD].trigger()
@@ -51,7 +52,7 @@ def test_add_field_tool_shows_the_field_editor_and_light_switch(application):
 
 
 def test_field_window_adds_edits_and_removes_fields_live(application):
-    window = MainWindow()
+    window = MainWindow(act508_model())
     window.show()
     window.tool_palette.tool_actions[Tool.ADD_FIELD].trigger()
     editor = window.field_editor
@@ -91,7 +92,7 @@ def test_field_window_adds_edits_and_removes_fields_live(application):
 
 
 def test_fields_are_numbered_from_zero_everywhere(application):
-    window = MainWindow()
+    window = MainWindow(act508_model())
     window.model.add_field()  # added and selected: field 1
     window.show()
     window.recompute_and_redraw()
@@ -114,7 +115,7 @@ def test_fields_are_numbered_from_zero_everywhere(application):
 
 def test_field_window_shows_values_outside_its_usual_ranges(application):
     """A -20 D beam (an object 50 mm away, from a ZMX file) was shown, and edited, as -10 D."""
-    window = MainWindow()
+    window = MainWindow(act508_model())
     window.model.state.selected_field.vergence_dioptres = -20.0
     window.tool_palette.tool_actions[Tool.ADD_FIELD].trigger()
     vergence_box = window.field_editor.value_boxes["vergence_dioptres"]
@@ -126,7 +127,7 @@ def test_field_window_shows_values_outside_its_usual_ranges(application):
 
 def test_picking_another_field_is_not_an_unsaved_change(application):
     """Zemax files do not store which field is selected, so selecting one changes nothing."""
-    window = MainWindow()
+    window = MainWindow(act508_model())
     window.model.add_field()
     window.model.mark_saved()
     window.model.select_field(0)
@@ -136,7 +137,7 @@ def test_picking_another_field_is_not_an_unsaved_change(application):
 
 def test_the_field_editor_sets_the_number_of_rays_per_field(application):
     """#84: odd numbers only; the side view draws them, and undo takes them back."""
-    window = MainWindow()
+    window = MainWindow(act508_model())
     window.tool_palette.tool_actions[Tool.ADD_FIELD].trigger()
     editor = window.field_editor
     assert editor.rays_box.value() == 5
@@ -158,7 +159,7 @@ def test_the_field_editor_sets_the_number_of_rays_per_field(application):
 
 
 def editor_of_a_new_window(application) -> tuple:
-    window = MainWindow()
+    window = MainWindow(act508_model())
     window.show()
     window.tool_palette.tool_actions[Tool.ADD_FIELD].trigger()
     application.processEvents()
@@ -319,7 +320,7 @@ def test_a_chosen_hue_turns_automatic_colouring_off(application):
 
 
 def test_the_field_window_switches_the_design_to_object_points(application):
-    window = MainWindow()
+    window = MainWindow(act508_model())
     window.show()
     window.tool_palette.tool_actions[Tool.ADD_FIELD].trigger()
     editor = window.field_editor
@@ -622,7 +623,7 @@ def test_the_fill_fraction_box_shows_while_the_fields_fill_the_stop(application)
 
 def test_the_field_editor_shows_a_beams_vignetting_factors_read_only(application):
     """#222: a beam imported with Zemax's vignetting factors says so; one without shows nothing."""
-    window = MainWindow()
+    window = MainWindow(act508_model())
     window.show()
     window.tool_palette.tool_actions[Tool.ADD_FIELD].trigger()
     editor = window.field_editor
@@ -645,7 +646,7 @@ def test_a_wavelength_a_black_box_has_no_data_for_is_refused_with_its_reason(app
     """Release review: with a Whitebox part on the bench, typing a wavelength outside its fitted
     range was refused inside the Qt slot and lost: the box showed 555 nm, the beam stayed at
     850 nm and nothing said why. Now the reason is in the status bar and the box shows 850."""
-    window = MainWindow()
+    window = MainWindow(act508_model())
     window.show()
     model = window.model
     model.state.fields = [BeamField(diameter_mm=4.0, wavelength_nm=850.0)]
@@ -664,7 +665,7 @@ def test_a_wavelength_a_black_box_has_no_data_for_is_refused_with_its_reason(app
 def test_a_refused_light_switch_says_why_and_shows_the_fields_kind(application, monkeypatch):
     """Release review: a refusal of the "Light" switch was lost in the Qt slot, and the switch
     then showed object points while the fields were still beams."""
-    window = MainWindow()
+    window = MainWindow(act508_model())
     window.show()
     editor = window.field_editor
 
@@ -682,7 +683,7 @@ def test_a_refused_light_switch_says_why_and_shows_the_fields_kind(application, 
 
 def test_the_light_switch_gives_object_points_with_a_black_box_first(application):
     """#273: the switch was impossible with a Whitebox part as the first lens."""
-    window = MainWindow()
+    window = MainWindow(act508_model())
     window.show()
     model = window.model
     model.state.fields = [BeamField(diameter_mm=4.0, wavelength_nm=850.0)]

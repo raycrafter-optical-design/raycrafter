@@ -184,7 +184,7 @@ DESIGNS_WITH_STOPS = ["Note60-Fig1", "UK565851-1", "Note33-Fig1"]
 
 def design_model(part_number: str) -> OpticalModel:
     """A bench with one design on it, filling its stop."""
-    bench_model = OpticalModel(add_default_lens=False)
+    bench_model = OpticalModel(empty=True)
     bench_model.add_lens(part_number)  # it brings its stop, which the fields then fill
     return bench_model
 
@@ -313,7 +313,7 @@ def test_a_design_put_on_a_bench_with_no_stop_becomes_it_and_is_filled():
 
 
 def test_a_design_inserted_or_swapped_in_brings_its_stop_too():
-    inserted = OpticalModel(add_default_lens=False)
+    inserted = OpticalModel(empty=True)
     inserted.insert_element(inserted.make_lens("Note60-Fig1", 100.0))
     assert stop_index(inserted.state) == 0 and inserted.state.fields_fill_stop
 
@@ -339,7 +339,7 @@ def test_a_catalogue_lens_brings_no_stop():
 
 
 def test_with_the_scan_mirror_on_a_design_is_the_stop_but_the_beams_are_not_aimed():
-    bench_model = OpticalModel(add_default_lens=False)
+    bench_model = OpticalModel(empty=True)
     bench_model.state.scan_mirror.enabled = True
 
     bench_model.add_lens("Note60-Fig1")

@@ -23,6 +23,7 @@ from raycrafter.gui.tolerance_actions import (
     report_path,
 )
 from raycrafter.mcp_server.server import build_server
+from tests.act508 import act508_model
 
 
 def view_menu_texts(window: MainWindow) -> list[str]:
@@ -31,7 +32,7 @@ def view_menu_texts(window: MainWindow) -> list[str]:
 
 
 def test_the_dialog_shows_and_sets_the_designs_tolerance_set(application):
-    window = MainWindow()
+    window = MainWindow(act508_model())
     assert view_menu_texts(window) == [
         "Web report",
         "Tolerance analysis...",
@@ -58,7 +59,7 @@ def test_the_dialog_shows_and_sets_the_designs_tolerance_set(application):
 
 
 def test_a_run_changes_the_set_and_opens_the_report(application, monkeypatch):
-    window = MainWindow()
+    window = MainWindow(act508_model())
     window.model.add_field()
     window.model.state.fields[1].angle_deg = 1.0
     window.model.autofocus()
@@ -85,7 +86,7 @@ def test_a_run_changes_the_set_and_opens_the_report(application, monkeypatch):
 
 
 def test_the_saved_reports_menu_lists_only_this_designs_newest_first(application, tmp_path):
-    window = MainWindow()
+    window = MainWindow(act508_model())
     window.model.project_path = tmp_path / "scan_lens.raycrafter"
     window.tolerancing.fill_saved_reports_menu(window.saved_tolerance_menu)
     assert not window.saved_tolerance_menu.menuAction().isEnabled()  # none made yet
@@ -113,7 +114,7 @@ def test_a_report_is_saved_beside_the_design_with_the_time_in_its_name(tmp_path)
 
 
 def test_a_design_that_cannot_be_toleranced_is_explained(application, monkeypatch):
-    window = MainWindow()
+    window = MainWindow(act508_model())
     window.model.delete_element(0)
     told = []
     monkeypatch.setattr(QMessageBox, "information", lambda *args: told.append(args[2]))
@@ -141,7 +142,7 @@ def test_an_agent_reads_the_open_tolerance_report_and_is_told_when_it_is_stale(
     application, monkeypatch, tmp_path
 ):
     """#295: no report, a run under way, the finished report, then a changed design."""
-    window = MainWindow()
+    window = MainWindow(act508_model())
     window.model.add_field()
     window.model.state.fields[1].angle_deg = 1.0
     window.model.autofocus()
@@ -149,7 +150,7 @@ def test_an_agent_reads_the_open_tolerance_report_and_is_told_when_it_is_stale(
     endpoint_path = tmp_path / "agent_link.json"
     agent_link = AgentLink(window, endpoint_path)
     agent_link.start()
-    server = build_server(OpticalModel(), LinkClient(endpoint_path))
+    server = build_server(OpticalModel(empty=True), LinkClient(endpoint_path))
     try:
         none = read_report_through_mcp(application, server)
         assert none["connected_to"] == "window" and none["report_open"] is False

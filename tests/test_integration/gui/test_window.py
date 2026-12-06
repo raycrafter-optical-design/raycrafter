@@ -17,12 +17,13 @@ from raycrafter.gui.current_first_combo import CurrentFirstComboBox
 from raycrafter.gui.main_window import MainWindow
 from raycrafter.gui.style import force_light_colour_scheme
 from raycrafter.gui.tool_palette import Tool
+from tests.act508 import act508_model
 
 from .helpers import element_menu_action
 
 
 def test_view_menu_has_shortcuts_for_the_bench_and_image_simulation(application):
-    window = MainWindow()
+    window = MainWindow(act508_model())
     assert window.web_report_action.shortcut().isEmpty()  # Rob: the web report needs none
     assert window.view_bench_action.shortcut() == QKeySequence("Ctrl+B")
     assert window.image_simulation_action.shortcut() == QKeySequence("Ctrl+I")
@@ -45,7 +46,7 @@ def test_bench_viewer_lists_highlights_follows_and_deletes(application):
     from raycrafter import palette
     from raycrafter.gui.ray_curves import HIGHLIGHTED_RAY_WIDTH_PX
 
-    window = MainWindow()
+    window = MainWindow(act508_model())
     window.model.add_lens("LA1509-A")
     window.model.add_field()
     window.side_view.rebuild_element_graphics()
@@ -108,7 +109,7 @@ def test_bench_viewer_lists_highlights_follows_and_deletes(application):
 
 def test_the_context_bar_boxes_are_one_slim_height_with_their_text_on_the_right(application):
     """Every number box and drop-down on every page of the context bar, as Rob chose."""
-    window = MainWindow()
+    window = MainWindow(act508_model())
     bar = window.context_bar
     boxes = bar.findChildren(QAbstractSpinBox) + bar.findChildren(CurrentFirstComboBox)
     assert len(boxes) > 20  # all the pages, shown or not
@@ -120,7 +121,7 @@ def test_the_context_bar_boxes_are_one_slim_height_with_their_text_on_the_right(
 
 
 def test_help_menu_opens_the_documentation(application, monkeypatch):
-    window = MainWindow()
+    window = MainWindow(act508_model())
     opened_urls = []
     monkeypatch.setattr(QDesktopServices, "openUrl", lambda url: opened_urls.append(url.toString()))
     help_menu = window.menuBar().actions()[-1].menu()
@@ -134,7 +135,7 @@ def test_help_menu_opens_the_documentation(application, monkeypatch):
 
 def test_help_menu_opens_the_zemax_comparison_page(application, monkeypatch):
     """#291: the evaluation web page is one click from Help."""
-    window = MainWindow()
+    window = MainWindow(act508_model())
     opened_urls = []
     monkeypatch.setattr(QDesktopServices, "openUrl", lambda url: opened_urls.append(url.toString()))
     help_menu = window.menuBar().actions()[-1].menu()
@@ -183,7 +184,7 @@ def test_an_agent_edits_the_open_window_and_it_redraws(application, tmp_path):
     from raycrafter.control.link import LinkClient
     from raycrafter.gui.agent_link import AgentLink
 
-    window = MainWindow()
+    window = MainWindow(act508_model())
     window.show()
     endpoint_path = tmp_path / "agent_link.json"
     agent_link = AgentLink(window, endpoint_path)
@@ -222,7 +223,7 @@ def test_an_agent_adds_a_fold_mirror_to_the_open_window_and_it_can_be_undone(app
     from raycrafter.control.link import LinkClient
     from raycrafter.gui.agent_link import AgentLink
 
-    window = MainWindow()
+    window = MainWindow(act508_model())
     window.show()
     endpoint_path = tmp_path / "agent_link.json"
     agent_link = AgentLink(window, endpoint_path)
@@ -258,7 +259,7 @@ NARROW_SCREEN_PX = 1150
 
 
 def test_the_window_can_be_made_narrow_enough_for_a_small_laptop(application):
-    window = MainWindow()
+    window = MainWindow(act508_model())
     window.show()
     window.recompute_and_redraw()
     window.update_slow_plots()
@@ -273,7 +274,7 @@ def test_the_window_can_be_made_narrow_enough_for_a_small_laptop(application):
 @pytest.mark.parametrize("keep_a_design", [False, True])
 def test_a_narrow_context_bar_keeps_the_tool_settings_and_focus_lock(application, keep_a_design):
     """Issue #128: nothing the user needs drops into the toolbar's overflow menu."""
-    window = MainWindow()
+    window = MainWindow(act508_model())
     window.show()
     if keep_a_design:
         window.model.add_named_design("A design with a fairly long name", "")
@@ -295,7 +296,7 @@ def test_a_narrow_context_bar_keeps_the_tool_settings_and_focus_lock(application
 
 
 def test_the_documents_name_is_shortened_only_while_the_bar_is_short_of_room(application):
-    window = MainWindow()
+    window = MainWindow(act508_model())
     window.show()
     bar = window.context_bar
     name = "a_very_long_design_file_name_" * 4 + ".raycrafter"
@@ -312,7 +313,9 @@ def test_the_documents_name_is_shortened_only_while_the_bar_is_short_of_room(app
 
 
 def test_the_window_opens_no_larger_than_the_screen(application):
-    window = MainWindow()  # already fitted to the test screen, so given a size to fit again
+    window = MainWindow(
+        act508_model()
+    )  # already fitted to the test screen, so given a size to fit again
     window.resize(1450, 900)
     fit_to_screen(window, QRect(0, 25, 1280, 700))
     assert window.width() == 1280 and window.height() < 700
@@ -328,7 +331,7 @@ def test_the_window_opens_no_larger_than_the_screen(application):
 
 
 def test_a_held_paraxial_slider_counts_as_dragging(application, discard_unsaved_changes):
-    window = MainWindow()
+    window = MainWindow(act508_model())
     window.show()
 
     window.context_bar.focal_length.slider.setSliderDown(True)
@@ -340,7 +343,7 @@ def test_a_held_paraxial_slider_counts_as_dragging(application, discard_unsaved_
 
 
 def test_the_focus_button_and_lock_focus_go_by_the_chosen_criterion(application):
-    window = MainWindow()
+    window = MainWindow(act508_model())
     window.show()
     window.model.delete_element(0)
     window.model.add_lens("LA1509-A")  # spherical aberration: the two criteria differ
@@ -365,7 +368,7 @@ def test_the_focus_button_and_lock_focus_go_by_the_chosen_criterion(application)
 
 
 def test_right_clicking_the_focus_button_opens_its_menu(application):
-    window = MainWindow()
+    window = MainWindow(act508_model())
     window.show()
     application.processEvents()
     palette = window.tools.palette
@@ -386,7 +389,7 @@ def test_right_clicking_the_focus_button_opens_its_menu(application):
 
 def test_a_lens_is_named_from_its_menu_and_the_name_is_shown_and_undone(application, monkeypatch):
     """#109: the hover tag gives the name and the part; focal points use the name."""
-    window = MainWindow()
+    window = MainWindow(act508_model())
     window.show()
     application.processEvents()
     part_number = window.model.state.elements[0].part_number
@@ -410,7 +413,7 @@ def test_a_lens_is_named_from_its_menu_and_the_name_is_shown_and_undone(applicat
 
 
 def test_an_element_is_named_by_double_clicking_its_name_in_the_bench_viewer(application):
-    window = MainWindow()
+    window = MainWindow(act508_model())
     window.model.add_aperture(5.0)
     window.request_update()
     window.open_bench_viewer()

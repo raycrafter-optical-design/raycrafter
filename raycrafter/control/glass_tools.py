@@ -30,9 +30,10 @@ class GlassTools:
 
         total is 0 to 1 (null if there is none, see note). Each lens's share, each surface's
         reflectance ("coated", "uncoated" or "cemented") and each glass's absorption are
-        listed, and each filled gap's absorption under media (water, oil, ...). notes holds
-        the assumptions: a coated surface is taken to reflect the vendor's published limit
-        for its coating.
+        listed, and each filled gap's absorption under media (water, oil, ...). A design with a
+        black box counts as one row (black_boxes) if it has a measured value (the Cousa's, with its
+        source), else total is null and note says why. notes holds the assumptions: a
+        coated surface is taken to reflect the vendor's published limit for its coating.
         """
         result = self.model.compute_transmission()
         return {
@@ -43,6 +44,7 @@ class GlassTools:
             "surfaces": [_rounded(asdict(surface)) for surface in result.surfaces],
             "glass": [_rounded(asdict(piece)) for piece in result.pieces],
             "media": [_rounded(asdict(piece)) for piece in result.media],
+            "black_boxes": [_rounded(asdict(box)) for box in result.black_boxes],
             "notes": result.notes,
             "note": result.unavailable_reason,
         }
@@ -53,7 +55,9 @@ class GlassTools:
 
         Each lens's and glass's share are listed. With input_pulse_fs, output_pulse_fs is
         how long an unchirped Gaussian pulse of that duration (FWHM) is afterwards. The
-        lenses on the bench count, and any medium filling a gap (media).
+        lenses on the bench count, and any medium filling a gap (media). A black box adds its
+        GDD from its surrogate's optical path (black_boxes; it has no glass list), within the
+        wavelengths of its file.
         """
         result = self.model.compute_dispersion()
         available = not result.unavailable_reason
@@ -72,6 +76,7 @@ class GlassTools:
             "media": [
                 _rounded({**asdict(piece), "gdd_fs2": piece.gdd_fs2}) for piece in result.media
             ],
+            "black_boxes": [_rounded(asdict(box)) for box in result.black_boxes],
             "notes": result.notes,
             "note": result.unavailable_reason,
         }

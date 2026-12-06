@@ -4,7 +4,7 @@
 keep that file a manageable size.
 
 >>> from raycrafter import Bench
->>> bench = Bench()  # an ACT508-200-A achromat and a 555 nm beam
+>>> bench = Bench()  # an ACT508-200-A achromat and three 25 mm beams
 >>> result = bench.transmission()
 >>> 0.9 < result.total < 1.0, bench.dispersion().gdd_fs2 > 0
 (True, True)
@@ -92,7 +92,8 @@ class GlassMethods:
 
         The result has ``gdd_fs2`` (fs^2), ``lenses`` and ``pieces`` (each one's share),
         ``notes``, and ``pulse_duration_fs(input_fs)``: how long an unchirped Gaussian pulse
-        is afterwards.
+        is afterwards. A black box (Whitebox part) adds its GDD from its surrogate's optical
+        path, within its wavelengths (``black_boxes``); it has no transmission.
 
         Raises
         ------
@@ -103,7 +104,7 @@ class GlassMethods:
         -------
         >>> bench = Bench()
         >>> _ = bench.set_field(0, wavelength_nm=920)
-        >>> result = bench.dispersion()
+        >>> result = bench.dispersion(field_index=0)
         >>> round(result.gdd_fs2), round(result.pulse_duration_fs(30))
         (915, 90)
         """

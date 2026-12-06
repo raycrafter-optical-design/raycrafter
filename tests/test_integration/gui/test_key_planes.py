@@ -7,6 +7,7 @@ from raycrafter.core import key_planes
 from raycrafter.core.state import PlacedAperture
 from raycrafter.gui.main_window import MainWindow
 from raycrafter.gui.tool_palette import Tool
+from tests.act508 import act508_model
 
 from .helpers import FakeClick, element_menu_action, scene_point_on_axis
 
@@ -14,7 +15,7 @@ from .helpers import FakeClick, element_menu_action, scene_point_on_axis
 @pytest.fixture
 def window(application):
     """Paraxial lenses of f = 50 (z = 100) and f = 100 mm (z = 250), the image at 400."""
-    window = MainWindow()
+    window = MainWindow(act508_model())
     window.show()
     application.processEvents()
     window.delete_element(0)
@@ -179,7 +180,7 @@ def test_tags_of_planes_that_coincide_are_stacked_not_hidden(window):
 
 def test_a_new_lens_snaps_its_front_focal_point_to_the_scanner(application):
     """#260, #265: on a clean bench with a scan mirror."""
-    window = MainWindow()
+    window = MainWindow(act508_model())
     window.show()
     window.delete_element(0)
     window.model.set_scan_mirror(enabled=True)
@@ -240,7 +241,7 @@ def test_a_lens_being_placed_shows_its_focal_points_while_its_ghost_is_shown(win
 
 def test_a_new_lens_snaps_its_front_focal_point_to_the_source_plane_of_angled_beams(application):
     """#286: three angles on a clean bench; the lens does not carry the plane, and snaps by F."""
-    window = MainWindow()
+    window = MainWindow(act508_model())
     window.show()
     window.delete_element(0)
     window.model.add_field()

@@ -167,7 +167,7 @@ def _tolerance_job_tools(
         except LinkUnavailable:
             state_data = state_to_dict(tools.model.state)
             connected_to = "headless"
-        scratch = DesignTools(OpticalModel(add_default_lens=False))
+        scratch = DesignTools(OpticalModel(empty=True))
         scratch.model.state = state_from_dict(cast(dict, state_data))
         state = scratch.changed_design(
             dict(
@@ -222,7 +222,7 @@ def build_server(
     Parameters
     ----------
     model : OpticalModel, optional
-        The headless design used when no window is open (a fresh default bench if omitted).
+        The headless design used when no window is open (the packaged default design if omitted).
     link_client : LinkClient, optional
         How to reach the window; the usual endpoint file if omitted.
     """

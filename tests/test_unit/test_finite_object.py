@@ -11,9 +11,8 @@ import json
 import numpy as np
 import pytest
 
-from raycrafter.api import Bench
 from raycrafter.control.tools import DesignTools
-from raycrafter.core import OpticalModel, analysis, focusing
+from raycrafter.core import analysis, focusing
 from raycrafter.core import mtf as mtf_module
 from raycrafter.core.examples import basic_microscope
 from raycrafter.core.fields import (
@@ -40,6 +39,7 @@ from raycrafter.core.state import (
     state_to_dict,
 )
 from raycrafter.core.zmx_export import save_zmx
+from tests.act508 import act508_bench, act508_model
 
 OBJECTIVE_F_MM = 10.0
 TUBE_F_MM = 200.0
@@ -139,7 +139,7 @@ def test_the_mtf_of_an_object_point_is_that_of_the_same_cone_as_a_beam(height_mm
     # An ACT508-200-A imaging a point 2f (400 mm) in front of it. A real lens is used
     # because Optiland's wavefront through a paraxial lens is wrong for anything but an
     # on-axis collimated beam.
-    model = OpticalModel()
+    model = act508_model()
     model.set_source_gap_locked(False)
     model.set_source_gap(400.0)
     numerical_aperture = 0.02
@@ -192,7 +192,7 @@ def test_an_object_on_the_first_lens_gives_a_reason_rather_than_an_error(microsc
 
 
 def test_switching_to_object_points_keeps_each_chief_ray_angle():
-    model = OpticalModel()
+    model = act508_model()
     model.set_source_gap_locked(False)
     model.set_source_gap(50.0)
     model.state.fields = [BeamField(angle_deg=2.0, wavelength_nm=650.0, colour="#123456")]
@@ -212,7 +212,7 @@ def test_the_object_goes_at_the_front_focus_for_the_selected_fields_wavelength()
     """#273 review: the lens measured on its own carries the design's wavelengths and selection."""
 
     def source_z_after_switch(wavelengths_nm: list[float], selected: int) -> float:
-        model = OpticalModel()  # its default lens, far enough along for its front focus
+        model = act508_model()  # its default lens, far enough along for its front focus
         model.state.lenses[0].z = 400.0
         model.state.fields = [BeamField(wavelength_nm=nm) for nm in wavelengths_nm]
         model.state.selected_field_index = selected
@@ -227,7 +227,7 @@ def test_the_object_goes_at_the_front_focus_for_the_selected_fields_wavelength()
 
 
 def test_switching_with_the_source_on_the_lens_puts_the_object_at_its_front_focus():
-    model = OpticalModel()
+    model = act508_model()
     model.state.elements = [make_paraxial_lens(40.0, z=100.0)]
     assert model.state.source_gap_locked and model.state.source_z == 100.0
     model.set_finite_object(True)
@@ -244,7 +244,7 @@ def test_switching_with_the_source_on_the_lens_puts_the_object_at_its_front_focu
 def test_an_object_without_a_front_focus_in_reach_goes_where_there_is_room(
     focal_length_mm, expected_source_z
 ):
-    model = OpticalModel()
+    model = act508_model()
     model.state.elements = [make_paraxial_lens(focal_length_mm, z=100.0)]
     model.set_finite_object(True)
     assert model.state.source_z == pytest.approx(expected_source_z)
@@ -272,7 +272,7 @@ def test_a_finite_object_crosses_the_agent_link(microscope):
 
 
 def test_a_version_1_project_loads_with_its_fields_as_beams():
-    data = project_to_dict(OpticalModel().state)
+    data = project_to_dict(act508_model().state)
     data["format_version"] = 1
     for field_data in data["fields"]:
         del field_data["kind"]
@@ -285,7 +285,7 @@ def test_a_version_1_project_loads_with_its_fields_as_beams():
         (lambda data: data["fields"][0].update(kind="laser"), "kind 'laser'"),
         (lambda data: data["fields"][0].update(numerical_aperture=1.5), "less than the index"),
         (
-            lambda data: data["fields"].append(project_to_dict(OpticalModel().state)["fields"][0]),
+            lambda data: data["fields"].append(project_to_dict(act508_model().state)["fields"][0]),
             "mixes beams and object points",
         ),
     ],
@@ -301,7 +301,7 @@ def test_a_finite_object_is_exported_to_zmx_at_its_distance(microscope, tmp_path
     zmx_path = tmp_path / "microscope.zmx"
     save_zmx(microscope, str(zmx_path))
     # The importer makes the object points again (see test_zmx_import_object).
-    reloaded_model = OpticalModel()
+    reloaded_model = act508_model()
     reloaded_model.load_zmx(str(zmx_path))
     reloaded = reloaded_model.state
     assert reloaded.has_finite_object
@@ -313,7 +313,7 @@ def test_a_finite_object_is_exported_to_zmx_at_its_distance(microscope, tmp_path
 
 
 def test_the_python_api_edits_and_reports_a_finite_object():
-    bench = Bench()
+    bench = act508_bench()
     bench.new_design(discard_unsaved=True, example="Basic microscope")
     field = bench.set_field(1, height_y_mm=-0.25, numerical_aperture=0.1)
     assert (field.kind, field.height_y_mm, field.numerical_aperture) == ("object_point", -0.25, 0.1)
@@ -330,7 +330,7 @@ def test_the_python_api_edits_and_reports_a_finite_object():
 
 
 def test_the_agent_tools_report_each_fields_kind():
-    tools = DesignTools(OpticalModel())
+    tools = DesignTools(act508_model())
     design = tools.set_finite_object(True)
     assert design["fields"][0]["kind"] == "object_point"
     assert "numerical_aperture" in design["fields"][0]

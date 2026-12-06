@@ -10,7 +10,7 @@ integration `test_report.py` `test_report_browser.py` (playwright, skipped witho
 
 ## Map
 - `c.plot_geometry`: geometry and label text used by both GUI and report (`axis_ranges`,
-  `lens_outline` -> `LensOutline`, `black_box_stamp` -> `BoxStamp` + `stamp_font_px` (the name across a black box, window and report), `medium_regions`/`gap_outline` (media, #187), `aperture_blade_mm`, `detector_outline`, `footprint_view_half_width_mm`,
+  `lens_outline` -> `LensOutline` (a black box with a vendor stop: its blades on the input plane, #294), `black_box_stamp` -> `BoxStamp` + `stamp_font_px` (the name across a black box, window and report), `medium_regions`/`gap_outline` (media, #187), `aperture_blade_mm`, `detector_outline`, `footprint_view_half_width_mm`,
   `back_aperture_view_half_width_mm`, `circle_outline`, `collimation_text`, `focal_length_text`, `overlay_plane_labels`, `length_line_heights_mm`,
   `stop_warnings`, `ray_polylines`, readout text
   such as `f_number_text`). Change a drawing here once. A fold mirror's drawing: `mirror_outline_mm`
@@ -127,8 +127,8 @@ integration `test_report.py` `test_report_browser.py` (playwright, skipped witho
   "footprint" card is titled "Field of view".
 - `r.aberration_figures` (`draw_wavefront_map`, `draw_opd_fan`, `draw_encircled_energy`,
   `draw_incident_angles`, `draw_seidel`) and `r.aberration_report` (`wavefront_detail_cards`:
-  two rows of two after the PSF cards; `seidel_card`: full width with tables, after the colour
-  cards), #229. `figures.ABERRATION_PLOTS`: their `PLOT_KINDS` names, drawn by
+  two rows of two after the PSF cards; `seidel_card`: full width, after the colour
+  cards; sums only, with a "Full report" button for every surface, `report.js`, kept in sessionStorage), #229. `figures.ABERRATION_PLOTS`: their `PLOT_KINDS` names, drawn by
   `draw_aberration_plot`.
 - `r.crossing_report`: the "Where the beams cross" card (`crossing_body`: findings in words, two
   plots, tables) and the note at the top of the page that links to it (`top_note_html`).
@@ -322,3 +322,15 @@ have report cards"; then "Just don't show the cards or anything about them. If t
 X: stage 3 "one-line unavailable analyses" (collapse with a reason). Kept: afocal image-plane plots in mm (spot, ray fan,
 RMS vs field, field of view) still show. The header keeps its indicators ("not assessed"), not linked to a card left out.
 N: the worked telescope examples have an eye as the last lens, so they focus on the retina and keep every card.
+
+### 261206 The Seidel card shows only the sums; "Full report" shows every surface (Rob)
+D: both views are in the page (a sums-only bar chart and table headed "Sum (mm)", hidden: the per-surface chart and table) so
+the saved file and print work offline; `report.js` toggles them ("Full report" / "Sum only", `aria-expanded`) and keeps the
+choice in sessionStorage so the live report's reload keeps it. `draw_seidel(result, sum_only=True)`. The page now has two SVGs for it.
+W: Rob 261206: "The Seidel coefficients report graphic is pretty, but it should by default show only the sum. The user can
+press a 'full report' button to see all of them."
+
+### 261206 A black box keeps its pulse dispersion card (#289)
+D: the rule "leave out a card without data" (above) applies per card: a black box now has a GDD from its surrogate
+(analyses.md), so `glass_cards` keeps the dispersion card and `glass_chips` its tile; transmission's card and tile only with a
+measured whole-box value (`whitebox.BOX_TRANSMISSION`). Test: `test_report_sections`, `test_black_box_gdd`.

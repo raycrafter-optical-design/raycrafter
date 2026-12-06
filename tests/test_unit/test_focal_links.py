@@ -28,7 +28,7 @@ IMAGE_KEY = (IMAGE, None, REAR)
 def relay(source_z: float = SCAN_Z - SCAN_F) -> OpticalModel:
     """A 4f relay of ideal lenses with the source plane (by default) on the scan lens's F, in
     a locked gap, and the image plane on the tube lens's F'."""
-    model = OpticalModel(add_default_lens=False)
+    model = OpticalModel(empty=True)
     model.insert_element(model.make_paraxial_lens(SCAN_F, z=SCAN_Z))
     model.insert_element(model.make_paraxial_lens(TUBE_F, z=TUBE_Z))
     model.state.source_z = source_z
@@ -136,7 +136,7 @@ def test_a_locked_source_gap_refuses_and_changes_nothing():
 
 
 def test_a_focal_point_in_front_of_the_axis_start_is_refused():
-    model = OpticalModel(add_default_lens=False)
+    model = OpticalModel(empty=True)
     model.insert_element(model.make_paraxial_lens(75.0, z=50.0))  # F at -25 mm
     model.state.source_gap_locked = False
     with pytest.raises(ValueError, match="25.0 mm in front of the start of the axis"):
@@ -144,7 +144,7 @@ def test_a_focal_point_in_front_of_the_axis_start_is_refused():
 
 
 def test_a_diverging_first_lens_has_no_focal_point_to_put_it_on():
-    model = OpticalModel(add_default_lens=False)
+    model = OpticalModel(empty=True)
     model.insert_element(model.make_paraxial_lens(-50.0, z=100.0))
     model.state.source_gap_locked = False
     assert put_source_on_focus_text(model.state) is None
@@ -171,7 +171,7 @@ def test_an_aperture_between_the_lenses_is_noted_on_the_gap_to_its_lens():
 
 
 def test_a_diverging_lens_offers_nothing_to_put_a_plane_on():
-    model = OpticalModel(add_default_lens=False)
+    model = OpticalModel(empty=True)
     model.insert_element(model.make_paraxial_lens(-50.0, z=100.0))
     assert focal_links(model.state) == []
 
@@ -254,7 +254,7 @@ def test_an_aperture_is_put_back():
 
 def test_making_a_plossl_takes_the_source_off_focus_and_it_can_be_put_back():
     """The case that prompted this: the source stayed at the single achromat's focal point."""
-    model, watch = OpticalModel(add_default_lens=False), FocusWatch()
+    model, watch = OpticalModel(empty=True), FocusWatch()
     model.insert_element(model.make_lens("AC508-075-A", front_z=88.39))
     state = model.state
     state.source_gap_locked = False
@@ -273,7 +273,7 @@ def test_making_a_plossl_takes_the_source_off_focus_and_it_can_be_put_back():
 def lens_and_aperture(lens_z: float, aperture_z: float, new_focal_length_mm: float, lock: bool):
     """A 100 mm ideal lens with an aperture on a focal point, then given another focal
     length: the bench and the aperture's link."""
-    model = OpticalModel(add_default_lens=False)
+    model = OpticalModel(empty=True)
     model.insert_element(model.make_paraxial_lens(100.0, lens_z))
     model.insert_element(model.make_aperture(aperture_z, 10.0))
     model.set_gap_locked(0, lock)

@@ -10,13 +10,14 @@ from raycrafter.core.state import PlacedAperture
 from raycrafter.gui.main_window import MainWindow
 from raycrafter.gui.tool_palette import Tool
 from raycrafter.report import build_report_html
+from tests.act508 import act508_model
 
 from .helpers import FakeClick, element_menu_action, scene_point_on_axis
 
 
 def window_with_a_placed_aperture(application, z_mm: float = 60.0) -> MainWindow:
     """A window on whose bench an aperture was placed with the tool, which selects it."""
-    window = MainWindow()
+    window = MainWindow(act508_model())
     window.show()
     application.processEvents()
     window.tool_palette.tool_actions[Tool.ADD_APERTURE].trigger()
@@ -33,7 +34,7 @@ def aperture_of(window: MainWindow) -> PlacedAperture:
 
 
 def test_the_aperture_tool_places_one_open_aperture_and_selects_it(application):
-    window = MainWindow()
+    window = MainWindow(act508_model())
     window.show()
     application.processEvents()
     side_view = window.side_view
@@ -151,7 +152,7 @@ def test_apertures_appear_in_the_bench_viewer_report_and_3d_scene(application):
 
 
 def test_an_aperture_is_placed_and_dragged_between_locked_lenses_and_out(application):
-    window = MainWindow()
+    window = MainWindow(act508_model())
     window.show()
     application.processEvents()
     model, side_view = window.model, window.side_view

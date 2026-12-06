@@ -63,7 +63,7 @@ def overlay_charts(names: list[str], states: list[OpticalState]) -> list[tuple[s
             mtfs.append((name, None))
             fields.append((name, None))
             continue
-        model = OpticalModel(add_default_lens=False)
+        model = OpticalModel(empty=True)
         model.state = state
         through.append(
             (name, chart_specs.through_focus_chart(model.compute_through_focus(model.trace_fast())))

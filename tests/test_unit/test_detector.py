@@ -5,7 +5,6 @@ import json
 import numpy as np
 import pytest
 
-from raycrafter import Bench
 from raycrafter.control.tools import DesignTools
 from raycrafter.core import analysis, detector
 from raycrafter.core.model import OpticalModel
@@ -26,6 +25,7 @@ from raycrafter.core.state import (
     state_to_dict,
 )
 from raycrafter.report import build_report_html
+from tests.act508 import act508_bench, act508_model
 
 FOCAL_LENGTH_MM = 100.0
 LENS_Z_MM = 50.0
@@ -37,7 +37,7 @@ SPOT_RADIUS_MM = 0.5 * BEAM_DIAMETER_MM * DEFOCUS_MM / FOCAL_LENGTH_MM
 
 def defocused_model() -> OpticalModel:
     """A collimated beam through a paraxial lens, with a disc of light on the image plane."""
-    model = OpticalModel()
+    model = act508_model()
     while model.state.elements:
         model.delete_element(0)
     model.insert_element(model.make_paraxial_lens(FOCAL_LENGTH_MM, LENS_Z_MM, 25.4))
@@ -117,7 +117,7 @@ def test_computing_the_light_needs_a_detector():
 
 
 def test_the_shape_follows_from_the_sizes_given_and_others_are_kept():
-    model = OpticalModel()
+    model = act508_model()
     assert model.set_detector().shape == DetectorShape.ROUND
     rectangle = model.set_detector(width_mm=13.3, height_mm=8.0)
     assert rectangle.shape == DetectorShape.RECTANGLE
@@ -139,7 +139,7 @@ def test_the_shape_follows_from_the_sizes_given_and_others_are_kept():
     ],
 )
 def test_impossible_settings_are_refused_and_change_nothing(settings):
-    model = OpticalModel()
+    model = act508_model()
     with pytest.raises(ValueError):
         model.set_detector(**settings)
     assert model.state.detector is None
@@ -147,7 +147,7 @@ def test_impossible_settings_are_refused_and_change_nothing(settings):
 
 def test_removing_a_detector_that_is_not_there_is_refused():
     with pytest.raises(ValueError, match="no detector"):
-        OpticalModel().remove_detector()
+        act508_model().remove_detector()
 
 
 def test_placing_a_detector_moves_the_image_plane_but_not_into_the_bench():
@@ -232,7 +232,7 @@ def test_a_project_with_an_impossible_detector_is_refused(tmp_path):
 
 
 def test_a_script_adds_reads_and_removes_the_detector():
-    bench = Bench()
+    bench = act508_bench()
     assert bench.detector is None
     with pytest.raises(ValueError, match="no detector"):
         bench.detector_fractions()
@@ -252,7 +252,7 @@ def test_a_script_adds_reads_and_removes_the_detector():
 
 
 def test_agent_tools_report_the_detector():
-    tools = DesignTools(OpticalModel())
+    tools = DesignTools(act508_model())
     assert tools.get_design()["detector"] is None
     assert tools.get_detector()["fields"] == []
     design = tools.set_detector(width_mm=13.3, height_mm=8.0)
@@ -261,7 +261,7 @@ def test_agent_tools_report_the_detector():
     assert result["fields"][0]["fraction_on_detector"] == 1.0
     json.dumps(result, allow_nan=False)
     with pytest.raises(ValueError, match="detector"):
-        DesignTools(OpticalModel()).get_plot("detector")
+        DesignTools(act508_model()).get_plot("detector")
 
 
 def test_the_detector_survives_being_sent_to_another_process():

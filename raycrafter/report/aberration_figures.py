@@ -32,6 +32,7 @@ from raycrafter.report.figures import (
 MAP_FIGURE_SIZE = (5.6, 4.2)  # inches, as the PSF's
 FAN_FIGURE_SIZE = (6.6, 3.9)
 SEIDEL_FIGURE_SIZE = (13.4, 4.0)  # the full width of the page
+SEIDEL_SUM_FIGURE_SIZE = (13.4, 2.6)
 # One colour for each Seidel term, in the order of ``seidel.TERM_NAMES``.
 SEIDEL_COLOURS = (
     palette.TANGENTIAL,
@@ -257,17 +258,21 @@ def draw_incident_angles(result: IncidentAngleResult) -> Figure:
     return figure
 
 
-def draw_seidel(result: SeidelResult) -> Figure:
-    """Each surface's Seidel coefficients as a group of bars, and their sums at the right."""
+def draw_seidel(result: SeidelResult, sum_only: bool = False) -> Figure:
+    """Each surface's Seidel coefficients as a group of bars, and their sums at the right.
+    With ``sum_only`` just the sums, one bar for each term (the report's default, Rob 261206)."""
+    # The full chart keeps room at the top for its legend; the sums have none, so little gap.
     figure, axes = new_axes(
-        SEIDEL_FIGURE_SIZE,
-        dict(left=0.06, right=0.99, top=0.86, bottom=0.2),
+        SEIDEL_SUM_FIGURE_SIZE if sum_only else SEIDEL_FIGURE_SIZE,
+        dict(left=0.06, right=0.99, top=0.96 if sum_only else 0.86, bottom=0.2),
         "",
         "coefficient (mm)",
     )
     if result.unavailable_reason:
         _say_why(axes, result.unavailable_reason)
         return figure
+    if sum_only:
+        return _draw_seidel_sums(figure, axes, result)
     # At the evaluation plane the sums are over the surfaces in front of it only (#249).
     labels = [*result.surface_labels, "Sum to the plane" if result.evaluation_plane else "Sum"]
     rows = np.vstack([result.terms, result.sums])
@@ -301,4 +306,16 @@ def draw_seidel(result: SeidelResult) -> Figure:
         fontsize=8.5,
         labelcolor=palette.TEXT,
     )
+    return figure
+
+
+def _draw_seidel_sums(figure: Figure, axes, result: SeidelResult) -> Figure:
+    """The sums over the surfaces, one bar for each Seidel term."""
+    places = np.arange(len(TERM_NAMES))
+    axes.bar(places, result.sums, width=0.6, color=SEIDEL_COLOURS)
+    axes.axhline(0, color=palette.AIRY, linewidth=0.8)
+    axes.set_xticks(places)
+    axes.set_xticklabels([f"{name} {TERM_TITLES[name]}" for name in TERM_NAMES], fontsize=8.5)
+    axes.set_ylabel("sum of the surfaces (mm)")
+    axes.grid(axis="x", visible=False)
     return figure

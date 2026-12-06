@@ -4,11 +4,12 @@ import pytest
 
 from raycrafter.core.state import BeamField
 from raycrafter.gui.main_window import MainWindow
+from tests.act508 import act508_model
 
 
 @pytest.fixture
 def window(application):
-    window = MainWindow()
+    window = MainWindow(act508_model())
     window.show()
     window.model.state.fields += [BeamField(wavelength_nm=486.0), BeamField(angle_deg=2.0)]
     window.model.autofocus()

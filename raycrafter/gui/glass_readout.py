@@ -30,10 +30,11 @@ class GlassReadout(QPushButton):
         self.setFlat(True)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setFocusPolicy(Qt.FocusPolicy.NoFocus)  # keys stay with the bench
-        self.setToolTip(
+        self.normal_tooltip = (
             "Transmission and group delay dispersion of the lenses' glass, for the selected "
             "field. Press for each lens and for pulse durations."
         )
+        self.setToolTip(self.normal_tooltip)
         self._model_source = model_source
         self.dialog: GlassDialog | None = None
         self.clicked.connect(self.show_dialog)
@@ -42,20 +43,27 @@ class GlassReadout(QPushButton):
     def refresh(self) -> None:
         """Recompute the numbers from the design as it is now."""
         model: OpticalModel = self._model_source()
-        has_glass = any(not lens.is_paraxial for lens in model.state.lenses)
+        lenses = model.state.lenses
+        has_glass = any(not lens.is_paraxial for lens in lenses)
         self.setVisible(has_glass)
         dialog_open = self.dialog is not None and self.dialog.isVisible()
         if not has_glass and not dialog_open:
             return
         transmission = model.compute_transmission()
         dispersion = model.compute_dispersion()
-        if transmission.unavailable_reason:
-            self.setText("Transmission -   GDD -")
+        # Each number on its own: a black box gives the GDD from its surrogate, but no
+        # transmission (#289). Say why a "-" is one, in the tooltip and beside it for a box.
+        reasons = [r for r in (transmission.unavailable_reason, dispersion.unavailable_reason) if r]
+        transmitted = percent_text(transmission.total)
+        if transmission.unavailable_reason and any(lens.is_black_box for lens in lenses):
+            transmitted += " (black box)"
+        self.setText(f"Transmission {transmitted}   GDD {gdd_text(dispersion.gdd_fs2)}")
+        if reasons:
+            self.setToolTip("\n".join(dict.fromkeys(reasons)))
+        elif transmission.black_boxes:  # what a box passes and where that comes from (#289)
+            self.setToolTip("\n".join([self.normal_tooltip, *transmission.notes]))
         else:
-            self.setText(
-                f"Transmission {percent_text(transmission.total)}   "
-                f"GDD {gdd_text(dispersion.gdd_fs2)}"
-            )
+            self.setToolTip(self.normal_tooltip)
         if self.dialog is not None:
             self.dialog.show_results(transmission, dispersion)
 

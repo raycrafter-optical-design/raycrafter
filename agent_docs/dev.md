@@ -16,7 +16,9 @@ CLAUDE.md (authoritative).
 ## Tests
 - `tests/test_unit`: fast, no display. `tests/test_integration`: `gui/` (headless Qt, see gui.md)
   and `test_report.py`. `tests/conftest.py`: `hide_open_windows` (session; keeps tests away from
-  a real open window) and `focused_model` (one ACT508-200-A, 10 mm beam, autofocused).
+  a real open window) and `focused_model` (one ACT508-200-A, 10 mm beam, autofocused; built with
+  `tests/act508.py`: `act508_model` / `act508_bench` are the old single-lens bench, as `OpticalModel()` and
+  `Bench()` start with the default design).
 - Physics checks (`test_physics`) must always pass. Bug fix -> a test that would have caught it.
 
 ## CI and branches

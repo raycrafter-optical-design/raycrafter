@@ -72,7 +72,7 @@ def test_field_curvature_is_zero_on_axis_at_best_focus(focused_model):
 
 def bench_with(part_number: str, beam_diameter_mm: float) -> OpticalModel:
     """One lens on the bench, a collimated beam of the given diameter, autofocused."""
-    model = OpticalModel(add_default_lens=False)
+    model = OpticalModel(empty=True)
     model.add_lens(part_number)
     model.state.selected_field.diameter_mm = beam_diameter_mm
     model.autofocus()
@@ -110,7 +110,7 @@ def test_analyses_use_only_the_rays_that_get_through_a_small_lens():
 
 def test_no_light_at_all_is_reported_not_an_error():
     # Two Ø2 mm lenses 300 mm apart: a 10 degree beam through the first misses the second.
-    model = OpticalModel(add_default_lens=False)
+    model = OpticalModel(empty=True)
     first = model.add_lens("AC020-004-A")
     model.insert_element(model.make_lens("AC020-004-A", front_z=first.back_z + 300.0))
     model.state.selected_field.angle_deg = 10.0

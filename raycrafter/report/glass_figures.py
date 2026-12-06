@@ -34,11 +34,14 @@ def draw_transmission(spectrum: TransmissionSpectrum, wavelength_nm: float) -> F
     if spectrum.unavailable_reason:
         axes.set_title(spectrum.unavailable_reason, fontsize=10, color=palette.TEXT)
         return figure
-    for values, label, colour, style, width in (
+    lines = [
         (spectrum.total, "through the lenses", palette.TANGENTIAL, "-", 2.0),
         (spectrum.surfaces, "surfaces alone", palette.SAGITTAL, "--", 1.2),
         (spectrum.glass, "glass alone", palette.AIRY, ":", 1.6),
-    ):
+    ]
+    if spectrum.has_black_box:
+        lines.append((spectrum.black_box, "black box alone", palette.FAINT, "-.", 1.4))
+    for values, label, colour, style, width in lines:
         axes.plot(
             spectrum.wavelengths_nm,
             100.0 * values,
@@ -53,7 +56,7 @@ def draw_transmission(spectrum: TransmissionSpectrum, wavelength_nm: float) -> F
     axes.legend(
         loc="lower center",
         bbox_to_anchor=(0.5, 1.0),
-        ncols=3,
+        ncols=len(lines),
         frameon=False,
         fontsize=8,
         labelcolor=palette.TEXT,

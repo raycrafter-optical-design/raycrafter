@@ -116,7 +116,7 @@ def test_what_changes_no_number_does_not_make_the_report_stale(made):
 
 def test_the_tool_reads_the_front_ends_report_and_the_models_design_now(made):
     result, design = made
-    tools = DesignTools(OpticalModel(add_default_lens=False))
+    tools = DesignTools(OpticalModel(empty=True))
     tools.model.state = state_from_dict(design)
     assert tools.get_open_tolerance_report()["report_open"] is False  # no front end keeps one
     tools.report_source = lambda: snapshot_of(made)

@@ -28,7 +28,7 @@ def pair_model() -> OpticalModel:
     bench.add_field(angle_deg=2.0)
     bench.select_field(0)
     bench.autofocus()
-    model = OpticalModel(add_default_lens=False)
+    model = OpticalModel(empty=True)
     model.state = bench.state()
     return model
 

@@ -138,7 +138,7 @@ def test_an_unknown_job_id_is_a_tool_error(server):
 
 
 def test_a_design_that_cannot_be_toleranced_fails_the_job_with_the_reason():
-    built = build_server(OpticalModel(add_default_lens=False))  # no lens: nothing to tolerance
+    built = build_server(OpticalModel(empty=True))  # no lens: nothing to tolerance
     try:
         started = call(built, "start_tolerance_analysis", {"monte_carlo": False})
         status = wait_until_not_running(built, started["job_id"])

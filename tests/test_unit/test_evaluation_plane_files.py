@@ -89,7 +89,7 @@ def test_undo_takes_the_plane_back():
 
 def test_bench_reads_the_plane_from_a_project_and_evaluates_at_both_planes(tmp_path):
     """What the Zemax comparison of the evaluation repo does (#245, stage 5)."""
-    model = OpticalModel(add_default_lens=False)
+    model = OpticalModel(empty=True)
     model.state = examples.scan_relay()
     intermediate_z = model.move_evaluation_plane_to_nearest_focus()
     path = tmp_path / "relay.raycrafter"

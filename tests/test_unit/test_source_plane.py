@@ -6,18 +6,18 @@ import math
 import numpy as np
 import pytest
 
-from raycrafter import Bench
 from raycrafter.core import analysis
 from raycrafter.core import mtf as mtf_module
 from raycrafter.core.model import FIRST_ELEMENT_MIN_Z, OpticalModel
 from raycrafter.core.project_file import ProjectFileError, project_from_dict, project_to_dict
 from raycrafter.core.ray_launch import beam_at_first_lens
+from tests.act508 import act508_bench
 
 
 @pytest.fixture
 def bench() -> OpticalModel:
     """One paraxial f = 100 mm lens at z = 100 mm and a 3 degree field."""
-    model = OpticalModel(add_default_lens=False)
+    model = OpticalModel(empty=True)
     model.insert_element(model.make_paraxial_lens(100.0, z=100.0))
     model.state.image_z = 200.0
     model.state.selected_field.angle_deg = 3.0
@@ -111,7 +111,7 @@ def test_the_source_plane_is_saved_and_checked_in_project_files(bench):
 
 
 def test_scripts_and_agents_set_the_source_gap():
-    bench = Bench()
+    bench = act508_bench()
     assert bench.source_gap_mm == 0.0 and bench.source_gap_locked
     with pytest.raises(ValueError, match="locked"):
         bench.set_source_gap(20.0)

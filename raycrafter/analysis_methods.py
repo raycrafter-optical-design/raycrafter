@@ -124,7 +124,7 @@ class AnalysisMethods:
         >>> _ = bench.autofocus()
         >>> summary = bench.summary()
         >>> round(summary.effective_focal_length_mm), round(summary.f_number)
-        (200, 20)
+        (200, 8)
         """
         state = self._state()
         fast_trace = analysis.trace_fast(state)
@@ -298,7 +298,7 @@ class AnalysisMethods:
         >>> bench = Bench()
         >>> _ = bench.autofocus()
         >>> abs(round(bench.rays_through_focus().wavelengths[0].best_focus_mm, 1))
-        0.0
+        0.1
         """
         return compute_focal_rays(self._evaluated(field_index))
 
@@ -316,7 +316,7 @@ class AnalysisMethods:
         -------
         >>> bench = Bench()
         >>> round(bench.teaching_overlays().point("focal_rear").z_mm, 1)  # F′ of the lens
-        307.2
+        278.4
         """
         return compute_annotations(self._state(field_index))
 

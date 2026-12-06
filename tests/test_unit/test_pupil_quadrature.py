@@ -22,6 +22,7 @@ from raycrafter.core.wavefront import (
     trace_wavefronts,
     with_quadrature,
 )
+from tests.act508 import act508_bench
 
 WAVELENGTH_NM = 587.6
 SPHERICAL_WAVES = 2.0  # W040 of the synthetic wavefronts
@@ -100,7 +101,7 @@ def test_the_quadrature_counts_each_ray_by_its_amplitude_as_zemaxs_rms_wavefront
 
 
 def _bench_at_a_field() -> tuple[Bench, object, object]:
-    bench = Bench()
+    bench = act508_bench()
     bench.autofocus()
     bench.set_field(0, angle_deg=3.0)
     state = bench.state()
