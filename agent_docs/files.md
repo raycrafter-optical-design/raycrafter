@@ -14,7 +14,8 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
 ## Map
 - `core/default_design.raycrafter` (package data): the design a fresh launch of the app
   opens. `OM.start_default_design` (`DEFAULT_DESIGN_FILE`) reads it with `load_project` (format upgrades
-  apply) and drops `project_path`: untitled, counts as saved. Only `gui.app.main` calls it.
+  apply) and drops `project_path`: untitled, counts as saved. Only `gui.app.main` calls it, with
+  `MW(model, focus_on_start=False)`: the start-up autofocus would move its image plane (~0.1 mm).
   `OpticalModel()`, `Bench()`, MCP headless, File > New and `MainWindow()` keep the old bench / empty.
 - `c.project_file`: `.raycrafter` JSON (`raycrafter-project`, `FORMAT_VERSION`; 26 adds the EP:
   `evaluation_plane_separate`, `evaluation_z_mm`, `_read_evaluation_plane`, #245; 28 adds

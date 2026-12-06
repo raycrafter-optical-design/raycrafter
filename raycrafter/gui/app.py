@@ -62,7 +62,7 @@ def main() -> None:
     with announce_numba_compilation():
         model = OpticalModel()
         model.start_default_design()  # a fresh start opens the packaged default design
-        window = MainWindow(model)
+        window = MainWindow(model, focus_on_start=False)  # as saved: no autofocus moves it
     window.show()
     from raycrafter.gui.safety_net import install_excepthook
 

@@ -464,7 +464,11 @@ def test_window_started_on_the_default_design_is_untitled_and_unmodified():
     """What gui.app.main builds: the packaged default design, not marked as changed."""
     model = OpticalModel()
     model.start_default_design()
-    window = MainWindow(model)
+    saved_image_z = model.state.image_z
+    window = MainWindow(model, focus_on_start=False)
     assert window.windowTitle() == "Untitled[*] - RayCrafter"
     assert not window.isWindowModified()
     assert window.model.project_path is None
+    # It opens as Rob saved it: an autofocus would move its image plane by about 0.1 mm.
+    assert window.model.state.image_z == saved_image_z
+    window.close()
