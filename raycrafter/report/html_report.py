@@ -143,14 +143,11 @@ def analysis_card_html(
     draw_body: Callable[[], str],
     width_class: str,
 ) -> str:
-    """The card of an analysis (see ``card_html``). Where it means nothing for the design,
-    the card shrinks to one line: its name and the reason (``core.availability``)."""
+    """The card of an analysis (see ``card_html``). Where it means nothing for the design
+    (``unavailable_reason``, see ``core.availability``) there is no card, and no word of it:
+    "" (Rob, 261206)."""
     if unavailable_reason:
-        return (
-            f'<section class="card span-6 unavailable-card" data-card="{key}" id="card-{key}">'
-            f"<h2>{html.escape(title)}</h2>"
-            f'<p class="unavailable">{html.escape(unavailable_reason)}</p></section>'
-        )
+        return ""
     return card_html(key, title, subtitle_html, draw_body(), width_class)
 
 
@@ -674,7 +671,9 @@ def build_report_html(model: OpticalModel, title: str = "") -> str:
     cards += wavefront_cards(model, psf, sweep)
     cards += [card_html(**card) for card in wavefront_detail_cards(state)]
     cards += colour_cards(model)
-    cards.append(card_html(**seidel_card(state)))
+    seidel = seidel_card(state)
+    if seidel is not None:
+        cards.append(card_html(**seidel))
 
     if not vignetting.unavailable_reason:
         cards.append(

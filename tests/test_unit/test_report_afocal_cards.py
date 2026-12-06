@@ -1,0 +1,55 @@
+"""A design with a collimated output has no image: the report leaves out the cards of what needs
+one, with no word of them (Rob, 261206)."""
+
+import pytest
+
+from raycrafter.core import examples
+from raycrafter.core.model import OpticalModel
+from raycrafter.report import build_report_html
+
+NEEDS_AN_IMAGE = (
+    "encircled_energy",
+    "incident_angles",
+    "through_focus",
+    "mtf",
+    "psf",
+    "focal_rays",
+)
+
+
+def page_of(state) -> str:
+    model = OpticalModel(add_default_lens=False)
+    model.state = state
+    return build_report_html(model)
+
+
+def without_eye(make):
+    """The telescope on its own: with the eye as the last lens it has a focus on the retina."""
+    state = make()
+    state.elements = state.elements[:-1]
+    state.image_z = state.last_back_z() + 200.0
+    return state
+
+
+@pytest.mark.parametrize(
+    "state",
+    [
+        lambda: without_eye(examples.keplerian_telescope),
+        lambda: without_eye(examples.galilean_telescope),
+        examples.galilean_beam_expander,
+    ],
+)
+def test_afocal_designs_have_no_card_that_needs_an_image(state):
+    page = page_of(state())
+    for key in NEEDS_AN_IMAGE:
+        assert f'data-card="{key}"' not in page, key
+    assert "unavailable" not in page.split("<script")[0]
+    assert 'data-card="wavefront_vs_field"' in page  # meaningful against a plane wave
+
+
+@pytest.mark.parametrize("make", [examples.keplerian_telescope, examples.basic_microscope])
+def test_a_focal_design_keeps_them(make):
+    """The telescopes as the examples have them, looked through by an eye, focus on its retina."""
+    page = page_of(make())
+    for key in ("encircled_energy", "through_focus", "mtf"):
+        assert f'data-card="{key}"' in page, key

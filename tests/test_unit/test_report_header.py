@@ -119,7 +119,7 @@ def test_the_header_chips_stay_as_the_specification_under_a_fold(good_page):
     )
 
 
-def test_an_analysis_that_means_nothing_shrinks_to_one_line_with_its_reason():
+def test_an_analysis_that_means_nothing_is_left_out_without_a_word():
     bench = Bench(empty=True)  # a beam expander: the output is collimated
     bench.add_paraxial_lens(100.0, 100.0)
     bench.add_paraxial_lens(50.0, 250.0)
@@ -128,9 +128,8 @@ def test_an_analysis_that_means_nothing_shrinks_to_one_line_with_its_reason():
     model = OpticalModel(add_default_lens=False)
     model.state = bench.state()
     page = build_report_html(model)
-    assert page.count('class="card span-6 unavailable-card"') >= 2
-    assert '<p class="unavailable">No focus: the output is collimated</p>' in page
-    assert re.search(r'data-status="unassessed"><a href="#card-through_focus"', page)
+    assert "unavailable" not in page.split("</header>")[-1].split("<script")[0]
+    assert 'data-card="through_focus"' not in page
 
 
 def fake_spot(rms_um, airy_um=10.0, depth_mm=1.0):
