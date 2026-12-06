@@ -5,7 +5,7 @@
 `raycrafter.detector_methods` `raycrafter.fold_mirror_methods` `raycrafter.sweep_methods` `raycrafter.collimation_methods` `raycrafter.named_design_methods` `raycrafter.stop_methods` `raycrafter.plane_methods` `raycrafter.field_methods` `raycrafter.gap_methods` `raycrafter.glass_methods` `raycrafter.wavefront_methods` `raycrafter.polychromatic_methods` `raycrafter.image_methods` `raycrafter.label_methods` `raycrafter.window_methods` `raycrafter.medium_methods` `raycrafter.tolerance_methods` `raycrafter.material_info`
 `raycrafter.design_files` `raycrafter.__init__` `raycrafter.worker_process` `ct.*` `m.*`. Window end of the link: `g.agent_link`
 (gui.md).
-Tests: unit `test_api` `test_mcp_tools` `test_mcp_server` `test_agent_link` `test_fold_mirror_api` `test_windows_media_api` `test_tolerance_tools` `test_summary_evaluation_plane`;
+Tests: unit `test_api` `test_mcp_tools` `test_mcp_server` `test_agent_link` `test_fold_mirror_api` `test_windows_media_api` `test_tolerance_tools` `test_tolerance_jobs` `test_summary_evaluation_plane`;
 integration `test_tool_process`; gui `test_window` (agent edits the open window) and
 `test_agent_activity`. `test_api` runs the docstring examples of `Bench`, every `*_methods` mixin,
 `design_files` and `l.selection`.
@@ -86,6 +86,18 @@ integration `test_tool_process`; gui `test_window` (agent edits the open window)
   `raycrafter.tolerance_methods` (`tolerances`, `set_tolerances`, `set_element_tolerances`,
   `tolerance_analysis` -> `ToleranceResult`, `tolerance_advice`, `what_if`,
   `write_tolerance_report`; analyses run locally on `_state()`).
+- Long tolerance runs over MCP (#256): `ct.tolerance_jobs` `ToleranceJobs` (no Qt, no MCP library)
+  and its worker `ct.tolerance_job_worker` (a `WorkerProcess` per job; it writes no report, so it
+  does not use `r.tolerance_process`). `m.server` publishes `start_tolerance_analysis` (the
+  analysis's arguments; copies the design at once, the window's by `get_state`, via
+  `ToleranceTools.changed_design`), `tolerance_status` (state, progress_percent, doing,
+  elapsed_s, estimated_remaining_s, a guess from the pace), `tolerance_result` (the same dict as
+  `run_tolerance_analysis`) and `cancel_tolerance_analysis` (kills the worker); they are the
+  server's own (`TOLERANCE_JOB_TOOL_NAMES`), not in `TOOL_NAMES`, and the jobs live in the MCP
+  server process, not the window. Two at a time, 20 finished ones kept; `close` (on exit,
+  `atexit`) kills every worker. `run_tolerance_analysis` stays synchronous for runs under
+  about 30 s (a client's timeout is often 60 s). Progress is a fraction, not builds done:
+  the core reports a fraction of all work. Not done: MCP progress notifications.
 - `ct.wavefront_tools`: `DesignTools` mixin: `get_psf`, `get_wavefront_vs_field`. Bench side:
   `raycrafter.wavefront_methods`.
 - `ct.sweep_tools`: `DesignTools` mixin: `get_footprint` (the field of view), `get_rms_vs_field`,
@@ -142,6 +154,11 @@ needs something on the bench must be set up in them.
 - `m.server` must print nothing to stdout (it is the MCP channel).
 
 ## Log
+### 261206 Long tolerance analyses are background jobs in the MCP server (#256)
+D: start/poll/result/cancel tools, jobs in the MCP server process with a worker each, design
+copied at the start. The synchronous tool stays for short runs.
+W: a longer link timeout cannot help, the client gives up first; progress notifications would need
+the client to reset its timer on them (not all do) and block the one tool call anyway.
 ### 261124 MCP server uses the official `mcp` SDK, in its own package (#26)
 D: `m` built on the official `mcp` SDK (`MCPServer`), pinned to a minor version, `mcp` extra.
 `DesignTools` holds tools as plain methods on an OM; `server.py` only publishes them. File load

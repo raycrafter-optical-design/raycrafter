@@ -164,7 +164,10 @@ class ToleranceTools:
         """The tolerance analysis of the design: how good a real build is, what drives the
         losses and what to do about it. Slow: about a second per error for the sensitivity
         and holder spec, and 0.1 to 0.4 s per Monte Carlo build (minutes for the default 500;
-        use fewer builds, or monte_carlo=false, for a quick look).
+        use fewer builds, or monte_carlo=false, for a quick look). This call waits for the
+        result, and an MCP client usually gives up after about a minute: keep it to runs under
+        about 30 s (monte_carlo=false, or about 50 builds), and for a longer one use
+        start_tolerance_analysis (same arguments), tolerance_status and tolerance_result.
 
         Runs with the design's saved tolerance set (get_tolerances), changed for this run
         only by any argument given (as set_tolerances; element_tolerances maps an element
@@ -181,7 +184,7 @@ class ToleranceTools:
         with include_builds), nominal (the design, per field), compensator_gaps, field_grid,
         tolerance_set (as used). Strehl ratios are the worst over 13 field points.
         """
-        state = self._changed_design(
+        state = self.changed_design(
             dict(
                 monte_carlo_builds=monte_carlo_builds,
                 seed=seed,
@@ -246,7 +249,7 @@ class ToleranceTools:
         target = Path(path).expanduser()
         if target.suffix.lower() not in (".html", ".htm"):
             raise ValueError("The report is an HTML page: give a path ending in .html")
-        state = self._changed_design(
+        state = self.changed_design(
             dict(
                 monte_carlo_builds=monte_carlo_builds,
                 seed=seed,
@@ -262,7 +265,7 @@ class ToleranceTools:
             raise ValueError(f"Could not write {target}: {error}") from error
         return {"path": str(target), "advice": advise(result).to_dict()}
 
-    def _changed_design(
+    def changed_design(
         self, settings: dict, element_tolerances: dict[str, dict] | None
     ) -> OpticalState:
         """The design with its tolerance set changed for one run (``with_tolerances``)."""
