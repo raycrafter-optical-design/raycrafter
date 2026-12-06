@@ -204,7 +204,8 @@ choose, as Zemax's plot, else -1 to 1) and
 - `c.tolerancing` (#252): one build and its criterion. `field_grid` -> `FieldGrid` (13 points:
   axis, +-x/+-y at half and full field, 4 diagonals at full, from the largest fld; criterion
   wavelengths); `tolerancing_unavailable_reason`; `evaluate_build(OS, grid, errors, gaps)` ->
-  `BuildResult`: the shimmed gaps set first (`_set_gap`: parabolic search of the fields' mean
+  `BuildResult` (judged at the EP when it is separate, #253; `image_z_mm` and `refocus_mm` are of
+  that plane; `_plane_moved` keeps the EP in its gap): the shimmed gaps set first (`_set_gap`: parabolic search of the fields' mean
   wavefront variance at their common focus, within +-`GAP_SEARCH_SPAN_MM` and
   `MIN_COMPENSATOR_GAP_MM` above touching), then the IP refocused on the build's own focus
   (`_best_common_focus`: minimax of the Marechal estimate over the fields, from each wave's
@@ -224,7 +225,9 @@ choose, as Zemax's plot, else -1 to 1) and
   +-tolerance, with a refocus-only twin when gaps are shimmed). `error_terms` (the source's
   first, element index `SOURCE_INDEX` = -1: name it with `ToleranceResult.name_of`, never
   `element_names[i]`);
-  `evaluate_errors` = what-if of one set of errors against the design.
+  `evaluate_errors` = what-if of one set of errors against the design. With a separate EP:
+  `ToleranceResult.evaluation_z_mm` (in `to_dict` only then), `EVALUATION_PLANE_NOTE` in `notes`,
+  and the report, GUI tooltip and summary name the EP as the refocused plane.
 - `c.tolerance_advice` (#252): `advise(ToleranceResult)` -> `ToleranceAdvice`, the verdict:
   quality of a build (Monte Carlo p10/p50, else estimated from the sensitivities), each
   error's `HolderAdvice` status (`MUST` limit < tolerance, `CARE` within `CARE_FACTOR`,
@@ -328,8 +331,9 @@ result's `airy_note`, `figures.note_airy`, `analysis_panels.show_airy_note`).
   Never move a rim or the aiming to close that gap: the same rays are stopped as in Zemax and the
   fan errors agree (`test_ray_fan_zemax_window`).
 - **Tolerancing (#252)** takes minutes: never on the fast or slow path, only on request, in a
-  worker (`r.tolerance_process`) or a background tool. It is of the whole design at the IP (the
-  EP is ignored). A new kind of build error goes in `c.perturbation.ERROR_KINDS` (applied in
+  worker (`r.tolerance_process`) or a background tool. It judges each build at the IP, or at a
+  separate EP (`evaluated_state` of the build, #253: the EP is the plane refocused, the IP stays
+  put, lenses behind the EP score 0 unless a stop behind it sets the pupil). A new kind of build error goes in `c.perturbation.ERROR_KINDS` (applied in
   `perturbed` or `misalign`), a tolerance for it in `c.tolerance_set.TOLERANCE_NAMES` and
   `ERRORS_OF_TOLERANCE`, its default in `c.tolerances.lens_tolerances`, its words in
   `c.tolerance_analyses.ERROR_WORDS` and the report's `TOLERANCE_WORDS` / `ERROR_OF_COLUMN`.
@@ -1140,3 +1144,7 @@ N: `wavefront.py` is about 1270 lines (soft limit ~1000; 1173 before this); the 
 D: `PupilWave.focus_parabola` (variance a + 2 b t + c t^2 for a plane moved t along the axis, over `nodes`, amplitude-weighted) replaces the tolerancing's own `_focus_parabola` and the ray sum in `best_focus_offset_mm`. `focusing._wavefront_focus_z` traces with `quadrature=True`; `tolerancing.evaluate_build` does too for the refocus, the RMS and the focal surface. Spot-based focus (`FOCUS_ON_SPOT`, the default, through-focus, focal rays, key planes) is unchanged. Rob approved (#275) and confirmed 90daea8 (the tolerancing's refocus counts each ray by its amplitude; this replaces the old rule that the tolerancing and the autofocus stayed on the grid).
 W: the autofocus and the RMS the window shows then count the same points: on LB1630-A with a 40 mm beam at 2 degrees the plane moves by 30 um (230.877 -> 230.847), and the grid's offset at the new plane is 28 um where the quadrature's is under 0.1 um. Over the evaluation's 39 RayCrafter designs with a wavefront focus the move is under 3 um on 32, 4 to 11 um on three, and 30 to 67 um on the biconvex and three flipped aspheres (AL7560 flipped 67 um).
 N: the offset is exact for a plane wave; the exit pupil's reference sphere moves with the plane, so a RMS re-traced at nearby planes has its lowest point 33 um further on that lens (RMS 0.07 % lower, of 9.8 waves). That was true on the grid too and is not changed here.
+
+### 261206 Tolerancing judges and refocuses at the evaluation plane (#253)
+D: where the EP is separate, each build is cut off there (`evaluated_state`, misalignments kept) and scored there; the refocus moves the EP (kept between its neighbours), not the IP; the EP goes with the elements in front of it in `perturbed`. `field_grid` and `_set_gap` use the cut-off design too. Without a separate EP nothing changes (checked bit for bit). Lenses behind the EP have 0 sensitivity (the result's notes say so). Rob asked for this (#253).
+W: the analysis perturbed `evaluation_z` but never judged there, so an intermediate-image design was scored at the wrong plane.

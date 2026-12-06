@@ -7,17 +7,20 @@ placing (#254): a tilted beam is imaged f tan(tilt) off, a decentred object poin
 magnification, and a scanner off the axis moves every ray across.
 """
 
+import copy
 import math
 
 import numpy as np
 import pytest
 
 from raycrafter import Bench
+from raycrafter.core.evaluation_plane import cut_off, evaluated_state, set_evaluation_plane
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.overlays import exit_pupil_distance_mm
 from raycrafter.core.perturbation import (
     SOURCE_INDEX,
     ElementErrors,
+    PerturbedEvaluatedState,
     PerturbedState,
     errors_from_plain,
     moved_light,
@@ -235,3 +238,49 @@ def test_a_scanner_off_the_axis_moves_every_ray_across():
     np.testing.assert_allclose(np.asarray(off.x) - np.asarray(centred.x), 0.1, atol=1e-12)
     np.testing.assert_allclose(np.asarray(off.y) - np.asarray(centred.y), 0.3, atol=1e-12)
     np.testing.assert_allclose(np.asarray(off.M), np.asarray(centred.M), atol=1e-15)
+
+
+def test_cutting_a_misaligned_build_off_keeps_its_misalignments():
+    """``cut_off`` must not drop a ``PerturbedState``'s misalignments (#253): the first lens
+    decentred sends the chief ray off the axis at a plane behind it, and the second lens's
+    misalignment is left out with the lens."""
+    bench = Bench(empty=True)
+    bench.add_lens("AC254-100-A", front_z_mm=100.0)
+    bench.add_lens("AC254-050-A", front_z_mm=300.0)
+    bench.set_field(0, diameter_mm=8.0, wavelength_nm=587.6)
+    state = bench.state()
+    both = perturbed(
+        state, {0: ElementErrors(decentre_y_mm=0.2), 1: ElementErrors(decentre_x_mm=0.1)}
+    )
+    cut = cut_off(both, 200.0)
+    assert isinstance(cut, PerturbedEvaluatedState) and isinstance(cut, PerturbedState)
+    assert list(cut.misalignments) == [state.elements[0].element_id]
+    assert cut.whole_design is both and len(both.misalignments) == 2
+    # What the ray trace sees: the decentred lens bends the axis chief ray to y != 0.
+    (wave,) = trace_wavefronts(cut, [state.selected_field], 33)
+    assert wave.chief_point_mm[1] != 0.0
+    plain = cut_off(perturbed(state, {}), 200.0)
+    assert not isinstance(plain, PerturbedState)
+    (straight,) = trace_wavefronts(plain, [state.selected_field], 33)
+    assert straight.chief_point_mm[1] == pytest.approx(0.0, abs=1e-9)
+    # The same through the way the analyses cut a build.
+    separate = copy.deepcopy(state)
+    set_evaluation_plane(separate, 200.0)
+    kept = evaluated_state(perturbed(separate, {0: ElementErrors(decentre_y_mm=0.2)}))
+    assert isinstance(kept, PerturbedEvaluatedState) and kept.misalignments
+
+
+def test_the_evaluation_plane_goes_with_the_elements_in_front_of_it():
+    """A gap or thickness error in front of the plane carries it along, an error behind it
+    does not; the image plane, behind them all, goes with all of them."""
+    bench = Bench(empty=True)
+    bench.add_lens("AC254-100-A", front_z_mm=100.0)
+    bench.add_lens("AC254-050-A", front_z_mm=300.0)
+    state = bench.state()
+    set_evaluation_plane(state, 203.7)
+    in_front = perturbed(state, {0: ElementErrors(centre_thickness_mm=0.2, gap_mm=0.05)})
+    assert in_front.evaluation_z == pytest.approx(203.7 + 0.25)
+    assert in_front.image_z == pytest.approx(state.image_z + 0.25)
+    behind = perturbed(state, {1: ElementErrors(centre_thickness_mm=0.2, gap_mm=1.0)})
+    assert behind.evaluation_z == 203.7
+    assert behind.image_z == pytest.approx(state.image_z + 1.2)

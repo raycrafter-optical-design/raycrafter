@@ -52,7 +52,14 @@ import numpy as np
 from optiland.optic import Optic
 
 from raycrafter.core.prescription import LensSurface
-from raycrafter.core.state import AnyField, BeamField, OpticalState, PlacedLens
+from raycrafter.core.state import (
+    ON_PLANE_TOLERANCE_MM,
+    AnyField,
+    BeamField,
+    EvaluatedState,
+    OpticalState,
+    PlacedLens,
+)
 
 # The key of the source's errors in a build's errors (see the module docstring): not an element.
 SOURCE_INDEX = -1
@@ -172,6 +179,13 @@ class PerturbedState(OpticalState):
     misalignments: dict[str, Misalignment] = field(default_factory=dict)
 
 
+@dataclass
+class PerturbedEvaluatedState(EvaluatedState, PerturbedState):
+    """A design with misaligned lenses, cut off at its evaluation plane: what
+    ``evaluation_plane.cut_off`` returns for a ``PerturbedState``, so that the misalignments
+    of the lenses kept are still applied when it is built."""
+
+
 def perturbed(state: OpticalState, errors: Mapping[int, ElementErrors]) -> OpticalState:
     """A copy of the design with build errors applied (see the module docstring).
 
@@ -196,6 +210,7 @@ def perturbed(state: OpticalState, errors: Mapping[int, ElementErrors]) -> Optic
     elements = []
     misalignments: dict[str, Misalignment] = {}
     shift_mm = 0.0  # how far the elements from here on have moved along the axis
+    shift_after_mm = []  # that shift behind each element and the gap after it
     for index, element in enumerate(state.elements):
         element_errors = errors.get(index, ElementErrors())
         moved = element if shift_mm == 0.0 else replace(element, z=element.z + shift_mm)
@@ -206,6 +221,7 @@ def perturbed(state: OpticalState, errors: Mapping[int, ElementErrors]) -> Optic
             if misalignment is not None and moved.surface_count:
                 misalignments[moved.element_id] = misalignment
         shift_mm += element_errors.gap_mm
+        shift_after_mm.append(shift_mm)
         elements.append(moved)
     # The last gap moves the image plane with the elements, so the distance from the last
     # element to it is kept; a refocus (``tolerancing``) then sets it.
@@ -215,7 +231,15 @@ def perturbed(state: OpticalState, errors: Mapping[int, ElementErrors]) -> Optic
     if source_errors is not None and source_errors.gap_mm != 0.0:
         values.update(source_z=state.source_z - source_errors.gap_mm)
     if state.evaluation_z is not None:
-        values.update(evaluation_z=state.evaluation_z + shift_mm)
+        # The evaluation plane goes with the elements in front of it and the gap it is in, so
+        # it stays the same distance from the element behind it (the image plane, behind them
+        # all, goes with all of them).
+        in_front = [
+            shift
+            for element, shift in zip(state.elements, shift_after_mm, strict=True)
+            if element.back_z <= state.evaluation_z + ON_PLANE_TOLERANCE_MM
+        ]
+        values.update(evaluation_z=state.evaluation_z + (in_front[-1] if in_front else 0.0))
     if not misalignments:
         return OpticalState(**values)
     return PerturbedState(**values, misalignments=misalignments)

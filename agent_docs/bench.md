@@ -68,7 +68,7 @@ Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane
   while an edit leaves it there; behind the IP is allowed), `set_evaluation_plane` (refusals: `check_evaluation_z`),
   `separate_evaluation_plane`, `couple_evaluation_plane`; `evaluated_state` (the state itself while
   coupled) = `cut_off`: an `EvaluatedState` (`c.state`) with the elements in front, a flat IP at the
-  EP, no detector, and `whole_design`, whose stop still aims the rays when it is behind the EP
+  EP, no detector, and `whole_design` (a `PerturbedState` keeps its misalignments, #253), whose stop still aims the rays when it is behind the EP
   (`c.stop.aiming_design`, `aimed_stop`; `ray_launch` builds the whole optic once, `whole_optic`).
   `evaluation_plane_text` = the plots' "at the evaluation plane, z = ..". Snapping and "Nearest
   focus": `c.key_planes.evaluation_plane_targets` (snapped to by `g.plane_guide`), `nearest_focus_z`.
@@ -504,3 +504,7 @@ D: no upper limit on the EP; the analyses cut the design there as if nothing wer
 draws faint ghost rays from the IP to it, and dragging it at the right edge grows the axis.
 W: Rob: stopping at the IP is unexpected for a user. Growth by timer, not per mouse move, so a
 resting pointer grows it steadily. X: the upper limit in "261204 Evaluation plane editing rules".
+
+### 261206 Cutting a perturbed design off keeps its misalignments (#253)
+D: `evaluation_plane.cut_off` of a `PerturbedState` returns a `PerturbedEvaluatedState` (`c.perturbation`) with the misalignments of the lenses kept, not a plain `EvaluatedState`; no special case in tolerancing. Logged in analyses.md ("Tolerancing judges and refocuses at the evaluation plane").
+W: a cut build lost its decentres and tilts. Rob asked for the tolerance analysis at the EP (#253).

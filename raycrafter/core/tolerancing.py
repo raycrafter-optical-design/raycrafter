@@ -23,7 +23,15 @@ over the pupil, so each stands for the same area (an equal-weight ring pattern o
 rim; the RMS and the refocus are integrated over quadrature points instead, #275). The build's
 score is the worst Strehl ratio over the fields and wavelengths.
 
-**Compensators.** The image plane is always refocused, to one plane for every field and
+**Where it is judged.** At the image plane, or, where the design has a separate evaluation
+plane (#245), at that plane, as the window's image-plane analyses are (``evaluated_state``: each
+build is cut off at the plane, keeping its misalignments, and the pupil is still set by the
+whole build). Then the plane that is refocused below is the evaluation plane, not the image
+plane: it is moved along the axis, between the same two elements, for the best image there, and
+the rest of the bench is not judged (an error of a lens behind the plane changes nothing,
+unless a stop behind it sets the pupil).
+
+**Compensators.** The image plane (or the evaluation plane) is always refocused, to one plane for every field and
 wavelength: the one that maximises the worst Strehl ratio. It is found from each field's
 wavefront error as a function of the plane's position, which is exact for a plane moved along
 the axis (``PupilWave.focus_parabola``, over the same pupil points as the RMS wavefront, which
@@ -57,10 +65,17 @@ from dataclasses import dataclass, field, replace
 import numpy as np
 
 from raycrafter.core import gaps
+from raycrafter.core.evaluation_plane import evaluated_state, evaluation_z
 from raycrafter.core.field_sweep import why_no_sweep
 from raycrafter.core.fields import chief_ray_angle_deg, source_to_lens_mm, swung_to_angle
 from raycrafter.core.perturbation import SOURCE_INDEX, ElementErrors, moved_light, perturbed
-from raycrafter.core.state import AnyField, BeamField, ObjectPoint, OpticalState
+from raycrafter.core.state import (
+    ON_PLANE_TOLERANCE_MM,
+    AnyField,
+    BeamField,
+    ObjectPoint,
+    OpticalState,
+)
 from raycrafter.core.wavefront import (
     FINE_PUPIL_SAMPLES,
     SWEEP_PUPIL_SAMPLES,
@@ -149,11 +164,12 @@ class BuildResult:
     vignetted : bool
         True if some field loses light to a rim or aperture.
     image_z_mm : float
-        Where the image plane was put (z, mm).
+        Where the plane judged (the image plane, or a separate evaluation plane) was put (z,
+        mm).
     refocus_mm : float
         How far it was moved to get there, from where the build put it: a gap or thickness
-        error, and a shimmed gap, move the image plane with the elements behind (``perturbed``),
-        so this is the change of its distance from the last element: the focus travel.
+        error, and a shimmed gap, move the plane with the elements behind (``perturbed``), so
+        this is the change of its distance from the element behind it: the focus travel.
     gap_changes_mm : list of float
         How much each compensator gap was changed by (mm), in the order given.
     focal_tilt_mrad : float
@@ -233,6 +249,7 @@ def field_grid(state: OpticalState, wavelengths_nm: list[float] | None = None) -
     reason = tolerancing_unavailable_reason(state)
     if reason:
         raise ValueError(reason)
+    state = evaluated_state(state)  # judged at the evaluation plane, if it is separate
     angles = [abs(chief_ray_angle_deg(state, light)) for light in state.fields]
     field_index = int(np.argmax(angles))
     largest = state.fields[field_index]
@@ -326,17 +343,43 @@ def evaluate_build(
                 )
                 gap_changes[number] += change
     build = perturbed(state, errors)
-    unfocused_z_mm = build.image_z  # where the build's image plane is before it is refocused
-    waves = trace_wavefronts(build, grid.lights, STREHL_PUPIL_SAMPLES, quadrature=True)
+    unfocused_z_mm = _plane_z_mm(build)  # where the build's plane is before it is refocused
+    waves = trace_wavefronts(
+        evaluated_state(build), grid.lights, STREHL_PUPIL_SAMPLES, quadrature=True
+    )
     for _step in range(3):
         shift_mm = _best_common_focus(waves)
         if not math.isfinite(shift_mm) or abs(shift_mm) < REFOCUS_TOLERANCE_MM:
             break
-        build = replace(build, image_z=build.image_z + shift_mm)
-        waves = trace_wavefronts(build, grid.lights, STREHL_PUPIL_SAMPLES, quadrature=True)
-    result = _measured(build, grid, waves, gap_changes)
-    result.refocus_mm = build.image_z - unfocused_z_mm
+        build = _plane_moved(build, shift_mm)
+        waves = trace_wavefronts(
+            evaluated_state(build), grid.lights, STREHL_PUPIL_SAMPLES, quadrature=True
+        )
+    result = _measured(evaluated_state(build), grid, waves, gap_changes)
+    result.refocus_mm = _plane_z_mm(build) - unfocused_z_mm
     return result
+
+
+def _plane_z_mm(build: OpticalState) -> float:
+    """z (mm) of the plane a build is judged at: its separate evaluation plane, else its image
+    plane."""
+    z_mm = evaluation_z(build)
+    return build.image_z if z_mm is None else z_mm
+
+
+def _plane_moved(build: OpticalState, shift_mm: float) -> OpticalState:
+    """The build with the plane it is judged at moved ``shift_mm`` along the axis: its
+    evaluation plane, where that is separate (it stays in the gap it is in, between the same
+    two elements), else its image plane."""
+    z_mm = evaluation_z(build)
+    if z_mm is None:
+        return replace(build, image_z=build.image_z + shift_mm)
+    in_front = [e.back_z for e in build.elements if e.back_z <= z_mm + ON_PLANE_TOLERANCE_MM]
+    behind = [e.z for e in build.elements if e.back_z > z_mm + ON_PLANE_TOLERANCE_MM]
+    new_z_mm = min(
+        max(z_mm + shift_mm, max(in_front, default=-math.inf)), min(behind, default=math.inf)
+    )
+    return replace(build, evaluation_z=new_z_mm)
 
 
 def _set_gap(
@@ -360,7 +403,9 @@ def _set_gap(
             shimmed[gap_index] = shimmed.get(gap_index, ElementErrors()).plus(
                 ElementErrors(gap_mm=change_mm)
             )
-            waves = trace_wavefronts(perturbed(state, shimmed), grid.lights, SEARCH_PUPIL_SAMPLES)
+            waves = trace_wavefronts(
+                evaluated_state(perturbed(state, shimmed)), grid.lights, SEARCH_PUPIL_SAMPLES
+            )
             tried[change_mm] = _mean_variance_at_best_focus(waves)
         return tried[change_mm]
 

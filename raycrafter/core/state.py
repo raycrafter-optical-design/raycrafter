@@ -1022,6 +1022,11 @@ class OpticalState:
         return AXIS_START_Z
 
 
+# An element whose back is this close in front of the evaluation plane, or a lens face this close
+# to it, counts as being on it (mm; ``raycrafter.core.evaluation_plane``).
+ON_PLANE_TOLERANCE_MM = 1e-9
+
+
 @dataclass
 class EvaluatedState(OpticalState):
     """A design cut off at its evaluation plane: what the image-plane analyses are given while

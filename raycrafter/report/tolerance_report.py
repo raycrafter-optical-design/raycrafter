@@ -308,7 +308,13 @@ def _method_html(result: ToleranceResult) -> str:
     settings = result.tolerance_set
     grid = result.grid
     wavelengths = ", ".join(f"{value:g} nm" for value in grid.wavelengths_nm)
-    compensators = "the image plane, refocused for each build"
+    if result.evaluation_z_mm is None:
+        compensators = "the image plane, refocused for each build"
+    else:  # the plane every build is judged at (#253)
+        compensators = (
+            f"the evaluation plane (z = {result.evaluation_z_mm:.1f} mm, where every build is "
+            "judged; the image plane is not moved), refocused for each build"
+        )
     if result.compensator_gaps:
         how = "picked automatically" if result.gap_was_picked else "chosen for the design"
         gaps = ", ".join(result.gap_name(index) for index in result.compensator_gaps)
@@ -339,7 +345,7 @@ def _method_html(result: ToleranceResult) -> str:
         "function (RayCrafter's own wavefront, rays on a square grid over the pupil so each "
         "stands for the same area, as the window's Strehl ratio). A build scores its "
         "<b>worst</b> field.",
-        f"<b>Compensators</b>: {compensators}. The image plane is put where the worst field is "
+        f"<b>Compensators</b>: {compensators}. The plane is put where the worst field is "
         "best (one plane for all), searched around each build's own focus. A shimmed gap is set "
         "for the smallest mean wavefront error over the fields, within ±2 mm and at least 0.1 mm "
         "from touching.",

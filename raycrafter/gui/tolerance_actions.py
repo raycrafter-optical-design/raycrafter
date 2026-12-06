@@ -152,8 +152,13 @@ class ToleranceDialog(QDialog):
             self.shim.setCurrentIndex(max(self.shim.findData(chosen[0]), 0))
         elif not tolerances.auto_pick_gap:
             self.shim.setCurrentIndex(self.shim.findData(REFOCUS_ONLY))
+        plane = (
+            "The image plane (detector or sample)"
+            if model.evaluation_z() is None
+            else "The evaluation plane (where every build is judged; the image plane stays put)"
+        )
         self.shim.setToolTip(
-            "What you will adjust after assembly. The image plane (detector or sample) is always "
+            f"What you will adjust after assembly. {plane} is always "
             'refocused; a gap may also be made adjustable and set for the best image. "Pick the '
             'best gap" tries each and suggests one if it helps'
         )
