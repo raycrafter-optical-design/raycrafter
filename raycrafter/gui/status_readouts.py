@@ -20,6 +20,8 @@ from raycrafter.core.plot_geometry import (
     stop_warnings,
 )
 
+EP_MARK = " at EP"  # after the readouts worked out at a separate evaluation plane
+
 COLLIMATED_TOOLTIP = (
     "The output is collimated (below 1 mrad), so spots and other image-plane plots say "
     "little.\nShown for the selected field after the last lens: RMS divergence, with the "
@@ -55,14 +57,26 @@ class StatusReadouts(QLabel):
         self._black_box_warnings: list[str] = []
         self._measured = False  # whether the f-number and output have been computed
         self._fast_trace: FastTrace | None = None  # as last shown
+        self._evaluated_trace: FastTrace | None = None  # the same, at the evaluation plane
 
     @property
     def output_is_collimated(self) -> bool:
         """Whether the selected field's output was collimated when last looked at."""
         return self._output is not None and self._output.is_collimated
 
-    def show_trace(self, model: OpticalModel, fast_trace: FastTrace, dragging: bool) -> None:
-        """Show the readouts of the design as just traced."""
+    def show_trace(
+        self,
+        model: OpticalModel,
+        fast_trace: FastTrace,
+        dragging: bool,
+        evaluated_trace: FastTrace | None = None,
+    ) -> None:
+        """Show the readouts of the design as just traced.
+
+        ``evaluated_trace`` is the trace of the design cut at the evaluation plane, given
+        (already computed, as the spot panel's) only while that plane is separate from the image
+        plane. The spot's readouts then come from it, marked "at EP" (#283).
+        """
         if not dragging:
             if not self._measured:  # a new design: there is nothing earlier to keep showing
                 self._measure(model)
@@ -71,6 +85,7 @@ class StatusReadouts(QLabel):
         elif not fast_trace.stop_values:
             self._stop_clipped_by = None
         self._fast_trace = fast_trace
+        self._evaluated_trace = evaluated_trace
         self._show(model, fast_trace)
 
     def show_settled(self, model: OpticalModel) -> None:
@@ -109,9 +124,16 @@ class StatusReadouts(QLabel):
             self.setToolTip(F_NUMBER_HELP if self._f_number is not None else "")
 
     def _image_readouts(self, model: OpticalModel, fast_trace: FastTrace) -> list[str]:
-        """The readouts of the image: RMS spot radius, first-order properties, Airy radius."""
+        """The readouts of the image: RMS spot radius, first-order properties, Airy radius.
+
+        While the evaluation plane is separate, the RMS, image height and Airy radius are its
+        (the spot panel's); the first-order ones are the whole design's.
+        """
         state = model.state
-        readouts = [f"RMS={rms_radius_text(fast_trace.spot)}"]
+        evaluated = self._evaluated_trace
+        spot_trace = fast_trace if evaluated is None else evaluated
+        at_ep = "" if evaluated is None else EP_MARK
+        readouts = [f"RMS={rms_radius_text(spot_trace.spot)}{at_ep}"]
 
         summary = fast_trace.summary
         if summary is not None:
@@ -123,11 +145,11 @@ class StatusReadouts(QLabel):
                 readouts.append(magnification_text(summary.magnification))
         if state.has_finite_object:
             # The real image height: where the selected field's chief ray lands.
-            image_x, image_y = fast_trace.chief_ray_image_points[state.selected_field_index]
-            readouts.append(image_point_text(image_x, image_y))
+            image_x, image_y = spot_trace.chief_ray_image_points[state.selected_field_index]
+            readouts.append(image_point_text(image_x, image_y) + at_ep)
         if self._f_number is not None:
             readouts.append(self._f_number)
-        airy = airy_radius(fast_trace.spot)
+        airy = airy_radius(spot_trace.spot)
         if airy is not None:
-            readouts.append(f"{airy_name(airy_note(state))}={airy * 1000:.1f} um")
+            readouts.append(f"{airy_name(airy_note(state))}={airy * 1000:.1f} um{at_ep}")
         return readouts

@@ -50,7 +50,7 @@ integration `test_report.py` `test_tolerance_run.py` (tolerance report, worker, 
 - EP (#245): `r.figures.EVALUATION_PLANE_PLOTS` are drawn by `draw_named_plot` on `evaluated_state`, captioned at
   the top (also "seidel", #249; `draw_image_simulation` captions itself). `r.html_report`: the main part runs on `at_image_plane(model)` (coupled copy); a separate EP adds
   `evaluation_plane_section` (spot, PSF, MTF, ray fan, field curvature; `EXPLANATIONS["evaluation_plane"]`)
-  and an "Evaluation plane" chip.
+  and an "Evaluation plane" chip; the RMS radius, image height and Airy radius chips are the EP's then, the section giving the IP's (#283).
 - `r.figures`: matplotlib figures (`draw_*`; `PLOT_KINDS` and `draw_named_plot`, used by
   scripts and agents).
 - `r.glass_figures` (`draw_transmission`, `draw_dispersion`), `r.glass_report` (`glass_chips`,
@@ -145,3 +145,9 @@ D: the comparison's rays at focus show each design's largest-angle field, not it
 focal lengths (BFL, EFL) and the spot radii (RMS, Airy) each share a row, labelled, with units.
 W: Rob asked for it: the worst case, and the same field for every design. The other single-field
 plots (MTF, ray fan, through-focus) still show the selected field.
+
+### 261206 The chips follow the evaluation plane (#283)
+D: while the EP is separate the chips RMS radius, Image height and Airy radius are the EP's, labelled "(at the
+evaluation plane)", and the section "At the evaluation plane" lists the image plane's values; coupled again
+they are the image plane's (`html_report.spot_readouts`). X: the "report chips are the IP's" part of 261204.
+W: Rob 261206 ("Yes. Follow. They should switch to image plane when eval closes."). One extra trace for the report.

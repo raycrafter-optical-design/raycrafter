@@ -344,9 +344,24 @@ def at_image_plane(model: OpticalModel) -> OpticalModel:
     return at_image
 
 
-def evaluation_plane_section(state: OpticalState) -> str:
+def spot_readouts(state: OpticalState, trace, has_image: bool) -> dict[str, tuple[str, str]]:
+    """The readouts that follow the plane, as (label, value) by kind: "rms" (always),
+    "image height" (finite object) and "airy", from ``trace`` (the image plane's or the
+    evaluation plane's)."""
+    readouts = {"rms": ("RMS radius", rms_radius_text(trace.spot, "µm"))}
+    if state.has_finite_object:
+        image_x, image_y = trace.chief_ray_image_points[state.selected_field_index]
+        readouts["image height"] = ("Image height", image_point_text(image_x, image_y))
+    airy = airy_radius(trace.spot)
+    if airy is not None and has_image:
+        readouts["airy"] = (airy_name(airy_note(state)), f"{airy * 1000:.1f} µm")
+    return readouts
+
+
+def evaluation_plane_section(state: OpticalState, image_plane_readouts: str) -> str:
     """The section "At the evaluation plane" (#245): spot, PSF, MTF, ray fan and field
-    curvature there, each saying so; "" while the evaluation plane is the image plane."""
+    curvature there, each saying so; "" while the evaluation plane is the image plane.
+    ``image_plane_readouts`` says the image plane's values, for comparison (#283)."""
     z_mm = evaluation_z(state)
     if z_mm is None:
         return ""
@@ -355,7 +370,9 @@ def evaluation_plane_section(state: OpticalState) -> str:
         card_html(
             "evaluation_plane",
             f"At the evaluation plane, z = {z_mm:.1f} mm",
-            "The plots below are of the design cut off at this plane, not of the image plane",
+            "The plots below, and the RMS radius, image height and Airy radius at the top of "
+            "the page, are of the design cut off at this plane. At the image plane: "
+            f"{image_plane_readouts}",
             "",
             "span-6",
         )
@@ -407,7 +424,8 @@ def build_report_html(model: OpticalModel) -> str:
         return message_html("There is no lens on the bench: add one to see its report.")
     # The report is of the image plane; a separate evaluation plane gets its own section (#245).
     evaluation_plane_z = evaluation_z(model.state)
-    evaluation_section = evaluation_plane_section(model.state)
+    evaluated_trace = None if evaluation_plane_z is None else model.trace_at_evaluation_plane()
+    model_with_plane = model
     model = at_image_plane(model)
     state = model.state
     fast_trace = model.trace_fast()
@@ -421,20 +439,33 @@ def build_report_html(model: OpticalModel) -> str:
 
     spot = fast_trace.spot
     summary = fast_trace.summary
-    airy = airy_radius(spot)
     selected = state.selected_field
 
-    chips = [
-        chip_html("Fields", str(len(state.fields))),
-        chip_html("Image plane", f"z = {state.image_z:.1f} mm"),
-        chip_html("RMS radius", rms_radius_text(spot, "µm")),
-    ]
-    if evaluation_plane_z is not None:
-        chips.insert(2, chip_html("Evaluation plane", f"z = {evaluation_plane_z:.1f} mm"))
     collimation = model.compute_collimation()
     # A collimated output has no image, so no Airy radius. A system that is afocal, or nearly,
     # has no focal length or f-number worth quoting.
     has_image = not collimation.is_collimated
+    # RMS radius, image height and Airy radius follow the evaluation plane while it is separate
+    # (#283), saying so; the image plane's are then in the section on that plane.
+    at_plane = " (at the evaluation plane)" if evaluated_trace is not None else ""
+    chip_trace = fast_trace if evaluated_trace is None else evaluated_trace
+    plane_chips = {
+        kind: chip_html(label + at_plane, value)
+        for kind, (label, value) in spot_readouts(state, chip_trace, has_image).items()
+    }
+    image_plane_readouts = spot_readouts(state, fast_trace, has_image).values()
+    evaluation_section = evaluation_plane_section(
+        model_with_plane.state,
+        ", ".join(f"{label} {value}" for label, value in image_plane_readouts),
+    )
+
+    chips = [
+        chip_html("Fields", str(len(state.fields))),
+        chip_html("Image plane", f"z = {state.image_z:.1f} mm"),
+    ]
+    if evaluation_plane_z is not None:
+        chips.append(chip_html("Evaluation plane", f"z = {evaluation_plane_z:.1f} mm"))
+    chips.append(plane_chips["rms"])
     summary, f_number = availability.first_order(state, summary, collimation)
     if summary is not None and (
         state.has_finite_object or has_image or np.isfinite(summary.effective_focal_length)
@@ -445,13 +476,12 @@ def build_report_html(model: OpticalModel) -> str:
         ]
     if summary is not None and summary.magnification is not None:
         chips.append(chip_html("Magnification", magnification_text(summary.magnification)))
-    if state.has_finite_object:
-        image_x, image_y = fast_trace.chief_ray_image_points[state.selected_field_index]
-        chips.append(chip_html("Image height", image_point_text(image_x, image_y)))
+    if "image height" in plane_chips:
+        chips.append(plane_chips["image height"])
     if f_number is not None:
         chips.append(chip_html("f-number", f_number_text(f_number), F_NUMBER_HELP))
-    if airy is not None and has_image:
-        chips.append(chip_html(airy_name(airy_note(state)), f"{airy * 1000:.1f} µm"))
+    if "airy" in plane_chips:
+        chips.append(plane_chips["airy"])
     stop = stop_index(state)
     if stop is not None:
         filled = "filled by the fields" if state.fields_fill_stop else "not filled"

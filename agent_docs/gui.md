@@ -17,7 +17,7 @@ report_3d, window, apertures, fold_mirrors, windows_media, detector, drop_downs,
   panel:
   `LensBrowser` or `FieldEditor`; switched by `MW.show_in_bottom_right`).
 - Status bar: `StatusReadouts` (`g.status_readouts`): image plane, then the image's or, while
-  the output is collimated, the output's (`collimation_status_texts`), with a tooltip. SV bottom-right: trace and draw times in ms.
+  the output is collimated, the output's (`collimation_status_texts`), with a tooltip. While the EP is separate, RMS, image height and Airy radius are the EP's (the spot panel's trace, `show_trace(..., evaluated_trace)`; no extra trace) and end "at EP"; EFL, BFL, magnification, f/# stay the whole design's; coupled again they revert (#283). SV bottom-right: trace and draw times in ms.
 - MW delegates menus and tools to helper objects that "carry out X on the window's model":
   `ToolActions`, `FileActions`, `GapOptimiser`, `LensReplacer`, `ReportActions`, `ToleranceActions`, `AgentLink`.
 
@@ -563,3 +563,10 @@ D: the z box and "Nearest focus" button are always in the row and disabled unles
 (was: hidden, so ticking moved the panels). "Nearest focus" text was clipped; it is now an icon-only button, a
 red riflescope ring and cross-hairs (open at the centre) with an italic f (`tool_icons.nearest_focus_icon`).
 W: Rob (#280).
+
+### 261206 Status bar and report chips follow the evaluation plane (#283)
+D: while the EP is separate, the status bar's and the report's RMS, image height and Airy radius are the EP's
+(status bar "at EP"; chips "(at the evaluation plane)"); coupled again they are the IP's. The status bar reuses
+`evaluated_trace` that `recompute_and_redraw` already makes for the spot panel. First-order readouts unchanged.
+W: Rob 261206 ("Yes. Follow. They should switch to image plane when eval closes."), so the numbers beside the
+spot panel and `Bench.summary()` agree. Tests: `test_status_at_evaluation_plane.py`.

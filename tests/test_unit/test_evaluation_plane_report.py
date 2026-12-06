@@ -59,3 +59,44 @@ def test_the_image_simulation_figure_says_where_the_image_is():
     state = separated_model(250.0).state
     figure = figures.draw_named_plot(state, "image_simulation")
     assert "at the evaluation plane, z = 250.0 mm" in [text.get_text() for text in figure.texts]
+
+
+def chip_value(report: str, label: str) -> str:
+    """The value of the chip with this label (prefix) in the report's HTML."""
+    start = report.index(f'<span class="label">{label}')
+    return report[report.index('<span class="value">', start) :].split("</span>")[0]
+
+
+def test_the_chips_follow_the_plane_while_separate_and_return_when_coupled():
+    """RMS radius, image height and Airy radius are the evaluation plane's, labelled so (#283,
+    Rob 261206); the image plane's go in the section; coupled again, they are the image's."""
+    model = separated_model(250.0)
+    model.couple_evaluation_plane()
+    coupled = build_report_html(model)
+    image_rms = chip_value(coupled, "RMS radius")
+    assert "at the evaluation plane" not in coupled.split("<h2>")[0]
+    model.separate_evaluation_plane()
+    separate = build_report_html(model)
+    assert "RMS radius (at the evaluation plane)</span>" in separate
+    assert "Airy radius (at the evaluation plane)</span>" in separate
+    assert chip_value(separate, "RMS radius") != image_rms
+    plain = image_rms.removeprefix('<span class="value">')
+    assert f"RMS radius {plain}" in separate  # the section has the image plane's
+    model.couple_evaluation_plane()
+    assert chip_value(build_report_html(model), "RMS radius") == image_rms
+
+
+def test_the_chips_keep_their_places():
+    """The chips that follow the plane stay where they were: RMS radius after the planes,
+    the Airy radius after the f-number, coupled or separate (#283)."""
+    model = separated_model(250.0)
+    for separate in (False, True):
+        if not separate:
+            model.couple_evaluation_plane()
+        else:
+            model.separate_evaluation_plane()
+        head = build_report_html(model).split("<h2>")[0]
+        labels = [part.split("<")[0] for part in head.split('<span class="label">')[1:]]
+        planes = 3 if separate else 2  # Fields, Image plane (and Evaluation plane)
+        assert labels[planes].startswith("RMS radius")
+        assert labels[labels.index("f-number") + 1].startswith("Airy radius")
