@@ -127,7 +127,7 @@ box on the bench: build, wavelength checks, warnings, refusals, project file), `
   object on SP); switching a design between them; `field_height_mm`, `chief_ray_angle_deg`, `swung_to_angle`
   (one fld at another angle, for analyses); `has_one_beam_angle` (every fld a beam at one angle:
   what a collimated output does, `c.focusing`);
-  `set_rays_per_field` (rays drawn per fld, `OS.rays_per_field`; limits in `c.state`).
+  `set_rays_per_field` (rays drawn per fld, `OS.rays_per_field`; limits in `c.state`); `set_wavelengths` (#137: every position (flds equal but for wavelength and colour) at every wavelength, position-major; OM `set_field_wavelengths`, `_edits_fields`; under the scan mirror it hands to `scan_mirror.set_wavelengths`).
 - `c.black_box`: a vendor's black-box lens as a surrogate fitted to rays Zemax traced through
   it (#266; format and fits: evaluation repo, its #26-#34): `read_surrogate` / `Surrogate`
   (`at(um)`: own wavelength or interpolated inside the range, else `ValueError`; `paraxial`);
@@ -520,7 +520,7 @@ N: US08964096-2 (beams at +16 and +23 deg) is unchanged. No Zemax run: a design 
 ### 261206 The colour rule follows the fields until both angle and wavelength vary (#284)
 D: `OS.colour_rule_automatic` (True for a new design, an import and an example that does not choose its
 colours): `c.field_colours.update_automatic_rule` is called after every field edit (one decorator on the
-OM wrappers `add_field` `remove_fields` `set_field_value` `set_finite_object` `set_scan_mirror`, and on the
+OM wrappers `add_field` `remove_fields` `set_field_value` `set_field_wavelengths` `set_finite_object` `set_scan_mirror`, and on the
 ZMX import and example loading, `start_automatic_rule`). One wavelength + several angles/positions: angle;
 otherwise wavelength. Several of both: wavelength, and the flag goes off for good (Rob: "If the user starts to
 add wavelengths then it should switch to colour coding by wavelength"; also independent of the order a
@@ -530,3 +530,7 @@ vary). Project file v29 stores it; files before v29 open with it off, so nothing
 W: Rob (#284, 261206): with both varying no rule is meaningful, so stop switching. Rejected: evaluating inside
 `field_colours()` (a getter must not edit); a new `ColourRule` member (auto is a mode, the rule in force
 is still needed for drawing).
+
+### 261206 Every angle at every chosen wavelength: one operation (#137)
+D: `OM.set_field_wavelengths(list)` (`c.fields.set_wavelengths`): positions = flds equal but for wavelength and colour, in first-seen order; each becomes one fld per wavelength (a kept wavelength keeps its fld and colour, a new one copies the position's first fld). Dropped wavelengths drop their flds. Window: "λ" button beside +/- (comma-separated nm), Bench `set_field_wavelengths`, MCP tool of the same name. One model call = one undo step. With the scan mirror on it re-makes the scan's beams at those wavelengths, so the mirror no longer needs switching off to add one.
+W: simplest consistent option: one list operation rather than a second list in the state (fields stay a flat list; files, ZMX and analyses unchanged). Rejected: separate angle and wavelength lists in OS (a state, file-format and ZMX change for no new capability).

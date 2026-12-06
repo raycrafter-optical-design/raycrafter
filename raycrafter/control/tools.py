@@ -137,6 +137,7 @@ EDITING_TOOL_NAMES = [  # these change the design, so a window must redraw after
     "set_finite_object",
     "add_field",
     "remove_fields",
+    "set_field_wavelengths",
     "select_field",
     "set_rays_per_field",
     "set_colour_rule",
@@ -947,6 +948,20 @@ class DesignTools(
         for field_index in field_indices:
             self._check_field_index(field_index)
         self.model.remove_fields(field_indices)
+        return self.get_design()
+
+    def set_field_wavelengths(self, wavelengths_nm: list[float]) -> dict:
+        """Give every angle (or object point) every one of these wavelengths, in nm.
+
+        Fields that differ only in wavelength are one position: each position becomes one field
+        per wavelength given (ordered by position, then by wavelength), so every combination is
+        traced. A field at a kept wavelength keeps its values; a new one is a copy of its
+        position's first field. With several angles and several wavelengths the colour rule
+        becomes "wavelength". Under a scan mirror its angles take the wavelengths. Refused if
+        none is given, one is not positive or repeats, or a black box or medium has no data
+        there; nothing changes then. One undo step.
+        """
+        self.model.set_field_wavelengths(wavelengths_nm)
         return self.get_design()
 
     def select_field(self, field_index: int) -> dict:

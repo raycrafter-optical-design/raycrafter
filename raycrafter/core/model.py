@@ -573,6 +573,12 @@ class OpticalModel:
         """Set one value of a field (see ``fields.set_field_value``)."""
         fields.set_field_value(self.state, field_index, attribute, value)
 
+    @_edits_fields
+    def set_field_wavelengths(self, wavelengths_nm: list[float]) -> None:
+        """Give every angle (or object point) every one of these wavelengths (see
+        ``fields.set_wavelengths``)."""
+        fields.set_wavelengths(self.state, wavelengths_nm)
+
     def set_colour_rule(self, rule: str) -> None:
         """Colour the fields by a rule (see ``field_colours.set_colour_rule``)."""
         field_colours.set_colour_rule(self.state, rule)

@@ -298,3 +298,19 @@ def test_an_agent_puts_the_scanner_on_the_scan_lens_front_focal_point(tools):
 
     assert design["source"]["z_mm"] == pytest.approx(lens_z - focal_distance, abs=1e-3)
     assert design["elements"][0]["front_z_mm"] == lens_z
+
+
+def test_set_field_wavelengths_crosses_every_angle_with_every_wavelength(tools):
+    tools.add_field()
+    tools.set_field(1, angle_deg=2.0)
+    design = tools.set_field_wavelengths([486.0, 656.0])
+    assert [(f["angle_deg"], f["wavelength_nm"]) for f in design["fields"]] == [
+        (0.0, 486.0),
+        (0.0, 656.0),
+        (2.0, 486.0),
+        (2.0, 656.0),
+    ]
+    assert design["colour_rule"] == "wavelength"
+    with pytest.raises(ValueError, match="at least one"):
+        tools.set_field_wavelengths([])
+    assert len(tools.get_design()["fields"]) == 4

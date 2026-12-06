@@ -4,6 +4,7 @@ import numpy as np
 import pytest
 from PyQt6.QtCore import QPointF, Qt
 from PyQt6.QtTest import QTest
+from PyQt6.QtWidgets import QInputDialog
 
 from raycrafter.core.field_colours import AUTOMATIC, field_colours
 from raycrafter.core.state import BeamField, BeamProfile, ColourRule, VignettingFactors
@@ -695,4 +696,60 @@ def test_the_light_switch_gives_object_points_with_a_black_box_first(application
 
     assert model.state.has_finite_object
     assert editor.light_kind_box.currentData() is True
+    window.close()
+
+
+def test_wavelengths_button_gives_every_angle_every_wavelength_as_one_undo_step(application):
+    """#137: the λ button's text becomes angles x wavelengths, the colour rule goes to
+    wavelength, a bad text is refused with a message, and one undo takes it all back."""
+    window, editor = editor_of_a_new_window(application)
+    editor.add_button.click()
+    window.model.set_field_value(1, "angle_deg", 3.0)
+    window.model.record_undo_step()
+    refusals = []
+    editor.refused.connect(refusals.append)
+
+    editor.set_wavelengths_from_text("486, 656 800")
+    state = window.model.state
+    assert [(f.angle_deg, f.wavelength_nm) for f in state.fields] == [
+        (0.0, 486.0),
+        (0.0, 656.0),
+        (0.0, 800.0),
+        (3.0, 486.0),
+        (3.0, 656.0),
+        (3.0, 800.0),
+    ]
+    assert editor.field_list.count() == 6
+    assert state.colour_rule == ColourRule.WAVELENGTH
+
+    editor.set_wavelengths_from_text("blue")
+    editor.set_wavelengths_from_text("500, 500")
+    editor.set_wavelengths_from_text("500, 100")  # outside the form's wavelength box
+    assert len(refusals) == 3 and len(state.fields) == 6
+
+    window.undo()
+    assert [(f.angle_deg, f.wavelength_nm) for f in window.model.state.fields] == [
+        (0.0, 555.0),
+        (3.0, 555.0),
+    ]
+    window.close()
+
+
+def test_the_wavelengths_dialog_offers_them_in_full(application, monkeypatch):
+    """Accepting the dialog's text unchanged keeps every field: a wavelength shown rounded
+    (1064.123 as 1064.12) would no longer match its fields, which would be made afresh."""
+    window, editor = editor_of_a_new_window(application)
+    window.model.set_field_value(0, "wavelength_nm", 1064.123)
+    window.model.state.fields[0].colour = "#123456"
+    offered = []
+
+    def accept_unchanged(*args, text: str = "", **kwargs):
+        offered.append(text)
+        return text, True
+
+    monkeypatch.setattr(QInputDialog, "getText", accept_unchanged)
+    editor.ask_for_wavelengths()
+    assert offered == ["1064.123"]
+    assert window.model.state.fields[0].wavelength_nm == 1064.123
+    assert window.model.state.fields[0].colour == "#123456"
     window.close()
