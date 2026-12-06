@@ -606,3 +606,42 @@ def test_the_field_editor_shows_a_beams_vignetting_factors_read_only(application
     assert editor.vignetting_label.isVisibleTo(editor)
     text = editor.vignetting_label.text()
     assert "VDY -0.136" in text and "VCX 0.25" in text and "from the file" in text
+
+
+def test_a_wavelength_a_black_box_has_no_data_for_is_refused_with_its_reason(application):
+    """Release review: with a Whitebox part on the bench, typing a wavelength outside its fitted
+    range was refused inside the Qt slot and lost: the box showed 555 nm, the beam stayed at
+    850 nm and nothing said why. Now the reason is in the status bar and the box shows 850."""
+    window = MainWindow()
+    window.show()
+    model = window.model
+    model.state.fields = [BeamField(diameter_mm=4.0, wavelength_nm=850.0)]
+    model.insert_elements([model.make_lens("Thorlabs LSM54-850", front_z=200.0)])
+    window.field_editor.refresh()
+    wavelength_box = window.field_editor.value_sliders["wavelength_nm"].box
+
+    wavelength_box.setValue(555.0)
+
+    assert model.state.fields[0].wavelength_nm == 850.0
+    assert wavelength_box.value() == 850.0
+    assert "known only from 750 to 1070 nm" in window.statusBar().currentMessage()
+    window.close()
+
+
+def test_a_refused_light_switch_says_why_and_shows_the_fields_kind(application, monkeypatch):
+    """Release review: a refusal of the "Light" switch was lost in the Qt slot, and the switch
+    then showed object points while the fields were still beams."""
+    window = MainWindow()
+    window.show()
+    editor = window.field_editor
+
+    def refuse(_finite: bool) -> None:
+        raise ValueError("Not with this bench")
+
+    monkeypatch.setattr(window.model, "set_finite_object", refuse)
+    editor.light_kind_box.setCurrentIndex(editor.light_kind_box.findData(True))
+
+    assert not window.model.state.has_finite_object
+    assert editor.light_kind_box.currentData() is False
+    assert window.statusBar().currentMessage() == "Not with this bench"
+    window.close()

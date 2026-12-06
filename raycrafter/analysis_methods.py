@@ -8,12 +8,13 @@ and on one connected to a RayCrafter window.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 from matplotlib.figure import Figure
 
 from raycrafter.core import analysis, availability, focus_curves
+from raycrafter.core.black_box_notes import black_box_warnings
 from raycrafter.core.collimation import compute_collimation
 from raycrafter.core.distortion import GRID_POINTS, DistortionResult, compute_distortion
 from raycrafter.core.focal_rays import FocalRaysResult, compute_focal_rays
@@ -66,6 +67,10 @@ class DesignSummary:
     chief_ray_image_mm : list of tuple of float
         Where each field's chief ray meets the image plane, (x, y): the real image height.
         NaN if the chief ray is blocked.
+    warnings : list of str
+        For each field with rays outside the beam a black box (a Whitebox part) was fitted to,
+        a sentence saying so: those rays are not traced on, so they are missing from the spot,
+        though the lens itself may pass them. Empty without a black box.
     """
 
     effective_focal_length_mm: float | None
@@ -78,6 +83,7 @@ class DesignSummary:
     rms_spot_radius_um: list[float]
     airy_radius_um: list[float | None]
     chief_ray_image_mm: list[tuple[float, float]]
+    warnings: list[str] = field(default_factory=list)
 
 
 # ----------------------------------------------------------------------------- the bench
@@ -124,6 +130,7 @@ class AnalysisMethods:
             rms_spot_radius_um=[float(spot.rms_radius) * 1000.0 for spot in fast_trace.spots],
             airy_radius_um=[plain(radius and radius * 1000.0) for radius in airy_radii_mm],
             chief_ray_image_mm=[(float(x), float(y)) for x, y in fast_trace.chief_ray_image_points],
+            warnings=black_box_warnings(state),
         )
 
     def spots(self, rings: int | None = None) -> list[analysis.SpotResult]:

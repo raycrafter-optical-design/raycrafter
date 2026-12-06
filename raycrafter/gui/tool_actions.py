@@ -299,11 +299,17 @@ class ToolActions:
         )
 
     def on_aperture_changed(self, diameter_mm: float | None) -> None:
-        """The slider or box: set (or open) the selected aperture."""
+        """The slider or box: set (or open) the selected aperture, or say why not (an aperture
+        that holds two media apart cannot be opened)."""
         index = self.selected_aperture_index()
         if index is None:
             return
-        self.window.model.set_aperture_diameter(index, diameter_mm)
+        try:
+            self.window.model.set_aperture_diameter(index, diameter_mm)
+        except ValueError as error:
+            self.window.statusBar().showMessage(str(error), STATUS_MESSAGE_MS)
+            self.window.request_update()  # which shows the slider at the aperture's size again
+            return
         # A run of small steps (arrow presses) is one undo step.
         self.window.request_update(undo_merge_key=("aperture", index))
 

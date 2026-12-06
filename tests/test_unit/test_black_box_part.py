@@ -137,3 +137,19 @@ def test_a_box_is_drawn_as_a_box():
     ((body_z, body_y),) = lens_outline(box).bodies
     assert set(np.round(body_z, 9)) == {round(box.z, 9), round(box.back_z, 9)}
     assert set(np.round(np.abs(body_y), 9)) == {round(box.semi_aperture, 9)}
+
+
+def test_a_scripts_summary_says_which_rays_a_box_does_not_trace_on():
+    """Release review: MCP get_summary and the window gave these warnings, Bench.summary did
+    not, so a script read the lost rays' smaller spot as the lens's."""
+    from raycrafter import Bench
+
+    script_bench = Bench(empty=True)
+    script_bench.set_field(0, wavelength_nm=850.0, diameter_mm=8.0)
+    script_bench.add_lens(PART)
+    assert script_bench.summary().warnings == []
+    script_bench.add_field(angle_deg=25.0)  # sin 25 deg is beyond the fit's 0.30
+    assert script_bench.summary().warnings == [
+        f"Field 1: 100 % of its rays fall outside the beam {PART} was fitted to, "
+        "and are not traced on"
+    ]
