@@ -195,3 +195,26 @@ def test_the_legend_column_fits_its_text_and_its_height(application, fields, wav
     assert panel.legend_view.height() >= needed.height()
     assert panel.plot_widget.width() > panel.legend_view.width()
     panel.close()
+
+
+def test_choosing_a_plot_tab_never_shrinks_the_side_view(application):
+    """#288: the footprint diagram's wrapped summary made its panel ask for ~480 px of height,
+    and the window gave the side view's rows up for it. At a laptop's window size, every
+    tab of the middle group keeps the side view as tall as it was."""
+    window = MainWindow()
+    window.resize(1436, 754)
+    window.show()
+    for index in range(2):
+        window.model.state.fields.append(BeamField(angle_deg=7.5 * (index + 1)))
+    settle(window)
+    side_row = window.ipython.row
+    height_before = side_row.height()
+    assert side_row.isVisible() and height_before > 150
+    tabs = window.mtf_tabs
+    for index in [*range(tabs.count()), 0]:
+        tabs.setCurrentIndex(index)
+        settle(window)
+        application.processEvents()
+        assert side_row.isVisible()
+        assert side_row.height() == height_before, tabs.tabText(index)
+    window.close()
