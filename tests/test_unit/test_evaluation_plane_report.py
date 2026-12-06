@@ -84,3 +84,19 @@ def test_the_chips_follow_the_plane_while_separate_and_return_when_coupled():
     assert f"RMS radius {plain}" in separate  # the section has the image plane's
     model.couple_evaluation_plane()
     assert chip_value(build_report_html(model), "RMS radius") == image_rms
+
+
+def test_the_chips_keep_their_places():
+    """The chips that follow the plane stay where they were: RMS radius after the planes,
+    the Airy radius after the f-number, coupled or separate (#283)."""
+    model = separated_model(250.0)
+    for separate in (False, True):
+        if not separate:
+            model.couple_evaluation_plane()
+        else:
+            model.separate_evaluation_plane()
+        head = build_report_html(model).split("<h2>")[0]
+        labels = [part.split("<")[0] for part in head.split('<span class="label">')[1:]]
+        planes = 3 if separate else 2  # Fields, Image plane (and Evaluation plane)
+        assert labels[planes].startswith("RMS radius")
+        assert labels[labels.index("f-number") + 1].startswith("Airy radius")
