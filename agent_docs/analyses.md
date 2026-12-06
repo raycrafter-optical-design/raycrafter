@@ -88,8 +88,10 @@ choose, as Zemax's plot, else -1 to 1) and
   `headline_text`, `legend_label`, `view_half_width_mm`. On SMOD4.5 the back aperture's ray Y
   min -11.5586 and the image's max radius 0.4736 are Zemax's. GUI `g.footprint_diagram_panel`;
   report `r.footprint_figures`: the summary is fixed at the bottom right and `place_legend`
-  measures the legend, adding columns (smaller font, narrower plot; `LEGEND_LAYOUTS`) until it
-  clears the summary, so many fields never overlap them (about 20 fields; test with 1-20).
+  measures the legend, trying each font size (largest first) with 1 to 4 columns and a narrower
+  plot (`LEGEND_LAYOUTS`) until it clears the summary and the right edge (tested with 1-30 fields,
+  one or three wavelengths). Fields are coloured by the design's rule (`c.field_colours`; default
+  by wavelength, so one wavelength draws all in one colour, told apart by `FIELD_MARKERS`).
 - `c.collimation`: `compute_collimation` -> `CollimationResult` for the selected fld: RMS
   divergence after the last lens (as `c.gap_optimisation`'s merit), diffraction angle, output
   and input diameter across the beam, angular magnification; `is_collimated` below 1 mrad (#39).
