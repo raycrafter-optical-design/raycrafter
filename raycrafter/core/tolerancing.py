@@ -38,7 +38,10 @@ the axis (``PupilWave.focus_parabola``, over the same pupil points as the RMS wa
 for an uncut pupil are the quadrature's, #275): an error e and the defocus term f give
 var(t) = var(e + t f), a parabola for each field. So the search is centred on each build's
 own focus, however far a focal-length error has moved it. The plane is then traced again where
-it was put, and once more if that moved it by more than ``REFOCUS_TOLERANCE_MM``.
+it was put, and moved again while that step is more than ``REFOCUS_TOLERANCE_MM`` (a build near
+focus needs one move; one far from focus, where a step overshoots, several). After
+``REFOCUS_MOST_STEPS`` the build is marked ``refocus_converged`` False and the analysis says so
+in its notes, not leaving a wrong number silent (#281).
 
 Gaps chosen as compensators (shimmed at assembly) are set before that, each to the length that
 makes the mean wavefront variance over the fields smallest, with the image plane at the best
@@ -105,6 +108,10 @@ STREHL_PUPIL_SAMPLES = SWEEP_PUPIL_SAMPLES  # rays across the pupil, as the wind
 SEARCH_PUPIL_SAMPLES = 25  # fewer while a gap is searched for: 1 to 2 % on the RMS
 REFOCUS_POINTS = 2001  # planes tried between the fields' own best foci
 REFOCUS_TOLERANCE_MM = 0.001
+# A refocus step is the vertex of a parabola, exact only for a small move: from far out (tens of
+# waves) it overshoots, so the steps go on until one is below the tolerance (a build near focus
+# stops after the first move, as with a fixed three steps) or this many have been made (#281).
+REFOCUS_MOST_STEPS = 12
 GAP_SEARCH_SPAN_MM = 2.0  # a shimmed gap is set within this of its nominal length
 GAP_SEARCH_STEP_MM = 0.2  # the first steps either side of the gap's present length
 GAP_SEARCH_TOLERANCE_MM = 0.001
@@ -168,9 +175,13 @@ class BuildResult:
         mm).
     refocus_mm : float
         How far it was moved to get there, from where the build put it: the gap and thickness
-        errors in front of the plane, and a shimmed gap there, carry it along (``perturbed``),
-        so this is the change of its distance from the element in front of it (the last
-        element, for the image plane): the focus travel.
+        errors in front of the plane, and a shimmed gap there, carry the lens behind it and the
+        plane with it (``perturbed``), so this is the change of its distance from the lens
+        behind it (from the last lens, for the image plane): the focus travel.
+    refocus_converged : bool
+        False if the plane was still being moved by more than ``REFOCUS_TOLERANCE_MM`` after
+        ``REFOCUS_MOST_STEPS`` steps (a plane far from any focus, #281), or could not go where
+        the step asked: the build's numbers are then not at its best focus.
     gap_changes_mm : list of float
         How much each compensator gap was changed by (mm), in the order given.
     focal_tilt_mrad : float
@@ -192,6 +203,7 @@ class BuildResult:
     image_z_mm: float
     gap_changes_mm: list[float] = field(default_factory=list)
     refocus_mm: float = 0.0
+    refocus_converged: bool = True
     focal_tilt_mrad: float = float("nan")
     focal_pv_um: float = float("nan")
     focal_flatness_um: float = float("nan")
@@ -206,6 +218,7 @@ class BuildResult:
 
     def to_dict(self, grid: FieldGrid) -> dict:
         """The result in plain numbers, for scripts and agents."""
+        unconverged = {} if self.refocus_converged else {"refocus_converged": False}
         return {
             "worst_strehl": self.worst_strehl,
             "fields": [
@@ -221,6 +234,7 @@ class BuildResult:
             "vignetted": self.vignetted,
             "image_z_mm": self.image_z_mm,
             "refocus_mm": self.refocus_mm,
+            **unconverged,
             "gap_changes_mm": list(self.gap_changes_mm),
             "focal_tilt_mrad": self.focal_tilt_mrad,
             "focal_pv_um": self.focal_pv_um,
@@ -348,15 +362,23 @@ def evaluate_build(
     waves = trace_wavefronts(
         evaluated_state(build), grid.lights, STREHL_PUPIL_SAMPLES, quadrature=True
     )
-    for _step in range(3):
+    converged = False
+    for _step in range(REFOCUS_MOST_STEPS + 1):
         shift_mm = _best_common_focus(waves)
         if not math.isfinite(shift_mm) or abs(shift_mm) < REFOCUS_TOLERANCE_MM:
+            converged = True  # (no light: nothing to refocus, as before)
             break
-        build = _plane_moved(build, shift_mm)
+        if _step == REFOCUS_MOST_STEPS:
+            break  # still moving after the most steps
+        moved = _plane_moved(build, shift_mm)
+        if abs(_plane_z_mm(moved) - _plane_z_mm(build)) < REFOCUS_TOLERANCE_MM:
+            break  # the plane cannot go where the step asks (an evaluation plane at its limit)
+        build = moved
         waves = trace_wavefronts(
             evaluated_state(build), grid.lights, STREHL_PUPIL_SAMPLES, quadrature=True
         )
     result = _measured(evaluated_state(build), grid, waves, gap_changes)
+    result.refocus_converged = converged
     result.refocus_mm = _plane_z_mm(build) - unfocused_z_mm
     return result
 

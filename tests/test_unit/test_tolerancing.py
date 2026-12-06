@@ -272,14 +272,64 @@ def test_without_a_separate_evaluation_plane_nothing_changes(intermediate_image)
         assert before.refocus_mm == after.refocus_mm
 
 
-def test_an_error_of_the_gap_the_plane_is_in_changes_nothing_there(intermediate_image):
-    """The evaluation plane keeps its distance from the lens in front of it (``perturbed``), so
-    an error of the gap it is in moves only the lens behind it: the same image, no focus travel
-    and the plane where it was (with the image plane, it would be a spacer the plane cannot
-    see, wrongly reported as focus travel)."""
+def test_an_error_of_the_gap_the_plane_is_in_moves_it_with_the_lens_behind(intermediate_image):
+    """The evaluation plane keeps its distance from the lens behind it (Rob, #253), so a gap
+    error between the lenses carries the plane with the second lens, away from the image the
+    first lens forms: the plane is refocused back, and that is the build's focus travel."""
     _plain, separate, _, grid = intermediate_image
     design = evaluate_build(separate, grid, {})
     build = evaluate_build(separate, grid, {0: ElementErrors(gap_mm=0.3)})
-    np.testing.assert_array_equal(build.strehl, design.strehl)
-    assert build.refocus_mm == design.refocus_mm
-    assert build.image_z_mm == design.image_z_mm
+    assert build.refocus_mm - design.refocus_mm == pytest.approx(-0.3, abs=0.01)
+    assert build.image_z_mm == pytest.approx(design.image_z_mm, abs=0.01)
+    np.testing.assert_allclose(build.strehl, design.strehl, atol=0.01)
+
+
+# ------------------------------------------------------------ a plane far from focus (#281)
+
+
+@pytest.fixture(scope="module")
+def one_lens():
+    """An AC254-100-A with an 8 mm beam at 2 deg, focused, and its field grid."""
+    bench = Bench(empty=True)
+    bench.add_lens("AC254-100-A", front_z_mm=100.0)
+    bench.set_field(0, diameter_mm=8.0, angle_deg=2.0, wavelength_nm=587.6)
+    bench.autofocus()
+    state = bench.state()
+    return state, field_grid(state), evaluate_build(state, field_grid(state), {})
+
+
+@pytest.mark.parametrize("short_mm", [10.0, 40.0, 80.0])
+def test_a_plane_far_from_focus_is_refocused_to_the_focus(one_lens, short_mm):
+    """From 26 waves RMS (40 mm short) the first parabola step overshoots, and three steps did
+    not settle (0.34 mm off, worst Strehl 0.475); 151 waves (80 mm short) ended 158 mm off. The
+    steps now go on until one is below the tolerance."""
+    state, grid, focused = one_lens
+    far = replace(state, image_z=focused.image_z_mm - short_mm)
+    build = evaluate_build(far, grid, {})
+    assert build.refocus_converged
+    assert build.image_z_mm == pytest.approx(focused.image_z_mm, abs=0.005)
+    assert build.refocus_mm == pytest.approx(short_mm, abs=0.005)
+    assert build.worst_strehl == pytest.approx(focused.worst_strehl, abs=0.005)
+
+
+def test_a_build_near_focus_stops_after_one_step(one_lens, monkeypatch):
+    """A build a few waves from focus is refocused by one move, as it was with a fixed three
+    steps: it does not matter that the most steps is cut to one more than that."""
+    state, grid, focused = one_lens
+    near = replace(state, image_z=focused.image_z_mm - 2.0)
+    monkeypatch.setattr("raycrafter.core.tolerancing.REFOCUS_MOST_STEPS", 2)
+    build = evaluate_build(near, grid, {})
+    assert build.refocus_converged
+    assert build.refocus_mm == pytest.approx(2.0, abs=0.005)
+
+
+def test_a_refocus_that_does_not_converge_is_flagged(one_lens, monkeypatch):
+    """After the most steps a build still moving is marked, in its numbers and, for the
+    analysis, in its notes: not a wrong number left silent."""
+    state, grid, focused = one_lens
+    far = replace(state, image_z=focused.image_z_mm - 80.0)
+    monkeypatch.setattr("raycrafter.core.tolerancing.REFOCUS_MOST_STEPS", 1)
+    build = evaluate_build(far, grid, {})
+    assert not build.refocus_converged
+    assert build.to_dict(grid)["refocus_converged"] is False
+    assert "refocus_converged" not in focused.to_dict(grid)

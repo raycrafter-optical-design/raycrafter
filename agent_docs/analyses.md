@@ -217,7 +217,9 @@ choose, as Zemax's plot, else -1 to 1) and
   (`STREHL_PUPIL_SAMPLES`, refined at `FINE_PUPIL_SAMPLES` where steep) and the focal surface
   (tilt, P-V, flatness), axis image shift and angle, field scale, and `refocus_mm` (focus
   travel: from where `perturbed` put the IP, which gap/thickness errors and the shim move with the
-  rear). Grid points off the y axis are beams leaning their way, swung by `swung_to_angle` to the
+  rear; the EP goes with the lens behind it). The refocus steps go on until one is under
+  `REFOCUS_TOLERANCE_MM` (cap `REFOCUS_MOST_STEPS`, then `BuildResult.refocus_converged` False, and a
+  note and `MonteCarloResult.unconverged_builds`, #281). Grid points off the y axis are beams leaning their way, swung by `swung_to_angle` to the
   whole angle (pivot and vignetting as in y). Source errors move the grid's light per build
   (`moved_light`).
 - `c.tolerance_analyses` (#252): `run_tolerance_analysis(OS, progress, monte_carlo)` ->
@@ -1156,3 +1158,13 @@ N: the offset is exact for a plane wave; the exit pupil's reference sphere moves
 ### 261206 Tolerancing judges and refocuses at the evaluation plane (#253)
 D: where the EP is separate, each build is cut off there (`evaluated_state`, misalignments kept) and scored there; the refocus moves the EP (kept between its neighbours), not the IP; in `perturbed` the EP keeps its distance from the back of the element in front of it, as the IP does from the last (so the error of the gap it is in moves only what is behind it, and gives no focus travel; reviewer's rule, the worker's had it go with that gap). `field_grid` and `_set_gap` use the cut-off design too. Without a separate EP nothing changes (checked bit for bit). Lenses behind the EP have 0 sensitivity (the result's notes say so). Rob asked for this (#253).
 W: the analysis perturbed `evaluation_z` but never judged there, so an intermediate-image design was scored at the wrong plane.
+
+### 261206 The tolerancing EP goes with the lens behind it again (#253)
+D: `perturbed` carries a separate EP with the element behind it (`_evaluation_plane_shift`): the thickness and gap errors in front of it, and the gap it is in, move it; the EP keeps its distance from the next lens, so a gap error between two lenses gives focus travel. With no element behind it (EP beyond the last lens) it keeps its distance from the back of the element in front, as the IP does from the last lens. On a face it keeps to that lens (front face of the lens behind: goes with it; back face of the lens in front: stays on that face), so no gap error of either sign puts it inside a lens; touching lenses: with the one behind. Without a separate EP nothing changes (byte for byte, as before).
+W: Rob decided (2026-12-06): "Moving with the lens behind makes sense". The tolerance-eval-plane worker had it so; round 15's review (6c50b2f) changed it to the lens in front, because a spacer error behind the EP showed as focus travel.
+X: supersedes the reviewer's rule in "261206 Tolerancing judges and refocuses at the evaluation plane (#253)" (EP keeps its distance from the element in front). `test_an_error_of_the_gap_the_plane_is_in_changes_nothing_there` is replaced by `test_an_error_of_the_gap_the_plane_is_in_moves_it_with_the_lens_behind`.
+
+### 261206 The tolerancing refocus iterates until it converges (#281)
+D: `evaluate_build` repeats the parabola step while it is above `REFOCUS_TOLERANCE_MM` (1 um), up to `REFOCUS_MOST_STEPS` (12), not three. A build near focus makes one move and stops, as before. If it is still moving after the cap, or an EP cannot go where the step asks (it is kept between its neighbours), `BuildResult.refocus_converged` is False; `to_dict` then has `"refocus_converged": false` (the key is absent when it converged), `MonteCarloResult.unconverged_builds` counts them, and the result's notes say how many builds. Rob: do it (#281).
+W: a step is the vertex of a parabola, exact for a small move only: from 26 waves RMS (AC254-100-A, 8 mm beam at 2 deg, 40 mm short) three steps ended 0.34 mm off and worst Strehl 0.475 (151 waves, 80 mm short: 158 mm off). Now 10, 40 and 80 mm short all end within 5 um of the focus. JSON of the default bench and scan lens D (40 builds), with `evaluate_errors`, is identical to dev byte for byte; Monte Carlo of D, 40 builds: 78.8 s before, 76.5 s after (no change: near-focus builds stop after one move).
+N: holder-spec builds are not counted in the note.

@@ -184,3 +184,24 @@ def test_the_ranked_plot_has_an_axis_when_no_error_lowers_the_strehl_ratio(mount
     figure = draw_ranked(replace(result, sensitivity=rows))
     left, right = figure.axes[0].get_xlim()
     assert left == 0.0 and right > 0.0
+
+
+def test_a_refocus_that_does_not_converge_is_in_the_notes_and_the_numbers(monkeypatch):
+    """A design 60 mm out of focus is refocused to its focus (nothing noted); with the most
+    steps cut to one, its builds are marked, counted in the Monte Carlo and noted (#281)."""
+    state = doublet_pair_state()
+    state = replace(state, image_z=state.image_z - 60.0, tolerances=state.tolerances)
+    set_tolerances(
+        state, included_tolerances=["decentre_mm"], decentre_mm=0.1, monte_carlo_builds=2
+    )
+    converged = run_tolerance_analysis(state)
+    assert converged.nominal.refocus_converged and converged.nominal.refocus_mm > 55.0
+    assert not any("converge" in note for note in converged.notes)
+    assert "refocus_not_converged_builds" not in converged.to_dict()["monte_carlo"]
+    monkeypatch.setattr("raycrafter.core.tolerancing.REFOCUS_MOST_STEPS", 1)
+    result = run_tolerance_analysis(state)
+    assert not result.nominal.refocus_converged
+    assert result.monte_carlo.unconverged_builds == 2
+    (note,) = [note for note in result.notes if "converge" in note]
+    assert note.startswith("The refocus did not converge for ")
+    assert result.to_dict()["nominal"]["refocus_converged"] is False
