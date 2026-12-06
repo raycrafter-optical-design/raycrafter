@@ -89,8 +89,8 @@ exclude = ["tests*"]
 # The HTML report's style sheet and scripts, and the copy of three.js its 3D view uses.
 "raycrafter.report" = ["assets/*.css", "assets/*.js", "assets/three/*"]
 # Dispersion data of immersion oils that Optiland does not have (#186), and the glasses of
-# Zemax's catalogues that it lacks or has other data for (#216).
-"raycrafter.core" = ["material_data/*.yml", "material_data/zemax_glass/*.json"]
+# Zemax's catalogues that it lacks or has other data for (#216), and the design a fresh start opens.
+"raycrafter.core" = ["material_data/*.yml", "material_data/zemax_glass/*.json", "default_design.raycrafter"]
 # The lessons' text (their steps are Python modules) and their RayMan scenes and pictures.
 "raycrafter.lessons" = ["*/lesson.md", "*/*.json", "*/*.png", "assets/*.js", "assets/*.css"]
 

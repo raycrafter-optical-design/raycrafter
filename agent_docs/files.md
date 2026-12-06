@@ -12,6 +12,11 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
 `test_zmx_media` `test_zmx_galvo` `test_zmx_plate` `test_zmx_twinkle_excitation`; gui `test_files`.
 
 ## Map
+- `core/default_design.raycrafter` (package data): the design a fresh launch of the app
+  opens. `OM.start_default_design` (`DEFAULT_DESIGN_FILE`) reads it with `load_project` (format upgrades
+  apply) and drops `project_path`: untitled, counts as saved. Only `gui.app.main` calls it, with
+  `MW(model, focus_on_start=False)`: the start-up autofocus would move its image plane (~0.1 mm).
+  `OpticalModel()`, `Bench()`, MCP headless, File > New and `MainWindow()` keep the old bench / empty.
 - `c.project_file`: `.raycrafter` JSON (`raycrafter-project`, `FORMAT_VERSION`; 26 adds the EP:
   `evaluation_plane_separate`, `evaluation_z_mm`, `_read_evaluation_plane`, #245; 28 adds
   element type `black_box`, by part number, rebuilt from `l.whitebox`, #266; 29 adds
@@ -623,3 +628,11 @@ dummy surface at the EP whose analyses Zemax runs with a "Surface" setting (the 
 D: `colour_rule_automatic` (bool) in every design (DESIGN_KEYS); `_upgrade_from_version_28` sets False. ZMX
 export leaves it out (not an optics setting); a ZMX import starts automatic, then `update_automatic_rule`.
 W: Rob (#284). Old files must look as they were saved, so they must not start switching rules.
+
+### 261206 A fresh launch opens `default_design.raycrafter`
+D: the file Rob supplied (`new_default.raycrafter`, format 29, one ACT508-200-A and more) is the design the app's first
+window shows (no file argument yet exists, no session is restored). Untitled, unmodified. `OpticalModel()`,
+`Bench()`, the MCP headless model, File > New (empty), File > New from Example and `MainWindow()` are unchanged.
+W: Rob 261206: "From now on that is the design that opens on a fresh start of the software." Those others are
+documented as "a new window starts with one ACT508-200-A" (Bench) but ~450 tests and scripts rely on the old
+bench; changing them is Rob's call.

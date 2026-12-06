@@ -202,13 +202,16 @@ class MainWindow(QMainWindow):
     ----------
     model : OpticalModel, optional
         The bench to show. A new one (with one default lens) is made if not given.
+    focus_on_start : bool, optional
+        Autofocus the bench before showing it (the default). False keeps the image plane
+        where the model has it, as the packaged default design was saved.
     """
 
     # Set by the GUI tests: the update path's safety net then re-raises after reporting, so a
     # bug fails the test instead of only showing in the status bar (#277).
     reraise_errors = False
 
-    def __init__(self, model: OpticalModel | None = None) -> None:
+    def __init__(self, model: OpticalModel | None = None, focus_on_start: bool = True) -> None:
         super().__init__()
         self.setWindowTitle("RayCrafter")
         put_in_title_bar(self)  # on macOS, the context bar goes in the title bar
@@ -252,8 +255,9 @@ class MainWindow(QMainWindow):
         self.slow_timer.timeout.connect(self.update_slow_plots)
         self.shown_plots_ms = 0.0  # how long ``update_shown_plots`` took the last time
 
-        with contextlib.suppress(ValueError):  # nowhere to focus: leave the image plane
-            self.model.autofocus(move_source=False)
+        if focus_on_start:
+            with contextlib.suppress(ValueError):  # nowhere to focus: leave the image plane
+                self.model.autofocus(move_source=False)
         self.side_view.rebuild_element_graphics()
         self.recompute_and_redraw()
 

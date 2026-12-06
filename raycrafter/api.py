@@ -367,9 +367,10 @@ class Bench(
     Parameters
     ----------
     empty : bool
-        If False (the default) the bench starts as a new RayCrafter window does: one
-        ACT508-200-A achromat at z = 100 mm and one 10 mm collimated field at 555 nm. If
-        True it starts with no lenses.
+        If False (the default) the bench starts with one ACT508-200-A achromat at
+        z = 100 mm and one 10 mm collimated field at 555 nm (``OpticalModel()``; the app's
+        first window opens another design, ``core/default_design.raycrafter``). If True it
+        starts with no lenses.
 
     Example
     -------

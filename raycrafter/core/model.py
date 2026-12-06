@@ -144,6 +144,8 @@ def _edits_fields(method: _Edit) -> _Edit:
     return edit_then_update_colours  # type: ignore[return-value]
 
 
+# The design a fresh start of the application opens (see ``OpticalModel.start_default_design``).
+DEFAULT_DESIGN_FILE = Path(__file__).with_name("default_design.raycrafter")
 DEFAULT_LENS_PART = "ACT508-200-A"  # the lens placed when the model is created
 
 
@@ -989,6 +991,16 @@ class OpticalModel:
         self.chosen_design = None
         self.mark_saved()
         self.clear_undo_history()
+
+    def start_default_design(self) -> None:
+        """Replace the bench with the design a fresh start of the application opens.
+
+        That is the packaged ``DEFAULT_DESIGN_FILE``, read as any project file is (so format
+        upgrades apply). It is an untitled design: no project file, so saving asks for a
+        name. Counts as saved; clears undo.
+        """
+        self.load_project(DEFAULT_DESIGN_FILE)
+        self.project_path = None
 
     def new_design_from_example(self, name: str) -> None:
         """Start again from the example design ``name``, as ``new_design`` does.
