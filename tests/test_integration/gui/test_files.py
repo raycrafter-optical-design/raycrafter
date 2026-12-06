@@ -461,7 +461,9 @@ def test_the_render_button_stops_a_rendering_under_way(
         window.close()
 
 
-def test_a_window_with_no_model_opens_the_default_design_untitled_unmodified_and_as_saved():
+def test_a_window_with_no_model_opens_the_default_design_untitled_unmodified_and_as_saved(
+    application,
+):
     """What gui.app.main builds: the packaged default design, not marked as changed."""
     saved_image_z = OpticalModel().state.image_z
     window = MainWindow()
@@ -484,4 +486,17 @@ def test_a_window_given_a_model_autofocuses_it_unless_told_not_to(application):
     kept_image_z = kept.state.image_z
     window = MainWindow(kept, focus_on_start=False)
     assert window.model.state.image_z == kept_image_z
+    window.close()
+
+
+def test_exporting_the_default_design_says_what_was_left_out_without_blocking(
+    application, modal_messages, monkeypatch, tmp_path
+):
+    """Its three beams of different wavelengths do not go into a ZMX file, so the export says
+    so in a modal box: the fixture records it, as an unpatched box hung the headless run."""
+    window = MainWindow()
+    zmx_path = tmp_path / "default.zmx"
+    monkeypatch.setattr(QFileDialog, "getSaveFileName", lambda *_args: (str(zmx_path), ""))
+    assert window.files.export_zmx() and zmx_path.exists()
+    assert [title for title, _text in modal_messages] == ["Exported with parts left out"]
     window.close()

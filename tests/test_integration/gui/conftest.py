@@ -67,6 +67,26 @@ def discard_unsaved_changes(monkeypatch):
     return questions
 
 
+@pytest.fixture(autouse=True)
+def modal_messages(monkeypatch):
+    """Record the window's notices instead of showing them, as each would block a headless test.
+
+    ``QMessageBox.information``, ``warning`` and ``critical`` open a modal box and wait for a
+    click that never comes off screen, so the whole run would hang. Exporting the default design
+    to ZMX, for one, says "Exported with parts left out". A test that checks a notice patches it
+    itself, or reads this list of (title, text).
+    """
+    shown = []
+
+    def record(_parent, title, text, *_args, **_kwargs):
+        shown.append((title, text))
+        return QMessageBox.StandardButton.Ok
+
+    for name in ("information", "warning", "critical"):
+        monkeypatch.setattr(QMessageBox, name, record)
+    return shown
+
+
 # Every window a test opens, held until the test process ends.
 OPENED_WINDOWS: list[MainWindow] = []
 

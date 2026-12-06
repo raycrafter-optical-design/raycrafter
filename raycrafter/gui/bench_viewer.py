@@ -81,7 +81,7 @@ def part_details(element: AnyElement, focal_length_mm: float | None) -> list[str
     details = [element.vendor, element.mount_type, f"Ø{2.0 * element.semi_aperture:g} mm"]
     if element.is_black_box:
         details.append("black box")
-        stop_mm = whitebox.input_stop_diameter_mm(element.part_number)
+        stop_mm = whitebox.input_stop_diameter_mm(element.black_box)
         if stop_mm is not None:
             details.append(f"input stop \u00d8{stop_mm:g} mm")
     if focal_length_mm is not None:

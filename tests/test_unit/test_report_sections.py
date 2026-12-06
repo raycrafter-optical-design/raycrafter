@@ -106,11 +106,13 @@ def _black_box_model() -> OpticalModel:
     return model
 
 
-def test_a_black_box_design_has_no_transmission_or_dispersion_card_or_data():
+def test_a_black_box_design_has_no_transmission_card_or_data_but_its_gdd():
+    """A box with no measured transmission has none, but its GDD comes from its surrogate's
+    optical path (#289), so the pulse dispersion card stays."""
     page = build_report_html(_black_box_model())
-    for key in ("transmission", "dispersion"):
-        assert f'data-card="{key}"' not in page
-    assert {"transmission", "dispersion"}.isdisjoint(_chart_names(page))  # nor in the Data
+    assert 'data-card="transmission"' not in page
+    assert "transmission" not in _chart_names(page)  # nor in the Data
+    assert 'data-card="dispersion"' in page and "dispersion" in _chart_names(page)
     assert 'data-card="through_focus"' in page and "through_focus" in _chart_names(page)
 
 

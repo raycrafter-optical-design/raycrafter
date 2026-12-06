@@ -261,9 +261,10 @@ def draw_incident_angles(result: IncidentAngleResult) -> Figure:
 def draw_seidel(result: SeidelResult, sum_only: bool = False) -> Figure:
     """Each surface's Seidel coefficients as a group of bars, and their sums at the right.
     With ``sum_only`` just the sums, one bar for each term (the report's default, Rob 261206)."""
+    # The full chart keeps room at the top for its legend; the sums have none, so little gap.
     figure, axes = new_axes(
         SEIDEL_SUM_FIGURE_SIZE if sum_only else SEIDEL_FIGURE_SIZE,
-        dict(left=0.06, right=0.99, top=0.86, bottom=0.2),
+        dict(left=0.06, right=0.99, top=0.96 if sum_only else 0.86, bottom=0.2),
         "",
         "coefficient (mm)",
     )

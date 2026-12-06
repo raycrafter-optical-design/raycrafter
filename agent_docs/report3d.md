@@ -324,8 +324,13 @@ RMS vs field, field of view) still show. The header keeps its indicators ("not a
 N: the worked telescope examples have an eye as the last lens, so they focus on the retina and keep every card.
 
 ### 261206 The Seidel card shows only the sums; "Full report" shows every surface (Rob)
+D: both views are in the page (a sums-only bar chart and table headed "Sum (mm)", hidden: the per-surface chart and table) so
+the saved file and print work offline; `report.js` toggles them ("Full report" / "Sum only", `aria-expanded`) and keeps the
+choice in sessionStorage so the live report's reload keeps it. `draw_seidel(result, sum_only=True)`. The page now has two SVGs for it.
 W: Rob 261206: "The Seidel coefficients report graphic is pretty, but it should by default show only the sum. The user can
 press a 'full report' button to see all of them."
-X: both views are in the page (a sums-only bar chart and table, hidden: the per-surface chart and table) so the saved file
-and print work offline; `report.js` toggles them ("Full report" / "Sum only", `aria-expanded`) and keeps the choice in
-sessionStorage so the live report's reload keeps it. `draw_seidel(result, sum_only=True)`. The page now has two SVGs for it.
+
+### 261206 A black box keeps its pulse dispersion card (#289)
+D: the rule "leave out a card without data" (above) applies per card: a black box now has a GDD from its surrogate
+(analyses.md), so `glass_cards` keeps the dispersion card and `glass_chips` its tile; transmission's card and tile only with a
+measured whole-box value (`whitebox.BOX_TRANSMISSION`). Test: `test_report_sections`, `test_black_box_gdd`.

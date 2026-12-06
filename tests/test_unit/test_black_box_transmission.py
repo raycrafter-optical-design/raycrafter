@@ -11,11 +11,11 @@ import math
 import numpy as np
 import pytest
 
-from raycrafter.core.model import OpticalModel
 from raycrafter.core.placement import make_lens
 from raycrafter.core.state import BeamField, OpticalState
 from raycrafter.core.transmission import compute_transmission, compute_transmission_spectrum
 from raycrafter.lenscatalog import vendors, whitebox
+from tests.act508 import act508_model
 from tests.test_unit.test_black_box_part import PART, bench
 
 COUSA = "Pacific Optica Cousa"
@@ -46,7 +46,7 @@ def test_the_cousa_passes_86_percent_with_its_source_and_flat_over_its_range():
 
 
 def test_a_cousa_design_passes_0_86_times_the_rest():
-    model = OpticalModel()  # one glass lens, then the box
+    model = act508_model()  # one glass lens, then the box
     model.set_field_value(0, "wavelength_nm", 910.0)
     glass_only = model.compute_transmission().total
     surrogate = whitebox.surrogate(COUSA)
@@ -84,7 +84,7 @@ def test_the_tools_and_the_report_show_the_cousa_with_its_source():
     from raycrafter.control.tools import DesignTools
     from raycrafter.report.glass_report import glass_cards
 
-    model = OpticalModel()
+    model = act508_model()
     model.state.elements[:] = cousa_bench().elements
     model.state.image_z = cousa_bench().image_z
     model.state.fields[:] = cousa_bench().fields

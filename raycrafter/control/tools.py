@@ -240,7 +240,7 @@ def _element_properties(element: AnyElement) -> dict:
         "paraxial_focal_length_mm": element.paraxial_focal_length_mm,
         "is_window": is_window(element),
         "is_black_box": element.is_black_box,
-        "input_stop_diameter_mm": whitebox.input_stop_diameter_mm(element.part_number),
+        "input_stop_diameter_mm": whitebox.input_stop_diameter_mm(element.black_box),
         "window": window_properties(element),
     }
 

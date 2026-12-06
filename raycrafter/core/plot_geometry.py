@@ -216,7 +216,7 @@ def lens_outline(lens: PlacedLens, point_count: int = 60) -> LensOutline:
         # output plane, as wide as the beam it was fitted to gets, with the blades of the
         # stop on its input plane where its vendor's file has one (#294)
         box = _single_body_outline(lens, 2)
-        stop = whitebox.input_stop(lens.part_number)
+        stop = whitebox.input_stop(lens.black_box)
         if stop is not None and stop.radius_mm < lens.semi_aperture:
             blade_z = np.full(2, lens.z + stop.behind_front_mm)
             for side in (1.0, -1.0):

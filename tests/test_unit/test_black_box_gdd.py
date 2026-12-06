@@ -16,11 +16,11 @@ import pytest
 from raycrafter.core.black_box import SPEED_OF_LIGHT_UM_PER_FS
 from raycrafter.core.dispersion import compute_dispersion, compute_dispersion_spectrum
 from raycrafter.core.glass_path import central_ray_path
-from raycrafter.core.model import OpticalModel
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.ray_launch import launch_fields, trace_rays
 from raycrafter.core.transmission import compute_transmission, compute_transmission_spectrum
 from raycrafter.lenscatalog import whitebox
+from tests.act508 import act508_model
 from tests.test_unit.test_black_box_part import PART, bench
 
 AXIS = (0.0, 0.0, 0.0, 0.0)
@@ -52,7 +52,7 @@ def test_a_boxs_gdd_is_that_of_its_fitted_path_against_wavelength():
 def test_the_formula_gives_the_glass_sum_for_a_lens_of_known_glass():
     """The identity the box's GDD rests on, checked where both sides are known: the path of the
     central ray to a fixed plane through two catalogue lenses against their glass GDD."""
-    model = OpticalModel()
+    model = act508_model()
     model.add_lens("AC254-050-B")
     model.add_lens("AC254-100-B")
     state = model.state
@@ -101,7 +101,7 @@ def test_a_box_is_on_the_central_ray_path_with_the_ray_it_took():
 
 
 def test_the_gdd_of_a_design_with_a_box_is_the_box_and_the_glass_together():
-    model = OpticalModel()  # one glass lens
+    model = act508_model()  # one glass lens
     model.set_field_value(0, "wavelength_nm", 850.0)
     glass_only = model.compute_dispersion().gdd_fs2
     model.add_lens(PART)
@@ -146,7 +146,7 @@ def test_the_agent_tools_and_the_report_give_the_gdd_and_say_why_there_is_no_tra
     from raycrafter.control.tools import DesignTools
     from raycrafter.report.glass_report import glass_cards, glass_chips
 
-    model = OpticalModel()
+    model = act508_model()
     model.set_field_value(0, "wavelength_nm", 850.0)
     model.add_lens(PART)
 
@@ -156,8 +156,9 @@ def test_the_agent_tools_and_the_report_give_the_gdd_and_say_why_there_is_no_tra
     transmission = DesignTools(model).get_transmission()
     assert transmission["total"] is None and "no transmission data" in transmission["note"]
 
+    # The report leaves out what was not calculated (Rob 261206): the GDD only.
     labels = dict(glass_chips(model.compute_transmission(), model.compute_dispersion()))
-    assert labels["Transmission"] == "-" and "fs²" in labels["Glass GDD"]
-    transmission_card, dispersion_card = glass_cards(model)
-    assert "no transmission data" in transmission_card["subtitle_html"]
+    assert list(labels) == ["Glass GDD"] and "fs²" in labels["Glass GDD"]
+    (dispersion_card,) = glass_cards(model)
+    assert dispersion_card["key"] == "dispersion"
     assert "fs²" in dispersion_card["subtitle_html"] and "surrogate" in dispersion_card["body"]

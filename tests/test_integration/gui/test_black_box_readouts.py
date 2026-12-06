@@ -38,7 +38,7 @@ def test_the_glass_readout_gives_the_gdd_of_a_black_box_and_says_why_there_is_no
     """#289: with a box the button read "Transmission -   GDD -", with no word why."""
     from raycrafter.gui.main_window import MainWindow
 
-    window = MainWindow()
+    window = MainWindow(act508_model())
     window.show()
     window.model.set_field_value(0, "wavelength_nm", 850.0)
     window.model.add_lens(PART)

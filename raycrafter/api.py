@@ -995,7 +995,7 @@ class Bench(
             window_material=None if element.window is None else element.window.material,
             window_coating=None if element.window is None else element.window.coating,
             is_black_box=element.is_black_box,
-            input_stop_diameter_mm=whitebox.input_stop_diameter_mm(element.part_number),
+            input_stop_diameter_mm=whitebox.input_stop_diameter_mm(element.black_box),
             **common,
         )
 

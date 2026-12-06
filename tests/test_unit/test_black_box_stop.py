@@ -47,6 +47,7 @@ def test_the_stop_radii_of_the_packaged_boxes():
     assert (stop.radius_mm, stop.behind_front_mm) == (10.0, pytest.approx(1.0))
     assert whitebox.surrogate(COUSA).input_stop_radius_mm == 10.0
     assert whitebox.input_stop_diameter_mm(COUSA) == 20.0
+    assert whitebox.input_stop(None) is None  # looked up by a lens's ``black_box``: None if not one
     for part in OTHER_BOXES:
         assert whitebox.input_stop(part) is None
         assert whitebox.surrogate(part).input_stop_radius_mm is None

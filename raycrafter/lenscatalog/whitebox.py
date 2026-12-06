@@ -122,15 +122,16 @@ class InputStop:
     behind_front_mm: float
 
 
-def input_stop(part_number: str) -> InputStop | None:
-    """The stop on a packaged black box's input plane; None if its vendor file has none."""
-    radius_mm = BOX_INPUT_STOP_MM.get(part_number)
-    if radius_mm is None:
+def input_stop(part_number: str | None) -> InputStop | None:
+    """The stop on a packaged black box's input plane, by its part number (a lens's
+    ``black_box``); None if its vendor file has none, or for None (not a black box)."""
+    if part_number is None or part_number not in BOX_INPUT_STOP_MM:
         return None
+    radius_mm = BOX_INPUT_STOP_MM[part_number]
     return InputStop(radius_mm, -_record(part_number)["lens_front_z_mm"])
 
 
-def input_stop_diameter_mm(part_number: str) -> float | None:
+def input_stop_diameter_mm(part_number: str | None) -> float | None:
     """The diameter (mm) of the stop on a packaged black box's input plane; None if it has none
     (or is not a black box)."""
     stop = input_stop(part_number)
