@@ -6,6 +6,7 @@ from __future__ import annotations
 from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import QPushButton, QWidget
 
+from raycrafter.core.glass_path import BLACK_BOX_REASON, BLACK_BOX_SHORT_REASON
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.plot_geometry import gdd_text, percent_text
 from raycrafter.gui.glass_dialog import GlassDialog
@@ -30,10 +31,11 @@ class GlassReadout(QPushButton):
         self.setFlat(True)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setFocusPolicy(Qt.FocusPolicy.NoFocus)  # keys stay with the bench
-        self.setToolTip(
+        self.normal_tooltip = (
             "Transmission and group delay dispersion of the lenses' glass, for the selected "
             "field. Press for each lens and for pulse durations."
         )
+        self.setToolTip(self.normal_tooltip)
         self._model_source = model_source
         self.dialog: GlassDialog | None = None
         self.clicked.connect(self.show_dialog)
@@ -49,9 +51,14 @@ class GlassReadout(QPushButton):
             return
         transmission = model.compute_transmission()
         dispersion = model.compute_dispersion()
-        if transmission.unavailable_reason:
-            self.setText("Transmission -   GDD -")
+        reason = transmission.unavailable_reason
+        if reason:
+            # Say why on the button itself (a black box has no glass list, #289), not "-" alone.
+            why = BLACK_BOX_SHORT_REASON if reason == BLACK_BOX_REASON else "not available"
+            self.setText(f"Transmission -   GDD -   ({why})")
+            self.setToolTip(reason)
         else:
+            self.setToolTip(self.normal_tooltip)
             self.setText(
                 f"Transmission {percent_text(transmission.total)}   "
                 f"GDD {gdd_text(dispersion.gdd_fs2)}"

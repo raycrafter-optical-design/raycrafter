@@ -113,7 +113,7 @@ report_3d, black_box_stamp, window, apertures, fold_mirrors, windows_media, dete
   fld through `MW.select_field`), zoomable plot (`style_plot(zoomable=True)`).
 - `status_readouts`: the status bar's line (`StatusReadouts.show_trace`).
 - `glass_readout`: `GlassReadout`, the button at the right of the status bar (transmission and
-  GDD of the selected fld; slow path only; hidden with no real glass). `glass_dialog`:
+  GDD of the selected fld; slow path only; hidden with no real glass; with a black box it reads "Transmission -   GDD -   (black box: glass unknown)", the reason in the tooltip, #289). `glass_dialog`:
   `GlassDialog`, per lens, with the input pulse duration (#87, #88).
 - `tolerance_actions` (#252): Analyse > Tolerance analysis: `ToleranceDialog` (mounting tolerances,
   compensator, Monte Carlo builds and seed; written to `OS.tolerances` via OM, so saved and
@@ -581,3 +581,7 @@ D: while the EP is separate, the status bar's and the report's RMS, image height
 `evaluated_trace` that `recompute_and_redraw` already makes for the spot panel. First-order readouts unchanged.
 W: Rob 261206 ("Yes. Follow. They should switch to image plane when eval closes."), so the numbers beside the
 spot panel and `Bench.summary()` agree. Tests: `test_status_at_evaluation_plane.py`.
+
+### 261206 The glass readout says why with a black box (#289)
+D: `GlassReadout` shows "Transmission -   GDD -   (black box: glass unknown)" and puts `glass_path.BLACK_BOX_REASON` in its tooltip (any other unavailable reason: "(not available)" plus the reason as tooltip). Test: `test_black_box_readouts`.
+W: the button gave "-" alone while the reason sat only in the dialog's heading. The numbers themselves are still missing: a box has no glass list (proposal in #289: GDD from the surrogate's fitted path against wavelength).

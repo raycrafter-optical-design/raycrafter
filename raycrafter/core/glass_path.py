@@ -64,6 +64,7 @@ class GlassPiece:
 BLACK_BOX_REASON = (
     "Needs the glass of every lens: this design has a black box, whose glass is unknown"
 )
+BLACK_BOX_SHORT_REASON = "black box: glass unknown"  # for the status bar, beside the numbers
 
 
 @dataclass
