@@ -853,7 +853,7 @@ class SideView(pg.PlotWidget):
         self.restyle_ray_curves()  # quickly: the ghost repaints them as it moves
 
         for graphics in self.element_graphics:
-            graphics.region.setMovable(False)
+            graphics.set_movable(False)
         self.set_hovered_element(None)
         self.viewport().setCursor(Qt.CursorShape.CrossCursor)
 
@@ -980,7 +980,7 @@ class SideView(pg.PlotWidget):
         self.guide.stop()
         self.restyle_ray_curves()
         for graphics in self.element_graphics:
-            graphics.region.setMovable(True)
+            graphics.set_movable(True)
         self.viewport().unsetCursor()
         self.name_tag.hide()
 

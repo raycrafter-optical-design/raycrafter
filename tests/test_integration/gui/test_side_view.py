@@ -16,6 +16,7 @@ from raycrafter.gui.ray_curves import (
     RAY_WIDTH_PX,
     THIN_RAY_WIDTH_PX,
 )
+from raycrafter.gui.tool_palette import Tool
 
 
 def test_side_view_shows_axis_glyph_instead_of_axis_titles(application):
@@ -341,4 +342,42 @@ def test_option_key_changes_the_hovered_lens_label_at_once(application, monkeypa
     monkeypatch.setattr("raycrafter.gui.side_view.option_key_held", lambda: False)
     QTest.keyRelease(window, Qt.Key.Key_Alt)
     assert side_view.name_tag.toPlainText() == "ACT508-200-A"
+    window.close()
+
+
+def test_clicking_a_paraxial_lens_after_placing_one_opens_its_editor(application):
+    """After a placement the lens's edge lines were movable, so they showed a red hover line
+    on either side of it and took the clicks; the lens itself did not open its editor (#287)."""
+    window = MainWindow()
+    window.show()
+    application.processEvents()
+    side_view = window.side_view
+    window.tools.choose_tool(Tool.ADD_PARAXIAL_LENS)
+    window.tools.choose_tool(Tool.MOVE)  # ends the ghost, as a placement does
+
+    window.model.insert_element(window.model.make_paraxial_lens(50.0, z=200.0))
+    side_view.rebuild_element_graphics()
+    window.recompute_and_redraw()
+    window.tools.choose_tool(Tool.ADD_PARAXIAL_LENS)
+    window.tools.choose_tool(Tool.MOVE)
+    for graphics in side_view.element_graphics:
+        for edge_line in graphics.region.lines:
+            assert not edge_line.movable
+            assert edge_line.hoverPen.style() == Qt.PenStyle.NoPen
+
+    index = next(i for i, e in enumerate(window.model.state.elements) if e.z == 200.0)
+    view_box = side_view.getPlotItem().vb
+    for offset_px in (0, 2, -2, 4, -4):  # across the grab band round the line
+        z_mm = 200.0 + offset_px * view_box.viewPixelSize()[0]
+        point = side_view.mapFromScene(view_box.mapViewToScene(QPointF(z_mm, 8.0)))
+        side_view.set_selected_element(None)
+        window.tools.bar.show_page(Tool.MOVE)
+        QTest.mouseMove(side_view.viewport(), point)
+        QTest.mouseClick(side_view.viewport(), Qt.MouseButton.LeftButton, pos=point)
+        application.processEvents()
+        assert side_view.selected_index == index
+        assert (
+            window.tools.bar.pages.currentWidget()
+            is window.tools.bar.page_of_tool[Tool.ADD_PARAXIAL_LENS]
+        )
     window.close()

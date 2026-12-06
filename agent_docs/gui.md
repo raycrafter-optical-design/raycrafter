@@ -581,3 +581,8 @@ D: while the EP is separate, the status bar's and the report's RMS, image height
 `evaluated_trace` that `recompute_and_redraw` already makes for the spot panel. First-order readouts unchanged.
 W: Rob 261206 ("Yes. Follow. They should switch to image plane when eval closes."), so the numbers beside the
 spot panel and `Bench.summary()` agree. Tests: `test_status_at_evaluation_plane.py`.
+
+261206 D: `ElementGraphics.set_movable` is the only way to make elements draggable or not (never `region.setMovable`):
+pyqtgraph's `LinearRegionItem.setMovable` also makes its two edge lines movable, and those show a red hover line
+on either side of the element and take its clicks (#287). W: after any placement ended, a paraxial lens showed
+two pale red lines on mouse-over. Test: `test_side_view.py::test_clicking_a_paraxial_lens_after_placing_one_opens_its_editor`.
