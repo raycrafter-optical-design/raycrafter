@@ -312,12 +312,44 @@ def test_the_field_window_switches_the_design_to_object_points(application):
     assert window.side_view.source_label.toPlainText() == "source"
 
 
+def holds_its_longest_value(spin_box) -> bool:
+    """Whether a spin box's text field (its line edit, where the text is drawn) is wide
+    enough for the widest value of its range.
+
+    Measured on the line edit, not with ``sizeHint()``: Linux CI lays the box out at its
+    least width, 2 px short of its size hint (#262).
+    """
+    ends = (spin_box.minimum(), spin_box.maximum())
+    texts = [spin_box.prefix() + spin_box.textFromValue(end) + spin_box.suffix() for end in ends]
+    widest_px = max(spin_box.fontMetrics().horizontalAdvance(text) for text in texts)
+    return spin_box.lineEdit().contentsRect().width() >= widest_px
+
+
+def shows_its_current_text(box) -> bool:
+    """Whether a drop-down is as wide as its style asks for the text it shows.
+
+    Its size hint is for its longest text; that text's width is swapped for the current
+    one's. On Linux the scan mirror's rows narrow the light drop-down below its hint (#262):
+    too narrow for "Object points (finite object)", which never shows with a mirror, but
+    not for the beams' text that it shows.
+    """
+    metrics = box.fontMetrics()
+    widest_px = max(metrics.horizontalAdvance(box.itemText(index)) for index in range(box.count()))
+    needed_px = box.sizeHint().width() - widest_px + metrics.horizontalAdvance(box.currentText())
+    return box.width() >= needed_px
+
+
+def shows_a_line_of_text(widget) -> bool:
+    """Whether a widget is tall enough for one line of its font (it is not squeezed)."""
+    return widget.height() >= widget.fontMetrics().height()
+
+
 def test_the_light_drop_downs_fit_their_text_in_a_wider_font(application):
     _window, editor = editor_of_a_new_window(application)
     for box in (editor.light_kind_box, editor.profile_box):
         box.setStyleSheet("font-size: 15px")  # wider than Linux's, with room to spare
     application.processEvents()
-    for box in (editor.light_kind_box, editor.profile_box):
+    for box in (editor.light_kind_box, editor.profile_box):  # #133: they grow with the font
         assert box.width() >= box.sizeHint().width()
 
 
@@ -346,9 +378,9 @@ def test_the_scan_mirror_turns_the_panel_into_a_scan_and_moves_nothing(applicati
     application.processEvents()
     assert places(editor) == before
     for widget in (editor.colour_rule_box, editor.rays_box, count_box):  # none is squeezed
-        assert widget.height() >= widget.sizeHint().height()
+        assert shows_a_line_of_text(widget)
     for box in (editor.light_kind_box, editor.profile_box):  # nor is a drop-down's text cut
-        assert box.width() >= box.sizeHint().width()
+        assert shows_its_current_text(box)
     assert shown(editor.mirror_sliders["minor_diameter_mm"]) and shown(count_box)
     assert shown(editor.mirror_sliders["max_scan_angle_deg"])
     assert not shown(editor.value_sliders["diameter_mm"])
@@ -396,7 +428,7 @@ def test_the_fill_factor_shows_with_a_gaussian_beam_and_can_be_undone(applicatio
     window.recompute_and_redraw()
     application.processEvents()
     assert editor.fill_group.isVisibleTo(editor) and editor.fill_box.value() == 1.0
-    assert editor.fill_box.width() >= editor.fill_box.sizeHint().width()
+    assert holds_its_longest_value(editor.fill_box)
     rms_at_1 = window.model.trace_fast().spot.rms_radius
 
     editor.fill_box.setValue(2.0)

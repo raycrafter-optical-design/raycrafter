@@ -105,7 +105,12 @@ def test_nearest_focus_puts_the_plane_on_the_intermediate_image(window, applicat
     assert window.model.state.image_z == image_z
 
 
-def test_dragging_the_plane_snaps_to_a_focal_point_and_keeps_the_plots_live(window, application):
+def test_dragging_the_plane_snaps_to_a_focal_point_and_keeps_the_plots_live(
+    window, application, monkeypatch
+):
+    # A plot fades only if it is slower than the budget; that is tested below. Here the plots
+    # must stay live, whatever the speed of the machine (a slow CI runner missed the budget).
+    monkeypatch.setattr(main_window, "LIVE_PLOTS_BUDGET_MS", 1e9)
     scan_relay(window, application)
     state = window.model.state
     window.evaluation_bar.separate_box.setChecked(True)
