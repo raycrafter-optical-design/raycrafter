@@ -346,9 +346,9 @@ result's `airy_note`, `figures.note_airy`, `analysis_panels.show_airy_note`).
   (`is_smooth_between_rays`: twinkle_collection), where a linear wavefront between rays is wrong.
 - RMS wavefront over an uncut pupil is integrated at polar Gauss-Legendre points, never summed over the PSF's
   grid (#271): the grid's RMS was 1.0 to 1.5 % short at 33 across, 0.15 % at 129, 0.02 % at 513 (the rim's staircase and
-  trapezoid error, 1/N^2), where 12 x 36 points agree with 48 x 160 to 1e-6 and with Zemax's operand. A new consumer of the
+  trapezoid error, 1/N^2), where 12 x 36 points agree with 48 x 160 to 1e-5 (1e-8 on the default bench) and with Zemax's operand. A new consumer of the
   RMS gets it through `PupilWave.nodes` / `rms_waves` after `with_quadrature` (on a collimated output, after
-  `against_plane_wave`, which carries the quadrature along). It adds 1 to 10 % to the sweep (100mm_TL_asphere, 11 angles: 0.744 -> 0.751 s; `test_the_gui_path_stays_within_its_time_budget`); not wired in tolerancing
+  `against_plane_wave`, which carries the quadrature along). It adds 1 to 10 % to the sweep (100mm_TL_asphere, 11 angles: 0.744 -> 0.751 s; `test_the_gui_path_stays_within_its_time_budget` asserts the one extra trace of 432 rays and prints the times); not wired in tolerancing
   (`c.tolerancing` reports the grid's `rms_waves`, 1 % short at 33 across: a Monte Carlo has many traces) nor in
   wavefront autofocus (`best_focus_offset_mm` is on the grid; its error is second order).
 - `c.wavefront` uses its own rays, so offsets, a filled stop and vignetting count (OL's wavefront
@@ -1116,4 +1116,4 @@ N: an ideal lens behind the plane no longer refuses Seidel (only those in front 
 ### 261206 RMS wavefront of an uncut pupil from polar Gauss-Legendre points (#271)
 D: `with_quadrature` traces an uncut, smooth field a second time at `c.pupil_quadrature.polar_nodes` (12 rings Gauss-Legendre in r^2, 36 spokes) and `PupilWave.nodes` integrates the RMS over them, in `compute_psf`, `compute_wavefront_vs_field` and the map's RMS without tilt. The grid stays for PSF, Strehl, MTF and cut or non-smooth pupils. Amplitude weighting (#244) unchanged. Chosen by the worker; Rob has not been asked.
 W: the grid RMS was 1.0 to 1.5 % short at 33 across (15 rows partial, evaluation #141 B). 48 x 160 points agree with 12 x 36 to 1e-8 on the default bench, to 1e-5 on aspheres up to 72 waves and US designs; 6 x 16 would do, 12 x 36 is the margin and adds 1 to 10 % to the sweep. Rejected: raising the grid (129 across costs 13 s in the sweep and is still 0.15 % short), edge rays on every field (only fix the rim).
-N: `wavefront.py` is about 1250 lines (soft limit ~1000); the quadrature itself is a separate module and the rest is the `PupilWave` record and trace plumbing, not split here.
+N: `wavefront.py` is about 1270 lines (soft limit ~1000; 1173 before this); the quadrature itself is a separate module. Not split before v0.0.10: when it next grows, move `compute_psf` and `compute_wavefront_vs_field` (the results, not the trace) to their own module.

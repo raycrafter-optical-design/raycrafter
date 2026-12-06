@@ -12,6 +12,7 @@ import pytest
 
 from raycrafter import Bench
 from raycrafter.core import wavefront
+from raycrafter.core.fields import swung_to_angle
 from raycrafter.core.pupil_quadrature import QUADRATURE_RINGS, QUADRATURE_SPOKES, polar_nodes
 from raycrafter.core.wavefront import (
     SWEEP_PUPIL_SAMPLES,
@@ -167,48 +168,80 @@ def test_a_pupil_cut_by_a_rim_keeps_its_grid():
     assert with_quadrature(state, [light], [wave])[0].quadrature is None
 
 
-def test_the_quadrature_points_of_a_collimated_output_are_against_a_plane_wave_too():
-    """The Keplerian telescope's sweep compares each wave with a plane wave: its quadrature
-    must share that frame, or the RMS would be of the tilt fitted in the wrong coordinates."""
+def test_a_rim_just_inside_the_outer_ring_of_points_still_keeps_its_grid():
+    """An iris cutting only the outermost 0.2 % of the beam's radius lets every quadrature ray
+    through (the outer ring is at 0.995 of the radius), so it is the grid's cut rays, not the
+    quadrature's, that keep the pupil on its grid and edge rays."""
     bench = Bench(empty=True)
-    bench.add_paraxial_lens(100.0, 100.0)
-    bench.add_paraxial_lens(50.0, 250.0)
-    bench.set_field(0, diameter_mm=10.0, wavelength_nm=WAVELENGTH_NM)
+    bench.add_paraxial_lens(50.0, 100.0)
+    bench.set_field(0, diameter_mm=10.0)
+    bench.add_aperture(95.0, diameter_mm=9.98)
+    bench.set_image_z(152.0)
+    state = bench.state()
+    light = state.selected_field
+
+    (wave,) = trace_wavefronts(state, [light], SWEEP_PUPIL_SAMPLES, quadrature=True)
+
+    assert np.hypot(*polar_nodes()[:2]).max() < 0.998
+    assert wave.some_rays_cut
+    assert wave.quadrature is None
+
+
+def test_the_quadrature_points_of_a_collimated_output_are_against_a_plane_wave_too():
+    """A weak lens leaves a collimated output, which the sweep compares with a plane wave, tilt
+    taken out in the pupil coordinates. Its quadrature must share that frame: on and off the
+    axis it gives the RMS of a grid of 513 across against the plane wave, to that grid's own
+    shortfall (0.03 %)."""
+    bench = Bench(empty=True)
+    bench.add_paraxial_lens(10000.0, 100.0)
+    bench.set_field(0, diameter_mm=4.0, wavelength_nm=WAVELENGTH_NM)
     state = bench.state()
 
-    sweep = compute_wavefront_vs_field(state, max_angle_deg=2.0, points=3)
+    sweep = compute_wavefront_vs_field(state, max_angle_deg=3.0, points=2)
 
     assert sweep.collimated
-    assert sweep.rms_waves[0] == pytest.approx(0.0, abs=1e-6)
+    for column, angle in enumerate(sweep.angles_deg):
+        light = swung_to_angle(state, state.selected_field, angle)
+        (fine_grid,) = trace_wavefronts(state, [light], 513)
+        expected = fine_grid.against_plane_wave().rms_waves
+        assert sweep.rms_waves[0, column] == pytest.approx(expected, rel=5e-4)
 
 
-def test_the_gui_path_stays_within_its_time_budget():
+def test_the_gui_path_stays_within_its_time_budget(monkeypatch, capsys):
     """The quadrature is a few hundred rays traced once for all the fields, fewer than the grid
-    of 33 across it sits beside: the sweep the window draws is not slowed to speak of."""
-    assert polar_nodes()[0].size < pupil_grid(SWEEP_PUPIL_SAMPLES)[0].size
+    of 33 across it sits beside: the sweep the window draws is not slowed to speak of.
 
+    What is asserted is the cost in traces and rays, which does not depend on the machine or its
+    load; the times are printed (as ``test_evaluation_plane`` prints the redraw's), not asserted,
+    so that a busy machine cannot fail the test by chance."""
     bench, state, _light = _bench_at_a_field()
-    original = wavefront.with_quadrature
+    angles = 11
+    traced = []
+    original_trace = wavefront._trace_lights
 
-    def best_of_three(function) -> float:
-        wavefront.with_quadrature = function
-        try:
-            times = []
-            for _ in range(3):
-                start = time.perf_counter()
-                compute_wavefront_vs_field(state, max_angle_deg=3.0, points=11)
-                times.append(time.perf_counter() - start)
-            return min(times)
-        finally:
-            wavefront.with_quadrature = original
+    def counting_trace(state, optic, lights, grid_x, *args, **kwargs):
+        traced.append((len(lights), grid_x.size))
+        return original_trace(state, optic, lights, grid_x, *args, **kwargs)
 
-    without = best_of_three(lambda _state, _lights, waves: waves)
-    with_it = best_of_three(original)
-
-    assert with_it < 1.6 * without + 0.05
+    monkeypatch.setattr(wavefront, "_trace_lights", counting_trace)
     start = time.perf_counter()
-    bench.psf()
-    assert time.perf_counter() - start < 2.0
+    compute_wavefront_vs_field(state, max_angle_deg=3.0, points=angles)
+    with_it_s = time.perf_counter() - start
+    monkeypatch.setattr(wavefront, "with_quadrature", lambda _state, _lights, waves: waves)
+    start = time.perf_counter()
+    compute_wavefront_vs_field(state, max_angle_deg=3.0, points=angles)
+    without_s = time.perf_counter() - start
+
+    grid_rays = pupil_grid(SWEEP_PUPIL_SAMPLES)[0].size
+    quadrature_rays = QUADRATURE_RINGS * QUADRATURE_SPOKES
+    # One trace of the grid for all the angles, then one of the quadrature points for all of them.
+    assert traced[:2] == [(angles, grid_rays), (angles, quadrature_rays)]
+    assert quadrature_rays < grid_rays
+    with capsys.disabled():
+        print(
+            f"\nsweep of {angles} angles: {without_s:.3f} s on the grid alone, "
+            f"{with_it_s:.3f} s with the quadrature"
+        )
 
 
 def test_a_wavefront_that_jumps_from_ray_to_ray_keeps_its_grid():
@@ -223,3 +256,13 @@ def test_a_wavefront_that_jumps_from_ray_to_ray_keeps_its_grid():
 
     assert smooth.has_no_jumps
     assert not jumpy.has_no_jumps
+
+
+def test_a_wavefront_that_jumps_keeps_its_grid_in_with_quadrature():
+    """``with_quadrature`` itself leaves a wave that jumps from ray to ray on its grid."""
+    _bench, state, light = _bench_at_a_field()
+    (wave,) = trace_wavefronts(state, [light], SWEEP_PUPIL_SAMPLES)
+    wave.phase_mm = wave.phase_mm + 500.0 * WAVELENGTH_NM * 1e-6 * (wave.pupil_x > 0.9)
+
+    assert not wave.some_rays_cut and not wave.has_no_jumps
+    assert with_quadrature(state, [light], [wave])[0].quadrature is None
