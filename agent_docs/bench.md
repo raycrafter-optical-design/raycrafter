@@ -62,8 +62,9 @@ Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane
   `set_back_aperture`, `back_aperture_index`, `clear_radius_mm`. Analysed by `c.field_sweep`.
 - `c.key_planes`: focal points of each lens or asm (`all_focal_planes`, `lens_unit`), foci of the
   selected fld (`foci`); `anchors`, `targets`, `snap`, `move_to` (exact, or refused). `source_planes`:
-  SP as a target when it is the scan mirror or object plane and stays put (#260); `takes`: only a
-  lens's focal points go on it. `placement.source_gap_holds`: no lock for a lone scanner (#265).
+  SP as a target when it is the scan mirror, object plane or the pivot of beams at several angles
+  (`fields.has_angled_beams`, #286) and stays put (#260); `takes`: only a lens's focal points go on
+  it. `placement.source_gap_holds`: no lock for a lone scanner or lone angled beams (#265, #286).
 - `c.evaluation_plane`: the evaluation plane (EP, #245): where the image-plane analyses are worked
   out. `OS.evaluation_plane_separate` + `OS.evaluation_z` (the user's z, kept while coupled);
   `evaluation_z` (in use: `allowed_evaluation_z` moves it out of a lens or to the first lens's back
@@ -533,3 +534,11 @@ should assume something needs to be 1 f from the scanners. So it's ok to have th
 Normally I would not presume what the user intends."
 W: the design of #279 had its scanner 32.3 mm off F (more than `NEAR_SHARE`), so autofocus failed silently.
 `has_one_beam_angle` moved to `c.fields` so `c.focusing` may import `c.focal_links`.
+
+### 261206 Beams at several angles: the source plane is built on like a scanner (#286)
+D: on an empty bench with beams at two or more angles the source gap's lock does not hold (as for a lone scanner, #265):
+the first lens leaves the source plane where it is and unlocks the gap. The plane is a snap and "Move to" target for a lens's
+F ("its F on the source plane"), unless a lock holds it on the first lens with no gap. One angle: unchanged. The off-F
+warning stays for scanners only (#279). Rob (#286): "The lens also does not snap its front focal plane to the source. That
+should happen, I feel."
+W: the default lock put the plane on the first lens (an object plane the lens could not leave), the same fault as #265.

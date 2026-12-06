@@ -236,3 +236,37 @@ def test_a_lens_being_placed_shows_its_focal_points_while_its_ghost_is_shown(win
     side_view.move_ghost(side_view.placement, QPointF(-50.0, -50.0))  # off the plot
     assert own_marks(window) == []
     side_view.cancel_placement()
+
+
+def test_a_new_lens_snaps_its_front_focal_point_to_the_source_plane_of_angled_beams(application):
+    """#286: three angles on a clean bench; the lens does not carry the plane, and snaps by F."""
+    window = MainWindow()
+    window.show()
+    window.delete_element(0)
+    window.model.add_field()
+    window.model.add_field()
+    for index, angle in enumerate([0.0, 2.0, 4.0]):
+        window.model.set_field_value(index, "angle_deg", angle)
+    window.side_view.rebuild_element_graphics()
+    window.recompute_and_redraw()
+    application.processEvents()
+    side_view = window.side_view
+    lens = window.model.make_paraxial_lens(100.0, 100.0, 20.0)
+    side_view.start_placement([lens])
+    source_z = window.model.state.source_z
+
+    near = scene_point_on_axis(side_view, source_z + 100.0 + pixels_mm(window, 3))
+    side_view.move_ghost(side_view.placement, near)
+
+    assert lens.z == pytest.approx(source_z + 100.0)
+    assert side_view.guide.moving.snapped == "its F on the source plane"
+    side_view.on_scene_clicked(FakeClick(near))
+    assert window.model.state.source_z == source_z
+    assert window.model.state.elements[0].z == pytest.approx(source_z + 100.0)
+    # Unsnapped by dragging: the lens leaves, the plane stays.
+    window.model.move_element(0, source_z + 140.0)
+    assert (window.model.state.source_z, window.model.state.elements[0].z) == (
+        source_z,
+        pytest.approx(source_z + 140.0),
+    )
+    window.close()

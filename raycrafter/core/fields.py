@@ -525,6 +525,12 @@ def place_object_in_front(state: OpticalState) -> None:
     state.source_z = max(first_lens.z - front_focal_distance_mm, AXIS_START_Z)
 
 
+def has_angled_beams(state: OpticalState) -> bool:
+    """True if the fields are beams at two or more different angles: they come from one point
+    of the source plane, which is then a plane to build on (#286)."""
+    return not state.has_finite_object and not has_one_beam_angle(state)
+
+
 def has_one_beam_angle(state: OpticalState) -> bool:
     """True if the fields are beams that all come in at the same angle."""
     if state.has_finite_object:

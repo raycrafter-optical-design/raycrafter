@@ -247,3 +247,66 @@ def test_the_source_plane_is_a_target_only_where_it_stays_put():
     model.delete_element(0)
     (free,) = key_planes.source_planes(model.state)  # a lone scanner stays put
     assert free.element_indices == ()
+
+
+# ------------------------------------------------------------------ beams at several angles (#286)
+
+
+def angled_bench() -> OpticalModel:
+    """An empty bench with beams at 0, 2 and 4 degrees."""
+    model = OpticalModel(add_default_lens=False)
+    model.add_field()
+    model.add_field()
+    for index, angle in enumerate([0.0, 2.0, 4.0]):
+        model.set_field_value(index, "angle_deg", angle)
+    return model
+
+
+@pytest.mark.parametrize("paraxial", [True, False])
+def test_a_lens_put_behind_beams_at_several_angles_leaves_the_source_plane_where_it_is(paraxial):
+    """#286: the first lens carried the source plane onto itself, and the lock kept it there."""
+    model = angled_bench()
+    source_z = model.state.source_z
+    lens = (
+        model.make_paraxial_lens(100.0, 200.0)
+        if paraxial
+        else model.make_lens("ACT508-200-A", 200.0)
+    )
+    lens.z = model.free_front_z([lens], 200.0)
+    model.insert_element(lens)
+
+    assert model.state.source_z == source_z
+    assert not model.state.source_gap_locked
+    model.move_element(0, 250.0)  # and the two come apart again
+    assert (model.state.source_z, model.state.elements[0].z) == (source_z, 250.0)
+
+
+def test_a_lens_snaps_its_front_focal_point_onto_the_source_plane_of_angled_beams():
+    model = angled_bench()
+    state = model.state
+    new_lens = model.make_paraxial_lens(50.0, 80.0)
+    (source,) = [p for p in key_planes.targets(state) if p.kind == key_planes.SOURCE]
+    assert (source.z_mm, source.label) == (state.source_z, "the source plane")
+
+    found = key_planes.snap(
+        state.source_z + 50.0 + 0.5,
+        key_planes.new_element_anchors(state, new_lens),
+        [source],
+        1.0,
+    )
+    assert found is not None
+    assert (found[0], found[1].name) == (pytest.approx(state.source_z + 50.0), "its F")
+
+
+def test_the_source_plane_is_no_target_for_beams_at_one_angle_or_held_on_the_lens():
+    model = angled_bench()
+    model.set_field_value(1, "angle_deg", 0.0)
+    model.set_field_value(2, "angle_deg", 0.0)
+    assert key_planes.source_planes(model.state) == []  # one angle: no pivot to speak of
+
+    model = relay()
+    model.set_field_value(0, "angle_deg", 0.0)
+    model.add_field()
+    model.set_field_value(1, "angle_deg", 3.0)
+    assert model.state.source_gap_locked and model.state.source_z == 100.0
+    assert key_planes.source_planes(model.state, (1,)) == []  # held on the first lens, no gap

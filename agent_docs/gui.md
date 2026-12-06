@@ -581,3 +581,6 @@ D: while the EP is separate, the status bar's and the report's RMS, image height
 `evaluated_trace` that `recompute_and_redraw` already makes for the spot panel. First-order readouts unchanged.
 W: Rob 261206 ("Yes. Follow. They should switch to image plane when eval closes."), so the numbers beside the
 spot panel and `Bench.summary()` agree. Tests: `test_status_at_evaluation_plane.py`.
+
+### 261206 Lenses snap onto the source plane of angled beams (#286)
+D: pointer only; the rule is logged in bench.md ("Beams at several angles: the source plane is built on like a scanner"). `PlaneGuide` needed no change: it takes `key_planes.targets`.
