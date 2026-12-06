@@ -268,9 +268,9 @@ def apply_apodization(
     The line is ``GFAC G type``. Zemax's amplitude across the pupil is exp(-G rho^2), so a fill
     factor F = 1 / sqrt(G) gives the same light (``beam_profile``). RayCrafter cuts its profile
     at the beam's own width, or at the stop the fields fill, so it is the file's only where that
-    edge is the file's pupil: the beams are as wide as an entrance pupil diameter (or, aimed at
-    the paraxial pupil, as the paraxial pupil), or fill the stop. What cannot be represented leaves
-    the beams uniform, with a note.
+    edge is the file's pupil: the beams are as wide as an entrance pupil diameter (or as the
+    paraxial pupil, aimed at it or given its width for another kind of aperture), or fill the
+    stop. What cannot be represented leaves the beams uniform, with a note.
 
     Parameters
     ----------
@@ -300,8 +300,10 @@ def apply_apodization(
 
     low, high = FILL_FACTOR_RANGE
     fill_factor = 1.0 / math.sqrt(factor) if factor > 0.0 else math.nan
-    pupil_is_diameter = aimed_at_pupil or (
-        optic.aperture is not None and optic.aperture.ap_type == "EPD"
+    pupil_is_diameter = (
+        aimed_at_pupil
+        or (optic.aperture is not None and optic.aperture.ap_type == "EPD")
+        or _beams_are_the_paraxial_pupil(optic, state)
     )
     if kind != GAUSSIAN_APODIZATION:
         why = "it is not Gaussian, and RayCrafter's light is uniform or Gaussian"
@@ -613,6 +615,19 @@ def _angle_of_chief_ray_height(
         previous, previous_height = current, current_height
         current = current - (current_height - height_mm) / slope
     return None
+
+
+def _beams_are_the_paraxial_pupil(optic, state: OpticalState) -> bool:
+    """True if every beam is as wide as the file's paraxial entrance pupil, as
+    ``fields_from_optic`` makes them for an aperture that is not an entrance pupil diameter
+    (a floating stop in front of the first lens, as RayCrafter exports a filled stop there)."""
+    pupil_mm = _paraxial_entrance_pupil_diameter_mm(optic)
+    beams = [light for light in state.fields if isinstance(light, BeamField)]
+    return (
+        pupil_mm > 0.0
+        and bool(beams)
+        and all(math.isclose(beam.diameter_mm, pupil_mm, rel_tol=1e-9) for beam in beams)
+    )
 
 
 def _paraxial_entrance_pupil_diameter_mm(optic) -> float:
