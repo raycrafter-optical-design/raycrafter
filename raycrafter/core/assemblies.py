@@ -134,14 +134,6 @@ def default_assembly_name(assembly_id: int) -> str:
     return f"Assembly {assembly_id}"
 
 
-# A surrogate was fitted to rays going one way through the lens (``black_box``).
-BLACK_BOX_TURN_REASON = "A black box, or an assembly that holds one, cannot be turned round"
-
-
-def _is_black_box(element: AnyElement) -> bool:
-    return isinstance(element, PlacedLens) and element.is_black_box
-
-
 def flip_assembly(state: OpticalState, element_index: int) -> list[int]:
     """Turn this element's assembly round as a whole, in the same stretch of the axis.
 
@@ -168,8 +160,6 @@ def flip_assembly(state: OpticalState, element_index: int) -> list[int]:
     members = assembly_indices(state, element_index)
     if any(isinstance(state.elements[index], PlacedMirror) for index in members):
         raise ValueError("A fold mirror, or an assembly that holds one, cannot be turned round")
-    if any(_is_black_box(state.elements[index]) for index in members):
-        raise ValueError(BLACK_BOX_TURN_REASON)
 
     # Try it on copies first, so that a refusal leaves the bench as it was.
     trial = replace(state, elements=[copy.copy(element) for element in state.elements])
@@ -224,8 +214,6 @@ def flip_lens(state: OpticalState, element_index: int) -> None:
         If the turned lens would overlap a neighbour. Nothing is changed then.
     """
     element = state.elements[element_index]
-    if _is_black_box(element):
-        raise ValueError(BLACK_BOX_TURN_REASON)
     if isinstance(element, PlacedLens) and element.assembly_id is None and not element.is_paraxial:
         problem = overlap_when_turned(state, [element_index])
         if problem is not None:

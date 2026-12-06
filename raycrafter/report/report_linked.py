@@ -10,7 +10,12 @@ import html
 import math
 
 from raycrafter.core.field_colours import field_colours
-from raycrafter.core.plot_geometry import field_name, field_position_text, focal_length_text
+from raycrafter.core.plot_geometry import (
+    black_box_side_text,
+    field_name,
+    field_position_text,
+    focal_length_text,
+)
 from raycrafter.core.replacement import focal_length_mm
 from raycrafter.core.state import OpticalState, PlacedAperture, PlacedLens, PlacedMirror
 
@@ -56,7 +61,9 @@ def row_values(element, wavelength_nm: float) -> dict[str, str]:
     diameter = clear_diameter_mm(element)
     notes = []
     if isinstance(element, PlacedLens):
-        if element.flipped:
+        if element.is_black_box:
+            notes.append(black_box_side_text(element) or "")
+        elif element.flipped:
             notes.append("flipped")
         if element.is_stop:
             notes.append("aperture stop")

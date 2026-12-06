@@ -23,6 +23,9 @@ along the axis from the input plane.
 In Optiland the lens is a flat surface with ``BlackBoxInteraction`` as its interaction model,
 followed by a plain surface on the output plane. Optiland's paraxial trace ignores interaction
 models; ``black_box_paraxial`` works round that.
+
+A box can also be turned round on the bench (#299): rays arriving at its output plane are traced
+back through the inverse of the map (``black_box_inverse``), a lossless lens being reciprocal.
 """
 
 from __future__ import annotations
@@ -40,6 +43,8 @@ from numpy.polynomial import legendre
 from optiland.interactions.base import BaseInteractionModel
 from optiland.rays import RealRays
 from optiland.surfaces import Surface
+
+from raycrafter.core.black_box_inverse import solve_input_ray
 
 FORMAT_NAME = "blackbox-ray-transfer"
 FORMAT_VERSION = 1
@@ -458,27 +463,58 @@ class BlackBoxInteraction(BaseInteractionModel):
     #294), on the input plane: it goes straight on, if the surrogate has no numbers for it.
     A ray outside the sampled domain that the stop does not stop, about which the surrogate
     says nothing, becomes NaN: it is not traced, and is not counted as blocked by the lens.
+
+    A box turned round (``reverse``, #299) is met output plane first: the surface is the
+    surrogate's output plane (``input_offset_mm`` is then its distance from the input plane,
+    ``output_plane_z_mm``), and a ray there is the reverse of one the box sent out, found by
+    ``black_box_inverse``. It leaves on the input plane, going the other way, with the optical
+    path the forward ray had. A ray for which there is no such forward ray (outside the sampled
+    domain), or which the box blocks, or beyond the input stop, is stopped (intensity 0) and
+    carried straight on, never NaN: a reversed box takes light from any angle, as a point
+    source emits, and only some of it can get through.
     """
 
-    def __init__(self, parent_surface: Any, surrogate: Surrogate, input_offset_mm: float) -> None:
+    def __init__(
+        self,
+        parent_surface: Any,
+        surrogate: Surrogate,
+        input_offset_mm: float,
+        reverse: bool = False,
+    ) -> None:
         super().__init__(parent_surface=parent_surface, is_reflective=False)
         self.surrogate = surrogate
         self.input_offset_mm = float(input_offset_mm)
+        self.reverse = bool(reverse)
         # Where the rays of the latest trace met this surface, in its own coordinates (x, y, z,
         # mm), before they were replaced by the emerging ones (``BlackBoxSurface``).
         self.arrival_local: tuple[np.ndarray, np.ndarray, np.ndarray] | None = None
-        # The rays of the latest trace on the surrogate's input plane (n, 4: x, y, l, m): what
-        # its path, and so its GDD, is worked out for (``glass_path``, #289).
+        # The rays of the latest trace on the surrogate's input plane (n, 4: x, y, l, m), as
+        # the surrogate takes them (for a box turned round, the forward ray that is the reverse
+        # of the one that went through): what its path, and so its GDD, is worked out for
+        # (``glass_path``, #289).
         self.input_rays: np.ndarray | None = None
 
     def to_dict(self) -> dict[str, Any]:
         """Optiland asks every interaction model for one (to copy a system); the surrogate is
         held by reference, so only its name is given."""
-        return {"type": type(self).__name__, "black_box": self.surrogate.name}
+        return {
+            "type": type(self).__name__,
+            "black_box": self.surrogate.name,
+            "reverse": self.reverse,
+        }
+
+    @property
+    def entry_distance_mm(self) -> float:
+        """From this surface, ahead along the ray, to the plane the surrogate takes rays on
+        (mm): the input plane, or for a box turned round the output plane, which is here."""
+        return 0.0 if self.reverse else -self.input_offset_mm
 
     @property
     def referred_length_mm(self) -> float:
-        """From this surface to the output plane (mm)."""
+        """From this surface, ahead along the ray, to the plane the rays leave the surrogate on
+        (mm): the output plane, or for a box turned round the input plane."""
+        if self.reverse:
+            return self.input_offset_mm
         return self.surrogate.output_plane_z_mm - self.input_offset_mm
 
     def interact_real_rays(self, rays: Any) -> Any:
@@ -487,22 +523,40 @@ class BlackBoxInteraction(BaseInteractionModel):
         Raises
         ------
         ValueError
-            If a ray travels backwards: the surrogate was fitted in one direction only.
+            If a ray travels backwards (against the way the box faces).
         """
-        offset, length = self.input_offset_mm, self.referred_length_mm
+        length = self.referred_length_mm
         self.arrival_local = tuple(np.array(getattr(rays, name), dtype=float) for name in "xyz")
         direction_z = np.asarray(rays.N, dtype=float)
         if np.any(direction_z[np.isfinite(direction_z)] <= 0):
             raise ValueError(
                 f"the black box {self.surrogate.name} can only be traced from front to back"
             )
-        # back, in a straight line in air, to the input plane, where the surrogate takes rays
-        back_x = np.asarray(rays.x, dtype=float) - offset * np.asarray(rays.L) / direction_z
-        back_y = np.asarray(rays.y, dtype=float) - offset * np.asarray(rays.M) / direction_z
-        rays.opd = rays.opd - offset / direction_z
-        incoming = np.column_stack([back_x, back_y, rays.L, rays.M]).astype(float)
+        # on, in a straight line in air, to the plane where the surrogate takes rays
+        entry = self.entry_distance_mm
+        on_x = np.asarray(rays.x, dtype=float) + entry * np.asarray(rays.L) / direction_z
+        on_y = np.asarray(rays.y, dtype=float) + entry * np.asarray(rays.M) / direction_z
+        rays.opd = rays.opd + entry / direction_z
+        arriving = np.column_stack([on_x, on_y, rays.L, rays.M]).astype(float)
+        wavelengths = np.broadcast_to(np.asarray(rays.w, dtype=float), len(arriving))
+        if self.reverse:
+            out, path, blocked = self._reversed(arriving, wavelengths)
+        else:
+            out, path, blocked = self._forward(arriving, wavelengths)
+        cos_z = np.sqrt(1.0 - (out[:, 2:] ** 2).sum(1))
+        rays.x = out[:, 0] - length * out[:, 2] / cos_z
+        rays.y = out[:, 1] - length * out[:, 3] / cos_z
+        rays.L, rays.M, rays.N = out[:, 2], out[:, 3], cos_z
+        rays.opd = rays.opd + path - length / cos_z
+        rays.i = np.where(blocked, 0.0, rays.i)
+        return rays
+
+    def _forward(
+        self, incoming: np.ndarray, wavelengths: np.ndarray
+    ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        """The rays (n, 4) leaving the output plane, their paths and which are blocked, for
+        ``incoming`` rays on the input plane."""
         self.input_rays = incoming.copy()
-        wavelengths = np.broadcast_to(np.asarray(rays.w, dtype=float), len(incoming))
         out = np.full_like(incoming, np.nan)
         path = np.full(len(incoming), np.nan)
         blocked = np.zeros(len(incoming), bool)
@@ -517,35 +571,70 @@ class BlackBoxInteraction(BaseInteractionModel):
             stopped = np.hypot(incoming[:, 0], incoming[:, 1]) > stop
             blocked |= stopped
             self._carry_straight_on(stopped & ~inside, incoming, out, path)
-        cos_z = np.sqrt(1.0 - (out[:, 2:] ** 2).sum(1))
-        rays.x = out[:, 0] - length * out[:, 2] / cos_z
-        rays.y = out[:, 1] - length * out[:, 3] / cos_z
-        rays.L, rays.M, rays.N = out[:, 2], out[:, 3], cos_z
-        rays.opd = rays.opd + path - length / cos_z
-        rays.i = np.where(blocked, 0.0, rays.i)
-        return rays
+        return out, path, blocked
+
+    def _reversed(
+        self, arriving: np.ndarray, wavelengths: np.ndarray
+    ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        """The rays (n, 4) leaving the input plane, their paths and which are stopped, for
+        ``arriving`` rays on the output plane (``black_box_inverse``)."""
+        count = len(arriving)
+        # The forward ray whose image is the reverse of each arriving ray (its transverse
+        # direction reversed), and so its path and clipping
+        reverse_of = arriving * np.array([1.0, 1.0, -1.0, -1.0])
+        forward = np.full((count, 4), np.nan)
+        path = np.full(count, np.nan)
+        found = np.zeros(count, bool)
+        blocked = np.zeros(count, bool)
+        usable = np.isfinite(arriving).all(1)
+        for um in np.unique(wavelengths[usable]):
+            chosen = usable & (wavelengths == um)
+            entry = self.surrogate.at(float(um))
+            forward[chosen], path[chosen], found[chosen] = solve_input_ray(
+                entry.transfer, reverse_of[chosen]
+            )
+            blocked[chosen] = found[chosen] & entry.clipping.blocked(forward[chosen])
+        stop = self.surrogate.input_stop_radius_mm
+        if stop is not None:
+            with np.errstate(invalid="ignore"):
+                blocked |= found & (np.hypot(forward[:, 0], forward[:, 1]) > stop)
+        self.input_rays = forward.copy()
+        out = np.column_stack([forward[:, 0:2], -forward[:, 2:4]])
+        # No solution: stopped, and carried straight on through the body, not NaN
+        lost = usable & ~found
+        self._carry_straight_on(lost, arriving, out, path)
+        return out, path, blocked | lost
 
     def _carry_straight_on(
         self, which: np.ndarray, incoming: np.ndarray, out: np.ndarray, path: np.ndarray
     ) -> None:
-        """Give the ``which`` rays, stopped on the input plane, a straight line to the output
-        plane (in ``out`` and ``path``). The fit has no numbers for them (they are outside its
-        domain), but they are stopped, not lost, so they must not be NaN."""
+        """Give the ``which`` rays, stopped where the surrogate takes rays, a straight line to
+        where they leave it (in ``out`` and ``path``). The fit has no numbers for them (they
+        are outside its domain), but they are stopped, not lost, so they must not be NaN."""
         slopes = incoming[which, 2:]
         cos_z = np.sqrt(1.0 - (slopes**2).sum(1))
-        length_mm = self.surrogate.output_plane_z_mm
+        length_mm = self.surrogate.output_plane_z_mm  # the same distance either way round
         out[which] = np.column_stack(
             [incoming[which, 0:2] + length_mm * slopes / cos_z[:, None], slopes]
         )
         path[which] = length_mm / cos_z
 
     def paraxial_matrix(self, wavelength_um: float) -> np.ndarray:
-        """The 2x2 matrix ``(y, u)`` -> ``(y, u)`` of the box on this surface's plane: back to
-        the input plane, the fit's on-axis matrix, and back from the output plane."""
-        to_input = np.array([[1.0, -self.input_offset_mm], [0.0, 1.0]])
-        from_output = np.array([[1.0, -self.referred_length_mm], [0.0, 1.0]])
+        """The 2x2 matrix ``(y, u)`` -> ``(y, u)`` of the box on this surface's plane: on to the
+        plane the surrogate takes rays on, the fit's on-axis matrix, and back from where they
+        leave it.
+
+        Turned round, the box's matrix ``[[a, b], [c, d]]`` is ``[[d, b], [c, a]]``: in the
+        slopes of rays going the other way (their sign flipped) it is the inverse, and its
+        determinant is 1 (air on both sides).
+        """
+        to_entry = np.array([[1.0, self.entry_distance_mm], [0.0, 1.0]])
+        from_exit = np.array([[1.0, -self.referred_length_mm], [0.0, 1.0]])
         box = self.surrogate.at(wavelength_um).transfer.paraxial_matrix()
-        return from_output @ box @ to_input
+        if self.reverse:
+            (a, b), (c, d) = box
+            box = np.array([[d, b], [c, a]])
+        return from_exit @ box @ to_entry
 
     def interact_paraxial_rays(self, rays: Any) -> Any:
         """Paraxial rays through the box's matrix (``paraxial_matrix``)."""
@@ -556,8 +645,9 @@ class BlackBoxInteraction(BaseInteractionModel):
         return rays
 
     def flip(self) -> None:
-        """Not available: the surrogate is fitted in one direction only."""
-        raise NotImplementedError("a black box can only be traced from front to back")
+        """Not available: turn a box round on the bench (``PlacedLens.flipped``), which builds
+        a surface of the other kind."""
+        raise NotImplementedError("a black box is turned round on the bench, not in Optiland")
 
 
 class BlackBoxSurface(Surface):

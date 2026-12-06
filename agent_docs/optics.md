@@ -3,10 +3,10 @@
 ## Scope
 `c.optic_builder` `c.ray_launch` `c.aiming` `c.scan_mirror` `c.beam_profile` `c.fields`
 `c.field_colours` `c.prescription` `c.materials` `c.glass_catalogues` `c.model_glass`
-`c.perturbation` `c.black_box` `c.black_box_paraxial` `c.black_box_notes`.
+`c.perturbation` `c.black_box` `c.black_box_inverse` `c.black_box_paraxial` `c.black_box_notes`.
 Tests: unit `test_black_box` (a surrogate in OL against the lens it was fitted to; the paraxial
 workaround against an ideal lens, forwards and backwards), `test_black_box_part` (a packaged
-box on the bench: build, wavelength checks, warnings, refusals, project file), `test_black_box_stop` (the Cousa's 10 mm input stop, #294), `test_glass_names` (which glass a name means; Zemax's indices), `test_model_glass` (Zemax's model glass formula against its indices), `test_physics` (ACT508-200-A BFL etc.; must always pass) `test_fast_trace`
+box on the bench: build, wavelength checks, warnings, refusals, project file), `test_black_box_stop` (the Cousa's 10 mm input stop, #294), `test_black_box_reversed` (a box turned round: the inverse, the round trip, collection from point sources, #299), `test_glass_names` (which glass a name means; Zemax's indices), `test_model_glass` (Zemax's model glass formula against its indices), `test_physics` (ACT508-200-A BFL etc.; must always pass) `test_fast_trace`
 `test_stop` `test_rim_inset` `test_fields` `test_vignetting_factors` `test_field_colours` `test_finite_object` `test_paraxial_lens`
 `test_prescription` `test_aspheres` `test_scan_mirror` `test_beam_profile` `test_windows`
 (materials, e-line model glass) `test_round_across_beam` `test_underfilled_mirror`
@@ -135,7 +135,7 @@ box on the bench: build, wavelength checks, warnings, refusals, project file), `
   (`at(um)`: own wavelength or interpolated inside the range, else `ValueError`; `paraxial`);
   `BlackBoxInteraction`, the OL interaction model on a flat surface `input_offset_mm` behind
   the input plane, handing on rays referred back to its plane for the plain output-plane
-  surface behind; outside the fitted domain -> NaN, blocked -> `i` 0; forwards only.
+  surface behind; outside the fitted domain -> NaN, blocked -> `i` 0. `reverse=True` (a box turned round, #299): see below.
   `BlackBoxSurface`: the box front records where rays *arrive* (not the referred-back point),
   so ray paths and footprints are right; its recorded directions are those leaving.
   `check_black_box_wavelengths`: in range, and one of the file's own if it has too few to
@@ -161,12 +161,32 @@ box on the bench: build, wavelength checks, warnings, refusals, project file), `
   whose reason `SideView.on_element_dragged` and `key_planes.move_to` show; a box carried past a
   lens, or past an iris that parts two media) and `project_file` (named designs too).
   Its focal length (`c.replacement.focal_length_mm`)
-  is the surrogate's. Refused: turning round (`c.assemblies`; a replaced flipped lens's flip is
-  dropped), Plossl, Seidel (`BLACK_BOX_REASON`, only for a box in front of the EP, #276), transmission
+  is the surrogate's. Turned round (`PlacedLens.flipped`, #299: `c.assemblies.flip_lens`, Bench `flip_lens`, F key, saved in the project file, v30): see below. A replaced lens of the other kind (box <-> glass) comes unflipped. Refused: Plossl, Seidel (`BLACK_BOX_REASON`, only for a box in front of the EP, #276), transmission
   (only the Cousa has a measured value, `l.whitebox.BOX_TRANSMISSION`; else `c.transmission.black_box_reason`, #289), ZMX export, STEP solids, a new
   vendor or part number as a user part (part file v10); tolerances only mounting
   (`BLACK_BOX_BASIS`; own values of `BLACK_BOX_FIXED` refused and ignored), `c.perturbation`
   leaves it as fitted. Project file v28: `{"type": "black_box", "front_z_mm", "part_number"}`.
+- A black box turned round (#299; `PlacedLens.flipped`): `optic_builder._add_black_box` puts
+  `BlackBoxInteraction(reverse=True)` on the first surface, which is then the surrogate's *output*
+  plane (light arrives there; the body, `black_box_surfaces`, is the same two flats, drawn
+  mirrored: `plot_geometry.lens_outline` puts the input stop 1 mm in front of the far end).
+  `_reversed` solves, per wavelength, for the input-plane ray whose forward image is the reverse of
+  the arriving one (`c.black_box_inverse.solve_input_ray`: Newton from the paraxial inverse, central-
+  difference Jacobian, step halving, iterates held within 1.05 of the domain; residual 1e-10 mm /
+  1e-12), emits it reversed with the forward optical path, and stops (`i` 0, carried straight on,
+  never NaN) a ray with no solution, one the clipping blocks, or one beyond the input stop on the
+  input plane. `input_rays` holds the solved forward rays (GDD). `paraxial_matrix` is `[[d, b],
+  [c, a]]` between the planes. A stopped ray is vignetting, not a `black_box_warnings` 'lost' ray.
+  Round trip forward -> reversed: 2e-11 mm, 5e-12 in direction, equal optical path.
+- Which way round a box is (#299): drawn as a body that narrows towards its output (focus, sample)
+  end (`c.plot_geometry._box_body_outline`; `BOX_TAPER_START`, `BOX_TAPER_WIDTH`), and said in words by
+  `l.whitebox.facing_text` / `side_names` (objective: back aperture / sample; scan lens: scan mirror /
+  focus; else input / output) through `c.plot_geometry.black_box_facing` ("sample side faces the
+  light") and `black_box_side_text` ("reversed: ..." when turned round, else the facing). Used by the hover tag, status line
+  after a flip, flip menu tooltip, bench viewer, report names and table, `ElementInfo.reversed` /
+  `.facing`, MCP `get_design` elements (`reversed`, `facing`).
+- `c.black_box_inverse`: `solve_input_ray(transfer, targets)` (the inverse of a `RayTransfer` at one
+  wavelength, vectorised), `paraxial_inverse`. 13.6k rays in 0.45 s.
 - `c.black_box_notes`: `black_box_warnings(state)`: per field, the share of rays outside the
   fitted beam (NaN, so not `transmitted`), lest the loss pass for vignetting. Shown in the
   status line (worked out at each change, kept through drags), HTML report and MCP
@@ -546,3 +566,8 @@ is still needed for drawing).
 ### 261206 Every angle at every chosen wavelength: one operation (#137)
 D: `OM.set_field_wavelengths(list)` (`c.fields.set_wavelengths`): positions = flds equal but for wavelength and colour, in first-seen order; each becomes one fld per wavelength (a kept wavelength keeps its fld and colour, a new one copies the position's first fld). Dropped wavelengths drop their flds. Window: "λ" button beside +/- (comma-separated nm), Bench `set_field_wavelengths`, MCP tool of the same name. One model call = one undo step. With the scan mirror on it re-makes the scan's beams at those wavelengths, so the mirror no longer needs switching off to add one.
 W: simplest consistent option: one list operation rather than a second list in the state (fields stay a flat list; files, ZMX and analyses unchanged). Rejected: separate angle and wavelength lists in OS (a state, file-format and ZMX change for no new capability).
+
+### 261206 A black box can be turned round: traced backwards by the inverse of its surrogate (#299)
+D: `PlacedLens.flipped` on a box means the light meets its output plane first. `BlackBoxInteraction(reverse=True)` finds the input-plane ray whose forward image is the arriving ray reversed (`c.black_box_inverse`, Newton on the fitted polynomials) and emits it reversed, with the forward optical path; stopped (intensity 0, carried on, never NaN) where there is no solution in the fitted domain, the clipping blocks it or it is beyond the input stop. Project file v30 adds `flipped` to a black box element (user part v11); upgrades give False. ZMX export, Seidel, transmission and STEP still refuse a box, turned or not.
+W: a lossless lens is reciprocal, so no new Zemax data is needed (the fit is not changed). Cousa reversed at 920 nm, points on axis and 1.5 mm off, NA 0.1: wavefront RMS 0.002 and 0.009 waves, off axis leaving at 4.309 deg against atan(h/f) 4.287 (the lens's own 0.5 % distortion: the forward trace of that beam focuses at 1.4994 mm), 100 mm lens spots 0.4 and 1.8 um. Rejected: fitting a second, backwards polynomial (more Zemax runs, the same information).
+X: the #266 rule "a box cannot be turned round" (`assemblies.BLACK_BOX_TURN_REASON`, now removed).

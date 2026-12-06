@@ -170,8 +170,13 @@ def replace_lens(
         raise ValueError("Only a lens can be replaced")
     new_lens = copy.deepcopy(new_lens)
     new_lens.element_id = old_lens.element_id  # a script's reference passes to the new lens
-    # A paraxial lens has no orientation, and a black box can only face forwards
-    unturnable = old_lens.is_paraxial or new_lens.is_paraxial or new_lens.is_black_box
+    # A paraxial lens has no orientation, and a black box's turning round (its input side
+    # backwards) has no meaning for a glass lens or the other way about
+    unturnable = (
+        old_lens.is_paraxial
+        or new_lens.is_paraxial
+        or old_lens.is_black_box != new_lens.is_black_box
+    )
     new_lens.flipped = old_lens.flipped and not unturnable
 
     # Split and replace on a copy, so that a refusal leaves the pair as it was.

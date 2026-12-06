@@ -34,6 +34,7 @@ from raycrafter import palette
 from raycrafter.core.field_colours import field_colours
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.plot_geometry import (
+    black_box_side_text,
     field_name,
     field_position_text,
     focal_length_label,
@@ -103,7 +104,10 @@ def element_rows(
             details.append("aperture stop")
         if element.is_back_aperture:
             details.append("back aperture")
-        if isinstance(element, PlacedLens) and element.flipped:
+        if isinstance(element, PlacedLens) and element.is_black_box:
+            # which way round a box faces matters more than that it is "flipped" (#299)
+            details.append(black_box_side_text(element) or "")
+        elif isinstance(element, PlacedLens) and element.flipped:
             details.append("flipped")
         if element.assembly_id is not None:
             name = state.assembly_names[element.assembly_id]

@@ -152,6 +152,27 @@ def short_name(part_number: str) -> str:
     return part_number
 
 
+def side_names(part_number: str) -> tuple[str, str]:
+    """What a black box's input and output sides are called: the side the light comes from when
+    the box is used the way it was fitted, and the side it focuses to (#299). An objective:
+    ("back aperture", "sample"); a scan lens: ("scan mirror", "focus"); any other box:
+    ("input", "output")."""
+    name = short_name(part_number)
+    kind = KNOWN_BLACK_BOXES[name][1] if name in KNOWN_BLACK_BOXES else None
+    if kind == MICROSCOPE_OBJECTIVES:
+        return "back aperture", "sample"
+    if kind == SCAN_LENSES:
+        return "scan mirror", "focus"
+    return "input", "output"
+
+
+def facing_text(part_number: str, reversed_round: bool) -> str:
+    """Which side of a black box faces the light, in words: "back aperture side faces the
+    light", or turned round (#299) "sample side faces the light"."""
+    input_side, output_side = side_names(part_number)
+    return f"{output_side if reversed_round else input_side} side faces the light"
+
+
 def exclusion_reason(part_number: str, lens_record: dict) -> str | None:
     """Every packaged black box is offered (as every vendor module must say)."""
     return None

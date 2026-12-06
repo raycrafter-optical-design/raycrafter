@@ -94,7 +94,8 @@ FORMAT_NAME = "raycrafter-project"
 # placed (#245). 27: the tolerance set, "tolerances", null for the defaults (#252).
 # 28: an element may be a black box, by the part number of a packaged surrogate (#266).
 # 29: "colour_rule_automatic": whether the colour rule follows the fields (#284).
-FORMAT_VERSION = 29
+# 30: a black box has "flipped": turned round, its output side facing the light (#299).
+FORMAT_VERSION = 30
 # Elements that touch may be listed out of order by this much, from rounding.
 Z_ORDER_TOLERANCE_MM = 1e-9
 
@@ -144,7 +145,7 @@ GLASS_LENS_KEYS = ["flipped", "surfaces"]
 PARAXIAL_LENS_KEYS = ["focal_length_mm"]
 APERTURE_KEYS = ["type", "front_z_mm", "diameter_mm"]
 WINDOW_KEYS = ["type", "front_z_mm", "diameter_mm", "thickness_mm", "material", "coating"]
-BLACK_BOX_KEYS = ["type", "front_z_mm", "part_number"]
+BLACK_BOX_KEYS = ["type", "front_z_mm", "part_number", "flipped"]
 FOLD_MIRROR_KEYS = [
     "type",
     "front_z_mm",
@@ -378,7 +379,12 @@ def element_to_dict(element: AnyElement, on_bench: bool = True) -> dict:
         }
     elif element.black_box is not None:
         # A black box is the packaged surrogate of that part number (``lenscatalog.whitebox``)
-        data = {"type": "black_box", "front_z_mm": element.z, "part_number": element.black_box}
+        data = {
+            "type": "black_box",
+            "front_z_mm": element.z,
+            "part_number": element.black_box,
+            "flipped": element.flipped,
+        }
     elif element.window is not None:
         # A window is made from its spec (``windows``), so its surfaces are not stored.
         data = {
@@ -907,7 +913,9 @@ def _black_box_from_dict(data: dict, where: str) -> PlacedLens:
             f"{where} is the black box {part_number!r}, which this RayCrafter does not have "
             f"(it has {known})."
         )
-    return make_lens(entry, _number(data["front_z_mm"], f"{where} front_z_mm"))
+    box = make_lens(entry, _number(data["front_z_mm"], f"{where} front_z_mm"))
+    box.flipped = _boolean(data["flipped"], f"{where} flipped")
+    return box
 
 
 def _fold_mirror_from_dict(data: dict, where: str) -> PlacedMirror:

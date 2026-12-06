@@ -51,6 +51,7 @@ from raycrafter.core.plot_geometry import (
     F_NUMBER_HELP,
     back_aperture_text,
     beam_profile_text,
+    black_box_side_text,
     collimation_text,
     colour_spot_text,
     detector_fraction_text,
@@ -248,7 +249,11 @@ def element_html(element: AnyElement) -> str:
     """
     flipped = isinstance(element, PlacedLens) and element.flipped
     notes = f" ({element.usual_name})" if element.label else ""
-    notes += " (flipped)" if flipped else ""
+    if isinstance(element, PlacedLens) and element.is_black_box:
+        # a box turned round says which side faces the light (#299)
+        notes += f" ({black_box_side_text(element)})" if flipped else ""
+    else:
+        notes += " (flipped)" if flipped else ""
     notes += " (stop)" if element.is_stop else ""
     notes += " (back aperture)" if element.is_back_aperture else ""
     return html.escape(element.name) + notes

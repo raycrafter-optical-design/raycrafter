@@ -112,6 +112,7 @@ from raycrafter.core.history import IMAGE_Z_TOLERANCE_MM
 from raycrafter.core.image_surface import image_shape
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.plot_geometry import (
+    black_box_side_text,
     distortion_current_value,
     field_position_text,
 )
@@ -711,6 +712,12 @@ class MainWindow(QMainWindow):
             return
         if in_assembly:
             self.side_view.rebuild_element_graphics()  # the elements inside it changed order
+        element = self.model.state.elements[element_index]
+        facing = None
+        if not in_assembly and isinstance(element, PlacedLens):
+            facing = black_box_side_text(element)
+        if facing is not None:  # a black box: say which way round it now is (#299)
+            self.statusBar().showMessage(f"{element.name}: {facing}", STATUS_MESSAGE_MS)
         self.request_update()
 
     def make_plossl(self, element_index: int) -> None:

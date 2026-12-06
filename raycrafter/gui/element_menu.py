@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 from PyQt6.QtWidgets import QInputDialog, QMenu
 
 from raycrafter.core.back_aperture import has_no_size
+from raycrafter.core.plot_geometry import black_box_facing
 from raycrafter.core.state import PlacedLens, PlacedMirror
 from raycrafter.gui.move_to_menu import add_move_to_menu
 
@@ -75,12 +76,14 @@ def build_element_menu(window: MainWindow, element_index: int) -> QMenu:
 
     if not isinstance(element, PlacedMirror):  # which cannot be turned round
         flip_action = menu.addAction("Flip assembly\tF" if in_assembly else "Flip\tF")
-        is_box = isinstance(element, PlacedLens) and element.is_black_box
         flip_action.setEnabled(
-            not is_box
-            and (in_assembly or (isinstance(element, PlacedLens) and not element.is_paraxial))
+            in_assembly or (isinstance(element, PlacedLens) and not element.is_paraxial)
         )
         flip_action.triggered.connect(lambda: window.flip_lens(element_index))
+        facing = black_box_facing(element) if isinstance(element, PlacedLens) else None
+        if facing is not None:  # a black box: which way round it is now (#299)
+            flip_action.setToolTip(f"Turn the box round. Now: {facing}")
+            menu.setToolTipsVisible(True)
         if in_assembly and holds_mirror(window, element_index):
             flip_action.setEnabled(False)
             flip_action.setToolTip("An assembly that holds a fold mirror cannot be turned round")

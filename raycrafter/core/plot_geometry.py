@@ -212,13 +212,19 @@ def lens_outline(lens: PlacedLens, point_count: int = 60) -> LensOutline:
         How many points each surface is drawn with.
     """
     if lens.is_black_box:
-        # What is inside is not known: the body is drawn as a box, from its front to its
-        # output plane, as wide as the beam it was fitted to gets, with the blades of the
-        # stop on its input plane where its vendor's file has one (#294)
-        box = _single_body_outline(lens, 2)
+        # What is inside is not known: the body is drawn as a box that narrows towards its
+        # output side (the focus or the sample, as an objective does), so that which way round
+        # it faces can be seen (#299); with the blades of the stop on its input plane where its
+        # vendor's file has one (#294)
+        box = _box_body_outline(lens)
         stop = whitebox.input_stop(lens.black_box)
         if stop is not None and stop.radius_mm < lens.semi_aperture:
-            blade_z = np.full(2, lens.z + stop.behind_front_mm)
+            # The input plane is behind the front of the body, or turned round (#299) behind
+            # its far end: the same distance from the end the light arrives at the other way
+            behind_mm = (
+                lens.thickness - stop.behind_front_mm if lens.flipped else stop.behind_front_mm
+            )
+            blade_z = np.full(2, lens.z + behind_mm)
             for side in (1.0, -1.0):
                 box.lines.append((blade_z, side * np.array([stop.radius_mm, lens.semi_aperture])))
         return box
@@ -292,6 +298,21 @@ def black_box_short_name(lens: PlacedLens) -> str:
     return whitebox.short_name(lens.part_number)
 
 
+def black_box_facing(lens: PlacedLens) -> str | None:
+    """Which side of a black box faces the light, in words ("sample side faces the light"); None
+    for any other lens (#299)."""
+    if not lens.is_black_box:
+        return None
+    return whitebox.facing_text(lens.part_number, lens.flipped)
+
+
+def black_box_side_text(lens: PlacedLens) -> str | None:
+    """How a black box is placed, for a tag or a table: "back aperture side faces the light", or
+    turned round "reversed: sample side faces the light"; None for any other lens (#299)."""
+    facing = black_box_facing(lens)
+    return facing if facing is None or not lens.flipped else f"reversed: {facing}"
+
+
 def black_box_stamp(lens: PlacedLens) -> BoxStamp | None:
     """The stamp for a lens, or None if it is not a black box.
 
@@ -328,6 +349,27 @@ def _single_body_outline(lens: PlacedLens, point_count: int) -> LensOutline:
         vertex_z += surface.thickness_after
     body, lines = _glass_body(edge_y, surface_arcs_z)
     return LensOutline([body], lines)
+
+
+BOX_TAPER_START = 0.7  # a black box narrows from this fraction of its length (from its input)
+BOX_TAPER_WIDTH = 0.6  # to this fraction of its width, at its output end
+
+
+def _box_body_outline(lens: PlacedLens) -> LensOutline:
+    """A black box's body: its full width from the input end to ``BOX_TAPER_START`` of its
+    length, then narrowing to ``BOX_TAPER_WIDTH`` of it at the output end, with a line across
+    where the narrowing starts. The input end is the front, or turned round the back (#299)."""
+    width, length = lens.semi_aperture, lens.thickness
+    along = np.array([0.0, BOX_TAPER_START, 1.0]) * length
+    half_widths = np.array([1.0, 1.0, BOX_TAPER_WIDTH]) * width
+    if lens.flipped:  # the output end is the front
+        along, half_widths = length - along[::-1], half_widths[::-1]
+    z = lens.z + along
+    outline_z = np.concatenate([z, z[::-1]])
+    outline_y = np.concatenate([half_widths, -half_widths[::-1]])
+    closed = (np.append(outline_z, outline_z[0]), np.append(outline_y, outline_y[0]))
+    lines = [closed, (np.full(2, z[1]), np.array([-width, width]))]  # z[1]: where it narrows
+    return LensOutline([closed], lines)
 
 
 def _glass_body(

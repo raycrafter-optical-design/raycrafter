@@ -60,6 +60,7 @@ from raycrafter.core.plot_geometry import (
     IMAGE_EDGE_GAP_MM,
     axis_ranges,
     back_aperture_tag_text,
+    black_box_side_text,
     lens_label_text,
     mirror_text,
     ray_polylines,
@@ -686,6 +687,8 @@ class SideView(pg.PlotWidget):
             name = lens_label_text(element, focal_length_mm)
         assembly_name = self.model.assembly_name(self.hovered_index)
         text = name if assembly_name is None else f"{name} · {assembly_name}"
+        if isinstance(element, PlacedLens) and element.is_black_box:  # which way round (#299)
+            text += f" · {black_box_side_text(element)}"
         if element.is_stop:
             text += " · stop"
         if element.is_back_aperture:
