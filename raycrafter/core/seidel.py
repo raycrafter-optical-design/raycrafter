@@ -51,7 +51,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 import numpy as np
-from optiland.geometries import EvenAsphere
+from optiland.geometries import EvenAsphere, OddAsphere
 
 from raycrafter.core.availability import has_afocal_output
 from raycrafter.core.evaluation_plane import evaluation_plane_text
@@ -199,8 +199,14 @@ def _asphere_terms(optic) -> np.ndarray:
 
 
 def _quartic_coefficient(geometry) -> float:
-    """The coefficient of r^4 in the sag of an even asphere, mm^-3 (0 for any other surface)."""
-    if isinstance(geometry, EvenAsphere) and len(geometry.coefficients) > 1:
+    """The coefficient of r^4 in the sag of an even asphere, mm^-3 (0 for any other surface).
+    Optiland's odd asphere is a kind of even asphere whose coefficients start at r^1, so it is
+    left out by name (RayCrafter builds none)."""
+    if (
+        isinstance(geometry, EvenAsphere)
+        and not isinstance(geometry, OddAsphere)
+        and len(geometry.coefficients) > 1
+    ):
         return float(geometry.coefficients[1])
     return 0.0
 

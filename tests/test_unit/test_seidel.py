@@ -239,3 +239,16 @@ def test_a_flat_aspheric_face_adds_8_a4_dn_h4_spherical_aberration():
     expected = 8.0 * quartic_per_mm3 * (index - 1.0) * 5.0**4
 
     assert compute_seidel(model.state).terms[0, 0] == pytest.approx(expected, rel=1e-3)
+
+
+def test_only_an_even_aspheres_r4_coefficient_is_read():
+    # Optiland's odd asphere is a subclass of its even asphere, but its second coefficient is the
+    # r^2 term: reading it as A4 would add a wrong term without a word.
+    from optiland.coordinate_system import CoordinateSystem
+    from optiland.geometries import EvenAsphere, OddAsphere
+
+    from raycrafter.core.seidel import _quartic_coefficient
+
+    place = CoordinateSystem()
+    assert _quartic_coefficient(EvenAsphere(place, 50.0, 0.0, coefficients=[0.0, 3e-6])) == 3e-6
+    assert _quartic_coefficient(OddAsphere(place, 50.0, 0.0, coefficients=[0.0, 3e-6])) == 0.0
