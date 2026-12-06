@@ -61,7 +61,9 @@ def _git(root: Path, *args: str) -> str:
 def version_from_describe(described: str, today: datetime.date | None = None) -> str | None:
     """Turn ``git describe --tags --long --dirty`` output into the setuptools-scm string.
 
-    A dirty tree is stamped with today's date in UTC, as setuptools-scm does.
+    A dirty tree is stamped with today's date in UTC, as setuptools-scm does. Only a clean tree
+    on a tag gives the tag itself: setuptools-scm counts a dirty tree on a tag as the next
+    version's ``.dev0``, with the commit and the date.
     """
     match = _DESCRIBE.match(described)
     if match is None:
@@ -69,8 +71,8 @@ def version_from_describe(described: str, today: datetime.date | None = None) ->
     tag, distance, dirty = match["tag"], int(match["distance"]), bool(match["dirty"])
     today = today or datetime.datetime.now(datetime.timezone.utc).date()
     date = today.strftime("d%Y%m%d")
-    if distance == 0:
-        return f"{tag}+{date}" if dirty else tag
+    if distance == 0 and not dirty:
+        return tag
     parts = tag.split(".")
     parts[-1] = str(int(parts[-1]) + 1)
     local = f"+g{match['node']}" + (f".{date}" if dirty else "")

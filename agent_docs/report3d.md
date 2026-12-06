@@ -334,3 +334,9 @@ press a 'full report' button to see all of them."
 D: the rule "leave out a card without data" (above) applies per card: a black box now has a GDD from its surrogate
 (analyses.md), so `glass_cards` keeps the dispersion card and `glass_chips` its tile; transmission's card and tile only with a
 measured whole-box value (`whitebox.BOX_TRANSMISSION`). Test: `test_report_sections`, `test_black_box_gdd`.
+
+### 261206 The focus indicator compares the offset with half the depth of focus (release review)
+D: `focus_indicator` divides the best focus's offset by n'λ/(2NA²) (a quarter wave of defocus, Strehl 0.8 from
+defocus alone), not by `depth_of_focus_mm` = n'λ/NA², which spans both sides of focus; thresholds stay 1x/3x.
+W: an offset of the whole depth is half a wave of defocus (Strehl 0.4) and was graded "within", against the 0.8
+of the Strehl indicator. Release reviewer's fix for v0.0.11; Rob to confirm.

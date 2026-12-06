@@ -27,10 +27,10 @@ SPOT_VS_AIRY = (
     1.0,
     3.0,
 )  # RMS radius over the Airy radius: the spot is no bigger than the diffraction blur
-FOCUS_VS_DEPTH = (
-    1.0,
-    3.0,
-)  # the best focus's distance from the image plane over the depth of focus
+# The best focus's distance from the image plane over half the depth of focus, n' lambda /
+# (2 NA^2): the defocus that adds a quarter wave at the rim of the pupil (Rayleigh), a Strehl
+# ratio of 0.8 from defocus alone. (The whole depth, n' lambda / NA^2, spans both sides of focus.)
+FOCUS_VS_DEPTH = (1.0, 3.0)
 LIGHT_THROUGH = (
     0.99,
     0.9,
@@ -257,9 +257,10 @@ def spot_indicator(
 
 def focus_indicator(through_focus, spot: SpotResult, has_image: bool) -> Indicator:
     """How far the best focus is from the image plane, against the depth of focus there
-    (``spot`` is the image plane's)."""
-    depth_mm = spot.depth_of_focus_mm
-    if not has_image or through_focus.unavailable_reason or not math.isfinite(depth_mm):
+    (``spot`` is the image plane's): half of it, ±n'λ/(2 NA²), as the offset is to one side of
+    focus (``FOCUS_VS_DEPTH``)."""
+    half_depth_mm = 0.5 * spot.depth_of_focus_mm
+    if not has_image or through_focus.unavailable_reason or not math.isfinite(half_depth_mm):
         return Indicator(
             "Focus",
             UNASSESSED,
@@ -267,13 +268,14 @@ def focus_indicator(through_focus, spot: SpotResult, has_image: bool) -> Indicat
             "through_focus",
         )
     offset_mm = abs(float(through_focus.best_offset))
-    ratio = offset_mm / depth_mm if depth_mm > 0.0 else math.inf
+    ratio = offset_mm / half_depth_mm if half_depth_mm > 0.0 else math.inf
     within, near = FOCUS_VS_DEPTH
     return Indicator(
         "Focus",
         grade(ratio, FOCUS_VS_DEPTH, False),
-        f"Best focus is {offset_mm:.3f} mm from the image plane, {ratio_text(ratio)} × the depth of focus "
-        f"({depth_mm:.3g} mm, n'λ/NA²); within up to {within:g} ×, near up to {near:g} ×.",
+        f"Best focus is {offset_mm:.3f} mm from the image plane, {ratio_text(ratio)} × the depth "
+        f"of focus (±{half_depth_mm:.3g} mm, n'λ/(2NA²), a quarter wave of defocus); within up "
+        f"to {within:g} ×, near up to {near:g} ×.",
         "through_focus",
     )
 

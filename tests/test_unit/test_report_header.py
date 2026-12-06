@@ -187,9 +187,13 @@ def test_a_telescope_report_names_its_worst_field_in_the_spot_indicator_and_tile
 
 
 def test_the_focus_indicator_compares_the_offset_with_the_depth_of_focus():
-    found = SimpleNamespace(best_offset=-2.0, unavailable_reason="")
+    # Against half the depth, n' lambda / (2 NA^2): an offset to one side of focus as large as
+    # the whole depth n' lambda / NA^2 is half a wave of defocus (Strehl 0.4), not "within".
+    found = SimpleNamespace(best_offset=-1.0, unavailable_reason="")
     result = report_header.focus_indicator(found, fake_spot(5.0, depth_mm=1.0), True)
-    assert result.status == NEAR and "2 × the depth of focus (1 mm" in result.sentence
+    assert result.status == NEAR and "2 × the depth of focus (±0.5 mm" in result.sentence
+    quarter_wave = SimpleNamespace(best_offset=0.5, unavailable_reason="")
+    assert report_header.focus_indicator(quarter_wave, fake_spot(5.0), True).status == WITHIN
     none = SimpleNamespace(
         best_offset=float("nan"), unavailable_reason="No focus: the output is collimated"
     )

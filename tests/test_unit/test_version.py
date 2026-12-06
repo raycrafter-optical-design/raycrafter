@@ -35,6 +35,34 @@ def test_git_describe_equals_setuptools_scm():
     assert _version.version_from_describe(described) == scm.get_version(root=str(root))
 
 
+@pytest.mark.skipif(shutil.which("git") is None, reason="needs git")
+def test_every_kind_of_checkout_agrees_with_setuptools_scm(tmp_path):
+    """On a tag, after it, and each clean or dirty: as at release time, when the tree sits on
+    the new tag (a dirty tree there is not the release)."""
+    scm = pytest.importorskip("setuptools_scm")
+
+    def git(*args: str) -> None:
+        subprocess.run(["git", "-C", str(tmp_path), *args], check=True, capture_output=True)
+
+    def both() -> tuple[str | None, str]:
+        described = _version._git(tmp_path, *_version.DESCRIBE_ARGUMENTS)
+        return _version.version_from_describe(described), scm.get_version(root=str(tmp_path))
+
+    (tmp_path / "pyproject.toml").write_text('[project]\nname = "RayCrafter"\n')
+    git("init", "-q")
+    git("add", "pyproject.toml")
+    git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "one")
+    git("tag", "v1.2.3")
+    ours, theirs = both()
+    assert ours == theirs == "1.2.3"
+    (tmp_path / "pyproject.toml").write_text('[project]\nname = "RayCrafter"\n# dirty\n')
+    ours, theirs = both()
+    assert ours == theirs and theirs.startswith("1.2.4.dev0+g")
+    git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-am", "two")
+    ours, theirs = both()
+    assert ours == theirs and theirs.startswith("1.2.4.dev1+g")
+
+
 def test_describe_parsing():
     day = datetime.date(2026, 12, 6)
     assert _version.version_from_describe("v0.0.10-26-ge472f74d9", day) == "0.0.11.dev26+ge472f74d9"
@@ -43,7 +71,11 @@ def test_describe_parsing():
         == "0.0.11.dev3+gabc123456.d20261206"
     )
     assert _version.version_from_describe("v0.0.10-0-gabc123456", day) == "0.0.10"
-    assert _version.version_from_describe("v0.0.10-0-gabc123456-dirty", day) == "0.0.10+d20261206"
+    # setuptools-scm's "exact" needs a clean tree: a dirty one on the tag is the next .dev0.
+    assert (
+        _version.version_from_describe("v0.0.10-0-gabc123456-dirty", day)
+        == "0.0.11.dev0+gabc123456.d20261206"
+    )
     assert _version.version_from_describe("nonsense") is None
 
 
