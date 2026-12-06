@@ -42,6 +42,7 @@ from raycrafter.core.black_box_notes import black_box_warnings
 from raycrafter.core.evaluation_plane import evaluated_state, evaluation_plane_text, evaluation_z
 from raycrafter.core.field_colours import field_colours
 from raycrafter.core.fields import chief_ray_angle_deg
+from raycrafter.core.focal_rays import compute_focal_rays
 from raycrafter.core.fold_path import image_orientation_text
 from raycrafter.core.footprint_diagram import headline_text
 from raycrafter.core.model import OpticalModel
@@ -143,14 +144,11 @@ def analysis_card_html(
     draw_body: Callable[[], str],
     width_class: str,
 ) -> str:
-    """The card of an analysis (see ``card_html``). Where it means nothing for the design,
-    the card shrinks to one line: its name and the reason (``core.availability``)."""
+    """The card of an analysis (see ``card_html``). Where it means nothing for the design
+    (``unavailable_reason``, see ``core.availability``) there is no card, and no word of it:
+    "" (Rob, 261206)."""
     if unavailable_reason:
-        return (
-            f'<section class="card span-6 unavailable-card" data-card="{key}" id="card-{key}">'
-            f"<h2>{html.escape(title)}</h2>"
-            f'<p class="unavailable">{html.escape(unavailable_reason)}</p></section>'
-        )
+        return ""
     return card_html(key, title, subtitle_html, draw_body(), width_class)
 
 
@@ -694,7 +692,9 @@ def build_report_html(model: OpticalModel, title: str = "") -> str:
     cards += wavefront_cards(model, psf, sweep)
     cards += [card_html(**card) for card in wavefront_detail_cards(state)]
     cards += colour_cards(model)
-    cards.append(card_html(**seidel_card(state)))
+    seidel = seidel_card(state)
+    if seidel is not None:
+        cards.append(card_html(**seidel))
 
     cards.append(
         card_html(
@@ -711,11 +711,12 @@ def build_report_html(model: OpticalModel, title: str = "") -> str:
     )
 
     cards.append(
-        card_html(
+        analysis_card_html(
             "focal_rays",
             "Rays at focus",
+            compute_focal_rays(state, state.selected_field_index).unavailable_reason,
             "The selected field near the image plane, at every wavelength of the design",
-            figures.figure_to_inline_svg(figures.draw_selected_focal_rays(state)),
+            lambda: figures.figure_to_inline_svg(figures.draw_selected_focal_rays(state)),
             "span-6",
         )
     )

@@ -20,26 +20,27 @@ from raycrafter.core.telecentricity import compute_incident_angles
 from raycrafter.core.wavefront_map import compute_opd_fan, compute_wavefront_map
 from raycrafter.report import aberration_figures, chart_specs, figures
 
-UNAVAILABLE_SUBTITLE = "Not available for this design"
-
 
 def wavefront_detail_cards(state: OpticalState) -> list[dict]:
     """The wavefront map and OPD fan, then the encircled energy and the angle of incidence,
-    two to a row, as keyword arguments of ``html_report.card_html``."""
-    return [
+    two to a row, as keyword arguments of ``html_report.card_html``. A card that means nothing
+    for the design (a collimated output has no image) is left out, with no word of it (Rob)."""
+    cards = [
         _wavefront_map_card(state),
         _opd_fan_card(state),
         _encircled_energy_card(state),
         _incident_angle_card(state),
     ]
+    return [card for card in cards if card is not None]
 
 
-def seidel_card(state: OpticalState) -> dict:
-    """The Seidel diagram across the page, with a table of the coefficients below it."""
+def seidel_card(state: OpticalState) -> dict | None:
+    """The Seidel diagram across the page, with a table of the coefficients below it; None if
+    it means nothing for the design."""
     result = compute_seidel(state)
     title = "Seidel coefficients"
     if result.unavailable_reason:
-        return _unavailable("seidel", title, result.unavailable_reason)
+        return None
     short, long = result.colour_wavelengths_nm
     colour = (
         f"colour between {short:g} and {long:g} nm"
@@ -56,14 +57,6 @@ def seidel_card(state: OpticalState) -> dict:
     return dict(key="seidel", title=title, subtitle_html=subtitle, body=body, width_class="span-6")
 
 
-def _unavailable(key: str, title: str, reason: str, width_class: str = "span-6") -> dict:
-    """A card that only says why its analysis means nothing for this design."""
-    body = f'<p class="unavailable">{html.escape(reason)}</p>'
-    return dict(
-        key=key, title=title, subtitle_html=UNAVAILABLE_SUBTITLE, body=body, width_class=width_class
-    )
-
-
 def _with_orientation(state: OpticalState, subtitle_html: str) -> str:
     """A subtitle with the sentence about a mirrored image, if the folds make it so (as
     ``html_report.with_orientation``, which cannot be imported here: it imports this module)."""
@@ -71,11 +64,11 @@ def _with_orientation(state: OpticalState, subtitle_html: str) -> str:
     return f"{subtitle_html} &middot; {html.escape(note)}" if note else subtitle_html
 
 
-def _wavefront_map_card(state: OpticalState) -> dict:
+def _wavefront_map_card(state: OpticalState) -> dict | None:
     result = compute_wavefront_map(state)
     title = "Wavefront map"
     if result.unavailable_reason:
-        return _unavailable("wavefront_map", title, result.unavailable_reason, "span-3")
+        return None
     against = " &middot; against a plane wave" if result.collimated else ""
     subtitle = (
         f"{field_name(result.field_index)}, {result.wavelength_nm:g} nm &middot; "
@@ -92,11 +85,11 @@ def _wavefront_map_card(state: OpticalState) -> dict:
     )
 
 
-def _opd_fan_card(state: OpticalState) -> dict:
+def _opd_fan_card(state: OpticalState) -> dict | None:
     result = compute_opd_fan(state)
     title = "OPD fan"
     if result.unavailable_reason:
-        return _unavailable("opd_fan", title, result.unavailable_reason, "span-3")
+        return None
     against = " &middot; against a plane wave" if result.collimated else ""
     subtitle = (
         f"{field_name(result.field_index)}, at every wavelength of the design &middot; "
@@ -106,11 +99,11 @@ def _opd_fan_card(state: OpticalState) -> dict:
     return dict(key="opd_fan", title=title, subtitle_html=subtitle, body=body, width_class="span-3")
 
 
-def _encircled_energy_card(state: OpticalState) -> dict:
+def _encircled_energy_card(state: OpticalState) -> dict | None:
     result = compute_encircled_energy(state)
     title = "Encircled energy"
     if result.unavailable_reason:
-        return _unavailable("encircled_energy", title, result.unavailable_reason, "span-3")
+        return None
     curve = "diffraction" if result.diffraction.size else "geometric"
     parts = [f"{field_name(result.field_index)}, {result.wavelength_nm:g} nm"]
     for share in (0.5, 0.8):
@@ -134,11 +127,11 @@ def _encircled_energy_card(state: OpticalState) -> dict:
     )
 
 
-def _incident_angle_card(state: OpticalState) -> dict:
+def _incident_angle_card(state: OpticalState) -> dict | None:
     result = compute_incident_angles(state)
     title = "Angle of incidence against image height"
     if result.unavailable_reason:
-        return _unavailable("incident_angles", title, result.unavailable_reason, "span-3")
+        return None
     parts = [f"{field_name(result.field_index)} swung"]
     largest = result.largest_chief_angle_deg
     if np.isfinite(largest):

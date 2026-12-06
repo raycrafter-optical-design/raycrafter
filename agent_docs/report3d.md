@@ -71,7 +71,8 @@ integration `test_report.py` `test_report_browser.py` (playwright, skipped witho
   the axis is judged on the axis only (`field_angle_deg` = 0; its sweeps run to a default 10° it does not use). No
   spot tile for a collimated output (its RMS radius is the beam's size). `ideal_lenses_only` designs grey the spot,
   focus, Strehl and transmission indicators; `r.comparison_metrics` leaves out the same numbers. An analysis that means nothing
-  (`analysis_card_html` with a reason) is one dashed line: name + reason.
+  for the design (`analysis_card_html` with a reason; the aberration cards, Seidel, and Rays at focus) has no card at all, and
+  a section left empty has no heading or bar entry (261206, Rob).
 - Linking (stage 5): `r.linking` (matplotlib gids `field-N` / `element-N` on the ray diagram, spot and detector
   drawings; `figure_to_inline_svg` turns them into `<g class="linked" data-field|data-element>`), `r.report_linked`
   (`parts_table_html` = the "Parts" card from state + `replacement.focal_length_mm`, `field_legend_html` = the row of
@@ -282,3 +283,14 @@ D: every report page (design, tolerance, comparison, live) is the warm paper loo
 the Theme button, its `localStorage` key and the dark desk colours are gone (the CSS variables stay).
 W: Rob 261206: "The dark mode on web looks bad. Do the beige."
 X: 261206 "Report redesign, stage 2: warm paper look, sections, dark and print" (its dark theme part).
+
+### 261206 Cards that do not apply are left out, with no note (Rob)
+D: an analysis that means nothing for the design (collimated output: encircled energy, angle of incidence, through-focus,
+MTF, PSF, field curvature, rays at focus; ideal lenses and black boxes: Seidel; ...) is not drawn: `analysis_card_html`
+returns "" and `aberration_report` gives None; `group_cards` drops empty cards and so empty sections. The dashed note,
+its CSS and its reason line are gone. The window's tabs are unchanged (still greyed with the reason).
+W: Rob 261206: "Encircled energy and Angle of incidence against image height are not valid for an afocal system, but they
+have report cards"; then "Just don't show the cards or anything about them. If they don't apply, don't waste time telling us."
+X: stage 3 "one-line unavailable analyses" (collapse with a reason). Kept: afocal image-plane plots in mm (spot, ray fan,
+RMS vs field, field of view) still show; the header's indicator links may point at a card left out.
+N: the worked telescope examples have an eye as the last lens, so they focus on the retina and keep every card.

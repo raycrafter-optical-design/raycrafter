@@ -114,9 +114,10 @@ def test_agents_plots_and_the_report_give_the_reason():
         (axes,) = figures.draw_named_plot(state, kind).axes
         assert "collimated" in axes.get_title() and not axes.lines
     page = build_report_html(model)
-    assert page.count('<p class="unavailable">No focus: the output is collimated</p>') == 2
-    # The PSF and the encircled energy (#229) both say why.
-    assert page.count('<p class="unavailable">No diffraction image') == 2
+    # No card, and no word of it, for what means nothing here (Rob, 261206).
+    assert 'class="unavailable' not in page and "unavailable-card" not in page
+    for key in ("through_focus", "field", "psf", "encircled_energy", "incident_angles"):
+        assert f'data-card="{key}"' not in page
 
 
 def telescope(spacing_error_mm: float) -> Bench:
