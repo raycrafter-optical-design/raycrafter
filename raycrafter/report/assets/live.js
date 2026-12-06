@@ -4,8 +4,8 @@
 (() => {
   const RETRY_MS = 3000;
   const shown = Number(document.currentScript.dataset.revision); // what this page shows
-  const notice = document.getElementById('live-notice');
-  const liveText = notice.textContent;
+  const saveButton = document.getElementById('save-button');
+  if (saveButton) saveButton.addEventListener('click', () => { location.href = 'download'; });
   let latest = shown;
 
   function reloadIfOutOfDate() {
@@ -19,10 +19,8 @@
         const response = await fetch('revision?after=' + latest);
         if (!response.ok) throw new Error(response.statusText);
         latest = Number(await response.text());
-        notice.textContent = liveText;
         reloadIfOutOfDate();
       } catch (error) {
-        notice.textContent = 'RayCrafter cannot be reached, so this page is no longer updated';
         await new Promise(resolve => setTimeout(resolve, RETRY_MS));
       }
     }

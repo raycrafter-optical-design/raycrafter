@@ -4,7 +4,7 @@
 `r.*` (incl. `r/assets/`: three.js 0.160.0), `c.scene`, `c.plot_geometry`, `c.fold_path`,
 `c.folded_drawing`. GUI ends:
 `g.report_actions`, `g.view_3d` (gui.md).
-Tests: unit `test_comparison_summary` `test_tolerance_charts` `test_report_linked` `test_report_header` `test_report_sections` `test_chart_specs` `test_scene` `test_plot_geometry` `test_fold_path` `test_folded_drawing` `test_black_box_stamp` `test_live_report`
+Tests: unit `test_comparison_summary` `test_tolerance_charts` `test_report_linked` `test_report_header` `test_report_sections` `test_chart_specs` `test_scene` `test_plot_geometry` `test_fold_path` `test_folded_drawing` `test_black_box_stamp` `test_live_report` (+ `test_report_browser`: live Save)
 `test_view_3d`;
 integration `test_report.py` `test_report_browser.py` (playwright, skipped without a browser) `test_tolerance_run.py` (tolerance report, worker, Monte Carlo); gui `test_report_3d`.
 
@@ -152,6 +152,8 @@ integration `test_report.py` `test_report_browser.py` (playwright, skipped witho
   (every `PARTIAL_EVERY_BUILDS` builds, then finished; `write_page` replaces it whole).
 - `r.live_report` (`LiveReport`: keeps one report current) -> `r.report_process` (builds reports
   in a separate Python process, `raycrafter.worker_process`) and `r.live_server` (serves it on 127.0.0.1; page reloads).
+  The served page has no floating bar: `live_page` adds a "Save" button to the top bar (before Print; `live.js` sends it
+  to `download`, a file named `<design>_<date>.html` without `live.js`, so it never polls). The saved/static report has no Save.
 - `r.comparison`: page of named designs side by side (`build_comparison_html`; rows of plots
   share limits, `share_axis_limits`; plots with nothing drawn are left out; a click enlarges,
   `assets/compare.js`; a click on a row title folds the row); rays at focus at each design's
@@ -294,3 +296,16 @@ W: Rob 261206: the spot should refer to the same worst case as the Strehl ratio,
 ### 261206 No plot for an analysis with no data (Rob)
 D: the design report leaves out a card whose result has an `unavailable_reason` instead of drawing an empty figure titled with it: transmission and pulse dispersion (a black box has no glass, #289: `r.glass_report.glass_cards` also skips their spectra, so nothing is in the chart data or the Data download), field of view, RMS against field, vignetting, rays at focus, footprint diagram and the three colour cards. Nothing says it is missing. Cards that already used `analysis_card_html` or the aberration cards' note are left to the work on that mechanism. The comparison page already drops a row no design can draw (`_missing_cell` for a design that cannot); the core computes the same as before. `figures.focus_label` is public.
 W: Rob 261206: "do not make plots for which there are no data, e.g. not make the transmission and GDD plots if those numbers were not calculated"; then "if they don't apply, don't waste time telling us they don't apply".
+
+### 261206 Live report: no floating bar, Save in the top bar (Rob)
+D: the live report's floating bar ("Updates as the design changes..." and "Save a copy to share") is gone; the notice and the
+"cannot be reached" text with it. "Save" sits top right (Data, Save, Print) and downloads the offline copy, named after the design
+and the date. The static report never had the bar; it has no Save (it already is the file).
+W: Rob 261206: "Remove the text ... Add a 'save' option to the top right and get rid of the floating bar."
+
+### 261206 The report has no Tutorial card or switch (Rob)
+D: the design report's Tutorial switch (header), the Tutorial card (teaching overlays on the ray diagram, one "?" per item), its CSS/JS and the
+`raycrafter-tutorial` localStorage key are gone. The overlays stay for the GUI's teaching mode, `Bench.teaching_overlays` and the MCP tool
+(`c.overlays`, `draw_annotations`, `teaching_explanation`).
+W: Rob 261206: "Get rid of the tutorial card and checkbox. It is not helpful enough."
+X: 261129 "Teaching overlays" (the report half).

@@ -53,15 +53,9 @@ header .when { margin: 4px 0 0; color: var(--page-muted); font-size: 14px; }
 #viewer3d canvas { display: block; }
 #viewer3d-message { position: absolute; inset: 0; margin: auto; height: 1.5em; text-align: center; color: var(--muted); font-size: 14px; }
 #viewer3d-message[hidden] { display: none; }
-.live-bar {
-  position: fixed; right: 16px; bottom: 16px; z-index: 5; display: flex; gap: 14px; padding: 7px 16px;
-  background: var(--surface); border: 1px solid var(--line); border-radius: 999px; font-size: 13px; color: var(--muted);
-  box-shadow: 0 4px 16px rgba(16, 24, 40, 0.12);
-}
-.live-bar a { color: var(--accent); text-decoration: none; }
 footer { margin-top: 32px; font-size: 12px; color: var(--page-muted); text-align: center; }
 @media (max-width: 960px) { .span-2, .span-3 { grid-column: span 6; } main { padding: 28px 16px 40px; } }
-@media print { body { background: var(--surface); } .help, #explain, .views, .live-bar { display: none; } .card { box-shadow: none; } }
+@media print { body { background: var(--surface); } .help, #explain, .views { display: none; } .card { box-shadow: none; } }
 /* Tables of numbers under a plot (transmission and dispersion, #88, #87). */
 table.data { width: 100%; margin-top: 10px; border-collapse: collapse; font-size: 12.5px; font-variant-numeric: tabular-nums; }
 table.data th { text-align: left; font-weight: 600; color: var(--muted); border-bottom: 1px solid var(--line); padding: 3px 8px 3px 0; }
@@ -82,12 +76,6 @@ p.unavailable { margin: 0; font-size: 14px; color: var(--muted); }
 .card.unavailable-card h2 { margin: 0; font-size: 14px; font-weight: 600; color: var(--text-2); }
 ul.notes { margin: 10px 0 0; padding-left: 18px; font-size: 12.5px; color: var(--muted); }
 p.pulses { margin: 8px 0 0; font-size: 13px; }
-/* The Tutorial switch and card (teaching overlays, #85). */
-.tutorial-switch { margin-left: 14px; font-size: 14px; color: var(--text); cursor: pointer; }
-.card.tutorial { display: none; }
-body.tutorial-on .card.tutorial { display: block; }
-.teach-items { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
-.help.teach { width: auto; height: auto; border-radius: 13px; padding: 4px 11px; font-size: 12.5px; }
 /* The tolerance report (#252): the verdict, and the status of each holder. */
 .verdict p.headline { margin: 0 0 10px; font-size: 16px; }
 .verdict h3 { margin: 14px 0 4px; font-size: 14px; font-weight: 620; }
@@ -190,7 +178,6 @@ nav.sections .tools button:hover, nav.sections .tools button:focus-visible { col
   font-size: 13px; font-weight: 400; color: var(--page-muted); font-variant-numeric: tabular-nums; }
 .part.folded .part-body { display: none; }
 .print-picture { display: none; }
-header .tutorial-switch { color: var(--page-text); }
 .chip, .card { color: var(--text); }
 @media (max-width: 960px) {
   nav.sections { padding: 6px 12px; }
@@ -207,7 +194,7 @@ header .tutorial-switch { color: var(--page-text); }
   .part-head { break-after: avoid; }
   #viewer3d canvas { display: none; }
   .print-picture { display: block; width: 100%; height: auto; }
-  header, header .when, header .tutorial-switch, .part-toggle, .part-toggle .reading, footer { color: #000; }
+  header, header .when, .part-toggle, .part-toggle .reading, footer { color: #000; }
 }
 
 /* The top of the design report (stage 3): key numbers, indicators, the specification. */

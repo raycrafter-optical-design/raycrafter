@@ -539,7 +539,7 @@ turning the side view into the close-up, or a separate window.
 
 ### 261129 Teaching overlays: one list, drawn by app and report (#85)
 D: `c.overlays` computes them; SV (`g.teaching_overlays`, View menu, four groups) and report
-(Tutorial switch, a card with a "?" per item) draw the same list. With no stop chosen the front
+(a Tutorial card in the report until 261206) draw the same list. With no stop chosen the front
 of the first lens stands in, and says so (Rob's choice). Pupils from near-axis rays through the
 stop, not OL's EPL/XPL, which need OL's own aperture set up.
 W: as in the issue. Cost when on: ~2x the fast trace (17 vs 8 ms, 6 lenses, M-series), paid
