@@ -265,3 +265,21 @@ def test_nearest_focus_button_is_an_icon_with_a_tooltip(window):
     assert button.accessibleName() == "Nearest focus"
     assert "nearest focus" in button.toolTip()
     assert button.height() <= window.evaluation_bar.separate_box.height() + 4
+
+
+def test_the_greyed_z_box_shows_the_image_plane(window, application):
+    """While the box is unticked the evaluation is at the image plane, so the greyed z box says
+    where that is (not 0, nor where the separate plane last was)."""
+    bar = window.evaluation_bar
+    redraw(window, application)
+    assert round(bar.z_box.value(), 1) == round(window.model.state.image_z, 1)
+
+    bar.separate_box.setChecked(True)
+    redraw(window, application)
+    separate_z_mm = window.model.evaluation_z()
+    assert separate_z_mm is not None and round(bar.z_box.value(), 1) == round(separate_z_mm, 1)
+    assert round(separate_z_mm, 1) != round(window.model.state.image_z, 1)
+
+    bar.separate_box.setChecked(False)
+    redraw(window, application)
+    assert round(bar.z_box.value(), 1) == round(window.model.state.image_z, 1)

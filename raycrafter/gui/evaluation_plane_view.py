@@ -232,14 +232,17 @@ class EvaluationPlaneBar(QWidget):
         self.nearest_button.clicked.connect(lambda _checked: self.nearest_focus_requested.emit())
 
     def show_model(self, model: OpticalModel) -> None:
-        """Show whether the plane is separate and where, without reporting it as a change."""
+        """Show whether the plane is separate and where, without reporting it as a change.
+        While it is not, the greyed z box shows the image plane's z: that is where the
+        evaluation is then."""
         z_mm = model.evaluation_z()
+        shown_mm = model.state.image_z if z_mm is None else z_mm
         for widget in (self.separate_box, self.z_box):
             widget.blockSignals(True)
         self.separate_box.setChecked(z_mm is not None)
         self.separate_box.setEnabled(bool(model.state.lenses))
-        if z_mm is not None and round(z_mm, 1) != round(self.z_box.value(), 1):
-            self.z_box.setValue(z_mm)
+        if round(shown_mm, 1) != round(self.z_box.value(), 1):
+            self.z_box.setValue(shown_mm)
         for widget in (self.separate_box, self.z_box):
             widget.blockSignals(False)
         self.settings.setEnabled(z_mm is not None)
