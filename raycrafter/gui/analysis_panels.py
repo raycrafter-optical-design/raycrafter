@@ -40,6 +40,7 @@ from raycrafter.core.plot_geometry import (
     MAPPING_NAMES,
     distortion_limit_percent,
     distortion_title,
+    field_curvature_axis,
     field_name,
     grid_polylines,
     largest_magnitude,
@@ -343,7 +344,7 @@ class FieldCurvaturePanel(pg.PlotWidget):
 
     def __init__(self) -> None:
         super().__init__()
-        style_plot(self, "focus shift from image plane (mm)", "field angle (deg)")
+        style_plot(self, "focus shift from image plane (um)", "field angle (deg)")
         plot = self.getPlotItem()
         plot.setTitle("Best focus against field angle", size=TITLE_SIZE)
         plot.setYRange(0, FIELD_CURVATURE_MAX_ANGLE, padding=0.02)
@@ -382,17 +383,20 @@ class FieldCurvaturePanel(pg.PlotWidget):
             "No field curvature (hover for why)",
         )
         self.current_angle_line.setVisible(not curvature.unavailable_reason)
-        # Angles with too little light are NaN; connect="finite" leaves gaps there.
-        self.tangential_curve.setData(
-            curvature.tangential_shift, curvature.angles, connect="finite"
-        )
-        self.sagittal_curve.setData(curvature.sagittal_shift, curvature.angles, connect="finite")
         self.current_angle_line.setValue(abs(field_angle))
 
-        largest_shift = largest_magnitude(
-            curvature.tangential_shift, curvature.sagittal_shift, floor=0.5
+        largest_shift = largest_magnitude(curvature.tangential_shift, curvature.sagittal_shift)
+        scale, unit, half_range = field_curvature_axis(largest_shift)
+        # Angles with too little light are NaN; connect="finite" leaves gaps there.
+        self.tangential_curve.setData(
+            curvature.tangential_shift * scale, curvature.angles, connect="finite"
         )
-        self.getPlotItem().setXRange(-largest_shift * 1.1, largest_shift * 1.1, padding=0)
+        self.sagittal_curve.setData(
+            curvature.sagittal_shift * scale, curvature.angles, connect="finite"
+        )
+        plot = self.getPlotItem()
+        plot.setLabel("bottom", f"focus shift from image plane ({unit})")
+        plot.setXRange(-half_range, half_range, padding=0)
 
 
 def _show_availability(panel: pg.PlotWidget, title: str, reason: str, short: str) -> None:
@@ -400,12 +404,6 @@ def _show_availability(panel: pg.PlotWidget, title: str, reason: str, short: str
     title and give the reason on hovering."""
     panel.getPlotItem().setTitle(short if reason else title, size=TITLE_SIZE)
     panel.setToolTip(reason)
-
-
-def _show_plain_numbers(plot_widget: pg.PlotWidget) -> None:
-    """Stop pyqtgraph rescaling an axis with small values and adding "(x0.001)" to its label."""
-    for axis_name in ("bottom", "left"):
-        plot_widget.getPlotItem().getAxis(axis_name).enableAutoSIPrefix(False)
 
 
 class DistortionPanel(QWidget):
@@ -479,7 +477,6 @@ class DistortionPanel(QWidget):
         """The plot of the ideal and real grids, with its two curves."""
         plot_widget = pg.PlotWidget()
         style_plot(plot_widget, "image x (mm)", "image y (mm)")
-        _show_plain_numbers(plot_widget)
         plot = plot_widget.getPlotItem()
         plot.setAspectLocked(True)
         self.ideal_curve = plot.plot(
@@ -494,7 +491,6 @@ class DistortionPanel(QWidget):
         """The plot of distortion (x) against object height or field angle (y)."""
         plot_widget = pg.PlotWidget()
         style_plot(plot_widget, "distortion (%)", "object height (mm)")
-        _show_plain_numbers(plot_widget)
         plot = plot_widget.getPlotItem()
         plot.addLine(x=0, pen=pg.mkPen(palette.FAINT))
         self.selected_height_line = plot.addLine(

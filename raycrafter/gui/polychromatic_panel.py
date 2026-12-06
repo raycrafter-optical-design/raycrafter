@@ -177,8 +177,6 @@ def _plot(x_label: str, y_label: str) -> pg.PlotWidget:
     """A plot with the shared look, its axes in the units of their labels."""
     widget = pg.PlotWidget()
     style_plot(widget, x_label, y_label)
-    for axis_name in ("bottom", "left"):
-        widget.getPlotItem().getAxis(axis_name).enableAutoSIPrefix(False)
     return widget
 
 

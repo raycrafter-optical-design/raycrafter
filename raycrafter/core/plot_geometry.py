@@ -1031,6 +1031,25 @@ def ray_fan_limit_um(largest_error_mm: float) -> float:
     return max(largest_error_mm * 1000.0 * 1.15, 1.0)
 
 
+FIELD_CURVATURE_PADDING = 1.2  # the axis reaches 20% beyond the largest shift
+FIELD_CURVATURE_MIN_HALF_SPAN_UM = 5.0  # so a perfect system is not zoomed into noise
+
+
+def field_curvature_axis(largest_shift_mm: float) -> tuple[float, str, float]:
+    """The unit and half-range for the field curvature plot's focus shift axis.
+
+    Returns ``(scale, unit, half_range)``: multiply the shifts in mm by ``scale`` to plot them in
+    ``unit``, and show ``-half_range`` to ``half_range``. Shifts below 1 mm are shown in um, so
+    that a well corrected design's curves are readable, and larger ones in mm. The range is
+    symmetric about zero, 20% beyond the data, and never narrower than +-5 um.
+    """
+    if largest_shift_mm < 1.0:
+        scale, unit, floor = 1000.0, "um", FIELD_CURVATURE_MIN_HALF_SPAN_UM
+    else:
+        scale, unit, floor = 1.0, "mm", 0.0  # the padded data is already wider than 5 um
+    return scale, unit, max(largest_shift_mm * scale * FIELD_CURVATURE_PADDING, floor)
+
+
 def percent_text(fraction: float) -> str:
     """A share of the light as readouts show it, e.g. "84.1%"; "-" if there is none."""
     return "-" if not np.isfinite(fraction) else f"{100.0 * fraction:.1f}%"

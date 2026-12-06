@@ -342,8 +342,6 @@ def _picture_plot() -> tuple[pg.PlotWidget, pg.ImageItem]:
     plot = widget.getPlotItem()
     plot.showGrid(x=False, y=False)
     plot.setAspectLocked(True)
-    for axis_name in ("bottom", "left"):
-        plot.getAxis(axis_name).enableAutoSIPrefix(False)
     item = pg.ImageItem(axisOrder="row-major")
     plot.addItem(item)
     return widget, item

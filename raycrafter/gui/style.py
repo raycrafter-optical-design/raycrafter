@@ -375,6 +375,9 @@ def style_plot(
     plot.showGrid(x=True, y=True, alpha=0.15)
     plot.setLabel("bottom", x_label)
     plot.setLabel("left", y_label)
+    # Never let pyqtgraph rescale an axis and add "(x0.001)" to its label: the labels give the unit.
+    for axis_name in ("bottom", "left"):
+        plot.getAxis(axis_name).enableAutoSIPrefix(False)
     # Wheel events are sent to the viewport, so the filter goes there. It is parented to the
     # viewport so that it lives as long as the plot does.
     if not zoomable:
