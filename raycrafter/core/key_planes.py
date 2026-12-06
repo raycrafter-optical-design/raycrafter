@@ -429,7 +429,7 @@ def move_to(state: OpticalState, element_index: int, front_z: float) -> list[int
         if abs(trial.elements[index].z - before) <= MOVE_TOLERANCE_MM and step is None:
             break
     if abs(trial.elements[index].z - front_z) > MOVE_TOLERANCE_MM:
-        box_reason = moving.box_swap_refusal(trial, index, front_z)  # a box needs air (#270)
+        box_reason = moving.box_move_refusal(trial, index, front_z)  # a box needs air (#270)
         if box_reason is not None:
             raise ValueError(box_reason)
         raise ValueError(

@@ -61,8 +61,21 @@ def move_element(
     list of int or None
         If the order changed, the new order as a list of old indices, so the caller can
         reorder anything it keeps per element. None when the order is unchanged.
+
+    A move that would leave a black box beside an immersion medium is not made at all
+    (``box_move_refusal``, #270): the media stay with their gaps, so a box carried past a lens,
+    or past an iris or mirror that separates two media, may end up beside one.
     """
     placement.check_position(requested_front_z)
+    if box_move_refusal(state, element_index, requested_front_z) is not None:
+        return None
+    return _move_unchecked(state, element_index, requested_front_z)
+
+
+def _move_unchecked(
+    state: OpticalState, element_index: int, requested_front_z: float
+) -> list[int] | None:
+    """``move_element`` without the black-box check."""
     members = gaps.block_indices(state, element_index)
     loose = _loose_apertures(state)
     is_loose = _contains(loose, state.elements[element_index])
@@ -298,24 +311,21 @@ def _exchange_blocks(
     elements[low : high + 1] = right_block + left_block
 
 
-def box_swap_refusal(
+def box_move_refusal(
     state: OpticalState, element_index: int, requested_front_z: float
 ) -> str | None:
-    """Why dragging an element towards ``requested_front_z`` cannot swap it with its neighbour:
-    the swap would put a black box beside an immersion medium (#270). None if that is not the
-    reason. The bench is not changed."""
+    """Why moving an element towards ``requested_front_z`` (as ``move_element`` would) is
+    refused: it would leave a black box beside an immersion medium (#270). None if it would not.
+    The move is tried on a copy; the bench is not changed."""
     if not any(getattr(element, "black_box", None) for element in state.elements):
         return None
-    members = gaps.block_indices(state, element_index)
-    towards_back = requested_front_z > state.elements[element_index].z
-    neighbour = members[-1] + 1 if towards_back else members[0] - 1
-    if not 0 <= neighbour < len(state.elements):
-        return None
-    other = gaps.block_indices(state, neighbour)
-    left, right = (members, other) if towards_back else (other, members)
     trial = copy.copy(state)
     trial.elements = [copy.copy(element) for element in state.elements]
-    _exchange_blocks(trial, left, right)
+    trial.assembly_names = dict(state.assembly_names)
+    try:
+        _move_unchecked(trial, element_index, requested_front_z)
+    except ValueError:  # the move itself will say why
+        return None
     return black_box_medium_problem(trial)
 
 
@@ -339,10 +349,7 @@ def _try_swap(
     first, last = left_members[0], right_members[-1]
     old_start_z, old_back_z = before[first].z, before[last].back_z
     _exchange_blocks(state, left_members, right_members)
-    # The media stay with their gaps, so a swap may put a box beside an immersion medium (#270)
-    if black_box_medium_problem(state) is None and _fit_between_neighbours(
-        state, first, last, clearances, old_start_z
-    ):
+    if _fit_between_neighbours(state, first, last, clearances, old_start_z):
         if state.image_gap_locked and last == len(before) - 1:
             state.image_z += state.elements[last].back_z - old_back_z
         placement.keep_source_gap(state, gap_from_source_mm)

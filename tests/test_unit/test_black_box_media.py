@@ -154,3 +154,28 @@ def test_an_iris_between_water_and_a_box_is_held_rather_than_moved_away():
     before = [(element.name, element.z, element.medium_after) for element in state.elements]
     assert model.move_element(2, 10.0) is None  # in front of the first lens
     assert [(e.name, e.z, e.medium_after) for e in state.elements] == before
+
+
+def test_a_box_cannot_be_carried_past_an_iris_with_water_behind_it():
+    """A set iris parts the air in front of it from the water behind; the media stay with their
+    gaps, so a box dragged past it would have the water in front of it (found by fuzzing the
+    moves: not only a swap with a lens does this)."""
+    from raycrafter.core import moving
+
+    model = OpticalModel()
+    model.state.fields = [BeamField(diameter_mm=4.0, wavelength_nm=850.0)]
+    model.state.elements.clear()
+    model.insert_elements([model.make_lens(PART, front_z=30.0)])
+    model.insert_elements([model.make_aperture(120.0, 10.0)])
+    model.insert_elements([model.make_lens("AC254-050-A", front_z=250.0)])
+    model.set_gap_medium(1, WATER)  # from the iris to the lens
+    state = model.state
+    before = [(element.name, element.z, element.medium_after) for element in state.elements]
+    wanted_z = 150.0  # behind the iris
+
+    assert NEEDS_AIR in moving.box_move_refusal(state, 0, wanted_z)
+    assert model.move_element(0, wanted_z) is None
+    assert [(e.name, e.z, e.medium_after) for e in state.elements] == before
+    with pytest.raises(ValueError, match=NEEDS_AIR):
+        model.move_to(0, wanted_z)
+    assert [(e.name, e.z, e.medium_after) for e in state.elements] == before

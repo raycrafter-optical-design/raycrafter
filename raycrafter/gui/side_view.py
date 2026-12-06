@@ -1057,7 +1057,7 @@ class SideView(pg.PlotWidget):
         self.guide.arrived(wanted_z, element.z)
         if new_order is None and abs(element.z - wanted_z) > 1e-6:
             # Held back: if a black box is the reason (it needs air on both sides), say so (#270)
-            reason = moving.box_swap_refusal(self.model.state, index, wanted_z)
+            reason = moving.box_move_refusal(self.model.state, index, wanted_z)
             if reason is not None:
                 self.message_requested.emit(reason)
         if new_order is not None:
