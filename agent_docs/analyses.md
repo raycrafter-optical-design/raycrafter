@@ -173,7 +173,10 @@ choose, as Zemax's plot, else -1 to 1) and
     `optic.aberrations.third_order()` on `build_optic_for_beam` or `build_optic_for_object` with the largest
     fld as full field and every fld wavelength added; OL's sums are minus Welford's, so turned
     round (`test_seidel`: S4 = H^2 c dn/(n n'), CL = h^2 phi/V, W040 = -rim OPD at paraxial
-    focus). An even asphere's r^4 term A4 is added by `_asphere_terms` (OL's third-order conic
+    focus). OL's marginal ray is positive at the stop, Welford's at the entrance pupil: through a
+    stop that images the pupil inverted (behind an intermediate image) S2, S5 and CT
+    (`ODD_IN_MARGINAL_RAY`) are turned round (`_marginal_ray_starts_below_axis`; Zemax's sums on
+    evaluation_plane_stop_behind). An even asphere's r^4 term A4 is added by `_asphere_terms` (OL's third-order conic
     term has only K): 8 A4 dn h^p hbar^q to S1, S2, S3, S5 (p,q = 4,0; 3,1; 2,2; 1,3), so the stop
     shift is built in and a flat aspheric face works (#237; `test_seidel` against Zemax's
     per-surface table on AL2550G, both ways round). r^6 and up are beyond third order; the r^2
