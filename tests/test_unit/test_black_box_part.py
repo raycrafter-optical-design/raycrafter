@@ -18,7 +18,7 @@ from raycrafter.core.seidel import BLACK_BOX_REASON, compute_seidel
 from raycrafter.core.state import BeamField, OpticalState, state_from_dict, state_to_dict
 from raycrafter.core.tolerances import BLACK_BOX_BASIS, lens_tolerances
 from raycrafter.lenscatalog import vendors, whitebox
-from raycrafter.lenscatalog.catalog import SCAN_LENSES
+from raycrafter.lenscatalog.catalog import MICROSCOPE_OBJECTIVES, SCAN_LENSES
 
 PART = "Thorlabs LSM54-850"
 INPUT_PLANE_Z_MM = 0.0  # where the bench puts the box's input plane (the scan mirror)
@@ -40,7 +40,12 @@ def bench(*angles_deg: float, wavelength_nm: float = 850.0) -> OpticalState:
 
 def test_the_packaged_boxes_are_listed_under_whitebox_by_maker_and_part():
     entries = whitebox.load_lenses()
-    assert set(entries) == {"Thorlabs LSM04-BB", "Thorlabs LSM54-850", "Thorlabs SL50-2P2"}
+    assert set(entries) == {
+        "Pacific Optica Cousa",
+        "Thorlabs LSM04-BB",
+        "Thorlabs LSM54-850",
+        "Thorlabs SL50-2P2",
+    }
     entry = vendors.load_catalog()[PART]
     assert entry.vendor == "Whitebox"
     assert entry.category == SCAN_LENSES
@@ -48,6 +53,56 @@ def test_the_packaged_boxes_are_listed_under_whitebox_by_maker_and_part():
     assert entry.focal_length == pytest.approx(
         whitebox.surrogate(PART).paraxial(0.85)["effective_focal_length_mm"], rel=1e-3
     )
+
+
+def test_the_cousa_objective_is_a_microscope_objective_with_the_vendors_focal_length():
+    """Pacific Optica's Cousa (evaluation #26): its Zemax file gives EFL 20.0097 mm at 920 nm."""
+    part = "Pacific Optica Cousa"
+    entry = vendors.load_catalog()[part]
+    assert (entry.vendor, entry.category) == ("Whitebox", MICROSCOPE_OBJECTIVES)
+    assert entry.coating_range_nm == pytest.approx((800.0, 1300.0))
+    assert entry.focal_length == pytest.approx(20.01, rel=2e-3)
+    surrogate = whitebox.surrogate(part)
+    assert surrogate.paraxial(0.92)["effective_focal_length_mm"] == pytest.approx(20.0097, abs=1e-3)
+    # Fitted at the lowest polynomial order whose held-out path error is within 0.001 waves
+    choice = surrogate.source["transfer_order"]
+    assert choice["order"] == 9
+    assert choice["path_max_waves_by_order"]["9"] <= choice["target_waves"] == 1e-3
+
+
+def test_cousa_is_placed_on_a_bench_and_traces_a_beam_to_its_focus():
+    part = "Pacific Optica Cousa"
+    surrogate = whitebox.surrogate(part)
+    box = make_lens(vendors.load_catalog()[part], INPUT_PLANE_Z_MM + surrogate.lens_front_z_mm)
+    state = OpticalState(
+        elements=[box],
+        image_z=INPUT_PLANE_Z_MM + surrogate.image_z_mm,
+        fields=[BeamField(diameter_mm=20.0, angle_deg=0.0, wavelength_nm=920.0)],
+    )
+    optic = build_optic(state)
+    assert box.is_black_box
+    assert float(optic.paraxial.f2()) == pytest.approx(20.0097, abs=1e-3)
+    # A collimated beam of the file's own width reaches the image (about 20 mm behind the box)
+    rays = trace_rays(
+        optic, launch_rays(state, state.fields[0], optic, np.array([0.0, 0.9]), np.zeros(2))
+    )
+    assert np.all(np.isfinite(np.asarray(rays.y)))
+    assert np.abs(np.asarray(rays.y)).max() < 0.05
+
+
+def test_cousa_refuses_a_beam_outside_800_to_1300_nm():
+    part = "Pacific Optica Cousa"
+    model = OpticalModel()
+    model.state.fields[0].wavelength_nm = 555.0
+    with pytest.raises(ValueError, match="known only from 800 to 1300 nm"):
+        model.add_lens(part)
+
+    model.set_field_value(0, "wavelength_nm", 920.0)
+    model.add_lens(part)
+    for outside_nm in (780.0, 1350.0):
+        with pytest.raises(ValueError, match=f"a beam is at {outside_nm:g} nm"):
+            model.set_field_value(0, "wavelength_nm", outside_nm)
+    assert model.state.fields[0].wavelength_nm == 920.0  # put back
 
 
 def test_a_box_is_as_long_as_its_body():
