@@ -1,7 +1,7 @@
 # dev: tooling, tests, CI, branches, releases, OL upgrades, Zemax checks
 
 ## Scope
-`pyproject.toml` `uv.lock` `.pre-commit-config.yaml` `.github/workflows/test_and_deploy.yml`
+`raycrafter._version` `pyproject.toml` `uv.lock` `.pre-commit-config.yaml` `.github/workflows/test_and_deploy.yml`
 `tests/` layout and `tests/conftest.py`, `optiland_fix.md` `Changelog.md`. Workflow rules:
 CLAUDE.md (authoritative).
 
@@ -23,7 +23,9 @@ CLAUDE.md (authoritative).
 - CI (`test_and_deploy.yml`): lint + tests on Linux, Python 3.12, Qt offscreen with apt libs;
   runs on pushes to `main`, PRs, tags, manual. Not on `dev` or feature branches.
 - `main` <- `dev` (long jobs) <- feature branches (risky work). PRs target `dev`.
-- Versions: setuptools-scm from tags; pushing `vX.Y.Z` publishes to PyPI (Trusted Publishing).
+- Versions: setuptools-scm from tags; pushing `vX.Y.Z` publishes to PyPI (Trusted Publishing). `raycrafter._version` makes
+  `__version__` (About box, `state` header) come from git when run from a checkout (editable
+  installs go stale), else from metadata; tests: `tests/test_unit/test_version.py`.
   Merging to `main`, tagging, releasing: Rob's explicit approval.
 
 ## OL
@@ -111,3 +113,12 @@ were lost from the record.
 D: such a fix gets a `designs/from_raycrafter/` bench there; re-run every 2-3 releases for now,
 every release eventually; Rob starts the runs (CLAUDE.md, "Tests"). Rob asked.
 W: public, shows what works, and catches drift; our own tests only compare with ourselves.
+
+### 261206 `__version__` from git in a checkout (`raycrafter/_version.py`)
+D: if the package sits in a git work tree whose root has our `pyproject.toml` (and `.git`),
+`__version__` = our own `git describe` parse (setuptools-scm's string; a test compares), else
+installed metadata. No `.git` (wheel): no subprocess. Git gets 2 s; nothing raises.
+W: an editable install keeps the version stamped at install time and `uv run` does not re-stamp it,
+so Rob's About box said 0.0.9.devN after v0.0.10. Rob approved. setuptools-scm stays dev-only and is
+not called at runtime (review 16: 16 ms import + 40-160 ms, git timeout 40 s; describe ~12 ms).
+N: the old `.gitignore` line `**/_version.py` (for a setuptools-scm version file we never wrote) is gone.

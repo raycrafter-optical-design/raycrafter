@@ -8,6 +8,7 @@ from PyQt6.QtGui import QContextMenuEvent, QDesktopServices, QKeySequence
 from PyQt6.QtTest import QTest
 from PyQt6.QtWidgets import QAbstractSpinBox, QInputDialog, QLineEdit
 
+import raycrafter
 from raycrafter.core.key_planes import all_focal_planes
 from raycrafter.gui.about_dialog import DOCS_URL, PROJECT_URL, AboutDialog
 from raycrafter.gui.app import fit_to_screen
@@ -135,6 +136,7 @@ def test_about_box_shows_the_project_link(application):
     about = AboutDialog()
     assert "RayCrafter" in about.text_label.text()
     assert PROJECT_URL in about.text_label.text()
+    assert f"Version {raycrafter.__version__}" in about.text_label.text()
     about.close()
 
 
