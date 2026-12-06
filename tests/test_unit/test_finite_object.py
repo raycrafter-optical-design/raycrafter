@@ -208,6 +208,24 @@ def test_switching_to_object_points_keeps_each_chief_ray_angle():
     assert model.state.fields[0].angle_deg == pytest.approx(2.0)
 
 
+def test_the_object_goes_at_the_front_focus_for_the_selected_fields_wavelength():
+    """#273 review: the lens measured on its own carries the design's wavelengths and selection."""
+
+    def source_z_after_switch(wavelengths_nm: list[float], selected: int) -> float:
+        model = OpticalModel()  # its default lens, far enough along for its front focus
+        model.state.lenses[0].z = 400.0
+        model.state.fields = [BeamField(wavelength_nm=nm) for nm in wavelengths_nm]
+        model.state.selected_field_index = selected
+        model.state.source_z = model.state.lenses[0].z
+        model.set_finite_object(True)
+        return model.state.source_z
+
+    blue, red = source_z_after_switch([450.0], 0), source_z_after_switch([850.0], 0)
+    assert abs(blue - red) > 0.1  # the glass's dispersion moves the front focal point
+    assert source_z_after_switch([450.0, 850.0], 1) == pytest.approx(red)
+    assert source_z_after_switch([450.0, 850.0], 0) == pytest.approx(blue)
+
+
 def test_switching_with_the_source_on_the_lens_puts_the_object_at_its_front_focus():
     model = OpticalModel()
     model.state.elements = [make_paraxial_lens(40.0, z=100.0)]
