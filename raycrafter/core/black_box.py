@@ -167,7 +167,10 @@ class Surrogate:
     provenance : str
         How it was made (what was sampled, by what).
     source : dict
-        Where the vendor's file came from (vendor, part, archive and its SHA-256).
+        Where the fit came from, as the packaged records hold it: the vendor archive's file
+        name (``archive``, no hash), the OpticStudio version that traced the rays
+        (``opticstudio``), and the fit's checks (``domain_sampled``,
+        ``interpolation_leave_one_out``, ``zemax_reference_rays``).
     domain : Domain
         The rays it was fitted to, on the input plane.
     lens_front_z_mm, output_plane_z_mm, image_z_mm : float

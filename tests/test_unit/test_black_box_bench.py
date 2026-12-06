@@ -152,3 +152,30 @@ def test_element_info_says_whether_a_part_is_a_black_box():
     assert script_bench.add_lens(PART).is_black_box is True
     assert script_bench.add_lens("AC254-050-A").is_black_box is False
     assert [element.is_black_box for element in script_bench.elements] == [True, False]
+
+
+def test_a_box_as_first_lens_allows_object_points_when_the_beams_are_in_range():
+    """#273: the temporary state that finds the object's place used the default 555 nm beam."""
+    model = OpticalModel()
+    model.set_field_value(0, "wavelength_nm", 850.0)
+    model.insert_elements([model.make_lens(PART, front_z=200.0)])
+    model.state.elements = model.state.elements[-1:]
+    model.state.source_z = model.state.elements[0].z  # the default: the source on the first lens
+
+    model.set_finite_object(True)
+
+    assert model.state.has_finite_object
+    assert model.state.source_z < model.state.elements[0].z
+
+
+def test_object_points_are_still_refused_for_a_beam_the_box_has_no_data_for():
+    model = OpticalModel()
+    model.set_field_value(0, "wavelength_nm", 850.0)
+    model.insert_elements([model.make_lens(PART, front_z=200.0)])
+    model.state.elements = model.state.elements[-1:]
+    model.state.source_z = model.state.elements[0].z  # the default: the source on the first lens
+    model.state.fields[0].wavelength_nm = 1300.0  # as a design from before the check
+
+    with pytest.raises(ValueError, match="a beam is at 1300 nm"):
+        model.set_finite_object(True)
+    assert not model.state.has_finite_object

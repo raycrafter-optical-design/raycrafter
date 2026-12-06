@@ -645,3 +645,22 @@ def test_a_refused_light_switch_says_why_and_shows_the_fields_kind(application, 
     assert editor.light_kind_box.currentData() is False
     assert window.statusBar().currentMessage() == "Not with this bench"
     window.close()
+
+
+def test_the_light_switch_gives_object_points_with_a_black_box_first(application):
+    """#273: the switch was impossible with a Whitebox part as the first lens."""
+    window = MainWindow()
+    window.show()
+    model = window.model
+    model.state.fields = [BeamField(diameter_mm=4.0, wavelength_nm=850.0)]
+    model.state.elements = []
+    model.insert_elements([model.make_lens("Thorlabs LSM54-850", front_z=200.0)])
+    model.state.source_z = model.state.elements[0].z  # the default: the source on the first lens
+    window.field_editor.refresh()
+    editor = window.field_editor
+
+    editor.light_kind_box.setCurrentIndex(editor.light_kind_box.findData(True))
+
+    assert model.state.has_finite_object
+    assert editor.light_kind_box.currentData() is True
+    window.close()
