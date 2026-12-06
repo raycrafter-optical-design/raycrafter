@@ -37,6 +37,12 @@ def release_held_modifiers():
 
 
 @pytest.fixture(autouse=True)
+def errors_fail_tests(monkeypatch):
+    """The window's safety net re-raises, so a bug in the update path fails the test (#277)."""
+    monkeypatch.setattr(MainWindow, "reraise_errors", True)
+
+
+@pytest.fixture(autouse=True)
 def private_recent_files(monkeypatch, tmp_path):
     """Keep each test's File > Open Recent list to itself, and out of the user's own."""
     list_path = tmp_path / "recent_files.json"

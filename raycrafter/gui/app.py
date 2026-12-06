@@ -62,6 +62,9 @@ def main() -> None:
     with announce_numba_compilation():
         window = MainWindow()
     window.show()
+    from raycrafter.gui.safety_net import install_excepthook
+
+    install_excepthook(window)  # an error in any slot reaches the log and the status bar (#277)
 
     # An AI agent can drive this window through the MCP server (raycrafter-mcp), unless the
     # user opts out. Done last, so the endpoint file only appears once the window is ready.

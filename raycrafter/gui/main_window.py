@@ -158,6 +158,7 @@ from raycrafter.gui.lens_replacement import LensReplacer
 from raycrafter.gui.lesson_actions import LessonActions
 from raycrafter.gui.polychromatic_panel import ColourPanel
 from raycrafter.gui.report_actions import ReportActions
+from raycrafter.gui.safety_net import run_guarded
 from raycrafter.gui.side_view import SideView
 from raycrafter.gui.status_readouts import StatusReadouts
 from raycrafter.gui.style import style_sheet
@@ -200,6 +201,10 @@ class MainWindow(QMainWindow):
     model : OpticalModel, optional
         The bench to show. A new one (with one default lens) is made if not given.
     """
+
+    # Set by the GUI tests: the update path's safety net then re-raises after reporting, so a
+    # bug fails the test instead of only showing in the status bar (#277).
+    reraise_errors = False
 
     def __init__(self, model: OpticalModel | None = None) -> None:
         super().__init__()
@@ -1102,14 +1107,24 @@ class MainWindow(QMainWindow):
     # ------------------------------------------------------------------ redraw
 
     def recompute_and_redraw(self) -> None:
-        """Re-trace the system; refresh the side view, spot, through-focus and readouts."""
+        """Re-trace the system; refresh the side view, spot, through-focus and readouts.
+
+        An error is logged and shown in the status bar, and the last drawing stays (#277).
+        """
+        run_guarded(self, self._recompute_and_redraw)
+
+    def _recompute_and_redraw(self) -> None:
         state = self.model.state
         start = time.perf_counter()
-        self.apply_image_gap_lock()
-        if self.lock_focus_button.isChecked():
-            self.refocus_if_focus_in_view()
-        if not self.is_dragging():
-            self.record_undo_step()  # after any refocus, which is part of the same step
+        try:
+            self.apply_image_gap_lock()
+            if self.lock_focus_button.isChecked():
+                self.refocus_if_focus_in_view()
+        finally:
+            # After any refocus, which is part of the same step; recorded even if the refocus
+            # failed, so that Edit > Undo goes back one step, not two (#277).
+            if not self.is_dragging():
+                self.record_undo_step()
         fast_trace = self.model.trace_fast(self.detector_ray_count())
         # The spot and through-focus are those of the evaluation plane (#245), the side view's
         # rays the whole design's: the same trace while the plane is the image plane.
@@ -1208,7 +1223,13 @@ class MainWindow(QMainWindow):
             fade.setEnabled(faded)
 
     def update_slow_plots(self) -> None:
-        """Recompute the slower plots (run once changes have settled) and un-fade them."""
+        """Recompute the slower plots (run once changes have settled) and un-fade them.
+
+        Guarded like ``recompute_and_redraw`` (#277).
+        """
+        run_guarded(self, self._update_slow_plots)
+
+    def _update_slow_plots(self) -> None:
         if self.is_dragging():
             return  # they are recomputed when the drag ends
         self.side_view.set_rays_settled(True)
