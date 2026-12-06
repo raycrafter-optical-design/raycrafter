@@ -53,6 +53,15 @@ KNOWN_BLACK_BOXES = {
 }
 
 
+def short_name(part_number: str) -> str:
+    """A black box's name without its maker: "Thorlabs SL50-2P2" is "SL50-2P2" and "Pacific
+    Optica Cousa" is "Cousa". Any other name (a user's own box) is returned as it is."""
+    for name, (maker, _kind, _description) in KNOWN_BLACK_BOXES.items():
+        if part_number == f"{maker} {name}":
+            return name
+    return part_number
+
+
 def exclusion_reason(part_number: str, lens_record: dict) -> str | None:
     """Every packaged black box is offered (as every vendor module must say)."""
     return None

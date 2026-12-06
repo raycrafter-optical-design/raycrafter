@@ -61,11 +61,13 @@ from raycrafter.core.overlays import Annotations, compute_annotations
 from raycrafter.core.plot_geometry import (
     MAPPING_NAMES,
     NO_SIZE_PLANE_HALF_HEIGHT_MM,
+    STAMP_ALPHA,
     aperture_blade_mm,
     aperture_radius_mm,
     axis_ranges,
     back_aperture_tag_text,
     back_aperture_view_half_width_mm,
+    black_box_stamp,
     circle_outline,
     detector_outline,
     detector_view_half_width_mm,
@@ -91,6 +93,7 @@ from raycrafter.core.plot_geometry import (
     ray_polylines,
     scan_mirror_outlines,
     spot_view_half_width_um,
+    stamp_font_px,
     vignetting_curves,
 )
 from raycrafter.core.state import OpticalState, PlacedAperture, PlacedLens, PlacedMirror
@@ -233,6 +236,37 @@ def draw_aperture(axes, aperture: PlacedAperture, open_diameter_mm: float) -> No
         )
 
 
+def stamp_black_box(axes, lens: PlacedLens, colour: str) -> None:
+    """A black box's name across its middle, faint, as big as fits the box as drawn (the
+    window's side view does the same, with ``plot_geometry.stamp_font_px``)."""
+    stamp = black_box_stamp(lens)
+    if stamp is None:
+        return
+    bounds = axes.get_position()
+    width_pt = bounds.width * axes.figure.get_figwidth() * 72.0
+    height_pt = bounds.height * axes.figure.get_figheight() * 72.0
+    z_low, z_high = axes.get_xlim()
+    y_low, y_high = axes.get_ylim()
+    size_pt = stamp_font_px(
+        stamp.text,
+        stamp.width_mm / abs(z_high - z_low) * width_pt,
+        stamp.height_mm / abs(y_high - y_low) * height_pt,
+    )
+    if size_pt is not None:  # points here, as pixels there: only the scale differs
+        axes.text(
+            stamp.z_mm,
+            stamp.y_mm,
+            stamp.text,
+            color=colour,
+            alpha=STAMP_ALPHA,
+            fontsize=size_pt,
+            fontweight="bold",
+            ha="center",
+            va="center",
+            zorder=5,
+        )
+
+
 def draw_fold_mirror(axes, mirror: PlacedMirror, y_range: tuple[float, float]) -> None:
     """A fold mirror: its tilted face at true angle and size, with a tag saying that the path
     is drawn straight past it (as the window's side view does)."""
@@ -308,6 +342,7 @@ def draw_ray_diagram(
             axes.fill(body_z, body_y, color=colour, alpha=0.27, linewidth=0, zorder=2)
         for line_z, line_y in shapes.lines:
             axes.plot(line_z, line_y, color=colour, linewidth=1.6, zorder=4)
+        stamp_black_box(axes, lens, colour)
 
     stop = stop_index(state)
     if stop is not None:  # a tag above the aperture stop

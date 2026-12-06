@@ -20,7 +20,7 @@ gui `test_lens_browser`. A test checks the catalogue is in the wheel (dev.md).
   `load_lenses`.
 - `l.other`: vendor "Other" (for testing): complete designs, in the categories
   `DESIGN_CATEGORIES`; the description stands in for the product family.
-- `l.whitebox`: vendor "Whitebox" (#266; Rob's choice, 2026-12-05, "for now"): vendors'
+- `l.whitebox` (`short_name`: the name without its maker, for the stamp on the drawings): vendor "Whitebox" (#266; Rob's choice, 2026-12-05, "for now"): vendors'
   black-box lenses as fitted surrogates (`c.black_box`), listed by maker and part number
   ("Thorlabs LSM54-850"), category `SCAN_LENSES`, or `MICROSCOPE_OBJECTIVES` for "Pacific Optica
   Cousa" (800-1300 nm, EFL 20.01 mm at 920 nm). Rob agreed to ship the surrogates
