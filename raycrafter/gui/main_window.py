@@ -102,7 +102,6 @@ from raycrafter.core.analysis import DetectorLight
 from raycrafter.core.beam_profile import airy_note
 from raycrafter.core.black_box import check_black_box_wavelengths
 from raycrafter.core.detector import DETECTOR_RAYS, DRAG_DETECTOR_RAYS
-from raycrafter.core.evaluation_plane import evaluation_plane_text
 from raycrafter.core.field_colours import field_colours
 from raycrafter.core.fields import chief_ray_angle_deg
 from raycrafter.core.focal_links import put_source_on_focus_text
@@ -137,7 +136,6 @@ from raycrafter.gui.design_bar import DesignBar
 from raycrafter.gui.detector_panel import DetectorPanel
 from raycrafter.gui.element_menu import build_element_menu
 from raycrafter.gui.evaluation_plane_view import (
-    EvaluationCaptions,
     EvaluationPlaneBar,
     move_to_nearest_focus,
     set_separate,
@@ -393,29 +391,13 @@ class MainWindow(QMainWindow):
         self.source_focus_offer = SourceFocusOffer(self)  # hidden unless autofocus refused
         layout.addWidget(self.source_focus_offer)
         layout.addWidget(self.ipython.row, stretch=2)
-        # The evaluation plane (#245): above the plots it moves, which then say so.
+        # The evaluation plane (#245): the row above the plots; the status bar says (#283) when
+        # readouts follow it.
         self.evaluation_bar = EvaluationPlaneBar()
         self.evaluation_bar.separate_toggled.connect(lambda on: set_separate(self, on))
         self.evaluation_bar.z_chosen.connect(lambda z_mm: set_z(self, z_mm))
         self.evaluation_bar.nearest_focus_requested.connect(lambda: move_to_nearest_focus(self))
         layout.addWidget(self.evaluation_bar)
-        self.evaluation_captions = EvaluationCaptions(
-            [
-                self.spot_panel,
-                self.through_focus_panel,
-                self.focal_rays_panel,
-                self.psf_panel,
-                self.mtf_panel,
-                self.ray_fan_panel,
-                self.footprint_panel,
-                self.rms_vs_field_panel,
-                self.vignetting_panel,
-                self.field_curvature_panel,
-                self.distortion_panel,
-                self.wavefront_panel,
-                self.colour_panel,
-            ]
-        )
         layout.addLayout(bottom_row, stretch=3)
         self.setCentralWidget(central)
 
@@ -1199,7 +1181,6 @@ class MainWindow(QMainWindow):
         self.spot_panel.show_result(evaluated_trace, field_colours(state), airy_note(state))
         self.through_focus_panel.show_result(through_focus)
         self.evaluation_bar.show_model(self.model)
-        self.evaluation_captions.show_text(evaluation_plane_text(state))
         # The plots in view follow the evaluation plane live while it is dragged, if they are
         # quick enough (#245).
         live_plots = (

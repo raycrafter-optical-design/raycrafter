@@ -1,5 +1,5 @@
 """The evaluation plane in the window (#245): its line on the side view, its control row above
-the plots, and the caption on every plot worked out there.
+the plots.
 
 - ``SideEvaluationPlane``: a dashed line in ``palette.EVALUATION_PLANE``, captioned
   "evaluation", drawn only while the plane is separate. It is dragged like the image plane, and
@@ -11,9 +11,9 @@ the plots, and the caption on every plot worked out there.
 - ``EvaluationPlaneBar``: the row above the plots: "Evaluation plane" (ticked: separate from the
   image plane), its z, and "Nearest focus" (puts it on the real focus nearest it; the image plane
   stays).
-- ``EvaluationCaptions``: while the plane is separate, a caption in the bottom-left corner of every plot that
-  follows it, "at the evaluation plane, z = 212.4 mm", so that no one takes it for the image
-  plane. The plots that do not follow it (detector, footprint diagram, back aperture) get none.
+
+There is no caption on the plots (#297): it covered the axis labels. The row above them, ticked
+"Evaluation plane", and "at EP" in the status bar (#283) say that the readouts follow it.
 
 The rules are those of ``raycrafter.core.evaluation_plane``; nothing here decides where the plane
 may go.
@@ -24,7 +24,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 import pyqtgraph as pg
-from PyQt6.QtCore import QEvent, QObject, QPointF, QSize, Qt, QTimer, pyqtSignal
+from PyQt6.QtCore import QPointF, QSize, Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import QCursor
 from PyQt6.QtWidgets import QCheckBox, QLabel, QPushButton, QWidget
 
@@ -44,7 +44,6 @@ if TYPE_CHECKING:
 
 Z_BOX_WIDTH_PX = 96  # holds "1234.5 mm"
 Z_LIMITS_MM = (-1e5, 1e5)  # the box's own; the model says where the plane may go
-CAPTION_MARGIN_PX = 4
 STATUS_MESSAGE_MS = 5000  # a refusal stays in the status bar this long, as the window's
 GHOST_RAY_WIDTH_PX = 1.0  # thin, solid and not antialiased: redrawn on every drag event
 # Dragging the plane off the right-hand edge: within EDGE_FRACTION of the view's width of the
@@ -246,59 +245,6 @@ class EvaluationPlaneBar(QWidget):
         for widget in (self.separate_box, self.z_box):
             widget.blockSignals(False)
         self.settings.setEnabled(z_mm is not None)
-
-
-class EvaluationCaptions(QObject):
-    """A caption in the bottom-left corner of each plot that follows the evaluation plane, shown
-    only while it is separate. (At the top it would cover the plots' titles and controls.)
-
-    Parameters
-    ----------
-    panels : list of QWidget
-        The plots (or panels holding them) to caption.
-    """
-
-    def __init__(self, panels: list[QWidget]) -> None:
-        super().__init__()
-        self.captions: dict[QWidget, QLabel] = {}
-        for panel in panels:
-            caption = QLabel(panel)
-            caption.setObjectName("evaluationCaption")
-            caption.setStyleSheet(
-                f"color: {palette.EVALUATION_PLANE}; background: {palette.PAPER};"
-                " padding: 0px 4px; border-radius: 4px; font-size: 11px;"
-            )
-            caption.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
-            caption.hide()
-            self.captions[panel] = caption
-            panel.installEventFilter(self)
-
-    def show_text(self, text: str) -> None:
-        """Show ``text`` on every plot (nothing for "")."""
-        for panel, caption in self.captions.items():
-            if caption.text() != text:
-                caption.setText(text)
-                caption.adjustSize()
-            caption.setVisible(bool(text))
-            self._place(panel, caption)
-
-    def text_of(self, panel: QWidget) -> str:
-        """What a plot's caption says now ("" if none is shown)."""
-        caption = self.captions[panel]
-        return caption.text() if not caption.isHidden() else ""
-
-    def eventFilter(self, watched: QObject, event: QEvent) -> bool:
-        """Keep a caption in the bottom-left corner of its plot as the plot is resized."""
-        if event.type() == QEvent.Type.Resize and watched in self.captions:
-            self._place(watched, self.captions[watched])  # type: ignore[arg-type]
-        return False
-
-    @staticmethod
-    def _place(panel: QWidget, caption: QLabel) -> None:
-        caption.move(
-            CAPTION_MARGIN_PX, max(0, panel.height() - caption.height() - CAPTION_MARGIN_PX)
-        )
-        caption.raise_()
 
 
 # --------------------------------------------------------------------- the window's actions

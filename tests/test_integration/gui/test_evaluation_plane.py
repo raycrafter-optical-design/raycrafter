@@ -5,6 +5,7 @@ import time
 import numpy as np
 import pytest
 from PyQt6.QtCore import QPointF
+from PyQt6.QtWidgets import QLabel
 
 from raycrafter.core import examples, key_planes
 from raycrafter.gui import main_window
@@ -34,11 +35,10 @@ def scan_relay(window, application) -> None:
     redraw(window, application)
 
 
-def test_ticking_the_box_separates_the_plane_and_the_plots_say_so(window, application):
+def test_ticking_the_box_separates_the_plane_and_the_plots_stay_clear(window, application):
     bar = window.evaluation_bar
     assert not bar.settings.isEnabled() and bar.settings.isVisible()
     assert not window.side_view.evaluation_plane.line.isVisible()
-    assert window.evaluation_captions.text_of(window.spot_panel) == ""
 
     bar.separate_box.setChecked(True)
     redraw(window, application)
@@ -47,14 +47,14 @@ def test_ticking_the_box_separates_the_plane_and_the_plots_say_so(window, applic
     assert bar.settings.isEnabled() and round(bar.z_box.value(), 1) == round(z_mm, 1)
     line = window.side_view.evaluation_plane.line
     assert line.isVisible() and line.value() == pytest.approx(z_mm)
-    expected = f"at the evaluation plane, z = {z_mm:.1f} mm"
+    # No text laid over the plots, where it covered the axis labels (#297).
+    assert window.findChildren(QLabel, "evaluationCaption") == []
     for panel in (window.spot_panel, window.mtf_panel, window.field_curvature_panel):
-        assert window.evaluation_captions.text_of(panel) == expected
+        assert not any("evaluation plane" in label.text() for label in panel.findChildren(QLabel))
 
     bar.separate_box.setChecked(False)
     redraw(window, application)
     assert window.model.evaluation_z() is None
-    assert window.evaluation_captions.text_of(window.spot_panel) == ""
     assert not line.isVisible()
     bar.separate_box.setChecked(True)  # back where it was
     redraw(window, application)

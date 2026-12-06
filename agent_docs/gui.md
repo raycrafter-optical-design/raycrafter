@@ -87,8 +87,7 @@ report_3d, black_box_stamp, window, apertures, fold_mirrors, windows_media, dete
   grows the axis (`grow_towards`, `SideView.extend_z_range`: the one axis change during a drag);
   `start_plane_drag("evaluation")`; part of `SV.is_dragging`), `EvaluationPlaneBar` (`MW.evaluation_bar`,
   the row above the bottom tabs: "Evaluation plane" box, z box, a pale-red reticle with a dark-grey italic f (centred by its ink box, as big as fits the ring) icon button (`tool_icons.nearest_focus_icon`, tooltip "Move the evaluation plane to the nearest focus"); the z box and button are always shown and only greyed while the box is unticked, so nothing moves (the greyed z box then shows the IP's z); refusals to the status
-  bar), `EvaluationCaptions` (`MW.evaluation_captions`: "at the evaluation plane, z = .." bottom left of
-  every follow plot; none on detector, footprint diagram, back aperture).
+  bar); no caption on the plots (#297; the HTML report still captions its figures).
 - `image_surface_view`: a curved IMG (#191): `SideImageSurface` (the curve on the SV; the
   draggable image line is thin then; selected with Move by clicking the line, curve or caption)
   and `ImageRadiusControl`, the context bar page of a selected image: "Tangential R",
@@ -611,3 +610,7 @@ W: the button gave "-" for both while the reason sat only in the dialog's headin
 
 ### 261206 A black box with a measured transmission in the glass readout (#289)
 D: with the Cousa the button reads "Transmission 86 %   GDD ..." and its tooltip adds "Cousa: 86 % (measured at 910 nm, ..., flat over 800-1300 nm assumed)"; the dialog has a row for the box; the report card and `get_transmission` (`black_boxes`) carry the source. See analyses.md.
+
+### 261206 No evaluation-plane text on the plots; plots never clip (#297)
+D: the blue "at the evaluation plane, z = .." caption on the plots is gone (`EvaluationCaptions` removed). The ticked "Evaluation plane" row above them and "at EP" in the status bar (#283) say the readouts follow it. The MTF panel's unavailable reason is a tooltip with a short title ("No MTF (hover for why)"), as field curvature's. `style_plot` leaves `PLOT_RIGHT_GAP_PX` right of every plot (the last tick label, e.g. "8", was half cut) and `TitleWidthCap` stops a long title widening the plot past its panel. Tests: `test_plot_clipping`, `test_evaluation_plane`.
+W: Rob's call (#297). The long MTF title made the plot wider than the panel, so the legend text (at the right) was out of view.

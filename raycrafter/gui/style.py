@@ -31,6 +31,7 @@ from raycrafter import palette
 # Serif faces for lettering that should look printed; the first one installed is used.
 SERIF_FAMILIES = ("EB Garamond", "Baskerville", "Palatino Linotype", "Palatino", "Georgia")
 PLOT_BOTTOM_GAP_PX = 5  # space between each plot's bottom axis label and its border
+PLOT_RIGHT_GAP_PX = 16  # space right of each plot, so a tick label on its right edge is not cut
 PLOT_MIN_SIZE_PX = (280, 260)  # smallest size of each analysis plot
 CONTEXT_BAR_BOX_HEIGHT_PX = 22  # the context bar's number boxes, drop-downs and word buttons
 MEDALLION_BUTTON_SIZE_PX = 32  # the context bar's round buttons (see tool_icons)
@@ -356,6 +357,28 @@ class WheelIgnorer(QObject):
         return event.type() == QEvent.Type.Wheel
 
 
+class TitleWidthCap(QObject):
+    """Event filter that keeps a plot's title from making the plot wider than its panel.
+
+    A long title (an "unavailable" reason) sets the plot's minimum width. The plot then spills
+    past the panel's edge, and the legend, last tick label and axis label are cut off (#297).
+    The title is capped at what is left of the panel's width instead, and its own overflow is clipped.
+    """
+
+    def __init__(self, widget: pg.PlotWidget) -> None:
+        super().__init__(widget)
+        self.widget = widget
+        widget.installEventFilter(self)
+
+    def eventFilter(self, watched_object: QObject, event: QEvent) -> bool:
+        """Cap the title at the panel's width when the panel is resized; never swallow events."""
+        if event.type() == QEvent.Type.Resize:
+            plot = self.widget.getPlotItem()
+            beside_title = plot.getAxis("left").width() + PLOT_RIGHT_GAP_PX
+            plot.titleLabel.setMaximumWidth(max(1, self.widget.width() - beside_title))
+        return False
+
+
 def style_plot(
     widget: pg.PlotWidget, x_label: str = "", y_label: str = "", zoomable: bool = False
 ) -> None:
@@ -371,7 +394,9 @@ def style_plot(
     plot.setMouseEnabled(zoomable, zoomable)
     plot.hideButtons()
     plot.setMenuEnabled(False)
-    plot.layout.setContentsMargins(0, 0, 0, PLOT_BOTTOM_GAP_PX)  # lifts the x label off the border
+    # Lifts the x label off the border, and keeps the last tick label (half of it sticks out
+    # beyond the axis) inside the widget.
+    plot.layout.setContentsMargins(0, 0, PLOT_RIGHT_GAP_PX, PLOT_BOTTOM_GAP_PX)
     plot.showGrid(x=True, y=True, alpha=0.15)
     plot.setLabel("bottom", x_label)
     plot.setLabel("left", y_label)
@@ -380,6 +405,7 @@ def style_plot(
         plot.getAxis(axis_name).enableAutoSIPrefix(False)
     # Wheel events are sent to the viewport, so the filter goes there. It is parented to the
     # viewport so that it lives as long as the plot does.
+    TitleWidthCap(widget)
     if not zoomable:
         widget.viewport().installEventFilter(WheelIgnorer(widget.viewport()))
 
