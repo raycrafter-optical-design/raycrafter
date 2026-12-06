@@ -37,6 +37,7 @@ from raycrafter.core.black_box_notes import black_box_warnings
 from raycrafter.core.examples import EXAMPLES
 from raycrafter.core.gaps import SOURCE_GAP_INDEX
 from raycrafter.core.model import INITIAL_LENS_Z, LENS_GAP_MM, OpticalModel
+from raycrafter.core.plot_geometry import black_box_facing
 from raycrafter.core.project_file import ProjectFileError
 from raycrafter.core.state import (
     AnyElement,
@@ -241,6 +242,8 @@ def _element_properties(element: AnyElement) -> dict:
         "paraxial_focal_length_mm": element.paraxial_focal_length_mm,
         "is_window": is_window(element),
         "is_black_box": element.is_black_box,
+        "reversed": element.is_black_box and element.flipped,
+        "facing": black_box_facing(element),
         "input_stop_diameter_mm": whitebox.input_stop_diameter_mm(element.black_box),
         "window": window_properties(element),
     }

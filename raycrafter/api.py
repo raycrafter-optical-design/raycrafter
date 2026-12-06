@@ -87,6 +87,7 @@ from raycrafter.core.evaluation_plane import evaluated_state
 from raycrafter.core.field_colours import field_colours
 from raycrafter.core.materials import material_label
 from raycrafter.core.model import OpticalModel
+from raycrafter.core.plot_geometry import black_box_facing
 from raycrafter.core.state import (
     BeamField,
     ColourRule,
@@ -213,6 +214,13 @@ class ElementInfo:
     is_black_box : bool
         True for a vendor's black-box lens (a Whitebox part, #266), traced by a surrogate fitted
         to the vendor's data rather than from a prescription. False for everything else.
+    reversed : bool
+        True for a black box turned round (``flip_lens``, #299): its output side (the sample, for
+        an objective; the focus, for a scan lens) faces the light, and rays are traced backwards
+        through it. False for everything else.
+    facing : str or None
+        Of a black box: which side faces the light, in words, e.g. "back aperture side faces
+        the light" or, reversed, "sample side faces the light". None for any other element.
     input_stop_diameter_mm : float or None
         Of a black box whose vendor file has a stop on its input plane (the Cousa's, #294): that
         stop's diameter. Rays beyond it are stopped, whatever ``clear_diameter_mm`` (the drawn
@@ -255,6 +263,8 @@ class ElementInfo:
     window_material: str | None = None
     window_coating: str | None = None
     is_black_box: bool = False
+    reversed: bool = False
+    facing: str | None = None
     input_stop_diameter_mm: float | None = None
     medium_after: str = "air"
     medium_after_label: str = "Air"
@@ -728,7 +738,9 @@ class Bench(
         """Turn a lens round and return its snapshot.
 
         Paraxial lenses (the same both ways) and lenses in an assembly are left as they are
-        (see ``flip_assembly``). Raises ValueError if the turned lens would overlap a neighbour.
+        (see ``flip_assembly``). A black box turned round faces the light with its output side
+        (a Cousa objective collecting from a sample): rays are traced backwards through the
+        fitted surrogate. Raises ValueError if the turned lens would overlap a neighbour.
 
         Example
         -------
@@ -995,6 +1007,8 @@ class Bench(
             window_material=None if element.window is None else element.window.material,
             window_coating=None if element.window is None else element.window.coating,
             is_black_box=element.is_black_box,
+            reversed=element.is_black_box and element.flipped,
+            facing=black_box_facing(element),
             input_stop_diameter_mm=whitebox.input_stop_diameter_mm(element.black_box),
             **common,
         )

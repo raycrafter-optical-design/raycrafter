@@ -150,10 +150,11 @@ def folded_drawing(
     mirrors_before = 0
     for index, element in enumerate(state.elements):
         drawn = _element_drawing(index, element, open_diameters_mm.get(index))
+        straight_body = drawn.bodies[0] if drawn.bodies else None
         drawn.bodies = [_placed(legs_list, piece, mirrors_before) for piece in drawn.bodies]
         drawn.lines = [_placed(legs_list, piece, mirrors_before) for piece in drawn.lines]
-        if drawn.stamp is not None:
-            drawn.stamp = _stamp_in_drawing(drawn.stamp, drawn.bodies[0])
+        if drawn.stamp is not None and straight_body is not None:
+            drawn.stamp = _stamp_in_drawing(drawn.stamp, drawn.bodies[0], straight_body)
         elements.append(drawn)
         if isinstance(element, PlacedMirror):
             mirrors_before += 1
@@ -228,16 +229,19 @@ def _element_drawing(
     )
 
 
-def _stamp_in_drawing(stamp: BoxStamp, body: Polyline) -> BoxStamp | None:
+def _stamp_in_drawing(stamp: BoxStamp, body: Polyline, straight_body: Polyline) -> BoxStamp | None:
     """A black box's stamp moved to where its body is drawn, or None if a mirror before it
-    turned the body, so that it is not square to the page (the name is stamped across, not
-    along, the box)."""
+    turned the body (``straight_body`` is it as the straight view draws it), so that it is not
+    square to the page (the name is stamped across, not along, the box)."""
     horizontal, vertical = body
     low_h, high_h = float(horizontal.min()), float(horizontal.max())
     low_v, high_v = float(vertical.min()), float(vertical.max())
-    on_edges = np.isclose(horizontal, low_h) | np.isclose(horizontal, high_h)
-    on_edges &= np.isclose(vertical, low_v) | np.isclose(vertical, high_v)
-    if not on_edges.all():
+    # Square to the page: the body spans what it did in the straight view, or (turned by 90
+    # degrees) the other way round. A turn of any other angle would change the span.
+    spans = sorted([high_h - low_h, high_v - low_v])
+    straight_spans = sorted([np.ptp(straight_body[0]), np.ptp(straight_body[1])])
+    aligned = np.allclose(spans, straight_spans, atol=1e-6)
+    if not aligned:
         return None
     return BoxStamp(
         stamp.text, 0.5 * (low_h + high_h), 0.5 * (low_v + high_v), high_h - low_h, high_v - low_v

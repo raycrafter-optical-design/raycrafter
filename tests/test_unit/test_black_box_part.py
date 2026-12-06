@@ -154,10 +154,9 @@ def test_rays_outside_the_fit_are_said_to_be_lost():
     ]
 
 
-def test_a_box_cannot_be_turned_round_exported_or_given_seidel_sums():
+def test_a_box_cannot_be_exported_or_given_seidel_sums():
     state = bench(0.0)
-    with pytest.raises(ValueError, match="black box"):
-        flip_lens(state, 0)
+    flip_lens(state, 0)  # turned round (#299): still no ZMX file, and no Seidel sums
     with pytest.raises(ValueError, match="cannot be written to a ZMX file"):
         zmx_export.save_zmx(state, "never_written.zmx")
     assert compute_seidel(state).unavailable_reason == BLACK_BOX_REASON
@@ -187,11 +186,16 @@ def test_a_file_with_a_box_this_raycrafter_lacks_is_refused(tmp_path):
         project_file.load_project(path)
 
 
-def test_a_box_is_drawn_as_a_box():
+def test_a_box_is_drawn_as_a_box_that_narrows_towards_its_output():
     box = bench(0.0).elements[0]
     ((body_z, body_y),) = lens_outline(box).bodies
-    assert set(np.round(body_z, 9)) == {round(box.z, 9), round(box.back_z, 9)}
-    assert set(np.round(np.abs(body_y), 9)) == {round(box.semi_aperture, 9)}
+    assert set(np.round(body_z, 9)) == {
+        round(box.z, 9),
+        round(box.z + 0.7 * box.thickness, 9),
+        round(box.back_z, 9),
+    }
+    assert body_y.max() == pytest.approx(box.semi_aperture)  # full width at the input end
+    assert body_y[body_z == body_z.max()].max() == pytest.approx(0.6 * box.semi_aperture)
 
 
 def test_a_scripts_summary_says_which_rays_a_box_does_not_trace_on():

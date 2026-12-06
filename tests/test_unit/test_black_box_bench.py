@@ -51,7 +51,7 @@ def test_a_lens_replaced_by_a_box_is_checked_and_not_turned_round():
 
     replace_lens(state, 0, box)
     assert state.elements[0].is_black_box
-    assert not state.elements[0].flipped  # a box cannot be turned round
+    assert not state.elements[0].flipped  # a box's own flip has no meaning for a glass lens
 
     # A beam the box has no data for, though it is not the selected one
     state.elements = [glass]
