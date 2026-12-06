@@ -445,12 +445,17 @@ def _centred_glyph_path(text: str, font: QFont, middle: float, max_radius: float
 def nearest_focus_icon(size_px: int = 18) -> QIcon:
     """A pale red riflescope reticle (a ring with a cross through it) with a dark italic f in it.
 
-    Plain, not on a medallion: it fills a small square button. All grey while disabled.
+    Plain, not on a medallion: it fills a small square button. Grey while disabled, the
+    reticle paler than the f there too, so the f still stands out from the cross-hairs.
     """
     icon = QIcon()
     for mode, reticle, letter in (
         (QIcon.Mode.Normal, _paler(FOCUS_LOCKED_COLOUR, RETICLE_PALENESS), QColor(palette.LENGTH)),
-        (QIcon.Mode.Disabled, QColor(palette.TEXT_DISABLED), QColor(palette.TEXT_DISABLED)),
+        (
+            QIcon.Mode.Disabled,
+            _paler(palette.TEXT_DISABLED, RETICLE_PALENESS),
+            QColor(palette.TEXT_DISABLED),
+        ),
     ):
         pixmap = QPixmap(size_px * MEDALLION_OVERSAMPLING, size_px * MEDALLION_OVERSAMPLING)
         pixmap.setDevicePixelRatio(MEDALLION_OVERSAMPLING)

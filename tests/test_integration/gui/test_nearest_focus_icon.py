@@ -7,7 +7,12 @@ from PyQt6.QtCore import QSize
 from PyQt6.QtGui import QColor, QIcon, QImage
 
 from raycrafter import palette
-from raycrafter.gui.tool_icons import FOCUS_LOCKED_COLOUR, nearest_focus_icon
+from raycrafter.gui.tool_icons import (
+    FOCUS_LOCKED_COLOUR,
+    RETICLE_PALENESS,
+    _paler,
+    nearest_focus_icon,
+)
 
 SIZE = 36  # a large icon, so the pixels are easy to probe
 
@@ -51,16 +56,24 @@ def test_f_is_dark_grey_and_centred_both_ways(application):
     assert QColor(palette.LENGTH).red() < 140  # the colour used is that dark grey
 
 
-def test_disabled_icon_is_all_grey(application):
+def test_disabled_icon_is_grey_with_the_f_darker_than_the_reticle(application):
+    """Greyed out, the f stays darker than the reticle, so it does not melt into the cross."""
     image = _image(QIcon.Mode.Disabled)
     grey = QColor(palette.TEXT_DISABLED)
+    pale_grey = _paler(palette.TEXT_DISABLED, RETICLE_PALENESS)
     for x in range(SIZE):
         for y in range(SIZE):
             c = QColor.fromRgba(image.pixel(x, y))
-            if c.alpha() > 250:
-                assert (c.red(), c.green(), c.blue()) == pytest.approx(
-                    (grey.red(), grey.green(), grey.blue()), abs=2
-                )
+            if c.alpha() > 250:  # the grey, the pale grey, or a blend where the f meets the cross
+                fraction = (c.red() - grey.red()) / (pale_grey.red() - grey.red())
+                assert -0.05 < fraction < 1.05
+                blend = [g + fraction * (p - g) for g, p in zip(grey.getRgb(), pale_grey.getRgb())]
+                assert (c.green(), c.blue()) == pytest.approx(blend[1:3], abs=3)
+    ring = QColor.fromRgba(image.pixel(SIZE // 2, round(SIZE / 2 - 0.36 * SIZE)))
+    assert ring.red() == pytest.approx(pale_grey.red(), abs=2)
+    letter = lambda c: c.alpha() > 200 and abs(c.red() - grey.red()) <= 2  # noqa: E731
+    left, top, right, bottom = _ink_box(image, letter)
+    assert bottom - top > 0.4 * SIZE
 
 
 def test_cross_hairs_are_pale_red_and_run_past_the_ring(application):
