@@ -340,3 +340,6 @@ D: `focus_indicator` divides the best focus's offset by n'λ/(2NA²) (a quarter 
 defocus alone), not by `depth_of_focus_mm` = n'λ/NA², which spans both sides of focus; thresholds stay 1x/3x.
 W: an offset of the whole depth is half a wave of defocus (Strehl 0.4) and was graded "within", against the 0.8
 of the Strehl indicator. Release reviewer's fix for v0.0.11; Rob to confirm.
+
+### 261206 Focus indicator: half the depth of focus confirmed
+D: Rob confirmed the entry above ("That's bad, yes. It should as you say.").
