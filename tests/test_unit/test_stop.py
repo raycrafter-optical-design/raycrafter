@@ -614,3 +614,21 @@ def test_a_chief_ray_blocked_behind_the_stop_everywhere_keeps_the_first_result()
     aim = _chief_search_with_a_blocked_sliver(None)
     assert aim.aimable.all()
     assert aim.chiefs[0, 1] == pytest.approx(-43.5, abs=0.01)
+
+
+@pytest.mark.parametrize("angle_deg", [-0.38, 0.38])
+def test_a_chief_ray_solved_in_a_sliver_blocked_behind_the_stop_is_found_again(angle_deg):
+    # The case of #242 in real rays. A fast plano-convex singlet focuses the beam 13 mm in
+    # front of the stop. Its spherical aberration bends rays about 9.6 mm off its axis so
+    # steeply that they cross the stop's centre too, and the iris behind the stop blocks them.
+    # The beam's own offset misses the lens, so the search starts from the scan, whose sample
+    # nearest the stop's centre is among those steep rays: the chief ray was solved there and
+    # the spot was empty. The chief ray that gets through is near the axis.
+    back_z = bench(("LA1951-A", 50.0)).state.elements[0].back_z
+    model = bench(("LA1951-A", 50.0), ("iris", back_z + 13.0, 2.0), ("iris", back_z + 33.0, 10.0))
+    model.state.fields = [BeamField(angle_deg=angle_deg, offset_mm=60.0, diameter_mm=2.0)]
+    fill(model, 1)
+    x, y, launched, _pupil = at_stop(model)
+    assert np.hypot(x[0], y[0]) < 0.01  # the chief ray crosses the stop's centre
+    assert abs(launched["y"][0]) < 2.0  # near the axis, not one of the steep rays
+    assert np.isfinite(analysis.trace_spot(model.state).rms_radius)

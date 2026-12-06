@@ -589,10 +589,15 @@ class _Aim:
             self.tolerance_mm,
             safe=safe,
         )
-        # A chief ray can also be solved where it reaches the stop but a surface behind blocks
-        # it (a sliver that reaches the stop between blocked offsets, US005899585 at 36.4 deg).
-        gets_through = self._gets_through(self.chiefs, fields)
-        missed = np.flatnonzero(~(reached & gets_through))
+        # A search started from the scan can also solve where the chief ray reaches the stop but
+        # a surface behind blocks it (a sliver of offsets that reaches the stop's centre between
+        # blocked ones, US005899585 at 36.4 deg). Only those fields are checked: the check
+        # traces the whole system, and a field aimed from its own offset needs none.
+        missed = ~reached
+        scanned = np.flatnonzero(blocked & reached)
+        if scanned.size:
+            missed[scanned] = ~self._gets_through(self.chiefs[scanned], scanned)
+        missed = np.flatnonzero(missed)
         if missed.size:
             self._aim_chiefs_again(missed, reached)
         if self.beams:
@@ -619,7 +624,7 @@ class _Aim:
         The same goes for a chief ray solved where it reaches the stop but is blocked behind it.
         """
         fields = np.arange(len(self.lights))[missed]
-        start = self._reaching_start(fields, self.chiefs[missed])
+        start = self._reaching_start(fields, self.chiefs[missed], through=True)
         chief_slopes = aiming.jacobians(self._positions, start, fields, self.step)
         chiefs, found, chief_slopes = aiming.aim(
             self._positions,
@@ -638,13 +643,16 @@ class _Aim:
         self.chief_slopes[solved] = chief_slopes[found]
         reached[solved] = True
 
-    def _reaching_start(self, fields: np.ndarray, guesses: np.ndarray) -> np.ndarray:
+    def _reaching_start(
+        self, fields: np.ndarray, guesses: np.ndarray, through: bool = False
+    ) -> np.ndarray:
         """For fields whose first guess is blocked, the unknowns (in the field's plane of
         incidence) that reach the stop and come nearest to its centre; the guess if none do.
 
-        Rays that go on to the image are preferred to those a surface behind the stop blocks:
-        a sliver of offsets can reach the stop's centre and be blocked after it, while the
-        chief ray is among the wider range of offsets that get through."""
+        With ``through`` (a search run again), rays that go on to the image are preferred to
+        those a surface behind the stop blocks: a sliver of offsets can reach the stop's centre
+        and be blocked after it, while the chief ray is among the wider range of offsets that
+        get through. The first search does without, as it traces the whole system."""
         span = REACHING_SCAN_SPAN_MM if self.beams else MAX_AIMED_SLOPE
         scan = np.linspace(-span, span, REACHING_SCAN_POINTS)
         found = guesses.copy()
@@ -654,9 +662,10 @@ class _Aim:
             positions = self._positions(probes, rows)
             distance = np.hypot(positions[:, 0], positions[:, 1])
             if np.isfinite(distance).any():
-                through = self._gets_through(probes, rows)
-                if (through & np.isfinite(distance)).any():
-                    distance = np.where(through, distance, np.nan)
+                if through:
+                    gets_through = self._gets_through(probes, rows) & np.isfinite(distance)
+                    if gets_through.any():
+                        distance = np.where(gets_through, distance, np.nan)
                 found[row] = probes[np.nanargmin(distance)]
         return found
 
