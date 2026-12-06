@@ -80,6 +80,10 @@ EVALUATION_PLANE_NOTE = (
     "Every build is judged at the evaluation plane (z = {z_mm:.1f} mm), not at the image plane, "
     "and it is the evaluation plane that is refocused: lenses behind it change nothing"
 )
+UNCONVERGED_NOTE = (
+    "The refocus did not converge for {count} of the {total} builds judged (the plane is too "
+    "far from a focus for the steps to settle on it): their numbers are not at their best focus"
+)
 # The x error whose limit a y error shares on a round design.
 TWIN_OF = {
     "decentre_y_mm": "decentre_x_mm",
@@ -207,6 +211,8 @@ class MonteCarloResult:
     # How many builds the run asked for: more than ``builds`` in the results handed out while
     # it is still going (``run_tolerance_analysis``'s ``on_partial``).
     planned_builds: int = 0
+    # How many builds (with refocus alone too) did not converge to their focus (#281).
+    unconverged_builds: int = 0
 
     @property
     def builds(self) -> int:
@@ -247,10 +253,16 @@ class MonteCarloResult:
             quantities["refocus_only_worst_strehl"] = self.refocus_only_worst_strehl
         for number in range(self.gap_changes_mm.shape[1]):
             quantities[f"gap_change_mm_{number}"] = self.gap_changes_mm[:, number]
+        unconverged = (
+            {"refocus_not_converged_builds": self.unconverged_builds}
+            if self.unconverged_builds
+            else {}
+        )
         return {
             "builds": self.builds,
             "planned_builds": self.planned_builds,
             "seed": self.seed,
+            **unconverged,
             "percentiles": list(PERCENTILES),
             "summary": {
                 name: {
@@ -513,7 +525,23 @@ def run_tolerance_analysis(
     if evaluation_z_mm is not None:
         notes.append(EVALUATION_PLANE_NOTE.format(z_mm=evaluation_z_mm))
 
+    # Without a shimmed gap the compensated builds are the refocus-only ones: count them once.
+    judged = [
+        r
+        for r in (
+            nominal,
+            *((nominal_compensated,) if gaps else ()),
+            *(r for pair in (*(compensated if gaps else ()), *refocus_only) for r in pair),
+        )
+        if r is not None
+    ]
+
     def result_with(mc: MonteCarloResult | None) -> ToleranceResult:
+        count = sum(not r.refocus_converged for r in judged)
+        total = len(judged)
+        if mc is not None:
+            count += mc.unconverged_builds
+            total += mc.builds * (2 if gaps else 1)
         return ToleranceResult(
             element_names=[element.name for element in state.elements],
             grid=grid,
@@ -528,7 +556,7 @@ def run_tolerance_analysis(
             holder_limits=limits,
             monte_carlo=mc,
             seconds=time.monotonic() - started,
-            notes=notes,
+            notes=[*notes, UNCONVERGED_NOTE.format(count=count, total=total)] if count else notes,
             source_name=source_name(state),
             evaluation_z_mm=evaluation_z_mm,
         )
@@ -784,6 +812,9 @@ def _monte_carlo_result(state, gaps, nominal, results, refocus_only, planned) ->
         gap_changes_mm=gap_changes,
         vignetted=np.array([True if r is None else r.vignetted for r in results]),
         planned_builds=planned,
+        unconverged_builds=sum(
+            1 for r in [*results, *refocus_only] if r is not None and not r.refocus_converged
+        ),
     )
 
 

@@ -270,21 +270,73 @@ def test_cutting_a_misaligned_build_off_keeps_its_misalignments():
     assert isinstance(kept, PerturbedEvaluatedState) and kept.misalignments
 
 
-def test_the_evaluation_plane_keeps_its_distance_from_the_element_in_front_of_it():
-    """As the image plane keeps its distance from the last lens, the evaluation plane keeps its
-    distance from the back of the element in front of it: that lens's thickness error carries
-    it along, but an error of the gap it is in moves only the lens behind it (so a spacer error
-    the plane cannot see gives it no focus travel); an error behind it does not move it. The
-    image plane, behind them all, goes with all of them."""
+def test_the_evaluation_plane_goes_with_the_lens_behind_it():
+    """The evaluation plane keeps its distance from the lens behind it (Rob, #253): the
+    thickness and gap errors in front of it, and the gap it is in, carry it along; an error of
+    that lens or behind it does not. The image plane, behind them all, goes with all of them."""
     bench = Bench(empty=True)
     bench.add_lens("AC254-100-A", front_z_mm=100.0)
     bench.add_lens("AC254-050-A", front_z_mm=300.0)
     state = bench.state()
     set_evaluation_plane(state, 203.7)
     in_front = perturbed(state, {0: ElementErrors(centre_thickness_mm=0.2, gap_mm=0.05)})
-    assert in_front.evaluation_z == pytest.approx(203.7 + 0.2)
+    assert in_front.evaluation_z == pytest.approx(203.7 + 0.25)
     assert in_front.elements[1].z == pytest.approx(300.0 + 0.25)
     assert in_front.image_z == pytest.approx(state.image_z + 0.25)
+    # The distance to the lens behind it is what is kept.
+    assert in_front.elements[1].z - in_front.evaluation_z == pytest.approx(300.0 - 203.7)
     behind = perturbed(state, {1: ElementErrors(centre_thickness_mm=0.2, gap_mm=1.0)})
     assert behind.evaluation_z == 203.7
     assert behind.image_z == pytest.approx(state.image_z + 1.2)
+
+
+def _two_lenses():
+    bench = Bench(empty=True)
+    bench.add_lens("AC254-100-A", front_z_mm=100.0)
+    bench.add_lens("AC254-050-A", front_z_mm=300.0)
+    return bench.state()
+
+
+def _planes_at(z_mm: float):
+    state = _two_lenses()
+    set_evaluation_plane(state, z_mm)
+    return state
+
+
+def test_a_plane_behind_the_last_lens_keeps_its_distance_from_that_lens():
+    """With no lens behind it the plane follows the image plane's rule: it keeps its distance
+    from the back of the last lens (its thickness error carries it, the image gap does not)."""
+    last_back_z = _two_lenses().elements[1].back_z
+    state = _planes_at(last_back_z + 20.0)
+    assert state.evaluation_z == pytest.approx(last_back_z + 20.0)
+    build = perturbed(state, {1: ElementErrors(centre_thickness_mm=0.2, gap_mm=1.0)})
+    assert build.evaluation_z == pytest.approx(state.evaluation_z + 0.2)
+    assert build.image_z == pytest.approx(state.image_z + 1.2)
+    assert build.evaluation_z - build.elements[1].back_z == pytest.approx(20.0)
+
+
+def test_a_plane_on_a_lens_face_stays_out_of_the_lens():
+    """On the front face of the lens behind it the plane goes with that lens, and on the back
+    face of the lens in front it stays on that face, so a gap error of either sign cannot put
+    it inside a lens."""
+    front_face = _planes_at(300.0)
+    assert front_face.elements[1].z == 300.0
+    moved = perturbed(front_face, {0: ElementErrors(gap_mm=-0.4, centre_thickness_mm=0.1)})
+    assert moved.evaluation_z == moved.elements[1].z == pytest.approx(300.0 - 0.3)
+    back_z = _planes_at(250.0).elements[0].back_z
+    back_face = _planes_at(back_z)
+    assert back_face.evaluation_z == back_z
+    moved = perturbed(back_face, {0: ElementErrors(gap_mm=-0.4, centre_thickness_mm=0.1)})
+    assert moved.evaluation_z == moved.elements[0].back_z == pytest.approx(back_z + 0.1)
+
+
+def test_a_plane_near_the_back_face_is_kept_out_of_the_lens_in_front():
+    """A plane a little behind a lens goes with the lens behind it; a gap error larger than its
+    distance from the lens in front leaves it on that lens's back face, not inside the lens
+    (where the lens would count as behind it and be cut off)."""
+    back_z = _two_lenses().elements[0].back_z
+    state = _planes_at(back_z + 0.1)
+    moved = perturbed(state, {0: ElementErrors(gap_mm=-0.4)})
+    assert moved.evaluation_z == pytest.approx(moved.elements[0].back_z) == pytest.approx(back_z)
+    small = perturbed(state, {0: ElementErrors(gap_mm=-0.05)})
+    assert small.evaluation_z == pytest.approx(back_z + 0.05)

@@ -12,7 +12,8 @@ Two kinds of error are applied in two places:
   scales the focal length of a thin lens by exactly that and of a thick one very nearly; a
   conic constant and aspheric terms are left as they are. A centre-thickness error thickens
   the first glass the light meets. Both it and a gap error move every element behind (and the
-  image plane) along the axis, as a thicker lens or spacer would in a lens tube.
+  image plane) along the axis, as a thicker lens or spacer would in a lens tube. A separate
+  evaluation plane (#245) goes with the lens behind it (``_evaluation_plane_shift``).
 - **Misalignments** (decentre, tilt and wedge) cannot be described by the bench, which holds
   only centred surfaces. They go with the copy (``PerturbedState.misalignments``) and are
   applied when its Optiland system is built (``optic_builder`` calls ``misalign``), by moving
@@ -210,10 +211,12 @@ def perturbed(state: OpticalState, errors: Mapping[int, ElementErrors]) -> Optic
     elements = []
     misalignments: dict[str, Misalignment] = {}
     shift_mm = 0.0  # how far the elements from here on have moved along the axis
-    back_shift_mm = []  # how far the back of each element has moved along the axis
+    front_shift_mm = []  # how far the front of each element has moved along the axis
+    back_shift_mm = []  # and its back
     for index, element in enumerate(state.elements):
         element_errors = errors.get(index, ElementErrors())
         moved = element if shift_mm == 0.0 else replace(element, z=element.z + shift_mm)
+        front_shift_mm.append(shift_mm)
         if isinstance(moved, PlacedLens) and not element_errors.is_zero:
             moved = _changed_lens(moved, element_errors)
             shift_mm += moved.thickness - element.thickness
@@ -231,20 +234,48 @@ def perturbed(state: OpticalState, errors: Mapping[int, ElementErrors]) -> Optic
     if source_errors is not None and source_errors.gap_mm != 0.0:
         values.update(source_z=state.source_z - source_errors.gap_mm)
     if state.evaluation_z is not None:
-        # The evaluation plane keeps its distance from the back of the element in front of it,
-        # as the image plane keeps its distance from the last one: it is where the elements in
-        # front form their image (a detector at an intermediate image, held from that side).
-        # So an error of the gap it is in moves only the elements behind it, which it does not
-        # see, and its focus travel is that of the optics in front.
-        in_front = [
-            shift
-            for element, shift in zip(state.elements, back_shift_mm, strict=True)
-            if element.back_z <= state.evaluation_z + ON_PLANE_TOLERANCE_MM
-        ]
-        values.update(evaluation_z=state.evaluation_z + (in_front[-1] if in_front else 0.0))
+        values.update(
+            evaluation_z=state.evaluation_z
+            + _evaluation_plane_shift(state, state.evaluation_z, front_shift_mm, back_shift_mm)
+        )
     if not misalignments:
         return OpticalState(**values)
     return PerturbedState(**values, misalignments=misalignments)
+
+
+def _evaluation_plane_shift(
+    state: OpticalState, plane_z: float, front_shift_mm: list[float], back_shift_mm: list[float]
+) -> float:
+    """How far a separate evaluation plane moves along the axis with the build's errors: it
+    goes with the element behind it, so it keeps its distance from that lens (Rob, #253; a
+    detector or relay held from the lens it feeds), and so an error of the gap it is in, a
+    thickness or a gap in front of it carries it along.
+
+    Two edges. With no element behind it (the plane is beyond the last lens) it keeps its
+    distance from the back of the element in front, as the image plane does from the last lens.
+    A plane on the back face of the element in front keeps to that face (zero distance, so a
+    negative gap error cannot push it into the lens), unless it is also on the front face of
+    the element behind (touching lenses), where it goes with that one as a plane on its front
+    face does. An element is in front when its back is at or before the plane
+    (``evaluation_plane.cut_off``). A plane near a face, closer than a gap error, is kept out
+    of the lens in front too: inside it, that lens would count as behind it and be cut off.
+    """
+    behind = next(
+        (i for i, e in enumerate(state.elements) if e.back_z > plane_z + ON_PLANE_TOLERANCE_MM),
+        len(state.elements),
+    )  # the first element behind the plane
+    if behind == len(state.elements):
+        return back_shift_mm[-1] if back_shift_mm else 0.0
+    on_back_face = (
+        behind > 0 and plane_z - state.elements[behind - 1].back_z <= ON_PLANE_TOLERANCE_MM
+    )
+    on_front_face = state.elements[behind].z - plane_z <= ON_PLANE_TOLERANCE_MM
+    if on_back_face and not on_front_face:
+        return back_shift_mm[behind - 1]
+    if behind == 0:
+        return front_shift_mm[0]
+    back_of_lens_in_front_z = state.elements[behind - 1].back_z + back_shift_mm[behind - 1]
+    return max(plane_z + front_shift_mm[behind], back_of_lens_in_front_z) - plane_z
 
 
 def moved_light(light: AnyField, errors: ElementErrors) -> AnyField:
