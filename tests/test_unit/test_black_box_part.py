@@ -60,14 +60,17 @@ def test_the_cousa_objective_is_a_microscope_objective_with_the_vendors_focal_le
     part = "Pacific Optica Cousa"
     entry = vendors.load_catalog()[part]
     assert (entry.vendor, entry.category) == ("Whitebox", MICROSCOPE_OBJECTIVES)
-    assert entry.coating_range_nm == pytest.approx((800.0, 1300.0))
-    assert entry.focal_length == pytest.approx(20.01, rel=2e-3)
+    assert entry.coating_range_nm == pytest.approx((405.0, 1300.0))
+    # The listed focal length is at the file's middle wavelength (its 17th of 32, 0.80 um, since
+    # the file now holds the visible too: 20.004 mm; before, 1.046 um of the infrared: 20.028)
+    assert entry.focal_length == pytest.approx(20.004, abs=1e-3)
     surrogate = whitebox.surrogate(part)
     assert surrogate.paraxial(0.92)["effective_focal_length_mm"] == pytest.approx(20.0097, abs=1e-3)
-    # Fitted at the lowest polynomial order whose held-out path error is within 0.001 waves
+    # Fitted at the lowest polynomial order whose held-out path error is within 0.001 waves: 11
+    # since the beam is 13 mm and 7 degrees over 405 to 1300 nm (9 gave 0.0029 waves)
     choice = surrogate.source["transfer_order"]
-    assert choice["order"] == 9
-    assert choice["path_max_waves_by_order"]["9"] <= choice["target_waves"] == 1e-3
+    assert choice["order"] == 11
+    assert choice["path_max_waves_by_order"]["11"] <= choice["target_waves"] == 1e-3
 
 
 def test_cousa_is_placed_on_a_bench_and_traces_a_beam_to_its_focus():
@@ -90,19 +93,20 @@ def test_cousa_is_placed_on_a_bench_and_traces_a_beam_to_its_focus():
     assert np.abs(np.asarray(rays.y)).max() < 0.05
 
 
-def test_cousa_refuses_a_beam_outside_800_to_1300_nm():
+def test_cousa_refuses_a_beam_outside_405_to_1300_nm_and_in_the_gap_from_780_to_800_nm():
     part = "Pacific Optica Cousa"
     model = act508_model()
     model.state.fields[0].wavelength_nm = 555.0
-    with pytest.raises(ValueError, match="known only from 800 to 1300 nm"):
-        model.add_lens(part)
+    model.add_lens(part)  # the default beam is in the visible band (#299)
 
-    model.set_field_value(0, "wavelength_nm", 920.0)
-    model.add_lens(part)
-    for outside_nm in (780.0, 1350.0):
+    for outside_nm in (400.0, 790.0, 1350.0):
         with pytest.raises(ValueError, match=f"a beam is at {outside_nm:g} nm"):
             model.set_field_value(0, "wavelength_nm", outside_nm)
-    assert model.state.fields[0].wavelength_nm == 920.0  # put back
+    with pytest.raises(ValueError, match="known only from 405 to 780 nm and from 800 to 1300 nm"):
+        model.set_field_value(0, "wavelength_nm", 790.0)
+    assert model.state.fields[0].wavelength_nm == 555.0  # put back
+    for inside_nm in (450.0, 510.0, 650.0, 780.0, 800.0, 920.0):
+        model.set_field_value(0, "wavelength_nm", inside_nm)
 
 
 def test_a_box_is_as_long_as_its_body():

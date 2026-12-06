@@ -270,6 +270,10 @@ def package(input_folder: Path) -> dict:
         low_um, high_um = fitted.wavelength_range_um
         middle_um = fitted.wavelengths[len(fitted.wavelengths) // 2].um
         source = data["source"]
+        # "800-1300", or with a gap between two bands of the fit "405-780 and 800-1300"
+        bands_text = " and ".join(
+            f"{1000 * low:.0f}-{1000 * high:.0f}" for low, high in fitted.wavelength_bands_um
+        )
         lenses[f"{maker} {path.stem}"] = {
             "surrogate": data,
             "category": category,
@@ -283,7 +287,7 @@ def package(input_folder: Path) -> dict:
                 f"{maker} {path.stem} as a black box: a fit to rays OpticStudio "
                 f"{source.get('opticstudio', '')} traced through the {maker} file "
                 f"{source.get('archive', '')}, within a {fitted.domain.radius_mm:g} mm beam "
-                f"radius and {1000 * low_um:.0f}-{1000 * high_um:.0f} nm."
+                f"radius and {bands_text} nm."
             ),
         }
     return {"source": {"vendor": VENDOR_NAME, "n_lenses": len(lenses)}, "lenses": lenses}
