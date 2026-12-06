@@ -531,6 +531,40 @@ def has_angled_beams(state: OpticalState) -> bool:
     return not state.has_finite_object and not has_one_beam_angle(state)
 
 
+def source_plane_is_placeless(state: OpticalState) -> bool:
+    """True if where the source plane stands means nothing optically (#300).
+
+    That is so only for collimated beams that all come in at one angle with no scan mirror:
+    such a beam is the same at every z, so "the beam is defined at the first lens" is as good
+    as anywhere, and a lock may tie the plane to a lens not yet placed. Everything else has a
+    place of its own: a scan mirror, the pivot of beams at several angles, an object plane, a
+    beam with vergence (its point is a set distance from the plane) or with a pivot z. A new
+    kind of source is placed by default, and has to say it is placeless to be anything else.
+    """
+    if state.has_finite_object or state.scan_mirror.enabled or not has_one_beam_angle(state):
+        return False
+    return all(
+        light.vergence_dioptres == 0.0 and light.pivot_z_mm is None
+        for light in state.fields
+        if isinstance(light, BeamField)
+    )
+
+
+def diverging_point_distance_mm(state: OpticalState) -> float | None:
+    """How far in front of the source plane the beams' common point source is (mm); None if
+    they do not all diverge by the same vergence from a point (beams, not object points).
+
+    A beam of vergence V (dioptres, negative diverges) at the source plane comes from a point
+    1000 / |V| mm in front of it (``optic_builder.object_distance_mm``).
+    """
+    if state.has_finite_object or not all(isinstance(light, BeamField) for light in state.fields):
+        return None
+    vergences = [light.vergence_dioptres for light in state.fields if isinstance(light, BeamField)]
+    if max(vergences) - min(vergences) > 1e-9 or max(vergences) >= 0.0:
+        return None
+    return -1000.0 / vergences[0]
+
+
 def has_one_beam_angle(state: OpticalState) -> bool:
     """True if the fields are beams that all come in at the same angle."""
     if state.has_finite_object:

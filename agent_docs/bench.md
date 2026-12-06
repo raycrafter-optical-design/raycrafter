@@ -62,9 +62,11 @@ Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane
   `set_back_aperture`, `back_aperture_index`, `clear_radius_mm`. Analysed by `c.field_sweep`.
 - `c.key_planes`: focal points of each lens or asm (`all_focal_planes`, `lens_unit`), foci of the
   selected fld (`foci`); `anchors`, `targets`, `snap`, `move_to` (exact, or refused). `source_planes`:
-  SP as a target when it is the scan mirror, object plane or the pivot of beams at several angles
-  (`fields.has_angled_beams`, #286) and stays put (#260); `takes`: only a lens's focal points go on
-  it. `placement.source_gap_holds`: no lock for a lone scanner or lone angled beams (#265, #286).
+  the source as a target when it has a place of its own: scan mirror, object plane, the pivot of beams
+  at several angles (`fields.has_angled_beams`, #286) or the point diverging beams come from
+  (`fields.diverging_point_distance_mm`, "point source", #300), and stays put (#260); `takes`: only a
+  lens's focal points go on it. `placement.source_gap_holds`: with no lens the lock holds only where
+  `fields.source_plane_is_placeless` (collimated beams at one angle, no scanner; #300).
 - `c.evaluation_plane`: the evaluation plane (EP, #245): where the image-plane analyses are worked
   out. `OS.evaluation_plane_separate` + `OS.evaluation_z` (the user's z, kept while coupled);
   `evaluation_z` (in use: `allowed_evaluation_z` moves it out of a lens or to the first lens's back
@@ -542,3 +544,19 @@ F ("its F on the source plane"), unless a lock holds it on the first lens with n
 warning stays for scanners only (#279). Rob (#286): "The lens also does not snap its front focal plane to the source. That
 should happen, I feel."
 W: the default lock put the plane on the first lens (an object plane the lens could not leave), the same fault as #265.
+
+### 261206 The source gap's lock holds on an empty bench only where the source plane is placeless (#300)
+D: `placement.source_gap_holds` (empty bench) = locked and `fields.source_plane_is_placeless`: only collimated
+beams at one angle, no scan mirror, no pivot z. Every other source (scanner, beams at several angles, beams
+with vergence, a point source, object points, any future kind) has a place of its own, so the first lens goes
+where it is put, the SP stays, and the gap is unlocked (`append_element` too, not only `insert_elements`).
+Diverging beams of one vergence are a point source: their point (SP - 1000/|V| mm) is a target for a lens's F
+("its F on the point source"; 8 px, Alt bypasses, a target and not a lock). Tests iterate `tests/source_kinds.py`,
+which a test checks covers every field kind, beam profile and the scanner. Rob: "Snapping to the point source I
+think should be possible." (#300: "I can't put a lens on the rail with only a point source without having it
+snap to the rail.") Saved designs are not changed: a lens on the SP with the lock is a legal design.
+W: the same fault three times (#265 scanner, #286 angled beams, #300 point source and object points), each fixed
+by one more exception to "the default lock counts as 0 mm on an empty bench". The lock means "the beams are
+defined at the first lens", which is right only where the plane has no position, so the rule is now stated for
+that kind and everything else is placed by default. X: the exceptions in "261205 A scanner is not tied to a
+lens it never had a gap to" and "261206 Beams at several angles" (their targets and warnings stand).
