@@ -174,6 +174,7 @@
       this.xScale = xScale;
       this.yScale = yScale;
 
+      this.pinned = false;
       this.frame.querySelector('svg')?.remove();
       const svg = svgElement('svg', {
         width, height, viewBox: `0 0 ${width} ${height}`, role: 'img',
@@ -268,14 +269,16 @@
           this.showSelection(drag);
           return;
         }
+        if (this.pinned) return;
         if (inside(x, y)) this.hover(x, y); else this.clearHover();
       });
-      svg.addEventListener('pointerleave', () => { if (!drag) this.clearHover(); });
+      svg.addEventListener('pointerleave', () => { if (!drag && !this.pinned) this.clearHover(); });
       svg.addEventListener('pointerdown', event => {
         const [x, y] = local(event);
         if (event.button !== 0 || !inside(x, y)) return;
-        drag = { from: [x, y], to: [x, y] };
+        drag = { from: [x, y], to: [x, y], wasPinned: this.pinned };
         svg.setPointerCapture(event.pointerId);
+        this.pinned = false;
         this.clearHover();
       });
       svg.addEventListener('pointerup', () => {
@@ -283,7 +286,10 @@
         const finished = drag;
         drag = null;
         this.selection.setAttribute('hidden', 'hidden');
-        this.zoomToBox(finished);
+        if (this.zoomToBox(finished)) return;
+        // A click that was not a drag keeps the read-out where it is; the next click frees it.
+        this.pinned = !finished.wasPinned;
+        if (this.pinned) this.hover(...finished.from);
       });
       svg.addEventListener('dblclick', () => this.setZoom(null));
     }
@@ -301,7 +307,7 @@
     zoomToBox(drag) {
       const [x0, y0] = drag.from, [x1, y1] = drag.to;
       const wide = Math.abs(x1 - x0) >= MIN_DRAG_PX, tall = Math.abs(y1 - y0) >= MIN_DRAG_PX;
-      if (!wide && !tall) return;
+      if (!wide && !tall) return false;
       const { x: xRange, y: yRange } = this.ranges();
       const plot = this.plot;
       const xValue = px => xRange[0] + (px - plot.left) / (plot.right - plot.left) * (xRange[1] - xRange[0]);
@@ -310,6 +316,7 @@
         x: wide ? [xValue(Math.min(x0, x1)), xValue(Math.max(x0, x1))] : xRange,
         y: tall ? [yValue(Math.max(y0, y1)), yValue(Math.min(y0, y1))] : yRange,
       });
+      return true;
     }
 
     clearHover() {

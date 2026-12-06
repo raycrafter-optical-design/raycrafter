@@ -89,7 +89,7 @@ def draw_ranked(result: ToleranceResult, width_in: float = FULL_WIDTH_IN) -> Fig
             label="refocus only",
         )
     axes.set_yticks(
-        places, [_short(row.term.name, row.term.tolerance, row.term.error) for row in rows]
+        places, [short_name(row.term.name, row.term.tolerance, row.term.error) for row in rows]
     )
     axes.invert_yaxis()
     axes.set_xlabel("Drop of the worst Strehl ratio")
@@ -156,7 +156,7 @@ def _bins(values: np.ndarray) -> int:
     return int(np.clip(np.sqrt(values.size) * 1.5, 8, 40))
 
 
-def _short(name: str, tolerance: float, error: str) -> str:
+def short_name(name: str, tolerance: float, error: str) -> str:
     """An error's label with its tolerance, e.g. "AC300-100-B: decentre x ±50 µm"."""
     return f"{name} ±{tolerance_text(tolerance, error)}"
 

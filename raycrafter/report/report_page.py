@@ -25,16 +25,20 @@ def page_html(
     legend: str,
     explanation_json: str,
     scene_scripts: str,
+    scripts: tuple[str, ...] = ("charts.js", "linked.js"),
+    head_script: str = "",
+    footer: str = "Click the ? beside any plot to see what it shows. Esc closes the note.",
 ) -> str:
     """The whole page. ``header`` (``report_header.header_html``), ``notes``, ``sections`` and
-    ``scene_scripts`` are HTML; ``explanation_json`` is script-safe JSON."""
+    ``scene_scripts`` are HTML; ``explanation_json`` is script-safe JSON. ``scripts`` are the
+    asset files to run after ``report.js``; ``head_script`` is more JavaScript for the head."""
     return f"""<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{html.escape(title)}</title>
-<script>{THEME_SCRIPT}</script>
+<script>{THEME_SCRIPT}{head_script}</script>
 <style>{report_css()}</style>
 </head>
 <body>
@@ -43,15 +47,14 @@ def page_html(
   {header}
   {notes}
   {sections}
-  <footer>Click the ? beside any plot to see what it shows. Esc closes the note.</footer>
+  <footer>{footer}</footer>
 </main>
 
 <div id="explain" role="dialog" hidden><button class="close" aria-label="Close">&times;</button>
   <h3></h3><div class="body"></div></div>
 <script id="explanation-data" type="application/json">{explanation_json}</script>
 <script>{read_asset("report.js")}</script>
-<script>{read_asset("charts.js")}</script>
-<script>{read_asset("linked.js")}</script>
+{"".join(f"<script>{read_asset(name)}</script>" for name in scripts)}
 {scene_scripts}
 </body>
 </html>

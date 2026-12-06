@@ -4,7 +4,7 @@
 `r.*` (incl. `r/assets/`: three.js 0.160.0), `c.scene`, `c.plot_geometry`, `c.fold_path`,
 `c.folded_drawing`. GUI ends:
 `g.report_actions`, `g.view_3d` (gui.md).
-Tests: unit `test_report_linked` `test_report_header` `test_report_sections` `test_chart_specs` `test_scene` `test_plot_geometry` `test_fold_path` `test_folded_drawing` `test_black_box_stamp` `test_live_report`
+Tests: unit `test_tolerance_charts` `test_report_linked` `test_report_header` `test_report_sections` `test_chart_specs` `test_scene` `test_plot_geometry` `test_fold_path` `test_folded_drawing` `test_black_box_stamp` `test_live_report`
 `test_view_3d`;
 integration `test_report.py` `test_report_browser.py` (playwright, skipped without a browser) `test_tolerance_run.py` (tolerance report, worker, Monte Carlo); gui `test_report_3d`.
 
@@ -77,6 +77,15 @@ integration `test_report.py` `test_report_browser.py` (playwright, skipped witho
   layer toggles by scene-object kind, a section cut (clipping plane across the bench's x), snapshot (PNG). Not done:
   pan/zoom of the ray diagram, a ray-subset slider, wavelength chips (the plots with one series per wavelength keep
   their own legend), the footprint at a picked surface.
+- Tolerance report (stage 6): the same shell (`report_page.page_html` with `scripts`, `head_script`, `footer`;
+  `report_sections.TOLERANCE_SECTIONS` / `TOLERANCE_CARDS_OF_SECTION`: Verdict, Which errors matter, Real builds,
+  Method). `r.tolerance_charts`: `yield_chart` (step curve as a `Chart`; hover reads the share of builds, click keeps
+  the read-out, click again frees it: `charts.js`, all charts) and `ranked_html` (bars, each `li.rank` with
+  `data-element`/`data-error`, y errors mapped to the table's x). `assets/tolerance.js`: sortable tables
+  (`th data-sort`, cells `data-value`), a bar hovered/clicked finds its holder-table cell. The holder table cells
+  carry a status shape + word (■ must, ▲ take care, ● relaxed), not colour alone. Not done: a draggable
+  threshold on the yield curve, a per-error histogram (the Monte Carlo draws every error at once, so there is
+  none in the core).
 - `r.charts` + `r.chart_specs` + `assets/charts.js` (report redesign stage 4): the report's curves. A
   `charts.Chart` (series, reference lines, ranges; `chart_html` writes it as JSON in `<div class="chart">`) is made
   by `chart_specs.*_chart` from the same core result, ranges and colours as the matplotlib `draw_*` it replaces on
@@ -234,3 +243,8 @@ D: fields are a row of chips under the section bar; ray diagram, spot, detector 
 Parts table + hover/click on lenses; 3D gets layer toggles, a section slider and a snapshot. Matplotlib stays for the
 ray diagram (tagged), so no pan/zoom yet. Field of view tile is now "±11°" over "28.3 mm image field" (3 sig. figs).
 W: orchestrator asked for the readable field-of-view tile after stage 3; plan stage 5 in PLAN.md.
+
+### 261206 Report redesign, stage 6: the tolerance report on the new shell
+D: sections + theme + print + phone fit as the design report; yield curve is a chart (hover/pin); ranked errors as
+HTML bars linked to the holder table; holder table sortable with status shown as shape + word.
+W: "draggable threshold" became click-to-keep read-out (generic for all charts); no per-error histogram exists in core.

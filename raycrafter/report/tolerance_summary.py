@@ -32,7 +32,7 @@ from raycrafter.core.tolerance_analyses import (
     TWIN_OF,
     ToleranceResult,
 )
-from raycrafter.report import tolerance_figures
+from raycrafter.report import chart_specs, tolerance_charts, tolerance_figures
 from raycrafter.report.figures import figure_to_inline_svg
 from raycrafter.report.html_report import card_html
 from raycrafter.report.tolerance_figures import tolerance_text
@@ -221,7 +221,7 @@ def _verdict_html(result: ToleranceResult, advice: ToleranceAdvice) -> str:
         'aria-label="What does the verdict show?">?</button>'
     )
     return (
-        '<section class="card span-6 verdict-box">'
+        '<section class="card span-6 verdict-box" data-card="tol_verdict" id="card-tol_verdict">'
         f'<div class="card-head"><p class="plain"><b>In plain terms:</b> {quality}</p>'
         f"{help_button}</div>"
         f'<div class="tiers">{columns}</div>'
@@ -338,7 +338,9 @@ def _numbers_card(result: ToleranceResult, advice: ToleranceAdvice) -> str:
             + ("" if monte_carlo.is_complete else f" of {monte_carlo.planned_builds}, so far")
             + "; each draws every error at random within its tolerance"
         )
-        plot = figure_to_inline_svg(tolerance_figures.draw_yield(result))
+        plot = chart_specs.plot_html(
+            tolerance_charts.yield_chart(result), lambda: tolerance_figures.draw_yield(result)
+        )
         body = (
             f'<div class="top-band"><div class="kpis">{"".join(kpis)}</div><div>{plot}</div></div>'
         )

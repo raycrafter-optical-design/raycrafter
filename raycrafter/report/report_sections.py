@@ -38,7 +38,19 @@ CARDS_OF_SECTION = {
 OTHER = ("other", "More")  # a card nobody listed (a new analysis) is not lost
 EVALUATION = ("evaluation", "At the evaluation plane")  # its own part, after the others
 
-_SECTION_OF_CARD = {key: name for name, keys in CARDS_OF_SECTION.items() for key in keys}
+# The tolerance report's sections (stage 6): the same machinery, other names.
+TOLERANCE_SECTIONS = (
+    ("verdict", "Verdict"),
+    ("errors", "Which errors matter"),
+    ("builds", "Real builds"),
+    ("method", "Method"),
+)
+TOLERANCE_CARDS_OF_SECTION = {
+    "verdict": ("tol_design", "tol_verdict", "tol_yield"),
+    "errors": ("tol_ranked", "tol_holder"),
+    "builds": ("tol_focal", "tol_shim", "tol_other"),
+    "method": ("tol_method",),
+}
 _CARD_KEY = re.compile(r'<section class="card [^"]*" data-card="([^"]+)"')
 
 
@@ -48,14 +60,19 @@ def card_key(card: str) -> str:
     return "" if match is None else match.group(1)
 
 
-def group_cards(cards: list[str]) -> dict[str, list[str]]:
+def group_cards(
+    cards: list[str],
+    sections: tuple[tuple[str, str], ...] = SECTIONS,
+    cards_of_section: dict[str, tuple[str, ...]] = CARDS_OF_SECTION,
+) -> dict[str, list[str]]:
     """The non-empty cards by section id, in page order, keeping each section's cards in the
     order they were given."""
+    section_of_card = {key: name for name, keys in cards_of_section.items() for key in keys}
     grouped: dict[str, list[str]] = {}
     for card in cards:
         if card:
-            grouped.setdefault(_SECTION_OF_CARD.get(card_key(card), OTHER[0]), []).append(card)
-    order = [name for name, _title in (*SECTIONS, OTHER)]
+            grouped.setdefault(section_of_card.get(card_key(card), OTHER[0]), []).append(card)
+    order = [name for name, _title in (*sections, OTHER)]
     return {name: grouped[name] for name in order if name in grouped}
 
 
@@ -71,13 +88,17 @@ def part_html(part_id: str, title: str, reading: str, body: str) -> str:
 
 
 def parts_html(
-    cards: list[str], readings: dict[str, str], evaluation_body: str = ""
+    cards: list[str],
+    readings: dict[str, str],
+    evaluation_body: str = "",
+    sections: tuple[tuple[str, str], ...] = SECTIONS,
+    cards_of_section: dict[str, tuple[str, ...]] = CARDS_OF_SECTION,
 ) -> tuple[str, list[tuple[str, str]]]:
     """The page's sections as HTML, and the (id, title) of each for the bar of names. The
     evaluation plane's cards (already a grid, ``evaluation_body``) come last."""
-    titles = dict((*SECTIONS, OTHER))
+    titles = dict((*sections, OTHER))
     parts, names = [], []
-    for part_id, section_cards in group_cards(cards).items():
+    for part_id, section_cards in group_cards(cards, sections, cards_of_section).items():
         grid = f'<div class="grid">{"".join(section_cards)}</div>'
         parts.append(part_html(part_id, titles[part_id], readings.get(part_id, ""), grid))
         names.append((part_id, titles[part_id]))

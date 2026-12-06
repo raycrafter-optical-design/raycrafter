@@ -271,3 +271,87 @@ def test_the_3d_layers_and_a_hidden_field_switch_the_scene_objects(fields_page):
         page.locator("#snapshot").click()
     assert download.value.suggested_filename == "raycrafter-3d.png"
     page.locator("#section-cut").fill("50")
+
+
+@pytest.fixture(scope="module")
+def tolerance_html():
+    """A tolerance report with a few simulated builds (built once)."""
+    state = doublet_pair_state()
+    set_tolerances(
+        state, included_tolerances=["decentre_mm", "tilt_deg"], monte_carlo_builds=12, seed=1
+    )
+    result = run_tolerance_analysis(state, monte_carlo=True)
+    return build_tolerance_report(result, "Pair", state)
+
+
+@pytest.fixture
+def tolerance_page(browser, tolerance_html, tmp_path):
+    path = tmp_path / "tolerance.html"
+    path.write_text(tolerance_html, encoding="utf-8")
+    page = browser.new_page(viewport={"width": 1400, "height": 900})
+    errors: list[str] = []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    page.goto(path.as_uri())
+    page.wait_for_timeout(500)
+    yield page, errors
+    page.close()
+
+
+def test_the_tolerance_report_has_the_same_shell_and_fits_a_phone(tolerance_page):
+    page, errors = tolerance_page
+    assert page.locator("nav.sections a").count() == 4
+    page.locator("#theme-toggle").click()
+    page.set_viewport_size({"width": 390, "height": 800})
+    page.wait_for_timeout(300)
+    assert page.evaluate("document.documentElement.scrollWidth") <= 390
+    assert errors == []
+
+
+def test_the_yield_curve_reads_the_share_of_builds_and_a_click_keeps_it(tolerance_page):
+    page, errors = tolerance_page
+    chart = page.locator("#card-tol_yield .chart-frame")
+    chart.scroll_into_view_if_needed()
+    box = chart.bounding_box()
+    page.mouse.move(box["x"] + box["width"] * 0.6, box["y"] + box["height"] * 0.5)
+    tip = page.locator("#card-tol_yield .chart-tip")
+    assert tip.is_visible() and "Worst Strehl ratio over the field = " in tip.text_content()
+    assert "with compensators" in tip.text_content()
+    page.mouse.click(box["x"] + box["width"] * 0.6, box["y"] + box["height"] * 0.5)
+    kept = tip.bounding_box()  # where the kept read-out sits
+    page.mouse.move(box["x"] + box["width"] * 0.12, box["y"] + box["height"] * 0.5)
+    assert tip.bounding_box() == kept  # pinned: the pointer moving away does not move it
+    page.mouse.click(box["x"] + box["width"] * 0.12, box["y"] + box["height"] * 0.5)  # frees it
+    page.mouse.move(box["x"] + box["width"] * 0.14, box["y"] + box["height"] * 0.5)
+    assert tip.bounding_box() != kept
+    assert errors == []
+
+
+def test_the_holder_table_sorts_by_the_column_clicked(tolerance_page):
+    page, _errors = tolerance_page
+    table = page.locator("table.holder-table")
+    table.scroll_into_view_if_needed()
+    names = lambda: table.locator("tbody tr td:first-child").all_text_contents()  # noqa: E731
+    bench_order = names()
+    values = lambda: [  # noqa: E731
+        float(value)
+        for value in table.locator("tbody tr td:nth-child(2)").evaluate_all(
+            "cells => cells.map(cell => cell.dataset.value)"
+        )
+    ]
+    table.locator("thead th:nth-child(2)").click()
+    assert values() == sorted(values(), reverse=True)  # the largest loss first
+    table.locator("thead th:first-child").click()
+    assert names() == bench_order  # the first column restores the bench's order
+    assert table.locator("td .status-mark").first.text_content().strip()  # status in words too
+
+
+def test_a_ranked_bar_finds_its_error_in_the_holder_table(tolerance_page):
+    page, _errors = tolerance_page
+    rank = page.locator("li.rank").first
+    rank.scroll_into_view_if_needed()
+    element, error = rank.get_attribute("data-element"), rank.get_attribute("data-error")
+    rank.hover()
+    assert page.locator("td.linked-cell").count() == 1
+    rank.click()
+    cell = page.locator(f'.holder-table td[data-element="{element}"][data-error="{error}"]')
+    assert "picked-cell" in cell.get_attribute("class")
