@@ -19,6 +19,7 @@ from enum import StrEnum
 
 import raycrafter
 from raycrafter.core.prescription import LensSurface, flipped_prescription, lens_thickness
+from raycrafter.core.tolerance_set import ToleranceSet, tolerance_set_from_dict
 
 AXIS_START_Z = 0.0  # mm, where the beams start
 DEFAULT_WAVELENGTH_NM = 555.0  # green, where the eye is most sensitive
@@ -122,9 +123,16 @@ class PlacedLens:
         benches that differ only in ids are the same design.
     window : WindowSpec or None
         Set only for a window, a flat plate RayCrafter makes itself (#185).
+    black_box : str or None
+        Set only for a black-box lens (#266): the part number of its packaged surrogate
+        (``raycrafter.lenscatalog.whitebox``). Its two surfaces are flat and in air, the front
+        of its body and its output plane; the box itself bends the rays (``core.black_box``).
     medium_after : str
         What fills the gap behind this element, up to the next one or the image plane: "air"
         (the default), or a medium such as water (see ``raycrafter.core.media``, #186).
+    label : str
+        The user's name for the lens, e.g. "Scan lens", or "" (#109). Shown in place of the
+        part number (``name``); changes no optics.
     """
 
     part_number: str
@@ -142,7 +150,9 @@ class PlacedLens:
     is_back_aperture: bool = False
     element_id: str = field(default_factory=new_element_id, compare=False)
     window: WindowSpec | None = None
+    black_box: str | None = None
     medium_after: str = "air"
+    label: str = ""
 
     @property
     def is_paraxial(self) -> bool:
@@ -150,8 +160,19 @@ class PlacedLens:
         return self.paraxial_focal_length_mm is not None
 
     @property
+    def is_black_box(self) -> bool:
+        """True for a vendor's black-box lens, traced by a fitted surrogate (#266)."""
+        return self.black_box is not None
+
+    @property
     def name(self) -> str:
-        """What the lens is called on the bench: its part number."""
+        """What the lens is called on the bench: the user's name for it, else its part
+        number."""
+        return self.label or self.usual_name
+
+    @property
+    def usual_name(self) -> str:
+        """What the lens is called when the user has not named it: its part number."""
         return self.part_number
 
     @property
@@ -230,6 +251,8 @@ class PlacedAperture:
         As for ``PlacedLens``.
     medium_after : str
         As for ``PlacedLens``.
+    label : str
+        As for ``PlacedLens``, e.g. "Field iris".
     """
 
     z: float
@@ -240,6 +263,7 @@ class PlacedAperture:
     is_back_aperture: bool = False
     element_id: str = field(default_factory=new_element_id, compare=False)
     medium_after: str = "air"
+    label: str = ""
 
     @property
     def is_open(self) -> bool:
@@ -248,7 +272,14 @@ class PlacedAperture:
 
     @property
     def name(self) -> str:
-        """What the aperture is called on the bench, with its size."""
+        """What the aperture is called on the bench: the user's name for it, else
+        ``usual_name``."""
+        return self.label or self.usual_name
+
+    @property
+    def usual_name(self) -> str:
+        """What the aperture is called when the user has not named it: "Aperture" and its
+        size."""
         if self.diameter_mm is None:
             return "Aperture (open)"
         return f"Aperture \u00d8{self.diameter_mm:g} mm"
@@ -308,7 +339,7 @@ class PlacedMirror:
         Of a rectangular face: across the tilt and along it. The sizes of the other shapes are
         kept, so that changing back restores them.
     label : str
-        The user's name for the mirror, or "".
+        As for ``PlacedLens``: the user's name for the mirror, or "".
     assembly_id, locked_to_next, element_id, medium_after
         As for ``PlacedLens``.
     is_stop, is_back_aperture : bool
@@ -332,8 +363,14 @@ class PlacedMirror:
 
     @property
     def name(self) -> str:
-        """What the mirror is called on the bench."""
-        return self.label or "Fold mirror"
+        """What the mirror is called on the bench: the user's name for it, else
+        ``usual_name``."""
+        return self.label or self.usual_name
+
+    @property
+    def usual_name(self) -> str:
+        """What the mirror is called when the user has not named it."""
+        return "Fold mirror"
 
     @property
     def surface_count(self) -> int:
@@ -407,30 +444,99 @@ class _FieldWavelength:
         return self.wavelength_nm / 1000.0
 
 
+@dataclass(frozen=True)
+class VignettingFactors:
+    """Zemax's vignetting factors of one field: which part of the pupil its rays are taken from.
+
+    Zemax maps the normalised pupil coordinates (px, py) of a field to the entrance pupil as
+    compressed by ``compress_x`` and ``compress_y`` (0: not at all, 0.25: a quarter narrower),
+    rotated by ``angle_deg`` and then moved by ``decenter_x`` and ``decenter_y`` (in pupil
+    radii): px' = ``decenter_x`` + (1 - ``compress_x``) px, py' likewise. The designer of a file
+    sets them to the light that gets through, as a shortcut for tracing it; RayCrafter finds
+    that light itself (``raycrafter.core.pupil_fit``), so it only keeps them for a design
+    that came with them (a ZMX file) and so reproduces the pupil the file's own numbers are
+    for. The default does nothing. See ``ray_launch.vignetted_pupil``.
+
+    Attributes
+    ----------
+    decenter_x, decenter_y : float
+        Zemax's VDX and VDY.
+    compress_x, compress_y : float
+        Zemax's VCX and VCY.
+    angle_deg : float
+        Zemax's VAN (degrees), the tilt of the compression's axes: not checked in Zemax.
+    """
+
+    decenter_x: float = 0.0
+    decenter_y: float = 0.0
+    compress_x: float = 0.0
+    compress_y: float = 0.0
+    angle_deg: float = 0.0
+
+    @property
+    def is_default(self) -> bool:
+        """True if every factor is 0: the whole pupil, as Zemax does without them."""
+        return not any(
+            (self.decenter_x, self.decenter_y, self.compress_x, self.compress_y, self.angle_deg)
+        )
+
+
 @dataclass
 class BeamField(_FieldWavelength):
     """One beam of light entering the bench from the left (a "field").
 
     The beam is defined where it crosses the source plane (``OpticalState.source_z``): there
-    it is ``diameter_mm`` wide, its centre is ``offset_mm`` above the axis, and it travels
-    at ``angle_deg`` with ``vergence_dioptres``. By default the source plane is at the first
-    lens's front vertex and moves with it.
+    it is ``diameter_mm`` wide, its centre is ``offset_mm`` above the axis (and ``offset_x_mm``
+    to the side), and it travels at ``angle_deg`` (and ``angle_x_deg``) with
+    ``vergence_dioptres``. By default the source plane is at the first lens's front vertex and
+    moves with it.
 
     Attributes
     ----------
     diameter_mm : float
         Beam diameter at the source plane.
     angle_deg : float
-        Angle of the beam's central ray to the axis, in degrees (positive rises).
+        Angle of the beam's central ray in y, in degrees (positive rises). With ``angle_x_deg``
+        0 this is its angle to the axis. The slopes in y and x are tan(``angle_deg``) and
+        tan(``angle_x_deg``), as Zemax's field angles are, so the direction is
+        (tan(``angle_x_deg``), tan(``angle_deg``), 1) normalised.
+    angle_x_deg : float
+        The same in x, out of the side view (positive goes to +x). A galvo imported from a ZMX
+        file sets it (#210: a tilted mirror's beams leave sideways too, which bows the scan
+        line), or a script (``Bench.set_field``); 0 for any other beam. Analyses that swing or
+        compare angles use the angle to the axis (``angle_to_axis_deg``).
     vergence_dioptres : float
         Dioptres (1/m): positive is converging, negative diverging, zero collimated.
     offset_mm : float
         Height of the beam centre above the axis at the source plane.
+    offset_x_mm : float
+        Its position to the side (x) at the source plane; with ``angle_x_deg``, what a beam
+        that pivots on a mirror off the axis needs.
     wavelength_nm : float
         Wavelength the beam is traced at.
     colour : str or None
         The user's own hex colour for the beam, or None for the colour of its wavelength.
         Used only under ``ColourRule.CUSTOM``.
+    round_across_beam : bool
+        False (the default): the beam is round in the source plane, so a tilted beam is cos(angle)
+        narrower across itself in y, as when a round iris at right angles to the axis cuts it
+        (and as Zemax treats an ordinary field angle). True: the beam is round across itself,
+        as a laser beam stays after a mirror: ``diameter_mm`` is measured at right angles to
+        the beam, so in the source plane the rays fill an ellipse about the beam's centre,
+        ``diameter_mm`` wide across the tilt's projection on the plane and
+        ``diameter_mm`` / cos(angle to the axis) along it. It has no
+        effect while the fields fill the stop (``OpticalState.fields_fill_stop``), or while
+        the scan mirror is on: the stop or the mirror then sets the beam.
+    vignetting : VignettingFactors
+        Which part of the pupil the beam's rays fill (#222): Zemax's vignetting factors, kept
+        for a design imported from a ZMX file; the default is the whole pupil. Not editable
+        in the window.
+    pivot_z_mm : float or None
+        Where (z, mm) the beam's central ray crosses the axis, for a beam aimed to pass
+        through a point such as Zemax's entrance pupil (``offset_mm`` is then
+        -(``pivot_z_mm`` - source z) tan(angle)). ``fields.swung_to_angle`` keeps it, so a
+        sweep of angles pivots there (#224). None (the default): the offset is kept as it is.
+        Editing the offset clears it.
     """
 
     diameter_mm: float = 10.0
@@ -439,6 +545,23 @@ class BeamField(_FieldWavelength):
     offset_mm: float = 0.0
     wavelength_nm: float = DEFAULT_WAVELENGTH_NM
     colour: str | None = None
+    round_across_beam: bool = False
+    angle_x_deg: float = 0.0
+    offset_x_mm: float = 0.0
+    vignetting: VignettingFactors = field(default_factory=VignettingFactors)
+    pivot_z_mm: float | None = None
+
+    @property
+    def angle_to_axis_deg(self) -> float:
+        """The angle (0 to 90 degrees) between the central ray and the axis, whichever way it
+        leans: tan of it is the hypotenuse of the slopes in x and y."""
+        return math.degrees(
+            math.atan(
+                math.hypot(
+                    math.tan(math.radians(self.angle_x_deg)), math.tan(math.radians(self.angle_deg))
+                )
+            )
+        )
 
 
 @dataclass
@@ -447,9 +570,11 @@ class ObjectPoint(_FieldWavelength):
 
     This is the other kind of field: the point at ``height_x_mm``, ``height_y_mm`` on the
     source plane (``OpticalState.source_z``, which is then the object plane) sends out a cone
-    of rays of half-angle asin(``numerical_aperture`` / n) about its chief ray, n being the
-    index of the medium the point is in (air: 1; see ``raycrafter.core.media``). The chief ray is
-    aimed at the centre of the first lens. A design has either beams or object points, never
+    of rays whose on-axis marginal ray has half-angle asin(``numerical_aperture`` / n), n being
+    the index of the medium the point is in (air: 1; see ``raycrafter.core.media``). The rays
+    are launched as Zemax does: each goes to a point of the entrance pupil, the plane of the
+    first lens's front, which they fill evenly in height (``ray_launch.launch_from_point``). The
+    chief ray is aimed at the centre of the first lens. A design has either beams or object points, never
     both (``OpticalState.has_finite_object``).
 
     Attributes
@@ -458,7 +583,8 @@ class ObjectPoint(_FieldWavelength):
         Position of the point on the object plane, from the axis (positive y is up in the
         side view; x is out of it).
     numerical_aperture : float
-        Object-space NA, n times the sine of the cone's half-angle; above 0 and below n.
+        Object-space NA, n times the sine of the half-angle of the on-axis cone; above 0 and
+        below n.
     wavelength_nm : float
         Wavelength the rays are traced at.
     colour : str or None
@@ -600,7 +726,7 @@ class Detector:
 
 @dataclass
 class ScanMirror:
-    """The scan mirror on the source plane, overfilled by the laser (see ``scan_mirror``).
+    """The scan mirror on the source plane, over- or underfilled by the laser (see ``scan_mirror``).
 
     While it is enabled the fields are the beams of its scan.
 
@@ -619,6 +745,12 @@ class ScanMirror:
         the mirror's turn.
     angle_count : int
         How many angles the scan has.
+    underfilled : bool
+        False: the laser overfills the face, whose outline sets each beam. True: the laser is
+        narrower than the face (``laser_diameter_mm`` across, round across itself at every
+        angle) and the face clips it only where it is too small.
+    laser_diameter_mm : float
+        The underfilled laser beam's diameter, across the beam. Unused while overfilled.
     """
 
     enabled: bool = False
@@ -626,6 +758,8 @@ class ScanMirror:
     thickness_mm: float = 0.0
     max_scan_angle_deg: float = 5.0
     angle_count: int = 3
+    underfilled: bool = False
+    laser_diameter_mm: float = 4.0
 
 
 @dataclass
@@ -676,16 +810,36 @@ class OpticalState:
         True if every field's rays are aimed to fill the aperture stop, rather than being
         launched as the field describes them. Has no effect without a stop (see
         ``raycrafter.core.stop``).
+    stop_fill_fraction : float
+        While the fields fill the stop, their rays fill this fraction (0.05 to 1) of the stop's
+        radius: 1 fills it, less underfills it, as Zemax does with a smaller pupil. Unused
+        otherwise (``raycrafter.core.stop.set_stop_fill_fraction``).
     scan_mirror : ScanMirror
         The scan mirror on the source plane. While it is enabled it makes the fields, which
         are then beams that do not fill the stop.
     beam_profile : BeamProfile
         Whether the beams are uniform or Gaussian (see ``raycrafter.core.beam_profile``).
+    gaussian_fill_factor : float
+        For Gaussian beams, the 1/e^2 diameter of the light over the diameter of the edge that
+        cuts it: 1 (the default) cuts at the 1/e^2 radius, above 1 overfills the edge (see
+        ``raycrafter.core.beam_profile``).
     source_medium : str
         What fills the gap from the source plane to the first element: "air" (the default) or
         a medium such as water, in which the fields are then defined (see
         ``raycrafter.core.media``). Each other gap's is ``medium_after`` of the element in
         front of it.
+    evaluation_plane_separate : bool
+        True if the image-plane analyses are worked out at the evaluation plane
+        (``evaluation_z``) instead of the image plane (#245, ``raycrafter.core.evaluation_plane``).
+        False (the default): the evaluation plane is the image plane.
+    evaluation_z : float or None
+        z of the evaluation plane chosen by the user, in mm; None if one was never chosen. It
+        is kept while the plane is not separate, so that separating it again puts it back.
+        Where it is in use is ``evaluation_plane.evaluation_z``, which moves it out of the way
+        of the lenses.
+    tolerances : ToleranceSet
+        How far a real build may be off, and how its tolerance analysis is run (#252,
+        ``raycrafter.core.tolerance_set``). It changes no optics.
     """
 
     elements: list[AnyElement] = field(default_factory=list)
@@ -698,6 +852,9 @@ class OpticalState:
     # (``c.image_surface``); inf is flat.
     image_tangential_radius_mm: float = math.inf
     image_sagittal_radius_mm: float = math.inf
+    # Radius of the round, centred clear opening in the image surface (a sensor, a field stop at
+    # the image, a pinhole, a fibre core); rays outside it are stopped. None: none (#225).
+    image_semi_aperture_mm: float | None = None
     image_gap_locked: bool = False
     source_z: float = AXIS_START_Z
     source_gap_locked: bool = True
@@ -706,9 +863,14 @@ class OpticalState:
     colour_rule: ColourRule = ColourRule.WAVELENGTH
     detector: Detector | None = None
     fields_fill_stop: bool = False
+    stop_fill_fraction: float = 1.0
     scan_mirror: ScanMirror = field(default_factory=ScanMirror)
     beam_profile: BeamProfile = BeamProfile.UNIFORM
+    gaussian_fill_factor: float = 1.0
     source_medium: str = "air"
+    evaluation_plane_separate: bool = False
+    evaluation_z: float | None = None
+    tolerances: ToleranceSet = field(default_factory=ToleranceSet)
 
     @property
     def selected_field(self) -> AnyField:
@@ -805,8 +967,9 @@ class OpticalState:
     def modified_since_import(self) -> bool | None:
         """True if the bench differs from the one imported; None if it was not imported.
 
-        Which field is selected, how many rays are drawn, the detector and which element is
-        the back aperture do not count, as none of them changes the optics.
+        Which field is selected, how many rays are drawn, the detector, which element is
+        the back aperture, the evaluation plane, the tolerances and the names of elements and
+        assemblies do not count, as none of them changes the optics.
         """
         if self.imported_from is None:
             return None
@@ -814,13 +977,23 @@ class OpticalState:
         def optics(state: OpticalState) -> OpticalState:
             return replace(
                 state,
-                elements=[replace(element, is_back_aperture=False) for element in state.elements],
+                elements=[
+                    replace(element, is_back_aperture=False, label="") for element in state.elements
+                ],
+                assembly_names={},
                 imported_from=None,
                 selected_field_index=0,
                 rays_per_field=DEFAULT_RAYS_PER_FIELD,
                 detector=None,
+                evaluation_plane_separate=False,
+                evaluation_z=None,
+                tolerances=ToleranceSet(),
                 # The size of a mirror that is switched off changes nothing.
                 scan_mirror=state.scan_mirror if state.scan_mirror.enabled else ScanMirror(),
+                # Nor does the fill factor of beams that are uniform.
+                gaussian_fill_factor=state.gaussian_fill_factor
+                if state.beam_profile == BeamProfile.GAUSSIAN
+                else 1.0,
             )
 
         return optics(self) != optics(self.imported_from.imported_design)
@@ -849,6 +1022,28 @@ class OpticalState:
         return AXIS_START_Z
 
 
+@dataclass
+class EvaluatedState(OpticalState):
+    """A design cut off at its evaluation plane: what the image-plane analyses are given while
+    the evaluation plane is separate (``raycrafter.core.evaluation_plane.evaluated_state``).
+
+    Its image plane is the evaluation plane, and it holds only the elements in front of it.
+
+    Attributes
+    ----------
+    whole_design : OpticalState or None
+        The design it was cut from. Its stop, which may lie behind the plane, still sets the
+        pupil: while the fields fill a stop that is not in the cut-off design, they are aimed
+        by the whole design (``raycrafter.core.stop.aiming_design``). Not compared.
+    whole_optic : object or None
+        The Optiland system of ``whole_design`` once built for aiming (``ray_launch``), kept so
+        that it is built once. Not compared.
+    """
+
+    whole_design: OpticalState | None = field(default=None, compare=False, repr=False)
+    whole_optic: object | None = field(default=None, compare=False, repr=False)
+
+
 def state_to_dict(state: OpticalState) -> dict:
     """The whole state as nested dictionaries and lists, ready to send as JSON.
 
@@ -869,12 +1064,19 @@ def _element_from_dict(data: dict) -> AnyElement:
     return PlacedLens(**{**data, "surfaces": surfaces, "window": window})
 
 
+def _beam_from_dict(data: dict) -> BeamField:
+    """A ``BeamField`` from ``asdict`` output, whose vignetting factors are a nested dict."""
+    return BeamField(**{**data, "vignetting": VignettingFactors(**data["vignetting"])})
+
+
 def state_from_dict(data: dict) -> OpticalState:
     """Rebuild an ``OpticalState`` from ``state_to_dict`` output."""
     elements = [_element_from_dict(element_data) for element_data in data["elements"]]
     # ``asdict`` does not record a field's class, but only an object point has an NA.
     fields = [
-        ObjectPoint(**field_data) if "numerical_aperture" in field_data else BeamField(**field_data)
+        ObjectPoint(**field_data)
+        if "numerical_aperture" in field_data
+        else _beam_from_dict(field_data)
         for field_data in data["fields"]
     ]
     # JSON turns the assembly ids, which are dictionary keys, into text.
@@ -905,5 +1107,6 @@ def state_from_dict(data: dict) -> OpticalState:
             "assembly_names": assembly_names,
             "imported_from": imported_from,
             "colour_rule": ColourRule(data["colour_rule"]),
+            "tolerances": tolerance_set_from_dict(data["tolerances"]),
         },
     )

@@ -221,3 +221,127 @@ def test_an_aperture_inside_a_concave_back_face_is_left_out(tmp_path):
     loaded = load_zmx(zmx_path, OpticalModel().catalog)
     assert apertures_of(loaded) == []
     assert any("does not fit beside" in note for note in loaded.notes)
+
+
+# ------------------------------------------- an aperture in front of the beam narrows it (#207)
+
+
+def early_aperture_file(tmp_path, aperture_line: str, on_axis: bool, enpd: str = "4") -> str:
+    """SCANNER_ZMX with a surface 1 in front of its stop, 10 mm before it, with this aperture.
+
+    ``on_axis`` leaves one field on the axis; otherwise the file keeps its fields at 0, 4 and
+    8 degrees.
+    """
+    zmx_path = write_scanner_zmx(tmp_path)
+    text = Path(zmx_path).read_text()
+    for number in range(3, 0, -1):
+        text = text.replace(f"SURF {number}\n", f"SURF {number + 1}\n")
+    text = text.replace(
+        "SURF 2\n  COMM scan mirror",
+        f"SURF 1\n  COMM early\n  TYPE STANDARD\n  CURV 0.0\n  DISZ 10\n  {aperture_line}\n"
+        "SURF 2\n  COMM scan mirror",
+    )
+    text = text.replace("ENPD 4", f"ENPD {enpd}")
+    if on_axis:
+        text = text.replace("FTYP 0 0 3", "FTYP 0 0 1").replace("XFLN 0 0 0", "XFLN 0")
+        text = text.replace("YFLN 0 4 8", "YFLN 0")
+    Path(zmx_path).write_text(text)
+    return zmx_path
+
+
+def spot_radius_mm(state) -> float:
+    """The RMS spot radius (mm) of the first field, all rays counted alike."""
+    model = OpticalModel()
+    model.state = state
+    spot = model.trace_fast().spots[0]
+    return float(np.sqrt(spot.x.var() + spot.y.var()))
+
+
+def test_a_round_aperture_narrower_than_an_on_axis_collimated_beam_narrows_the_beam(tmp_path):
+    narrowed = load_zmx(
+        early_aperture_file(tmp_path, "CLAP 0 1 0", on_axis=True), OpticalModel().catalog
+    )
+    assert [light.diameter_mm for light in narrowed.state.fields] == [2.0]
+    assert apertures_of(narrowed) == []
+    assert any(
+        'Surface 1 ("early") has a 2 mm round aperture' in note
+        and "beams were made 2 mm wide" in note
+        for note in narrowed.notes
+    )
+    assert not any("so it was left out" in note for note in narrowed.notes)
+
+    # The same rays as a 2 mm entrance pupil with nothing in front, as Optiland traces them.
+    (tmp_path / "plain").mkdir()
+    plain_path = early_aperture_file(tmp_path / "plain", "CLAP 0 9 0", on_axis=True, enpd="2")
+    plain = load_zmx(plain_path, OpticalModel().catalog)
+    assert spot_radius_mm(narrowed.state) == pytest.approx(spot_radius_mm(plain.state))
+    assert spot_radius_mm(narrowed.state) > 0.0
+
+
+@pytest.mark.parametrize(
+    "aperture_line", ["CLAP 0 3 0", "SQAP 1 1 0 0", "CLAP 1 1 0", "CLAP 0 1 0\n  OBDC 0.5 0"]
+)
+def test_an_aperture_that_is_not_a_narrower_round_one_does_not_narrow_the_beam(
+    tmp_path, aperture_line
+):
+    """Wider than the 4 mm beam, a square one, an annular one (blocking the middle), or one
+    that is off centre: the beam keeps its width and the aperture its old note."""
+    loaded = load_zmx(
+        early_aperture_file(tmp_path, aperture_line, on_axis=True), OpticalModel().catalog
+    )
+    assert [light.diameter_mm for light in loaded.state.fields] == [4.0]
+    assert any('Surface 1 ("early")' in note and "left out" in note for note in loaded.notes)
+
+
+def test_an_aperture_in_front_of_tilted_beams_does_not_narrow_them(tmp_path):
+    loaded = load_zmx(
+        early_aperture_file(tmp_path, "CLAP 0 1 0", on_axis=False), OpticalModel().catalog
+    )
+    assert {light.diameter_mm for light in loaded.state.fields} == {4.0}
+    assert any('Surface 1 ("early")' in note and "left out" in note for note in loaded.notes)
+
+
+def load_with_image_aperture(tmp_path, aperture_line: str):
+    """Import SCANNER_ZMX with this line (e.g. 'CLAP 0 0.3 0') added to its image surface."""
+    zmx_path = Path(write_scanner_zmx(tmp_path))
+    text = zmx_path.read_text(encoding="utf-8").rstrip("\n")
+    zmx_path.write_text(f"{text}\n  {aperture_line}\n", encoding="utf-8")
+    return load_zmx(str(zmx_path), OpticalModel().catalog)
+
+
+def image_aperture_note(loaded) -> str:
+    return next(note for note in loaded.notes if "the image surface" in note)
+
+
+def test_a_round_aperture_on_the_image_surface_becomes_the_images_clear_aperture(tmp_path):
+    # An aperture on the image surface is the design's own (#225): no element is made, the
+    # focus plane stays where it is, and the note says it was imported.
+    loaded = load_with_image_aperture(tmp_path, "CLAP 0 0.3 0")
+    assert apertures_of(loaded) == []
+    assert loaded.state.image_semi_aperture_mm == pytest.approx(0.3)
+    assert loaded.state.image_z == pytest.approx(175.0)  # the focus plane stays where it is
+    note = image_aperture_note(loaded)
+    assert note.startswith("Surface 4, the image surface, has a 0.6 mm round aperture.")
+    assert "imported as the image's clear aperture" in note
+
+
+def test_a_round_aperture_that_stops_nothing_is_imported_too(tmp_path):
+    loaded = load_with_image_aperture(tmp_path, "CLAP 0 20 0")
+    assert loaded.state.image_semi_aperture_mm == pytest.approx(20.0)
+
+
+def test_an_aperture_on_the_image_surface_that_cannot_be_imported_is_left_out_with_a_note(tmp_path):
+    # A ring, or an aperture off the axis, is not a round opening about the axis: it is left
+    # out, and the note says whether any of the file's rays are outside it.
+    loaded = load_with_image_aperture(tmp_path, "CLAP 0 0.3 0\n  OBDC 0.1 0")
+    assert loaded.state.image_semi_aperture_mm is None
+    note = image_aperture_note(loaded)
+    assert "can have only a round opening centred on the axis" in note and "left out" in note
+    loaded = load_with_image_aperture(tmp_path, "SQAP 0.3 0.2 0 0")
+    assert loaded.state.image_semi_aperture_mm is None
+    assert "rectangular aperture" in image_aperture_note(loaded)
+
+
+def test_no_note_without_an_aperture_on_the_image_surface(tmp_path):
+    loaded, _ = load(tmp_path, [])
+    assert not any("the image surface" in note for note in loaded.notes)

@@ -1,4 +1,4 @@
-"""Each ray of a spot counts for the area of the pupil it stands for."""
+"""Each ray of a spot counts for the area of the pupil it stands for (#170)."""
 
 import numpy as np
 import pytest
@@ -6,10 +6,10 @@ import pytest
 from raycrafter.api import Bench
 from raycrafter.core import key_planes
 from raycrafter.core.analysis import trace_spot
-from raycrafter.core.beam_profile import ring_weights
 from raycrafter.core.focal_rays import compute_focal_rays
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.ray_launch import launch_rays, pupil_points, trace_rays
+from raycrafter.core.spot_pupil import SPOT_RINGS, quadrature_pupil, spot_pupil
 
 F_MM = 100.0
 BEAM_MM = 10.0
@@ -88,15 +88,65 @@ def test_the_smallest_spot_is_two_thirds_of_the_way_to_the_marginal_focus(find_z
     assert way_to_marginal(singlet(), find_z) == pytest.approx(2.0 / 3.0, abs=0.005)
 
 
-@pytest.mark.parametrize("rings", [1, 2, 3, 4, 5, 6, 8, 12, 24])
-def test_ring_weights_are_positive_and_average_the_pupil(rings):
-    x, y = pupil_points("hexapolar", rings)
-    weights = ring_weights(x.size)
-    assert (weights > 0.0).all()
-    assert weights.mean() == pytest.approx(1.0)
-    for power in range(min(3, rings - 1) + 1):
-        average = np.average((x**2 + y**2) ** power, weights=weights)
-        assert average == pytest.approx(1.0 / (power + 1.0))
+def test_the_quadrature_averages_powers_of_the_radius_over_the_pupil():
+    pattern = quadrature_pupil()
+    assert (pattern.area > 0.0).all()
+    assert pattern.area.sum() == pytest.approx(1.0)
+    # Exact for r^(2 k) up to k = 2 * rings - 1; and for the angles, symmetric.
+    for power in range(2 * 6):
+        average = pattern.area @ (pattern.x**2 + pattern.y**2) ** power
+        assert average == pytest.approx(1.0 / (power + 1.0), rel=1e-12)
+    assert pattern.area @ pattern.x == pytest.approx(0.0, abs=1e-15)
+    assert pattern.area @ pattern.y == pytest.approx(0.0, abs=1e-15)
+
+
+def test_a_spot_draws_its_hexapolar_rays_and_measures_with_the_others():
+    pattern = spot_pupil()
+    hexapolar_x, hexapolar_y = pupil_points("hexapolar", SPOT_RINGS)
+    drawn = hexapolar_x.size
+    assert pattern.drawn.tolist() == [True] * drawn + [False] * quadrature_pupil().size
+    assert np.array_equal(pattern.x[:drawn], hexapolar_x)
+    assert np.array_equal(pattern.y[:drawn], hexapolar_y)
+    assert (pattern.area[:drawn] == 0.0).all()
+
+    spot = trace_spot(singlet().state())
+    assert spot.x.size == spot.pattern_rays_through == drawn
+    assert spot.measuring_ray_count == quadrature_pupil().size
+
+
+def fine_rms_mm(state, light) -> float:
+    """RMS spot radius summed over the pupil far more finely than a spot does: Gauss-Legendre
+    in r^2, 30 rings of 64 rays."""
+    nodes, node_weights = np.polynomial.legendre.leggauss(30)
+    radius = np.sqrt((nodes + 1.0) / 2.0)[:, None]
+    angle = 2.0 * np.pi * (np.arange(64) + 0.5)[None, :] / 64
+    weight = np.repeat(node_weights, 64)
+    optic = build_optic(state)
+    rays = trace_rays(
+        optic,
+        launch_rays(
+            state, light, optic, (radius * np.cos(angle)).ravel(), (radius * np.sin(angle)).ravel()
+        ),
+    )
+    x, y = np.asarray(rays.x), np.asarray(rays.y)
+    x, y = x - np.average(x, weights=weight), y - np.average(y, weights=weight)
+    return float(np.sqrt(np.average(x**2 + y**2, weights=weight)))
+
+
+@pytest.mark.parametrize("angle_deg", [0.0, 1.0])
+def test_the_rms_spot_of_a_strong_asphere_is_converged(angle_deg):
+    """#170: the AL7560 at its best focus, as in the evaluation repo. With 6 evenly spaced
+    rings, even weighed by area, its RMS spot on the axis was 32% too big (Zemax's RMS operand
+    gives the fine sum)."""
+    bench = Bench(empty=True)
+    bench.add_lens("AL7560", 100.0)
+    bench.set_field(0, diameter_mm=60.0, angle_deg=angle_deg, wavelength_nm=587.6)
+    bench.autofocus()
+    state = bench.state()
+
+    rms = trace_spot(state).rms_radius
+
+    assert rms == pytest.approx(fine_rms_mm(state, state.selected_field), rel=1e-3)
 
 
 def test_the_smallest_rms_spot_is_that_of_a_dense_even_sampling():
@@ -115,10 +165,32 @@ def test_the_smallest_rms_spot_is_that_of_a_dense_even_sampling():
 
     rms = np.sqrt(x.var() + y.var())
 
-    assert trace_spot(state).rms_radius == pytest.approx(rms, rel=0.01)
+    assert trace_spot(state).rms_radius == pytest.approx(rms, rel=1e-3)
 
 
-def test_only_a_hexapolar_pattern_has_ring_weights():
-    assert ring_weights(1).tolist() == [1.0]
-    with pytest.raises(ValueError, match="hexapolar"):
-        ring_weights(100)
+def test_the_drawn_rings_are_a_parameter_laid_out_as_zemax_hexapolar_grid():
+    # Zemax's grid (and the evaluation repo's ``hexapolar_index``): the centre, then ring r
+    # of 6 r points at r / rings of the radius, the first at angle 0, going round.
+    rings = 10
+    expected = [(0.0, 0.0)]
+    for ring in range(1, rings + 1):
+        for step in range(6 * ring):
+            angle = 2.0 * np.pi * step / (6 * ring)
+            expected.append((ring / rings * np.cos(angle), ring / rings * np.sin(angle)))
+    pattern = spot_pupil(rings)
+    drawn = int(pattern.drawn.sum())
+    assert drawn == 331
+    assert np.allclose(np.column_stack([pattern.x, pattern.y])[:drawn], expected, atol=1e-12)
+    assert pattern.size == 331 + quadrature_pupil().size
+    assert spot_pupil().drawn.sum() == 127  # the default is unchanged
+
+
+def test_bench_spots_draw_the_rings_asked_for_and_measure_the_same():
+    bench = Bench()
+    _ = bench.autofocus()
+    default = bench.spots()[0]
+    more = bench.spots(rings=10)[0]
+    assert default.x.size == 127
+    assert more.x.size == 331
+    assert more.rms_radius == pytest.approx(default.rms_radius, rel=1e-12)
+    assert more.centroid_y == pytest.approx(default.centroid_y, abs=1e-12)

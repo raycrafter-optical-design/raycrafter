@@ -1,0 +1,141 @@
+"""Plain-language notes for the "?" buttons of the tolerance report (#252).
+
+Each entry is card key -> (heading, list of paragraphs), as ``explanations.EXPLANATIONS``. The
+paragraphs may hold simple HTML (<b>, <i>). The report is meant to be read on its own by
+someone building the design, so every number on it is explained here in plain terms.
+"""
+
+TOLERANCE_EXPLANATIONS = {
+    "tol_design": (
+        "The design",
+        [
+            "The design as drawn, with its rays, so that the names in the rest of the report "
+            "can be found on it. Lenses named in <b>red</b> need a better holder than assumed; "
+            "in <b>orange</b>, a holder at least as good as assumed (see <i>In plain terms</i>).",
+            "An orange arrow over a gap marks the gap to make adjustable (a shim, spacer or "
+            "threaded tube), with how far 95 % of builds need it moved.",
+        ],
+    ),
+    "tol_verdict": (
+        "In plain terms",
+        [
+            "The verdict sums up the analysis for whoever builds the design: how good a real "
+            "build will be, and what to do so that it is.",
+            "<b>Must do</b>: an error that, at the tolerance assumed, costs more than the design "
+            "can afford, so the part needs a better holder, an adjustment, or a tighter spec; "
+            "and any gap worth shimming. <b>Take care</b>: an error whose limit is within twice "
+            "its tolerance, so a holder a little worse than assumed would be felt. "
+            "<b>Relaxed</b>: errors so harmless that an ordinary holder will do.",
+            "While the simulated builds are still running, the numbers are those of the builds "
+            "so far; the page reloads itself as more come in.",
+            "The quality of a build is its <b>worst Strehl ratio</b> over the field: 1 is a "
+            "perfect image, 0.8 is the usual mark of a <i>diffraction-limited</i> one (Marechal's "
+            "criterion: an RMS wavefront error of about 1/14 of a wave).",
+        ],
+    ),
+    "tol_yield": (
+        "How good real builds are",
+        [
+            "The large yellow number is the one to quote: the worst Strehl ratio over the field "
+            "that 9 builds in 10 reach or beat. Beside it: the design itself, the typical "
+            "(median) build, the share of builds diffraction-limited everywhere, and how far "
+            "any shimmed gap has to move.",
+            "Many builds are simulated, each with every error drawn at random within its "
+            "tolerance (the Monte Carlo). The curve gives, for each Strehl ratio along the "
+            "bottom, the share of builds whose <b>worst field</b> is at least that good.",
+            "Read it from a share you want: e.g. where the curve crosses 90 %, 9 builds in 10 are "
+            "at least that good. The steeper and further right the curve, the more forgiving the "
+            "design.",
+            "The solid curve is with the compensators set (the image plane refocused, and any "
+            "gap shimmed); the dashed one, where shown, is with the image plane refocused alone, "
+            "so the gap between them is what the shim buys. The dotted line marks the design "
+            "itself, as drawn.",
+        ],
+    ),
+    "tol_ranked": (
+        "Which errors cost most",
+        [
+            "Each error alone, at plus and minus its tolerance, with everything else perfect. "
+            "The bar is how much the <b>worst Strehl ratio</b> drops for the worse of the two "
+            "signs: the longer the bar, the more that error matters.",
+            "<b>With compensators</b> means after refocusing and shimming the chosen gap, as on "
+            "the bench. <b>Refocus only</b> is without the shim: where it is much longer, the "
+            "shim is what saves the build from that error.",
+            "Errors in x and y of a round design cost the same; both are listed so that each "
+            "holder adjustment can be found. The table also gives what each error does to the "
+            "focal plane (its tilt) and to where the image is (the shift of the axis's image).",
+        ],
+    ),
+    "tol_holder": (
+        "Holder spec",
+        [
+            "For each lens and each kind of error: the <b>tolerance assumed</b> (from the "
+            "vendor's spec or the mounting tolerance set for the design) and the <b>limit</b>, "
+            "how large that error may be, alone, before the worst Strehl ratio drops by the "
+            "allowed loss (0.02 unless set otherwise).",
+            "A limit below the tolerance (red) means the holder or part assumed is not good "
+            "enough: tighten it, or make that lens adjustable. A limit within twice the "
+            "tolerance (amber) needs a holder of the quality assumed. A dash means no limit was "
+            "found within 16 times the tolerance: that error hardly matters.",
+            "The limits are for each error on its own. Several errors at once add up (their "
+            "losses add, roughly), which is why the Monte Carlo matters for the build as a whole.",
+            "The first row, where shown, is the <b>source</b>: the scanner, the input beam or "
+            "the object, placed by hand. Off the axis, turned, or nearer or further from the "
+            "first lens (its gap behind) than designed.",
+        ],
+    ),
+    "tol_focal": (
+        "The focal plane of real builds",
+        [
+            "Decentres and tilts tip the surface of best focus. The <b>tilt</b> (mrad) is that "
+            "of a plane fitted through the best focus of every field; across the half-height h "
+            "of the image it puts the edge of the field tilt x h out of focus (1 mrad over 5 mm "
+            "is 5 um).",
+            "The <b>flatness</b> is what is left once that tilt is taken away: the field "
+            "curvature, as designed plus what the errors add. Compare both with the depth of "
+            "focus of your detector or sample.",
+            "If the tilt matters, the detector (or sample stage) can often be tilted to match; "
+            "the flatness cannot be taken out that way.",
+        ],
+    ),
+    "tol_shim": (
+        "How much the gap is shimmed by",
+        [
+            "With a gap as a compensator, each build has it set (with spacers or a threaded "
+            "tube) to the length that gives the best image. The histogram is how far from its "
+            "design length that is, over the simulated builds.",
+            "Have shims or adjustment for the range shown: the table gives the length that "
+            "covers 90 % and 95 % of builds. A build outside it needs a longer adjustment, or "
+            "its parts checked.",
+        ],
+    ),
+    "tol_other": (
+        "Other effects of the build errors",
+        [
+            "What the errors do besides blurring the image, over the simulated builds (the "
+            "median build and the 9 in 10 range).",
+            "<b>Image shift</b>: where the image of the axis lands, from where the design puts "
+            "it; re-centre the detector or the field. <b>Chief ray angle on the axis</b>: the "
+            "light at the centre of the field arrives tipped by this much (it matters for "
+            "telecentric designs and for detectors that accept a narrow cone). <b>Field "
+            "scale</b>: how much bigger or smaller the image is (a change of magnification or "
+            "focal length). <b>Focus travel</b>: how far the detector (or the image plane) must "
+            "be moved from where the build puts it, its distance behind the last lens as "
+            "designed, to the best focus. <b>Image plane position</b>: where that best focus "
+            "ends up along the bench, from the design's; it also counts the gap and thickness "
+            "errors (and the shim) that carry the rear of the build, so it matters for a "
+            "detector fixed to the bench, not to the last lens.",
+        ],
+    ),
+    "tol_method": (
+        "Assumptions and method",
+        [
+            "Everything the numbers on this page depend on: the fields and wavelengths traced, "
+            "how image quality is measured, which errors are included and with what spread, the "
+            "compensators, and what is left out.",
+            "Errors left out are not zero in a real build: surface form (irregularity), glass "
+            "index and its homogeneity, stress in the mount, and the position of the source or "
+            "scanner. Allow some margin for them.",
+        ],
+    ),
+}

@@ -1,6 +1,7 @@
 """The beam profile (#133), against integrals of a Gaussian worked out by hand."""
 
 import math
+from dataclasses import replace
 
 import numpy as np
 import pytest
@@ -18,13 +19,13 @@ from raycrafter.core.beam_profile import (
     gaussian_diffraction_limit,
     mirror_power_shares,
     ray_weights,
-    ring_weights,
 )
 from raycrafter.core.detector import pupil_points
 from raycrafter.core.field_sweep import compute_back_aperture, compute_rms_vs_field
 from raycrafter.core.image_simulation import _lighting
 from raycrafter.core.plot_geometry import beam_profile_text, power_curves
 from raycrafter.core.project_file import ProjectFileError, project_from_dict, project_to_dict
+from raycrafter.core.spot_pupil import spot_pupil
 from raycrafter.core.state import (
     BeamField,
     BeamProfile,
@@ -94,7 +95,7 @@ def test_the_spot_of_a_gaussian_beam_is_its_weighted_rms():
     model = paraxial_model(defocus_mm=10.0)
     spot = model.trace_fast().spot
     radius = np.hypot(spot.position_x, spot.position_y) / 0.5  # over the disc's radius
-    weight = np.exp(-2.0 * radius**2) * ring_weights(radius.size)
+    weight = np.exp(-2.0 * radius**2) * spot_pupil().area
     assert spot.rms_radius == pytest.approx(0.5 * math.sqrt(np.average(radius**2, weights=weight)))
     # A disc's RMS radius is 0.707 of its radius when even, 0.586 under this Gaussian.
     model.set_beam_profile("uniform")
@@ -188,7 +189,7 @@ def test_the_profile_in_words():
     model = OpticalModel()
     assert beam_profile_text(model.state) == ""
     model.set_beam_profile("gaussian")
-    assert beam_profile_text(model.state) == "Gaussian, the beam's edge at 2 SD"
+    assert beam_profile_text(model.state) == "Gaussian, 1/e² diameter 1 × the beam's width"
 
 
 # ------------------------------------------------------------------------------ diffraction
@@ -251,10 +252,88 @@ def test_the_strehl_ratio_of_a_defocused_gaussian_pupil(waves):
 
 
 def test_the_wavefront_error_of_a_defocused_gaussian_pupil():
-    # The spread of u = radius^2 is 1 / sqrt(12) of an even pupil's rim value, and 0.26265
-    # under the intensity exp(-2 u).
+    # The spread of u = radius^2 is 1 / sqrt(12) of an even pupil's rim value. Counted by the
+    # amplitude exp(-u) as Zemax does (#244), over [0, 1] it is the spread of u under that weight:
+    # the moments of u exp(-u) are 1 - 2/e (first) and 2 - 5/e (second), over 1 - 1/e.
     assert defocused_wave(0.2, False).rms_waves == pytest.approx(0.2 / math.sqrt(12), rel=2e-3)
-    assert defocused_wave(0.2, True).rms_waves == pytest.approx(0.2 * 0.26265, rel=2e-3)
+    total = 1.0 - math.exp(-1.0)
+    mean = (1.0 - 2.0 * math.exp(-1.0)) / total
+    spread = math.sqrt((2.0 - 5.0 * math.exp(-1.0)) / total - mean**2)
+    assert defocused_wave(0.2, True).rms_waves == pytest.approx(0.2 * spread, rel=2e-3)
+
+
+# Zemax's OPD (waves) on the axis of the evaluation's apodization_gaussian_no_stop (G = 1) and
+# apodization_gaussian_overfilled (G = 0.25), as the even polynomial c2 r^2 + c4 r^4 + c6 r^6 +
+# c8 r^8 in the pupil radius r that fits its hexapolar rays to 1e-8 waves, with its RMS
+# wavefront (centroid) operand: 0.1042 and 0.1378 waves. Weighted by the amplitude exp(-G r^2) the
+# 20-ring hexapolar sum gives 0.1050 and 0.1381, by intensity 0.1108 and 0.1419, unweighted
+# 0.0980 and 0.1340 (#244).
+ZEMAX_GAUSSIAN_AXIS = [
+    (1.0, (-1.32262654, 1.19776436, 1.67755756e-2, 2.64667049e-4), 0.1042),
+    (0.25, (-1.55069624, 1.19642077, 1.67597452e-2, 2.64443731e-4), 0.1378),
+]
+
+
+def zemax_gaussian_axis_wave(decay: float, coefficients: tuple, apodised: bool = True) -> PupilWave:
+    """A pupil lit by exp(-``decay`` r^2) in amplitude, with the OPD of ``coefficients`` waves."""
+    x, y, row, column = pupil_grid(257)
+    radius_squared = x**2 + y**2
+    waves = sum(c * radius_squared ** (n + 1) for n, c in enumerate(coefficients))
+    amplitude = np.exp(-decay * radius_squared) if apodised else np.ones_like(x)
+    return PupilWave(
+        500.0,
+        phase_mm=waves * 500e-6,
+        cosine_l=0.05 * x,
+        cosine_m=0.05 * y,
+        row=row,
+        column=column,
+        pupil_x=x,
+        pupil_y=y,
+        amplitude=amplitude,
+    )
+
+
+@pytest.mark.parametrize(("decay", "coefficients", "zemax_rms"), ZEMAX_GAUSSIAN_AXIS)
+def test_the_rms_wavefront_of_a_gaussian_beam_is_weighted_by_amplitude_as_zemaxs_is(
+    decay, coefficients, zemax_rms
+):
+    """#244: Zemax's RMS wavefront counts each ray by its amplitude (the square root of the
+    intensity), in the mean, the tilt fit and the spread: within 1 % of its operand, where
+    counting by intensity is 3 to 6 % high and not weighting 3 to 6 % low."""
+    wave = zemax_gaussian_axis_wave(decay, coefficients)
+    assert wave.rms_waves == pytest.approx(zemax_rms, rel=0.01)
+
+    even = zemax_gaussian_axis_wave(decay, coefficients, apodised=False)
+    by_intensity = replace(even, amplitude=wave.amplitude**2).rms_waves
+    # Counting each ray by its intensity: the weight is the amplitude squared.
+    assert by_intensity > zemax_rms * 1.025
+    assert even.rms_waves < zemax_rms * 0.975
+
+
+def test_the_wavefront_map_and_best_focus_count_the_amplitude_like_the_rms():
+    wave = zemax_gaussian_axis_wave(1.0, ZEMAX_GAUSSIAN_AXIS[0][1])
+    # No tilt on the axis: the RMS about the mean is the map's, and the same by hand.
+    waves = wave.phase_mm / wave.wavelength_mm
+    mean = np.average(waves, weights=wave.amplitude)
+    by_hand = math.sqrt(np.average((waves - mean) ** 2, weights=wave.amplitude))
+    assert wave.rms_waves == pytest.approx(by_hand, rel=1e-9)
+
+    # The defocus that makes the weighted variance smallest is where its derivative is zero.
+    offset_mm = wave.best_focus_offset_mm()
+    cosine_n = np.sqrt(1.0 - wave.cosine_l**2 - wave.cosine_m**2)
+
+    def variance(shift_mm: float) -> float:
+        moved = replace(wave, phase_mm=wave.phase_mm + shift_mm * cosine_n)
+        return moved.rms_waves**2
+
+    assert variance(offset_mm) <= variance(offset_mm - 1e-4)
+    assert variance(offset_mm) <= variance(offset_mm + 1e-4)
+
+
+def test_an_evenly_lit_pupil_has_the_same_rms_wavefront_by_any_weighting():
+    wave = zemax_gaussian_axis_wave(1.0, ZEMAX_GAUSSIAN_AXIS[0][1], apodised=False)
+    waves = wave.phase_mm / wave.wavelength_mm
+    assert wave.rms_waves == pytest.approx(float(np.std(waves)), rel=1e-12)
 
 
 @pytest.mark.parametrize(
@@ -341,3 +420,91 @@ def test_with_a_gaussian_beam_the_airy_radius_is_said_to_be_that_of_a_uniform_pu
     name = f"Airy radius ({note})" if note else "Airy radius"
     assert name in plot_geometry.psf_text(results[1])
     assert f">{name}<" in html_report.build_report_html(model)  # the report's readout
+
+
+# ---------------------------------------------------------------------- the fill factor (#141)
+
+
+def inside_filled(radius_over_edge: float, fill_factor: float) -> float:
+    """The share of the light of a beam cut at its edge, whose 1/e^2 radius is ``fill_factor``
+    edge radii, inside a circle: (1 - exp(-2 a^2 / w^2)) over that at the edge."""
+    w_squared = fill_factor**2
+    return (1.0 - math.exp(-2.0 * radius_over_edge**2 / w_squared)) / (
+        1.0 - math.exp(-2.0 / w_squared)
+    )
+
+
+@pytest.mark.parametrize("fill_factor", [0.5, 2.0])
+def test_a_ray_at_the_edge_is_as_bright_as_the_fill_factor_says(fill_factor):
+    model = paraxial_model()
+    model.set_gaussian_fill_factor(fill_factor)
+    x, y = np.array([0.0, 1.0, 0.0]), np.array([0.0, 0.0, fill_factor / 2.0])
+    weights = ray_weights(model.state, model.state.fields[0], x, y)
+    # At the 1/e^2 radius (F edge radii) the brightness would be e^-2; half way, e^-0.5.
+    assert weights == pytest.approx([1.0, math.exp(-2.0 / fill_factor**2), math.exp(-0.5)])
+
+
+@pytest.mark.parametrize("fill_factor", [0.5, 2.0])
+def test_the_light_inside_an_aperture_follows_the_fill_factor(fill_factor):
+    model = paraxial_model()
+    model.set_gaussian_fill_factor(fill_factor)
+    model.insert_element(model.make_aperture(LENS_Z - 20.0, 6.0))
+    model.set_back_aperture(0)
+    result = compute_back_aperture(model.state, max_angle_deg=0.5, points=3)
+    expected = inside_filled(0.6, fill_factor)
+    assert result.field_footprints[0].fraction_inside == pytest.approx(expected, abs=6e-3)
+
+
+@pytest.mark.parametrize("fill_factor", [0.5, 1.0, 2.0])
+def test_a_defocused_spot_has_the_rms_radius_of_its_gaussian_disc(fill_factor):
+    model = paraxial_model(defocus_mm=10.0)  # a disc 1 mm across
+    model.set_gaussian_fill_factor(fill_factor)
+    # The mean of u = r^2 (edge radii) under exp(-a u), a = 2 / F^2, from u = 0 to 1.
+    a = 2.0 / fill_factor**2
+    mean_square = 1.0 / a - math.exp(-a) / (1.0 - math.exp(-a))
+    # The quadrature is exact for polynomials in u; exp(-8 u), at F = 0.5, to about 1e-5.
+    assert model.trace_fast().spot.rms_radius == pytest.approx(
+        0.5 * math.sqrt(mean_square), rel=1e-4
+    )
+
+
+def test_the_power_off_the_mirror_follows_the_fill_factor():
+    model = paraxial_model()
+    model.set_scan_mirror(True)
+    model.set_gaussian_fill_factor(2.0)
+    (rest,) = mirror_power_shares(model.state, np.zeros(1))
+    assert rest == pytest.approx(1.0 - math.exp(-0.5), abs=1e-12)
+    assert beam_profile_text(model.state) == "Gaussian, 1/e² diameter 2 × the mirror at rest"
+
+
+@pytest.mark.parametrize("fill_factor", [0.0, 0.05, 11.0, -1.0])
+def test_a_fill_factor_out_of_range_is_refused(fill_factor):
+    with pytest.raises(ValueError, match="fill factor"):
+        OpticalModel().set_gaussian_fill_factor(fill_factor)
+
+
+def test_the_fill_factor_is_saved_and_old_files_get_1():
+    model = paraxial_model()
+    model.set_gaussian_fill_factor(1.5)
+    assert state_from_dict(state_to_dict(model.state)) == model.state
+    assert project_from_dict(project_to_dict(model.state)).gaussian_fill_factor == 1.5
+    data = project_to_dict(model.state)
+    data["format_version"] = 21
+    del data["gaussian_fill_factor"]
+    assert project_from_dict(data).gaussian_fill_factor == 1.0
+    data = project_to_dict(model.state)
+    data["gaussian_fill_factor"] = 20.0
+    with pytest.raises(ProjectFileError, match="gaussian_fill_factor"):
+        project_from_dict(data)
+
+
+def test_scripts_and_agents_set_the_fill_factor():
+    from raycrafter.api import Bench
+
+    bench = Bench()
+    bench.set_beam_profile("gaussian", fill_factor=1.5)
+    assert (bench.beam_profile, bench.gaussian_fill_factor) == ("gaussian", 1.5)
+    bench.set_beam_profile(fill_factor=2.0)  # the profile stays
+    assert (bench.beam_profile, bench.gaussian_fill_factor) == ("gaussian", 2.0)
+    reply = DesignTools(OpticalModel()).set_beam_profile(fill_factor=0.5)
+    assert (reply["beam_profile"], reply["gaussian_fill_factor"]) == ("uniform", 0.5)

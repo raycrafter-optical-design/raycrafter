@@ -52,11 +52,14 @@ class FieldMethods:
         height_x_mm: float | None = None,
         height_y_mm: float | None = None,
         numerical_aperture: float | None = None,
+        round_across_beam: bool | None = None,
+        angle_x_deg: float | None = None,
+        offset_x_mm: float | None = None,
     ) -> FieldInfo:
         """Change any of a field's properties; those left out stay as they are.
 
         Only a field's own kind of property can be set (see ``FieldInfo.kind``): the
-        diameter, angle, vergence and offset of a beam, or the heights and NA of an object
+        diameter, angle, vergence, offset and ``round_across_beam`` of a beam, or the heights and NA of an object
         point. Both have a wavelength and colour.
 
         Parameters
@@ -66,13 +69,27 @@ class FieldMethods:
         diameter_mm : float, optional
             Beam diameter at the source plane (see ``source_gap_mm``); must be positive.
         angle_deg : float, optional
-            Angle of the beam to the axis (positive rises).
+            Angle of the beam in y (positive rises); its angle to the axis if ``angle_x_deg`` is 0.
+        angle_x_deg : float, optional
+            Angle of the beam in x, out of the side view (a tilted galvo's beams from a ZMX file
+            have one). The beam's direction is (tan(angle_x_deg), tan(angle_deg), 1), as
+            Zemax's field angles are. Many analyses use only its angle to the axis.
         vergence_dioptres : float, optional
             Positive converging, negative diverging, 0 collimated.
         offset_mm : float, optional
             Height of the beam centre above the axis at the source plane.
+        offset_x_mm : float, optional
+            Its position to the side (x) at the source plane.
         wavelength_nm : float, optional
             Must be positive.
+        round_across_beam : bool, optional
+            Beam only. True: ``diameter_mm`` is across the beam itself, as for a laser beam
+            that a mirror has turned, so a tilted beam fills an ellipse at the source plane,
+            ``diameter_mm`` wide and ``diameter_mm`` / cos(angle to the axis) long along the
+            projection of its tilt. False (the default): the
+            beam is round in the source plane, as when a round iris at right angles to the axis
+            cuts it, which is what Zemax does. It has no effect while the fields fill the stop
+            or the scan mirror is on. A ZMX file cannot hold it (the export says so).
         colour : str, optional
             A hex colour such as ``"#ff8800"``, or ``"wavelength"`` for the colour of its
             wavelength. Setting one switches ``colour_rule`` to "custom".
@@ -98,14 +115,18 @@ class FieldMethods:
             "angle_deg": angle_deg,
             "vergence_dioptres": vergence_dioptres,
             "offset_mm": offset_mm,
+            "angle_x_deg": angle_x_deg,
+            "offset_x_mm": offset_x_mm,
             "wavelength_nm": wavelength_nm,
             "height_x_mm": height_x_mm,
             "height_y_mm": height_y_mm,
             "numerical_aperture": numerical_aperture,
         }
-        arguments: dict[str, float | str] = {
+        arguments: dict[str, float | str | bool] = {
             name: float(value) for name, value in changes.items() if value is not None
         }
+        if round_across_beam is not None:
+            arguments["round_across_beam"] = bool(round_across_beam)
         if colour is not None:
             arguments["colour"] = colour
         self._call("set_field", field_index=int(field_index), **arguments)
@@ -206,11 +227,21 @@ class FieldMethods:
         """Whether the beams are "uniform" or "gaussian" (see ``set_beam_profile``)."""
         return str(self._state().beam_profile)
 
-    def set_beam_profile(self, profile: str) -> None:
-        """Make the beams "uniform" (the default) or "gaussian".
+    @property
+    def gaussian_fill_factor(self) -> float:
+        """How much a Gaussian beam fills its edge (see ``set_beam_profile``)."""
+        return float(self._state().gaussian_fill_factor)
 
-        A Gaussian beam is cut off at its 1/e^2 radius: the beam's width, the stop while the
-        fields fill it, or a scan mirror at rest. Spot sizes, best focus, the shares of light
+    def set_beam_profile(
+        self, profile: str | None = None, fill_factor: float | None = None
+    ) -> None:
+        """Make the beams "uniform" (the default) or "gaussian", and set how much a Gaussian
+        beam fills the edge that cuts it; leave out what is not to change.
+
+        A Gaussian beam is cut off at its edge: the beam's width, the stop while the fields
+        fill it, or a scan mirror at rest. ``fill_factor`` is its 1/e^2 diameter over the
+        edge's diameter, from 0.1 to 10: 1 (the default) cuts it at the 1/e^2 radius, above 1
+        overfills the edge, below 1 underfills it. Spot sizes, best focus, the shares of light
         and the diffraction results (MTF, PSF, Strehl ratio, wavefront error) then count each
         ray by its brightness. Object points stay uniform, and the Airy radius is that of an
         evenly lit pupil.
@@ -218,7 +249,7 @@ class FieldMethods:
         Raises
         ------
         ValueError
-            If there is no such profile.
+            If there is no such profile, or the fill factor is out of range.
 
         Example
         -------
@@ -228,7 +259,11 @@ class FieldMethods:
         >>> bench.beam_profile, bool(bench.spots()[0].rms_radius < uniform)
         ('gaussian', True)
         """
-        self._call("set_beam_profile", profile=str(profile))
+        self._call(
+            "set_beam_profile",
+            profile=None if profile is None else str(profile),
+            fill_factor=None if fill_factor is None else float(fill_factor),
+        )
 
     @property
     def scan_mirror(self) -> ScanMirror:
@@ -242,15 +277,18 @@ class FieldMethods:
         thickness_mm: float | None = None,
         max_scan_angle_deg: float | None = None,
         angle_count: int | None = None,
+        underfilled: bool | None = None,
+        laser_diameter_mm: float | None = None,
     ) -> None:
         """Scan the beams with a mirror on the source plane, or stop doing so.
 
-        The mirror is overfilled by the laser, so its outline sets each beam; switching it on
+        By default the mirror is overfilled by the laser, so its outline sets each beam (see
+        ``underfilled`` for the other case); switching it on
         makes the beam profile Gaussian (see ``set_beam_profile``). While it is on, the
         fields are its scan: ``angle_count`` angles out to ``max_scan_angle_deg`` on each
         side, each at every wavelength. Switching it on takes these and the minor diameter
         from the fields unless they are given, and replaces the fields; switching it off
-        leaves them as ordinary beams. The MTF and ZMX export ignore the mirror.
+        leaves them as ordinary beams. The ZMX export leaves the mirror out (and says so).
 
         Parameters
         ----------
@@ -267,6 +305,13 @@ class FieldMethods:
             twice a galvo's mechanical angle.
         angle_count : int, optional
             How many angles, evenly spread; an odd number includes 0.
+        underfilled : bool, optional
+            True: the laser is narrower than the face, ``laser_diameter_mm`` across and round
+            across itself at every angle, as a mirror leaves a laser beam; the face clips it
+            only where it is too small, and the beams have the laser's diameter. False (at
+            first): the laser overfills the face, whose outline sets the beams.
+        laser_diameter_mm : float, optional
+            The underfilled laser's diameter (at first 4 mm); unused while overfilled.
 
         Raises
         ------
@@ -288,6 +333,8 @@ class FieldMethods:
             "thickness_mm": thickness_mm,
             "max_scan_angle_deg": max_scan_angle_deg,
             "angle_count": angle_count,
+            "underfilled": None if underfilled is None else bool(underfilled),
+            "laser_diameter_mm": laser_diameter_mm,
         }
         arguments = {name: value for name, value in settings.items() if value is not None}
         self._call("set_scan_mirror", enabled=bool(enabled), **arguments)

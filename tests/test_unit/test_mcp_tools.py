@@ -259,3 +259,22 @@ def test_bad_aperture_requests_are_refused(tools, call, message):
     tools.add_aperture(front_z_mm=60.0)
     with pytest.raises(ValueError, match=message):
         call(tools)
+
+
+def test_an_agent_names_an_element_and_an_assembly(tools):
+    """#109: the name is in get_design and in the names of focal points."""
+    design = tools.set_label(0, "Scan lens")
+    lens = design["elements"][0]
+    assert (lens["name"], lens["label"], lens["part_number"]) == (
+        "Scan lens",
+        "Scan lens",
+        "ACT508-200-A",
+    )
+    planes = tools.get_key_planes()["planes"]
+    assert {plane["owner"] for plane in planes if plane["kind"] != "focus"} == {"Scan lens"}
+    tools.make_plossl(0)
+    design = tools.rename_assembly(1, "Eyepiece")
+    assert {element["assembly_name"] for element in design["elements"]} == {"Eyepiece"}
+    tools.split_assembly(0)
+    with pytest.raises(ValueError, match="no assembly"):
+        tools.rename_assembly(0, "Nothing")

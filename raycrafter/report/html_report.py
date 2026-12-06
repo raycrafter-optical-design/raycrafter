@@ -3,10 +3,11 @@
 The report has the ray diagram across the top, a 3D view of the design that can be turned
 round (``raycrafter.report.viewer_3d``), and the analysis plots below them (spot diagram,
 through-focus, MTF, ray fan, field curvature, footprint, RMS spot radius, vignetting and
-Strehl ratio against field angle, the point spread function
-and, with a field off the axis, two of distortion; with real glass, transmission and pulse
-dispersion; with several wavelengths, the spot, MTF and focus shift of them all), with a row
-of summary tiles. Every plot has a "?" button that opens a note explaining how to
+Strehl ratio against field angle, the point spread function, the wavefront map and OPD fan,
+encircled energy, the angle of incidence against image height, the Seidel coefficients
+(``aberration_report``) and, with a field off the axis, two of distortion; with real glass,
+transmission and pulse dispersion; with several wavelengths, the spot, MTF and focus shift of
+them all), with a row of summary tiles. Every plot has a "?" button that opens a note explaining how to
 read it. Plots are inline SVG and the style sheet and scripts (in ``assets``) are copied into
 the page, so the result is a single HTML file that can be shared, and needs no other files or
 internet connection. The app shows it as a page that updates itself (``raycrafter.report.live_report``).
@@ -20,8 +21,11 @@ Example
 
 from __future__ import annotations
 
+import copy
+import functools
 import html
 from collections.abc import Callable
+from dataclasses import replace
 from datetime import datetime
 
 import numpy as np
@@ -32,11 +36,15 @@ from raycrafter.core.analysis import StopSetValues, airy_radius
 from raycrafter.core.back_aperture import back_aperture_index
 from raycrafter.core.beam_crossing import BeamCrossingResult
 from raycrafter.core.beam_profile import airy_name, airy_note
+from raycrafter.core.black_box_notes import black_box_warnings
+from raycrafter.core.evaluation_plane import evaluated_state, evaluation_plane_text, evaluation_z
 from raycrafter.core.field_colours import field_colours
 from raycrafter.core.fields import chief_ray_angle_deg
 from raycrafter.core.fold_path import image_orientation_text
+from raycrafter.core.footprint_diagram import headline_text
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.plot_geometry import (
+    F_NUMBER_HELP,
     back_aperture_text,
     beam_profile_text,
     collimation_text,
@@ -70,7 +78,8 @@ from raycrafter.core.state import (
     state_from_dict,
 )
 from raycrafter.core.stop import stop_index
-from raycrafter.report import figures, viewer_3d
+from raycrafter.report import figures, footprint_figures, viewer_3d
+from raycrafter.report.aberration_report import seidel_card, wavefront_detail_cards
 from raycrafter.report.crossing_report import crossing_body, top_note_html
 from raycrafter.report.explanations import (
     EXPLANATIONS,
@@ -206,10 +215,11 @@ def crossing_card(result: BeamCrossingResult) -> str:
     return card.replace("<section ", '<section id="beam-crossing" ', 1)
 
 
-def chip_html(label: str, value: str) -> str:
-    """One small summary tile at the top of the page."""
+def chip_html(label: str, value: str, help_text: str = "") -> str:
+    """One small summary tile at the top of the page, with help as hover text if given."""
+    title = f' title="{html.escape(help_text)}"' if help_text else ""
     return (
-        f'<div class="chip"><span class="label">{html.escape(label)}</span>'
+        f'<div class="chip"{title}><span class="label">{html.escape(label)}</span>'
         f'<span class="value">{value}</span></div>'
     )
 
@@ -222,9 +232,13 @@ def vergence_words(vergence: float) -> str:
 
 
 def element_html(element: AnyElement) -> str:
-    """The name of a lens or aperture, saying if a lens is flipped and which is the stop."""
+    """The name of a lens or aperture, saying if a lens is flipped and which is the stop.
+
+    A name the user gave is followed by the usual one, e.g. "Scan lens (ACT508-200-A)".
+    """
     flipped = isinstance(element, PlacedLens) and element.flipped
-    notes = " (flipped)" if flipped else ""
+    notes = f" ({element.usual_name})" if element.label else ""
+    notes += " (flipped)" if flipped else ""
     notes += " (stop)" if element.is_stop else ""
     notes += " (back aperture)" if element.is_back_aperture else ""
     return html.escape(element.name) + notes
@@ -252,13 +266,20 @@ def field_html(
             assert stop_values.offset_mm is not None  # a beam's
             width = f"{stop_values.diameter_mm:.2f} mm wide (set by the stop)"
             offset_mm = round(stop_values.offset_mm, 2) + 0.0  # + 0.0: never "-0"
+        angle = f"{light.angle_deg:+.1f}°"
+        if light.angle_x_deg != 0.0:
+            angle = f"y {angle}, x {light.angle_x_deg:+.1f}°"
         text = (
             f"{field_name(field_index)}: {width} "
-            f"{vergence_words(light.vergence_dioptres)} at {light.angle_deg:+.1f}°, "
+            f"{vergence_words(light.vergence_dioptres)} at {angle}, "
             f"{light.wavelength_nm:g} nm"
         )
         if offset_mm != 0.0:
             text += f", offset {offset_mm:+g} mm"
+        if light.offset_x_mm != 0.0:
+            text += f", offset in x {light.offset_x_mm:+g} mm"
+        if light.round_across_beam and stop_values is None:
+            text += ", width measured across the beam"
     return f'<span style="color:{colour}">{html.escape(text)}</span>'
 
 
@@ -301,6 +322,63 @@ def message_html(message: str) -> str:
 """
 
 
+# The plots of the section "At the evaluation plane" (#245): key, title, width.
+EVALUATION_PLANE_CARDS = (
+    ("spot_diagram", "Spot diagram", "span-2"),
+    ("psf", "PSF", "span-2"),
+    ("mtf", "MTF", "span-2"),
+    ("ray_fan", "Ray fan", "span-3"),
+    ("field_curvature", "Field curvature", "span-3"),
+)
+# The explanation each of those cards opens, where its key is not the plot's.
+EVALUATION_CARD_KEYS = {"spot_diagram": "spot", "field_curvature": "field"}
+
+
+def at_image_plane(model: OpticalModel) -> OpticalModel:
+    """The model with its evaluation plane at the image plane, for the report's main part: a
+    shallow copy with a copy of its state while the plane is separate, else the model itself."""
+    if evaluation_z(model.state) is None:
+        return model
+    at_image = copy.copy(model)
+    at_image.state = replace(model.state, evaluation_plane_separate=False)
+    return at_image
+
+
+def evaluation_plane_section(state: OpticalState) -> str:
+    """The section "At the evaluation plane" (#245): spot, PSF, MTF, ray fan and field
+    curvature there, each saying so; "" while the evaluation plane is the image plane."""
+    z_mm = evaluation_z(state)
+    if z_mm is None:
+        return ""
+    reasons = availability.unavailable_reasons(evaluated_state(state))
+    cards = [
+        card_html(
+            "evaluation_plane",
+            f"At the evaluation plane, z = {z_mm:.1f} mm",
+            "The plots below are of the design cut off at this plane, not of the image plane",
+            "",
+            "span-6",
+        )
+    ]
+    for kind, title, width in EVALUATION_PLANE_CARDS:
+        cards.append(
+            analysis_card_html(
+                EVALUATION_CARD_KEYS.get(kind, kind),
+                title,
+                reasons.get(kind, ""),
+                html.escape(evaluation_plane_text(state)),
+                functools.partial(_evaluation_plane_svg, state, kind),
+                width,
+            )
+        )
+    return f'<div class="grid evaluation-plane">{"".join(cards)}</div>'
+
+
+def _evaluation_plane_svg(state: OpticalState, kind: str) -> str:
+    """Draw one plot of the evaluation-plane section as inline SVG."""
+    return figures.figure_to_inline_svg(figures.draw_named_plot(state, kind))
+
+
 def build_report_from_data(state_data: dict) -> str:
     """The report of a design given as ``state_to_dict`` data, e.g. sent from another process.
 
@@ -325,9 +403,13 @@ def build_report_html(model: OpticalModel) -> str:
     str
         A complete, self-contained HTML document. With no lens on the bench it only says so.
     """
-    state = model.state
-    if not state.lenses:
+    if not model.state.lenses:
         return message_html("There is no lens on the bench: add one to see its report.")
+    # The report is of the image plane; a separate evaluation plane gets its own section (#245).
+    evaluation_plane_z = evaluation_z(model.state)
+    evaluation_section = evaluation_plane_section(model.state)
+    model = at_image_plane(model)
+    state = model.state
     fast_trace = model.trace_fast()
     through_focus = model.compute_through_focus(fast_trace)
     mtf = model.compute_mtf()
@@ -347,6 +429,8 @@ def build_report_html(model: OpticalModel) -> str:
         chip_html("Image plane", f"z = {state.image_z:.1f} mm"),
         chip_html("RMS radius", rms_radius_text(spot, "µm")),
     ]
+    if evaluation_plane_z is not None:
+        chips.insert(2, chip_html("Evaluation plane", f"z = {evaluation_plane_z:.1f} mm"))
     collimation = model.compute_collimation()
     # A collimated output has no image, so no Airy radius. A system that is afocal, or nearly,
     # has no focal length or f-number worth quoting.
@@ -365,7 +449,7 @@ def build_report_html(model: OpticalModel) -> str:
         image_x, image_y = fast_trace.chief_ray_image_points[state.selected_field_index]
         chips.append(chip_html("Image height", image_point_text(image_x, image_y)))
     if f_number is not None:
-        chips.append(chip_html("f-number", f_number_text(f_number)))
+        chips.append(chip_html("f-number", f_number_text(f_number), F_NUMBER_HELP))
     if airy is not None and has_image:
         chips.append(chip_html(airy_name(airy_note(state)), f"{airy * 1000:.1f} µm"))
     stop = stop_index(state)
@@ -407,6 +491,7 @@ def build_report_html(model: OpticalModel) -> str:
         + [
             f"<b>{html.escape(warning)}</b>"
             for warning in stop_warnings(state, fast_trace.stop_values, model.stop_clipped_by())
+            + black_box_warnings(state)
         ]
     )
 
@@ -509,7 +594,7 @@ def build_report_html(model: OpticalModel) -> str:
     cards += [
         card_html(
             "footprint",
-            "Footprint",
+            "Field of view",
             with_orientation(state, " &middot; ".join(footprint_notes)),
             figures.figure_to_inline_svg(figures.draw_footprint(state, footprint)),
             "span-3",
@@ -524,7 +609,9 @@ def build_report_html(model: OpticalModel) -> str:
     ]
 
     cards += wavefront_cards(model)
+    cards += [card_html(**card) for card in wavefront_detail_cards(state)]
     cards += colour_cards(model)
+    cards.append(card_html(**seidel_card(state)))
 
     vignetting = model.compute_vignetting()
     cards.append(
@@ -544,6 +631,17 @@ def build_report_html(model: OpticalModel) -> str:
             "Rays at focus",
             "The selected field near the image plane, at every wavelength of the design",
             figures.figure_to_inline_svg(figures.draw_selected_focal_rays(state)),
+            "span-6",
+        )
+    )
+
+    diagram = model.compute_footprint_diagram()
+    cards.append(
+        card_html(
+            "footprint_diagram",
+            "Footprint diagram",
+            with_orientation(state, html.escape(headline_text(diagram))),
+            figures.figure_to_inline_svg(footprint_figures.draw_footprint_diagram(state, diagram)),
             "span-6",
         )
     )
@@ -672,6 +770,7 @@ def build_report_html(model: OpticalModel) -> str:
   {collimated_note}
   {crossing_note}
   <div class="grid">{"".join(cards)}</div>
+  {evaluation_section}
   <footer>Click the ? beside any plot to see what it shows. Esc closes the note.</footer>
 </main>
 

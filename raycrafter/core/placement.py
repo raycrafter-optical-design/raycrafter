@@ -11,6 +11,9 @@ At the front of the bench:
 - The source plane, where the fields are defined (``OpticalState.source_z``), is never
   behind the first *lens*. While the gap from the source plane is locked, the source plane
   keeps its distance in front of whichever lens is first (``keep_source_gap``).
+- A scan mirror stands on the source plane, so with one on an empty bench there is no gap to
+  keep (``source_gap_holds``): the first lens leaves the scanner where it is, and the gap is
+  then unlocked.
 - With beams, apertures may stand in front of the source plane. With object points the
   source plane is the object plane, and nothing may stand in front of it.
 
@@ -39,16 +42,19 @@ from dataclasses import replace
 import numpy as np
 
 from raycrafter.core import assemblies, gaps
+from raycrafter.core.black_box import check_black_box_media, check_black_box_wavelengths
 from raycrafter.core.prescription import prescription_from_zmx_text
 from raycrafter.core.state import (
     AXIS_START_Z,
     AnyElement,
+    LensSurface,
     OpticalState,
     PlacedLens,
     is_thin_insert,
     new_element_id,
 )
 from raycrafter.core.stop import take_up_own_stop
+from raycrafter.lenscatalog import whitebox
 from raycrafter.lenscatalog.catalog import CatalogEntry
 
 INITIAL_LENS_Z = 100.0  # mm, front vertex of the first lens
@@ -66,15 +72,34 @@ Z_TOLERANCE_MM = 1e-9  # positions may differ by rounding
 
 def make_lens(entry: CatalogEntry, front_z: float = INITIAL_LENS_Z) -> PlacedLens:
     """A catalogue lens at the given front-vertex z, not yet on the bench."""
+    is_black_box = entry.vendor == whitebox.VENDOR_NAME
     return PlacedLens(
         part_number=entry.part_number,
-        surfaces=prescription_from_zmx_text(entry.zmx_text, entry.per_surface_apertures),
+        surfaces=(
+            black_box_surfaces(entry.part_number)
+            if is_black_box
+            else prescription_from_zmx_text(entry.zmx_text, entry.per_surface_apertures)
+        ),
         semi_aperture=entry.semi_aperture,
         z=front_z,
         is_negative=entry.is_negative,
         vendor=entry.vendor,
         mount_type=entry.mount_type,
+        black_box=entry.part_number if is_black_box else None,
     )
+
+
+def black_box_surfaces(part_number: str) -> list[LensSurface]:
+    """A black box's two flat surfaces in air: the front of its body and its output plane.
+
+    The part is as long as the body, so it is spaced and drawn as such; the rays are bent by
+    the box (``black_box.BlackBoxInteraction``, put on the first in ``optic_builder``).
+    """
+    length_mm, semi_aperture_mm = whitebox.body(part_number)
+    return [
+        LensSurface(math.inf, length_mm, "air", semi_aperture_mm=semi_aperture_mm),
+        LensSurface(math.inf, 0.0, "air", semi_aperture_mm=semi_aperture_mm),
+    ]
 
 
 def make_paraxial_lens(
@@ -151,6 +176,14 @@ def keep_source_gap(state: OpticalState, gap_mm: float) -> None:
         state.source_z = lenses[0].z - gap_mm
 
 
+def source_gap_holds(state: OpticalState) -> bool:
+    """True if the source gap's lock ties the source plane to the first lens, also to one
+    yet to be placed: not on a bench with a scan mirror and no lens, whose scanner stays
+    where it is (#265)."""
+    lone_scanner = state.scan_mirror.enabled and not state.lenses
+    return state.source_gap_locked and not lone_scanner
+
+
 def source_plane_problem(state: OpticalState) -> str | None:
     """Why the source plane cannot be where it is, in words for the user; None if it can."""
     if state.source_z < AXIS_START_Z - Z_TOLERANCE_MM:
@@ -204,7 +237,7 @@ def front_limits(
     lens_in_front = any(isinstance(element, PlacedLens) for element in state.elements[:gap_index])
     source_moves = False
     if first_lens_offset_mm is not None and not lens_in_front:  # it becomes the first lens
-        source_moves = state.source_gap_locked
+        source_moves = source_gap_holds(state)
         if source_moves:
             # The source plane goes its gap in front of this lens, and not past the axis start.
             gap_mm = source_gap_mm(state)
@@ -351,6 +384,8 @@ def append_element(state: OpticalState, new_element: AnyElement) -> None:
         If the new element is a lens and the gap to the image plane is locked, as it would
         split that gap, or an aperture and that gap has no room for it.
     """
+    check_black_box_wavelengths([new_element], [light.wavelength_nm for light in state.fields])
+    check_black_box_media(replace(state, elements=[*state.elements, new_element]))
     _give_own_ids(state, [new_element])
     elements = state.elements
     splits_image_gap = is_thin_insert(new_element) and bool(elements) and state.image_gap_locked
@@ -521,6 +556,7 @@ def insert_elements(
     """
     for element in new_elements:
         check_position(element.z)
+    check_black_box_wavelengths(new_elements, [light.wavelength_nm for light in state.fields])
     elements = state.elements
     lone_aperture = len(new_elements) == 1 and is_thin_insert(new_elements[0])
     new_index = _insertion_index(elements, new_elements)
@@ -544,16 +580,26 @@ def insert_elements(
 
     # Check the source plane on a copy of the bench, so a refusal changes nothing.
     widened = replace(state, elements=elements[:new_index] + new_elements + elements[new_index:])
+    if lens_offset_mm(new_elements) is not None:  # a lone scanner is not tied to its first lens
+        widened.source_gap_locked = source_gap_holds(state)
     keep_source_gap(widened, source_gap_mm(state))
     problem = source_plane_problem(widened)
     if problem is not None:
         raise ValueError(problem)
 
-    _give_own_ids(state, new_elements)
     # It fills the gap it lands in on both sides (``media``): its own inner gaps are its own.
+    # A black box needs air on both sides (#270): refuse before anything is changed.
+    medium_before = new_elements[-1].medium_after
     new_elements[-1].medium_after = state.medium_behind(new_index - 1)
+    try:
+        check_black_box_media(replace(widened, source_medium=state.source_medium))
+    except ValueError:
+        new_elements[-1].medium_after = medium_before
+        raise
+    _give_own_ids(state, new_elements)
     elements[new_index:new_index] = new_elements
     state.source_z = widened.source_z
+    state.source_gap_locked = widened.source_gap_locked
     new_indices = list(range(new_index, new_index + len(new_elements)))
     if len(new_elements) > 1:
         assemblies.make_assembly(state, new_indices[0], new_indices[-1], assembly_name)
@@ -596,8 +642,21 @@ def delete_element(state: OpticalState, element_index: int) -> None:
     The gap from the source plane is the exception: if it is locked, the source plane keeps
     the same distance in front of whichever lens is now first (but never goes behind an
     element in front of an object plane).
+
+    Raises
+    ------
+    ValueError
+        If it would leave a black box beside an immersion medium (#270): the gap in front of the
+        element takes the place of the two either side of it, with its medium. Nothing is
+        changed then.
     """
     elements = state.elements
+    check_black_box_media(
+        replace(
+            state,
+            elements=[other for index, other in enumerate(elements) if index != element_index],
+        )
+    )
     element = elements[element_index]
     is_last = element_index == len(elements) - 1
     stays_locked = False  # whether what was either side of it is now joined by a locked gap

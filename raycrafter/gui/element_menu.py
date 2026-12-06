@@ -33,13 +33,25 @@ def ask_pupil_diameter(window: MainWindow, element_index: int) -> None:
         window.request_update()
 
 
-def ask_mirror_name(window: MainWindow, element_index: int) -> None:
-    """Ask for a fold mirror's name (blank: the default, "Fold mirror") and set it."""
-    mirror = window.model.state.elements[element_index]
-    assert isinstance(mirror, PlacedMirror)
-    name, accepted = QInputDialog.getText(window, "Name the mirror", "Name:", text=mirror.label)
+def ask_element_name(window: MainWindow, element_index: int) -> None:
+    """Ask for an element's name, e.g. "Scan lens" (blank: its usual name), and set it."""
+    element = window.model.state.elements[element_index]
+    name, accepted = QInputDialog.getText(
+        window, "Name", f"Name (blank: {element.usual_name}):", text=element.label
+    )
     if accepted:
-        window.model.set_mirror(element_index, label=name)
+        window.model.set_label(element_index, name)
+        window.request_update()
+
+
+def ask_assembly_name(window: MainWindow, element_index: int) -> None:
+    """Ask for a new name for the element's assembly (blank: its usual one) and set it."""
+    current = window.model.assembly_name(element_index)
+    name, accepted = QInputDialog.getText(
+        window, "Name the assembly", "Name of the assembly:", text=current or ""
+    )
+    if accepted:
+        window.model.rename_assembly(element_index, name)
         window.request_update()
 
 
@@ -63,8 +75,10 @@ def build_element_menu(window: MainWindow, element_index: int) -> QMenu:
 
     if not isinstance(element, PlacedMirror):  # which cannot be turned round
         flip_action = menu.addAction("Flip assembly\tF" if in_assembly else "Flip\tF")
+        is_box = isinstance(element, PlacedLens) and element.is_black_box
         flip_action.setEnabled(
-            in_assembly or (isinstance(element, PlacedLens) and not element.is_paraxial)
+            not is_box
+            and (in_assembly or (isinstance(element, PlacedLens) and not element.is_paraxial))
         )
         flip_action.triggered.connect(lambda: window.flip_lens(element_index))
         if in_assembly and holds_mirror(window, element_index):
@@ -72,9 +86,11 @@ def build_element_menu(window: MainWindow, element_index: int) -> QMenu:
             flip_action.setToolTip("An assembly that holds a fold mirror cannot be turned round")
             menu.setToolTipsVisible(True)
 
-    if isinstance(element, PlacedMirror):
-        name_action = menu.addAction("Name\u2026")
-        name_action.triggered.connect(lambda: ask_mirror_name(window, element_index))
+    name_action = menu.addAction("Name\u2026")
+    name_action.triggered.connect(lambda: ask_element_name(window, element_index))
+    if in_assembly:
+        assembly_name_action = menu.addAction("Name assembly\u2026")
+        assembly_name_action.triggered.connect(lambda: ask_assembly_name(window, element_index))
 
     delete_action = menu.addAction("Delete\tDel")
     delete_action.triggered.connect(lambda: window.delete_element(element_index))

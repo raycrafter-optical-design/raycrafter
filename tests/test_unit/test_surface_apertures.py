@@ -70,7 +70,7 @@ def test_flipping_carries_each_aperture_with_its_surface(model):
 def test_a_narrow_inner_surface_blocks_rays(model):
     open_spot = trace_fast(OpticalModel().state).spots[0]
     narrow_spot = trace_fast(model.state).spots[0]
-    assert 0 < narrow_spot.x.size < open_spot.x.size
+    assert 0 < narrow_spot.pattern_rays_through < open_spot.pattern_rays_through
 
 
 def test_the_stop_and_back_aperture_use_the_front_surface(model):

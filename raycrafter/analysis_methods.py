@@ -8,17 +8,19 @@ and on one connected to a RayCrafter window.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 from matplotlib.figure import Figure
 
 from raycrafter.core import analysis, availability, focus_curves
+from raycrafter.core.black_box_notes import black_box_warnings
 from raycrafter.core.collimation import compute_collimation
 from raycrafter.core.distortion import GRID_POINTS, DistortionResult, compute_distortion
 from raycrafter.core.focal_rays import FocalRaysResult, compute_focal_rays
 from raycrafter.core.mtf import MtfResult, compute_mtf
 from raycrafter.core.overlays import Annotations, compute_annotations
+from raycrafter.core.spot_pupil import SPOT_RINGS
 from raycrafter.report import figures
 
 if TYPE_CHECKING:
@@ -42,8 +44,13 @@ class DesignSummary:
         Paraxial magnification from the object plane to the image plane, for a finite
         object; None for beams (an object at infinity).
     f_number : float or None
-        From the part of the beam that gets through every lens, for the selected field;
-        None for a finite object or an afocal system.
+        Focal length over the width of the beam that gets through every lens, for the
+        selected field; None for a finite object or an afocal system. Where nothing clips
+        the beam, it is Zemax's image-space (and working) F/#. A lens rim, aperture or fold
+        mirror that clips the beam makes it larger (the clipped beam counts as the round beam
+        of the same area), whereas Zemax takes the whole beam and ignores apertures unless
+        Float By Stop Size is on. See the `clipped_negative_lens` page of the evaluation:
+        https://raycrafter-optical-design.github.io/evaluation/designs/from_raycrafter/clipped_negative_lens/HTML_summary/index.html
     transmitted_beam_diameter_mm : float or None
         How much of the selected field's beam gets through every lens; None as for the
         f-number.
@@ -60,6 +67,10 @@ class DesignSummary:
     chief_ray_image_mm : list of tuple of float
         Where each field's chief ray meets the image plane, (x, y): the real image height.
         NaN if the chief ray is blocked.
+    warnings : list of str
+        For each field with rays outside the beam a black box (a Whitebox part) was fitted to,
+        a sentence saying so: those rays are not traced on, so they are missing from the spot,
+        though the lens itself may pass them. Empty without a black box.
     """
 
     effective_focal_length_mm: float | None
@@ -72,6 +83,7 @@ class DesignSummary:
     rms_spot_radius_um: list[float]
     airy_radius_um: list[float | None]
     chief_ray_image_mm: list[tuple[float, float]]
+    warnings: list[str] = field(default_factory=list)
 
 
 # ----------------------------------------------------------------------------- the bench
@@ -83,6 +95,8 @@ class AnalysisMethods:
     if TYPE_CHECKING:  # provided by Bench
 
         def _state(self, field_index: int | None = None) -> OpticalState: ...
+
+        def _evaluated(self, field_index: int | None = None) -> OpticalState: ...
 
     def summary(self) -> DesignSummary:
         """First-order properties (focal lengths, f-number) and every field's spot size.
@@ -116,13 +130,20 @@ class AnalysisMethods:
             rms_spot_radius_um=[float(spot.rms_radius) * 1000.0 for spot in fast_trace.spots],
             airy_radius_um=[plain(radius and radius * 1000.0) for radius in airy_radii_mm],
             chief_ray_image_mm=[(float(x), float(y)) for x, y in fast_trace.chief_ray_image_points],
+            warnings=black_box_warnings(state),
         )
 
-    def spots(self) -> list[analysis.SpotResult]:
+    def spots(self, rings: int | None = None) -> list[analysis.SpotResult]:
         """The spot diagram of every field at the image plane, one ``SpotResult`` each.
 
-        Positions are in mm: ``x`` and ``y`` relative to the spot's centroid, ``position_x``
-        and ``position_y`` absolute. ``rms_radius`` is in mm. Blocked rays are left out.
+        ``rings`` is the number of hexapolar rings drawn (default ``SPOT_RINGS``, 6: 127 rays;
+        Zemax's usual 10 gives 331). It changes only the rays drawn (``x``, ``y``), not the
+        RMS radius or the centroid.
+
+        Positions are in mm: ``x`` and ``y`` (the rays drawn) relative to the spot's centroid,
+        ``position_x`` and ``position_y`` absolute, of all the rays, the drawn ones marked by
+        ``drawn``; the others give ``rms_radius`` (mm) and the centroid. Blocked rays are left
+        out.
 
         Example
         -------
@@ -130,7 +151,9 @@ class AnalysisMethods:
         >>> spot.x.shape == spot.y.shape
         True
         """
-        return analysis.trace_fast(self._state()).spots
+        return analysis.trace_fast(
+            self._evaluated(), spot_rings=SPOT_RINGS if rings is None else rings
+        ).spots
 
     def through_focus(self, field_index: int | None = None) -> focus_curves.ThroughFocusResult:
         """RMS spot radius against image plane position for one field (default: selected).
@@ -146,7 +169,7 @@ class AnalysisMethods:
         >>> result.offsets.shape == result.rms_current.shape
         True
         """
-        state = self._state(field_index)
+        state = self._evaluated(field_index)
         return focus_curves.compute_through_focus(state, analysis.trace_fast(state))
 
     def mtf(self, field_index: int | None = None) -> MtfResult:
@@ -165,25 +188,27 @@ class AnalysisMethods:
         >>> float(mtf.tangential[0])  # 1 at zero frequency
         1.0
         """
-        return compute_mtf(self._state(field_index))
+        return compute_mtf(self._evaluated(field_index))
 
     def ray_fan(self, field_index: int | None = None) -> analysis.RayFanResult:
         """Transverse ray aberration of one field (default: selected).
 
-        ``pupil`` (-1 to 1), ``tangential_error`` and ``sagittal_error`` (mm from the chief
-        ray; NaN where a ray is blocked).
+        ``pupil`` (-1 to 1; the window of the pupil the field's vignetting factors choose, if
+        it has them), ``sagittal_pupil`` likewise for the sagittal fan, ``tangential_error``
+        and ``sagittal_error`` (mm from the chief ray; NaN where a ray is blocked).
         """
-        return analysis.compute_ray_fan(self._state(field_index))
+        return analysis.compute_ray_fan(self._evaluated(field_index))
 
     def field_curvature(self, field_index: int | None = None) -> focus_curves.FieldCurvatureResult:
-        """Best focus of tangential and sagittal fans as one field's beam is swung to 10 deg.
+        """Tangential and sagittal focus as one field's beam is swung to 10 deg, as Zemax's plot.
 
-        ``angles`` (degrees), ``tangential_shift`` and ``sagittal_shift`` (mm from the image
-        plane, positive behind it; NaN where too few rays get through). It needs a field off
+        Found from rays very close to the chief ray (Coddington). ``angles`` (degrees),
+        ``tangential_shift`` and ``sagittal_shift`` (mm along z from the image surface, positive
+        behind it; NaN where the chief ray is blocked). It needs a field off
         the axis and light that comes to a focus; otherwise the arrays are empty and
         ``unavailable_reason`` says why.
         """
-        return focus_curves.compute_field_curvature(self._state(field_index))
+        return focus_curves.compute_field_curvature(self._evaluated(field_index))
 
     def distortion(
         self,
@@ -197,8 +222,9 @@ class AnalysisMethods:
         A square grid of object points (or, with beams, of field angles), its corners as far
         out as the farthest field, is compared with a scaled copy of itself on the image
         plane (see ``raycrafter.core.distortion``). The result has the ``magnification``
-        (for beams the focal length; with a collimated output the angular magnification, and
-        ``output_angles`` is true because the angles of the leaving rays are compared), the
+        (for beams the focal length; with a collimated output the angular magnification, or for
+        object points the output slope per mm of height, and ``output_angles`` is true
+        because the angles of the leaving rays are compared), the
         grid (``object_x``, ``image_x``, ``ideal_x`` and
         the same for y), ``grid_distortion_percent``, ``max_distortion_percent``, and the
         curve: ``heights`` with ``height_distortion_percent``, or for beams ``angles_deg``
@@ -227,7 +253,7 @@ class AnalysisMethods:
         >>> bench.distortion().unavailable_reason  # the one beam is on the axis
         'Tilt a beam off the axis'
         """
-        return compute_distortion(self._state(field_index), reference, grid_points, mapping)
+        return compute_distortion(self._evaluated(field_index), reference, grid_points, mapping)
 
     def rays_through_focus(self, field_index: int | None = None) -> FocalRaysResult:
         """The rays near the image plane for one field (default: selected), at every
@@ -250,7 +276,7 @@ class AnalysisMethods:
         >>> abs(round(bench.rays_through_focus().wavelengths[0].best_focus_mm, 1))
         0.0
         """
-        return compute_focal_rays(self._state(field_index))
+        return compute_focal_rays(self._evaluated(field_index))
 
     def teaching_overlays(self, field_index: int | None = None) -> Annotations:
         """The teaching overlays of one field (default: selected): chief and marginal rays,
@@ -270,7 +296,7 @@ class AnalysisMethods:
         """
         return compute_annotations(self._state(field_index))
 
-    def plot(self, kind: str, field_index: int | None = None) -> Figure:
+    def plot(self, kind: str, field_index: int | None = None, fill_beams: bool = False) -> Figure:
         """Draw one analysis as a matplotlib ``Figure``, as the GUI and the report show it.
 
         Parameters
@@ -278,17 +304,22 @@ class AnalysisMethods:
         kind : str
             One of ``"ray_diagram"``, ``"spot_diagram"``, ``"detector"``, ``"through_focus"``,
             ``"mtf"``, ``"ray_fan"``, ``"field_curvature"``, ``"grid_distortion"``,
-            ``"distortion"``, ``"footprint"``, ``"rms_vs_field"``, ``"vignetting"``,
+            ``"distortion"``, ``"footprint"`` (the field of view on the image plane),
+            ``"footprint_diagram"`` (the rim of every field's beam on one surface),
+            ``"rms_vs_field"``, ``"vignetting"``,
             ``"psf"``, ``"wavefront_vs_field"``, ``"back_aperture"``,
             ``"pupil_walk"``, ``"pupil_power"``, ``"focal_rays"``, ``"teaching"``, ``"transmission"``,
             ``"dispersion"``, ``"colour_spot"``, ``"colour_mtf"``, ``"focal_shift"``,
             ``"image_simulation"`` (``PLOT_KINDS``).
         field_index : int, optional
             The field for the single-field plots; the selected one if left out.
+        fill_beams : bool
+            For ``"footprint_diagram"``: also draw the rays over each beam's area. By default
+            only the rays round the edge of each beam are drawn, as Zemax does.
 
         Example
         -------
         >>> figure = Bench().plot("mtf")
         >>> figure.savefig("mtf.png", dpi=150)  # doctest: +SKIP
         """
-        return figures.draw_named_plot(self._state(field_index), kind)
+        return figures.draw_named_plot(self._state(field_index), kind, fill_beams)

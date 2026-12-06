@@ -2,22 +2,44 @@
 
 ## Scope
 `c.optic_builder` `c.ray_launch` `c.aiming` `c.scan_mirror` `c.beam_profile` `c.fields`
-`c.field_colours` `c.prescription` `c.materials`.
-Tests: unit `test_physics` (ACT508-200-A BFL etc.; must always pass) `test_fast_trace`
-`test_stop` `test_fields` `test_field_colours` `test_finite_object` `test_paraxial_lens`
+`c.field_colours` `c.prescription` `c.materials` `c.glass_catalogues` `c.model_glass`
+`c.perturbation` `c.black_box` `c.black_box_paraxial` `c.black_box_notes`.
+Tests: unit `test_black_box` (a surrogate in OL against the lens it was fitted to; the paraxial
+workaround against an ideal lens, forwards and backwards), `test_black_box_part` (a packaged
+box on the bench: build, wavelength checks, warnings, refusals, project file), `test_glass_names` (which glass a name means; Zemax's indices), `test_model_glass` (Zemax's model glass formula against its indices), `test_physics` (ACT508-200-A BFL etc.; must always pass) `test_fast_trace`
+`test_stop` `test_rim_inset` `test_fields` `test_vignetting_factors` `test_field_colours` `test_finite_object` `test_paraxial_lens`
 `test_prescription` `test_aspheres` `test_scan_mirror` `test_beam_profile` `test_windows`
-(materials, e-line model glass).
+(materials, e-line model glass) `test_round_across_beam` `test_underfilled_mirror`
+`test_overlapping_surfaces` `test_perturbation` (each build error against an exact result).
 
 ## Map
 - `c.prescription`: `LensSurface` (sphere, conic or even asphere; sag formula in the module
-  docstring), model glass names (`model_glass_name`, `model_glass_numbers`), `lens_surface_from_geometry`, `unsupported_asphere_reason`; surfaces of one
+  docstring), model glass names (`model_glass_name`, `model_glass_numbers`, `model_glass_offset`), `lens_surface_from_geometry`, `unsupported_asphere_reason`; surfaces of one
   catalogue lens; `surface_sag`, `face_sag`,
   `glass_elements` (also used by the drawings, the 3D scene and STEP export), `surfaces_in_air`, `flipped_prescription`, `lens_thickness`, `prescription_from_zmx_text`,
   `without_trailing_dummies` (a flat surface in air behind the last glass is no part of a lens,
   unless it has its own clear aperture; also applied on loading, `c.project_file`, #147).
   No OL objects.
+- `c.glass_catalogues`: `find_glass`, `file_catalogues`, `material_of`, `unknown_glass_message`; no Qt.
+- `c.model_glass`: Zemax's model glass (nd, Vd, dPgF -> index at any wavelength:
+  `model_glass_index`, the OL material `ZemaxModelGlass`; `d_line_numbers_of_e_line_glass`; the
+  other way, `fit_model_glass`: the three numbers nearest a material's index, #241). The
+  module docstring has the formula and where it came from. Do not use OL's `AbbeMaterial`.
 - `c.materials`: materials offered by name (`WINDOW_MATERIALS`), the OL data set where OL's
-  pick by name is poor (`optiland_source`: diamond = Peter 1923), labels (`material_label`).
+  pick by name is poor (`optiland_source`: diamond = Peter 1923), labels (`material_label`), `named_material` and `resolve_material` (name, label or custom index + Abbe number, for scripts and agents).
+- `c.perturbation` (#252): build errors for tolerancing, never bench state. `ElementErrors` (per
+  element: decentre, tilt, wedge in x/y, focal length %, centre thickness, gap; `ERROR_KINDS`);
+  `perturbed(OS, errors by element index)` -> a copy: radii scaled by (1 + %), first glass
+  thickened, elements behind and IP (and EP z) moved by thickness + gap changes; misaligned
+  lenses -> `PerturbedState` (an OS subclass) with `misalignments` by element id, applied by
+  `misalign` when `c.optic_builder` builds the `Optic` (each surface's OL `cs` x, y, z, rx, ry,
+  rz). Tilt about mid-thickness on the axis; wedge = back surface turned about its vertex.
+  Zero errors -> a plain equal OS. Used by the tolerance analysis. The source's errors (#254)
+  go under `SOURCE_INDEX` (-1; "source" in plain errors, `errors_from_plain`): its `gap_mm`
+  moves `OS.source_z` away from the first lens in `perturbed`; decentre and tilt change the
+  fields traced (`moved_light`: a beam's offset/angle, an object point's position). With the
+  scan mirror on, `c.ray_launch` adds a beam's offset (0 for the mirror's own) to the mirror's
+  rays, so it moves the scanner across.
 - `c.optic_builder`: OS -> OL `Optic` (`build_optic`), rebuilt on every update; `glass` (cached,
   shared by every build); clear apertures on every lens surface (its own, else the lens's); a set iris is a flat surface,
   an open one has none; the OL stop is the first lens surface, or the element the flds fill
@@ -29,49 +51,157 @@ Tests: unit `test_physics` (ACT508-200-A BFL etc.; must always pass) `test_fast_
   `pupil_points`), joined and traced in one call (`trace_rays`, via `optic.surfaces.trace`);
   `beam_at_first_lens` carries a beam from SP to the first lens (ZMX export).
   `launch_fields` is the entry point: when the flds fill the stop it aims them together
-  (`_Aim`; `unaimable_fields`). `AimMemory` (OM's `aim_memory`, used by `trace_fast`) starts
+  (`_Aim`; `unaimable_fields`). A design cut off at the EP (`c.state.EvaluatedState`, bench.md)
+  is aimed by its whole design when the stop is behind the EP (`_aiming`, `c.stop.aiming_design`),
+  the rays then traced through the cut one. `AimMemory` (OM's `aim_memory`, used by `trace_fast`) starts
   each redraw from the last solution.
   A chief-ray first guess that a surface blocks (pupil aberration of a wide-angle retrofocus lens)
   is replaced by a scan for one that reaches the stop (`_Aim._reaching_start`); else the field was
-  "unaimable" and launched as typed, i.e. vignetted.
-  `TiltedBeam` is a beam tilted in x too, made by analyses only, never put in OS.
+  "unaimable" and launched as typed, i.e. vignetted. A search that ends short of the stop's centre
+  is run again from that scan's start (`_Aim._aim_chiefs_again`, 261204).
+  `BeamField.vignetting` (#222, Zemax's VDX VDY VCX VCY VAN): `vignetted_pupil` maps a beam's pupil
+  points to the window (compress, turn by VAN, shift), the first thing `launch_beam` does and what
+  `_Aim._targets` aims at, so every analysis follows (fans: `RayFanResult.pupil` is then the window).
+  `fields.vignetting_at_angle` gives a swung beam the factors interpolated from the design's beams
+  (linear in angle^2): the beams on the query's side of the axis as they are (a beam gets its own at its
+  own angle, of either sign, #234), the others mirrored (decentre along its lean, tilt) where the side
+  has none at that angle. `fields.swung_vignetting` (used by `swung_to_angle`) gives a beam leaning off
+  the axis the design's factors are for (the tolerance grid's x and diagonal points) the positive side's
+  factors with the window turned to its lean (`_turned`: decentre turned, VAN added). `BeamField.pivot_z_mm` (#224): `fields.swung_to_angle` re-aims a pivoted beam
+  through that z (`fields.pivoted` gives the offset that keeps it, also for the exit pupil probe, #218);
+  `set_field_value` of an offset clears it. Probes of the system itself put a beam
+  on the axis with default factors.
+  `BeamField.angle_x_deg` / `offset_x_mm` (#210): a beam tilted in x too, direction (tan x, tan y, 1)
+  as Zemax's field angles; set by a galvo's ZMX import, the scripting API and analyses (`replace`).
+  `fields.chief_ray_angle_deg` = angle to the axis (`BeamField.angle_to_axis_deg`);
+  `swung_to_angle` swings along the way the beam leans; `tilted_across` steps at right angles.
+  Analyses that use OL's own object/pupil (MTF, wavefront, `build_optic_for_beam`) take the angle
+  to the axis in y: right for round lenses, approximate otherwise.
+  `BeamField.round_across_beam` (#208): `launch_beam` makes the SP section an ellipse stretched by
+  1/cos(angle to the axis) along the tilt's projection (`_section_offsets`; vergence works from
+  the stretched position); the only place the geometry lives. No effect while the flds fill the
+  stop (`_Aim`, which takes the x tilt and `offset_x_mm` into its guess) or the scan mirror is on
+  (`fields_match_mirror` refuses a mirror with x tilts in a file; switching it on makes new beams).
+  Pupil coordinates mean the entrance pupil also while the stop is filled (#212): `_pupil_signs`
+  reads from the aiming's Jacobian (stop position per unknown) whether the stop is an inverted
+  image of the entrance pupil, per axis, and `_Aim._targets` then aims at -(px, py) of the stop.
+  Fans, spots by pupil point, wavefront maps and the like then run as in Zemax, whose (px, py)
+  is at the entrance pupil. Assumed for real aiming too (no Zemax run has an inverted stop with
+  RAIM on); a beam's unknowns are its place at SP, an object point's its slopes (entrance pupil
+  assumed in front of the object).
+  `launch_from_point` (#220) launches a finite object's rays as Zemax with aiming off: pupil point
+  (px, py) is the ray from the object point to (px R, py R) on the plane of the first lens's
+  front vertex, centred on the axis, R = d tan(asin(NA/n)), d the object-to-lens distance. So
+  tan(angle), not sin(angle), is even in px; the on-axis marginal ray still has sin = NA/n; an
+  off-axis point's cone is the pupil disc seen obliquely (not round); chief ray as before.
+  That plane is the entrance pupil whenever the fields are not aimed at a stop (a stop in front
+  of the lens or the lens itself; RaCr's unaimed rays have always been centred on the first lens).
+  When the fields fill a stop (`_Aim`) the ray goes to (px, py) of the stop, i.e. real aiming,
+  and NA is not used, as in Zemax with real aiming. A point on or behind the lens plane (virtual
+  object, d <= 0) keeps the old round cone about its chief ray, even in sin(theta).
 - `c.aiming`: `aim`, the vectorised Newton/Broyden solver for real ray aiming (no optics).
-- `c.scan_mirror`: the overfilled mirror on SP (#79): `set_scan_mirror` (rules: the scan it
-  takes from the flds and the flds it then makes), what may be edited meanwhile
+- `c.scan_mirror`: the mirror on SP, over- (#79) or underfilled (`ScanMirror.underfilled`, #208): `set_scan_mirror` (rules: the scan it
+  takes from the flds and the flds it then makes; an SP on the first lens goes to the axis start,
+  unlocked, #265), what may be edited meanwhile
   (`check_may_set`, `check_may_add_or_remove`, `fields_sharing`), `fields_match_mirror` (files),
   and the geometry: `mirror_rays` (rays spread over the turned elliptical face),
   `side_outline`, `laser_coordinates` (where on the laser a ray came from). Geometry in its
-  docstring. Setting: `ScanMirror` on `OS.scan_mirror`.
+  docstring. Setting: `ScanMirror` on `OS.scan_mirror`. Underfilled: `_underfilled_rays` traces
+  the laser's section (pupil = laser, `laser_diameter_mm`) to the turned face plane and reflects
+  it; `MirrorRays.hits_face` False (outside the ellipse) -> `launch_beam` sets those rays' `i` to 0.
+  Scan flds then have the laser's diameter (`scan_beam_diameter_mm`) and `round_across_beam`;
+  `ray_weights` uses pupil coordinates (the laser's edge); `mirror_power_shares` counts hits.
+  Analyses that aim a copy of a field at a stop would ignore the mirror: relative illumination and
+  the overlays' rays launch as described instead (analyses.md, 261205 log, #134).
 - `c.beam_profile`: uniform or Gaussian beams (#133; `OS.beam_profile`): `ray_weights` (the
-  brightness of each ray, from its pupil coordinates), `spot_weights`/`ring_weights` (hexapolar
-  rays: times the area each stands for), `weighted_mean`, `share`,
-  `mirror_power_shares`, `set_beam_profile`, `gaussian_diffraction_limit`. Definition in its
-  docstring.
+  brightness of each ray, from its pupil coordinates; a spot's rays also by their area:
+  `c.spot_pupil`, analyses.md), `weighted_mean`, `share`,
+  `mirror_power_shares`, `set_beam_profile`, `set_fill_factor` (`OS.gaussian_fill_factor`,
+  #141: 1/e^2 diameter over the edge's; `FILL_FACTOR_RANGE`), `gaussian_diffraction_limit`.
+  Definition in its docstring. ZMX writes it as `GFAC 1/F^2 1` (`zmx_export`).
 - `c.fields`: the two kinds of fld (`BeamField` = object at infinity, `ObjectPoint` = finite
   object on SP); switching a design between them; `field_height_mm`, `chief_ray_angle_deg`, `swung_to_angle`
   (one fld at another angle, for analyses);
   `set_rays_per_field` (rays drawn per fld, `OS.rays_per_field`; limits in `c.state`).
+- `c.black_box`: a vendor's black-box lens as a surrogate fitted to rays Zemax traced through
+  it (#266; format and fits: evaluation repo, its #26-#34): `read_surrogate` / `Surrogate`
+  (`at(um)`: own wavelength or interpolated inside the range, else `ValueError`; `paraxial`);
+  `BlackBoxInteraction`, the OL interaction model on a flat surface `input_offset_mm` behind
+  the input plane, handing on rays referred back to its plane for the plain output-plane
+  surface behind; outside the fitted domain -> NaN, blocked -> `i` 0; forwards only.
+  `BlackBoxSurface`: the box front records where rays *arrive* (not the referred-back point),
+  so ray paths and footprints are right; its recorded directions are those leaving.
+  `check_black_box_wavelengths`: in range, and one of the file's own if it has too few to
+  interpolate (`INTERPOLATION_FEWEST`).
+- A black box on the bench (#266): a `PlacedLens` with `black_box` = the part number
+  (`is_black_box`), two flat air surfaces (body front, output plane: `c.placement.
+  black_box_surfaces`). `c.optic_builder._add_black_box` puts `BlackBoxInteraction` on the
+  first (input offset = the surrogate's `lens_front_z_mm`; made a `BlackBoxSurface`), no rims (the surrogate clips), air
+  both sides or `ValueError`; every build ends with `use_black_box_paraxial`. A beam the box has
+  no data for is refused where boxes are placed (`c.placement`) or replace a lens
+  (`c.replacement`), fields edited (`c.fields`, rolled back) and built:
+  `c.black_box.check_black_box_wavelengths`. Air both sides is refused the same way (#270,
+  `c.black_box.check_black_box_media`): in `placement` (insert, append, delete: the gap in front
+  takes both gaps' place), `media.set_gap_medium`,
+  `replacement`, any move (`moving.move_element` tries it on a copy first: `moving.box_move_refusal`,
+  whose reason `SideView.on_element_dragged` and `key_planes.move_to` show; a box carried past a
+  lens, or past an iris that parts two media) and `project_file` (named designs too).
+  Its focal length (`c.replacement.focal_length_mm`)
+  is the surrogate's. Refused: turning round (`c.assemblies`; a replaced flipped lens's flip is
+  dropped), Plossl, Seidel (`BLACK_BOX_REASON`), glass path, dispersion and transmission
+  (`c.glass_path.BLACK_BOX_REASON`: its glass is unknown), ZMX export, STEP solids, a new
+  vendor or part number as a user part (part file v10); tolerances only mounting
+  (`BLACK_BOX_BASIS`; own values of `BLACK_BOX_FIXED` refused and ignored), `c.perturbation`
+  leaves it as fitted. Project file v28: `{"type": "black_box", "front_z_mm", "part_number"}`.
+- `c.black_box_notes`: `black_box_warnings(state)`: per field, the share of rays outside the
+  fitted beam (NaN, so not `transmitted`), lest the loss pass for vignetting. Shown in the
+  status line (worked out at each change, kept through drags), HTML report and MCP
+  `get_summary["warnings"]`. One trace per field, only with a box.
+- `c.black_box_paraxial`: OL workaround (`optiland_fix.md`): OL's paraxial trace ignores
+  interaction models (evaluation#119). `use_black_box_paraxial(optic)` gives a system holding
+  a box `BlackBoxParaxial` (box's 2x2 matrix; reversed `[[d, b], [c, a]]`); others keep OL's.
+  `trace_generic` is a copy of OL 0.6.3's plus one branch.
 - `c.field_colours`: the colour each fld is drawn in (`field_colours(state)`; never read
   `field.colour` to draw): `OS.colour_rule` (`ColourRule` in `c.state`) by wavelength, angle,
   offset or the user's choice. Palette and hue picking: `raycrafter.palette` (gui.md).
 
 ## Rules and pitfalls
+- A beam angle must be under 90 deg either way (`c.fields.check_field_angle`, #209): launch
+  slopes are tan(angle). `set_field_value` and the ZMX import refuse others; the GUI caps 45.
+- A fld's diameter is read in one place, `launch_beam`. Anything that makes beams from a beam
+  (`replace`, `beam_at_first_lens`) keeps `round_across_beam`; on axis
+  it changes nothing (`_probe_transmitted_beam`, f-number). `image_simulation._lighting` turns
+  it off: a scene fills a round pupil. Gaussian weights use pupil coordinates, so stay round
+  across the beam.
 - A surface is more than its radius: use `surface_sag(surface, h)`, `LensSurface.is_flat`
   (not `isinf(radius)`: a flat base may carry aspheric terms) and `reach_mm`, and compare
   shapes with conic and coefficients too. 1/radius is still the vertex curvature, as an h^2
   term is refused.
+- Every sphere or conic lens surface is a `_ConicNearestVertexPlane` (`c.optic_builder`, #226): a ray
+  that left the surface in front of it just beyond it (rims that touch or overlap) meets it a short way
+  back, not on the sphere's far side, as in Zemax; OL's own geometry loses it. Do not replace the
+  geometry of these surfaces again without keeping `distance`.
 - Optiland keeps a ray it failed to place on an even asphere: every `even_asphere` surface is
   given `c.optic_builder`'s checked geometry (`optiland_fix.md`). A conic without aspheric
   terms stays a standard surface (exact, faster).
 - A fold mirror is a tilted `_MirrorFace` surface in air: `aperture.r_max` may not exist, and
   a surface's rays are not all near its vertex z. Rays that would meet its back get NaN.
-- A model glass (index and Abbe number only, at the d or e line: `MODEL nd=.. Vd=..` /
-  `MODEL ne=.. Ve=..`) is a material name; an e-line one is built as the d-line model with
-  the same e-line numbers (OL's `AbbeMaterialE` is wrong, `optiland_fix.md`); `glass` makes OL's
-  `AbbeMaterial` for it, which has none of a `Material`'s data attributes: ask `c.glass_path`.
-- Load glasses through `c.optic_builder.glass`, never `Material(name)`: by name alone Optiland
-  gives SF5, SF10 and SF11 the wrong data, and a name in several catalogues (F2) a glass that
-  depends on the machine; `glass` takes the first listed (`_first_listed_match`, `optiland_fix.md`).
+- A model glass (index and Abbe number, at the d or e line, and perhaps Zemax's dPgF: `MODEL nd=.. Vd=..`
+  `[dPgF=..]` / `MODEL ne=.. Ve=..`) is a material name; `glass` makes a `c.model_glass.ZemaxModelGlass`
+  for it (Zemax's formula, 1e-9 of Zemax's index; an e-line one is first turned into the d-line
+  numbers that give the same n_e and V_e). It has none of a `Material`'s data attributes: ask
+  `c.glass_path`. Zemax has no water or diamond of RayCrafter's data: export writes a model glass fitted to
+  them (`c.zmx_media.model_glass_for`, #241, `files.md` 261205).
+- Load glasses through `c.optic_builder.glass`, never `Material(name)`: Optiland takes the
+  nearest name when there is no exact one (SF3 -> LASF35) and gives some glasses other data than
+  Zemax (B270 by 8e-5). `c.glass_catalogues` does what Zemax does: exact name (any case), searched
+  in the catalogues of the file's `GCAT` line, else `DEFAULT_CATALOGUES` (the bench keeps only
+  names); a name no catalogue has raises ValueError, never another glass (#213). Data: Optiland's
+  database where equal to Zemax's, else RayCrafter's copy of Zemax's AGF entry
+  (`material_data/zemax_glass/<CATALOGUE>.json`, made by `scripts/make_zemax_glass_data.py`: only
+  glasses Optiland lacks, plus `--override` ones whose Zemax index is known; add a catalogue
+  by running the script on its AGF). `zmx_import` refuses a file whose glass would mean another
+  glass on the bench (F2 of CDGM first) and notes a few-1e-5 maker difference.
 - A surface may have its own clear aperture (`LensSurface.semi_aperture_mm`, #146; None for
   catalogue singlets and doublets). `PlacedLens.semi_aperture` is then the widest, for lists and
   labels. Where one face is meant, use `PlacedLens.surface_semi_apertures_mm` (stop and back
@@ -97,14 +227,17 @@ Tests: unit `test_physics` (ACT508-200-A BFL etc.; must always pass) `test_fast_
   SP and IP (`c.optic_builder._medium_behind`). An element in front of SP gets SP's medium
   (rays start at SP). The image surface must be in the IP medium, or slopes there are in air.
 - An object point's NA is n sin(theta) in the SP medium: `launch_from_point` uses NA/n, as
-  OL's `objectNA` does. OL's ideal lens in a medium focuses at n' f (its f is the power in
+  OL's `objectNA` does. NA means the on-axis marginal ray's sin(theta) (times n), as in Zemax's
+  Object Space NA; the other rays are not even in sin(theta) (#220, see `launch_from_point`). OL's ideal lens in a medium focuses at n' f (its f is the power in
   air), aberration free.
 - A design may carry its own stop (`LensSurface.is_own_stop`, from the file's STOP). A lens that
   is the stop has it there (`c.stop.stop_surface_number`, `stop_z_mm`), else at its front. OL's
   stop is there only while the flds fill it; flds launched as typed keep OL's pupil at the front
   of the first lens, where they are centred.
-- Rim rays are aimed inside the stop by `STOP_FILL_FRACTION`; it must stay further inside
-  than the coarsest aiming tolerance, or edge rays are blocked.
+- Rim rays are aimed inside the stop by `STOP_FILL_FRACTION` (1e-7 of its radius); it must stay
+  further inside than the coarsest aiming tolerance (`c.ray_launch.AIM_TOLERANCE`,
+  `WARM_AIM_TOLERANCE`: 1e-8, 3e-8), or edge rays are blocked. Zemax's rim rays are at exactly 1,
+  so the inset is the error of a ray-by-ray comparison with Zemax: keep it small (#239).
 - Launch several flds with one `launch_fields` call: aiming them one by one costs a set of
   traces each. Nothing should assume a ray starts where the fld describes it.
 - Blocked rays (outside a lens's clear aperture) get zero intensity; analyses drop them
@@ -156,7 +289,7 @@ many. 12 lenses x 9 flds: 260 -> 66 ms/frame (M2, offscreen), 17 ms tracing; thr
 ### 261126 A finite object is points on the SP (#29)
 D: flds are all beams (object at infinity) or all `ObjectPoint`s (x, y height, object-space NA)
 on SP (= object plane); no `object_z`. Rays fill a cone of half-angle asin(NA) about a chief ray
-aimed at the first lens centre (stop item later). Switching keeps each chief-ray angle; with SP
+aimed at the first lens centre (stop item later). (The rays' spread changed in #220: below.) Switching keeps each chief-ray angle; with SP
 on the lens, the object goes to its front focal plane. Project format 2.
 W: Rob's choices. SP (#41) already did what `object_z` would; one kind per design, as in Zemax,
 keeps magnification, MTF and ZMX export well defined.
@@ -228,11 +361,22 @@ dispersion offset is not kept (import says so). Project format 16, user part for
 W: every surface still names its glass, so state, files and drawings need no new field. A
 nearest catalogue glass instead would silently change the optics. Not checked against Zemax.
 
+### 261204 A model glass follows Zemax's formula, with dPgF (#240)
+D: `c.model_glass`: n = A + B/lambda + C/lambda^3.5 (um), with A - 1, B, C linear in (nd - 1),
+(nd - 1)/Vd and dPgF (nd - 1)/Vd; Zemax's constants found from its index tables. Name gets
+` dPgF=..` when not 0. OL's `AbbeMaterial` (Buchdahl) is no longer used; its e-line workaround is gone.
+W: the form fits Zemax's indices to 1e-15 at 4 to 7 wavelengths for 4 glasses (and the d line of 8
+more); the dPgF constants come from one glass. Zemax's n at d is not nd (by 3.5e-6 (nd - 1)).
+N: the immersion Partials were not this: RayCrafter's water and diamond are real data, Zemax
+gets nd and Vd of them as a model glass. See `files.md` 261204.
+X: 261202 A model glass is a material name holding its numbers (Buchdahl, no dPgF).
+
 ### 261202 Custom materials: index + Abbe number at the d or e line (#184, #185)
 D: a custom material is a model glass given at the d line (glass data) or the e line (oil data
 sheets): `MODEL ne=... Ve=...`. Treated as non-absorbing. Rob's choice.
 W: oils quote n_e, V_e. OL's `AbbeMaterialE` does not keep V_e (optiland#1087, fixed, unreleased),
-so it is solved for the d-line model with the same e-line numbers. Cauchy entry rejected (rarer).
+so it is solved for the d-line model with the same e-line numbers (now with Zemax's formula, 261204).
+Cauchy entry rejected (rarer).
 
 ### 261202 Materials named by RayCrafter take a chosen OL data set (#185)
 D: `c.materials.optiland_source` names the data set where OL's pick by name is poor: diamond =
@@ -249,3 +393,103 @@ D: OL's paraxial surface focuses at n' f behind it in a medium, aberration free;
 workaround. Rob agreed.
 W: matches a real lens's catalogue f. The plan's "f = focal distance" came from a wrong
 measurement (ray slopes read after the image surface, in air).
+
+### 261203 A Gaussian beam's edge is set by a fill factor (#141)
+D: `OS.gaussian_fill_factor` F = 1/e^2 diameter over the edge's (default 1, 0.1 to 10); brightness
+exp(-2 r^2 / F^2) in edge radii, one setting for the design. Field editor: "fill =" beside the
+profile, shown only for Gaussian beams. Rob chose F and its place.
+W: the common way to say an objective's back aperture is overfilled. Rejected: truncation ratio
+(1/F), edge in SDs (the old constant). ZMX: GFAC 1/F^2; field order still to be confirmed.
+
+### 261203 A beam can be round across itself (#208)
+D: `BeamField.round_across_beam` (default False): rays fill D in x and D/cos(angle) in y at SP,
+as a laser beam stays round after a mirror. Off: D in SP, as Zemax does. No effect under fill
+stop or scan mirror. Galvo imports set it. Rob approved; an underfilled scan mirror is stage 2.
+W: TWINKLE galvo beams were 1.8% (spot) and 5% (wavefront) low at 8 deg; now spot = Zemax.
+
+### 261203 An underfilled scan mirror (#208)
+D: `ScanMirror.underfilled` (default off) + `laser_diameter_mm` (4): the laser, a round beam, is
+traced to the turned face and reflected; rays outside the ellipse are blocked. Rob approved.
+W: reflection keeps a beam round across itself, so the stage-1 geometry (`round_across_beam`)
+comes out exactly (tested against it) while the clipping and thickness motion need the real
+reflection; the beam's centre is where the face meets the laser's axis.
+
+### 261203 Pupil coordinates stay at the entrance pupil when the stop is inverted (#212)
+D: when the fields fill a stop that is an inverted image of the entrance pupil (a relay before it), (px, py) is aimed at -(px, py) times the stop's radius, so the pupil coordinate keeps its sign at the entrance, as in Zemax. Decided from the aiming's own Jacobian, per axis; no setting.
+W: with (px, py) at the stop, the fan of relay_custom_spha came out reversed (+7.488 mm where Zemax has -7.488 mm). Upright stops are untouched (sign +1).
+X: the issue's "state the fan's convention and keep the sign" was not needed; one convention (entrance pupil) everywhere.
+
+### 261203 What Zemax's Paraxial surface does, measured (#217)
+N: ray bending is n' tan(theta') = n tan(theta) - y / f (f in air), as OL's; RaCr matches it
+to 1e-15 in air and (#186) in media. `PARM 2` is the OPD mode (1 is in Rob's own files and in our
+export): see `c.ideal_lens_path` in analyses.md for the path. A finite object's rays are not
+RaCr's: Zemax aims (px, py) at (px R, py R) on the entrance pupil plane, R = d tan(asin NA),
+to 1e-14 (#220).
+
+### 261203 Glasses are Zemax's, by exact name (#216, #213)
+D: a glass name means the glass of that exact name in Zemax's catalogues (GCAT order); no nearest-name guess; unknown names refuse the import, naming the glass and surface. Data = Zemax's AGF formula and coefficients (shipped where Optiland lacks or differs). Rob's issue text.
+W: Optiland's database matched Zemax to 1e-9 for most glasses, so only B270, K50, BASF2, LASFN8 were off in the evaluation designs; BK7 old names and SF3 were silently other glasses. Rejected: per-design numbers; shipping every catalogue (versions of a maker's catalogue differ, so only names Optiland lacks, and B270 where Zemax's index is known).
+
+### 261203 A finite object's rays go to the entrance pupil, as Zemax's do (#220)
+D: `launch_from_point`: pupil point (px, py) is the ray from the object point to (px R, py R) on the first lens's front plane, R = d tan(asin(NA/n)). Before: direction cosines (NA px, NA py) about the chief ray (even in sin(theta), a round cone). NA still means sin(theta) of the on-axis marginal ray (n times it), as in Zemax's Object Space NA. Rob's choice (1) of #220.
+W: Zemax's rays reproduced to 1e-14 mm; ray-by-ray rows of the finite-object designs compared rays that were not the same rays. Weights (#170, `ray_weights`) and spots are in pupil coordinates, so they carry over; nothing in RaCr assumed an even-in-sin cone (checked: `_stop_set_values`, the MTF and wavefront grids, relative illumination fit over the pupil).
+N: the lessons' microscope RMS spot (479 -> 478 um) moved with it. A high-NA object's pupil is no longer filled evenly in sin(theta) (the sine condition); NA is still its marginal ray's n sin(theta). Stop elsewhere: Zemax with aiming off uses the paraxial entrance pupil, which for RaCr's unaimed rays is the first lens's front (the stop is there); with real aiming Zemax aims at the real stop, which is what `_Aim` does when the fields fill the stop (#204).
+
+### 261203 Beams tilt in x too (#210)
+D: `BeamField.angle_x_deg` and `offset_x_mm` (default 0; project file keys, FORMAT_VERSION 24); the
+galvo import keeps each beam's true direction. `TiltedBeam` is gone (`replace(beam, angle_x_deg=)`).
+Slopes are tan(angle) per axis, as Zemax fields. Rob agreed to the `c.state` change (2026-12-03).
+W: the bow of a scan line (x ~ y^2) needs the x component; turning beams into y lost it (up to
+1.9 mm on the TWINKLE scan lens). Analyses keep using the angle to the axis where OL's own pupil
+is used (MTF); the field editor only shows the x values, set them with `Bench.set_field`.
+
+### 261203 Beams carry Zemax's vignetting factors; sweeps pivot and interpolate (#222, #224)
+D: factors per beam (state, read-only in the window), applied by `vignetted_pupil` in the launch and the
+aiming; a sweep interpolates them linearly in the square of the angle and swings a pivoted beam about its
+pivot. Rob approved (2026-12-03).
+W: US08964096-2 (fields 0, 16, 23 deg): RMS spot against field matches Zemax to 0.1 % from 0 to 9 deg with
+angle^2 (linear in the angle: 24 % off; quadratic through the fields: 2 %). Between 11 and 19 deg the
+program differ for another reason (a rim where two surfaces touch, rays Optiland loses; #226).
+N: the image surface's clear opening is not in the trace: Zemax's own rays at the image (fans, spots) are
+not cut by it (twinkle_collection), only the share of the light through is (`vignetting`, analyses.md).
+N: wrong for the ray fan, see bench.md (#228): the fan is cut by it; spots and RMS operands are not.
+
+### 261203 A ray that started just beyond a sphere meets it a short way back (#226)
+D: sphere and conic lens surfaces get `_ConicNearestVertexPlane` (`c.optic_builder`, listed in `optiland_fix.md`): where the root
+nearest the surface's vertex plane lies behind the ray (beyond roundoff) and nearer than OL's pick, take it. Every other ray keeps OL's answer.
+W: US08964096-2 lost 9 of 331 rays at 16 deg where the asphere in front of H-LAFL5 reaches 0.06 mm past its vertex plane at the rim: OL
+rejects a root with t < 0 and takes the far side of the sphere (110 mm away). Zemax meets the point nearest the vertex plane, forward or back.
+Rejected: a tolerance on how far back (an arbitrary number); a patch of OL itself (one place for all workarounds).
+
+### 261204 Rim inset 2e-5 -> 1e-7, aiming tolerance 1e-6 -> 1e-8 (#239)
+D: `STOP_FILL_FRACTION` 1 - 1e-7 (was 1 - 2e-5); `AIM_TOLERANCE` 1e-8, `WARM_AIM_TOLERANCE` 3e-8, `MIN_AIM_TOLERANCE_MM` 1e-8 mm (were 1e-6, 1e-5, 1e-7). Rays stay moved, not clip-tested.
+W: the inset showed as 4 Partial rows against Zemax (AC254 position/slope, apodization_filled_stop slope and F/#: 1.1e-6 slope, 2e-5 F/#). The solver's actual error is ~1e-9 (Broyden is superlinear), far below its tolerance, so the tolerance can be tightened at no measurable cost (same solver trace counts on AC254 and apodization_filled_stop).
+Rejected: clipping with a tolerance (a custom Optiland aperture on every surface, and rays outside the stop would pass); aiming at exactly 1.0 (with the old 1e-6 tolerance some rim rays land outside by ~1e-9 and are blocked: 14 of 127 rays on AC254 at 3 deg). `test_rim_inset` checks inset > 2 x tolerance.
+
+### 261204 A chief-ray search that ends short is restarted from a ray that reaches the stop (#223 worker)
+D: `_Aim.find_chiefs` runs the chief rays that the first search did not reach again from `_reaching_start`
+(`_aim_chiefs_again`), not only those whose first guess was blocked. Fields the stop cannot be filled for stay unaimable.
+W: US005899585 gave "The field cannot fill the stop" (NaN spot and wavefront) at 21.0 to 21.45 deg of a sweep: the offset 0 got
+through, but a lens rim makes the stop position fall 27 mm per mm of offset there (the true slope is +2), so Newton walked
+into the blocked side and stopped at 0.1 mm; the chief ray is at -10.0 mm. Scan start found it first time.
+
+### 261204 A stop behind the evaluation plane aims the rays (#245)
+N: logged in bench.md ("A stop behind the evaluation plane still sets the pupil").
+
+### 261204 Build errors are applied in core, never held by the bench (#252)
+D: decentre, tilt and wedge of a lens are applied when the OL system is built (`c.optic_builder` ->
+`c.perturbation.misalign`), from a copy of the design made by `perturbed`; not shown in the GUI.
+W: the issue: needed only for tolerancing; RaCr builds only centred surfaces, OL supports moved ones.
+
+### 261204 How build errors move a lens (#252)
+D: misalignments travel with a copy of the design (`PerturbedState`, an OS subclass), not a context
+or a `build_optic` argument. Tilt turns the lens about mid-thickness on the axis; wedge turns the
+back surface about its vertex. A focal-length error scales every radius (conics, aspheres kept).
+Gap and centre-thickness errors move every element behind, and the IP, before refocus.
+W: Rob delegated the choice (261204). A copy keeps the bench free of build errors and caches
+correct; mid-thickness is how a lens rocks in its seat; wedge = the vendor's centration figure.
+
+### 261206 Vignetting factors in a sweep: a design's own beams at either sign get their own (#234)
+D: `vignetting_at_angle` builds its table per side of the axis (`_factors_by_angle`): beams on the query's side as they are, beams on the other side mirrored (`_mirrored`: the decentre along the axis the beam leans in most, and VAN, reversed), a side's own beam winning at the same angle; on-axis beams count for both.
+W: the table was keyed by the unsigned angle and held the factors as they are, but the query mirrored for a negative angle, so a design whose beams are at negative angles got VDY and VAN reversed at its own angles (and the first of two mirrored beams won). Now `vignetting_at_angle(state, chief_ray_angle_deg(state, f)) == f.vignetting` for every beam.
+N: US08964096-2 (beams at +16 and +23 deg) is unchanged. No Zemax run: a design with beams at negative y would show it (none in the evaluation yet). A beam leaning obliquely is mirrored along its larger axis only (approximation).

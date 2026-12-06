@@ -22,6 +22,11 @@ axis and the largest scan angle, the offset is greyed out, the list shows the be
 makes, and below the box are the number of angles and the mirror's thickness. The room for
 these is kept while they are hidden, so that nothing moves.
 
+For a beam, the "Round across the beam" box (``BeamField.round_across_beam``) measures its
+width across the beam itself. Its row is taken by the scan mirror's "Underfilled" box and laser
+diameter (``ScanMirror.underfilled``) while there is a mirror, and by "Fill ... % of the stop"
+(``OpticalState.stop_fill_fraction``) while the fields fill the stop.
+
 "Colour by" chooses how the whole design is coloured (``raycrafter.core.field_colours``).
 The hue strip and the colour-wheel button give the current field a colour of the user's
 own, which switches to "My choice".
@@ -56,11 +61,13 @@ from PyQt6.QtWidgets import (
 )
 
 from raycrafter.core.analysis import StopSetValues
+from raycrafter.core.beam_profile import FILL_FACTOR_RANGE, is_gaussian
 from raycrafter.core.field_colours import available_rules, field_colours
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.plot_geometry import field_name
 from raycrafter.core.scan_mirror import (
     ANGLE_COUNT_RANGE,
+    LASER_DIAMETER_RANGE_MM,
     MINOR_DIAMETER_RANGE_MM,
     SCAN_ANGLE_RANGE_DEG,
     THICKNESS_RANGE_MM,
@@ -69,11 +76,12 @@ from raycrafter.core.state import (
     MAX_RAYS_PER_FIELD,
     MIN_RAYS_PER_FIELD,
     AnyField,
+    BeamField,
     BeamProfile,
     ColourRule,
     ObjectPoint,
 )
-from raycrafter.core.stop import stop_index
+from raycrafter.core.stop import STOP_FILL_RANGE, stop_index
 from raycrafter.gui.current_first_combo import CurrentFirstComboBox
 from raycrafter.gui.hue_strip import HueStrip
 from raycrafter.gui.scaled_slider import CentredSlider, ScaledSlider
@@ -85,9 +93,16 @@ VALUE_BOX_WIDTH_PX = 82
 RAYS_BOX_WIDTH_PX = 70
 LIGHT_BOX_WIDTH_PX = 215  # these two are the least: wider if the font needs it
 PROFILE_BOX_WIDTH_PX = 105
+FILL_BOX_WIDTH_PX = 74  # holds "10.00×" with its arrows
 WHEEL_BUTTON_SIZE_PX = 26
 STRIP_BUTTON_SIZE_PX = (18, 15)  # the small square "+" and "-" under the list
 
+VIGNETTING_TIP = (
+    "Zemax's vignetting factors for this beam, from the imported ZMX file: VDX and VDY move\n"
+    "the window of the pupil its rays are taken from, VCX and VCY narrow it, VAN turns it.\n"
+    "RayCrafter otherwise finds the light that gets through itself, so they only matter where\n"
+    "the file's window is narrower than the apertures. They are not edited here."
+)
 # Square-cornered buttons, joined to the list like the add/remove strip under a macOS list.
 STRIP_BUTTON_STYLE = """
 QPushButton {
@@ -215,6 +230,12 @@ MIRROR_BOXES = [
         "The mirror turns about an axis half this behind its face (0: on the face)",
     ),
 ]
+LASER_TIP = "The underfilled laser beam's width across itself, in mm (the beams have it)"
+UNDERFILLED_TIP = (
+    "The laser is narrower than the mirror: a round beam of the diameter below at every angle,\n"
+    "cut by the mirror's face only where it is too small. Cleared: the laser overfills the\n"
+    "mirror, whose outline sets each beam."
+)
 
 # The beam profile's drop-down beside it: (text, profile) per item.
 PROFILES = [("Uniform", BeamProfile.UNIFORM), ("Gaussian", BeamProfile.GAUSSIAN)]
@@ -265,8 +286,12 @@ def colour_swatch(colour: str) -> QIcon:
 
 def _keep_wide_enough(box: CurrentFirstComboBox, least_width_px: int) -> None:
     """Give a drop-down a width that does not stretch, but that its text always fits in:
-    fonts are wider on some systems (Linux)."""
-    box.setMinimumWidth(least_width_px)
+    fonts are wider on some systems (Linux).
+
+    The minimum is the larger of the least width and the size hint: with only the first, the
+    layout may squeeze a Fixed box below its size hint and clip its text.
+    """
+    box.setMinimumWidth(max(least_width_px, box.sizeHint().width()))
     box.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
 
 
@@ -333,10 +358,11 @@ class FieldEditor(QWidget):
             self.profile_box.addItem(text, profile)
         _keep_wide_enough(self.profile_box, PROFILE_BOX_WIDTH_PX)
         self.profile_box.setToolTip(
-            "The beam profile. Gaussian: cut off at 2 standard deviations (the beam's width,\n"
-            "the stop it fills, or a scan mirror at rest)."
+            "The beam profile. Gaussian: cut off at an edge (the beam's width, the stop it\n"
+            "fills, or a scan mirror at rest), as the fill factor beside it says."
         )
         self.profile_box.currentIndexChanged.connect(self.on_profile_changed)
+        self.fill_group = self._build_fill_group()
         # One row across both columns of the form: beside the long labels of the other rows,
         # the two drop-downs would have no room for their text.
         light_row = QHBoxLayout()
@@ -344,6 +370,8 @@ class FieldEditor(QWidget):
         light_row.addSpacing(10)
         light_row.addWidget(self.light_kind_box)
         light_row.addWidget(self.profile_box)
+        light_row.addSpacing(6)
+        light_row.addWidget(self.fill_group)
         light_row.addStretch(1)
         self.form.addRow(light_row)
         self.value_sliders: dict[str, ScaledSlider] = {}
@@ -360,11 +388,83 @@ class FieldEditor(QWidget):
             if control.attribute in MIRROR_CONTROLS:
                 self._add_mirror_slider(MIRROR_CONTROLS[control.attribute])
         self.value_boxes = {name: slider.box for name, slider in self.value_sliders.items()}
+        self.round_box = QCheckBox("Round across the beam")
+        self.round_box.toggled.connect(self.set_round_across_beam)
+        self.form.addRow(self.round_box)
+        # Tilt and offset in x, which a ZMX import's galvo beams have: shown, not edited here.
+        self.tilt_x_label = QLabel()
+        self.tilt_x_label.setToolTip(
+            "The beam also leans or sits to the side (x), out of the side view. It comes from an\n"
+            "imported ZMX file (a tilted galvo's beams). Set it from a script: set_field."
+        )
+        self.form.addRow(self.tilt_x_label)
+        # Zemax's vignetting factors, which a ZMX import's beams may have: shown, not edited.
+        self.vignetting_label = QLabel()
+        self.vignetting_label.setWordWrap(True)
+        self.vignetting_label.setToolTip(VIGNETTING_TIP)
+        self.form.addRow(self.vignetting_label)
+        self.underfilled_row = self._build_underfilled_row()
+        self.form.addRow(self.underfilled_row)
+        self.fill_fraction_row = self._build_fill_fraction_row()
+        self.form.addRow(self.fill_fraction_row)
 
         column = QVBoxLayout()
         column.addLayout(self.form)
         column.addStretch(1)
         return column
+
+    def _build_fill_fraction_row(self) -> QWidget:
+        """ "Fill [ 100 ] % of the stop", for while the fields fill the stop. It shares its row
+        with the boxes that do nothing then (round across the beam, the mirror's)."""
+        self.fill_fraction_box = QSpinBox()
+        low, high = STOP_FILL_RANGE
+        self.fill_fraction_box.setRange(round(low * 100), round(high * 100))
+        self.fill_fraction_box.setSingleStep(5)
+        self.fill_fraction_box.setSuffix(" %")
+        self.fill_fraction_box.setKeyboardTracking(False)  # wait for the whole number
+        self.fill_fraction_box.setToolTip(
+            "How much of the stop's radius the rays fill: less than 100 % underfills it, as a\n"
+            "smaller pupil does. The beams' widths and NAs shrink with it, and the f-number grows."
+        )
+        leave_undo_keys_to_window(self.fill_fraction_box)
+        self.fill_fraction_box.valueChanged.connect(self.set_stop_fill_fraction)
+        row = QWidget()
+        layout = QHBoxLayout(row)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.addWidget(QLabel("Fill"))
+        layout.addWidget(self.fill_fraction_box)
+        layout.addWidget(QLabel("of the stop"))
+        layout.addStretch(1)
+        return row
+
+    def _build_underfilled_row(self) -> QWidget:
+        """The scan mirror's "Underfilled" box and the laser's diameter beside it, in the row
+        that the "Round across the beam" box has while there is no mirror."""
+        self.underfilled_box = QCheckBox("Underfilled")
+        self.underfilled_box.setToolTip(UNDERFILLED_TIP)
+        self.underfilled_box.toggled.connect(
+            lambda checked: self.set_mirror_value("underfilled", checked)
+        )
+        laser_box = QDoubleSpinBox()
+        laser_box.setDecimals(2)
+        laser_box.setRange(*LASER_DIAMETER_RANGE_MM)
+        laser_box.setSingleStep(0.5)
+        laser_box.setPrefix("Laser ")
+        laser_box.setSuffix(" mm")
+        laser_box.setKeyboardTracking(False)  # wait for the whole number
+        laser_box.setToolTip(LASER_TIP)
+        leave_undo_keys_to_window(laser_box)
+        laser_box.valueChanged.connect(
+            lambda value: self.set_mirror_value("laser_diameter_mm", value)
+        )
+        self.laser_box = laser_box
+        row = QWidget()
+        layout = QHBoxLayout(row)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.addWidget(self.underfilled_box)
+        layout.addWidget(laser_box)
+        layout.addStretch(1)
+        return row
 
     def _add_mirror_slider(self, control: ValueControl) -> None:
         """A row for one of the scan mirror's values, shown while it is on."""
@@ -378,6 +478,33 @@ class FieldEditor(QWidget):
         for widget in (label, slider):  # a ScaledSlider passes it to its parts
             widget.setToolTip(control.tip)
         self.form.addRow(label, slider)
+
+    def _build_fill_group(self) -> QWidget:
+        """The fill factor of a Gaussian beam, a label and its box, shown and hidden together."""
+        self.fill_box = QDoubleSpinBox()
+        self.fill_box.setDecimals(2)
+        self.fill_box.setRange(*FILL_FACTOR_RANGE)
+        self.fill_box.setSingleStep(0.1)
+        self.fill_box.setSuffix("×")
+        self.fill_box.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        self.fill_box.setKeyboardTracking(False)  # wait for the whole number
+        # Wider if the font needs it, and never squeezed below its size hint by the layout
+        self.fill_box.setMinimumWidth(max(FILL_BOX_WIDTH_PX, self.fill_box.sizeHint().width()))
+        self.fill_box.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
+        leave_undo_keys_to_window(self.fill_box)
+        self.fill_box.valueChanged.connect(self.on_fill_factor_changed)
+        group = QWidget()
+        group.setToolTip(
+            "Fill factor: the Gaussian's 1/e² diameter over the edge that cuts it.\n"
+            "1: cut at the 1/e² radius, 86.5% of the light through. Above 1 the edge is\n"
+            "overfilled (the light across it more even, more of it lost); below 1, underfilled."
+        )
+        row = QHBoxLayout(group)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(3)
+        row.addWidget(QLabel("fill ="))
+        row.addWidget(self.fill_box)
+        return group
 
     def _add_mirror_boxes(self, grid: QGridLayout, first_row: int) -> None:
         """The mirror's boxes, in rows of ``grid`` that keep their room while hidden."""
@@ -585,10 +712,20 @@ class FieldEditor(QWidget):
         self.profile_box.setCurrentIndex(self.profile_box.findData(state.beam_profile))
         self.profile_box.blockSignals(False)
         self.profile_box.setVisible(not state.has_finite_object)
+        self.fill_box.blockSignals(True)
+        self.fill_box.setValue(state.gaussian_fill_factor)
+        self.fill_box.blockSignals(False)
+        self.fill_group.setVisible(is_gaussian(state))
 
     def on_profile_changed(self, _index: int) -> None:
         """Another beam profile was chosen."""
         self.model.set_beam_profile(self.profile_box.currentData())
+        self.fill_group.setVisible(is_gaussian(self.model.state))
+        self.fields_changed.emit(None)
+
+    def on_fill_factor_changed(self, value: float) -> None:
+        """Another fill factor was typed or stepped to."""
+        self.model.set_gaussian_fill_factor(value)
         self.fields_changed.emit(None)
 
     # ------------------------------------------------------------------ the scan mirror
@@ -608,8 +745,8 @@ class FieldEditor(QWidget):
         self.mirror_box.setToolTip(
             "A scan mirror turns beams: object points have none"
             if state.has_finite_object
-            else "A mirror on the source plane, overfilled by the laser: its outline sets\n"
-            "each beam of the scan"
+            else "A mirror on the source plane: overfilled by the laser, its outline sets\n"
+            "each beam of the scan (or underfilled: see the box below)"
         )
         self.mirror_box.setEnabled(not state.has_finite_object)
         self.mirror_box.blockSignals(True)
@@ -629,6 +766,9 @@ class FieldEditor(QWidget):
             offset_slider = self.value_sliders["offset_mm"]
             offset_slider.set_value(0.0)
             offset_slider.setEnabled(False)
+        self.show_round_across_beam()
+        self.show_tilt_in_x()
+        self.show_vignetting()
         for attribute, box in self.mirror_boxes.items():
             box.blockSignals(True)
             box.setValue(getattr(mirror, attribute))
@@ -636,8 +776,80 @@ class FieldEditor(QWidget):
         for label, box in self.mirror_box_rows:
             label.setVisible(mirror.enabled)
             box.setVisible(mirror.enabled)
+        self.underfilled_box.blockSignals(True)
+        self.underfilled_box.setChecked(mirror.underfilled)
+        self.underfilled_box.blockSignals(False)
+        self.form.setRowVisible(self.underfilled_row, beams and mirror.enabled)
+        self.laser_box.setEnabled(mirror.underfilled)  # unused while overfilled
+        self.laser_box.blockSignals(True)
+        self.laser_box.setValue(mirror.laser_diameter_mm)
+        self.laser_box.blockSignals(False)
         self.add_button.setEnabled(not mirror.enabled)
         self.update_remove_button()
+
+    def show_tilt_in_x(self) -> None:
+        """Say so when the selected beam leans or sits to the side (x); the sliders are for y."""
+        light = self.model.state.selected_field
+        leans = isinstance(light, BeamField) and (
+            light.angle_x_deg != 0.0 or light.offset_x_mm != 0.0
+        )
+        if isinstance(light, BeamField) and leans:
+            self.tilt_x_label.setText(
+                f"Also in x: angle {light.angle_x_deg:+.3f}°, offset {light.offset_x_mm:+.2f} mm"
+            )
+        self.form.setRowVisible(self.tilt_x_label, leans)
+
+    def show_vignetting(self) -> None:
+        """Show the selected beam's vignetting factors, if it has any: read only (#222)."""
+        light = self.model.state.selected_field
+        factors = light.vignetting if isinstance(light, BeamField) else None
+        shown = factors is not None and not factors.is_default
+        if factors is not None and shown:
+            self.vignetting_label.setText(
+                "Vignetting factors (from the file): "
+                f"VDX {factors.decenter_x:+.4g}, VDY {factors.decenter_y:+.4g}, "
+                f"VCX {factors.compress_x:.4g}, VCY {factors.compress_y:.4g}, "
+                f"VAN {factors.angle_deg:.4g}°"
+            )
+        self.form.setRowVisible(self.vignetting_label, shown)
+
+    def show_round_across_beam(self) -> None:
+        """Show the "Round across the beam" box for the selected beam: only beams have it, and
+        not under a scan mirror or while the fields fill the stop, which set the beams. While
+        they fill the stop, show the fraction of it they fill instead."""
+        state = self.model.state
+        light = state.selected_field
+        # Another row takes its place while the mirror or the stop sets the beams.
+        filling = state.fields_fill_stop
+        self.form.setRowVisible(self.fill_fraction_row, filling)
+        self.fill_fraction_box.blockSignals(True)
+        self.fill_fraction_box.setValue(round(state.stop_fill_fraction * 100))
+        self.fill_fraction_box.blockSignals(False)
+        shown = isinstance(light, BeamField) and not state.scan_mirror.enabled and not filling
+        self.form.setRowVisible(self.round_box, shown)
+        if not isinstance(light, BeamField) or not shown:
+            return
+        self.round_box.setToolTip(
+            "Measure the width across the beam itself, as for a laser beam that a mirror has\n"
+            "turned: a tilted beam is then wider than this in y at the source plane (width / cos\n"
+            "of the angle). Clear it for a beam cut by a round iris at right angles to the axis,\n"
+            "which is how Zemax treats a field angle."
+        )
+        self.round_box.blockSignals(True)
+        self.round_box.setChecked(light.round_across_beam)
+        self.round_box.blockSignals(False)
+
+    def set_stop_fill_fraction(self, percent: int) -> None:
+        """The "Fill ... % of the stop" box was changed."""
+        self.model.set_stop_fill_fraction(percent / 100.0)
+        self.fields_changed.emit(("stop fill fraction",))
+
+    def set_round_across_beam(self, checked: bool) -> None:
+        """The "Round across the beam" box was ticked or cleared."""
+        self.model.set_field_value(
+            self.model.state.selected_field_index, "round_across_beam", checked
+        )
+        self.fields_changed.emit(("round across beam",))
 
     def set_mirror_enabled(self, enabled: bool) -> None:
         """The "Scan mirror" box was ticked or cleared."""
@@ -715,8 +927,14 @@ class FieldEditor(QWidget):
         self.fields_changed.emit(None)
 
     def on_light_kind_changed(self, _index: int) -> None:
-        """The "Light" switch changed: make every field a beam or an object point."""
-        self.model.set_finite_object(bool(self.light_kind_box.currentData()))
+        """The "Light" switch changed: make every field a beam or an object point, or say why
+        not."""
+        try:
+            self.model.set_finite_object(bool(self.light_kind_box.currentData()))
+        except ValueError as error:
+            self.refresh()  # the switch shows the fields' kind again
+            self.refused.emit(str(error))
+            return
         self.refresh()
         self.fields_changed.emit(None)
 
@@ -740,8 +958,15 @@ class FieldEditor(QWidget):
         self.fields_changed.emit(None)
 
     def set_field_value(self, attribute: str, value: float) -> None:
-        """A slider or box changed: apply the value to the selected field straight away."""
-        self.model.set_field_value(self.model.state.selected_field_index, attribute, value)
+        """A slider or box changed: apply the value to the selected field straight away, or
+        say why not (e.g. a black box has no data at that wavelength) and show the field's
+        value again."""
+        try:
+            self.model.set_field_value(self.model.state.selected_field_index, attribute, value)
+        except ValueError as error:
+            self.fill_form(self.model.state.selected_field)
+            self.refused.emit(str(error))
+            return
         self.show_colours()  # a colour rule may follow this value
         self.fields_changed.emit(("field", self.model.state.selected_field_index, attribute))
 

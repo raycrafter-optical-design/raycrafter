@@ -1,0 +1,182 @@
+"""One build of a design and its criterion (#252, ``raycrafter.core.tolerancing``).
+
+The reference numbers are those of the issue's prototype for scan lens D and the original lens
+it replaced (``tests.scan_lenses``): an independent ray trace whose Strehl ratio is Marechal's
+estimate, so agreement is to about 0.01 (the issue: within 0.0003 for D and 0.01 for the
+original).
+"""
+
+import copy
+from dataclasses import replace
+
+import numpy as np
+import pytest
+
+from raycrafter import Bench
+from raycrafter.core.fields import pivoted
+from raycrafter.core.perturbation import ElementErrors
+from raycrafter.core.tolerance_analyses import evaluate_errors
+from raycrafter.core.tolerancing import _focus_parabola, evaluate_build, field_grid
+from raycrafter.core.wavefront import SWEEP_PUPIL_SAMPLES, trace_wavefronts
+from tests.scan_lenses import DESIGN_D, ORIGINAL, scan_lens_bench
+
+AC300 = 2  # the element index of D's AC300-100-B
+
+
+@pytest.fixture(scope="module")
+def design_d():
+    state = scan_lens_bench(DESIGN_D).state()
+    return state, field_grid(state)
+
+
+@pytest.fixture(scope="module")
+def original():
+    state = scan_lens_bench(ORIGINAL).state()
+    return state, field_grid(state)
+
+
+def test_the_field_grid_reaches_the_largest_field_in_x_y_and_the_diagonals(design_d):
+    state, grid = design_d
+    assert len(grid.lights) == 13 and grid.max_angle_deg == 11.0
+    assert grid.wavelengths_nm == [920.0]
+    angles = {(round(light.angle_x_deg, 3), round(light.angle_deg, 3)) for light in grid.lights}
+    assert {(0.0, 11.0), (-11.0, 0.0), (0.0, -5.5)} <= angles
+    # A diagonal point leans at 45 deg, 11 deg from the axis in all.
+    diagonal = grid.lights[11]
+    slopes = np.tan(np.radians([diagonal.angle_x_deg, diagonal.angle_deg]))
+    assert slopes[0] == pytest.approx(-slopes[1]) and slopes[0] > 0.0
+    assert np.hypot(*slopes) == pytest.approx(np.tan(np.radians(11.0)))
+
+
+def test_a_design_with_no_image_is_refused():
+    with pytest.raises(ValueError, match="no lens"):
+        field_grid(Bench(empty=True).state())
+    telescope = Bench(empty=True)
+    telescope.add_lens("AC254-100-A", front_z_mm=100.0)
+    telescope.add_lens("AC254-100-A", front_z_mm=300.0)
+    telescope.set_image_z(500.0)
+    with pytest.raises(ValueError, match="collimated"):
+        field_grid(telescope.state())
+
+
+def test_the_designs_score_as_in_the_prototype(design_d, original):
+    state, grid = design_d
+    nominal = evaluate_build(state, grid, {})
+    assert nominal.worst_strehl == pytest.approx(0.996, abs=0.002)
+    assert nominal.focal_pv_um == pytest.approx(25.0, abs=2.0)  # field curvature as designed
+    assert nominal.focal_tilt_mrad == pytest.approx(0.0, abs=1e-9)
+    state, grid = original
+    nominal = evaluate_build(state, grid, {})
+    assert nominal.worst_strehl == pytest.approx(0.848, abs=0.01)
+    assert nominal.focal_pv_um == pytest.approx(134.0, abs=5.0)
+
+
+def test_a_shimmed_gap_finds_the_originals_better_spacing(original):
+    """Re-spacing the LC1120 -> LB1106 gap from 30.10 to 31.62 mm lifts the original's worst
+    Strehl ratio from 0.86 to 0.92 (the issue)."""
+    state, grid = original
+    shimmed = evaluate_build(state, grid, {}, [0])
+    assert shimmed.worst_strehl == pytest.approx(0.92, abs=0.01)
+    assert shimmed.gap_changes_mm[0] == pytest.approx(31.62 - 30.10, abs=0.15)
+
+
+def test_decentres_in_x_and_y_cost_the_same_on_a_round_design(design_d):
+    state, grid = design_d
+    in_x = evaluate_build(state, grid, {AC300: ElementErrors(decentre_x_mm=0.05)}, [1])
+    in_y = evaluate_build(state, grid, {AC300: ElementErrors(decentre_y_mm=0.05)}, [1])
+    assert in_x.worst_strehl == pytest.approx(in_y.worst_strehl, abs=1e-5)
+    assert in_x.focal_tilt_mrad == pytest.approx(in_y.focal_tilt_mrad, rel=1e-4)
+    # Each field's Strehl ratio is that of its twin turned by 90 degrees.
+    np.testing.assert_allclose(sorted(in_x.strehl), sorted(in_y.strehl), atol=1e-5)
+
+
+def test_the_ac300s_decentre_costs_and_tilts_as_in_the_prototype(design_d):
+    """A 50 um decentre of the AC300-100-B, with refocus and the shim: -0.014 of Strehl and a
+    focal plane tilted 5.5 mrad (the issue's prototype)."""
+    state, grid = design_d
+    nominal = evaluate_build(state, grid, {}, [1])
+    build = evaluate_build(state, grid, {AC300: ElementErrors(decentre_x_mm=0.05)}, [1])
+    assert build.worst_strehl - nominal.worst_strehl == pytest.approx(-0.014, abs=0.002)
+    assert build.focal_tilt_mrad == pytest.approx(5.5, abs=0.3)
+
+
+def test_the_ac300s_focal_length_costs_a_tenth_with_refocus_alone(design_d):
+    state, grid = design_d
+    nominal = evaluate_build(state, grid, {})
+    worst = min(
+        evaluate_build(state, grid, {AC300: ElementErrors(focal_length_percent=sign)}).worst_strehl
+        for sign in (1.0, -1.0)
+    )
+    assert worst - nominal.worst_strehl == pytest.approx(-0.10, abs=0.01)
+    # A shim takes it out, wherever the 1 % has put the focus.
+    shimmed = evaluate_build(state, grid, {AC300: ElementErrors(focal_length_percent=-1.0)}, [1])
+    assert shimmed.worst_strehl > 0.99
+
+
+def test_what_if_gives_a_build_against_the_design(design_d):
+    state, _grid = design_d
+    answer = evaluate_errors(state, {AC300: ElementErrors(decentre_y_mm=0.08)}, [])
+    assert answer["design"]["worst_strehl"] > answer["build"]["worst_strehl"]
+    assert answer["worst_strehl_change"] < -0.01
+    assert answer["axis_image_shift_um"] > 10.0
+    assert len(answer["build"]["fields"]) == 13
+    with pytest.raises(ValueError, match="no element 9"):
+        evaluate_errors(state, {9: ElementErrors(decentre_y_mm=0.08)})
+
+
+def test_a_pivoted_beam_is_swung_alike_in_x_and_y(design_d):
+    """A beam aimed through a pivot keeps it in x as in y, so on a round design the x and y
+    points of the grid image alike (they did not when x was set by its angle alone)."""
+    state, grid = design_d
+    pivoting = copy.copy(state)
+    pivoting.fields = [
+        pivoted(state, replace(light, pivot_z_mm=state.source_z + 5.0)) for light in state.fields
+    ]
+    grid = field_grid(pivoting)
+    plus_y, minus_y, plus_x, minus_x = (grid.lights[n] for n in (5, 6, 7, 8))
+    assert plus_y.offset_mm != 0.0
+    assert plus_x.offset_x_mm == pytest.approx(plus_y.offset_mm, abs=1e-9)
+    assert minus_x.offset_x_mm == pytest.approx(minus_y.offset_mm, abs=1e-9)
+    assert plus_x.offset_mm == 0.0 and plus_y.offset_x_mm == 0.0
+    strehl = evaluate_build(pivoting, grid, {}).strehl
+    assert strehl[7] == pytest.approx(strehl[5], abs=1e-4)
+    assert strehl[8] == pytest.approx(strehl[6], abs=1e-4)
+
+
+def test_focus_travel_is_the_optical_change_not_the_gap():
+    """Two ideal f = 100 mm lenses 50 mm apart focus 33.33 mm behind the second. A gap 0.1 mm
+    longer carries the image plane with it, but the focus is then 33.289 mm behind it: the
+    travel is the change of that distance, -0.0443 mm, and the plane ends up 0.0557 mm on."""
+    bench = Bench(empty=True)
+    bench.add_paraxial_lens(100.0, front_z_mm=100.0)
+    bench.add_paraxial_lens(100.0, front_z_mm=150.0)
+    bench.set_field(0, diameter_mm=2.0, wavelength_nm=633.0)
+    bench.autofocus()
+    state = bench.state()
+    grid = field_grid(state)
+    design = evaluate_build(state, grid, {})
+    build = evaluate_build(state, grid, {0: ElementErrors(gap_mm=0.1)})
+    distance_mm = 1.0 / (1.0 / 100.0 + 1.0 / 49.9)
+    travel_mm = distance_mm - 100.0 / 3.0
+    assert build.refocus_mm - design.refocus_mm == pytest.approx(travel_mm, abs=2e-4)
+    assert build.image_z_mm - design.image_z_mm == pytest.approx(0.1 + travel_mm, abs=2e-4)
+    answer = evaluate_errors(state, {0: ElementErrors(gap_mm=0.1)}, [])
+    assert answer["refocus_um"] == pytest.approx(travel_mm * 1e3, abs=0.2)
+    assert answer["image_plane_shift_um"] == pytest.approx((0.1 + travel_mm) * 1e3, abs=0.2)
+
+
+def test_refocus_weights_a_gaussian_beam_as_the_rms_wavefront_does():
+    """The refocus parabola of a field is its RMS wavefront error against the plane's shift:
+    at no shift it is ``rms_waves`` squared, and it is lowest at ``best_focus_offset_mm``, both
+    of which count each ray by its amplitude (#244). Counting by brightness instead moved a
+    Gaussian beam's best focus and changed its variance by several per cent."""
+    bench = Bench()  # one aberrated lens
+    bench.set_field(0, angle_deg=3.0)
+    bench.set_beam_profile("gaussian", fill_factor=0.5)
+    bench.autofocus()
+    state = bench.state()
+    (wave,) = trace_wavefronts(state, [state.fields[0]], SWEEP_PUPIL_SAMPLES)
+    assert np.ptp(wave.amplitude) > 0.5  # strongly apodised, so the weighting matters
+    variance, cross, curvature = _focus_parabola(wave)
+    assert variance == pytest.approx(wave.rms_waves**2, rel=1e-9)
+    assert -cross / curvature == pytest.approx(wave.best_focus_offset_mm(), rel=1e-9)

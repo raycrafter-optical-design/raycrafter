@@ -181,7 +181,7 @@ def test_a_heavily_cut_beam_traced_again_stays_on_the_curved_image():
 
     spot = analysis.trace_spot(model.state)
 
-    assert spot.pattern_rays_through < spot.position_x.size  # it was traced again
+    assert spot.pattern_rays_through < spot.x.size  # it was traced again
     assert spot.image_shape == bowl(-120.0)
 
 

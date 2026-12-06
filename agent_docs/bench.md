@@ -2,13 +2,14 @@
 
 ## Scope
 `c.__init__` (exports OM) `c.state` `c.model` `c.placement` `c.apertures` `c.fold_mirrors` `c.windows` `c.media` `c.detector` `c.image_surface`
-`c.stop` `c.back_aperture` `c.key_planes` `c.moving` `c.gaps` `c.assemblies` `c.plossl` `c.replacement` `c.gap_optimisation` `c.focusing` `c.focal_links` `c.history` `c.examples`
-`c.named_designs`.
+`c.stop` `c.back_aperture` `c.key_planes` `c.evaluation_plane` `c.moving` `c.gaps` `c.assemblies` `c.plossl` `c.replacement` `c.gap_optimisation` `c.focusing` `c.focal_links` `c.history` `c.examples`
+`c.named_designs` `c.labels` `c.tolerance_set` `c.tolerances`.
 Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane` `test_assemblies`
 `test_plossl` `test_lens_replacement` `test_gap_optimisation` `test_undo` `test_unsaved_changes`
-`test_apertures` `test_fold_mirrors` `test_windows` `test_media` `test_aperture_in_locked_gap` `test_detector` `test_image_surface` `test_stop` `test_back_aperture`
-`test_key_planes` `test_rim_clearance` `test_focusing` `test_focal_links` `test_examples`; gui `test_placing` `test_gaps` `test_assemblies` `test_undo`
-`test_apertures` `test_detector`. Also unit `test_placing_beside_apertures`.
+`test_apertures` `test_fold_mirrors` `test_windows` `test_media` `test_aperture_in_locked_gap` `test_detector` `test_image_surface` `test_stop` `test_stop_fill_fraction` `test_back_aperture`
+`test_key_planes` `test_rim_clearance` `test_focusing` `test_focal_links` `test_examples` `test_labels`
+`test_evaluation_plane` `test_evaluation_plane_coupled` (+ `coupled_baseline`, data `tests/data/evaluation_plane_coupled.npz`); gui `test_placing` `test_gaps` `test_assemblies` `test_undo`
+`test_apertures` `test_detector`. Also unit `test_placing_beside_apertures` `test_tolerance_set`.
 
 ## Map
 - `c.state`: data only. Elements: `PlacedLens` (prescription, z, flip, size) and
@@ -27,7 +28,7 @@ Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane
   `face_axes`, `rim_points` (outline for drawing). Traced unfolded, as a tilted air surface with
   the face's outline (`c.optic_builder`); `z` stays distance along the light.
 - `c.windows`: flat plates (#185): `make_window`, `set_window` (placed as a replaced lens:
-  locked gaps first, else centred), `WINDOW_COATINGS` (Thorlabs and Edmund tables). A window
+  locked gaps first, else centred; None keeps a setting), `named_coating`, `WINDOW_COATINGS` (Thorlabs and Edmund tables). A window
   is a `PlacedLens` with `window` (`WindowSpec`: material, thickness, coating) set.
 - `c.media`: a medium in a gap (#186): `set_gap_medium` (with `joined_gaps` across open
   apertures), `open_aperture_problem`, `check_numerical_apertures`, `medium_index`. Kept as
@@ -41,15 +42,60 @@ Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane
   + = centre towards +z; equal = sphere ("bowl"), else a toroid as Zemax TOROIDAL.
   `set_image_radius` (one radius = bowl), `image_sag_mm`, `on_shifted_image` (moving the IMG
   moves the surface: use it, not position + slope*t), `on_vertex_plane` (for results about planes).
+  `OS.image_semi_aperture_mm` (#225; None = none): a round centred opening, `set_image_semi_aperture`
+  (0 or None removes it), `inside_image_aperture` (what the share of light uses; the trace does not),
+  `image_aperture_marks` (the bars the side view and report draw). It moves with the image.
 - `c.stop`: which element is the aperture stop (`is_stop`, one at most) and whether the flds
   fill it (`OS.fields_fill_stop`): `set_stop`, `set_fields_fill_stop`, `filled_stop`; where in
   the element it is (`stop_surface_number`, `stop_z_mm`, `stop_radius_mm`: a design's own
   stop, else the front). A design brings its stop (`take_up_own_stop`, called by
-  `c.placement` and `c.replacement` as lenses go on the bench).
+  `c.placement` and `c.replacement` as lenses go on the bench). `OS.stop_fill_fraction` (#204,
+  0.05 to 1, `set_stop_fill_fraction`): the flds' rays fill that part of the stop's radius;
+  `FilledStop.filled_radius_mm` is what `ray_launch._Aim` aims at (and scales its tolerance and
+  warm start by). `with_stop_filled` (overlays, vignetting, image simulation: "the whole stop lit")
+  sets it to 1 in its copy. Uses that follow it by themselves: the rays (width, NA in
+  `StopSetValues`), f-number (the beam through, so ~1/f), Gaussian edge (`ray_weights` use pupil
+  coordinates; `beam_profile_text` says so), 3D/side view/report (they draw the rays).
 - `c.back_aperture`: which element the beams are looked at on (`is_back_aperture`, one at most):
   `set_back_aperture`, `back_aperture_index`, `clear_radius_mm`. Analysed by `c.field_sweep`.
 - `c.key_planes`: focal points of each lens or asm (`all_focal_planes`, `lens_unit`), foci of the
-  selected fld (`foci`); `anchors`, `targets`, `snap`, `move_to` (exact, or refused).
+  selected fld (`foci`); `anchors`, `targets`, `snap`, `move_to` (exact, or refused). `source_planes`:
+  SP as a target when it is the scan mirror or object plane and stays put (#260); `takes`: only a
+  lens's focal points go on it. `placement.source_gap_holds`: no lock for a lone scanner (#265).
+- `c.evaluation_plane`: the evaluation plane (EP, #245): where the image-plane analyses are worked
+  out. `OS.evaluation_plane_separate` + `OS.evaluation_z` (the user's z, kept while coupled);
+  `evaluation_z` (in use: `allowed_evaluation_z` moves it out of a lens or to the first lens's back
+  while an edit leaves it there; behind the IP is allowed), `set_evaluation_plane` (refusals: `check_evaluation_z`),
+  `separate_evaluation_plane`, `couple_evaluation_plane`; `evaluated_state` (the state itself while
+  coupled) = `cut_off`: an `EvaluatedState` (`c.state`) with the elements in front, a flat IP at the
+  EP, no detector, and `whole_design`, whose stop still aims the rays when it is behind the EP
+  (`c.stop.aiming_design`, `aimed_stop`; `ray_launch` builds the whole optic once, `whole_optic`).
+  `evaluation_plane_text` = the plots' "at the evaluation plane, z = ..". Snapping and "Nearest
+  focus": `c.key_planes.evaluation_plane_targets` (snapped to by `g.plane_guide`), `nearest_focus_z`.
+  OM: follow-analysis wrappers take `OM.evaluated_state()`; `OM.trace_at_evaluation_plane`;
+  `trace_fast` stays the whole design (SV). Follow / stay lists: the module docstring and #245;
+  image simulation and the Seidel plot follow too (#249, analyses.md log 261205).
+- `c.tolerance_set` (#252): the design's tolerance set, pure data (`OS.tolerances`, a
+  `ToleranceSet`): mounting tolerances (decentre, tilt, gap), per-lens `ElementTolerances` by
+  element id (None = default), compensator gaps, `auto_pick_gap`, `included_tolerances`
+  (`INCLUDED_NAMES`: `TOLERANCE_NAMES` and `SOURCE_KIND`), Monte Carlo count and seed,
+  criterion wavelengths, `strehl_drop`; the source's placing (`source_decentre_mm`,
+  `source_tilt_deg`, `source_gap_mm`, #254; optional in the file, older files gain the kind).
+  File form by element index: `tolerances_to_file`, `tolerances_from_file` (null = defaults).
+  Changes no optics (`OS.modified_since_import` ignores it).
+- `c.tolerances` (#252): the rules. `lens_tolerances` -> `LensTolerances` (value + basis of
+  each: set for this lens, the mounting default, or the vendor's figure from `VENDOR_TOLERANCES`
+  (one basis text per figure, so a singlet's names no doublet)
+  by catalogue vendor, else `TYPICAL_TOLERANCES` marked "assumed"; an ideal lens has no
+  thickness or wedge, a flat element no focal length, the last element no gap);
+  `source_name` ("Scanner" / "Object" / "Input beam") and `source_tolerances` (a
+  `LensTolerances`; 0 with the reason as basis where meaningless, `NOT_APPLICABLE_BASES`);
+  `set_tolerances`, `set_element_tolerances` (validated, all or nothing),
+  `compensator_gap_indices`, `tolerance_set_summary` (for Bench/MCP).
+- `c.labels`: the user's names (#109): `set_label` (every element has `label`; `name` is the
+  label, else the part number or usual name). `assemblies.rename_assembly` names an asm. Names
+  change no optics (`OS.modified_since_import` ignores them); saved in project files and parts. A name
+  passes to the lens that replaces it (`c.replacement.replace_lenses`); deleting drops it.
 - `c.moving`: `move_element` (drag an element with its block; swap neighbouring blocks; loose
   apertures).
 - `c.gaps`: `AirGap`, `air_gaps`, `set_gap`, `set_gap_locked`, `block_indices`/`blocks`,
@@ -71,7 +117,8 @@ Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane
   focal shift. A real focus: behind the last lens, within `FURTHEST_FOCUS_MM` (3000) of it,
   collimated or not, and narrower than `FOCUS_SHRINK` of the light at the lens (#167).
   Criterion at a real focus: `FOCUS_ON_SPOT` (default) or `FOCUS_ON_WAVEFRONT`
-  (`PupilWave.best_focus_offset_mm`, closed form). `OM.focus_criterion` = the window's choice
+  (`PupilWave.best_focus_offset_mm`, closed form for plane waves; repeated from the new plane,
+  at most `WAVEFRONT_FOCUS_STEPS`, because the exit pupil's sphere moves with it, #199). `OM.focus_criterion` = the window's choice
   (Focus button, "Lock focus"); not in OS, not saved. `Bench`/agents pass `criterion`, default spot.
 - `c.focal_links`: planes beside a lens or asm against its focal points (#57): `focal_links`
   (SP, apertures, IP), `gap_notes` (what SV's gap labels add), `planes_matter` (when "close but
@@ -380,3 +427,80 @@ focus counts up to 3000 mm behind the last lens, collimated or not. Rob chose th
 W: they disagreed (600 mm for a collimated output vs 2000 mm, NA > 1e-4), both from the IP, so
 autofocus depended on where the IP was. 3000 covers the f = 2500 catalogue lens. Rejected: 2000;
 600 for collimated outputs (a 1 mm beam through f = 1000 mm would have no focus).
+
+### 261203 Flips and replacements that overlap at the rim are refused (#194)
+D: refused, not made by opening the gap. An overlap the bench already had may stay but not grow
+(`gaps.new_overlap_mm`). Rob agreed.
+W: as other edits that do not fit. `Clearances` is for moves; these edits change shapes.
+
+### 261203 Every element can be named; `name` is the name (#109)
+D: `label` on lenses and apertures as on mirrors; `name` returns it, else the usual name, so
+focal points, snaps, tags, report and agents show it. Asm renamed with `rename_assembly`. Not
+written to ZMX (Zemax is surface-based). Fields not named yet. Rob's choices.
+W: one property used everywhere, rather than a separate display name to wire into each label.
+N: `c.model` is now just over 1000 lines (two wrappers); split it when it next grows.
+
+### 261203 A replaced lens keeps the user's name (#109, #189)
+D: `replace_lenses` passes `label` by position, as it does `element_id`; deleting drops it.
+Also covers a window whose spec is changed (it is rebuilt and replaced). Rob's choice.
+W: a name says what the lens does (e.g. "Objective"), which survives a change of part.
+
+### 261203 Fields can fill a fraction of the stop (#204)
+D: `OS.stop_fill_fraction` (default 1, 0.05 to 1): fields filling the stop aim their rim rays at
+that part of its radius. GUI: "Fill ..% of the stop" in the form row shared with the other
+"what sets the beam" boxes, only while the flds fill the stop. ZMX: listed as left out. Rob decided.
+W: Zemax fills only the pupil the file's aperture gives at a lens-face stop. Not written to ZMX:
+an EPD would be paraxial, not the real-ray fraction; Rob can ask for it later.
+
+### 261203 The image surface has a clear opening (#225)
+D: `OS.image_semi_aperture_mm` (round, centred, None = none), in `c.image_surface`; editable (context bar
+"Clear radius" on a selected image, `Bench.set_image_semi_aperture`, MCP tool), saved, written to ZMX as CLAP.
+It is not an Optiland aperture: Zemax's spot operands (RMS vs field) are not cut by the image CLAP, but its
+ray fan and its surface counts are (#228), so `c.vignetting`'s share of light and `compute_ray_fan` apply it. Rob: "do it"
+(2026-12-03), as a design feature for sensors, field stops, pinholes and fibre cores.
+W: twinkle_collection: the clipped trace made fans and RMS spots disagree with Zemax's (14.6 % of fan points
+in one program only at +-10 deg, RMS 5 % low from 5.4 deg); only the share of light matched.
+N: (#228, 261203) the first finding, that fans are not cut by the image CLAP, was confounded: the chief ray was blocked
+and subtracted as NaN, so the clipped fan was empty. With the fan drawn against a blocked chief ray, twinkle_collection's
+fans end where Zemax's do, at the rays landing on the opening's edge (|y| = 2.4997 mm at +-10 deg). The spots: Zemax's
+RMS-vs-field operand ignores the opening (RayCrafter equals it to 1e-8 up to 7.2 deg), so the spot stays uncut.
+
+### 261204 The evaluation plane: one global plane, part of the design (#245)
+D: `OS.evaluation_plane_separate` + `OS.evaluation_z` (saved, undone; not "modified since import");
+the follow analyses get the design cut off at the EP (`evaluated_state`), in one place per front end
+(OM wrappers, `Bench`, `draw_named_plot`). Coupled = the state itself (bit-for-bit, tested against
+dev 0190880). Rob's decisions 1-4 in #245.
+W: one thing to drag and watch; cutting the design keeps every analysis unaware of the plane.
+
+### 261204 A stop behind the evaluation plane still sets the pupil (#245)
+D: the cut-off design keeps its whole design; when the fields fill a stop not in the cut, rays are
+aimed by the whole design and traced through the cut (`stop.aiming_design`). A stop in front: the
+cut aims itself (same rays). Elements behind the EP, apertures too, clip nothing.
+W: of the two options in #245 this needs no new pupil model; a naive cut launches the fields as
+typed (tested to differ). Rejected: giving the cut a copy of the stop (wrong surface numbers).
+
+### 261204 Evaluation plane editing rules (#245)
+D: in a gap only (inside a lens refused), from the first lens's back to the IP. It keeps its z when
+elements or the IP move; while an edit leaves it inside a lens (-> nearer face), in front of the
+first lens's back or behind the IP, it is used there and returns to its z once free. Re-coupling
+keeps the z; the first separation puts it half-way from the first lens's back to the IP.
+W: as the SP keeps its z; nothing to refuse after other edits, so no edit learns about the EP.
+Rejected: refusing edits that cross it (#245: "let the EP move out of the way").
+
+### 261204 The tolerance set is part of the design (#252)
+D: `OS.tolerances`: mounting tolerances set by the user with per-lens overrides; manufacturing
+tolerances default from the vendor's spec for the catalogue family and are editable per lens;
+saved in project files (format 27).
+W: the issue (proposal item 2).
+
+### 261205 A scanner is not tied to a lens it never had a gap to (#265, #260)
+D: with a scan mirror and no lens, the source gap's lock does not hold: the first lens leaves the
+scanner where it is and unlocks the gap. Switching the mirror on with the SP on the first lens
+moves the SP to the axis start, unlocked. Lenses snap and "Move to" by F/F′ onto scanner or object.
+W: the default lock put a 0 mm gap under a physical mirror. A lock with a non-zero gap is kept.
+
+### 261205 The evaluation plane may go behind the image plane (#245)
+D: no upper limit on the EP; the analyses cut the design there as if nothing were at the IP. The SV
+draws faint ghost rays from the IP to it, and dragging it at the right edge grows the axis.
+W: Rob: stopping at the IP is unexpected for a user. Growth by timer, not per mouse move, so a
+resting pointer grows it steadily. X: the upper limit in "261204 Evaluation plane editing rules".

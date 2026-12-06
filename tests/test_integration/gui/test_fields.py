@@ -6,7 +6,7 @@ from PyQt6.QtCore import QPointF, Qt
 from PyQt6.QtTest import QTest
 
 from raycrafter.core.field_colours import field_colours
-from raycrafter.core.state import BeamProfile, ColourRule
+from raycrafter.core.state import BeamField, BeamProfile, ColourRule, VignettingFactors
 from raycrafter.gui.main_window import MainWindow
 from raycrafter.gui.tool_palette import Tool
 from raycrafter.report import build_report_html
@@ -312,12 +312,44 @@ def test_the_field_window_switches_the_design_to_object_points(application):
     assert window.side_view.source_label.toPlainText() == "source"
 
 
+def holds_its_longest_value(spin_box) -> bool:
+    """Whether a spin box's text field (its line edit, where the text is drawn) is wide
+    enough for the widest value of its range.
+
+    Measured on the line edit, not with ``sizeHint()``: Linux CI lays the box out at its
+    least width, 2 px short of its size hint (#262).
+    """
+    ends = (spin_box.minimum(), spin_box.maximum())
+    texts = [spin_box.prefix() + spin_box.textFromValue(end) + spin_box.suffix() for end in ends]
+    widest_px = max(spin_box.fontMetrics().horizontalAdvance(text) for text in texts)
+    return spin_box.lineEdit().contentsRect().width() >= widest_px
+
+
+def shows_its_current_text(box) -> bool:
+    """Whether a drop-down is as wide as its style asks for the text it shows.
+
+    Its size hint is for its longest text; that text's width is swapped for the current
+    one's. On Linux the scan mirror's rows narrow the light drop-down below its hint (#262):
+    too narrow for "Object points (finite object)", which never shows with a mirror, but
+    not for the beams' text that it shows.
+    """
+    metrics = box.fontMetrics()
+    widest_px = max(metrics.horizontalAdvance(box.itemText(index)) for index in range(box.count()))
+    needed_px = box.sizeHint().width() - widest_px + metrics.horizontalAdvance(box.currentText())
+    return box.width() >= needed_px
+
+
+def shows_a_line_of_text(widget) -> bool:
+    """Whether a widget is tall enough for one line of its font (it is not squeezed)."""
+    return widget.height() >= widget.fontMetrics().height()
+
+
 def test_the_light_drop_downs_fit_their_text_in_a_wider_font(application):
     _window, editor = editor_of_a_new_window(application)
     for box in (editor.light_kind_box, editor.profile_box):
         box.setStyleSheet("font-size: 15px")  # wider than Linux's, with room to spare
     application.processEvents()
-    for box in (editor.light_kind_box, editor.profile_box):
+    for box in (editor.light_kind_box, editor.profile_box):  # #133: they grow with the font
         assert box.width() >= box.sizeHint().width()
 
 
@@ -346,9 +378,9 @@ def test_the_scan_mirror_turns_the_panel_into_a_scan_and_moves_nothing(applicati
     application.processEvents()
     assert places(editor) == before
     for widget in (editor.colour_rule_box, editor.rays_box, count_box):  # none is squeezed
-        assert widget.height() >= widget.sizeHint().height()
+        assert shows_a_line_of_text(widget)
     for box in (editor.light_kind_box, editor.profile_box):  # nor is a drop-down's text cut
-        assert box.width() >= box.sizeHint().width()
+        assert shows_its_current_text(box)
     assert shown(editor.mirror_sliders["minor_diameter_mm"]) and shown(count_box)
     assert shown(editor.mirror_sliders["max_scan_angle_deg"])
     assert not shown(editor.value_sliders["diameter_mm"])
@@ -386,6 +418,31 @@ def test_the_scan_mirror_turns_the_panel_into_a_scan_and_moves_nothing(applicati
 
 
 # ------------------------------------------------------------------ the beam profile (#133)
+
+
+def test_the_fill_factor_shows_with_a_gaussian_beam_and_can_be_undone(application):
+    """#141: how much the Gaussian fills its edge, beside the profile."""
+    window, editor = editor_of_a_new_window(application)
+    assert not editor.fill_group.isVisibleTo(editor)  # uniform light has none
+    editor.profile_box.setCurrentIndex(editor.profile_box.findData(BeamProfile.GAUSSIAN))
+    window.recompute_and_redraw()
+    application.processEvents()
+    assert editor.fill_group.isVisibleTo(editor) and editor.fill_box.value() == 1.0
+    assert holds_its_longest_value(editor.fill_box)
+    rms_at_1 = window.model.trace_fast().spot.rms_radius
+
+    editor.fill_box.setValue(2.0)
+    window.recompute_and_redraw()
+    assert window.model.state.gaussian_fill_factor == 2.0
+    assert window.model.trace_fast().spot.rms_radius != pytest.approx(rms_at_1, rel=1e-4)
+    assert "1/e² diameter 2 ×" in build_report_html(window.model)
+
+    window.undo()
+    assert editor.fill_box.value() == 1.0 and window.model.state.gaussian_fill_factor == 1.0
+    editor.light_kind_box.setCurrentIndex(1)  # object points are uniform
+    window.recompute_and_redraw()
+    assert not editor.fill_group.isVisibleTo(editor)
+    window.close()
 
 
 def test_the_beam_profile_is_chosen_beside_the_light(application):
@@ -436,3 +493,155 @@ def test_the_scan_angle_is_said_to_be_the_optical_one(application):
 
     assert label.text() == "Max optical scan angle (deg)"
     assert "mirror turns half" in label.toolTip() and slider.box.toolTip() == label.toolTip()
+
+
+def test_the_round_across_the_beam_box_sets_the_field_and_is_greyed_out_when_it_does_nothing(
+    application,
+):
+    window, editor = editor_of_a_new_window(application)
+    assert editor.round_box.isVisibleTo(editor) and editor.round_box.isEnabled()
+    assert not editor.round_box.isChecked()
+
+    editor.round_box.setChecked(True)
+    assert window.model.state.fields[0].round_across_beam is True
+    window.undo()  # undo replaces the state
+    assert window.model.state.fields[0].round_across_beam is False
+    assert not editor.round_box.isChecked()
+
+    # Another field has its own setting, and the box follows the selected one.
+    window.model.set_field_value(0, "round_across_beam", True)
+    window.model.add_field()
+    window.model.set_field_value(1, "round_across_beam", False)
+    editor.refresh()
+    assert not editor.round_box.isChecked()
+    editor.field_list.setCurrentRow(0)
+    assert editor.round_box.isChecked()
+
+    # The stop and a scan mirror set the beams: each hides the box, for a row of its own.
+    window.model.set_stop(0)
+    window.model.set_fields_fill_stop(True)
+    editor.refresh()
+    assert not editor.round_box.isVisibleTo(editor)  # the fill fraction takes its row
+    assert editor.fill_fraction_row.isVisibleTo(editor)
+    window.model.set_fields_fill_stop(False)
+    window.model.set_scan_mirror(True)
+    editor.refresh()
+    assert not editor.round_box.isVisibleTo(editor)  # the mirror's own row takes its place
+    window.model.set_scan_mirror(False)
+
+    # Object points have none.
+    window.model.set_finite_object(True)
+    editor.refresh()
+    assert not editor.round_box.isVisibleTo(editor)
+    window.close()
+
+
+def test_the_underfilled_box_and_laser_diameter_set_the_mirror_and_follow_it(application):
+    window, editor = editor_of_a_new_window(application)
+    shown = lambda widget: widget.isVisibleTo(editor)  # noqa: E731
+    laser_box = editor.laser_box
+    assert not shown(editor.underfilled_box)  # only with a mirror
+
+    editor.mirror_box.setChecked(True)
+    application.processEvents()
+    assert shown(editor.underfilled_box) and shown(laser_box)
+    assert not shown(editor.round_box)
+    assert not editor.underfilled_box.isChecked() and not laser_box.isEnabled()
+
+    editor.underfilled_box.setChecked(True)
+    assert window.model.state.scan_mirror.underfilled
+    assert laser_box.isEnabled()
+    laser_box.setValue(3.0)
+    mirror = window.model.state.scan_mirror
+    assert mirror.laser_diameter_mm == 3.0
+    assert {beam.diameter_mm for beam in window.model.state.fields} == {3.0}
+    assert "laser 3 mm" in build_report_html(window.model)
+
+    window.undo()  # the diameter
+    window.undo()  # the box
+    assert not window.model.state.scan_mirror.underfilled
+    assert not editor.underfilled_box.isChecked() and not laser_box.isEnabled()
+    window.close()
+
+
+def test_the_fill_fraction_box_shows_while_the_fields_fill_the_stop(application):
+    window, editor = editor_of_a_new_window(application)
+    shown = lambda widget: widget.isVisibleTo(editor)  # noqa: E731
+    assert not shown(editor.fill_fraction_row)
+
+    window.model.set_stop(0)
+    editor.fill_stop_box.setChecked(True)  # as the user does
+    application.processEvents()
+    assert shown(editor.fill_fraction_row) and not shown(editor.round_box)
+    assert editor.fill_fraction_box.value() == 100
+
+    editor.fill_fraction_box.setValue(40)
+    assert window.model.state.stop_fill_fraction == pytest.approx(0.4)
+    window.undo()
+    assert window.model.state.stop_fill_fraction == 1.0
+    assert editor.fill_fraction_box.value() == 100
+
+    editor.fill_stop_box.setChecked(False)
+    application.processEvents()
+    assert not shown(editor.fill_fraction_row) and shown(editor.round_box)
+    window.close()
+
+
+def test_the_field_editor_shows_a_beams_vignetting_factors_read_only(application):
+    """#222: a beam imported with Zemax's vignetting factors says so; one without shows nothing."""
+    window = MainWindow()
+    window.show()
+    window.tool_palette.tool_actions[Tool.ADD_FIELD].trigger()
+    editor = window.field_editor
+    window.model.state.fields = [
+        BeamField(),
+        BeamField(angle_deg=4.0, vignetting=VignettingFactors(decenter_y=-0.136, compress_x=0.25)),
+    ]
+    window.recompute_and_redraw()
+    editor.field_list.setCurrentRow(0)
+    application.processEvents()
+    assert not editor.vignetting_label.isVisibleTo(editor)
+    editor.field_list.setCurrentRow(1)
+    application.processEvents()
+    assert editor.vignetting_label.isVisibleTo(editor)
+    text = editor.vignetting_label.text()
+    assert "VDY -0.136" in text and "VCX 0.25" in text and "from the file" in text
+
+
+def test_a_wavelength_a_black_box_has_no_data_for_is_refused_with_its_reason(application):
+    """Release review: with a Whitebox part on the bench, typing a wavelength outside its fitted
+    range was refused inside the Qt slot and lost: the box showed 555 nm, the beam stayed at
+    850 nm and nothing said why. Now the reason is in the status bar and the box shows 850."""
+    window = MainWindow()
+    window.show()
+    model = window.model
+    model.state.fields = [BeamField(diameter_mm=4.0, wavelength_nm=850.0)]
+    model.insert_elements([model.make_lens("Thorlabs LSM54-850", front_z=200.0)])
+    window.field_editor.refresh()
+    wavelength_box = window.field_editor.value_sliders["wavelength_nm"].box
+
+    wavelength_box.setValue(555.0)
+
+    assert model.state.fields[0].wavelength_nm == 850.0
+    assert wavelength_box.value() == 850.0
+    assert "known only from 750 to 1070 nm" in window.statusBar().currentMessage()
+    window.close()
+
+
+def test_a_refused_light_switch_says_why_and_shows_the_fields_kind(application, monkeypatch):
+    """Release review: a refusal of the "Light" switch was lost in the Qt slot, and the switch
+    then showed object points while the fields were still beams."""
+    window = MainWindow()
+    window.show()
+    editor = window.field_editor
+
+    def refuse(_finite: bool) -> None:
+        raise ValueError("Not with this bench")
+
+    monkeypatch.setattr(window.model, "set_finite_object", refuse)
+    editor.light_kind_box.setCurrentIndex(editor.light_kind_box.findData(True))
+
+    assert not window.model.state.has_finite_object
+    assert editor.light_kind_box.currentData() is False
+    assert window.statusBar().currentMessage() == "Not with this bench"
+    window.close()

@@ -46,6 +46,7 @@ from PyQt6.QtGui import QColor, QCursor, QFont
 from PyQt6.QtWidgets import QApplication
 
 from raycrafter import palette
+from raycrafter.core import moving
 from raycrafter.core.analysis import RayPaths
 from raycrafter.core.apertures import DEFAULT_OPEN_DIAMETER_MM
 from raycrafter.core.back_aperture import has_no_size
@@ -67,6 +68,7 @@ from raycrafter.core.plot_geometry import (
 from raycrafter.core.state import AXIS_START_Z, AnyElement, PlacedAperture, PlacedLens, PlacedMirror
 from raycrafter.gui.axis_glyph import AxisGlyph
 from raycrafter.gui.detector_graphics import SideDetector
+from raycrafter.gui.evaluation_plane_view import SideEvaluationPlane
 from raycrafter.gui.fold_tags import FoldTags
 from raycrafter.gui.gap_dimensions import EDITABLE, FIXED, LOCKED, GapDimensions, GapEditor
 from raycrafter.gui.image_surface_view import SideImageSurface
@@ -175,6 +177,7 @@ class SideView(pg.PlotWidget):
         # The (min, max) of each axis, in mm; changed only by fit_to_design.
         self.z_range: tuple[float, float] = DEFAULT_AXIS_Z_RANGE
         self.y_range: tuple[float, float] = DEFAULT_AXIS_Y_RANGE
+        self.fit_closely = False  # see set_fit_closely
 
         # No axis titles: the small glyph in the corner (AxisGlyph) shows which way z and y
         # run, and every length on the bench is in mm. The titles took a lot of room.
@@ -251,6 +254,7 @@ class SideView(pg.PlotWidget):
         )
         side.addItem(self.source_line)
         self.source_label = PlaneLabel(side, "source", palette.SOURCE)
+        self.evaluation_plane = SideEvaluationPlane(self)  # drawn while separate (#245)
 
         self.timings = TimingReadout(side)  # its font is set in showEvent
 
@@ -288,7 +292,9 @@ class SideView(pg.PlotWidget):
 
         Nothing is redrawn if the ranges are unchanged, which is the usual case.
         """
-        z_range, y_range = axis_ranges(self.model.state)
+        z_range, y_range = axis_ranges(
+            self.model.state, close_z=self.fit_closely, reach_z=self.model.evaluation_z()
+        )
         if (z_range, y_range) == (self.z_range, self.y_range):
             return
         self.z_range, self.y_range = z_range, y_range
@@ -297,6 +303,19 @@ class SideView(pg.PlotWidget):
         side.setYRange(*y_range, padding=0)
         self.update_grid()
         self.timings.place()
+
+    def extend_z_range(self, z_max: float) -> None:
+        """Show the axis on to ``z_max`` (mm), while something is dragged off the right-hand
+        edge; ``fit_to_design`` settles the range once it is released."""
+        self.z_range = (self.z_range[0], z_max)
+        self.getPlotItem().setXRange(*self.z_range, padding=0)
+        self.update_grid()
+        self.timings.place()
+
+    def set_fit_closely(self, closely: bool) -> None:
+        """End the z axis just beyond the design (while the view is narrow), or as usual."""
+        self.fit_closely = closely
+        self.fit_to_design()
 
     def image_max_z(self) -> float:
         """The furthest z (mm) the image plane can be dragged to: just inside the right edge."""
@@ -356,6 +375,8 @@ class SideView(pg.PlotWidget):
         self.place_image_label()
         self.update_image_line_movable()
         self.update_source_line()
+        self.evaluation_plane.update()
+        self.evaluation_plane.draw_ghost_rays(field_paths, field_colours(self.model.state))
         self.detector.update()
         self.mirror.update(self.model.state)
         self.media.update()
@@ -657,6 +678,8 @@ class SideView(pg.PlotWidget):
 
         element = self.model.state.elements[self.hovered_index]
         name = mirror_text(element) if isinstance(element, PlacedMirror) else element.name
+        if element.label and not isinstance(element, PlacedMirror):
+            name = f"{element.label} · {element.usual_name}"  # the user's name, then the part
         if isinstance(element, PlacedLens) and option_key_held():
             # Option (Alt) swaps the part number for the supplier, diameter and focal length.
             focal_length_mm = self.model.lens_focal_length_mm(self.hovered_index)
@@ -797,6 +820,8 @@ class SideView(pg.PlotWidget):
                 self.detector.ghost.hide()
             elif self.placement is not None:
                 self.placement.set_visible(False)
+                assert self.guide is not None  # made with the plot
+                self.guide.hide_own_planes()
                 self.place_name_tag()
             else:
                 self.viewport().unsetCursor()
@@ -846,6 +871,8 @@ class SideView(pg.PlotWidget):
         view_box = self.getPlotItem().vb
         if not view_box.sceneBoundingRect().contains(scene_position):
             placement.set_visible(False)
+            assert self.guide is not None  # made with the plot
+            self.guide.hide_own_planes()
             self.place_name_tag()
             return
 
@@ -913,13 +940,17 @@ class SideView(pg.PlotWidget):
         self.move_ghost(placement, event.scenePos())  # the ghost may lag a fast click
         if not (placement.fits and placement.is_visible()):
             return
+        try:
+            self.model.insert_elements(
+                placement.elements,
+                max_image_z=self.image_max_z(),
+                assembly_name=placement.assembly_name,
+            )
+        except ValueError as error:  # e.g. a black box with no data for a beam (#268)
+            self.message_requested.emit(str(error))
+            return  # the ghost stays, so the user can change the beam or Escape
         self._end_placement(placement)
         self.last_placed_elements = placement.elements
-        self.model.insert_elements(
-            placement.elements,
-            max_image_z=self.image_max_z(),
-            assembly_name=placement.assembly_name,
-        )
         self.rebuild_element_graphics()
         self.changed.emit()
         self.placement_finished.emit(True)
@@ -1024,6 +1055,11 @@ class SideView(pg.PlotWidget):
         element = self.model.state.elements[index]
         new_order = self.model.move_element(index, wanted_z)
         self.guide.arrived(wanted_z, element.z)
+        if new_order is None and abs(element.z - wanted_z) > 1e-6:
+            # Held back: if a black box is the reason (it needs air on both sides), say so (#270)
+            reason = moving.box_move_refusal(self.model.state, index, wanted_z)
+            if reason is not None:
+                self.message_requested.emit(reason)
         if new_order is not None:
             # The lens list was reordered; reorder the graphics (and the hover marker) to match,
             # so the item being dragged keeps showing the lens it belongs to.
@@ -1044,8 +1080,13 @@ class SideView(pg.PlotWidget):
         self.drag_finished.emit()
 
     def is_dragging(self) -> bool:
-        """True while the mouse is holding a lens or the image plane."""
-        return self.element_drag_active or self.image_line.moving or self.source_line.moving
+        """True while the mouse is holding a lens or the source, image or evaluation plane."""
+        return (
+            self.element_drag_active
+            or self.image_line.moving
+            or self.source_line.moving
+            or self.evaluation_plane.is_dragging()
+        )
 
     def stop_guide(self) -> None:
         """A dragged plane was released: no more snapping."""

@@ -7,8 +7,20 @@ becomes a paraxial lens. Each glass lens is looked up in the catalogue, so a len
 RayCrafter (or a vendor lens from any Zemax file) comes back with its part number,
 orientation and catalogue data; a lens that is not found keeps its prescription and is
 named "Imported lens N", with each surface's own clear aperture from the file
-(``zmx_import_lenses``). Glass that runs right up to the image surface (an image inside a
-medium) is given a flat back face at the image plane, as RayCrafter's image is in air.
+(``zmx_import_lenses``). A flat plate of a window material becomes a window.
+
+Media (#189, #181): a glass that fills a gap and that RayCrafter can hold as a medium (a model
+glass, or water: ``zmx_media``) is not a lens, if the surface in front of it says so: our own
+export marks it with a comment (``zmx_media.MEDIUM_MARKER``); without one, only Zemax's water, a
+built-in medium's numbers, glass that runs to the image, and an object's glass count
+(``_medium_if_one``), so a cemented stack of model glasses stays one lens. Behind the back surface
+of a lens or window it is that element's ``medium_after``; after a flat surface that no lens owns
+(a chamber's wall) it is held by an aperture there, sized to the file's aperture or to pass the
+file's rays; the glass of a finite object's surface 0 is the source medium. So an image inside a
+model glass, from a flat face or after a lens, is an image in a medium, and the analyses that need
+a focus behind the last element work. Glass that cannot be a medium (a catalogue glass such as
+N-BK7) and runs right up to the image surface is still given a flat back face at the image plane,
+as RayCrafter's image is in air (#178), with a note; elsewhere it is part of a lens, as before.
 
 Fold mirrors: a flat mirror between two coordinate breaks with the same tilt becomes a
 ``PlacedMirror`` among the lenses, in path order. ``zmx_unfold`` takes the folds out of the
@@ -20,18 +32,22 @@ Surfaces Zemax is set to ignore are left out the same way (``zmx_unfold``).
 Surface numbers in messages are always the file's, whatever Optiland's are.
 
 Some things a Zemax file can describe have no place in RayCrafter yet. Tilts, decentres,
-mirrors that are not simple folds (see ``zmx_unfold``) and surfaces other than spheres,
-conics and even aspheres without an r^2 term make the import fail with ``ZmxImportError``;
+mirrors that are neither simple folds nor one scanning mirror in collimated light (see
+``zmx_unfold``; the scanning mirror's angles become fields, ``zmx_galvo``), and surfaces other
+than spheres, conics and even aspheres without an r^2 term make the import fail with
+``ZmxImportError``;
 so does a surface tilted or decentred by SCBD, which Optiland does not read.
 Others are simplified, and each simplification is reported in ``ZmxImport.notes`` so the user
 can be told (such as an aspheric image surface, made flat), as is a file with several
-configurations (only one is imported). A spherical image surface is imported as it is.
+configurations (only one is imported, unless they turn a scanning mirror). A spherical image
+surface is imported as it is.
 
 Because the import is lossy, the file's exact bytes are kept with the design
 (``OpticalState.imported_from``) and saved in its project file, so it can be imported again.
 
-Fields and the stop are in ``zmx_import_fields``: the stop is made the aperture stop, and each
-field angle and wavelength a RayCrafter field. A real finite object becomes object points
+Fields, the stop and the pupil apodization are in ``zmx_import_fields``: the stop is made the
+aperture stop, each field angle and wavelength a RayCrafter field, and a Gaussian apodization
+a Gaussian beam profile. A real finite object becomes object points
 (``zmx_import_object``). Clear apertures, and what the file's rays do at
 them, are in ``zmx_import_apertures``, which also makes an aperture element of each aperture on
 a surface in air (a baffle, a dummy surface) behind the source plane. What the file says about
@@ -53,7 +69,15 @@ import numpy as np
 from optiland.fileio import load_zemax_file
 from optiland.optic import Optic
 
+from raycrafter.core.glass_catalogues import (
+    DEFAULT_CATALOGUES,
+    file_catalogues,
+    find_glass,
+    index_difference,
+    unknown_glass_message,
+)
 from raycrafter.core.image_surface import FLAT_IMAGE, SMALLEST_IMAGE_RADIUS_MM, ImageShape
+from raycrafter.core.materials import AIR, WATER, optiland_source
 from raycrafter.core.optic_builder import is_diverging
 from raycrafter.core.prescription import (
     LensSurface,
@@ -65,6 +89,7 @@ from raycrafter.core.prescription import (
 from raycrafter.core.state import (
     AXIS_START_Z,
     AnyElement,
+    BeamField,
     ImportedSource,
     OpticalState,
     PlacedLens,
@@ -75,28 +100,51 @@ from raycrafter.core.zmx_folds import (
     mirror_faces,
     placed_mirrors,
 )
+from raycrafter.core.zmx_galvo import galvo_beams, galvo_fields, read_galvo_scan
 from raycrafter.core.zmx_import_apertures import (
+    apertures_for_media,
     apertures_from_air,
+    image_surface_semi_aperture,
     make_room_for_image,
+    narrow_beams_to_front_aperture,
     note_lenses_that_block_more_than_zemax,
     traced_ray_extent,
+    with_galvo_beams,
 )
 from raycrafter.core.zmx_import_fields import (
+    aiming_notes,
+    apply_apodization,
     fields_from_optic,
+    file_vignetting_factors,
+    launches_at_paraxial_pupil,
     mark_stop,
+    refine_image_height_angles,
+    set_fill_fraction_to_the_pupil,
     settle_stop_in_air,
     stop_in_air,
+    vignetting_factor_notes,
 )
 from raycrafter.core.zmx_import_lenses import imported_lens, paraxial_lens_from_file
+from raycrafter.core.zmx_import_object import has_finite_object
 from raycrafter.core.zmx_import_surfaces import (
     AirAperture,
     ClearAperture,
+    MediumFace,
     SurfaceExtras,
     SurfaceGrouping,
     first_surface_z,
     read_surface_extras,
     surface_z_values,
 )
+from raycrafter.core.zmx_media import (
+    ZEMAX_WATER_NAMES,
+    is_known_medium,
+    medium_for_glass,
+    medium_name_in_text,
+    named_material,
+    window_from_plate,
+)
+from raycrafter.core.zmx_plate import plate_problem
 from raycrafter.core.zmx_toroid import ImageToroid, take_out_image_toroid
 from raycrafter.core.zmx_unfold import (
     UnfoldedZmx,
@@ -158,8 +206,8 @@ def load_zmx(file_path: str, catalog: LensCatalog) -> ZmxImport:
         raise ZmxImportError(f"The file could not be read: {error}") from error
     text = _decode(content)
     unfolded = unfold_zmx_text(text) if needs_unfolding(text) else None
-    if unfolded is None:
-        refuse_surface_tilts(text)
+    # A flat plate tilted by SCBD and back is imported untilted if the light on it is collimated.
+    plates = refuse_surface_tilts(text) if unfolded is None else unfolded.plates
     folds = unfolded.folds if unfolded else []
     straight_text = unfolded.text if unfolded else text
     straight_text, image_toroid = take_out_image_toroid(straight_text)
@@ -174,10 +222,17 @@ def load_zmx(file_path: str, catalog: LensCatalog) -> ZmxImport:
         surfaces = optic.surfaces.surfaces
         file_numbers = _file_surface_numbers(unfolded, len(surfaces))
         surface_extras = read_surface_extras(straight_text, len(surfaces))
-        notes: list[str] = _configuration_notes(text)
+        # A galvo's configurations become fields (zmx_galvo), and say so themselves.
+        galvo = unfolded.galvo if unfolded is not None else None
+        scan = read_galvo_scan(text, galvo) if galvo is not None else None
+        notes: list[str] = [] if scan is not None else _configuration_notes(text)
         if unfolded is not None:
             notes += _ignored_surface_notes(unfolded.ignored_surface_numbers)
-        grouping = _lenses_from_surfaces(surfaces, surface_extras, catalog, notes, file_numbers)
+        catalogues = file_catalogues(text)
+        grouping = _lenses_from_surfaces(
+            surfaces, surface_extras, catalog, notes, file_numbers, catalogues
+        )
+        source_medium = _source_medium(optic, surface_extras[0], file_numbers[0], notes, catalogues)
         shape = _image_shape(surfaces[-1], image_toroid, grouping, notes)
         surface_z = surface_z_values(surfaces)
         faces = mirror_faces(folds, surface_z)
@@ -186,7 +241,29 @@ def load_zmx(file_path: str, catalog: LensCatalog) -> ZmxImport:
         fields_fill_stop = mark_stop(optic, grouping, notes, file_numbers)
         air_stop = stop_in_air(optic, grouping, surface_extras, ray_extent, notes, file_numbers)
         if air_stop is not None:
-            fields_fill_stop = air_stop.fields_fill_it
+            fields_fill_stop = True  # an interior stop
+        # Real aiming fills an interior stop. Aiming off or paraxial aims each beam at the centre
+        # of the paraxial entrance pupil instead, as Zemax does (#204). Not with a folded file
+        # (its beams are described after the unfolding) or a galvo.
+        aim_at_pupil = (
+            unfolded is None or (not unfolded.folds and unfolded.galvo is None)
+        ) and launches_at_paraxial_pupil(text, optic, fields_fill_stop)
+        if aim_at_pupil:
+            fields_fill_stop = False
+            if (
+                air_stop is not None
+                and not air_stop.from_file_aperture
+                and not air_stop.holds_medium
+            ):
+                # With aiming off Zemax's stop blocks nothing unless the file gives it an
+                # aperture: the beam is the entrance pupil, whatever the stop's rim. A stop of
+                # RayCrafter's making would clip the off-axis beams, which Zemax does not.
+                notes.append(
+                    f"The stop (surface {air_stop.file_number}) is in air, and the file gives it "
+                    "no aperture, so it blocks no light with aiming off; it was not imported as "
+                    "an element."
+                )
+                air_stop = None
         # The beam is defined at the stop or the first lens; with none, just on axis.
         first_lens_z = grouping.lenses[0].z if grouping.lenses else grouping.image_z
         first_lens_surface = grouping.lens_surface_numbers[0][0] if grouping.lenses else None
@@ -197,12 +274,48 @@ def load_zmx(file_path: str, catalog: LensCatalog) -> ZmxImport:
             notes,
             file_numbers,
             fields_fill_stop,
-            straight_text,
+            source_medium,
+            aim_at_pupil,
+            file_vignetting_factors(text, len(optic.fields.fields)),
         )
         source_z = imported_fields.source_z if grouping.lenses else AXIS_START_Z
+        if not fields_fill_stop:
+            # A scanning mirror's beam meets the mirror where the source plane will be.
+            narrowing_z = source_z
+            if galvo is not None:
+                narrowing_z = _galvo_source_z(galvo, faces, surface_z, folds)
+            imported_fields.fields = narrow_beams_to_front_aperture(
+                grouping, surface_z, narrowing_z, imported_fields.fields, notes
+            )
+        selected_field_index = 0
+        if galvo is not None and scan is not None:
+            _check_galvo_beam(optic)
+            beams = galvo_beams(galvo, scan)
+            imported_fields, selected_field_index = _galvo_fields(
+                galvo, scan, beams, imported_fields, faces, surface_z, folds, image_toroid, notes
+            )
+            source_z = imported_fields.source_z
+            # The file's own rays are the beam at rest: the galvo's beams are traced too (#214).
+            primary = imported_fields.fields[0]
+            assert isinstance(primary, BeamField)  # a galvo's fields are beams
+            ray_extent = with_galvo_beams(
+                ray_extent,
+                optic,
+                faces,
+                faces[galvo.fold_index],
+                scan.tilts_deg,
+                beams.directions,
+                primary.diameter_mm,
+                primary.wavelength_um,
+            )
+            fields_fill_stop = False  # the beams pivot on the mirror, not aimed through a stop
 
         note_lenses_that_block_more_than_zemax(grouping, ray_extent, notes, file_numbers)
+        image_semi_aperture_mm = image_surface_semi_aperture(
+            _image_surface_aperture(surfaces, surface_extras, file_numbers), ray_extent, notes
+        )
         air_apertures = apertures_from_air(grouping, surface_z, source_z, ray_extent, notes)
+        air_apertures += apertures_for_media(grouping, surface_z, source_z, ray_extent, notes)
 
         for lens in grouping.lenses:
             if not lens.is_paraxial and lens.part_number.startswith("Imported"):
@@ -223,15 +336,27 @@ def load_zmx(file_path: str, catalog: LensCatalog) -> ZmxImport:
         image_z=grouping.image_z,
         image_tangential_radius_mm=shape.tangential_radius_mm,
         image_sagittal_radius_mm=shape.sagittal_radius_mm,
+        image_semi_aperture_mm=image_semi_aperture_mm,
         fields=imported_fields.fields,
         source_z=source_z,
         source_gap_locked=imported_fields.source_gap_locked,
+        source_medium=source_medium,
         colour_rule=imported_fields.colour_rule,
         fields_fill_stop=fields_fill_stop,
+        selected_field_index=selected_field_index,
     )
     if air_stop is not None:
         settle_stop_in_air(state, air_stop, notes)
+    if scan is None:
+        set_fill_fraction_to_the_pupil(optic, state, notes)
+    apply_apodization(text, optic, state, notes, aim_at_pupil)
+    if scan is None:
+        refine_image_height_angles(optic, state, notes)
     make_room_for_image(state, notes)
+    if plates:
+        _check_plates(plates, optic, file_numbers, surface_z, state, notes)
+    notes += vignetting_factor_notes(text, state, len(optic.fields.fields))
+    notes += aiming_notes(text, optic, state, galvo=scan is not None, aimed_at_pupil=aim_at_pupil)
     # The file itself (as it was, folds and all), and the bench as imported, are kept with the
     # design (ImportedSource).
     state.imported_from = ImportedSource.from_bytes(
@@ -253,6 +378,68 @@ def _decode(content: bytes) -> str:
     RayCrafter's are UTF-8."""
     is_utf16 = content[:2] in (b"\xff\xfe", b"\xfe\xff")
     return content.decode("utf-16" if is_utf16 else "utf-8", errors="replace")
+
+
+def _check_galvo_beam(optic) -> None:
+    """Refuse a scanning mirror whose beam is not set by an entrance pupil diameter: with any
+    other aperture (e.g. "float by stop size") the beam would be aimed through the stop rather
+    than pivot on the mirror, and its width would not be the file's."""
+    aperture = optic.aperture
+    if aperture is None or aperture.ap_type != "EPD":
+        raise ZmxImportError(
+            "The file has a scanning mirror, but its beam is not given by an entrance pupil "
+            "diameter. RayCrafter imports a scanning mirror only with one, the width of the "
+            "beam it turns."
+        )
+
+
+def _check_plates(plates, optic, file_numbers, surface_z, state, notes) -> None:
+    """Refuse the file if a plate it tilts cannot be imported untilted (``zmx_plate``); else
+    add the notes on the plates."""
+    wavelength_um = float(optic.wavelengths.primary_wavelength.value)
+    surfaces = optic.surfaces.surfaces
+    positions = [file_numbers.index(plate.front_number) for plate in plates]
+    indices = [
+        float(np.ravel(surfaces[position].material_post.n(wavelength_um))[0])
+        for position in positions
+    ]
+    problem = plate_problem(
+        state, plates, [surface_z[position] for position in positions], indices, notes
+    )
+    if problem is not None:
+        raise ZmxImportError(problem)
+
+
+def _galvo_source_z(galvo, faces, surface_z, folds) -> float:
+    """z (mm) of the galvo's source plane: the file's surface in front of the mirror (the start
+    of the axis if the mirror follows the object), and not behind the mirror."""
+    previous = folds[galvo.fold_index].previous_surface
+    source_z = surface_z[previous] if previous >= 1 else AXIS_START_Z
+    return min(source_z, faces[galvo.fold_index].z)
+
+
+def _galvo_fields(
+    galvo, scan, beams, imported_fields, faces, surface_z, folds, image_toroid, notes
+):
+    """The fields of a scanning mirror's angles (``zmx_galvo.galvo_fields``), with the source
+    plane on the file's surface in front of the mirror (the start of the axis if the mirror
+    follows the object), and the index of the field to select."""
+    mirror_z = faces[galvo.fold_index].z
+    source_z = _galvo_source_z(galvo, faces, surface_z, folds)
+    not_symmetric = ""
+    if len(folds) > 1:
+        not_symmetric = "the outline of another fold mirror"
+    elif image_toroid is not None:
+        not_symmetric = "the toroidal image surface"
+    return galvo_fields(
+        imported_fields,
+        beams,
+        scan,
+        mirror_z,
+        source_z,
+        notes,
+        not_symmetric,
+    )
 
 
 def _configuration_notes(text: str) -> list[str]:
@@ -376,10 +563,18 @@ def _lenses_from_surfaces(
     catalog: LensCatalog,
     notes: list[str],
     file_numbers: list[int],
+    catalogues: tuple[str, ...] = (),
 ) -> SurfaceGrouping:
-    """Group the file's surfaces (object first, image last) into lenses.
+    """Group the file's surfaces (object first, image last) into lenses, windows, media faces.
+
+    A run of glass between air and air is a lens. A glass that RayCrafter can hold as a medium
+    (``zmx_media.medium_for_glass``) is one instead where it fills a gap (see ``_is_medium``):
+    behind the back surface of the lens in front of it (``finish_lens``), or after a flat
+    surface with no lens of its own (a ``MediumFace``). Any other glass up to the image is
+    given a flat back face there, as before (#178).
 
     ``file_numbers`` gives each surface's number in the file, for what the user is told.
+    ``catalogues`` are the glass catalogues the file lists, searched for its glasses in order.
     """
     grouping = SurfaceGrouping()
     current_surfaces: list[LensSurface] = []  # the lens being collected
@@ -388,22 +583,34 @@ def _lenses_from_surfaces(
     lens_front_z = 0.0
     z = first_surface_z(surfaces)  # the vertex z of the surface being read
     unmatched_count = 0
+    last_number = len(surfaces) - 2  # the last surface before the image
+    glasses = {
+        number: _material_name(
+            surfaces[number], surface_extras[number], file_numbers[number], notes, catalogues
+        )
+        for number in range(1, last_number + 1)
+    }
 
-    def finish_lens() -> None:
-        """Make a lens of the surfaces collected, and start afresh."""
+    def finish_lens(medium_after: str = AIR) -> None:
+        """Make a lens of the surfaces collected (with ``medium_after`` behind it), and start
+        afresh."""
         nonlocal unmatched_count
         matched = _match_catalogue(current_surfaces, current_apertures, lens_front_z, catalog)
+        extras = [surface_extras[number] for number in current_numbers]
+        if matched is None:
+            matched = window_from_plate(current_surfaces, current_apertures, extras, lens_front_z)
         if matched is None:
             unmatched_count += 1
             matched = imported_lens(
                 list(current_surfaces),
                 current_apertures,
-                [surface_extras[number] for number in current_numbers],
+                extras,
                 [file_numbers[number] for number in current_numbers],
                 lens_front_z,
                 unmatched_count,
                 notes,
             )
+        matched.medium_after = medium_after
         grouping.add(matched, list(current_numbers), current_apertures)
         for collected in (current_surfaces, current_numbers, current_apertures):
             collected.clear()
@@ -414,26 +621,54 @@ def _lenses_from_surfaces(
         thickness = float(surface.thickness)
         extras = surface_extras[surface_number]
         aperture = _clear_aperture(surface, extras)
-        material = _material_name(surface, extras, file_number, notes)
+        face_aperture = aperture or floating_aperture(surface, extras)
+        material = glasses[surface_number]
+        medium = _medium_if_one(
+            material, glasses.get(surface_number + 1), surface_number == last_number, extras
+        )
 
         if getattr(surface, "surface_type", "") == "paraxial":
             if current_surfaces:
                 raise ZmxImportError(f"Surface {file_number} is a paraxial surface inside glass.")
             paraxial_lens = paraxial_lens_from_file(surface, z, aperture, [extras], notes)
+            behind = medium_for_glass(material)
+            if behind is not None and behind != AIR:
+                paraxial_lens.medium_after = behind
+                _note_medium(notes, file_number, behind)
             grouping.add(paraxial_lens, [surface_number], [aperture])
-        elif material != "air":
+        elif medium is not None and current_surfaces:
+            # The glass behind the back surface of the lens being collected is a medium.
+            current_surfaces.append(shape)
+            current_numbers.append(surface_number)
+            current_apertures.append(face_aperture)
+            finish_lens(medium)
+            _note_medium(notes, file_number, medium)
+        elif medium is not None and shape.is_flat:
+            # A flat surface from air (or a medium) into a medium, with no lens of its own.
+            grouping.medium_faces.append(
+                MediumFace(
+                    surface_number,
+                    file_number,
+                    extras.comment,
+                    medium,
+                    aperture,
+                    extras.semi_diameter_mm,
+                    extras.unsupported_aperture,
+                )
+            )
+        elif material != AIR:
             if not current_surfaces:
                 lens_front_z = z
             current_surfaces.append(
                 replace(shape, thickness_after=thickness, material_after=material)
             )
             current_numbers.append(surface_number)
-            current_apertures.append(aperture)
+            current_apertures.append(face_aperture)
         elif current_surfaces:
             # Air after glass: this surface is the back of the lens being collected.
             current_surfaces.append(shape)
             current_numbers.append(surface_number)
-            current_apertures.append(aperture)
+            current_apertures.append(face_aperture)
             finish_lens()
         else:
             # Air on both sides: a dummy surface, a stop or a baffle. Only its thickness and
@@ -452,13 +687,14 @@ def _lenses_from_surfaces(
                 )
         z += thickness
 
-    if current_surfaces:  # the image is inside the glass
+    if current_surfaces:  # the image is inside glass that cannot be a medium here
         grouping.image_in_glass = True
         notes.append(
             f"The image is inside the glass behind surface {file_numbers[current_numbers[-1]]}. "
-            "RayCrafter cannot put the image inside glass yet, so the glass was given a flat "
-            "back face at the image plane: rays meet the image where they do in Zemax. Moving "
-            "the image plane away from the glass puts it in air."
+            "RayCrafter can hold that as a medium only where the glass is a model glass that "
+            "starts at a flat surface or follows a lens; this is not, so the glass was given a "
+            "flat back face at the image plane: rays meet the image where they do in Zemax. "
+            "Moving the image plane away from the glass puts it in air."
         )
         current_surfaces.append(LensSurface(np.inf, 0.0, "air"))
         current_numbers.append(len(surfaces) - 1)  # that face is at the file's image surface
@@ -470,6 +706,84 @@ def _lenses_from_surfaces(
         )
     grouping.image_z = z
     return grouping
+
+
+def _source_medium(
+    optic: Optic,
+    extras: SurfaceExtras,
+    file_number: int,
+    notes: list[str],
+    catalogues: tuple[str, ...] = (),
+) -> str:
+    """The medium a finite object is in: the glass of surface 0, if RayCrafter can hold it as one.
+
+    An object at infinity is always in air here: its beams are defined by angles in air, which
+    a glass on surface 0 would change in a way not checked against Zemax (the file's glass is
+    left out, with a note).
+
+    Raises
+    ------
+    ZmxImportError
+        If a finite object is in a glass that cannot be a medium (a catalogue glass).
+    """
+    object_surface = optic.surfaces.surfaces[0]
+    if not has_finite_object(optic):
+        index = float(np.asarray(object_surface.material_post.n(0.555)).ravel()[0])
+        if abs(index - 1.0) > 1e-6:
+            notes.append(
+                "The object (surface 0) is in a glass at infinity. RayCrafter put it in air: "
+                "the angles of its beams are angles in air."
+            )
+        return AIR
+    glass = _material_name(object_surface, extras, file_number, [], catalogues)
+    if glass == AIR:
+        return AIR
+    medium = medium_for_glass(glass)
+    if medium is None:
+        raise ZmxImportError(
+            f"The object is in a glass ({glass}) that RayCrafter cannot hold as a medium (only "
+            "a model glass, or water, can fill a gap)."
+        )
+    _note_medium(notes, file_number, medium)
+    return medium
+
+
+def _medium_if_one(
+    material: str, glass_after_next: str | None, is_last: bool, extras: SurfaceExtras
+) -> str | None:
+    """The medium a glass is, if it fills a gap here; None if it is glass (a lens, as before).
+
+    ``material`` is the glass after a surface, ``glass_after_next`` that after the next surface
+    (None if the next is the image), ``extras`` what the file says of the surface. The glass
+    is a medium if RayCrafter can hold it as one (``medium_for_glass``) and:
+
+    - the surface carries the marker ``zmx_export`` writes where a medium starts
+      (``SurfaceExtras.marks_medium``); or
+    - with no marker, it runs up to the image (a model glass block, as in a light-sheet
+      chamber), or it is water or has the numbers of a built-in medium (``is_known_medium``)
+      and glass follows it (where air follows, it is a lens in air).
+
+    Any other model glass followed by glass may be a layer of a cemented lens, and stays glass.
+    """
+    if material == AIR:
+        return None
+    medium = medium_for_glass(material)
+    if medium is None:
+        return None
+    if extras.marks_medium or is_last:
+        return medium
+    if glass_after_next != AIR and is_known_medium(material):
+        return medium
+    return None
+
+
+def _note_medium(notes: list[str], file_number: int, medium: str) -> None:
+    """Tell the user a glass of the file was imported as the medium of a gap."""
+    where = "the object is in" if file_number == 0 else f"the glass after surface {file_number} is"
+    notes.append(
+        f"In the file {where} {medium_name_in_text(medium)}, which RayCrafter holds as the "
+        "medium of that gap, not as glass."
+    )
 
 
 def _surface_shape(surface, surface_number: int) -> LensSurface:
@@ -503,48 +817,114 @@ def _surface_shape(surface, surface_number: int) -> LensSurface:
         raise ZmxImportError(f"Surface {surface_number}: {error}.") from error
 
 
-def _material_name(surface, extras: SurfaceExtras, surface_number: int, notes: list[str]) -> str:
+def _material_name(
+    surface,
+    extras: SurfaceExtras,
+    surface_number: int,
+    notes: list[str],
+    catalogues: tuple[str, ...] = (),
+) -> str:
     """The glass after a surface, or "air".
 
     Air is any material with a refractive index of 1. A glass with a catalogue name keeps
-    it. A model glass (index and Abbe number only) is named by its numbers
-    (``model_glass_name``), and the user is told what that leaves out.
+    it, if the catalogues the file lists (``catalogues``) have it (``_catalogue_glass_name``). A
+    model glass (index, Abbe number and partial dispersion offset) is named by its numbers
+    (``model_glass_name``), and the user is told so.
 
     Raises
     ------
     ZmxImportError
-        For a glass with neither: one Optiland does not know by its name, or a model glass
-        whose numbers describe no glass.
+        For a glass with neither: one no catalogue has, or a model glass whose numbers
+        describe no glass.
     """
     material = surface.material_post
     index = float(np.asarray(material.n(0.555)).ravel()[0])
     if abs(index - 1.0) < 1e-6:
         return "air"
     if extras.model_glass is not None:
+        material_name = named_material(extras.named_material)
+        if material_name is not None:  # zmx_export's fit of one of our own materials (#241)
+            return material_name
         index_d, abbe_d, partial_offset = extras.model_glass
         try:
-            model_name = model_glass_name(index_d, abbe_d)
+            model_name = model_glass_name(index_d, abbe_d, partial_offset=partial_offset)
         except ValueError as error:
             raise ZmxImportError(f"The glass after surface {surface_number}: {error}.") from error
-        ignored = (
-            f" Its partial dispersion offset ({partial_offset:g}) is not used."
-            if partial_offset
-            else ""
-        )
         note = (
-            f"The file has a model glass (index {index_d:g}, Abbe number {abbe_d:g}). Its "
-            f"index at other wavelengths is estimated from those two numbers, and may differ "
-            f"a little from Zemax's.{ignored}"
+            f"The file has a model glass (index {index_d:g}, Abbe number {abbe_d:g}"
+            + (f", partial dispersion offset {partial_offset:g}" if partial_offset else "")
+            + "). Its index at other wavelengths follows Zemax's model glass formula."
         )
         if note not in notes:
             notes.append(note)
         return model_name
-    name = getattr(material, "name", None)
+    name = extras.glass_name or getattr(material, "name", None)
     if not isinstance(name, str) or not name:
         raise ZmxImportError(
             f"The glass after surface {surface_number} has no catalogue name (an unknown glass?)."
         )
-    return name
+    return _catalogue_glass_name(name, surface_number, catalogues, notes)
+
+
+# Two catalogues' glasses of one name whose indices differ by more than this are not one glass.
+# Makers' versions of one glass (BAF10) differ by about 1e-5; F2 of Schott and CDGM by 7e-3.
+SAME_NAME_SAME_GLASS = 2e-4
+
+
+def _catalogue_glass_name(
+    name: str, surface_number: int, catalogues: tuple[str, ...], notes: list[str]
+) -> str:
+    """The name of a glass the file names, as its catalogue spells it, if RayCrafter has the
+    glass of this exact name in the file's catalogues (``glass_catalogues``).
+
+    The bench keeps only the name, and finds it in ``DEFAULT_CATALOGUES`` order. A glass whose
+    name means another glass there than in the file's order is refused too (#213), and one whose
+    data differ a little (another maker's version of it) is said to (``notes``).
+
+    Raises
+    ------
+    ZmxImportError
+        If no catalogue the file lists has the glass, or the bench would read the name as
+        another glass.
+    """
+    if name.upper() in ZEMAX_WATER_NAMES:
+        return WATER
+    if optiland_source(name) is not None:
+        return name.upper()  # glycerol, oils, ...: data RayCrafter chose, whatever the catalogues
+    searched = catalogues or DEFAULT_CATALOGUES
+    found = find_glass(name, searched)
+    if found is None:
+        raise ZmxImportError(f"Surface {surface_number}: {unknown_glass_message(name, searched)}.")
+    on_bench = find_glass(found.name)
+    difference = 0.0 if on_bench is None else index_difference(found, on_bench)
+    if on_bench is None or difference > SAME_NAME_SAME_GLASS:
+        raise ZmxImportError(
+            f"Surface {surface_number}: the glass {name} of the catalogue {found.catalogue} would "
+            f"be read as the glass of that name in {on_bench.catalogue if on_bench else 'none'}, "
+            "which has other data: a bench keeps only a glass's name, not its catalogue."
+        )
+    if difference > 1e-6:
+        note = (
+            f"The glass {found.name} is {found.catalogue}'s in the file; RayCrafter uses "
+            f"{on_bench.catalogue}'s, whose index differs by up to {difference:.1e}."
+        )
+        if note not in notes:
+            notes.append(note)
+    return found.name
+
+
+def _image_surface_aperture(
+    surfaces: list, surface_extras: list[SurfaceExtras], file_numbers: list[int]
+) -> AirAperture | None:
+    """The aperture the file gives its image surface (the last), or None if it has none."""
+    number = len(surfaces) - 1
+    extras = surface_extras[number]
+    aperture = _clear_aperture(surfaces[number], extras)
+    if aperture is None and not extras.unsupported_aperture:
+        return None
+    return AirAperture(
+        number, file_numbers[number], extras.comment, aperture, extras.unsupported_aperture
+    )
 
 
 def _clear_aperture(surface, extras: SurfaceExtras) -> ClearAperture | None:
@@ -562,6 +942,24 @@ def _clear_aperture(surface, extras: SurfaceExtras) -> ClearAperture | None:
     if extras.square_half_widths_mm is not None:
         return ClearAperture(min(extras.square_half_widths_mm), extras.square_half_widths_mm)
     return None
+
+
+def floating_aperture(surface, extras: SurfaceExtras) -> ClearAperture | None:
+    """The floating aperture Zemax holds on a lens face, or None (#223).
+
+    A surface with a fixed semi-diameter (a ``DIAM`` line whose second word is 1) and no
+    aperture line of its own has, in Zemax, a floating aperture whose maximum radius is that
+    semi-diameter: its prescription says so, and it blocks rays beyond it. This was seen on
+    every glass face of a patent lens file (US005899585) that has no ``FLAP`` lines, and on no
+    face of the Zemax-saved files, which write ``FLAP``. It is not seen on a stop, a mirror, a
+    paraxial surface or a surface in air with air on both sides, so only the faces of lenses
+    are given one (the caller's choice), and not the stop (whose size is the system's aperture).
+    """
+    if not extras.fixed_semi_diameter or not extras.semi_diameter_mm:
+        return None
+    if getattr(surface, "is_stop", False):
+        return None
+    return ClearAperture(float(extras.semi_diameter_mm))
 
 
 # ------------------------------------------------------------------ catalogue matching
@@ -582,6 +980,8 @@ def _match_catalogue(
     curvature_key = _curvature_key([surface.radius for surface in surfaces])
     known_apertures = [aperture.semi_aperture_mm for aperture in apertures if aperture]
     for part_number, entry in catalog.items():
+        if not entry.zmx_text:
+            continue  # a black box (``lenscatalog.whitebox``) has no prescription to match
         if _catalogue_curvature_key(entry.zmx_text) != curvature_key:
             continue
         widest_mm = entry.semi_aperture + SEMI_APERTURE_TOLERANCE_MM

@@ -74,6 +74,9 @@ raycrafter/
 
 # GUI conventions
 
+- **Visual design.** Before modifying the GUI or building a new element, panel or window,
+  read `visual_design_templates.md`: how controls, spacing, colours and tables should look.
+  Otherwise there is no need to read it.
 - **Every drop-down**, anywhere in RayCrafter, opens with the currently selected entry at the
   top, as the "Beams" drop-down of the field editor does. Otherwise the focus moves
   distractingly when the user returns to the drop-down. Always make one with

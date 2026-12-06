@@ -119,6 +119,7 @@ ORIENTED_PLOTS = (
     "psf",
     "grid_distortion",
     "back_aperture",
+    "footprint_diagram",
     "colour_spot",
 )
 

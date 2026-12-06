@@ -64,24 +64,50 @@ class SurfaceExtras:
     comment : str
         The surface's comment (COMM), e.g. "fold mirror".
     semi_diameter_mm : float or None
-        The drawn semi-diameter (DIAM). Zemax does not block rays outside it.
+        The semi-diameter (DIAM). On its own Zemax does not block rays outside it.
+    fixed_semi_diameter : bool
+        True if the DIAM line's second word is 1 (the semi-diameter is fixed, not automatic).
+        On a lens face with no aperture line, Zemax then holds a floating aperture of that
+        radius, which blocks rays (``zmx_import.lens_face_aperture``, #223).
     square_half_widths_mm : tuple of float or None
         Half-widths in x and y of a rectangular aperture (SQAP), which does block rays.
     model_glass : tuple of float or None
         Index, Abbe number and partial dispersion offset of a model glass (``___BLANK``).
+    glass_name : str
+        The name of the catalogue glass after the surface, as the file spells it (``GLAS``);
+        empty for air, a mirror and a model glass.
+    marks_medium : bool
+        True if the comment carries ``zmx_media.MEDIUM_MARKER``: the glass behind the surface is
+        a medium. The marker is taken out of ``comment``.
+    named_material : str
+        The material the comment names (``MATERIAL_MARKER``): the model glass after the surface
+        is ``zmx_export``'s fit of it; empty if none. The marker is taken out of ``comment``.
     unsupported_aperture : str
         What the surface has that RayCrafter cannot import and Optiland does not read, in
         words ("an obscuration", "an elliptical aperture"); empty if nothing.
     """
 
     comment: str = ""
+    marks_medium: bool = False
+    named_material: str = ""
     unsupported_aperture: str = ""
     model_glass: tuple[float, float, float] | None = None
+    glass_name: str = ""
     semi_diameter_mm: float | None = None
+    fixed_semi_diameter: bool = False
     square_half_widths_mm: tuple[float, float] | None = None
 
 
+# The comment (COMM) of every surface where a medium starts: the glass written after it is a
+# medium, not the glass of a lens. ``zmx_media`` writes it, ``read_surface_extras`` reads it.
+MEDIUM_MARKER = "RayCrafter medium"
+# The comment of a surface whose glass is a model glass fitted to a material of RayCrafter's own
+# data (water, diamond ...): the text after it is the material's name (#241).
+MATERIAL_MARKER = "RayCrafter material "
+_MATERIAL_MARKED = re.compile(re.escape(MATERIAL_MARKER) + r"(\S+)")
 MODEL_GLASS = "___BLANK"  # the name a ZMX file gives a model glass
+# What a GLAS line names that is not a glass of a catalogue.
+NOT_CATALOGUE_GLASS = (MODEL_GLASS, "MODEL", "MIRROR", "-")
 # Aperture keywords that Optiland does not read and RayCrafter has no element for.
 UNSUPPORTED_APERTURES = {
     "OBSC": "a circular obscuration",
@@ -114,11 +140,19 @@ def read_surface_extras(text: str, surface_count: int) -> list[SurfaceExtras]:
                 continue
             if words[0] == "COMM":
                 surface.comment = line.strip()[len("COMM") :].strip()
+                if MEDIUM_MARKER in surface.comment:
+                    surface.marks_medium = True
+                    surface.comment = surface.comment.replace(MEDIUM_MARKER, "").strip(" -;")
+                named = _MATERIAL_MARKED.search(surface.comment)
+                if named is not None:
+                    surface.named_material = named.group(1)
+                    surface.comment = surface.comment.replace(named.group(0), "").strip(" -;")
             if words[0] in UNSUPPORTED_APERTURES and not surface.unsupported_aperture:
                 surface.unsupported_aperture = UNSUPPORTED_APERTURES[words[0]]
             try:
                 if words[0] == "DIAM" and len(words) > 1:
                     surface.semi_diameter_mm = float(words[1])
+                    surface.fixed_semi_diameter = len(words) > 2 and float(words[2]) == 1.0
                 elif words[0] == "SQAP" and len(words) > 2:
                     surface.square_half_widths_mm = (float(words[1]), float(words[2]))
                 elif words[:2] == ["GLAS", MODEL_GLASS] and len(words) > 5:
@@ -126,6 +160,8 @@ def read_surface_extras(text: str, surface_count: int) -> list[SurfaceExtras]:
                     numbers = [float(word.replace(",", ".")) for word in words[4:7]]
                     partial_offset = numbers[2] if len(numbers) > 2 else 0.0
                     surface.model_glass = (numbers[0], numbers[1], partial_offset)
+                elif words[0] == "GLAS" and len(words) > 1 and words[1] not in NOT_CATALOGUE_GLASS:
+                    surface.glass_name = words[1]
             except ValueError as error:
                 raise ZmxImportError(
                     f"The file has a value that is not a number: {line.strip()!r}"
@@ -181,6 +217,25 @@ class AirAperture:
 
 
 @dataclass
+class MediumFace:
+    """A flat surface with a medium behind it, to become an aperture element that holds it (#189).
+
+    It is the wall of a chamber, or a dummy surface inside a medium: no lens of its own, but
+    where the medium of a gap begins. ``zmx_media`` says when a surface is one. Sizes as for
+    ``AirAperture``; ``aperture`` is the file's aperture on the surface (None if it has none),
+    ``semi_diameter_mm`` its drawn size (DIAM).
+    """
+
+    surface_number: int
+    file_number: int
+    comment: str
+    medium: str
+    aperture: ClearAperture | None = None
+    semi_diameter_mm: float | None = None
+    unsupported: str = ""
+
+
+@dataclass
 class SurfaceGrouping:
     """The file's surfaces turned into lenses, plus what could not be turned into anything.
 
@@ -192,10 +247,14 @@ class SurfaceGrouping:
         For each lens, the numbers of the file surfaces it is made of.
     lens_surface_has_file_aperture : list of list of bool
         For each lens, for each of its surfaces, True if the file gives that surface an
-        aperture. Zemax blocks no rays at a surface without one, whatever size it is drawn.
+        aperture (a floating one from a fixed DIAM included, #223). Zemax blocks no rays at a
+        surface without one, whatever size it is drawn.
     air_apertures : list of AirAperture
         Apertures on surfaces in air, in the file's order. The stop's is taken out when it
         is made the stop aperture; ``zmx_import_apertures`` turns the others into elements.
+    medium_faces : list of MediumFace
+        The flat surfaces behind which a medium begins and that no lens holds; they become
+        apertures in the same way (``zmx_import_apertures.apertures_from_air``).
     image_z : float
         z of the image plane.
     """
@@ -204,6 +263,7 @@ class SurfaceGrouping:
     lens_surface_numbers: list[list[int]] = field(default_factory=list)
     lens_surface_has_file_aperture: list[list[bool]] = field(default_factory=list)
     air_apertures: list[AirAperture] = field(default_factory=list)
+    medium_faces: list[MediumFace] = field(default_factory=list)
     image_z: float = 0.0
     image_in_glass: bool = False
 

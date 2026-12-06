@@ -16,7 +16,13 @@ from raycrafter.core.project_file import (
     project_to_dict,
     save_project,
 )
-from raycrafter.core.ray_launch import launch_rays, pupil_points, trace_rays, unaimable_fields
+from raycrafter.core.ray_launch import (
+    _Aim,
+    launch_rays,
+    pupil_points,
+    trace_rays,
+    unaimable_fields,
+)
 from raycrafter.core.state import AXIS_START_Z, BeamField, ObjectPoint
 from raycrafter.core.stop import filled_stop, stop_index
 from raycrafter.report import build_report_html
@@ -227,7 +233,7 @@ def test_rays_that_cannot_get_through_are_blocked_not_lost():
     model = bench(("lens", 100.0, 100.0, 4.0), ("iris", 150.0, 5.0))
     fill(model, 1)
     spot = model.trace_fast().spot
-    assert 0 < spot.x.size < 127
+    assert 0 < spot.pattern_rays_through < 127
 
 
 def test_a_closed_stop_passes_no_light_and_nothing_fails():
@@ -251,7 +257,8 @@ def test_every_analysis_runs_with_filled_fields():
     model.compute_through_focus(fast)
     assert model.compute_mtf().tangential.size
     assert np.isfinite(model.compute_ray_fan().tangential_error).all()
-    assert np.isfinite(model.compute_field_curvature().tangential_shift).all()
+    # Far off axis the chief ray is cut off by the lens, and there is then no number.
+    assert np.isfinite(model.compute_field_curvature().tangential_shift[:5]).all()
     model.build_scene()
 
     model.set_finite_object(True)
@@ -463,7 +470,11 @@ def test_a_script_chooses_the_stop_and_reads_what_filling_it_sets():
 def test_agent_tools_report_the_stop_and_what_is_wrong():
     model = bench(("lens", 100.0, 100.0, 4.0), ("iris", 150.0, 5.0))
     tools = DesignTools(model)
-    assert tools.get_design()["stop"] == {"element_index": None, "fields_fill_stop": False}
+    assert tools.get_design()["stop"] == {
+        "element_index": None,
+        "fields_fill_stop": False,
+        "stop_fill_fraction": 1.0,
+    }
     tools.set_stop(1)
     design = tools.set_fields_fill_stop(True)
     assert design["elements"][1]["is_stop"]
@@ -529,3 +540,29 @@ def test_a_field_whose_first_guess_is_blocked_still_fills_the_stop():
     fill(model, 2)
     assert unaimable_fields(model.state, build_optic(model.state)) == []
     assert_fills_the_stop(model)
+
+
+def test_a_chief_ray_search_that_starts_where_the_slopes_mislead_restarts_from_a_reaching_ray():
+    # US005899585 at 21 degrees: the beam's own offset gets through, but the surfaces bend
+    # rays so steeply there that the slopes measured at the start have the wrong sign. The
+    # search walked off the way that is blocked and stopped short, though a chief ray exists
+    # (the field was "unable to fill the stop"). Here the place on the stop rises with the
+    # offset y, crossing the stop's centre at y = -10.04, except in a steep fall just beyond
+    # the start (y = 0) that ends in a blocked (NaN) region: below -19 is blocked too.
+    model = bench(("iris", 100.0, 6.0), ("AC254-100-A", 110.0), ("iris", 190.0, 6.0))
+    model.state.fields = [BeamField(angle_deg=20.0)]
+    fill(model, 2)
+    aim = _Aim(model.state, model.state.fields, build_optic(model.state), filled_stop(model.state))
+
+    def place_on_stop(unknowns: np.ndarray, rows: np.ndarray) -> np.ndarray:
+        y = unknowns[:, 1]
+        height = 2.0 * (y + 10.04) - 25.0 * np.maximum(y, 0.0)
+        height = np.where((y > 0.3) | (y < -19.0), np.nan, height)
+        return np.column_stack([2.0 * unknowns[:, 0], height])
+
+    aim._positions = place_on_stop
+    aim.find_chiefs()
+
+    assert aim.aimable.all()
+    assert place_on_stop(aim.chiefs, np.array([0]))[0, 1] == pytest.approx(0.0, abs=1e-5)
+    assert aim.chiefs[0, 1] == pytest.approx(-10.04, abs=0.01)

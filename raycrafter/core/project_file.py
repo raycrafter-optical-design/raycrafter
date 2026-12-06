@@ -32,15 +32,16 @@ from pathlib import Path
 
 from raycrafter.core import fold_mirrors, media, windows
 from raycrafter.core.apertures import make_aperture
-from raycrafter.core.beam_profile import set_beam_profile
+from raycrafter.core.beam_profile import set_beam_profile, set_fill_factor
+from raycrafter.core.black_box import check_black_box_media, check_black_box_wavelengths
 from raycrafter.core.detector import set_detector
 from raycrafter.core.field_colours import available_rules
 from raycrafter.core.fields import check_rays_per_field
-from raycrafter.core.image_surface import checked_image_radius
+from raycrafter.core.image_surface import checked_image_radius, checked_image_semi_aperture
 from raycrafter.core.materials import check_medium
 from raycrafter.core.named_designs import NamedDesign, add_design
 from raycrafter.core.optic_builder import is_diverging
-from raycrafter.core.placement import source_plane_problem
+from raycrafter.core.placement import make_lens, source_plane_problem
 from raycrafter.core.prescription import (
     LensSurface,
     lens_thickness,
@@ -62,8 +63,12 @@ from raycrafter.core.state import (
     PlacedLens,
     PlacedMirror,
     ScanMirror,
+    VignettingFactors,
     raycrafter_version,
 )
+from raycrafter.core.stop import check_stop_fill_fraction
+from raycrafter.core.tolerance_set import tolerances_from_file, tolerances_to_file
+from raycrafter.lenscatalog import whitebox
 
 FILE_EXTENSION = ".raycrafter"
 FORMAT_NAME = "raycrafter-project"
@@ -78,7 +83,17 @@ FORMAT_NAME = "raycrafter-project"
 # 18: a gap may hold a medium: each element's "medium_after" and "source_medium" (#186).
 # 19: the image surface may be curved: "image_radius_mm", null for flat (#191).
 # 20: it has two radii: "image_tangential_radius_mm" and "image_sagittal_radius_mm" (#191).
-FORMAT_VERSION = 20
+# 21: every element has a "label", the user's name for it (only fold mirrors had one) (#109).
+# 23: a beam may be round across itself: "round_across_beam"; the scan mirror may be
+# underfilled: "underfilled" and "laser_diameter_mm" (#208); the fraction of the stop the
+# fields fill: "stop_fill_fraction" (#204).
+# 24: a beam may tilt in x: "angle_x_deg", "offset_x_mm" (#210). 25: a beam has Zemax's
+# "vignetting" factors and a "pivot_z_mm" (#222, #224); the image surface has a clear
+# aperture: "image_semi_aperture_mm", null for none (#225).
+# 26: the evaluation plane: "evaluation_plane_separate" and "evaluation_z_mm", null if never
+# placed (#245). 27: the tolerance set, "tolerances", null for the defaults (#252).
+# 28: an element may be a black box, by the part number of a packaged surrogate (#266).
+FORMAT_VERSION = 28
 # Elements that touch may be listed out of order by this much, from rounding.
 Z_ORDER_TOLERANCE_MM = 1e-9
 
@@ -92,6 +107,7 @@ DESIGN_KEYS = [
     "image_z_mm",
     "image_tangential_radius_mm",
     "image_sagittal_radius_mm",
+    "image_semi_aperture_mm",
     "image_gap_locked",
     "source_z_mm",
     "source_gap_locked",
@@ -99,9 +115,14 @@ DESIGN_KEYS = [
     "colour_rule",
     "detector",
     "fields_fill_stop",
+    "stop_fill_fraction",
     "scan_mirror",
     "beam_profile",
+    "gaussian_fill_factor",
     "source_medium",
+    "evaluation_plane_separate",
+    "evaluation_z_mm",
+    "tolerances",
 ]
 TOP_LEVEL_KEYS = [
     "format",
@@ -121,6 +142,7 @@ GLASS_LENS_KEYS = ["flipped", "surfaces"]
 PARAXIAL_LENS_KEYS = ["focal_length_mm"]
 APERTURE_KEYS = ["type", "front_z_mm", "diameter_mm"]
 WINDOW_KEYS = ["type", "front_z_mm", "diameter_mm", "thickness_mm", "material", "coating"]
+BLACK_BOX_KEYS = ["type", "front_z_mm", "part_number"]
 FOLD_MIRROR_KEYS = [
     "type",
     "front_z_mm",
@@ -130,12 +152,16 @@ FOLD_MIRROR_KEYS = [
     "diameter_mm",
     "width_mm",
     "length_mm",
-    "label",
 ]
 DETECTOR_SIZE_KEYS = ["diameter_mm", "width_mm", "height_mm"]
 DETECTOR_KEYS = ["shape", *DETECTOR_SIZE_KEYS]
-MIRROR_SIZE_KEYS = ["minor_diameter_mm", "thickness_mm", "max_scan_angle_deg"]
-MIRROR_KEYS = ["enabled", *MIRROR_SIZE_KEYS, "angle_count"]
+MIRROR_SIZE_KEYS = [
+    "minor_diameter_mm",
+    "thickness_mm",
+    "max_scan_angle_deg",
+    "laser_diameter_mm",
+]
+MIRROR_KEYS = ["enabled", *MIRROR_SIZE_KEYS, "angle_count", "underfilled"]
 BENCH_KEYS = ["assembly", "locked_to_next", "is_stop", "is_back_aperture"]
 ASSEMBLY_KEYS = ["id", "name"]
 SURFACE_KEYS = [
@@ -157,6 +183,11 @@ FIELD_KEYS = {
         "offset_mm",
         "wavelength_nm",
         "colour",
+        "round_across_beam",
+        "angle_x_deg",
+        "offset_x_mm",
+        "vignetting",
+        "pivot_z_mm",
     ],
     "object_point": [
         "kind",
@@ -167,6 +198,7 @@ FIELD_KEYS = {
         "colour",
     ],
 }
+VIGNETTING_KEYS = ["decenter_x", "decenter_y", "compress_x", "compress_y", "angle_deg"]
 SOURCE_KEYS = [
     "format",
     "file_name",
@@ -287,6 +319,7 @@ def _design_to_dict(state: OpticalState) -> dict:
         # allow_nan=False makes json refuse inf: flat is written as null.
         "image_tangential_radius_mm": _radius_or_null(state.image_tangential_radius_mm),
         "image_sagittal_radius_mm": _radius_or_null(state.image_sagittal_radius_mm),
+        "image_semi_aperture_mm": state.image_semi_aperture_mm,
         "image_gap_locked": state.image_gap_locked,
         "source_z_mm": state.source_z,
         "source_gap_locked": state.source_gap_locked,
@@ -294,9 +327,16 @@ def _design_to_dict(state: OpticalState) -> dict:
         "colour_rule": str(state.colour_rule),
         "detector": _detector_to_dict(state.detector),
         "fields_fill_stop": state.fields_fill_stop,
+        "stop_fill_fraction": state.stop_fill_fraction,
         "scan_mirror": {key: getattr(state.scan_mirror, key) for key in MIRROR_KEYS},
         "beam_profile": str(state.beam_profile),
+        "gaussian_fill_factor": state.gaussian_fill_factor,
         "source_medium": state.source_medium,
+        "evaluation_plane_separate": state.evaluation_plane_separate,
+        "evaluation_z_mm": state.evaluation_z,
+        "tolerances": tolerances_to_file(
+            state.tolerances, [element.element_id for element in state.elements]
+        ),
     }
 
 
@@ -332,8 +372,10 @@ def element_to_dict(element: AnyElement, on_bench: bool = True) -> dict:
             "diameter_mm": element.diameter_mm,
             "width_mm": element.width_mm,
             "length_mm": element.length_mm,
-            "label": element.label,
         }
+    elif element.black_box is not None:
+        # A black box is the packaged surrogate of that part number (``lenscatalog.whitebox``)
+        data = {"type": "black_box", "front_z_mm": element.z, "part_number": element.black_box}
     elif element.window is not None:
         # A window is made from its spec (``windows``), so its surfaces are not stored.
         data = {
@@ -348,6 +390,7 @@ def element_to_dict(element: AnyElement, on_bench: bool = True) -> dict:
         data = _lens_to_dict(element)
     # What fills the gap behind it; kept in a user part too, for its inner gaps.
     data["medium_after"] = element.medium_after
+    data["label"] = element.label  # the user's name for it, kept in a user part too
     if on_bench:
         data["assembly"] = element.assembly_id
         data["locked_to_next"] = element.locked_to_next
@@ -407,6 +450,11 @@ def _field_to_dict(light: AnyField) -> dict:
         "offset_mm": light.offset_mm,
         "wavelength_nm": light.wavelength_nm,
         "colour": light.colour,
+        "round_across_beam": light.round_across_beam,
+        "angle_x_deg": light.angle_x_deg,
+        "offset_x_mm": light.offset_x_mm,
+        "vignetting": {key: getattr(light.vignetting, key) for key in VIGNETTING_KEYS},
+        "pivot_z_mm": light.pivot_z_mm,
     }
 
 
@@ -583,15 +631,40 @@ def _design_from_dict(data: dict, prefix: str) -> OpticalState:
                 setattr(state, key, checked_image_radius(_number(data[key], f"{prefix}{key}")))
             except ValueError as error:
                 raise ProjectFileError(f"{prefix}{key}: {error}.") from error
+    if data["image_semi_aperture_mm"] is not None:
+        try:
+            state.image_semi_aperture_mm = checked_image_semi_aperture(
+                _number(data["image_semi_aperture_mm"], f"{prefix}image_semi_aperture_mm")
+            )
+        except ValueError as error:
+            raise ProjectFileError(f"{prefix}image_semi_aperture_mm: {error}.") from error
     state.detector = _detector_from_dict(data["detector"], f"{prefix}detector")
     state.fields_fill_stop = _boolean(data["fields_fill_stop"], f"{prefix}fields_fill_stop")
+    fraction = _number(data["stop_fill_fraction"], f"{prefix}stop_fill_fraction")
+    try:
+        check_stop_fill_fraction(fraction)
+    except ValueError as error:
+        raise ProjectFileError(f"{prefix}stop_fill_fraction: {error}.") from error
+    state.stop_fill_fraction = fraction
     _read_scan_mirror(state, data["scan_mirror"], f"{prefix}scan_mirror")
     profile = _text(data["beam_profile"], f"{prefix}beam_profile")
     try:
         set_beam_profile(state, profile)
     except ValueError as error:
         raise ProjectFileError(f"{prefix}beam_profile: {error}.") from error
+    fill_factor = _number(data["gaussian_fill_factor"], f"{prefix}gaussian_fill_factor")
+    try:
+        set_fill_factor(state, fill_factor)
+    except ValueError as error:
+        raise ProjectFileError(f"{prefix}gaussian_fill_factor: {error}.") from error
     state.source_medium = _medium(data["source_medium"], f"{prefix}source_medium")
+    _read_evaluation_plane(state, data, prefix)
+    try:
+        state.tolerances = tolerances_from_file(
+            data["tolerances"], [element.element_id for element in elements], f"{prefix}tolerances"
+        )
+    except ValueError as error:
+        raise ProjectFileError(f"{error}.") from error
     _check_stop(state.elements, prefix)
     _check_back_aperture(state.elements, prefix)
     problem = source_plane_problem(state)
@@ -604,9 +677,26 @@ def _design_from_dict(data: dict, prefix: str) -> OpticalState:
                 raise ProjectFileError(f"{prefix}element {index} is an open aperture. {problem}.")
     try:
         media.check_numerical_apertures(state)
+        # A black box with no data for a beam would stop every trace (#268).
+        check_black_box_wavelengths(state.lenses, [light.wavelength_nm for light in fields])
+        check_black_box_media(state)  # a box in an immersion medium stops every trace (#270)
     except ValueError as error:
         raise ProjectFileError(f"{prefix}{error}.") from error
     return state
+
+
+def _read_evaluation_plane(state: OpticalState, data: dict, prefix: str) -> None:
+    """The evaluation plane (#245): whether it is separate, and the z the user gave it (any
+    number: edits since may have moved it out of the way, ``evaluation_plane.evaluation_z``)."""
+    separate = _boolean(data["evaluation_plane_separate"], f"{prefix}evaluation_plane_separate")
+    z_mm = data["evaluation_z_mm"]
+    if z_mm is not None:
+        state.evaluation_z = _number(z_mm, f"{prefix}evaluation_z_mm")
+    if separate and z_mm is None:
+        raise ProjectFileError(
+            f"{prefix}evaluation_plane_separate is true, but evaluation_z_mm is null."
+        )
+    state.evaluation_plane_separate = separate
 
 
 def _detector_from_dict(data: object, where: str) -> Detector | None:
@@ -636,7 +726,10 @@ def _read_scan_mirror(state: OpticalState, data: object, where: str) -> None:
     except ValueError as error:
         raise ProjectFileError(f"{where}: {error}.") from error
     enabled = _boolean(data["enabled"], f"{where}: enabled")
-    state.scan_mirror = ScanMirror(enabled=enabled, angle_count=angle_count, **sizes)
+    underfilled = _boolean(data["underfilled"], f"{where}: underfilled")
+    state.scan_mirror = ScanMirror(
+        enabled=enabled, angle_count=angle_count, underfilled=underfilled, **sizes
+    )
     if enabled and (state.fields_fill_stop or not fields_match_mirror(state)):
         raise ProjectFileError(f"{where} is enabled, but the fields are not the beams it makes.")
 
@@ -748,11 +841,12 @@ def element_from_dict(data: object, where: str, on_bench: bool = True) -> AnyEle
         "aperture": APERTURE_KEYS,
         "fold_mirror": FOLD_MIRROR_KEYS,
         "window": WINDOW_KEYS,
+        "black_box": BLACK_BOX_KEYS,
     }
     if element_type not in keys_of_type:
         expected = ", ".join(f'"{name}"' for name in keys_of_type)
         raise ProjectFileError(f"{where} has type {element_type!r}; expected one of {expected}.")
-    expected_keys = keys_of_type[element_type] + ["medium_after"]
+    expected_keys = keys_of_type[element_type] + ["medium_after", "label"]
     _check_keys(data, expected_keys + (BENCH_KEYS if on_bench else []), where)
     element: AnyElement
     if element_type == "aperture":
@@ -761,9 +855,12 @@ def element_from_dict(data: object, where: str, on_bench: bool = True) -> AnyEle
         element = _fold_mirror_from_dict(data, where)
     elif element_type == "window":
         element = _window_from_dict(data, where)
+    elif element_type == "black_box":
+        element = _black_box_from_dict(data, where)
     else:
         element = _lens_from_dict(data, where)
     element.medium_after = _medium(data["medium_after"], f"{where} medium_after")
+    element.label = _text(data["label"], f"{where} label").strip()
     if on_bench:
         assembly = data["assembly"]
         element.assembly_id = None if assembly is None else _integer(assembly, f"{where} assembly")
@@ -795,6 +892,18 @@ def _window_from_dict(data: dict, where: str) -> PlacedLens:
         raise ProjectFileError(f"{where}: {error}.") from error
 
 
+def _black_box_from_dict(data: dict, where: str) -> PlacedLens:
+    part_number = _text(data["part_number"], f"{where} part_number")
+    entry = whitebox.load_lenses().get(part_number)
+    if entry is None:
+        known = ", ".join(sorted(whitebox.load_lenses()))
+        raise ProjectFileError(
+            f"{where} is the black box {part_number!r}, which this RayCrafter does not have "
+            f"(it has {known})."
+        )
+    return make_lens(entry, _number(data["front_z_mm"], f"{where} front_z_mm"))
+
+
 def _fold_mirror_from_dict(data: dict, where: str) -> PlacedMirror:
     numbers = {
         key: _number(data[key], f"{where} {key}")
@@ -804,7 +913,6 @@ def _fold_mirror_from_dict(data: dict, where: str) -> PlacedMirror:
         return fold_mirrors.make_mirror(
             _number(data["front_z_mm"], f"{where} front_z_mm"),
             shape=_text(data["shape"], f"{where} shape"),
-            label=_text(data["label"], f"{where} label"),
             **numbers,
         )
     except ValueError as error:
@@ -902,6 +1010,24 @@ def _field_from_dict(data: object, where: str) -> AnyField:
         offset_mm=_number(data["offset_mm"], f"{where} offset_mm"),
         wavelength_nm=wavelength_nm,
         colour=_optional_text(data["colour"], f"{where} colour"),
+        round_across_beam=_boolean(data["round_across_beam"], f"{where} round_across_beam"),
+        angle_x_deg=_number(data["angle_x_deg"], f"{where} angle_x_deg"),
+        offset_x_mm=_number(data["offset_x_mm"], f"{where} offset_x_mm"),
+        vignetting=_vignetting_from_dict(data["vignetting"], f"{where} vignetting"),
+        pivot_z_mm=(
+            None
+            if data["pivot_z_mm"] is None
+            else _number(data["pivot_z_mm"], f"{where} pivot_z_mm")
+        ),
+    )
+
+
+def _vignetting_from_dict(data: object, where: str) -> VignettingFactors:
+    if not isinstance(data, dict):
+        raise ProjectFileError(f"{where} is not a JSON object.")
+    _check_keys(data, VIGNETTING_KEYS, where)
+    return VignettingFactors(
+        **{key: _number(data[key], f"{where} {key}") for key in VIGNETTING_KEYS}
     )
 
 

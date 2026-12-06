@@ -1,7 +1,8 @@
 """The lenses of a Zemax import that are not in the catalogue: paraxial ones and glass ones.
 
-Sizes. Zemax blocks rays only at a surface with an aperture in the file (CLAP, FLAP, SQAP);
-a semi-diameter (DIAM) only sets the drawn size. RayCrafter blocks rays at every surface.
+Sizes. Zemax blocks rays only at a surface with an aperture in the file (CLAP, FLAP, SQAP, or
+the floating aperture of a fixed DIAM on a lens face, ``zmx_import.floating_aperture``, #223);
+a semi-diameter (DIAM) alone only sets the drawn size. RayCrafter blocks rays at every surface.
 
 - A glass lens keeps the file's aperture on each surface that has one as that surface's own
   ``LensSurface.semi_aperture_mm``. A surface with none gets None: the lens's size.
@@ -93,19 +94,25 @@ def imported_lens(
         replace(surface, semi_aperture_mm=size_mm)
         for surface, size_mm in zip(surfaces, own_sizes_mm)
     ]
-    # The widest of the file's apertures and of the drawn sizes of the surfaces with none.
+    return PlacedLens(
+        part_number=name,
+        surfaces=surfaces_with_own_size,
+        semi_aperture=lens_semi_aperture(apertures, extras),
+        z=front_z,
+    )
+
+
+def lens_semi_aperture(apertures: list[ClearAperture | None], extras: list[SurfaceExtras]) -> float:
+    """The size of a lens (mm, semi-diameter): the widest of the file's apertures and of the
+    drawn sizes of the surfaces with none (``DEFAULT_SEMI_APERTURE_MM`` if the file gives no size)."""
+    own_sizes_mm = [aperture.semi_aperture_mm if aperture else None for aperture in apertures]
     drawn_mm = [
         surface.semi_diameter_mm
         for surface, size_mm in zip(extras, own_sizes_mm)
         if size_mm is None and surface.semi_diameter_mm
     ]
     sizes_mm = [size_mm for size_mm in own_sizes_mm if size_mm is not None] + drawn_mm
-    return PlacedLens(
-        part_number=name,
-        surfaces=surfaces_with_own_size,
-        semi_aperture=max(sizes_mm, default=DEFAULT_SEMI_APERTURE_MM),
-        z=front_z,
-    )
+    return max(sizes_mm, default=DEFAULT_SEMI_APERTURE_MM)
 
 
 def _note_what_is_not_imported(

@@ -14,23 +14,36 @@ so the side view can draw it from there. Each ray's height and slope are worked 
 where it crosses the beam's reference plane (the source plane, ``OpticalState.source_z``):
 
 - a ray at pupil point (px, py), normalised to the beam radius r, crosses the reference
-  plane at x = px r, y = offset + py r;
+  plane at x = offset_x + px r, y = offset + py r;
 - its slope is the beam angle plus the vergence: dy/dz = tan(angle) - V py r and
-  dx/dz = -V px r (plus tan(angle_x) for a ``TiltedBeam``), with V in 1/mm. A converging
+  dx/dz = tan(angle_x) - V px r, with V in 1/mm. A converging
   beam (V > 0) thus aims at a point 1000/V mm beyond the reference plane, which is how a
   real point object would light the lens.
 
 An object point (``ObjectPoint``, ``launch_from_point``) is a point on the source plane, and
-its rays start there, in a cone about the chief ray (see ``launch_from_point``).
+its rays start there and run to the entrance pupil, as in Zemax (see ``launch_from_point``).
+
+A beam's vignetting factors (``BeamField.vignetting``, Zemax's VDX VDY VCX VCY VAN) change which
+part of the pupil its pupil points mean: ``vignetted_pupil``. It is applied before anything
+else, here and in the aiming at a stop.
+
+A beam with ``round_across_beam`` fills an ellipse there, ``diameter`` wide and ``diameter`` /
+cos(angle to the axis) long along the projection of its tilt (``_section_offsets``): a laser
+beam is round across itself, and a mirror does not change that.
 
 With the scan mirror on (``raycrafter.core.scan_mirror``), a beam's rays instead fill the face
-of the mirror turned for its angle: (px, py) says where on the face a ray leaves it.
+of the mirror turned for its angle: (px, py) says where on the face a ray leaves it. The
+beam's offset, always 0 for the mirror's own beams, moves the mirror across the axis (a
+tolerance analysis's scanner placed off it, #254).
 
 ``beam_at_first_lens`` gives a beam described at the first lens instead, for the analyses
 that use Optiland's own object and pupil there.
 
 When the fields fill the aperture stop (``raycrafter.core.stop``), a ray's pupil point says
-instead where it crosses the stop: (px, py) times the stop's radius. The ray that does so is
+instead where it crosses the stop: (px, py) times the stop's radius, times
+``OpticalState.stop_fill_fraction``; turned round (-px, -py) where the stop is an inverted
+image of the entrance pupil, so that a pupil point stays at the entrance, as in Zemax
+(``_pupil_signs``). The ray that does so is
 found by real ray aiming (``raycrafter.core.aiming``). A beam keeps its angle and vergence:
 the chief ray, aimed through the centre of the stop, gives its offset, and the vergence is
 about that ray. An object point keeps its position: its rays' directions are found. Rays
@@ -41,7 +54,9 @@ all, e.g. because the source is imaged onto the stop, is launched as described
 
 from __future__ import annotations
 
-from dataclasses import dataclass, fields, replace
+import math
+from dataclasses import dataclass, replace
+from typing import cast
 
 import numpy as np
 from optiland.distribution import create_distribution
@@ -50,8 +65,16 @@ from optiland.rays import RealRays
 
 from raycrafter.core import aiming, scan_mirror
 from raycrafter.core.media import medium_index
-from raycrafter.core.state import AXIS_START_Z, AnyField, BeamField, ObjectPoint, OpticalState
-from raycrafter.core.stop import STOP_FILL_FRACTION, FilledStop, filled_stop
+from raycrafter.core.optic_builder import build_optic
+from raycrafter.core.state import (
+    AXIS_START_Z,
+    AnyField,
+    BeamField,
+    EvaluatedState,
+    ObjectPoint,
+    OpticalState,
+)
+from raycrafter.core.stop import STOP_FILL_FRACTION, FilledStop, aiming_design, filled_stop
 
 # A field is not aimed if filling the stop would need a beam wider than this at the source
 # plane, or rays from an object point steeper than this slope (dy/dz; 5 is 79 degrees).
@@ -61,34 +84,67 @@ REACHING_SCAN_SPAN_MM = 200.0  # a beam's offset is searched this far either way
 REACHING_SCAN_POINTS = 801  # ... in this many steps, for a start that is not blocked
 BEAM_PROBE_STEP_MM = 1e-3  # finite difference steps of the aiming's two unknowns
 POINT_PROBE_STEP_SLOPE = 1e-5
-AIM_TOLERANCE = 1e-6  # of the stop's radius ...
-WARM_AIM_TOLERANCE = 1e-5  # ... a little coarser when starting from the last solution ...
-MIN_AIM_TOLERANCE_MM = 1e-7  # ... but no finer than this, e.g. for a closed aperture
-
-
-@dataclass
-class TiltedBeam(BeamField):
-    """A beam tilted in x as well, for a two-dimensional scan or a small turn of a field to the
-    side (``field_sweep``, ``distortion``, ``vignetting``).
-
-    A design's fields tilt in y only: this kind is made by analyses and never put in an
-    ``OpticalState``. Its slope in x is tan(``angle_x_deg``), added as the y angle's is.
-    """
-
-    angle_x_deg: float = 0.0
-
-    @classmethod
-    def from_beam(cls, beam: BeamField, angle_x_deg: float) -> TiltedBeam:
-        """A copy of ``beam`` tilted by ``angle_x_deg`` in x."""
-        properties = {each.name: getattr(beam, each.name) for each in fields(BeamField)}
-        return cls(**properties, angle_x_deg=float(angle_x_deg))
+# How near its target a ray is aimed, as a fraction of the stop's radius. Each must stay well
+# inside the rim inset ``stop.STOP_FILL_FRACTION``, or rim rays are blocked.
+AIM_TOLERANCE = 1e-8
+WARM_AIM_TOLERANCE = 3e-8  # a little coarser when starting from the last solution ...
+MIN_AIM_TOLERANCE_MM = 1e-8  # ... but no finer than this, e.g. for a closed aperture
 
 
 def _slope_x(beam: BeamField) -> float:
-    """dx/dz of a beam's central ray: 0 unless it is a ``TiltedBeam``."""
-    if not isinstance(beam, TiltedBeam):
-        return 0.0
+    """dx/dz of a beam's central ray."""
     return float(np.tan(np.radians(beam.angle_x_deg)))
+
+
+def _slope_y(beam: BeamField) -> float:
+    """dy/dz of a beam's central ray."""
+    return float(np.tan(np.radians(beam.angle_deg)))
+
+
+def vignetted_pupil(
+    beam: BeamField, pupil_x: np.ndarray, pupil_y: np.ndarray
+) -> tuple[np.ndarray, np.ndarray]:
+    """The pupil points a beam's rays really go to, once its vignetting factors are applied.
+
+    Zemax's vignetting factors (``VignettingFactors``) take the rays of a field from a window of
+    the pupil instead of all of it: compressed about the pupil's centre by (1 - VCX, 1 - VCY),
+    turned by VAN, then shifted by (VDX, VDY), in pupil radii. Without factors the points are
+    returned as they are. The launch (``launch_beam``) and the aiming at a stop
+    (``_Aim._targets``) both use it, so every analysis does.
+    """
+    factors = beam.vignetting
+    if factors.is_default:
+        return pupil_x, pupil_y
+    compressed_x = (1.0 - factors.compress_x) * pupil_x
+    compressed_y = (1.0 - factors.compress_y) * pupil_y
+    angle = math.radians(factors.angle_deg)
+    cosine, sine = math.cos(angle), math.sin(angle)
+    turned_x = cosine * compressed_x - sine * compressed_y
+    turned_y = sine * compressed_x + cosine * compressed_y
+    return factors.decenter_x + turned_x, factors.decenter_y + turned_y
+
+
+def _section_offsets(
+    beam: BeamField, pupil_x: np.ndarray, pupil_y: np.ndarray
+) -> tuple[np.ndarray, np.ndarray]:
+    """Where each ray crosses the source plane, from the beam's centre there (x, y, mm).
+
+    A beam round in the source plane: pupil point times radius. A beam round across itself
+    (``round_across_beam``) cuts the plane in an ellipse, 1 / cos(angle to the axis) longer
+    along the projection of its direction on the plane (a tilt in y alone: along y) and as
+    wide across it as the beam is, so the circle of pupil points is stretched along that
+    direction.
+    """
+    radius_mm = beam.diameter_mm / 2.0
+    offset_x, offset_y = pupil_x * radius_mm, pupil_y * radius_mm
+    if not beam.round_across_beam:
+        return offset_x, offset_y
+    slope = float(np.hypot(_slope_x(beam), _slope_y(beam)))
+    if slope == 0.0:
+        return offset_x, offset_y
+    along_x, along_y = _slope_x(beam) / slope, _slope_y(beam) / slope
+    extra = (np.sqrt(1.0 + slope**2) - 1.0) * (along_x * offset_x + along_y * offset_y)
+    return offset_x + extra * along_x, offset_y + extra * along_y
 
 
 @dataclass
@@ -230,37 +286,66 @@ def launch_fields_reporting(
         The positions in ``lights`` of fields that were to fill the stop but cannot, and are
         launched as described.
     """
-    stop = filled_stop(state)
+    aimed_by, aim_optic = _aiming(state, optic)
+    stop = filled_stop(aimed_by)
     if stop is None:
         as_described = [
             _launch_as_described(state, light, optic, pupil_x, pupil_y) for light in lights
         ]
         return as_described, []
-    aim = _Aim(state, lights, optic, stop)
+    aim = _Aim(aimed_by, lights, aim_optic, stop)
 
     def unaimable() -> list[int]:
         return [number for number, aimable in enumerate(aim.aimable) if not aimable]
 
     if memory is None:
-        afresh = aim.launch(pupil_x, pupil_y)
-        return afresh, unaimable()
-    key = (stop.element_index, aim.beams, len(lights), pupil_x.size)
-    last = memory.recall(key, pupil_x, pupil_y)
-    from_last = None if last is None else aim.launch_again(last)
-    # With nothing to start from, or a start that led nowhere, aim afresh.
-    launched = aim.launch(pupil_x, pupil_y) if from_last is None else from_last
-    if aim.solution is not None:
-        memory.solutions[key] = aim.solution
+        launched = aim.launch(pupil_x, pupil_y)
+    else:
+        key = (stop.element_index, aim.beams, len(lights), pupil_x.size)
+        last = memory.recall(key, pupil_x, pupil_y)
+        from_last = None if last is None else aim.launch_again(last)
+        # With nothing to start from, or a start that led nowhere, aim afresh.
+        launched = aim.launch(pupil_x, pupil_y) if from_last is None else from_last
+        if aim.solution is not None:
+            memory.solutions[key] = aim.solution
+    if aim_optic is not optic:
+        _move_to_optic(launched, local_z(state, optic, 0.0) - local_z(aimed_by, aim_optic, 0.0))
     return launched, unaimable()
+
+
+def _aiming(state: OpticalState, optic: Optic) -> tuple[OpticalState, Optic]:
+    """The design that aims the fields (``stop.aiming_design``) and its Optiland system:
+    ``state`` and ``optic`` themselves, unless ``state`` is cut off at its evaluation plane in
+    front of the stop the fields fill (#245). The whole design's system is then built once and
+    kept on the cut-off state."""
+    aimed_by = aiming_design(state)
+    if aimed_by is state:
+        return state, optic
+    assert isinstance(state, EvaluatedState)  # only a cut-off design is aimed by another
+    if state.whole_optic is None:
+        state.whole_optic = build_optic(aimed_by)
+    return aimed_by, cast(Optic, state.whole_optic)
+
+
+def _move_to_optic(bundles: list[RealRays], shift_mm: float) -> None:
+    """Move launched rays along z by ``shift_mm``: from the local z of the system that aimed
+    them to that of the system that traces them (the same plane of the bench). Nothing moves
+    while both start at the same surface, as they do when the evaluation plane is behind the
+    first lens."""
+    if shift_mm == 0.0:
+        return
+    for rays in bundles:
+        rays.z = rays.z + shift_mm
 
 
 def unaimable_fields(state: OpticalState, optic: Optic) -> list[int]:
     """The numbers of the bench's fields that cannot fill the stop, and so are launched as
     described. Empty if the fields are not asked to fill it."""
-    stop = filled_stop(state)
+    aimed_by, aim_optic = _aiming(state, optic)
+    stop = filled_stop(aimed_by)
     if stop is None:
         return []
-    aim = _Aim(state, state.fields, optic, stop)
+    aim = _Aim(aimed_by, state.fields, aim_optic, stop)
     aim.find_chiefs()
     return [number for number, aimable in enumerate(aim.aimable) if not aimable]
 
@@ -304,27 +389,38 @@ def launch_beam(
     optiland.rays.RealRays
         Rays ready for ``optic.surfaces.trace``.
     """
-    radius_mm = beam.diameter_mm / 2.0
     vergence_per_mm = beam.vergence_dioptres / 1000.0
+    pupil_x, pupil_y = vignetted_pupil(beam, pupil_x, pupil_y)
 
     # Where each ray crosses the reference plane, and its slopes there.
-    if state.scan_mirror.enabled:  # the mirror's outline sets the beam, not its description
-        angle_x_deg = beam.angle_x_deg if isinstance(beam, TiltedBeam) else 0.0
+    missed_mirror = None  # rays of an underfilled laser that miss the mirror's face
+    if state.scan_mirror.enabled:  # the mirror sets the beam, not its description
         reflected = scan_mirror.mirror_rays(
-            state, pupil_x, pupil_y, beam.angle_deg, vergence_per_mm, angle_x_deg
+            state, pupil_x, pupil_y, beam.angle_deg, vergence_per_mm, beam.angle_x_deg
         )
-        x_at_reference, y_at_reference = reflected.x, reflected.y
+        # The mirror's own beams have no offset; a tolerance analysis gives one to move the
+        # scanner across the axis (``perturbation.moved_light``, #254).
+        x_at_reference = reflected.x + beam.offset_x_mm
+        y_at_reference = reflected.y + beam.offset_mm
         slope_x, slope_y = reflected.slope_x, reflected.slope_y
+        missed_mirror = ~reflected.hits_face
     else:
-        x_at_reference = pupil_x * radius_mm
-        y_at_reference = beam.offset_mm + pupil_y * radius_mm
-        slope_x = _slope_x(beam) - vergence_per_mm * pupil_x * radius_mm
-        slope_y = np.tan(np.radians(beam.angle_deg)) - vergence_per_mm * pupil_y * radius_mm
+        # A beam round across itself is longer where it crosses the plane (a circle at right
+        # angles to the beam, cut by the plane: ``_section_offsets``). The vergence aims every
+        # ray at the same point 1/V beyond the plane, so it works from the ray's height there.
+        from_centre_x, from_centre_y = _section_offsets(beam, pupil_x, pupil_y)
+        x_at_reference = beam.offset_x_mm + from_centre_x
+        y_at_reference = beam.offset_mm + from_centre_y
+        slope_x = _slope_x(beam) - vergence_per_mm * from_centre_x
+        slope_y = _slope_y(beam) - vergence_per_mm * from_centre_y
 
     wavelengths_um = np.full(pupil_x.size, beam.wavelength_um)
-    return _rays_through_reference(
+    rays = _rays_through_reference(
         state, optic, x_at_reference, y_at_reference, slope_x, slope_y, wavelengths_um
     )
+    if missed_mirror is not None and missed_mirror.any():
+        rays.i = np.where(missed_mirror, 0.0, rays.i)  # blocked, as Optiland marks them
+    return rays
 
 
 def _rays_through_reference(
@@ -342,7 +438,7 @@ def _rays_through_reference(
     distance_back_mm = state.beam_reference_z() - AXIS_START_Z
     start_x = x_at_reference - slope_x * distance_back_mm
     start_y = y_at_reference - slope_y * distance_back_mm
-    start_z = np.full(x_at_reference.shape, _local_z(state, optic, AXIS_START_Z))
+    start_z = np.full(x_at_reference.shape, local_z(state, optic, AXIS_START_Z))
 
     # Direction cosines: the slope vector (dx/dz, dy/dz, 1), normalised.
     length = np.sqrt(slope_x**2 + slope_y**2 + 1.0)
@@ -367,11 +463,19 @@ def launch_from_point(
 ) -> RealRays:
     """Optiland rays for one object point, starting at the point on the source plane.
 
-    The chief ray (pupil point 0, 0) is aimed at the centre of the first lens's front vertex
-    (straight along the axis if the point is on the lens's vertex plane). The other rays fill
-    a cone of half-angle asin(NA) about it: a ray at normalised pupil point (px, py) has
-    direction cosines (NA px, NA py) relative to the chief ray. This samples the cone evenly in
-    the sine of the angle, as an object-space NA is defined (the sine condition).
+    The rays are launched as Zemax launches them with ray aiming off: the entrance pupil is
+    the plane of the first lens's front vertex, and the ray at normalised pupil point (px, py)
+    runs from the object point to (px R, py R) on that plane, centred on the axis, with
+    R = d tan(asin(NA / n)), d the distance from the object plane to the pupil plane and NA / n
+    the sine of the half-angle of the cone on axis. The pupil is filled evenly in height, so the
+    on-axis marginal ray has sine of its angle NA / n (as an object-space NA is defined) but
+    tan(angle), not sin(angle), is even in px. The chief ray (0, 0) goes to the pupil's centre
+    (straight along the axis if the point is on the pupil plane or behind it). An off-axis
+    point sees the pupil disc obliquely, so its cone is not round.
+
+    A point on or behind the pupil plane (a virtual object) has no pupil plane to launch to,
+    and is given a circular cone about its chief ray, even in the sine of the angle:
+    direction cosines (NA / n px, NA / n py) about the chief ray.
 
     Parameters
     ----------
@@ -389,40 +493,47 @@ def launch_from_point(
     optiland.rays.RealRays
         Rays ready for ``optic.surfaces.trace``.
     """
-    # The chief ray's direction, (chief_x, chief_y, chief_z), a unit vector.
     distance_to_lens_mm = state.first_lens_z() - state.source_z
-    chief = np.array([-point.height_x_mm, -point.height_y_mm, distance_to_lens_mm])
-    if distance_to_lens_mm <= 0.0:
-        chief = np.array([0.0, 0.0, 1.0])
-    chief_x, chief_y, chief_z = chief / np.linalg.norm(chief)
-
-    # Each ray's direction about the chief ray, as if the chief ray were along the axis. The
-    # NA is n sin(theta) in the medium the point is in (``media``).
+    # The NA is n sin(theta) in the medium the point is in (``media``).
     index = medium_index(state.medium_at_source(), point.wavelength_nm)
-    across_x = point.numerical_aperture / index * pupil_x
-    across_y = point.numerical_aperture / index * pupil_y
-    along = np.sqrt(1.0 - across_x**2 - across_y**2)
-
-    # Rotate those directions so that the axis turns onto the chief ray. This is Rodrigues'
-    # rotation about the axis z x chief, written out for the vector (across_x, across_y,
-    # along); it needs chief_z > 0, which holds for any point in front of the lens.
-    sideways = chief_x * across_x + chief_y * across_y
-    rodrigues_factor = 1.0 / (1.0 + chief_z)
-    direction_x = across_x + chief_x * along - chief_x * sideways * rodrigues_factor
-    direction_y = across_y + chief_y * along - chief_y * sideways * rodrigues_factor
-    direction_z = along - sideways - (chief_x**2 + chief_y**2) * along * rodrigues_factor
+    sine = point.numerical_aperture / index
+    if distance_to_lens_mm > 0.0:
+        # Zemax's pupil: from the point to (px R, py R) on the entrance pupil plane.
+        pupil_radius_mm = distance_to_lens_mm * sine / np.sqrt(1.0 - sine**2)
+        slope_x = (pupil_x * pupil_radius_mm - point.height_x_mm) / distance_to_lens_mm
+        slope_y = (pupil_y * pupil_radius_mm - point.height_y_mm) / distance_to_lens_mm
+        length = np.sqrt(slope_x**2 + slope_y**2 + 1.0)
+        direction_x, direction_y, direction_z = slope_x / length, slope_y / length, 1.0 / length
+    else:
+        direction_x, direction_y = sine * pupil_x, sine * pupil_y
+        direction_z = np.sqrt(1.0 - direction_x**2 - direction_y**2)
 
     ray_count = pupil_x.size
     return RealRays(
         x=np.full(ray_count, point.height_x_mm),
         y=np.full(ray_count, point.height_y_mm),
-        z=np.full(ray_count, _local_z(state, optic, state.source_z)),
+        z=np.full(ray_count, local_z(state, optic, state.source_z)),
         L=direction_x,
         M=direction_y,
         N=direction_z,
         intensity=np.ones(ray_count),
         wavelength=np.full(ray_count, point.wavelength_um),
     )
+
+
+def _pupil_signs(slopes: np.ndarray) -> np.ndarray:
+    """(+1, +1), or -1 in x and/or y where the stop is an inverted image of the entrance pupil.
+
+    A pupil point means a place in the entrance pupil, as in Zemax, where its sign is
+    kept whatever the system does after. The stop is the entrance pupil's image, upright or
+    inverted (a relay before the stop turns it round). An inverted stop's (px, py) is then
+    at (-px, -py) of the stop. Whether it is inverted is read from how a ray's place on the
+    stop follows the ray's unknowns (``_Aim``): they are where the ray is at the source plane,
+    or its slopes there, which carry the entrance pupil's sign. ``slopes`` holds
+    the matrices (n x 2 x 2) of some rays or fields; the sign of the sum of each diagonal says.
+    """
+    diagonal = np.nansum(np.diagonal(slopes, axis1=-2, axis2=-1), axis=0)
+    return np.where(diagonal < 0.0, -1.0, 1.0)
 
 
 class _Aim:
@@ -448,7 +559,7 @@ class _Aim:
         self.beams = not isinstance(lights[0], ObjectPoint)
         self.wavelengths_um = np.array([light.wavelength_um for light in lights])
         self.step = BEAM_PROBE_STEP_MM if self.beams else POINT_PROBE_STEP_SLOPE
-        self.tolerance_mm = max(AIM_TOLERANCE * stop.radius_mm, MIN_AIM_TOLERANCE_MM)
+        self.tolerance_mm = max(AIM_TOLERANCE * stop.filled_radius_mm, MIN_AIM_TOLERANCE_MM)
         # Until a beam's centre is known, its vergence has nothing to act about, so every
         # probe is a chief ray (``centres`` is None).
         self.centres: np.ndarray | None = None
@@ -478,6 +589,9 @@ class _Aim:
             self.tolerance_mm,
             safe=safe,
         )
+        missed = np.flatnonzero(~reached)
+        if missed.size:
+            self._aim_chiefs_again(missed, reached)
         if self.beams:
             self.centres = self.chiefs.copy()
 
@@ -489,6 +603,33 @@ class _Aim:
         # The most the unknowns must change to cross the whole stop is radius / smallest.
         self.aimable = reached & finite & (smallest * limit > self.stop.radius_mm)
         self.aimable &= smallest > 0.0
+
+    def _aim_chiefs_again(self, missed: np.ndarray, reached: np.ndarray) -> None:
+        """Solve the chief rays of the ``missed`` fields again, from the reaching ray nearest
+        to the centre of the stop, and put the result in ``chiefs``, ``chief_slopes`` and
+        ``reached``.
+
+        The first search starts at the field's own offset, and where the surfaces bend rays
+        steeply there (a ray that grazes a lens's rim, in a wide-angle lens), the slopes
+        measured at the start can have the wrong sign or size. The search then walks off the
+        way that is blocked and stops short, though a chief ray exists (US005899585 at 21 deg).
+        """
+        fields = np.arange(len(self.lights))[missed]
+        start = self._reaching_start(fields, self.chiefs[missed])
+        chief_slopes = aiming.jacobians(self._positions, start, fields, self.step)
+        chiefs, found, chief_slopes = aiming.aim(
+            self._positions,
+            start,
+            np.zeros((missed.size, 2)),
+            chief_slopes,
+            fields,
+            self.tolerance_mm,
+            safe=start,
+        )
+        solved = missed[found]  # one that is not found keeps its first result
+        self.chiefs[solved] = chiefs[found]
+        self.chief_slopes[solved] = chief_slopes[found]
+        reached[solved] = True
 
     def _reaching_start(self, fields: np.ndarray, guesses: np.ndarray) -> np.ndarray:
         """For fields whose first guess is blocked, the unknowns (in the field's plane of
@@ -509,7 +650,7 @@ class _Aim:
         self.find_chiefs()
         aimed = np.flatnonzero(self.aimable)
         rows = np.repeat(aimed, pupil_x.size)
-        targets = self._targets(pupil_x, pupil_y, aimed.size)
+        targets = self._targets(pupil_x, pupil_y, aimed, self.slopes[aimed])
 
         chiefs, slopes = self.chiefs[rows], self.slopes[rows]
         unknowns, on_target = chiefs, np.empty(0, dtype=bool)
@@ -526,11 +667,13 @@ class _Aim:
     def launch_again(self, last: _Solution) -> list[RealRays] | None:
         """As ``launch``, starting from an earlier solution for the same pupil points; None
         if that start loses rays that were aimed then, so that all must be solved afresh."""
-        self.tolerance_mm = max(WARM_AIM_TOLERANCE * self.stop.radius_mm, MIN_AIM_TOLERANCE_MM)
+        self.tolerance_mm = max(
+            WARM_AIM_TOLERANCE * self.stop.filled_radius_mm, MIN_AIM_TOLERANCE_MM
+        )
         field_count = len(self.lights)
         fields = np.arange(field_count)
         rows = np.repeat(fields, last.pupil_x.size)
-        targets = self._targets(last.pupil_x, last.pupil_y, field_count)
+        targets = self._targets(last.pupil_x, last.pupil_y, fields, last.chief_slopes)
 
         # A beam with vergence needs its new chief ray before the others can be placed about
         # it. Otherwise chief rays and the rest are solved together, which saves traces.
@@ -562,7 +705,7 @@ class _Aim:
             )
             self.centres = self.chiefs.copy()
             # Each ray where it was about its chief ray, scaled with the stop.
-            scale = self.stop.radius_mm / last.radius_mm if last.radius_mm > 0.0 else 1.0
+            scale = self.stop.filled_radius_mm / last.radius_mm if last.radius_mm > 0.0 else 1.0
             chiefs = self.chiefs[rows]
             unknowns, on_target, slopes = aiming.aim(
                 self._positions,
@@ -587,16 +730,34 @@ class _Aim:
         self._remember(last.pupil_x, last.pupil_y, unknowns, slopes, on_target)
         return self._launched(last.pupil_x, last.pupil_y, fields, rows, unknowns, on_target)
 
-    def _targets(self, pupil_x: np.ndarray, pupil_y: np.ndarray, field_count: int) -> np.ndarray:
-        """Where the rays of ``field_count`` fields are to cross the stop (rays x 2, mm)."""
-        radius_mm = STOP_FILL_FRACTION * self.stop.radius_mm
-        return radius_mm * np.tile(np.column_stack([pupil_x, pupil_y]), (field_count, 1))
+    def _targets(
+        self, pupil_x: np.ndarray, pupil_y: np.ndarray, fields: np.ndarray, slopes: np.ndarray
+    ) -> np.ndarray:
+        """Where the rays of the fields numbered ``fields`` are to cross the stop (rays x 2, mm):
+        each field's, one after another.
+
+        A beam's vignetting factors choose its window of the pupil (``vignetted_pupil``).
+        ``slopes`` is how a ray's place on the stop changes with its unknowns, for some rays or
+        fields (n x 2 x 2); it says whether the stop is inverted (``_pupil_signs``).
+        """
+        radius_mm = STOP_FILL_FRACTION * self.stop.filled_radius_mm
+        signs = _pupil_signs(slopes)
+        targets = []
+        for number in fields:
+            light = self.lights[number]
+            window_x, window_y = (
+                vignetted_pupil(light, pupil_x, pupil_y)
+                if isinstance(light, BeamField)
+                else (pupil_x, pupil_y)
+            )
+            targets.append(np.column_stack([window_x, window_y]) * signs)
+        return radius_mm * np.concatenate(targets) if targets else np.empty((0, 2))
 
     def _remember(self, pupil_x, pupil_y, unknowns, slopes, on_target) -> None:
         self.solution = _Solution(
             pupil_x=pupil_x.copy(),
             pupil_y=pupil_y.copy(),
-            radius_mm=self.stop.radius_mm,
+            radius_mm=self.stop.filled_radius_mm,  # what the unknowns scale with
             chiefs=self.chiefs,
             chief_slopes=self.chief_slopes,
             unknowns=unknowns,
@@ -633,7 +794,7 @@ class _Aim:
         """Where the search for each field's chief ray starts."""
         if self.beams:
             beams = [light for light in self.lights if isinstance(light, BeamField)]
-            return np.array([[0.0, beam.offset_mm] for beam in beams])
+            return np.array([[beam.offset_x_mm, beam.offset_mm] for beam in beams])
         points = [light for light in self.lights if isinstance(light, ObjectPoint)]
         distance_mm = self.state.first_lens_z() - self.state.source_z
         if distance_mm <= 0.0:
@@ -656,7 +817,7 @@ class _Aim:
             return RealRays(
                 x=heights[:, 0],
                 y=heights[:, 1],
-                z=np.full(rows.size, _local_z(self.state, self.optic, self.state.source_z)),
+                z=np.full(rows.size, local_z(self.state, self.optic, self.state.source_z)),
                 L=unknowns[:, 0] / length,
                 M=unknowns[:, 1] / length,
                 N=1.0 / length,
@@ -664,7 +825,7 @@ class _Aim:
                 wavelength=wavelengths_um,
             )
         beams = [light for light in self.lights if isinstance(light, BeamField)]
-        tangent = np.tan(np.radians([beam.angle_deg for beam in beams]))[rows]
+        tangent = np.array([_slope_y(beam) for beam in beams])[rows]
         vergence_per_mm = np.array([beam.vergence_dioptres / 1000.0 for beam in beams])[rows]
         centres = unknowns if self.centres is None else self.centres[rows]
         tangent_x = np.array([_slope_x(beam) for beam in beams])[rows]
@@ -689,7 +850,7 @@ class _Aim:
         return np.column_stack([np.asarray(rays.x, dtype=float), np.asarray(rays.y, dtype=float)])
 
 
-def _local_z(state: OpticalState, optic: Optic, bench_z: float) -> float:
+def local_z(state: OpticalState, optic: Optic, bench_z: float) -> float:
     """Optiland's local z of a plane at ``bench_z`` on the bench.
 
     Optiland's z has its own origin, anchored on its first surface, which is at
@@ -725,7 +886,8 @@ def beam_at_first_lens(state: OpticalState, beam: BeamField) -> BeamField:
         beam,
         diameter_mm=beam.diameter_mm * abs(width_factor),
         vergence_dioptres=beam.vergence_dioptres / width_factor,
-        offset_mm=beam.offset_mm + distance_mm * float(np.tan(np.radians(beam.angle_deg))),
+        offset_mm=beam.offset_mm + distance_mm * _slope_y(beam),
+        offset_x_mm=beam.offset_x_mm + distance_mm * _slope_x(beam),
     )
 
 

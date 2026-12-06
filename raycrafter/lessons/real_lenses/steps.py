@@ -109,13 +109,14 @@ def edge_ray_um(end: int):
 
 
 def tangential_focus_mm(bench) -> float:
-    """How far in front of the image plane (mm) the fan in the plane of the diagram focuses
-    at 10°."""
+    """How far in front of the image plane (mm) rays close to the chief ray, in the plane of the
+    diagram, focus at 10°."""
     return -float(bench.field_curvature(ON_AXIS).tangential_shift[-1])
 
 
 def sagittal_focus_mm(bench) -> float:
-    """How far in front of the image plane (mm) the fan across the diagram focuses at 10°."""
+    """How far in front of the image plane (mm) rays close to the chief ray, across the diagram,
+    focus at 10°."""
     return -float(bench.field_curvature(ON_AXIS).sagittal_shift[-1])
 
 
@@ -179,11 +180,11 @@ STEPS = [
         build=singlet,
         plots=("spot_diagram", "ray_fan", "field_curvature"),
         checks=(
-            *spot_checks("13.2 µm", "41.9 µm", "145.6 µm"),
+            *spot_checks("13.2 µm", "41.8 µm", "145.6 µm"),
             Check(spherical_um, "27 µm"),
             Check(colour_shift_mm, "0.75 mm"),
             Check(rms_um(ON_AXIS_BLUE), "40.1 µm"),
-            *off_axis_checks("2.37 mm", "1.12 mm", "63.2 µm"),
+            *off_axis_checks("1.81 mm", "0.60 mm", "63.2 µm"),
             Check(edge_ray_um(-1), "123 µm"),
             Check(edge_ray_um(0), "442 µm"),
             Check(distortion_percent, "0.21%"),
@@ -193,9 +194,9 @@ STEPS = [
         build=achromat,
         plots=("focal_rays", "ray_fan", "field_curvature"),
         checks=(
-            *spot_checks("2.0 µm", "35.9 µm", "146.4 µm"),
+            *spot_checks("2.1 µm", "35.9 µm", "146.4 µm"),
             Check(colour_shift_mm, "0.12 mm"),
-            *off_axis_checks("2.52 mm", "1.17 mm", "49.7 µm"),
+            *off_axis_checks("2.43 mm", "1.08 mm", "49.7 µm"),
             Check(edge_ray_um(-1), "272 µm"),
             Check(edge_ray_um(0), "272 µm"),
             Check(distortion_percent, "0.16%"),
@@ -207,7 +208,7 @@ STEPS = [
         checks=(
             *spot_checks("4.6 µm", "37.8 µm", "133.4 µm"),
             Check(colour_shift_mm, "0.04 mm"),
-            *off_axis_checks("2.19 mm", "1.11 mm", "57.9 µm"),
+            *off_axis_checks("1.97 mm", "0.92 mm", "57.9 µm"),
             Check(distortion_percent, "0.53%"),
         ),
     ),

@@ -5,28 +5,32 @@ so the user needs a way to see which number is which. This small, non-modal wind
 lenses and apertures (index, name, where they sit on the axis, and details such as a lens's
 vendor, diameter and focal length), the fields and the image plane, and keeps the positions up
 to date while elements are dragged. Clicking a row highlights that item in the side view. The selected
-element or fields can be deleted from here; nothing else is edited.
+element or fields can be deleted from here, and an element named by double-clicking its name
+(#109); nothing else is edited.
 
-The window shows the model; it does not change it. Highlighting and deleting are requested
-with signals, which the main window carries out.
+The window shows the model; it does not change it. Highlighting, deleting and naming are
+requested with signals, which the main window carries out.
 """
 
 from __future__ import annotations
 
-from PyQt6.QtCore import Qt, pyqtSignal
-from PyQt6.QtGui import QKeyEvent
+from PyQt6.QtCore import QModelIndex, QPointF, QSize, Qt, pyqtSignal
+from PyQt6.QtGui import QColor, QKeyEvent, QPainter, QPen
 from PyQt6.QtWidgets import (
     QAbstractItemView,
     QDialog,
     QHBoxLayout,
-    QLabel,
-    QPushButton,
+    QLineEdit,
+    QStyledItemDelegate,
+    QStyleOptionViewItem,
+    QToolButton,
     QTreeWidget,
     QTreeWidgetItem,
     QVBoxLayout,
     QWidget,
 )
 
+from raycrafter import palette
 from raycrafter.core.field_colours import field_colours
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.plot_geometry import (
@@ -45,11 +49,19 @@ from raycrafter.core.state import (
     PlacedMirror,
 )
 from raycrafter.gui.field_editor import colour_swatch
+from raycrafter.gui.tool_icons import delete_icon
 
 COLUMNS = ["Index", "Item", "z (mm)", "Details"]
 ELEMENT, FIELD, IMAGE = "element", "field", "image"  # the kinds of row
 ROW_KIND_ROLE = Qt.ItemDataRole.UserRole  # where each row keeps (kind, index)
+NAME_ROLE = Qt.ItemDataRole.UserRole + 1  # an element's name cell keeps (label, usual name)
+NAME_COLUMN = 1
 WINDOW_SIZE_PX = (720, 360)
+WINDOW_MARGIN_PX = 6  # round the list, which takes the rest of the window
+DELETE_ICON_PX = 14
+SECTION_GAP_FRACTION = 1 / 3  # extra room above a later section, as a share of a row's height
+SECTION_RULE_PX = 2  # the line that closes a section, above the next one's heading
+INDEX_TIP = "The indices the Python API and AI agents use, e.g. bench.elements[0] or element=0"
 
 
 def part_details(element: AnyElement, focal_length_mm: float | None) -> list[str]:
@@ -99,7 +111,8 @@ def element_rows(
         position = f"{element.z:.1f}"
         if element.thickness > 0.0:
             position += f" – {element.back_z:.1f}"
-        name = "Aperture" if isinstance(element, PlacedAperture) else element.name
+        usual_name = "Aperture" if isinstance(element, PlacedAperture) else element.usual_name
+        name = element.label or usual_name
         rows.append((ELEMENT, index, [str(index), name, position, ", ".join(details)]))
     return rows
 
@@ -111,7 +124,10 @@ def field_rows(state: OpticalState) -> list[tuple[str, int, list[str]]]:
         if isinstance(light, ObjectPoint):
             where = f"{field_position_text(light)}, NA {light.numerical_aperture:g}"
         else:
-            where = f"{light.diameter_mm:g} mm wide, {light.angle_deg:g}°"
+            angle = f"{light.angle_deg:g}°"
+            if light.angle_x_deg != 0.0:
+                angle = f"y {angle}, x {light.angle_x_deg:g}°"
+            where = f"{light.diameter_mm:g} mm wide, {angle}"
         details = f"{where}, {light.wavelength_nm:g} nm" + (
             ", selected" if index == state.selected_field_index else ""
         )
@@ -119,8 +135,68 @@ def field_rows(state: OpticalState) -> list[tuple[str, int, list[str]]]:
     return rows
 
 
+class BenchRowDelegate(QStyledItemDelegate):
+    """Draws the bench list's rules, which Qt's tree has no setting for.
+
+    The list is in sections ("Elements", "Fields", "Other"), each a top-level row with its
+    rows inside it. A faint line follows each column but the last, on every row except the
+    headings, and each heading after the first has a third of a row more room above it, under
+    a heavier line that closes the section before.
+    """
+
+    def sizeHint(self, option: QStyleOptionViewItem, index: QModelIndex) -> QSize:
+        """The usual size; a heading after the first is taller by ``SECTION_GAP_FRACTION``."""
+        size = super().sizeHint(option, index)
+        if is_later_heading(index):
+            size.setHeight(round(size.height() * (1.0 + SECTION_GAP_FRACTION)))
+        return size
+
+    def setEditorData(self, editor: QWidget, index: QModelIndex) -> None:
+        """An element's name is edited as its label: blank shows its usual name, greyed."""
+        names = index.data(NAME_ROLE)
+        if names is None or not isinstance(editor, QLineEdit):
+            super().setEditorData(editor, index)
+            return
+        label, usual_name = names
+        editor.setText(label)
+        editor.setPlaceholderText(usual_name)
+
+    def paint(self, painter: QPainter, option: QStyleOptionViewItem, index: QModelIndex) -> None:
+        """The cell as usual (the heading's text at the bottom of its taller row), then its
+        rules."""
+        rect = option.rect
+        if is_later_heading(index):
+            option = QStyleOptionViewItem(option)
+            extra_px = round(rect.height() * SECTION_GAP_FRACTION / (1.0 + SECTION_GAP_FRACTION))
+            option.rect = rect.adjusted(0, extra_px, 0, 0)
+        super().paint(painter, option, index)
+
+        painter.save()
+        last_column = index.column() == index.model().columnCount() - 1
+        if not is_heading(index) and not last_column:
+            painter.setPen(QPen(QColor(palette.TABLE_RULE), 1))
+            right = rect.right() + 0.5
+            painter.drawLine(QPointF(right, rect.top()), QPointF(right, rect.bottom() + 1))
+        if is_later_heading(index):
+            painter.setPen(QPen(QColor(palette.BORDER), SECTION_RULE_PX))
+            top = rect.top() + SECTION_RULE_PX / 2
+            painter.drawLine(QPointF(rect.left(), top), QPointF(rect.right() + 1, top))
+        painter.restore()
+
+
+def is_heading(index: QModelIndex) -> bool:
+    """True for a cell of a section heading: every top-level row is one."""
+    return not index.parent().isValid()
+
+
+def is_later_heading(index: QModelIndex) -> bool:
+    """True for a cell of a section heading other than the first."""
+    return is_heading(index) and index.row() > 0
+
+
 class BenchViewer(QDialog):
-    """A read-only list of the elements, fields and image plane, with their API indices.
+    """A list of the elements, fields and image plane, with their API indices; only the
+    elements' names can be edited.
 
     Parameters
     ----------
@@ -138,11 +214,14 @@ class BenchViewer(QDialog):
         Delete this element.
     delete_fields_requested(list)
         Delete these fields.
+    name_requested(int, str)
+        Give this element the name typed (blank: its usual name).
     """
 
     highlight_requested = pyqtSignal(object, object)
     delete_element_requested = pyqtSignal(int)
     delete_fields_requested = pyqtSignal(list)
+    name_requested = pyqtSignal(int, str)
 
     def __init__(self, model: OpticalModel, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -154,41 +233,52 @@ class BenchViewer(QDialog):
         self.setModal(False)
         self.resize(*WINDOW_SIZE_PX)
 
-        explanation = QLabel(
-            "Indices are those used by the Python API and AI agents, "
-            "e.g. bench.elements[0] or element=0."
-        )
-        explanation.setWordWrap(True)
-
         self.tree = QTreeWidget()
+        self.tree.setObjectName("benchTree")  # its row colours are in raycrafter.gui.style
         self.tree.setHeaderLabels(COLUMNS)
+        self.tree.headerItem().setToolTip(0, INDEX_TIP)
         self.tree.setRootIsDecorated(False)
+        self.tree.setAlternatingRowColors(True)
+        self.tree.setItemDelegate(BenchRowDelegate(self.tree))
         self.tree.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
+        # Only an element's name is edited, by double-clicking it (on_double_click).
+        self.tree.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.element_section = QTreeWidgetItem(["", "Elements"])
         self.field_section = QTreeWidgetItem(["", "Fields"])
+        # Whatever is neither an element nor a field: for now, the image plane.
+        self.other_section = QTreeWidgetItem(["", "Other"])
         self.image_row = QTreeWidgetItem(["", "Image plane"])
         self.image_row.setData(0, ROW_KIND_ROLE, (IMAGE, 0))
-        for section in (self.element_section, self.field_section):
+        self.other_section.addChild(self.image_row)
+        self.sections = [self.element_section, self.field_section, self.other_section]
+        for section in self.sections:
             section.setFlags(Qt.ItemFlag.ItemIsEnabled)  # a heading: not selectable
             font = section.font(1)
             font.setBold(True)
             section.setFont(1, font)
-        self.tree.addTopLevelItems([self.element_section, self.field_section, self.image_row])
-        self.element_section.setExpanded(True)
-        self.field_section.setExpanded(True)
+        self.tree.addTopLevelItems(self.sections)
+        for section in self.sections:
+            section.setExpanded(True)
 
-        self.delete_button = QPushButton("Delete")
+        self.delete_button = QToolButton()
+        self.delete_button.setObjectName("deleteButton")
+        self.delete_button.setIcon(delete_icon(DELETE_ICON_PX))
+        self.delete_button.setIconSize(QSize(DELETE_ICON_PX, DELETE_ICON_PX))
+        self.delete_button.setAutoRaise(True)
         self.delete_button.setToolTip("Delete the selected element or fields (Del)")
         buttons = QHBoxLayout()
         buttons.addStretch(1)
         buttons.addWidget(self.delete_button)
 
         layout = QVBoxLayout(self)
-        layout.addWidget(explanation)
-        layout.addWidget(self.tree)
+        layout.setContentsMargins(*[WINDOW_MARGIN_PX] * 4)
+        layout.setSpacing(2)
+        layout.addWidget(self.tree, stretch=1)
         layout.addLayout(buttons)
 
         self.tree.itemSelectionChanged.connect(self.on_selection_changed)
+        self.tree.itemDoubleClicked.connect(self.on_double_click)
+        self.tree.itemChanged.connect(self.on_item_changed)
         self.delete_button.clicked.connect(self.delete_selected)
 
     # ------------------------------------------------------------------ showing the bench
@@ -247,6 +337,13 @@ class BenchViewer(QDialog):
                 if row.text(column) != text:  # most rows are unchanged on most updates, and
                     # setting a text, even to the same value, makes the list repaint
                     row.setText(column, text)
+            if kind == ELEMENT:
+                element = self.model.state.elements[index]
+                usual_name = texts[NAME_COLUMN] if not element.label else element.usual_name
+                names = (element.label, usual_name)
+                if row.data(NAME_COLUMN, NAME_ROLE) != names:
+                    row.setData(NAME_COLUMN, NAME_ROLE, names)
+                row.setFlags(row.flags() | Qt.ItemFlag.ItemIsEditable)
             if kind == FIELD:
                 colour = colours[index]
                 if row.data(1, ROW_KIND_ROLE) != colour:  # remember it, to redraw only on change
@@ -290,6 +387,19 @@ class BenchViewer(QDialog):
             field_index = field_indices[0] if field_indices else None
         self.highlight_requested.emit(element_index, field_index)
         self.update_delete_button()
+
+    def on_double_click(self, row: QTreeWidgetItem, column: int) -> None:
+        """Double-clicking an element's name opens it for editing."""
+        kind = row.data(0, ROW_KIND_ROLE)
+        if column == NAME_COLUMN and kind is not None and kind[0] == ELEMENT:
+            self.tree.editItem(row, NAME_COLUMN)
+
+    def on_item_changed(self, row: QTreeWidgetItem, column: int) -> None:
+        """The user typed a name: ask for it to be given. (The list's own updates are made
+        with its signals blocked, so they do not come here.)"""
+        kind = row.data(0, ROW_KIND_ROLE)
+        if column == NAME_COLUMN and kind is not None and kind[0] == ELEMENT:
+            self.name_requested.emit(kind[1], row.text(NAME_COLUMN))
 
     def update_delete_button(self) -> None:
         """Delete is possible for one element, or for fields as long as one field would remain."""

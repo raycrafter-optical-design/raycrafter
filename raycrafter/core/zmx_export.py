@@ -20,8 +20,12 @@ It is surface 1, so every later surface has a number one higher than in RayCraft
 If the output is afocal (``availability.has_afocal_output``), the file ticks Zemax's "Afocal
 Image Space", so that its distortion is measured on the angles of the leaving rays.
 
-A Gaussian beam profile is written as Zemax's Gaussian pupil apodization with factor 1
-(``set_gaussian_apodization``), where the file's entrance pupil is the beam's edge.
+A Gaussian beam profile is written as Zemax's Gaussian pupil apodization, with the factor
+that gives its fill factor (``set_gaussian_apodization``), where the file's entrance pupil is
+the beam's edge.
+
+A gap's medium is the glass of the surface in front of it, and is written as a model glass
+(``zmx_media``, which says how a window's material and the image's medium are written too).
 
 Fold mirrors are not in the system Optiland writes (a mirror changes no distance). Their
 folds are put into the corrected text as the last step, by ``zmx_fold_export``: a coordinate
@@ -39,15 +43,16 @@ from pathlib import Path
 import numpy as np
 from optiland.fileio import save_zemax_file
 from optiland.geometries import EvenAsphere
-from optiland.materials import AbbeMaterial
 from optiland.optic import Optic
 
 from raycrafter.core import ray_launch
 from raycrafter.core.availability import has_afocal_output
 from raycrafter.core.beam_profile import is_gaussian
+from raycrafter.core.glass_catalogues import find_glass
 from raycrafter.core.image_surface import (
     image_shape,
 )
+from raycrafter.core.model_glass import ZemaxModelGlass
 from raycrafter.core.optic_builder import (
     build_optic_for_beam,
     build_optic_for_object,
@@ -56,6 +61,13 @@ from raycrafter.core.optic_builder import (
 from raycrafter.core.state import BeamField, ObjectPoint, OpticalState, PlacedLens
 from raycrafter.core.stop import filled_stop
 from raycrafter.core.zmx_fold_export import check_foldable, insert_folds, without_mirrors
+from raycrafter.core.zmx_import_surfaces import MATERIAL_MARKER, MEDIUM_MARKER
+from raycrafter.core.zmx_media import (
+    medium_surface_numbers,
+    named_materials,
+    named_model_glasses,
+    window_catalogues,
+)
 from raycrafter.core.zmx_toroid import write_image_toroid
 from raycrafter.lenscatalog import vendors
 
@@ -68,8 +80,8 @@ def save_zmx(state: OpticalState, file_path: str) -> None:
 
     Fold mirrors are left out of the system Optiland writes, and put into its text last
     (``zmx_fold_export``). A design that cannot be written (a mirror turning the light in a
-    direction other than up, down, towards or away) raises ``ValueError``, and no file is
-    written.
+    direction other than up, down, towards or away, or a black box) raises ``ValueError``,
+    and no file is written.
 
     Parameters
     ----------
@@ -79,6 +91,12 @@ def save_zmx(state: OpticalState, file_path: str) -> None:
         Where to write the file.
     """
     check_foldable(state)
+    boxes = [lens.name for lens in state.lenses if lens.is_black_box]
+    if boxes:
+        raise ValueError(
+            f"{', '.join(boxes)} cannot be written to a ZMX file: Zemax would need the "
+            "vendor's own black-box file, which RayCrafter does not have"
+        )
     straight = without_mirrors(state)  # a mirror changes no distance; it is added to the text
     optic = _optic_for_export(straight)
     with tempfile.TemporaryDirectory() as folder:
@@ -91,13 +109,20 @@ def save_zmx(state: OpticalState, file_path: str) -> None:
         lines = scratch.read_text(encoding="utf-8").split("\n")
     # First, as it numbers the surfaces as the optic does.
     lines = write_aspheric_coefficients(lines, aspheric_coefficients(optic))
-    lines = write_model_glasses(lines, model_glasses(optic))
+    named_glasses = named_model_glasses(optic)
+    lines = write_model_glasses(lines, {**model_glasses(optic), **named_glasses})
+    lines = mark_materials(lines, named_materials(optic))
+    lines = take_out_image_glass(lines)
+    lines = mark_media(lines, medium_surface_numbers(straight))
+    lines = write_image_aperture(lines, straight.image_semi_aperture_mm)
     lines = fix_semi_diameters(lines)
     lines = write_image_toroid(lines, image_shape(straight))
     lines = set_glass_catalogues(lines, glass_catalogues(straight))
     lines = set_paraxial_opd_mode(lines)
+    lines = set_ray_aiming(lines, real=straight.fields_fill_stop)
+    lines = write_vignetting_factors(lines, straight)
     if writes_gaussian_apodization(straight):
-        lines = set_gaussian_apodization(lines)
+        lines = set_gaussian_apodization(lines, straight.gaussian_fill_factor)
     if has_afocal_output(straight):
         lines = set_afocal_image_space(lines)
     gap_mm = source_plane_stop_gap_mm(straight)
@@ -108,6 +133,48 @@ def save_zmx(state: OpticalState, file_path: str) -> None:
         lines = put_stop_at_source_plane(lines, gap_mm, distance_mm)
     lines = insert_folds(lines, state)  # last: it renumbers the surfaces
     Path(file_path).write_text("\n".join(lines), encoding="utf-8")
+
+
+def exported_tilts(state: OpticalState) -> list[tuple[float, float]]:
+    """The beam angles (y, x) of the exported fields, in their order: each pair of absolute
+    values once, sorted (a bench of round lenses cannot tell the signs)."""
+    return sorted(
+        {
+            (abs(beam.angle_deg), abs(beam.angle_x_deg))
+            for beam in state.fields
+            if isinstance(beam, BeamField)
+        }
+    )
+
+
+def write_vignetting_factors(lines: list[str], state: OpticalState) -> list[str]:
+    """Write the beams' vignetting factors (VDXN, VDYN, VCXN, VCYN, VANN) for each exported
+    field, as those of the first beam with its angles (#222). Nothing changes while no beam
+    has any, so the files of other designs stay as they are."""
+    beams = [light for light in state.fields if isinstance(light, BeamField)]
+    if all(beam.vignetting.is_default for beam in beams):
+        return lines
+    first_with_tilt: dict[tuple[float, float], BeamField] = {}
+    for beam in beams:
+        first_with_tilt.setdefault((abs(beam.angle_deg), abs(beam.angle_x_deg)), beam)
+    columns = {
+        "VDXN": "decenter_x",
+        "VDYN": "decenter_y",
+        "VCXN": "compress_x",
+        "VCYN": "compress_y",
+        "VANN": "angle_deg",
+    }
+    written = []
+    for line in lines:
+        name = line.split(" ", 1)[0]
+        if name in columns:
+            values = [
+                getattr(first_with_tilt[tilt].vignetting, columns[name])
+                for tilt in exported_tilts(state)
+            ]
+            line = f"{name} " + " ".join(f"{value:.16E}" for value in values)
+        written.append(line)
+    return written
 
 
 def _optic_for_export(state: OpticalState) -> Optic:
@@ -124,15 +191,19 @@ def _optic_for_export(state: OpticalState) -> Optic:
         )
         optic = build_optic_for_object(state, selected, field_heights_mm=heights_mm)
     else:
-        field_angles = sorted(
-            {abs(beam.angle_deg) for beam in state.fields if isinstance(beam, BeamField)}
-        )
+        # Each field's angles in y and x (signs dropped: a bench of round lenses cannot tell).
+        angles = exported_tilts(state)
         if source_plane_stop_gap_mm(state) is None:
             # Zemax's object and pupil are at the first lens, so describe the beam there.
             beam = ray_launch.beam_at_first_lens(state, selected)
         else:
             beam = selected  # the pupil is the beam as it is at the source plane
-        optic = build_optic_for_beam(state, beam, field_angles=field_angles)
+        optic = build_optic_for_beam(
+            state,
+            beam,
+            field_angles=[angle_y for angle_y, _ in angles],
+            field_angles_x=[angle_x for _, angle_x in angles],
+        )
     for wavelength_nm in sorted({field.wavelength_nm for field in state.fields}):
         if wavelength_nm != selected.wavelength_nm:
             optic.wavelengths.add(wavelength_nm / 1000.0)
@@ -174,6 +245,9 @@ def put_stop_at_source_plane(
     object_surface = [
         f"  DISZ {distance}" if line.startswith("  DISZ ") else line for line in object_surface
     ]
+    # The beam's gap (source plane to first surface) is in the source medium, which the object
+    # surface's glass names: the new surface carries it on.
+    object_glass = [line for line in object_surface if line.startswith("  GLAS ")]
     stop_surface = [
         "SURF 1",
         "  TYPE STANDARD",
@@ -181,6 +255,7 @@ def put_stop_at_source_plane(
         "  CURV 0.0",
         "  MIRR 2 0",
         f"  DISZ {float(gap_mm)!r}",
+        *object_glass,
     ]
     renumbered = [
         [f"SURF {number}", *surface[1:]] for number, surface in enumerate(later_surfaces, start=2)
@@ -230,33 +305,92 @@ def write_aspheric_coefficients(
     return corrected
 
 
-def model_glasses(optic: Optic) -> dict[int, tuple[float, float]]:
-    """The index and Abbe number of the optic's model glasses, by the number of the surface
-    each follows."""
+def model_glasses(optic: Optic) -> dict[int, tuple[float, float, float]]:
+    """The index, Abbe number and partial dispersion offset of the optic's model glasses, by
+    the number of the surface each follows."""
     return {
-        number: (float(material.index.item()), float(material.abbe.item()))
+        number: (material.index_d, material.abbe_d, material.partial_offset)
         for number, surface in enumerate(optic.surfaces.surfaces)
-        if isinstance(material := surface.material_post, AbbeMaterial)
+        if isinstance(material := surface.material_post, ZemaxModelGlass)
     }
 
 
 def write_model_glasses(
-    lines: list[str], glasses_by_surface: dict[int, tuple[float, float]]
+    lines: list[str], glasses_by_surface: dict[int, tuple[float, float, float]]
 ) -> list[str]:
     """Write each model glass as Zemax writes one: ``GLAS ___BLANK 1 0 nd Vd dPgF ...``.
 
     Optiland 0.6.3 names it ``MODEL``, and gives the index and Abbe number it computes at
-    the primary wavelength rather than the glass's own. The partial dispersion offset (dPgF)
-    is written as 0: RayCrafter does not keep it.
+    the primary wavelength rather than the glass's own.
     """
     corrected: list[str] = []
     for number, block in enumerate(_surface_blocks(lines), start=-1):  # the header is -1
         if number in glasses_by_surface:
-            index_d, abbe_d = glasses_by_surface[number]
-            line = f"  GLAS ___BLANK 1 0 {index_d!r} {abbe_d!r} 0 0 0 0 0 0"
+            index_d, abbe_d, partial_offset = glasses_by_surface[number]
+            line = f"  GLAS ___BLANK 1 0 {index_d!r} {abbe_d!r} {partial_offset!r} 0 0 0 0 0"
             block = [line if old.startswith("  GLAS ") else old for old in block]
         corrected += block
     return corrected
+
+
+def mark_materials(lines: list[str], names_by_surface: dict[int, str]) -> list[str]:
+    """Name the material of each surface whose glass is a fit of one of RayCrafter's own
+    (``MATERIAL_MARKER``, #241), in its comment, so that the importer reads it back as that
+    material: the fitted numbers depend on the design's wavelengths, and two materials can be
+    closer than a fit is to its own."""
+    marked: list[str] = []
+    for number, block in enumerate(_surface_blocks(lines), start=-1):
+        if number in names_by_surface:
+            marker = f"{MATERIAL_MARKER}{names_by_surface[number]}"
+            position = next((n for n, line in enumerate(block) if line.startswith("  COMM ")), None)
+            if position is None:
+                block = [block[0], f"  COMM {marker}", *block[1:]]
+            else:
+                block[position] = f"{block[position]} - {marker}"
+        marked += block
+    return marked
+
+
+def take_out_image_glass(lines: list[str]) -> list[str]:
+    """Remove the glass line of the image surface.
+
+    Optiland gives the image surface the medium the image is in, which it needs to trace the
+    system. Zemax ignores a glass on the image surface: the medium the image is in is the glass
+    of the surface in front of it. Left in, the line would only mislead.
+    """
+    blocks = _surface_blocks(lines)
+    blocks[-1] = [line for line in blocks[-1] if not line.startswith("  GLAS ")]
+    return [line for block in blocks for line in block]
+
+
+def mark_media(lines: list[str], surface_numbers: list[int]) -> list[str]:
+    """Give each surface behind which a medium begins the comment ``MEDIUM_MARKER``.
+
+    A surface that has a comment already keeps it, with the marker after it, so that the
+    importer finds the marker either way (``SurfaceExtras``). Surface numbers are the
+    optic's, which this module's other corrections use too.
+    """
+    marked: list[str] = []
+    # The first block is the file's header, so block n + 1 is surface n.
+    for number, block in enumerate(_surface_blocks(lines), start=-1):
+        if number in surface_numbers:
+            position = next((n for n, line in enumerate(block) if line.startswith("  COMM ")), None)
+            if position is None:
+                block = [block[0], f"  COMM {MEDIUM_MARKER}", *block[1:]]
+            else:
+                block[position] = f"{block[position]} - {MEDIUM_MARKER}"
+        marked += block
+    return marked
+
+
+def write_image_aperture(lines: list[str], semi_aperture_mm: float | None) -> list[str]:
+    """Give the image surface (the last) the clear aperture ``CLAP 0 <radius>`` (#225); nothing
+    changes where the design has none."""
+    if semi_aperture_mm is None:
+        return lines
+    blocks = _surface_blocks(lines)
+    blocks[-1] = [*blocks[-1], f"  CLAP 0.0000000000000000E+00 {semi_aperture_mm:.16E}"]
+    return [line for block in blocks for line in block]
 
 
 def fix_semi_diameters(lines: list[str]) -> list[str]:
@@ -288,23 +422,35 @@ def fix_semi_diameters(lines: list[str]) -> list[str]:
 
 
 def glass_catalogues(state: OpticalState) -> list[str]:
-    """The Zemax glass catalogues the bench's lenses need, each once, in bench order.
+    """The Zemax glass catalogues the bench's lenses and windows need, each once, in bench order.
 
-    They are those named (``GCAT``) in the vendors' own files for the lenses. A bench with
-    no catalogue lens gets ``DEFAULT_GLASS_CATALOGUE``.
+    They are those named (``GCAT``) in the vendors' own files for the lenses, and those that
+    hold a window's material (``zmx_media.window_catalogues``). A lens with no vendor's file
+    (imported from a ZMX file, or a user's own part) adds the catalogue each of its glasses is
+    found in (``glass_catalogues.find_glass``, as the bench looks them up). A bench with none of
+    these gets ``DEFAULT_GLASS_CATALOGUE``.
     """
     catalog = vendors.load_catalog()
     names: list[str] = []
     for element in state.elements:
-        if not isinstance(element, PlacedLens) or element.vendor is None:
+        if not isinstance(element, PlacedLens) or element.is_paraxial or element.is_black_box:
             continue
-        entry = catalog.get(element.part_number, element.vendor)
-        if entry is None:
-            continue  # a user's own part
+        entry = None if element.vendor is None else catalog.get(element.part_number, element.vendor)
+        if entry is None:  # imported, or a user's own part: the catalogues of its glasses
+            names += _lens_glass_catalogues(element)
+            continue
         for line in entry.zmx_text.splitlines():
             if line.startswith("GCAT "):
                 names += line.split()[1:]
+    names += window_catalogues(state)
     return list(dict.fromkeys(names)) or [DEFAULT_GLASS_CATALOGUE]
+
+
+def _lens_glass_catalogues(lens: PlacedLens) -> list[str]:
+    """The catalogue each catalogue glass of a lens is found in, in the order the light meets
+    them; a material that is no catalogue's (a model glass, a medium) adds none."""
+    found = (find_glass(surface.material_after) for surface in lens.surfaces_in_use())
+    return [entry.catalogue for entry in found if entry is not None]
 
 
 def set_glass_catalogues(lines: list[str], catalogues: list[str]) -> list[str]:
@@ -350,24 +496,48 @@ def writes_gaussian_apodization(state: OpticalState) -> bool:
     return not (state.scan_mirror.enabled and filled_stop(state) is None)
 
 
-def set_gaussian_apodization(lines: list[str]) -> list[str]:
-    """Give the file Zemax's Gaussian pupil apodization with factor 1: ``GFAC 1 1``.
+# Zemax's own RAIM lines: word 2 is the aiming (0 off, 2 real); the others are as its files have them.
+RAIM_OFF = "RAIM 0 0 1 1 0 0 0 0 0"
+RAIM_REAL = "RAIM 0 2 1 1 0 1 0 0 0"
+
+
+def set_ray_aiming(lines: list[str], real: bool) -> list[str]:
+    """Write the file's ray aiming: real where the fields fill the stop (that is real aiming,
+    ``OpticalState.fields_fill_stop``), off otherwise (#204).
+
+    The line goes after the glass catalogues (``GCAT``), where Zemax puts it. Importing the
+    file reads it back (``zmx_import_fields.ray_aiming_kind``).
+    """
+    first_surface = next(number for number, line in enumerate(lines) if line.startswith("SURF "))
+    header = [line for line in lines[:first_surface] if not line.startswith("RAIM ")]
+    position = next(
+        (number + 1 for number, line in enumerate(header) if line.startswith("GCAT ")), len(header)
+    )
+    raim = RAIM_REAL if real else RAIM_OFF
+    return [*header[:position], raim, *header[position:], *lines[first_surface:]]
+
+
+def set_gaussian_apodization(lines: list[str], fill_factor: float = 1.0) -> list[str]:
+    """Give the file Zemax's Gaussian pupil apodization: ``GFAC G 1``.
 
     Zemax's amplitude across the pupil is exp(-G rho^2) (rho the normalised pupil radius), so
-    its intensity is exp(-2 G rho^2); G = 1 is RayCrafter's profile, which is 1/e^2 at the edge.
+    its intensity is exp(-2 G rho^2). RayCrafter's is exp(-2 rho^2 / F^2) for a fill factor F
+    (``beam_profile``), so G = 1 / F^2: 1 where the edge is the 1/e^2 radius.
     Optiland 0.6.3 writes no apodization, so Zemax would analyse uniform light.
 
     ``GFAC`` is the factor and then the type (0 none, 1 Gaussian) of the system apodization:
-    Zemax-saved files always carry ``GFAC 0 0``, and a factor and type of 1 read the same in
-    either order. Not yet confirmed in OpticStudio (round_apodization_01).
+    OpticStudio reads ``GFAC 0.25 1`` as Gaussian with factor 0.25 (the ``evaluation`` design
+    ``apodization_gaussian_overfilled``).
     """
+    factor = 1.0 / fill_factor**2
     first_surface = next(number for number, line in enumerate(lines) if line.startswith("SURF "))
     header = [line for line in lines[:first_surface] if not line.startswith("GFAC ")]
     # Before the glass catalogues, where Zemax puts it.
     position = next(
         (number for number, line in enumerate(header) if line.startswith("GCAT ")), len(header)
     )
-    return [*header[:position], "GFAC 1 1", *header[position:], *lines[first_surface:]]
+    gfac = f"GFAC {factor:.10g} 1"
+    return [*header[:position], gfac, *header[position:], *lines[first_surface:]]
 
 
 def set_afocal_image_space(lines: list[str]) -> list[str]:

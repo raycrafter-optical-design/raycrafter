@@ -9,9 +9,15 @@ from raycrafter.api import Bench
 from raycrafter.control.tools import DesignTools
 from raycrafter.core import examples
 from raycrafter.core.model import OpticalModel
+from raycrafter.core.overlays import exit_pupil_distance_mm
+from raycrafter.core.placement import make_paraxial_lens
+from raycrafter.core.state import OpticalState
 from raycrafter.core.wavefront import (
+    _directions_from_sphere,
+    _to_reference_sphere_mm,
     compute_psf,
     pupil_grid,
+    trace_pupil_points,
     trace_wavefronts,
 )
 from raycrafter.report import build_report_html
@@ -60,7 +66,9 @@ def test_defocus_adds_the_wavefront_error_theory_gives():
     expected = shift_mm * numerical_aperture**2 / (4.0 * np.sqrt(3.0)) / (WAVELENGTH_NM * 1e-6)
     added = np.sqrt(defocused.rms_waves**2 - focused.rms_waves**2)
 
-    assert added == pytest.approx(expected, rel=0.01)
+    # The defocused phase is about the exit pupil's sphere, as Zemax measures it (#199), not the
+    # plane waves the textbook defocus assumes: a ray 20 um off the chief ray adds s^2 / 2 R.
+    assert added == pytest.approx(expected, rel=0.03)
 
 
 def test_a_small_error_follows_the_marechal_relation():
@@ -203,7 +211,9 @@ def test_an_ideal_beam_expander_has_a_perfect_wavefront_on_and_off_the_axis():
 def test_a_weak_lens_leaves_the_defocus_theory_gives_against_a_plane_wave():
     """A collimated beam of radius a through a lens of long focal length f leaves with a
     parabolic wavefront, a^2 / 2f from centre to rim. Its RMS over a filled circle is that
-    over 2 sqrt(3); over the grid of rays, that times the spread of r^2 across its points."""
+    over 2 sqrt(3), which the RMS reported gets from its quadrature points (#271). The Strehl
+    ratio is over the grid of rays: the RMS there is that times the spread of r^2 across its
+    points."""
     bench = Bench(empty=True)
     bench.add_paraxial_lens(10000.0, 100.0)
     bench.set_field(0, diameter_mm=2.0, wavelength_nm=WAVELENGTH_NM)
@@ -218,19 +228,138 @@ def test_a_weak_lens_leaves_the_defocus_theory_gives_against_a_plane_wave():
     expected = rim_waves * np.std(x**2 + y**2)
     assert expected == pytest.approx(rim_waves / (2 * np.sqrt(3)), rel=0.02)
     assert sweep.collimated
-    assert sweep.rms_waves[0, 0] == pytest.approx(expected, rel=0.001)
+    assert sweep.rms_waves[0, 0] == pytest.approx(rim_waves / (2 * np.sqrt(3)), rel=1e-4)
     marechal = np.exp(-((2.0 * np.pi * expected) ** 2))
     assert sweep.strehl[0, 0] == pytest.approx(marechal, abs=0.001)
 
 
-def test_a_diverging_output_has_neither():
+def test_an_image_plane_far_from_focus_has_the_wavefront_but_no_psf():
+    """#218: Zemax gives a wavefront map wherever the image plane is, a large defocus being a large
+    error. An ideal lens of 100 mm focuses 10 mm of light 150 mm in front of a plane at z = 350:
+    the wave there has the curvature of a sphere about the focus, the reference sphere that of one
+    about the image (radius 250 mm, the lens being the exit pupil). The defocus is a rim of
+    (a^2 / 2) (1 / 100 - 1 / 250) mm, and the RMS that of a r^2 term over the pupil. The PSF is
+    refused, because the grid of rays cannot follow so steep a wavefront, and says so; so is the
+    Strehl ratio."""
+    bench = Bench(empty=True)
+    bench.add_paraxial_lens(100.0, 100.0)
+    bench.set_field(0, diameter_mm=10.0, wavelength_nm=WAVELENGTH_NM)
+    bench.set_image_z(350.0)
+    rim_waves = (5.0**2 / 2.0) * (1.0 / 100.0 - 1.0 / 250.0) / (WAVELENGTH_NM * 1e-6)
+    # The spread of r^2 over a filled circle. The spheres' sag has a quartic term too, 0.13 % of
+    # the rim here, which the RMS is below this by (the grid's was 0.1 % below the circle's).
+    expected = rim_waves / (2.0 * np.sqrt(3.0))
+
+    psf = bench.psf()
+    sweep = bench.wavefront_vs_field(max_angle_deg=1.0, points=2)
+
+    assert psf.unavailable_reason.startswith("No diffraction image: the image plane is far from")
+    assert "RMS wavefront error is given" in psf.unavailable_reason
+    assert psf.rms_wavefront_waves == pytest.approx(expected, rel=2e-3)
+    assert not sweep.unavailable_reason and not sweep.collimated
+    assert sweep.rms_waves[0, 0] == pytest.approx(psf.rms_wavefront_waves, rel=1e-6)
+    assert np.isnan(sweep.strehl).all()
+    assert any("far from any focus" in note for note in sweep.notes)
+
+
+def test_a_diverging_output_has_a_wavefront_too():
     bench = Bench(empty=True)
     bench.add_paraxial_lens(-100.0, 100.0)
     bench.set_field(0, diameter_mm=10.0)
 
-    assert "far from any focus" in bench.psf().unavailable_reason
+    psf = bench.psf()
     sweep = bench.wavefront_vs_field(max_angle_deg=2.0, points=3)
-    assert "not collimated" in sweep.unavailable_reason and sweep.strehl.size == 0
+
+    assert "far from any focus" in psf.unavailable_reason and psf.rms_wavefront_waves > 1.0
+    assert not sweep.unavailable_reason and sweep.rms_waves.shape == (1, 3)
+    assert np.isfinite(sweep.rms_waves).all()
+
+
+def test_a_ray_that_misses_the_reference_sphere_adds_nothing_to_its_path():
+    """#218: where the exit pupil is nearer the image plane than the light is wide (a relay that
+    images its stop on the image plane: evaluation's ``relay_custom_spha``, pupil 1e-5 mm away,
+    beam 15 mm across), the rays never meet the sphere. Zemax's OPD is then the path to the image
+    plane alone, ray by ray to 0.001 waves, where a plane across each ray added 2 waves at the
+    edge. A ray that meets the sphere still gets the sag, as in ``test_a_ray_beside_the_chief...``."""
+    point = np.array([0.0, 0.0, 0.0])
+    positions = np.array([[0.0, 0.0, 0.0], [0.0, 0.5, 0.0], [0.0, 3.0, 0.0]])
+    # The outer ray leans outwards, so a plane across it would add its distance to the plane.
+    directions = np.array([[0.0, 0.0, 1.0], [0.0, 0.0, 1.0], [0.0, 0.01, 1.0]])
+    directions[2] /= np.linalg.norm(directions[2])
+
+    near = _to_reference_sphere_mm(point, positions, directions, 1.0)
+    tiny = _to_reference_sphere_mm(point, positions, directions, 1e-5)
+
+    assert near[1] == pytest.approx(1.0 - np.sqrt(1.0 - 0.25), abs=1e-12)
+    assert near[2] == 0.0  # 3 mm to the side of a sphere of radius 1 mm
+    assert tiny == pytest.approx([0.0, 0.0, 0.0], abs=1e-12)
+
+
+def test_the_wavefront_steps_by_the_spheres_radius_where_rays_leave_the_sphere():
+    """#235: with the exit pupil 1 mm from the image plane and a 10 mm beam, rays far enough
+    from the chief ray's image never meet the reference sphere and get no sphere term (Zemax's
+    wavefront map has the same step: twinkle_collection, about 1000 to 1700 waves). The phase
+    along a fan drops by almost the radius where the rays stop meeting the sphere, against a
+    smooth change of a thousandth of that between neighbouring rays. This is Zemax's wavefront,
+    not an error: the RMS over such a pupil depends on where the step falls, so it is stable only
+    on a fine grid."""
+    bench = Bench(empty=True)
+    bench.add_paraxial_lens(50.0, 100.0)
+    bench.set_field(0, diameter_mm=10.0)
+    bench.set_image_z(101.0)
+    state = bench.state()
+    radius_mm = exit_pupil_distance_mm(state)
+    assert radius_mm == pytest.approx(1.0, abs=1e-6)
+    fan = np.linspace(0.0, 1.0, 201)
+
+    (wave,) = trace_pupil_points(state, [state.selected_field], fan, 0.0 * fan)
+
+    steps = np.diff(wave.phase_mm)
+    biggest = np.argmax(np.abs(steps))
+    assert -radius_mm < steps[biggest] < -0.75 * radius_mm
+    assert np.median(np.abs(steps)) < 0.005 * radius_mm
+    assert np.sum(np.abs(steps) > 0.1 * radius_mm) == 1  # one step, not a noisy edge
+
+
+def test_a_blocked_chief_ray_is_still_the_reference_of_the_wavefront():
+    """#235: Zemax traces the chief ray whatever blocks it, and measures the phases from it and
+    puts the reference sphere's centre at its image. RayCrafter took the mean of the rays that
+    get through instead (twinkle_collection at +-10 deg: per-ray OPD 1400 waves off Zemax's, the
+    map's RMS 583 against 528 waves, 510 once the reference is Zemax's). An opening that does not
+    reach the beam's middle blocks the chief ray: the rays that pass have the phases they have
+    with the opening taken away."""
+
+    def state_with(opening: bool):
+        bench = Bench(empty=True)
+        bench.add_paraxial_lens(50.0, 100.0)
+        bench.set_field(0, diameter_mm=10.0, offset_mm=2.5)
+        if opening:
+            bench.add_aperture(95.0, diameter_mm=3.0)
+        bench.set_image_z(152.0)
+        return bench.state()
+
+    blocked, open_ = state_with(True), state_with(False)
+    (wave,) = trace_wavefronts(blocked, [blocked.selected_field], 17)
+    (without,) = trace_pupil_points(open_, [open_.selected_field], wave.pupil_x, wave.pupil_y)
+
+    assert wave.some_rays_cut and wave.phase_mm.size > 50
+    assert wave.phase_mm == pytest.approx(without.phase_mm, abs=1e-9)
+
+
+def test_the_exit_pupil_of_a_beam_aimed_through_a_pivot_is_the_image_of_the_pivot():
+    """#218: a beam with a pivot (Zemax's entrance pupil, as a ZMX import sets it) has its chief
+    ray cross the axis there, so the exit pupil is the image of that point. Found on the
+    ``relay_custom_spha`` of the evaluation, whose stop is on the image plane: with the chief ray
+    taken through the source plane instead the pupil was 93 mm off and the wavefront 18 times
+    Zemax's. An ideal lens of 100 mm at z = 100 and a pivot at z = -100 (200 mm in front of it)
+    images the pivot 200 mm behind it, at z = 300: 80 mm behind a plane at z = 220."""
+    state = OpticalState(elements=[make_paraxial_lens(100.0, 100.0)], image_z=220.0, source_z=0.0)
+    state.fields[0].diameter_mm = 4.0
+    assert exit_pupil_distance_mm(state) is None  # through z = 0, a focal length away: telecentric
+
+    state.fields[0].pivot_z_mm = -100.0
+
+    assert exit_pupil_distance_mm(state) == pytest.approx(-80.0, abs=0.01)
 
 
 def test_no_light_and_no_lens_give_reasons():
@@ -261,7 +390,12 @@ def test_the_agent_tools_and_the_report():
 
 def test_a_design_with_nothing_cut_is_traced_over_the_whole_pupil_as_before():
     """#174: the grid is laid over the light that gets through only where something is cut;
-    the numbers of the default bench are those it gave before (recorded from the old code)."""
+    the numbers of the default bench are those it gave before (recorded from the old code; the
+    Strehl ratio and RMS wavefront moved at #199, when the phase became that about the exit
+    pupil's sphere, as Zemax gives it; the sum of the PSF picture at #198, when its waves took the
+    directions of the sphere's wavelets: this bench is strongly aberrated; by 1e-5 at #236, when
+    the waves took the weights that conserve energy; the RMS wavefront, from 0.447526 on the grid
+    of 65 across, at #271, when it came from the quadrature points: the converged value)."""
     state = Bench()._state()
 
     (wave,) = trace_wavefronts(state, [state.selected_field], 65)
@@ -271,11 +405,11 @@ def test_a_design_with_nothing_cut_is_traced_over_the_whole_pupil_as_before():
     assert not wave.some_rays_cut
     assert wave.phase_mm.size == pupil_grid(65)[0].size
     assert wave.fraction_through == 1.0
-    assert result.strehl == pytest.approx(0.038891271061344886, abs=1e-9)
-    assert result.rms_wavefront_waves == pytest.approx(0.45376892372326316, abs=1e-9)
-    assert result.intensity.sum() == pytest.approx(40.59891511194614, abs=1e-9)
+    assert result.strehl == pytest.approx(0.041051576781654886, abs=1e-9)
+    assert result.rms_wavefront_waves == pytest.approx(0.4485823493, abs=1e-8)
+    assert result.intensity.sum() == pytest.approx(41.72428913470729, abs=1e-9)
     assert mtf.frequency[-1] == pytest.approx(90.12786154223886, abs=1e-9)
-    assert mtf.tangential[30] == pytest.approx(0.04009899623568988, abs=1e-9)
+    assert mtf.tangential[30] == pytest.approx(0.03930611262225981, abs=1e-9)
 
 
 def test_a_cut_beam_is_sampled_over_the_light_that_gets_through():
@@ -293,3 +427,157 @@ def test_a_cut_beam_is_sampled_over_the_light_that_gets_through():
     assert wave.some_rays_cut
     assert wave.phase_mm.size > 0.7 * pupil_grid(65)[0].size
     assert wave.fraction_through == pytest.approx((4.0 / 12.0) ** 2, rel=0.02)
+
+
+def test_a_ray_beside_the_chief_ray_is_carried_to_the_exit_pupils_sphere():
+    """#199: its length from the image plane to a sphere of radius R about the chief ray's image
+    is longer than to a plane across it by R - sqrt(R^2 - s^2), s the ray's distance from the
+    chief ray's image: shorter for a virtual pupil, and the plane for an infinite radius."""
+    point = np.array([0.0, 0.0, 0.0])
+    positions = np.array([[0.0, 0.0, 0.0], [0.0, 0.05, 0.0], [0.03, 0.0, 0.0]])
+    directions = np.array([[0.0, 0.0, 1.0]] * 3)  # all along the axis, so s is x and y
+
+    plane = _to_reference_sphere_mm(point, positions, directions, float("inf"))
+    real = _to_reference_sphere_mm(point, positions, directions, 40.0)
+    virtual = _to_reference_sphere_mm(point, positions, directions, -40.0)
+
+    assert plane == pytest.approx(0.0)
+    expected = np.array([0.0, 40.0 - np.sqrt(40.0**2 - 0.05**2), 40.0 - np.sqrt(40.0**2 - 0.03**2)])
+    assert real == pytest.approx(expected, abs=1e-12)
+    assert virtual == pytest.approx(-expected, abs=1e-12)
+    assert real[1] == pytest.approx(0.05**2 / 80.0, rel=1e-3)
+
+
+def test_the_exit_pupil_is_the_same_for_a_beam_on_the_axis_offset_or_at_an_angle():
+    """The pupil belongs to the design: where the lens (its front vertex, the stop) is imaged,
+    a little in front of the lens's own back focal distance. Also for a beam offset or tilted
+    sideways (x), as a galvo's are (#210): the x offset once left the pupil 4 mm off and the
+    wavefront with it."""
+    bench = good_lens()
+    to_image_mm = bench.image_z_mm - 100.0
+
+    sideways = {"offset_x_mm": 3.0, "angle_x_deg": 2.0}
+    distances = []
+    for settings in ({}, {"offset_mm": 3.0}, {"angle_deg": 2.0}, {"offset_x_mm": 3.0}, sideways):
+        bench.set_field(0, **settings)
+        distances.append(exit_pupil_distance_mm(bench.state()))
+
+    assert distances == pytest.approx([distances[0]] * 5, abs=0.05)
+    assert 0.95 * to_image_mm < distances[0] < to_image_mm
+
+
+def folded_relay(angle_deg: float) -> Bench:
+    """Two AC254-100-A with a rectangular fold mirror between them (evaluation's
+    ``fold_one_up``), a 4 mm beam at 555 nm at ``angle_deg``, focused for the axis."""
+    bench = Bench(empty=True)
+    bench.add_lens("AC254-100-A", 100.0)
+    bench.add_mirror(
+        z_mm=260.0, incidence_deg=45.0, turn_deg=90.0, shape="rectangle",
+        diameter_mm=25.4, width_mm=25.0, length_mm=40.0,
+    )  # fmt: skip
+    bench.add_lens("AC254-100-A", 420.0)
+    bench.set_field(0, diameter_mm=4.0, wavelength_nm=555.0, angle_deg=angle_deg)
+    bench.set_image_z(608.4080477468585)
+    return bench
+
+
+def test_a_fold_relay_at_two_degrees_has_the_wavefront_and_mtf_zemax_gives():
+    """#199: the 2 degree field of evaluation's ``fold_one_up`` (a lens rim cuts the pupil, the
+    spot is 50 um across): Zemax's RMS wavefront from its Wavefront Map is 0.347 waves, its FFT
+    MTF 0.0835 / 0.0390 / 0.0145 tangentially and 0.352 / 0.052 / 0.026 sagittally at 10, 20 and
+    40 cycles/mm. With plane waves at the image point (no exit pupil sphere) RayCrafter gave 0.392
+    and the tangential MTF differed by 0.12."""
+    bench = folded_relay(2.0)
+
+    mtf = bench.mtf()
+    rms_waves = bench.psf().rms_wavefront_waves
+
+    assert rms_waves == pytest.approx(0.347, abs=0.01)
+    for frequency, tangential, sagittal in (
+        (10, 0.0835, 0.352),
+        (20, 0.0390, 0.0523),
+        (40, 0.0145, 0.0261),
+    ):
+        assert np.interp(frequency, mtf.frequency, mtf.tangential) == pytest.approx(
+            tangential, abs=0.004
+        )
+        assert np.interp(frequency, mtf.frequency, mtf.sagittal) == pytest.approx(
+            sagittal, abs=0.012
+        )
+
+
+def test_the_wavelets_of_the_psf_go_from_the_spheres_points_to_the_chief_rays_image():
+    """#198: each ray's wavelet reaches the image from where it meets the reference sphere, along
+    the line to the chief ray's image, not along the ray's own direction (they differ by the
+    ray's transverse aberration over the pupil distance); a plane, or a miss, keeps the ray's."""
+    point = np.array([0.0, 0.0, 0.0])
+    radius = 40.0
+    # A ray 0.05 mm to the side of the image that runs along z, beside one that is aimed at it.
+    aimed = np.array([0.0, 0.0, 1.0])
+    positions = np.array([[0.0, 0.05, 0.0], [0.0, 0.05, 0.0], [0.0, 0.05, 0.0]])
+    directions = np.array([aimed, [0.0, -0.001, 1.0], [0.0, 0.0, 1.0]])
+    directions[1] /= np.linalg.norm(directions[1])
+
+    real = _directions_from_sphere(point, positions, directions, radius)
+    virtual = _directions_from_sphere(point, positions, directions, -radius)
+    plane = _directions_from_sphere(point, positions, directions, float("inf"))
+
+    assert plane == pytest.approx(directions)
+    assert np.linalg.norm(real, axis=1) == pytest.approx(1.0)
+    # The rays 0 and 2 run alike and cross the sphere at the same place, so they share a wavelet;
+    # the one that leans towards the axis crosses it a little nearer in.
+    assert real[0] == pytest.approx(real[2])
+    sphere_point = np.array([0.0, 0.05, -np.sqrt(radius**2 - 0.05**2)])
+    assert real[0] == pytest.approx(-sphere_point / radius)
+    assert real[0][1] < 0.0 < real[0][2]  # towards the axis: not along the ray
+    assert real[1][1] != pytest.approx(real[0][1], abs=1e-6)
+    # For a virtual pupil the sphere is met beyond the image, and the wave is still going forward.
+    assert virtual[0] == pytest.approx(real[0] * np.array([1.0, -1.0, 1.0]))
+    far = _directions_from_sphere(point, positions, directions, 0.01)  # the sphere is missed
+    assert far == pytest.approx(directions)
+    assert _directions_from_sphere(point, positions, directions, -0.0) == pytest.approx(directions)
+
+
+def test_the_psf_of_a_fold_relay_at_two_degrees_is_zemaxs_huygens_psf():
+    """#198: Zemax's Huygens PSF of the 2 degree field of evaluation's ``fold_periscope`` and
+    ``fold_out_of_plane`` (an even number of mirrors: after one mirror its pupil sphere has the
+    wrong sign, so ``fold_one_up`` is not a fair test), 4 um apart along the line through its
+    peak, 32 to 88 um from the chief ray's image. Strehl 0.0887 on its grid. The image of the
+    sum over the rays' own directions peaked 8 um too near the axis and 0.025 lower there."""
+    bench = folded_relay(2.0)
+    state = bench.state()
+    (wave,) = trace_wavefronts(state, [state.selected_field], 65)
+    zemax = np.array(
+        [0.016, 0.027, 0.045, 0.065, 0.081, 0.088, 0.086, 0.083, 0.085, 0.089, 0.085, 0.070,
+         0.049, 0.032, 0.025]
+    )  # fmt: skip
+
+    ours = wave.intensity(np.array([0.0]), np.arange(8, 23) * 4e-3)[:, 0]
+
+    assert ours == pytest.approx(zemax, abs=0.005)
+    assert bench.psf().strehl == pytest.approx(0.0887, abs=0.004)
+    assert bench.psf().peak_um[1] == pytest.approx(68.0, abs=4.0)
+
+
+def test_a_psf_on_a_grid_reads_its_strehl_ratio_from_the_pixels_as_zemaxs_huygens_psf_does():
+    """#198: the 1 mm field of evaluation's ``cut_cone_object_point``. Its PSF peak, 0.172, lies
+    0.9 um from the chief ray's image; Zemax's Huygens PSF on 2 um pixels centred on that image
+    reads 0.133 as its Strehl ratio (and has our pixel values: 0.133, 0.114 next to it). On finer
+    pixels the largest one is the peak."""
+    bench = Bench(empty=True)
+    bench.add_lens("AC254-100-A", 400.0)
+    bench.set_finite_object()
+    bench.set_source_z(0.0)
+    bench.set_field(0, height_y_mm=1.0, numerical_aperture=0.04, wavelength_nm=555.0)
+    bench.set_image_z(536.2874251401599)
+
+    coarse = bench.psf(pixel_um=2.0)
+    fine = bench.psf(pixel_um=0.1)
+
+    assert bench.psf().strehl_on_grid != bench.psf().strehl_on_grid  # NaN: no grid asked for
+    assert coarse.strehl == pytest.approx(0.172, abs=0.002)
+    assert coarse.strehl_on_grid == pytest.approx(0.133, abs=0.002)
+    assert coarse.intensity.shape == (128, 128)
+    assert coarse.intensity[64, 64] == pytest.approx(0.1334, abs=0.002)  # at the chief ray
+    assert coarse.intensity[65, 64] == pytest.approx(0.114, abs=0.003)  # 2 um further along y
+    assert fine.strehl_on_grid == pytest.approx(coarse.strehl, abs=0.002)

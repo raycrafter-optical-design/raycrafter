@@ -146,6 +146,9 @@ class ToolActions:
         just_placed = side_view.last_placed_elements
         side_view.last_placed_elements = []
         self.palette.set_tool(tool)
+        if tool not in (Tool.MOVE, Tool.ADD_FIELD):
+            # The folded view is for looking only; these tools work on the straight one (#156).
+            window.folded.show_straight()
         side_view.set_selected_element(None)  # selecting is for the Move tool
         side_view.detector.set_selected(False)
         side_view.image_surface.set_selected(False)
@@ -296,11 +299,17 @@ class ToolActions:
         )
 
     def on_aperture_changed(self, diameter_mm: float | None) -> None:
-        """The slider or box: set (or open) the selected aperture."""
+        """The slider or box: set (or open) the selected aperture, or say why not (an aperture
+        that holds two media apart cannot be opened)."""
         index = self.selected_aperture_index()
         if index is None:
             return
-        self.window.model.set_aperture_diameter(index, diameter_mm)
+        try:
+            self.window.model.set_aperture_diameter(index, diameter_mm)
+        except ValueError as error:
+            self.window.statusBar().showMessage(str(error), STATUS_MESSAGE_MS)
+            self.window.request_update()  # which shows the slider at the aperture's size again
+            return
         # A run of small steps (arrow presses) is one undo step.
         self.window.request_update(undo_merge_key=("aperture", index))
 
@@ -542,6 +551,7 @@ class ToolActions:
             return
         if selected:
             self.bar.image_radius.select(image_shape(self.window.model.state))
+            self.bar.image_radius.show_aperture(self.window.model.state.image_semi_aperture_mm)
             self.bar.show_image_page()
         elif self.bar.is_showing_image_page():  # else another selection has its page up
             self.bar.show_page(Tool.MOVE)

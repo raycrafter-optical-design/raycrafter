@@ -33,6 +33,7 @@ from dataclasses import astuple, fields, replace
 import numpy as np
 
 from raycrafter.core import assemblies, gaps, optic_builder, placement
+from raycrafter.core.black_box import check_black_box_media, check_black_box_wavelengths
 from raycrafter.core.prescription import LensSurface
 from raycrafter.core.state import (
     AnyElement,
@@ -42,6 +43,7 @@ from raycrafter.core.state import (
     new_element_id,
 )
 from raycrafter.core.stop import take_up_own_stop
+from raycrafter.lenscatalog import whitebox
 
 SAME_FOCAL_LENGTH_TOLERANCE = 0.10  # "same f" lists lenses within ±10% of the focal length
 OVERLAP_TOLERANCE_MM = 1e-9  # lenses may touch, allowing for rounding
@@ -72,6 +74,11 @@ def focal_length_mm(lens: PlacedLens, wavelength_nm: float) -> float:
     """
     if lens.paraxial_focal_length_mm is not None:
         return lens.paraxial_focal_length_mm
+    if lens.black_box is not None:
+        # Its surfaces are only flat air (``placement.black_box_surfaces``): the power is the
+        # surrogate's
+        surrogate = whitebox.surrogate(lens.black_box)
+        return surrogate.paraxial(wavelength_nm / 1000.0)["effective_focal_length_mm"]
     surfaces = tuple(astuple(surface) for surface in lens.surfaces_in_use())
     return _focal_length_of_surfaces_mm(surfaces, wavelength_nm)
 
@@ -163,7 +170,9 @@ def replace_lens(
         raise ValueError("Only a lens can be replaced")
     new_lens = copy.deepcopy(new_lens)
     new_lens.element_id = old_lens.element_id  # a script's reference passes to the new lens
-    new_lens.flipped = old_lens.flipped and not (old_lens.is_paraxial or new_lens.is_paraxial)
+    # A paraxial lens has no orientation, and a black box can only face forwards
+    unturnable = old_lens.is_paraxial or new_lens.is_paraxial or new_lens.is_black_box
+    new_lens.flipped = old_lens.flipped and not unturnable
 
     # Split and replace on a copy, so that a refusal leaves the pair as it was.
     trial = copy.deepcopy(replace(state, imported_from=None))  # the import record is large
@@ -198,7 +207,8 @@ def replace_lenses(
     Raises
     ------
     ValueError
-        If the new lenses would overlap a neighbour. Nothing is changed then.
+        If the new lenses would overlap a neighbour, or one is a black box with no data for a
+        beam's wavelength or in a gap with an immersion medium. Nothing is changed then.
     """
     elements = state.elements
     old_run = [
@@ -208,6 +218,7 @@ def replace_lenses(
     ]
     if len(old_run) != last_index - first_index + 1:
         raise ValueError("Only lenses can be replaced")
+    check_black_box_wavelengths(new_lenses, [light.wavelength_nm for light in state.fields])
     run_is_last = last_index == len(elements) - 1
     locked_before = first_index > 0 and elements[first_index - 1].locked_to_next
     locked_after = state.image_gap_locked if run_is_last else old_run[-1].locked_to_next
@@ -220,6 +231,9 @@ def replace_lenses(
         lens.element_id = (
             old_run[position].element_id if position < len(old_run) else new_element_id()
         )
+        # The user's name for a lens stays when it is replaced (Rob, 261203); a lens with no
+        # counterpart in the old run starts unnamed.
+        lens.label = old_run[position].label if position < len(old_run) else ""
         lens.is_stop = was_stop and position == 0
         lens.is_back_aperture = was_back_aperture and position == 0
     new_length = new_run[-1].back_z - new_run[0].z
@@ -279,6 +293,7 @@ def replace_lenses(
         lens.medium_after = old_run[min(position, len(old_run) - 1)].medium_after
     new_run[-1].locked_to_next = old_run[-1].locked_to_next
     new_run[-1].medium_after = old_run[-1].medium_after
+    check_black_box_media(widened)  # a box in an immersion medium stops every trace (#270)
     elements[first_index : last_index + 1] = new_run
     take_up_own_stop(state, new_run)
 

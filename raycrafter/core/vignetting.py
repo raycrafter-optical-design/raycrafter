@@ -9,7 +9,10 @@ the other field sweeps), and at each angle two things are found:
   cannot reach a stop the fields are to fill.
 - **The relative illumination**: how bright the image of an evenly bright scene is there,
   compared with on the axis. The aperture is taken to be filled (the stop if one is chosen,
-  else the front of the first lens), whatever the field's own width. It follows from the
+  else the front of the first lens), whatever the field's own width. With the scan mirror on,
+  the mirror sets the beams, so its face as it is seen at each angle is the aperture (an
+  underfilled laser: the laser, cut by the face), and the light gathered falls with the face's
+  foreshortening too (#134). It follows from the
   conservation of energy: the light a small patch of the scene sends through the system,
   divided by the area of the image plane that patch covers.
 
@@ -35,6 +38,7 @@ It has no Qt code.
 from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
+from typing import Any
 
 import numpy as np
 from optiland.optic import Optic
@@ -43,16 +47,16 @@ from raycrafter.core.analysis import transmitted
 from raycrafter.core.beam_profile import ray_weights
 from raycrafter.core.detector import pupil_points
 from raycrafter.core.field_sweep import checked_max_angle, why_no_sweep
-from raycrafter.core.fields import swung_to_angle
+from raycrafter.core.fields import swung_to_angle, tilted_across
+from raycrafter.core.image_surface import inside_image_aperture
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.ray_launch import (
-    TiltedBeam,
     join_rays,
     launch_fields_reporting,
     trace_rays,
 )
 from raycrafter.core.state import AnyField, BeamField, ObjectPoint, OpticalState
-from raycrafter.core.stop import stop_index, with_stop_filled
+from raycrafter.core.stop import stop_holder, stop_index, with_stop_filled
 from raycrafter.core.wavefront import output_is_collimated
 
 VIGNETTING_POINTS = 21  # angles from 0 to the largest
@@ -62,6 +66,7 @@ FIELD_STEP_DEG = 0.05  # the small turn of a field that measures the area its im
 # fewest rays it is fitted to.
 FIT_ORDER = 6
 FEWEST_RAYS_TO_FIT = 60
+SCAN_MIRROR_STOP_NAME = "scan mirror"  # what the relative illumination calls its aperture
 
 
 @dataclass
@@ -147,7 +152,7 @@ def _swept(state: OpticalState, angles_deg: np.ndarray) -> list[AnyField]:
     return [swung_to_angle(state, state.selected_field, angle) for angle in angles_deg]
 
 
-def _trace(state: OpticalState, angles_deg: np.ndarray) -> tuple[Optic, object, list[int]]:
+def _trace(state: OpticalState, angles_deg: np.ndarray) -> tuple[Optic, Any, list[int]]:
     """Trace the swung field's rays at every angle together: the system, the rays (angle by
     angle) and the numbers of the angles whose light could not fill the stop."""
     optic = build_optic(state)
@@ -162,7 +167,12 @@ def _find_losses(state: OpticalState, result: VignettingResult) -> None:
     """Fill in the share transmitted at each angle, and who stops the rest."""
     optic, rays, unaimable = _trace(state, result.angles_deg)
     shape = (result.angles_deg.size, VIGNETTING_RAYS)
-    arrived = transmitted(rays).reshape(shape)
+    reached_image = transmitted(rays)
+    # The image surface's own opening stops the light too, as in Zemax (``image_surface``).
+    in_opening = inside_image_aperture(
+        state, np.asarray(rays.x, dtype=float), np.asarray(rays.y, dtype=float)
+    )
+    arrived = (reached_image & in_opening).reshape(shape)
     pupil_x, pupil_y = pupil_points(VIGNETTING_RAYS)
     weights = np.array(
         [ray_weights(state, light, pupil_x, pupil_y) for light in _swept(state, result.angles_deg)]
@@ -194,18 +204,33 @@ def _find_losses(state: OpticalState, result: VignettingResult) -> None:
             if lost.any():
                 add(f"{element.name} (element {element_index})", element_index, lost)
                 remaining &= ~lost
+    cut_by_image = remaining & reached_image.ravel()  # at the image, outside its opening
+    if cut_by_image.any():
+        add("the image surface's aperture", None, cut_by_image)
+        remaining &= ~cut_by_image
     if remaining.any():  # reached the last element, but not the image plane
         add("misses the image plane", None, remaining)
     result.blockers = list(found.values())
 
 
 def _find_illumination(state: OpticalState, result: VignettingResult) -> None:
-    """Fill in the relative illumination, from a copy of the bench with its aperture filled."""
-    filled = with_stop_filled(state)
-    index = stop_index(filled)
-    assert index is not None  # set by with_stop_filled
-    result.stop_name = filled.elements[index].name
-    result.stop_chosen = stop_index(state) is not None
+    """Fill in the relative illumination, from a copy of the bench with its aperture filled (with
+    the scan mirror on, the bench itself: the mirror's face is the aperture)."""
+    if state.scan_mirror.enabled:
+        # The mirror sets the beams (the fields cannot be aimed at a stop while it is on), so
+        # its face as it is seen at each angle is the aperture that is filled (#134).
+        filled = state
+        result.stop_name = SCAN_MIRROR_STOP_NAME
+        result.stop_chosen = True
+    else:
+        filled = with_stop_filled(state)
+        # With the evaluation plane in front of the stop, the stop is not in the cut-off design
+        # but in the whole one, which also aims the fields at it (``stop.stop_holder``).
+        holder = stop_holder(filled)
+        index = stop_index(holder)
+        assert index is not None  # set by with_stop_filled
+        result.stop_name = holder.elements[index].name
+        result.stop_chosen = stop_index(stop_holder(state)) is not None
     light = filled.selected_field
     if isinstance(light, BeamField) and light.vergence_dioptres != 0.0:
         result.illumination_note = (
@@ -292,7 +317,7 @@ def _image_area_per_patch(state: OpticalState, optic: Optic, angles_deg: np.ndar
             steps_up.append(up.height_y_mm - down.height_y_mm)
             steps_side.append(across_mm)
         else:  # measured by the slopes (dx/dz, dy/dz) of the beam
-            side = TiltedBeam.from_beam(here, FIELD_STEP_DEG)
+            side = tilted_across(here, FIELD_STEP_DEG)
             slopes = np.tan(np.radians([angle - FIELD_STEP_DEG, angle + FIELD_STEP_DEG]))
             steps_up.append(slopes[1] - slopes[0])
             steps_side.append(np.tan(np.radians(FIELD_STEP_DEG)))

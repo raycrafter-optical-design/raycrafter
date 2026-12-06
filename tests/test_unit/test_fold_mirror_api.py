@@ -208,13 +208,9 @@ def test_other_elements_have_no_mirror_properties(bench):
     bench.add_paraxial_lens(100.0, front_z_mm=100.0)
     bench.add_aperture(diameter_mm=5.0)
     for element in bench.elements:
-        assert (element.incidence_deg, element.turn_deg, element.shape, element.label) == (
-            None,
-            None,
-            None,
-            None,
-        )
+        assert (element.incidence_deg, element.turn_deg, element.shape) == (None, None, None)
         assert (element.diameter_mm, element.width_mm, element.length_mm) == (None, None, None)
+        assert element.label == ""  # every element can be named (#109)
 
 
 def test_a_mirror_can_be_undone_as_an_aperture_can(bench_and_model):

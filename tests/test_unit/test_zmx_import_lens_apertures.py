@@ -7,6 +7,7 @@ is half as high at the back as at the front, since the front surface converges i
 
 import warnings
 from dataclasses import replace
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -15,7 +16,8 @@ from optiland.fileio import load_zemax_file
 from raycrafter.core import OpticalModel
 from raycrafter.core.analysis import trace_spot
 from raycrafter.core.state import PlacedLens
-from raycrafter.core.zmx_import import load_zmx
+from raycrafter.core.zmx_import import floating_aperture, load_zmx
+from raycrafter.core.zmx_import_surfaces import SurfaceExtras
 from tests.test_unit.test_zmx_import import SCANNER_ZMX
 
 FRONT_AND_BACK = """SURF 2
@@ -152,3 +154,37 @@ def test_an_obscuration_on_a_lens_surface_is_reported_as_left_out(tmp_path):
         "has a circular obscuration, which RayCrafter cannot import" in n for n in loaded.notes
     )
     assert isinstance(lens, PlacedLens)
+
+
+# ------------------------------------------------- floating apertures from a fixed DIAM (#223)
+
+
+def test_a_fixed_diam_on_a_lens_face_is_a_floating_aperture_that_clips_like_a_flap(tmp_path):
+    # Zemax holds a floating aperture of radius DIAM on a face whose DIAM line has 1 as its
+    # second word and that has no aperture line (US005899585, whose prescription says so).
+    floating, lens = load_lens(tmp_path, front='DIAM 3 1 0 0 1 ""', back='DIAM 0.7 1 0 0 1 ""')
+    assert [surface.semi_aperture_mm for surface in lens.surfaces] == [3.0, 0.7]
+    assert lens.semi_aperture == 3.0
+    assert not any("no aperture in the file" in note for note in floating.notes)
+
+    flap, _ = load_lens(tmp_path, front="FLAP 0 3 0", back="FLAP 0 0.7 0")
+    expected = share_through_in_raycrafter(flap.state)
+    assert 0.3 < expected < 0.7
+    assert share_through_in_raycrafter(floating.state) == pytest.approx(expected, abs=1e-9)
+
+
+def test_an_automatic_diam_or_an_aperture_line_wins_over_a_floating_aperture(tmp_path):
+    # A second word of 0 (automatic semi-diameter) holds no aperture; a CLAP is the aperture.
+    _, lens = load_lens(tmp_path, front='DIAM 3 0 0 0 1 ""', back='DIAM 0.7 1 0 0 1 ""')
+    assert [surface.semi_aperture_mm for surface in lens.surfaces] == [None, 0.7]
+    assert lens.semi_aperture == 3.0
+
+    _, lens = load_lens(tmp_path, front='CLAP 0 5 0\nDIAM 7 1 0 0 1 ""')
+    assert lens.surfaces[0].semi_aperture_mm == 5.0
+
+
+def test_a_stop_is_given_no_floating_aperture():
+    extras = SurfaceExtras(semi_diameter_mm=8.76, fixed_semi_diameter=True)
+    assert floating_aperture(SimpleNamespace(is_stop=False), extras).semi_aperture_mm == 8.76
+    assert floating_aperture(SimpleNamespace(is_stop=True), extras) is None
+    assert floating_aperture(SimpleNamespace(), SurfaceExtras(semi_diameter_mm=8.76)) is None

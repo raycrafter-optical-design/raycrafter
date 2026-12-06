@@ -60,10 +60,11 @@ from raycrafter.core import (
     optic_builder,
     placement,
 )
-from raycrafter.core.analysis import MIN_SPOT_RAYS, SPOT_RINGS, transmitted
-from raycrafter.core.beam_profile import spot_weights, weighted_mean
+from raycrafter.core.analysis import MIN_SPOT_RAYS, transmitted
+from raycrafter.core.beam_profile import weighted_mean
 from raycrafter.core.pupil_fit import trace_fitted
-from raycrafter.core.ray_launch import launch_rays, pupil_points, trace_rays
+from raycrafter.core.ray_launch import launch_rays, trace_rays
+from raycrafter.core.spot_pupil import spot_pupil
 from raycrafter.core.state import AnyElement, OpticalState, PlacedLens
 
 COLLIMATE = "collimate"
@@ -371,12 +372,15 @@ class _GapTrials:
         self.element_index = element_index
         self.goal = goal
         self.optic = optic_builder.build_optic(self.state)
-        self.pupil_x, self.pupil_y = pupil_points("hexapolar", SPOT_RINGS)
+        # A spot's rays, with the drawn ones: they reach the rim, so a gap that cuts the rim
+        # off is seen to. They are also the ones counted, as in a spot (``rays_launched``).
+        self.pattern = spot_pupil()
+        self.pupil_x, self.pupil_y = self.pattern.x, self.pattern.y
 
     @property
     def rays_launched(self) -> int:
-        """How many rays each trial traces."""
-        return int(self.pupil_x.size)
+        """How many of the spot's drawn rays each trial traces: those that are counted."""
+        return int(self.pattern.drawn.sum())
 
     def evaluate(self, gap_mm: float) -> _Trial:
         """The merit and the light through, with the gap set to ``gap_mm``."""
@@ -390,17 +394,17 @@ class _GapTrials:
         pupil_x, pupil_y = self.pupil_x, self.pupil_y
         rays = trace_rays(self.optic, launch_rays(trial, beam, self.optic, pupil_x, pupil_y))
         through = transmitted(rays)
-        count = int(through.sum())
+        count = int(through[self.pattern.drawn].sum())
         light = float(count)
         if count < min(MIN_SPOT_RAYS, self.rays_launched):  # a heavily cut beam
             fit = trace_fitted(trial, self.optic, beam, pupil_x, pupil_y)
-            if fit is not None and transmitted(fit.rays).sum() > count:
+            if fit is not None and transmitted(fit.rays)[self.pattern.drawn].sum() > count:
                 rays, pupil_x, pupil_y = fit.rays, fit.pupil_x, fit.pupil_y
                 through = transmitted(rays)
                 light = fit.light_share * self.rays_launched
-        if through.sum() < collimation.MIN_FOCUS_RAYS:  # one ray alone looks perfect
+        weights = self.pattern.weights(trial, beam, pupil_x, pupil_y)[through]
+        if np.count_nonzero(weights) < collimation.MIN_FOCUS_RAYS:  # one ray looks perfect
             return _Trial(math.nan, count, 0.0)
-        weights = spot_weights(trial, beam, pupil_x, pupil_y)[through]
         if self.goal == COLLIMATE:
             # RMS angle to the mean direction, from the direction cosines (the sines of
             # the angles, which are small).

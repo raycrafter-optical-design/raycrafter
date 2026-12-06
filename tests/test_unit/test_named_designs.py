@@ -1,11 +1,13 @@
 """Named designs (#81): keeping variants of a design, choosing them, saving and comparing."""
 
+import copy
 import json
 
 import pytest
 
 from raycrafter import Bench
 from raycrafter.control.tools import DesignTools
+from raycrafter.core.fields import largest_angle_field_index
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.named_designs import suggested_name
 from raycrafter.core.project_file import (
@@ -18,10 +20,12 @@ from raycrafter.report import figures
 from raycrafter.report.comparison import (
     COMPARED_PLOTS,
     ComparedDesign,
+    _plot_figure,
     build_comparison_from_data,
     build_comparison_html,
     comparison_request,
     share_axis_limits,
+    summary_rows,
 )
 
 
@@ -163,13 +167,13 @@ def test_plots_with_nothing_to_show_are_left_out(model):
     # Every field is on the axis, so no design has distortion or field curvature: no rows.
     designs = [ComparedDesign(each.name, each.note, each.state) for each in model.named_designs]
     page = build_comparison_html(designs)
-    assert ">Distortion</th>" not in page and ">Grid distortion</th>" not in page
-    assert ">Rays at focus</th>" in page
+    assert ">Distortion</button>" not in page and ">Grid distortion</button>" not in page
+    assert ">Rays at focus</button>" in page
     assert page.count('class="plot"') == 2 * (len(COMPARED_PLOTS) - 3)
     # One design with a tilted beam has it; the other says why it has none.
     designs[1].state.fields[0].angle_deg = 3.0
     page = build_comparison_html(designs)
-    assert ">Distortion</th>" in page and ">Grid distortion</th>" in page
+    assert ">Distortion</button>" in page and ">Grid distortion</button>" in page
     assert page.count('class="missing">Tilt a beam off the axis') == 2
     assert 'id="enlarged"' in page and "ArrowRight" in page
 
@@ -181,6 +185,48 @@ def test_a_plot_with_nothing_drawn_keeps_its_own_scale(model):
     own = blocked.axes[0].get_xlim()
     share_axis_limits([blocked, lit])
     assert blocked.axes[0].get_xlim() == own
+
+
+def test_the_focal_lengths_and_spot_radii_each_share_a_row_labelled_with_their_units(model):
+    readouts = summary_rows(model.named_designs[0].state)
+    assert "EFL" not in readouts and "Airy radius" not in readouts
+    focal = readouts["Focal lengths"]
+    assert focal.startswith("BFL = ") and ", EFL = " in focal and focal.endswith(" mm")
+    spot = readouts["Spot radius (selected field)"]
+    assert spot.startswith("RMS = ") and ", Airy = " in spot and spot.endswith(" µm")
+
+
+def test_the_rays_at_focus_are_those_of_the_largest_field_angle(model):
+    state = copy.deepcopy(model.named_designs[0].state)
+    on_axis = copy.deepcopy(state.fields[0])
+    tilted = copy.deepcopy(state.fields[0])
+    on_axis.angle_deg = 0.0
+    tilted.angle_deg = 2.0
+    state.fields = [on_axis, tilted]
+    state.selected_field_index = 0  # the on-axis field: not what the comparison shows
+    assert largest_angle_field_index(state) == 1
+    shown = _plot_figure(state, "focal_rays").axes[0].get_title()
+    assert shown == figures.draw_focal_rays_of_field(state, 1).axes[0].get_title()
+    assert shown != figures.draw_selected_focal_rays(state).axes[0].get_title()
+
+
+def test_with_every_field_on_the_axis_the_largest_angle_is_the_selected_field(model):
+    state = copy.deepcopy(model.named_designs[0].state)
+    state.fields = [copy.deepcopy(state.fields[0]), copy.deepcopy(state.fields[0])]
+    state.selected_field_index = 1
+    assert largest_angle_field_index(state) == 1
+
+
+def test_the_airy_radius_is_named_on_its_dashed_line(model):
+    figure = figures.draw_named_plot(model.named_designs[0].state, "rms_vs_field")
+    assert "Airy radius" in [text.get_text() for text in figure.axes[0].texts]
+
+
+def test_each_row_title_is_a_button_that_folds_its_row(model):
+    designs = [ComparedDesign(each.name, each.note, each.state) for each in model.named_designs]
+    page = build_comparison_html(designs)
+    rows = page.count('<th class="row">')
+    assert rows > 2 and page.count('class="row-toggle"') == rows
 
 
 # ------------------------------------------------------------------- scripts and agents
@@ -212,5 +258,22 @@ def test_bench_and_agent_tools(tmp_path):
     tools.save_design("Only")
     assert tools.get_design()["current_design"] == "Only"
     readouts = tools.compare_designs()["designs"][0]["readouts"]
-    assert readouts["Elements"] == "ACT508-200-A" and "EFL" in readouts
+    assert readouts["Elements"] == "ACT508-200-A" and "EFL = " in readouts["Focal lengths"]
     json.dumps(tools.list_designs(), allow_nan=False)
+
+
+def test_a_switch_keeps_the_field_at_the_same_angle_else_the_same_number_else_the_first():
+    from raycrafter.core.named_designs import equivalent_field_index
+    from raycrafter.core.state import BeamField, OpticalState
+
+    def beams(*angles: float, wavelength_nm: float = 555.0) -> OpticalState:
+        return OpticalState(
+            fields=[BeamField(angle_deg=a, wavelength_nm=wavelength_nm) for a in angles]
+        )
+
+    old = beams(0.0, 2.0, 5.0)
+    old.selected_field_index = 1
+    assert equivalent_field_index(old, beams(5.0, 0.0, 2.0)) == 2
+    assert equivalent_field_index(old, beams(1.0, 3.0, 6.0)) == 1  # counts match
+    assert equivalent_field_index(old, beams(1.0, 3.0)) == 0
+    assert equivalent_field_index(old, beams(2.0, 2.0, wavelength_nm=600.0)) == 0

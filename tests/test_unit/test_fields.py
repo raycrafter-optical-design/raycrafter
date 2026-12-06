@@ -198,3 +198,25 @@ def test_the_number_of_drawn_rays_is_undone():
     model.set_rays_per_field(11)
     model.record_undo_step()
     assert model.undo() and model.state.rays_per_field == 5
+
+
+@pytest.mark.parametrize("angle_deg", [90.0, -90.0, 93.0, -120.0])
+def test_a_beam_angle_of_90_degrees_or_more_is_refused(angle_deg):
+    # Beams are launched with slope tan(angle), so 93 degrees would go forward at -87 (#209).
+    from raycrafter.api import Bench
+    from raycrafter.core.fields import set_field_value
+
+    model = OpticalModel()
+    with pytest.raises(ValueError, match="less than 90 degrees"):
+        set_field_value(model.state, 0, "angle_deg", angle_deg)
+    assert model.state.fields[0].angle_deg == 0.0
+    with pytest.raises(ValueError, match="less than 90 degrees"):
+        Bench().set_field(0, angle_deg=angle_deg)
+
+
+def test_a_beam_angle_just_under_90_degrees_is_allowed():
+    from raycrafter.core.fields import set_field_value
+
+    model = OpticalModel()
+    set_field_value(model.state, 0, "angle_deg", -89.5)
+    assert model.state.fields[0].angle_deg == -89.5

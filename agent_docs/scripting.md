@@ -2,10 +2,10 @@
 
 ## Scope
 `raycrafter.api` `raycrafter.analysis_methods` `raycrafter.aperture_methods` `raycrafter.assembly_methods`
-`raycrafter.detector_methods` `raycrafter.fold_mirror_methods` `raycrafter.sweep_methods` `raycrafter.collimation_methods` `raycrafter.named_design_methods` `raycrafter.stop_methods` `raycrafter.plane_methods` `raycrafter.field_methods` `raycrafter.gap_methods` `raycrafter.glass_methods` `raycrafter.wavefront_methods` `raycrafter.polychromatic_methods` `raycrafter.image_methods`
+`raycrafter.detector_methods` `raycrafter.fold_mirror_methods` `raycrafter.sweep_methods` `raycrafter.collimation_methods` `raycrafter.named_design_methods` `raycrafter.stop_methods` `raycrafter.plane_methods` `raycrafter.field_methods` `raycrafter.gap_methods` `raycrafter.glass_methods` `raycrafter.wavefront_methods` `raycrafter.polychromatic_methods` `raycrafter.image_methods` `raycrafter.label_methods` `raycrafter.window_methods` `raycrafter.medium_methods` `raycrafter.tolerance_methods` `raycrafter.material_info`
 `raycrafter.design_files` `raycrafter.__init__` `raycrafter.worker_process` `ct.*` `m.*`. Window end of the link: `g.agent_link`
 (gui.md).
-Tests: unit `test_api` `test_mcp_tools` `test_mcp_server` `test_agent_link` `test_fold_mirror_api`;
+Tests: unit `test_api` `test_mcp_tools` `test_mcp_server` `test_agent_link` `test_fold_mirror_api` `test_windows_media_api` `test_tolerance_tools`;
 integration `test_tool_process`; gui `test_window` (agent edits the open window) and
 `test_agent_activity`. `test_api` runs the docstring examples of `Bench`, every `*_methods` mixin,
 `design_files` and `l.selection`.
@@ -20,16 +20,42 @@ integration `test_tool_process`; gui `test_window` (agent edits the open window)
 - `ct.tools`: `DesignTools`: every agent operation as plain methods on an OM; no MCP library.
   HOT.
 - `ct.detector_tools`: `DesignTools` mixin: get, set and remove the detector.
+- `ct.label_tools`: `DesignTools` mixin: `set_label`, `rename_assembly` (#109). Bench side:
+  `raycrafter.label_methods`. `get_design` gives every element's `name` and `label`.
+- `ct.window_tools`: `DesignTools` mixin: `add_window`, `set_window` (None keeps a setting),
+  `list_window_options` (#189); `window_properties` gives `get_design` each lens's `is_window` /
+  `window`. Bench side: `raycrafter.window_methods` (`ElementInfo.is_window`, `window_material`,
+  `window_coating`; size is `clear_diameter_mm` / `thickness_mm`). A window stays `type` "lens".
+- Black box (#266): a Whitebox part is a lens (`type` "lens", vendor "Whitebox"); its refusals
+  (beam wavelength, media beside it, flip, Plossl) are the core's `ValueError`s. Rays outside its
+  fit: `get_summary`'s and `DesignSummary`'s `warnings` (`c.black_box_notes.black_box_warnings`).
+- `ct.medium_tools`: `DesignTools` mixin: `set_gap_medium` (the gap behind an element; behind the
+  last one the image gap), `set_source_medium`, `list_media` (#189). `get_design` gives each
+  element's `medium_after`, `source.medium` and `image_medium` (`medium_properties`). Bench side:
+  `raycrafter.medium_methods` (also `source_medium`, `image_medium`, `medium_label`;
+  `ElementInfo.medium_after`). `raycrafter.material_info`: `MaterialInfo` for the lists.
+  A material or medium is a name, a label, or a custom model glass from `refractive_index` +
+  `abbe_number` (+ `line` d or e): `c.materials.resolve_material` does that, `c.windows.named_coating`
+  the coating; the tools only pass the arguments.
 - `ct.stop_tools`: `DesignTools` mixin: get and set the aperture stop; make the flds fill it.
 - `ct.fold_mirror_tools`: `DesignTools` mixin: `add_mirror`, `insert_mirror`, `set_mirror` (fold
   mirrors, `c.fold_mirrors`), `get_position_in_space` (`c.fold_path`). Bench side:
   `raycrafter.fold_mirror_methods` (`add_mirror` also takes a `z_mm`, `insert_mirror`,
   `set_mirror`, `position_in_space`).
-- `ct.mirror_tools`: the scan mirror, not a fold mirror. `DesignTools` mixin: `set_scan_mirror`, `set_beam_profile` (Bench side:
+- `ct.mirror_tools`: the scan mirror, not a fold mirror. `DesignTools` mixin: `set_scan_mirror`, `set_beam_profile` (also its `fill_factor`; Bench side:
   `field_methods`).
+- EP (#245): `ct.plane_tools` `set_evaluation_plane` (z, or none: where it last was),
+  `couple_evaluation_plane`, `move_evaluation_plane_to_nearest_focus`; `get_design`'s
+  `evaluation_plane` (`separate`, `z_mm` in use, `chosen_z_mm`; `evaluation_plane_properties`). Bench:
+  `raycrafter.plane_methods` `evaluation_plane` (property: z or None; set None to couple),
+  `separate_evaluation_plane`, `move_evaluation_plane_to_nearest_focus`. Bench's follow analyses take
+  `Bench._evaluated` (= `evaluated_state(_state)`); `summary`, teaching overlays, collimation, glass,
+  back aperture and footprint diagram stay on `_state`. `plot` follows through `draw_named_plot`.
 - `ct.plane_tools`: `DesignTools` mixin: `get_key_planes`, `move_element_to`,
   `set_image_radius` (0 = flat; one radius = bowl, or tangential + sagittal; `get_design` has
-  `image_tangential_radius_mm` / `image_sagittal_radius_mm`, null when flat).
+  `image_tangential_radius_mm` / `image_sagittal_radius_mm`, null when flat), `set_image_semi_aperture`
+  (0 = none; `get_design` has `image_semi_aperture_mm`; `Bench.set_image_semi_aperture`). A beam's
+  vignetting factors are in `get_design`'s fields and `get_ray_fan` has `sagittal_pupil_position`.
 - `ct.analysis_tools`: `DesignTools` mixin: the curve getters (MTF, ray fan, through-focus,
   field curvature, distortion); `json_number`.
 - `ct.named_design_tools`: `DesignTools` mixin: `list_designs`, `save_design`, `choose_design`,
@@ -42,16 +68,29 @@ integration `test_tool_process`; gui `test_window` (agent edits the open window)
   wraps it as an image). Bench side: `raycrafter.image_methods`.
 - `ct.polychromatic_tools`: `DesignTools` mixin: `get_polychromatic_spot`,
   `get_polychromatic_mtf`, `get_focal_shift`. Bench side: `raycrafter.polychromatic_methods`.
+- `ct.tolerance_tools` (#252): `DesignTools` mixin: `get_tolerances`, `set_tolerances` and
+  `set_element_tolerances` (editing: the saved set), `run_tolerance_analysis` (any input changed
+  for one run, `c.tolerances.with_tolerances`; `c.tolerance_advice.result_and_advice`, every
+  build's values only with `include_builds`), `evaluate_errors` (what-if, element keys as text,
+  `c.perturbation.errors_from_plain`), `write_tolerance_report`. The last three are background
+  tools, with `ct.link.EXTRA_TIMEOUTS_S` for the long ones; `OWN_WORKER_TOOL_NAMES` (the
+  analysis, the report) run in a worker of their own (`g.agent_link.AgentLink.process_for`), so
+  other background tools are not kept waiting. Bench side:
+  `raycrafter.tolerance_methods` (`tolerances`, `set_tolerances`, `set_element_tolerances`,
+  `tolerance_analysis` -> `ToleranceResult`, `tolerance_advice`, `what_if`,
+  `write_tolerance_report`; analyses run locally on `_state()`).
 - `ct.wavefront_tools`: `DesignTools` mixin: `get_psf`, `get_wavefront_vs_field`. Bench side:
   `raycrafter.wavefront_methods`.
-- `ct.sweep_tools`: `DesignTools` mixin: `get_footprint`, `get_rms_vs_field`,
-  `get_back_aperture`, `set_back_aperture`.
+- `ct.sweep_tools`: `DesignTools` mixin: `get_footprint` (the field of view), `get_rms_vs_field`,
+  `get_back_aperture`, `set_back_aperture`, `get_footprint_diagram` (any surface, #238). Bench:
+  `footprint_diagram`, `footprint_surfaces`.
 - `m.server`: publishes `DesignTools` over MCP (`build_server`, `main` = `raycrafter-mcp`).
 - `ct.tool_process`: `ToolProcess` (+ `design_snapshot`): the analyses in
   `ct.tools.BACKGROUND_TOOL_NAMES`, called over the link, run on a copy of the window's design in
   a worker process, so the window does not freeze (#127).
 - `raycrafter.worker_process`: `WorkerProcess`, `run_worker`: a second Python process fed lines
-  of JSON; used by `ct.tool_process` and `r.report_process`.
+  of JSON; used by `ct.tool_process`, `r.report_process` and `r.tolerance_process`. A long job may
+  send `progress_line`s before its reply (`exchange(on_progress=...)`, #252).
 - `ct.link`: localhost HTTP link (`LinkServer` in the window, `LinkClient` in MCP/Bench), port and
   token in `~/.raycrafter/agent_link.json` (`RAYCRAFTER_LINK_FILE` overrides; tests point it
   nowhere).
@@ -68,7 +107,9 @@ name to `READ_ONLY_TOOL_NAMES` or `EDITING_TOOL_NAMES` in `ct.tools` (editing on
 window redraw; `m.server` publishes `TOOL_NAMES`); a read-only one that can take long (more than
 about 0.1 s, or growing with a size argument) also to `BACKGROUND_TOOL_NAMES` -> `Bench` method in `api` or a mixin ->
 tests in `test_mcp_tools` and `test_api`. Rules stay in `c`; never re-check them here.
-New element or fld property: also `_element_properties` / `_field_properties` +
+New element or fld property (e.g. `angle_x_deg` / `offset_x_mm`, #210, in `set_field`, `FieldInfo`,
+`_field_properties`, `_FIELD_PROPERTY_NAMES`; `round_across_beam`, #208, a bool: `set_field_value`'s
+`FLAG_ATTRIBUTES`; `Bench.set_field` sends it as a bool): also `_element_properties` / `_field_properties` +
 `_FIELD_PROPERTY_NAMES` (`ct.tools`) and `ElementInfo` / `FieldInfo` filled by `_element_info` /
 `_field_info` (`api`). New plot: `PLOT_KINDS` (report3d.md); tests draw every kind, so one that
 needs something on the bench must be set up in them.
@@ -88,7 +129,7 @@ needs something on the bench must be set up in them.
   edits settings takes them as explicit keyword parameters, None = leave as it is (not
   `**kwargs`: docstrings and MCP schemas need the names). The MCP SDK ignores an unknown
   argument name, so a misspelt one does nothing; `Bench` raises `TypeError`.
-- `ElementInfo` fields only a mirror has (`incidence_deg` ... `label`) are None for other
+- `ElementInfo` fields only a mirror has (`incidence_deg` ... `length_mm`) are None for other
   elements; `get_design` gives a mirror's keys by `_element_properties` and a top-level `folded`.
 - Only `m.server` imports the `mcp` library; `ct` works without the extra and never imports `m`.
 - `m.server` must print nothing to stdout (it is the MCP channel).
@@ -121,3 +162,16 @@ D: link calls in `BACKGROUND_TOOL_NAMES` run on a copy of the design in a separa
 (`ct.tool_process`); the status bar says so; given up after 100 s. Rob agreed.
 W: a thread stalled redraws by up to 100 ms, and OL has numba parallel code. Capping sizes alone
 would still freeze slow machines.
+
+### 261203 Windows and media for scripts and agents (#189)
+D: a window stays type "lens" with `is_window` and its window spec; a gap's medium is
+`medium_after` of the element in front (the image gap: the last element's), set by
+`set_gap_medium` / `set_source_medium`. A material or medium is a name, a label or a custom
+index + Abbe number (`c.materials.resolve_material`). Rob agreed.
+W: existing tools and `ElementInfo` users keep working; one way to name a gap, as for `set_gap`.
+
+### 261204 Scripts and agents see the evaluation plane through the state (#245)
+D: `Bench.evaluation_plane` (z or None) and three tools; analyses follow it in one place per front end
+(OM wrappers for `ct`/MCP and the window, `Bench._evaluated`, `draw_named_plot`). The agent link and the
+worker processes need nothing: `state_to_dict` carries the two OS fields.
+W: Rob's decision 2; a property reads as in the issue (`Bench.evaluation_plane`, get / set / couple).

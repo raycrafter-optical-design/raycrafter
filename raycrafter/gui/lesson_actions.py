@@ -46,6 +46,7 @@ def show_plots(window: MainWindow, kinds: tuple[str, ...]) -> None:
         "mtf": window.mtf_panel,
         "ray_fan": window.ray_fan_panel,
         "footprint": window.footprint_panel,
+        "footprint_diagram": window.footprint_diagram_panel,
         "rms_vs_field": window.rms_vs_field_panel,
         "vignetting": window.vignetting_panel,
         "psf": window.psf_panel,

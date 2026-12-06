@@ -21,14 +21,19 @@ from raycrafter.control.detector_tools import DetectorTools, detector_properties
 from raycrafter.control.fold_mirror_tools import FoldMirrorTools
 from raycrafter.control.glass_tools import GlassTools
 from raycrafter.control.image_tools import ImageTools
+from raycrafter.control.label_tools import LabelTools
+from raycrafter.control.medium_tools import MediumTools, medium_properties
 from raycrafter.control.mirror_tools import MirrorTools, mirror_properties
 from raycrafter.control.named_design_tools import NamedDesignTools
-from raycrafter.control.plane_tools import PlaneTools
+from raycrafter.control.plane_tools import PlaneTools, evaluation_plane_properties
 from raycrafter.control.polychromatic_tools import PolychromaticTools
 from raycrafter.control.stop_tools import StopTools, stop_properties
 from raycrafter.control.sweep_tools import SweepTools
+from raycrafter.control.tolerance_tools import ToleranceTools
 from raycrafter.control.wavefront_tools import WavefrontTools
+from raycrafter.control.window_tools import WindowTools, window_properties
 from raycrafter.core import analysis, availability, media, scan_mirror
+from raycrafter.core.black_box_notes import black_box_warnings
 from raycrafter.core.examples import EXAMPLES
 from raycrafter.core.gaps import SOURCE_GAP_INDEX
 from raycrafter.core.model import INITIAL_LENS_Z, LENS_GAP_MM, OpticalModel
@@ -42,6 +47,7 @@ from raycrafter.core.state import (
     PlacedMirror,
     state_to_dict,
 )
+from raycrafter.core.windows import is_window
 from raycrafter.core.zmx_import import ZmxImportError
 from raycrafter.lenscatalog.catalog import CatalogEntry
 from raycrafter.lenscatalog.selection import search_catalog
@@ -58,6 +64,8 @@ READ_ONLY_TOOL_NAMES = [
     "get_stop",
     "get_key_planes",
     "get_position_in_space",
+    "list_media",
+    "list_window_options",
     "search_lenses",
     "get_lens",
     "get_summary",
@@ -81,15 +89,22 @@ READ_ONLY_TOOL_NAMES = [
     "get_focal_shift",
     "get_image_simulation",
     "get_back_aperture",
+    "get_footprint_diagram",
     "get_plot",
     "list_user_parts",
     "list_designs",
     "compare_designs",
+    "get_tolerances",
+    "run_tolerance_analysis",
+    "evaluate_errors",
+    "write_tolerance_report",
 ]
 EDITING_TOOL_NAMES = [  # these change the design, so a window must redraw after them
     "add_lens",
     "insert_lens",
     "add_paraxial_lens",
+    "add_window",
+    "set_window",
     "add_aperture",
     "set_aperture",
     "add_mirror",
@@ -99,7 +114,9 @@ EDITING_TOOL_NAMES = [  # these change the design, so a window must redraw after
     "move_element_to",
     "set_gap",
     "lock_gap",
+    "set_gap_medium",
     "set_source_gap",
+    "set_source_medium",
     "lock_source_gap",
     "set_source_z",
     "flip_lens",
@@ -109,6 +126,8 @@ EDITING_TOOL_NAMES = [  # these change the design, so a window must redraw after
     "make_assembly",
     "split_assembly",
     "flip_assembly",
+    "rename_assembly",
+    "set_label",
     "save_user_part",
     "insert_user_part",
     "rename_user_part",
@@ -122,15 +141,22 @@ EDITING_TOOL_NAMES = [  # these change the design, so a window must redraw after
     "set_colour_rule",
     "set_image_z",
     "set_image_radius",
+    "set_image_semi_aperture",
+    "set_evaluation_plane",
+    "couple_evaluation_plane",
+    "move_evaluation_plane_to_nearest_focus",
     "set_detector",
     "remove_detector",
     "set_stop",
     "set_back_aperture",
     "set_fields_fill_stop",
+    "set_stop_fill_fraction",
     "set_scan_mirror",
     "set_beam_profile",
     "autofocus",
     "optimise_gap",
+    "set_tolerances",
+    "set_element_tolerances",
     "save_design",
     "choose_design",
     "edit_design",
@@ -167,9 +193,17 @@ BACKGROUND_TOOL_NAMES = [
     "get_focal_shift",
     "get_image_simulation",
     "get_back_aperture",
+    "get_footprint_diagram",
     "get_plot",
     "compare_designs",
+    "run_tolerance_analysis",
+    "evaluate_errors",
+    "write_tolerance_report",
 ]
+
+# Background tools that take minutes: they get a worker process of their own (as does the
+# window's menu action, ``r.tolerance_process``), so that the others keep working meanwhile.
+OWN_WORKER_TOOL_NAMES = ["run_tolerance_analysis", "write_tolerance_report"]
 
 # Calls the window's link answers that are not offered to agents: the Python API
 # (``raycrafter.api.Bench``) uses them to run analyses on a copy of the window's design.
@@ -192,7 +226,6 @@ def _element_properties(element: AnyElement) -> dict:
             "diameter_mm": element.diameter_mm,
             "width_mm": element.width_mm,
             "length_mm": element.length_mm,
-            "label": element.label,
         }
     return {
         "type": "lens",
@@ -202,6 +235,8 @@ def _element_properties(element: AnyElement) -> dict:
         "semi_aperture_mm": json_number(element.semi_aperture),
         "flipped": element.flipped,
         "paraxial_focal_length_mm": element.paraxial_focal_length_mm,
+        "is_window": is_window(element),
+        "window": window_properties(element),
     }
 
 
@@ -215,19 +250,34 @@ def _field_properties(light: AnyField) -> dict:
             "numerical_aperture": light.numerical_aperture,
             "wavelength_nm": light.wavelength_nm,
         }
-    return {
+    properties = {
         "kind": "beam",
         "diameter_mm": light.diameter_mm,
         "angle_deg": light.angle_deg,
+        "angle_x_deg": light.angle_x_deg,
         "vergence_dioptres": light.vergence_dioptres,
         "offset_mm": light.offset_mm,
+        "offset_x_mm": light.offset_x_mm,
         "wavelength_nm": light.wavelength_nm,
+        "round_across_beam": light.round_across_beam,
     }
+    if not light.vignetting.is_default:  # Zemax's factors, from a ZMX import: read only
+        properties["vignetting"] = asdict(light.vignetting)
+    return properties
 
 
 # The properties ``set_field`` may change on each kind of field (besides the colour).
 _FIELD_PROPERTY_NAMES = {
-    "beam": ["diameter_mm", "angle_deg", "vergence_dioptres", "offset_mm", "wavelength_nm"],
+    "beam": [
+        "diameter_mm",
+        "angle_deg",
+        "angle_x_deg",
+        "vergence_dioptres",
+        "offset_mm",
+        "offset_x_mm",
+        "wavelength_nm",
+        "round_across_beam",
+    ],
     "object_point": ["height_x_mm", "height_y_mm", "numerical_aperture", "wavelength_nm"],
 }
 
@@ -242,10 +292,14 @@ class DesignTools(
     NamedDesignTools,
     PlaneTools,
     StopTools,
+    LabelTools,
+    MediumTools,
     SweepTools,
     WavefrontTools,
+    WindowTools,
     PolychromaticTools,
     ImageTools,
+    ToleranceTools,
 ):
     """What an agent can ask of one ``OpticalModel``.
 
@@ -299,6 +353,20 @@ class DesignTools(
         (see ``set_source_gap``). ``assembly`` is the id of the assembly the element is in
         (null if none), and ``assembly_name`` its name. ``folded`` is true if there is a fold
         mirror.
+
+        A glass window (``add_window``) is a lens (``type`` "lens") with ``is_window`` true and
+        its ``window`` spec (``diameter_mm``, ``thickness_mm``, ``material``,
+        ``material_label``, ``coating``); ``window`` is null for any other element. Each
+        element's ``medium_after`` is what fills the gap behind it (``name`` and ``label``,
+        "air" unless ``set_gap_medium`` filled it), so behind the last element it is the
+        medium the image is in, also given as ``image_medium``; ``source.medium`` fills the gap
+        from the source plane (``set_source_medium``).
+
+        ``evaluation_plane`` is where the image-plane analyses are worked out (see
+        ``set_evaluation_plane``): ``separate`` (false: at the image plane), ``z_mm`` (where it
+        is in use; null while not separate) and ``chosen_z_mm`` (the z it was given, kept while
+        not separate; it differs from ``z_mm`` only while an edit leaves it inside a lens
+        or in front of the first lens's back).
         """
         state = self.model.state
         gaps = self.model.air_gaps()
@@ -306,6 +374,8 @@ class DesignTools(
             {
                 "index": index,
                 "id": element.element_id,
+                "name": element.name,
+                "label": element.label,
                 **_element_properties(element),
                 "surface_range": list(state.surface_range(index))
                 if element.surface_count
@@ -314,6 +384,7 @@ class DesignTools(
                 "is_back_aperture": element.is_back_aperture,
                 "front_z_mm": json_number(element.z),
                 "back_z_mm": json_number(element.back_z),
+                "medium_after": medium_properties(element.medium_after),
                 "gap_after_mm": json_number(gaps[index].width_mm),
                 "gap_after_locked": gaps[index].locked,
                 "assembly": element.assembly_id,
@@ -342,16 +413,21 @@ class DesignTools(
                 if source_gap is None
                 else json_number(source_gap.width_mm),
                 "gap_locked": state.source_gap_locked,
+                "medium": medium_properties(state.source_medium),
             },
+            "image_medium": medium_properties(state.image_medium()),
             "image_z_mm": json_number(state.image_z),
             **{
                 key: None if math.isinf(getattr(state, key)) else getattr(state, key)
                 for key in ("image_tangential_radius_mm", "image_sagittal_radius_mm")
             },
+            "image_semi_aperture_mm": state.image_semi_aperture_mm,
+            "evaluation_plane": evaluation_plane_properties(self.model),
             "detector": detector_properties(state.detector),
             "stop": stop_properties(state),
             "scan_mirror": mirror_properties(self.model),
             "beam_profile": str(state.beam_profile),
+            "gaussian_fill_factor": state.gaussian_fill_factor,
             "has_unsaved_changes": self.model.has_unsaved_changes(),
             "current_design": self.model.current_design(),
             "project_file": str(self.model.project_path) if self.model.project_path else None,
@@ -399,6 +475,10 @@ class DesignTools(
     def get_summary(self) -> dict:
         """First-order properties and the spot of every field at the current image plane.
 
+        ``warnings`` says which fields have rays outside the beam a black box was fitted to:
+        those are not traced on, so they are missing from the spots, though the lens itself
+        may pass them.
+
         The focal lengths and f-number are null for an afocal system, such as a beam expander,
         or one that is afocal but for a small error in its spacing.
         """
@@ -437,6 +517,7 @@ class DesignTools(
             "beam_is_clipped": None if f_number is None else f_number.beam_is_clipped,
             "image_z_mm": json_number(state.image_z),
             "spots": spot_results,
+            "warnings": black_box_warnings(state),
         }
 
     def get_plot(self, kind: str) -> bytes:
@@ -537,8 +618,9 @@ class DesignTools(
         changes places with it, and it passes apertures, which stay where they are. An
         aperture moves by itself to the free place nearest ``front_z_mm``, past lenses and
         into or out of locked gaps and assemblies, without moving any lens (unless a locked
-        gap joins it to its neighbour on one side only: they then move together). The result
-        includes ``moved_element_index``, the element's index afterwards.
+        gap joins it to its neighbour on one side only: they then move together). A move that
+        would leave a black box (a Whitebox part) beside an immersion medium is not made at all.
+        The result includes ``moved_element_index``, the element's index afterwards.
         """
         element_index = self._element_index(element)
         new_order = self.model.move_element(element_index, front_z_mm)
@@ -583,7 +665,8 @@ class DesignTools(
         """Remove a lens, aperture or fold mirror.
 
         A lens's assembly, if any, is dissolved. Removing an aperture or mirror leaves the lenses as
-        locked, and as assembled, as they were around it.
+        locked, and as assembled, as they were around it. Refused if it would leave a black box
+        beside an immersion medium.
         """
         element_index = self._element_index(element)
         self.model.delete_element(element_index)
@@ -749,12 +832,24 @@ class DesignTools(
         height_x_mm: float | None = None,
         height_y_mm: float | None = None,
         numerical_aperture: float | None = None,
+        round_across_beam: bool | None = None,
+        angle_x_deg: float | None = None,
+        offset_x_mm: float | None = None,
     ) -> dict:
         """Change any of a field's properties; the ones left out stay as they are.
 
         A beam (kind "beam") has a diameter, angle, vergence and offset, all at the source
-        plane (see ``set_source_gap``), which by default is at the first lens. An object
-        point (kind "object_point", see ``set_finite_object``) has heights on the source
+        plane (see ``set_source_gap``), which by default is at the first lens. ``angle_deg``
+        and ``offset_mm`` are in y (the side view); ``angle_x_deg`` and ``offset_x_mm`` the
+        same out of it (x), as the beams of a tilted galvo from a ZMX file have (0 otherwise).
+        The beam's direction is then (tan(angle_x), tan(angle), 1), as Zemax's field angles
+        are; many analyses use only its angle to the axis. With
+        ``round_across_beam`` true, the diameter is across the beam itself (a laser beam kept
+        round by a mirror): a tilted beam is then diameter / cos(angle) tall in the source
+        plane. False (default): round in the source plane, as Zemax has it. No effect while
+        the fields fill the stop or the scan mirror is on.
+
+        An object point (kind "object_point", see ``set_finite_object``) has heights on the source
         plane and an object-space numerical aperture. Only a field's own kind of property
         can be set. Both have a wavelength and colour.
 
@@ -768,10 +863,13 @@ class DesignTools(
             "angle_deg": angle_deg,
             "vergence_dioptres": vergence_dioptres,
             "offset_mm": offset_mm,
+            "angle_x_deg": angle_x_deg,
+            "offset_x_mm": offset_x_mm,
             "wavelength_nm": wavelength_nm,
             "height_x_mm": height_x_mm,
             "height_y_mm": height_y_mm,
             "numerical_aperture": numerical_aperture,
+            "round_across_beam": None if round_across_beam is None else bool(round_across_beam),
         }
         light = self.model.state.fields[field_index]
         kind = _field_properties(light)["kind"]

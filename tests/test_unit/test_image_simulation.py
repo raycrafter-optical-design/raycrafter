@@ -9,8 +9,12 @@ from scipy.ndimage import gaussian_filter
 from raycrafter.api import Bench
 from raycrafter.core.analysis import transmitted
 from raycrafter.core.detector import pupil_points
+from raycrafter.core.evaluation_plane import evaluated_state
 from raycrafter.core.image_simulation import (
     WHITE_WAVELENGTHS_NM,
+    ImageSimulationResult,
+    _lighting,
+    _trace_radii,
     as_picture,
     chessboard,
     compute_image_simulation,
@@ -23,6 +27,7 @@ from raycrafter.core.image_simulation import (
 )
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.ray_launch import launch_fields, trace_rays
+from raycrafter.report.image_figures import draw_image_simulation
 
 PIXELS = 200
 ONE_WAVELENGTH = (587.6,)
@@ -407,3 +412,87 @@ def test_a_photograph_is_shown_as_a_picture_viewer_shows_it(tmp_path, extension,
         as_viewed = np.asarray(ImageOps.exif_transpose(opened).convert("RGB")) / 255
 
     assert load_picture(path) == pytest.approx(as_viewed, abs=0.1)
+
+
+# ------------------------------------------------------- the evaluation plane (#249)
+
+
+def two_lens_camera() -> Bench:
+    """Two ideal lenses (f = 50 mm at z = 200 and f = 100 mm at z = 300), a distant scene, the
+    image plane at the pair's focus."""
+    bench = Bench(empty=True)
+    bench.add_paraxial_lens(50.0, 200.0, diameter_mm=20.0)
+    bench.add_paraxial_lens(100.0, 300.0, diameter_mm=20.0)
+    bench.set_field(0, diameter_mm=2.0, wavelength_nm=ONE_WAVELENGTH[0])
+    bench.set_image_z(380.0)
+    return bench
+
+
+def picture_of(bench: Bench) -> ImageSimulationResult:
+    return bench.image_simulation(np.ones((8, 8)), 40.0, ONE_WAVELENGTH, 100)
+
+
+def test_the_picture_is_imaged_at_the_evaluation_plane_behind_the_lens():
+    bench = paraxial_camera()
+    in_focus = picture_of(bench)
+    bench.evaluation_plane = 262.0  # 12 mm behind the focus: every point is a blur
+    at_plane = picture_of(bench)
+
+    reference = paraxial_camera()
+    reference.set_image_z(262.0)
+    assert at_plane.image == pytest.approx(picture_of(reference).image, abs=1e-9)
+    assert at_plane.half_width_mm == pytest.approx(picture_of(reference).half_width_mm)
+    assert at_plane.half_width_mm != pytest.approx(in_focus.half_width_mm, rel=1e-3)
+    assert at_plane.evaluation_plane == "at the evaluation plane, z = 262.0 mm"
+    assert in_focus.evaluation_plane == ""
+
+
+def test_the_picture_at_a_plane_between_lenses_is_that_of_the_lenses_in_front():
+    bench = two_lens_camera()
+    bench.evaluation_plane = 240.0  # between the lenses, 40 mm behind the first
+    at_plane = picture_of(bench)
+
+    reference = Bench(empty=True)
+    reference.add_paraxial_lens(50.0, 200.0, diameter_mm=20.0)
+    reference.set_field(0, diameter_mm=2.0, wavelength_nm=ONE_WAVELENGTH[0])
+    reference.set_image_z(240.0)
+    expected = picture_of(reference)
+    assert at_plane.image == pytest.approx(expected.image, abs=1e-9)
+    assert at_plane.half_width_mm == pytest.approx(expected.half_width_mm)
+
+
+def test_a_stop_behind_the_evaluation_plane_still_sets_the_blur():
+    """The iris behind the plane is not in the cut-off design, but it sets the pupil: its radius
+    sets the size of the on-axis blur at the plane. (The picture's frame is no measure of it:
+    it holds the picture's image and only a small margin for the blur.)"""
+
+    def blur_mm_and_picture(iris_radius_mm: float):
+        bench = Bench(empty=True)
+        bench.add_paraxial_lens(200.0, 50.0, diameter_mm=25.4)
+        bench.add_aperture(160.0, diameter_mm=2.0 * iris_radius_mm)
+        bench.add_paraxial_lens(80.0, 400.0, diameter_mm=25.4)
+        bench.set_field(0, diameter_mm=8.0, wavelength_nm=ONE_WAVELENGTH[0])
+        bench.set_stop(1)
+        bench.set_fields_fill_stop(True)
+        bench.set_image_z(600.0)
+        bench.evaluation_plane = 140.0  # in front of the iris; the light is converging
+        lit, _notes = _lighting(evaluated_state(bench.state()))
+        # The copy that is imaged and the design that aims it are the same design.
+        assert lit.whole_design.fields[0] == lit.fields[0]
+        assert lit.whole_design.source_z == lit.source_z
+        traced = _trace_radii(lit, build_optic(lit), np.zeros(1), ONE_WAVELENGTH, pupil_points(200))
+        got = traced.arrived[0, 0] > 0
+        assert got.all()
+        return float(np.std(traced.y_mm[0, 0])), picture_of(bench)
+
+    wide, picture = blur_mm_and_picture(4.0)
+    narrow, _ = blur_mm_and_picture(2.0)
+    assert wide / narrow == pytest.approx(2.0, rel=0.02)
+    assert not picture.unavailable_reason and picture.evaluation_plane
+
+
+def test_the_figure_says_where_the_image_is():
+    bench = paraxial_camera()
+    bench.evaluation_plane = 262.0
+    figure = draw_image_simulation(picture_of(bench))
+    assert any("evaluation plane" in text.get_text() for text in figure.texts)

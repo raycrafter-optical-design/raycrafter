@@ -1,10 +1,12 @@
 # report3d: HTML report, live report, 3D scene, shared drawing geometry
 
 ## Scope
-`r.*` (incl. `r/assets/`: three.js 0.160.0), `c.scene`, `c.plot_geometry`, `c.fold_path`. GUI ends:
+`r.*` (incl. `r/assets/`: three.js 0.160.0), `c.scene`, `c.plot_geometry`, `c.fold_path`,
+`c.folded_drawing`. GUI ends:
 `g.report_actions`, `g.view_3d` (gui.md).
-Tests: unit `test_scene` `test_plot_geometry` `test_fold_path` `test_live_report` `test_view_3d`;
-integration `test_report.py`; gui `test_report_3d`.
+Tests: unit `test_scene` `test_plot_geometry` `test_fold_path` `test_folded_drawing` `test_live_report`
+`test_view_3d`;
+integration `test_report.py` `test_tolerance_run.py` (tolerance report, worker, Monte Carlo); gui `test_report_3d`.
 
 ## Map
 - `c.plot_geometry`: geometry and label text used by both GUI and report (`axis_ranges`,
@@ -21,6 +23,10 @@ integration `test_report.py`; gui `test_report_3d`.
   `mirror_face_point_z`, and the one sentence that says the real image is mirrored,
   `image_orientation_text` (+ `ORIENTED_PLOTS`; analyses.md "Fold mirrors"). Axes after a mirror
   are its mirror images (left-handed after an odd number, as Zemax's local axes).
+- `c.folded_drawing`: the side view's outlines and rays put on the folded path, in the side
+  view's plane (`folded_drawing` -> `FoldedDrawing`; nothing drawn, `in_side_plane` False, if a
+  fold leaves it). Legs as `c.scene` (it reuses `rays_in_space`), so 2D and 3D agree. Drawn by
+  `g.folded_view`; the report's ray diagram and lesson pictures stay straight.
 - `c.scene`: bench -> 3D meshes and polylines (`build_scene`), JSON form `scene_to_dict`
   (`raycrafter-scene` v1; a `SceneObject` has a kind, e.g. `LENS`, `MIRROR`, `DETECTOR`). Drawn by
   `g.view_3d` (pyqtgraph.opengl; `LINE_WIDTH_PX` per kind) and `r.viewer_3d` (three.js).
@@ -41,11 +47,23 @@ integration `test_report.py`; gui `test_report_3d`.
   in place of the source plane's disc.
   Viewers fit the camera to `Scene.bounds` (app) and the scene's bounding box (report), so the folded design is framed. The data
   format is unchanged (v1): "mirror" is only a new `kind`, which the viewers treat as any other.
+- EP (#245): `r.figures.EVALUATION_PLANE_PLOTS` are drawn by `draw_named_plot` on `evaluated_state`, captioned at
+  the top (also "seidel", #249; `draw_image_simulation` captions itself). `r.html_report`: the main part runs on `at_image_plane(model)` (coupled copy); a separate EP adds
+  `evaluation_plane_section` (spot, PSF, MTF, ray fan, field curvature; `EXPLANATIONS["evaluation_plane"]`)
+  and an "Evaluation plane" chip.
 - `r.figures`: matplotlib figures (`draw_*`; `PLOT_KINDS` and `draw_named_plot`, used by
   scripts and agents).
 - `r.glass_figures` (`draw_transmission`, `draw_dispersion`), `r.glass_report` (`glass_chips`,
   `glass_cards`: the tiles and the two cards with their tables, only with real glass).
 - `r.wavefront_figures`: `draw_psf`, `draw_wavefront_vs_field`.
+- `r.footprint_figures`: `draw_footprint_diagram` (#238; `PLOT_KINDS` `footprint_diagram`, a
+  card in `r.html_report`: legend, aperture circle and Zemax's numbers beside the plot). The
+  "footprint" card is titled "Field of view".
+- `r.aberration_figures` (`draw_wavefront_map`, `draw_opd_fan`, `draw_encircled_energy`,
+  `draw_incident_angles`, `draw_seidel`) and `r.aberration_report` (`wavefront_detail_cards`:
+  two rows of two after the PSF cards; `seidel_card`: full width with tables, after the colour
+  cards), #229. `figures.ABERRATION_PLOTS`: their `PLOT_KINDS` names, drawn by
+  `draw_aberration_plot`.
 - `r.crossing_report`: the "Where the beams cross" card (`crossing_body`: findings in words, two
   plots, tables) and the note at the top of the page that links to it (`top_note_html`).
 - `r.image_figures`: `draw_image_simulation` (source beside image; `PLOT_KINDS`
@@ -55,11 +73,25 @@ integration `test_report.py`; gui `test_report_3d`.
   (`colour_cards`).
 - `r.html_report`: one self-contained page (`build_report_html`, `build_report_from_data` from
   `state_to_dict` data; an analysis that means nothing shows why, `analysis_card_html`). `r.explanations`: `EXPLANATIONS`, the "?" text per plot.
+- `r.tolerance_report` (#252): the tolerance report, a page of its own (`build_tolerance_report`
+  from a `ToleranceResult`, and the state for the drawing): ranked errors, holder spec table
+  (with the note sending one-lens tolerances to the AI assistant, #255), focal plane, shim,
+  other effects, assumptions and method (tolerances with footnote marks for their sources).
+  Its top is `r.tolerance_summary`: the finding as h1 (`headline`), the design drawn with marks
+  (`r.tolerance_figures.draw_design`), "In plain terms" in three tiers (must do / take care /
+  relaxed, from `c.tolerance_advice`), KPIs with the 9-in-10 Strehl as hero beside the yield
+  curve. A partial result (Monte Carlo under way, `MonteCarloResult.is_complete` False) gets a
+  live banner and reloads itself (`live_banner_html`); `stopped_page` freezes one when a run
+  is cancelled. Written for the builder: every card has a "?" (`r.tolerance_explanations`,
+  `TOLERANCE_EXPLANATIONS`). Plots: `r.tolerance_figures`. Built in its own worker,
+  `r.tolerance_process` (`ToleranceProcess.run`), which writes the page to a path as it goes
+  (every `PARTIAL_EVERY_BUILDS` builds, then finished; `write_page` replaces it whole).
 - `r.live_report` (`LiveReport`: keeps one report current) -> `r.report_process` (builds reports
   in a separate Python process, `raycrafter.worker_process`) and `r.live_server` (serves it on 127.0.0.1; page reloads).
 - `r.comparison`: page of named designs side by side (`build_comparison_html`; rows of plots
   share limits, `share_axis_limits`; plots with nothing drawn are left out; a click enlarges,
-  `assets/compare.js`); built in the report worker (`comparison_request`). The lesson pictures
+  `assets/compare.js`; a click on a row title folds the row); rays at focus at each design's
+  `fields.largest_angle_field_index`; built in the report worker (`comparison_request`). The lesson pictures
   (lessons.md) reuse `share_axis_limits`, `figures` and `live_server.closed_by_browser`.
 - `r.page_server`: `PageServer`, one page on 127.0.0.1 with a token; reports when the browser
   fetches and shows it (the comparison's progress in `g.design_bar`).
@@ -95,3 +127,21 @@ D: each glass element reaches its wider face; the narrower is flat from its rim 
 side view, report, 3D, STEP and gap clearance. Only lenses with their own surface apertures are
 drawn element by element, with blades about openings in air; others as before.
 W: Rob agreed to the flat step; it keeps catalogue lenses looking as they did.
+
+### 261204 The report keeps the image plane; the evaluation plane gets a section (#245)
+D: while the EP is separate the report's main part is of the IP (a coupled copy of the model), followed by
+"At the evaluation plane, z = .. mm": spot, PSF, MTF, ray fan, field curvature, each captioned. Rob's
+decision 3.
+W: a reader of the report expects the image plane; the section shows what the user was looking at.
+
+### 261204 The tolerance report fills in while the Monte Carlo runs (#252)
+D: the worker writes the report after the first 100 builds and every 100 after, then finished; a
+partial page shows N of M builds and reloads itself every 15 s (scroll kept); cancel freezes it.
+W: Rob asked for it: runs take minutes and a page after 100 builds already shows the picture. A file
+that reloads keeps the report one saved page; a served page (as the live report) would vanish with it.
+
+### 261204 Comparison: rays at focus at the largest field angle; readouts on shared rows
+D: the comparison's rays at focus show each design's largest-angle field, not its selected one; the
+focal lengths (BFL, EFL) and the spot radii (RMS, Airy) each share a row, labelled, with units.
+W: Rob asked for it: the worst case, and the same field for every design. The other single-field
+plots (MTF, ray fan, through-focus) still show the selected field.

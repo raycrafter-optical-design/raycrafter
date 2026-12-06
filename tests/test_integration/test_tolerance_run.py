@@ -1,0 +1,181 @@
+"""The whole tolerance analysis with its Monte Carlo, the report and its worker (#252).
+
+Slower than the unit tests (``tests/test_unit/test_tolerance_analyses.py``), as it simulates
+builds.
+"""
+
+import json
+import re
+
+import numpy as np
+import pytest
+
+from raycrafter.core.state import state_to_dict
+from raycrafter.core.tolerance_advice import MUST, advise, result_and_advice
+from raycrafter.core.tolerance_analyses import run_tolerance_analysis
+from raycrafter.core.tolerances import set_element_tolerances, set_tolerances
+from raycrafter.report.tolerance_process import ToleranceProcess
+from raycrafter.report.tolerance_report import build_tolerance_report
+from raycrafter.report.tolerance_summary import LIVE_START, stopped_page
+from tests.test_unit.test_tolerance_analyses import doublet_pair_state
+
+BUILDS = 30
+
+
+@pytest.fixture(scope="module")
+def shimmed_run():
+    """The doublet pair with a tilt of the second lens that its holder must not reach, and
+    its gap shimmed."""
+    state = doublet_pair_state()
+    set_tolerances(
+        state,
+        included_tolerances=["tilt_deg", "focal_length_percent"],
+        compensator_gaps=[0],
+        monte_carlo_builds=BUILDS,
+        seed=3,
+    )
+    set_element_tolerances(state, 1, tilt_deg=1.0)
+    return state, run_tolerance_analysis(state)
+
+
+def test_the_monte_carlo_simulates_the_builds_asked_for(shimmed_run):
+    _state, result = shimmed_run
+    monte_carlo = result.monte_carlo
+    assert monte_carlo.builds == BUILDS and monte_carlo.seed == 3
+    assert monte_carlo.gap_changes_mm.shape == (BUILDS, 1)
+    assert monte_carlo.refocus_only_worst_strehl is not None
+    # The shim is set for the best mean over the fields, so the worst field may lose a little,
+    # but never much.
+    assert np.all(monte_carlo.worst_strehl >= monte_carlo.refocus_only_worst_strehl - 0.005)
+    p10, p50, p90 = monte_carlo.percentiles(monte_carlo.worst_strehl)
+    assert p10 <= p50 <= p90 <= result.nominal_compensated.worst_strehl + 1e-3
+
+
+def test_the_same_seed_gives_the_same_builds(shimmed_run):
+    state, result = shimmed_run
+    set_tolerances(state, monte_carlo_builds=5)
+    again = run_tolerance_analysis(state)
+    np.testing.assert_allclose(again.monte_carlo.worst_strehl, result.monte_carlo.worst_strehl[:5])
+    set_tolerances(state, monte_carlo_builds=BUILDS)
+
+
+def test_the_advice_says_what_must_be_held_tighter(shimmed_run):
+    _state, result = shimmed_run
+    advice = advise(result)
+    must = advice.of_status(MUST)
+    assert [(holder.element_index, holder.error) for holder in must] == [(1, "tilt_x_deg")]
+    assert must[0].both_axes and must[0].limit < 1.0
+    assert advice.from_monte_carlo and len(advice.shims) == 1
+    shim = advice.shims[0]
+    assert shim.range_90_mm[0] <= shim.range_90_mm[1] and shim.largest_95_mm >= shim.largest_90_mm
+    data = result_and_advice(result)
+    json.dumps(data)  # plain numbers
+    assert data["advice"]["holders"][0]["status"] in ("must", "care", "relaxed")
+    assert len(data["monte_carlo"]["per_build"]["worst_strehl"]) == BUILDS
+
+
+def test_the_report_says_what_to_do(shimmed_run):
+    state, result = shimmed_run
+    page = build_tolerance_report(result, "Doublet pair", state)
+    assert page.startswith("<!DOCTYPE html>") and "Doublet pair" in page
+    for key in (
+        "tol_design",
+        "tol_verdict",
+        "tol_yield",
+        "tol_ranked",
+        "tol_holder",
+        "tol_focal",
+        "tol_shim",
+        "tol_other",
+        "tol_method",
+    ):
+        assert f'data-key="{key}"' in page
+    # The finding first, then the verdict in three tiers.
+    # The finding first, then what to read it against and what it assumes.
+    assert '<h1 class="finding">9 in 10 real builds will have a Strehl ratio of at least' in page
+    assert "everywhere in the ±2° field</h1>" in page
+    assert '<p class="finding-context">The perfect design: ' in page
+    # Decentre is not in this run, so no holder figure; the gap is shimmed.
+    assert "diffraction-limited: 0.8. Assumes the detector refocused after assembly and " in page
+    assert 'class="tier must"' in page and "Shim the gap" in page
+    assert page.count("<svg") >= 5  # the design drawn too
+    # A finished report does not reload itself.
+    assert LIVE_START not in page and "location.reload" not in page
+    # Each tolerance is marked with its source, written once below the table.
+    assert '<ul class="footnotes">' in page and "<sup>*</sup>" in page
+    # One lens's own tolerances are for the AI assistant (#255).
+    assert 'class="ask-ai"' in page
+    # The source's placing is not in this run's included kinds, so it has no row.
+    assert "Input beam" not in page
+
+
+def test_the_source_has_a_row_of_its_own_in_the_report():
+    state = doublet_pair_state()
+    set_tolerances(state, included_tolerances=["decentre_mm", "source"])
+    result = run_tolerance_analysis(state, monte_carlo=False)
+    page = build_tolerance_report(result, "Pair", state)
+    assert "<td>Input beam</td>" in page  # in the holder spec and in the method's table
+    assert page.count("<td>Input beam</td>") == 2
+    assert "placed across the axis to 0.1 mm" in page  # its basis, as a footnote
+
+
+def test_the_monte_carlo_hands_out_its_results_as_it_goes():
+    state = doublet_pair_state()
+    set_tolerances(state, included_tolerances=["decentre_mm"], monte_carlo_builds=5)
+    partial = []
+    result = run_tolerance_analysis(state, on_partial=partial.append, partial_every=2)
+    assert [each.monte_carlo.builds for each in partial] == [2, 4]
+    assert all(each.monte_carlo.planned_builds == 5 for each in partial)
+    assert not partial[0].monte_carlo.is_complete and result.monte_carlo.is_complete
+    # The same builds as at the end, so far.
+    np.testing.assert_allclose(
+        partial[1].monte_carlo.worst_strehl, result.monte_carlo.worst_strehl[:4]
+    )
+    # A page of a run still going says how far it has got, and reloads itself.
+    page = build_tolerance_report(partial[0])
+    assert "<b>2 of 5</b> builds so far" in page and "location.reload" in page
+    assert "so far: 2 of 5 builds" in page
+    # Once the run is stopped, it no longer reloads, and says it was stopped.
+    stopped = stopped_page(page, 2)
+    assert "location.reload" not in stopped and "stopped after <b>2</b>" in stopped
+
+
+def test_without_a_monte_carlo_the_report_estimates_the_build():
+    state = doublet_pair_state()
+    set_tolerances(state, included_tolerances=["tilt_deg"])
+    result = run_tolerance_analysis(state, monte_carlo=False)
+    advice = advise(result)
+    assert not advice.from_monte_carlo and advice.median_strehl <= advice.design_strehl
+    page = build_tolerance_report(result)
+    assert "(estimated)" in page and "no builds were simulated" in page
+    assert "location.reload" not in page
+
+
+def test_the_worker_writes_the_report_as_it_goes(tmp_path):
+    state = doublet_pair_state()
+    set_tolerances(state, included_tolerances=["decentre_mm"], monte_carlo_builds=5)
+    process = ToleranceProcess()
+    seen, pages = [], []
+    path = tmp_path / "pair_tolerance_261204_1200.html"
+    try:
+        numbers = process.run(
+            state_to_dict(state),
+            "Pair",
+            path,
+            lambda fraction, text: seen.append((fraction, text)),
+            pages.append,
+            partial_every=2,  # so that a short run writes pages before the end
+        )
+        assert numbers["monte_carlo"]["builds"] == 5 and "advice" in numbers
+        assert seen and seen[-1][1] == "Done"
+        assert pages == [2, 4, 5]  # two pages part-way, then the finished report
+        page = path.read_text(encoding="utf-8")
+        assert page.startswith("<!DOCTYPE html>") and "location.reload" not in page
+        assert re.search(r"5 simulated builds", page)
+        assert not path.with_name(path.name + ".part").exists()
+        empty = state_to_dict(doublet_pair_state())
+        empty["elements"] = []
+        with pytest.raises(ValueError, match="no lens"):
+            process.run(empty, "Nothing", path, lambda fraction, text: None, pages.append)
+    finally:
+        process.close()

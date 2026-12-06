@@ -2,7 +2,8 @@
 
 A ``Bench`` can do everything the GUI (except undo) and the AI agent tools can: search the lens
 catalogue, place, move, flip and delete lenses, set and lock the gaps between them, group
-lenses into assemblies (such as Plossl pairs) and save them as user parts, edit the fields
+lenses into assemblies (such as Plossl pairs) and save them as user parts, add glass windows and
+fill gaps with immersion media (water, oil, custom), edit the fields
 (beams), move the image plane, autofocus, run the analyses, draw the plots, write the HTML
 report, save and open project files, and import and export Zemax .zmx files. It does not
 import Qt.
@@ -82,7 +83,9 @@ from raycrafter.collimation_methods import CollimationMethods
 from raycrafter.control.link import LinkClient, LinkUnavailable
 from raycrafter.control.tools import DesignTools
 from raycrafter.core import gaps
+from raycrafter.core.evaluation_plane import evaluated_state
 from raycrafter.core.field_colours import field_colours
+from raycrafter.core.materials import material_label
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.state import (
     BeamField,
@@ -101,16 +104,20 @@ from raycrafter.fold_mirror_methods import FoldMirrorMethods
 from raycrafter.gap_methods import GapMethods
 from raycrafter.glass_methods import GlassMethods
 from raycrafter.image_methods import ImageMethods
+from raycrafter.label_methods import LabelMethods
 from raycrafter.lenscatalog import vendors
 from raycrafter.lenscatalog.catalog import CatalogEntry, LensCatalog
 from raycrafter.lenscatalog.selection import search_catalog
+from raycrafter.medium_methods import MediumMethods
 from raycrafter.named_design_methods import NamedDesignMethods
 from raycrafter.plane_methods import PlaneMethods
 from raycrafter.polychromatic_methods import PolychromaticMethods
 from raycrafter.report import build_report_html, figures
 from raycrafter.stop_methods import StopMethods
 from raycrafter.sweep_methods import SweepMethods
+from raycrafter.tolerance_methods import ToleranceMethods
 from raycrafter.wavefront_methods import WavefrontMethods
+from raycrafter.window_methods import WindowMethods
 
 PLOT_KINDS = figures.PLOT_KINDS
 
@@ -125,7 +132,7 @@ class ElementInfo:
     An element is a lens (``kind`` "lens"), a variable aperture, an iris (``kind``
     "aperture") or a flat fold mirror (``kind`` "fold_mirror"). The properties only a lens
     has are None (or False) for the others, and the mirror's own properties (``incidence_deg``
-    to ``label``) are None for the others. Every z is a distance along the light path, which a
+    to ``length_mm``) are None for the others. Every z is a distance along the light path, which a
     fold mirror bends in space but not in the design (see ``Bench.position_in_space``).
 
     Attributes
@@ -192,7 +199,22 @@ class ElementInfo:
         the tilt) and the width (across the tilt) and length (along it) of a rectangular one.
         All three are given whatever the shape; the shape says which counts.
     label : str or None
-        Of a mirror: the name it was given, "" if none.
+        The name the user gave the element (#109), "" if none; it is then called by its usual
+        name (a lens's part number). None only for an ``ElementInfo`` made by hand.
+    is_window : bool
+        True for a flat glass window (#185), which is a lens (``kind`` "lens") with two flat
+        faces: its size is ``clear_diameter_mm`` and ``thickness_mm`` (see
+        ``Bench.add_window``).
+    window_material : str or None
+        Of a window: its material, as ``Bench.window_materials`` names it (a custom glass has
+        a name such as ``"MODEL nd=1.45 Vd=60"``).
+    window_coating : str or None
+        Of a window: the coating on both faces, "Uncoated" if none.
+    medium_after : str
+        What fills the gap behind the element (#186): "air", or a medium's name (see
+        ``Bench.available_media``). Behind the last element it is what the image is in.
+    medium_after_label : str
+        That medium as a person reads it, e.g. "Water".
     """
 
     index: int
@@ -222,6 +244,11 @@ class ElementInfo:
     width_mm: float | None = None
     length_mm: float | None = None
     label: str | None = None
+    is_window: bool = False
+    window_material: str | None = None
+    window_coating: str | None = None
+    medium_after: str = "air"
+    medium_after_label: str = "Air"
 
 
 @dataclass(frozen=True)
@@ -243,15 +270,26 @@ class FieldInfo:
     diameter_mm : float or None
         Beam diameter.
     angle_deg : float or None
-        Angle of the beam's central ray to the axis (positive rises).
+        Angle of the beam's central ray in y (positive rises): its angle to the axis unless
+        ``angle_x_deg`` is not 0.
+    angle_x_deg : float or None
+        Its angle in x (out of the side view); 0 except for the beams of a tilted galvo imported
+        from a ZMX file. The direction is (tan(angle_x_deg), tan(angle_deg), 1).
     vergence_dioptres : float or None
         Positive is converging, negative diverging, 0 collimated.
     offset_mm : float or None
         Height of the beam centre above the axis.
+    offset_x_mm : float or None
+        Position of the beam centre to the side (x).
+    round_across_beam : bool or None
+        A beam: True if its diameter is measured across the beam (a laser beam), so a tilted
+        beam fills an ellipse ``diameter_mm`` / cos(angle to the axis) long at the source plane; False if it is round
+        in the source plane. No effect while the fields fill the stop or the scan mirror is on.
     height_x_mm, height_y_mm : float or None
         Where an object point is on the source plane.
     numerical_aperture : float or None
-        An object point's object-space NA: the sine of the half-angle of its cone of rays.
+        An object point's object-space NA: n times the sine of the half-angle of its cone of rays
+        on axis (its marginal ray's angle; as Zemax's Object Space NA).
     wavelength_nm : float
         The wavelength it is traced at.
     colour : str
@@ -267,8 +305,11 @@ class FieldInfo:
     kind: str
     diameter_mm: float | None
     angle_deg: float | None
+    angle_x_deg: float | None
     vergence_dioptres: float | None
     offset_mm: float | None
+    offset_x_mm: float | None
+    round_across_beam: bool | None
     height_x_mm: float | None
     height_y_mm: float | None
     numerical_aperture: float | None
@@ -296,6 +337,10 @@ class Bench(
     WavefrontMethods,
     PolychromaticMethods,
     ImageMethods,
+    LabelMethods,
+    WindowMethods,
+    MediumMethods,
+    ToleranceMethods,
 ):
     """A lens bench: a row of lenses on an optical axis, beams of light and an image plane.
 
@@ -310,7 +355,10 @@ class Bench(
     ``raycrafter.wavefront_methods``; the analyses at all wavelengths together in
     ``raycrafter.polychromatic_methods``; image simulation in ``raycrafter.image_methods``;
     fold mirrors, and where a point of the folded path is in space, in
-    ``raycrafter.fold_mirror_methods``.
+    ``raycrafter.fold_mirror_methods``; glass windows in ``raycrafter.window_methods``;
+    immersion media in the gaps in ``raycrafter.medium_methods``; the evaluation plane, where
+    the spot, MTF, PSF and the other image-plane analyses are worked out when it is not the
+    image plane, in ``raycrafter.plane_methods``.
 
     Parameters
     ----------
@@ -548,6 +596,12 @@ class Bench(
         return float(self._state().image_sagittal_radius_mm)
 
     @property
+    def image_semi_aperture_mm(self) -> float | None:
+        """Radius of the round clear opening in the image surface (None: none). Change it with
+        ``set_image_semi_aperture``."""
+        return self._state().image_semi_aperture_mm
+
+    @property
     def selected_field_index(self) -> int:
         """The field that autofocus and the single-field analyses use (see ``select_field``)."""
         return self._state().selected_field_index
@@ -644,7 +698,8 @@ class Bench(
         Lenses joined by locked gaps (such as a Plossl pair) move together. The lens stops
         when it meets a neighbour or the image plane, so check the returned ``front_z_mm``
         to see where it went. If the request takes the lens past the middle of a neighbour,
-        the two swap places, and the returned snapshot has the lens's new index.
+        the two swap places, and the returned snapshot has the lens's new index. A move that
+        would leave a black box (a Whitebox part) beside an immersion medium is not made at all.
 
         Example
         -------
@@ -675,6 +730,7 @@ class Bench(
     def delete_element(self, element: int | str) -> None:
         """Take a lens, aperture or fold mirror off the bench. A lens's assembly, if any, is
         dissolved; removing an aperture or mirror leaves the lenses around it locked and assembled as they were.
+        Raises ValueError if that would leave a black box beside an immersion medium.
 
         Example
         -------
@@ -849,6 +905,11 @@ class Bench(
             )
         return replace(state, selected_field_index=int(field_index))
 
+    def _evaluated(self, field_index: int | None = None) -> OpticalState:
+        """``_state``, cut off at the evaluation plane while it is separate: what the analyses
+        that follow it are given (``raycrafter.core.evaluation_plane.evaluated_state``)."""
+        return evaluated_state(self._state(field_index))
+
     def _element_info(self, state: OpticalState, index: int) -> ElementInfo:
         """The snapshot of element ``index`` in ``state``."""
         element = state.elements[index]
@@ -868,6 +929,9 @@ class Bench(
             surface_range=state.surface_range(index) if element.surface_count else None,
             is_stop=element.is_stop,
             is_back_aperture=element.is_back_aperture,
+            label=element.label,
+            medium_after=element.medium_after,
+            medium_after_label=material_label(element.medium_after),
         )
         if isinstance(element, PlacedAperture):
             diameter_mm = element.diameter_mm
@@ -898,7 +962,6 @@ class Bench(
                 diameter_mm=float(element.diameter_mm),
                 width_mm=float(element.width_mm),
                 length_mm=float(element.length_mm),
-                label=element.label,
                 **common,
             )
         if element.is_paraxial:
@@ -916,6 +979,9 @@ class Bench(
             is_paraxial=element.is_paraxial,
             vendor=element.vendor,
             mount_type=element.mount_type,
+            is_window=element.window is not None,
+            window_material=None if element.window is None else element.window.material,
+            window_coating=None if element.window is None else element.window.coating,
             **common,
         )
 
@@ -934,8 +1000,11 @@ class Bench(
             kind="beam" if beam is not None else "object_point",
             diameter_mm=plain(beam and beam.diameter_mm),
             angle_deg=plain(beam and beam.angle_deg),
+            angle_x_deg=plain(beam and beam.angle_x_deg),
             vergence_dioptres=plain(beam and beam.vergence_dioptres),
             offset_mm=plain(beam and beam.offset_mm),
+            offset_x_mm=plain(beam and beam.offset_x_mm),
+            round_across_beam=None if beam is None else bool(beam.round_across_beam),
             height_x_mm=plain(point and point.height_x_mm),
             height_y_mm=plain(point and point.height_y_mm),
             numerical_aperture=plain(point and point.numerical_aperture),

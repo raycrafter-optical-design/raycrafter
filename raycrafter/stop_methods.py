@@ -33,6 +33,8 @@ class StopInfo:
         The element that is the stop.
     fields_fill_stop : bool
         Whether the fields are aimed to fill it.
+    stop_fill_fraction : float
+        The fraction of its radius they fill.
     fields : list of dict
         While they are: per field, ``fills_stop`` and what the stop sets (``diameter_mm``
         and ``offset_mm`` for a beam, ``numerical_aperture`` for an object point).
@@ -44,6 +46,7 @@ class StopInfo:
 
     element_index: int | None
     fields_fill_stop: bool
+    stop_fill_fraction: float
     fields: list[dict]
     clipped_by_element: int | None
     warnings: list[str]
@@ -101,3 +104,24 @@ class StopMethods:
             If ``fill`` is True and no stop has been chosen.
         """
         self._call("set_fields_fill_stop", fill=bool(fill))
+
+    def set_stop_fill_fraction(self, fraction: float) -> None:
+        """Make the fields' rays fill this fraction of the stop's radius, from 0.05 to 1.
+
+        It takes effect while the fields fill the stop (``set_fields_fill_stop``): beams
+        are that fraction as wide there as filling it gives, and the f-number
+        grows as 1 / fraction (it follows the beam that gets through).
+
+        Raises
+        ------
+        ValueError
+            If the fraction is out of range.
+
+        Example
+        -------
+        >>> bench = Bench()
+        >>> bench.set_stop_fill_fraction(0.5)
+        >>> bench.stop_info().stop_fill_fraction
+        0.5
+        """
+        self._call("set_stop_fill_fraction", fraction=float(fraction))

@@ -1,8 +1,9 @@
 # catalog: lens catalogues, lens selection, user parts
 
 ## Scope
-`l.catalog` `l.vendors` `l.thorlabs` `l.edmund_optics` `l.other` `l.selection` `l/data/`
-(packaged `thorlabs.json.gz`, `edmund_optics.json.gz`, `other.json.gz`),
+`l.catalog` `l.vendors` `l.thorlabs` `l.edmund_optics` `l.other` `l.whitebox` `l.selection`
+`l/data/` (packaged `thorlabs.json.gz`, `edmund_optics.json.gz`, `other.json.gz`,
+`whitebox.json.gz`),
 `c.lens_support` `c.user_parts`, `scripts/make_catalogs.py`.
 Tests: unit `test_lenscatalog` `test_lens_support` `test_lens_selection` `test_part_metadata`
 `test_user_parts`;
@@ -19,6 +20,14 @@ gui `test_lens_browser`. A test checks the catalogue is in the wheel (dev.md).
   `load_lenses`.
 - `l.other`: vendor "Other" (for testing): complete designs, in the categories
   `DESIGN_CATEGORIES`; the description stands in for the product family.
+- `l.whitebox`: vendor "Whitebox" (#266; Rob's choice, 2026-12-05, "for now"): vendors'
+  black-box lenses as fitted surrogates (`c.black_box`), listed by maker and part number
+  ("Thorlabs LSM54-850"), category `SCAN_LENSES` so far. Rob agreed to ship the surrogates
+  (fitted from vendors' black-box files; the evaluation repo keeps them out of git).
+  `zmx_text` is empty: `c.placement.black_box_surfaces` makes the two flat surfaces from
+  `body`. `surrogate(part_number)` (cached); `coating_range_nm` = the fitted wavelengths.
+  Built by `package(folder)` from the evaluation's `blackbox_files/surrogates_range/*.json`,
+  each named in `KNOWN_BLACK_BOXES` (maker, category, family).
 - `l.selection`: filtering and grouping for the lens browser: `LensFilter`, `matches_search`,
   `search_catalog` (scripts and agents), vendors, coatings, |f| and diameter spans, tree order.
 - `c.lens_support`: `unsupported_reason`: can RaCr model a lens file faithfully? In `c` as it
@@ -30,7 +39,8 @@ gui `test_lens_browser`. A test checks the catalogue is in the wheel (dev.md).
   `delete_part`; inserted like a catalogue lens, two or more elements as an asm. GUI:
   `g.user_part_dialog`.
 - `scripts/make_catalogs.py`: builds each vendor's packaged file from its full catalogue (JSON),
-  keeping what `unsupported_reason` accepts. `--vendor` remakes only the named ones.
+  keeping what `unsupported_reason` accepts. `--vendor` remakes only the named ones. A vendor
+  module with `package` (`l.whitebox`) is given its `BUILD_INPUT_PATH` folder instead.
 
 ## How to add a vendor
 1. `l/<vendor>.py` with `VENDOR_NAME`, `VENDOR_CODE`, `CATALOG_FILE_NAME`, `BUILD_INPUT_PATH`,
@@ -40,7 +50,9 @@ gui `test_lens_browser`. A test checks the catalogue is in the wheel (dev.md).
 3. Update #144 with what it leaves out.
 
 ## Rules and pitfalls
-- `l` must import without Qt or the GUI (`from raycrafter.lenscatalog import thorlabs`).
+- `l` must import without Qt or the GUI (`from raycrafter.lenscatalog import thorlabs`), and
+  must not import `raycrafter.core` at module level: `c` imports `l` as it loads (cycle).
+  `l.whitebox` imports `c.black_box` inside its functions.
 - Only lenses `c.lens_support` accepts are shipped: a `LensSurface` holds spheres, conics and
   even aspheres, and would silently drop a toroid, say. Missing types are all listed in #144.
 - Edmund records left out by name (`exclusion_reason`): inked twins, and the aspheres whose
@@ -56,7 +68,8 @@ gui `test_lens_browser`. A test checks the catalogue is in the wheel (dev.md).
   Glass choices are to be checked in Zemax (evaluation#4). #145: Thorlabs apertures are the
   full diameter, Edmund's the clear one.
 - The bench keeps only glass names, so a lens whose file means another glass by a name
-  (Schott `F2`) is left out (`unsupported_reason`).
+  (Schott `F2`) is left out (`unsupported_reason`); a name no catalogue has is refused (#213,
+  `c.glass_catalogues`).
 - Design categories have no diameter level in the tree (`group_for_tree` keys them None).
   Coating "Not stated" with an unlimited range, so "Suits the beams" lists them.
 - `CatalogEntry.per_surface_apertures` (set by the vendor's `PER_SURFACE_APERTURES`; designs

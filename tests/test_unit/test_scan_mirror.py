@@ -10,11 +10,18 @@ from raycrafter.core import OpticalModel
 from raycrafter.core.analysis import transmitted_beam_diameter
 from raycrafter.core.field_sweep import compute_back_aperture
 from raycrafter.core.image_simulation import _lighting
+from raycrafter.core.overlays import compute_annotations
 from raycrafter.core.plot_geometry import axis_ranges, scan_mirror_outlines
 from raycrafter.core.project_file import ProjectFileError, project_from_dict, project_to_dict
 from raycrafter.core.ray_launch import pupil_points
 from raycrafter.core.scan_mirror import mirror_rays, scan_angles_deg
-from raycrafter.core.state import BeamField, ScanMirror, state_from_dict, state_to_dict
+from raycrafter.core.state import (
+    AXIS_START_Z,
+    BeamField,
+    ScanMirror,
+    state_from_dict,
+    state_to_dict,
+)
 from raycrafter.core.vignetting import compute_vignetting
 
 LENS_Z = 150.0
@@ -194,6 +201,73 @@ def test_a_picture_is_imaged_without_the_mirror():
     assert not lit.scan_mirror.enabled and model.state.scan_mirror.enabled
 
 
+# ------------------------------------------------- analyses that aim at a stop (#134)
+
+
+def test_relative_illumination_falls_with_the_mirrors_foreshortening():
+    """An ideal lens with the image at its focus: the image of a patch of scene covers
+    1/cos^3 as much area (the cos^4 law without the lens's own foreshortening). A mirror at
+    45 degrees at rest sends a beam whose width along the scan is the face's length times
+    cos(45 + angle/2): the light gathered falls as cos(angle/2) - sin(angle/2) as well."""
+    model = model_with_mirror(minor_diameter_mm=6.0, max_scan_angle_deg=10.0)
+    scanned = compute_vignetting(model.state, 10.0, 5)
+    angles = np.radians(scanned.angles_deg)
+    foreshortening = np.cos(angles / 2.0) - np.sin(angles / 2.0)
+    assert scanned.relative_illumination == pytest.approx(
+        foreshortening * np.cos(angles) ** 3, rel=2e-3
+    )
+    assert scanned.stop_name == "scan mirror" and scanned.stop_chosen
+    model.set_scan_mirror(False)
+    bare = compute_vignetting(model.state, 10.0, 5)
+    assert bare.relative_illumination == pytest.approx(np.cos(angles) ** 4, rel=2e-3)
+    assert scanned.relative_illumination[-1] < 0.93 * bare.relative_illumination[-1]
+
+
+def test_an_underfilled_laser_keeps_its_width_so_only_the_image_area_counts():
+    """A laser narrower than the face at every angle sends the same beam whatever the angle,
+    so its relative illumination is the image area's cos^3 alone."""
+    model = model_with_mirror(minor_diameter_mm=6.0, max_scan_angle_deg=10.0)
+    model.set_scan_mirror(underfilled=True, laser_diameter_mm=3.0)
+    result = compute_vignetting(model.state, 10.0, 5)
+    assert result.relative_illumination == pytest.approx(
+        np.cos(np.radians(result.angles_deg)) ** 3, rel=2e-3
+    )
+    assert result.transmitted == pytest.approx(1.0)
+
+
+def test_the_teaching_rays_leave_the_mirror_as_the_beams_do():
+    model = model_with_mirror(minor_diameter_mm=6.0, max_scan_angle_deg=10.0)
+    model.state.selected_field_index = 2  # 10 degrees
+    annotations = compute_annotations(model.state)
+    chief, low, high = annotations.rays
+    # From the middle of the face at the source plane, not from the start of the axis.
+    assert chief.z[0] == pytest.approx(SOURCE_Z) and chief.y[0] == pytest.approx(0.0, abs=1e-9)
+    # The marginal rays leave the top and bottom of the face at rest (3 mm = half the minor
+    # axis, in y at 45 degrees: 3 mm along the face, so 3 mm either side in y and z).
+    assert sorted([low.y[0], high.y[0]]) == pytest.approx([-3.0, 3.0])
+    assert {round(low.z[0], 6), round(high.z[0], 6)} == {SOURCE_Z - 3.0, SOURCE_Z + 3.0}
+    # The chief ray leaves at the beam's angle, so it is not aimed through the stop's centre.
+    lens_row = 1
+    assert chief.y[lens_row] == pytest.approx(
+        (LENS_Z - SOURCE_Z) * math.tan(math.radians(10.0)), rel=1e-6
+    )
+    assert any("Scan mirror on" in note for note in annotations.notes)
+    model.set_scan_mirror(False)
+    bare = compute_annotations(model.state)
+    assert not any("Scan mirror on" in note for note in bare.notes)
+    assert bare.rays[0].z[0] != pytest.approx(SOURCE_Z)  # drawn from the start of the axis
+
+
+def test_the_pupils_and_cardinal_points_are_those_of_the_lenses():
+    model = model_with_mirror()
+    scanned = compute_annotations(model.state)
+    model.set_scan_mirror(False)
+    bare = compute_annotations(model.state)
+    for kind in ("stop", "entrance_pupil", "exit_pupil"):
+        assert scanned.plane(kind).z_mm == pytest.approx(bare.plane(kind).z_mm, abs=1e-6)
+    assert scanned.length("efl").label == bare.length("efl").label
+
+
 # ------------------------------------------------------------------------------ the scan
 
 
@@ -361,3 +435,53 @@ def test_a_project_with_a_bad_mirror_is_refused(where, key, value):
     target[key] = value
     with pytest.raises(ProjectFileError, match="scan_mirror"):
         project_from_dict(data)
+
+
+@pytest.mark.parametrize("lens_first", [False, True])
+def test_a_lens_and_the_scanner_do_not_stick_together(lens_first):
+    """#265: the locked source gap of an empty bench put the scanner on the first lens."""
+    model = OpticalModel(add_default_lens=False)
+    if not lens_first:
+        model.set_scan_mirror(enabled=True)
+    lens = model.make_paraxial_lens(100.0, 200.0)
+    lens.z = model.free_front_z([lens], 200.0)
+    model.insert_element(lens)
+    if lens_first:
+        model.set_scan_mirror(enabled=True)
+
+    assert model.state.source_z == AXIS_START_Z
+    assert not model.state.source_gap_locked
+    assert model.state.elements[0].z == 200.0
+    model.move_element(0, 300.0)
+    assert (model.state.source_z, model.state.elements[0].z) == (AXIS_START_Z, 300.0)
+
+
+def test_a_scanner_switched_on_in_front_of_a_lens_keeps_its_place_and_lock():
+    model = OpticalModel(add_default_lens=False)
+    model.insert_element(model.make_paraxial_lens(100.0, 200.0))
+    model.set_source_gap_locked(False)
+    model.set_source_gap(120.0)
+    model.set_source_gap_locked(True)
+    source_z = model.state.source_z
+
+    model.set_scan_mirror(enabled=True)
+
+    assert model.state.source_z == source_z
+    assert model.state.source_gap_locked
+
+
+def test_a_lens_added_after_the_only_one_was_deleted_leaves_the_scanner_where_it_is():
+    model = OpticalModel(add_default_lens=False)
+    model.insert_element(model.make_paraxial_lens(100.0, 200.0))
+    model.set_source_gap_locked(False)
+    model.set_source_gap(120.0)
+    model.set_source_gap_locked(True)
+    model.set_scan_mirror(enabled=True)
+    source_z = model.state.source_z
+    model.delete_element(0)
+
+    model.insert_element(model.make_paraxial_lens(100.0, 300.0))
+
+    assert model.state.source_z == source_z
+    assert model.state.elements[0].z == 300.0
+    assert not model.state.source_gap_locked

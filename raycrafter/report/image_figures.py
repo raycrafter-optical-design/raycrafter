@@ -24,6 +24,17 @@ def draw_image_simulation(result: ImageSimulationResult) -> Figure:
     figure = Figure(figsize=FIGURE_SIZE)
     source_axes, image_axes = figure.subplots(1, 2)
     figure.subplots_adjust(left=0.07, right=0.98, top=0.91, bottom=0.12, wspace=0.22)
+    if result.evaluation_plane:  # so that no one takes it for the image plane (#249)
+        figure.text(
+            0.5,
+            0.995,
+            result.evaluation_plane,
+            ha="center",
+            va="top",
+            fontsize=8,
+            color=palette.EVALUATION_PLANE,
+        )
+        figure.subplots_adjust(top=0.86)
     for axes in (source_axes, image_axes):
         axes.tick_params(labelsize=8, colors=palette.TEXT)
     if result.unavailable_reason:

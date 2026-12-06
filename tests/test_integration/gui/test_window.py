@@ -6,17 +6,23 @@ import pytest
 from PyQt6.QtCore import QPoint, QRect, Qt
 from PyQt6.QtGui import QContextMenuEvent, QDesktopServices, QKeySequence
 from PyQt6.QtTest import QTest
+from PyQt6.QtWidgets import QAbstractSpinBox, QInputDialog, QLineEdit
 
+from raycrafter.core.key_planes import all_focal_planes
 from raycrafter.gui.about_dialog import DOCS_URL, PROJECT_URL, AboutDialog
 from raycrafter.gui.app import fit_to_screen
+from raycrafter.gui.bar_controls import BOX_HEIGHT_PX, RIGHT_ALIGNED
+from raycrafter.gui.current_first_combo import CurrentFirstComboBox
 from raycrafter.gui.main_window import MainWindow
 from raycrafter.gui.style import force_light_colour_scheme
 from raycrafter.gui.tool_palette import Tool
 
+from .helpers import element_menu_action
 
-def test_view_menu_has_shortcuts_for_the_web_report_bench_and_image_simulation(application):
+
+def test_view_menu_has_shortcuts_for_the_bench_and_image_simulation(application):
     window = MainWindow()
-    assert window.web_report_action.shortcut() == QKeySequence("Ctrl+R")
+    assert window.web_report_action.shortcut().isEmpty()  # Rob: the web report needs none
     assert window.view_bench_action.shortcut() == QKeySequence("Ctrl+B")
     assert window.image_simulation_action.shortcut() == QKeySequence("Ctrl+I")
 
@@ -97,6 +103,19 @@ def test_bench_viewer_lists_highlights_follows_and_deletes(application):
     viewer.close()
     assert window.side_view.highlighted_element_index is None
     window.close()
+
+
+def test_the_context_bar_boxes_are_one_slim_height_with_their_text_on_the_right(application):
+    """Every number box and drop-down on every page of the context bar, as Rob chose."""
+    window = MainWindow()
+    bar = window.context_bar
+    boxes = bar.findChildren(QAbstractSpinBox) + bar.findChildren(CurrentFirstComboBox)
+    assert len(boxes) > 20  # all the pages, shown or not
+    for box in boxes:
+        name = f"{type(box).__name__} {box.toolTip()[:40]!r}"
+        assert box.height() == BOX_HEIGHT_PX, name
+        alignment = box.alignment() if isinstance(box, QAbstractSpinBox) else box.text_alignment
+        assert alignment == RIGHT_ALIGNED, name
 
 
 def test_help_menu_opens_the_documentation(application, monkeypatch):
@@ -276,9 +295,14 @@ def test_the_documents_name_is_shortened_only_while_the_bar_is_short_of_room(app
 
 
 def test_the_window_opens_no_larger_than_the_screen(application):
-    window = MainWindow()
-    fit_to_screen(window, QRect(0, 0, 1280, 700))
+    window = MainWindow()  # already fitted to the test screen, so given a size to fit again
+    window.resize(1450, 900)
+    fit_to_screen(window, QRect(0, 25, 1280, 700))
     assert window.width() == 1280 and window.height() < 700
+    # Inside the screen, with room above for the title bar: at (0, 0) macOS put the title bar
+    # above the screen and Qt warned "outside any known screen".
+    assert window.x() == 0 and window.y() > 25
+    assert window.y() + window.height() <= 25 + 700
 
     window.resize(1200, 600)
     fit_to_screen(window, QRect(0, 0, 3000, 2000))  # a large screen changes nothing
@@ -340,4 +364,57 @@ def test_right_clicking_the_focus_button_opens_its_menu(application):
     assert palette.focus_criteria_menu.isVisible()
     assert len(palette.focus_criteria_menu.actions()) == 2
     palette.focus_criteria_menu.close()
+    window.close()
+
+
+def test_a_lens_is_named_from_its_menu_and_the_name_is_shown_and_undone(application, monkeypatch):
+    """#109: the hover tag gives the name and the part; focal points use the name."""
+    window = MainWindow()
+    window.show()
+    application.processEvents()
+    part_number = window.model.state.elements[0].part_number
+    asked = []
+
+    def name_it(_parent, _title, label, text=""):
+        asked.append((label, text))
+        return "Scan lens", True
+
+    monkeypatch.setattr(QInputDialog, "getText", name_it)
+    element_menu_action(window, 0, "Name…").trigger()
+    window.recompute_and_redraw()
+    assert asked == [(f"Name (blank: {part_number}):", "")]
+    window.side_view.set_hovered_element(0)
+    assert window.side_view.name_tag.toPlainText() == f"Scan lens · {part_number}"
+    assert {plane.owner for plane in all_focal_planes(window.model.state)} == {"Scan lens"}
+
+    window.undo()
+    assert window.model.state.elements[0].name == part_number
+    window.close()
+
+
+def test_an_element_is_named_by_double_clicking_its_name_in_the_bench_viewer(application):
+    window = MainWindow()
+    window.model.add_aperture(5.0)
+    window.request_update()
+    window.open_bench_viewer()
+    application.processEvents()
+    viewer = window.bench_viewer
+    row = viewer.element_section.child(1)
+    assert row.text(1) == "Aperture"
+
+    viewer.on_double_click(row, 1)  # opens the name for editing
+    application.processEvents()
+    editor = viewer.tree.focusWidget()
+    assert isinstance(editor, QLineEdit)
+    assert editor.text() == "" and editor.placeholderText() == "Aperture"
+    editor.setText("Field iris")
+    QTest.keyClick(editor, Qt.Key.Key_Return)
+    application.processEvents()
+    window.recompute_and_redraw()
+    assert window.model.state.elements[1].name == "Field iris"
+    assert row.text(1) == "Field iris"
+
+    viewer.on_double_click(row, 3)  # the details are not edited
+    application.processEvents()
+    assert not isinstance(viewer.tree.focusWidget(), QLineEdit)
     window.close()

@@ -19,23 +19,22 @@ It has no Qt code.
 
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass, replace
+from dataclasses import dataclass, replace
 
 import numpy as np
 
 from raycrafter.core import focusing
 from raycrafter.core.analysis import (
-    SPOT_RINGS,
     SpotResult,
     refit_sparse_spots,
     spot_from_rays,
     transmitted,
 )
-from raycrafter.core.beam_profile import spot_weights
 from raycrafter.core.image_surface import image_shape, on_vertex_plane
 from raycrafter.core.media import image_index
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.ray_launch import join_rays, launch_fields, pupil_points, trace_rays
+from raycrafter.core.spot_pupil import spot_pupil
 from raycrafter.core.state import AnyField, OpticalState
 
 FAN_RAYS = 15  # across the beam, for each wavelength; odd, so one is the central ray
@@ -73,11 +72,11 @@ class FocalRaysResult:
 def focus_groups(state: OpticalState) -> list[tuple[int, ...]]:
     """The fields' numbers, grouped so that fields differing only in wavelength or colour are
     together, in the order the groups first appear."""
-    groups: dict[tuple, list[int]] = {}
+    groups: dict[str, list[int]] = {}
     for index, light in enumerate(state.fields):
-        shape = asdict(light)
-        del shape["wavelength_nm"], shape["colour"]
-        groups.setdefault(tuple(shape.items()), []).append(index)
+        # A beam's vignetting factors are a record of their own, so the shape is compared by repr.
+        shape = repr(replace(light, wavelength_nm=0.0, colour=None))
+        groups.setdefault(shape, []).append(index)
     return [tuple(group) for group in groups.values()]
 
 
@@ -110,7 +109,8 @@ def compute_focal_rays(state: OpticalState, field_index: int | None = None) -> F
     ]
     optic = build_optic(state)
     fan_x, fan_y = pupil_points("line_y", FAN_RAYS)
-    spot_x, spot_y = pupil_points("hexapolar", SPOT_RINGS)
+    pattern = spot_pupil()
+    spot_x, spot_y = pattern.x, pattern.y
     # Each wavelength's rays: its fan's, then its spot's.
     pupil_x, pupil_y = np.concatenate([fan_x, spot_x]), np.concatenate([fan_y, spot_y])
     rays = trace_rays(optic, join_rays(launch_fields(state, traced, optic, pupil_x, pupil_y)))
@@ -126,14 +126,14 @@ def compute_focal_rays(state: OpticalState, field_index: int | None = None) -> F
     for number, wavelength in enumerate(wavelengths):
         first = number * pupil_x.size
         spot_rays = slice(first + FAN_RAYS, first + pupil_x.size)
-        weights = spot_weights(state, traced[number], spot_x, spot_y)
         index = image_index(state, wavelength)
         spots.append(
             spot_from_rays(
                 rays,
                 wavelength * 1e-3,
                 spot_rays,
-                brightness=weights,
+                weights=pattern.weights(state, traced[number]),
+                drawn=pattern.drawn,
                 image_index=index,
                 image_shape=image_shape(state),
             )

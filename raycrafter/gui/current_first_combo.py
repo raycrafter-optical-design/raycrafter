@@ -7,8 +7,15 @@ Every drop-down in RayCrafter is a ``CurrentFirstComboBox`` (a test checks that 
 from __future__ import annotations
 
 from PyQt6.QtCore import Qt
-from PyQt6.QtGui import QStandardItemModel
-from PyQt6.QtWidgets import QComboBox, QListView, QWidget
+from PyQt6.QtGui import QPaintEvent, QStandardItemModel
+from PyQt6.QtWidgets import (
+    QComboBox,
+    QListView,
+    QStyle,
+    QStyleOptionComboBox,
+    QStylePainter,
+    QWidget,
+)
 
 # Where each entry stands in the usual order, kept on the entry itself. (UserRole alone holds
 # the entry's data.)
@@ -37,6 +44,26 @@ class CurrentFirstComboBox(QComboBox):
         # entry's text was unreadable) and moves the list so that the current entry sits over
         # the box, so the entries jumped about as one was picked.
         self.setView(QListView())
+        self.text_alignment = Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
+
+    def set_text_alignment(self, alignment: Qt.AlignmentFlag) -> None:
+        """Where the box draws the current choice's text (left by default)."""
+        self.text_alignment = alignment
+        self.update()
+
+    def paintEvent(self, event: QPaintEvent) -> None:
+        """Draw the box as QComboBox does, but with the text where ``text_alignment`` says.
+
+        (QComboBox has no alignment setting of its own. Its placeholder text is not drawn
+        here: no drop-down in RayCrafter has one.)
+        """
+        painter = QStylePainter(self)
+        painter.setPen(self.palette().color(self.palette().ColorRole.Text))
+        option = QStyleOptionComboBox()
+        self.initStyleOption(option)
+        option.textAlignment = self.text_alignment
+        painter.drawComplexControl(QStyle.ComplexControl.CC_ComboBox, option)
+        painter.drawControl(QStyle.ControlElement.CE_ComboBoxLabel, option)
 
     def showPopup(self) -> None:
         """Move the current choice to the top (without counting as a change), then open."""

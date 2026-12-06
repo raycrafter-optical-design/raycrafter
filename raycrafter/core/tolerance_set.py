@@ -1,0 +1,348 @@
+"""The tolerance set of a design: how far a real build may be off, and how it is analysed (#252).
+
+It is part of the design (``OpticalState.tolerances``) and saved with it in the project file,
+so that a tolerance analysis can be run again as it was. It changes no optics. The rules that
+read and edit it, and the defaults each lens gets from its vendor, are in ``tolerances``; the
+analysis that uses it is ``tolerancing``.
+
+Each tolerance is a symmetric range, ± the value, within which the error of every build is
+taken to fall (uniformly, in the Monte Carlo):
+
+- **Mounting** (set by the holders): decentre (in x and in y), tilt (about x and about y) and
+  the air gap behind each lens. One value each for every lens (``ToleranceSet.decentre_mm``
+  ...), unless a lens has its own.
+- **Manufacturing** (set by the vendor): focal length, centre thickness and wedge. Each lens
+  takes them from its vendor's specification (``tolerances.vendor_tolerances``) unless it has
+  its own.
+- **The source** (#254): where the light comes from, placed by hand: the scanner, the input
+  beam or the object. Its decentre (in x and y), tilt (about x and y) and its distance to the
+  first lens, one value each for the design (``ToleranceSet.source_decentre_mm`` ...). They
+  are one kind, ``SOURCE_KIND``, in ``included_tolerances``.
+
+A lens's own values (``ElementTolerances``) are kept by its element id, which is not saved:
+the file keeps them by element index. Only this module knows the file's form of them.
+
+It has no Qt code and imports nothing of RayCrafter's, so ``state`` can hold it.
+"""
+
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass, field
+
+# The defaults of the mounting tolerances (#252): a lens of diameter +0/-0.10 mm (Thorlabs) in a
+# bore of the nominal size can sit 50 um off centre; 3' of tilt and 50 um of spacer are assumed.
+DEFAULT_DECENTRE_MM = 0.05
+DEFAULT_TILT_DEG = 3.0 / 60.0
+DEFAULT_GAP_MM = 0.05
+DEFAULT_MONTE_CARLO_BUILDS = 500
+MAX_MONTE_CARLO_BUILDS = 20000
+DEFAULT_SEED = 1
+# The loss of Strehl ratio the holder spec (inverse sensitivity) allows each error (#252).
+DEFAULT_STREHL_DROP = 0.02
+# The defaults of the source's placement (#254): a scanner, fibre or beam placed on a post or in
+# a cage to 0.1 mm; a beam aligned through two irises 200 mm apart to 0.3 mm, so 1.5 mrad (5');
+# its distance along the rail measured to 0.5 mm.
+DEFAULT_SOURCE_DECENTRE_MM = 0.1
+DEFAULT_SOURCE_TILT_DEG = 5.0 / 60.0
+DEFAULT_SOURCE_GAP_MM = 0.5
+
+# The kinds of tolerance, as each lens's are named (``ElementTolerances``), and the errors of
+# ``perturbation.ElementErrors`` each one draws (a decentre is one in x and one in y).
+TOLERANCE_NAMES = (
+    "decentre_mm",
+    "tilt_deg",
+    "gap_mm",
+    "focal_length_percent",
+    "centre_thickness_mm",
+    "wedge_deg",
+)
+MOUNTING_TOLERANCE_NAMES = ("decentre_mm", "tilt_deg", "gap_mm")
+# The kind of tolerance of the source's placing, in ``ToleranceSet.included_tolerances``; its
+# three tolerances draw the errors of the lenses' mounting tolerances of the same name.
+SOURCE_KIND = "source"
+INCLUDED_NAMES = (*TOLERANCE_NAMES, SOURCE_KIND)
+SOURCE_TOLERANCE_OF = {
+    "decentre_mm": "source_decentre_mm",
+    "tilt_deg": "source_tilt_deg",
+    "gap_mm": "source_gap_mm",
+}
+ERRORS_OF_TOLERANCE = {
+    "decentre_mm": ("decentre_x_mm", "decentre_y_mm"),
+    "tilt_deg": ("tilt_x_deg", "tilt_y_deg"),
+    "gap_mm": ("gap_mm",),
+    "focal_length_percent": ("focal_length_percent",),
+    "centre_thickness_mm": ("centre_thickness_mm",),
+    "wedge_deg": ("wedge_x_deg", "wedge_y_deg"),
+}
+
+
+@dataclass
+class ElementTolerances:
+    """One lens's own tolerances (± each); None where it takes the default.
+
+    Attributes
+    ----------
+    decentre_mm : float or None
+        Across the axis, in x and in y each.
+    tilt_deg : float or None
+        About its centre, about x and about y each.
+    gap_mm : float or None
+        Of the air gap behind it.
+    focal_length_percent : float or None
+        Of its focal length.
+    centre_thickness_mm : float or None
+        Of its first glass.
+    wedge_deg : float or None
+        Of its back surface against its front (centring), about x and about y each.
+    """
+
+    decentre_mm: float | None = None
+    tilt_deg: float | None = None
+    gap_mm: float | None = None
+    focal_length_percent: float | None = None
+    centre_thickness_mm: float | None = None
+    wedge_deg: float | None = None
+
+    @property
+    def is_empty(self) -> bool:
+        """True if the lens takes every default."""
+        return all(getattr(self, name) is None for name in TOLERANCE_NAMES)
+
+
+@dataclass
+class ToleranceSet:
+    """A design's tolerances and how its tolerance analysis is run (see the module docstring).
+
+    Attributes
+    ----------
+    decentre_mm, tilt_deg, gap_mm : float
+        The mounting tolerances of every lens without its own.
+    element_tolerances : dict
+        By element id, the lenses' own tolerances (``ElementTolerances``).
+    compensator_gaps : list of str
+        The element ids of the elements whose gap behind is set at assembly (shimmed) for the
+        best image, as well as the image plane, which is always refocused.
+    auto_pick_gap : bool
+        If True, and no gap is chosen, the analysis picks the gap that best takes up the
+        focal-length errors (``tolerancing``) and shims it.
+    source_decentre_mm, source_tilt_deg : float
+        How far the source may be off the axis (in x and in y) and turned (about x and y).
+    source_gap_mm : float
+        How far its distance to the first lens may be off.
+    included_tolerances : list of str
+        The kinds of tolerance (``INCLUDED_NAMES``: ``TOLERANCE_NAMES`` and ``SOURCE_KIND``) the
+        analysis draws errors from.
+    monte_carlo_builds : int
+        How many builds the Monte Carlo simulates.
+    seed : int
+        Of its random numbers: the same seed gives the same builds.
+    wavelengths_nm : list of float
+        The wavelengths whose worst Strehl ratio is the criterion; empty for the wavelength of
+        the field the analysis's field grid is made from.
+    strehl_drop : float
+        The loss of Strehl ratio each error may cause in the holder spec (inverse sensitivity).
+    """
+
+    decentre_mm: float = DEFAULT_DECENTRE_MM
+    tilt_deg: float = DEFAULT_TILT_DEG
+    gap_mm: float = DEFAULT_GAP_MM
+    element_tolerances: dict[str, ElementTolerances] = field(default_factory=dict)
+    compensator_gaps: list[str] = field(default_factory=list)
+    auto_pick_gap: bool = True
+    included_tolerances: list[str] = field(default_factory=lambda: list(INCLUDED_NAMES))
+    monte_carlo_builds: int = DEFAULT_MONTE_CARLO_BUILDS
+    seed: int = DEFAULT_SEED
+    wavelengths_nm: list[float] = field(default_factory=list)
+    strehl_drop: float = DEFAULT_STREHL_DROP
+    source_decentre_mm: float = DEFAULT_SOURCE_DECENTRE_MM
+    source_tilt_deg: float = DEFAULT_SOURCE_TILT_DEG
+    source_gap_mm: float = DEFAULT_SOURCE_GAP_MM
+
+
+def tolerance_set_from_dict(data: dict) -> ToleranceSet:
+    """Rebuild a ``ToleranceSet`` from ``dataclasses.asdict`` output (``state.state_from_dict``)."""
+    own = {
+        element_id: ElementTolerances(**values)
+        for element_id, values in data["element_tolerances"].items()
+    }
+    return ToleranceSet(**{**data, "element_tolerances": own})
+
+
+# ---------------------------------------------------------------- the project file's form
+# Keys of the file's "tolerances" object, named here apart from the attribute names.
+FILE_KEYS = [
+    "decentre_mm",
+    "tilt_deg",
+    "gap_mm",
+    "elements",
+    "compensator_gaps",
+    "auto_pick_gap",
+    "included",
+    "monte_carlo_builds",
+    "seed",
+    "wavelengths_nm",
+    "strehl_drop",
+]
+# Added with #254; a file without them (made before) takes the defaults, and the source's kind.
+SOURCE_FILE_KEYS = ["source_decentre_mm", "source_tilt_deg", "source_gap_mm"]
+ELEMENT_FILE_KEYS = ["element", *TOLERANCE_NAMES]
+
+
+def tolerances_to_file(tolerances: ToleranceSet, element_ids: list[str]) -> dict:
+    """The tolerance set as the project file holds it, elements by index (``element_ids`` are
+    those of the design's elements in order). Entries of elements no longer on the bench are
+    left out."""
+    numbers = {element_id: number for number, element_id in enumerate(element_ids)}
+    own = [
+        {
+            "element": numbers[element_id],
+            **{name: getattr(values, name) for name in TOLERANCE_NAMES},
+        }
+        for element_id, values in tolerances.element_tolerances.items()
+        if element_id in numbers and not values.is_empty
+    ]
+    return {
+        "decentre_mm": tolerances.decentre_mm,
+        "tilt_deg": tolerances.tilt_deg,
+        "gap_mm": tolerances.gap_mm,
+        "elements": sorted(own, key=lambda entry: entry["element"]),
+        "compensator_gaps": sorted(
+            numbers[element_id]
+            for element_id in tolerances.compensator_gaps
+            if element_id in numbers
+        ),
+        "auto_pick_gap": tolerances.auto_pick_gap,
+        "included": list(tolerances.included_tolerances),
+        "monte_carlo_builds": tolerances.monte_carlo_builds,
+        "seed": tolerances.seed,
+        "wavelengths_nm": list(tolerances.wavelengths_nm),
+        "strehl_drop": tolerances.strehl_drop,
+        **{key: getattr(tolerances, key) for key in SOURCE_FILE_KEYS},
+    }
+
+
+def tolerances_from_file(data: object, element_ids: list[str], where: str) -> ToleranceSet:
+    """A tolerance set from the project file's form (null for all defaults).
+
+    Raises
+    ------
+    ValueError
+        Naming ``where`` and what is wrong, for a missing or unknown key or a bad value.
+    """
+    if data is None:
+        return ToleranceSet()
+    entries = _object(data, where, FILE_KEYS, optional=SOURCE_FILE_KEYS)
+    tolerances = ToleranceSet(
+        decentre_mm=_tolerance(entries["decentre_mm"], f"{where} decentre_mm"),
+        tilt_deg=_tolerance(entries["tilt_deg"], f"{where} tilt_deg"),
+        gap_mm=_tolerance(entries["gap_mm"], f"{where} gap_mm"),
+        auto_pick_gap=_flag(entries["auto_pick_gap"], f"{where} auto_pick_gap"),
+        monte_carlo_builds=_count(entries["monte_carlo_builds"], f"{where} monte_carlo_builds"),
+        seed=_whole(entries["seed"], f"{where} seed"),
+        strehl_drop=_fraction(entries["strehl_drop"], f"{where} strehl_drop"),
+    )
+    for key in SOURCE_FILE_KEYS:
+        if key in entries:
+            setattr(tolerances, key, _tolerance(entries[key], f"{where} {key}"))
+    for number, entry in enumerate(_list(entries["elements"], f"{where} elements")):
+        here = f"{where} elements {number}"
+        values = _object(entry, here, ELEMENT_FILE_KEYS)
+        element_id = element_ids[_element_number(values["element"], element_ids, here)]
+        tolerances.element_tolerances[element_id] = ElementTolerances(
+            **{
+                name: None if values[name] is None else _tolerance(values[name], f"{here} {name}")
+                for name in TOLERANCE_NAMES
+            }
+        )
+    tolerances.compensator_gaps = [
+        element_ids[_element_number(value, element_ids, f"{where} compensator_gaps")]
+        for value in _list(entries["compensator_gaps"], f"{where} compensator_gaps")
+    ]
+    included = _list(entries["included"], f"{where} included")
+    unknown = [name for name in included if name not in INCLUDED_NAMES]
+    if unknown:
+        raise ValueError(f"{where} included has unknown kinds {unknown}")
+    if not any(key in entries for key in SOURCE_FILE_KEYS):  # made before the source had any
+        included = [*included, SOURCE_KIND]
+    tolerances.included_tolerances = list(included)
+    tolerances.wavelengths_nm = [
+        _positive(value, f"{where} wavelengths_nm")
+        for value in _list(entries["wavelengths_nm"], f"{where} wavelengths_nm")
+    ]
+    return tolerances
+
+
+def _object(
+    data: object,
+    where: str,
+    keys: list[str],
+    optional: list[str] = (),  # type: ignore[assignment]
+) -> dict:
+    """``data`` as a dictionary with exactly these keys, and any of the ``optional`` ones."""
+    if not isinstance(data, dict):
+        raise ValueError(f"{where} must be an object")
+    missing = [key for key in keys if key not in data]
+    unknown = [key for key in data if key not in keys and key not in optional]
+    if missing or unknown:
+        raise ValueError(f"{where} has missing keys {missing} or unknown keys {unknown}")
+    return data
+
+
+def _list(data: object, where: str) -> list:
+    if not isinstance(data, list):
+        raise ValueError(f"{where} must be a list")
+    return data
+
+
+def _number(value: object, where: str) -> float:
+    if isinstance(value, bool) or not isinstance(value, int | float) or not math.isfinite(value):
+        raise ValueError(f"{where} must be a number")
+    return float(value)
+
+
+def _tolerance(value: object, where: str) -> float:
+    number = _number(value, where)
+    if number < 0.0:
+        raise ValueError(f"{where} must not be negative")
+    return number
+
+
+def _positive(value: object, where: str) -> float:
+    number = _number(value, where)
+    if number <= 0.0:
+        raise ValueError(f"{where} must be above 0")
+    return number
+
+
+def _fraction(value: object, where: str) -> float:
+    number = _number(value, where)
+    if not 0.0 < number < 1.0:
+        raise ValueError(f"{where} must be above 0 and below 1")
+    return number
+
+
+def _whole(value: object, where: str) -> int:
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise ValueError(f"{where} must be a whole number")
+    return value
+
+
+def _count(value: object, where: str) -> int:
+    number = _whole(value, where)
+    if not 1 <= number <= MAX_MONTE_CARLO_BUILDS:
+        raise ValueError(f"{where} must be from 1 to {MAX_MONTE_CARLO_BUILDS}")
+    return number
+
+
+def _flag(value: object, where: str) -> bool:
+    if not isinstance(value, bool):
+        raise ValueError(f"{where} must be true or false")
+    return value
+
+
+def _element_number(value: object, element_ids: list[str], where: str) -> int:
+    number = _whole(value, where)
+    if not 0 <= number < len(element_ids):
+        raise ValueError(f"{where}: there is no element {number}")
+    return number

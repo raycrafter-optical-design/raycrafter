@@ -29,7 +29,6 @@ from optiland.optic import Optic
 
 from raycrafter.core import detector
 from raycrafter.core.analysis import (
-    SPOT_RINGS,
     SpotResult,
     airy_radius,
     refit_sparse_spots,
@@ -42,7 +41,6 @@ from raycrafter.core.beam_profile import (
     mirror_power_shares,
     ray_weights,
     share,
-    spot_weights,
     weighted_mean,
 )
 from raycrafter.core.fields import chief_ray_angle_deg, source_to_lens_mm, swung_to_angle
@@ -52,12 +50,11 @@ from raycrafter.core.image_surface import (
 from raycrafter.core.media import image_index
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.ray_launch import (
-    TiltedBeam,
     join_rays,
     launch_fields_reporting,
-    pupil_points,
     trace_rays,
 )
+from raycrafter.core.spot_pupil import spot_pupil
 from raycrafter.core.state import AnyField, BeamField, OpticalState, PlacedMirror
 
 # The largest angle swept when none is asked for and every field is on the axis (degrees).
@@ -281,7 +278,7 @@ def _grid_lights(state: OpticalState, light: AnyField, angles_deg: np.ndarray) -
         swung = swung_to_angle(state, light, angle_y)
         for angle_x in angles_deg:
             if isinstance(swung, BeamField):
-                lights.append(TiltedBeam.from_beam(swung, angle_x))
+                lights.append(replace(swung, angle_x_deg=float(angle_x)))
             else:  # an object point moves in x as it does in y
                 height_x_mm = -source_to_lens_mm(state) * float(np.tan(np.radians(angle_x)))
                 lights.append(replace(swung, height_x_mm=height_x_mm))
@@ -309,7 +306,8 @@ def _trace_spots(
     Returns the spots, the chief rays' (x, y) at the image plane (NaN where blocked), and
     the numbers of the lights that could not fill the stop.
     """
-    spot_x, spot_y = pupil_points("hexapolar", SPOT_RINGS)
+    pattern = spot_pupil()
+    spot_x, spot_y = pattern.x, pattern.y
     # The chief ray (pupil point 0, 0) goes first, then the spot's rays.
     pupil_x, pupil_y = np.append(0.0, spot_x), np.append(0.0, spot_y)
     launched, unaimable = launch_fields_reporting(state, lights, optic, pupil_x, pupil_y)
@@ -320,14 +318,14 @@ def _trace_spots(
     for number, light in enumerate(lights):
         chief = number * pupil_x.size
         spot_rays = slice(chief + 1, chief + pupil_x.size)
-        weights = spot_weights(state, light, spot_x, spot_y)
         index = image_index(state, light.wavelength_nm)
         spots.append(
             spot_from_rays(
                 rays,
                 light.wavelength_um,
                 spot_rays,
-                brightness=weights,
+                weights=pattern.weights(state, light),
+                drawn=pattern.drawn,
                 image_index=index,
                 image_shape=image_shape(state),
             )
@@ -450,7 +448,7 @@ def compute_rms_vs_field(
         for angle in angles
     ]
     spots, _chief_points, unaimable = _trace_spots(state, build_optic(state), swept)
-    ray_count = pupil_points("hexapolar", SPOT_RINGS)[0].size
+    ray_count = int(spot_pupil().drawn.sum())
     result.rms_radius[:] = np.reshape([spot.rms_radius for spot in spots], shape)
     result.vignetted[:] = np.reshape(
         [spot.pattern_rays_through < ray_count for spot in spots], shape
@@ -463,12 +461,20 @@ def compute_rms_vs_field(
     return result
 
 
-def _trace_to_element(
-    state: OpticalState, element_index: int, lights: list[AnyField]
+def trace_to_surface(
+    state: OpticalState,
+    element_index: int | None,
+    lights: list[AnyField],
+    surface_number: int = 0,
 ) -> tuple[list[PlaneFootprint], list[int]]:
-    """Every light's footprint on one element, from a single trace, and the numbers of the
-    lights that could not fill the stop. Not for a fold mirror, whose face is tilted."""
-    if isinstance(state.elements[element_index], PlacedMirror):
+    """Every light's footprint on one surface, from a single trace, and the numbers of the
+    lights that could not fill the stop.
+
+    The surface is number ``surface_number`` of the element (counted from its front, 0 the
+    front), or the image surface if ``element_index`` is None, whose clear opening is the
+    image's (none if unset). Not for a fold mirror, whose face is tilted.
+    """
+    if element_index is not None and isinstance(state.elements[element_index], PlacedMirror):
         raise ValueError("A fold mirror cannot be the back aperture")
     optic = build_optic(state)
     # Half the points and their reflections through the centre, so that an even beam's
@@ -482,15 +488,21 @@ def _trace_to_element(
     launched, unaimable = launch_fields_reporting(state, lights, optic, pupil_x, pupil_y)
     trace_rays(optic, join_rays(launched))
 
-    element = state.elements[element_index]
-    surface = state.surface_range(element_index)[0]
-    previous = surface - 1  # 0: the object surface, where the rays start
     records = {
         name: np.asarray(getattr(optic.surfaces, name), dtype=float)
         for name in ("x", "y", "z", "L", "M", "N", "intensity")
     }
+    if element_index is None:
+        element = None
+        surface = records["x"].shape[0] - 1  # the image surface is the last
+        radius_mm = state.image_semi_aperture_mm
+    else:
+        element = state.elements[element_index]
+        surface = state.surface_range(element_index)[0] + surface_number
+        radius_mm = clear_radius_mm(element, surface_number)
+    previous = surface - 1  # 0: the object surface, where the rays start
     arrives = records["intensity"][previous] > 0
-    if element.surface_count:  # where the rays meet its front surface
+    if element is None or element.surface_count:  # where the rays meet the surface
         x, y = records["x"][surface], records["y"][surface]
     else:  # an open aperture has no surface: carry the rays straight on to it
         first_surface_local_z = float(optic.surfaces[1].geometry.cs.z)
@@ -502,7 +514,6 @@ def _trace_to_element(
             for name, direction in (("x", "L"), ("y", "M"))
         )
     arrives = arrives & np.isfinite(x) & np.isfinite(y)
-    radius_mm = clear_radius_mm(element)
     inside = arrives if radius_mm is None else arrives & (np.hypot(x, y) <= radius_mm)
 
     footprints = []
@@ -587,7 +598,7 @@ def compute_back_aperture(
     element = state.elements[element_index]
     scanned = [swung_to_angle(state, state.selected_field, angle) for angle in angles]
     field_count = len(state.fields)
-    footprints, unaimable = _trace_to_element(state, element_index, [*state.fields, *scanned])
+    footprints, unaimable = trace_to_surface(state, element_index, [*state.fields, *scanned])
     return BackApertureResult(
         mirror_angles_deg=mirror_angles,
         mirror_share=mirror_share,

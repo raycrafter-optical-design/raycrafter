@@ -1,77 +1,232 @@
-"""The glasses RayCrafter loads, where Optiland's choice by name is wrong."""
+"""The glass a name means: Zemax's catalogues by exact name, with Zemax's data (#216, #213)."""
 
-import warnings
+import json
 
 import numpy as np
-import pandas as pd
 import pytest
-from optiland.materials import Material
 
+from raycrafter.core import glass_catalogues
+from raycrafter.core.glass_catalogues import (
+    DEFAULT_CATALOGUES,
+    catalogue_glasses,
+    file_catalogues,
+    find_glass,
+    material_of,
+)
 from raycrafter.core.model import OpticalModel
-from raycrafter.core.optic_builder import OLD_SCHOTT_GLASSES, _load_glass, glass
-
-# Schott's index of each old glass at the helium d line (587.6 nm).
-D_LINE_UM = 0.5875618
-SCHOTT_ND = {"SF5": 1.67270, "SF10": 1.72825, "SF11": 1.78472}
+from raycrafter.core.optic_builder import glass
+from raycrafter.core.zmx_import import ZmxImportError, load_zmx
 
 
 def index(material, wavelength_um: float) -> float:
     return float(np.ravel(material.n(wavelength_um))[0])
 
 
-@pytest.mark.parametrize("name", OLD_SCHOTT_GLASSES)
-def test_an_old_schott_glass_has_its_own_index(name):
-    assert index(glass(name), D_LINE_UM) == pytest.approx(SCHOTT_ND[name], abs=5e-6)
+# Zemax's own index of a glass at a wavelength (um), as OpticStudio gave it for the designs of
+# the evaluation repo (``system.json`` in the design's ``Zemax_reference_output``). The data
+# are Zemax's catalogue entries, so they agree to rounding.
+ZEMAX_INDEX = {
+    # (name, wavelength, evaluation design the number is from)
+    ("B270", 0.5876, "asphere_ACL2520U"): 1.5230782550519089,
+    ("B270", 0.546074, "twinkle_collection"): 1.5252087934342382,
+    ("K50", 0.5875618, "US02158507-1"): 1.5225721722635372,
+    ("BASF2", 0.5875618, "US02158507-1"): 1.664460328724288,
+    ("BK7", 0.92, "twinkle_excitation"): 1.5086801609301619,
+    ("BK7", 0.5875618, "US02158507-1"): 1.5168000345005883,
+    ("LASFN8", 0.5875618, "US08964096-2"): 1.8349979540266366,
+    ("SFL57", 0.5875618, "US08964096-2"): 1.846663025439275,
+    ("SF2", 0.92, "twinkle_tube_lens"): 1.6308775884270659,
+    ("SF5", 0.5875618, "relay_custom_spha"): 1.6726974920306557,
+    ("SF10", 0.555, "finite_object_distortion"): 1.732868647427305,
+    ("N-BK7", 0.532, "Galilean_beam_expander"): 1.5194725830654814,
+    ("N-SF6HT", 0.85, "SMOD4.5"): 1.7815497400268858,
+}
 
 
-def test_sf5_matches_the_index_zemax_uses():
-    # The value that makes the traced rays agree with Zemax's (tests/data/zemax).
-    assert index(glass("SF5"), 0.6328) == pytest.approx(1.6684568, abs=1e-7)
+@pytest.mark.parametrize(("name", "wavelength_um", "design"), list(ZEMAX_INDEX))
+def test_a_glass_has_the_index_zemax_gives_it(name, wavelength_um, design):
+    zemax = ZEMAX_INDEX[(name, wavelength_um, design)]
+    assert index(glass(name), wavelength_um) == pytest.approx(zemax, abs=1e-9)
 
 
-@pytest.mark.parametrize("name", OLD_SCHOTT_GLASSES)
-def test_optiland_still_needs_the_old_glass_workaround(name):
-    """Fails once Optiland loads the right data by name: then remove the workaround."""
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore")  # the name is in several catalogues
-        by_name = Material(name)
-    assert index(by_name, 1.064) != pytest.approx(index(glass(name), 1.064), abs=5e-5)
+def test_b270_is_zemaxs_formula_not_the_four_digit_table_of_a_datasheet():
+    """#216: Optiland's B270 is a table of eight indices to four digits, 8e-5 from Zemax's."""
+    assert glass("B270")._n_formula.startswith("formula")
+    assert catalogue_glasses("SCHOTT")["B270"].record is not None  # RayCrafter's own copy
 
 
-# F2 is both Schott's and CDGM's; Schott's is listed first in Optiland's database.
-SCHOTT_F2_ND = 1.62004
+def test_a_name_of_two_catalogues_is_the_first_searched():
+    # F2 is Schott's (n_d 1.62004), Hikari's (the same) and CDGM's (1.61293).
+    schott, cdgm = find_glass("F2"), find_glass("F2", ("CDGM", "SCHOTT"))
+    assert (schott.catalogue, cdgm.catalogue) == ("SCHOTT", "CDGM")
+    assert index(material_of(schott), 0.5875618) == pytest.approx(1.62004, abs=5e-5)
+    assert index(material_of(cdgm), 0.5875618) == pytest.approx(1.61293, abs=5e-5)
 
 
-@pytest.fixture
-def ties_sorted_the_other_way(monkeypatch):
-    """Make pandas put equally scored rows in reverse order, as Optiland's unstable sort may
-    on another machine (it did on Linux, #144)."""
-    original = pd.DataFrame.sort_values
-
-    def reversed_ties(frame, by, *args, **kwargs):
-        kwargs["kind"] = "stable"
-        return original(frame.iloc[::-1], by, *args, **kwargs)
-
-    monkeypatch.setattr(pd.DataFrame, "sort_values", reversed_ties)
+def test_the_glass_of_a_name_does_not_depend_on_the_case_it_is_written_in():
+    assert find_glass("n-bk7") == find_glass("N-BK7")
+    assert find_glass("n-bk7").name == "N-BK7"
 
 
-def test_a_name_in_several_catalogues_gets_the_first_listed():
-    assert index(glass("F2"), D_LINE_UM) == pytest.approx(SCHOTT_F2_ND, abs=5e-5)
+@pytest.mark.parametrize("name", ["SF5", "SF10", "SF11"])
+def test_an_old_schott_glass_is_its_own_not_its_n_successor(name):
+    assert abs(index(glass(name), 1.064) - index(glass(f"N-{name}"), 1.064)) > 5e-5
 
 
-def test_the_order_of_equal_matches_does_not_change_the_glass(ties_sorted_the_other_way):
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore")  # the name is in several catalogues
-        by_name = Material("F2")
-    assert index(by_name, D_LINE_UM) != pytest.approx(SCHOTT_F2_ND, abs=5e-5)  # the fault
-
-    loaded_afresh = _load_glass.__wrapped__("F2")  # not the cached glass
-    assert index(loaded_afresh, D_LINE_UM) == pytest.approx(SCHOTT_F2_ND, abs=5e-5)
+def test_sf3_is_schotts_not_the_glass_with_the_nearest_name():
+    """#213: SF3 became LASF35 (n_d 2.022) by the likeness of the names."""
+    assert index(glass("SF3"), 0.5875618) == pytest.approx(1.740002, abs=1e-6)
+    assert find_glass("SF3").catalogue == "SCHOTT"
 
 
-def test_a_glass_chosen_among_equal_matches_is_saved_to_zmx_by_name(tmp_path):
+@pytest.mark.parametrize("name", ["SF3X", "NOSUCHGLASS", "BK", "LASF3X"])
+def test_a_name_no_catalogue_has_is_refused_not_given_to_another_glass(name):
+    assert find_glass(name) is None
+    with pytest.raises(ValueError, match="no data for it"):
+        glass(name)
+
+
+def test_a_catalogue_that_is_not_searched_is_not_looked_in():
+    assert find_glass("S-BSL7", ("SCHOTT",)) is None
+    assert find_glass("S-BSL7", ("SCHOTT", "OHARA")).catalogue == "OHARA"
+
+
+def test_the_catalogues_of_a_file_are_read_from_its_gcat_line():
+    text = "VERS 1\nGCAT SCHOTT hoya sumita.agf\nSURF 0\n"
+    assert file_catalogues(text) == ("SCHOTT", "HOYA", "SUMITA")
+    assert file_catalogues("SURF 0\n") == ()
+
+
+def test_the_default_catalogues_all_have_data():
+    assert all(catalogue_glasses(name) for name in DEFAULT_CATALOGUES)
+
+
+@pytest.mark.parametrize("catalogue", ["SCHOTT", "SUMITA"])
+def test_every_shipped_glass_has_the_nd_its_file_says(catalogue):
+    """The coefficients were copied right: the index at d is the glass's n_d (the column rounds
+    it to 5 or 6 digits). The n_d of Zemax's MISC and INFRARED entries is not always given."""
+    path = glass_catalogues.SHIPPED_FOLDER / f"{catalogue}.json"
+    shipped = json.loads(path.read_text(encoding="utf-8"))["glasses"]
+    assert shipped
+    for name, record in shipped.items():
+        stated = float(record["COMMENTS"].split("nd ")[1].split(",")[0])
+        material = material_of(catalogue_glasses(catalogue)[name.upper()])
+        assert index(material, 0.5875618) == pytest.approx(stated, abs=2e-5), name
+
+
+def test_a_shipped_glass_is_saved_to_zmx_by_name(tmp_path):
     # Optiland's ZMX writer names only a ``Material``; a bare file would be a model glass.
+    model = OpticalModel()
+    model.add_lens("ACL2520U")  # an asphere of B270
     zmx_path = tmp_path / "design.zmx"
-    OpticalModel().save_zmx(str(zmx_path))  # the start-up bench: one catalogue doublet
+    model.save_zmx(str(zmx_path))
     glass_lines = [line.split() for line in zmx_path.read_text().splitlines() if "GLAS" in line]
-    assert len(glass_lines) == 2 and not any(words[1] == "MODEL" for words in glass_lines)
+    assert glass_lines[-1][:2] == ["GLAS", "B270"]
+    assert not any(words[1] == "MODEL" for words in glass_lines)
+
+
+# ------------------------------------------------------------ a ZMX file's glasses (#213)
+
+ZMX_WITH_GLASS = """VERS 260127 957 1055371 01055371
+MODE SEQ
+UNIT MM X W X CM MR CPMM LU
+ENPD 4
+GCAT {catalogues}
+FTYP 0 0 1 1 0 0 0
+XFLN 0
+YFLN 0
+WAVM 1 0.55 1
+PWAV 1
+SURF 0
+  TYPE STANDARD
+  CURV 0.0
+  DISZ INFINITY
+SURF 1
+  STOP
+  TYPE STANDARD
+  CURV 0.0
+  DISZ 10
+SURF 2
+  TYPE STANDARD
+  CURV 0.02
+  DISZ 5
+  GLAS {glass} 0 0 1.5 40 0 0 0 0 0 0
+  FLAP 0 12.7 0
+SURF 3
+  TYPE STANDARD
+  CURV -0.02
+  DISZ 30
+  FLAP 0 12.7 0
+SURF 4
+  TYPE STANDARD
+  CURV 0.0
+  DISZ 0
+"""
+
+
+def glass_after_the_first_surface(tmp_path, glass_name: str, catalogues: str = "SCHOTT") -> str:
+    """The glass RayCrafter gives the lens of ``ZMX_WITH_GLASS`` made of ``glass_name``."""
+    zmx_path = tmp_path / "glass.zmx"
+    zmx_path.write_text(ZMX_WITH_GLASS.format(glass=glass_name, catalogues=catalogues))
+    loaded = load_zmx(str(zmx_path), OpticalModel().catalog)
+    return loaded.state.lenses[0].surfaces[0].material_after
+
+
+def test_an_imported_glass_is_the_one_of_that_name_in_the_files_catalogues(tmp_path):
+    name = glass_after_the_first_surface(tmp_path, "SF3")
+    assert name == "SF3"
+    assert index(glass(name), 0.5875618) == pytest.approx(1.74, abs=1e-5)  # not LASF35's 2.02
+
+
+def test_a_glass_no_catalogue_has_refuses_the_import_and_names_it(tmp_path):
+    with pytest.raises(ZmxImportError, match=r"Surface 2: .*SF3X.*no data for it"):
+        glass_after_the_first_surface(tmp_path, "SF3X")
+
+
+def test_a_glass_of_a_catalogue_the_file_does_not_list_is_not_used(tmp_path):
+    with pytest.raises(ZmxImportError, match="S-BSL7"):
+        glass_after_the_first_surface(tmp_path, "S-BSL7", "SCHOTT")
+    assert glass_after_the_first_surface(tmp_path, "S-BSL7", "SCHOTT OHARA") == "S-BSL7"
+
+
+def test_a_glass_the_bench_would_read_as_another_is_refused(tmp_path):
+    """The bench keeps only the name, and F2 is Schott's there: a file asking for CDGM's F2
+    first would get another glass, so it is not imported."""
+    assert glass_after_the_first_surface(tmp_path, "F2", "SCHOTT CDGM") == "F2"
+    with pytest.raises(ZmxImportError, match="F2.*CDGM.*other data"):
+        glass_after_the_first_surface(tmp_path, "F2", "CDGM SCHOTT")
+
+
+# ------------------------------------------------------------ the Optiland faults worked around
+
+
+def test_optiland_still_needs_the_glass_lookup_workaround():
+    """Optiland's ``Material(name)`` gives SF3 the glass LASF35 and B270 a four-digit table
+    (optiland_fix.md, "A glass name is taken for the nearest name"). When this fails, the
+    entry can go."""
+    import warnings
+
+    from optiland.materials import Material
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        sf3, b270 = Material("SF3"), Material("B270")
+    assert index(sf3, 0.5875618) > 2.0  # LASF35's, not SF3's 1.74
+    assert abs(index(b270, 0.5876) - index(glass("B270"), 0.5876)) > 5e-5
+
+
+def test_a_catalogue_glass_keeps_the_nd_and_vd_it_was_exported_with(tmp_path):
+    """An export that changes needs a new Zemax run: SF5's GLAS line has had its n_d and V_d
+    since before #216, and N-BK7's has had none."""
+    model = OpticalModel()
+    model.add_lens("AC254-100-A")  # N-BK7 and SF5
+    path = tmp_path / "design.zmx"
+    model.save_zmx(str(path))
+    lines = {
+        words[1]: words
+        for words in (line.split() for line in path.read_text().splitlines())
+        if words[:1] == ["GLAS"]
+    }
+    assert float(lines["SF5"][4]) == pytest.approx(1.6726934618905656)
+    assert float(lines["SF5"][5]) == pytest.approx(32.196378117236392)
+    assert float(lines["N-BK7"][4]) == 0.0

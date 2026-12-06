@@ -3,8 +3,9 @@
 Traces every field and wavelength of the file in Optiland (``RayExtent``), and reports where
 RayCrafter blocks rays that Zemax lets through, and the apertures in air that were left out.
 
-Clear apertures: Zemax blocks rays only at surfaces with an aperture (CLAP, FLAP, SQAP);
-a semi-diameter (DIAM) only sets the drawn size. RayCrafter blocks rays at every lens rim.
+Clear apertures: Zemax blocks rays only at surfaces with an aperture (CLAP, FLAP, SQAP, or a
+lens face's floating aperture from a fixed DIAM, #223); a semi-diameter (DIAM) alone only sets
+the drawn size. RayCrafter blocks rays at every lens rim.
 A surface with no aperture in the file keeps its catalogue or drawn size, which is usually the
 real one, and the user is told if that blocks rays Zemax lets through. An aperture on a
 surface in air (a baffle, a dummy surface) behind the source plane becomes a set aperture of
@@ -16,16 +17,23 @@ source plane, obscurations, off-axis ones, ones that do not fit) are left out an
 from __future__ import annotations
 
 from collections.abc import Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 import numpy as np
+from optiland.rays import RealRays
 
 from raycrafter.core import gaps
 from raycrafter.core.gaps import MIN_IMAGE_GAP_MM
 from raycrafter.core.placement import Z_TOLERANCE_MM
-from raycrafter.core.state import OpticalState, PlacedAperture
+from raycrafter.core.ray_launch import pupil_points
+from raycrafter.core.state import AnyField, BeamField, OpticalState, PlacedAperture
 from raycrafter.core.zmx_folds import MirrorFace, radius_on_face
-from raycrafter.core.zmx_import_surfaces import AirAperture, ClearAperture, SurfaceGrouping
+from raycrafter.core.zmx_import_surfaces import (
+    AirAperture,
+    ClearAperture,
+    SurfaceGrouping,
+)
+from raycrafter.core.zmx_media import face_semi_diameter_mm, medium_name_in_text
 
 RAY_CHECK_RINGS = 6  # hexapolar rings per field and wavelength when checking apertures
 
@@ -38,13 +46,16 @@ class RayExtent:
     Each array has one entry per surface of the file (as Optiland read it).
 
     ``fold_radius_mm`` has one entry per fold mirror: the largest distance from the face's
-    centre, on the face, of a ray that reaches it.
+    centre, on the face, of a ray that reaches it. ``radius_by_galvo_tilt`` is for a file with a
+    scanning mirror (#214): each tilt of the mirror (degrees) with the radius at every surface
+    of the beam it makes; the arrays above then also hold those beams.
     """
 
     radius: np.ndarray
     abs_x: np.ndarray
     abs_y: np.ndarray
     fold_radius_mm: np.ndarray = field(default_factory=lambda: np.zeros(0))
+    radius_by_galvo_tilt: dict[float, np.ndarray] = field(default_factory=dict)
 
 
 def traced_ray_extent(optic, mirror_faces: Sequence[MirrorFace] = ()) -> RayExtent | None:
@@ -59,15 +70,9 @@ def traced_ray_extent(optic, mirror_faces: Sequence[MirrorFace] = ()) -> RayExte
     face is worked out from where they meet the surface after it and the direction they leave
     the one before.
     """
-    surface_count = len(optic.surfaces.surfaces)
-    extent = RayExtent(*(np.zeros(surface_count) for _ in range(3)))
-    extent.fold_radius_mm = np.zeros(len(mirror_faces))
+    extent = _empty_extent(optic, mirror_faces)
     max_field = float(optic.fields.max_field) or 1.0  # Optiland's fields are relative to it
     try:
-        vertex_z = [
-            float(np.asarray(surface.geometry.cs.position_in_gcs).ravel()[2])
-            for surface in optic.surfaces.surfaces
-        ]
         for field_point in optic.fields.fields:
             for wavelength in optic.wavelengths.wavelengths:
                 optic.trace(
@@ -77,23 +82,166 @@ def traced_ray_extent(optic, mirror_faces: Sequence[MirrorFace] = ()) -> RayExte
                     RAY_CHECK_RINGS,
                     "hexapolar",
                 )
-                x = np.asarray(optic.surfaces.x, dtype=float)
-                y = np.asarray(optic.surfaces.y, dtype=float)
-                intensity = np.asarray(optic.surfaces.intensity, dtype=float)
-                # A ray arrives at a surface if it got through the one before.
-                arrived = np.ones_like(intensity, dtype=bool)
-                arrived[1:] = intensity[:-1] > 0
-                extent.radius = np.maximum(
-                    extent.radius, _largest_arriving(np.hypot(np.abs(x), np.abs(y)), arrived)
-                )
-                extent.abs_x = np.maximum(extent.abs_x, _largest_arriving(np.abs(x), arrived))
-                extent.abs_y = np.maximum(extent.abs_y, _largest_arriving(np.abs(y), arrived))
-                for number, face in enumerate(mirror_faces):
-                    radius = radius_on_face(optic, face, vertex_z, x, y, arrived)
-                    extent.fold_radius_mm[number] = max(extent.fold_radius_mm[number], radius)
+                _record_trace(extent, optic, mirror_faces, first_surface=0)
     except Exception:  # Optiland cannot trace every system it can read
         return None
     return extent
+
+
+def with_galvo_beams(
+    extent: RayExtent | None,
+    optic,
+    mirror_faces: Sequence[MirrorFace],
+    galvo_face: MirrorFace,
+    tilts_deg: Sequence[float],
+    directions: Sequence[np.ndarray],
+    diameter_mm: float,
+    wavelength_um: float,
+) -> RayExtent | None:
+    """The ray extent of the file's own rays (``extent``) widened by those of each beam a
+    scanning mirror (galvo) sends, one for each of its tilts (#214).
+
+    The result also records each tilt's own radii (``RayExtent.radius_by_galvo_tilt``).
+    ``extent`` is returned as it was if it is None (Optiland could not trace the file) or if
+    Optiland cannot trace the beams.
+    """
+    if extent is None:
+        return None
+    beams = _traced_galvo_extents(
+        optic, mirror_faces, galvo_face, directions, diameter_mm, wavelength_um
+    )
+    if beams is None:
+        return extent
+    merged = _merged_extent([extent, *beams])
+    merged.radius_by_galvo_tilt = {
+        float(tilt): beam.radius for tilt, beam in zip(tilts_deg, beams, strict=True)
+    }
+    return merged
+
+
+def _traced_galvo_extents(
+    optic,
+    mirror_faces: Sequence[MirrorFace],
+    galvo_face: MirrorFace,
+    directions: Sequence[np.ndarray],
+    diameter_mm: float,
+    wavelength_um: float,
+) -> list[RayExtent] | None:
+    """The ray extent of each beam a scanning mirror sends, one per direction.
+
+    The file's own fields are the beam at rest, so the beams the galvo turns are not among
+    them. Each beam leaves the middle of the mirror at rest (on the axis, at the mirror's z in
+    the unfolded system) along one of ``directions`` (unit vectors in the unfolded system's
+    axes, see ``zmx_galvo.beam_direction``), ``diameter_mm`` wide across itself, as the fields
+    of ``zmx_galvo.galvo_fields`` are. The rays start there, so the surfaces in front of the
+    mirror (the apertures that were made the beams' width) are skipped, and so is the galvo's own
+    fold (radius 0): the beams start on it. Returns None if Optiland cannot trace the
+    system.
+    """
+    fold = galvo_face.fold
+    pupil_x, pupil_y = pupil_points("hexapolar", RAY_CHECK_RINGS)
+    ones = np.ones(pupil_x.size)
+    extents = []
+    try:
+        mirror_z = _vertex_z(optic)[fold.next_surface] - fold.distance_to_next_mm
+        for direction in directions:
+            direction = np.asarray(direction, dtype=float)
+            across_a, across_b = _perpendicular_axes(direction)
+            offsets = (
+                0.5
+                * diameter_mm
+                * (pupil_x[:, None] * across_a[None, :] + pupil_y[:, None] * across_b[None, :])
+            )
+            rays = RealRays(
+                x=offsets[:, 0],
+                y=offsets[:, 1],
+                z=mirror_z + offsets[:, 2],
+                L=ones * direction[0],
+                M=ones * direction[1],
+                N=ones * direction[2],
+                intensity=ones,
+                wavelength=ones * wavelength_um,
+            )
+            optic.surfaces.trace(rays, skip=fold.next_surface)
+            extent = _empty_extent(optic, mirror_faces)
+            _record_trace(extent, optic, mirror_faces, first_surface=fold.next_surface)
+            extents.append(extent)
+    except Exception:  # Optiland cannot trace every system it can read
+        return None
+    return extents
+
+
+def _merged_extent(extents: Sequence[RayExtent]) -> RayExtent:
+    """The extent of the rays of all of several extents: the largest of each entry."""
+    return RayExtent(
+        radius=np.max([extent.radius for extent in extents], axis=0),
+        abs_x=np.max([extent.abs_x for extent in extents], axis=0),
+        abs_y=np.max([extent.abs_y for extent in extents], axis=0),
+        fold_radius_mm=np.max([extent.fold_radius_mm for extent in extents], axis=0),
+    )
+
+
+def _perpendicular_axes(direction: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Two unit vectors at right angles to each other and to ``direction``; for a beam along
+    z they are x and y."""
+    first = np.cross([0.0, 1.0, 0.0], direction)
+    first /= np.linalg.norm(first)
+    return first, np.cross(direction, first)
+
+
+def _vertex_z(optic) -> list[float]:
+    """Each surface's vertex z in Optiland's global coordinates."""
+    return [
+        float(np.asarray(surface.geometry.cs.position_in_gcs).ravel()[2])
+        for surface in optic.surfaces.surfaces
+    ]
+
+
+def _empty_extent(optic, mirror_faces: Sequence[MirrorFace]) -> RayExtent:
+    """An extent of zeros: one entry per surface of the file, one per fold mirror."""
+    extent = RayExtent(*(np.zeros(len(optic.surfaces.surfaces)) for _ in range(3)))
+    extent.fold_radius_mm = np.zeros(len(mirror_faces))
+    return extent
+
+
+def _record_trace(
+    extent: RayExtent,
+    optic,
+    mirror_faces: Sequence[MirrorFace],
+    first_surface: int,
+) -> None:
+    """Widen ``extent`` by the rays Optiland has just traced, from ``first_surface`` on.
+
+    Surfaces before ``first_surface`` were not traced, and a fold mirror that follows an earlier
+    surface is not in the rays' path: they get no entry.
+    """
+    vertex_z = _vertex_z(optic)
+    x, y, intensity = (
+        _every_surface(getattr(optic.surfaces, name), first_surface)
+        for name in ("x", "y", "intensity")
+    )
+    # A ray arrives at a surface if it got through the one before.
+    arrived = np.ones_like(intensity, dtype=bool)
+    arrived[1:] = intensity[:-1] > 0
+    arrived[:first_surface] = False
+    arrived[first_surface] = True
+    extent.radius = np.maximum(
+        extent.radius, _largest_arriving(np.hypot(np.abs(x), np.abs(y)), arrived)
+    )
+    extent.abs_x = np.maximum(extent.abs_x, _largest_arriving(np.abs(x), arrived))
+    extent.abs_y = np.maximum(extent.abs_y, _largest_arriving(np.abs(y), arrived))
+    for number, face in enumerate(mirror_faces):
+        if face.fold.previous_surface < first_surface:
+            continue
+        radius = radius_on_face(optic, face, vertex_z, x, y, arrived, first_surface)
+        extent.fold_radius_mm[number] = max(extent.fold_radius_mm[number], radius)
+
+
+def _every_surface(recorded, first_surface: int) -> np.ndarray:
+    """Optiland's record of a trace as a row for every surface: it records none for the
+    surfaces it skipped, which get zeros."""
+    recorded = np.asarray(recorded, dtype=float)
+    return np.concatenate([np.zeros((first_surface, recorded.shape[1])), recorded])
 
 
 def _largest_arriving(values: np.ndarray, arrived: np.ndarray) -> np.ndarray:
@@ -134,9 +282,12 @@ def note_lenses_that_block_more_than_zemax(
             position = max(overshoots_mm, key=lambda number: overshoots_mm[number])
             if overshoots_mm[position] <= 0.0:
                 continue  # no difference from Zemax
+            scan = _scanning_mirror_tilts_reaching(
+                ray_extent, numbers[position], surface_sizes_mm[position]
+            )
             effect = (
                 f"some of the file's rays reach {ray_extent.radius[numbers[position]]:.1f} mm "
-                "from the axis there, so RayCrafter blocks rays that Zemax lets through"
+                f"from the axis there{scan}, so RayCrafter blocks rays that Zemax lets through"
             )
         else:
             position = unsized[0]
@@ -153,6 +304,84 @@ def note_lenses_that_block_more_than_zemax(
             f"RayCrafter blocks rays outside {size} ({2 * surface_sizes_mm[position]:g} mm "
             f"across); {effect}."
         )
+
+
+def _scanning_mirror_tilts_reaching(
+    extent: RayExtent, surface: int, semi_aperture_mm: float
+) -> str:
+    """ " (the scanning mirror's beams at -10, 10 degrees)": the tilts of a scanning mirror
+    whose beam reaches beyond ``semi_aperture_mm`` at this surface; "" if none does (or the
+    file has no scanning mirror)."""
+    tilts = sorted(
+        tilt
+        for tilt, radius in extent.radius_by_galvo_tilt.items()
+        if radius[surface] > semi_aperture_mm
+    )
+    if not tilts:
+        return ""
+    return f" (at scanning mirror tilts of {', '.join(f'{tilt:g}' for tilt in tilts)} degrees)"
+
+
+def narrow_beams_to_front_aperture(
+    grouping: SurfaceGrouping,
+    surface_z: list[float],
+    source_z: float,
+    fields: list[AnyField],
+    notes: list[str],
+) -> list[AnyField]:
+    """Make the beams as narrow as a round aperture in front of the source plane, if that is
+    all it does (#207); return the fields, narrowed or not.
+
+    Where the light there is collimated and on the axis (every field a ``BeamField`` on the
+    axis with no vergence), an aperture centred on the axis at or in front of the source
+    plane clips each beam to a cylinder of its diameter, wherever it stands: the beams that
+    reach the source plane are that narrow. That aperture then stops being left out and is
+    reported as the beams' width. A square or annular one, an off-centre one, an obscuration,
+    or any other light (tilted or converging fields, a finite object) is not handled here and
+    gets the note of ``apertures_from_air``. The narrowest candidate wins.
+
+    The beam an entrance pupil diameter describes is clipped in Zemax to the pupil radius
+    that aperture allows (checked in the TWINKLE excitation file: rays beyond a normalised
+    pupil radius of 2 / 4.39 are vignetted at the aperture).
+    """
+    beams = [light for light in fields if isinstance(light, BeamField)]
+    collimated_on_axis = (
+        bool(beams)
+        and len(beams) == len(fields)
+        and all(
+            light.angle_deg == 0.0
+            and light.angle_x_deg == 0.0
+            and light.offset_mm == 0.0
+            and light.offset_x_mm == 0.0
+            and light.vergence_dioptres == 0.0
+            for light in beams
+        )
+    )
+    if not collimated_on_axis:
+        return fields
+    beam_diameter_mm = max(light.diameter_mm for light in beams)
+    candidates: list[tuple[AirAperture, ClearAperture]] = [
+        (air, air.aperture)
+        for air in grouping.air_apertures
+        if air.aperture is not None
+        and not air.unsupported
+        and air.aperture.square_half_widths_mm is None
+        and air.aperture.inner_radius_mm == 0.0
+        and not air.aperture.is_off_centre
+        and 0.0 < 2.0 * air.aperture.semi_aperture_mm < beam_diameter_mm
+        and surface_z[air.surface_number] <= source_z + Z_TOLERANCE_MM
+    ]
+    if not candidates:
+        return fields
+    narrowest, clear = min(candidates, key=lambda pair: pair[1].semi_aperture_mm)
+    grouping.air_apertures.remove(narrowest)
+    diameter_mm = 2.0 * clear.semi_aperture_mm
+    notes.append(
+        f"{_surface_name(narrowest)} has {clear.describe()} in air at or in front of the source "
+        f"plane, narrower than the {beam_diameter_mm:g} mm beam. It clips the beam as it enters, "
+        f"so the beams were made {diameter_mm:g} mm wide, as in Zemax."
+    )
+    return [replace(light, diameter_mm=min(light.diameter_mm, diameter_mm)) for light in beams]
 
 
 def apertures_from_air(
@@ -198,6 +427,55 @@ def apertures_from_air(
     return kept
 
 
+def image_surface_semi_aperture(
+    image: AirAperture | None, ray_extent: RayExtent | None, notes: list[str]
+) -> float | None:
+    """The clear semi-aperture (mm) of the file's image surface, for the bench's own
+    (``OpticalState.image_semi_aperture_mm``, #225); None if it has none, or one that cannot
+    be imported. ``image`` is None if the image surface has no aperture.
+
+    A round aperture centred on the axis is imported, and the user told. Anything else (a
+    rectangle, a ring, one off the axis, an obscuration) is left out with a note that says
+    whether any of the file's own rays are outside it, as for other apertures in air.
+    """
+    if image is None:
+        return None
+    name = f"{_surface_name(image)}, the image surface,"
+    clear = image.aperture
+    if (
+        clear is not None
+        and clear.square_half_widths_mm is None
+        and not clear.is_off_centre
+        and clear.inner_radius_mm == 0.0
+        and clear.semi_aperture_mm > 0.0
+    ):
+        notes.append(
+            f"{name} has {clear.describe()}. It was imported as the image's clear aperture: "
+            "rays that reach the image outside it are stopped."
+        )
+        return clear.semi_aperture_mm
+    what = f"has {image.unsupported}" if clear is None else f"has {clear.describe()}"
+    if clear is not None and clear.inner_radius_mm > 0.0:
+        what += f" (the file blocks the middle {2 * clear.inner_radius_mm:g} mm)"
+    text = (
+        f"{name} {what}. RayCrafter's image surface can have only a round opening centred on "
+        "the axis, so it was left out"
+    )
+    if ray_extent is None or clear is None:
+        notes.append(text + "; whether it stops any of the file's rays was not checked.")
+    elif clear.is_off_centre:
+        notes.append(text + " (it is centred off the axis); it may stop some of the file's rays.")
+    elif _blocks_rays(clear, ray_extent, image.surface_number):
+        notes.append(
+            text + f": the file's rays reach {ray_extent.radius[image.surface_number]:.1f} mm "
+            "from the axis there, so Zemax stops rays that RayCrafter lets through: RayCrafter's "
+            "share of the light through and its spots include them."
+        )
+    else:
+        notes.append(text + ", but none of the file's rays reach its edge, so it changes nothing.")
+    return None
+
+
 def _surface_name(air: AirAperture) -> str:
     """E.g. 'Surface 16 ("baffle")'."""
     label = f' ("{air.comment}")' if air.comment else ""
@@ -231,14 +509,70 @@ def _why_it_cannot_stand(
         # Two apertures in one place: only the narrower one matters (the earlier, if equal).
         if (other.diameter_mm, other_position) < (aperture.diameter_mm, position):
             return f"{has} at the same place as the narrower one on surface {other_air.file_number}"
+    lens_name = _lens_in_the_way(aperture, air.surface_number, grouping)
+    if lens_name is not None:
+        return f"{has} that does not fit beside {lens_name}"
+    return None
+
+
+def _lens_in_the_way(
+    aperture: PlacedAperture, surface_number: int, grouping: SurfaceGrouping
+) -> str | None:
+    """The name of a lens that the aperture, standing where the file puts it, would overlap
+    (a catalogue lens may be thicker than the file's, and a concave face needs room, see
+    ``gaps.touching_gap_mm``); None if it fits. ``surface_number`` is the aperture's surface."""
     for lens, numbers in zip(grouping.lenses, grouping.lens_surface_numbers):
-        if numbers[-1] < air.surface_number:  # the lens is in front of the aperture
+        if numbers[-1] < surface_number:  # the lens is in front of the aperture
             room_mm = aperture.z - lens.back_z - gaps.touching_gap_mm(lens, aperture)
         else:
             room_mm = lens.z - aperture.z - gaps.touching_gap_mm(aperture, lens)
         if room_mm < -Z_TOLERANCE_MM:
-            return f"{has} that does not fit beside {lens.part_number}"
+            return lens.part_number
     return None
+
+
+def apertures_for_media(
+    grouping: SurfaceGrouping,
+    surface_z: list[float],
+    source_z: float,
+    ray_extent: RayExtent | None,
+    notes: list[str],
+) -> list[tuple[PlacedAperture, int]]:
+    """Make an aperture of each flat surface that has a medium behind it and no lens of its own
+    (``MediumFace``; see ``zmx_media``), and tell the user.
+
+    The aperture holds the medium (``PlacedAperture.medium_after``). Its size is the file's
+    aperture there, or else is chosen so that it blocks none of the file's rays
+    (``zmx_media.face_semi_diameter_mm``): it is only there to stand where the medium begins.
+    Each is returned with its surface's number (in what Optiland read), to be put among the
+    lenses in path order. One is left out, with a note that says the medium behind it is lost,
+    if it is at or in front of the source plane, or does not fit beside a lens.
+    """
+    kept: list[tuple[PlacedAperture, int]] = []
+    for face in grouping.medium_faces:
+        z_mm = surface_z[face.surface_number]
+        reach_mm = None if ray_extent is None else float(ray_extent.radius[face.surface_number])
+        semi_diameter_mm, size_source = face_semi_diameter_mm(face, reach_mm)
+        aperture = PlacedAperture(z_mm, 2.0 * semi_diameter_mm, medium_after=face.medium)
+        name = f"Surface {face.file_number}" + (f' ("{face.comment}")' if face.comment else "")
+        what = f"is a flat face with {medium_name_in_text(face.medium)} behind it"
+        lens_name = _lens_in_the_way(aperture, face.surface_number, grouping)
+        if z_mm <= source_z + Z_TOLERANCE_MM:
+            problem = "is at or in front of the source plane, where RayCrafter's beams start"
+        elif lens_name is not None:
+            problem = f"does not fit beside {lens_name}"
+        else:
+            kept.append((aperture, face.surface_number))
+            notes.append(
+                f"{name} {what} and no lens of its own; it was imported as an aperture "
+                f"{aperture.diameter_mm:g} mm across ({size_source}) that holds the medium."
+            )
+            continue
+        notes.append(
+            f"{name} {what} but {problem}, so it was left out and the medium behind it is lost "
+            "(that gap is air or the medium in front of it)."
+        )
+    return kept
 
 
 def _imported_note(air: AirAperture, aperture: PlacedAperture, ray_extent: RayExtent | None) -> str:

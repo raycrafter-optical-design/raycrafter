@@ -32,7 +32,7 @@ does not matter.
 
 The ideal lens is now a single piece of glass, Thorlabs LB1471, curved the same on both
 sides. The spots are no longer points. Their **RMS radius** is **13.2 µm** on the axis,
-**41.9 µm** at 5° and **145.6 µm** at 10°.
+**41.8 µm** at 5° and **145.6 µm** at 10°.
 
 ![The biconvex lens's spots. All three panels have one scale](step:2/spots)
 
@@ -48,9 +48,9 @@ yellow focus, the blue spot has an RMS radius of **40.1 µm**.
 ![Each colour focuses in its own place](step:2/focal_rays)
 
 **Field curvature and astigmatism.** At 10° the sharpest image is not on the flat image
-plane. The rays spread in the plane of the diagram (the *tangential* fan) meet **2.37 mm**
-in front of it, nearer the lens, and the rays spread across it (the *sagittal* fan) meet
-**1.12 mm** in front of it. The surface of best focus is curved (**field curvature**), and there are
+plane. Rays just beside the chief ray, in the plane of the diagram (the *tangential* focus),
+meet **1.81 mm** in front of it, nearer the lens, and rays just beside it across the diagram
+(the *sagittal* focus) meet **0.60 mm** in front of it. The surface of best focus is curved (**field curvature**), and there are
 two of them (**astigmatism**). Moving the image plane to suit the 10° beam alone shrinks its
 spot to **63.2 µm**, so defocus is more than half the problem.
 
@@ -74,7 +74,7 @@ ray and the other only **123 µm**, so the spot is drawn out to one side like a 
 ## An achromat
 
 The lens is now AC254-050-A, two glasses cemented together and chosen so that their colour
-errors nearly cancel. Its RMS spot radius is **2.0 µm** on the axis, **35.9 µm** at 5° and
+errors nearly cancel. Its RMS spot radius is **2.1 µm** on the axis, **35.9 µm** at 5° and
 **146.4 µm** at 10°.
 
 ![The achromat's spots](step:3/spots)
@@ -89,7 +89,7 @@ Coma is nearly gone too: at 10° the two edge rays miss by **272 µm** and **272
 and oppositely.
 
 But at 10° the spot is as large as before. The tangential and sagittal foci are
-**2.52 mm** and **1.17 mm** in front of the image plane, much where the single lens put them. At its
+**2.43 mm** and **1.08 mm** in front of the image plane, not far from where the single lens put them. At its
 own best focus the 10° spot shrinks to **49.7 µm**, better than the single lens, thanks to the
 loss of coma. Distortion is **0.16%**.
 
@@ -105,7 +105,7 @@ radius is **4.6 µm** on the axis, **37.8 µm** at 5° and **133.4 µm** at 10°
 
 The colour focal shift is down to **0.04 mm**, inside the depth of focus. On the axis the
 spot is a little larger than the single achromat's. Off the axis little has changed: the
-tangential and sagittal foci at 10° are **2.19 mm** and **1.11 mm** in front of the image
+tangential and sagittal foci at 10° are **1.97 mm** and **0.92 mm** in front of the image
 plane,
 and the spot at its own best focus is **57.9 µm**: coma is back, about as large as in the
 single lens, because the stop is now at the front of the pair. Distortion is the
@@ -123,8 +123,8 @@ All four lenses, with one scale down each column:
 
 | RMS spot radius | Ideal | Biconvex | Achromat | Plössl |
 |---|---|---|---|---|
-| on the axis | 0.0 µm | 13.2 µm | 2.0 µm | 4.6 µm |
-| at 5° | 0.0 µm | 41.9 µm | 35.9 µm | 37.8 µm |
+| on the axis | 0.0 µm | 13.2 µm | 2.1 µm | 4.6 µm |
+| at 5° | 0.0 µm | 41.8 µm | 35.9 µm | 37.8 µm |
 | at 10° | 0.0 µm | 145.6 µm | 146.4 µm | 133.4 µm |
 | Colour focal shift | 0.00 mm | 0.75 mm | 0.12 mm | 0.04 mm |
 

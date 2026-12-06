@@ -25,14 +25,21 @@ would report a defocused image as distorted all over, even next to the axis.
 
 Where a point's image is can be taken from its chief ray or from the centroid of its spot.
 
-If the **output is afocal** (``availability.is_nearly_afocal``: a beam collimated in and out
-of lenses whose powers cancel), as from a relay or beam expander, there is no image plane
+If the **output is afocal** (``availability.has_afocal_output``), there is no image plane
 position to measure: the image plane is wherever the rays cross, and the chief rays of all
-angles cross there. Distortion is then measured on the
+angles cross there. That is so for a beam collimated in and out of lenses whose powers cancel,
+as from a relay or beam expander, and for a finite object imaged at infinity, as by an
+infinity-corrected objective (#166). Distortion is then measured on the
 **direction** of the rays leaving the system, as Zemax does with "Afocal Image Space" (agreed
 to 2e-6 % on the 4f scan system, #124). The coordinate of a ray is the slope of its direction
-(``"f-tan"``: L/N, M/N) or its angle in radians (``"f-theta"``), and the scale of the ideal
-grid is the angular magnification, with no unit.
+(L/N, M/N, the tangent of the leaving angle) for both rules, and the scale of the ideal
+grid is the angular magnification, with no unit. ``"f-theta"`` compares that slope with
+m times the field angle in radians, which is what Zemax does (tan(leaving angle) /
+(m angle) - 1, #211); it is not the leaving angle itself, so it differs from the angle-based
+f-theta by the tangent's third-order term. For a finite object the slope is compared
+with the object height, so the ideal is slope = height / f (the tangent rule of an
+undistorted objective) and the scale is that slope per mm of height, 1/f (not yet checked
+against Zemax).
 """
 
 from __future__ import annotations
@@ -42,18 +49,16 @@ from dataclasses import dataclass, field, replace
 import numpy as np
 from optiland.optic import Optic
 
-from raycrafter.core.analysis import SPOT_RINGS, transmitted
+from raycrafter.core.analysis import transmitted
 from raycrafter.core.availability import has_afocal_output
-from raycrafter.core.beam_profile import spot_weights
 from raycrafter.core.fields import chief_ray_angle_deg, field_height_mm, source_to_lens_mm
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.ray_launch import (
-    TiltedBeam,
     join_rays,
     launch_fields,
-    pupil_points,
     trace_rays,
 )
+from raycrafter.core.spot_pupil import quadrature_pupil
 from raycrafter.core.state import AnyField, BeamField, ObjectPoint, OpticalState
 
 DISTORTION_REFERENCES = ("chief_ray", "centroid")  # how an image point is located
@@ -81,7 +86,8 @@ class DistortionResult:
 
     reference: str  # "chief_ray" or "centroid": how the image points were located
     # Of the ideal grid, measured next to the axis: image over object position; for beams
-    # the focal length (mm), or with a collimated output the angular magnification.
+    # the focal length (mm), or with a collimated output the angular magnification; for a
+    # finite object with a collimated output, output slope per mm of object height (1/f).
     magnification: float
     # The grid: mm on the object (source) plane; for beams, field angles in degrees.
     object_x: np.ndarray
@@ -106,8 +112,6 @@ class DistortionResult:
         """The names (with units) of the x and y axes of the image grid."""
         if not self.output_angles:
             return "image x (mm)", "image y (mm)"
-        if self.mapping == "f-theta":
-            return "output angle x (rad)", "output angle y (rad)"
         return "output slope x (tan θ)", "output slope y (tan θ)"
 
     @property
@@ -234,8 +238,12 @@ def compute_distortion(
     points: list[AnyField] = [
         replace(selected, height_x_mm=float(x), height_y_mm=float(y)) for x, y in zip(all_x, all_y)
     ]
-    image_x, image_y = _image_points(state, build_optic(state), points, reference)
+    optic = build_optic(state)
+    output_angles = has_afocal_output(state, optic)
+    quantity = _slopes if output_angles else _positions
+    image_x, image_y = _averaged(state, optic, points, reference, quantity)
 
+    # Image over object height: mm per mm, or with a collimated output slope per mm.
     magnification = float(image_y[0] / near_axis_mm)
     curve = slice(1, 1 + heights.size)
     grid = slice(curve.stop, None)
@@ -250,6 +258,7 @@ def compute_distortion(
         height_distortion_percent=_distortion_percent(
             np.hypot(image_x[curve], image_y[curve]), np.abs(magnification) * heights
         ),
+        output_angles=output_angles,
     )
 
 
@@ -274,7 +283,7 @@ def _beam_distortion(
     selected = state.selected_field
     assert isinstance(selected, BeamField)
     beams: list[AnyField] = [
-        TiltedBeam.from_beam(replace(selected, angle_deg=float(y)), x) for x, y in zip(all_x, all_y)
+        replace(selected, angle_deg=float(y), angle_x_deg=float(x)) for x, y in zip(all_x, all_y)
     ]
     optic = build_optic(state)
     output_angles = has_afocal_output(state, optic)
@@ -298,12 +307,9 @@ def _beam_distortion(
     grid = slice(curve.stop, None)
     scales, curves, coordinates = {}, {}, {}
     for rule in ANGLE_MAPPINGS:
-        # A slope is already the f-tan coordinate; its angle is the f-theta one.
-        rule_x, rule_y = (
-            (np.arctan(image_x), np.arctan(image_y))
-            if output_angles and rule == "f-theta"
-            else (image_x, image_y)
-        )
+        # For a collimated output the coordinate is the slope (tan of the leaving angle) for
+        # both rules, as Zemax's "Real Cosine"; f-theta then compares it with m * angle (#211).
+        rule_x, rule_y = image_x, image_y
         coordinates[rule] = (rule_x, rule_y)
         scales[rule] = float(rule_y[0] / _projected(near_axis_deg, rule))
         curves[rule] = _distortion_percent(
@@ -391,13 +397,6 @@ def _slopes(rays) -> tuple[np.ndarray, np.ndarray]:
     ) / direction_n
 
 
-def _image_points(
-    state: OpticalState, optic: Optic, lights: list[AnyField], reference: str
-) -> tuple[np.ndarray, np.ndarray]:
-    """Where each light is imaged: (x, y) in mm, NaN if none of it gets through."""
-    return _averaged(state, optic, lights, reference, _positions)
-
-
 def _averaged(
     state: OpticalState, optic: Optic, lights: list[AnyField], reference: str, quantity
 ) -> tuple[np.ndarray, np.ndarray]:
@@ -411,13 +410,19 @@ def _averaged(
     if reference == "chief_ray":
         pupil_x, pupil_y = np.zeros(1), np.zeros(1)
     else:
-        pupil_x, pupil_y = pupil_points("hexapolar", SPOT_RINGS)
+        pattern = quadrature_pupil()
+        pupil_x, pupil_y = pattern.x, pattern.y
     rays = trace_rays(optic, join_rays(launch_fields(state, lights, optic, pupil_x, pupil_y)))
 
     # One row for each object point, one column for each of its rays.
     shape = (len(lights), pupil_x.size)
     getting_through = transmitted(rays).reshape(shape)
-    weights = np.array([spot_weights(state, light, pupil_x, pupil_y) for light in lights])
+    weights = np.array(
+        [
+            np.ones(1) if reference == "chief_ray" else pattern.weights(state, light)
+            for light in lights
+        ]
+    )
     weights = np.where(getting_through, weights, 0.0)
     light_through = weights.sum(axis=1)
     averages = []

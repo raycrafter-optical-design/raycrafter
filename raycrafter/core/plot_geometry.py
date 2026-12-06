@@ -15,7 +15,6 @@ from raycrafter import palette
 from raycrafter.core.analysis import FNumberResult, RayPaths, SpotResult, airy_radius
 from raycrafter.core.back_aperture import has_no_size
 from raycrafter.core.beam_profile import (
-    GAUSSIAN_EDGE_SD,
     airy_name,
     is_gaussian,
 )
@@ -64,6 +63,7 @@ DEFAULT_AXIS_Z_RANGE = (AXIS_START_Z, 450.0)  # mm of optical axis shown for a d
 DEFAULT_AXIS_Y_RANGE = (-32.0, 32.0)  # mm either side of the axis shown for a design that fits
 IMAGE_EDGE_GAP_MM = 5.0  # the image plane is kept at least this far inside the right edge
 AXIS_Z_ROOM_FRACTION = 0.1  # a design too long for the default is shown with 10% spare axis
+CLOSE_Z_ROOM_FRACTION = 0.05  # spare axis of a closely fitted view: room for the image caption
 AXIS_Y_ROOM_FRACTION = 0.15  # space above the tallest lens, as a fraction of its semi-aperture
 APERTURE_MIN_BLADE_MM = 5.0  # an aperture's blades are drawn at least this long
 APERTURE_BLADE_FRACTION = 0.25  # ... or this fraction of the opening's radius
@@ -82,7 +82,9 @@ MAX_DETECTOR_VIEW_FACTOR = 3.0  # but no further than this many detector sizes
 NO_SIZE_PLANE_HALF_HEIGHT_MM = 15.0
 
 
-def axis_ranges(state: OpticalState) -> tuple[tuple[float, float], tuple[float, float]]:
+def axis_ranges(
+    state: OpticalState, close_z: bool = False, reach_z: float | None = None
+) -> tuple[tuple[float, float], tuple[float, float]]:
     """The z and y ranges (mm) of the side view that show the whole design.
 
     A design that fits in the default ranges (0-450 mm of axis, +/-32 mm) is shown in
@@ -97,6 +99,11 @@ def axis_ranges(state: OpticalState) -> tuple[tuple[float, float], tuple[float, 
     ----------
     state : OpticalState
         The bench to fit.
+    close_z : bool
+        End the z axis just beyond the image plane (or whatever reaches furthest), however
+        short the design, for a side view that has little width.
+    reach_z : float, optional
+        A z (mm) to be shown too, e.g. an evaluation plane behind the image plane.
 
     Returns
     -------
@@ -107,10 +114,15 @@ def axis_ranges(state: OpticalState) -> tuple[tuple[float, float], tuple[float, 
         mirror_outline_mm(mirror) for mirror in state.elements if isinstance(mirror, PlacedMirror)
     ]
     content_end_z = max(state.image_z, state.last_back_z())
+    if reach_z is not None:
+        content_end_z = max(content_end_z, reach_z)
     for outline_z, _outline_y in mirror_outlines:
         content_end_z = max(content_end_z, float(outline_z.max()))  # its tilted face reaches on
     z_max = DEFAULT_AXIS_Z_RANGE[1]
-    if content_end_z > z_max - IMAGE_EDGE_GAP_MM:
+    if close_z:
+        room_mm = CLOSE_Z_ROOM_FRACTION * (content_end_z - AXIS_START_Z)
+        z_max = content_end_z + max(room_mm, 2.0 * IMAGE_EDGE_GAP_MM)
+    elif content_end_z > z_max - IMAGE_EDGE_GAP_MM:
         z_max = content_end_z + AXIS_Z_ROOM_FRACTION * (content_end_z - AXIS_START_Z)
 
     tallest_semi_aperture = max((lens.semi_aperture for lens in state.lenses), default=0.0)
@@ -198,6 +210,10 @@ def lens_outline(lens: PlacedLens, point_count: int = 60) -> LensOutline:
     point_count : int
         How many points each surface is drawn with.
     """
+    if lens.is_black_box:
+        # What is inside is not known: the body is drawn as a box, from its front to its
+        # output plane, as wide as the beam it was fitted to gets
+        return _single_body_outline(lens, 2)
     if all(surface.semi_aperture_mm is None for surface in lens.surfaces):
         return _single_body_outline(lens, point_count)
 
@@ -444,6 +460,27 @@ def ray_polylines(paths: RayPaths) -> list[tuple[np.ndarray, np.ndarray]]:
     return [(paths.z[:, ray_index], paths.y[:, ray_index]) for ray_index in range(paths.z.shape[1])]
 
 
+def ray_extensions(paths: RayPaths, end_z: float) -> list[tuple[np.ndarray, np.ndarray]]:
+    """Where side-view rays would go beyond their last point (on the image plane) with nothing
+    there: a straight (z, y) segment per ray, on to ``end_z`` (mm).
+
+    A ray blocked on the way, or already as far as ``end_z``, has none.
+    """
+    if paths.z.shape[0] < 2:
+        return []
+    last_z, last_y = paths.z[-1], paths.y[-1]
+    run_z = last_z - paths.z[-2]
+    reaching = np.isfinite(last_z) & np.isfinite(last_y) & np.isfinite(run_z) & (run_z > 0)
+    segments = []
+    for ray_index in np.flatnonzero(reaching & (last_z < end_z)):
+        slope = (last_y[ray_index] - paths.y[-2, ray_index]) / run_z[ray_index]
+        end_y = last_y[ray_index] + slope * (end_z - last_z[ray_index])
+        segments.append(
+            (np.array([last_z[ray_index], end_z]), np.array([last_y[ray_index], end_y]))
+        )
+    return segments
+
+
 def spot_view_half_width_um(spots: list[SpotResult], selected_spot: SpotResult) -> float:
     """Half-width (um) of the square spot plot, in which every field's spot is centred.
 
@@ -665,10 +702,13 @@ def beam_profile_text(state: OpticalState) -> str:
     """The beam profile in words, "" for uniform light, which needs no saying."""
     if not is_gaussian(state):
         return ""
-    edge = "the mirror at rest" if state.scan_mirror.enabled else "the beam's edge"
+    edge = "the beam's width"
+    if state.scan_mirror.enabled:
+        edge = "the laser's width" if state.scan_mirror.underfilled else "the mirror at rest"
     if filled_stop(state) is not None:
-        edge = "the stop"
-    return f"Gaussian, {edge} at {GAUSSIAN_EDGE_SD:g} SD"
+        fraction = state.stop_fill_fraction
+        edge = "the stop" if fraction == 1.0 else f"{fraction:.0%} of the stop's radius"
+    return f"Gaussian, 1/e² diameter {state.gaussian_fill_factor:g} × {edge}"
 
 
 def back_aperture_view_half_width_mm(result: BackApertureResult) -> float:
@@ -717,7 +757,11 @@ def scan_mirror_text(state: OpticalState) -> str:
         if count == 1
         else f"{count} angles to \u00b1{mirror.max_scan_angle_deg:g} deg optical"
     )
-    return f"{mirror.minor_diameter_mm:g} mm minor axis, {mirror.thickness_mm:g} mm thick; {angles}"
+    laser = f", laser {mirror.laser_diameter_mm:g} mm" if mirror.underfilled else ""
+    return (
+        f"{mirror.minor_diameter_mm:g} mm minor axis, {mirror.thickness_mm:g} mm thick{laser}; "
+        f"{angles}"
+    )
 
 
 def scan_mirror_outlines(state: OpticalState) -> list[tuple[np.ndarray, np.ndarray, bool]]:
@@ -742,9 +786,13 @@ def scan_mirror_poses(state: OpticalState) -> list[tuple[float, bool]]:
 def field_position_text(light: AnyField) -> str:
     """Where a field is, for plot titles: "+2.5 deg" for a beam, "y = +0.50 mm" for a point.
 
+    A beam that leans in x too gives both angles, e.g. "x = -1.9, y = +8.0 deg".
+
     An object point off the y axis gives both heights, e.g. "x = +0.30, y = -0.20 mm".
     """
     if isinstance(light, BeamField):
+        if light.angle_x_deg != 0.0:
+            return f"x = {light.angle_x_deg:+.1f}, y = {light.angle_deg:+.1f} deg"
         return f"{light.angle_deg:+.1f} deg"
     if light.height_x_mm == 0.0:
         return f"y = {light.height_y_mm:+.2f} mm"
@@ -783,6 +831,14 @@ def focal_length_text(focal_length_mm: float, decimals: int = 1) -> str:
     if np.isinf(focal_length_mm):
         return "∞"
     return f"{focal_length_mm:.{decimals}f} mm"
+
+
+# One short line: the full explanation (how it compares with Zemax) is in the user docs and in
+# the `SystemSummary.f_number` docstring in `raycrafter/analysis_methods.py`.
+F_NUMBER_HELP = (
+    "f-number of the light that gets through every lens; see the docs for how it compares "
+    "with Zemax"
+)
 
 
 def f_number_text(result: FNumberResult) -> str:
@@ -832,8 +888,15 @@ def distortion_title(result: DistortionResult) -> str:
     # "+ 0.0" turns a rounded -0.000 into 0.000.
     title = f"Max distortion {round(largest, 3) + 0.0:+.3f}%"
     if result.is_angle_field:
-        measured_on = ", output angles" if result.output_angles else ""
+        measured_on = ""
+        if result.output_angles:
+            # Zemax's rule: the tangent of the leaving angle against m times the field angle.
+            measured_on = (
+                ", output tan θ vs m·θ" if result.mapping == "f-theta" else ", output angles"
+            )
         title += f" ({MAPPING_NAMES[result.mapping]}{measured_on})"
+    elif result.output_angles:
+        title += " (output angles)"
     if result.blocked_point_count:
         title += " (some points blocked)"
     return title

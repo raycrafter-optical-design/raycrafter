@@ -6,6 +6,20 @@ and so the GUI can reuse it later.
 """
 
 EXPLANATIONS = {
+    "evaluation_plane": (
+        "At the evaluation plane",
+        [
+            "The plots of this section are worked out at the <b>evaluation plane</b>, a plane "
+            "chosen along the axis, instead of at the image plane: what the light is doing there, "
+            "such as at the intermediate image of a relay or 1f behind a scan lens.",
+            "The design is cut off at the plane. The elements behind it are left out, as the "
+            "light has not reached them yet, but a stop behind it still sets which light is "
+            "traced (the rays are aimed through it). The plane is flat, in the medium of the gap "
+            "it is in; the curved image surface and the detector stay with the image plane.",
+            "Where the light is collimated at the plane, the plots say so, as for a collimated "
+            "output. The rest of this report is of the image plane.",
+        ],
+    ),
     "colour_spot": (
         "Spot at all wavelengths",
         [
@@ -50,8 +64,83 @@ EXPLANATIONS = {
             "its brightness, and the perfect system is lit the same way; the dashed circle stays that of "
             "an evenly lit aperture.",
             "Both are for the current image plane: defocus lowers them.",
-            "There is no PSF where there is no image: with the image plane far from any focus, "
-            "or a <b>collimated</b> output.",
+            "There is no PSF for a <b>collimated</b> output, and none where the image plane is "
+            "so far from a focus that the wavefront changes too fast for a diffraction "
+            "calculation; the RMS wavefront error is still given, as in Zemax.",
+        ],
+    ),
+    "wavefront_map": (
+        "Wavefront map",
+        [
+            "How far each part of the wavefront arriving at the image lags behind or runs ahead "
+            "of a perfect spherical wave converging on the point where the chief ray lands: the "
+            "<b>optical path difference</b> (OPD), in waves, across the pupil. White is no "
+            "error; red and blue are errors of opposite sign.",
+            "Nothing is taken away, as in Zemax: a <b>bowl</b> means the image plane is out of "
+            "focus, a <b>tilt</b> that the image is not centred on the chief ray, a "
+            "<b>saddle</b> astigmatism and a lopsided pattern coma. P-V is the largest "
+            "difference, RMS the typical one; the RMS without tilt is the one the Strehl ratio "
+            "depends on.",
+            "A <b>collimated</b> output is compared with a flat wave.",
+        ],
+    ),
+    "opd_fan": (
+        "OPD fan",
+        [
+            "The wavefront error (as in the wavefront map) along two lines across the pupil: "
+            "<b>tangential</b>, in the plane of the field angle, and <b>sagittal</b>, across "
+            "it, at every wavelength of the design.",
+            "A curve that rises as the square of the pupil coordinate is defocus; as its fourth "
+            "power, spherical aberration. Curves for different wavelengths that part are "
+            "chromatic aberration. Under about a quarter of a wave everywhere is diffraction "
+            "limited (Rayleigh).",
+            "It is the wavefront version of the ray fan: the ray fan's error is the slope of "
+            "this curve.",
+        ],
+    ),
+    "encircled_energy": (
+        "Encircled energy",
+        [
+            "The share of the light of one point that falls within a circle of each radius, "
+            "centred on its image: what a <b>pinhole</b>, a <b>fibre core</b> or a "
+            "<b>detector pixel</b> of that size would collect.",
+            "<b>Diffraction</b> comes from the PSF, <b>geometric</b> from where the rays land "
+            "(close to it once the spot is several Airy radii across), and the <b>diffraction "
+            "limit</b> is a perfect lens of the same aperture. The dotted line is the Airy "
+            "radius, within which a perfect lens puts 84 % of the light.",
+            "Specifications often quote the radius holding 80 %: the subtitle gives it.",
+        ],
+    ),
+    "incident_angles": (
+        "Angle of incidence against image height",
+        [
+            "The angle at which light meets the image, for the chief ray (the centre of the "
+            "beam) and the rays at the top and bottom of the pupil, as the field is swung "
+            "from the axis to its largest angle. It is measured from the normal of the image "
+            "surface; positive means heading away from the axis.",
+            "If the chief ray meets the image square on (0) at every height, the design is "
+            "<b>telecentric</b> in image space: the image does not grow or shift as it goes "
+            "out of focus, and every point sends light at the same angles, which matters to "
+            "sensors whose pixels accept light only from near the normal. Put the stop (or the "
+            "beams' pivot) at the front focal point of the lenses after it to get there.",
+        ],
+    ),
+    "seidel": (
+        "Seidel coefficients",
+        [
+            "The five <b>third-order</b> (primary) aberrations, S1 spherical, S2 coma, S3 "
+            "astigmatism, S4 field curvature (Petzval) and S5 distortion, and the two "
+            "<b>chromatic</b> ones, axial (CL) and lateral (CT) colour, worked out from two "
+            "paraxial rays: one from the edge of the pupil and one from the edge of the field. "
+            "Each surface's bar is its share; the sums at the right are the design's.",
+            "This is how a design is understood and improved: a large bar of one sign on one "
+            "surface, cancelled by others of the opposite sign, shows where the aberration comes "
+            "from and what corrects it. Bending a lens changes S1 and S2, not S4; moving the stop "
+            "changes S2, S3 and S5, not S1.",
+            "They are approximations, good for small apertures and fields; the traced plots "
+            "show the real aberrations. The wavefront coefficients in waves follow: W040 = S1 / "
+            "8 is the spherical aberration at the rim of the pupil. Ideal lenses have no "
+            "surfaces to give them, so a design with one gets none.",
         ],
     ),
     "wavefront_vs_field": (
@@ -183,9 +272,10 @@ EXPLANATIONS = {
     "field": (
         "Field curvature",
         [
-            "Where the best focus lies for beams arriving at different angles. The vertical axis is the beam "
-            "angle from the axis; the horizontal axis is how far the best focus is from the current image plane "
-            "(zero is on the green line, negative is in front of it).",
+            "Where the focus lies for beams arriving at different angles, as Zemax's field curvature plot gives "
+            "it: that of rays very close to the chief ray, not the best focus of the whole beam. The vertical "
+            "axis is the beam angle from the axis; the horizontal axis is how far the focus is from the current "
+            "image plane (zero is on the green line, negative is in front of it).",
             "A flat detector can only be at one distance, so the further these curves bend away from the "
             "green line, the more out of focus the edges of the field are when the centre is sharp.",
             "Blue (tangential) and orange (sagittal) separating from each other is astigmatism. The dashed "
@@ -194,7 +284,7 @@ EXPLANATIONS = {
         ],
     ),
     "footprint": (
-        "Footprint on the image plane",
+        "Field of view on the image plane",
         [
             "The image plane seen face-on, with everything drawn <b>where it really lands</b> (the "
             "spot diagram instead centres each field on itself). The design's fields are in their "
@@ -206,6 +296,24 @@ EXPLANATIONS = {
             "distortion. A teal outline is the detector.",
             "Beams swing about the point where they cross the source plane, so put the source plane "
             "at a scanner; while the fields fill the aperture stop they swing about the stop.",
+        ],
+    ),
+    "footprint_diagram": (
+        "Footprint diagram",
+        [
+            "Where the beam of <b>every field</b> crosses one surface of the design, seen face-on, as "
+            "Zemax's Footprint Diagram: the surface is the marked back aperture, else the stop, "
+            "else the front of the first lens (the window lets you choose any element, any surface "
+            "of a lens, or the image plane). Each field has its own colour and marker; the legend "
+            "gives its angle and wavelength. A cross marks each chief ray. Only the rays round the "
+            "edge of each beam are drawn, so each field is an outline (a ring) of its beam, as in "
+            'Zemax; the window\'s "Fill beams" box adds the rays over the area.',
+            "The <b>dark circle</b> is the surface's clear aperture. Rays outside it are drawn "
+            "hollow: they are cut off there. The numbers beside the plot are those Zemax prints: "
+            "the least and greatest x and y of any ray, the largest radius, the aperture "
+            "diameter, and the share of the light inside it.",
+            "Use it to see whether the beams fit the hardware, and how far each field walks across "
+            "a lens. The extremes are the beam's edge.",
         ],
     ),
     "rms_vs_field": (
@@ -305,7 +413,9 @@ EXPLANATIONS = {
             "If the light <b>leaves collimated</b> (a relay or beam expander) there is no image to "
             "measure: the plot then shows the <b>directions</b> the rays leave in, against the "
             "directions they came in at, scaled by the angular magnification. This is what Zemax "
-            "calls the afocal image space.",
+            "calls the afocal image space. The same goes for an object imaged at infinity, as by "
+            "an infinity-corrected objective: there the directions are compared with the heights "
+            "of the object points, scaled by one over the focal length.",
             "Blue corners outside the grey ones is <i>pincushion</i> distortion; inside them is "
             "<i>barrel</i> distortion. Distortion moves image points without blurring them.",
             "The grey grid is scaled by the magnification (or, for beams, the focal length) measured "

@@ -92,6 +92,18 @@ def coating_of(spec: WindowSpec) -> WindowCoating | None:
     return WINDOW_COATINGS.get(spec.coating)
 
 
+def named_coating(text: str) -> str:
+    """The coating ``text`` means: a key of ``WINDOW_COATINGS`` or its label, or ``UNCOATED``,
+    in any case. Other text is returned as it is, for ``check_spec`` to refuse."""
+    wanted = text.strip().casefold()
+    if wanted == UNCOATED.casefold():
+        return UNCOATED
+    for coating in WINDOW_COATINGS.values():
+        if wanted in (coating.key.casefold(), coating.coating.casefold()):
+            return coating.key
+    return text
+
+
 def window_surfaces(spec: WindowSpec) -> list[LensSurface]:
     """The two flat surfaces of a window, front to back."""
     return [
@@ -162,13 +174,13 @@ def is_window(element: object) -> bool:
 def set_window(
     state: OpticalState,
     element_index: int,
-    diameter_mm: float,
-    thickness_mm: float,
-    material: str,
-    coating: str,
+    diameter_mm: float | None = None,
+    thickness_mm: float | None = None,
+    material: str | None = None,
+    coating: str | None = None,
 ) -> None:
     """Give a window on the bench a new size, material or coating, placed as the module
-    docstring says.
+    docstring says. A setting left out (None) stays as it is.
 
     Raises
     ------
@@ -179,5 +191,12 @@ def set_window(
     window = state.elements[element_index]
     if not is_window(window):
         raise ValueError(f"{window.name} is not a window")
-    new_window = make_window(diameter_mm, thickness_mm, material, coating, window.z)
+    assert isinstance(window, PlacedLens) and window.window is not None  # as is_window found
+    new_window = make_window(
+        2.0 * window.semi_aperture if diameter_mm is None else diameter_mm,
+        window.window.thickness_mm if thickness_mm is None else thickness_mm,
+        window.window.material if material is None else material,
+        window.window.coating if coating is None else coating,
+        window.z,
+    )
     replacement.replace_lens(state, element_index, new_window)

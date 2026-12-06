@@ -35,6 +35,10 @@ NOT_COMPARED = {
     "compare_designs",
     "get_plot",
     "get_image_simulation",  # compared as a plot
+    "get_tolerances",  # lists lenses by element index, which a mirror shifts
+    "run_tolerance_analysis",  # minutes long; it runs on c.wavefront, compared here
+    "evaluate_errors",  # needs errors to evaluate
+    "write_tolerance_report",  # needs a path
 }
 # Plots that draw the mirror itself.
 DRAWS_THE_MIRRORS = {"ray_diagram", "teaching"}
@@ -346,7 +350,7 @@ def test_the_picture_of_a_beam_clipped_in_x_only_would_be_wrong_by_rotation():
     """The old way (one radius turned round) showed full light where the mirror passes none:
     here the light of beams tilted in x and in y is not the same."""
     from raycrafter.core.optic_builder import build_optic
-    from raycrafter.core.ray_launch import TiltedBeam, launch_beam, pupil_points, trace_rays
+    from raycrafter.core.ray_launch import launch_beam, pupil_points, trace_rays
 
     state = beam_bench(
         [(280.0, {"shape": "rectangle", "width_mm": 8.0, "length_mm": 100.0})],
@@ -356,7 +360,7 @@ def test_the_picture_of_a_beam_clipped_in_x_only_would_be_wrong_by_rotation():
     pupil_x, pupil_y = pupil_points("hexapolar", 10)
     shares = {}
     for axis, (angle_x, angle_y) in {"x": (4.0, 0.0), "y": (0.0, 4.0)}.items():
-        beam = TiltedBeam.from_beam(BeamField(diameter_mm=20.0, angle_deg=angle_y), angle_x)
+        beam = BeamField(diameter_mm=20.0, angle_deg=angle_y, angle_x_deg=angle_x)
         rays = trace_rays(optic, launch_beam(state, beam, optic, pupil_x, pupil_y))
         shares[axis] = float((np.asarray(rays.i) > 0).mean())
     assert shares["x"] == 0.0 and shares["y"] > 0.9

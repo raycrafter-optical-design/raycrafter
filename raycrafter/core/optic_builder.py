@@ -17,6 +17,9 @@ traced unfolded (see ``fold_mirrors``). Behind each element is the medium of its
 unless it is filled (``media``, #186), and the object surface is in the medium of the source
 plane.
 
+A design with build errors (``perturbation.PerturbedState``, for tolerancing) has its misaligned
+lenses moved and turned once every surface is added (``perturbation.misalign``).
+
 Every lens surface is given its clear aperture, so rays that pass outside a lens's rim are
 blocked: Optiland sets their intensity to zero, and the analyses leave them out. Without
 this, a beam wider than a lens was traced through the (non-existent) continuation of its
@@ -30,8 +33,8 @@ import math
 import warnings
 
 import numpy as np
-from optiland.geometries import EvenAsphere, Plane
-from optiland.materials import AbbeMaterial, Material, MaterialFile
+from optiland.geometries import EvenAsphere, Plane, StandardGeometry
+from optiland.materials import Material, MaterialFile
 from optiland.materials.base import BaseMaterial
 from optiland.materials.warnings import OptilandMaterialWarning
 from optiland.optic import Optic
@@ -41,13 +44,27 @@ from optiland.physical_apertures import (
     RadialAperture,
     RectangularAperture,
 )
-from scipy.optimize import fsolve
+from optiland.surfaces import Surface
 
-from raycrafter.core import materials
+from raycrafter.core import glass_catalogues, materials
+from raycrafter.core.black_box import (
+    BlackBoxInteraction,
+    BlackBoxSurface,
+    check_black_box_wavelengths,
+)
+from raycrafter.core.black_box_paraxial import use_black_box_paraxial
 from raycrafter.core.image_surface import (
     image_shape,
 )
-from raycrafter.core.prescription import E_LINE, LensSurface, model_glass_line, model_glass_numbers
+from raycrafter.core.model_glass import ZemaxModelGlass, d_line_numbers_of_e_line_glass
+from raycrafter.core.perturbation import misalign
+from raycrafter.core.prescription import (
+    E_LINE,
+    LensSurface,
+    model_glass_line,
+    model_glass_numbers,
+    model_glass_offset,
+)
 from raycrafter.core.state import (
     AXIS_START_Z,
     BeamField,
@@ -59,15 +76,12 @@ from raycrafter.core.state import (
     PlacedMirror,
 )
 from raycrafter.core.stop import filled_stop, stop_surface_number
+from raycrafter.lenscatalog import whitebox
 
 # How closely a ray is placed on a toroidal image; Optiland's own default is 1e-6 mm.
 TOROID_TOLERANCE_MM = 1e-10
 MAX_REMEMBERED_INDICES = 100  # sets of wavelengths a shared glass remembers (see ``glass``)
 CLOSED_INNER_RADIUS_MM = 1.0  # any value above 0 makes a closed aperture block every ray
-# Old Schott glasses for whose names Optiland loads the data of their N- successors, and the
-# Optiland catalogue that holds their own data (see ``_load_glass``).
-OLD_SCHOTT_GLASSES = ("SF5", "SF10", "SF11")
-OLD_SCHOTT_REFERENCE = "SCHOTT-SF"
 AFOCAL_FOCAL_LENGTH_MM = 1e9  # a focal length this long (1000 km) counts as infinite
 
 
@@ -90,102 +104,40 @@ def glass(name: str) -> BaseMaterial:
 
 @functools.cache
 def _load_glass(name: str) -> BaseMaterial:
-    """Look a glass up in Optiland's database, or make a model glass from the numbers in its
-    name (once for each name; see ``glass``)."""
+    """Look a glass up in the glass catalogues (``glass_catalogues``), or make a model glass
+    from the numbers in its name (once for each name; see ``glass``).
+
+    Raises
+    ------
+    ValueError
+        If no catalogue has a glass of this exact name: another glass is not put in its place.
+    """
     numbers = model_glass_numbers(name)
     if numbers is not None:
-        # Optiland's Buchdahl model estimates the dispersion from the two numbers. Zemax's
-        # model glass has its own formula and a third number, a partial dispersion offset.
+        # Zemax's model glass formula (``model_glass``); Optiland's own, from two numbers, is not it.
+        offset = model_glass_offset(name)
         if model_glass_line(name) == E_LINE:
-            numbers = _e_line_as_d_line(*numbers)
-        return AbbeMaterial(*numbers, model="buchdahl")
+            numbers = d_line_numbers_of_e_line_glass(*numbers, offset)
+        return ZemaxModelGlass(*numbers, offset)
     source = materials.optiland_source(name)
     with warnings.catch_warnings():
-        # Some glass names (e.g. F2) are in several of Optiland's catalogues, and Optiland
-        # warns. Which one is used is settled by ``_first_listed_match``. The catalogue
-        # lenses' glasses are to be checked against Zemax:
-        # https://github.com/raycrafter-optical-design/evaluation/issues/4
+        # Optiland warns where a name has several matches. A material of ``materials`` is
+        # named by a data set that has a single one.
         warnings.simplefilter("ignore", OptilandMaterialWarning)
-        # Optiland workaround (0.6.3): by name alone, SF5, SF10 and SF11 get the index of
-        # N-SF5, N-SF10 and N-SF11, which are different glasses (see optiland_fix.md).
-        is_old_glass = name.upper() in OLD_SCHOTT_GLASSES
         if source is not None and source.file is not None:  # data RayCrafter ships
             material = MaterialFile(str(source.file))
         elif source is not None:  # a material whose data set RayCrafter chooses, e.g. diamond
-            material = _first_listed_match(source.optiland_name, source.reference)
+            material = Material(source.optiland_name, reference=source.reference)
         else:
-            material = _first_listed_match(name, OLD_SCHOTT_REFERENCE if is_old_glass else None)
+            entry = glass_catalogues.find_glass(name)
+            if entry is None:
+                raise ValueError(glass_catalogues.unknown_glass_message(name))
+            material = glass_catalogues.material_of(entry)
     # A glass without absorption data (CaF2, MgF2) makes Optiland print a warning to standard
     # output the first time it is traced, which would corrupt the channel agents talk to
     # RayCrafter on. Optiland has no public way to stop it (see optiland_fix.md).
     material._k_warning_printed = True
     return material
-
-
-# ------------------------------------------- Optiland's choice among equally good matches
-# Workaround for Optiland 0.6.3 (see optiland_fix.md): ``Material(name)`` scores every entry
-# of its database against the name and takes the best, sorting them with pandas' default sort
-# (``optiland/materials/_material_matching.py``, ``_find_matches``), which is not stable. Where
-# several entries match equally well (F2 is both Schott's and CDGM's, n_d 1.620 and 1.613), which
-# one comes first depends on the machine: this showed up as a test passing on macOS and failing
-# on Linux. RayCrafter takes the first of them in the database's own order, on every machine.
-# Not yet reported upstream; tracked in
-# https://github.com/raycrafter-optical-design/evaluation/issues/60
-
-
-def _first_listed_match(name: str, reference: str | None) -> Material:
-    """Optiland's material for a name (and reference), as ``Material`` finds it, except that
-    among equally good matches the one listed first in its database is taken.
-
-    It is still a ``Material`` that knows its name and catalogue, as Optiland's ZMX writer
-    needs to write the glass by name (a bare ``MaterialFile`` is written as a model glass).
-    """
-    # Optiland's own matching, from its private modules: there is no public way to see the
-    # candidates. ``_find_matches`` loses the database's order, so it is recovered by file.
-    from optiland.materials._material_matching import _find_matches, _row_to_path
-    from optiland.materials.registry import MaterialRegistry
-
-    table = MaterialRegistry.instance()._get_combined_df()
-    matches = _find_matches(table, name, reference, None, None)
-    if matches.empty:
-        return Material(name, reference=reference)  # Optiland raises its own error
-    best = matches[matches["similarity_score"] == matches["similarity_score"].min()]
-    place: dict[str, int] = {}  # where each file is first listed (some are listed twice)
-    for number, filename in enumerate(table["filename"]):
-        place.setdefault(filename, number)
-    first = min(best.to_dict("records"), key=lambda row: place[row["filename"]])
-    # Naming the catalogue leaves Optiland a single candidate, except where one catalogue
-    # holds the name twice; then the chosen file's data are loaded into the material.
-    material = Material(name, reference=reference, catalog=first["catalog_dir"])
-    chosen_file = _row_to_path(first)
-    if material.filename != chosen_file:
-        MaterialFile.__init__(material, chosen_file)
-    return material
-
-
-# ------------------------------------------------- Optiland's model glass at the e line
-# Workaround for Optiland 0.6.3 (see optiland_fix.md): its model glass given at the e line,
-# ``AbbeMaterialE``, keeps the index but not the Abbe number (N-BK7's 63.96 comes out as 40.4).
-# Fixed upstream (https://github.com/optiland/optiland/issues/1087, PR #1098), not yet
-# released. Until then such a glass is the d-line model glass with the same index and Abbe
-# number at the e line, which Optiland's d-line model gives to within about 0.3.
-E_LINE_UM, F_PRIME_LINE_UM, C_PRIME_LINE_UM = 0.546074, 0.4799914, 0.6438469
-
-
-def _e_line_as_d_line(index_e: float, abbe_e: float) -> tuple[float, float]:
-    """The index and Abbe number at the d line of the d-line model glass that has these at
-    the e line (abbe_e = (n_e - 1) / (n_F' - n_C'))."""
-
-    def e_line_numbers(d_line_numbers: np.ndarray) -> np.ndarray:
-        material = AbbeMaterial(*d_line_numbers, model="buchdahl")
-        n_e, n_f, n_c = (
-            float(np.ravel(material.n(wavelength_um))[0])
-            for wavelength_um in (E_LINE_UM, F_PRIME_LINE_UM, C_PRIME_LINE_UM)
-        )
-        return np.array([n_e - index_e, (n_e - 1.0) / (n_f - n_c) - abbe_e])
-
-    index_d, abbe_d = fsolve(e_line_numbers, [index_e, abbe_e], xtol=1e-12)
-    return float(index_d), float(abbe_d)
 
 
 def object_distance_mm(beam_vergence: float) -> float:
@@ -255,6 +207,7 @@ def build_optic_for_beam(
     beam: BeamField,
     field_angles: list[float] | None = None,
     beam_diameter_mm: float | None = None,
+    field_angles_x: list[float] | None = None,
 ) -> Optic:
     """The Optiland system with Optiland's own object, pupil and field set up for one beam.
 
@@ -269,10 +222,14 @@ def build_optic_for_beam(
         Sets the object distance (from the vergence), the entrance pupil diameter and the
         wavelength.
     field_angles : list of float, optional
-        Field angles in degrees. By default there is one field, at the beam's angle.
+        Field angles in y, in degrees. By default there is one field, at the beam's angle to
+        the axis (which for a beam tilted in x too is a turn in y: a bench of round lenses
+        gives the same, turned about the axis).
     beam_diameter_mm : float, optional
         Use this entrance pupil diameter instead of the beam's (the MTF uses the part of the
         beam that gets through; see ``analysis.transmitted_beam_diameter``).
+    field_angles_x : list of float, optional
+        The fields' angles in x, one for each of ``field_angles``; by default all 0.
 
     Returns
     -------
@@ -295,8 +252,10 @@ def build_optic_for_beam(
         optic, state, "EPD", beam.diameter_mm if beam_diameter_mm is None else beam_diameter_mm
     )
     optic.fields.set_type("angle")
-    for angle in field_angles if field_angles is not None else [abs(beam.angle_deg)]:
-        optic.fields.add(y=angle)
+    angles = field_angles if field_angles is not None else [beam.angle_to_axis_deg]
+    angles_x = field_angles_x if field_angles_x is not None else [0.0] * len(angles)
+    for angle, angle_x in zip(angles, angles_x, strict=True):
+        optic.fields.add(x=angle_x, y=angle)
     optic.wavelengths.add(beam.wavelength_um, is_primary=True)
     return optic
 
@@ -435,6 +394,11 @@ def _add_element_and_image_surfaces(optic: Optic, state: OpticalState) -> None:
             surface_index += 1
             continue
 
+        if element.is_black_box:
+            _add_black_box(optic, state, element, surface_index, gap_after, is_stop)
+            surface_index += element.surface_count
+            continue
+
         surfaces = element.surfaces_in_use()
         semi_apertures_mm = element.surface_semi_apertures_mm()
         # Fields launched as typed are centred on the first lens's front, where Optiland's
@@ -456,14 +420,70 @@ def _add_element_and_image_surfaces(optic: Optic, state: OpticalState) -> None:
             optic.surfaces.add(**surface_settings)
             if surface.aspheric_coefficients:
                 _check_asphere_intersections(optic, surface_index)
+            else:
+                _meet_overlapping_surfaces(optic, surface_index)
             surface_index += 1
     # The image is in the gap's medium too: a ray's slope there is its slope in that medium.
     _add_image_surface(optic, state, surface_index, state.image_medium())
+    # A build with misaligned lenses (a tolerance analysis, ``perturbation``) has them moved.
+    misalign(optic, state)
+    # Optiland's paraxial calculations do not see a black box (``black_box_paraxial``).
+    use_black_box_paraxial(optic)
+
+
+def _add_black_box(
+    optic: Optic,
+    state: OpticalState,
+    box: PlacedLens,
+    surface_index: int,
+    gap_after: float,
+    is_stop: bool,
+) -> None:
+    """Add a black box (#266): the front of its body, where the surrogate bends the rays
+    (``black_box.BlackBoxInteraction``), and its output plane, from which they go on.
+
+    Neither surface has a rim: what the lens blocks, the surrogate blocks. A surrogate was
+    fitted in air, at its own wavelengths, so a box with another medium either side, or a
+    beam of a wavelength it has no data for, is refused with ``ValueError``.
+
+    Raises
+    ------
+    ValueError
+        For a box in a medium other than air, or a field the box has no data for.
+    """
+    assert box.black_box is not None  # only boxes come here
+    surrogate = whitebox.surrogate(box.black_box)
+    index = state.elements.index(box)
+    in_front = state.medium_at_source() if index == 0 else state.elements[index - 1].medium_after
+    if in_front != materials.AIR or box.medium_after != materials.AIR:
+        # Refused earlier wherever a bench is edited or opened (#270); this is the last guard
+        raise ValueError(f"The black box {box.name} must have air on both sides.")
+    check_black_box_wavelengths([box], [light.wavelength_nm for light in state.fields])
+    optic.surfaces.add(
+        index=surface_index,
+        radius=np.inf,
+        thickness=surrogate.body_length_mm,
+        is_stop=is_stop,
+        **_material(materials.AIR),
+    )
+    box_surface = optic.surfaces.surfaces[surface_index]
+    # A plain Optiland surface that records where rays arrive, not where they leave from
+    assert type(box_surface) is Surface
+    box_surface.__class__ = BlackBoxSurface
+    box_surface.interaction_model = BlackBoxInteraction(
+        box_surface, surrogate, surrogate.lens_front_z_mm
+    )
+    optic.surfaces.add(
+        index=surface_index + 1, radius=np.inf, thickness=gap_after, **_material(materials.AIR)
+    )
 
 
 def _add_image_surface(optic: Optic, state: OpticalState, index: int, medium: str) -> None:
     """Add the image surface, in ``medium``: flat or a sphere as a standard surface, and with
-    unequal radii as a toroid (``image_surface``)."""
+    unequal radii as a toroid (``image_surface``). It has no aperture: the image's clear opening
+    (``OpticalState.image_semi_aperture_mm``) stops no ray in the trace, as Zemax's spot
+    operands; the ray fan and the analyses of the light that gets through apply it
+    (``image_surface.inside_image_aperture``)."""
     shape = image_shape(state)
     if shape.is_spherical:
         optic.surfaces.add(index=index, radius=shape.tangential_radius_mm, **_material(medium))
@@ -539,6 +559,57 @@ def _check_asphere_intersections(optic: Optic, surface_index: int) -> None:
         max_iter=geometry.max_iter,
         coefficients=geometry.coefficients,
     )
+
+
+# ------------------------------------------------ Optiland's sphere where lens rims overlap
+# Workaround for Optiland 0.6.3 (see optiland_fix.md; evaluation Upstream issue). A ray goes to
+# the nearer root of a sphere or conic only if that root lies ahead of it. Where one lens
+# surface bulges past the vertex plane of the next (rims that touch or overlap: the sag of
+# the first at the rim is more than the gap), the ray leaves the first surface a little beyond
+# the second. The meeting point is then a short way back along the ray, Optiland takes the far
+# side of the sphere instead, and the ray is lost at its aperture. Zemax meets the surface
+# nearest its vertex plane, forward or back, and passes the ray (US08964096-2: 9 of the 331 rays
+# of the 16 degree field, #226).
+
+
+class _ConicNearestVertexPlane(StandardGeometry):
+    """Optiland's sphere or conic, where a ray that started just beyond the surface meets the
+    point on the surface nearest its vertex plane, as in Zemax, not the far side."""
+
+    def distance(self, rays, aperture=None):
+        """How far each ray travels to the surface (negative for a short way back)."""
+        distance = np.asarray(super().distance(rays, aperture=aperture), dtype=float)
+        radius, conic_plus_one = float(self.radius), 1.0 + float(self.k)
+        x, y, z, L, M, N = (np.asarray(getattr(rays, name), dtype=float) for name in "xyzLMN")
+        # The two roots of the ray's meeting with the surface, a t^2 + b t + c = 0 as Optiland
+        # writes it, and where along z each is.
+        quadratic = L * L + M * M + conic_plus_one * N * N
+        linear = 2.0 * (L * x + M * y + N * (conic_plus_one * z - radius))
+        constant = x * x + y * y + z * (conic_plus_one * z - 2.0 * radius)
+        with np.errstate(invalid="ignore", divide="ignore"):
+            root = np.sqrt(linear * linear - 4.0 * quadratic * constant)
+            candidates = [(-linear + sign * root) / (2.0 * quadratic) for sign in (-1.0, 1.0)]
+            height = [z + root_distance * N for root_distance in candidates]
+            # Only the half of the sphere that holds the vertex counts.
+            on_vertex_side = [1.0 - conic_plus_one * h / radius >= 0.0 for h in height]
+            nearer_vertex = [
+                np.where(ok, np.abs(h), np.inf) for ok, h in zip(on_vertex_side, height)
+            ]
+        pick = np.argmin(nearer_vertex, axis=0)
+        nearest = np.where(pick == 0, candidates[0], candidates[1])
+        # Only a short way back is changed: a ray that is on the surface already (a zero
+        # distance, as at cemented surfaces) or has one ahead of it keeps Optiland's answer.
+        roundoff = 4.0 * np.finfo(float).eps * (x * x + y * y + np.abs(z) * (2.0 * abs(radius)))
+        behind = np.isfinite(nearest) & (nearest < 0.0) & (np.abs(constant) > roundoff)
+        return np.where(behind & (nearest < distance), nearest, distance)
+
+
+def _meet_overlapping_surfaces(optic: Optic, surface_index: int) -> None:
+    """Give one sphere or conic surface of the system the geometry above."""
+    surface = optic.surfaces.surfaces[surface_index]
+    geometry = surface.geometry
+    if type(geometry) is StandardGeometry:  # not an even asphere, which has its own solve
+        surface.geometry = _ConicNearestVertexPlane(geometry.cs, geometry.radius, geometry.k)
 
 
 class _MirrorFace(Plane):

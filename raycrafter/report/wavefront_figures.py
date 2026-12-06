@@ -27,7 +27,10 @@ def draw_psf(result: PsfResult, logarithmic: bool = False) -> Figure:
         PSF_FIGURE_SIZE, dict(left=0.15, right=0.93, top=0.96, bottom=0.13), "x (um)", "y (um)"
     )
     if result.unavailable_reason:
-        axes.set_title(result.unavailable_reason, fontsize=8.5, color=palette.TEXT, wrap=True)
+        title = result.unavailable_reason
+        if np.isfinite(result.rms_wavefront_waves):  # too steep for a PSF, not for the RMS (#218)
+            title += f"\n\nRMS wavefront error {result.rms_wavefront_waves:.4g} waves"
+        axes.set_title(title, fontsize=8.5, color=palette.TEXT, wrap=True)
         return figure
     axes.grid(False)
     values, low, high = psf_levels(result.intensity, logarithmic)

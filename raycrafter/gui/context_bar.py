@@ -38,13 +38,13 @@ from PyQt6.QtWidgets import (
 )
 
 from raycrafter.gui.aperture_slider import ApertureSlider
-from raycrafter.gui.current_first_combo import CurrentFirstComboBox
+from raycrafter.gui.bar_controls import BOX_HEIGHT_PX, RIGHT_ALIGNED, drop_down, group, page_row
 from raycrafter.gui.detector_settings import DetectorSettings
 from raycrafter.gui.image_surface_view import ImageRadiusControl
 from raycrafter.gui.medium_settings import MediumSettings
 from raycrafter.gui.mirror_settings import MirrorSettings
 from raycrafter.gui.scaled_slider import ScaledSlider
-from raycrafter.gui.style import CONTEXT_BAR_BOX_HEIGHT_PX, MEDALLION_BUTTON_SIZE_PX
+from raycrafter.gui.style import MEDALLION_BUTTON_SIZE_PX
 from raycrafter.gui.tool_icons import ITALIC_F, focal_sign_icon, focus_lock_icon
 from raycrafter.gui.tool_palette import Tool
 from raycrafter.gui.window_settings import WindowSettings
@@ -272,9 +272,7 @@ class ContextBar(QToolBar):
         """Add an empty page to the stack; return its layout, to fill with controls."""
         page = QWidget()
         page.installEventFilter(self.dragger)  # its empty space moves the window too
-        layout = QHBoxLayout(page)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(6)
+        layout = page_row(page)
         layout.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
         self.pages.addWidget(page)
         return layout
@@ -291,7 +289,6 @@ class ContextBar(QToolBar):
 
         focal_length_label = QLabel(f"{ITALIC_F} =")
         focal_length_label.setObjectName("italicF")
-        layout.addWidget(focal_length_label)
         self.focal_length = ScaledSlider(
             FOCAL_LENGTH_SLIDER_MAXIMUM_MM,
             FOCAL_LENGTH_SLIDER_EXPONENT,
@@ -299,17 +296,18 @@ class ContextBar(QToolBar):
             signed=True,
         )
         self.focal_length.setToolTip("Focal length of the paraxial (ideal thin) lens")
-        layout.addWidget(self.focal_length)
+        layout.addWidget(group(focal_length_label, self.focal_length))
 
-        layout.addSpacing(10)
         diameter_label = QLabel("⌀ =")  # the diameter sign
         diameter_label.setObjectName("diameterSign")
-        layout.addWidget(diameter_label)
         self.diameter = ScaledSlider(
             DIAMETER_SLIDER_MAXIMUM_MM, DIAMETER_SLIDER_EXPONENT, (0.1, DIAMETER_LIMIT_MM)
         )
         self.diameter.setToolTip("Clear diameter of the paraxial lens")
-        layout.addWidget(self.diameter)
+        layout.addWidget(group(diameter_label, self.diameter))
+        for slider in (self.focal_length, self.diameter):
+            slider.box.setFixedHeight(BOX_HEIGHT_PX)
+            slider.box.setAlignment(RIGHT_ALIGNED)
 
         self.sign_button.clicked.connect(self._change_focal_length_sign)
         self.focal_length.value_changed.connect(lambda _value: self._emit_paraxial_changed())
@@ -328,19 +326,14 @@ class ContextBar(QToolBar):
     def _build_user_part_page(self) -> QHBoxLayout:
         """A drop-down of the saved user parts (see ``set_user_parts``), Rename and Delete."""
         layout = self._new_page()
-        part_label = QLabel("Part")
-        layout.addWidget(part_label)
-        self.user_part_box = CurrentFirstComboBox()
-        self.user_part_box.setFixedWidth(USER_PART_BOX_WIDTH_PX)
+        self.user_part_box = drop_down(USER_PART_BOX_WIDTH_PX)
         self.user_part_box.setToolTip(
             'Lenses and assemblies saved with "Save as user part" (right-click one)'
         )
         self.user_part_box.activated.connect(
             lambda row: self.user_part_activated.emit(self.user_part_box.itemData(row))
         )
-        # The bar's boxes are all one height: a combo box is otherwise taller than a spin box.
-        self.user_part_box.setFixedHeight(CONTEXT_BAR_BOX_HEIGHT_PX)
-        layout.addWidget(self.user_part_box)
+        layout.addWidget(group("Part", self.user_part_box))
         self.rename_part_button = QPushButton("Rename…")
         self.rename_part_button.setToolTip("Give the part shown another name")
         self.rename_part_button.clicked.connect(
@@ -354,8 +347,8 @@ class ContextBar(QToolBar):
             lambda _checked: self.user_part_delete_requested.emit()
         )
         for button in (self.rename_part_button, self.delete_part_button):
-            button.setFixedSize(USER_PART_BUTTON_WIDTH_PX, CONTEXT_BAR_BOX_HEIGHT_PX)
-            layout.addWidget(button)
+            button.setFixedSize(USER_PART_BUTTON_WIDTH_PX, BOX_HEIGHT_PX)
+        layout.addWidget(group(self.rename_part_button, self.delete_part_button))
         return layout
 
     def _build_aperture_page(self) -> QHBoxLayout:
@@ -363,9 +356,10 @@ class ContextBar(QToolBar):
         layout = self._new_page()
         diameter_label = QLabel("Aperture \u2300 =")  # the diameter sign
         diameter_label.setObjectName("diameterSign")
-        layout.addWidget(diameter_label)
         self.aperture_slider = ApertureSlider()
-        layout.addWidget(self.aperture_slider)
+        self.aperture_slider.box.setFixedHeight(BOX_HEIGHT_PX)
+        self.aperture_slider.box.setAlignment(RIGHT_ALIGNED)
+        layout.addWidget(group(diameter_label, self.aperture_slider))
         self.aperture_slider.diameter_changed.connect(self.aperture_changed.emit)
         self.aperture_slider.drag_finished.connect(self.aperture_drag_finished.emit)
         return layout

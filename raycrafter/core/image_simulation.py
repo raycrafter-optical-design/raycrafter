@@ -32,6 +32,11 @@ Then the light is added up on the image plane:
 - A distant scene sends parallel light, whatever the field's vergence, and where the source
   plane is makes no difference: beams pivot at the stop, or at the first surface.
 
+While the evaluation plane is separate (#249) the picture is imaged there, as the plane's other
+analyses are (``evaluation_plane.evaluated_state``): the light is added up on that plane, behind
+the lenses in front of it only, and the result says so (``evaluation_plane``). A stop behind
+the plane still sets the pupil.
+
 A picture's values are those of an ordinary image file (sRGB): they are turned into light,
 which is what adds up, and ``ImageSimulationResult.image`` is light too, 1 being that of a
 white picture next to the axis (``shown`` turns it back for display). It is **geometric**:
@@ -60,13 +65,18 @@ from scipy.ndimage import map_coordinates
 
 from raycrafter.core.analysis import transmitted
 from raycrafter.core.detector import pupil_points
+from raycrafter.core.evaluation_plane import evaluated_state, evaluation_plane_text
 from raycrafter.core.field_sweep import default_max_angle_deg, why_no_sweep
-from raycrafter.core.fields import field_height_mm, source_to_lens_mm, swung_to_angle
+from raycrafter.core.fields import (
+    chief_ray_angle_deg,
+    field_height_mm,
+    source_to_lens_mm,
+    swung_to_angle,
+)
 from raycrafter.core.fold_path import image_orientation_text
 from raycrafter.core.glass_path import formula_range_notes
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.ray_launch import (
-    TiltedBeam,
     join_rays,
     launch_fields_reporting,
     trace_rays,
@@ -75,11 +85,13 @@ from raycrafter.core.state import (
     AnyField,
     BeamField,
     BeamProfile,
+    EvaluatedState,
     OpticalState,
     PlacedMirror,
     ScanMirror,
+    VignettingFactors,
 )
-from raycrafter.core.stop import set_stop, stop_index, with_stop_filled
+from raycrafter.core.stop import set_stop, stop_holder, stop_index, with_stop_filled
 from raycrafter.core.vignetting import light_from_scene
 from raycrafter.core.wavefront import SWEEP_PUPIL_SAMPLES, trace_wavefronts
 
@@ -136,6 +148,8 @@ class ImageSimulationResult:
     notes: list[str] = field(default_factory=list)
     # Said where the picture is shown, if the folds make the real image a mirror image of it.
     image_orientation: str = ""
+    # "at the evaluation plane, z = .. mm" while the image is there, not at the image plane.
+    evaluation_plane: str = ""
     unavailable_reason: str = ""
 
     @property
@@ -304,7 +318,7 @@ def compute_image_simulation(
     wavelengths_nm: tuple[float, ...] | None = None,
     pixels: int = DEFAULT_PIXELS,
 ) -> ImageSimulationResult:
-    """The picture as the design images it, on the current image plane (see the module
+    """The picture as the design images it, on the current image plane, or the evaluation plane (see the module
     docstring). It takes a few seconds.
 
     Parameters
@@ -341,8 +355,10 @@ def prepare_image_simulation(
 ) -> ImagePlan:
     """Trace the rays of an image simulation; ``render_image`` then makes the image.
 
-    The arguments and errors are those of ``compute_image_simulation``.
+    The arguments and errors are those of ``compute_image_simulation``. The picture is imaged at
+    the evaluation plane while it is separate from the image plane.
     """
+    state = evaluated_state(state)
     picture = chessboard() if picture is None else as_picture(picture)
     aspect = picture.shape[0] / picture.shape[1]
     wavelengths = _checked_wavelengths(state, wavelengths_nm)
@@ -370,6 +386,7 @@ def prepare_image_simulation(
         width=float(width),
         width_unit="mm" if finite else "deg",
         wavelengths_nm=wavelengths,
+        evaluation_plane=evaluation_plane_text(state),
     )
     if reason:
         return ImagePlan(replace(result, unavailable_reason=reason))
@@ -450,6 +467,22 @@ def _checked_wavelengths(
     return wavelengths
 
 
+def _replaced(state: OpticalState, **changes) -> OpticalState:
+    """``dataclasses.replace`` for a design that may be cut off at the evaluation plane: the
+    whole design it was cut from, which aims the fields at a stop behind the plane, gets the
+    same changes (and its system is built afresh), so the aimed light is that of the copy."""
+    if isinstance(state, EvaluatedState) and state.whole_design is not None:
+        changes["whole_design"] = replace(state.whole_design, **changes)
+        changes["whole_optic"] = None
+    return replace(state, **changes)
+
+
+def _stop_of(state: OpticalState) -> tuple[OpticalState, int | None]:
+    """The design that holds the stop (``stop_holder``) and the stop's index there."""
+    holder = stop_holder(state)
+    return holder, stop_index(holder)
+
+
 def _lighting(state: OpticalState) -> tuple[OpticalState, list[str]]:
     """A copy of the bench whose one field is the selected field's light on the axis."""
     light = state.selected_field
@@ -457,21 +490,32 @@ def _lighting(state: OpticalState) -> tuple[OpticalState, list[str]]:
     centred: AnyField
     source_z = state.source_z
     if isinstance(light, BeamField):
-        if light.offset_mm != 0.0 and not state.fields_fill_stop:
+        if (light.offset_mm or light.offset_x_mm) and not state.fields_fill_stop:
             notes.append("The beam's offset is not used: the picture is imaged with it centred")
         if light.vergence_dioptres != 0.0:
             notes.append("The beam's vergence is not used: a distant scene sends parallel light")
-        centred = replace(light, angle_deg=0.0, offset_mm=0.0, vergence_dioptres=0.0)
+        # A scene's light fills a round pupil at right angles to the axis at every angle, not a
+        # laser beam round across itself: ``round_across_beam`` is off.
+        centred = replace(
+            light,
+            angle_deg=0.0,
+            angle_x_deg=0.0,
+            offset_mm=0.0,
+            offset_x_mm=0.0,
+            vergence_dioptres=0.0,
+            round_across_beam=False,
+            vignetting=VignettingFactors(),
+        )
         # Beams swung to the scene's angles pivot on the source plane: put it at the stop, or
         # with none at the first surface that is not a fold (a mirror in front changes nothing).
-        stop = stop_index(state)
+        holder, stop = _stop_of(state)
         source_z = (
-            state.first_surface_z_ignoring_mirrors() if stop is None else state.elements[stop].z
+            state.first_surface_z_ignoring_mirrors() if stop is None else holder.elements[stop].z
         )
     else:
         centred = replace(light, height_x_mm=0.0, height_y_mm=0.0)
     # A picture's light comes from the scene: uniform, with no scan mirror in its way.
-    lit = replace(
+    lit = _replaced(
         state,
         fields=[centred],
         selected_field_index=0,
@@ -505,14 +549,15 @@ def _with_limiting_aperture_filled(state: OpticalState) -> OpticalState:
     """A copy of the bench whose field fills what limits it on the axis: the chosen stop, or,
     with none chosen, the lens or aperture that lets the most of the light filling it
     through (the first of them in the light's path)."""
-    if stop_index(state) is not None:
+    if _stop_of(state)[1] is not None:
         return with_stop_filled(state)
     candidates = []
     for index, element in enumerate(state.elements):
         if element.surface_count and not isinstance(element, PlacedMirror):  # never the stop
-            candidate = copy.deepcopy(replace(state, imported_from=None))
+            candidate = copy.deepcopy(_replaced(state, imported_from=None))
             set_stop(candidate, index)
             candidate.fields_fill_stop = True
+            candidate.stop_fill_fraction = 1.0  # a scene fills the whole of it
             candidates.append(candidate)
     return max(candidates, key=_share_through_on_axis)
 
@@ -532,9 +577,7 @@ def _mirror_clipping_reason(
         return ""
     for variant in (state, with_stop_filled(state)):
         lights = _scene_lights(variant, angles_deg, wavelength_nm)
-        bare = replace(
-            variant, elements=[e for e in variant.elements if not isinstance(e, PlacedMirror)]
-        )
+        bare = _without_mirrors(variant)
         if np.any(_arrived(variant, lights) != _arrived(bare, lights)):
             return (
                 "A fold mirror cuts part of the light, and a picture is made from one radius "
@@ -542,6 +585,22 @@ def _mirror_clipping_reason(
                 "make the mirror larger or move it"
             )
     return ""
+
+
+def _without_mirrors(state: OpticalState) -> OpticalState:
+    """A copy of the bench without its fold mirrors (also in the whole design behind a cut-off
+    one, which aims the light)."""
+
+    def unmirrored(design: OpticalState) -> list:
+        return [each for each in design.elements if not isinstance(each, PlacedMirror)]
+
+    changes: dict = {"elements": unmirrored(state)}
+    if isinstance(state, EvaluatedState) and state.whole_design is not None:
+        changes["whole_design"] = replace(
+            state.whole_design, elements=unmirrored(state.whole_design)
+        )
+        changes["whole_optic"] = None
+    return replace(state, **changes)
 
 
 def _scene_lights(
@@ -556,10 +615,10 @@ def _scene_lights(
         for azimuth in np.linspace(0.0, 2.0 * np.pi, MIRROR_PROBE_AZIMUTHS, endpoint=False):
             turned: AnyField
             if isinstance(swung, BeamField):
-                slope = float(np.tan(np.radians(swung.angle_deg)))
+                slope = float(np.tan(np.radians(chief_ray_angle_deg(state, swung))))
                 tilted_y = float(np.degrees(np.arctan(slope * np.cos(azimuth))))
                 tilted_x = float(np.degrees(np.arctan(slope * np.sin(azimuth))))
-                turned = TiltedBeam.from_beam(replace(swung, angle_deg=tilted_y), tilted_x)
+                turned = replace(swung, angle_deg=tilted_y, angle_x_deg=tilted_x)
             else:
                 height = swung.height_y_mm
                 turned = replace(
@@ -740,7 +799,7 @@ def _illumination(
     picture sends into the filled aperture from there, relative to the middle. All 1 if the
     aperture cannot be filled on the axis."""
     middle = replace(state.selected_field, wavelength_nm=wavelengths[len(wavelengths) // 2])
-    filled = with_stop_filled(replace(state, fields=[middle]))
+    filled = with_stop_filled(_replaced(state, fields=[middle]))
     light = light_from_scene(filled, build_optic(filled), angles_deg, count_blocked=True)
     if not state.has_finite_object:
         # A unit area of the flat chart fills a solid angle of cos^3 at its angle.

@@ -231,7 +231,9 @@ def _image_plane_figure(state: OpticalState, half_width_mm: float) -> Figure:
         number = group[0]
         x, y = fast_trace.chief_ray_image_points[number]
         spot = fast_trace.spots[number]
-        axes.scatter(spot.position_x, spot.position_y, s=5, color=colours[number], linewidths=0)
+        axes.scatter(
+            spot.drawn_position_x, spot.drawn_position_y, s=5, color=colours[number], linewidths=0
+        )
         axes.plot(
             x,
             y,
@@ -315,13 +317,13 @@ def _spot_panel(axes, state: OpticalState, fast_trace: analysis.FastTrace, group
     its RMS radius written under it. Returns how far (µm) from the middle it reaches."""
     main = state.selected_field_index if state.selected_field_index in group else group[0]
     centre = fast_trace.spots[main]
-    centre_x, centre_y = np.mean(centre.position_x), np.mean(centre.position_y)
+    centre_x, centre_y = np.mean(centre.drawn_position_x), np.mean(centre.drawn_position_y)
     colours = field_colours(state)
     reach_um = 0.0
     for number in sorted(group, key=lambda each: each == main):  # the main one on top
         spot = fast_trace.spots[number]
-        x_um = (spot.position_x - centre_x) * 1000.0
-        y_um = (spot.position_y - centre_y) * 1000.0
+        x_um = (spot.drawn_position_x - centre_x) * 1000.0
+        y_um = (spot.drawn_position_y - centre_y) * 1000.0
         axes.scatter(x_um, y_um, s=5, color=colours[number], linewidths=0)
         reach_um = max(reach_um, float(np.max(np.abs([x_um, y_um]), initial=0.0)))
     airy = analysis.airy_radius(centre)
@@ -353,7 +355,12 @@ def _ray_fan_panel(
     axes.axhline(0, color=palette.FAINT, linewidth=1)
     axes.plot(fan.pupil, tangential_um, color=palette.TANGENTIAL, linewidth=1.8, label="y")
     axes.plot(
-        fan.pupil, sagittal_um, color=palette.SAGITTAL, linewidth=1.8, linestyle="--", label="x"
+        fan.pupil if fan.sagittal_pupil is None else fan.sagittal_pupil,
+        sagittal_um,
+        color=palette.SAGITTAL,
+        linewidth=1.8,
+        linestyle="--",
+        label="x",
     )
     axes.set_xlim(-1.02, 1.02)
     axes.set_xlabel("place in the beam", fontsize=9.5, color=palette.TEXT)

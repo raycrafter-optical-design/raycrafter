@@ -28,15 +28,24 @@ It has no Qt code.
 
 from __future__ import annotations
 
+import copy
 from dataclasses import dataclass, field, replace
 
 import numpy as np
+from optiland.optic import Optic
 
-from raycrafter.core.analysis import _ray_paths, transmitted
+from raycrafter.core.analysis import RayPaths, _ray_paths, _start_on_mirror, transmitted
+from raycrafter.core.fields import pivoted
 from raycrafter.core.optic_builder import build_optic, is_afocal
 from raycrafter.core.ray_launch import join_rays, launch_fields_reporting, trace_rays
 from raycrafter.core.replacement import lenses_alone
-from raycrafter.core.state import AnyField, ObjectPoint, OpticalState
+from raycrafter.core.state import (
+    AnyField,
+    BeamField,
+    ObjectPoint,
+    OpticalState,
+    VignettingFactors,
+)
 from raycrafter.core.stop import (
     STOP_FILL_FRACTION,
     stop_index,
@@ -52,7 +61,12 @@ GROUPS = (RAYS, PUPILS, CARDINAL, LENGTHS)
 # this small fraction of the real ones, so that they behave paraxially.
 PARAXIAL_FRACTION = 1e-4
 PARAXIAL_ANGLE_DEG = 1e-3
+SCAN_MIRROR_NOTE = (
+    "Scan mirror on: the chief ray is the middle of the beam it sends and the marginal rays "
+    "the top and bottom of the beam at rest, drawn from the mirror, not aimed through the stop"
+)
 LARGEST_PUPIL_DISTANCE_MM = 1e5  # a pupil further than this is at infinity (telecentric)
+MIN_PUPIL_SLOPE = 1e-12  # a chief ray with less sideways slope than this never crosses the axis
 
 
 @dataclass
@@ -153,11 +167,62 @@ def compute_annotations(state: OpticalState) -> Annotations:
     return result
 
 
+def exit_pupil_distance_mm(state: OpticalState) -> float | None:
+    """How far (mm, along the axis) the exit pupil is in front of the image plane, negative if
+    it is behind it (virtual); None if there is none (telecentric, or the rays near the axis
+    are blocked) or there is no lens.
+
+    The chief ray of the selected field put just off the axis, as the field launches it (so
+    through the middle of its beam, or of the stop where the rays are aimed at it), crosses
+    the axis there: it is the pupil of the light as it is traced (Zemax's pupil, for a beam
+    that pivots in front of the first lens). The ray is followed from where it meets the image
+    plane, so nothing depends on how the rays are drawn in front of it
+    (``compute_annotations`` reads two points of the drawn path, and aims at the first lens
+    where no stop is chosen).
+    """
+    if not state.lenses:
+        return None
+    optic = build_optic(state)
+    on_axis = _on_axis(state.selected_field)
+    if isinstance(on_axis, BeamField):  # an offset beam does not cross the axis at the pupil
+        on_axis = replace(on_axis, offset_mm=0.0, offset_x_mm=0.0)
+    light = _slightly_off_axis(on_axis, state)
+    # In a build with a lens decentred or tilted (``perturbation``, tolerancing) the ray on the
+    # axis is bent too, so the pupil is found from where the two rays separate; a centred
+    # design keeps its axis ray on the axis and is traced with the one ray, as it always was.
+    misaligned = bool(getattr(state, "misalignments", None))
+    lights = [on_axis, light] if misaligned else [light]
+    launched, unaimable = launch_fields_reporting(state, lights, optic, np.zeros(1), np.zeros(1))
+    if unaimable:
+        return None
+    rays = trace_rays(optic, join_rays(launched))
+    if not transmitted(rays).all():
+        return None
+    position = np.array(
+        [[float(getattr(rays, name)[n]) for name in "xy"] for n in range(len(lights))]
+    )
+    heading = np.array(
+        [[float(getattr(rays, name)[n]) for name in "LMN"] for n in range(len(lights))]
+    )
+    if not misaligned:  # the axis ray: on the axis, along it
+        position = np.vstack([np.zeros(2), position])
+        heading = np.vstack([[0.0, 0.0, 1.0], heading])
+    turned = heading[1, :2] - heading[0, :2]
+    axis_across = int(np.argmax(np.abs(turned)))  # the sideways direction it moves most in
+    if abs(turned[axis_across]) < MIN_PUPIL_SLOPE:
+        return None
+    # From where the two rays cross to the image.
+    along_ray_mm = (position[1, axis_across] - position[0, axis_across]) / turned[axis_across]
+    if abs(along_ray_mm) > LARGEST_PUPIL_DISTANCE_MM:
+        return None
+    return float(along_ray_mm * heading[1, 2])
+
+
 def _on_axis(light: AnyField) -> AnyField:
     """The same field put on the axis."""
     if isinstance(light, ObjectPoint):
         return replace(light, height_x_mm=0.0, height_y_mm=0.0)
-    return replace(light, angle_deg=0.0)
+    return replace(light, angle_deg=0.0, angle_x_deg=0.0, vignetting=VignettingFactors())
 
 
 def _slightly_off_axis(light: AnyField, state: OpticalState) -> AnyField:
@@ -169,7 +234,10 @@ def _slightly_off_axis(light: AnyField, state: OpticalState) -> AnyField:
             height_x_mm=0.0,
             height_y_mm=-distance_mm * float(np.tan(np.radians(PARAXIAL_ANGLE_DEG))),
         )
-    return replace(light, angle_deg=PARAXIAL_ANGLE_DEG)
+    # A beam aimed through a pivot (Zemax's entrance pupil) is given the offset that keeps it
+    # there, as the field sweep gives it (``fields.swung_to_angle``): the exit pupil is the
+    # image of that point.
+    return pivoted(state, replace(light, angle_deg=PARAXIAL_ANGLE_DEG, angle_x_deg=0.0))
 
 
 def _add_stop_rays_and_pupils(state: OpticalState, result: Annotations) -> None:
@@ -193,9 +261,14 @@ def _add_stop_rays_and_pupils(state: OpticalState, result: Annotations) -> None:
 
     chief, marginal_low, marginal_high = 0, 5, 6  # light 0's first ray; light 1's 2nd, 3rd
     paraxial_marginal, paraxial_chief = 7, 8  # light 1's 4th ray; light 2's first
+    drawn, drawn_through = paths, through  # the real rays: these, or the scan mirror's (#134)
+    if state.scan_mirror.enabled:
+        drawn, drawn_through = _rays_from_scan_mirror(state, optic, selected)
+        chief, marginal_low, marginal_high = 0, 4, 5
+        result.notes.append(SCAN_MIRROR_NOTE)
     for kind, number in (("chief", chief), ("marginal", marginal_low), ("marginal", marginal_high)):
-        result.rays.append(OverlayRay(kind, paths.z[:, number], paths.y[:, number]))
-    if not through[chief]:
+        result.rays.append(OverlayRay(kind, drawn.z[:, number], drawn.y[:, number]))
+    if not drawn_through[chief]:
         result.notes.append("The chief ray is blocked")
 
     index = stop_index(state)
@@ -228,7 +301,9 @@ def _add_stop_rays_and_pupils(state: OpticalState, result: Annotations) -> None:
         radius = abs(_height_at(marginal_line, pupil_z)) / scale
         virtual = pupil_z > first_z if side == "front" else pupil_z < last_z
         result.planes.append(OverlayPlane(kind, label, pupil_z, radius, virtual, PUPILS))
-        if virtual:  # carry the real rays on to it, dashed
+        # Carry the real rays on to it, dashed; not those of the scan mirror, which are not aimed
+        # at the stop and so do not meet the pupil's centre and edges.
+        if virtual and not state.scan_mirror.enabled:
             for ray, number in zip(result.rays, (chief, marginal_low, marginal_high)):
                 line = _line(paths, number, rows)
                 if line is None:
@@ -237,6 +312,35 @@ def _add_stop_rays_and_pupils(state: OpticalState, result: Annotations) -> None:
                 z = np.array([edge_z, pupil_z])
                 ray.virtual_z.append(z)
                 ray.virtual_y.append(np.array([_height_at(line, each) for each in z]))
+
+
+def _rays_from_scan_mirror(
+    state: OpticalState, optic: Optic, selected: AnyField
+) -> tuple[RayPaths, np.ndarray]:
+    """The chief and marginal rays as the scan mirror sends them (#134): the chief ray is the
+    middle of the selected beam and the marginal rays the top and bottom of the beam at rest,
+    launched as the beams are described (the mirror sets them, so they are not aimed through
+    the stop) and drawn from where they leave the face.
+
+    Returns the paths of six rays (the selected beam's three, then the on-axis beam's) and which
+    of them get through; the chief ray is 0, the marginal rays 4 and 5.
+    """
+    unaimed = copy.copy(state)
+    unaimed.fields_fill_stop = False
+    lights = [selected, _on_axis(selected)]
+    pupil_x = np.zeros(3)
+    pupil_y = np.array([0.0, -1.0, 1.0])
+    launched, _ = launch_fields_reporting(unaimed, lights, optic, pupil_x, pupil_y)
+    rays = trace_rays(optic, join_rays(launched))
+    both = []
+    for number, light in enumerate(lights):
+        first = number * pupil_x.size
+        traced = _ray_paths(unaimed, optic, slice(first, first + pupil_x.size))
+        both.append(_start_on_mirror(unaimed, traced, light, pupil_x, pupil_y))
+    paths = RayPaths(
+        *(np.hstack([getattr(each, name) for each in both]) for name in ("z", "y", "x"))
+    )
+    return paths, transmitted(rays)
 
 
 def _line(paths, number: int, rows: tuple[int, int]):

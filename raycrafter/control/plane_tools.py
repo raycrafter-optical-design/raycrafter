@@ -13,6 +13,16 @@ from raycrafter.core import key_planes
 from raycrafter.core.model import OpticalModel
 
 
+def evaluation_plane_properties(model: OpticalModel) -> dict:
+    """The evaluation plane for ``get_design``: separate or not, its z in use and as chosen."""
+    state = model.state
+    return {
+        "separate": state.evaluation_plane_separate,
+        "z_mm": model.evaluation_z(),
+        "chosen_z_mm": state.evaluation_z,
+    }
+
+
 class PlaneTools:
     """Key planes, moving elements onto them and the image's shape, for ``DesignTools``."""
 
@@ -75,6 +85,45 @@ class PlaneTools:
         """
         sagittal = None if sagittal_radius_mm is None else float(sagittal_radius_mm)
         self.model.set_image_radius(float(radius_mm), sagittal)
+        return self.get_design()
+
+    def set_image_semi_aperture(self, radius_mm: float) -> dict:
+        """Give the image surface a round clear opening of this radius (mm), centred on the
+        axis, or none with 0. Rays that reach the image outside it are stopped: a sensor's
+        edge, a field stop at the image, a pinhole, a fibre core. It moves with the image
+        (autofocus, through focus) and is written to ZMX as the image surface's CLAP.
+        """
+        self.model.set_image_semi_aperture(float(radius_mm))
+        return self.get_design()
+
+    def set_evaluation_plane(self, z_mm: float | None = None) -> dict:
+        """Work out the spot, through-focus, focus rays, PSF, MTF, ray fan, field of view, RMS
+        and Strehl against field, field curvature, distortion, colour and vignetting at a plane
+        z_mm along the axis instead of at the image plane: the design is cut off there (the
+        elements behind it are left out, but a stop behind it still sets the pupil). The image
+        plane, detector, footprint diagram, back aperture, f-number and summary stay as
+        they are. The image simulation follows it, and so does the Seidel plot, whose sums are then those
+        of the surfaces in front of the plane. Without z_mm it goes back where it last was. It must be
+        in a gap behind the first lens; behind the image plane the light is taken to go on as if nothing were there.
+        ``couple_evaluation_plane`` undoes it; see ``evaluation_plane`` in ``get_design``.
+        """
+        if z_mm is None:
+            self.model.separate_evaluation_plane()
+        else:
+            self.model.set_evaluation_plane(float(z_mm))
+        return self.get_design()
+
+    def couple_evaluation_plane(self) -> dict:
+        """Work the analyses out at the image plane again (the evaluation plane is the image
+        plane). Its z is kept for the next ``set_evaluation_plane``."""
+        self.model.couple_evaluation_plane()
+        return self.get_design()
+
+    def move_evaluation_plane_to_nearest_focus(self) -> dict:
+        """Put the evaluation plane on the selected field's real focus nearest it (e.g. the
+        intermediate image of a relay), separating it from the image plane, which stays where
+        it is."""
+        self.model.move_evaluation_plane_to_nearest_focus()
         return self.get_design()
 
     def move_element_to(self, element: int | str, front_z_mm: float) -> dict:

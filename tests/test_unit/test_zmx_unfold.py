@@ -15,6 +15,7 @@ import pytest
 from optiland.fileio import load_zemax_file
 
 from raycrafter.core import OpticalModel, analysis, fold_path
+from raycrafter.core.analysis import trace_spot
 from raycrafter.core.state import MirrorShape, PlacedLens, PlacedMirror
 from raycrafter.core.zmx_import import ZmxImportError, load_zmx
 from raycrafter.core.zmx_import_surfaces import FIRST_SURFACE_Z
@@ -476,7 +477,10 @@ def folded_with(
         (folded_with(mirror_block=mirror("SCBD 1 0 0 0 0 5 0 0")), "surface 3.*SCBD"),
         (folded_with(mirror_block=mirror("STOP")), "stop is on a fold mirror \\(surface 3\\)"),
         (folded_with(mirror_block=plain(0)), "surface 2 is a tilted coordinate break.*surface 3"),
-        (folded_with(between=[coordbrk(tilt_y=7.0)]), "surface 3.*second coordinate break"),
+        (  # a galvo (#168, test_zmx_galvo) whose mirror's tilt is not undone after it
+            folded_with(between=[coordbrk(tilt_y=7.0)]),
+            "scanning mirror at surface 4 is not followed by a coordinate break that undoes",
+        ),
         (folded_with(between=[coordbrk(disz=1.0)]), "surface 3.*thickness of 1 mm"),
         (folded_with(after_mirror=[coordbrk(disz=1.0)]), "surface 4.*thickness of 1 mm"),
         (folded_with(tail=[plain(5, 0.0, "SCBD 1 0 0 0 -0.37 45 0 0")]), "surface 5.*SCBD"),
@@ -501,23 +505,6 @@ def test_a_break_or_mirror_that_is_not_a_simple_fold_is_refused_naming_the_surfa
     tmp_path, text, reason
 ):
     assert re.search(reason, refusal(tmp_path, text), re.IGNORECASE), refusal(tmp_path, text)
-
-
-def test_a_scanning_mirror_between_the_breaks_is_refused_like_the_twinkle_files(tmp_path):
-    # Break (y 45), "element tilt" (x 7), mirror, its return (x -7), break (y 45).
-    blocks = [
-        plain("INFINITY"),
-        plain(20, 0.0, "STOP"),
-        coordbrk(tilt_y=45.0),
-        coordbrk(tilt_x=7.0),
-        mirror(),
-        coordbrk(tilt_x=-7.0),
-        coordbrk(tilt_y=45.0, disz=-60.0),
-        plain(0),
-    ]
-    message = refusal(tmp_path, zmx_text(blocks))
-    assert message.startswith("Surface 3 is a second coordinate break")
-    assert "surface 2" in message
 
 
 def test_a_mirror_in_glass_is_refused(tmp_path):
@@ -601,7 +588,7 @@ def test_surfaces_in_notes_and_errors_are_the_files_numbers(tmp_path):
         model_glass,
         plain(0),
     ]
-    with pytest.raises(ZmxImportError, match="glass after surface 5 has no catalogue name"):
+    with pytest.raises(ZmxImportError, match="Surface 5: .*MYGLASS.*no data for it"):
         load(tmp_path, zmx_text(blocks))
 
 
@@ -754,3 +741,61 @@ def test_an_aspheric_image_surface_is_made_flat_with_a_note(tmp_path):
 
     assert math.isinf(result.state.image_tangential_radius_mm)
     assert any("made flat, as it is neither a sphere" in note for note in result.notes)
+
+
+# ------------------------------------------------- a stop on a fold mirror that moves no ray (#205)
+
+
+def on_axis_text(blocks: list[str]) -> str:
+    """The file with one field, on axis."""
+    return (
+        zmx_text(blocks)
+        .replace("FTYP 0 0 3", "FTYP 0 0 1")
+        .replace("YFLN 0 4 8", "YFLN 0")
+        .replace("XFLN 0 0 0", "XFLN 0")
+    )
+
+
+def stop_on_mirror_blocks(stop_on_mirror: bool) -> list[str]:
+    """A fold in front of a singlet, with the stop on the mirror or on the singlet."""
+    return [
+        plain("INFINITY"),
+        plain(20),
+        *fold(45.0, 0.0, -50.0, *(["STOP"] if stop_on_mirror else [])),
+        *lens_blocks(-1.0, not stop_on_mirror, 60),
+    ]
+
+
+def test_a_stop_on_a_fold_mirror_is_left_out_when_it_moves_no_ray(tmp_path):
+    """The beam is the same as with the stop on the lens: an entrance pupil diameter of 4 mm."""
+    on_mirror = load(tmp_path, on_axis_text(stop_on_mirror_blocks(True)))
+    on_lens = load(tmp_path, on_axis_text(stop_on_mirror_blocks(False)))
+
+    assert any("stop is on this fold mirror (surface 3)" in note for note in on_mirror.notes)
+    assert not any("stop is on this fold" in note for note in on_lens.notes)
+    assert on_mirror.state.fields == on_lens.state.fields
+    assert on_mirror.state.fields[0].diameter_mm == pytest.approx(4.0)
+    assert trace_spot(on_mirror.state).rms_radius == pytest.approx(
+        trace_spot(on_lens.state).rms_radius, rel=1e-6
+    )
+
+
+@pytest.mark.parametrize(
+    ("change", "reason"),
+    [
+        (lambda text: text.replace("YFLN 0", "YFLN 3"), "stop is on a fold mirror"),  # off axis
+        (lambda text: text.replace("XFLN 0", "XFLN 2"), "stop is on a fold mirror"),
+        (lambda text: text.replace("ENPD 4", "FLOA"), "stop is on a fold mirror"),  # not an EPD
+        (lambda text: text.replace("ENPD 4", "ENPD 4\nRAIM 0 1 0 0"), "stop is on a fold mirror"),
+        (lambda text: text.replace("ENPD 4", "ENPD 4\nRAIM 0 2 0 0"), "stop is on a fold mirror"),
+    ],
+)
+def test_a_stop_on_a_fold_mirror_is_refused_where_its_place_matters(tmp_path, change, reason):
+    text = change(on_axis_text(stop_on_mirror_blocks(True)))
+    assert re.search(reason, refusal(tmp_path, text))
+
+
+def test_a_stop_on_a_fold_mirror_is_refused_for_an_object_at_a_finite_distance(tmp_path):
+    blocks = stop_on_mirror_blocks(True)
+    blocks[0] = plain(100)
+    assert "stop is on a fold mirror" in refusal(tmp_path, on_axis_text(blocks))

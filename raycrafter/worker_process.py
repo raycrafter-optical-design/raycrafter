@@ -28,6 +28,7 @@ from collections.abc import Callable
 from typing import TextIO
 
 CLOSE_TIMEOUT_S = 5.0  # how long to wait for a killed worker to be gone
+PROGRESS_PREFIX = '{"progress": '  # how a progress line starts (``progress_line``)
 
 
 def worker_command(module_name: str) -> list[str]:
@@ -55,8 +56,16 @@ class WorkerProcess:
         self.stopped_message = stopped_message
         self._process: subprocess.Popen[str] | None = None
 
-    def exchange(self, request: dict, timeout_s: float | None = None) -> dict:
+    def exchange(
+        self,
+        request: dict,
+        timeout_s: float | None = None,
+        on_progress: Callable[[dict], None] | None = None,
+    ) -> dict:
         """The worker's reply to a request; both are JSON-friendly dictionaries.
+
+        A worker that takes long may send lines with a ``"progress"`` key before its reply
+        (``progress_line``); each is given to ``on_progress``, if there is one, on this thread.
 
         Raises
         ------
@@ -85,6 +94,10 @@ class WorkerProcess:
             process.stdin.write(json.dumps(request) + "\n")
             process.stdin.flush()
             answer = process.stdout.readline()
+            while answer.startswith(PROGRESS_PREFIX):
+                if on_progress is not None:
+                    on_progress(json.loads(answer))
+                answer = process.stdout.readline()
         except (OSError, ValueError):  # the pipe broke, or was closed while in use
             answer = ""
         finally:
@@ -115,6 +128,13 @@ class WorkerProcess:
             self.command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True
         )
         return self._process
+
+
+def progress_line(fraction: float, text: str, **extra: object) -> str:
+    """A line a worker sends before its reply to say how far it has got (0 to 1, and what it
+    is doing), with any ``extra`` news (JSON-friendly); ``WorkerProcess.exchange`` tells it
+    from the reply by its start."""
+    return json.dumps({"progress": fraction, "text": text, **extra}) + "\n"
 
 
 def answer_requests(requests: TextIO, replies: TextIO, answer: Callable[[dict], dict]) -> None:

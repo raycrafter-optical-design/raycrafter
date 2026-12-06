@@ -61,12 +61,19 @@ class AnalysisTools:
         }
 
     def get_ray_fan(self) -> dict:
-        """Transverse ray aberration (um) against pupil position, selected field."""
+        """Transverse ray aberration (um) against pupil position, selected field. The pupil
+        positions are -1 to 1 unless the field has vignetting factors (a ZMX import), which
+        take its rays from a window of the pupil, as Zemax's plot shows."""
         result = self.model.compute_ray_fan()
         indices = _thinning_indices(len(result.pupil))
         return {
             "field_index": self.model.state.selected_field_index,
             "pupil_position": _thinned(result.pupil, indices, 3),
+            "sagittal_pupil_position": _thinned(
+                result.pupil if result.sagittal_pupil is None else result.sagittal_pupil,
+                indices,
+                3,
+            ),
             "tangential_error_um": _thinned(result.tangential_error * 1000.0, indices, 3),
             "sagittal_error_um": _thinned(result.sagittal_error * 1000.0, indices, 3),
             "note": "null means the ray was blocked.",
@@ -93,7 +100,8 @@ class AnalysisTools:
         }
 
     def get_field_curvature(self) -> dict:
-        """Best-focus shift (mm, from the image plane) of both fans against field angle.
+        """Tangential and sagittal focus (mm along z from the image plane) against field angle,
+        as Zemax defines them: of rays very close to the chief ray, not of a whole fan.
 
         It needs a field off the axis and light that comes to a focus; otherwise the lists are
         empty and note says why.
@@ -105,7 +113,7 @@ class AnalysisTools:
             "tangential_shift_mm": _thinned(result.tangential_shift, indices, 3),
             "sagittal_shift_mm": _thinned(result.sagittal_shift, indices, 3),
             "note": result.unavailable_reason
-            or "null means too few rays got through to find a focus.",
+            or "null means the chief ray is blocked at that angle.",
         }
 
     def get_distortion(self, reference: str = "chief_ray", mapping: str = "f-tan") -> dict:
@@ -119,7 +127,10 @@ class AnalysisTools:
         max_distortion_percent. If the output is collimated (a relay, a beam expander), there
         is no image to measure: the distortion is that of the angles the rays leave at
         (measured_on_output_angles is true, and angular_magnification replaces
-        focal_length_mm), as in Zemax's afocal image space.
+        focal_length_mm), as in Zemax's afocal image space. The same holds for a finite object
+        imaged at infinity (an infinity-corrected objective): the slopes of the leaving chief
+        rays are compared with the object heights, and output_slope_per_mm (1/f) replaces
+        magnification.
         """
         result = self.model.compute_distortion(reference, mapping)
         indices = _thinning_indices(len(result.curve_values))
@@ -137,8 +148,13 @@ class AnalysisTools:
                 "f_theta_percent": _thinned(result.f_theta_percent, indices),
             }
         else:
+            # With a collimated output the scale is the output slope per mm of object height.
+            scale = {"output_slope_per_mm": json_number(result.magnification)}
+            if not result.output_angles:
+                scale = {"magnification": json_number(result.magnification)}
             curve = {
-                "magnification": json_number(result.magnification),
+                **scale,
+                "measured_on_output_angles": result.output_angles,
                 "object_height_mm": _thinned(result.heights, indices),
                 "distortion_percent": _thinned(result.height_distortion_percent, indices),
             }

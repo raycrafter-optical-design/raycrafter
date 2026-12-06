@@ -35,21 +35,29 @@ class WavefrontMethods:
 
         def _state(self, field_index: int | None = None) -> OpticalState: ...
 
-    def psf(self, field_index: int | None = None) -> PsfResult:
+        def _evaluated(self, field_index: int | None = None) -> OpticalState: ...
+
+    def psf(self, field_index: int | None = None, pixel_um: float | None = None) -> PsfResult:
         """The point spread function of one field (default: selected) on the image plane.
 
         The result has ``intensity`` (a row for each of ``y_um``, a column for each of
         ``x_um``, offsets from where the chief ray lands; 1 is the peak of a perfect
         wavefront), ``strehl``, ``rms_wavefront_waves`` (mean and tilt removed),
         ``airy_radius_um``, ``peak_um``, ``fraction_through`` and ``notes``. With no image
-        to give, ``unavailable_reason`` says why (see ``raycrafter.core.wavefront``).
+        to give, ``unavailable_reason`` says why (see ``raycrafter.core.wavefront``). An image
+        plane far from any focus has its ``rms_wavefront_waves`` (the large defocus included, as
+        in Zemax) but a PSF only where the rays can follow the wavefront (#218).
+
+        With ``pixel_um`` the picture is on a grid of that pixel size with the chief ray's
+        image in its middle pixel, as Zemax's Huygens PSF is, and ``strehl_on_grid`` is its
+        brightest pixel (``strehl`` stays the PSF's own peak).
 
         Raises
         ------
         ValueError
             If there is no such field.
         """
-        return compute_psf(self._state(field_index))
+        return compute_psf(self._evaluated(field_index), pixel_um)
 
     def wavefront_vs_field(
         self,
@@ -64,7 +72,9 @@ class WavefrontMethods:
         ``wavelengths_nm``, ``strehl`` and ``rms_waves`` (one row per wavelength),
         ``vignetted`` and ``notes``. A Strehl ratio of 0.8 or more is diffraction limited.
         With a collimated output (``collimated`` is True, and nothing to focus) each
-        wavefront is compared with a plane wave.
+        wavefront is compared with a plane wave. On a plane far from any focus the RMS is that
+        of the plane, large defocus included, and the Strehl ratio is NaN where the rays cannot
+        follow the wavefront (``notes`` say so).
 
         Parameters
         ----------
@@ -88,4 +98,4 @@ class WavefrontMethods:
         >>> [bool(value > 0.8) for value in result.strehl[0]]
         [True, False, False]
         """
-        return compute_wavefront_vs_field(self._state(field_index), max_angle_deg, points)
+        return compute_wavefront_vs_field(self._evaluated(field_index), max_angle_deg, points)

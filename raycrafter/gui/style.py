@@ -32,7 +32,7 @@ from raycrafter import palette
 SERIF_FAMILIES = ("EB Garamond", "Baskerville", "Palatino Linotype", "Palatino", "Georgia")
 PLOT_BOTTOM_GAP_PX = 5  # space between each plot's bottom axis label and its border
 PLOT_MIN_SIZE_PX = (280, 260)  # smallest size of each analysis plot
-CONTEXT_BAR_BOX_HEIGHT_PX = 28  # drop-downs in the context bar match its spin boxes
+CONTEXT_BAR_BOX_HEIGHT_PX = 22  # the context bar's number boxes, drop-downs and word buttons
 MEDALLION_BUTTON_SIZE_PX = 32  # the context bar's round buttons (see tool_icons)
 
 # A $name stands for the colour of that name in raycrafter.palette (lower case there, upper
@@ -79,6 +79,11 @@ QTreeView#lensTree { font-size: 12px; }  /* the lens browser: 90% of the usual s
 QTreeView::item:selected { background: $accent; color: $paper; }
 QHeaderView::section { background: $panel; color: $text_secondary; border: none;
                        border-bottom: 1px solid $border_soft; padding: 4px 6px; }
+/* The bench viewer: faint rules and alternate rows (more rules in gui.bench_viewer). */
+QTreeView#benchTree { alternate-background-color: $row_alternate; }
+QTreeView#benchTree QHeaderView::section { border-right: 1px solid $table_rule; }
+QToolButton#deleteButton { border: none; border-radius: 4px; padding: 2px; }
+QToolButton#deleteButton:hover { background: $accent_tint; }
 QLabel#sliderLabel { color: $text_secondary; }
 QLabel#hintLabel { color: $text_muted; font-size: 11px; }
 QTabWidget::pane { border: none; }
@@ -119,7 +124,8 @@ QToolBar#contextBar QLabel#documentTitle { font-size: 15px; font-style: italic;
                                            color: $text_muted; padding: 0px 4px; }
 /* Buttons with words are pills. */
 QToolBar#contextBar QToolButton, QToolBar#contextBar QPushButton { border: 1px solid $border;
-    border-radius: 12px; background: $panel; padding: 0px 2px; min-height: 24px; }
+    border-radius: 11px; background: $panel; padding: 0px 2px; min-height: 20px;
+    max-height: 20px; }
 QToolBar#contextBar QToolButton:hover, QToolBar#contextBar QPushButton:hover {
     background: $paper; border-color: $medallion_ring; }
 QToolBar#contextBar QToolButton:pressed, QToolBar#contextBar QToolButton:checked {
@@ -134,24 +140,27 @@ QToolBar#contextBar QToolButton#lockFocusButton { border: none; background: tran
 QToolBar#contextBar QToolButton#signButton:hover,
 QToolBar#contextBar QToolButton#lensSignButton:hover,
 QToolBar#contextBar QToolButton#lockFocusButton:hover { background: $paper; }
-QToolBar QDoubleSpinBox, QToolBar QComboBox { padding: 2px 8px; min-height: 22px;
-                                              border-radius: 8px; }
+/* Their height is set in code (gui.bar_controls.BOX_HEIGHT_PX): slim, as Rob asked. */
+QToolBar QDoubleSpinBox, QToolBar QComboBox, QDoubleSpinBox[slim="true"],
+QComboBox[slim="true"] { padding: 0px 6px; border-radius: 6px; }
 /* combobox-popup: 0 drops an ordinary list below the box, tall enough for every item: the
    macOS style otherwise lays the popup over the box and showed only one row. */
 QToolBar QComboBox { combobox-popup: 0; }
-QToolBar QComboBox::drop-down { width: 16px; border: none; }
-QToolBar QComboBox::down-arrow { width: 9px; height: 9px; }
+QToolBar QComboBox::drop-down, QComboBox[slim="true"]::drop-down { width: 16px; border: none; }
+QToolBar QComboBox::down-arrow, QComboBox[slim="true"]::down-arrow { width: 9px; height: 9px; }
 QToolBar QComboBox QAbstractItemView { font-family: "$serif_family"; font-size: 13px; }
 QToolBar QComboBox QAbstractItemView::item { padding: 0px 8px; height: 24px; }
-/* Spin box arrows drawn on the border, so the text field keeps its width: Qt's macOS style
-   otherwise collapses a styled spin box's text field to 1 px. */
-QToolBar QDoubleSpinBox { background: $paper; border: 1px solid $border; border-radius: 8px;
-                          padding-right: 16px; }
-QToolBar QDoubleSpinBox::up-button { subcontrol-origin: border; subcontrol-position: top right;
-    width: 14px; border: none; border-left: 1px solid $border_soft; border-top-right-radius: 8px; }
-QToolBar QDoubleSpinBox::down-button { subcontrol-origin: border;
-    subcontrol-position: bottom right; width: 14px; border: none;
-    border-left: 1px solid $border_soft; border-bottom-right-radius: 8px; }
+/* Spin box arrows drawn in the right-hand padding, so the text field keeps its width: Qt's
+   macOS style otherwise collapses a styled spin box's text field to 1 px. They sit inside the
+   border (origin: padding), with corners 1 px tighter than the box's, so that the rounded
+   corners do not clip them. */
+QToolBar QDoubleSpinBox { background: $paper; border: 1px solid $border; border-radius: 6px;
+                          padding-right: 18px; }
+QToolBar QDoubleSpinBox::up-button { subcontrol-origin: padding; subcontrol-position: top right;
+    width: 15px; border: none; border-left: 1px solid $border_soft; border-top-right-radius: 5px; }
+QToolBar QDoubleSpinBox::down-button { subcontrol-origin: padding;
+    subcontrol-position: bottom right; width: 15px; border: none;
+    border-left: 1px solid $border_soft; border-bottom-right-radius: 5px; }
 QToolBar QDoubleSpinBox::up-button:hover, QToolBar QDoubleSpinBox::down-button:hover {
     background: $accent_tint; }
 QToolBar QDoubleSpinBox::up-arrow { image: url($up_arrow); width: 7px; height: 7px; }

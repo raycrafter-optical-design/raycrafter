@@ -1,5 +1,5 @@
 """The ``Bench`` methods for planes: key planes (focal points and foci), putting elements on
-them, and the shape of the image surface.
+them, the shape of the image surface, and the evaluation plane.
 
 ``Bench`` (``raycrafter.api``) inherits these, so a script calls them on a bench. They are
 kept apart from ``raycrafter.api`` to keep that file a manageable size.
@@ -98,6 +98,32 @@ class PlaneMethods:
         sagittal = None if sagittal_radius_mm is None else sent(sagittal_radius_mm)
         self._call("set_image_radius", radius_mm=sent(radius_mm), sagittal_radius_mm=sagittal)
 
+    def set_image_semi_aperture(self, radius_mm: float | None) -> None:
+        """Give the image surface a round clear opening of this radius (mm), centred on the
+        axis, or take it away (``None`` or 0).
+
+        Rays that reach the image outside it are stopped, as by a sensor's edge, a field stop
+        at the image, a pinhole or a fibre core; every analysis counts them as blocked. It
+        belongs to the image: autofocus and through focus move it too. ZMX export writes it as
+        the image surface's clear aperture.
+
+        Raises
+        ------
+        ValueError
+            If the radius is negative; nothing is changed then.
+
+        Example
+        -------
+        >>> bench = Bench()
+        >>> bench.set_image_semi_aperture(2.5)
+        >>> bench.image_semi_aperture_mm
+        2.5
+        >>> bench.set_image_semi_aperture(None)
+        >>> bench.image_semi_aperture_mm is None
+        True
+        """
+        self._call("set_image_semi_aperture", radius_mm=0.0 if radius_mm is None else radius_mm)
+
     def move_element_to(self, element: int | str, front_z_mm: float) -> ElementInfo:
         """Put an element's front exactly at ``front_z_mm`` and return its snapshot.
 
@@ -116,3 +142,63 @@ class PlaneMethods:
             "move_element_to", element=plain_reference(element), front_z_mm=float(front_z_mm)
         )
         return self.elements[result["moved_element_index"]]
+
+    # ------------------------------------------------------------------ the evaluation plane
+
+    @property
+    def evaluation_plane(self) -> float | None:
+        """z (mm) of the evaluation plane, where the spot, through-focus, PSF, MTF, ray fan,
+        field curvature, distortion, the sweeps against field and the colour analyses are
+        worked out (#245); None while that is the image plane.
+
+        Set it to a z to cut the design off there (the elements behind are left out; a stop
+        behind it still sets the pupil), or to None to go back to the image plane. The image
+        plane, detector, footprint diagram, back aperture and ``summary`` stay as they are.
+        ``plot`` follows it too, and says so in the plot's title (the Seidel plot then shows the
+        surfaces in front of the plane); so does ``image_simulation``.
+
+        Raises
+        ------
+        ValueError
+            On setting a z inside a lens or in front of the back of the first lens; nothing is
+            changed then. Behind the image plane is allowed: the light goes on as if nothing
+            were there.
+
+        Example
+        -------
+        >>> bench = Bench()
+        >>> _ = bench.autofocus()
+        >>> bench.evaluation_plane is None
+        True
+        >>> bench.evaluation_plane = 250.0
+        >>> bench.evaluation_plane
+        250.0
+        >>> round(bench.spots()[0].rms_radius, 2)  # mm, well out of focus there
+        1.01
+        >>> bench.evaluation_plane = None  # the image plane again
+        """
+        return self._call("get_design")["evaluation_plane"]["z_mm"]
+
+    @evaluation_plane.setter
+    def evaluation_plane(self, z_mm: float | None) -> None:
+        if z_mm is None:
+            self._call("couple_evaluation_plane")
+        else:
+            self._call("set_evaluation_plane", z_mm=float(z_mm))
+
+    def separate_evaluation_plane(self) -> float:
+        """Make the evaluation plane separate from the image plane again, where it last was
+        (the first time, half-way from the back of the first lens to the image plane), and
+        return its z (mm)."""
+        return self._call("set_evaluation_plane")["evaluation_plane"]["z_mm"]
+
+    def move_evaluation_plane_to_nearest_focus(self) -> float:
+        """Put the evaluation plane on the selected field's real focus nearest it, e.g. the
+        intermediate image of a 4f relay, and return its z (mm). The image plane stays.
+
+        Raises
+        ------
+        ValueError
+            If that field comes to no focus between the first lens and the image plane.
+        """
+        return self._call("move_evaluation_plane_to_nearest_focus")["evaluation_plane"]["z_mm"]

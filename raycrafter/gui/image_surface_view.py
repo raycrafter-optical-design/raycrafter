@@ -29,12 +29,13 @@ from raycrafter import palette
 from raycrafter.core.image_surface import (
     SMALLEST_IMAGE_RADIUS_MM,
     ImageShape,
+    image_aperture_marks,
     image_half_height_mm,
     image_profile,
     image_sag_mm,
     image_shape,
 )
-from raycrafter.gui.style import CONTEXT_BAR_BOX_HEIGHT_PX
+from raycrafter.gui.bar_controls import group, number_box, page_row
 
 if TYPE_CHECKING:
     from raycrafter.gui.main_window import MainWindow
@@ -71,11 +72,7 @@ class ImageRadiusSpinBox(QDoubleSpinBox):
 
     def __init__(self) -> None:
         super().__init__()
-        self.setDecimals(3)
-        self.setRange(-LARGEST_RADIUS_MM, LARGEST_RADIUS_MM)
-        self.setKeyboardTracking(False)  # a radius being typed is applied once complete
-        self.setAlignment(Qt.AlignmentFlag.AlignRight)  # as the context bar's other boxes
-        self.setFixedSize(BOX_WIDTH_PX, CONTEXT_BAR_BOX_HEIGHT_PX)
+        number_box(BOX_WIDTH_PX, (-LARGEST_RADIUS_MM, LARGEST_RADIUS_MM), 3, box=self)
 
     def textFromValue(self, value: float) -> str:
         """The radius with its unit, or "flat"."""
@@ -128,29 +125,53 @@ class ImageRadiusSpinBox(QDoubleSpinBox):
         return flags.StepUpEnabled | flags.StepDownEnabled
 
 
-class ImageRadiusControl(QWidget):
-    """The context bar's boxes for the two radii of the image surface, and "Bowl".
+NO_APERTURE_TEXT = "none"
+APERTURE_TIP = (
+    "Clear radius of the image surface: a round opening centred on the axis, as a sensor's "
+    "edge, a field stop at the image, a pinhole or a fibre core. Rays that reach the image "
+    "outside it count as lost in the share of the light that gets through. Type a radius in "
+    "mm, or 0 for none."
+)
+LARGEST_APERTURE_MM = 1e4
 
-    ``radii_chosen`` gives the tangential and sagittal radius (mm, 0: flat) whenever the user
-    changes the shape.
-    """
 
-    radii_chosen = pyqtSignal(float, float)
+class ImageApertureSpinBox(QDoubleSpinBox):
+    """The clear radius of the image surface in mm, with 0 standing for none."""
 
     def __init__(self) -> None:
         super().__init__()
-        layout = QHBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(4)
+        number_box(BOX_WIDTH_PX, (0.0, LARGEST_APERTURE_MM), 3, box=self)
+        self.setSpecialValueText(NO_APERTURE_TEXT)
+        self.setSuffix(" mm")
+
+
+class ImageRadiusControl(QWidget):
+    """The context bar's boxes for the two radii of the image surface, "Bowl", and the clear
+    radius of the image.
+
+    ``radii_chosen`` gives the tangential and sagittal radius (mm, 0: flat) whenever the user
+    changes the shape; ``aperture_chosen`` the clear radius (mm, 0: none).
+    """
+
+    radii_chosen = pyqtSignal(float, float)
+    aperture_chosen = pyqtSignal(float)
+
+    def __init__(self) -> None:
+        super().__init__()
+        layout = page_row(self)
         self.tangential_box = self._add_box(layout, "Tangential R", TANGENTIAL_TIP)
-        layout.addSpacing(6)
         self.sagittal_box = self._add_box(layout, "Sagittal R", SAGITTAL_TIP)
-        layout.addSpacing(6)
         self.bowl = QCheckBox("Bowl")
         self.bowl.setToolTip(BOWL_TIP)
         self.bowl.setChecked(True)
         layout.addWidget(self.bowl)
+        label = QLabel("Clear radius")
+        label.setToolTip(APERTURE_TIP)
+        self.aperture_box = ImageApertureSpinBox()
+        self.aperture_box.setToolTip(APERTURE_TIP)
+        layout.addWidget(group(label, self.aperture_box))
 
+        self.aperture_box.valueChanged.connect(lambda value: self.aperture_chosen.emit(value))
         self.tangential_box.valueChanged.connect(lambda _value: self._chosen(self.tangential_box))
         self.sagittal_box.valueChanged.connect(lambda _value: self._chosen(self.sagittal_box))
         self.bowl.toggled.connect(self._on_bowl_toggled)
@@ -158,10 +179,9 @@ class ImageRadiusControl(QWidget):
     def _add_box(self, layout: QHBoxLayout, text: str, tip: str) -> ImageRadiusSpinBox:
         label = QLabel(text)
         label.setToolTip(tip)
-        layout.addWidget(label)
         box = ImageRadiusSpinBox()
         box.setToolTip(tip)
-        layout.addWidget(box)
+        layout.addWidget(group(label, box))
         return box
 
     def _chosen(self, changed: ImageRadiusSpinBox) -> None:
@@ -187,6 +207,15 @@ class ImageRadiusControl(QWidget):
             self._set_bowl(False)
         for box, radius_mm in zip((self.tangential_box, self.sagittal_box), shape):
             _show(box, 0.0 if math.isinf(radius_mm) else radius_mm)
+
+    def show_aperture(self, semi_aperture_mm: float | None) -> None:
+        """Show the design's clear radius (None: none) without reporting it as a change."""
+        value = 0.0 if semi_aperture_mm is None else semi_aperture_mm
+        if round(value, 3) == round(self.aperture_box.value(), 3):
+            return
+        self.aperture_box.blockSignals(True)
+        self.aperture_box.setValue(value)
+        self.aperture_box.blockSignals(False)
 
     def _set_bowl(self, checked: bool) -> None:
         self.bowl.blockSignals(True)
@@ -214,6 +243,17 @@ def set_radius(window: MainWindow, tangential_mm: float, sagittal_mm: float) -> 
     window.request_update(undo_merge_key="image radius")  # a run of steps undoes at once
 
 
+def set_aperture(window: MainWindow, semi_aperture_mm: float) -> None:
+    """Give the image a clear radius (0: none), or say why that cannot be."""
+    try:
+        window.model.set_image_semi_aperture(semi_aperture_mm)
+    except ValueError as error:
+        window.statusBar().showMessage(str(error), STATUS_MESSAGE_MS)
+        window.context_bar.image_radius.show_aperture(window.model.state.image_semi_aperture_mm)
+        return
+    window.request_update(undo_merge_key="image aperture")  # a run of steps undoes at once
+
+
 class SideImageSurface:
     """The image surface on the side view: the curve of a curved one, and its selection.
 
@@ -235,6 +275,10 @@ class SideImageSurface:
         self.curve = pg.PlotCurveItem(pen=self._curve_pen())
         self.curve.setZValue(CURVE_Z_VALUE)
         view.getPlotItem().addItem(self.curve, ignoreBounds=True)
+        # The bars at the edge of the image's clear opening, if it has one.
+        self.opening = pg.PlotCurveItem(pen=pg.mkPen(palette.IMAGE, width=CURVE_WIDTH_PX + 1))
+        self.opening.setZValue(CURVE_Z_VALUE)
+        view.getPlotItem().addItem(self.opening, ignoreBounds=True)
 
     def _curve_pen(self):
         colour = palette.ACCENT if self.selected else palette.IMAGE
@@ -243,12 +287,20 @@ class SideImageSurface:
     def update(self, image_z_mm: float) -> None:
         """Draw the surface with its vertex at ``image_z_mm``, or nothing for a flat image."""
         state = self.view.model.state
+        self._update_opening(state, image_z_mm)
         if math.isinf(state.image_tangential_radius_mm):
             self.curve.setVisible(False)
             return
         z, y = image_profile(state, image_half_height_mm(state))
         self.curve.setData(z + (image_z_mm - state.image_z), y)
         self.curve.setVisible(True)
+
+    def _update_opening(self, state, image_z_mm: float) -> None:
+        """Draw the bars of the image's clear opening, moved with the image line."""
+        z, y = image_aperture_marks(state)
+        self.opening.setVisible(z.size > 0)
+        if z.size:
+            self.opening.setData(z + (image_z_mm - state.image_z), y, connect="pairs")
 
     def is_at(self, scene_position: QPointF) -> bool:
         """True if the pointer is on the image: its caption, its line, or its curve."""

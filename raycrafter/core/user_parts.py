@@ -38,8 +38,9 @@ PART_EXTENSION = ".raycrafter-part"
 FORMAT_NAME = "raycrafter-part"
 # 2: aspheric surfaces (#2); 3, 4: a surface's own clear aperture and stop (#146). 5: fold mirrors (#150).
 # 6: model glasses (#177). 7: windows (#185), model glasses at the e line.
-# 8: the medium behind each element (#186).
-FORMAT_VERSION = 8
+# 8: the medium behind each element (#186). 9: every element's label, the user's name (#109).
+# 10: an element may be a black box, by the part number of a packaged surrogate (#266).
+FORMAT_VERSION = 10
 # The elements are listed under "lenses", the name they had before apertures (#71).
 PART_FILE_KEYS = ["format", "format_version", "written_by", "name", "lenses"]
 
@@ -149,8 +150,8 @@ def part_from_bench(
     ------
     UserPartError
         If the element is neither a lens nor in an assembly, the name is blank, a vendor or
-        part number is given for an assembly or a window, or the new vendor and part number
-        are those of a catalogue lens.
+        part number is given for an assembly, a window or a black box, or the new vendor and
+        part number are those of a catalogue lens.
     """
     members = assembly_indices(state, element_index)
     element = state.elements[element_index]
@@ -167,6 +168,8 @@ def part_from_bench(
     assert isinstance(lens, PlacedLens)
     if lens.window is not None:  # its file entry holds only what it is made from
         raise UserPartError("A window has no vendor or part number to record")
+    if lens.black_box is not None:  # its file entry holds only the surrogate's part number
+        raise UserPartError("A black box keeps its vendor and part number: they name its surrogate")
     new_vendor = lens.vendor if vendor is None else vendor.strip() or None
     new_number = (part_number or "").strip() or lens.part_number
     changed = (new_vendor, new_number) != (lens.vendor, lens.part_number)

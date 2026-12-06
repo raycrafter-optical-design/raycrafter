@@ -11,34 +11,34 @@ aperture type, so that Zemax's meanings of them are not rewritten here:
 - Each point's height (x, y) is where Optiland's chief ray for that field starts on the object
   surface. This is the field itself for object heights, and what Zemax means by an angle or an
   image height for the other field types.
-- The numerical aperture is sin(theta) of the on-axis marginal ray as it leaves the object (in
-  air, n = 1): so it is right for an object-space NA, an entrance pupil
-  diameter, an F/# or a floating stop alike.
-- The object is in air. Optiland ignores a glass on the object surface, so a file that has one
-  (an immersion object) is refused: its rays would be traced in air, and so would be wrong.
+- The numerical aperture is n sin(theta) of the on-axis marginal ray as it leaves the object,
+  n the index of the medium the object is in: so it is right for an object-space NA, an entrance
+  pupil diameter, an F/# or a floating stop alike. Optiland traces the object in the glass of
+  surface 0 (checked in #189), so the ray's angle is already the angle in the medium.
+- The object is in the medium the file's surface 0 holds (``source_medium``, from
+  ``zmx_import``; a glass that cannot be a medium refuses the file there).
 - Each point is at the primary wavelength, and each other wavelength is an on-axis point.
 
 RayCrafter aims an object point's chief ray at the centre of the first lens, or through the
-stop where the fields fill it (``OpticalState.fields_fill_stop``, set where the file's aperture
-is the stop's size). Otherwise, with the file's stop elsewhere than on the front of the first
-lens, the chief ray misses the stop's centre, as Zemax's does not; the importer measures by
+stop where the fields fill it (``OpticalState.fields_fill_stop``, set for every stop behind the
+front of the first lens, #204). With the stop in front of the first lens (or not made an
+element), the chief ray misses the stop's centre, as Zemax's does not; the importer measures by
 how much and says so.
 """
 
 from __future__ import annotations
 
-import re
 from dataclasses import dataclass
 
 import numpy as np
 
+from raycrafter.core.materials import AIR
+from raycrafter.core.media import medium_index
 from raycrafter.core.state import AnyField, ColourRule, ObjectPoint
 from raycrafter.core.zmx_import_surfaces import surface_z_values
-from raycrafter.core.zmx_unfold import ZmxImportError
 
 DEFAULT_NUMERICAL_APERTURE = 0.1  # used if Optiland cannot trace the file's marginal ray
 MISSED_STOP_CENTRE_NOTE_MM = 0.01  # a chief ray this far from the lens centre is reported
-SAME_INDEX_TOLERANCE = 1e-6  # a model glass this close to index 1 is air
 
 
 @dataclass
@@ -81,7 +81,7 @@ def object_points_from_optic(
     notes: list[str],
     file_numbers: list[int],
     fields_fill_stop: bool,
-    text: str,
+    source_medium: str = AIR,
 ) -> ImportedFields:
     """The object points of a file with a finite object (see the module docstring).
 
@@ -98,17 +98,11 @@ def object_points_from_optic(
         The file's number of each surface, for what the user is told.
     fields_fill_stop : bool
         True if the bench's fields fill the stop, which aims the chief rays through its centre.
-    text : str
-        The text of the file that Optiland read, for what it does not read (the object's glass).
-
-    Raises
-    ------
-    ZmxImportError
-        If the object is in a glass.
+    source_medium : str
+        What the object is in (``media``); the NA is n sin(theta) in it.
     """
-    _refuse_object_in_glass(text)
     primary_um = float(optic.wavelengths.primary_wavelength.value)
-    numerical_aperture = _numerical_aperture(optic, notes)
+    numerical_aperture = _numerical_aperture(optic, notes, source_medium)
 
     starts, misses_mm = _chief_ray_starts(optic, first_lens_surface, notes)
     if (
@@ -120,7 +114,7 @@ def object_points_from_optic(
             f"The chief rays of an object point are aimed at the centre of the first lens (surface "
             f"{file_numbers[first_lens_surface]}), but in the file they cross it up to "
             f"{misses_mm:.3g} mm from the centre, as the stop is elsewhere (surface "
-            f"{file_numbers[int(optic.surfaces.stop_index)]}) and the aperture is not its size."
+            f"{file_numbers[int(optic.surfaces.stop_index)]}), in front of it."
         )
 
     def point(height_x_mm: float, height_y_mm: float, wavelength_um: float) -> ObjectPoint:
@@ -149,36 +143,10 @@ def object_points_from_optic(
     )
 
 
-def _refuse_object_in_glass(text: str) -> None:
-    """Refuse a file whose object surface has a glass (Optiland does not read it).
-
-    Raises
-    ------
-    ZmxImportError
-        If the object surface's GLAS line names anything but air or a model glass of index 1.
-    """
-    block = re.search(r"^SURF\s+0\b(.*?)(?=^SURF\s+\d+)", text, re.MULTILINE | re.DOTALL)
-    for line in block.group(1).splitlines() if block else []:
-        words = line.split()
-        if words[:1] != ["GLAS"] or len(words) < 2 or words[1].upper() == "AIR":
-            continue
-        try:
-            is_air = (
-                words[1] == "___BLANK"
-                and abs(float(words[4].replace(",", ".")) - 1.0) < SAME_INDEX_TOLERANCE
-            )
-        except (IndexError, ValueError):
-            is_air = False
-        if not is_air:
-            raise ZmxImportError(
-                f"The object is in a glass ({words[1]}). RayCrafter cannot import that: Optiland "
-                "reads no glass on the object surface, so the object's numerical aperture and "
-                "its rays would be those of an object in air."
-            )
-
-
-def _numerical_aperture(optic, notes: list[str]) -> float:
-    """sin(theta) of the on-axis marginal ray as it leaves the object, in air (Optiland's trace)."""
+def _numerical_aperture(optic, notes: list[str], source_medium: str) -> float:
+    """n sin(theta) of the on-axis marginal ray as it leaves the object, in the medium it is in
+    (Optiland's trace gives the angle in it); ``DEFAULT_NUMERICAL_APERTURE`` if that cannot be
+    worked out."""
     wavelength_um = float(optic.wavelengths.primary_wavelength.value)
     try:
         optic.trace_generic(0.0, 0.0, 0.0, 1.0, wavelength_um)
@@ -193,7 +161,7 @@ def _numerical_aperture(optic, notes: list[str]) -> float:
             f"{DEFAULT_NUMERICAL_APERTURE:g} was used."
         )
         return DEFAULT_NUMERICAL_APERTURE
-    return sine
+    return sine * medium_index(source_medium, wavelength_um * 1000.0)
 
 
 def _chief_ray_starts(

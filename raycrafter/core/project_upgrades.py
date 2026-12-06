@@ -194,13 +194,14 @@ def add_missing_surface_keys(elements: object) -> None:
 
 def add_missing_element_keys(elements: object) -> None:
     """Give these element dictionaries, and their surfaces, what older files may lack: the
-    surface keys (``add_missing_surface_keys``) and air behind each element (#186). Also used
-    for user parts."""
+    surface keys (``add_missing_surface_keys``), air behind each element (#186) and no name
+    of the user's (#109). Also used for user parts."""
     add_missing_surface_keys(elements)
     if isinstance(elements, list):
         for element in elements:
             if isinstance(element, dict):
                 element.setdefault("medium_after", "air")
+                element.setdefault("label", "")
 
 
 def _upgrade_from_version_18(data: dict) -> dict:
@@ -215,6 +216,92 @@ def _upgrade_from_version_19(data: dict) -> dict:
     for design in designs_in(data):
         radius = design.pop("image_radius_mm")
         design["image_tangential_radius_mm"] = design["image_sagittal_radius_mm"] = radius
+    return data
+
+
+def _upgrade_from_version_20(data: dict) -> dict:
+    """Version 20 named only fold mirrors (#109)."""
+    for design in designs_in(data):
+        add_missing_element_keys(design.get("elements"))
+    return data
+
+
+def _upgrade_from_version_21(data: dict) -> dict:
+    """Version 21 cut every Gaussian beam at its 1/e^2 radius: a fill factor of 1 (#141)."""
+    for design in designs_in(data):
+        design.setdefault("gaussian_fill_factor", 1.0)
+    return data
+
+
+def _upgrade_from_version_22(data: dict) -> dict:
+    """Version 22 had beams round in the source plane only, and a scan mirror that the laser
+    overfilled (#208), and fields that filled the whole stop (#204)."""
+    for design in designs_in(data):
+        design.setdefault("stop_fill_fraction", 1.0)
+        mirror = design.get("scan_mirror")
+        if isinstance(mirror, dict):
+            default = ScanMirror()
+            mirror.setdefault("underfilled", default.underfilled)
+            mirror.setdefault("laser_diameter_mm", default.laser_diameter_mm)
+        fields = design.get("fields")
+        if isinstance(fields, list):
+            for field_data in fields:
+                if isinstance(field_data, dict) and field_data.get("kind") == "beam":
+                    field_data.setdefault("round_across_beam", False)
+    return data
+
+
+def _upgrade_from_version_23(data: dict) -> dict:
+    """Version 23 had beams tilted in y only: no x angle or offset (#210)."""
+    for design in designs_in(data):
+        fields = design.get("fields")
+        if isinstance(fields, list):
+            for field_data in fields:
+                if isinstance(field_data, dict) and field_data.get("kind") == "beam":
+                    field_data.setdefault("angle_x_deg", 0.0)
+                    field_data.setdefault("offset_x_mm", 0.0)
+    return data
+
+
+def _upgrade_from_version_24(data: dict) -> dict:
+    """Version 24 had no vignetting factors, pivot or image-surface aperture (#222, #224, #225)."""
+    for design in designs_in(data):
+        design.setdefault("image_semi_aperture_mm", None)
+        fields = design.get("fields")
+        if isinstance(fields, list):
+            for field_data in fields:
+                if isinstance(field_data, dict) and field_data.get("kind") == "beam":
+                    field_data.setdefault(
+                        "vignetting",
+                        {
+                            "decenter_x": 0.0,
+                            "decenter_y": 0.0,
+                            "compress_x": 0.0,
+                            "compress_y": 0.0,
+                            "angle_deg": 0.0,
+                        },
+                    )
+                    field_data.setdefault("pivot_z_mm", None)
+    return data
+
+
+def _upgrade_from_version_25(data: dict) -> dict:
+    """Version 25 had no evaluation plane: older files evaluate at the image plane (#245)."""
+    for design in designs_in(data):
+        design.setdefault("evaluation_plane_separate", False)
+        design.setdefault("evaluation_z_mm", None)
+    return data
+
+
+def _upgrade_from_version_26(data: dict) -> dict:
+    """Version 26 had no tolerance set: older designs take the defaults (null, #252)."""
+    for design in designs_in(data):
+        design.setdefault("tolerances", None)
+    return data
+
+
+def _upgrade_from_version_27(data: dict) -> dict:
+    """Version 28 added an element type, "black_box" (#266): older files have none."""
     return data
 
 
@@ -239,4 +326,12 @@ UPGRADES: dict[int, Callable[[dict], dict]] = {
     17: _upgrade_from_version_17,
     18: _upgrade_from_version_18,
     19: _upgrade_from_version_19,
+    20: _upgrade_from_version_20,
+    21: _upgrade_from_version_21,
+    22: _upgrade_from_version_22,
+    23: _upgrade_from_version_23,
+    24: _upgrade_from_version_24,
+    25: _upgrade_from_version_25,
+    26: _upgrade_from_version_26,
+    27: _upgrade_from_version_27,
 }

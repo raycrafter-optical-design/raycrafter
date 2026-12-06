@@ -17,16 +17,20 @@ from optiland.fileio import load_zemax_file
 from raycrafter.control.tools import DesignTools
 from raycrafter.core import OpticalModel, optic_builder
 from raycrafter.core.lens_support import unsupported_feature
-from raycrafter.lenscatalog import edmund_optics, other, thorlabs, vendors
+from raycrafter.lenscatalog import edmund_optics, other, thorlabs, vendors, whitebox
 from raycrafter.lenscatalog.catalog import (
     ACHROMATS,
     CATEGORY_ORDER,
     COATING_NOT_STATED,
     DESIGN_CATEGORIES,
+    SCAN_LENSES,
     UNCOATED,
     LensCatalog,
     read_packaged_catalog,
 )
+
+# The vendors whose catalogues are lens files (all but the black boxes, ``whitebox``)
+ZMX_VENDORS = [vendor for vendor in vendors.VENDORS if not hasattr(vendor, "package")]
 
 
 @pytest.fixture(scope="module")
@@ -57,7 +61,8 @@ def test_the_package_holds_the_other_designs_that_can_be_modelled():
     designs = other.load_lenses()
 
     assert len(designs) == 74
-    assert {entry.category for entry in designs.values()} == DESIGN_CATEGORIES
+    # Scan lenses are so far only black boxes (``whitebox``)
+    assert {entry.category for entry in designs.values()} == DESIGN_CATEGORIES - {SCAN_LENSES}
     assert {entry.vendor for entry in designs.values()} == {"Other"}
 
 
@@ -137,7 +142,7 @@ def test_no_two_vendors_share_a_part_number_so_far():
     assert len(list(catalog)) == len(catalog)
 
 
-@pytest.mark.parametrize("vendor", vendors.VENDORS, ids=lambda vendor: vendor.VENDOR_NAME)
+@pytest.mark.parametrize("vendor", ZMX_VENDORS, ids=lambda vendor: vendor.VENDOR_NAME)
 def test_no_packaged_lens_has_a_shape_the_bench_cannot_hold(vendor):
     # Toroids, mirrors and the like would be traced with the wrong shape (#144).
     records = read_packaged_catalog(vendor.CATALOG_FILE_NAME)["lenses"]
@@ -145,13 +150,19 @@ def test_no_packaged_lens_has_a_shape_the_bench_cannot_hold(vendor):
     assert not {part: f for part, r in records.items() if (f := unsupported_feature(r["zmx"]))}
 
 
-@pytest.mark.parametrize("vendor", vendors.VENDORS, ids=lambda vendor: vendor.VENDOR_NAME)
+@pytest.mark.parametrize("vendor", ZMX_VENDORS, ids=lambda vendor: vendor.VENDOR_NAME)
 def test_a_packaged_catalogue_says_only_these_things_about_its_source(vendor):
     packaged = read_packaged_catalog(vendor.CATALOG_FILE_NAME)
 
     assert set(packaged) == {"source", "lenses"}
     assert set(packaged["source"]) == {"vendor", "built_on", "optiland_version", "n_lenses"}
     assert packaged["source"]["n_lenses"] == len(packaged["lenses"])
+
+
+def test_the_black_box_catalogue_says_whose_it_is_and_how_many():
+    packaged = read_packaged_catalog(whitebox.CATALOG_FILE_NAME)
+
+    assert packaged["source"] == {"vendor": "Whitebox", "n_lenses": len(packaged["lenses"])}
 
 
 def test_every_lens_has_a_known_category_and_a_coating_name(lenses):
@@ -170,7 +181,7 @@ def one_lens_per_family(lenses) -> list[str]:
     return sorted(first_of_family.values())
 
 
-@pytest.mark.parametrize("vendor", vendors.VENDORS, ids=lambda vendor: vendor.VENDOR_NAME)
+@pytest.mark.parametrize("vendor", ZMX_VENDORS, ids=lambda vendor: vendor.VENDOR_NAME)
 def test_bench_rebuilds_each_kind_of_lens_like_optiland_imports_it(vendor):
     """Our prescription reading and system building must give the same EFL as Optiland's own
     ZMX import, at the lens's design wavelength. (At the default 555 nm, IR-designed lenses differ
@@ -190,7 +201,9 @@ def test_bench_rebuilds_each_kind_of_lens_like_optiland_imports_it(vendor):
         model.state.selected_field.wavelength_nm = design_wavelength_um * 1000.0
         rebuilt_efl = float(optic_builder.build_optic(model.state).paraxial.f2())
 
-        assert rebuilt_efl == pytest.approx(float(imported.paraxial.f2()), rel=1e-4), part_number
+        # Not to 1e-4: RayCrafter's glass data are Zemax's (B270's, 8e-5 away from the table
+        # Optiland's reader loads, moves the EFL by 1e-4; Edmund's IG6 by 2e-4).
+        assert rebuilt_efl == pytest.approx(float(imported.paraxial.f2()), rel=5e-4), part_number
         assert rebuilt_efl == pytest.approx(lenses[part_number].focal_length, rel=5e-3), part_number
 
 

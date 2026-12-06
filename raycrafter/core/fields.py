@@ -13,6 +13,7 @@ from dataclasses import replace
 import numpy as np
 
 from raycrafter.core import media, scan_mirror
+from raycrafter.core.black_box import check_black_box_wavelengths
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.state import (
     AXIS_START_Z,
@@ -23,11 +24,32 @@ from raycrafter.core.state import (
     ColourRule,
     ObjectPoint,
     OpticalState,
+    VignettingFactors,
 )
 
 # Where a finite object goes, in front of the first lens, when that lens has no front focal
 # point to put it at (a diverging lens, or a flat plate).
 DEFAULT_OBJECT_DISTANCE_MM = 50.0
+
+# A beam's tilt must be less than this either way (#209). Beams are launched with a slope
+# tan(angle), which beyond 90 degrees wraps round to a beam going forward at angle - 180.
+MAX_FIELD_ANGLE_DEG = 90.0
+
+
+def check_field_angle(angle_deg: float) -> None:
+    """Refuse a beam angle (degrees) of 90 or more either way: such a beam would travel away
+    from the optics, which RayCrafter cannot launch (#209).
+
+    Raises
+    ------
+    ValueError
+        If ``abs(angle_deg)`` is not less than ``MAX_FIELD_ANGLE_DEG``, or is not a number.
+    """
+    if not abs(angle_deg) < MAX_FIELD_ANGLE_DEG:
+        raise ValueError(
+            f"A beam angle of {angle_deg:g} degrees is not possible: a beam must be tilted "
+            f"less than {MAX_FIELD_ANGLE_DEG:g} degrees from the axis."
+        )
 
 
 def check_rays_per_field(ray_count: int) -> None:
@@ -75,13 +97,18 @@ def field_height_mm(light: AnyField) -> float:
 def chief_ray_angle_deg(state: OpticalState, light: AnyField) -> float:
     """The angle (degrees) of a field's chief ray to the axis, in front of the first lens.
 
-    For a beam this is its angle. For an object point it is the angle of the line from the
+    For a beam this is its angle: ``angle_deg``, or with a tilt in x too the angle between its
+    direction and the axis (``BeamField.angle_to_axis_deg``), signed by its tilt in y (by its
+    tilt in x if that is 0). For an object point it is the angle of the line from the
     point to the centre of the first lens (its chief ray, see ``ray_launch``). Its size comes
     from the point's distance from the axis, and its sign from the height in y: positive
     (rising) for a point below the axis. It is 0 for a point on the lens's vertex plane.
     """
     if isinstance(light, BeamField):
-        return light.angle_deg
+        if light.angle_x_deg == 0.0:
+            return light.angle_deg
+        sign = -1.0 if (light.angle_deg or light.angle_x_deg) < 0.0 else 1.0
+        return sign * light.angle_to_axis_deg
     distance_mm = source_to_lens_mm(state)
     if distance_mm <= 0.0:
         return 0.0
@@ -90,24 +117,225 @@ def chief_ray_angle_deg(state: OpticalState, light: AnyField) -> float:
     return -angle_deg if light.height_y_mm > 0.0 else angle_deg
 
 
+def largest_angle_field_index(state: OpticalState) -> int:
+    """The number of the field whose chief ray is furthest from the axis (the first if two tie).
+
+    This is the worst case that a comparison of designs shows. If every field is on the axis,
+    it is the selected field. The bench must have a field.
+    """
+    angles = [abs(chief_ray_angle_deg(state, light)) for light in state.fields]
+    largest = max(angles)
+    if largest <= 0.0:
+        return state.selected_field_index
+    return angles.index(largest)
+
+
+def _mirrored(factors: VignettingFactors, beam: BeamField) -> VignettingFactors:
+    """The factors of the beam's mirror image: the beam leaning the opposite way along the
+    axis it leans in most (y unless its tilt in x is larger). The window's decentre along that
+    axis and its tilt are reversed; the compressions are the same."""
+    if abs(beam.angle_x_deg) > abs(beam.angle_deg):
+        return replace(factors, decenter_x=-factors.decenter_x, angle_deg=-factors.angle_deg)
+    return replace(factors, decenter_y=-factors.decenter_y, angle_deg=-factors.angle_deg)
+
+
+def _factors_by_angle(state: OpticalState, negative: bool) -> dict[float, VignettingFactors]:
+    """The factors of the design's beams, by angle to the axis (``BeamField.angle_to_axis_deg``),
+    as they are for the beams on one side of the axis and mirrored for the beams on the other.
+    A beam on the axis counts for both sides. A beam of the side asked for wins over the mirror
+    image of one at the same angle on the other."""
+    own: dict[float, VignettingFactors] = {}
+    other: dict[float, VignettingFactors] = {}
+    for light in state.fields:
+        if not isinstance(light, BeamField):
+            continue
+        angle = round(light.angle_to_axis_deg, 9)
+        leans_negative = chief_ray_angle_deg(state, light) < 0.0
+        if angle == 0.0 or leans_negative == negative:
+            own.setdefault(angle, light.vignetting)
+        else:
+            other.setdefault(angle, _mirrored(light.vignetting, light))
+    return {**other, **own}
+
+
+def vignetting_at_angle(state: OpticalState, angle_deg: float) -> VignettingFactors:
+    """The vignetting factors a beam at this angle (degrees, signed) would have, from the
+    design's own beams (#222).
+
+    As Zemax does for a field it was not given, they are interpolated between the beams'
+    (a beam's angle to the axis, ``BeamField.angle_to_axis_deg``) and held at the first or
+    last beam's beyond them. The interpolation is linear in the square of the angle: that
+    reproduces Zemax's RMS spot against field on US08964096-2 (fields at 0, 16 and 23 degrees)
+    to 0.1 % between 0 and 9 degrees, where linear in the angle is out by 24 % (the evaluation
+    repository's measurement; where the window is wide enough to meet a lens rim the two
+    programs part for other reasons, #226).
+
+    Beams on the same side of the axis as the angle (``chief_ray_angle_deg``'s sign) give their
+    own factors, as they are, so a design's beams get their own at their own angles whichever
+    way they lean (#234). Those on the other side count as mirror images where the angle has no
+    beam of its own (``_mirrored``: the decentre along the way the beam leans and the tilt are
+    reversed, the compressions are the same). A design without any gives the default (the whole
+    pupil).
+    """
+    table = _factors_by_angle(state, negative=angle_deg < 0.0)
+    if all(factors.is_default for factors in table.values()):
+        return VignettingFactors()
+    angles = np.array(sorted(table))
+    factors = [table[angle] for angle in angles]
+
+    def at(name: str) -> float:
+        values = [getattr(one, name) for one in factors]
+        return float(np.interp(angle_deg**2, angles**2, values))
+
+    return VignettingFactors(
+        decenter_x=at("decenter_x"),
+        decenter_y=at("decenter_y"),
+        compress_x=at("compress_x"),
+        compress_y=at("compress_y"),
+        angle_deg=at("angle_deg"),
+    )
+
+
 def swung_to_angle(state: OpticalState, light: AnyField, angle_deg: float) -> AnyField:
     """A copy of a field with its chief ray at ``angle_deg`` in front of the first lens.
 
     A beam is given that angle and keeps its offset, so beams swung through a range of
     angles pivot where they cross the source plane (the place for a scanner), or at the
-    aperture stop while the fields fill it. An object point is moved in y, to -d tan(angle)
-    at a distance d in front of the first lens, so that its chief ray rises at that angle
-    (see ``chief_ray_angle_deg``); with the object on the first lens (d = 0) every angle
-    gives the point on the axis.
+    aperture stop while the fields fill it; a beam with a pivot (``BeamField.pivot_z_mm``, set
+    by a ZMX import whose beams are aimed through the entrance pupil) pivots there instead (#224).
+    A design's vignetting factors follow the angle (``vignetting_at_angle``, #222). A beam that
+    leans in x too is swung along the
+    direction it leans (its tilts in x and y are scaled together; a beam on the axis is swung
+    in y), so ``angle`` is then its angle to the axis. An object point is moved in y, to
+    -d tan(angle) at a distance d in front of the first lens, so that its chief ray rises at
+    that angle (see ``chief_ray_angle_deg``); with the object on the first lens (d = 0) every
+    angle gives the point on the axis.
     """
     if isinstance(light, BeamField):
-        return replace(light, angle_deg=float(angle_deg))
+        if light.angle_x_deg == 0.0:
+            swung = replace(light, angle_deg=float(angle_deg))
+        else:
+            slope = float(np.tan(np.radians(angle_deg)))
+            along = np.array(
+                [np.tan(np.radians(light.angle_x_deg)), np.tan(np.radians(light.angle_deg))]
+            )
+            along /= np.hypot(*along)
+            swung = replace(
+                light,
+                angle_x_deg=float(np.degrees(np.arctan(slope * along[0]))),
+                angle_deg=float(np.degrees(np.arctan(slope * along[1]))),
+            )
+        return _pivoted_and_vignetted(state, swung, angle_deg)
     height_mm = -source_to_lens_mm(state) * float(np.tan(np.radians(angle_deg)))
     return replace(light, height_x_mm=0.0, height_y_mm=height_mm)
 
 
-def set_field_value(state: OpticalState, field_index: int, attribute: str, value: float) -> None:
-    """Set one value of a field, e.g. its ``angle_deg``.
+def pivoted(state: OpticalState, beam: BeamField) -> BeamField:
+    """A beam with the offset that keeps its pivot at its angle (``BeamField.pivot_z_mm``); one
+    with no pivot is returned as it is."""
+    if beam.pivot_z_mm is None:
+        return beam
+    # The beam's centre crosses the axis at the pivot, so at the source plane it is that
+    # far (pivot - source z) back along its slope.
+    reach_mm = beam.pivot_z_mm - state.source_z
+    return replace(
+        beam,
+        offset_mm=round(-reach_mm * float(np.tan(np.radians(beam.angle_deg))), 9) + 0.0,
+        offset_x_mm=round(-reach_mm * float(np.tan(np.radians(beam.angle_x_deg))), 9) + 0.0,
+    )
+
+
+def _pivoted_and_vignetted(state: OpticalState, swung: BeamField, angle_deg: float) -> BeamField:
+    """A swung beam with the offset that keeps its pivot (if it has one) and the vignetting
+    factors of its angle (``swung_vignetting``)."""
+    swung = pivoted(state, swung)
+    factors = swung_vignetting(state, swung, angle_deg)
+    if factors != swung.vignetting:
+        swung = replace(swung, vignetting=factors)
+    return swung
+
+
+def swung_vignetting(state: OpticalState, beam: BeamField, angle_deg: float) -> VignettingFactors:
+    """The vignetting factors of a beam swung to ``angle_deg`` to the axis, leaning the way
+    ``beam`` leans.
+
+    A design's factors are for beams leaning along one axis (y, or x where its beams with
+    factors all lean mostly in x, as a galvo's may). A beam leaning along that axis gets
+    ``vignetting_at_angle`` on its own side. One leaning any other way (the tolerance grid's
+    points in x and on the diagonals) gets the factors of its angle on the positive side, with
+    the window turned about the pupil's centre from that side to the way it leans
+    (``_turned``): a round lens vignettes a beam alike whichever way it leans."""
+    lean_x = float(np.tan(np.radians(beam.angle_x_deg)))
+    lean_y = float(np.tan(np.radians(beam.angle_deg)))
+    design_in_x = _factors_lean_in_x(state)
+    along, across = (lean_x, lean_y) if design_in_x else (lean_y, lean_x)
+    if across == 0.0:
+        return vignetting_at_angle(state, float(np.copysign(abs(angle_deg), along)))
+    reference_deg = 0.0 if design_in_x else 90.0  # the way the positive side leans
+    turn_deg = float(np.degrees(np.arctan2(lean_y, lean_x))) - reference_deg
+    return _turned(vignetting_at_angle(state, abs(angle_deg)), turn_deg)
+
+
+def _factors_lean_in_x(state: OpticalState) -> bool:
+    """True if every beam of the design with vignetting factors, off the axis, leans more in x
+    than in y; False if any leans mostly in y, or none has factors."""
+    leaning = [
+        light
+        for light in state.fields
+        if isinstance(light, BeamField)
+        and not light.vignetting.is_default
+        and light.angle_to_axis_deg > 0.0
+    ]
+    return bool(leaning) and all(abs(b.angle_x_deg) > abs(b.angle_deg) for b in leaning)
+
+
+def _turned(factors: VignettingFactors, turn_deg: float) -> VignettingFactors:
+    """The window of ``factors`` turned by ``turn_deg`` about the pupil's centre, the way
+    ``ray_launch.vignetted_pupil`` turns it by the tilt (VAN): its decentre turned and the
+    tilt added, so every point of the window is turned. The compressions are kept."""
+    if turn_deg == 0.0 or factors.is_default:
+        return factors
+    turn = np.radians(turn_deg)
+    cosine, sine = float(np.cos(turn)), float(np.sin(turn))
+    return replace(
+        factors,
+        decenter_x=cosine * factors.decenter_x - sine * factors.decenter_y,
+        decenter_y=sine * factors.decenter_x + cosine * factors.decenter_y,
+        angle_deg=factors.angle_deg + turn_deg,
+    )
+
+
+def tilted_across(beam: BeamField, step_deg: float) -> BeamField:
+    """A copy of a beam with a further slope, tan(``step_deg``), at right angles to the way it
+    leans: in x for a beam that leans in y alone (or not at all), as an analysis's "turned to
+    the side"."""
+    slope_x, slope_y = (
+        float(np.tan(np.radians(beam.angle_x_deg))),
+        float(np.tan(np.radians(beam.angle_deg))),
+    )
+    step = float(np.tan(np.radians(step_deg)))
+    lean = float(np.hypot(slope_x, slope_y))
+    if beam.angle_x_deg == 0.0 or lean == 0.0:
+        across_x, across_y = 1.0, 0.0
+    else:
+        across_x, across_y = slope_y / lean, -slope_x / lean
+    return replace(
+        beam,
+        angle_x_deg=float(np.degrees(np.arctan(slope_x + step * across_x))),
+        angle_deg=float(np.degrees(np.arctan(slope_y + step * across_y))),
+    )
+
+
+# Attributes of a field that are on or off, not numbers.
+FLAG_ATTRIBUTES = ("round_across_beam",)
+# Editing a beam's offset by hand ends its pivot (``BeamField.pivot_z_mm``).
+OFFSET_ATTRIBUTES = ("offset_mm", "offset_x_mm")
+
+
+def set_field_value(
+    state: OpticalState, field_index: int, attribute: str, value: float | bool
+) -> None:
+    """Set one value of a field, e.g. its ``angle_deg`` (or ``round_across_beam``, a flag).
 
     Under a scan mirror a wavelength changes at every angle and a vergence in every beam
     (``scan_mirror.fields_sharing``).
@@ -115,20 +343,30 @@ def set_field_value(state: OpticalState, field_index: int, attribute: str, value
     Raises
     ------
     ValueError
-        If the scan mirror sets that value, or an object point's NA would not be less than
-        the index of the medium it is in (``media.check_numerical_apertures``).
+        If the scan mirror sets that value, a beam angle is 90 degrees or more
+        (``check_field_angle``), or an object point's NA would not be less than the index of
+        the medium it is in (``media.check_numerical_apertures``).
     """
     scan_mirror.check_may_set(state, [attribute])
+    if attribute in ("angle_deg", "angle_x_deg"):
+        check_field_angle(float(value))
     sharing = scan_mirror.fields_sharing(state, field_index, attribute)
     old_values = [getattr(light, attribute) for light in sharing]
+    old_pivots = [getattr(light, "pivot_z_mm", None) for light in sharing]
     for light in sharing:
-        setattr(light, attribute, float(value))
+        setattr(light, attribute, bool(value) if attribute in FLAG_ATTRIBUTES else float(value))
+        if attribute in OFFSET_ATTRIBUTES and isinstance(light, BeamField):
+            light.pivot_z_mm = None
     try:
         # An NA (or the wavelength the medium's index is taken at) may no longer fit the medium.
         media.check_numerical_apertures(state)
+        # A black box may have no data at a new wavelength.
+        check_black_box_wavelengths(state.lenses, [light.wavelength_nm for light in state.fields])
     except ValueError:
-        for light, old_value in zip(sharing, old_values, strict=True):
+        for light, old_value, old_pivot in zip(sharing, old_values, old_pivots, strict=True):
             setattr(light, attribute, old_value)
+            if isinstance(light, BeamField):
+                light.pivot_z_mm = old_pivot
         raise
 
 
@@ -137,9 +375,10 @@ def set_finite_object(state: OpticalState, finite: bool) -> None:
 
     Each field keeps its wavelength and colour, and its chief ray keeps its angle (see
     ``chief_ray_angle_deg``): a beam at angle a becomes a point at height -d tan(a), d in
-    front of the first lens, with the default NA; a point becomes a beam of the default
-    width. Other properties (a beam's offset and vergence, a point's x height) have no
-    counterpart and are not kept. Nothing changes if the fields are already of the asked kind.
+    front of the first lens (and -d tan of its angle in x, in x), with the default NA; a point
+    becomes a beam of the default width. Other properties (a beam's offset and vergence, a
+    point's x height) have no counterpart and are not kept. Nothing changes if the fields are
+    already of the asked kind.
 
     An object on the first lens would make no image, so when switching to object points with
     the source plane there (the default, a locked gap of 0 mm), the source gap is first
@@ -157,12 +396,16 @@ def set_finite_object(state: OpticalState, finite: bool) -> None:
     distance_mm = source_to_lens_mm(state)
     converted: list[AnyField] = []
     for light in state.fields:
-        angle_deg = chief_ray_angle_deg(state, light)
         if finite:
-            height_mm = -distance_mm * float(np.tan(np.radians(angle_deg)))
+            # A beam tilted in x too becomes a point off the axis in x too.
+            if isinstance(light, BeamField):
+                angle_deg, angle_x_deg = light.angle_deg, light.angle_x_deg
+            else:
+                angle_deg, angle_x_deg = chief_ray_angle_deg(state, light), 0.0
             converted.append(
                 ObjectPoint(
-                    height_y_mm=height_mm,
+                    height_x_mm=-distance_mm * float(np.tan(np.radians(angle_x_deg))) + 0.0,
+                    height_y_mm=-distance_mm * float(np.tan(np.radians(angle_deg))) + 0.0,
                     wavelength_nm=light.wavelength_nm,
                     colour=light.colour,
                 )
@@ -170,7 +413,9 @@ def set_finite_object(state: OpticalState, finite: bool) -> None:
         else:
             converted.append(
                 BeamField(
-                    angle_deg=angle_deg, wavelength_nm=light.wavelength_nm, colour=light.colour
+                    angle_deg=chief_ray_angle_deg(state, light),
+                    wavelength_nm=light.wavelength_nm,
+                    colour=light.colour,
                 )
             )
     state.fields = converted

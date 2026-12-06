@@ -2,14 +2,16 @@
 
 ``PlaneGuide`` shows the focal points of the lens or assembly under the pointer (or
 selected), each tagged with its distance from the glass. While something is dragged or being
-placed, it shows every plane it could be put on, and snaps to one when a point of what is
+placed, it shows every plane it could be put on, and the moving lens's own focal points (with
+their distances), which move with it. It snaps to a plane when a point of what is
 moving comes within SNAP_DISTANCE_PX of it (``core.key_planes``). Holding Alt (Option on a
 Mac) moves freely. The planes are worked out when a drag starts, not on every movement.
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from collections.abc import Sequence
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
 import pyqtgraph as pg
@@ -18,7 +20,7 @@ from PyQt6.QtWidgets import QApplication
 
 from raycrafter import palette
 from raycrafter.core import key_planes
-from raycrafter.core.key_planes import FOCUS, Anchor, KeyPlane
+from raycrafter.core.key_planes import FOCUS, SOURCE, Anchor, KeyPlane
 from raycrafter.core.state import AnyElement, PlacedLens
 from raycrafter.gui.tag_labels import TagLabel
 
@@ -28,7 +30,7 @@ if TYPE_CHECKING:
 SNAP_DISTANCE_PX = 8
 MARK_HEIGHT_FRACTION = 0.3  # of the y range above the axis: how far a mark reaches up and down
 MARK_Z_VALUE = 25  # above the rays, below the captions
-PLANE_ANCHOR = [Anchor(0.0, "it")]  # of the source or image plane
+PLANE_ANCHOR = [Anchor(0.0, "it")]  # of the source, image or evaluation plane
 
 
 @dataclass
@@ -40,6 +42,19 @@ class _Moving:
     planes: list[KeyPlane]
     changes_foci: bool  # True for lenses: foci behind them move with them
     snapped: str = ""  # what is snapped to what, in words; empty when free
+    # The element the pointer holds, and its focal points (or its assembly's) as they were
+    # when its front was at ``start_z``: they move with it, and are not worked out again.
+    leader: AnyElement | None = None
+    own_planes: Sequence[KeyPlane] = ()
+    start_z: float = 0.0
+    leader_shown: bool = True  # False while a ghost is not on the plot
+
+    def own_planes_now(self) -> list[KeyPlane]:
+        """The moving element's focal points where it is now."""
+        if self.leader is None or not self.leader_shown:
+            return []
+        shift = self.leader.z - self.start_z
+        return [replace(plane, z_mm=plane.z_mm + shift) for plane in self.own_planes]
 
 
 class PlaneGuide:
@@ -78,6 +93,9 @@ class PlaneGuide:
             anchors=key_planes.anchors(state, element_index),
             planes=key_planes.targets(state, moving_indices),
             changes_foci=any(isinstance(state.elements[i], PlacedLens) for i in moving_indices),
+            leader=state.elements[element_index],
+            own_planes=key_planes.focal_planes(state, key_planes.lens_unit(state, element_index)),
+            start_z=state.elements[element_index].z,
         )
 
     def start_placement(self, new_elements: list[AnyElement]) -> None:
@@ -88,16 +106,25 @@ class PlaneGuide:
             anchors=key_planes.new_element_anchors(state, new_elements[0]),
             planes=key_planes.targets(state),
             changes_foci=any(isinstance(element, PlacedLens) for element in new_elements),
+            leader=new_elements[0],
+            own_planes=key_planes.new_element_focal_planes(state, new_elements[0]),
+            start_z=new_elements[0].z,
+            leader_shown=False,
         )
         self.update()  # show the targets before the pointer reaches the plot
 
     def start_plane_drag(self, key: str) -> None:
-        """The source or image plane is being dragged."""
+        """The source, image or evaluation plane is being dragged."""
         if self.moving is not None and self.moving.key == key:
             return
         state = self.view.model.state
-        # The source plane moves the foci; the image plane changes nothing.
-        planes = key_planes.targets(state)
+        if key == "evaluation":  # only where the evaluation plane may go (#245)
+            planes = key_planes.evaluation_plane_targets(state)
+            self.moving = _Moving(key, PLANE_ANCHOR, planes, changes_foci=False)
+            return
+        # The source plane moves the foci; the image plane changes nothing. Neither of the two
+        # is put on the source plane itself.
+        planes = [plane for plane in key_planes.targets(state) if plane.kind != SOURCE]
         if key == "source":
             planes = [plane for plane in planes if plane.kind != FOCUS]
         self.moving = _Moving(key, PLANE_ANCHOR, planes, changes_foci=False)
@@ -113,12 +140,13 @@ class PlaneGuide:
             return front_z
         planes = moving.planes
         if moving.changes_foci:
-            # Only a focus made in front of where the lens would go stays put.
+            # Only a focus made in front of where the lens would go stays put, and a source
+            # plane locked to a lens in front of there.
             elements = self.view.model.state.elements
             planes = [
                 plane
                 for plane in planes
-                if plane.kind != FOCUS
+                if not (plane.kind == FOCUS or (plane.kind == SOURCE and plane.element_indices))
                 or (
                     plane.element_indices[0] < len(elements)
                     and elements[plane.element_indices[0]].back_z <= front_z
@@ -134,9 +162,21 @@ class PlaneGuide:
         return snapped_z
 
     def arrived(self, wanted_z: float, actual_z: float) -> None:
-        """Say that nothing is snapped if what moved could not get where it was put."""
-        if self.moving is not None and abs(wanted_z - actual_z) > key_planes.MOVE_TOLERANCE_MM:
+        """What moves has been put somewhere: say that nothing is snapped if it could not get
+        where it was put, and redraw the marks, its own focal points among them."""
+        if self.moving is None:
+            return
+        if abs(wanted_z - actual_z) > key_planes.MOVE_TOLERANCE_MM:
             self.moving.snapped = ""
+        self.moving.leader_shown = True
+        self.update()
+
+    def hide_own_planes(self) -> None:
+        """The ghost being placed has left the plot: its focal points go with it."""
+        if self.moving is not None and self.moving.leader_shown:
+            self.moving.leader_shown = False
+            self.moving.snapped = ""
+            self.update()
 
     def stop(self) -> None:
         """The drag or placement is over."""
@@ -147,10 +187,12 @@ class PlaneGuide:
     # ------------------------------------------------------------------ drawing
 
     def update(self) -> None:
-        """Mark what is relevant now: every target while something moves, otherwise the
-        focal points of the lens or assembly under the pointer or selected."""
+        """Mark what is relevant now: while something moves, every target and its own focal
+        points; otherwise the focal points of the lens or assembly under the pointer or
+        selected."""
         if self.moving is not None:
-            self._draw(self.moving.planes, with_distances=False)
+            own = self.moving.own_planes_now()
+            self._draw(self.moving.planes + own, measured=own)
             if not self.moving.snapped:
                 self.snap_curve.setData([], [])
                 self.snap_tag.hide()
@@ -163,9 +205,10 @@ class PlaneGuide:
             planes = key_planes.focal_planes(state, key_planes.lens_unit(state, index))
         self.snap_curve.setData([], [])
         self.snap_tag.hide()
-        self._draw(planes, with_distances=True)
+        self._draw(planes, measured=planes)
 
-    def _draw(self, planes: list[KeyPlane], with_distances: bool) -> None:
+    def _draw(self, planes: list[KeyPlane], measured: list[KeyPlane]) -> None:
+        """Mark the planes, tagging those in ``measured`` with their distance from the glass."""
         (z_min, z_max), (y_min, y_max) = self.view.getPlotItem().vb.viewRange()
         reach = MARK_HEIGHT_FRACTION * y_max
         z_points, y_points = [], []
@@ -180,7 +223,7 @@ class PlaneGuide:
         rows: list[list[tuple[float, float]]] = []  # (left, right) px of the tags in each row
         for tag, plane in zip(self.tags, sorted(planes, key=lambda each: each.z_mm)):
             text = plane.symbol
-            if with_distances and plane.distance_mm is not None:
+            if plane in measured and plane.distance_mm is not None:
                 text += f" {abs(plane.distance_mm):.2f} mm"
             # A plane out of view is named at the edge, with an arrow towards it.
             if plane.z_mm > z_max:

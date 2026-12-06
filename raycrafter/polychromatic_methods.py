@@ -44,6 +44,8 @@ class PolychromaticMethods:
 
         def _state(self, field_index: int | None = None) -> OpticalState: ...
 
+        def _evaluated(self, field_index: int | None = None) -> OpticalState: ...
+
     def polychromatic_spot(self, field_index: int | None = None) -> PolychromaticSpotResult:
         """The spot on the image plane at every wavelength, together.
 
@@ -57,7 +59,7 @@ class PolychromaticMethods:
         ValueError
             If there is no such field.
         """
-        return compute_polychromatic_spot(self._state(field_index))
+        return compute_polychromatic_spot(self._evaluated(field_index))
 
     def polychromatic_mtf(self, field_index: int | None = None) -> PolychromaticMtfResult:
         """The MTF for all the wavelengths together, on the current image plane.
@@ -71,7 +73,7 @@ class PolychromaticMethods:
         ValueError
             If there is no such field.
         """
-        return compute_polychromatic_mtf(self._state(field_index))
+        return compute_polychromatic_mtf(self._evaluated(field_index))
 
     def focal_shift(
         self, field_index: int | None = None, points: int = FOCAL_SHIFT_POINTS
@@ -94,4 +96,4 @@ class PolychromaticMethods:
         ValueError
             If there is no such field, or the number of points is out of range.
         """
-        return compute_focal_shift(self._state(field_index), points=points)
+        return compute_focal_shift(self._evaluated(field_index), points=points)

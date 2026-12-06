@@ -16,7 +16,9 @@ from optiland.fileio import load_zemax_file
 from raycrafter.core import OpticalModel
 from raycrafter.core.examples import basic_microscope
 from raycrafter.core.field_colours import field_colours
+from raycrafter.core.materials import WATER
 from raycrafter.core.optic_builder import build_optic
+from raycrafter.core.prescription import model_glass_name
 from raycrafter.core.ray_launch import launch_rays, pupil_points, trace_rays
 from raycrafter.core.state import ColourRule, ObjectPoint
 from raycrafter.core.zmx_export import save_zmx
@@ -214,13 +216,11 @@ def test_each_object_point_is_traced_as_optiland_traces_the_file(
     assert state.elements[0].z - state.source_z == pytest.approx(OBJECT_DISTANCE_MM)
     chief_error = np.abs(np.array(chief) - np.array(optiland_chief)).max(axis=1)
     marginal_error = np.abs(np.array(marginal) - np.array(optiland_marginal)).max(axis=1)
-    # The chief rays and the on-axis marginal ray (which sets the NA) are Optiland's. The
-    # cone of an off-axis point is symmetric about its chief ray in sine, as an object NA is
-    # defined, while Optiland's marginal ray goes through the pupil's edge: they differ by up to
-    # 0.023 mm of 10 mm at the image here.
+    # The chief rays and the on-axis marginal ray (which sets the NA) are Optiland's, and so is
+    # the marginal ray of an off-axis point: both go to the edge of the entrance pupil (#220;
+    # a round cone about the chief ray differed by up to 0.023 mm of 10 mm at the image).
     assert chief_error.max() < 1e-6
-    assert marginal_error[0] < 1e-6
-    assert marginal_error.max() < 0.03
+    assert marginal_error.max() < 1e-6
 
 
 def test_fields_in_x_and_negative_heights_are_traced_as_optiland_traces_them(tmp_path):
@@ -322,19 +322,51 @@ def test_a_floating_stop_in_air_is_filled_and_the_chief_rays_pass_its_centre(tmp
     assert np.abs(np.array(marginal) - np.array(optiland_marginal)).max() < 1.0
 
 
-def test_a_stop_behind_the_lens_that_is_not_filled_is_reported_with_how_far_off_the_chief_ray_is(
+def test_a_stop_behind_the_lens_is_filled_with_an_object_na_too_and_the_chief_rays_pass_its_centre(
     tmp_path,
 ):
+    # Until #204 only a floating stop was filled; an object NA left the chief rays aimed at the
+    # first lens's centre, up to 0.118 mm off the stop's, so the chief rays landed 0.023 mm off
+    # Optiland's. An interior stop is now always filled: they are Optiland's to 3.4e-7 mm.
     zmx_path = stop_behind_the_lens(tmp_path, aperture_line="OBNA 0.05 0 0")
-    state, notes, (chief, optiland_chief), _ = check_against_optiland(zmx_path)
+    state, notes, (chief, optiland_chief), (marginal, optiland_marginal) = check_against_optiland(
+        zmx_path
+    )
+
+    assert state.fields_fill_stop
+    assert not any("chief rays" in note for note in notes)
+    assert np.abs(np.array(chief) - np.array(optiland_chief)).max() < 1e-5  # 3.4e-7 measured
+    # Optiland's rays go through the paraxial pupil, ours fill the real stop: 0.018 mm apart.
+    assert np.abs(np.array(marginal) - np.array(optiland_marginal)).max() < 0.05
+
+
+def test_a_stop_in_front_of_the_first_lens_is_not_filled_and_the_chief_ray_miss_is_reported(
+    tmp_path,
+):
+    # The one case the importer still measures (it was also the case for a stop behind the lens
+    # before #204): the stop 50 mm in front of the lens, so Zemax's chief rays cross the lens off
+    # its centre, where RayCrafter aims them.
+    path = Path(write_singlet(tmp_path, "OBNA 0.05 0 0", stop_surface=""))
+    text = path.read_text().replace(
+        "DISZ 150.0\nSURF 1\n",
+        "DISZ 100.0\nSURF 1\n  STOP\n"
+        "  TYPE STANDARD\n  CURV 0.0\n  DIAM 4 0 0 0 1\n  DISZ 50\nSURF 2\n",
+        1,
+    )
+    text = text.replace(
+        "SURF 2\n  TYPE STANDARD\n  CURV -0.02", "SURF 3\n  TYPE STANDARD\n  CURV -0.02"
+    )
+    text = text.replace(
+        "SURF 3\n  TYPE STANDARD\n  CURV 0.0\n  DISZ 0",
+        "SURF 4\n  TYPE STANDARD\n  CURV 0.0\n  DISZ 0",
+    )
+    path.write_text(text)
+    state, notes = load_state(str(path))
 
     assert not state.fields_fill_stop
     (note,) = [note for note in notes if "chief rays" in note]
-    assert "centre of the first lens (surface 1)" in note and "up to 0.118 mm" in note
-    assert "stop is elsewhere (surface 3)" in note
-    # The note is right about the cost: the chief rays land at the image a little off Optiland's.
-    off_mm = np.abs(np.array(chief) - np.array(optiland_chief)).max()
-    assert 0.0 < off_mm < 0.05  # 0.023 mm measured, at an image height of 1 mm
+    assert "centre of the first lens (surface 2)" in note and "up to 2.5 mm" in note
+    assert "stop is elsewhere (surface 1)" in note and "in front of it" in note
 
 
 def stop_behind_the_lens(tmp_path: Path, aperture_line: str) -> str:
@@ -350,14 +382,43 @@ def stop_behind_the_lens(tmp_path: Path, aperture_line: str) -> str:
     return str(path)
 
 
-def test_an_object_in_a_glass_is_refused(tmp_path):
+def object_in_glass(tmp_path: Path, glass_line: str) -> str:
+    """The singlet with its object in the glass given (a GLAS line's text)."""
     path = Path(write_singlet(tmp_path))
     path.write_text(
-        path.read_text().replace("DISZ 150.0\n", "DISZ 150.0\n  GLAS WATER 0 0 1.33 55\n", 1)
+        path.read_text().replace("DISZ 150.0\n", f"DISZ 150.0\n  GLAS {glass_line}\n", 1)
+    )
+    return str(path)
+
+
+def test_an_object_in_a_model_glass_is_in_a_medium_and_its_rays_are_optilands(tmp_path):
+    # The file's OBNA is the NA in the glass, n sin(theta): so is RayCrafter's.
+    zmx_path = object_in_glass(tmp_path, "___BLANK 1 0 1.4 60 0 0 0 0 0 0")
+    state, notes, (chief, optiland_chief), (marginal, optiland_marginal) = check_against_optiland(
+        zmx_path
     )
 
-    with pytest.raises(ZmxImportError, match="object is in a glass \\(WATER\\)"):
-        load_state(str(path))
+    assert state.source_medium == model_glass_name(1.4, 60.0)
+    assert state.fields[0].numerical_aperture == pytest.approx(0.05, rel=1e-6)
+    assert any("the object is in Custom" in note for note in notes)
+    # RayCrafter's model glass is Zemax's formula (#240); Optiland's reader uses its own Abbe
+    # model, whose index differs by ~1e-6, so the chief rays agree to a few 1e-6 mm and the marginal to ~1e-5.
+    assert np.abs(np.array(chief) - np.array(optiland_chief)).max() < 5e-6
+    # The on-axis marginal ray sets the NA (the off-axis ones differ, see the test above).
+    assert np.abs(np.array(marginal[0]) - np.array(optiland_marginal[0])).max() < 2e-5
+
+
+def test_an_object_in_water_is_in_the_built_in_medium(tmp_path):
+    state, _ = load_state(object_in_glass(tmp_path, "WATER 0 0 1.33 55"))
+
+    assert state.source_medium == WATER
+    # n sin(theta) with RayCrafter's water, whose index is 0.1 % from the one Optiland took.
+    assert state.fields[0].numerical_aperture == pytest.approx(0.05, rel=3e-3)
+
+
+def test_an_object_in_a_catalogue_glass_is_refused(tmp_path):
+    with pytest.raises(ZmxImportError, match="object is in a glass .* cannot hold as a medium"):
+        load_state(object_in_glass(tmp_path, "N-BK7 0 0 1.5 64"))
 
 
 def test_a_virtual_object_is_still_a_converging_beam(tmp_path):

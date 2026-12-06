@@ -13,10 +13,19 @@ TITLE_BAR_ALLOWANCE_PX = 30  # the window's own title bar, above the size it is 
 
 
 def fit_to_screen(window: QWidget, available: QRect) -> None:
-    """Shrink a window that would open larger than ``available``, the usable part of the screen."""
-    window.resize(
-        min(window.width(), available.width()),
-        min(window.height(), available.height() - TITLE_BAR_ALLOWANCE_PX),
+    """Shrink a window that would open larger than ``available``, the usable part of the
+    screen, and put it inside that part: centred across, its title bar just below the top.
+
+    ``MainWindow`` calls this before it builds its menus. On macOS ``menuBar()`` creates the
+    native window; at Qt's default place, (0, 0), its title bar was above the screen and Qt
+    warned "Window position ... outside any known screen".
+    """
+    width = min(window.width(), available.width())
+    height = min(window.height(), available.height() - TITLE_BAR_ALLOWANCE_PX)
+    window.resize(width, height)
+    window.move(
+        available.x() + (available.width() - width) // 2,
+        available.y() + TITLE_BAR_ALLOWANCE_PX,
     )
 
 
@@ -52,7 +61,6 @@ def main() -> None:
     print("Setting up the optical system...", flush=True)
     with announce_numba_compilation():
         window = MainWindow()
-    fit_to_screen(window, app.primaryScreen().availableGeometry())
     window.show()
 
     # An AI agent can drive this window through the MCP server (raycrafter-mcp), unless the

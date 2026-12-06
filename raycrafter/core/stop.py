@@ -10,10 +10,10 @@ one aperture, one lens or nothing (the default): ``is_stop`` on the element.
   it; otherwise at its front surface.
 
 With ``OpticalState.fields_fill_stop`` on, every field is launched so that its rays fill the
-stop (``ray_launch`` aims them): a beam keeps its angle and vergence, and the stop sets its
-offset and width; an object point keeps its position, and the stop sets its direction and
-cone. The chief ray passes through the centre of the stop. With the setting off, or no stop,
-rays are launched as the fields describe them.
+stop, or ``stop_fill_fraction`` of its radius (``ray_launch`` aims them): a beam keeps its
+angle and vergence, and the stop sets its offset and width; an object point keeps its
+position, and the stop sets its direction and cone. The chief ray passes through the centre
+of the stop. With the setting off, or no stop, rays are launched as the fields describe them.
 
 A complete design brings its stop with it: put on a bench with no stop, it becomes the stop
 and the fields fill it (``take_up_own_stop``).
@@ -27,12 +27,25 @@ import copy
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
 
-from raycrafter.core.state import AnyElement, OpticalState, PlacedAperture, PlacedLens, PlacedMirror
+from raycrafter.core.evaluation_plane import cut_off
+from raycrafter.core.state import (
+    AnyElement,
+    EvaluatedState,
+    OpticalState,
+    PlacedAperture,
+    PlacedLens,
+    PlacedMirror,
+)
 
 # Rays are aimed this fraction of the way to the stop's edge, so that the outermost ones, which
 # are solved only to a tolerance (``ray_launch.AIM_TOLERANCE``), never end up outside it,
-# where they would be blocked. It must be nearer the edge than 1 by more than any tolerance.
-STOP_FILL_FRACTION = 1.0 - 2e-5
+# where they would be blocked. It must be nearer the edge than 1 by more than any aiming
+# tolerance (``test_stop_fill_fraction`` checks), and as near as that allows: Zemax's outermost
+# rays are at exactly the edge, and a ray pairs with Zemax's only as well as it is aimed there
+# (an inset of 2e-5 showed as a 1e-6 error in slope and 2e-3 % in F/#, #239).
+STOP_FILL_FRACTION = 1.0 - 1e-7
+# The user's fraction of the stop's radius that the fields fill (``OpticalState.stop_fill_fraction``).
+STOP_FILL_RANGE = (0.05, 1.0)
 
 
 @dataclass(frozen=True)
@@ -42,11 +55,25 @@ class FilledStop:
     element_index: int
     surface_index: int  # of its surface in the optical system (the object is 0)
     radius_mm: float
+    fill_fraction: float = 1.0  # of that radius, which the fields' rays fill
+
+    @property
+    def filled_radius_mm(self) -> float:
+        """The radius (mm) the outermost rays are meant to reach at the stop."""
+        return self.fill_fraction * self.radius_mm
 
 
 def stop_index(state: OpticalState) -> int | None:
     """The index of the element that is the stop, or None."""
     return next((index for index, element in enumerate(state.elements) if element.is_stop), None)
+
+
+def stop_holder(state: OpticalState) -> OpticalState:
+    """The design that holds the stop: the whole design for one cut off at the evaluation plane
+    (its stop may lie behind the plane, so not be in the cut-off design), else ``state``."""
+    if isinstance(state, EvaluatedState) and state.whole_design is not None:
+        return state.whole_design
+    return state
 
 
 def stop_surface_number(element: AnyElement) -> int:
@@ -152,6 +179,33 @@ def set_fields_fill_stop(state: OpticalState, fill: bool) -> None:
     state.fields_fill_stop = bool(fill)
 
 
+def check_stop_fill_fraction(fraction: float) -> None:
+    """ValueError, in words for the user, unless ``fraction`` is from 0.05 to 1."""
+    low, high = STOP_FILL_RANGE
+    if not low <= fraction <= high:
+        raise ValueError(
+            f"The fraction of the stop that the fields fill must be from {low:g} to {high:g}, "
+            f"not {fraction!r}"
+        )
+
+
+def set_stop_fill_fraction(state: OpticalState, fraction: float) -> None:
+    """Make the fields' rays fill this fraction (0.05 to 1) of the stop's radius.
+
+    It takes effect while the fields fill the stop (``fields_fill_stop``); 1 fills it all.
+    The rays' pupil is then ``fraction`` times the stop's, so a beam's width at the source
+    plane, an object point's NA and a Gaussian beam's edge (``beam_profile``) are that much
+    smaller; the f-number follows the beam that gets through, so it grows as 1 / fraction.
+
+    Raises
+    ------
+    ValueError
+        If ``fraction`` is out of range. Nothing is changed then.
+    """
+    check_stop_fill_fraction(fraction)
+    state.stop_fill_fraction = float(fraction)
+
+
 def with_stop_filled(state: OpticalState) -> OpticalState:
     """A copy of the bench whose fields fill the stop: the one chosen, else the first lens
     (at its own stop, or its front), which stands in with none chosen. The bench must have a
@@ -160,6 +214,10 @@ def with_stop_filled(state: OpticalState) -> OpticalState:
     For the analyses that need the whole of the aperture lit, whatever the fields describe
     (the teaching overlays, relative illumination).
     """
+    if isinstance(state, EvaluatedState) and state.whole_design is not None:
+        # The stop may be behind the evaluation plane: fill it in the whole design, then cut.
+        # The result's stop is in its ``whole_design`` (``stop_holder``), not in the cut design.
+        return cut_off(with_stop_filled(state.whole_design), state.image_z)
     stopped = copy.deepcopy(replace(state, imported_from=None))
     index = stop_index(stopped)
     if index is None:
@@ -168,7 +226,32 @@ def with_stop_filled(state: OpticalState) -> OpticalState:
             index = stopped.elements.index(stopped.lenses[0])
         set_stop(stopped, index)
     stopped.fields_fill_stop = True
+    stopped.stop_fill_fraction = 1.0  # the whole of it lit, whatever the fields describe
     return stopped
+
+
+def aiming_design(state: OpticalState) -> OpticalState:
+    """The design whose stop the fields fill: the whole design for one cut off at its evaluation
+    plane (``EvaluatedState``) whose filled stop lies behind the plane, else ``state`` itself.
+
+    The rays are then aimed by the whole design and traced through the cut-off one
+    (``ray_launch.launch_fields``), so a stop behind the plane still sets the pupil (#245).
+    """
+    if (
+        isinstance(state, EvaluatedState)
+        and state.whole_design is not None
+        and state.fields_fill_stop
+        and filled_stop(state) is None
+        and filled_stop(state.whole_design) is not None
+    ):
+        return state.whole_design
+    return state
+
+
+def aimed_stop(state: OpticalState) -> FilledStop | None:
+    """The stop the fields are aimed at, counted in ``aiming_design(state)``; None if they are
+    launched as described."""
+    return filled_stop(aiming_design(state))
 
 
 def filled_stop(state: OpticalState) -> FilledStop | None:
@@ -180,4 +263,5 @@ def filled_stop(state: OpticalState) -> FilledStop | None:
         element_index=index,
         surface_index=state.surface_range(index)[0] + stop_surface_number(state.elements[index]),
         radius_mm=stop_radius_mm(state.elements[index]),
+        fill_fraction=state.stop_fill_fraction,
     )

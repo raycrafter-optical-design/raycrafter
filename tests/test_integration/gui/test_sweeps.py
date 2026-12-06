@@ -5,6 +5,7 @@ import pyqtgraph as pg
 import pytest
 
 from raycrafter.core.back_aperture import back_aperture_index
+from raycrafter.core.plot_geometry import F_NUMBER_HELP
 from raycrafter.core.state import BeamField
 from raycrafter.gui.main_window import MainWindow
 from raycrafter.gui.sweep_panels import NO_BACK_APERTURE_TITLE
@@ -127,7 +128,7 @@ def test_marking_the_back_aperture_can_be_undone(window):
 def test_a_collimated_output_takes_the_place_of_the_image_readouts(window):
     status = window.status_label
     assert "RMS=" in status.text() and "Collimated" not in status.text()
-    assert status.toolTip() == ""
+    assert status.toolTip() == F_NUMBER_HELP  # the f-number's, until the output is collimated
 
     window.model.delete_element(0)
     window.model.insert_element(window.model.make_paraxial_lens(100.0, 50.0, 25.4))

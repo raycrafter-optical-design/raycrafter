@@ -40,9 +40,9 @@ from PyQt6.QtWidgets import (
 )
 
 from raycrafter.core.replacement import SAME_FOCAL_LENGTH_TOLERANCE
-from raycrafter.gui.current_first_combo import CurrentFirstComboBox
+from raycrafter.gui.bar_controls import drop_down, group, page_row
 from raycrafter.gui.range_slider import RangeSlider
-from raycrafter.gui.style import CONTEXT_BAR_BOX_HEIGHT_PX, MEDALLION_BUTTON_SIZE_PX
+from raycrafter.gui.style import MEDALLION_BUTTON_SIZE_PX
 from raycrafter.gui.tool_icons import ITALIC_F, lens_sign_icon
 from raycrafter.lenscatalog.catalog import DESIGN_CATEGORIES, CatalogEntry, LensCatalog
 from raycrafter.lenscatalog.selection import (
@@ -207,19 +207,17 @@ class LensFilterControls(QWidget):
         )
         self.diameter_slider.setToolTip("Range of lens diameter shown")
 
-        self.coating_combo = CurrentFirstComboBox()
+        self.coating_combo = drop_down(COATING_COMBO_WIDTH_PX)
         self.coating_combo.addItem("Suits the beams", SUITS_BEAMS)  # see set_design_wavelengths
         self.coating_combo.addItem(ALL_COATINGS, None)
-        self.coating_combo.setFixedWidth(COATING_COMBO_WIDTH_PX)
         self.coating_combo.setToolTip("Coating")
 
-        self.vendor_combo = CurrentFirstComboBox()
+        self.vendor_combo = drop_down(VENDOR_COMBO_WIDTH_PX)
         if len(vendors) > 1:
             self.vendor_combo.addItem(ALL_VENDORS, None)
         for vendor in vendors:
             self.vendor_combo.addItem(vendor, vendor)
         self.vendor_combo.setEnabled(len(vendors) > 1)
-        self.vendor_combo.setFixedWidth(VENDOR_COMBO_WIDTH_PX)
         self.vendor_combo.setToolTip("Vendor")
 
         focal_length_label = QLabel(ITALIC_F)
@@ -227,26 +225,15 @@ class LensFilterControls(QWidget):
         diameter_label_widget = QLabel("⌀")
         diameter_label_widget.setObjectName("diameterSign")
 
-        layout = QHBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(6)
-        layout.addWidget(self.hide_positive_button)
-        layout.addWidget(self.hide_negative_button)
-        layout.addSpacing(10)
-        layout.addWidget(focal_length_label)
-        layout.addWidget(self.focal_length_slider)
-        layout.addWidget(self.focal_length_text)
-        layout.addSpacing(4)
-        layout.addWidget(diameter_label_widget)
-        layout.addWidget(self.diameter_slider)
-        layout.addWidget(self.diameter_text)
-        layout.addSpacing(4)
+        layout = page_row(self)
+        layout.addWidget(group(self.hide_positive_button, self.hide_negative_button))
+        layout.addWidget(
+            group(focal_length_label, self.focal_length_slider, self.focal_length_text)
+        )
+        layout.addWidget(group(diameter_label_widget, self.diameter_slider, self.diameter_text))
         layout.addWidget(self.vendor_combo)
         layout.addWidget(self.coating_combo)
         layout.addStretch(1)
-
-        for combo in (self.vendor_combo, self.coating_combo):
-            combo.setFixedHeight(CONTEXT_BAR_BOX_HEIGHT_PX)  # as on the bar's other pages
 
         self.hide_positive_button.toggled.connect(self.changed.emit)
         self.hide_negative_button.toggled.connect(self.changed.emit)

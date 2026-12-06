@@ -16,6 +16,7 @@ from raycrafter.core.beam_profile import is_gaussian
 from raycrafter.core.named_designs import NamedDesign
 from raycrafter.core.state import BeamField, ColourRule, ObjectPoint, OpticalState
 from raycrafter.core.zmx_export import writes_gaussian_apodization
+from raycrafter.core.zmx_media import has_coated_window, uses_named_medium
 
 # A difference smaller than this between two fields' widths, vergences or offsets is none.
 _SAME = 1e-9
@@ -43,10 +44,16 @@ def left_out_of_zmx(state: OpticalState, named_designs: Sequence[NamedDesign] = 
     left_out += _fields_left_out(state)
     if state.assembly_names or any(element.assembly_id is not None for element in state.elements):
         left_out.append("which lenses form an assembly (they come back as separate lenses)")
+    if state.fields_fill_stop and state.stop_fill_fraction < 1.0:
+        left_out.append(
+            "that the fields fill only part of the stop (the file's pupil is the whole stop)"
+        )
     if state.detector is not None:
         left_out.append("the detector")
     if any(element.is_back_aperture for element in state.elements):
         left_out.append("the back aperture mark")
+    if state.evaluation_plane_separate:
+        left_out.append("the evaluation plane (the file's analyses are at its image plane)")
     if is_gaussian(state) and not writes_gaussian_apodization(state):
         left_out.append(
             "the Gaussian beam profile (its edge is the scan mirror, which is not in the file, "
@@ -54,6 +61,14 @@ def left_out_of_zmx(state: OpticalState, named_designs: Sequence[NamedDesign] = 
         )
     if state.scan_mirror.enabled:
         left_out.append("the scan mirror")
+    if uses_named_medium(state):
+        left_out.append(
+            "the exact dispersion of a medium or window material that Zemax does not hold under "
+            "RayCrafter's name (it is a model glass fitted to RayCrafter's index at the design's "
+            "wavelengths: Zemax's index agrees there, and is within about 1e-4 between them)"
+        )
+    if has_coated_window(state):
+        left_out.append("the coatings of windows")
     if named_designs:
         count = len(named_designs)
         left_out.append(f"the {count} named design{'s' if count != 1 else ''}")
@@ -63,9 +78,14 @@ def left_out_of_zmx(state: OpticalState, named_designs: Sequence[NamedDesign] = 
 def _fields_left_out(state: OpticalState) -> list[str]:
     """What of the fields a ZMX file loses: the beam is the selected field's, the rest is a list."""
     fields = state.fields
-    if len(fields) < 2 and not _uses_custom_colours(state):
-        return []  # one field is held whole, bar its offset
     left_out: list[str] = []
+    if _has_beam_round_across_itself(state):
+        left_out.append(
+            "that a tilted beam is round across itself (in the file it is round in the source "
+            "plane, so across itself it is narrower by the cosine of its angle to the axis)"
+        )
+    if len(fields) < 2 and not _uses_custom_colours(state):
+        return left_out  # one field is held whole, bar its offset and its roundness
     selected = state.selected_field
     beams = [field for field in fields if isinstance(field, BeamField)]
     if isinstance(selected, BeamField):
@@ -73,7 +93,7 @@ def _fields_left_out(state: OpticalState) -> list[str]:
             left_out.append("the widths of the fields other than the selected one")
         if any(abs(beam.vergence_dioptres - selected.vergence_dioptres) > _SAME for beam in beams):
             left_out.append("the vergences of the fields other than the selected one")
-    if any(abs(beam.offset_mm) > _SAME for beam in beams):
+    if any(abs(beam.offset_mm) > _SAME or abs(beam.offset_x_mm) > _SAME for beam in beams):
         left_out.append("the fields' offsets")
     if _uses_custom_colours(state):
         left_out.append("the fields' colours")
@@ -83,6 +103,17 @@ def _fields_left_out(state: OpticalState) -> list[str]:
             "wavelength, plus an on-axis field for each other wavelength)"
         )
     return left_out
+
+
+def _has_beam_round_across_itself(state: OpticalState) -> bool:
+    """True if a tilted beam is round across itself and that changes the rays: it does not
+    while the fields fill the stop or the scan mirror is on (``BeamField.round_across_beam``)."""
+    if state.fields_fill_stop or state.scan_mirror.enabled:
+        return False
+    return any(
+        isinstance(light, BeamField) and light.round_across_beam and light.angle_to_axis_deg != 0.0
+        for light in state.fields
+    )
 
 
 def _uses_custom_colours(state: OpticalState) -> bool:

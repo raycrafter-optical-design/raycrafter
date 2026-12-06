@@ -1,6 +1,7 @@
 """GUI tests: focal point marks, snapping to key planes and the "Move to" menu (#77, #107)."""
 
 import pytest
+from PyQt6.QtCore import QPointF
 
 from raycrafter.core import key_planes
 from raycrafter.core.state import PlacedAperture
@@ -174,3 +175,64 @@ def test_tags_of_planes_that_coincide_are_stacked_not_hidden(window):
     for number, box in enumerate(boxes):
         for other in boxes[number + 1 :]:
             assert not box.adjusted(1, 3, -1, -3).intersects(other.adjusted(1, 3, -1, -3))
+
+
+def test_a_new_lens_snaps_its_front_focal_point_to_the_scanner(application):
+    """#260, #265: on a clean bench with a scan mirror."""
+    window = MainWindow()
+    window.show()
+    window.delete_element(0)
+    window.model.set_scan_mirror(enabled=True)
+    window.side_view.rebuild_element_graphics()
+    window.recompute_and_redraw()
+    application.processEvents()
+    side_view = window.side_view
+    lens = window.model.make_paraxial_lens(100.0, 100.0, 20.0)
+    side_view.start_placement([lens])
+    scanner_z = window.model.state.source_z
+
+    near = scene_point_on_axis(side_view, scanner_z + 100.0 + pixels_mm(window, 3))
+    side_view.move_ghost(side_view.placement, near)
+
+    assert lens.z == pytest.approx(scanner_z + 100.0)
+    assert side_view.guide.moving.snapped == "its F on the scanner"
+    side_view.on_scene_clicked(FakeClick(near))
+    assert window.model.state.source_z == scanner_z
+    assert window.model.state.elements[0].z == pytest.approx(scanner_z + 100.0)
+    window.close()
+
+
+def own_marks(window: MainWindow) -> list[tuple[str, float]]:
+    """The marks that carry a distance: those of what is moving, as (tag, z)."""
+    guide = window.side_view.guide
+    planes = sorted(guide.shown, key=lambda plane: plane.z_mm)
+    return [(text, plane.z_mm) for text, plane in zip(tag_texts(window), planes) if "mm" in text]
+
+
+def test_a_dragged_lens_shows_its_own_focal_points_which_move_with_it(window, application):
+    drag(window, 1, 280.0)
+    application.processEvents()  # the redraw that follows a movement keeps them
+    assert own_marks(window) == [
+        ("F 100.00 mm", pytest.approx(180.0)),
+        ("F′ 100.00 mm", pytest.approx(380.0)),
+    ]
+    drag(window, 1, 300.0)
+    assert [z for _text, z in own_marks(window)] == [pytest.approx(200.0), pytest.approx(400.0)]
+    window.side_view.on_element_drag_finished()
+    window.side_view.set_hovered_element(None)
+
+
+def test_a_lens_being_placed_shows_its_focal_points_while_its_ghost_is_shown(window):
+    side_view = window.side_view
+    lens = window.model.make_paraxial_lens(30.0, 100.0, 20.0)
+    side_view.start_placement([lens])
+    side_view.guide.hide_own_planes()  # wherever the pointer was when it started
+    assert own_marks(window) == []
+    side_view.move_ghost(side_view.placement, scene_point_on_axis(side_view, 200.0))
+    assert [z for _text, z in own_marks(window)] == [
+        pytest.approx(lens.z - 30.0),
+        pytest.approx(lens.z + 30.0),
+    ]
+    side_view.move_ghost(side_view.placement, QPointF(-50.0, -50.0))  # off the plot
+    assert own_marks(window) == []
+    side_view.cancel_placement()

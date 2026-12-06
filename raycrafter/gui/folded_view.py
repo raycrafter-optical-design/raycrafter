@@ -1,0 +1,280 @@
+"""The side view drawn folded, for looking at only (View > Folded side view, #156).
+
+``FoldedViewSwitch`` holds the menu item and puts the folded view in the side view's place.
+
+``FoldedSideView`` shows a design with fold mirrors as it would sit on the table: the path
+turns at each mirror. The geometry is ``raycrafter.core.folded_drawing``'s. It draws what the
+straight side view draws (lenses, apertures, mirrors, rays, axis, source and image planes,
+detector) in the same colours, taken from the side view so the two always agree, but nothing
+in it can be dragged or clicked: the bench is edited in the straight view, and the window
+switches back to it when an editing tool is chosen (``ToolActions.choose_tool``).
+
+The plot keeps equal scales on both axes, as a folded path must (the straight view stretches
+the height). A fold that turns the light out of the plane of the view cannot be drawn: a note
+says so in place of the drawing.
+"""
+
+from __future__ import annotations
+
+import numpy as np
+import pyqtgraph as pg
+from PyQt6.QtCore import Qt
+from PyQt6.QtGui import QAction, QPainterPath
+from PyQt6.QtWidgets import QGraphicsPathItem, QLabel, QMenu, QStackedWidget
+
+from raycrafter import palette
+from raycrafter.core.analysis import FastTrace
+from raycrafter.core.fold_path import is_folded
+from raycrafter.core.folded_drawing import FoldedDrawing, Polyline, folded_drawing
+from raycrafter.gui.lens_shapes import (
+    APERTURE_LINE_WIDTH_PX,
+    LENS_FILL_ALPHA,
+    MIRROR_LINE_WIDTH_PX,
+    NO_SIZE_LINE_WIDTH_PX,
+    PARAXIAL_LINE_WIDTH_PX,
+)
+from raycrafter.gui.style import colour_with_alpha, join_with_gaps, style_plot
+
+FIT_PADDING = 0.06  # room round the design, as a fraction of its size
+OUT_OF_PLANE_NOTE = (
+    "A fold mirror turns the light out of the plane of this view, so it cannot be drawn "
+    "folded here. View > Show 3D View shows it in space."
+)
+# Pen widths (px) of what the straight view draws with an InfiniteLine or its own items.
+PLANE_LINE_WIDTH_PX = 2
+IMAGE_LINE_WIDTH_PX = 3
+DETECTOR_LINE_WIDTH_PX = 6
+
+
+def _joined(pieces: list[Polyline]) -> tuple:
+    """Several polylines as one pair of arrays, with a gap (NaN) between pieces."""
+    return join_with_gaps([h for h, _v in pieces], [v for _h, v in pieces])
+
+
+def _present(*pieces: Polyline | None) -> list[Polyline]:
+    """Those of these polylines that are there (not None)."""
+    return [piece for piece in pieces if piece is not None]
+
+
+def _set_pieces(curve: pg.PlotCurveItem, pieces: list[Polyline]) -> None:
+    """Draw these polylines with one curve; none empties it."""
+    if pieces:
+        curve.setData(*_joined(pieces), connect="finite")
+    else:
+        curve.setData([], [])
+
+
+class FoldedSideView(pg.PlotWidget):
+    """A read-only drawing of the bench with its fold mirrors folded.
+
+    Call ``show_drawing`` with a ``FoldedDrawing`` and the side view (for its colours and ray
+    pens) after each trace while this view is shown.
+    """
+
+    def __init__(self) -> None:
+        super().__init__()
+        style_plot(self)
+        plot = self.getPlotItem()
+        plot.showGrid(x=False, y=False)
+        plot.getAxis("bottom").showLabel(False)
+        plot.getAxis("left").showLabel(False)
+        plot.setAspectLocked(True)  # a turned path must keep its angles
+        self.setToolTip("The bench drawn folded, to look at. Edit it in the straight view.")
+
+        # Each kind of thing is one item; elements get theirs per element (their colours differ).
+        self.axis_curve = pg.PlotCurveItem(
+            pen=pg.mkPen(palette.AXIS_LINE, width=1, style=Qt.PenStyle.DashLine)
+        )
+        self.source_curve = pg.PlotCurveItem(
+            connect="finite",
+            pen=pg.mkPen(palette.SOURCE, width=PLANE_LINE_WIDTH_PX, style=Qt.PenStyle.DashLine),
+        )
+        self.image_curve = pg.PlotCurveItem(
+            pen=pg.mkPen(palette.IMAGE, width=IMAGE_LINE_WIDTH_PX, style=Qt.PenStyle.DashLine)
+        )
+        self.detector_curve = pg.PlotCurveItem(
+            pen=pg.mkPen(palette.DETECTOR, width=DETECTOR_LINE_WIDTH_PX)
+        )
+        for item in (self.axis_curve, self.source_curve, self.image_curve, self.detector_curve):
+            plot.addItem(item)
+        self.element_items: list = []  # remade on each drawing: a handful of items
+        self.ray_curves: list[pg.PlotCurveItem] = []  # one per field
+
+        self.note = QLabel(OUT_OF_PLANE_NOTE, self)
+        self.note.setWordWrap(True)
+        self.note.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.note.hide()
+
+    def resizeEvent(self, event) -> None:
+        """Keep the out-of-plane note across the middle of the view."""
+        super().resizeEvent(event)
+        if not hasattr(self, "note"):  # pyqtgraph resizes the widget while it is being made
+            return
+        margin = self.width() // 6
+        self.note.setGeometry(margin, 0, self.width() - 2 * margin, self.height())
+
+    def show_drawing(self, drawing: FoldedDrawing, side_view, fit: bool = True) -> None:
+        """Draw a folded design.
+
+        Parameters
+        ----------
+        drawing : FoldedDrawing
+            From ``raycrafter.core.folded_drawing.folded_drawing``.
+        side_view : SideView
+            The straight side view, just updated: elements and rays take its colours and pens
+            (hover, highlight and the selected field's bold rays included).
+        fit : bool
+            Fit the axes to the design. False while something is being dragged, so the drawing
+            does not jump about under the changes.
+        """
+        plot = self.getPlotItem()
+        for item in self.element_items:
+            plot.removeItem(item)
+        self.element_items = []
+        self.note.setVisible(not drawing.in_side_plane)
+        if not drawing.in_side_plane:
+            for curve in (
+                self.axis_curve,
+                self.source_curve,
+                self.image_curve,
+                self.detector_curve,
+            ):
+                _set_pieces(curve, [])
+            for curve in self.ray_curves:
+                _set_pieces(curve, [])
+            return
+
+        for element in drawing.elements:
+            self._draw_element(
+                element.kind, element.bodies, element.lines, side_view, element.index
+            )
+        self._draw_rays(drawing.rays, side_view)
+        _set_pieces(self.axis_curve, _present(drawing.axis))
+        _set_pieces(self.source_curve, drawing.source)
+        _set_pieces(self.image_curve, _present(drawing.image))
+        _set_pieces(self.detector_curve, _present(drawing.detector))
+        if fit:
+            self.fit_to(drawing)
+
+    def _draw_element(self, kind: str, bodies, lines, side_view, index: int) -> None:
+        """One element in the side view's colour for it."""
+        plot = self.getPlotItem()
+        colour = side_view.element_colour(index)
+        if bodies:
+            path = QPainterPath()
+            for horizontal, vertical in bodies:
+                path.addPath(pg.arrayToQPath(horizontal, vertical, connect="all"))
+            path.setFillRule(Qt.FillRule.WindingFill)
+            fill = QGraphicsPathItem(path)
+            fill.setPen(pg.mkPen(None))
+            fill.setBrush(pg.mkBrush(colour_with_alpha(colour, LENS_FILL_ALPHA)))
+            plot.addItem(fill)
+            self.element_items.append(fill)
+        widths = {
+            "lens": 1.8,
+            "paraxial": PARAXIAL_LINE_WIDTH_PX,
+            "aperture": APERTURE_LINE_WIDTH_PX,
+            "no size": NO_SIZE_LINE_WIDTH_PX,
+            "mirror": MIRROR_LINE_WIDTH_PX,
+        }
+        style = Qt.PenStyle.DashLine if kind == "no size" else Qt.PenStyle.SolidLine
+        pen = pg.mkPen(colour, width=widths[kind], style=style)
+        if kind in ("aperture", "mirror"):
+            pen.setCapStyle(Qt.PenCapStyle.FlatCap)  # as the straight view draws them
+        outline = pg.PlotCurveItem(*_joined(lines), connect="finite", pen=pen)
+        plot.addItem(outline)
+        self.element_items.append(outline)
+
+    def _draw_rays(self, rays: list[list[Polyline]], side_view) -> None:
+        """Each field's rays with the pen and stacking of the side view's curve for it."""
+        plot = self.getPlotItem()
+        while len(self.ray_curves) < len(rays):
+            curve = pg.PlotCurveItem(connect="finite")
+            plot.addItem(curve)
+            self.ray_curves.append(curve)
+        while len(self.ray_curves) > len(rays):
+            plot.removeItem(self.ray_curves.pop())
+        for field_rays, curve, straight_curve in zip(rays, self.ray_curves, side_view.ray_curves):
+            _set_pieces(curve, field_rays)
+            curve.opts["antialias"] = straight_curve.opts.get("antialias", False)
+            curve.setPen(straight_curve.opts["pen"])
+            curve.setZValue(straight_curve.zValue())
+
+    def fit_to(self, drawing: FoldedDrawing) -> None:
+        """Fit the axes to the elements, axis and planes; not to the rays, which may spread
+        without limit after the last lens (as in the straight view)."""
+        pieces = [*drawing.source, *_present(drawing.axis, drawing.image, drawing.detector)]
+        for element in drawing.elements:
+            pieces += element.bodies + element.lines
+        horizontal, vertical = _joined(pieces)
+        self.getPlotItem().getViewBox().setRange(
+            xRange=(float(np.nanmin(horizontal)), float(np.nanmax(horizontal))),
+            yRange=(float(np.nanmin(vertical)), float(np.nanmax(vertical))),
+            padding=FIT_PADDING,
+        )
+
+
+class FoldedViewSwitch:
+    """View > Folded side view: shows the folded drawing in the side view's place, or the
+    straight side view again.
+
+    The item can be ticked only while the design has fold mirrors; it is unticked when the
+    last one goes. The drawing is redrawn only while it is shown, so the straight view's fast
+    path costs nothing more.
+
+    Parameters
+    ----------
+    window : MainWindow
+        Its model and side view are used; ``stack`` goes where the side view was.
+    """
+
+    def __init__(self, window) -> None:
+        self.window = window
+        self.view = FoldedSideView()
+        self.stack = QStackedWidget()
+        self.stack.addWidget(window.side_view)
+        self.stack.addWidget(self.view)
+        self.action: QAction | None = None
+
+    def add_menu_action(self, menu: QMenu) -> QAction:
+        """Add the checkable item to a menu (View) and return it."""
+        self.action = menu.addAction("Folded side view")
+        self.action.setCheckable(True)
+        self.action.setEnabled(False)  # until the design has a fold mirror
+        self.action.setToolTip(
+            "Draw the bench with its fold mirrors folded, to look at; edit it in the straight view"
+        )
+        self.action.toggled.connect(self._show)
+        return self.action
+
+    def is_shown(self) -> bool:
+        """True while the folded drawing is shown in place of the side view."""
+        return self.stack.currentWidget() is self.view
+
+    def show_straight(self) -> None:
+        """Go back to the straight side view, e.g. when a tool that edits on it is chosen."""
+        if self.action is not None:
+            self.action.setChecked(False)
+
+    def _show(self, folded: bool) -> None:
+        """Show the folded drawing (redrawn at the next update) or the straight view."""
+        self.stack.setCurrentWidget(self.view if folded else self.window.side_view)
+        if folded:
+            self.window.request_update()
+
+    def update(self, fast_trace: FastTrace, fit: bool) -> None:
+        """After a trace: enable the item if the design has fold mirrors (else untick it), and
+        redraw the folded drawing if it is shown. ``fit`` refits its axes (not while
+        dragging)."""
+        if self.action is None:
+            return
+        folded = is_folded(self.window.model.state)
+        self.action.setEnabled(folded)
+        if not folded:
+            self.show_straight()
+            return
+        if self.is_shown():
+            drawing = folded_drawing(
+                self.window.model.state, fast_trace.paths, fast_trace.aperture_open_diameters_mm
+            )
+            self.view.show_drawing(drawing, self.window.side_view, fit=fit)

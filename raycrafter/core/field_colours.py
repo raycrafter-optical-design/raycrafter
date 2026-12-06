@@ -103,7 +103,7 @@ def _ruled_value(light: AnyField, rule: ColourRule) -> tuple[float, ...]:
     if not isinstance(light, BeamField):
         values = (light.height_x_mm, light.height_y_mm)  # "angle" means position here
     elif rule == ColourRule.OFFSET:
-        values = (light.offset_mm,)
+        values = (light.offset_mm, light.offset_x_mm)
     else:
-        values = (light.angle_deg,)
+        values = (light.angle_deg, light.angle_x_deg)
     return tuple(round(value, EQUAL_VALUE_DECIMALS) for value in values)

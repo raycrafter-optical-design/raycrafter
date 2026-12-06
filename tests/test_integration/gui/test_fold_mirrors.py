@@ -1,4 +1,7 @@
-"""GUI tests: the fold mirror tool, its context bar page, menu, tags, picking and files (#154)."""
+"""GUI tests: the fold mirror tool, its context bar page, menu, tags, picking and files (#154),
+and the folded side view (#156)."""
+
+import time
 
 import numpy as np
 import pytest
@@ -131,7 +134,7 @@ def test_every_setting_is_edited_through_the_widgets(application):
 
     # The boxes shown are those of the shape.
     shown = lambda: [  # noqa: E731
-        key for key, box in settings.size_boxes.items() if not box.isHidden()
+        key for key, size_group in settings.size_groups.items() if not size_group.isHidden()
     ]
     assert shown() == ["diameter_mm"]
     assert settings.size_labels["diameter_mm"].text().startswith("minor")
@@ -546,9 +549,95 @@ def test_with_no_mirror_the_window_has_nothing_of_one(application):
     )
     assert all(isinstance(element, PlacedLens) for element in window.model.state.elements)
     texts = menu_texts(window, 0)
-    assert "Name…" not in texts and "Flip\tF" in texts
+    assert "Flip\tF" in texts  # (every element has "Name…" now, #109)
     assert "Aperture stop" in texts and "Back aperture" in texts
     window.tool_palette.tool_actions[Tool.MOVE].trigger()
     bar = window.context_bar
     assert bar.pages.currentWidget() is bar.empty_page.parentWidget()
+    window.close()
+
+
+# ----------------------------------------------------------------------- folded side view (#156)
+
+
+def test_the_folded_view_is_offered_only_with_a_mirror(application):
+    window = MainWindow()
+    window.show()
+    application.processEvents()
+    window.recompute_and_redraw()
+    assert not window.folded.action.isEnabled()
+    window.close()
+
+    window = window_with_a_placed_mirror(application)
+    assert window.folded.action.isEnabled()
+    assert not window.folded.is_shown()
+
+    window.folded.action.setChecked(True)
+    window.recompute_and_redraw()
+    assert window.folded.is_shown()
+    assert window.folded.stack.currentWidget() is window.folded.view
+
+    window.delete_element(1)  # the last mirror goes: back to the straight view
+    window.recompute_and_redraw()
+    assert not window.folded.action.isEnabled()
+    assert not window.folded.action.isChecked() and not window.folded.is_shown()
+    window.close()
+
+
+def test_the_folded_view_draws_the_light_turned_up_in_the_side_view_colours(application):
+    window = window_with_a_placed_mirror(application)  # at z = 200, turning the light up
+    window.folded.action.setChecked(True)
+    window.recompute_and_redraw()
+    view = window.folded.view
+    mirror_z = mirror_of(window).z
+
+    axis_horizontal, axis_vertical = view.axis_curve.getData()
+    drawn = np.isfinite(axis_horizontal)  # one curve may hold several pieces, NaN between
+    axis_horizontal, axis_vertical = axis_horizontal[drawn], axis_vertical[drawn]
+    assert axis_horizontal[-1] == pytest.approx(mirror_z)
+    assert axis_vertical[-1] == pytest.approx(window.model.state.image_z - mirror_z)
+    image_vertical = view.image_curve.getData()[1]
+    np.testing.assert_allclose(
+        image_vertical[np.isfinite(image_vertical)], window.model.state.image_z - mirror_z
+    )
+
+    ray_vertical = view.ray_curves[0].getData()[1]
+    assert np.nanmax(ray_vertical) > 0.9 * (window.model.state.image_z - mirror_z)
+    assert view.ray_curves[0].opts["pen"].color() == (
+        window.side_view.ray_curves[0].opts["pen"].color()
+    )
+    pens = [item.opts["pen"].color().name() for item in view.element_items if hasattr(item, "opts")]
+    assert palette.FOLD_MIRROR in pens
+    assert not view.note.isVisible()
+
+    mirror_of(window).turn_deg = 0.0  # away from the viewer: out of the plane
+    window.recompute_and_redraw()
+    assert view.note.isVisible()
+    assert view.element_items == []
+    window.close()
+
+
+def test_a_tool_that_edits_on_the_side_view_goes_back_to_the_straight_view(application):
+    window = window_with_a_placed_mirror(application)
+    window.folded.action.setChecked(True)
+    window.recompute_and_redraw()
+    for tool in (Tool.MOVE, Tool.ADD_FIELD):
+        window.tool_palette.tool_actions[tool].trigger()
+        assert window.folded.is_shown()
+    window.tool_palette.tool_actions[Tool.ADD_APERTURE].trigger()
+    assert not window.folded.is_shown() and not window.folded.action.isChecked()
+    window.close()
+
+
+def test_redrawing_the_folded_view_is_quick(application):
+    window = window_with_a_placed_mirror(application)
+    window.folded.action.setChecked(True)
+    fast_trace = window.model.trace_fast(0)
+    window.folded.update(fast_trace, fit=False)  # once to make the items
+    repeats = 20
+    start = time.perf_counter()
+    for _ in range(repeats):
+        window.folded.update(fast_trace, fit=False)
+    per_update_ms = (time.perf_counter() - start) * 1000 / repeats
+    assert per_update_ms < 15.0  # about 1 ms on a 2023 Mac
     window.close()

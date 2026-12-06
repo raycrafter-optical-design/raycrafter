@@ -35,6 +35,8 @@ It has no Qt code.
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 import numpy as np
 
 from raycrafter.core import analysis, gaps
@@ -55,6 +57,8 @@ FOCUS_CRITERIA = (FOCUS_ON_SPOT, FOCUS_ON_WAVEFRONT)
 FOCUS_SHRINK = 0.5  # a focus narrows the light to less than this much of what leaves the lenses
 FURTHEST_FOCUS_MM = 3000.0  # a focus further than this behind the last lens is none
 SAME_ANGLE_DEG = 1e-6  # beams closer in angle than this come in at one angle
+WAVEFRONT_FOCUS_STEPS = 6  # most steps of the search for the smallest RMS wavefront error
+WAVEFRONT_FOCUS_TOLERANCE_MM = 1e-5  # it stops when a step is shorter than this
 FURTHEST_IMAGE_MM = 10000.0  # a focus or image further along the axis than this is none
 TOO_LITTLE_LIGHT = "Too little light gets through to find a focus"
 
@@ -75,7 +79,7 @@ def focus_z(state: OpticalState, criterion: str = FOCUS_ON_SPOT) -> float:
     spot = analysis.trace_spot(state)
     if not spot.has_light:
         return state.image_z
-    if spot.position_x.size < MIN_FOCUS_RAYS:
+    if spot.measuring_ray_count < MIN_FOCUS_RAYS:
         raise ValueError(f"{TOO_LITTLE_LIGHT}, so the image plane was left where it is")
     best_z = real_focus_z(state, spot)
     if best_z is not None:
@@ -110,10 +114,21 @@ def _wavefront_focus_z(state: OpticalState) -> float:
     ValueError
         If the wavefront cannot be found, or is best at no plane behind the last lens.
     """
-    (wave,) = trace_wavefronts(state, [state.selected_field], SWEEP_PUPIL_SAMPLES)
-    if wave.unavailable_reason:
-        raise ValueError(f"{wave.unavailable_reason}, so the image plane was left where it is")
-    best_z = state.image_z + wave.best_focus_offset_mm()
+    best_z = state.image_z
+    for _step in range(WAVEFRONT_FOCUS_STEPS):
+        (wave,) = trace_wavefronts(
+            replace(state, image_z=best_z), [state.selected_field], SWEEP_PUPIL_SAMPLES
+        )
+        if wave.unavailable_reason:
+            raise ValueError(f"{wave.unavailable_reason}, so the image plane was left where it is")
+        offset_mm = wave.best_focus_offset_mm()
+        best_z += offset_mm
+        # The offset is exact for plane waves; with the exit pupil's sphere (c.wavefront) the
+        # sphere moves with the plane, so the step is repeated from the new plane.
+        if not state.last_back_z_ignoring_mirrors() < best_z <= FURTHEST_IMAGE_MM:  # or NaN
+            break
+        if abs(offset_mm) < WAVEFRONT_FOCUS_TOLERANCE_MM:
+            break
     if not state.last_back_z_ignoring_mirrors() < best_z <= FURTHEST_IMAGE_MM:  # also for NaN
         raise ValueError(
             "The wavefront error is smallest at no plane behind the last lens, so the image "
@@ -126,8 +141,13 @@ def has_one_beam_angle(state: OpticalState) -> bool:
     """True if the fields are beams that all come in at the same angle."""
     if state.has_finite_object:
         return False
-    angles = [light.angle_deg for light in state.fields if isinstance(light, BeamField)]
-    return max(angles) - min(angles) <= SAME_ANGLE_DEG
+    beams = [light for light in state.fields if isinstance(light, BeamField)]
+    angles = [light.angle_deg for light in beams]
+    angles_x = [light.angle_x_deg for light in beams]
+    return (
+        max(angles) - min(angles) <= SAME_ANGLE_DEG
+        and max(angles_x) - min(angles_x) <= SAME_ANGLE_DEG
+    )
 
 
 def behind_last_element_z(state: OpticalState) -> float:
@@ -149,7 +169,10 @@ def source_may_go_to_first_lens(state: OpticalState) -> bool:
     if state.source_gap_locked or state.has_finite_object or not state.lenses:
         return False
     return all(
-        light.angle_deg == 0.0 and light.offset_mm == 0.0 and light.vergence_dioptres == 0.0
+        light.angle_to_axis_deg == 0.0
+        and light.offset_mm == 0.0
+        and light.offset_x_mm == 0.0
+        and light.vergence_dioptres == 0.0
         for light in state.fields
         if isinstance(light, BeamField)
     )
@@ -216,7 +239,7 @@ def real_focus_z(state: OpticalState, spot: analysis.SpotResult) -> float | None
     The rays are straight lines in air, so where their RMS radius is smallest follows from
     their positions and slopes (``best_focus.best_offset_on_image``) with nothing traced again.
     """
-    if spot.position_x.size < MIN_FOCUS_RAYS:
+    if spot.measuring_ray_count < MIN_FOCUS_RAYS:
         return None
     offset_mm = best_offset_on_image(
         spot.image_shape,
@@ -245,7 +268,7 @@ def is_collimated(spot: analysis.SpotResult) -> bool:
     (they are straight behind the last lens), so that "Lock focus" costs no second trace.
     False with fewer than MIN_FOCUS_RAYS rays, as one ray spreads by no angle at all.
     """
-    if spot.position_x.size < MIN_FOCUS_RAYS:
+    if spot.measuring_ray_count < MIN_FOCUS_RAYS:
         return False
     directions = np.column_stack([spot.slope_x, spot.slope_y, np.ones_like(spot.slope_x)])
     return rms_divergence_urad(directions, spot.weight) < COLLIMATED_DIVERGENCE_URAD

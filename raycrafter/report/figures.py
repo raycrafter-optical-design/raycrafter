@@ -30,6 +30,7 @@ from raycrafter.core.back_aperture import has_no_size
 from raycrafter.core.beam_profile import airy_note
 from raycrafter.core.dispersion import compute_dispersion_spectrum
 from raycrafter.core.distortion import DistortionResult, compute_distortion
+from raycrafter.core.evaluation_plane import evaluated_state, evaluation_plane_text
 from raycrafter.core.field_colours import field_colours
 from raycrafter.core.field_sweep import (
     BackApertureResult,
@@ -49,7 +50,12 @@ from raycrafter.core.focus_curves import (
     compute_through_focus,
 )
 from raycrafter.core.fold_path import ORIENTED_PLOTS, image_orientation_text
-from raycrafter.core.image_surface import image_half_height_mm, image_profile
+from raycrafter.core.footprint_diagram import compute_footprint_diagram
+from raycrafter.core.image_surface import (
+    image_aperture_marks,
+    image_half_height_mm,
+    image_profile,
+)
 from raycrafter.core.mtf import MtfResult, compute_mtf
 from raycrafter.core.overlays import Annotations, compute_annotations
 from raycrafter.core.plot_geometry import (
@@ -332,6 +338,8 @@ def draw_ray_diagram(
         axes.axvline(state.image_z, color=palette.IMAGE, linewidth=1, linestyle=":", zorder=5)
         z, y = image_profile(state, image_half_height_mm(state))
         axes.plot(z, y, color=palette.IMAGE, linewidth=3, zorder=5)
+    for bar_z, bar_y in zip(*(array.reshape(-1, 2) for array in image_aperture_marks(state))):
+        axes.plot(bar_z, bar_y, color=palette.IMAGE, linewidth=5, solid_capstyle="butt", zorder=5)
     if state.detector is not None:  # a thicker bar as tall as its active area
         half_height = state.detector.half_height_mm
         axes.plot(
@@ -571,7 +579,7 @@ def draw_ray_fan(fan: RayFanResult) -> Figure:
         label="tangential",
     )
     axes.plot(
-        fan.pupil,
+        fan.pupil if fan.sagittal_pupil is None else fan.sagittal_pupil,
         fan.sagittal_error * 1000.0,
         color=palette.SAGITTAL,
         linewidth=2,
@@ -588,7 +596,7 @@ def draw_ray_fan(fan: RayFanResult) -> Figure:
 
 
 def draw_field_curvature(curvature: FieldCurvatureResult, current_angle: float) -> Figure:
-    """Best-focus shift against field angle; a dashed line marks the current beam angle. With
+    """Focus shift against field angle (as Zemax's plot); a dashed line marks the current beam angle. With
     nothing to show, the title says why."""
     figure, axes = new_axes(
         WIDE_FIGURE_SIZE, WIDE_MARGINS, "focus shift from image plane (mm)", "field angle (deg)"
@@ -703,7 +711,9 @@ def draw_footprint(state: OpticalState, result: FootprintResult) -> Figure:
         grid = result.grid_chief_ray_points
         axes.plot(*grid_polylines(grid[..., 0], grid[..., 1]), color=palette.FAINT, linewidth=0.8)
         for spot in result.scan_spots:
-            axes.scatter(spot.position_x, spot.position_y, s=2, color=palette.AIRY, linewidths=0)
+            axes.scatter(
+                spot.drawn_position_x, spot.drawn_position_y, s=2, color=palette.AIRY, linewidths=0
+            )
         chief_x, chief_y = result.scan_chief_ray_points.T
         axes.plot(chief_x, chief_y, color=palette.AIRY, linewidth=1, marker="o", markersize=2.5)
         for end in (0, -1):  # label the two ends of the scan with their angles
@@ -725,7 +735,9 @@ def draw_footprint(state: OpticalState, result: FootprintResult) -> Figure:
     for index in drawing_order + [selected_index]:
         spot = result.field_spots[index]
         colour = colours[index]
-        axes.scatter(spot.position_x, spot.position_y, s=5, color=colour, linewidths=0, zorder=3)
+        axes.scatter(
+            spot.drawn_position_x, spot.drawn_position_y, s=5, color=colour, linewidths=0, zorder=3
+        )
         axes.plot(
             *result.field_chief_ray_points[index],
             color=colour,
@@ -767,6 +779,16 @@ def draw_rms_vs_field(result: RmsVsFieldResult) -> Figure:
             kind = f"{result.airy_note} " if result.airy_note else ""
             label += f" ({kind}Airy {airy_um[row]:.2f} um)"
             axes.axhline(airy_um[row], color=colour, linewidth=1.1, linestyle="--")
+            # Named on the plot, above its dashed line, as well as in the legend.
+            axes.text(
+                result.angles_deg[-1] * 1.02,
+                airy_um[row],
+                "Airy radius",
+                color=colour,
+                fontsize=8,
+                ha="right",
+                va="bottom",
+            )
         axes.plot(
             result.angles_deg,
             rms_um[row],
@@ -936,10 +958,15 @@ def _focus_label(state: OpticalState, result: FocalRaysResult) -> str:
     return next(label for group, label in zip(groups, labels) if result.field_index in group)
 
 
+def draw_focal_rays_of_field(state: OpticalState, field_index: int) -> Figure:
+    """Compute and draw the rays through focus of one field (``compute_focal_rays``)."""
+    result = compute_focal_rays(state, field_index)
+    return draw_focal_rays(result, _focus_label(state, result))
+
+
 def draw_selected_focal_rays(state: OpticalState) -> Figure:
     """Compute and draw the rays through focus of the selected field."""
-    result = compute_focal_rays(state)
-    return draw_focal_rays(result, _focus_label(state, result))
+    return draw_focal_rays_of_field(state, state.selected_field_index)
 
 
 # The plots that can be asked for by name (by scripts and AI agents), as in the GUI's panels.
@@ -963,22 +990,67 @@ PLOT_KINDS = (
     "focal_shift",
     "image_simulation",
     "back_aperture",
+    "footprint_diagram",
     "pupil_walk",
     "pupil_power",
     "focal_rays",
     "teaching",
     "transmission",
     "dispersion",
+    "wavefront_map",
+    "opd_fan",
+    "encircled_energy",
+    "incident_angles",
+    "seidel",
 )
 
 
-def draw_named_plot(state: OpticalState, kind: str) -> Figure:
+# The plots of ``aberration_figures`` (#229).
+ABERRATION_PLOTS = ("wavefront_map", "opd_fan", "encircled_energy", "incident_angles", "seidel")
+# The plots worked out at the evaluation plane while it is separate (#245); the others are of
+# the whole design and its image plane.
+EVALUATION_PLANE_PLOTS = (
+    "spot_diagram",
+    "through_focus",
+    "mtf",
+    "ray_fan",
+    "field_curvature",
+    "grid_distortion",
+    "distortion",
+    "footprint",
+    "rms_vs_field",
+    "vignetting",
+    "psf",
+    "wavefront_vs_field",
+    "colour_spot",
+    "colour_mtf",
+    "focal_shift",
+    "focal_rays",
+    "wavefront_map",
+    "opd_fan",
+    "encircled_energy",
+    "incident_angles",
+    "seidel",  # the sums of the surfaces in front of the plane (#249)
+)
+EVALUATION_CAPTION_TOP = 0.9  # of the figure's height: room left above the plot for the caption
+
+
+def draw_named_plot(state: OpticalState, kind: str, fill_beams: bool = False) -> Figure:
     """Run the analysis behind one of PLOT_KINDS on ``state`` and draw it (see ``_draw_plot``).
+    ``fill_beams`` is for "footprint_diagram" only (see there).
 
     A picture of the image (``fold_path.ORIENTED_PLOTS``) says, in a footnote, if the folds
-    of the design make the real image a mirror image of it.
+    of the design make the real image a mirror image of it. The plots of
+    ``EVALUATION_PLANE_PLOTS`` are worked out at the evaluation plane while it is separate, and
+    say so at the top (#245).
     """
-    figure = _draw_plot(state, kind)
+    caption = evaluation_plane_text(state) if kind in EVALUATION_PLANE_PLOTS else ""
+    figure = _draw_plot(evaluated_state(state) if caption else state, kind, fill_beams)
+    if caption:  # so that no one takes it for the image plane
+        figure.text(
+            0.5, 0.995, caption, ha="center", va="top", fontsize=8, color=palette.EVALUATION_PLANE
+        )
+        figure.subplots_adjust(top=min(figure.subplotpars.top, EVALUATION_CAPTION_TOP))
     note = image_orientation_text(state) if kind in ORIENTED_PLOTS else ""
     if note:
         figure.text(0.01, 0.003, note, fontsize=7, color=palette.TEXT_MUTED, va="bottom", wrap=True)
@@ -986,7 +1058,7 @@ def draw_named_plot(state: OpticalState, kind: str) -> Figure:
     return figure
 
 
-def _draw_plot(state: OpticalState, kind: str) -> Figure:
+def _draw_plot(state: OpticalState, kind: str, fill_beams: bool = False) -> Figure:
     """Run the analysis behind one of PLOT_KINDS on ``state`` and draw it.
 
     MTF, ray fan, through-focus and field curvature show the selected field; the ray and
@@ -994,6 +1066,8 @@ def _draw_plot(state: OpticalState, kind: str) -> Figure:
     at the selected field's wavelength. The detector plot shows every field. The footprint
     shows every field and a scan of the selected one, and RMS against field angle sweeps the
     selected one; both go to the largest angle of the design's fields (see ``field_sweep``).
+    The footprint diagram shows the rim of every field's beam (as Zemax's; ``fill_beams`` adds
+    the rays over its area) on the default surface of ``footprint_diagram.default_surface``.
     The back aperture plots show every field on the marked element, and the beam centre as
     the selected field is scanned; with no element marked they only say so.
 
@@ -1057,6 +1131,16 @@ def _draw_plot(state: OpticalState, kind: str) -> Figure:
                 compute_transmission_spectrum(state), wavelength_nm
             )
         return glass_figures.draw_dispersion(compute_dispersion_spectrum(state), wavelength_nm)
+    if kind in ABERRATION_PLOTS:
+        from raycrafter.report import aberration_figures  # here: it imports this module
+
+        return aberration_figures.draw_aberration_plot(state, kind)
+    if kind == "footprint_diagram":
+        from raycrafter.report import footprint_figures  # here: it imports this module
+
+        return footprint_figures.draw_footprint_diagram(
+            state, compute_footprint_diagram(state), fill_beams
+        )
     if kind == "back_aperture":
         return draw_back_aperture(state, compute_back_aperture(state))
     if kind == "pupil_walk":

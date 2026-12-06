@@ -11,7 +11,7 @@ tooltip.
 from __future__ import annotations
 
 from PyQt6.QtCore import pyqtSignal
-from PyQt6.QtWidgets import QDoubleSpinBox, QHBoxLayout, QLabel, QWidget
+from PyQt6.QtWidgets import QDoubleSpinBox, QWidget
 
 from raycrafter.core.materials import NamedMaterial, material_note
 from raycrafter.core.prescription import (
@@ -21,8 +21,7 @@ from raycrafter.core.prescription import (
     model_glass_name,
     model_glass_numbers,
 )
-from raycrafter.gui.current_first_combo import CurrentFirstComboBox
-from raycrafter.gui.style import CONTEXT_BAR_BOX_HEIGHT_PX
+from raycrafter.gui.bar_controls import drop_down, group, number_box, page_row
 
 CUSTOM = "custom"  # the drop-down's data for "Custom"
 MATERIAL_BOX_WIDTH_PX = 170
@@ -57,42 +56,34 @@ class MaterialChoice(QWidget):
     def __init__(self, materials: tuple[NamedMaterial, ...], tooltip: str) -> None:
         super().__init__()
         self.tooltip = tooltip
-        layout = QHBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(6)
+        layout = page_row(self)
 
-        self.material_box = CurrentFirstComboBox()
+        self.material_box = drop_down(MATERIAL_BOX_WIDTH_PX)
         for material in materials:
             self.material_box.addItem(material.label, material.name)
         self.material_box.addItem("Custom (n, V)", CUSTOM)
-        self.material_box.setFixedSize(MATERIAL_BOX_WIDTH_PX, CONTEXT_BAR_BOX_HEIGHT_PX)
         self.material_box.activated.connect(lambda _row: self._chosen())
         layout.addWidget(self.material_box)
 
         # The custom material's numbers, shown only while "Custom" is chosen.
-        self.index_label = QLabel("n =")
         self.index_box = self._number_box(INDEX_RANGE, 4, INDEX_BOX_WIDTH_PX, DEFAULT_CUSTOM_INDEX)
         self.index_box.setToolTip("Refractive index at the chosen line")
-        self.abbe_label = QLabel("V =")
         self.abbe_box = self._number_box(ABBE_RANGE, 1, ABBE_BOX_WIDTH_PX, DEFAULT_CUSTOM_ABBE)
         self.abbe_box.setToolTip(
             "Abbe number at the chosen line: V_d = (n_d - 1) / (n_F - n_C), "
             "V_e = (n_e - 1) / (n_F' - n_C'). The dispersion is estimated from it."
         )
-        self.line_box = CurrentFirstComboBox()
+        self.line_box = drop_down(LINE_BOX_WIDTH_PX)
         for line, text in LINE_LABELS.items():
             self.line_box.addItem(text, line)
-        self.line_box.setFixedSize(LINE_BOX_WIDTH_PX, CONTEXT_BAR_BOX_HEIGHT_PX)
         self.line_box.setToolTip(
             "The line the numbers are given at: d (587.6 nm, helium) as most glass catalogues "
             "give them, or e (546.1 nm, mercury) as microscope immersion oils are specified"
         )
         self.line_box.activated.connect(lambda _row: self._emit_custom())
         self.custom_widgets = [
-            self.index_label,
-            self.index_box,
-            self.abbe_label,
-            self.abbe_box,
+            group("n =", self.index_box),
+            group("V =", self.abbe_box),
             self.line_box,
         ]
         for widget in self.custom_widgets:
@@ -103,12 +94,8 @@ class MaterialChoice(QWidget):
     def _number_box(
         self, limits: tuple[float, float], decimals: int, width_px: int, value: float
     ) -> QDoubleSpinBox:
-        box = QDoubleSpinBox()
-        box.setRange(*limits)
-        box.setDecimals(decimals)
+        box = number_box(width_px, limits, decimals)
         box.setValue(value)
-        box.setKeyboardTracking(False)  # a number being typed is applied once, when done
-        box.setFixedSize(width_px, CONTEXT_BAR_BOX_HEIGHT_PX)
         box.valueChanged.connect(lambda _value: self._emit_custom())
         return box
 

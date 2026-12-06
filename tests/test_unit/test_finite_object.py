@@ -91,21 +91,38 @@ def test_the_image_side_na_is_the_object_na_over_the_magnification(microscope):
 # ------------------------------------------------------------------------ the launcher
 
 
-def test_an_object_points_rays_start_at_the_point_and_fill_its_cone(microscope):
-    point = ObjectPoint(height_x_mm=0.2, height_y_mm=0.5, numerical_aperture=0.3)
+def test_an_object_points_rays_start_at_the_point_and_run_to_the_entrance_pupil(microscope):
+    # As Zemax with ray aiming off: pupil point (px, py) is the ray from the object point to
+    # (px R, py R) on the entrance pupil plane (the first lens's front), R = d tan(asin NA).
+    numerical_aperture = 0.3
+    point = ObjectPoint(height_x_mm=0.2, height_y_mm=0.5, numerical_aperture=numerical_aperture)
     pupil_x, pupil_y = pupil_points("line_y", 5)
     rays = launch_rays(microscope, point, build_optic(microscope), pupil_x, pupil_y)
     assert np.allclose(rays.x, 0.2) and np.allclose(rays.y, 0.5)
 
     directions = np.stack([rays.L, rays.M, rays.N], axis=1)
     assert np.allclose(np.linalg.norm(directions, axis=1), 1.0)
-    # The middle ray, the chief ray, is aimed at the centre of the first lens.
     distance_mm = microscope.elements[0].z - microscope.source_z
-    aim = np.array([-0.2, -0.5, distance_mm]) / np.linalg.norm([-0.2, -0.5, distance_mm])
-    assert directions[2] == pytest.approx(aim)
-    # The edge rays are at asin(NA) to it.
-    for edge in (0, 4):
-        assert np.linalg.norm(np.cross(directions[edge], aim)) == pytest.approx(0.3)
+    pupil_radius_mm = distance_mm * np.tan(np.arcsin(numerical_aperture))
+    at_pupil_x = 0.2 + directions[:, 0] / directions[:, 2] * distance_mm
+    at_pupil_y = 0.5 + directions[:, 1] / directions[:, 2] * distance_mm
+    assert at_pupil_x == pytest.approx(0.0, abs=1e-12)  # px = 0 throughout
+    assert at_pupil_y == pytest.approx(pupil_y * pupil_radius_mm, abs=1e-12)
+    # The chief ray (the middle one) goes through the pupil's centre.
+    assert directions[2] == pytest.approx(
+        np.array([-0.2, -0.5, distance_mm]) / np.linalg.norm([-0.2, -0.5, distance_mm])
+    )
+
+
+def test_an_on_axis_points_marginal_ray_has_the_sine_of_its_angle_equal_to_the_na_over_n(
+    microscope,
+):
+    point = ObjectPoint(numerical_aperture=0.6)
+    pupil_x, pupil_y = pupil_points("line_x", 5)
+    rays = launch_rays(microscope, point, build_optic(microscope), pupil_x, pupil_y)
+    assert abs(rays.L[0]) == pytest.approx(0.6)
+    # The pupil is even in height, so tan(angle) (not sin(angle)) is even in px.
+    assert rays.L / rays.N == pytest.approx(0.6 / 0.8 * pupil_x)
 
 
 def test_the_side_view_rays_of_an_object_point_start_on_the_object_plane(microscope):

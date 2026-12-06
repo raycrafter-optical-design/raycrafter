@@ -1,6 +1,6 @@
 """GUI tests: plossl pairs, assemblies and replacing lenses."""
 
-from PyQt6.QtWidgets import QMessageBox
+from PyQt6.QtWidgets import QInputDialog, QMessageBox
 
 from raycrafter.gui.lens_browser import ALL_COATINGS
 from raycrafter.gui.main_window import MainWindow
@@ -177,4 +177,26 @@ def test_a_single_lens_is_saved_as_a_user_part_from_its_menu(application, monkey
     window.side_view.on_scene_clicked(FakeClick(scene_point_on_axis(window.side_view, 40.0)))
     assert len(window.model.state.elements) == 2
     assert all(element.assembly_id is None for element in window.model.state.elements)
+    window.close()
+
+
+def test_an_assembly_is_named_from_the_menu_of_any_of_its_elements(application, monkeypatch):
+    """#109: "Name assembly…" appears only in an assembly; the name tags its lenses."""
+    window = MainWindow()
+    window.show()
+    window.model.add_lens("LA1509-A")
+    window.side_view.rebuild_element_graphics()
+    window.request_update()
+    application.processEvents()
+    texts = [action.text() for action in window.build_element_menu(0).actions()]
+    assert "Name…" in texts and "Name assembly…" not in texts
+
+    window.set_gap_locked(0, True)
+    window.make_assembly(0)
+    monkeypatch.setattr(QInputDialog, "getText", lambda *args, **options: ("Relay", True))
+    element_menu_action(window, 1, "Name assembly…").trigger()
+    window.recompute_and_redraw()
+    assert window.model.assembly_name(0) == "Relay"
+    window.side_view.set_hovered_element(0)
+    assert window.side_view.name_tag.toPlainText().endswith("· Relay")
     window.close()

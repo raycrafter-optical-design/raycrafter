@@ -209,11 +209,11 @@ STEPS = [
     Step(
         build=single_lenses,
         plots=("spot_diagram", "focal_rays"),
-        checks=(*spot_checks("464 µm", "488 µm", "564 µm"), Check(airy_um, "10.7 µm")),
+        checks=(*spot_checks("455 µm", "478 µm", "554 µm"), Check(airy_um, "10.7 µm")),
     ),
     Step(
         build=achromats,
         plots=("spot_diagram",),
-        checks=spot_checks("91 µm", "98 µm", "137 µm"),
+        checks=spot_checks("91 µm", "99 µm", "138 µm"),
     ),
 ]

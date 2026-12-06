@@ -1,5 +1,5 @@
 """The two curves of where the light comes to a focus: the spot size through focus, and the
-best focus against field angle (field curvature).
+tangential and sagittal focus against field angle (field curvature, as Zemax defines it).
 
 Both are for the selected field (``OpticalState.selected_field``) and both mean something only
 where the light does come to a focus. Where it does not, as with a collimated output, the
@@ -18,18 +18,20 @@ from dataclasses import dataclass
 import numpy as np
 
 from raycrafter.core import availability, focusing
-from raycrafter.core.analysis import FastTrace, airy_radius, rms_through_focus, transmitted
-from raycrafter.core.beam_profile import airy_note, ray_weights
-from raycrafter.core.best_focus import best_offset_on_image
+from raycrafter.core.analysis import FastTrace, airy_radius, rms_through_focus
+from raycrafter.core.beam_profile import airy_note
 from raycrafter.core.fields import swung_to_angle
-from raycrafter.core.image_surface import image_shape
+from raycrafter.core.media import image_index
 from raycrafter.core.optic_builder import build_optic
-from raycrafter.core.ray_launch import join_rays, launch_fields, pupil_points, trace_rays
+from raycrafter.core.ray_launch import join_rays, launch_fields, trace_rays, transmitted
 from raycrafter.core.state import OpticalState
 
 FIELD_CURVATURE_MAX_ANGLE = 10.0  # degrees
 FIELD_CURVATURE_POINTS = 11
-FIELD_CURVATURE_FAN_RAYS = 21  # rays per fan for the field curvature estimate
+# How far from the chief ray (in units of the beam's radius) the rays that give the focus are.
+# Small enough to be the limit of a thin pencil, large enough that a ray's slightly different
+# aim (when the stop is filled) does not show.
+FIELD_CURVATURE_PUPIL_STEP = 1e-3
 THROUGH_FOCUS_POINTS = 161
 THROUGH_FOCUS_DEPTHS = 4.0  # the through-focus window spans this many depths of focus
 # The most the window reaches beyond the image plane and the best focus.
@@ -54,11 +56,11 @@ class ThroughFocusResult:
 
 @dataclass
 class FieldCurvatureResult:
-    """Best-focus position of tangential and sagittal fans against field angle.
+    """Tangential and sagittal focus against field angle, as Zemax's Field Curvature plot.
 
-    Shifts are in mm relative to the current image plane (positive = behind it). They are
-    NaN at angles where too few rays get through to find a focus. With nothing to show, the
-    arrays are empty and ``unavailable_reason`` says why.
+    Shifts are in mm along z from the image surface (positive = behind it). They are NaN at
+    angles where the chief ray is blocked, or a ray near it missed a surface. With nothing
+    to show, the arrays are empty and ``unavailable_reason`` says why.
     """
 
     angles: np.ndarray  # degrees
@@ -103,34 +105,42 @@ def compute_through_focus(state: OpticalState, fast_trace: FastTrace) -> Through
     )
 
 
-def _fan_focus_offset(
-    state: OpticalState,
-    x: np.ndarray,
-    y: np.ndarray,
-    slope_x: np.ndarray,
-    slope_y: np.ndarray,
-    weights: np.ndarray,
-    coordinate: str,
-) -> float:
-    """How far to move the image surface for the smallest spread of a fan's rays in
-    ``coordinate`` ("x" or "y"). NaN if fewer than three rays are given (too few to define a
-    focus; blocked rays are left out by the caller), 0 if they are parallel."""
-    if x.size < 3:
-        return float("nan")
-    slope = slope_x if coordinate == "x" else slope_y
-    if np.cov(slope, bias=True, aweights=weights) < 1e-18:
-        return 0.0
-    return best_offset_on_image(image_shape(state), x, y, slope_x, slope_y, weights, coordinate)
+def _crossing_shift(
+    position_a: np.ndarray,
+    slope_a: np.ndarray,
+    z_a: np.ndarray,
+    position_b: np.ndarray,
+    slope_b: np.ndarray,
+    z_b: np.ndarray,
+) -> np.ndarray:
+    """How far (mm, along z) from ``z_a`` two straight rays cross, seen in one plane.
+
+    Each ray is at ``position`` (x or y) and ``z``, heading with ``slope`` (dx/dz or dy/dz).
+    NaN where they are parallel or a value is not finite.
+    """
+    with np.errstate(invalid="ignore", divide="ignore"):
+        crossing_z = (position_b - position_a + slope_a * z_a - slope_b * z_b) / (slope_a - slope_b)
+    return crossing_z - z_a
 
 
 def compute_field_curvature(state: OpticalState) -> FieldCurvatureResult:
-    """Best-focus shift of the tangential and sagittal fans for field angles 0 to 10 degrees.
+    """Tangential and sagittal focus shift against field angle, from 0 to 10 degrees, as
+    Zemax's Field Curvature plot defines them.
 
-    The selected field's beam is swung through the angles. At each angle a fan of rays
-    across the beam is traced to the image (a line in y for tangential, in x for sagittal),
-    and its best focus found from the rays (``best_focus.best_offset_on_image``). Zero means
-    the image surface is in focus there; on a curved image the focus is measured from it.
-    This is used instead of Optiland's ``FieldCurvature`` class (see agent_docs/analyses.md).
+    The selected field's beam is swung through the angles. At each angle the chief ray is
+    traced with four rays very close to it (``FIELD_CURVATURE_PUPIL_STEP`` of the beam's
+    radius, either side of it in y and in x). The tangential focus is where the two rays
+    on either side in y cross, the sagittal focus where the two on either side in x cross
+    (Coddington's focal lines, the limit of a very thin pencil about the chief ray). Each is
+    given as its distance along z from where the chief ray meets the image surface, so zero
+    means the image surface is in focus there; on a curved image it is measured from the
+    surface. Where the image is in a medium (glass, water) the distance is in air, as Zemax's
+    plot gives it: the rays are first refracted out of the medium at the image surface, so
+    the shift is about 1/n of the distance in the medium. Like Zemax's, it ignores what a rim
+    or mirror blocks of the rays near the chief ray, but not of the chief ray itself: it is NaN
+    where that is blocked. The fan of rays across the whole beam, whose best focus the old
+    version gave, mixes in spherical aberration and coma (#215).
+    Optiland's ``FieldCurvature`` class is not used (see agent_docs/analyses.md).
 
     An object point is moved instead, below the axis, so that its chief ray rises through
     the same angles (see ``fields.swung_to_angle``). There is a result only for a design with
@@ -144,39 +154,36 @@ def compute_field_curvature(state: OpticalState) -> FieldCurvatureResult:
     optic = build_optic(state)
     swung_fields = [swung_to_angle(state, state.selected_field, angle) for angle in angles]
 
-    # Every angle's two fans (along y, then along x) in one launch and one trace.
-    count = FIELD_CURVATURE_FAN_RAYS
-    along_y, along_x = pupil_points("line_y", count), pupil_points("line_x", count)
-    pupil_x = np.concatenate([along_y[0], along_x[0]])
-    pupil_y = np.concatenate([along_y[1], along_x[1]])
+    # Each angle's five rays (the chief ray, then +y, -y, +x, -x) in one launch and one trace.
+    step = FIELD_CURVATURE_PUPIL_STEP
+    pupil_x = np.array([0.0, 0.0, 0.0, step, -step])
+    pupil_y = np.array([0.0, step, -step, 0.0, 0.0])
     rays = trace_rays(optic, join_rays(launch_fields(state, swung_fields, optic, pupil_x, pupil_y)))
-    through = transmitted(rays)
-    x, y = np.asarray(rays.x, dtype=float), np.asarray(rays.y, dtype=float)
-    direction_z = np.asarray(rays.N, dtype=float)
-    slope_x = np.asarray(rays.L, dtype=float) / direction_z
-    slope_y = np.asarray(rays.M, dtype=float) / direction_z
 
-    tangential: list[float] = []
-    sagittal: list[float] = []
-    for number in range(angles.size):
-        first = number * pupil_x.size
-        weights = ray_weights(state, swung_fields[number], pupil_x, pupil_y)
-        for coordinate, shifts, start in (
-            ("y", tangential, first),
-            ("x", sagittal, first + count),
-        ):
-            fan = slice(start, start + count)
-            keep = through[fan]
-            shifts.append(
-                _fan_focus_offset(
-                    state,
-                    x[fan][keep],
-                    y[fan][keep],
-                    slope_x[fan][keep],
-                    slope_y[fan][keep],
-                    weights[start - first : start - first + count][keep],
-                    coordinate,
-                )
-            )
+    def per_angle(values: np.ndarray) -> np.ndarray:
+        return np.asarray(values, dtype=float).reshape(angles.size, pupil_x.size)
 
-    return FieldCurvatureResult(angles, np.array(tangential), np.array(sagittal))
+    x, y, z = per_angle(rays.x), per_angle(rays.y), per_angle(rays.z)
+    # Zemax gives the shift in air even where the image is inside a medium: the rays are carried
+    # on as they would leave the image surface into air (the transverse part of n times the
+    # direction is kept), so a focus n' deep in glass is quoted as n' / n'. See the docstring.
+    index = image_index(state, state.selected_field.wavelength_nm)
+    direction_x, direction_y = index * per_angle(rays.L), index * per_angle(rays.M)
+    with np.errstate(invalid="ignore"):
+        direction_z = np.sqrt(1.0 - direction_x**2 - direction_y**2)
+    slope_x, slope_y = direction_x / direction_z, direction_y / direction_z
+    chief_z = z[:, 0]
+    # Where the chief ray itself is blocked or lost there is no light to curve over (the plot
+    # would run off to huge values where a lens or mirror cuts the beam off).
+    chief_found = per_angle(transmitted(rays))[:, 0].astype(bool) & np.isfinite(chief_z)
+    tangential = _crossing_shift(y[:, 1], slope_y[:, 1], z[:, 1], y[:, 2], slope_y[:, 2], z[:, 2])
+    sagittal = _crossing_shift(x[:, 3], slope_x[:, 3], z[:, 3], x[:, 4], slope_x[:, 4], z[:, 4])
+    # Along z from the chief ray's own point on the surface (the crossing is measured from the
+    # first of its two rays, which are a hair either side of it).
+    tangential = tangential + z[:, 1] - chief_z
+    sagittal = sagittal + z[:, 3] - chief_z
+    return FieldCurvatureResult(
+        angles,
+        np.where(chief_found, tangential, np.nan),
+        np.where(chief_found, sagittal, np.nan),
+    )

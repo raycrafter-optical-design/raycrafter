@@ -9,7 +9,7 @@ import pytest
 
 from raycrafter.core import OpticalModel, analysis
 from raycrafter.core.analysis import airy_radius
-from raycrafter.core.plot_geometry import f_number_text
+from raycrafter.core.plot_geometry import F_NUMBER_HELP, f_number_text
 
 
 def test_back_focal_length_matches_the_catalogue(focused_model):
@@ -140,3 +140,8 @@ def test_f_number_of_an_unclipped_beam_is_unchanged(focused_model):
     assert not result.beam_is_clipped
     assert result.f_number == pytest.approx(200.0 / 10.0, abs=0.1)
     assert f_number_text(result) == "f/20.0"
+
+
+def test_f_number_help_is_one_short_line_that_points_to_the_docs():
+    assert "\n" not in F_NUMBER_HELP and len(F_NUMBER_HELP) < 120
+    assert "gets through every lens" in F_NUMBER_HELP and "docs" in F_NUMBER_HELP
