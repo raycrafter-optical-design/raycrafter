@@ -73,7 +73,7 @@ Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane
   coupled) = `cut_off`: an `EvaluatedState` (`c.state`) with the elements in front, a flat IP at the
   EP, no detector, and `whole_design` (a `PerturbedState` keeps its misalignments, #253), whose stop still aims the rays when it is behind the EP
   (`c.stop.aiming_design`, `aimed_stop`; `ray_launch` builds the whole optic once, `whole_optic`).
-  `evaluation_plane_text` = the plots' "at the evaluation plane, z = ..". Snapping and "Nearest
+  `evaluation_plane_text` = the report figures' and image simulation's "at the evaluation plane, z = .." (no longer on the GUI plots, #297). Snapping and "Nearest
   focus": `c.key_planes.evaluation_plane_targets` (snapped to by `g.plane_guide`), `nearest_focus_z`.
   OM: follow-analysis wrappers take `OM.evaluated_state()`; `OM.trace_at_evaluation_plane`;
   `trace_fast` stays the whole design (SV). `Bench.summary` / `get_summary` take their spots and chief rays

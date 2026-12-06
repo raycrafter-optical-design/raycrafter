@@ -296,11 +296,13 @@ class MtfPanel(pg.PlotWidget):
         self.tangential_curve.setData(mtf.frequency, mtf.tangential)
         self.sagittal_curve.setData(mtf.frequency, mtf.sagittal)
         plot = self.getPlotItem()
-        self.setToolTip(mtf.unavailable_reason)
+        # The long reason as a title would make the plot wider than its panel, pushing the
+        # legend's text out of view (#297); it is the tooltip.
+        _show_availability(
+            self, f"MTF at {field_position}", mtf.unavailable_reason, "No MTF (hover for why)"
+        )
         if mtf.unavailable_reason:
-            plot.setTitle(mtf.unavailable_reason, size=TITLE_SIZE)
             return
-        plot.setTitle(f"MTF at {field_position}", size=TITLE_SIZE)
         plot.setXRange(0, mtf.frequency[-1], padding=0)
 
 
