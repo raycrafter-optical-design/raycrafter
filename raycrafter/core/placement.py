@@ -642,8 +642,21 @@ def delete_element(state: OpticalState, element_index: int) -> None:
     The gap from the source plane is the exception: if it is locked, the source plane keeps
     the same distance in front of whichever lens is now first (but never goes behind an
     element in front of an object plane).
+
+    Raises
+    ------
+    ValueError
+        If it would leave a black box beside an immersion medium (#270): the gap in front of the
+        element takes the place of the two either side of it, with its medium. Nothing is
+        changed then.
     """
     elements = state.elements
+    check_black_box_media(
+        replace(
+            state,
+            elements=[other for index, other in enumerate(elements) if index != element_index],
+        )
+    )
     element = elements[element_index]
     is_last = element_index == len(elements) - 1
     stays_locked = False  # whether what was either side of it is now joined by a locked gap

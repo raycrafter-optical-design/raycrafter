@@ -115,3 +115,42 @@ def test_a_named_design_with_a_box_in_water_is_refused():
         item["medium_after"] = WATER
     with pytest.raises(ProjectFileError, match=f"named design 'variant'.*{NEEDS_AIR}"):
         project_from_dict(data)
+
+
+def model_with_water_then_lens_then_box() -> OpticalModel:
+    """Two lenses with water between them, then a box in air behind the second lens."""
+    model = OpticalModel()
+    model.state.fields = [BeamField(diameter_mm=4.0, wavelength_nm=850.0)]
+    model.state.elements.clear()
+    model.insert_elements([model.make_lens("AC254-050-A", front_z=30.0)])
+    model.insert_elements([model.make_lens("AC254-050-A", front_z=80.0)])
+    model.insert_elements([model.make_lens(PART, front_z=150.0)])
+    model.set_gap_medium(0, WATER)  # between the two lenses
+    return model
+
+
+def test_deleting_the_lens_between_water_and_a_box_is_refused():
+    """The gap in front of a deleted element takes the place of both its gaps, with its medium:
+    the water would then be in front of the box."""
+    model = model_with_water_then_lens_then_box()
+    state = model.state
+    before = [(element.part_number, element.z, element.medium_after) for element in state.elements]
+    with pytest.raises(ValueError, match=NEEDS_AIR):
+        model.delete_element(1)
+    assert [(e.part_number, e.z, e.medium_after) for e in state.elements] == before
+    model.delete_element(2)  # the box itself may go
+    model.delete_element(1)  # and then the lens
+
+
+def test_an_iris_between_water_and_a_box_is_held_rather_than_moved_away():
+    """A set iris separates the water in front of it from the air round the box behind; moving it
+    elsewhere would leave the box beside the water, so it stays (the drag does not raise)."""
+    model = model_with_water_then_lens_then_box()
+    iris = model.make_aperture(model.state.elements[1].back_z + 10.0, 10.0)
+    model.insert_elements([iris])
+    model.set_gap_medium(1, WATER)  # lens 2 to the iris; the iris to the box stays air
+    state = model.state
+    assert [element.medium_after for element in state.elements] == [WATER, WATER, "air", "air"]
+    before = [(element.name, element.z, element.medium_after) for element in state.elements]
+    assert model.move_element(2, 10.0) is None  # in front of the first lens
+    assert [(e.name, e.z, e.medium_after) for e in state.elements] == before

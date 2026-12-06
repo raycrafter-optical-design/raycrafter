@@ -686,8 +686,12 @@ class MainWindow(QMainWindow):
         self.request_update()
 
     def delete_element(self, element_index: int) -> None:
-        """Remove one element (a lens, an aperture or a fold mirror)."""
-        self.model.delete_element(element_index)
+        """Remove one element (a lens, an aperture or a fold mirror), or say why not."""
+        try:
+            self.model.delete_element(element_index)
+        except ValueError as error:  # it would leave a black box beside water, for example
+            self.statusBar().showMessage(str(error), STATUS_MESSAGE_MS)
+            return
         self.side_view.rebuild_element_graphics()
         self.request_update()
 

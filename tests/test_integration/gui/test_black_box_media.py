@@ -65,3 +65,21 @@ def test_dragging_a_box_into_a_filled_gap_says_why_and_leaves_it_in_front(applic
     assert [lens.part_number for lens in model.state.elements] == before
     assert NEEDS_AIR in window.statusBar().currentMessage()
     window.close()
+
+
+def test_deleting_the_lens_between_water_and_a_box_says_why_and_keeps_it(application):
+    window = MainWindow()
+    window.show()
+    model = window.model
+    model.state.fields = [BeamField(diameter_mm=4.0, wavelength_nm=850.0)]
+    model.state.elements.clear()
+    model.insert_elements([model.make_lens("AC254-050-A", front_z=30.0)])
+    model.insert_elements([model.make_lens("AC254-050-A", front_z=80.0)])
+    model.insert_elements([model.make_lens(PART, front_z=150.0)])
+    model.set_gap_medium(0, WATER)  # between the lenses: deleting the second puts it by the box
+    window.side_view.rebuild_element_graphics()
+    count = len(model.state.elements)
+    window.delete_element(1)
+    assert NEEDS_AIR in window.statusBar().currentMessage()
+    assert len(model.state.elements) == count
+    window.close()

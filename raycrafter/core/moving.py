@@ -138,7 +138,10 @@ def _move_single_aperture(
         state.source_z,
         state.fields_fill_stop,
     )
-    placement.delete_element(state, element_index)
+    try:
+        placement.delete_element(state, element_index)
+    except ValueError:  # it would leave a black box beside an immersion medium (#270)
+        return None  # refused before anything changed
     state.fields_fill_stop = saved[4]  # it is the same aperture, if it is the stop
     front_z = placement.free_front_z(
         state, [aperture], requested_z, max_back_z=state.image_z - gaps.MIN_IMAGE_GAP_MM

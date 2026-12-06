@@ -511,7 +511,9 @@ D: a black box needs air on both sides (surrogate fitted in air). `check_black_b
 in `insert_elements` (the click keeps the ghost and shows the reason in the status bar),
 `set_gap_medium` (`ToolActions.fill_gap` shows it), a drag or "Move to" that would swap the box
 into a filled gap (`SideView.on_element_dragged` asks `moving.box_swap_refusal`), replacing a lens,
-and opening a file or named design (the usual "Open failed" dialog). Before, every trace raised
+deleting the element between a box and a filled gap (`MW.delete_element` shows it; a held
+aperture that would leave one stays put), and opening a file or named design (the usual "Open
+failed" dialog). Before, every trace raised
 and the window silently stopped updating. Tests: `test_black_box_media.py` (unit and GUI).
 D: `field_editor._keep_wide_enough` and the fill-factor box set their minimum width to the larger
 of the least width and the size hint: with `setMinimumWidth(least)` alone the layout squeezed a
