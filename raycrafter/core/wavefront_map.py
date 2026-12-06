@@ -31,6 +31,7 @@ from raycrafter.core.wavefront import (
     PupilWave,
     trace_pupil_points,
     trace_wavefronts,
+    with_quadrature,
 )
 
 FAN_RAYS = 101  # along each fan, odd so that the middle one is the chief ray
@@ -79,6 +80,8 @@ def compute_wavefront_map(state: OpticalState) -> WavefrontMapResult:
     if reason:
         result.unavailable_reason = reason
         return result
+    # The RMS without tilt is integrated over its own points on an uncut pupil (#271).
+    (wave,) = with_quadrature(state, [light], [wave])
 
     opd_waves = wave.phase_mm / wave.wavelength_mm
     # The grid's columns and rows are evenly spaced in pupil x and y (``wavefront.pupil_grid``,

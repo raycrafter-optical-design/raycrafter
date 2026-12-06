@@ -211,7 +211,9 @@ def test_an_ideal_beam_expander_has_a_perfect_wavefront_on_and_off_the_axis():
 def test_a_weak_lens_leaves_the_defocus_theory_gives_against_a_plane_wave():
     """A collimated beam of radius a through a lens of long focal length f leaves with a
     parabolic wavefront, a^2 / 2f from centre to rim. Its RMS over a filled circle is that
-    over 2 sqrt(3); over the grid of rays, that times the spread of r^2 across its points."""
+    over 2 sqrt(3), which the RMS reported gets from its quadrature points (#271). The Strehl
+    ratio is over the grid of rays: the RMS there is that times the spread of r^2 across its
+    points."""
     bench = Bench(empty=True)
     bench.add_paraxial_lens(10000.0, 100.0)
     bench.set_field(0, diameter_mm=2.0, wavelength_nm=WAVELENGTH_NM)
@@ -226,7 +228,7 @@ def test_a_weak_lens_leaves_the_defocus_theory_gives_against_a_plane_wave():
     expected = rim_waves * np.std(x**2 + y**2)
     assert expected == pytest.approx(rim_waves / (2 * np.sqrt(3)), rel=0.02)
     assert sweep.collimated
-    assert sweep.rms_waves[0, 0] == pytest.approx(expected, rel=0.001)
+    assert sweep.rms_waves[0, 0] == pytest.approx(rim_waves / (2 * np.sqrt(3)), rel=1e-4)
     marechal = np.exp(-((2.0 * np.pi * expected) ** 2))
     assert sweep.strehl[0, 0] == pytest.approx(marechal, abs=0.001)
 
@@ -243,17 +245,19 @@ def test_an_image_plane_far_from_focus_has_the_wavefront_but_no_psf():
     bench.add_paraxial_lens(100.0, 100.0)
     bench.set_field(0, diameter_mm=10.0, wavelength_nm=WAVELENGTH_NM)
     bench.set_image_z(350.0)
-    x, y, _row, _column = pupil_grid(65)
     rim_waves = (5.0**2 / 2.0) * (1.0 / 100.0 - 1.0 / 250.0) / (WAVELENGTH_NM * 1e-6)
+    # The spread of r^2 over a filled circle. The spheres' sag has a quartic term too, 0.13 % of
+    # the rim here, which the RMS is below this by (the grid's was 0.1 % below the circle's).
+    expected = rim_waves / (2.0 * np.sqrt(3.0))
 
     psf = bench.psf()
     sweep = bench.wavefront_vs_field(max_angle_deg=1.0, points=2)
 
     assert psf.unavailable_reason.startswith("No diffraction image: the image plane is far from")
     assert "RMS wavefront error is given" in psf.unavailable_reason
-    assert psf.rms_wavefront_waves == pytest.approx(rim_waves * np.std(x**2 + y**2), rel=1e-3)
+    assert psf.rms_wavefront_waves == pytest.approx(expected, rel=2e-3)
     assert not sweep.unavailable_reason and not sweep.collimated
-    assert sweep.rms_waves[0, 0] == pytest.approx(psf.rms_wavefront_waves, rel=1e-3)
+    assert sweep.rms_waves[0, 0] == pytest.approx(psf.rms_wavefront_waves, rel=1e-6)
     assert np.isnan(sweep.strehl).all()
     assert any("far from any focus" in note for note in sweep.notes)
 
@@ -390,7 +394,8 @@ def test_a_design_with_nothing_cut_is_traced_over_the_whole_pupil_as_before():
     Strehl ratio and RMS wavefront moved at #199, when the phase became that about the exit
     pupil's sphere, as Zemax gives it; the sum of the PSF picture at #198, when its waves took the
     directions of the sphere's wavelets: this bench is strongly aberrated; by 1e-5 at #236, when
-    the waves took the weights that conserve energy)."""
+    the waves took the weights that conserve energy; the RMS wavefront, from 0.447526 on the grid
+    of 65 across, at #271, when it came from the quadrature points: the converged value)."""
     state = Bench()._state()
 
     (wave,) = trace_wavefronts(state, [state.selected_field], 65)
@@ -401,7 +406,7 @@ def test_a_design_with_nothing_cut_is_traced_over_the_whole_pupil_as_before():
     assert wave.phase_mm.size == pupil_grid(65)[0].size
     assert wave.fraction_through == 1.0
     assert result.strehl == pytest.approx(0.041051576781654886, abs=1e-9)
-    assert result.rms_wavefront_waves == pytest.approx(0.44752599836970114, abs=1e-9)
+    assert result.rms_wavefront_waves == pytest.approx(0.4485823493, abs=1e-8)
     assert result.intensity.sum() == pytest.approx(41.72428913470729, abs=1e-9)
     assert mtf.frequency[-1] == pytest.approx(90.12786154223886, abs=1e-9)
     assert mtf.tangential[30] == pytest.approx(0.03930611262225981, abs=1e-9)

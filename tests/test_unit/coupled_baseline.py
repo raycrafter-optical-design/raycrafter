@@ -13,7 +13,10 @@ One array was written again afterwards: ``scan_relay.wavefront_vs_field.rms_wave
 output) moved by up to 0.08 % when the wavefront's plane was put across the chief ray and its tilt
 taken out in pupil coordinates (#219, #243). The ``keplerian`` ones (the wavefront's MTF, PSF and
 RMS against field angle: its lenses are ideal) were written again for #233: the ideal lens's slopes
-are fitted to RayCrafter's own rays, which moved them by up to 2.5e-8.
+are fitted to RayCrafter's own rays, which moved them by up to 2.5e-8. The RMS wavefronts
+(``single_lens`` and ``keplerian``'s ``psf`` and ``wavefront_vs_field``, ``scan_relay``'s sweep) were
+written again for #271, when the RMS of an uncut pupil came from polar quadrature points and not the
+grid: they moved by 0.1 to 1.8 % (the grid was short of converged); nothing else changed.
 """
 
 from __future__ import annotations
