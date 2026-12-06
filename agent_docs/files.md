@@ -164,7 +164,8 @@ Tests: unit `test_project_file` `test_zmx_import` `test_zmx_unfold` `test_zmx_ex
 - `c.zmx_export`: `save_zmx` refuses a bench with a black box (Zemax would need the vendor's
   file; #266). `save_zmx`: the OL system (`c.optic_builder.build_optic_for_beam` /
   `build_optic_for_object`) written by OL, then its text corrected for Zemax
-  (`fix_semi_diameters`, `set_glass_catalogues` from the vendors' files,
+  (`fix_semi_diameters`, `set_glass_catalogues` from the vendors' files and, for lenses with none,
+  the catalogue `find_glass` finds each glass in,
   `set_paraxial_opd_mode`; see `optiland_fix.md`), then `set_gaussian_apodization` (`GFAC 1 1`)
   where `writes_gaussian_apodization` (Gaussian profile, and the file's pupil is the beam's
   edge: not under a scan mirror, not object points), then `set_afocal_image_space` if the output is

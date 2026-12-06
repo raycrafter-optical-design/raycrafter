@@ -48,6 +48,7 @@ from optiland.optic import Optic
 from raycrafter.core import ray_launch
 from raycrafter.core.availability import has_afocal_output
 from raycrafter.core.beam_profile import is_gaussian
+from raycrafter.core.glass_catalogues import find_glass
 from raycrafter.core.image_surface import (
     image_shape,
 )
@@ -424,22 +425,32 @@ def glass_catalogues(state: OpticalState) -> list[str]:
     """The Zemax glass catalogues the bench's lenses and windows need, each once, in bench order.
 
     They are those named (``GCAT``) in the vendors' own files for the lenses, and those that
-    hold a window's material (``zmx_media.window_catalogues``). A bench with neither gets
-    ``DEFAULT_GLASS_CATALOGUE``.
+    hold a window's material (``zmx_media.window_catalogues``). A lens with no vendor's file
+    (imported from a ZMX file, or a user's own part) adds the catalogue each of its glasses is
+    found in (``glass_catalogues.find_glass``, as the bench looks them up). A bench with none of
+    these gets ``DEFAULT_GLASS_CATALOGUE``.
     """
     catalog = vendors.load_catalog()
     names: list[str] = []
     for element in state.elements:
-        if not isinstance(element, PlacedLens) or element.vendor is None:
+        if not isinstance(element, PlacedLens) or element.is_paraxial or element.is_black_box:
             continue
-        entry = catalog.get(element.part_number, element.vendor)
-        if entry is None:
-            continue  # a user's own part
+        entry = None if element.vendor is None else catalog.get(element.part_number, element.vendor)
+        if entry is None:  # imported, or a user's own part: the catalogues of its glasses
+            names += _lens_glass_catalogues(element)
+            continue
         for line in entry.zmx_text.splitlines():
             if line.startswith("GCAT "):
                 names += line.split()[1:]
     names += window_catalogues(state)
     return list(dict.fromkeys(names)) or [DEFAULT_GLASS_CATALOGUE]
+
+
+def _lens_glass_catalogues(lens: PlacedLens) -> list[str]:
+    """The catalogue each catalogue glass of a lens is found in, in the order the light meets
+    them; a material that is no catalogue's (a model glass, a medium) adds none."""
+    found = (find_glass(surface.material_after) for surface in lens.surfaces_in_use())
+    return [entry.catalogue for entry in found if entry is not None]
 
 
 def set_glass_catalogues(lines: list[str], catalogues: list[str]) -> list[str]:

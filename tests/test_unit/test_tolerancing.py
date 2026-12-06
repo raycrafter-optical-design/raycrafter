@@ -16,7 +16,8 @@ from raycrafter import Bench
 from raycrafter.core.fields import pivoted
 from raycrafter.core.perturbation import ElementErrors
 from raycrafter.core.tolerance_analyses import evaluate_errors
-from raycrafter.core.tolerancing import evaluate_build, field_grid
+from raycrafter.core.tolerancing import _focus_parabola, evaluate_build, field_grid
+from raycrafter.core.wavefront import SWEEP_PUPIL_SAMPLES, trace_wavefronts
 from tests.scan_lenses import DESIGN_D, ORIGINAL, scan_lens_bench
 
 AC300 = 2  # the element index of D's AC300-100-B
@@ -162,3 +163,20 @@ def test_focus_travel_is_the_optical_change_not_the_gap():
     answer = evaluate_errors(state, {0: ElementErrors(gap_mm=0.1)}, [])
     assert answer["refocus_um"] == pytest.approx(travel_mm * 1e3, abs=0.2)
     assert answer["image_plane_shift_um"] == pytest.approx((0.1 + travel_mm) * 1e3, abs=0.2)
+
+
+def test_refocus_weights_a_gaussian_beam_as_the_rms_wavefront_does():
+    """The refocus parabola of a field is its RMS wavefront error against the plane's shift:
+    at no shift it is ``rms_waves`` squared, and it is lowest at ``best_focus_offset_mm``, both
+    of which count each ray by its amplitude (#244). Counting by brightness instead moved a
+    Gaussian beam's best focus and changed its variance by several per cent."""
+    bench = Bench()  # one aberrated lens
+    bench.set_field(0, angle_deg=3.0)
+    bench.set_beam_profile("gaussian", fill_factor=0.5)
+    bench.autofocus()
+    state = bench.state()
+    (wave,) = trace_wavefronts(state, [state.fields[0]], SWEEP_PUPIL_SAMPLES)
+    assert np.ptp(wave.amplitude) > 0.5  # strongly apodised, so the weighting matters
+    variance, cross, curvature = _focus_parabola(wave)
+    assert variance == pytest.approx(wave.rms_waves**2, rel=1e-9)
+    assert -cross / curvature == pytest.approx(wave.best_focus_offset_mm(), rel=1e-9)

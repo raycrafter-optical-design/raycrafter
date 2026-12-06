@@ -873,6 +873,28 @@ def test_a_saved_gaussian_design_loads_back_gaussian(tmp_path):
     assert loaded.state.gaussian_fill_factor == pytest.approx(2.0)
 
 
+def test_a_gaussian_beam_filling_a_stop_in_front_of_the_lens_loads_back_gaussian(tmp_path):
+    """A stop in front of the first lens is exported as Zemax's stop with a floating aperture,
+    and imported as the source plane with beams of the file's entrance pupil: their edge is the
+    pupil's, so the file's Gaussian apodization is theirs (evaluation's
+    apodization_gaussian_filled_stop)."""
+    model = OpticalModel(add_default_lens=False)
+    model.add_aperture(diameter_mm=6.0)
+    model.add_lens("AC254-100-A")
+    model.set_stop(0)
+    model.set_fields_fill_stop(True)
+    model.set_beam_profile("gaussian")
+    model.set_gaussian_fill_factor(2.0)
+    path = str(tmp_path / "gaussian_front_stop.zmx")
+    model.save_zmx(path)
+
+    loaded = load_zmx(path, model.catalog)
+
+    assert loaded.state.fields[0].diameter_mm == pytest.approx(6.0, rel=1e-6)
+    assert loaded.state.beam_profile == "gaussian"
+    assert loaded.state.gaussian_fill_factor == pytest.approx(2.0)
+
+
 def test_a_file_with_a_field_of_90_degrees_or_more_is_refused(tmp_path):
     # A fisheye's 93 degree field would be launched forward at -87 degrees (#209).
     from tests.test_unit.test_zmx_unfold import BK7, plain, refusal, zmx_text

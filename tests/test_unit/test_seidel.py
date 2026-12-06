@@ -252,3 +252,32 @@ def test_only_an_even_aspheres_r4_coefficient_is_read():
     place = CoordinateSystem()
     assert _quartic_coefficient(EvenAsphere(place, 50.0, 0.0, coefficients=[0.0, 3e-6])) == 3e-6
     assert _quartic_coefficient(OddAsphere(place, 50.0, 0.0, coefficients=[0.0, 3e-6])) == 0.0
+
+
+# ------------------------------------------------- a stop behind an intermediate image
+
+
+# Zemax's Seidel sums (S1 to S5) of the evaluation's evaluation_plane_stop_behind: the stop is
+# behind the first lens's focus, so it is an inverted image of the entrance pupil.
+ZEMAX_STOP_BEHIND_FOCUS = [0.001617, 0.000814, 0.000443, 0.000009, 0.000271]
+
+
+def test_a_stop_behind_an_intermediate_image_keeps_zemaxs_signs_of_coma_and_distortion():
+    """Optiland's paraxial marginal ray is positive at the stop, so through a stop that images
+    the entrance pupil inverted it starts below the axis; Welford's (and Zemax's) starts above
+    it. S2, S5 and CT are odd in the marginal ray and came out with the wrong sign."""
+    model = OpticalModel(add_default_lens=False)
+    model.add_lens("AC254-200-A")
+    model.move_element(0, 50.0)
+    model.state.image_z = 575.0
+    model.insert_element(model.make_lens("AC254-080-A", 400.0))
+    model.insert_element(model.make_aperture(300.0, 3.0))
+    stop = next(n for n, e in enumerate(model.state.elements) if e.z == 300.0)
+    model.set_stop(stop)
+    model.set_fields_fill_stop(True)
+    model.state.selected_field.diameter_mm = 8.0
+    model.state.selected_field.wavelength_nm = 550.0
+    model.add_field().angle_deg = 0.25
+    model.select_field(0)
+    result = compute_seidel(model.state)
+    assert result.sums[:5] == pytest.approx(ZEMAX_STOP_BEHIND_FOCUS, abs=1.5e-6)

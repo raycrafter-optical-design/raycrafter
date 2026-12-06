@@ -13,7 +13,9 @@ improved by changing the surfaces that contribute most. As in Zemax's "Seidel Co
 The wavefront aberration coefficients follow from the sums: W040 = S1 / 8 (spherical),
 W131 = S2 / 2 (coma), W222 = S3 / 2 (astigmatism), W220 = (S3 + S4) / 4 (field curvature,
 sagittal) and W311 = S5 / 2 (distortion); they are given in waves of the selected field. A
-positive S1 is the undercorrected spherical aberration of a simple positive lens.
+positive S1 is the undercorrected spherical aberration of a simple positive lens. The marginal
+ray rises from the axis at the entrance pupil, as Welford's and Zemax's does, also where the stop
+is an inverted image of the pupil (a stop behind an intermediate image).
 
 They come from Optiland's paraxial marginal and chief rays (``optiland.aberrations``), in the
 Optiland system set up with its own object, pupil and field (``optic_builder.build_optic_for_beam``
@@ -70,6 +72,8 @@ from raycrafter.core.state import (
 
 # The names of the seven terms, in the order of ``SeidelResult.terms``.
 TERM_NAMES = ("S1", "S2", "S3", "S4", "S5", "CL", "CT")
+# The columns of the terms whose sign follows the marginal ray's (coma, distortion, lateral colour).
+ODD_IN_MARGINAL_RAY = [1, 4, 6]
 TERM_TITLES = {
     "S1": "spherical",
     "S2": "coma",
@@ -164,6 +168,11 @@ def compute_seidel(state: OpticalState) -> SeidelResult:
     ] + [optical_slope * np.asarray(values, dtype=float).ravel() for values in (tachc, tchc)]
     terms = np.column_stack(columns)
     terms[:, [0, 1, 2, 4]] += _asphere_terms(optic)
+    # Optiland's marginal ray is positive at the stop. Welford's (and Zemax's) is positive at
+    # the entrance pupil: they differ in sign where the stop is an inverted image of it (a stop
+    # behind an intermediate image). The terms odd in the marginal ray (S2, S5, CT) follow it.
+    if _marginal_ray_starts_below_axis(optic):
+        terms[:, ODD_IN_MARGINAL_RAY] *= -1.0
     labels = surface_labels(state)
     if len(labels) != len(terms):  # a surface we did not expect: keep every row, unnamed
         labels = [f"surface {number + 1}" for number in range(len(terms))]
@@ -174,6 +183,17 @@ def compute_seidel(state: OpticalState) -> SeidelResult:
         label for label, keep in zip(labels, on_lens) if keep and label is not None
     ]
     return result
+
+
+def _marginal_ray_starts_below_axis(optic) -> bool:
+    """True if Optiland's paraxial marginal ray leaves the object heading below the axis: it
+    is below at the first surface (a collimated beam's height, or a point's ray at a positive
+    distance), or, with the object on the first surface, its slope there is negative."""
+    heights, slopes = (
+        np.asarray(each, dtype=float).ravel() for each in optic.paraxial.marginal_ray()
+    )
+    first = heights[1] if heights[1] != 0.0 else slopes[0]
+    return bool(first < 0.0)
 
 
 def _asphere_terms(optic) -> np.ndarray:
