@@ -51,10 +51,23 @@ def seidel_card(state: OpticalState) -> dict | None:
         f"Full field {html.escape(result.full_field)} &middot; {field_name(state.selected_field_index)}'s "
         f"pupil at {result.wavelength_nm:g} nm &middot; {colour}"
     )
-    body = figures.figure_to_inline_svg(aberration_figures.draw_seidel(result)) + _seidel_tables(
-        result
-    )
+    body = _seidel_body(result)
     return dict(key="seidel", title=title, subtitle_html=subtitle, body=body, width_class="span-6")
+
+
+def _seidel_body(result: SeidelResult) -> str:
+    """Only the sums, and a "Full report" button (``report.js``) that shows every surface's too.
+    Both are in the page, so the saved and printed file work without the server."""
+    sums = figures.figure_to_inline_svg(aberration_figures.draw_seidel(result, sum_only=True))
+    full = figures.figure_to_inline_svg(aberration_figures.draw_seidel(result))
+    return (
+        '<div class="seidel" data-expanded="false">'
+        '<button type="button" class="seidel-toggle" aria-expanded="false" '
+        'aria-controls="seidel-full">Full report</button>'
+        f'<div class="seidel-sums">{sums}{_seidel_tables(result, per_surface=False)}</div>'
+        f'<div class="seidel-full" id="seidel-full" hidden>{full}{_seidel_tables(result)}</div>'
+        "</div>"
+    )
 
 
 def _with_orientation(state: OpticalState, subtitle_html: str) -> str:
@@ -149,15 +162,16 @@ def _incident_angle_card(state: OpticalState) -> dict | None:
     )
 
 
-def _seidel_tables(result: SeidelResult) -> str:
+def _seidel_tables(result: SeidelResult, per_surface: bool = True) -> str:
     """The coefficients of every surface and their sums (mm), and the wavefront coefficients
-    of the sums (waves)."""
+    of the sums (waves). Without ``per_surface`` only the sums."""
     head = "".join(f'<th title="{TERM_TITLES[name]}">{name}</th>' for name in TERM_NAMES)
     rows = [
         f"<tr><td>{html.escape(label)}</td>"
         + "".join(f"<td>{value:+.3e}</td>" for value in values)
         + "</tr>"
         for label, values in zip(result.surface_labels, result.terms)
+        if per_surface
     ]
     rows.append(
         "<tr><td><b>Sum</b></td>"
@@ -169,7 +183,7 @@ def _seidel_tables(result: SeidelResult) -> str:
     wave_row = "".join(f"<td>{value:+.4g}</td>" for value in coefficients.values())
     return (
         '<div class="tables">'
-        f'<table class="data numbers full-row"><tr><th>Surface (mm)</th>{head}</tr>'
+        f'<table class="data numbers full-row"><tr><th>{"Surface (mm)" if per_surface else "Sum (mm)"}</th>{head}</tr>'
         f"{''.join(rows)}</table>"
         f'<table class="data numbers"><tr><th>Waves at {result.wavelength_nm:g} nm</th>{wave_head}</tr>'
         f"<tr><td>of the sums</td>{wave_row}</tr></table>"

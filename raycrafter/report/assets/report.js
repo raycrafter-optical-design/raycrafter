@@ -77,6 +77,30 @@ document.querySelectorAll('.part').forEach(part => {
   });
 });
 
+// The Seidel card shows the sums; its button shows every surface's coefficients too. The choice
+// is kept for this tab, so that the live report, which reloads itself, keeps it.
+const SEIDEL_KEY = 'raycrafter-seidel-full:' + location.pathname;
+document.querySelectorAll('.seidel').forEach(card => {
+  const button = card.querySelector('.seidel-toggle');
+  const sums = card.querySelector('.seidel-sums');
+  const full = card.querySelector('.seidel-full');
+  const show = expanded => {
+    full.hidden = !expanded;
+    sums.hidden = expanded;
+    card.dataset.expanded = String(expanded);
+    button.setAttribute('aria-expanded', String(expanded));
+    button.textContent = expanded ? 'Sum only' : 'Full report';
+  };
+  let stored = null;
+  try { stored = sessionStorage.getItem(SEIDEL_KEY); } catch (error) { /* no storage */ }
+  show(stored === 'true');
+  button.addEventListener('click', () => {
+    const expanded = full.hidden;
+    show(expanded);
+    try { sessionStorage.setItem(SEIDEL_KEY, String(expanded)); } catch (error) { /* no storage */ }
+  });
+});
+
 // The bar of section names marks the section being read.
 const sectionLinks = [...document.querySelectorAll('nav.sections .links a')];
 if (sectionLinks.length && 'IntersectionObserver' in window) {

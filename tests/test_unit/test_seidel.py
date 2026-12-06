@@ -323,3 +323,19 @@ def test_a_stop_behind_an_intermediate_image_keeps_zemaxs_signs_of_coma_and_dist
     model.select_field(0)
     result = compute_seidel(model.state)
     assert result.sums[:5] == pytest.approx(ZEMAX_STOP_BEHIND_FOCUS, abs=1.5e-6)
+
+
+def test_the_report_card_shows_only_the_sums_until_the_full_report_button_is_pressed():
+    from raycrafter.report.aberration_report import seidel_card
+
+    body = seidel_card(two_singlets().state)["body"]
+    sums_part, full_part = body.split('<div class="seidel-full"')
+    assert "<b>Sum</b>" in sums_part
+    assert (
+        "Surface (mm)" not in sums_part and "Sum (mm)" in sums_part
+    )  # no per-surface rows by default
+    assert 'class="seidel-toggle" aria-expanded="false"' in sums_part
+    assert "Full report" in sums_part
+    # The per-surface table is in the page (saved and printed files work) but hidden.
+    assert " hidden>" in full_part.split("<svg")[0]
+    assert "Surface (mm)" in full_part
