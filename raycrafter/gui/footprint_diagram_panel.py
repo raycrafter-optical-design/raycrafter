@@ -11,6 +11,8 @@ main window calls it only while the tab shows, once changes have settled.
 
 from __future__ import annotations
 
+import math
+
 import numpy as np
 import pyqtgraph as pg
 from PyQt6.QtCore import Qt, pyqtSignal
@@ -34,12 +36,17 @@ from raycrafter.core.model import OpticalModel
 from raycrafter.core.plot_geometry import circle_outline
 from raycrafter.core.state import OpticalState
 from raycrafter.gui.current_first_combo import CurrentFirstComboBox
-from raycrafter.gui.style import colour_with_alpha, style_plot
+from raycrafter.gui.style import style_plot
 
 # One pyqtgraph symbol for each field, in turn, as Zemax gives each its own.
 FIELD_SYMBOLS = ("o", "s", "t", "d", "t1", "star", "x")
 RAY_SIZE_PX = 4
 SUMMARY_FONT_SCALE = 0.9
+LEGEND_MIN_WIDTH_PX = 120  # the legend's column beside the plot: as wide as its text, within
+LEGEND_MAX_WIDTH_PX = 360  # these bounds, and at most this share of the panel's width, so
+LEGEND_MAX_SHARE = 0.45  # the plot keeps room (an extreme legend is then cut off at the right)
+LEGEND_MARGIN_PX = 8
+LEGEND_LEAST_HEIGHT_PX = 50  # below this the view is not laid out yet: one column
 
 
 def surface_key(state: OpticalState, surface: FootprintSurface) -> str:
@@ -82,10 +89,13 @@ class FootprintDiagramPanel(QWidget):
         for axis_name in ("bottom", "left"):
             plot.getAxis(axis_name).enableAutoSIPrefix(False)
         plot.setAspectLocked(True)
-        # A pale backing keeps the legend readable over the rays.
-        self.legend = plot.addLegend(
-            offset=(5, 5), brush=colour_with_alpha(palette.PAPER, 220), labelTextSize="8pt"
-        )
+        # The legend sits beside the plot, not over it: with many fields it would hide the rays
+        # and the aperture.
+        self.legend_view = pg.GraphicsView()
+        self.legend_view.setBackground(palette.PAPER)
+        self.legend_view.setFixedWidth(LEGEND_MIN_WIDTH_PX)
+        self.legend = pg.LegendItem(offset=(0, 0), labelTextSize="8pt")
+        self.legend_view.setCentralItem(self.legend)
         self.plots = (self.plot_widget,)
         self.summary = QLabel()
         self.summary.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
@@ -106,7 +116,11 @@ class FootprintDiagramPanel(QWidget):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(2)
         layout.addLayout(controls)
-        layout.addWidget(self.plot_widget, stretch=1)
+        plot_row = QHBoxLayout()
+        plot_row.setSpacing(2)
+        plot_row.addWidget(self.plot_widget, stretch=1)
+        plot_row.addWidget(self.legend_view)
+        layout.addLayout(plot_row, stretch=1)
         layout.addWidget(self.summary)
 
     def refresh(self, model: OpticalModel) -> None:
@@ -148,17 +162,11 @@ class FootprintDiagramPanel(QWidget):
             colour = colours[footprint.field_index]
             symbol = FIELD_SYMBOLS[footprint.field_index % len(FIELD_SYMBOLS)]
             x, y, inside = rays_drawn(footprint, self.fill_beams_box.isChecked())
-            plot.addItem(
-                pg.ScatterPlotItem(
-                    x=x[inside],
-                    y=y[inside],
-                    symbol=symbol,
-                    size=RAY_SIZE_PX,
-                    pen=None,
-                    brush=colour,
-                    name=legend_label(state, footprint, several_wavelengths),
-                )
+            drawn = pg.ScatterPlotItem(
+                x=x[inside], y=y[inside], symbol=symbol, size=RAY_SIZE_PX, pen=None, brush=colour
             )
+            plot.addItem(drawn)
+            self.legend.addItem(drawn, legend_label(state, footprint, several_wavelengths))
             cut_off = ~inside
             if cut_off.any():  # hollow: the surface stops these
                 plot.addItem(
@@ -184,6 +192,29 @@ class FootprintDiagramPanel(QWidget):
                 )
         half_width = view_half_width_mm(result)
         plot.setRange(xRange=(-half_width, half_width), yRange=(-half_width, half_width), padding=0)
+        self.fit_legend()
+
+    def fit_legend(self) -> None:
+        """Give the legend as many columns as its height needs to fit beside the plot, and its
+        view the width of the text (long labels, with wavelengths, are not cut off)."""
+        self.legend.setColumnCount(1)
+        height_px = self.legend_view.height()
+        if height_px >= LEGEND_LEAST_HEIGHT_PX:
+            needed = math.ceil(self.legend_text_size().height() / height_px)
+            self.legend.setColumnCount(max(1, needed))
+        width_px = self.legend_text_size().width() + LEGEND_MARGIN_PX
+        widest_px = min(LEGEND_MAX_WIDTH_PX, LEGEND_MAX_SHARE * self.width())
+        self.legend_view.setFixedWidth(int(max(min(width_px, widest_px), LEGEND_MIN_WIDTH_PX)))
+
+    def legend_text_size(self):
+        """The size its entries need (QSizeF, px): the legend item itself is stretched to fill
+        its view."""
+        return self.legend.layout.effectiveSizeHint(Qt.SizeHint.PreferredSize)
+
+    def resizeEvent(self, event) -> None:  # noqa: N802 (Qt's name)
+        """Re-fit the legend's columns to the new height."""
+        super().resizeEvent(event)
+        self.fit_legend()
 
     def _on_surface_chosen(self, position: int) -> None:
         key = self.surface_box.itemData(position, Qt.ItemDataRole.UserRole)

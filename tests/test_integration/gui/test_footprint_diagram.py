@@ -156,3 +156,42 @@ def test_fill_beams_is_off_by_default_and_adds_the_area_rays_when_ticked(window)
     panel.fill_beams_box.setChecked(True)  # recomputes as a surface choice does
     settle(window)
     assert drawn_ray_count(panel) > rim_only
+
+
+def test_with_many_fields_the_legend_sits_beside_the_plot_not_over_it(window):
+    for index in range(13):
+        window.model.state.fields.append(BeamField(angle_deg=0.4 * (index + 1)))
+    settle(window)
+    panel = window.footprint_diagram_panel
+    window.mtf_tabs.setCurrentWidget(panel)
+    settle(window)
+    assert len(legend_entries(panel)) == 15
+    plot_box = panel.plot_widget.geometry()
+    legend_box = panel.legend_view.geometry()
+    assert not plot_box.intersects(legend_box)
+    assert not panel.summary.geometry().intersects(legend_box)
+
+
+@pytest.mark.parametrize("fields, wavelengths_nm", [(15, (450.0, 550.0, 650.0)), (24, (555.0,))])
+def test_the_legend_column_fits_its_text_and_its_height(application, fields, wavelengths_nm):
+    """Review round 14: a fixed 150 px column cut off labels with wavelengths, and a long
+    legend ran off the bottom of its view."""
+    from raycrafter.core.model import OpticalModel
+    from raycrafter.gui.footprint_diagram_panel import FootprintDiagramPanel
+
+    model = OpticalModel()
+    for index in range(fields - 1):
+        model.state.fields.append(BeamField(angle_deg=0.4 * (index + 1)))
+    for index, light in enumerate(model.state.fields):
+        light.wavelength_nm = wavelengths_nm[index % len(wavelengths_nm)]
+    panel = FootprintDiagramPanel()
+    panel.resize(700, 420)
+    panel.show()
+    application.processEvents()
+    panel.refresh(model)
+    application.processEvents()
+    needed = panel.legend_text_size()
+    assert panel.legend_view.width() >= needed.width()
+    assert panel.legend_view.height() >= needed.height()
+    assert panel.plot_widget.width() > panel.legend_view.width()
+    panel.close()

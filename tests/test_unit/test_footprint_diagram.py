@@ -299,3 +299,38 @@ def test_the_4f_scan_system_draws_a_ring_for_each_field():
         centre = (x.mean(), y.mean())
         radii = np.hypot(x - centre[0], y - centre[1])
         assert radii.max() - radii.min() < 0.2 * radii.max()
+
+
+# ------------------------------------------------- legend and summary never overlap
+
+
+def many_fields_bench(count: int, wavelengths_nm: tuple[float, ...] = (555.0,)) -> Bench:
+    """``count`` fields, their wavelengths taken from ``wavelengths_nm`` in turn."""
+    bench = lens_bench(off_axis=False)
+    for index in range(1, count):
+        bench.add_field(angle_deg=0.3 * index, diameter_mm=BEAM_MM)
+    for index in range(count):
+        bench.set_field(index, wavelength_nm=wavelengths_nm[index % len(wavelengths_nm)])
+    return bench
+
+
+@pytest.mark.parametrize(
+    "fields, wavelengths_nm",
+    [(1, (555.0,)), (3, (555.0,)), (15, (555.0,)), (20, (555.0,)), (30, (555.0,))]
+    # Several wavelengths: longer labels (review round 14: these ran off the right edge).
+    + [(8, (450.0, 550.0, 650.0)), (15, (450.0, 550.0, 650.0)), (30, (450.0, 550.0, 650.0))],
+)
+def test_the_legend_and_the_summary_text_do_not_overlap_whatever_the_number_of_fields(
+    fields, wavelengths_nm
+):
+    figure = many_fields_bench(fields, wavelengths_nm).plot("footprint_diagram")
+    legend = figure.axes[0].get_legend()
+    summary = next(text for text in figure.texts if "Max Radius" in text.get_text())
+    legend_box = legend.get_window_extent()
+    summary_box = summary.get_window_extent()
+    assert len(legend.get_texts()) == fields
+    assert not legend_box.overlaps(summary_box)
+    # Nothing runs off the figure either.
+    for box in (legend_box, summary_box):
+        assert box.x0 >= 0 and box.y0 >= 0
+        assert box.x1 <= figure.bbox.width and box.y1 <= figure.bbox.height

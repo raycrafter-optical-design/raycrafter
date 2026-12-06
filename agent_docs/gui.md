@@ -155,7 +155,9 @@ report_3d, window, apertures, fold_mirrors, windows_media, detector, drop_downs,
   `RmsVsFieldPanel`, `VignettingPanel`, `BackAperturePanel`; each `refresh`es itself from OM.
 - `footprint_diagram_panel`: `FootprintDiagramPanel`, the "Footprint diagram" tab (#238): a
   `CurrentFirstComboBox` of every surface (`c.footprint_diagram.footprint_surfaces`), the rays of
-  every fld, aperture circle, legend, two lines of Zemax's numbers. The user's choice is kept by
+  every fld, aperture circle, legend (`legend_view`, a `pg.LegendItem` in its own view beside the
+  plot, not over it; `fit_legend` sizes it to its text, in as many columns as its height needs,
+  at most `LEGEND_MAX_SHARE` of the panel), two lines of Zemax's numbers. The user's choice is kept by
   element id (`surface_key`) until the element goes; before that it follows `default_surface`.
   `choice_changed` makes MW recompute.
 - `gap_dimensions`: gap labels (with focal point notes, `c.focal_links.gap_notes`) and the
@@ -542,3 +544,12 @@ N: 261206 review: the excepthook's status text is generic ("Something went wrong
 design wording, as a menu action's bug says nothing of the design; the text says "Edit > Undo" (Cmd+Z on
 the Mac, not Ctrl+Z); `_recompute_and_redraw` records the undo step in a `finally`, so a failing
 refocus does not make Undo skip a step.
+
+### 261206 Footprint diagram legend and summary never overlap (#238)
+D: with 15 fields the report figure's legend ran into the Zemax summary text, and the window's in-plot
+legend hid the rays and aperture. Report: summary at the bottom right, legend measured and widened into
+columns until clear (`footprint_figures.place_legend`). Window: legend in its own `legend_view` beside the
+plot. Tests: `test_footprint_diagram.py` (bounding boxes, 1 to 20 fields) and the GUI file.
+N: 261206 review: labels with wavelengths ran off the right of the figure (now smaller fonts are
+tried too) and off the fixed 150 px window column (now `fit_legend`); the report figure keeps its
+canvas (no `FigureCanvasAgg` swapped in). One colour for many fields is the colour rule, not a bug.
