@@ -348,7 +348,7 @@ result's `airy_note`, `figures.note_airy`, `analysis_panels.show_airy_note`).
   vignetting, availability, and the report's wavefront map, OPD fan, encircled energy and angle of
   incidence are given `evaluated_state(state)` (the design cut off at the EP, whose `image_z` is
   the EP) by the front end; they need no code of their own for it. Detector, footprint diagram,
-  back aperture, f-number, summary and collimation readout stay on the whole design. Image
+  back aperture, f-number, the summary's first-order values (EFL, BFL, magnification) and collimation readout stay on the whole design; the summary's spot sizes, Airy radii and chief rays follow the EP (#282, `Bench.summary`). Image
   simulation takes `evaluated_state` itself (`prepare_image_simulation`; every front end follows,
   #249), and Seidel is given it by `draw_named_plot` ("seidel" is in `EVALUATION_PLANE_PLOTS`; the
   report's own card stays at the IP): see the log 261205. An analysis must not read the IP of a design except through its `image_z` (a

@@ -98,10 +98,10 @@ def test_bench_reads_the_plane_from_a_project_and_evaluates_at_both_planes(tmp_p
     bench = Bench.from_project(path)
     assert bench.evaluation_plane == pytest.approx(intermediate_z)
     at_plane = [spot.rms_radius for spot in bench.spots()]
-    chief_at_plane = bench.summary().chief_ray_image_mm  # the summary stays on the image plane
+    chief_at_plane = bench.summary().chief_ray_image_mm  # the summary follows the plane (#282)
     bench.evaluation_plane = None
     at_image = [spot.rms_radius for spot in bench.spots()]
-    assert bench.summary().chief_ray_image_mm == chief_at_plane
+    assert bench.summary().chief_ray_image_mm != chief_at_plane
     assert not np.allclose(at_plane, at_image)
     bench.evaluation_plane = intermediate_z
     assert [spot.rms_radius for spot in bench.spots()] == at_plane

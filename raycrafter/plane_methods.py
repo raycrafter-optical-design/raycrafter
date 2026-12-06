@@ -148,12 +148,14 @@ class PlaneMethods:
     @property
     def evaluation_plane(self) -> float | None:
         """z (mm) of the evaluation plane, where the spot, through-focus, PSF, MTF, ray fan,
-        field curvature, distortion, the sweeps against field and the colour analyses are
-        worked out (#245); None while that is the image plane.
+        field curvature, distortion, the sweeps against field, the colour analyses and the spot
+        sizes and chief rays of ``summary`` are worked out (#245, #282); None while that is the
+        image plane.
 
         Set it to a z to cut the design off there (the elements behind are left out; a stop
         behind it still sets the pupil), or to None to go back to the image plane. The image
-        plane, detector, footprint diagram, back aperture and ``summary`` stay as they are.
+        plane, detector, footprint diagram, back aperture and the first-order properties of
+        ``summary`` (focal lengths, f-number) stay as they are.
         ``plot`` follows it too, and says so in the plot's title (the Seidel plot then shows the
         surfaces in front of the plane); so does ``image_simulation``.
 

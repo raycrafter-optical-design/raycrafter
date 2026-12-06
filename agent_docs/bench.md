@@ -8,7 +8,7 @@ Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane
 `test_plossl` `test_lens_replacement` `test_gap_optimisation` `test_undo` `test_unsaved_changes`
 `test_apertures` `test_fold_mirrors` `test_windows` `test_media` `test_aperture_in_locked_gap` `test_detector` `test_image_surface` `test_stop` `test_stop_fill_fraction` `test_back_aperture`
 `test_key_planes` `test_rim_clearance` `test_focusing` (incl. #279, data `tests/data/scanner_off_focus.raycrafter`) `test_focal_links` `test_examples` `test_labels`
-`test_evaluation_plane` `test_evaluation_plane_coupled` (+ `coupled_baseline`, data `tests/data/evaluation_plane_coupled.npz`); gui `test_placing` `test_gaps` `test_assemblies` `test_undo`
+`test_evaluation_plane` `test_summary_evaluation_plane` `test_evaluation_plane_coupled` (+ `coupled_baseline`, data `tests/data/evaluation_plane_coupled.npz`); gui `test_placing` `test_gaps` `test_assemblies` `test_undo`
 `test_apertures` `test_detector`. Also unit `test_placing_beside_apertures` `test_tolerance_set`.
 
 ## Map
@@ -73,7 +73,8 @@ Tests: unit `test_bench_editing` `test_gaps` `test_gap_locks` `test_source_plane
   `evaluation_plane_text` = the plots' "at the evaluation plane, z = ..". Snapping and "Nearest
   focus": `c.key_planes.evaluation_plane_targets` (snapped to by `g.plane_guide`), `nearest_focus_z`.
   OM: follow-analysis wrappers take `OM.evaluated_state()`; `OM.trace_at_evaluation_plane`;
-  `trace_fast` stays the whole design (SV). Follow / stay lists: the module docstring and #245;
+  `trace_fast` stays the whole design (SV). `Bench.summary` / `get_summary` take their spots and chief rays
+  from `evaluated_state` (#282), the first-order values from the whole design. Follow / stay lists: the module docstring and #245;
   image simulation and the Seidel plot follow too (#249, analyses.md log 261205).
 - `c.tolerance_set` (#252): the design's tolerance set, pure data (`OS.tolerances`, a
   `ToleranceSet`): mounting tolerances (decentre, tilt, gap), per-lens `ElementTolerances` by
