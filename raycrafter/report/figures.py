@@ -60,6 +60,7 @@ from raycrafter.core.plot_geometry import (
     distortion_current_value,
     distortion_limit_percent,
     distortion_title,
+    field_curvature_axis,
     focus_entry_labels,
     footprint_view_half_width_mm,
     grid_polylines,
@@ -330,8 +331,14 @@ def draw_ray_fan(fan: RayFanResult) -> Figure:
 def draw_field_curvature(curvature: FieldCurvatureResult, current_angle: float) -> Figure:
     """Focus shift against field angle (as Zemax's plot); a dashed line marks the current beam angle. With
     nothing to show, the title says why."""
+    scale, unit, half_range = field_curvature_axis(
+        largest_magnitude(curvature.tangential_shift, curvature.sagittal_shift)
+    )
     figure, axes = new_axes(
-        WIDE_FIGURE_SIZE, WIDE_MARGINS, "focus shift from image plane (mm)", "field angle (deg)"
+        WIDE_FIGURE_SIZE,
+        WIDE_MARGINS,
+        f"focus shift from image plane ({unit})",
+        "field angle (deg)",
     )
     if curvature.unavailable_reason:
         _say_why(axes, curvature.unavailable_reason)
@@ -339,7 +346,7 @@ def draw_field_curvature(curvature: FieldCurvatureResult, current_angle: float) 
     axes.axvline(0, color=palette.IMAGE, linewidth=2)
     axes.axhline(abs(current_angle), color=palette.FAINT, linewidth=1, linestyle="--")
     axes.plot(
-        curvature.tangential_shift,
+        curvature.tangential_shift * scale,
         curvature.angles,
         color=palette.TANGENTIAL,
         linewidth=2,
@@ -348,7 +355,7 @@ def draw_field_curvature(curvature: FieldCurvatureResult, current_angle: float) 
         label="tangential",
     )
     axes.plot(
-        curvature.sagittal_shift,
+        curvature.sagittal_shift * scale,
         curvature.angles,
         color=palette.SAGITTAL,
         linewidth=2,
@@ -358,10 +365,7 @@ def draw_field_curvature(curvature: FieldCurvatureResult, current_angle: float) 
         label="sagittal",
     )
 
-    largest_shift = largest_magnitude(
-        curvature.tangential_shift, curvature.sagittal_shift, floor=0.5
-    )
-    axes.set_xlim(-largest_shift * 1.1, largest_shift * 1.1)
+    axes.set_xlim(-half_range, half_range)
     axes.set_ylim(0, FIELD_CURVATURE_MAX_ANGLE * 1.02)
     axes.legend(frameon=False, fontsize=9, labelcolor=palette.TEXT)
     return figure

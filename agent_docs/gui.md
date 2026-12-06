@@ -228,7 +228,7 @@ report_3d, black_box_stamp, window, apertures, fold_mirrors, windows_media, dete
   on top, the rest in their usual order; read and set it by data. Every drop-down is one
   (CLAUDE.md "GUI conventions"; `test_gui_conventions`).
 - `style`: style sheet (`$name` colours filled in from `raycrafter.palette`), `app_palette`,
-  app icon, `style_plot`, `force_light_colour_scheme`. A new colour goes in `palette`, not here.
+  app icon, `style_plot`, `force_light_colour_scheme`. `style_plot` also switches off pyqtgraph's SI-prefix rescaling (no "(x0.001)" in labels); put the unit in the label. A new colour goes in `palette`, not here.
   `app`: `main()`, `fit_to_screen`.
   `about_dialog`, `compile_notice` (tells the user numba is compiling).
 
@@ -308,6 +308,9 @@ report_3d, black_box_stamp, window, apertures, fold_mirrors, windows_media, dete
   what belongs to the old design (side-view element selection, last placement, status text).
 
 ## Log
+### 261206 Field curvature axis in um, range follows the data (#290)
+The plot showed "(mm) (x0.001)" on a +-0.5 mm minimum range. `style_plot` now disables auto SI prefix for every plot (the per-panel copies are gone, except the footprint panel's). Field curvature plots um below 1 mm of shift, else mm (`plot_geometry.field_curvature_axis`): symmetric, 20% padding, at least +-5 um. The HTML report's field curvature figure and chart use the same helper (Rob, 261206).
+
 ### 261206 A black box is stamped with its short name
 D: the side view (straight and folded) and the report's ray diagram stamp each black box with its
 short name (`whitebox.short_name`: "SL50-2P2", "Cousa"), 25% opaque, across its middle, as big as

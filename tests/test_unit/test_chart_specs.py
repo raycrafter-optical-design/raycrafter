@@ -7,6 +7,7 @@ import math
 import numpy as np
 import pytest
 
+from raycrafter.core.plot_geometry import field_curvature_axis
 from raycrafter.report import chart_specs, figures
 from raycrafter.report.charts import Chart, Series, chart_html
 
@@ -54,7 +55,12 @@ def test_the_field_curvature_chart_follows_the_angle_axis(swung_model):
     result = swung_model.compute_field_curvature()
     chart = chart_specs.field_curvature_chart(result, -3.0)
     assert chart.independent == "y"
-    np.testing.assert_allclose(series_named(chart, "tangential").x, result.tangential_shift)
+    scale, unit, half_range = field_curvature_axis(
+        max(np.nanmax(np.abs(result.tangential_shift)), np.nanmax(np.abs(result.sagittal_shift)))
+    )
+    assert chart.x_label == f"focus shift from image plane ({unit})"
+    assert chart.x_range == (-half_range, half_range)
+    np.testing.assert_allclose(series_named(chart, "tangential").x, result.tangential_shift * scale)
     np.testing.assert_allclose(series_named(chart, "tangential").y, result.angles)
     assert 3.0 in [each.value for each in chart.references if not each.vertical]
 
