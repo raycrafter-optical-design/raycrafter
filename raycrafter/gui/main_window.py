@@ -117,7 +117,7 @@ from raycrafter.core.plot_geometry import (
     field_position_text,
 )
 from raycrafter.core.state import AnyElement, PlacedLens
-from raycrafter.gui.about_dialog import DOCS_URL, AboutDialog
+from raycrafter.gui.about_dialog import DOCS_URL, EVALUATION_URL, AboutDialog
 from raycrafter.gui.agent_activity import AgentActivity
 from raycrafter.gui.analysis_panels import (
     DistortionPanel,
@@ -517,6 +517,8 @@ class MainWindow(QMainWindow):
             shortcut=QKeySequence.StandardKey.HelpContents,
         )
         help_menu.setToolTipsVisible(True)
+        comparison = add_action(help_menu, "Comparison with Zemax (web)", self.open_evaluation)
+        comparison.setToolTip("RayCrafter against Zemax on every test design, in your web browser")
         tutorials = add_action(help_menu, "Optics tutorials", self.lessons.open_lessons)
         tutorials.setToolTip("Lessons in your web browser that build designs step by step here")
         self.files.add_examples_menu(help_menu, "Examples")
@@ -1009,6 +1011,10 @@ class MainWindow(QMainWindow):
     def open_documentation(self) -> None:
         """Help > RayCrafter Documentation: open the online documentation in the web browser."""
         QDesktopServices.openUrl(QUrl(DOCS_URL))
+
+    def open_evaluation(self) -> None:
+        """Help > Comparison with Zemax (web): open the evaluation page in the web browser."""
+        QDesktopServices.openUrl(QUrl(EVALUATION_URL))
 
     def show_about(self) -> None:
         """RayCrafter > About: the icon, name, version and project link."""

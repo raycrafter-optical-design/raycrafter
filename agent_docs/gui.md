@@ -161,7 +161,9 @@ report_3d, black_box_stamp, window, apertures, fold_mirrors, windows_media, dete
   plot, not over it; `fit_legend` sizes it to its text, in as many columns as its height needs,
   at most `LEGEND_MAX_SHARE` of the panel), two lines of Zemax's numbers. The user's choice is kept by
   element id (`surface_key`) until the element goes; before that it follows `default_surface`.
-  `choice_changed` makes MW recompute.
+  `choice_changed` makes MW recompute. Rule (#288): its plot and legend views have vertical size
+  policy Ignored; the wrapped summary makes the panel height-for-width, so any child asking ~480 px
+  (a `PlotWidget`, a `GraphicsView`) pushes the window's bottom row up and squeezes SV to nothing.
 - `gap_dimensions`: gap labels (with focal point notes, `c.focal_links.gap_notes`) and the
   typed-gap box (`GapEditor`).
 - `safety_net`: `run_guarded` wraps `MW.recompute_and_redraw` and `update_slow_plots`: an error is logged
@@ -581,3 +583,9 @@ D: while the EP is separate, the status bar's and the report's RMS, image height
 `evaluated_trace` that `recompute_and_redraw` already makes for the spot panel. First-order readouts unchanged.
 W: Rob 261206 ("Yes. Follow. They should switch to image plane when eval closes."), so the numbers beside the
 spot panel and `Bench.summary()` agree. Tests: `test_status_at_evaluation_plane.py`.
+
+### 261206 Footprint diagram tab no longer squeezes the side view away (#288); Help link (#291)
+D: the panel's wrapped summary made it height-for-width, and its plot and legend asked ~480 px, so the
+window's bottom row took nearly all the height (SV 19 px at 1436x754). Both views now ignore their
+vertical size hint. Test: `test_footprint_diagram.py` (every middle tab keeps SV's height).
+D: Help > "Comparison with Zemax (web)" opens `about_dialog.EVALUATION_URL` (the evaluation page).

@@ -16,7 +16,7 @@ import math
 import numpy as np
 import pyqtgraph as pg
 from PyQt6.QtCore import Qt, pyqtSignal
-from PyQt6.QtWidgets import QCheckBox, QHBoxLayout, QLabel, QVBoxLayout, QWidget
+from PyQt6.QtWidgets import QCheckBox, QHBoxLayout, QLabel, QSizePolicy, QVBoxLayout, QWidget
 
 from raycrafter import palette
 from raycrafter.core.field_colours import field_colours
@@ -94,9 +94,14 @@ class FootprintDiagramPanel(QWidget):
         self.legend_view = pg.GraphicsView()
         self.legend_view.setBackground(palette.PAPER)
         self.legend_view.setFixedWidth(LEGEND_MIN_WIDTH_PX)
+        self.legend_view.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Ignored)
         self.legend = pg.LegendItem(offset=(0, 0), labelTextSize="8pt")
         self.legend_view.setCentralItem(self.legend)
         self.plots = (self.plot_widget,)
+        # The summary below wraps, so this panel's height depends on its width and the window's
+        # layout asks for it. A plot widget and a graphics view each ask for ~480 px, which
+        # then pushed the bottom row up and squeezed the side view away (#288): ignore both.
+        self.plot_widget.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Ignored)
         self.summary = QLabel()
         self.summary.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         font = self.summary.font()

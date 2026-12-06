@@ -10,7 +10,7 @@ from PyQt6.QtWidgets import QAbstractSpinBox, QInputDialog, QLineEdit
 
 import raycrafter
 from raycrafter.core.key_planes import all_focal_planes
-from raycrafter.gui.about_dialog import DOCS_URL, PROJECT_URL, AboutDialog
+from raycrafter.gui.about_dialog import DOCS_URL, EVALUATION_URL, PROJECT_URL, AboutDialog
 from raycrafter.gui.app import fit_to_screen
 from raycrafter.gui.bar_controls import BOX_HEIGHT_PX, RIGHT_ALIGNED
 from raycrafter.gui.current_first_combo import CurrentFirstComboBox
@@ -129,6 +129,21 @@ def test_help_menu_opens_the_documentation(application, monkeypatch):
     )
     documentation.trigger()
     assert opened_urls == [DOCS_URL]
+    window.close()
+
+
+def test_help_menu_opens_the_zemax_comparison_page(application, monkeypatch):
+    """#291: the evaluation web page is one click from Help."""
+    window = MainWindow()
+    opened_urls = []
+    monkeypatch.setattr(QDesktopServices, "openUrl", lambda url: opened_urls.append(url.toString()))
+    help_menu = window.menuBar().actions()[-1].menu()
+    comparison = next(
+        action for action in help_menu.actions() if action.text() == "Comparison with Zemax (web)"
+    )
+    comparison.trigger()
+    assert opened_urls == [EVALUATION_URL]
+    assert EVALUATION_URL == "https://raycrafter-optical-design.github.io/evaluation/"
     window.close()
 
 
