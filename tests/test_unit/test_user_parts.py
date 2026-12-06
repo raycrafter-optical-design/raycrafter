@@ -5,12 +5,13 @@ import pytest
 from raycrafter import Bench
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.zmx_import import load_zmx
+from tests.act508 import act508_model
 
 
 @pytest.fixture
 def imported(tmp_path) -> OpticalModel:
     """A bench imported from a ZMX file whose lens is not in the catalogue."""
-    original = OpticalModel()
+    original = act508_model()
     zmx_path = tmp_path / "other_vendor.zmx"
     original.save_zmx(str(zmx_path))
     curvature = f"CURV {1.0 / original.state.elements[0].surfaces[0].radius:.16E}"
@@ -18,7 +19,7 @@ def imported(tmp_path) -> OpticalModel:
     assert curvature in text
     zmx_path.write_text(text.replace(curvature, "CURV 5.0E-03", 1))
 
-    model = OpticalModel(add_default_lens=False)
+    model = OpticalModel(empty=True)
     model.parts_folder = tmp_path / "parts"
     model.state = load_zmx(str(zmx_path), model.catalog).state
     assert model.state.elements[0].part_number == "Imported lens 1"
@@ -29,7 +30,7 @@ def test_an_imported_lens_saved_as_a_part_traces_as_before_in_a_new_design(impor
     imported.save_user_part(0, "relay lens", vendor="Acme Optics", part_number="AO-123")
     before = imported.trace_fast()
 
-    new_design = OpticalModel(add_default_lens=False)
+    new_design = OpticalModel(empty=True)
     new_design.parts_folder = imported.parts_folder
     part = new_design.user_part("relay lens")
     front_z = imported.state.elements[0].z

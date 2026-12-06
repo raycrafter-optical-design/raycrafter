@@ -7,6 +7,7 @@ import pytest
 from raycrafter.core import OpticalModel
 from raycrafter.core.analysis import RAY_FAN_RAYS, compute_ray_fan, trace_fast
 from raycrafter.core.state import BeamField
+from tests.act508 import act508_model
 
 MIDDLE = RAY_FAN_RAYS // 2
 
@@ -15,7 +16,7 @@ def lens_with_an_iris_that_cuts_the_chief_ray(iris_diameter_mm: float | None) ->
     """A lens and a 15 degree beam. The iris behind the lens (19 mm across, 30 mm behind) is
     reached by the beam's centre 10.8 mm from the axis and by its lower edge about 7 mm from it,
     so it stops the chief ray and the upper half of the beam, and lets the lower part through."""
-    model = OpticalModel()
+    model = act508_model()
     lens = model.state.elements[0]
     model.state.fields = [BeamField(diameter_mm=10.0, angle_deg=15.0)]
     if iris_diameter_mm is not None:
@@ -35,7 +36,7 @@ def test_a_fan_is_drawn_against_the_chief_ray_even_where_an_aperture_blocks_it()
 
 
 def test_a_ray_that_lands_outside_the_images_opening_is_not_in_the_fan():
-    model = OpticalModel()
+    model = act508_model()
     model.state.fields = [BeamField(diameter_mm=10.0, angle_deg=5.0)]
     model.autofocus()
     free = compute_ray_fan(model.state)
@@ -55,7 +56,7 @@ def test_a_ray_that_lands_outside_the_images_opening_is_not_in_the_fan():
 
 def test_the_spot_keeps_the_rays_outside_the_opening():
     """Zemax's fan leaves them out, its spot operands do not (#228, #225)."""
-    model = OpticalModel()
+    model = act508_model()
     model.state.fields = [BeamField(diameter_mm=10.0, angle_deg=5.0)]
     model.autofocus()
     free = trace_fast(model.state).spots[0]

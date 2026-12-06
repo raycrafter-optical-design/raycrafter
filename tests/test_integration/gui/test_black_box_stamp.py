@@ -9,12 +9,13 @@ from raycrafter.core.folded_drawing import folded_drawing
 from raycrafter.core.plot_geometry import STAMP_ALPHA, black_box_stamp
 from raycrafter.core.state import BeamField
 from raycrafter.gui.main_window import MainWindow
+from tests.act508 import act508_model
 
 PART = "Thorlabs SL50-2P2"
 
 
 def window_with_a_box(application) -> MainWindow:
-    window = MainWindow()
+    window = MainWindow(act508_model())
     window.show()
     window.model.state.fields = [BeamField(diameter_mm=4.0, wavelength_nm=850.0)]
     window.model.state.elements.clear()
@@ -83,7 +84,7 @@ def _paths(window: MainWindow):
 
 
 def test_a_bench_with_no_black_box_has_no_stamp(application):
-    window = MainWindow()
+    window = MainWindow(act508_model())
     window.show()
     application.processEvents()
     assert all(graphics.shape.stamp is None for graphics in window.side_view.element_graphics)

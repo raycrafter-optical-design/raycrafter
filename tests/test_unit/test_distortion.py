@@ -35,7 +35,7 @@ def microscope():
 @pytest.fixture
 def relay():
     """Two achromatic doublets imaging an object 10 mm across, at a fixed image plane."""
-    model = OpticalModel(add_default_lens=False)
+    model = OpticalModel(empty=True)
     model.add_lens("AC254-100-A")
     model.add_lens("AC254-050-A")
     model.set_source_gap_locked(False)
@@ -205,7 +205,7 @@ def test_grid_polylines_run_along_every_row_and_column():
 
 
 def test_scripts_and_agents_get_the_distortion(microscope):
-    model = OpticalModel(add_default_lens=False)
+    model = OpticalModel(empty=True)
     model.state = microscope
     answer = DesignTools(model).get_distortion()
     assert answer["magnification"] == pytest.approx(MAGNIFICATION)
@@ -224,7 +224,7 @@ def test_scripts_and_agents_get_the_distortion(microscope):
 
 def scan_lens(focal_length_mm: float = 100.0, angle_deg: float = 20.0):
     """A paraxial lens at its focus, with beams on the axis and at ``angle_deg``."""
-    model = OpticalModel(add_default_lens=False)
+    model = OpticalModel(empty=True)
     model.insert_element(model.make_paraxial_lens(focal_length_mm, 50.0, 50.0))
     model.state.fields = [
         BeamField(diameter_mm=5.0),
@@ -266,14 +266,14 @@ def test_beams_that_pivot_on_a_plane_imaged_onto_the_image_have_no_scale(microsc
 
 
 def test_a_blocked_beam_on_the_axis_leaves_nothing_to_measure_from():
-    model = OpticalModel(add_default_lens=False)
+    model = OpticalModel(empty=True)
     model.state = scan_lens()
     model.insert_element(model.make_aperture(80.0, 0.0))
     assert compute_distortion(model.state).unavailable_reason == "The beam on the axis is blocked"
 
 
 def test_agents_get_both_curves_for_beams():
-    model = OpticalModel(add_default_lens=False)
+    model = OpticalModel(empty=True)
     model.state = scan_lens()
     result = DesignTools(model).get_distortion(mapping="f-theta")
     assert result["mapping"] == "f-theta" and result["focal_length_mm"] == 100.0
@@ -293,7 +293,7 @@ def beam_reducer(first_focal_length_mm: float = 100.0, second_focal_length_mm: f
     An ideal afocal pair: the angular magnification is -first/second, whatever the angle,
     and it has no distortion in tangents.
     """
-    model = OpticalModel(add_default_lens=False)
+    model = OpticalModel(empty=True)
     model.insert_element(model.make_paraxial_lens(first_focal_length_mm, 50.0, 50.0))
     model.insert_element(
         model.make_paraxial_lens(
@@ -349,7 +349,7 @@ def test_the_4f_scan_system_is_no_longer_hundreds_of_percent_off():
 
 
 def test_agents_get_the_angular_magnification_of_a_collimated_output():
-    model = OpticalModel(add_default_lens=False)
+    model = OpticalModel(empty=True)
     model.state = beam_reducer()
     result = DesignTools(model).get_distortion()
     assert result["measured_on_output_angles"] is True
@@ -367,7 +367,7 @@ def test_agents_get_the_angular_magnification_of_a_collimated_output():
 def objective_alone(image_z_mm: float = 330.0) -> OpticalState:
     """The example microscope without its tube lens: the object is at the objective's focal
     plane (f = 10 mm), so each point leaves as a collimated beam, at slope -height / f."""
-    model = OpticalModel(add_default_lens=False)
+    model = OpticalModel(empty=True)
     model.state = basic_microscope()
     model.delete_element(1)
     model.state.image_z = image_z_mm
@@ -436,7 +436,7 @@ def test_a_real_objective_at_infinity_mirrors_the_reversed_lens_with_beams():
 
 
 def test_agents_get_the_output_slope_per_mm_of_an_object_imaged_at_infinity(microscope):
-    model = OpticalModel(add_default_lens=False)
+    model = OpticalModel(empty=True)
     model.state = objective_alone()
     result = DesignTools(model).get_distortion()
     assert result["measured_on_output_angles"] is True

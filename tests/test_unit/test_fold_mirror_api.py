@@ -45,7 +45,7 @@ def bench_and_model(request, tmp_path):
         bench = Bench(empty=True)
         yield bench, bench._tools.model
         return
-    tools = DesignTools(OpticalModel(add_default_lens=False))
+    tools = DesignTools(OpticalModel(empty=True))
 
     def handler(tool_name, arguments):
         assert tool_name in TOOL_NAMES + LINK_ONLY_TOOL_NAMES
@@ -65,7 +65,7 @@ def bench(bench_and_model):
 
 @pytest.fixture
 def tools():
-    return DesignTools(OpticalModel(add_default_lens=False))
+    return DesignTools(OpticalModel(empty=True))
 
 
 # ------------------------------------------------------------------------------ the Bench

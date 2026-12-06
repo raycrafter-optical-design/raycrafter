@@ -10,10 +10,10 @@ from raycrafter import Bench
 from raycrafter.control.tools import DesignTools
 from raycrafter.core import mtf as mtf_module
 from raycrafter.core.beam_profile import gaussian_diffraction_limit
-from raycrafter.core.model import OpticalModel
 from raycrafter.core.optic_builder import build_optic_for_beam
 from raycrafter.core.polychromatic import compute_polychromatic_mtf
 from raycrafter.report import build_report_html, figures
+from tests.act508 import act508_bench, act508_model
 
 WAVELENGTH_NM = 587.6
 
@@ -85,7 +85,7 @@ def test_a_gaussian_beam_has_the_limit_of_a_gaussian_pupil_and_the_wider_beam_is
     bench.set_field(0, diameter_mm=10.0, wavelength_nm=WAVELENGTH_NM)
     bench.set_image_z(200.0)
     uniform = bench.mtf()
-    model = OpticalModel()
+    model = act508_model()
     model.state = bench.state()
     model.set_beam_profile("gaussian")
 
@@ -333,7 +333,7 @@ def ideal_lens(focal_length_mm: float, diameter_mm: float, image_distance_mm: fl
 @pytest.mark.parametrize("name", ["4f scan system", "Galilean beam expander"])
 def test_a_collimated_output_has_no_mtf_and_every_front_end_says_why(name):
     """It was drawn as spikes under a diffraction limit that did not apply (#126)."""
-    model = OpticalModel()
+    model = act508_model()
     model.new_design_from_example(name)
     reason = "No MTF: the output is collimated"
 
@@ -352,7 +352,7 @@ def test_a_defocused_image_plane_keeps_its_mtf_until_it_is_far_from_any_focus():
 
     assert not result.unavailable_reason
     # 2 NA / wavelength, as for the image in focus.
-    wavelength_mm = Bench().state().selected_field.wavelength_nm * 1e-6
+    wavelength_mm = act508_bench().state().selected_field.wavelength_nm * 1e-6
     assert result.frequency[-1] == pytest.approx(10.0 / 200.0 / wavelength_mm, rel=0.02)
     assert result.tangential[len(result.tangential) // 4] < 0.2
 

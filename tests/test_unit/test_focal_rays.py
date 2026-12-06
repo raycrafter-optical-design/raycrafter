@@ -10,20 +10,20 @@ import math
 import numpy as np
 import pytest
 
-from raycrafter import Bench
 from raycrafter.control.tools import DesignTools
 from raycrafter.core import focal_rays
 from raycrafter.core.focal_rays import FAN_RAYS, compute_focal_rays, focus_groups
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.plot_geometry import focus_entry_labels, ray_line_segments
 from raycrafter.core.state import BeamField
+from tests.act508 import act508_bench, act508_model
 
 N_BK7_ABBE_NUMBER = 64.17
 
 
 def lens_with_colours(part_number: str, diameter_mm: float = 1.0) -> OpticalModel:
     """One lens and a narrow beam at 486, 588 and 656 nm, focused at 588 nm."""
-    model = OpticalModel(add_default_lens=False)
+    model = OpticalModel(empty=True)
     model.add_lens(part_number)
     model.state.fields = [
         BeamField(diameter_mm=diameter_mm, wavelength_nm=nm) for nm in (588.0, 486.0, 656.0)
@@ -78,7 +78,7 @@ def test_the_view_is_half_as_long_again_as_the_foci_need(monkeypatch):
 
 
 def test_the_view_never_reaches_back_past_the_last_lens():
-    model = OpticalModel(add_default_lens=False)
+    model = OpticalModel(empty=True)
     model.insert_element(model.make_paraxial_lens(2.0, 50.0, 5.0))
     model.state.fields = [BeamField(diameter_mm=0.02)]  # a very deep focus, 2 mm behind
     model.state.image_z = 52.0
@@ -101,7 +101,7 @@ def test_lateral_colour_shows_as_a_height_difference():
 
 
 def test_the_chosen_beam_is_traced_at_wavelengths_no_field_of_its_shape_has():
-    model = OpticalModel()
+    model = act508_model()
     model.state.fields = [
         BeamField(wavelength_nm=555.0),
         BeamField(angle_deg=2.0, wavelength_nm=850.0),
@@ -118,7 +118,7 @@ def test_the_chosen_beam_is_traced_at_wavelengths_no_field_of_its_shape_has():
     ],
 )
 def test_with_nothing_to_show_it_says_why(spoil, reason):
-    model = OpticalModel()
+    model = act508_model()
     spoil(model)
     result = compute_focal_rays(model.state)
     assert reason in result.unavailable_reason and result.wavelengths == []
@@ -126,7 +126,7 @@ def test_with_nothing_to_show_it_says_why(spoil, reason):
 
 @pytest.mark.parametrize("focal_length_mm", [None, -50.0])
 def test_collimated_or_virtual_light_has_no_real_focus(focal_length_mm):
-    model = OpticalModel(add_default_lens=False)
+    model = OpticalModel(empty=True)
     if focal_length_mm is None:  # a telescope
         model.insert_element(model.make_paraxial_lens(100.0, 50.0, 25.4))
         model.insert_element(model.make_paraxial_lens(50.0, 200.0, 25.4))
@@ -137,7 +137,7 @@ def test_collimated_or_virtual_light_has_no_real_focus(focal_length_mm):
 
 
 def test_fields_alike_but_for_wavelength_share_an_entry():
-    model = OpticalModel()
+    model = act508_model()
     model.state.fields = [
         BeamField(),
         BeamField(wavelength_nm=486.0, colour="#000000"),
@@ -156,7 +156,7 @@ def test_fields_alike_but_for_wavelength_share_an_entry():
 
 
 def test_scripts_and_agents():
-    bench = Bench()
+    bench = act508_bench()
     bench.autofocus()
     assert not bench.rays_through_focus().unavailable_reason
     with pytest.raises((ValueError, IndexError)):

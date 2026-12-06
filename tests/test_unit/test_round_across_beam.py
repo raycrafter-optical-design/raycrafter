@@ -6,7 +6,6 @@ from dataclasses import replace
 import numpy as np
 import pytest
 
-from raycrafter.api import Bench
 from raycrafter.control.tools import DesignTools
 from raycrafter.core import OpticalModel
 from raycrafter.core.beam_profile import ray_weights
@@ -21,6 +20,7 @@ from raycrafter.core.ray_launch import (
 )
 from raycrafter.core.state import BeamField, state_from_dict, state_to_dict
 from raycrafter.core.zmx_left_out import left_out_of_zmx
+from tests.act508 import act508_bench, act508_model
 
 DIAMETER_MM = 6.0
 ANGLE_DEG = 40.0
@@ -43,7 +43,7 @@ def edge_points():
 
 
 def test_a_beam_round_across_itself_is_stretched_in_y_by_one_over_cosine_of_its_angle():
-    model = OpticalModel()
+    model = act508_model()
     beam = BeamField(
         diameter_mm=DIAMETER_MM, angle_deg=ANGLE_DEG, offset_mm=OFFSET_MM, round_across_beam=True
     )
@@ -56,7 +56,7 @@ def test_a_beam_round_across_itself_is_stretched_in_y_by_one_over_cosine_of_its_
 
 def test_the_rays_of_such_a_beam_are_a_circle_at_right_angles_to_it():
     """Seen along the beam, the rays' ends are DIAMETER_MM / 2 from the centre all round."""
-    model = OpticalModel()
+    model = act508_model()
     beam = BeamField(diameter_mm=DIAMETER_MM, angle_deg=ANGLE_DEG, round_across_beam=True)
     angle = np.linspace(0.0, 2.0 * np.pi, 13)[:-1]
     x, y, rays = source_plane_crossings(model, beam, np.cos(angle), np.sin(angle))
@@ -69,7 +69,7 @@ def test_the_rays_of_such_a_beam_are_a_circle_at_right_angles_to_it():
 
 
 def test_a_beam_not_round_across_itself_is_launched_as_before():
-    model = OpticalModel()
+    model = act508_model()
     beam = BeamField(diameter_mm=DIAMETER_MM, angle_deg=ANGLE_DEG, offset_mm=OFFSET_MM)
     assert beam.round_across_beam is False
     x, y, _ = source_plane_crossings(model, beam, *edge_points())
@@ -78,7 +78,7 @@ def test_a_beam_not_round_across_itself_is_launched_as_before():
 
 
 def test_the_stretch_is_nothing_on_the_axis_and_the_same_for_either_sign_of_angle():
-    model = OpticalModel()
+    model = act508_model()
     for angle_deg in (0.0, -ANGLE_DEG):
         beam = BeamField(diameter_mm=DIAMETER_MM, angle_deg=angle_deg, round_across_beam=True)
         _, y, _ = source_plane_crossings(model, beam, *edge_points())
@@ -87,7 +87,7 @@ def test_the_stretch_is_nothing_on_the_axis_and_the_same_for_either_sign_of_angl
 
 
 def test_a_converging_round_beam_still_aims_every_ray_at_one_point():
-    model = OpticalModel()
+    model = act508_model()
     beam = BeamField(
         diameter_mm=DIAMETER_MM, angle_deg=ANGLE_DEG, vergence_dioptres=10.0, round_across_beam=True
     )
@@ -105,20 +105,20 @@ def test_a_converging_round_beam_still_aims_every_ray_at_one_point():
 def test_a_beam_copy_keeps_the_setting():
     beam = BeamField(round_across_beam=True)
     assert replace(beam, angle_x_deg=1.0).round_across_beam is True
-    assert beam_at_first_lens(OpticalModel().state, beam).round_across_beam is True
+    assert beam_at_first_lens(act508_model().state, beam).round_across_beam is True
 
 
 def test_the_stop_and_the_scan_mirror_set_the_beams_so_the_setting_does_nothing():
     plain = BeamField(diameter_mm=DIAMETER_MM, angle_deg=ANGLE_DEG)
     round_beam = BeamField(diameter_mm=DIAMETER_MM, angle_deg=ANGLE_DEG, round_across_beam=True)
-    model = OpticalModel()
+    model = act508_model()
     model.set_stop(0)
     model.set_fields_fill_stop(True)
     pupil = edge_points()
     assert source_plane_crossings(model, plain, *pupil)[1] == pytest.approx(
         source_plane_crossings(model, round_beam, *pupil)[1]
     )
-    mirrored = OpticalModel()
+    mirrored = act508_model()
     mirrored.set_scan_mirror(True)
     assert source_plane_crossings(mirrored, plain, *pupil)[1] == pytest.approx(
         source_plane_crossings(mirrored, round_beam, *pupil)[1]
@@ -126,7 +126,7 @@ def test_the_stop_and_the_scan_mirror_set_the_beams_so_the_setting_does_nothing(
 
 
 def test_a_gaussian_round_across_the_beam_has_its_weights_by_distance_across_the_beam():
-    model = OpticalModel()
+    model = act508_model()
     model.set_beam_profile("gaussian")
     beam = BeamField(diameter_mm=DIAMETER_MM, angle_deg=ANGLE_DEG, round_across_beam=True)
     pupil_x, pupil_y = np.array([0.0, 1.0, 0.0, 0.6]), np.array([0.0, 0.0, 1.0, 0.8])
@@ -139,7 +139,7 @@ def test_a_gaussian_round_across_the_beam_has_its_weights_by_distance_across_the
 
 
 def test_the_setting_is_saved_and_old_files_load_without_it(tmp_path):
-    model = OpticalModel()
+    model = act508_model()
     model.set_field_value(0, "round_across_beam", True)
     assert model.state.fields[0].round_across_beam is True
     assert state_from_dict(state_to_dict(model.state)) == model.state
@@ -152,7 +152,7 @@ def test_the_setting_is_saved_and_old_files_load_without_it(tmp_path):
 
 
 def test_the_scripting_interface_sets_and_reports_it():
-    bench = Bench()
+    bench = act508_bench()
     assert bench.fields[0].round_across_beam is False
     assert bench.set_field(0, round_across_beam=True).round_across_beam is True
     assert bench.add_field().round_across_beam is True  # a copy of the selected field
@@ -164,14 +164,14 @@ def test_the_scripting_interface_sets_and_reports_it():
 
 
 def test_the_agent_tools_set_and_report_it():
-    tools = DesignTools(OpticalModel())
+    tools = DesignTools(act508_model())
     design = tools.set_field(0, round_across_beam=True)
     assert design["fields"][0]["round_across_beam"] is True
     assert tools.get_design()["fields"][0]["round_across_beam"] is True
 
 
 def test_save_zmx_says_a_tilted_round_beam_is_left_out_unless_it_has_no_effect():
-    model = OpticalModel()
+    model = act508_model()
     model.set_field_value(0, "round_across_beam", True)
     assert left_out_of_zmx(model.state) == []  # on the axis, it makes no difference
     model.set_field_value(0, "angle_deg", 5.0)
@@ -183,7 +183,7 @@ def test_save_zmx_says_a_tilted_round_beam_is_left_out_unless_it_has_no_effect()
 
 
 def test_a_scene_is_imaged_with_light_that_is_not_round_across_the_beam():
-    model = OpticalModel()
+    model = act508_model()
     model.set_field_value(0, "round_across_beam", True)
     lit, _ = _lighting(model.state)
     assert lit.fields[0].round_across_beam is False

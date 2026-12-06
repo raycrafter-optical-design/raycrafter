@@ -8,7 +8,6 @@ import pytest
 from raycrafter.core import project_file, zmx_export
 from raycrafter.core.assemblies import flip_lens
 from raycrafter.core.black_box_notes import black_box_warnings
-from raycrafter.core.model import OpticalModel
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.placement import make_lens
 from raycrafter.core.plot_geometry import lens_outline
@@ -19,6 +18,7 @@ from raycrafter.core.state import BeamField, OpticalState, state_from_dict, stat
 from raycrafter.core.tolerances import BLACK_BOX_BASIS, lens_tolerances
 from raycrafter.lenscatalog import vendors, whitebox
 from raycrafter.lenscatalog.catalog import MICROSCOPE_OBJECTIVES, SCAN_LENSES
+from tests.act508 import act508_model
 
 PART = "Thorlabs LSM54-850"
 INPUT_PLANE_Z_MM = 0.0  # where the bench puts the box's input plane (the scan mirror)
@@ -92,7 +92,7 @@ def test_cousa_is_placed_on_a_bench_and_traces_a_beam_to_its_focus():
 
 def test_cousa_refuses_a_beam_outside_800_to_1300_nm():
     part = "Pacific Optica Cousa"
-    model = OpticalModel()
+    model = act508_model()
     model.state.fields[0].wavelength_nm = 555.0
     with pytest.raises(ValueError, match="known only from 800 to 1300 nm"):
         model.add_lens(part)
@@ -133,7 +133,7 @@ def test_the_bench_gives_the_surrogates_focal_length_and_rays():
 
 
 def test_a_box_and_a_beam_it_has_no_data_for_are_never_together():
-    model = OpticalModel()
+    model = act508_model()
     model.state.fields[0].wavelength_nm = 555.0
     with pytest.raises(ValueError, match="known only from 750 to 1070 nm"):
         model.add_lens(PART)

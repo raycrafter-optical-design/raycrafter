@@ -97,7 +97,7 @@ def _chart_names(page: str) -> set[str]:
 def _black_box_model() -> OpticalModel:
     part = "Thorlabs LSM54-850"
     surrogate = whitebox.surrogate(part)
-    model = OpticalModel(add_default_lens=False)
+    model = OpticalModel(empty=True)
     model.state = OpticalState(
         elements=[make_lens(vendors.load_catalog()[part], surrogate.lens_front_z_mm)],
         image_z=surrogate.image_z_mm,

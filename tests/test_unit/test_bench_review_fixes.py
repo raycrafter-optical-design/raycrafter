@@ -9,10 +9,11 @@ from raycrafter.core.focal_links import FocusWatch, focal_links
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.project_file import ProjectFileError, load_project, save_project
 from raycrafter.core.state import PlacedAperture
+from tests.act508 import act508_bench, act508_model
 
 
 def test_undo_after_choosing_a_design_gives_back_which_design_the_bench_was():
-    model = OpticalModel()
+    model = act508_model()
     model.add_named_design("A")
     model.add_named_design("B")
     model.choose_named_design("A")
@@ -30,7 +31,7 @@ def test_undo_after_choosing_a_design_gives_back_which_design_the_bench_was():
 
 
 def test_an_example_started_over_cannot_be_undone_to_an_empty_bench():
-    model = OpticalModel()
+    model = act508_model()
     model.new_design_from_example(next(iter(__import__("raycrafter").core.examples.EXAMPLES)))
     model.record_undo_step()
 
@@ -39,7 +40,7 @@ def test_an_example_started_over_cannot_be_undone_to_an_empty_bench():
 
 def iris_in_front() -> Bench:
     """The default lens with an iris in front of it, the source gap locked at 0."""
-    bench = Bench()
+    bench = act508_bench()
     bench.add_aperture(50.0, 10.0)
     return bench
 
@@ -79,7 +80,7 @@ def test_adding_the_first_lens_keeps_an_object_plane_in_front_of_everything(tmp_
 
 
 def test_dragging_past_an_assembly_never_leaves_an_aperture_inside_it(tmp_path):
-    model = OpticalModel(add_default_lens=False)
+    model = OpticalModel(empty=True)
     for z in (50.0, 70.0, 90.0):
         model.insert_element(model.make_lens("LA1509", z))
     model.make_assembly(0, 1)
@@ -91,7 +92,7 @@ def test_dragging_past_an_assembly_never_leaves_an_aperture_inside_it(tmp_path):
 
 
 def test_touching_elements_out_of_order_by_rounding_still_open(tmp_path):
-    model = OpticalModel()
+    model = act508_model()
     model.insert_element(model.make_aperture(90.0, 5.0))
     iris, lens = model.state.elements
     iris.z = lens.z + 1e-13
@@ -102,7 +103,7 @@ def test_touching_elements_out_of_order_by_rounding_still_open(tmp_path):
 
 def test_a_design_that_could_not_be_opened_again_is_not_saved(tmp_path):
     path = tmp_path / "design.raycrafter"
-    model = OpticalModel()
+    model = act508_model()
     save_project(model.state, path)
     good = path.read_text()
     model.state.source_z = model.state.elements[0].z + 50.0  # behind the first lens
@@ -115,7 +116,7 @@ def test_a_design_that_could_not_be_opened_again_is_not_saved(tmp_path):
 
 @pytest.mark.parametrize("value", [float("nan"), float("inf")])
 def test_a_position_that_is_not_a_number_is_refused(value):
-    bench = Bench()
+    bench = act508_bench()
     before = bench.state()
 
     for edit in (
@@ -148,7 +149,7 @@ def test_putting_an_aperture_back_on_focus_moves_nothing_else():
 
 
 def test_deleting_an_aperture_does_not_report_the_next_as_taken_off_the_focus():
-    model = OpticalModel(add_default_lens=False)
+    model = OpticalModel(empty=True)
     model.insert_element(model.make_paraxial_lens(100.0, 100.0))
     model.insert_element(model.make_aperture(200.0, 10.0))  # on F'
     model.insert_element(model.make_aperture(230.0, 10.0))

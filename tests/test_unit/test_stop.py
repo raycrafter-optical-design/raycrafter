@@ -5,7 +5,6 @@ import json
 import numpy as np
 import pytest
 
-from raycrafter import Bench
 from raycrafter.control.tools import DesignTools
 from raycrafter.core import analysis
 from raycrafter.core.model import OpticalModel
@@ -26,12 +25,13 @@ from raycrafter.core.ray_launch import (
 from raycrafter.core.state import AXIS_START_Z, BeamField, ObjectPoint
 from raycrafter.core.stop import filled_stop, stop_index
 from raycrafter.report import build_report_html
+from tests.act508 import act508_bench, act508_model
 
 
 def bench(*elements, fields=None) -> OpticalModel:
     """A bench holding the given elements: ("lens", z, f, diameter), ("iris", z, diameter) or
     (part number, z)."""
-    model = OpticalModel()
+    model = act508_model()
     while model.state.elements:
         model.delete_element(0)
     for kind, z, *values in elements:
@@ -447,7 +447,7 @@ def test_a_design_with_a_filled_stop_exports_to_zmx(tmp_path, finite):
 
 
 def test_a_script_chooses_the_stop_and_reads_what_filling_it_sets():
-    script = Bench()
+    script = act508_bench()
     iris = script.add_aperture(diameter_mm=6.0)
     with pytest.raises(ValueError, match="stop first"):
         script.set_fields_fill_stop(True)

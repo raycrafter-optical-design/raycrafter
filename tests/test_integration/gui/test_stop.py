@@ -6,6 +6,7 @@ from raycrafter.core.state import PlacedAperture
 from raycrafter.core.stop import stop_index
 from raycrafter.gui.main_window import MainWindow
 from raycrafter.gui.tool_palette import Tool
+from tests.act508 import act508_model
 
 from .helpers import FakeClick, element_menu_action, scene_point_on_axis
 
@@ -13,7 +14,7 @@ from .helpers import FakeClick, element_menu_action, scene_point_on_axis
 @pytest.fixture
 def window(application):
     """The default lens (z = 100) with a 6 mm iris behind it."""
-    window = MainWindow()
+    window = MainWindow(act508_model())
     window.show()
     application.processEvents()
     window.model.insert_element(window.model.make_aperture(150.0, 6.0))

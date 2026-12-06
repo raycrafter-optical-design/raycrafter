@@ -8,6 +8,7 @@ from raycrafter.core.state import Detector, DetectorShape
 from raycrafter.gui.detector_panel import NO_DETECTOR_TITLE
 from raycrafter.gui.main_window import MainWindow
 from raycrafter.gui.tool_palette import Tool
+from tests.act508 import act508_model
 
 
 class Click:
@@ -26,7 +27,7 @@ class Click:
 
 @pytest.fixture
 def window(application):
-    window = MainWindow()
+    window = MainWindow(act508_model())
     window.show()
     application.processEvents()
     yield window

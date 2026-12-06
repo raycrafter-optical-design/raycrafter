@@ -201,17 +201,21 @@ class MainWindow(QMainWindow):
     Parameters
     ----------
     model : OpticalModel, optional
-        The bench to show. A new one (with one default lens) is made if not given.
+        The bench to show. A new one is made if not given: the packaged default design, which
+        is shown exactly as saved (no autofocus), as the application's first window does.
     focus_on_start : bool, optional
-        Autofocus the bench before showing it (the default). False keeps the image plane
-        where the model has it, as the packaged default design was saved.
+        Autofocus the bench before showing it. By default (None) that is done for a ``model``
+        that is given, not for the default design, whose image plane was saved in focus (an
+        autofocus would move it by about 0.1 mm). True or False overrides this.
     """
 
     # Set by the GUI tests: the update path's safety net then re-raises after reporting, so a
     # bug fails the test instead of only showing in the status bar (#277).
     reraise_errors = False
 
-    def __init__(self, model: OpticalModel | None = None, focus_on_start: bool = True) -> None:
+    def __init__(
+        self, model: OpticalModel | None = None, focus_on_start: bool | None = None
+    ) -> None:
         super().__init__()
         self.setWindowTitle("RayCrafter")
         put_in_title_bar(self)  # on macOS, the context bar goes in the title bar
@@ -222,6 +226,8 @@ class MainWindow(QMainWindow):
         self.setStyleSheet(style_sheet())
         pg.setConfigOptions(background=palette.PAPER, foreground=palette.TEXT, antialias=True)
 
+        if focus_on_start is None:
+            focus_on_start = model is not None  # the default design opens as it was saved
         self.model = model if model is not None else OpticalModel()
         self.bench_viewer: BenchViewer | None = None  # made on first use, then kept
         self.view_3d: View3DWindow | None = None  # made on first use, then kept

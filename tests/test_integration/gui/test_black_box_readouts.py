@@ -3,15 +3,15 @@ of every field, so they are worked out when a change is made, never during a dra
 
 from __future__ import annotations
 
-from raycrafter.core.model import OpticalModel
 from raycrafter.gui import status_readouts
 from raycrafter.gui.status_readouts import StatusReadouts
+from tests.act508 import act508_model
 
 PART = "Thorlabs LSM54-850"
 
 
 def test_black_box_warnings_are_not_worked_out_during_a_drag(application, monkeypatch):
-    model = OpticalModel()
+    model = act508_model()
     model.set_field_value(0, "wavelength_nm", 850.0)
     model.add_lens(PART)
     calls = []

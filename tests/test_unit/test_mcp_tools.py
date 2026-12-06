@@ -7,11 +7,12 @@ import pytest
 from raycrafter.control.tools import DesignTools
 from raycrafter.core.model import OpticalModel
 from raycrafter.report.figures import PLOT_KINDS
+from tests.act508 import act508_model
 
 
 @pytest.fixture
 def tools() -> DesignTools:
-    return DesignTools(OpticalModel())
+    return DesignTools(act508_model())
 
 
 def test_summary_matches_the_known_act508_200_a_focal_lengths(tools):
@@ -71,7 +72,7 @@ def test_adding_moving_flipping_and_deleting_lenses(tools):
 
 
 def test_paraxial_lens_focuses_at_its_focal_length():
-    tools = DesignTools(OpticalModel(add_default_lens=False))
+    tools = DesignTools(OpticalModel(empty=True))
     tools.add_paraxial_lens(focal_length_mm=100.0, front_z_mm=100.0)
     summary = tools.get_summary()
     assert summary["effective_focal_length_mm"] == pytest.approx(100.0)

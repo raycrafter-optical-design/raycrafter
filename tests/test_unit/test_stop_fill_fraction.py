@@ -3,7 +3,6 @@
 import numpy as np
 import pytest
 
-from raycrafter import Bench
 from raycrafter.control.tools import DesignTools
 from raycrafter.core import analysis
 from raycrafter.core.beam_profile import ray_weights
@@ -12,6 +11,7 @@ from raycrafter.core.project_file import ProjectFileError, project_from_dict, pr
 from raycrafter.core.state import ObjectPoint, state_from_dict, state_to_dict
 from raycrafter.core.stop import filled_stop, with_stop_filled
 from raycrafter.core.zmx_left_out import left_out_of_zmx
+from tests.act508 import act508_bench
 from tests.test_unit.test_stop import at_source, at_stop, bench, fill
 
 
@@ -130,7 +130,7 @@ def test_a_partly_filled_stop_is_listed_as_left_out_of_a_zmx_file():
 
 
 def test_the_scripting_interface_and_the_agent_tools_set_and_report_it():
-    script = Bench()
+    script = act508_bench()
     script.set_stop(0)
     script.set_fields_fill_stop(True)
     script.set_stop_fill_fraction(0.5)

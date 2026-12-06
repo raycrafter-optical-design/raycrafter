@@ -41,7 +41,7 @@ ASPHERES = [PRECISION, CONDENSER, FAST]
 
 def bench_with(part_number: str, flipped: bool = False) -> OpticalModel:
     """A bench holding one lens."""
-    model = OpticalModel(add_default_lens=False)
+    model = OpticalModel(empty=True)
     model.add_lens(part_number)
     if flipped:
         model.flip_lens(0)

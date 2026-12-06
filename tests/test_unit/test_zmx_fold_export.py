@@ -35,7 +35,7 @@ from raycrafter.core.zmx_fold_export import ascii_comment, insert_folds, without
 from raycrafter.core.zmx_import import load_zmx
 from raycrafter.core.zmx_unfold import unfold_zmx_text
 
-MODEL = OpticalModel(add_default_lens=False)
+MODEL = OpticalModel(empty=True)
 CATALOG = MODEL.catalog
 TURNS = (0.0, 90.0, 180.0, 270.0)
 GOLDEN = Path(__file__).parents[1] / "data" / "zmx_export" / "galilean_telescope.zmx"
@@ -629,7 +629,7 @@ def test_surfaces_behind_an_odd_number_of_mirrors_are_written_reversed(
 
 
 def test_a_paraxial_lens_after_a_fold_keeps_its_focal_length(tmp_path):
-    model = OpticalModel(add_default_lens=False)
+    model = OpticalModel(empty=True)
     first = model.make_paraxial_lens(100.0, z=100.0)
     second = model.make_paraxial_lens(60.0, z=250.0)
     state = bench([first, mirror(170.0), second], image_after_mm=60.0)

@@ -22,6 +22,7 @@ from raycrafter.core.state import BeamField, VignettingFactors, state_from_dict,
 from raycrafter.core.zmx_export import save_zmx
 from raycrafter.core.zmx_import import load_zmx
 from raycrafter.core.zmx_import_fields import file_vignetting_factors
+from tests.act508 import act508_model
 
 WINDOW = VignettingFactors(decenter_x=0.05, decenter_y=-0.2, compress_x=0.25, compress_y=0.4)
 PUPIL_X = np.array([0.0, 0.5, -1.0, 0.3, 1.0])
@@ -29,7 +30,7 @@ PUPIL_Y = np.array([0.0, -0.5, 0.2, 1.0, -1.0])
 
 
 def lens_bench() -> OpticalModel:
-    model = OpticalModel()
+    model = act508_model()
     model.add_lens("AC254-100-A")
     return model
 
@@ -93,7 +94,7 @@ def test_the_ray_fan_is_drawn_over_the_window_as_zemaxs_is():
     assert fan.pupil[0] == pytest.approx(-0.2 - 0.6)
     assert fan.pupil[-1] == pytest.approx(-0.2 + 0.6)
     assert fan.sagittal_pupil[0] == pytest.approx(0.05 - 0.75)
-    plain = compute_ray_fan(OpticalModel().state)
+    plain = compute_ray_fan(act508_model().state)
     assert plain.pupil[0] == -1.0 and plain.sagittal_pupil[-1] == 1.0
 
 
@@ -223,7 +224,7 @@ def test_a_project_keeps_the_factors_and_the_pivot():
 
 
 def test_a_version_24_project_loads_with_no_factors_no_pivot_and_no_image_aperture():
-    data = project_to_dict(OpticalModel().state)
+    data = project_to_dict(act508_model().state)
     data["format_version"] = 24
     del data["image_semi_aperture_mm"]
     for field_data in data["fields"]:

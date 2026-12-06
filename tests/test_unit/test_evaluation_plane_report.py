@@ -2,10 +2,11 @@
 
 from raycrafter.core.model import OpticalModel
 from raycrafter.report import build_report_html, figures
+from tests.act508 import act508_model
 
 
 def separated_model(z_mm: float) -> OpticalModel:
-    model = OpticalModel()
+    model = act508_model()
     model.autofocus()
     model.set_evaluation_plane(z_mm)
     return model
@@ -51,7 +52,7 @@ def test_the_seidel_plot_says_it_is_of_the_surfaces_in_front_of_the_plane():
     assert "at the evaluation plane, z = 250.0 mm" in [text.get_text() for text in figure.texts]
     labels = [label.get_text() for label in figure.axes[0].get_xticklabels()]
     assert labels[-1] == "Sum to the plane"
-    whole = figures.draw_named_plot(OpticalModel().state, "seidel")
+    whole = figures.draw_named_plot(act508_model().state, "seidel")
     assert [label.get_text() for label in whole.axes[0].get_xticklabels()][-1] == "Sum"
 
 

@@ -8,7 +8,6 @@ import pytest
 from raycrafter.api import Bench
 from raycrafter.control.tools import DesignTools
 from raycrafter.core import examples
-from raycrafter.core.model import OpticalModel
 from raycrafter.core.overlays import exit_pupil_distance_mm
 from raycrafter.core.placement import make_paraxial_lens
 from raycrafter.core.state import OpticalState
@@ -21,6 +20,7 @@ from raycrafter.core.wavefront import (
     trace_wavefronts,
 )
 from raycrafter.report import build_report_html
+from tests.act508 import act508_bench, act508_model
 
 WAVELENGTH_NM = 587.6
 
@@ -133,7 +133,7 @@ def test_an_object_point_gives_a_psf_too():
 
 def test_a_fields_offset_is_respected():
     """Issue #49: an off-centre beam goes through other parts of the lens."""
-    bench = Bench()  # ACT508-200-A, 50.8 mm across
+    bench = act508_bench()  # ACT508-200-A, 50.8 mm across
     bench.autofocus()
     centred = bench.psf()
     bench.set_field(0, offset_mm=18.0)
@@ -378,13 +378,13 @@ def test_the_grid_covers_the_unit_pupil():
 
 
 def test_the_agent_tools_and_the_report():
-    tools = DesignTools(OpticalModel())
+    tools = DesignTools(act508_model())
     tools.autofocus()
 
     assert tools.get_psf()["strehl"] > 0.8
     sweep = tools.get_wavefront_vs_field(max_angle_deg=2.0, points=3)
     assert len(sweep["curves"][0]["strehl"]) == 3
-    page = build_report_html(OpticalModel())
+    page = build_report_html(act508_model())
     assert 'data-key="psf"' in page and 'data-key="wavefront_vs_field"' in page
 
 
@@ -396,11 +396,11 @@ def test_a_design_with_nothing_cut_is_traced_over_the_whole_pupil_as_before():
     directions of the sphere's wavelets: this bench is strongly aberrated; by 1e-5 at #236, when
     the waves took the weights that conserve energy; the RMS wavefront, from 0.447526 on the grid
     of 65 across, at #271, when it came from the quadrature points: the converged value)."""
-    state = Bench()._state()
+    state = act508_bench()._state()
 
     (wave,) = trace_wavefronts(state, [state.selected_field], 65)
     result = compute_psf(state)
-    mtf = Bench().mtf()
+    mtf = act508_bench().mtf()
 
     assert not wave.some_rays_cut
     assert wave.phase_mm.size == pupil_grid(65)[0].size

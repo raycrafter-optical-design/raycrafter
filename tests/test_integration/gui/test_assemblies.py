@@ -6,12 +6,13 @@ from raycrafter.gui.lens_browser import ALL_COATINGS
 from raycrafter.gui.main_window import MainWindow
 from raycrafter.gui.tool_palette import Tool
 from raycrafter.gui.user_part_dialog import UserPartDialog
+from tests.act508 import act508_model
 
 from .helpers import FakeClick, element_menu_action, scene_point_on_axis
 
 
 def test_make_plossl_says_why_a_pair_does_not_fit(application):
-    window = MainWindow()
+    window = MainWindow(act508_model())
     window.model.insert_element(window.model.make_paraxial_lens(100.0, 90.0))  # just in front
     window.show_new_design()
 
@@ -25,7 +26,7 @@ def test_make_plossl_says_why_a_pair_does_not_fit(application):
 def test_locked_lenses_become_an_assembly_that_flips_saves_and_is_placed_again(
     application, monkeypatch, tmp_path
 ):
-    window = MainWindow()
+    window = MainWindow(act508_model())
     window.model.parts_folder = tmp_path
     window.show()
     window.model.add_lens("LA1509-A")
@@ -70,7 +71,7 @@ def test_user_parts_are_renamed_and_deleted_from_the_context_bar(
     application, monkeypatch, tmp_path
 ):
     """Issue #62: Rename and Delete beside the part drop-down; Delete asks first."""
-    window = MainWindow()
+    window = MainWindow(act508_model())
     window.model.parts_folder = tmp_path
     window.model.add_lens("LA1509-A")
     window.model.make_assembly(0, 1)
@@ -110,7 +111,7 @@ def test_user_parts_are_renamed_and_deleted_from_the_context_bar(
 
 def test_replacing_a_lens_from_the_lens_menu(application, monkeypatch):
     """Issue #63: "Replace with same f…" lists suitable lenses and swaps one in place."""
-    window = MainWindow()  # one ACT508-200-A, beam at 555 nm
+    window = MainWindow(act508_model())  # one ACT508-200-A, beam at 555 nm
     menu_texts = [action.text() for action in window.build_element_menu(0).actions()]
     assert {"Replace with same f…", "Swap lens…", "Replace with paraxial"} <= set(menu_texts)
 
@@ -138,7 +139,7 @@ def test_replacing_a_lens_from_the_lens_menu(application, monkeypatch):
 
 
 def test_replacing_one_lens_of_a_plossl_pair_asks_first(application, monkeypatch):
-    window = MainWindow()
+    window = MainWindow(act508_model())
     window.make_plossl(0)
 
     browser = window.lens_browser
@@ -163,7 +164,7 @@ def test_replacing_one_lens_of_a_plossl_pair_asks_first(application, monkeypatch
 
 def test_a_single_lens_is_saved_as_a_user_part_from_its_menu(application, monkeypatch, tmp_path):
     """Issue #90: the menu asks for the vendor and part number too."""
-    window = MainWindow()  # one ACT508-200-A
+    window = MainWindow(act508_model())  # one ACT508-200-A
     window.model.parts_folder = tmp_path
     dialog = UserPartDialog(window, window.model.state.elements[0])
     assert dialog.answers() == ("ACT508-200-A", "Thorlabs", "ACT508-200-A")
@@ -182,7 +183,7 @@ def test_a_single_lens_is_saved_as_a_user_part_from_its_menu(application, monkey
 
 def test_an_assembly_is_named_from_the_menu_of_any_of_its_elements(application, monkeypatch):
     """#109: "Name assembly…" appears only in an assembly; the name tags its lenses."""
-    window = MainWindow()
+    window = MainWindow(act508_model())
     window.show()
     window.model.add_lens("LA1509-A")
     window.side_view.rebuild_element_graphics()

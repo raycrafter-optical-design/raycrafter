@@ -5,7 +5,6 @@ import json
 
 import pytest
 
-from raycrafter import Bench
 from raycrafter.control.tools import DesignTools
 from raycrafter.core.fields import largest_angle_field_index
 from raycrafter.core.model import OpticalModel
@@ -27,12 +26,13 @@ from raycrafter.report.comparison import (
     share_axis_limits,
     summary_rows,
 )
+from tests.act508 import act508_bench, act508_model
 
 
 @pytest.fixture
 def model() -> OpticalModel:
     """An achromat kept as "Achromat", then a singlet in its place kept as "Singlet"."""
-    model = OpticalModel()
+    model = act508_model()
     model.autofocus()
     model.add_named_design("Achromat", "ACT508-200-A")
     model.replace_lens(0, model.make_lens("LA1708-A"))
@@ -106,7 +106,7 @@ def test_they_are_saved_in_the_project_and_count_as_changes(model, tmp_path):
     project = read_project(path)
     assert [each.name for each in project.named_designs] == ["Achromat", "Singlet"]
     assert project.named_designs[0].note == "ACT508-200-A"
-    reopened = OpticalModel()
+    reopened = act508_model()
     reopened.load_project(path)
     assert reopened.current_design() == "Singlet" and not reopened.has_unsaved_changes()
     reopened.new_design()
@@ -123,7 +123,7 @@ def test_an_imported_record_stays_with_the_bench(model):
 
 
 def test_a_version_8_project_opens_with_none(tmp_path):
-    data = project_to_dict(OpticalModel().state)
+    data = project_to_dict(act508_model().state)
     data["format_version"] = 8
     del data["named_designs"]
     path = tmp_path / "old.raycrafter"
@@ -233,7 +233,7 @@ def test_each_row_title_is_a_button_that_folds_its_row(model):
 
 
 def test_bench_and_agent_tools(tmp_path):
-    bench = Bench()
+    bench = act508_bench()
     bench.save_design("First", note="as it starts")
     bench.set_field(0, angle_deg=2.0)
     assert bench.design_is_edited
@@ -254,7 +254,7 @@ def test_bench_and_agent_tools(tmp_path):
     bench.remove_design("Second")
     assert [each.name for each in bench.designs] == ["First"]
 
-    tools = DesignTools(OpticalModel())
+    tools = DesignTools(act508_model())
     tools.save_design("Only")
     assert tools.get_design()["current_design"] == "Only"
     readouts = tools.compare_designs()["designs"][0]["readouts"]

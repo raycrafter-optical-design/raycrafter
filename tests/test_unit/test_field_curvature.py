@@ -89,7 +89,7 @@ def test_in_water_the_shift_is_that_in_air_as_zemax_gives_it():
     # of that focus the shift is 10 mm in the water; Zemax quotes it as it would be in air,
     # 10 / n (checked on the evaluation's paraxial_excitation_chamber: Zemax -0.08434 mm, ours,
     # from the 0.1316 mm in the glass of n = 1.56, -0.0843).
-    model = OpticalModel(add_default_lens=False)
+    model = OpticalModel(empty=True)
     model.state = OpticalState(
         elements=[model.make_paraxial_lens(100.0, z=10.0, diameter_mm=40.0)],
         fields=[BeamField(diameter_mm=20.0), BeamField(diameter_mm=20.0, angle_deg=1.0)],

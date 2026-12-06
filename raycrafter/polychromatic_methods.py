@@ -5,7 +5,7 @@ polychromatic MTF and the focus shift against wavelength.
 keep that file a manageable size.
 
 >>> from raycrafter import Bench
->>> bench = Bench()  # an ACT508-200-A achromat and a 555 nm beam
+>>> bench = Bench()  # an ACT508-200-A achromat and three 25 mm beams
 >>> _ = bench.add_field(wavelength_nm=486.1)
 >>> _ = bench.add_field(wavelength_nm=656.3)
 >>> _ = bench.autofocus()

@@ -12,6 +12,7 @@ from raycrafter.core.analysis import trace_ray_bundles
 from raycrafter.core.plot_geometry import detector_outline
 from raycrafter.core.prescription import LensSurface, surface_sag
 from raycrafter.core.state import BeamField, Detector, PlacedAperture, PlacedLens
+from tests.act508 import act508_model
 
 
 def objects_of(built: scene.Scene, kind: str) -> list[scene.SceneObject]:
@@ -25,7 +26,7 @@ def signed_volume_mm3(mesh: scene.Mesh) -> float:
 
 
 def test_the_scene_has_every_lens_field_and_plane():
-    model = OpticalModel()
+    model = act508_model()
     model.add_lens("LA1509-A")
     model.add_field()
     built = model.build_scene()
@@ -36,7 +37,7 @@ def test_the_scene_has_every_lens_field_and_plane():
 
 
 def test_the_source_plane_is_shown_only_away_from_the_first_lens():
-    model = OpticalModel()
+    model = act508_model()
     model.set_source_gap_locked(False)
     model.set_source_z(50.0)
     source, image = objects_of(model.build_scene(), scene.PLANE)
@@ -45,7 +46,7 @@ def test_the_source_plane_is_shown_only_away_from_the_first_lens():
 
 
 def test_building_a_scene_does_not_change_the_bench():
-    model = OpticalModel()
+    model = act508_model()
     state_before = copy.deepcopy(model.state)
     model.build_scene()
     assert model.state == state_before
@@ -54,7 +55,7 @@ def test_building_a_scene_does_not_change_the_bench():
 @pytest.mark.parametrize(("part_number", "element_count"), [("ACT508-200-A", 2), ("LA1509-A", 1)])
 @pytest.mark.parametrize("flipped", [False, True])
 def test_each_glass_element_is_a_solid_with_outward_normals(part_number, element_count, flipped):
-    lens = OpticalModel().make_lens(part_number, 100.0)
+    lens = act508_model().make_lens(part_number, 100.0)
     lens.flipped = flipped
     meshes = scene.element_meshes(lens)
     assert len(meshes) == element_count
@@ -65,7 +66,7 @@ def test_each_glass_element_is_a_solid_with_outward_normals(part_number, element
 
 def test_a_plano_convex_lens_has_the_volume_of_a_cap_on_a_disc():
     """LA1509-A: a spherical cap (R = 51.51 mm) in front of nothing but its centre thickness."""
-    lens = OpticalModel().make_lens("LA1509-A", 100.0)
+    lens = act508_model().make_lens("LA1509-A", 100.0)
     radius, semi_aperture, thickness = 51.51, lens.semi_aperture, lens.thickness
     rim_sag = float(surface_sag(LensSurface(radius, 0.0, "air"), np.array(semi_aperture)))
     cap = np.pi * rim_sag**2 * (3 * radius - rim_sag) / 3
@@ -98,7 +99,7 @@ def test_the_3d_rays_agree_with_the_side_view(focused_model):
 
 
 def test_a_blocked_ray_ends_at_the_lens_that_blocks_it():
-    model = OpticalModel()
+    model = act508_model()
     model.state.selected_field.diameter_mm = 80.0  # wider than the 50.8 mm lens
     (rays,) = objects_of(model.build_scene(), scene.RAYS)
     blocked = [line for line in rays.lines if line[-1, 2] < model.state.image_z - 1.0]
@@ -110,7 +111,7 @@ def test_a_blocked_ray_ends_at_the_lens_that_blocks_it():
 
 
 def test_paraxial_lenses_and_assemblies_are_shown():
-    model = OpticalModel(add_default_lens=False)
+    model = OpticalModel(empty=True)
     model.insert_element(model.make_lens("AC254-050-A", 100.0))
     model.make_plossl(0)
     model.insert_element(model.make_paraxial_lens(100.0, 200.0))
@@ -120,10 +121,10 @@ def test_paraxial_lenses_and_assemblies_are_shown():
 
 
 def test_an_empty_bench_and_a_finite_object_give_a_scene():
-    empty = OpticalModel(add_default_lens=False).build_scene()
+    empty = OpticalModel(empty=True).build_scene()
     assert objects_of(empty, scene.LENS) == []
 
-    model = OpticalModel()
+    model = act508_model()
     model.set_finite_object(True)
     assert objects_of(model.build_scene(), scene.PLANE)[0].name == "object"
 
@@ -189,7 +190,7 @@ def expected_legs(mirrors: list[tuple[float, float, float]]):
 
 def folded_state(elements, image_z=300.0, beam=None):
     """The bench with a beam through ``elements``, in that order."""
-    model = OpticalModel()
+    model = act508_model()
     state = model.state
     state.elements = list(elements)
     state.source_z = LENS_Z
@@ -200,7 +201,7 @@ def folded_state(elements, image_z=300.0, beam=None):
 
 
 def lens_at(z: float, part_number: str = "ACT508-200-A") -> PlacedLens:
-    return OpticalModel().make_lens(part_number, z)
+    return act508_model().make_lens(part_number, z)
 
 
 def big_mirror(z: float, incidence_deg: float = 45.0, turn_deg: float = 90.0, **settings):
@@ -383,7 +384,7 @@ def test_a_ray_that_misses_a_mirror_ends_at_it():
 def test_the_scan_mirror_starts_the_rays_on_the_first_leg():
     state = folded_state([lens_at(LENS_Z), big_mirror(200.0)])
     state.source_z = 50.0
-    model = OpticalModel()
+    model = act508_model()
     model.state = state
     model.set_scan_mirror(enabled=True)
     rays = objects_of(model.build_scene(), scene.RAYS)[0]
@@ -431,7 +432,7 @@ UNFOLDED_REFERENCE = [
 
 
 def test_without_mirrors_the_scene_is_what_it_was_before_folds():
-    model = OpticalModel()
+    model = act508_model()
     model.add_lens("LA1509-A")
     model.add_aperture(8.0)
     model.add_aperture(6.0)
@@ -507,7 +508,7 @@ def test_a_set_aperture_before_a_mirror_keeps_its_ray_points_on_the_first_leg():
 
 
 def test_the_scan_mirror_is_drawn_at_true_size_where_the_rays_start():
-    model = OpticalModel()
+    model = act508_model()
     model.set_scan_mirror(enabled=True, minor_diameter_mm=10.0, thickness_mm=2.0)
     built = model.build_scene()
     mirrors = objects_of(built, scene.MIRROR)

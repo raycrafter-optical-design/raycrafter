@@ -14,12 +14,13 @@ from raycrafter.core.project_file import load_project, project_from_dict, projec
 from raycrafter.core.ray_launch import pupil_points
 from raycrafter.core.state import PlacedAperture, PlacedLens, state_from_dict, state_to_dict
 from raycrafter.core.zmx_import import load_zmx
+from tests.act508 import act508_model
 
 
 @pytest.fixture
 def model() -> OpticalModel:
     """Two achromats: ACT508-200-A at z = 100 mm and AC254-100-A at z = 160 mm."""
-    bench = OpticalModel()
+    bench = act508_model()
     bench.insert_element(bench.make_lens("AC254-100-A", front_z=160.0))
     bench.state.image_z = 300.0
     bench.state.fields[0].angle_deg = 1.0
@@ -64,7 +65,7 @@ def test_an_open_aperture_changes_no_results(model, z):
 
 
 def test_an_open_aperture_changes_nothing_for_object_points():
-    bench = OpticalModel(add_default_lens=False)
+    bench = OpticalModel(empty=True)
     bench.state = basic_microscope()
     before = bench.trace_fast()
     add_iris(bench, 80.0)
@@ -78,7 +79,7 @@ def test_an_open_aperture_changes_nothing_for_object_points():
 def test_a_set_aperture_blocks_exactly_the_rays_outside_it(diameter_mm):
     """A collimated 10 mm beam meets the iris before any lens, so each ray's height there is
     its height in the beam."""
-    bench = OpticalModel()
+    bench = act508_model()
     add_iris(bench, 60.0, diameter_mm)
     pupil_x, pupil_y = pupil_points("hexapolar", 6)
     inside = np.hypot(pupil_x, pupil_y) * 5.0 <= diameter_mm / 2.0 + 1e-9
@@ -127,7 +128,7 @@ def test_a_wide_set_aperture_in_front_leaves_the_mtf_alone(model, vergence):
 
 
 def test_a_set_aperture_sets_the_f_number():
-    bench = OpticalModel()  # ACT508-200-A: f = 200 mm
+    bench = act508_model()  # ACT508-200-A: f = 200 mm
     add_iris(bench, 60.0, 5.0)
     result = bench.compute_f_number()
     assert result.beam_is_clipped
@@ -135,7 +136,7 @@ def test_a_set_aperture_sets_the_f_number():
 
 
 def test_the_open_size_follows_the_widest_ray_that_arrives():
-    bench = OpticalModel()
+    bench = act508_model()
     index = add_iris(bench, 60.0)
     assert bench.trace_fast().aperture_open_diameters_mm[index] == pytest.approx(11.0)
     bench.set_aperture_diameter(index, 2.0)  # set, it still reports its open size
@@ -143,14 +144,14 @@ def test_the_open_size_follows_the_widest_ray_that_arrives():
 
 
 def test_an_aperture_that_no_ray_reaches_has_a_default_size():
-    bench = OpticalModel()
+    bench = act508_model()
     add_iris(bench, 60.0, 0.0)
     behind = add_iris(bench, 200.0)
     assert bench.trace_fast().aperture_open_diameters_mm[behind] == DEFAULT_OPEN_DIAMETER_MM
 
 
 def test_a_blocked_ray_is_drawn_up_to_the_aperture():
-    bench = OpticalModel()
+    bench = act508_model()
     add_iris(bench, 60.0, 2.0)
     paths = bench.trace_fast().paths[0]
     marginal_z = paths.z[:, -1]
@@ -201,14 +202,14 @@ def lens_positions(bench: OpticalModel) -> list[float]:
 
 
 def test_with_beams_an_aperture_can_stand_in_front_of_the_source_plane():
-    bench = OpticalModel()  # the source plane is locked to the lens at z = 100
+    bench = act508_model()  # the source plane is locked to the lens at z = 100
     index = add_iris(bench, 40.0)
     assert index == 0 and bench.state.source_z == 100.0
     assert bench.source_gap().width_mm == 0.0
 
 
 def test_with_object_points_nothing_can_stand_in_front_of_the_object_plane():
-    bench = OpticalModel(add_default_lens=False)
+    bench = OpticalModel(empty=True)
     bench.state = basic_microscope()  # object at z = 20, objective at 30
     bench.set_source_z(24.0)
     with pytest.raises(ValueError, match="object plane"):
@@ -222,14 +223,14 @@ def test_with_object_points_nothing_can_stand_in_front_of_the_object_plane():
 
 
 def test_switching_to_object_points_puts_the_object_in_front_of_every_aperture():
-    bench = OpticalModel()
+    bench = act508_model()
     add_iris(bench, 22.0)
     bench.set_finite_object(True)
     assert bench.state.source_z <= 22.0
 
 
 def test_the_first_lens_added_behind_an_aperture_takes_the_source_plane():
-    bench = OpticalModel(add_default_lens=False)
+    bench = OpticalModel(empty=True)
     bench.add_aperture()
     bench.add_lens("AC254-100-A")
     assert bench.state.source_z == bench.state.lenses[0].z
@@ -348,10 +349,10 @@ def test_apertures_are_saved_in_projects_and_cross_the_agent_link(model, tmp_pat
 
 
 def test_a_version_4_project_loads_its_lenses():
-    data = project_to_dict(OpticalModel().state)
+    data = project_to_dict(act508_model().state)
     data["format_version"] = 4
     data["lenses"] = data.pop("elements")
-    assert project_from_dict(data) == OpticalModel().state
+    assert project_from_dict(data) == act508_model().state
 
 
 def test_adding_and_setting_an_aperture_can_be_undone(model):

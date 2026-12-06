@@ -15,12 +15,13 @@ from raycrafter.gui import file_actions, recent_files
 from raycrafter.gui.main_window import EDIT_MENU_TITLE, MainWindow
 from raycrafter.gui.step_export_dialog import StepExportDialog
 from raycrafter.report import build_report_html
+from tests.act508 import act508_model
 
 
 def test_file_menu_new_save_open_import_and_export(
     application, discard_unsaved_changes, monkeypatch, tmp_path
 ):
-    window = MainWindow()
+    window = MainWindow(act508_model())
     menu_titles = [action.text() for action in window.menuBar().actions()]
     assert menu_titles == ["RayCrafter", "File", EDIT_MENU_TITLE, "View", "Analyse", "Help"]
     file_menu = window.menuBar().actions()[1].menu()
@@ -123,7 +124,7 @@ def test_file_menu_new_save_open_import_and_export(
 
 
 def test_unsaved_changes_can_cancel_new(application, monkeypatch):
-    window = MainWindow()
+    window = MainWindow(act508_model())
     window.model.add_lens("AC254-050-A")
     monkeypatch.setattr(QMessageBox, "question", lambda *_args: QMessageBox.StandardButton.Cancel)
     window.files.new_design()
@@ -136,7 +137,7 @@ def test_opening_a_project_with_lock_focus_on_leaves_nothing_unsaved(
     application, monkeypatch, tmp_path
 ):
     """Lock focus refocusing an opened design once made it look changed (found in review)."""
-    window = MainWindow()
+    window = MainWindow(act508_model())
     window.show()
     window.model.state.image_z += 20.0  # saved away from best focus
     project_path = tmp_path / "design.raycrafter"
@@ -155,7 +156,7 @@ def test_opening_a_project_with_lock_focus_on_leaves_nothing_unsaved(
 
 
 def test_new_from_example_opens_the_microscope_with_its_readouts(application):
-    window = MainWindow()
+    window = MainWindow(act508_model())
     window.show()
     file_menu = window.menuBar().actions()[1].menu()
     examples_menu = next(
@@ -176,7 +177,7 @@ def test_new_from_example_opens_the_microscope_with_its_readouts(application):
 
 
 def test_help_has_the_tutorials_and_the_examples(application, discard_unsaved_changes):
-    window = MainWindow()
+    window = MainWindow(act508_model())
     window.show()
     help_menu = next(a.menu() for a in window.menuBar().actions() if a.text() == "Help")
     names = [action.text() for action in help_menu.actions()]
@@ -195,7 +196,7 @@ def test_help_has_the_tutorials_and_the_examples(application, discard_unsaved_ch
 def test_open_recent_lists_files_opens_them_and_drops_missing_ones(
     application, discard_unsaved_changes, monkeypatch, tmp_path
 ):
-    window = MainWindow()
+    window = MainWindow(act508_model())
     file_menu = window.menuBar().actions()[1].menu()
     recent_menu = window.files.recent_menu
 
@@ -241,7 +242,7 @@ def test_open_recent_lists_files_opens_them_and_drops_missing_ones(
 def test_export_step_writes_a_file_or_says_how_to_install_the_library(
     application, monkeypatch, tmp_path
 ):
-    window = MainWindow()
+    window = MainWindow(act508_model())
     messages = []
     monkeypatch.setattr(
         QMessageBox, "information", lambda _parent, title, text: messages.append(text)
@@ -279,7 +280,7 @@ def test_step_dialog_offers_rays_with_the_last_choice_selected(application):
 def test_the_status_bar_gives_the_glass_numbers_and_opens_them(
     application, discard_unsaved_changes
 ):
-    window = MainWindow()
+    window = MainWindow(act508_model())
     window.show()
     window.update_slow_plots()
     readout = window.glass_readout
@@ -300,7 +301,7 @@ def test_the_status_bar_gives_the_glass_numbers_and_opens_them(
 
 
 def test_the_vignetting_tab_draws_when_shown(application, discard_unsaved_changes):
-    window = MainWindow()
+    window = MainWindow(act508_model())
     window.show()
     window.mtf_tabs.setCurrentWidget(window.vignetting_panel)
     window.update_slow_plots()
@@ -313,7 +314,7 @@ def test_the_vignetting_tab_draws_when_shown(application, discard_unsaved_change
 
 
 def test_the_psf_and_strehl_tabs_draw_when_shown(application, discard_unsaved_changes):
-    window = MainWindow()
+    window = MainWindow(act508_model())
     window.show()
     window.spot_tabs.setCurrentWidget(window.psf_panel)
     window.field_tabs.setCurrentWidget(window.wavefront_panel)
@@ -342,7 +343,7 @@ def test_the_psf_and_strehl_tabs_draw_when_shown(application, discard_unsaved_ch
 
 
 def test_the_colour_tab_draws_the_chosen_view_when_shown(application, discard_unsaved_changes):
-    window = MainWindow()
+    window = MainWindow(act508_model())
     window.show()
     window.model.add_field()  # a copy of the 555 nm field, which is then selected
     window.model.state.selected_field.wavelength_nm = 486.1
@@ -367,7 +368,7 @@ def test_the_colour_tab_draws_the_chosen_view_when_shown(application, discard_un
 def test_the_image_simulation_window_renders_when_asked(
     application, discard_unsaved_changes, tmp_path
 ):
-    window = MainWindow()
+    window = MainWindow(act508_model())
     window.show()
     window.image_simulation_action.trigger()
     simulation_window = window.image_window
@@ -412,7 +413,7 @@ def test_the_image_simulation_window_renders_when_asked(
 def test_a_stopped_rendering_leaves_the_old_image_marked_as_old(
     application, discard_unsaved_changes, monkeypatch
 ):
-    window = MainWindow()
+    window = MainWindow(act508_model())
     window.show()
     window.image_simulation_action.trigger()
     simulation_window = window.image_window
@@ -437,7 +438,7 @@ def test_the_render_button_stops_a_rendering_under_way(
         while progress(0.5):
             time.sleep(0.005)
 
-    window = MainWindow()
+    window = MainWindow(act508_model())
     window.show()
     window.image_simulation_action.trigger()
     simulation_window = window.image_window
@@ -460,15 +461,27 @@ def test_the_render_button_stops_a_rendering_under_way(
         window.close()
 
 
-def test_window_started_on_the_default_design_is_untitled_and_unmodified():
+def test_a_window_with_no_model_opens_the_default_design_untitled_unmodified_and_as_saved():
     """What gui.app.main builds: the packaged default design, not marked as changed."""
-    model = OpticalModel()
-    model.start_default_design()
-    saved_image_z = model.state.image_z
-    window = MainWindow(model, focus_on_start=False)
+    saved_image_z = OpticalModel().state.image_z
+    window = MainWindow()
     assert window.windowTitle() == "Untitled[*] - RayCrafter"
     assert not window.isWindowModified()
     assert window.model.project_path is None
+    assert len(window.model.state.fields) == 3
     # It opens as Rob saved it: an autofocus would move its image plane by about 0.1 mm.
     assert window.model.state.image_z == saved_image_z
+    window.close()
+
+
+def test_a_window_given_a_model_autofocuses_it_unless_told_not_to(application):
+    unfocused = act508_model()
+    image_z_before = unfocused.state.image_z
+    window = MainWindow(unfocused)
+    assert window.model.state.image_z != image_z_before
+    window.close()
+    kept = act508_model()
+    kept_image_z = kept.state.image_z
+    window = MainWindow(kept, focus_on_start=False)
+    assert window.model.state.image_z == kept_image_z
     window.close()

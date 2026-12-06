@@ -372,10 +372,11 @@ class Bench(
     Parameters
     ----------
     empty : bool
-        If False (the default) the bench starts with one ACT508-200-A achromat at
-        z = 100 mm and one 10 mm collimated field at 555 nm (``OpticalModel()``; the app's
-        first window opens another design, ``core/default_design.raycrafter``). If True it
-        starts with no lenses.
+        If False (the default) the bench starts with the packaged default design,
+        ``core/default_design.raycrafter`` (the design the app's first window opens): an
+        ACT508-200-A achromat at z = 71 mm, three 25 mm collimated Gaussian beams (488, 546 and
+        647 nm) and the image plane at its focus. If True it starts with no lenses and one
+        default field.
 
     Example
     -------
@@ -387,7 +388,7 @@ class Bench(
     """
 
     def __init__(self, empty: bool = False) -> None:
-        model = OpticalModel(add_default_lens=not empty)
+        model = OpticalModel(empty=empty)
         self._tools: DesignTools | None = DesignTools(model)
         self._link: LinkClient | None = None
         self._catalog = model.catalog
@@ -545,8 +546,8 @@ class Bench(
         Example
         -------
         >>> lens = Bench().elements[0]
-        >>> lens.part_number, lens.front_z_mm
-        ('ACT508-200-A', 100.0)
+        >>> lens.part_number, round(lens.front_z_mm, 1)
+        ('ACT508-200-A', 71.0)
         """
         state = self._state()
         return [self._element_info(state, index) for index in range(len(state.elements))]
@@ -559,7 +560,7 @@ class Bench(
         -------
         >>> field = Bench().fields[0]
         >>> field.diameter_mm, field.wavelength_nm, field.selected
-        (10.0, 555.0, True)
+        (25.0, 488.0, False)
         """
         state = self._state()
         return [self._field_info(state, index) for index in range(len(state.fields))]
@@ -855,7 +856,7 @@ class Bench(
         -------
         >>> bench = Bench()
         >>> round(bench.autofocus())  # near the back focal plane of the ACT508-200-A
-        307
+        278
         """
         self._call("autofocus", criterion=criterion)
         return self.image_z_mm
@@ -869,7 +870,7 @@ class Bench(
         -------
         >>> Bench().write_report("design.html", open_in_browser=True)  # doctest: +SKIP
         """
-        model = OpticalModel(catalog=self._catalog, add_default_lens=False)
+        model = OpticalModel(catalog=self._catalog, empty=True)
         model.state = self._state()
         report_path = Path(file_path).expanduser().resolve()
         title = "" if self.project_path is None else self.project_path.stem

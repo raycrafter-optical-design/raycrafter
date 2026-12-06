@@ -6,6 +6,7 @@ from PyQt6.QtTest import QTest
 
 from raycrafter.gui.main_window import MainWindow
 from raycrafter.gui.tool_palette import Tool
+from tests.act508 import act508_model
 
 
 def drag_lens(side_view, element_index: int, requested_front_z: float) -> None:
@@ -22,7 +23,7 @@ def drag_lens(side_view, element_index: int, requested_front_z: float) -> None:
 
 
 def test_a_whole_drag_is_one_undo_step(application):
-    window = MainWindow()
+    window = MainWindow(act508_model())
     window.show()
     application.processEvents()
     assert not window.undo_action.isEnabled()  # the start-up autofocus cannot be undone
@@ -47,7 +48,7 @@ def test_a_whole_drag_is_one_undo_step(application):
 
 
 def test_undo_brings_back_a_deleted_lens_and_new_clears_history(application):
-    window = MainWindow()
+    window = MainWindow(act508_model())
     window.show()
     application.processEvents()
     window.delete_element(0)
@@ -64,7 +65,7 @@ def test_undo_brings_back_a_deleted_lens_and_new_clears_history(application):
 
 
 def test_undo_with_lock_focus_does_not_get_stuck(application):
-    window = MainWindow()
+    window = MainWindow(act508_model())
     window.show()
     application.processEvents()
     window.model.state.image_z = 250.0  # well out of focus
@@ -84,7 +85,7 @@ def test_undo_with_lock_focus_does_not_get_stuck(application):
 
 
 def test_undo_keys_work_from_a_field_box_and_spun_values_undo_together(application):
-    window = MainWindow()
+    window = MainWindow(act508_model())
     window.show()
     application.processEvents()
     window.tool_palette.tool_actions[Tool.ADD_FIELD].trigger()

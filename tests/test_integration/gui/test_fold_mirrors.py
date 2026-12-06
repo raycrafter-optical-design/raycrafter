@@ -16,6 +16,7 @@ from raycrafter.gui.lens_shapes import MirrorShapeOnPlot, mirror_is_at
 from raycrafter.gui.main_window import MainWindow
 from raycrafter.gui.tool_palette import Tool
 from raycrafter.report import build_report_html
+from tests.act508 import act508_model
 
 from .helpers import FakeClick, element_menu_action, scene_point_on_axis
 
@@ -23,7 +24,7 @@ from .helpers import FakeClick, element_menu_action, scene_point_on_axis
 def window_with_a_placed_mirror(application, z_mm: float = 200.0) -> MainWindow:
     """A window on whose bench (the default lens, then) a mirror was placed with the tool,
     which selects it."""
-    window = MainWindow()
+    window = MainWindow(act508_model())
     window.show()
     application.processEvents()
     window.tool_palette.tool_actions[Tool.ADD_MIRROR].trigger()
@@ -47,7 +48,7 @@ def menu_texts(window: MainWindow, index: int) -> list[str]:
 
 
 def test_the_mirror_tool_places_one_mirror_and_selects_it(application):
-    window = MainWindow()
+    window = MainWindow(act508_model())
     window.show()
     application.processEvents()
     side_view, bar = window.side_view, window.context_bar
@@ -68,7 +69,7 @@ def test_the_mirror_tool_places_one_mirror_and_selects_it(application):
 
 
 def test_the_ghost_is_the_mirror_in_its_own_colour_and_follows_the_bar(application):
-    window = MainWindow()
+    window = MainWindow(act508_model())
     window.show()
     application.processEvents()
     side_view, bar = window.side_view, window.context_bar
@@ -98,7 +99,7 @@ def test_the_ghost_is_the_mirror_in_its_own_colour_and_follows_the_bar(applicati
 
 
 def test_the_next_mirror_starts_from_the_last_settings_and_a_refused_one_is_kept_out(application):
-    window = MainWindow()
+    window = MainWindow(act508_model())
     window.show()
     application.processEvents()
     window.tool_palette.tool_actions[Tool.ADD_MIRROR].trigger()
@@ -378,7 +379,7 @@ def test_a_mirror_is_dragged_along_the_path_and_back_past_a_lens(application):
 
 
 def test_a_mirror_is_placed_and_dragged_in_a_locked_gap_and_deleted(application):
-    window = MainWindow()
+    window = MainWindow(act508_model())
     window.show()
     application.processEvents()
     model, side_view = window.model, window.side_view
@@ -515,13 +516,13 @@ def test_the_report_draws_the_mirror_with_its_tag(application):
 def test_a_project_file_with_a_mirror_opens_with_its_settings_shown(
     application, tmp_path, settings
 ):
-    window = MainWindow()
+    window = MainWindow(act508_model())
     window.model.add_mirror(**settings)
     path = tmp_path / "mirror.raycrafter"
     window.model.save_project(path)
     window.close()
 
-    other = MainWindow()
+    other = MainWindow(act508_model())
     other.model.load_project(path)
     other.show_new_design()
     application.processEvents()
@@ -540,7 +541,7 @@ def test_a_project_file_with_a_mirror_opens_with_its_settings_shown(
 
 
 def test_with_no_mirror_the_window_has_nothing_of_one(application):
-    window = MainWindow()
+    window = MainWindow(act508_model())
     window.show()
     application.processEvents()
     window.recompute_and_redraw()
@@ -561,7 +562,7 @@ def test_with_no_mirror_the_window_has_nothing_of_one(application):
 
 
 def test_the_folded_view_is_offered_only_with_a_mirror(application):
-    window = MainWindow()
+    window = MainWindow(act508_model())
     window.show()
     application.processEvents()
     window.recompute_and_redraw()

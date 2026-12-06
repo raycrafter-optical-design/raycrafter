@@ -21,6 +21,7 @@ from raycrafter.core.zmx_export import (
 )
 from raycrafter.core.zmx_import import _read_optic, load_zmx
 from raycrafter.lenscatalog import vendors
+from tests.act508 import act508_model
 
 
 def surface_blocks(state, tmp_path) -> list[list[str]]:
@@ -161,14 +162,14 @@ def test_the_beams_of_the_exported_scan_relay_are_raycrafters(tmp_path):
 # A diverging beam is a real object, which loads back as an object point (#65).
 @pytest.mark.parametrize("vergence_dioptres", [0.0, 2.0])
 def test_a_beam_with_its_source_plane_in_front_loads_back(vergence_dioptres, tmp_path):
-    model = OpticalModel()
+    model = act508_model()
     model.state.source_z = model.state.first_surface_z() - 40.0
     beam = model.state.fields[0]
     beam.vergence_dioptres = vergence_dioptres
     path = tmp_path / "design.zmx"
 
     save_zmx(model.state, str(path))
-    loaded = OpticalModel()
+    loaded = OpticalModel(empty=True)
     loaded.load_zmx(str(path))
 
     state = loaded.state
@@ -182,7 +183,7 @@ def test_the_stop_stays_on_the_bench_with_the_source_plane_at_the_first_lens():
 
 
 def test_the_stop_stays_where_the_fields_fill_it():
-    model = OpticalModel()
+    model = act508_model()
     model.state.source_z = model.state.first_surface_z() - 40.0
     model.set_stop(0)
     model.set_fields_fill_stop(True)
@@ -232,14 +233,14 @@ def test_other_designs_leave_it_unticked(make_example, tmp_path):
 def test_an_object_imaged_at_infinity_ticks_it_too(tmp_path):
     """An objective alone, its object at its focal plane (#166). Whether Zemax then measures
     distortion against object height as RayCrafter does is not yet checked."""
-    model = OpticalModel(add_default_lens=False)
+    model = OpticalModel(empty=True)
     model.state = basic_microscope()
     model.delete_element(1)  # the tube lens
     assert field_type_line(model.state, tmp_path)[7] == "1"
 
 
 def test_a_lens_that_focuses_leaves_it_unticked(tmp_path):
-    model = OpticalModel(add_default_lens=False)
+    model = OpticalModel(empty=True)
     model.add_lens("AC254-100-A")
     assert field_type_line(model.state, tmp_path)[7] == "0"
 

@@ -77,7 +77,7 @@ def test_the_font_fits_the_box_and_goes_when_it_is_too_small():
 
 
 def figure_texts(state: OpticalState) -> list:
-    model = OpticalModel(add_default_lens=False)
+    model = OpticalModel(empty=True)
     model.state = state
     figure = draw_ray_diagram(model.state, model.trace_fast())
     return figure.axes[0].texts

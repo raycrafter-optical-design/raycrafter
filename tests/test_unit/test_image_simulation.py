@@ -28,6 +28,7 @@ from raycrafter.core.image_simulation import (
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.ray_launch import launch_fields, trace_rays
 from raycrafter.report.image_figures import draw_image_simulation
+from tests.act508 import act508_bench
 
 PIXELS = 200
 ONE_WAVELENGTH = (587.6,)
@@ -127,7 +128,7 @@ def test_a_finite_white_object_dims_as_cos_to_the_fourth_too():
 
 
 def test_shading_follows_the_relative_illumination_of_a_vignetting_design():
-    bench = Bench()
+    bench = act508_bench()
     bench.set_stop(0)
     bench.set_fields_fill_stop()  # as the relative illumination takes it
     bench.add_aperture(front_z_mm=200.0, diameter_mm=30.0)  # cuts the light off the axis
@@ -199,7 +200,7 @@ def test_far_from_focus_an_even_picture_stays_even():
 
 
 def test_the_wavelengths_are_white_light_or_the_designs_own():
-    bench = Bench()
+    bench = act508_bench()
     assert default_wavelengths_nm(bench.state()) == WHITE_WAVELENGTHS_NM
     bench.set_field(0, wavelength_nm=920.0)
     assert default_wavelengths_nm(bench.state()) == (920.0,)
@@ -224,7 +225,7 @@ def test_one_wavelength_is_shown_in_grey():
 
 
 def test_the_default_width_reaches_the_farthest_field():
-    bench = Bench()
+    bench = act508_bench()
     bench.set_field(0, angle_deg=5.0)
     width = default_picture_width(bench.state())
     corner = np.hypot(*[np.tan(np.radians(width / 2))] * 2)
@@ -268,11 +269,11 @@ def test_what_makes_no_image_says_why():
 )
 def test_impossible_settings_are_refused(arguments):
     with pytest.raises(ValueError):
-        prepare_image_simulation(Bench().state(), **arguments)
+        prepare_image_simulation(act508_bench().state(), **arguments)
 
 
 def test_rendering_reports_its_progress_and_can_be_stopped():
-    plan = prepare_image_simulation(Bench().state(), pixels=60)
+    plan = prepare_image_simulation(act508_bench().state(), pixels=60)
     shares: list[float] = []
 
     assert render_image(plan, lambda share: shares.append(share) or True) is not None
