@@ -168,7 +168,10 @@ box on the bench: build, wavelength checks, warnings, refusals, project file), `
   `trace_generic` is a copy of OL 0.6.3's plus one branch.
 - `c.field_colours`: the colour each fld is drawn in (`field_colours(state)`; never read
   `field.colour` to draw): `OS.colour_rule` (`ColourRule` in `c.state`) by wavelength, angle,
-  offset or the user's choice. Palette and hue picking: `raycrafter.palette` (gui.md).
+  offset or the user's choice. `OS.colour_rule_automatic` (#284): `update_automatic_rule` follows the
+  flds (angle/position if one wavelength and several angles, else wavelength; both several: off for
+  good, rule kept); `set_colour_rule(state, "auto")` (`AUTOMATIC`) turns it back on. Palette and hue
+  picking: `raycrafter.palette` (gui.md).
 
 ## Rules and pitfalls
 - A beam angle must be under 90 deg either way (`c.fields.check_field_angle`, #209): launch
@@ -498,3 +501,15 @@ correct; mid-thickness is how a lens rocks in its seat; wedge = the vendor's cen
 D: `vignetting_at_angle` builds its table per side of the axis (`_factors_by_angle`): beams on the query's side as they are, beams on the other side mirrored (`_mirrored`: the decentre along the axis the beam leans in most, and VAN, reversed), a side's own beam winning at the same angle; on-axis beams count for both.
 W: the table was keyed by the unsigned angle and held the factors as they are, but the query mirrored for a negative angle, so a design whose beams are at negative angles got VDY and VAN reversed at its own angles (and the first of two mirrored beams won). Now `vignetting_at_angle(state, chief_ray_angle_deg(state, f)) == f.vignetting` for every beam.
 N: US08964096-2 (beams at +16 and +23 deg) is unchanged. No Zemax run: a design with beams at negative y would show it (none in the evaluation yet). A beam leaning obliquely is mirrored along its larger axis only (approximation).
+
+### 261206 The colour rule follows the fields until both angle and wavelength vary (#284)
+D: `OS.colour_rule_automatic` (True for a new design, an import and an example that does not choose its
+colours): `c.field_colours.update_automatic_rule` is called after every field edit (one decorator on the
+OM wrappers `add_field` `remove_fields` `set_field_value` `set_finite_object` `set_scan_mirror`, and on the
+ZMX import and example loading). One wavelength + several angles/positions: angle; otherwise wavelength.
+Several of both: the flag goes off for good and the rule in force stays. Choosing a rule or a field colour
+turns it off; `set_colour_rule("auto")` (window: "Automatic") turns it on and re-evaluates (re-latching if both
+vary). Project file v29 stores it; files before v29 open with it off, so nothing changes.
+W: Rob (#284, 261206): with both varying no rule is meaningful, so stop switching. Rejected: evaluating inside
+`field_colours()` (a getter must not edit); a new `ColourRule` member (auto is a mode, the rule in force
+is still needed for drawing).

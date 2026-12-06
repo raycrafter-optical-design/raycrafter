@@ -11,12 +11,22 @@ The rule is ``OpticalState.colour_rule``:
 Under a rule, the colours follow the values as they change, and the fields' own colours are
 not used. Colours are assigned in the order the values first appear in the list of fields, so
 they stay put while a value is dragged past another.
+
+While ``OpticalState.colour_rule_automatic`` is on (the default of a new design), the rule
+follows the fields (``update_automatic_rule``, run after every edit of the fields, #284): by
+angle (or position) when there are several of those and one wavelength, by wavelength
+otherwise. Once the bench has several wavelengths and several angles at once, it stops for
+good, as no one rule is then the right one. The user's choice of a rule or a colour
+switches it off too; ``set_colour_rule(state, "auto")`` switches it on again.
 """
 
 from __future__ import annotations
 
 from raycrafter import palette
 from raycrafter.core.state import AnyField, BeamField, ColourRule, OpticalState
+
+# What ``set_colour_rule`` is given to switch automatic colouring on (not a ``ColourRule``).
+AUTOMATIC = "auto"
 
 # Values that agree to this many decimal places count as equal, and so share a colour.
 EQUAL_VALUE_DECIMALS = 6
@@ -45,11 +55,36 @@ def available_rules(state: OpticalState) -> list[ColourRule]:
     ]
 
 
+def update_automatic_rule(state: OpticalState) -> None:
+    """Let the colour rule follow the fields, if it is automatic (#284).
+
+    One wavelength and several angles (several positions, for object points): colour by angle.
+    Otherwise (several wavelengths and one angle, or one of each): by wavelength. With several
+    of both, automatic colouring is switched off and the rule in force stays. Call this after
+    any edit of the fields: their number, their angles or positions, their wavelengths, the
+    scan mirror's angles. Nothing happens while the rule is not automatic.
+    """
+    if not state.colour_rule_automatic:
+        return
+    wavelengths = {round(light.wavelength_nm, EQUAL_VALUE_DECIMALS) for light in state.fields}
+    angles = {_ruled_value(light, ColourRule.ANGLE) for light in state.fields}
+    several_wavelengths, several_angles = len(wavelengths) > 1, len(angles) > 1
+    if several_wavelengths and several_angles:
+        state.colour_rule_automatic = False
+        return
+    wanted = ColourRule.ANGLE if several_angles else ColourRule.WAVELENGTH
+    if wanted != state.colour_rule:
+        _use_rule(state, wanted)
+
+
 def set_colour_rule(state: OpticalState, rule: str) -> None:
     """Colour the fields by a rule, or switch to the user's own choice of colours.
 
     Switching to ``ColourRule.CUSTOM`` keeps the colours the fields are showing. Choosing
-    any other rule discards the fields' own colours.
+    any other rule discards the fields' own colours. Choosing a rule switches automatic
+    colouring off (#284), but ``"auto"`` (``AUTOMATIC``) switches it on again and applies it
+    now (``update_automatic_rule``): it switches itself off again, with the rule in force
+    kept, if the bench has several wavelengths and several angles.
 
     Raises
     ------
@@ -57,12 +92,22 @@ def set_colour_rule(state: OpticalState, rule: str) -> None:
         If there is no such rule, or it is "offset" and the fields are object points.
         Nothing is changed then.
     """
+    if rule == AUTOMATIC:
+        state.colour_rule_automatic = True
+        update_automatic_rule(state)
+        return
     if rule not in list(ColourRule):
-        allowed = ", ".join(repr(str(known)) for known in ColourRule)
+        allowed = ", ".join(repr(str(known)) for known in [AUTOMATIC, *ColourRule])
         raise ValueError(f"The colour rule must be one of {allowed}, not {rule!r}")
     rule = ColourRule(rule)
     if rule not in available_rules(state):
         raise ValueError("Object points have no offset to be coloured by")
+    state.colour_rule_automatic = False
+    _use_rule(state, rule)
+
+
+def _use_rule(state: OpticalState, rule: ColourRule) -> None:
+    """Colour the fields by a rule, leaving ``colour_rule_automatic`` as it is."""
     if rule == ColourRule.CUSTOM:
         if state.colour_rule != ColourRule.CUSTOM:
             for light, colour in zip(state.fields, field_colours(state)):
@@ -77,8 +122,8 @@ def set_field_colour(state: OpticalState, field_index: int, colour: str | None) 
     """Give one field a colour of the user's choice, or that of its wavelength (None).
 
     This switches the design to ``ColourRule.CUSTOM``, in which the other fields keep the
-    colours they are showing. Nothing changes if a wavelength colour is asked for while the
-    fields are already coloured by wavelength.
+    colours they are showing, and switches automatic colouring off. Nothing changes if a
+    wavelength colour is asked for while the fields are already coloured by wavelength.
 
     Raises
     ------

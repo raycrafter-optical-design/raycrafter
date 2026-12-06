@@ -409,6 +409,7 @@ class DesignTools(
             "fields": fields,
             "rays_per_field": state.rays_per_field,
             "colour_rule": str(state.colour_rule),
+            "colour_rule_automatic": state.colour_rule_automatic,
             "source": {
                 "z_mm": json_number(state.source_z),
                 "gap_to_first_lens_mm": None
@@ -947,7 +948,12 @@ class DesignTools(
     def set_colour_rule(self, rule: str) -> dict:
         """Choose how all the fields are coloured.
 
-        "wavelength" (the default): by wavelength. "angle": by beam angle, or by position
+        "auto" (the default of a new design): the rule follows the fields, by angle (by
+        position for object points) while there is one wavelength and several angles, by
+        wavelength otherwise. It stops following for good (the rule in force stays) once the
+        design has several wavelengths and several angles, and when you choose any other rule
+        or give a field a colour; ``get_design`` says if it is on (``colour_rule_automatic``).
+        "wavelength": by wavelength. "angle": by beam angle, or by position
         for object points; equal ones share a colour. "offset": by beam offset (beams
         only). "custom": each field's own colour (``set_field(colour=...)``); switching to
         it keeps the colours shown, and choosing another rule discards them.

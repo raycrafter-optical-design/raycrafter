@@ -5,7 +5,7 @@ import pytest
 from PyQt6.QtCore import QPointF, Qt
 from PyQt6.QtTest import QTest
 
-from raycrafter.core.field_colours import field_colours
+from raycrafter.core.field_colours import AUTOMATIC, field_colours
 from raycrafter.core.state import BeamField, BeamProfile, ColourRule, VignettingFactors
 from raycrafter.gui.main_window import MainWindow
 from raycrafter.gui.tool_palette import Tool
@@ -273,12 +273,47 @@ def test_object_points_are_coloured_by_position_and_have_no_offset_rule(applicat
     window, editor = editor_of_a_new_window(application)
     box = editor.colour_rule_box
     assert [box.itemText(row) for row in range(box.count())] == [
-        "Wavelength", "Angle", "Offset", "My choice",
+        "Automatic (by wavelength)", "Wavelength", "Angle", "Offset", "My choice",
     ]  # fmt: skip
     editor.light_kind_box.setCurrentIndex(editor.light_kind_box.findData(True))
     assert sorted(box.itemText(row) for row in range(box.count())) == [
-        "My choice", "Position", "Wavelength",
+        "Automatic (by wavelength)", "My choice", "Position", "Wavelength",
     ]  # fmt: skip
+    window.close()
+
+
+def test_colour_by_shows_the_automatic_rule_in_force(application):
+    window, editor = editor_of_a_new_window(application)
+    box = editor.colour_rule_box
+    assert box.currentText() == "Automatic (by wavelength)"
+
+    editor.add_button.click()
+    editor.value_boxes["angle_deg"].setValue(3.0)  # a second angle: by angle
+    assert box.currentText() == "Automatic (by angle)"
+    assert box.currentData() == AUTOMATIC
+
+    editor.value_boxes["wavelength_nm"].setValue(650.0)  # several of both: stops
+    assert box.currentText() == "Angle"  # off, with the rule kept
+    assert not window.model.state.colour_rule_automatic
+    editor.value_boxes["wavelength_nm"].setValue(555.0)
+    editor.value_boxes["angle_deg"].setValue(0.0)
+    assert window.model.state.colour_rule == ColourRule.ANGLE  # no longer follows
+    assert [box.itemText(row) for row in range(box.count())][0] == "Automatic"
+
+    box.setCurrentIndex(box.findData(ColourRule.WAVELENGTH))
+    assert box.currentText() == "Wavelength"
+    box.setCurrentIndex(box.findData(AUTOMATIC))
+    assert box.currentText() == "Automatic (by wavelength)"
+    assert window.model.state.colour_rule_automatic
+    window.close()
+
+
+def test_a_chosen_hue_turns_automatic_colouring_off(application):
+    window, editor = editor_of_a_new_window(application)
+    editor.set_colour("#ff00ff")
+    assert window.model.state.colour_rule == ColourRule.CUSTOM
+    assert editor.colour_rule_box.currentText() == "My choice"
+    assert not window.model.state.colour_rule_automatic
     window.close()
 
 
