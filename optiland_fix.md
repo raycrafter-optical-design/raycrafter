@@ -40,6 +40,19 @@ entry to "Retired".
 - **Remove when:** a release uses interaction models in the paraxial trace:
   `test_optiland_still_needs_the_workaround` (`test_black_box.py`) then fails.
 
+### Seidel sums ignore an even asphere's r^4 term
+- **Tracked in:** [evaluation#91](https://github.com/raycrafter-optical-design/evaluation/issues/91);
+  RayCrafter [#237](https://github.com/raycrafter-optical-design/raycrafter/issues/237).
+- **Where:** `raycrafter/core/seidel.py` (`_asphere_terms`, `_quartic_coefficient`).
+- **Problem (0.6.3, same on `main` cd0a7569):** `ThirdOrderAberrations._get_conic_term` uses only
+  the conic constant of an even asphere, so S1, S2, S3 and S5 miss the whole r^4 term.
+- **Workaround:** we add 8 A4 (n' - n) h^p hbar^q to those four sums (the conic term with
+  K C^3 -> K C^3 + 8 A4), checked against Zemax's Seidel table on the evaluation's asphere designs.
+- **Upstream status:** patch in the evaluation (`upstream/patches/seidel_asphere_terms.*.patch`),
+  not filed by us yet.
+- **Remove when:** a release counts A4 itself; then `_asphere_terms` would double-count, and
+  `test_an_asphere_matches_zemaxs_seidel_table_surface_by_surface` (`test_seidel.py`) fails.
+
 ### Zemax reader ignores SQAP, COMM and non-stop DIAM
 - **Tracked in:** [evaluation#11](https://github.com/raycrafter-optical-design/evaluation/issues/11).
 - **Where:** `raycrafter/core/zmx_import_surfaces.py`

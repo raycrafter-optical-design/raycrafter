@@ -32,6 +32,13 @@ pupil and full field are those of the whole design, so with the plane behind the
 are the design's own sums. They say nothing about where the plane is: the sums do not change as
 it moves along a gap. The colour terms are between the same wavelengths.
 
+An even asphere's r^4 term (A4, in mm^-3) is added here (#237): Optiland's sums use only the
+conic constant, but to third order an A4 acts as a conic constant K + 8 A4 / C^3, so each
+surface adds 8 A4 (n' - n) h^p hbar^q to S1 (p, q = 4, 0), S2 (3, 1), S3 (2, 2) and S5 (1, 3), as in
+Welford and Zemax. h and hbar are the marginal and chief ray heights, so the stop shift acts on
+the asphere's term as on any other; the r^6 and higher terms are beyond third order, and the
+r^2 term is a change of curvature that the paraxial rays do not see.
+
 Optiland's ideal (paraxial) lens is not given Seidel terms of its own, so a design with one is
 refused. A collimated output (an afocal design) has no image to measure the transverse terms in,
 so it is refused too.
@@ -44,6 +51,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 import numpy as np
+from optiland.geometries import EvenAsphere, OddAsphere
 
 from raycrafter.core.availability import has_afocal_output
 from raycrafter.core.evaluation_plane import evaluation_plane_text
@@ -155,6 +163,7 @@ def compute_seidel(state: OpticalState) -> SeidelResult:
         for values in (tsc, cc, tac, tpc, dc)
     ] + [optical_slope * np.asarray(values, dtype=float).ravel() for values in (tachc, tchc)]
     terms = np.column_stack(columns)
+    terms[:, [0, 1, 2, 4]] += _asphere_terms(optic)
     labels = surface_labels(state)
     if len(labels) != len(terms):  # a surface we did not expect: keep every row, unnamed
         labels = [f"surface {number + 1}" for number in range(len(terms))]
@@ -165,6 +174,41 @@ def compute_seidel(state: OpticalState) -> SeidelResult:
         label for label, keep in zip(labels, on_lens) if keep and label is not None
     ]
     return result
+
+
+def _asphere_terms(optic) -> np.ndarray:
+    """The extra S1, S2, S3 and S5 (one row per surface between object and image, as Optiland's
+    ``third_order``) from the r^4 coefficient of each even asphere (#237), Welford's sign:
+    ``8 A4 (n' - n) h^p hbar^q`` with (p, q) = (4, 0), (3, 1), (2, 2), (1, 3).
+
+    This is Optiland's conic term (``dn K C^3 h^p hbar^q / (2 n' u')``) with K C^3 replaced by
+    K C^3 + 8 A4, turned into Welford's sums as the others are (S = 2 n' u' T).
+    """
+    marginal_heights = np.asarray(optic.paraxial.marginal_ray()[0], dtype=float).ravel()
+    chief_heights = np.asarray(optic.paraxial.chief_ray()[0], dtype=float).ravel()
+    indices = np.abs(np.asarray(optic.surfaces.n(optic.primary_wavelength), dtype=float)).ravel()
+    extra = np.zeros((len(marginal_heights) - 2, 4))  # not the object and image surfaces
+    for row, surface in enumerate(list(optic.surfaces)[1:-1]):
+        quartic_per_mm3 = _quartic_coefficient(getattr(surface, "geometry", None))
+        if quartic_per_mm3 == 0.0:
+            continue
+        step = 8.0 * quartic_per_mm3 * (indices[row + 1] - indices[row])
+        height, chief_height = marginal_heights[row + 1], chief_heights[row + 1]
+        extra[row] = [step * height ** (4 - q) * chief_height**q for q in (0, 1, 2, 3)]
+    return extra
+
+
+def _quartic_coefficient(geometry) -> float:
+    """The coefficient of r^4 in the sag of an even asphere, mm^-3 (0 for any other surface).
+    Optiland's odd asphere is a kind of even asphere whose coefficients start at r^1, so it is
+    left out by name (RayCrafter builds none)."""
+    if (
+        isinstance(geometry, EvenAsphere)
+        and not isinstance(geometry, OddAsphere)
+        and len(geometry.coefficients) > 1
+    ):
+        return float(geometry.coefficients[1])
+    return 0.0
 
 
 def surfaces_in_front(state: OpticalState, cut: OpticalState | None) -> list[bool]:

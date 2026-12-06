@@ -1,5 +1,7 @@
 """The Seidel coefficients (#229) against paraxial formulas and the traced wavefront."""
 
+from dataclasses import replace
+
 import numpy as np
 import pytest
 
@@ -155,3 +157,98 @@ def test_an_ideal_lens_behind_the_plane_does_not_matter_to_the_rows_in_front():
     assert at_plane.terms == pytest.approx(
         compute_seidel(first_singlet_alone().state).terms, rel=1e-6, abs=1e-12
     )
+
+
+# ---------------------------------------------------------------- even asphere's r^4 term (#237)
+
+
+def asphere_model(beam_diameter_mm: float, flipped: bool = False) -> OpticalModel:
+    """A Thorlabs AL2550G-A (an even asphere, A4 = 3.04e-6 mm^-3) under a collimated beam at
+    532 nm, with a second field at 1 degree: the setup of the evaluation's Zemax runs."""
+    model = OpticalModel(add_default_lens=False)
+    model.add_lens("AL2550G-A")
+    light = model.state.selected_field
+    light.diameter_mm = beam_diameter_mm
+    light.wavelength_nm = 532.0
+    model.add_field().angle_deg = 1.0
+    model.select_field(0)
+    if flipped:
+        model.flip_lens(0)
+    return model
+
+
+# Zemax's Seidel table (OpticStudio, "Seidel Coefficients", S1, S2, S3, S4, S5 per surface) for
+# the same designs, from the evaluation repo's asphere_AL2550G and asphere_AL2550G_flipped runs.
+ZEMAX_AL2550G = [
+    [-0.027542, 0.004244, 0.000214, 0.000325, 0.000027],
+    [0.027483, -0.002665, 0.000258, 0.0, -0.000025],
+]
+ZEMAX_AL2550G_FLIPPED = [  # the stop is on the flat face, so the asphere is behind the stop
+    [0.0, 0.0, 0.0, 0.0, 0.000018],
+    [0.066625, -0.003671, 0.000130, 0.000144, -0.000011],
+]
+
+
+@pytest.mark.parametrize(
+    ("flipped", "beam_diameter_mm", "zemax"),
+    [(False, 18.0, ZEMAX_AL2550G), (True, 12.0, ZEMAX_AL2550G_FLIPPED)],
+    ids=["aspheric face at the stop", "aspheric face behind the stop"],
+)
+def test_an_asphere_matches_zemaxs_seidel_table_surface_by_surface(
+    flipped, beam_diameter_mm, zemax
+):
+    # Optiland counts only the conic constant, so S1 of the front surface was -0.110 instead of
+    # Zemax's -0.0275 (the r^4 term is -0.0829); behind the stop the term also enters S2, S3, S5.
+    model = asphere_model(beam_diameter_mm, flipped)
+    result = compute_seidel(model.state)
+    assert result.terms[:, :5] == pytest.approx(np.array(zemax), abs=1.5e-6)
+
+
+def test_an_aspheric_r4_term_acts_as_the_conic_constant_that_has_the_same_sag():
+    # To fourth order in r, A4 r^4 is the sag change of K -> K + 8 A4 / C^3, so the two lenses
+    # have the same third-order sums, whichever side the stop is on (S1, S2, S3, S5 all differ
+    # from the sphere's once the asphere is behind the stop).
+    for flipped in (False, True):
+        asphere = asphere_model(10.0, flipped)
+        equivalent = asphere_model(10.0, flipped)
+        lens = equivalent.state.lenses[0]
+        for number, surface in enumerate(lens.surfaces):
+            quartic = surface.aspheric_coefficients[1] if surface.aspheric_coefficients else 0.0
+            if quartic:
+                curvature = 1.0 / surface.radius
+                lens.surfaces[number] = replace(
+                    surface,
+                    conic=surface.conic + 8.0 * quartic / curvature**3,
+                    aspheric_coefficients=(),
+                )
+        assert compute_seidel(asphere.state).terms == pytest.approx(
+            compute_seidel(equivalent.state).terms, rel=1e-9, abs=1e-12
+        )
+
+
+def test_a_flat_aspheric_face_adds_8_a4_dn_h4_spherical_aberration():
+    # A plane has no spherical part and no curvature to put in the conic form, so its S1 is the
+    # r^4 term alone: 8 A4 (n' - n) h^4, with h the marginal ray height (the stop is the face).
+    quartic_per_mm3 = 2.0e-6
+    model = asphere_model(10.0, flipped=True)  # the flat face first: it is the stop
+    lens = model.state.lenses[0]
+    # The prescription is the unflipped lens's; its back is the flat face once flipped, and a
+    # coefficient given the other way round is the sag measured from the other side.
+    lens.surfaces[1] = replace(lens.surfaces[1], aspheric_coefficients=(0.0, -quartic_per_mm3))
+    index = float(np.asarray(build_optic(model.state).surfaces.n(0.532))[1])
+    expected = 8.0 * quartic_per_mm3 * (index - 1.0) * 5.0**4
+
+    assert compute_seidel(model.state).terms[0, 0] == pytest.approx(expected, rel=1e-3)
+
+
+def test_only_an_even_aspheres_r4_coefficient_is_read():
+    # Optiland's odd asphere is a subclass of its even asphere, but its second coefficient is the
+    # r^2 term: reading it as A4 would add a wrong term without a word.
+    from optiland.coordinate_system import CoordinateSystem
+    from optiland.geometries import EvenAsphere, OddAsphere
+
+    from raycrafter.core.seidel import _quartic_coefficient
+
+    place = CoordinateSystem()
+    assert _quartic_coefficient(EvenAsphere(place, 50.0, 0.0, coefficients=[0.0, 3e-6])) == 3e-6
+    assert _quartic_coefficient(OddAsphere(place, 50.0, 0.0, coefficients=[0.0, 3e-6])) == 0.0
