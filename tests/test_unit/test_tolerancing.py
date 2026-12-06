@@ -270,3 +270,16 @@ def test_without_a_separate_evaluation_plane_nothing_changes(intermediate_image)
         np.testing.assert_array_equal(before.rms_waves, after.rms_waves)
         assert before.image_z_mm == after.image_z_mm
         assert before.refocus_mm == after.refocus_mm
+
+
+def test_an_error_of_the_gap_the_plane_is_in_changes_nothing_there(intermediate_image):
+    """The evaluation plane keeps its distance from the lens in front of it (``perturbed``), so
+    an error of the gap it is in moves only the lens behind it: the same image, no focus travel
+    and the plane where it was (with the image plane, it would be a spacer the plane cannot
+    see, wrongly reported as focus travel)."""
+    _plain, separate, _, grid = intermediate_image
+    design = evaluate_build(separate, grid, {})
+    build = evaluate_build(separate, grid, {0: ElementErrors(gap_mm=0.3)})
+    np.testing.assert_array_equal(build.strehl, design.strehl)
+    assert build.refocus_mm == design.refocus_mm
+    assert build.image_z_mm == design.image_z_mm

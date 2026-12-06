@@ -30,8 +30,8 @@ box on the bench: build, wavelength checks, warnings, refusals, project file), `
 - `c.perturbation` (#252): build errors for tolerancing, never bench state. `ElementErrors` (per
   element: decentre, tilt, wedge in x/y, focal length %, centre thickness, gap; `ERROR_KINDS`);
   `perturbed(OS, errors by element index)` -> a copy: radii scaled by (1 + %), first glass
-  thickened, elements behind and IP moved by thickness + gap changes, the EP (when set) by those of
-  the elements in front of it and the gap it is in (#253); misaligned
+  thickened, elements behind and IP moved by thickness + gap changes, the EP (when set) keeps its
+  distance from the back of the element in front of it, as the IP from the last (#253); misaligned
   lenses -> `PerturbedState` (an OS subclass) with `misalignments` by element id, applied by
   `misalign` when `c.optic_builder` builds the `Optic` (each surface's OL `cs` x, y, z, rx, ry,
   rz). Tilt about mid-thickness on the axis; wedge = back surface turned about its vertex.

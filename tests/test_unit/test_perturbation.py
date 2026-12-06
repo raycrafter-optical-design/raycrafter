@@ -270,16 +270,20 @@ def test_cutting_a_misaligned_build_off_keeps_its_misalignments():
     assert isinstance(kept, PerturbedEvaluatedState) and kept.misalignments
 
 
-def test_the_evaluation_plane_goes_with_the_elements_in_front_of_it():
-    """A gap or thickness error in front of the plane carries it along, an error behind it
-    does not; the image plane, behind them all, goes with all of them."""
+def test_the_evaluation_plane_keeps_its_distance_from_the_element_in_front_of_it():
+    """As the image plane keeps its distance from the last lens, the evaluation plane keeps its
+    distance from the back of the element in front of it: that lens's thickness error carries
+    it along, but an error of the gap it is in moves only the lens behind it (so a spacer error
+    the plane cannot see gives it no focus travel); an error behind it does not move it. The
+    image plane, behind them all, goes with all of them."""
     bench = Bench(empty=True)
     bench.add_lens("AC254-100-A", front_z_mm=100.0)
     bench.add_lens("AC254-050-A", front_z_mm=300.0)
     state = bench.state()
     set_evaluation_plane(state, 203.7)
     in_front = perturbed(state, {0: ElementErrors(centre_thickness_mm=0.2, gap_mm=0.05)})
-    assert in_front.evaluation_z == pytest.approx(203.7 + 0.25)
+    assert in_front.evaluation_z == pytest.approx(203.7 + 0.2)
+    assert in_front.elements[1].z == pytest.approx(300.0 + 0.25)
     assert in_front.image_z == pytest.approx(state.image_z + 0.25)
     behind = perturbed(state, {1: ElementErrors(centre_thickness_mm=0.2, gap_mm=1.0)})
     assert behind.evaluation_z == 203.7

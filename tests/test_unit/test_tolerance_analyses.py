@@ -4,6 +4,7 @@ The Monte Carlo is slow and is checked in ``tests/test_integration/test_toleranc
 """
 
 import math
+from dataclasses import replace
 
 import pytest
 
@@ -17,6 +18,7 @@ from raycrafter.core.tolerance_analyses import (
 )
 from raycrafter.core.tolerances import set_tolerances
 from raycrafter.core.tolerancing import evaluate_build, field_grid
+from raycrafter.report.tolerance_figures import draw_ranked
 from raycrafter.report.tolerance_report import _method_html, build_tolerance_report
 
 
@@ -170,3 +172,15 @@ def test_a_separate_evaluation_plane_is_where_the_analysis_judges_and_refocuses(
     page = build_tolerance_report(result)
     assert "the evaluation plane (z = 203.7 mm" in page
     assert "the evaluation plane (z = " not in _method_html(plain)
+
+
+def test_the_ranked_plot_has_an_axis_when_no_error_lowers_the_strehl_ratio(mounting_result):
+    """Every error raising the Strehl ratio (all drops negative) must not leave the plot's axis
+    from 0 to 0 (matplotlib warns of identical limits; the tests make warnings errors)."""
+    _state, result = mounting_result
+    rows = [
+        replace(row, strehl_change=0.01, refocus_only_change=0.01) for row in result.sensitivity
+    ]
+    figure = draw_ranked(replace(result, sensitivity=rows))
+    left, right = figure.axes[0].get_xlim()
+    assert left == 0.0 and right > 0.0

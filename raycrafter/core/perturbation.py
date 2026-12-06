@@ -210,7 +210,7 @@ def perturbed(state: OpticalState, errors: Mapping[int, ElementErrors]) -> Optic
     elements = []
     misalignments: dict[str, Misalignment] = {}
     shift_mm = 0.0  # how far the elements from here on have moved along the axis
-    shift_after_mm = []  # that shift behind each element and the gap after it
+    back_shift_mm = []  # how far the back of each element has moved along the axis
     for index, element in enumerate(state.elements):
         element_errors = errors.get(index, ElementErrors())
         moved = element if shift_mm == 0.0 else replace(element, z=element.z + shift_mm)
@@ -220,8 +220,8 @@ def perturbed(state: OpticalState, errors: Mapping[int, ElementErrors]) -> Optic
             misalignment = _misalignment(element_errors)
             if misalignment is not None and moved.surface_count:
                 misalignments[moved.element_id] = misalignment
+        back_shift_mm.append(shift_mm)
         shift_mm += element_errors.gap_mm
-        shift_after_mm.append(shift_mm)
         elements.append(moved)
     # The last gap moves the image plane with the elements, so the distance from the last
     # element to it is kept; a refocus (``tolerancing``) then sets it.
@@ -231,12 +231,14 @@ def perturbed(state: OpticalState, errors: Mapping[int, ElementErrors]) -> Optic
     if source_errors is not None and source_errors.gap_mm != 0.0:
         values.update(source_z=state.source_z - source_errors.gap_mm)
     if state.evaluation_z is not None:
-        # The evaluation plane goes with the elements in front of it and the gap it is in, so
-        # it stays the same distance from the element behind it (the image plane, behind them
-        # all, goes with all of them).
+        # The evaluation plane keeps its distance from the back of the element in front of it,
+        # as the image plane keeps its distance from the last one: it is where the elements in
+        # front form their image (a detector at an intermediate image, held from that side).
+        # So an error of the gap it is in moves only the elements behind it, which it does not
+        # see, and its focus travel is that of the optics in front.
         in_front = [
             shift
-            for element, shift in zip(state.elements, shift_after_mm, strict=True)
+            for element, shift in zip(state.elements, back_shift_mm, strict=True)
             if element.back_z <= state.evaluation_z + ON_PLANE_TOLERANCE_MM
         ]
         values.update(evaluation_z=state.evaluation_z + (in_front[-1] if in_front else 0.0))

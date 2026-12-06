@@ -167,9 +167,10 @@ class BuildResult:
         Where the plane judged (the image plane, or a separate evaluation plane) was put (z,
         mm).
     refocus_mm : float
-        How far it was moved to get there, from where the build put it: a gap or thickness
-        error, and a shimmed gap, move the plane with the elements behind (``perturbed``), so
-        this is the change of its distance from the element behind it: the focus travel.
+        How far it was moved to get there, from where the build put it: the gap and thickness
+        errors in front of the plane, and a shimmed gap there, carry it along (``perturbed``),
+        so this is the change of its distance from the element in front of it (the last
+        element, for the image plane): the focus travel.
     gap_changes_mm : list of float
         How much each compensator gap was changed by (mm), in the order given.
     focal_tilt_mrad : float
