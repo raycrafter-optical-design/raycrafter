@@ -148,7 +148,7 @@ box on the bench: build, wavelength checks, warnings, refusals, project file), `
   lens, or past an iris that parts two media) and `project_file` (named designs too).
   Its focal length (`c.replacement.focal_length_mm`)
   is the surrogate's. Refused: turning round (`c.assemblies`; a replaced flipped lens's flip is
-  dropped), Plossl, Seidel (`BLACK_BOX_REASON`), glass path, dispersion and transmission
+  dropped), Plossl, Seidel (`BLACK_BOX_REASON`, only for a box in front of the EP, #276), glass path, dispersion and transmission
   (`c.glass_path.BLACK_BOX_REASON`: its glass is unknown), ZMX export, STEP solids, a new
   vendor or part number as a user part (part file v10); tolerances only mounting
   (`BLACK_BOX_BASIS`; own values of `BLACK_BOX_FIXED` refused and ignored), `c.perturbation`

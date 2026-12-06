@@ -7,7 +7,8 @@ import pytest
 
 from raycrafter.core import OpticalModel, examples
 from raycrafter.core.optic_builder import build_optic
-from raycrafter.core.seidel import IDEAL_LENS_REASON, compute_seidel
+from raycrafter.core.placement import make_lens
+from raycrafter.core.seidel import BLACK_BOX_REASON, IDEAL_LENS_REASON, compute_seidel
 from raycrafter.core.wavefront_map import compute_opd_fan
 
 FRONT_RADIUS_MM = 51.51  # LA1509-A: plano-convex, f = 100 mm, convex side first
@@ -157,6 +158,47 @@ def test_an_ideal_lens_behind_the_plane_does_not_matter_to_the_rows_in_front():
     assert at_plane.terms == pytest.approx(
         compute_seidel(first_singlet_alone().state).terms, rel=1e-6, abs=1e-12
     )
+
+
+def with_box_behind(wavelength_nm: float = 850.0):
+    """``two_singlets`` at the box's wavelength, and the same with a black box (an LSM54-850)
+    30 mm behind the second lens, the image after it. Returns (without, with) models."""
+    from raycrafter.lenscatalog import vendors
+
+    def at_wavelength(model: OpticalModel) -> OpticalModel:
+        for light in model.state.fields:
+            light.wavelength_nm = wavelength_nm
+        return model
+
+    plain = at_wavelength(two_singlets())
+    boxed = at_wavelength(two_singlets())
+    box = make_lens(
+        vendors.load_catalog()["Thorlabs LSM54-850"], plain.state.lenses[1].back_z + 30.0
+    )
+    boxed.insert_element(box)
+    boxed.state.image_z = box.back_z + 40.0  # the light is no use to autofocus here
+    return plain, boxed
+
+
+def test_a_black_box_behind_the_plane_does_not_matter_to_the_rows_in_front():
+    plain, boxed = with_box_behind()
+    assert compute_seidel(boxed.state).unavailable_reason == BLACK_BOX_REASON  # in the path
+    boxed.set_evaluation_plane(boxed.state.lenses[1].back_z + 10.0)  # between lens and box
+    plain.set_evaluation_plane(plain.state.lenses[1].back_z + 10.0)
+    at_plane = compute_seidel(boxed.evaluated_state())
+    assert at_plane.unavailable_reason == ""
+    assert len(at_plane.surface_labels) == 4
+    assert at_plane.terms == pytest.approx(
+        compute_seidel(plain.evaluated_state()).terms, rel=1e-6, abs=1e-12
+    )
+
+
+def test_a_black_box_in_front_of_the_plane_is_still_refused():
+    _plain, boxed = with_box_behind()
+    boxed.set_evaluation_plane(boxed.state.lenses[2].back_z + 10.0)  # behind the box
+    result = compute_seidel(boxed.evaluated_state())
+    assert result.unavailable_reason == BLACK_BOX_REASON
+    assert result.terms.size == 0
 
 
 # ---------------------------------------------------------------- even asphere's r^4 term (#237)
