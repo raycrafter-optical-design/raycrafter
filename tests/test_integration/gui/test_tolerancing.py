@@ -186,6 +186,21 @@ def test_an_agent_reads_the_open_tolerance_report_and_is_told_when_it_is_stale(
         stale = read_report_through_mcp(application, server)
         assert stale["stale"] is True and "tolerance set" in stale["stale_reason"]
         assert stale["result"]["advice"] == answer["result"]["advice"]  # what was made
+
+        # A new run, under way and then cancelled, leaves the finished report readable.
+        window.model.set_tolerances(monte_carlo_builds=500)  # long enough to catch it running
+        window.tolerancing.start()
+        newer = read_report_through_mcp(application, server)
+        assert newer["report_open"] is True and "running" in newer
+        assert newer["made_at"] == answer["made_at"]
+        window.tolerancing.cancel()
+        deadline = time.monotonic() + 60.0
+        while window.tolerancing.is_running and time.monotonic() < deadline:
+            QApplication.processEvents()
+            time.sleep(0.05)
+        after_cancel = read_report_through_mcp(application, server)
+        assert after_cancel["report_open"] is True and "running" not in after_cancel
+        assert after_cancel["result"]["advice"] == answer["result"]["advice"]
     finally:
         agent_link.stop()
         window.close()

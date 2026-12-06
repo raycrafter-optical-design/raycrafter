@@ -53,11 +53,14 @@ def test_without_builds_drops_only_every_builds_values(made):
 
 
 def test_no_report_says_so_and_a_run_under_way_says_that(made):
-    _result, design = made
+    result, design = made
     none = describe_open_report(ReportSnapshot(), design)
     assert none == {"report_open": False, "message": NO_REPORT_MESSAGE}
     running = describe_open_report(ReportSnapshot(None, "37 % done: Monte Carlo"), design)
     assert running["report_open"] is False and "37 % done" in running["message"]
+    report = OpenToleranceReport(result, design, "t", "window")
+    newer = describe_open_report(ReportSnapshot(report, "37 % done: Monte Carlo"), design)
+    assert newer["report_open"] is True and "37 % done" in newer["running"]
 
 
 def test_an_open_report_has_the_same_numbers_as_the_analysis_tool_and_no_builds_by_default(made):
@@ -129,3 +132,25 @@ def test_the_tool_reads_the_front_ends_report_and_the_models_design_now(made):
 
 def test_a_headless_bench_has_no_open_report():
     assert Bench(empty=True).open_tolerance_report()["report_open"] is False
+
+
+def test_the_same_design_opened_again_or_recoloured_is_not_stale(tmp_path):
+    """Opening a design gives its elements new ids, which the tolerance set's own entries use;
+    a field's colour changes no number."""
+    model = pair_model()
+    model.set_element_tolerances(1, decentre_mm=0.02)
+    model.set_tolerances(compensator_gaps=[0])
+    made = state_to_dict(model.state)
+    path = tmp_path / "pair.raycrafter"
+    model.save_project(path)
+    model.load_project(path)
+    model.set_field_colour(1, "#123456")
+    reopened = state_to_dict(model.state)
+    assert reopened["elements"][1]["element_id"] != made["elements"][1]["element_id"]
+    assert design_changes(made, reopened) == []
+
+    model.set_element_tolerances(1, decentre_mm=0.03)
+    assert design_changes(made, state_to_dict(model.state)) == ["tolerances"]
+    model.set_element_tolerances(1, decentre_mm=0.02)
+    model.set_tolerances(compensator_gaps=[])
+    assert design_changes(made, state_to_dict(model.state)) == ["tolerances"]

@@ -106,9 +106,10 @@ integration `test_tool_process`; gui `test_window` (agent edits the open window)
   (settings are `result["tolerance_set"]`; `without_builds` is the one place `per_build` is dropped, also for
   `tolerance_result`). The tool asks `DesignTools.report_source` (a callable giving a `ReportSnapshot`) what the front end
   holds, and compares that report's design with `state_to_dict(model.state)` now: stale if a key in `_CHANGE_WORDS`
-  differs (the tolerance set too; not the selected field, rays, labels, colours). Window: `g.tolerance_actions`
-  keeps the last finished run's numbers (cleared when a run starts, not kept if it is cancelled or fails; a run under way gives
-  a message, no numbers), wired in `g.agent_link.AgentLink`. No window: `m.server.build_server` points `report_source` at
+  differs (the tolerance set too; not the selected field, rays, labels, colours, element ids: the tolerance set's own entries
+  are compared by element position, so reopening the design is no change). Window: `g.tolerance_actions`
+  keeps the last finished run's numbers (kept while a newer run is under way, and after one is cancelled or fails; a run
+  under way adds `running`), wired in `g.agent_link.AgentLink`. No window: `m.server.build_server` points `report_source` at
   `ToleranceJobs.report_snapshot` (newest done job, whose design is the one before its per-run settings; its per-build
   values only if the job was started with `include_builds`). Headless `Bench`: none. Over the link the window is the one
   that owns the endpoint file (the newest started); each window has its own report. Not done: the browser page itself may
@@ -177,6 +178,8 @@ an open tolerance report so that they can discuss it and plan things interactive
 W: the report page is a browser file the window cannot read back, and the result was thrown away after writing it; keeping
 the dict (not recomputing) makes the tool instant and gives one format with `tolerance_result`. With several windows the
 link's (newest) one answers; only the newest run per window is kept.
+N: 261206 review: the window keeps the last finished report while a newer run is under way or after it is cancelled
+(its page stays open too); element ids and field colours are no change. A report reopened from a file cannot be read.
 ### 261206 Long tolerance analyses are background jobs in the MCP server (#256)
 D: start/poll/result/cancel tools, jobs in the MCP server process with a worker each, design
 copied at the start. The synchronous tool stays for short runs.

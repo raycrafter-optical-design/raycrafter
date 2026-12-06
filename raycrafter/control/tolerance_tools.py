@@ -215,20 +215,23 @@ class ToleranceTools:
         return data if include_builds else without_builds(data)
 
     def get_open_tolerance_report(self, include_builds: bool = False) -> dict:
-        """The tolerance report the user has open, to discuss it with them: what it shows,
-        without running anything (instant). With the window open it is the report of the last
-        Analyse > Tolerance analysis run in it; without, the last finished background job
-        (start_tolerance_analysis) of this server. Only the latest one is kept.
+        """The tolerance report the user has in front of them, to discuss it and plan changes
+        with them. Nothing is run (instant). It is the last tolerance analysis that finished in
+        this session: in the window (Analyse > Tolerance analysis), or, with no window open, this
+        server's last finished start_tolerance_analysis job. A report from an earlier session,
+        or one the user reopened from Analyse > Saved tolerance reports, cannot be read:
+        made_at, title and report_file say which report this is.
 
         report_open false: there is none (message says what to do, or that a run is under way).
-        Otherwise stale says the design (or its tolerance set) has changed since the report was
-        made, so its numbers describe an earlier design: stale_reason says what changed, and
-        you should say so to the user before relying on them. result is exactly what
-        run_tolerance_analysis returns: tolerance_set (every setting used: each lens's
-        tolerances, compensators, builds, seed, wavelengths, strehl_drop), advice (verdict,
-        holders to tighten or relax, shims), sensitivity (each error's cost, worst first),
-        holder_spec, nominal and monte_carlo (percentiles, yield, min, max). include_builds
-        adds every build's values (monte_carlo.per_build): long, only if you need them.
+        Otherwise stale true means the design or its tolerance set has changed since the report
+        was made, so its numbers describe an earlier design: stale_reason says what changed;
+        say so to the user before relying on them, and offer a new run. running: a newer
+        analysis is under way. result is exactly what run_tolerance_analysis returns:
+        tolerance_set (every setting used: each lens's tolerances, compensators, builds, seed,
+        wavelengths, strehl_drop), advice (verdict, holders to tighten or relax, shims),
+        sensitivity (each error's cost, worst first), holder_spec, nominal and monte_carlo
+        (percentiles, yield, min, max). include_builds adds every build's values
+        (monte_carlo.per_build): long, only if you need them.
         """
         snapshot = self.report_source() if self.report_source is not None else ReportSnapshot()
         return describe_open_report(snapshot, state_to_dict(self.model.state), include_builds)

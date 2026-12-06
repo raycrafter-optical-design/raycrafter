@@ -257,8 +257,9 @@ class ToleranceActions:
         self.cancelled = False
         self.report: Path | None = None  # the report of the run under way, or the last run
         self.report_builds: int | None = None  # how many builds its page holds; None: none yet
-        # The numbers of the last finished run (None while a run is under way, after a cancelled
-        # or failed one, and before any), kept for the agents' get_open_tolerance_report (#295).
+        # The numbers of the last run that finished (None before any), kept for the agents'
+        # get_open_tolerance_report (#295). A run under way, cancelled or failed leaves it as
+        # it is: its page stays open in the browser too.
         self.open_report: OpenToleranceReport | None = None
         self._run_design: dict = {}  # the design the run under way was started on
         self._run_title = ""
@@ -337,7 +338,7 @@ class ToleranceActions:
         self._run_started = datetime.now()
         self.report = report_path(model.project_path, self.folder_for_unsaved, self._run_started)
         self.report_builds = None
-        self.open_report, self._run_design, self._run_title = None, state_data, title
+        self._run_design, self._run_title = state_data, title
         self._fraction, self._doing = 0.0, "Starting"
         self.progress = QProgressDialog("Starting", "Cancel", 0, PROGRESS_STEPS, self.window)
         self.progress.setWindowTitle("Tolerance analysis")

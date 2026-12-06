@@ -16,9 +16,10 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 NO_REPORT_MESSAGE = (
-    "No tolerance report is open: none has been made in this session. In the window, run "
-    "Analyse > Tolerance analysis; or run run_tolerance_analysis or start_tolerance_analysis "
-    "(then the result is yours, not the user's)."
+    "No tolerance report to read: no tolerance analysis has finished in this session (a report "
+    "saved earlier, as Analyse > Saved tolerance reports reopens, cannot be read). In the "
+    "window, run Analyse > Tolerance analysis; or run run_tolerance_analysis or "
+    "start_tolerance_analysis (then the result is yours, not the user's)."
 )
 
 # What a change in each part of the design (a key of ``state_to_dict``) is called in a
@@ -42,8 +43,11 @@ _CHANGE_WORDS = {
     "evaluation_z": "the evaluation plane",
     "tolerances": "the tolerance set (get_tolerances)",
 }
-# Of each element, its label and whether it is the back aperture change no number.
-_ELEMENT_KEYS_THAT_CHANGE_NOTHING = ("label", "is_back_aperture")
+# Of each element, its label and whether it is the back aperture change no number; nor does its
+# id, which is new each time the design is opened (the tolerance set's own entries are matched
+# to the elements by position instead, ``_comparable``). Of each field, its colour.
+_ELEMENT_KEYS_THAT_CHANGE_NOTHING = ("label", "is_back_aperture", "element_id")
+_FIELD_KEYS_THAT_CHANGE_NOTHING = ("colour",)
 
 
 @dataclass(frozen=True)
@@ -99,11 +103,8 @@ def without_builds(result: dict) -> dict:
 def design_changes(then: dict, now: dict) -> list[str]:
     """The parts of a design (keys of ``state_to_dict``) that differ in a way that changes the
     tolerance numbers, in the order of ``_CHANGE_WORDS``; empty if there is none."""
-    return [
-        key
-        for key in _CHANGE_WORDS
-        if _comparable(key, then.get(key)) != _comparable(key, now.get(key))
-    ]
+    then, now = _comparable(then), _comparable(now)
+    return [key for key in _CHANGE_WORDS if then.get(key) != now.get(key)]
 
 
 def stale_reason(changed: list[str]) -> str:
@@ -168,11 +169,39 @@ def describe_open_report(
     return answer
 
 
-def _comparable(key: str, value: object) -> object:
-    """A part of a design as compared: without what changes no number (elements' labels)."""
-    if key == "elements" and isinstance(value, list):
-        return [
-            {k: v for k, v in element.items() if k not in _ELEMENT_KEYS_THAT_CHANGE_NOTHING}
-            for element in value
-        ]
-    return value
+def _comparable(design: dict) -> dict:
+    """A design as compared: without what changes no number (``_ELEMENT_KEYS_THAT_CHANGE_NOTHING``,
+    ``_FIELD_KEYS_THAT_CHANGE_NOTHING``), and with the tolerance set's own entries for lenses and
+    its compensator gaps keyed by the element's position, not its id. Entries for elements no
+    longer on the bench, and empty ones, are dropped, as a project file drops them."""
+    elements = design.get("elements") or []
+    position = {element.get("element_id"): number for number, element in enumerate(elements)}
+    comparable = {
+        **design,
+        "elements": [_without(element, _ELEMENT_KEYS_THAT_CHANGE_NOTHING) for element in elements],
+        "fields": [
+            _without(light, _FIELD_KEYS_THAT_CHANGE_NOTHING) for light in design.get("fields") or []
+        ],
+    }
+    tolerances = design.get("tolerances")
+    if isinstance(tolerances, dict):
+        own = tolerances.get("element_tolerances") or {}
+        comparable["tolerances"] = {
+            **tolerances,
+            "element_tolerances": {
+                position[element_id]: values
+                for element_id, values in own.items()
+                if element_id in position and any(v is not None for v in values.values())
+            },
+            "compensator_gaps": sorted(
+                position[element_id]
+                for element_id in tolerances.get("compensator_gaps") or []
+                if element_id in position
+            ),
+        }
+    return comparable
+
+
+def _without(part: dict, keys: tuple[str, ...]) -> dict:
+    """A copy of an element or field (``state_to_dict`` data) without ``keys``."""
+    return {key: value for key, value in part.items() if key not in keys}
