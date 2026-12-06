@@ -6,7 +6,7 @@ Tests: unit `test_scaled_slider` `test_compile_notice` `test_view_3d` `test_gui_
 `test_recent_files`; all of
 `tests/test_integration/gui/` (fixtures in its `conftest.py`, shared helpers `helpers.py`, one
 file per area: ipython, placing, gaps, assemblies, fields, lens_browser, side_view, files, undo,
-report_3d, window, apertures, fold_mirrors, windows_media, detector, drop_downs, stop, key_planes, sweeps, footprint_diagram, focal_rays, named_designs, teaching, lessons, focus_notice, availability, image_surface, tolerancing). A new GUI test goes in its area's file.
+report_3d, window, apertures, fold_mirrors, windows_media, detector, drop_downs, stop, key_planes, sweeps, footprint_diagram, focal_rays, named_designs, teaching, lessons, focus_notice, safety_net, availability, image_surface, tolerancing). A new GUI test goes in its area's file.
 
 ## Layout of the window (MW)
 - Left: `ToolPalette` (`g.tool_palette`; `Tool` enum). Top: `ContextBar` (`g.context_bar`;
@@ -160,6 +160,9 @@ report_3d, window, apertures, fold_mirrors, windows_media, detector, drop_downs,
   `choice_changed` makes MW recompute.
 - `gap_dimensions`: gap labels (with focal point notes, `c.focal_links.gap_notes`) and the
   typed-gap box (`GapEditor`).
+- `safety_net`: `run_guarded` wraps `MW.recompute_and_redraw` and `update_slow_plots`: an error is logged
+  (`raycrafter.gui`), the last drawing stays, the status bar says the design cannot be traced (#277);
+  `install_excepthook` (only in `g.app.main`) does the same for any slot.
 - `focus_notice`: `FocusNotice`, the bar above SV after a lens change moves a plane off a focal
   point ("Move back", "Dismiss"); refreshed by MW on the slow path (#57).
 - `analysis_panels`: one panel class per analysis plot (`SpotPanel` ... `DistortionPanel`, whose
@@ -241,6 +244,11 @@ report_3d, window, apertures, fold_mirrors, windows_media, detector, drop_downs,
    the design bar, glass readout and the image window's "stale" mark. Footprint, RMS against
    field and back aperture take ~7-9 ms each on a small design (M-series Mac); Strehl against
    field about 200 ms on the telescope examples.
+
+5. Safety net (#277): both paths run through `g.safety_net.run_guarded`. A new slot that computes
+   should be called from them, or accept that only `install_excepthook` catches it. A specific
+   refusal (`ValueError` with a reason) must still be caught where the edit is made; the net is
+   the fallback for what no rule refuses yet.
 
 ## How to add
 - A `Bench` call from the iPython prompt arrives through the link like an agent's (scripting.md):
@@ -520,3 +528,12 @@ and the window silently stopped updating. Tests: `test_black_box_media.py` (unit
 D: `field_editor._keep_wide_enough` and the fill-factor box set their minimum width to the larger
 of the least width and the size hint: with `setMinimumWidth(least)` alone the layout squeezed a
 Fixed box 6 px below its hint on Linux when the scan mirror was on (#262 review).
+
+### 261206 A safety net around the update path (#277)
+D: `MW.recompute_and_redraw` and `update_slow_plots` catch `Exception` (`g.safety_net.run_guarded`): traceback to the log
+(`raycrafter.gui`), last drawing kept, status bar "This design cannot be traced or drawn (...). Undo
+(Ctrl+Z) to go back." for 15 s. `g.app.main` also installs a `sys.excepthook` that does the same for any slot.
+Specific refusals stay as they were. Tests: `MW.reraise_errors` is True in the GUI `conftest`
+(autouse), so the net reports and then re-raises and a bug still fails the test; the hook is never
+installed in tests. `test_safety_net.py` sets it False to check the app behaviour.
+W: #268 and #270 were silent freezes (Rob agreed the fallback).
