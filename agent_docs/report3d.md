@@ -4,7 +4,7 @@
 `r.*` (incl. `r/assets/`: three.js 0.160.0), `c.scene`, `c.plot_geometry`, `c.fold_path`,
 `c.folded_drawing`. GUI ends:
 `g.report_actions`, `g.view_3d` (gui.md).
-Tests: unit `test_comparison_summary` `test_tolerance_charts` `test_report_linked` `test_report_header` `test_report_sections` `test_chart_specs` `test_scene` `test_plot_geometry` `test_fold_path` `test_folded_drawing` `test_black_box_stamp` `test_live_report`
+Tests: unit `test_comparison_summary` `test_tolerance_charts` `test_report_linked` `test_report_header` `test_report_sections` `test_chart_specs` `test_scene` `test_plot_geometry` `test_fold_path` `test_folded_drawing` `test_black_box_stamp` `test_live_report` (+ `test_report_browser`: live Save)
 `test_view_3d`;
 integration `test_report.py` `test_report_browser.py` (playwright, skipped without a browser) `test_tolerance_run.py` (tolerance report, worker, Monte Carlo); gui `test_report_3d`.
 
@@ -152,6 +152,8 @@ integration `test_report.py` `test_report_browser.py` (playwright, skipped witho
   (every `PARTIAL_EVERY_BUILDS` builds, then finished; `write_page` replaces it whole).
 - `r.live_report` (`LiveReport`: keeps one report current) -> `r.report_process` (builds reports
   in a separate Python process, `raycrafter.worker_process`) and `r.live_server` (serves it on 127.0.0.1; page reloads).
+  The served page has no floating bar: `live_page` adds a "Save" button to the top bar (before Print; `live.js` sends it
+  to `download`, a file named `<design>_<date>.html` without `live.js`, so it never polls). The saved/static report has no Save.
 - `r.comparison`: page of named designs side by side (`build_comparison_html`; rows of plots
   share limits, `share_axis_limits`; plots with nothing drawn are left out; a click enlarges,
   `assets/compare.js`; a click on a row title folds the row); rays at focus at each design's
@@ -282,3 +284,9 @@ D: every report page (design, tolerance, comparison, live) is the warm paper loo
 the Theme button, its `localStorage` key and the dark desk colours are gone (the CSS variables stay).
 W: Rob 261206: "The dark mode on web looks bad. Do the beige."
 X: 261206 "Report redesign, stage 2: warm paper look, sections, dark and print" (its dark theme part).
+
+### 261206 Live report: no floating bar, Save in the top bar (Rob)
+D: the live report's floating bar ("Updates as the design changes..." and "Save a copy to share") is gone; the notice and the
+"cannot be reached" text with it. "Save" sits top right (Data, Save, Print) and downloads the offline copy, named after the design
+and the date. The static report never had the bar; it has no Save (it already is the file).
+W: Rob 261206: "Remove the text ... Add a 'save' option to the top right and get rid of the floating bar."

@@ -5,12 +5,14 @@ import threading
 import time
 import urllib.error
 import urllib.request
+from datetime import datetime
 
 import pytest
 
 from raycrafter.core import OpticalModel
 from raycrafter.report.live_report import LiveReport
-from raycrafter.report.live_server import LiveReportServer
+from raycrafter.report.live_server import LiveReportServer, download_name, live_page
+from raycrafter.report.report_sections import nav_html
 
 INTERVAL_S = 0.3  # the app builds at most every 10 s; the tests use this
 QUIET_S = 3 * INTERVAL_S  # long enough for any build that was going to happen
@@ -201,7 +203,8 @@ def test_the_page_is_served_at_once_and_says_when_there_is_a_newer_one(
 
     page = fetch(server.url)
     assert "image at 300.0" in page and 'data-revision="1"' in page
-    assert 'href="download"' in page and "location.reload()" in page
+    assert "location.reload()" in page
+    assert "live-bar" not in page and "Updates as the design changes" not in page
 
 
 def test_the_downloaded_copy_needs_no_server(live_report, server, model, build):
@@ -233,3 +236,20 @@ def test_without_the_token_nothing_is_served(server, path):
     address = server.url.removesuffix(f"{server.token}/")
     with pytest.raises(urllib.error.HTTPError, match="404"):
         fetch(address + path)
+
+
+def test_the_live_page_has_a_save_button_in_the_top_bar_and_no_floating_bar():
+    report = f"<html><body>{nav_html([('a', 'A')])}<main>x</main></body></html>"
+    page = live_page(report, 3)
+    assert page.count('id="save-button"') == 1
+    assert page.index('id="save-button"') < page.index('id="print-button"')  # in the bar, by Print
+    assert "live-bar" not in page and "live-notice" not in page
+    assert 'id="save-button"' not in report  # the saved copy has no Save button (nor live.js)
+
+
+def test_the_saved_file_is_named_after_the_design_and_the_date():
+    report = "<html><head><title>My lens &amp; relay</title></head></html>"
+    assert download_name(report, datetime(2026, 12, 6)) == "My_lens_relay_20261206.html"
+    assert (
+        download_name("<html></html>", datetime(2026, 12, 6)) == "raycrafter_report_20261206.html"
+    )

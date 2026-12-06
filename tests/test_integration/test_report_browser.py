@@ -1,5 +1,7 @@
 """The HTML report in a real browser (skipped where no browser is installed)."""
 
+import re
+import time
 from pathlib import Path
 
 import pytest
@@ -483,3 +485,51 @@ def test_keys_typed_into_the_slider_or_with_a_modifier_do_not_move_the_page(repo
     page.keyboard.press("Control+j")
     page.wait_for_timeout(300)
     assert page.evaluate("window.scrollY") == before
+
+
+def test_the_live_report_saves_a_copy_that_does_not_poll_the_server(
+    browser, focused_model, tmp_path
+):
+    """Save (top right of the live report) downloads a file that opens with no server and sends
+    no request to it; the live page has no floating bar."""
+    from raycrafter.report.live_report import LiveReport
+    from raycrafter.report.live_server import LiveReportServer
+
+    report = build_report_html(focused_model, "Test design")
+    live_report = LiveReport(lambda design: report, min_interval_s=0.1)
+    live_report.set_design(focused_model.state, "Test design")
+    server = LiveReportServer(live_report)
+    server.start()
+    page = browser.new_page(viewport={"width": 1400, "height": 900})
+    try:
+        deadline = time.monotonic() + 30
+        while live_report.latest()[0] == 0:
+            assert time.monotonic() < deadline, "no report built"
+            time.sleep(0.05)
+        page.goto(server.url)
+        page.wait_for_selector("#save-button")
+        assert page.locator(".live-bar").count() == 0
+        assert "Updates as the design" not in page.content()
+        save, bar = (
+            page.locator("#save-button").bounding_box(),
+            page.locator("nav.sections").bounding_box(),
+        )
+        assert save["y"] < bar["y"] + bar["height"] and save["x"] > bar["x"] + bar["width"] / 2
+        with page.expect_download() as download:
+            page.locator("#save-button").click()
+        saved = tmp_path / download.value.suggested_filename
+        assert re.fullmatch(r"Test_design_\d{8}\.html", saved.name)
+        download.value.save_as(saved)
+    finally:
+        page.close()
+        server.stop()
+        live_report.stop()
+    requests: list[str] = []
+    offline = browser.new_page()
+    offline.on("request", lambda request: requests.append(request.url))
+    offline.goto(saved.as_uri())
+    offline.wait_for_timeout(1500)
+    assert offline.locator("#save-button").count() == 0
+    assert [url for url in requests if url.startswith("http")] == []
+    assert "revision?after" not in saved.read_text(encoding="utf-8")
+    offline.close()
