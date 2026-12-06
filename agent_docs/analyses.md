@@ -397,9 +397,11 @@ result's `airy_note`, `figures.note_airy`, `analysis_panels.show_airy_note`).
   itself (the evaluation's own code), as Zemax's Zernike listing does: not the operand.
   Do not fit tilt anywhere else; call `without_tilt` (`psf_centre_mm` alone fits the wavelets' cosines).
 - Weights: the RMS wavefront (mean, tilt fit, spread: `without_tilt`, `rms_waves`, `nodes`, the map's statistics, and
-  `best_focus_offset_mm`, which minimises that RMS) counts each ray by its AMPLITUDE (`PupilWave.amplitude`, sqrt of
-  brightness), as Zemax's RMS wavefront does (#244). The PSF, Strehl, MTF, encircled energy, the RMS spot and the
-  tolerancing's variance (a Strehl proxy, `c.tolerancing._focus_parabola`) count the light itself (brightness or
+  `best_focus_offset_mm`, which minimises that RMS, and the tolerancing's refocus parabola
+  `c.tolerancing._focus_parabola`) counts each ray by its AMPLITUDE (`PupilWave.amplitude`, sqrt of
+  brightness), as Zemax's RMS wavefront does (#244). The amplitude-weighted variance is also Marechal's for a PSF that
+  sums amplitudes: by brightness, the refocus of an underfilled Gaussian beam on LA1050-A missed the Strehl peak by 55 um
+  (0.821 against 0.862). The PSF, Strehl, MTF, encircled energy and the RMS spot count the light itself (brightness or
   `psf_ray_weights`). A uniform beam has amplitude 1: every weighting is the same, bit for bit.
 - Collimated output: phases are on a plane across the chief ray (the mean direction of the rays
   if it is blocked), not across their mean direction: Zemax's reference, and the mean direction

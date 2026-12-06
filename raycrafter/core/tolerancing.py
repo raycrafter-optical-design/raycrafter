@@ -392,19 +392,16 @@ def _parabola_vertex(xs: list[float], ys: list[float]) -> float | None:
 
 def _focus_parabola(wave: PupilWave) -> tuple[float, float, float]:
     """The wavefront variance (waves^2) of a field with the image plane moved by t (mm):
-    a + 2 b t + c t^2 (see the module docstring and ``PupilWave.best_focus_offset_mm``)."""
-    weight = wave.amplitude**2
-    weight = weight / weight.sum()
+    a + 2 b t + c t^2 (see the module docstring and ``PupilWave.best_focus_offset_mm``).
+
+    Each ray counts by its amplitude, as in ``PupilWave.rms_waves`` and ``without_tilt``
+    (#244), so a is the RMS on the grid squared and the lowest point is the wave's own best
+    focus. That is also the variance in Marechal's estimate of the Strehl ratio of an
+    apodised pupil, whose PSF sums the amplitudes."""
+    weight = wave.amplitude / wave.amplitude.sum()
     cosine_n = np.sqrt(wave.image_index**2 - wave.cosine_l**2 - wave.cosine_m**2)
-    basis = np.column_stack([np.ones_like(wave.cosine_l), wave.cosine_l, wave.cosine_m])
-    weighted = basis * wave.amplitude[:, None]
-
-    def without_tilt(values: np.ndarray) -> np.ndarray:
-        fit = np.linalg.lstsq(weighted, values * wave.amplitude, rcond=None)[0]
-        return values - basis @ fit
-
-    error = without_tilt(wave.phase_mm) / wave.wavelength_mm
-    defocus = without_tilt(cosine_n) / wave.wavelength_mm
+    error = wave.error_waves
+    defocus = wave.without_tilt(cosine_n) / wave.wavelength_mm
     return (
         float(np.sum(weight * error**2)),
         float(np.sum(weight * error * defocus)),
