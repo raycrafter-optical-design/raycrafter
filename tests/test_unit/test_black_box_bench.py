@@ -130,3 +130,25 @@ def test_a_box_with_too_few_wavelengths_to_interpolate_refuses_others(monkeypatc
     between_nm = (few[0].um + few[1].um) * 500.0
     with pytest.raises(ValueError, match="known only at"):
         black_box.check_black_box_wavelengths([box], [between_nm])
+
+
+def test_element_info_says_whether_a_part_is_a_black_box():
+    from raycrafter.api import Bench
+    from raycrafter.control.tools import DesignTools
+    from raycrafter.gui.bench_viewer import part_details
+
+    model = OpticalModel()
+    model.state.fields = [BeamField(diameter_mm=4.0, wavelength_nm=850.0)]
+    model.state.elements.clear()
+    model.insert_elements([model.make_lens(PART, front_z=30.0)])
+    model.insert_elements([model.make_lens("AC254-050-A", front_z=200.0)])
+    box, lens = model.state.elements
+    assert "black box" in part_details(box, None)
+    assert "black box" not in part_details(lens, None)
+    design = DesignTools(model).get_design()["elements"]
+    assert [element["is_black_box"] for element in design] == [True, False]
+    script_bench = Bench(empty=True)
+    script_bench.set_field(0, wavelength_nm=850.0, diameter_mm=4.0)
+    assert script_bench.add_lens(PART).is_black_box is True
+    assert script_bench.add_lens("AC254-050-A").is_black_box is False
+    assert [element.is_black_box for element in script_bench.elements] == [True, False]

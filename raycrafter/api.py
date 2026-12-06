@@ -210,6 +210,9 @@ class ElementInfo:
         a name such as ``"MODEL nd=1.45 Vd=60"``).
     window_coating : str or None
         Of a window: the coating on both faces, "Uncoated" if none.
+    is_black_box : bool
+        True for a vendor's black-box lens (a Whitebox part, #266), traced by a surrogate fitted
+        to the vendor's data rather than from a prescription. False for everything else.
     medium_after : str
         What fills the gap behind the element (#186): "air", or a medium's name (see
         ``Bench.available_media``). Behind the last element it is what the image is in.
@@ -247,6 +250,7 @@ class ElementInfo:
     is_window: bool = False
     window_material: str | None = None
     window_coating: str | None = None
+    is_black_box: bool = False
     medium_after: str = "air"
     medium_after_label: str = "Air"
 
@@ -982,6 +986,7 @@ class Bench(
             is_window=element.window is not None,
             window_material=None if element.window is None else element.window.material,
             window_coating=None if element.window is None else element.window.coating,
+            is_black_box=element.is_black_box,
             **common,
         )
 
