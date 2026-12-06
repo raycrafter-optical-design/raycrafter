@@ -150,6 +150,18 @@ def worst_strehl(sweep, field_angle_deg: float = math.inf) -> tuple[float, float
     return float(swept[row, column]), float(sweep.angles_deg[columns[column]])
 
 
+def rms_wavefront_text(sweep, angle_deg: float) -> str:
+    """The sweep's RMS wavefront error at ``angle_deg`` (the largest of its wavelengths) as
+    " (RMS wavefront error 3.3 waves)"; empty if the sweep has no number there."""
+    rms = getattr(sweep, "rms_waves", None)
+    if rms is not None:
+        column = int(np.argmin(np.abs(np.asarray(sweep.angles_deg, dtype=float) - angle_deg)))
+        values = np.asarray(rms, dtype=float)[:, column]
+        if np.isfinite(values).any():
+            return f" (RMS wavefront error {np.nanmax(values):.1f} waves)"
+    return ""
+
+
 def strehl_indicator(sweep, plane_note: str = "", field_angle_deg: float = math.inf) -> Indicator:
     """The worst Strehl ratio over the field against the 0.8 of the diffraction limit."""
     worst = worst_strehl(sweep, field_angle_deg)
@@ -167,9 +179,9 @@ def strehl_indicator(sweep, plane_note: str = "", field_angle_deg: float = math.
         return Indicator(
             "Wavefront",
             BEYOND,
-            f"Strehl ratio{plane_note} cannot be computed at {angle_text(angle)}: the wavefront "
-            "error is too large "
-            f"(the usual diffraction-limit is {limit:g}).",
+            f"Strehl ratio{plane_note} cannot be computed at {angle_text(angle)}"
+            f"{rms_wavefront_text(sweep, angle)}: the wavefront error is too large for a "
+            f"diffraction calculation (the usual diffraction-limit is {limit:g}).",
             "wavefront_vs_field",
         )
     side = "at or above" if value >= limit else "below"

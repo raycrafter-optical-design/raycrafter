@@ -48,6 +48,26 @@ def test_a_strehl_too_aberrated_to_compute_counts_as_the_worst_and_says_so():
     assert result.status == BEYOND and "too large" in result.sentence
 
 
+def test_a_strehl_too_aberrated_to_compute_gives_the_rms_wavefront_error_there():
+    swept = sweep([0.95, np.nan])
+    swept.rms_waves = np.array([[0.1, 3.34]])
+    result = report_header.strehl_indicator(swept)
+    assert "cannot be computed at 2° (RMS wavefront error 3.3 waves)" in result.sentence
+
+
+def test_a_telescope_is_graded_on_its_worst_field_not_the_axis_spot_beside_it():
+    """#285: the Keplerian's axis is 0.3 (an RMS spot 1.7 times the Airy radius), but its 1.5°
+    beam has 8 waves RMS (Zemax: 8.26, Strehl 0.000), so "cannot be computed" is right there."""
+    page = report_of_example("Keplerian telescope")
+    whys = dict(
+        re.findall(r'<b>(.*?)</b><span class="word">.*?<span class="why">(.*?)</span>', page)
+    )
+    assert re.search(
+        r"cannot be computed at 0\.\d°? ?\(RMS wavefront error [2-9]", whys["Wavefront"]
+    )
+    assert "1.7 × the Airy radius" in page
+
+
 def test_an_unavailable_sweep_is_grey_with_its_reason():
     result = report_header.strehl_indicator(sweep([], (), "No wavefront for a black box"))
     assert result.status == UNASSESSED

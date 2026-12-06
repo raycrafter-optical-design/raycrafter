@@ -68,7 +68,7 @@ integration `test_report.py` `test_report_browser.py` (playwright, skipped witho
   folded "Specification". The spot (RMS radius, its ratio to the Airy radius, of the selected field, named) follows
   the evaluation plane as the chips do (#283, `plane_note`; its link goes to `card-ep-spot`); focus and Strehl ratio are
   the image plane's, as the cards they link to, and say so while the plane is separate. A design with every field on
-  the axis is judged on the axis only (`field_angle_deg` = 0; its sweeps run to a default 10° it does not use). No
+  the axis is judged on the axis only (`field_angle_deg` = 0; its sweeps run to a default 10° it does not use). A Strehl ratio the core cannot compute (NaN: `compute_wavefront_vs_field`'s grid cannot follow it) is graded beyond, and the sentence gives the RMS wavefront error at that angle (`rms_wavefront_text`, #285). No
   spot tile for a collimated output (its RMS radius is the beam's size). `ideal_lenses_only` designs grey the spot,
   focus, Strehl and transmission indicators; `r.comparison_metrics` leaves out the same numbers. An analysis that means nothing
   (`analysis_card_html` with a reason) is one dashed line: name + reason.
@@ -282,3 +282,7 @@ D: every report page (design, tolerance, comparison, live) is the warm paper loo
 the Theme button, its `localStorage` key and the dark desk colours are gone (the CSS variables stay).
 W: Rob 261206: "The dark mode on web looks bad. Do the beige."
 X: 261206 "Report redesign, stage 2: warm paper look, sections, dark and print" (its dark theme part).
+
+### 261206 "Strehl ratio cannot be computed" on telescopes is right: the field edge, not the axis (#285)
+D: no change to the wavefront or Strehl calculation. The Keplerian and Galilean telescopes, and the LSM54-850 in a system, say it because the worst Strehl of the sweep is at a field angle where the RMS wavefront error is 2 to 8 waves, not on the axis (Keplerian axis 0.29 with the RMS spot 1.7 times the Airy radius; 0.9 degrees 3.3 waves; 1.5 degrees 8 waves). `strehl_indicator` now gives that RMS and the angle in its sentence, so the axis spot beside it is not misread.
+W: Zemax agrees: evaluation `keplerian_telescope` and `Galilean_telescope` give Strehl 0.208 and 0.169 on the axis (RaCr 0.207, 0.171) and 0.000 and 0.001 at 1.5 degrees; the RMS wavefront matches to 0.001 waves. An afocal output is handled (a plane wave along the chief ray, `c.wavefront`); with an eye the image is a retina, and the beam expander and 4f relay (collimated) give 0.999 on the axis as Zemax does.
