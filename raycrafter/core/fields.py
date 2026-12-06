@@ -130,6 +130,34 @@ def largest_angle_field_index(state: OpticalState) -> int:
     return angles.index(largest)
 
 
+def _mirrored(factors: VignettingFactors, beam: BeamField) -> VignettingFactors:
+    """The factors of the beam's mirror image: the beam leaning the opposite way along the
+    axis it leans in most (y unless its tilt in x is larger). The window's decentre along that
+    axis and its tilt are reversed; the compressions are the same."""
+    if abs(beam.angle_x_deg) > abs(beam.angle_deg):
+        return replace(factors, decenter_x=-factors.decenter_x, angle_deg=-factors.angle_deg)
+    return replace(factors, decenter_y=-factors.decenter_y, angle_deg=-factors.angle_deg)
+
+
+def _factors_by_angle(state: OpticalState, negative: bool) -> dict[float, VignettingFactors]:
+    """The factors of the design's beams, by angle to the axis (``BeamField.angle_to_axis_deg``),
+    as they are for the beams on one side of the axis and mirrored for the beams on the other.
+    A beam on the axis counts for both sides. A beam of the side asked for wins over the mirror
+    image of one at the same angle on the other."""
+    own: dict[float, VignettingFactors] = {}
+    other: dict[float, VignettingFactors] = {}
+    for light in state.fields:
+        if not isinstance(light, BeamField):
+            continue
+        angle = round(light.angle_to_axis_deg, 9)
+        leans_negative = chief_ray_angle_deg(state, light) < 0.0
+        if angle == 0.0 or leans_negative == negative:
+            own.setdefault(angle, light.vignetting)
+        else:
+            other.setdefault(angle, _mirrored(light.vignetting, light))
+    return {**other, **own}
+
+
 def vignetting_at_angle(state: OpticalState, angle_deg: float) -> VignettingFactors:
     """The vignetting factors a beam at this angle (degrees, signed) would have, from the
     design's own beams (#222).
@@ -140,14 +168,16 @@ def vignetting_at_angle(state: OpticalState, angle_deg: float) -> VignettingFact
     reproduces Zemax's RMS spot against field on US08964096-2 (fields at 0, 16 and 23 degrees)
     to 0.1 % between 0 and 9 degrees, where linear in the angle is out by 24 % (the evaluation
     repository's measurement; where the window is wide enough to meet a lens rim the two
-    programs part for other reasons, #226). A negative angle takes those of its mirror image: the same
-    compression and decentre in x, and the decentre in y and the tilt reversed. A design
-    without any gives the default (the whole pupil).
+    programs part for other reasons, #226).
+
+    Beams on the same side of the axis as the angle (``chief_ray_angle_deg``'s sign) give their
+    own factors, as they are, so a design's beams get their own at their own angles whichever
+    way they lean (#234). Those on the other side count as mirror images where the angle has no
+    beam of its own (``_mirrored``: the decentre along the way the beam leans and the tilt are
+    reversed, the compressions are the same). A design without any gives the default (the whole
+    pupil).
     """
-    table: dict[float, VignettingFactors] = {}
-    for light in state.fields:
-        if isinstance(light, BeamField):
-            table.setdefault(round(light.angle_to_axis_deg, 9), light.vignetting)
+    table = _factors_by_angle(state, negative=angle_deg < 0.0)
     if all(factors.is_default for factors in table.values()):
         return VignettingFactors()
     angles = np.array(sorted(table))
@@ -157,13 +187,12 @@ def vignetting_at_angle(state: OpticalState, angle_deg: float) -> VignettingFact
         values = [getattr(one, name) for one in factors]
         return float(np.interp(angle_deg**2, angles**2, values))
 
-    mirror = -1.0 if angle_deg < 0.0 else 1.0
     return VignettingFactors(
         decenter_x=at("decenter_x"),
-        decenter_y=mirror * at("decenter_y"),
+        decenter_y=at("decenter_y"),
         compress_x=at("compress_x"),
         compress_y=at("compress_y"),
-        angle_deg=mirror * at("angle_deg"),
+        angle_deg=at("angle_deg"),
     )
 
 

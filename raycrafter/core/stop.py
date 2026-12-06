@@ -68,6 +68,14 @@ def stop_index(state: OpticalState) -> int | None:
     return next((index for index, element in enumerate(state.elements) if element.is_stop), None)
 
 
+def stop_holder(state: OpticalState) -> OpticalState:
+    """The design that holds the stop: the whole design for one cut off at the evaluation plane
+    (its stop may lie behind the plane, so not be in the cut-off design), else ``state``."""
+    if isinstance(state, EvaluatedState) and state.whole_design is not None:
+        return state.whole_design
+    return state
+
+
 def stop_surface_number(element: AnyElement) -> int:
     """Which of an element's surfaces, counted from its front, is the stop when the element
     is: a design's own stop, and otherwise the first."""
@@ -208,6 +216,7 @@ def with_stop_filled(state: OpticalState) -> OpticalState:
     """
     if isinstance(state, EvaluatedState) and state.whole_design is not None:
         # The stop may be behind the evaluation plane: fill it in the whole design, then cut.
+        # The result's stop is in its ``whole_design`` (``stop_holder``), not in the cut design.
         return cut_off(with_stop_filled(state.whole_design), state.image_z)
     stopped = copy.deepcopy(replace(state, imported_from=None))
     index = stop_index(stopped)
