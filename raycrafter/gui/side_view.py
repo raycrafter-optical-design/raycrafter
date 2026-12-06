@@ -46,6 +46,7 @@ from PyQt6.QtGui import QColor, QCursor, QFont
 from PyQt6.QtWidgets import QApplication
 
 from raycrafter import palette
+from raycrafter.core import moving
 from raycrafter.core.analysis import RayPaths
 from raycrafter.core.apertures import DEFAULT_OPEN_DIAMETER_MM
 from raycrafter.core.back_aperture import has_no_size
@@ -1054,6 +1055,11 @@ class SideView(pg.PlotWidget):
         element = self.model.state.elements[index]
         new_order = self.model.move_element(index, wanted_z)
         self.guide.arrived(wanted_z, element.z)
+        if new_order is None and abs(element.z - wanted_z) > 1e-6:
+            # Held back: if a black box is the reason (it needs air on both sides), say so (#270)
+            reason = moving.box_swap_refusal(self.model.state, index, wanted_z)
+            if reason is not None:
+                self.message_requested.emit(reason)
         if new_order is not None:
             # The lens list was reordered; reorder the graphics (and the hover marker) to match,
             # so the item being dragged keeps showing the lens it belongs to.

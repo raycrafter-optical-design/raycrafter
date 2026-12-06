@@ -136,7 +136,11 @@ box on the bench: build, wavelength checks, warnings, refusals, project file), `
   both sides or `ValueError`; every build ends with `use_black_box_paraxial`. A beam the box has
   no data for is refused where boxes are placed (`c.placement`) or replace a lens
   (`c.replacement`), fields edited (`c.fields`, rolled back) and built:
-  `c.black_box.check_black_box_wavelengths`. Its focal length (`c.replacement.focal_length_mm`)
+  `c.black_box.check_black_box_wavelengths`. Air both sides is refused the same way (#270,
+  `c.black_box.check_black_box_media`): in `placement` (insert, append), `media.set_gap_medium`,
+  `replacement`, a swap in `moving._try_swap` (reason: `moving.box_swap_refusal`, shown by
+  `SideView.on_element_dragged` and `key_planes.move_to`) and `project_file` (named designs too).
+  Its focal length (`c.replacement.focal_length_mm`)
   is the surrogate's. Refused: turning round (`c.assemblies`; a replaced flipped lens's flip is
   dropped), Plossl, Seidel (`BLACK_BOX_REASON`), glass path, dispersion and transmission
   (`c.glass_path.BLACK_BOX_REASON`: its glass is unknown), ZMX export, STEP solids, a new

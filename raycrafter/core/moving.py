@@ -25,11 +25,13 @@ as methods.
 
 from __future__ import annotations
 
+import copy
 from dataclasses import replace
 
 import numpy as np
 
 from raycrafter.core import gaps, placement
+from raycrafter.core.black_box import black_box_medium_problem
 from raycrafter.core.state import AnyElement, OpticalState, is_thin_insert
 
 
@@ -293,6 +295,27 @@ def _exchange_blocks(
     elements[low : high + 1] = right_block + left_block
 
 
+def box_swap_refusal(
+    state: OpticalState, element_index: int, requested_front_z: float
+) -> str | None:
+    """Why dragging an element towards ``requested_front_z`` cannot swap it with its neighbour:
+    the swap would put a black box beside an immersion medium (#270). None if that is not the
+    reason. The bench is not changed."""
+    if not any(getattr(element, "black_box", None) for element in state.elements):
+        return None
+    members = gaps.block_indices(state, element_index)
+    towards_back = requested_front_z > state.elements[element_index].z
+    neighbour = members[-1] + 1 if towards_back else members[0] - 1
+    if not 0 <= neighbour < len(state.elements):
+        return None
+    other = gaps.block_indices(state, neighbour)
+    left, right = (members, other) if towards_back else (other, members)
+    trial = copy.copy(state)
+    trial.elements = [copy.copy(element) for element in state.elements]
+    _exchange_blocks(trial, left, right)
+    return black_box_medium_problem(trial)
+
+
 def _try_swap(
     state: OpticalState,
     left_members: list[int],
@@ -313,7 +336,10 @@ def _try_swap(
     first, last = left_members[0], right_members[-1]
     old_start_z, old_back_z = before[first].z, before[last].back_z
     _exchange_blocks(state, left_members, right_members)
-    if _fit_between_neighbours(state, first, last, clearances, old_start_z):
+    # The media stay with their gaps, so a swap may put a box beside an immersion medium (#270)
+    if black_box_medium_problem(state) is None and _fit_between_neighbours(
+        state, first, last, clearances, old_start_z
+    ):
         if state.image_gap_locked and last == len(before) - 1:
             state.image_z += state.elements[last].back_z - old_back_z
         placement.keep_source_gap(state, gap_from_source_mm)

@@ -33,7 +33,7 @@ from pathlib import Path
 from raycrafter.core import fold_mirrors, media, windows
 from raycrafter.core.apertures import make_aperture
 from raycrafter.core.beam_profile import set_beam_profile, set_fill_factor
-from raycrafter.core.black_box import check_black_box_wavelengths
+from raycrafter.core.black_box import check_black_box_media, check_black_box_wavelengths
 from raycrafter.core.detector import set_detector
 from raycrafter.core.field_colours import available_rules
 from raycrafter.core.fields import check_rays_per_field
@@ -679,6 +679,7 @@ def _design_from_dict(data: dict, prefix: str) -> OpticalState:
         media.check_numerical_apertures(state)
         # A black box with no data for a beam would stop every trace (#268).
         check_black_box_wavelengths(state.lenses, [light.wavelength_nm for light in fields])
+        check_black_box_media(state)  # a box in an immersion medium stops every trace (#270)
     except ValueError as error:
         raise ProjectFileError(f"{prefix}{error}.") from error
     return state

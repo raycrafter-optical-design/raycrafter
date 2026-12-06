@@ -456,6 +456,7 @@ def _add_black_box(
     index = state.elements.index(box)
     in_front = state.medium_at_source() if index == 0 else state.elements[index - 1].medium_after
     if in_front != materials.AIR or box.medium_after != materials.AIR:
+        # Refused earlier wherever a bench is edited or opened (#270); this is the last guard
         raise ValueError(f"The black box {box.name} must have air on both sides.")
     check_black_box_wavelengths([box], [light.wavelength_nm for light in state.fields])
     optic.surfaces.add(
