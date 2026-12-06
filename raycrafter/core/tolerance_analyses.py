@@ -28,6 +28,12 @@ element with ``ToleranceResult.name_of``, which knows it.
 ``run_tolerance_analysis`` runs them all and returns a ``ToleranceResult``, whose ``to_dict``
 gives every number to scripts and agents. ``evaluate_errors`` is the "what if" of one build.
 
+**The evaluation plane** (#245, #253). Where the design has a separate one, every build is
+judged there, not at the image plane, and the plane refocused is that one (the detector or
+whatever is at the image plane is not moved). Lenses behind the plane then change nothing
+(their sensitivities are 0) unless a stop behind it sets the pupil. ``ToleranceResult`` says so
+(``evaluation_z_mm``, ``notes``).
+
 It has no Qt code.
 """
 
@@ -40,6 +46,7 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
+from raycrafter.core.evaluation_plane import evaluation_z
 from raycrafter.core.gaps import air_gaps
 from raycrafter.core.perturbation import SOURCE_INDEX, ElementErrors
 from raycrafter.core.state import BeamField, OpticalState, PlacedLens, PlacedMirror
@@ -69,6 +76,10 @@ PERCENTILES = (10, 50, 90)
 # While the Monte Carlo runs, the result so far is handed out every this many builds (a report
 # that fills in as it goes, #252).
 PARTIAL_EVERY_BUILDS = 100
+EVALUATION_PLANE_NOTE = (
+    "Every build is judged at the evaluation plane (z = {z_mm:.1f} mm), not at the image plane, "
+    "and it is the evaluation plane that is refocused: lenses behind it change nothing"
+)
 # The x error whose limit a y error shares on a round design.
 TWIN_OF = {
     "decentre_y_mm": "decentre_x_mm",
@@ -277,6 +288,9 @@ class ToleranceResult:
     seconds: float = 0.0
     notes: list[str] = field(default_factory=list)
     source_name: str = "Input beam"  # ``tolerances.source_name``
+    # z of the design's evaluation plane (mm) while it is separate: the plane every build is
+    # judged at and refocused (not the image plane); None while builds are judged at the image.
+    evaluation_z_mm: float | None = None
 
     def name_of(self, element_index: int) -> str:
         """The name of a lens, or of the source for ``perturbation.SOURCE_INDEX`` (never look
@@ -295,9 +309,13 @@ class ToleranceResult:
 
     def to_dict(self) -> dict:
         """Every result in plain numbers (JSON-ready), for scripts and agents."""
+        evaluation = (
+            {} if self.evaluation_z_mm is None else {"evaluation_z_mm": self.evaluation_z_mm}
+        )
         return {
             "elements": list(self.element_names),
             "source": self.source_name,
+            **evaluation,
             "field_grid": {
                 "points": [list(point) for point in self.grid.points],
                 "max_angle_deg": self.grid.max_angle_deg,
@@ -491,6 +509,9 @@ def run_tolerance_analysis(
     notes = []
     if not is_round(state, grid):
         notes.append("The design is not round, so errors in x and y were searched separately")
+    evaluation_z_mm = evaluation_z(state)
+    if evaluation_z_mm is not None:
+        notes.append(EVALUATION_PLANE_NOTE.format(z_mm=evaluation_z_mm))
 
     def result_with(mc: MonteCarloResult | None) -> ToleranceResult:
         return ToleranceResult(
@@ -509,6 +530,7 @@ def run_tolerance_analysis(
             seconds=time.monotonic() - started,
             notes=notes,
             source_name=source_name(state),
+            evaluation_z_mm=evaluation_z_mm,
         )
 
     def on_batch(so_far: MonteCarloResult) -> None:

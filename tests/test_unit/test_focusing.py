@@ -9,7 +9,7 @@ from raycrafter.api import Bench
 from raycrafter.core import focusing, key_planes
 from raycrafter.core.analysis import trace_fast, trace_spot
 from raycrafter.core.overlays import compute_annotations
-from raycrafter.core.wavefront import trace_wavefronts
+from raycrafter.core.wavefront import SWEEP_PUPIL_SAMPLES, trace_wavefronts
 
 SCAN_LENS_Z_MM = 100.0
 SCAN_F_MM = 50.0
@@ -320,7 +320,9 @@ def test_no_plane_nearby_has_a_smaller_wavefront_error(angle_deg, profile):
     def rms_waves(image_z: float) -> float:
         bench.set_image_z(image_z)
         state = bench.state()
-        return trace_wavefronts(state, [state.selected_field], 33)[0].rms_waves
+        # The RMS as the window shows it (the quadrature, #271), as autofocus counts it (#275).
+        (wave,) = trace_wavefronts(state, [state.selected_field], 33, quadrature=True)
+        return wave.rms_waves
 
     at_best = rms_waves(best_z)
     assert at_best < rms_waves(best_z - 0.02)
@@ -348,3 +350,89 @@ def test_an_unknown_criterion_is_refused_and_moves_nothing():
     with pytest.raises(ValueError, match="wavefront"):
         bench.autofocus("sharpest")
     assert bench.image_z_mm == before
+
+
+def biconvex_at_two_degrees() -> Bench:
+    """The evaluation's 100mm_TL_biconvex_obj_at_infinity: a 40 mm beam through an f = 100 mm
+    biconvex lens, selected at 2 degrees. Its wavefront is steep enough that the grid's RMS
+    (33 across) and the quadrature's have their minima 30 um apart (#275)."""
+    bench = Bench(empty=True)
+    bench.add_lens("LB1630-A", 100.0)
+    bench.set_field(0, diameter_mm=40.0, angle_deg=2.0)
+    return bench
+
+
+def rms_waves_at(bench: Bench, image_z_mm: float, quadrature: bool) -> float:
+    """The selected field's RMS wavefront (waves) with the image plane at ``image_z_mm``."""
+    bench.set_image_z(image_z_mm)
+    state = bench.state()
+    (wave,) = trace_wavefronts(
+        state, [state.selected_field], SWEEP_PUPIL_SAMPLES, quadrature=quadrature
+    )
+    return wave.rms_waves
+
+
+def best_focus_offset_at(bench: Bench, quadrature: bool) -> float:
+    """How far behind the image plane the RMS wavefront is smallest, by the grid or by the
+    quadrature (``PupilWave.best_focus_offset_mm``)."""
+    state = bench.state()
+    (wave,) = trace_wavefronts(
+        state, [state.selected_field], SWEEP_PUPIL_SAMPLES, quadrature=quadrature
+    )
+    return wave.best_focus_offset_mm()
+
+
+def test_wavefront_autofocus_lands_at_the_best_focus_of_the_quadrature_rms():
+    """Autofocus counts the pupil as the RMS wavefront does (#271, #275): at the plane it
+    chooses the quadrature has nothing left to move (to a tenth of a micrometre), where the
+    grid's best focus is 28 um further on. (Moving the plane also moves the reference sphere,
+    which the offset ignores, so the RMS re-traced at planes near it has its lowest point 33 um on:
+    0.07 % lower, of 9.8 waves.)"""
+    bench = biconvex_at_two_degrees()
+    bench.set_image_z(230.0)
+
+    best_z = bench.autofocus("wavefront")
+
+    assert best_focus_offset_at(bench, quadrature=True) == pytest.approx(0.0, abs=1e-4)
+    assert abs(best_focus_offset_at(bench, quadrature=False)) > 0.02  # where the sampling matters
+    at_best = rms_waves_at(bench, best_z, quadrature=True)
+    for nearby_mm in (-0.1, -0.05, 0.05, 0.1):
+        assert rms_waves_at(bench, best_z + nearby_mm, quadrature=True) > at_best * 0.998
+
+
+def test_the_offset_of_best_focus_is_the_lowest_point_of_the_rms_over_the_same_nodes():
+    """``best_focus_offset_mm`` and ``focus_parabola`` use ``PupilWave.nodes``, the RMS's own
+    samples: with the quadrature the variance at no shift is its ``rms_waves`` squared, and the
+    parabola gives the variance at a shifted plane."""
+    bench = biconvex_at_two_degrees()
+    bench.autofocus("wavefront")
+    state = bench.state()
+    (wave,) = trace_wavefronts(state, [state.selected_field], SWEEP_PUPIL_SAMPLES, quadrature=True)
+    assert wave.quadrature is not None
+
+    variance, cross, curvature = wave.focus_parabola()
+
+    assert variance == pytest.approx(wave.rms_waves**2, rel=1e-9)
+    assert wave.best_focus_offset_mm() == pytest.approx(-cross / curvature, rel=1e-12)
+    # A plane moved along the axis: the parabola, less the reference sphere's move with it (0.5 %).
+    shifted_z = bench.image_z_mm + 0.05
+    expected = variance + 2.0 * cross * 0.05 + curvature * 0.05**2
+    assert rms_waves_at(bench, shifted_z, True) ** 2 == pytest.approx(expected, rel=1e-2)
+
+
+def test_a_cut_pupil_keeps_the_grid_for_its_best_focus():
+    """A rim that cuts the beam keeps the grid (``with_quadrature`` leaves it alone), so the
+    nodes are the rays and the best focus is what it was."""
+    bench = biconvex_at_two_degrees()
+    bench.set_field(0, diameter_mm=60.0)  # wider than the 50.8 mm lens
+    state = bench.state()
+    (wave,) = trace_wavefronts(state, [state.selected_field], SWEEP_PUPIL_SAMPLES, quadrature=True)
+
+    assert wave.some_rays_cut
+    assert wave.quadrature is None
+    weight = wave.amplitude
+    defocus = wave.without_tilt(np.sqrt(wave.image_index**2 - wave.cosine_l**2 - wave.cosine_m**2))
+    by_rays = -np.sum(weight * wave.without_tilt(wave.phase_mm) * defocus) / np.sum(
+        weight * defocus**2
+    )
+    assert wave.best_focus_offset_mm() == pytest.approx(by_rays, rel=1e-9)

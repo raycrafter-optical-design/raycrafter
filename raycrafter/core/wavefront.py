@@ -409,6 +409,17 @@ class PupilWave:
         )
         return Nodes(phase, cosine_l, cosine_m, pupil_x, pupil_y, weights)
 
+    def _error_at(self, nodes: Nodes, values: np.ndarray) -> np.ndarray:
+        """``values`` at the ``nodes`` less their weighted least-squares plane (piston and tilt),
+        in the coordinates ``without_tilt`` fits in. Each node counts by the square root of its
+        weight, as ``without_tilt`` counts a ray by its amplitude."""
+        first, second = (
+            (nodes.pupil_x, nodes.pupil_y)
+            if self.tilt_in_pupil
+            else (nodes.cosine_l, nodes.cosine_m)
+        )
+        return _fit_plane(values, first, second, np.sqrt(nodes.weight))[1]
+
     @property
     def rms_waves(self) -> float:
         """The RMS wavefront error in waves, over the light that gets through (``nodes``), with
@@ -416,34 +427,40 @@ class PupilWave:
         if not self.phase_mm.size:
             return float("nan")
         nodes = self.nodes
-        first, second = (
-            (nodes.pupil_x, nodes.pupil_y)
-            if self.tilt_in_pupil
-            else (nodes.cosine_l, nodes.cosine_m)
-        )
-        error = _fit_plane(nodes.phase_mm, first, second, np.sqrt(nodes.weight))[1]
+        error = self._error_at(nodes, nodes.phase_mm)
         return float(np.sqrt(np.average((error / self.wavelength_mm) ** 2, weights=nodes.weight)))
 
-    def best_focus_offset_mm(self) -> float:
-        """How far behind the image plane (mm) the RMS wavefront error is smallest.
+    def focus_parabola(self) -> tuple[float, float, float]:
+        """The wavefront variance (waves^2) with the image plane moved by t mm along the axis:
+        a + 2 b t + c t^2, returned as (a, b, c).
 
         Moving the plane by t carries P along the axis, which adds t N to the phase of a ray
         with optical direction cosine N (n' times the ray's); a sideways move of P adds only
-        tilt, which is taken away. So
-        with e the error now and f what is left of N without its mean and tilt, the error is
-        e + t f, and its variance is smallest at t = -sum(e f) / sum(f^2), each ray counted by
-        its amplitude (as the RMS counts it). This is exact: nothing is traced again. NaN for
-        parallel rays.
-        """
+        tilt, which is taken away. So with e the error now and f what is left of N without its
+        mean and tilt, the error is e + t f, exactly: nothing is traced again. The variance is
+        taken over the same ``nodes`` as ``rms_waves``, so a is its square, and each counts by
+        its amplitude (#244). That is also the variance in Marechal's estimate of the Strehl
+        ratio of an apodised pupil, whose PSF sums the amplitudes. NaNs for no light."""
         if not self.phase_mm.size:
-            return float("nan")
-        cosine_n = np.sqrt(self.image_index**2 - self.cosine_l**2 - self.cosine_m**2)
-        defocus = self.without_tilt(cosine_n)
-        weight = self.amplitude
-        size = np.sum(weight * defocus**2)
-        if not size > 0.0:
-            return float("nan")
-        return float(-np.sum(weight * self.without_tilt(self.phase_mm) * defocus) / size)
+            return (float("nan"),) * 3
+        nodes = self.nodes
+        cosine_n = np.sqrt(self.image_index**2 - nodes.cosine_l**2 - nodes.cosine_m**2)
+        error = self._error_at(nodes, nodes.phase_mm) / self.wavelength_mm
+        defocus = self._error_at(nodes, cosine_n) / self.wavelength_mm
+        weight = nodes.weight / nodes.weight.sum()
+        return (
+            float(np.sum(weight * error**2)),
+            float(np.sum(weight * error * defocus)),
+            float(np.sum(weight * defocus**2)),
+        )
+
+    def best_focus_offset_mm(self) -> float:
+        """How far behind the image plane (mm) the RMS wavefront error is smallest: the lowest
+        point of ``focus_parabola``, over the same ``nodes`` as ``rms_waves`` (so, for an uncut
+        pupil after ``with_quadrature``, the quadrature points, #275). NaN for parallel rays or
+        no light."""
+        _a, cross, curvature = self.focus_parabola()
+        return -cross / curvature if curvature > 0.0 else float("nan")
 
     @property
     def numerical_aperture(self) -> float:

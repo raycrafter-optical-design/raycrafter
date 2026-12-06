@@ -93,7 +93,12 @@ def draw_ranked(result: ToleranceResult, width_in: float = FULL_WIDTH_IN) -> Fig
     )
     axes.invert_yaxis()
     axes.set_xlabel("Drop of the worst Strehl ratio")
-    axes.set_xlim(left=0.0)
+    drops = [-row.strehl_change for row in rows]
+    if result.compensator_gaps:
+        drops += [-row.refocus_only_change for row in rows]
+    # Where no error lowers the Strehl ratio, the axis is given a width of its own: from 0 to
+    # the largest (negative) drop would be an empty range.
+    axes.set_xlim(left=0.0, right=None if max(drops, default=0.0) > 0.0 else 0.01)
     axes.tick_params(axis="y", labelsize=8.5)
     if result.compensator_gaps:
         axes.legend(frameon=False, fontsize=9, loc="lower right")

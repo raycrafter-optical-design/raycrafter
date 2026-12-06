@@ -80,7 +80,11 @@ def headline(result: ToleranceResult, advice: ToleranceAdvice) -> tuple[str, str
     assumed = []
     if settings.get("decentre_mm") and "decentre_mm" in settings["included_tolerances"]:
         assumed.append(f"lenses held to ±{settings['decentre_mm'] * 1000:.0f} µm")
-    assumed.append("the detector refocused after assembly")
+    assumed.append(
+        "the detector refocused after assembly"
+        if result.evaluation_z_mm is None
+        else "the evaluation plane (where builds are judged) refocused after assembly"
+    )
     if result.compensator_gaps:
         gaps = " and ".join(result.gap_name(index) for index in result.compensator_gaps)
         assumed.append(f"the gap {gaps} shimmed")

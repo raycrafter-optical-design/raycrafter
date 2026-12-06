@@ -5,7 +5,8 @@ The image plane is moved only to somewhere that means something (#57):
 1. **A real focus.** Behind the last element, the selected field's rays come together: where
    their RMS radius is smallest, it is less than FOCUS_SHRINK of what it is as they leave
    that element. The image plane goes there or, with the criterion FOCUS_ON_WAVEFRONT, to
-   where the RMS wavefront error is smallest (``PupilWave.best_focus_offset_mm``). With
+   where the RMS wavefront error is smallest (``PupilWave.best_focus_offset_mm``, over the
+   pupil points the window's RMS wavefront uses: the quadrature of an uncut smooth pupil, #275). With
    spherical aberration the two differ: the smallest spot is nearer the marginal focus. They
    are Zemax's Quick Focus on "Spot Size Radial" (from the centroid) and "Wavefront Error",
    but for the selected field alone; Zemax averages over every field and wavelength.
@@ -117,7 +118,10 @@ def _wavefront_focus_z(state: OpticalState) -> float:
     best_z = state.image_z
     for _step in range(WAVEFRONT_FOCUS_STEPS):
         (wave,) = trace_wavefronts(
-            replace(state, image_z=best_z), [state.selected_field], SWEEP_PUPIL_SAMPLES
+            replace(state, image_z=best_z),
+            [state.selected_field],
+            SWEEP_PUPIL_SAMPLES,
+            quadrature=True,
         )
         if wave.unavailable_reason:
             raise ValueError(f"{wave.unavailable_reason}, so the image plane was left where it is")

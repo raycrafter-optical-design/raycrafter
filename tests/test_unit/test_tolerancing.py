@@ -13,10 +13,11 @@ import numpy as np
 import pytest
 
 from raycrafter import Bench
+from raycrafter.core.evaluation_plane import set_evaluation_plane
 from raycrafter.core.fields import pivoted
 from raycrafter.core.perturbation import ElementErrors
 from raycrafter.core.tolerance_analyses import evaluate_errors
-from raycrafter.core.tolerancing import _focus_parabola, evaluate_build, field_grid
+from raycrafter.core.tolerancing import evaluate_build, field_grid
 from raycrafter.core.wavefront import SWEEP_PUPIL_SAMPLES, trace_wavefronts
 from tests.scan_lenses import DESIGN_D, ORIGINAL, scan_lens_bench
 
@@ -177,6 +178,108 @@ def test_refocus_weights_a_gaussian_beam_as_the_rms_wavefront_does():
     state = bench.state()
     (wave,) = trace_wavefronts(state, [state.fields[0]], SWEEP_PUPIL_SAMPLES)
     assert np.ptp(wave.amplitude) > 0.5  # strongly apodised, so the weighting matters
-    variance, cross, curvature = _focus_parabola(wave)
+    variance, cross, curvature = wave.focus_parabola()
     assert variance == pytest.approx(wave.rms_waves**2, rel=1e-9)
     assert -cross / curvature == pytest.approx(wave.best_focus_offset_mm(), rel=1e-9)
+
+
+def test_a_builds_rms_and_refocus_use_the_quadrature_as_the_window_does(design_d):
+    """The refocus parabola and the RMS of a build are integrated over the quadrature points of
+    an uncut pupil (``PupilWave.nodes``, #271, #275), as the window's RMS wavefront and autofocus
+    are: the RMS reported is that of a trace of the chief field at the plane the build ended at."""
+    state, grid = design_d
+    build = evaluate_build(state, grid, {})
+    refocused = replace(state, image_z=build.image_z_mm)
+    (wave,) = trace_wavefronts(refocused, [grid.lights[0]], SWEEP_PUPIL_SAMPLES, quadrature=True)
+
+    assert wave.quadrature is not None
+    assert build.rms_waves[0] == pytest.approx(wave.rms_waves, rel=1e-9)
+
+
+# ----------------------------------------------------------------- the evaluation plane (#253)
+
+DECENTRE_MM = 0.3  # an error large enough to see in the tests below
+FOCAL_ERROR_PERCENT = 1.0  # +1 % on f = 100 mm moves the focus by about 1 mm
+
+
+@pytest.fixture(scope="module")
+def intermediate_image():
+    """A collimated beam, an AC254-100-A, and an AC254-050-A far behind its focus: the design
+    is judged at the intermediate image (z = 203.7 mm) between them, a poor image at the image
+    plane. Returns the state with and without the evaluation plane, and the field grid of each."""
+    bench = Bench(empty=True)
+    bench.add_lens("AC254-100-A", front_z_mm=100.0)
+    bench.add_lens("AC254-050-A", front_z_mm=300.0)
+    bench.set_field(0, diameter_mm=8.0, angle_deg=2.0, wavelength_nm=587.6)
+    bench.autofocus()
+    plain = bench.state()
+    separate = copy.deepcopy(plain)
+    set_evaluation_plane(separate, 203.7)
+    return plain, separate, field_grid(plain), field_grid(separate)
+
+
+def test_a_build_is_judged_at_the_evaluation_plane_when_it_is_separate(intermediate_image):
+    """A decentre and a tilt of the lens behind the plane change nothing there; at the image
+    plane they do (and the design's own score there is another, poor, number)."""
+    plain, separate, plain_grid, separate_grid = intermediate_image
+    behind = {1: ElementErrors(decentre_y_mm=DECENTRE_MM, tilt_x_deg=0.5)}
+    at_plane = evaluate_build(separate, separate_grid, {})
+    assert at_plane.worst_strehl == pytest.approx(0.94, abs=0.02)  # the first lens's own image
+    rebuilt = evaluate_build(separate, separate_grid, behind)
+    np.testing.assert_array_equal(rebuilt.strehl, at_plane.strehl)
+    assert rebuilt.refocus_mm == at_plane.refocus_mm
+    # The plane it was refocused to is between the lenses, not at the image plane.
+    assert 106.5 < at_plane.image_z_mm < 300.0 and at_plane.image_z_mm == pytest.approx(
+        203.5, abs=0.5
+    )
+    at_image = evaluate_build(plain, plain_grid, {})
+    assert at_image.image_z_mm > 311.5 and at_image.worst_strehl < 0.1
+    assert evaluate_build(plain, plain_grid, behind).worst_strehl != at_image.worst_strehl
+
+
+def test_the_lenses_in_front_of_the_plane_keep_their_misalignments(intermediate_image):
+    """The first lens decentred sends the chief ray of the axis off by the decentre at the
+    plane, which is then refocused for the first lens's own focal length error."""
+    _plain, separate, _, grid = intermediate_image
+    design = evaluate_build(separate, grid, {})
+    build = evaluate_build(
+        separate,
+        grid,
+        {0: ElementErrors(decentre_y_mm=DECENTRE_MM, focal_length_percent=FOCAL_ERROR_PERCENT)},
+    )
+    assert build.axis_image_um[1] - design.axis_image_um[1] == pytest.approx(
+        DECENTRE_MM * 1e3, rel=0.01
+    )
+    # The compensator is the evaluation plane: it moved by the focus's move, about 1 mm.
+    assert build.refocus_mm - design.refocus_mm == pytest.approx(1.0, abs=0.1)
+    assert build.image_z_mm - design.image_z_mm == pytest.approx(1.0, abs=0.1)
+
+
+def test_without_a_separate_evaluation_plane_nothing_changes(intermediate_image):
+    """With the plane coupled (its z kept for next time) a build is scored exactly as before
+    the plane existed: same numbers, to the last bit."""
+    plain, _separate, grid, _ = intermediate_image
+    coupled = copy.deepcopy(plain)
+    coupled.evaluation_z = 203.7
+    errors = {0: ElementErrors(decentre_y_mm=0.1, gap_mm=0.05), 1: ElementErrors(tilt_y_deg=0.1)}
+    assert coupled.evaluation_plane_separate is False
+    for each in ({}, errors):
+        before = evaluate_build(plain, grid, each)
+        after = evaluate_build(coupled, grid, each)
+        np.testing.assert_array_equal(before.strehl, after.strehl)
+        np.testing.assert_array_equal(before.rms_waves, after.rms_waves)
+        assert before.image_z_mm == after.image_z_mm
+        assert before.refocus_mm == after.refocus_mm
+
+
+def test_an_error_of_the_gap_the_plane_is_in_changes_nothing_there(intermediate_image):
+    """The evaluation plane keeps its distance from the lens in front of it (``perturbed``), so
+    an error of the gap it is in moves only the lens behind it: the same image, no focus travel
+    and the plane where it was (with the image plane, it would be a spacer the plane cannot
+    see, wrongly reported as focus travel)."""
+    _plain, separate, _, grid = intermediate_image
+    design = evaluate_build(separate, grid, {})
+    build = evaluate_build(separate, grid, {0: ElementErrors(gap_mm=0.3)})
+    np.testing.assert_array_equal(build.strehl, design.strehl)
+    assert build.refocus_mm == design.refocus_mm
+    assert build.image_z_mm == design.image_z_mm
