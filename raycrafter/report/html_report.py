@@ -850,6 +850,10 @@ def build_report_html(model: OpticalModel, title: str = "") -> str:
     if off_axis and not footprint.unavailable_reason:
         readings["field"] = field_of_view_text(footprint)
     ideal_only = report_header.ideal_lenses_only(state)
+    field_names = [
+        f"{field_name(index)} at {field_position_text(light)}"
+        for index, light in enumerate(state.fields)
+    ]
     facts = report_header.HeaderFacts(
         spot=chip_trace.spot,
         plane_note=at_plane,
@@ -864,14 +868,17 @@ def build_report_html(model: OpticalModel, title: str = "") -> str:
         field_name=field_name(state.selected_field_index),
         image_spot=spot,
         field_angle_deg=math.inf if off_axis else 0.0,  # every field on the axis: judge the axis
+        spots=chip_trace.spots,
+        field_names=field_names,
     )
+    judged_spot, judged_name = report_header.judged_spot(facts)
     generated = datetime.now().strftime("%d %B %Y, %H:%M")
     header = report_header.header_html(
         page_title,
         generated,
         raycrafter.__version__.split("+")[0],
         report_header.key_numbers(
-            spot=chip_trace.spot,
+            spot=judged_spot,
             plane_note=at_plane,
             has_image=has_image,
             summary=summary,
@@ -880,7 +887,7 @@ def build_report_html(model: OpticalModel, title: str = "") -> str:
             sweep=sweep,
             transmission=transmission,
             ideal_only=ideal_only,
-            field_name=field_name(state.selected_field_index),
+            field_name=judged_name,
             field_angle_deg=facts.field_angle_deg,
         ),
         report_header.indicators(facts),

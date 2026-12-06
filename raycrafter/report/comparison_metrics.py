@@ -19,7 +19,7 @@ from raycrafter.core.fields import chief_ray_angle_deg
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.state import OpticalState
 from raycrafter.report.html_report import at_image_plane
-from raycrafter.report.report_header import ideal_lenses_only, worst_strehl
+from raycrafter.report.report_header import ideal_lenses_only, worst_spot, worst_strehl
 
 LOWER, HIGHER = "lower", "higher"  # which way is better; None for neither
 
@@ -46,7 +46,7 @@ ROWS = (
     MetricRow("Effective focal length", "mm", None, 2),
     MetricRow("Back focal length", "mm", None, 2),
     MetricRow("f-number", "", None, 2),
-    MetricRow("RMS spot radius (selected field)", "µm", LOWER, 2),
+    MetricRow("RMS spot radius (worst field)", "µm", LOWER, 2),
     MetricRow("RMS radius over the Airy radius", "×", LOWER, 2),
     MetricRow("Worst Strehl ratio over the field", "", HIGHER, 3),
     MetricRow("Transmission", "%", HIGHER, 1),
@@ -73,9 +73,10 @@ def design_metrics(state: OpticalState) -> dict[str, float]:
         values["f-number"] = f_number.f_number
     if ideal_lenses_only(state):
         return values
-    spot = model.trace_at_evaluation_plane().spot
+    spots = model.trace_at_evaluation_plane().spots
+    spot = spots[worst_spot(spots)]  # as the header's spot indicator
     if spot.has_light and not collimation.is_collimated:
-        values["RMS spot radius (selected field)"] = spot.rms_radius * 1000.0
+        values["RMS spot radius (worst field)"] = spot.rms_radius * 1000.0
         airy = analysis.airy_radius(spot)
         if airy is not None:
             values["RMS radius over the Airy radius"] = spot.rms_radius / airy
