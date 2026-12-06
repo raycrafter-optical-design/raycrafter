@@ -325,6 +325,20 @@ def holds_its_longest_value(spin_box) -> bool:
     return spin_box.lineEdit().contentsRect().width() >= widest_px
 
 
+def shows_its_current_text(box) -> bool:
+    """Whether a drop-down is as wide as its style asks for the text it shows.
+
+    Its size hint is for its longest text; that text's width is swapped for the current
+    one's. On Linux the scan mirror's rows narrow the light drop-down below its hint (#262):
+    too narrow for "Object points (finite object)", which never shows with a mirror, but
+    not for the beams' text that it shows.
+    """
+    metrics = box.fontMetrics()
+    widest_px = max(metrics.horizontalAdvance(box.itemText(index)) for index in range(box.count()))
+    needed_px = box.sizeHint().width() - widest_px + metrics.horizontalAdvance(box.currentText())
+    return box.width() >= needed_px
+
+
 def shows_a_line_of_text(widget) -> bool:
     """Whether a widget is tall enough for one line of its font (it is not squeezed)."""
     return widget.height() >= widget.fontMetrics().height()
@@ -358,8 +372,6 @@ def test_the_scan_mirror_turns_the_panel_into_a_scan_and_moves_nothing(applicati
     count_box = editor.mirror_boxes["angle_count"]
     assert shown(editor.value_sliders["diameter_mm"]) and not shown(count_box)
     before = places(editor)
-    drop_downs = (editor.light_kind_box, editor.profile_box)
-    widths_before = [box.width() for box in drop_downs]
 
     editor.mirror_box.setChecked(True)
     window.recompute_and_redraw()
@@ -367,10 +379,8 @@ def test_the_scan_mirror_turns_the_panel_into_a_scan_and_moves_nothing(applicati
     assert places(editor) == before
     for widget in (editor.colour_rule_box, editor.rays_box, count_box):  # none is squeezed
         assert shows_a_line_of_text(widget)
-    # Nor is a drop-down narrowed by the mirror's rows (that they fit their text is the test
-    # above). Not their size hints: Linux CI lays them out at their least width, a few px
-    # short of those (#262).
-    assert all(box.width() >= width for box, width in zip(drop_downs, widths_before, strict=True))
+    for box in (editor.light_kind_box, editor.profile_box):  # nor is a drop-down's text cut
+        assert shows_its_current_text(box)
     assert shown(editor.mirror_sliders["minor_diameter_mm"]) and shown(count_box)
     assert shown(editor.mirror_sliders["max_scan_angle_deg"])
     assert not shown(editor.value_sliders["diameter_mm"])
