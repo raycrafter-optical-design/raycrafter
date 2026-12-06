@@ -28,6 +28,7 @@ import math
 from collections.abc import Callable
 from dataclasses import replace
 from datetime import datetime
+from typing import Any
 
 import numpy as np
 from matplotlib.figure import Figure
@@ -42,6 +43,7 @@ from raycrafter.core.black_box_notes import black_box_warnings
 from raycrafter.core.evaluation_plane import evaluated_state, evaluation_plane_text, evaluation_z
 from raycrafter.core.field_colours import field_colours
 from raycrafter.core.fields import chief_ray_angle_deg
+from raycrafter.core.focal_rays import compute_focal_rays
 from raycrafter.core.fold_path import image_orientation_text
 from raycrafter.core.footprint_diagram import headline_text
 from raycrafter.core.model import OpticalModel
@@ -190,24 +192,22 @@ def colour_cards(model: OpticalModel) -> list[str]:
     mtf = model.compute_polychromatic_mtf()
     shift = model.compute_focal_shift()
     mtf_subtitle = f"Field {mtf.field_index} at every wavelength"
-    return [
-        _colour_card(
-            "colour_spot",
-            "Spot at all wavelengths",
-            colour_spot_text(spot),
-            draw_colour_spot(spot),
-            spot.notes,
-        ),
-        _colour_card(
-            "colour_mtf", "Polychromatic MTF", mtf_subtitle, draw_colour_mtf(mtf), mtf.notes
-        ),
-        _colour_card(
+    cards: list[tuple[str, str, Any, str, Callable[[Any], Figure]]] = [
+        ("colour_spot", "Spot at all wavelengths", spot, colour_spot_text(spot), draw_colour_spot),
+        ("colour_mtf", "Polychromatic MTF", mtf, mtf_subtitle, draw_colour_mtf),
+        (
             "focal_shift",
             "Focus shift with wavelength",
+            shift,
             focal_shift_text(shift),
-            draw_focal_shift(shift),
-            shift.notes,
+            draw_focal_shift,
         ),
+    ]
+    # An analysis with no data has no card (Rob 261206).
+    return [
+        _colour_card(key, title, subtitle, draw(result), result.notes)
+        for key, title, result, subtitle, draw in cards
+        if not result.unavailable_reason
     ]
 
 
@@ -671,65 +671,78 @@ def build_report_html(model: OpticalModel, title: str = "") -> str:
         warning = unaimable_sweep_text(result.unaimable_angles_deg)
         if warning:
             notes.append(f"<b>{html.escape(warning)}</b>")
-    cards += [
-        card_html(
-            "footprint",
-            "Field of view",
-            with_orientation(state, " &middot; ".join(footprint_notes)),
-            figures.figure_to_inline_svg(figures.draw_footprint(state, footprint)),
-            "span-3",
-        ),
-        card_html(
-            "rms_vs_field",
-            "RMS spot radius against field angle",
-            " &middot; ".join(rms_notes),
-            chart_specs.plot_html(
-                chart_specs.rms_vs_field_chart(rms_vs_field),
-                lambda: figures.draw_rms_vs_field(rms_vs_field),
-            ),
-            "span-3",
-        ),
-    ]
+    # A card whose analysis has no data is left out, not drawn empty (Rob 261206).
+    if not footprint.unavailable_reason:
+        cards.append(
+            card_html(
+                "footprint",
+                "Field of view",
+                with_orientation(state, " &middot; ".join(footprint_notes)),
+                figures.figure_to_inline_svg(figures.draw_footprint(state, footprint)),
+                "span-3",
+            )
+        )
+    if not rms_vs_field.unavailable_reason:
+        cards.append(
+            card_html(
+                "rms_vs_field",
+                "RMS spot radius against field angle",
+                " &middot; ".join(rms_notes),
+                chart_specs.plot_html(
+                    chart_specs.rms_vs_field_chart(rms_vs_field),
+                    lambda: figures.draw_rms_vs_field(rms_vs_field),
+                ),
+                "span-3",
+            )
+        )
 
     cards += wavefront_cards(model, psf, sweep)
     cards += [card_html(**card) for card in wavefront_detail_cards(state)]
     cards += colour_cards(model)
     cards.append(card_html(**seidel_card(state)))
 
-    cards.append(
-        card_html(
-            "vignetting",
-            "Vignetting and relative illumination",
-            html.escape(vignetting_text(vignetting)),
-            chart_specs.plot_html(
-                chart_specs.vignetting_chart(vignetting),
-                lambda: figures.draw_vignetting(vignetting),
+    if not vignetting.unavailable_reason:
+        cards.append(
+            card_html(
+                "vignetting",
+                "Vignetting and relative illumination",
+                html.escape(vignetting_text(vignetting)),
+                chart_specs.plot_html(
+                    chart_specs.vignetting_chart(vignetting),
+                    lambda: figures.draw_vignetting(vignetting),
+                )
+                + figures.notes_html(vignetting_notes(vignetting)),
+                "span-6",
             )
-            + figures.notes_html(vignetting_notes(vignetting)),
-            "span-6",
         )
-    )
 
-    cards.append(
-        card_html(
-            "focal_rays",
-            "Rays at focus",
-            "The selected field near the image plane, at every wavelength of the design",
-            figures.figure_to_inline_svg(figures.draw_selected_focal_rays(state)),
-            "span-6",
+    focal = compute_focal_rays(state, state.selected_field_index)
+    if not focal.unavailable_reason:
+        cards.append(
+            card_html(
+                "focal_rays",
+                "Rays at focus",
+                "The selected field near the image plane, at every wavelength of the design",
+                figures.figure_to_inline_svg(
+                    figures.draw_focal_rays(focal, figures.focus_label(state, focal))
+                ),
+                "span-6",
+            )
         )
-    )
 
     diagram = model.compute_footprint_diagram()
-    cards.append(
-        card_html(
-            "footprint_diagram",
-            "Footprint diagram",
-            with_orientation(state, html.escape(headline_text(diagram))),
-            figures.figure_to_inline_svg(footprint_figures.draw_footprint_diagram(state, diagram)),
-            "span-6",
+    if not diagram.unavailable_reason:
+        cards.append(
+            card_html(
+                "footprint_diagram",
+                "Footprint diagram",
+                with_orientation(state, html.escape(headline_text(diagram))),
+                figures.figure_to_inline_svg(
+                    footprint_figures.draw_footprint_diagram(state, diagram)
+                ),
+                "span-6",
+            )
         )
-    )
 
     back_aperture = model.compute_back_aperture()
     if back_aperture_index(state) is not None:
@@ -850,6 +863,10 @@ def build_report_html(model: OpticalModel, title: str = "") -> str:
     if off_axis and not footprint.unavailable_reason:
         readings["field"] = field_of_view_text(footprint)
     ideal_only = report_header.ideal_lenses_only(state)
+    field_names = [
+        f"{field_name(index)} at {field_position_text(light)}"
+        for index, light in enumerate(state.fields)
+    ]
     facts = report_header.HeaderFacts(
         spot=chip_trace.spot,
         plane_note=at_plane,
@@ -864,14 +881,17 @@ def build_report_html(model: OpticalModel, title: str = "") -> str:
         field_name=field_name(state.selected_field_index),
         image_spot=spot,
         field_angle_deg=math.inf if off_axis else 0.0,  # every field on the axis: judge the axis
+        spots=chip_trace.spots,
+        field_names=field_names,
     )
+    judged_spot, judged_name = report_header.judged_spot(facts)
     generated = datetime.now().strftime("%d %B %Y, %H:%M")
     header = report_header.header_html(
         page_title,
         generated,
         raycrafter.__version__.split("+")[0],
         report_header.key_numbers(
-            spot=chip_trace.spot,
+            spot=judged_spot,
             plane_note=at_plane,
             has_image=has_image,
             summary=summary,
@@ -880,7 +900,7 @@ def build_report_html(model: OpticalModel, title: str = "") -> str:
             sweep=sweep,
             transmission=transmission,
             ideal_only=ideal_only,
-            field_name=field_name(state.selected_field_index),
+            field_name=judged_name,
             field_angle_deg=facts.field_angle_deg,
         ),
         report_header.indicators(facts),

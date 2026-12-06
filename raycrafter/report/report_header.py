@@ -13,7 +13,7 @@ from __future__ import annotations
 import html
 import math
 import re
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 
 import numpy as np
 
@@ -62,7 +62,9 @@ class HeaderFacts:
     """The core results the header is made of (the report has them already).
 
     ``spot`` is the selected field's (``field_name``) at the plane the report's chips follow:
-    the evaluation plane while it is separate (#283), saying so in ``plane_note``. The focus and
+    the evaluation plane while it is separate (#283), saying so in ``plane_note``; ``spots`` are
+    every field's there, in order, named by ``field_names``: the spot indicator and the RMS tile
+    judge the worst of them (``worst_spot``, Rob 261206), as the Strehl ratio does. The focus and
     Strehl ratio are the image plane's, as the cards they link to;
     ``image_spot`` is the image plane's spot (None: ``spot`` is). ``has_image`` is False for a
     collimated output, which has no focus to judge.
@@ -81,6 +83,8 @@ class HeaderFacts:
     field_name: str = ""
     field_angle_deg: float = math.inf  # the design's largest field angle: sweeps judged up to it
     image_spot: SpotResult | None = None
+    spots: list[SpotResult] = field(default_factory=list)  # empty: only ``spot`` is judged
+    field_names: list[str] = field(default_factory=list)
 
     @property
     def image_plane_note(self) -> str:
@@ -150,6 +154,46 @@ def worst_strehl(sweep, field_angle_deg: float = math.inf) -> tuple[float, float
     return float(swept[row, column]), float(sweep.angles_deg[columns[column]])
 
 
+def worst_spot(spots: list[SpotResult]) -> int:
+    """The index of the field whose RMS spot radius is the largest against its Airy radius (a
+    field with no light counts as the worst; where no field has an Airy radius, the first)."""
+
+    def badness(spot: SpotResult) -> float:
+        if not spot.has_light:
+            return math.inf
+        airy_mm = airy_radius(spot)
+        return -1.0 if airy_mm is None else spot.rms_radius / airy_mm
+
+    return int(np.argmax([badness(spot) for spot in spots]))
+
+
+def worst_spot_label(names: list[str], index: int) -> str:
+    """The field's name, with "the worst of N fields" where the design has several."""
+    if len(names) < 2:
+        return names[index] if names else ""
+    return f"{names[index]}, the worst of {len(names)} fields"
+
+
+def judged_spot(facts: HeaderFacts) -> tuple[SpotResult, str]:
+    """The spot the header judges and the name it goes by: the worst field's."""
+    if not facts.spots:
+        return facts.spot, facts.field_name
+    index = worst_spot(facts.spots)
+    return facts.spots[index], worst_spot_label(facts.field_names, index)
+
+
+def rms_wavefront_text(sweep, angle_deg: float) -> str:
+    """The sweep's RMS wavefront error at ``angle_deg`` (the largest of its wavelengths) as
+    " (RMS wavefront error 3.3 waves)"; empty if the sweep has no number there."""
+    rms = getattr(sweep, "rms_waves", None)
+    if rms is not None:
+        column = int(np.argmin(np.abs(np.asarray(sweep.angles_deg, dtype=float) - angle_deg)))
+        values = np.asarray(rms, dtype=float)[:, column]
+        if np.isfinite(values).any():
+            return f" (RMS wavefront error {np.nanmax(values):.1f} waves)"
+    return ""
+
+
 def strehl_indicator(sweep, plane_note: str = "", field_angle_deg: float = math.inf) -> Indicator:
     """The worst Strehl ratio over the field against the 0.8 of the diffraction limit."""
     worst = worst_strehl(sweep, field_angle_deg)
@@ -167,9 +211,9 @@ def strehl_indicator(sweep, plane_note: str = "", field_angle_deg: float = math.
         return Indicator(
             "Wavefront",
             BEYOND,
-            f"Strehl ratio{plane_note} cannot be computed at {angle_text(angle)}: the wavefront "
-            "error is too large "
-            f"(the usual diffraction-limit is {limit:g}).",
+            f"Strehl ratio{plane_note} cannot be computed at {angle_text(angle)}"
+            f"{rms_wavefront_text(sweep, angle)}: the wavefront error is too large for a "
+            f"diffraction calculation (the usual diffraction-limit is {limit:g}).",
             "wavefront_vs_field",
         )
     side = "at or above" if value >= limit else "below"
@@ -186,7 +230,7 @@ def strehl_indicator(sweep, plane_note: str = "", field_angle_deg: float = math.
 def spot_indicator(
     spot: SpotResult, plane_note: str, has_image: bool, field_name: str = ""
 ) -> Indicator:
-    """The selected field's RMS spot radius against its Airy radius."""
+    """A field's RMS spot radius against its Airy radius (the header gives the worst field's)."""
     airy_mm = airy_radius(spot)
     if not has_image or airy_mm is None:
         return Indicator(
@@ -329,7 +373,8 @@ def indicators(facts: HeaderFacts) -> list[Indicator]:
             ideal("Transmission", "Transmission", "transmission"),
         ]
     image_spot = facts.spot if facts.image_spot is None else facts.image_spot
-    spot = spot_indicator(facts.spot, facts.plane_note, facts.has_image, facts.field_name)
+    judged, judged_name = judged_spot(facts)
+    spot = spot_indicator(judged, facts.plane_note, facts.has_image, judged_name)
     if facts.plane_note:  # the evaluation plane's spot card (``html_report.EVALUATION_PREFIX``)
         spot = replace(spot, card_key="ep-spot")
     return [

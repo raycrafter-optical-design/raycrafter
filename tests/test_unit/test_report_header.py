@@ -48,6 +48,27 @@ def test_a_strehl_too_aberrated_to_compute_counts_as_the_worst_and_says_so():
     assert result.status == BEYOND and "too large" in result.sentence
 
 
+def test_a_strehl_too_aberrated_to_compute_gives_the_rms_wavefront_error_there():
+    swept = sweep([0.95, np.nan])
+    swept.rms_waves = np.array([[0.1, 3.34]])
+    result = report_header.strehl_indicator(swept)
+    assert "cannot be computed at 2° (RMS wavefront error 3.3 waves)" in result.sentence
+
+
+def test_a_telescope_has_spot_and_strehl_of_the_same_worst_case():
+    """#285: the Keplerian's axis is Strehl 0.3 with an RMS spot 1.7 times the Airy radius, but its
+    1.5 degree beam has 8 waves RMS (Zemax: 8.26, Strehl 0.000): "cannot be computed" is right
+    there, and the spot indicator now judges that beam too (76 times)."""
+    page = report_of_example("Keplerian telescope")
+    whys = dict(
+        re.findall(r'<b>(.*?)</b><span class="word">.*?<span class="why">(.*?)</span>', page)
+    )
+    assert re.search(
+        r"cannot be computed at 0\.\d°? ?\(RMS wavefront error [2-9]", whys["Wavefront"]
+    )
+    assert re.search(r"is \d\d × the Airy radius", whys["Spot size"])  # tens of times, not 1.7
+
+
 def test_an_unavailable_sweep_is_grey_with_its_reason():
     result = report_header.strehl_indicator(sweep([], (), "No wavefront for a black box"))
     assert result.status == UNASSESSED
@@ -132,6 +153,33 @@ def test_the_spot_indicator_compares_the_rms_radius_with_the_airy_radius():
         == BEYOND
     )
     assert report_header.spot_indicator(fake_spot(5.0), "", False).status == UNASSESSED
+
+
+def test_the_header_judges_the_worst_field_spot_not_the_selected_one():
+    """Rob 261206 (#285): spot and Strehl ratio refer to the same worst case."""
+    spots = [fake_spot(5.0), fake_spot(50.0), fake_spot(20.0)]
+    names = ["Field 0 at +0.0 deg", "Field 1 at +1.5 deg", "Field 2 at +1.0 deg"]
+    assert report_header.worst_spot(spots) == 1
+    label = report_header.worst_spot_label(names, 1)
+    assert label == "Field 1 at +1.5 deg, the worst of 3 fields"
+    result = report_header.spot_indicator(spots[1], "", True, label)
+    assert result.status == BEYOND and result.sentence.startswith(label)
+    assert report_header.worst_spot_label(names[:1], 0) == names[0]
+    blind = fake_spot(5.0)
+    blind.has_light = False
+    assert report_header.worst_spot([spots[1], blind]) == 1  # no light at all is the worst
+
+
+def test_a_telescope_report_names_its_worst_field_in_the_spot_indicator_and_tile():
+    page = report_of_example("Keplerian telescope")
+    whys = dict(
+        re.findall(r'<b>(.*?)</b><span class="word">.*?<span class="why">(.*?)</span>', page)
+    )
+    assert whys["Spot size"].startswith("Field 1 at +1.5 deg, the worst of 2 fields: RMS radius")
+    tile = re.search(
+        r'RMS spot radius</span><span class="v">(.*?)</span><span class="n">(.*?)</span>', page
+    )
+    assert tile and "the worst of 2 fields" in tile.group(2)
 
 
 def test_the_focus_indicator_compares_the_offset_with_the_depth_of_focus():

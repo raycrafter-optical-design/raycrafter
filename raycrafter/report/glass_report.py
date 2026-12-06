@@ -29,48 +29,60 @@ def glass_chips(result: TransmissionResult, dispersion: DispersionResult) -> lis
 
 
 def glass_cards(model: OpticalModel) -> list[dict]:
-    """The two cards, as keyword arguments of ``html_report.card_html``; none for a design
-    with no real glass."""
+    """The two cards, as keyword arguments of ``html_report.card_html``. A card whose numbers
+    were not calculated is left out, and so is its spectrum: none for a design with no real
+    glass, and none for a black box, whose glass is unknown (Rob 261206)."""
     if all(lens.is_paraxial for lens in model.state.lenses):
         return []
     result = model.compute_transmission()
+    if result.unavailable_reason:
+        return []
+    cards = [_transmission_card(model, result)]
     dispersion = model.compute_dispersion()
+    if not dispersion.unavailable_reason:
+        cards.append(_dispersion_card(model, result, dispersion))
+    return cards
+
+
+def _transmission_card(model: OpticalModel, result: TransmissionResult) -> dict:
+    """The transmission card, with its spectrum."""
     wavelength_nm = result.wavelength_nm
-    field_name = f"Field {result.field_index} ({wavelength_nm:g} nm), along its central ray"
     spectrum = model.compute_transmission_spectrum()
-    dispersion_spectrum = model.compute_dispersion_spectrum()
-    transmission_body = chart_specs.plot_html(
+    body = chart_specs.plot_html(
         chart_specs.transmission_chart(spectrum, wavelength_nm),
         lambda: glass_figures.draw_transmission(spectrum, wavelength_nm),
     )
-    dispersion_body = chart_specs.plot_html(
-        chart_specs.dispersion_chart(dispersion_spectrum, wavelength_nm),
-        lambda: glass_figures.draw_dispersion(dispersion_spectrum, wavelength_nm),
+    return dict(
+        key="transmission",
+        title="Transmission",
+        subtitle_html=f"{_field_name(result)}: {percent_text(result.total)} gets through",
+        body=body + _transmission_table(result) + figures.notes_html(result.notes),
+        width_class="span-3",
     )
-    if result.unavailable_reason:
-        transmission_title = dispersion_title = html.escape(result.unavailable_reason)
-        transmission_table = dispersion_table = ""
-    else:
-        transmission_title = f"{field_name}: {percent_text(result.total)} gets through"
-        dispersion_title = f"{field_name}: {html.escape(gdd_text(dispersion.gdd_fs2))}"
-        transmission_table = _transmission_table(result)
-        dispersion_table = _dispersion_table(dispersion)
-    return [
-        dict(
-            key="transmission",
-            title="Transmission",
-            subtitle_html=transmission_title,
-            body=transmission_body + transmission_table + figures.notes_html(result.notes),
-            width_class="span-3",
-        ),
-        dict(
-            key="dispersion",
-            title="Pulse dispersion",
-            subtitle_html=dispersion_title,
-            body=dispersion_body + dispersion_table + figures.notes_html(dispersion.notes),
-            width_class="span-3",
-        ),
-    ]
+
+
+def _dispersion_card(
+    model: OpticalModel, result: TransmissionResult, dispersion: DispersionResult
+) -> dict:
+    """The pulse dispersion card, with its spectrum; it follows the transmission's field and
+    wavelength."""
+    wavelength_nm = result.wavelength_nm
+    spectrum = model.compute_dispersion_spectrum()
+    body = chart_specs.plot_html(
+        chart_specs.dispersion_chart(spectrum, wavelength_nm),
+        lambda: glass_figures.draw_dispersion(spectrum, wavelength_nm),
+    )
+    return dict(
+        key="dispersion",
+        title="Pulse dispersion",
+        subtitle_html=f"{_field_name(result)}: {html.escape(gdd_text(dispersion.gdd_fs2))}",
+        body=body + _dispersion_table(dispersion) + figures.notes_html(dispersion.notes),
+        width_class="span-3",
+    )
+
+
+def _field_name(result: TransmissionResult) -> str:
+    return f"Field {result.field_index} ({result.wavelength_nm:g} nm), along its central ray"
 
 
 def _table(headings: list[str], rows: list[list[str]]) -> str:

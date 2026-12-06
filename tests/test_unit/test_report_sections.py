@@ -6,7 +6,10 @@ from importlib import resources
 
 import pytest
 
-from raycrafter.core.state import state_to_dict
+from raycrafter.core import OpticalModel
+from raycrafter.core.placement import make_lens
+from raycrafter.core.state import BeamField, OpticalState, state_to_dict
+from raycrafter.lenscatalog import vendors, whitebox
 from raycrafter.report import build_report_html, report_sections
 from raycrafter.report.html_report import REPORT_TITLE_KEY, build_report_from_data
 from raycrafter.report.live_report import LiveReport
@@ -84,3 +87,36 @@ def test_the_page_has_its_icon_in_the_file_and_the_key_help(page):
     assert '<link rel="icon" href="data:image/svg+xml,' in page
     assert "Keys: j and k between sections" in page and 'id="download-data"' in page
     assert "http://" not in page.replace("http://www.w3.org", "").replace("%3A//", "")
+
+
+# Rob 261206: no plot, and no note, for an analysis with no data.
+def _chart_names(page: str) -> set[str]:
+    return set(re.findall(r'"name": ?"([a-z_]+)"', page))
+
+
+def _black_box_model() -> OpticalModel:
+    part = "Thorlabs LSM54-850"
+    surrogate = whitebox.surrogate(part)
+    model = OpticalModel(add_default_lens=False)
+    model.state = OpticalState(
+        elements=[make_lens(vendors.load_catalog()[part], surrogate.lens_front_z_mm)],
+        image_z=surrogate.image_z_mm,
+        fields=[BeamField(diameter_mm=8.0, angle_deg=a, wavelength_nm=850.0) for a in (0.0, 5.0)],
+    )
+    return model
+
+
+def test_a_black_box_design_has_no_transmission_or_dispersion_card_or_data():
+    page = build_report_html(_black_box_model())
+    for key in ("transmission", "dispersion"):
+        assert f'data-card="{key}"' not in page
+    assert {"transmission", "dispersion"}.isdisjoint(_chart_names(page))  # nor in the Data
+    assert 'data-card="through_focus"' in page and "through_focus" in _chart_names(page)
+
+
+def test_a_design_of_real_glass_keeps_its_transmission_and_dispersion_cards():
+    model = OpticalModel()
+    model.autofocus()
+    page = build_report_html(model)
+    assert 'data-card="transmission"' in page and 'data-card="dispersion"' in page
+    assert {"transmission", "dispersion"} <= _chart_names(page)
