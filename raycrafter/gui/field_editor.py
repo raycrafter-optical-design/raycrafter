@@ -985,7 +985,8 @@ class FieldEditor(QWidget):
             self,
             "Wavelengths",
             "Wavelengths in nm, separated by commas.\nEvery angle (or object point) is traced at each:",
-            text=", ".join(f"{wavelength:g}" for wavelength in current),
+            # In full: a wavelength shown rounded would no longer match its fields.
+            text=", ".join(f"{wavelength:.10g}" for wavelength in current),
         )
         if accepted:
             self.set_wavelengths_from_text(text)
@@ -993,8 +994,11 @@ class FieldEditor(QWidget):
     def set_wavelengths_from_text(self, text: str) -> None:
         """Give every angle the wavelengths in this text (nm, separated by commas or spaces),
         or say why not."""
+        low, high = WAVELENGTH_CONTROL.box_range
         try:
             wavelengths = [float(word) for word in text.replace(",", " ").split()]
+            if any(not low <= wavelength <= high for wavelength in wavelengths):
+                raise ValueError(f"each must be from {low:g} to {high:g} nm, as in the form")
             self.model.set_field_wavelengths(wavelengths)
         except ValueError as error:
             self.refused.emit(f"Wavelengths not set: {error}")

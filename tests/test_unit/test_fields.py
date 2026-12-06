@@ -266,7 +266,7 @@ def test_fewer_wavelengths_drop_fields_and_bad_ones_change_nothing():
     model.set_field_wavelengths([500.0, 600.0])
     model.set_field_wavelengths([600.0])
     assert _angle_and_wavelength(model) == [(0.0, 600.0)]
-    for bad in ([], [0.0], [500.0, 500.0]):
+    for bad in ([], [0.0], [500.0, 500.0], [float("inf")], [float("nan")]):
         with pytest.raises(ValueError):
             model.set_field_wavelengths(bad)
     assert _angle_and_wavelength(model) == [(0.0, 600.0)]

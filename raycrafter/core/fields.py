@@ -394,7 +394,7 @@ def set_wavelengths(state: OpticalState, wavelengths_nm: list[float]) -> None:
     wavelengths = [float(wavelength) for wavelength in wavelengths_nm]
     if not wavelengths:
         raise ValueError("Give at least one wavelength")
-    if any(not wavelength > 0.0 for wavelength in wavelengths):
+    if any(not 0.0 < wavelength < np.inf for wavelength in wavelengths):
         raise ValueError("A wavelength must be a positive number of nanometres")
     if len(set(wavelengths)) != len(wavelengths):
         raise ValueError("A wavelength is given more than once")
