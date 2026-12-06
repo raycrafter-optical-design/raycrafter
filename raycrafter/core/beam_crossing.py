@@ -28,9 +28,9 @@ from raycrafter.core.analysis import SpotResult, spot_from_rays
 from raycrafter.core.beam_profile import weighted_mean
 from raycrafter.core.collimation import compute_collimation
 from raycrafter.core.field_sweep import default_max_angle_deg
-from raycrafter.core.fields import chief_ray_angle_deg, swung_to_angle
+from raycrafter.core.fields import chief_ray_angle_deg, has_one_beam_angle, swung_to_angle
 from raycrafter.core.focal_links import ON_FOCUS_MM, on_focus_tolerance_mm
-from raycrafter.core.focusing import FURTHEST_IMAGE_MM, has_one_beam_angle
+from raycrafter.core.focusing import FURTHEST_IMAGE_MM
 from raycrafter.core.image_surface import on_vertex_plane
 from raycrafter.core.key_planes import KeyPlane, focal_planes, lens_unit
 from raycrafter.core.media import image_index

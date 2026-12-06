@@ -62,6 +62,7 @@ from raycrafter.core import (
 )
 from raycrafter.core.analysis import MIN_SPOT_RAYS, transmitted
 from raycrafter.core.beam_profile import weighted_mean
+from raycrafter.core.fields import has_one_beam_angle
 from raycrafter.core.pupil_fit import trace_fitted
 from raycrafter.core.ray_launch import launch_rays, trace_rays
 from raycrafter.core.spot_pupil import spot_pupil
@@ -299,7 +300,7 @@ def _place_planes_for_collimated_output(
     image_z = focusing.collimated_image_z(state)
     if image_z is None or not collimation.compute_collimation(state).is_collimated:
         return None
-    if focusing.has_one_beam_angle(state) and result.element_index != gaps.SOURCE_GAP_INDEX:
+    if has_one_beam_angle(state) and result.element_index != gaps.SOURCE_GAP_INDEX:
         focusing.put_planes_for_collimated_output(state, image_z)
     else:
         state.image_z = image_z

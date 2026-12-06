@@ -1,6 +1,7 @@
 """Where autofocus and "Collimate" put the image plane (#57)."""
 
 import math
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -64,6 +65,99 @@ def test_a_collimated_output_images_the_source_plane(source_in_front_mm):
     expected_z = bench.elements[1].front_z_mm + behind_tube_mm
 
     assert bench.autofocus() == pytest.approx(expected_z, abs=0.01)
+
+
+def virtual_source_image() -> Bench:
+    """A collimated 4f system whose source plane is 80 mm in front of the scan lens, 30 mm
+    in front of its F: the source plane has only a virtual image (280 mm in front of the
+    tube lens's F')."""
+    bench = four_f(source_in_front_mm=80.0)
+    bench.optimise_gap(0, "collimate")
+    return bench
+
+
+def test_autofocus_names_a_source_plane_off_the_front_focal_point_as_the_cause():
+    bench = virtual_source_image()
+
+    with pytest.raises(focusing.SourceOffFocusError) as refusal:
+        bench.autofocus()
+
+    assert str(refusal.value) == (
+        "The beams cross nowhere behind the lenses: the source plane is 30.0 mm in front of the front "
+        "focal point (F) of Paraxial f=+50 mm. Put it on F (50.0 mm from the glass) and they "
+        f"cross at z = {bench.elements[1].front_z_mm + TUBE_F_MM:.1f} mm."
+    )
+
+
+def test_the_refusal_says_scanner_when_the_scan_mirror_is_on():
+    bench = virtual_source_image()
+    bench.set_scan_mirror(True, max_scan_angle_deg=5.0, angle_count=3)
+
+    with pytest.raises(
+        focusing.SourceOffFocusError, match="The scanned beams cross nowhere.*the scanner is"
+    ):
+        bench.autofocus()
+
+
+def test_putting_the_source_plane_on_the_focal_point_makes_autofocus_work():
+    bench = virtual_source_image()
+
+    bench.put_source_on_focus()
+
+    assert bench.source_z_mm == pytest.approx(SCAN_LENS_Z_MM - SCAN_F_MM)
+    assert bench.autofocus() == pytest.approx(tube_focal_plane_z(bench), abs=0.01)
+
+
+def test_the_refusal_for_object_points_says_object_plane():
+    """The first lens images the object 80 mm in front of it onto the second lens's F, so the
+    output is collimated (an infinity-corrected system) and the object has no real image."""
+    bench = Bench(empty=True)
+    bench.set_finite_object(True)
+    bench.add_paraxial_lens(50.0, SCAN_LENS_Z_MM, diameter_mm=40.0)
+    bench.lock_source_gap(False)
+    bench.set_source_z(SCAN_LENS_Z_MM - 80.0)
+    image_z = SCAN_LENS_Z_MM + 80.0 * 50.0 / 30.0  # of the first lens
+    bench.add_paraxial_lens(30.0, image_z + 30.0, diameter_mm=40.0)
+    bench.select_field(0)
+
+    with pytest.raises(focusing.SourceOffFocusError) as refusal:
+        bench.autofocus()
+    assert str(refusal.value).startswith(
+        "The object points have no real image behind the lenses: the object plane is 30.0 mm in "
+        "front of the front focal point (F) of Paraxial f=+50 mm. Put it on F (50.0 mm from the "
+        "glass) and they are imaged at z = "
+    )
+
+
+def test_a_source_plane_on_the_focal_point_gets_the_plain_refusal():
+    """With the plane on F the cause is not the plane, so nothing is said of it."""
+    error = focusing.no_source_image_error(four_f().state())
+
+    assert not isinstance(error, focusing.SourceOffFocusError)
+    assert str(error).startswith("The output is collimated and the source plane has no real image")
+
+
+SCANNER_OFF_FOCUS_DESIGN = Path(__file__).parent.parent / "data" / "scanner_off_focus.raycrafter"
+
+
+def test_the_scanner_off_focus_design_of_issue_279():
+    """A scanner 32.3 mm in front of F of a whitebox scan lens, a tube lens whose F is on its F':
+    autofocus refused without a reason; with the scanner on F it puts the image on the tube
+    lens's F'."""
+    bench = Bench.from_project(SCANNER_OFF_FOCUS_DESIGN)
+    tube_rear_focus_z = max(plane.z_mm for plane in key_planes.focal_planes(bench.state(), (1,)))
+
+    with pytest.raises(focusing.SourceOffFocusError) as refusal:
+        bench.autofocus()
+    assert str(refusal.value) == (
+        "The scanned beams cross nowhere behind the lenses: the scanner is 32.3 mm in front of "
+        "the front focal point (F) of Thorlabs SL50-2P2. Put it on F (37.4 mm from the glass) "
+        "and they cross at z = 652.7 mm."
+    )
+
+    assert bench.put_source_on_focus() == pytest.approx(32.31, abs=0.01)
+    assert bench.autofocus() == pytest.approx(tube_rear_focus_z, abs=0.05)
+    assert bench.image_z_mm == pytest.approx(652.7, abs=0.1)
 
 
 def beam_expander(source_in_front_mm: float = 0.0) -> Bench:

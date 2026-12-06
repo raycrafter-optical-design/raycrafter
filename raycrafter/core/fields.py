@@ -35,6 +35,8 @@ DEFAULT_OBJECT_DISTANCE_MM = 50.0
 # tan(angle), which beyond 90 degrees wraps round to a beam going forward at angle - 180.
 MAX_FIELD_ANGLE_DEG = 90.0
 
+SAME_ANGLE_DEG = 1e-6  # beams closer in angle than this come in at one angle
+
 
 def check_field_angle(angle_deg: float) -> None:
     """Refuse a beam angle (degrees) of 90 or more either way: such a beam would travel away
@@ -447,3 +449,16 @@ def place_object_in_front(state: OpticalState) -> None:
         front_focal_distance_mm = DEFAULT_OBJECT_DISTANCE_MM
     state.source_gap_locked = False
     state.source_z = max(first_lens.z - front_focal_distance_mm, AXIS_START_Z)
+
+
+def has_one_beam_angle(state: OpticalState) -> bool:
+    """True if the fields are beams that all come in at the same angle."""
+    if state.has_finite_object:
+        return False
+    beams = [light for light in state.fields if isinstance(light, BeamField)]
+    angles = [light.angle_deg for light in beams]
+    angles_x = [light.angle_x_deg for light in beams]
+    return (
+        max(angles) - min(angles) <= SAME_ANGLE_DEG
+        and max(angles_x) - min(angles_x) <= SAME_ANGLE_DEG
+    )

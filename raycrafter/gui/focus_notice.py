@@ -1,5 +1,7 @@
-"""The bar above the side view that says an edit moved a plane off a focal point (#57), and
-offers to move it back (``raycrafter.core.focal_links``)."""
+"""The bars above the side view about planes and focal points (``raycrafter.core.focal_links``):
+``FocusNotice`` says an edit moved a plane off a focal point (#57) and offers to move it back;
+``SourceFocusOffer`` says why autofocus refused when the source plane is off the first lens's
+front focal point, and offers to put it there (#279)."""
 
 from __future__ import annotations
 
@@ -8,12 +10,27 @@ from typing import TYPE_CHECKING
 from PyQt6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton
 
 from raycrafter import palette
-from raycrafter.core.focal_links import IMAGE, FocalLink, FocusWatch, planes_matter
+from raycrafter.core.focal_links import (
+    IMAGE,
+    FocalLink,
+    FocusWatch,
+    planes_matter,
+    put_source_on_focus_text,
+)
 
 if TYPE_CHECKING:
     from raycrafter.gui.main_window import MainWindow
 
 STATUS_MESSAGE_MS = 5000
+
+
+def _style_as_bar(bar: QFrame, name: str) -> None:
+    """Give a bar the notice look: the lock tint with a key plane coloured border."""
+    bar.setObjectName(name)
+    bar.setStyleSheet(
+        f"QFrame#{name} {{ background: {palette.LOCK_TINT}; "
+        f"border: 1px solid {palette.KEY_PLANE}; border-radius: 4px; }}"
+    )
 
 
 class FocusNotice(QFrame):
@@ -32,11 +49,7 @@ class FocusNotice(QFrame):
         self.watch = FocusWatch()
         self.links: list[FocalLink] = []  # those the bar is about
 
-        self.setObjectName("focusNotice")
-        self.setStyleSheet(
-            f"QFrame#focusNotice {{ background: {palette.LOCK_TINT}; "
-            f"border: 1px solid {palette.KEY_PLANE}; border-radius: 4px; }}"
-        )
+        _style_as_bar(self, "focusNotice")
         self.label = QLabel()
         self.label.setWordWrap(True)
         self.label.setMinimumWidth(1)  # a long line wraps and never widens the window
@@ -106,3 +119,63 @@ class FocusNotice(QFrame):
         """Close the bar; what it said is not repeated."""
         self.watch.dismiss()
         self._show([])
+
+
+class SourceFocusOffer(QFrame):
+    """Hidden until autofocus refuses because the source plane is off the front focal point
+    of the first lens; then the reason and a button that puts it there, and "Dismiss".
+
+    It stays while that is still so, and goes when the plane is on the focal point (or the
+    focal point is gone), or on Dismiss.
+
+    Parameters
+    ----------
+    window : MainWindow
+        The window whose model, side view and status bar are used.
+    """
+
+    def __init__(self, window: MainWindow) -> None:
+        super().__init__()
+        self.window = window
+        _style_as_bar(self, "sourceFocusOffer")
+        self.label = QLabel()
+        self.label.setWordWrap(True)
+        self.label.setMinimumWidth(1)  # a long line wraps and never widens the window
+        self.put_button = QPushButton()
+        self.put_button.clicked.connect(self.put_on_focus)
+        self.dismiss_button = QPushButton("Dismiss")
+        self.dismiss_button.clicked.connect(self.hide)
+
+        layout = QHBoxLayout(self)
+        layout.setContentsMargins(10, 4, 6, 4)
+        layout.addWidget(self.label, stretch=1)
+        layout.addWidget(self.put_button)
+        layout.addWidget(self.dismiss_button)
+        self.hide()
+
+    def offer(self, reason: str) -> bool:
+        """Show the bar with ``reason`` if the plane can be put on the focal point; returns
+        whether it is shown."""
+        text = put_source_on_focus_text(self.window.model.state)
+        if text is None:
+            return False
+        self.label.setText(reason)
+        self.put_button.setText(text)
+        self.put_button.setToolTip("Move only the source plane, in front of the first lens")
+        self.show()
+        return True
+
+    def refresh(self) -> None:
+        """After a settled change: close the bar if its offer no longer applies."""
+        if self.isVisible() and put_source_on_focus_text(self.window.model.state) is None:
+            self.hide()
+
+    def put_on_focus(self) -> None:
+        """Put the source plane on the focal point, or say in the status bar why it cannot go."""
+        try:
+            self.window.model.put_source_on_focus()
+        except ValueError as error:
+            self.window.statusBar().showMessage(str(error), STATUS_MESSAGE_MS)
+            return
+        self.hide()
+        self.window.request_update()

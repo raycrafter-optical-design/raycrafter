@@ -105,6 +105,8 @@ from raycrafter.core.detector import DETECTOR_RAYS, DRAG_DETECTOR_RAYS
 from raycrafter.core.evaluation_plane import evaluation_plane_text
 from raycrafter.core.field_colours import field_colours
 from raycrafter.core.fields import chief_ray_angle_deg
+from raycrafter.core.focal_links import put_source_on_focus_text
+from raycrafter.core.focusing import SourceOffFocusError
 from raycrafter.core.fold_path import image_orientation_text
 from raycrafter.core.gaps import MIN_IMAGE_GAP_MM, SOURCE_GAP_INDEX
 from raycrafter.core.history import IMAGE_Z_TOLERANCE_MM
@@ -144,7 +146,7 @@ from raycrafter.gui.evaluation_plane_view import (
 from raycrafter.gui.field_editor import FieldEditor
 from raycrafter.gui.file_actions import FileActions
 from raycrafter.gui.focal_rays_panel import FocalRaysPanel
-from raycrafter.gui.focus_notice import FocusNotice
+from raycrafter.gui.focus_notice import FocusNotice, SourceFocusOffer
 from raycrafter.gui.folded_view import FoldedViewSwitch
 from raycrafter.gui.footprint_diagram_panel import FootprintDiagramPanel
 from raycrafter.gui.gap_optimiser import GapOptimiser
@@ -378,6 +380,8 @@ class MainWindow(QMainWindow):
         layout.addWidget(self.lessons.bar)  # hidden unless a lesson is being played
         self.focus_notice = FocusNotice(self)  # hidden unless a plane has left a focal point
         layout.addWidget(self.focus_notice)
+        self.source_focus_offer = SourceFocusOffer(self)  # hidden unless autofocus refused
+        layout.addWidget(self.source_focus_offer)
         layout.addWidget(self.ipython.row, stretch=2)
         # The evaluation plane (#245): above the plots it moves, which then say so.
         self.evaluation_bar = EvaluationPlaneBar()
@@ -826,10 +830,30 @@ class MainWindow(QMainWindow):
             action.setEnabled(not (gap.to_image and self.lock_focus_button.isChecked()))
         action.triggered.connect(lambda: self.set_gap_locked(element_index, not gap.locked))
         self.tools.add_medium_menu(menu, element_index)
+        state = self.model.state
+        if element_index == SOURCE_GAP_INDEX and (
+            state.scan_mirror.enabled or state.has_finite_object
+        ):
+            # A scanner or an object plane is a thing to put on F; a bare source plane is not
+            # offered unless autofocus refuses for it (``SourceFocusOffer``).
+            put_text = put_source_on_focus_text(state)
+            if put_text is not None:
+                menu.addSeparator()
+                action = menu.addAction(put_text)
+                action.triggered.connect(self.put_source_on_focus)
         if not gap.to_image:  # autofocus is what optimises the gap to the image plane
             menu.addSeparator()
             self.gap_optimiser.add_menu_entries(menu, element_index)
         return menu
+
+    def put_source_on_focus(self) -> None:
+        """Put the source plane on the first lens's front focal point, or say why not."""
+        try:
+            self.model.put_source_on_focus()
+        except ValueError as error:
+            self.statusBar().showMessage(str(error), STATUS_MESSAGE_MS)
+            return
+        self.request_update()
 
     def set_gap_locked(self, element_index: int, locked: bool) -> None:
         """Lock or unlock the gap behind an element, or say why that is not allowed."""
@@ -849,7 +873,10 @@ class MainWindow(QMainWindow):
             focus_z = self.model.autofocus()
         except ValueError as error:
             self.statusBar().showMessage(str(error), STATUS_MESSAGE_MS)
+            if isinstance(error, SourceOffFocusError):
+                self.source_focus_offer.offer(str(error))
             return
+        self.source_focus_offer.hide()
         message = self.gap_optimiser.describe_image_plane(focus_z)
         if message:
             self.statusBar().showMessage(message, STATUS_MESSAGE_MS)
@@ -1236,6 +1263,7 @@ class MainWindow(QMainWindow):
         if not self.update_timer.isActive():  # else a redraw is due, and this runs again after
             self.status_label.show_settled(self.model)
             self.focus_notice.refresh(self.status_label.output_is_collimated)
+            self.source_focus_offer.refresh()
         self.reports.design_settled()
         if self.image_window is not None:
             self.image_window.design_changed()

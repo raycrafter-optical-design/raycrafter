@@ -388,6 +388,11 @@ class OpticalModel:
         """Move the source plane to ``source_z`` mm (see ``placement.set_source_z``)."""
         placement.set_source_z(self.state, source_z)
 
+    def put_source_on_focus(self) -> None:
+        """Put the source plane on the first lens's front focal point
+        (``focal_links.put_source_on_focus``)."""
+        focal_links.put_source_on_focus(self.state)
+
     def set_image_radius(
         self, radius_mm: float | None, sagittal_radius_mm: float | None = None
     ) -> None:

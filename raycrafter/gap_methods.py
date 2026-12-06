@@ -154,6 +154,32 @@ class GapMethods:
         """
         self._call("set_source_z", source_z_mm=float(source_z_mm))
 
+    def put_source_on_focus(self) -> float:
+        """Put the source plane (the scanner, with the scan mirror on; else the object plane)
+        on the front focal point F of the first lens or assembly, and return its z (mm).
+
+        Each beam then leaves that lens collimated, as the start of a 4f scan relay needs,
+        and ``autofocus`` can put the image plane where the beams cross. Only the source
+        plane moves. If it is on F already, nothing changes.
+
+        Raises
+        ------
+        ValueError
+            If the gap from the source plane is locked (``lock_source_gap(locked=False)``), the
+            first lens has no front focal point, or F is in front of the start of the axis.
+            Nothing is changed then.
+
+        Example
+        -------
+        >>> bench = Bench(empty=True)
+        >>> _ = bench.add_paraxial_lens(100.0, front_z_mm=250.0)
+        >>> bench.lock_source_gap(False)
+        >>> round(bench.put_source_on_focus(), 1)
+        150.0
+        """
+        self._call("put_source_on_focus")
+        return self.source_z_mm
+
     def optimise_gap(
         self,
         element: int | str,

@@ -123,7 +123,8 @@ box on the bench: build, wavelength checks, warnings, refusals, project file), `
   Definition in its docstring. ZMX writes it as `GFAC 1/F^2 1` (`zmx_export`).
 - `c.fields`: the two kinds of fld (`BeamField` = object at infinity, `ObjectPoint` = finite
   object on SP); switching a design between them; `field_height_mm`, `chief_ray_angle_deg`, `swung_to_angle`
-  (one fld at another angle, for analyses);
+  (one fld at another angle, for analyses); `has_one_beam_angle` (every fld a beam at one angle:
+  what a collimated output does, `c.focusing`);
   `set_rays_per_field` (rays drawn per fld, `OS.rays_per_field`; limits in `c.state`).
 - `c.black_box`: a vendor's black-box lens as a surrogate fitted to rays Zemax traced through
   it (#266; format and fits: evaluation repo, its #26-#34): `read_surrogate` / `Surrogate`
