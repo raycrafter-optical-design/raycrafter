@@ -5,7 +5,7 @@
 `raycrafter.detector_methods` `raycrafter.fold_mirror_methods` `raycrafter.sweep_methods` `raycrafter.collimation_methods` `raycrafter.named_design_methods` `raycrafter.stop_methods` `raycrafter.plane_methods` `raycrafter.field_methods` `raycrafter.gap_methods` `raycrafter.glass_methods` `raycrafter.wavefront_methods` `raycrafter.polychromatic_methods` `raycrafter.image_methods` `raycrafter.label_methods` `raycrafter.window_methods` `raycrafter.medium_methods` `raycrafter.tolerance_methods` `raycrafter.material_info`
 `raycrafter.design_files` `raycrafter.__init__` `raycrafter.worker_process` `ct.*` `m.*`. Window end of the link: `g.agent_link`
 (gui.md).
-Tests: unit `test_api` `test_mcp_tools` `test_mcp_server` `test_agent_link` `test_fold_mirror_api` `test_windows_media_api` `test_tolerance_tools`;
+Tests: unit `test_api` `test_mcp_tools` `test_mcp_server` `test_agent_link` `test_fold_mirror_api` `test_windows_media_api` `test_tolerance_tools` `test_summary_evaluation_plane`;
 integration `test_tool_process`; gui `test_window` (agent edits the open window) and
 `test_agent_activity`. `test_api` runs the docstring examples of `Bench`, every `*_methods` mixin,
 `design_files` and `l.selection`.
@@ -50,7 +50,9 @@ integration `test_tool_process`; gui `test_window` (agent edits the open window)
   `evaluation_plane` (`separate`, `z_mm` in use, `chosen_z_mm`; `evaluation_plane_properties`). Bench:
   `raycrafter.plane_methods` `evaluation_plane` (property: z or None; set None to couple),
   `separate_evaluation_plane`, `move_evaluation_plane_to_nearest_focus`. Bench's follow analyses take
-  `Bench._evaluated` (= `evaluated_state(_state)`); `summary`, teaching overlays, collimation, glass,
+  `Bench._evaluated` (= `evaluated_state(_state)`); `summary`'s spot sizes, Airy radii and chief rays follow
+  it too (`DesignSummary.evaluation_plane_z_mm` says so, None while coupled; `get_summary` likewise), its
+  first-order values and f-number stay on `_state`; teaching overlays, collimation, glass,
   back aperture and footprint diagram stay on `_state`. `plot` follows through `draw_named_plot`.
 - `ct.tools` `put_source_on_focus` (#279; `Bench.put_source_on_focus` in `gap_methods`, returns the SP's z): SP onto
   the first lens's F (`c.focal_links.put_source_on_focus`). `autofocus`'s refusal may be a
@@ -179,3 +181,11 @@ D: `Bench.evaluation_plane` (z or None) and three tools; analyses follow it in o
 (OM wrappers for `ct`/MCP and the window, `Bench._evaluated`, `draw_named_plot`). The agent link and the
 worker processes need nothing: `state_to_dict` carries the two OS fields.
 W: Rob's decision 2; a property reads as in the issue (`Bench.evaluation_plane`, get / set / couple).
+
+### 261206 The summary's spot and chief ray follow the evaluation plane (#282)
+D: `Bench.summary` and `get_summary` take RMS, Airy radius and chief ray from `evaluated_state`, as `spots()` does;
+EFL, BFL, magnification (Optiland's, independent of the image plane: tested), f-number and `image_z_mm` stay the
+whole design's. New `DesignSummary.evaluation_plane_z_mm` (and `get_summary["evaluation_plane_z_mm"]`): None while
+coupled, when every value is the old trace's (one trace, as before). `MIN_IMAGE_GAP_MM` is unchanged (Rob).
+W: the chief ray read 0.65 mm behind the EP on the Cousa-like case (water 0.35 mm behind a coverslip), 1.9 um off
+Zemax. Rob approved. Not changed (own issue): the window's status bar and the HTML report's chips stay at the IP.

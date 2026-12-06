@@ -475,7 +475,11 @@ class DesignTools(
         return self._lens_summary(self._catalog_entry(part_number, vendor))
 
     def get_summary(self) -> dict:
-        """First-order properties and the spot of every field at the current image plane.
+        """First-order properties and the spot of every field at the evaluation plane.
+
+        The spots and chief rays are those of the evaluation plane while it is separate from the
+        image plane (``evaluation_plane_z_mm`` then gives its z), else of the image plane; the
+        first-order properties are those of the whole design (#282).
 
         ``warnings`` says which fields have rays outside the beam a black box was fitted to:
         those are not traced on, so they are missing from the spots, though the lens itself
@@ -489,10 +493,15 @@ class DesignTools(
         summary, f_number = availability.first_order(
             state, fast_trace.summary, self.model.compute_collimation()
         )
+        evaluated_trace = (
+            fast_trace
+            if self.model.evaluation_z() is None
+            else self.model.trace_at_evaluation_plane()
+        )
         spot_results = []
-        for index, spot in enumerate(fast_trace.spots):
+        for index, spot in enumerate(evaluated_trace.spots):
             airy = analysis.airy_radius(spot)
-            image_x, image_y = fast_trace.chief_ray_image_points[index]
+            image_x, image_y = evaluated_trace.chief_ray_image_points[index]
             spot_results.append(
                 {
                     "field_index": index,
@@ -518,8 +527,9 @@ class DesignTools(
             else json_number(f_number.transmitted_beam_diameter),
             "beam_is_clipped": None if f_number is None else f_number.beam_is_clipped,
             "image_z_mm": json_number(state.image_z),
+            "evaluation_plane_z_mm": self.model.evaluation_z(),
             "spots": spot_results,
-            "warnings": black_box_warnings(state),
+            "warnings": black_box_warnings(self.model.evaluated_state()),
         }
 
     def get_plot(self, kind: str) -> bytes:
