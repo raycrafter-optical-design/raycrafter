@@ -24,7 +24,7 @@ class AboutDialog(QDialog):
         icon_label.setPixmap(make_app_icon().pixmap(ICON_SIZE_PX, ICON_SIZE_PX))
         icon_label.setAlignment(Qt.AlignmentFlag.AlignTop)
 
-        # The version comes from the git tag when the package is installed (setuptools-scm).
+        # From git in a checkout, else the installed metadata (setuptools-scm); see raycrafter/_version.py.
         version = getattr(raycrafter, "__version__", "unknown")
         self.text_label = QLabel(
             "<h2>RayCrafter</h2>"

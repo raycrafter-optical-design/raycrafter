@@ -38,7 +38,7 @@ Dates: YYMMDD. `(?)` marks a statement not checked against the code.
 | `report3d.md` | `r.*` `c.scene` `c.plot_geometry` `c.fold_path` `c.folded_drawing` | HTML report, live report, 3D scene, drawing geometry shared by GUI and report, the side view drawn folded |
 | `scripting.md` | `raycrafter.api` `raycrafter.*_methods` `raycrafter.design_files` `raycrafter.material_info` `raycrafter.__init__` `raycrafter.worker_process` `ct.*` `m.*` | Python `Bench`, MCP tools, agent link to the open window |
 | `lessons.md` | `raycrafter.lessons.*` `scripts/make_lesson_pages.py` `scripts/make_rayman_pictures.py` | guided lessons: their format, checks, pictures, pages and the player |
-| `dev.md` | `pyproject.toml` CI `tests/` layout, `scripts/` (other) | tooling, tests, CI, releases, OL upgrades, "Test in Zemax" checks |
+| `dev.md` | `raycrafter._version` `pyproject.toml` CI `tests/` layout, `scripts/` (other) | tooling, tests, CI, releases, OL upgrades, "Test in Zemax" checks |
 
 `tests/test_unit/test_<topic-ish>.py` and `tests/test_integration/gui/test_<area>.py`: each topic
 file lists its own tests.
