@@ -343,7 +343,8 @@ def test_a_collimated_output_has_no_mtf_and_every_front_end_says_why(name):
     assert DesignTools(model).get_mtf()["note"] == reason
     (axes,) = figures.draw_named_plot(model.state, "mtf").axes
     assert reason in axes.get_title() and not axes.lines
-    assert f'<p class="unavailable">{reason}</p>' in build_report_html(model)
+    page = build_report_html(model)  # no MTF card, and no word of it (Rob 261206)
+    assert 'data-card="mtf"' not in page and reason not in page
 
 
 def test_a_defocused_image_plane_keeps_its_mtf_until_it_is_far_from_any_focus():

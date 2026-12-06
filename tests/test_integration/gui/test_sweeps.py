@@ -131,8 +131,9 @@ def test_a_collimated_output_takes_the_place_of_the_image_readouts(window):
     assert status.toolTip() == F_NUMBER_HELP  # the f-number's, until the output is collimated
 
     window.model.delete_element(0)
-    window.model.insert_element(window.model.make_paraxial_lens(100.0, 50.0, 25.4))
-    window.model.insert_element(window.model.make_paraxial_lens(50.0, 200.0, 25.4))
+    # Behind the source plane (z = 100), which beams at two angles leave where it is (#286).
+    window.model.insert_element(window.model.make_paraxial_lens(100.0, 150.0, 25.4))
+    window.model.insert_element(window.model.make_paraxial_lens(50.0, 300.0, 25.4))
     window.side_view.rebuild_element_graphics()
     settle(window)
     assert "Collimated: 0 µrad" in status.text()
