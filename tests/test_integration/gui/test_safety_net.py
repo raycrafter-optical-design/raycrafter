@@ -79,4 +79,20 @@ def test_the_excepthook_reports_an_error_from_any_slot(monkeypatch):
         raise ValueError("bad slot")
     except ValueError:
         sys.excepthook(*sys.exc_info())
-    assert "bad slot" in window.statusBar().currentMessage()
+    message = window.statusBar().currentMessage()
+    assert "bad slot" in message
+    assert "cannot be traced" not in message  # a menu action's bug says nothing of the design
+
+
+def test_undo_after_a_failing_refocus_goes_back_one_step(monkeypatch):
+    window = quiet_window(monkeypatch)
+    window.lock_focus_button.setChecked(True)
+    window.update_timer.stop()
+    window.recompute_and_redraw()
+    start_z = window.model.state.elements[0].z
+    window.model.state.elements[0].z = start_z - 10.0  # an edit, then a refocus that fails
+    monkeypatch.setattr(window.model, "autofocus", failing_trace)
+    window.recompute_and_redraw()
+    assert "cannot be traced" in window.statusBar().currentMessage()
+    window.undo()
+    assert window.model.state.elements[0].z == start_z

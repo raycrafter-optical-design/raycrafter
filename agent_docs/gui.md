@@ -162,7 +162,8 @@ report_3d, window, apertures, fold_mirrors, windows_media, detector, drop_downs,
   typed-gap box (`GapEditor`).
 - `safety_net`: `run_guarded` wraps `MW.recompute_and_redraw` and `update_slow_plots`: an error is logged
   (`raycrafter.gui`), the last drawing stays, the status bar says the design cannot be traced (#277);
-  `install_excepthook` (only in `g.app.main`) does the same for any slot.
+  `install_excepthook` (only in `g.app.main`) logs any other slot's error and says only that
+  something went wrong (the design may be fine). The undo step is recorded even if the refocus fails.
 - `focus_notice`: `FocusNotice`, the bar above SV after a lens change moves a plane off a focal
   point ("Move back", "Dismiss"); refreshed by MW on the slow path (#57).
 - `analysis_panels`: one panel class per analysis plot (`SpotPanel` ... `DistortionPanel`, whose
@@ -537,3 +538,7 @@ Specific refusals stay as they were. Tests: `MW.reraise_errors` is True in the G
 (autouse), so the net reports and then re-raises and a bug still fails the test; the hook is never
 installed in tests. `test_safety_net.py` sets it False to check the app behaviour.
 W: #268 and #270 were silent freezes (Rob agreed the fallback).
+N: 261206 review: the excepthook's status text is generic ("Something went wrong (...)"), not the
+design wording, as a menu action's bug says nothing of the design; the text says "Edit > Undo" (Cmd+Z on
+the Mac, not Ctrl+Z); `_recompute_and_redraw` records the undo step in a `finally`, so a failing
+refocus does not make Undo skip a step.

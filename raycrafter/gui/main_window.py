@@ -1116,11 +1116,15 @@ class MainWindow(QMainWindow):
     def _recompute_and_redraw(self) -> None:
         state = self.model.state
         start = time.perf_counter()
-        self.apply_image_gap_lock()
-        if self.lock_focus_button.isChecked():
-            self.refocus_if_focus_in_view()
-        if not self.is_dragging():
-            self.record_undo_step()  # after any refocus, which is part of the same step
+        try:
+            self.apply_image_gap_lock()
+            if self.lock_focus_button.isChecked():
+                self.refocus_if_focus_in_view()
+        finally:
+            # After any refocus, which is part of the same step; recorded even if the refocus
+            # failed, so that Edit > Undo goes back one step, not two (#277).
+            if not self.is_dragging():
+                self.record_undo_step()
         fast_trace = self.model.trace_fast(self.detector_ray_count())
         # The spot and through-focus are those of the evaluation plane (#245), the side view's
         # rays the whole design's: the same trace while the plane is the image plane.
