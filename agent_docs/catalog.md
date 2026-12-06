@@ -22,7 +22,8 @@ gui `test_lens_browser`. A test checks the catalogue is in the wheel (dev.md).
   `DESIGN_CATEGORIES`; the description stands in for the product family.
 - `l.whitebox`: vendor "Whitebox" (#266; Rob's choice, 2026-12-05, "for now"): vendors'
   black-box lenses as fitted surrogates (`c.black_box`), listed by maker and part number
-  ("Thorlabs LSM54-850"), category `SCAN_LENSES` so far. Rob agreed to ship the surrogates
+  ("Thorlabs LSM54-850"), category `SCAN_LENSES`, or `MICROSCOPE_OBJECTIVES` for "Pacific Optica
+  Cousa" (800-1300 nm, EFL 20.01 mm at 920 nm). Rob agreed to ship the surrogates
   (fitted from vendors' black-box files; the evaluation repo keeps them out of git).
   `zmx_text` is empty: `c.placement.black_box_surfaces` makes the two flat surfaces from
   `body`. `surrogate(part_number)` (cached); `coating_range_nm` = the fitted wavelengths.
@@ -137,3 +138,12 @@ D: a design whose file gives only a pupil inside the glass (stop a negative dist
 of it) is not offered (82 -> 67; 14 of the 15 are microscope objectives).
 W: Rob chose this over keeping them with a warning: their stop would sit at the front surface.
 X: in 261201 "An aperture for each surface of a design", the number offered.
+
+### 261206 Pacific Optica Cousa as a Whitebox part (evaluation #26)
+D: "Pacific Optica Cousa", a 10x air objective for two-photon microscopy, is a fourth packaged
+black box (`KNOWN_BLACK_BOXES["Cousa"]`, `MICROSCOPE_OBJECTIVES`), fitted from the vendor's loose
+`.zmx`/`.ZBB` over 0.80-1.30 um, 13 mm beam radius, fields to 5.5 deg. Same code path as the
+Thorlabs boxes; nothing about Cousa is in `core`. `package` was re-run on all four files, which
+only re-worded the three older descriptions ("the Thorlabs file").
+W: Rob asked for it. The catalogue lists the focal length at the middle of the range
+(20.03 mm at 1.05 um); at 0.92 um the fit gives 20.0097 mm, Zemax's 20.0097.

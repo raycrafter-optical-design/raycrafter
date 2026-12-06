@@ -28,6 +28,7 @@ from typing import TYPE_CHECKING
 
 from raycrafter.lenscatalog.catalog import (
     COATING_NOT_STATED,
+    MICROSCOPE_OBJECTIVES,
     SCAN_LENSES,
     CatalogEntry,
     read_packaged_catalog,
@@ -45,6 +46,7 @@ BUILD_INPUT_PATH = "black_boxes"  # a folder of surrogate files, within the full
 # Each packaged surrogate: who makes the real lens, its part number, and what kind of lens it
 # is. A surrogate file names its source archive, not the part, so the build needs this.
 KNOWN_BLACK_BOXES = {
+    "Cousa": ("Pacific Optica", MICROSCOPE_OBJECTIVES, "Microscope objective"),
     "LSM04-BB": ("Thorlabs", SCAN_LENSES, "Scan lens"),
     "LSM54-850": ("Thorlabs", SCAN_LENSES, "Scan lens"),
     "SL50-2P2": ("Thorlabs", SCAN_LENSES, "Scan lens"),
