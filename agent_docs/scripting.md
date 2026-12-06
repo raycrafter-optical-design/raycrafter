@@ -5,7 +5,7 @@
 `raycrafter.detector_methods` `raycrafter.fold_mirror_methods` `raycrafter.sweep_methods` `raycrafter.collimation_methods` `raycrafter.named_design_methods` `raycrafter.stop_methods` `raycrafter.plane_methods` `raycrafter.field_methods` `raycrafter.gap_methods` `raycrafter.glass_methods` `raycrafter.wavefront_methods` `raycrafter.polychromatic_methods` `raycrafter.image_methods` `raycrafter.label_methods` `raycrafter.window_methods` `raycrafter.medium_methods` `raycrafter.tolerance_methods` `raycrafter.material_info`
 `raycrafter.design_files` `raycrafter.__init__` `raycrafter.worker_process` `ct.*` `m.*`. Window end of the link: `g.agent_link`
 (gui.md).
-Tests: unit `test_api` `test_mcp_tools` `test_mcp_server` `test_agent_link` `test_fold_mirror_api` `test_windows_media_api` `test_tolerance_tools` `test_tolerance_jobs` `test_summary_evaluation_plane`;
+Tests: unit `test_api` `test_mcp_tools` `test_mcp_server` `test_agent_link` `test_fold_mirror_api` `test_windows_media_api` `test_tolerance_tools` `test_tolerance_jobs` `test_tolerance_report_view` `test_summary_evaluation_plane`;
 integration `test_tool_process`; gui `test_window` (agent edits the open window) and
 `test_agent_activity`. `test_api` runs the docstring examples of `Bench`, every `*_methods` mixin,
 `design_files` and `l.selection`.
@@ -99,6 +99,20 @@ integration `test_tool_process`; gui `test_window` (agent edits the open window)
   `atexit`) kills every worker. `run_tolerance_analysis` stays synchronous for runs under
   about 30 s (a client's timeout is often 60 s). Progress is a fraction, not builds done:
   the core reports a fraction of all work. Not done: MCP progress notifications.
+- The open tolerance report (#295): `ct.tolerance_report_view` (`OpenToleranceReport`, `ReportSnapshot`,
+  `describe_open_report`, `without_builds`, `design_changes`) and `get_open_tolerance_report(include_builds)`
+  (`ToleranceTools`; read-only, instant, not background; `Bench.open_tolerance_report`). The answer is
+  `report_open`, `stale` / `stale_reason` / `changed` and `result`, which is exactly `run_tolerance_analysis`'s dict
+  (settings are `result["tolerance_set"]`; `without_builds` is the one place `per_build` is dropped, also for
+  `tolerance_result`). The tool asks `DesignTools.report_source` (a callable giving a `ReportSnapshot`) what the front end
+  holds, and compares that report's design with `state_to_dict(model.state)` now: stale if a key in `_CHANGE_WORDS`
+  differs (the tolerance set too; not the selected field, rays, labels, colours). Window: `g.tolerance_actions`
+  keeps the last finished run's numbers (cleared when a run starts, not kept if it is cancelled or fails; a run under way gives
+  a message, no numbers), wired in `g.agent_link.AgentLink`. No window: `m.server.build_server` points `report_source` at
+  `ToleranceJobs.report_snapshot` (newest done job, whose design is the one before its per-run settings; its per-build
+  values only if the job was started with `include_builds`). Headless `Bench`: none. Over the link the window is the one
+  that owns the endpoint file (the newest started); each window has its own report. Not done: the browser page itself may
+  have been closed, which RayCrafter cannot know.
 - `ct.wavefront_tools`: `DesignTools` mixin: `get_psf`, `get_wavefront_vs_field`. Bench side:
   `raycrafter.wavefront_methods`.
 - `ct.sweep_tools`: `DesignTools` mixin: `get_footprint` (the field of view), `get_rms_vs_field`,
@@ -155,6 +169,14 @@ needs something on the bench must be set up in them.
 - `m.server` must print nothing to stdout (it is the MCP channel).
 
 ## Log
+### 261206 Agents can read the open tolerance report (#295)
+D: `get_open_tolerance_report` (MCP, link, `Bench.open_tolerance_report`): the last finished run's numbers in the format of
+`run_tolerance_analysis`, with `stale` and why if the design or its tolerance set changed since; "no report" otherwise. Window:
+the run's result is kept by `ToleranceActions`; no window: the latest background job's. Rob: "The AI tools should be able to read
+an open tolerance report so that they can discuss it and plan things interactively with the user."
+W: the report page is a browser file the window cannot read back, and the result was thrown away after writing it; keeping
+the dict (not recomputing) makes the tool instant and gives one format with `tolerance_result`. With several windows the
+link's (newest) one answers; only the newest run per window is kept.
 ### 261206 Long tolerance analyses are background jobs in the MCP server (#256)
 D: start/poll/result/cancel tools, jobs in the MCP server process with a worker each, design
 copied at the start. The synchronous tool stays for short runs.

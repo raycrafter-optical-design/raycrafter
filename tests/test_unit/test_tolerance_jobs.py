@@ -8,6 +8,7 @@ import pytest
 from mcp.server.mcpserver.exceptions import ToolError
 
 from raycrafter.control.tolerance_jobs import ToleranceJobs
+from raycrafter.control.tolerance_report_view import NO_REPORT_MESSAGE
 from raycrafter.control.tools import DesignTools
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.state import state_to_dict
@@ -183,3 +184,27 @@ def test_with_a_window_open_the_job_analyses_the_window_design():
         assert used["included_tolerances"] == ["decentre_mm"]  # the run's own arguments apply
     finally:
         built.tolerance_jobs.close()
+
+
+def test_without_a_window_the_open_report_is_the_latest_finished_job(server):
+    """#295: get_open_tolerance_report answers from the jobs, and flags a changed design."""
+    assert call(server, "get_open_tolerance_report", {}) == {
+        "connected_to": "headless",
+        "report_open": False,
+        "message": NO_REPORT_MESSAGE,
+    }
+    started = call(server, "start_tolerance_analysis", {**QUICK, "include_builds": True})
+    wait_until_not_running(server, started["job_id"])
+    job_result = call(server, "tolerance_result", {"job_id": started["job_id"]})
+
+    answer = call(server, "get_open_tolerance_report", {})
+    assert answer["report_open"] is True and answer["stale"] is False
+    assert answer["source"] == f"background job {started['job_id']}"
+    assert answer["result"]["advice"] == job_result["advice"]
+    assert "per_build" not in answer["result"]["monte_carlo"]  # not asked for
+    kept = call(server, "get_open_tolerance_report", {"include_builds": True})
+    assert kept["result"]["monte_carlo"]["per_build"] == job_result["monte_carlo"]["per_build"]
+
+    anyio.run(server.call_tool, "set_gap", {"element": 0, "gap_mm": 150.0})
+    changed = call(server, "get_open_tolerance_report", {})
+    assert changed["stale"] is True and "lenses" in changed["stale_reason"]

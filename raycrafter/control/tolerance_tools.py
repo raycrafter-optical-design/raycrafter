@@ -14,9 +14,15 @@ from __future__ import annotations
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from raycrafter.control.tolerance_report_view import (
+    ReportSnapshot,
+    ReportSource,
+    describe_open_report,
+    without_builds,
+)
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.perturbation import ERROR_KINDS, SOURCE_KEY, errors_from_plain
-from raycrafter.core.state import OpticalState
+from raycrafter.core.state import OpticalState, state_to_dict
 from raycrafter.core.tolerance_advice import advise, result_and_advice
 from raycrafter.core.tolerance_analyses import evaluate_errors, run_tolerance_analysis
 from raycrafter.core.tolerances import (
@@ -31,6 +37,9 @@ class ToleranceTools:
     """The tolerance set, analysis and report, for ``DesignTools`` to inherit."""
 
     model: OpticalModel
+    # Where the front end keeps its latest tolerance report (set by the window's ``AgentLink``
+    # and the MCP server); None: it keeps none.
+    report_source: ReportSource | None = None
 
     if TYPE_CHECKING:  # provided by DesignTools
 
@@ -203,9 +212,26 @@ class ToleranceTools:
             element_tolerances,
         )
         data = result_and_advice(run_tolerance_analysis(state, monte_carlo=monte_carlo))
-        if not include_builds and data["monte_carlo"] is not None:
-            del data["monte_carlo"]["per_build"]
-        return data
+        return data if include_builds else without_builds(data)
+
+    def get_open_tolerance_report(self, include_builds: bool = False) -> dict:
+        """The tolerance report the user has open, to discuss it with them: what it shows,
+        without running anything (instant). With the window open it is the report of the last
+        Analyse > Tolerance analysis run in it; without, the last finished background job
+        (start_tolerance_analysis) of this server. Only the latest one is kept.
+
+        report_open false: there is none (message says what to do, or that a run is under way).
+        Otherwise stale says the design (or its tolerance set) has changed since the report was
+        made, so its numbers describe an earlier design: stale_reason says what changed, and
+        you should say so to the user before relying on them. result is exactly what
+        run_tolerance_analysis returns: tolerance_set (every setting used: each lens's
+        tolerances, compensators, builds, seed, wavelengths, strehl_drop), advice (verdict,
+        holders to tighten or relax, shims), sensitivity (each error's cost, worst first),
+        holder_spec, nominal and monte_carlo (percentiles, yield, min, max). include_builds
+        adds every build's values (monte_carlo.per_build): long, only if you need them.
+        """
+        snapshot = self.report_source() if self.report_source is not None else ReportSnapshot()
+        return describe_open_report(snapshot, state_to_dict(self.model.state), include_builds)
 
     def evaluate_errors(
         self, errors: dict[str, dict[str, float]], compensator_gaps: list[int] | None = None

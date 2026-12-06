@@ -1,0 +1,178 @@
+"""What an agent is told about the tolerance report a user has open (#295).
+
+The window (``raycrafter.gui.tolerance_actions``) and the MCP server's background jobs
+(``raycrafter.control.tolerance_jobs``) each keep the numbers of their latest finished analysis
+as an ``OpenToleranceReport``. ``DesignTools.get_open_tolerance_report`` turns it into the answer
+with ``describe_open_report``: the analysis's numbers in the same format as
+``run_tolerance_analysis`` and ``tolerance_result`` (``tolerance_advice.result_and_advice``; the
+one place that drops every build's values is ``without_builds``), saying whether the design has
+changed since (``stale``) or that there is no report. Nothing is recomputed: the answer is a
+copy of what was kept, so it is cheap. No Qt, no MCP library.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from dataclasses import dataclass
+
+NO_REPORT_MESSAGE = (
+    "No tolerance report is open: none has been made in this session. In the window, run "
+    "Analyse > Tolerance analysis; or run run_tolerance_analysis or start_tolerance_analysis "
+    "(then the result is yours, not the user's)."
+)
+
+# What a change in each part of the design (a key of ``state_to_dict``) is called in a
+# ``stale_reason``. A part not listed here changes no tolerance number (which field is
+# selected, how many rays are drawn, the colours, the detector, names), so it is no reason.
+_CHANGE_WORDS = {
+    "elements": "the lenses, apertures or mirrors (what, where or how they are placed)",
+    "fields": "the fields (beams or object points)",
+    "image_z": "the image plane's distance",
+    "image_tangential_radius_mm": "the image surface",
+    "image_sagittal_radius_mm": "the image surface",
+    "image_semi_aperture_mm": "the image surface",
+    "source_z": "the source plane",
+    "source_medium": "the medium at the source",
+    "scan_mirror": "the scan mirror",
+    "beam_profile": "the beam profile",
+    "gaussian_fill_factor": "the beam profile",
+    "fields_fill_stop": "the fields filling the stop",
+    "stop_fill_fraction": "the fields filling the stop",
+    "evaluation_plane_separate": "the evaluation plane",
+    "evaluation_z": "the evaluation plane",
+    "tolerances": "the tolerance set (get_tolerances)",
+}
+# Of each element, its label and whether it is the back aperture change no number.
+_ELEMENT_KEYS_THAT_CHANGE_NOTHING = ("label", "is_back_aperture")
+
+
+@dataclass(frozen=True)
+class OpenToleranceReport:
+    """The numbers of one finished tolerance analysis, and the design it was made for.
+
+    Parameters
+    ----------
+    result : dict
+        ``tolerance_advice.result_and_advice`` of the analysis, with every build's values.
+    design : dict
+        The design it ran on, as ``state_to_dict`` data (to tell if it has changed since).
+    made_at : str
+        When the run started, ISO 8601, local time.
+    source : str
+        Where it was made: "window" (Analyse > Tolerance analysis) or "background job <id>".
+    file : str or None
+        The HTML page written for the window's run; None for a job.
+    title : str
+        The design's name when it ran (empty if never saved).
+    """
+
+    result: dict
+    design: dict
+    made_at: str
+    source: str
+    file: str | None = None
+    title: str = ""
+
+
+@dataclass(frozen=True)
+class ReportSnapshot:
+    """What a front end holds: its latest finished report, if any, and a note on a run under way
+    (for instance "37 % done: Monte Carlo builds"), if any."""
+
+    report: OpenToleranceReport | None = None
+    running: str | None = None
+
+
+# How a ``DesignTools`` finds out what its front end holds.
+ReportSource = Callable[[], ReportSnapshot]
+
+
+def without_builds(result: dict) -> dict:
+    """A tolerance result without every build's values (``monte_carlo["per_build"]``); the
+    percentiles, yields, minima and maxima stay. The input is not changed."""
+    monte_carlo = result.get("monte_carlo")
+    if monte_carlo is None or "per_build" not in monte_carlo:
+        return result
+    return {**result, "monte_carlo": {k: v for k, v in monte_carlo.items() if k != "per_build"}}
+
+
+def design_changes(then: dict, now: dict) -> list[str]:
+    """The parts of a design (keys of ``state_to_dict``) that differ in a way that changes the
+    tolerance numbers, in the order of ``_CHANGE_WORDS``; empty if there is none."""
+    return [
+        key
+        for key in _CHANGE_WORDS
+        if _comparable(key, then.get(key)) != _comparable(key, now.get(key))
+    ]
+
+
+def stale_reason(changed: list[str]) -> str:
+    """Why a report is out of date, in words, from ``design_changes``."""
+    parts = list(dict.fromkeys(_CHANGE_WORDS[key] for key in changed))
+    return "Changed since the report was made: " + "; ".join(parts) + "."
+
+
+def describe_open_report(
+    snapshot: ReportSnapshot, design_now: dict, include_builds: bool = False
+) -> dict:
+    """The answer of ``get_open_tolerance_report``.
+
+    Parameters
+    ----------
+    snapshot : ReportSnapshot
+        What the front end holds.
+    design_now : dict
+        The design as it is now, ``state_to_dict`` data.
+    include_builds : bool
+        True to give every build's values (``monte_carlo["per_build"]``) too; it is a long
+        list, so by default only the percentiles, yields, minima and maxima.
+
+    Returns
+    -------
+    dict
+        ``report_open`` (False: ``message`` says why; True: the rest). With a report: ``stale``
+        (and ``stale_reason``, ``changed``), ``made_at``, ``source``, ``report_file``, ``title``,
+        ``builds_included``, and ``result``, the numbers in the format of
+        ``run_tolerance_analysis``. ``running``, when an analysis is under way.
+    """
+    report, running = snapshot.report, snapshot.running
+    if report is None:
+        message = NO_REPORT_MESSAGE
+        if running is not None:
+            message = (
+                f"An analysis is running ({running}); its report is not finished: ask again "
+                "when it is."
+            )
+        return {"report_open": False, "message": message}
+    changed = design_changes(report.design, design_now)
+    has_builds = (report.result.get("monte_carlo") or {}).get("per_build") is not None
+    answer: dict = {
+        "report_open": True,
+        "stale": bool(changed),
+        "stale_reason": stale_reason(changed) if changed else None,
+        "changed": changed,
+        "made_at": report.made_at,
+        "source": report.source,
+        "report_file": report.file,
+        "title": report.title,
+        "builds_included": include_builds and has_builds,
+        "result": report.result if include_builds else without_builds(report.result),
+    }
+    if include_builds and not has_builds:
+        answer["note"] = (
+            "This report has no per-build values (there was no Monte Carlo, or the background "
+            "job was started without include_builds)."
+        )
+    if running is not None:
+        answer["running"] = f"Another analysis is running ({running})."
+    return answer
+
+
+def _comparable(key: str, value: object) -> object:
+    """A part of a design as compared: without what changes no number (elements' labels)."""
+    if key == "elements" and isinstance(value, list):
+        return [
+            {k: v for k, v in element.items() if k not in _ELEMENT_KEYS_THAT_CHANGE_NOTHING}
+            for element in value
+        ]
+    return value

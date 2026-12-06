@@ -187,7 +187,12 @@ def _tolerance_job_tools(
             ),
             element_tolerances,
         )
-        job_id = jobs.start(state_to_dict(state), monte_carlo, include_builds)
+        job_id = jobs.start(
+            state_to_dict(state),
+            monte_carlo,
+            include_builds,
+            design_before_changes=state_to_dict(scratch.model.state),
+        )
         return {"connected_to": connected_to, **jobs.status(job_id)}
 
     def tolerance_status(job_id: str) -> dict:
@@ -232,6 +237,7 @@ def build_server(
             tool = _image_simulation_tool(tool)
         server.add_tool(_report_value_errors(tool), name=tool_name)
     jobs = ToleranceJobs()
+    tools.report_source = jobs.report_snapshot  # with no window: the jobs' latest result (#295)
     for job_tool in _tolerance_job_tools(tools, link_client, jobs):
         server.add_tool(_report_value_errors(job_tool), name=job_tool.__name__)
     server.tolerance_jobs = jobs  # type: ignore[attr-defined]  # so that a test can look

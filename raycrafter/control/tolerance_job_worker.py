@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from typing import TextIO
 
+from raycrafter.control.tolerance_report_view import without_builds
 from raycrafter.core.state import state_from_dict
 from raycrafter.core.tolerance_advice import result_and_advice
 from raycrafter.core.tolerance_analyses import run_tolerance_analysis
@@ -29,9 +30,7 @@ def _answer(request: dict, replies: TextIO) -> dict:
     except ValueError as error:  # the design cannot be toleranced; the message says why
         return {"refused": str(error)}
     data = result_and_advice(result)
-    if not request["include_builds"] and data["monte_carlo"] is not None:
-        del data["monte_carlo"]["per_build"]
-    return {"result": data}
+    return {"result": data if request["include_builds"] else without_builds(data)}
 
 
 def serve(requests: TextIO, replies: TextIO) -> None:

@@ -123,7 +123,9 @@ report_3d, black_box_stamp, window, apertures, fold_mirrors, windows_media, dete
   saved), written by the worker as the Monte Carlo goes and opened in the browser at its first
   page; cancel leaves it marked stopped. Analyse > Saved tolerance reports: a submenu of the
   design's reports, newest first (`saved_reports`, `fill_saved_reports_menu` on the menu's
-  `aboutToShow`), greyed out while there are none.
+  `aboutToShow`), greyed out while there are none. The last finished run's numbers are kept
+  (`open_report`, `report_snapshot`) for the agents' `get_open_tolerance_report` (#295,
+  scripting.md); `AgentLink` wires it.
 - `image_simulation_window`: `ImageSimulationWindow` (View > Image simulation, #125): traces
   on Render, then renders in a `QThread` (numpy only) with a progress bar (the one button reads
   Stop meanwhile); marked

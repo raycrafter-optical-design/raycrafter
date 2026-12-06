@@ -16,7 +16,9 @@ import threading
 import time
 import uuid
 from dataclasses import dataclass, field
+from datetime import datetime
 
+from raycrafter.control.tolerance_report_view import OpenToleranceReport, ReportSnapshot
 from raycrafter.worker_process import WorkerProcess, worker_command
 
 WORKER_COMMAND = worker_command("raycrafter.control.tolerance_job_worker")
@@ -30,6 +32,8 @@ class _Job:
 
     job_id: str
     worker: WorkerProcess
+    design: dict  # the design it was started on (``state_to_dict`` data), before this run's changes
+    started_at: str = field(default_factory=lambda: datetime.now().isoformat(timespec="seconds"))
     started: float = field(default_factory=time.monotonic)
     finished: float | None = None
     state: str = "running"  # running, done, failed or cancelled
@@ -48,9 +52,18 @@ class ToleranceJobs:
         atexit.register(self.close)
 
     def start(
-        self, state_data: dict, monte_carlo: bool = True, include_builds: bool = False
+        self,
+        state_data: dict,
+        monte_carlo: bool = True,
+        include_builds: bool = False,
+        design_before_changes: dict | None = None,
     ) -> str:
         """Start an analysis of a design (``state_to_dict`` data) and return its job id.
+
+        ``design_before_changes`` is the design as it was before the tolerance settings this
+        run changed (they are the run's own, not the design's): ``get_open_tolerance_report``
+        compares the design with it to tell if the result is out of date. ``state_data`` if
+        omitted.
 
         Raises
         ------
@@ -64,7 +77,9 @@ class ToleranceJobs:
                     "(tolerance_status) or cancel one (cancel_tolerance_analysis)"
                 )
             job = _Job(
-                uuid.uuid4().hex[:8], WorkerProcess(WORKER_COMMAND, "The analysis process stopped")
+                uuid.uuid4().hex[:8],
+                WorkerProcess(WORKER_COMMAND, "The analysis process stopped"),
+                design_before_changes if design_before_changes is not None else state_data,
             )
             self._jobs[job.job_id] = job
             for old in [j for j in self._jobs.values() if j.state != "running"][:-MAX_KEPT_JOBS]:
@@ -118,6 +133,28 @@ class ToleranceJobs:
                 raise ValueError(f"Job {job_id} {job.state}: {job.error or 'no result'}")
             assert job.result is not None
             return job.result
+
+    def report_snapshot(self) -> ReportSnapshot:
+        """The newest finished job as an open report (``get_open_tolerance_report`` when no
+        window is open), and a note on the running ones, if any."""
+        with self._lock:
+            done = [job for job in self._jobs.values() if job.state == "done"]
+            running = [job for job in self._jobs.values() if job.state == "running"]
+            report = None
+            if done:
+                job = max(done, key=lambda job: job.finished or 0.0)
+                assert job.result is not None
+                report = OpenToleranceReport(
+                    job.result,
+                    job.design,
+                    job.started_at,
+                    f"background job {job.job_id}",
+                )
+            note = None
+            if running:
+                newest = running[-1]
+                note = f"job {newest.job_id}, {100 * newest.fraction:.0f} % done: {newest.text}"
+        return ReportSnapshot(report, note)
 
     def cancel(self, job_id: str) -> dict:
         """Stop a running job (its worker is killed) and return its status; a job that has

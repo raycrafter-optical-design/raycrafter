@@ -37,6 +37,7 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
+from raycrafter.control.tolerance_report_view import OpenToleranceReport, ReportSnapshot
 from raycrafter.core.state import state_to_dict
 from raycrafter.core.tolerance_set import MAX_MONTE_CARLO_BUILDS
 from raycrafter.core.tolerances import (
@@ -236,6 +237,7 @@ class _Signals(QObject):
     progress = pyqtSignal(float, str)
     page_written = pyqtSignal(int)  # the report has been (re)written, with this many builds
     finished = pyqtSignal(bool, str)  # whether it ran to the end, and what went wrong if not
+    numbers = pyqtSignal(object)  # every number of the finished analysis, just before finished
 
 
 class ToleranceActions:
@@ -255,10 +257,19 @@ class ToleranceActions:
         self.cancelled = False
         self.report: Path | None = None  # the report of the run under way, or the last run
         self.report_builds: int | None = None  # how many builds its page holds; None: none yet
+        # The numbers of the last finished run (None while a run is under way, after a cancelled
+        # or failed one, and before any), kept for the agents' get_open_tolerance_report (#295).
+        self.open_report: OpenToleranceReport | None = None
+        self._run_design: dict = {}  # the design the run under way was started on
+        self._run_title = ""
+        self._run_started = datetime.now()
+        self._fraction = 0.0  # how far the run under way is, and what it is doing
+        self._doing = ""
         self.signals = _Signals()
         self.signals.progress.connect(self._show_progress)
         self.signals.page_written.connect(self._page_written)
         self.signals.finished.connect(self._finished)
+        self.signals.numbers.connect(self._keep_numbers)
         self.folder_for_unsaved = Path(tempfile.mkdtemp(prefix="raycrafter_tolerance_"))
 
     @property
@@ -323,8 +334,11 @@ class ToleranceActions:
         if self.process is None:
             self.process = ToleranceProcess()
         self.cancelled = False
-        self.report = report_path(model.project_path, self.folder_for_unsaved, datetime.now())
+        self._run_started = datetime.now()
+        self.report = report_path(model.project_path, self.folder_for_unsaved, self._run_started)
         self.report_builds = None
+        self.open_report, self._run_design, self._run_title = None, state_data, title
+        self._fraction, self._doing = 0.0, "Starting"
         self.progress = QProgressDialog("Starting", "Cancel", 0, PROGRESS_STEPS, self.window)
         self.progress.setWindowTitle("Tolerance analysis")
         self.progress.setWindowModality(Qt.WindowModality.NonModal)
@@ -335,7 +349,7 @@ class ToleranceActions:
 
         def run() -> None:
             try:
-                process.run(
+                result = process.run(
                     state_data,
                     title,
                     path,
@@ -346,6 +360,7 @@ class ToleranceActions:
             except (ValueError, RuntimeError, OSError) as error:
                 signals.finished.emit(False, str(error))
             else:
+                signals.numbers.emit(result)
                 signals.finished.emit(True, "")
 
         threading.Thread(target=run, name="tolerance analysis", daemon=True).start()
@@ -381,7 +396,27 @@ class ToleranceActions:
             )
         )
 
+    def report_snapshot(self) -> ReportSnapshot:
+        """What the agents may read of the window's tolerance report: its last finished run,
+        or a note on the run under way (``get_open_tolerance_report``, #295)."""
+        running = f"{100 * self._fraction:.0f} % done: {self._doing}" if self.is_running else None
+        return ReportSnapshot(self.open_report, running)
+
+    def _keep_numbers(self, result: dict) -> None:
+        """Keep the numbers of the run that has just finished, for ``report_snapshot``."""
+        if self.cancelled or self.report is None:
+            return
+        self.open_report = OpenToleranceReport(
+            result,
+            self._run_design,
+            self._run_started.isoformat(timespec="seconds"),
+            "window",
+            str(self.report),
+            self._run_title,
+        )
+
     def _show_progress(self, fraction: float, text: str) -> None:
+        self._fraction, self._doing = fraction, text
         if self.progress is not None:
             self.progress.setLabelText(text)
             self.progress.setValue(round(fraction * PROGRESS_STEPS))

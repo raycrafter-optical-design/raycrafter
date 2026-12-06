@@ -1,14 +1,20 @@
 """GUI tests: Analyse > Tolerance analysis and its saved reports (#252)."""
 
+import json
 import re
+import threading
 import time
 from datetime import datetime
 from pathlib import Path
 
+import anyio
 import pytest
 from PyQt6.QtWidgets import QApplication, QDialog, QMessageBox
 
+from raycrafter.control.link import LinkClient
+from raycrafter.core.model import OpticalModel
 from raycrafter.gui import tolerance_actions
+from raycrafter.gui.agent_link import AgentLink
 from raycrafter.gui.main_window import MainWindow
 from raycrafter.gui.tolerance_actions import (
     AUTO_PICK,
@@ -16,6 +22,7 @@ from raycrafter.gui.tolerance_actions import (
     ToleranceDialog,
     report_path,
 )
+from raycrafter.mcp_server.server import build_server
 
 
 def view_menu_texts(window: MainWindow) -> list[str]:
@@ -112,3 +119,72 @@ def test_a_design_that_cannot_be_toleranced_is_explained(application, monkeypatc
     monkeypatch.setattr(QMessageBox, "information", lambda *args: told.append(args[2]))
     window.tolerancing.open_dialog()
     assert told and "lens" in told[0]
+
+
+def read_report_through_mcp(application, server, **arguments) -> dict:
+    """Call the MCP tool from a thread, as the MCP server process does, while Qt runs events."""
+    outcome = {}
+
+    def call() -> None:
+        outcome["result"] = anyio.run(server.call_tool, "get_open_tolerance_report", arguments)
+
+    thread = threading.Thread(target=call)
+    thread.start()
+    while thread.is_alive():
+        application.processEvents()
+        time.sleep(0.005)
+    thread.join()
+    return json.loads(outcome["result"].content[0].text)
+
+
+def test_an_agent_reads_the_open_tolerance_report_and_is_told_when_it_is_stale(
+    application, monkeypatch, tmp_path
+):
+    """#295: no report, a run under way, the finished report, then a changed design."""
+    window = MainWindow()
+    window.model.add_field()
+    window.model.state.fields[1].angle_deg = 1.0
+    window.model.autofocus()
+    window.model.set_tolerances(included_tolerances=["decentre_mm"])
+    endpoint_path = tmp_path / "agent_link.json"
+    agent_link = AgentLink(window, endpoint_path)
+    agent_link.start()
+    server = build_server(OpticalModel(), LinkClient(endpoint_path))
+    try:
+        none = read_report_through_mcp(application, server)
+        assert none["connected_to"] == "window" and none["report_open"] is False
+
+        def accept_with_few_builds(dialog: ToleranceDialog) -> QDialog.DialogCode:
+            dialog.builds.setValue(3)
+            return QDialog.DialogCode.Accepted
+
+        monkeypatch.setattr(ToleranceDialog, "exec", accept_with_few_builds)
+        monkeypatch.setattr(tolerance_actions.webbrowser, "open", lambda url: None)
+        window.tolerancing.open_dialog()
+        under_way = read_report_through_mcp(application, server)
+        assert under_way["report_open"] is False and "running" in under_way["message"]
+        deadline = time.monotonic() + 120.0
+        while window.tolerancing.is_running and time.monotonic() < deadline:
+            QApplication.processEvents()
+            time.sleep(0.05)
+        window.tolerancing.stop()
+
+        answer = read_report_through_mcp(application, server)
+        assert answer["connected_to"] == "window" and answer["report_open"] is True
+        assert answer["stale"] is False and answer["source"] == "window"
+        assert answer["report_file"] == str(window.tolerancing.report)
+        shown = answer["result"]
+        assert shown["tolerance_set"]["monte_carlo_builds"] == 3
+        assert shown["tolerance_set"]["included_tolerances"] == ["decentre_mm"]
+        assert shown["sensitivity"] and shown["advice"]["quality"]
+        assert shown["monte_carlo"]["builds"] == 3 and "per_build" not in shown["monte_carlo"]
+        with_builds = read_report_through_mcp(application, server, include_builds=True)
+        assert len(with_builds["result"]["monte_carlo"]["per_build"]["worst_strehl"]) == 3
+
+        window.model.set_tolerances(decentre_mm=0.2)  # the user changes the design afterwards
+        stale = read_report_through_mcp(application, server)
+        assert stale["stale"] is True and "tolerance set" in stale["stale_reason"]
+        assert stale["result"]["advice"] == answer["result"]["advice"]  # what was made
+    finally:
+        agent_link.stop()
+        window.close()

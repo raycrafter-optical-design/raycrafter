@@ -75,6 +75,15 @@ class ToleranceMethods:
         ``reset`` its own values are cleared first. Returns ``tolerances()``."""
         return self._call("set_element_tolerances", element=element, reset=reset, **values)
 
+    def open_tolerance_report(self, include_builds: bool = False) -> dict:
+        """The tolerance report open in the window, as the agent tool
+        ``get_open_tolerance_report`` gives it: ``report_open``, ``stale`` (the design has
+        changed since) and ``result`` (the numbers of ``run_tolerance_analysis``). Connected
+        only: a headless ``Bench`` has no window, so ``report_open`` is False (keep the
+        ``tolerance_analysis`` result you made yourself). ``include_builds`` adds every
+        build's values."""
+        return self._call("get_open_tolerance_report", include_builds=include_builds)
+
     def tolerance_analysis(
         self,
         monte_carlo: bool = True,
