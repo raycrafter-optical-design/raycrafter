@@ -26,6 +26,9 @@ integration `test_tool_process`; gui `test_window` (agent edits the open window)
   `list_window_options` (#189); `window_properties` gives `get_design` each lens's `is_window` /
   `window`. Bench side: `raycrafter.window_methods` (`ElementInfo.is_window`, `window_material`,
   `window_coating`; size is `clear_diameter_mm` / `thickness_mm`). A window stays `type` "lens".
+- Black box (#266): a Whitebox part is a lens (`type` "lens", vendor "Whitebox"); its refusals
+  (beam wavelength, media beside it, flip, Plossl) are the core's `ValueError`s. Rays outside its
+  fit: `get_summary`'s and `DesignSummary`'s `warnings` (`c.black_box_notes.black_box_warnings`).
 - `ct.medium_tools`: `DesignTools` mixin: `set_gap_medium` (the gap behind an element; behind the
   last one the image gap), `set_source_medium`, `list_media` (#189). `get_design` gives each
   element's `medium_after`, `source.medium` and `image_medium` (`medium_properties`). Bench side:
