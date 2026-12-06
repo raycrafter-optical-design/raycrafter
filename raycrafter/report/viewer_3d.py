@@ -40,13 +40,33 @@ def json_for_script(data: object) -> str:
     return json.dumps(data, separators=(",", ":"), allow_nan=False).replace("</", "<\\/")
 
 
+# What the layer buttons switch, by the kinds of scene object (``core.scene``) each holds.
+LAYERS = {
+    "Optics": ("lens", "aperture", "mirror", "detector"),
+    "Rays": ("rays",),
+    "Planes": ("plane",),
+    "Axis": ("axis",),
+}
+
+
 def viewer_html() -> str:
-    """The view itself: its buttons and the box the scene is drawn in."""
+    """The view itself: its buttons (standard views, layers, a section cut, a snapshot) and the
+    box the scene is drawn in."""
     buttons = "".join(
         f'<button type="button" data-view="{name}">{name}</button>' for name in STANDARD_VIEWS
     )
+    layers = "".join(
+        f'<button type="button" class="layer" data-layer="{" ".join(kinds)}" aria-pressed="true">{name}</button>'
+        for name, kinds in LAYERS.items()
+    )
+    tools = (
+        '<label class="section-cut" title="Cut the scene away from one side, to look inside">'
+        'Section <input type="range" id="section-cut" min="0" max="100" value="100"></label>'
+        '<button type="button" id="snapshot" title="Save the view as a picture">Snapshot</button>'
+    )
     return (
-        f'<div class="views">{buttons}</div>'
+        f'<div class="views"><span class="group">{buttons}</span>'
+        f'<span class="group">{layers}</span><span class="group">{tools}</span></div>'
         '<div id="viewer3d"><p id="viewer3d-message">Loading the 3D view…</p></div>'
     )
 

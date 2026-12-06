@@ -84,6 +84,7 @@ from raycrafter.report import (
     figures,
     footprint_figures,
     report_header,
+    report_linked,
     report_page,
     report_sections,
     viewer_3d,
@@ -574,6 +575,14 @@ def build_report_html(model: OpticalModel, title: str = "") -> str:
             with_help=False,
         ),
         card_html(
+            "parts",
+            "Parts",
+            "Rest on a lens in the ray diagram to read it here; click to pick it",
+            report_linked.parts_table_html(state),
+            "span-6",
+            with_help=False,
+        ),
+        card_html(
             "view_3d",
             "3D view",
             "Drag to rotate &middot; scroll to zoom &middot; right-drag to pan",
@@ -859,11 +868,7 @@ def build_report_html(model: OpticalModel, title: str = "") -> str:
             has_image=has_image,
             summary=summary,
             f_number=f_number,
-            field_of_view=(
-                field_of_view_text(footprint)
-                if off_axis and not footprint.unavailable_reason
-                else ""
-            ),
+            footprint=footprint if off_axis and not footprint.unavailable_reason else None,
             sweep=sweep,
             transmission=transmission,
             ideal_only=ideal_only,
@@ -878,6 +883,7 @@ def build_report_html(model: OpticalModel, title: str = "") -> str:
         notes=collimated_note + crossing_note,
         sections=parts,
         section_names=part_names,
+        legend=report_linked.field_legend_html(state),
         explanation_json=explanation_json,
         scene_scripts=viewer_3d.scripts_html(model.build_scene()),
     )

@@ -162,3 +162,16 @@ def test_the_transmission_indicator_states_its_thresholds():
     assert (
         result.status == BEYOND and "60.0%" in result.sentence and "90% or more" in result.sentence
     )
+
+
+def test_the_field_of_view_tile_is_the_angle_over_one_image_field_size_when_x_and_y_agree():
+    equal = SimpleNamespace(
+        max_angle_deg=11.0, field_of_view_x_mm=28.3401, field_of_view_y_mm=28.3399
+    )
+    assert report_header.field_of_view_tile(equal) == ("±11°", "28.3 mm image field")
+    unequal = SimpleNamespace(max_angle_deg=2.5, field_of_view_x_mm=3.4921, field_of_view_y_mm=1.0)
+    assert report_header.field_of_view_tile(unequal) == ("±2.5°", "x 3.49 × y 1 mm image field")
+    blocked = SimpleNamespace(
+        max_angle_deg=2.0, field_of_view_x_mm=float("nan"), field_of_view_y_mm=float("nan")
+    )
+    assert report_header.field_of_view_tile(blocked)[1] == "chief ray blocked"

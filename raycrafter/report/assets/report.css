@@ -238,3 +238,33 @@ details.spec .chips { margin: 12px 0 0; }
 @media (max-width: 960px) { .hero-grid { grid-template-columns: minmax(0, 1fr); } }
 @media print { .indicator a, .kpi { break-inside: avoid; } details.spec:not([open]) .chips { display: flex; } }
 .kpi .v.long { font-size: 17px; line-height: 1.35; }
+
+/* Stage 5: the row of fields, the parts table, the 3D controls. */
+nav.sections { flex-wrap: wrap; }
+.field-legend { flex: 1 0 100%; display: flex; flex-wrap: wrap; gap: 6px; padding: 2px 0 2px; }
+.field-chip { display: inline-flex; align-items: center; gap: 7px; padding: 2px 11px 2px 8px; border: 1px solid var(--page-rule);
+  border-radius: 999px; background: transparent; color: var(--page-text); font: inherit; font-size: 12.5px; cursor: pointer; }
+.field-chip small { color: var(--page-muted); font-size: 11.5px; }
+.field-chip .swatch { width: 10px; height: 10px; border-radius: 50%; }
+.field-chip[aria-pressed="false"] { opacity: .5; text-decoration: line-through; }
+.field-chip:hover, .field-chip:focus-visible { border-color: var(--page-muted); outline: none; }
+.part { scroll-margin-top: 96px; }
+.linked.field-hidden { display: none; }
+.linked.field-dim { opacity: .12; }
+.linked[data-element] { cursor: pointer; }
+.linked.hot { filter: drop-shadow(0 0 2.5px var(--accent)); }
+.linked.picked { filter: drop-shadow(0 0 3px var(--accent)) drop-shadow(0 0 1px var(--accent)); }
+.table-scroll { overflow-x: auto; }
+table.parts td.num, table.parts th:first-child { color: var(--muted); width: 2em; }
+tr.part-row { cursor: pointer; }
+tr.part-row.hot td, tr.part-row:focus-visible td { background: var(--surface); }
+tr.part-row.picked td { background: var(--info-bg); }
+tr.part-row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+#part-tip { position: fixed; z-index: 30; max-width: 380px; padding: 6px 10px; border-radius: 8px; background: var(--hero);
+  color: var(--hero-text); font-size: 12.5px; pointer-events: none; box-shadow: 0 4px 14px var(--shadow); }
+.views { flex-wrap: wrap; align-items: center; gap: 6px 14px; }
+.views .group { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.views button[aria-pressed="false"] { opacity: .55; text-decoration: line-through; }
+.section-cut { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); }
+.section-cut input { width: 90px; }
+@media print { .field-legend, #part-tip { display: none; } }

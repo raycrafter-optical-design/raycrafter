@@ -4,7 +4,7 @@
 `r.*` (incl. `r/assets/`: three.js 0.160.0), `c.scene`, `c.plot_geometry`, `c.fold_path`,
 `c.folded_drawing`. GUI ends:
 `g.report_actions`, `g.view_3d` (gui.md).
-Tests: unit `test_report_header` `test_report_sections` `test_chart_specs` `test_scene` `test_plot_geometry` `test_fold_path` `test_folded_drawing` `test_black_box_stamp` `test_live_report`
+Tests: unit `test_report_linked` `test_report_header` `test_report_sections` `test_chart_specs` `test_scene` `test_plot_geometry` `test_fold_path` `test_folded_drawing` `test_black_box_stamp` `test_live_report`
 `test_view_3d`;
 integration `test_report.py` `test_report_browser.py` (playwright, skipped without a browser) `test_tolerance_run.py` (tolerance report, worker, Monte Carlo); gui `test_report_3d`.
 
@@ -68,6 +68,15 @@ integration `test_report.py` `test_report_browser.py` (playwright, skipped witho
   folded "Specification". The RMS/Airy numbers follow the evaluation plane as before (`plane_note`). Ideal-lens-only
   designs grey the spot, focus, Strehl and transmission indicators. An analysis that means nothing
   (`analysis_card_html` with a reason) is one dashed line: name + reason.
+- Linking (stage 5): `r.linking` (matplotlib gids `field-N` / `element-N` on the ray diagram, spot and detector
+  drawings; `figure_to_inline_svg` turns them into `<g class="linked" data-field|data-element>`), `r.report_linked`
+  (`parts_table_html` = the "Parts" card from state + `replacement.focal_length_mm`, `field_legend_html` = the row of
+  field chips in the sticky bar, only with 2+ fields), `assets/linked.js` (chip click hides a field in every plot and
+  tells the 3D view through `globalThis.raycrafterHiddenFields` + the `raycrafter:fields` event; hover on a chip dims
+  the other fields; hover/click a lens or table row = tooltip + picked state). 3D (`viewer_3d.LAYERS`, `viewer3d.js`):
+  layer toggles by scene-object kind, a section cut (clipping plane across the bench's x), snapshot (PNG). Not done:
+  pan/zoom of the ray diagram, a ray-subset slider, wavelength chips (the plots with one series per wavelength keep
+  their own legend), the footprint at a picked surface.
 - `r.charts` + `r.chart_specs` + `assets/charts.js` (report redesign stage 4): the report's curves. A
   `charts.Chart` (series, reference lines, ranges; `chart_html` writes it as JSON in `<div class="chart">`) is made
   by `chart_specs.*_chart` from the same core result, ranges and colours as the matplotlib `draw_*` it replaces on
@@ -219,3 +228,9 @@ D: top of the report = 3-6 key numbers + 6 indicators (spot vs Airy 1x/3x, focus
 worst Strehl vs 0.8/0.5, light through 99%/90%, stops, transmission 90%/70%); the chips fold under "Specification".
 Thresholds are mine, named in `report_header.py` and quoted in each sentence so Rob can change them.
 W: Rob (via orchestrator): informational, rule and threshold in the sentence, grey where meaningless, never advice.
+
+### 261206 Report redesign, stage 5: linked fields, parts table, 3D layers
+D: fields are a row of chips under the section bar; ray diagram, spot, detector drawings and 3D rays follow them; a
+Parts table + hover/click on lenses; 3D gets layer toggles, a section slider and a snapshot. Matplotlib stays for the
+ray diagram (tagged), so no pan/zoom yet. Field of view tile is now "±11°" over "28.3 mm image field" (3 sig. figs).
+W: orchestrator asked for the readable field-of-view tile after stage 3; plan stage 5 in PLAN.md.

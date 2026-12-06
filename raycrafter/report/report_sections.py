@@ -19,7 +19,7 @@ SECTIONS = (
     ("glass", "Glass"),
 )
 CARDS_OF_SECTION = {
-    "layout": ("tutorial", "rays", "beam_crossing", "view_3d"),
+    "layout": ("tutorial", "rays", "parts", "beam_crossing", "view_3d"),
     "image": ("spot", "through_focus", "mtf", "ray_fan", "focal_rays"),
     "field": ("field", "footprint", "rms_vs_field", "vignetting", "grid_distortion", "distortion"),
     "wavefront": (
@@ -88,9 +88,9 @@ def parts_html(
     return "".join(parts), names
 
 
-def nav_html(names: list[tuple[str, str]]) -> str:
+def nav_html(names: list[tuple[str, str]], legend: str = "") -> str:
     """The bar of section names that stays at the top of the window; it also holds the
-    theme and print buttons (``report.js``)."""
+    theme and print buttons (``report.js``) and, under them, the row of fields (``legend``)."""
     links = "".join(
         f'<a href="#sec-{part_id}">{html.escape(title)}</a>' for part_id, title in names
     )
@@ -98,5 +98,5 @@ def nav_html(names: list[tuple[str, str]]) -> str:
         f'<nav class="sections" aria-label="Sections"><div class="links">{links}</div>'
         '<div class="tools"><button type="button" id="theme-toggle" title="Light or dark page">'
         'Theme</button><button type="button" id="print-button" title="Print or save as PDF">'
-        "Print</button></div></nav>"
+        f"Print</button></div>{legend}</nav>"
     )

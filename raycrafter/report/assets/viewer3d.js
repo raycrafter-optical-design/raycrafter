@@ -58,7 +58,12 @@ function show() {
   box.appendChild(renderer.domElement);
 
   const scene = new THREE.Scene();
-  for (const item of data.objects) scene.add(...drawingsOf(item));
+  const parts = [];  // each scene object with the drawings made of it
+  for (const item of data.objects) {
+    const drawings = drawingsOf(item);
+    scene.add(...drawings);
+    parts.push({ item, drawings });
+  }
   const bounds = new THREE.Box3().setFromObject(scene);
   const centre = bounds.getCenter(new THREE.Vector3());
   const size = bounds.getSize(new THREE.Vector3());
@@ -133,8 +138,53 @@ function show() {
     render();
   }
 
+  // What is shown: the layers (kinds of object) and, for rays, the fields chosen in the row of
+  // fields at the top of the page (report.js sets raycrafterHiddenFields and tells us).
+  const hiddenKinds = new Set();
+  function applyVisibility() {
+    const hiddenFields = globalThis.raycrafterHiddenFields || new Set();
+    for (const { item, drawings } of parts) {
+      const field = /^Field (\d+)$/.exec(item.name);
+      const hidden = hiddenKinds.has(item.kind) || (item.kind === 'rays' && field && hiddenFields.has(Number(field[1])));
+      for (const drawing of drawings) drawing.visible = !hidden;
+    }
+    render();
+  }
+  document.querySelectorAll('.layer').forEach(button => {
+    button.addEventListener('click', () => {
+      const on = button.getAttribute('aria-pressed') !== 'true';
+      button.setAttribute('aria-pressed', String(on));
+      for (const kind of button.dataset.layer.split(' ')) {
+        if (on) hiddenKinds.delete(kind); else hiddenKinds.add(kind);
+      }
+      applyVisibility();
+    });
+  });
+  window.addEventListener('raycrafter:fields', applyVisibility);
+
+  // A section cut: everything beyond the slider's position across the bench (its x) is clipped.
+  const cut = document.getElementById('section-cut');
+  const plane = new THREE.Plane(new THREE.Vector3(0, -1, 0), 0);
+  function applyCut() {
+    const share = Number(cut.value) / 100;
+    renderer.clippingPlanes = share >= 1 ? [] : [plane];
+    plane.constant = bounds.min.y + share * (bounds.max.y - bounds.min.y);
+    render();
+  }
+  if (cut) cut.addEventListener('input', applyCut);
+
+  const snapshot = document.getElementById('snapshot');
+  if (snapshot) snapshot.addEventListener('click', () => {
+    render();
+    const link = document.createElement('a');
+    link.download = 'raycrafter-3d.png';
+    link.href = renderer.domElement.toDataURL('image/png');
+    link.click();
+  });
+
   resize();
   restoreCamera();
+  applyVisibility();
   window.addEventListener('pagehide', saveCamera);
   new ResizeObserver(resize).observe(box);
   document.querySelectorAll('[data-view]').forEach(button => {

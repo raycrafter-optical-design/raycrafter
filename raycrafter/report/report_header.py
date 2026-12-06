@@ -18,7 +18,7 @@ from dataclasses import dataclass
 import numpy as np
 
 from raycrafter.core.analysis import SpotResult, airy_radius
-from raycrafter.core.plot_geometry import f_number_text, focal_length_text, rms_radius_text
+from raycrafter.core.plot_geometry import f_number_text, focal_length_text
 from raycrafter.core.wavefront import DIFFRACTION_LIMIT_STREHL
 
 # Thresholds, each "within" (the first) and "near" (the second); beyond the second is "beyond".
@@ -279,13 +279,26 @@ def kpi_html(label: str, value: str, note: str = "") -> str:
     )
 
 
+def field_of_view_tile(footprint) -> tuple[str, str]:
+    """The field of view as (the big value, the line under it): the half angle of the scan, and
+    the size of the image field, one number if x and y are equal (3 significant figures)."""
+    value = f"±{footprint.max_angle_deg:.3g}°"
+    sizes = [footprint.field_of_view_x_mm, footprint.field_of_view_y_mm]
+    if not np.isfinite(sizes).any():
+        return value, "chief ray blocked"
+    x, y = (f"{size:.3g}" if np.isfinite(size) else "blocked" for size in sizes)
+    if x == y:
+        return value, f"{x} mm image field"
+    return value, f"x {x} × y {y} mm image field"
+
+
 def key_numbers(
     spot: SpotResult,
     plane_note: str,
     has_image: bool,
     summary,
     f_number,
-    field_of_view: str,
+    footprint,
     sweep,
     transmission,
     ideal_only: bool = False,
@@ -294,7 +307,7 @@ def key_numbers(
     ratio to the Airy radius), worst Strehl ratio and transmission, those the design has.
 
     ``summary`` (first-order data) and ``f_number`` are None where the design has no focal
-    length or f-number worth quoting (an afocal system); ``field_of_view`` is "" for a design
+    length or f-number worth quoting (an afocal system); ``footprint`` is None for a design
     with every field on the axis.
     """
     tiles = []
@@ -309,15 +322,16 @@ def key_numbers(
         )
     if f_number is not None:
         tiles.append(kpi_html("f-number", html.escape(f_number_text(f_number))))
-    if field_of_view:
-        tiles.append(kpi_html("Field of view", html.escape(field_of_view)))
+    if footprint is not None:
+        value, note = field_of_view_tile(footprint)
+        tiles.append(kpi_html("Field of view", html.escape(value), note))
     if spot.has_light and not ideal_only:
         note = "at the evaluation plane" if plane_note else ""
         airy_mm = airy_radius(spot)
         if has_image and airy_mm is not None:
             ratio = f"{spot.rms_radius / airy_mm:.2g} × the Airy radius"
             note = f"{note}, {ratio}" if note else ratio
-        tiles.append(kpi_html("RMS spot radius", html.escape(rms_radius_text(spot, "µm")), note))
+        tiles.append(kpi_html("RMS spot radius", f"{spot.rms_radius * 1000:.3g} µm", note))
     worst = worst_strehl(sweep)
     if worst is not None and not math.isnan(worst[0]) and not ideal_only:
         tiles.append(kpi_html("Worst Strehl ratio", f"{worst[0]:.2f}", f"at {worst[1]:g}°"))

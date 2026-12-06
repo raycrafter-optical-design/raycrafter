@@ -22,6 +22,7 @@ def page_html(
     notes: str,
     sections: str,
     section_names: list[tuple[str, str]],
+    legend: str,
     explanation_json: str,
     scene_scripts: str,
 ) -> str:
@@ -37,7 +38,7 @@ def page_html(
 <style>{report_css()}</style>
 </head>
 <body>
-{report_sections.nav_html(section_names)}
+{report_sections.nav_html(section_names, legend)}
 <main>
   {header}
   {notes}
@@ -50,6 +51,7 @@ def page_html(
 <script id="explanation-data" type="application/json">{explanation_json}</script>
 <script>{read_asset("report.js")}</script>
 <script>{read_asset("charts.js")}</script>
+<script>{read_asset("linked.js")}</script>
 {scene_scripts}
 </body>
 </html>

@@ -101,6 +101,7 @@ from raycrafter.core.stop import stop_index
 from raycrafter.core.transmission import compute_transmission_spectrum
 from raycrafter.core.vignetting import VignettingResult, compute_vignetting
 from raycrafter.core.wavefront import compute_psf, compute_wavefront_vs_field
+from raycrafter.report import linking
 
 # Keep text as text in the SVG, so the page's own font is used and stays crisp.
 rcParams["svg.fonttype"] = "none"
@@ -161,6 +162,7 @@ def figure_to_inline_svg(figure: Figure) -> str:
     svg_text = svg_text[svg_text.index("<svg") :]
     # matplotlib's licence metadata (dates and namespaces) is about 1 KB a figure and unseen.
     svg_text = re.sub(r"\s*<metadata>.*?</metadata>", "", svg_text, flags=re.S)
+    svg_text = linking.link_attributes(svg_text)
     root_tag_end = svg_text.index(">")
     root_tag = re.sub(r'\s(width|height)="[^"]*"', "", svg_text[:root_tag_end])
     return root_tag + svg_text[root_tag_end:]
@@ -288,6 +290,26 @@ def draw_fold_mirror(axes, mirror: PlacedMirror, y_range: tuple[float, float]) -
     )
 
 
+def draw_element(axes, element, open_diameter_mm: float, y_range: tuple[float, float]) -> None:
+    """One lens, aperture or mirror of the side view."""
+    if isinstance(element, PlacedAperture):
+        draw_aperture(axes, element, open_diameter_mm)
+        return
+    if isinstance(element, PlacedMirror):
+        draw_fold_mirror(axes, element, y_range)
+        return
+    colour = palette.ASSEMBLY if element.assembly_id is not None else palette.LENS
+    if element.is_paraxial:
+        draw_paraxial_lens(axes, element)
+        return
+    shapes = lens_outline(element, point_count=80)
+    for body_z, body_y in shapes.bodies:
+        axes.fill(body_z, body_y, color=colour, alpha=0.27, linewidth=0, zorder=2)
+    for line_z, line_y in shapes.lines:
+        axes.plot(line_z, line_y, color=colour, linewidth=1.6, zorder=4)
+    stamp_black_box(axes, element, colour)
+
+
 def draw_ray_diagram(
     state: OpticalState,
     fast_trace: FastTrace,
@@ -306,9 +328,19 @@ def draw_ray_diagram(
     axes.axhline(0, color=palette.AXIS_LINE, linewidth=0.9, linestyle="--", zorder=1)
 
     ray_alpha = 1.0 if annotations is None else palette.FADED_RAY_ALPHA
-    for paths, field_colour in zip(fast_trace.paths, field_colours(state)):
+    for field_index, (paths, field_colour) in enumerate(
+        zip(fast_trace.paths, field_colours(state))
+    ):
         for ray_z, ray_y in ray_polylines(paths):
-            axes.plot(ray_z, ray_y, color=field_colour, linewidth=1.3, zorder=3, alpha=ray_alpha)
+            axes.plot(
+                ray_z,
+                ray_y,
+                color=field_colour,
+                linewidth=1.3,
+                zorder=3,
+                alpha=ray_alpha,
+                gid=f"field-{field_index}",
+            )
     if annotations is not None:
         draw_annotations(axes, state, annotations, y_range)
     for outline_z, outline_y, faint in scan_mirror_outlines(state):  # its cross-section
@@ -328,23 +360,14 @@ def draw_ray_diagram(
         axes.fill(region.z, region.y, color=region.colour, alpha=alpha, linewidth=0, zorder=1.5)
 
     # Lenses: filled glass, with every surface outlined (``plot_geometry.lens_outline``).
-    for element_index, lens in enumerate(state.elements):
-        if isinstance(lens, PlacedAperture):
-            draw_aperture(axes, lens, fast_trace.aperture_open_diameters_mm[element_index])
-            continue
-        if isinstance(lens, PlacedMirror):
-            draw_fold_mirror(axes, lens, y_range)
-            continue
-        colour = palette.ASSEMBLY if lens.assembly_id is not None else palette.LENS
-        if lens.is_paraxial:
-            draw_paraxial_lens(axes, lens)
-            continue
-        shapes = lens_outline(lens, point_count=80)
-        for body_z, body_y in shapes.bodies:
-            axes.fill(body_z, body_y, color=colour, alpha=0.27, linewidth=0, zorder=2)
-        for line_z, line_y in shapes.lines:
-            axes.plot(line_z, line_y, color=colour, linewidth=1.6, zorder=4)
-        stamp_black_box(axes, lens, colour)
+    for element_index, element in enumerate(state.elements):
+        with linking.tagged(axes, f"element-{element_index}"):
+            draw_element(
+                axes,
+                element,
+                fast_trace.aperture_open_diameters_mm.get(element_index, 0.0),
+                y_range,
+            )
 
     stop = stop_index(state)
     if stop is not None:  # a tag above the aperture stop
@@ -498,7 +521,14 @@ def draw_spot_diagram(state: OpticalState, fast_trace: FastTrace) -> Figure:
     for index in drawing_order + [selected_index]:
         field_spot = fast_trace.spots[index]
         colour = colours[index]
-        axes.scatter(field_spot.x * 1000.0, field_spot.y * 1000.0, s=9, color=colour, linewidths=0)
+        axes.scatter(
+            field_spot.x * 1000.0,
+            field_spot.y * 1000.0,
+            s=9,
+            color=colour,
+            linewidths=0,
+            gid=f"field-{index}",
+        )
 
     airy = airy_radius(fast_trace.spot)
     if airy is not None:
@@ -529,7 +559,14 @@ def draw_detector(state: OpticalState, light: list[DetectorLight]) -> Figure:
     drawing_order = [index for index in range(len(light)) if index != selected_index]
     colours = field_colours(state)
     for index in drawing_order + [selected_index]:
-        axes.scatter(light[index].x, light[index].y, s=2, color=colours[index], linewidths=0)
+        axes.scatter(
+            light[index].x,
+            light[index].y,
+            s=2,
+            color=colours[index],
+            linewidths=0,
+            gid=f"field-{index}",
+        )
     axes.plot(*detector_outline(state.detector), color=palette.DETECTOR, linewidth=1.8)
 
     half_width = detector_view_half_width_mm(state.detector, light)

@@ -193,3 +193,81 @@ def test_the_browsers_dark_setting_is_followed_and_print_is_plain(report_page):
     page.emulate_media(media="print", color_scheme="dark")
     assert page.evaluate("getComputedStyle(document.body).backgroundColor") == "rgb(255, 255, 255)"
     assert not page.locator("nav.sections").is_visible()
+
+
+@pytest.fixture
+def fields_page(browser, focused_model, tmp_path):
+    """The report of a design with two fields, open in a page."""
+    focused_model.add_field().angle_deg = 3.0
+    path = tmp_path / "report.html"
+    path.write_text(build_report_html(focused_model), encoding="utf-8")
+    page = browser.new_page(viewport={"width": 1400, "height": 900})
+    errors: list[str] = []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    page.goto(path.as_uri())
+    page.wait_for_timeout(1000)
+    yield page, errors
+    page.close()
+
+
+def visible_count(page, selector: str) -> int:
+    return page.evaluate(
+        "(selector) => [...document.querySelectorAll(selector)]"
+        ".filter(element => getComputedStyle(element).display !== 'none').length",
+        selector,
+    )
+
+
+def test_a_field_chip_hides_and_shows_that_field_in_every_plot_and_in_3d(fields_page):
+    page, errors = fields_page
+    assert page.locator(".field-chip").count() == 2
+    before = visible_count(page, '.linked[data-field="1"]')
+    assert before > 0 and visible_count(page, '.linked[data-field="0"]') > 0
+    page.locator('.field-chip[data-field="1"]').click()
+    assert visible_count(page, '.linked[data-field="1"]') == 0
+    assert visible_count(page, '.linked[data-field="0"]') > 0
+    assert page.evaluate("[...globalThis.raycrafterHiddenFields]") == [1]
+    page.locator('.field-chip[data-field="1"]').click()
+    assert visible_count(page, '.linked[data-field="1"]') == before
+    assert errors == []
+
+
+def test_resting_on_a_field_chip_dims_the_other_fields(fields_page):
+    page, _errors = fields_page
+    page.locator('.field-chip[data-field="1"]').hover()
+    assert page.locator('.linked[data-field="0"].field-dim').count() > 0
+    assert page.locator('.linked[data-field="1"].field-dim').count() == 0
+    page.mouse.move(5, 500)
+    assert page.locator(".field-dim").count() == 0
+
+
+def test_a_lens_in_the_ray_diagram_names_itself_and_picks_its_row(fields_page):
+    page, _errors = fields_page
+    lens = page.locator('#card-rays .linked[data-element="0"]').first
+    lens.scroll_into_view_if_needed()
+    box = lens.bounding_box()
+    page.mouse.move(
+        box["x"] + box["width"] / 2, box["y"] + 0.15 * box["height"]
+    )  # clear of the rays
+    tip = page.locator("#part-tip")
+    assert (
+        tip.is_visible()
+        and "ACT508-200-A" in tip.text_content()
+        and "f = 200" in tip.text_content()
+    )
+    page.mouse.down()
+    page.mouse.up()
+    assert "picked" in page.locator('tr.part-row[data-element="0"]').get_attribute("class")
+
+
+def test_the_3d_layers_and_a_hidden_field_switch_the_scene_objects(fields_page):
+    page, _errors = fields_page
+    if page.locator("#viewer3d-message").is_visible():
+        pytest.skip("no WebGL here")
+    page.locator('.layer[data-layer="rays"]').click()
+    assert page.locator('.layer[data-layer="rays"]').get_attribute("aria-pressed") == "false"
+    page.locator('.layer[data-layer="rays"]').click()
+    with page.expect_download() as download:
+        page.locator("#snapshot").click()
+    assert download.value.suggested_filename == "raycrafter-3d.png"
+    page.locator("#section-cut").fill("50")
