@@ -142,8 +142,10 @@ X: in 261201 "An aperture for each surface of a design", the number offered.
 ### 261206 Pacific Optica Cousa as a Whitebox part (evaluation #26)
 D: "Pacific Optica Cousa", a 10x air objective for two-photon microscopy, is a fourth packaged
 black box (`KNOWN_BLACK_BOXES["Cousa"]`, `MICROSCOPE_OBJECTIVES`), fitted from the vendor's loose
-`.zmx`/`.ZBB` over 0.80-1.30 um, 13 mm beam radius, fields to 5.5 deg. Same code path as the
-Thorlabs boxes; nothing about Cousa is in `core`. `package` was re-run on all four files, which
-only re-worded the three older descriptions ("the Thorlabs file").
+`.zmx`/`.ZBB` over 0.80-1.30 um, 13 mm beam radius, fields to 5.5 deg, at polynomial order 9
+(the evaluation's `fit_blackbox` now picks the lowest order whose held-out path error is at most
+0.001 waves; Thorlabs' three stay at 7, Cousa at 7 had 0.010 waves). Same code path as the
+Thorlabs boxes; nothing about Cousa is in `core`. Cousa's record was added to the packaged file
+with the three older records left byte for byte as they were (Rob's instruction).
 W: Rob asked for it. The catalogue lists the focal length at the middle of the range
 (20.03 mm at 1.05 um); at 0.92 um the fit gives 20.0097 mm, Zemax's 20.0097.

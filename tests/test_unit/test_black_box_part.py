@@ -64,6 +64,10 @@ def test_the_cousa_objective_is_a_microscope_objective_with_the_vendors_focal_le
     assert entry.focal_length == pytest.approx(20.01, rel=2e-3)
     surrogate = whitebox.surrogate(part)
     assert surrogate.paraxial(0.92)["effective_focal_length_mm"] == pytest.approx(20.0097, abs=1e-3)
+    # Fitted at the lowest polynomial order whose held-out path error is within 0.001 waves
+    choice = surrogate.source["transfer_order"]
+    assert choice["order"] == 9
+    assert choice["path_max_waves_by_order"]["9"] <= choice["target_waves"] == 1e-3
 
 
 def test_cousa_is_placed_on_a_bench_and_traces_a_beam_to_its_focus():
