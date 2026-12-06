@@ -683,7 +683,7 @@ def draw_focal_rays(result: FocalRaysResult, label: str) -> Figure:
     return figure
 
 
-def _focus_label(state: OpticalState, result: FocalRaysResult) -> str:
+def focus_label(state: OpticalState, result: FocalRaysResult) -> str:
     """What the rays through focus show: the label of the traced field's entry."""
     groups = focus_groups(state)
     labels = focus_entry_labels(state, groups)
@@ -693,7 +693,7 @@ def _focus_label(state: OpticalState, result: FocalRaysResult) -> str:
 def draw_focal_rays_of_field(state: OpticalState, field_index: int) -> Figure:
     """Compute and draw the rays through focus of one field (``compute_focal_rays``)."""
     result = compute_focal_rays(state, field_index)
-    return draw_focal_rays(result, _focus_label(state, result))
+    return draw_focal_rays(result, focus_label(state, result))
 
 
 def draw_selected_focal_rays(state: OpticalState) -> Figure:
