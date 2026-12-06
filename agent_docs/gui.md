@@ -307,7 +307,7 @@ report_3d, black_box_stamp, window, apertures, fold_mirrors, windows_media, dete
 
 ## Log
 ### 261206 Field curvature axis in um, range follows the data (#290)
-The plot showed "(mm) (x0.001)" on a +-0.5 mm minimum range. `style_plot` now disables auto SI prefix for every plot (the per-panel copies are gone, except the footprint panel's). Field curvature plots um below 1 mm of shift, else mm (`plot_geometry.field_curvature_axis`): symmetric, 20% padding, at least +-5 um. The HTML report's figure has no "(x0.001)" but keeps its +-0.5 mm minimum; left alone.
+The plot showed "(mm) (x0.001)" on a +-0.5 mm minimum range. `style_plot` now disables auto SI prefix for every plot (the per-panel copies are gone, except the footprint panel's). Field curvature plots um below 1 mm of shift, else mm (`plot_geometry.field_curvature_axis`): symmetric, 20% padding, at least +-5 um. The HTML report's field curvature figure and chart use the same helper (Rob, 261206).
 
 ### 261206 A black box is stamped with its short name
 D: the side view (straight and folded) and the report's ray diagram stamp each black box with its

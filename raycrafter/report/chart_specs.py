@@ -27,6 +27,7 @@ from raycrafter.core.mtf import MtfResult, compute_mtf
 from raycrafter.core.plot_geometry import (
     MAPPING_NAMES,
     distortion_limit_percent,
+    field_curvature_axis,
     largest_magnitude,
     ray_fan_limit_um,
     vignetting_curves,
@@ -146,25 +147,25 @@ def field_curvature_chart(curvature: FieldCurvatureResult, current_angle: float)
     """Focus shift against field angle; a dashed line marks the current beam angle."""
     if curvature.unavailable_reason:
         return None
-    largest_shift = largest_magnitude(
-        curvature.tangential_shift, curvature.sagittal_shift, floor=0.5
+    scale, unit, half_range = field_curvature_axis(
+        largest_magnitude(curvature.tangential_shift, curvature.sagittal_shift)
     )
     return Chart(
-        "focus shift from image plane (mm)",
+        f"focus shift from image plane ({unit})",
         "field angle (deg)",
-        (-largest_shift * 1.1, largest_shift * 1.1),
+        (-half_range, half_range),
         (0.0, FIELD_CURVATURE_MAX_ANGLE * 1.02),
         [
             Series(
                 "tangential",
-                curvature.tangential_shift,
+                curvature.tangential_shift * scale,
                 curvature.angles,
                 palette.TANGENTIAL,
                 marker=MARKERS[0],
             ),
             Series(
                 "sagittal",
-                curvature.sagittal_shift,
+                curvature.sagittal_shift * scale,
                 curvature.angles,
                 palette.SAGITTAL,
                 DASHED,
