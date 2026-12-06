@@ -11,9 +11,9 @@ At the front of the bench:
 - The source plane, where the fields are defined (``OpticalState.source_z``), is never
   behind the first *lens*. While the gap from the source plane is locked, the source plane
   keeps its distance in front of whichever lens is first (``keep_source_gap``).
-- A scan mirror stands on the source plane, so with one on an empty bench there is no gap to
-  keep (``source_gap_holds``): the first lens leaves the scanner where it is, and the gap is
-  then unlocked.
+- A scan mirror stands on the source plane, and so does the pivot of beams at several angles,
+  so with either on an empty bench there is no gap to keep (``source_gap_holds``): the first
+  lens leaves the source plane where it is, and the gap is then unlocked (#265, #286).
 - With beams, apertures may stand in front of the source plane. With object points the
   source plane is the object plane, and nothing may stand in front of it.
 
@@ -43,6 +43,7 @@ import numpy as np
 
 from raycrafter.core import assemblies, gaps
 from raycrafter.core.black_box import check_black_box_media, check_black_box_wavelengths
+from raycrafter.core.fields import has_angled_beams
 from raycrafter.core.prescription import prescription_from_zmx_text
 from raycrafter.core.state import (
     AXIS_START_Z,
@@ -178,10 +179,10 @@ def keep_source_gap(state: OpticalState, gap_mm: float) -> None:
 
 def source_gap_holds(state: OpticalState) -> bool:
     """True if the source gap's lock ties the source plane to the first lens, also to one
-    yet to be placed: not on a bench with a scan mirror and no lens, whose scanner stays
-    where it is (#265)."""
-    lone_scanner = state.scan_mirror.enabled and not state.lenses
-    return state.source_gap_locked and not lone_scanner
+    yet to be placed: not on a bench with no lens and a scan mirror, whose scanner stays where
+    it is (#265), or beams at several angles, which pivot on the source plane (#286)."""
+    lone_source = (state.scan_mirror.enabled or has_angled_beams(state)) and not state.lenses
+    return state.source_gap_locked and not lone_source
 
 
 def source_plane_problem(state: OpticalState) -> str | None:

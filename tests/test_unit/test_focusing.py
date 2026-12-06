@@ -20,15 +20,17 @@ TUBE_F_MM = 200.0
 def four_f(source_in_front_mm: float = SCAN_F_MM) -> Bench:
     """Three beams at infinity, a scan lens, and a tube lens 10 mm behind it, not yet collimated.
 
-    The source plane (a scan mirror) stands ``source_in_front_mm`` in front of the scan lens.
+    The source plane (a scan mirror) stands ``source_in_front_mm`` in front of the scan lens;
+    0 puts it on the lens, which a lens placed on the bench no longer does by itself (#286).
     """
     bench = Bench(empty=True)
     for angle_deg in (2.5, 5.0):
         bench.add_field(angle_deg=angle_deg)
     bench.add_paraxial_lens(SCAN_F_MM, SCAN_LENS_Z_MM, diameter_mm=40.0)
-    if source_in_front_mm > 0.0:
-        bench.lock_source_gap(False)
-        bench.set_source_z(SCAN_LENS_Z_MM - source_in_front_mm)
+    bench.lock_source_gap(False)
+    bench.set_source_z(SCAN_LENS_Z_MM - source_in_front_mm)
+    if source_in_front_mm == 0.0:
+        bench.lock_source_gap(True)
     bench.add_paraxial_lens(TUBE_F_MM, diameter_mm=120.0)  # wide enough to clip nothing
     bench.select_field(0)
     return bench

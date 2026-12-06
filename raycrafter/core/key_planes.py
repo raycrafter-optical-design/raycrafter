@@ -5,8 +5,9 @@ Three kinds of plane are found:
 - The **focal points** of every lens, and of every assembly taken as one optic (a Plossl
   pair has one pair of focal points, not two): F in front and F′ behind, paraxial, at the
   selected field's wavelength, with their distance from the outermost glass.
-- The **source plane**, where it is a thing to build on: the scan mirror or the object plane
-  (#260). Only a lens's focal points go on it, and only while it stays where it is.
+- The **source plane**, where it is a thing to build on: the scan mirror, the object plane
+  (#260) or the pivot of beams at several angles (#286). Only a lens's focal points go on it,
+  and only while it stays where it is.
 - The **foci** of the selected field: in each air space after a lens or aperture, where its
   traced rays come to their smallest spot, if they do come to one there.
 
@@ -28,6 +29,7 @@ import numpy as np
 from raycrafter.core import evaluation_plane, gaps, moving, placement
 from raycrafter.core.beam_profile import weighted_mean
 from raycrafter.core.best_focus import best_focus_offset
+from raycrafter.core.fields import has_angled_beams
 from raycrafter.core.media import medium_index
 from raycrafter.core.optic_builder import build_optic, is_afocal
 from raycrafter.core.ray_launch import launch_rays, trace_rays
@@ -46,6 +48,7 @@ ITSELF = "itself"  # the anchor that is an element's own plane
 FOCUS_SHRINK = 0.25
 FOCUS_REACH_MM = 2000.0  # a focus further than this behind the last element is not offered
 MOVE_TOLERANCE_MM = 1e-6
+NO_GAP_MM = 1e-6  # a source gap this small is none
 
 
 @dataclass(frozen=True)
@@ -63,7 +66,7 @@ class KeyPlane:
         the source plane, the first lens if its lock ties the plane to it, else none.
     owner : str
         The lens's or assembly's name; for a focus, the field's; for the source plane,
-        "scanner" or "object plane".
+        "scanner", "object plane" or "source plane".
     distance_mm : float or None
         Of a focal point: from the outermost glass vertex on that side, counted away from
         the glass (negative for a focal point inside or beyond it, as a diverging lens's).
@@ -77,7 +80,7 @@ class KeyPlane:
 
     @property
     def symbol(self) -> str:
-        """ "F", "F′", "focus", "scanner" or "object plane"."""
+        """ "F", "F′", "focus", "scanner", "object plane" or "source plane"."""
         if self.kind == SOURCE:
             return self.owner
         return {FRONT_FOCAL: "F", REAR_FOCAL: "F′", FOCUS: "focus"}[self.kind]
@@ -353,11 +356,15 @@ def targets(state: OpticalState, moving_indices: tuple[int, ...] = ()) -> list[K
 
 def source_planes(state: OpticalState, moving_indices: tuple[int, ...] = ()) -> list[KeyPlane]:
     """The source plane, as a plane to put a lens on: in a list of one if it is the scan
-    mirror or the object plane and stays put while ``moving_indices`` move, else empty."""
+    mirror, the object plane or the pivot of beams at several angles (#286) and stays put
+    while ``moving_indices`` move, else empty. Beams at several angles with the plane on the
+    first lens by a lock with no gap offer nothing."""
     if state.scan_mirror.enabled:
         owner = "scanner"
     elif state.has_finite_object:
         owner = "object plane"
+    elif has_angled_beams(state):
+        owner = "source plane"
     else:
         return []
     tied_to: tuple[int, ...] = ()
@@ -367,6 +374,8 @@ def source_planes(state: OpticalState, moving_indices: tuple[int, ...] = ()) -> 
         first_lens = state.elements.index(state.lenses[0])
         if first_lens in moving_indices:
             return []
+        if owner == "source plane" and state.lenses[0].z - state.source_z <= NO_GAP_MM:
+            return []  # held on the first lens: not a plane anyone built on
         tied_to = (first_lens,)
     return [KeyPlane(state.source_z, SOURCE, tied_to, owner)]
 
