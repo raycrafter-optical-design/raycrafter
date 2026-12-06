@@ -950,8 +950,8 @@ class DesignTools(
 
         "auto" (the default of a new design): the rule follows the fields, by angle (by
         position for object points) while there is one wavelength and several angles, by
-        wavelength otherwise. It stops following for good (the rule in force stays) once the
-        design has several wavelengths and several angles, and when you choose any other rule
+        wavelength otherwise. It colours by wavelength and stops following for good once the
+        design has several wavelengths and several angles, and stops when you choose any other rule
         or give a field a colour; ``get_design`` says if it is on (``colour_rule_automatic``).
         "wavelength": by wavelength. "angle": by beam angle, or by position
         for object points; equal ones share a colour. "offset": by beam offset (beams

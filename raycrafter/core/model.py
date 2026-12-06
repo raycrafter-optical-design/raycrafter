@@ -997,7 +997,7 @@ class OpticalModel:
         example = examples.EXAMPLES[name]()
         self.new_design()
         self.state = example
-        field_colours.update_automatic_rule(self.state)
+        field_colours.start_automatic_rule(self.state)
         self.mark_saved()
         self.clear_undo_history()
 

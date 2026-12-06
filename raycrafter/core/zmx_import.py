@@ -69,7 +69,7 @@ import numpy as np
 from optiland.fileio import load_zemax_file
 from optiland.optic import Optic
 
-from raycrafter.core.field_colours import update_automatic_rule
+from raycrafter.core.field_colours import start_automatic_rule
 from raycrafter.core.glass_catalogues import (
     DEFAULT_CATALOGUES,
     file_catalogues,
@@ -358,7 +358,7 @@ def load_zmx(file_path: str, catalog: LensCatalog) -> ZmxImport:
         _check_plates(plates, optic, file_numbers, surface_z, state, notes)
     notes += vignetting_factor_notes(text, state, len(optic.fields.fields))
     notes += aiming_notes(text, optic, state, galvo=scan is not None, aimed_at_pupil=aim_at_pupil)
-    update_automatic_rule(state)  # an import starts automatic, as a new design does (#284)
+    start_automatic_rule(state)  # an import starts automatic, as a new design does (#284)
     # The file itself (as it was, folds and all), and the bench as imported, are kept with the
     # design (ImportedSource).
     state.imported_from = ImportedSource.from_bytes(

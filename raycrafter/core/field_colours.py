@@ -15,9 +15,13 @@ they stay put while a value is dragged past another.
 While ``OpticalState.colour_rule_automatic`` is on (the default of a new design), the rule
 follows the fields (``update_automatic_rule``, run after every edit of the fields, #284): by
 angle (or position) when there are several of those and one wavelength, by wavelength
-otherwise. Once the bench has several wavelengths and several angles at once, it stops for
-good, as no one rule is then the right one. The user's choice of a rule or a colour
-switches it off too; ``set_colour_rule(state, "auto")`` switches it on again.
+otherwise. Once the bench has several wavelengths and several angles at once, it colours by
+wavelength and stops for good, as no one rule is then the right one (Rob: "If the user
+starts to add wavelengths then it should switch to colour coding by wavelength. Once both
+wavelength and angle are on the bench the software no longer switches automatically").
+The user's choice of a rule or a colour switches it off too;
+``set_colour_rule(state, "auto")`` switches it on again. A design that arrives with several
+of both (a ZMX import, an example) keeps the rule it was made with (``start_automatic_rule``).
 """
 
 from __future__ import annotations
@@ -60,21 +64,40 @@ def update_automatic_rule(state: OpticalState) -> None:
 
     One wavelength and several angles (several positions, for object points): colour by angle.
     Otherwise (several wavelengths and one angle, or one of each): by wavelength. With several
-    of both, automatic colouring is switched off and the rule in force stays. Call this after
-    any edit of the fields: their number, their angles or positions, their wavelengths, the
-    scan mirror's angles. Nothing happens while the rule is not automatic.
+    of both, by wavelength, and automatic colouring is switched off for good: the wavelengths
+    just added are told apart, whatever the order the values were set in. Call this after any
+    edit of the fields: their number, their angles or positions, their wavelengths, the scan
+    mirror's angles. Nothing happens while the rule is not automatic.
     """
     if not state.colour_rule_automatic:
         return
-    wavelengths = {round(light.wavelength_nm, EQUAL_VALUE_DECIMALS) for light in state.fields}
-    angles = {_ruled_value(light, ColourRule.ANGLE) for light in state.fields}
-    several_wavelengths, several_angles = len(wavelengths) > 1, len(angles) > 1
+    several_wavelengths, several_angles = _several_wavelengths_and_angles(state)
     if several_wavelengths and several_angles:
         state.colour_rule_automatic = False
-        return
-    wanted = ColourRule.ANGLE if several_angles else ColourRule.WAVELENGTH
+    wanted = (
+        ColourRule.ANGLE if several_angles and not several_wavelengths else ColourRule.WAVELENGTH
+    )
     if wanted != state.colour_rule:
         _use_rule(state, wanted)
+
+
+def start_automatic_rule(state: OpticalState) -> None:
+    """Apply the automatic rule to a design just made (a ZMX import, an example), if it is on.
+
+    As ``update_automatic_rule``, except that a design with several wavelengths and several
+    angles keeps the rule it was made with (an import colours those by angle), as nothing was
+    added to it; automatic colouring is then off.
+    """
+    if state.colour_rule_automatic and all(_several_wavelengths_and_angles(state)):
+        state.colour_rule_automatic = False
+    update_automatic_rule(state)
+
+
+def _several_wavelengths_and_angles(state: OpticalState) -> tuple[bool, bool]:
+    """Whether the fields have several wavelengths, and several angles (or positions)."""
+    wavelengths = {round(light.wavelength_nm, EQUAL_VALUE_DECIMALS) for light in state.fields}
+    angles = {_ruled_value(light, ColourRule.ANGLE) for light in state.fields}
+    return len(wavelengths) > 1, len(angles) > 1
 
 
 def set_colour_rule(state: OpticalState, rule: str) -> None:
@@ -83,8 +106,8 @@ def set_colour_rule(state: OpticalState, rule: str) -> None:
     Switching to ``ColourRule.CUSTOM`` keeps the colours the fields are showing. Choosing
     any other rule discards the fields' own colours. Choosing a rule switches automatic
     colouring off (#284), but ``"auto"`` (``AUTOMATIC``) switches it on again and applies it
-    now (``update_automatic_rule``): it switches itself off again, with the rule in force
-    kept, if the bench has several wavelengths and several angles.
+    now (``update_automatic_rule``): it switches itself off again, colouring by wavelength,
+    if the bench has several wavelengths and several angles.
 
     Raises
     ------

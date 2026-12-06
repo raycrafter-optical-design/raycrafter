@@ -169,8 +169,9 @@ box on the bench: build, wavelength checks, warnings, refusals, project file), `
 - `c.field_colours`: the colour each fld is drawn in (`field_colours(state)`; never read
   `field.colour` to draw): `OS.colour_rule` (`ColourRule` in `c.state`) by wavelength, angle,
   offset or the user's choice. `OS.colour_rule_automatic` (#284): `update_automatic_rule` follows the
-  flds (angle/position if one wavelength and several angles, else wavelength; both several: off for
-  good, rule kept); `set_colour_rule(state, "auto")` (`AUTOMATIC`) turns it back on. Palette and hue
+  flds (angle/position if one wavelength and several angles, else wavelength; both several: wavelength,
+  off for good; `start_automatic_rule` for imports/examples keeps their rule then);
+  `set_colour_rule(state, "auto")` (`AUTOMATIC`) turns it back on. Palette and hue
   picking: `raycrafter.palette` (gui.md).
 
 ## Rules and pitfalls
@@ -506,8 +507,10 @@ N: US08964096-2 (beams at +16 and +23 deg) is unchanged. No Zemax run: a design 
 D: `OS.colour_rule_automatic` (True for a new design, an import and an example that does not choose its
 colours): `c.field_colours.update_automatic_rule` is called after every field edit (one decorator on the
 OM wrappers `add_field` `remove_fields` `set_field_value` `set_finite_object` `set_scan_mirror`, and on the
-ZMX import and example loading). One wavelength + several angles/positions: angle; otherwise wavelength.
-Several of both: the flag goes off for good and the rule in force stays. Choosing a rule or a field colour
+ZMX import and example loading, `start_automatic_rule`). One wavelength + several angles/positions: angle;
+otherwise wavelength. Several of both: wavelength, and the flag goes off for good (Rob: "If the user starts to
+add wavelengths then it should switch to colour coding by wavelength"; also independent of the order a
+script sets values in); an import or example with several of both keeps its own rule, flag off. Choosing a rule or a field colour
 turns it off; `set_colour_rule("auto")` (window: "Automatic") turns it on and re-evaluates (re-latching if both
 vary). Project file v29 stores it; files before v29 open with it off, so nothing changes.
 W: Rob (#284, 261206): with both varying no rule is meaningful, so stop switching. Rejected: evaluating inside

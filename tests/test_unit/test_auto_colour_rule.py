@@ -8,6 +8,7 @@ import pytest
 from raycrafter import Bench, palette
 from raycrafter.control.tools import DesignTools
 from raycrafter.core import OpticalModel
+from raycrafter.core.examples import EXAMPLES
 from raycrafter.core.field_colours import field_colours
 from raycrafter.core.project_file import project_from_dict, project_to_dict
 from raycrafter.core.state import ColourRule
@@ -68,22 +69,32 @@ def test_object_points_are_coloured_by_position(model):
     assert rule_and_automatic(model) == (ColourRule.ANGLE, True)
 
 
-def test_several_wavelengths_and_several_angles_stop_it_for_good(model):
+def test_adding_a_wavelength_to_several_angles_colours_by_wavelength_for_good(model):
+    """Rob (#284): "If the user starts to add wavelengths then it should switch to colour
+    coding by wavelength. Once both wavelength and angle are on the bench the software no
+    longer switches automatically." """
     add_beam(model, angle_deg=3.0)  # by angle
     add_beam(model, wavelength_nm=650.0)  # now both vary
-    assert rule_and_automatic(model) == (ColourRule.ANGLE, False)  # the rule in force stays
-    colours = field_colours(model.state)
+    assert rule_and_automatic(model) == (ColourRule.WAVELENGTH, False)
 
-    model.remove_fields([1, 2])  # one field: it would be wavelength
-    model.set_field_value(0, "wavelength_nm", 500.0)
-    assert rule_and_automatic(model) == (ColourRule.ANGLE, False)
-    assert field_colours(model.state) != colours
+    model.set_field_value(2, "wavelength_nm", 555.0)  # one wavelength, several angles again
+    assert rule_and_automatic(model) == (ColourRule.WAVELENGTH, False)  # no longer follows
 
 
-def test_the_rule_in_force_is_kept_when_both_vary_under_wavelength(model):
+def test_adding_an_angle_to_several_wavelengths_stays_by_wavelength(model):
     add_beam(model, wavelength_nm=650.0)  # by wavelength
     add_beam(model, angle_deg=3.0)
     assert rule_and_automatic(model) == (ColourRule.WAVELENGTH, False)
+
+
+@pytest.mark.parametrize(
+    "values",
+    [{"angle_deg": 2.0, "wavelength_nm": 486.0}, {"wavelength_nm": 486.0, "angle_deg": 2.0}],
+)
+def test_a_new_field_with_both_values_colours_by_wavelength_whatever_their_order(values):
+    bench = Bench()
+    bench.add_field(**values)
+    assert (bench.colour_rule, bench.colour_rule_automatic) == ("wavelength", False)
 
 
 def test_the_scan_mirrors_angles_count(model):
@@ -112,10 +123,10 @@ def test_auto_turns_it_back_on_and_applies_it_now(model):
     assert rule_and_automatic(model) == (ColourRule.ANGLE, True)
 
 
-def test_auto_with_both_varying_latches_off_again_keeping_the_rule(model):
+def test_auto_with_both_varying_latches_off_again_by_wavelength(model):
     add_beam(model, angle_deg=3.0)
     add_beam(model, wavelength_nm=650.0)
-    model.set_colour_rule("wavelength")
+    model.set_colour_rule("angle")
     model.set_colour_rule("auto")
     assert rule_and_automatic(model) == (ColourRule.WAVELENGTH, False)
 
@@ -185,6 +196,13 @@ def test_an_imported_design_starts_automatic_and_is_evaluated(name, automatic):
     assert state.colour_rule == (ColourRule.WAVELENGTH if name == "achromat" else ColourRule.ANGLE)
     assert state.imported_from.imported_design.colour_rule_automatic == automatic
     assert state.modified_since_import() is False
+
+
+@pytest.mark.parametrize("name", list(EXAMPLES))
+def test_every_example_keeps_the_rule_it_was_made_with(name):
+    model = OpticalModel()
+    model.new_design_from_example(name)
+    assert model.state.colour_rule == EXAMPLES[name]().colour_rule
 
 
 def test_an_example_that_chooses_its_colours_keeps_them():

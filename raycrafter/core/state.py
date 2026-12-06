@@ -807,7 +807,7 @@ class OpticalState:
     colour_rule_automatic : bool
         True (the default for a new design) while the colour rule follows the fields: by angle
         with one wavelength and several angles, by wavelength otherwise. It is switched off for
-        good once the bench has several wavelengths and several angles, and by the user's own
+        good once the bench has several wavelengths and several angles (by wavelength), and by the user's own
         choice of a rule or a colour (#284, ``raycrafter.core.field_colours``). It changes no
         optics.
     detector : Detector or None

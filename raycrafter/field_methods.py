@@ -214,8 +214,8 @@ class FieldMethods:
         rule : str
             "auto" (the default of a new bench): by angle (or object point position) while
             there is one wavelength and several angles, by wavelength otherwise, until the
-            bench has several of both: it then stops following the fields for good, keeping
-            the rule it had. Choosing any other rule, or giving a field a colour, stops it
+            bench has several of both: it then colours by wavelength and stops following
+            the fields for good. Choosing any other rule, or giving a field a colour, stops it
             too; "auto" starts it again.
             "wavelength"; "angle", by beam angle or object point position;
             "offset", by beam offset (beams only); or "custom", each field's own colour.

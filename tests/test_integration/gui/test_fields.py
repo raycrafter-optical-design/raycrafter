@@ -292,18 +292,15 @@ def test_colour_by_shows_the_automatic_rule_in_force(application):
     assert box.currentText() == "Automatic (by angle)"
     assert box.currentData() == AUTOMATIC
 
-    editor.value_boxes["wavelength_nm"].setValue(650.0)  # several of both: stops
-    assert box.currentText() == "Angle"  # off, with the rule kept
+    editor.value_boxes["wavelength_nm"].setValue(650.0)  # several of both: wavelength, stops
+    assert box.currentText() == "Wavelength"
     assert not window.model.state.colour_rule_automatic
-    editor.value_boxes["wavelength_nm"].setValue(555.0)
-    editor.value_boxes["angle_deg"].setValue(0.0)
-    assert window.model.state.colour_rule == ColourRule.ANGLE  # no longer follows
+    editor.value_boxes["wavelength_nm"].setValue(555.0)  # one wavelength, two angles
+    assert window.model.state.colour_rule == ColourRule.WAVELENGTH  # no longer follows
     assert [box.itemText(row) for row in range(box.count())][0] == "Automatic"
 
-    box.setCurrentIndex(box.findData(ColourRule.WAVELENGTH))
-    assert box.currentText() == "Wavelength"
     box.setCurrentIndex(box.findData(AUTOMATIC))
-    assert box.currentText() == "Automatic (by wavelength)"
+    assert box.currentText() == "Automatic (by angle)"
     assert window.model.state.colour_rule_automatic
     window.close()
 
