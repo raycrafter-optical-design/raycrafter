@@ -28,12 +28,10 @@ def test_checkout_version_equals_setuptools_scm_command():
 
 @needs_checkout
 @pytest.mark.skipif(shutil.which("git") is None, reason="needs git")
-def test_git_describe_fallback_equals_setuptools_scm():
+def test_git_describe_equals_setuptools_scm():
     scm = pytest.importorskip("setuptools_scm")
     root = _version.checkout_root()
-    described = _version._git(
-        root, "describe", "--tags", "--long", "--dirty", "--abbrev=9", "--match", "v[0-9]*"
-    )
+    described = _version._git(root, *_version.DESCRIBE_ARGUMENTS)
     assert _version.version_from_describe(described) == scm.get_version(root=str(root))
 
 
@@ -76,7 +74,6 @@ def test_failing_git_falls_back_to_metadata(tmp_path, monkeypatch):
         raise subprocess.TimeoutExpired("git", 2)
 
     monkeypatch.setattr(_version.subprocess, "run", boom)
-    monkeypatch.setitem(sys.modules, "setuptools_scm", None)  # make the import fail too
     monkeypatch.setattr(_version, "version", lambda name: "9.9.9")
     assert _version.get_version(package) == "9.9.9"
 
@@ -87,3 +84,28 @@ def test_everything_failing_gives_none(tmp_path, monkeypatch):
 
     monkeypatch.setattr(_version, "version", not_installed)
     assert _version.get_version(tmp_path / "raycrafter") is None
+
+
+def test_import_does_not_load_setuptools_scm():
+    """setuptools-scm is a dev dependency (and slow to ask): the version never needs it."""
+    loaded = subprocess.run(
+        [sys.executable, "-c", "import sys, raycrafter; print('setuptools_scm' in sys.modules)"],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert loaded.stdout.strip() == "False"
+
+
+@needs_checkout
+@pytest.mark.skipif(shutil.which("git") is None, reason="needs git")
+def test_no_module_of_the_package_is_ignored_by_git():
+    """A module git ignores is missing from every clone (``_version.py`` once was, by an old
+    ``.gitignore`` line for setuptools-scm's version file)."""
+    modules = [str(path.relative_to(REPO)) for path in (REPO / "raycrafter").rglob("*.py")]
+    ignored = subprocess.run(
+        ["git", "-C", str(REPO), "check-ignore", "--no-index", *modules],
+        capture_output=True,
+        text=True,
+    )
+    assert ignored.stdout.split() == []

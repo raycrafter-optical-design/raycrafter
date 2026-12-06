@@ -116,8 +116,9 @@ W: public, shows what works, and catches drift; our own tests only compare with 
 
 ### 261206 `__version__` from git in a checkout (`raycrafter/_version.py`)
 D: if the package sits in a git work tree whose root has our `pyproject.toml` (and `.git`),
-`__version__` = `setuptools_scm.get_version(root=...)`, else our own `git describe` parse (same
-string), else installed metadata. No `.git` (wheel): no subprocess. Git gets 2 s; nothing raises.
+`__version__` = our own `git describe` parse (setuptools-scm's string; a test compares), else
+installed metadata. No `.git` (wheel): no subprocess. Git gets 2 s; nothing raises.
 W: an editable install keeps the version stamped at install time and `uv run` does not re-stamp it,
-so Rob's About box said 0.0.9.devN after v0.0.10. Rob approved. setuptools-scm stays dev-only.
-N: cost in a checkout ~20-70 ms at `import raycrafter` (git runs once); ~1 ms for a wheel.
+so Rob's About box said 0.0.9.devN after v0.0.10. Rob approved. setuptools-scm stays dev-only and is
+not called at runtime (review 16: 16 ms import + 40-160 ms, git timeout 40 s; describe ~12 ms).
+N: the old `.gitignore` line `**/_version.py` (for a setuptools-scm version file we never wrote) is gone.
