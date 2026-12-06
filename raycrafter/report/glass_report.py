@@ -60,7 +60,9 @@ def _transmission_card(model: OpticalModel, result: TransmissionResult) -> dict:
         key="transmission",
         title="Transmission",
         subtitle_html=f"{_field_name(result)}: {percent_text(result.total)} gets through",
-        body=body + _transmission_table(result) + figures.notes_html(result.notes),
+        body=body
+        + _transmission_table(result)
+        + figures.notes_html(list(dict.fromkeys(result.notes + spectrum.notes))),
         width_class="span-3",
     )
 
@@ -119,6 +121,10 @@ def _transmission_table(result: TransmissionResult) -> str:
             steps.append((number, 1, f"{piece.glass}, {piece.length_mm:.2f} mm", lost))
         rows += [[lens.lens_name, what, loss] for _n, _o, what, loss in sorted(steps)]
         rows.append([lens.lens_name, "whole lens", f"{percent_text(lens.total)} passes"])
+    for box in result.black_boxes:  # measured for the whole box (#289)
+        rows.append(
+            [box.lens_name, "whole box, measured", f"{percent_text(box.transmission)} passes"]
+        )
     for medium in result.media:  # the filled gaps (#188)
         lost = f"{100 * (1 - medium.internal_transmission):.2f}% absorbed"
         if not medium.has_data:

@@ -31,7 +31,8 @@ class GlassTools:
         total is 0 to 1 (null if there is none, see note). Each lens's share, each surface's
         reflectance ("coated", "uncoated" or "cemented") and each glass's absorption are
         listed, and each filled gap's absorption under media (water, oil, ...). A design with a
-        black box has none: total is null and note says why. notes holds the assumptions: a
+        black box counts as one row (black_boxes) if it has a measured value (the Cousa's, with its
+        source), else total is null and note says why. notes holds the assumptions: a
         coated surface is taken to reflect the vendor's published limit for its coating.
         """
         result = self.model.compute_transmission()
@@ -43,6 +44,7 @@ class GlassTools:
             "surfaces": [_rounded(asdict(surface)) for surface in result.surfaces],
             "glass": [_rounded(asdict(piece)) for piece in result.pieces],
             "media": [_rounded(asdict(piece)) for piece in result.media],
+            "black_boxes": [_rounded(asdict(box)) for box in result.black_boxes],
             "notes": result.notes,
             "note": result.unavailable_reason,
         }

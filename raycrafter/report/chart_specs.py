@@ -366,23 +366,25 @@ def transmission_chart(spectrum: TransmissionSpectrum, wavelength_nm: float) -> 
     if spectrum.unavailable_reason:
         return None
     wavelengths = spectrum.wavelengths_nm
+    series = [
+        Series("through the lenses", wavelengths, 100.0 * spectrum.total, palette.TANGENTIAL),
+        Series(
+            "surfaces alone", wavelengths, 100.0 * spectrum.surfaces, palette.SAGITTAL, DASHED, 1.2
+        ),
+        Series("glass alone", wavelengths, 100.0 * spectrum.glass, palette.AIRY, DOTTED, 1.6),
+    ]
+    if spectrum.has_black_box:
+        series.append(
+            Series(
+                "black box alone", wavelengths, 100.0 * spectrum.black_box, palette.FAINT, DOTTED
+            )
+        )
     return Chart(
         "wavelength (nm)",
         "transmission (%)",
         (float(wavelengths[0]), float(wavelengths[-1])),
         (0.0, 103.0),
-        [
-            Series("through the lenses", wavelengths, 100.0 * spectrum.total, palette.TANGENTIAL),
-            Series(
-                "surfaces alone",
-                wavelengths,
-                100.0 * spectrum.surfaces,
-                palette.SAGITTAL,
-                DASHED,
-                1.2,
-            ),
-            Series("glass alone", wavelengths, 100.0 * spectrum.glass, palette.AIRY, DOTTED, 1.6),
-        ],
+        series,
         [Reference(wavelength_nm, True, palette.FAINT, width=4.0, label=f"{wavelength_nm:g} nm")],
         aspect=WIDE_ASPECT,
         name="transmission",

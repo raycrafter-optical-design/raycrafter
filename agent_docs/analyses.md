@@ -7,7 +7,7 @@
 `c.pupil_fit` `c.rim_quadrature` `c.pupil_quadrature` `c.best_focus` `c.spot_pupil` `c.seidel` `c.wavefront_map`
 `c.encircled_energy` `c.telecentricity` `c.pupil_density` `c.footprint_diagram` `c.tolerancing` `c.tolerance_analyses`
 `c.tolerance_advice`.
-Tests: unit `test_spot_weights` `test_pupil_fit` `test_physics` `test_fast_trace` `test_distortion` `test_field_sweep`
+Tests: unit `test_black_box_transmission` `test_spot_weights` `test_pupil_fit` `test_physics` `test_fast_trace` `test_distortion` `test_field_sweep`
 `test_back_aperture` `test_collimation` `test_focal_rays` `test_overlays` `test_glass` `test_vignetting` `test_wavefront`
 `test_ray_fan_edges` `test_ray_fan_zemax_window` `test_ideal_lens_path` `test_media_analyses` `test_polychromatic` `test_beam_crossing` `test_image_simulation`
 `test_availability` `test_mtf` `test_fold_mirror_analyses` `test_field_curvature` `test_seidel`
@@ -125,8 +125,11 @@ choose, as Zemax's plot, else -1 to 1) and
   `l.catalog.CatalogEntry.coating_reflectance`, looked up by vendor and part number. Plots:
   `r.glass_figures`; report cards: `r.glass_report`; window: `g.glass_readout`, `g.glass_dialog`.
   Filled gaps: `TransmissionResult.media` (total includes them); `DispersionResult.media` likewise.
-  A black box has no transmission data: any box on the path -> NaN and `black_box_reason` (the
-  whole design: a total without the box would mislead).
+  A black box passes its measured whole-box value (`l.whitebox.BOX_TRANSMISSION`, `BoxTransmission`:
+  table + source; only the Cousa, 0.86, #289), as `TransmissionResult.black_boxes` (`BlackBoxLoss`,
+  in the total) and `TransmissionSpectrum.black_box` (cut to its range, NaN outside it for given
+  wavelengths, like the GDD); the source is in `notes`. Any box without one -> NaN and
+  `black_box_reason` (the whole design: a total without the box would mislead).
 - `c.dispersion`: `compute_dispersion` -> `DispersionResult` (`pulse_duration_fs`),
   `compute_dispersion_spectrum`, `group_velocity_dispersion`, `broadened_pulse_fs` (#87). A black
   box adds `Surrogate.group_delay_dispersion_fs2` (`c.black_box`; `DispersionResult.black_boxes`,
@@ -1184,3 +1187,8 @@ N: holder-spec builds are not counted in the note.
 D: `central_ray_path` no longer refuses a design with a black box; it lists the box (`BlackBoxCrossing`) with the ray that entered it. `compute_dispersion` adds `Surrogate.group_delay_dispersion_fs2` for it (NaN outside the file's wavelengths, beyond the fitted beam, or with under `INTERPOLATION_FEWEST` wavelengths: each says so). `compute_transmission` and its spectrum say "no transmission data" for a design with a box and give no total. Surrogate files and `whitebox.json.gz` are unchanged.
 W: the surrogate's `path` is the phase optical path of the ray between two planes, and GDD = lambda^3/(2 pi c^2) d2P/dlambda^2 holds for any phase path (as for n L in glass): two catalogue lenses' glass sum 4616 fs^2 against 4630 from their Optiland path (`test_black_box_gdd`). On axis at 920 nm: Cousa 4908, LSM04-BB 960, LSM54-850 3049, SL50-2P2 1646 fs^2. Fit noise in the path (0.26 nm) is 3 to 6 fs^2 of GDD. Orchestrator 261206: go ahead after the phase 1 proposal.
 N: the central ray only (as for glass); transmission waits for what Zemax gives through a box (evaluation `probe_blackbox.py --transmission`).
+
+### 261206 A black box's transmission is a measured value kept beside its surrogate (#289)
+D: `l.whitebox.BOX_TRANSMISSION` holds a whole-box transmission table with its source; the Cousa has 0.86 flat over 800-1300 nm (measured at 910 nm, Yu et al. 2024, Nature Methods, doi 10.1038/s41592-023-02098-1: "86% of 910 nm light transmitted through the objective"; 91 % at 532 nm, outside the range). A design with it multiplies 0.86 into the total and spectrum, the box a row of its own like the GDD; boxes without a value keep "not available". Rob, 2026-12-06: "Use 86 percent it's fine."
+W: surrogates carry no loss data and are rebuilt from uncommitted vendor files, so the value sits in a small committed table. Zemax's polarised Transmission analysis of the vendor black box gives only ~47-48 %, about what 18 bare surfaces pass: a Zemax-side limit (the vendor file has no coatings), so it is not used.
+N: flat over the range is an assumption (one wavelength measured); the table form takes a measured curve later.

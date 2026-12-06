@@ -88,7 +88,7 @@ class GlassDialog(QDialog):
             ]
             total_transmission = "-"
         else:
-            if not transmission.lenses:
+            if not transmission.lenses and not transmission.black_boxes:
                 heading = "No lens of real glass on the bench"
             if transmission.unavailable_reason:
                 heading = transmission.unavailable_reason
@@ -99,6 +99,15 @@ class GlassDialog(QDialog):
                     f"{gdd_by_lens.get(lens.element_index, 0):,.0f}",
                 )
                 for lens in transmission.lenses
+            ]
+            # A black box (#289): its measured transmission, the source in the notes below.
+            rows += [
+                (
+                    box.lens_name,
+                    percent_text(box.transmission),
+                    f"{gdd_by_lens.get(box.element_index, 0):,.0f}",
+                )
+                for box in transmission.black_boxes
             ]
             # Each filled gap (#188): what its medium absorbs, and the GDD it adds.
             rows += [

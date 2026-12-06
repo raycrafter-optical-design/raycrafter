@@ -157,7 +157,7 @@ box on the bench: build, wavelength checks, warnings, refusals, project file), `
   Its focal length (`c.replacement.focal_length_mm`)
   is the surrogate's. Refused: turning round (`c.assemblies`; a replaced flipped lens's flip is
   dropped), Plossl, Seidel (`BLACK_BOX_REASON`, only for a box in front of the EP, #276), transmission
-  (no data; `c.transmission.black_box_reason`, #289), ZMX export, STEP solids, a new
+  (only the Cousa has a measured value, `l.whitebox.BOX_TRANSMISSION`; else `c.transmission.black_box_reason`, #289), ZMX export, STEP solids, a new
   vendor or part number as a user part (part file v10); tolerances only mounting
   (`BLACK_BOX_BASIS`; own values of `BLACK_BOX_FIXED` refused and ignored), `c.perturbation`
   leaves it as fitted. Project file v28: `{"type": "black_box", "front_z_mm", "part_number"}`.
