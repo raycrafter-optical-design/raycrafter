@@ -23,8 +23,11 @@ from __future__ import annotations
 import dataclasses
 import functools
 import json
+from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
+
+import numpy as np
 
 from raycrafter.lenscatalog.catalog import (
     COATING_NOT_STATED,
@@ -51,6 +54,54 @@ KNOWN_BLACK_BOXES = {
     "LSM54-850": ("Thorlabs", SCAN_LENSES, "Scan lens"),
     "SL50-2P2": ("Thorlabs", SCAN_LENSES, "Scan lens"),
 }
+
+
+@dataclass(frozen=True)
+class BoxTransmission:
+    """The share of the light a whole black box passes (0 to 1), as a table against wavelength
+    (nm), with where it comes from. It is read at a wavelength by linear interpolation, and is
+    unknown outside the table. A surrogate carries no loss data, so this is separate (#289)."""
+
+    wavelengths_nm: tuple[float, ...]
+    values: tuple[float, ...]
+    source: str
+
+    @property
+    def range_nm(self) -> tuple[float, float]:
+        """The wavelengths (nm) the table covers."""
+        return self.wavelengths_nm[0], self.wavelengths_nm[-1]
+
+    @property
+    def is_flat(self) -> bool:
+        """True if one value is taken for every wavelength."""
+        return len(set(self.values)) == 1
+
+    def at(self, wavelength_nm) -> np.ndarray:
+        """The transmission at each wavelength (nm); NaN outside the table."""
+        wavelengths = np.atleast_1d(np.asarray(wavelength_nm, dtype=float))
+        low, high = self.range_nm
+        passed = np.interp(wavelengths, self.wavelengths_nm, self.values)
+        return np.where((wavelengths >= low) & (wavelengths <= high), passed, np.nan)
+
+
+# The measured transmission of whole black boxes, by part number: only those with a published
+# or measured value are here. Kept apart from the surrogates (``data/whitebox.json.gz``), which
+# have none, and which are rebuilt from files that are not committed.
+BOX_TRANSMISSION = {
+    # 86 % of 910 nm light went through the whole objective (91 % at 532 nm, outside its range);
+    # taken as flat over the fitted range. Rob, 2026-12-06 (#289). Zemax's own figure for the
+    # vendor file, 47-48 %, looks like bare surfaces and is not used.
+    "Pacific Optica Cousa": BoxTransmission(
+        (800.0, 1300.0),
+        (0.86, 0.86),
+        "measured at 910 nm, Yu et al. 2024, Nature Methods (doi 10.1038/s41592-023-02098-1)",
+    ),
+}
+
+
+def transmission(part_number: str) -> BoxTransmission | None:
+    """The measured transmission of a packaged black box; None if it has none (or is not one)."""
+    return BOX_TRANSMISSION.get(part_number)
 
 
 def short_name(part_number: str) -> str:

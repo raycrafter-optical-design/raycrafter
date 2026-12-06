@@ -58,7 +58,12 @@ class GlassReadout(QPushButton):
         if transmission.unavailable_reason and any(lens.is_black_box for lens in lenses):
             transmitted += " (black box)"
         self.setText(f"Transmission {transmitted}   GDD {gdd_text(dispersion.gdd_fs2)}")
-        self.setToolTip("\n".join(dict.fromkeys(reasons)) if reasons else self.normal_tooltip)
+        if reasons:
+            self.setToolTip("\n".join(dict.fromkeys(reasons)))
+        elif transmission.black_boxes:  # what a box passes and where that comes from (#289)
+            self.setToolTip("\n".join([self.normal_tooltip, *transmission.notes]))
+        else:
+            self.setToolTip(self.normal_tooltip)
         if self.dialog is not None:
             self.dialog.show_results(transmission, dispersion)
 

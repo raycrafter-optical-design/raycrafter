@@ -585,3 +585,6 @@ spot panel and `Bench.summary()` agree. Tests: `test_status_at_evaluation_plane.
 ### 261206 The glass readout and dialog with a black box (#289)
 D: the button reads "Transmission - (black box)   GDD 4,908 fs²" (GDD from the surrogate, analyses.md), its tooltip the reasons of whichever number is "-". The dialog lists each lens's GDD with "-" for transmission and the reason under its heading; `glass_report` titles each card with its own reason, lists the box in the GDD table and puts the wavelength range in the notes. Tests: `test_black_box_readouts`, `test_black_box_gdd`.
 W: the button gave "-" for both while the reason sat only in the dialog's heading, and the glass path refused the whole design.
+
+### 261206 A black box with a measured transmission in the glass readout (#289)
+D: with the Cousa the button reads "Transmission 86 %   GDD ..." and its tooltip adds "Cousa: 86 % (measured at 910 nm, ..., flat over 800-1300 nm assumed)"; the dialog has a row for the box; the report card and `get_transmission` (`black_boxes`) carry the source. See analyses.md.
