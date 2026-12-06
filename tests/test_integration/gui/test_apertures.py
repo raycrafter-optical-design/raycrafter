@@ -4,6 +4,7 @@ import numpy as np
 import pytest
 from PyQt6.QtWidgets import QInputDialog
 
+from raycrafter.core.materials import WATER
 from raycrafter.core.plot_geometry import NO_SIZE_PLANE_HALF_HEIGHT_MM
 from raycrafter.core.state import PlacedAperture
 from raycrafter.gui.main_window import MainWindow
@@ -232,4 +233,21 @@ def test_an_open_back_aperture_is_a_plane_with_no_size(application, monkeypatch)
     window.undo()
     window.recompute_and_redraw()
     assert aperture_of(window).is_open and drawn_heights(window) == plane
+    window.close()
+
+
+def test_opening_an_aperture_that_holds_two_media_apart_says_why(application):
+    """Release review: the refusal was lost in the Qt slot, so the slider showed the aperture
+    open while it stayed closed, and nothing said why."""
+    window = window_with_a_placed_aperture(application)
+    model = window.model
+    model.set_aperture_diameter(0, 5.0)
+    model.set_gap_medium(0, WATER)  # behind the aperture; air in front of it
+    window.recompute_and_redraw()
+
+    window.tools.on_aperture_changed(None)  # the slider's open end
+    application.processEvents()
+
+    assert aperture_of(window).diameter_mm == 5.0
+    assert "cannot be opened" in window.statusBar().currentMessage()
     window.close()
