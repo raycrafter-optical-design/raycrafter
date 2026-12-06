@@ -33,8 +33,10 @@ from raycrafter.core.back_aperture import has_no_size
 from raycrafter.core.image_surface import image_profile
 from raycrafter.core.plot_geometry import (
     NO_SIZE_PLANE_HALF_HEIGHT_MM,
+    BoxStamp,
     aperture_blade_mm,
     aperture_radius_mm,
+    black_box_stamp,
     lens_outline,
     mirror_outline_mm,
     scan_mirror_outlines,
@@ -72,12 +74,16 @@ class ElementDrawing:
         Closed shapes to fill as glass (lenses with glass only).
     lines : list of Polyline
         Lines to draw: surfaces and edges, blades, a paraxial lens's line or a mirror's face.
+    stamp : BoxStamp or None
+        For a black box drawn square to the page (not turned by a mirror before it), the name
+        to stamp across it, in the drawing's coordinates; None otherwise.
     """
 
     index: int
     kind: str
     bodies: list[Polyline] = field(default_factory=list)
     lines: list[Polyline] = field(default_factory=list)
+    stamp: BoxStamp | None = None
 
 
 @dataclass
@@ -146,6 +152,8 @@ def folded_drawing(
         drawn = _element_drawing(index, element, open_diameters_mm.get(index))
         drawn.bodies = [_placed(legs_list, piece, mirrors_before) for piece in drawn.bodies]
         drawn.lines = [_placed(legs_list, piece, mirrors_before) for piece in drawn.lines]
+        if drawn.stamp is not None:
+            drawn.stamp = _stamp_in_drawing(drawn.stamp, drawn.bodies[0])
         elements.append(drawn)
         if isinstance(element, PlacedMirror):
             mirrors_before += 1
@@ -215,7 +223,25 @@ def _element_drawing(
         line = (np.full(2, element.z), np.array([-half_height, half_height]))
         return ElementDrawing(index, "paraxial", lines=[line])
     shapes = lens_outline(element)
-    return ElementDrawing(index, "lens", bodies=shapes.bodies, lines=shapes.lines)
+    return ElementDrawing(
+        index, "lens", bodies=shapes.bodies, lines=shapes.lines, stamp=black_box_stamp(element)
+    )
+
+
+def _stamp_in_drawing(stamp: BoxStamp, body: Polyline) -> BoxStamp | None:
+    """A black box's stamp moved to where its body is drawn, or None if a mirror before it
+    turned the body, so that it is not square to the page (the name is stamped across, not
+    along, the box)."""
+    horizontal, vertical = body
+    low_h, high_h = float(horizontal.min()), float(horizontal.max())
+    low_v, high_v = float(vertical.min()), float(vertical.max())
+    on_edges = np.isclose(horizontal, low_h) | np.isclose(horizontal, high_h)
+    on_edges &= np.isclose(vertical, low_v) | np.isclose(vertical, high_v)
+    if not on_edges.all():
+        return None
+    return BoxStamp(
+        stamp.text, 0.5 * (low_h + high_h), 0.5 * (low_v + high_v), high_h - low_h, high_v - low_v
+    )
 
 
 def _placed(legs_list: list[fold_path.Leg], piece: Polyline, leg: int) -> Polyline:

@@ -4,13 +4,13 @@
 `r.*` (incl. `r/assets/`: three.js 0.160.0), `c.scene`, `c.plot_geometry`, `c.fold_path`,
 `c.folded_drawing`. GUI ends:
 `g.report_actions`, `g.view_3d` (gui.md).
-Tests: unit `test_chart_specs` `test_scene` `test_plot_geometry` `test_fold_path` `test_folded_drawing` `test_live_report`
+Tests: unit `test_chart_specs` `test_scene` `test_plot_geometry` `test_fold_path` `test_folded_drawing` `test_black_box_stamp` `test_live_report`
 `test_view_3d`;
 integration `test_report.py` `test_report_browser.py` (playwright, skipped without a browser) `test_tolerance_run.py` (tolerance report, worker, Monte Carlo); gui `test_report_3d`.
 
 ## Map
 - `c.plot_geometry`: geometry and label text used by both GUI and report (`axis_ranges`,
-  `lens_outline` -> `LensOutline`, `medium_regions`/`gap_outline` (media, #187), `aperture_blade_mm`, `detector_outline`, `footprint_view_half_width_mm`,
+  `lens_outline` -> `LensOutline`, `black_box_stamp` -> `BoxStamp` + `stamp_font_px` (the name across a black box, window and report), `medium_regions`/`gap_outline` (media, #187), `aperture_blade_mm`, `detector_outline`, `footprint_view_half_width_mm`,
   `back_aperture_view_half_width_mm`, `circle_outline`, `collimation_text`, `focal_length_text`, `overlay_plane_labels`, `length_line_heights_mm`,
   `stop_warnings`, `ray_polylines`, readout text
   such as `f_number_text`). Change a drawing here once. A fold mirror's drawing: `mirror_outline_mm`
@@ -25,7 +25,7 @@ integration `test_report.py` `test_report_browser.py` (playwright, skipped witho
   are its mirror images (left-handed after an odd number, as Zemax's local axes).
 - `c.folded_drawing`: the side view's outlines and rays put on the folded path, in the side
   view's plane (`folded_drawing` -> `FoldedDrawing`; nothing drawn, `in_side_plane` False, if a
-  fold leaves it). Legs as `c.scene` (it reuses `rays_in_space`), so 2D and 3D agree. Drawn by
+  fold leaves it; `ElementDrawing.stamp` for a black box). Legs as `c.scene` (it reuses `rays_in_space`), so 2D and 3D agree. Drawn by
   `g.folded_view`; the report's ray diagram and lesson pictures stay straight.
 - `c.scene`: bench -> 3D meshes and polylines (`build_scene`), JSON form `scene_to_dict`
   (`raycrafter-scene` v1; a `SceneObject` has a kind, e.g. `LENS`, `MIRROR`, `DETECTOR`). Drawn by
@@ -50,7 +50,8 @@ integration `test_report.py` `test_report_browser.py` (playwright, skipped witho
 - EP (#245): `r.figures.EVALUATION_PLANE_PLOTS` are drawn by `draw_named_plot` on `evaluated_state`, captioned at
   the top (also "seidel", #249; `draw_image_simulation` captions itself). `r.html_report`: the main part runs on `at_image_plane(model)` (coupled copy); a separate EP adds
   `evaluation_plane_section` (spot, PSF, MTF, ray fan, field curvature; `EXPLANATIONS["evaluation_plane"]`)
-  and an "Evaluation plane" chip.
+  and an "Evaluation plane" chip; the RMS radius, image height and Airy radius chips are the EP's then, the section giving the IP's (#283).
+
 - `r.charts` + `r.chart_specs` + `assets/charts.js` (report redesign stage 4): the report's curves. A
   `charts.Chart` (series, reference lines, ranges; `chart_html` writes it as JSON in `<div class="chart">`) is made
   by `chart_specs.*_chart` from the same core result, ranges and colours as the matplotlib `draw_*` it replaces on
@@ -161,6 +162,12 @@ D: the comparison's rays at focus show each design's largest-angle field, not it
 focal lengths (BFL, EFL) and the spot radii (RMS, Airy) each share a row, labelled, with units.
 W: Rob asked for it: the worst case, and the same field for every design. The other single-field
 plots (MTF, ray fan, through-focus) still show the selected field.
+
+### 261206 The chips follow the evaluation plane (#283)
+D: while the EP is separate the chips RMS radius, Image height and Airy radius are the EP's, labelled "(at the
+evaluation plane)", and the section "At the evaluation plane" lists the image plane's values; coupled again
+they are the image plane's (`html_report.spot_readouts`). X: the "report chips are the IP's" part of 261204.
+W: Rob 261206 ("Yes. Follow. They should switch to image plane when eval closes."). One extra trace for the report.
 
 ### 261206 Report redesign, stage 1: the page is half the size (plan: ~/worktrees/report_redesign_screenshots/PLAN.md)
 D: three.js, the viewer and the scene are gzip + base64 in the page and unpacked in the browser

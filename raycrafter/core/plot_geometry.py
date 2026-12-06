@@ -57,6 +57,7 @@ from raycrafter.core.state import (
 from raycrafter.core.stop import filled_stop
 from raycrafter.core.vignetting import VignettingResult
 from raycrafter.core.wavefront import PsfResult
+from raycrafter.lenscatalog import whitebox
 from raycrafter.lenscatalog.vendors import vendor_code
 
 DEFAULT_AXIS_Z_RANGE = (AXIS_START_Z, 450.0)  # mm of optical axis shown for a design that fits
@@ -244,6 +245,70 @@ def lens_outline(lens: PlacedLens, point_count: int = 60) -> LensOutline:
             for side in (1.0, -1.0):
                 lines.append((blade_z, side * np.array([opening_mm, lens.semi_aperture])))
     return LensOutline(bodies, lines)
+
+
+STAMP_ALPHA = 0.25  # a black box's name is stamped across it this opaque (75% transparent)
+STAMP_CHARACTER_WIDTH_EM = 0.65  # a character is about this wide (of the font size), capitals
+STAMP_FILL_OF_WIDTH = 0.85  # the name takes at most this fraction of the box's drawn width
+STAMP_FILL_OF_HEIGHT = 0.6  # ... and its letters this fraction of the box's drawn height
+STAMP_LARGEST_PX = 60.0  # however big the box is drawn
+STAMP_SMALLEST_PX = 9.0  # smaller than this the name is not legible, so it is left out
+
+
+@dataclass(frozen=True)
+class BoxStamp:
+    """The name stamped across a black box in the side view: its text, and the box it fills.
+
+    Attributes
+    ----------
+    text : str
+        The short name (``black_box_short_name``).
+    z_mm, y_mm : float
+        The centre of the box.
+    width_mm, height_mm : float
+        The box's drawn size along z and along y.
+    """
+
+    text: str
+    z_mm: float
+    y_mm: float
+    width_mm: float
+    height_mm: float
+
+
+def black_box_short_name(lens: PlacedLens) -> str:
+    """The short name stamped on a black box: the maker's part number or product name, without
+    the maker: "SL50-2P2", "LSM54-850", "LSM04-BB" or "Cousa" (``whitebox.short_name``). A box
+    that is not a packaged one keeps its part name. The user's own name for the lens
+    (``label``) is not used, so the stamp says what the part is.
+    """
+    return whitebox.short_name(lens.part_number)
+
+
+def black_box_stamp(lens: PlacedLens) -> BoxStamp | None:
+    """The stamp for a lens, or None if it is not a black box.
+
+    The box is drawn from its front to its output plane, as wide as its aperture
+    (``lens_outline``), so the stamp is centred on that and as big as it.
+    """
+    if not lens.is_black_box:
+        return None
+    return BoxStamp(
+        black_box_short_name(lens),
+        lens.z + 0.5 * (lens.back_z - lens.z),
+        0.0,
+        lens.back_z - lens.z,
+        2.0 * lens.semi_aperture,
+    )
+
+
+def stamp_font_px(text: str, box_width_px: float, box_height_px: float) -> float | None:
+    """How tall (pixels, the font size) to stamp a name across a box drawn this size: as big
+    as fits within the box (``STAMP_FILL_OF_WIDTH``, ``STAMP_FILL_OF_HEIGHT``) up to
+    ``STAMP_LARGEST_PX``; None if that is too small to read (``STAMP_SMALLEST_PX``)."""
+    fitting_width = STAMP_FILL_OF_WIDTH * box_width_px / (STAMP_CHARACTER_WIDTH_EM * len(text))
+    size = min(fitting_width, STAMP_FILL_OF_HEIGHT * box_height_px, STAMP_LARGEST_PX)
+    return size if size >= STAMP_SMALLEST_PX else None
 
 
 def _single_body_outline(lens: PlacedLens, point_count: int) -> LensOutline:

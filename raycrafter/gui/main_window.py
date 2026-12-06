@@ -1198,7 +1198,12 @@ class MainWindow(QMainWindow):
             self.tools.show_detector_settings()
         draw_ms = (time.perf_counter() - start) * 1000
 
-        self.status_label.show_trace(self.model, fast_trace, self.is_dragging())
+        self.status_label.show_trace(
+            self.model,
+            fast_trace,
+            self.is_dragging(),
+            None if evaluated_trace is fast_trace else evaluated_trace,
+        )
         self.side_view.set_timings(trace_ms, draw_ms)
 
         if live_plots:

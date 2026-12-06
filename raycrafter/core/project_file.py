@@ -93,7 +93,8 @@ FORMAT_NAME = "raycrafter-project"
 # 26: the evaluation plane: "evaluation_plane_separate" and "evaluation_z_mm", null if never
 # placed (#245). 27: the tolerance set, "tolerances", null for the defaults (#252).
 # 28: an element may be a black box, by the part number of a packaged surrogate (#266).
-FORMAT_VERSION = 28
+# 29: "colour_rule_automatic": whether the colour rule follows the fields (#284).
+FORMAT_VERSION = 29
 # Elements that touch may be listed out of order by this much, from rounding.
 Z_ORDER_TOLERANCE_MM = 1e-9
 
@@ -113,6 +114,7 @@ DESIGN_KEYS = [
     "source_gap_locked",
     "rays_per_field",
     "colour_rule",
+    "colour_rule_automatic",
     "detector",
     "fields_fill_stop",
     "stop_fill_fraction",
@@ -325,6 +327,7 @@ def _design_to_dict(state: OpticalState) -> dict:
         "source_gap_locked": state.source_gap_locked,
         "rays_per_field": state.rays_per_field,
         "colour_rule": str(state.colour_rule),
+        "colour_rule_automatic": state.colour_rule_automatic,
         "detector": _detector_to_dict(state.detector),
         "fields_fill_stop": state.fields_fill_stop,
         "stop_fill_fraction": state.stop_fill_fraction,
@@ -625,6 +628,9 @@ def _design_from_dict(data: dict, prefix: str) -> OpticalState:
             f"{prefix}colour_rule is {colour_rule!r}; for these fields it must be one of {allowed}."
         )
     state.colour_rule = ColourRule(colour_rule)
+    state.colour_rule_automatic = _boolean(
+        data["colour_rule_automatic"], f"{prefix}colour_rule_automatic"
+    )
     for key in ("image_tangential_radius_mm", "image_sagittal_radius_mm"):
         if data[key] is not None:
             try:

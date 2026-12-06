@@ -201,13 +201,23 @@ class FieldMethods:
         """How the fields are coloured (see ``set_colour_rule``)."""
         return str(self._state().colour_rule)
 
+    @property
+    def colour_rule_automatic(self) -> bool:
+        """True while the colour rule follows the fields (see ``set_colour_rule``)."""
+        return bool(self._state().colour_rule_automatic)
+
     def set_colour_rule(self, rule: str) -> list[FieldInfo]:
         """Choose how all the fields are coloured, and return them.
 
         Parameters
         ----------
         rule : str
-            "wavelength" (the default); "angle", by beam angle or object point position;
+            "auto" (the default of a new bench): by angle (or object point position) while
+            there is one wavelength and several angles, by wavelength otherwise, until the
+            bench has several of both: it then colours by wavelength and stops following
+            the fields for good. Choosing any other rule, or giving a field a colour, stops it
+            too; "auto" starts it again.
+            "wavelength"; "angle", by beam angle or object point position;
             "offset", by beam offset (beams only); or "custom", each field's own colour.
             Switching to "custom" keeps the colours shown; choosing another rule discards
             the fields' own colours.
