@@ -50,6 +50,7 @@ from raycrafter.core.state import (
 )
 from raycrafter.gui.field_editor import colour_swatch
 from raycrafter.gui.tool_icons import delete_icon
+from raycrafter.lenscatalog import whitebox
 
 COLUMNS = ["Index", "Item", "z (mm)", "Details"]
 ELEMENT, FIELD, IMAGE = "element", "field", "image"  # the kinds of row
@@ -80,6 +81,9 @@ def part_details(element: AnyElement, focal_length_mm: float | None) -> list[str
     details = [element.vendor, element.mount_type, f"Ø{2.0 * element.semi_aperture:g} mm"]
     if element.is_black_box:
         details.append("black box")
+        stop_mm = whitebox.input_stop_diameter_mm(element.part_number)
+        if stop_mm is not None:
+            details.append(f"input stop \u00d8{stop_mm:g} mm")
     if focal_length_mm is not None:
         details.append(focal_length_label(focal_length_mm, with_units=True))
     return [detail for detail in details if detail is not None]

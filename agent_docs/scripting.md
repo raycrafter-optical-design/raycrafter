@@ -27,7 +27,7 @@ integration `test_tool_process`; gui `test_window` (agent edits the open window)
   `window`. Bench side: `raycrafter.window_methods` (`ElementInfo.is_window`, `window_material`,
   `window_coating`; size is `clear_diameter_mm` / `thickness_mm`). A window stays `type` "lens".
 - Black box (#266): a Whitebox part is a lens (`type` "lens", vendor "Whitebox") with
-  `ElementInfo.is_black_box` / `get_design`'s `is_black_box` true (#278; the bench list says "black box"); its refusals
+  `ElementInfo.is_black_box` / `get_design`'s `is_black_box` true (#278; the bench list says "black box" and, for a box with a vendor stop, "input stop Ø20 mm": `input_stop_diameter_mm`, #294); its refusals
   (beam wavelength, media beside it, flip, Plossl) are the core's `ValueError`s. Rays outside its
   fit: `get_summary`'s and `DesignSummary`'s `warnings` (`c.black_box_notes.black_box_warnings`).
 - `ct.medium_tools`: `DesignTools` mixin: `set_gap_medium` (the gap behind an element; behind the

@@ -105,7 +105,7 @@ from raycrafter.gap_methods import GapMethods
 from raycrafter.glass_methods import GlassMethods
 from raycrafter.image_methods import ImageMethods
 from raycrafter.label_methods import LabelMethods
-from raycrafter.lenscatalog import vendors
+from raycrafter.lenscatalog import vendors, whitebox
 from raycrafter.lenscatalog.catalog import CatalogEntry, LensCatalog
 from raycrafter.lenscatalog.selection import search_catalog
 from raycrafter.medium_methods import MediumMethods
@@ -213,6 +213,10 @@ class ElementInfo:
     is_black_box : bool
         True for a vendor's black-box lens (a Whitebox part, #266), traced by a surrogate fitted
         to the vendor's data rather than from a prescription. False for everything else.
+    input_stop_diameter_mm : float or None
+        Of a black box whose vendor file has a stop on its input plane (the Cousa's, #294): that
+        stop's diameter. Rays beyond it are stopped, whatever ``clear_diameter_mm`` (the drawn
+        size of the box) says. None for any other element.
     medium_after : str
         What fills the gap behind the element (#186): "air", or a medium's name (see
         ``Bench.available_media``). Behind the last element it is what the image is in.
@@ -251,6 +255,7 @@ class ElementInfo:
     window_material: str | None = None
     window_coating: str | None = None
     is_black_box: bool = False
+    input_stop_diameter_mm: float | None = None
     medium_after: str = "air"
     medium_after_label: str = "Air"
 
@@ -988,6 +993,7 @@ class Bench(
             window_material=None if element.window is None else element.window.material,
             window_coating=None if element.window is None else element.window.coating,
             is_black_box=element.is_black_box,
+            input_stop_diameter_mm=whitebox.input_stop_diameter_mm(element.part_number),
             **common,
         )
 

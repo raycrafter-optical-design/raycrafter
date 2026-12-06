@@ -213,8 +213,15 @@ def lens_outline(lens: PlacedLens, point_count: int = 60) -> LensOutline:
     """
     if lens.is_black_box:
         # What is inside is not known: the body is drawn as a box, from its front to its
-        # output plane, as wide as the beam it was fitted to gets
-        return _single_body_outline(lens, 2)
+        # output plane, as wide as the beam it was fitted to gets, with the blades of the
+        # stop on its input plane where its vendor's file has one (#294)
+        box = _single_body_outline(lens, 2)
+        stop = whitebox.input_stop(lens.part_number)
+        if stop is not None and stop.radius_mm < lens.semi_aperture:
+            blade_z = np.full(2, lens.z + stop.behind_front_mm)
+            for side in (1.0, -1.0):
+                box.lines.append((blade_z, side * np.array([stop.radius_mm, lens.semi_aperture])))
+        return box
     if all(surface.semi_aperture_mm is None for surface in lens.surfaces):
         return _single_body_outline(lens, point_count)
 

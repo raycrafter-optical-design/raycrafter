@@ -49,6 +49,7 @@ from raycrafter.core.state import (
 )
 from raycrafter.core.windows import is_window
 from raycrafter.core.zmx_import import ZmxImportError
+from raycrafter.lenscatalog import whitebox
 from raycrafter.lenscatalog.catalog import CatalogEntry
 from raycrafter.lenscatalog.selection import search_catalog
 from raycrafter.palette import is_hex_colour
@@ -238,6 +239,7 @@ def _element_properties(element: AnyElement) -> dict:
         "paraxial_focal_length_mm": element.paraxial_focal_length_mm,
         "is_window": is_window(element),
         "is_black_box": element.is_black_box,
+        "input_stop_diameter_mm": whitebox.input_stop_diameter_mm(element.part_number),
         "window": window_properties(element),
     }
 
@@ -363,6 +365,10 @@ class DesignTools(
         "air" unless ``set_gap_medium`` filled it), so behind the last element it is the
         medium the image is in, also given as ``image_medium``; ``source.medium`` fills the gap
         from the source plane (``set_source_medium``).
+
+        A black box (``is_black_box``) whose vendor file has a stop on its input plane gives
+        its diameter as ``input_stop_diameter_mm`` (null for any other element): rays beyond
+        it are stopped, though ``semi_aperture_mm`` is the box's drawn size.
 
         ``evaluation_plane`` is where the image-plane analyses are worked out (see
         ``set_evaluation_plane``): ``separate`` (false: at the image plane), ``z_mm`` (where it
