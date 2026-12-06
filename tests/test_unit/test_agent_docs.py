@@ -34,7 +34,18 @@ ABBREVIATIONS = {"OM", "OS", "MW", "SV", "RaCr", "OL"}
 # Words the docs write in backticks that are not names in this code: placeholders for a family
 # of names, a version pattern, a branch, a command, and a Qt method.
 NOT_CODE_NAMES = {"_upgrade_from_version_N", "compute_x", "vX", "Y", "Z", "dev", "uv", "grab"}
-FILE_SUFFIXES = (".py", ".md", ".toml", ".lock", ".yml", ".yaml", ".json", ".gz")
+# Names in the report's JavaScript and CSS (agent_docs/report3d.md), which are not Python names.
+NOT_CODE_NAMES |= {
+    "globalThis",
+    "raycrafterHiddenFields",
+    "raycrafterCharts",
+    "raycrafterScene",
+    "localStorage",
+    "sessionStorage",
+    "li",
+    "rank",
+}
+FILE_SUFFIXES = (".py", ".md", ".toml", ".lock", ".yml", ".yaml", ".json", ".gz", ".js", ".css")
 # A dotted name, optionally followed by a call's brackets: ``MW.is_dragging()``.
 CODE_NAME = re.compile(r"([A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*)(?:\([^`]*\))?")
 
