@@ -36,8 +36,9 @@ def read_asset(file_name: str) -> str:
 
 def json_for_script(data: object) -> str:
     """Data as JSON that is safe inside a <script> element."""
-    # "</" inside a script block would end it early, so escape it.
-    return json.dumps(data, separators=(",", ":"), allow_nan=False).replace("</", "<\\/")
+    # "</script" inside a script block would end it early, and "<!--" can make the parser miss
+    # the real end, so no "<" is written as itself (JSON reads "\u003c" as "<").
+    return json.dumps(data, separators=(",", ":"), allow_nan=False).replace("<", "\\u003c")
 
 
 # What the layer buttons switch, by the kinds of scene object (``core.scene``) each holds.

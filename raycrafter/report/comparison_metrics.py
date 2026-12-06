@@ -1,8 +1,11 @@
 """The summary table at the top of the comparison page (stage 7 of the report redesign): the key
 numbers of each design in a row, each column's difference from the first design, and the best
 of each row marked. Every number is a core result for the design (the same ones the design
-report's header shows), and "best" is marked only where one direction is plainly better (a smaller
-spot, a higher Strehl ratio or transmission); for a focal length or f-number there is none."""
+report's header shows, left out where the header leaves them out: the spot of a collimated
+output, the spot, Strehl ratio and transmission of ideal lenses), and "best" is marked only where
+one direction is plainly better (a smaller spot, a higher Strehl ratio or transmission); for a
+focal length or f-number there is none. As in the header, the spot follows a separate evaluation
+plane (#283) and the Strehl ratio is the image plane's."""
 
 from __future__ import annotations
 
@@ -12,9 +15,11 @@ from dataclasses import dataclass
 
 from raycrafter.core import analysis, availability
 from raycrafter.core.collimation import compute_collimation
+from raycrafter.core.fields import chief_ray_angle_deg
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.state import OpticalState
-from raycrafter.report.report_header import worst_strehl
+from raycrafter.report.html_report import at_image_plane
+from raycrafter.report.report_header import ideal_lenses_only, worst_strehl
 
 LOWER, HIGHER = "lower", "higher"  # which way is better; None for neither
 
@@ -56,25 +61,30 @@ def design_metrics(state: OpticalState) -> dict[str, float]:
         return {}
     model = OpticalModel(add_default_lens=False)
     model.state = state
-    fast_trace = model.trace_fast()
-    collimation = compute_collimation(state)
-    summary, f_number = availability.first_order(state, fast_trace.summary, collimation)
+    at_image = at_image_plane(model)
+    fast_trace = at_image.trace_fast()
+    collimation = compute_collimation(at_image.state)
+    summary, f_number = availability.first_order(at_image.state, fast_trace.summary, collimation)
     values: dict[str, float] = {}
     if summary is not None and math.isfinite(summary.effective_focal_length):
         values["Effective focal length"] = summary.effective_focal_length
         values["Back focal length"] = summary.back_focal_length
     if f_number is not None and math.isfinite(f_number.f_number):
         values["f-number"] = f_number.f_number
-    spot = fast_trace.spot
-    if spot.has_light:
+    if ideal_lenses_only(state):
+        return values
+    spot = model.trace_at_evaluation_plane().spot
+    if spot.has_light and not collimation.is_collimated:
         values["RMS spot radius (selected field)"] = spot.rms_radius * 1000.0
         airy = analysis.airy_radius(spot)
-        if airy is not None and not collimation.is_collimated:
+        if airy is not None:
             values["RMS radius over the Airy radius"] = spot.rms_radius / airy
-    worst = worst_strehl(model.compute_wavefront_vs_field())
+    # With every field on the axis the sweep goes to a default angle; only the axis counts then.
+    off_axis = any(chief_ray_angle_deg(state, light) != 0.0 for light in state.fields)
+    worst = worst_strehl(at_image.compute_wavefront_vs_field(), math.inf if off_axis else 0.0)
     if worst is not None and math.isfinite(worst[0]):
         values["Worst Strehl ratio over the field"] = worst[0]
-    transmission = model.compute_transmission()
+    transmission = at_image.compute_transmission()
     if not transmission.unavailable_reason and math.isfinite(float(transmission.total)):
         values["Transmission"] = 100.0 * float(transmission.total)
     return values

@@ -14,7 +14,8 @@ from raycrafter import palette
 from raycrafter.core.analysis import trace_fast
 from raycrafter.core.state import OpticalState, PlacedLens
 from raycrafter.core.tolerance_analyses import ToleranceResult
-from raycrafter.report.figures import draw_ray_diagram, new_axes, style_axes
+from raycrafter.report.figures import new_axes, style_axes
+from raycrafter.report.ray_diagram_figures import draw_ray_diagram
 
 HALF_WIDTH_SIZE = (6.6, 3.9)  # inches: a plot across half the page
 HALF_WIDTH_MARGINS = dict(left=0.12, right=0.97, top=0.95, bottom=0.16)

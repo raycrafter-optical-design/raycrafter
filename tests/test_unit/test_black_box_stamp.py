@@ -21,7 +21,7 @@ from raycrafter.core.plot_geometry import (  # noqa: E402
 )
 from raycrafter.core.state import BeamField, OpticalState, PlacedMirror  # noqa: E402
 from raycrafter.lenscatalog import vendors, whitebox  # noqa: E402
-from raycrafter.report.figures import draw_ray_diagram  # noqa: E402
+from raycrafter.report.ray_diagram_figures import draw_ray_diagram  # noqa: E402
 
 SHORT_NAMES = {
     "Pacific Optica Cousa": "Cousa",

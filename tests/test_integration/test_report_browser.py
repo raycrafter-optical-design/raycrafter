@@ -172,27 +172,26 @@ def test_a_section_folds_and_a_link_to_it_opens_it(report_page):
     assert part.locator(".part-body").is_visible()
 
 
-def test_the_theme_button_chooses_dark_and_the_choice_is_kept(report_page):
+def test_the_page_stays_warm_paper_in_a_dark_browser_and_prints_plain(report_page):
+    """Rob 261206: no dark theme; the browser's dark setting changes nothing."""
     page, _errors = report_page
     light = page.evaluate("getComputedStyle(document.body).backgroundColor")
-    page.locator("#theme-toggle").click()  # auto -> light
-    page.locator("#theme-toggle").click()  # -> dark
-    assert page.evaluate("document.documentElement.dataset.theme") == "dark"
-    dark = page.evaluate("getComputedStyle(document.body).backgroundColor")
-    assert dark != light
-    page.reload()
-    assert page.evaluate("document.documentElement.dataset.theme") == "dark"
-    page.emulate_media(color_scheme="light")
-    page.evaluate("localStorage.removeItem('raycrafter-theme')")
-
-
-def test_the_browsers_dark_setting_is_followed_and_print_is_plain(report_page):
-    page, _errors = report_page
     page.emulate_media(color_scheme="dark")
-    assert page.evaluate("getComputedStyle(document.body).backgroundColor") == "rgb(31, 26, 20)"
+    assert page.evaluate("getComputedStyle(document.body).backgroundColor") == light
+    assert page.locator("#theme-toggle").count() == 0
     page.emulate_media(media="print", color_scheme="dark")
     assert page.evaluate("getComputedStyle(document.body).backgroundColor") == "rgb(255, 255, 255)"
     assert not page.locator("nav.sections").is_visible()
+    page.emulate_media(media="screen", color_scheme="light")
+
+
+def test_an_indicator_link_opens_its_folded_section(report_page):
+    page, _errors = report_page
+    part = page.locator("#sec-image")
+    part.locator(".part-toggle").click()
+    assert not part.locator(".part-body").is_visible()
+    page.locator(".indicator a[href='#card-spot']").click()
+    assert part.locator(".part-body").is_visible()
 
 
 @pytest.fixture
@@ -300,7 +299,6 @@ def tolerance_page(browser, tolerance_html, tmp_path):
 def test_the_tolerance_report_has_the_same_shell_and_fits_a_phone(tolerance_page):
     page, errors = tolerance_page
     assert page.locator("nav.sections a").count() == 4
-    page.locator("#theme-toggle").click()
     page.set_viewport_size({"width": 390, "height": 800})
     page.wait_for_timeout(300)
     assert page.evaluate("document.documentElement.scrollWidth") <= 390

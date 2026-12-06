@@ -1,6 +1,6 @@
 /* Style of the RayCrafter HTML report (see raycrafter/report/html_report.py). The colours are the
    app's (raycrafter/palette.py): warm paper and sepia ink. `theme_css()` (raycrafter/report/theme.py)
-   writes the variables below at the head of this file, with the dark theme's. */
+   writes the variables below at the head of this file. */
 * { box-sizing: border-box; }
 body {
   position: relative; margin: 0; background: var(--page-bg); color: var(--page-text);
@@ -302,3 +302,6 @@ section.card { scroll-margin-top: 96px; }
 #jump li[data-kind="plot"] { padding-left: 28px; }
 #jump li.on, #jump li:hover { background: var(--info-bg); }
 @media print { #jump { display: none; } }
+/* Keyboard focus is always seen: the rules above change only a border or a shade on focus, which
+   is easy to miss and the same as on hover. */
+body :focus-visible { outline: 2px solid var(--accent) !important; outline-offset: 2px; }

@@ -332,21 +332,22 @@ def _numbers_card(result: ToleranceResult, advice: ToleranceAdvice) -> str:
     if not advice.shims:
         kpis.append(_kpi("Refocus", "The only adjustment after assembly"))
     monte_carlo = result.monte_carlo
-    if monte_carlo is not None:
+    body = f'<div class="kpis wide">{"".join(kpis)}</div>'
+    if monte_carlo is None:
+        subtitle = "Estimated from each error alone: no builds were simulated"
+    else:
         subtitle = html.escape(
             f"{monte_carlo.builds} simulated builds"
             + ("" if monte_carlo.is_complete else f" of {monte_carlo.planned_builds}, so far")
             + "; each draws every error at random within its tolerance"
         )
+    if monte_carlo is not None and monte_carlo.builds:  # no curve before the first build
         plot = chart_specs.plot_html(
             tolerance_charts.yield_chart(result), lambda: tolerance_figures.draw_yield(result)
         )
         body = (
             f'<div class="top-band"><div class="kpis">{"".join(kpis)}</div><div>{plot}</div></div>'
         )
-    else:
-        subtitle = "Estimated from each error alone: no builds were simulated"
-        body = f'<div class="kpis wide">{"".join(kpis)}</div>'
     return card_html("tol_yield", "How good real builds are", subtitle, body, "span-6")
 
 

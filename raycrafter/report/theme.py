@@ -1,10 +1,8 @@
 """The look of the HTML pages: the app's warm paper and sepia ink (``raycrafter.palette``), as
-the CSS variables ``assets/report.css`` is written in.
+the CSS variables ``assets/report.css`` is written in: parchment behind sheets of paper.
 
-Light theme: parchment behind sheets of paper. Dark theme: a dark desk behind the same sheets, so
-that plots (matplotlib figures, the 3D view) keep the colours they were drawn for; only what is
-behind the sheets changes. The dark theme follows the browser's setting unless the reader has
-chosen one with the page's button (``data-theme`` on the root element, set by ``report.js``).
+There is one look only, whatever the browser's dark setting (Rob, 261206: the dark theme was
+dropped).
 """
 
 from __future__ import annotations
@@ -12,7 +10,7 @@ from __future__ import annotations
 from raycrafter import palette
 from raycrafter.report.viewer_3d import read_asset
 
-# Variables of what is on the sheets (cards, tiles, notes): the same in both themes.
+# Variables of what is on the sheets (cards, tiles, notes).
 SHEET_VARIABLES = {
     "card": palette.PAPER,
     "surface": palette.PANEL,
@@ -35,25 +33,18 @@ SHEET_VARIABLES = {
     "warn-line": "#d9b85a",
     "chart-grid": palette.SIDE_GRID,
     "chart-axis": palette.BORDER_SOFT,
-    "chart-tick": palette.TEXT_MUTED,
+    "chart-tick": palette.TEXT_SECONDARY,  # TEXT_MUTED is under 4.5:1 on paper for small type
     "chart-label": palette.TEXT_SECONDARY,
     "chart-surface": palette.PAPER,
     "shadow": "rgba(59, 47, 34, 0.07)",
 }
-# What is behind the sheets, in each theme.
-LIGHT_DESK = {
+# What is behind the sheets.
+DESK = {
     "page-bg": palette.WINDOW,
     "page-text": palette.TEXT,
     "page-muted": palette.TEXT_SECONDARY,
     "page-rule": palette.BORDER_SOFT,
     "bar-bg": palette.BAR,
-}
-DARK_DESK = {
-    "page-bg": palette.DESK_DARK,
-    "page-text": palette.DESK_TEXT_DARK,
-    "page-muted": palette.DESK_MUTED_DARK,
-    "page-rule": palette.DESK_RULE_DARK,
-    "bar-bg": palette.DESK_BAR_DARK,
 }
 
 
@@ -63,16 +54,8 @@ def _block(selector: str, variables: dict[str, str]) -> str:
 
 
 def theme_css() -> str:
-    """The CSS variables of both themes."""
-    return (
-        _block(":root", SHEET_VARIABLES | LIGHT_DESK)
-        + "@media (prefers-color-scheme: dark) {\n"
-        + _block('  html:not([data-theme="light"])', DARK_DESK)
-        + "}\n"
-        + _block('html[data-theme="dark"]', DARK_DESK)
-        + "html { color-scheme: light; }\n"
-        + 'html[data-theme="dark"] { color-scheme: dark; }\n'
-    )
+    """The CSS variables of the page's look."""
+    return _block(":root", SHEET_VARIABLES | DESK) + "html { color-scheme: light; }\n"
 
 
 def report_css() -> str:

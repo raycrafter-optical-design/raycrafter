@@ -17,7 +17,7 @@ integration `test_report.py` `test_report_browser.py` (playwright, skipped witho
   (the face seen from the side, true angle and size; `axis_ranges` counts its height and reach),
   its texts `mirror_text` `mirror_tag_text` `mirror_size_text` `mirror_turn_text`, and
   `TURN_DIRECTIONS` (0 deg is away from the viewer of the side view, 90 up). The report draws a
-  mirror with `figures.draw_fold_mirror` (same look and the same tag as the window).
+  mirror with `ray_diagram_figures.draw_fold_mirror` (same look and the same tag as the window).
 - `c.fold_path`: where a folded (mirror) path is in space: `legs`, `to_space`, `to_path`,
   `directions_to_space`, `is_folded`, `is_in_side_plane`, `image_is_turned_over`,
   `mirror_face_point_z`, and the one sentence that says the real image is mirrored,
@@ -52,21 +52,25 @@ integration `test_report.py` `test_report_browser.py` (playwright, skipped witho
   `evaluation_plane_section` (spot, PSF, MTF, ray fan, field curvature; `EXPLANATIONS["evaluation_plane"]`)
   and an "Evaluation plane" chip; the RMS radius, image height and Airy radius chips are the EP's then, the section giving the IP's (#283).
 
-- Page frame (report redesign stage 2): `r.theme` (`report_css()` = the CSS variables of the light theme (the app's
-  warm paper, from `palette`) and the dark one (a dark desk behind the same paper sheets: only `page-*` and `bar-bg`
-  change, so figures and the 3D view keep their colours) + `assets/report.css`; every page style comes from it),
-  `r.report_page` (`page_html`: head with the early theme script, the sticky bar of section names, `<h1>` = the
+- Page frame (report redesign stage 2): `r.theme` (`report_css()` = the CSS variables of the one look, the app's
+  warm paper from `palette` (`SHEET_VARIABLES` on the cards, `DESK` behind them; no dark theme, Rob 261206) +
+  `assets/report.css`; every page style comes from it),
+  `r.report_page` (`page_html`: head, the sticky bar of section names, `<h1>` = the
   design's title, scripts), `r.report_sections` (`SECTIONS`, `CARDS_OF_SECTION`: each card is found by its
   `data-card` key and put in a section, `parts_html`; a card nobody listed goes to "More", a test forbids it; the
-  evaluation-plane grid is the last part). `report.js`: theme button (auto/light/dark in `localStorage`), folding
-  (kept in `sessionStorage`, so the live report keeps it), scroll-spy, print (every part open, the 3D canvas as an
-  image). Title: `build_report_html(model, title)`, default the project file's name; `Bench.write_report` and the live
+  evaluation-plane grid is the last part; its cards' ids are `card-ep-<key>`, `html_report.EVALUATION_PREFIX`, as the
+  image plane's have the same keys). `report.js`: folding (kept in `sessionStorage`, so the live report keeps it; any
+  link into a folded part opens it), scroll-spy, print (every part open, the 3D canvas as an image). Title: `build_report_html(model, title)`, default the project file's name; `Bench.write_report` and the live
   report (`LiveReport.set_design(state, title)` -> `report_title` in the request) pass it.
 - Header (stage 3): `r.report_header` (`key_numbers` = the large numbers, `indicators` = 6 statements each with its
   status (within / near / beyond / not assessed), one sentence giving the number and the rule, and a link to its card;
   thresholds are named constants at the top of the module; no advice wording, a test checks). The chips are the
-  folded "Specification". The RMS/Airy numbers follow the evaluation plane as before (`plane_note`). Ideal-lens-only
-  designs grey the spot, focus, Strehl and transmission indicators. An analysis that means nothing
+  folded "Specification". The spot (RMS radius, its ratio to the Airy radius, of the selected field, named) follows
+  the evaluation plane as the chips do (#283, `plane_note`; its link goes to `card-ep-spot`); focus and Strehl ratio are
+  the image plane's, as the cards they link to, and say so while the plane is separate. A design with every field on
+  the axis is judged on the axis only (`field_angle_deg` = 0; its sweeps run to a default 10° it does not use). No
+  spot tile for a collimated output (its RMS radius is the beam's size). `ideal_lenses_only` designs grey the spot,
+  focus, Strehl and transmission indicators; `r.comparison_metrics` leaves out the same numbers. An analysis that means nothing
   (`analysis_card_html` with a reason) is one dashed line: name + reason.
 - Linking (stage 5): `r.linking` (matplotlib gids `field-N` / `element-N` on the ray diagram, spot and detector
   drawings; `figure_to_inline_svg` turns them into `<g class="linked" data-field|data-element>`), `r.report_linked`
@@ -109,6 +113,8 @@ integration `test_report.py` `test_report_browser.py` (playwright, skipped witho
   of every series at the point nearest along `independent`, legend click hides a series, drag-box zoom (double-click
   resets), CSV download. Numbers to 6 figures; NaN is a gap. Not yet charts: spot, PSF, wavefront map, footprint,
   Seidel, ray diagram (figures). The comparison page and scripts/agents keep the figures.
+- `r.ray_diagram_figures`: the side view as a figure (`draw_ray_diagram`, its elements `draw_element`, the teaching
+  overlays `draw_annotations`), split from `r.figures` for size; used by the report, lesson pictures, tolerance report.
 - `r.figures`: matplotlib figures (`draw_*`; `PLOT_KINDS` and `draw_named_plot`, used by
   scripts and agents).
 - `r.glass_figures` (`draw_transmission`, `draw_dispersion`), `r.glass_report` (`glass_chips`,
@@ -270,3 +276,9 @@ W: palette.DESIGN_COLOURS added (6 colours). Overlay is always shown (not a swit
 ### 261206 Report redesign, stage 8: keyboard, jump list, data download, icon
 D: j/k/`/` keys, "Data" JSON download, inline favicon; same on design, tolerance and comparison pages.
 W: the plan's "share link of the state" was left out: a report is a file, the state is the design file.
+
+### 261206 The reports have no dark theme (Rob)
+D: every report page (design, tolerance, comparison, live) is the warm paper look whatever the browser's dark setting;
+the Theme button, its `localStorage` key and the dark desk colours are gone (the CSS variables stay).
+W: Rob 261206: "The dark mode on web looks bad. Do the beige."
+X: 261206 "Report redesign, stage 2: warm paper look, sections, dark and print" (its dark theme part).

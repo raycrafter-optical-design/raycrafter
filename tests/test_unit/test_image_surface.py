@@ -14,7 +14,7 @@ from raycrafter.core.image_surface import ImageShape, image_sag_mm, image_shape,
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.project_file import load_project, save_project
 from raycrafter.core.scene import build_scene
-from raycrafter.report.figures import draw_ray_diagram
+from raycrafter.report.ray_diagram_figures import draw_ray_diagram
 
 FOCAL_MM = 100.0
 BEAM_MM = 4.0

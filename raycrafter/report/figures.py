@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import html
 import io
-import math
 import re
 
 import numpy as np
@@ -26,7 +25,6 @@ from raycrafter.core.analysis import (
     RayFanResult,
     airy_radius,
 )
-from raycrafter.core.back_aperture import has_no_size
 from raycrafter.core.beam_profile import airy_note
 from raycrafter.core.dispersion import compute_dispersion_spectrum
 from raycrafter.core.distortion import DistortionResult, compute_distortion
@@ -51,23 +49,11 @@ from raycrafter.core.focus_curves import (
 )
 from raycrafter.core.fold_path import ORIENTED_PLOTS, image_orientation_text
 from raycrafter.core.footprint_diagram import compute_footprint_diagram
-from raycrafter.core.image_surface import (
-    image_aperture_marks,
-    image_half_height_mm,
-    image_profile,
-)
 from raycrafter.core.mtf import MtfResult, compute_mtf
-from raycrafter.core.overlays import Annotations, compute_annotations
+from raycrafter.core.overlays import compute_annotations
 from raycrafter.core.plot_geometry import (
     MAPPING_NAMES,
-    NO_SIZE_PLANE_HALF_HEIGHT_MM,
-    STAMP_ALPHA,
-    aperture_blade_mm,
-    aperture_radius_mm,
-    axis_ranges,
-    back_aperture_tag_text,
     back_aperture_view_half_width_mm,
-    black_box_stamp,
     circle_outline,
     detector_outline,
     detector_view_half_width_mm,
@@ -78,26 +64,15 @@ from raycrafter.core.plot_geometry import (
     footprint_view_half_width_mm,
     grid_polylines,
     largest_magnitude,
-    length_line_heights_mm,
-    lens_outline,
-    medium_regions,
-    mirror_outline_mm,
-    mirror_tag_text,
-    overlay_plane_labels,
     power_angles_deg,
     power_axis_label,
     power_curves,
-    principal_plane_half_height_mm,
     ray_fan_limit_um,
     ray_line_segments,
-    ray_polylines,
-    scan_mirror_outlines,
     spot_view_half_width_um,
-    stamp_font_px,
     vignetting_curves,
 )
-from raycrafter.core.state import OpticalState, PlacedAperture, PlacedLens, PlacedMirror
-from raycrafter.core.stop import stop_index
+from raycrafter.core.state import OpticalState
 from raycrafter.core.transmission import compute_transmission_spectrum
 from raycrafter.core.vignetting import VignettingResult, compute_vignetting
 from raycrafter.core.wavefront import compute_psf, compute_wavefront_vs_field
@@ -127,7 +102,7 @@ def style_axes(axes) -> None:
         axes.spines[side].set_visible(False)
     for side in ("left", "bottom"):
         axes.spines[side].set_color(palette.FAINT)
-    axes.tick_params(colors=palette.TEXT_MUTED, labelsize=9, length=3)
+    axes.tick_params(colors=palette.TEXT_SECONDARY, labelsize=9, length=3)  # 4.5:1 or more
     for label in (axes.xaxis.label, axes.yaxis.label):
         label.set_color(palette.TEXT_SECONDARY)
         label.set_size(10)
@@ -181,323 +156,6 @@ def figure_to_png_bytes(figure: Figure, dots_per_inch: int = 100) -> bytes:
     buffer = io.BytesIO()
     figure.savefig(buffer, format="png", dpi=dots_per_inch, facecolor="white")
     return buffer.getvalue()
-
-
-def draw_paraxial_lens(axes, lens: PlacedLens) -> None:
-    """A paraxial lens: a thick vertical line with an arrowhead at each end.
-
-    The arrowheads point outwards for a positive lens and inwards for a negative one, the
-    usual symbols for a converging and a diverging thin lens.
-    """
-    half_height = lens.semi_aperture
-    axes.plot([lens.z, lens.z], [-half_height, half_height], color=palette.LENS, lw=2.2, zorder=4)
-    top_marker, bottom_marker = ("v", "^") if lens.is_negative else ("^", "v")
-    for marker, height in ((top_marker, half_height), (bottom_marker, -half_height)):
-        axes.plot(
-            lens.z, height, marker=marker, markersize=8, color=palette.PARAXIAL_ARROW, zorder=5
-        )
-
-
-def draw_aperture(axes, aperture: PlacedAperture, open_diameter_mm: float) -> None:
-    """An aperture: a thick blade from each edge of its opening outwards, paler while open.
-    A back aperture with no size is a dashed line of fixed height, with its tag."""
-    if has_no_size(aperture):
-        reach = NO_SIZE_PLANE_HALF_HEIGHT_MM
-        axes.plot(
-            [aperture.z, aperture.z],
-            [-reach, reach],
-            color=palette.BACK_APERTURE,
-            linewidth=1.8,
-            linestyle="--",
-            zorder=5.2,  # over the image plane, which may be just behind it
-        )
-        axes.text(
-            aperture.z,
-            reach + 1.0,
-            back_aperture_tag_text(aperture),
-            color="white",
-            fontsize=9.0,
-            ha="center",
-            va="bottom",
-            zorder=6,
-            bbox={
-                "boxstyle": "round,pad=0.25",
-                "facecolor": palette.BACK_APERTURE,
-                "edgecolor": "none",
-            },
-        )
-        return
-    colour = palette.APERTURE_OPEN if aperture.is_open else palette.APERTURE
-    inner_mm, outer_mm = aperture_blade_mm(aperture_radius_mm(aperture, open_diameter_mm))
-    for side in (1.0, -1.0):
-        axes.plot(
-            [aperture.z, aperture.z],
-            [side * inner_mm, side * outer_mm],
-            color=colour,
-            linewidth=3,
-            solid_capstyle="butt",
-            zorder=4,
-        )
-
-
-def stamp_black_box(axes, lens: PlacedLens, colour: str) -> None:
-    """A black box's name across its middle, faint, as big as fits the box as drawn (the
-    window's side view does the same, with ``plot_geometry.stamp_font_px``)."""
-    stamp = black_box_stamp(lens)
-    if stamp is None:
-        return
-    bounds = axes.get_position()
-    width_pt = bounds.width * axes.figure.get_figwidth() * 72.0
-    height_pt = bounds.height * axes.figure.get_figheight() * 72.0
-    z_low, z_high = axes.get_xlim()
-    y_low, y_high = axes.get_ylim()
-    size_pt = stamp_font_px(
-        stamp.text,
-        stamp.width_mm / abs(z_high - z_low) * width_pt,
-        stamp.height_mm / abs(y_high - y_low) * height_pt,
-    )
-    if size_pt is not None:  # points here, as pixels there: only the scale differs
-        axes.text(
-            stamp.z_mm,
-            stamp.y_mm,
-            stamp.text,
-            color=colour,
-            alpha=STAMP_ALPHA,
-            fontsize=size_pt,
-            fontweight="bold",
-            ha="center",
-            va="center",
-            zorder=5,
-        )
-
-
-def draw_fold_mirror(axes, mirror: PlacedMirror, y_range: tuple[float, float]) -> None:
-    """A fold mirror: its tilted face at true angle and size, with a tag saying that the path
-    is drawn straight past it (as the window's side view does)."""
-    colour = palette.ASSEMBLY if mirror.assembly_id is not None else palette.FOLD_MIRROR
-    outline_z, outline_y = mirror_outline_mm(mirror)
-    axes.plot(outline_z, outline_y, color=colour, linewidth=2.4, zorder=4, solid_capstyle="butt")
-    axes.text(
-        mirror.z,
-        min(float(outline_y.max()) + 1.0, y_range[1] * 0.95),
-        mirror_tag_text(mirror),
-        color="white",
-        fontsize=9.0,
-        ha="center",
-        va="bottom",
-        zorder=6,
-        bbox={"boxstyle": "round,pad=0.25", "facecolor": colour, "edgecolor": "none"},
-    )
-
-
-def draw_element(axes, element, open_diameter_mm: float, y_range: tuple[float, float]) -> None:
-    """One lens, aperture or mirror of the side view."""
-    if isinstance(element, PlacedAperture):
-        draw_aperture(axes, element, open_diameter_mm)
-        return
-    if isinstance(element, PlacedMirror):
-        draw_fold_mirror(axes, element, y_range)
-        return
-    colour = palette.ASSEMBLY if element.assembly_id is not None else palette.LENS
-    if element.is_paraxial:
-        draw_paraxial_lens(axes, element)
-        return
-    shapes = lens_outline(element, point_count=80)
-    for body_z, body_y in shapes.bodies:
-        axes.fill(body_z, body_y, color=colour, alpha=0.27, linewidth=0, zorder=2)
-    for line_z, line_y in shapes.lines:
-        axes.plot(line_z, line_y, color=colour, linewidth=1.6, zorder=4)
-    stamp_black_box(axes, element, colour)
-
-
-def draw_ray_diagram(
-    state: OpticalState,
-    fast_trace: FastTrace,
-    annotations: Annotations | None = None,
-    ranges: tuple[tuple[float, float], tuple[float, float]] | None = None,
-) -> Figure:
-    """The side view: lenses and apertures, every field's rays (in its colour) and the image
-    plane. With ``annotations``, the teaching overlays on top, the fields' rays faded.
-    ``ranges`` (z and y, mm) replaces the side view's own (``plot_geometry.axis_ranges``)."""
-    figure, axes = new_axes(
-        (13.0, 4.4), dict(left=0.05, right=0.99, top=0.97, bottom=0.14), "z (mm)", "y (mm)"
-    )
-    z_range, y_range = ranges or axis_ranges(state)
-    axes.set_xlim(*z_range)
-    axes.set_ylim(*y_range)
-    axes.axhline(0, color=palette.AXIS_LINE, linewidth=0.9, linestyle="--", zorder=1)
-
-    ray_alpha = 1.0 if annotations is None else palette.FADED_RAY_ALPHA
-    for field_index, (paths, field_colour) in enumerate(
-        zip(fast_trace.paths, field_colours(state))
-    ):
-        for ray_z, ray_y in ray_polylines(paths):
-            axes.plot(
-                ray_z,
-                ray_y,
-                color=field_colour,
-                linewidth=1.3,
-                zorder=3,
-                alpha=ray_alpha,
-                gid=f"field-{field_index}",
-            )
-    if annotations is not None:
-        draw_annotations(axes, state, annotations, y_range)
-    for outline_z, outline_y, faint in scan_mirror_outlines(state):  # its cross-section
-        alpha = palette.FAINT_MIRROR_ALPHA if faint else 1.0
-        axes.fill(
-            outline_z,
-            outline_y,
-            facecolor=palette.MIRROR if not faint else "none",
-            edgecolor=palette.MIRROR,
-            linewidth=1.4,
-            alpha=alpha,
-            zorder=2.8,  # under the rays, so that where each starts on a face is seen
-        )
-
-    for region in medium_regions(state):  # immersion media: a wash behind lenses and rays
-        alpha = palette.MEDIUM_ALPHA / 255
-        axes.fill(region.z, region.y, color=region.colour, alpha=alpha, linewidth=0, zorder=1.5)
-
-    # Lenses: filled glass, with every surface outlined (``plot_geometry.lens_outline``).
-    for element_index, element in enumerate(state.elements):
-        with linking.tagged(axes, f"element-{element_index}"):
-            draw_element(
-                axes,
-                element,
-                fast_trace.aperture_open_diameters_mm.get(element_index, 0.0),
-                y_range,
-            )
-
-    stop = stop_index(state)
-    if stop is not None:  # a tag above the aperture stop
-        element = state.elements[stop]
-        if isinstance(element, PlacedAperture):
-            _inner, top_mm = aperture_blade_mm(
-                aperture_radius_mm(element, fast_trace.aperture_open_diameters_mm[stop])
-            )
-        else:
-            assert isinstance(element, PlacedLens)  # a mirror is never the stop
-            top_mm = element.semi_aperture
-        axes.text(
-            0.5 * (element.z + element.back_z),
-            min(top_mm + 1.0, y_range[1] * 0.95),
-            "stop",
-            color="white",
-            fontsize=9.0,
-            ha="center",
-            va="bottom",
-            zorder=6,
-            bbox={"boxstyle": "round,pad=0.25", "facecolor": palette.STOP, "edgecolor": "none"},
-        )
-
-    # Image plane: a green bar with a white-on-green caption over it.
-    if math.isinf(state.image_tangential_radius_mm):
-        axes.axvline(state.image_z, color=palette.IMAGE, linewidth=3, zorder=5)
-    else:  # the surface, and a faint line at its vertex
-        axes.axvline(state.image_z, color=palette.IMAGE, linewidth=1, linestyle=":", zorder=5)
-        z, y = image_profile(state, image_half_height_mm(state))
-        axes.plot(z, y, color=palette.IMAGE, linewidth=3, zorder=5)
-    for bar_z, bar_y in zip(*(array.reshape(-1, 2) for array in image_aperture_marks(state))):
-        axes.plot(bar_z, bar_y, color=palette.IMAGE, linewidth=5, solid_capstyle="butt", zorder=5)
-    if state.detector is not None:  # a thicker bar as tall as its active area
-        half_height = state.detector.half_height_mm
-        axes.plot(
-            *image_profile(state, half_height),
-            color=palette.DETECTOR,
-            linewidth=6,
-            solid_capstyle="butt",
-            zorder=5.5,
-        )
-    axes.text(
-        state.image_z,
-        y_range[1] * 0.95,
-        "image",
-        color="white",
-        fontsize=9.5,
-        ha="center",
-        va="top",
-        zorder=6,
-        bbox={"boxstyle": "round,pad=0.3", "facecolor": palette.IMAGE, "edgecolor": "none"},
-    )
-    return figure
-
-
-def draw_annotations(
-    axes, state: OpticalState, annotations: Annotations, y_range: tuple[float, float]
-) -> None:
-    """The teaching overlays (``raycrafter.core.overlays``) on a side view's axes."""
-    ray_colours = {"chief": palette.CHIEF_RAY, "marginal": palette.MARGINAL_RAY}
-    for ray in annotations.rays:
-        colour = ray_colours[ray.kind]
-        axes.plot(ray.z, ray.y, color=colour, linewidth=2.0, zorder=7)
-        for virtual_z, virtual_y in zip(ray.virtual_z, ray.virtual_y):
-            axes.plot(virtual_z, virtual_y, color=colour, linewidth=1.3, linestyle="--", zorder=7)
-
-    top = y_range[1]
-    labels = overlay_plane_labels(annotations)
-    for plane in annotations.planes:
-        style = "--" if plane.virtual else "-"
-        if plane.radius_mm is None:  # a principal plane: dotted across the lenses
-            half = principal_plane_half_height_mm(state)
-            axes.plot(
-                [plane.z_mm] * 2, [-half, half], color=palette.CARDINAL, linestyle=":", lw=1.4
-            )
-            axes.text(
-                plane.z_mm, half, plane.label, color=palette.CARDINAL, ha="center", va="bottom"
-            )
-            continue
-        colour = palette.STOP if plane.kind == "stop" else palette.PUPIL
-        for side in (1.0, -1.0):  # a short bar beyond each edge of the opening
-            edge = side * plane.radius_mm
-            axes.plot(
-                [plane.z_mm] * 2,
-                [edge, edge + side * 0.06 * top],
-                color=colour,
-                lw=3,
-                linestyle=style,
-                solid_capstyle="butt",
-                zorder=8,
-            )
-        label = labels[plane.kind]
-        if not label:
-            continue  # named with another plane, or by the diagram's own "stop" tag
-        # The entrance pupil is named above the axis, the exit pupil below it.
-        side = -1.0 if plane.kind == "exit_pupil" else 1.0
-        axes.text(
-            plane.z_mm,
-            side * min(plane.radius_mm + 0.08 * top, 0.9 * top),
-            label,
-            color=colour,
-            ha="center",
-            va="top" if side < 0 else "bottom",
-            fontsize=8.5,
-            zorder=8,
-        )
-
-    for point in annotations.points:
-        axes.plot(point.z_mm, 0.0, marker="o", markersize=5, color=palette.CARDINAL, zorder=8)
-        below = -0.06 * top if point.kind.startswith("focal") else -0.12 * top
-        axes.text(point.z_mm, below, point.label, color=palette.CARDINAL, ha="center", va="top")
-
-    heights = length_line_heights_mm(y_range, len(annotations.lengths))
-    for length, height in zip(annotations.lengths, heights):
-        axes.annotate(
-            "",
-            (length.end_z_mm, height),
-            (length.start_z_mm, height),
-            arrowprops={"arrowstyle": "<->", "color": palette.LENGTH, "lw": 1.0},
-        )
-        middle = 0.5 * (length.start_z_mm + length.end_z_mm)
-        axes.text(
-            middle,
-            height,
-            length.label,
-            color=palette.LENGTH,
-            ha="center",
-            va="bottom",
-            fontsize=8.5,
-        )
 
 
 def note_airy(axes, note: str, what: str = "Airy circle", colour: str = palette.AIRY) -> None:
@@ -1155,8 +813,12 @@ def _draw_plot(state: OpticalState, kind: str, fill_beams: bool = False) -> Figu
 
     if kind in ("ray_diagram", "spot_diagram", "through_focus"):
         fast_trace = analysis.trace_fast(state)
-    if kind == "ray_diagram":
-        return draw_ray_diagram(state, fast_trace)
+    if kind in ("ray_diagram", "teaching"):
+        from raycrafter.report import ray_diagram_figures  # here: it imports this module
+
+        annotations = compute_annotations(state) if kind == "teaching" else None
+        trace = fast_trace if kind == "ray_diagram" else analysis.trace_fast(state)
+        return ray_diagram_figures.draw_ray_diagram(state, trace, annotations)
     if kind == "spot_diagram":
         return draw_spot_diagram(state, fast_trace)
     if kind == "detector":
@@ -1192,8 +854,6 @@ def _draw_plot(state: OpticalState, kind: str, fill_beams: bool = False) -> Figu
         from raycrafter.report import image_figures  # here: it imports this module
 
         return image_figures.draw_selected_image_simulation(state)
-    if kind == "teaching":
-        return draw_ray_diagram(state, analysis.trace_fast(state), compute_annotations(state))
     if kind == "focal_rays":
         return draw_selected_focal_rays(state)
     if kind in ("transmission", "dispersion"):

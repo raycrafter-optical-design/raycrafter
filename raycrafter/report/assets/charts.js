@@ -88,8 +88,16 @@
       this.buildLegend();
       this.buildTools();
       this.draw();
+      // Redrawn in the next frame, not inside the observer: a redraw changes the card's height,
+      // which may change the width of others, and WebKit reports such a loop as an error.
+      let pending = false;
       new ResizeObserver(() => {
-        if (container.clientWidth !== this.width) this.draw();  // not for its own height change
+        if (pending) return;
+        pending = true;
+        requestAnimationFrame(() => {
+          pending = false;
+          if (container.clientWidth !== this.width) this.draw();  // not for its own height change
+        });
       }).observe(container);
     }
 

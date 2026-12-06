@@ -24,6 +24,7 @@ from __future__ import annotations
 import copy
 import functools
 import html
+import math
 from collections.abc import Callable
 from dataclasses import replace
 from datetime import datetime
@@ -83,6 +84,7 @@ from raycrafter.report import (
     chart_specs,
     figures,
     footprint_figures,
+    ray_diagram_figures,
     report_header,
     report_linked,
     report_page,
@@ -311,7 +313,7 @@ def tutorial_card(state, fast_trace, annotations) -> str:
     subtitle = f"{field_name(annotations.field_index)}. Click a name to see what it means."
     if notes:
         subtitle += f" <b>{notes}</b>"
-    figure = figures.draw_ray_diagram(state, fast_trace, annotations)
+    figure = ray_diagram_figures.draw_ray_diagram(state, fast_trace, annotations)
     body = figures.figure_to_inline_svg(figure) + f'<div class="teach-items">{buttons}</div>'
     card = card_html("tutorial", "Tutorial", subtitle, body, "span-6 tutorial", with_help=False)
     return card
@@ -349,6 +351,8 @@ EVALUATION_PLANE_CARDS = (
 )
 # The explanation each of those cards opens, where its key is not the plot's.
 EVALUATION_CARD_KEYS = {"spot_diagram": "spot", "field_curvature": "field"}
+# Before the id of each of those cards ("card-ep-spot"), as the image plane's have the same keys.
+EVALUATION_PREFIX = "ep-"
 
 
 def at_image_plane(model: OpticalModel) -> OpticalModel:
@@ -388,23 +392,24 @@ def evaluation_plane_section(state: OpticalState, image_plane_readouts: str) -> 
             "evaluation_plane",
             f"At the evaluation plane, z = {z_mm:.1f} mm",
             "The plots below, and the RMS radius, image height and Airy radius at the top of "
-            "the page, are of the design cut off at this plane. At the image plane: "
+            "the page (with the spot size check), are of the design cut off at this plane. "
+            "At the image plane: "
             f"{image_plane_readouts}",
             "",
             "span-6",
         )
     ]
     for kind, title, width in EVALUATION_PLANE_CARDS:
-        cards.append(
-            analysis_card_html(
-                EVALUATION_CARD_KEYS.get(kind, kind),
-                title,
-                reasons.get(kind, ""),
-                html.escape(evaluation_plane_text(state)),
-                functools.partial(_evaluation_plane_svg, state, kind),
-                width,
-            )
+        card = analysis_card_html(
+            EVALUATION_CARD_KEYS.get(kind, kind),
+            title,
+            reasons.get(kind, ""),
+            html.escape(evaluation_plane_text(state)),
+            functools.partial(_evaluation_plane_svg, state, kind),
+            width,
         )
+        # The image plane's card of the same plot has the plain id.
+        cards.append(card.replace('id="card-', f'id="card-{EVALUATION_PREFIX}', 1))
     return f'<div class="grid evaluation-plane">{"".join(cards)}</div>'
 
 
@@ -570,7 +575,7 @@ def build_report_html(model: OpticalModel, title: str = "") -> str:
             "rays",
             "Ray diagram",
             ray_subtitle,
-            figures.figure_to_inline_svg(figures.draw_ray_diagram(state, fast_trace)),
+            figures.figure_to_inline_svg(ray_diagram_figures.draw_ray_diagram(state, fast_trace)),
             "span-6",
             with_help=False,
         ),
@@ -844,7 +849,7 @@ def build_report_html(model: OpticalModel, title: str = "") -> str:
     }
     if off_axis and not footprint.unavailable_reason:
         readings["field"] = field_of_view_text(footprint)
-    ideal_only = bool(state.lenses) and all(lens.is_paraxial for lens in state.lenses)
+    ideal_only = report_header.ideal_lenses_only(state)
     facts = report_header.HeaderFacts(
         spot=chip_trace.spot,
         plane_note=at_plane,
@@ -856,6 +861,9 @@ def build_report_html(model: OpticalModel, title: str = "") -> str:
         stop_warnings=warnings,
         has_stop=stop is not None,
         ideal_only=ideal_only,
+        field_name=field_name(state.selected_field_index),
+        image_spot=spot,
+        field_angle_deg=math.inf if off_axis else 0.0,  # every field on the axis: judge the axis
     )
     generated = datetime.now().strftime("%d %B %Y, %H:%M")
     header = report_header.header_html(
@@ -872,6 +880,8 @@ def build_report_html(model: OpticalModel, title: str = "") -> str:
             sweep=sweep,
             transmission=transmission,
             ideal_only=ideal_only,
+            field_name=field_name(state.selected_field_index),
+            field_angle_deg=facts.field_angle_deg,
         ),
         report_header.indicators(facts),
         "".join(chips),

@@ -112,5 +112,5 @@ def test_the_page_has_a_summary_overlays_and_the_side_by_side_table(focused_mode
         "sec-plots",
     ]
     assert page.count('<div class="chart"><script') == 3  # MTF, through-focus, RMS against field
-    assert 'id="theme-toggle"' in page and "position: sticky" in page
+    assert 'id="print-button"' in page and "position: sticky" in page
     assert math.isfinite(float(re.search(r"--n:(\d+)", page).group(1)))

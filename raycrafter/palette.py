@@ -28,14 +28,6 @@ ACCENT_DARK = "#35546a"
 ACCENT_TINT = "#e6dfc6"  # a pale wash of the accent: buttons under the pointer
 LOCK_TINT = "#f3d9c8"  # behind the latched "Lock focus" button
 
-# The HTML report in its dark theme: a dark desk with the same sheets of paper on it, so the
-# plots (matplotlib figures, the 3D view) keep their colours. Only what is behind the sheets changes.
-DESK_DARK = "#1f1a14"  # behind the sheets
-DESK_BAR_DARK = "#2b241b"  # the bar of section names
-DESK_TEXT_DARK = "#eadfc8"  # titles and text on the desk
-DESK_MUTED_DARK = "#b9aa8c"  # secondary text on the desk
-DESK_RULE_DARK = "#463b2d"  # rules on the desk
-
 # The tool palette's round icons (raycrafter.gui.tool_icons).
 MEDALLION = "#f6ebd3"  # the disc behind a tool's drawing
 MEDALLION_CHOSEN = "#b3c2c2"  # blue-grey: the chosen tool

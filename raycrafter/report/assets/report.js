@@ -70,24 +70,6 @@ if (tutorialSwitch) {
   });
 }
 
-// The theme button: automatic (the browser's setting), light, dark, in turn. The choice is kept in
-// the browser (see THEME_SCRIPT in report_page.py, which applies it before the page is drawn).
-const themeButton = document.getElementById('theme-toggle');
-if (themeButton) {
-  const THEMES = ['auto', 'light', 'dark'];
-  const current = () => localStorage.getItem('raycrafter-theme') || 'auto';
-  const label = () => { themeButton.textContent = 'Theme: ' + current(); };
-  label();
-  themeButton.addEventListener('click', () => {
-    const next = THEMES[(THEMES.indexOf(current()) + 1) % THEMES.length];
-    if (next === 'auto') localStorage.removeItem('raycrafter-theme');
-    else localStorage.setItem('raycrafter-theme', next);
-    if (next === 'auto') delete document.documentElement.dataset.theme;
-    else document.documentElement.dataset.theme = next;
-    label();
-  });
-}
-
 // A section's heading folds it. Which are folded is kept for this tab, so that the live report,
 // which reloads itself, keeps them.
 const FOLDED_KEY = 'raycrafter-folded:' + location.pathname;
@@ -122,11 +104,15 @@ if (sectionLinks.length && 'IntersectionObserver' in window) {
   }, { rootMargin: '-60px 0px -55% 0px' });
   document.querySelectorAll('.part').forEach(part => observer.observe(part));
 }
-// Following a link to a section that is folded opens it.
-sectionLinks.forEach(link => link.addEventListener('click', () => {
-  const part = document.querySelector(link.hash);
+// Following a link (in the bar, an indicator, a note) to a section that is folded, or to a card in
+// one, opens it.
+document.addEventListener('click', event => {
+  const link = event.target.closest && event.target.closest('a[href^="#"]');
+  if (!link || link.hash.length < 2) return;
+  const target = document.getElementById(decodeURIComponent(link.hash.slice(1)));
+  const part = target && target.closest('.part');
   if (part && part.classList.contains('folded')) part.querySelector('.part-toggle').click();
-}));
+});
 
 // Print or save as PDF: every section open, the 3D view as the picture it shows now.
 const printButton = document.getElementById('print-button');

@@ -111,14 +111,13 @@ def parts_html(
 
 def nav_html(names: list[tuple[str, str]], legend: str = "") -> str:
     """The bar of section names that stays at the top of the window; it also holds the
-    theme and print buttons (``report.js``) and, under them, the row of fields (``legend``)."""
+    data and print buttons (``keys.js``, ``report.js``) and, under them, the row of fields (``legend``)."""
     links = "".join(
         f'<a href="#sec-{part_id}">{html.escape(title)}</a>' for part_id, title in names
     )
     return (
         f'<nav class="sections" aria-label="Sections"><div class="links">{links}</div>'
         '<div class="tools"><button type="button" id="download-data" title="Download every plotted curve as JSON">'
-        'Data</button><button type="button" id="theme-toggle" title="Light or dark page">'
-        'Theme</button><button type="button" id="print-button" title="Print or save as PDF">'
+        'Data</button><button type="button" id="print-button" title="Print or save as PDF">'
         f"Print</button></div>{legend}</nav>"
     )

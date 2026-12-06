@@ -52,7 +52,7 @@ class ReportActions:
                 )
                 return
         assert self.live_report is not None and self.server is not None
-        self.live_report.set_design(self.window.model.state)
+        self.live_report.set_design(self.window.model.state, self.report_title())
         if self.live_report.is_watched:
             message = "The report open in your web browser updates itself"
         else:
@@ -63,9 +63,12 @@ class ReportActions:
     def design_settled(self) -> None:
         """Hand over the design after a change; does nothing if no report was ever opened."""
         if self.live_report is not None:
-            project_path = self.window.model.project_path
-            title = "" if project_path is None else project_path.stem
-            self.live_report.set_design(self.window.model.state, title)
+            self.live_report.set_design(self.window.model.state, self.report_title())
+
+    def report_title(self) -> str:
+        """The report's title: the name of the project file, or "" (the report's default)."""
+        project_path = self.window.model.project_path
+        return "" if project_path is None else project_path.stem
 
     def stop(self) -> None:
         """Stop serving and building; open pages say that they are no longer updated."""

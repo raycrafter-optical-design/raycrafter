@@ -1,4 +1,4 @@
-"""The design report in sections, with a title and a theme (stage 2 of the report redesign)."""
+"""The design report in sections, with a title and its one look (stage 2 of the report redesign)."""
 
 import re
 import time
@@ -10,7 +10,7 @@ from raycrafter.core.state import state_to_dict
 from raycrafter.report import build_report_html, report_sections
 from raycrafter.report.html_report import REPORT_TITLE_KEY, build_report_from_data
 from raycrafter.report.live_report import LiveReport
-from raycrafter.report.theme import DARK_DESK, LIGHT_DESK, SHEET_VARIABLES, theme_css
+from raycrafter.report.theme import DESK, SHEET_VARIABLES, theme_css
 
 
 @pytest.fixture
@@ -33,7 +33,7 @@ def test_the_bar_of_names_links_to_the_sections_in_page_order(page):
     parts = re.findall(r'<section class="part" id="(sec-[a-z]+)"', page)
     assert linked == parts and parts[0] == "sec-layout"
     assert page.count("<h1>") == 1
-    assert 'id="theme-toggle"' in page and 'id="print-button"' in page
+    assert 'id="print-button"' in page
 
 
 def test_a_card_not_listed_goes_to_more_rather_than_being_dropped():
@@ -55,11 +55,13 @@ def test_a_report_built_from_data_takes_its_title_from_the_request(focused_model
     assert REPORT_TITLE_KEY in data  # the request was not changed
 
 
-def test_the_theme_defines_both_desks_and_every_variable_the_style_uses():
+def test_the_page_has_one_look_and_defines_every_variable_the_style_uses(page):
     css = theme_css()
-    assert "prefers-color-scheme: dark" in css and 'html[data-theme="dark"]' in css
-    assert set(LIGHT_DESK) == set(DARK_DESK)
-    defined = set(SHEET_VARIABLES) | set(LIGHT_DESK)
+    # Rob 261206: always the warm paper, whatever the browser's dark setting; no theme button.
+    assert "prefers-color-scheme" not in page and "data-theme" not in page
+    assert 'id="theme-toggle"' not in page and "raycrafter-theme" not in page
+    defined = set(SHEET_VARIABLES) | set(DESK)
+    assert css.startswith(":root")
     style = resources.files("raycrafter.report").joinpath("assets", "report.css").read_text("utf-8")
     used = set(re.findall(r"var\(--([a-z0-9-]+)", style))
     assert used - {"swatch"} <= defined, used - defined  # --swatch is set by charts.js

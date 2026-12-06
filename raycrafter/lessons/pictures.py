@@ -32,7 +32,7 @@ from raycrafter.core.focal_rays import compute_focal_rays, focus_groups
 from raycrafter.core.overlays import compute_annotations
 from raycrafter.core.plot_geometry import detector_outline
 from raycrafter.core.state import ObjectPoint, OpticalState
-from raycrafter.report import figures
+from raycrafter.report import figures, ray_diagram_figures
 from raycrafter.report.comparison import share_axis_limits
 
 SPOTS, RAY_FANS, IMAGE_PLANE = "spots", "ray_fans", "image_plane"
@@ -133,7 +133,7 @@ def _ray_diagram(state: OpticalState, overlays: tuple[str, ...] = ()) -> Figure:
     fast_trace = analysis.trace_fast(state)
     annotations = compute_annotations(state).only(overlays) if overlays else None
     ranges = diagram_ranges(state, fast_trace)
-    figure = figures.draw_ray_diagram(state, fast_trace, annotations, ranges)
+    figure = ray_diagram_figures.draw_ray_diagram(state, fast_trace, annotations, ranges)
     figure.set_size_inches(*DIAGRAM_SIZE)
     figure.subplots_adjust(left=0.07, right=0.98, top=0.97, bottom=0.15)
     return figure

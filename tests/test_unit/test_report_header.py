@@ -50,7 +50,8 @@ def test_a_strehl_too_aberrated_to_compute_counts_as_the_worst_and_says_so():
 
 def test_an_unavailable_sweep_is_grey_with_its_reason():
     result = report_header.strehl_indicator(sweep([], (), "No wavefront for a black box"))
-    assert result.status == UNASSESSED and "No wavefront for a black box" in result.sentence
+    assert result.status == UNASSESSED
+    assert result.sentence == "Strehl ratio not assessed: no wavefront for a black box."
 
 
 def test_no_indicator_is_phrased_as_advice():
@@ -175,3 +176,45 @@ def test_the_field_of_view_tile_is_the_angle_over_one_image_field_size_when_x_an
         max_angle_deg=2.0, field_of_view_x_mm=float("nan"), field_of_view_y_mm=float("nan")
     )
     assert report_header.field_of_view_tile(blocked)[1] == "chief ray blocked"
+
+
+def test_numbers_in_sentences_are_readable_at_both_ends():
+    assert report_header.ratio_text(3e-7) == "< 0.01"
+    assert report_header.ratio_text(1.73) == "1.7"
+    assert report_header.ratio_text(737.2) == "737"  # not "7.4e+02"
+    assert report_header.radius_text(4e-12) == "< 0.01 µm"  # an ideal lens's spot
+    assert report_header.radius_text(5144.8) == "5.14 mm"
+    assert report_header.angle_text(0.143239) == "0.143°"
+
+
+def test_a_separate_evaluation_plane_is_named_wherever_a_number_is_not_the_image_planes(
+    focused_model,
+):
+    """#283: the spot follows the evaluation plane and links to its card there; the focus,
+    Strehl ratio and light through are the image plane's, as their cards, and say so."""
+    focused_model.state.evaluation_plane_separate = True
+    focused_model.state.evaluation_z = focused_model.state.image_z - 2.0
+    page = build_report_html(focused_model)
+    whys = dict(
+        re.findall(r'<b>(.*?)</b><span class="word">.*?<span class="why">(.*?)</span>', page)
+    )
+    assert "(at the evaluation plane)" in whys["Spot size"]
+    assert "from the image plane" in whys["Focus"]
+    assert "(at the image plane)" in whys["Wavefront"]
+    assert '<a href="#card-ep-spot">' in page and 'id="card-ep-spot"' in page
+    ids = re.findall(r' id="(card-[^"]+)"', page)
+    assert len(ids) == len(set(ids)), sorted(each for each in ids if ids.count(each) > 1)
+
+
+def test_a_design_with_every_field_on_the_axis_is_judged_on_the_axis_only():
+    """Its sweeps go to a default 10° it does not use; that angle must not set the verdict."""
+    swept = sweep([0.95, 0.1], angles=(0.0, 10.0))
+    assert report_header.worst_strehl(swept, 0.0) == (0.95, 0.0)
+    assert report_header.strehl_indicator(swept, field_angle_deg=0.0).status == WITHIN
+    assert report_header.strehl_indicator(swept).status == BEYOND
+    light = SimpleNamespace(
+        transmitted=np.array([1.0, 0.5]), angles_deg=np.array([0.0, 10.0]), unavailable_reason=""
+    )
+    on_axis = report_header.vignetting_indicator(light, 0.0)
+    assert on_axis.status == WITHIN and "on the axis" in on_axis.sentence
+    assert report_header.vignetting_indicator(light).status == BEYOND

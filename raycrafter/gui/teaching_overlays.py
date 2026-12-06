@@ -2,7 +2,7 @@
 cardinal points and focal lengths (#85).
 
 ``TeachingOverlays`` draws ``raycrafter.core.overlays`` on the side view, as the report
-does (``raycrafter.report.figures.draw_annotations``), with one-line tooltips from
+does (``raycrafter.report.ray_diagram_figures.draw_annotations``), with one-line tooltips from
 ``raycrafter.report.explanations``. Its four groups are switched on and off from the View
 menu (``TeachingOverlays.groups_shown``). With all of them off nothing is computed or drawn,
 so they cost nothing; while any is on, the fields' own rays are faded and the overlays are

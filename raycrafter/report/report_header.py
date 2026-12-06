@@ -13,7 +13,7 @@ from __future__ import annotations
 import html
 import math
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import numpy as np
 
@@ -61,9 +61,11 @@ class Indicator:
 class HeaderFacts:
     """The core results the header is made of (the report has them already).
 
-    ``spot`` is the plane's the report's chips follow (the evaluation plane while it is
-    separate, saying so in ``plane_note``). ``has_image`` is False for a collimated output,
-    which has no focus to judge.
+    ``spot`` is the selected field's (``field_name``) at the plane the report's chips follow:
+    the evaluation plane while it is separate (#283), saying so in ``plane_note``. The focus and
+    Strehl ratio are the image plane's, as the cards they link to;
+    ``image_spot`` is the image plane's spot (None: ``spot`` is). ``has_image`` is False for a
+    collimated output, which has no focus to judge.
     """
 
     spot: SpotResult
@@ -76,6 +78,47 @@ class HeaderFacts:
     stop_warnings: list[str]
     has_stop: bool
     ideal_only: bool = False  # every lens an ideal thin lens: no aberrations, glass or coatings
+    field_name: str = ""
+    field_angle_deg: float = math.inf  # the design's largest field angle: sweeps judged up to it
+    image_spot: SpotResult | None = None
+
+    @property
+    def image_plane_note(self) -> str:
+        """ " (at the image plane)" where the header also has numbers of a separate evaluation
+        plane, else ""."""
+        return IMAGE_PLANE_NOTE if self.plane_note else ""
+
+
+IMAGE_PLANE_NOTE = " (at the image plane)"
+SMALLEST_UM = 0.01  # a spot radius below this is shown as "< 0.01 µm" (an ideal lens's 1e-12)
+
+
+def angle_text(angle_deg: float) -> str:
+    """A field angle to 3 significant figures, e.g. "8.8°"."""
+    return f"{angle_deg:.3g}°"
+
+
+def ratio_text(ratio: float) -> str:
+    """A ratio to 2 significant figures, whole from 10 up ("740", not "7.4e+02"); "< 0.01"
+    below that."""
+    if ratio < 0.01:
+        return "< 0.01"
+    return f"{ratio:.2g}" if ratio < 10.0 else f"{ratio:.0f}"
+
+
+def radius_text(radius_um: float) -> str:
+    """A spot radius in µm to 3 significant figures, in mm from 1 mm up."""
+    if radius_um < SMALLEST_UM:
+        return f"< {SMALLEST_UM:g} µm"
+    if radius_um >= 1000.0:
+        return f"{radius_um / 1000.0:.3g} mm"
+    return f"{radius_um:.3g} µm"
+
+
+def reason_text(reason: str) -> str:
+    """A core reason as the end of a sentence: ": needs the glass of every lens." ("." if none)."""
+    reason = reason.strip().rstrip(".")
+    return f": {reason[0].lower()}{reason[1:]}." if reason else "."
 
 
 def grade(value: float, limits: tuple[float, float], higher_is_better: bool) -> str:
@@ -86,23 +129,37 @@ def grade(value: float, limits: tuple[float, float], higher_is_better: bool) -> 
     return WITHIN if value <= within else NEAR if value <= near else BEYOND
 
 
-def worst_strehl(sweep) -> tuple[float, float] | None:
-    """(the lowest Strehl ratio of the sweep, its field angle in degrees); NaN, which stands for
-    too much aberration to compute it, counts as lowest. None if there is no sweep."""
+def in_field(angles_deg, field_angle_deg: float) -> np.ndarray:
+    """Which angles of a sweep the design's fields reach (0 to ``field_angle_deg``). A design
+    with every field on the axis is swept to a default angle it does not use, so only the axis
+    counts then."""
+    return np.abs(np.asarray(angles_deg, dtype=float)) <= field_angle_deg + 1e-9
+
+
+def worst_strehl(sweep, field_angle_deg: float = math.inf) -> tuple[float, float] | None:
+    """(the lowest Strehl ratio of the sweep up to ``field_angle_deg``, its field angle in
+    degrees); NaN, which stands for too much aberration to compute it, counts as lowest. None if
+    there is no sweep."""
     if sweep.unavailable_reason or not np.asarray(sweep.strehl).size:
         return None
-    strehl = np.where(np.isnan(sweep.strehl), -1.0, sweep.strehl)
-    row, column = np.unravel_index(np.argmin(strehl), strehl.shape)
-    value = float(sweep.strehl[row, column])
-    return value, float(sweep.angles_deg[column])
+    columns = np.flatnonzero(in_field(sweep.angles_deg, field_angle_deg))
+    if not columns.size:
+        return None
+    swept = np.asarray(sweep.strehl)[:, columns]
+    row, column = np.unravel_index(np.argmin(np.where(np.isnan(swept), -1.0, swept)), swept.shape)
+    return float(swept[row, column]), float(sweep.angles_deg[columns[column]])
 
 
-def strehl_indicator(sweep) -> Indicator:
-    worst = worst_strehl(sweep)
+def strehl_indicator(sweep, plane_note: str = "", field_angle_deg: float = math.inf) -> Indicator:
+    """The worst Strehl ratio over the field against the 0.8 of the diffraction limit."""
+    worst = worst_strehl(sweep, field_angle_deg)
     if worst is None:
         reason = sweep.unavailable_reason or "there is no field to sweep"
         return Indicator(
-            "Wavefront", UNASSESSED, f"Strehl ratio not assessed: {reason}.", "wavefront_vs_field"
+            "Wavefront",
+            UNASSESSED,
+            "Strehl ratio not assessed" + reason_text(reason),
+            "wavefront_vs_field",
         )
     value, angle = worst
     limit = STREHL[0]
@@ -110,7 +167,8 @@ def strehl_indicator(sweep) -> Indicator:
         return Indicator(
             "Wavefront",
             BEYOND,
-            f"Strehl ratio cannot be computed at {angle:g}°: the wavefront error is too large "
+            f"Strehl ratio{plane_note} cannot be computed at {angle_text(angle)}: the wavefront "
+            "error is too large "
             f"(the usual diffraction-limit is {limit:g}).",
             "wavefront_vs_field",
         )
@@ -118,13 +176,17 @@ def strehl_indicator(sweep) -> Indicator:
     return Indicator(
         "Wavefront",
         grade(value, STREHL, True),
-        f"Worst Strehl ratio {value:.2f} (at {angle:g}°), {side} the {limit:g} usually called "
+        f"Worst Strehl ratio{plane_note} {value:.2f} (at {angle_text(angle)}), {side} the "
+        f"{limit:g} usually called "
         f"diffraction-limited; near down to {STREHL[1]:g}.",
         "wavefront_vs_field",
     )
 
 
-def spot_indicator(spot: SpotResult, plane_note: str, has_image: bool) -> Indicator:
+def spot_indicator(
+    spot: SpotResult, plane_note: str, has_image: bool, field_name: str = ""
+) -> Indicator:
+    """The selected field's RMS spot radius against its Airy radius."""
     airy_mm = airy_radius(spot)
     if not has_image or airy_mm is None:
         return Indicator(
@@ -138,16 +200,19 @@ def spot_indicator(spot: SpotResult, plane_note: str, has_image: bool) -> Indica
     rms_um, airy_um = spot.rms_radius * 1000.0, airy_mm * 1000.0
     ratio = rms_um / airy_um
     within, near = SPOT_VS_AIRY
+    whose = f"{field_name}: RMS radius" if field_name else "RMS radius"
     return Indicator(
         "Spot size",
         grade(ratio, SPOT_VS_AIRY, False),
-        f"RMS radius {rms_um:.3g} µm{plane_note} is {ratio:.2g} × the Airy radius ({airy_um:.3g} µm); "
-        f"within up to {within:g} ×, near up to {near:g} ×.",
+        f"{whose} {radius_text(rms_um)}{plane_note} is {ratio_text(ratio)} × the Airy radius "
+        f"({airy_um:.3g} µm); within up to {within:g} ×, near up to {near:g} ×.",
         "spot",
     )
 
 
 def focus_indicator(through_focus, spot: SpotResult, has_image: bool) -> Indicator:
+    """How far the best focus is from the image plane, against the depth of focus there
+    (``spot`` is the image plane's)."""
     depth_mm = spot.depth_of_focus_mm
     if not has_image or through_focus.unavailable_reason or not math.isfinite(depth_mm):
         return Indicator(
@@ -162,34 +227,47 @@ def focus_indicator(through_focus, spot: SpotResult, has_image: bool) -> Indicat
     return Indicator(
         "Focus",
         grade(ratio, FOCUS_VS_DEPTH, False),
-        f"Best focus is {offset_mm:.3g} mm from the image plane, {ratio:.2g} × the depth of focus "
+        f"Best focus is {offset_mm:.3f} mm from the image plane, {ratio_text(ratio)} × the depth of focus "
         f"({depth_mm:.3g} mm, n'λ/NA²); within up to {within:g} ×, near up to {near:g} ×.",
         "through_focus",
     )
 
 
-def vignetting_indicator(vignetting) -> Indicator:
-    if vignetting.unavailable_reason or not np.asarray(vignetting.transmitted).size:
+def vignetting_indicator(vignetting, field_angle_deg: float = math.inf) -> Indicator:
+    """The smallest share of the light that gets through, over the field."""
+    transmitted = np.asarray(vignetting.transmitted, dtype=float)
+    angles = np.asarray(vignetting.angles_deg, dtype=float)
+    used = in_field(angles, field_angle_deg) & np.isfinite(transmitted)
+    if vignetting.unavailable_reason or not used.any():
         return Indicator(
             "Light through",
             UNASSESSED,
             "Light reaching the image: not assessed, there is no field to sweep.",
             "vignetting",
         )
-    index = int(np.nanargmin(vignetting.transmitted))
-    share = float(vignetting.transmitted[index])
-    angle = float(vignetting.angles_deg[index])
+    index = int(np.flatnonzero(used)[np.argmin(transmitted[used])])
+    share = float(transmitted[index])
+    angle = float(angles[index])
     within, near = LIGHT_THROUGH
+    rule = f"within at {within:.0%} or more, near at {near:.0%} or more."
+    if f"{share:.1%}" == f"{1.0:.1%}":
+        top = float(np.max(np.abs(angles[used])))
+        where = f"at every angle up to {angle_text(top)}" if top > 0.0 else "on the axis"
+        sentence = f"All the light reaches the image {where}; {rule}"
+    else:
+        sentence = (
+            f"At worst {share:.1%} of the light reaches the image (at {angle_text(angle)}); {rule}"
+        )
     return Indicator(
         "Light through",
         grade(share, LIGHT_THROUGH, True),
-        f"At worst {share:.1%} of the light reaches the image (at {angle:g}°); within at "
-        f"{within:.0%} or more, near at {near:.0%} or more.",
+        sentence,
         "vignetting",
     )
 
 
 def stop_indicator(facts: HeaderFacts) -> Indicator:
+    """Whether a stop or aperture cuts off a beam it is set for (``plot_geometry.stop_warnings``)."""
     if facts.stop_warnings:
         more = len(facts.stop_warnings) - 1
         extra = f" (and {more} more)" if more else ""
@@ -204,17 +282,13 @@ def stop_indicator(facts: HeaderFacts) -> Indicator:
 
 
 def transmission_indicator(transmission) -> Indicator:
+    """The share of the light the glass and coatings pass along the central ray."""
     total = float(transmission.total)
     if transmission.unavailable_reason or math.isnan(total):
         return Indicator(
             "Transmission",
             UNASSESSED,
-            "Transmission: not assessed"
-            + (
-                f", {transmission.unavailable_reason.rstrip('.')}."
-                if transmission.unavailable_reason
-                else "."
-            ),
+            "Transmission not assessed" + reason_text(transmission.unavailable_reason),
             "transmission",
         )
     within, near = TRANSMISSION
@@ -227,12 +301,19 @@ def transmission_indicator(transmission) -> Indicator:
     )
 
 
+def ideal_lenses_only(state) -> bool:
+    """True if every lens of the design is an ideal thin lens: it has no aberrations, glass or
+    coatings, so the spot, focus, Strehl ratio and transmission have nothing to judge."""
+    return bool(state.lenses) and all(lens.is_paraxial for lens in state.lenses)
+
+
 IDEAL_REASON = (
     "ideal thin lenses have no aberrations, glass or coatings, so there is nothing to compare"
 )
 
 
 def ideal(name: str, what: str, card_key: str) -> Indicator:
+    """A grey indicator for a design of ideal thin lenses only."""
     return Indicator(name, UNASSESSED, f"{what} not assessed: {IDEAL_REASON}.", card_key)
 
 
@@ -243,15 +324,19 @@ def indicators(facts: HeaderFacts) -> list[Indicator]:
             ideal("Spot size", "Spot size", "spot"),
             ideal("Focus", "Focus", "through_focus"),
             ideal("Wavefront", "Strehl ratio", "wavefront_vs_field"),
-            vignetting_indicator(facts.vignetting),
+            vignetting_indicator(facts.vignetting, facts.field_angle_deg),
             stop_indicator(facts),
             ideal("Transmission", "Transmission", "transmission"),
         ]
+    image_spot = facts.spot if facts.image_spot is None else facts.image_spot
+    spot = spot_indicator(facts.spot, facts.plane_note, facts.has_image, facts.field_name)
+    if facts.plane_note:  # the evaluation plane's spot card (``html_report.EVALUATION_PREFIX``)
+        spot = replace(spot, card_key="ep-spot")
     return [
-        spot_indicator(facts.spot, facts.plane_note, facts.has_image),
-        focus_indicator(facts.through_focus, facts.spot, facts.has_image),
-        strehl_indicator(facts.sweep),
-        vignetting_indicator(facts.vignetting),
+        spot,
+        focus_indicator(facts.through_focus, image_spot, facts.has_image),
+        strehl_indicator(facts.sweep, facts.image_plane_note, facts.field_angle_deg),
+        vignetting_indicator(facts.vignetting, facts.field_angle_deg),
         stop_indicator(facts),
         transmission_indicator(facts.transmission),
     ]
@@ -302,13 +387,16 @@ def key_numbers(
     sweep,
     transmission,
     ideal_only: bool = False,
+    field_name: str = "",
+    field_angle_deg: float = math.inf,
 ) -> list[str]:
     """The large numbers at the top: focal length, f-number, field of view, RMS radius (with its
     ratio to the Airy radius), worst Strehl ratio and transmission, those the design has.
 
     ``summary`` (first-order data) and ``f_number`` are None where the design has no focal
     length or f-number worth quoting (an afocal system); ``footprint`` is None for a design
-    with every field on the axis.
+    with every field on the axis. A collimated output (``has_image`` False) has no spot to
+    quote: its RMS radius is the beam's size (it stays among the chips).
     """
     tiles = []
     if summary is not None and math.isfinite(summary.effective_focal_length):
@@ -325,16 +413,22 @@ def key_numbers(
     if footprint is not None:
         value, note = field_of_view_tile(footprint)
         tiles.append(kpi_html("Field of view", html.escape(value), note))
-    if spot.has_light and not ideal_only:
-        note = "at the evaluation plane" if plane_note else ""
+    if spot.has_light and has_image and not ideal_only:
+        notes = [field_name] if field_name else []
+        if plane_note:
+            notes.append("at the evaluation plane")
         airy_mm = airy_radius(spot)
-        if has_image and airy_mm is not None:
-            ratio = f"{spot.rms_radius / airy_mm:.2g} × the Airy radius"
-            note = f"{note}, {ratio}" if note else ratio
-        tiles.append(kpi_html("RMS spot radius", f"{spot.rms_radius * 1000:.3g} µm", note))
-    worst = worst_strehl(sweep)
+        if airy_mm is not None:
+            notes.append(f"{ratio_text(spot.rms_radius / airy_mm)} × the Airy radius")
+        tiles.append(
+            kpi_html("RMS spot radius", radius_text(spot.rms_radius * 1000), ", ".join(notes))
+        )
+    worst = worst_strehl(sweep, field_angle_deg)
     if worst is not None and not math.isnan(worst[0]) and not ideal_only:
-        tiles.append(kpi_html("Worst Strehl ratio", f"{worst[0]:.2f}", f"at {worst[1]:g}°"))
+        where = "at the image plane, " if plane_note else ""
+        tiles.append(
+            kpi_html("Worst Strehl ratio", f"{worst[0]:.2f}", f"{where}at {angle_text(worst[1])}")
+        )
     if (
         not ideal_only
         and not transmission.unavailable_reason

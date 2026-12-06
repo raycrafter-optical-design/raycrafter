@@ -495,7 +495,7 @@ def test_the_report_draws_the_mirror_with_its_tag(application):
     window = window_with_a_placed_mirror(application)
     html = build_report_html(window.model)
     assert "fold, turns up" in html or html  # the tag is text in the figure; it must build
-    from raycrafter.report.figures import draw_ray_diagram
+    from raycrafter.report.ray_diagram_figures import draw_ray_diagram
 
     figure = draw_ray_diagram(window.model.state, window.model.trace_fast())
     texts = [text.get_text() for text in figure.axes[0].texts]

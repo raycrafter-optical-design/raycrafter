@@ -1,4 +1,4 @@
-"""The frame of the design report's page (stage 2 of the report redesign): the head with its theme,
+"""The frame of the design report's page (stage 2 of the report redesign): the head with its style,
 the title and the bar of section names, the sections, and the scripts at the end."""
 
 from __future__ import annotations
@@ -10,13 +10,6 @@ from raycrafter import palette
 from raycrafter.report import report_sections
 from raycrafter.report.theme import report_css
 from raycrafter.report.viewer_3d import read_asset
-
-# Runs in the head, so that a theme the reader chose does not flash the other one first.
-THEME_SCRIPT = (
-    "try{var t=localStorage.getItem('raycrafter-theme');"
-    "if(t)document.documentElement.dataset.theme=t}catch(e){}"
-)
-
 
 # A lens in the app's slate blue, as the page's icon (a data address: the page stays one file).
 FAVICON = "data:image/svg+xml," + quote(
@@ -50,7 +43,7 @@ def page_html(
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{html.escape(title)}</title>
 <link rel="icon" href="{FAVICON}">
-<script>{THEME_SCRIPT}{head_script}</script>
+{f"<script>{head_script}</script>" if head_script else ""}
 <style>{report_css()}</style>
 </head>
 <body>
