@@ -458,7 +458,6 @@ def header_html(
     return f"""<header class="hero">
     <h1>{html.escape(title)}</h1>
     <p class="when">Generated {generated} by RayCrafter {html.escape(version)}
-      <label class="tutorial-switch"><input type="checkbox" id="tutorial-switch"> Tutorial</label>
     </p>
     <div class="hero-grid">
       <div class="kpi-row">{"".join(kpis)}</div>

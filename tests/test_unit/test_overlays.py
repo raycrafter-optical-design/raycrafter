@@ -128,8 +128,7 @@ def test_the_design_is_not_changed():
 def test_report_scripts_and_agents():
     model = bench(stop_z_mm=150.0)
     page = build_report_html(model)
-    assert 'id="tutorial-switch"' in page and 'class="card span-6 tutorial"' in page
-    assert 'data-key="teach_entrance_pupil"' in page and '"teach_chief"' in page
+    assert "tutorial" not in page.lower() and "teach_" not in page  # no Tutorial card or switch
     assert figures.draw_named_plot(model.state, "teaching").axes
 
     output = DesignTools(model).get_teaching_overlays()

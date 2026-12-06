@@ -95,8 +95,6 @@ from raycrafter.report.aberration_report import seidel_card, wavefront_detail_ca
 from raycrafter.report.crossing_report import crossing_body, top_note_html
 from raycrafter.report.explanations import (
     EXPLANATIONS,
-    TEACHING_EXPLANATION_OF,
-    TEACHING_EXPLANATIONS,
 )
 from raycrafter.report.glass_report import glass_cards, glass_chips
 from raycrafter.report.polychromatic_figures import (
@@ -296,27 +294,6 @@ def field_html(
         if light.round_across_beam and stop_values is None:
             text += ", width measured across the beam"
     return f'<span style="color:{colour}">{html.escape(text)}</span>'
-
-
-def tutorial_card(state, fast_trace, annotations) -> str:
-    """The "Tutorial" card: the ray diagram with the teaching overlays, and a "?" for each
-    thing they show. Hidden until the page's Tutorial switch is on (``report.js``)."""
-    kinds = [item.kind for item in (*annotations.rays, *annotations.planes)]
-    kinds += [item.kind for item in (*annotations.points, *annotations.lengths)]
-    keys = list(dict.fromkeys(TEACHING_EXPLANATION_OF.get(kind, kind) for kind in kinds))
-    buttons = "".join(
-        f'<button class="help teach" data-key="teach_{key}">'
-        f"{html.escape(TEACHING_EXPLANATIONS[key][0])}</button>"
-        for key in keys
-    )
-    notes = " &middot; ".join(html.escape(note) for note in annotations.notes)
-    subtitle = f"{field_name(annotations.field_index)}. Click a name to see what it means."
-    if notes:
-        subtitle += f" <b>{notes}</b>"
-    figure = ray_diagram_figures.draw_ray_diagram(state, fast_trace, annotations)
-    body = figures.figure_to_inline_svg(figure) + f'<div class="teach-items">{buttons}</div>'
-    card = card_html("tutorial", "Tutorial", subtitle, body, "span-6 tutorial", with_help=False)
-    return card
 
 
 DEFAULT_TITLE = "Lens system report"
@@ -568,9 +545,7 @@ def build_report_html(model: OpticalModel, title: str = "") -> str:
     # "+ 0.0" turns a rounded -0.000 into 0.000.
     best_focus_text = f"{round(through_focus.best_offset, 3) + 0.0:+.3f}"
     angle_text = f"{field_name(state.selected_field_index)}, at {field_position_text(selected)}"
-    tutorial = tutorial_card(state, fast_trace, model.compute_annotations())
     cards = [
-        tutorial,
         card_html(
             "rays",
             "Ray diagram",
@@ -651,7 +626,7 @@ def build_report_html(model: OpticalModel, title: str = "") -> str:
     crossing_note = ""
     if not crossing.unavailable_reason:
         # High up: what it shows is easy to miss in the ray diagram.
-        cards.insert(2, crossing_card(crossing))  # after the tutorial and ray diagram cards
+        cards.insert(1, crossing_card(crossing))  # after the ray diagram card
         crossing_note = top_note_html(crossing)
 
     swung_name = field_name(footprint.field_index)
@@ -823,10 +798,6 @@ def build_report_html(model: OpticalModel, title: str = "") -> str:
     explanation_data = {
         key: {"title": title, "paragraphs": paragraphs}
         for key, (title, paragraphs) in EXPLANATIONS.items()
-    }
-    explanation_data |= {
-        f"teach_{key}": {"title": title, "paragraphs": paragraphs}
-        for key, (title, _tooltip, paragraphs) in TEACHING_EXPLANATIONS.items()
     }
     explanation_json = json_for_script(explanation_data)
 

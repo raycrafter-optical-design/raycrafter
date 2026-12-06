@@ -57,19 +57,6 @@ note.querySelector('.close').addEventListener('click', closeNote);
 document.addEventListener('keydown', event => { if (event.key === 'Escape') closeNote(); });
 window.addEventListener('resize', placeNote);
 
-// The Tutorial switch shows the card of teaching overlays. Its setting is kept in the
-// browser, so the live report, which reloads itself, keeps it.
-const tutorialSwitch = document.getElementById('tutorial-switch');
-if (tutorialSwitch) {
-  const showTutorial = on => document.body.classList.toggle('tutorial-on', on);
-  tutorialSwitch.checked = localStorage.getItem('raycrafter-tutorial') === 'on';
-  showTutorial(tutorialSwitch.checked);
-  tutorialSwitch.addEventListener('change', () => {
-    localStorage.setItem('raycrafter-tutorial', tutorialSwitch.checked ? 'on' : 'off');
-    showTutorial(tutorialSwitch.checked);
-  });
-}
-
 // A section's heading folds it. Which are folded is kept for this tab, so that the live report,
 // which reloads itself, keeps them.
 const FOLDED_KEY = 'raycrafter-folded:' + location.pathname;

@@ -290,3 +290,10 @@ D: the live report's floating bar ("Updates as the design changes..." and "Save 
 "cannot be reached" text with it. "Save" sits top right (Data, Save, Print) and downloads the offline copy, named after the design
 and the date. The static report never had the bar; it has no Save (it already is the file).
 W: Rob 261206: "Remove the text ... Add a 'save' option to the top right and get rid of the floating bar."
+
+### 261206 The report has no Tutorial card or switch (Rob)
+D: the design report's Tutorial switch (header), the Tutorial card (teaching overlays on the ray diagram, one "?" per item), its CSS/JS and the
+`raycrafter-tutorial` localStorage key are gone. The overlays stay for the GUI's teaching mode, `Bench.teaching_overlays` and the MCP tool
+(`c.overlays`, `draw_annotations`, `teaching_explanation`).
+W: Rob 261206: "Get rid of the tutorial card and checkbox. It is not helpful enough."
+X: 261129 "Teaching overlays" (the report half).

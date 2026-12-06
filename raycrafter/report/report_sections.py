@@ -19,7 +19,7 @@ SECTIONS = (
     ("glass", "Glass"),
 )
 CARDS_OF_SECTION = {
-    "layout": ("tutorial", "rays", "parts", "beam_crossing", "view_3d"),
+    "layout": ("rays", "parts", "beam_crossing", "view_3d"),
     "image": ("spot", "through_focus", "mtf", "ray_fan", "focal_rays"),
     "field": ("field", "footprint", "rms_vs_field", "vignetting", "grid_distortion", "distortion"),
     "wavefront": (
