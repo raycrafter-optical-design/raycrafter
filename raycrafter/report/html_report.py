@@ -78,7 +78,7 @@ from raycrafter.core.state import (
     state_from_dict,
 )
 from raycrafter.core.stop import stop_index
-from raycrafter.report import figures, footprint_figures, viewer_3d
+from raycrafter.report import chart_specs, figures, footprint_figures, viewer_3d
 from raycrafter.report.aberration_report import seidel_card, wavefront_detail_cards
 from raycrafter.report.crossing_report import crossing_body, top_note_html
 from raycrafter.report.explanations import (
@@ -158,7 +158,7 @@ def wavefront_cards(model: OpticalModel) -> list[str]:
             sweep.unavailable_reason,
             f"Field {sweep.field_index} swung{against}",
             lambda: (
-                figures.figure_to_inline_svg(draw_wavefront_vs_field(sweep))
+                chart_specs.wavefront_vs_field_html(sweep, lambda: draw_wavefront_vs_field(sweep))
                 + figures.notes_html(sweep.notes)
             ),
             "span-3",
@@ -375,8 +375,9 @@ def evaluation_plane_section(state: OpticalState) -> str:
 
 
 def _evaluation_plane_svg(state: OpticalState, kind: str) -> str:
-    """Draw one plot of the evaluation-plane section as inline SVG."""
-    return figures.figure_to_inline_svg(figures.draw_named_plot(state, kind))
+    """One plot of the evaluation-plane section: a chart for the curves, else inline SVG."""
+    chart = chart_specs.evaluation_plane_chart(state, kind)
+    return chart_specs.plot_html(chart, lambda: figures.draw_named_plot(state, kind))
 
 
 def build_report_from_data(state_data: dict) -> str:
@@ -537,7 +538,10 @@ def build_report_html(model: OpticalModel) -> str:
             "Through-focus",
             through_focus.unavailable_reason,
             f"Best focus {best_focus_text} mm from the image plane",
-            lambda: figures.figure_to_inline_svg(figures.draw_through_focus(through_focus)),
+            lambda: chart_specs.plot_html(
+                chart_specs.through_focus_chart(through_focus),
+                lambda: figures.draw_through_focus(through_focus),
+            ),
             "span-2",
         ),
         analysis_card_html(
@@ -545,14 +549,18 @@ def build_report_html(model: OpticalModel) -> str:
             "MTF",
             mtf.unavailable_reason,
             angle_text,
-            lambda: figures.figure_to_inline_svg(figures.draw_mtf(mtf)),
+            lambda: chart_specs.plot_html(
+                chart_specs.mtf_chart(mtf), lambda: figures.draw_mtf(mtf)
+            ),
             "span-2",
         ),
         card_html(
             "ray_fan",
             "Ray fan",
             angle_text,
-            figures.figure_to_inline_svg(figures.draw_ray_fan(ray_fan)),
+            chart_specs.plot_html(
+                chart_specs.ray_fan_chart(ray_fan), lambda: figures.draw_ray_fan(ray_fan)
+            ),
             "span-3",
         ),
         analysis_card_html(
@@ -560,8 +568,11 @@ def build_report_html(model: OpticalModel) -> str:
             "Field curvature",
             curvature.unavailable_reason,
             "Best focus against field angle",
-            lambda: figures.figure_to_inline_svg(
-                figures.draw_field_curvature(curvature, chief_ray_angle_deg(state, selected))
+            lambda: chart_specs.plot_html(
+                chart_specs.field_curvature_chart(curvature, chief_ray_angle_deg(state, selected)),
+                lambda: figures.draw_field_curvature(
+                    curvature, chief_ray_angle_deg(state, selected)
+                ),
             ),
             "span-3",
         ),
@@ -603,7 +614,10 @@ def build_report_html(model: OpticalModel) -> str:
             "rms_vs_field",
             "RMS spot radius against field angle",
             " &middot; ".join(rms_notes),
-            figures.figure_to_inline_svg(figures.draw_rms_vs_field(rms_vs_field)),
+            chart_specs.plot_html(
+                chart_specs.rms_vs_field_chart(rms_vs_field),
+                lambda: figures.draw_rms_vs_field(rms_vs_field),
+            ),
             "span-3",
         ),
     ]
@@ -619,7 +633,10 @@ def build_report_html(model: OpticalModel) -> str:
             "vignetting",
             "Vignetting and relative illumination",
             html.escape(vignetting_text(vignetting)),
-            figures.figure_to_inline_svg(figures.draw_vignetting(vignetting))
+            chart_specs.plot_html(
+                chart_specs.vignetting_chart(vignetting),
+                lambda: figures.draw_vignetting(vignetting),
+            )
             + figures.notes_html(vignetting_notes(vignetting)),
             "span-6",
         )
@@ -704,8 +721,11 @@ def build_report_html(model: OpticalModel) -> str:
                 "distortion",
                 "Distortion",
                 distortion_title(distortion),
-                figures.figure_to_inline_svg(
-                    figures.draw_distortion_curve(distortion, distortion_current_value(state))
+                chart_specs.plot_html(
+                    chart_specs.distortion_chart(distortion, distortion_current_value(state)),
+                    lambda: figures.draw_distortion_curve(
+                        distortion, distortion_current_value(state)
+                    ),
                 ),
                 "span-3",
             ),
@@ -778,6 +798,7 @@ def build_report_html(model: OpticalModel) -> str:
   <h3></h3><div class="body"></div></div>
 <script id="explanation-data" type="application/json">{explanation_json}</script>
 <script>{read_asset("report.js")}</script>
+<script>{read_asset("charts.js")}</script>
 {viewer_3d.scripts_html(model.build_scene())}
 </body>
 </html>

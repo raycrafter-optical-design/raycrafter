@@ -12,7 +12,7 @@ from raycrafter.core.dispersion import DispersionResult
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.plot_geometry import gdd_text, percent_text
 from raycrafter.core.transmission import TransmissionResult
-from raycrafter.report import figures, glass_figures
+from raycrafter.report import chart_specs, figures, glass_figures
 
 # The input pulse durations (fs) the report gives the output durations of.
 EXAMPLE_PULSES_FS = (50.0, 100.0, 150.0)
@@ -37,11 +37,15 @@ def glass_cards(model: OpticalModel) -> list[dict]:
     dispersion = model.compute_dispersion()
     wavelength_nm = result.wavelength_nm
     field_name = f"Field {result.field_index} ({wavelength_nm:g} nm), along its central ray"
-    transmission_figure = glass_figures.draw_transmission(
-        model.compute_transmission_spectrum(), wavelength_nm
+    spectrum = model.compute_transmission_spectrum()
+    dispersion_spectrum = model.compute_dispersion_spectrum()
+    transmission_body = chart_specs.plot_html(
+        chart_specs.transmission_chart(spectrum, wavelength_nm),
+        lambda: glass_figures.draw_transmission(spectrum, wavelength_nm),
     )
-    dispersion_figure = glass_figures.draw_dispersion(
-        model.compute_dispersion_spectrum(), wavelength_nm
+    dispersion_body = chart_specs.plot_html(
+        chart_specs.dispersion_chart(dispersion_spectrum, wavelength_nm),
+        lambda: glass_figures.draw_dispersion(dispersion_spectrum, wavelength_nm),
     )
     if result.unavailable_reason:
         transmission_title = dispersion_title = html.escape(result.unavailable_reason)
@@ -56,18 +60,14 @@ def glass_cards(model: OpticalModel) -> list[dict]:
             key="transmission",
             title="Transmission",
             subtitle_html=transmission_title,
-            body=figures.figure_to_inline_svg(transmission_figure)
-            + transmission_table
-            + figures.notes_html(result.notes),
+            body=transmission_body + transmission_table + figures.notes_html(result.notes),
             width_class="span-3",
         ),
         dict(
             key="dispersion",
             title="Pulse dispersion",
             subtitle_html=dispersion_title,
-            body=figures.figure_to_inline_svg(dispersion_figure)
-            + dispersion_table
-            + figures.notes_html(dispersion.notes),
+            body=dispersion_body + dispersion_table + figures.notes_html(dispersion.notes),
             width_class="span-3",
         ),
     ]

@@ -188,7 +188,7 @@ def draw_encircled_energy(result: EncircledEnergyResult) -> Figure:
     )
     if np.isfinite(result.airy_radius_um) and result.airy_radius_um <= radius[-1]:
         axes.axvline(result.airy_radius_um, color=palette.AIRY, linestyle=":", linewidth=1.0)
-    axes.set_xlim(0.0, _encircled_energy_view_um(result))
+    axes.set_xlim(0.0, encircled_energy_view_um(result))
     axes.set_ylim(0.0, 1.02)
     axes.legend(
         loc="lower center",
@@ -202,7 +202,7 @@ def draw_encircled_energy(result: EncircledEnergyResult) -> Figure:
     return figure
 
 
-def _encircled_energy_view_um(result: EncircledEnergyResult) -> float:
+def encircled_energy_view_um(result: EncircledEnergyResult) -> float:
     """How far along the radius (um) to show. The curves are worked out further out than is
     worth looking at (for the share of the whole), so the plot stops once they have nearly all
     risen: at least 4 Airy radii, and past where the rays reach 99 % and the main curve 90 %."""

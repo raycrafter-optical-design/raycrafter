@@ -18,7 +18,7 @@ from raycrafter.core.seidel import TERM_NAMES, TERM_TITLES, SeidelResult, comput
 from raycrafter.core.state import OpticalState
 from raycrafter.core.telecentricity import compute_incident_angles
 from raycrafter.core.wavefront_map import compute_opd_fan, compute_wavefront_map
-from raycrafter.report import aberration_figures, figures
+from raycrafter.report import aberration_figures, chart_specs, figures
 
 UNAVAILABLE_SUBTITLE = "Not available for this design"
 
@@ -119,8 +119,11 @@ def _encircled_energy_card(state: OpticalState) -> dict:
         if np.isfinite(radius):
             perfect = f" (perfect lens {limit:.3g})" if np.isfinite(limit) else ""
             parts.append(f"{share:.0%} within {radius:.3g} µm{perfect}")
-    body = figures.figure_to_inline_svg(
-        aberration_figures.draw_encircled_energy(result)
+    body = chart_specs.plot_html(
+        chart_specs.encircled_energy_chart(
+            result, aberration_figures.encircled_energy_view_um(result)
+        ),
+        lambda: aberration_figures.draw_encircled_energy(result),
     ) + figures.notes_html(result.notes)
     return dict(
         key="encircled_energy",

@@ -4,9 +4,9 @@
 `r.*` (incl. `r/assets/`: three.js 0.160.0), `c.scene`, `c.plot_geometry`, `c.fold_path`,
 `c.folded_drawing`. GUI ends:
 `g.report_actions`, `g.view_3d` (gui.md).
-Tests: unit `test_scene` `test_plot_geometry` `test_fold_path` `test_folded_drawing` `test_live_report`
+Tests: unit `test_chart_specs` `test_scene` `test_plot_geometry` `test_fold_path` `test_folded_drawing` `test_live_report`
 `test_view_3d`;
-integration `test_report.py` `test_tolerance_run.py` (tolerance report, worker, Monte Carlo); gui `test_report_3d`.
+integration `test_report.py` `test_report_browser.py` (playwright, skipped without a browser) `test_tolerance_run.py` (tolerance report, worker, Monte Carlo); gui `test_report_3d`.
 
 ## Map
 - `c.plot_geometry`: geometry and label text used by both GUI and report (`axis_ranges`,
@@ -51,6 +51,16 @@ integration `test_report.py` `test_tolerance_run.py` (tolerance report, worker, 
   the top (also "seidel", #249; `draw_image_simulation` captions itself). `r.html_report`: the main part runs on `at_image_plane(model)` (coupled copy); a separate EP adds
   `evaluation_plane_section` (spot, PSF, MTF, ray fan, field curvature; `EXPLANATIONS["evaluation_plane"]`)
   and an "Evaluation plane" chip.
+- `r.charts` + `r.chart_specs` + `assets/charts.js` (report redesign stage 4): the report's curves. A
+  `charts.Chart` (series, reference lines, ranges; `chart_html` writes it as JSON in `<div class="chart">`) is made
+  by `chart_specs.*_chart` from the same core result, ranges and colours as the matplotlib `draw_*` it replaces on
+  the page (MTF, through-focus, ray fan, field curvature, RMS vs field, Strehl + RMS wavefront (two charts),
+  encircled energy, vignetting, distortion, transmission, GDD; the EP section's MTF/ray fan/field curvature via
+  `evaluation_plane_chart`). `plot_html(chart, draw)` falls back to the figure when the analysis has nothing to
+  plot (the figure says why). The script draws SVG at the card's width (same type size everywhere), hover read-out
+  of every series at the point nearest along `independent`, legend click hides a series, drag-box zoom (double-click
+  resets), CSV download. Numbers to 6 figures; NaN is a gap. Not yet charts: spot, PSF, wavefront map, footprint,
+  Seidel, ray diagram (figures). The comparison page and scripts/agents keep the figures.
 - `r.figures`: matplotlib figures (`draw_*`; `PLOT_KINDS` and `draw_named_plot`, used by
   scripts and agents).
 - `r.glass_figures` (`draw_transmission`, `draw_dispersion`), `r.glass_report` (`glass_chips`,
@@ -164,3 +174,11 @@ D: `assets/report.js` `placeNote` puts the note just under the "?" (right edges 
 below if need be; above only if it does not fit below, and with its own scrollbar if it fits neither way.
 Same file for the design, tolerance and live reports (the comparison has no "?"). Tested in a browser.
 W: Rob: it used to open beside or above the card, out of sight of the click.
+
+### 261206 Report redesign, stage 4: interactive curves (own SVG kit, no library)
+D: the 12 curve plots of the design report draw from JSON in the browser (`assets/charts.js`, ~330 lines) with
+hover read-out, legend toggles, box zoom and CSV; matplotlib remains for everything else and as the fallback when
+there is nothing to plot. Chart data are the core results; `test_chart_specs` compares them. A one-lens report is
+~0.1 MB smaller again (curves as numbers, not SVG paths).
+W: Rob chose our own kit (uPlot not vendored). The spot diagram (hover a point for its field and pupil position)
+needs data the result does not carry yet: left as a figure.

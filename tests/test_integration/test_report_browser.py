@@ -1,5 +1,7 @@
 """The HTML report in a real browser (skipped where no browser is installed)."""
 
+from pathlib import Path
+
 import pytest
 
 from raycrafter.core.tolerance_analyses import run_tolerance_analysis
@@ -82,3 +84,72 @@ def test_the_tolerance_reports_notes_open_below_their_question_mark(browser, tmp
     page.goto(path.as_uri())
     check_popovers_open_below_the_icon(page)
     page.close()
+
+
+def mtf_chart(page):
+    """The MTF card's chart, scrolled into view."""
+    chart = page.locator(".card:has(.help[data-key='mtf']) .chart")
+    chart.scroll_into_view_if_needed()
+    return chart
+
+
+def test_the_curves_are_drawn_and_a_hover_reads_every_series(report_page):
+    page, errors = report_page
+    chart = mtf_chart(page)
+    assert errors == []
+    assert page.locator(".chart-frame > svg").count() >= 10  # the report's curves
+    box = chart.locator(".chart-frame > svg").bounding_box()
+    page.mouse.move(box["x"] + box["width"] * 0.5, box["y"] + box["height"] * 0.5)
+    tip = chart.locator(".chart-tip")
+    assert tip.is_visible()
+    text = tip.inner_text()
+    assert text.startswith("spatial frequency (cycles/mm) =")
+    assert "tangential:" in text and "sagittal:" in text and "diffraction limit:" in text
+    page.mouse.move(0, 0)
+    assert not tip.is_visible()
+
+
+def test_the_legend_hides_a_series_and_a_box_zooms_until_double_click(report_page):
+    page, _errors = report_page
+    chart = mtf_chart(page)
+    curves = chart.locator(".chart-frame > svg g[clip-path] > path[fill='none']")
+    shown = curves.count()
+    chart.get_by_role("button", name="tangential", exact=True).click()
+    assert curves.count() == shown - 1
+    chart.get_by_role("button", name="tangential", exact=True).click()
+    assert curves.count() == shown
+
+    svg = chart.locator(".chart-frame > svg")
+    first_tick = svg.locator(".chart-text text").first.text_content()
+    box = svg.bounding_box()
+    page.mouse.move(box["x"] + box["width"] * 0.4, box["y"] + box["height"] * 0.3)
+    page.mouse.down()
+    page.mouse.move(box["x"] + box["width"] * 0.7, box["y"] + box["height"] * 0.6, steps=4)
+    page.mouse.up()
+    assert chart.get_by_role("button", name="Reset zoom").is_visible()
+    assert svg.locator(".chart-text text").first.text_content() != first_tick
+    svg.dblclick(position={"x": box["width"] * 0.5, "y": box["height"] * 0.5})
+    assert not chart.get_by_role("button", name="Reset zoom").is_visible()
+    assert svg.locator(".chart-text text").first.text_content() == first_tick
+
+
+def test_a_chart_downloads_its_numbers_as_csv(report_page):
+    page, _errors = report_page
+    chart = mtf_chart(page)
+    with page.expect_download() as download_info:
+        chart.get_by_role("button", name="CSV").click(force=True)
+    download = download_info.value
+    assert download.suggested_filename == "mtf.csv"
+    lines = Path(download.path()).read_text(encoding="utf-8").splitlines()
+    assert lines[0] == '"series","spatial frequency (cycles/mm)","modulation"'
+    assert any(line.startswith('"tangential",') for line in lines)
+
+
+def test_a_chart_follows_the_width_of_its_card(report_page):
+    page, errors = report_page
+    chart = mtf_chart(page)
+    wide = chart.locator(".chart-frame > svg").bounding_box()["width"]
+    page.set_viewport_size({"width": 1100, "height": 900})
+    page.wait_for_timeout(300)
+    narrow = mtf_chart(page).locator(".chart-frame > svg").bounding_box()["width"]
+    assert narrow < wide and errors == []

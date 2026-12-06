@@ -12,6 +12,13 @@ from raycrafter.report import build_report_html, viewer_3d
 from raycrafter.report.report_process import ReportProcess
 
 
+def plot_count(page: str) -> int:
+    """The plots on the page: figures (<svg>) and interactive charts, the two of the Strehl
+    ratio and the RMS wavefront error counting as one."""
+    pairs = page.count('"name":"rms_wavefront"')
+    return page.count("<svg") + page.count('<div class="chart"><script') - pairs
+
+
 def test_report_contains_every_plot(focused_model):
     focused_model.state.selected_field.angle_deg = 3.0
     page = build_report_html(focused_model)
@@ -19,7 +26,7 @@ def test_report_contains_every_plot(focused_model):
     # Ray diagram, tutorial, the analysis plots, two of distortion, the footprint diagram (#238)
     # and the five of #229 (wavefront map, OPD fan, encircled energy, angle of incidence,
     # Seidel diagram).
-    assert page.count("<svg") == 23
+    assert plot_count(page) == 23
     for key in (
         "footprint_diagram",
         "wavefront_map",
@@ -49,7 +56,7 @@ def test_a_marked_back_aperture_adds_its_three_plots(focused_model):
     page = build_report_html(focused_model)
     assert 'data-key="back_aperture"' in page and 'data-key="pupil_walk"' in page
     assert 'data-key="pupil_power"' in page
-    assert page.count("<svg") == 23  # no field curvature: every field is on the axis
+    assert plot_count(page) == 23  # no field curvature: every field is on the axis
     assert "ACT508-200-A (back aperture)" in page
 
 
@@ -60,7 +67,7 @@ def test_report_includes_a_paraxial_lens(focused_model):
     focused_model.autofocus()
     page = build_report_html(focused_model)
     # No field curvature (every field is on the axis), and no Seidel diagram (an ideal lens).
-    assert page.count("<svg") == 19
+    assert plot_count(page) == 19
     assert "Paraxial f=-500 mm" in page
 
 
@@ -68,7 +75,7 @@ def test_a_finite_object_report_adds_the_two_distortion_plots():
     model = OpticalModel(add_default_lens=False)
     model.state = basic_microscope()
     page = build_report_html(model)
-    assert page.count("<svg") == 20  # its lenses are ideal, so no Seidel diagram
+    assert plot_count(page) == 20  # its lenses are ideal, so no Seidel diagram
     assert 'data-key="grid_distortion"' in page and 'data-key="distortion"' in page
     assert "Max distortion +0.000%" in page
 

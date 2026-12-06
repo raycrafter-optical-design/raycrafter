@@ -131,3 +131,38 @@ ul.footnotes sup, td sup { margin-left: 1px; }
 }
 .ask-ai { margin: 12px 0 2px; padding: 12px 16px; border-radius: 10px; background: #e7f1ff;
   border: 1px solid #a5c8f5; font-size: 14px; }
+
+/* The interactive curves (raycrafter/report/charts.py, assets/charts.js). */
+.chart { position: relative; min-height: 120px; }
+.chart-frame { position: relative; }
+.chart svg { display: block; width: auto; max-width: 100%; height: auto; overflow: visible; touch-action: none; }
+.chart-grid line { stroke: var(--chart-grid, #e9ecef); stroke-width: 0.8; }
+.chart-axis { stroke: var(--chart-axis, #e8d9b0); stroke-width: 1; }
+.chart-text text { fill: var(--chart-tick, #868e96); font-size: 11px; font-variant-numeric: tabular-nums; }
+.chart-label { fill: var(--chart-label, #495057); font-size: 12px; }
+.chart-crosshair { stroke: var(--chart-label, #495057); stroke-width: 1; stroke-dasharray: 3 3; opacity: 0.55; }
+.chart-selection { fill: rgba(59, 125, 216, 0.12); stroke: var(--accent); stroke-width: 1; }
+.chart-selection[hidden] { display: none; }
+.chart svg { cursor: crosshair; }
+.chart-tip { position: absolute; z-index: 3; pointer-events: none; padding: 6px 9px; font-size: 12px;
+  line-height: 1.45; background: var(--card); border: 1px solid #dee2e6; border-radius: 8px;
+  box-shadow: 0 6px 18px rgba(16, 24, 40, 0.16); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.chart-tip[hidden] { display: none; }
+.chart-tip .tip-head { color: var(--muted); margin-bottom: 2px; }
+.chart-tip .tip-row::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 6px;
+  border-radius: 50%; background: var(--swatch); }
+.chart-legend { display: flex; flex-wrap: wrap; gap: 2px 10px; margin: 0 0 4px; min-height: 0; }
+.legend-entry { display: inline-flex; align-items: center; gap: 5px; padding: 1px 4px; border: 0; border-radius: 6px;
+  background: transparent; color: var(--text); font-size: 12px; font-family: inherit; cursor: pointer; }
+.legend-entry svg { display: inline-block; width: 22px; height: 10px; cursor: pointer; }
+.legend-entry:hover, .legend-entry:focus-visible { background: var(--faint); outline: none; }
+.legend-entry[aria-pressed="false"] { opacity: 0.4; text-decoration: line-through; }
+.chart-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+.chart-legend { flex: 1 1 auto; }
+.chart-tools { flex: none; display: flex; gap: 4px; opacity: 0;
+  transition: opacity .15s ease; }
+.chart:hover .chart-tools, .chart:focus-within .chart-tools { opacity: 1; }
+.chart-tool { padding: 1px 8px; font-size: 11.5px; font-family: inherit; color: var(--muted); background: var(--card);
+  border: 1px solid #ced4da; border-radius: 6px; cursor: pointer; }
+.chart-tool:hover, .chart-tool:focus-visible { border-color: var(--accent); color: var(--accent); outline: none; }
+@media print { .chart-tools, .chart-tip { display: none; } }
