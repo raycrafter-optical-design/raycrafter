@@ -120,15 +120,15 @@ _figure_counter = 0  # gives each SVG its own id prefix, so inline SVGs on one p
 def style_axes(axes) -> None:
     """Apply the report's shared look: light grid, no top and right edges, soft grey text."""
     axes.set_facecolor("none")
-    axes.grid(True, color="#e9ecef", linewidth=0.8)
+    axes.grid(True, color=palette.SIDE_GRID, linewidth=0.8)
     axes.set_axisbelow(True)
     for side in ("top", "right"):
         axes.spines[side].set_visible(False)
     for side in ("left", "bottom"):
         axes.spines[side].set_color(palette.FAINT)
-    axes.tick_params(colors="#868e96", labelsize=9, length=3)
+    axes.tick_params(colors=palette.TEXT_MUTED, labelsize=9, length=3)
     for label in (axes.xaxis.label, axes.yaxis.label):
-        label.set_color("#495057")
+        label.set_color(palette.TEXT_SECONDARY)
         label.set_size(10)
 
 

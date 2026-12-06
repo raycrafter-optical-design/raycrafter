@@ -4,7 +4,7 @@
 `r.*` (incl. `r/assets/`: three.js 0.160.0), `c.scene`, `c.plot_geometry`, `c.fold_path`,
 `c.folded_drawing`. GUI ends:
 `g.report_actions`, `g.view_3d` (gui.md).
-Tests: unit `test_chart_specs` `test_scene` `test_plot_geometry` `test_fold_path` `test_folded_drawing` `test_black_box_stamp` `test_live_report`
+Tests: unit `test_report_sections` `test_chart_specs` `test_scene` `test_plot_geometry` `test_fold_path` `test_folded_drawing` `test_black_box_stamp` `test_live_report`
 `test_view_3d`;
 integration `test_report.py` `test_report_browser.py` (playwright, skipped without a browser) `test_tolerance_run.py` (tolerance report, worker, Monte Carlo); gui `test_report_3d`.
 
@@ -52,6 +52,16 @@ integration `test_report.py` `test_report_browser.py` (playwright, skipped witho
   `evaluation_plane_section` (spot, PSF, MTF, ray fan, field curvature; `EXPLANATIONS["evaluation_plane"]`)
   and an "Evaluation plane" chip; the RMS radius, image height and Airy radius chips are the EP's then, the section giving the IP's (#283).
 
+- Page frame (report redesign stage 2): `r.theme` (`report_css()` = the CSS variables of the light theme (the app's
+  warm paper, from `palette`) and the dark one (a dark desk behind the same paper sheets: only `page-*` and `bar-bg`
+  change, so figures and the 3D view keep their colours) + `assets/report.css`; every page style comes from it),
+  `r.report_page` (`page_html`: head with the early theme script, the sticky bar of section names, `<h1>` = the
+  design's title, scripts), `r.report_sections` (`SECTIONS`, `CARDS_OF_SECTION`: each card is found by its
+  `data-card` key and put in a section, `parts_html`; a card nobody listed goes to "More", a test forbids it; the
+  evaluation-plane grid is the last part). `report.js`: theme button (auto/light/dark in `localStorage`), folding
+  (kept in `sessionStorage`, so the live report keeps it), scroll-spy, print (every part open, the 3D canvas as an
+  image). Title: `build_report_html(model, title)`, default the project file's name; `Bench.write_report` and the live
+  report (`LiveReport.set_design(state, title)` -> `report_title` in the request) pass it.
 - `r.charts` + `r.chart_specs` + `assets/charts.js` (report redesign stage 4): the report's curves. A
   `charts.Chart` (series, reference lines, ranges; `chart_html` writes it as JSON in `<div class="chart">`) is made
   by `chart_specs.*_chart` from the same core result, ranges and colours as the matplotlib `draw_*` it replaces on
@@ -189,3 +199,11 @@ there is nothing to plot. Chart data are the core results; `test_chart_specs` co
 ~0.1 MB smaller again (curves as numbers, not SVG paths).
 W: Rob chose our own kit (uPlot not vendored). The spot diagram (hover a point for its field and pupil position)
 needs data the result does not carry yet: left as a figure.
+
+### 261206 Report redesign, stage 2: warm paper look, sections, dark and print (plan: PLAN.md in the screenshots folder)
+D: the report takes the app's look (palette: parchment, paper, sepia ink); the cards are sorted into 7 sections
+with a sticky bar of names and folding headings; the title is the design's name; dark theme = dark desk with the same
+sheets (figures keep their colours); print opens every part and shows the 3D view as a picture; the page no
+longer overflows a phone (the Seidel table scrolls inside its card; grid tracks are `minmax(0, 1fr)`).
+W: Rob via the orchestrator: move to the app's look, dark theme from it, a clear message... A full-dark theme (figures
+redrawn) is a possible later step; the sheets stay light for now.

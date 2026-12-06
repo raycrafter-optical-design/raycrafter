@@ -1,0 +1,102 @@
+"""The design report in parts (stage 2 of the report redesign): the cards, in the order the page
+builds them, are sorted into named sections, each with a heading that folds it away, a line
+reading off its main number, and a place in the bar of section names at the top.
+"""
+
+from __future__ import annotations
+
+import html
+import re
+
+# The sections, in page order: id, name. A card belongs to the section that lists its key.
+SECTIONS = (
+    ("layout", "Layout"),
+    ("image", "Image quality"),
+    ("field", "Field of view"),
+    ("wavefront", "Wavefront and aberrations"),
+    ("colour", "Colour"),
+    ("pupils", "Pupils and detector"),
+    ("glass", "Glass"),
+)
+CARDS_OF_SECTION = {
+    "layout": ("tutorial", "rays", "beam_crossing", "view_3d"),
+    "image": ("spot", "through_focus", "mtf", "ray_fan", "focal_rays"),
+    "field": ("field", "footprint", "rms_vs_field", "vignetting", "grid_distortion", "distortion"),
+    "wavefront": (
+        "psf",
+        "wavefront_vs_field",
+        "wavefront_map",
+        "opd_fan",
+        "encircled_energy",
+        "incident_angles",
+        "seidel",
+    ),
+    "colour": ("colour_spot", "colour_mtf", "focal_shift"),
+    "pupils": ("footprint_diagram", "back_aperture", "pupil_walk", "pupil_power", "detector"),
+    "glass": ("transmission", "dispersion"),
+}
+OTHER = ("other", "More")  # a card nobody listed (a new analysis) is not lost
+EVALUATION = ("evaluation", "At the evaluation plane")  # its own part, after the others
+
+_SECTION_OF_CARD = {key: name for name, keys in CARDS_OF_SECTION.items() for key in keys}
+_CARD_KEY = re.compile(r'<section class="card [^"]*" data-card="([^"]+)"')
+
+
+def card_key(card: str) -> str:
+    """The key a card was made with (``html_report.card_html`` writes it as ``data-card``)."""
+    match = _CARD_KEY.match(card)
+    return "" if match is None else match.group(1)
+
+
+def group_cards(cards: list[str]) -> dict[str, list[str]]:
+    """The non-empty cards by section id, in page order, keeping each section's cards in the
+    order they were given."""
+    grouped: dict[str, list[str]] = {}
+    for card in cards:
+        if card:
+            grouped.setdefault(_SECTION_OF_CARD.get(card_key(card), OTHER[0]), []).append(card)
+    order = [name for name, _title in (*SECTIONS, OTHER)]
+    return {name: grouped[name] for name in order if name in grouped}
+
+
+def part_html(part_id: str, title: str, reading: str, body: str) -> str:
+    """One section: its heading (a button that folds it, with its reading beside it) and body."""
+    reading_html = f'<span class="reading">{html.escape(reading)}</span>' if reading else ""
+    return (
+        f'<section class="part" id="sec-{part_id}" data-part="{part_id}">'
+        f'<h2 class="part-head"><button type="button" class="part-toggle" aria-expanded="true">'
+        f'<span class="part-name">{html.escape(title)}</span>{reading_html}</button></h2>'
+        f'<div class="part-body">{body}</div></section>'
+    )
+
+
+def parts_html(
+    cards: list[str], readings: dict[str, str], evaluation_body: str = ""
+) -> tuple[str, list[tuple[str, str]]]:
+    """The page's sections as HTML, and the (id, title) of each for the bar of names. The
+    evaluation plane's cards (already a grid, ``evaluation_body``) come last."""
+    titles = dict((*SECTIONS, OTHER))
+    parts, names = [], []
+    for part_id, section_cards in group_cards(cards).items():
+        grid = f'<div class="grid">{"".join(section_cards)}</div>'
+        parts.append(part_html(part_id, titles[part_id], readings.get(part_id, ""), grid))
+        names.append((part_id, titles[part_id]))
+    if evaluation_body:
+        part_id, title = EVALUATION
+        parts.append(part_html(part_id, title, readings.get(part_id, ""), evaluation_body))
+        names.append((part_id, title))
+    return "".join(parts), names
+
+
+def nav_html(names: list[tuple[str, str]]) -> str:
+    """The bar of section names that stays at the top of the window; it also holds the
+    theme and print buttons (``report.js``)."""
+    links = "".join(
+        f'<a href="#sec-{part_id}">{html.escape(title)}</a>' for part_id, title in names
+    )
+    return (
+        f'<nav class="sections" aria-label="Sections"><div class="links">{links}</div>'
+        '<div class="tools"><button type="button" id="theme-toggle" title="Light or dark page">'
+        'Theme</button><button type="button" id="print-button" title="Print or save as PDF">'
+        "Print</button></div></nav>"
+    )

@@ -866,7 +866,8 @@ class Bench(
         model = OpticalModel(catalog=self._catalog, add_default_lens=False)
         model.state = self._state()
         report_path = Path(file_path).expanduser().resolve()
-        report_path.write_text(build_report_html(model), encoding="utf-8")
+        title = "" if self.project_path is None else self.project_path.stem
+        report_path.write_text(build_report_html(model, title), encoding="utf-8")
         if open_in_browser:
             webbrowser.open(report_path.as_uri())
         return report_path

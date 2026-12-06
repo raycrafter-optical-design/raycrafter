@@ -153,3 +153,43 @@ def test_a_chart_follows_the_width_of_its_card(report_page):
     page.wait_for_timeout(300)
     narrow = mtf_chart(page).locator(".chart-frame > svg").bounding_box()["width"]
     assert narrow < wide and errors == []
+
+
+def test_the_page_fits_a_phone(report_page):
+    page, errors = report_page
+    page.set_viewport_size({"width": 390, "height": 800})
+    page.wait_for_timeout(300)
+    assert page.evaluate("document.documentElement.scrollWidth") <= 390
+    assert errors == []
+
+
+def test_a_section_folds_and_a_link_to_it_opens_it(report_page):
+    page, _errors = report_page
+    part = page.locator("#sec-image")
+    part.locator(".part-toggle").click()
+    assert not part.locator(".part-body").is_visible()
+    page.locator("nav.sections a[href='#sec-image']").click()
+    assert part.locator(".part-body").is_visible()
+
+
+def test_the_theme_button_chooses_dark_and_the_choice_is_kept(report_page):
+    page, _errors = report_page
+    light = page.evaluate("getComputedStyle(document.body).backgroundColor")
+    page.locator("#theme-toggle").click()  # auto -> light
+    page.locator("#theme-toggle").click()  # -> dark
+    assert page.evaluate("document.documentElement.dataset.theme") == "dark"
+    dark = page.evaluate("getComputedStyle(document.body).backgroundColor")
+    assert dark != light
+    page.reload()
+    assert page.evaluate("document.documentElement.dataset.theme") == "dark"
+    page.emulate_media(color_scheme="light")
+    page.evaluate("localStorage.removeItem('raycrafter-theme')")
+
+
+def test_the_browsers_dark_setting_is_followed_and_print_is_plain(report_page):
+    page, _errors = report_page
+    page.emulate_media(color_scheme="dark")
+    assert page.evaluate("getComputedStyle(document.body).backgroundColor") == "rgb(31, 26, 20)"
+    page.emulate_media(media="print", color_scheme="dark")
+    assert page.evaluate("getComputedStyle(document.body).backgroundColor") == "rgb(255, 255, 255)"
+    assert not page.locator("nav.sections").is_visible()

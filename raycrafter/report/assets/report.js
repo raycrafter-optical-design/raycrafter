@@ -69,3 +69,81 @@ if (tutorialSwitch) {
     showTutorial(tutorialSwitch.checked);
   });
 }
+
+// The theme button: automatic (the browser's setting), light, dark, in turn. The choice is kept in
+// the browser (see THEME_SCRIPT in report_page.py, which applies it before the page is drawn).
+const themeButton = document.getElementById('theme-toggle');
+if (themeButton) {
+  const THEMES = ['auto', 'light', 'dark'];
+  const current = () => localStorage.getItem('raycrafter-theme') || 'auto';
+  const label = () => { themeButton.textContent = 'Theme: ' + current(); };
+  label();
+  themeButton.addEventListener('click', () => {
+    const next = THEMES[(THEMES.indexOf(current()) + 1) % THEMES.length];
+    if (next === 'auto') localStorage.removeItem('raycrafter-theme');
+    else localStorage.setItem('raycrafter-theme', next);
+    if (next === 'auto') delete document.documentElement.dataset.theme;
+    else document.documentElement.dataset.theme = next;
+    label();
+  });
+}
+
+// A section's heading folds it. Which are folded is kept for this tab, so that the live report,
+// which reloads itself, keeps them.
+const FOLDED_KEY = 'raycrafter-folded:' + location.pathname;
+const folded = new Set(JSON.parse(sessionStorage.getItem(FOLDED_KEY) || '[]'));
+document.querySelectorAll('.part').forEach(part => {
+  const toggle = part.querySelector('.part-toggle');
+  const show = open => {
+    part.classList.toggle('folded', !open);
+    toggle.setAttribute('aria-expanded', String(open));
+  };
+  show(!folded.has(part.dataset.part));
+  toggle.addEventListener('click', () => {
+    const open = part.classList.contains('folded');
+    show(open);
+    if (open) folded.delete(part.dataset.part); else folded.add(part.dataset.part);
+    sessionStorage.setItem(FOLDED_KEY, JSON.stringify([...folded]));
+    closeNote();
+  });
+});
+
+// The bar of section names marks the section being read.
+const sectionLinks = [...document.querySelectorAll('nav.sections .links a')];
+if (sectionLinks.length && 'IntersectionObserver' in window) {
+  const visible = new Map();
+  const mark = () => {
+    const first = [...document.querySelectorAll('.part')].find(part => visible.get(part));
+    sectionLinks.forEach(link => link.classList.toggle('current', Boolean(first) && link.hash === '#' + first.id));
+  };
+  const observer = new IntersectionObserver(entries => {
+    entries.forEach(entry => visible.set(entry.target, entry.isIntersecting));
+    mark();
+  }, { rootMargin: '-60px 0px -55% 0px' });
+  document.querySelectorAll('.part').forEach(part => observer.observe(part));
+}
+// Following a link to a section that is folded opens it.
+sectionLinks.forEach(link => link.addEventListener('click', () => {
+  const part = document.querySelector(link.hash);
+  if (part && part.classList.contains('folded')) part.querySelector('.part-toggle').click();
+}));
+
+// Print or save as PDF: every section open, the 3D view as the picture it shows now.
+const printButton = document.getElementById('print-button');
+if (printButton) printButton.addEventListener('click', () => window.print());
+let printedPicture = null;
+window.addEventListener('beforeprint', () => {
+  const canvas = document.querySelector('#viewer3d canvas');
+  if (canvas && !printedPicture) {
+    try {
+      printedPicture = new Image();
+      printedPicture.src = canvas.toDataURL('image/png');
+      printedPicture.className = 'print-picture';
+      canvas.after(printedPicture);
+    } catch (error) { printedPicture = null; }
+  }
+});
+window.addEventListener('afterprint', () => {
+  if (printedPicture) printedPicture.remove();
+  printedPicture = null;
+});

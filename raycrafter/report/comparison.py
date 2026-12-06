@@ -34,6 +34,7 @@ from raycrafter.core.plot_geometry import (
 )
 from raycrafter.core.state import OpticalState, state_from_dict, state_to_dict
 from raycrafter.report import figures
+from raycrafter.report.theme import report_css
 from raycrafter.report.viewer_3d import read_asset
 
 # The plots compared, in order, with their row titles.
@@ -264,7 +265,7 @@ def build_comparison_html(designs: list[ComparedDesign]) -> str:
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Design comparison</title>
-<style>{read_asset("report.css")}{PAGE_STYLE}</style>
+<style>{report_css()}{PAGE_STYLE}</style>
 </head>
 <body>
 <main style="max-width:none">

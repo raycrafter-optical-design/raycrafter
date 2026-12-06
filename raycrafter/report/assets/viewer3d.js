@@ -54,7 +54,7 @@ function drawingsOf(item) {
 function show() {
   const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
   renderer.setPixelRatio(window.devicePixelRatio);
-  renderer.setClearColor('#ffffff');
+  renderer.setClearColor('#fbf4e4');  // palette.PAPER, as the figures'
   box.appendChild(renderer.domElement);
 
   const scene = new THREE.Scene();

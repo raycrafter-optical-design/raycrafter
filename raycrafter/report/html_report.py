@@ -78,7 +78,14 @@ from raycrafter.core.state import (
     state_from_dict,
 )
 from raycrafter.core.stop import stop_index
-from raycrafter.report import chart_specs, figures, footprint_figures, viewer_3d
+from raycrafter.report import (
+    chart_specs,
+    figures,
+    footprint_figures,
+    report_page,
+    report_sections,
+    viewer_3d,
+)
 from raycrafter.report.aberration_report import seidel_card, wavefront_detail_cards
 from raycrafter.report.crossing_report import crossing_body, top_note_html
 from raycrafter.report.explanations import (
@@ -92,7 +99,8 @@ from raycrafter.report.polychromatic_figures import (
     draw_colour_spot,
     draw_focal_shift,
 )
-from raycrafter.report.viewer_3d import json_for_script, read_asset
+from raycrafter.report.theme import report_css
+from raycrafter.report.viewer_3d import json_for_script
 from raycrafter.report.wavefront_figures import draw_psf, draw_wavefront_vs_field
 
 
@@ -115,7 +123,7 @@ def card_html(
             f'aria-label="What does the {html.escape(title)} show?">?</button>'
         )
     return (
-        f'<section class="card {width_class}">'
+        f'<section class="card {width_class}" data-card="{key}" id="card-{key}">'
         f'<div class="card-head"><div><h2>{html.escape(title)}</h2>'
         f'<p class="sub">{subtitle_html}</p></div>'
         f"{help_button}</div>{body}</section>"
@@ -138,10 +146,9 @@ def analysis_card_html(
     return card_html(key, title, subtitle_html, draw_body(), width_class)
 
 
-def wavefront_cards(model: OpticalModel) -> list[str]:
-    """The cards of the point spread function and of the Strehl ratio across the field."""
-    psf = model.compute_psf()
-    sweep = model.compute_wavefront_vs_field()
+def wavefront_cards(model: OpticalModel, psf, sweep) -> list[str]:
+    """The cards of the point spread function and of the Strehl ratio across the field (the
+    results, ``model.compute_psf()`` and ``model.compute_wavefront_vs_field()``)."""
     against = " &middot; against a plane wave" if sweep.collimated else ""
     return [
         analysis_card_html(
@@ -212,7 +219,7 @@ def crossing_card(result: BeamCrossingResult) -> str:
         "beam_crossing", "Where the beams cross", subtitle, crossing_body(result), "span-6"
     )
     # The note at the top of the page links to this id.
-    return card.replace("<section ", '<section id="beam-crossing" ', 1)
+    return card.replace('id="card-beam_crossing"', 'id="beam-crossing"', 1)
 
 
 def chip_html(label: str, value: str, help_text: str = "") -> str:
@@ -304,6 +311,10 @@ def tutorial_card(state, fast_trace, annotations) -> str:
     return card
 
 
+DEFAULT_TITLE = "Lens system report"
+REPORT_TITLE_KEY = "report_title"  # in the request that asks another process for a report
+
+
 def message_html(message: str) -> str:
     """A page in the report's style that only says why there is no report (yet)."""
     return f"""<!DOCTYPE html>
@@ -311,7 +322,7 @@ def message_html(message: str) -> str:
 <head>
 <meta charset="utf-8">
 <title>Lens system report</title>
-<style>{read_asset("report.css")}</style>
+<style>{report_css()}</style>
 </head>
 <body>
 <main>
@@ -398,23 +409,29 @@ def _evaluation_plane_svg(state: OpticalState, kind: str) -> str:
 
 
 def build_report_from_data(state_data: dict) -> str:
-    """The report of a design given as ``state_to_dict`` data, e.g. sent from another process.
+    """The report of a design given as ``state_to_dict`` data, e.g. sent from another process;
+    an entry ``report_title`` (not part of the state) is the page's title.
 
     With no lens on the bench, the page only says so.
     """
+    state_data = dict(state_data)
+    title = state_data.pop(REPORT_TITLE_KEY, "")
     # The catalogue tells the transmission which coating each lens has.
     model = OpticalModel(add_default_lens=False)
     model.state = state_from_dict(state_data)
-    return build_report_html(model)
+    return build_report_html(model, title)
 
 
-def build_report_html(model: OpticalModel) -> str:
+def build_report_html(model: OpticalModel, title: str = "") -> str:
     """Trace the current system, draw every plot and return the whole report as HTML.
 
     Parameters
     ----------
     model : OpticalModel
         The bench to report on. It is not changed.
+    title : str
+        The page's title, the design's name. By default the name of the project file the model
+        was last saved to or opened from, if any, else "Lens system report".
 
     Returns
     -------
@@ -652,7 +669,8 @@ def build_report_html(model: OpticalModel) -> str:
         ),
     ]
 
-    cards += wavefront_cards(model)
+    psf = model.compute_psf()
+    cards += wavefront_cards(model, psf, model.compute_wavefront_vs_field())
     cards += [card_html(**card) for card in wavefront_detail_cards(state)]
     cards += colour_cards(model)
     cards.append(card_html(**seidel_card(state)))
@@ -799,37 +817,26 @@ def build_report_html(model: OpticalModel) -> str:
             "the Output tile.</p>"
         )
 
-    generated = datetime.now().strftime("%d %B %Y, %H:%M")
-    return f"""<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Lens system report</title>
-<style>{read_asset("report.css")}</style>
-</head>
-<body>
-<main>
-  <header>
-    <h1>Lens system report</h1>
-    <p class="when">Generated {generated} by RayCrafter
-      <label class="tutorial-switch"><input type="checkbox" id="tutorial-switch"> Tutorial</label>
-    </p>
-  </header>
-  <div class="chips">{"".join(chips)}</div>
-  {collimated_note}
-  {crossing_note}
-  <div class="grid">{"".join(cards)}</div>
-  {evaluation_section}
-  <footer>Click the ? beside any plot to see what it shows. Esc closes the note.</footer>
-</main>
-
-<div id="explain" role="dialog" hidden><button class="close" aria-label="Close">&times;</button>
-  <h3></h3><div class="body"></div></div>
-<script id="explanation-data" type="application/json">{explanation_json}</script>
-<script>{read_asset("report.js")}</script>
-<script>{read_asset("charts.js")}</script>
-{viewer_3d.scripts_html(model.build_scene())}
-</body>
-</html>
-"""
+    page_title = title or (
+        model_with_plane.project_path.stem
+        if model_with_plane.project_path is not None
+        else DEFAULT_TITLE
+    )
+    readings = {
+        "layout": f"{len(state.elements)} elements, {len(state.fields)} fields",
+        "image": f"{field_name(state.selected_field_index)}: RMS radius {rms_radius_text(spot, 'µm')}",
+        "wavefront": html.unescape(psf_text(psf)).replace("   ", ", "),
+    }
+    if off_axis and not footprint.unavailable_reason:
+        readings["field"] = field_of_view_text(footprint)
+    parts, part_names = report_sections.parts_html(cards, readings, evaluation_section)
+    return report_page.page_html(
+        title=page_title,
+        generated=datetime.now().strftime("%d %B %Y, %H:%M"),
+        chips="".join(chips),
+        notes=collimated_note + crossing_note,
+        sections=parts,
+        section_names=part_names,
+        explanation_json=explanation_json,
+        scene_scripts=viewer_3d.scripts_html(model.build_scene()),
+    )

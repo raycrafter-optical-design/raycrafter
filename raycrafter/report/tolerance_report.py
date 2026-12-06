@@ -37,6 +37,7 @@ from raycrafter.core.tolerance_set import SOURCE_KIND, SOURCE_TOLERANCE_OF, TOLE
 from raycrafter.report import tolerance_figures
 from raycrafter.report.figures import figure_to_inline_svg
 from raycrafter.report.html_report import card_html
+from raycrafter.report.theme import report_css
 from raycrafter.report.tolerance_explanations import TOLERANCE_EXPLANATIONS
 from raycrafter.report.tolerance_figures import tolerance_text
 from raycrafter.report.tolerance_summary import (
@@ -167,7 +168,7 @@ def build_tolerance_report(
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Tolerance report</title>
-<style>{read_asset("report.css")}</style>
+<style>{report_css()}</style>
 <script>{keep_place_script()}</script>
 </head>
 <body>
