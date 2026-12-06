@@ -95,7 +95,11 @@ integration `test_report.py` `test_tolerance_run.py` (tolerance report, worker, 
   (lessons.md) reuse `share_axis_limits`, `figures` and `live_server.closed_by_browser`.
 - `r.page_server`: `PageServer`, one page on 127.0.0.1 with a token; reports when the browser
   fetches and shows it (the comparison's progress in `g.design_bar`).
-- `r.viewer_3d`: embeds the scene + three.js in the page.
+- `r.viewer_3d`: embeds the scene, the viewer and three.js in the page, each gzip + base64 in a
+  `<script type="text/plain" data-packed=NAME>` (`pack`/`unpack`); `assets/viewer3d_boot.js` unpacks them with
+  `DecompressionStream`, gives the modules blob URLs (it rewrites their `from 'three'`), sets
+  `globalThis.raycrafterScene` and imports the viewer. No import map. A browser without
+  `DecompressionStream` shows a one-line message in the 3D box.
 
 ## Rules and pitfalls
 - A lens with its own surface apertures (#146) is drawn element by element: each face to its
@@ -103,7 +107,9 @@ integration `test_report.py` `test_tolerance_run.py` (tolerance report, worker, 
   opening in air (`surfaces_in_air`). Others are one body. Side view, report, 3D and STEP agree.
 - `r` must not import Qt. Report building never runs in the GUI process (it stalls drags).
 - GUI and report must draw the same thing: shared geometry goes in `c.plot_geometry` / `c.scene`.
-- A report must work offline as one file (three.js embedded, ~1.5 MB).
+- A report must work offline as one file (three.js embedded; packed, a report is ~1.2 to 1.4 MB, a test
+  holds one lens under 1.5 MB). Browser tests (`test_report_browser.py`, playwright from the dev extra) skip
+  where there is no browser.
 
 ## Log
 ### 261126 One 3D scene for app and report; report carries three.js (#51, #52)
@@ -145,3 +151,16 @@ D: the comparison's rays at focus show each design's largest-angle field, not it
 focal lengths (BFL, EFL) and the spot radii (RMS, Airy) each share a row, labelled, with units.
 W: Rob asked for it: the worst case, and the same field for every design. The other single-field
 plots (MTF, ray fan, through-focus) still show the selected field.
+
+### 261206 Report redesign, stage 1: the page is half the size (plan: ~/worktrees/report_redesign_screenshots/PLAN.md)
+D: three.js, the viewer and the scene are gzip + base64 in the page and unpacked in the browser
+(`DecompressionStream`); matplotlib's metadata is dropped from each figure. A 6-lens report goes 2.6 MB -> 1.4 MB;
+renders pixel for pixel as before. The scene format (v1) is unchanged. `playwright` joins the dev extra.
+W: Rob (via the orchestrator): DecompressionStream is fine (Chrome 80, Firefox 113, Safari 16.4), with a clear
+message where missing. No library added.
+
+### 261206 The "?" note opens below its icon
+D: `assets/report.js` `placeNote` puts the note just under the "?" (right edges aligned), over the plot
+below if need be; above only if it does not fit below, and with its own scrollbar if it fits neither way.
+Same file for the design, tolerance and live reports (the comparison has no "?"). Tested in a browser.
+W: Rob: it used to open beside or above the card, out of sight of the click.

@@ -14,7 +14,7 @@ const CAMERA_KEY = 'raycrafter-camera:' + location.pathname;
 
 const box = document.getElementById('viewer3d');
 const message = document.getElementById('viewer3d-message');
-const data = JSON.parse(document.getElementById('scene-data').textContent);
+const data = globalThis.raycrafterScene;  // unpacked by viewer3d_boot.js
 
 // The axis runs across the screen: the bench's (x, y, z) are drawn at (z, x, y), z being up.
 function toView(flat) {

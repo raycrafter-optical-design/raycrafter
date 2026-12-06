@@ -1,32 +1,33 @@
 // The "?" notes of the RayCrafter HTML report (see raycrafter/report/html_report.py).
 const note = document.getElementById('explain');
 const explanations = JSON.parse(document.getElementById('explanation-data').textContent);
-const GAP = 14;                      // space between the card and the note
+const GAP = 8;                       // space between the "?" and the note
 let activeButton = null;
 
-// Place the note next to the card: to its right or left if there is room, otherwise below or above it,
-// so the plot itself stays uncovered and can be read alongside the text.
+// Place the note just below the "?" that opened it, its right edge under the icon's, so it appears
+// where the reader is looking (it may cover the plot beneath). Only if it does not fit between the
+// icon and the bottom of the window does it go above the icon, and if it fits neither way it stays
+// below with a scrollbar of its own, so it is never off the screen.
 function placeNote() {
   if (!activeButton) return;
-  const card = activeButton.closest('.card');
-  const cardBox = card.getBoundingClientRect();
+  const buttonBox = activeButton.getBoundingClientRect();
+  const margin = 8;
+  note.style.maxHeight = '';
   const noteWidth = note.offsetWidth, noteHeight = note.offsetHeight;
-  const roomRight = window.innerWidth - cardBox.right;
-  const roomLeft = cardBox.left;
-  const roomBelow = window.innerHeight - cardBox.bottom;
-  const roomAbove = cardBox.top;
+  const roomBelow = window.innerHeight - buttonBox.bottom - GAP - margin;
+  const roomAbove = buttonBox.top - GAP - margin;
 
-  let left, top;                                      // viewport coordinates
-  if (roomRight >= noteWidth + GAP) {
-    left = cardBox.right + GAP; top = cardBox.top;
-  } else if (roomLeft >= noteWidth + GAP) {
-    left = cardBox.left - GAP - noteWidth; top = cardBox.top;
-  } else if (roomBelow >= roomAbove) {
-    left = cardBox.right - noteWidth; top = cardBox.bottom + GAP;
+  let top;                                            // viewport coordinates
+  if (noteHeight <= roomBelow) {
+    top = buttonBox.bottom + GAP;
+  } else if (noteHeight <= roomAbove) {
+    top = buttonBox.top - GAP - noteHeight;
   } else {
-    left = cardBox.right - noteWidth; top = cardBox.top - GAP - noteHeight;
+    top = buttonBox.bottom + GAP;
+    note.style.maxHeight = Math.max(roomBelow, 120) + 'px';
   }
-  left = Math.max(8, Math.min(left, window.innerWidth - noteWidth - 8));
+  const left = Math.max(margin, Math.min(buttonBox.right - noteWidth,
+    window.innerWidth - noteWidth - margin));
   note.style.left = (left + window.scrollX) + 'px';
   note.style.top = (top + window.scrollY) + 'px';
 }

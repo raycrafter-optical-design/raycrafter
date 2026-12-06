@@ -156,6 +156,8 @@ def figure_to_inline_svg(figure: Figure) -> str:
 
     # Drop the XML header and doctype, and the fixed width and height so CSS controls the size.
     svg_text = svg_text[svg_text.index("<svg") :]
+    # matplotlib's licence metadata (dates and namespaces) is about 1 KB a figure and unseen.
+    svg_text = re.sub(r"\s*<metadata>.*?</metadata>", "", svg_text, flags=re.S)
     root_tag_end = svg_text.index(">")
     root_tag = re.sub(r'\s(width|height)="[^"]*"', "", svg_text[:root_tag_end])
     return root_tag + svg_text[root_tag_end:]

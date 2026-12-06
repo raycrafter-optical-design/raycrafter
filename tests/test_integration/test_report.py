@@ -1,6 +1,5 @@
 """The HTML report builds from a model, without opening a browser."""
 
-import base64
 import json
 import re
 
@@ -74,10 +73,11 @@ def test_a_finite_object_report_adds_the_two_distortion_plots():
     assert "Max distortion +0.000%" in page
 
 
-def script_data(page: str, script_start: str) -> dict:
-    """The JSON held in the <script> element that begins with ``script_start``."""
-    after_start = page[page.index(script_start) + len(script_start) :]
-    return json.loads(after_start[: after_start.index("</script>")])
+def packed_text(page: str, name: str) -> str:
+    """The text of the <script data-packed=name> element, unpacked."""
+    start = f'<script type="text/plain" data-packed="{name}">'
+    after_start = page[page.index(start) + len(start) :]
+    return viewer_3d.unpack(after_start[: after_start.index("</script>")])
 
 
 def test_report_carries_the_3d_view_and_everything_it_needs(focused_model):
@@ -85,31 +85,36 @@ def test_report_carries_the_3d_view_and_everything_it_needs(focused_model):
     page = build_report_html(focused_model)
     assert 'id="viewer3d"' in page
 
-    scene = script_data(page, '<script id="scene-data" type="application/json">')
+    scene = json.loads(packed_text(page, "scene"))
     assert scene["format"] == "raycrafter-scene"
     assert "ACT508-200-A" in [item["name"] for item in scene["objects"]]
     assert set(scene["views"]) == {"3D", "Side", "Top", "End"}
 
-    # three.js travels inside the page, complete, under the names the viewer imports.
-    imports = script_data(page, '<script type="importmap">')["imports"]
-    assert set(imports) == {"three", "three-orbit-controls"}
+    # three.js and the viewer travel inside the page, complete and packed.
     for name, file_name in viewer_3d.THREE_MODULES.items():
-        prefix, content = imports[name].split(",", 1)
-        assert prefix == "data:text/javascript;base64"
-        assert base64.b64decode(content).decode() == viewer_3d.read_asset(file_name)
-        assert f"from '{name}'" in page
+        assert packed_text(page, name) == viewer_3d.read_asset(file_name)
+    assert packed_text(page, "viewer") == viewer_3d.read_asset("viewer3d.js")
+    assert "DecompressionStream" in page  # the boot script, which says when it is missing
 
     # Nothing is fetched from elsewhere.
     assert not re.search(r"""(src|href)\s*=\s*["']https?:""", page)
-    # The import map has to come before the script that uses it.
-    assert page.index('type="importmap"') < page.index('type="module"')
+
+
+def test_the_report_is_small(focused_model):
+    """Stage 1 of the redesign: packing took a one-lens report from 2.6 MB to 1.2 MB."""
+    assert len(build_report_html(focused_model).encode("utf-8")) < 1.5e6
+
+
+def test_the_figures_carry_no_metadata(focused_model):
+    assert "<metadata>" not in build_report_html(focused_model)
 
 
 def test_a_part_name_cannot_end_a_script_early(focused_model):
     focused_model.state.elements[0].part_number = "</script><b>lens"
     page = build_report_html(focused_model)
-    scene = script_data(page, '<script id="scene-data" type="application/json">')
+    scene = json.loads(packed_text(page, "scene"))
     assert "</script><b>lens" in [item["name"] for item in scene["objects"]]
+    assert "</script><b>lens" not in page  # not as text of the page, whatever the scripts say
 
 
 def test_the_report_process_builds_the_report_of_the_design_it_is_sent(focused_model):
