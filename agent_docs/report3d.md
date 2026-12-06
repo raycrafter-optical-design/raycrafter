@@ -127,8 +127,8 @@ integration `test_report.py` `test_report_browser.py` (playwright, skipped witho
   "footprint" card is titled "Field of view".
 - `r.aberration_figures` (`draw_wavefront_map`, `draw_opd_fan`, `draw_encircled_energy`,
   `draw_incident_angles`, `draw_seidel`) and `r.aberration_report` (`wavefront_detail_cards`:
-  two rows of two after the PSF cards; `seidel_card`: full width with tables, after the colour
-  cards), #229. `figures.ABERRATION_PLOTS`: their `PLOT_KINDS` names, drawn by
+  two rows of two after the PSF cards; `seidel_card`: full width, after the colour
+  cards; sums only, with a "Full report" button for every surface, `report.js`, kept in sessionStorage), #229. `figures.ABERRATION_PLOTS`: their `PLOT_KINDS` names, drawn by
   `draw_aberration_plot`.
 - `r.crossing_report`: the "Where the beams cross" card (`crossing_body`: findings in words, two
   plots, tables) and the note at the top of the page that links to it (`top_note_html`).
@@ -322,3 +322,10 @@ have report cards"; then "Just don't show the cards or anything about them. If t
 X: stage 3 "one-line unavailable analyses" (collapse with a reason). Kept: afocal image-plane plots in mm (spot, ray fan,
 RMS vs field, field of view) still show. The header keeps its indicators ("not assessed"), not linked to a card left out.
 N: the worked telescope examples have an eye as the last lens, so they focus on the retina and keep every card.
+
+### 261206 The Seidel card shows only the sums; "Full report" shows every surface (Rob)
+W: Rob 261206: "The Seidel coefficients report graphic is pretty, but it should by default show only the sum. The user can
+press a 'full report' button to see all of them."
+X: both views are in the page (a sums-only bar chart and table, hidden: the per-surface chart and table) so the saved file
+and print work offline; `report.js` toggles them ("Full report" / "Sum only", `aria-expanded`) and keeps the choice in
+sessionStorage so the live report's reload keeps it. `draw_seidel(result, sum_only=True)`. The page now has two SVGs for it.
