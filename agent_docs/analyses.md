@@ -183,7 +183,7 @@ choose, as Zemax's plot, else -1 to 1) and
     term is not seen by OL's paraxial rays (the evaluation repo's upstream/repro_paraxial_ignores_asphere_r2.py). Stop: filled stop else first lens front (beam offsets, pivots ignored). Given a design
     cut at the EP (#249) the rows and sums are those of the surfaces in front of it, the rays, stop
     and pupil the whole design's (`SeidelResult.evaluation_plane`, `surfaces_in_front`). Refused:
-    any ideal lens (OL gives it no terms), afocal output. Rows: lens surfaces only (mirrors and
+    any ideal lens or black box in front of the EP, or anywhere with no EP (OL gives an ideal lens no terms; a box has no surfaces; one behind the EP is allowed, #276), afocal output. Rows: lens surfaces only (mirrors and
     apertures add nothing, so fold-mirror invariance holds).
   - `c.wavefront_map`: `compute_wavefront_map` (selected fld, 65-grid of `trace_wavefronts`,
     OPD from the chief ray, nothing removed, as Zemax; P-V, RMS, RMS without tilt) and
@@ -1136,3 +1136,7 @@ N: no Zemax number: the fix only names the stop and lets the relative illuminati
 D: `with_quadrature` traces an uncut, smooth field a second time at `c.pupil_quadrature.polar_nodes` (12 rings Gauss-Legendre in r^2, 36 spokes) and `PupilWave.nodes` integrates the RMS over them, in `compute_psf`, `compute_wavefront_vs_field` and the map's RMS without tilt. The grid stays for PSF, Strehl, MTF and cut or non-smooth pupils. Amplitude weighting (#244) unchanged. Chosen by the worker; Rob has not been asked.
 W: the grid RMS was 1.0 to 1.5 % short at 33 across (15 rows partial, evaluation #141 B). 48 x 160 points agree with 12 x 36 to 1e-8 on the default bench, to 1e-5 on aspheres up to 72 waves and US designs; 6 x 16 would do, 12 x 36 is the margin and adds 1 to 10 % to the sweep. Rejected: raising the grid (129 across costs 13 s in the sweep and is still 0.15 % short), edge rays on every field (only fix the rim).
 N: `wavefront.py` is about 1270 lines (soft limit ~1000; 1173 before this); the quadrature itself is a separate module. Not split before v0.0.10: when it next grows, move `compute_psf` and `compute_wavefront_vs_field` (the results, not the trace) to their own module.
+
+### 261206 Seidel allowed with a black box behind the evaluation plane (#276)
+D: `_unavailable_reason` refuses a black box only if it is in the cut at the EP (in front of it), as it does an ideal lens; with no EP every lens is in front, so a box still refuses. The rows kept are those in front, so they equal the design's without the box (`test_seidel`: box behind, rows equal; box in front, refused). Report and Bench use `unavailable_reason`, so they follow with no change of their own.
+W: Rob approved (2026-12-06, release review of v0.0.10): a box behind the plane is not in the light being summed, as an ideal lens is not.
