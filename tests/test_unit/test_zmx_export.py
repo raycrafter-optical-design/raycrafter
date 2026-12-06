@@ -1,6 +1,7 @@
 """What an exported ZMX file says to Zemax, line by line."""
 
 import warnings
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -101,6 +102,19 @@ def test_glass_catalogues_are_those_of_the_vendor_files(tmp_path):
     save_zmx(state, str(path))
     header = path.read_text(encoding="ascii").split("\nSURF ")[0].split("\n")
     assert [line for line in header if line.startswith("GCAT")] == ["GCAT SCHOTT INFRARED MISC"]
+
+
+def test_an_imported_designs_glasses_are_named_with_their_catalogues(tmp_path):
+    """Lenses imported from a file (no vendor) use glasses such as Sumita's LASFN8: the export
+    names the catalogue each is found in, so the file reads back (and Zemax finds them)."""
+    path = Path(__file__).parent.parent / "data" / "zemax" / "US08964096-2_patent_lens.zmx"
+    model = OpticalModel()
+    loaded = load_zmx(str(path), model.catalog)
+    assert "SUMITA" in glass_catalogues(loaded.state)
+    exported = tmp_path / "exported.zmx"
+    model.state = loaded.state
+    model.save_zmx(str(exported))
+    load_zmx(str(exported), model.catalog)  # raised: LASFN8 in none of the catalogues
 
 
 def test_a_bench_without_catalogue_lenses_names_the_default_catalogue():
