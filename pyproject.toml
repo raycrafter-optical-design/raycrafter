@@ -18,7 +18,7 @@ dependencies = [
   "pyqtgraph>=0.14",
   "pyopengl>=3.1.7",
   "markdown>=3.5",
-  # The iPython prompt in the window (gui.ipython_panel): a console widget and its kernel.
+  # The iPython prompt in the window (gui.ipython_console): a console widget and its kernel.
   "qtconsole>=5.6",
   "ipykernel>=6.29",
 ]

@@ -698,7 +698,8 @@ class Bench(
         Lenses joined by locked gaps (such as a Plossl pair) move together. The lens stops
         when it meets a neighbour or the image plane, so check the returned ``front_z_mm``
         to see where it went. If the request takes the lens past the middle of a neighbour,
-        the two swap places, and the returned snapshot has the lens's new index.
+        the two swap places, and the returned snapshot has the lens's new index. A move that
+        would leave a black box (a Whitebox part) beside an immersion medium is not made at all.
 
         Example
         -------
@@ -729,6 +730,7 @@ class Bench(
     def delete_element(self, element: int | str) -> None:
         """Take a lens, aperture or fold mirror off the bench. A lens's assembly, if any, is
         dissolved; removing an aperture or mirror leaves the lenses around it locked and assembled as they were.
+        Raises ValueError if that would leave a black box beside an immersion medium.
 
         Example
         -------

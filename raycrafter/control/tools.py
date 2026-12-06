@@ -618,8 +618,9 @@ class DesignTools(
         changes places with it, and it passes apertures, which stay where they are. An
         aperture moves by itself to the free place nearest ``front_z_mm``, past lenses and
         into or out of locked gaps and assemblies, without moving any lens (unless a locked
-        gap joins it to its neighbour on one side only: they then move together). The result
-        includes ``moved_element_index``, the element's index afterwards.
+        gap joins it to its neighbour on one side only: they then move together). A move that
+        would leave a black box (a Whitebox part) beside an immersion medium is not made at all.
+        The result includes ``moved_element_index``, the element's index afterwards.
         """
         element_index = self._element_index(element)
         new_order = self.model.move_element(element_index, front_z_mm)
@@ -664,7 +665,8 @@ class DesignTools(
         """Remove a lens, aperture or fold mirror.
 
         A lens's assembly, if any, is dissolved. Removing an aperture or mirror leaves the lenses as
-        locked, and as assembled, as they were around it.
+        locked, and as assembled, as they were around it. Refused if it would leave a black box
+        beside an immersion medium.
         """
         element_index = self._element_index(element)
         self.model.delete_element(element_index)
