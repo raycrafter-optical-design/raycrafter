@@ -43,11 +43,16 @@ from optiland.surfaces import Surface
 
 FORMAT_NAME = "blackbox-ray-transfer"
 FORMAT_VERSION = 1
+# A file whose wavelengths are fitted in separate bands (``Band``, with a gap between them: Cousa's
+# visible and infrared runs). Version 1 readers refuse it rather than interpolate across the gap.
+FORMAT_VERSION_BANDS = 2
 WAVELENGTH_TOLERANCE_UM = 1e-6  # closer than this is the file's own wavelength
 # Between the file's wavelengths each coefficient is a least-squares sum of these powers of the
 # wavelength in um, the shape of a glass's dispersion (as the evaluation fits and checks it).
 INTERPOLATION_POWERS = (-8, -6, -4, -2, 0, 2, 4, 6)
-INTERPOLATION_FEWEST = 12  # wavelengths a file needs before anything is interpolated
+INTERPOLATION_FEWEST = (
+    12  # wavelengths a file (or a band of it) needs before anything is interpolated
+)
 DOMAIN_SLACK = 1e-9  # relative: a ray on the edge of the sampled domain is inside it
 SPEED_OF_LIGHT_UM_PER_FS = 0.299792458
 
@@ -149,6 +154,22 @@ class Clipping:
 
 
 @dataclass(frozen=True)
+class Band:
+    """A run of the file's wavelengths, ``low_um`` to ``high_um`` (the ends included), that are
+    interpolated on their own with ``powers`` of the wavelength (``interpolate``). A wavelength
+    between two bands is in neither: the file says nothing about it."""
+
+    low_um: float
+    high_um: float
+    powers: tuple[int, ...] = INTERPOLATION_POWERS
+
+    def holds(self, wavelength_um: float) -> bool:
+        """Whether ``wavelength_um`` is within the band, to ``WAVELENGTH_TOLERANCE_UM``."""
+        slack_um = WAVELENGTH_TOLERANCE_UM
+        return self.low_um - slack_um <= wavelength_um <= self.high_um + slack_um
+
+
+@dataclass(frozen=True)
 class SurrogateWavelength:
     """The surrogate at one wavelength (um)."""
 
@@ -183,6 +204,10 @@ class Surrogate:
         The vendor file's own stop on the input plane (mm), if it has one: a ray farther from
         the axis than this is stopped. The fit was made with that stop widened, so the file
         does not hold it; ``lenscatalog.whitebox`` supplies it for the packaged boxes (#294).
+    bands : tuple of Band or None
+        The separate runs of wavelengths the file is interpolated in (format version 2: Cousa's
+        visible and infrared), each with its own powers. None: one band of every wavelength
+        (version 1). A wavelength in the gap between bands is refused, never interpolated.
     """
 
     name: str
@@ -194,20 +219,57 @@ class Surrogate:
     image_z_mm: float
     wavelengths: tuple[SurrogateWavelength, ...]
     input_stop_radius_mm: float | None = None
+    bands: tuple[Band, ...] | None = None
     _interpolated: dict[float, SurrogateWavelength] = field(
         default_factory=dict, compare=False, repr=False
     )
-    _path_fit: dict[str, np.ndarray] = field(default_factory=dict, compare=False, repr=False)
+    _path_fit: dict[int, np.ndarray] = field(default_factory=dict, compare=False, repr=False)
 
     @property
     def wavelength_range_um(self) -> tuple[float, float]:
-        """The shortest and longest wavelength (um) it can trace."""
+        """The shortest and longest wavelength (um) it can trace (with bands, see
+        ``wavelength_bands_um`` for what lies between)."""
         return self.wavelengths[0].um, self.wavelengths[-1].um
 
     @property
     def body_length_mm(self) -> float:
         """From the front of the lens's body to the output plane (mm)."""
         return self.output_plane_z_mm - self.lens_front_z_mm
+
+    @property
+    def fitted_bands(self) -> tuple[Band, ...]:
+        """The bands the file is interpolated in: ``bands``, or one of every wavelength."""
+        if self.bands is not None:
+            return self.bands
+        return (Band(self.wavelengths[0].um, self.wavelengths[-1].um),)
+
+    @property
+    def wavelength_bands_um(self) -> tuple[tuple[float, float], ...]:
+        """The ``(low, high)`` wavelengths (um) of each band; more than one means a gap."""
+        return tuple((band.low_um, band.high_um) for band in self.fitted_bands)
+
+    def range_text(self) -> str:
+        """The wavelengths it covers, as a user reads them: "from 800 to 1300 nm", or with a
+        gap "from 405 to 780 nm and from 800 to 1300 nm"."""
+        return " and ".join(
+            f"from {1000 * low:g} to {1000 * high:g} nm" for low, high in self.wavelength_bands_um
+        )
+
+    def band_holding(self, wavelength_um: float) -> Band | None:
+        """The band that holds ``wavelength_um``; None in a gap or outside the file's range."""
+        for band in self.fitted_bands:
+            if band.holds(wavelength_um):
+                return band
+        return None
+
+    def band_wavelengths(self, band: Band) -> tuple[SurrogateWavelength, ...]:
+        """The file's own wavelengths that lie in ``band``."""
+        return tuple(entry for entry in self.wavelengths if band.holds(entry.um))
+
+    def covers(self, wavelength_um) -> np.ndarray:
+        """Which of the wavelengths (um) are in a band (False in a gap, or outside the file)."""
+        wavelengths = np.atleast_1d(np.asarray(wavelength_um, dtype=float))
+        return np.array([self.band_holding(um) is not None for um in wavelengths], dtype=bool)
 
     def at(self, wavelength_um: float) -> SurrogateWavelength:
         """The surrogate at ``wavelength_um``: the file's own entry, or one interpolated.
@@ -216,28 +278,32 @@ class Surrogate:
         ------
         ValueError
             If the file has no such wavelength and cannot interpolate it: it lies outside the
-            file's wavelengths, or the file has fewer than ``INTERPOLATION_FEWEST``.
+            file's wavelengths or in the gap between two bands, or its band has fewer than
+            ``INTERPOLATION_FEWEST`` wavelengths.
         """
         for entry in self.wavelengths:
             if abs(entry.um - wavelength_um) <= WAVELENGTH_TOLERANCE_UM:
                 return entry
         if wavelength_um in self._interpolated:
             return self._interpolated[wavelength_um]
-        held = [entry.um for entry in self.wavelengths]
-        if len(held) < INTERPOLATION_FEWEST or not min(held) < wavelength_um < max(held):
-            low, high = self.wavelength_range_um
+        band = self.band_holding(wavelength_um)
+        in_band = () if band is None else self.band_wavelengths(band)
+        if band is None or len(in_band) < INTERPOLATION_FEWEST:
             raise ValueError(
                 f"the black box {self.name} has no data at {wavelength_um * 1000:g} nm "
-                f"(it covers {low * 1000:g} to {high * 1000:g} nm)"
+                f"(it covers {self.range_text()})"
             )
-        entry = interpolate(self.wavelengths, wavelength_um)
+        entry = interpolate(in_band, wavelength_um, band.powers)
         self._interpolated[wavelength_um] = entry
         return entry
 
     @property
     def has_group_delay(self) -> bool:
-        """True if the file has enough wavelengths to give a GDD (as it needs to interpolate)."""
-        return len(self.wavelengths) >= INTERPOLATION_FEWEST
+        """True if a band of the file has enough wavelengths to give a GDD (as it needs to
+        interpolate)."""
+        return any(
+            len(self.band_wavelengths(band)) >= INTERPOLATION_FEWEST for band in self.fitted_bands
+        )
 
     def group_delay_dispersion_fs2(self, ray: Iterable[float], wavelength_um) -> np.ndarray:
         """The group delay dispersion (fs^2) the lens adds to a ray, at each wavelength (um).
@@ -246,32 +312,35 @@ class Surrogate:
         the phase path ``P(wavelength)`` from the input plane to the output plane, as
         ``n L`` is a glass's, so the GDD is that of glass:
         ``wavelength^3 / (2 pi c^2) d2P/dwavelength^2``. The second derivative is that of the
-        same sum of powers of the wavelength that interpolates the file (``interpolate``),
-        taken exactly. Air, which does not disperse enough to matter, is in the path.
+        same sum of powers of the wavelength that interpolates the file (``interpolate``), of
+        the band that holds the wavelength (each band has its own), taken exactly. Air, which
+        does not disperse enough to matter, is in the path.
 
         NaN where there is no answer: a ray outside the sampled domain, a wavelength outside
-        the file's, or a file with too few wavelengths (``has_group_delay``).
+        the file's or in the gap between its bands, or a band with too few wavelengths
+        (``has_group_delay``).
         """
         wavelengths = np.atleast_1d(np.asarray(wavelength_um, dtype=float))
         gdd = np.full(wavelengths.shape, np.nan)
         incoming = np.array([list(ray)], dtype=float)
-        low, high = self.wavelength_range_um
         if not self.has_group_delay or not self.domain.inside(incoming)[0]:
             return gdd
-        wanted = (wavelengths >= low - WAVELENGTH_TOLERANCE_UM) & (
-            wavelengths <= high + WAVELENGTH_TOLERANCE_UM
-        )
         order = self.wavelengths[0].transfer.order
         terms = basis(self.domain.scaled(incoming)[2], order)[0]
-        if "weights" not in self._path_fit:
-            sampled = np.array([entry.um for entry in self.wavelengths])
-            table = np.array([entry.transfer.coefficients["path"] for entry in self.wavelengths])
-            powers = np.column_stack([sampled**p for p in INTERPOLATION_POWERS])
-            self._path_fit["weights"] = np.linalg.lstsq(powers, table, rcond=None)[0]
-        um = wavelengths[wanted]
-        curvature = np.column_stack([p * (p - 1) * um ** (p - 2.0) for p in INTERPOLATION_POWERS])
-        d2_path_um = 1e3 * (curvature @ self._path_fit["weights"] @ terms)  # mm/um^2 -> um/um^2
-        gdd[wanted] = um**3 / (2.0 * np.pi * SPEED_OF_LIGHT_UM_PER_FS**2) * d2_path_um
+        for number, band in enumerate(self.fitted_bands):
+            in_band = self.band_wavelengths(band)
+            wanted = np.array([band.holds(um) for um in wavelengths], dtype=bool)
+            if len(in_band) < INTERPOLATION_FEWEST or not wanted.any():
+                continue
+            if number not in self._path_fit:
+                sampled = np.array([entry.um for entry in in_band])
+                table = np.array([entry.transfer.coefficients["path"] for entry in in_band])
+                powers = np.column_stack([sampled**p for p in band.powers])
+                self._path_fit[number] = np.linalg.lstsq(powers, table, rcond=None)[0]
+            um = wavelengths[wanted]
+            curvature = np.column_stack([p * (p - 1) * um ** (p - 2.0) for p in band.powers])
+            d2_path_um = 1e3 * (curvature @ self._path_fit[number] @ terms)  # mm/um^2 -> um/um^2
+            gdd[wanted] = um**3 / (2.0 * np.pi * SPEED_OF_LIGHT_UM_PER_FS**2) * d2_path_um
         return gdd
 
     def drawn_semi_aperture_mm(self, wavelength_um: float) -> float:
@@ -317,20 +386,22 @@ def check_black_box_wavelengths(elements: Iterable[Any], wavelengths_nm: Iterabl
         if part_number is None:
             continue
         surrogate = whitebox.surrogate(part_number)
-        low_um, high_um = surrogate.wavelength_range_um
-        held_um = [entry.um for entry in surrogate.wavelengths]
         for nm in wanted_nm:
-            slack_um = WAVELENGTH_TOLERANCE_UM
-            if not low_um - slack_um <= nm / 1000.0 <= high_um + slack_um:
+            um = nm / 1000.0
+            band = surrogate.band_holding(um)
+            if band is None:
+                low_um, high_um = surrogate.wavelength_range_um
+                in_gap = low_um < um < high_um  # inside the range but between two bands
                 raise ValueError(
-                    f"The black box {element.name} is known only from {low_um * 1000:g} to "
-                    f"{high_um * 1000:g} nm, and a beam is at {nm:g} nm"
+                    f"The black box {element.name} is known only {surrogate.range_text()}, "
+                    f"and a beam is at {nm:g} nm{' (in the gap between its bands)' if in_gap else ''}"
                 )
             # With too few wavelengths to interpolate between (``Surrogate.at``), only the
             # file's own will do: refused here, not in the middle of a trace.
-            held_exactly = any(abs(um - nm / 1000.0) <= slack_um for um in held_um)
+            held_um = [entry.um for entry in surrogate.band_wavelengths(band)]
+            held_exactly = any(abs(held - um) <= WAVELENGTH_TOLERANCE_UM for held in held_um)
             if len(held_um) < INTERPOLATION_FEWEST and not held_exactly:
-                known = ", ".join(f"{um * 1000:g}" for um in held_um)
+                known = ", ".join(f"{held * 1000:g}" for held in held_um)
                 raise ValueError(
                     f"The black box {element.name} is known only at {known} nm, and a beam is "
                     f"at {nm:g} nm"
@@ -372,12 +443,16 @@ def check_black_box_media(state: Any) -> None:
 
 
 def interpolate(
-    wavelengths: tuple[SurrogateWavelength, ...], wavelength_um: float
+    wavelengths: tuple[SurrogateWavelength, ...],
+    wavelength_um: float,
+    interpolation_powers: tuple[int, ...] = INTERPOLATION_POWERS,
 ) -> SurrogateWavelength:
-    """The ray transfer between sampled wavelengths; the clipping is the nearest one's."""
+    """The ray transfer between sampled wavelengths (those of one band); the clipping is the
+    nearest one's. Each coefficient is the least-squares sum of ``um**p`` for ``p`` in
+    ``interpolation_powers``."""
 
     def powers(um: np.ndarray) -> np.ndarray:
-        return np.column_stack([um**p for p in INTERPOLATION_POWERS])
+        return np.column_stack([um**p for p in interpolation_powers])
 
     sampled = np.array([entry.um for entry in wavelengths])
     wanted = powers(np.array([wavelength_um]))[0]
@@ -399,8 +474,15 @@ def surrogate_from_dict(content: dict[str, Any]) -> Surrogate:
     ValueError
         If it is not a surrogate file of a version this reads.
     """
-    if content.get("format") != FORMAT_NAME or content.get("version") != FORMAT_VERSION:
-        raise ValueError(f"not a {FORMAT_NAME} file of version {FORMAT_VERSION}")
+    version = content.get("version")
+    if content.get("format") != FORMAT_NAME or version not in (
+        FORMAT_VERSION,
+        FORMAT_VERSION_BANDS,
+    ):
+        raise ValueError(
+            f"not a {FORMAT_NAME} file of version {FORMAT_VERSION} or {FORMAT_VERSION_BANDS}"
+        )
+    bands = _bands_from_dict(content, version)
     domain = Domain(float(content["domain"]["radius_mm"]), float(content["domain"]["sine"]))
     wavelengths = []
     for entry in content["wavelengths"]:
@@ -428,7 +510,34 @@ def surrogate_from_dict(content: dict[str, Any]) -> Surrogate:
         output_plane_z_mm=float(geometry["output_plane_z_mm"]),
         image_z_mm=float(geometry["image_z_mm"]),
         wavelengths=tuple(sorted(wavelengths, key=lambda entry: entry.um)),
+        bands=bands,
     )
+
+
+def _bands_from_dict(content: dict[str, Any], version: int) -> tuple[Band, ...] | None:
+    """The bands of a surrogate file (``interpolation.bands``), None for one band (version 1).
+
+    Raises
+    ------
+    ValueError
+        If a version 2 file has no bands, or its bands overlap.
+    """
+    if version == FORMAT_VERSION:
+        return None
+    entries = content.get("interpolation", {}).get("bands")
+    if not entries:
+        raise ValueError(f"a version {FORMAT_VERSION_BANDS} file needs interpolation bands")
+    bands = sorted(
+        (
+            Band(float(e["um"][0]), float(e["um"][1]), tuple(int(p) for p in e["powers"]))
+            for e in entries
+        ),
+        key=lambda band: band.low_um,
+    )
+    for lower, upper in zip(bands, bands[1:]):
+        if upper.low_um <= lower.high_um:
+            raise ValueError("the interpolation bands of the file overlap")
+    return tuple(bands)
 
 
 def read_surrogate(path: Path) -> Surrogate:

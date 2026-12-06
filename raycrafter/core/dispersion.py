@@ -165,18 +165,26 @@ def _no_formula_reason(path: CentralRayPath) -> str:
     )
 
 
-def _black_box_range_nm(boxes: list[BlackBoxCrossing]) -> tuple[float, float]:
-    """The wavelengths (nm) every black box on a path has data for."""
-    ranges = [box.surrogate.wavelength_range_um for box in boxes]
-    return 1e3 * max(low for low, _high in ranges), 1e3 * min(high for _low, high in ranges)
+def _black_box_range_text(boxes: list[BlackBoxCrossing]) -> str:
+    """The wavelengths every black box on a path has data for, as text ("405 to 780 nm and 800
+    to 1300 nm" if a box has a gap between two bands): the bands of the boxes, cut to one
+    another's."""
+    covered = [(low, high) for low, high in boxes[0].surrogate.wavelength_bands_um]
+    for box in boxes[1:]:
+        covered = [
+            (max(low, other_low), min(high, other_high))
+            for low, high in covered
+            for other_low, other_high in box.surrogate.wavelength_bands_um
+            if max(low, other_low) < min(high, other_high)
+        ]
+    return " and ".join(f"{1e3 * low:.0f} to {1e3 * high:.0f}" for low, high in covered)
 
 
 def _black_box_range_note(boxes: list[BlackBoxCrossing]) -> str:
-    low, high = _black_box_range_nm(boxes)
     names = ", ".join(dict.fromkeys(box.lens_name for box in boxes))
     return (
         f"{names}: GDD from its surrogate's fitted optical path along the central ray, "
-        f"known from {low:.0f} to {high:.0f} nm only"
+        f"known from {_black_box_range_text(boxes)} nm only"
     )
 
 
@@ -293,8 +301,9 @@ def compute_dispersion_spectrum(
             SPECTRUM_RANGE_NM, SPECTRUM_STEP_NM, path.wavelength_nm
         )
         if path.black_boxes:
-            low, high = _black_box_range_nm(path.black_boxes)
-            keep = (wavelengths_nm >= low) & (wavelengths_nm <= high)
+            keep = np.ones(wavelengths_nm.shape, dtype=bool)
+            for box in path.black_boxes:  # none in a gap between a box's bands
+                keep &= box.surrogate.covers(wavelengths_nm * 1e-3)
             wavelengths_nm = wavelengths_nm[keep]
     wavelengths_nm = np.asarray(wavelengths_nm, dtype=float)
     reason = path.unavailable_reason or _no_formula_reason(path)

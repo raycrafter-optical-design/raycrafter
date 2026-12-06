@@ -6,7 +6,7 @@
 `c.perturbation` `c.black_box` `c.black_box_paraxial` `c.black_box_notes`.
 Tests: unit `test_black_box` (a surrogate in OL against the lens it was fitted to; the paraxial
 workaround against an ideal lens, forwards and backwards), `test_black_box_part` (a packaged
-box on the bench: build, wavelength checks, warnings, refusals, project file), `test_black_box_stop` (the Cousa's 10 mm input stop, #294), `test_glass_names` (which glass a name means; Zemax's indices), `test_model_glass` (Zemax's model glass formula against its indices), `test_physics` (ACT508-200-A BFL etc.; must always pass) `test_fast_trace`
+box on the bench: build, wavelength checks, warnings, refusals, project file), `test_black_box_stop` (the Cousa's 10 mm input stop, #294), `test_black_box_bands` (a surrogate in separate wavelength bands, the packaged Cousa's visible and infrared, #299), `test_glass_names` (which glass a name means; Zemax's indices), `test_model_glass` (Zemax's model glass formula against its indices), `test_physics` (ACT508-200-A BFL etc.; must always pass) `test_fast_trace`
 `test_stop` `test_rim_inset` `test_fields` `test_vignetting_factors` `test_field_colours` `test_finite_object` `test_paraxial_lens`
 `test_prescription` `test_aspheres` `test_scan_mirror` `test_beam_profile` `test_windows`
 (materials, e-line model glass) `test_round_across_beam` `test_underfilled_mirror`
@@ -136,8 +136,10 @@ box on the bench: build, wavelength checks, warnings, refusals, project file), `
   surface behind; outside the fitted domain -> NaN, blocked -> `i` 0; forwards only.
   `BlackBoxSurface`: the box front records where rays *arrive* (not the referred-back point),
   so ray paths and footprints are right; its recorded directions are those leaving.
-  `check_black_box_wavelengths`: in range, and one of the file's own if it has too few to
-  interpolate (`INTERPOLATION_FEWEST`). `Surrogate.input_stop_radius_mm` (#294; `l.whitebox.
+  `check_black_box_wavelengths`: in a band, and one of the file's own if the band has too few to
+  interpolate (`INTERPOLATION_FEWEST`). Format version 2 (#299): `Surrogate.bands`, each `Band` its
+  own wavelengths and powers (`interpolate(..., powers)`), none across the gap (`at`, `covers` and the
+  check refuse it, naming both ranges: `range_text`; GDD per band, NaN in the gap); version 1 is one band. `Surrogate.input_stop_radius_mm` (#294; `l.whitebox.
   BOX_INPUT_STOP_MM`, not in the fitted files): the vendor file's stop on the input plane, which the
   fit was made without; `BlackBoxInteraction` sets `i` 0 for a ray beyond it on that plane (a
   ray outside the fitted domain too: carried straight on, `_carry_straight_on`, not NaN, so not
@@ -544,3 +546,8 @@ is still needed for drawing).
 ### 261206 Every angle at every chosen wavelength: one operation (#137)
 D: `OM.set_field_wavelengths(list)` (`c.fields.set_wavelengths`): positions = flds equal but for wavelength and colour, in first-seen order; each becomes one fld per wavelength (a kept wavelength keeps its fld and colour, a new one copies the position's first fld). Dropped wavelengths drop their flds. Window: "λ" button beside +/- (comma-separated nm), Bench `set_field_wavelengths`, MCP tool of the same name. One model call = one undo step. With the scan mirror on it re-makes the scan's beams at those wavelengths, so the mirror no longer needs switching off to add one.
 W: simplest consistent option: one list operation rather than a second list in the state (fields stay a flat list; files, ZMX and analyses unchanged). Rejected: separate angle and wavelength lists in OS (a state, file-format and ZMX change for no new capability).
+
+### 261206 A surrogate fitted in separate wavelength bands: Cousa 405-780 and 800-1300 nm (#299)
+D: `c.black_box` reads format version 2 (`interpolation.bands`: per band `um` [low, high] and `powers`). `Surrogate.at` interpolates a wavelength from the file's wavelengths of the band that holds it, with that band's powers, and refuses one in the gap (or outside) with "known only from 405 to 780 nm and from 800 to 1300 nm"; `check_black_box_wavelengths` (placement, fields) says the same and "in the gap between its bands"; `group_delay_dispersion_fs2` fits each band's path with its own powers (NaN in the gap), the GDD spectrum leaves the gap out (`Surrogate.covers`) and its note lists both ranges. Cousa is repackaged from evaluation's fit: visible 405-780 (11 powers) and infrared 800-1300 (8), order 11, domain 13 mm and 7 deg (drawn 43.3 mm wide, was 40.7). The three Thorlabs records are those of before, byte for byte.
+W: eight powers follow Cousa's visible only to 0.15 waves (one band) or 0.035 (visible band, usual powers), 0.0009 with 11, so the fit chose two bands, and a version-1 reader would have interpolated across the gap, so the file is version 2. The catalogue's listed focal length is at the file's middle wavelength, now 0.80 um (20.004 mm, was 1.046 um, 20.028); the beam default of 555 nm is now accepted. Transmission (0.86, 800-1300 nm) is unchanged: in the visible it says "outside its range".
+N: the packaged file was made by `make_catalogs.py --vendor Whitebox` from the four fitted files, with the Thorlabs records then put back as before (their descriptions on dev say "Thorlabs's file", the script's wording is now "the Thorlabs file").
