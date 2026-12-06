@@ -25,7 +25,8 @@ report_3d, window, apertures, fold_mirrors, windows_media, detector, drop_downs,
 - `main_window`: MW; menus (`build_element_menu` `build_gap_menu` `build_detector_menu`);
   update path (`recompute_and_redraw` `update_slow_plots`); undo (`record_undo_step`). HOT.
 - `side_view`: SV: draws elements, rays, SP, IP (`update_view`, `fit_to_design`); drags
-  (`on_element_dragged`); ghost placement (`start_placement`, `move_ghost`); clicks and hover
+  (`on_element_dragged`); ghost placement (`start_placement`, `move_ghost`; a click the model refuses with
+  `ValueError` shows the reason and keeps the ghost); clicks and hover
   (`on_scene_clicked`, `on_hover`); `is_dragging`. Edits OM directly while dragging, then emits
   `changed`. HOT. Option (Alt) held over a lens swaps its name tag for the supplier, diameter
   and focal length (`option_key_held`, `plot_geometry.lens_label_text`); a named element's tag
@@ -495,3 +496,12 @@ tooltip in test_sweeps, Analyse menu in test_files).
 W: `QTest.keyClick(widget, key, modifiers)` leaves the modifiers in `QGuiApplication` state; the
 bench-viewer test's `setCurrentItem` then extended the selection (Shift, ExtendedSelection), two
 rows selected, Del did nothing. Only after test_undo's Ctrl+Shift+Z. Test-only; no app leak.
+
+### 261205 A refused placement says why (#268)
+D: `MainWindow.start_element_placement` refuses a black box (Whitebox part) with no data for a beam
+(`c.black_box.check_black_box_wavelengths`): no ghost, the reason in the status bar. A click whose
+`insert_elements` raises `ValueError` emits `message_requested` and keeps the ghost.
+W: the default beam is 555 nm and boxes cover 750-1070 nm (hidden by "Suits the beams", but shown
+under "All coatings"). The ghost came up red (`fits` False: its key-plane build raised) and the click
+did nothing; the error was lost. Test: `test_placing.py::test_a_whitebox_part_...`. A project file
+with such a box and beam is refused on loading (`ProjectFileError`), as it would stop every trace.

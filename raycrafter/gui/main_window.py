@@ -100,6 +100,7 @@ from PyQt6.QtWidgets import (
 from raycrafter import palette
 from raycrafter.core.analysis import DetectorLight
 from raycrafter.core.beam_profile import airy_note
+from raycrafter.core.black_box import check_black_box_wavelengths
 from raycrafter.core.detector import DETECTOR_RAYS, DRAG_DETECTOR_RAYS
 from raycrafter.core.evaluation_plane import evaluation_plane_text
 from raycrafter.core.field_colours import field_colours
@@ -595,7 +596,17 @@ class MainWindow(QMainWindow):
         self, new_lenses: list[AnyElement], assembly_name: str | None = None
     ) -> None:
         """Make new elements (a lens, an aperture or a user part) follow the pointer until a
-        click."""
+        click.
+
+        A black box with no data for a beam gets no ghost: the reason is shown instead (#268).
+        """
+        try:
+            check_black_box_wavelengths(
+                new_lenses, [light.wavelength_nm for light in self.model.state.fields]
+            )
+        except ValueError as error:
+            self.statusBar().showMessage(str(error), STATUS_MESSAGE_MS)
+            return
         self.side_view.start_placement(new_lenses, assembly_name)
         name = assembly_name or new_lenses[0].name
         self.statusBar().showMessage(

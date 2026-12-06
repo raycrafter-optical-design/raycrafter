@@ -939,13 +939,17 @@ class SideView(pg.PlotWidget):
         self.move_ghost(placement, event.scenePos())  # the ghost may lag a fast click
         if not (placement.fits and placement.is_visible()):
             return
+        try:
+            self.model.insert_elements(
+                placement.elements,
+                max_image_z=self.image_max_z(),
+                assembly_name=placement.assembly_name,
+            )
+        except ValueError as error:  # e.g. a black box with no data for a beam (#268)
+            self.message_requested.emit(str(error))
+            return  # the ghost stays, so the user can change the beam or Escape
         self._end_placement(placement)
         self.last_placed_elements = placement.elements
-        self.model.insert_elements(
-            placement.elements,
-            max_image_z=self.image_max_z(),
-            assembly_name=placement.assembly_name,
-        )
         self.rebuild_element_graphics()
         self.changed.emit()
         self.placement_finished.emit(True)
