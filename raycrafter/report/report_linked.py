@@ -63,7 +63,6 @@ def row_values(element, wavelength_nm: float) -> dict[str, str]:
     return {
         "name": element.name,
         "kind": element_kind(element),
-        "maker": getattr(element, "vendor", None) or "",
         "z": f"{element.z:.1f}",
         "diameter": "open" if diameter is None else f"{diameter:.4g}",
         "focal": focal,

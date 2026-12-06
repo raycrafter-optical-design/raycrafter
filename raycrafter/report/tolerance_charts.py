@@ -31,7 +31,7 @@ def yield_chart(result: ToleranceResult) -> Chart | None:
     curves = [(monte_carlo.worst_strehl, COMPENSATED, SOLID, "with compensators")]
     if monte_carlo.refocus_only_worst_strehl is not None:
         curves.append((monte_carlo.refocus_only_worst_strehl, REFOCUS_ONLY, DASHED, "refocus only"))
-    series, lowest = [], DIFFRACTION_LIMIT
+    series, lowest = [], DIFFRACTION_LIMITED_STREHL
     for values, colour, style, label in curves:
         ordered = np.sort(np.asarray(values, dtype=float))
         share = 100.0 * (1.0 - np.arange(ordered.size) / ordered.size)
@@ -56,9 +56,6 @@ def yield_chart(result: ToleranceResult) -> Chart | None:
         aspect=0.6,
         name="tolerance_yield",
     )
-
-
-DIFFRACTION_LIMIT = DIFFRACTION_LIMITED_STREHL
 
 
 def ranked_html(result: ToleranceResult) -> str:
