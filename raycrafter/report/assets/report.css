@@ -288,3 +288,17 @@ table.sortable th:hover, table.sortable th:focus-visible { color: var(--text); o
 td.linked-cell { outline: 2px solid var(--accent); outline-offset: -2px; }
 td.picked-cell { animation: picked-cell 2.2s ease-out; }
 @keyframes picked-cell { 0%, 40% { box-shadow: inset 0 0 0 100px var(--warn-bg); } 100% { box-shadow: none; } }
+
+/* Stage 8: the jump list. */
+section.card { scroll-margin-top: 96px; }
+#jump { position: fixed; inset: 0; z-index: 50; background: rgba(33, 37, 41, 0.45); display: flex; justify-content: center; align-items: flex-start; padding-top: 12vh; }
+#jump[hidden] { display: none; }
+#jump input { width: min(520px, 90vw); box-sizing: border-box; padding: 10px 14px; font: inherit; font-size: 15px; border: 1px solid var(--line-strong);
+  border-radius: 10px 10px 0 0; background: var(--card); color: var(--text); outline: none; }
+#jump ul { position: absolute; top: calc(12vh + 44px); width: min(520px, 90vw); max-height: 50vh; overflow-y: auto; margin: 0; padding: 4px 0;
+  list-style: none; background: var(--card); border: 1px solid var(--line-strong); border-top: 0; border-radius: 0 0 10px 10px; box-shadow: 0 8px 30px var(--shadow); }
+#jump li { padding: 6px 14px; cursor: pointer; font-size: 14px; color: var(--text); }
+#jump li[data-kind="section"] { font-weight: 650; }
+#jump li[data-kind="plot"] { padding-left: 28px; }
+#jump li.on, #jump li:hover { background: var(--info-bg); }
+@media print { #jump { display: none; } }

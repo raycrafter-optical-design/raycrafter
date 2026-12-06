@@ -339,5 +339,6 @@ def build_comparison_html(designs: list[ComparedDesign]) -> str:
         explanation_json="{}",
         scene_scripts="",
         scripts=("charts.js", "compare.js"),
-        footer="Plots in a row share their scales, so a sharper spot looks smaller.",
+        footer="Plots in a row share their scales, so a sharper spot looks smaller. "
+        "Keys: j and k between sections, / to jump.",
     )

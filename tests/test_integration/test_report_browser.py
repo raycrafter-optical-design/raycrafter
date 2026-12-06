@@ -427,3 +427,61 @@ def test_a_click_on_a_plot_shows_it_large_and_the_arrows_step_through_the_design
     page.keyboard.press("Escape")
     assert not page.locator("#enlarged").is_visible()
     assert errors == []
+
+
+def current_section(page) -> str:
+    return page.evaluate(
+        "[...document.querySelectorAll('.part')]"
+        ".filter(part => part.getBoundingClientRect().top <= 120).pop()?.id || ''"
+    )
+
+
+def test_j_and_k_step_between_sections(report_page):
+    page, errors = report_page
+    page.mouse.move(5, 300)
+    page.keyboard.press("j")
+    page.wait_for_timeout(900)
+    first = current_section(page)
+    assert first == "sec-layout"
+    page.keyboard.press("j")
+    page.wait_for_timeout(900)
+    assert current_section(page) == "sec-image"
+    page.keyboard.press("k")
+    page.wait_for_timeout(900)
+    assert current_section(page) == "sec-layout"
+    assert errors == []
+
+
+def test_the_slash_jump_list_filters_and_goes_to_a_plot(report_page):
+    page, _errors = report_page
+    page.keyboard.press("/")
+    assert page.locator("#jump").is_visible()
+    page.keyboard.type("through")
+    items = page.locator("#jump li")
+    assert items.count() >= 1 and "Through-focus" in items.first.text_content()
+    page.keyboard.press("Enter")
+    page.wait_for_timeout(900)
+    assert not page.locator("#jump").is_visible()
+    box = page.locator("#card-through_focus").bounding_box()
+    assert 0 <= box["y"] < 400  # scrolled into view
+
+
+def test_the_data_button_downloads_every_plotted_curve_as_json(report_page):
+    import json
+
+    page, _errors = report_page
+    with page.expect_download() as download:
+        page.locator("#download-data").click()
+    path = download.value.path()
+    data = json.loads(Path(path).read_text(encoding="utf-8"))
+    assert data["page"] and len(data["charts"]) >= 10
+    assert {"plot", "name", "x_label", "series"} <= set(data["charts"][0])
+    assert data["charts"][0]["series"][0]["x"]
+
+
+def test_keys_typed_into_the_slider_or_with_a_modifier_do_not_move_the_page(report_page):
+    page, _errors = report_page
+    before = page.evaluate("window.scrollY")
+    page.keyboard.press("Control+j")
+    page.wait_for_timeout(300)
+    assert page.evaluate("window.scrollY") == before

@@ -381,6 +381,12 @@
 
   document.querySelectorAll('.chart').forEach(container => {
     const data = container.querySelector('script[type="application/json"]');
-    if (data) new Chart(container, JSON.parse(data.textContent));
+    if (!data) return;
+    const spec = JSON.parse(data.textContent);
+    // Kept for the page's "Data" button (keys.js), which downloads every curve.
+    const card = container.closest('.card');
+    (globalThis.raycrafterCharts = globalThis.raycrafterCharts || []).push({
+      plot: card && card.querySelector('h2') ? card.querySelector('h2').textContent : '', spec });
+    new Chart(container, spec);
   });
 })();

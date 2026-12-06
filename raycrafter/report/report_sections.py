@@ -117,7 +117,8 @@ def nav_html(names: list[tuple[str, str]], legend: str = "") -> str:
     )
     return (
         f'<nav class="sections" aria-label="Sections"><div class="links">{links}</div>'
-        '<div class="tools"><button type="button" id="theme-toggle" title="Light or dark page">'
+        '<div class="tools"><button type="button" id="download-data" title="Download every plotted curve as JSON">'
+        'Data</button><button type="button" id="theme-toggle" title="Light or dark page">'
         'Theme</button><button type="button" id="print-button" title="Print or save as PDF">'
         f"Print</button></div>{legend}</nav>"
     )

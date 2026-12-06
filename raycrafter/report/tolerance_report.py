@@ -192,7 +192,8 @@ def build_tolerance_report(
         scene_scripts="",
         scripts=("charts.js", "tolerance.js"),
         head_script=keep_place_script(),
-        footer="Click the ? beside any card to see what it shows. Esc closes the note.",
+        footer="Click the ? beside any card to see what it shows. Esc closes the note. "
+        "Keys: j and k between sections, / to jump to a card.",
     )
 
 

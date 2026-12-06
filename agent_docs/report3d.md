@@ -94,6 +94,11 @@ integration `test_report.py` `test_report_browser.py` (playwright, skipped witho
   angle). The side-by-side table keeps its matplotlib figures (shared limits, click to enlarge); its header row and row
   labels are sticky, columns share the width (`--n`) and it scrolls only below 330 px a column. Not done: a crosshair
   synchronised across the figures (they are matplotlib SVGs).
+- Keys and extras (stage 8, `assets/keys.js`, every `page_html` page): j / k between sections (landing at the 96 px
+  scroll margin below the sticky bar), `/` opens a filter list of sections and plots to jump to, the "Data" button
+  downloads every chart's series as one JSON (charts register in `globalThis.raycrafterCharts`), the page icon is an
+  inline SVG data address (`report_page.FAVICON`). Not done: sharing a link of the state, lesson pages on this shell
+  (Rob decided: not now).
 - `r.charts` + `r.chart_specs` + `assets/charts.js` (report redesign stage 4): the report's curves. A
   `charts.Chart` (series, reference lines, ranges; `chart_html` writes it as JSON in `<div class="chart">`) is made
   by `chart_specs.*_chart` from the same core result, ranges and colours as the matplotlib `draw_*` it replaces on
@@ -261,3 +266,7 @@ W: "draggable threshold" became click-to-keep read-out (generic for all charts);
 D: summary table (deltas against the first design, best marked where a direction is better), overlay charts, columns
 fit the window (3 designs at 1400 px no longer cut), sticky headers, theme/print as the other pages.
 W: palette.DESIGN_COLOURS added (6 colours). Overlay is always shown (not a switch) as it sits in its own section.
+
+### 261206 Report redesign, stage 8: keyboard, jump list, data download, icon
+D: j/k/`/` keys, "Data" JSON download, inline favicon; same on design, tolerance and comparison pages.
+W: the plan's "share link of the state" was left out: a report is a file, the state is the design file.

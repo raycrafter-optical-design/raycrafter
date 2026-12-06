@@ -76,3 +76,9 @@ def test_the_live_report_carries_the_designs_name_to_the_builder(focused_model):
     finally:
         live.stop()
     assert built and built[0][REPORT_TITLE_KEY] == "My lens"
+
+
+def test_the_page_has_its_icon_in_the_file_and_the_key_help(page):
+    assert '<link rel="icon" href="data:image/svg+xml,' in page
+    assert "Keys: j and k between sections" in page and 'id="download-data"' in page
+    assert "http://" not in page.replace("http://www.w3.org", "").replace("%3A//", "")
