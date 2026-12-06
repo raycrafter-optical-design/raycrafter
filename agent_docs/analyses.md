@@ -130,7 +130,8 @@ choose, as Zemax's plot, else -1 to 1) and
   mirror's face as seen at each angle is the aperture, `stop_name` "scan mirror", #134): light through per patch of
   scene over the image area the chief ray maps it to (`covered_area`: polynomial fit over the
   pupil). NaN for a collimated output with no image (`wavefront.output_is_collimated`) and diverging
-  beams. Plot data: `plot_geometry`
+  beams. With the EP in front of the stop the stop is in `stop.stop_holder(state)` (the whole
+  design), not in the cut-off one: `stop_name`, `stop_chosen` read it there (#263). Plot data: `plot_geometry`
   (`vignetting_curves`, `vignetting_text`, `vignetting_notes`); GUI `g.sweep_panels`.
 
 - `c.wavefront`: `trace_wavefronts` -> `PupilWave`: each ray's phase about the exit pupil's
@@ -1101,3 +1102,8 @@ W: the fields cannot fill the stop while the mirror is on, so the aimed copy ign
 D: image simulation is imaged at the EP (inside `prepare_image_simulation`, so the window, tools, `Bench` and plots all follow); Seidel sums at the EP are over the surfaces in front of it, the pupil, stop and full field those of the whole design, so with the plane behind the last lens they are the design's own and they do not change as it moves along a gap. Rob decided to fix both (2026-12-05). The detector and footprint diagram stay at the image plane.
 W: a surface's Seidel coefficient depends only on the surfaces before it; the cut-off optic would have lost a stop behind the plane, so the whole design is built and its rows kept. A stop behind the plane aims the image simulation's light too, so its copies carry the change to `whole_design` (`_replaced`: before, `replace` left the aimed copy with the original fields and source plane). The Seidel plot says "Sum to the plane".
 N: an ideal lens behind the plane no longer refuses Seidel (only those in front do).
+
+### 261206 Vignetting with the evaluation plane in front of the stop (#263)
+D: `stop.stop_holder(state)` is the design that holds the stop (the whole design for a cut-off one); `c.vignetting` and `c.image_simulation` read the stop's index and name there.
+W: `with_stop_filled` already fills the stop in the whole design and cuts it, so the rays were right, but `_find_illumination` looked for the stop in the cut-off design, where it is not, and hit its own assertion.
+N: no Zemax number: the fix only names the stop and lets the relative illumination run; between ideal lenses it equals the whole design's (`test_vignetting`).

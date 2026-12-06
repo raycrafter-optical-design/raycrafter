@@ -91,7 +91,7 @@ from raycrafter.core.state import (
     ScanMirror,
     VignettingFactors,
 )
-from raycrafter.core.stop import set_stop, stop_index, with_stop_filled
+from raycrafter.core.stop import set_stop, stop_holder, stop_index, with_stop_filled
 from raycrafter.core.vignetting import light_from_scene
 from raycrafter.core.wavefront import SWEEP_PUPIL_SAMPLES, trace_wavefronts
 
@@ -478,11 +478,8 @@ def _replaced(state: OpticalState, **changes) -> OpticalState:
 
 
 def _stop_of(state: OpticalState) -> tuple[OpticalState, int | None]:
-    """The design that holds the stop (the whole design for one cut off at the evaluation
-    plane: its stop may lie behind it) and the stop's index there."""
-    holder = (
-        state.whole_design if isinstance(state, EvaluatedState) and state.whole_design else state
-    )
+    """The design that holds the stop (``stop_holder``) and the stop's index there."""
+    holder = stop_holder(state)
     return holder, stop_index(holder)
 
 

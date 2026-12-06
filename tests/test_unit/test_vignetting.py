@@ -164,3 +164,48 @@ def test_the_agent_tool_and_the_report():
     assert answer["relative_illumination_percent"][0] == 100.0
     page = build_report_html(OpticalModel())
     assert 'data-key="vignetting"' in page and "transmitted" in page
+
+
+def lens_then_iris_then_lens() -> Bench:
+    """A lens, an iris that is the stop (at 160 mm) and a second lens; image plane at 600 mm."""
+    bench = Bench(empty=True)
+    bench.add_paraxial_lens(200.0, 50.0, diameter_mm=25.4)
+    bench.add_aperture(160.0, diameter_mm=4.0)
+    bench.add_paraxial_lens(80.0, 400.0, diameter_mm=25.4)
+    bench.set_field(0, diameter_mm=8.0)
+    bench.set_stop(1)
+    bench.set_fields_fill_stop(True)
+    bench.set_image_z(600.0)
+    return bench
+
+
+def test_an_evaluation_plane_in_front_of_the_stop_keeps_the_designs_stop():
+    """#263: the iris is behind the plane, so it is not in the cut-off design, but it is still
+    the stop whose filled aperture the relative illumination is worked out for. Between ideal
+    lenses a plane in front of it changes the image's size but not the ratio of the brightness
+    at an angle to that on the axis, so the whole design's answer is the one to match."""
+    bench = lens_then_iris_then_lens()
+    whole = bench.vignetting(0, max_angle_deg=1.0, points=3)
+    bench.evaluation_plane = 140.0  # in front of the iris
+
+    cut = bench.vignetting(0, max_angle_deg=1.0, points=3)
+
+    assert cut.stop_name == whole.stop_name and "Aperture" in cut.stop_name
+    assert cut.stop_chosen and whole.stop_chosen
+    assert cut.relative_illumination[0] == pytest.approx(1.0)
+    assert cut.relative_illumination == pytest.approx(whole.relative_illumination, rel=1e-3)
+    assert cut.relative_illumination[-1] < 1.0  # not the flat answer of a missing stop
+    assert cut.transmitted == pytest.approx(whole.transmitted)
+
+
+def test_an_evaluation_plane_in_front_of_an_unchosen_stop_is_not_reported_as_chosen():
+    bench = Bench(empty=True)
+    bench.add_paraxial_lens(50.0, 200.0, diameter_mm=1.0)
+    bench.add_paraxial_lens(50.0, 300.0, diameter_mm=1.0)
+    bench.set_field(0, diameter_mm=0.5)
+    bench.set_image_z(500.0)
+    bench.evaluation_plane = 250.0  # in front of the second lens
+
+    result = bench.vignetting(0, max_angle_deg=5.0, points=3)
+
+    assert not result.stop_chosen and not result.illumination_note

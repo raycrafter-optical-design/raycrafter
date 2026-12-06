@@ -56,7 +56,7 @@ from raycrafter.core.ray_launch import (
     trace_rays,
 )
 from raycrafter.core.state import AnyField, BeamField, ObjectPoint, OpticalState
-from raycrafter.core.stop import stop_index, with_stop_filled
+from raycrafter.core.stop import stop_holder, stop_index, with_stop_filled
 from raycrafter.core.wavefront import output_is_collimated
 
 VIGNETTING_POINTS = 21  # angles from 0 to the largest
@@ -67,7 +67,6 @@ FIELD_STEP_DEG = 0.05  # the small turn of a field that measures the area its im
 FIT_ORDER = 6
 FEWEST_RAYS_TO_FIT = 60
 SCAN_MIRROR_STOP_NAME = "scan mirror"  # what the relative illumination calls its aperture
-SCAN_MIRROR_STOP_NAME = "scan mirror"
 
 
 @dataclass
@@ -225,10 +224,13 @@ def _find_illumination(state: OpticalState, result: VignettingResult) -> None:
         result.stop_chosen = True
     else:
         filled = with_stop_filled(state)
-        index = stop_index(filled)
+        # With the evaluation plane in front of the stop, the stop is not in the cut-off design
+        # but in the whole one, which also aims the fields at it (``stop.stop_holder``).
+        holder = stop_holder(filled)
+        index = stop_index(holder)
         assert index is not None  # set by with_stop_filled
-        result.stop_name = filled.elements[index].name
-        result.stop_chosen = stop_index(state) is not None
+        result.stop_name = holder.elements[index].name
+        result.stop_chosen = stop_index(stop_holder(state)) is not None
     light = filled.selected_field
     if isinstance(light, BeamField) and light.vergence_dioptres != 0.0:
         result.illumination_note = (
