@@ -28,8 +28,8 @@ tracing is done by [Optiland](https://github.com/optiland/optiland).
 [Documentation](https://raycrafter-optical-design.github.io/raycrafter-docs/)
 
 **Status:** pre-alpha. Expect anything to change, including the API.
-Detailed validation against Zemax is in the pipeline but is not yet started.
-Preliminary results, however, indicate good alignment with Zemax on many metrics.
+RayCrafter is compared with Zemax design by design, and the results are published at
+[raycrafter-optical-design.github.io/evaluation](https://raycrafter-optical-design.github.io/evaluation/).
 
 
 ## Install and run
