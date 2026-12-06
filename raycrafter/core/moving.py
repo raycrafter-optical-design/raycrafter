@@ -25,11 +25,13 @@ as methods.
 
 from __future__ import annotations
 
+import copy
 from dataclasses import replace
 
 import numpy as np
 
 from raycrafter.core import gaps, placement
+from raycrafter.core.black_box import black_box_medium_problem
 from raycrafter.core.state import AnyElement, OpticalState, is_thin_insert
 
 
@@ -59,8 +61,21 @@ def move_element(
     list of int or None
         If the order changed, the new order as a list of old indices, so the caller can
         reorder anything it keeps per element. None when the order is unchanged.
+
+    A move that would leave a black box beside an immersion medium is not made at all
+    (``box_move_refusal``, #270): the media stay with their gaps, so a box carried past a lens,
+    or past an iris or mirror that separates two media, may end up beside one.
     """
     placement.check_position(requested_front_z)
+    if box_move_refusal(state, element_index, requested_front_z) is not None:
+        return None
+    return _move_unchecked(state, element_index, requested_front_z)
+
+
+def _move_unchecked(
+    state: OpticalState, element_index: int, requested_front_z: float
+) -> list[int] | None:
+    """``move_element`` without the black-box check."""
     members = gaps.block_indices(state, element_index)
     loose = _loose_apertures(state)
     is_loose = _contains(loose, state.elements[element_index])
@@ -136,7 +151,10 @@ def _move_single_aperture(
         state.source_z,
         state.fields_fill_stop,
     )
-    placement.delete_element(state, element_index)
+    try:
+        placement.delete_element(state, element_index)
+    except ValueError:  # it would leave a black box beside an immersion medium (#270)
+        return None  # refused before anything changed
     state.fields_fill_stop = saved[4]  # it is the same aperture, if it is the stop
     front_z = placement.free_front_z(
         state, [aperture], requested_z, max_back_z=state.image_z - gaps.MIN_IMAGE_GAP_MM
@@ -291,6 +309,24 @@ def _exchange_blocks(
 
     low, high = left_members[0], right_members[-1]
     elements[low : high + 1] = right_block + left_block
+
+
+def box_move_refusal(
+    state: OpticalState, element_index: int, requested_front_z: float
+) -> str | None:
+    """Why moving an element towards ``requested_front_z`` (as ``move_element`` would) is
+    refused: it would leave a black box beside an immersion medium (#270). None if it would not.
+    The move is tried on a copy; the bench is not changed."""
+    if not any(getattr(element, "black_box", None) for element in state.elements):
+        return None
+    trial = copy.copy(state)
+    trial.elements = [copy.copy(element) for element in state.elements]
+    trial.assembly_names = dict(state.assembly_names)
+    try:
+        _move_unchecked(trial, element_index, requested_front_z)
+    except ValueError:  # the move itself will say why
+        return None
+    return black_box_medium_problem(trial)
 
 
 def _try_swap(

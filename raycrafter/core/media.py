@@ -36,6 +36,7 @@ import copy
 
 import numpy as np
 
+from raycrafter.core.black_box import check_black_box_media
 from raycrafter.core.gaps import SOURCE_GAP_INDEX
 from raycrafter.core.materials import AIR, check_medium, material_label
 from raycrafter.core.optic_builder import glass
@@ -84,7 +85,8 @@ def set_gap_medium(state: OpticalState, gap_index: int, medium: str) -> None:
     ------
     ValueError
         If there is no such gap, the medium is not offered, or an object point's NA would no
-        longer be less than the index of the medium it is in. Nothing is changed then.
+        longer be less than the index of the medium it is in, or the gap is beside a black box
+        (which needs air on both sides). Nothing is changed then.
     """
     if not SOURCE_GAP_INDEX <= gap_index < len(state.elements):
         raise ValueError(f"There is no gap {gap_index}")
@@ -94,6 +96,7 @@ def set_gap_medium(state: OpticalState, gap_index: int, medium: str) -> None:
     for index in joined_gaps(state, gap_index):
         _set_medium_behind(trial, index, medium)
     check_numerical_apertures(trial)
+    check_black_box_media(trial)  # a box has air on both sides (#270)
     for index in joined_gaps(state, gap_index):
         _set_medium_behind(state, index, medium)
 

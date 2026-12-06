@@ -33,7 +33,7 @@ from dataclasses import astuple, fields, replace
 import numpy as np
 
 from raycrafter.core import assemblies, gaps, optic_builder, placement
-from raycrafter.core.black_box import check_black_box_wavelengths
+from raycrafter.core.black_box import check_black_box_media, check_black_box_wavelengths
 from raycrafter.core.prescription import LensSurface
 from raycrafter.core.state import (
     AnyElement,
@@ -208,7 +208,7 @@ def replace_lenses(
     ------
     ValueError
         If the new lenses would overlap a neighbour, or one is a black box with no data for a
-        beam's wavelength. Nothing is changed then.
+        beam's wavelength or in a gap with an immersion medium. Nothing is changed then.
     """
     elements = state.elements
     old_run = [
@@ -293,6 +293,7 @@ def replace_lenses(
         lens.medium_after = old_run[min(position, len(old_run) - 1)].medium_after
     new_run[-1].locked_to_next = old_run[-1].locked_to_next
     new_run[-1].medium_after = old_run[-1].medium_after
+    check_black_box_media(widened)  # a box in an immersion medium stops every trace (#270)
     elements[first_index : last_index + 1] = new_run
     take_up_own_stop(state, new_run)
 

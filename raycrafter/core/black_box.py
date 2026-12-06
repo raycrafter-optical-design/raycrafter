@@ -287,6 +287,40 @@ def check_black_box_wavelengths(elements: Iterable[Any], wavelengths_nm: Iterabl
                 )
 
 
+def black_box_medium_problem(state: Any) -> str | None:
+    """Why a black box on the bench cannot have the media round it, or None if all is well.
+
+    A surrogate was fitted in air, so a box must have air on both sides (#270): no immersion
+    medium in the gap in front of it or behind it. The first problem found is described.
+    """
+    from raycrafter.core import materials  # not at the top: ``materials`` is a heavier import
+
+    for index, element in enumerate(state.elements):
+        if getattr(element, "black_box", None) is None:
+            continue
+        in_front = state.medium_at_source() if index == 0 else state.medium_behind(index - 1)
+        for side, medium in (("in front of", in_front), ("behind", element.medium_after)):
+            if medium != materials.AIR:
+                return (
+                    f"The black box {element.name} needs air on both sides, but the gap {side} "
+                    f"it holds {materials.material_label(medium)}"
+                )
+    return None
+
+
+def check_black_box_media(state: Any) -> None:
+    """Refuse a bench with a black box beside an immersion medium (``black_box_medium_problem``).
+
+    Raises
+    ------
+    ValueError
+        Naming the box and the medium.
+    """
+    problem = black_box_medium_problem(state)
+    if problem is not None:
+        raise ValueError(problem)
+
+
 def interpolate(
     wavelengths: tuple[SurrogateWavelength, ...], wavelength_um: float
 ) -> SurrogateWavelength:

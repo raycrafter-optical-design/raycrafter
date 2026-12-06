@@ -42,7 +42,7 @@ from dataclasses import replace
 import numpy as np
 
 from raycrafter.core import assemblies, gaps
-from raycrafter.core.black_box import check_black_box_wavelengths
+from raycrafter.core.black_box import check_black_box_media, check_black_box_wavelengths
 from raycrafter.core.prescription import prescription_from_zmx_text
 from raycrafter.core.state import (
     AXIS_START_Z,
@@ -385,6 +385,7 @@ def append_element(state: OpticalState, new_element: AnyElement) -> None:
         split that gap, or an aperture and that gap has no room for it.
     """
     check_black_box_wavelengths([new_element], [light.wavelength_nm for light in state.fields])
+    check_black_box_media(replace(state, elements=[*state.elements, new_element]))
     _give_own_ids(state, [new_element])
     elements = state.elements
     splits_image_gap = is_thin_insert(new_element) and bool(elements) and state.image_gap_locked
@@ -586,9 +587,16 @@ def insert_elements(
     if problem is not None:
         raise ValueError(problem)
 
-    _give_own_ids(state, new_elements)
     # It fills the gap it lands in on both sides (``media``): its own inner gaps are its own.
+    # A black box needs air on both sides (#270): refuse before anything is changed.
+    medium_before = new_elements[-1].medium_after
     new_elements[-1].medium_after = state.medium_behind(new_index - 1)
+    try:
+        check_black_box_media(replace(widened, source_medium=state.source_medium))
+    except ValueError:
+        new_elements[-1].medium_after = medium_before
+        raise
+    _give_own_ids(state, new_elements)
     elements[new_index:new_index] = new_elements
     state.source_z = widened.source_z
     state.source_gap_locked = widened.source_gap_locked
@@ -634,8 +642,21 @@ def delete_element(state: OpticalState, element_index: int) -> None:
     The gap from the source plane is the exception: if it is locked, the source plane keeps
     the same distance in front of whichever lens is now first (but never goes behind an
     element in front of an object plane).
+
+    Raises
+    ------
+    ValueError
+        If it would leave a black box beside an immersion medium (#270): the gap in front of the
+        element takes the place of the two either side of it, with its medium. Nothing is
+        changed then.
     """
     elements = state.elements
+    check_black_box_media(
+        replace(
+            state,
+            elements=[other for index, other in enumerate(elements) if index != element_index],
+        )
+    )
     element = elements[element_index]
     is_last = element_index == len(elements) - 1
     stays_locked = False  # whether what was either side of it is now joined by a locked gap

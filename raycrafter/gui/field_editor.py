@@ -286,8 +286,12 @@ def colour_swatch(colour: str) -> QIcon:
 
 def _keep_wide_enough(box: CurrentFirstComboBox, least_width_px: int) -> None:
     """Give a drop-down a width that does not stretch, but that its text always fits in:
-    fonts are wider on some systems (Linux)."""
-    box.setMinimumWidth(least_width_px)
+    fonts are wider on some systems (Linux).
+
+    The minimum is the larger of the least width and the size hint: with only the first, the
+    layout may squeeze a Fixed box below its size hint and clip its text.
+    """
+    box.setMinimumWidth(max(least_width_px, box.sizeHint().width()))
     box.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
 
 
@@ -484,7 +488,8 @@ class FieldEditor(QWidget):
         self.fill_box.setSuffix("×")
         self.fill_box.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
         self.fill_box.setKeyboardTracking(False)  # wait for the whole number
-        self.fill_box.setMinimumWidth(FILL_BOX_WIDTH_PX)  # wider if the font needs it
+        # Wider if the font needs it, and never squeezed below its size hint by the layout
+        self.fill_box.setMinimumWidth(max(FILL_BOX_WIDTH_PX, self.fill_box.sizeHint().width()))
         self.fill_box.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
         leave_undo_keys_to_window(self.fill_box)
         self.fill_box.valueChanged.connect(self.on_fill_factor_changed)

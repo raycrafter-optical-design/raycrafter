@@ -505,3 +505,17 @@ W: the default beam is 555 nm and boxes cover 750-1070 nm (hidden by "Suits the 
 under "All coatings"). The ghost came up red (`fits` False: its key-plane build raised) and the click
 did nothing; the error was lost. Test: `test_placing.py::test_a_whitebox_part_...`. A project file
 with such a box and beam is refused on loading (`ProjectFileError`), as it would stop every trace.
+
+### 261206 A box beside an immersion medium is refused (#270)
+D: a black box needs air on both sides (surrogate fitted in air). `check_black_box_media` refuses it
+in `insert_elements` (the click keeps the ghost and shows the reason in the status bar),
+`set_gap_medium` (`ToolActions.fill_gap` shows it), a drag or "Move to" that would leave the box
+beside a filled gap (`SideView.on_element_dragged` asks `moving.box_move_refusal`, which tries the
+move on a copy: a swap, or a move past an iris that parts two media), replacing a lens,
+deleting the element between a box and a filled gap (`MW.delete_element` shows it; a held
+aperture that would leave one stays put), and opening a file or named design (the usual "Open
+failed" dialog). Before, every trace raised
+and the window silently stopped updating. Tests: `test_black_box_media.py` (unit and GUI).
+D: `field_editor._keep_wide_enough` and the fill-factor box set their minimum width to the larger
+of the least width and the size hint: with `setMinimumWidth(least)` alone the layout squeezed a
+Fixed box 6 px below its hint on Linux when the scan mirror was on (#262 review).
