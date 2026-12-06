@@ -7,7 +7,12 @@ import anyio
 import pytest
 from mcp.server.mcpserver.exceptions import ToolError
 
+from raycrafter.control.tolerance_jobs import ToleranceJobs
+from raycrafter.control.tools import DesignTools
+from raycrafter.core.model import OpticalModel
+from raycrafter.core.state import state_to_dict
 from raycrafter.mcp_server.server import build_server
+from raycrafter.worker_process import WorkerProcess
 from tests.test_unit.test_tolerance_tools import pair_model
 
 QUICK = {"included_tolerances": ["decentre_mm"], "monte_carlo_builds": 3}
@@ -94,6 +99,37 @@ def test_close_ends_every_running_job(server):
     assert call(server, "tolerance_status", {"job_id": job_id})["state"] == "cancelled"
 
 
+def test_a_job_cancelled_before_its_process_started_does_not_run_on():
+    # Cancelled at once, its process may not have been started yet, so ``cancel`` finds none
+    # to kill: the job's own thread must not then run the analysis to the end.
+    jobs = ToleranceJobs()
+    try:
+        job_id = jobs.start(state_to_dict(pair_model().state), monte_carlo=True)
+        jobs.cancel(job_id)
+        worker = jobs._jobs[job_id].worker
+        deadline = time.monotonic() + 60
+        while worker._process is not None and time.monotonic() < deadline:
+            time.sleep(0.1)  # a process started meanwhile is stopped at its first news
+        assert worker._process is None
+        assert jobs.status(job_id)["state"] == "cancelled"
+    finally:
+        jobs.close()
+
+
+def test_a_reply_that_makes_no_sense_fails_the_job(monkeypatch):
+    def broken_exchange(self, request, timeout_s=None, on_progress=None):
+        raise json.JSONDecodeError("Expecting value", "garbage", 0)
+
+    monkeypatch.setattr(WorkerProcess, "exchange", broken_exchange)
+    jobs = ToleranceJobs()
+    job_id = jobs.start({}, monte_carlo=False)
+    deadline = time.monotonic() + 10
+    while jobs.status(job_id)["state"] == "running" and time.monotonic() < deadline:
+        time.sleep(0.05)
+    status = jobs.status(job_id)
+    assert status["state"] == "failed" and "Expecting value" in status["error"]
+
+
 def test_an_unknown_job_id_is_a_tool_error(server):
     for name in ("tolerance_status", "tolerance_result", "cancel_tolerance_analysis"):
         with pytest.raises(ToolError, match="no tolerance analysis job 'nope'"):
@@ -101,13 +137,14 @@ def test_an_unknown_job_id_is_a_tool_error(server):
 
 
 def test_a_design_that_cannot_be_toleranced_fails_the_job_with_the_reason():
-    built = build_server()  # a fresh bench with its one default lens and no tolerancing
+    built = build_server(OpticalModel(add_default_lens=False))  # no lens: nothing to tolerance
     try:
         started = call(built, "start_tolerance_analysis", {"monte_carlo": False})
         status = wait_until_not_running(built, started["job_id"])
-        assert status["state"] in ("failed", "done")
-        if status["state"] == "failed":
-            assert status["error"]
+        assert status["state"] == "failed"
+        assert "lens" in status["error"]
+        with pytest.raises(ToolError, match="failed"):
+            call(built, "tolerance_result", {"job_id": started["job_id"]})
     finally:
         built.tolerance_jobs.close()
 
@@ -120,3 +157,29 @@ def test_only_two_jobs_run_at_once(server):
     with pytest.raises(ToolError, match="running already"):
         call(server, "start_tolerance_analysis", {"monte_carlo_builds": 500})
     assert len(ids) == 2
+
+
+class _WindowLink:
+    """A stand-in for the link to an open window: it answers ``get_state`` alone."""
+
+    def __init__(self, state_data: dict) -> None:
+        self.state_data = state_data
+
+    def call(self, tool_name: str, arguments: dict) -> dict:
+        assert tool_name == "get_state"
+        return self.state_data
+
+
+def test_with_a_window_open_the_job_analyses_the_window_design():
+    window_model = pair_model()
+    DesignTools(window_model).set_tolerances(decentre_mm=0.07)
+    built = build_server(pair_model(), link_client=_WindowLink(state_to_dict(window_model.state)))
+    try:
+        started = call(built, "start_tolerance_analysis", QUICK)
+        assert started["connected_to"] == "window"
+        wait_until_not_running(built, started["job_id"])
+        used = call(built, "tolerance_result", {"job_id": started["job_id"]})["tolerance_set"]
+        assert used["decentre_mm"] == 0.07  # the window's, not the server's own bench's 0.05
+        assert used["included_tolerances"] == ["decentre_mm"]  # the run's own arguments apply
+    finally:
+        built.tolerance_jobs.close()

@@ -147,7 +147,14 @@ class ToleranceJobs:
         def news(line: dict) -> None:
             with self._lock:
                 job.fraction, job.text = line["progress"], line["text"]
+                cancelled = job.state != "running"
+            if cancelled:
+                # Cancelled before its process had started, so ``cancel`` found none to stop.
+                job.worker.close()
 
+        with self._lock:
+            if job.state != "running":  # cancelled before it began
+                return
         state, result, error = "done", None, None
         try:
             reply = job.worker.exchange(request, on_progress=news)
@@ -157,8 +164,9 @@ class ToleranceJobs:
                 state, error = "failed", reply["error"]
             else:
                 result = reply["result"]
-        except RuntimeError as stopped:
-            state, error = "failed", str(stopped)
+        except Exception as stopped:  # the worker stopped, or its reply made no sense
+            # Any error must end the job, or it would count as running for good.
+            state, error = "failed", str(stopped) or type(stopped).__name__
         finally:
             job.worker.close()
         with self._lock:
