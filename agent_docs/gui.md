@@ -6,7 +6,7 @@ Tests: unit `test_scaled_slider` `test_compile_notice` `test_view_3d` `test_gui_
 `test_recent_files`; all of
 `tests/test_integration/gui/` (fixtures in its `conftest.py`, shared helpers `helpers.py`, one
 file per area: ipython, placing, gaps, assemblies, fields, lens_browser, side_view, files, undo,
-report_3d, window, apertures, fold_mirrors, windows_media, detector, drop_downs, stop, key_planes, sweeps, footprint_diagram, focal_rays, named_designs, teaching, lessons, focus_notice, safety_net, availability, image_surface, tolerancing). A new GUI test goes in its area's file.
+report_3d, black_box_stamp, window, apertures, fold_mirrors, windows_media, detector, drop_downs, stop, key_planes, sweeps, footprint_diagram, focal_rays, named_designs, teaching, lessons, focus_notice, safety_net, availability, image_surface, tolerancing). A new GUI test goes in its area's file.
 
 ## Layout of the window (MW)
 - Left: `ToolPalette` (`g.tool_palette`; `Tool` enum). Top: `ContextBar` (`g.context_bar`;
@@ -33,6 +33,8 @@ report_3d, window, apertures, fold_mirrors, windows_media, detector, drop_downs,
   is "name · usual name" (#109); `MW.keyPressEvent`
   redraws the tag on Option press and release.
 - `lens_shapes`: shapes of lenses, apertures and fold mirrors (`shape_for`), drag handle and the
+  black box's stamp (`StampLabel`: its short name, 25% opaque, centred, sized each time the view
+  zooms or the box moves, hidden when too small; also in `g.folded_view`);
   selected element's glow (`ElementGraphics`); `Placement` ghost. A mirror (#154) is drawn
   straight: its tilted face at true angle and size, the path carrying on past it. Its drag
   region and picking are a band round z and the neighbourhood of the drawn face
@@ -303,6 +305,14 @@ report_3d, window, apertures, fold_mirrors, windows_media, detector, drop_downs,
   what belongs to the old design (side-view element selection, last placement, status text).
 
 ## Log
+### 261206 A black box is stamped with its short name
+D: the side view (straight and folded) and the report's ray diagram stamp each black box with its
+short name (`whitebox.short_name`: "SL50-2P2", "Cousa"), 25% opaque, across its middle, as big as
+fits (`c.plot_geometry.stamp_font_px`), left out below 9 px. Rob asked for it, 2026-12-06. Folded:
+only a box square to the page (a 90 degree turn is square).
+W: `StampLabel` is made only for a black box, so other lenses pay nothing (30 drags: 0.41 s before,
+0.40 s after). Tests: `test_black_box_stamp.py` (unit and GUI).
+
 ### 261123 pyqtgraph, not matplotlib, for the GUI (pilot)
 D: GUI = PyQt6 + pyqtgraph; matplotlib only for the static report.
 W: pilot draw ~1 ms vs ~6 ms (full update ~26 vs ~65 ms); items can be dragged directly.

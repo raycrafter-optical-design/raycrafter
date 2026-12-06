@@ -4,13 +4,13 @@
 `r.*` (incl. `r/assets/`: three.js 0.160.0), `c.scene`, `c.plot_geometry`, `c.fold_path`,
 `c.folded_drawing`. GUI ends:
 `g.report_actions`, `g.view_3d` (gui.md).
-Tests: unit `test_scene` `test_plot_geometry` `test_fold_path` `test_folded_drawing` `test_live_report`
+Tests: unit `test_scene` `test_plot_geometry` `test_fold_path` `test_folded_drawing` `test_black_box_stamp` `test_live_report`
 `test_view_3d`;
 integration `test_report.py` `test_tolerance_run.py` (tolerance report, worker, Monte Carlo); gui `test_report_3d`.
 
 ## Map
 - `c.plot_geometry`: geometry and label text used by both GUI and report (`axis_ranges`,
-  `lens_outline` -> `LensOutline`, `medium_regions`/`gap_outline` (media, #187), `aperture_blade_mm`, `detector_outline`, `footprint_view_half_width_mm`,
+  `lens_outline` -> `LensOutline`, `black_box_stamp` -> `BoxStamp` + `stamp_font_px` (the name across a black box, window and report), `medium_regions`/`gap_outline` (media, #187), `aperture_blade_mm`, `detector_outline`, `footprint_view_half_width_mm`,
   `back_aperture_view_half_width_mm`, `circle_outline`, `collimation_text`, `focal_length_text`, `overlay_plane_labels`, `length_line_heights_mm`,
   `stop_warnings`, `ray_polylines`, readout text
   such as `f_number_text`). Change a drawing here once. A fold mirror's drawing: `mirror_outline_mm`
@@ -25,7 +25,7 @@ integration `test_report.py` `test_tolerance_run.py` (tolerance report, worker, 
   are its mirror images (left-handed after an odd number, as Zemax's local axes).
 - `c.folded_drawing`: the side view's outlines and rays put on the folded path, in the side
   view's plane (`folded_drawing` -> `FoldedDrawing`; nothing drawn, `in_side_plane` False, if a
-  fold leaves it). Legs as `c.scene` (it reuses `rays_in_space`), so 2D and 3D agree. Drawn by
+  fold leaves it; `ElementDrawing.stamp` for a black box). Legs as `c.scene` (it reuses `rays_in_space`), so 2D and 3D agree. Drawn by
   `g.folded_view`; the report's ray diagram and lesson pictures stay straight.
 - `c.scene`: bench -> 3D meshes and polylines (`build_scene`), JSON form `scene_to_dict`
   (`raycrafter-scene` v1; a `SceneObject` has a kind, e.g. `LENS`, `MIRROR`, `DETECTOR`). Drawn by
