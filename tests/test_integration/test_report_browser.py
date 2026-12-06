@@ -355,3 +355,75 @@ def test_a_ranked_bar_finds_its_error_in_the_holder_table(tolerance_page):
     rank.click()
     cell = page.locator(f'.holder-table td[data-element="{element}"][data-error="{error}"]')
     assert "picked-cell" in cell.get_attribute("class")
+
+
+@pytest.fixture
+def comparison_page(browser, focused_model, tmp_path):
+    from raycrafter.core import OpticalModel
+    from raycrafter.report.comparison import ComparedDesign, build_comparison_html
+
+    designs = []
+    for number, shift in enumerate((0.0, 0.5, 1.0)):
+        model = OpticalModel()
+        model.autofocus()
+        model.state.image_z += shift
+        designs.append(ComparedDesign(f"Design {number}", "", model.state))
+    path = tmp_path / "compare.html"
+    path.write_text(build_comparison_html(designs), encoding="utf-8")
+    page = browser.new_page(viewport={"width": 1400, "height": 900})
+    errors: list[str] = []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    page.goto(path.as_uri())
+    page.wait_for_timeout(500)
+    yield page, errors
+    page.close()
+
+
+def test_three_designs_fit_a_wide_window_without_scrolling_sideways(comparison_page):
+    page, errors = comparison_page
+    wide = page.evaluate(
+        "(() => { const box = document.querySelector('.compare'); return [box.scrollWidth, box.clientWidth]; })()"
+    )
+    assert wide[0] <= wide[1]  # nothing is cut off at 1400 px
+    assert errors == []
+
+
+def test_the_headers_and_row_labels_stay_while_the_table_scrolls(comparison_page):
+    page, _errors = comparison_page
+    page.set_viewport_size({"width": 700, "height": 600})  # too narrow for three columns
+    box = page.locator(".compare")
+    box.scroll_into_view_if_needed()
+    box.evaluate("element => { element.scrollLeft = 200; element.scrollTop = 150; }")
+    page.wait_for_timeout(100)
+    outer = box.bounding_box()
+    head = page.locator(".compare thead th").nth(1).bounding_box()
+    label = page.locator(".compare th.row").first.bounding_box()
+    assert abs(head["y"] - outer["y"]) < 3  # the column header is still at the top
+    assert abs(label["x"] - outer["x"]) < 3  # the row label is still at the left
+
+
+def test_an_overlay_chart_reads_every_design(comparison_page):
+    page, errors = comparison_page
+    chart = page.locator("#sec-overlay .chart-frame").first
+    chart.scroll_into_view_if_needed()
+    box = chart.bounding_box()
+    page.mouse.move(box["x"] + box["width"] * 0.5, box["y"] + box["height"] * 0.5)
+    tip = page.locator("#sec-overlay .chart-tip").first
+    assert tip.is_visible()
+    for name in ("Design 0", "Design 1", "Design 2"):
+        assert name in tip.text_content()
+    assert errors == []
+
+
+def test_a_click_on_a_plot_shows_it_large_and_the_arrows_step_through_the_designs(comparison_page):
+    page, errors = comparison_page
+    cell = page.locator("td.plot").first
+    cell.scroll_into_view_if_needed()
+    cell.click()
+    assert page.locator("#enlarged").is_visible()
+    title = page.locator(".enlarged-title").text_content()
+    page.keyboard.press("ArrowRight")
+    assert page.locator(".enlarged-title").text_content() != title
+    page.keyboard.press("Escape")
+    assert not page.locator("#enlarged").is_visible()
+    assert errors == []

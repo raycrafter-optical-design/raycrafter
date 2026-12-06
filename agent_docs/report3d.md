@@ -4,7 +4,7 @@
 `r.*` (incl. `r/assets/`: three.js 0.160.0), `c.scene`, `c.plot_geometry`, `c.fold_path`,
 `c.folded_drawing`. GUI ends:
 `g.report_actions`, `g.view_3d` (gui.md).
-Tests: unit `test_tolerance_charts` `test_report_linked` `test_report_header` `test_report_sections` `test_chart_specs` `test_scene` `test_plot_geometry` `test_fold_path` `test_folded_drawing` `test_black_box_stamp` `test_live_report`
+Tests: unit `test_comparison_summary` `test_tolerance_charts` `test_report_linked` `test_report_header` `test_report_sections` `test_chart_specs` `test_scene` `test_plot_geometry` `test_fold_path` `test_folded_drawing` `test_black_box_stamp` `test_live_report`
 `test_view_3d`;
 integration `test_report.py` `test_report_browser.py` (playwright, skipped without a browser) `test_tolerance_run.py` (tolerance report, worker, Monte Carlo); gui `test_report_3d`.
 
@@ -86,6 +86,14 @@ integration `test_report.py` `test_report_browser.py` (playwright, skipped witho
   carry a status shape + word (■ must, ▲ take care, ● relaxed), not colour alone. Not done: a draggable
   threshold on the yield curve, a per-error histogram (the Monte Carlo draws every error at once, so there is
   none in the core).
+- Comparison (stage 7): `comparison.py` uses `report_page.page_html` (sections Summary, Overlay, Side by side).
+  `r.comparison_metrics` (`design_metrics` -> numbers from the core per design, `summary_table_html`: a row each, the
+  difference from the first design, `best` marked only where a direction is better: smaller spot, higher Strehl and
+  transmission, none for focal lengths and f-number). `r.comparison_charts` (`merge` / `overlay_charts`: each design's own
+  `chart_specs` chart recoloured by `palette.design_colour`, sagittal dashed: MTF, through-focus, RMS against field
+  angle). The side-by-side table keeps its matplotlib figures (shared limits, click to enlarge); its header row and row
+  labels are sticky, columns share the width (`--n`) and it scrolls only below 330 px a column. Not done: a crosshair
+  synchronised across the figures (they are matplotlib SVGs).
 - `r.charts` + `r.chart_specs` + `assets/charts.js` (report redesign stage 4): the report's curves. A
   `charts.Chart` (series, reference lines, ranges; `chart_html` writes it as JSON in `<div class="chart">`) is made
   by `chart_specs.*_chart` from the same core result, ranges and colours as the matplotlib `draw_*` it replaces on
@@ -248,3 +256,8 @@ W: orchestrator asked for the readable field-of-view tile after stage 3; plan st
 D: sections + theme + print + phone fit as the design report; yield curve is a chart (hover/pin); ranked errors as
 HTML bars linked to the holder table; holder table sortable with status shown as shape + word.
 W: "draggable threshold" became click-to-keep read-out (generic for all charts); no per-error histogram exists in core.
+
+### 261206 Report redesign, stage 7: comparison with a summary, overlays and a fitted, sticky table
+D: summary table (deltas against the first design, best marked where a direction is better), overlay charts, columns
+fit the window (3 designs at 1400 px no longer cut), sticky headers, theme/print as the other pages.
+W: palette.DESIGN_COLOURS added (6 colours). Overlay is always shown (not a switch) as it sits in its own section.
