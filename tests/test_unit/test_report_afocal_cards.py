@@ -1,11 +1,13 @@
 """A design with a collimated output has no image: the report leaves out the cards of what needs
 one, with no word of them (Rob, 261206)."""
 
+import re
+
 import pytest
 
 from raycrafter.core import examples
 from raycrafter.core.model import OpticalModel
-from raycrafter.report import build_report_html
+from raycrafter.report import build_report_html, report_sections
 
 NEEDS_AN_IMAGE = (
     "encircled_energy",
@@ -53,3 +55,12 @@ def test_a_focal_design_keeps_them(make):
     page = page_of(make())
     for key in ("encircled_energy", "through_focus", "mtf"):
         assert f'data-card="{key}"' in page, key
+
+
+def test_an_afocal_design_header_links_only_to_cards_it_has():
+    """Its focus indicator says "not assessed" but has no through-focus card to link to."""
+    page = page_of(without_eye(examples.keplerian_telescope))
+    links = set(re.findall(r'href="#(card-[^"]+)"', page))
+    assert links and links <= report_sections.card_ids(page)
+    assert "Focus against the depth of focus: not assessed" in page
+    assert 'href="#card-through_focus"' not in page

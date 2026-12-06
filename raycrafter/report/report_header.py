@@ -13,6 +13,7 @@ from __future__ import annotations
 import html
 import math
 import re
+from collections.abc import Collection
 from dataclasses import dataclass, field, replace
 
 import numpy as np
@@ -387,15 +388,19 @@ def indicators(facts: HeaderFacts) -> list[Indicator]:
     ]
 
 
-def indicator_html(indicator: Indicator) -> str:
-    """One indicator as a list item that links to the card with the numbers."""
+def indicator_html(indicator: Indicator, linked: bool = True) -> str:
+    """One indicator as a list item that links to the card with the numbers; not a link if
+    ``linked`` is False (the page has no such card: an analysis that does not apply)."""
     word = STATUS_WORDS[indicator.status]
+    opening, closing = f'<a href="#card-{indicator.card_key}">', "</a>"
+    if not linked:
+        opening, closing = '<div class="plain">', "</div>"
     return (
         f'<li class="indicator" data-status="{indicator.status}">'
-        f'<a href="#card-{indicator.card_key}"><span class="dot" aria-hidden="true"></span>'
+        f'{opening}<span class="dot" aria-hidden="true"></span>'
         f'<span class="what"><b>{html.escape(indicator.name)}</b>'
         f'<span class="word">{word}</span></span>'
-        f'<span class="why">{html.escape(indicator.sentence)}</span></a></li>'
+        f'<span class="why">{html.escape(indicator.sentence)}</span>{closing}</li>'
     )
 
 
@@ -496,10 +501,16 @@ def header_html(
     kpis: list[str],
     health: list[Indicator],
     chips: str,
+    card_ids: Collection[str] | None = None,
 ) -> str:
     """The page's header: the title, the key numbers beside the indicators, then every other
-    number of the design folded away under "Specification"."""
-    items = "".join(indicator_html(each) for each in health)
+    number of the design folded away under "Specification". ``card_ids`` are the ids of the
+    page's cards (``report_sections.card_ids``): an indicator links to its card only if it is
+    one of them (None: every indicator links)."""
+    items = "".join(
+        indicator_html(each, card_ids is None or f"card-{each.card_key}" in card_ids)
+        for each in health
+    )
     return f"""<header class="hero">
     <h1>{html.escape(title)}</h1>
     <p class="when">Generated {generated} by RayCrafter {html.escape(version)}

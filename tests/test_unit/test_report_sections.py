@@ -120,3 +120,24 @@ def test_a_design_of_real_glass_keeps_its_transmission_and_dispersion_cards():
     page = build_report_html(model)
     assert 'data-card="transmission"' in page and 'data-card="dispersion"' in page
     assert {"transmission", "dispersion"} <= _chart_names(page)
+
+
+def _dangling_links(page: str) -> set[str]:
+    """The ``#card-...`` links of the page with no card of that id."""
+    return set(re.findall(r'href="#(card-[^"]+)"', page)) - report_sections.card_ids(page)
+
+
+def test_no_header_indicator_links_to_a_card_left_out():
+    """A black box has no transmission card: its indicator still says "not assessed", but is
+    not a link to a card that is not there."""
+    page = build_report_html(_black_box_model())
+    assert 'data-card="transmission"' not in page
+    assert "Transmission not assessed" in page
+    assert _dangling_links(page) == set()
+    assert 'href="#card-spot"' in page  # the indicators of cards present still link
+
+
+def test_every_header_link_of_a_focal_design_finds_its_card(focused_model):
+    page = build_report_html(focused_model)
+    assert _dangling_links(page) == set()
+    assert len(re.findall(r'<li class="indicator"[^>]*><a href="#card-', page)) == 6

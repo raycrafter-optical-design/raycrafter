@@ -855,6 +855,7 @@ def build_report_html(model: OpticalModel, title: str = "") -> str:
         field_names=field_names,
     )
     judged_spot, judged_name = report_header.judged_spot(facts)
+    parts, part_names = report_sections.parts_html(cards, readings, evaluation_section)
     generated = datetime.now().strftime("%d %B %Y, %H:%M")
     header = report_header.header_html(
         page_title,
@@ -875,8 +876,8 @@ def build_report_html(model: OpticalModel, title: str = "") -> str:
         ),
         report_header.indicators(facts),
         "".join(chips),
+        report_sections.card_ids(parts),  # no link to a card left out (it does not apply)
     )
-    parts, part_names = report_sections.parts_html(cards, readings, evaluation_section)
     return report_page.page_html(
         title=page_title,
         header=header,

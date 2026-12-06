@@ -63,7 +63,8 @@ integration `test_report.py` `test_report_browser.py` (playwright, skipped witho
   link into a folded part opens it), scroll-spy, print (every part open, the 3D canvas as an image). Title: `build_report_html(model, title)`, default the project file's name; `Bench.write_report` and the live
   report (`LiveReport.set_design(state, title)` -> `report_title` in the request) pass it.
 - Header (stage 3): `r.report_header` (`key_numbers` = the large numbers, `indicators` = 6 statements each with its
-  status (within / near / beyond / not assessed), one sentence giving the number and the rule, and a link to its card;
+  status (within / near / beyond / not assessed), one sentence giving the number and the rule, and a link to its card
+  (none if the card is left out: `header_html(card_ids=report_sections.card_ids(parts))`, so no link dangles);
   thresholds are named constants at the top of the module; no advice wording, a test checks). The chips are the
   folded "Specification". The spot indicator and the RMS tile (RMS radius, its ratio to the Airy radius) are the worst field's (`worst_spot`: the largest ratio, a field with no light worst; named with its position and "the worst of N fields"; Rob 261206, #285), as are the comparison table's spot rows (`c.comparison_metrics`, "worst field"); the chips stay the selected field's. The spot follows
   the evaluation plane as the chips do (#283, `plane_note`; its link goes to `card-ep-spot`); focus and Strehl ratio are
@@ -319,5 +320,5 @@ its CSS and its reason line are gone. The window's tabs are unchanged (still gre
 W: Rob 261206: "Encircled energy and Angle of incidence against image height are not valid for an afocal system, but they
 have report cards"; then "Just don't show the cards or anything about them. If they don't apply, don't waste time telling us."
 X: stage 3 "one-line unavailable analyses" (collapse with a reason). Kept: afocal image-plane plots in mm (spot, ray fan,
-RMS vs field, field of view) still show; the header's indicator links may point at a card left out.
+RMS vs field, field of view) still show. The header keeps its indicators ("not assessed"), not linked to a card left out.
 N: the worked telescope examples have an eye as the last lens, so they focus on the retina and keep every card.

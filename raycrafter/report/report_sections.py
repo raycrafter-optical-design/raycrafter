@@ -54,6 +54,15 @@ TOLERANCE_CARDS_OF_SECTION = {
 _CARD_KEY = re.compile(r'<section class="card [^"]*" data-card="([^"]+)"')
 
 
+_CARD_ID = re.compile(r'<section class="card [^"]*" data-card="[^"]+" id="([^"]+)"')
+
+
+def card_ids(page_html: str) -> set[str]:
+    """The ids of the cards in ``page_html`` ("card-spot", "card-ep-spot", ...): what a link
+    to ``#card-<key>`` may point at."""
+    return set(_CARD_ID.findall(page_html))
+
+
 def card_key(card: str) -> str:
     """The key a card was made with (``html_report.card_html`` writes it as ``data-card``)."""
     match = _CARD_KEY.match(card)

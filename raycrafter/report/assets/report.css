@@ -202,7 +202,7 @@ header.hero { margin-bottom: 26px; }
 .kpi .v { font-size: 24px; font-weight: 650; font-variant-numeric: tabular-nums; line-height: 1.25; overflow-wrap: anywhere; }
 .kpi .n { font-size: 12px; color: var(--muted); }
 .health { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
-.indicator a { display: grid; grid-template-columns: 12px minmax(0, 1fr); gap: 2px 10px; align-items: baseline; padding: 7px 12px;
+.indicator a, .indicator .plain { display: grid; grid-template-columns: 12px minmax(0, 1fr); gap: 2px 10px; align-items: baseline; padding: 7px 12px;
   background: var(--card); border: 1px solid var(--faint); border-radius: 10px; color: var(--text); text-decoration: none; }
 .indicator a:hover, .indicator a:focus-visible { border-color: var(--line-strong); outline: none; }
 .indicator .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--muted); align-self: center; }
@@ -213,13 +213,13 @@ header.hero { margin-bottom: 26px; }
 .indicator .what { display: flex; gap: 8px; align-items: baseline; font-size: 13.5px; }
 .indicator .word { font-size: 11.5px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); }
 .indicator .why { grid-column: 2; font-size: 12.5px; color: var(--text-2); line-height: 1.4; }
-.indicator[data-status="unassessed"] a { border-style: dashed; border-color: var(--line-strong); }
+.indicator[data-status="unassessed"] a, .indicator[data-status="unassessed"] .plain { border-style: dashed; border-color: var(--line-strong); }
 .indicator[data-status="unassessed"] .what b, .indicator[data-status="unassessed"] .why { color: var(--muted); }
 details.spec { margin-top: 14px; }
 details.spec summary { cursor: pointer; font-size: 13px; color: var(--page-muted); }
 details.spec .chips { margin: 12px 0 0; }
 @media (max-width: 960px) { .hero-grid { grid-template-columns: minmax(0, 1fr); } }
-@media print { .indicator a, .kpi { break-inside: avoid; } details.spec:not([open]) .chips { display: flex; } }
+@media print { .indicator a, .indicator .plain, .kpi { break-inside: avoid; } details.spec:not([open]) .chips { display: flex; } }
 .kpi .v.long { font-size: 17px; line-height: 1.35; }
 
 /* Stage 5: the row of fields, the parts table, the 3D controls. */

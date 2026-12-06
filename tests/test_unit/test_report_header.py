@@ -102,11 +102,16 @@ def test_a_real_lens_gets_the_six_indicators_each_linking_to_a_card(good_page):
 def test_ideal_lenses_are_grey_where_there_is_nothing_to_compare():
     state_page = report_of_example("Basic microscope")
     statuses = {
-        key: status
-        for status, key in re.findall(r'data-status="(\w+)"><a href="#card-(\w+)"', state_page)
+        name: status
+        for status, name in re.findall(
+            r'data-status="(\w+)"><(?:a|div)[^>]*><span class="dot"[^>]*></span>'
+            r'<span class="what"><b>([^<]+)</b>',
+            state_page,
+        )
     }
-    assert statuses.get("spot") == UNASSESSED and statuses.get("through_focus") == UNASSESSED
-    assert statuses.get("transmission") == UNASSESSED
+    assert statuses.get("Spot size") == UNASSESSED and statuses.get("Focus") == UNASSESSED
+    assert statuses.get("Transmission") == UNASSESSED  # no card for it: not a link either
+    assert 'href="#card-transmission"' not in state_page
     assert "no aberrations, glass or coatings" in state_page
     assert "Worst Strehl" not in state_page  # no big number where it means nothing
 
