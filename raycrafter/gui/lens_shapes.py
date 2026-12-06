@@ -96,6 +96,7 @@ class StampLabel(pg.TextItem):
 
     def __init__(self, plot_item: pg.PlotItem) -> None:
         super().__init__("", anchor=(0.5, 0.5))
+        self.plot_item = plot_item
         self.view_box = plot_item.vb
         self.stamp: BoxStamp | None = None
         self.allowed = True  # False while the lens is hidden
@@ -139,7 +140,7 @@ class StampLabel(pg.TextItem):
         """Stop following the view, and take the label off the plot."""
         self.view_box.sigRangeChanged.disconnect(self.fit)
         self.view_box.sigResized.disconnect(self.fit)
-        self.view_box.removeItem(self)
+        self.plot_item.removeItem(self)  # not only the view box's: the plot item lists it too
 
 
 class LensShape(ElementShape):
@@ -194,6 +195,7 @@ class LensShape(ElementShape):
         stamp = black_box_stamp(element)
         if stamp is not None and self.stamp is None:  # no cost to any other lens
             self.stamp = StampLabel(self.plot_item)
+            self.stamp.allowed = self.is_visible()  # e.g. a ghost not yet shown
         if self.stamp is not None:
             self.stamp.show_stamp(stamp, colour)
 

@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import pytest
 
+from raycrafter.core.folded_drawing import folded_drawing
 from raycrafter.core.plot_geometry import STAMP_ALPHA, black_box_stamp
 from raycrafter.core.state import BeamField
 from raycrafter.gui.main_window import MainWindow
@@ -60,6 +61,25 @@ def test_the_stamp_is_left_out_when_the_box_is_drawn_too_small_to_read(applicati
     application.processEvents()
     assert stamp_label.isVisible()
     window.close()
+
+
+def test_redrawing_the_folded_view_leaves_no_stale_stamps(application):
+    """Each redraw makes new stamps; the old ones leave the plot item, not only its view box."""
+    window = window_with_a_box(application)
+    plot = window.folded.view.getPlotItem()
+    counts = []
+    for _ in range(3):
+        window.folded.view.show_drawing(
+            folded_drawing(window.model.state, *_paths(window)), window.side_view, fit=False
+        )
+        counts.append(len(plot.items))
+    assert counts[0] == counts[1] == counts[2]
+    window.close()
+
+
+def _paths(window: MainWindow):
+    fast = window.model.trace_fast()
+    return fast.paths, fast.aperture_open_diameters_mm
 
 
 def test_a_bench_with_no_black_box_has_no_stamp(application):
